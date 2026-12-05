@@ -278,6 +278,7 @@ const main = async () => {
   });
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
+  await engine.waitForMeshoptEncoder();
   const pass1 = await collectAllDomains(build, engine);
   const gltfRows = await validateGlbArtifacts(pass1.artifacts, require('gltf-validator'));
   const gltfReport = formatGateReport(gateIssues(gltfRows));

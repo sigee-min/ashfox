@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Script } from 'node:vm';
@@ -126,6 +126,7 @@ export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot,
   const catalog = JSON.parse(
     await readFile(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
   );
+  await rm(path.join(outputRoot, 'media/catalog'), { recursive: true, force: true });
   await cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
     recursive: true,
     filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),

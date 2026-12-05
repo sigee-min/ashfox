@@ -22,6 +22,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import { decodePrimitive } from './blockglb';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -31,7 +32,14 @@ const validator = require('gltf-validator') as {
 };
 
 interface GlbDoc {
-  nodes: { name?: string; mesh?: number; children?: number[] }[];
+  nodes: {
+    name?: string;
+    mesh?: number;
+    children?: number[];
+    translation?: number[];
+    scale?: number[];
+    rotation?: number[];
+  }[];
   meshes: {
     name?: string;
     primitives: { attributes: Record<string, number>; indices?: number; material?: number }[];
@@ -63,18 +71,6 @@ const parseGlb = (glb: Uint8Array): { doc: GlbDoc; bin: DataView } => {
     doc,
     bin: new DataView(glb.buffer, glb.byteOffset + binStart, dv.getUint32(20 + jsonLen, true)),
   };
-};
-
-const readVec = (doc: GlbDoc, bin: DataView, accIdx: number, comps: number): number[] => {
-  const acc = doc.accessors[accIdx]!;
-  const bv = doc.bufferViews[acc.bufferView]!;
-  const stride = bv.byteStride ?? comps * 4;
-  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const out: number[] = [];
-  for (let i = 0; i < acc.count; i += 1) {
-    for (let c = 0; c < comps; c += 1) out.push(bin.getFloat32(base + i * stride + c * 4, true));
-  }
-  return out;
 };
 
 const decodePngRgba = (png: Uint8Array) => {
@@ -242,9 +238,15 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     const lod0Prim = doc.meshes[lod0.mesh!]!.primitives[0]!;
     assert.ok(lod0Prim.attributes.TEXCOORD_1 !== undefined, 'LOD0 terrain carries TEXCOORD_1');
     assert.equal(lod0Prim.attributes.COLOR_0, undefined, 'LOD0 terrain carries no COLOR_0');
-    const tPos = readVec(doc, bin, lod0Prim.attributes.POSITION!, 3);
-    const tNrm = readVec(doc, bin, lod0Prim.attributes.NORMAL!, 3);
-    const tUv1 = readVec(doc, bin, lod0Prim.attributes.TEXCOORD_1!, 2);
+    const tMesh = decodePrimitive(
+      doc as unknown as Parameters<typeof decodePrimitive>[0],
+      bin,
+      lod0 as Parameters<typeof decodePrimitive>[2],
+      0,
+    );
+    const tPos = tMesh.positions;
+    const tNrm = tMesh.normals;
+    const tUv1 = tMesh.uv1;
     for (let i = 0; i < tUv1.length / 2; i += 1) {
       const u = tUv1[i * 2]!;
       minTerrainUv1 = Math.min(minTerrainUv1, u);
@@ -284,14 +286,22 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     assert.equal(floraMat.extras?.ashfoxFlora?.windSway, true);
     assert.ok(floraPrim.attributes.COLOR_0 !== undefined, 'flora carries linear COLOR_0 tint');
 
-    const fPos = readVec(doc, bin, floraPrim.attributes.POSITION!, 3);
-    const fNrm = readVec(doc, bin, floraPrim.attributes.NORMAL!, 3);
-    const fUv = readVec(doc, bin, floraPrim.attributes.TEXCOORD_0!, 2);
+    const fMesh = decodePrimitive(
+      doc as unknown as Parameters<typeof decodePrimitive>[0],
+      bin,
+      { ...floraNode, translation: lod0.translation, scale: lod0.scale } as Parameters<
+        typeof decodePrimitive
+      >[2],
+      0,
+    );
+    const fPos = fMesh.positions;
+    const fNrm = fMesh.normals;
+    const fUv = fMesh.uvs;
     const stepM = worldLod0ColumnGrid(hf).step;
     for (let i = 0; i < fPos.length / 3; i += 1) {
       const [wx, wy, wz] = [fPos[i * 3]!, fPos[i * 3 + 1]!, fPos[i * 3 + 2]!];
       const [nx, ny, nz] = [fNrm[i * 3]!, fNrm[i * 3 + 1]!, fNrm[i * 3 + 2]!];
-      assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 1e-3, 'flora normal unit length');
+      assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 0.015, 'flora normal unit length');
       assert.ok(ny >= 0.96, `flora normal upward-biased spherical (got ny=${ny})`);
       if (product.landUse) {
         const lu = landUseAt(product.landUse, wx, wz);
@@ -369,17 +379,11 @@ const run = async (): Promise<void> => {
     assert.equal(tMat.occlusionTexture?.strength, 0, 'aoStrength=0 sets occlusion strength to 0');
   }
 
-  // G6 check: sun angle and skylight never mutate exported GLB bytes.
+  // G6 check: sun angle never mutates exported GLB bytes (while baked isotropic skylight does).
   const relit = compileTestWorld(
     parseWorldSource(worldSource('55deg', '45deg'), 'flora_ao.ashfox'),
   );
-  const relitBundle = buildWorldGltfBundle({
-    ...relit,
-    heightfield: {
-      ...relit.heightfield,
-      skylight: new Float32Array(relit.heightfield.skylight.length).fill(1),
-    },
-  });
+  const relitBundle = buildWorldGltfBundle(relit);
   const sha = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
   for (let i = 0; i < bundle.chunks.length; i += 1) {
     assert.equal(

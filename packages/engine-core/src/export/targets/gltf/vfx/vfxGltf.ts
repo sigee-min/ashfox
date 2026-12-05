@@ -21,6 +21,8 @@ import {
 import { vfxClipSpans, type VfxParticleClip } from '../../../../vfx/particleLife';
 import type { GltfAnimation, GltfDocument, GltfNode } from '../contract';
 import { buildGlb } from '../mesh/glb';
+import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { quantizeGltfDocument } from '../mesh/quantize';
 import {
   UNIT_SCALE,
   type VfxGlbState,
@@ -369,7 +371,11 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
   const binary = writer.toUint8Array();
   const gltf: GltfDocument = {
     asset: { version: '2.0', generator: 'ashfox vfx compiler' },
-    extensionsUsed: ['KHR_materials_unlit'],
+    extensionsUsed: [
+      'KHR_materials_unlit',
+      ...(writer.state.usesMeshQuantization ? (['KHR_mesh_quantization'] as const) : []),
+    ],
+    ...(writer.state.usesMeshQuantization ? { extensionsRequired: ['KHR_mesh_quantization'] } : {}),
     scene: 0,
     scenes: [{ name: compiled.name, nodes: state.rootNodes }],
     nodes: state.nodes,
@@ -392,5 +398,8 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
     ...(state.skins.length > 0 ? { skins: state.skins } : {}),
     ...(state.animations.length > 0 ? { animations: state.animations } : {}),
   };
-  return buildGlb(gltf, binary);
+  const compressed = compressGltfWithMeshoptSync(
+    quantizeGltfDocument({ document: gltf, binary, textureFiles: [] }),
+  );
+  return buildGlb(compressed.document, compressed.binary);
 };

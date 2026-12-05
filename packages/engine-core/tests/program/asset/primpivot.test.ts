@@ -9,6 +9,7 @@ import {
   rasterizeTexture,
   encodeCanonicalPng,
 } from '../../../src';
+import { readMeshWorldPositions, windingDecoderReady } from '../../support/winding';
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
@@ -239,21 +240,21 @@ const run = async (): Promise<void> => {
   const rep = await validator.validateBytes(glbFile.data);
   assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
 
+  await windingDecoderReady;
   // Verify the exported GLB compiles cleanly with co-located geometry (no detached pivot offset).
   const gltf = parseGlbJson(glbFile.data);
   assert.ok(gltf.meshes.length >= 1);
-  const posAccessorIdx = gltf.meshes[0]!.primitives[0]!.attributes.POSITION!;
-  const posAcc = gltf.accessors[posAccessorIdx]!;
-  assert.ok(posAcc.min && posAcc.max);
+  const worldPos = readMeshWorldPositions(glbFile.data);
+  assert.ok(worldPos.length >= 9);
+  let [minX, maxX, minY] = [Infinity, -Infinity, Infinity];
+  for (let i = 0; i < worldPos.length; i += 3) {
+    minX = Math.min(minX, worldPos[i]!);
+    maxX = Math.max(maxX, worldPos[i]!);
+    minY = Math.min(minY, worldPos[i + 1]!);
+  }
   // Base cube is at y=10..14 (0.625..0.875m); prop primitives at offset=(6,9,3) must stay >= y=0.5m, never near y=0.
-  assert.ok(
-    posAcc.min[1]! >= 0.5,
-    `expected all GLB vertices co-located above y=0.5m, got minY=${posAcc.min[1]}`,
-  );
-  assert.ok(
-    posAcc.max[0]! <= 0.55 && posAcc.min[0]! >= -0.2,
-    `expected co-located X bounds, got [${posAcc.min[0]}, ${posAcc.max[0]}]`,
-  );
+  assert.ok(minY >= 0.5, `expected all GLB vertices co-located above y=0.5m, got minY=${minY}`);
+  assert.ok(maxX <= 0.55 && minX >= -0.2, `expected co-located X bounds, got [${minX}, ${maxX}]`);
   checkDocumentedDefaults();
   console.log('custom primitive pivot shift regression tests ok');
 };

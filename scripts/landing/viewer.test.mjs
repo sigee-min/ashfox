@@ -39,6 +39,7 @@ try {
     projectToThreeScene,
     createMotionController,
     GLTFLoader,
+    MeshoptDecoder,
     sharedTexturePlugin,
   } = await bundleModule(
     tempDir,
@@ -55,6 +56,7 @@ try {
       export { projectToThreeScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/projection.ts'))};
       export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+      export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
     `,
   );
@@ -402,7 +404,10 @@ try {
         onLoad(new THREE.Texture());
       },
     });
-    const loader = new GLTFLoader(manager).register(sharedTexturePlugin);
+    await MeshoptDecoder.ready;
+    const loader = new GLTFLoader(manager)
+      .setMeshoptDecoder(MeshoptDecoder)
+      .register(sharedTexturePlugin);
     const doc = JSON.stringify({
       asset: { version: '2.0' },
       images: [{ uri: 'textures/terrain_base.png' }],

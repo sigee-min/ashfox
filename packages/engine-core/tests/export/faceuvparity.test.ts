@@ -84,7 +84,6 @@ const gltf = buildGltf(
     profileId: 'gltf.2',
     errorMessage: 'glTF fixture failed validation.',
   }).document,
-  { quantize: false },
 );
 const texture = [
   doc.settings.textureResolution.width,

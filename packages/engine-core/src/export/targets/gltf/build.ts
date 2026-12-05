@@ -5,7 +5,6 @@ import type { GltfDocument } from './contract';
 import type { MegaAtlasRect } from './material/atlasPack';
 
 export interface GltfBuildOptions {
-  readonly quantize?: boolean;
   readonly packMegaAtlas?: boolean;
   readonly optimized?: boolean;
   resolvedTextures?: ReadonlyMap<AssetId, ResolvedBlob>;

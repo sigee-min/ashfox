@@ -82,8 +82,8 @@ export const createStudioStage = (scene, renderer, host) => {
   key.shadow.normalBias = 0.02;
 
   scene.add(key.target, fill.target, rim.target);
-  const atmosphere = createWorldAtmosphere(scene, renderer);
-  const post = createWorldPost(renderer, scene);
+  const atmosphere = createWorldAtmosphere(scene, renderer, { fastSoftware: true });
+  const post = createWorldPost(renderer, scene, { fastSoftware: true });
   const setStudioLights = (on) => {
     hemi.visible = on;
     key.visible = on;

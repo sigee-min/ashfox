@@ -10,9 +10,8 @@ type PropInstance = StructureProduct['bakedMesh']['instances'][number];
 const propOffset = (
   bounds: PositionBounds | undefined,
   rotQ: readonly [number, number, number, number],
-  quantize: boolean,
 ): readonly [number, number, number] =>
-  quantize && bounds ? rotateVec3ByQuaternion([...bounds.center], rotQ) : [0, 0, 0];
+  bounds ? rotateVec3ByQuaternion([...bounds.center], rotQ) : [0, 0, 0];
 
 const emitInstancedProp = (
   name: string,
@@ -22,23 +21,21 @@ const emitInstancedProp = (
   writer: GltfBinaryWriter,
 ): GltfNode => {
   const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
-  const quantize = writer.isQuantized;
   for (const inst of group) {
     const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : ([0, 0, 0, 1] as const);
-    const off = propOffset(bounds, rq, quantize);
+    const off = propOffset(bounds, rq);
     tr.push(
       inst.translation[0] + off[0],
       inst.translation[1] + off[1],
       inst.translation[2] + off[2],
     );
     ro.push(rq[0], rq[1], rq[2], rq[3]);
-    if (quantize && bounds)
-      sc.push(bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]);
+    if (bounds) sc.push(bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]);
   }
   const attributes = {
     TRANSLATION: writer.addFloatAccessor(tr, 3, false),
     ROTATION: writer.addFloatAccessor(ro, 4, false),
-    ...(quantize && bounds ? { SCALE: writer.addFloatAccessor(sc, 3, false) } : {}),
+    ...(bounds ? { SCALE: writer.addFloatAccessor(sc, 3, false) } : {}),
   };
   return { name, mesh, extensions: { EXT_mesh_gpu_instancing: { attributes } } };
 };
@@ -55,9 +52,8 @@ export const buildPropNode = (
   }
   const inst = group[0]!;
   const rq = inst.rotation ? quaternionFromEuler([0, inst.rotation, 0]) : undefined;
-  const off = propOffset(bounds, rq ?? [0, 0, 0, 1], writer.isQuantized);
-  const scale =
-    writer.isQuantized && bounds ? ([...bounds.halfExtent] as [number, number, number]) : undefined;
+  const off = propOffset(bounds, rq ?? [0, 0, 0, 1]);
+  const scale = bounds ? ([...bounds.halfExtent] as [number, number, number]) : undefined;
   return {
     node: {
       name,

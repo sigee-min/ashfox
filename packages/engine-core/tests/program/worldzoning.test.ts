@@ -18,6 +18,7 @@ import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFl
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import { decodePrimitive, parseGlb } from './blockglb';
 
 const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number]>> = {
   tavern: [19, 22, 17],
@@ -51,38 +52,16 @@ const assertZoningClean = (prod: WorldProduct, label: string): void => {
 };
 
 const assertHorizonContained = (glb: Uint8Array, prod: WorldProduct, label: string): void => {
-  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
-  const jsonLen = dv.getUint32(12, true);
-  const doc = JSON.parse(
-    Buffer.from(glb.buffer, glb.byteOffset + 20, jsonLen).toString('utf8'),
-  ) as {
-    meshes: { primitives: { attributes: Record<string, number>; indices: number }[] }[];
-    accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
-    bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
-  };
-  const bin = new DataView(glb.buffer, glb.byteOffset + 20 + jsonLen + 8);
-  const prim = doc.meshes[0]!.primitives[0]!;
-  const pAcc = doc.accessors[prim.attributes.POSITION!]!;
-  const pBv = doc.bufferViews[pAcc.bufferView]!;
-  const pBase = (pBv.byteOffset ?? 0) + (pAcc.byteOffset ?? 0);
-  const pStride = pBv.byteStride ?? 12;
-  const iAcc = doc.accessors[prim.indices]!;
-  const iBv = doc.bufferViews[iAcc.bufferView]!;
-  const iBase = (iBv.byteOffset ?? 0) + (iAcc.byteOffset ?? 0);
+  const { doc, bin } = parseGlb(glb);
+  const node = doc.nodes.find((n) => n.mesh === 0) ?? { mesh: 0 };
+  const mesh = decodePrimitive(doc, bin, node, 0);
   const { size, chunkSize: cs } = prod.heightfield;
   const origin = -size * 0.5;
-  const eps = 1e-3 * cs;
-  const xzOf = (vi: number) =>
-    [
-      bin.getFloat32(pBase + vi * pStride, true),
-      bin.getFloat32(pBase + vi * pStride + 8, true),
-    ] as const;
-  for (let t = 0; t < iAcc.count; t += 3) {
+  const eps = Math.max(1e-3 * cs, 0.1);
+  for (let t = 0; t < mesh.indices.length; t += 3) {
     const pts = [0, 1, 2].map((k) => {
-      const bytePos = iBase + (t + k) * (iAcc.componentType === 5123 ? 2 : 4);
-      return xzOf(
-        iAcc.componentType === 5123 ? bin.getUint16(bytePos, true) : bin.getUint32(bytePos, true),
-      );
+      const vi = mesh.indices[t + k]!;
+      return [mesh.positions[vi * 3]!, mesh.positions[vi * 3 + 2]!] as const;
     });
     const cx = Math.floor(((pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3 - origin) / cs);
     const cz = Math.floor(((pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 - origin) / cs);

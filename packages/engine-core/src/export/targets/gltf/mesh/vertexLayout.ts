@@ -70,10 +70,25 @@ const fitsNormalizedSigned = (values: ArrayLike<number>): boolean => {
   return true;
 };
 
-const fitsNormalizedUnsigned = (values: ArrayLike<number>): boolean => {
+export const fitsNormalizedUnsigned = (values: ArrayLike<number>): boolean => {
   for (let i = 0; i < values.length; i += 1) {
     const value = values[i]!;
     if (!Number.isFinite(value) || value < -0.000001 || value > 1.000001) return false;
+  }
+  return true;
+};
+
+const fitsIntegerUnsignedShort = (values: ArrayLike<number>): boolean => {
+  for (let i = 0; i < values.length; i += 1) {
+    const value = values[i]!;
+    if (
+      !Number.isFinite(value) ||
+      value < -1e-5 ||
+      value > 65535 + 1e-5 ||
+      Math.abs(value - Math.round(value)) > 1e-5
+    ) {
+      return false;
+    }
   }
   return true;
 };
@@ -138,7 +153,7 @@ export const normalizePositionsWithBounds = (
   return result;
 };
 
-export const computeUvTransform = (
+const computeUvTransform = (
   uvs: ArrayLike<number>,
 ): { readonly normalizedUvs: ArrayLike<number>; readonly transform?: UvTransform } => {
   if (uvs.length === 0) return { normalizedUvs: uvs };
@@ -170,6 +185,13 @@ export const computeUvTransform = (
   };
 };
 
+export const encodeQuantizedUvs = (
+  uvs: ArrayLike<number>,
+): { readonly normalizedUvs: ArrayLike<number>; readonly transform?: UvTransform } =>
+  fitsNormalizedUnsigned(uvs) || fitsIntegerUnsignedShort(uvs)
+    ? { normalizedUvs: uvs }
+    : computeUvTransform(uvs);
+
 export interface VertexLayout {
   positionOffset: number;
   normalOffset: number;
@@ -184,6 +206,7 @@ export interface VertexLayout {
   quantizedNormal: boolean;
   quantizedTangent: boolean;
   quantizedUv: boolean;
+  uvNormalized: boolean;
   jointComponentType: 5121 | 5123;
 }
 
@@ -215,15 +238,15 @@ export const computeVertexLayout = (
   uvs: ArrayLike<number> | undefined,
   joints: ArrayLike<number> | undefined,
   colors: ArrayLike<number> | undefined,
-  quantize: boolean,
   tangents?: ArrayLike<number>,
 ): VertexLayout => {
   const count = positions.length / 3;
   const colorComponentCount: 3 | 4 = colors?.length === count * 4 ? 4 : 3;
-  const quantizedPosition = quantize && fitsNormalizedSigned(positions);
-  const quantizedNormal = quantize && fitsNormalizedSigned(normals);
-  const quantizedTangent = quantize && tangents !== undefined && fitsNormalizedSigned(tangents);
-  const quantizedUv = quantize && uvs !== undefined && fitsNormalizedUnsigned(uvs);
+  const quantizedPosition = fitsNormalizedSigned(positions);
+  const quantizedNormal = fitsNormalizedSigned(normals);
+  const quantizedTangent = tangents !== undefined && fitsNormalizedSigned(tangents);
+  const uvNormalized = uvs !== undefined && fitsNormalizedUnsigned(uvs);
+  const quantizedUv = uvs !== undefined && (uvNormalized || fitsIntegerUnsignedShort(uvs));
   const normalOffset = align4(quantizedPosition ? 6 : 12);
   const normalEnd = normalOffset + (quantizedNormal ? 4 : 12);
   const tangentSlot = optionalOffset(tangents !== undefined, normalEnd, quantizedTangent ? 4 : 16);
@@ -244,6 +267,7 @@ export const computeVertexLayout = (
     quantizedNormal,
     quantizedTangent,
     quantizedUv,
+    uvNormalized,
     jointComponentType: skin.jointComponentType,
   };
 };

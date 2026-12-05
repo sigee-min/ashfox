@@ -3,12 +3,14 @@ import { createVertexColorWriter, type LinearVertexColors } from '../../../../te
 import type { CompiledVfxElement } from '../../../../vfx/contract';
 import type { GltfAnimation, GltfNode } from '../contract';
 import { addVertexColorAttribute } from '../mesh/primitive';
+import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import { MAX_VFX_SKIN_JOINTS } from './vfxSkin';
 import {
   UNIT_SCALE,
   type VfxGlbState,
   addAnimatedChannel,
   addUnsignedByteVec4Accessor,
+  addVfxSkinDequantIbmAccessor,
   visibilityTrackStart,
 } from './vfxState';
 
@@ -114,15 +116,17 @@ export const emitVfxFrameSkin = (
   root.node.children = joints;
   const geometry = buildFrameGeometry(el, frames);
   const { writer } = state;
+  const bounds = computePositionsBounds([geometry.positions]);
+  const qPositions = normalizePositionsWithBounds(geometry.positions, bounds);
   const meshIndex = state.meshes.length;
   state.meshes.push({
     name: `${el.id}_frames`,
     primitives: [
       {
         attributes: {
-          POSITION: writer.addFloatAccessor(geometry.positions, 3, true, 34962),
+          POSITION: writer.addNormalizedShortVec3Accessor(qPositions, 34962),
           ...(geometry.uvs.length > 0
-            ? { TEXCOORD_0: writer.addFloatAccessor(geometry.uvs, 2, false, 34962) }
+            ? { TEXCOORD_0: writer.addNormalizedVec2Accessor(geometry.uvs, 34962) }
             : {}),
           ...(geometry.colors ? addVertexColorAttribute(writer, geometry.colors) : {}),
           JOINTS_0: addUnsignedByteVec4Accessor(writer, geometry.joints, false),
@@ -135,7 +139,12 @@ export const emitVfxFrameSkin = (
     ],
   });
   const skin = state.skins.length;
-  state.skins.push({ name: `vfx_el_${el.id}_skin`, skeleton: root.index, joints });
+  state.skins.push({
+    name: `vfx_el_${el.id}_skin`,
+    skeleton: root.index,
+    joints,
+    inverseBindMatrices: addVfxSkinDequantIbmAccessor(writer, bounds, joints.length),
+  });
   const nodeIndex = state.nodes.length;
   state.nodes.push({
     name: `vfx_el_${el.id}_frames`,

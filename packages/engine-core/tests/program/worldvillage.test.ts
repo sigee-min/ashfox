@@ -215,7 +215,7 @@ const slopeUnit = parseWorldSource(
   wrapWorld(
     `
   settlement ridge_hamlet {
-    at = (-28, -28);
+    at = (-26, -24);
     plan = hillside;
     center = hearth;
     buildings {

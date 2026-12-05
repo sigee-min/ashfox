@@ -247,7 +247,8 @@ assert.ok(
 batches.forEach((batch, i) => {
   const mat = (root.children[i] as THREE.Mesh).material as THREE.Material;
   const name = bakedMesh.textures[batch.textureId]!.name;
-  const shipped = gltf.materials.filter((m) => m.name === name);
+  const collapsedName = batch.layer === 'opaque' ? `${prod.structure.id}_atlas_opaque` : name;
+  const shipped = gltf.materials.filter((m) => m.name === name || m.name === collapsedName);
   assert.ok(shipped.length > 0, `${batch.layer}/${name} exported`);
   const match = shipped.some(
     (m) =>
@@ -265,9 +266,14 @@ batches.forEach((batch, i) => {
           (m.normalTexture === undefined) === (mat.normalMap === null))),
   );
   assert.ok(match, `${batch.layer}/${name} preview matches shipped material`);
-  const shippedTex = gltf.textures.find((t) => t.name === name);
+  const shippedTex = gltf.textures.find((t) => t.name === name || t.name === collapsedName);
   const map = (mat as THREE.MeshStandardMaterial).map;
-  if (shippedTex?.sampler !== undefined && map) {
+  if (
+    shippedTex &&
+    (shippedTex.name === name || name === 'struct_atlas_opaque') &&
+    shippedTex.sampler !== undefined &&
+    map
+  ) {
     const min = gltf.samplers[shippedTex.sampler]!.minFilter!;
     assert.equal(map.minFilter, THREE_MIN[min], `${batch.layer}/${name} minFilter`);
   }

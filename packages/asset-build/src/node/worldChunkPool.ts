@@ -4,6 +4,7 @@ import {
   buildDeclaredCanopyGlb,
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
+  waitForMeshoptEncoder,
   type AshfoxSettingsOverride,
   type WorldChunkArtifact,
   type WorldGltfBundle,
@@ -70,6 +71,7 @@ export const compileWorldBundleParallel = async (
   product: WorldProduct,
   options?: WorldParallelOptions,
 ): Promise<WorldGltfBundle> => {
+  await waitForMeshoptEncoder();
   const chunkCount = product.heightfield.chunksPerAxis * product.heightfield.chunksPerAxis;
   const workerCount = resolveWorkerCount(chunkCount);
   if (

@@ -6,10 +6,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import {
-  emitCaveInteriorQuads,
-  emitExplicitBridgeGeometry,
-} from '../../src/export/targets/gltf/world/worldFeatures';
+import { emitExplicitBridgeGeometry } from '../../src/export/targets/gltf/world/worldFeatures';
 import { emitVillagePlinthGeometry } from '../../src/export/targets/gltf/world/worldPlinth';
 import {
   aoQuadUv1,
@@ -17,6 +14,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { evaluateWorldAudit } from '../../src/audit/world';
+import { decodePrimitive, parseGlb } from './blockglb';
 import { assertWindingMatchesNormals } from '../support/winding';
 
 const validator = require('gltf-validator') as {
@@ -67,11 +65,10 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
     doc.images.slice(0, n).map((i) => [i.uri, i.bufferView]),
     bundle.textures.map((t) => [t.path.replace(/^chunks\//u, ''), undefined]),
   );
-  assert.ok(doc.images[n]!.uri === undefined && doc.images[n]!.bufferView !== undefined);
-  const extra = doc.images.slice(n + 1);
+  const extra = doc.images.slice(n);
   assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
   assert.deepEqual(doc.samplers, [
-    { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     ...(extra.length > 0 ? [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] : []),
@@ -204,6 +201,7 @@ world shattered_realms {
     place outpost as mesa_gate { offset = (0, 0, 0); facing = north; }
   }
   road west_tradeway { from = port_haven; through = [(-95, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
+  bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
   route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
   scatter tropical_palms { asset = palm_tree; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }
   scatter temperate_oaks { asset = oak_tree; biome = [temperate_forest, temperate_grass]; density = 0.14; min_spacing = 9; avoid = [settlements, roads, water, cliffs]; }
@@ -237,11 +235,16 @@ const assertAoAndFeatureGates = (
   assert.ok(bridgeBuf.positions.length / 12 >= 24);
   assert.equal(bridgeBuf.uv1!.length, (bridgeBuf.positions.length / 3) * 2);
   assertWindingMatchesNormals(bridgeBuf, '3d bridge');
-  const caveBuf = createTerrainMeshBuffers();
-  emitCaveInteriorQuads(frostProd.caves[0]!, caveBuf);
-  assert.ok(caveBuf.positions.length > 0);
-  assert.equal(caveBuf.uv1!.length, (caveBuf.positions.length / 3) * 2);
-  assertWindingMatchesNormals(caveBuf, 'cave interior');
+  const cave = frostProd.caves[0]!;
+  const caveMesh = buildVoxelRegionMesh(
+    frostProd,
+    Math.floor(cave.entrance[0]) - 8,
+    Math.floor(cave.entrance[2]) - 8,
+    16,
+    1,
+  );
+  const hasCaveCeiling = caveMesh.terrain.normals.some((v, idx) => idx % 3 === 1 && v < -0.5);
+  assert.ok(hasCaveCeiling, 'carved cave ceiling downward normals present');
   const plinthBuf = createTerrainMeshBuffers();
   for (const p of frostProd.settlements.flatMap((s) => s.village?.plinths ?? [])) {
     emitVillagePlinthGeometry(p, plinthBuf, -256, -256, 512);
@@ -331,26 +334,24 @@ world odd_extent {
     assert.ok(px >= -130 - 1e-4 && px <= 1e-4, `LOD2 x=${px} exceeded chunk [-130, 0]`);
     assert.ok(pz >= -130 - 1e-4 && pz <= 1e-4, `LOD2 z=${pz} exceeded chunk [-130, 0]`);
   }
-  const oddDoc = parseGlbJson(buildWorldHorizonGlb(oddProd)) as {
-    accessors: { min?: number[]; max?: number[] }[];
-  };
-  const posAcc = oddDoc.accessors[0]!;
+  const oddParsed = parseGlb(buildWorldHorizonGlb(oddProd));
+  const oddNode = oddParsed.doc.nodes.find((n) => n.mesh === 0)!;
+  const oddMesh = decodePrimitive(oddParsed.doc, oddParsed.bin, oddNode, 0);
+  let [oMinX, oMaxX, oMinZ, oMaxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < oddMesh.positions.length; i += 3) {
+    oMinX = Math.min(oMinX, oddMesh.positions[i]!);
+    oMaxX = Math.max(oMaxX, oddMesh.positions[i]!);
+    oMinZ = Math.min(oMinZ, oddMesh.positions[i + 2]!);
+    oMaxZ = Math.max(oMaxZ, oddMesh.positions[i + 2]!);
+  }
+  assert.ok(oMinX <= -800 && oMaxX >= 800, 'outer horizon rings extend >= 800m');
+  assert.ok(oMinZ <= -800 && oMaxZ >= 800, 'outer horizon rings extend >= 800m');
   assert.ok(
-    posAcc.min![0]! <= -800 && posAcc.max![0]! >= 800,
-    'outer horizon rings extend >= 800m',
-  );
-  assert.ok(
-    posAcc.min![2]! <= -800 && posAcc.max![2]! >= 800,
-    'outer horizon rings extend >= 800m',
-  );
-  assert.ok(
-    Math.abs((posAcc.min![0]! + 130) % 130) < 1e-3 &&
-      Math.abs((posAcc.max![0]! - 130) % 130) < 1e-3,
+    Math.abs((oMinX + 130) % 130) < 0.15 && Math.abs((oMaxX - 130) % 130) < 0.15,
     'horizon X extent stays chunkSize-aligned',
   );
   assert.ok(
-    Math.abs((posAcc.min![2]! + 130) % 130) < 1e-3 &&
-      Math.abs((posAcc.max![2]! - 130) % 130) < 1e-3,
+    Math.abs((oMinZ + 130) % 130) < 0.15 && Math.abs((oMaxZ - 130) % 130) < 0.15,
     'horizon Z extent stays chunkSize-aligned',
   );
 

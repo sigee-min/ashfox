@@ -154,6 +154,8 @@ const checkLanguageMenu = async ({ w, d, q, until, check }) => {
     () => [...menu.querySelectorAll('a')].every((link) => link.hash === '#how'),
     'Language switch lost current section',
   );
+  w.history.replaceState(null, '', w.location.pathname + w.location.search);
+  w.scrollTo({ top: 0, behavior: 'instant' });
   if (d.documentElement.lang === 'ko') {
     check(
       q('.header-setup').getAttribute('href') === '/ko/#start',

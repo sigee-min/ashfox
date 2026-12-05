@@ -172,3 +172,41 @@ for (const query of ['IsWalkableAt(', 'ZonesAt(', 'ChunksInRadius(', 'FindPath('
   assert.match(body, /AshfoxGltfSpace\./, query);
 }
 assert.match(csRuntime, /z\.spawnPoints\.Add\(AshfoxGltfSpace\.ToUnity\(/);
+
+// 6. Unity non-power-of-two heightfield resampling covers 0..res-1 smoothly without plateau clamping.
+assert.match(csRuntime, /SampleHeight01\(byte\[\] heightBin, int n, float fx, float fz\)/);
+assert.match(csRuntime, /Mathf\.Clamp\(\(gz \/ \(float\)\(res - 1\)\) \* n - 0\.5f, 0f, n - 1\)/);
+const [nSrc, resDst] = [48, 65];
+const srcBin = new Uint8Array(nSrc * nSrc * 2);
+for (let z = 0; z < nSrc; z += 1) {
+  for (let x = 0; x < nSrc; x += 1) {
+    const val = Math.round(((z + x) / (2 * (nSrc - 1))) * 65535);
+    const off = (z * nSrc + x) * 2;
+    srcBin[off] = val & 0xff;
+    srcBin[off + 1] = (val >>> 8) & 0xff;
+  }
+}
+const readSrc = (x: number, z: number): number => {
+  const o = (z * nSrc + x) * 2;
+  return (srcBin[o]! | (srcBin[o + 1]! << 8)) / 65535;
+};
+const sampleUnity01 = (fx: number, fz: number): number => {
+  const x0 = Math.max(0, Math.min(nSrc - 1, Math.floor(fx)));
+  const z0 = Math.max(0, Math.min(nSrc - 1, Math.floor(fz)));
+  const x1 = Math.min(nSrc - 1, x0 + 1);
+  const z1 = Math.min(nSrc - 1, z0 + 1);
+  const tx = Math.max(0, Math.min(1, fx - x0));
+  const tz = Math.max(0, Math.min(1, fz - z0));
+  const a = readSrc(x0, z0) + (readSrc(x1, z0) - readSrc(x0, z0)) * tx;
+  const b = readSrc(x0, z1) + (readSrc(x1, z1) - readSrc(x0, z1)) * tx;
+  return a + (b - a) * tz;
+};
+const diagHeights = Array.from({ length: resDst }, (_, gz) => {
+  const gx = resDst - 1 - gz;
+  const fz = Math.max(0, Math.min(nSrc - 1, (gz / (resDst - 1)) * nSrc - 0.5));
+  const fx = Math.max(0, Math.min(nSrc - 1, (1 - gx / (resDst - 1)) * nSrc - 0.5));
+  return sampleUnity01(fx, fz);
+});
+assert.equal(diagHeights[0], 0);
+assert.ok(Math.abs(diagHeights[resDst - 1]! - 1) < 1e-4);
+assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[40]!);

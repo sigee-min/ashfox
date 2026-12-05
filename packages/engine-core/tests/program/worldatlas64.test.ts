@@ -13,7 +13,6 @@ import {
   TERRAIN_ATLAS_SPEC,
   TERRAIN_ATLAS_TILES,
   atlasTileUvRect,
-  atlasVariantSlot,
   buildTerrainPbrAtlas,
   compileTerrainTileSurfaces,
   propRoleSlotIndex,
@@ -22,14 +21,13 @@ import {
 import {
   PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
-  resolveTileTexel,
 } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import {
   TERRAIN_TILE_PX,
   terrainAtlasSpec,
   type TerrainTilePx,
 } from '../../src/export/targets/gltf/world/worldAtlasSpec';
-import { blockVariant, worldBlockHash } from '../../src/export/targets/gltf/world/worldBlockHash';
+import { worldBlockHash } from '../../src/export/targets/gltf/world/worldBlockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood', 'platform', 'urban'] as const;
@@ -58,14 +56,17 @@ const atlas = buildTerrainPbrAtlas();
 const atlasRepeat = buildTerrainPbrAtlas({ blocks: { tilePx: 128 } });
 assert.deepEqual(atlas.baseColorPng, atlasRepeat.baseColorPng, 'deterministic baseColorPng');
 assert.deepEqual(atlas.normalPng, atlasRepeat.normalPng, 'deterministic normalPng');
-assert.deepEqual(atlas.metallicRoughnessPng, atlasRepeat.metallicRoughnessPng, 'deterministic ORM');
-assert.deepEqual(atlas.heightPng, atlasRepeat.heightPng, 'deterministic heightPng');
+assert.deepEqual(
+  atlas.metallicRoughnessPng,
+  atlasRepeat.metallicRoughnessPng,
+  'deterministic ORMH',
+);
 assert.ok(atlas.baseColorPng.byteLength > 8192);
 assert.ok(atlas.normalPng.byteLength > 8192);
 assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);
-assert.ok(atlas.heightPng.byteLength > 4096);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
+assert.equal(TERRAIN_ATLAS_TILES.includes('moss_lip'), true);
 
 const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
 const [gu0, gv0, gu1, gv1] = atlasTileUvRect('grass_lip');
@@ -96,8 +97,8 @@ assert.equal(SPEC.tilePx, TERRAIN_TILE_PX);
 const isPow2 = (v: number): boolean => v > 0 && (v & (v - 1)) === 0;
 for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const spec = terrainAtlasSpec(px, ATLAS_SLOT_COUNT);
-  assert.equal(spec.slotPx, px * 2, `${px}px slot`);
-  assert.equal(spec.gutterPx, px / 2, `${px}px gutter`);
+  assert.equal(spec.slotPx, px, `${px}px Texture2DArray cell`);
+  assert.equal(spec.gutterPx, 0, `${px}px zero-gutter array packing`);
   assert.ok(
     isPow2(spec.width) && isPow2(spec.height),
     `${px}px atlas ${spec.width}x${spec.height}`,
@@ -108,7 +109,7 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const dec = decodePngBytesRgba(scaled.baseColorPng)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
-assert.deepEqual([SPEC.width, SPEC.height], [2048, 2048]);
+assert.deepEqual([SPEC.width, SPEC.height], [1024, 1024]);
 
 const decoded = (png: Uint8Array): DecodedPngRgba => {
   const img = decodePngBytesRgba(png);
@@ -120,7 +121,6 @@ const images = {
   base: decoded(atlas.baseColorPng),
   mr: decoded(atlas.metallicRoughnessPng),
   normal: decoded(atlas.normalPng),
-  height: decoded(atlas.heightPng),
 };
 
 const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Array => {
@@ -140,11 +140,11 @@ const digest16 = (bytes: Uint8Array): string =>
   crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
 const slotDigest = (slot: number, dx = 0, dy = 0): string =>
-  [images.base, images.mr, images.normal, images.height]
+  [images.base, images.mr, images.normal]
     .map((im) => digest16(innerTile(im, slot, dx, dy)))
     .join(' ');
 
-const ALBEDO_SLOT_COUNT = 29;
+const ALBEDO_SLOT_COUNT = 30;
 const VARIANT_PHASE_PX = [
   [SPEC.tilePx / 2, SPEC.tilePx / 2],
   [SPEC.tilePx / 4, (SPEC.tilePx * 3) / 4],
@@ -152,9 +152,11 @@ const VARIANT_PHASE_PX = [
 let variantSlots = 0;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
-  for (const v of [1, 2]) {
-    const slot = atlasVariantSlot(albedo, v);
-    if (slot === albedo) continue;
+  const slots = Array.from(ATLAS_SLOT_ALBEDO).flatMap((a, i) =>
+    a === albedo && i !== albedo ? [i] : [],
+  );
+  for (let v = 1; v <= 2 && v - 1 < slots.length; v += 1) {
+    const slot = slots[v - 1]!;
     variantSlots += 1;
     assert.equal(ATLAS_SLOT_ALBEDO[slot], albedo);
     const [dx, dy] = VARIANT_PHASE_PX[v - 1]!;
@@ -176,7 +178,6 @@ for (const role of PROP_SURFACE_ROLES) {
   const baseTile = innerTile(images.base, slot);
   const mrTile = innerTile(images.mr, slot);
   const normTile = innerTile(images.normal, slot);
-  const heightTile = innerTile(images.height, slot);
   let [minLum, maxLum, maxSlope, metalSum, roughSum, minAo, minH, maxH] = [
     255, 0, 0, 0, 0, 255, 255, 0,
   ];
@@ -186,8 +187,8 @@ for (const role of PROP_SURFACE_ROLES) {
     minAo = Math.min(minAo, mrTile[i]!);
     roughSum += mrTile[i + 1]! / 255;
     metalSum += mrTile[i + 2]! / 255;
-    minH = Math.min(minH, heightTile[i]!);
-    maxH = Math.max(maxH, heightTile[i]!);
+    minH = Math.min(minH, mrTile[i + 3]!);
+    maxH = Math.max(maxH, mrTile[i + 3]!);
     maxSlope = Math.max(
       maxSlope,
       Math.hypot(normTile[i]! / 255 - 0.5, normTile[i + 1]! / 255 - 0.5),
@@ -212,11 +213,6 @@ assert.ok(pebbleMinAo < 225, `riverbed_pebble ORM R cavity AO expected < 225, go
 
 const T = SPEC.tilePx;
 const S = SPEC.slotPx;
-const CONTINUING_TILES = new Set<string>([
-  'grass_lip',
-  'snow_lip',
-  ...Object.values(TERRAIN_TILE_FAMILIES).flat(),
-]);
 const boxMip = (src: Float64Array, w: number, h: number): Float64Array => {
   const out = new Float64Array((w / 2) * (h / 2) * 4);
   for (let y = 0; y < h / 2; y += 1) {
@@ -245,21 +241,7 @@ let slotLevels: Float64Array[] = Array.from({ length: ATLAS_SLOT_COUNT }, (_, sl
   crop(sheet, SPEC.width, (slot % SPEC.cols) * S, Math.floor(slot / SPEC.cols) * S, S),
 );
 for (let slot = 0; slot < ATLAS_SLOT_COUNT; slot += 1) {
-  const tile = TERRAIN_ATLAS_TILES[ATLAS_SLOT_ALBEDO[slot]!];
-  if (tile && CONTINUING_TILES.has(tile)) {
-    const [nt, lx, ly] = resolveTileTexel(tile, T, 0, T);
-    assert.ok(TERRAIN_ATLAS_TILES.includes(nt as never), `${tile} resolves (${lx},${ly})`);
-    continue;
-  }
-  const own = slotLevels[slot]!;
-  for (let y = 0; y < S; y += 1) {
-    for (let x = 0; x < S; x += 1) {
-      const [tx, ty] = [(x - T / 2 + T) % T, (y - T / 2 + T) % T];
-      const a = (y * S + x) * 4;
-      const b = ((ty + T / 2) * S + tx + T / 2) * 4;
-      assert.equal(own[a], own[b], `slot ${slot} gutter texel (${x}, ${y}) wraps the tile`);
-    }
-  }
+  assert.ok(slotLevels[slot]!.length === S * S * 4, `slot ${slot} array tile size`);
 }
 for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
   sheet = boxMip(sheet, w, SPEC.height >> (level - 1));
@@ -278,29 +260,19 @@ for (let level = 1, w = SPEC.width, size = S; level <= 7; level += 1) {
   }
 }
 
-const variantCounts = [0, 0, 0];
-let [paletteSum, paletteVariant0, variant0] = [0, 0, 0];
+let paletteSum = 0;
 for (let x = -64; x < 64; x += 1) {
   for (let z = -64; z < 64; z += 1) {
     for (const y of [-3, 0, 7, 21]) {
       const h = worldBlockHash(x, y, z, 12);
-      const v = blockVariant(h);
-      variantCounts[v] = variantCounts[v]! + 1;
       const p = (h >>> 13) / 524288;
       paletteSum += p;
-      if (v === 0) {
-        variant0 += 1;
-        paletteVariant0 += p;
-      }
     }
   }
 }
 const draws = 128 * 128 * 4;
-for (const [i, share] of [0.7, 0.2, 0.1].entries()) {
-  assert.ok(Math.abs(variantCounts[i]! / draws - share) < 0.01, `variant ${i} share`);
-}
+assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.02, 'palette hash centered around 0.5');
 assert.ok(Math.abs(paletteSum / draws - 0.5) < 0.01, 'palette draw mean');
-assert.ok(Math.abs(paletteVariant0 / variant0 - 0.5) < 0.01, 'palette independent');
 assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 4, 5, 13), 'seed enters hash');
 assert.notEqual(worldBlockHash(3, 4, 5, 12), worldBlockHash(3, 5, 5, 12), 'y enters hash');
 

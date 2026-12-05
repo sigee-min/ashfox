@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { MeshoptDecoder } from 'meshoptimizer';
 import { compileVfxRecipe, emitVfxGlb, inspectGlbPerformance } from '../../src';
 import { createVfxGlbState } from '../../src/export/targets/gltf/vfx/vfxState';
 import { linearFactor } from '../../src/textures/colorSpace';
@@ -9,6 +10,11 @@ import {
 } from '../../src/export/targets/gltf/vfx/vfxSkin';
 import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
 import { selectStageColorIndices } from '../../src/vfx/particleGeo';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
+import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
+import { quantizeGltfDocument } from '../../src/export/targets/gltf/mesh/quantize';
+import { readMeshWorldPositions, windingDecoderReady } from '../support/winding';
 
 interface ValidatorReport {
   readonly issues: { readonly numErrors: number; readonly numWarnings: number };
@@ -43,7 +49,21 @@ interface Doc {
   meshes: { primitives: Primitive[] }[];
   skins?: { joints: number[]; skeleton?: number }[];
   accessors: Accessor[];
-  bufferViews: { byteOffset?: number; byteLength: number }[];
+  bufferViews: {
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+    extensions?: {
+      EXT_meshopt_compression?: {
+        byteOffset?: number;
+        byteLength: number;
+        byteStride: number;
+        count: number;
+        mode: string;
+        filter?: string;
+      };
+    };
+  }[];
   materials: unknown[];
   scenes: { nodes: number[] }[];
   animations: { channels: { target: { node: number; path: string } }[] }[];
@@ -58,8 +78,34 @@ const readGlb = (glb: Uint8Array): { doc: Doc; bin: Uint8Array } => {
 
 const accessorBytes = (doc: Doc, bin: Uint8Array, index: number, size: number): Uint8Array => {
   const acc = doc.accessors[index]!;
-  const start = (doc.bufferViews[acc.bufferView]!.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  return bin.subarray(start, start + acc.count * size);
+  const bv = doc.bufferViews[acc.bufferView]!;
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  let data = bin;
+  let base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  let stride = bv.byteStride ?? size;
+  if (meshopt) {
+    const src = bin.subarray(
+      meshopt.byteOffset ?? 0,
+      (meshopt.byteOffset ?? 0) + meshopt.byteLength,
+    );
+    data = new Uint8Array(meshopt.count * meshopt.byteStride);
+    MeshoptDecoder.decodeGltfBuffer(
+      data,
+      meshopt.count,
+      meshopt.byteStride,
+      src,
+      meshopt.mode,
+      meshopt.filter,
+    );
+    base = acc.byteOffset ?? 0;
+    stride = meshopt.byteStride;
+  }
+  if (stride === size) return data.subarray(base, base + acc.count * size);
+  const out = new Uint8Array(acc.count * size);
+  for (let i = 0; i < acc.count; i += 1) {
+    out.set(data.subarray(base + i * stride, base + i * stride + size), i * size);
+  }
+  return out;
 };
 
 // 1. Particle bursts collapse into chunked rigid skinned meshes (<= 64 joints per draw call).
@@ -193,8 +239,61 @@ assert.equal(chunkNodes.length, 4);
 assert.ok(chunkState.skins.every((s) => s.joints.length <= 64 && s.joints.length % 3 === 0));
 assert.equal(chunkState.meshes.length, 1, 'balanced equal chunks share one mesh');
 
-// 4. Every showcase preset stays validator-clean (0 errors, 0 warnings).
+// 4. Parent + child quantized mesh nodes preserve child world coordinates independently of parent TRS.
+const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
+  await windingDecoderReady;
+  const writer = new GltfBinaryWriter();
+  const pPrim = compileGltfPrimitive(
+    writer,
+    [0, 0, 0, 100, 0, 0, 100, 10, 100],
+    [0, 1, 0, 0, 1, 0, 0, 1, 0],
+    [0, 0, 1, 0, 1, 1],
+    undefined,
+    0,
+    [0, 1, 2],
+  );
+  const cPrim = compileGltfPrimitive(
+    writer,
+    [-3500, -1, -3500, 3500, -1, -3500, 3500, -1, 3500],
+    [0, 1, 0, 0, 1, 0, 0, 1, 0],
+    [0, 0, 1, 0, 1, 1],
+    undefined,
+    0,
+    [0, 1, 2],
+  );
+  const quantized = quantizeGltfDocument({
+    document: {
+      asset: { version: '2.0', generator: 'test' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'terrain_parent', mesh: 0, children: [1] },
+        { name: 'water_child', mesh: 1 },
+      ],
+      meshes: [
+        { name: 'terrain_parent', primitives: [pPrim] },
+        { name: 'water_child', primitives: [cPrim] },
+      ],
+      materials: [{ pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 } }],
+      buffers: [{ byteLength: writer.byteLength }],
+      bufferViews: writer.state.bufferViews,
+      accessors: writer.state.accessors,
+    },
+    binary: writer.toUint8Array(),
+    textureFiles: [],
+  });
+  const glb = buildGlb(quantized.document, quantized.binary);
+  const rep = await validator.validateBytes(glb);
+  assert.equal(rep.issues.numErrors, 0, `parent+child validator: ${JSON.stringify(rep)}`);
+  const childPos = readMeshWorldPositions(glb, 'water_child');
+  assert.equal(childPos.length, 9);
+  assert.ok(Math.abs(childPos[0]! - -3500) < 0.25 && Math.abs(childPos[1]! - -1) < 0.05);
+  assert.ok(Math.abs(childPos[6]! - 3500) < 0.25 && Math.abs(childPos[8]! - 3500) < 0.25);
+};
+
+// 5. Every showcase preset stays validator-clean (0 errors, 0 warnings).
 const pending = (async () => {
+  await assertParentChildQuantizeHierarchy();
   for (const [name, recipe] of Object.entries(VFX_SHOWCASE_PRESETS)) {
     const report = await validator.validateBytes(emitVfxGlb(compileVfxRecipe(recipe)));
     assert.equal(report.issues.numErrors, 0, `${name} validator errors`);

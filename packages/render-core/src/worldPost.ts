@@ -10,6 +10,7 @@ import {
   WORLD_GRADE_SHADER_SPEC,
   WORLD_GRADE_VERTEX_GLSL,
 } from '@ashfox/engine-core/exports/worldSdk';
+import { isSoftwareWebGl } from './webglSoftware';
 
 interface WorldPostChain {
   render(camera: THREE.Camera): boolean;
@@ -22,6 +23,7 @@ interface WorldPostChain {
 interface PostState {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
+  readonly fastSoftware: boolean;
   readonly size: THREE.Vector2;
   composer: EffectComposer | null;
   renderPass: RenderPass | null;
@@ -99,31 +101,39 @@ const applyPostTone = (st: PostState, on: boolean): void => {
 const buildPostComposer = (st: PostState, camera: THREE.Camera): void => {
   st.renderer.getSize(st.size);
   const pr = st.renderer.getPixelRatio();
+  const software = isSoftwareWebGl(st.renderer);
   const target = new THREE.WebGLRenderTarget(
     Math.max(1, st.size.x * pr),
     Math.max(1, st.size.y * pr),
-    { type: THREE.HalfFloatType, samples: 4 },
+    {
+      type: software ? THREE.UnsignedByteType : THREE.HalfFloatType,
+      samples: software ? 0 : 4,
+    },
   );
   st.composer = new EffectComposer(st.renderer, target);
   st.composer.setPixelRatio(pr);
   st.composer.setSize(st.size.x, st.size.y);
   st.renderPass = new RenderPass(st.scene, camera);
-  st.gtao = createGtaoPass(st.scene, camera, st.size.x, st.size.y);
-  const bloom = new UnrealBloomPass(
-    new THREE.Vector2(st.size.x, st.size.y),
-    WORLD_GRADE_SHADER_SPEC.bloomStrength,
-    WORLD_GRADE_SHADER_SPEC.bloomRadius,
-    WORLD_GRADE_SHADER_SPEC.bloomThreshold,
-  );
+  st.composer.addPass(st.renderPass);
+  st.disposables = [target, st.renderPass];
+  if (!software) {
+    st.gtao = createGtaoPass(st.scene, camera, st.size.x, st.size.y);
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(st.size.x, st.size.y),
+      WORLD_GRADE_SHADER_SPEC.bloomStrength,
+      WORLD_GRADE_SHADER_SPEC.bloomRadius,
+      WORLD_GRADE_SHADER_SPEC.bloomThreshold,
+    );
+    st.composer.addPass(st.gtao);
+    st.composer.addPass(bloom);
+    st.disposables.push(st.gtao, bloom);
+  }
   const grade = createGradePass();
   const output = new OutputPass();
   st.grade = grade;
-  st.composer.addPass(st.renderPass);
-  st.composer.addPass(st.gtao);
-  st.composer.addPass(bloom);
   st.composer.addPass(grade);
   st.composer.addPass(output);
-  st.disposables = [target, st.renderPass, st.gtao, bloom, grade, output];
+  st.disposables.push(grade, output);
 };
 
 const runPostBeforeRender = (st: PostState, camera: THREE.Camera): void => {
@@ -149,10 +159,12 @@ const runPostBeforeRender = (st: PostState, camera: THREE.Camera): void => {
 export const createWorldPost = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
+  options?: { readonly fastSoftware?: boolean },
 ): WorldPostChain => {
   const st: PostState = {
     renderer,
     scene,
+    fastSoftware: Boolean(options?.fastSoftware && isSoftwareWebGl(renderer)),
     size: new THREE.Vector2(),
     composer: null,
     renderPass: null,
@@ -165,11 +177,11 @@ export const createWorldPost = (
   };
   return {
     render(camera) {
-      if (!st.enabled || !camera) return false;
+      if (!st.enabled || !camera || st.fastSoftware) return false;
       applyPostTone(st, true);
       runPostBeforeRender(st, camera);
       st.renderPass!.camera = camera;
-      st.gtao!.camera = camera;
+      if (st.gtao) st.gtao.camera = camera;
       st.composer!.render();
       return true;
     },

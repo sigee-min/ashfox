@@ -96,7 +96,7 @@ assert.equal(optimizeVertexCache([0, 1, 9, 0, 9, 1], 3).remap, null);
 const positions = Array.from({ length: grid.vertexCount }, (_, v) => [v, v * 2, v * 3]).flat();
 const normals = Array.from({ length: grid.vertexCount }, () => [0, 1, 0]).flat();
 const joints = Array.from({ length: grid.vertexCount }, (_, v) => v % 200);
-const writer = new GltfBinaryWriter(false);
+const writer = new GltfBinaryWriter();
 const primitive = compileGltfPrimitive(
   writer,
   positions,
@@ -132,8 +132,8 @@ for (let v = 0; v < grid.vertexCount; v += 1) {
 }
 assert.equal(primitive.attributes.TANGENT, undefined, 'no tangents without a normal map');
 
-// Quantized (optimized-encoding) primitives get the same deterministic order.
-const quantizedWriter = new GltfBinaryWriter(true);
+// Quantized primitives get the same deterministic order.
+const quantizedWriter = new GltfBinaryWriter();
 const kept = compileGltfPrimitive(
   quantizedWriter,
   positions.map((p) => p / 2000),

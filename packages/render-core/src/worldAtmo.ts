@@ -14,6 +14,7 @@ import {
   type WorldAtmoStageInput,
   type WorldAtmoStateInput,
 } from '@ashfox/engine-core/exports/worldSdk';
+import { FAST_WORLD_SKY_FRAGMENT_GLSL, isSoftwareWebGl } from './webglSoftware';
 import { bindWorldRootPom } from './worldWaterPom';
 
 const T = WORLD_ATMO_TUNING;
@@ -28,37 +29,12 @@ export interface WorldWaterEnv {
   readonly fogDensity: number;
 }
 
-interface WorldAtmosphere {
-  attach(root: THREE.Object3D, camera?: THREE.Camera): void;
-  prepareRoot(root: THREE.Object3D): void;
-  detach(): void;
-  setEnabled(next: boolean): boolean;
-  update(camera?: THREE.Camera, delta?: number): void;
-  isAttached(): boolean;
-  isActive(): boolean;
-  setStage(plain: WorldAtmoStageInput, opts?: { readonly bake?: boolean }): boolean;
-  resetStage(): boolean;
-  rebake(): void;
-  getWaterEnv(): WorldWaterEnv;
-  dispose(): void;
-}
-
-interface AerialUniforms {
-  uAerialZenith: { value: THREE.Color };
-  uAerialHorizon: { value: THREE.Color };
-  uAerialFog: { value: THREE.Color };
-  uAerialSunDir: { value: THREE.Vector3 };
-  uAerialSunColor: { value: THREE.Color };
-  uAerialNear: { value: number };
-  uAerialMid: { value: number };
-  uAerialFar: { value: number };
-  uAerialRayleighGain: { value: number };
-  uAerialMieGain: { value: number };
-}
+type AerialUniforms = ReturnType<typeof createAerialUniforms>;
 
 interface AtmoState {
   readonly scene: THREE.Scene;
   readonly renderer?: THREE.WebGLRenderer;
+  readonly fastSoftware: boolean;
   readonly skyMat: THREE.ShaderMaterial;
   readonly sky: THREE.Mesh;
   readonly hemi: THREE.HemisphereLight;
@@ -84,7 +60,7 @@ interface AtmoState {
   sunIntensity: number;
 }
 
-const createAerialUniforms = (): AerialUniforms => ({
+const createAerialUniforms = () => ({
   uAerialZenith: { value: new THREE.Color(T.fallbackSkyColor) },
   uAerialHorizon: { value: new THREE.Color(T.fallbackHorizonColor) },
   uAerialFog: { value: new THREE.Color(T.fallbackFogColor) },
@@ -97,7 +73,7 @@ const createAerialUniforms = (): AerialUniforms => ({
   uAerialMieGain: { value: T.aerialMieGain },
 });
 
-const createSkyMaterial = (): THREE.ShaderMaterial =>
+const createSkyMaterial = (fastSoftware: boolean): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({
     name: 'world_sky',
     uniforms: {
@@ -111,7 +87,7 @@ const createSkyMaterial = (): THREE.ShaderMaterial =>
       uCloudCover: { value: T.cloudCoverage },
     },
     vertexShader: WORLD_SKY_VERTEX_GLSL,
-    fragmentShader: WORLD_SKY_FRAGMENT_GLSL,
+    fragmentShader: fastSoftware ? FAST_WORLD_SKY_FRAGMENT_GLSL : WORLD_SKY_FRAGMENT_GLSL,
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
@@ -189,10 +165,10 @@ const prepareWorldMeshes = (
   aerial: AerialUniforms,
   worldRoot: THREE.Object3D | null = root,
 ): void => {
+  bindWorldRootPom(root, worldRoot);
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) prepareMeshMaterials(obj as THREE.Mesh, csm, aerial);
   });
-  bindWorldRootPom(root, worldRoot);
 };
 
 const readWorldMeta = (root: THREE.Object3D | null) => {
@@ -203,7 +179,7 @@ const readWorldMeta = (root: THREE.Object3D | null) => {
 };
 
 const bakeAtmoEnvironment = (st: AtmoState): void => {
-  if (!st.renderer) return;
+  if (!st.renderer || st.fastSoftware) return;
   st.envRT?.dispose();
   const envScene = new THREE.Scene();
   const envSky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), st.skyMat);
@@ -214,20 +190,32 @@ const bakeAtmoEnvironment = (st: AtmoState): void => {
   envSky.geometry.dispose();
 };
 
+const ensureFallbackSun = (st: AtmoState): void => {
+  if (st.csm || st.fallbackSun) return;
+  st.fallbackSun = new THREE.DirectionalLight(st.sunColor, st.sunIntensity);
+  st.fallbackSun.name = 'ashfoxWorldSun';
+  st.fallbackSun.position.copy(st.lightDir).multiplyScalar(280);
+  st.group.add(st.fallbackSun, st.fallbackSun.target);
+};
+
 const ensureAtmoCsm = (st: AtmoState, camera?: THREE.Camera): void => {
-  if (st.csm || !camera) return;
+  if (st.csm || !camera || st.fastSoftware || (st.renderer && !st.renderer.shadowMap.enabled)) {
+    if (!st.csm) ensureFallbackSun(st);
+    return;
+  }
   if (st.fallbackSun) {
     st.fallbackSun.target.removeFromParent();
     st.fallbackSun.removeFromParent();
     st.fallbackSun = null;
   }
+  const software = isSoftwareWebGl(st.renderer);
   const csm = new CSM({
     camera,
     parent: st.group,
-    cascades: T.csmCascades,
+    cascades: software ? 1 : T.csmCascades,
     maxFar: T.csmMaxFar,
     mode: 'practical',
-    shadowMapSize: T.csmShadowMapSize,
+    shadowMapSize: software ? Math.min(T.csmShadowMapSize, 512) : T.csmShadowMapSize,
     shadowBias: T.csmShadowBias,
     lightDirection: st.lightDir.clone().negate(),
     lightIntensity: st.sunIntensity,
@@ -338,12 +326,7 @@ const attachAtmoRoot = (st: AtmoState, root: THREE.Object3D, camera?: THREE.Came
   st.fog = null;
   applyResolvedAtmoStage(st, resolveWorldAtmoStage(meta.worldState));
   if (camera) ensureAtmoCsm(st, camera);
-  else if (!st.csm && !st.fallbackSun) {
-    st.fallbackSun = new THREE.DirectionalLight(st.sunColor, st.sunIntensity);
-    st.fallbackSun.name = 'ashfoxWorldSun';
-    st.fallbackSun.position.copy(st.lightDir).multiplyScalar(280);
-    st.group.add(st.fallbackSun, st.fallbackSun.target);
-  }
+  else ensureFallbackSun(st);
   bakeAtmoEnvironment(st);
   prepareWorldMeshes(root, st.csm, st.aerial);
   st.attached = true;
@@ -391,8 +374,12 @@ const disposeAtmoState = (st: AtmoState): void => {
   st.skyMat.dispose();
 };
 
-const createAtmoState = (scene: THREE.Scene, renderer?: THREE.WebGLRenderer): AtmoState => {
-  const skyMat = createSkyMaterial();
+const createAtmoState = (
+  scene: THREE.Scene,
+  renderer?: THREE.WebGLRenderer,
+  fastSoftware = false,
+): AtmoState => {
+  const skyMat = createSkyMaterial(fastSoftware);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(T.skyRadius, 48, 24), skyMat);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
@@ -407,6 +394,7 @@ const createAtmoState = (scene: THREE.Scene, renderer?: THREE.WebGLRenderer): At
   return {
     scene,
     renderer,
+    fastSoftware,
     skyMat,
     sky,
     hemi,
@@ -468,23 +456,26 @@ const resetAtmoStage = (st: AtmoState): boolean => {
 export const createWorldAtmosphere = (
   scene: THREE.Scene,
   renderer?: THREE.WebGLRenderer,
-): WorldAtmosphere => {
-  const st = createAtmoState(scene, renderer);
+  options?: { readonly fastSoftware?: boolean },
+) => {
+  const fastSw = Boolean(options?.fastSoftware && isSoftwareWebGl(renderer));
+  const st = createAtmoState(scene, renderer, fastSw);
   return {
-    attach: (root, camera) => attachAtmoRoot(st, root, camera),
-    prepareRoot: (root) => {
+    attach: (root: THREE.Object3D, camera?: THREE.Camera) => attachAtmoRoot(st, root, camera),
+    prepareRoot: (root: THREE.Object3D) => {
       if (st.attached) prepareWorldMeshes(root, st.csm, st.aerial, st.worldRoot ?? root);
     },
     detach: () => detachAtmoState(st),
-    setEnabled: (next) => {
+    setEnabled: (next: boolean) => {
       st.enabled = Boolean(next);
       syncAtmoEnabled(st);
       return st.attached && st.enabled;
     },
-    update: (camera, delta = 0) => updateAtmoFrame(st, camera, delta),
+    update: (camera?: THREE.Camera, delta = 0) => updateAtmoFrame(st, camera, delta),
     isAttached: () => st.attached,
     isActive: () => st.attached && st.enabled,
-    setStage: (plain, opts) => setAtmoStage(st, plain, opts),
+    setStage: (plain: WorldAtmoStageInput, opts?: { readonly bake?: boolean }) =>
+      setAtmoStage(st, plain, opts),
     resetStage: () => resetAtmoStage(st),
     rebake: () => {
       if (!st.attached) return;

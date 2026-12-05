@@ -10,7 +10,7 @@ import { createGltfBundle } from './bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachModelLods } from './lod/lodEmit';
-import { compressGltfWithMeshopt } from './mesh/meshopt';
+import { compressGltfWithMeshopt, compressGltfWithMeshoptSync } from './mesh/meshopt';
 import { compileGltfScene } from './scene';
 import { compileGltfTextures } from './material/textureCompile';
 import {
@@ -38,8 +38,8 @@ export const buildGltf = (
   assertValidatedExportTargetDocument(document, ['glb', 'gltf']);
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
-  const writer = new GltfBinaryWriter(options.quantize ?? true);
-  const autoOpt = profile.imageStorage === 'embedded' && writer.isQuantized;
+  const writer = new GltfBinaryWriter();
+  const autoOpt = profile.imageStorage === 'embedded';
   const { modelFileName, textureDirectory } = modelPathInfo(profile.modelPath);
   const textures = orderedTextures(document);
   const texOpts = { ...options, packMegaAtlas: options.packMegaAtlas ?? autoOpt };
@@ -102,12 +102,12 @@ export const exportGltf = (
   });
   const validatedDocument = validation.document;
   const withLod = attachModelLods(buildGltf(validatedDocument), validatedDocument);
-  const compiled: CompiledGltf = {
+  const compiled = compressGltfWithMeshoptSync({
     ...withLod,
     document: appendHooksToGltfDocument(withLod.document, undefined, {
       unitScale: GLTF_UNIT_SCALE,
     }),
-  };
+  });
   const crowdBat = bakeModelCrowdBat(validatedDocument, compiled);
   return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };
@@ -123,23 +123,16 @@ export const exportGltfResolved = async (
   });
   const validatedDocument = validation.document;
   const profile = validation.profile;
-  const encoding = options.encoding ?? 'optimized';
-  if (encoding !== 'portable' && encoding !== 'optimized')
-    throw new TypeError('Unknown glTF encoding');
   const resolvedTextures =
     profile.imageStorage === 'external'
       ? undefined
       : await resolveGltfTextures(validatedDocument, options.resolveBlob);
-  const quantize = encoding !== 'portable';
-  const optimized = encoding === 'optimized';
   const plain = buildGltf(validatedDocument, {
     resolvedTextures,
-    quantize,
-    packMegaAtlas: optimized && profile.imageStorage === 'embedded',
-    optimized,
+    packMegaAtlas: profile.imageStorage === 'embedded',
+    optimized: true,
   });
-  const withLod =
-    options.includeLods === false ? plain : attachModelLods(plain, validatedDocument, { quantize });
+  const withLod = options.includeLods === false ? plain : attachModelLods(plain, validatedDocument);
   const withHooks: CompiledGltf = {
     ...withLod,
     document: appendHooksToGltfDocument(withLod.document, options.hooks, {
@@ -147,6 +140,6 @@ export const exportGltfResolved = async (
     }),
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
-  const compiled = encoding === 'portable' ? withHooks : await compressGltfWithMeshopt(withHooks);
+  const compiled = await compressGltfWithMeshopt(withHooks);
   return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };

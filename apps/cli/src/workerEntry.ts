@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { compileNodeBundle, failureMessage, type Snapshot } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride, HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
 import { prepare } from './observe/prepare';
 
@@ -59,6 +60,7 @@ export const isPoolWorker = (): boolean =>
 
 /** Dispatches a single-shot worker thread task for observation, dev preview or build. */
 export const executeWorker = async (signal: AbortSignal): Promise<void> => {
+  await waitForMeshoptEncoder();
   if (workerData.observe) {
     runObserveWorker(workerData.observe);
     return;

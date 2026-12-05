@@ -76,7 +76,7 @@ world aethelgard_openworld {
   }
 
   settlement crown_market {
-    at = (-70, 22);
+    at = (-66, 24);
     radius = 28;
     safe_zone = 36;
     flatten { blend = 14; elevation = 28; }
@@ -90,7 +90,7 @@ world aethelgard_openworld {
     districts = [citadel_acropolis, civic_plaza, market_ward, artisan_residential, outskirts_farmland];
     buildings {
       tavern as golden_flagon;
-      blacksmith as royal_anvil;
+      blacksmith as royal_anvil { facing = east; }
       timber_house as guild_hall;
       thatch_cottage as baker_cottage;
     }
@@ -179,14 +179,14 @@ world aethelgard_openworld {
     kind = citadel;
     at = (-14, -46);
     elevation = 124;
-    visibility_from = [(-70, 22), (28, 42)];
+    visibility_from = [(-66, 24), (28, 42)];
   }
 
   zone thornwood_edge {
     kind = wild;
     bounds = ((0, -32), (24, -6));
     danger = 2;
-    patrol_routes = [(12, -19), (17, -19), (17, -14)];
+    patrol_routes = [(20, -19), (20, -14), (17, -14)];
     encounter {
       cooldown = 40;
       max_active = 4;

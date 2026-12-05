@@ -1,4 +1,9 @@
-import { align4, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import {
+  decodeMeshoptGltfView,
+  encodeMeshoptGltfView,
+  type MeshoptViewSpec,
+} from '@ashfox/engine-core';
+import { align4, clamp01, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import { stable } from '../../shared/digest';
 
 export interface GlbBufferView {
@@ -321,6 +326,10 @@ const spansDisjoint = (
 export const hasExclusiveAccessorSpan = (gltf: GlbJson, accIdx: number): boolean => {
   const target = accessorByteSpan(gltf, accIdx);
   if (!target || (gltf.images ?? []).some((img) => img.bufferView === target.bv)) return false;
+  const meshopt = gltf.bufferViews?.[target.bv]?.extensions?.EXT_meshopt_compression;
+  if (meshopt && (meshopt.mode !== 'ATTRIBUTES' || (meshopt.filter && meshopt.filter !== 'NONE'))) {
+    return false;
+  }
   return (gltf.accessors ?? []).every((_, idx) => {
     if (idx === accIdx) return true;
     const other = accessorByteSpan(gltf, idx);
@@ -328,24 +337,49 @@ export const hasExclusiveAccessorSpan = (gltf: GlbJson, accIdx: number): boolean
   });
 };
 
+const toMeshoptSpec = (
+  meshopt: NonNullable<NonNullable<GlbBufferView['extensions']>['EXT_meshopt_compression']>,
+): MeshoptViewSpec => ({
+  count: meshopt.count,
+  byteStride: meshopt.byteStride,
+  mode: meshopt.mode as MeshoptViewSpec['mode'],
+  ...(meshopt.filter ? { filter: meshopt.filter as MeshoptViewSpec['filter'] } : {}),
+});
+
+const decodeViewBytes = (bv: GlbBufferView, binChunk: Uint8Array): Uint8Array | null => {
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  if (!meshopt) return binChunk;
+  if (meshopt.buffer !== 0) return null;
+  const compressed = binChunk.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength);
+  return decodeMeshoptGltfView(compressed, toMeshoptSpec(meshopt));
+};
+
+const isSupportedVec2Accessor = (acc: NonNullable<GlbJson['accessors']>[number]): boolean =>
+  acc.bufferView !== undefined &&
+  !acc.sparse &&
+  acc.type === 'VEC2' &&
+  Boolean(acc.count) &&
+  (acc.componentType === 5126 || (acc.componentType === 5123 && Boolean(acc.normalized)));
+
 const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
-  if (!acc || acc.bufferView === undefined || acc.sparse || acc.type !== 'VEC2' || !acc.count) {
-    return null;
-  }
-  if (acc.componentType !== 5126 && !(acc.componentType === 5123 && acc.normalized)) return null;
-  const bv = gltf.bufferViews?.[acc.bufferView];
-  if (!bv || (bv.buffer ?? 0) !== 0 || bv.extensions?.EXT_meshopt_compression) return null;
+  if (!acc || !isSupportedVec2Accessor(acc)) return null;
+  const bv = gltf.bufferViews?.[acc.bufferView!];
+  const meshopt = bv?.extensions?.EXT_meshopt_compression;
+  if (!bv || (meshopt ? meshopt.buffer !== 0 : (bv.buffer ?? 0) !== 0)) return null;
   const compSize = acc.componentType === 5126 ? 4 : 2;
   return {
-    count: acc.count,
+    acc,
+    bv,
+    meshopt,
+    count: acc.count!,
     isFloat: acc.componentType === 5126,
-    stride: bv.byteStride ?? compSize * 2,
-    baseOffset: (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0),
+    stride: meshopt?.byteStride ?? bv.byteStride ?? compSize * 2,
+    baseOffset: meshopt ? (acc.byteOffset ?? 0) : (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0),
   };
 };
 
-/** Read a VEC2 `TEXCOORD_0` accessor into float pairs (supports FLOAT 5126 & normalized USHORT 5123). */
+/** Read a VEC2 `TEXCOORD_0` accessor into float pairs (supports FLOAT 5126, USHORT 5123 & meshopt). */
 export const readVec2Accessor = (
   gltf: GlbJson,
   binChunk: Uint8Array,
@@ -353,7 +387,9 @@ export const readVec2Accessor = (
 ): Float32Array | null => {
   const layout = resolveVec2AccessorLayout(gltf, accessorIdx);
   if (!layout) return null;
-  const view = new DataView(binChunk.buffer, binChunk.byteOffset, binChunk.byteLength);
+  const raw = decodeViewBytes(layout.bv, binChunk);
+  if (!raw) return null;
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const out = new Float32Array(layout.count * 2);
   for (let i = 0; i < layout.count; i += 1) {
     const off = layout.baseOffset + i * layout.stride;
@@ -365,29 +401,24 @@ export const readVec2Accessor = (
   return out;
 };
 
-/** Write remapped VEC2 UVs back into an existing accessor bufferView in-place. */
-export const writeVec2AccessorInPlace = (
-  gltf: GlbJson,
-  binChunk: Uint8Array,
-  accessorIdx: number,
+const patchVec2Bytes = (
+  bytes: Uint8Array,
+  count: number,
+  stride: number,
+  baseOffset: number,
+  isFloat: boolean,
   uvs: Float32Array,
-): void => {
-  const acc = gltf.accessors![accessorIdx]!;
-  const bv = gltf.bufferViews![acc.bufferView!]!;
-  const compSize = acc.componentType === 5126 ? 4 : 2;
-  const stride = bv.byteStride ?? compSize * 2;
-  const baseOffset = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-  const view = new DataView(binChunk.buffer, binChunk.byteOffset, binChunk.byteLength);
+): { min: [number, number]; max: [number, number] } => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let minU = Number.POSITIVE_INFINITY;
   let minV = Number.POSITIVE_INFINITY;
   let maxU = Number.NEGATIVE_INFINITY;
   let maxV = Number.NEGATIVE_INFINITY;
-  const isFloat = acc.componentType === 5126;
-  for (let i = 0; i < acc.count!; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const u = uvs[i * 2]!;
     const v = uvs[i * 2 + 1]!;
-    const outU = isFloat ? u : Math.round(Math.max(0, Math.min(1, u)) * 65535);
-    const outV = isFloat ? v : Math.round(Math.max(0, Math.min(1, v)) * 65535);
+    const outU = isFloat ? u : Math.round(clamp01(u) * 65535);
+    const outV = isFloat ? v : Math.round(clamp01(v) * 65535);
     minU = Math.min(minU, outU);
     minV = Math.min(minV, outV);
     maxU = Math.max(maxU, outU);
@@ -401,8 +432,47 @@ export const writeVec2AccessorInPlace = (
       view.setUint16(off + 2, outV, true);
     }
   }
-  if (acc.min && acc.max) {
-    acc.min = [minU, minV];
-    acc.max = [maxU, maxV];
+  return { min: [minU, minV], max: [maxU, maxV] };
+};
+
+/** Write remapped VEC2 UVs back into an existing accessor bufferView (updating meshopt views too). */
+export const writeVec2AccessorInPlace = (
+  gltf: GlbJson,
+  binChunk: Uint8Array,
+  accessorIdx: number,
+  uvs: Float32Array,
+): Uint8Array => {
+  const layout = resolveVec2AccessorLayout(gltf, accessorIdx)!;
+  const target = layout.meshopt ? decodeViewBytes(layout.bv, binChunk)! : binChunk;
+  const bounds = patchVec2Bytes(
+    target,
+    layout.count,
+    layout.stride,
+    layout.baseOffset,
+    layout.isFloat,
+    uvs,
+  );
+  if (layout.acc.min && layout.acc.max) {
+    layout.acc.min = bounds.min;
+    layout.acc.max = bounds.max;
   }
+  if (!layout.meshopt) return binChunk;
+  const encoded = encodeMeshoptGltfView(target, toMeshoptSpec(layout.meshopt));
+  const payload = encoded ?? target;
+  const offset = align4(binChunk.byteLength);
+  if (encoded) {
+    layout.meshopt.byteOffset = offset;
+    layout.meshopt.byteLength = encoded.byteLength;
+  } else {
+    delete layout.bv.extensions?.EXT_meshopt_compression;
+    if (layout.bv.extensions && Object.keys(layout.bv.extensions).length === 0) {
+      delete layout.bv.extensions;
+    }
+    layout.bv.byteOffset = offset;
+    layout.bv.byteLength = target.byteLength;
+  }
+  const merged = new Uint8Array(offset + payload.byteLength);
+  merged.set(binChunk, 0);
+  merged.set(payload, offset);
+  return merged;
 };

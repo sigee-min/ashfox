@@ -55,6 +55,40 @@ export const WORLD_FLORA_VERT_BODY = [
   'transformed.z += cos(swayP * 0.85) * uFloraAmp * 0.7 * swayW;',
 ].join('\n');
 
+export const WORLD_FOLIAGE_NORM_FRAG = [
+  'float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;',
+  '#ifdef FLAT_SHADED',
+  '\tvec3 fdx = dFdx( vViewPosition );',
+  '\tvec3 fdy = dFdy( vViewPosition );',
+  '\tvec3 normal = normalize( cross( fdx, fdy ) );',
+  '#else',
+  '\tvec3 normal = normalize( vNormal );',
+  '#endif',
+  '#if defined( USE_NORMALMAP_TANGENTSPACE ) || defined( USE_CLEARCOAT_NORMALMAP ) || defined( USE_ANISOTROPY )',
+  '\t#ifdef USE_TANGENT',
+  '\t\tmat3 tbn = mat3( normalize( vTangent ), normalize( vBitangent ), normal );',
+  '\t#else',
+  '\t\tmat3 tbn = getTangentFrame( - vViewPosition, normal,',
+  '\t\t#if defined( USE_NORMALMAP )',
+  '\t\t\tvNormalMapUv',
+  '\t\t#elif defined( USE_CLEARCOAT_NORMALMAP )',
+  '\t\t\tvClearcoatNormalMapUv',
+  '\t\t#else',
+  '\t\t\tvUv',
+  '\t\t#endif',
+  '\t\t);',
+  '\t#endif',
+  '#endif',
+  '#ifdef USE_CLEARCOAT_NORMALMAP',
+  '\t#ifdef USE_TANGENT',
+  '\t\tmat3 tbn2 = mat3( normalize( vTangent ), normalize( vBitangent ), normal );',
+  '\t#else',
+  '\t\tmat3 tbn2 = getTangentFrame( - vViewPosition, normal, vClearcoatNormalMapUv );',
+  '\t#endif',
+  '#endif',
+  'vec3 nonPerturbedNormal = normal;',
+].join('\n');
+
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const degToRad = (deg: number): number => (deg * Math.PI) / 180;
