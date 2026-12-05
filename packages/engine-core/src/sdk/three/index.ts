@@ -8,6 +8,8 @@ import { THREE_WORLD_HELPERS, THREE_WORLD_TYPES } from './world';
 import { THREE_WORLD_ATMO_HELPERS, THREE_WORLD_ATMO_TYPES } from './worldAtmo';
 import { THREE_WORLD_POST_HELPERS, THREE_WORLD_POST_TYPES } from './worldPost';
 import { THREE_WORLD_WATER_HELPERS, THREE_WORLD_WATER_TYPES } from './worldWater';
+import { THREE_WORLD_WATER_PLANAR_HELPERS } from './worldWaterPlanar';
+import { THREE_WORLD_POM_HELPERS } from './worldWaterPom';
 
 const THREE_MOD = 'three';
 
@@ -117,6 +119,8 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     THREE_SPRITE_TYPES,
     manifestBanner + THREE_HELPERS,
     THREE_WORLD_WATER_HELPERS,
+    THREE_WORLD_WATER_PLANAR_HELPERS,
+    THREE_WORLD_POM_HELPERS,
     THREE_WORLD_ATMO_HELPERS,
     THREE_WORLD_POST_HELPERS,
     THREE_SPRITE_HELPERS,

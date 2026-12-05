@@ -1,20 +1,32 @@
-import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_ATMO_TUNING,
+  WORLD_WATER_TUNING,
+  formatShaderFloat,
+} from '../../settings';
 
 const T = WORLD_WATER_TUNING;
+const A = WORLD_ATMO_TUNING;
 const f = formatShaderFloat;
 const FOAM_RGB = T.foamColor.map(f).join(', ');
+const UW_TINT_RGB = T.underwaterTint.map(f).join(', ');
+const UW_EXT_RGB = T.underwaterExtinction.map(f).join(', ');
 
 /**
  * Godot 4 spatial shader (`ashfox_world_water.gdshader`) implementing parity with Three.js & Unity:
- * Beer-Lambert depth absorption, dual-phase flow-advected normals (`UV2`) + anisotropic optical-flow ripples,
- * steep-rapids & narrow shoreline lace foam, multi-band sky reflections, dual-lobe GGX sun sparkle (0.035),
- * and advected shallow caustics + god-rays.
+ * planar mirror reflection (`reflection_tex`), shallow Beer-Lambert riverbed optics, underwater Snell's window
+ * & god rays, distant Toksvig roughness filtering, and Rayleigh aerial horizon blend.
  */
 export const GD_WORLD_WATER_SHADER = `shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
 
 uniform sampler2D ripple_map : hint_normal, repeat_enable;
+uniform sampler2D reflection_tex : source_color, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
+uniform float has_planar_refl = 0.0;
+uniform mat4 refl_vp = mat4(1.0);
+uniform float water_plane_y = 0.0;
+uniform float underwater_factor : hint_range(0.0, 1.0) = 0.0;
 uniform float flow_speed : hint_range(0.0, 10.0) = ${DEFAULT_ASHFOX_SETTINGS.water.flowSpeed.toFixed(2)};
 uniform float clarity : hint_range(0.0, 1.0) = ${DEFAULT_ASHFOX_SETTINGS.water.clarity.toFixed(2)};
 uniform float wave_height : hint_range(0.0, 3.0) = ${DEFAULT_ASHFOX_SETTINGS.water.waveHeight.toFixed(2)};
@@ -28,9 +40,12 @@ uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
 uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
 uniform vec3 sky_color : source_color = vec3(0.36, 0.58, 0.83);
 uniform vec3 horizon_color : source_color = vec3(0.78, 0.87, 0.96);
+uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
+uniform float fog_density = 0.0012;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
+varying vec4 v_refl_clip;
 
 float hash21(vec2 p) {
 \tp = fract(p * vec2(123.34, 456.21));
@@ -49,7 +64,7 @@ float value_noise(vec2 p) {
 \treturn mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-float wave_height(vec2 p) {
+float wave_height_fn(vec2 p) {
 \tvec2 p_macro = p * 0.55;
 \tvec2 warp = vec2(value_noise(p_macro * 0.72), value_noise(p_macro * 0.72 + vec2(7.3, 13.1))) * 0.85;
 \tvec2 rm = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * (p_macro + warp);
@@ -62,9 +77,9 @@ float wave_height(vec2 p) {
 
 vec2 proc_wave_grad(vec2 p) {
 \tfloat eps = 0.07;
-\tfloat h0 = wave_height(p);
-\tfloat hx = wave_height(p + vec2(eps, 0.0));
-\tfloat hz = wave_height(p + vec2(0.0, eps));
+\tfloat h0 = wave_height_fn(p);
+\tfloat hx = wave_height_fn(p + vec2(eps, 0.0));
+\tfloat hz = wave_height_fn(p + vec2(0.0, eps));
 \treturn vec2(h0 - hx, h0 - hz) / eps;
 }
 
@@ -78,6 +93,7 @@ void vertex() {
 \tVERTEX.y += (w1 * 0.6 + w2 * 0.4) * 0.026 * max(wave_height, 0.0) * is_top;
 \tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 \tv_world_norm = wn;
+\tv_refl_clip = refl_vp * vec4(v_world_pos, 1.0);
 }
 
 float caustic_pattern(vec2 p, float t) {
@@ -116,15 +132,35 @@ void sample_flow_normals(vec2 uv_coord, vec2 world_xz, vec2 flow_vec, float t, o
 \tout_sparkle_n = normalize(vec3(tn.x * 0.85 + proc_grad.x * 0.30 * cap_boost, 1.0, tn.y * 0.85 + proc_grad.y * 0.30 * cap_boost));
 }
 
+vec3 sample_sky_fallback(vec3 refl_dir, vec3 l_dir) {
+\tfloat up = clamp(refl_dir.y, 0.0, 1.0);
+\tvec3 sky_band = mix(horizon_color, sky_color, pow(up, 0.52));
+\tvec3 zenith_band = mix(sky_band, sky_color * 0.72, smoothstep(0.42, 0.95, up));
+\tvec3 horizon_band = mix(zenith_band, horizon_color * 1.05, exp(-up * 16.0) * 0.44);
+\tvec3 refl_col = mix(horizon_band, horizon_color * 0.44, smoothstep(0.0, -0.28, refl_dir.y));
+\tfloat r_dot_l = max(dot(refl_dir, l_dir), 0.0);
+\trefl_col += sun_color * (pow(r_dot_l, 12.0) * 0.25 + pow(r_dot_l, 72.0) * 0.55);
+\treturn refl_col;
+}
+
 void fragment() {
 \tfloat t = water_time * max(flow_speed, 0.0);
 \tvec2 active_uv = UV;
 \tvec2 world_xz = v_world_pos.xz;
 \tvec3 surf_n = normalize(v_world_norm);
 \tfloat is_vert = 1.0 - abs(surf_n.y);
+\tvec3 view_vec = CAMERA_POSITION_WORLD - v_world_pos;
+\tfloat dist = length(view_vec);
+\tvec3 view_dir = view_vec / max(dist, 0.0001);
+\tvec3 l_dir = normalize(sun_dir);
+
+\tfloat dist_norm_fade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
 \tvec3 ripple_n;
 \tvec3 sparkle_ripple_n;
 \tsample_flow_normals(active_uv, world_xz, UV2, t, ripple_n, sparkle_ripple_n);
+\tripple_n = normalize(mix(vec3(0.0, 1.0, 0.0), ripple_n, dist_norm_fade));
+\tsparkle_ripple_n = normalize(mix(vec3(0.0, 1.0, 0.0), sparkle_ripple_n, dist_norm_fade * dist_norm_fade));
+
 \tfloat refr_gain = mix(0.5, 1.45, clamp(refraction, 0.0, 2.0) * 0.5);
 \tvec3 refr_ripple_n = vec3(ripple_n.x * refr_gain, ripple_n.y, ripple_n.z * refr_gain);
 \tvec3 slope_n = normalize(vec3(refr_ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), refr_ripple_n.z + surf_n.z * 0.72));
@@ -140,49 +176,55 @@ void fragment() {
 \tfloat depth = clamp(VERTEX.z - view_pos.z, 0.0, 32.0);
 
 \tfloat uw_clarity = clamp(underwater_clarity, 0.0, 1.0);
-\tvec3 absorption = exp(-depth * mix(1.45, 0.72, uw_clarity) * vec3(0.52, 0.16, 0.08));
-\tvec3 shallow_col = mix(vec3(0.012, 0.135, 0.13), vec3(0.032, 0.23, 0.185), clamp(1.0 - depth * 0.6, 0.0, 1.0));
-\tvec3 deep_col = vec3(0.004, 0.024, 0.072);
+\tvec3 absorption = exp(-depth * mix(1.35, 0.58, uw_clarity) * vec3(0.62, 0.18, 0.075));
+\tvec3 shallow_col = mix(vec3(0.015, 0.155, 0.15), vec3(0.038, 0.26, 0.21), clamp(1.0 - depth * 0.55, 0.0, 1.0));
+\tvec3 deep_col = vec3(0.003, 0.018, 0.058);
 \tvec3 body = mix(deep_col, shallow_col, absorption);
 
 \tfloat flow_spd = length(UV2);
 \tfloat p0 = fract(t * ${f(T.flowPhaseRate)});
 \tfloat p1 = fract(p0 + 0.5);
 \tfloat p_blend = abs(2.0 * p0 - 1.0);
+\tfloat caustic_dist_fade = smoothstep(110.0, 18.0, dist);
 \tfloat c_a = caustic_pattern((world_xz - UV2 * (p0 * 1.4)) * 0.45, t);
 \tfloat c_b = caustic_pattern((world_xz - UV2 * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, t);
 \tfloat caustic = mix(c_a, c_b, p_blend);
-\tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.2, 0.12, depth) * (1.0 - is_vert) * (max(caustics_strength, 0.0) / ${f(T.defaultCausticsStrength)});
-\tfloat god_ray_mask = smoothstep(3.6, 0.18, depth) * (1.0 - is_vert);
+\tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.4, 0.12, depth) * (1.0 - is_vert) * caustic_dist_fade * (max(caustics_strength, 0.0) / ${f(T.defaultCausticsStrength)});
+\tfloat god_ray_mask = smoothstep(3.6, 0.18, depth) * (1.0 - is_vert) * caustic_dist_fade;
 \tfloat ray_wave = pow(max(0.0, 0.5 + 0.5 * sin(dot(world_xz, vec2(0.75, 0.55)) * 1.4 - t * 0.7 + caustic * 2.2)), 2.5);
 \tbody += vec3(0.045, 0.11, 0.105) * ray_wave * god_ray_mask * (max(god_ray_strength, 0.0) / ${f(T.defaultGodRayStrength)});
 
-\tvec3 view_dir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
-\tvec3 l_dir = normalize(sun_dir);
-\tfloat fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n_world, view_dir), 0.02), 5.0);
+\tfloat fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - max(dot(n_world, view_dir), 0.02), 5.0);
 \tvec3 refl_dir = normalize(reflect(-view_dir, n_world));
-\tfloat up = clamp(refl_dir.y, 0.0, 1.0);
-\tvec3 sky_band = mix(horizon_color, sky_color, pow(up, 0.52));
-\tvec3 zenith_band = mix(sky_band, sky_color * 0.72, smoothstep(0.42, 0.95, up));
-\tvec3 horizon_band = mix(zenith_band, horizon_color * 1.05, exp(-up * 16.0) * 0.44);
-\tvec3 refl_col = mix(horizon_band, horizon_color * 0.44, smoothstep(0.0, -0.28, refl_dir.y));
-\tfloat r_dot_l = max(dot(refl_dir, l_dir), 0.0);
-\trefl_col += sun_color * (pow(r_dot_l, 12.0) * 0.25 + pow(r_dot_l, 72.0) * 0.55);
-\tvec3 col = mix(body, refl_col, clamp(fresnel * 0.92, 0.04, 0.94));
+\tvec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
+\tvec3 refl_col = sky_refl_col;
+\tif (has_planar_refl > 0.5 && v_refl_clip.w > 0.001 && underwater_factor < 0.5) {
+\t\tvec2 proj_uv = (v_refl_clip.xy / v_refl_clip.w) * 0.5 + 0.5;
+\t\tvec2 refl_uv = clamp(proj_uv + vec2(n_world.x, n_world.z) * ${f(T.planarReflDistort)} * refr_gain * dist_norm_fade, vec2(0.002), vec2(0.998));
+\t\tvec3 planar_col = texture(reflection_tex, refl_uv).rgb;
+\t\tfloat plane_match = 1.0 - smoothstep(${f(T.planarPlaneToleranceM)}, ${f(T.planarPlaneToleranceM * 3.0)}, abs(v_world_pos.y - water_plane_y));
+\t\trefl_col = mix(sky_refl_col, planar_col, clamp(plane_match * (1.0 - is_vert * 0.85), 0.0, 1.0));
+\t}
+
+\tfloat body_alpha = clamp(mix(0.08, 0.95, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(clarity, 0.0, 1.0)) * 0.28, 0.06, 0.96);
+\tfloat refl_weight = clamp(fresnel * 0.96, 0.02, 0.96);
+\tfloat surface_alpha = clamp(body_alpha + refl_weight * (1.0 - body_alpha), 0.06, 0.98);
+\tvec3 col = (refl_col * refl_weight + body * body_alpha * (1.0 - refl_weight)) / max(surface_alpha, 0.001);
 
 \tvec3 h_dir = normalize(view_dir + l_dir);
-\tfloat r_broad = 0.14;
+\tfloat r_var = (1.0 - dist_norm_fade) * ${f(T.toksvigRoughnessGain)};
+\tfloat r_broad = clamp(0.14 + r_var * 0.65, 0.14, 0.42);
 \tfloat a2_broad = r_broad * r_broad;
 \tfloat nh1 = max(dot(n_world, h_dir), 0.0);
 \tfloat d1 = nh1 * nh1 * (a2_broad - 1.0) + 1.0;
 \tfloat spec_broad = a2_broad / max(3.14159 * d1 * d1, 0.0005);
 
-\tfloat r_sparkle = 0.035;
+\tfloat r_sparkle = clamp(0.035 + r_var, 0.035, 0.34);
 \tfloat a2_sparkle = r_sparkle * r_sparkle;
 \tfloat nh2 = max(dot(n_sparkle, h_dir), 0.0);
 \tfloat d2 = nh2 * nh2 * (a2_sparkle - 1.0) + 1.0;
 \tfloat spec_sparkle = a2_sparkle / max(3.14159 * d2 * d2, 0.0002);
-\tcol += sun_color * (spec_broad * max(dot(n_world, l_dir), 0.0) * 0.14 + spec_sparkle * max(dot(n_sparkle, l_dir), 0.0) * 0.52);
+\tcol += sun_color * (spec_broad * max(dot(n_world, l_dir), 0.0) * 0.14 + spec_sparkle * max(dot(n_sparkle, l_dir), 0.0) * 0.48) * (0.25 + 0.75 * dist_norm_fade);
 
 \tvec2 flow_dir = flow_spd > 0.02 ? UV2 / flow_spd : normalize(vec2(0.83, -0.56));
 \tvec2 flow_perp = vec2(-flow_dir.y, flow_dir.x);
@@ -191,7 +233,7 @@ void fragment() {
 \tfloat s_a = (value_noise(b_a) + value_noise(b_a + vec2(0.65, 0.12)) + value_noise(b_a + vec2(1.3, -0.1))) / 3.0;
 \tfloat s_b = (value_noise(b_b) + value_noise(b_b + vec2(0.65, 0.12)) + value_noise(b_b + vec2(1.3, -0.1))) / 3.0;
 \tfloat streak_raw = mix(s_a, s_b, p_blend);
-\tfloat streaks = smoothstep(0.54, 0.84, streak_raw) * smoothstep(0.05, 0.35, flow_spd) * (1.0 - is_vert);
+\tfloat streaks = smoothstep(0.54, 0.84, streak_raw) * smoothstep(0.05, 0.35, flow_spd) * (1.0 - is_vert) * dist_norm_fade;
 \tcol += mix(horizon_color, vec3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
 \tfloat fall_mask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, is_vert);
@@ -213,12 +255,41 @@ void fragment() {
 \tfloat fall_wave = smoothstep(0.35, 0.86, sin(UV.y * 14.0 - t * 5.2 + shore_n1 * 3.0) * 0.5 + 0.5);
 \tfloat fall_foam = fall_mask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fall_wave * shore_n2);
 \tfloat foam_scale = max(foam_strength, 0.0) / ${f(T.defaultFoamStrength)};
-\tfloat foam = clamp(max(max(shore_foam, rapids_foam), fall_foam) * foam_scale, 0.0, 1.0);
+\tfloat foam = clamp(max(max(shore_foam, rapids_foam), fall_foam) * foam_scale, 0.0, 1.0) * (0.25 + 0.75 * dist_norm_fade);
+\tvec3 final_col = mix(col, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
+\tfloat alpha = max(surface_alpha, foam * ${f(T.foamAlphaBoostMax)});
 
-\tALBEDO = mix(col, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
+\tif (underwater_factor > 0.001) {
+\t\tfloat cos_theta_i = max(0.0, dot(-view_dir, n_world));
+\t\tfloat win_mask = smoothstep(${f(T.snellCritCos - 0.05)}, ${f(T.snellCritCos + 0.05)}, cos_theta_i);
+\t\tvec3 refr_air_dir = dot(-view_dir, -n_world) < -${f(T.snellCritCos)} ? normalize(refract(-view_dir, -n_world, 1.333)) : normalize(vec3(-view_dir.x, 0.05, -view_dir.z));
+\t\tvec3 win_sky = sample_sky_fallback(refr_air_dir, l_dir);
+\t\tvec3 tir_col = vec3(${UW_TINT_RGB}) * 0.62 + body * 0.45;
+\t\tfloat uw_rays = (caustic * 0.72 + ray_wave * 0.58) * (max(god_ray_strength, 0.0) / ${f(T.defaultGodRayStrength)});
+\t\tvec3 uw_surf_col = mix(tir_col, win_sky, win_mask) + vec3(0.06, 0.19, 0.22) * uw_rays * (0.35 + 0.65 * win_mask);
+\t\tvec3 uw_atten = exp(-dist * vec3(${UW_EXT_RGB}) * mix(1.4, 0.6, uw_clarity));
+\t\tvec3 uw_final = mix(vec3(${UW_TINT_RGB}), uw_surf_col, uw_atten);
+\t\tfinal_col = mix(final_col, uw_final, underwater_factor);
+\t\talpha = mix(alpha, mix(0.94, 0.52, win_mask), underwater_factor);
+\t} else {
+\t\tvec3 aerial_dir = -view_dir;
+\t\tfloat fg_clear = smoothstep(${f(A.aerialNearMeters)}, ${f(A.aerialMidMeters)}, dist);
+\t\tfloat far_mix = smoothstep(${f(A.aerialMidMeters)}, ${f(A.aerialFarMeters)}, dist);
+\t\tfloat rayleigh_t = clamp(1.0 - exp(-max(dist - ${f(A.aerialNearMeters)}, 0.0) * max(fog_density, 0.0) * 1.15), 0.0, 0.88) * fg_clear * ${f(A.aerialRayleighGain)};
+\t\tvec3 mid_steel = mix(sky_color * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon_color, 0.28), 0.54);
+\t\tvec3 far_haze = mix(mix(vec3(0.58, 0.74, 0.92), horizon_color, 0.65), fog_color, 0.42);
+\t\tvec3 scatter_col = mix(mid_steel, far_haze, far_mix);
+\t\tfloat mie_dot = max(dot(aerial_dir, l_dir), 0.0);
+\t\tfloat mie_phase = pow(mie_dot, 4.0) * 0.42 + pow(mie_dot, 24.0) * 0.38;
+\t\tscatter_col += sun_color * mie_phase * ${f(A.aerialMieGain)} * far_mix;
+\t\tfloat exp_fog = 1.0 - exp(-pow(dist * max(fog_density, 0.0), 2.0));
+\t\tfloat total_aerial = clamp(max(rayleigh_t, exp_fog), 0.0, 0.96);
+\t\tfinal_col = mix(final_col, scatter_col, total_aerial);
+\t}
+
+\tALBEDO = final_col;
 \tROUGHNESS = r_sparkle;
 \tSPECULAR = 0.5;
-\tfloat base_alpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(clarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
-\tALPHA = max(base_alpha, foam * ${f(T.foamAlphaBoostMax)});
+\tALPHA = alpha;
 }
 `;

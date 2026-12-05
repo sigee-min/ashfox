@@ -45,6 +45,18 @@ interface WorldWaterTuning {
   readonly flowAcrossFreq: number;
   readonly streakAlongFreq: number;
   readonly streakAcrossFreq: number;
+  readonly fresnelF0: number;
+  readonly planarReflDistort: number;
+  readonly planarPlaneToleranceM: number;
+  readonly planarClipBiasM: number;
+  readonly snellCritCos: number;
+  readonly underwaterExtinction: readonly [number, number, number];
+  readonly underwaterTint: readonly [number, number, number];
+  readonly toksvigDistMeters: number;
+  readonly toksvigRoughnessGain: number;
+  readonly pomFadeStartM: number;
+  readonly pomFadeEndM: number;
+  readonly pomHeightScale: number;
 }
 
 /**
@@ -96,6 +108,18 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   flowAcrossFreq: 1.85,
   streakAlongFreq: 0.22,
   streakAcrossFreq: 2.4,
+  fresnelF0: 0.02,
+  planarReflDistort: 0.042,
+  planarPlaneToleranceM: 0.65,
+  planarClipBiasM: 0.03,
+  snellCritCos: 0.6614,
+  underwaterExtinction: [0.22, 0.065, 0.038],
+  underwaterTint: [0.025, 0.19, 0.27],
+  toksvigDistMeters: 38.0,
+  toksvigRoughnessGain: 0.28,
+  pomFadeStartM: 2.0,
+  pomFadeEndM: 18.0,
+  pomHeightScale: 0.035,
 });
 
 /** Formats a numeric constant with a decimal point for GLSL/HLSL/GDShader float literals. */

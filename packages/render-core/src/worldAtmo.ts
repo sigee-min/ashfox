@@ -14,6 +14,7 @@ import {
   type WorldAtmoStageInput,
   type WorldAtmoStateInput,
 } from '@ashfox/engine-core/exports/worldSdk';
+import { bindWorldRootPom } from './worldWaterPom';
 
 const T = WORLD_ATMO_TUNING;
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora/i;
@@ -186,19 +187,17 @@ const prepareWorldMeshes = (
   root: THREE.Object3D,
   csm: CSM | null,
   aerial: AerialUniforms,
+  worldRoot: THREE.Object3D | null = root,
 ): void => {
   root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) prepareMeshMaterials(mesh, csm, aerial);
+    if ((obj as THREE.Mesh).isMesh) prepareMeshMaterials(obj as THREE.Mesh, csm, aerial);
   });
+  bindWorldRootPom(root, worldRoot);
 };
 
-const readWorldMeta = (
-  root: THREE.Object3D | null,
-): { readonly size: number; readonly worldState?: WorldAtmoStateInput } => {
+const readWorldMeta = (root: THREE.Object3D | null) => {
   const meta = (
-    root?.userData as
-      { worldMeta?: { size?: number; worldState?: WorldAtmoStateInput } } | undefined
+    root?.userData as { worldMeta?: { size?: number; worldState?: WorldAtmoStateInput } }
   )?.worldMeta;
   return { size: meta?.size || 256, worldState: meta?.worldState };
 };
@@ -312,9 +311,7 @@ const restoreSceneBaseline = (st: AtmoState): void => {
   st.scene.background = st.savedBg;
   st.scene.fog = st.savedFog;
   st.stateSaved = false;
-  st.savedEnv = null;
-  st.savedBg = null;
-  st.savedFog = null;
+  st.savedEnv = st.savedBg = st.savedFog = null;
 };
 
 const syncAtmoEnabled = (st: AtmoState): void => {
@@ -385,6 +382,13 @@ const detachAtmoState = (st: AtmoState): void => {
   st.csm?.remove();
   st.csm?.dispose();
   st.csm = null;
+};
+
+const disposeAtmoState = (st: AtmoState): void => {
+  detachAtmoState(st);
+  st.group.removeFromParent();
+  st.sky.geometry.dispose();
+  st.skyMat.dispose();
 };
 
 const createAtmoState = (scene: THREE.Scene, renderer?: THREE.WebGLRenderer): AtmoState => {
@@ -469,7 +473,7 @@ export const createWorldAtmosphere = (
   return {
     attach: (root, camera) => attachAtmoRoot(st, root, camera),
     prepareRoot: (root) => {
-      if (st.attached) prepareWorldMeshes(root, st.csm, st.aerial);
+      if (st.attached) prepareWorldMeshes(root, st.csm, st.aerial, st.worldRoot ?? root);
     },
     detach: () => detachAtmoState(st),
     setEnabled: (next) => {
@@ -488,11 +492,6 @@ export const createWorldAtmosphere = (
       syncAtmoEnabled(st);
     },
     getWaterEnv: () => readWaterEnvFromAtmo(st),
-    dispose: () => {
-      detachAtmoState(st);
-      st.group.removeFromParent();
-      st.sky.geometry.dispose();
-      st.skyMat.dispose();
-    },
+    dispose: () => disposeAtmoState(st),
   };
 };
