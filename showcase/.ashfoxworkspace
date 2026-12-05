@@ -326,8 +326,7 @@
   "include": ["assets/**/*.ashfox"],
   "ignore": [
     "assets/drafts/**",
-    "packs/**",
-    "demo/**"
+    "packs/**"
   ],
   "build": { "directory": "dist/build" },
   "exports": [

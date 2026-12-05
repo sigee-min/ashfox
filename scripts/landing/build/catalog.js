@@ -3,7 +3,6 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GAME_ENTRIES } = require('../catalog/games.js');
 const { GLB_DOMAINS, writeSpecimenCardSvg } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
@@ -122,53 +121,6 @@ const buildEntryRecord = (entry, compiled, paths) => {
 };
 
 /**
- * Attaches playable viewer games to their world records, resolving each asset id to the
- * built catalog href so the viewer never guesses paths. Every game also carries the
- * hashed href of the separately bundled physics runtime it loads on demand.
- */
-const attachGames = (catalog, physicsHref) => {
-  const byId = new Map(catalog.map((record) => [record.id, record]));
-  const present = (id, domain) => byId.get(id)?.domain === domain;
-  const resolve = (game, ids, domain) =>
-    Object.fromEntries(
-      ids.map((id) => {
-        if (!present(id, domain)) {
-          throw new Error(`Game ${game.id} references missing ${domain} asset ${id}`);
-        }
-        return [id, byId.get(id).outputHref];
-      }),
-    );
-  // Optional ids (assets still being authored) are warned about and omitted; the viewer
-  // falls back to the next candidate of each model, clip, vfx or sound list.
-  const withOptional = (game, kind, domain) => {
-    const optional = game.optional?.[kind] || [];
-    const missing = optional.filter((id) => !present(id, domain));
-    if (missing.length) console.warn(`Game ${game.id}: optional ${domain} not built: ${missing}`);
-    const kept = optional.filter((id) => present(id, domain));
-    return { ...resolve(game, game[kind], domain), ...resolve(game, kept, domain) };
-  };
-  for (const game of GAME_ENTRIES) {
-    const world = byId.get(game.world);
-    if (!world || world.domain !== 'world') {
-      throw new Error(`Game ${game.id} references missing world ${game.world}`);
-    }
-    world.games = world.games || [];
-    world.games.push({
-      id: game.id,
-      world: game.world,
-      title: game.title,
-      summary: game.summary,
-      physicsHref,
-      assets: {
-        models: withOptional(game, 'models', 'model'),
-        vfx: withOptional(game, 'vfx', 'vfx'),
-        sounds: withOptional(game, 'sounds', 'sound'),
-      },
-    });
-  }
-};
-
-/**
  * Resolves every structure a world's settlements place to its built catalog GLB so
  * the viewer can stand the buildings on their pads (the world GLB carries terrain only).
  */
@@ -191,7 +143,6 @@ const attachWorldStructures = (catalog, compiled) => {
 };
 
 module.exports = {
-  attachGames,
   attachWorldStructures,
   buildEntryRecord,
   withVersion,

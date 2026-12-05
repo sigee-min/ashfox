@@ -28,7 +28,7 @@ const applyHudStatePatch = (hud, state) => {
   if (typeof state.pointerLocked === 'boolean') hud.pointerLocked = state.pointerLocked;
 };
 
-const syncCameraHud = (els, hud, isGameActive) => {
+const syncCameraHud = (els, hud) => {
   els.wireframeBtn?.setAttribute('aria-pressed', String(hud.wireframe));
   els.gridBtn?.setAttribute('aria-pressed', String(hud.grid));
   els.rotateBtn?.setAttribute('aria-pressed', String(hud.autoRotate));
@@ -37,8 +37,7 @@ const syncCameraHud = (els, hud, isGameActive) => {
   for (const btn of els.camModeBtns) {
     btn.setAttribute('aria-pressed', String(btn.dataset.hudCamMode === hud.cameraMode));
   }
-  // A running game parks the studio camera in orbit, so the fly HUD hides itself.
-  if (els.spectatorHud) els.spectatorHud.hidden = hud.cameraMode !== 'fly' || isGameActive();
+  if (els.spectatorHud) els.spectatorHud.hidden = hud.cameraMode !== 'fly';
   if (els.spectatorLockHint) els.spectatorLockHint.hidden = hud.pointerLocked;
   if (els.spectatorSpeedEl) els.spectatorSpeedEl.textContent = `${hud.flySpeed.toFixed(1)}x`;
 };
@@ -93,7 +92,7 @@ const syncMotionHud = (els, hud, state, copy) => {
 
 export const syncHudControls = (els, hud, ctx, state = {}) => {
   applyHudStatePatch(hud, state);
-  syncCameraHud(els, hud, ctx.gameActive);
+  syncCameraHud(els, hud);
   syncBackdropAndLodHud(els, hud, ctx.getActiveEntry(), state, ctx.copy);
   syncMotionHud(els, hud, state, ctx.copy);
 };

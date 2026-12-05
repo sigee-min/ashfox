@@ -125,7 +125,7 @@ export const loadGlbFromCache = async (src, { onProgress, signal } = {}) => {
   const buffer = await fetchGlbBuffer(src, { onProgress, signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const gltf = await sharedLoader.parseAsync(buffer.slice(0), resolveResourcePath(src));
-  // Every viewer and demo GLB gets the SDK's material interpretation (additive/premul, unlit).
+  // Every viewer GLB gets the SDK's material interpretation (additive/premul, unlit).
   prepareAshfoxScene(gltf.scene);
   return gltf;
 };

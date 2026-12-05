@@ -57,8 +57,6 @@ jobs:
                 engine=true; cli=true; site=true; sound=true ;;
               packages/engine-core/*|library/*|showcase/assets/*|showcase/packs/*|showcase/.ashfoxworkspace|examples/*)
                 engine=true; cli=true; site=true ;;
-              showcase/demo/*)
-                site=true ;;
               apps/cli/*)
                 cli=true; site=true; sound=true ;;
               scripts/tests/*)
@@ -225,7 +223,7 @@ jobs:
           wait "$checks_pid"
           wait "$browser_pid"
 
-  site-docs-demo:
+  site-docs-skill:
     needs: [changes]
     runs-on: ubuntu-latest
     steps:
@@ -242,8 +240,6 @@ jobs:
       - run: npm ci
         if: needs.changes.outputs.site == 'true'
       - run: npm run test:skill
-        if: needs.changes.outputs.site == 'true'
-      - run: npm run test:demo
         if: needs.changes.outputs.site == 'true'
       - run: node scripts/docs/build.js && node scripts/docs/test.js
         if: needs.changes.outputs.site == 'true'
