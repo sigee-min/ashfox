@@ -83,6 +83,8 @@ const run = async (): Promise<void> => {
   );
   assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 18);
   assert.equal(mockShader.uniforms.uAshfoxHeightMap?.value, heightTex);
+  assert.match(mockShader.fragmentShader, /float denom = beforeH - afterH;/);
+  assert.match(mockShader.fragmentShader, /-afterH \/ max\(denom, 0\.0001\)/);
 
   // 5. Cross-engine parity across Three.js, Unity, and Godot
   const sdks = generateAllRuntimeSdks(MANIFEST);
@@ -110,12 +112,25 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /RenderPlanarReflection/);
   assert.match(csRuntime, /UpdateUnderwaterOptics/);
   assert.match(csRuntime, /BindTerrainPom/);
+  assert.match(
+    csRuntime,
+    /_savedFogEnabled = RenderSettings\.fog; _savedFogMode = RenderSettings\.fogMode;/,
+  );
+  assert.match(
+    csRuntime,
+    /RenderSettings\.fog = _savedFogEnabled; RenderSettings\.fogMode = _savedFogMode;/,
+  );
+  assert.match(csRuntime, /float denom = beforeH - afterH;/);
   assert.match(csWater, /_ReflectionTex/);
   assert.match(csWater, /_UnderwaterFactor/);
   assert.match(gdRuntime, /func configure_planar_reflection\(/);
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
   assert.match(gdRuntime, /func bind_terrain_pom\(/);
+  assert.match(gdRuntime, /func _bind_water_layers\(/);
+  assert.match(gdRuntime, /\(cur as VisualInstance3D\)\.layers = _water_cull_mask/);
+  assert.match(gdRuntime, /~_water_cull_mask/);
+  assert.match(gdRuntime, /float denom = before_h - after_h;/);
   assert.match(gdWater, /reflection_tex/);
   assert.match(gdWater, /underwater_factor/);
 

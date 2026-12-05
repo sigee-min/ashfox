@@ -73,7 +73,8 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
                 float2 prevUv = curUv + deltaUv;
                 float afterH = curH - curLayer;
                 float beforeH = (1.0 - tex2D(_HeightMap, prevUv).r) - (curLayer - layerDepth);
-                float w = saturate(afterH / max(afterH - beforeH, 0.0001));
+                float denom = beforeH - afterH;
+                float w = saturate(-afterH / max(denom, 0.0001));
                 return baseUv + clamp(lerp(curUv, prevUv, w) - baseUv, float2(-0.02, -0.02), float2(0.02, 0.02));
             }
 
@@ -90,7 +91,7 @@ const CS_WORLD_TERRAIN_POM_SHADER = `Shader "Ashfox/WorldTerrainPom"
 
 export const CS_WORLD_WATER_PLANAR_FIELDS: readonly string[] = [
   '        private Camera _reflCam; private RenderTexture _reflRt; private float _waterPlaneY; private int _reflDownsample = 2; private int _reflMask = ~0;',
-  '        private bool _uwFogSaved; private Color _savedFogColor; private float _savedFogDensity;',
+  '        private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;',
   `        public const string AshfoxWorldTerrainPomShader = ${JSON.stringify(CS_WORLD_TERRAIN_POM_SHADER)};`,
 ];
 
@@ -125,13 +126,13 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '            PushWaterFloat("_UnderwaterFactor", uw);',
   '            Shader.SetGlobalFloat("_AshfoxUnderwater", uw);',
   '            if (uw > 0.01f) {',
-  '                if (!_uwFogSaved) { _savedFogColor = RenderSettings.fogColor; _savedFogDensity = RenderSettings.fogDensity; _uwFogSaved = true; }',
+  '                if (!_uwFogSaved) { _savedFogEnabled = RenderSettings.fog; _savedFogMode = RenderSettings.fogMode; _savedFogColor = RenderSettings.fogColor; _savedFogDensity = RenderSettings.fogDensity; _uwFogSaved = true; }',
   `                var uwCol = new Color(${UW_TINT_RGB});`,
   '                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;',
   '                RenderSettings.fogColor = Color.Lerp(_savedFogColor, uwCol, uw);',
   '                RenderSettings.fogDensity = Mathf.Lerp(_savedFogDensity, 0.055f, uw);',
   '            } else if (_uwFogSaved) {',
-  '                RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false;',
+  '                RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false;',
   '            }',
   '            return uw;',
   '        }',
@@ -170,7 +171,7 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '        }',
   '        private void DisposePlanarWater()',
   '        {',
-  '            if (_uwFogSaved) { RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false; }',
+  '            if (_uwFogSaved) { RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false; }',
   '            if (_reflRt != null) { _reflRt.Release(); UnityEngine.Object.Destroy(_reflRt); _reflRt = null; }',
   '            if (_reflCam != null) { UnityEngine.Object.Destroy(_reflCam.gameObject); _reflCam = null; }',
   '        }',

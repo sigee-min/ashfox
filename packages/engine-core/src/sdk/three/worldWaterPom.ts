@@ -52,7 +52,8 @@ vec2 ashfoxComputePomUv(vec2 baseUv, vec3 viewVec, vec3 viewN) {
   vec2 prevUv = curUv + deltaUv;
   float afterH = curH - curLayer;
   float beforeH = (1.0 - texture2D(uAshfoxHeightMap, prevUv).r) - (curLayer - layerDepth);
-  float weight = clamp(afterH / max(afterH - beforeH, 0.0001), 0.0, 1.0);
+  float denom = beforeH - afterH;
+  float weight = clamp(-afterH / max(denom, 0.0001), 0.0, 1.0);
   vec2 finalUv = mix(curUv, prevUv, weight);
   return baseUv + clamp(finalUv - baseUv, vec2(-0.02), vec2(0.02));
 }
