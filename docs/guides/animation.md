@@ -12,8 +12,6 @@ For example:
 npx --no-install ashfox render fox.ashfox --view tail_wag --output tail-wag.gif
 ```
 
-![Fox tail-wag clip](/media/guides/fox-motion.gif)
-
 The sections below explain the source your agent writes. A **snippet** belongs
 inside an existing source file; the complete starting example is linked at the
 end of this guide.

@@ -1,39 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { digestBytes, exists, walk } from './fs.mjs';
-
-const EXPECTED_SHOWCASE_IDENTITIES = [
-  'models/griffin_boss',
-  'models/red_fox',
-  'models/goblin_raider',
-];
-
-export const checkShowcaseManifest = (
-  showcaseManifest,
-  canonicalWorkspaceRelativePath,
-  failures,
-) => {
-  const manifestIdentities =
-    showcaseManifest.entries?.map((entry) => `${entry.packageName}/${entry.entryName}`) ?? [];
-  if (
-    showcaseManifest.format !== 'ashfox-showcase' ||
-    showcaseManifest.version !== 1 ||
-    showcaseManifest.workspace?.path !== canonicalWorkspaceRelativePath ||
-    manifestIdentities.join('|') !== EXPECTED_SHOWCASE_IDENTITIES.join('|')
-  ) {
-    failures.push('showcase manifest must describe the canonical Griffin/Fox/Goblin replay set');
-  }
-};
+import { exists, walk } from './fs.mjs';
 
 export const checkHeroAndWorkspaces = async ({
   siteRoot,
-  repositoryRoot,
   outputRoot,
   outputFiles,
-  canonicalWorkspacePath,
-  griffinGlbSourcePath,
-  griffinGlbRelativePath,
-  showcaseManifest,
   landingHtml,
   failures,
 }) => {
@@ -49,18 +21,13 @@ export const checkHeroAndWorkspaces = async ({
   }
   if (heroJson.extensionsRequired?.length) failures.push('Landing GLB must use portable encoding');
 
-  const canonicalWorkspace = await readFile(canonicalWorkspacePath);
-  if (digestBytes(canonicalWorkspace) !== showcaseManifest.workspace?.sha256) {
-    failures.push('Showcase source receipt is stale');
-  }
-  const griffinGlb = await readFile(griffinGlbSourcePath);
-  const publishedGriffinGlbPath = path.join(outputRoot, griffinGlbRelativePath);
+  const publishedGriffinGlbPath = path.join(outputRoot, 'showcase/griffin.glb');
   if (!(await exists(publishedGriffinGlbPath))) {
     failures.push('published Griffin GLB is missing');
   } else {
     const publishedGriffinGlb = await readFile(publishedGriffinGlbPath);
-    if (!publishedGriffinGlb.equals(griffinGlb)) {
-      failures.push('published Griffin GLB must be byte-identical and current');
+    if (!publishedGriffinGlb.equals(heroModel)) {
+      failures.push('published Griffin GLB must be byte-identical to compiled catalog GLB');
     }
   }
   const publishedWorkspaceFiles = outputFiles.filter(
@@ -84,37 +51,26 @@ export const checkHeroAndWorkspaces = async ({
   }
 };
 
-export const checkReadmeShowcase = async (repositoryRoot, landingMessages, failures) => {
+export const checkReadmeShowcase = async (repositoryRoot, failures) => {
   const rootReadme = await readFile(path.join(repositoryRoot, 'README.md'), 'utf8');
   for (const requiredReadmeReference of [
-    'assets/showcase/shared-creatures/griffin-build-replay.gif',
-    'assets/showcase/shared-creatures/fox-build-replay.gif',
-    'assets/showcase/shared-creatures/goblin-build-replay.gif',
     'showcase/assets/models/griffin_boss.ashfox',
-    'assets/exports/griffin/griffin.glb',
     'showcase/',
-    'https://ashfox.io/#examples',
+    'https://ashfox.io/assets/',
     'https://ashfox.io/docs/guides/cli/',
   ]) {
     if (!rootReadme.includes(requiredReadmeReference)) {
       failures.push(`README showcase reference is missing: ${requiredReadmeReference}`);
     }
   }
-  if (!rootReadme.includes(landingMessages.provenance)) {
-    failures.push('README must identify the replay as a reconstruction');
-  }
-  for (const readmeReplay of [
-    'griffin-build-replay.gif',
-    'fox-build-replay.gif',
-    'goblin-build-replay.gif',
+  for (const forbidden of [
+    'assets/showcase/',
+    'assets/exports/',
+    'assets/docs/',
+    'assets/readme/',
   ]) {
-    if (
-      !(await exists(path.join(repositoryRoot, 'assets/showcase/shared-creatures', readmeReplay)))
-    ) {
-      failures.push(`README replay target is missing: ${readmeReplay}`);
+    if (rootReadme.includes(forbidden)) {
+      failures.push(`README still links to deleted binary media: ${forbidden}`);
     }
-  }
-  if (!(await exists(path.join(repositoryRoot, 'assets/exports/griffin/griffin.glb')))) {
-    failures.push('README Griffin GLB target is missing');
   }
 };

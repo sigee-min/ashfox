@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { GAME_ENTRIES } = require('../catalog/games.js');
-const { GLB_DOMAINS } = require('./compile');
+const { GLB_DOMAINS, writeSpecimenCardSvg } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
@@ -49,11 +49,11 @@ const buildSoundMetadata = (entry, asset, outDir) => {
   };
 };
 
-const resolveEntryMedia = (entry, asset, { outDir, thumbsSourceDir }) => {
+const resolveEntryMedia = (entry, asset, { outDir }) => {
   if (GLB_DOMAINS.has(entry.domain) || entry.domain === 'world') {
     const meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
-    const thumbBytes = fs.readFileSync(path.join(thumbsSourceDir, `${entry.slug}.png`));
-    const thumbHref = withVersion(entry.thumbHref, thumbBytes);
+    const thumbBytes = writeSpecimenCardSvg(outDir, entry, meta);
+    const thumbHref = withVersion(`/media/catalog/thumbs/${entry.slug}.svg`, thumbBytes);
     return {
       meta,
       specs: formatGlbSpecs(entry, meta),

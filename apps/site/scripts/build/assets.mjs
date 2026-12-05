@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Script } from 'node:vm';
 import { buildStdlibCatalog } from '../stdlib.mjs';
+import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -31,7 +32,7 @@ const hashedAsset = async (sourceRoot, outputRoot, sourceName, transform) => {
   return `/static/${outputName}`;
 };
 
-export const buildBaseStaticAssets = async ({ sourceRoot, publicRoot, outputRoot }) => {
+export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
   const cssBundle = (
     await Promise.all(CSS_FILES.map((file) => readFile(path.join(sourceRoot, file), 'utf8')))
   ).join('\n');
@@ -40,7 +41,8 @@ export const buildBaseStaticAssets = async ({ sourceRoot, publicRoot, outputRoot
   ).join('\n');
   const social = {};
   for (const kind of ['landing', 'docs']) {
-    const bytes = await readFile(path.join(publicRoot, kind === 'docs' ? 'og-docs.png' : 'og.png'));
+    const bytes = buildSocialCardPng(kind);
+    await writeFile(path.join(outputRoot, kind === 'docs' ? 'og-docs.png' : 'og.png'), bytes);
     const name = `site-social-${kind}-${shortHash(bytes)}.png`;
     await writeFile(path.join(outputRoot, 'static', name), bytes);
     social[kind] = `/static/${name}`;
@@ -116,10 +118,6 @@ export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot,
   }
   await cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
     recursive: true,
-  });
-  await cp(path.join(repoRoot, 'assets/docs'), path.join(outputRoot, 'media/guides'), {
-    recursive: true,
-    filter: (source) => !source.endsWith('receipt.json'),
   });
   return { catalog, stdlibMeta: { total: stdlibCatalog.length, domains: stdlibDomains } };
 };

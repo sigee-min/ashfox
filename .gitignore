@@ -9,6 +9,12 @@ lerna-debug.log*
 # ashfox local workspace state
 .ashfox/
 .ashfox-cache/
+/assets/catalog/thumbs/
+/assets/showcase/
+/assets/exports/
+/assets/workspaces/
+/assets/docs/
+/assets/readme/
 
 # Operating system and editor state
 .DS_Store

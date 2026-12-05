@@ -33,8 +33,10 @@ const buildWorkspace = (temp, rel) =>
       [cli, 'build', path.join(temp, rel), '--json'],
       { cwd: temp, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        if (error) reject(new Error(`ashfox build ${rel} failed: ${stderr || error.message}`));
-        else resolve(JSON.parse(stdout).result);
+        if (error) {
+          const detail = stderr || (stdout ? stdout.slice(-1000) : '') || error.message;
+          reject(new Error(`ashfox build ${rel} failed: ${detail}`));
+        } else resolve(JSON.parse(stdout).result);
       },
     );
   });

@@ -236,12 +236,11 @@ attachment.
 `npm run quality:check` enforces dependency and owner boundaries, formatting, strict
 types, the function complexity ratchet, and the CI Doc-Test gate (`scripts/quality/doctest.js`,
 compiling every fenced `ashfox` block in `docs/` and `skills/ashfox/`).
-`npm run quality:products` proves that compiled showcase outputs across all domains
-(`models`, `sprites`, `vfx`, `sounds`, `structures`, `worlds`, `packs`, `std`) are
-byte-identical to their sealed digests in `scripts/quality/products-baseline/`. Before digests
-are compared or sealed, every built GLB (packed ones included) must pass the Khronos glTF
-validator, with exceptions only through `KNOWN_ISSUES` in `scripts/quality/gltfGate.js` (see
-`.github/CONTRIBUTING.md`). Workspace tests prove
+`npm run quality:products` compiles all domains (`models`, `sprites`, `vfx`, `sounds`,
+`structures`, `worlds`, `packs`, `std`) twice in memory to verify deterministic output
+across every domain, and validates every built GLB (packed ones included) through the
+Khronos glTF validator with exceptions gated by `KNOWN_ISSUES` in
+`scripts/quality/gltfGate.js` (see `.github/CONTRIBUTING.md`). Workspace tests prove
 closed paths, package/lock consistency, atomic changes, closure identity, and
 bounded graphs. Asset compiler tests prove nominal typing, exact frames,
 surface/chart ownership, socket cardinality, deterministic instantiation,

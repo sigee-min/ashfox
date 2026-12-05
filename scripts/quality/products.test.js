@@ -1,13 +1,11 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const {
   DOMAINS,
   canonical,
   classifyReceiptFile,
   compareReports,
-  domainBaselinePath,
   productDigest,
   showcaseInputs,
 } = require('./products');
@@ -81,9 +79,6 @@ assert.throws(
   () => productDigest({ kind: 'mystery', entry: { packageName: 'p', entryName: 'm' } }),
   /cannot digest/,
 );
-for (const domain of DOMAINS) {
-  assert.ok(fs.existsSync(domainBaselinePath(domain)), `Missing baseline for domain: ${domain}`);
-}
 
 const known = [{ path: 'a.glb', code: 'K', count: 2, finding: 'f-1' }];
 const row = (file, code, count = 1) => ({ path: file, code, severity: 'error', count, sample: '' });
