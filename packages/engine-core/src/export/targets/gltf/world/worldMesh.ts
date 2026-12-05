@@ -204,7 +204,6 @@ const fillRegionScratch = (
 
 const buildRegionWater = (
   grid: RiserGrid,
-  waterStyle: ReturnType<typeof resolveSettings>['water']['style'],
   downsample: RegionDownsample | undefined,
 ): GreedyMeshBuffers | null =>
   emitWaterSurfaceFromArrays(
@@ -216,8 +215,7 @@ const buildRegionWater = (
     grid.originZ,
     grid.stepM,
     grid.scratch.visited,
-    waterStyle,
-    waterStyle !== 'voxel_block' && downsample?.mode !== 'min',
+    downsample?.mode !== 'min',
     downsample,
   );
 
@@ -258,7 +256,7 @@ export const buildVoxelRegionMesh = (
   return {
     terrain,
     tops,
-    water: buildRegionWater(grid, resolved.water.style, downsample),
+    water: buildRegionWater(grid, downsample),
     flora: downsample
       ? null
       : buildChunkFloraMesh(

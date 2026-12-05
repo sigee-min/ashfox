@@ -1,7 +1,7 @@
 import { deepFreeze } from '../immutable';
+import { WORLD_WATER_TUNING } from './waterTuning';
 
 export type BlockTilePx = 16 | 32 | 64;
-export type WaterStyleMode = 'realistic_stylized' | 'voxel_block';
 export type VillageDressingLevel = 'low' | 'medium' | 'high';
 
 export interface AshfoxBlockSettings {
@@ -15,11 +15,14 @@ export interface AshfoxBlockSettings {
 }
 
 export interface AshfoxWaterSettings {
-  readonly style: WaterStyleMode;
   readonly flowSpeed: number;
   readonly clarity: number;
+  readonly waveHeight: number;
+  readonly refraction: number;
   readonly foamStrength: number;
   readonly causticsStrength: number;
+  readonly godRayStrength: number;
+  readonly underwaterClarity: number;
 }
 
 export interface AshfoxAuditSettings {
@@ -80,11 +83,14 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     uvRotateGround: true,
   },
   water: {
-    style: 'realistic_stylized',
-    flowSpeed: 1.0,
-    clarity: 0.7,
-    foamStrength: 0.65,
-    causticsStrength: 0.45,
+    flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
+    clarity: WORLD_WATER_TUNING.defaultClarity,
+    waveHeight: WORLD_WATER_TUNING.defaultWaveHeight,
+    refraction: WORLD_WATER_TUNING.defaultRefraction,
+    foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
+    causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
+    godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
+    underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
   },
   audit: {
     maxBlockColors: 6,

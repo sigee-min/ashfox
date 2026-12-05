@@ -110,7 +110,6 @@ export {
   type AshfoxWaterSettings,
   type BlockTilePx,
   type DeepPartial,
-  type WaterStyleMode,
 } from '../settings';
 export type { DirectoryProduct } from '../export/directory';
 export { prepareDirectorySound } from '../compiler/directory/sound';

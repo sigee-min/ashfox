@@ -356,7 +356,7 @@ const runSlopedRiverGate = (): void => {
     0,
     1,
     undefined,
-    'realistic_stylized',
+    true,
   )!;
   assertWindingMatchesNormals(smooth, 'sloped gentle river');
   let internalRisers = 0;
@@ -370,11 +370,11 @@ const runSlopedRiverGate = (): void => {
       if (x > 0.01 && x < n - 0.01 && z > 0.01 && z < n - 0.01) internalRisers += 1;
     }
   }
-  assert.ok(slopedQuads > 0, 'realistic_stylized emits sloped river surface quads');
+  assert.ok(slopedQuads > 0, 'smoothRivers=true emits sloped river surface quads');
   assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 1.5m)');
 
-  // Voxel block mode preserves discrete stepped slabs and internal risers.
-  const voxel = emitWaterSurfaceFromArrays(
+  // Stepped riser path (smoothRivers=false) preserves discrete stepped slabs and internal risers.
+  const stepped = emitWaterSurfaceFromArrays(
     riverProduct,
     heights,
     gentleLevels,
@@ -383,15 +383,15 @@ const runSlopedRiverGate = (): void => {
     0,
     1,
     undefined,
-    'voxel_block',
+    false,
   )!;
-  let voxelRisers = 0;
-  for (let v = 0; v < voxel.positions.length / 3; v += 4) {
-    if (Math.abs(voxel.normals[v * 3 + 1]!) < 1e-4) voxelRisers += 1;
+  let steppedRisers = 0;
+  for (let v = 0; v < stepped.positions.length / 3; v += 4) {
+    if (Math.abs(stepped.normals[v * 3 + 1]!) < 1e-4) steppedRisers += 1;
   }
-  assert.ok(voxelRisers > 0, 'voxel_block preserves discrete stepped risers');
+  assert.ok(steppedRisers > 0, 'smoothRivers=false preserves discrete stepped risers');
 
-  // Cliff drop >= 1.5m still emits vertical drop riser even in realistic_stylized.
+  // Cliff drop >= 1.5m still emits vertical drop riser even with smoothRivers=true.
   const cliffLevels = new Float32Array([
     6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0, 6.5, 6.5, 3.0, 3.0,
   ]);
@@ -404,7 +404,7 @@ const runSlopedRiverGate = (): void => {
     0,
     1,
     undefined,
-    'realistic_stylized',
+    true,
   )!;
   let cliffDropRisers = 0;
   for (let v = 0; v < cliff.positions.length / 3; v += 4) {

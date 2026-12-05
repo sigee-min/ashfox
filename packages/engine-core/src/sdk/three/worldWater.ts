@@ -1,10 +1,13 @@
 /**
- * Single-authority Three.js AAA water shader & dual-mode strategy
- * (`realistic_stylized` vs `voxel_block`). Shared between the generated Three.js runtime
- * SDK (`sdk/three/world.ts`) and the Asset Studio WebGL viewer (`scripts/landing/viewer/worldWater.js`).
+ * Single-authority Three.js AAA voxel-harmonized water shader.
+ * Shared between the generated Three.js runtime SDK (`sdk/three/world.ts`) and the Asset Studio WebGL viewer (`scripts/landing/viewer/worldWater.js`).
  */
 
-import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+
+const T = WORLD_WATER_TUNING;
+const f = formatShaderFloat;
+const FOAM_RGB = T.foamColor.map(f).join(', ');
 
 export const WORLD_WATER_VERTEX_GLSL = /* glsl */ `
 #ifndef USE_UV1
@@ -12,8 +15,8 @@ attribute vec2 uv1;
 #endif
 attribute float _water_depth;
 uniform float uTime;
-uniform float uMode;
 uniform float uFlowSpeed;
+uniform float uWaveHeight;
 uniform float uHasDepth;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -26,11 +29,10 @@ void main() {
   float isTop = smoothstep(0.45, 0.85, abs(wn.y));
   float depth = uHasDepth > 0.5 ? max(_water_depth, 0.0) : 1.0;
   float shoreDamp = uHasDepth > 0.5 ? smoothstep(0.05, 0.65, depth) : 0.6;
-  float voxelMode = step(0.5, uMode);
   float t = uTime * max(uFlowSpeed, 0.0);
   float w1 = sin(wp.x * 1.9 + wp.z * 1.1 - t * 2.3 + cos(wp.z * 1.6 - wp.x * 0.8));
   float w2 = cos(wp.z * 2.5 - wp.x * 1.4 - t * 1.6);
-  wp.y += (w1 * 0.6 + w2 * 0.4) * 0.026 * shoreDamp * isTop * (1.0 - voxelMode);
+  wp.y += (w1 * 0.6 + w2 * 0.4) * 0.026 * max(uWaveHeight, 0.0) * shoreDamp * isTop;
   vWorldPos = wp.xyz;
   vWorldNormal = wn;
   vUv = uv;
@@ -42,11 +44,14 @@ void main() {
 
 export const WORLD_WATER_FRAGMENT_GLSL = /* glsl */ `
 uniform float uTime;
-uniform float uMode;
 uniform float uFlowSpeed;
 uniform float uClarity;
+uniform float uWaveHeight;
+uniform float uRefraction;
 uniform float uFoamStrength;
 uniform float uCausticsStrength;
+uniform float uGodRayStrength;
+uniform float uUnderwaterClarity;
 uniform float uHasRippleMap;
 uniform sampler2D uRippleMap;
 uniform float uHasEnvMap;
@@ -109,33 +114,46 @@ void sampleFlowNormals(
   out vec3 outSparkleN
 ) {
   float speed = length(flowVec);
-  float flowMix = smoothstep(0.02, 0.35, speed);
-  vec2 stillDrift = vec2(0.22, -0.15);
-  vec2 advVec = mix(stillDrift, flowVec, flowMix);
-  float phase0 = fract(timeSec * 0.42);
+  float flowMix = smoothstep(0.02, 0.25, speed);
+  vec2 flowDir = speed > 0.02 ? flowVec / speed : normalize(vec2(0.83, -0.56));
+  vec2 flowPerp = vec2(-flowDir.y, flowDir.x);
+  vec2 advVec = mix(flowDir * 0.24, flowVec, flowMix);
+  float phase0 = fract(timeSec * ${f(T.flowPhaseRate)});
   float phase1 = fract(phase0 + 0.5);
   float blend = abs(2.0 * phase0 - 1.0);
 
-  vec2 uvA = uvCoord - advVec * (phase0 * 0.32);
-  vec2 uvB = uvCoord - advVec * (phase1 * 0.32) + vec2(0.37, 0.61);
+  vec2 uvA = uvCoord - advVec * (phase0 * 0.85);
+  vec2 uvB = uvCoord - advVec * (phase1 * 0.85) + vec2(0.37, 0.61);
   vec3 nA = uHasRippleMap > 0.5 ? texture2D(uRippleMap, uvA).xyz * 2.0 - 1.0 : vec3(sin(uvA.x * 12.0) * 0.1, sin(uvA.y * 12.0) * 0.1, 1.0);
   vec3 nB = uHasRippleMap > 0.5 ? texture2D(uRippleMap, uvB).xyz * 2.0 - 1.0 : vec3(cos(uvB.x * 11.0) * 0.1, cos(uvB.y * 11.0) * 0.1, 1.0);
   vec3 tNorm = normalize(mix(nA, nB, blend));
 
-  vec2 wA = worldXZ - advVec * (phase0 * 2.2);
-  vec2 wB = worldXZ - advVec * (phase1 * 2.2) + vec2(5.3, -3.7);
-  vec2 procGrad = mix(procWaveGrad(wA), procWaveGrad(wB), blend);
+  float along = dot(worldXZ, flowDir);
+  float across = dot(worldXZ, flowPerp);
+  float kx = mix(1.0, ${f(T.flowAlongFreq)}, flowMix);
+  float ky = mix(1.0, ${f(T.flowAcrossFreq)}, flowMix);
+  float stride = mix(2.4, ${f(T.flowStrideMeters)}, flowMix);
+  vec2 fA = vec2((along - phase0 * stride) * kx, across * ky);
+  vec2 fB = vec2((along - phase1 * stride) * kx + 5.3, across * ky - 3.7);
+  vec2 gFlow = mix(procWaveGrad(fA), procWaveGrad(fB), blend);
+  vec2 procGrad = flowDir * (gFlow.x * kx) + flowPerp * (gFlow.y * ky);
   float capBoost = 1.0 + min(speed, 2.5) * 0.18;
 
-  outSurfN = normalize(vec3(tNorm.x * 0.48 + procGrad.x * 0.14 * capBoost, 1.0, tNorm.y * 0.48 + procGrad.y * 0.14 * capBoost));
-  outSparkleN = normalize(vec3(tNorm.x * 0.85 + procGrad.x * 0.28 * capBoost, 1.0, tNorm.y * 0.85 + procGrad.y * 0.28 * capBoost));
+  outSurfN = normalize(vec3(tNorm.x * 0.48 + procGrad.x * 0.16 * capBoost, 1.0, tNorm.y * 0.48 + procGrad.y * 0.16 * capBoost));
+  outSparkleN = normalize(vec3(tNorm.x * 0.85 + procGrad.x * 0.30 * capBoost, 1.0, tNorm.y * 0.85 + procGrad.y * 0.30 * capBoost));
 }
 
 float flowStreakNoise(vec2 worldXZ, vec2 flowVec, float phase) {
-  vec2 base = worldXZ * 2.2 - flowVec * (phase * 2.4);
+  float speed = length(flowVec);
+  vec2 flowDir = speed > 0.02 ? flowVec / speed : normalize(vec2(0.83, -0.56));
+  vec2 flowPerp = vec2(-flowDir.y, flowDir.x);
+  vec2 base = vec2(
+    (dot(worldXZ, flowDir) - phase * ${f(T.flowStrideMeters)}) * ${f(T.streakAlongFreq)},
+    dot(worldXZ, flowPerp) * ${f(T.streakAcrossFreq)}
+  );
   float n0 = valueNoise(base);
-  float n1 = valueNoise(base + flowVec * 0.35);
-  float n2 = valueNoise(base + flowVec * 0.7);
+  float n1 = valueNoise(base + vec2(0.65, 0.12));
+  float n2 = valueNoise(base + vec2(1.3, -0.1));
   return (n0 + n1 + n2) / 3.0;
 }
 
@@ -151,31 +169,31 @@ void main() {
   float depth = uHasDepth > 0.5 ? max(vDepth, 0.0) : 2.2;
   vec3 surfN = normalize(vWorldNormal);
   float isVertical = 1.0 - abs(surfN.y);
-  float voxelMode = step(0.5, uMode);
-
-  vec2 activeUv = voxelMode > 0.5 ? (floor(vUv * 128.0) + 0.5) / 128.0 : vUv;
-  vec2 worldXZ = voxelMode > 0.5 ? (floor(vWorldPos.xz * 16.0) + 0.5) / 16.0 : vWorldPos.xz;
-  float flowTime = uTime * max(uFlowSpeed, 0.0);
-  float activeTime = voxelMode > 0.5 ? floor(flowTime * 6.0) / 6.0 : flowTime;
+  vec2 activeUv = vUv;
+  vec2 worldXZ = vWorldPos.xz;
+  float activeTime = uTime * max(uFlowSpeed, 0.0);
 
   vec3 rippleN;
   vec3 sparkleRippleN;
   sampleFlowNormals(activeUv, worldXZ, vFlow, activeTime, rippleN, sparkleRippleN);
-  vec3 slopeTiltedN = normalize(vec3(rippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), rippleN.z + surfN.z * 0.72));
+  float refrGain = mix(0.5, 1.45, clamp(uRefraction, 0.0, 2.0) * 0.5);
+  vec3 refrRippleN = vec3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
+  vec3 slopeTiltedN = normalize(vec3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
   vec3 slopeSparkleN = normalize(vec3(sparkleRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), sparkleRippleN.z + surfN.z * 0.72));
   float vertBlend = clamp(isVertical * 0.85, 0.0, 1.0);
   vec3 N = normalize(mix(slopeTiltedN, surfN, vertBlend));
   vec3 NSparkle = normalize(mix(slopeSparkleN, surfN, vertBlend));
 
   // 1. Beer-Lambert depth absorption in linear space: transparent emerald-turquoise shallows -> deep sapphire.
-  vec3 absorption = exp(-depth * vec3(0.52, 0.16, 0.08));
+  float uwClarity = clamp(uUnderwaterClarity, 0.0, 1.0);
+  vec3 absorption = exp(-depth * mix(1.45, 0.72, uwClarity) * vec3(0.52, 0.16, 0.08));
   vec3 shallowCol = mix(vec3(0.012, 0.135, 0.13), vec3(0.032, 0.23, 0.185), clamp(1.0 - depth * 0.6, 0.0, 1.0));
   vec3 deepCol = vec3(0.004, 0.024, 0.072);
   vec3 bodyCol = mix(deepCol, shallowCol, absorption);
 
-  // 2. Advected underwater shallow caustics (0 < depth < 3.2m)
+  // 2. Advected underwater shallow caustics & subtle volumetric sun-shafts (0 < depth < 3.5m)
   float flowSpd = length(vFlow);
-  float p0 = fract(activeTime * 0.42);
+  float p0 = fract(activeTime * ${f(T.flowPhaseRate)});
   float p1 = fract(p0 + 0.5);
   float pBlend = abs(2.0 * p0 - 1.0);
   float causticMask = smoothstep(3.2, 0.12, depth) * (1.0 - isVertical);
@@ -184,7 +202,10 @@ void main() {
     causticPattern((worldXZ - vFlow * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, activeTime),
     pBlend
   );
-  bodyCol += vec3(0.055, 0.14, 0.12) * cVal * causticMask * (voxelMode > 0.5 ? 0.35 : 0.72) * (max(uCausticsStrength, 0.0) / 0.45);
+  bodyCol += vec3(0.055, 0.14, 0.12) * cVal * causticMask * 0.72 * (max(uCausticsStrength, 0.0) / ${f(T.defaultCausticsStrength)});
+  float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - isVertical);
+  float rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, vec2(0.75, 0.55)) * 1.4 - activeTime * 0.7 + cVal * 2.2)), 2.5);
+  bodyCol += vec3(0.045, 0.11, 0.105) * rayWave * godRayMask * (max(uGodRayStrength, 0.0) / ${f(T.defaultGodRayStrength)});
 
   // 3. Schlick Fresnel + multi-band zenith/sky/horizon/sun-halo reflection (+ optional envMap)
   vec3 V = normalize(cameraPosition - vWorldPos);
@@ -207,49 +228,58 @@ void main() {
 
   // 4. Dual-lobe GGX sun reflection (broad warm solar sheen + sharp micro-ripple sparkle lobe 0.035)
   vec3 H = normalize(V + L);
-  float rBroad = voxelMode > 0.5 ? 0.22 : 0.14;
+  float rBroad = 0.14;
   float a2Broad = rBroad * rBroad;
   float nh1 = max(dot(N, H), 0.0);
   float d1 = nh1 * nh1 * (a2Broad - 1.0) + 1.0;
   float specBroad = a2Broad / max(3.14159 * d1 * d1, 0.0005);
 
-  float rSparkle = voxelMode > 0.5 ? 0.09 : 0.035;
+  float rSparkle = 0.035;
   float a2Sparkle = rSparkle * rSparkle;
   float nh2 = max(dot(NSparkle, H), 0.0);
   float d2 = nh2 * nh2 * (a2Sparkle - 1.0) + 1.0;
   float specSparkle = a2Sparkle / max(3.14159 * d2 * d2, 0.0002);
   litWater += uSunColor * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.52);
 
-  // 5. Anisotropic flow streaks, slope/speed rapids foam, shoreline contact foam, and waterfall foam
+  // 5. Anisotropic flow streaks, steep-rapids foam, narrow shoreline lace, and waterfall foam
   float sA = flowStreakNoise(worldXZ, vFlow, p0);
   float sB = flowStreakNoise(worldXZ + vec2(4.1, -2.9), vFlow, p1);
   float streakRaw = mix(sA, sB, pBlend);
   float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVertical);
-  litWater += mix(uHorizonColor, vec3(0.65, 0.82, 0.92), 0.5) * streaks * 0.13;
+  litWater += mix(uHorizonColor, vec3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
-  float rapidIntensity = smoothstep(1.15, 2.2, flowSpd) * (1.0 - isVertical);
+  float fallMask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, isVertical);
+  float surfSlope = length(surfN.xz) / max(abs(surfN.y), 0.001);
+  float rapidGate = max(
+    smoothstep(${f(T.rapidsSlopeMin)}, ${f(T.rapidsSlopeMax)}, surfSlope),
+    smoothstep(${f(T.rapidsFlowMin)}, ${f(T.rapidsFlowMax)}, flowSpd)
+  );
+  float rapidIntensity = rapidGate * (1.0 - fallMask);
   float rapidCell = mix(
-    valueNoise(worldXZ * 2.8 - vFlow * (p0 * 2.2)),
-    valueNoise((worldXZ + vec2(3.7, 5.1)) * 2.8 - vFlow * (p1 * 2.2)),
+    valueNoise(worldXZ * ${f(T.rapidsMacroFreq)} - vFlow * (p0 * 2.4)),
+    valueNoise((worldXZ + vec2(3.7, 5.1)) * ${f(T.rapidsMacroFreq)} - vFlow * (p1 * 2.4)),
     pBlend
   );
-  float rapidsFoam = rapidIntensity * smoothstep(0.36, 0.78, rapidCell * 0.6 + streakRaw * 0.5);
+  float rapidFine = valueNoise(worldXZ * ${f(T.rapidsDetailFreq)} - vFlow * (p0 * 3.1));
+  float rapidsFoam = rapidIntensity * smoothstep(${f(T.rapidsThresholdMin)}, ${f(T.rapidsThresholdMax)}, rapidCell * 0.65 + rapidFine * 0.35);
 
-  float shoreNoise = valueNoise(worldXZ * 2.6 + vec2(activeTime * 0.22, -activeTime * 0.18)) * 0.6 + valueNoise(worldXZ * 5.8 - vec2(activeTime * 0.28, activeTime * 0.21)) * 0.4;
-  float shorePulse = 0.12 * sin(activeTime * 2.2 + shoreNoise * 4.2);
-  float shoreFoam = (1.0 - smoothstep(0.0, 0.44, depth)) * smoothstep(0.36, 0.72, shoreNoise + (0.24 - depth * 0.55) + shorePulse);
-  float fallFoam = isVertical * 0.35 * (0.4 + 0.6 * smoothstep(0.25, 0.82, sin(vUv.y * 12.0 - activeTime * 5.2 + shoreNoise * 2.2)));
-  float foam = clamp(max(max(shoreFoam, rapidsFoam * 0.92), max(fallFoam * 0.85, streaks * 0.16)) * (max(uFoamStrength, 0.0) / 0.65), 0.0, 1.0);
-  if (voxelMode > 0.5) {
-    foam = step(0.45, foam) * 0.85;
-    float checker = step(0.5, fract((activeUv.x + activeUv.y) * 64.0));
-    litWater *= 0.94 + 0.08 * checker;
-  }
-  vec3 finalCol = mix(litWater, vec3(0.84, 0.92, 0.98), foam * 0.86);
+  float shoreBand = 1.0 - smoothstep(0.0, ${f(T.shoreFoamMaxDepth)}, depth);
+  float shoreN1 = valueNoise(worldXZ * ${f(T.shoreMacroFreq)} + vec2(activeTime * 0.22, -activeTime * 0.18));
+  float shoreN2 = valueNoise(worldXZ * ${f(T.shoreDetailFreq)} - vec2(activeTime * 0.34, activeTime * 0.27));
+  float shoreLace = shoreN1 * 0.52 + shoreN2 * 0.48;
+  float shorePulse = ${f(T.shorePulseAmp)} * sin(activeTime * 1.9 + shoreN1 * 5.0);
+  float shoreEdge = (1.0 - clamp(depth / ${f(T.shoreFoamMaxDepth)}, 0.0, 1.0)) * ${f(T.shoreEdgeBias)};
+  float shoreFoam = shoreBand * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shoreLace + shoreEdge + shorePulse);
+
+  float fallWave = smoothstep(0.35, 0.86, sin(vUv.y * 14.0 - activeTime * 5.2 + shoreN1 * 3.0) * 0.5 + 0.5);
+  float fallFoam = fallMask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fallWave * shoreN2);
+  float foamScale = max(uFoamStrength, 0.0) / ${f(T.defaultFoamStrength)};
+  float foam = clamp(max(max(shoreFoam, rapidsFoam), fallFoam) * foamScale, 0.0, 1.0);
+  vec3 finalCol = mix(litWater, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
 
   // 6. Depth-driven alpha, distance fog, tone mapping & sRGB output parity
-  float baseAlpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (0.7 - clamp(uClarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
-  float alpha = max(baseAlpha, foam * 0.92);
+  float baseAlpha = clamp(mix(0.34, 0.93, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(uClarity, 0.0, 1.0)) * 0.34, 0.22, 0.96);
+  float alpha = max(baseAlpha, foam * ${f(T.foamAlphaBoostMax)});
   float dist = length(cameraPosition - vWorldPos);
   float fogAmt = 1.0 - exp(-pow(dist * max(uFogDensity, 0.0), 2.0));
   finalCol = mix(finalCol, uFogColor, clamp(fogAmt, 0.0, 1.0));
@@ -260,8 +290,7 @@ void main() {
 `.trim();
 
 export const THREE_WORLD_WATER_TYPES = [
-  "export type AshfoxWaterStyle = 'realistic_stylized' | 'voxel_block';",
-  'export interface AshfoxExportedWaterConfig { readonly style?: AshfoxWaterStyle; readonly flowSpeed?: number; readonly clarity?: number; readonly foamStrength?: number; readonly causticsStrength?: number; }',
+  'export interface AshfoxExportedWaterConfig { readonly flowSpeed?: number; readonly clarity?: number; readonly waveHeight?: number; readonly refraction?: number; readonly foamStrength?: number; readonly causticsStrength?: number; readonly godRayStrength?: number; readonly underwaterClarity?: number; }',
 ].join('\n');
 
 export const THREE_WORLD_WATER_HELPERS = [
@@ -275,13 +304,32 @@ export const THREE_WORLD_WATER_HELPERS = [
   '  }',
   '  return null;',
   '}',
+  'function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {',
+  '  for (const mesh of meshes) {',
+  '    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];',
+  '    for (const m of mats) { const std = m as THREE.MeshStandardMaterial; if (std?.envMap) return std.envMap; }',
+  '  }',
+  '  return null;',
+  '}',
+  'function applyWaterEnvMap(uniforms: Record<string, THREE.IUniform>, envMap?: THREE.Texture | null): void {',
+  '  const isEquirect = Boolean(envMap && envMap.mapping === THREE.EquirectangularReflectionMapping);',
+  '  uniforms.uEnvMap!.value = isEquirect ? envMap : null;',
+  '  uniforms.uHasEnvMap!.value = isEquirect ? 1 : 0;',
+  '}',
+  'export function updateAshfoxWaterEnv(material: THREE.ShaderMaterial, envMap?: THREE.Texture | null): void {',
+  '  applyWaterEnvMap(material.uniforms, envMap);',
+  '}',
   'function applyWaterUniformConfig(uniforms: Record<string, THREE.IUniform>, cfg?: AshfoxExportedWaterConfig): void {',
   '  uniforms.uFlowSpeed!.value = typeof cfg?.flowSpeed === "number" ? cfg.flowSpeed : ASHFOX_WATER_DEFAULTS.flowSpeed;',
   '  uniforms.uClarity!.value = typeof cfg?.clarity === "number" ? cfg.clarity : ASHFOX_WATER_DEFAULTS.clarity;',
+  '  uniforms.uWaveHeight!.value = typeof cfg?.waveHeight === "number" ? cfg.waveHeight : ASHFOX_WATER_DEFAULTS.waveHeight;',
+  '  uniforms.uRefraction!.value = typeof cfg?.refraction === "number" ? cfg.refraction : ASHFOX_WATER_DEFAULTS.refraction;',
   '  uniforms.uFoamStrength!.value = typeof cfg?.foamStrength === "number" ? cfg.foamStrength : ASHFOX_WATER_DEFAULTS.foamStrength;',
   '  uniforms.uCausticsStrength!.value = typeof cfg?.causticsStrength === "number" ? cfg.causticsStrength : ASHFOX_WATER_DEFAULTS.causticsStrength;',
+  '  uniforms.uGodRayStrength!.value = typeof cfg?.godRayStrength === "number" ? cfg.godRayStrength : ASHFOX_WATER_DEFAULTS.godRayStrength;',
+  '  uniforms.uUnderwaterClarity!.value = typeof cfg?.underwaterClarity === "number" ? cfg.underwaterClarity : ASHFOX_WATER_DEFAULTS.underwaterClarity;',
   '}',
-  'function createAshfoxWaterMaterial(meshes: Set<THREE.Mesh>, style: AshfoxWaterStyle, cfg?: AshfoxExportedWaterConfig): THREE.ShaderMaterial {',
+  'function createAshfoxWaterMaterial(meshes: Set<THREE.Mesh>, cfg?: AshfoxExportedWaterConfig): THREE.ShaderMaterial {',
   '  const ripple = extractWaterRippleMap(meshes);',
   '  const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute("_water_depth")));',
   '  const mat = new THREE.ShaderMaterial({',
@@ -292,11 +340,14 @@ export const THREE_WORLD_WATER_HELPERS = [
   '    side: THREE.DoubleSide,',
   '    uniforms: {',
   '      uTime: { value: 0 },',
-  '      uMode: { value: style === "voxel_block" ? 1 : 0 },',
   '      uFlowSpeed: { value: ASHFOX_WATER_DEFAULTS.flowSpeed },',
   '      uClarity: { value: ASHFOX_WATER_DEFAULTS.clarity },',
+  '      uWaveHeight: { value: ASHFOX_WATER_DEFAULTS.waveHeight },',
+  '      uRefraction: { value: ASHFOX_WATER_DEFAULTS.refraction },',
   '      uFoamStrength: { value: ASHFOX_WATER_DEFAULTS.foamStrength },',
   '      uCausticsStrength: { value: ASHFOX_WATER_DEFAULTS.causticsStrength },',
+  '      uGodRayStrength: { value: ASHFOX_WATER_DEFAULTS.godRayStrength },',
+  '      uUnderwaterClarity: { value: ASHFOX_WATER_DEFAULTS.underwaterClarity },',
   '      uHasRippleMap: { value: ripple ? 1 : 0 },',
   '      uRippleMap: { value: ripple },',
   '      uHasEnvMap: { value: 0 },',
@@ -311,6 +362,7 @@ export const THREE_WORLD_WATER_HELPERS = [
   '    },',
   '  });',
   '  applyWaterUniformConfig(mat.uniforms, cfg);',
+  '  applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));',
   '  return mat;',
   '}',
 ].join('\n');

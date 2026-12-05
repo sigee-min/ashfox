@@ -1,6 +1,10 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../../lazy';
-import { DEFAULT_ASHFOX_SETTINGS, type AshfoxWaterSettings } from '../../../../settings';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_WATER_TUNING,
+  type AshfoxWaterSettings,
+} from '../../../../settings';
 import { tangentNormalFromHeightGradient } from '../../../../textures/normalMap';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -11,15 +15,18 @@ import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
 /** Index of refraction of fresh and sea water (KHR_materials_ior). */
-const WATER_IOR = 1.33;
+const WATER_IOR = WORLD_WATER_TUNING.ior;
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
-const WATER_UV_METRES = 8;
-const RIPPLE_PX = 128;
+const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
+const RIPPLE_PX = WORLD_WATER_TUNING.ripplePx;
 /**
  * Linear base colour and coverage. Water carries no vertex colour or baked shade: engines derive
  * depth tint from their own depth buffer, and this factor is only the neutral fallback.
  */
-const WATER_BASE_COLOR: [number, number, number, number] = [0.033, 0.171, 0.262, 0.78];
+const WATER_BASE_COLOR: readonly [number, number, number, number] = [
+  ...WORLD_WATER_TUNING.baseColor,
+  WORLD_WATER_TUNING.baseAlphaFallback,
+];
 
 // Integer cycles per tile keep the multi-octave ripple field 100% seamless under REPEAT wrapping.
 const RIPPLE_OCTAVES: readonly (readonly [number, number, number, number])[] = [
@@ -118,19 +125,22 @@ const buildWaterMaterial = (
       Math.round(clamp01(0.99 - water.clarity * 0.3) * 1000) / 1000,
     ],
     metallicFactor: 0,
-    roughnessFactor: 0.06,
+    roughnessFactor: WORLD_WATER_TUNING.roughness,
   },
-  normalTexture: { index: normalTexture, scale: 0.45 },
+  normalTexture: { index: normalTexture, scale: WORLD_WATER_TUNING.normalScale },
   alphaMode: 'BLEND',
   doubleSided: true,
   extensions: { KHR_materials_ior: { ior: WATER_IOR } },
   extras: {
     ashfoxWater: {
-      style: water.style,
       flowSpeed: water.flowSpeed,
       clarity: water.clarity,
+      waveHeight: water.waveHeight,
+      refraction: water.refraction,
       foamStrength: water.foamStrength,
       causticsStrength: water.causticsStrength,
+      godRayStrength: water.godRayStrength,
+      underwaterClarity: water.underwaterClarity,
     },
   },
 });

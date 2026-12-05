@@ -87,7 +87,6 @@ const createStudioController = (host, initialOptions = {}) => {
   let lastTimelineEmit = 0;
   let currentWorld = null;
   let worldWater = null;
-  let waterStyle = initialOptions.waterStyle || 'realistic_stylized';
   let activeGame = null;
   let gameLoading = null;
   let gameError = null;
@@ -122,7 +121,6 @@ const createStudioController = (host, initialOptions = {}) => {
     ...stage.getState(),
     ...studioControls.getState(),
     ...lod.getState(),
-    waterStyle,
   });
 
   const emitState = () => {
@@ -273,9 +271,6 @@ const createStudioController = (host, initialOptions = {}) => {
     if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
     if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
     if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
-    if (typeof opts.waterStyle === 'string') {
-      waterStyle = opts.waterStyle === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
-    }
     if (typeof opts.autoRotate === 'boolean') studioControls.setAutoRotate(opts.autoRotate);
     loading = true;
     ready = false;
@@ -300,7 +295,7 @@ const createStudioController = (host, initialOptions = {}) => {
       scene.add(currentModel);
 
       const bounds = stage.attachModel(currentModel, domain);
-      worldWater = domain === 'world' ? mountWorldWater(currentModel, waterStyle) : null;
+      worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
       studioControls.frameBounds(bounds, {
         domain,
         enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
@@ -424,10 +419,6 @@ const createStudioController = (host, initialOptions = {}) => {
     setFlySpeed: emitAfter(studioControls.setSpeedMultiplier),
     setView: emitAfter(studioControls.setAngle),
     setLod: emitAfter(lod.setLod),
-    setWaterStyle: emitAfter((style) => {
-      waterStyle = style === 'voxel_block' ? 'voxel_block' : 'realistic_stylized';
-      worldWater?.setStyle(waterStyle);
-    }),
     setClip: emitAfter((name) => motion.select(name, true)),
     playClip: emitAfter((name) => motion.select(name, true)),
     setPlaying: emitAfter(motion.setPlaying),

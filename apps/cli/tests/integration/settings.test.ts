@@ -41,11 +41,14 @@ try {
     ASHFOX_BLOCKS_NORMAL_STRENGTH: '0.5',
     ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH: '0.8',
     ASHFOX_BLOCKS_UV_ROTATE_GROUND: 'false',
-    ASHFOX_WATER_STYLE: 'voxel_block',
     ASHFOX_WATER_FLOW_SPEED: '1.5',
     ASHFOX_WATER_CLARITY: '0.4',
+    ASHFOX_WATER_WAVE_HEIGHT: '1.6',
+    ASHFOX_WATER_REFRACTION: '0.8',
     ASHFOX_WATER_FOAM_STRENGTH: '0.9',
     ASHFOX_WATER_CAUSTICS_STRENGTH: '0.2',
+    ASHFOX_WATER_GOD_RAY_STRENGTH: '0.7',
+    ASHFOX_WATER_UNDERWATER_CLARITY: '0.6',
     ASHFOX_AUDIT_MAX_BLOCK_COLORS: '10',
     ASHFOX_AUDIT_MAX_CONFETTI_RATIO: '0.08',
     ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD: '2.0',
@@ -67,11 +70,14 @@ try {
       uvRotateGround: false,
     },
     water: {
-      style: 'voxel_block',
       flowSpeed: 1.5,
       clarity: 0.4,
+      waveHeight: 1.6,
+      refraction: 0.8,
       foamStrength: 0.9,
       causticsStrength: 0.2,
+      godRayStrength: 0.7,
+      underwaterClarity: 0.6,
     },
     audit: {
       maxBlockColors: 10,
@@ -83,6 +89,10 @@ try {
 
   // 2. Unknown prefixed env vars and invalid values fail fast with exit 2.
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_BLOCKS_TILE_PX: '24' }), /tilePx/);
+  assertSettingsFailure(
+    () => parseEnvSettings({ ASHFOX_WATER_STYLE: 'voxel_block' }),
+    /ASHFOX_WATER_STYLE/,
+  );
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_WATER_BOGUS: '1' }), /ASHFOX_WATER_BOGUS/);
   assertSettingsFailure(
     () => parseEnvSettings({ ASHFOX_BLOCKS_BOGUS: '1' }),
@@ -92,13 +102,13 @@ try {
 
   // 3. --set parsing & fail-fast validation.
   const parsedSet = parseSetOverrides([
-    'water.style=voxel_block',
+    'water.waveHeight=1.4',
     'blocks.normalStrength=0.2',
     'blocks.uvRotateGround=false',
     'audit.maxBlockColors=12',
   ]);
   assert.deepEqual(parsedSet, {
-    water: { style: 'voxel_block' },
+    water: { waveHeight: 1.4 },
     blocks: { normalStrength: 0.2, uvRotateGround: false },
     audit: { maxBlockColors: 12 },
   });
@@ -109,7 +119,7 @@ try {
 
   // 4. Precedence: --set > ASHFOX_* env > workspace settings > defaults.
   const merged = resolveCliSettings(
-    { ASHFOX_BLOCKS_TILE_PX: '64', ASHFOX_WATER_STYLE: 'voxel_block' },
+    { ASHFOX_BLOCKS_TILE_PX: '64', ASHFOX_WATER_WAVE_HEIGHT: '1.8' },
     ['blocks.tilePx=16', 'blocks.uvRotateGround=false'],
     { blocks: { tilePx: 32, maxColors: 12 }, water: { clarity: 0.5 } },
   );
@@ -117,7 +127,7 @@ try {
   assert.equal(effective.blocks.tilePx, 16);
   assert.equal(effective.blocks.maxColors, 12);
   assert.equal(effective.blocks.uvRotateGround, false);
-  assert.equal(effective.water.style, 'voxel_block');
+  assert.equal(effective.water.waveHeight, 1.8);
   assert.equal(effective.water.clarity, 0.5);
   assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
 
@@ -136,9 +146,9 @@ try {
   const cacheDir = path.join(temp, 'cache');
   const fpDefault = createDiskCache(temp, 'tc', { cacheDir }).fingerprint;
   const fpEmpty = createDiskCache(temp, 'tc', { cacheDir, settings: {} }).fingerprint;
-  const fpVoxel = createDiskCache(temp, 'tc', {
+  const fpWave = createDiskCache(temp, 'tc', {
     cacheDir,
-    settings: { water: { style: 'voxel_block' } },
+    settings: { water: { waveHeight: 1.4 } },
   }).fingerprint;
   const fpFlora = createDiskCache(temp, 'tc', {
     cacheDir,
@@ -149,7 +159,7 @@ try {
     settings: { world: { aoStrength: 0 } },
   }).fingerprint;
   assert.equal(fpDefault, fpEmpty);
-  assert.notEqual(fpDefault, fpVoxel);
+  assert.notEqual(fpDefault, fpWave);
   assert.notEqual(fpDefault, fpFlora);
   assert.notEqual(fpDefault, fpAo);
   assert.notEqual(fpFlora, fpAo);
@@ -184,7 +194,7 @@ try {
       sprite,
       '--json',
       '--set',
-      'water.style=voxel_block',
+      'water.waveHeight=1.4',
       '--set',
       'blocks.normalStrength=0.2',
       '--set',

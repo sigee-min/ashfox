@@ -11,7 +11,6 @@ import {
   type AshfoxWorldSettings,
   type BlockTilePx,
   type VillageDressingLevel,
-  type WaterStyleMode,
 } from './contract';
 
 type FieldValidator<T> = (val: unknown, sourceLabel: string, pointer: string) => T;
@@ -60,14 +59,14 @@ const BLOCKS_SCHEMA: SectionSchema<AshfoxBlockSettings> = {
 };
 
 const WATER_SCHEMA: SectionSchema<AshfoxWaterSettings> = {
-  style: enumField<WaterStyleMode>(
-    ['realistic_stylized', 'voxel_block'],
-    'realistic_stylized | voxel_block',
-  ),
   flowSpeed: numberField(0, 10),
   clarity: numberField(0, 1),
+  waveHeight: numberField(0, 3),
+  refraction: numberField(0, 2),
   foamStrength: numberField(0, 2),
   causticsStrength: numberField(0, 2),
+  godRayStrength: numberField(0, 2),
+  underwaterClarity: numberField(0, 1),
 };
 
 const AUDIT_SCHEMA: SectionSchema<AshfoxAuditSettings> = {
