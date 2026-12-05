@@ -7,7 +7,7 @@ const cli = path.resolve(__dirname, '../../apps/cli/dist/ashfox.cjs');
 
 /**
  * Every workspace the landing catalog compiles: the main showcase plus one
- * per-game asset pack at showcase/packs/<pack>/.ashfoxworkspace. Packs keep
+ * pack workspace at showcase/packs/<pack>/.ashfoxworkspace. Packs keep
  * each workspace under the engine's per-workspace source and sound budgets.
  */
 const listShowcaseWorkspaces = (root) => {

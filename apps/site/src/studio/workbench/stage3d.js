@@ -30,7 +30,7 @@ const selectClip = (state, hud, syncHud, clip) => {
   syncHud();
 };
 
-const prepareStage3dEntry = (els, state, hud, gameBar, syncHud, getActiveEntry, entry) => {
+const prepareStage3dEntry = (els, state, hud, syncHud, getActiveEntry, entry) => {
   if (!els.stage3d || !els.host3d) return 0;
   els.stage3d.hidden = false;
   const seq = ++state.loadSeq;
@@ -43,7 +43,6 @@ const prepareStage3dEntry = (els, state, hud, gameBar, syncHud, getActiveEntry, 
   rebuildMotionClips(els, clips, hud, getActiveEntry(), (clip) =>
     selectClip(state, hud, syncHud, clip),
   );
-  gameBar.setGames(entry.domain === 'world' ? entry.games || [] : []);
   syncHud({
     lods: entry.meta?.lods || [],
     triangles: entry.meta?.triangles,
@@ -55,7 +54,7 @@ const prepareStage3dEntry = (els, state, hud, gameBar, syncHud, getActiveEntry, 
 };
 
 const createStage3dStateHandler = (ctx, seq, getApplyingLoad) => (nextState) => {
-  const { els, state, hud, gameBar, syncHud, getActiveEntry } = ctx;
+  const { els, state, hud, syncHud, getActiveEntry } = ctx;
   if (seq !== state.loadSeq || !nextState) return;
   if (
     Array.isArray(nextState.clips) &&
@@ -67,7 +66,6 @@ const createStage3dStateHandler = (ctx, seq, getApplyingLoad) => (nextState) => 
     );
   }
   if (getApplyingLoad()) {
-    gameBar.sync(nextState.game);
     syncHud({
       ...nextState,
       wireframe: hud.wireframe,
@@ -79,12 +77,11 @@ const createStage3dStateHandler = (ctx, seq, getApplyingLoad) => (nextState) => 
     return;
   }
   syncHud(nextState);
-  gameBar.sync(nextState.game);
 };
 
 const loadStage3dEntry = async (ctx, entry) => {
-  const { els, state, hud, gameBar, syncHud, getActiveEntry } = ctx;
-  const seq = prepareStage3dEntry(els, state, hud, gameBar, syncHud, getActiveEntry, entry);
+  const { els, state, hud, syncHud, getActiveEntry } = ctx;
+  const seq = prepareStage3dEntry(els, state, hud, syncHud, getActiveEntry, entry);
   if (!seq) return;
   const viewer = await waitForViewer();
   if (seq !== state.loadSeq || !viewer) {
@@ -121,20 +118,14 @@ const loadStage3dEntry = async (ctx, entry) => {
   }
 };
 
-export const createStage3dController = (els, hud, gameBar, syncHud, getActiveEntry) => {
+export const createStage3dController = (els, hud, syncHud, getActiveEntry) => {
   const state = { controller: null, loadSeq: 0 };
-  const ctx = { els, state, hud, gameBar, syncHud, getActiveEntry };
-
-  const leaveGame = () => {
-    state.controller?.stopGame?.();
-    gameBar.setGames([]);
-  };
+  const ctx = { els, state, hud, syncHud, getActiveEntry };
 
   const stop = () => {
     state.loadSeq += 1;
     state.controller?.setPlaying?.(false);
-    leaveGame();
   };
 
-  return { state, leaveGame, stop, load: (entry) => loadStage3dEntry(ctx, entry) };
+  return { state, stop, load: (entry) => loadStage3dEntry(ctx, entry) };
 };

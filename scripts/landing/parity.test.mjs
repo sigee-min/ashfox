@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// The site viewer, its thumbnails and the demo pool interpret Ashfox glTF extras through
+// The site viewer and its thumbnails interpret Ashfox glTF extras through
 // render-core `glbPrepare.ts`; the generated SDK ships its own emitted copy. Both run here on
 // the same fixture and must leave identical material and playback state (#R3-15, #R3-17).
 
@@ -148,7 +148,7 @@ try {
     ctrl.dispose();
   }
 
-  // 4. The viewer cache (site viewer, thumbnails, demo pool) prepares every loaded scene.
+  // 4. The viewer cache prepares every loaded scene.
   {
     // three's FileLoader reports progress for the embedded buffer with the DOM ProgressEvent.
     globalThis.ProgressEvent ??= class extends Event {

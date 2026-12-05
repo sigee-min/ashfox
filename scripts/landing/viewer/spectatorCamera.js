@@ -9,8 +9,7 @@ const DRAG_SENSITIVITY = 0.0042;
 const LOOK_SMOOTH_K = 18;
 const MOVE_SMOOTH_K = 12;
 const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
-const HUD_SELECTOR =
-  '[data-hud-3d], [data-motion-bar], [data-spectator-hud], [data-game-bar], .afx-hud';
+const HUD_SELECTOR = '[data-hud-3d], [data-motion-bar], [data-spectator-hud], .afx-hud';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
