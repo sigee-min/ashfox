@@ -5,6 +5,8 @@ import { THREE_CROWD } from './crowd';
 import { THREE_RUNTIME_SECTION, THREE_SERVICES } from './runtime';
 import { THREE_SPRITE_HELPERS, THREE_SPRITE_TYPES } from './sprite';
 import { THREE_WORLD_HELPERS, THREE_WORLD_TYPES } from './world';
+import { THREE_WORLD_ATMO_HELPERS, THREE_WORLD_ATMO_TYPES } from './worldAtmo';
+import { THREE_WORLD_POST_HELPERS, THREE_WORLD_POST_TYPES } from './worldPost';
 import { THREE_WORLD_WATER_HELPERS, THREE_WORLD_WATER_TYPES } from './worldWater';
 
 const THREE_MOD = 'three';
@@ -14,6 +16,13 @@ const THREE_HEADER = [
   `import * as THREE from '${THREE_MOD}';`,
   `import { GLTFLoader, type GLTF, type GLTFLoaderPlugin, type GLTFParser } from '${THREE_MOD}/examples/jsm/loaders/GLTFLoader.js';`,
   `import { MeshoptDecoder } from '${THREE_MOD}/examples/jsm/libs/meshopt_decoder.module.js';`,
+  `import { CSM } from '${THREE_MOD}/examples/jsm/csm/CSM.js';`,
+  `import { EffectComposer } from '${THREE_MOD}/examples/jsm/postprocessing/EffectComposer.js';`,
+  `import { RenderPass } from '${THREE_MOD}/examples/jsm/postprocessing/RenderPass.js';`,
+  `import { GTAOPass } from '${THREE_MOD}/examples/jsm/postprocessing/GTAOPass.js';`,
+  `import { UnrealBloomPass } from '${THREE_MOD}/examples/jsm/postprocessing/UnrealBloomPass.js';`,
+  `import { ShaderPass } from '${THREE_MOD}/examples/jsm/postprocessing/ShaderPass.js';`,
+  `import { OutputPass } from '${THREE_MOD}/examples/jsm/postprocessing/OutputPass.js';`,
   '',
   `export type AshfoxCueKind = 'vfx' | 'sound' | 'event';`,
   `export interface AshfoxCueRecord { readonly kind: AshfoxCueKind; readonly time: number; readonly endTime?: number; readonly name: string; readonly anchor?: string; readonly payload?: Readonly<Record<string, string | number | boolean>>; }`,
@@ -38,7 +47,7 @@ const THREE_HEADER = [
   'export interface AshfoxRuntimeDiagnostic { readonly code: "vfx.unresolved" | "vfx.timing" | "vfx.load_failed"; readonly message: string; readonly assetId?: string; }',
   'export interface AshfoxSoundPlayEvent { readonly id: string; readonly variant: AshfoxSoundVariant; readonly loopStart: number; readonly loopEnd: number; readonly loop: boolean; readonly object: THREE.Object3D; }',
   'export interface AshfoxRuntimeOptions {',
-  '  readonly scene: THREE.Scene; readonly audioListener?: THREE.AudioListener; readonly manifestUrl?: string; readonly manifest?: AshfoxManifest;',
+  '  readonly scene: THREE.Scene; readonly renderer?: THREE.WebGLRenderer; readonly camera?: THREE.Camera; readonly audioListener?: THREE.AudioListener; readonly manifestUrl?: string; readonly manifest?: AshfoxManifest;',
   '  readonly loader?: AshfoxGltfLoaderLike; readonly fetchFn?: typeof fetch; readonly decodeAudio?: (buf: ArrayBuffer) => Promise<AudioBuffer>;',
   '  readonly onVfxSpawn?: (ev: AshfoxVfxSpawnEvent) => void; readonly onSoundPlay?: (ev: AshfoxSoundPlayEvent) => void;',
   '  /** Unresolvable or unloadable runtime assets are reported here (an uncaught error when absent), never drawn as empty placeholders. */',
@@ -102,10 +111,14 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const content = [
     THREE_HEADER,
     THREE_WORLD_WATER_TYPES,
+    THREE_WORLD_ATMO_TYPES,
+    THREE_WORLD_POST_TYPES,
     THREE_WORLD_TYPES,
     THREE_SPRITE_TYPES,
     manifestBanner + THREE_HELPERS,
     THREE_WORLD_WATER_HELPERS,
+    THREE_WORLD_ATMO_HELPERS,
+    THREE_WORLD_POST_HELPERS,
     THREE_SPRITE_HELPERS,
     THREE_TEMPLATE_CACHE,
     THREE_SOUND_POOL,

@@ -177,18 +177,23 @@ const run = async (): Promise<void> => {
   );
   assert.ok(shoreResult.foam > 0 && shoreResult.opacity <= WORLD_WATER_TUNING.peakFoamOpacity);
 
-  // Equirectangular envMap gating across Three SDK source & landing viewer
+  // Equirectangular envMap gating across Three SDK source & render-core (no viewer privilege)
   const repoRoot = path.resolve(__dirname, '../../../..');
   const threeWaterSrc = fs.readFileSync(
     path.join(repoRoot, 'packages/engine-core/src/sdk/three/worldWater.ts'),
     'utf8',
   );
-  const landingWaterSrc = fs.readFileSync(
-    path.join(repoRoot, 'scripts/landing/viewer/worldWater.js'),
+  const renderWaterSrc = fs.readFileSync(
+    path.join(repoRoot, 'packages/render-core/src/worldWater.ts'),
     'utf8',
   );
   assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);
-  assert.match(landingWaterSrc, /THREE\.EquirectangularReflectionMapping/);
+  assert.match(renderWaterSrc, /THREE\.EquirectangularReflectionMapping/);
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, 'scripts/landing/viewer/worldWater.js')),
+    false,
+    'viewer must not duplicate worldWater.js',
+  );
 
   const unityFiles = generateRuntimeSdk('unity', MANIFEST);
   const csActor = unityFiles.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;

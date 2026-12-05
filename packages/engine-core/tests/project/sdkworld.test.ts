@@ -101,6 +101,10 @@ const compileStrictThree = (code: string, tempDir: string): string => {
       'three/examples/jsm/libs/meshopt_decoder.module.js': [
         'node_modules/@types/three/examples/jsm/libs/meshopt_decoder.module.d.ts',
       ],
+      'three/examples/jsm/csm/CSM.js': ['node_modules/@types/three/examples/jsm/csm/CSM.d.ts'],
+      'three/examples/jsm/postprocessing/*': [
+        'node_modules/@types/three/examples/jsm/postprocessing/*',
+      ],
       'meshoptimizer/decoder': ['node_modules/meshoptimizer/meshopt_decoder.d.ts'],
     },
   };

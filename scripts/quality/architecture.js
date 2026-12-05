@@ -25,6 +25,7 @@ const {
   disableDirectiveViolations,
   scriptAndSiteLineViolations,
   topLevelLetViolations,
+  viewerPrivilegeViolations,
 } = require('./fitness');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -304,6 +305,7 @@ const collectSourceAndGraphFindings = (files, sources) => {
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
     oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines),
     disableDirectives: disableDirectiveViolations(repoRoot),
+    viewerPrivileges: viewerPrivilegeViolations(repoRoot),
   };
 };
 
@@ -385,6 +387,11 @@ const reportArchitectureFindings = (findings) => {
     findings.disableDirectives,
     (f) => `architecture: forbidden disable directive in ${f.file}:${f.line}`,
   );
+  printFindings(
+    findings.viewerPrivileges,
+    (f) =>
+      `architecture: forbidden bespoke viewer shader/post token "${f.token}" in ${f.file}:${f.line} (must mount canonical @ashfox/engine-core runtime)`,
+  );
 };
 
 const main = () => {
@@ -416,4 +423,5 @@ module.exports = {
   sourceSizeHistoryViolations,
   sourceSizeRatchetViolations,
   topLevelLetViolations,
+  viewerPrivilegeViolations,
 };

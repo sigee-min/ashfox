@@ -7,6 +7,7 @@
  */
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+import { CS_WORLD_ATMO_FIELDS, CS_WORLD_ATMO_METHODS } from './worldAtmo';
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
@@ -38,6 +39,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;',
   '        private float _floraTime;',
   '        private readonly MaterialPropertyBlock _floraPropBlock = new MaterialPropertyBlock();',
+  ...CS_WORLD_ATMO_FIELDS,
   '        public AshfoxWorldManifest Manifest { get; }',
   '        public string BaseDir { get; }',
   '        public string ActiveTimeStage { get; private set; }',
@@ -122,15 +124,16 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        public AshfoxWorldTimeStage SetTimeStage(string stage)',
   '        {',
   '            if (Manifest.worldState?.timeStages == null) return null;',
-  '            foreach (var s in Manifest.worldState.timeStages) if (s.stage == stage) { ActiveTimeStage = stage; return s; }',
+  '            foreach (var s in Manifest.worldState.timeStages) if (s.stage == stage) { ActiveTimeStage = stage; ApplyAtmosphereStage(); return s; }',
   '            return null;',
   '        }',
   '        public AshfoxWorldWeatherPreset SetWeather(string preset)',
   '        {',
   '            if (Manifest.worldState?.weatherPresets == null) return null;',
-  '            foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset) { ActiveWeather = preset; return w; }',
+  '            foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset) { ActiveWeather = preset; ApplyAtmosphereStage(); return w; }',
   '            return null;',
   '        }',
+  ...CS_WORLD_ATMO_METHODS,
   '        public AshfoxWorldNightLight[] GetActiveNightLights() => ActiveTimeStage == "night" ? (Manifest.worldState?.nightLights ?? Array.Empty<AshfoxWorldNightLight>()) : Array.Empty<AshfoxWorldNightLight>();',
   '        public bool? IsWalkableAt(float wx, float wz)',
   '        {',
@@ -197,7 +200,7 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '        public void Dispose()',
   '        {',
   '            if (_disposed) return; _disposed = true;',
-  '            _waterMaterial = null;',
+  '            _waterMaterial = null; _sunLight = null; _skyboxMat = null;',
   '            foreach (var kv in _chunks) if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go);',
   '            _chunks.Clear(); if (Root != null) UnityEngine.Object.Destroy(Root); _onDispose?.Invoke();',
   '        }',
