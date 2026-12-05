@@ -153,10 +153,10 @@ output identities, and migration from existing JSON workspaces.
 
 | Section | Environment prefix | Keys |
 | --- | --- | --- |
-| `blocks` | `ASHFOX_BLOCKS_*` | `TILE_PX` (`16\|32\|64`), `MAX_COLORS` (`2..32`), `NOISE_STRENGTH` (`0..1`), `GROUND_CONTRAST_MAX` (`0.02..0.5`), `NORMAL_STRENGTH` (`0..4`), `SEAM_NORMAL_STRENGTH` (`0..4`), `UV_ROTATE_GROUND` (`true\|false`) |
+| `blocks` | `ASHFOX_BLOCKS_*` | `TILE_PX` (`16\|32\|64`), `MAX_COLORS` (`2..32`), `NOISE_STRENGTH` (`0..1`), `GROUND_CONTRAST_MAX` (`0.02..0.5`), `NORMAL_STRENGTH` (`0..4`), `SEAM_NORMAL_STRENGTH` (`0..4`) |
 | `water` | `ASHFOX_WATER_*` | `FLOW_SPEED` (`0..10`), `CLARITY` (`0..1`), `WAVE_HEIGHT` (`0..3`), `REFRACTION` (`0..2`), `FOAM_STRENGTH` (`0..2`), `CAUSTICS_STRENGTH` (`0..2`), `GOD_RAY_STRENGTH` (`0..2`), `UNDERWATER_CLARITY` (`0..1`) |
 | `audit` | `ASHFOX_AUDIT_*` | `MAX_BLOCK_COLORS` (`2..32`), `MAX_CONFETTI_RATIO` (`0..1`), `MAX_GROUND_LUMINANCE_SPREAD` (`1..5`), `MAX_TILE_NOISE_RATE` (`0..1`) |
 
 ```sh
-ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=64 --set blocks.uvRotateGround=false
+ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=64 --set blocks.normalStrength=0.8
 ```

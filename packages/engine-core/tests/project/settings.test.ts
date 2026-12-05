@@ -62,15 +62,14 @@ const wsLayer: AshfoxSettingsOverride = {
   audit: { maxBlockColors: 10 },
 };
 const callerLayer: AshfoxSettingsOverride = {
-  blocks: { normalStrength: 0.9, uvRotateGround: false },
+  blocks: { normalStrength: 0.9, maxColors: 8 },
   audit: { maxTileNoiseRate: 0.35 },
   world: { floraDensity: 1.5, aoStrength: 0.4 },
 };
 const merged = resolveSettings(undefined, wsLayer, callerLayer);
 assert.equal(merged.blocks.tilePx, 64);
 assert.equal(merged.blocks.normalStrength, 0.9);
-assert.equal(merged.blocks.uvRotateGround, false);
-assert.equal(merged.blocks.maxColors, 6);
+assert.equal(merged.blocks.maxColors, 8);
 assert.equal(merged.water.waveHeight, 1.5);
 assert.equal(merged.water.clarity, 0.9);
 assert.equal(merged.audit.maxBlockColors, 10);
@@ -98,7 +97,6 @@ const invalidLayers: readonly [unknown, string][] = [
   [{ blocks: { groundContrastMax: 0.01 } }, '/blocks/groundContrastMax'],
   [{ blocks: { normalStrength: 4.1 } }, '/blocks/normalStrength'],
   [{ blocks: { seamNormalStrength: -1 } }, '/blocks/seamNormalStrength'],
-  [{ blocks: { uvRotateGround: 'yes' } }, '/blocks/uvRotateGround'],
   [{ water: [] }, '/water'],
   [{ water: { unknown: 1 } }, '/water/unknown'],
   [{ water: { style: 'realistic_stylized' } }, '/water/style'],
@@ -209,7 +207,6 @@ const tileGate = (surface: TileStyleSurface, gateId: string, settings?: AshfoxSe
       right: surface,
       above: surface,
       below: surface,
-      rotatable: false,
     },
     settings,
   ).gates.find((g) => g.id === gateId)?.passed;

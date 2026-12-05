@@ -1,5 +1,12 @@
-import type { WorldBiomeId, WorldProduct } from '../../../../compiler/world/contract';
+import type {
+  WorldBiomeId,
+  WorldLandUse,
+  WorldLandUseMask,
+  WorldProduct,
+} from '../../../../compiler/world/contract';
+import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/world/landUse';
 import { placementLocalOffset } from '../../../../compiler/world/footprint';
+import { worldBlockHash } from './worldBlockHash';
 import type { FloraCellId } from './worldFloraTex';
 
 export interface FloraSpecies {
@@ -12,6 +19,7 @@ export interface FloraSpecies {
   readonly quads: 2 | 3;
   readonly tint: readonly [number, number, number];
   readonly sway: boolean;
+  readonly tintByGround: boolean;
 }
 
 export interface BiomeFloraProfile {
@@ -29,95 +37,98 @@ const sp = (
   quads: 2 | 3,
   tint: readonly [number, number, number],
   sway = true,
-): FloraSpecies => ({ cell, weight, wMin, wMax, hMin, hMax, quads, tint, sway });
+  tintByGround = true,
+): FloraSpecies => ({ cell, weight, wMin, wMax, hMin, hMax, quads, tint, sway, tintByGround });
 
 export const SHORELINE_PROFILE: BiomeFloraProfile = {
-  density: 0.78,
+  density: 0.84,
   species: [
-    sp('cattail_reeds', 42, 0.7, 1.05, 0.85, 1.45, 3, [0.94, 0.96, 0.9]),
-    sp('tall_grass', 28, 0.65, 0.95, 0.52, 0.88, 2, [0.86, 0.94, 0.78]),
-    sp('fern', 14, 0.68, 0.98, 0.48, 0.8, 3, [0.84, 0.92, 0.78]),
-    sp('short_tuft', 10, 0.55, 0.82, 0.3, 0.5, 2, [0.86, 0.94, 0.8]),
-    sp('mossy_boulder', 6, 0.75, 1.15, 0.42, 0.68, 2, [0.94, 0.95, 0.94], false),
+    sp('cattail_reeds', 42, 1.04, 1.18, 1.8, 2.0, 2, [0.96, 0.98, 0.94], true, false),
+    sp('double_tall_grass', 24, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 18, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('giant_fern', 10, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('mossy_boulder', 6, 0.9, 1.12, 0.55, 0.78, 2, [0.94, 0.95, 0.94], false, false),
   ],
 };
 
 /** Curated low tufts, clover & wildflowers allowed on unpaved village yard grass away from paths & doors. */
 export const VILLAGE_YARD_PROFILE: BiomeFloraProfile = {
-  density: 0.36,
+  density: 0.45,
   species: [
-    sp('short_tuft', 36, 0.48, 0.72, 0.22, 0.38, 2, [0.86, 0.94, 0.78]),
-    sp('clover_patch', 26, 0.52, 0.78, 0.22, 0.36, 2, [0.88, 0.95, 0.82]),
-    sp('tall_grass', 16, 0.5, 0.74, 0.34, 0.52, 2, [0.84, 0.92, 0.74]),
-    sp('wildflower_warm', 12, 0.48, 0.7, 0.32, 0.5, 2, [0.98, 0.96, 0.9]),
-    sp('wildflower_cool', 10, 0.48, 0.7, 0.32, 0.5, 2, [0.96, 0.98, 0.98]),
+    sp('short_tuft', 36, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 26, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 14, 1.0, 1.1, 0.82, 0.96, 2, [1, 1, 1], true, true),
+    sp('wildflower_daisy', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.98, 0.96], true, false),
+    sp('wildflower_dandelion', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.97, 0.94], true, false),
   ],
 };
 
 const TEMPERATE_GRASS_PROFILE: BiomeFloraProfile = {
-  density: 0.62,
+  density: 0.82,
   species: [
-    sp('tall_grass', 38, 0.62, 0.94, 0.46, 0.82, 2, [0.86, 0.94, 0.78]),
-    sp('clover_patch', 24, 0.58, 0.88, 0.28, 0.48, 2, [0.88, 0.95, 0.8]),
-    sp('short_tuft', 18, 0.55, 0.82, 0.28, 0.48, 2, [0.88, 0.95, 0.8]),
-    sp('wildflower_warm', 10, 0.54, 0.78, 0.4, 0.64, 2, [0.98, 0.97, 0.92]),
-    sp('wildflower_cool', 10, 0.54, 0.78, 0.4, 0.64, 2, [0.96, 0.98, 0.98]),
+    sp('tall_grass', 46, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('double_tall_grass', 18, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('short_tuft', 16, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 10, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('wildflower_poppy', 5, 0.72, 0.88, 0.68, 0.9, 2, [0.98, 0.96, 0.96], true, false),
+    sp('wildflower_cornflower', 5, 0.72, 0.88, 0.68, 0.9, 2, [0.96, 0.98, 1.0], true, false),
   ],
 };
 
 const TEMPERATE_FOREST_PROFILE: BiomeFloraProfile = {
-  density: 0.68,
+  density: 0.8,
   species: [
-    sp('fern', 34, 0.72, 1.08, 0.5, 0.88, 3, [0.82, 0.92, 0.76]),
-    sp('tall_grass', 20, 0.6, 0.88, 0.42, 0.74, 2, [0.8, 0.9, 0.72]),
-    sp('clover_patch', 16, 0.58, 0.86, 0.28, 0.46, 2, [0.84, 0.92, 0.76]),
-    sp('short_tuft', 12, 0.54, 0.8, 0.28, 0.46, 2, [0.82, 0.92, 0.74]),
-    sp('mushroom', 8, 0.44, 0.66, 0.26, 0.42, 2, [0.96, 0.95, 0.92]),
-    sp('fallen_log', 5, 0.95, 1.45, 0.42, 0.65, 2, [0.94, 0.94, 0.92], false),
-    sp('mossy_boulder', 5, 0.75, 1.18, 0.44, 0.72, 2, [0.94, 0.95, 0.94], false),
+    sp('fern', 34, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('giant_fern', 20, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 20, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('mushroom', 5, 0.72, 0.88, 0.48, 0.66, 2, [0.96, 0.95, 0.92], false, false),
+    sp('fallen_log', 4, 1.0, 1.22, 0.5, 0.72, 2, [0.94, 0.94, 0.92], false, false),
+    sp('mossy_boulder', 5, 0.9, 1.14, 0.52, 0.74, 2, [0.94, 0.95, 0.94], false, false),
   ],
 };
 
 const TROPICAL_PROFILE: BiomeFloraProfile = {
-  density: 0.72,
+  density: 0.84,
   species: [
-    sp('fern', 38, 0.74, 1.12, 0.56, 0.96, 3, [0.8, 0.94, 0.74]),
-    sp('tall_grass', 26, 0.65, 0.95, 0.52, 0.9, 2, [0.82, 0.94, 0.72]),
-    sp('wildflower_warm', 16, 0.58, 0.82, 0.42, 0.68, 2, [1.0, 0.96, 0.92]),
-    sp('glow_frond', 12, 0.58, 0.84, 0.46, 0.76, 2, [0.94, 1.0, 0.96]),
-    sp('mossy_boulder', 8, 0.75, 1.15, 0.44, 0.7, 2, [0.92, 0.95, 0.92], false),
+    sp('giant_fern', 28, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('fern', 28, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('double_tall_grass', 18, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('wildflower_poppy', 14, 0.72, 0.88, 0.68, 0.9, 2, [1.0, 0.96, 0.94], true, false),
+    sp('glow_frond', 6, 0.92, 1.06, 0.8, 0.98, 2, [0.96, 1.0, 0.98], true, false),
+    sp('mossy_boulder', 6, 0.9, 1.12, 0.5, 0.72, 2, [0.92, 0.95, 0.92], false, false),
   ],
 };
 
 const TUNDRA_PROFILE: BiomeFloraProfile = {
-  density: 0.34,
+  density: 0.64,
   species: [
-    sp('alpine_sedge', 56, 0.52, 0.78, 0.3, 0.52, 2, [0.9, 0.94, 0.88]),
-    sp('short_tuft', 22, 0.48, 0.72, 0.24, 0.42, 2, [0.86, 0.9, 0.8]),
-    sp('wildflower_cool', 12, 0.46, 0.68, 0.32, 0.5, 2, [0.96, 0.98, 1.0]),
-    sp('mossy_boulder', 10, 0.7, 1.1, 0.4, 0.66, 2, [0.92, 0.94, 0.95], false),
+    sp('alpine_sedge', 56, 0.96, 1.08, 0.72, 0.94, 2, [1, 1, 1], true, true),
+    sp('short_tuft', 22, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('wildflower_cornflower', 14, 0.72, 0.88, 0.68, 0.9, 2, [0.96, 0.98, 1.0], true, false),
+    sp('mossy_boulder', 8, 0.88, 1.1, 0.48, 0.7, 2, [0.92, 0.94, 0.95], false, false),
   ],
 };
 
 const SAVANNA_PROFILE: BiomeFloraProfile = {
-  density: 0.36,
+  density: 0.68,
   species: [
-    sp('arid_scrub', 44, 0.56, 0.86, 0.38, 0.66, 2, [0.98, 0.94, 0.82]),
-    sp('tall_grass', 38, 0.58, 0.88, 0.44, 0.78, 2, [0.94, 0.88, 0.66]),
-    sp('short_tuft', 12, 0.5, 0.76, 0.28, 0.46, 2, [0.92, 0.88, 0.68]),
-    sp('mossy_boulder', 6, 0.7, 1.08, 0.38, 0.62, 2, [0.96, 0.92, 0.84], false),
+    sp('double_tall_grass', 26, 1.04, 1.18, 1.8, 2.0, 2, [0.96, 0.92, 0.74], true, false),
+    sp('tall_grass', 40, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('arid_scrub', 22, 0.92, 1.06, 0.72, 0.94, 2, [0.98, 0.94, 0.86], true, false),
+    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
   ],
 };
 
 const ARID_PROFILE: BiomeFloraProfile = {
-  density: 0.12,
+  density: 0.16,
   species: [
-    sp('arid_scrub', 74, 0.52, 0.82, 0.34, 0.62, 2, [1.0, 0.95, 0.86]),
-    sp('alpine_sedge', 26, 0.46, 0.7, 0.26, 0.44, 2, [0.92, 0.9, 0.78]),
+    sp('arid_scrub', 74, 0.88, 1.04, 0.68, 0.9, 2, [1.0, 0.95, 0.88], true, false),
+    sp('alpine_sedge', 26, 0.88, 1.02, 0.52, 0.74, 2, [1, 1, 1], true, true),
   ],
 };
 
-export const FLORA_PALETTE: Readonly<Partial<Record<WorldBiomeId, BiomeFloraProfile>>> = {
+const FLORA_PALETTE: Readonly<Partial<Record<WorldBiomeId, BiomeFloraProfile>>> = {
   temperate_grass: TEMPERATE_GRASS_PROFILE,
   temperate_forest: TEMPERATE_FOREST_PROFILE,
   tropical_rainforest: TROPICAL_PROFILE,
@@ -125,6 +136,81 @@ export const FLORA_PALETTE: Readonly<Partial<Record<WorldBiomeId, BiomeFloraProf
   savanna: SAVANNA_PROFILE,
   beach_sand: ARID_PROFILE,
   desert_sand: ARID_PROFILE,
+};
+
+const flowerDrift = (
+  cell: FloraCellId,
+  tint: readonly [number, number, number],
+): BiomeFloraProfile => ({
+  density: 0.86,
+  species: [
+    sp(cell, 54, 0.72, 0.88, 0.68, 0.9, 2, tint, true, false),
+    sp('tall_grass', 34, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+  ],
+});
+
+const POPPY_DRIFT = flowerDrift('wildflower_poppy', [0.98, 0.96, 0.96]);
+const DANDELION_DRIFT = flowerDrift('wildflower_dandelion', [0.98, 0.97, 0.94]);
+const CORNFLOWER_DRIFT = flowerDrift('wildflower_cornflower', [0.96, 0.98, 1.0]);
+const DAISY_DRIFT = flowerDrift('wildflower_daisy', [0.98, 0.98, 0.96]);
+
+const CLOVER_TURF_DRIFT: BiomeFloraProfile = {
+  density: 0.72,
+  species: [
+    sp('short_tuft', 46, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 42, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('wildflower_daisy', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.98, 0.96], true, false),
+  ],
+};
+
+const TALL_MEADOW_DRIFT: BiomeFloraProfile = {
+  density: 0.9,
+  species: [
+    sp('tall_grass', 50, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('double_tall_grass', 30, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('tall_lupine', 8, 1.04, 1.16, 1.8, 2.0, 2, [0.98, 0.98, 1.0], true, false),
+    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+  ],
+};
+
+const CANOPY_FERN_DRIFT: BiomeFloraProfile = {
+  density: 0.84,
+  species: [
+    sp('fern', 44, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('giant_fern', 26, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 18, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
+    sp('mushroom', 12, 0.72, 0.88, 0.48, 0.66, 2, [0.96, 0.95, 0.92], false, false),
+  ],
+};
+
+const selectTemperateGrassDrift = (
+  patchMeadow: number,
+  patchFlower: number,
+): BiomeFloraProfile | undefined => {
+  if (patchMeadow < 0.28) return undefined;
+  if (patchMeadow > 0.62) return TALL_MEADOW_DRIFT;
+  if (patchMeadow > 0.4 && patchFlower > 0.68) return POPPY_DRIFT;
+  if (patchMeadow > 0.4 && patchFlower > 0.56) return DANDELION_DRIFT;
+  if (patchMeadow > 0.4 && patchFlower < 0.28) return CORNFLOWER_DRIFT;
+  if (patchMeadow > 0.4 && patchFlower < 0.4) return DAISY_DRIFT;
+  if (patchMeadow < 0.38) return CLOVER_TURF_DRIFT;
+  return FLORA_PALETTE.temperate_grass!;
+};
+
+/** Selects contiguous ecological meadow/fern/wildflower drifts from ~11m patch fBM and canopy shade. */
+export const selectEcologicalDrift = (
+  biome: WorldBiomeId,
+  patchMeadow: number,
+  patchFlower: number,
+  shadyCanopy: boolean,
+): BiomeFloraProfile | undefined => {
+  const isTemperate = biome === 'temperate_grass' || biome === 'temperate_forest';
+  if (shadyCanopy && isTemperate && patchMeadow > 0.34) return CANOPY_FERN_DRIFT;
+  if (biome === 'temperate_grass') return selectTemperateGrassDrift(patchMeadow, patchFlower);
+  if (biome === 'temperate_forest' && patchMeadow < 0.24) return undefined;
+  if (biome === 'temperate_forest' && patchMeadow < 0.34) return CLOVER_TURF_DRIFT;
+  return FLORA_PALETTE[biome];
 };
 
 export interface ExclusionBox {
@@ -230,4 +316,64 @@ export const pickSpecies = (species: readonly FloraSpecies[], u: number): FloraS
     if (acc <= 0) return s;
   }
   return species[species.length - 1]!;
+};
+
+const smoothVal2d = (wx: number, wz: number, scaleM: number, seed: number): number => {
+  const [gx, gz] = [wx / scaleM, wz / scaleM];
+  const [ix, iz] = [Math.floor(gx), Math.floor(gz)];
+  const [tx, tz] = [gx - ix, gz - iz];
+  const [sx, sz] = [tx * tx * (3 - 2 * tx), tz * tz * (3 - 2 * tz)];
+  const h = (x: number, z: number) => (worldBlockHash(x, 0, z, seed) & 0xffff) / 65535;
+  const [a, b, c, d] = [h(ix, iz), h(ix + 1, iz), h(ix, iz + 1), h(ix + 1, iz + 1)];
+  return (a + (b - a) * sx) * (1 - sz) + (c + (d - c) * sx) * sz;
+};
+
+export const patchFbm2d = (wx: number, wz: number, wavelengthM: number, seed: number): number =>
+  smoothVal2d(wx, wz, wavelengthM, seed) * 0.65 +
+  smoothVal2d(wx + 13.7, wz - 9.3, wavelengthM * 0.5, seed + 409) * 0.35;
+
+export const collectChunkTreeCenters = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  spanM: number,
+): readonly (readonly [number, number])[] => {
+  const pad = 6;
+  const out: [number, number][] = [];
+  for (const s of product.scatters) {
+    const [x, , z] = s.position;
+    if (
+      x >= originX - pad &&
+      x <= originX + spanM + pad &&
+      z >= originZ - pad &&
+      z <= originZ + spanM + pad
+    ) {
+      out.push([x, z]);
+    }
+  }
+  return out;
+};
+
+export const isUnderCanopyShade = (
+  wx: number,
+  wz: number,
+  trees: readonly (readonly [number, number])[],
+): boolean => trees.some(([tx, tz]) => (wx - tx) ** 2 + (wz - tz) ** 2 <= 30.25);
+
+export const allowedFloraLandUse = (
+  landUse: WorldLandUseMask,
+  wx: number,
+  wz: number,
+  stepM: number,
+): WorldLandUse | null => {
+  const center = landUseAt(landUse, wx, wz);
+  if (isFloraHardExcludedLandUse(center)) return null;
+  const r = 0.8 * stepM;
+  for (let oz = -1; oz <= 1; oz += 1) {
+    for (let ox = -1; ox <= 1; ox += 1) {
+      if (ox === 0 && oz === 0) continue;
+      if (isFloraHardExcludedLandUse(landUseAt(landUse, wx + ox * r, wz + oz * r))) return null;
+    }
+  }
+  return center;
 };

@@ -11,17 +11,18 @@ import {
 import { GROUND_PALETTES as P } from './palette';
 
 export const sampleGrassTop = (u: number, v: number): TexelSample => {
-  const macro = warpedFbm2(u, v, 4, 4, 0.08, 4, 101);
-  const blades = periodicFbm2(u, v, 16, 16, 2, 137);
-  const clover = periodicVoronoi2(u, v, 10, 10, 0.85, 173);
-  const patch = smoothstep(0.32, 0.72, macro);
-  let rgb = mixRgb(P.grassDeep, P.grassMid, smoothstep(0.25, 0.75, macro));
-  rgb = mixRgb(rgb, P.grassLight, patch * 0.65 * blades);
-  if (clover.f1 < 0.24 && clover.cellHash > 0.68) {
-    rgb = mixRgb(rgb, clover.cellHash > 0.84 ? P.grassDry : P.grassClover, 0.38);
-  }
-  const height = clamp(0.34 + macro * 0.36 + blades * 0.24, 0, 1);
-  const roughness = clamp(0.9 - patch * 0.07 - blades * 0.05, 0.76, 0.95);
+  const macro = periodicFbm2(u, v, 16, 16, 2, 101);
+  const grain = periodicFbm2(u + 0.13, v + 0.29, 32, 32, 2, 137);
+  const cross = periodicFbm2(u - v, v + u, 24, 24, 2, 151);
+  const blades = clamp(macro * 0.35 + grain * 0.4 + cross * 0.25, 0, 1);
+  const tuftMask = smoothstep(0.32, 0.72, blades);
+  let rgb = mixRgb(P.grassDeep, P.grassMid, clamp(0.32 + blades * 0.58, 0, 1));
+  rgb = mixRgb(rgb, P.grassLight, tuftMask * 0.65);
+  const sunlit = smoothstep(0.62, 0.84, grain * 0.65 + cross * 0.35);
+  rgb = mixRgb(rgb, P.grassClover, sunlit * 0.35);
+  rgb = mixRgb(rgb, P.grassDry, smoothstep(0.7, 0.92, cross) * 0.14);
+  const height = clamp(0.3 + blades * 0.56, 0, 1);
+  const roughness = clamp(0.9 - tuftMask * 0.12, 0.75, 0.94);
   return { rgb, height, roughness, region: 'turf' };
 };
 
@@ -58,20 +59,22 @@ export const sampleDirtPath = (u: number, v: number): TexelSample => {
 };
 
 export const sampleGrassLip = (u: number, v: number): TexelSample => {
-  const edgeNoise = periodicFbm2(u, 0.25, 8, 2, 3, 401);
-  const drape = 0.22 + edgeNoise * 0.12;
+  const macroNoise = periodicFbm2(u, 0.25, 8, 2, 2, 401);
+  const bladeTeeth = periodicFbm2(u + 0.17, 0.5, 16, 2, 2, 419);
+  const stepped = Math.round(clamp(macroNoise * 0.45 + bladeTeeth * 0.55, 0, 1) * 7) / 7;
+  const drape = 0.58 + stepped * 0.14;
   if (v <= drape) {
     const turf = sampleGrassTop(u, v);
-    const lipRim = smoothstep(drape - 0.045, drape, v);
+    const lipRim = smoothstep(drape - 0.035, drape, v);
     return {
-      rgb: scaleRgb(turf.rgb, 1 - lipRim * 0.08),
-      height: clamp(turf.height + 0.12 - lipRim * 0.16, 0, 1),
+      rgb: scaleRgb(turf.rgb, 1 - lipRim * 0.14),
+      height: clamp(turf.height + 0.14 - lipRim * 0.18, 0, 1),
       roughness: turf.roughness,
       region: 'cap',
     };
   }
   const soil = sampleDirt(u, v);
-  const overhangShadow = 1 - (1 - smoothstep(drape, drape + 0.06, v)) * 0.14;
+  const overhangShadow = 1 - (1 - smoothstep(drape, drape + 0.055, v)) * 0.24;
   return {
     rgb: scaleRgb(soil.rgb, overhangShadow),
     height: clamp(soil.height * 0.85, 0, 1),
@@ -82,7 +85,7 @@ export const sampleGrassLip = (u: number, v: number): TexelSample => {
 
 export const sampleBeachSand = (u: number, v: number): TexelSample => {
   const warp = periodicFbm2(u, v, 4, 4, 3, 503) - 0.5;
-  const ripple = Math.sin((u * 3 + v * 1.5 + warp * 0.45) * Math.PI * 2) * 0.5 + 0.5;
+  const ripple = Math.sin((u * 3 + v * 2 + warp * 0.45) * Math.PI * 2) * 0.5 + 0.5;
   const grain = periodicFbm2(u, v, 20, 20, 2, 541);
   const shell = periodicVoronoi2(u, v, 16, 16, 0.9, 577);
   let rgb = mixRgb(P.sandShadow, P.sandMid, smoothstep(0.2, 0.8, ripple * 0.7 + grain * 0.3));

@@ -1,8 +1,15 @@
 import type { WorldCompiledCave, WorldProduct } from '../../../../compiler/world/contract';
+import { atlasTileIndex } from './worldAtlas';
 import { borderWallBottom } from './worldBorder';
-import type { ChunkColumnScratch } from './worldColumns';
+import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import { emitRiserSpanByTile, type RiserFace } from './worldRiserSpan';
 import type { TerrainMeshBuffers } from './worldBuffer';
+import { resolveColumnSurface } from './worldSurfaceTable';
+import { sampleAoColumn } from './worldTerrainAo';
+
+const GRASS_TOP_IDX = atlasTileIndex('grass_top');
+const MOSS_IDX = atlasTileIndex('moss');
+const isTurfTile = (tileIdx: number): boolean => tileIdx === GRASS_TOP_IDX || tileIdx === MOSS_IDX;
 
 export interface RiserDir {
   readonly dx: number;
@@ -123,6 +130,41 @@ const findCaveRiserCuts = (
 const riserCutKey = (cuts: readonly (readonly [number, number])[]): string =>
   cuts.length === 0 ? '' : cuts.map(([a, b]) => `${a}:${b}`).join(',');
 
+const isConnectedTurfStep = (
+  g: RiserGrid,
+  d: RiserDir,
+  u: number,
+  v: number,
+  h: number,
+  yBot: number,
+  topTile: number,
+): boolean => {
+  if (g.quantized || h - yBot > 1.25 || !isTurfTile(topTile)) return false;
+  const [lx, lz] = d.axis === 'x' ? [u, v] : [v, u];
+  const [nlx, nlz] = [lx + d.dx, lz + d.dz];
+  if (nlx >= 0 && nlz >= 0 && nlx < g.n && nlz < g.n) {
+    const nIdx = nlz * g.n + nlx;
+    return (
+      !isWetColumn(g.scratch.heights[nIdx]!, g.scratch.waterTops[nIdx]!) &&
+      isTurfTile(g.scratch.tiles[nIdx]!)
+    );
+  }
+  const wx = g.originX + (nlx + 0.5) * g.stepM;
+  const wz = g.originZ + (nlz + 0.5) * g.stepM;
+  const hf = g.product.heightfield;
+  const half = hf.size * 0.5;
+  if (wx < -half || wx >= half || wz < -half || wz >= half) return false;
+  const ao = sampleAoColumn(g.product, wx, wz, g.stepM);
+  if (ao.wet) return false;
+  const surf = resolveColumnSurface(hf, columnGridIndex(hf, wx, wz), {
+    wx,
+    wz,
+    y: ao.height - 1,
+    seed: g.scratch.seed,
+  });
+  return isTurfTile(surf.tileIdx);
+};
+
 const emitCarvedRiser = (
   buf: TerrainMeshBuffers,
   face: RiserFace,
@@ -132,17 +174,38 @@ const emitCarvedRiser = (
   yTop: number,
   topTileIdx: number,
   cuts: readonly (readonly [number, number])[],
+  connectedTurf: boolean,
 ): void => {
   let cursor = yBot;
   for (const [cutBot, cutTop] of cuts) {
     if (cutTop <= cursor || cutBot >= yTop) continue;
     if (cutBot > cursor) {
-      emitRiserSpanByTile(buf, face, startCoord, spanLen, cursor, cutBot, yTop, topTileIdx);
+      emitRiserSpanByTile(
+        buf,
+        face,
+        startCoord,
+        spanLen,
+        cursor,
+        cutBot,
+        yTop,
+        topTileIdx,
+        connectedTurf,
+      );
     }
     cursor = Math.max(cursor, cutTop);
   }
   if (cursor < yTop) {
-    emitRiserSpanByTile(buf, face, startCoord, spanLen, cursor, yTop, yTop, topTileIdx);
+    emitRiserSpanByTile(
+      buf,
+      face,
+      startCoord,
+      spanLen,
+      cursor,
+      yTop,
+      yTop,
+      topTileIdx,
+      connectedTurf,
+    );
   }
 };
 
@@ -169,10 +232,13 @@ const matchesNextRiserCell = (
   yBot: number,
   key: number,
   cutKey: string,
+  connectedTurf: boolean,
 ): boolean => {
   const nIdx = d.axis === 'x' ? nextV * g.n + u : u * g.n + nextV;
   if (g.scratch.heights[nIdx] !== h || g.scratch.keys[nIdx] !== key) return false;
   if (riserYBot(g, d, u, nextV) !== yBot) return false;
+  if (isConnectedTurfStep(g, d, u, nextV, h, yBot, g.scratch.tiles[nIdx]!) !== connectedTurf)
+    return false;
   if (g.product.caves.length === 0) return true;
   const along = alongOrigin(g, d) + (nextV + 0.5) * g.stepM;
   return riserCutKey(riserCutsAt(g.product, d.axis, faceFixed(g, d, u), along)) === cutKey;
@@ -187,9 +253,13 @@ const measureRiserSpan = (
   yBot: number,
   key: number,
   cutKey: string,
+  connectedTurf: boolean,
 ): number => {
   let span = 1;
-  while (v + span < g.n && matchesNextRiserCell(g, d, u, v + span, h, yBot, key, cutKey)) {
+  while (
+    v + span < g.n &&
+    matchesNextRiserCell(g, d, u, v + span, h, yBot, key, cutKey, connectedTurf)
+  ) {
     span += 1;
   }
   return span;
@@ -223,9 +293,20 @@ export const emitRiserLine = (g: RiserGrid, d: RiserDir, u: number, buf: Terrain
     }
     const along = alongOrigin(g, d) + (v + 0.5) * g.stepM;
     const cuts = riserCutsAt(g.product, d.axis, face.fixed, along);
-    const span = measureRiserSpan(g, d, u, v, h, yBot, keys[idx]!, riserCutKey(cuts));
+    const connectedTurf = isConnectedTurfStep(g, d, u, v, h, yBot, tiles[idx]!);
+    const span = measureRiserSpan(
+      g,
+      d,
+      u,
+      v,
+      h,
+      yBot,
+      keys[idx]!,
+      riserCutKey(cuts),
+      connectedTurf,
+    );
     const start = alongOrigin(g, d) + v * g.stepM;
-    emitCarvedRiser(buf, face, start, span * g.stepM, yBot, h, tiles[idx]!, cuts);
+    emitCarvedRiser(buf, face, start, span * g.stepM, yBot, h, tiles[idx]!, cuts, connectedTurf);
     v += span;
   }
 };

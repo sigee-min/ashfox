@@ -185,26 +185,6 @@ const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0):
   return ao;
 };
 
-/** Wraps any procedural sampler so all 8 square orientations match seamlessly at block borders. */
-export const makeRotatableSample =
-  (sample: ProceduralTileFn): ProceduralTileFn =>
-  (u, v, size) => {
-    const du = Math.min(u, 1 - u);
-    const dv = Math.min(v, 1 - v);
-    const d = Math.min(du, dv);
-    if (d >= 0.08) return sample(u, v, size);
-    const w = smoothstep(0, 0.08, d);
-    const s0 = sample(u, v, size);
-    const symCoord = du < dv ? 0.5 - Math.abs(v - 0.5) : 0.5 - Math.abs(u - 0.5);
-    const se = sample(0.02 + d, symCoord, size);
-    return {
-      rgb: mixRgb(se.rgb, s0.rgb, w),
-      height: lerp(se.height, s0.height, w),
-      roughness: lerp(se.roughness, s0.roughness, w),
-      ...(s0.region ? { region: s0.region } : {}),
-    };
-  };
-
 /** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, and roughness. */
 export const bakeProceduralSurface = (
   size: BlockTilePx,

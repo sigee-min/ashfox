@@ -23,6 +23,7 @@ export interface BotanicalCard {
   readonly innerTint: LinearRgb;
   readonly outerTint: LinearRgb;
   readonly swayWeight: number;
+  readonly lobeCenter?: readonly [number, number, number];
 }
 
 export const voxelKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
@@ -222,10 +223,10 @@ export const buildDeadTree = (rng: () => number): VoxelGrid => {
 };
 
 const FOREST_TONES: readonly SrgbRgb[] = [
-  srgb(0.38, 0.52, 0.44), // deep blue-spruce
-  srgb(0.42, 0.56, 0.34), // moss green
-  srgb(0.52, 0.62, 0.35), // sunlit olive-pine
-  srgb(0.34, 0.48, 0.34), // shaded pine
+  srgb(0.22, 0.36, 0.27), // calm deep spruce
+  srgb(0.24, 0.39, 0.27), // woodland pine
+  srgb(0.26, 0.41, 0.28), // sunlit pine
+  srgb(0.22, 0.37, 0.26), // shaded pine
 ];
 
 const pushCrossedCardPair = (
@@ -238,28 +239,49 @@ const pushCrossedCardPair = (
   tone: SrgbRgb,
   coreScale: number,
   swayWeight: number,
+  lobeCenter?: readonly [number, number, number],
 ): void => {
   const outerTint = toLinear(tone);
   const innerTint = toLinear(shade(tone, coreScale));
   cards.push(
-    { cell, origin, tip, halfWidth, rollRad: twist, innerTint, outerTint, swayWeight },
-    { cell, origin, tip, halfWidth, rollRad: twist + 1.48, innerTint, outerTint, swayWeight },
+    {
+      cell,
+      origin,
+      tip,
+      halfWidth,
+      rollRad: twist,
+      innerTint,
+      outerTint,
+      swayWeight,
+      ...(lobeCenter ? { lobeCenter } : {}),
+    },
+    {
+      cell,
+      origin,
+      tip,
+      halfWidth,
+      rollRad: twist + 1.48,
+      innerTint,
+      outerTint,
+      swayWeight,
+      ...(lobeCenter ? { lobeCenter } : {}),
+    },
   );
 };
 
-/** Builds a towering, slender, asymmetrical conifer spire (base ~20m) of botanical needle cards. */
+/** Builds a towering conifer spire (lowest boughs >= 3.2m headroom) with volumetric outward normals. */
 export const buildConiferCanopy = (rng: () => number): BotanicalCard[] => {
   const cards: BotanicalCard[] = [];
   const tiers = 16;
   for (let t = 0; t < tiers; t += 1) {
     const frac = t / (tiers - 1);
-    const tierY = 2.2 + frac * 15.8;
-    const baseRadius = 3.55 * Math.pow(1 - frac * 0.86, 0.82);
+    const tierY = 3.85 + frac * 15.35;
+    const baseRadius = 3.45 * Math.pow(1 - frac * 0.86, 0.82);
     const boughs = t < 10 ? 7 : t < 13 ? 6 : 5;
     for (let b = 0; b < boughs; b += 1) {
       const ang = (b / boughs) * Math.PI * 2 + t * 2.399 + (rng() - 0.5) * 0.38;
       const len = baseRadius * (0.76 + rng() * 0.44);
-      const droop = -0.62 * (1 - frac) + 0.35 * frac;
+      const droop = -0.58 * (1 - frac) + 0.35 * frac;
       const ox = Math.cos(ang) * 0.14;
       const oz = Math.sin(ang) * 0.14;
       const tx = Math.cos(ang) * len;
@@ -274,8 +296,9 @@ export const buildConiferCanopy = (rng: () => number): BotanicalCard[] => {
         hw,
         (rng() - 0.5) * 0.45,
         tone,
-        0.48,
+        0.64,
         0.35 + 0.65 * frac,
+        [0, tierY + 1.4, 0],
       );
     }
   }
@@ -283,19 +306,153 @@ export const buildConiferCanopy = (rng: () => number): BotanicalCard[] => {
     pushCrossedCardPair(
       cards,
       'conifer_spire',
-      [0, 16.2 + k * 0.8, 0],
-      [0.08 * (k - 0.5), 19.6 + k * 0.8, -0.06],
+      [0, 17.6 + k * 0.7, 0],
+      [0.08 * (k - 0.5), 20.4 + k * 0.7, -0.06],
       0.82 - k * 0.18,
       k * 0.78,
       FOREST_TONES[2]!,
-      0.56,
+      0.66,
       1,
+      [0, 18.8, 0],
     );
   }
   return cards;
 };
 
-/** Builds lush multi-angled botanical broadleaf clusters around oak/birch crown limbs. */
+interface SubDomeLobe {
+  readonly center: readonly [number, number, number];
+  readonly rx: number;
+  readonly ry: number;
+  readonly rz: number;
+  readonly shellCount: number;
+  readonly coreCount: number;
+}
+
+const normVec = (x: number, y: number, z: number): readonly [number, number, number] => {
+  const len = Math.hypot(x, y, z) || 1;
+  return [x / len, y / len, z / len];
+};
+
+const buildOakLobes = (rng: () => number): readonly SubDomeLobe[] => {
+  const lobes: SubDomeLobe[] = [
+    { center: [0.45, 5.95, 0], rx: 1.45, ry: 1.3, rz: 1.45, shellCount: 8, coreCount: 8 },
+    { center: [0.35, 7.95, 0], rx: 2.35, ry: 1.85, rz: 2.35, shellCount: 20, coreCount: 6 },
+  ];
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i / 4) * Math.PI * 2 + rng() * 0.45;
+    const dist = 1.4 + rng() * 0.45;
+    lobes.push({
+      center: [Math.cos(a) * dist + 0.3, 6.2 + (i % 2) * 0.65 + rng() * 0.35, Math.sin(a) * dist],
+      rx: 1.65 + rng() * 0.3,
+      ry: 1.4 + rng() * 0.25,
+      rz: 1.65 + rng() * 0.3,
+      shellCount: 12,
+      coreCount: 3,
+    });
+  }
+  return lobes;
+};
+
+const buildBirchLobes = (rng: () => number): readonly SubDomeLobe[] => {
+  const lobes: SubDomeLobe[] = [
+    { center: [0, 10.4, 0], rx: 1.65, ry: 1.8, rz: 1.65, shellCount: 16, coreCount: 5 },
+  ];
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i / 3) * Math.PI * 2 + rng() * 0.6;
+    const dist = 0.85 + rng() * 0.4;
+    lobes.push({
+      center: [Math.cos(a) * dist, 6.9 + i * 1.15 + rng() * 0.3, Math.sin(a) * dist],
+      rx: 1.4 + rng() * 0.25,
+      ry: 1.45 + rng() * 0.25,
+      rz: 1.4 + rng() * 0.25,
+      shellCount: 11,
+      coreCount: 3,
+    });
+  }
+  return lobes;
+};
+
+const pushCoreLobeCards = (
+  cards: BotanicalCard[],
+  lobe: SubDomeLobe,
+  cell: 'broadleaf_cluster' | 'birch_spray',
+  palette: readonly SrgbRgb[],
+  rng: () => number,
+): void => {
+  const [cx, cy, cz] = lobe.center;
+  for (let i = 0; i < lobe.coreCount; i += 1) {
+    const a = (i / lobe.coreCount) * Math.PI * 2 + rng() * 0.8;
+    const r = 0.22 + rng() * 0.38;
+    const px = cx + Math.cos(a) * lobe.rx * r;
+    const py = cy + (rng() - 0.5) * lobe.ry * 0.65;
+    const pz = cz + Math.sin(a) * lobe.rz * r;
+    const dir = normVec(Math.cos(a), 0.35 + (rng() - 0.5) * 0.5, Math.sin(a));
+    const len = 0.85 + rng() * 0.28;
+    const tone = palette[i % palette.length]!;
+    const coreDark = toLinear(shade(tone, 0.62 + rng() * 0.1));
+    cards.push({
+      cell,
+      origin: [px - dir[0] * len * 0.4, py - dir[1] * len * 0.4, pz - dir[2] * len * 0.4],
+      tip: [px + dir[0] * len * 0.6, py + dir[1] * len * 0.6, pz + dir[2] * len * 0.6],
+      halfWidth: 0.48 + rng() * 0.1,
+      rollRad: rng() * Math.PI,
+      innerTint: coreDark,
+      outerTint: toLinear(shade(tone, 0.74)),
+      swayWeight: 0.28,
+      lobeCenter: lobe.center,
+    });
+  }
+};
+
+const appendShellSampleCards = (
+  cards: BotanicalCard[],
+  lobe: SubDomeLobe,
+  cell: 'broadleaf_cluster' | 'birch_spray',
+  palette: readonly SrgbRgb[],
+  topY: number,
+  i: number,
+  total: number,
+  rng: () => number,
+): void => {
+  const [cx, cy, cz] = lobe.center;
+  const cosPhi = 0.94 - (i / Math.max(1, total - 1)) * 1.48;
+  const sinPhi = Math.sqrt(Math.max(0.05, 1 - cosPhi * cosPhi));
+  const theta = i * Math.PI * (3 - Math.sqrt(5)) + (rng() - 0.5) * 0.4;
+  const [nx, ny, nz] = [Math.cos(theta) * sinPhi, cosPhi, Math.sin(theta) * sinPhi];
+  const radScale = 0.84 + rng() * 0.16;
+  const [px, py, pz] = [
+    cx + nx * lobe.rx * radScale,
+    cy + ny * lobe.ry * radScale,
+    cz + nz * lobe.rz * radScale,
+  ];
+  const tilt = (rng() - 0.5) * 0.9;
+  const dir = normVec(
+    -Math.sin(theta) * Math.cos(tilt) + nx * 0.45,
+    Math.sin(tilt) * 0.65 + Math.max(0.15, ny * 0.45),
+    Math.cos(theta) * Math.cos(tilt) + nz * 0.45,
+  );
+  const len = 0.78 + rng() * 0.35;
+  const hFrac = Math.max(0, Math.min(1, (py - (topY - 4.4)) / 5.4));
+  const ao = 0.62 + 0.4 * hFrac;
+  const tone = palette[(i + Math.floor(rng() * palette.length)) % palette.length]!;
+  const halfWidth = 0.4 + rng() * 0.15;
+  const rollRad = rng() * Math.PI;
+  const card: BotanicalCard = {
+    cell,
+    origin: [px - dir[0] * len * 0.44, py - dir[1] * len * 0.44, pz - dir[2] * len * 0.44],
+    tip: [px + dir[0] * len * 0.56, py + dir[1] * len * 0.56, pz + dir[2] * len * 0.56],
+    halfWidth,
+    rollRad,
+    innerTint: toLinear(shade(tone, ao * 0.78)),
+    outerTint: toLinear(shade(tone, ao)),
+    swayWeight: 0.45 + 0.45 * hFrac,
+    lobeCenter: lobe.center,
+  };
+  cards.push(card);
+  if (i % 2 === 0) cards.push({ ...card, halfWidth: halfWidth * 0.92, rollRad: rollRad + 1.48 });
+};
+
+/** Builds 3-6 rounded overlapping sub-dome broadleaf foliage lobes with grounded dark inner core. */
 export const buildBroadleafCanopy = (
   rng: () => number,
   cell: 'broadleaf_cluster' | 'birch_spray',
@@ -304,31 +461,13 @@ export const buildBroadleafCanopy = (
   const cards: BotanicalCard[] = [];
   const palette: readonly SrgbRgb[] =
     cell === 'birch_spray'
-      ? [srgb(0.62, 0.72, 0.38), srgb(0.54, 0.66, 0.36), srgb(0.7, 0.78, 0.42)]
-      : [FOREST_TONES[1]!, FOREST_TONES[2]!, srgb(0.46, 0.58, 0.32)];
-  const clusters = 10;
-  for (let i = 0; i < clusters; i += 1) {
-    const isTop = i >= 7;
-    const ang = (i / 7) * Math.PI * 2 + rng() * 0.55;
-    const rad = isTop ? 0.35 + rng() * 0.55 : 1.15 + rng() * 0.95;
-    const cy = isTop ? topY + (i - 7) * 0.95 : topY - 2.6 + (i % 3) * 1.1;
-    const cx = Math.cos(ang) * rad;
-    const cz = Math.sin(ang) * rad;
-    for (let k = 0; k < 2; k += 1) {
-      const ca = ang + (k - 0.5) * 1.25;
-      const spread = 1.65 + rng() * 0.65;
-      const tone = palette[(i + k) % palette.length]!;
-      pushCrossedCardPair(
-        cards,
-        cell,
-        [cx * 0.45, cy - 0.5, cz * 0.45],
-        [cx + Math.cos(ca) * spread, cy + 1.2 + rng() * 0.65, cz + Math.sin(ca) * spread],
-        1.35 + rng() * 0.38,
-        rng() * 0.8,
-        tone,
-        0.52,
-        0.75,
-      );
+      ? [srgb(0.38, 0.52, 0.29), srgb(0.41, 0.54, 0.31), srgb(0.43, 0.56, 0.32)]
+      : [srgb(0.28, 0.43, 0.23), srgb(0.32, 0.48, 0.26), srgb(0.37, 0.52, 0.28)];
+  const lobes = cell === 'birch_spray' ? buildBirchLobes(rng) : buildOakLobes(rng);
+  for (const lobe of lobes) {
+    pushCoreLobeCards(cards, lobe, cell, palette, rng);
+    for (let i = 0; i < lobe.shellCount; i += 1) {
+      appendShellSampleCards(cards, lobe, cell, palette, topY, i, lobe.shellCount, rng);
     }
   }
   return cards;

@@ -2,7 +2,12 @@
  * Deterministic voxel-trunk + botanical alpha-cutout canopy builders for world scatter and POI props.
  */
 import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
-import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import {
+  linearFactor,
+  toLinear,
+  type LinearRgb,
+  type SrgbRgb,
+} from '../../../../textures/colorSpace';
 import {
   createVertexColorWriter,
   type LinearVertexColors,
@@ -12,7 +17,7 @@ import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { blockOrientation, orientTileLocal, worldBlockHash } from './worldBlockHash';
-import { floraCellUvRect } from './worldFloraTex';
+import { floraCellHull, floraCellUvRect } from './worldFloraTex';
 import {
   buildSpeciesCanopy,
   buildSpeciesGrid,
@@ -36,11 +41,11 @@ export interface PropGeometry {
   readonly indices: readonly number[];
 }
 
-interface PropFoliageGeometry extends PropGeometry {
+export interface PropFoliageGeometry extends PropGeometry {
   readonly uv1: readonly number[];
 }
 
-interface PropGeometryBundle {
+export interface PropGeometryBundle {
   readonly trunk: PropGeometry;
   readonly foliage: PropFoliageGeometry | null;
 }
@@ -315,6 +320,19 @@ const norm3 = (v: readonly [number, number, number]): readonly [number, number, 
   return [v[0] / len, v[1] / len, v[2] / len];
 };
 
+export const sphericalCanopyNormal = (
+  px: number,
+  py: number,
+  pz: number,
+  lobeCenter: readonly [number, number, number],
+): readonly [number, number, number] => {
+  const dx = px - lobeCenter[0];
+  const dy = py - lobeCenter[1];
+  const dz = pz - lobeCenter[2];
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return norm3([dx / len, dy / len + 0.25, dz / len]);
+};
+
 const emitCard = (
   card: BotanicalCard,
   pos: number[],
@@ -345,28 +363,26 @@ const emitCard = (
   ]);
   const base = pos.length / 3;
   const [u0, v0, u1, v1] = floraCellUvRect(card.cell);
-  pos.push(
-    card.origin[0] - side[0],
-    card.origin[1] - side[1],
-    card.origin[2] - side[2],
-    card.origin[0] + side[0],
-    card.origin[1] + side[1],
-    card.origin[2] + side[2],
-    card.tip[0] + side[0],
-    card.tip[1] + side[1],
-    card.tip[2] + side[2],
-    card.tip[0] - side[0],
-    card.tip[1] - side[1],
-    card.tip[2] - side[2],
-  );
-  for (let i = 0; i < 4; i += 1) nrm.push(cardN[0], cardN[1], cardN[2]);
-  uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
-  uv1.push(0, 0, 0, 0, 0, card.swayWeight, 0, card.swayWeight);
-  cols.corner(card.innerTint, 1, 1);
-  cols.corner(card.innerTint, 1, 1);
-  cols.corner(card.outerTint, 1, 1);
-  cols.corner(card.outerTint, 1, 1);
-  idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  const hull = floraCellHull(card.cell);
+  for (const [lu, lv] of hull) {
+    const t = 1 - lv;
+    const s = 2 * lu - 1;
+    const vx = card.origin[0] + (card.tip[0] - card.origin[0]) * t + side[0] * s;
+    const vy = card.origin[1] + (card.tip[1] - card.origin[1]) * t + side[1] * s;
+    const vz = card.origin[2] + (card.tip[2] - card.origin[2]) * t + side[2] * s;
+    pos.push(vx, vy, vz);
+    const vn = card.lobeCenter ? sphericalCanopyNormal(vx, vy, vz, card.lobeCenter) : cardN;
+    nrm.push(vn[0], vn[1], vn[2]);
+    uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
+    uv1.push(0, card.swayWeight * t);
+    const tint = linearFactor(
+      card.innerTint[0] + (card.outerTint[0] - card.innerTint[0]) * t,
+      card.innerTint[1] + (card.outerTint[1] - card.innerTint[1]) * t,
+      card.innerTint[2] + (card.outerTint[2] - card.innerTint[2]) * t,
+    );
+    cols.corner(tint, 1, 1);
+  }
+  for (let i = 1; i < hull.length - 1; i += 1) idx.push(base, base + i, base + i + 1);
 };
 
 /** Meshes alpha-cutout botanical canopy cards with wind sway UV1 and interior core shading. */

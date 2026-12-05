@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldHorizonStep } from '../../../../project/world/limits';
+import { worldHorizonOuterHalf, worldHorizonStep } from '../../../../project/world/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { GltfBinaryWriter } from '../mesh/binary';
@@ -14,21 +14,67 @@ import {
 } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
-import { ensureChunkColumnScratch } from './worldColumns';
+import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
-/**
- * Horizon water sits half a water quantum (0.25) below its level, so it never shares a plane with
- * chunk water (0.25 grid) or quantized terrain tops when the backdrop draws beneath loaded chunks.
- */
-export const HORIZON_WATER_BIAS = -0.125;
+const OCEAN_SKIRT_OUTER_M = 4200;
+const OCEAN_SKIRT_SEGMENTS = 8;
 
-const biasWaterHeight = (water: GreedyMeshBuffers): GreedyMeshBuffers => {
-  const positions = water.positions.slice();
-  for (let i = 1; i < positions.length; i += 3) positions[i] = positions[i]! + HORIZON_WATER_BIAS;
-  return { ...water, positions };
+const hasPerimeterOceanWater = (product: WorldProduct): boolean => {
+  if (product.source.terrain.edge === 'ocean') return true;
+  const hf = product.heightfield;
+  const n = hf.gridSize;
+  for (let i = 0; i < n; i += 1) {
+    for (const idx of [i, (n - 1) * n + i, i * n, i * n + (n - 1)]) {
+      if (hf.heights[idx]! <= hf.seaLevel && hf.waterLevel[idx]! > hf.seaLevel) return true;
+    }
+  }
+  return false;
+};
+
+const alignOuterWaterY = (water: GreedyMeshBuffers, fromVert: number, seaY: number): void => {
+  for (let v = fromVert; v < water.positions.length / 3; v += 1) {
+    const ny = water.normals[v * 3 + 1]!;
+    if (ny > 0.5) water.positions[v * 3 + 1] = seaY;
+  }
+};
+
+const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffers): void => {
+  if (!hasPerimeterOceanWater(product)) return;
+  const hf = product.heightfield;
+  const innerHalf = worldHorizonOuterHalf(hf.size, hf.chunkSize);
+  const outerR = Math.max(OCEAN_SKIRT_OUTER_M, innerHalf + 2048);
+  const y = hf.seaLevel + WATER_FLUSH_OFFSET;
+  const innerRing: readonly (readonly [number, number])[] = [
+    [0, -innerHalf],
+    [-innerHalf, -innerHalf],
+    [-innerHalf, 0],
+    [-innerHalf, innerHalf],
+    [0, innerHalf],
+    [innerHalf, innerHalf],
+    [innerHalf, 0],
+    [innerHalf, -innerHalf],
+  ];
+  const base = water.positions.length / 3;
+  for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
+    const [ix, iz] = innerRing[i]!;
+    const ang = (i / OCEAN_SKIRT_SEGMENTS) * Math.PI * 2;
+    const ox = -Math.sin(ang) * outerR;
+    const oz = -Math.cos(ang) * outerR;
+    water.positions.push(ix, y, iz, ox, y, oz);
+    for (let k = 0; k < 2; k += 1) {
+      water.normals.push(0, 1, 0);
+      water.uv1!.push(0, 0);
+      water.depth!.push(12);
+    }
+  }
+  for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
+    const next = (i + 1) % OCEAN_SKIRT_SEGMENTS;
+    const [i0, o0, i1, o1] = [base + i * 2, base + i * 2 + 1, base + next * 2, base + next * 2 + 1];
+    water.indices.push(i0, o0, o1, i0, o1, i1);
+  }
 };
 
 type Rgb = readonly [number, number, number];
@@ -157,7 +203,12 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
       );
     }
   }
+  const preOuterVerts = out.water.positions.length / 3;
   appendOuterHorizonRings(product, out);
+  if (product.source.terrain.edge === 'ocean') {
+    alignOuterWaterY(out.water, preOuterVerts, hf.seaLevel + WATER_FLUSH_OFFSET);
+  }
+  appendInfiniteOceanSkirt(product, out.water);
   return out;
 };
 
@@ -229,7 +280,7 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const imgBv = writer.addBufferView(palette.encodePng());
   const hasWater = mesh.water.indices.length > 0;
   const water = hasWater ? buildWaterMaterialSlots(writer, 1, 1, 1) : null;
-  const waterPrim = water ? compileWaterPrimitive(writer, biasWaterHeight(mesh.water), 1) : null;
+  const waterPrim = water ? compileWaterPrimitive(writer, mesh.water, 1) : null;
   const bin = writer.toUint8Array();
   return buildGlb(
     buildHorizonGltfDoc(`${product.id}_horizon`, writer, prim, imgBv, water, waterPrim),

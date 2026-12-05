@@ -36,9 +36,6 @@ const numberField =
       : fail(src, ptr, `${integer ? 'integer' : 'number'} in [${min}, ${max}]`, val);
   };
 
-const boolField: FieldValidator<boolean> = (val, src, ptr) =>
-  typeof val === 'boolean' ? val : fail(src, ptr, 'boolean', val);
-
 const enumField =
   <T extends string | number>(allowed: readonly T[], label: string): FieldValidator<T> =>
   (val, src, ptr) =>
@@ -55,7 +52,6 @@ const BLOCKS_SCHEMA: SectionSchema<AshfoxBlockSettings> = {
   groundContrastMax: numberField(0.02, 0.5),
   normalStrength: numberField(0, 4),
   seamNormalStrength: numberField(0, 4),
-  uvRotateGround: boolField,
 };
 
 const WATER_SCHEMA: SectionSchema<AshfoxWaterSettings> = {

@@ -22,9 +22,6 @@ export const blockVariant = (hash: number): number => {
 /** One of the 8 square orientations (4 quarter turns, each optionally mirrored). */
 export const blockOrientation = (hash: number): number => (hash >>> 10) & 7;
 
-/** Uniform [0, 1) draw for road palettes, independent of variant and orientation. */
-export const blockPaletteUnit = (hash: number): number => (hash >>> 13) / 524288;
-
 /**
  * Tile-local (a, b) in [0, 1]^2 under orientation `o`: bit 2 mirrors a, bits 0-1 then turn the
  * tile by quarter turns about its centre. Orientation 0 is the identity.

@@ -6,7 +6,6 @@
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   ATLAS_SLOT_ALBEDO,
-  ATLAS_TILE_ORIENTABLE,
   ATLAS_TILE_UV_RECTS,
   atlasTileIndex,
   atlasVariantSlot,
@@ -15,12 +14,10 @@ import {
   familyWindow,
   TERRAIN_TILE_FAMILIES,
 } from '../../src/export/targets/gltf/world/worldAtlasPbr';
-import {
-  blockOrientation,
-  blockVariant,
-  worldBlockHash,
-} from '../../src/export/targets/gltf/world/worldBlockHash';
+import { blockVariant, worldBlockHash } from '../../src/export/targets/gltf/world/worldBlockHash';
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { isWaterCell, worldGridIndex } from '../../src/compiler/world/walkability';
+import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 import type { BlockMesh, FaceRect } from './blockglb';
 
 const UV_EPS = 1e-5;
@@ -71,6 +68,27 @@ export interface SideCheck {
  * collects `side:tile:mirror` keys so callers can prove the check covers lips, dirt, stone and
  * both mirror states.
  */
+const isTurf = (tile: number): boolean => tile === T('grass_top') || tile === T('moss');
+
+const isConnectedTurfStep = (
+  product: WorldProduct,
+  top: number,
+  h: number,
+  nx: number,
+  nz: number,
+  topOf: (x: number, z: number) => number | undefined,
+): boolean => {
+  if (!isTurf(top)) return false;
+  const hf = product.heightfield;
+  const half = hf.size * 0.5;
+  if (nx < -half || nx >= half || nz < -half || nz >= half) return false;
+  const nh = topOf(nx, nz) ?? sampleVoxelColumnWater(product, nx + 0.5, nz + 0.5).height;
+  if (h - nh > 1.25) return false;
+  const idx = worldGridIndex(hf, nx + 0.5, nz + 0.5);
+  if (isWaterCell(hf.heights, hf.waterLevel, hf.seaLevel, idx)) return false;
+  return isTurf(topBaseTileAt(product, nx + 0.5, nz + 0.5, nh - 1));
+};
+
 export const sideQuadMismatch = (
   product: WorldProduct,
   mesh: BlockMesh,
@@ -90,14 +108,17 @@ export const sideQuadMismatch = (
   const h = topOf(x, z);
   if (h === undefined) return { tile: 0, hash: 0 };
   const top = topBaseTileAt(product, x + 0.5, z + 0.5, h - 1);
+  const [nx, nz] = a === 0 ? [x + sign, z] : [x, z + sign];
   const dir: 1 | -1 = (a === 0) === sign > 0 ? -1 : 1;
-  const tile = expectedSideTile(top, h - 1 - y, dir, s0, y);
+  const tile =
+    h - 1 - y === 0 && isConnectedTurfStep(product, top, h, nx, nz, topOf)
+      ? top
+      : expectedSideTile(top, h - 1 - y, dir, s0, y);
   const hash = worldBlockHash(x, y, z, product.source.terrain.seed);
   if (ATLAS_SLOT_ALBEDO[renderedSlot] !== tile) return { tile: 1, hash: 0 };
   const slot = atlasVariantSlot(tile, blockVariant(hash));
   if (slot !== renderedSlot) return { tile: 0, hash: 1 };
-  const mirror = ATLAS_TILE_ORIENTABLE[tile] === 1 && (blockOrientation(hash) & 4) !== 0;
-  seen?.add(`side:${tile}:${mirror ? 1 : 0}`);
+  seen?.add(`side:${tile}:0`);
   // Front-facing tile u runs to the viewer's right: (-normal) x up.
   const right = a === 0 ? [0, 0, -sign] : [sign, 0, 0];
   const proj = corners.map(
@@ -107,7 +128,7 @@ export const sideQuadMismatch = (
   const [u0, v0, u1, v1] = [0, 1, 2, 3].map((k) => ATLAS_TILE_UV_RECTS[slot * 4 + k]!);
   let bad = 0;
   corners.forEach((v, i) => {
-    const ua = mirror ? 1 - (proj[i]! - lo) : proj[i]! - lo;
+    const ua = proj[i]! - lo;
     const vb = 1 - (mesh.positions[v * 3 + 1]! - y);
     const du = Math.abs(mesh.uvs[v * 2]! - (u0! + (u1! - u0!) * ua));
     const dv = Math.abs(mesh.uvs[v * 2 + 1]! - (v0! + (v1! - v0!) * vb));

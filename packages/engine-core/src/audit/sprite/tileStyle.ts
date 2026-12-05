@@ -29,8 +29,6 @@ interface TileStyleInput {
   readonly right: TileStyleSurface | null;
   readonly above: TileStyleSurface | null;
   readonly below: TileStyleSurface | null;
-  /** Rotatable tiles must also stay seamless across all eight orientations. */
-  readonly rotatable: boolean;
 }
 
 type TileStyleGateId =
@@ -192,14 +190,6 @@ const rowPair = (n: number, a: Grid, ya: number, b: Grid, yb: number): number =>
   return sum / n;
 };
 
-const orient = (grid: Grid, n: number, turns: number, mirror: boolean): Grid =>
-  Array.from({ length: n * n }, (_, i) => {
-    let sx = mirror ? n - 1 - (i % n) : i % n;
-    let sy = Math.floor(i / n);
-    for (let r = 0; r < turns; r += 1) [sx, sy] = [sy, n - 1 - sx];
-    return grid[sy * n + sx]!;
-  });
-
 // An edge pair must look like an ordinary interior pair of adjacent lines (p90 of interior diffs).
 const seamRatio = (input: TileStyleInput): number => {
   const n = input.surface.size;
@@ -214,12 +204,6 @@ const seamRatio = (input: TileStyleInput): number => {
   if (input.right) worst = colPair(n, grid, n - 1, gridOf(input.right), 0) / p90(inH);
   if (input.below) {
     worst = Math.max(worst, rowPair(n, grid, n - 1, gridOf(input.below), 0) / p90(inV));
-  }
-  if (input.rotatable) {
-    const ref = p90([...inH, ...inV]);
-    const all = [0, 1, 2, 3].flatMap((t) => [orient(grid, n, t, false), orient(grid, n, t, true)]);
-    for (const a of all)
-      for (const b of all) worst = Math.max(worst, colPair(n, a, n - 1, b, 0) / ref);
   }
   return worst;
 };

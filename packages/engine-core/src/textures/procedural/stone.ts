@@ -53,10 +53,10 @@ export const sampleCobbleRoad = (u: number, v: number): TexelSample => {
 };
 
 export const sampleAlpineRock = (u: number, v: number): TexelSample => {
-  const mass = warpedFbm2(u, v, 4, 4, 0.1, 4, 1301);
-  const vor = periodicVoronoi2(u, v, 5, 5, 0.85, 1327);
+  const mass = warpedFbm2(u + 0.11, v + 0.07, 4, 4, 0.1, 4, 1301);
+  const vor = periodicVoronoi2(u + 0.11, v + 0.07, 5, 5, 0.85, 1327);
   const fracture = smoothstep(0.03, 0.12, vor.edge);
-  const speck = periodicFbm2(u, v, 20, 20, 2, 1367);
+  const speck = periodicFbm2(u + 0.11, v + 0.07, 20, 20, 2, 1367);
   let rgb = mixRgb(S.rockDark, S.rockMid, smoothstep(0.22, 0.76, mass));
   rgb = mixRgb(rgb, S.rockLight, smoothstep(0.55, 0.92, mass * 0.65 + speck * 0.35) * 0.75);
   rgb = mixRgb(S.rockDark, rgb, 0.45 + 0.55 * fracture);

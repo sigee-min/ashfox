@@ -44,8 +44,9 @@ export const ensureChunkColumnScratch = (
   };
 };
 
-/** Water surfaces sit on this vertical grid, a refinement of the 1m terrain height grid. */
-const WATER_LEVEL_QUANTUM = 0.25;
+/** Flush 7/8-block water offset on each 1m unit step (`dryShoreBlockTop - 0.12m`). */
+export const WATER_FLUSH_OFFSET = 0.88;
+const WATER_LEVEL_QUANTUM = WATER_FLUSH_OFFSET;
 /** Raw water must clear the quantized terrain top by more than this to count as standing water. */
 const WET_CLEARANCE = 0.05;
 /** Sentinel water level for a dry column. */
@@ -53,23 +54,23 @@ const DRY_WATER_LEVEL = -1e6;
 
 /**
  * The single wet rule: raw water stands on a column when it clears the column's quantized terrain
- * top by more than `WET_CLEARANCE`. Its surface is then lifted to the next `WATER_LEVEL_QUANTUM`
- * step, so a wet column's resolved level is always at least one quantum above that top.
+ * top by more than `WET_CLEARANCE`. Its surface is then lifted onto the flush `k + 0.88`
+ * (`7/8`-block) water grid, so a wet column's resolved level always clears that top.
  */
 const hasStandingWater = (rawLevel: number, quantizedTop: number): boolean =>
   rawLevel > quantizedTop + WET_CLEARANCE;
 
 /** Whether a resolved column (quantized top, resolved water level) carries a water surface. */
 export const isWetColumn = (height: number, waterLevel: number): boolean =>
-  waterLevel >= height + WATER_LEVEL_QUANTUM;
+  waterLevel >= height + WATER_LEVEL_QUANTUM - 1e-4;
 
 const clampGridCoord = (val: number, maxGrid: number): number =>
   val < 0 ? 0 : val > maxGrid ? maxGrid : val;
 
 /**
- * The single authority for a column's water level: `hasStandingWater` decides wetness and the
- * surface is lifted onto the water grid, so it is never coplanar with or below the terrain top it
- * covers. Dry columns resolve to `DRY_WATER_LEVEL`.
+ * The single authority for a column's flush `7/8`-block water level (`k + 0.88m`):
+ * `hasStandingWater` decides wetness and the surface snaps to `k + 0.88m` (`dryShoreBlockTop - 0.12m`).
+ * Dry columns resolve to `DRY_WATER_LEVEL`.
  */
 const resolveColumnWaterLevel = (
   hf: WorldProduct['heightfield'],
@@ -78,7 +79,8 @@ const resolveColumnWaterLevel = (
 ): number => {
   const raw = hf.waterLevel[idx]!;
   if (!hasStandingWater(raw, height)) return DRY_WATER_LEVEL;
-  return Math.ceil(raw / WATER_LEVEL_QUANTUM) * WATER_LEVEL_QUANTUM;
+  const step = Math.ceil(raw - WATER_FLUSH_OFFSET - 1e-4);
+  return Math.max(height + WATER_FLUSH_OFFSET, step + WATER_FLUSH_OFFSET);
 };
 
 /**

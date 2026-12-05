@@ -26,7 +26,6 @@ import {
   type TerrainAtlasRaw,
   type TerrainPbrAtlas,
 } from './worldAtlasCustom';
-import { orientTileLocal } from './worldBlockHash';
 
 export const TERRAIN_ATLAS_TILES = [
   'grass_top',
@@ -298,50 +297,25 @@ export const atlasSlotAtUv = (u: number, v: number): number => {
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
 
-const ORIENTABLE_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
-  'grass_top',
-  'moss',
-  'snow_top',
-  'alpine_rock',
-  'cobble_road',
-  'riverbed_pebble',
-  'tundra_lichen',
-  'volcanic_ash',
-  'dirt',
-  'dirt_path',
-  'beach_sand',
-]);
-
-/** Per atlas slot index: 1 when top faces may take any of the 8 hashed orientations. */
-export const ATLAS_TILE_ORIENTABLE: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) =>
-  ORIENTABLE_TILES.has(e.tile as TerrainAtlasTile) ? 1 : 0,
-);
-
 const topFootprints = new Map<string, Uint8Array>();
 
 /**
- * Top face of one block of `slot` under `orientation`, box-filtered in linear light down to
- * `texels x texels` sRGB RGB bytes (row-major from the face's min corner, rows along +z): what the
- * block shows from afar, for the coarse-LOD macro texture.
+ * Top face of one block of `slot`, box-filtered in linear light down to `texels x texels` sRGB
+ * RGB bytes (row-major from the face's min corner, rows along +z): what the block shows from afar,
+ * for the coarse-LOD macro texture.
  */
-export const atlasTopFootprint = (
-  slot: number,
-  orientation: number,
-  texels: number,
-): Uint8Array => {
-  const key = `${slot}|${orientation}|${texels}`;
+export const atlasTopFootprint = (slot: number, texels: number): Uint8Array => {
+  const key = `${slot}|${texels}`;
   const hit = topFootprints.get(key);
   if (hit) return hit;
   const { baseRgba } = getAtlasRaw();
   const [ox, oy] = slotTileOrigin(TERRAIN_ATLAS_SPEC, slot);
   const sum = new Float64Array(texels * texels * 3);
-  for (let t = 0; t < TILE_PX; t += 1) {
-    for (let s = 0; s < TILE_PX; s += 1) {
-      const [a, b] = orientTileLocal((s + 0.5) / TILE_PX, (t + 0.5) / TILE_PX, orientation);
-      const px = Math.min(TILE_PX - 1, Math.floor(a * TILE_PX));
-      const py = Math.min(TILE_PX - 1, Math.floor(b * TILE_PX));
+  for (let py = 0; py < TILE_PX; py += 1) {
+    for (let px = 0; px < TILE_PX; px += 1) {
       const src = ((oy + py) * ATLAS_W + ox + px) * 4;
-      const cell = Math.floor((t * texels) / TILE_PX) * texels + Math.floor((s * texels) / TILE_PX);
+      const cell =
+        Math.floor((py * texels) / TILE_PX) * texels + Math.floor((px * texels) / TILE_PX);
       for (let c = 0; c < 3; c += 1) {
         sum[cell * 3 + c] = sum[cell * 3 + c]! + srgbByteToLinear(baseRgba[src + c]!);
       }

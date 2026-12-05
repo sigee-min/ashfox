@@ -1,13 +1,12 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
-  ATLAS_TILE_ORIENTABLE,
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_TILES,
   atlasTileIndex,
   atlasVariantSlot,
 } from './worldAtlas';
 import { familyWindow, TERRAIN_TILE_FAMILIES } from './worldAtlasPbr';
-import { blockOrientation, blockVariant, worldBlockHash } from './worldBlockHash';
+import { blockVariant, worldBlockHash } from './worldBlockHash';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { aoQuadUv1, computeRiserCornerAo } from './worldTerrainAo';
@@ -84,12 +83,11 @@ const pushRiserTile = (
   );
   const hash = worldBlockHash(isX ? across : s0, Math.floor(cy), isX ? s0 : across, face.seed);
   const slot = atlasVariantSlot(tile, blockVariant(hash));
-  const mirror = ATLAS_TILE_ORIENTABLE[tile] === 1 && (blockOrientation(hash) & 4) !== 0;
   const off = slot * 4;
   const [u0, v0] = [ATLAS_TILE_UV_RECTS[off]!, ATLAS_TILE_UV_RECTS[off + 1]!];
   const [du, dv] = [ATLAS_TILE_UV_RECTS[off + 2]! - u0, ATLAS_TILE_UV_RECTS[off + 3]! - v0];
   const len = (s1 - s0) / face.tileM;
-  const [ua, ub] = mirror ? [u0 + du * len, u0] : [u0, u0 + du * len];
+  const [ua, ub] = [u0, u0 + du * len];
   const [vb, vt] = [v0 + dv * bBot, v0 + dv * bTop];
   const a = isX === face.sign > 0 ? s1 : s0;
   const b = a === s1 ? s0 : s1;
@@ -159,7 +157,12 @@ export const emitRiserSpanByTile = (
   yTop: number,
   columnTop: number,
   topTileIdx: number,
+  connectedTurf = false,
 ): void => {
+  if (connectedTurf && yTop === columnTop && yTop - yBot <= 1.25) {
+    emitRiserBand(buf, face, startCoord, spanLen, yBot, yTop, topTileIdx, false, columnTop);
+    return;
+  }
   let top = yTop;
   const lip = riserLayerTile(topTileIdx, 0);
   const isLip = lip === GRASS_LIP_IDX || lip === SNOW_LIP_IDX;

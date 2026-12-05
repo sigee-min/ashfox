@@ -138,7 +138,7 @@ world frostspire_basin {
 
   bridge east_crossing {
     on = valley_trail;
-    at = (35.0, 25.0);
+    at = (39.0, 26.5);
     span = 26;
     width = 10;
     style = timber;

@@ -17,7 +17,6 @@ const ENV_SETTINGS_MAP: Readonly<Record<string, readonly [SettingsSectionName, s
   ASHFOX_BLOCKS_GROUND_CONTRAST_MAX: ['blocks', 'groundContrastMax'],
   ASHFOX_BLOCKS_NORMAL_STRENGTH: ['blocks', 'normalStrength'],
   ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH: ['blocks', 'seamNormalStrength'],
-  ASHFOX_BLOCKS_UV_ROTATE_GROUND: ['blocks', 'uvRotateGround'],
   ASHFOX_WATER_FLOW_SPEED: ['water', 'flowSpeed'],
   ASHFOX_WATER_CLARITY: ['water', 'clarity'],
   ASHFOX_WATER_WAVE_HEIGHT: ['water', 'waveHeight'],

@@ -31,6 +31,50 @@ const setPx = (c: FloraCellCanvas, x: number, y: number, rgb: FloraRgb): void =>
   c.rgba[off + 3] = 255;
 };
 
+/** Nearest-neighbor pixel-art cell rasterizer upscaled into the inner `[gutter .. size - gutter)` box. */
+export const paintPixelGrid = (
+  c: FloraCellCanvas,
+  gridW: number,
+  gridH: number,
+  draw: (px: (gx: number, gy: number, rgb: FloraRgb) => void) => void,
+): void => {
+  const inner = c.size - 2 * c.gutter;
+  const setCell = (gx: number, gy: number, rgb: FloraRgb): void => {
+    const ix = Math.round(gx);
+    const iy = Math.round(gy);
+    if (ix < 0 || ix >= gridW || iy < 0 || iy >= gridH) return;
+    const x0 = c.gutter + Math.floor((ix * inner) / gridW);
+    const x1 = c.gutter + Math.floor(((ix + 1) * inner) / gridW);
+    const y0 = c.gutter + Math.floor((iy * inner) / gridH);
+    const y1 = c.gutter + Math.floor(((iy + 1) * inner) / gridH);
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) setPx(c, x, y, rgb);
+    }
+  };
+  draw(setCell);
+};
+
+/** Draws one crisp pixel-stepped blade flush from the bottom row `gridH - 1` up by `heightPx`. */
+export const drawPixelBlade = (
+  px: (gx: number, gy: number, rgb: FloraRgb) => void,
+  baseX: number,
+  gridH: number,
+  heightPx: number,
+  leanPx: number,
+  widthPx: number,
+  rootRgb: FloraRgb,
+  tipRgb: FloraRgb,
+): void => {
+  for (let i = 0; i < heightPx; i += 1) {
+    const t = i / Math.max(1, heightPx - 1);
+    const x = Math.round(baseX + leanPx * t * t);
+    const y = gridH - 1 - i;
+    const w = t > 0.72 ? 1 : widthPx;
+    const col = mixRgb(rootRgb, tipRgb, t);
+    for (let dx = 0; dx < w; dx += 1) px(x + dx, y, col);
+  }
+};
+
 export const drawDisc = (
   c: FloraCellCanvas,
   cx: number,
@@ -50,7 +94,7 @@ export const drawDisc = (
   }
 };
 
-export const drawTaperedStroke = (
+const drawTaperedStroke = (
   c: FloraCellCanvas,
   x0: number,
   y0: number,
@@ -127,7 +171,7 @@ export const paintConiferBough = (c: FloraCellCanvas): void => {
     [s * 0.5, s * 0.3, s * 0.72, s * 0.12, s * 0.09, 109],
   ];
   for (const [x0, y0, x1, y1, nl, seed] of twigs) {
-    drawNeedleTwig(c, x0, y0, x1, y1, nl, seed, [118, 148, 114], [172, 202, 160], [216, 236, 198]);
+    drawNeedleTwig(c, x0, y0, x1, y1, nl, seed, [142, 166, 134], [160, 182, 148], [176, 196, 158]);
   }
 };
 
@@ -146,7 +190,7 @@ export const paintConiferSpire = (c: FloraCellCanvas): void => {
     [s * 0.5, s * 0.26, s * 0.62, s * 0.14, s * 0.075, 269],
   ];
   for (const [x0, y0, x1, y1, nl, seed] of shoots) {
-    drawNeedleTwig(c, x0, y0, x1, y1, nl, seed, [122, 152, 118], [178, 208, 166], [222, 240, 204]);
+    drawNeedleTwig(c, x0, y0, x1, y1, nl, seed, [144, 168, 136], [162, 184, 150], [176, 196, 158]);
   }
 };
 
@@ -172,11 +216,10 @@ const drawLeafBlade = (
     for (let d = -Math.ceil(w); d <= Math.ceil(w); d += 1) {
       if (Math.abs(d) <= w + 0.25) setPx(c, x + px * d, y + py * d, col);
     }
-    if (t > 0.1 && t < 0.85) setPx(c, x, y, mixRgb(col, [238, 246, 222], 0.28));
   }
 };
 
-/** 256px broadleaf oak/maple cluster with open sky gaps and leaf midribs. */
+/** 256px broadleaf oak/maple cluster with calm cohesive mid-value leaves. */
 export const paintBroadleafCluster = (c: FloraCellCanvas): void => {
   const s = c.size;
   const twigCol: FloraRgb = [114, 92, 72];
@@ -191,22 +234,22 @@ export const paintBroadleafCluster = (c: FloraCellCanvas): void => {
     if (Math.hypot(dx, dy) > 0.45) continue;
     const ang = Math.atan2(dy - 0.12, dx) + (hash1(i * 37) - 0.5) * 0.9;
     const len = s * (0.13 + 0.065 * hash1(i * 43));
-    const shade = 0.72 + 0.28 * (1 - v);
+    const shade = 0.84 + 0.16 * (1 - v);
     const base: FloraRgb = [
-      Math.round(145 * shade),
-      Math.round(172 * shade),
-      Math.round(132 * shade),
+      Math.round(142 * shade),
+      Math.round(166 * shade),
+      Math.round(134 * shade),
     ];
     const tip: FloraRgb = [
-      Math.round(202 * shade),
-      Math.round(224 * shade),
-      Math.round(178 * shade),
+      Math.round(176 * shade),
+      Math.round(196 * shade),
+      Math.round(158 * shade),
     ];
     drawLeafBlade(c, u * s, v * s, ang, len, len * 0.54, base, tip);
   }
 };
 
-/** 256px airy birch spray with delicate diamond-ovate foliage. */
+/** 256px airy birch spray with calm mid-value foliage. */
 export const paintBirchSpray = (c: FloraCellCanvas): void => {
   const s = c.size;
   const bark: FloraRgb = [212, 206, 194];
@@ -255,7 +298,7 @@ export const paintBirchSpray = (c: FloraCellCanvas): void => {
     if (Math.hypot(u - 0.5, v - 0.48) > 0.42) continue;
     const ang = -Math.PI * 0.5 + (hash1(i * 53) - 0.5) * 2.1;
     const len = s * (0.09 + 0.05 * hash1(i * 61));
-    drawLeafBlade(c, u * s, v * s, ang, len, len * 0.62, [176, 196, 124], [228, 240, 168]);
+    drawLeafBlade(c, u * s, v * s, ang, len, len * 0.62, [146, 168, 134], [178, 196, 158]);
   }
 };
 

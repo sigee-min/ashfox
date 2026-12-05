@@ -1,10 +1,14 @@
 import * as http from 'node:http';
 import * as path from 'node:path';
+import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import {
   buildStructureGlbBytes,
   buildWorldGltfBundle,
   compileDirectoryWorkspace,
+  inspectNativeSource,
   isStdLibraryLogicalPath,
+  isVirtualLibrarySpecifier,
+  mergeVirtualLibraryFiles,
   parseStructureSource,
   type DirectoryFile,
   type WorldProduct,
@@ -49,6 +53,29 @@ const collectStructureEntries = (
   return { entries, entryPaths };
 };
 
+const collectReachableStructureFiles = (
+  entryPaths: ReadonlySet<string>,
+  sourcePath: string,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): readonly DirectoryFile[] => {
+  const seen = new Set<string>();
+  const queue = [...entryPaths];
+  const out: DirectoryFile[] = [];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    if (cur === sourcePath || seen.has(cur)) continue;
+    const file = filesByPath.get(cur);
+    if (!file) continue;
+    seen.add(cur);
+    out.push(file);
+    for (const spec of inspectNativeSource(file.source, cur).imports) {
+      if (isVirtualLibrarySpecifier(spec) || !spec.startsWith('.')) continue;
+      queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(cur), spec)));
+    }
+  }
+  return out;
+};
+
 const compileWorldSettlementGlbs = (
   world: WorldProduct,
   sourcePath: string | undefined,
@@ -63,7 +90,14 @@ const compileWorldSettlementGlbs = (
     filesByPath,
   );
   if (entries.length === 0) return glbs;
-  const filteredFiles = sourceFiles.filter((f) => f.path !== sourcePath);
+  const stdLibraries = loadBundledStdLibrary();
+  const reachable = collectReachableStructureFiles(entryPaths, sourcePath, filesByPath);
+  const existingStd = sourceFiles.filter((f) => isStdLibraryLogicalPath(f.path));
+  const filteredFiles = mergeVirtualLibraryFiles(
+    [...reachable, ...existingStd],
+    stdLibraries,
+    (p, s) => ({ path: p, source: s }),
+  );
   const modules = filteredFiles
     .filter((f) => !isStdLibraryLogicalPath(f.path) && !entryPaths.has(f.path))
     .map((f, idx) => ({ subpath: `./m${idx}`, path: f.path }));
@@ -83,7 +117,7 @@ const compileWorldSettlementGlbs = (
     build: { directory: '.ashfox-tmp' },
     exports: [],
   });
-  const compiled = compileDirectoryWorkspace(config, filteredFiles);
+  const compiled = compileDirectoryWorkspace(config, filteredFiles, stdLibraries);
   if (!compiled.ok) {
     throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
   }

@@ -1,34 +1,35 @@
 import type {
+  WorldBiomeId,
   WorldLandUse,
   WorldLandUseMask,
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
-import {
-  isFloraHardExcludedLandUse,
-  landUseAt,
-  resolveWorldLandUse,
-} from '../../../../compiler/world/landUse';
-import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
+import { resolveWorldLandUse } from '../../../../compiler/world/landUse';
+import { linearFactor, srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import { atlasTileIndex } from './worldAtlas';
+import { atlasSlotAlbedoSrgb, atlasTileIndex } from './worldAtlas';
 import { worldBlockHash } from './worldBlockHash';
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import {
-  FLORA_PALETTE,
   SHORELINE_PROFILE,
   VILLAGE_YARD_PROFILE,
+  allowedFloraLandUse,
   collectChunkExclusions,
+  collectChunkTreeCenters,
   insideAnyBox,
+  isUnderCanopyShade,
+  patchFbm2d,
   pickSpecies,
+  selectEcologicalDrift,
   type BiomeFloraProfile,
   type ExclusionBox,
   type FloraSpecies,
 } from './worldFloraData';
-import { floraCellUvRect } from './worldFloraTex';
+import { floraCellHull, floraCellUvRect } from './worldFloraTex';
 import { sampleAoColumn } from './worldTerrainAo';
 
 export interface FloraMeshBuffer {
@@ -40,8 +41,60 @@ export interface FloraMeshBuffer {
   readonly indices: number[];
 }
 
-const COBBLE_ROAD_IDX = atlasTileIndex('cobble_road');
-const DIRT_PATH_IDX = atlasTileIndex('dirt_path');
+const DIRT_IDX = atlasTileIndex('dirt');
+const GRASS_HOST_TILES: ReadonlySet<number> = new Set([
+  atlasTileIndex('grass_top'),
+  atlasTileIndex('moss'),
+  atlasTileIndex('tundra_lichen'),
+]);
+const ARID_HOST_TILES: ReadonlySet<number> = new Set([
+  atlasTileIndex('beach_sand'),
+  DIRT_IDX,
+  atlasTileIndex('terracotta'),
+]);
+const isAllowedHostTile = (biome: WorldBiomeId, tileIdx: number): boolean => {
+  if (biome === 'beach_sand' || biome === 'desert_sand') return ARID_HOST_TILES.has(tileIdx);
+  if (biome === 'savanna') return GRASS_HOST_TILES.has(tileIdx) || tileIdx === DIRT_IDX;
+  return GRASS_HOST_TILES.has(tileIdx);
+};
+const ROOT_GROUND_AO = 0.88;
+const MAX_CHUNK_FLORA_VERTS = 60000;
+
+const NEIGHBOR_8: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+];
+
+const sampleNeighborState = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  n: number,
+  originX: number,
+  originZ: number,
+  stepM: number,
+  nx: number,
+  nz: number,
+): { readonly nh: number; readonly wt: number; readonly wet: boolean } => {
+  if (nx >= 0 && nz >= 0 && nx < n && nz < n) {
+    const nIdx = nz * n + nx;
+    const nh = scratch.heights[nIdx]!;
+    const wt = scratch.waterTops[nIdx]!;
+    return { nh, wt, wet: isWetColumn(nh, wt) };
+  }
+  const sample = sampleAoColumn(
+    product,
+    originX + (nx + 0.5) * stepM,
+    originZ + (nz + 0.5) * stepM,
+    stepM,
+  );
+  return { nh: sample.height, wt: sample.waterTop, wet: sample.wet };
+};
 
 const hasSteepOrWetNeighbor = (
   product: WorldProduct,
@@ -53,40 +106,37 @@ const hasSteepOrWetNeighbor = (
   lx: number,
   lz: number,
   h: number,
-): { readonly steep: boolean; readonly nearWater: boolean } => {
+): { readonly steep: boolean; readonly nearWater: boolean; readonly edgeClamp: boolean } => {
   let steep = false;
   let nearWater = false;
-  for (const [dx, dz] of [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ] as const) {
-    const nx = lx + dx;
-    const nz = lz + dz;
-    let nh: number;
-    let wet: boolean;
-    let wt: number;
-    if (nx >= 0 && nz >= 0 && nx < n && nz < n) {
-      const nIdx = nz * n + nx;
-      nh = scratch.heights[nIdx]!;
-      wt = scratch.waterTops[nIdx]!;
-      wet = isWetColumn(nh, wt);
+  let edgeClamp = false;
+  for (const [dx, dz] of NEIGHBOR_8) {
+    const [nx, nz] = [lx + dx, lz + dz];
+    const orth = dx === 0 || dz === 0;
+    const { nh, wt, wet } = sampleNeighborState(
+      product,
+      scratch,
+      n,
+      originX,
+      originZ,
+      stepM,
+      nx,
+      nz,
+    );
+    if (orth && nh > -1e5 && Math.abs(nh - h) >= 4) steep = true;
+    if (wet) {
+      edgeClamp = true;
+      if (orth && wt >= h - 1.25) nearWater = true;
     } else {
-      const sample = sampleAoColumn(
-        product,
+      const gIdx = columnGridIndex(
+        product.heightfield,
         originX + (nx + 0.5) * stepM,
         originZ + (nz + 0.5) * stepM,
-        stepM,
       );
-      nh = sample.height;
-      wt = sample.waterTop;
-      wet = sample.wet;
+      if (product.heightfield.roadMask[gIdx]! >= 0.12) edgeClamp = true;
     }
-    if (nh > -1e5 && Math.abs(nh - h) >= 2) steep = true;
-    if (wet && wt >= h - 1.25) nearWater = true;
   }
-  return { steep, nearWater };
+  return { steep, nearWater, edgeClamp };
 };
 
 interface FloraEmitTarget {
@@ -98,13 +148,7 @@ interface FloraEmitTarget {
   readonly colors: ReturnType<typeof createVertexColorWriter>;
 }
 
-const SPHERICAL_FACE_BIAS = 0.04;
-const SPHERICAL_NORM_LEN = Math.hypot(0.2, 0.98, SPHERICAL_FACE_BIAS);
-const SPHERICAL_NY = 0.98 / SPHERICAL_NORM_LEN;
-const SPHERICAL_RADIAL = 0.2 / SPHERICAL_NORM_LEN;
-const SPHERICAL_FACE = SPHERICAL_FACE_BIAS / SPHERICAL_NORM_LEN;
-
-const pushFloraQuad = (
+const pushFloraHull = (
   dst: FloraEmitTarget,
   cx: number,
   cy: number,
@@ -112,52 +156,48 @@ const pushFloraQuad = (
   width: number,
   height: number,
   angle: number,
-  uvRect: readonly [number, number, number, number],
+  spec: FloraSpecies,
   tintLin: LinearRgb,
-  sway: boolean,
+  terrainLin: LinearRgb,
 ): void => {
-  const [u0, v0, u1, v1] = uvRect;
+  const [u0, v0, u1, v1] = floraCellUvRect(spec.cell);
+  const hull = floraCellHull(spec.cell);
   const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
   const [dx, dz] = [ca * width * 0.5, sa * width * 0.5];
-  const [nx, nz] = [ca * SPHERICAL_RADIAL, sa * SPHERICAL_RADIAL];
-  const [fx, fz] = [-sa * SPHERICAL_FACE, ca * SPHERICAL_FACE];
+  const ny = 0.987;
+  const nxy = Math.sqrt(1 - ny * ny);
+  const [nx, nz] = [-sa * nxy, ca * nxy];
   const base = dst.positions.length / 3;
-  dst.positions.push(
-    cx - dx,
-    cy,
-    cz - dz,
-    cx + dx,
-    cy,
-    cz + dz,
-    cx + dx,
-    cy + height,
-    cz + dz,
-    cx - dx,
-    cy + height,
-    cz - dz,
+  const rootColor = linearFactor(
+    terrainLin[0] * ROOT_GROUND_AO,
+    terrainLin[1] * ROOT_GROUND_AO,
+    terrainLin[2] * ROOT_GROUND_AO,
   );
-  dst.normals.push(
-    -nx + fx,
-    SPHERICAL_NY,
-    -nz + fz,
-    nx + fx,
-    SPHERICAL_NY,
-    nz + fz,
-    nx + fx,
-    SPHERICAL_NY,
-    nz + fz,
-    -nx + fx,
-    SPHERICAL_NY,
-    -nz + fz,
-  );
-  dst.uvs.push(u0, v1, u1, v1, u1, v0, u0, v0);
-  const swayTip = sway ? 1 : 0;
-  dst.uv1.push(0, 0, 0, 0, 0, swayTip, 0, swayTip);
-  dst.colors.corner(tintLin, sway ? 0.72 : 0.85, 1);
-  dst.colors.corner(tintLin, sway ? 0.72 : 0.85, 1);
-  dst.colors.corner(tintLin, 1.0, 1);
-  dst.colors.corner(tintLin, 1.0, 1);
-  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  const tipColor = spec.tintByGround
+    ? linearFactor(
+        Math.min(1, terrainLin[0] * 1.12),
+        Math.min(1, terrainLin[1] * 1.12),
+        Math.min(1, terrainLin[2] * 1.06),
+      )
+    : tintLin;
+  for (const [lu, lv] of hull) {
+    const t = 1 - lv;
+    const s = 2 * lu - 1;
+    dst.positions.push(cx + dx * s, cy + height * t, cz + dz * s);
+    dst.normals.push(nx, ny, nz);
+    dst.uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
+    dst.uv1.push(0, spec.sway ? t : 0);
+    const blend = spec.tintByGround ? t : Math.min(1, t * 1.65);
+    const vertTint = linearFactor(
+      Math.min(1, rootColor[0] + (tipColor[0] - rootColor[0]) * blend),
+      Math.min(1, rootColor[1] + (tipColor[1] - rootColor[1]) * blend),
+      Math.min(1, rootColor[2] + (tipColor[2] - rootColor[2]) * blend),
+    );
+    dst.colors.corner(vertTint, 1, 1);
+  }
+  for (let i = 1; i < hull.length - 1; i += 1) {
+    dst.indices.push(base, base + i, base + i + 1);
+  }
 };
 
 const appendCrossedQuads = (
@@ -169,11 +209,11 @@ const appendCrossedQuads = (
   height: number,
   yaw: number,
   spec: FloraSpecies,
+  terrainLin: LinearRgb,
 ): void => {
-  const uvRect = floraCellUvRect(spec.cell);
   const tintLin = toLinear(srgb(spec.tint[0], spec.tint[1], spec.tint[2]));
   for (let q = 0; q < spec.quads; q += 1) {
-    pushFloraQuad(
+    pushFloraHull(
       dst,
       cx,
       cy,
@@ -181,11 +221,25 @@ const appendCrossedQuads = (
       width,
       height,
       yaw + (q * Math.PI) / spec.quads,
-      uvRect,
+      spec,
       tintLin,
-      spec.sway,
+      terrainLin,
     );
   }
+};
+
+const resolveCellTuftCount = (
+  profile: BiomeFloraProfile,
+  floraDensity: number,
+  patchLush: number,
+  hash: number,
+  isYard: boolean,
+): number => {
+  const prob = Math.min(
+    0.95,
+    profile.density * (isYard ? 1 : 0.78 + patchLush * 0.32) * floraDensity,
+  );
+  return (hash & 0xffff) / 65536 < prob ? 1 : 0;
 };
 
 const emitFloraTufts = (
@@ -197,98 +251,136 @@ const emitFloraTufts = (
   seed: number,
   profile: BiomeFloraProfile,
   floraDensity: number,
+  terrainLin: LinearRgb,
+  patchLush: number,
+  isYard: boolean,
+  edgeClamp: boolean,
 ): void => {
-  const prob = profile.density * floraDensity;
-  const count = Math.floor(prob);
+  if (dst.positions.length / 3 >= MAX_CHUNK_FLORA_VERTS) return;
   const hash = worldBlockHash(Math.floor(wx), h, Math.floor(wz), seed + 7919);
-  const totalTufts = count + ((hash & 0xffff) / 65536 < prob - count ? 1 : 0);
+  const totalTufts = resolveCellTuftCount(profile, floraDensity, patchLush, hash, isYard);
+  if (totalTufts <= 0) return;
+  const maxWidth = (edgeClamp ? 0.92 : 1.18) * stepM;
+  const jitter = (edgeClamp ? 0.03 : 0.06) * stepM;
   for (let t = 0; t < totalTufts; t += 1) {
     const th = worldBlockHash(Math.floor(wx), h + t * 17, Math.floor(wz), seed + 31337);
     const spec = pickSpecies(profile.species, ((th >>> 16) & 0xff) / 255);
-    const w = Math.min(
-      0.88 * stepM,
-      spec.wMin + (spec.wMax - spec.wMin) * (((th >>> 24) & 0xf) / 15),
-    );
-    const maxOff = Math.max(0, 0.46 * stepM - w * 0.5);
-    const ox = (((th & 0xff) / 255) * 2 - 1) * maxOff;
-    const oz = ((((th >>> 8) & 0xff) / 255) * 2 - 1) * maxOff;
+    const w = Math.min(maxWidth, spec.wMin + (spec.wMax - spec.wMin) * (((th >>> 24) & 0xf) / 15));
+    const ox = (((th & 0xff) / 255) * 2 - 1) * jitter;
+    const oz = ((((th >>> 8) & 0xff) / 255) * 2 - 1) * jitter;
     const ht = spec.hMin + (spec.hMax - spec.hMin) * (((th >>> 28) & 0xf) / 15);
-    const yaw = (((th >>> 4) & 0xff) / 255) * Math.PI;
-    appendCrossedQuads(dst, wx + ox, h - 0.02, wz + oz, w, ht, yaw, spec);
+    const yaw = Math.PI * 0.25 + (((th >>> 4) & 0xff) / 255 - 0.5) * 0.28;
+    appendCrossedQuads(dst, wx + ox, h - 0.03, wz + oz, w, ht, yaw, spec, terrainLin);
   }
 };
 
-const allowedFloraLandUse = (
-  landUse: WorldLandUseMask,
+const nearAnyExclusion = (
   wx: number,
   wz: number,
   stepM: number,
-): WorldLandUse | null => {
-  const center = landUseAt(landUse, wx, wz);
-  if (isFloraHardExcludedLandUse(center)) return null;
-  const r = 0.5 * stepM;
-  for (let oz = -1; oz <= 1; oz += 1) {
-    for (let ox = -1; ox <= 1; ox += 1) {
-      if (ox === 0 && oz === 0) continue;
-      if (isFloraHardExcludedLandUse(landUseAt(landUse, wx + ox * r, wz + oz * r))) return null;
-    }
-  }
-  return center;
+  exclusions: readonly ExclusionBox[],
+): boolean =>
+  insideAnyBox(wx - 0.8 * stepM, wz, exclusions) ||
+  insideAnyBox(wx + 0.8 * stepM, wz, exclusions) ||
+  insideAnyBox(wx, wz - 0.8 * stepM, exclusions) ||
+  insideAnyBox(wx, wz + 0.8 * stepM, exclusions);
+
+const resolveColumnProfile = (
+  biome: WorldBiomeId,
+  wx: number,
+  wz: number,
+  seed: number,
+  lu: WorldLandUse,
+  nearWater: boolean,
+  treeCenters: readonly (readonly [number, number])[],
+) => {
+  const patchMeadow = patchFbm2d(wx, wz, 11, seed + 1901);
+  const patchFlower = patchFbm2d(wx + 37, wz - 19, 10, seed + 3313);
+  const isYard = lu === 'village_yard';
+  const profile = isYard
+    ? VILLAGE_YARD_PROFILE
+    : nearWater
+      ? SHORELINE_PROFILE
+      : selectEcologicalDrift(
+          biome,
+          patchMeadow,
+          patchFlower,
+          isUnderCanopyShade(wx, wz, treeCenters),
+        );
+  return { profile, patchMeadow, isYard };
 };
 
-const emitColumnFlora = (
-  dst: FloraEmitTarget,
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  lx: number,
-  lz: number,
-  floraDensity: number,
-  exclusions: readonly ExclusionBox[],
-  landUse: WorldLandUseMask,
-): void => {
+interface ChunkFloraCtx {
+  readonly dst: FloraEmitTarget;
+  readonly product: WorldProduct;
+  readonly scratch: ChunkColumnScratch;
+  readonly n: number;
+  readonly originX: number;
+  readonly originZ: number;
+  readonly stepM: number;
+  readonly floraDensity: number;
+  readonly exclusions: readonly ExclusionBox[];
+  readonly landUse: WorldLandUseMask;
+  readonly treeCenters: readonly (readonly [number, number])[];
+}
+
+const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
+  const { scratch, n, stepM } = ctx;
   const cellIdx = lz * n + lx;
   const h = scratch.heights[cellIdx]!;
-  const wt = scratch.waterTops[cellIdx]!;
-  const tile = scratch.tiles[cellIdx]!;
-  const hf = product.heightfield;
-  if (isWetColumn(h, wt) || h <= hf.seaLevel || scratch.flags[cellIdx] === 1) return;
-  if (tile === COBBLE_ROAD_IDX || tile === DIRT_PATH_IDX) return;
-  const wx = originX + (lx + 0.5) * stepM;
-  const wz = originZ + (lz + 0.5) * stepM;
-  const lu = allowedFloraLandUse(landUse, wx, wz, stepM);
-  if (lu === null) return;
+  const hf = ctx.product.heightfield;
+  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
+  const dryOk = !isWetColumn(h, scratch.waterTops[cellIdx]!) && h > hf.seaLevel;
+  if (!dryOk || scratch.flags[cellIdx] === 1 || !isAllowedHostTile(biome, scratch.tiles[cellIdx]!))
+    return;
+  const [wx, wz] = [ctx.originX + (lx + 0.5) * stepM, ctx.originZ + (lz + 0.5) * stepM];
+  const lu = allowedFloraLandUse(ctx.landUse, wx, wz, stepM);
   const gIdx = columnGridIndex(hf, wx, wz);
-  if (hf.roadMask[gIdx]! >= 0.12 || hf.waterLevel[gIdx]! > h + 0.02) return;
-  if (hf.normals[gIdx * 3 + 1]! < 0.78 || insideAnyBox(wx, wz, exclusions)) return;
-  const { steep, nearWater } = hasSteepOrWetNeighbor(
-    product,
+  if (lu === null || hf.roadMask[gIdx]! >= 0.12 || hf.waterLevel[gIdx]! > h + 0.02) return;
+  if (hf.normals[gIdx * 3 + 1]! < 0.35 || insideAnyBox(wx, wz, ctx.exclusions)) return;
+  const { steep, nearWater, edgeClamp } = hasSteepOrWetNeighbor(
+    ctx.product,
     scratch,
     n,
-    originX,
-    originZ,
+    ctx.originX,
+    ctx.originZ,
     stepM,
     lx,
     lz,
     h,
   );
   if (steep) return;
-  const profile =
-    lu === 'village_yard'
-      ? VILLAGE_YARD_PROFILE
-      : nearWater
-        ? SHORELINE_PROFILE
-        : FLORA_PALETTE[WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!];
-  if (profile) emitFloraTufts(dst, wx, h, wz, stepM, scratch.seed, profile, floraDensity);
+  const { profile, patchMeadow, isYard } = resolveColumnProfile(
+    biome,
+    wx,
+    wz,
+    scratch.seed,
+    lu,
+    nearWater,
+    ctx.treeCenters,
+  );
+  if (!profile) return;
+  const [sr, sg, sb] = atlasSlotAlbedoSrgb(scratch.slots[cellIdx]!);
+  emitFloraTufts(
+    ctx.dst,
+    wx,
+    h,
+    wz,
+    stepM,
+    scratch.seed,
+    profile,
+    ctx.floraDensity,
+    toLinear(srgb(sr / 255, sg / 255, sb / 255)),
+    patchMeadow,
+    isYard,
+    edgeClamp || nearAnyExclusion(wx, wz, stepM, ctx.exclusions),
+  );
 };
 
 /**
- * Generates crossed-quad 2.5D ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
- * Strictly excludes buildings, door approaches, roads, plazas, bridges, cliffs, and water; emits
- * low tufts and wildflowers on unpaved `village_yard` grass.
+ * Generates tight 5-6v alpha-cutout ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
+ * Strictly excludes buildings, door approaches, roads, plazas, bridges, sheer cliffs (`>=3m`), and water;
+ * emits clumped ecological drifts with root-albedo and AO grounding right onto 1-2m terraced hillsides.
  */
 export const buildChunkFloraMesh = (
   product: WorldProduct,
@@ -308,25 +400,21 @@ export const buildChunkFloraMesh = (
     indices: [],
     colors: createVertexColorWriter(4),
   };
-  const exclusions = collectChunkExclusions(product, originX, originZ, n * stepM);
-  const landUse = resolveWorldLandUse(product);
+  const ctx: ChunkFloraCtx = {
+    dst,
+    product,
+    scratch,
+    n,
+    originX,
+    originZ,
+    stepM,
+    floraDensity,
+    exclusions: collectChunkExclusions(product, originX, originZ, n * stepM),
+    landUse: resolveWorldLandUse(product),
+    treeCenters: collectChunkTreeCenters(product, originX, originZ, n * stepM),
+  };
   for (let lz = 0; lz < n; lz += 1) {
-    for (let lx = 0; lx < n; lx += 1) {
-      emitColumnFlora(
-        dst,
-        product,
-        scratch,
-        n,
-        originX,
-        originZ,
-        stepM,
-        lx,
-        lz,
-        floraDensity,
-        exclusions,
-        landUse,
-      );
-    }
+    for (let lx = 0; lx < n; lx += 1) emitColumnFlora(ctx, lx, lz);
   }
   if (dst.indices.length === 0) return null;
   return {

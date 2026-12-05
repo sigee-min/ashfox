@@ -8,7 +8,11 @@ import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
-import { floraCellUvRect } from '../../src/export/targets/gltf/world/worldFloraTex';
+import {
+  FLORA_CELL_IDS,
+  floraCellHull,
+  floraCellUvRect,
+} from '../../src/export/targets/gltf/world/worldFloraTex';
 import {
   columnGridIndex,
   isWetColumn,
@@ -147,8 +151,8 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.equal(aoImg.rgba[(aoImg.width - 1) * 4], 255);
 
   const floraImg = decodePngRgba(floraTex.bytes);
-  assert.equal(floraImg.width, 1024);
-  assert.equal(floraImg.height, 1024);
+  assert.equal(floraImg.width, 2048);
+  assert.equal(floraImg.height, 2048);
   let opaqueCount = 0;
   let bledBorderCount = 0;
   for (let i = 0; i < floraImg.rgba.length; i += 4) {
@@ -164,6 +168,52 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.ok(
     opaqueCount > 2000 && bledBorderCount > 500,
     'flora atlas has crisp cutouts with color-bled borders',
+  );
+
+  // Verify every 5-6v hull covers 100% of painted opaque pixels while reducing fill-rate overdraw.
+  const pointInConvexPoly = (
+    px: number,
+    py: number,
+    poly: readonly (readonly [number, number])[],
+  ): boolean => {
+    for (let i = 0; i < poly.length; i += 1) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % poly.length]!;
+      if ((b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]) < -1e-4) return false;
+    }
+    return true;
+  };
+  let totalArea = 0;
+  for (const id of FLORA_CELL_IDS) {
+    const hull = floraCellHull(id);
+    assert.ok(hull.length >= 5 && hull.length <= 6, `${id} hull vertices ${hull.length}`);
+    const poly = hull.map(([lu, lv]) => [lu, 1 - lv] as const);
+    let area = 0;
+    for (let i = 1; i < poly.length - 1; i += 1) {
+      const [a, b, c] = [poly[0]!, poly[i]!, poly[i + 1]!];
+      area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * 0.5;
+    }
+    totalArea += area;
+    const [u0, v0, u1, v1] = floraCellUvRect(id);
+    const px0 = Math.round(u0 * floraImg.width);
+    const px1 = Math.round(u1 * floraImg.width);
+    const py0 = Math.round(v0 * floraImg.height);
+    const py1 = Math.round(v1 * floraImg.height);
+    for (let py = py0; py < py1; py += 2) {
+      for (let px = px0; px < px1; px += 2) {
+        if (floraImg.rgba[(py * floraImg.width + px) * 4 + 3]! === 0) continue;
+        const lu = (px + 0.5 - px0) / (px1 - px0);
+        const yUp = 1 - (py + 0.5 - py0) / (py1 - py0);
+        assert.ok(
+          pointInConvexPoly(lu, yUp, poly),
+          `${id} hull misses opaque pixel at (${lu.toFixed(3)}, ${yUp.toFixed(3)})`,
+        );
+      }
+    }
+  }
+  assert.ok(
+    totalArea / FLORA_CELL_IDS.length < 0.72,
+    `average hull area (${(totalArea / FLORA_CELL_IDS.length).toFixed(3)}) must cut fill-rate overdraw`,
   );
 };
 

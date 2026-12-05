@@ -1,23 +1,29 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { pushQuadDepth, pushQuadFlat, pushQuadUv1, type GreedyMeshBuffers } from './worldBuffer';
+import { pushQuadDepth, pushQuadUv1, type GreedyMeshBuffers } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import {
+  buildWaterGrid,
+  computeRiverBankTuck,
+  depthsMatchBathymetry,
+  emitWaterfallChutes,
+  pushFlatWaterQuadVerts,
+  pushVolumetricCascadeChute,
+  resolveQuadFlowMean,
+  waterRiserCorners,
+  type WaterGrid,
+} from './worldWaterChutes';
+import {
   WATER_DROP_THRESHOLD,
-  applyBridgeWaterCaps,
   axisSlope,
   bridgeWaterCap,
-  createWaterFlowSampler,
-  emitWaterfallSheets,
-  populateWaterFlowGrid,
   pushClippedDryRiser,
   pushRiserStreams,
   safeQuadNormal,
   solveCornerReach,
   type WaterCellSample,
   type WaterCornerSolution,
-  type WaterFlowSampler,
 } from './worldWaterFlow';
 
 const CORNER_OFFSETS = [
@@ -26,24 +32,6 @@ const CORNER_OFFSETS = [
   [-1, 0],
   [0, 0],
 ] as const;
-
-interface WaterGrid {
-  readonly product: WorldProduct;
-  readonly heights: Float32Array;
-  readonly waterTops: Float32Array;
-  readonly n: number;
-  readonly originX: number;
-  readonly originZ: number;
-  readonly stepM: number;
-  readonly visited: Uint8Array;
-  readonly flowKeys: Int16Array;
-  readonly flowX: Float32Array;
-  readonly flowZ: Float32Array;
-  readonly isRiver: Uint8Array;
-  readonly sampler: WaterFlowSampler;
-  readonly smoothRivers: boolean;
-  readonly downsample?: RegionDownsample;
-}
 
 const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample => {
   const { n, originX, originZ, stepM } = grid;
@@ -149,8 +137,23 @@ const smoothCornerNormal = (
 const isCellFlat = (grid: WaterGrid, x: number, z: number): boolean => {
   const idx = z * grid.n + x;
   if (!grid.smoothRivers) return true;
-  if (grid.flowKeys[idx] !== 0 || grid.isRiver[idx] === 1) return false;
+  if (grid.flowKeys[idx] !== 0) return false;
   const level = grid.waterTops[idx]!;
+  if (
+    grid.isRiver[idx] === 1 &&
+    computeRiverBankTuck(
+      grid.heights,
+      grid.waterTops,
+      grid.isRiver,
+      grid.n,
+      grid.stepM,
+      x,
+      z,
+      level,
+    ).some((v) => v > 0)
+  ) {
+    return false;
+  }
   return (
     resolveCornerAt(grid, x, z, 3).y === level &&
     resolveCornerAt(grid, x, z + 1, 1).y === level &&
@@ -165,6 +168,7 @@ const isMatchingWaterCell = (
   z: number,
   level: number,
   flowKey: number,
+  seedDepth: number,
 ): boolean => {
   const idx = z * grid.n + x;
   return (
@@ -172,14 +176,13 @@ const isMatchingWaterCell = (
     isWetCell(grid, idx) &&
     grid.waterTops[idx] === level &&
     grid.flowKeys[idx] === flowKey &&
-    isCellFlat(grid, x, z)
+    isCellFlat(grid, x, z) &&
+    depthsMatchBathymetry(seedDepth, Math.max(0.35, level - grid.heights[idx]!))
   );
 };
 
 const cornerWaterDepth = (grid: WaterGrid, vx: number, vz: number, surfaceY: number): number => {
-  let wetCount = 0;
-  let hasRiver = false;
-  let maxBed = -Infinity;
+  let [wetCount, hasRiver, maxBed] = [0, false, -Infinity];
   for (const [dx, dz] of CORNER_OFFSETS) {
     const col = cellSampleAt(grid, vx + dx, vz + dz);
     if (!col.wet) continue;
@@ -193,31 +196,9 @@ const cornerWaterDepth = (grid: WaterGrid, vx: number, vz: number, surfaceY: num
       maxBed = col.height;
     }
   }
-  if (!hasRiver && wetCount < 4) return 0;
-  if (wetCount === 0) return 0;
+  if ((!hasRiver && wetCount < 4) || wetCount === 0) return 0;
   const depth = maxBed > -Infinity ? Math.max(0.35, surfaceY - maxBed) : 0.35;
   return Math.max(0.35, wetCount < 4 ? depth * 0.75 : depth);
-};
-
-const resolveQuadFlow = (
-  grid: WaterGrid,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
-  flowKey: number,
-): readonly [number, number] => {
-  if (flowKey === 0) return [0, 0];
-  let [sx, sz] = [0, 0];
-  for (let dz = 0; dz < d; dz += 1) {
-    const rowBase = (z + dz) * grid.n + x;
-    for (let dx = 0; dx < w; dx += 1) {
-      sx += grid.flowX[rowBase + dx]!;
-      sz += grid.flowZ[rowBase + dx]!;
-    }
-  }
-  const area = w * d;
-  return area > 0 ? [sx / area, sz / area] : [0, 0];
 };
 
 const emitFlatWaterQuad = (
@@ -231,45 +212,14 @@ const emitFlatWaterQuad = (
   flowKey: number,
 ): void => {
   const { originX, originZ, stepM } = grid;
-  const x0 = originX + x * stepM;
-  const x1 = originX + (x + w) * stepM;
-  const z0 = originZ + z * stepM;
-  const z1 = originZ + (z + d) * stepM;
-  const [fx, fz] = resolveQuadFlow(grid, x, z, w, d, flowKey);
-  pushQuadFlat(
-    buf,
-    x0,
-    level,
-    z0,
-    x0,
-    level,
-    z1,
-    x1,
-    level,
-    z1,
-    x1,
-    level,
-    z0,
-    0,
-    1,
-    0,
-    0,
-    0,
-    0,
-    1,
-    1,
-    1,
-    1,
-    0,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-  );
+  const [x0, x1, z0, z1] = [
+    originX + x * stepM,
+    originX + (x + w) * stepM,
+    originZ + z * stepM,
+    originZ + (z + d) * stepM,
+  ];
+  const [fx, fz] = resolveQuadFlowMean(grid.flowX, grid.flowZ, grid.n, x, z, w, d, flowKey);
+  pushFlatWaterQuadVerts(buf, x0, z0, x1, z1, level);
   pushQuadUv1(buf, fx, fz);
   pushQuadDepth(
     buf,
@@ -292,11 +242,21 @@ const pushSlopedWaterCell = (
   const c01 = resolveCornerAt(grid, x, z + 1, 1);
   const c11 = resolveCornerAt(grid, x + 1, z + 1, 0);
   const c10 = resolveCornerAt(grid, x + 1, z, 2);
+  const [tx0, tx1, tz0, tz1] = computeRiverBankTuck(
+    grid.heights,
+    grid.waterTops,
+    grid.isRiver,
+    grid.n,
+    grid.stepM,
+    x,
+    z,
+    level,
+  );
   const [x0, x1, z0, z1] = [
-    originX + x * stepM,
-    originX + (x + 1) * stepM,
-    originZ + z * stepM,
-    originZ + (z + 1) * stepM,
+    originX + x * stepM - tx0,
+    originX + (x + 1) * stepM + tx1,
+    originZ + z * stepM - tz0,
+    originZ + (z + 1) * stepM + tz1,
   ];
   const g0 = [stepM * (c01.y - c11.y), stepM * stepM, stepM * (c00.y - c01.y)] as const;
   const g1 = [stepM * (c00.y - c10.y), stepM * stepM, stepM * (c10.y - c11.y)] as const;
@@ -338,27 +298,19 @@ const emitWaterRectAt = (grid: WaterGrid, buf: GreedyMeshBuffers, x: number, z: 
   }
   const level = grid.waterTops[idx]!;
   const flowKey = grid.flowKeys[idx]!;
+  const seedDepth = Math.max(0.35, level - grid.heights[idx]!);
   let w = 1;
-  while (x + w < n && isMatchingWaterCell(grid, x + w, z, level, flowKey)) w += 1;
+  while (x + w < n && isMatchingWaterCell(grid, x + w, z, level, flowKey, seedDepth)) w += 1;
   let d = 1;
   for (; z + d < n; d += 1) {
     let ok = true;
     for (let dx = 0; dx < w && ok; dx += 1) {
-      ok = isMatchingWaterCell(grid, x + dx, z + d, level, flowKey);
+      ok = isMatchingWaterCell(grid, x + dx, z + d, level, flowKey, seedDepth);
     }
     if (!ok) break;
   }
   for (let dz = 0; dz < d; dz += 1) visited.fill(1, (z + dz) * n + x, (z + dz) * n + x + w);
   emitFlatWaterQuad(grid, buf, x, z, w, d, level, flowKey);
-};
-
-const riserCorners = (
-  x: number,
-  z: number,
-  d: RiserDir,
-): readonly [number, number, number, number, number, number] => {
-  if (d.axis === 'x') return d.sign > 0 ? [x + 1, z + 1, 0, x + 1, z, 2] : [x, z, 3, x, z + 1, 1];
-  return d.sign > 0 ? [x, z + 1, 1, x + 1, z + 1, 0] : [x + 1, z, 2, x, z, 3];
 };
 
 const emitWaterRiser = (
@@ -377,7 +329,7 @@ const emitWaterRiser = (
       : nb.waterLevel >= cell.waterLevel;
     if (skip) return;
   }
-  const [vxA, vzA, seedA, vxB, vzB, seedB] = riserCorners(x, z, d);
+  const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
   const hiA = resolveCornerAt(grid, vxA, vzA, seedA).y;
   const hiB = resolveCornerAt(grid, vxB, vzB, seedB).y;
   const [ax, az, bx, bz] = [
@@ -387,15 +339,17 @@ const emitWaterRiser = (
     grid.originZ + vzB * grid.stepM,
   ];
   if (!nb.wet) {
-    if (!cell.isRiver) {
-      pushClippedDryRiser(buf, d, ax, az, bx, bz, Math.max(nb.height, cell.height), hiA, hiB);
-    }
+    pushClippedDryRiser(buf, d, ax, az, bx, bz, Math.max(nb.height, cell.height), hiA, hiB);
     return;
   }
   const flip = d.axis === 'x' ? 1 : 2;
   const loA = Math.min(hiA, Math.max(resolveCornerAt(grid, vxA, vzA, seedA ^ flip).y, cell.height));
   const loB = Math.min(hiB, Math.max(resolveCornerAt(grid, vxB, vzB, seedB ^ flip).y, cell.height));
   if (loA >= hiA - 1e-5 && loB >= hiB - 1e-5) return;
+  if (hiA - loA >= 0.99 || hiB - loB >= 0.99) {
+    pushVolumetricCascadeChute(buf, ax, az, bx, bz, loA, loB, hiA, hiB, d.dx, d.dz);
+    return;
+  }
   pushRiserStreams(buf, [ax, loA, az, bx, loB, bz, hiB, hiA], [d.dx, 0, d.dz]);
 };
 
@@ -405,21 +359,11 @@ const emitAllWaterQuads = (grid: WaterGrid, buf: GreedyMeshBuffers): void => {
   }
   for (let z = 0; z < grid.n; z += 1) {
     for (let x = 0; x < grid.n; x += 1) {
-      if (!isWetCell(grid, z * grid.n + x)) continue;
-      for (const d of RISER_DIRS) emitWaterRiser(grid, buf, x, z, d);
+      if (isWetCell(grid, z * grid.n + x))
+        for (const d of RISER_DIRS) emitWaterRiser(grid, buf, x, z, d);
     }
   }
 };
-
-const createWaterMeshBuffers = (): GreedyMeshBuffers => ({
-  positions: [],
-  normals: [],
-  uvs: [],
-  uv1: [],
-  depth: [],
-  colors: [],
-  indices: [],
-});
 
 /** Emits continuous sloped river ribbons (or discrete stepped slabs when `smoothRivers` is false). */
 export const emitWaterSurfaceFromArrays = (
@@ -435,47 +379,31 @@ export const emitWaterSurfaceFromArrays = (
   downsample?: RegionDownsample,
 ): GreedyMeshBuffers | null => {
   const count = n * n;
-  const buf = createWaterMeshBuffers();
+  const buf: GreedyMeshBuffers = {
+    positions: [],
+    normals: [],
+    uvs: [],
+    uv1: [],
+    depth: [],
+    colors: [],
+    indices: [],
+  };
   const visited =
     visitedScratch && visitedScratch.length >= count ? visitedScratch : new Uint8Array(count);
   visited.fill(0, 0, count);
-  const sampler = createWaterFlowSampler(product);
-  const { flowKeys, flowX, flowZ, isRiver } = populateWaterFlowGrid(
+  const grid = buildWaterGrid(
+    product,
     heights,
     waterTops,
     n,
     originX,
     originZ,
     stepM,
-    sampler,
-  );
-  const grid: WaterGrid = {
-    product,
-    heights,
-    waterTops: applyBridgeWaterCaps(
-      product.bridges,
-      heights,
-      waterTops,
-      isRiver,
-      n,
-      originX,
-      originZ,
-      stepM,
-    ),
-    n,
-    originX,
-    originZ,
-    stepM,
     visited,
-    flowKeys,
-    flowX,
-    flowZ,
-    isRiver,
-    sampler,
     smoothRivers,
     downsample,
-  };
+  );
   emitAllWaterQuads(grid, buf);
-  emitWaterfallSheets(product, originX, originZ, n * stepM, buf);
+  emitWaterfallChutes(product, originX, originZ, n * stepM, buf);
   return buf.indices.length > 0 ? buf : null;
 };
