@@ -12,16 +12,3 @@ export const worldBlockHash = (x: number, y: number, z: number, seed: number): n
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return (h ^ (h >>> 16)) >>> 0;
 };
-
-/** One of the 8 square orientations (4 quarter turns, each optionally mirrored). */
-export const blockOrientation = (hash: number): number => (hash >>> 10) & 7;
-
-/**
- * Tile-local (a, b) in [0, 1]^2 under orientation `o`: bit 2 mirrors a, bits 0-1 then turn the
- * tile by quarter turns about its centre. Orientation 0 is the identity.
- */
-export const orientTileLocal = (a: number, b: number, o: number): readonly [number, number] => {
-  const m = o & 4 ? 1 - a : a;
-  const turn = o & 3;
-  return turn === 1 ? [b, 1 - m] : turn === 2 ? [1 - m, 1 - b] : turn === 3 ? [1 - b, m] : [m, b];
-};

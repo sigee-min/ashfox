@@ -1,17 +1,18 @@
-import { linearFactor, srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
+import { createMulberry32 } from '../../../../math/rng';
+import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import { propRoleUvRect } from './worldAtlas';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import { floraCellUvRect } from './worldFloraTex';
-import { classifyPropAsset } from './worldPropShapes';
+import { classifyPropAsset, hashString, buildSpeciesLeafGrid } from './worldPropShapes';
 import {
+  buildCrownSwaySpec,
   buildProceduralPropBundle,
-  sphericalCanopyNormal,
-  type PropFoliageGeometry,
+  meshLeafVoxelGrid,
   type PropGeometry,
   type PropGeometryBundle,
 } from './worldPropVoxels';
 
+const lod1BundleCache = new Map<string, PropGeometryBundle>();
 const lod2BundleCache = new Map<string, PropGeometryBundle>();
 
 const measureBounds = (positions: readonly number[]) => {
@@ -71,89 +72,50 @@ const pushLod2PrismTrunk = (
   return { positions, normals, uvs, colors: colors.finish(), indices };
 };
 
-const pushLod2CrownOcta = (
-  foliage: PropFoliageGeometry,
-  cell: Parameters<typeof floraCellUvRect>[0],
-): PropFoliageGeometry => {
-  const b = measureBounds(foliage.positions);
-  const [cx, cy, cz] = [(b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5, (b.minZ + b.maxZ) * 0.5];
-  const [rx, ry, rz] = [
-    Math.max(0.5, (b.maxX - b.minX) * 0.46),
-    Math.max(0.5, (b.maxY - b.minY) * 0.5),
-    Math.max(0.5, (b.maxZ - b.minZ) * 0.46),
-  ];
-  const [u0, v0, u1, v1] = floraCellUvRect(cell);
-  const [uc, vc, du, dv] = [(u0 + u1) * 0.5, (v0 + v1) * 0.5, (u1 - u0) * 0.08, (v1 - v0) * 0.08];
-  const [positions, normals, uvs, uv1, indices]: [
-    number[],
-    number[],
-    number[],
-    number[],
-    number[],
-  ] = [[], [], [], [], []];
-  const colors = createVertexColorWriter(4);
-  const rawPhase = cx * 0.37 + cy * 0.23 + cz * 0.41;
-  const packedUv1X =
-    Math.max(1, Math.round(ry * 2 * 0.4 * 64)) + 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
-  const ring = 6;
-  const addVert = (
-    vx: number,
-    vy: number,
-    vz: number,
-    u: number,
-    v: number,
-    ao: number,
-    tSway: number,
-  ) => {
-    positions.push(vx, vy, vz);
-    const n = sphericalCanopyNormal(vx, vy, vz, [cx, cy, cz]);
-    normals.push(n[0], n[1], n[2]);
-    uvs.push(u, v);
-    uv1.push(packedUv1X, tSway);
-    colors.corner(linearFactor(0.14, 0.24, 0.08), ao, 1);
-  };
-  addVert(cx, cy - ry, cz, uc, vc + dv, 0.62, 0);
-  for (let i = 0; i < ring; i += 1) {
-    const a = (i * Math.PI * 2) / ring;
-    addVert(cx + Math.cos(a) * rx, cy, cz + Math.sin(a) * rz, uc + Math.cos(a) * du, vc, 0.84, 0.5);
+/** Builds LOD1: pure 1.0m greedy voxel leaf-block crown (zero cards) + trunk. */
+export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle => {
+  const cached = lod1BundleCache.get(asset);
+  if (cached) return cached;
+  const lod0 = buildProceduralPropBundle(asset);
+  if (!lod0.leafBlocks) {
+    lod1BundleCache.set(asset, lod0);
+    return lod0;
   }
-  addVert(cx, cy + ry, cz, uc, vc - dv, 1.0, 1);
-  const topIdx = ring + 1;
-  for (let i = 0; i < ring; i += 1) {
-    const [cur, nxt] = [1 + i, 1 + ((i + 1) % ring)];
-    indices.push(0, cur, nxt, topIdx, nxt, cur);
-  }
-  return { positions, normals, uvs, uv1, colors: colors.finish(), indices };
+  const seed = hashString(asset);
+  const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), 1.0);
+  const leafBlocks = leafGrid
+    ? meshLeafVoxelGrid(leafGrid, buildCrownSwaySpec(leafGrid, seed))
+    : null;
+  const bundle: PropGeometryBundle = { trunk: lod0.trunk, leafBlocks, foliage: null };
+  lod1BundleCache.set(asset, bundle);
+  return bundle;
 };
 
-/** Builds a merged ultra-low-poly distant LOD2 silhouette (octagonal crown dome + 4-sided trunk). */
+/** Builds LOD2: matching coarse stepped voxel block hull (`world_leaf_block`, 0 cards) + 4-sided trunk. */
 export const buildProceduralPropLod2Bundle = (asset: string): PropGeometryBundle => {
   const cached = lod2BundleCache.get(asset);
   if (cached) return cached;
   const lod0 = buildProceduralPropBundle(asset);
-  if (!lod0.foliage) {
+  if (!lod0.leafBlocks) {
     lod2BundleCache.set(asset, lod0);
     return lod0;
   }
   const tb = measureBounds(lod0.trunk.positions);
   const info = classifyPropAsset(asset);
   const role: PropSurfaceRole = info.variant === 'birch' ? 'prop_bark_pale' : 'prop_bark';
-  const cell =
-    info.species === 'conifer'
-      ? 'conifer_bough'
-      : info.species === 'palm'
-        ? 'palm_frond'
-        : info.variant === 'birch'
-          ? 'birch_spray'
-          : 'broadleaf_cluster';
   const trunk = pushLod2PrismTrunk(
     Math.max(1.2, tb.maxY * 0.72),
     0.28,
     role,
     toLinear(srgb(0.36, 0.25, 0.16)),
   );
-  const foliage = pushLod2CrownOcta(lod0.foliage, cell);
-  const bundle: PropGeometryBundle = { trunk, foliage };
+  const seed = hashString(asset);
+  const lod2Size = info.species === 'shrub' ? 1.0 : info.species === 'palm' ? 1.5 : 2.0;
+  const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), lod2Size);
+  const leafBlocks = leafGrid
+    ? meshLeafVoxelGrid(leafGrid, buildCrownSwaySpec(leafGrid, seed))
+    : null;
+  const bundle: PropGeometryBundle = { trunk, leafBlocks, foliage: null };
   lod2BundleCache.set(asset, bundle);
   return bundle;
 };

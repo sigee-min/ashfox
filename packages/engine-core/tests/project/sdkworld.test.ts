@@ -250,9 +250,15 @@ const runThreeWorldRuntimeTest = async (
       floraMesh.name = `${path.basename(url, '.glb')}_LOD0_flora`;
       lod0.add(floraMesh);
       const scatterMat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
+      const leafBlockMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
+      leafBlockMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.1 } };
       const foliageMat = new THREE.MeshStandardMaterial({ name: 'world_foliage_mask' });
       foliageMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.1 } };
-      const treeMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), [scatterMat, foliageMat]);
+      const treeMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), [
+        scatterMat,
+        leafBlockMat,
+        foliageMat,
+      ]);
       treeMesh.name = 'scatter_pine_tree';
       treeMesh.castShadow = true;
       owner.add(lod0, mkMesh('LOD1'), treeMesh);
@@ -402,13 +408,16 @@ const runThreeWorldRuntimeTest = async (
   const firstTime = extractTimeUniform(firstMat);
   const secondTime = extractTimeUniform(secondMat);
   const pine = world.getLoadedChunks()[0]!.root.getObjectByName('scatter_pine_tree') as THREE.Mesh;
-  assert.ok(pine && pine.castShadow, 'tree foliage preserves castShadow = true');
+  assert.ok(pine && pine.castShadow, 'tree leaf blocks & rim sprigs preserve castShadow = true');
   const pineMats = pine.material as THREE.Material[];
   assert.equal(pineMats[0]!.name, 'world_scatter');
-  const pineFoliageTime = extractTimeUniform(pineMats[1] as THREE.MeshStandardMaterial);
+  assert.equal(pineMats[1]!.name, 'world_leaf_block');
+  const pineLeafBlockTime = extractTimeUniform(pineMats[1] as THREE.MeshStandardMaterial);
+  const pineFoliageTime = extractTimeUniform(pineMats[2] as THREE.MeshStandardMaterial);
   world.updateFlora(1.25);
   secondWorld.updateFlora(3.5);
   assert.equal(firstTime.value, 1.25);
+  assert.equal(pineLeafBlockTime.value, 1.25);
   assert.equal(pineFoliageTime.value, 1.25);
   assert.equal(secondTime.value, 3.5);
   secondWorld.dispose();
@@ -439,10 +448,14 @@ const runThreeWorldRuntimeTest = async (
   const versioned = await runtime.loadWorld('assets/skyward/skyward_vale.world.json?v=ver123456');
   await versioned.loadChunk(0, 0);
   const loadedV = requestedUrls.filter((u) => u.includes('?v=ver123456'));
-  assert.ok(loadedV.some((u) => u.endsWith('world_horizon.glb?v=ver123456')));
-  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.glb?v=ver123456')));
-  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.height.bin?v=ver123456')));
-  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.nav.bin?v=ver123456')));
+  for (const f of [
+    'world_horizon.glb',
+    'chunks/c_0_0.glb',
+    'chunks/c_0_0.height.bin',
+    'chunks/c_0_0.nav.bin',
+  ]) {
+    assert.ok(loadedV.some((u) => u.endsWith(`${f}?v=ver123456`)));
+  }
   versioned.dispose();
 
   runtime.dispose();
@@ -467,29 +480,16 @@ const jsCode = compileStrictThree(generateRuntimeSdk('three', manifest)[0]!.cont
 
 const unitySrc = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 assert.equal((unitySrc.match(/\{/g) ?? []).length, (unitySrc.match(/\}/g) ?? []).length);
-assert.match(unitySrc, /LoadWorldFromJson/);
-assert.match(unitySrc, /class AshfoxWorldHandle/);
-assert.match(unitySrc, /IsWalkableAt/);
-assert.match(unitySrc, /IndexWorldSpawnPoints/);
-assert.match(unitySrc, /RollEncounter/);
-assert.match(unitySrc, /BindFloraRenderers/);
-assert.match(unitySrc, /ShadowCastingMode\.Off/);
-assert.match(unitySrc, /receiveShadows = true/);
-assert.match(unitySrc, /UpdateFlora/);
-assert.match(unitySrc, /DisposeWorlds/);
+const uToks =
+  'LoadWorldFromJson,class AshfoxWorldHandle,IsWalkableAt,IndexWorldSpawnPoints,RollEncounter,BindFloraRenderers,world_leaf_block,ShadowCastingMode.Off,receiveShadows = true,UpdateFlora,DisposeWorlds';
+for (const s of uToks.split(',')) assert.ok(unitySrc.includes(s), `Unity SDK missing ${s}`);
 const unityFoliageSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!;
 assert.match(unityFoliageSh.content, /Shader "Ashfox\/WorldFoliageMask"/);
 assert.match(unityFoliageSh.content, /floor\(v\.uv1\.x\)/);
-
 const godotSrc = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-assert.match(godotSrc, /class AshfoxWorldHandle:/);
-assert.match(godotSrc, /func load_world\(/);
-assert.match(godotSrc, /func is_walkable_at\(/);
-assert.match(godotSrc, /spawnPoints/);
-assert.match(godotSrc, /func roll_encounter\(/);
-assert.match(godotSrc, /func _bind_flora_meshes\(/);
-assert.match(godotSrc, /SHADOW_CASTING_SETTING_OFF/);
-assert.match(godotSrc, /func update_flora\(/);
+const gToks =
+  'class AshfoxWorldHandle:,func load_world(,func is_walkable_at(,spawnPoints,func roll_encounter(,func _bind_flora_meshes(,world_leaf_block,SHADOW_CASTING_SETTING_OFF,func update_flora(';
+for (const s of gToks.split(',')) assert.ok(godotSrc.includes(s), `Godot SDK missing ${s}`);
 
 const p = runThreeWorldRuntimeTest(jsCode, manifest).finally(() =>
   fs.rmSync(temp, { recursive: true, force: true }),

@@ -30,6 +30,7 @@ import {
   appendChunkScatterNodes,
   buildScatterMaterial,
   buildTreeFoliageMaterial,
+  buildTreeLeafBlockMaterial,
   expandScatterBounds,
   type InstancedWorldProp,
 } from './worldScatter';
@@ -308,11 +309,19 @@ const appendFoliageScatter = (
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
   let foliageMatIdx = -1;
+  let leafBlockMatIdx = -1;
   const ensureFoliageMatIdx = (): number => {
     if (foliageMatIdx < 0) {
       foliageMatIdx = slots.materials.push(buildTreeFoliageMaterial(FLORA_BASE_TEXTURE_INDEX)) - 1;
     }
     return foliageMatIdx;
+  };
+  const ensureLeafBlockMatIdx = (): number => {
+    if (leafBlockMatIdx < 0) {
+      leafBlockMatIdx =
+        slots.materials.push(buildTreeLeafBlockMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1;
+    }
+    return leafBlockMatIdx;
   };
   return appendChunkScatterNodes(
     props,
@@ -321,7 +330,7 @@ const appendFoliageScatter = (
     nodes,
     children,
     scatterMatIdx,
-    ensureFoliageMatIdx,
+    { leafBlock: ensureLeafBlockMatIdx, foliage: ensureFoliageMatIdx },
     maxLod0Draws,
   );
 };

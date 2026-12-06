@@ -65,44 +65,88 @@ export const samplePropBarkPale = (u: number, v: number): TexelSample => {
   );
 };
 
-export const samplePropLeafBroad = (u: number, v: number): TexelSample => {
-  const leaf = periodicVoronoi2(u, v, 5, 5, 0.85, 2411);
-  const vein = periodicFbm2(u, v, 16, 16, 3, 2447);
-  const dome = smoothstep(0.52, 0.06, leaf.f1);
-  const gap = smoothstep(0.05, 0.14, leaf.edge);
-  const v2 = clamp(gap * (0.4 + dome * 0.45 + vein * 0.15), 0, 1);
-  return neutral(
-    lerp(0.51, 0.98, v2),
-    clamp(0.1 + v2 * 0.85, 0.08, 0.98),
-    clamp(0.92 - v2 * 0.24, 0.64, 0.94),
-    'prop_leaf_broad',
+const quantizeTileUv = (u: number, v: number, gridPx: number): readonly [number, number] => [
+  (Math.floor((((u % 1) + 1) % 1) * gridPx) + 0.5) / gridPx,
+  (Math.floor((((v % 1) + 1) % 1) * gridPx) + 0.5) / gridPx,
+];
+
+interface LeafClusterSpec {
+  readonly region: string;
+  readonly cells: number;
+  readonly radius: number;
+  readonly needleStreak: boolean;
+  readonly seed: number;
+  readonly gapBias: number;
+}
+
+const sampleCrispLeafClusters = (u: number, v: number, spec: LeafClusterSpec): TexelSample => {
+  // Crisp 32x32-per-0.5m (128x128 tile) periodic pixel-cluster silhouettes + sharp relief bevels.
+  const [qu, qv] = quantizeTileUv(u, v, 128);
+  const vor = periodicVoronoi2(qu, qv, spec.cells, spec.cells, 0.88, spec.seed);
+  const sunShift = periodicVoronoi2(
+    qu + 1.5 / 128,
+    qv + 1.5 / 128,
+    spec.cells,
+    spec.cells,
+    0.88,
+    spec.seed,
   );
+  const streak = spec.needleStreak
+    ? (Math.floor((qu * 64 + qv * 64 + vor.cellHash * 3) * 2) & 3) !== 0
+      ? 1
+      : 0
+    : 1;
+  const inside = vor.f1 < spec.radius && vor.edge > spec.gapBias && streak === 1 ? 1 : 0;
+  const isSunEdge = inside === 1 && (sunShift.f1 > vor.f1 + 0.04 || vor.f1 < spec.radius * 0.38);
+  const isMidRim = inside === 1 && vor.edge < spec.gapBias + 0.07;
+  const tier = inside === 0 ? 0 : isSunEdge ? 3 : isMidRim ? 1 : 2;
+  const lumTable = [0.51, 0.66, 0.82 + vor.cellHash * 0.08, 0.96 + vor.cellHash * 0.03] as const;
+  const heightTable = [0.1, 0.42, 0.72, 0.96] as const;
+  const roughTable = [0.95, 0.86, 0.76, 0.64] as const;
+  return neutral(lumTable[tier]!, heightTable[tier]!, roughTable[tier]!, spec.region);
 };
 
-export const samplePropLeafNeedle = (u: number, v: number): TexelSample => {
-  const spray = periodicVoronoi2(u, v, 6, 6, 0.85, 2503);
-  const needles = periodicFbm2(u, v, 24, 24, 3, 2549);
-  const ridge = Math.sin((u * 18 - v * 12 + needles * 1.5) * Math.PI * 2) * 0.5 + 0.5;
-  const cluster = smoothstep(0.55, 0.08, spray.f1) * (0.5 + 0.5 * ridge);
-  return neutral(
-    lerp(0.5, 0.98, cluster),
-    clamp(0.08 + cluster * 0.88, 0.08, 0.98),
-    clamp(0.92 - cluster * 0.2, 0.68, 0.95),
-    'prop_leaf_needle',
-  );
-};
+export const samplePropLeafBroad = (u: number, v: number): TexelSample =>
+  sampleCrispLeafClusters(u, v, {
+    region: 'prop_leaf_broad',
+    cells: 16,
+    radius: 0.48,
+    needleStreak: false,
+    seed: 2411,
+    gapBias: 0.045,
+  });
+
+export const samplePropLeafBirch = (u: number, v: number): TexelSample =>
+  sampleCrispLeafClusters(u, v, {
+    region: 'prop_leaf_birch',
+    cells: 20,
+    radius: 0.43,
+    needleStreak: false,
+    seed: 2467,
+    gapBias: 0.07,
+  });
+
+export const samplePropLeafNeedle = (u: number, v: number): TexelSample =>
+  sampleCrispLeafClusters(u, v, {
+    region: 'prop_leaf_needle',
+    cells: 16,
+    radius: 0.49,
+    needleStreak: true,
+    seed: 2503,
+    gapBias: 0.04,
+  });
 
 export const samplePropLeafFrond = (u: number, v: number): TexelSample => {
-  const localU = (u * 2) % 1;
-  const rib = 1 - smoothstep(0.02, 0.06, Math.abs(localU - 0.5));
-  const diag = Math.sin((Math.abs(localU - 0.5) * 14 + v * 10) * Math.PI * 2) * 0.5 + 0.5;
-  const frond = Math.max(rib, diag * (1 - smoothstep(0.32, 0.46, Math.abs(localU - 0.5))));
-  return neutral(
-    lerp(0.52, 0.98, frond),
-    clamp(0.12 + frond * 0.84, 0.1, 0.98),
-    clamp(0.88 - frond * 0.2, 0.64, 0.92),
-    'prop_leaf_frond',
-  );
+  const [qu, qv] = quantizeTileUv(u, v, 64);
+  const localU = (qu * 2) % 1;
+  const distMid = Math.abs(localU - 0.5);
+  const rib = distMid < 0.055 ? 1 : 0;
+  const pinna = (Math.floor((distMid * 14 + qv * 10) * 2) & 1) === 0 && distMid < 0.42 ? 1 : 0;
+  const tier = rib === 1 ? 3 : pinna === 1 ? 2 : distMid < 0.44 ? 1 : 0;
+  const lumTable = [0.51, 0.64, 0.84, 0.98] as const;
+  const heightTable = [0.12, 0.36, 0.72, 0.96] as const;
+  const roughTable = [0.92, 0.84, 0.72, 0.64] as const;
+  return neutral(lumTable[tier]!, heightTable[tier]!, roughTable[tier]!, 'prop_leaf_frond');
 };
 
 export const samplePropMossRock = (u: number, v: number): TexelSample => {

@@ -8,110 +8,12 @@
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
 import { CS_WORLD_ATMO_FIELDS, CS_WORLD_ATMO_METHODS } from './worldAtmo';
+import { CS_WORLD_FOLIAGE_MASK_SHADER, CS_WORLD_LEAF_BLOCK_SHADER } from './worldFlora';
 import { CS_WORLD_WATER_PLANAR_FIELDS, CS_WORLD_WATER_PLANAR_METHODS } from './worldWaterPlanar';
 
+export { CS_WORLD_FOLIAGE_MASK_SHADER, CS_WORLD_LEAF_BLOCK_SHADER };
+
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
-
-export const CS_WORLD_FOLIAGE_MASK_SHADER = `Shader "Ashfox/WorldFoliageMask"
-{
-    Properties
-    {
-        _MainTex ("Albedo (RGB) Alpha (A)", 2D) = "white" {}
-        _Color ("Tint", Color) = (1,1,1,1)
-        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
-        _FloraTime ("Flora Time", Float) = 0
-        _FloraAmp ("Flora Amp", Float) = 0.14
-        _FloraFreq ("Flora Freq", Float) = 1.6
-    }
-    SubShader
-    {
-        Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
-        Cull Off
-        Pass
-        {
-            HLSLPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
-
-            sampler2D _MainTex;
-            float4 _MainTex_ST;
-            fixed4 _Color;
-            float _Cutoff;
-            float _FloraTime;
-            float _FloraAmp;
-            float _FloraFreq;
-
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
-                float2 uv : TEXCOORD0;
-                float2 uv1 : TEXCOORD1;
-                fixed4 color : COLOR;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct v2f
-            {
-                float4 pos : SV_POSITION;
-                float2 uv : TEXCOORD0;
-                fixed4 color : COLOR;
-                float3 vNorm : TEXCOORD1;
-            };
-
-            v2f vert(appdata v)
-            {
-                UNITY_SETUP_INSTANCE_ID(v);
-                v2f o;
-                float3 transformed = v.vertex.xyz;
-                float tSway = v.uv1.y;
-                if (tSway > 0.0)
-                {
-                    float hPacked = floor(v.uv1.x);
-                    float phase01 = v.uv1.x - hPacked;
-                    float bladeH = max(0.15, hPacked * 0.015625);
-                    float4x4 floraM = UNITY_MATRIX_M;
-                    float instPhase = frac(floraM._m03 * 0.11 + floraM._m23 * 0.08);
-                    float rootPhase = frac(phase01 + instPhase) * 6.2831853;
-                    float tWind = _FloraTime * _FloraFreq;
-                    float gust = (0.32 + 0.68 * sin(tWind + rootPhase)) * (0.72 + 0.28 * sin(tWind * 0.41 + rootPhase * 1.7));
-                    float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
-                    float bendW = tSway * tSway;
-                    float yArm = bladeH * tSway;
-                    float2 rawDisp = (float2(0.82, 0.57) * gust + float2(-0.57, 0.82) * flutter) * (_FloraAmp * bladeH * bendW);
-                    float maxHoriz = 0.34 * yArm;
-                    float rawLen = length(rawDisp);
-                    float2 dispXZ = rawDisp * (maxHoriz / (maxHoriz + rawLen));
-                    float dyWorld = -yArm + sqrt(max(0.0, yArm * yArm - dot(dispXZ, dispXZ)));
-                    float3 worldDisp = float3(dispXZ.x, dyWorld, dispXZ.y);
-                    float3 c0 = float3(floraM._m00, floraM._m10, floraM._m20);
-                    float3 c1 = float3(floraM._m01, floraM._m11, floraM._m21);
-                    float3 c2 = float3(floraM._m02, floraM._m12, floraM._m22);
-                    transformed += float3(
-                        dot(worldDisp, c0) / max(1e-8, dot(c0, c0)),
-                        dot(worldDisp, c1) / max(1e-8, dot(c1, c1)),
-                        dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
-                    );
-                }
-                o.pos = UnityObjectToClipPos(float4(transformed, 1.0));
-                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
-                o.color = v.color * _Color;
-                o.vNorm = normalize(mul((float3x3)UNITY_MATRIX_IT_MV, v.normal));
-                return o;
-            }
-
-            fixed4 frag(v2f i) : SV_Target
-            {
-                fixed4 col = tex2D(_MainTex, i.uv) * i.color;
-                clip(col.a - _Cutoff);
-                return col;
-            }
-            ENDHLSL
-        }
-    }
-}`;
 
 export const CS_WORLD_TYPES: readonly string[] = [
   '    [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = "golden_hour"; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }',
@@ -246,11 +148,12 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '                if (r.material.HasProperty("_BumpMap")) r.material.SetTextureOffset("_BumpMap", off);',
   '            }',
   '        }',
-  '        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_foliage_mask", StringComparison.Ordinal))));',
+  '        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_foliage_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal))));',
   '        private static void BindFloraRenderers(GameObject scope)',
   '        {',
   '            if (scope == null) return;',
   '            var foliageSh = Shader.Find("Ashfox/WorldFoliageMask");',
+  '            var leafSh = Shader.Find("Ashfox/WorldLeafBlock");',
   '            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {',
   '                bool isGround = r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal));',
   '                bool isProp = r.gameObject.name.StartsWith("scatter_", StringComparison.Ordinal) || r.gameObject.name.StartsWith("inst_", StringComparison.Ordinal) || r.gameObject.name.StartsWith("village_", StringComparison.Ordinal);',
@@ -258,13 +161,21 @@ export const CS_WORLD_TYPES: readonly string[] = [
   '                bool isMicro = isProp && ((mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.extents.magnitude : r.bounds.extents.magnitude) < AshfoxReflMicroPropRadiusM);',
   '                if (isGround || isMicro) r.gameObject.layer = AshfoxReflDetailLayer;',
   '                if (!IsFloraRenderer(r)) continue;',
-  '                if (isGround) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;',
+  '                bool isLeafBlock = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal);',
+  '                r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;',
   '                r.receiveShadows = true;',
-  '                if (foliageSh != null && r.sharedMaterial != null && r.sharedMaterial.shader != foliageSh) {',
-  '                    var src = r.sharedMaterial; var dst = new Material(foliageSh) { name = src.name };',
+  '                var targetSh = isLeafBlock ? leafSh : foliageSh;',
+  '                if (targetSh != null && r.sharedMaterial != null && r.sharedMaterial.shader != targetSh) {',
+  '                    var src = r.sharedMaterial; var dst = new Material(targetSh) { name = src.name };',
   '                    if (src.HasProperty("_BaseMap")) dst.SetTexture("_MainTex", src.GetTexture("_BaseMap")); else if (src.HasProperty("_MainTex")) dst.SetTexture("_MainTex", src.GetTexture("_MainTex"));',
   '                    if (src.HasProperty("_BaseColor")) dst.SetColor("_Color", src.GetColor("_BaseColor")); else if (src.HasProperty("_Color")) dst.SetColor("_Color", src.GetColor("_Color"));',
-  '                    if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));',
+  '                    if (isLeafBlock) {',
+  '                        if (src.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));',
+  '                        if (src.HasProperty("_BumpScale")) dst.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));',
+  '                        if (src.HasProperty("_MetallicGlossMap")) dst.SetTexture("_MetallicGlossMap", src.GetTexture("_MetallicGlossMap"));',
+  '                        if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));',
+  '                        if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));',
+  '                    } else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));',
   '                    dst.SetFloat("_FloraAmp", isGround ? 0.14f : 0.10f);',
   '                    dst.SetFloat("_FloraFreq", isGround ? 1.6f : 1.15f);',
   '                    r.sharedMaterial = dst;',
