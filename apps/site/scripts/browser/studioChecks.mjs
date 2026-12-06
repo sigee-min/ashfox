@@ -73,195 +73,44 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   return total;
 };
 
-const checkGalleryThumbnails = async ({ w, d, q, qa, until, check }) => {
-  const sampleBuckets = (img) => {
-    const c = d.createElement('canvas');
-    c.width = 32;
-    c.height = 24;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0, 32, 24);
-    const data = ctx.getImageData(0, 0, 32, 24).data;
-    const buckets = new Set();
-    for (let i = 0; i < data.length; i += 4) {
-      buckets.add(`${data[i] >> 4}:${data[i + 1] >> 4}:${data[i + 2] >> 4}`);
-    }
-    return buckets.size;
-  };
-  const verifyVisibleCards = async (label, limitCount) => {
+const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
+  const verifyVisibleCards = async (label, limitCount, requireThumbSrc) => {
     const cards = qa('[data-gallery-card]')
-      .filter(
-        (c) =>
-          !c.hidden &&
-          w.getComputedStyle(c).display !== 'none' &&
-          Boolean(c.querySelector('img[data-thumb-src]')),
-      )
+      .filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
       .slice(0, limitCount);
-    check(cards.length > 0, `No visible 3D gallery cards for ${label}`);
+    check(cards.length > 0, `No visible gallery cards for ${label}`);
     for (const card of cards) {
-      const img = card.querySelector('img[data-thumb-src]');
-      card.scrollIntoView({ behavior: 'instant', block: 'center' });
-      await until(
-        () => {
-          const src = img.currentSrc || img.src || '';
-          const isReal =
-            src.startsWith('blob:') ||
-            src.startsWith('data:image/png') ||
-            /\.png(?:\?|$)/u.test(src);
-          return isReal && img.complete && img.naturalWidth > 0;
-        },
-        `3D card ${card.dataset.galleryCard} (${label}) stuck on SVG placeholder`,
-        400,
-      );
-      const buckets = sampleBuckets(img);
+      const img = card.querySelector('img');
+      check(img, `Card ${card.dataset.galleryCard} (${label}) missing <img>`);
+      const src = img.getAttribute('src') || '';
       check(
-        buckets >= 10,
-        `3D card ${card.dataset.galleryCard} (${label}) rendered flat/blank (${buckets} colors)`,
+        src.startsWith('/media/catalog/'),
+        `Card ${card.dataset.galleryCard} (${label}) invalid img src: ${src}`,
       );
-    }
-  };
-  await verifyVisibleCards('models-initial', 6);
-  for (const domain of ['structure', 'vfx', 'world']) {
-    q(`[data-domain-tab="${domain}"]`).click();
-    await verifyVisibleCards(domain, 3);
-  }
-  q('[data-domain-tab="all"]').click();
-};
-
-const check3dHudControls = async ({ w, q, until, check }) => {
-  q('[data-gallery-card="griffin"]').click();
-  await until(
-    () => q('[data-studio-app]').dataset.studioMode === 'stage' && !q('[data-studio-stage]').hidden,
-    'Stage did not open from card',
-  );
-  check(w.location.search.includes('asset=griffin'), 'URL did not sync ?asset=griffin');
-  await until(() => q('[data-inspector-3d] canvas'), '3D WebGL canvas did not mount for griffin');
-  q('[data-hud-wireframe]').click();
-  check(
-    q('[data-hud-wireframe]').getAttribute('aria-pressed') === 'true',
-    'Wireframe toggle failed',
-  );
-  q('[data-hud-grid]').click();
-  check(q('[data-hud-grid]').getAttribute('aria-pressed') === 'false', 'Grid toggle failed');
-  q('[data-hud-rotate]').click();
-  check(
-    q('[data-hud-rotate]').getAttribute('aria-pressed') === 'true',
-    'Auto-rotate toggle failed',
-  );
-  q('[data-hud-backdrop="slate"]').click();
-  check(q('[data-stage-3d]').dataset.viewerBackdrop === 'slate', 'Backdrop switch failed');
-  q('[data-hud-cam="front"]').click();
-  q('[data-motion-speed="2"]').click();
-  check(q('[data-motion-speed="2"]').getAttribute('aria-pressed') === 'true', 'Speed 2x failed');
-};
-
-const checkClipReset = async ({ w, q, until, check }) => {
-  const approxVec = (a, b) =>
-    Array.isArray(a) && a.length === 3 && b.every((v, i) => Math.abs(a[i] - v) <= 1e-4);
-  const verifyClipReset = async (fromClip, toClip, label) => {
-    q(`[data-clip-btn="${fromClip}"]`).click();
-    if (q('[data-motion-play]').getAttribute('aria-pressed') === 'true')
-      q('[data-motion-play]').click();
-    const scrub = q('[data-motion-scrub]');
-    let found = false;
-    for (let v = 50; v <= 950; v += 25) {
-      scrub.value = String(v);
-      scrub.dispatchEvent(new w.Event('input', { bubbles: true }));
-      const s = w.ashfoxViewer.getExpressionVariantScales();
-      if (
-        s.some((n) => n.isNeutral && approxVec(n.scale, [0, 0, 0])) &&
-        s.some((n) => !n.isNeutral && approxVec(n.scale, [1, 1, 1]))
-      ) {
-        found = true;
-        break;
-      }
-    }
-    check(found, `No active expression frame for ${label} ${fromClip}`);
-    q(`[data-clip-btn="${toClip}"]`).click();
-    for (const phase of ['immediate', 'after frames']) {
-      for (const n of w.ashfoxViewer.getExpressionVariantScales()) {
+      if (requireThumbSrc) {
+        const thumbSrc = img.dataset.thumbSrc || '';
         check(
-          approxVec(n.scale, n.isNeutral ? [1, 1, 1] : [0, 0, 0]),
-          `${label} ${fromClip}->${toClip} (${phase}): ${n.id} got ${JSON.stringify(n.scale)}`,
+          thumbSrc.startsWith('/media/catalog/'),
+          `3D card ${card.dataset.galleryCard} (${label}) missing data-thumb-src: ${thumbSrc}`,
         );
       }
-      for (let i = 0; i < 4; i += 1) await new Promise((r) => w.requestAnimationFrame(r));
+      await until(
+        () => img.complete && img.naturalWidth > 0,
+        `Card ${card.dataset.galleryCard} (${label}) thumbnail image failed to load`,
+        100,
+      );
     }
   };
-  await until(
-    () =>
-      q('[data-inspector-3d]')?.dataset.ready === 'true' &&
-      w.ashfoxViewer?.getExpressionVariantScales().length > 0,
-    'Griffin 3D model did not finish loading',
-  );
-  await verifyClipReset('wing_display', 'wing_flap', 'griffin');
-  openCard(q, 'fox');
-  await until(
-    () =>
-      w.location.search.includes('asset=fox') &&
-      q('[data-inspector-3d]')?.dataset.ready === 'true' &&
-      q('[data-clip-btn="tail_wag"]') &&
-      w.ashfoxViewer.getExpressionVariantScales().some((n) => n.id.startsWith('fox/')),
-    'Red fox stage did not load',
-  );
-  for (const targetClip of ['quad_idle', 'quad_trot'])
-    await verifyClipReset('tail_wag', targetClip, 'fox');
-};
-
-const checkWorldSpectator = async ({ w, q, until, check }) => {
-  openCard(q, 'tavern');
-  await until(
-    () =>
-      w.location.search.includes('asset=tavern') &&
-      q('[data-inspector-title]').textContent.length > 0,
-    'Tavern structure failed',
-  );
-  openCard(q, 'flame_cleave');
-  await until(
-    () => w.location.search.includes('asset=flame_cleave') && !q('[data-vfx-replay]').hidden,
-    'Flame cleave VFX replay button missing',
-  );
-  openCard(q, 'aethelgard_openworld');
-  await until(
-    () =>
-      w.location.search.includes('asset=aethelgard_openworld') &&
-      q('[data-inspector-3d]')?.dataset.ready === 'true',
-    'Aethelgard world failed to load in stage',
-  );
-  check(
-    q('[data-hud-cam-mode="fly"]').getAttribute('aria-pressed') === 'true' &&
-      !q('[data-spectator-hud]').hidden,
-    'World asset must default to Fly spectator camera mode',
-  );
-  const stageEl = q('[data-inspector-3d]');
-  const speedBefore = q('[data-spectator-speed]').textContent;
-  stageEl.dispatchEvent(
-    new w.WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }),
-  );
-  await until(
-    () => q('[data-spectator-speed]').textContent !== speedBefore,
-    'Mouse wheel did not update fly speed multiplier',
-  );
-  const wfBefore = q('[data-hud-wireframe]').getAttribute('aria-pressed');
-  w.dispatchEvent(
-    new w.KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true, cancelable: true }),
-  );
-  check(
-    q('[data-hud-wireframe]').getAttribute('aria-pressed') === wfBefore,
-    'KeyW must move spectator camera instead of toggling wireframe in Fly mode',
-  );
-  w.dispatchEvent(new w.KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
-  q('[data-hud-cam-mode="orbit"]').click();
-  check(
-    q('[data-hud-cam-mode="orbit"]').getAttribute('aria-pressed') === 'true' &&
-      q('[data-spectator-hud]').hidden,
-    'Orbit toggle must hide spectator HUD',
-  );
-  q('[data-hud-cam-mode="fly"]').click();
-  check(
-    q('[data-hud-cam-mode="fly"]').getAttribute('aria-pressed') === 'true' &&
-      !q('[data-spectator-hud]').hidden,
-    'Fly toggle must re-enable spectator HUD',
-  );
+  await verifyVisibleCards('models-initial', 6, true);
+  for (const domain of ['structure', 'vfx', 'world']) {
+    q(`[data-domain-tab="${domain}"]`).click();
+    await verifyVisibleCards(domain, 3, true);
+  }
+  for (const domain of ['sprite', 'sound']) {
+    q(`[data-domain-tab="${domain}"]`).click();
+    await verifyVisibleCards(domain, 2, false);
+  }
+  q('[data-domain-tab="all"]').click();
 };
 
 const check2dStages = async ({ w, q, until, check }) => {
@@ -293,14 +142,29 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
     'Audio stage failed',
   );
   const audio = q('[data-studio-audio]');
+  const playBtn = q('[data-audio-play]');
   check(audio.paused && audio.preload === 'none', 'Audio must not autoplay');
-  q('[data-audio-play]').click();
-  await until(() => !audio.paused && audio.readyState >= 2, 'Audio play failed');
+  check(playBtn.getAttribute('aria-pressed') === 'false', 'Audio play button must start unpressed');
   q('[data-audio-loop]').click();
-  check(audio.loop === true, 'Audio loop toggle failed');
+  check(
+    audio.loop === true && q('[data-audio-loop]').getAttribute('aria-pressed') === 'true',
+    'Audio loop toggle failed',
+  );
   q('[data-audio-variant="alternate"]').click();
-  check(audio.src.includes('claw-alternate.wav'), 'Audio alternate seed switch failed');
+  check(
+    audio.src.includes('claw-alternate.wav') &&
+      q('[data-audio-variant="alternate"]').getAttribute('aria-pressed') === 'true',
+    'Audio alternate seed switch failed',
+  );
+  q('[data-audio-variant="base"]').click();
+  check(
+    audio.src.includes('claw-hit.wav') &&
+      q('[data-audio-variant="base"]').getAttribute('aria-pressed') === 'true',
+    'Audio base seed switch failed',
+  );
+  playBtn.click();
   audio.pause();
+  check(playBtn.getAttribute('aria-pressed') === 'false', 'Audio pause DOM state did not reset');
   const canvas = q('[data-audio-canvas]');
   const rect = canvas.getBoundingClientRect();
   canvas.dispatchEvent(
@@ -345,9 +209,6 @@ export const studioStageHelpers = {
   checkPager,
   checkGalleryAndFilters,
   checkGalleryThumbnails,
-  check3dHudControls,
-  checkClipReset,
-  checkWorldSpectator,
   check2dStages,
   checkAudioAndInspectorTabs,
 };

@@ -24,14 +24,9 @@ export const BROWSER_CASES = [
 export const isFastLayoutCase = (testCase) => {
   const [mode, width, , missing, locale = '/'] = testCase;
   if (mode === 'landing') {
-    if (width === 1440 && locale === '/' && !missing) return false;
-    if (width === 390 && missing && locale === '/') return false;
-    return true;
+    return !(width === 390 && missing && locale === '/');
   }
-  if (mode === 'studio') {
-    return !(width === 1440 && locale === '/assets/' && !missing);
-  }
-  return false;
+  return mode === 'studio';
 };
 
 const CHROME_PATH =

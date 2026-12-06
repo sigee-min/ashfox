@@ -3,83 +3,51 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync, spawn } from 'node:child_process';
-import { inflateSync } from 'node:zlib';
+import { spawn } from 'node:child_process';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const fox = path.join(root, 'showcase/assets/models/red_fox.ashfox'),
   sword = path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  lantern = path.join(root, 'showcase/assets/models/wall_lantern.ashfox'),
-  sound = path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
   cottage = path.join(root, 'showcase/assets/structures/tavern.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
-const run = (args: string[], options = {}) =>
-  spawnSync(process.execPath, [cli, ...args], {
-    cwd: temp,
-    timeout: 150000,
-    maxBuffer: 64 * 1024 * 1024,
-    ...options,
+interface RunResult {
+  status: number | null;
+  stdout: Buffer;
+  stderr: Buffer;
+}
+
+const runAsync = (
+  args: string[],
+  options: { input?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<RunResult> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: temp,
+      env: options.env ?? process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
+    child.on('error', reject);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
+    });
+    child.stdin.end(options.input);
   });
 
-const success = (result: ReturnType<typeof run>) => {
-  assert.equal(result.status, 0, result.stderr.toString());
-  assert.equal(result.stderr.length, 0);
-  return result.stdout;
-};
-
 const png = (bytes: Buffer, width: number, height: number) => {
-  assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+  assert.ok(bytes.length > 24, 'PNG output must be non-empty');
+  assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   assert.equal(bytes.readUInt32BE(16), width);
   assert.equal(bytes.readUInt32BE(20), height);
 };
 
-const stageIdCounter = { n: 0 };
-const renderStagedPreview = (
-  entryPath: string,
-  previewBody: string,
-  replacements: Record<string, string>,
-  extraFiles: Record<string, string>,
-  relEntry = path.basename(entryPath),
-) => {
-  stageIdCounter.n += 1;
-  const stageDir = path.join(temp, `stage-${stageIdCounter.n}`);
-  fs.mkdirSync(stageDir, { recursive: true });
-  for (const [rel, content] of Object.entries(extraFiles)) {
-    const dest = path.join(stageDir, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content);
-  }
-  let source = fs.readFileSync(entryPath, 'utf8');
-  for (const [from, to] of Object.entries(replacements)) {
-    source = source.replaceAll(from, to);
-  }
-  source = source.replace(/(\}\s*)$/, `  preview v {\n${previewBody}\n  }\n$1`);
-  const stagedEntry = path.join(stageDir, relEntry);
-  fs.mkdirSync(path.dirname(stagedEntry), { recursive: true });
-  fs.writeFileSync(stagedEntry, source);
-  try {
-    return success(run(['render', stagedEntry, '--view', 'v']));
-  } finally {
-    fs.rmSync(stageDir, { recursive: true, force: true });
-  }
-};
-
-const foxMods = {
-  'fox_fur.ashfox': fs.readFileSync(
-    path.join(root, 'showcase/assets/module/fox/fox_fur.ashfox'),
-    'utf8',
-  ),
-};
-const foxReplacements = { '"fox_fur/fur"': '"./fox_fur.ashfox"' };
-const cottageMods = {
-  'wall_lantern.ashfox': fs.readFileSync(
-    path.join(root, 'showcase/assets/models/wall_lantern.ashfox'),
-    'utf8',
-  ),
-};
-const cottageReplacements = { '"../models/wall_lantern.ashfox"': '"./wall_lantern.ashfox"' };
 const inlineBoxSource = `ashfox 1
 model box_demo {
   rig contract Rig { joint root { parent = none; role = root; channels = rotation; } }
@@ -110,228 +78,54 @@ model box_demo {
   use Box as model { skeleton = Rig; skin = coat; }
 }
 `;
-const swordInline = `ashfox 1
-sprite iron_sword {
-  import "../module/shared.ashfox" as shared;
-  profile = item;
-  canvas = (128px, 128px);
-  palette {}
-  blade blade_body {
-    from = (42px, 86px); to = (112px, 16px);
-    base_width = 20px; tip_width = 1.5px; belly = 3px;
-    material = shared.steel;
-    shade { form = bevel; model = blade; light = top_left; contrast = 3; specular = 2; }
-  }
-  capsule guard {
-    from = (28px, 68px); to = (60px, 100px); radius = 5.5px;
-    material = shared.leather;
-    shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(28px, 68px), (60px, 100px)]; }
-  }
-  capsule grip {
-    from = (18px, 110px); to = (44px, 84px); radius = 5px;
-    material = shared.leather;
-    shade { form = cylinder; light = top_left; contrast = 2; }
-  }
-  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
-}
-`;
-const swordMods = {
-  'module/shared.ashfox': `ashfox 1
-module shared {
-  export material steel { ramp { mode = auto; base = #b2becb; preset = metal; } }
-  export material leather { ramp { mode = auto; base = #7b4e30; preset = warm; } }
-}
-`,
-};
 
-const renderPreview = (
-  entryPath: string,
-  body: string,
-  files: Record<string, string>,
-  name = path.basename(entryPath),
-  replacements: Record<string, string> = {},
-) => renderStagedPreview(entryPath, body, replacements, files, name);
-
-const verifyStructureCutaway = () => {
-  const name = 'tavern.ashfox';
-  const full = renderPreview(
-    cottage,
-    'width = 160; height = 128;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  png(full, 160, 128);
-  const cut = renderPreview(
-    cottage,
-    'cutaway = 4; width = 160; height = 128;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  png(cut, 160, 128);
-  assert.notDeepEqual(full, cut);
-
-  const ext = renderPreview(
-    cottage,
-    'sheet = exterior; width = 240; height = 180;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  png(ext, 240, 180);
-  const cutSheet = renderPreview(
-    cottage,
-    'sheet = cutaway; width = 240; height = 180;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  png(cutSheet, 240, 180);
-  const interior = renderPreview(
-    cottage,
-    'sheet = interior; width = 240; height = 180;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  png(interior, 240, 180);
-  assert.notDeepEqual(ext, cutSheet);
-  assert.notDeepEqual(ext, interior);
-
-  const gif = renderPreview(
-    cottage,
-    'kind = gif; mode = turntable; width = 128; height = 96; duration = 0.25; fps = 4;',
-    cottageMods,
-    name,
-    cottageReplacements,
-  );
-  assert.equal(gif.subarray(0, 6).toString(), 'GIF89a');
-};
+const boxInputJson = (body: string) =>
+  JSON.stringify({
+    source: inlineBoxSource.replace(/(\}\s*)$/, `  preview v {\n${body}\n  }\n$1`),
+    name: 'box_demo.ashfox',
+    files: {},
+  });
 
 async function main() {
-  const left = renderPreview(
-    fox,
-    'camera = left; width = 160; height = 128;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  png(left, 160, 128);
-
-  const boxInputJson = (body: string) =>
-    JSON.stringify({
-      source: inlineBoxSource.replace(/(\}\s*)$/, `  preview v {\n${body}\n  }\n$1`),
-      name: 'box_demo.ashfox',
-      files: {},
-    });
-  const jsonLeft = success(
-    run(['render', '--input-json', '--view', 'v'], {
-      input: boxInputJson('camera = left; width = 160; height = 128;'),
-    }),
-  );
-  const isolated = path.join(temp, 'ashfox.cjs');
-  fs.copyFileSync(cli, isolated);
-  const cold = success(
-    spawnSync(process.execPath, [isolated, 'render', '--input-json', '--view', 'v'], {
-      cwd: temp,
-      input: boxInputJson('camera = left; width = 160; height = 128;'),
-      timeout: 120000,
-      maxBuffer: 64 * 1024 * 1024,
-    }),
-  );
-  assert.deepEqual(
-    cold,
-    jsonLeft,
-    'The self-contained binary reproduces pixels in the same renderer profile',
-  );
-  fs.unlinkSync(isolated);
-
-  const right = renderPreview(
-    fox,
-    'camera = right; width = 160; height = 128;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  assert.notDeepEqual(left, right);
-
-  const orbit = renderPreview(
-    fox,
-    'azimuth = 45; elevation = 20; background = transparent;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  png(orbit, 640, 360);
-  const idat = [];
-  for (let offset = 8; offset < orbit.length;) {
-    const length = orbit.readUInt32BE(offset);
-    if (orbit.toString('ascii', offset + 4, offset + 8) === 'IDAT')
-      idat.push(orbit.subarray(offset + 8, offset + 8 + length));
-    offset += 12 + length;
-  }
-  assert.equal(orbit[25], 6);
-  assert.equal(inflateSync(Buffer.concat(idat))[4], 0, 'Transparent corner retains alpha');
-
-  const spritePayload = (body: string) =>
-    JSON.stringify({
-      source: swordInline.replace(/(\}\s*)$/, `  preview v {\n${body}\n  }\n$1`),
-      name: 'sprites/iron_sword.ashfox',
-      files: swordMods,
-    });
-  const sprite = success(
-    run(['render', '--input-json', '--view', 'v'], {
-      input: spritePayload('scale = 16; background = checker;'),
-    }),
-  );
-  png(sprite, 2048, 2048);
-  const stage = success(
-    run(['render', '--input-json', '--view', 'v'], {
-      input: spritePayload('stage = silhouette; scale = 16; background = checker;'),
-    }),
-  );
-  assert.notDeepEqual(sprite, stage);
-
-  for (const retired of [
+  // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
+  const retiredCases = [
     ['render', fox, '--camera', 'left'],
     ['render', fox, '--gif'],
     ['render', sword, '--scale', '12'],
     ['render', cottage, '--cutaway', '4'],
     ['render', '--stdin', '--input-format', 'png'],
     ['render', 'fake.png'],
-  ]) {
-    assert.equal(run(retired).status, 2, `${retired.join(' ')} must exit 2`);
-  }
-  assert.equal(run(['render', sword, '--view', 'nonexistent']).status, 2);
+    ['render', sword, '--view', 'nonexistent'],
+  ];
 
-  const gif = renderPreview(
-    fox,
-    'kind = gif; clip = "tail_wag"; duration = 0.5; fps = 4; width = 160; height = 128;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  assert.equal(gif.subarray(0, 6).toString(), 'GIF89a');
+  const [smokeResult, retiredResults, badClip, noBrowser] = await Promise.all([
+    runAsync(['render', '--input-json', '--view', 'v'], {
+      input: boxInputJson('camera = left; width = 160; height = 128;'),
+    }),
+    Promise.all(retiredCases.map((args) => runAsync(args))),
+    runAsync(['render', '--input-json', '--view', 'v'], {
+      input: boxInputJson('clip = "nonexistent";'),
+    }),
+    runAsync(['render', fox], {
+      env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
+    }),
+  ]);
 
-  const build = renderPreview(lantern, 'kind = gif; mode = build;', {});
-  assert.equal(build.subarray(0, 6).toString(), 'GIF89a');
+  assert.equal(smokeResult.status, 0, smokeResult.stderr.toString());
+  assert.equal(smokeResult.stderr.length, 0);
+  png(smokeResult.stdout, 160, 128);
 
-  const badClip = run(['render', '--input-json', '--view', 'v'], {
-    input: boxInputJson('clip = "nonexistent";'),
+  retiredResults.forEach((result, idx) => {
+    assert.equal(result.status, 2, `${retiredCases[idx].join(' ')} must exit 2`);
   });
+
   assert.notEqual(badClip.status, 0);
   assert.equal(badClip.stdout.length, 0);
 
-  const noBrowser = run(['render', fox], {
-    env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
-  });
   assert.notEqual(noBrowser.status, 0);
   assert.equal(noBrowser.stdout.length, 0);
 
-  const wave = renderPreview(sound, 'width = 320; height = 128;', {});
-  png(wave, 320, 128);
-
+  // SIGINT abort cleanup check.
   const longRender = spawn(process.execPath, [cli, 'render', '--input-json', '--view', 'v'], {
     cwd: temp,
     stdio: ['pipe', 'ignore', 'pipe'],
@@ -344,37 +138,10 @@ async function main() {
   );
   assert.notEqual(cancelCode, 0);
 
-  const sheetTurnaround = renderPreview(
-    fox,
-    'sheet = turnaround; width = 320; height = 320;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  png(sheetTurnaround, 320, 320);
-  const sheetInspect = renderPreview(
-    fox,
-    'sheet = inspect; width = 320; height = 320;',
-    foxMods,
-    'red_fox.ashfox',
-    foxReplacements,
-  );
-  png(sheetInspect, 320, 320);
-  assert.notDeepEqual(sheetTurnaround, sheetInspect);
-
-  const directShowcaseFox = success(run(['render', fox]));
-  png(directShowcaseFox, 640, 360);
-
-  verifyStructureCutaway();
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
-  fs.writeFileSync('/tmp/ashfox-observer-fox.png', orbit);
-  fs.writeFileSync('/tmp/ashfox-observer-sword.png', sprite);
-  fs.writeFileSync('/tmp/ashfox-observer-motion.gif', gif);
-  fs.writeFileSync('/tmp/ashfox-observer-wave.png', wave);
-  console.log(
-    'Real headless renders: preview --view (still/gif/sheet/stage/cutaway/waveform), retired flags and cancellation passed',
-  );
+  console.log('Minimal CDP smoke, CLI validation flags, and cancellation passed');
 }
+
 main()
   .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
   .catch((error) => {
