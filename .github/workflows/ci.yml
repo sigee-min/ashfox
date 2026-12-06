@@ -156,31 +156,22 @@ jobs:
         if: steps.detect.outputs.cli == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
         if: steps.detect.outputs.cli == 'true'
-      - name: Run engine, CLI, and capture tests in parallel
+      - name: Run engine, CLI, and capture tests
         if: steps.detect.outputs.engine == 'true' || steps.detect.outputs.cli == 'true'
         shell: bash
         env:
           ASHFOX_CLI_PREBUILT: '1'
         run: |
           set -euo pipefail
-          pids=()
           if [ "${{ steps.detect.outputs.engine }}" = "true" ]; then
-            npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/2 &
-            pids+=($!)
+            npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/2
           fi
           if [ "${{ steps.detect.outputs.cli }}" = "true" ]; then
-            npm --workspace @ashfox/cli run test -- core --shard ${{ matrix.shard }}/2 &
-            pids+=($!)
+            npm --workspace @ashfox/cli run test -- core --shard ${{ matrix.shard }}/2
             if [ "${{ matrix.shard }}" = "1" ]; then
-              npm run test:cli:capture &
-              pids+=($!)
+              npm run test:cli:capture
             fi
           fi
-          failed=0
-          for pid in "${pids[@]}"; do
-            wait "$pid" || failed=1
-          done
-          exit "$failed"
 
   site:
     runs-on: ubuntu-latest
@@ -230,7 +221,7 @@ jobs:
             showcase/.ashfox-cache
             dist/landing
             dist/docs-delivery
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog/**', 'scripts/landing/build/**', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-
       - run: npm run build:cli
@@ -242,12 +233,11 @@ jobs:
           ASHFOX_USE_PREBUILT_LANDING: ${{ steps.site-cache.outputs.cache-hit == 'true' && '1' || '0' }}
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
         if: steps.detect.outputs.site == 'true'
-      - name: Run site, docs, skill, and browser checks in parallel
+      - name: Run site, docs, and skill checks in parallel
         if: steps.detect.outputs.site == 'true'
         shell: bash
         env:
           ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_BROWSER_CONCURRENCY: 4
         run: |
           set -euo pipefail
           pids=()
@@ -267,10 +257,14 @@ jobs:
           pids+=($!)
           npm run test:skill &
           pids+=($!)
-          node apps/site/scripts/browser.test.mjs &
-          pids+=($!)
           failed=0
           for pid in "${pids[@]}"; do
             wait "$pid" || failed=1
           done
           exit "$failed"
+      - name: Run browser E2E tests
+        if: steps.detect.outputs.site == 'true'
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_BROWSER_CONCURRENCY: '2'
+        run: node apps/site/scripts/browser.test.mjs

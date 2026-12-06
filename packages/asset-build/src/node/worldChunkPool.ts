@@ -88,7 +88,7 @@ export const compileWorldBundleParallel = async (
   const useShared = options?.useSharedArrayBuffer ?? typeof SharedArrayBuffer !== 'undefined';
   const tasks = createChunkTasks(product, useShared, options?.settings);
   const poolWorkers = Math.min(workerCount, Math.max(2, Math.ceil(chunkCount / 16)));
-  const pool = createWorkerPool(getPoolWorkerPath(), poolWorkers, options?.signal);
+  const pool = createWorkerPool(getPoolWorkerPath(), poolWorkers, options?.signal, poolWorkers);
   try {
     const chunksPromise = pool.run<BuildWorldChunkInput, BuildWorldChunkOutput>(
       tasks,

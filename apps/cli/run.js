@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -95,7 +96,10 @@ const main = async () => {
     discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
     { shard: options.shard, weight: cliTestWeight, label: `CLI ${options.profile} tests` },
   );
-  require('./build');
+  const cliDistPath = path.join(__dirname, 'dist/ashfox.cjs');
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDistPath)) {
+    require('./build');
+  }
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));

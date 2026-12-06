@@ -108,6 +108,9 @@ for (const rule of redirects) {
     'Cloudflare requires a numeric redirect status',
   );
 }
+assert.ok(redirects.includes('/home / 301'));
+assert.ok(redirects.includes('/home/ / 301'));
+assert.ok(redirects.includes('/docs /docs/ 301'));
 assert.ok(
   redirects.includes(
     `/downloads/ashfox-cli.tgz https://github.com/sigee-min/ashfox/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
