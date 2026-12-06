@@ -366,25 +366,7 @@ assert.equal(
   JSON.stringify(occupiedCabReport.hardGates),
 );
 
-// 7. Showcase pickup_truck passes all hard gates including seat_cavity_clearance and door_hinge_flush
-const pickupSource = fs.readFileSync(
-  path.join(repoRoot, 'showcase/assets/models/pickup_truck.ashfox'),
-  'utf8',
-);
-const pickupReport = compileAndAudit(pickupSource, 'pickup_truck', 'pickup_truck.ashfox');
-const failedPickupGates = pickupReport.hardGates.filter((g) => !g.passed);
-assert.equal(
-  failedPickupGates.length,
-  0,
-  `pickup_truck failed gates: ${JSON.stringify(failedPickupGates)} (score=${pickupReport.score})`,
-);
-assert.equal(
-  pickupReport.passed,
-  true,
-  `pickup_truck audit failed: score=${pickupReport.score}, top=${JSON.stringify(pickupReport.topDeductions)}`,
-);
-
-// 8. Rotated and scaled owning joint transforms seat_cavity_clearance suggestedFix delta into joint-local space
+// 7. Rotated and scaled owning joint transforms seat_cavity_clearance suggestedFix delta into joint-local space
 const rotatedCabRes = compileDirectoryWorkspace(
   workspaceConfig(),
   [

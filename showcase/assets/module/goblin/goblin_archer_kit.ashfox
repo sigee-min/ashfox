@@ -1,0 +1,191 @@
+ashfox 1
+// Goblin archer kit: quiver/cowl gear, crude goblin short bow (static sinew string, flint spike tips) and a
+// hand-held arrow that rides the draw hand (weapon joint), plus archer motions for the raider-family BipedRig:
+// ready idle, std-named draw/aim_hold/release, arcing volley and a chest-height bow bash.
+module goblin_archer_kit {
+  import "std/model/rig/biped" as biped;
+  import "std/model/weapon/bow" as bow;
+
+  export surface contract ArcherKitSurface {
+    chart quiver box { coverage=opaque; }
+    chart quiver_rim box { coverage=opaque; }
+    chart shaft box { coverage=opaque; }
+    chart fletching box { coverage=opaque; }
+    chart strap box { coverage=opaque; }
+    chart collar box { coverage=opaque; }
+    chart feather box { coverage=opaque; }
+    material=double;
+  }
+  export surface contract HandArrowSurface {
+    chart shaft box { coverage=opaque; }
+    chart vane box { coverage=opaque; }
+    chart head box { coverage=opaque; }
+    material=double;
+  }
+
+  // Quiver rides high on the back, canted over the right shoulder so 3 teal fletchings break the silhouette
+  // beside the head from the front; a hooded cowl wraps the neck.
+  export component ArcherKit {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: ArcherKitSurface;
+    bind bone chest to skeleton.chest;
+    bind bone head to skeleton.head;
+    geometry {
+      bone chest {
+        taper quiver { origin=(0u,15u,3u); size=(4u,12u,4u); top_scale=(1.25,1.25); axis=y; pivot=(2u,19u,4.5u); rotation=(8deg,0,-32deg); surface=skin.quiver; }
+        cube quiver_mouth { origin=(-0.5u,27u,2.5u); size=(5u,1u,5u); pivot=(2u,19u,4.5u); rotation=(8deg,0,-32deg); surface=skin.quiver_rim; }
+        cube arrow_a { origin=(0u,28u,3.5u); size=(1u,3u,1u); pivot=(2u,19u,4.5u); rotation=(8deg,0,-32deg); surface=skin.shaft; }
+        cube fletch_a { origin=(-0.5u,30u,3.5u); size=(2u,4u,1u); pivot=(2u,19u,4.5u); rotation=(8deg,0,-32deg); surface=skin.fletching; }
+        cube arrow_b { origin=(2.5u,28u,4.5u); size=(1u,3u,1u); pivot=(2u,19u,4.5u); rotation=(10deg,0,-36deg); surface=skin.shaft; }
+        cube fletch_b { origin=(2u,30u,4.5u); size=(2u,4u,1u); pivot=(2u,19u,4.5u); rotation=(10deg,0,-36deg); surface=skin.fletching; }
+        cube arrow_c { origin=(1u,28u,6u); size=(1u,3u,1u); pivot=(2u,19u,4.5u); rotation=(4deg,0,-28deg); surface=skin.shaft; }
+        cube fletch_c { origin=(0.5u,30u,6u); size=(2u,4u,1u); pivot=(2u,19u,4.5u); rotation=(4deg,0,-28deg); surface=skin.fletching; }
+        cube strap_front { origin=(-0.5u,14.5u,-4u); size=(1u,10u,1u); pivot=(0u,19.5u,-3u); rotation=(0,0,-38deg); surface=skin.strap; }
+        cube collar { origin=(-4.5u,21u,-3.5u); size=(9u,2u,7u); surface=skin.collar; }
+      }
+      bone head {
+        cube cap_feather { origin=(-5u,30u,1.5u); size=(1u,6u,2u); pivot=(-4.5u,30.5u,2.5u); rotation=(-24deg,0,18deg); surface=skin.feather; }
+        cube cap_feather_b { origin=(4u,29u,1.5u); size=(1u,6u,2u); pivot=(4.5u,29.5u,2.5u); rotation=(-30deg,0,-14deg); surface=skin.feather; }
+      }
+    }
+  }
+
+  // Crude goblin short bow on the std ShortBowSurface contract: bone-tipped recurve limbs, a straight sinew
+  // string nock-to-nock (static: the BipedRig cannot drive prop joints), a flint spike on the upper tip for
+  // bow_bash, a teal feather charm tied below the upper nock and an arrow-rest peg. No arrow lives on the bow.
+  export component GoblinBow(param draw_scale: ratio = 1.0) {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: bow.ShortBowSurface;
+    bind socket grip to bone root { frame { origin=(0u,0u,0u); x=(1,0,0); y=(0,1,0); z=(0,0,1); } }
+    geometry {
+      bone root {
+        cube grip_wrap { origin=(-1u,-2u,-1.5u); size=(2u,4u,2u); surface=skin.grip; }
+        cube riser_upper { origin=(-1u,2u,-2u); size=(2u,2u,2u); pivot=(0u,2u,-1u); rotation=(-10deg,0,0); surface=skin.riser; }
+        cube riser_lower { origin=(-1u,-4u,-2u); size=(2u,2u,2u); pivot=(0u,-2u,-1u); rotation=(10deg,0,0); surface=skin.riser; }
+        cube rest_peg { origin=(-2u,1u,-1.5u); size=(1u,1u,2u); surface=skin.shaft; }
+        cube string { origin=(-0.5u,-8.5u,1.8u); size=(1u,17u,1u); surface=skin.string; }
+        bone upper_limb {
+          pivot=(0u,4u,-0.5u);
+          taper limb_top { origin=(-1u,4u,-1.5u); size=(2u,5u,2u); top_scale=(0.5,0.5); axis=y; pivot=(0u,4u,-0.5u); rotation=(20deg*draw_scale,0,0); surface=skin.limb; }
+          cube upper_nock { origin=(-1u,8u,-0.5u); size=(2u,2u,2u); pivot=(0u,4u,-0.5u); rotation=(20deg*draw_scale,0,0); surface=skin.tip; }
+          cube charm { origin=(-2u,7u,0u); size=(1u,3u,1u); pivot=(0u,4u,-0.5u); rotation=(20deg*draw_scale,0,-14deg); surface=skin.fletch; }
+          taper spike { origin=(-0.5u,10u,-0.5u); size=(1u,2u,1u); top_scale=(0.1,0.1); axis=y; pivot=(0u,4u,-0.5u); rotation=(20deg*draw_scale,0,0); surface=skin.head; }
+        }
+        bone lower_limb {
+          pivot=(0u,-4u,-0.5u);
+          taper limb_bot { origin=(-1u,-4u,-1.5u); size=(2u,5u,2u); top_scale=(0.5,0.5); axis=y; pivot=(0u,-4u,-0.5u); rotation=(180deg-20deg*draw_scale,0,0); surface=skin.limb; }
+          cube lower_nock { origin=(-1u,-10u,-0.5u); size=(2u,2u,2u); pivot=(0u,-4u,-0.5u); rotation=(-20deg*draw_scale,0,0); surface=skin.tip; }
+        }
+      }
+    }
+  }
+
+  // The next arrow, pinched in the draw hand (main-hand socket on the weapon joint). Arrowhead points along
+  // local -Y; the nock sits 2u up local +Y from the grip so at full draw it lands on the string line.
+  export component HandArrow {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: HandArrowSurface;
+    bind socket grip to bone root { frame { origin=(0u,0u,0u); x=(1,0,0); y=(0,1,0); z=(0,0,1); } }
+    geometry {
+      bone root {
+        cube shaft { origin=(-0.5u,-8u,-0.5u); size=(1u,10u,1u); surface=skin.shaft; }
+        cube vane_l { origin=(-1.5u,-1u,-0.5u); size=(1u,3u,1u); surface=skin.vane; }
+        cube vane_r { origin=(0.5u,-1u,-0.5u); size=(1u,3u,1u); surface=skin.vane; }
+        taper head { origin=(-1u,-10u,-1u); size=(2u,2u,2u); top_scale=(0.12,0.12); axis=y; pivot=(0u,-9u,0u); rotation=(180deg,0,0); surface=skin.head; }
+      }
+    }
+  }
+
+  // Ready idle: bow held out ~25deg from the body with the upper limb above the shoulder; next arrow hangs
+  // point-down in the draw hand.
+  export motion idle for biped.BipedRig {
+    duration=2.4s; fps=24; loop=loop; rest_relative=true;
+    track pelvis.position { key 0s=(0u,-0.4u,0u) smooth; key 1.2s=(0u,-0.8u,0.2u) ease_in_out; key 2.4s=(0u,-0.4u,0u) smooth; }
+    track spine.rotation { key 0s=(-3deg,-6deg,0) smooth; key 1.2s=(-1deg,-8deg,0) ease_in_out; key 2.4s=(-3deg,-6deg,0) smooth; }
+    track chest.rotation { key 0s=(-2deg,-4deg,0) smooth; key 1.2s=(0,-6deg,0) ease_in_out; key 2.4s=(-2deg,-4deg,0) smooth; }
+    track head.rotation { key 0s=(4deg,8deg,0) smooth; key 0.8s=(2deg,18deg,2deg) ease_in_out; key 1.6s=(4deg,-4deg,-2deg) ease_in_out; key 2.4s=(4deg,8deg,0) smooth; }
+    track left_arm.rotation { key 0s=(5.5deg,34.3deg,-15.3deg) smooth; key 1.2s=(5.1deg,33.7deg,-19.9deg) ease_in_out; key 2.4s=(5.5deg,34.3deg,-15.3deg) smooth; }
+    track left_forearm.rotation { key 0s=(88.8deg,0deg,0deg) smooth; key 1.2s=(86.8deg,0deg,0deg) ease_in_out; key 2.4s=(88.8deg,0deg,0deg) smooth; }
+    track left_hand.rotation { key 0s=(-97.8deg,3.3deg,26.2deg) smooth; key 1.2s=(-97.2deg,2deg,33.4deg) ease_in_out; key 2.4s=(-97.8deg,3.3deg,26.2deg) smooth; }
+    track right_arm.rotation { key 0s=(12deg,-4deg,8deg) smooth; key 1.2s=(16deg,-4deg,10deg) ease_in_out; key 2.4s=(12deg,-4deg,8deg) smooth; }
+    track right_forearm.rotation { key 0s=(34deg,0,0) smooth; key 1.2s=(40deg,0,0) ease_in_out; key 2.4s=(34deg,0,0) smooth; }
+    track weapon.rotation { key 0s=(-30deg,0,0) smooth; key 1.2s=(-36deg,0,0) ease_in_out; key 2.4s=(-30deg,0,0) smooth; }
+    track left_leg.rotation { key 0s=(10deg,0,-4deg) smooth; key 2.4s=(10deg,0,-4deg) smooth; }
+    track left_shin.rotation { key 0s=(-14deg,0,0) smooth; key 2.4s=(-14deg,0,0) smooth; }
+    track left_foot.rotation { key 0s=(4deg,0,2deg) smooth; key 2.4s=(4deg,0,2deg) smooth; }
+    track right_leg.rotation { key 0s=(-4deg,0,4deg) smooth; key 2.4s=(-4deg,0,4deg) smooth; }
+    track right_shin.rotation { key 0s=(-8deg,0,0) smooth; key 2.4s=(-8deg,0,0) smooth; }
+    track right_foot.rotation { key 0s=(12deg,0,-2deg) smooth; key 2.4s=(12deg,0,-2deg) smooth; }
+    expression face { at 0s=neutral; at 1.40s..1.52s=blink; }
+    wave chest.rotation.x=breath(2.4s,inhale=0.42) * 2.5deg;
+  }
+
+  // Draw: nock the hand-held arrow against the bow, then pull the nock back to a side anchor under the right
+  // ear. Poses are solved so the arrow runs from the draw-hand nock past the bow grip (head ~2u beyond the riser),
+  // with the bow vertical, the body side-on (-62deg yaw) and the head turned back to the target.
+  export motion biped_bow_draw for biped.BipedRig {
+    duration=0.65s; fps=30; loop=hold_on_last_frame; rest_relative=true;
+    pose nocked { pelvis.position=(0u,-0.2u,0u); spine.rotation=(-1deg,-14deg,0); chest.rotation=(-2deg,-20deg,0); neck.rotation=(2deg,14deg,0); head.rotation=(2deg,20deg,0); left_arm.rotation=(85.4deg,8.3deg,14.3deg); left_forearm.rotation=(0.6deg,0deg,0deg); left_hand.rotation=(-64.1deg,-9.4deg,1.2deg); right_arm.rotation=(56.9deg,32.8deg,-27.8deg); right_forearm.rotation=(64.4deg,0deg,0deg); right_hand.rotation=(2deg,-0deg,-20deg); weapon.rotation=(-28.2deg,0deg,24.7deg); left_leg.rotation=(8deg,0,-2deg); left_shin.rotation=(-12deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-6deg,0,2deg); right_shin.rotation=(-6deg,0,0); right_foot.rotation=(12deg,0,-2deg); }
+    pose drawn { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    at 0s pose nocked smooth;
+    at 0.65s pose drawn ease_out;
+    expression face { at 0s=neutral; at 0.35s=snarl; }
+  }
+
+  // Full-draw hold: nock anchored under the right ear, bow arm locked toward the target, small breathing sway.
+  export motion biped_bow_aim_hold for biped.BipedRig {
+    duration=1.4s; fps=24; loop=loop; rest_relative=true;
+    pose hold_a { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    pose hold_b { pelvis.position=(0u,-0.55u,0.2u); spine.rotation=(-2.5deg,-26.5deg,0); chest.rotation=(-4.5deg,-36.5deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4.5deg,39deg,0); left_arm.rotation=(94.5deg,27.2deg,10deg); left_forearm.rotation=(30.2deg,0deg,0deg); left_hand.rotation=(-63.3deg,52.1deg,-65.9deg); right_arm.rotation=(55.9deg,63deg,15.1deg); right_forearm.rotation=(100.1deg,0deg,0deg); right_hand.rotation=(26.1deg,1deg,-16.3deg); weapon.rotation=(-50.4deg,0deg,1.2deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    at 0s pose hold_a smooth;
+    at 0.7s pose hold_b smooth;
+    at 1.4s pose hold_a smooth;
+    expression face { at 0s=snarl; }
+  }
+
+  // Loose: the draw hand flicks back past the ear (the arrow it held is now the projectile; the hand comes
+  // away with the next one hanging point-down) while the bow arm recoils and settles to the ready idle.
+  export motion biped_bow_release for biped.BipedRig {
+    duration=0.45s; fps=60; loop=once; rest_relative=true;
+    pose loaded { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    pose flick { pelvis.position=(0u,-0.3u,0.5u); spine.rotation=(-1deg,-24deg,0); chest.rotation=(-2deg,-32deg,0); neck.rotation=(3deg,22deg,0); head.rotation=(2deg,34deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg); weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    pose settle { pelvis.position=(0u,-0.4u,0u); spine.rotation=(-3deg,-6deg,0); chest.rotation=(-2deg,-4deg,0); neck.rotation=(0deg,0deg,0); head.rotation=(4deg,8deg,0); left_arm.rotation=(5.5deg,34.3deg,-15.3deg); left_forearm.rotation=(88.8deg,0deg,0deg); left_hand.rotation=(-97.8deg,3.3deg,26.2deg); right_arm.rotation=(12deg,-4deg,8deg); right_forearm.rotation=(34deg,0,0); right_hand.rotation=(0deg,0deg,0deg); weapon.rotation=(-30deg,0deg,0deg); left_leg.rotation=(10deg,0,-4deg); left_shin.rotation=(-14deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-4deg,0,4deg); right_shin.rotation=(-8deg,0,0); right_foot.rotation=(12deg,0,-2deg); }
+    at 0s pose loaded snap;
+    at 0.06s pose flick ease_out;
+    at 0.45s pose settle smooth;
+    expression face { at 0s=snarl; at 0.3s=neutral; }
+    cue 0.02s sound "crossbow_shot" at left_hand;
+    cue 0.04s vfx "fire_arrow" at left_hand;
+  }
+
+  // Arcing volley: lean back, draw to the ear with the arrow pitched ~37deg skyward, loose, recover.
+  export motion volley for biped.BipedRig {
+    duration=1.5s; fps=30; loop=once; rest_relative=true;
+    pose nock { pelvis.position=(0u,-0.4u,0.2u); spine.rotation=(2deg,-20deg,0); chest.rotation=(4deg,-28deg,0); neck.rotation=(-2deg,18deg,0); head.rotation=(-4deg,28deg,0); left_arm.rotation=(96.8deg,20.7deg,4.6deg); left_forearm.rotation=(0.7deg,0deg,0deg); left_hand.rotation=(-64.8deg,26deg,-31.5deg); right_arm.rotation=(87.7deg,38deg,-41.3deg); right_forearm.rotation=(46.7deg,0deg,0deg); right_hand.rotation=(1.4deg,-0.4deg,-26.4deg); weapon.rotation=(-11.5deg,0deg,31.8deg); left_leg.rotation=(14deg,0,-4deg); left_shin.rotation=(-18deg,0,0); left_foot.rotation=(6deg,0,2deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-10deg,0,0); right_foot.rotation=(18deg,0,-2deg); }
+    pose sky_draw { pelvis.position=(0u,-0.9u,0.6u); spine.rotation=(10deg,-26deg,0); chest.rotation=(16deg,-36deg,0); neck.rotation=(8deg,24deg,0); head.rotation=(10deg,36deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg); left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(44.8deg,101.8deg,61.2deg); right_forearm.rotation=(57.7deg,0deg,0deg); right_hand.rotation=(7.7deg,1.4deg,-9.8deg); weapon.rotation=(-19.5deg,0deg,17.2deg); left_leg.rotation=(18deg,0,-4deg); left_shin.rotation=(-26deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-14deg,0,0); right_foot.rotation=(26deg,0,-4deg); }
+    pose loosed { pelvis.position=(0u,-0.6u,0.8u); spine.rotation=(12deg,-22deg,0); chest.rotation=(18deg,-30deg,0); neck.rotation=(8deg,20deg,0); head.rotation=(12deg,30deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg); left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg); weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-22deg,0,0); left_foot.rotation=(6deg,0,4deg); right_leg.rotation=(-14deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(24deg,0,-4deg); }
+    at 0s pose nock smooth;
+    at 0.55s pose sky_draw ease_out;
+    at 0.9s pose sky_draw anticipate(0.2);
+    at 0.96s pose loosed snap;
+    at 1.5s pose nock smooth;
+    expression face { at 0s=neutral; at 0.4s..1.1s=snarl; }
+    cue 0.96s sound "crossbow_shot" at left_hand;
+    cue 0.98s vfx "fire_arrow" at left_hand;
+  }
+
+  // Desperate melee: wind the bow back over the left shoulder, then swipe it flat across at chest height
+  // with the torso rotating through; the flint spike on the upper tip leads.
+  export motion bow_bash for biped.BipedRig {
+    duration=0.8s; fps=30; loop=once; rest_relative=true;
+    pose coil { pelvis.position=(0u,-0.8u,0.4u); spine.rotation=(4deg,16deg,0); chest.rotation=(6deg,22deg,0); head.rotation=(0,-14deg,0); left_arm.rotation=(60deg,-3.8deg,-5.3deg); left_forearm.rotation=(28.7deg,0deg,0deg); left_hand.rotation=(-25.7deg,-21.3deg,58.6deg); right_arm.rotation=(20deg,0,14deg); right_forearm.rotation=(40deg,0,0); weapon.rotation=(-30deg,0,0); left_leg.rotation=(-8deg,0,-4deg); left_shin.rotation=(-10deg,0,0); right_leg.rotation=(18deg,0,4deg); right_shin.rotation=(-24deg,0,0); right_foot.rotation=(8deg,0,0); }
+    pose swat { pelvis.position=(0u,-1.2u,-0.8u); spine.rotation=(-8deg,-18deg,0); chest.rotation=(-10deg,-26deg,0); head.rotation=(-4deg,18deg,0); left_arm.rotation=(87.3deg,4.2deg,13deg); left_forearm.rotation=(3.5deg,0deg,0deg); left_hand.rotation=(-88.2deg,44.9deg,-79.5deg); right_arm.rotation=(-10deg,0,10deg); right_forearm.rotation=(30deg,0,0); weapon.rotation=(-20deg,0,0); left_leg.rotation=(30deg,0,-4deg); left_shin.rotation=(-40deg,0,0); left_foot.rotation=(12deg,0,0); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(20deg,0,0); }
+    at 0s pose coil smooth;
+    at 0.22s pose coil anticipate(0.25);
+    at 0.34s pose swat snap;
+    at 0.8s pose coil smooth;
+    expression face { at 0s=neutral; at 0.15s..0.6s=snarl; }
+    hitstop { at=0.34s; hold=0.035s; shake=0.2u; }
+    cue 0.32s sound "claw_hit" at left_hand;
+  }
+}

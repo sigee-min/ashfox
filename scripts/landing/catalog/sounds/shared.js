@@ -1,7 +1,5 @@
 'use strict';
 
-const sellswordsPackSource = (id) => `showcase/packs/sellswords/assets/sounds/${id}.ashfox`;
-
 const mapSoundEntry = ([
   id,
   genre,
@@ -41,5 +39,4 @@ const mapSoundEntry = ([
 
 module.exports = {
   mapSoundEntry,
-  sellswordsPackSource,
 };

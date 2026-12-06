@@ -26,7 +26,6 @@ const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number
   timber_house: [14, 25, 13],
   thatch_cottage: [12, 18, 11],
   dungeon_gate: [18, 18, 18],
-  storybook_cottage: [22, 22, 22],
   stone_chapel: [18, 34, 11],
   hay_barn: [16, 18, 12],
   watchtower: [11, 25, 11],

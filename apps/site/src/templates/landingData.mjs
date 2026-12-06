@@ -49,5 +49,4 @@ export const ENGINE_TARGETS = [
   { label: 'Unity', flag: '--sdk unity', docPath: '/docs/guides/sdk/' },
   { label: 'Godot 4', flag: '--sdk godot', docPath: '/docs/guides/sdk/' },
   { label: 'glTF 2.0', flag: '*.glb', docPath: '/docs/guides/game-assets/' },
-  { label: 'Minecraft', flag: 'minecraft_java', docPath: '/docs/guides/minecraft-packs/' },
 ];

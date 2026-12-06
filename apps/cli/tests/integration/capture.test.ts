@@ -10,7 +10,7 @@ const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const fox = path.join(root, 'showcase/assets/models/red_fox.ashfox'),
   sword = path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
-  marker = path.join(root, 'showcase/assets/models/rune_bricks.ashfox'),
+  lantern = path.join(root, 'showcase/assets/models/wall_lantern.ashfox'),
   sound = path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),
   cottage = path.join(root, 'showcase/assets/structures/tavern.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
@@ -314,7 +314,7 @@ async function main() {
   );
   assert.equal(gif.subarray(0, 6).toString(), 'GIF89a');
 
-  const build = renderPreview(marker, 'kind = gif; mode = build;', {});
+  const build = renderPreview(lantern, 'kind = gif; mode = build;', {});
   assert.equal(build.subarray(0, 6).toString(), 'GIF89a');
 
   const badClip = run(['render', '--input-json', '--view', 'v'], {

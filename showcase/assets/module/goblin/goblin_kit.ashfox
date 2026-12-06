@@ -216,7 +216,7 @@ module goblin_kit {
     track right_foot.rotation { key 0s = (4deg, 0deg, 0deg) smooth; key 2.4s = (4deg, 0deg, 0deg) ease_out; }
     expression face { at 0s = neutral; at 1.40s..1.52s = blink; }
     wave chest.rotation.x = breath(2.4s, inhale = 0.42) * 3deg;
-    cue 0.5s sound "undead_horde" at head;
+    cue 0.5s sound "goblin_war_cry" at head;
   }
 
   export motion goblin_challenge for biped.BipedRig {

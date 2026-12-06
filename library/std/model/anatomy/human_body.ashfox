@@ -70,7 +70,7 @@ bind socket back_cape to bone chest{
 frame{origin=(0u,6u,2.2u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
 }
 bind socket main_hand to bone right_hand{
-frame{origin=(0.5u,-1.5u,-1.1u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{origin=(0u,-1.5u,-0.5u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
 }
 bind socket off_hand to bone left_hand{
 frame{origin=(-0.5u,-1.5u,-1.1u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}

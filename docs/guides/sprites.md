@@ -55,7 +55,7 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 - **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
 - **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges.
 
-Start with `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox` (`ui_9slice` with `slice = (24px, 24px, 24px, 24px)`), `crosshair.ashfox` (`crosshair`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
+Start with `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox` (`ui_9slice` with `slice = (24px, 24px, 24px, 24px)`), `quest_minimap.ashfox` (`icon`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
 
 ## Review pixels and audit craft
 

@@ -330,14 +330,14 @@ const testCanonicalWorkspaceShowcases = (): void => {
     assert.ok(product.structure.playableMeta.zones.length > 0);
   }
   const byName = new Map(structs.map((p) => [p.entry.entryName, p] as const));
-  for (const k of ['tavern', 'blacksmith', 'modern_gallery']) {
+  for (const k of ['tavern', 'blacksmith', 'timber_house']) {
     const p = byName.get(k);
     assert.ok(p?.kind === 'structure' && (p.structure.interiorAudits?.length ?? 0) >= 1, k);
   }
-  const [tavern, smith, gallery] = [
+  const [tavern, smith, townhouse] = [
     byName.get('tavern')!,
     byName.get('blacksmith')!,
-    byName.get('modern_gallery')!,
+    byName.get('timber_house')!,
   ];
   if (tavern.kind === 'structure') {
     assert.deepEqual(tavern.structure.grid.size, [19, 22, 17]);
@@ -346,9 +346,9 @@ const testCanonicalWorkspaceShowcases = (): void => {
   if (smith.kind === 'structure') {
     assert.deepEqual(smith.structure.grid.size, [16, 19, 15]);
   }
-  if (gallery.kind === 'structure') {
-    assert.deepEqual(gallery.structure.grid.size, [18, 18, 18]);
-    assert.ok(gallery.structure.hooks?.anchors.length);
+  if (townhouse.kind === 'structure') {
+    assert.deepEqual(townhouse.structure.grid.size, [14, 25, 13]);
+    assert.ok(townhouse.structure.hooks?.anchors.length);
   }
 };
 

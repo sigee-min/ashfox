@@ -36,8 +36,6 @@ const walkAshfox = (dir: string, base = ''): DirectoryFile[] => {
   const out: DirectoryFile[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'dist' || e.name === 'build' || e.name === '.ashfox') continue;
-    // Per-game pack workspaces under showcase/packs are compiled separately.
-    if (!base && e.name === 'packs') continue;
     const rel = base ? `${base}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...walkAshfox(full, rel));
@@ -111,25 +109,6 @@ if (compiled.ok) {
     thicketCols.aabb.max[1] < 0.86,
     'decorative leaf_card planes must be excluded from colliders',
   );
-
-  // Pickup truck retains hollow cabin (SeatMount clearance probes stay unblocked)
-  const truck = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'pickup_truck',
-  );
-  assert.ok(truck && truck.kind === 'model');
-  const truckCols = computeModelColliders(truck.model, truck.telemetry);
-  assert.ok(truckCols.colliders.length > 1, 'pickup_truck must NOT collapse to 1 sealed AABB');
-  const seatProbes: readonly [number, number, number][] = [
-    [-0.25, 0.78, -0.25],
-    [0.25, 0.78, -0.25],
-  ];
-  for (const pt of seatProbes) {
-    assert.equal(
-      truckCols.colliders.some((c) => pointInBoxCollider(pt, c)),
-      false,
-      `pickup_truck cabin probe ${pt.join(',')} must remain unsealed`,
-    );
-  }
 
   // Treasure chest keeps openable interior cavity & lid separate from base
   const chest = compiled.products.find(

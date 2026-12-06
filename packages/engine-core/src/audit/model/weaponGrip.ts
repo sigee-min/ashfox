@@ -5,7 +5,7 @@ import type { Vec3 } from '../../model/identity';
 import type { BoneNode, SceneNode } from '../../model/scene';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { boneIsOrDescendsFrom, closestPointOnObb, pointDistanceToObb } from './exprAudit';
-import type { AuditGateResult, AuditSuggestedFix } from '../contract';
+import type { AuditGateResult } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
 import {
@@ -19,6 +19,14 @@ import {
   type PosedTransform,
 } from './poseObb';
 import { obbPenetrationDepth } from './silhouette';
+import {
+  checkStandaloneWeaponAxis,
+  checkWeaponForwardInStanceClips,
+  findWeaponAimBoneId,
+  isPrimaryAxisMainHandWeapon,
+  type GripIssue,
+  type HandheldSocket,
+} from './weaponGripAxis';
 
 const SOCKET_TAG_PREFIX = 'socket:';
 const HANDHELD_PORTS = new Set(['grip', 'mount', 'off_hand']);
@@ -33,12 +41,6 @@ const CORE_BODY_RE =
   /(?:^|[/_])(?:root|pelvis|spine|chest|neck|torso|head|left_leg|right_leg|left_shin|right_shin|left_foot|right_foot|chest_plate|gob_head|ponytail)(?:$|[/_])/i;
 const ARM_OR_HOLD_RE =
   /(?:^|[/_])(?:left_arm|right_arm|left_forearm|right_forearm|left_hand|right_hand|arm_l|arm_r|hand_l|hand_r|weapon|weapon_mount|mag|bolt|paul_l|paul_r|shield|buckler)(?:$|[/_])/i;
-
-interface HandheldSocket {
-  readonly bone: BoneNode;
-  readonly fromPort: string;
-  readonly toPort: string;
-}
 
 const parseSocketTag = (
   bone: BoneNode,
@@ -94,11 +96,6 @@ const resolveHandOwnerId = (
   }
   return null;
 };
-
-interface GripIssue {
-  readonly message: string;
-  readonly suggestedFix: AuditSuggestedFix;
-}
 
 const closestSolid = (
   point: Vec3,
@@ -340,15 +337,6 @@ export const evaluateHandheldGripGate = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateResult => {
   const sockets = collectHandheldSockets(model.scene.nodes, rawTelemetry);
-  if (sockets.length === 0) {
-    return {
-      id: 'handheld_grip_alignment',
-      passed: true,
-      message: 'No handheld weapon/item sockets declared.',
-      targets: [],
-      fix: '',
-    };
-  }
   const solids = scene.obbs.filter((o) => !o.isPlane);
   const restWorld = poseBonesAt(model.scene.nodes, new Map(), 0);
   const issues: GripIssue[] = [];
@@ -362,23 +350,43 @@ export const evaluateHandheldGripGate = (
     );
     if (alignIssue) issues.push(alignIssue);
   }
-  const clearanceIssue = checkWeaponBodyClearance(
-    model,
-    sockets,
-    solids,
-    scene.boneParents,
-    restWorld,
-  );
-  if (clearanceIssue) issues.push(clearanceIssue);
+  if (sockets.length > 0) {
+    const clearanceIssue = checkWeaponBodyClearance(
+      model,
+      sockets,
+      solids,
+      scene.boneParents,
+      restWorld,
+    );
+    if (clearanceIssue) issues.push(clearanceIssue);
+  }
+  const axisIssue = checkStandaloneWeaponAxis(model, sockets, solids, restWorld, rawTelemetry);
+  if (axisIssue) issues.push(axisIssue);
+  const aimIssue = checkWeaponForwardInStanceClips(model, sockets);
+  if (aimIssue) issues.push(aimIssue);
+  const weaponBone = findWeaponAimBoneId(model, sockets);
+  if (
+    sockets.length === 0 &&
+    !isPrimaryAxisMainHandWeapon(model, sockets, rawTelemetry) &&
+    !weaponBone
+  ) {
+    return {
+      id: 'handheld_grip_alignment',
+      passed: true,
+      message: 'No handheld weapon/item sockets declared.',
+      targets: [],
+      fix: '',
+    };
+  }
   const passed = issues.length === 0;
   return {
     id: 'handheld_grip_alignment',
     passed,
     message: passed
-      ? `${sockets.length} handheld socket(s) align with handle geometry and clear core body.`
+      ? `${Math.max(1, sockets.length)} handheld grip/weapon check(s) align with canonical -Z orientation.`
       : issues[0]!.message,
     targets: issues.slice(0, 6).map((i) => i.message),
-    fix: 'Center handheld weapon grip at (0u,0u,0u) with -Z forward and +Y up, align hand socket to palm center, and keep weapon clear of torso/head in rest and motion.',
+    fix: 'Center handheld weapon grip at (0u,0u,0u) with -Z forward and +Y up, align hand socket to palm center, and keep weapon tip forward (dir.z <= +0.20) in stance/cast/aim.',
     ...(passed ? {} : { suggestedFix: issues[0]!.suggestedFix }),
   };
 };

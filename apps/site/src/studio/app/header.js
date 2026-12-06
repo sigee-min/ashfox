@@ -2,11 +2,7 @@ import { collectGenres } from '../state.js';
 
 const GENRE_LABELS = {
   fantasy: 'genreFantasy',
-  scifi: 'genreScifi',
   dungeon: 'genreDungeon',
-  horror: 'genreHorror',
-  modern: 'genreModern',
-  postapoc: 'genrePostapoc',
   nature: 'genreNature',
   ui: 'genreUi',
 };

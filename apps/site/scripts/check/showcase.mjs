@@ -51,9 +51,7 @@ export const checkHeroAndWorkspaces = async ({
     !/data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/.test(
       landingHtml,
     ) ||
-    !landingHtml.includes(
-      '/blob/main/showcase/packs/sellswords/assets/models/goblin_wolf_rider.ashfox"',
-    )
+    !landingHtml.includes('/blob/main/showcase/assets/models/goblin_wolf_rider.ashfox"')
   ) {
     failures.push('Landing must offer the actual model and example source');
   }

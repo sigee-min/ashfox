@@ -30,23 +30,25 @@ const makeWorkspaceConfig = (): string =>
             format: 'ashfox-package',
             version: 1,
             entries: [
-              { name: 'zombie_walker', path: 'zombie_walker.ashfox' },
+              { name: 'goblin_archer', path: 'goblin_archer.ashfox' },
+              { name: 'gelatin_slime', path: 'gelatin_slime.ashfox' },
               { name: 'wall_lantern', path: 'wall_lantern.ashfox' },
             ],
             modules: [],
-            dependencies: [{ name: 'genre_modules' }],
+            dependencies: [{ name: 'shared_modules' }],
           },
         },
         {
-          name: 'genre_modules',
-          root: 'assets/module/genre',
+          name: 'shared_modules',
+          root: 'assets/module/goblin',
           manifest: {
             format: 'ashfox-package',
             version: 1,
             entries: [],
             modules: [
-              { subpath: './genre_kit', path: 'genre_kit.ashfox' },
-              { subpath: './genre_skins', path: 'genre_skins.ashfox' },
+              { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
+              { subpath: './goblin_archer_kit', path: 'goblin_archer_kit.ashfox' },
+              { subpath: './goblin_archer_skins', path: 'goblin_archer_skins.ashfox' },
             ],
             dependencies: [],
           },
@@ -58,17 +60,17 @@ const makeWorkspaceConfig = (): string =>
       sdk: ['three', 'unity', 'godot'],
       exports: [
         {
-          name: 'zombie_walker',
-          entry: { packageName: 'models', entryName: 'zombie_walker' },
+          name: 'goblin_archer',
+          entry: { packageName: 'models', entryName: 'goblin_archer' },
           format: 'glb',
-          directory: 'dist/zombie',
+          directory: 'dist/archer',
         },
         {
-          name: 'zombie_opt',
-          entry: { packageName: 'models', entryName: 'zombie_walker' },
+          name: 'slime_opt',
+          entry: { packageName: 'models', entryName: 'gelatin_slime' },
           format: 'glb',
           encoding: 'optimized',
-          directory: 'dist/zombie_opt',
+          directory: 'dist/slime_opt',
         },
         {
           name: 'wall_lantern',
@@ -88,7 +90,7 @@ const makeWorkspaceConfig = (): string =>
           pixelsPerUnit: 16,
           spriteFilter: 'nearest',
           assets: [
-            { id: 'creature.zombie', source: 'zombie_walker', path: 'models/zombie' },
+            { id: 'creature.goblin_archer', source: 'goblin_archer', path: 'models/archer' },
             { id: 'prop.lantern', source: 'wall_lantern', path: 'models/lantern' },
           ],
         },
@@ -103,23 +105,31 @@ const main = (): void => {
   try {
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
-    fs.mkdirSync(path.join(wsDir, 'assets/module/genre'), { recursive: true });
+    fs.mkdirSync(path.join(wsDir, 'assets/module/goblin'), { recursive: true });
     fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models/zombie_walker.ashfox'),
-      path.join(wsDir, 'assets/models/zombie_walker.ashfox'),
+      path.join(REPO_ROOT, 'showcase/assets/models/goblin_archer.ashfox'),
+      path.join(wsDir, 'assets/models/goblin_archer.ashfox'),
+    );
+    fs.writeFileSync(
+      path.join(wsDir, 'assets/models/gelatin_slime.ashfox'),
+      fs
+        .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/gelatin_slime.ashfox'), 'utf8')
+        .replace('profile = creature;', 'profile = creature; crowd = true; crowd_fps = 30;'),
     );
     fs.copyFileSync(
       path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox'),
       path.join(wsDir, 'assets/models/wall_lantern.ashfox'),
     );
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_kit.ashfox'),
-      path.join(wsDir, 'assets/module/genre/genre_kit.ashfox'),
-    );
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_skins.ashfox'),
-      path.join(wsDir, 'assets/module/genre/genre_skins.ashfox'),
-    );
+    for (const mod of [
+      'goblin_kit.ashfox',
+      'goblin_archer_kit.ashfox',
+      'goblin_archer_skins.ashfox',
+    ]) {
+      fs.copyFileSync(
+        path.join(REPO_ROOT, 'showcase/assets/module/goblin', mod),
+        path.join(wsDir, 'assets/module/goblin', mod),
+      );
+    }
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
 
@@ -134,28 +144,28 @@ const main = (): void => {
     };
     assert.equal(parsedA.ok, true);
 
-    const zombieDir = parsedA.result.exports.find((e) => e.id === 'zombie_walker')!.directory;
-    const zombieOptDir = parsedA.result.exports.find((e) => e.id === 'zombie_opt')!.directory;
+    const archerDir = parsedA.result.exports.find((e) => e.id === 'goblin_archer')!.directory;
+    const slimeOptDir = parsedA.result.exports.find((e) => e.id === 'slime_opt')!.directory;
     const lanternDir = parsedA.result.exports.find((e) => e.id === 'wall_lantern')!.directory;
     const gameDir = parsedA.result.exports.find((e) => e.id === 'voxel_game')!.directory;
 
     // 1. Crowd-enabled model emits deterministic .bat.bin + .bat.json (portable & optimized); non-crowd has zero overhead.
-    const zombieBatJsonPath = path.join(zombieDir, 'zombie_walker.bat.json');
-    const zombieBatBinPath = path.join(zombieDir, 'zombie_walker.bat.bin');
-    assert.ok(fs.existsSync(zombieBatJsonPath), 'missing zombie_walker.bat.json');
-    assert.ok(fs.existsSync(zombieBatBinPath), 'missing zombie_walker.bat.bin');
+    const archerBatJsonPath = path.join(archerDir, 'goblin_archer.bat.json');
+    const archerBatBinPath = path.join(archerDir, 'goblin_archer.bat.bin');
+    assert.ok(fs.existsSync(archerBatJsonPath), 'missing goblin_archer.bat.json');
+    assert.ok(fs.existsSync(archerBatBinPath), 'missing goblin_archer.bat.bin');
     assert.ok(
-      fs.existsSync(path.join(zombieOptDir, 'zombie_opt.bat.bin')),
-      'missing optimized zombie_opt.bat.bin',
+      fs.existsSync(path.join(slimeOptDir, 'slime_opt.bat.bin')),
+      'missing optimized slime_opt.bat.bin',
     );
     assert.ok(
-      fs.existsSync(path.join(zombieOptDir, 'zombie_opt.bat.json')),
-      'missing optimized zombie_opt.bat.json',
+      fs.existsSync(path.join(slimeOptDir, 'slime_opt.bat.json')),
+      'missing optimized slime_opt.bat.json',
     );
     assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.bin')), false);
     assert.equal(fs.existsSync(path.join(lanternDir, 'wall_lantern.bat.json')), false);
 
-    const batMeta = JSON.parse(fs.readFileSync(zombieBatJsonPath, 'utf8')) as {
+    const batMeta = JSON.parse(fs.readFileSync(archerBatJsonPath, 'utf8')) as {
       schemaVersion: number;
       boneCount: number;
       texelsPerBone: number;
@@ -165,7 +175,7 @@ const main = (): void => {
       format: string;
       clips: Record<string, { startRow: number; frameCount: number }>;
     };
-    const batBinA = fs.readFileSync(zombieBatBinPath);
+    const batBinA = fs.readFileSync(archerBatBinPath);
     assert.equal(batMeta.schemaVersion, 1);
     assert.equal(batMeta.format, 'rgba16f');
     assert.equal(batMeta.fps, 30);
@@ -189,12 +199,12 @@ const main = (): void => {
         files: Array<{ path: string; sha256: string; byteLength: number }>;
       }>;
     };
-    const zombieEntry = manifest.assets.find((a) => a.id === 'creature.zombie')!;
+    const archerEntry = manifest.assets.find((a) => a.id === 'creature.goblin_archer')!;
     const lanternEntry = manifest.assets.find((a) => a.id === 'prop.lantern')!;
-    assert.ok(zombieEntry.crowd, 'expected crowd metadata on creature.zombie');
+    assert.ok(archerEntry.crowd, 'expected crowd metadata on creature.goblin_archer');
     assert.equal(lanternEntry.crowd, undefined);
-    assert.deepEqual(Buffer.from(unzipped[zombieEntry.crowd.texture]!), batBinA);
-    const texFileRecord = zombieEntry.files.find((f) => f.path === zombieEntry.crowd!.texture);
+    assert.deepEqual(Buffer.from(unzipped[archerEntry.crowd.texture]!), batBinA);
+    const texFileRecord = archerEntry.files.find((f) => f.path === archerEntry.crowd!.texture);
     assert.ok(texFileRecord);
     assert.equal(crypto.createHash('sha256').update(batBinA).digest('hex'), texFileRecord.sha256);
 

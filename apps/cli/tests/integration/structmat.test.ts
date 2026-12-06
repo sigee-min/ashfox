@@ -183,7 +183,7 @@ const compiled = compileDirectoryWorkspace(
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'modern_gallery', path: 'modern_gallery.ashfox' }],
+          entries: [{ name: 'tavern', path: 'tavern.ashfox' }],
           modules: [],
           dependencies: [],
         },
@@ -205,7 +205,7 @@ const compiled = compileDirectoryWorkspace(
     build: { directory: 'dist/build' },
     exports: [],
   }),
-  ['assets/structures/modern_gallery.ashfox', 'assets/models/wall_lantern.ashfox'].map((p) => ({
+  ['assets/structures/tavern.ashfox', 'assets/models/wall_lantern.ashfox'].map((p) => ({
     path: p,
     source: fs.readFileSync(path.join(showcase, p), 'utf8'),
   })),

@@ -71,16 +71,16 @@ export const assertSoundWorkspaceBudget = (
   },
 ): void => {
   if (
-    sources > 32 ||
-    total.outputFrames > 11520000 ||
-    total.eventFrames > 24000000 ||
-    total.weightedFrames > 192000000
+    sources > 64 ||
+    total.outputFrames > 23040000 ||
+    total.eventFrames > 48000000 ||
+    total.weightedFrames > 384000000
   ) {
     throw new SourceFailureError([
       {
         code: 'sound.budget',
         file: path,
-        message: `sound workspace budget exceeded: sources=${sources}/32, rawFrames=${total.outputFrames}/11520000, eventFrames=${total.eventFrames}/24000000, weightedFrames=${total.weightedFrames}/192000000`,
+        message: `sound workspace budget exceeded: sources=${sources}/64, rawFrames=${total.outputFrames}/23040000, eventFrames=${total.eventFrames}/48000000, weightedFrames=${total.weightedFrames}/384000000`,
       },
     ]);
   }

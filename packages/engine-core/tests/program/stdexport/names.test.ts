@@ -39,11 +39,11 @@ const duplicateNames = (modules: ReadonlyMap<string, StdModule>): string[] => {
 const modules = scanStdLibrary();
 assert.deepEqual(duplicateNames(modules), [], 'Duplicate std export names');
 
-// The firearm family has exactly one owner, compatible with the attachment sockets.
-const rifleOwners = [...modules.values()]
-  .filter((m) => m.exports.some((e) => e.kind === 'component' && e.name === 'AssaultRifle'))
+// The staff family has exactly one owner, compatible with the HandGrip socket.
+const staffOwners = [...modules.values()]
+  .filter((m) => m.exports.some((e) => e.kind === 'component' && e.name === 'MageStaff'))
   .map((m) => m.spec);
-assert.deepEqual(rifleOwners, ['std/model/weapon/firearm_kit']);
+assert.deepEqual(staffOwners, ['std/model/weapon/staff']);
 
 // Regression: the lint itself reports a duplicated contract.
 const twin = (spec: string): StdModule => ({

@@ -3,13 +3,13 @@ import path from 'node:path';
 import { exists, walk } from './fs.mjs';
 
 const EXPECTED_DOMAIN_COUNTS = {
-  model: 88,
-  structure: 15,
+  model: 70,
+  structure: 9,
   world: 3,
-  vfx: 35,
-  sprite: 16,
-  tile: 5,
-  sound: 41,
+  vfx: 24,
+  sprite: 11,
+  tile: 3,
+  sound: 30,
 };
 
 const VALID_STD_DOMAINS = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
@@ -96,8 +96,8 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     return;
   }
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 203) {
-    failures.push(`Expected 203 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 150) {
+    failures.push(`Expected 150 catalog entries, got ${catalogEntries.length}`);
   }
   const actualDomainCounts = {};
   for (const entry of catalogEntries) {

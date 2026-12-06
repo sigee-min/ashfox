@@ -242,11 +242,9 @@ ${minRig}
   }
 }`;
 
-const runeBricks = evaluateRepoAsset('showcase/assets/models/rune_bricks.ashfox');
-assert.equal(runeBricks.profile, 'block');
-assert.equal(runeBricks.passed, true);
-assert.ok(runeBricks.score >= 85, `expected rune_bricks >= 85, got ${runeBricks.score}`);
-assert.equal(metricScore(runeBricks, 'rig.rigAndMotion').score, 4);
+const calmSampleBlock = evaluateInline(blockSingleSource(false));
+assert.equal(calmSampleBlock.profile, 'block');
+assert.equal(metricScore(calmSampleBlock, 'rig.rigAndMotion').score, 4);
 
 const lantern = evaluateRepoAsset('showcase/assets/models/wall_lantern.ashfox');
 assert.equal(lantern.profile, 'prop');
@@ -280,5 +278,5 @@ assert.ok(
 );
 
 console.log(
-  `profiles ok: rune_bricks=${runeBricks.score} lantern=${lantern.score} chest=${chest.score}`,
+  `profiles ok: block=${calmSampleBlock.score} lantern=${lantern.score} chest=${chest.score}`,
 );

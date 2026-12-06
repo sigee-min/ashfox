@@ -28,11 +28,7 @@ const loadStdLibs = (): Map<string, string> => {
 };
 
 const virtualLibs = loadStdLibs();
-const THEME_SPECS = [
-  ['std/core/theme/medieval_kingdom', 'gable', 'timber_room'],
-  ['std/core/theme/frost_citadel', 'spire', 'stone_hall'],
-  ['std/core/theme/neon_outpost', 'armored_bulkhead', 'small_chamber'],
-] as const;
+const THEME_SPECS = [['std/core/theme/medieval_kingdom', 'gable', 'timber_room']] as const;
 
 for (const [spec] of THEME_SPECS) {
   const src = virtualLibs.get(spec);
@@ -236,7 +232,7 @@ const edgeFiles: DirectoryFile[] = [
     path: 'assets/structures/child_tower.ashfox',
     source: `ashfox 1
 structure child_tower {
-  import "std/core/theme/frost_citadel" as theme;
+  import "std/core/theme/medieval_kingdom" as theme;
   density = 1; seed = 3; size = (5b, 7b, 5b);
   palette {
     wall = "minecraft:cobblestone";
@@ -280,7 +276,7 @@ structure compound_fort {
     path: 'assets/vfx/deferred_vfx.ashfox',
     source: `ashfox 1
 vfx deferred_vfx {
-  import "std/core/theme/frost_citadel" as theme;
+  import "std/core/theme/medieval_kingdom" as theme;
   duration = 0.6s; fps = 30; loop = once;
   palette FrostLocal {
     core = theme.ThemeVfx.core;
@@ -305,7 +301,7 @@ vfx deferred_vfx {
     path: 'assets/vfx/palette_lib.ashfox',
     source: `ashfox 1
 module palette_lib {
-  import "std/core/theme/neon_outpost" as theme;
+  import "std/core/theme/medieval_kingdom" as theme;
   export palette NeonExported {
     core = theme.ThemeVfx.core;
     mid = theme.ThemeVfx.mid;
@@ -389,7 +385,7 @@ vfx scoped_alias_vfx {
   import "../module/mod_a.ashfox" as ma;
   import "../module/mod_b.ashfox" as mb;
   import "../module/design_b.ashfox" as theme;
-  import "std/core/theme/frost_citadel" as frost;
+  import "std/core/theme/medieval_kingdom" as frost;
   duration = 0.6s; fps = 30; loop = once; palette = frost.ThemeVfx;
   element el_a : ma.ring_a { }
   element el_arc : mb.arc_b { }
@@ -403,7 +399,7 @@ vfx scoped_alias_vfx {
 vfx rec_vfx {
   import "../module/mod_a.ashfox" as ma;
   import "../module/design_b.ashfox" as theme;
-  import "std/core/theme/frost_citadel" as frost;
+  import "std/core/theme/medieval_kingdom" as frost;
   palette = frost.ThemeVfx;
   use ma.rec_a;
   element caller_el : ma.ring_a { bevel = theme.Shape.bevel; }
@@ -411,11 +407,11 @@ vfx rec_vfx {
   },
   {
     path: 'assets/module/mod_c.ashfox',
-    source: `ashfox 1\nmodule mod_c {\n  import "std/core/theme/frost_citadel" as theme;\n  export recipe rec_pal {\n    duration = 0.5s; fps = 30; loop = once; palette = theme.ThemeVfx;\n    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }\n    element el_pal : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }\n  }\n}`,
+    source: `ashfox 1\nmodule mod_c {\n  import "std/core/theme/medieval_kingdom" as theme;\n  export recipe rec_pal {\n    duration = 0.5s; fps = 30; loop = once; palette = theme.ThemeVfx;\n    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }\n    element el_pal : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }\n  }\n}`,
   },
   {
     path: 'assets/vfx/rec_pal_vfx.ashfox',
-    source: `ashfox 1\nvfx rec_pal_vfx {\n  import "../module/mod_c.ashfox" as mc;\n  import "std/core/theme/neon_outpost" as theme;\n  use mc.rec_pal;\n}`,
+    source: `ashfox 1\nvfx rec_pal_vfx {\n  import "../module/mod_c.ashfox" as mc;\n  import "std/core/theme/medieval_kingdom" as theme;\n  use mc.rec_pal;\n}`,
   },
   {
     path: 'assets/sounds/voice_mat_design.ashfox',
@@ -461,15 +457,15 @@ if (edgeRes.ok) {
   const scopedVfx = getVfx('scoped_alias_vfx');
   const recVfx = getVfx('rec_vfx');
   const recPalVfx = getVfx('rec_pal_vfx');
-  assert.ok(deferredVfx?.kind === 'vfx' && deferredVfx.vfx.palette.core === '#dcf7fc');
-  assert.ok(exportedVfx?.kind === 'vfx' && exportedVfx.vfx.palette.core === '#e8ffff');
+  assert.ok(deferredVfx?.kind === 'vfx' && deferredVfx.vfx.palette.core === '#fff1b8');
+  assert.ok(exportedVfx?.kind === 'vfx' && exportedVfx.vfx.palette.core === '#fff1b8');
   assert.ok(scopedVfx?.kind === 'vfx');
   const [p0, , p2, p3] = scopedVfx.recipe.elements.map((e) => e.primitive);
   assert.equal(p0?.kind === 'ring' ? p0.bevelHeight : undefined, 0.2);
   assert.equal(p2?.kind === 'ring' ? p2.bevelHeight : undefined, 0.8);
   assert.equal(p3?.kind === 'ring' ? p3.bevelHeight : undefined, 0.8);
   assert.ok(recVfx?.kind === 'vfx' && recVfx.recipe.durationSeconds === 0.45);
-  assert.ok(recPalVfx?.kind === 'vfx' && recPalVfx.vfx.palette.core === '#dcf7fc');
+  assert.ok(recPalVfx?.kind === 'vfx' && recPalVfx.vfx.palette.core === '#fff1b8');
 }
 
 const badRoofCfg = edgeCfg.replace(

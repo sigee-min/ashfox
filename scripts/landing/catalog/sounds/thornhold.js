@@ -1,6 +1,6 @@
 'use strict';
 
-// Thornhold audio pack: game music and cues in showcase/packs/thornhold_audio.
+// Thornhold audio entries consolidated in showcase/assets/sounds.
 const THORNHOLD_SOUND_ROWS = [
   [
     'war_drums',
@@ -134,7 +134,6 @@ const THORNHOLD_SOUND_ROWS = [
   koSum,
   alt,
   tags,
-  { sourcePath: `showcase/packs/thornhold_audio/assets/sounds/${id}.ashfox` },
 ]);
 
 module.exports = { THORNHOLD_SOUND_ROWS };

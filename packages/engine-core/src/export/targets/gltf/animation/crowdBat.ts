@@ -219,9 +219,11 @@ const resolveCrowdSkin = (
   }
   const jointIds = rest.orderedNodes.filter((node) => usedSet.has(node.id)).map((node) => node.id);
   if (jointIds.length === 0) return null;
-  const inverseBindMatrices = jointIds.map((id) =>
-    invertAffineMat4(rest.worldMatrixById.get(id) ?? identityMat4()),
-  );
+  const inverseBindMatrices = jointIds.map((id) => {
+    const inv = invertAffineMat4(rest.worldMatrixById.get(id) ?? identityMat4());
+    // Match glTF's IEEE-754 float32 inverseBindMatrices storage precision so uncompiled and compiled BATs match bit-for-bit.
+    return inv.map((v) => Math.fround(v));
+  });
   return { jointIds, inverseBindMatrices };
 };
 

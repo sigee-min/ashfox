@@ -8,7 +8,7 @@ const starterFiles = (root) => {
     'assets/models/red_fox.ashfox': 'showcase/assets/models/red_fox.ashfox',
     'assets/module/fox/fox_fur.ashfox': 'showcase/assets/module/fox/fox_fur.ashfox',
     'assets/models/wall_lantern.ashfox': 'showcase/assets/models/wall_lantern.ashfox',
-    'assets/models/rune_bricks.ashfox': 'showcase/assets/models/rune_bricks.ashfox',
+    'assets/models/treasure_chest.ashfox': 'showcase/assets/models/treasure_chest.ashfox',
     'assets/sprites/iron_sword.ashfox': 'showcase/assets/sprites/iron_sword.ashfox',
     'assets/sounds/claw_hit.ashfox': 'showcase/assets/sounds/claw_hit.ashfox',
     'assets/structures/blacksmith.ashfox': 'showcase/assets/structures/blacksmith.ashfox',

@@ -1,6 +1,0 @@
-ashfox 1
-// Declares cue id "shell_eject" for showcase motions, instantiated from std/vfx/weapon/shell_eject.
-vfx shell_eject {
-  import "std/vfx/weapon/shell_eject" as k;
-  use k.ShellEject;
-}

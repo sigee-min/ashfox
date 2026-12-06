@@ -16,9 +16,32 @@ fs.copyFileSync(
   path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
   path.join(project, 'assets/sprites/iron_sword.ashfox'),
 );
-fs.copyFileSync(
-  path.join(root, 'showcase/assets/models/rune_bricks.ashfox'),
+fs.writeFileSync(
   path.join(project, 'assets/models/rune_bricks.ashfox'),
+  `ashfox 1
+model rune_bricks {
+  settings { density = 16; forward = north; profile = block; }
+  rig contract BlockRig { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton BlockSkeleton implements BlockRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = BlockSkeleton;
+  surface contract BlockSkin { chart block box { coverage = opaque; } material = opaque; }
+  surface stone: BlockSkin {
+    material = opaque;
+    texture atlas {
+      density = 1; background = bg; background_alpha = 255;
+      palette { bg = #181a1f; base = (#555963, #777c88, #999faa); dark = (#32353d, #484c57, #616673); rune = #48d1ff; }
+      stamp glyph { pixels = ".rr./r..r/r..r/.rr."; r = rune; }
+      chart block box { fill = base; roughness = 0.85; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp glyph { at = (6px, 6px); protect = true; } } }
+    }
+  }
+  component BlockBody {
+    requires rig skeleton: BlockRig;
+    requires surface skin: BlockSkin;
+    bind bone root to skeleton.root;
+    geometry { bone root { cube main { origin = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = skin.block; } } }
+  }
+  use BlockBody as block_mesh { skeleton = BlockRig; skin = stone; }
+}`,
 );
 fs.copyFileSync(
   path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'),

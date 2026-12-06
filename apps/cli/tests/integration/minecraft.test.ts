@@ -20,12 +20,40 @@ const success = (result: ReturnType<typeof run>) => {
   assert.equal(result.ok, true, JSON.stringify(result));
   return result.result;
 };
-const copyShowcase = (destination: string) =>
+const copyShowcase = (destination: string) => {
   fs.cpSync(path.join(root, 'showcase'), destination, {
     recursive: true,
     filter: (file) =>
       !file.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
   });
+  fs.writeFileSync(
+    path.join(destination, 'assets/models/rune_bricks.ashfox'),
+    `ashfox 1
+model rune_bricks {
+  settings { density = 16; forward = north; profile = block; }
+  rig contract BlockRig { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton BlockSkeleton implements BlockRig { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = BlockSkeleton;
+  surface contract BlockSkin { chart block box { coverage = opaque; } material = opaque; }
+  surface stone: BlockSkin {
+    material = opaque;
+    texture atlas {
+      density = 1; background = bg; background_alpha = 255;
+      palette { bg = #181a1f; base = (#555963, #777c88, #999faa); dark = (#32353d, #484c57, #616673); rune = #48d1ff; }
+      stamp glyph { pixels = ".rr./r..r/r..r/.rr."; r = rune; }
+      chart block box { fill = base; roughness = 0.85; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp glyph { at = (6px, 6px); protect = true; } } }
+    }
+  }
+  component BlockBody {
+    requires rig skeleton: BlockRig;
+    requires surface skin: BlockSkin;
+    bind bone root to skeleton.root;
+    geometry { bone root { cube main { origin = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = skin.block; } } }
+  }
+  use BlockBody as block_mesh { skeleton = BlockRig; skin = stone; }
+}`,
+  );
+};
 const read = (file: string) => JSON.parse(String(fs.readFileSync(file, 'utf8')));
 interface ManifestItem {
   readonly name: string;
@@ -51,6 +79,9 @@ const trimWorkspace = (config: { packages: WorkspacePackage[]; include: string[]
   config.include = [];
   for (const pkg of config.packages) {
     const manifest = pkg.manifest;
+    if (pkg.name === 'models' && !manifest.entries.some((e) => e.name === 'rune_bricks')) {
+      manifest.entries.push({ name: 'rune_bricks', path: 'rune_bricks.ashfox' });
+    }
     manifest.entries = manifest.entries.filter((entry) => KEEP[pkg.name]!.includes(entry.name));
     manifest.dependencies = manifest.dependencies.filter((dep) => Object.hasOwn(KEEP, dep.name));
     for (const item of [...manifest.entries, ...manifest.modules]) {

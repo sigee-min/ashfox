@@ -436,8 +436,6 @@ const showcaseCfg = fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 
 const walkShowcase = (dir: string, base = ''): { path: string; source: string }[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name === 'dist' || e.name === '.ashfox-cache') return [];
-    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
-    if (!base && e.name === 'packs') return [];
     const rel = base ? `${base}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     return e.isDirectory()
@@ -468,7 +466,8 @@ const foxReport = compileFile('red_fox');
 const goblinReport = compileFile('goblin_raider');
 const pyroReport = compileFile('goblin_pyromancer');
 const griffinReport = compileFile('griffin_boss');
-const runeBricksReport = compileFile('rune_bricks');
+const archmageReport = compileFile('archmage');
+const arcaneStaffReport = compileFile('arcane_staff');
 const lanternReport = compileFile('wall_lantern');
 
 for (const [name, report] of [
@@ -476,7 +475,8 @@ for (const [name, report] of [
   ['goblin', goblinReport],
   ['pyro', pyroReport],
   ['griffin', griffinReport],
-  ['rune_bricks', runeBricksReport],
+  ['archmage', archmageReport],
+  ['arcane_staff', arcaneStaffReport],
   ['lantern', lanternReport],
 ] as const) {
   assert.equal(
@@ -489,5 +489,5 @@ for (const [name, report] of [
 }
 
 console.log(
-  `calibration ok: Lv0=${lv0.score} Lv1=${lv1.score} Lv2=${lv2.score} Lv3=${lv3.score} Lv4=${lv4.score} fox=${foxReport.score} goblin=${goblinReport.score} pyro=${pyroReport.score} griffin=${griffinReport.score} rune_bricks=${runeBricksReport.score} lantern=${lanternReport.score}`,
+  `calibration ok: Lv0=${lv0.score} Lv1=${lv1.score} Lv2=${lv2.score} Lv3=${lv3.score} Lv4=${lv4.score} fox=${foxReport.score} goblin=${goblinReport.score} pyro=${pyroReport.score} griffin=${griffinReport.score} archmage=${archmageReport.score} arcane_staff=${arcaneStaffReport.score} lantern=${lanternReport.score}`,
 );

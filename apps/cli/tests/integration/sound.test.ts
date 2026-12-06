@@ -210,14 +210,19 @@ sound budget {
   assert.equal(success('check', budgetInput, '--json').result.products[0].kind, 'sound');
   const combined = structuredClone(readSnapshot(budgetInput).config);
   const secondPath = 'budget_second.ashfox';
+  const thirdPath = 'budget_third.ashfox';
   const combinedConfig = {
     ...combined,
-    include: ['budget.ashfox', secondPath],
+    include: ['budget.ashfox', secondPath, thirdPath],
     packages: combined.packages.map((p) => ({
       ...p,
       manifest: {
         ...p.manifest,
-        entries: [...p.manifest.entries, { name: 'budget_second', path: secondPath }],
+        entries: [
+          ...p.manifest.entries,
+          { name: 'budget_second', path: secondPath },
+          { name: 'budget_third', path: thirdPath },
+        ],
       },
     })),
   };
@@ -226,7 +231,21 @@ sound budget {
   fs.writeFileSync(budgetInput, budgetSource.replace('gain = 0.1;', 'gain = 0;'));
   fs.writeFileSync(
     path.join(temp, secondPath),
-    budgetSource.replace('sound budget {', 'sound budget_second {').replaceAll('29s', '30s'),
+    budgetSource
+      .replace('sound budget {', 'sound budget_second {')
+      .replaceAll('wind', 'breeze')
+      .replaceAll('seq s {', 'seq s_two {')
+      .replace('lowpass = 2000hz;', 'lowpass = 1800hz;')
+      .replaceAll('29s', '30s'),
+  );
+  fs.writeFileSync(
+    path.join(temp, thirdPath),
+    budgetSource
+      .replace('sound budget {', 'sound budget_third {')
+      .replaceAll('wind', 'gust')
+      .replaceAll('seq s {', 'seq s_three {')
+      .replace('lowpass = 2000hz;', 'lowpass = 1600hz;')
+      .replaceAll('29s', '28s'),
   );
   const combinedPath = configPath;
   fs.writeFileSync(combinedPath, JSON.stringify(combinedConfig));
