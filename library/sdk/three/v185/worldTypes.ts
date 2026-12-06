@@ -122,7 +122,7 @@ export interface AshfoxWorldCaveOpening {
   readonly radius: number;
 }
 
-export interface AshfoxWorldCaveMeta {
+interface AshfoxWorldCaveMeta {
   readonly name: string;
   readonly profile: string;
   readonly lighting: string;
@@ -151,7 +151,7 @@ export interface AshfoxWorldNavGraph {
   readonly edges: readonly AshfoxWorldNavEdge[];
 }
 
-export interface AshfoxWorldZoneEntry {
+interface AshfoxWorldZoneEntry {
   readonly model: string;
   readonly weight: number;
   readonly countMin: number;

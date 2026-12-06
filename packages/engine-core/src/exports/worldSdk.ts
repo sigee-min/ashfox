@@ -39,13 +39,9 @@ export {
 } from '../../../../library/sdk/three/v185/worldAtmoMath';
 export {
   ASHFOX_POM_ENABLE_UNIFORM,
-  WORLD_POM_FRAG_PARS,
-  WORLD_POM_FRAG_SETUP,
   applyObliqueClipToProjArray,
-  buildTerrainOrientMask,
   computeReflectedCameraPose,
   computeUnderwaterBlend,
-  patchThreePomShaderSource,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,

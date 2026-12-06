@@ -10,7 +10,7 @@ import {
   STUDIO_LIGHTING_PROFILE,
   addViewportLighting,
 } from '../../../../packages/render-core/src/viewportEnvironment';
-import { frameStructureShadows } from '../../../../packages/render-core/src/structureRender';
+import { frameStructureShadows } from '../../../../packages/render-core/src/structStage';
 
 // Studio light parity (sweep #13, #14): capture, structure sheets, the dev
 // viewer and landing all light through one rig and one profile owner.

@@ -47,13 +47,6 @@ interface WorldAtmoTuning {
   readonly aerialFarMeters: number;
   readonly aerialRayleighGain: number;
   readonly aerialMieGain: number;
-  readonly gtaoRadius: number;
-  readonly gtaoDistanceExponent: number;
-  readonly gtaoThickness: number;
-  readonly gtaoScale: number;
-  readonly gtaoSamples: number;
-  readonly gtaoDistanceFalloff: number;
-  readonly gtaoBlendIntensity: number;
   readonly bloomStrength: number;
   readonly bloomRadius: number;
   readonly bloomThreshold: number;
@@ -74,7 +67,7 @@ interface WorldAtmoTuning {
 
 /**
  * Single cross-engine tuning authority for sky dome, multi-layered cumulus clouds,
- * Rayleigh/Mie aerial perspective, CSM sunlight + cool GI bounce, GTAO, bloom,
+ * Rayleigh/Mie aerial perspective, CSM sunlight + cool GI bounce, bloom,
  * and ACES filmic grading across Three.js, Unity, and Godot runtime SDKs.
  */
 export const WORLD_ATMO_TUNING: WorldAtmoTuning = deepFreeze({
@@ -124,13 +117,6 @@ export const WORLD_ATMO_TUNING: WorldAtmoTuning = deepFreeze({
   aerialFarMeters: 860,
   aerialRayleighGain: 0.88,
   aerialMieGain: 0.28,
-  gtaoRadius: 1.35,
-  gtaoDistanceExponent: 1.6,
-  gtaoThickness: 2.2,
-  gtaoScale: 1.05,
-  gtaoSamples: 8,
-  gtaoDistanceFalloff: 0.9,
-  gtaoBlendIntensity: 0.85,
   bloomStrength: 0.14,
   bloomRadius: 0.38,
   bloomThreshold: 1.25,

@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { registerSharedTextures } from '../../../library/sdk/three/v185/assets';
+import { isThreeTexture } from './threeGuards';
+
+type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
+  ready?: Promise<void>;
+  useWorkers?: (count: number) => void;
+};
+
+const meshoptDecoder =
+  (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderType }).MeshoptDecoder ?? null;
+
+interface NodeRestTransform {
+  readonly object: THREE.Object3D;
+  readonly position: THREE.Vector3;
+  readonly quaternion: THREE.Quaternion;
+  readonly scale: THREE.Vector3;
+}
+
+class NodeStubTextureLoader extends THREE.TextureLoader {
+  override load(
+    _url: string,
+    onLoad?: (texture: THREE.Texture<HTMLImageElement>) => void,
+  ): THREE.Texture<HTMLImageElement> {
+    const tex = new THREE.Texture<HTMLImageElement>();
+    onLoad?.(tex);
+    return tex;
+  }
+}
+
+/** Creates a canonical Ashfox GLTFLoader with Meshopt decoder and shared-texture tracking. */
+const createAshfoxGltfLoader = (): GLTFLoader => {
+  const needsNodeImageStub =
+    typeof Image === 'undefined' && typeof createImageBitmap === 'undefined';
+  const manager = needsNodeImageStub ? new THREE.LoadingManager() : undefined;
+  if (manager) {
+    manager.addHandler(/^(blob:|data:|.*\.png)/i, new NodeStubTextureLoader(manager));
+  }
+  const loader = new GLTFLoader(manager);
+  if (meshoptDecoder) loader.setMeshoptDecoder(meshoptDecoder);
+  return registerSharedTextures(loader);
+};
+
+/** Decodes a base64 `.glb` payload into raw bytes in either browser or Node runtimes. */
+export const decodeBase64Glb = (base64: string): Uint8Array => {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+};
+
+/** Parses raw `.glb` bytes through `GLTFLoader` + `MeshoptDecoder`. */
+export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
+  const g = globalThis as { self?: typeof globalThis };
+  if (!g.self) g.self = globalThis;
+  await meshoptDecoder?.ready;
+  const exact = new Uint8Array(bytes.byteLength);
+  exact.set(bytes);
+  return createAshfoxGltfLoader().parseAsync(exact.buffer, '');
+};
+
+/** Snapshots rest transforms for every non-overlay node under `root`. */
+export const captureNodeRests = (root: THREE.Object3D): NodeRestTransform[] => {
+  const list: NodeRestTransform[] = [];
+  root.traverse((obj) => {
+    if (obj.userData?.overlay) return;
+    list.push({
+      object: obj,
+      position: obj.position.clone(),
+      quaternion: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+    });
+  });
+  return list;
+};
+
+/** Restores captured rest transforms prior to evaluating an AnimationMixer frame. */
+export const restoreNodeRests = (rests: readonly NodeRestTransform[]): void => {
+  for (const entry of rests) {
+    entry.object.position.copy(entry.position);
+    entry.object.quaternion.copy(entry.quaternion);
+    entry.object.scale.copy(entry.scale);
+  }
+};
+
+const TEXTURE_KEYS = [
+  'map',
+  'roughnessMap',
+  'metalnessMap',
+  'normalMap',
+  'aoMap',
+  'emissiveMap',
+] as const;
+
+/** Disposes geometries, materials, and texture slots across a parsed GLB scene graph. */
+export const disposeGlbTree = (root: THREE.Object3D): void => {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : [];
+    for (const mat of mats) {
+      for (const key of TEXTURE_KEYS) {
+        const tex = Reflect.get(mat, key);
+        if (isThreeTexture(tex)) tex.dispose();
+      }
+      mat.dispose();
+    }
+  });
+};

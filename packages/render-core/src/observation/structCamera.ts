@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 import { compareText } from '@ashfox/internal-contracts';
 import { frameBoxAtAngles } from '../cameraPresets';
-import type { StructureObservationPayload } from '../structureRender';
+import type { StructureObservationPayload } from '../glbStruct';
 import type { ViewOptions } from './contract';
 
 export interface InteriorCameraSpec {

@@ -1512,14 +1512,6 @@ namespace Ashfox.Runtime
 
         private static void RestartVfxClip(GameObject instance, bool loop)
         {
-            var legacy = instance.GetComponentInChildren<Animation>(true);
-            if (legacy != null)
-            {
-                legacy.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
-                foreach (AnimationState state in legacy) state.wrapMode = legacy.wrapMode;
-                legacy.Rewind(); legacy.Play(); legacy.Sample();
-                return;
-            }
             var animator = instance.GetComponentInChildren<Animator>(true);
             if (animator != null) { animator.Rebind(); animator.Update(0f); }
         }

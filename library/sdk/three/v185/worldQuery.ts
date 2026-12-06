@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readAshfoxLodMeta, readLodDistances } from './helpers';
+import { readAshfoxLodMeta, readLodDistances, resolveAshfoxLodTier } from './helpers';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from './tuning';
 import { isWorldWaterMesh } from './worldFlora';
 import type {
@@ -107,28 +107,11 @@ export function bindHorizonTiles(
   };
 }
 
-function resolveChunkLodTier(obj: THREE.Object3D): number | null {
-  const ud = obj.userData as { ashfoxTier?: unknown; ashfoxLod?: unknown } | undefined;
-  if (ud?.ashfoxTier === 0 || ud?.ashfoxTier === 1 || ud?.ashfoxTier === 2) return ud.ashfoxTier;
-  const raw = ud?.ashfoxLod;
-  if (raw === 0 || raw === 1 || raw === 2) return raw;
-  if (typeof raw === 'string') {
-    const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
-    if (sm) return Number(sm[1]);
-  }
-  if (raw && typeof raw === 'object') {
-    const t = (raw as { tier?: unknown }).tier;
-    if (t === 0 || t === 1 || t === 2) return t;
-  }
-  const m = /^c_.*_LOD([0-2])$/i.exec(obj.name);
-  return m ? Number(m[1]) : null;
-}
-
 export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
   const seenTiers = new Set<number>();
   root.traverse((obj) => {
-    const tier = resolveChunkLodTier(obj);
+    const tier = resolveAshfoxLodTier(obj);
     if (tier === null || !obj.parent || seenTiers.has(tier)) return;
     const hasExplicit = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod !== undefined;
     if (hasExplicit && obj.parent !== root && obj.parent.parent !== root) return;

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../bounds';
-import { computePlayableWorldBounds, type WorldMetaView } from '../worldLoadHelp';
+import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/bounds';
+import {
+  computePlayableWorldBounds,
+  type WorldMetaView,
+} from '../../../../library/sdk/three/v185/helpers';
 import type { DevInspectRef, OrbitState, ViewerContext } from './contract';
 import { renderInspectSelection } from './dom';
 

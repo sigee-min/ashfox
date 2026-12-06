@@ -44,6 +44,7 @@ const THREE_MODULE_ORDER: readonly string[] = [
   'worldAtmo.ts',
   'worldPost.ts',
   'worldFlora.ts',
+  'worldWaterMount.ts',
   'worldQuery.ts',
   'worldSubQuery.ts',
   'worldStream.ts',

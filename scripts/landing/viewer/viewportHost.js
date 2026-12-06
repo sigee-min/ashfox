@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { isSoftwareWebGl } from '../../../packages/render-core/src/webglSoftware.ts';
 import { configureStudioRenderer } from './ibl.js';
 
 let sharedRenderer = null;
-let softwareWebGl = false;
 let defaultToneMapping = THREE.NeutralToneMapping;
 let defaultToneMappingExposure = 0.9;
 let rafId = 0;
@@ -24,7 +22,6 @@ const ensureSharedRenderer = (createRenderer) => {
   configureStudioRenderer(sharedRenderer);
   defaultToneMapping = sharedRenderer.toneMapping;
   defaultToneMappingExposure = sharedRenderer.toneMappingExposure;
-  softwareWebGl = isSoftwareWebGl(sharedRenderer);
   sharedRenderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     for (const entry of entries) entry.onContextLost?.();
@@ -164,10 +161,7 @@ const pickActiveEntry = (now) => {
   const pool = interactive.length > 0 ? interactive : ready;
   for (let i = 0; i < pool.length; i += 1) {
     const candidate = pool[(rrCursor + i) % pool.length];
-    const minInterval = softwareWebGl
-      ? Math.max(candidate.minIntervalMs, SOFTWARE_MIN_INTERVAL_MS)
-      : candidate.minIntervalMs;
-    if (now - candidate.lastTickMs >= minInterval) {
+    if (now - candidate.lastTickMs >= candidate.minIntervalMs) {
       rrCursor = (rrCursor + i + 1) % pool.length;
       return candidate;
     }
@@ -225,8 +219,7 @@ export const getActiveWebGlContextCount = () => (sharedRenderer ? 1 : 0);
  */
 export const createViewportHost = (host, options = {}) => {
   const renderer = ensureSharedRenderer(options.createRenderer);
-  const resolveDefaultDpr = (maxDpr) =>
-    softwareWebGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr || 2);
+  const resolveDefaultDpr = (maxDpr) => Math.min(window.devicePixelRatio || 1, maxDpr || 2);
   let customDpr = options.pixelRatio ?? resolveDefaultDpr(options.maxPixelRatio);
 
   const entry = {
@@ -282,10 +275,9 @@ export const createViewportHost = (host, options = {}) => {
     get canvas() {
       return leasedEntry === entry ? renderer.domElement : entry.fallbackCanvas;
     },
-    isSoftware: softwareWebGl,
     getSize: () => ({ w: entry.width, h: entry.height }),
     setPixelRatio: (dpr) => {
-      customDpr = softwareWebGl ? 1 : dpr;
+      customDpr = dpr;
       syncEntrySize(entry, entry.width, entry.height);
     },
     setShadowEnabled: (enabled) => {

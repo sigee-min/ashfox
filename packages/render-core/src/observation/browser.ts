@@ -1,9 +1,10 @@
-import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
+import type { ProjectDocument } from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
 import { loadModelGlbScene } from '../glbModel';
-import type { StructureObservationPayload } from '../structureRender';
+import type { StructureObservationPayload } from '../glbStruct';
+import type { VfxObservationPayload } from '../glbVfx';
 import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
 import type { ViewOptions } from './contract';
 import {
@@ -19,7 +20,7 @@ import { captureModelFlipbook, captureVfxMedia } from './vfxSheet';
 interface Payload {
   readonly document?: ProjectDocument;
   readonly structure?: StructureObservationPayload;
-  readonly vfx?: CompiledVfx;
+  readonly vfx?: VfxObservationPayload;
   readonly world?: WorldObservationPayload;
   readonly png?: string;
   readonly wave?: readonly number[];

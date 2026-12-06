@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { vfxFlipbookFrameTime, type CompiledVfx, type ProjectDocument } from '@ashfox/engine-core';
+import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime, STILL_FRAME_PLAN } from '../capture/replayTiming';
 import { loadModelGlbScene, type GlbModelHandle } from '../glbModel';
-import { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from '../vfxRender';
+import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { ViewOptions } from './contract';
 import {
   base64Bytes,
@@ -15,8 +15,8 @@ import {
 } from './modelRender';
 
 const sampleVfxBounds = (
-  vfx: CompiledVfx,
-  state: VfxSceneState,
+  vfx: VfxObservationPayload,
+  state: VfxGlbHandle,
   time: number,
   replay: boolean,
 ): THREE.Box3 => {
@@ -25,7 +25,7 @@ const sampleVfxBounds = (
   const count = replay ? 16 : 1;
   for (let i = 0; i < count; i += 1) {
     const t = replay ? (vfx.durationSeconds * i) / Math.max(1, count - 1) : time;
-    evaluateVfxThreeGroup(state, t);
+    state.poseAt(t);
     state.root.updateMatrixWorld(true);
     sample.setFromObject(state.root);
     if (!sample.isEmpty()) bounds.union(sample);
@@ -78,7 +78,10 @@ const setupVfxCamera = (
   }
 };
 
-const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; data: string } => {
+const captureVfxFlipbook = async (
+  vfx: VfxObservationPayload,
+  v: ViewOptions,
+): Promise<{ mime: string; data: string }> => {
   const cols = Math.max(1, vfx.flipbookManifest.columns);
   const rows = Math.max(1, vfx.flipbookManifest.rows);
   const tileW = Math.max(16, Math.floor(v.width / cols));
@@ -97,14 +100,14 @@ const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; d
     environment: v.environment === 'studio' ? 'night' : v.environment,
     forward: 'north',
   });
-  const state = createVfxThreeGroup(vfx);
+  const state = await loadVfxGlbScene(vfx.glb);
   try {
     surface.scene.add(state.root);
     const bounds = sampleVfxBounds(vfx, state, v.time, true);
     setupVfxCamera(surface, bounds, v);
     const total = vfx.flipbookManifest.frameCount;
     for (let i = 0; i < total; i += 1) {
-      evaluateVfxThreeGroup(state, vfxFlipbookFrameTime(vfx.flipbookManifest, i));
+      state.poseAt(vfxFlipbookFrameTime(vfx.flipbookManifest, i));
       surface.renderer.render(surface.scene, surface.camera);
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -121,8 +124,8 @@ const captureVfxFlipbook = (vfx: CompiledVfx, v: ViewOptions): { mime: string; d
 const MAX_VFX_REPLAY_FRAMES = 60;
 
 const encodeVfxGifFrames = (
-  vfx: CompiledVfx,
-  state: VfxSceneState,
+  vfx: VfxObservationPayload,
+  state: VfxGlbHandle,
   surface: ReturnType<typeof createCaptureSurface>,
   output: ReturnType<typeof createCanvas2d>,
   v: ViewOptions,
@@ -131,7 +134,7 @@ const encodeVfxGifFrames = (
   const plan = planReplayFrames(v.duration ?? vfx.durationSeconds, v.fps, MAX_VFX_REPLAY_FRAMES);
   const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   for (let i = 0; i < plan.frames; i += 1) {
-    evaluateVfxThreeGroup(state, replayClipTime(vfx, plan, i));
+    state.poseAt(replayClipTime(vfx, plan, i));
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
@@ -140,11 +143,11 @@ const encodeVfxGifFrames = (
   return { mime: 'image/gif', data: base64Bytes(recorder.finish()) };
 };
 
-export const captureVfxMedia = (
-  vfx: CompiledVfx,
+export const captureVfxMedia = async (
+  vfx: VfxObservationPayload,
   v: ViewOptions,
   replay: boolean,
-): { mime: string; data: string } => {
+): Promise<{ mime: string; data: string }> => {
   if (!replay && v.sheet === 'flipbook') return captureVfxFlipbook(vfx, v);
   const surface = createCaptureSurface({
     width: v.width,
@@ -153,7 +156,7 @@ export const captureVfxMedia = (
     environment: v.environment === 'studio' ? 'night' : v.environment,
     forward: 'north',
   });
-  const state = createVfxThreeGroup(vfx);
+  const state = await loadVfxGlbScene(vfx.glb);
   const output = createCanvas2d(v.width, v.height);
   try {
     surface.scene.add(state.root);
@@ -161,7 +164,7 @@ export const captureVfxMedia = (
     setupVfxCamera(surface, bounds, v);
     const bg = v.background === 'environment' ? 'dark' : v.background;
     if (!replay) {
-      evaluateVfxThreeGroup(state, v.time);
+      state.poseAt(v.time);
       surface.renderer.render(surface.scene, surface.camera);
       fillBackground(output.context, v.width, v.height, bg);
       output.context.drawImage(surface.renderCanvas, 0, 0);

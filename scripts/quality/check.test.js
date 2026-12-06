@@ -207,7 +207,6 @@ for (const owner of [
   'packages/engine-core/src/export/targets/gltf/mesh/primitive.ts',
   'packages/engine-core/src/textures/colorSpace.ts',
   'packages/engine-core/src/textures/vertexColor.ts',
-  'packages/render-core/src/vertexColor.ts',
 ]) {
   assert.equal(vertexColorRules(owner, vertexColorViolations.join('')), 0, owner);
 }

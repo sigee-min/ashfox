@@ -7,27 +7,69 @@ import {
   type TextureAsset,
 } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
-import { buildStandardMaterial, compileRenderModelGlb } from '@ashfox/render-core';
+import { compileRenderModelGlb, loadModelGlbScene } from '@ashfox/render-core';
+import {
+  isThreeMesh,
+  isThreeStandardMaterial,
+} from '../../../../packages/render-core/src/threeGuards';
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 
-const makeTexture = (overrides: Partial<TextureAsset>): TextureAsset => ({
-  id: 'tex:test',
-  name: 'test',
-  width: 64,
-  height: 64,
-  source: {
-    bucket: 'inline',
-    key: 'test.png',
-    contentType: 'image/png',
-    contentHash: 'sha256:test',
-  },
-  visible: true,
-  sampling: 'nearest',
-  colorSpace: 'srgb',
-  renderMode: 'default',
-  renderSides: 'auto',
-  ...overrides,
-});
+const buildMaterialFixtureDoc = (
+  overrides: Partial<TextureAsset>,
+  asPlane = false,
+): ProjectDocument => {
+  const base = structuredClone(exportProject().document);
+  const textures: Record<string, TextureAsset> = {};
+  for (const [texId, prev] of Object.entries(base.textures)) {
+    textures[texId] = {
+      ...prev,
+      source: {
+        bucket: 'inline',
+        key: `${texId}.png`,
+        contentType: 'image/png',
+        contentHash: `sha256:${texId}`,
+      },
+      ...overrides,
+    };
+  }
+  if (asPlane) {
+    const nodes = { ...base.scene.nodes };
+    for (const [id, node] of Object.entries(nodes)) {
+      if (node.kind === 'cube') {
+        nodes[id] = {
+          id: node.id,
+          kind: 'plane',
+          name: node.name,
+          parentId: node.parentId,
+          coverageId: 'cutout',
+          size: [4, 4],
+          transform: node.transform,
+          visible: node.visible,
+          sidedness: 'double',
+          faces: { front: node.faces.north, back: node.faces.south },
+        };
+      }
+    }
+    return { ...base, scene: { ...base.scene, nodes }, textures };
+  }
+  return { ...base, textures };
+};
+
+const firstMaterial = async (
+  overrides: Partial<TextureAsset>,
+  asPlane = false,
+): Promise<THREE.Material> => {
+  const handle = await loadModelGlbScene(buildMaterialFixtureDoc(overrides, asPlane));
+  let found: THREE.Material | null = null;
+  handle.gltfRoot.traverse((obj) => {
+    if (!found && isThreeMesh(obj)) {
+      found = Array.isArray(obj.material) ? obj.material[0]! : obj.material;
+    }
+  });
+  handle.dispose();
+  assert.ok(found, 'loaded GLB carries a mesh material');
+  return found;
+};
 
 const baseDetails = [
   {
@@ -41,11 +83,11 @@ const baseDetails = [
   },
 ] as const;
 
-// 1. Binary cutout atlas (backgroundAlpha === 0, !additive, !softAlpha) must match glTF MASK.
-for (const alphaMode of [undefined, 'binary'] as const) {
-  const mat = buildStandardMaterial(
-    {
-      texture: makeTexture({
+const runChecks = async () => {
+  // 1. Cutout plane texture must match glTF MASK (alphaTest = 0.5, depthWrite = true).
+  for (const alphaMode of [undefined, 'binary'] as const) {
+    const mat = await firstMaterial(
+      {
         renderSides: 'double',
         raster: {
           background: '#000000',
@@ -53,97 +95,72 @@ for (const alphaMode of [undefined, 'binary'] as const) {
           ...(alphaMode ? { alphaMode } : {}),
           canvasDetails: baseDetails,
         },
-      }),
-      map: null,
-      mrMap: null,
-    },
-    0,
-  );
-  assert.ok(mat instanceof THREE.MeshStandardMaterial);
-  assert.equal(mat.alphaTest, 0.5);
-  assert.equal(mat.transparent, false);
-  assert.equal(mat.depthWrite, true);
-  assert.equal(mat.side, THREE.DoubleSide);
-  mat.dispose();
-}
+      },
+      true,
+    );
+    assert.ok(isThreeStandardMaterial(mat));
+    assert.equal(mat.alphaTest, 0.5);
+    assert.equal(mat.transparent, false);
+    assert.equal(mat.depthWrite, true);
+  }
 
-// 2. Soft-alpha atlas must preserve transparent blending with depthWrite disabled.
-{
-  const mat = buildStandardMaterial(
-    {
-      texture: makeTexture({
-        raster: {
-          background: '#000000',
-          backgroundAlpha: 0,
-          alphaMode: 'soft',
-          canvasDetails: baseDetails,
-        },
-      }),
-      map: null,
-      mrMap: null,
-    },
-    0,
-  );
-  assert.ok(mat instanceof THREE.MeshStandardMaterial);
-  assert.equal(mat.transparent, true);
-  assert.equal(mat.depthWrite, false);
-  assert.equal(mat.alphaTest, 0);
-  mat.dispose();
-}
+  // 2. Soft-alpha / blend metadata material must preserve transparent blending with depthWrite disabled.
+  {
+    const mat = await firstMaterial({
+      metadata: { ashfoxBlendMode: 'blend' },
+      raster: {
+        background: '#000000',
+        backgroundAlpha: 0,
+        alphaMode: 'soft',
+        canvasDetails: baseDetails,
+      },
+    });
+    assert.ok(isThreeStandardMaterial(mat));
+    assert.equal(mat.transparent, true);
+    assert.equal(mat.depthWrite, false);
+    assert.equal(mat.alphaTest, 0);
+  }
 
-// 3. Additive atlas (renderMode or metadata) must use additive unlit blending with depthWrite disabled.
-for (const overrides of [
-  { renderMode: 'additive' as const },
-  { metadata: { ashfoxBlendMode: 'additive' } },
-]) {
-  const mat = buildStandardMaterial(
-    {
-      texture: makeTexture({
-        ...overrides,
-        raster: {
-          background: '#000000',
-          backgroundAlpha: 0,
-          canvasDetails: baseDetails,
-        },
-      }),
-      map: null,
-      mrMap: null,
-    },
-    0,
-  );
-  assert.ok(mat instanceof THREE.MeshBasicMaterial);
-  assert.equal(mat.transparent, true);
-  assert.equal(mat.depthWrite, false);
-  assert.equal(mat.blending, THREE.AdditiveBlending);
-  mat.dispose();
-}
+  // 3. Additive metadata must use additive unlit blending with depthWrite disabled.
+  for (const overrides of [
+    { metadata: { ashfoxBlendMode: 'additive' } },
+    { metadata: { ashfoxBlendMode: 'premul' } },
+  ]) {
+    const mat = await firstMaterial({
+      ...overrides,
+      raster: {
+        background: '#000000',
+        backgroundAlpha: 0,
+        canvasDetails: baseDetails,
+      },
+    });
+    assert.equal(mat.transparent, true);
+    assert.equal(mat.depthWrite, false);
+    if (overrides.metadata.ashfoxBlendMode === 'additive') {
+      assert.equal(mat.blending, THREE.AdditiveBlending);
+      assert.equal(mat.toneMapped, false);
+    }
+  }
 
-// 4. Opaque atlas remains opaque with depthWrite enabled and zero alphaTest.
-{
-  const mat = buildStandardMaterial(
-    {
-      texture: makeTexture({
-        raster: {
-          background: '#222222',
-          backgroundAlpha: 255,
-          canvasDetails: baseDetails,
-        },
-      }),
-      map: null,
-      mrMap: null,
-    },
-    0,
-  );
-  assert.ok(mat instanceof THREE.MeshStandardMaterial);
-  assert.equal(mat.transparent, false);
-  assert.equal(mat.depthWrite, true);
-  assert.equal(mat.alphaTest, 0);
-  mat.dispose();
-}
+  // 4. Opaque atlas remains opaque with depthWrite enabled, zero alphaTest, and doubleSided option.
+  {
+    const mat = await firstMaterial({
+      renderSides: 'double',
+      raster: {
+        background: '#222222',
+        backgroundAlpha: 255,
+        canvasDetails: baseDetails,
+      },
+    });
+    assert.ok(isThreeStandardMaterial(mat));
+    assert.equal(mat.transparent, false);
+    assert.equal(mat.depthWrite, true);
+    assert.equal(mat.alphaTest, 0);
+    assert.equal(mat.side, THREE.DoubleSide);
+  }
 
-// 5. Binary model PBR rasters survive JSON transport (compact base64 & bare Uint8Array JSON)
-//    and compile into canonical GLB metallicRoughnessTexture and normalTexture images.
-{
+  // 5. Binary model PBR rasters survive JSON transport (compact base64 & bare Uint8Array JSON)
+  //    and compile into canonical GLB metallicRoughnessTexture and normalTexture images.
   const mrBytes = new Uint8Array([
     255, 180, 12, 255, 220, 160, 0, 255, 200, 140, 24, 255, 240, 190, 8, 255,
   ]);
@@ -168,42 +185,38 @@ for (const overrides of [
       },
     },
   } as unknown as ProjectDocument;
-  const runChecks = async () => {
-    for (const wireDoc of [
-      JSON.parse(encodeTransportJson(doc)) as ProjectDocument,
-      JSON.parse(JSON.stringify(doc)) as ProjectDocument,
-    ]) {
-      const glbBytes = await compileRenderModelGlb(wireDoc);
-      const parsed = parseGlbContainer<{
-        materials?: Array<{
-          pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
-          normalTexture?: { index: number };
-        }>;
-        textures?: Array<{ source?: number }>;
-        images?: Array<{ bufferView?: number }>;
-        bufferViews?: Array<{ byteOffset?: number; byteLength: number }>;
-      }>(glbBytes);
-      assert.ok(parsed);
-      const mat = parsed.gltf.materials?.[0];
-      assert.ok(mat?.pbrMetallicRoughness?.metallicRoughnessTexture);
-      assert.ok(mat?.normalTexture);
-      const readTexBytes = (texIndex: number): Uint8Array => {
-        const imgIdx = parsed.gltf.textures![texIndex]!.source!;
-        const bv = parsed.gltf.bufferViews![parsed.gltf.images![imgIdx]!.bufferView!]!;
-        const off = bv.byteOffset ?? 0;
-        return parsed.binChunk.subarray(off, off + bv.byteLength);
-      };
-      const decodedMr = decodePngBytesRgba(
-        readTexBytes(mat.pbrMetallicRoughness.metallicRoughnessTexture.index),
-      );
-      const decodedNormal = decodePngBytesRgba(readTexBytes(mat.normalTexture.index));
-      assert.ok(decodedMr && decodedNormal);
-      assert.deepEqual(Array.from(decodedMr.rgba), Array.from(mrBytes));
-      assert.deepEqual(Array.from(decodedNormal.rgba), Array.from(normalBytes));
-    }
-  };
-  void (async () => {
-    await runChecks();
-    console.log('render-core binary cutout depthWrite tests ok');
-  })();
-}
+  for (const wireDoc of [
+    JSON.parse(encodeTransportJson(doc)) as ProjectDocument,
+    JSON.parse(JSON.stringify(doc)) as ProjectDocument,
+  ]) {
+    const glbBytes = await compileRenderModelGlb(wireDoc);
+    const parsed = parseGlbContainer<{
+      materials?: Array<{
+        pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
+        normalTexture?: { index: number };
+      }>;
+      textures?: Array<{ source?: number }>;
+      images?: Array<{ bufferView?: number }>;
+      bufferViews?: Array<{ byteOffset?: number; byteLength: number }>;
+    }>(glbBytes);
+    assert.ok(parsed);
+    const mat = parsed.gltf.materials?.[0];
+    assert.ok(mat?.pbrMetallicRoughness?.metallicRoughnessTexture);
+    assert.ok(mat?.normalTexture);
+    const readTexBytes = (texIndex: number): Uint8Array => {
+      const imgIdx = parsed.gltf.textures![texIndex]!.source!;
+      const bv = parsed.gltf.bufferViews![parsed.gltf.images![imgIdx]!.bufferView!]!;
+      const off = bv.byteOffset ?? 0;
+      return parsed.binChunk.subarray(off, off + bv.byteLength);
+    };
+    const decodedMr = decodePngBytesRgba(
+      readTexBytes(mat.pbrMetallicRoughness.metallicRoughnessTexture.index),
+    );
+    const decodedNormal = decodePngBytesRgba(readTexBytes(mat.normalTexture.index));
+    assert.ok(decodedMr && decodedNormal);
+    assert.deepEqual(Array.from(decodedMr.rgba), Array.from(mrBytes));
+    assert.deepEqual(Array.from(decodedNormal.rgba), Array.from(normalBytes));
+  }
+  console.log('render-core binary cutout depthWrite tests ok');
+};
+void runChecks();

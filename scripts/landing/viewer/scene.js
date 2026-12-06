@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../../../packages/render-core/src/bounds.ts';
+import { computeRenderedSceneBounds } from '../../../library/sdk/three/v185/bounds.ts';
+import { computePlayableWorldBounds } from '../../../library/sdk/three/v185/helpers.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
+import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import {
   STUDIO_LIGHTING_PROFILE,
   addViewportLighting,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
-import { computePlayableWorldBounds } from '../../../packages/render-core/src/worldLoadHelp.ts';
-import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
+
+export { disposeObjectResources };
 
 const BACKDROP_CONFIG = Object.freeze({
   obsidian: {
@@ -28,31 +31,6 @@ const BACKDROP_CONFIG = Object.freeze({
     gridSub: 0xc2cbd8,
   },
 });
-
-export const disposeObjectResources = (root) => {
-  if (!root) return;
-  const textureKeys = [
-    'map',
-    'normalMap',
-    'roughnessMap',
-    'metalnessMap',
-    'emissiveMap',
-    'aoMap',
-    'alphaMap',
-    'bumpMap',
-    'specularMap',
-  ];
-  root.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-    for (const mat of mats) {
-      for (const key of textureKeys) {
-        if (mat[key]?.dispose) mat[key].dispose();
-      }
-      mat.dispose?.();
-    }
-  });
-};
 
 const createRadialContactTexture = () => {
   const canvas = document.createElement('canvas');
@@ -84,8 +62,8 @@ export const createStudioStage = (scene, renderer, host) => {
   key.shadow.normalBias = 0.02;
 
   scene.add(key.target, fill.target, rim.target);
-  const atmosphere = createWorldAtmosphere(scene, renderer, { fastSoftware: true });
-  const post = createWorldPost(renderer, scene, { fastSoftware: true });
+  const atmosphere = createAshfoxWorldAtmosphere(scene, renderer);
+  const post = createAshfoxWorldPost(renderer, scene);
   const setStudioLights = (on) => {
     hemi.visible = on;
     key.visible = on;

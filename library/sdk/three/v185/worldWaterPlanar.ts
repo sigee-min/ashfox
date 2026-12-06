@@ -15,16 +15,15 @@ import {
   computeUnderwaterBlend,
   createEmptyElevationGrid,
   quatMaxDelta,
-  rasterizeWaterTri,
   resolveCameraWaterSample,
   type AshfoxWaterElevationGrid,
   type AshfoxWaterHeightBins,
 } from './worldWaterMath';
 
-export type { AshfoxWaterCameraSample, AshfoxWaterElevationGrid, AshfoxWaterHeightBins } from './worldWaterMath';
+export type { AshfoxWaterHeightBins } from './worldWaterMath';
 export { resolveCameraWaterSample } from './worldWaterMath';
 
-export interface AshfoxWaterMeshEntry {
+interface AshfoxWaterMeshEntry {
   readonly mesh: THREE.Mesh;
   readonly bounds: THREE.Box3;
 }
@@ -57,7 +56,7 @@ const REFL_POS_EPS_SQ = 0.02 * 0.02;
 const REFL_QUAT_EPS = 1e-4;
 const REFL_MAX_SKIP_FRAMES = 2;
 
-export function isAshfoxObjectVisible(obj: THREE.Object3D): boolean {
+function isAshfoxObjectVisible(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
     if (!cur.visible) return false;
   }
@@ -83,6 +82,25 @@ function isLod12WaterMesh(obj: THREE.Object3D): boolean {
   return false;
 }
 
+function stampWaterBoundsToGrid(
+  grid: AshfoxWaterElevationGrid,
+  bounds: THREE.Box3,
+): void {
+  const y = bounds.max.y;
+  const x0 = Math.max(0, Math.floor((bounds.min.x - grid.minX) / grid.cellSize));
+  const x1 = Math.min(grid.cols - 1, Math.floor((bounds.max.x - grid.minX) / grid.cellSize));
+  const z0 = Math.max(0, Math.floor((bounds.min.z - grid.minZ) / grid.cellSize));
+  const z1 = Math.min(grid.rows - 1, Math.floor((bounds.max.z - grid.minZ) / grid.cellSize));
+  for (let cz = z0; cz <= z1; cz += 1) {
+    const rowOff = cz * grid.cols;
+    for (let cx = x0; cx <= x1; cx += 1) {
+      const idx = rowOff + cx;
+      grid.wetMask[idx] = 1;
+      if (y > grid.maxWaterY[idx]!) grid.maxWaterY[idx] = y;
+    }
+  }
+}
+
 export function buildWaterElevationGrid(
   meshes: Iterable<THREE.Mesh>,
   heightBins?: AshfoxWaterHeightBins | null,
@@ -91,7 +109,7 @@ export function buildWaterElevationGrid(
   readonly grid: AshfoxWaterElevationGrid;
 } {
   const entries: AshfoxWaterMeshEntry[] = [];
-  const lod0Meshes: THREE.Mesh[] = [];
+  const lod0Bounds: THREE.Box3[] = [];
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
@@ -101,7 +119,7 @@ export function buildWaterElevationGrid(
     const bounds = new THREE.Box3().setFromObject(mesh);
     entries.push({ mesh, bounds });
     if (isLod12WaterMesh(mesh) || bounds.isEmpty()) continue;
-    lod0Meshes.push(mesh);
+    lod0Bounds.push(bounds);
     if (
       bounds.max.x - bounds.min.x <= WATER_GRID_MAX_DIM * WATER_GRID_CELL_M &&
       bounds.max.z - bounds.min.z <= WATER_GRID_MAX_DIM * WATER_GRID_CELL_M
@@ -120,45 +138,17 @@ export function buildWaterElevationGrid(
     maxX = WATER_SKIRT_SPAN_M * 0.5;
     maxZ = WATER_SKIRT_SPAN_M * 0.5;
   }
-  const grid = createEmptyElevationGrid(minX, minZ, maxX, maxZ);
   let skirtY = -Infinity;
-  const v0 = new THREE.Vector3();
-  const v1 = new THREE.Vector3();
-  const v2 = new THREE.Vector3();
-  const e1 = new THREE.Vector3();
-  const e2 = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  for (const mesh of lod0Meshes) {
-    const pos = mesh.geometry?.getAttribute('position');
-    if (!pos) continue;
-    const mw = mesh.matrixWorld;
-    const idx = mesh.geometry.index;
-    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-    for (let t = 0; t < triCount; t += 1) {
-      const i0 = idx ? idx.getX(t * 3) : t * 3;
-      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
-      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-      v0.fromBufferAttribute(pos, i0).applyMatrix4(mw);
-      v1.fromBufferAttribute(pos, i1).applyMatrix4(mw);
-      v2.fromBufferAttribute(pos, i2).applyMatrix4(mw);
-      e1.subVectors(v1, v0);
-      e2.subVectors(v2, v0);
-      n.crossVectors(e1, e2);
-      const len = n.length();
-      if (len < 1e-6 || Math.abs(n.y / len) < 0.75) continue;
-      const y = (v0.y + v1.y + v2.y) / 3;
-      const spanX = Math.max(v0.x, v1.x, v2.x) - Math.min(v0.x, v1.x, v2.x);
-      const spanZ = Math.max(v0.z, v1.z, v2.z) - Math.min(v0.z, v1.z, v2.z);
-      if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) {
-        if (y > skirtY) skirtY = y;
-      }
-      rasterizeWaterTri(grid, v0, v1, v2, y);
+  const grid = createEmptyElevationGrid(minX, minZ, maxX, maxZ);
+  for (const bounds of lod0Bounds) {
+    const spanX = bounds.max.x - bounds.min.x;
+    const spanZ = bounds.max.z - bounds.min.z;
+    if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) {
+      if (bounds.max.y > skirtY) skirtY = bounds.max.y;
     }
+    stampWaterBoundsToGrid(grid, bounds);
   }
-  return {
-    entries,
-    grid: skirtY > -Infinity ? { ...grid, skirtY } : grid,
-  };
+  return { entries, grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
 }
 
 interface ReflLodSetEntry {
@@ -323,11 +313,10 @@ export function createAshfoxPlanarWaterController(
     hasCachedRefl = false;
     rtW = w;
     rtH = h;
-    const type = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
     reflRT = new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      type,
+      type: THREE.HalfFloatType,
       depthBuffer: true,
       generateMipmaps: false,
     });

@@ -44,13 +44,6 @@ export interface AshfoxAtmoTuningSpec {
   readonly aerialFarMeters: number;
   readonly aerialRayleighGain: number;
   readonly aerialMieGain: number;
-  readonly gtaoRadius: number;
-  readonly gtaoDistanceExponent: number;
-  readonly gtaoThickness: number;
-  readonly gtaoScale: number;
-  readonly gtaoSamples: number;
-  readonly gtaoDistanceFalloff: number;
-  readonly gtaoBlendIntensity: number;
   readonly bloomStrength: number;
   readonly bloomRadius: number;
   readonly bloomThreshold: number;
@@ -173,13 +166,6 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   aerialFarMeters: 860,
   aerialRayleighGain: 0.88,
   aerialMieGain: 0.28,
-  gtaoRadius: 1.35,
-  gtaoDistanceExponent: 1.6,
-  gtaoThickness: 2.2,
-  gtaoScale: 1.05,
-  gtaoSamples: 8,
-  gtaoDistanceFalloff: 0.9,
-  gtaoBlendIntensity: 0.85,
   bloomStrength: 0.14,
   bloomRadius: 0.38,
   bloomThreshold: 1.25,
@@ -232,8 +218,8 @@ export const SDK_DEFAULT_WATER_TUNING: AshfoxWaterTuningSpec = {
   underwaterExtinction: [0.22, 0.065, 0.038],
   underwaterTint: [0.025, 0.19, 0.27],
   toksvigDistMeters: 38.0,
-  pomFadeStartM: 8.0,
-  pomFadeEndM: 16.0,
+  pomFadeStartM: 5.0,
+  pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
   reflMaxFarM: 220,
@@ -262,12 +248,5 @@ export const SDK_DEFAULT_GRADE_SPEC = {
   bloomStrength: SDK_DEFAULT_ATMO_TUNING.bloomStrength,
   bloomRadius: SDK_DEFAULT_ATMO_TUNING.bloomRadius,
   bloomThreshold: SDK_DEFAULT_ATMO_TUNING.bloomThreshold,
-  gtaoRadius: SDK_DEFAULT_ATMO_TUNING.gtaoRadius,
-  gtaoDistanceExponent: SDK_DEFAULT_ATMO_TUNING.gtaoDistanceExponent,
-  gtaoThickness: SDK_DEFAULT_ATMO_TUNING.gtaoThickness,
-  gtaoScale: SDK_DEFAULT_ATMO_TUNING.gtaoScale,
-  gtaoSamples: SDK_DEFAULT_ATMO_TUNING.gtaoSamples,
-  gtaoDistanceFalloff: SDK_DEFAULT_ATMO_TUNING.gtaoDistanceFalloff,
-  gtaoBlendIntensity: SDK_DEFAULT_ATMO_TUNING.gtaoBlendIntensity,
   acesExposure: SDK_DEFAULT_ATMO_TUNING.acesExposure,
 };

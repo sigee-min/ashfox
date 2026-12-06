@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
-  measureBaseGeometry,
-  measureNodesGeometry,
+  readAshfoxLodMeta,
+  readLodDistances,
   visitTierRoots,
-  type MeshGeomStats,
-} from './worldLoadHelp';
+} from '../../../library/sdk/three/v185/helpers';
+import { measureBaseGeometry, measureNodesGeometry, type MeshGeomStats } from './lodStats';
 
 export interface LodState {
   readonly lodMode: string;
@@ -73,8 +73,6 @@ interface LodInternalState {
 }
 
 const HYSTERESIS = 0.35;
-const CHUNK_TIER_DISTANCES: readonly number[] = [64, 128];
-const STRUCTURE_TIER_DISTANCES: readonly number[] = [42, 110];
 const INTERIOR_PROP_CULL_SQ = 24 * 24;
 const WORLD_VIEW_RADIUS_M = 152;
 const CHUNK_NAME_RE = /^c_(-?\d+_-?\d+)$/;
@@ -103,20 +101,14 @@ const configureGroupSet = (
     set.tierStats.set(label, measureNodesGeometry(nodes));
     for (const node of nodes) tierRoots.add(node);
   }
-  type LodExtras = {
-    sphere?: readonly [number, number, number, number];
-    boundingSphere?: readonly [number, number, number, number];
-    distances?: readonly number[];
-    hysteresis?: number;
-  };
-  const ud = parent.userData as { ashfoxLod?: LodExtras; ashfox?: { lod?: LodExtras } } | undefined;
-  const lod = ud?.ashfoxLod ?? ud?.ashfox?.lod;
-  set.distances =
-    lod?.distances && lod.distances.length >= 3
-      ? lod.distances.slice(1)
-      : set.isChunk
-        ? CHUNK_TIER_DISTANCES
-        : STRUCTURE_TIER_DISTANCES;
+  const lod = readAshfoxLodMeta(parent) as
+    | {
+        sphere?: readonly [number, number, number, number];
+        boundingSphere?: readonly [number, number, number, number];
+        hysteresis?: number;
+      }
+    | undefined;
+  set.distances = readLodDistances(parent).slice(1);
   const rawSphere = lod?.sphere ?? lod?.boundingSphere;
   if (Array.isArray(rawSphere)) {
     const [x, y, z, r] = rawSphere;
@@ -150,7 +142,7 @@ const collectLodGroupSets = (
       tierStats: new Map(),
       active: null,
       culled: false,
-      distances: CHUNK_TIER_DISTANCES,
+      distances: [],
     };
     const label = `LOD${tier}`;
     const list = set.tiers.get(label) ?? [];

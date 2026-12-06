@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { GLTFLoader, type GLTFLoaderPlugin, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { createActorInstance } from './actor';
 import { createInstancedGroup, createTemplateCache } from './assets';
@@ -24,28 +24,6 @@ import { createServices } from './vfx';
 import { createWorldLoader } from './world';
 import type { AshfoxWorldHandle } from './worldTypes';
 
-function ashfoxMsftLodPlugin(parser: GLTFParser): GLTFLoaderPlugin {
-  return {
-    name: 'MSFT_lod',
-    afterRoot: async (): Promise<void> => {
-      const defs =
-        (parser.json as { nodes?: { extensions?: { MSFT_lod?: { ids?: number[] } } }[] }).nodes ??
-        [];
-      for (let i = 0; i < defs.length; i += 1) {
-        const ids = defs[i]?.extensions?.MSFT_lod?.ids;
-        if (!ids?.length) continue;
-        const lod0 = (await parser.getDependency('node', i)) as THREE.Object3D;
-        const host = lod0?.parent;
-        if (!host) continue;
-        for (const id of ids) {
-          const tier = (await parser.getDependency('node', id)) as THREE.Object3D;
-          if (tier && !tier.parent) host.add(tier);
-        }
-      }
-    },
-  };
-}
-
 type MeshoptDecoderLike = { useWorkers?: (n: number) => void };
 const meshoptDecoder = (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderLike })
   .MeshoptDecoder;
@@ -60,7 +38,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   }
   const gltfLoader: AshfoxGltfLoaderLike = opts.loader ?? new GLTFLoader();
   if (meshoptDecoder) gltfLoader.setMeshoptDecoder?.(meshoptDecoder);
-  gltfLoader.register?.(ashfoxMsftLodPlugin);
   const fetchFn =
     opts.fetchFn ??
     (typeof fetch === 'function' &&

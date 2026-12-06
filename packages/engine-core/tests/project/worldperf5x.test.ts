@@ -16,9 +16,9 @@ import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/
 import { createAshfoxWorldPost } from '../../../../library/sdk/three/v185/worldPost';
 import { buildChunkLodGroup } from '../../../../library/sdk/three/v185/worldQuery';
 import { createAshfoxPlanarWaterController } from '../../../../library/sdk/three/v185/worldWaterPlanar';
+import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
-import { mountWorldWater } from '../../../render-core/src/worldWater';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -166,7 +166,7 @@ const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
   root.add(shell, leafCore, leafShingle, interior, explicitOff);
   scene.add(root);
   const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 500);
-  const atmo = createAshfoxWorldAtmosphere(scene, undefined, { isSoftwareRenderer: () => false });
+  const atmo = createAshfoxWorldAtmosphere(scene, undefined);
   atmo.attach(root, cam);
   atmo.setEnabled(true);
   assert.equal(shell.castShadow, true);

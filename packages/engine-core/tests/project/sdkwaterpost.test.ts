@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ASHFOX_REFL_DETAIL_LAYER, ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
-import { createWorldPost } from '../../../render-core/src/worldPost';
-import { mountWorldWater } from '../../../render-core/src/worldWater';
+import { createAshfoxWorldPost as createWorldPost } from '../../../../library/sdk/three/v185/worldPost';
+import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import {
   buildWaterElevationGrid,
@@ -11,16 +11,12 @@ import {
 } from '../../../../library/sdk/three/v185/worldWaterPlanar';
 import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
 import * as worldFloraMod from '../../../../library/sdk/three/v185/worldFlora';
-import {
-  ASHFOX_POM_ENABLE_UNIFORM,
-  buildTerrainOrientMask,
-} from '../../../../library/sdk/three/v185/worldWaterMath';
+import { ASHFOX_POM_ENABLE_UNIFORM } from '../../../../library/sdk/three/v185/worldWaterMath';
 import {
   bindWorldRootPom,
   injectAshfoxTerrainArrayShader,
   resolveAshfoxTerrainArray,
 } from '../../../../library/sdk/three/v185/worldWaterPom';
-import * as worldLoadHelp from '../../../render-core/src/worldLoadHelp';
 
 const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
   READ_FRAMEBUFFER_BINDING: 0x8caa,
@@ -201,7 +197,7 @@ const runGridTests = (): void => {
     new THREE.Vector3(0, -0.3, -1).normalize(),
     0,
   );
-  assert.equal(lodSample.waterY, 4, 'O(1) grid rasterizes LOD0 water and skips _LOD1/_LOD2 meshes');
+  assert.equal(lodSample.waterY, 4, 'O(1) grid stamps LOD0 water bounds and skips _LOD1/_LOD2');
   const binsGrid = buildWaterElevationGrid([], {
     heights: new Float32Array([0, 0, 0, 0]),
     waterTops: new Float32Array([7.5, 7.5, 7.5, 7.5]),
@@ -378,7 +374,6 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
 
 const runAtmoAttachAndHorizonTest = (): void => {
   assert.equal(typeof worldFloraMod.stripInteriorHorizonOverlap, 'function');
-  assert.equal(typeof worldLoadHelp.stripInteriorHorizonOverlap, 'function');
   const root = new THREE.Group();
   const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const hzMat = new THREE.MeshStandardMaterial({ name: 'world_horizon' });
@@ -406,11 +401,6 @@ const runAtmoAttachAndHorizonTest = (): void => {
 };
 
 const runOrientMaskAndReflPomTest = (): void => {
-  const mask = buildTerrainOrientMask([1, 5, 35], [5]);
-  assert.equal(
-    (mask[0]! & (1 << 1)) !== 0 && (mask[0]! & (1 << 5)) === 0 && (mask[1]! & (1 << 3)) !== 0,
-    true,
-  );
   const root = new THREE.Group();
   const arrMat = new THREE.MeshStandardMaterial({
     name: 'world_terrain',
@@ -421,8 +411,6 @@ const runOrientMaskAndReflPomTest = (): void => {
     rows: 1,
     tilePx: 16,
     layerCount: 1,
-    orientableLayers: [0],
-    lipLayers: [],
   };
   const bundle = resolveAshfoxTerrainArray(
     Object.assign(arrMat, { userData: { ashfoxTerrainArray: arrMeta } }),

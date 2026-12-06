@@ -1,19 +1,12 @@
 import * as THREE from 'three';
-import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
-import { computeWorldFrustumPlanes } from '../../../packages/render-core/src/worldLoadHelp.ts';
+import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
+import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount.ts';
+import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
+import { disposeGlbTree } from '../../../packages/render-core/src/glbLoad.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
-import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
-import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
-import { loadGlbFromCache } from './cache.js';
 import { createViewportHost } from './viewportHost.js';
-
-const disposeTree = (root) => {
-  root.traverse((obj) => {
-    if (!obj.isMesh) return;
-    obj.geometry?.dispose();
-    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) mat?.dispose();
-  });
-};
 
 /**
  * Non-interactive world backdrop rendered through the shared Flyweight ViewportHost:
@@ -40,7 +33,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   let atmo = null;
   let post = null;
   let target = new THREE.Vector3();
-  let worldSize = 256;
+  let worldSize = 0;
 
   const place = () => {
     const radius = worldSize * distance;
@@ -84,13 +77,13 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     },
     onFrame: drawFrame,
   });
-  vp.setPixelRatio(vp.isSoftware ? 0.35 : 0.75);
-  vp.setShadowEnabled(!vp.isSoftware);
+  vp.setPixelRatio(0.75);
+  vp.setShadowEnabled(true);
   vp.setShadowAutoUpdate(false);
-  vp.setMinIntervalMs(vp.isSoftware ? 1000 : 1000 / 30);
+  vp.setMinIntervalMs(1000 / 30);
 
-  atmo = createWorldAtmosphere(scene, vp.renderer, { fastSoftware: true });
-  post = createWorldPost(vp.renderer, scene, { fastSoftware: true });
+  atmo = createAshfoxWorldAtmosphere(scene, vp.renderer);
+  post = createAshfoxWorldPost(vp.renderer, scene);
   const abort = new AbortController();
 
   const dispose = () => {
@@ -101,7 +94,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     water?.dispose();
     post.dispose();
     atmo.dispose();
-    if (root) disposeTree(root);
+    if (root) disposeGlbTree(root);
   };
 
   try {
@@ -138,7 +131,7 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   atmo.attach(root, camera);
   atmo.setEnabled(true);
   post.setEnabled(true);
-  water = mountWorldWater(root);
+  water = mountAshfoxWorldWater(root);
   ready = true;
   vp.renderNow(0);
   host.dataset.ready = 'true';

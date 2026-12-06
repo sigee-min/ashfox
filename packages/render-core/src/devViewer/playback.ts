@@ -1,7 +1,7 @@
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { resolveBuildReviewClip } from '../capture/buildReviewClip';
 import type { GlbModelHandle } from '../glbModel';
-import { createVfxThreeGroup, evaluateVfxThreeGroup } from '../vfxRender';
+import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { DevSoundPreview, ViewerContext } from './contract';
 import { el, renderWaveCanvas } from './dom';
 
@@ -52,20 +52,17 @@ export const mountClipPlayback = (
   };
 };
 
-/** Mounts a VFX group and plays it on the same evaluator the capture sheets sample. */
-export const mountVfxPlayback = (
+/** Mounts a canonical VFX `.glb` scene and plays it via `THREE.AnimationMixer`. */
+export const mountVfxPlayback = async (
   ctx: ViewerContext,
-  vfx: Parameters<typeof createVfxThreeGroup>[0],
-): ReturnType<typeof createVfxThreeGroup> => {
-  const group = createVfxThreeGroup(vfx);
-  evaluateVfxThreeGroup(group, 0);
+  vfx: VfxObservationPayload,
+): Promise<VfxGlbHandle> => {
+  const handle = await loadVfxGlbScene(vfx.glb);
+  handle.poseAt(0);
   const origin = performance.now() / 1000;
   ctx.tick = (seconds) =>
-    evaluateVfxThreeGroup(
-      group,
-      timelineSeconds(seconds - origin, vfx.durationSeconds, vfx.loop === 'loop'),
-    );
-  return group;
+    handle.poseAt(timelineSeconds(seconds - origin, vfx.durationSeconds, vfx.loop === 'loop'));
+  return handle;
 };
 
 /** Renders each sound variant as its capture waveform plus a playable WAV element. */

@@ -207,10 +207,9 @@ assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), true);
 assert.equal(shadowExclude.test('scatter_oak_tree world_scatter'), false);
 assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
 
-// Balanced real-time CSM & GTAO defaults
+// Balanced real-time CSM defaults
 assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
 assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
 assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
-assert.equal(WORLD_ATMO_TUNING.gtaoSamples, 8);
 
 console.log('world atmosphere authority tests ok');

@@ -119,7 +119,17 @@ const main = async () => {
     await install(starter);
     const [, checkedShowcaseRaw] = await Promise.all([
       verifyStarterExports(starter),
-      cli(starter, 'check', path.join(showcaseDir, '.ashfoxworkspace'), '--json'),
+      run(
+        process.execPath,
+        [
+          path.join(starter, 'node_modules/@ashfox/cli/dist/ashfox.cjs'),
+          'check',
+          path.join(showcaseDir, '.ashfoxworkspace'),
+          '--json',
+        ],
+        starter,
+        { env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '2' } },
+      ),
       run(process.execPath, ['build.mjs'], webGameDir, {
         env: {
           ...process.env,

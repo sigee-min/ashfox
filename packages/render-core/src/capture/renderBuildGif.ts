@@ -1,6 +1,6 @@
 import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
 
-import { computeRenderedSceneBounds } from '../bounds';
+import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/bounds';
 import type { CameraMode } from '../cameraPresets';
 import { yieldCaptureFrame } from '../captureAbort';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';

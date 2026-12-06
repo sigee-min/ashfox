@@ -14,8 +14,6 @@ export interface AshfoxTerrainArrayMeta {
   readonly rows: number;
   readonly tilePx: number;
   readonly layerCount: number;
-  readonly orientableLayers: readonly number[];
-  readonly lipLayers: readonly number[];
   readonly pomDepthM?: number;
   readonly macroScaleM?: readonly [number, number];
 }
@@ -38,39 +36,27 @@ export interface AshfoxWaterElevationGrid {
   readonly skirtY: number;
 }
 
-export interface AshfoxWaterCameraSample {
+interface AshfoxWaterCameraSample {
   readonly waterY: number;
   readonly submerged: boolean;
   readonly uwY: number;
   readonly hasBelow: boolean;
 }
 
-export interface Vec3Like {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-}
-
 const POM_SECTIONS = parseGlslSections(worldPomRaw);
 
 export const ASHFOX_POM_ENABLE_UNIFORM = { value: 1 };
 
-export const WORLD_POM_FRAG_PARS = POM_SECTIONS.pom_frag_pars!;
-export const WORLD_POM_FRAG_SETUP = POM_SECTIONS.pom_frag_setup!;
-export const THREE_POM_MAP_FRAGMENT = POM_SECTIONS.pom_map_frag!;
-export const THREE_POM_ROUGHNESS_FRAGMENT = POM_SECTIONS.pom_rough_frag!;
-export const THREE_POM_METALNESS_FRAGMENT = POM_SECTIONS.pom_metal_frag!;
-export const THREE_POM_NORMAL_FRAGMENT = POM_SECTIONS.pom_norm_frag!;
-export const WORLD_TERRAIN_ARRAY_VERT_PARS = POM_SECTIONS.arr_vert_pars!;
-export const WORLD_TERRAIN_ARRAY_VERT_BODY = POM_SECTIONS.arr_vert_body!;
-export const WORLD_TERRAIN_ARRAY_FRAG_PARS_BASE = POM_SECTIONS.arr_frag_pars!;
-export const WORLD_TERRAIN_ARRAY_FRAG_SETUP = POM_SECTIONS.arr_frag_setup!;
-export const THREE_TERRAIN_ARRAY_MAP_FRAG = POM_SECTIONS.arr_map_frag!;
-export const THREE_TERRAIN_ARRAY_ROUGH_FRAG = POM_SECTIONS.arr_rough_frag!;
-export const THREE_TERRAIN_ARRAY_METAL_FRAG = POM_SECTIONS.arr_metal_frag!;
-export const THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG = POM_SECTIONS.arr_norm_begin_frag!;
-export const THREE_TERRAIN_ARRAY_NORM_FRAG = POM_SECTIONS.arr_norm_frag!;
-export const THREE_TERRAIN_ARRAY_AO_FRAG = POM_SECTIONS.arr_ao_frag!;
+const WORLD_TERRAIN_ARRAY_VERT_PARS = POM_SECTIONS.arr_vert_pars!;
+const WORLD_TERRAIN_ARRAY_VERT_BODY = POM_SECTIONS.arr_vert_body!;
+const WORLD_TERRAIN_ARRAY_FRAG_PARS_BASE = POM_SECTIONS.arr_frag_pars!;
+const WORLD_TERRAIN_ARRAY_FRAG_SETUP = POM_SECTIONS.arr_frag_setup!;
+const THREE_TERRAIN_ARRAY_MAP_FRAG = POM_SECTIONS.arr_map_frag!;
+const THREE_TERRAIN_ARRAY_ROUGH_FRAG = POM_SECTIONS.arr_rough_frag!;
+const THREE_TERRAIN_ARRAY_METAL_FRAG = POM_SECTIONS.arr_metal_frag!;
+const THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG = POM_SECTIONS.arr_norm_begin_frag!;
+const THREE_TERRAIN_ARRAY_NORM_FRAG = POM_SECTIONS.arr_norm_frag!;
+const THREE_TERRAIN_ARRAY_AO_FRAG = POM_SECTIONS.arr_ao_frag!;
 
 export const WATER_GRID_CELL_M = 4;
 export const WATER_GRID_MAX_DIM = 256;
@@ -129,19 +115,6 @@ export function computeUnderwaterBlend(
   return t * t * (3 - 2 * t);
 }
 
-export function patchThreePomShaderSource(fragmentShader: string): string {
-  const withPars = fragmentShader.replace(
-    '#include <common>',
-    `#include <common>\n${WORLD_POM_FRAG_PARS}`,
-  );
-  const withSetup = withPars.replace('#include <logdepthbuf_fragment>', WORLD_POM_FRAG_SETUP);
-  return withSetup
-    .replace('#include <map_fragment>', THREE_POM_MAP_FRAGMENT)
-    .replace('#include <roughnessmap_fragment>', THREE_POM_ROUGHNESS_FRAGMENT)
-    .replace('#include <metalnessmap_fragment>', THREE_POM_METALNESS_FRAGMENT)
-    .replace('#include <normal_fragment_maps>', THREE_POM_NORMAL_FRAGMENT);
-}
-
 export function patchThreeTerrainArrayShaderSource(
   vertexShader: string,
   fragmentShader: string,
@@ -187,21 +160,6 @@ export function sliceAtlasToArrayBuffer(
     }
   }
   return out;
-}
-
-export function buildTerrainOrientMask(
-  orientableLayers: readonly number[],
-  lipLayers: readonly number[],
-): readonly [number, number] {
-  let lo = 0;
-  let hi = 0;
-  const lips = new Set(lipLayers);
-  for (const idx of orientableLayers) {
-    if (idx < 0 || idx >= 64 || lips.has(idx)) continue;
-    if (idx < 32) lo |= 1 << idx;
-    else hi |= 1 << (idx - 32);
-  }
-  return [lo | 0, hi | 0];
 }
 
 export function createEmptyElevationGrid(
@@ -264,74 +222,6 @@ export function buildGridFromHeightBins(
   return grid;
 }
 
-function pointInTri2D(
-  px: number,
-  pz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  cx: number,
-  cz: number,
-): boolean {
-  const d0 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
-  const d1 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
-  const d2 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
-  const hasNeg = d0 < -1e-5 || d1 < -1e-5 || d2 < -1e-5;
-  const hasPos = d0 > 1e-5 || d1 > 1e-5 || d2 > 1e-5;
-  return !(hasNeg && hasPos);
-}
-
-function markGridCell(grid: AshfoxWaterElevationGrid, cx: number, cz: number, y: number): void {
-  if (cx < 0 || cx >= grid.cols || cz < 0 || cz >= grid.rows) return;
-  const idx = cz * grid.cols + cx;
-  grid.wetMask[idx] = 1;
-  if (y > grid.maxWaterY[idx]!) grid.maxWaterY[idx] = y;
-}
-
-export function rasterizeWaterTri(
-  grid: AshfoxWaterElevationGrid,
-  v0: Vec3Like,
-  v1: Vec3Like,
-  v2: Vec3Like,
-  y: number,
-): void {
-  const gx0 = Math.max(0, Math.floor((Math.min(v0.x, v1.x, v2.x) - grid.minX) / grid.cellSize));
-  const gx1 = Math.min(
-    grid.cols - 1,
-    Math.floor((Math.max(v0.x, v1.x, v2.x) - grid.minX) / grid.cellSize),
-  );
-  const gz0 = Math.max(0, Math.floor((Math.min(v0.z, v1.z, v2.z) - grid.minZ) / grid.cellSize));
-  const gz1 = Math.min(
-    grid.rows - 1,
-    Math.floor((Math.max(v0.z, v1.z, v2.z) - grid.minZ) / grid.cellSize),
-  );
-  if (gx1 < gx0 || gz1 < gz0) return;
-  if (gx1 - gx0 <= 2 && gz1 - gz0 <= 2) {
-    for (let cz = gz0; cz <= gz1; cz += 1) {
-      for (let cx = gx0; cx <= gx1; cx += 1) markGridCell(grid, cx, cz, y);
-    }
-    return;
-  }
-  for (const pt of [v0, v1, v2]) {
-    markGridCell(
-      grid,
-      Math.floor((pt.x - grid.minX) / grid.cellSize),
-      Math.floor((pt.z - grid.minZ) / grid.cellSize),
-      y,
-    );
-  }
-  for (let cz = gz0; cz <= gz1; cz += 1) {
-    const zMid = grid.minZ + (cz + 0.5) * grid.cellSize;
-    for (let cx = gx0; cx <= gx1; cx += 1) {
-      const xMid = grid.minX + (cx + 0.5) * grid.cellSize;
-      if (pointInTri2D(xMid, zMid, v0.x, v0.z, v1.x, v1.z, v2.x, v2.z)) {
-        markGridCell(grid, cx, cz, y);
-      }
-    }
-  }
-}
-
 function sampleGridSubmergedY(grid: AshfoxWaterElevationGrid, wx: number, wz: number): number {
   const gx = Math.floor((wx - grid.minX) / grid.cellSize);
   const gz = Math.floor((wz - grid.minZ) / grid.cellSize);
@@ -375,6 +265,12 @@ function probeGridNeighborhood(
     }
   }
   return { found, y: bestY };
+}
+
+export interface Vec3Like {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
 }
 
 export interface QuatLike {

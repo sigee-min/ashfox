@@ -7,14 +7,14 @@ const THREE_BLENDING_BY_NAME: Readonly<Record<'AdditiveBlending' | 'NormalBlendi
     NormalBlending: THREE.NormalBlending,
   };
 
-export const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = Object.fromEntries(
+const ASHFOX_VFX_BLENDING: Readonly<Record<string, THREE.Blending>> = Object.fromEntries(
   Object.entries(ASHFOX_VFX_BLEND_MODES).map(([mode, name]) => [
     mode,
     THREE_BLENDING_BY_NAME[name],
   ]),
 );
 
-export function applyAshfoxMaterials(root: THREE.Object3D): void {
+function applyAshfoxMaterials(root: THREE.Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;

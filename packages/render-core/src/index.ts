@@ -1,15 +1,22 @@
-export { buildStandardMaterial } from './sceneMaterials';
-export { compileRenderModelGlb } from './glbModel';
+export { compileRenderModelGlb, loadModelGlbScene } from './glbModel';
+export { buildStructureScene, type StructureObservationPayload } from './glbStruct';
+export { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from './glbVfx';
+export { frameStructureShadows } from './structStage';
 export { mountDevViewer } from './devViewer';
 export { createEntryIntent } from './devViewer/intent';
-export { applyAshfoxLoop, isAshfoxLoopClip, prepareAshfoxScene } from './glbPrepare';
+export {
+  applyAshfoxLoop,
+  isAshfoxLoopClip,
+  prepareAshfoxTemplate,
+  prepareAshfoxTemplate as prepareAshfoxScene,
+} from '../../../library/sdk/three/v185/glbPrepare';
 export {
   computeRenderedSceneBounds,
   framePerspectiveOptically,
   type OpticalFrameOptions,
   type OpticalFrameResult,
   type SceneBoundsOptions,
-} from './bounds';
+} from '../../../library/sdk/three/v185/bounds';
 export type { DevDiagnostic, DevEntryRef, DevViewerState } from './devViewer/contract';
 export {
   clipAnimatedScaleNodeNames,
@@ -18,9 +25,10 @@ export {
   resetUnanimatedExpressionVariants,
   resolveGltfExpressionVariant,
 } from './expressionPose';
-export { createVfxThreeGroup, evaluateVfxThreeGroup } from './vfxRender';
-export { registerSharedTextures, sharedTexturePlugin } from './sharedTextures';
-export { msftLodPlugin, registerMsftLod } from './msftLod';
+export {
+  registerSharedTextures,
+  sharedTexturePlugin,
+} from '../../../library/sdk/three/v185/assets';
 export {
   MAX_CACHE_BYTES,
   clearGlbCache,
@@ -29,4 +37,4 @@ export {
   loadGlbFromCache,
 } from './glbCache';
 export { createLodController, type LodController, type LodState } from './lodController';
-export { bindWorldRootPom } from './worldWaterPom';
+export { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';

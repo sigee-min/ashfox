@@ -9,13 +9,12 @@ import {
 } from '../captureSurface';
 import {
   buildStructureScene,
-  createTwilightSkyTexture,
-  frameStructureShadows,
   type StructureObservationPayload,
   type StructureObservationSlice,
   type StructureSceneBuildOptions,
   type StructureSceneHandle,
-} from '../structureRender';
+} from '../glbStruct';
+import { createTwilightSkyTexture, frameStructureShadows } from '../structStage';
 import { createViewportEnvironment } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
@@ -111,7 +110,7 @@ type SceneCacheEntry = {
 };
 
 const sameSceneOptions = (a: StructureSceneBuildOptions, b: StructureSceneBuildOptions): boolean =>
-  a.bakedMesh === b.bakedMesh &&
+  a.glb === b.glb &&
   a.clipY === b.clipY &&
   (a.twilight ?? false) === (b.twilight ?? false) &&
   (a.interiorFill ?? false) === (b.interiorFill ?? false) &&
@@ -137,8 +136,7 @@ const renderTileToCanvas = async (
   options: TileRenderOptions,
   sceneCache: SceneCacheEntry[],
 ): Promise<void> => {
-  surface.renderer.localClippingEnabled =
-    options.clipY !== undefined && options.bakedMesh === undefined;
+  surface.renderer.localClippingEnabled = options.clipY !== undefined && options.glb === undefined;
   const handle = await acquireCachedScene(sceneCache, payload, options);
   surface.scene.add(handle.root);
   const disposeBackdrop = applySurfaceBackdrop(surface, v.background, options.envId);
@@ -243,7 +241,7 @@ const cutawayTiles = (
 ): readonly SheetTileConfig[] => {
   const base: SheetTileConfig[] = slices.map((s) => ({
     label: s.label,
-    bakedMesh: s.bakedMesh,
+    glb: s.glb,
     clipY: s.cutY,
     envId: 'blueprint',
     positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, zoom * 1.18, 42, 1.04),

@@ -3,19 +3,17 @@ import {
   ASHFOX_REFL_DETAIL_LAYER,
   type WorldAtmoStateInput,
 } from '@ashfox/engine-core/exports/worldSdk';
+import { applyWorldInitialLod0, resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
-  applyWorldInitialLod0,
   assignLoaderReflectionLayers,
   attachFloraWindHook,
-  bindHorizonTiles,
   deduplicateWorldMaterials,
   initPartTextures,
-  loadWorldHeightBins,
-  resolveWorldRelativeUrl,
-  runWithConcurrency,
-} from './worldLoadHelp';
+} from '../../../library/sdk/three/v185/worldFlora';
+import { bindHorizonTiles } from '../../../library/sdk/three/v185/worldQuery';
+import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
+import { loadWorldHeightBins, requireWorldManifestSize, runWithConcurrency } from './worldBins';
 import { placeSettlementStructures, type SettlementPlacement } from './worldSettle';
-import { bindWorldRootPom } from './worldWaterPom';
 
 const WORLD_VIEW_RADIUS_M = 152;
 const MAX_CONCURRENT_DECODES = 4;
@@ -105,7 +103,7 @@ const chunkDistSqXZ = (c: ChunkStreamEntry, x: number, z: number): number => {
 };
 
 const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): ChunkStreamEntry[] => {
-  const worldSize = manifest.size || 256;
+  const worldSize = requireWorldManifestSize(manifest.size);
   const chunkSize = manifest.chunkSize || worldSize / 4;
   const origin = -worldSize * 0.5;
   return (manifest.chunks ?? []).map((chunk) => {
@@ -114,7 +112,7 @@ const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): Chu
     return {
       key: `${chunk.cx}_${chunk.cz}`,
       name: `c_${chunk.cx}_${chunk.cz}`,
-      url: resolveWorldRelativeUrl(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, manifestUrl),
+      url: resolveRelUrl(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, manifestUrl),
       cx: chunk.cx,
       cz: chunk.cz,
       minX,
@@ -131,14 +129,11 @@ const collectBaseFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
   if (manifest.horizonFile) {
     baseItems.push({
       name: 'world_horizon',
-      url: resolveWorldRelativeUrl(manifest.horizonFile, manifestUrl),
+      url: resolveRelUrl(manifest.horizonFile, manifestUrl),
     });
   }
   if (manifest.canopyFile) {
-    baseItems.push({
-      name: 'world_canopy',
-      url: resolveWorldRelativeUrl(manifest.canopyFile, manifestUrl),
-    });
+    baseItems.push({ name: 'world_canopy', url: resolveRelUrl(manifest.canopyFile, manifestUrl) });
   }
   return baseItems;
 };
@@ -242,7 +237,7 @@ const commitPartsWithBudget = async (
   let idx = 0;
   while (idx < parts.length) {
     if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve) =>
       requestAnimationFrame(() => {
         const t0 = performance.now();
         let committed = 0;
@@ -255,15 +250,15 @@ const commitPartsWithBudget = async (
           committed += 1;
         }
         resolve();
-      });
-    });
+      }),
+    );
   }
 };
 
 const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
   const root = new THREE.Group();
   root.name = `world_${manifest.id || 'scene'}`;
-  const size = manifest.size || 256;
+  const size = requireWorldManifestSize(manifest.size);
   const half = size * 0.5;
   const heightMin = manifest.heightMin ?? -20;
   const heightMax = manifest.heightMax ?? 90;
@@ -317,7 +312,7 @@ const bindWorldHorizonTiles = (root: THREE.Group, manifest: WorldManifestDoc) =>
     if (m.isMesh && m.geometry?.index) hasIndexed = true;
   });
   if (!hasIndexed) return null;
-  const size = manifest.size || 256;
+  const size = requireWorldManifestSize(manifest.size);
   const chunkSize = manifest.chunkSize || size / 4;
   return bindHorizonTiles(hz, { size, chunkSize } as Parameters<typeof bindHorizonTiles>[1]);
 };
@@ -347,7 +342,7 @@ const decodeQueuedChunk = (
         opts.renderer,
       );
       (
-        root.userData as { __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void }
+        root.userData as { __ashfoxWaterMountChunk?: (c: THREE.Object3D) => void }
       ).__ashfoxWaterMountChunk?.(gltf.scene);
       next.entry.scene = gltf.scene;
       next.entry.state = 'loaded';
@@ -389,11 +384,10 @@ const attachDynamicChunkStreamer = (
     requestInRadius(cameraPos: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void) {
       if (opts.signal?.aborted) return;
       for (const entry of entries) {
-        if (entry.state !== 'unloaded' || chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) > rSq) {
-          continue;
+        if (entry.state === 'unloaded' && chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) <= rSq) {
+          entry.state = 'loading';
+          queue.push({ entry, onMounted });
         }
-        entry.state = 'loading';
-        queue.push({ entry, onMounted });
       }
       pump();
     },

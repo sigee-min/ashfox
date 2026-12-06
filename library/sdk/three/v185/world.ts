@@ -67,7 +67,10 @@ export function createWorldHandle(
 ): AshfoxWorldHandle {
   const root = new THREE.Group();
   root.name = `world_${manifest.id}`;
-  const half = (manifest.size || 256) * 0.5;
+  if (!(typeof manifest.size === 'number' && manifest.size > 0)) {
+    throw new Error(`World manifest "${manifest.id}" missing positive size`);
+  }
+  const half = manifest.size * 0.5;
   root.userData.worldMeta = {
     size: manifest.size,
     heightMin: manifest.heightMin,

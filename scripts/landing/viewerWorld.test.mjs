@@ -48,12 +48,12 @@ try {
     export { THREE };
     export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
-    export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/cache.js'))};
-    export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/lod.js'))};
+    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/assets.ts'))};
+    export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbCache.ts'))};
+    export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/lodController.ts'))};
     export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
-    export { createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldPost.ts'))};
-    export { createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldAtmo.ts'))};
+    export { createAshfoxWorldPost as createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/worldPost.ts'))};
+    export { createAshfoxWorldAtmosphere as createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/worldAtmo.ts'))};
   `,
   );
 
@@ -353,11 +353,12 @@ try {
     lod.reset();
   }
 
-  // Codex P2: createWorldPost fastSoftware & ViewportHost do not clobber Neutral toneMapping / exposure
+  // createAshfoxWorldPost saves & restores caller Neutral toneMapping / exposure across enable/dispose
   {
     const fakeRenderer = {
       toneMapping: THREE.NeutralToneMapping,
       toneMappingExposure: 0.9,
+      autoClear: true,
       capabilities: { isWebGL2: true },
       getContext: () => ({
         RENDERER: 0x1f01,
@@ -366,15 +367,19 @@ try {
       }),
       getPixelRatio: () => 1,
       getSize: (v) => v.set(320, 200),
+      getRenderTarget: () => null,
+      setRenderTarget: () => undefined,
+      render: () => undefined,
     };
-    const post = createWorldPost(fakeRenderer, new THREE.Scene(), { fastSoftware: true });
+    const post = createWorldPost(fakeRenderer, new THREE.Scene());
     post.setEnabled(true);
-    assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
-    assert.equal(fakeRenderer.toneMappingExposure, 0.9);
     post.render(new THREE.PerspectiveCamera());
+    post.setEnabled(false);
     assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
     assert.equal(fakeRenderer.toneMappingExposure, 0.9);
     post.dispose();
+    assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
+    assert.equal(fakeRenderer.toneMappingExposure, 0.9);
   }
 
   // Pillar 1 & 2 source invariants: cameraSpawn framing, near=0.25 frustum, zero bindLegacyDomControls, single-pass opaque capture
@@ -382,7 +387,7 @@ try {
     const rText = (p) => readFile(path.join(repoRoot, p), 'utf8');
     const [controlsSrc, loadHelpSrc, viewerSrc, postSrc] = await Promise.all([
       rText('scripts/landing/viewer/controls.js'),
-      rText('library/sdk/three/v185/worldFlora.ts'),
+      rText('library/sdk/three/v185/helpers.ts'),
       rText('scripts/landing/viewer.js'),
       rText('library/sdk/three/v185/worldPost.ts'),
     ]);
@@ -417,14 +422,7 @@ try {
         THREE.RGBAFormat,
       );
       atlas.needsUpdate = true;
-      const arrMeta = {
-        cols: 2,
-        rows: 1,
-        tilePx: 16,
-        layerCount: 2,
-        orientableLayers: [],
-        lipLayers: [],
-      };
+      const arrMeta = { cols: 2, rows: 1, tilePx: 16, layerCount: 2 };
       const terrainMats = [0, 1, 2].map(() =>
         Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), {
           userData: { ashfoxTerrainArray: arrMeta },

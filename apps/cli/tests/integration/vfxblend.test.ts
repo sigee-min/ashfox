@@ -2,20 +2,18 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
   compileVfxRecipe,
+  emitVfxGlb,
   VFX_PALETTES,
   VFX_RUNTIME_BLEND,
   vfxParticleLifeAt,
-  type TextureAsset,
   type VfxBlendMode,
 } from '@ashfox/engine-core';
-type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
-import {
-  buildStandardMaterial,
-  createVfxThreeGroup,
-  evaluateVfxThreeGroup,
-} from '@ashfox/render-core';
+import { loadVfxGlbScene } from '@ashfox/render-core';
+import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 
-// #R2-16/#R2-28: render-core previews read the shared blend table and never re-multiply alpha.
+type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
+
+// #R2-16/#R2-28: canonical GLB previews use the shared blend table and never re-multiply alpha.
 const expectBlend = (mat: THREE.Material, mode: VfxBlendMode, where: string): void => {
   assert.equal(mat.premultipliedAlpha, false, `${where}: straight alpha is applied once`);
   assert.equal(mat.blending, THREE[VFX_RUNTIME_BLEND[mode].three], `${where}: blending`);
@@ -91,106 +89,90 @@ const base: VfxRecipe = {
     },
   ],
 };
-for (const mode of modes) {
-  const recipe = {
-    ...base,
-    elements: base.elements.map((el) => ({ ...el, blendMode: mode })),
-    emitters: base.emitters.map((em) => ({ ...em, blendMode: mode })),
-  };
-  const scene = createVfxThreeGroup(compileVfxRecipe(recipe));
+
+const runChecks = async () => {
+  for (const mode of modes) {
+    const recipe = {
+      ...base,
+      elements: base.elements.map((el) => ({ ...el, blendMode: mode })),
+      emitters: base.emitters.map((em) => ({ ...em, blendMode: mode })),
+    };
+    const handle = await loadVfxGlbScene(emitVfxGlb(compileVfxRecipe(recipe)));
+    try {
+      let count = 0;
+      handle.root.traverse((obj) => {
+        if (!isThreeMesh(obj)) return;
+        count += 1;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) expectBlend(m, mode, `${mode}/${obj.name}`);
+      });
+      assert.ok(count > 0, `${mode} VFX GLB contains rendered meshes`);
+    } finally {
+      handle.dispose();
+    }
+  }
+
+  // #R2-27: looping VFX GLB wraps lives over the seam identically on AnimationMixer playback.
+  const loop = compileVfxRecipe({
+    schema: 'ashfox 1',
+    kind: 'vfx',
+    name: 'hearth_embers',
+    durationSeconds: 1.2,
+    fps: 24,
+    loop: 'loop',
+    palette: VFX_PALETTES.HearthGold,
+    elements: [],
+    emitters: [
+      {
+        id: 'rising_sparks',
+        startTime: 0,
+        endTime: 1.18,
+        seed: 503,
+        count: 24,
+        shape: 'cone',
+        shapeParams: { angleDeg: 30, radius: 2.5 },
+        particle: 'voxel_cube',
+        speedMin: 6,
+        speedMax: 13,
+        lifeMin: 0.45,
+        lifeMax: 0.95,
+        gravity: 6,
+        drag: 1.0,
+        sizeOverLife: [
+          { t: 0, value: 0.45 },
+          { t: 0.5, value: 0.7 },
+          { t: 1, value: 0 },
+        ],
+        colorOverLife: ['core', 'mid', 'edge'],
+        blendMode: 'additive',
+      },
+    ],
+  });
+  assert.equal(loop.loop, 'loop');
+  const loopHandle = await loadVfxGlbScene(emitVfxGlb(loop));
   try {
-    for (const el of scene.elements) expectBlend(el.material, mode, `element ${el.spec.id}`);
-    for (const burst of scene.bursts) {
-      for (const p of burst.particles) expectBlend(p.material, mode, `burst ${burst.spec.id}`);
+    const liveJointsAt = (t: number): number => {
+      loopHandle.poseAt(t);
+      let live = 0;
+      loopHandle.root.traverse((obj) => {
+        if (/^burst_rising_sparks_\d+$/.test(obj.name) && obj.scale.x > 1e-4) live += 1;
+      });
+      return live;
+    };
+    const end = loop.durationSeconds;
+    const wrapped = loop.particleBursts.flatMap((b) => b.tracks).filter((tr) => tr.deathTime > end);
+    assert.ok(wrapped.length > 0, 'hearth_embers has lives that cross the seam');
+    assert.equal(
+      liveJointsAt(1e-3),
+      liveJointsAt(end - 1e-3),
+      'seam keeps the same live particles',
+    );
+    for (const tr of wrapped) {
+      const u = vfxParticleLifeAt(tr, 1e-3, loop);
+      assert.ok(u !== undefined && u > 0, 'wrapped particle is alive after the seam');
     }
   } finally {
-    scene.dispose();
+    loopHandle.dispose();
   }
-}
-
-const texture = (metadata: TextureAsset['metadata']): TextureAsset => ({
-  id: 'tex:vfx',
-  name: 'vfx',
-  width: 16,
-  height: 16,
-  source: { bucket: 'inline', key: 'vfx.png', contentType: 'image/png', contentHash: 'sha256:v' },
-  visible: true,
-  sampling: 'nearest',
-  colorSpace: 'srgb',
-  renderMode: 'default',
-  renderSides: 'double',
-  ...(metadata ? { metadata } : {}),
-});
-for (const mode of modes) {
-  for (const unlit of [true, false]) {
-    const mat = buildStandardMaterial(
-      {
-        texture: texture({ ashfoxBlendMode: mode, ...(unlit ? { ashfoxUnlit: true } : {}) }),
-        map: null,
-        mrMap: null,
-      },
-      0,
-    );
-    expectBlend(mat, mode, `scene material ${mode} unlit=${unlit}`);
-    mat.dispose();
-  }
-}
-
-// #R2-27: a looping preview wraps lives over the seam, so particles alive just before the end
-// are the ones alive just after t = 0, and each shows its authored life fraction.
-const loop = compileVfxRecipe({
-  schema: 'ashfox 1',
-  kind: 'vfx',
-  name: 'hearth_embers',
-  durationSeconds: 1.2,
-  fps: 24,
-  loop: 'loop',
-  palette: VFX_PALETTES.HearthGold,
-  elements: [],
-  emitters: [
-    {
-      id: 'rising_sparks',
-      startTime: 0,
-      endTime: 1.18,
-      seed: 503,
-      count: 24,
-      shape: 'cone',
-      shapeParams: { angleDeg: 30, radius: 2.5 },
-      particle: 'voxel_cube',
-      speedMin: 6,
-      speedMax: 13,
-      lifeMin: 0.45,
-      lifeMax: 0.95,
-      gravity: 6,
-      drag: 1.0,
-      sizeOverLife: [
-        { t: 0, value: 0.45 },
-        { t: 0.5, value: 0.7 },
-        { t: 1, value: 0 },
-      ],
-      colorOverLife: ['core', 'mid', 'edge'],
-      blendMode: 'additive',
-    },
-  ],
-});
-assert.equal(loop.loop, 'loop');
-const loopScene = createVfxThreeGroup(loop);
-try {
-  const visibleAt = (t: number): number => {
-    evaluateVfxThreeGroup(loopScene, t);
-    return loopScene.bursts.reduce(
-      (n, b) => n + b.particles.filter((p) => p.mesh.visible).length,
-      0,
-    );
-  };
-  const end = loop.durationSeconds;
-  const wrapped = loop.particleBursts.flatMap((b) => b.tracks).filter((tr) => tr.deathTime > end);
-  assert.ok(wrapped.length > 0, 'hearth_embers has lives that cross the seam');
-  assert.equal(visibleAt(1e-3), visibleAt(end - 1e-3), 'seam keeps the same live particles');
-  for (const tr of wrapped) {
-    const u = vfxParticleLifeAt(tr, 1e-3, loop);
-    assert.ok(u !== undefined && u > 0, 'wrapped particle is alive after the seam');
-  }
-} finally {
-  loopScene.dispose();
-}
+};
+void runChecks();

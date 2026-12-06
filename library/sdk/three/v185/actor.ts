@@ -28,10 +28,10 @@ import type {
 } from './types';
 import type { AshfoxServices } from './vfx';
 
-export const ASHFOX_DEATH_CLIP_RE =
+const ASHFOX_DEATH_CLIP_RE =
   /(?:^|[_-])(?:death|die|dying|collapse|fall_dead|topple|slump)(?:$|[_-])/i;
 
-export interface AshfoxActorContext {
+interface AshfoxActorContext {
   readonly services: AshfoxServices;
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly baseUrl: string | undefined;

@@ -11,7 +11,7 @@ import {
 } from './tuning';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
-export interface WaterShaderOptions {
+interface WaterShaderOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
   readonly atmoTuning?: AshfoxAtmoTuningSpec;
 }
@@ -27,7 +27,7 @@ export function extractWaterRippleMap(meshes: Set<THREE.Mesh>): THREE.Texture | 
   return null;
 }
 
-export function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
+function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
   for (const mesh of meshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
@@ -47,13 +47,6 @@ export function applyWaterEnvMap(
   );
   uniforms.uEnvMap!.value = isEquirect ? envMap : null;
   uniforms.uHasEnvMap!.value = isEquirect ? 1 : 0;
-}
-
-export function updateAshfoxWaterEnv(
-  material: THREE.ShaderMaterial,
-  envMap?: THREE.Texture | null,
-): void {
-  applyWaterEnvMap(material.uniforms, envMap);
 }
 
 export function applyWaterUniformConfig(
@@ -77,7 +70,7 @@ export function applyWaterUniformConfig(
     typeof cfg?.underwaterClarity === 'number' ? cfg.underwaterClarity : d.underwaterClarity;
 }
 
-export function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
+function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
   const water = opts?.waterTuning ?? SDK_DEFAULT_WATER_TUNING;
   const atmo = opts?.atmoTuning ?? SDK_DEFAULT_ATMO_TUNING;
   return `${buildWaterTuningHeader(water, atmo)}${worldWaterFragRaw}`;

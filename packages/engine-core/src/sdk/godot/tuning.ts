@@ -133,7 +133,6 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ATMO_FALLBACK_HORIZON_COLOR := ${JSON.stringify(A.fallbackHorizonColor)}`,
     `const ASHFOX_ATMO_FALLBACK_FOG_COLOR := ${JSON.stringify(A.fallbackFogColor)}`,
     `const ASHFOX_ATMO_FALLBACK_FOG_DENSITY: float = ${f(A.fallbackFogDensity)}`,
-    `const ASHFOX_ATMO_GTAO_RADIUS: float = ${f(A.gtaoRadius)}`,
     `const ASHFOX_ATMO_BLOOM_STRENGTH: float = ${f(A.bloomStrength)}`,
     `const ASHFOX_ATMO_BLOOM_THRESHOLD: float = ${f(A.bloomThreshold)}`,
     `const ASHFOX_ATMO_ACES_EXPOSURE: float = ${f(A.acesExposure)}`,

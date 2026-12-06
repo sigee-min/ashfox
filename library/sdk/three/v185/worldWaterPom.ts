@@ -5,22 +5,20 @@ import {
 } from './tuning';
 import {
   ASHFOX_POM_ENABLE_UNIFORM,
-  patchThreePomShaderSource,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
 } from './worldWaterMath';
 
-export interface AshfoxTerrainArrayBundle {
+interface AshfoxTerrainArrayBundle {
   readonly base: THREE.DataArrayTexture;
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
   readonly macroScales: readonly [number, number];
 }
 
-export interface BindWorldPomOptions {
+interface BindWorldPomOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
-  readonly isSoftwareRenderer?: (renderer: THREE.WebGLRenderer) => boolean;
 }
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
@@ -98,7 +96,7 @@ function resolveArrCache(
   return cache;
 }
 
-export function buildAshfoxArrayTex(
+function buildAshfoxArrayTex(
   tex: THREE.Texture | null | undefined,
   meta: AshfoxTerrainArrayMeta,
   srgb: boolean,
@@ -167,13 +165,7 @@ export function injectAshfoxTerrainArrayShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   bundle: AshfoxTerrainArrayBundle,
   waterTuning: AshfoxWaterTuningSpec = SDK_DEFAULT_WATER_TUNING,
-  software = false,
 ): void {
-  if (software) {
-    bundle.base.anisotropy = 1;
-    if (bundle.ormh) bundle.ormh.anisotropy = 1;
-    if (bundle.normal) bundle.normal.anisotropy = 1;
-  }
   Object.assign(shader.uniforms, {
     uAshfoxTerrainBaseArr: { value: bundle.base },
     uAshfoxTerrainOrmhArr: { value: bundle.ormh ?? bundle.base },
@@ -181,9 +173,9 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
     uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
-    uAshfoxPomScale: { value: software ? 0 : waterTuning.pomHeightScale },
-    uAshfoxPomFadeStart: { value: Math.min(waterTuning.pomFadeStartM, 5.0) },
-    uAshfoxPomFadeEnd: { value: Math.min(waterTuning.pomFadeEndM, 10.0) },
+    uAshfoxPomScale: { value: waterTuning.pomHeightScale },
+    uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
+    uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
     uAshfoxMacroScales: { value: new THREE.Vector2(bundle.macroScales[0], bundle.macroScales[1]) },
   });
   const patched = patchThreeTerrainArrayShaderSource(
@@ -192,50 +184,13 @@ export function injectAshfoxTerrainArrayShader(
     waterTuning,
   );
   shader.vertexShader = patched.vertexShader;
-  shader.fragmentShader = software
-    ? `#define ASHFOX_NO_POM 1\n${patched.fragmentShader}`
-    : patched.fragmentShader;
-}
-
-export function resolveAshfoxHeightMap(
-  std: THREE.MeshStandardMaterial,
-  worldRoot?: THREE.Object3D | null,
-): THREE.Texture | null {
-  const ud = std.userData as
-    | { ashfoxHeightMap?: THREE.Texture; heightPng?: THREE.Texture }
-    | undefined;
-  if (ud?.ashfoxHeightMap instanceof THREE.Texture) return ud.ashfoxHeightMap;
-  if (ud?.heightPng instanceof THREE.Texture) return ud.heightPng;
-  if (std.displacementMap) return std.displacementMap;
-  if (std.bumpMap) return std.bumpMap;
-  if (std.name === 'world_horizon') return null;
-  const rootTex = (worldRoot?.userData as { terrainHeightMap?: THREE.Texture } | undefined)
-    ?.terrainHeightMap;
-  return rootTex instanceof THREE.Texture && /terrain/i.test(std.name) ? rootTex : null;
-}
-
-export function injectAshfoxPomShader(
-  shader: THREE.WebGLProgramParametersWithUniforms,
-  heightTex: THREE.Texture,
-  waterTuning: AshfoxWaterTuningSpec = SDK_DEFAULT_WATER_TUNING,
-  software = false,
-): void {
-  Object.assign(shader.uniforms, {
-    uAshfoxHeightMap: { value: heightTex },
-    uAshfoxHasHeightMap: { value: 1 },
-    uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
-    uAshfoxPomScale: { value: software ? 0 : waterTuning.pomHeightScale },
-    uAshfoxPomFadeStart: { value: Math.min(waterTuning.pomFadeStartM, 5.0) },
-    uAshfoxPomFadeEnd: { value: Math.min(waterTuning.pomFadeEndM, 10.0) },
-  });
-  const patched = patchThreePomShaderSource(shader.fragmentShader);
-  shader.fragmentShader = software ? `#define ASHFOX_NO_POM 1\n${patched}` : patched;
+  shader.fragmentShader = patched.fragmentShader;
 }
 
 function installPomMaterialHook(
   std: THREE.MeshStandardMaterial,
   tag: string,
-  inject: (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void,
+  inject: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
 ): void {
   const ud = std.userData as Record<string, unknown>;
   if (!Object.prototype.hasOwnProperty.call(ud, '__ashfoxPomBaseCompile')) {
@@ -247,7 +202,7 @@ function installPomMaterialHook(
   std.customProgramCacheKey = () => `${baseKey ? baseKey.call(std) : ''}|${tag}`;
   std.onBeforeCompile = (shader, r) => {
     if (baseCompile) baseCompile.call(std, shader, r);
-    inject(shader, r);
+    inject(shader);
   };
   std.needsUpdate = true;
 }
@@ -335,32 +290,13 @@ function bindWorldMaterialPom(
   const waterTuning = options?.waterTuning ?? SDK_DEFAULT_WATER_TUNING;
   const ud = std.userData as Record<string, unknown>;
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
-  if (bundle) {
-    disposeDuplicateAtlasTextures(std, worldRoot, protectedTexs);
-    if (ud.__ashfoxTerrainArr === bundle.base) return;
-    ud.__ashfoxTerrainArr = bundle.base;
-    ud.__ashfoxPomBound = true;
-    installPomMaterialHook(std, 'terrainArr', (shader, renderer) =>
-      injectAshfoxTerrainArrayShader(
-        shader,
-        bundle,
-        waterTuning,
-        options?.isSoftwareRenderer?.(renderer) ?? false,
-      ),
-    );
-    return;
-  }
-  const heightTex = resolveAshfoxHeightMap(std, worldRoot);
-  if (!heightTex || ud.__ashfoxPomTex === heightTex) return;
-  ud.__ashfoxPomTex = heightTex;
+  if (!bundle) return;
+  disposeDuplicateAtlasTextures(std, worldRoot, protectedTexs);
+  if (ud.__ashfoxTerrainArr === bundle.base) return;
+  ud.__ashfoxTerrainArr = bundle.base;
   ud.__ashfoxPomBound = true;
-  installPomMaterialHook(std, 'pom', (shader, renderer) =>
-    injectAshfoxPomShader(
-      shader,
-      heightTex,
-      waterTuning,
-      options?.isSoftwareRenderer?.(renderer) ?? false,
-    ),
+  installPomMaterialHook(std, 'terrainArr', (shader) =>
+    injectAshfoxTerrainArrayShader(shader, bundle, waterTuning),
   );
 }
 

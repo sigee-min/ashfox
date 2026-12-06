@@ -23,13 +23,6 @@ interface WorldGradeShaderSpec {
   readonly bloomStrength: number;
   readonly bloomRadius: number;
   readonly bloomThreshold: number;
-  readonly gtaoRadius: number;
-  readonly gtaoDistanceExponent: number;
-  readonly gtaoThickness: number;
-  readonly gtaoScale: number;
-  readonly gtaoSamples: number;
-  readonly gtaoDistanceFalloff: number;
-  readonly gtaoBlendIntensity: number;
   readonly acesExposure: number;
 }
 
@@ -46,13 +39,6 @@ const buildWorldGradeShaderSpec = (
     bloomStrength: atmo.bloomStrength,
     bloomRadius: atmo.bloomRadius,
     bloomThreshold: atmo.bloomThreshold,
-    gtaoRadius: atmo.gtaoRadius,
-    gtaoDistanceExponent: atmo.gtaoDistanceExponent,
-    gtaoThickness: atmo.gtaoThickness,
-    gtaoScale: atmo.gtaoScale,
-    gtaoSamples: atmo.gtaoSamples,
-    gtaoDistanceFalloff: atmo.gtaoDistanceFalloff,
-    gtaoBlendIntensity: atmo.gtaoBlendIntensity,
     acesExposure: atmo.acesExposure,
   });
 
