@@ -443,7 +443,9 @@ const runOrientMaskAndReflPomTest = (): void => {
     fakeShader as unknown as THREE.WebGLProgramParametersWithUniforms,
     bundle,
   );
-  assert.ok(fakeShader.uniforms.uAshfoxLayerOrientMask?.value instanceof THREE.Vector2);
+  assert.ok(fakeShader.uniforms.uAshfoxMacroScales?.value instanceof THREE.Vector2);
+  assert.equal(fakeShader.uniforms.uAshfoxPomFadeStart?.value, 5);
+  assert.equal(fakeShader.uniforms.uAshfoxPomFadeEnd?.value, 10);
   let pomDuringRefl = 1;
   const planar = createAshfoxPlanarWaterController();
   const scene = new THREE.Scene();

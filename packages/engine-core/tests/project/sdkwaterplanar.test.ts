@@ -84,16 +84,16 @@ const run = async (): Promise<void> => {
     mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
     {} as THREE.WebGLRenderer,
   );
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 16);
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 8);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 10);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 5);
   assert.equal(mockShader.uniforms.uAshfoxHeightMap?.value, heightTex);
   assert.equal(mockShader.uniforms.uAshfoxPomEnable?.value, 1);
   assert.match(mockShader.fragmentShader, /float denom = beforeH - afterH;/);
   assert.match(mockShader.fragmentShader, /-afterH \/ max\(denom, 0\.0001\)/);
 
   // 4b. 3-tier POM GLSL + skipping world_horizon & LOD1/LOD2-only materials
-  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 8);
-  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 16);
+  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 5);
+  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 10);
   assert.equal(WORLD_WATER_TUNING.pomMidTierMaxM, 120);
   const arrPatched = patchThreeTerrainArrayShaderSource(
     THREE.ShaderLib.standard.vertexShader,
@@ -105,8 +105,8 @@ const run = async (): Promise<void> => {
     /bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;/,
   );
   assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
-  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(4\.0, 6\.0,/);
-  assert.match(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
+  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(2\.0, 3\.0,/);
+  assert.doesNotMatch(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
   assert.match(arrPatched.fragmentShader, /textureLod\(uAshfoxTerrainOrmhArr/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
   const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });

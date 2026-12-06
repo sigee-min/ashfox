@@ -21,6 +21,7 @@ import type {
   AshfoxWorldTimeStage,
 } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
+import { createAshfoxCloudLutTexture } from './worldCloudLut';
 import { bindWorldRootPom } from './worldWaterPom';
 
 const AERIAL_SECTIONS = parseGlslSections(worldAerialRaw);
@@ -60,6 +61,7 @@ interface AshfoxAerialUniforms {
   readonly uAerialFar: { value: number };
   readonly uAerialRayleighGain: { value: number };
   readonly uAerialMieGain: { value: number };
+  readonly uAerialFogDensity: { value: number };
   readonly uCameraSubterraneanFactor: { value: number };
 }
 
@@ -75,6 +77,7 @@ function createAerialUniforms(tuning: AshfoxAtmoTuningSpec): AshfoxAerialUniform
     uAerialFar: { value: tuning.aerialFarMeters },
     uAerialRayleighGain: { value: tuning.aerialRayleighGain },
     uAerialMieGain: { value: tuning.aerialMieGain },
+    uAerialFogDensity: { value: tuning.fallbackFogDensity },
     uCameraSubterraneanFactor: { value: 0 },
   };
 }
@@ -168,6 +171,7 @@ export function createAshfoxWorldAtmosphere(
   const fastSoftware = Boolean(options?.fastSoftware);
   const skyFragmentShader =
     options?.skyFragmentShader ?? `${buildSkyTuningHeader(tuning)}${worldSkyFragRaw}`;
+  const cloudLutTex = createAshfoxCloudLutTexture();
   const skyMat = new THREE.ShaderMaterial({
     name: 'world_sky',
     side: THREE.BackSide,
@@ -184,6 +188,7 @@ export function createAshfoxWorldAtmosphere(
       uSunColor: { value: new THREE.Color('#fff5e4') },
       uTime: { value: 0 },
       uCloudCover: { value: tuning.cloudCoverage },
+      uCloudLut: { value: cloudLutTex },
     },
     vertexShader: worldSkyVertRaw,
     fragmentShader: skyFragmentShader,
@@ -353,6 +358,7 @@ export function createAshfoxWorldAtmosphere(
       fallbackSun.position.copy(lightDir).multiplyScalar(280);
     }
     const density = computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult);
+    aerial.uAerialFogDensity.value = density;
     if (fog) {
       fog.color.copy(u.uHaze!.value as THREE.Color);
       fog.density = density;
@@ -502,6 +508,7 @@ export function createAshfoxWorldAtmosphere(
       group.removeFromParent();
       sky.geometry.dispose();
       skyMat.dispose();
+      cloudLutTex.dispose();
     },
   };
 }

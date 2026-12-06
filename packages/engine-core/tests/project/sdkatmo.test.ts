@@ -59,7 +59,7 @@ const run = async (): Promise<void> => {
   assert.match(threeTs, /GTAOPass/);
   assert.match(threeTs, /UnrealBloomPass/);
   assert.match(threeTs, /new CSM\(/);
-  assert.match(threeTs, /vAerialWorldPos/);
+  assert.match(threeTs, /vAshfoxAerial/);
 
   assert.match(csRuntime, /ConfigureWorldAtmosphere/);
   assert.match(csRuntime, /ConfigureWorldPostVolume/);
