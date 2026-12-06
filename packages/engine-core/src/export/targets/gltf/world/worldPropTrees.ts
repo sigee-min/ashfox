@@ -6,6 +6,7 @@ import {
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
+  downsampleRawLeafVolume,
   pruneDisconnected,
   setCell,
   shade,
@@ -20,6 +21,7 @@ export {
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
+  downsampleRawLeafVolume,
   pruneDisconnected,
   setCell,
   shade,
@@ -269,8 +271,9 @@ const addHangingRimSkirt = (
 
 /** Oak: 5 overlapping hemispherical voxel domes (5.0m-6.8m span), flat under-tiers, hanging skirts. */
 export const buildOakLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
+  const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / voxelSize);
+  const minCellY = Math.ceil(4.0 / baseSize);
   const domes: VoxelDomeSpec[] = [
     { cx: 0, cy: 6.2, cz: 0, rx: 2.5, ry: 2.2, rz: 2.5 },
     { cx: 0, cy: 7.8, cz: 0, rx: 1.8, ry: 1.5, rz: 1.8 },
@@ -287,16 +290,21 @@ export const buildOakLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid 
       rz: 1.7,
     });
   }
-  for (const dome of domes) fillVoxelDome(raw, 'prop_leaf_broad', dome, voxelSize, minCellY);
-  addHangingRimSkirt(raw, 'prop_leaf_broad', minCellY, voxelSize <= 0.5 ? 2 : 1);
-  return shadeLeafVolume(raw, voxelSize, srgb(0.24, 0.42, 0.26), srgb(0.56, 0.72, 0.32));
+  for (const dome of domes) fillVoxelDome(raw, 'prop_leaf_broad', dome, baseSize, minCellY);
+  addHangingRimSkirt(raw, 'prop_leaf_broad', minCellY, 2);
+  const gridRaw =
+    voxelSize > baseSize
+      ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
+      : raw;
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.24, 0.42, 0.26), srgb(0.56, 0.72, 0.32));
 };
 
 /** Birch: airy horizontal-stepped voxel leaf pads with sunlit golden-lime upper tiers. */
 export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
+  const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / voxelSize);
-  const padH = voxelSize <= 0.5 ? 2 : 1;
+  const minCellY = Math.ceil(4.0 / baseSize);
+  const padH = 2;
   const pads: readonly (readonly [number, number, number, number])[] = [
     [-1.0, 4.0, -0.5, 1.5],
     [1.0, 5.0, 0.5, 1.5],
@@ -307,7 +315,7 @@ export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGri
   const jitter = (rng() - 0.5) * 0.2;
   for (let i = 0; i < pads.length; i += 1) {
     const [px, py, pz, pr] = pads[i]!;
-    const y0 = Math.max(minCellY, Math.round(py / voxelSize));
+    const y0 = Math.max(minCellY, Math.round(py / baseSize));
     fillSteppedSlab(
       raw,
       'prop_leaf_birch',
@@ -317,7 +325,7 @@ export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGri
       y0 + padH - 1,
       pr,
       pr,
-      voxelSize,
+      baseSize,
     );
     if (i === pads.length - 1) {
       fillSteppedSlab(
@@ -329,32 +337,39 @@ export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGri
         y0 + padH * 2 - 1,
         pr * 0.65,
         pr * 0.65,
-        voxelSize,
+        baseSize,
       );
     }
   }
-  return shadeLeafVolume(raw, voxelSize, srgb(0.32, 0.5, 0.28), srgb(0.76, 0.84, 0.36));
+  const gridRaw =
+    voxelSize > baseSize
+      ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
+      : raw;
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.32, 0.5, 0.28), srgb(0.76, 0.84, 0.36));
 };
 
 /** Pine / Conifer: crisp stepped pyramidal voxel block whorls tapering to a voxel spire tip. */
 export const buildConiferLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
+  const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / voxelSize);
-  const maxCellY = Math.round(15.2 / voxelSize);
-  const whorlStep = Math.max(2, Math.round(2.0 / voxelSize));
-  const numWhorls = Math.max(3, Math.floor((maxCellY - minCellY) / whorlStep));
+  const minCellY = Math.ceil(4.0 / baseSize);
+  const maxCellY = Math.round(15.2 / baseSize);
+  const whorlStep = Math.round(2.0 / baseSize);
+  const numWhorls = Math.floor((maxCellY - minCellY) / whorlStep);
   const jitter = (rng() - 0.5) * 0.12;
   for (let w = 0; w < numWhorls; w += 1) {
     const frac = w / numWhorls;
     const y0 = minCellY + w * whorlStep;
-    const y1 = y0 + whorlStep - 1;
     const baseR = 3.2 * (1 - frac * 0.8) + jitter;
-    fillSteppedSlab(raw, 'prop_leaf_needle', 0, 0, y0, y1, baseR, baseR, voxelSize);
+    fillSteppedSlab(raw, 'prop_leaf_needle', 0, 0, y0, y0 + whorlStep - 1, baseR, baseR, baseSize);
   }
-  const spireStart = minCellY + numWhorls * whorlStep;
-  for (let y = spireStart; y <= maxCellY + 1; y += 1)
+  for (let y = minCellY + numWhorls * whorlStep; y <= maxCellY + 1; y += 1)
     raw.set(voxelKey(0, y, 0), 'prop_leaf_needle');
-  return shadeLeafVolume(raw, voxelSize, srgb(0.18, 0.34, 0.27), srgb(0.38, 0.54, 0.32));
+  const gridRaw =
+    voxelSize > baseSize
+      ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
+      : raw;
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.18, 0.34, 0.27), srgb(0.38, 0.54, 0.32));
 };
 
 /** Places subtle 0.3m outer rim sprig accents (10-15% max) on select outer crown corners for LOD0. */

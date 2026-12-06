@@ -20,6 +20,7 @@ import {
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
+  downsampleRawLeafVolume,
   pruneDisconnected,
   setCell,
   shade,
@@ -171,18 +172,17 @@ const fillPalmFronds = (
 
 /** Stepped voxel frond/crown clusters radiating from palm apex (crownBaseY >= 3.5m). */
 const buildPalmLeafGrid = (_rng: () => number, voxelSize = 0.5): VoxelGrid => {
+  const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(TREE_CROWN_BASE_M / voxelSize);
-  const snap = voxelSize <= 0.5 ? 2 : 1;
-  const hx = Math.round(2.0 / voxelSize);
-  const hy = Math.max(minCellY, Math.round(8.0 / voxelSize / snap) * snap);
-  if (voxelSize >= 1.5) {
-    fillLeafBox(raw, 'prop_leaf_frond', hx - 1, hx + 1, hy, hy, -1, 1);
-    fillLeafBox(raw, 'prop_leaf_frond', hx, hx, hy + 1, hy + 1, 0, 0);
-  } else {
-    fillPalmFronds(raw, hx, hy, voxelSize <= 0.5 ? 2 : 1);
-  }
-  return shadeLeafVolume(raw, voxelSize, srgb(0.24, 0.44, 0.24), srgb(0.62, 0.78, 0.36));
+  const minCellY = Math.ceil(TREE_CROWN_BASE_M / baseSize);
+  const hx = Math.round(2.0 / baseSize);
+  const hy = Math.max(minCellY, Math.round(8.0 / baseSize / 2) * 2);
+  fillPalmFronds(raw, hx, hy, 2);
+  const gridRaw =
+    voxelSize > baseSize
+      ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
+      : raw;
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.24, 0.44, 0.24), srgb(0.62, 0.78, 0.36));
 };
 
 const fillShrubRow = (
@@ -232,19 +232,27 @@ const buildShrubBerries = (
 
 /** Grounded 3-tier rounded voxel bush mound with optional crimson berry block accents. */
 const buildShrubLeafGrid = (rng: () => number, berries: boolean, voxelSize = 0.25): VoxelGrid => {
+  const baseSize = 0.25;
   const raw = new Map<number, PropSurfaceRole>();
-  const h = voxelSize <= 0.25 ? 2 : 1;
-  const snap = voxelSize <= 0.25 ? 2 : 1;
+  const h = 2;
   for (const [y0, rad] of [
     [0, 1.0],
     [h, 0.75],
     [h * 2, 0.5],
   ] as const) {
-    fillShrubTier(raw, y0, h, Math.max(1, Math.round(rad / voxelSize / snap) * snap));
+    fillShrubTier(raw, y0, h, Math.max(1, Math.round(rad / baseSize / 2) * 2));
   }
-  const r0 = Math.max(1, Math.round(1.0 / voxelSize / snap) * snap);
-  const overrides = berries ? buildShrubBerries(raw, r0, h, rng) : undefined;
-  return shadeLeafVolume(raw, voxelSize, srgb(0.24, 0.42, 0.24), srgb(0.58, 0.72, 0.36), overrides);
+  const r0 = Math.max(1, Math.round(1.0 / baseSize / 2) * 2);
+  const overrides =
+    berries && voxelSize <= baseSize ? buildShrubBerries(raw, r0, h, rng) : undefined;
+  const gridRaw = voxelSize > baseSize ? downsampleRawLeafVolume(raw, baseSize, voxelSize) : raw;
+  return shadeLeafVolume(
+    gridRaw,
+    voxelSize,
+    srgb(0.24, 0.42, 0.24),
+    srgb(0.58, 0.72, 0.36),
+    overrides,
+  );
 };
 
 export {

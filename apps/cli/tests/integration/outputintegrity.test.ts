@@ -66,6 +66,7 @@ try {
     'AshfoxAssetActor.cs',
     'AshfoxRuntime.cs',
     'AshfoxWorldFoliageMask.shader',
+    'AshfoxWorldLeafBlock.shader',
     'AshfoxWorldSky.shader',
     'AshfoxWorldWater.shader',
     'ashfox-three.ts',

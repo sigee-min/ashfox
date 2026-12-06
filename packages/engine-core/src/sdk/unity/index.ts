@@ -10,6 +10,7 @@ import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
 import {
   CS_WORLD_FIELDS,
   CS_WORLD_FOLIAGE_MASK_SHADER,
+  CS_WORLD_LEAF_BLOCK_SHADER,
   CS_WORLD_METHODS,
   CS_WORLD_TYPES,
 } from './world';
@@ -206,6 +207,7 @@ const UNITY_SHADER_FILES: readonly (readonly [string, string])[] = [
   ['AshfoxWorldWater.shader', CS_WORLD_WATER_SHADER],
   ['AshfoxWorldSky.shader', CS_WORLD_SKY_SHADER],
   ['AshfoxWorldFoliageMask.shader', CS_WORLD_FOLIAGE_MASK_SHADER],
+  ['AshfoxWorldLeafBlock.shader', CS_WORLD_LEAF_BLOCK_SHADER],
 ];
 
 const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {

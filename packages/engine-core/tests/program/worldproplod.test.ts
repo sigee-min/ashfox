@@ -46,6 +46,15 @@ assert.equal('buildBroadleafCanopy' in worldPropTrees, false);
 assert.equal('buildConiferCanopy' in worldPropTrees, false);
 assert.equal('buildSpeciesCanopy' in worldPropShapes, false);
 
+const yRange = (pos: readonly number[]): readonly [number, number] => {
+  let [minY, maxY] = [Infinity, -Infinity];
+  for (let i = 1; i < pos.length; i += 3) {
+    if (pos[i]! < minY) minY = pos[i]!;
+    if (pos[i]! > maxY) maxY = pos[i]!;
+  }
+  return [minY, maxY];
+};
+
 // 2. Greedy voxel leaf-block quad reduction >= 50% and zero cards on LOD1/LOD2.
 for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_shrub']) {
   const b = buildProceduralPropBundle(asset);
@@ -96,6 +105,20 @@ for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_
   assert.ok(
     lod2.leafBlocks.indices.length < b.leafBlocks.indices.length,
     `${asset} LOD2 crown (${lod2.leafBlocks.indices.length}) must be smaller than LOD0 (${b.leafBlocks.indices.length})`,
+  );
+
+  // Coarser LOD1 (1.0m) and LOD2 (1.0/1.5/2.0m) crown Y bounds stay within <= voxelSize of LOD0.
+  const [minY0, maxY0] = yRange(b.leafBlocks.positions);
+  const [minY1, maxY1] = yRange(lod1.leafBlocks.positions);
+  const [minY2, maxY2] = yRange(lod2.leafBlocks.positions);
+  const lod2Voxel = asset === 'berry_shrub' ? 1.0 : asset === 'palm_tree' ? 1.5 : 2.0;
+  assert.ok(
+    Math.abs(minY1 - minY0) <= 1.0 + 1e-4 && Math.abs(maxY1 - maxY0) <= 1.0 + 1e-4,
+    `${asset} LOD1 Y [${minY1},${maxY1}] drifted from LOD0 [${minY0},${maxY0}]`,
+  );
+  assert.ok(
+    Math.abs(minY2 - minY0) <= lod2Voxel + 1e-4 && Math.abs(maxY2 - maxY0) <= lod2Voxel + 1e-4,
+    `${asset} LOD2 Y [${minY2},${maxY2}] drifted from LOD0 [${minY0},${maxY0}]`,
   );
 }
 

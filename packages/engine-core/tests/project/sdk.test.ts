@@ -111,6 +111,7 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldFoliageMask.shader',
+      'AshfoxWorldLeafBlock.shader',
     ],
   );
   assert.deepEqual(

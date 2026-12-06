@@ -167,3 +167,23 @@ export const shadeLeafVolume = (
   }
   return { size: voxelSize, cells };
 };
+
+/** Downsamples a fine LOD0 raw leaf volume to coarser `targetSize` while preserving world Y/XZ bounds. */
+export const downsampleRawLeafVolume = (
+  baseRaw: ReadonlyMap<number, PropSurfaceRole>,
+  baseSize: number,
+  targetSize: number,
+  minWorldY = 0,
+): Map<number, PropSurfaceRole> => {
+  const minCellY = minWorldY > 0 ? Math.ceil(minWorldY / targetSize) : -Infinity;
+  const out = new Map<number, PropSurfaceRole>();
+  for (const [key, role] of baseRaw) {
+    const wx = (decodeVoxelX(key) + 0.5) * baseSize;
+    const wy = (decodeVoxelY(key) + 0.5) * baseSize;
+    const wz = (decodeVoxelZ(key) + 0.5) * baseSize;
+    const cy = Math.max(minCellY, Math.floor(wy / targetSize));
+    const ck = voxelKey(Math.floor(wx / targetSize), cy, Math.floor(wz / targetSize));
+    if (!out.has(ck)) out.set(ck, role);
+  }
+  return out;
+};

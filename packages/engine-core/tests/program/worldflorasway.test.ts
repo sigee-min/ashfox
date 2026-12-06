@@ -287,12 +287,26 @@ const verifySdkShaderParity = (): void => {
   });
   const threeTs = sdks.three[0]!.content;
   const unitySh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
+  const unityLeafSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
+  const unityCs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.doesNotMatch(threeTs, /position\.x \* 0\.7 \+ position\.z \* 0\.5/);
   assert.match(threeTs, /floor\(uv1\.x\)/);
   assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
   assert.match(unitySh, /floor\(v\.uv1\.x\)/);
   assert.match(unitySh, /0\.34 \* yArm/);
+  assert.match(unityLeafSh, /Shader "Ashfox\/WorldLeafBlock"/);
+  assert.match(
+    unityLeafSh,
+    /#pragma surface surf Standard fullforwardshadows addshadow vertex:vert/,
+  );
+  assert.match(unityLeafSh, /_BumpMap/);
+  assert.match(unityLeafSh, /_MetallicGlossMap/);
+  assert.match(unityLeafSh, /floor\(v\.texcoord1\.x\)/);
+  assert.match(unityLeafSh, /0\.34 \* yArm/);
+  assert.match(unityCs, /Shader\.Find\("Ashfox\/WorldLeafBlock"\)/);
+  assert.match(unityCs, /isLeafBlock \? leafSh : foliageSh/);
+  assert.match(unityCs, /ShadowCastingMode\.On/);
   assert.match(godotGd, /floor\(UV2\.x\)/);
   assert.match(godotGd, /0\.34 \* y_arm/);
 };
