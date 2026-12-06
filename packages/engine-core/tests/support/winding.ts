@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
+import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { MeshoptDecoder } from 'meshoptimizer';
+
+/** Unpacks scalar float encoded by `packWaterDepth` using the same 2-ALU formula as water shaders. */
+export const unpackWaterDepth = (
+  rawD: number,
+): { readonly depth: number; readonly marine: number } => {
+  const clamped = Math.max(rawD, 0);
+  const marine = clamped > 0 ? clamped - Math.floor(clamped) : 0;
+  return { depth: (clamped - marine) * 0.015625, marine };
+};
 
 /**
  * Generic glTF self-check: every triangle's winding (counter-clockwise front face) must agree with
@@ -54,6 +64,7 @@ interface GlbAccessor {
   readonly type: string;
 }
 interface GlbNode {
+  readonly name?: string;
   readonly mesh?: number;
   readonly children?: readonly number[];
   readonly translation?: readonly number[];
@@ -244,6 +255,115 @@ export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number
   const positions = readAccessor(json, bin, prim.attributes.POSITION!);
   applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
   return positions;
+};
+
+export interface GlbWaterVertex {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly depth: number;
+  readonly marine: number;
+  readonly fx: number;
+  readonly fz: number;
+  readonly cascX: number;
+  readonly cascY: number;
+}
+
+/** Converts greedy water buffers directly into decoded `GlbWaterVertex` entries. */
+export const waterBufToVertices = (buf: GreedyMeshBuffers): GlbWaterVertex[] => {
+  const out: GlbWaterVertex[] = [];
+  for (let i = 0; i < buf.positions.length / 3; i += 1) {
+    const { depth, marine } = unpackWaterDepth(buf.depth?.[i] ?? 0);
+    out.push({
+      x: buf.positions[i * 3]!,
+      y: buf.positions[i * 3 + 1]!,
+      z: buf.positions[i * 3 + 2]!,
+      depth,
+      marine,
+      fx: buf.uv1?.[i * 2] ?? 0,
+      fz: buf.uv1?.[i * 2 + 1] ?? 0,
+      cascX: buf.cascade?.[i * 3] ?? 0,
+      cascY: buf.cascade?.[i * 3 + 1] ?? 0,
+    });
+  }
+  return out;
+};
+
+/** Decodes every LOD0 water vertex (world position + wave attributes) from a chunk GLB. */
+export const readGlbWaterVertices = (
+  glb: Uint8Array,
+  nodeSuffix = '_LOD0_water',
+): GlbWaterVertex[] => {
+  const { json, bin } = parseGlb(glb);
+  const wIdx = (json.nodes ?? []).findIndex((n) => n.name?.endsWith(nodeSuffix));
+  if (wIdx < 0) return [];
+  const meshIdx = json.nodes![wIdx]!.mesh;
+  if (meshIdx === undefined) return [];
+  const out: GlbWaterVertex[] = [];
+  for (const prim of json.meshes![meshIdx]!.primitives) {
+    const pos = readAccessor(json, bin, prim.attributes.POSITION!);
+    applyNodeChainToPositions(json.nodes ?? [], meshIdx, pos);
+    const uv1 = readAccessor(json, bin, prim.attributes.TEXCOORD_1!);
+    const dep = readAccessor(json, bin, prim.attributes._WATER_DEPTH!);
+    const cas = readAccessor(json, bin, prim.attributes._WATER_CASCADE!);
+    for (let i = 0; i < dep.length; i += 1) {
+      const { depth, marine } = unpackWaterDepth(dep[i]!);
+      out.push({
+        x: pos[i * 3]!,
+        y: pos[i * 3 + 1]!,
+        z: pos[i * 3 + 2]!,
+        depth,
+        marine,
+        fx: uv1[i * 2]!,
+        fz: uv1[i * 2 + 1]!,
+        cascX: cas[i * 3]!,
+        cascY: cas[i * 3 + 1]!,
+      });
+    }
+  }
+  return out;
+};
+
+const smoothstep = (e0: number, e1: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Evaluates river-chop + precomputed 3-wave Gerstner displacement matching worldWater.vert.glsl. */
+export const evalWaterGerstner = (
+  v: GlbWaterVertex,
+  timeSec = 0.73,
+  waveHeight = 1.5,
+): readonly [number, number, number] => {
+  const casc = v.cascX >= 0.5 || v.cascY > 0 ? 1 : Math.min(1, Math.max(0, v.cascX * 2));
+  const waveScale = smoothstep(0.05, 0.95, Math.max(v.depth, 0)) * (1 - casc) * waveHeight;
+  const flowLen = Math.hypot(v.fx, v.fz);
+  const oceanW = v.marine * waveScale;
+  const riverW = (1 - v.marine) * smoothstep(0.02, 0.35, flowLen) * waveScale;
+  let [dx, dy, dz] = [0, 0, 0];
+  if (oceanW > 0.002) {
+    const base = 0.032 * oceanW;
+    for (const [nx, nz, k, c, st, amp, sp] of [
+      [0.860129, 0.510077, 0.46542113, 4.591044, 0.22, base * 0.48, 1.0],
+      [0.419058, -0.907959, 0.87266463, 3.3528245, 0.18, base * 0.32, 1.15],
+      [-0.769039, 0.639201, 1.61107316, 2.467612, 0.14, base * 0.2, 1.32],
+    ] as const) {
+      const ph = k * (nx * v.x + nz * v.z - c * timeSec * sp);
+      const q = st / Math.max(k * amp, 0.001);
+      dx += nx * q * amp * Math.cos(ph);
+      dy += amp * Math.sin(ph);
+      dz += nz * q * amp * Math.cos(ph);
+    }
+  }
+  if (riverW > 0.002 && flowLen > 0.001) {
+    const [dxF, dzF] = [v.fx / flowLen, v.fz / flowLen];
+    const along = v.x * dxF + v.z * dzF;
+    const across = v.x * -dzF + v.z * dxF;
+    const ph0 = along * 2.4 - timeSec * 3.8 + across * 1.1;
+    const ph1 = along * 4.3 - timeSec * 5.2 - across * 1.7;
+    dy += (Math.sin(ph0) * 0.62 + Math.sin(ph1) * 0.38) * 0.011 * riverW;
+  }
+  return [v.x + dx, v.y + dy, v.z + dz];
 };
 
 /**

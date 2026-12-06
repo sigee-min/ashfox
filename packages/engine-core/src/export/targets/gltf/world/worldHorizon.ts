@@ -10,7 +10,7 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
 import { ATLAS_ALBEDO_SLOT_COUNT, ATLAS_SLOT_ALBEDO, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
-import type { GreedyMeshBuffers } from './worldBuffer';
+import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
@@ -65,7 +65,7 @@ const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffer
     for (let k = 0; k < 2; k += 1) {
       water.normals.push(0, 1, 0);
       water.uv1!.push(0, 0);
-      water.depth!.push(12);
+      water.depth!.push(packWaterDepth(12, 1));
     }
   }
   for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
@@ -185,7 +185,16 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
     normals: [],
     entries: [],
     indices: [],
-    water: { positions: [], normals: [], uvs: [], uv1: [], depth: [], colors: [], indices: [] },
+    water: {
+      positions: [],
+      normals: [],
+      uvs: [],
+      uv1: [],
+      depth: [],
+      colors: [],
+      skipColors: true,
+      indices: [],
+    },
   };
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {

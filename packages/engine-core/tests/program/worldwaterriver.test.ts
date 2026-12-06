@@ -6,10 +6,20 @@ import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { WORLD_WATER_TUNING } from '../../src/settings';
 import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../../src/exports/worldSdk';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { packWaterDepth } from '../../src/export/targets/gltf/world/worldBuffer';
+import { sampleMarineBlend } from '../../src/export/targets/gltf/world/worldWaterHalo';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
-import { WATER_DROP_THRESHOLD } from '../../src/export/targets/gltf/world/worldWaterFlow';
-import { assertWindingMatchesNormals } from '../support/winding';
+import {
+  assertWindingMatchesNormals,
+  evalWaterGerstner,
+  readGlbWaterVertices,
+  unpackWaterDepth,
+  waterBufToVertices,
+  type GlbWaterVertex,
+} from '../support/winding';
+import { assertWatertightAndIdenticalCorners } from '../support/waterseam';
 
 const BODY =
   'terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }';
@@ -165,120 +175,6 @@ assert.ok(sharedChecked > 0, 'verified LOD1 chunk boundary shared river vertices
 
 type WaterBuf = NonNullable<ReturnType<typeof emitWaterSurfaceFromArrays>>;
 
-const assertWatertightAndIdenticalCorners = (water: WaterBuf, label: string): void => {
-  const seenPos = new Set<string>();
-  const edgeList: [number, number][] = [];
-  const uniqPts: { x: number; y: number; z: number }[] = [];
-  for (let v = 0; v + 3 < water.positions.length / 3; v += 4) {
-    const quad = [v, v + 1, v + 2, v + 3] as const;
-    const isSurf = quad.every(
-      (q) => water.normals[q * 3 + 1]! > 0.25 && (water.cascade?.[q * 3 + 1] ?? 0) <= 0.05,
-    );
-    if (!isSurf) continue;
-    for (let e = 0; e < 4; e += 1) edgeList.push([quad[e]!, quad[(e + 1) % 4]!]);
-    for (const q of quad) {
-      const x = water.positions[q * 3]!;
-      const y = water.positions[q * 3 + 1]!;
-      const z = water.positions[q * 3 + 2]!;
-      const k = `${Math.round(x * 1e4)}:${Math.round(y * 1e4)}:${Math.round(z * 1e4)}`;
-      if (!seenPos.has(k)) {
-        seenPos.add(k);
-        uniqPts.push({ x, y, z });
-      }
-    }
-  }
-  // 1. Zero 3D T-junctions on wet surface edges
-  for (const [va, vb] of edgeList) {
-    const [ax, ay, az] = [
-      water.positions[va * 3]!,
-      water.positions[va * 3 + 1]!,
-      water.positions[va * 3 + 2]!,
-    ];
-    const [bx, by, bz] = [
-      water.positions[vb * 3]!,
-      water.positions[vb * 3 + 1]!,
-      water.positions[vb * 3 + 2]!,
-    ];
-    const [dx, dy, dz] = [bx - ax, by - ay, bz - az];
-    const lenSq = dx * dx + dy * dy + dz * dz;
-    if (lenSq < 1e-8) continue;
-    const [minX, maxX] = [Math.min(ax, bx) - 1e-3, Math.max(ax, bx) + 1e-3];
-    const [minY, maxY] = [Math.min(ay, by) - 1e-3, Math.max(ay, by) + 1e-3];
-    const [minZ, maxZ] = [Math.min(az, bz) - 1e-3, Math.max(az, bz) + 1e-3];
-    for (const pt of uniqPts) {
-      if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY || pt.z < minZ || pt.z > maxZ) {
-        continue;
-      }
-      const t = ((pt.x - ax) * dx + (pt.y - ay) * dy + (pt.z - az) * dz) / lenSq;
-      if (t <= 1e-4 || t >= 1 - 1e-4) continue;
-      const perp = Math.hypot(pt.x - (ax + dx * t), pt.y - (ay + dy * t), pt.z - (az + dz * t));
-      assert.ok(
-        perp > 1e-4,
-        `${label}: T-junction at (${pt.x},${pt.y},${pt.z}) on edge (${ax},${ay},${az})->(${bx},${by},${bz})`,
-      );
-    }
-  }
-  // 2. Bit-identical (Y, uv1, depth, crestMask) on shared (vx, vz) across adjacent cells in the same reach
-  const edgeKey = (ax: number, az: number, bx: number, bz: number): string => {
-    const ka = `${Math.round(ax * 1e4)}:${Math.round(az * 1e4)}`;
-    const kb = `${Math.round(bx * 1e4)}:${Math.round(bz * 1e4)}`;
-    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-  };
-  const byEdge = new Map<string, [number, number][]>();
-  for (const [va, vb] of edgeList) {
-    const k = edgeKey(
-      water.positions[va * 3]!,
-      water.positions[va * 3 + 2]!,
-      water.positions[vb * 3]!,
-      water.positions[vb * 3 + 2]!,
-    );
-    const arr = byEdge.get(k);
-    if (arr) arr.push([va, vb]);
-    else byEdge.set(k, [[va, vb]]);
-  }
-  const sameVertAttrs = (a: number, b: number, k: string): void => {
-    assert.ok(
-      Math.abs(water.positions[a * 3 + 1]! - water.positions[b * 3 + 1]!) < 1e-6,
-      `${label}: Y mismatch at ${k}`,
-    );
-    assert.ok(
-      Math.abs(water.uv1![a * 2]! - water.uv1![b * 2]!) < 1e-6 &&
-        Math.abs(water.uv1![a * 2 + 1]! - water.uv1![b * 2 + 1]!) < 1e-6,
-      `${label}: uv1 mismatch at ${k}`,
-    );
-    assert.ok(
-      Math.abs(water.depth![a]! - water.depth![b]!) < 1e-6,
-      `${label}: depth mismatch at ${k}`,
-    );
-    assert.ok(
-      Math.abs((water.cascade?.[a * 3] ?? 0) - (water.cascade?.[b * 3] ?? 0)) < 1e-6,
-      `${label}: crestMask mismatch at ${k}`,
-    );
-  };
-  for (const [k, pairs] of byEdge) {
-    for (let i = 0; i < pairs.length; i += 1) {
-      for (let j = i + 1; j < pairs.length; j += 1) {
-        const [a0, a1] = pairs[i]!;
-        const [b0, b1] = pairs[j]!;
-        const matchOrder =
-          Math.abs(water.positions[a0 * 3]! - water.positions[b0 * 3]!) < 1e-4 &&
-          Math.abs(water.positions[a0 * 3 + 2]! - water.positions[b0 * 3 + 2]!) < 1e-4;
-        const [c0, c1] = matchOrder ? [b0, b1] : [b1, b0];
-        if (
-          Math.abs(water.positions[a0 * 3 + 1]! - water.positions[c0 * 3 + 1]!) >=
-            WATER_DROP_THRESHOLD ||
-          Math.abs(water.positions[a1 * 3 + 1]! - water.positions[c1 * 3 + 1]!) >=
-            WATER_DROP_THRESHOLD
-        ) {
-          continue;
-        }
-        sameVertAttrs(a0, c0, k);
-        sameVertAttrs(a1, c1, k);
-      }
-    }
-  }
-};
-
 // Verify LOD0 (stepM=1) and LOD1 (stepM=2) watertightness & Corner-SSOT on compiled world chunks
 for (const [step, downsample] of [
   [1, undefined],
@@ -346,16 +242,19 @@ const godotWater = fs.readFileSync(
   'utf8',
 );
 for (const [name, src] of [
-  ['three', WORLD_WATER_FRAGMENT_GLSL],
+  ['three_frag', WORLD_WATER_FRAGMENT_GLSL],
+  ['three_vert', WORLD_WATER_VERTEX_GLSL],
   ['unity', unityWater],
   ['godot', godotWater],
 ] as const) {
+  assert.doesNotMatch(src, /sqrt\s*\(\s*9\.81/, `${name} must use precomputed Gerstner constants`);
+  assert.doesNotMatch(src, /cascadeCore|cascade_core/, `${name} must delete opaque cascadeCore`);
+  if (name === 'three_vert') continue;
   assert.doesNotMatch(
     src,
     /floor\s*\(\s*(?:vUv|cellUv|cell_uv|across|worldXZ)/,
     `${name} must have zero floor() barcode stripes`,
   );
-  assert.doesNotMatch(src, /cascadeCore|cascade_core/, `${name} must delete opaque cascadeCore`);
 }
 
 // 5. Parallel nearby waterfall chutes (2m apart, same elevations) both emit independently regardless of order
@@ -413,5 +312,154 @@ for (const [name, src] of [
     fwd.indices.length,
     rev.indices.length,
     'parallel chutes emit identically in either order',
+  );
+}
+
+// 6. Simulated-Gerstner seam gate (t=0.73s, uWaveHeight=1.5): <=1e-4m intra-chunk & inter-chunk seams
+{
+  const key3 = (v: GlbWaterVertex) =>
+    `${Math.round(v.x * 1e4)}:${Math.round(v.y * 1e4)}:${Math.round(v.z * 1e4)}`;
+  const dist3 = (a: readonly [number, number, number], b: readonly [number, number, number]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const checkIntra = (
+    verts: readonly (GlbWaterVertex & { w: readonly [number, number, number] })[],
+    lbl: string,
+  ) => {
+    const seen = new Map<string, readonly [number, number, number]>();
+    for (const v of verts) {
+      if (v.cascY > 0.25) continue;
+      const pk = key3(v);
+      const prev = seen.get(pk);
+      if (prev) assert.ok(dist3(prev, v.w) <= 1e-4, `intra-chunk Gerstner seam at ${lbl} ${pk}`);
+      else seen.set(pk, v.w);
+    }
+  };
+  const bundle = buildWorldGltfBundle(world);
+  const byChunk = new Map(
+    bundle.chunks.map((c) => [
+      `${c.cx}_${c.cz}`,
+      readGlbWaterVertices(c.glbBytes).map((v) => ({ ...v, w: evalWaterGerstner(v) })),
+    ]),
+  );
+  for (const [k, verts] of byChunk) checkIntra(verts, k);
+  let interChecked = 0;
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx + 1 < hf.chunksPerAxis; cx += 1) {
+      const seamX = -hf.size * 0.5 + (cx + 1) * hf.chunkSize;
+      const bMap = new Map(
+        (byChunk.get(`${cx + 1}_${cz}`) ?? [])
+          .filter((v) => Math.abs(v.x - seamX) <= 0.3)
+          .map((v) => [key3(v), v.w] as const),
+      );
+      for (const a of byChunk.get(`${cx}_${cz}`) ?? []) {
+        if (Math.abs(a.x - seamX) > 1e-4 || a.cascY > 0.25) continue;
+        const match = bMap.get(key3(a));
+        assert.ok(match && dist3(a.w, match) <= 1e-4, `inter-chunk Gerstner gap at ${a.x},${a.z}`);
+        interChecked += 1;
+      }
+    }
+  }
+  const mouthProd: WorldProduct = {
+    ...world,
+    rivers: [
+      {
+        id: 'mouth',
+        width: 2,
+        maxFlow: 8,
+        points: [
+          [0.5, 6, 0.5],
+          [0.5, 5.88, 1.5],
+        ],
+      },
+    ],
+  };
+  const mBuf = emitWaterSurfaceFromArrays(
+    mouthProd,
+    new Float32Array(9).fill(4),
+    new Float32Array([6.1, 6.1, 5.88, 5.88, 5.88, 5.88, 5.5, 5.88, 5.88]),
+    3,
+    0,
+    0,
+    1,
+  )!;
+  const mouthVerts = waterBufToVertices(mBuf).map((v) => ({ ...v, w: evalWaterGerstner(v) }));
+  checkIntra(mouthVerts, 'river-mouth-to-lake');
+  assertWatertightAndIdenticalCorners(mBuf, 'river-mouth-to-lake');
+  assert.equal(mBuf.colors.length, 0, 'water skips vertex colors');
+  assert.ok(interChecked > 0, 'verified inter-chunk Gerstner border vertices');
+}
+
+// 7. Estuarine river-to-sea marine ∈ [0,1] regime + river chop & ocean swell seam parity
+{
+  const est = compileWorld(
+    parseWorldSource(
+      'ashfox 1\nworld est { terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 2; lakes = false; } } region isl { landform = basin; at = (0, 0); radius = 38; elevation = 24; climate = temperate; blend = 12; } }',
+      'est.ashfox',
+    ),
+  );
+  const estVerts = buildWorldGltfBundle(est).chunks.flatMap((c) =>
+    readGlbWaterVertices(c.glbBytes),
+  );
+  const riverVerts = estVerts.filter((v) => v.y > 4 && Math.hypot(v.fx, v.fz) > 0.1);
+  const seaVerts = estVerts.filter((v) => v.y < 1.2 && v.depth > 0.1 && Math.hypot(v.x, v.z) > 52);
+  const midVerts = estVerts.filter((v) => v.marine > 0.05 && v.marine < 0.95);
+  assert.ok(
+    riverVerts.length > 0 && seaVerts.length > 0 && midVerts.length > 0,
+    'estuary regimes present',
+  );
+  assert.ok(
+    riverVerts.every((v) => v.marine < 0.02),
+    'upstream rivers remain freshwater (marine=0)',
+  );
+  assert.ok(
+    seaVerts.every((v) => v.marine > 0.98),
+    'open ocean stays pure marine (marine=1)',
+  );
+  assert.ok(smooth.colors.length === 0 && cliff.colors.length === 0, 'water omits color arrays');
+  assert.ok(
+    unpackWaterDepth(Math.fround(packWaterDepth(600, 1))).marine > 0.99,
+    '600m float32 marine intact',
+  );
+  assert.match(
+    unityWater,
+    /cascMask[\s\S]*\(1\.0\s*-\s*cascMask\)/,
+    'unity suppresses chop on cascades',
+  );
+  assert.match(
+    godotWater,
+    /casc_mask[\s\S]*\(1\.0\s*-\s*casc_mask\)/,
+    'godot suppresses chop on cascades',
+  );
+  const twoLakes: WorldProduct = {
+    ...world,
+    lakes: [
+      { id: 'lo', center: [-30, 0], radius: 26, waterLevel: 5.88, cellCount: 1600 },
+      { id: 'hi', center: [30, 0], radius: 26, waterLevel: 20.88, cellCount: 1600 },
+    ],
+  };
+  const hf2 = twoLakes.heightfield;
+  const g2 = hf2.gridSize;
+  const h2 = new Float32Array(hf2.heights);
+  const w2 = new Float32Array(hf2.waterLevel);
+  const r2 = new Float32Array(hf2.riverMask);
+  for (let iz = 0; iz < g2; iz += 1) {
+    const wz = -hf2.size * 0.5 + iz * hf2.cellSize;
+    for (let ix = 0; ix < g2; ix += 1) {
+      const wx = -hf2.size * 0.5 + ix * hf2.cellSize;
+      const i = iz * g2 + ix;
+      r2[i] = 0;
+      if (Math.hypot(wx + 30, wz) <= 26) [h2[i], w2[i]] = [2.88, 5.88];
+      else if (Math.hypot(wx - 30, wz) <= 26) [h2[i], w2[i]] = [17.88, 20.88];
+      else [h2[i], w2[i]] = [30, -1e6];
+    }
+  }
+  const prod2: WorldProduct = {
+    ...twoLakes,
+    heightfield: { ...hf2, heights: h2, waterLevel: w2, riverMask: r2 },
+  };
+  assert.ok(sampleMarineBlend(prod2, -30, 0, 5.88, false) > 0.98, 'lower large lake gets marine=1');
+  assert.ok(
+    sampleMarineBlend(prod2, 30, 0, 20.88, false) > 0.98,
+    'elevated large lake gets marine=1',
   );
 }

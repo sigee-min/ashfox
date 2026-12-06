@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
+import { unpackWaterDepth } from '../support/winding';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { worldHorizonStep } from '../../src/project/world/limits';
 import { chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
@@ -351,7 +352,7 @@ const assertWatertightShorelinesAndRiverDepth = (product: WorldProduct): void =>
           continue;
         riverQuads += 1;
         assert.ok(
-          Math.max(...[0, 1, 2, 3].map((k) => w.depth![v + k]!)) >= 0.35,
+          Math.max(...[0, 1, 2, 3].map((k) => unpackWaterDepth(w.depth![v + k]!).depth)) >= 0.35,
           `river quad depth < 0.35 at (${w.positions[v * 3]},${w.positions[v * 3 + 2]})`,
         );
       }

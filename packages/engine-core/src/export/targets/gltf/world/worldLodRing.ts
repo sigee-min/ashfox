@@ -9,7 +9,7 @@ import {
 import { worldHorizonOuterHalf } from '../../../../project/world/limits';
 import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
-import type { GreedyMeshBuffers } from './worldBuffer';
+import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
 
 /**
  * Chunk LOD rings, one formula for both switch inputs a loader may use.
@@ -323,7 +323,15 @@ const emitOuterColumn = (
         : SLOT_DIRT;
   for (const seg of segs) emitStitchedWall(dst, seg, h, wallSlot);
   if (waterY !== null && h <= sea) {
-    pushOuterWaterQuad(dst.water, x0, z0, x1, z1, waterY, Math.max(0.5, waterY - h));
+    pushOuterWaterQuad(
+      dst.water,
+      x0,
+      z0,
+      x1,
+      z1,
+      waterY,
+      packWaterDepth(Math.max(0.5, waterY - h), 1),
+    );
   }
 };
 

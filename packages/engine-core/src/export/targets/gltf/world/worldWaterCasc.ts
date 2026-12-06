@@ -1,6 +1,11 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { pushCascadeWaterQuad, pushQuadCascade, type GreedyMeshBuffers } from './worldBuffer';
+import {
+  packWaterDepth,
+  pushCascadeWaterQuad,
+  pushQuadCascade,
+  type GreedyMeshBuffers,
+} from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 
 const FALL_FLOW_SPEED = 2.6;
@@ -66,6 +71,8 @@ const buildParabolicProfile = (dropH: number): readonly ProfileStation[] => {
   });
 };
 
+const CHUTE_PACKED_DEPTH = packWaterDepth(0.55, 0);
+
 const pushCascadeTri = (
   buf: GreedyMeshBuffers,
   p0: readonly [number, number, number],
@@ -83,9 +90,8 @@ const pushCascadeTri = (
   buf.positions.push(...p0, ...p1, ...p2);
   buf.normals.push(...n, ...n, ...n);
   buf.uvs.push(...uv0, ...uv1, ...uv2);
-  for (let i = 0; i < 12; i += 1) buf.colors.push(1);
   buf.uv1?.push(0, FALL_FLOW_SPEED, 0, FALL_FLOW_SPEED, 0, FALL_FLOW_SPEED);
-  buf.depth?.push(0.55, 0.55, 0.55);
+  buf.depth?.push(CHUTE_PACKED_DEPTH, CHUTE_PACKED_DEPTH, CHUTE_PACKED_DEPTH);
   buf.cascade?.push(...c0, ...c1, ...c2);
   buf.indices.push(base, base + 1, base + 2);
 };
@@ -395,7 +401,7 @@ const chuteSpanFitsTerrain = (
 const emitSingleWaterfallChute = (
   product: WorldProduct,
   wf: WorldProduct['waterfalls'][number],
-  buf: GreedyMeshBuffers,
+  buf: GreedyMeshBuffers | null,
   impacts: CascadeImpactSegment[],
 ): void => {
   const [dx, dz] = wf.direction;
@@ -416,24 +422,26 @@ const emitSingleWaterfallChute = (
   );
   if (!scale) return;
   const [perpX, perpZ] = [uz * halfW * scale, -ux * halfW * scale];
-  pushMergedCascadeManifold(
-    buf,
-    {
-      ax: tx - perpX,
-      az: tz - perpZ,
-      bx: tx + perpX,
-      bz: tz + perpZ,
-      loA: botY,
-      loB: botY,
-      hiA: topY,
-      hiB: topY,
-      dirX: ux,
-      dirZ: uz,
-      leftCheek: true,
-      rightCheek: true,
-    },
-    impacts,
-  );
+  const spec: CascadeSpanSpec = {
+    ax: tx - perpX,
+    az: tz - perpZ,
+    bx: tx + perpX,
+    bz: tz + perpZ,
+    loA: botY,
+    loB: botY,
+    hiA: topY,
+    hiB: topY,
+    dirX: ux,
+    dirZ: uz,
+    leftCheek: true,
+    rightCheek: true,
+  };
+  if (buf) {
+    pushMergedCascadeManifold(buf, spec, impacts);
+    return;
+  }
+  const g = buildManifoldGeom(spec, topY - botY, topY - botY);
+  impacts.push({ ax: g.fx0, az: g.fz0, bx: g.fx1, bz: g.fz1, dirX: ux, dirZ: uz, lo: botY });
 };
 
 const pointToSegmentDist = (px: number, pz: number, s: CascadeImpactSegment): number => {
@@ -462,7 +470,9 @@ const isCoveredByGridDrop = (
   });
 };
 
-/** Emits deduplicated cliff waterfall chutes with bevel rollover lips inside chunk bounds. */
+const WATERFALL_IMPACT_HALO_M = 4;
+
+/** Emits deduplicated cliff waterfall chutes inside chunk bounds and collects halo impacts. */
 export const emitWaterfallChutes = (
   product: WorldProduct,
   originX: number,
@@ -475,10 +485,14 @@ export const emitWaterfallChutes = (
   const gridDrops = impacts.slice();
   for (const wf of product.waterfalls) {
     if (waterfallHitsBridge(wf, product.bridges)) continue;
-    const inX = wf.top[0] >= originX && wf.top[0] < originX + spanM;
-    const inZ = wf.top[2] >= originZ && wf.top[2] < originZ + spanM;
-    if (inX && inZ && !isCoveredByGridDrop(wf, gridDrops, stepM)) {
-      emitSingleWaterfallChute(product, wf, buf, impacts);
-    }
+    const [tx, tz] = [wf.top[0], wf.top[2]];
+    const inHalo =
+      tx >= originX - WATERFALL_IMPACT_HALO_M &&
+      tx < originX + spanM + WATERFALL_IMPACT_HALO_M &&
+      tz >= originZ - WATERFALL_IMPACT_HALO_M &&
+      tz < originZ + spanM + WATERFALL_IMPACT_HALO_M;
+    if (!inHalo || isCoveredByGridDrop(wf, gridDrops, stepM)) continue;
+    const inChunk = tx >= originX && tx < originX + spanM && tz >= originZ && tz < originZ + spanM;
+    emitSingleWaterfallChute(product, wf, inChunk ? buf : null, impacts);
   }
 };
