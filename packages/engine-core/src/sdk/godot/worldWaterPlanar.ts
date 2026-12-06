@@ -1,4 +1,4 @@
-import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import { ASHFOX_REFL_DETAIL_LAYER, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 
 const T = WORLD_WATER_TUNING;
 const f = formatShaderFloat;
@@ -14,9 +14,11 @@ uniform sampler2DArray ormh_arr : hint_default_white, filter_linear_mipmap_aniso
 uniform sampler2DArray norm_arr : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ao_lut : hint_default_white, filter_linear, repeat_disable;
 uniform float orient_mask[64];
+uniform float pom_enable = 1.0;
 uniform float pom_scale : hint_range(0.0, 0.1) = ${f(T.pomHeightScale)};
 uniform float pom_fade_start = ${f(T.pomFadeStartM)};
 uniform float pom_fade_end = ${f(T.pomFadeEndM)};
+uniform float pom_mid_max = ${f(T.pomMidTierMaxM)};
 uniform vec2 macro_scales = vec2(24.0, 96.0);
 
 varying vec3 v_world_pos;
@@ -55,11 +57,11 @@ void vertex() {
 
 vec2 ashfox_pom_arr_uv(vec2 base_uv, vec2 ddx_uv, vec2 ddy_uv, vec3 view_dir, vec3 t_vec, vec3 b_vec, vec3 n_vec, float dist, float layer, vec2 cell, mat2 rot_mat, bool do_orient) {
 \tfloat fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
-\tif (fade <= 0.002) {
+\tif (pom_enable < 0.5 || fade <= 0.002) {
 \t\treturn base_uv;
 \t}
 \tvec3 t_view = vec3(dot(view_dir, t_vec), dot(view_dir, b_vec), max(abs(dot(view_dir, n_vec)), 0.25));
-\tfloat layers = 8.0;
+\tfloat layers = mix(4.0, 8.0, 1.0 - clamp(abs(dot(view_dir, n_vec)), 0.0, 1.0));
 \tfloat layer_depth = 1.0 / layers;
 \tfloat cur_layer = 0.0;
 \tvec2 delta_uv = ((t_view.xy / t_view.z) * (pom_scale * fade)) / layers;
@@ -68,7 +70,7 @@ vec2 ashfox_pom_arr_uv(vec2 base_uv, vec2 ddx_uv, vec2 ddy_uv, vec3 view_dir, ve
 \tvec2 cur_uv = base_uv;
 \tfloat cur_h = 1.0 - textureGrad(ormh_arr, vec3(ashfox_orient_uv(cur_uv, cell, rot_mat, do_orient), layer), r_ddx, r_ddy).a;
 \tfor (int i = 0; i < 8; i++) {
-\t\tif (cur_layer >= cur_h) {
+\t\tif (float(i) >= layers || cur_layer >= cur_h) {
 \t\t\tbreak;
 \t\t}
 \t\tcur_uv -= delta_uv;
@@ -85,13 +87,14 @@ vec2 ashfox_pom_arr_uv(vec2 base_uv, vec2 ddx_uv, vec2 ddy_uv, vec3 view_dir, ve
 
 void fragment() {
 \tfloat layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, 63.0);
-\tbool do_orient = (orient_mask[int(layer)] > 0.5) && (abs(v_world_norm.y) > 0.6);
+\tfloat dist = length(CAMERA_POSITION_WORLD - v_world_pos);
+\tbool far_tier = dist > pom_mid_max;
+\tbool do_orient = !far_tier && (orient_mask[int(layer)] > 0.5) && (abs(v_world_norm.y) > 0.6);
 \tvec2 cell = floor(UV + 1e-4);
 \tmat2 rot_mat = do_orient ? ashfox_cell_dihedral(cell) : mat2(vec2(1.0, 0.0), vec2(0.0, 1.0));
 \tvec2 ddx_uv = dFdx(UV);
 \tvec2 ddy_uv = dFdy(UV);
-\tfloat dist = length(CAMERA_POSITION_WORLD - v_world_pos);
-\tvec2 pom_uv = ashfox_pom_arr_uv(UV, ddx_uv, ddy_uv, normalize(VIEW), normalize(TANGENT), normalize(BINORMAL), normalize(NORMAL), dist, layer, cell, rot_mat, do_orient);
+\tvec2 pom_uv = (pom_enable > 0.5 && dist <= pom_fade_end) ? ashfox_pom_arr_uv(UV, ddx_uv, ddy_uv, normalize(VIEW), normalize(TANGENT), normalize(BINORMAL), normalize(NORMAL), dist, layer, cell, rot_mat, do_orient) : UV;
 \tvec2 sample_uv = ashfox_orient_uv(pom_uv, cell, rot_mat, do_orient);
 \tvec2 gx = do_orient ? rot_mat * ddx_uv : ddx_uv;
 \tvec2 gy = do_orient ? rot_mat * ddy_uv : ddy_uv;
@@ -101,9 +104,11 @@ void fragment() {
 \tfloat macro = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
 \tvec3 macro_tint = mix(vec3(0.97, 0.99, 1.02), vec3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
 \tALBEDO = textureGrad(base_arr, vec3(sample_uv, layer), gx, gy).rgb * (1.0 + 0.07 * macro) * macro_tint;
-\tvec3 map_n = textureGrad(norm_arr, vec3(sample_uv, layer), gx, gy).rgb * 2.0 - 1.0;
-\tif (do_orient) { map_n.xy = transpose(rot_mat) * map_n.xy; }
-\tNORMAL_MAP = map_n * 0.5 + 0.5;
+\tif (!far_tier) {
+\t\tvec3 map_n = textureGrad(norm_arr, vec3(sample_uv, layer), gx, gy).rgb * 2.0 - 1.0;
+\t\tif (do_orient) { map_n.xy = transpose(rot_mat) * map_n.xy; }
+\t\tNORMAL_MAP = map_n * 0.5 + 0.5;
+\t}
 \tROUGHNESS = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
 \tMETALLIC = ormh.b;
 \tAO = texture(ao_lut, vec2(UV2.x, 0.5)).r * mix(1.0, ormh.r, 0.55);
@@ -116,6 +121,10 @@ export const GD_WORLD_WATER_PLANAR_FIELDS: readonly string[] = [
   '\tvar _water_plane_y: float = 0.0',
   '\tvar _refl_downsample: int = 2',
   '\tvar _water_cull_mask: int = 2',
+  `\tconst ASHFOX_REFL_DETAIL_MASK: int = 1 << ${ASHFOX_REFL_DETAIL_LAYER}`,
+  `\tconst ASHFOX_REFL_MAX_FAR_M: float = ${f(T.reflMaxFarM)}`,
+  `\tconst ASHFOX_REFL_MAX_RES_PX: int = ${T.reflMaxResolutionPx}`,
+  `\tconst ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(T.reflMicroPropRadiusM)}`,
   '\tvar _uw_fog_saved: bool = false',
   '\tvar _saved_fog_enabled: bool = false',
   '\tvar _saved_fog_color: Color = Color.WHITE',
@@ -160,14 +169,15 @@ export const GD_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '\t\t\t_refl_viewport = SubViewport.new()',
   '\t\t\t_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS',
   '\t\t\t_refl_cam = Camera3D.new()',
-  '\t\t\t_refl_cam.cull_mask = 0x7FFFFFFF & ~_water_cull_mask',
+  '\t\t\t_refl_cam.cull_mask = 0x7FFFFFFF & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK',
   '\t\t\t_refl_viewport.add_child(_refl_cam)',
   '\t\t\troot.add_child(_refl_viewport)',
   '\t\tif _refl_cam != null and main_cam != null:',
+  '\t\t\tmain_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK',
   '\t\t\t_refl_cam.fov = main_cam.fov',
   '\t\t\t_refl_cam.near = main_cam.near',
-  '\t\t\t_refl_cam.far = main_cam.far',
-  '\t\t\t_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask',
+  '\t\t\t_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)',
+  '\t\t\t_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK',
   '',
   '\tfunc update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:',
   '\t\tif not is_nan(water_y):',
@@ -196,12 +206,35 @@ export const GD_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '\t\t\t\t_uw_fog_saved = false',
   '\t\treturn uw',
   '',
+  '\tfunc _has_visible_water_in_frustum(main_cam: Camera3D) -> bool:',
+  '\t\tif root == null:',
+  '\t\t\treturn false',
+  '\t\tvar planes: Array[Plane] = main_cam.get_frustum()',
+  '\t\tvar stack: Array = [root]',
+  '\t\twhile not stack.is_empty():',
+  '\t\t\tvar cur: Node = stack.pop_back()',
+  '\t\t\tif cur is MeshInstance3D and _is_water_mesh(cur):',
+  '\t\t\t\tvar mi := cur as MeshInstance3D',
+  '\t\t\t\tif mi.is_visible_in_tree():',
+  '\t\t\t\t\tvar aabb: AABB = mi.global_transform * mi.get_aabb()',
+  '\t\t\t\t\tvar inside := true',
+  '\t\t\t\t\tfor p in planes:',
+  '\t\t\t\t\t\tif p.is_point_over(aabb.get_support(-p.normal)):',
+  '\t\t\t\t\t\t\tinside = false',
+  '\t\t\t\t\t\t\tbreak',
+  '\t\t\t\t\tif inside:',
+  '\t\t\t\t\t\treturn true',
+  '\t\t\tfor child in cur.get_children():',
+  '\t\t\t\tstack.append(child)',
+  '\t\treturn false',
+  '',
   '\tfunc update_planar_reflection(main_cam: Camera3D) -> void:',
   '\t\tif _disposed or main_cam == null:',
   '\t\t\t_push_water_param("has_planar_refl", 0.0)',
   '\t\t\treturn',
+  '\t\tmain_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK',
   '\t\tvar uw: float = update_underwater_optics(main_cam)',
-  '\t\tif uw > 0.5 or main_cam.global_position.y < _water_plane_y + 0.02:',
+  '\t\tif uw > 0.5 or main_cam.global_position.y < _water_plane_y + 0.02 or not _has_visible_water_in_frustum(main_cam):',
   '\t\t\tif _refl_viewport != null:',
   '\t\t\t\t_refl_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED',
   '\t\t\t_push_water_param("has_planar_refl", 0.0)',
@@ -212,14 +245,16 @@ export const GD_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '\t\t\treturn',
   '\t\tvar vp := main_cam.get_viewport()',
   '\t\tif vp != null:',
-  '\t\t\tvar sz := Vector2i(maxi(2, int(vp.get_visible_rect().size.x) / _refl_downsample), maxi(2, int(vp.get_visible_rect().size.y) / _refl_downsample))',
+  '\t\t\tvar vrect := vp.get_visible_rect().size',
+  '\t\t\tvar scale_f := minf(1.0 / float(_refl_downsample), float(ASHFOX_REFL_MAX_RES_PX) / maxf(1.0, maxf(vrect.x, vrect.y)))',
+  '\t\t\tvar sz := Vector2i(maxi(2, int(vrect.x * scale_f)), maxi(2, int(vrect.y * scale_f)))',
   '\t\t\tif _refl_viewport.size != sz:',
   '\t\t\t\t_refl_viewport.size = sz',
   '\t\t_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS',
   '\t\t_refl_cam.fov = main_cam.fov',
   '\t\t_refl_cam.near = main_cam.near',
-  '\t\t_refl_cam.far = main_cam.far',
-  '\t\t_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask',
+  '\t\t_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)',
+  '\t\t_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK',
   '\t\tvar mp := main_cam.global_position',
   '\t\tvar mf := -main_cam.global_transform.basis.z',
   '\t\tvar mu := main_cam.global_transform.basis.y',

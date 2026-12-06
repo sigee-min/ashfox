@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createStudioIbl, configureStudioRenderer } from './viewer/ibl.js';
+import { createStudioIbl } from './viewer/ibl.js';
 import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
 import { createLodController } from './viewer/lod.js';
@@ -8,11 +8,12 @@ import { createViewerMounts } from './viewer/mounts.js';
 import { createSectionCut } from './viewer/section.js';
 import { loadGlbFromCache } from './viewer/cache.js';
 import { createThumbnailController } from './viewer/thumbs.js';
+import { createViewportHost } from './viewer/viewportHost.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
+import { mountWorldWater } from '../../packages/render-core/src/worldWater.ts';
 
 const isWorldManifestUrl = (url) =>
   typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
-import { mountWorldWater } from '../../packages/render-core/src/worldWater.ts';
 
 const siteCopy = (() => {
   try {
@@ -51,36 +52,12 @@ const bindLegacyDomControls = (scope, motion, ctrl, clips, reducedQuery, onUpdat
 
 const createStudioController = (host, initialOptions = {}) => {
   const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
-  const renderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    preserveDrawingBuffer: true,
-  });
-  configureStudioRenderer(renderer);
-  // Embedded views (the landing scenes) trade device pixels and frame rate for a smooth page.
-  if (initialOptions.maxPixelRatio) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialOptions.maxPixelRatio));
-  }
-  const minFrameSeconds = initialOptions.maxFps ? 1 / initialOptions.maxFps : 0;
-  renderer.setClearColor(0x000000, 0);
-  renderer.domElement.setAttribute('aria-label', siteCopy.previewLabel || 'Interactive 3D model');
-  for (const prev of host.querySelectorAll('canvas')) prev.remove();
-  host.append(renderer.domElement);
-
   const scene = new THREE.Scene();
-  const ibl = createStudioIbl(renderer, scene);
-  const stage = createStudioStage(scene, renderer, host);
-  const studioControls = createStudioControls(renderer, host, reducedQuery, () => emitState());
-  const lod = createLodController();
-  const motion = createMotionController(reducedQuery);
-  const section = createSectionCut(renderer);
-  const clock = new THREE.Clock();
 
   let currentModel = null;
   let currentSrc = '';
   let currentDomain = initialOptions.domain || 'model';
   let onStateCb = typeof initialOptions.onState === 'function' ? initialOptions.onState : null;
-  let visible = true;
   let loading = false;
   let ready = false;
   let errorMsg = null;
@@ -91,8 +68,14 @@ const createStudioController = (host, initialOptions = {}) => {
   let lastTimelineEmit = 0;
   let worldWater = null;
   let renderedFrames = 0;
+  let ibl = null;
+  let stage = null;
+  let studioControls = null;
+  const lod = createLodController();
+  const motion = createMotionController(reducedQuery);
+  let section = null;
 
-  const draw = (cam) => {
+  const drawScene = (cam, renderer) => {
     if (!stage.render(cam)) renderer.render(scene, cam);
     renderedFrames += 1;
     host.dataset.renderedFrames = String(renderedFrames);
@@ -100,6 +83,56 @@ const createStudioController = (host, initialOptions = {}) => {
     host.dataset.clipTime = Number(motion.getState().time || 0).toFixed(4);
     host.dataset.sectionCut = section.getCurrent().toFixed(3);
   };
+
+  const vp = createViewportHost(host, {
+    ariaLabel: siteCopy.previewLabel || 'Interactive 3D model',
+    maxPixelRatio: initialOptions.maxPixelRatio,
+    minIntervalMs: initialOptions.maxFps ? 1000 / initialOptions.maxFps : 0,
+    canDraw: () => !contextLost && ready,
+    onResize: () => {
+      const next = studioControls.resize();
+      stage.resize(next.w, next.h);
+    },
+    onFrame: (delta, renderer) => {
+      const animDelta = Math.min(delta, 0.05);
+      motion.update(animDelta);
+      section.update(animDelta);
+      studioControls.update(delta);
+      const cam = studioControls.camera;
+      if (worldWater) worldWater.update(animDelta, stage.getWaterEnv?.());
+      currentModel?.userData?.updateFlora?.(animDelta);
+      stage.update(cam, animDelta);
+      if (lod.update(cam.position)) emitState();
+      drawScene(cam, renderer);
+      const mState = motion.getState();
+      if (mState.playing && mState.duration > 0) {
+        const now = performance.now();
+        if (now - lastTimelineEmit >= 80) {
+          lastTimelineEmit = now;
+          emitState();
+        }
+      }
+    },
+    onContextLost: () => {
+      contextLost = true;
+      emitState();
+    },
+    onContextRestored: () => {
+      contextLost = false;
+      ibl.rebake();
+      stage.rebakeAtmosphere();
+      emitState();
+    },
+  });
+
+  if (initialOptions.maxPixelRatio) {
+    vp.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialOptions.maxPixelRatio));
+  }
+  const renderer = vp.renderer;
+  ibl = createStudioIbl(renderer, scene);
+  stage = createStudioStage(scene, renderer, host);
+  studioControls = createStudioControls(vp.canvas, host, reducedQuery, () => emitState());
+  section = createSectionCut(renderer);
 
   const getState = () => ({
     src: currentSrc,
@@ -130,6 +163,7 @@ const createStudioController = (host, initialOptions = {}) => {
     motion.dispose();
     lod.reset();
     section.attach(null);
+    vp.setLocalClipping(false);
     if (!currentModel) return;
     scene.remove(currentModel);
     stage.disposeModel(currentModel);
@@ -157,6 +191,8 @@ const createStudioController = (host, initialOptions = {}) => {
     loading = true;
     ready = false;
     errorMsg = null;
+    renderedFrames = 0;
+    vp.setPaused(false);
     delete host.dataset.ready;
     delete host.dataset.renderedFrames;
     delete host.dataset.cameraAzimuth;
@@ -170,6 +206,8 @@ const createStudioController = (host, initialOptions = {}) => {
             onProgress,
             signal: abortCtrl.signal,
             structures: opts.structures,
+            camera: studioControls.camera,
+            renderer,
             loadGlb: loadGlbFromCache,
           })
         : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
@@ -179,6 +217,7 @@ const createStudioController = (host, initialOptions = {}) => {
       scene.add(currentModel);
 
       const bounds = stage.attachModel(currentModel, domain);
+      vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
       worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
       studioControls.frameBounds(bounds, {
@@ -187,11 +226,11 @@ const createStudioController = (host, initialOptions = {}) => {
         enablePan: opts.enablePan ?? initialOptions.enablePan,
         cameraMode: opts.cameraMode,
       });
+      studioControls.camera.layers.enable(1);
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations);
 
       const dims = studioControls.resize();
-      renderer.setSize(dims.w, dims.h);
       stage.resize(dims.w, dims.h);
       if (opts.controlsRoot !== null) {
         bindLegacyDomControls(
@@ -210,10 +249,9 @@ const createStudioController = (host, initialOptions = {}) => {
       loading = false;
       ready = true;
       emitState();
-      draw(studioControls.camera);
+      vp.renderNow(0);
       return getState();
     } catch (err) {
-      // Silent only when this load was superseded or disposed (its own signal aborted).
       if (disposed || seq !== loadSeq) return null;
       loading = false;
       ready = false;
@@ -225,75 +263,18 @@ const createStudioController = (host, initialOptions = {}) => {
     }
   };
 
-  const resizeObs = new ResizeObserver(() => {
-    const next = studioControls.resize();
-    renderer.setSize(next.w, next.h);
-    stage.resize(next.w, next.h);
-  });
-  resizeObs.observe(host);
-  const visObs = new IntersectionObserver((entries) => {
-    // Several changes can arrive in one batch (e.g. mid-scroll); only the latest one counts.
-    visible = entries.at(-1)?.isIntersecting ?? true;
-  });
-  visObs.observe(host);
-
-  const cleanups = [() => resizeObs.disconnect(), () => visObs.disconnect()];
-  const listen = (target, type, fn) => {
-    target.addEventListener(type, fn);
-    cleanups.push(() => target.removeEventListener(type, fn));
-  };
-  listen(reducedQuery, 'change', () => {
+  const onReducedChange = () => {
     studioControls.syncAutoRotate();
     emitState();
-  });
-  listen(document, 'fullscreenchange', emitState);
-  listen(renderer.domElement, 'webglcontextlost', (e) => {
-    e.preventDefault();
-    contextLost = true;
-    emitState();
-  });
-  listen(renderer.domElement, 'webglcontextrestored', () => {
-    contextLost = false;
-    ibl.rebake();
-    stage.rebakeAtmosphere();
-    emitState();
-  });
-
-  let pending = 0;
-  renderer.setAnimationLoop(() => {
-    pending += clock.getDelta();
-    if (pending < minFrameSeconds) return;
-    const frameDelta = Math.min(pending, 0.1);
-    pending = 0;
-    if (disposed || contextLost || !visible || document.hidden) return;
-    const delta = Math.min(frameDelta, 0.05);
-    motion.update(delta);
-    section.update(delta);
-    studioControls.update(frameDelta);
-    const cam = studioControls.camera;
-    if (worldWater) worldWater.update(delta, stage.getWaterEnv?.());
-    currentModel?.userData?.updateFlora?.(delta);
-    stage.update(cam, delta);
-    if (lod.update(cam.position)) emitState();
-    draw(cam);
-
-    const mState = motion.getState();
-    if (mState.playing && mState.duration > 0) {
-      const now = performance.now();
-      if (now - lastTimelineEmit >= 80) {
-        lastTimelineEmit = now;
-        emitState();
-      }
-    }
-  });
+  };
+  reducedQuery.addEventListener('change', onReducedChange);
+  document.addEventListener('fullscreenchange', emitState);
 
   const emitAfter =
     (fn) =>
     (...args) => {
       fn(...args);
-      if (!disposed && !contextLost && ready) {
-        draw(studioControls.camera);
-      }
+      if (!disposed && !contextLost && ready) vp.renderNow(0);
       emitState();
     };
 
@@ -326,20 +307,25 @@ const createStudioController = (host, initialOptions = {}) => {
     },
     getExpressionVariantScales: () => motion.getExpressionVariantScales(),
     getState,
+    stop: () => {
+      if (disposed) return;
+      ++loadSeq;
+      abortCtrl?.abort();
+      motion.setPlaying(false);
+      vp.setPaused(true);
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;
       ++loadSeq;
       abortCtrl?.abort();
-      renderer.setAnimationLoop(null);
-      for (const fn of cleanups) fn();
+      reducedQuery.removeEventListener('change', onReducedChange);
+      document.removeEventListener('fullscreenchange', emitState);
+      vp.dispose();
       clearCurrentModel();
       stage.dispose();
       studioControls.dispose();
       ibl.dispose();
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
       const poster = host.querySelector('img');
       if (poster) poster.hidden = false;
       delete host.dataset.ready;
@@ -353,10 +339,8 @@ const createStudioController = (host, initialOptions = {}) => {
 
 const mounts = createViewerMounts(createStudioController);
 const thumbCtrl = createThumbnailController();
-
-// Independent, long-lived controllers for pages that show several live views (the landing
-// scenes). Each one stays mounted and only renders while its host is on screen.
 const sceneControllers = new WeakMap();
+
 const mountScene = async (host, src, options = {}) => {
   if (!host) return null;
   let controller = sceneControllers.get(host);
@@ -377,8 +361,3 @@ window.ashfoxViewer = {
 };
 
 thumbCtrl.observe(document);
-
-const initialHost = document.querySelector('[data-live-model]');
-if (initialHost?.dataset.modelSrc) {
-  void window.ashfoxViewer.mount(initialHost, initialHost.dataset.modelSrc);
-}

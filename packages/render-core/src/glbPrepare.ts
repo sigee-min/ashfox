@@ -38,9 +38,14 @@ const prepareMaterial = (mat: THREE.Material): void => {
   }
 };
 
-/** Applies Ashfox blend/unlit material flags and skinned-burst culling to a loaded glTF scene. */
+/** Applies Ashfox blend/unlit material flags, InstancedMesh bounds, and skinned-burst culling. */
 export const prepareAshfoxScene = (root: THREE.Object3D): void => {
   root.traverse((obj) => {
+    if ((obj as THREE.InstancedMesh).isInstancedMesh) {
+      const inst = obj as THREE.InstancedMesh;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+    }
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh || !mesh.material) return;
     for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {

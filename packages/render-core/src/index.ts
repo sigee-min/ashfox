@@ -11,3 +11,13 @@ export {
   resolveGltfExpressionVariant,
 } from './expressionPose';
 export { createVfxThreeGroup, evaluateVfxThreeGroup } from './vfxRender';
+export { registerSharedTextures, sharedTexturePlugin } from './sharedTextures';
+export { msftLodPlugin, registerMsftLod } from './msftLod';
+export {
+  MAX_CACHE_BYTES,
+  clearGlbCache,
+  fetchGlbBuffer,
+  getGlbCacheStats,
+  loadGlbFromCache,
+} from './glbCache';
+export { createLodController, type LodController, type LodState } from './lodController';

@@ -56,8 +56,15 @@ interface WorldWaterTuning {
   readonly toksvigRoughnessGain: number;
   readonly pomFadeStartM: number;
   readonly pomFadeEndM: number;
+  readonly pomMidTierMaxM: number;
   readonly pomHeightScale: number;
+  readonly reflMaxFarM: number;
+  readonly reflMaxResolutionPx: number;
+  readonly reflMicroPropRadiusM: number;
 }
+
+/** Three.js / Unity / Godot layer index excluded from planar reflection passes (`1 << 1`). */
+export const ASHFOX_REFL_DETAIL_LAYER = 1;
 
 /**
  * Single cross-engine tuning authority for water look, flow, and restrained foam
@@ -117,9 +124,13 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   underwaterTint: [0.025, 0.19, 0.27],
   toksvigDistMeters: 38.0,
   toksvigRoughnessGain: 0.28,
-  pomFadeStartM: 2.0,
-  pomFadeEndM: 18.0,
+  pomFadeStartM: 16.0,
+  pomFadeEndM: 25.0,
+  pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
+  reflMaxFarM: 220,
+  reflMaxResolutionPx: 1024,
+  reflMicroPropRadiusM: 1.25,
 });
 
 /** Formats a numeric constant with a decimal point for GLSL/HLSL/GDShader float literals. */

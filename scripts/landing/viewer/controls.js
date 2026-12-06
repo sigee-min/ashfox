@@ -27,9 +27,10 @@ const offsetFromAngles = (azimuth, elevation, distance) => {
   );
 };
 
-export const createStudioControls = (renderer, host, reducedMotionQuery, onStateChange) => {
+export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery, onStateChange) => {
+  const eventTarget = rendererOrTarget?.domElement ?? rendererOrTarget;
   const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 1000);
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const controls = new OrbitControls(camera, eventTarget);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minPolarAngle = 0.05;
@@ -86,7 +87,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
       controls.enablePan = baseEnablePan;
     }
   };
-  renderer.domElement.addEventListener('pointerdown', onPointerDown, {
+  eventTarget.addEventListener('pointerdown', onPointerDown, {
     capture: true,
   });
   window.addEventListener('pointerup', onPointerUp);
@@ -278,7 +279,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
     }),
     dispose: () => {
       controls.removeEventListener('start', cancelTransition);
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown, {
+      eventTarget.removeEventListener('pointerdown', onPointerDown, {
         capture: true,
       });
       window.removeEventListener('pointerup', onPointerUp);

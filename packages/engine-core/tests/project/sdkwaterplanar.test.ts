@@ -7,6 +7,8 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
 import {
+  ASHFOX_POM_ENABLE_UNIFORM,
+  ASHFOX_REFL_DETAIL_LAYER,
   WORLD_POM_FRAG_PARS,
   WORLD_POM_FRAG_SETUP,
   WORLD_WATER_FRAGMENT_GLSL,
@@ -16,6 +18,7 @@ import {
   computeReflectedCameraPose,
   computeUnderwaterBlend,
   patchThreePomShaderSource,
+  patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
 import { bindWorldRootPom } from '../../../render-core/src/worldWaterPom';
 import { mountWorldWater } from '../../../render-core/src/worldWater';
@@ -81,10 +84,44 @@ const run = async (): Promise<void> => {
     mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
     {} as THREE.WebGLRenderer,
   );
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 18);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 25);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 16);
   assert.equal(mockShader.uniforms.uAshfoxHeightMap?.value, heightTex);
+  assert.equal(mockShader.uniforms.uAshfoxPomEnable?.value, 1);
   assert.match(mockShader.fragmentShader, /float denom = beforeH - afterH;/);
   assert.match(mockShader.fragmentShader, /-afterH \/ max\(denom, 0\.0001\)/);
+
+  // 4b. 3-tier POM GLSL + skipping world_horizon & LOD1/LOD2-only materials
+  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 16);
+  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 25);
+  assert.equal(WORLD_WATER_TUNING.pomMidTierMaxM, 120);
+  const arrPatched = patchThreeTerrainArrayShaderSource(
+    THREE.ShaderLib.standard.vertexShader,
+    THREE.ShaderLib.standard.fragmentShader,
+  );
+  assert.match(arrPatched.fragmentShader, /bool ashfoxFarTier = ashfoxDist > 120\.0;/);
+  assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
+  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(4\.0, 8\.0,/);
+  const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });
+  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1_only' });
+  const hzNode = new THREE.Group();
+  hzNode.name = 'world_horizon';
+  hzNode.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hzOnlyMat));
+  const lod1Node = new THREE.Group();
+  lod1Node.name = 'c_0_0_LOD1';
+  lod1Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod1OnlyMat));
+  testRoot.add(hzNode, lod1Node);
+  bindWorldRootPom(testRoot, testRoot);
+  assert.equal(
+    (hzOnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
+    undefined,
+    'world_horizon-only material must never bind POM',
+  );
+  assert.equal(
+    (lod1OnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
+    undefined,
+    'LOD1-only material must never bind POM',
+  );
 
   // 5. Cross-engine parity across Three.js, Unity, and Godot
   const sdks = generateAllRuntimeSdks(MANIFEST);
@@ -108,7 +145,20 @@ const run = async (): Promise<void> => {
   }
   assert.match(WORLD_WATER_VERTEX_GLSL, /uReflMatrix/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uPlanarReflMap/);
+  assert.match(threeTs, /ASHFOX_REFL_DETAIL_LAYER = 1/);
+  assert.match(threeTs, /ASHFOX_REFL_MAX_FAR_M = 220/);
+  assert.match(threeTs, /ASHFOX_REFL_MAX_RES_PX = 1024/);
+  assert.match(threeTs, /ASHFOX_POM_ENABLE_UNIFORM/);
+  assert.match(threeTs, /Math\.min\(pCam\.far,\s*ASHFOX_REFL_MAX_FAR_M\)/);
+  assert.match(threeTs, /ASHFOX_REFL_MAX_RES_PX\s*\/\s*Math\.max/);
   assert.match(csRuntime, /ConfigurePlanarReflection/);
+  assert.match(csRuntime, /AshfoxReflDetailLayer = 1/);
+  assert.match(csRuntime, /AshfoxReflMaxFarM = 220\.0f/);
+  assert.match(csRuntime, /AshfoxReflMaxResPx = 1024/);
+  assert.match(csRuntime, /HasVisibleWaterInFrustum/);
+  assert.match(csRuntime, /Mathf\.Min\(mainCam\.farClipPlane,\s*AshfoxReflMaxFarM\)/);
+  assert.match(csRuntime, /Shader\.SetGlobalFloat\("_AshfoxPomEnable"/);
+  assert.match(csRuntime, /120\.0/);
   assert.match(csRuntime, /RenderPlanarReflection/);
   assert.match(csRuntime, /UpdateUnderwaterOptics/);
   assert.match(csRuntime, /BindTerrainPom/);
@@ -123,13 +173,16 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /float denom = beforeH - afterH;/);
   assert.match(csWater, /_ReflectionTex/);
   assert.match(csWater, /_UnderwaterFactor/);
+  assert.match(gdRuntime, /const ASHFOX_REFL_DETAIL_MASK: int = 1 << 1/);
+  assert.match(gdRuntime, /func _has_visible_water_in_frustum\(/);
+  assert.match(gdRuntime, /pom_mid_max\s*=\s*120\.0/);
   assert.match(gdRuntime, /func configure_planar_reflection\(/);
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
   assert.match(gdRuntime, /func bind_terrain_pom\(/);
   assert.match(gdRuntime, /func _bind_water_layers\(/);
   assert.match(gdRuntime, /\(cur as VisualInstance3D\)\.layers = _water_cull_mask/);
-  assert.match(gdRuntime, /~_water_cull_mask/);
+  assert.match(gdRuntime, /~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK/);
   assert.match(gdRuntime, /float denom = before_h - after_h;/);
   assert.match(gdWater, /reflection_tex/);
   assert.match(gdWater, /underwater_factor/);
@@ -162,28 +215,62 @@ const run = async (): Promise<void> => {
     );
     waterMesh.name = 'horizon_water';
     waterMesh.position.y = 2.0;
+    const floraMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.MeshStandardMaterial({ name: 'world_flora_mask' }),
+    );
+    floraMesh.name = 'c_0_0_flora';
+    const microProp = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 0.8, 0.4),
+      new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+    );
+    microProp.name = 'village_lantern';
+    const macroProp = new THREE.Mesh(
+      new THREE.BoxGeometry(4, 4, 4),
+      new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+    );
+    macroProp.name = 'village_well';
     const worldRoot = new THREE.Group();
-    worldRoot.add(waterMesh);
+    worldRoot.add(waterMesh, floraMesh, microProp, macroProp);
     scene.add(worldRoot);
 
     const mounted = mountWorldWater(worldRoot);
-    const mockSize = new THREE.Vector2(640, 400);
+    assert.equal(floraMesh.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
+    assert.equal(microProp.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
+    assert.equal(macroProp.layers.mask, 1, 'macro props remain visible in planar reflections');
+
+    const mockSize = new THREE.Vector2(3840, 2160);
     let renderedTargets = 0;
+    let clears = 0;
+    let setTargets = 0;
+    let lastRt: THREE.WebGLRenderTarget | null = null;
+    let lastReflCamFar = 0;
+    let lastReflCamMask = -1;
+    let pomDuringRender = -1;
     const fakeRenderer = {
       getSize: (v: THREE.Vector2) => v.copy(mockSize),
-      getPixelRatio: () => 1,
+      getPixelRatio: () => 2,
       getRenderTarget: () => null,
-      setRenderTarget: () => undefined,
-      clear: () => undefined,
-      render: () => {
+      setRenderTarget: (rt: THREE.WebGLRenderTarget | null) => {
+        setTargets += 1;
+        if (rt) lastRt = rt;
+      },
+      clear: () => {
+        clears += 1;
+      },
+      render: (_s: THREE.Scene, rCam: THREE.PerspectiveCamera) => {
         renderedTargets += 1;
+        lastReflCamFar = rCam.far;
+        lastReflCamMask = rCam.layers.mask;
+        pomDuringRender = ASHFOX_POM_ENABLE_UNIFORM.value;
       },
       xr: { enabled: false },
       shadowMap: { autoUpdate: true },
       capabilities: { isWebGL2: true },
     } as unknown as THREE.WebGLRenderer;
 
-    // Above water: planar reflection renders and uHasPlanarRefl becomes 1
+    // Above water in view: planar reflection renders with RT <= 1024px, far <= 220, Layer 1 masked, POM off
+    cam.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     cam.position.set(0, 6, 10);
     cam.lookAt(0, 2, 0);
     cam.updateMatrixWorld(true);
@@ -193,25 +280,81 @@ const run = async (): Promise<void> => {
     assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 1);
     assert.equal(wMat.uniforms.uIsUnderwater!.value, 0);
     assert.equal(scene.fog, surfaceFog);
+    assert.equal(lastReflCamFar, 220);
+    assert.equal(lastReflCamMask, cam.layers.mask & ~(1 << ASHFOX_REFL_DETAIL_LAYER));
+    assert.equal(lastRt!.width, 1024);
+    assert.equal(lastRt!.height, 576);
+    assert.equal(pomDuringRender, 0, 'reflection pass must execute 0 POM steps');
+    assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'POM restored after reflection pass');
+
+    // Off-frustum camera looking away from water: 0 draw calls, 0 clears, 0 RT switches
+    const prevRenders = renderedTargets;
+    const prevClears = clears;
+    const prevSetTargets = setTargets;
+    cam.position.set(0, 6, 30);
+    cam.lookAt(0, 6, 60);
+    cam.updateMatrixWorld(true);
+    mounted.renderReflection(fakeRenderer, scene, cam);
+    assert.equal(renderedTargets, prevRenders, 'off-frustum water triggers 0 reflection draws');
+    assert.equal(clears, prevClears, 'off-frustum water triggers 0 RT clears');
+    assert.equal(setTargets, prevSetTargets, 'off-frustum water triggers 0 RT state changes');
+    assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 0);
+
+    // Off-screen elevated pool behind camera must NOT hijack waterY
+    const highBehindGeo = new THREE.PlaneGeometry(40, 40);
+    highBehindGeo.rotateX(-Math.PI / 2);
+    const highBehindMesh = new THREE.Mesh(
+      highBehindGeo,
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    highBehindMesh.name = 'high_pool_water';
+    highBehindMesh.position.set(0, 12, 80);
+    const frontWaterMesh = new THREE.Mesh(
+      waterGeo,
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    frontWaterMesh.name = 'front_water';
+    frontWaterMesh.position.y = 2.0;
+    const highRoot = new THREE.Group();
+    highRoot.add(frontWaterMesh, highBehindMesh);
+    scene.add(highRoot);
+    const highMounted = mountWorldWater(highRoot);
+    cam.position.set(0, 14, 15);
+    cam.lookAt(0, 2, -5);
+    cam.updateMatrixWorld(true);
+    highMounted.renderReflection(fakeRenderer, scene, cam);
+    const highMat = frontWaterMesh.material as unknown as THREE.ShaderMaterial;
+    assert.ok(
+      Math.abs(Number(highMat.uniforms.uWaterY!.value) - 2) < 1e-4,
+      'off-screen elevated pool must not hijack waterY',
+    );
+    highMounted.dispose();
+    scene.remove(highRoot);
 
     // Underwater: planar reflection skips cleanly, uIsUnderwater = 1, underwater fog applies
+    const rendersBeforeUw = renderedTargets;
     cam.position.set(0, 0.5, 0);
     cam.lookAt(0, 2, -2);
     cam.updateMatrixWorld(true);
     mounted.renderReflection(fakeRenderer, scene, cam);
-    assert.equal(renderedTargets, 1, 'underwater skips planar reflection pass');
+    assert.equal(renderedTargets, rendersBeforeUw, 'underwater skips planar reflection pass');
     assert.equal(wMat.uniforms.uHasPlanarRefl!.value, 0);
     assert.equal(wMat.uniforms.uIsUnderwater!.value, 1);
     assert.notEqual(scene.fog, surfaceFog, 'underwater fog replaces surface fog');
 
     // Back above water: original surface fog is restored
     cam.position.set(0, 6, 10);
+    cam.lookAt(0, 2, 0);
     cam.updateMatrixWorld(true);
     mounted.renderReflection(fakeRenderer, scene, cam);
     assert.equal(scene.fog, surfaceFog, 'surface fog restored when exiting water');
 
     mounted.dispose();
     waterGeo.dispose();
+    highBehindGeo.dispose();
+    floraMesh.geometry.dispose();
+    microProp.geometry.dispose();
+    macroProp.geometry.dispose();
     plainMesh.geometry.dispose();
     pomMesh.geometry.dispose();
     plainMat.dispose();

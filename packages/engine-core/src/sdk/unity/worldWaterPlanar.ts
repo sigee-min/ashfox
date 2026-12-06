@@ -1,4 +1,4 @@
-import { WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
+import { ASHFOX_REFL_DETAIL_LAYER, WORLD_WATER_TUNING, formatShaderFloat } from '../../settings';
 
 const T = WORLD_WATER_TUNING;
 const f = formatShaderFloat;
@@ -37,6 +37,7 @@ const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
             UNITY_DECLARE_TEX2DARRAY(_NormArr);
             sampler2D _AoLut;
             float _OrientMask[64];
+            float _AshfoxPomEnable;
             float _PomScale;
             float _PomFadeStart;
             float _PomFadeEnd;
@@ -87,8 +88,8 @@ const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
             float2 ashfoxPomArrUv(float2 baseUv, float2 ddxUv, float2 ddyUv, float3 tView, float dist, float layer, float2 cell, float2x2 rotMat, bool doOrient)
             {
                 float fade = 1.0 - smoothstep(_PomFadeStart, _PomFadeEnd, dist);
-                if (fade <= 0.002) return baseUv;
-                float layers = 8.0;
+                if (_AshfoxPomEnable < 0.5 || fade <= 0.002) return baseUv;
+                float layers = lerp(4.0, 8.0, 1.0 - saturate(abs(tView.z)));
                 float layerDepth = 1.0 / layers;
                 float curLayer = 0.0;
                 float2 deltaUv = ((tView.xy / tView.z) * (_PomScale * fade)) / layers;
@@ -98,7 +99,7 @@ const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
                 float curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
                 for (int k = 0; k < 8; k++)
                 {
-                    if (curLayer >= curH) break;
+                    if ((float)k >= layers || curLayer >= curH) break;
                     curUv -= deltaUv;
                     curLayer += layerDepth;
                     curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
@@ -114,17 +115,24 @@ const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
             fixed4 frag(v2f i) : SV_Target
             {
                 float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 63.0);
-                bool doOrient = (_OrientMask[(int)layer] > 0.5) && (abs(i.worldNorm.y) > 0.6);
+                float dist = length(_WorldSpaceCameraPos - i.worldPos);
+                bool farTier = dist > ${f(T.pomMidTierMaxM)};
+                bool doOrient = !farTier && (_OrientMask[(int)layer] > 0.5) && (abs(i.worldNorm.y) > 0.6);
                 float2 cell = floor(i.uv + 1e-4);
                 float2x2 rotMat = doOrient ? ashfoxCellDihedral(cell) : float2x2(1.0, 0.0, 0.0, 1.0);
                 float2 ddxUv = ddx(i.uv); float2 ddyUv = ddy(i.uv);
-                float dist = length(_WorldSpaceCameraPos - i.worldPos);
-                float2 pomUv = ashfoxPomArrUv(i.uv, ddxUv, ddyUv, i.tView, dist, layer, cell, rotMat, doOrient);
+                float2 pomUv = (_AshfoxPomEnable > 0.5 && dist <= _PomFadeEnd) ? ashfoxPomArrUv(i.uv, ddxUv, ddyUv, i.tView, dist, layer, cell, rotMat, doOrient) : i.uv;
                 float2 sampleUv = ashfoxOrientUv(pomUv, cell, rotMat, doOrient);
                 float2 gX = doOrient ? mul(rotMat, ddxUv) : ddxUv;
                 float2 gY = doOrient ? mul(rotMat, ddyUv) : ddyUv;
                 fixed4 col = _BaseArr.SampleGrad(sampler_BaseArr, float3(sampleUv, layer), gX, gY);
                 float4 ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, float3(sampleUv, layer), gX, gY);
+                if (!farTier)
+                {
+                    float3 mapN = _NormArr.SampleGrad(sampler_NormArr, float3(sampleUv, layer), gX, gY).xyz * 2.0 - 1.0;
+                    if (doOrient) mapN.xy = mul(transpose(rotMat), mapN.xy);
+                    col.rgb *= saturate(0.85 + 0.15 * mapN.z);
+                }
                 float m24 = ashfoxSmoothNoise(i.worldPos.xz / max(_MacroScales.x, 1.0) + i.worldPos.y * 0.015) * 2.0 - 1.0;
                 float m96 = ashfoxSmoothNoise(i.worldPos.xz / max(_MacroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
                 float macro = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
@@ -139,6 +147,10 @@ const CS_WORLD_TERRAIN_ARRAY_SHADER = `Shader "Ashfox/WorldTerrainArray"
 }`;
 
 export const CS_WORLD_WATER_PLANAR_FIELDS: readonly string[] = [
+  `        public const int AshfoxReflDetailLayer = ${ASHFOX_REFL_DETAIL_LAYER};`,
+  `        private const float AshfoxReflMaxFarM = ${f(T.reflMaxFarM)}f;`,
+  `        private const int AshfoxReflMaxResPx = ${T.reflMaxResolutionPx};`,
+  `        private const float AshfoxReflMicroPropRadiusM = ${f(T.reflMicroPropRadiusM)}f;`,
   '        private Camera _reflCam; private RenderTexture _reflRt; private float _waterPlaneY; private int _reflDownsample = 2; private int _reflMask = ~0;',
   '        private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;',
   `        public const string AshfoxWorldTerrainArrayShader = ${JSON.stringify(CS_WORLD_TERRAIN_ARRAY_SHADER)};`,
@@ -157,7 +169,8 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '        }',
   '        private RenderTexture EnsureReflectionTarget(int camW, int camH)',
   '        {',
-  '            int w = Mathf.Max(2, camW / _reflDownsample); int h = Mathf.Max(2, camH / _reflDownsample);',
+  '            float scale = Mathf.Min(1f / _reflDownsample, (float)AshfoxReflMaxResPx / Mathf.Max(1, Mathf.Max(camW, camH)));',
+  '            int w = Mathf.Max(2, Mathf.FloorToInt(camW * scale)); int h = Mathf.Max(2, Mathf.FloorToInt(camH * scale));',
   '            if (_reflRt != null && _reflRt.width == w && _reflRt.height == h) return _reflRt;',
   '            if (_reflRt != null) _reflRt.Release();',
   '            _reflRt = new RenderTexture(w, h, 16, RenderTextureFormat.DefaultHDR) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };',
@@ -186,13 +199,23 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '            }',
   '            return uw;',
   '        }',
+  '        private bool HasVisibleWaterInFrustum(Camera mainCam)',
+  '        {',
+  '            if (Root == null) return false;',
+  '            var planes = GeometryUtility.CalculateFrustumPlanes(mainCam);',
+  '            foreach (var r in Root.GetComponentsInChildren<Renderer>(true)) {',
+  '                if (IsWaterRenderer(r) && r.enabled && r.gameObject.activeInHierarchy && GeometryUtility.TestPlanesAABB(planes, r.bounds)) return true;',
+  '            }',
+  '            return false;',
+  '        }',
   '        public void RenderPlanarReflection(Camera mainCam)',
   '        {',
   '            if (_disposed || mainCam == null) { PushWaterFloat("_HasPlanarRefl", 0f); return; }',
+  '            mainCam.cullingMask |= (1 << AshfoxReflDetailLayer);',
   '            float uw = UpdateUnderwaterOptics(mainCam);',
-  '            if (uw > 0.5f || mainCam.transform.position.y < _waterPlaneY + 0.02f) { PushWaterFloat("_HasPlanarRefl", 0f); return; }',
+  '            if (uw > 0.5f || mainCam.transform.position.y < _waterPlaneY + 0.02f || !HasVisibleWaterInFrustum(mainCam)) { PushWaterFloat("_HasPlanarRefl", 0f); return; }',
   '            if (_reflCam == null) ConfigurePlanarReflection(mainCam, _waterPlaneY, _reflDownsample, _reflMask);',
-  '            _reflCam.CopyFrom(mainCam); _reflCam.enabled = false;',
+  '            _reflCam.CopyFrom(mainCam); _reflCam.enabled = false; _reflCam.farClipPlane = Mathf.Min(mainCam.farClipPlane, AshfoxReflMaxFarM);',
   '            var rt = EnsureReflectionTarget(Mathf.Max(64, mainCam.pixelWidth), Mathf.Max(64, mainCam.pixelHeight));',
   '            var reflMat = Matrix4x4.identity; reflMat.m11 = -1f; reflMat.m13 = 2f * _waterPlaneY;',
   '            _reflCam.worldToCameraMatrix = mainCam.worldToCameraMatrix * reflMat;',
@@ -200,11 +223,11 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '            var cnorm = _reflCam.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;',
   '            var clipPlane = new Vector4(cnorm.x, cnorm.y, cnorm.z, -Vector3.Dot(cpos, cnorm));',
   '            _reflCam.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlane);',
-  '            _reflCam.cullingMask = _reflMask; _reflCam.targetTexture = rt;',
+  '            _reflCam.cullingMask = (_reflMask & mainCam.cullingMask) & ~(1 << AshfoxReflDetailLayer); _reflCam.targetTexture = rt;',
   '            var hidden = new List<Renderer>();',
   '            if (Root != null) foreach (var r in Root.GetComponentsInChildren<Renderer>(true)) { if (IsWaterRenderer(r) && r.enabled) { r.enabled = false; hidden.Add(r); } }',
   '            bool prevInvert = GL.invertCulling; GL.invertCulling = true;',
-  '            try { _reflCam.Render(); } finally { GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }',
+  '            try { Shader.SetGlobalFloat("_AshfoxPomEnable", 0f); _reflCam.Render(); } finally { Shader.SetGlobalFloat("_AshfoxPomEnable", 1f); GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }',
   '            var vp = GL.GetGPUProjectionMatrix(_reflCam.projectionMatrix, true) * _reflCam.worldToCameraMatrix;',
   '            PushWaterTex("_ReflectionTex", rt); PushWaterMatrix("_AshfoxWaterReflVP", vp); PushWaterFloat("_HasPlanarRefl", 1f);',
   '        }',
@@ -222,6 +245,7 @@ export const CS_WORLD_WATER_PLANAR_METHODS: readonly string[] = [
   '        }',
   `        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask = null, float scale = ${f(T.pomHeightScale)}f, float fadeEnd = ${f(T.pomFadeEndM)}f)`,
   '        {',
+  '            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);',
   '            if (scope == null || baseArr == null) return;',
   '            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {',
   '                foreach (var m in r.sharedMaterials) {',

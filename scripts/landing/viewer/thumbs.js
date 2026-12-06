@@ -16,6 +16,7 @@ import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worl
 import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
 import { loadGlbFromCache } from './cache.js';
+import { disposeObjectResources } from './scene.js';
 
 const THUMB_WIDTH = 480;
 const THUMB_HEIGHT = 360;
@@ -47,27 +48,10 @@ const createBackdropTexture = () => {
   return tex;
 };
 
-const disposeSceneTree = (root) => {
-  if (!root) return;
-  const texKeys = [
-    'map',
-    'normalMap',
-    'roughnessMap',
-    'metalnessMap',
-    'emissiveMap',
-    'aoMap',
-    'alphaMap',
-    'bumpMap',
-    'specularMap',
-  ];
-  root.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
-    for (const mat of mats) {
-      for (const key of texKeys) mat[key]?.dispose?.();
-      mat.dispose?.();
-    }
-  });
+const applyThumbUrl = (img, url) => {
+  img.src = url;
+  img.dataset.thumbReady = 'true';
+  img.classList.add('is-rendered');
 };
 
 const isVisibleInHierarchy = (obj) => {
@@ -304,15 +288,15 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
     mixer?.stopAllAction();
     mixer?.uncacheRoot(gltf.scene);
     studioScene.remove(gltf.scene);
-    disposeSceneTree(gltf.scene);
+    disposeObjectResources(gltf.scene);
   }
 };
 
 const renderWorldAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer } = ctx;
   const worldScene = new THREE.Scene();
-  const atmo = createWorldAtmosphere(worldScene, renderer);
-  const post = createWorldPost(renderer, worldScene);
+  const atmo = createWorldAtmosphere(worldScene, renderer, { fastSoftware: true });
+  const post = createWorldPost(renderer, worldScene, { fastSoftware: true });
   let worldRoot = null;
   let water = null;
   try {
@@ -343,7 +327,7 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
     renderer.setRenderTarget(null);
     if (worldRoot) {
       worldScene.remove(worldRoot);
-      disposeSceneTree(worldRoot);
+      disposeObjectResources(worldRoot);
     }
   }
 };
@@ -391,12 +375,22 @@ export const createThumbnailController = () => {
     if (!imgs) return;
     for (const img of imgs) {
       if (!img.isConnected) continue;
-      img.src = url;
-      img.dataset.thumbReady = 'true';
-      img.classList.add('is-rendered');
+      applyThumbUrl(img, url);
     }
     targetsByKey.delete(key);
   };
+
+  const hasVisibleTarget = (key) => {
+    const imgs = targetsByKey.get(key);
+    if (!imgs) return false;
+    for (const img of imgs) {
+      if (img.isConnected && !img.closest('[hidden]')) return true;
+    }
+    return false;
+  };
+
+  const yieldMainThread = () =>
+    typeof setTimeout === 'function' ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve();
 
   const pumpQueue = async () => {
     if (running) return;
@@ -405,6 +399,12 @@ export const createThumbnailController = () => {
       let head = 0;
       while (head < queue.length) {
         const job = queue[head++];
+        if (!job.asDataUrl && !hasVisibleTarget(job.spec.src)) {
+          targetsByKey.delete(job.spec.src);
+          inflight.delete(job.spec.src);
+          job.resolve(null);
+          continue;
+        }
         const ctx = getCtx();
         if (!ctx) {
           job.resolve(null);
@@ -423,6 +423,7 @@ export const createThumbnailController = () => {
         } finally {
           inflight.delete(job.spec.src);
         }
+        if (head < queue.length) await yieldMainThread();
       }
       queue.length = 0;
     } finally {
@@ -447,9 +448,7 @@ export const createThumbnailController = () => {
     if (!spec) return;
     const cached = cache.get(spec.src);
     if (cached) {
-      img.src = cached;
-      img.dataset.thumbReady = 'true';
-      img.classList.add('is-rendered');
+      applyThumbUrl(img, cached);
       return;
     }
     let set = targetsByKey.get(spec.src);

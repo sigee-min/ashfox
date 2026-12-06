@@ -5,7 +5,8 @@ import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './asse
 import { THREE_CROWD } from './crowd';
 import { THREE_RUNTIME_SECTION, THREE_SERVICES } from './runtime';
 import { THREE_SPRITE_HELPERS, THREE_SPRITE_TYPES } from './sprite';
-import { THREE_WORLD_HELPERS, THREE_WORLD_TYPES } from './world';
+import { THREE_WORLD_HELPERS } from './world';
+import { THREE_WORLD_QUERY_HELPERS, THREE_WORLD_TYPES } from './worldQuery';
 import { THREE_WORLD_ATMO_HELPERS, THREE_WORLD_ATMO_TYPES } from './worldAtmo';
 import { THREE_WORLD_POST_HELPERS, THREE_WORLD_POST_TYPES } from './worldPost';
 import { THREE_WORLD_WATER_HELPERS, THREE_WORLD_WATER_TYPES } from './worldWater';
@@ -131,6 +132,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     THREE_CROWD,
     THREE_SERVICES,
     THREE_WORLD_HELPERS,
+    THREE_WORLD_QUERY_HELPERS,
     THREE_ARM_IK_HELPERS,
     [THREE_ACTOR_SECTION, THREE_RUNTIME_SECTION].join('\n'),
   ].join('\n\n');

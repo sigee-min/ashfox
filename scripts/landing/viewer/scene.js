@@ -27,7 +27,7 @@ const BACKDROP_CONFIG = Object.freeze({
   },
 });
 
-const disposeObjectResources = (root) => {
+export const disposeObjectResources = (root) => {
   if (!root) return;
   const textureKeys = [
     'map',

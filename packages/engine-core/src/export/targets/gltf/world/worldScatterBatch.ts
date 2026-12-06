@@ -67,14 +67,15 @@ export const mergeStaticFurnitureGroup = (items: readonly StaticPropItem[]): Pro
   };
 };
 
-/** Splits scatter asset keys into individually instanced groups vs. merged furniture within budget. */
+/** Splits scatter asset keys into GPU-instanced groups vs. singleton furniture within budget. */
 export const partitionScatterKeys = (
   byAsset: ReadonlyMap<string, readonly StaticPropItem[]>,
   maxLod0Draws: number,
 ): { readonly instancedKeys: readonly string[]; readonly batchedKeys: readonly string[] } => {
   const keys = [...byAsset.keys()].sort();
-  const furnitureKeys = keys
-    .filter((k) => k.startsWith('village_') || k === 'market_stall')
+  const isFurniture = (k: string) => k.startsWith('village_') || k === 'market_stall';
+  const singletonFurniture = keys
+    .filter((k) => isFurniture(k) && (byAsset.get(k)?.length ?? 0) <= 1)
     .sort((a, b) =>
       HERO_FURNITURE.has(a) === HERO_FURNITURE.has(b)
         ? a.localeCompare(b)
@@ -82,15 +83,15 @@ export const partitionScatterKeys = (
           ? -1
           : 1,
     );
-  const priorityKeys = keys.filter((k) => !k.startsWith('village_') && k !== 'market_stall');
-  const needBatch = keys.length > maxLod0Draws && furnitureKeys.length > 1;
-  const keepFurniture = needBatch
-    ? Math.max(0, maxLod0Draws - priorityKeys.length - 1)
-    : furnitureKeys.length;
+  const repeatedKeys = keys.filter((k) => !isFurniture(k) || (byAsset.get(k)?.length ?? 0) > 1);
+  const needBatch = keys.length > maxLod0Draws && singletonFurniture.length > 1;
+  const keepSingleton = needBatch
+    ? Math.max(0, maxLod0Draws - repeatedKeys.length - 1)
+    : singletonFurniture.length;
   return {
     instancedKeys: needBatch
-      ? [...priorityKeys, ...furnitureKeys.slice(0, keepFurniture)].sort()
+      ? [...repeatedKeys, ...singletonFurniture.slice(0, keepSingleton)].sort()
       : keys,
-    batchedKeys: needBatch ? furnitureKeys.slice(keepFurniture) : [],
+    batchedKeys: needBatch ? singletonFurniture.slice(keepSingleton) : [],
   };
 };

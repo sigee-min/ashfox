@@ -106,6 +106,7 @@ export const renderWorldObservation = async (
     worldRoot = bundle.scene;
     scene.add(worldRoot);
     const camera = new THREE.PerspectiveCamera(payload.fovDeg ?? 46, width / height, 0.25, 4000);
+    camera.layers.enable(1);
     camera.position.set(payload.camPos[0], payload.camPos[1], payload.camPos[2]);
     camera.lookAt(payload.lookAt[0], payload.lookAt[1], payload.lookAt[2]);
     camera.updateMatrixWorld(true);

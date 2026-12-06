@@ -83,6 +83,29 @@ export const WORLD_FLORA_VERT_BODY = [
   '}',
 ].join('\n');
 
+export const WORLD_FLORA_FADE_VERT_PARS = 'varying float vAshfoxFloraFade;';
+
+export const WORLD_FLORA_FADE_VERT_BODY = [
+  'vec4 ashfoxFloraMv = vec4(transformed, 1.0);',
+  '#ifdef USE_INSTANCING',
+  'ashfoxFloraMv = instanceMatrix * ashfoxFloraMv;',
+  '#endif',
+  'float ashfoxFloraDist = length((modelViewMatrix * ashfoxFloraMv).xyz);',
+  'vAshfoxFloraFade = 1.0 - smoothstep(76.0, 96.0, ashfoxFloraDist);',
+].join('\n');
+
+export const WORLD_FLORA_FADE_FRAG_PARS = 'varying float vAshfoxFloraFade;';
+
+export const WORLD_FLORA_FADE_FRAG_BODY = [
+  'if (vAshfoxFloraFade <= 0.002) discard;',
+  'if (vAshfoxFloraFade < 0.999) {',
+  '  float ashfoxDither = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);',
+  '  if (vAshfoxFloraFade <= ashfoxDither) discard;',
+  '  diffuseColor.a *= vAshfoxFloraFade;',
+  '}',
+  '#include <alphatest_fragment>',
+].join('\n');
+
 export const WORLD_FOLIAGE_NORM_FRAG = [
   'float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;',
   '#ifdef FLAT_SHADED',
