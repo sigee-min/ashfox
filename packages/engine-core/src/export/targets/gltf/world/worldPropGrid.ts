@@ -71,16 +71,6 @@ export const VOXEL_FACES: readonly FaceSpec[] = [
   ]),
 ];
 
-export const modPos = (v: number, m: number): number => ((v % m) + m) % m;
-export const packSliceKey = (cu: number, cv: number): number => ((cv + 512) << 11) | (cu + 512);
-export const packSrgbKey = (rgb: SrgbRgb): number =>
-  (Math.round(rgb[0] * 255) << 16) | (Math.round(rgb[1] * 255) << 8) | Math.round(rgb[2] * 255);
-
-export const normVec = (x: number, y: number, z: number, fallback: Vec3): Vec3 => {
-  const len = Math.hypot(x, y, z);
-  return len > 1e-4 ? [x / len, y / len, z / len] : fallback;
-};
-
 export interface PropCell {
   readonly role: PropSurfaceRole;
   readonly tint: SrgbRgb;
@@ -134,22 +124,17 @@ export const trunkSwayWeight = (
   return crownSwayWeight(px, py, pz, sway);
 };
 
-/** Derives the unified cantilever wind sway specification for a voxel foliage crown. */
-export const buildCrownSwaySpec = (grid: VoxelGrid, seed: number): CrownSwaySpec => {
-  let minY = Infinity;
-  let maxY = -Infinity;
-  let maxR = 0.5;
-  for (const k of grid.cells.keys()) {
-    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
-    minY = Math.min(minY, y * grid.size);
-    maxY = Math.max(maxY, (y + 1) * grid.size);
-    maxR = Math.max(maxR, Math.hypot(x * grid.size, z * grid.size) + grid.size * 0.5);
-  }
-  const pivotY = minY <= grid.size ? 0 : Math.max(0, minY - grid.size * 0.5);
+/** Derives the unified cantilever wind sway specification from explicit world-space bounds. */
+export const buildPropSwaySpec = (
+  maxY: number,
+  maxR: number,
+  pivotY: number,
+  seed: number,
+): CrownSwaySpec => {
   const spanH = Math.max(0.5, maxY - pivotY);
   const hQ = Math.max(1, Math.round(spanH * 64));
   const phase01 = 0.001 + 0.998 * ((seed & 0xffff) / 65535);
-  return { pivotY, maxY, maxR, packedUv1X: hQ + phase01 };
+  return { pivotY, maxY, maxR: Math.max(0.5, maxR), packedUv1X: hQ + phase01 };
 };
 
 const PROP_VOXEL_BIAS = 512;
@@ -219,88 +204,4 @@ export const pruneDisconnected = (cells: Map<number, PropCell>): void => {
     }
   }
   for (const key of cells.keys()) if (!visited.has(key)) cells.delete(key);
-};
-
-const LEAF_TEMP_BUCKETS = 3;
-
-const tempBucketTint = (shadowRgb: SrgbRgb, topRgb: SrgbRgb, bucket: number): SrgbRgb => {
-  const t = bucket / Math.max(1, LEAF_TEMP_BUCKETS - 1);
-  // Subtle 6-face-symmetric interior overhang cool tint (preserving <1.25 linear top/bottom invariance).
-  const cool: SrgbRgb = srgb(shadowRgb[0] * 0.9, shadowRgb[1] * 0.93, shadowRgb[2] * 0.94);
-  const warm: SrgbRgb = srgb(
-    Math.min(1, topRgb[0]),
-    Math.min(1, topRgb[1]),
-    Math.min(1, topRgb[2]),
-  );
-  return srgb(
-    cool[0] + (warm[0] - cool[0]) * t,
-    cool[1] + (warm[1] - cool[1]) * t,
-    cool[2] + (warm[2] - cool[2]) * t,
-  );
-};
-
-const crownCellExposure = (
-  raw: ReadonlyMap<number, PropSurfaceRole>,
-  x: number,
-  y: number,
-  z: number,
-): number => {
-  let overhang = 0;
-  for (let dy = 1; dy <= 3; dy += 1) {
-    if (raw.has(voxelKey(x, y + dy, z))) {
-      overhang = 1;
-      break;
-    }
-  }
-  const hasAbove = raw.has(voxelKey(x, y + 1, z));
-  return !hasAbove && overhang === 1 ? 0.15 : overhang === 1 ? 0.65 : 1.0;
-};
-
-/** Applies 3D cavity exposure tinting quantized into mergeable buckets (preserving 6-face isotropy). */
-export const shadeLeafVolume = (
-  raw: ReadonlyMap<number, PropSurfaceRole>,
-  voxelSize: number,
-  shadowRgb: SrgbRgb,
-  topRgb: SrgbRgb,
-  overrideTints?: ReadonlyMap<number, SrgbRgb>,
-): VoxelGrid => {
-  const palette = Array.from({ length: LEAF_TEMP_BUCKETS }, (_, b) =>
-    tempBucketTint(shadowRgb, topRgb, b),
-  );
-  const cells = new Map<number, PropCell>();
-  for (const [key, role] of raw) {
-    const override = overrideTints?.get(key);
-    if (override) {
-      cells.set(key, { role, tint: override });
-      continue;
-    }
-    const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
-    const exp = crownCellExposure(raw, x, y, z);
-    const bucket = Math.min(
-      LEAF_TEMP_BUCKETS - 1,
-      Math.max(0, Math.round(clamp01(exp) * (LEAF_TEMP_BUCKETS - 1))),
-    );
-    cells.set(key, { role, tint: palette[bucket]! });
-  }
-  return { size: voxelSize, cells };
-};
-
-/** Downsamples a fine LOD0 raw leaf volume to coarser `targetSize` while preserving world Y/XZ bounds. */
-export const downsampleRawLeafVolume = (
-  baseRaw: ReadonlyMap<number, PropSurfaceRole>,
-  baseSize: number,
-  targetSize: number,
-  minWorldY = 0,
-): Map<number, PropSurfaceRole> => {
-  const minCellY = minWorldY > 0 ? Math.ceil(minWorldY / targetSize) : -Infinity;
-  const out = new Map<number, PropSurfaceRole>();
-  for (const [key, role] of baseRaw) {
-    const wx = (decodeVoxelX(key) + 0.5) * baseSize;
-    const wy = (decodeVoxelY(key) + 0.5) * baseSize;
-    const wz = (decodeVoxelZ(key) + 0.5) * baseSize;
-    const cy = Math.max(minCellY, Math.floor(wy / targetSize));
-    const ck = voxelKey(Math.floor(wx / targetSize), cy, Math.floor(wz / targetSize));
-    if (!out.has(ck)) out.set(ck, role);
-  }
-  return out;
 };

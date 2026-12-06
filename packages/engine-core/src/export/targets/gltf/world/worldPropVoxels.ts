@@ -11,22 +11,21 @@ import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
   PROP_TEXELS_PER_METER,
   VOXEL_FACES,
-  buildCrownSwaySpec,
   trunkSwayWeight,
   type CrownSwaySpec,
   type FaceSpec,
   type PropFoliageGeometry,
   type PropMeshDraft,
 } from './worldPropGrid';
-import { appendOpaqueLeafCore, meshLeafCrownShell } from './worldLeafMesh';
+import { buildSpeciesFoliageMeshes } from './worldLeafMesh';
 import {
   buildSpeciesGrid,
-  buildSpeciesLeafGrid,
   classifyPropAsset,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
   hashString,
+  isFoliageVariant,
   voxelKey,
   type PropCell,
   type VoxelGrid,
@@ -307,7 +306,7 @@ const sortedVoxelKeys = (grid: VoxelGrid): Uint32Array => {
 };
 
 /** Builds a mutable greedy voxel mesh draft, optionally encoding cantilever sway `uv1`. */
-export const buildVoxelMeshDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDraft => {
+const buildVoxelMeshDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDraft => {
   const draft: PropMeshDraft = {
     positions: [],
     normals: [],
@@ -343,7 +342,7 @@ export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
 const MAX_PROP_CACHE = 512;
 const bundleCache = new Map<string, PropGeometryBundle>();
 
-/** Builds (and memoises) grounded trunk + Layer 0 opaque core (`world_scatter`) + Layer 1/2 shell (`world_leaf_block`). */
+/** Builds (and memoises) grounded trunk + hidden shadow core (`world_scatter`) + 3D V-shoot shell (`world_leaf_block`). */
 export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
@@ -355,20 +354,18 @@ export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => 
     return bundle;
   }
   const seed = hashString(asset);
-  const trunkGrid = buildSpeciesGrid(asset, createMulberry32(seed));
-  const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9));
-  if (!leafGrid) {
-    const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(trunkGrid), leafBlocks: null };
+  const cls = classifyPropAsset(asset);
+  if (isFoliageVariant(cls.variant)) {
+    const built = buildSpeciesFoliageMeshes(cls.variant, cls.berries, seed, 0);
+    const bundle: PropGeometryBundle = {
+      trunk: finishPropDraft(built.trunkDraft),
+      leafBlocks: built.leafBlocks,
+    };
     bundleCache.set(asset, bundle);
     return bundle;
   }
-  const sway = buildCrownSwaySpec(leafGrid, seed);
-  const trunkDraft = buildVoxelMeshDraft(trunkGrid, sway);
-  appendOpaqueLeafCore(trunkDraft, leafGrid, sway);
-  const bundle: PropGeometryBundle = {
-    trunk: finishPropDraft(trunkDraft),
-    leafBlocks: meshLeafCrownShell(leafGrid, sway, true),
-  };
+  const trunkGrid = buildSpeciesGrid(asset, createMulberry32(seed));
+  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(trunkGrid), leafBlocks: null };
   bundleCache.set(asset, bundle);
   return bundle;
 };

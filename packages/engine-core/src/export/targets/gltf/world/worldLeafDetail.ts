@@ -1,359 +1,394 @@
-import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import { clamp, lerp } from '@ashfox/internal-contracts';
+import { add3, cross3, normalize3, scale3, sub3 } from '../../../../math/vec3';
+import type { LinearRgb } from '../../../../textures/colorSpace';
 import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
   PROP_TEXELS_PER_METER,
-  VOXEL_FACES,
   crownSwayWeight,
-  decodeVoxelX,
-  decodeVoxelY,
-  decodeVoxelZ,
-  modPos,
-  normVec,
-  packSliceKey,
-  packSrgbKey,
-  voxelKey,
+  trunkSwayWeight,
   type CrownSwaySpec,
-  type FaceSpec,
-  type PropCell,
   type PropMeshDraft,
   type Vec3,
-  type VoxelGrid,
 } from './worldPropGrid';
 
-const EDGE_STRIP_HALF_W_M = 0.1;
-const EDGE_STRIP_KISS_M = 0.028;
-const INTERIOR_D_MIN_M = -0.06;
-const INTERIOR_D_MAX_M = 0.015;
-const INTERIOR_TILT_HALF_M =
-  ((INTERIOR_D_MAX_M - INTERIOR_D_MIN_M) / Math.tan((22 * Math.PI) / 180)) * 0.5;
+export interface ShootSpec {
+  readonly anchor: Vec3;
+  readonly dir: Vec3;
+  readonly len: number;
+  readonly width: number;
+  readonly rollAngle: number;
+  readonly vFoldRad: number;
+  readonly droopM: number;
+  readonly crownCenter: Vec3;
+  readonly role: PropSurfaceRole;
+  readonly tint: LinearRgb;
+  readonly baseAo: number;
+}
 
-const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArray(cell);
+const UV_SCALE_PER_M = PROP_TEXELS_PER_METER / TERRAIN_TILE_PX;
 
-const emitDualWoundQuad = (
+const crownOutwardNormal = (p: Vec3, crownCenter: Vec3): Vec3 => {
+  const rad = normalize3(sub3(p, crownCenter), 1e-4, [0, 1, 0]);
+  return normalize3([rad[0] * 0.85, rad[1] * 0.85 + 0.25, rad[2] * 0.85], 1e-4, [0, 1, 0]);
+};
+
+/** Emits a separate-vertex dual-wound FrontSide quad with crown-outward normals and inner-to-outer AO. */
+export const emitDualWoundShootQuad = (
   draft: PropMeshDraft,
-  p: readonly [Vec3, Vec3, Vec3, Vec3],
-  uv: readonly [
+  pts: readonly [Vec3, Vec3, Vec3, Vec3],
+  uvs: readonly [
     readonly [number, number],
     readonly [number, number],
     readonly [number, number],
     readonly [number, number],
   ],
+  aos: readonly [number, number, number, number],
+  crownCenter: Vec3,
   role: PropSurfaceRole,
   tint: LinearRgb,
   sway: CrownSwaySpec,
 ): void => {
   const [u0, v0, u1, v1] = propRoleUvRect(role);
   const [du, dv] = [u1 - u0, v1 - v0];
-  const e1: Vec3 = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
-  const e2: Vec3 = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
-  const fn = normVec(
-    e1[1] * e2[2] - e1[2] * e2[1],
-    e1[2] * e2[0] - e1[0] * e2[2],
-    e1[0] * e2[1] - e1[1] * e2[0],
-    [0, 1, 0],
-  );
-  for (const [order, sign] of [
-    [[0, 1, 2, 3], 1],
-    [[0, 3, 2, 1], -1],
+  const normals = pts.map((p) => crownOutwardNormal(p, crownCenter));
+  for (const order of [
+    [0, 1, 2, 3],
+    [0, 3, 2, 1],
   ] as const) {
     const base = draft.positions.length / 3;
     for (const idx of order) {
-      const pt = p[idx]!;
-      const [lu, lv] = uv[idx]!;
-      draft.positions.push(pt[0], pt[1], pt[2]);
-      draft.normals.push(fn[0] * sign, fn[1] * sign, fn[2] * sign);
+      const p = pts[idx]!;
+      const n = normals[idx]!;
+      const [lu, lv] = uvs[idx]!;
+      draft.positions.push(p[0], p[1], p[2]);
+      draft.normals.push(n[0], n[1], n[2]);
       draft.uvs.push(u0 + du * lu, v0 + dv * lv);
-      if (draft.uv1) draft.uv1.push(sway.packedUv1X, crownSwayWeight(pt[0], pt[1], pt[2], sway));
-      draft.colors.corner(tint, 0.94);
+      if (draft.uv1) draft.uv1.push(sway.packedUv1X, crownSwayWeight(p[0], p[1], p[2], sway));
+      draft.colors.corner(tint, aos[idx]!);
     }
     draft.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 };
 
-interface EdgePair {
-  readonly d1: Vec3;
-  readonly d2: Vec3;
-  readonly d1Axis: 0 | 1 | 2;
-  readonly d2Axis: 0 | 1 | 2;
-  readonly runAxis: 0 | 1 | 2;
-}
-
-const edgeAxisOf = (d: Vec3): 0 | 1 | 2 => (d[0] !== 0 ? 0 : d[1] !== 0 ? 1 : 2);
-
-const buildEdgePairs = (): readonly EdgePair[] => {
-  const dirs: readonly Vec3[] = [
-    [1, 0, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, -1, 0],
-    [0, 0, 1],
-    [0, 0, -1],
-  ];
-  const pairs: EdgePair[] = [];
-  for (let i = 0; i < dirs.length; i += 1) {
-    const d1 = dirs[i]!;
-    const d1Axis = edgeAxisOf(d1);
-    for (let j = i + 1; j < dirs.length; j += 1) {
-      const d2 = dirs[j]!;
-      const d2Axis = edgeAxisOf(d2);
-      if (d1Axis !== d2Axis) {
-        pairs.push({ d1, d2, d1Axis, d2Axis, runAxis: (3 - d1Axis - d2Axis) as 0 | 1 | 2 });
-      }
-    }
-  }
-  return pairs;
-};
-
-const EDGE_PAIRS: readonly EdgePair[] = buildEdgePairs();
-
-interface EdgeRunCell {
-  readonly ca: number;
-  readonly role: PropSurfaceRole;
-  readonly albedo: LinearRgb;
-  readonly tintKey: number;
-  readonly c1: number;
-  readonly c2: number;
-}
-
-const isConvexOuterEdge = (
-  grid: VoxelGrid,
-  x: number,
-  y: number,
-  z: number,
-  ep: EdgePair,
-): boolean => {
-  if ((ep.d1[1] === -1 || ep.d2[1] === -1) && y === 0) return false;
-  if (grid.cells.has(voxelKey(x + ep.d1[0], y + ep.d1[1], z + ep.d1[2]))) return false;
-  if (grid.cells.has(voxelKey(x + ep.d2[0], y + ep.d2[1], z + ep.d2[2]))) return false;
-  return !grid.cells.has(
-    voxelKey(x + ep.d1[0] + ep.d2[0], y + ep.d1[1] + ep.d2[1], z + ep.d1[2] + ep.d2[2]),
-  );
-};
-
-const collectConvexEdgeRuns = (
-  grid: VoxelGrid,
-  keys: Uint32Array,
-  ep: EdgePair,
-): Map<number, EdgeRunCell[]> => {
-  const runs = new Map<number, EdgeRunCell[]>();
-  for (let i = 0; i < keys.length; i += 1) {
-    const k = keys[i]!;
-    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
-    if (!isConvexOuterEdge(grid, x, y, z, ep)) continue;
-    const cell = grid.cells.get(k)!;
-    const role: PropSurfaceRole = isPropCell(cell) ? cell.role : 'prop_leaf_broad';
-    const srgbTint = isPropCell(cell) ? cell.tint : cell;
-    const coords = [x, y, z] as const;
-    const [c1, c2, ca] = [coords[ep.d1Axis]!, coords[ep.d2Axis]!, coords[ep.runAxis]!];
-    const rKey = packSliceKey(c1, c2);
-    const list = runs.get(rKey) ?? [];
-    list.push({ ca, role, albedo: toLinear(srgbTint), tintKey: packSrgbKey(srgbTint), c1, c2 });
-    runs.set(rKey, list);
-  }
-  return runs;
-};
-
-const measureEdgeRunLen = (items: readonly EdgeRunCell[], idx: number, maxLen: number): number => {
-  const start = items[idx]!;
-  let len = 1;
-  while (len < maxLen && idx + len < items.length) {
-    const nxt = items[idx + len]!;
-    if (nxt.ca !== start.ca + len || nxt.role !== start.role || nxt.tintKey !== start.tintKey) {
-      break;
-    }
-    len += 1;
-  }
-  return len;
-};
-
-const emitSingleEdgeStrip = (
-  draft: PropMeshDraft,
-  ep: EdgePair,
-  start: EdgeRunCell,
-  len: number,
-  s: number,
-  frac: number,
-  steps: number,
-  nBisect: Vec3,
-  tCross: Vec3,
-  sway: CrownSwaySpec,
-): void => {
-  const kScale = Math.min(1, s);
-  const [halfW, kiss] = [EDGE_STRIP_HALF_W_M * kScale, EDGE_STRIP_KISS_M * kScale];
-  const a0 = (start.ca - (ep.runAxis === 1 ? 0 : 0.5)) * s;
-  const a1 = a0 + len * s;
-  const basePos: [number, number, number] = [0, 0, 0];
-  basePos[ep.d1Axis] =
-    (start.c1 + (ep.d1Axis === 1 ? 0.5 : 0) + ep.d1[ep.d1Axis]! * 0.5) * s +
-    nBisect[ep.d1Axis]! * kiss;
-  basePos[ep.d2Axis] =
-    (start.c2 + (ep.d2Axis === 1 ? 0.5 : 0) + ep.d2[ep.d2Axis]! * 0.5) * s +
-    nBisect[ep.d2Axis]! * kiss;
-  const pAt = (aVal: number, sign: -1 | 1): Vec3 => {
-    const out: [number, number, number] = [
-      basePos[0] + tCross[0] * halfW * sign,
-      basePos[1] + tCross[1] * halfW * sign,
-      basePos[2] + tCross[2] * halfW * sign,
-    ];
-    out[ep.runAxis] = aVal + tCross[ep.runAxis]! * halfW * sign;
-    return out;
+const shootFrame = (spec: ShootSpec) => {
+  const fwd = normalize3(spec.dir, 1e-4, [0, 1, 0]);
+  const upRef: Vec3 = Math.abs(fwd[1]) > 0.92 ? [1, 0, 0] : [0, 1, 0];
+  const side = normalize3(cross3(fwd, upRef), 1e-4, [1, 0, 0]);
+  const up = cross3(side, fwd);
+  const [cr, sr] = [Math.cos(spec.rollAngle), Math.sin(spec.rollAngle)];
+  return {
+    fwd,
+    rSide: add3(scale3(side, cr), scale3(up, sr)),
+    rUp: add3(scale3(up, cr), scale3(side, -sr)),
   };
-  const su0 = modPos(start.ca, steps) * frac;
-  const su1 = su0 + len * frac;
-  emitDualWoundQuad(
-    draft,
-    [pAt(a0, -1), pAt(a1, -1), pAt(a1, 1), pAt(a0, 1)],
+};
+
+const wingOffset = (
+  origin: Vec3,
+  rSide: Vec3,
+  rUp: Vec3,
+  span: number,
+  lift: number,
+  sMul: number,
+  uMul: number,
+): Vec3 => add3(add3(origin, scale3(rSide, span * sMul)), scale3(rUp, lift * uMul));
+
+type QuadUvs = readonly [
+  readonly [number, number],
+  readonly [number, number],
+  readonly [number, number],
+  readonly [number, number],
+];
+
+const emitWingQuads = (
+  draft: PropMeshDraft,
+  spec: ShootSpec,
+  sway: CrownSwaySpec,
+  quads: readonly (readonly [
+    readonly [Vec3, Vec3, Vec3, Vec3],
+    QuadUvs,
+    readonly [number, number, number, number],
+  ])[],
+): void => {
+  for (const [pts, uvs, aos] of quads) {
+    emitDualWoundShootQuad(draft, pts, uvs, aos, spec.crownCenter, spec.role, spec.tint, sway);
+  }
+};
+
+// prettier-ignore
+const SIMPLE_LEFT_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.02], [0.08, 0.02], [0.14, 0.98]];
+// prettier-ignore
+const SIMPLE_RIGHT_UV: QuadUvs = [[0.5, 0.98], [0.86, 0.98], [0.92, 0.02], [0.5, 0.02]];
+// prettier-ignore
+const FULL_BASE_L_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.48], [0.02, 0.48], [0.16, 0.98]];
+// prettier-ignore
+const FULL_TIP_L_UV: QuadUvs = [[0.5, 0.48], [0.5, 0.02], [0.1, 0.02], [0.02, 0.48]];
+// prettier-ignore
+const FULL_BASE_R_UV: QuadUvs = [[0.5, 0.98], [0.84, 0.98], [0.98, 0.48], [0.5, 0.48]];
+// prettier-ignore
+const FULL_TIP_R_UV: QuadUvs = [[0.5, 0.48], [0.98, 0.48], [0.9, 0.02], [0.5, 0.02]];
+
+const emitFullShoot = (
+  draft: PropMeshDraft,
+  spec: ShootSpec,
+  sway: CrownSwaySpec,
+  pts: readonly [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3],
+): void => {
+  const [tip, leftBase, rightBase, leftTip, rightTip, mid, leftMid, rightMid] = pts;
+  const midAo = lerp(spec.baseAo, 1.0, 0.62);
+  emitWingQuads(draft, spec, sway, [
     [
-      [su0, 0.35],
-      [su1, 0.35],
-      [su1, 0.55],
-      [su0, 0.55],
+      [spec.anchor, mid, leftMid, leftBase],
+      FULL_BASE_L_UV,
+      [spec.baseAo, midAo, midAo, spec.baseAo],
     ],
-    start.role,
-    start.albedo,
-    sway,
-  );
+    [[mid, tip, leftTip, leftMid], FULL_TIP_L_UV, [midAo, 1.0, 1.0, midAo]],
+    [
+      [spec.anchor, rightBase, rightMid, mid],
+      FULL_BASE_R_UV,
+      [spec.baseAo, spec.baseAo, midAo, midAo],
+    ],
+    [[mid, rightMid, rightTip, tip], FULL_TIP_R_UV, [midAo, midAo, 1.0, 1.0]],
+  ]);
 };
 
-const emitEdgeRunList = (
+/** Emits a 3D V-folded arching leafy shoot (`LOD0`: 4 quads = 16 dual-wound tris; `LOD1`: 2 quads = 8 tris). */
+export const emitArchingShoot = (
   draft: PropMeshDraft,
-  ep: EdgePair,
-  items: EdgeRunCell[],
-  s: number,
-  nBisect: Vec3,
-  tCross: Vec3,
+  spec: ShootSpec,
   sway: CrownSwaySpec,
+  simplified = false,
 ): void => {
-  const frac = Math.min(1, (s * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
-  const steps = Math.max(1, Math.floor(1 / frac));
-  items.sort((a, b) => a.ca - b.ca);
-  let idx = 0;
-  while (idx < items.length) {
-    const start = items[idx]!;
-    const len = measureEdgeRunLen(items, idx, steps - modPos(start.ca, steps));
-    emitSingleEdgeStrip(draft, ep, start, len, s, frac, steps, nBisect, tCross, sway);
-    idx += len;
-  }
-};
-
-/** Emits greedy 45-deg convex-edge leaf-tip strips along collinear block runs (LOD0 only). */
-export const emitGreedyConvexEdgeStrips = (
-  draft: PropMeshDraft,
-  grid: VoxelGrid,
-  keys: Uint32Array,
-  sway: CrownSwaySpec,
-): void => {
-  for (const ep of EDGE_PAIRS) {
-    const nBisect = normVec(
-      ep.d1[0] + ep.d2[0],
-      ep.d1[1] + ep.d2[1],
-      ep.d1[2] + ep.d2[2],
-      [0, 1, 0],
-    );
-    const tCross = normVec(
-      ep.d2[0] - ep.d1[0],
-      ep.d2[1] - ep.d1[1],
-      ep.d2[2] - ep.d1[2],
-      [1, 0, 0],
-    );
-    const runs = collectConvexEdgeRuns(grid, keys, ep);
-    for (const rKey of [...runs.keys()].sort((a, b) => a - b)) {
-      emitEdgeRunList(draft, ep, runs.get(rKey)!, grid.size, nBisect, tCross, sway);
-    }
-  }
-};
-
-const facePointFn = (face: FaceSpec, x: number, y: number, z: number, s: number) => {
-  const fc: Vec3 = [
-    (x + face.d[0] * 0.5) * s,
-    (y + 0.5 + face.d[1] * 0.5) * s,
-    (z + face.d[2] * 0.5) * s,
+  const { fwd, rSide, rUp } = shootFrame(spec);
+  const tip: Vec3 = [
+    spec.anchor[0] + fwd[0] * spec.len,
+    spec.anchor[1] + fwd[1] * spec.len - spec.droopM,
+    spec.anchor[2] + fwd[2] * spec.len,
   ];
-  const uVec: [number, number, number] = [0, 0, 0];
-  const vVec: [number, number, number] = [0, 0, 0];
-  uVec[face.uAxis] = 1;
-  vVec[face.vAxis] = 1;
-  return (u: number, v: number, dOff: number): Vec3 => [
-    fc[0] + uVec[0] * u + vVec[0] * v + face.d[0] * dOff,
-    fc[1] + uVec[1] * u + vVec[1] * v + face.d[1] * dOff,
-    fc[2] + uVec[2] * u + vVec[2] * v + face.d[2] * dOff,
+  const hw = spec.width * 0.5;
+  const [lift, span] = [Math.sin(spec.vFoldRad) * hw, Math.cos(spec.vFoldRad) * hw];
+  const [leftBase, rightBase] = [
+    wingOffset(spec.anchor, rSide, rUp, span, lift, -0.44, 0.35),
+    wingOffset(spec.anchor, rSide, rUp, span, lift, 0.44, 0.35),
   ];
+  const [leftTip, rightTip] = [
+    wingOffset(tip, rSide, rUp, span, lift, -0.74, 0.55),
+    wingOffset(tip, rSide, rUp, span, lift, 0.74, 0.55),
+  ];
+  if (simplified) {
+    emitWingQuads(draft, spec, sway, [
+      [[spec.anchor, tip, leftTip, leftBase], SIMPLE_LEFT_UV, [spec.baseAo, 1.0, 1.0, spec.baseAo]],
+      [
+        [spec.anchor, rightBase, rightTip, tip],
+        SIMPLE_RIGHT_UV,
+        [spec.baseAo, spec.baseAo, 1.0, 1.0],
+      ],
+    ]);
+    return;
+  }
+  const mid: Vec3 = [
+    spec.anchor[0] + fwd[0] * spec.len * 0.52,
+    spec.anchor[1] + fwd[1] * spec.len * 0.52 - spec.droopM * 0.35,
+    spec.anchor[2] + fwd[2] * spec.len * 0.52,
+  ];
+  emitFullShoot(draft, spec, sway, [
+    tip,
+    leftBase,
+    rightBase,
+    leftTip,
+    rightTip,
+    mid,
+    wingOffset(mid, rSide, rUp, span, lift, -1.0, 1.0),
+    wingOffset(mid, rSide, rUp, span, lift, 1.0, 1.0),
+  ]);
 };
 
-const emitFaceInteriorLattice = (
-  draft: PropMeshDraft,
-  face: FaceSpec,
-  x: number,
-  y: number,
-  z: number,
-  s: number,
+/** Emits ultra-lean crossed conical/dome bough fans for LOD2 (`16-24` tris, 0 shadow cost). */
+export const emitCrossedBoughFans = (
+  leafDraft: PropMeshDraft,
+  center: Vec3,
+  rx: number,
+  ry: number,
   role: PropSurfaceRole,
-  albedo: LinearRgb,
+  tint: LinearRgb,
   sway: CrownSwaySpec,
+  taperTop = 0.82,
+  count = 5,
 ): void => {
-  const kScale = Math.min(1, s);
-  const [dMin, dMax] = [INTERIOR_D_MIN_M * kScale, INTERIOR_D_MAX_M * kScale];
-  const [halfTilt, halfLen] = [INTERIOR_TILT_HALF_M * kScale, 0.44 * s];
-  const pt = facePointFn(face, x, y, z, s);
-  const flip = ((x + y + z) & 1) === 0 ? 1 : -1;
-  const [uOff, vOff] = [-0.18 * s * flip, 0.18 * s * flip];
-  emitDualWoundQuad(
-    draft,
-    [
-      pt(uOff - halfTilt, -halfLen, dMin),
-      pt(uOff + halfTilt, -halfLen, dMax),
-      pt(uOff + halfTilt, halfLen, dMax),
-      pt(uOff - halfTilt, halfLen, dMin),
-    ],
-    [
-      [0.12, 0.1],
-      [0.32, 0.1],
-      [0.32, 0.9],
-      [0.12, 0.9],
-    ],
-    role,
-    albedo,
-    sway,
-  );
-  emitDualWoundQuad(
-    draft,
-    [
-      pt(-halfLen, vOff - halfTilt, dMax),
-      pt(halfLen, vOff - halfTilt, dMax),
-      pt(halfLen, vOff + halfTilt, dMin),
-      pt(-halfLen, vOff + halfTilt, dMin),
-    ],
-    [
-      [0.1, 0.58],
-      [0.9, 0.58],
-      [0.9, 0.78],
-      [0.1, 0.78],
-    ],
-    role,
-    albedo,
-    sway,
-  );
+  const [cx, cy, cz] = center;
+  for (let i = 0; i < count; i += 1) {
+    const a = (i / count) * Math.PI;
+    const [ca, sa] = [Math.cos(a), Math.sin(a)];
+    emitDualWoundShootQuad(
+      leafDraft,
+      [
+        [cx - ca * rx, cy - ry, cz - sa * rx],
+        [cx + ca * rx, cy - ry, cz + sa * rx],
+        [cx + ca * rx * taperTop, cy + ry, cz + sa * rx * taperTop],
+        [cx - ca * rx * taperTop, cy + ry, cz - sa * rx * taperTop],
+      ],
+      [
+        [0.06, 0.96],
+        [0.94, 0.96],
+        [0.9, 0.04],
+        [0.1, 0.04],
+      ],
+      [0.58, 0.58, 1.0, 1.0],
+      center,
+      role,
+      tint,
+      sway,
+    );
+  }
 };
 
-/** Emits 2 shallow-angled (+-22 deg) interior-stuffed leaf quads strictly inside each exposed face (LOD0 only). */
-export const emitInteriorLatticeQuads = (
+const emitBranchSegment = (
   draft: PropMeshDraft,
-  grid: VoxelGrid,
-  keys: Uint32Array,
+  p0: Vec3,
+  p1: Vec3,
+  r0: number,
+  r1: number,
+  sides: number,
+  role: PropSurfaceRole,
+  tint0: LinearRgb,
+  tint1: LinearRgb,
   sway: CrownSwaySpec,
 ): void => {
-  for (let i = 0; i < keys.length; i += 1) {
-    const k = keys[i]!;
-    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
-    const raw = grid.cells.get(k)!;
-    const role: PropSurfaceRole = isPropCell(raw) ? raw.role : 'prop_leaf_broad';
-    const albedo = toLinear(isPropCell(raw) ? raw.tint : raw);
-    for (const face of VOXEL_FACES) {
-      if (grid.cells.has(voxelKey(x + face.d[0], y + face.d[1], z + face.d[2]))) continue;
-      if (face.d[1] === -1 && y === 0) continue;
-      emitFaceInteriorLattice(draft, face, x, y, z, grid.size, role, albedo, sway);
+  const axis = normalize3(sub3(p1, p0), 1e-4, [0, 1, 0]);
+  const ref: Vec3 = Math.abs(axis[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const uAxis = normalize3(cross3(axis, ref), 1e-4, [1, 0, 0]);
+  const vAxis = cross3(axis, uAxis);
+  const segLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+  const [u0, v0, u1, v1] = propRoleUvRect(role);
+  const [du, dv] = [u1 - u0, v1 - v0];
+  const dvLocal = clamp(segLen * UV_SCALE_PER_M, 0.015, 0.92);
+  const vTop = 0.96 - dvLocal;
+  for (let i = 0; i < sides; i += 1) {
+    const [a0, a1] = [(i / sides) * Math.PI * 2, ((i + 1) / sides) * Math.PI * 2];
+    const n0 = add3(scale3(uAxis, Math.cos(a0)), scale3(vAxis, Math.sin(a0)));
+    const n1 = add3(scale3(uAxis, Math.cos(a1)), scale3(vAxis, Math.sin(a1)));
+    const raw00 = add3(p0, scale3(n0, r0));
+    const raw10 = add3(p0, scale3(n1, r0));
+    const q00: Vec3 = p0[1] <= 1e-4 ? [raw00[0], 0, raw00[2]] : raw00;
+    const q10: Vec3 = p0[1] <= 1e-4 ? [raw10[0], 0, raw10[2]] : raw10;
+    const [q11, q01] = [add3(p1, scale3(n1, r1)), add3(p1, scale3(n0, r1))];
+    const chord = Math.hypot(q10[0] - q00[0], q10[1] - q00[1], q10[2] - q00[2]);
+    const duLocal = clamp(chord * UV_SCALE_PER_M, 0.015, 0.9);
+    const [lu0, lu1] = (i & 1) === 0 ? [0.05, 0.05 + duLocal] : [0.05 + duLocal, 0.05];
+    const base = draft.positions.length / 3;
+    const verts: readonly [Vec3, Vec3, number, number, LinearRgb][] = [
+      [q00, n0, lu0, 0.96, tint0],
+      [q10, n1, lu1, 0.96, tint0],
+      [q11, n1, lu1, vTop, tint1],
+      [q01, n0, lu0, vTop, tint1],
+    ];
+    for (const [pt, nm, lu, lv, col] of verts) {
+      draft.positions.push(pt[0], pt[1], pt[2]);
+      draft.normals.push(nm[0], nm[1], nm[2]);
+      draft.uvs.push(u0 + du * lu, v0 + dv * lv);
+      if (draft.uv1) draft.uv1.push(sway.packedUv1X, trunkSwayWeight(pt[0], pt[1], pt[2], sway));
+      draft.colors.corner(col, 1.0);
     }
+    draft.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+};
+
+/** Emits a grounded, UV-calibrated tapered wooden trunk/limb into the opaque `world_scatter` draft. */
+export const emitTaperedBranch = (
+  draft: PropMeshDraft,
+  p0: Vec3,
+  p1: Vec3,
+  r0: number,
+  r1: number,
+  sides: number,
+  role: PropSurfaceRole,
+  tint: LinearRgb,
+  sway: CrownSwaySpec,
+  baseDarkTint?: LinearRgb,
+): void => {
+  const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+  const steps = Math.max(1, Math.ceil(len / 1.55));
+  for (let s = 0; s < steps; s += 1) {
+    const [t0, t1] = [s / steps, (s + 1) / steps];
+    const a: Vec3 = [lerp(p0[0], p1[0], t0), lerp(p0[1], p1[1], t0), lerp(p0[2], p1[2], t0)];
+    const b: Vec3 = [lerp(p0[0], p1[0], t1), lerp(p0[1], p1[1], t1), lerp(p0[2], p1[2], t1)];
+    const col0 = baseDarkTint && s === 0 ? baseDarkTint : tint;
+    emitBranchSegment(
+      draft,
+      a,
+      b,
+      lerp(r0, r1, t0),
+      lerp(r0, r1, t1),
+      sides,
+      role,
+      col0,
+      tint,
+      sway,
+    );
+  }
+};
+
+const OCTA_TRIS: readonly (readonly [number, number, number])[] = [
+  [2, 4, 0],
+  [2, 1, 4],
+  [2, 5, 1],
+  [2, 0, 5],
+  [3, 0, 4],
+  [3, 4, 1],
+  [3, 1, 5],
+  [3, 5, 0],
+];
+
+/** Emits a compact hidden opaque inner shadow blocker (8 tris) inside a crown dome/whorl. */
+export const emitInnerShadowCore = (
+  draft: PropMeshDraft,
+  center: Vec3,
+  rx: number,
+  ry: number,
+  rz: number,
+  role: PropSurfaceRole,
+  tint: LinearRgb,
+  sway: CrownSwaySpec,
+): void => {
+  const [cx, cy, cz] = center;
+  const pts: readonly Vec3[] = [
+    [cx + rx, cy, cz],
+    [cx - rx, cy, cz],
+    [cx, cy + ry, cz],
+    [cx, cy - ry, cz],
+    [cx, cy, cz + rz],
+    [cx, cy, cz - rz],
+  ];
+  const [u0, v0, u1, v1] = propRoleUvRect(role);
+  const [du, dv] = [u1 - u0, v1 - v0];
+  for (const [ia, ib, ic] of OCTA_TRIS) {
+    const [pa, pb, pc] = [pts[ia]!, pts[ib]!, pts[ic]!];
+    const n = normalize3(cross3(sub3(pb, pa), sub3(pc, pa)), 1e-4, [0, 1, 0]);
+    const e1 = clamp(
+      Math.hypot(pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]) * UV_SCALE_PER_M,
+      0.015,
+      0.72,
+    );
+    const e2 = clamp(
+      Math.hypot(pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]) * UV_SCALE_PER_M,
+      0.015,
+      0.72,
+    );
+    const base = draft.positions.length / 3;
+    const corners: readonly [Vec3, number, number][] = [
+      [pa, 0.14, 0.14],
+      [pb, 0.14 + e1, 0.14],
+      [pc, 0.14, 0.14 + e2],
+    ];
+    for (const [pt, lu, lv] of corners) {
+      draft.positions.push(pt[0], pt[1], pt[2]);
+      draft.normals.push(n[0], n[1], n[2]);
+      draft.uvs.push(u0 + du * lu, v0 + dv * lv);
+      if (draft.uv1) draft.uv1.push(sway.packedUv1X, crownSwayWeight(pt[0], pt[1], pt[2], sway));
+      draft.colors.corner(tint, 0.75);
+    }
+    draft.indices.push(base, base + 1, base + 2);
   }
 };

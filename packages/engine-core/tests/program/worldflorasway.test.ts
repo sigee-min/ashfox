@@ -226,8 +226,14 @@ const verifyCanopySway = (): void => {
       lod1.trunk.uv1 && lod1.leafBlocks,
       `${asset} LOD1 missing swayed trunk core or leafBlocks`,
     );
-    assert.equal(lod2.leafBlocks, null, `${asset} LOD2 has zero cutout leafBlocks`);
-    assert.ok(lod2.trunk.uv1, `${asset} LOD2 missing swayed opaque trunk/crown`);
+    assert.ok(
+      lod2.trunk.uv1 && lod2.leafBlocks,
+      `${asset} LOD2 missing swayed trunk or crossed bough fans`,
+    );
+    assert.ok(
+      lod2.leafBlocks.indices.length / 3 <= 24,
+      `${asset} LOD2 crossed fans must stay <= 24 tris`,
+    );
     assert.equal(
       lod0.leafBlocks.uv1[0],
       lod0.trunk.uv1[lod0.trunk.uv1.length - 2],
@@ -238,12 +244,18 @@ const verifyCanopySway = (): void => {
       lod1.trunk.uv1[lod1.trunk.uv1.length - 2],
       `${asset} LOD1 unified uv1.x`,
     );
+    assert.equal(
+      lod2.leafBlocks.uv1[0],
+      lod2.trunk.uv1[lod2.trunk.uv1.length - 2],
+      `${asset} LOD2 unified uv1.x`,
+    );
     for (const uv1 of [
       lod0.trunk.uv1,
       lod0.leafBlocks.uv1,
       lod1.trunk.uv1,
       lod1.leafBlocks.uv1,
       lod2.trunk.uv1,
+      lod2.leafBlocks.uv1,
     ]) {
       for (let i = 0; i < uv1.length / 2; i += 1) {
         const x = uv1[i * 2]!;

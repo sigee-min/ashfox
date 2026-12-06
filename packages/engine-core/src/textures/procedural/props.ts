@@ -34,23 +34,22 @@ export const samplePropBark = (u: number, v: number): TexelSample => {
 };
 
 export const samplePropBarkPale = (u: number, v: number): TexelSample => {
-  const band = Math.sin(v * 6 * Math.PI * 2) * 0.04;
-  const lent = periodicVoronoi2(u, v, 4, 14, 0.75, 2311);
-  const streak = periodicFbm2(u, v, 4, 24, 2, 2347);
-  const darkMark = smoothstep(0.22, 0.08, lent.f1) * (lent.cellHash > 0.68 ? 1 : 0);
-  const lum = lerp(0.84 + band + streak * 0.12, 0.51, darkMark);
+  const band = Math.sin(v * 8 * Math.PI * 2) * 0.03;
+  const lent = periodicVoronoi2(u, v, 2, 18, 0.82, 2311);
+  const streak = periodicFbm2(u, v, 3, 28, 2, 2347);
+  const horiz = Math.sin(v * 28 * Math.PI * 2 + streak * 2.2) * 0.5 + 0.5;
+  const darkMark =
+    smoothstep(0.26, 0.09, lent.f1) *
+    (lent.cellHash > 0.58 ? 1 : 0) *
+    smoothstep(0.35, 0.72, horiz);
+  const lum = lerp(0.9 + band + streak * 0.08, 0.49, darkMark);
   return neutral(
     lum,
-    clamp(lerp(0.7, 0.12, darkMark) + streak * 0.15, 0.08, 0.96),
-    lerp(0.78, 0.94, darkMark),
+    clamp(lerp(0.76, 0.1, darkMark) + streak * 0.14, 0.08, 0.96),
+    lerp(0.74, 0.94, darkMark),
     'prop_bark_pale',
   );
 };
-
-const quantizeTileUv = (u: number, v: number, gridPx: number): readonly [number, number] => [
-  (Math.floor((((u % 1) + 1) % 1) * gridPx) + 0.5) / gridPx,
-  (Math.floor((((v % 1) + 1) % 1) * gridPx) + 0.5) / gridPx,
-];
 
 export const samplePropLeafBroad = (u: number, v: number, size = 128): TexelSample =>
   sampleBotanicalLeafTile('broad', u, v, size);
@@ -61,18 +60,8 @@ export const samplePropLeafBirch = (u: number, v: number, size = 128): TexelSamp
 export const samplePropLeafNeedle = (u: number, v: number, size = 128): TexelSample =>
   sampleBotanicalLeafTile('needle', u, v, size);
 
-export const samplePropLeafFrond = (u: number, v: number): TexelSample => {
-  const [qu, qv] = quantizeTileUv(u, v, 64);
-  const localU = (qu * 2) % 1;
-  const distMid = Math.abs(localU - 0.5);
-  const rib = distMid < 0.055 ? 1 : 0;
-  const pinna = (Math.floor((distMid * 14 + qv * 10) * 2) & 1) === 0 && distMid < 0.42 ? 1 : 0;
-  const tier = rib === 1 ? 3 : pinna === 1 ? 2 : distMid < 0.44 ? 1 : 0;
-  const lumTable = [0.51, 0.64, 0.84, 0.98] as const;
-  const heightTable = [0.12, 0.36, 0.72, 0.96] as const;
-  const roughTable = [0.92, 0.84, 0.72, 0.64] as const;
-  return neutral(lumTable[tier]!, heightTable[tier]!, roughTable[tier]!, 'prop_leaf_frond');
-};
+export const samplePropLeafFrond = (u: number, v: number, size = 128): TexelSample =>
+  sampleBotanicalLeafTile('frond', u, v, size);
 
 export const samplePropMossRock = (u: number, v: number): TexelSample => {
   const rock = periodicVoronoi2(u, v, 4, 4, 0.82, 2609);

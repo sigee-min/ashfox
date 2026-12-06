@@ -1,18 +1,11 @@
 import assert from 'node:assert/strict';
+import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { createMulberry32 } from '../../src/math/rng';
-import {
-  buildSpeciesLeafGrid,
-  decodeVoxelX,
-  decodeVoxelY,
-  decodeVoxelZ,
-  hashString,
-  voxelKey,
-  type VoxelGrid,
-} from '../../src/export/targets/gltf/world/worldPropShapes';
-import * as worldPropTrees from '../../src/export/targets/gltf/world/worldPropTrees';
+import * as worldLeafDetail from '../../src/export/targets/gltf/world/worldLeafDetail';
+import * as worldLeafMesh from '../../src/export/targets/gltf/world/worldLeafMesh';
 import * as worldPropShapes from '../../src/export/targets/gltf/world/worldPropShapes';
+import * as worldPropTrees from '../../src/export/targets/gltf/world/worldPropTrees';
 import {
   buildProceduralPropLod1Bundle,
   buildProceduralPropLod2Bundle,
@@ -20,40 +13,40 @@ import {
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldScatter';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
-import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
+import {
+  buildSpeciesGrid,
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
+  hashString,
+  voxelKey,
+} from '../../src/export/targets/gltf/world/worldPropShapes';
+import { createMulberry32 } from '../../src/math/rng';
+import {
+  SHOOT_ATLAS_SIZE,
+  SHOOT_QUADRANT_GUTTER,
+  SHOOT_QUADRANT_SIZE,
+  buildBotanicalShootAtlas,
+  type ShootSpecies,
+} from '../../src/textures/procedural/shootAtlas';
 
-const countUnmergedVoxelFaces = (grid: VoxelGrid): number => {
-  let count = 0;
-  const dirs = [
-    [1, 0, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, -1, 0],
-    [0, 0, 1],
-    [0, 0, -1],
-  ] as const;
-  for (const k of grid.cells.keys()) {
-    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
-    for (const [dx, dy, dz] of dirs) {
-      if (dy === -1 && y === 0) continue;
-      if (!grid.cells.has(voxelKey(x + dx, y + dy, z + dz))) count += 1;
-    }
-  }
-  return count;
-};
-
-// 1. Zero legacy outer card-shell or sprig exports remain.
+// 1. Zero legacy box-surface leaf wallpaper or card-shell exports remain.
 assert.equal('pushCoreLobeCards' in worldPropTrees, false);
 assert.equal('buildBroadleafCanopy' in worldPropTrees, false);
 assert.equal('buildConiferCanopy' in worldPropTrees, false);
+assert.equal('buildOakLeafGrid' in worldPropTrees, false);
 assert.equal('buildSpeciesCanopy' in worldPropShapes, false);
+assert.equal('buildSpeciesLeafGrid' in worldPropShapes, false);
 assert.equal('buildCrownRimSprigs' in worldPropTrees, false);
 assert.equal('buildSpeciesRimSprigs' in worldPropShapes, false);
 assert.equal('buildSpeciesBotanicalShell' in worldPropShapes, false);
 assert.equal('buildCrownBotanicalShell' in worldPropTrees, false);
+assert.equal('meshLeafCrownShell' in worldLeafMesh, false);
+assert.equal('emitGreedyConvexEdgeStrips' in worldLeafDetail, false);
+assert.equal('emitInteriorLatticeQuads' in worldLeafDetail, false);
 assert.equal('buildTreeFoliageMaterial' in worldScatter, false);
 
-// 2. Single-sided world_leaf_block material contract.
+// 2. Single-sided world_leaf_block material contract (castShadow=false, doubleSided=false).
 assert.equal(buildTreeLeafBlockMaterial().doubleSided, false);
 
 const yRange = (pos: readonly number[]): readonly [number, number] => {
@@ -65,32 +58,17 @@ const yRange = (pos: readonly number[]): readonly [number, number] => {
   return [minY, maxY];
 };
 
-// 3. Clean 1.0m tree block counts (~22-40 blocks/tree) and pine tiered pyramid tapering to 1x1x1m apex.
-for (const treeAsset of ['oak_tree', 'birch_tree', 'pine_tree'] as const) {
-  const grid = buildSpeciesLeafGrid(
-    treeAsset,
-    createMulberry32(hashString(treeAsset) ^ 0x9e3779b9),
-  )!;
-  assert.equal(grid.size, 1.0, `${treeAsset} leaf grid unified onto 1.0m blocks`);
-  assert.ok(
-    grid.cells.size >= 22 && grid.cells.size <= 40,
-    `${treeAsset} block count ${grid.cells.size} outside [22, 40]`,
-  );
-}
-{
-  const pineGrid = buildSpeciesLeafGrid(
-    'pine_tree',
-    createMulberry32(hashString('pine_tree') ^ 0x9e3779b9),
-  )!;
-  let maxY = -Infinity;
-  for (const k of pineGrid.cells.keys()) maxY = Math.max(maxY, decodeVoxelY(k));
-  const apexCells = [...pineGrid.cells.keys()].filter((k) => decodeVoxelY(k) === maxY);
-  assert.equal(apexCells.length, 1, 'pine_tree tapers cleanly to a 1x1x1m crown apex');
-  assert.ok(maxY >= 14, `pine_tree apex y=${maxY} >= 14`);
-}
+const hasTilted3dNormals = (normals: readonly number[]): boolean => {
+  for (let i = 0; i < normals.length; i += 3) {
+    const nonAxis = [normals[i]!, normals[i + 1]!, normals[i + 2]!].filter(
+      (v) => Math.abs(v) > 0.05 && Math.abs(v) < 0.995,
+    );
+    if (nonAxis.length >= 2) return true;
+  }
+  return false;
+};
 
-// 4. 3-layer volumetric LOD0 (opaque core + greedy shell + edge/interior lattice),
-//    4-tri/face LOD1 (opaque core + greedy shell only), and 2-tri/face opaque-only LOD2.
+// 3. Branch-radiating 3D V-folded shoots across LOD0 / LOD1 / LOD2 with strict tri reduction.
 for (const asset of [
   'oak_tree',
   'pine_tree',
@@ -99,74 +77,67 @@ for (const asset of [
   'berry_shrub',
   'village_hedge',
 ]) {
-  const b = buildProceduralPropBundle(asset);
-  assert.ok(b.leafBlocks !== null, `${asset} missing LOD0 leafBlocks shell`);
-  assert.equal('foliage' in b, false, `${asset} must not emit legacy outer foliage cards`);
+  const b0 = buildProceduralPropBundle(asset);
+  const b1 = buildProceduralPropLod1Bundle(asset);
+  const b2 = buildProceduralPropLod2Bundle(asset);
+  assert.ok(b0.leafBlocks !== null, `${asset} missing LOD0 3D shoot shell`);
+  assert.ok(b1.leafBlocks !== null, `${asset} missing LOD1 V-bough shell`);
+  assert.ok(b2.leafBlocks !== null, `${asset} missing LOD2 crossed bough fans`);
+  assert.equal('foliage' in b0, false, `${asset} must not emit legacy outer foliage cards`);
 
-  if (asset !== 'berry_shrub' && asset !== 'village_hedge') {
-    for (const part of [b.leafBlocks]) {
-      let minCrownY = Infinity;
-      for (let i = 1; i < part.positions.length; i += 3) {
-        if (part.positions[i]! < minCrownY) minCrownY = part.positions[i]!;
-      }
-      assert.ok(minCrownY >= 3.4, `${asset} local crown base ${minCrownY.toFixed(2)}m < 3.4m`);
-    }
+  const [t0, t1, t2] = [
+    b0.leafBlocks.indices.length / 3,
+    b1.leafBlocks.indices.length / 3,
+    b2.leafBlocks.indices.length / 3,
+  ];
+  assert.ok(t0 >= 180 && t0 <= 270, `${asset} LOD0 leaf tris ${t0} outside [180, 270]`);
+  assert.ok(t1 >= 52 && t1 <= 76, `${asset} LOD1 leaf tris ${t1} outside [52, 76]`);
+  assert.ok(t2 >= 16 && t2 <= 24, `${asset} LOD2 leaf tris ${t2} outside [16, 24]`);
+  assert.ok(t0 > t1 && t1 > t2, `${asset} expected LOD0 (${t0}) > LOD1 (${t1}) > LOD2 (${t2})`);
+
+  const [tot0, tot1, tot2] = [
+    b0.trunk.indices.length / 3 + t0,
+    b1.trunk.indices.length / 3 + t1,
+    b2.trunk.indices.length / 3 + t2,
+  ];
+  assert.ok(
+    tot0 > tot1 && tot1 > tot2,
+    `${asset} total tris expected LOD0 (${tot0}) > LOD1 (${tot1}) > LOD2 (${tot2})`,
+  );
+
+  // Grounded trunk at y = 0 and crown-outward tilted normals (zero flat axis-aligned box wallpaper).
+  const [trunkMinY] = yRange(b0.trunk.positions);
+  assert.ok(Math.abs(trunkMinY) < 1e-4, `${asset} trunk not grounded at y=0 (${trunkMinY})`);
+  assert.ok(
+    hasTilted3dNormals(b0.leafBlocks.normals),
+    `${asset} LOD0 leaf shoots must use radial 3D crown-outward normals`,
+  );
+
+  const [minY0, maxY0] = yRange(b0.leafBlocks.positions);
+  const [minY1, maxY1] = yRange(b1.leafBlocks.positions);
+  const [minY2, maxY2] = yRange(b2.leafBlocks.positions);
+  if (asset === 'oak_tree' || asset === 'birch_tree' || asset === 'palm_tree') {
+    assert.ok(minY0 >= 2.8, `${asset} local crown base ${minY0.toFixed(2)}m < 2.8m headroom`);
   }
-
-  const lod1 = buildProceduralPropLod1Bundle(asset);
-  assert.ok(lod1.leafBlocks !== null, `${asset} missing LOD1 greedy leafBlocks shell`);
+  if (asset === 'pine_tree') {
+    assert.ok(maxY0 >= 10.0, `pine_tree spire maxY ${maxY0.toFixed(2)}m must be >= 10m`);
+  }
   assert.ok(
-    lod1.leafBlocks.indices.length < b.leafBlocks.indices.length,
-    `${asset} LOD1 leafBlocks (${lod1.leafBlocks.indices.length}) must be lighter than LOD0 (${b.leafBlocks.indices.length})`,
-  );
-
-  const lod1Grid = buildSpeciesLeafGrid(
-    asset,
-    createMulberry32(hashString(asset) ^ 0x9e3779b9),
-    1.0,
-  )!;
-  const rawFaces = countUnmergedVoxelFaces(lod1Grid);
-  const mergedQuads = lod1.leafBlocks.indices.length / 6;
-  const reduction = 1 - mergedQuads / rawFaces;
-  assert.ok(
-    mergedQuads <= rawFaces &&
-      (asset !== 'village_hedge' || reduction >= 0.2) &&
-      (asset !== 'oak_tree' && asset !== 'pine_tree' ? true : mergedQuads < rawFaces),
-    `${asset} LOD1 greedy reduction ${(reduction * 100).toFixed(1)}% (${mergedQuads}/${rawFaces}) invalid`,
+    Math.abs(maxY1 - maxY0) <= 2.4 && Math.abs(minY1 - minY0) <= 1.2,
+    `${asset} LOD1 Y [${minY1.toFixed(2)},${maxY1.toFixed(2)}] drifted from LOD0 [${minY0.toFixed(2)},${maxY0.toFixed(2)}]`,
   );
   assert.ok(
-    lod1.leafBlocks.indices.length <= b.leafBlocks.indices.length * 0.5,
-    `${asset} LOD1 must shed >= 50% of LOD0 2.5D edge/lattice indices`,
-  );
-
-  const lod2 = buildProceduralPropLod2Bundle(asset);
-  assert.equal(lod2.leafBlocks, null, `${asset} LOD2 must emit 0 cutout leafBlocks draws`);
-  assert.ok(lod2.trunk.uv1 !== undefined, `${asset} LOD2 opaque hull keeps sway uv1`);
-  assert.ok(
-    lod2.trunk.indices.length < b.trunk.indices.length + b.leafBlocks.indices.length,
-    `${asset} LOD2 total indices must be smaller than LOD0`,
-  );
-
-  const [minY0, maxY0] = yRange(b.leafBlocks.positions);
-  const [minY1, maxY1] = yRange(lod1.leafBlocks.positions);
-  const [minY2, maxY2] = yRange(lod2.trunk.positions);
-  const lod2Voxel =
-    asset === 'berry_shrub' || asset === 'village_hedge' ? 1.0 : asset === 'palm_tree' ? 1.5 : 2.0;
-  assert.ok(
-    Math.abs(minY1 - minY0) <= 1.0 + 1e-4 && Math.abs(maxY1 - maxY0) <= 1.0 + 1e-4,
-    `${asset} LOD1 Y [${minY1},${maxY1}] drifted from LOD0 [${minY0},${maxY0}]`,
-  );
-  assert.ok(
-    minY2 <= minY0 + lod2Voxel && Math.abs(maxY2 - maxY0) <= lod2Voxel + 1e-4,
-    `${asset} LOD2 Y [${minY2},${maxY2}] drifted from LOD0 [${minY0},${maxY0}]`,
+    Math.abs(maxY2 - maxY0) <= 3.6 && Math.abs(minY2 - minY0) <= 2.5,
+    `${asset} LOD2 Y [${minY2.toFixed(2)},${maxY2.toFixed(2)}] drifted from LOD0 [${minY0.toFixed(2)},${maxY0.toFixed(2)}]`,
   );
 }
 
 const oak = buildProceduralPropBundle('oak_tree');
-const oakNormals = oak.leafBlocks!.normals;
-for (let i = 0; i < oakNormals.length; i += 3) {
-  const len = Math.hypot(oakNormals[i]!, oakNormals[i + 1]!, oakNormals[i + 2]!);
-  assert.ok(Math.abs(len - 1) < 1e-3, 'oak leaf-block normal is unit length');
+for (const stream of [oak.trunk.normals, oak.leafBlocks!.normals]) {
+  for (let i = 0; i < stream.length; i += 3) {
+    const len = Math.hypot(stream[i]!, stream[i + 1]!, stream[i + 2]!);
+    assert.ok(Math.abs(len - 1) < 1e-3, 'oak normal is unit length');
+  }
 }
 
 const lodWriter = new GltfBinaryWriter();
@@ -183,4 +154,96 @@ assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD1');
 assert.equal(lodNodes[2]!.name, 'inst_oak_tree_LOD2');
 assert.ok(lodNodes[1]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
 assert.ok(lodNodes[2]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-console.log('worldproplod: 1x1x1m volumetric 3-layer foliage and LOD0/1/2 verified');
+
+// 4. Dedicated 512x512 2x2 Botanical Shoot Atlas: 4 distinct species quadrants with PBR + non-overlapping palettes.
+const shootAtlas = buildBotanicalShootAtlas();
+assert.equal(shootAtlas.width, SHOOT_ATLAS_SIZE);
+assert.equal(shootAtlas.height, SHOOT_ATLAS_SIZE);
+assert.equal(shootAtlas.quadrantSize, SHOOT_QUADRANT_SIZE);
+assert.equal(shootAtlas.gutterPx, SHOOT_QUADRANT_GUTTER);
+const quadStats = {} as Record<
+  ShootSpecies,
+  { rMean: number; gMean: number; bMean: number; cov: number }
+>;
+const SHOOT_SPECIES_ORDER: readonly ShootSpecies[] = ['oak', 'birch', 'conifer', 'boxwood'];
+for (let qIdx = 0; qIdx < SHOOT_SPECIES_ORDER.length; qIdx += 1) {
+  const sp = SHOOT_SPECIES_ORDER[qIdx]!;
+  const [qx, qy] = [(qIdx % 2) * SHOOT_QUADRANT_SIZE, Math.floor(qIdx / 2) * SHOOT_QUADRANT_SIZE];
+  let [rSum, gSum, bSum, opaque, normRelief] = [0, 0, 0, 0, 0];
+  for (let y = 0; y < SHOOT_QUADRANT_SIZE; y += 1) {
+    for (let x = 0; x < SHOOT_QUADRANT_SIZE; x += 1) {
+      const off = ((qy + y) * SHOOT_ATLAS_SIZE + (qx + x)) * 4;
+      normRelief = Math.max(
+        normRelief,
+        Math.hypot(
+          shootAtlas.normalRgba[off]! / 255 - 0.5,
+          shootAtlas.normalRgba[off + 1]! / 255 - 0.5,
+        ),
+      );
+      if (shootAtlas.baseRgba[off + 3]! >= 128) {
+        rSum += shootAtlas.baseRgba[off]!;
+        gSum += shootAtlas.baseRgba[off + 1]!;
+        bSum += shootAtlas.baseRgba[off + 2]!;
+        opaque += 1;
+      }
+    }
+  }
+  const cov = opaque / (SHOOT_QUADRANT_SIZE * SHOOT_QUADRANT_SIZE);
+  assert.ok(cov >= 0.3 && cov <= 0.94, `${sp} shoot coverage ${(cov * 100).toFixed(1)}%`);
+  assert.ok(normRelief >= 0.08, `${sp} shoot normal relief ${normRelief.toFixed(3)} >= 0.08`);
+  quadStats[sp] = { rMean: rSum / opaque, gMean: gSum / opaque, bMean: bSum / opaque, cov };
+}
+assert.ok(quadStats.birch.rMean > quadStats.oak.rMean + 20, 'birch golden-lime brighter than oak');
+assert.ok(quadStats.oak.rMean > quadStats.conifer.rMean + 10, 'oak warmer than boreal conifer');
+assert.ok(
+  quadStats.conifer.bMean / quadStats.conifer.gMean >
+    quadStats.birch.bMean / quadStats.birch.gMean + 0.15,
+  'conifer cooler blue-spruce hue than sunlit birch chartreuse',
+);
+
+// 5. Zero floating trunk gaps or detached root cells (100% 6-face connectivity from y=0).
+const dirs6 = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+] as const;
+for (const asset of [
+  'oak_tree',
+  'pine_tree',
+  'birch_tree',
+  'palm_tree',
+  'dead_tree',
+  'berry_shrub',
+]) {
+  for (let s = 1; s <= 4; s += 1) {
+    const grid = buildSpeciesGrid(asset, createMulberry32(hashString(`${asset}:${s}`)));
+    const seen = new Set<number>();
+    const queue: [number, number, number][] = [];
+    for (const k of grid.cells.keys()) {
+      if (decodeVoxelY(k) === 0) {
+        seen.add(k);
+        queue.push([decodeVoxelX(k), 0, decodeVoxelZ(k)]);
+      }
+    }
+    for (let i = 0; i < queue.length; i += 1) {
+      const [cx, cy, cz] = queue[i]!;
+      for (const [dx, dy, dz] of dirs6) {
+        const nk = voxelKey(cx + dx, cy + dy, cz + dz);
+        if (grid.cells.has(nk) && !seen.has(nk)) {
+          seen.add(nk);
+          queue.push([cx + dx, cy + dy, cz + dz]);
+        }
+      }
+    }
+    assert.equal(seen.size, grid.cells.size, `${asset}#${s} has floating disconnected voxels`);
+    const minCells =
+      asset === 'berry_shrub' ? 4 : asset === 'palm_tree' ? 14 : asset === 'dead_tree' ? 20 : 18;
+    assert.ok(grid.cells.size >= minCells, `${asset}#${s} missing trunk`);
+    if (asset !== 'dead_tree')
+      assert.ok(buildProceduralPropBundle(asset).leafBlocks !== null, `${asset}`);
+  }
+}
+console.log('worldproplod: branch-radiating 3D V-shoots and LOD0/1/2 budgets verified');
