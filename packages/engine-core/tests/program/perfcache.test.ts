@@ -17,9 +17,11 @@ import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/at
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import {
-  compileShowcaseCached,
+  compileShowcaseFullBenchOnly,
   loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
 } from '../support/workspacecache';
 
 const STD_LIBS = loadStdLibsCached();
@@ -129,10 +131,21 @@ const assertSpriteBitExact = (
   );
 };
 
+const BIT_EXACT_SLICE_TARGETS = {
+  models: ['goblin_raider', 'wall_lantern'],
+  sprites: ['iron_sword', 'ruby_potion'],
+  structures: ['tavern', 'blacksmith'],
+};
+
 const verifyShowcaseBitExact = async (): Promise<void> => {
-  const { cfg, files } = loadShowcaseWorkspaceCached();
+  const fullBench = process.env.ASHFOX_FULL_BENCH === '1';
+  const { cfg, files } = fullBench
+    ? loadShowcaseWorkspaceCached()
+    : loadSlicedShowcaseWorkspace(BIT_EXACT_SLICE_TARGETS);
   const uncached = compileDirectoryWithMode(cfg, files, evaluateStructureQuality, false, STD_LIBS);
-  const cached = compileShowcaseCached();
+  const cached = fullBench
+    ? compileShowcaseFullBenchOnly()
+    : sliceShowcaseWorkspaceCached(BIT_EXACT_SLICE_TARGETS);
   assert.equal(uncached.ok, true, 'showcase uncached ok');
   assert.equal(cached.ok, true, 'showcase cached ok');
   if (!uncached.ok || !cached.ok) return;

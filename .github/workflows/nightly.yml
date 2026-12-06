@@ -7,6 +7,8 @@ on:
 
 env:
   NODE_VERSION: 24
+  ASHFOX_FULL_BENCH: '1'
+  ASHFOX_FULL_DETERMINISM: '1'
 
 jobs:
   engine-bench:
@@ -53,3 +55,30 @@ jobs:
       - run: npm run test:audio-core
       - run: npm run build:cli
       - run: node scripts/release/sound.js
+
+  site-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm run build:cli
+      - run: npm --workspace @ashfox/site run build
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - name: Run browser E2E tests
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_BROWSER_CONCURRENCY: '2'
+        run: node apps/site/scripts/browser.test.mjs
+
+  products-determinism:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm run quality:products

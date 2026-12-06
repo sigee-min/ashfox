@@ -3,10 +3,11 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { fork } = require('node:child_process');
+const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 
-// Tests run as isolated processes in a bounded pool; `npm run typecheck` owns type checking.
+// Tests run in a persistent forked worker pool; `npm run typecheck` owns type checking.
 const CLI_TEST_WEIGHTS = {
   'world.test.ts': 100,
   'structure.test.ts': 63,
@@ -36,6 +37,7 @@ const CLI_TEST_WEIGHTS = {
 };
 const cliTestWeight = (file) => CLI_TEST_WEIGHTS[path.basename(file)] ?? 4;
 const TIMEOUT_MS = 900_000;
+const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 
 const profiles = {
   default: (file) => path.basename(file) !== 'capture.test.ts',
@@ -69,25 +71,200 @@ const parseArgs = (argv) => {
   return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
 };
 
-const TS_REGISTER_PATH = path.resolve(__dirname, '../../scripts/tests/tsRegister.js');
+const snapshotEnv = () => ({ ...process.env });
 
-const runFile = (file, compileCacheDir) =>
-  new Promise((resolve) => {
-    const child = spawn(process.execPath, ['-r', TS_REGISTER_PATH, file], {
-      cwd: __dirname,
-      env: {
-        ...process.env,
-        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || compileCacheDir,
-      },
-    });
-    let output = '';
-    child.stdout.on('data', (chunk) => (output += chunk));
-    child.stderr.on('data', (chunk) => (output += chunk));
-    const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS);
-    child.on('close', (code, signal) => {
+const restoreEnv = (snapshot) => {
+  for (const key of Object.keys(process.env)) {
+    if (!Object.hasOwn(snapshot, key)) delete process.env[key];
+  }
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (process.env[key] !== value) process.env[key] = value;
+  }
+};
+
+const snapshotGlobals = () =>
+  new Map(Object.keys(globalThis).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+
+const restoreGlobals = (snapshot) => {
+  for (const key of Object.keys(globalThis)) {
+    if (!snapshot.has(key)) delete globalThis[key];
+  }
+  for (const [key, desc] of snapshot) {
+    if (desc) Object.defineProperty(globalThis, key, desc);
+  }
+};
+
+const clearTestRequireCache = (entryFile) => {
+  delete require.cache[entryFile];
+  for (const key of Object.keys(require.cache)) {
+    if (key.startsWith(TESTS_PREFIX)) delete require.cache[key];
+  }
+};
+
+const formatError = (err) => (err && err.stack ? err.stack : String(err));
+
+const runWorkerTestFile = (file) => {
+  const envSnapshot = snapshotEnv();
+  const cwdSnapshot = process.cwd();
+  const globalsSnapshot = snapshotGlobals();
+  process.exitCode = 0;
+  let settled = false;
+  let failureError = null;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    process.off('beforeExit', finish);
+    process.off('uncaughtException', onError);
+    process.off('unhandledRejection', onError);
+    if (process.channel) process.channel.ref();
+    const code = process.exitCode;
+    process.exitCode = 0;
+    restoreEnv(envSnapshot);
+    if (process.cwd() !== cwdSnapshot) process.chdir(cwdSnapshot);
+    restoreGlobals(globalsSnapshot);
+    clearTestRequireCache(file);
+    if (failureError) {
+      process.send({ type: 'done', file, ok: false, error: formatError(failureError) });
+    } else if (code !== undefined && code !== 0) {
+      process.send({ type: 'done', file, ok: false, error: `test set process.exitCode=${code}` });
+    } else {
+      process.send({ type: 'done', file, ok: true });
+    }
+  };
+  const onError = (err) => {
+    if (!failureError) failureError = err;
+    finish();
+  };
+  process.once('beforeExit', finish);
+  process.on('uncaughtException', onError);
+  process.on('unhandledRejection', onError);
+  if (process.channel) process.channel.unref();
+  try {
+    require(file);
+  } catch (err) {
+    onError(err);
+  }
+};
+
+const runChildWorker = () => {
+  process.chdir(__dirname);
+  register();
+  process.on('message', (msg) => {
+    if (!msg || msg.type === 'exit') {
+      process.disconnect();
+      return;
+    }
+    if (msg.type === 'run') runWorkerTestFile(msg.file);
+  });
+};
+
+const createPoolWorker = (state, compileCacheDir) => {
+  const child = fork(__filename, [], {
+    cwd: __dirname,
+    env: {
+      ...process.env,
+      ASHFOX_CLI_WORKER: '1',
+      NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || compileCacheDir,
+    },
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+  });
+  let current = null;
+  let output = '';
+  let timer = null;
+  const flush = () => {
+    if (output) {
+      process.stdout.write(output);
+      output = '';
+    }
+  };
+  child.stdout.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  child.stderr.on('data', (chunk) => {
+    output += String(chunk);
+  });
+  const dispatchNext = () => {
+    if (state.failed || state.queue.length === 0) {
+      current = null;
+      if (child.connected) child.send({ type: 'exit' });
+      return;
+    }
+    current = state.queue.shift();
+    timer = setTimeout(() => {
+      if (current) {
+        const timedOut = current;
+        current = null;
+        flush();
+        child.kill('SIGKILL');
+        state.fail(new Error(`CLI test timed out (${path.relative(__dirname, timedOut)})`));
+      }
+    }, TIMEOUT_MS);
+    child.send({ type: 'run', file: current });
+  };
+  child.on('message', (msg) => {
+    if (!msg || msg.type !== 'done') return;
+    if (timer) {
       clearTimeout(timer);
-      resolve({ file, ok: code === 0, code, signal, output });
-    });
+      timer = null;
+    }
+    const finished = current;
+    current = null;
+    flush();
+    if (!msg.ok) {
+      const rel = path.relative(__dirname, msg.file || finished || '');
+      state.fail(new Error(`CLI test failed (${rel}):\n${msg.error}`));
+      return;
+    }
+    state.completed += 1;
+    dispatchNext();
+  });
+  child.on('close', (code, signal) => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    flush();
+    if (state.failed) return;
+    if (current) {
+      const rel = path.relative(__dirname, current);
+      state.fail(
+        new Error(`CLI test failed (${rel}): exit ${code}${signal ? ` signal ${signal}` : ''}`),
+      );
+    } else if (code !== 0) {
+      state.fail(new Error(`CLI test worker exited with ${code ?? signal}`));
+    } else {
+      state.workerClosed();
+    }
+  });
+  return { child, dispatchNext };
+};
+
+const runParallelPool = (tests, workerCount, compileCacheDir) =>
+  new Promise((resolve, reject) => {
+    const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));
+    const workers = [];
+    let closed = 0;
+    const state = {
+      queue,
+      total: queue.length,
+      completed: 0,
+      failed: false,
+      workerClosed: () => {
+        closed += 1;
+        if (closed < workers.length) return;
+        if (state.completed === state.total) resolve();
+        else state.fail(new Error(`Only ${state.completed}/${state.total} CLI tests completed.`));
+      },
+      fail: (error) => {
+        if (state.failed) return;
+        state.failed = true;
+        for (const w of workers) w.child.kill();
+        reject(error);
+      },
+    };
+    const count = Math.min(workerCount, queue.length);
+    for (let i = 0; i < count; i += 1) workers.push(createPoolWorker(state, compileCacheDir));
+    for (const worker of workers) worker.dispatchNext();
   });
 
 const main = async () => {
@@ -102,27 +279,18 @@ const main = async () => {
   }
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
-  const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));
-  const failures = [];
-  const worker = async () => {
-    while (queue.length > 0 && failures.length === 0) {
-      const result = await runFile(queue.shift(), compileCacheDir);
-      process.stdout.write(result.output);
-      if (!result.ok) failures.push(result);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(options.jobs, queue.length) }, worker));
-  for (const failure of failures) {
-    console.error(
-      `CLI test failed (${path.relative(__dirname, failure.file)}): exit ${failure.code}${failure.signal ? ` signal ${failure.signal}` : ''}`,
-    );
+  if (tests.length > 0) {
+    await runParallelPool(tests, options.jobs, compileCacheDir);
   }
-  if (failures.length > 0) process.exitCode = 1;
-  else
-    console.log(`CLI ${options.profile} tests ok (${tests.length} files, ${options.jobs} workers)`);
+  const workers = Math.min(options.jobs, tests.length);
+  console.log(`CLI ${options.profile} tests ok (${tests.length} files, ${workers} workers)`);
 };
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.env.ASHFOX_CLI_WORKER === '1') {
+  runChildWorker();
+} else {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

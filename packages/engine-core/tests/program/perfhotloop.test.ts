@@ -13,7 +13,10 @@ import {
   type ProjectDocument,
   type SpriteProduct,
 } from '../../src/index';
-import { compileShowcaseCached } from '../support/workspacecache';
+import {
+  compileShowcaseFullBenchOnly,
+  sliceShowcaseWorkspaceCached,
+} from '../support/workspacecache';
 import { analyzeAnatomy } from '../../src/audit/model/anatomy';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
@@ -42,7 +45,23 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const FULL_BENCH = process.env.ASHFOX_FULL_BENCH === '1';
 
-const getShowcaseProducts = () => compileShowcaseCached().products;
+const HOTLOOP_SLICE_TARGETS = {
+  models: [
+    'griffin_boss',
+    'wall_lantern',
+    'goblin_raider',
+    'knight_paladin',
+    'red_fox',
+    'treasure_chest',
+  ],
+  structures: ['tavern', 'blacksmith', 'dungeon_gate'],
+  sprites: ['iron_sword', 'ruby_potion', 'oak_planks'],
+};
+
+const getShowcaseProducts = () =>
+  FULL_BENCH
+    ? compileShowcaseFullBenchOnly().products
+    : sliceShowcaseWorkspaceCached(HOTLOOP_SLICE_TARGETS).products;
 
 const toProjectDoc = (model: CompiledModel): ProjectDocument => ({
   schemaVersion: 1,

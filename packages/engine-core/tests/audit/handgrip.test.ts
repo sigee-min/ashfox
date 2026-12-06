@@ -7,7 +7,7 @@ import {
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { compileShowcaseCached } from '../support/workspacecache';
+import { sliceShowcaseWorkspaceCached } from '../support/workspacecache';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 
@@ -399,7 +399,7 @@ const showcaseTargets =
   'adventurer_ranger archmage arcane_staff hedge_wizard knight_paladin sellsword_footman goblin_shaman goblin_war_drummer goblin_sapper goblin_raider goblin_pyromancer'.split(
     ' ',
   );
-const showcaseCompiled = compileShowcaseCached();
+const showcaseCompiled = sliceShowcaseWorkspaceCached({ models: showcaseTargets });
 for (const name of showcaseTargets) {
   const prod = showcaseCompiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === name,

@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 env:
   NODE_VERSION: 24
@@ -81,6 +81,10 @@ jobs:
           pids+=($!)
           npm run release:validate &
           pids+=($!)
+          npm run test:skill &
+          pids+=($!)
+          (node scripts/docs/build.js && node scripts/docs/test.js) &
+          pids+=($!)
           if [ "${{ steps.detect.outputs.sound }}" = "true" ]; then
             (npm run test:audio-core && node scripts/release/sound.js) &
             pids+=($!)
@@ -152,6 +156,8 @@ jobs:
         with:
           path: /tmp/ashfox-showcase-cache
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-test-${{ hashFiles('packages/engine-core/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/std/**', 'showcase/**') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-test-
       - run: npm run build:cli
         if: steps.detect.outputs.cli == 'true'
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
@@ -196,10 +202,10 @@ jobs:
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml|scripts/tests/*)
-                ;;
-              *)
+              apps/site/*|docs/*|scripts/landing/*|scripts/public/*|assets/brand/*|.github/workflows/ci.yml|.github/actions/*|package.json|package-lock.json)
                 site=true ;;
+              *)
+                ;;
             esac
           done <<< "$files"
           echo "Detected site flag: site=$site"
@@ -218,7 +224,6 @@ jobs:
         with:
           path: |
             showcase/.ashfox-cache
-            showcase/.ashfox-cache
             dist/landing
             dist/docs-delivery
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
@@ -231,9 +236,7 @@ jobs:
         env:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_USE_PREBUILT_LANDING: ${{ steps.site-cache.outputs.cache-hit == 'true' && '1' || '0' }}
-      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-        if: steps.detect.outputs.site == 'true'
-      - name: Run site, docs, and skill checks in parallel
+      - name: Run site checks in parallel
         if: steps.detect.outputs.site == 'true'
         shell: bash
         env:
@@ -253,18 +256,8 @@ jobs:
           pids+=($!)
           (node scripts/public/build.js && node scripts/public/test.js) &
           pids+=($!)
-          node scripts/docs/test.js &
-          pids+=($!)
-          npm run test:skill &
-          pids+=($!)
           failed=0
           for pid in "${pids[@]}"; do
             wait "$pid" || failed=1
           done
           exit "$failed"
-      - name: Run browser E2E tests
-        if: steps.detect.outputs.site == 'true'
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_BROWSER_CONCURRENCY: '2'
-        run: node apps/site/scripts/browser.test.mjs

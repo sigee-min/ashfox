@@ -6,6 +6,7 @@ const {
   canonical,
   classifyReceiptFile,
   compareReports,
+  determinismSubsetSnapshot,
   productDigest,
   showcaseInputs,
 } = require('./products');
@@ -17,6 +18,8 @@ const {
   validateGlbArtifacts,
 } = require('./gltfGate');
 const { zipSync } = require('fflate');
+const path = require('node:path');
+const { register } = require('../tests/tsRegister');
 
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
@@ -130,6 +133,33 @@ const main = async () => {
     ],
   );
   assert.deepEqual(listGlbPaths([{ path: 'packs/p.zip', bytes: pack }]), ['packs/p.zip!/m/m.glb']);
+  register();
+  const { readSnapshot } = require('@ashfox/asset-build');
+  const fullSnap = readSnapshot(path.resolve(__dirname, '../../showcase/.ashfoxworkspace'));
+  const { subset, snapshot: slicedSnap } = determinismSubsetSnapshot(fullSnap);
+  assert.equal(subset, true);
+  assert.deepEqual(
+    slicedSnap.config.packages.find((p) => p.name === 'worlds').manifest.entries.map((e) => e.name),
+    ['thornhold_basin'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages.find((p) => p.name === 'sounds').manifest.entries.map((e) => e.name),
+    ['storm'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages
+      .find((p) => p.name === 'sprites')
+      .manifest.entries.map((e) => e.name),
+    ['iron_sword'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages.find((p) => p.name === 'vfx').manifest.entries.map((e) => e.name),
+    ['flame_cleave'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packs.map((p) => p.name),
+    ['survival_ogg'],
+  );
   console.log('ashfox product oracle tests ok');
 };
 
