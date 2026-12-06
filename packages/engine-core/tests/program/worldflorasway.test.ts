@@ -206,32 +206,48 @@ const verifyGroundFloraInvariants = (): void => {
   assert.ok(azimuthBins.size >= 3, `expected [0, pi) dispersion, got bins ${[...azimuthBins]}`);
 };
 
-const verifyCanopyCards = (): void => {
-  for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_shrub']) {
+const verifyCanopySway = (): void => {
+  for (const asset of [
+    'oak_tree',
+    'pine_tree',
+    'birch_tree',
+    'palm_tree',
+    'berry_shrub',
+    'village_hedge',
+  ]) {
     const lod0 = buildProceduralPropBundle(asset);
     const lod1 = buildProceduralPropLod1Bundle(asset);
     const lod2 = buildProceduralPropLod2Bundle(asset);
     assert.ok(
-      lod0.leafBlocks && lod0.foliage,
-      `${asset} LOD0 missing leafBlocks or botanical shell`,
+      lod0.trunk.uv1 && lod0.leafBlocks,
+      `${asset} LOD0 missing swayed trunk core or leafBlocks`,
     );
     assert.ok(
-      lod1.leafBlocks && lod1.foliage,
-      `${asset} LOD1 missing leafBlocks or botanical shell`,
+      lod1.trunk.uv1 && lod1.leafBlocks,
+      `${asset} LOD1 missing swayed trunk core or leafBlocks`,
     );
-    assert.equal(lod0.leafBlocks.uv1[0], lod0.foliage.uv1[0], `${asset} LOD0 unified uv1.x`);
-    assert.equal(lod1.leafBlocks.uv1[0], lod1.foliage.uv1[0], `${asset} LOD1 unified uv1.x`);
-    for (const f of [
-      lod0.leafBlocks,
-      lod0.foliage,
-      lod1.leafBlocks,
-      lod1.foliage,
-      lod2.leafBlocks!,
+    assert.equal(lod2.leafBlocks, null, `${asset} LOD2 has zero cutout leafBlocks`);
+    assert.ok(lod2.trunk.uv1, `${asset} LOD2 missing swayed opaque trunk/crown`);
+    assert.equal(
+      lod0.leafBlocks.uv1[0],
+      lod0.trunk.uv1[lod0.trunk.uv1.length - 2],
+      `${asset} LOD0 unified uv1.x`,
+    );
+    assert.equal(
+      lod1.leafBlocks.uv1[0],
+      lod1.trunk.uv1[lod1.trunk.uv1.length - 2],
+      `${asset} LOD1 unified uv1.x`,
+    );
+    for (const uv1 of [
+      lod0.trunk.uv1,
+      lod0.leafBlocks.uv1,
+      lod1.trunk.uv1,
+      lod1.leafBlocks.uv1,
+      lod2.trunk.uv1,
     ]) {
-      assert.ok(f.uv1.length === (f.positions.length / 3) * 2);
-      for (let i = 0; i < f.uv1.length / 2; i += 1) {
-        const x = f.uv1[i * 2]!;
-        const y = f.uv1[i * 2 + 1]!;
+      for (let i = 0; i < uv1.length / 2; i += 1) {
+        const x = uv1[i * 2]!;
+        const y = uv1[i * 2 + 1]!;
         const hQ = Math.floor(x);
         const p = x - hQ;
         assert.ok(hQ >= 1, `${asset} foliage hQ >= 1`);
@@ -325,13 +341,20 @@ const verifySdkShaderParity = (): void => {
   assert.match(unityLeafSh, /backDot/);
   assert.match(unityLeafSh, /_BumpMap/);
   assert.match(unityLeafSh, /_MetallicGlossMap/);
+  assert.match(unityLeafSh, /Cull Back/);
+  assert.match(unityLeafSh, /_IsOpaque/);
   assert.match(unityLeafSh, /floor\(v\.texcoord1\.x\)/);
   assert.match(unityLeafSh, /0\.34 \* yArm/);
   assert.match(unityCs, /Shader\.Find\("Ashfox\/WorldLeafBlock"\)/);
-  assert.match(unityCs, /isLeafBlock \? leafSh : foliageSh/);
-  assert.match(unityCs, /ShadowCastingMode\.On/);
+  assert.match(unityCs, /\(isLeafBlock \|\| isScatter\) \? leafSh : foliageSh/);
+  assert.match(
+    unityCs,
+    /\(isGround \|\| isLeafBlock\) \? UnityEngine\.Rendering\.ShadowCastingMode\.Off : UnityEngine\.Rendering\.ShadowCastingMode\.On/,
+  );
   assert.match(godotGd, /floor\(UV2\.x\)/);
   assert.match(godotGd, /0\.34 \* y_arm/);
+  assert.match(godotGd, /ASHFOX_WORLD_SCATTER_SHADER/);
+  assert.match(godotGd, /is_ground_flora or is_leaf_block/);
   assert.match(godotGd, /sun_dir/);
   assert.match(godotGd, /_flora_sun_dir/);
   assert.match(godotGd, /_apply_foliage_norm_shader\([^)]*_flora_sun_dir\)/);
@@ -341,7 +364,7 @@ const verifySdkShaderParity = (): void => {
 };
 
 verifyGroundFloraInvariants();
-verifyCanopyCards();
+verifyCanopySway();
 verifyCantileverShaderMath();
 verifySdkShaderParity();
 console.log('worldflorasway: scale-invariant, arc-length-preserving cantilever wind verified');

@@ -12,7 +12,6 @@ import {
   buildBirchLeafGrid,
   buildBirchTree,
   buildConiferLeafGrid,
-  buildCrownBotanicalShell,
   buildDeadTree,
   buildOakLeafGrid,
   buildOakTree,
@@ -25,8 +24,6 @@ import {
   shade,
   shadeLeafVolume,
   voxelKey,
-  type BotanicalCard,
-  type BotanicalShellSpec,
   type PropCell,
   type VoxelGrid,
 } from './worldPropTrees';
@@ -86,17 +83,17 @@ const buildMarker = (rng: () => number): VoxelGrid => {
   return { size: 0.3, cells };
 };
 
-/** Grounded voxel conifer trunk + root flare tucked cleanly inside stepped needle whorls. */
+/** Grounded centered conifer trunk tucked cleanly inside the 1x1x1m stepped pyramid. */
 const buildConifer = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
-  for (let y = 1; y <= 18; y += 1) {
+  for (let y = 1; y <= 24; y += 1) {
     setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
     if (y <= 2) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.9));
     if (y <= 1) setCell(cells, 0, y, 1, 'prop_bark', shade(OAK_BARK, 0.9));
   }
   pruneDisconnected(cells);
-  return { size: 0.65, cells };
+  return { size: 0.5, cells };
 };
 
 const buildPalm = (rng: () => number): VoxelGrid => {
@@ -121,9 +118,18 @@ const buildShrub = (rng: () => number): VoxelGrid => {
     setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
   }
   addLimb(cells, [0, 1, 0], [1, 2, 0], 'prop_bark', OAK_BARK, rng);
-  addLimb(cells, [0, 1, 0], [-1, 2, 1], 'prop_bark', OAK_BARK, rng);
   pruneDisconnected(cells);
-  return { size: 0.32, cells };
+  return { size: 0.25, cells };
+};
+
+const buildHedge = (rng: () => number): VoxelGrid => {
+  const cells = new Map<number, PropCell>();
+  for (let x = -1; x <= 1; x += 1) {
+    setCell(cells, x, 0, 0, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
+  }
+  setCell(cells, 0, 1, 0, 'prop_bark', shade(OAK_BARK, 0.92));
+  pruneDisconnected(cells);
+  return { size: 0.25, cells };
 };
 
 const fillLeafBox = (
@@ -143,85 +149,46 @@ const fillLeafBox = (
   }
 };
 
-const fillPalmFronds = (
-  raw: Map<number, PropSurfaceRole>,
-  hx: number,
-  hy: number,
-  s: number,
-): void => {
-  const [h, hub, arm, w] = [s, s * 2, s * 2, s];
-  const boxes: readonly (readonly [number, number, number, number, number, number])[] = [
-    [hx, hx + hub - 1, hy, hy + h - 1, -w, w - 1],
-    [hx + hub, hx + hub + arm - 1, hy, hy + h - 1, 0, w - 1],
-    [hx - arm, hx - 1, hy, hy + h - 1, -w, -1],
-    [hx, hx + w - 1, hy, hy + h - 1, w, w + arm - 1],
-    [hx + w, hx + w * 2 - 1, hy, hy + h - 1, -w - arm, -w - 1],
-  ];
-  for (const [x0, x1, y0, y1, z0, z1] of boxes)
-    fillLeafBox(raw, 'prop_leaf_frond', x0, x1, y0, y1, z0, z1);
-  if (s < 2) return;
-  const tips: readonly (readonly [number, number, number, number, number, number])[] = [
-    [hx + hub + arm, hx + hub + arm + 1, hy - 1, hy + h - 2, 0, 1],
-    [hx - arm - 2, hx - arm - 1, hy - 1, hy + h - 2, -2, -1],
-    [hx, hx + 1, hy - 1, hy + h - 2, w + arm, w + arm + 1],
-    [hx + 2, hx + 3, hy - 1, hy + h - 2, -w - arm - 2, -w - arm - 1],
-  ];
-  for (const [x0, x1, y0, y1, z0, z1] of tips)
-    fillLeafBox(raw, 'prop_leaf_frond', x0, x1, y0, y1, z0, z1);
-};
-
-/** Stepped voxel frond/crown clusters radiating from palm apex (crownBaseY >= 3.5m). */
-const buildPalmLeafGrid = (_rng: () => number, voxelSize = 0.5): VoxelGrid => {
-  const baseSize = 0.5;
+/** Clean 1x1x1m radiating palm frond canopy blocks (crownBaseY >= 3.5m). */
+const buildPalmLeafGrid = (_rng: () => number, voxelSize = 1.0): VoxelGrid => {
+  const baseSize = 1.0;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(TREE_CROWN_BASE_M / baseSize);
-  const hx = Math.round(2.0 / baseSize);
-  const hy = Math.max(minCellY, Math.round(8.0 / baseSize / 2) * 2);
-  fillPalmFronds(raw, hx, hy, 2);
+  const hx = 2;
+  const hy = 8;
+  fillLeafBox(raw, 'prop_leaf_frond', hx - 2, hx + 2, hy, hy, 0, 0);
+  fillLeafBox(raw, 'prop_leaf_frond', hx, hx, hy, hy, -2, 2);
+  raw.set(voxelKey(hx, hy + 1, 0), 'prop_leaf_frond');
+  raw.set(voxelKey(hx + 3, hy - 1, 0), 'prop_leaf_frond');
+  raw.set(voxelKey(hx - 3, hy - 1, 0), 'prop_leaf_frond');
+  raw.set(voxelKey(hx, hy - 1, 3), 'prop_leaf_frond');
+  raw.set(voxelKey(hx, hy - 1, -3), 'prop_leaf_frond');
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
       : raw;
-  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.24, 0.44, 0.24), srgb(0.62, 0.78, 0.36));
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.84, 0.9, 0.76), srgb(0.96, 1.0, 0.84));
 };
 
-const fillShrubRow = (
-  raw: Map<number, PropSurfaceRole>,
-  y: number,
-  r: number,
-  cut: number,
-): void => {
-  for (let x = -r; x <= r - 1; x += 1) {
-    const ex = Math.min(x + r, r - 1 - x);
-    for (let z = -r; z <= r - 1; z += 1) {
-      if (ex + Math.min(z + r, r - 1 - z) >= cut) raw.set(voxelKey(x, y, z), 'prop_leaf_broad');
-    }
-  }
-};
-
-const fillShrubTier = (
-  raw: Map<number, PropSurfaceRole>,
-  y0: number,
-  h: number,
-  r: number,
-): void => {
-  const cut = r >= 4 ? 1 : 0;
-  for (let y = y0; y < y0 + h; y += 1) fillShrubRow(raw, y, r, cut);
+/** Seamless 3x1x1m fused 1x1x1m hedge wall blocks (`village_hedge`). */
+const buildHedgeLeafGrid = (_rng: () => number, voxelSize = 1.0): VoxelGrid => {
+  const baseSize = 1.0;
+  const raw = new Map<number, PropSurfaceRole>();
+  for (let x = -1; x <= 1; x += 1) raw.set(voxelKey(x, 0, 0), 'prop_leaf_broad');
+  const gridRaw = voxelSize > baseSize ? downsampleRawLeafVolume(raw, baseSize, voxelSize) : raw;
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.84, 0.9, 0.78), srgb(0.96, 1.0, 0.86));
 };
 
 const buildShrubBerries = (
   raw: ReadonlyMap<number, PropSurfaceRole>,
-  r0: number,
-  h: number,
   rng: () => number,
 ): Map<number, SrgbRgb> => {
   const overrides = new Map<number, SrgbRgb>();
-  const berryRgb = srgb(0.66, 0.14, 0.2);
+  const berryRgb = srgb(0.82, 0.24, 0.28);
   const coords: readonly (readonly [number, number, number])[] = [
-    [-r0, h - 1, -1],
-    [r0 - 1, h - 1, 0],
-    [0, h * 2 - 1, -Math.max(1, r0 - 2)],
-    [-1, h * 2 - 1, Math.max(0, r0 - 3)],
+    [-1, 0, 1],
+    [1, 0, -1],
+    [0, 1, 1],
+    [-1, 1, 0],
   ];
   for (const [bx, by, bz] of coords) {
     const k = voxelKey(bx, by, bz);
@@ -230,43 +197,36 @@ const buildShrubBerries = (
   return overrides;
 };
 
-/** Compact inset 3-tier rounded voxel bush mound with optional crimson berry accents. */
-const buildShrubLeafGrid = (rng: () => number, berries: boolean, voxelSize = 0.25): VoxelGrid => {
-  const baseSize = 0.25;
+/** Compact rounded 0.5m (LOD0) / 1.0m (LOD1+) bush mound with optional crimson berry accents. */
+const buildShrubLeafGrid = (rng: () => number, berries: boolean, voxelSize = 0.5): VoxelGrid => {
+  const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
-  const h = 2;
-  for (const [y0, r] of [
-    [0, 3],
-    [h, 2],
-    [h * 2, 1],
+  fillLeafBox(raw, 'prop_leaf_broad', -1, 1, 0, 0, -1, 1);
+  for (const [x, z] of [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
   ] as const) {
-    fillShrubTier(raw, y0, h, r);
+    raw.set(voxelKey(x, 1, z), 'prop_leaf_broad');
   }
-  const overrides =
-    berries && voxelSize <= baseSize ? buildShrubBerries(raw, 3, h, rng) : undefined;
+  const overrides = berries && voxelSize <= baseSize ? buildShrubBerries(raw, rng) : undefined;
   const gridRaw = voxelSize > baseSize ? downsampleRawLeafVolume(raw, baseSize, voxelSize) : raw;
   return shadeLeafVolume(
     gridRaw,
     voxelSize,
-    srgb(0.24, 0.42, 0.24),
-    srgb(0.58, 0.72, 0.36),
+    srgb(0.84, 0.9, 0.78),
+    srgb(0.96, 1.0, 0.86),
     overrides,
   );
 };
 
-export {
-  decodeVoxelX,
-  decodeVoxelY,
-  decodeVoxelZ,
-  voxelKey,
-  type BotanicalCard,
-  type PropCell,
-  type VoxelGrid,
-};
+export { decodeVoxelX, decodeVoxelY, decodeVoxelZ, voxelKey, type PropCell, type VoxelGrid };
 
 type PropSpecies = 'rock' | 'log' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
 type PropVariant =
-  'oak' | 'birch' | 'dead' | 'conifer' | 'palm' | 'shrub' | 'rock' | 'log' | 'marker';
+  'oak' | 'birch' | 'dead' | 'conifer' | 'palm' | 'shrub' | 'hedge' | 'rock' | 'log' | 'marker';
 
 interface PropClass {
   readonly species: PropSpecies;
@@ -313,8 +273,9 @@ const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass
     () => propCls('conifer', 'conifer', srgb(0.38, 0.52, 0.44), srgb(0.52, 0.62, 0.35)),
   ],
   [/palm/, () => propCls('palm', 'palm', srgb(0.46, 0.64, 0.3), srgb(0.62, 0.78, 0.36))],
+  [/hedge/, () => propCls('shrub', 'hedge', srgb(0.42, 0.58, 0.3), srgb(0.58, 0.72, 0.36))],
   [
-    /bush|shrub|thicket|berry|hedge/,
+    /bush|shrub|thicket|berry/,
     (lower) =>
       propCls('shrub', 'shrub', srgb(0.42, 0.58, 0.3), srgb(0.58, 0.72, 0.36), /berry/.test(lower)),
   ],
@@ -348,6 +309,8 @@ export const buildSpeciesGrid = (asset: string, rng: () => number): VoxelGrid =>
       return buildConifer(rng);
     case 'palm':
       return buildPalm(rng);
+    case 'hedge':
+      return buildHedge(rng);
     case 'shrub':
       return buildShrub(rng);
     case 'birch':
@@ -361,14 +324,14 @@ export const buildSpeciesGrid = (asset: string, rng: () => number): VoxelGrid =>
   }
 };
 
-/** Builds layered 0.5m-grid (or LOD1 1.0m-grid) voxel leaf-block crown geometry. */
+/** Builds clean 1.0m-grid (0.5m for LOD0 shrub) voxel leaf-block crown geometry. */
 export const buildSpeciesLeafGrid = (
   asset: string,
   rng: () => number,
   voxelSize?: number,
 ): VoxelGrid | null => {
   const cls = classifyPropAsset(asset);
-  const treeSize = voxelSize ?? 0.5;
+  const treeSize = voxelSize ?? 1.0;
   switch (cls.variant) {
     case 'oak':
       return buildOakLeafGrid(rng, treeSize);
@@ -378,79 +341,14 @@ export const buildSpeciesLeafGrid = (
       return buildConiferLeafGrid(rng, treeSize);
     case 'palm':
       return buildPalmLeafGrid(rng, treeSize);
+    case 'hedge':
+      return buildHedgeLeafGrid(rng, treeSize);
     case 'shrub':
-      return buildShrubLeafGrid(
-        rng,
-        cls.berries,
-        voxelSize ? Math.min(0.5, voxelSize * 0.5) : 0.25,
-      );
+      return buildShrubLeafGrid(rng, cls.berries, voxelSize ?? 0.5);
     case 'rock':
     case 'log':
     case 'dead':
     case 'marker':
       return null;
   }
-};
-
-const BOTANICAL_SHELL_SPEC: Readonly<Partial<Record<PropVariant, BotanicalShellSpec>>> = {
-  oak: {
-    cell: 'oak_cluster',
-    innerTone: srgb(0.32, 0.48, 0.25),
-    outerTone: srgb(0.52, 0.7, 0.32),
-    lod0Pairs: 16,
-    spanRange: [0.82, 1.12],
-    halfWidthRange: [0.46, 0.58],
-    pitchMode: 'broadleaf',
-  },
-  birch: {
-    cell: 'birch_sprig',
-    innerTone: srgb(0.42, 0.56, 0.28),
-    outerTone: srgb(0.72, 0.84, 0.38),
-    lod0Pairs: 15,
-    spanRange: [0.78, 1.08],
-    halfWidthRange: [0.43, 0.54],
-    pitchMode: 'birch',
-  },
-  conifer: {
-    cell: 'pine_bough',
-    apexCell: 'conifer_spire',
-    innerTone: srgb(0.22, 0.37, 0.27),
-    outerTone: srgb(0.36, 0.54, 0.32),
-    lod0Pairs: 19,
-    apexPairs: 2,
-    spanRange: [0.84, 1.15],
-    halfWidthRange: [0.45, 0.58],
-    pitchMode: 'conifer',
-  },
-  palm: {
-    cell: 'palm_frond',
-    innerTone: srgb(0.32, 0.48, 0.22),
-    outerTone: srgb(0.56, 0.74, 0.34),
-    lod0Pairs: 7,
-    spanRange: [0.88, 1.2],
-    halfWidthRange: [0.43, 0.52],
-    pitchMode: 'palm',
-  },
-  shrub: {
-    cell: 'oak_cluster',
-    innerTone: srgb(0.32, 0.48, 0.24),
-    outerTone: srgb(0.54, 0.7, 0.34),
-    lod0Pairs: 7,
-    spanRange: [0.76, 0.92],
-    halfWidthRange: [0.42, 0.47],
-    pitchMode: 'shrub',
-  },
-};
-
-/** Builds the lush crossed 2.5D outer botanical shell for LOD0 (full) and LOD1 (~50% hero cards). */
-export const buildSpeciesBotanicalShell = (
-  asset: string,
-  leafGrid: VoxelGrid | null,
-  rng: () => number,
-  densityScale = 1.0,
-): readonly BotanicalCard[] => {
-  if (!leafGrid) return [];
-  const spec = BOTANICAL_SHELL_SPEC[classifyPropAsset(asset).variant];
-  if (!spec) return [];
-  return buildCrownBotanicalShell(leafGrid, spec, [0.35, 0.95], rng, densityScale);
 };

@@ -1,19 +1,25 @@
 /**
- * Deterministic voxel-trunk + greedy-meshed voxel leaf-block crowns + rim sprig accents.
+ * Deterministic voxel-trunk + 3-layer volumetric 1x1x1m leaf-block meshing.
  */
 import { createMulberry32 } from '../../../../math/rng';
-import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
+import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
 import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
-import {
-  createVertexColorWriter,
-  type LinearVertexColors,
-  type VertexColorWriter,
-} from '../../../../textures/vertexColor';
+import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
-  buildSpeciesBotanicalShell,
+  PROP_TEXELS_PER_METER,
+  VOXEL_FACES,
+  buildCrownSwaySpec,
+  trunkSwayWeight,
+  type CrownSwaySpec,
+  type FaceSpec,
+  type PropFoliageGeometry,
+  type PropMeshDraft,
+} from './worldPropGrid';
+import { appendOpaqueLeafCore, meshLeafCrownShell } from './worldLeafMesh';
+import {
   buildSpeciesGrid,
   buildSpeciesLeafGrid,
   classifyPropAsset,
@@ -25,27 +31,15 @@ import {
   type PropCell,
   type VoxelGrid,
 } from './worldPropShapes';
-import {
-  buildCrownSwaySpec,
-  crownSwayWeight,
-  meshBotanicalShellCards,
-  type CrownSwaySpec,
-  type PropFoliageGeometry,
-} from './worldPropSprigs';
 import { buildVillagePropGrid } from './worldVillageProps';
 
-export {
-  buildCrownSwaySpec,
-  classifyPropAsset,
-  crownSwayWeight,
-  type CrownSwaySpec,
-  type PropFoliageGeometry,
-};
+export { classifyPropAsset, PROP_TEXELS_PER_METER };
 
 export interface PropGeometry {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
+  readonly uv1?: readonly number[];
   readonly colors: LinearVertexColors;
   readonly indices: readonly number[];
 }
@@ -53,7 +47,6 @@ export interface PropGeometry {
 export interface PropGeometryBundle {
   readonly trunk: PropGeometry;
   readonly leafBlocks: PropFoliageGeometry | null;
-  readonly foliage: PropFoliageGeometry | null;
 }
 
 const DIRECTIONAL_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
@@ -70,61 +63,6 @@ const LEAF_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
   'prop_leaf_needle',
   'prop_leaf_frond',
 ]);
-
-interface FaceSpec {
-  readonly d: readonly [number, number, number];
-  readonly sliceAxis: 0 | 1 | 2;
-  readonly uAxis: 0 | 1 | 2;
-  readonly vAxis: 0 | 1 | 2;
-  readonly c: readonly (readonly [number, number, number])[];
-}
-
-const faceSpec = (
-  d: readonly [number, number, number],
-  sliceAxis: 0 | 1 | 2,
-  uAxis: 0 | 1 | 2,
-  vAxis: 0 | 1 | 2,
-  c: readonly (readonly [number, number, number])[],
-): FaceSpec => ({ d, sliceAxis, uAxis, vAxis, c });
-
-const FACES: readonly FaceSpec[] = [
-  faceSpec([0, 1, 0], 1, 0, 2, [
-    [0, 1, 0],
-    [0, 1, 1],
-    [1, 1, 1],
-    [1, 1, 0],
-  ]),
-  faceSpec([0, -1, 0], 1, 0, 2, [
-    [0, 0, 1],
-    [0, 0, 0],
-    [1, 0, 0],
-    [1, 0, 1],
-  ]),
-  faceSpec([0, 0, 1], 2, 0, 1, [
-    [0, 0, 1],
-    [1, 0, 1],
-    [1, 1, 1],
-    [0, 1, 1],
-  ]),
-  faceSpec([0, 0, -1], 2, 0, 1, [
-    [1, 0, 0],
-    [0, 0, 0],
-    [0, 1, 0],
-    [1, 1, 0],
-  ]),
-  faceSpec([1, 0, 0], 0, 2, 1, [
-    [1, 0, 1],
-    [1, 0, 0],
-    [1, 1, 0],
-    [1, 1, 1],
-  ]),
-  faceSpec([-1, 0, 0], 0, 2, 1, [
-    [0, 0, 0],
-    [0, 0, 1],
-    [0, 1, 1],
-    [0, 1, 0],
-  ]),
-];
 
 const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArray(cell);
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
@@ -150,18 +88,6 @@ const cornerAo = (
     occupied(grid, p[0] + s1[0] + s2[0], p[1] + s1[1] + s2[1], p[2] + s1[2] + s2[2]),
   );
 };
-
-interface PropMeshDraft {
-  readonly positions: number[];
-  readonly normals: number[];
-  readonly uvs: number[];
-  readonly uv1: number[] | null;
-  readonly indices: number[];
-  readonly colors: VertexColorWriter;
-}
-
-/** World-scale texel density for scatter props (64 texels/metre inside each 128px tile slot). */
-export const PROP_TEXELS_PER_METER = 64;
 
 const modPos = (v: number, m: number): number => ((v % m) + m) % m;
 const packSliceCellKey = (cu: number, cv: number): number => ((cv + 512) << 11) | (cu + 512);
@@ -193,13 +119,9 @@ const buildFaceCellEntry = (
   const ao1 = cornerAo(grid, cell[0], cell[1], cell[2], face.d, face.c[1]!);
   const ao2 = cornerAo(grid, cell[0], cell[1], cell[2], face.d, face.c[2]!);
   const ao3 = cornerAo(grid, cell[0], cell[1], cell[2], face.d, face.c[3]!);
-  const c0u = face.c[0]![face.uAxis]!;
-  // If c0 and c1 share uAxis, they span vAxis (ao0===ao1 means constant along vAxis).
-  const spanV = face.c[1]![face.uAxis] === c0u;
+  const spanV = face.c[1]![face.uAxis] === face.c[0]![face.uAxis];
   const constC01 = ao0 === ao1 && ao3 === ao2;
   const constC03 = ao0 === ao3 && ao1 === ao2;
-  const uConstAo = spanV ? constC03 : constC01;
-  const vConstAo = spanV ? constC01 : constC03;
   return {
     cu: cell[face.uAxis]!,
     cv: cell[face.vAxis]!,
@@ -208,8 +130,8 @@ const buildFaceCellEntry = (
     tintKey: packSrgbTintKey(srgbTint),
     ao: [ao0, ao1, ao2, ao3],
     uniformAo: ao0 === ao1 && ao1 === ao2 && ao2 === ao3,
-    uConstAo,
-    vConstAo,
+    uConstAo: spanV ? constC03 : constC01,
+    vConstAo: spanV ? constC01 : constC03,
     visited: false,
   };
 };
@@ -290,7 +212,7 @@ const emitGreedyQuad = (
       ? 1 - sv0 - frac * (c[face.vAxis]! * h)
       : sv0 + frac * (c[face.vAxis]! * h);
     draft.uvs.push(u0 + du * ra, v0 + dv * rb);
-    if (draft.uv1 && sway) draft.uv1.push(sway.packedUv1X, crownSwayWeight(px, py, pz, sway));
+    if (draft.uv1 && sway) draft.uv1.push(sway.packedUv1X, trunkSwayWeight(px, py, pz, sway));
     const rawAo = VOXEL_AO_CURVE[start.ao[i]!]!;
     draft.colors.corner(start.albedo, isLeaf ? 0.65 + 0.35 * rawAo : rawAo);
   }
@@ -384,7 +306,8 @@ const sortedVoxelKeys = (grid: VoxelGrid): Uint32Array => {
   return keys;
 };
 
-const buildGreedyVoxelDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDraft => {
+/** Builds a mutable greedy voxel mesh draft, optionally encoding cantilever sway `uv1`. */
+export const buildVoxelMeshDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDraft => {
   const draft: PropMeshDraft = {
     positions: [],
     normals: [],
@@ -394,7 +317,7 @@ const buildGreedyVoxelDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshD
     colors: createVertexColorWriter(4),
   };
   const keys = sortedVoxelKeys(grid);
-  for (const face of FACES) {
+  for (const face of VOXEL_FACES) {
     const slices = collectFaceSlices(grid, keys, face);
     for (const slice of [...slices.keys()].sort((a, b) => a - b)) {
       greedyMergeSlice(draft, slices.get(slice)!, face, slice, grid.size, sway);
@@ -403,59 +326,49 @@ const buildGreedyVoxelDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshD
   return draft;
 };
 
-/** Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging with 1x1 world UVs. */
-export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry => {
-  const draft = buildGreedyVoxelDraft(grid);
-  return {
-    positions: draft.positions,
-    normals: draft.normals,
-    uvs: draft.uvs,
-    colors: draft.colors.finish(),
-    indices: draft.indices,
-  };
-};
+/** Converts a finished voxel mesh draft into an immutable `PropGeometry`. */
+export const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
+  positions: draft.positions,
+  normals: draft.normals,
+  uvs: draft.uvs,
+  ...(draft.uv1 ? { uv1: draft.uv1 } : {}),
+  colors: draft.colors.finish(),
+  indices: draft.indices,
+});
 
-/** Greedy-meshes voxel leaf-block crowns with unified cantilever sway `uv1`. */
-export const meshLeafVoxelGrid = (grid: VoxelGrid, sway: CrownSwaySpec): PropFoliageGeometry => {
-  const draft = buildGreedyVoxelDraft(grid, sway);
-  return {
-    positions: draft.positions,
-    normals: draft.normals,
-    uvs: draft.uvs,
-    uv1: draft.uv1!,
-    colors: draft.colors.finish(),
-    indices: draft.indices,
-  };
-};
+/** Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging with 1x1 world UVs. */
+export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
+  finishPropDraft(buildVoxelMeshDraft(grid));
 
 const MAX_PROP_CACHE = 512;
 const bundleCache = new Map<string, PropGeometryBundle>();
 
-/** Builds (and memoises) grounded voxel trunk + greedy leaf-block crown + rim sprigs for LOD0. */
+/** Builds (and memoises) grounded trunk + Layer 0 opaque core (`world_scatter`) + Layer 1/2 shell (`world_leaf_block`). */
 export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
   if (bundleCache.size >= MAX_PROP_CACHE) bundleCache.clear();
   const villageGrid = buildVillagePropGrid(asset);
   if (villageGrid) {
-    const bundle: PropGeometryBundle = {
-      trunk: meshVoxelGrid(villageGrid),
-      leafBlocks: null,
-      foliage: null,
-    };
+    const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(villageGrid), leafBlocks: null };
     bundleCache.set(asset, bundle);
     return bundle;
   }
   const seed = hashString(asset);
-  const trunk = meshVoxelGrid(buildSpeciesGrid(asset, createMulberry32(seed)));
-  const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), 0.5);
-  const shellCards = leafGrid
-    ? buildSpeciesBotanicalShell(asset, leafGrid, createMulberry32(seed ^ 0x85ebca6b), 1.0)
-    : [];
-  const sway = leafGrid ? buildCrownSwaySpec(leafGrid, seed, shellCards) : null;
-  const leafBlocks = leafGrid && sway ? meshLeafVoxelGrid(leafGrid, sway) : null;
-  const foliage = meshBotanicalShellCards(shellCards, sway);
-  const bundle: PropGeometryBundle = { trunk, leafBlocks, foliage };
+  const trunkGrid = buildSpeciesGrid(asset, createMulberry32(seed));
+  const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9));
+  if (!leafGrid) {
+    const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(trunkGrid), leafBlocks: null };
+    bundleCache.set(asset, bundle);
+    return bundle;
+  }
+  const sway = buildCrownSwaySpec(leafGrid, seed);
+  const trunkDraft = buildVoxelMeshDraft(trunkGrid, sway);
+  appendOpaqueLeafCore(trunkDraft, leafGrid, sway);
+  const bundle: PropGeometryBundle = {
+    trunk: finishPropDraft(trunkDraft),
+    leafBlocks: meshLeafCrownShell(leafGrid, sway, true),
+  };
   bundleCache.set(asset, bundle);
   return bundle;
 };

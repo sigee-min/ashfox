@@ -11,14 +11,11 @@ import {
   shade,
   shadeLeafVolume,
   voxelKey,
-  type BotanicalCard,
   type PropCell,
   type VoxelGrid,
 } from './worldPropGrid';
-import { buildCrownBotanicalShell, type BotanicalShellSpec } from './worldPropShell';
 
 export {
-  buildCrownBotanicalShell,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
@@ -28,8 +25,6 @@ export {
   shade,
   shadeLeafVolume,
   voxelKey,
-  type BotanicalCard,
-  type BotanicalShellSpec,
   type PropCell,
   type VoxelGrid,
 };
@@ -41,7 +36,7 @@ export const DEAD_BARK: SrgbRgb = srgb(0.62, 0.56, 0.48);
 export const ROCK_MOSS: SrgbRgb = srgb(0.42, 0.56, 0.28);
 export const MARKER_WOOD: SrgbRgb = srgb(0.62, 0.46, 0.3);
 
-const TREE_VOXEL = 0.6;
+const TREE_VOXEL = 0.5;
 /** Minimum local Y (metres) for tree leaf crowns so walkable headroom stays >= 2.8m after scale. */
 export const TREE_CROWN_BASE_M = 3.5;
 
@@ -88,64 +83,47 @@ export const addLimb = (
     const y = Math.max(0, Math.round(from[1] + (to[1] - from[1]) * t));
     const z = Math.round(from[2] + (to[2] - from[2]) * t);
     while (px !== x || pz !== z || py !== y) {
-      if (px !== x) px = stepToward(px, x);
-      else if (pz !== z) pz = stepToward(pz, z);
-      else py = stepToward(py, y);
+      const [dx, dy, dz] = [Math.abs(x - px), Math.abs(y - py), Math.abs(z - pz)];
+      if (dy >= dx && dy >= dz) py = stepToward(py, y);
+      else if (dx >= dz) px = stepToward(px, x);
+      else pz = stepToward(pz, z);
       setCell(cells, px, py, pz, role, barkTint(bark, rng));
     }
   }
 };
 
-/** Grounded oak voxel trunk with primary limbs tucked under the lower canopy shade. */
+/** Grounded centered oak trunk whose primary limbs tuck cleanly inside the 1x1x1m crown. */
 export const buildOakTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
-  for (let y = 1; y <= 8; y += 1) {
-    const leanX = y >= 5 ? 1 : 0;
-    if (y === 5) setCell(cells, 0, y, 0, 'prop_bark', barkTint(OAK_BARK, rng));
-    setCell(cells, leanX, y, 0, 'prop_bark', barkTint(OAK_BARK, rng));
+  for (let y = 1; y <= 9; y += 1) {
+    setCell(cells, 0, y, 0, 'prop_bark', barkTint(OAK_BARK, rng));
     if (y <= 3) setCell(cells, 1, y, 0, 'prop_bark', barkTint(OAK_BARK, rng));
     if (y <= 2) setCell(cells, 0, y, 1, 'prop_bark', barkTint(OAK_BARK, rng));
   }
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2 + 0.35 + rng() * 0.4;
-    const dist = 1.6 + rng() * 0.6;
-    const target: [number, number, number] = [
-      1 + Math.cos(a) * dist,
-      7.2 + (i % 2) * 0.6,
-      Math.sin(a) * dist,
-    ];
-    addLimb(cells, [1, 6 + (i % 2), 0], target, 'prop_bark', OAK_BARK, rng);
+  const limbTargets: readonly (readonly [number, number, number])[] = [
+    [1, 9, 1],
+    [-1, 9, 1],
+    [-1, 9, -1],
+    [1, 9, -1],
+  ];
+  for (const target of limbTargets) {
+    addLimb(cells, [0, 7, 0], target, 'prop_bark', OAK_BARK, rng);
   }
   pruneDisconnected(cells);
   return { size: TREE_VOXEL, cells };
 };
 
-/** Grounded pale birch voxel trunk with slender upper limbs tucked inside leaf pads. */
+/** Grounded slender pale birch trunk centered cleanly inside the 1x1x1m leaf pads. */
 export const buildBirchTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark_pale', BIRCH_BARK, rng, 3);
-  let [cx, cz] = [0, 0];
-  for (let y = 1; y <= 14; y += 1) {
-    if (y === 5 || y === 10) {
-      setCell(cells, cx, y, cz, 'prop_bark_pale', barkTint(BIRCH_BARK, rng));
-      cx += rng() < 0.5 ? 1 : -1;
+  for (let y = 1; y <= 19; y += 1) {
+    setCell(cells, 0, y, 0, 'prop_bark_pale', barkTint(BIRCH_BARK, rng));
+    if (y === 12 || y === 15) {
+      const [bx, bz] = y === 12 ? [1, 0] : [0, 1];
+      setCell(cells, bx, y, bz, 'prop_bark_pale', barkTint(BIRCH_BARK, rng));
     }
-    if (y === 8) {
-      setCell(cells, cx, y, cz, 'prop_bark_pale', barkTint(BIRCH_BARK, rng));
-      cz += rng() < 0.5 ? 1 : -1;
-    }
-    setCell(cells, cx, y, cz, 'prop_bark_pale', barkTint(BIRCH_BARK, rng));
-  }
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2 + rng() * 0.5;
-    const by = 8 + i * 1.4;
-    const target: [number, number, number] = [
-      cx + Math.cos(a) * 1.5,
-      by + 0.5,
-      cz + Math.sin(a) * 1.5,
-    ];
-    addLimb(cells, [cx, Math.floor(by - 1), cz], target, 'prop_bark_pale', BIRCH_BARK, rng);
   }
   pruneDisconnected(cells);
   return { size: TREE_VOXEL, cells };
@@ -177,164 +155,125 @@ export const buildDeadTree = (rng: () => number): VoxelGrid => {
   return { size: TREE_VOXEL, cells };
 };
 
-interface VoxelDomeSpec {
-  readonly cx: number;
-  readonly cy: number;
-  readonly cz: number;
-  readonly rx: number;
-  readonly ry: number;
-  readonly rz: number;
-}
-
-const fillChamferedDisc = (
+const fillCross = (
   raw: Map<number, PropSurfaceRole>,
   role: PropSurfaceRole,
-  cx: number,
-  cz: number,
   y: number,
-  radX: number,
-  radZ: number,
-  baseSize: number,
+  maxDist: number,
 ): void => {
-  const cxI = Math.round(cx / baseSize);
-  const czI = Math.round(cz / baseSize);
-  const rx = Math.max(1, Math.round(radX / baseSize));
-  const rz = Math.max(1, Math.round(radZ / baseSize));
-  const cornerCut = rx >= 3 && rz >= 3 ? 2 : rx >= 2 && rz >= 2 ? 1 : 0;
-  for (let dx = -rx; dx <= rx; dx += 1) {
-    const ex = rx - Math.abs(dx);
-    for (let dz = -rz; dz <= rz; dz += 1) {
-      const ez = rz - Math.abs(dz);
-      if (ex + ez >= cornerCut) raw.set(voxelKey(cxI + dx, y, czI + dz), role);
+  for (let x = -maxDist; x <= maxDist; x += 1) {
+    for (let z = -maxDist; z <= maxDist; z += 1) {
+      if (Math.abs(x) + Math.abs(z) <= maxDist) raw.set(voxelKey(x, y, z), role);
     }
   }
 };
 
-const fillRoundedDome = (
+const fillBox = (
   raw: Map<number, PropSurfaceRole>,
   role: PropSurfaceRole,
-  dome: VoxelDomeSpec,
-  baseSize: number,
-  minCellY: number,
+  y: number,
+  rx: number,
+  rz: number,
 ): void => {
-  const y0 = Math.max(minCellY, Math.round((dome.cy - dome.ry * 0.45) / baseSize));
-  const y1 = Math.max(y0 + 2, Math.round((dome.cy + dome.ry * 0.65) / baseSize));
-  const span = Math.max(1, y1 - y0);
-  // Crisp rounded pad tiers (1.0m max vertical wall, chamfered top/corners — zero 2m slabs).
-  for (let y = y0; y <= y1; y += 1) {
-    const t = (y - y0) / span;
-    const profile = t <= 0.45 ? 1.0 : t <= 0.78 ? 0.75 : 0.5;
-    fillChamferedDisc(
-      raw,
-      role,
-      dome.cx,
-      dome.cz,
-      y,
-      dome.rx * profile,
-      dome.rz * profile,
-      baseSize,
-    );
+  for (let x = -rx; x <= rx; x += 1) {
+    for (let z = -rz; z <= rz; z += 1) raw.set(voxelKey(x, y, z), role);
   }
 };
 
-/** Oak: recessed organic multi-dome porous voxel core (0.4m inset behind 2.5D cluster shell). */
-export const buildOakLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
-  const baseSize = 0.5;
+/** Oak: iconic 1x1x1m multi-dome broadleaf crown (5m x 4m x 5m, organic stepped lower skirt). */
+export const buildOakLeafGrid = (rng: () => number, voxelSize = 1.0): VoxelGrid => {
+  const baseSize = 1.0;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / baseSize);
-  const domes: VoxelDomeSpec[] = [
-    { cx: 0, cy: 6.1, cz: 0, rx: 2.1, ry: 1.9, rz: 2.1 },
-    { cx: 0, cy: 7.7, cz: 0, rx: 1.45, ry: 1.35, rz: 1.45 },
+  // y=4: stepped organic lower skirt (cross + 2 deterministic/rng diagonal lobes, never a flat slab).
+  fillCross(raw, 'prop_leaf_broad', 4, 1);
+  const skirtCorners: readonly (readonly [number, number])[] = [
+    [1, 1],
+    [-1, -1],
+    [-1, 1],
+    [1, -1],
   ];
+  const skirtPick = Math.floor(rng() * 4);
+  for (let i = 0; i < 2; i += 1) {
+    const [sx, sz] = skirtCorners[(skirtPick + i * 2) % 4]!;
+    raw.set(voxelKey(sx, 4, sz), 'prop_leaf_broad');
+  }
+  // y=5: 5m wide dome equator + 4 shoulder lobes.
+  fillCross(raw, 'prop_leaf_broad', 5, 2);
+  const shoulders: readonly (readonly [number, number])[] = [
+    [2, 1],
+    [-2, -1],
+    [-1, 2],
+    [1, -2],
+    [2, -1],
+    [-2, 1],
+    [1, 2],
+    [-1, -2],
+  ];
+  const off = rng() < 0.5 ? 0 : 4;
   for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2 + 0.35 + rng() * 0.25;
-    const dist = 1.4 + rng() * 0.25;
-    domes.push({
-      cx: Math.cos(a) * dist,
-      cy: 5.0 + (i % 2) * 0.7,
-      cz: Math.sin(a) * dist,
-      rx: 1.4,
-      ry: 1.25,
-      rz: 1.4,
-    });
+    const [sx, sz] = shoulders[off + i]!;
+    raw.set(voxelKey(sx, 5, sz), 'prop_leaf_broad');
   }
-  for (const dome of domes) fillRoundedDome(raw, 'prop_leaf_broad', dome, baseSize, minCellY);
+  // y=6..7: rounded upper dome tiers.
+  fillBox(raw, 'prop_leaf_broad', 6, 1, 1);
+  fillCross(raw, 'prop_leaf_broad', 7, 1);
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
       : raw;
-  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.24, 0.42, 0.26), srgb(0.56, 0.72, 0.32));
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.84, 0.9, 0.78), srgb(0.96, 1.0, 0.86));
 };
 
-/** Birch: recessed airy rounded leaf-pad domes with sunlit golden-lime upper tiers. */
-export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
-  const baseSize = 0.5;
+/** Birch: airy 1x1x1m sunlit pad clusters enclosing the centered slender trunk. */
+export const buildBirchLeafGrid = (rng: () => number, voxelSize = 1.0): VoxelGrid => {
+  const baseSize = 1.0;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / baseSize);
-  const pads: readonly (readonly [number, number, number, number, number])[] = [
-    [-0.95, 4.7, -0.45, 1.25, 0.95],
-    [0.95, 5.6, 0.45, 1.25, 0.95],
-    [-0.45, 7.4, 0.9, 1.18, 0.95],
-    [0.5, 8.5, -0.9, 1.18, 0.95],
-    [0, 10.3, 0, 1.32, 1.05],
-    [0, 11.4, 0, 0.9, 0.85],
+  for (let y = 4; y <= 10; y += 1) raw.set(voxelKey(0, y, 0), 'prop_leaf_birch');
+  const flip = rng() < 0.5 ? 1 : -1;
+  const pads: readonly (readonly [number, number, number])[] = [
+    [-flip, 4, 0],
+    [0, 4, -flip],
+    [flip, 5, 0],
+    [0, 5, flip],
+    [flip, 5, flip],
+    [-flip, 6, flip],
+    [flip, 6, -flip],
+    [-flip, 7, 0],
+    [flip, 7, 0],
+    [0, 7, flip],
+    [0, 8, -flip],
+    [flip, 8, 0],
+    [-flip, 8, 0],
+    [-flip, 8, -flip],
+    [0, 9, flip],
+    [-flip, 9, 0],
+    [flip, 9, 0],
+    [0, 10, -flip],
   ];
-  const jitter = (rng() - 0.5) * 0.16;
-  for (const [px, py, pz, pr, pry] of pads) {
-    fillRoundedDome(
-      raw,
-      'prop_leaf_birch',
-      { cx: px + jitter, cy: py, cz: pz - jitter, rx: pr, ry: pry, rz: pr },
-      baseSize,
-      minCellY,
-    );
-  }
+  for (const [x, y, z] of pads) raw.set(voxelKey(x, y, z), 'prop_leaf_birch');
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
       : raw;
-  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.32, 0.5, 0.28), srgb(0.76, 0.84, 0.36));
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.88, 0.94, 0.8), srgb(0.98, 1.0, 0.86));
 };
 
-const fillChamferedLayer = (
-  raw: Map<number, PropSurfaceRole>,
-  role: PropSurfaceRole,
-  y: number,
-  radiusM: number,
-  baseSize: number,
-  crossOnly = false,
-): void => {
-  const nMax = crossOnly ? 1 : Math.max(1, Math.round(radiusM / baseSize));
-  const cornerCut = crossOnly ? 1 : nMax >= 4 ? 2 : nMax >= 2 ? 1 : 0;
-  for (let x = -nMax; x <= nMax; x += 1) {
-    const ex = nMax - Math.abs(x);
-    for (let z = -nMax; z <= nMax; z += 1) {
-      if (ex + (nMax - Math.abs(z)) >= cornerCut) raw.set(voxelKey(x, y, z), role);
-    }
-  }
-};
-
-/** Pine / Conifer: sawtooth whorl taper stepping on every 0.5m layer with chamfered corners and cluster apex. */
-export const buildConiferLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
-  const baseSize = 0.5;
+/** Pine / Conifer: classic tiered 1x1x1m evergreen pyramid tapering cleanly to a 1x1x1m apex. */
+export const buildConiferLeafGrid = (rng: () => number, voxelSize = 1.0): VoxelGrid => {
+  const baseSize = 1.0;
   const raw = new Map<number, PropSurfaceRole>();
-  const minCellY = Math.ceil(4.0 / baseSize);
-  const topWhorlY = 25;
-  const jitter = (rng() - 0.5) * 0.1;
-  for (let y = minCellY; y <= topWhorlY; y += 1) {
-    const phase = (y - minCellY) % 3;
-    const frac = (y - minCellY) / (topWhorlY - minCellY);
-    const spineR = 2.35 * (1 - frac * 0.72) + jitter;
-    const whorlDelta = phase === 0 ? 0.42 : phase === 1 ? 0.02 : -0.36;
-    const rM = Math.max(0.5, spineR + whorlDelta);
-    fillChamferedLayer(raw, 'prop_leaf_needle', y, rM, baseSize, rM <= 0.55);
-  }
-  fillChamferedLayer(raw, 'prop_leaf_needle', 26, 1.0, baseSize);
-  fillChamferedLayer(raw, 'prop_leaf_needle', 27, 0.6, baseSize);
-  fillChamferedLayer(raw, 'prop_leaf_needle', 28, 0.5, baseSize, true);
+  fillCross(raw, 'prop_leaf_needle', 4, 2);
+  raw.set(voxelKey(0, 5, 0), 'prop_leaf_needle');
+  fillBox(raw, 'prop_leaf_needle', 6, 1, 1);
+  raw.set(voxelKey(0, 7, 0), 'prop_leaf_needle');
+  fillCross(raw, 'prop_leaf_needle', 8, 1);
+  raw.set(voxelKey(0, 9, 0), 'prop_leaf_needle');
+  fillCross(raw, 'prop_leaf_needle', 10, 1);
+  if (rng() < 0.5) raw.set(voxelKey(1, 11, 0), 'prop_leaf_needle');
+  for (let y = 11; y <= 14; y += 1) raw.set(voxelKey(0, y, 0), 'prop_leaf_needle');
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
       : raw;
-  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.18, 0.34, 0.27), srgb(0.38, 0.54, 0.32));
+  return shadeLeafVolume(gridRaw, voxelSize, srgb(0.8, 0.88, 0.84), srgb(0.92, 0.98, 0.9));
 };

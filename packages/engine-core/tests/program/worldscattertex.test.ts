@@ -95,45 +95,32 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
       }
       assert.ok(prim.material !== undefined, `${label} ${mesh.name} missing material`);
       const mat = doc.materials[prim.material]!;
-      const isFoliageCard = mat.name === 'world_foliage_mask';
+      assert.notEqual(mat.name, 'world_foliage_mask', `${mesh.name} legacy foliage card purged`);
       const isLeafBlock = mat.name === 'world_leaf_block';
-      if (isFoliageCard) {
-        assert.equal(mat.alphaMode, 'MASK', `${mesh.name} alphaMode`);
-        assert.equal(mat.doubleSided, true, `${mesh.name} doubleSided`);
-        assert.equal(mat.pbrMetallicRoughness?.baseColorTexture?.index, 4, `${mesh.name} floraTex`);
-        assert.equal(doc.images[4]?.uri, 'textures/flora_base.png');
-        assert.ok(a.TEXCOORD_1 !== undefined, `${label} ${mesh.name} missing TEXCOORD_1`);
-        assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} windSway`);
-        assert.ok(mat.extras?.ashfoxSss !== undefined, `${mesh.name} missing ashfoxSss`);
+      if (isLeafBlock) {
+        assert.equal(mat.alphaMode, 'MASK', `${mesh.name} leaf block must use MASK`);
+        assert.equal(mat.alphaCutoff, 0.5, `${mesh.name} leaf block alphaCutoff 0.5`);
+        assert.equal(mat.doubleSided, false, `${mesh.name} leaf block doubleSided false`);
+        assert.ok(
+          a.TEXCOORD_1 !== undefined,
+          `${label} ${mesh.name} leaf block missing TEXCOORD_1`,
+        );
+        assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} leaf block windSway`);
+        assert.ok(mat.extras?.ashfoxSss !== undefined, `${mesh.name} leaf block missing ashfoxSss`);
       } else {
-        if (isLeafBlock) {
-          assert.equal(mat.alphaMode, 'MASK', `${mesh.name} leaf block must use MASK`);
-          assert.equal(mat.alphaCutoff, 0.5, `${mesh.name} leaf block alphaCutoff 0.5`);
-          assert.equal(mat.doubleSided, true, `${mesh.name} leaf block doubleSided`);
-          assert.ok(
-            a.TEXCOORD_1 !== undefined,
-            `${label} ${mesh.name} leaf block missing TEXCOORD_1`,
-          );
-          assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} leaf block windSway`);
-          assert.ok(
-            mat.extras?.ashfoxSss !== undefined,
-            `${mesh.name} leaf block missing ashfoxSss`,
-          );
-        }
-        assert.equal(
-          mat.pbrMetallicRoughness?.baseColorTexture?.index,
-          0,
-          `${mesh.name} baseColor`,
+        assert.equal(mat.name, 'world_scatter');
+        assert.equal(mat.alphaMode, undefined, `${mesh.name} world_scatter must stay OPAQUE`);
+        assert.equal(Boolean(mat.doubleSided), false, `${mesh.name} world_scatter FrontSide`);
+        assert.ok(
+          a.TEXCOORD_1 !== undefined,
+          `${label} ${mesh.name} world_scatter missing TEXCOORD_1`,
         );
-        assert.equal(
-          mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index,
-          1,
-          `${mesh.name} mr`,
-        );
-        assert.equal(mat.normalTexture?.index, 2, `${mesh.name} normalTexture`);
-        assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
-        assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
       }
+      assert.equal(mat.pbrMetallicRoughness?.baseColorTexture?.index, 0, `${mesh.name} baseColor`);
+      assert.equal(mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index, 1, `${mesh.name} mr`);
+      assert.equal(mat.normalTexture?.index, 2, `${mesh.name} normalTexture`);
+      assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
+      assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
 
       const decoded = decodePrimitive(rawDoc, bin, { mesh: meshIdx }, primIdx);
       const norm = decoded.normals;
@@ -145,12 +132,7 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         const [tu, tv] = [uv[v * 2]!, uv[v * 2 + 1]!];
         assert.ok(Number.isFinite(tu) && Number.isFinite(tv), `${mesh.name} non-finite UV`);
         assert.ok(tu >= 0 && tu <= 1 && tv >= 0 && tv <= 1, `${mesh.name} UV out of [0,1]`);
-        if (!isFoliageCard) {
-          assert.ok(
-            inAnyPropSlot(tu, tv),
-            `${mesh.name} UV (${tu},${tv}) outside prop atlas slots`,
-          );
-        }
+        assert.ok(inAnyPropSlot(tu, tv), `${mesh.name} UV (${tu},${tv}) outside prop atlas slots`);
         const [tx, ty, tz, tw] = [tan[v * 4]!, tan[v * 4 + 1]!, tan[v * 4 + 2]!, tan[v * 4 + 3]!];
         const tLen = Math.hypot(tx, ty, tz);
         assert.ok(
@@ -314,7 +296,7 @@ const run = async (): Promise<void> => {
   }
   assert.ok(pineMaxY >= 14, `pine_tree spire max height ${pineMaxY.toFixed(2)}m must be >= 14m`);
   assert.equal(buildProceduralPropBundle('dead_tree').leafBlocks, null);
-  assert.equal(buildProceduralPropBundle('dead_tree').foliage, null);
+  assert.ok(buildProceduralPropBundle('village_hedge').leafBlocks !== null);
   const rootCells = [...oakGrid.cells.keys()].filter((k) => decodeVoxelY(k) === 0);
   assert.ok(rootCells.length >= 4, 'oak_tree must have exposed root flare at y=0');
 
@@ -408,8 +390,8 @@ const run = async (): Promise<void> => {
     if (role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle') {
       const gapFrac = skyGap / (TERRAIN_ATLAS_SPEC.tilePx * TERRAIN_ATLAS_SPEC.tilePx);
       assert.ok(
-        gapFrac >= 0.1 && gapFrac <= 0.28,
-        `${role} transparent sky-gap ${(gapFrac * 100).toFixed(1)}% outside 10%-28%`,
+        gapFrac >= 0.2 && gapFrac <= 0.44,
+        `${role} transparent cavity ${(gapFrac * 100).toFixed(1)}% outside 20%-44%`,
       );
     }
   }

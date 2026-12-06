@@ -55,12 +55,6 @@ model berry_thicket {
         face west { stamp berry_cluster { at = (0px, 0px); protect = true; } }
         face up { stamp berry_cluster { at = (0px, 0px); protect = true; } }
       }
-      chart leaf_card flat {
-        coverage = 000000000000000001100011000000111101111000011111111111000111111111110000111111111110001111111111000001111111100000001111110000000001111000000000001100000000000000000000;
-        fill = shrub_low; roughness = 0.88; grain = soft;
-        pattern blotch { paint = shrub_deep; scale = (2px, 2px, 2px); density = 0.28; phase = 3; }
-        pattern gradient { from = shrub_deep; to = shrub_top; axis = y; space = local; soft = 0.25; }
-      }
       grain soft { seed = 9106; }
       tone painterly;
     }

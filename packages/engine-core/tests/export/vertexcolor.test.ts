@@ -98,17 +98,16 @@ for (const factor of sideFactors) {
   );
 }
 
-// 4b. Foliage albedo carries no sky-from-above tone: outer leaf card tips in the upper canopy
-// are about as bright as those lower down (inner branch sockets are shaded darker), not a height ramp.
-for (const asset of ['pine_tree', 'shrub']) {
-  const g = buildProceduralPropBundle(asset).foliage!;
+// 4b. Foliage albedo carries no sky-from-above height tone (6-face identical block invariant).
+for (const asset of ['pine_tree', 'shrub', 'village_hedge']) {
+  const g = buildProceduralPropBundle(asset).leafBlocks!;
   const count = g.positions.length / 3;
   const ys = Array.from({ length: count }, (_, v) => g.positions[v * 3 + 1]!);
   const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
   const bands: [number[], number[]] = [[], []];
   for (let v = 0; v < count; v += 1) {
     const [r, green] = vertexRgb(g, v);
-    if (g.uv1[v * 2 + 1]! <= 0 || green! <= r!) continue; // outer foliage card tips only
+    if (green! <= r!) continue;
     bands[(ys[v]! - minY) / Math.max(1e-4, maxY - minY) < 0.6 ? 0 : 1].push(green!);
   }
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;

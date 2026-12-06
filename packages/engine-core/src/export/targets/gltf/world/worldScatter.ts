@@ -47,6 +47,8 @@ export const settlementArchToInstancedProps = (
   return out;
 };
 
+const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
+
 const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
@@ -64,7 +66,7 @@ const compilePropPrimitive = (
     geom.indices,
     geom.colors,
     tangents,
-    uv1,
+    uv1 ?? geom.uv1 ?? zeroUv1(geom.positions.length / 3),
   );
 };
 
@@ -109,7 +111,6 @@ const maxSpeciesScale = (species: string): readonly [number, number] =>
 
 interface ScatterMatFactories {
   readonly leafBlock?: () => number;
-  readonly foliage?: () => number;
 }
 
 const buildInstancedAssetNode = (
@@ -118,7 +119,6 @@ const buildInstancedAssetNode = (
   bundle: {
     readonly trunk: PropGeometry;
     readonly leafBlocks: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
-    readonly foliage: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
   },
   attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
   writer: GltfBinaryWriter,
@@ -132,9 +132,6 @@ const buildInstancedAssetNode = (
     prims.push(
       compilePropPrimitive(writer, bundle.leafBlocks, mats.leafBlock(), bundle.leafBlocks.uv1),
     );
-  }
-  if (bundle.foliage && mats.foliage) {
-    prims.push(compilePropPrimitive(writer, bundle.foliage, mats.foliage(), bundle.foliage.uv1));
   }
   const meshIdx = meshes.push({ name: meshName, primitives: prims }) - 1;
   const nodeIdx =
@@ -176,7 +173,7 @@ const appendGroupLodNodes = (
   mats: ScatterMatFactories,
 ): void => {
   if (bundle.lod1) {
-    const b1 = { trunk: bundle.lod1, leafBlocks: null, foliage: null };
+    const b1 = { trunk: bundle.lod1, leafBlocks: null };
     const { nodeIdx: l1 } = buildInstancedAssetNode(
       `inst_${asset}_LOD1`,
       `archlod1_${asset}`,
@@ -340,7 +337,6 @@ const computeLocalPropBox = (asset: string): LocalBox => {
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
   if (bundle.leafBlocks) expandPositions(bundle.leafBlocks.positions, lo, hi);
-  if (bundle.foliage) expandPositions(bundle.foliage.positions, lo, hi);
   if (isArchAsset(asset)) {
     const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
     localBoxCache.set(asset, box);
@@ -405,9 +401,12 @@ export const buildScatterMaterial = (
     roughnessFactor: 1,
   },
   normalTexture: { index: atlas.normal, scale: 1 },
+  extras: {
+    ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
+  },
 });
 
-/** Alpha-cutout porous voxel leaf-block crown material (`world_leaf_block`) casting dappled CSM shadows. */
+/** Single-sided alpha-cutout outer voxel leaf-block shell material (`world_leaf_block`), non-shadow-casting. */
 export const buildTreeLeafBlockMaterial = (
   atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
 ): GltfMaterial => ({
@@ -421,34 +420,9 @@ export const buildTreeLeafBlockMaterial = (
   normalTexture: { index: atlas.normal, scale: 1 },
   alphaMode: 'MASK',
   alphaCutoff: 0.5,
-  doubleSided: true,
+  doubleSided: false,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
     ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },
-  },
-});
-
-/** Dedicated alpha-cutout outer 2.5D botanical shell material (`world_foliage_mask`) with wind-sway and SSS. */
-export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
-  name: 'world_foliage_mask',
-  pbrMetallicRoughness: {
-    baseColorTexture: { index: floraBaseTexIdx },
-    metallicFactor: 0,
-    roughnessFactor: 0.96,
-  },
-  alphaMode: 'MASK',
-  alphaCutoff: 0.5,
-  doubleSided: true,
-  extras: {
-    ashfoxFlora: {
-      windSway: true,
-      swayAmplitude: 0.1,
-      swayFrequency: 1.15,
-    },
-    ashfoxSss: {
-      strength: 0.32,
-      color: [0.58, 0.74, 0.24],
-      power: 2.2,
-    },
   },
 });

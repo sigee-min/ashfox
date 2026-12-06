@@ -63,7 +63,7 @@ if (compiled.ok) {
   assert.ok(thicketCols.colliders.length >= 1 && thicketCols.colliders.length <= 8);
   assert.ok(
     thicketCols.aabb.max[1] < 0.86,
-    'decorative leaf_card planes must be excluded from colliders',
+    'berry_thicket colliders fit compact bush volume without protruding cards',
   );
 
   // Treasure chest keeps openable interior cavity & lid separate from base

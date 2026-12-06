@@ -1,16 +1,7 @@
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
-import {
-  paintBirchSpray,
-  paintBroadleafCluster,
-  paintConiferBough,
-  paintConiferSpire,
-  paintFallenLog,
-  paintPalmFrond,
-  type FloraCellCanvas,
-  type FloraRgb,
-} from './worldFloraPaint';
+import { paintFallenLog, type FloraCellCanvas, type FloraRgb } from './worldFloraPaint';
 import {
   paintAlpineSedge,
   paintAridScrub,
@@ -40,11 +31,6 @@ const CELL_GUTTER_PX = 6;
 const ATLAS_COLS = 8;
 
 export const FLORA_CELL_IDS = [
-  'pine_bough',
-  'conifer_spire',
-  'oak_cluster',
-  'birch_sprig',
-  'palm_frond',
   'fern',
   'cattail_reeds',
   'fallen_log',
@@ -86,11 +72,6 @@ const FLORA_SLOTS: readonly FloraSlotSpec[] = FLORA_CELL_IDS.map((id, i) => ({
 }));
 
 const CELL_PAINTERS: Readonly<Record<FloraCellId, (c: FloraCellCanvas) => void>> = {
-  pine_bough: paintConiferBough,
-  conifer_spire: paintConiferSpire,
-  oak_cluster: paintBroadleafCluster,
-  birch_sprig: paintBirchSpray,
-  palm_frond: paintPalmFrond,
   fern: paintFern,
   cattail_reeds: paintCattailReeds,
   fallen_log: paintFallenLog,

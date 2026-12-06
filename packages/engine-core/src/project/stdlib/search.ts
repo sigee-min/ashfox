@@ -43,6 +43,8 @@ const SYNONYM_MAP: ReadonlyMap<string, readonly string[]> = new Map(
     cyber: ['scifi', 'plasma', 'mech', 'drone'],
     forest: ['foliage', 'woodland', 'nature', 'tree'],
     woods: ['foliage', 'woodland', 'nature', 'tree'],
+    hedge: ['foliage', 'bush', 'shrub'],
+    shrub: ['foliage', 'bush', 'hedge'],
     treasure: ['loot', 'chest', 'currency', 'gold'],
     shop: ['vendor', 'merchant', 'town'],
     hook: ['schema', 'anchor', 'volume'],
