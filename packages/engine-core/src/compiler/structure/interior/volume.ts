@@ -166,7 +166,10 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
 };
 
 /** Generates sculpted spatial volumes (platform, sunken, mezzanine, open_truss, alcove, partition). */
-export const buildSculptedVolumes = (room: InteriorRoomInput): InteriorVolumeResult => {
+export const buildSculptedVolumes = (
+  room: InteriorRoomInput,
+  alcoveThickWall?: ReadonlyMap<string, boolean>,
+): InteriorVolumeResult => {
   const c: VolCtx = {
     room,
     tile: ARCH_TIMBER[room.style_dna.arch],
@@ -181,7 +184,7 @@ export const buildSculptedVolumes = (room: InteriorRoomInput): InteriorVolumeRes
     if (vol.kind === 'platform' || vol.kind === 'sunken') emitPlatformOrSunken(c, vol);
     else if (vol.kind === 'mezzanine') emitMezzanine(c, vol);
     else if (vol.kind === 'open_truss') emitOpenTruss(c, vol);
-    else if (vol.kind === 'alcove') emitAlcove(c, vol);
+    else if (vol.kind === 'alcove') emitAlcove(c, vol, alcoveThickWall?.get(vol.id) ?? true);
     else if (vol.kind === 'partition') emitPartition(c, vol);
   }
   return {

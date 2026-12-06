@@ -270,8 +270,21 @@ const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
       minZ = Math.min(minZ, pos[pBase + c * 3 + 2]!);
       maxZ = Math.max(maxZ, pos[pBase + c * 3 + 2]!);
     }
-    const duWorld = nx > 0.5 ? maxZ - minZ : maxX - minX;
-    const dvWorld = ny > 0.5 ? maxZ - minZ : maxY - minY;
+    const isAxisEdge = (i: number, j: number) => {
+      const zeroAxes = [0, 1, 2].filter(
+        (a) => Math.abs(pos[pBase + j * 3 + a]! - pos[pBase + i * 3 + a]!) < 1e-5,
+      ).length;
+      return zeroAxes >= 2;
+    };
+    const edgeLen = (i: number, j: number) =>
+      Math.hypot(
+        pos[pBase + j * 3]! - pos[pBase + i * 3]!,
+        pos[pBase + j * 3 + 1]! - pos[pBase + i * 3 + 1]!,
+        pos[pBase + j * 3 + 2]! - pos[pBase + i * 3 + 2]!,
+      );
+    const edgesAligned = isAxisEdge(0, 1) && isAxisEdge(1, 2);
+    const duWorld = edgesAligned ? (nx > 0.5 ? maxZ - minZ : maxX - minX) : edgeLen(0, 1);
+    const dvWorld = edgesAligned ? (ny > 0.5 ? maxZ - minZ : maxY - minY) : edgeLen(1, 2);
     const duUv = Math.abs(uvs[uBase + 2]! - uvs[uBase]!);
     const dvUv = Math.abs(uvs[uBase + 5]! - uvs[uBase + 1]!);
     assert.ok(duWorld <= 1.0001 && dvWorld <= 1.0001, `${batch.tileId} quad exceeded 1.0m`);

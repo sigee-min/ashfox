@@ -6,6 +6,7 @@ import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } fr
 import {
   emitGableTrussFraming,
   hasClearGableFace,
+  type GableOpeningRect,
   type GableRow,
   type GableTriangle,
 } from './trimGableTruss';
@@ -45,6 +46,7 @@ const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => 
     desc.shape === 'pane' ||
     desc.shape === 'door' ||
     desc.shape === 'trapdoor' ||
+    desc.shape === 'fence' ||
     desc.side.includes('glass') ||
     desc.side === 'iron_bars'
   );
@@ -370,6 +372,67 @@ const pickGableFeatureCell = (
   return null;
 };
 
+const rowSpanOpen = (
+  isAuthored: (u: number, y: number) => boolean,
+  u0: number,
+  u1: number,
+  y: number,
+): boolean => {
+  for (let u = u0; u <= u1; u += 1) if (!isAuthored(u, y)) return false;
+  return true;
+};
+
+const scanAuthoredGableRect = (
+  u0: number,
+  uMax: number,
+  y0: number,
+  yApex: number,
+  isAuthored: (u: number, y: number) => boolean,
+  seen: Set<string>,
+): GableOpeningRect => {
+  let u1 = u0;
+  while (u1 + 1 <= uMax && isAuthored(u1 + 1, y0)) u1 += 1;
+  let y1 = y0;
+  while (y1 + 1 <= yApex && rowSpanOpen(isAuthored, u0, u1, y1 + 1)) y1 += 1;
+  for (let yy = y0; yy <= y1; yy += 1) {
+    for (let uu = u0; uu <= u1; uu += 1) seen.add(`${uu}:${yy}`);
+  }
+  return { u0, u1, y0, y1, authored: true };
+};
+
+const collectGridGableOpenings = (t: TrimCtx, g: GableTriangle): GableOpeningRect[] => {
+  const rects: GableOpeningRect[] = [];
+  for (const op of t.ctx.grid.openings) {
+    const sameWall = op.wall === g.dir && (g.ax ? op.from[2] : op.from[0]) === g.v;
+    if (!sameWall || op.to[1] < g.yBase || op.from[1] > g.yApex) continue;
+    rects.push({
+      u0: g.ax ? op.from[0] : op.from[2],
+      u1: g.ax ? op.to[0] : op.to[2],
+      y0: op.from[1],
+      y1: op.to[1],
+      authored: true,
+    });
+  }
+  return rects;
+};
+
+const collectGableOpenings = (t: TrimCtx, g: GableTriangle): readonly GableOpeningRect[] => {
+  const rects = collectGridGableOpenings(t, g);
+  const seen = new Set<string>();
+  const isAuthored = (u: number, y: number) =>
+    isOpeningCell(t, g.ax ? u : g.v, y, g.ax ? g.v : u) && !isRectMatch(rects, u, y);
+  for (const row of g.rows) {
+    for (let u = row.u0; u <= row.u1; u += 1) {
+      if (seen.has(`${u}:${row.y}`) || !isAuthored(u, row.y)) continue;
+      rects.push(scanAuthoredGableRect(u, row.u1, row.y, g.yApex, isAuthored, seen));
+    }
+  }
+  return rects;
+};
+
+const isRectMatch = (rects: readonly GableOpeningRect[], u: number, y: number): boolean =>
+  rects.some((r) => u >= r.u0 && u <= r.u1 && y >= r.y0 && y <= r.y1);
+
 const emitSingleGable = (
   t: TrimCtx,
   g: GableTriangle,
@@ -380,9 +443,20 @@ const emitSingleGable = (
   const px = g.ax ? uMidBase : g.v;
   const pz = g.ax ? g.v : uMidBase;
   const prof = resolveTrimProfileAt(t.ctx.grid, px, g.yBase, pz, t.profile);
-  const feature = hasOpening ? null : pickGableFeatureCell(t, g);
-  const skipCell = feature ? { u: feature.uMid, y: feature.row.y } : null;
-  let count = emitGableTrussFraming(t, g, prof, skipCell);
+  const openings = [...collectGableOpenings(t, g)];
+  const feature = hasOpening || openings.length > 0 ? null : pickGableFeatureCell(t, g);
+  const exclusions = [...openings];
+  if (feature) {
+    openings.push({ u0: feature.uMid, u1: feature.uMid, y0: feature.row.y, y1: feature.row.y });
+    const pad = feature.useWindow && prof.family === 'medieval' ? 1 : 0;
+    exclusions.push({
+      u0: feature.uMid - pad,
+      u1: feature.uMid + pad,
+      y0: feature.row.y,
+      y1: feature.row.y,
+    });
+  }
+  let count = emitGableTrussFraming(t, g, prof, openings, exclusions);
   if (feature) {
     count += feature.useWindow
       ? emitGableWindowAssembly(

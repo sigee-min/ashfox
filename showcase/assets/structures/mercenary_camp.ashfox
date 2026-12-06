@@ -39,11 +39,11 @@ structure mercenary_camp {
     valance_n = "minecraft:brick_stairs[facing=south]";
     valance_s = "minecraft:brick_stairs[facing=north]";
     turf = mix("minecraft:grass_block" * 85%, "minecraft:dirt" * 15%);
-    canvas = mix("minecraft:white_wool" * 75%, "minecraft:calcite" * 25%);
-    stained_canvas = mix("minecraft:white_wool" * 50%, "minecraft:calcite" * 40%, "minecraft:white_terracotta" * 10%);
+    canvas = "minecraft:white_wool";
+    stained_canvas = "minecraft:calcite";
     pole = "minecraft:spruce_log[axis=y]";
     ridge_pole = "minecraft:spruce_log[axis=x]";
-    duckboard = mix("minecraft:spruce_planks" * 70%, "minecraft:stripped_spruce_wood" * 30%);
+    duckboard = "minecraft:spruce_planks";
     roof_stair = "minecraft:birch_stairs";
     trim_stair = "minecraft:brick_stairs";
     ridge = "minecraft:spruce_slab[type=bottom]";

@@ -21,6 +21,7 @@ export interface WeatheringContext {
     pos: IntVec3,
   ) => { readonly state: string; readonly assetAlias: string | null };
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
+  readonly recordBreach?: (x: number, y: number, z: number) => void;
 }
 
 export const seededNoise = (seed: number, x: number, y: number, z: number): number => {

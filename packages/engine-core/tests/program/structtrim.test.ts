@@ -365,10 +365,109 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
   assert.equal(rebuilt.trimCount, clearDoor.bakedMesh.trimCount);
 };
 
+const hasNonAxisAlignedGableTimber = (
+  mesh: ReturnType<typeof buildStructureBakedMesh>,
+  minY: number,
+): boolean => {
+  for (const b of mesh.batches) {
+    if (b.layer !== 'opaque') continue;
+    for (let i = 0; i < b.indices.length; i += 3) {
+      const ia = b.indices[i]! * 3;
+      const ya = b.positions[ia + 1]!;
+      if (ya < minY) continue;
+      const nx = Math.abs(b.normals[ia]!);
+      const ny = Math.abs(b.normals[ia + 1]!);
+      const nz = Math.abs(b.normals[ia + 2]!);
+      const aligned = nx > 0.99 || ny > 0.99 || nz > 0.99;
+      if (!aligned) return true;
+    }
+  }
+  return false;
+};
+
+const testConnectedFrameGraphAndOrientedGableStruts = async (): Promise<void> => {
+  const jettySrc = `ashfox 1
+structure frame_graph_test {
+  density = 2; seed = 42; size = (15b, 16b, 15b);
+  palette {
+    plaster = "minecraft:white_terracotta";
+    planks = "minecraft:oak_planks";
+    stone = "minecraft:stone_bricks";
+    glass = "minecraft:glass_pane";
+    roof = "minecraft:spruce_stairs";
+    ridge = "minecraft:spruce_slab[type=bottom]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+  floor ground {
+    y = 0b; height = 4b;
+    room r0 { from = (2b, 2b); size = (11b, 9b); kind = living; plinth = stone; floor = planks; wall = stone; ceiling = planks; }
+    facade r0.south { door { at = 3b; width = 1b; height = 2b; block = door; } }
+  }
+  floor upper {
+    y = 4b; height = 4b; jetty_s = 1b; jetty_n = 1b;
+    room r1 { from = (2b, 2b); size = (11b, 9b); kind = living; floor = planks; wall = plaster; ceiling = planks; }
+    facade r1.south { window { at = 2b; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+  }
+  roof { on = r1; style = gable; axis = z; overhang = 1b; pitch = steep; stair = roof; ridge = ridge; gable = plaster; }
+  box { from = (7b, 9b, 1b); to = (7b, 10b, 1b); block = glass; }
+}`;
+  const fg = compileOne(jettySrc, 'fg.ashfox');
+  const [fw, , fd] = fg.grid.size;
+  // Continuous jetty belt wraps exposed convex corner at (x=2, y=4, z=11) past the wall edge.
+  assert.ok(
+    hasBatchVertexInside(
+      fg.bakedMesh,
+      2 - fw / 2 - 0.25,
+      2 - fw / 2 - 0.005,
+      4.01,
+      4.35,
+      11 - fd / 2 + 0.99,
+      11 - fd / 2 + 1.25,
+    ),
+    'jetty belt course must wrap around exposed convex corner without 1b gap',
+  );
+  // King studs frame the window [4, 6] and symmetric intermediate bay stud sits centered at x=9 [9.38..9.62].
+  for (const sx of [4, 6, 9]) {
+    assert.ok(
+      hasBatchVertexInside(
+        fg.bakedMesh,
+        sx - fw / 2 + 0.35,
+        sx - fw / 2 + 0.65,
+        5.2,
+        6.8,
+        11 - fd / 2 + 1.005,
+        11 - fd / 2 + 1.25,
+      ),
+      `expected continuous vertical stud at x=${sx}`,
+    );
+  }
+  // True non-axis-aligned oriented 3D timber struts must exist in gable (y >= 8).
+  assert.ok(
+    hasNonAxisAlignedGableTimber(fg.bakedMesh, 8.0),
+    'gable truss must emit true oriented non-axis-aligned 3D timber struts',
+  );
+  // Struts must stay clear of north gable window interior (x=7, y=9..10, z=1).
+  assert.equal(
+    hasBatchVertexInside(
+      fg.bakedMesh,
+      7 - fw / 2 + 0.25,
+      8 - fw / 2 - 0.25,
+      9.2,
+      10.7,
+      1 - fd / 2 - 0.25,
+      1 - fd / 2 - 0.005,
+    ),
+    false,
+    'gable opening interior must remain clear of intersecting strut vertices',
+  );
+  await validateGlb(fg, 'frame_graph_test');
+};
+
 const main = async (): Promise<void> => {
   testAllTwelveCraftSlotProfiles();
   await testDiverseStyleTrimEmissionAndGlb();
   testCanopyClearanceAndCutawaySafety();
+  await testConnectedFrameGraphAndOrientedGableStruts();
   console.log('ashfox facade craft slots and trim tests ok');
 };
 

@@ -130,7 +130,106 @@ export const emitCornerQuoins = (t: TrimCtx): number => {
   return count;
 };
 
-const emitStudRun = (
+interface FaceOpeningSpan {
+  readonly u0: number;
+  readonly u1: number;
+  readonly y0: number;
+  readonly y1: number;
+}
+
+const collectFaceOpenings = (
+  openings: readonly StructureOpeningMeta[],
+  dir: CardinalFacing,
+  ax: boolean,
+  fixed: number,
+  yStart: number,
+  yEnd: number,
+): readonly FaceOpeningSpan[] => {
+  const out: FaceOpeningSpan[] = [];
+  for (const op of openings) {
+    if (op.wall !== dir) continue;
+    if ((ax ? op.from[2] : op.from[0]) !== fixed) continue;
+    if (op.from[1] > yEnd || op.to[1] < yStart) continue;
+    out.push({
+      u0: ax ? op.from[0] : op.from[2],
+      u1: ax ? op.to[0] : op.to[2],
+      y0: op.from[1],
+      y1: op.to[1],
+    });
+  }
+  return out;
+};
+
+const isFullHeightStudColumn = (
+  t: TrimCtx,
+  ax: boolean,
+  u: number,
+  fixed: number,
+  dir: CardinalFacing,
+  yStart: number,
+  yEnd: number,
+): boolean => {
+  const [ox, oz] = OUTWARD[dir];
+  const [x, z] = [ax ? u : fixed, ax ? fixed : u];
+  for (let y = yStart; y <= yEnd; y += 1) {
+    if (!isExposedWall(t, x, y, z, ox, oz)) return false;
+  }
+  return true;
+};
+
+const subdivideBlankBays = (
+  t: TrimCtx,
+  ax: boolean,
+  fixed: number,
+  dir: CardinalFacing,
+  uMin: number,
+  uMax: number,
+  yStart: number,
+  yEnd: number,
+  studs: Set<number>,
+): void => {
+  const isBlankClear = (u: number) =>
+    !studs.has(u) && isFullHeightStudColumn(t, ax, u, fixed, dir, yStart, yEnd);
+  emitRuns(uMin + 1, uMax, isBlankClear, (b0, b1) => {
+    const blankLen = b1 - b0 + 1;
+    if (blankLen < 4) return 0;
+    const nStuds = Math.floor(blankLen / 3);
+    for (let k = 0; k < nStuds; k += 1) {
+      const su = Math.round(b0 - 1 + ((k + 1) * (blankLen + 1)) / (nStuds + 1));
+      if (su >= b0 && su <= b1) studs.add(su);
+    }
+    return 0;
+  });
+};
+
+const collectWallStudColumns = (
+  t: TrimCtx,
+  ax: boolean,
+  fixed: number,
+  dir: CardinalFacing,
+  uMin: number,
+  uMax: number,
+  yStart: number,
+  yEnd: number,
+  faceOpenings: readonly FaceOpeningSpan[],
+): ReadonlySet<number> => {
+  const studs = new Set<number>();
+  for (const op of faceOpenings) {
+    for (const cand of [op.u0 - 1, op.u1 + 1]) {
+      if (
+        cand > uMin &&
+        cand < uMax &&
+        isFullHeightStudColumn(t, ax, cand, fixed, dir, yStart, yEnd)
+      ) {
+        studs.add(cand);
+      }
+    }
+  }
+  subdivideBlankBays(t, ax, fixed, dir, uMin, uMax, yStart, yEnd, studs);
+  return studs;
+};
+
+const emitFullHeightStud = (
   t: TrimCtx,
   ax: boolean,
   u: number,
@@ -141,56 +240,116 @@ const emitStudRun = (
   prof: TrimProfile,
 ): number => {
   const [ox, oz] = OUTWARD[dir];
-  const at = (y: number): V3 => [ax ? u : fixed, y, ax ? fixed : u];
+  const pos: V3 = [ax ? u : fixed, yStart, ax ? fixed : u];
+  const smp: V3 = [pos[0] + ox, Math.floor((yStart + yEnd) / 2), pos[2] + oz];
   const f = prof.slots.frame;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
-  return emitRuns(
-    yStart,
-    yEnd + 1,
-    (y) => isExposedWall(t, at(y)[0], y, at(y)[2], ox, oz),
-    (y0, y1) => {
-      if (y1 - y0 < 1) return 0;
-      const pos = at(y0);
-      const smp: V3 = [pos[0] + ox, Math.floor((y0 + y1) / 2), pos[2] + oz];
-      const h16 = (y1 - y0 + 1) * 16;
-      const d = Math.max(1.2, f.pilasterDepth - 0.35);
-      return emitOutwardBox(t, pos, dir, [0, d, 6.2, 9.8, 0, h16, f.primaryTile, backSkip], smp);
-    },
+  const h16 = (yEnd - yStart + 1) * 16;
+  const d = Math.max(1.2, f.pilasterDepth - 0.25);
+  const skip = DIR_BIT[OPPOSITE[dir]] | DIR_BIT.up | DIR_BIT.down;
+  return emitOutwardBox(t, pos, dir, [0, d, 6.2, 9.8, 0, h16, f.primaryTile, skip], smp);
+};
+
+const hasCornerPilasterAt = (
+  t: TrimCtx,
+  r: StructureRoomMeta,
+  dir: CardinalFacing,
+  uCorner: number,
+  uMin: number,
+  ax: boolean,
+  fixed: number,
+  y: number,
+  prof: TrimProfile,
+): boolean => {
+  if (!prof.slots.frame.alwaysCornerPilasters && !isTimberRoom(t.ctx.grid, t.ctx.descriptors, r)) {
+    return false;
+  }
+  const [ox, oz] = OUTWARD[dir];
+  const [cx, cz] = [ax ? uCorner : fixed, ax ? fixed : uCorner];
+  const step = uCorner === uMin ? -1 : 1;
+  const [px, pz] = [ax ? step : 0, ax ? 0 : step];
+  return (
+    trimSolid(t, cx, y, cz) && trimAir(t, cx + ox, y, cz + oz) && trimAir(t, cx + px, y, cz + pz)
   );
 };
 
-const emitWallSillRail = (
+const isRailCellAt = (
   t: TrimCtx,
+  ax: boolean,
+  fixed: number,
+  u: number,
+  yRail: number,
+  ox: number,
+  oz: number,
+  faceOpenings: readonly FaceOpeningSpan[],
+): boolean => {
+  const [x, z] = [ax ? u : fixed, ax ? fixed : u];
+  if (!isExposedWall(t, x, yRail, z, ox, oz)) return false;
+  return !faceOpenings.some((op) => u >= op.u0 && u <= op.u1 && yRail >= op.y0 && yRail <= op.y1);
+};
+
+const emitRailRunBox = (
+  t: TrimCtx,
+  r: StructureRoomMeta,
   ax: boolean,
   fixed: number,
   uMin: number,
   uMax: number,
   yRail: number,
+  yLo16: number,
+  yHi16: number,
   dir: CardinalFacing,
   prof: TrimProfile,
+  studs: ReadonlySet<number>,
+  u0: number,
+  u1: number,
+): number => {
+  if (u0 === u1 && !studs.has(u0) && u0 !== uMin && u0 !== uMax) return 0;
+  const startOff =
+    u0 === uMin && hasCornerPilasterAt(t, r, dir, uMin, uMin, ax, fixed, yRail, prof) ? 5 : 0;
+  const endOff =
+    u1 === uMax && hasCornerPilasterAt(t, r, dir, uMax, uMin, ax, fixed, yRail, prof) ? 11 : 16;
+  const span = (u1 - u0) * 16 + endOff - startOff;
+  if (span <= 1) return 0;
+  const [ox, oz] = OUTWARD[dir];
+  const uMid = Math.floor((u0 + u1) / 2);
+  const pos: V3 = [ax ? u0 : fixed, yRail, ax ? fixed : u0];
+  const smp: V3 = [(ax ? uMid : fixed) + ox, yRail, (ax ? fixed : uMid) + oz];
+  const spec = [
+    0,
+    1.3,
+    startOff,
+    startOff + span,
+    yLo16,
+    yHi16,
+    prof.slots.frame.beltTile,
+    DIR_BIT[OPPOSITE[dir]],
+  ] as const;
+  return emitOutwardBox(t, pos, dir, spec, smp);
+};
+
+const emitWallHorizontalRail = (
+  t: TrimCtx,
+  r: StructureRoomMeta,
+  ax: boolean,
+  fixed: number,
+  uMin: number,
+  uMax: number,
+  yRail: number,
+  yLo16: number,
+  yHi16: number,
+  dir: CardinalFacing,
+  prof: TrimProfile,
+  faceOpenings: readonly FaceOpeningSpan[],
+  studs: ReadonlySet<number>,
 ): number => {
   if (yRail <= 0 || yRail >= t.ctx.maxY) return 0;
   const [ox, oz] = OUTWARD[dir];
-  const at = (u: number): V3 => [ax ? u : fixed, yRail, ax ? fixed : u];
-  const f = prof.slots.frame;
-  const backSkip = DIR_BIT[OPPOSITE[dir]];
   return emitRuns(
-    uMin + 1,
-    uMax,
-    (u) => isExposedWall(t, at(u)[0], yRail, at(u)[2], ox, oz),
-    (u0, u1) => {
-      if (u1 - u0 < 1) return 0;
-      const span = (u1 - u0 + 1) * 16;
-      const pos = at(u0);
-      const mid = at(Math.floor((u0 + u1) / 2));
-      return emitOutwardBox(
-        t,
-        pos,
-        dir,
-        [0, 1.3, 0, span, 13.0, 16.0, f.beltTile, backSkip],
-        [mid[0] + ox, yRail, mid[2] + oz],
-      );
-    },
+    uMin,
+    uMax + 1,
+    (u) => isRailCellAt(t, ax, fixed, u, yRail, ox, oz, faceOpenings),
+    (u0, u1) =>
+      emitRailRunBox(t, r, ax, fixed, uMin, uMax, yRail, yLo16, yHi16, dir, prof, studs, u0, u1),
   );
 };
 
@@ -227,10 +386,43 @@ const emitRoomWallBayFraming = (
   const { ax, fixed, uMin, uMax } = roomWallSpan(r, dir);
   const yStart = r.from[1] + 1;
   const yEnd = Math.min(r.to[1] - 1, t.ctx.maxY - 1);
-  if (uMax - uMin < 4 || yEnd <= yStart) return 0;
-  let count = emitWallSillRail(t, ax, fixed, uMin, uMax, yStart, dir, prof);
-  for (let u = uMin + 3; u <= uMax - 3; u += 3) {
-    count += emitStudRun(t, ax, u, fixed, dir, yStart, yEnd, prof);
+  if (uMax - uMin < 3 || yEnd <= yStart) return 0;
+  const faceOpenings = collectFaceOpenings(t.ctx.grid.openings, dir, ax, fixed, yStart, yEnd);
+  const studs = collectWallStudColumns(t, ax, fixed, dir, uMin, uMax, yStart, yEnd, faceOpenings);
+  let count = emitWallHorizontalRail(
+    t,
+    r,
+    ax,
+    fixed,
+    uMin,
+    uMax,
+    yStart,
+    13.0,
+    16.0,
+    dir,
+    prof,
+    faceOpenings,
+    studs,
+  );
+  if (yEnd > yStart) {
+    count += emitWallHorizontalRail(
+      t,
+      r,
+      ax,
+      fixed,
+      uMin,
+      uMax,
+      yEnd,
+      12.8,
+      16.0,
+      dir,
+      prof,
+      faceOpenings,
+      studs,
+    );
+  }
+  for (const u of studs) {
+    count += emitFullHeightStud(t, ax, u, fixed, dir, yStart, yEnd, prof);
   }
   return count;
 };

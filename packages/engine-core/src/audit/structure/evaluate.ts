@@ -195,6 +195,17 @@ const blankWallGate = (facade: ReturnType<typeof analyzeFacade>): StructureAudit
   );
 };
 
+const envelopeGate = (enc: EnclosureResult): StructureAuditGate =>
+  makeGate(
+    'exterior_envelope_integrity',
+    enc.envelopeBreachCells === 0,
+    enc.envelopeBreachCells === 0
+      ? 'Enclosed room exterior envelopes have 0 unintended air breaches.'
+      : `Detected ${enc.envelopeBreachCells} unintended exterior-envelope air breach(es) on enclosed rooms.`,
+    enc.envelopeBreachTargets,
+    'Preserve solid exterior wall backing behind interior alcoves and volumes.',
+  );
+
 const buildGates = (
   grid: StructureGrid,
   conn: ConnectivityResult,
@@ -247,6 +258,7 @@ const buildGates = (
       enc.leakTargets,
       'Cover every enclosed interior room completely with roof blocks.',
     ),
+    envelopeGate(enc),
     watertightGate(water),
     blankWallGate(facade),
     makeGate('valid_minecraft_ids', validIds, idMsg, [], 'Use valid minecraft:block_id states.'),

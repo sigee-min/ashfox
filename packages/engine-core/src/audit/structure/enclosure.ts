@@ -1,5 +1,6 @@
 import { round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid, StructureRoomMeta } from '../../compiler/structure/contract';
+import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface ConnectivityResult {
@@ -17,6 +18,8 @@ export interface EnclosureResult {
   readonly skyLeakRate: number;
   readonly leakTargets: readonly string[];
   readonly roofedInteriorChecked: boolean;
+  readonly envelopeBreachCells: number;
+  readonly envelopeBreachTargets: readonly string[];
 }
 
 const DIRS6: readonly [number, number, number][] = [
@@ -277,7 +280,7 @@ const scanVoxelLayers = (
   return checked;
 };
 
-/** Computes roof coverage, interior room masks, and vertical sky leaks. */
+/** Computes roof coverage, interior room masks, vertical sky leaks, and lateral envelope integrity. */
 export const analyzeEnclosure = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -286,10 +289,20 @@ export const analyzeEnclosure = (
   const interiorMask = new Uint8Array(grid.voxels.length);
   const leakedCols = new Map<number, string>();
   const enclosedRooms = grid.rooms.filter((r) => r.enclosed && r.kind !== 'courtyard');
+  const envelopeBreachTargets: string[] = [];
+  const breachSet = buildBreachSet(grid);
   let checkedCells = 0;
+  let envelopeBreachCells = 0;
   if (enclosedRooms.length > 0) {
     for (const room of enclosedRooms) {
       checkedCells += markRoomBounds(grid, paletteMeta, room, topCoverY, interiorMask, leakedCols);
+      envelopeBreachCells += scanRoomEnvelopeBreaches(
+        grid,
+        paletteMeta,
+        breachSet,
+        room,
+        envelopeBreachTargets,
+      );
     }
   } else {
     checkedCells = scanVoxelLayers(grid, paletteMeta, topCoverY, interiorMask, leakedCols);
@@ -307,5 +320,7 @@ export const analyzeEnclosure = (
     skyLeakRate: interiorCells > 0 ? round4(Math.min(1, leakedCols.size / colDenom)) : 0,
     leakTargets: [...leakedCols.values()].slice(0, 4),
     roofedInteriorChecked: checkedCells > 0,
+    envelopeBreachCells,
+    envelopeBreachTargets,
   };
 };

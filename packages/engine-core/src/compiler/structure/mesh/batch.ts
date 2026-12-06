@@ -143,6 +143,27 @@ export const pushQuad = (
   batch.indices.pushQuadIndices(base, flip);
 };
 
+export const pushOrientedQuad = (
+  batch: BatchDraft,
+  v0: readonly [number, number, number],
+  v1: readonly [number, number, number],
+  v2: readonly [number, number, number],
+  v3: readonly [number, number, number],
+  normal: readonly [number, number, number],
+  uvs: readonly number[],
+  colors: readonly number[],
+): void => {
+  const base = batch.positions.length / 3;
+  batch.positions.push3(v0[0], v0[1], v0[2]);
+  batch.positions.push3(v1[0], v1[1], v1[2]);
+  batch.positions.push3(v2[0], v2[1], v2[2]);
+  batch.positions.push3(v3[0], v3[1], v3[2]);
+  for (let i = 0; i < 4; i += 1) batch.normals.push3(normal[0], normal[1], normal[2]);
+  for (let i = 0; i < 8; i += 2) batch.uvs.push2(uvs[i]!, uvs[i + 1]!);
+  for (let i = 0; i < 12; i += 3) batch.colors.push3(colors[i]!, colors[i + 1]!, colors[i + 2]!);
+  batch.indices.pushQuadIndices(base, false);
+};
+
 export interface SliceDims {
   readonly axis: 0 | 1 | 2;
   readonly sliceLen: number;

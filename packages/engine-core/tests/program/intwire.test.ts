@@ -304,15 +304,14 @@ structure dedup_sunken {
   const [aw, , ad] = alcoveProd.grid.size;
   assert.equal(
     alcoveProd.grid.states[alcoveProd.grid.voxels[(2 * ad + 2) * aw + 7]!],
-    'minecraft:air',
+    'minecraft:oak_planks',
   );
-  const nbtAlc = decodeStructureNbt(alcoveProd.nbt);
-  const oakIdx = nbtAlc.palette.findIndex((p) => p.Name === 'minecraft:oak_planks');
-  assert.equal(
-    nbtAlc.blocks.some(
-      (b) => b.pos[0] === 7 && b.pos[1] === 2 && b.pos[2] === 2 && b.state === oakIdx,
-    ),
-    false,
+  const alcBoxes = alcoveProd.grid.interiors![0]!.ir.boxes.filter((b) =>
+    (b.semantic_tag ?? '').startsWith('alcove_'),
+  );
+  assert.ok(
+    alcBoxes.length >= 4 && alcBoxes.every((b) => b.from_16[2] >= 48),
+    '1b wall projects hearth inward',
   );
   const rotMezSrc = `ashfox 1 structure rot_mez_test { size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; chair loft_seat {} } table rot_tbl { at = (4, 1, 4); size = (3, 1); rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const rotMezProd = compileStructureUnits(

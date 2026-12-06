@@ -28,7 +28,7 @@ structure blacksmith {
     moss_cobble = "minecraft:mossy_cobblestone";
     stone_brick = mix("minecraft:stone_bricks" * 75%, "minecraft:cracked_stone_bricks" * 25%);
     deepslate = "minecraft:deepslate_bricks";
-    plaster = mix("minecraft:white_terracotta" * 85%, "minecraft:calcite" * 15%);
+    plaster = "minecraft:white_terracotta";
     timber = "minecraft:spruce_log[axis=y]";
     beam = "minecraft:spruce_log[axis=x]";
     oak_floor = "minecraft:oak_planks";

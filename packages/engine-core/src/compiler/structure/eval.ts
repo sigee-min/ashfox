@@ -152,6 +152,19 @@ const validateUpperStairExits = (
   }
 };
 
+const attachGridExtras = (
+  baseGrid: EvaluatedStructureResult['grid'],
+  stairs: readonly StructureStairMeta[],
+  breaches: EvalState['intentionalBreaches'],
+): EvaluatedStructureResult['grid'] => {
+  if (stairs.length === 0 && breaches.length === 0) return baseGrid;
+  return {
+    ...baseGrid,
+    ...(stairs.length > 0 ? { stairs } : {}),
+    ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
+  };
+};
+
 const finalizeEvalResult = (
   rootPath: string,
   root: StructureSourceUnit,
@@ -167,7 +180,6 @@ const finalizeEvalResult = (
       ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
       : [];
   const combinedInteriors = [...state.childInteriors, ...localInteriors];
-  const interiors = combinedInteriors.length > 0 ? combinedInteriors : undefined;
   verifyReachableHygiene(
     rootPath,
     state.units,
@@ -184,7 +196,7 @@ const finalizeEvalResult = (
     state.customTags,
     parseFacingOf,
   );
-  const grid = finalizeEvaluatedGrid(
+  const baseGrid = finalizeEvaluatedGrid(
     root,
     state.size,
     state.voxels,
@@ -200,10 +212,11 @@ const finalizeEvalResult = (
     state.chimneyCount,
     state.stats,
     placements,
-    interiors,
+    combinedInteriors.length > 0 ? combinedInteriors : undefined,
   );
+  const grid = attachGridExtras(baseGrid, stairs, state.intentionalBreaches);
   return {
-    grid: stairs.length > 0 ? { ...grid, stairs } : grid,
+    grid,
     prefabUses: state.prefabUses,
     ...(state.compoundChildren.length > 0 ? { compoundChildren: state.compoundChildren } : {}),
   };
