@@ -17,8 +17,15 @@ Shader "Ashfox/CrowdBatLit"
       #pragma fragment frag
       #pragma multi_compile_instancing
       #include "UnityCG.cginc"
-      sampler2D _MainTex; float4 _Color; float _Cutoff;
-      sampler2D _AshfoxBatTex; float4 _AshfoxBatTex_TexelSize; float _AshfoxBatTime; float4 _AshfoxBatNormScale = float4(1,1,1,0);
+      sampler2D _MainTex;
+      sampler2D _AshfoxBatTex;
+      CBUFFER_START(UnityPerMaterial)
+        float4 _MainTex_ST;
+        float4 _Color;
+        float _Cutoff;
+        float4 _AshfoxBatTex_TexelSize;
+      CBUFFER_END
+      float _AshfoxBatTime; float4 _AshfoxBatNormScale = float4(1,1,1,0);
       UNITY_INSTANCING_BUFFER_START(Props)
         UNITY_DEFINE_INSTANCED_PROP(float4, _AshfoxBatClip)
         UNITY_DEFINE_INSTANCED_PROP(float4, _AshfoxBatState)

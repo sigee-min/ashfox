@@ -37,34 +37,40 @@ Shader "Ashfox/WorldWater"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_instancing
             #include "UnityCG.cginc"
             // @ashfox:tuning
 
             sampler2D _RippleMap;
             sampler2D _ReflectionTex;
             sampler2D _CameraDepthTexture;
-            float _HasPlanarRefl;
-            float4x4 _AshfoxWaterReflVP;
-            float _WaterPlaneY;
-            float _UnderwaterFactor;
-            float _FlowSpeed;
-            float _Clarity;
-            float _WaveHeight;
-            float _Refraction;
-            float _FoamStrength;
-            float _CausticsStrength;
-            float _GodRayStrength;
-            float _UnderwaterClarity;
+
+            CBUFFER_START(UnityPerMaterial)
+                float4 _RippleMap_ST;
+                float _HasPlanarRefl;
+                float _WaterPlaneY;
+                float _UnderwaterFactor;
+                float _FlowSpeed;
+                float _Clarity;
+                float _WaveHeight;
+                float _Refraction;
+                float _FoamStrength;
+                float _CausticsStrength;
+                float _GodRayStrength;
+                float _UnderwaterClarity;
+                float4 _ShallowColor;
+                float4 _DeepColor;
+                float4 _SunDir;
+                float4 _SunColor;
+                float4 _SkyColor;
+                float4 _HorizonColor;
+                float4 _FogColor;
+                float _FogDensity;
+                float _HasDepthTex;
+            CBUFFER_END
+
             float _AshfoxWaterTime;
-            float4 _ShallowColor;
-            float4 _DeepColor;
-            float4 _SunDir;
-            float4 _SunColor;
-            float4 _SkyColor;
-            float4 _HorizonColor;
-            float4 _FogColor;
-            float _FogDensity;
-            float _HasDepthTex;
+            float4x4 _AshfoxWaterReflVP;
             float _AshfoxCameraSubterranean;
             float _AshfoxSubOpeningCount;
             float4 _AshfoxSubOpenings[32];
@@ -100,6 +106,7 @@ Shader "Ashfox/WorldWater"
                 float3 normal : NORMAL;
                 float2 uv0 : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct v2f
@@ -113,6 +120,8 @@ Shader "Ashfox/WorldWater"
                 float4 reflPos : TEXCOORD5;
                 float waveCrest : TEXCOORD6;
                 float marine : TEXCOORD7;
+                float vSkyAccess : TEXCOORD8;
+                float4 vAshfoxAerial : TEXCOORD9;
             };
 
             float3 addGerstnerWave(float2 xz, float2 dir, float k, float c, float steep, float amp, float t, inout float3 dX, inout float3 dZ)
@@ -178,6 +187,7 @@ Shader "Ashfox/WorldWater"
 
             v2f vert(appdata v)
             {
+                UNITY_SETUP_INSTANCE_ID(v);
                 v2f o;
                 float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
@@ -226,6 +236,31 @@ Shader "Ashfox/WorldWater"
                 o.flow = v.uv1;
                 o.screenPos = ComputeScreenPos(o.pos);
                 o.reflPos = ComputeScreenPos(mul(_AshfoxWaterReflVP, float4(worldPos, 1.0)));
+                float skyAccess = ashfoxWaterSkyAccess(worldPos);
+                o.vSkyAccess = skyAccess;
+                float3 camVec = _WorldSpaceCameraPos - worldPos;
+                float aerialDist = length(camVec);
+                float3 aerialDir = -(camVec / max(aerialDist, 0.0001));
+                float fgClear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, aerialDist);
+                float farMix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, aerialDist);
+                float fogDen = max(_FogDensity, 0.0);
+                float rayleighT = clamp(1.0 - exp(-max(aerialDist - ASHFOX_AERIAL_NEAR_M, 0.0) * fogDen * 1.15), 0.0, 0.88) * fgClear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
+                float3 midSteel = lerp(_SkyColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _HorizonColor.rgb, 0.28), 0.54);
+                float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _HorizonColor.rgb, 0.65), _FogColor.rgb, 0.42);
+                float3 scatterCol = lerp(midSteel, farHaze, farMix);
+                float m = max(dot(aerialDir, normalize(_SunDir.xyz)), 0.0);
+                float m2 = m * m;
+                float m4 = m2 * m2;
+                float m8 = m4 * m4;
+                float m24 = m8 * m8 * m8;
+                scatterCol += _SunColor.rgb * (m4 * 0.42 + m24 * 0.38) * ASHFOX_AERIAL_MIE_GAIN * farMix;
+                float3 subShadow = float3(0.0024, 0.0034, 0.0056);
+                float subMix = saturate(max(1.0 - skyAccess, _AshfoxCameraSubterranean * 0.85));
+                scatterCol = lerp(scatterCol, subShadow, subMix);
+                float fogD = aerialDist * fogDen;
+                float expFog = 1.0 - exp(-(fogD * fogD));
+                float totalAerial = saturate(max(rayleighT, expFog) * 1.04);
+                o.vAshfoxAerial = float4(scatterCol, min(totalAerial, 0.96));
                 return o;
             }
 
@@ -353,7 +388,7 @@ Shader "Ashfox/WorldWater"
                 float fresnel = ASHFOX_FRESNEL_F0 + (1.0 - ASHFOX_FRESNEL_F0) * pow(1.0 - effNdotV, 5.0);
                 float3 reflDir = normalize(reflect(-V, N));
                 float3 skyReflCol = sampleSkyFallback(reflDir, L);
-                float vSkyAccess = ashfoxWaterSkyAccess(i.worldPos);
+                float vSkyAccess = i.vSkyAccess;
                 float reflAccess = smoothstep(0.18, 0.35, vSkyAccess) * step(0.25, vSkyAccess);
                 float3 reflCol = skyReflCol * reflAccess;
                 float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(i.worldPos.y - _WaterPlaneY))) * (1.0 - fallMask) * reflAccess;
@@ -431,22 +466,7 @@ Shader "Ashfox/WorldWater"
                     col = lerp(col, uwFinal, _UnderwaterFactor);
                     alpha = lerp(alpha, lerp(0.94, 0.52, winMask), _UnderwaterFactor);
                 } else {
-                    float3 aerialDir = -V;
-                    float fgClear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, dist);
-                    float farMix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
-                    float rayleighT = clamp(1.0 - exp(-max(dist - ASHFOX_AERIAL_NEAR_M, 0.0) * max(_FogDensity, 0.0) * 1.15), 0.0, 0.88) * fgClear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
-                    float3 midSteel = lerp(_SkyColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _HorizonColor.rgb, 0.28), 0.54);
-                    float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _HorizonColor.rgb, 0.65), _FogColor.rgb, 0.42);
-                    float3 scatterCol = lerp(midSteel, farHaze, farMix);
-                    float mieDot = max(dot(aerialDir, L), 0.0);
-                    float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
-                    scatterCol += _SunColor.rgb * miePhase * ASHFOX_AERIAL_MIE_GAIN * farMix;
-                    float3 subShadow = float3(0.0024, 0.0034, 0.0056);
-                    float subMix = saturate(max(1.0 - vSkyAccess, _AshfoxCameraSubterranean * 0.85));
-                    scatterCol = lerp(scatterCol, subShadow, subMix);
-                    float expFog = 1.0 - exp(-pow(dist * max(_FogDensity, 0.0), 2.0));
-                    float totalAerial = saturate(max(rayleighT, expFog) * 1.04);
-                    col = lerp(col, scatterCol, min(totalAerial, 0.96));
+                    col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 }
 
                 float lum = max(dot(col, float3(0.2126, 0.7152, 0.0722)), 0.0001);

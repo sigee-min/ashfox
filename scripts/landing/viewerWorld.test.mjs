@@ -243,8 +243,8 @@ try {
           '#include <common>\n#include <normal_fragment_begin>\n#include <alphatest_fragment>',
       };
       floraMesh.material.onBeforeCompile(shader, {});
-      assert.match(shader.vertexShader, /76\.0/);
-      assert.match(shader.vertexShader, /96\.0/);
+      assert.match(shader.vertexShader, /26\.0/);
+      assert.match(shader.vertexShader, /36\.0/);
       assert.match(shader.fragmentShader, /vAshfoxFloraFade/);
     } finally {
       globalThis.fetch = prevFetch2;

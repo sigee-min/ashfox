@@ -68,6 +68,7 @@ export const WORLD_TERRAIN_ARRAY_FRAG_SETUP = POM_SECTIONS.arr_frag_setup!;
 export const THREE_TERRAIN_ARRAY_MAP_FRAG = POM_SECTIONS.arr_map_frag!;
 export const THREE_TERRAIN_ARRAY_ROUGH_FRAG = POM_SECTIONS.arr_rough_frag!;
 export const THREE_TERRAIN_ARRAY_METAL_FRAG = POM_SECTIONS.arr_metal_frag!;
+export const THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG = POM_SECTIONS.arr_norm_begin_frag!;
 export const THREE_TERRAIN_ARRAY_NORM_FRAG = POM_SECTIONS.arr_norm_frag!;
 export const THREE_TERRAIN_ARRAY_AO_FRAG = POM_SECTIONS.arr_ao_frag!;
 
@@ -157,6 +158,7 @@ export function patchThreeTerrainArrayShaderSource(
       .replace('#include <map_fragment>', THREE_TERRAIN_ARRAY_MAP_FRAG)
       .replace('#include <roughnessmap_fragment>', THREE_TERRAIN_ARRAY_ROUGH_FRAG)
       .replace('#include <metalnessmap_fragment>', THREE_TERRAIN_ARRAY_METAL_FRAG)
+      .replace('#include <normal_fragment_begin>', THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG)
       .replace('#include <normal_fragment_maps>', THREE_TERRAIN_ARRAY_NORM_FRAG)
       .replace('#include <aomap_fragment>', THREE_TERRAIN_ARRAY_AO_FRAG),
   };

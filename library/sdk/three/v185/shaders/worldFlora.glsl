@@ -25,6 +25,10 @@ if (tSway > 0.0) {
   float flutter = 0.24 * sin(tWind * 1.73 + rootPhase * 3.17);
   float bendW = tSway * tSway;
   float yArm = bladeH * tSway;
+  #ifdef ASHFOX_HAS_FLORA_FADE
+    yArm *= vAshfoxFloraFade;
+    bendW *= vAshfoxFloraFade;
+  #endif
   vec2 rawDisp = (vec2(0.82, 0.57) * gust + vec2(-0.57, 0.82) * flutter) * (uFloraAmp * bladeH * bendW);
   float maxHoriz = 0.34 * yArm;
   float rawLen = length(rawDisp);
@@ -42,26 +46,43 @@ if (tSway > 0.0) {
 }
 
 // @section flora_fade_vert_pars
+#define ASHFOX_HAS_FLORA_FADE 1
 varying float vAshfoxFloraFade;
 
 // @section flora_fade_vert_body
 vec4 ashfoxFloraMv = vec4(transformed, 1.0);
+#ifdef USE_BATCHING
+ashfoxFloraMv = batchingMatrix * ashfoxFloraMv;
+#endif
 #ifdef USE_INSTANCING
 ashfoxFloraMv = instanceMatrix * ashfoxFloraMv;
 #endif
 float ashfoxFloraDist = length((modelViewMatrix * ashfoxFloraMv).xyz);
-vAshfoxFloraFade = 1.0 - smoothstep(76.0, 96.0, ashfoxFloraDist);
+float ashfoxFloraCollapse = 1.0 - smoothstep(26.0, 36.0, ashfoxFloraDist);
+vAshfoxFloraFade = ashfoxFloraCollapse;
+if (uv1.y > 0.0 && ashfoxFloraCollapse < 0.999) {
+  float ashfoxFadeH = max(0.15, floor(uv1.x) * 0.015625) * uv1.y;
+  #ifdef USE_INSTANCING
+    mat4 ashfoxFadeM = modelMatrix * instanceMatrix;
+  #else
+    mat4 ashfoxFadeM = modelMatrix;
+  #endif
+  vec3 ashfoxCollapseDisp = vec3(0.0, -ashfoxFadeH * (1.0 - ashfoxFloraCollapse), 0.0);
+  vec3 ashfoxFc0 = ashfoxFadeM[0].xyz;
+  vec3 ashfoxFc1 = ashfoxFadeM[1].xyz;
+  vec3 ashfoxFc2 = ashfoxFadeM[2].xyz;
+  transformed += vec3(
+    dot(ashfoxCollapseDisp, ashfoxFc0) / max(1e-8, dot(ashfoxFc0, ashfoxFc0)),
+    dot(ashfoxCollapseDisp, ashfoxFc1) / max(1e-8, dot(ashfoxFc1, ashfoxFc1)),
+    dot(ashfoxCollapseDisp, ashfoxFc2) / max(1e-8, dot(ashfoxFc2, ashfoxFc2))
+  );
+}
 
 // @section flora_fade_frag_pars
 varying float vAshfoxFloraFade;
 
 // @section flora_fade_frag_body
 if (vAshfoxFloraFade <= 0.002) discard;
-if (vAshfoxFloraFade < 0.999) {
-  float ashfoxDither = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
-  if (vAshfoxFloraFade <= ashfoxDither) discard;
-  diffuseColor.a *= vAshfoxFloraFade;
-}
 #include <alphatest_fragment>
 
 // @section foliage_norm_frag
