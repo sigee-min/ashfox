@@ -107,7 +107,13 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
   );
   assert.deepEqual(
     first.unity.map((f) => f.fileName),
-    ['AshfoxRuntime.cs', 'AshfoxAssetActor.cs', 'AshfoxWorldWater.shader', 'AshfoxWorldSky.shader'],
+    [
+      'AshfoxRuntime.cs',
+      'AshfoxAssetActor.cs',
+      'AshfoxWorldWater.shader',
+      'AshfoxWorldSky.shader',
+      'AshfoxWorldFoliageMask.shader',
+    ],
   );
   assert.deepEqual(
     first.godot.map((f) => f.fileName),

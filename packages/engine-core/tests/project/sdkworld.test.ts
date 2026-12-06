@@ -244,14 +244,14 @@ const runThreeWorldRuntimeTest = async (
       const lod0 = mkMesh('LOD0');
       const floraMat = new THREE.MeshStandardMaterial({ name: 'world_flora_mask' });
       floraMat.userData = {
-        ashfoxFlora: { windSway: true, swayAmplitude: 0.08, swayFrequency: 1.6 },
+        ashfoxFlora: { windSway: true, swayAmplitude: 0.14, swayFrequency: 1.6 },
       };
       const floraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), floraMat);
       floraMesh.name = `${path.basename(url, '.glb')}_LOD0_flora`;
       lod0.add(floraMesh);
       const scatterMat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
       const foliageMat = new THREE.MeshStandardMaterial({ name: 'world_foliage_mask' });
-      foliageMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.12 } };
+      foliageMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.1 } };
       const treeMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), [scatterMat, foliageMat]);
       treeMesh.name = 'scatter_pine_tree';
       treeMesh.castShadow = true;
@@ -477,6 +477,9 @@ assert.match(unitySrc, /ShadowCastingMode\.Off/);
 assert.match(unitySrc, /receiveShadows = true/);
 assert.match(unitySrc, /UpdateFlora/);
 assert.match(unitySrc, /DisposeWorlds/);
+const unityFoliageSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!;
+assert.match(unityFoliageSh.content, /Shader "Ashfox\/WorldFoliageMask"/);
+assert.match(unityFoliageSh.content, /floor\(v\.uv1\.x\)/);
 
 const godotSrc = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 assert.match(godotSrc, /class AshfoxWorldHandle:/);

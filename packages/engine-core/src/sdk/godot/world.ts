@@ -10,6 +10,55 @@ import { GD_WORLD_WATER_PLANAR_FIELDS, GD_WORLD_WATER_PLANAR_METHODS } from './w
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
+const GD_WORLD_FLORA_SHADER = `shader_type spatial;
+render_mode cull_disabled, depth_prepass_alpha;
+uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable;
+uniform vec4 albedo_col = vec4(1.0);
+uniform float alpha_cut = 0.5;
+uniform float rough_val = 0.96;
+uniform float flora_time = 0.0;
+uniform float flora_amp = 0.14;
+uniform float flora_freq = 1.6;
+varying vec3 v_vn;
+void vertex() {
+\tfloat t_sway = UV2.y;
+\tif (t_sway > 0.0) {
+\t\tfloat h_packed = floor(UV2.x);
+\t\tfloat phase01 = UV2.x - h_packed;
+\t\tfloat blade_h = max(0.15, h_packed * 0.015625);
+\t\tfloat inst_phase = fract(MODEL_MATRIX[3].x * 0.11 + MODEL_MATRIX[3].z * 0.08);
+\t\tfloat root_phase = fract(phase01 + inst_phase) * 6.2831853;
+\t\tfloat t_wind = flora_time * flora_freq;
+\t\tfloat gust = (0.32 + 0.68 * sin(t_wind + root_phase)) * (0.72 + 0.28 * sin(t_wind * 0.41 + root_phase * 1.7));
+\t\tfloat flutter = 0.24 * sin(t_wind * 1.73 + root_phase * 3.17);
+\t\tfloat bend_w = t_sway * t_sway;
+\t\tfloat y_arm = blade_h * t_sway;
+\t\tvec2 raw_disp = (vec2(0.82, 0.57) * gust + vec2(-0.57, 0.82) * flutter) * (flora_amp * blade_h * bend_w);
+\t\tfloat max_horiz = 0.34 * y_arm;
+\t\tfloat raw_len = length(raw_disp);
+\t\tvec2 disp_xz = raw_disp * (max_horiz / (max_horiz + raw_len));
+\t\tfloat dy_world = -y_arm + sqrt(max(0.0, y_arm * y_arm - dot(disp_xz, disp_xz)));
+\t\tvec3 world_disp = vec3(disp_xz.x, dy_world, disp_xz.y);
+\t\tvec3 c0 = MODEL_MATRIX[0].xyz;
+\t\tvec3 c1 = MODEL_MATRIX[1].xyz;
+\t\tvec3 c2 = MODEL_MATRIX[2].xyz;
+\t\tVERTEX += vec3(
+\t\t\tdot(world_disp, c0) / max(1e-8, dot(c0, c0)),
+\t\t\tdot(world_disp, c1) / max(1e-8, dot(c1, c1)),
+\t\t\tdot(world_disp, c2) / max(1e-8, dot(c2, c2))
+\t\t);
+\t}
+\tv_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+}
+void fragment() {
+\tvec4 c = texture(albedo_tex, UV) * albedo_col * COLOR;
+\tALBEDO = c.rgb;
+\tALPHA = c.a;
+\tALPHA_SCISSOR_THRESHOLD = alpha_cut;
+\tROUGHNESS = rough_val;
+\tNORMAL = normalize(v_vn);
+}`;
+
 export const GD_WORLD_FIELDS: readonly string[] = ['var _worlds: Array = []'];
 
 export const GD_WORLD_LINES: readonly string[] = [
@@ -155,13 +204,13 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tvar mat := mi.get_active_material(0)',
   '\t\treturn mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_foliage_mask"))',
   '',
-  '\tstatic func _apply_foliage_norm_shader(mi: MeshInstance3D) -> void:',
+  '\tstatic func _apply_foliage_norm_shader(mi: MeshInstance3D, is_ground: bool = true) -> void:',
   '\t\tvar mat := mi.get_active_material(0)',
   '\t\tif not (mat is BaseMaterial3D):',
   '\t\t\treturn',
   '\t\tvar bm := mat as BaseMaterial3D',
   '\t\tvar sh := Shader.new()',
-  '\t\tsh.code = "shader_type spatial;\\nrender_mode cull_disabled, depth_prepass_alpha;\\nuniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable;\\nuniform vec4 albedo_col = vec4(1.0);\\nuniform float alpha_cut = 0.5;\\nuniform float rough_val = 0.96;\\nvarying vec3 v_vn;\\nvoid vertex() { v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL); }\\nvoid fragment() { vec4 c = texture(albedo_tex, UV) * albedo_col * COLOR; ALBEDO = c.rgb; ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = alpha_cut; ROUGHNESS = rough_val; NORMAL = normalize(v_vn); }"',
+  `\t\tsh.code = ${JSON.stringify(GD_WORLD_FLORA_SHADER)}`,
   '\t\tvar sm := ShaderMaterial.new()',
   '\t\tsm.shader = sh',
   '\t\tsm.resource_name = bm.resource_name',
@@ -169,6 +218,8 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\tsm.set_shader_parameter("albedo_col", bm.albedo_color)',
   '\t\tsm.set_shader_parameter("alpha_cut", bm.alpha_scissor_threshold)',
   '\t\tsm.set_shader_parameter("rough_val", bm.roughness)',
+  '\t\tsm.set_shader_parameter("flora_amp", 0.14 if is_ground else 0.10)',
+  '\t\tsm.set_shader_parameter("flora_freq", 1.6 if is_ground else 1.15)',
   '\t\tmi.material_override = sm',
   '',
   '\tfunc _bind_flora_meshes(scope: Node) -> void:',
@@ -180,9 +231,10 @@ export const GD_WORLD_LINES: readonly string[] = [
   '\t\t\tif cur is MeshInstance3D and _is_flora_mesh(cur):',
   '\t\t\t\tvar mi := cur as MeshInstance3D',
   '\t\t\t\tvar mat := mi.get_active_material(0)',
-  '\t\t\t\tif cur.name.ends_with("_flora") or (mat != null and mat.resource_name.begins_with("world_flora_mask")):',
+  '\t\t\t\tvar is_ground := cur.name.ends_with("_flora") or (mat != null and mat.resource_name.begins_with("world_flora_mask"))',
+  '\t\t\t\tif is_ground:',
   '\t\t\t\t\t(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF',
-  '\t\t\t\t_apply_foliage_norm_shader(mi)',
+  '\t\t\t\t_apply_foliage_norm_shader(mi, is_ground)',
   '\t\t\tfor child in cur.get_children():',
   '\t\t\t\tstack.append(child)',
   '',

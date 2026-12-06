@@ -333,6 +333,21 @@ export const sphericalCanopyNormal = (
   return norm3([dx / len, dy / len + 0.25, dz / len]);
 };
 
+const packCardUv1X = (card: BotanicalCard): number => {
+  const cardSpanM = Math.hypot(
+    card.tip[0] - card.origin[0],
+    card.tip[1] - card.origin[1],
+    card.tip[2] - card.origin[2],
+  );
+  const rawPhase =
+    (card.origin[0] * 0.7 + card.tip[0] * 0.3) * 0.37 +
+    (card.origin[1] * 0.7 + card.tip[1] * 0.3) * 0.23 +
+    (card.origin[2] * 0.7 + card.tip[2] * 0.3) * 0.41;
+  const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
+  const hQ = Math.max(1, Math.round(cardSpanM * card.swayWeight * 64));
+  return hQ + phase01;
+};
+
 const emitCard = (
   card: BotanicalCard,
   pos: number[],
@@ -364,6 +379,7 @@ const emitCard = (
   const base = pos.length / 3;
   const [u0, v0, u1, v1] = floraCellUvRect(card.cell);
   const hull = floraCellHull(card.cell);
+  const packedUv1X = packCardUv1X(card);
   for (const [lu, lv] of hull) {
     const t = 1 - lv;
     const s = 2 * lu - 1;
@@ -374,7 +390,7 @@ const emitCard = (
     const vn = card.lobeCenter ? sphericalCanopyNormal(vx, vy, vz, card.lobeCenter) : cardN;
     nrm.push(vn[0], vn[1], vn[2]);
     uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
-    uv1.push(0, card.swayWeight * t);
+    uv1.push(packedUv1X, t);
     const tint = linearFactor(
       card.innerTint[0] + (card.outerTint[0] - card.innerTint[0]) * t,
       card.innerTint[1] + (card.outerTint[1] - card.innerTint[1]) * t,

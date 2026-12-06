@@ -94,6 +94,7 @@ const main = (): void => {
     assert.deepEqual(filesA, [
       'AshfoxAssetActor.cs',
       'AshfoxRuntime.cs',
+      'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldWater.shader',
       'ashfox-three.ts',

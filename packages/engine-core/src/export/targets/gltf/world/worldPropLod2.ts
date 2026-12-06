@@ -92,6 +92,9 @@ const pushLod2CrownOcta = (
     number[],
   ] = [[], [], [], [], []];
   const colors = createVertexColorWriter(4);
+  const rawPhase = cx * 0.37 + cy * 0.23 + cz * 0.41;
+  const packedUv1X =
+    Math.max(1, Math.round(ry * 2 * 0.4 * 64)) + 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
   const ring = 6;
   const addVert = (
     vx: number,
@@ -100,21 +103,21 @@ const pushLod2CrownOcta = (
     u: number,
     v: number,
     ao: number,
-    sway: number,
+    tSway: number,
   ) => {
     positions.push(vx, vy, vz);
     const n = sphericalCanopyNormal(vx, vy, vz, [cx, cy, cz]);
     normals.push(n[0], n[1], n[2]);
     uvs.push(u, v);
-    uv1.push(0, sway);
+    uv1.push(packedUv1X, tSway);
     colors.corner(linearFactor(0.14, 0.24, 0.08), ao, 1);
   };
   addVert(cx, cy - ry, cz, uc, vc + dv, 0.62, 0);
   for (let i = 0; i < ring; i += 1) {
     const a = (i * Math.PI * 2) / ring;
-    addVert(cx + Math.cos(a) * rx, cy, cz + Math.sin(a) * rz, uc + Math.cos(a) * du, vc, 0.84, 0.2);
+    addVert(cx + Math.cos(a) * rx, cy, cz + Math.sin(a) * rz, uc + Math.cos(a) * du, vc, 0.84, 0.5);
   }
-  addVert(cx, cy + ry, cz, uc, vc - dv, 1.0, 0.4);
+  addVert(cx, cy + ry, cz, uc, vc - dv, 1.0, 1);
   const topIdx = ring + 1;
   for (let i = 0; i < ring; i += 1) {
     const [cur, nxt] = [1 + i, 1 + ((i + 1) % ring)];

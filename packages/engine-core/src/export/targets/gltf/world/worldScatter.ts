@@ -438,7 +438,7 @@ export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial 
   extras: {
     ashfoxFlora: {
       windSway: true,
-      swayAmplitude: 0.12,
+      swayAmplitude: 0.1,
       swayFrequency: 1.15,
     },
     ashfoxSss: {
