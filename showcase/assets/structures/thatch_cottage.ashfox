@@ -19,7 +19,7 @@ structure thatch_cottage {
   preview interior { sheet = interior; }
 
   palette {
-    fieldstone = mix("minecraft:cobblestone" * 45%, "minecraft:stone" * 30%, "minecraft:tuff" * 25%);
+    fieldstone = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
     moss_stone = "minecraft:mossy_cobblestone";
     stone_brick = "minecraft:stone_bricks";
     daub = mix("minecraft:smooth_sandstone" * 60%, "minecraft:white_terracotta" * 40%);

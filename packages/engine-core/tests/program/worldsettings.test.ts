@@ -61,10 +61,9 @@ const calmPlanks = synthesizeProceduralStructureTile(
   'oak_planks',
   128,
   3,
-  0,
   DEFAULT_ASHFOX_SETTINGS.blocks,
 );
-const vividPlanks = synthesizeProceduralStructureTile('oak_planks', 128, 3, 0, {
+const vividPlanks = synthesizeProceduralStructureTile('oak_planks', 128, 3, {
   ...DEFAULT_ASHFOX_SETTINGS.blocks,
   normalStrength: 0.7,
 });

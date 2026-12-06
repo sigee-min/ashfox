@@ -18,10 +18,10 @@ import { hashTileCell, hex, texel, type StructureTileFn } from './structureBase'
  */
 const sampleShingles =
   (dark: LinearTriple, mid: LinearTriple, light: LinearTriple, baseSeed: number): StructureTileFn =>
-  (u, v, seed, variant) => {
+  (u, v, seed) => {
     const courses = 4;
     const cols = 3;
-    const sOff = (variant & 3) * 0.25 + (seed % 73) * 0.013;
+    const sOff = (seed % 73) * 0.013;
     const row = Math.floor(v * courses);
     const shiftedU = fract(u + (row % 2) * (0.5 / cols) + sOff);
     const col = Math.floor(shiftedU * cols);
@@ -36,7 +36,7 @@ const sampleShingles =
     const mask = courseGap * sideGap;
 
     const cleave = warpedFbm2(u + sOff, v, 8, 12, 0.06, 3, baseSeed + 19);
-    const rand = hashTileCell(col + variant * 7, row, seed + baseSeed);
+    const rand = hashTileCell(col, row, seed + baseSeed);
     let tone = mixRgb(dark, mid, smoothstep(0.15, 0.85, rand * 0.6 + cleave * 0.4));
     tone = mixRgb(tone, light, smoothstep(0.55, 0.92, cleave) * 0.45);
     // Crisp sunlit lip just above the bottom edge + underside drop shadow below
@@ -63,7 +63,7 @@ export const sampleSlateShingles = sampleShingles(
   6151,
 );
 
-export const sampleHaySide: StructureTileFn = (u, v, seed, variant) => {
+export const sampleHaySide: StructureTileFn = (u, v, seed) => {
   const isBand = (v >= 0.24 && v <= 0.34) || (v >= 0.68 && v <= 0.78);
   if (isBand) {
     const weave = periodicFbm2(u, v, 20, 8, 2, 6203);
@@ -74,13 +74,13 @@ export const sampleHaySide: StructureTileFn = (u, v, seed, variant) => {
   const lv = fract(v * 2 + (bundle % 2) * 0.5);
   const seam =
     smoothstep(0.04, 0.12, Math.min(lu, 1 - lu)) * smoothstep(0.03, 0.1, Math.min(lv, 1 - lv));
-  const straw = periodicFbm2(u + (variant & 1) * 0.25, v, 28, 6, 3, 6247 + (seed % 31));
+  const straw = periodicFbm2(u, v, 28, 6, 3, 6247 + (seed % 31));
   const rgb = mixRgb(hex('#9c7e22'), hex('#d6b647'), seam * (0.45 + straw * 0.55));
   return texel(rgb, 0.18 + seam * (0.42 + straw * 0.32), 0.94 - straw * 0.08);
 };
 
-export const sampleLeaves: StructureTileFn = (u, v, seed, variant) => {
-  const sOff = (variant & 3) * 0.25 + (seed % 43) * 0.017;
+export const sampleLeaves: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 43) * 0.017;
   const vor = periodicVoronoi2(u + sOff, v + sOff * 0.5, 5, 5, 0.85, 6301);
   const vein = periodicFbm2(u, v, 16, 16, 3, 6337);
   const dome = smoothstep(0.54, 0.08, vor.f1);
@@ -89,8 +89,8 @@ export const sampleLeaves: StructureTileFn = (u, v, seed, variant) => {
   return texel(tone, 0.2 + dome * 0.72, 0.86 - dome * 0.16, 0, alpha);
 };
 
-export const sampleDirt: StructureTileFn = (u, v, seed, variant) => {
-  const sOff = (variant & 3) * 0.25 + (seed % 37) * 0.019;
+export const sampleDirt: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 37) * 0.019;
   const clod = warpedFbm2(u + sOff, v, 7, 7, 0.09, 4, 6403);
   const grit = periodicVoronoi2(u + sOff, v, 10, 10, 0.9, 6449);
   const rgb = mixRgb(hex('#5f422c'), hex('#845d3f'), smoothstep(0.2, 0.85, clod));
@@ -98,8 +98,8 @@ export const sampleDirt: StructureTileFn = (u, v, seed, variant) => {
   return texel(rgb, h, 0.94 - clod * 0.08);
 };
 
-export const sampleGrassTop: StructureTileFn = (u, v, seed, variant) => {
-  const sOff = (variant & 3) * 0.25 + (seed % 41) * 0.017;
+export const sampleGrassTop: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 41) * 0.017;
   const blade = periodicFbm2(u + sOff, v, 18, 18, 3, 6509);
   const patch = warpedFbm2(u + sOff, v, 5, 5, 0.08, 3, 6547);
   const rgb = mixRgb(
@@ -110,8 +110,8 @@ export const sampleGrassTop: StructureTileFn = (u, v, seed, variant) => {
   return texel(rgb, 0.26 + blade * 0.52 + patch * 0.14, 0.9 - blade * 0.1);
 };
 
-export const sampleGrassSide: StructureTileFn = (u, v, seed, variant) => {
+export const sampleGrassSide: StructureTileFn = (u, v, seed) => {
   const edge = 0.24 + (periodicFbm2(u, 0.1, 8, 2, 2, 6581) - 0.5) * 0.12;
-  if (v <= edge) return sampleGrassTop(u, v, seed, variant);
-  return sampleDirt(u, v, seed, variant);
+  if (v <= edge) return sampleGrassTop(u, v, seed);
+  return sampleDirt(u, v, seed);
 };

@@ -167,7 +167,6 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
     tileId,
     DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
     effSeed,
-    0,
   );
   const bytes = surf.rgba;
   let [lr, lg, lb, w] = [0, 0, 0, 0];

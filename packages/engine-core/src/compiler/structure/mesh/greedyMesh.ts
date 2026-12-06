@@ -214,7 +214,7 @@ const emitMergedSliceQuads = (
       clearSpanMeta(meta, uLen, u, v, mw, mh);
       writeSliceBounds(dims.axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
       const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
-      writeUv(g.scratch.uvs, (u & 1) * 0.5, (v & 1) * 0.5, mw * 0.5, mh * 0.5);
+      writeUv(g.scratch.uvs, 0, 0, mw, mh);
       const batch = batchForTile(g, tileIdx);
       if (mw > 1 || mh > 1) g.repeatingKeys.add(g.tiles.repeatKeys[tileIdx]!);
       pushQuad(batch, dir, g.scratch.from, g.scratch.to, g.scratch.uvs, g.scratch.colors, flip);

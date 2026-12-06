@@ -116,6 +116,34 @@ interface VoronoiSample {
   readonly cellHash2: number;
 }
 
+const mirrorCoord = (i: number, n: number): readonly [number, number] => {
+  if (i === 0) return [0, 0];
+  if (i === n - 1) return [1, -1];
+  return [i, 1];
+};
+
+const voronoiOffset = (
+  ix: number,
+  iy: number,
+  cellsX: number,
+  cellsY: number,
+  jitter: number,
+  seed: number,
+  borderSafe: boolean,
+): readonly [number, number] => {
+  if (!borderSafe) {
+    return [
+      0.5 + (hash2i(ix, iy, seed) - 0.5) * jitter,
+      0.5 + (hash2i(ix, iy, seed + 79) - 0.5) * jitter,
+    ];
+  }
+  const [rx, sx] = mirrorCoord(ix, cellsX);
+  const [ry, sy] = mirrorCoord(iy, cellsY);
+  const dx = sx === 0 ? 0 : (hash2i(rx, ry, seed) - 0.5) * jitter * sx;
+  const dy = sy === 0 ? 0 : (hash2i(rx, ry, seed + 79) - 0.5) * jitter * sy;
+  return [0.5 + dx, 0.5 + dy];
+};
+
 /** Seamless toroidal Voronoi cellular field over `[0, 1)^2`. */
 export const periodicVoronoi2 = (
   u: number,
@@ -124,18 +152,18 @@ export const periodicVoronoi2 = (
   cellsY: number,
   jitter: number,
   seed: number,
+  borderSafe = false,
 ): VoronoiSample => {
-  const gx = fract(u) * cellsX;
-  const gy = fract(v) * cellsY;
+  const gx = fract(borderSafe ? u + 0.5 / cellsX : u) * cellsX;
+  const gy = fract(borderSafe ? v + 0.5 / cellsY : v) * cellsY;
   const cx = Math.floor(gx);
   const cy = Math.floor(gy);
   let [f1, f2, cellHash, cellHash2] = [9, 9, 0, 0];
   for (let oy = -1; oy <= 1; oy += 1) {
+    const iy = modInt(cy + oy, cellsY);
     for (let ox = -1; ox <= 1; ox += 1) {
       const ix = modInt(cx + ox, cellsX);
-      const iy = modInt(cy + oy, cellsY);
-      const jx = 0.5 + (hash2i(ix, iy, seed) - 0.5) * jitter;
-      const jy = 0.5 + (hash2i(ix, iy, seed + 79) - 0.5) * jitter;
+      const [jx, jy] = voronoiOffset(ix, iy, cellsX, cellsY, jitter, seed, borderSafe);
       const d = Math.hypot(cx + ox + jx - gx, cy + oy + jy - gy);
       if (d < f1) {
         [f2, f1] = [f1, d];
@@ -159,7 +187,42 @@ export const shearedFieldUv = (
 const sampleHeightWrap = (h: Float32Array, n: number, x: number, y: number): number =>
   h[modInt(y, n) * n + modInt(x, n)]!;
 
-/** Derives micro-cavity ambient occlusion `[0.45, 1]` from local heightfield concavity. */
+/** Computes one texel's cavity AO `[0.44, 1]` from immediate and wide heightfield concavity. */
+export const computePixelCavityAo = (
+  c: number,
+  avgNear: number,
+  avgWide: number,
+  strength = 1.0,
+): number => {
+  const dip = Math.max(0, avgNear - c) * 1.4 + Math.max(0, avgWide - c) * 0.9;
+  return clamp(1 - dip * 1.85 * strength, 0.44, 1);
+};
+
+/** Writes one OpenGL +Y tangent-space Sobel normal from a 3x3 height neighborhood. */
+export const writeSobelNormal = (
+  out: Float32Array,
+  idx: number,
+  hUL: number,
+  hU: number,
+  hUR: number,
+  hL: number,
+  hR: number,
+  hDL: number,
+  hD: number,
+  hDR: number,
+  scale: number,
+): void => {
+  const gx = (hUR + 2 * hR + hDR - hUL - 2 * hL - hDL) / 8;
+  const gyDown = (hDL + 2 * hD + hDR - hUL - 2 * hU - hUR) / 8;
+  const nx = -gx * scale;
+  const ny = gyDown * scale;
+  const len = Math.hypot(nx, ny, 1);
+  out[idx * 3] = nx / len;
+  out[idx * 3 + 1] = ny / len;
+  out[idx * 3 + 2] = 1 / len;
+};
+
+/** Derives micro-cavity ambient occlusion `[0.44, 1]` from local heightfield concavity. */
 const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0): Float32Array => {
   const ao = new Float32Array(n * n);
   const step = Math.max(1, Math.round(n / 64));
@@ -178,8 +241,7 @@ const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0):
           sampleHeightWrap(height, n, x - step, y + step) +
           sampleHeightWrap(height, n, x + step, y + step)) *
         0.25;
-      const dip = Math.max(0, avgNear - c) * 1.4 + Math.max(0, avgWide - c) * 0.9;
-      ao[y * n + x] = clamp(1 - dip * 1.85 * strength, 0.44, 1);
+      ao[y * n + x] = computePixelCavityAo(c, avgNear, avgWide, strength);
     }
   }
   return ao;

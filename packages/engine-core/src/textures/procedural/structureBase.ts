@@ -21,12 +21,7 @@ export interface StructureTexel {
   readonly alpha?: 0 | 255;
 }
 
-export type StructureTileFn = (
-  u: number,
-  v: number,
-  seed: number,
-  variant: number,
-) => StructureTexel;
+export type StructureTileFn = (u: number, v: number, seed: number) => StructureTexel;
 
 export const texel = (
   rgb: LinearTriple,
@@ -70,10 +65,9 @@ export const sampleMasonryCourse = (
   u: number,
   v: number,
   seed: number,
-  variant: number,
   p: MasonryParams,
 ): StructureTexel => {
-  const sOff = (variant & 3) * 0.25 + (seed % 97) * 0.013;
+  const sOff = (seed % 97) * 0.013;
   const warpU = (periodicFbm2(u + sOff, v, 8, 8, 2, p.baseSeed + 11) - 0.5) * 0.016;
   const warpV = (periodicFbm2(u, v + sOff, 8, 8, 2, p.baseSeed + 23) - 0.5) * 0.014;
   const wu = fract(u + warpU);
@@ -90,7 +84,7 @@ export const sampleMasonryCourse = (
   const bevel = smoothstep(p.mortarWidth, p.mortarWidth + 0.085, edge);
   const faceFlat = smoothstep(p.mortarWidth + 0.04, p.mortarWidth + 0.19, edge);
 
-  const cellRand = hashTileCell(col + variant * 5, row + (variant >> 1) * 3, seed + p.baseSeed);
+  const cellRand = hashTileCell(col, row, seed + p.baseSeed);
   const grain = warpedFbm2(u + sOff, v, 10, 10, 0.07, 3, p.baseSeed + 41);
   const pit = periodicVoronoi2(u, v, 14, 14, 0.85, p.baseSeed + 71);
   const pitDip = (1 - smoothstep(0.06, 0.22, pit.f1)) * (pit.cellHash > 0.62 ? 0.14 : 0);
@@ -114,45 +108,62 @@ export const sampleMasonryCourse = (
   return texel(rgb, h, r, p.metallic);
 };
 
-interface CobbleParams {
+interface CobbleKernelParams {
   readonly dark: LinearTriple;
   readonly mid: LinearTriple;
   readonly light: LinearTriple;
   readonly mortar: LinearTriple;
   readonly cells: number;
+  readonly jitter?: number;
   readonly moss?: boolean;
   readonly baseSeed: number;
 }
+
+/**
+ * Canonical toroidal border-safe Voronoi cobble kernel shared by structure cobblestone,
+ * mossy cobblestone, and world cobble roads.
+ */
+export const sampleCobbleKernel = (
+  u: number,
+  v: number,
+  seed: number,
+  p: CobbleKernelParams,
+): StructureTexel => {
+  const vor = periodicVoronoi2(
+    u,
+    v,
+    p.cells,
+    p.cells,
+    p.jitter ?? 0.78,
+    p.baseSeed + (seed | 0),
+    true,
+  );
+  const grain = warpedFbm2(u, v, 10, 10, 0.06, 3, p.baseSeed + 37);
+  const mask = smoothstep(0.05, 0.15, vor.edge);
+  const dome = Math.sqrt(clamp01(1 - Math.pow(vor.f1 / 0.58, 2)));
+  const stoneTone = vor.cellHash < 0.32 ? p.dark : vor.cellHash < 0.72 ? p.mid : p.light;
+  const stone = scaleRgb(mixRgb(stoneTone, p.light, grain * 0.28), 0.86 + dome * 0.18);
+  let rgb = mixRgb(p.mortar, stone, mask);
+  const h = 0.12 + mask * (0.28 + dome * 0.48 + grain * 0.08);
+  let r = 0.93 - mask * (0.12 + dome * 0.08) - grain * 0.04;
+
+  if (p.moss) {
+    const mossN = periodicFbm2(u + 0.17, v + 0.43, 6, 6, 3, p.baseSeed + 83);
+    const crevice = clamp01(1 - mask * (0.35 + 0.65 * dome));
+    const mossMask = smoothstep(0.5, 0.78, mossN * 0.55 + crevice * 0.65);
+    rgb = mixRgb(rgb, mixRgb(hex('#3d5e2b'), hex('#567b3c'), grain), mossMask * 0.84);
+    r = lerp(r, 0.94, mossMask);
+  }
+  return texel(rgb, h, r);
+};
 
 /** Shared Voronoi fieldstone cobble sampler with domed stones and lime mortar beds. */
 export const sampleCobbleField = (
   u: number,
   v: number,
   seed: number,
-  variant: number,
-  p: CobbleParams,
-): StructureTexel => {
-  const shift = (variant & 3) * 0.25 + (seed % 41) * 0.017;
-  const vor = periodicVoronoi2(u + shift, v + shift * 0.7, p.cells, p.cells, 0.78, p.baseSeed);
-  const grain = warpedFbm2(u + shift, v, 10, 10, 0.06, 3, p.baseSeed + 37);
-  const mask = smoothstep(0.05, 0.15, vor.edge);
-  const dome = Math.sqrt(clamp01(1 - Math.pow(vor.f1 / 0.58, 2)));
-  const stoneTone = vor.cellHash < 0.32 ? p.dark : vor.cellHash < 0.72 ? p.mid : p.light;
-  let stone = mixRgb(stoneTone, p.light, grain * 0.28);
-  stone = scaleRgb(stone, 0.86 + dome * 0.18);
-  let rgb = mixRgb(p.mortar, stone, mask);
-  let h = 0.12 + mask * (0.28 + dome * 0.48 + grain * 0.08);
-  let r = 0.93 - mask * (0.12 + dome * 0.08) - grain * 0.04;
-
-  if (p.moss) {
-    const mossN = periodicFbm2(u + 0.17, v + 0.43, 6, 6, 3, p.baseSeed + 83);
-    const mossMask = smoothstep(0.55, 0.8, mossN + (1 - mask) * 0.28);
-    rgb = mixRgb(rgb, mixRgb(hex('#3d5e2b'), hex('#567b3c'), grain), mossMask * 0.84);
-    h = lerp(h, clamp01(h + 0.06), mossMask);
-    r = lerp(r, 0.94, mossMask);
-  }
-  return texel(rgb, h, r);
-};
+  p: CobbleKernelParams,
+): StructureTexel => sampleCobbleKernel(u, v, seed, p);
 
 interface PlankParams {
   readonly dark: LinearTriple;
@@ -169,16 +180,15 @@ export const sampleWoodPlanks = (
   u: number,
   v: number,
   seed: number,
-  variant: number,
   p: PlankParams,
 ): StructureTexel => {
   const au = p.vertical ? v : u;
   const av = p.vertical ? u : v;
-  const sOff = (variant & 3) * 0.25 + (seed % 61) * 0.019;
+  const sOff = (seed % 61) * 0.019;
   const plankIdx = Math.floor(av * p.planks);
   const localV = fract(av * p.planks);
-  const jointShift = hashTileCell(plankIdx, variant, seed + p.baseSeed) * 0.75;
-  const localU = fract(au + jointShift + sOff);
+  const jointShift = 0.12 + hashTileCell(plankIdx, 0, seed + p.baseSeed) * 0.76;
+  const localU = fract(au + jointShift);
   const seamV = Math.min(localV, 1 - localV);
   const seamU = Math.min(localU, 1 - localU) / p.planks;
   const seam = smoothstep(0.028, 0.085, Math.min(seamV, seamU));
@@ -186,7 +196,7 @@ export const sampleWoodPlanks = (
   const warp = (periodicFbm2(au + sOff, av, 4, 12, 2, p.baseSeed + 17) - 0.5) * 0.18;
   const ring = Math.sin((localV * 3.2 + warp * 4.5) * Math.PI * 2) * 0.5 + 0.5;
   const fiber = periodicFbm2(au + sOff, av, 4, 28, 3, p.baseSeed + 43);
-  const plankTone = hashTileCell(plankIdx + 11, variant, seed + p.baseSeed + 5);
+  const plankTone = hashTileCell(plankIdx + 11, 0, seed + p.baseSeed + 5);
   const base = mixRgb(p.dark, p.mid, 0.35 + plankTone * 0.65);
   const grained = mixRgb(base, p.light, smoothstep(0.22, 0.88, ring * 0.58 + fiber * 0.42) * 0.48);
 

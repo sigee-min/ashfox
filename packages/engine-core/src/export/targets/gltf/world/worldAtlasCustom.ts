@@ -10,7 +10,6 @@ export type AtlasRgb = readonly [number, number, number];
 interface AtlasSlotSpec {
   readonly albedo: number;
   readonly tile: string;
-  readonly phase: readonly [number, number];
 }
 
 export interface TerrainPbrAtlas {
@@ -78,7 +77,7 @@ const isSlotInterior = (spec: TerrainAtlasSpec, sx: number, sy: number): boolean
   sx < spec.gutterPx + spec.tilePx &&
   sy < spec.gutterPx + spec.tilePx;
 
-// Writes one atlas slot (tile interior plus continuing half-tile gutter with optional phase/tint).
+// Writes one atlas slot (tile interior plus continuing half-tile gutter with optional tint).
 const writeTileSlot = (
   spec: TerrainAtlasSpec,
   slotIdx: number,
@@ -92,8 +91,6 @@ const writeTileSlot = (
   const n = surfaces.get(tile)!.size;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
-  const pxOff = Math.round(entry.phase[0] * spec.tilePx);
-  const pyOff = Math.round(entry.phase[1] * spec.tilePx);
   const tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array] = [
     buildTintByteLut(tint[0]),
     buildTintByteLut(tint[1]),
@@ -103,10 +100,10 @@ const writeTileSlot = (
   let sum1 = 0;
   let sum2 = 0;
   for (let sy = 0; sy < spec.slotPx; sy += 1) {
-    const py = Math.floor(((sy - spec.gutterPx + pyOff) * n) / spec.tilePx);
+    const py = Math.floor(((sy - spec.gutterPx) * n) / spec.tilePx);
     const rowDst = ((ty + sy) * spec.width + tx) * 4;
     for (let sx = 0; sx < spec.slotPx; sx += 1) {
-      const px = Math.floor(((sx - spec.gutterPx + pxOff) * n) / spec.tilePx);
+      const px = Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx);
       const [t, lx, ly] = resolveTileTexel(tile, px, py, n);
       const surface = surfaces.get(t)!;
       const p = ly * surface.size + lx;

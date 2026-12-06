@@ -76,49 +76,21 @@ const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
   ...TERRAIN_ALBEDO_VARIANTS.map((v) => v.slot),
 ];
 
-// Broad ground tiles carry three hashed variants (base 70%, accents 20/10%).
-const VARIANT_TILES: ReadonlySet<TerrainAtlasTile> = new Set<TerrainAtlasTile>([
-  'grass_top',
-  'dirt',
-  'beach_sand',
-  'snow_top',
-  'alpine_rock',
-  'moss',
-]);
-const VARIANT_PHASES: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0.5, 0.5],
-  [0.25, 0.75],
-];
-
 interface AtlasSlotEntry {
   readonly albedo: number;
   readonly tile: TerrainAtlasTile | PropSurfaceRole;
-  readonly phase: readonly [number, number];
 }
 
 const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
   TERRAIN_ALBEDO_VARIANTS.find((v) => v.slot === slot)?.tile ?? (slot as TerrainAtlasTile);
 
-const ATLAS_SLOTS: readonly AtlasSlotEntry[] = (() => {
-  const slots: AtlasSlotEntry[] = TERRAIN_ALBEDO_SLOTS.map((s, albedo) => ({
-    albedo,
-    tile: albedoTile(s),
-    phase: VARIANT_PHASES[0]!,
-  }));
-  TERRAIN_ALBEDO_SLOTS.forEach((s, albedo) => {
-    if (!VARIANT_TILES.has(albedoTile(s))) return;
-    for (const phase of VARIANT_PHASES.slice(1)) slots.push({ albedo, tile: albedoTile(s), phase });
-  });
-  PROP_SURFACE_ROLES.forEach((role, idx) => {
-    slots.push({
-      albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
-      tile: role,
-      phase: VARIANT_PHASES[0]!,
-    });
-  });
-  return slots;
-})();
+const ATLAS_SLOTS: readonly AtlasSlotEntry[] = [
+  ...TERRAIN_ALBEDO_SLOTS.map((s, albedo) => ({ albedo, tile: albedoTile(s) })),
+  ...PROP_SURFACE_ROLES.map((role, idx) => ({
+    albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
+    tile: role,
+  })),
+];
 
 const PROP_SLOT_START = ATLAS_SLOTS.length - PROP_SURFACE_ROLES.length;
 const PROP_ROLE_SLOT = new Map<PropSurfaceRole, number>(

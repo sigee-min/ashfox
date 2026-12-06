@@ -337,11 +337,8 @@ const writeGridCellUv = (
     return;
   }
   const vs = run.axis === 2 && cfg.axis === 1;
-  const [ru, rv] = [
-    vs ? pu * 0.5 : (run.uCoord & 1) * 0.5,
-    vs ? (run.uCoord & 1) * 0.5 : rawPv * 0.5,
-  ];
-  writeQuadUv(uvs, ru, rv, vs ? mw * 0.125 : run.len * 0.5, vs ? run.len * 0.5 : mh * 0.125);
+  const [ru, rv] = [vs ? pu : 0, vs ? 0 : rawPv];
+  writeQuadUv(uvs, ru, rv, vs ? mw * 0.25 : run.len, vs ? run.len : mh * 0.25);
 };
 
 interface AxisEmitJob {

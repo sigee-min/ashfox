@@ -137,7 +137,7 @@ for (const tileId of [
   'plaster_cream',
 ] as const) {
   assert.ok(STRUCTURE_TILE_IDS.has(tileId));
-  const surf = synthesizeProceduralStructureTile(tileId, 128, 7, 0);
+  const surf = synthesizeProceduralStructureTile(tileId, 128, 7);
   assert.equal(surf.size, 128);
   assert.equal(surf.rgba.length, 128 * 128 * 4);
   assert.equal(surf.ao.length, 128 * 128);
@@ -159,12 +159,12 @@ for (const tileId of [
 for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terracotta'] as const) {
   const fn = STRUCTURE_TILE_SPECS[tileId]!.sample;
   for (const t of [0.1, 0.37, 0.63, 0.9]) {
-    const u0 = fn(0, t, 7, 0);
-    const u1 = fn(1, t, 7, 0);
+    const u0 = fn(0, t, 7);
+    const u1 = fn(1, t, 7);
     assert.ok(Math.abs(u0.height - u1.height) < 1e-6, `${tileId} u-boundary height mismatch`);
     assert.ok(Math.abs(u0.rgb[0] - u1.rgb[0]) < 1e-6, `${tileId} u-boundary rgb mismatch`);
-    const v0 = fn(t, 0, 7, 0);
-    const v1 = fn(t, 1, 7, 0);
+    const v0 = fn(t, 0, 7);
+    const v1 = fn(t, 1, 7);
     assert.ok(Math.abs(v0.height - v1.height) < 1e-6, `${tileId} v-boundary height mismatch`);
     assert.ok(Math.abs(v0.rgb[0] - v1.rgb[0]) < 1e-6, `${tileId} v-boundary rgb mismatch`);
   }

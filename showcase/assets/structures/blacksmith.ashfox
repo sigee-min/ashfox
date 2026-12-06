@@ -24,7 +24,7 @@ structure blacksmith {
   preview interior { sheet = interior; }
 
   palette {
-    cobble = mix("minecraft:cobblestone" * 65%, "minecraft:mossy_cobblestone" * 20%, "minecraft:andesite" * 15%);
+    cobble = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
     moss_cobble = "minecraft:mossy_cobblestone";
     stone_brick = mix("minecraft:stone_bricks" * 75%, "minecraft:cracked_stone_bricks" * 25%);
     deepslate = "minecraft:deepslate_bricks";
