@@ -8,7 +8,7 @@ import {
   emitRuns,
   layerHasMaskMatch,
 } from '../mesh/greedyMask';
-import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
+import { computeFaceShade, FACE_CORNER_TABLE, SHARED_FACE_SHADE } from '../mesh/lighting';
 import { writeSpecBoxUv } from '../mesh/faceTexture';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import {
@@ -66,6 +66,101 @@ export const trimAir = (t: TrimCtx, x: number, y: number, z: number): boolean =>
 export const trimVox = (t: TrimCtx, x: number, y: number, z: number): number =>
   voxelAt(t.ctx.grid, x, y, z);
 
+const SUB_BOX_SCRATCH: {
+  from: [number, number, number];
+  to: [number, number, number];
+} = { from: [0, 0, 0], to: [0, 0, 0] };
+const SUB_FROM: [number, number, number] = [0, 0, 0];
+const SUB_TO: [number, number, number] = [0, 0, 0];
+const SUB_COLORS: number[] = new Array<number>(12).fill(1);
+
+const bilerpCornerColor = (src: readonly number[], u: number, v: number, ch: number): number =>
+  (src[ch]! * (1 - u) + src[3 + ch]! * u) * (1 - v) +
+  (src[9 + ch]! * (1 - u) + src[6 + ch]! * u) * v;
+
+const writeSubQuadColors = (
+  src: readonly number[],
+  dir: (typeof DIRS6)[number],
+  a: 0 | 2,
+  b: 1 | 2,
+  fa0: number,
+  fa1: number,
+  fb0: number,
+  fb1: number,
+): void => {
+  const tbl = FACE_CORNER_TABLE[dir];
+  const flipA = tbl[a]! === 1;
+  const flipB = tbl[b]! === 1;
+  for (let c = 0; c < 4; c += 1) {
+    const pa = tbl[c * 3 + a] ? fa1 : fa0;
+    const pb = tbl[c * 3 + b] ? fb1 : fb0;
+    const u = flipA ? 1 - pa : pa;
+    const v = flipB ? 1 - pb : pb;
+    const base = c * 3;
+    SUB_COLORS[base] = bilerpCornerColor(src, u, v, 0);
+    SUB_COLORS[base + 1] = bilerpCornerColor(src, u, v, 1);
+    SUB_COLORS[base + 2] = bilerpCornerColor(src, u, v, 2);
+  }
+};
+
+const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number, number])[] => {
+  if (max16 - min16 <= 16 + 1e-6) return [[min16, max16]];
+  const out: [number, number][] = [];
+  let cur = min16;
+  while (cur < max16 - 1e-6) {
+    const next = Math.min(max16, (Math.floor((cur + 1e-6) / 16) + 1) * 16);
+    if (next - cur > 1e-6) out.push([cur, next]);
+    cur = next;
+  }
+  return out;
+};
+
+const faceAxes = (dir: (typeof DIRS6)[number]): readonly [0 | 2, 1 | 2] => [
+  dir === 'east' || dir === 'west' ? 2 : 0,
+  dir === 'up' || dir === 'down' ? 2 : 1,
+];
+
+const emitSubdividedTrimFace = (
+  batch: ReturnType<MeshCtx['batches']['get']>,
+  dir: (typeof DIRS6)[number],
+  pos: V3,
+  spec: LocalBoxSpec,
+  hw: number,
+  hd: number,
+  uvs: number[],
+  colors: readonly number[],
+  flip: boolean,
+): number => {
+  const [a, b] = faceAxes(dir);
+  const [minA, spanA] = [spec.from[a], spec.to[a] - spec.from[a]];
+  const [minB, spanB] = [spec.from[b], spec.to[b] - spec.from[b]];
+  const uSegs = splitTrimAxis(minA, spec.to[a]);
+  const vSegs = splitTrimAxis(minB, spec.to[b]);
+  SUB_BOX_SCRATCH.from[0] = spec.from[0];
+  SUB_BOX_SCRATCH.from[1] = spec.from[1];
+  SUB_BOX_SCRATCH.from[2] = spec.from[2];
+  SUB_BOX_SCRATCH.to[0] = spec.to[0];
+  SUB_BOX_SCRATCH.to[1] = spec.to[1];
+  SUB_BOX_SCRATCH.to[2] = spec.to[2];
+  let count = 0;
+  for (const [a0, a1] of uSegs) {
+    SUB_BOX_SCRATCH.from[a] = a0;
+    SUB_BOX_SCRATCH.to[a] = a1;
+    const [fa0, fa1] = spanA > 1e-6 ? [(a0 - minA) / spanA, (a1 - minA) / spanA] : [0, 1];
+    for (const [b0, b1] of vSegs) {
+      SUB_BOX_SCRATCH.from[b] = b0;
+      SUB_BOX_SCRATCH.to[b] = b1;
+      const [fb0, fb1] = spanB > 1e-6 ? [(b0 - minB) / spanB, (b1 - minB) / spanB] : [0, 1];
+      writeSpecBoxBounds(SUB_FROM, SUB_TO, pos, SUB_BOX_SCRATCH, hw, hd);
+      writeSpecBoxUv(dir, SUB_BOX_SCRATCH, uvs);
+      writeSubQuadColors(colors, dir, a, b, fa0, fa1, fb0, fb1);
+      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip);
+      count += 1;
+    }
+  }
+  return count;
+};
+
 export const emitTrimBox = (
   t: TrimCtx,
   pos: V3,
@@ -76,7 +171,8 @@ export const emitTrimBox = (
   const { ctx, scratch, profile } = t;
   if (pos[1] < 0 || pos[1] >= ctx.maxY) return 0;
   const [w, _h, d] = ctx.grid.size;
-  writeSpecBoxBounds(scratch.from, scratch.to, pos, spec, w / 2, d / 2);
+  const [hw, hd] = [w / 2, d / 2];
+  writeSpecBoxBounds(scratch.from, scratch.to, pos, spec, hw, hd);
   const layer = spec.layer ?? 'opaque';
   const batch = ctx.batches.get(layer, spec.tileOverride ?? profile.primaryTile);
   const { grid, descriptors, lighting, maxY } = ctx;
@@ -98,6 +194,21 @@ export const emitTrimBox = (
       scratch.colors,
       SHARED_FACE_SHADE,
     );
+    const [a, b] = faceAxes(dir);
+    if (spec.to[a] - spec.from[a] > 16 + 1e-6 || spec.to[b] - spec.from[b] > 16 + 1e-6) {
+      count += emitSubdividedTrimFace(
+        batch,
+        dir,
+        pos,
+        spec,
+        hw,
+        hd,
+        scratch.uvs,
+        shade.colors,
+        shade.flip,
+      );
+      continue;
+    }
     writeSpecBoxUv(dir, spec, scratch.uvs);
     pushQuad(batch, dir, scratch.from, scratch.to, scratch.uvs, shade.colors, shade.flip);
     count += 1;

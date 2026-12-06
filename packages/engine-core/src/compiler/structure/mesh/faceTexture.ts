@@ -122,20 +122,27 @@ export const faceUvOrigin = (
   b1: number,
 ): readonly [number, number] => [FLIP_U[dir] ? 1 - a1 : a0, dir === 'up' ? b0 : 1 - b1];
 
+const tileShift = (v0: number, v1: number): number => {
+  const k = Math.floor(v0 + 1e-6);
+  return v1 - k <= 1 + 1e-6 ? k : 0;
+};
+
 /** Writes local [0..1] UVs for non-repeating sub-voxel and trim boxes. */
 export const writeSpecBoxUv = (dir: CubeFaceDirection, spec: LocalBoxSpec, uvs: number[]): void => {
   const ew = dir === 'east' || dir === 'west';
   const ud = dir === 'up' || dir === 'down';
   const a = ew ? 2 : 0;
   const b = ud ? 2 : 1;
-  const [a0, a1, b0, b1] = [spec.from[a] / 16, spec.to[a] / 16, spec.from[b] / 16, spec.to[b] / 16];
+  const [ra0, ra1, rb0, rb1] = [
+    spec.from[a] / 16,
+    spec.to[a] / 16,
+    spec.from[b] / 16,
+    spec.to[b] / 16,
+  ];
+  const [ka, kb] = [tileShift(ra0, ra1), tileShift(rb0, rb1)];
+  const [a0, a1] = ka !== 0 ? [Math.max(0, ra0 - ka), Math.min(1, ra1 - ka)] : [ra0, ra1];
+  const [b0, b1] = kb !== 0 ? [Math.max(0, rb0 - kb), Math.min(1, rb1 - kb)] : [rb0, rb1];
   const [pu, pv] = faceUvOrigin(dir, a0, a1, b0, b1);
-  const [du, dv] = [a1 - a0, b1 - b0];
-  writeQuadUv(
-    uvs,
-    pu >= 0 && pu + du <= 1 ? pu : 0,
-    pv >= 0 && pv + dv <= 1 ? pv : 0,
-    Math.min(1, Math.max(0, du)),
-    Math.min(1, Math.max(0, dv)),
-  );
+  const [du, dv] = [Math.min(1, Math.max(0, a1 - a0)), Math.min(1, Math.max(0, b1 - b0))];
+  writeQuadUv(uvs, pu >= 0 && pu + du <= 1 ? pu : 0, pv >= 0 && pv + dv <= 1 ? pv : 0, du, dv);
 };
