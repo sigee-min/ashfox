@@ -1,4 +1,5 @@
 'use strict';
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
@@ -17,9 +18,7 @@ const ensureCliBuilt = (root = repoRoot) => {
   return target;
 };
 
-/**
- * Single consolidated showcase workspace the landing catalog compiles.
- */
+/** Single consolidated showcase workspace the landing catalog compiles. */
 const listShowcaseWorkspaces = () => ['showcase/.ashfoxworkspace'];
 
 const buildWorkspace = (temp, rel) =>
@@ -36,6 +35,22 @@ const buildWorkspace = (temp, rel) =>
       },
     );
   });
+
+const resolveExportSourcePath = (wsDirRel, ws, exp, temp) => {
+  const pkg = (ws.packages || []).find((item) => item.name === exp.entry.packageName);
+  if (!pkg) throw new Error(`Missing package ${exp.entry.packageName} for export ${exp.name}`);
+  const entries = pkg.manifest?.entries || [];
+  const direct = entries.find((item) => item.name === exp.entry.entryName);
+  if (direct) return path.posix.join(wsDirRel, pkg.root, direct.path);
+  for (const item of entries) {
+    const relPath = path.posix.join(wsDirRel, pkg.root, item.path);
+    const src = fs.readFileSync(path.join(temp, relPath), 'utf8');
+    for (const match of src.matchAll(/\bvariant\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/gu)) {
+      if (`${item.name}_${match[1]}` === exp.entry.entryName) return relPath;
+    }
+  }
+  throw new Error(`Unable to resolve sourcePath for export ${exp.name}`);
+};
 
 const runWithConcurrency = async (items, limit, worker) => {
   const outcomes = new Array(items.length);
@@ -56,12 +71,11 @@ const runWithConcurrency = async (items, limit, worker) => {
 };
 
 /**
- * Builds every workspace copied under `temp` with bounded concurrency (showcase first) and
- * merges export id -> output directory in workspace order; ids must be unique.
+ * Builds every workspace copied under `temp` and merges export id -> compiled directory,
+ * bundle catalog metadata, and resolved sourcePath; ids must be unique.
  */
 const collectExportDirectories = async (workspaces, temp) => {
   ensureCliBuilt();
-  // Run workspaces sequentially so each build's internal worker pool gets full CPU without thrashing.
   const settled = await runWithConcurrency(workspaces, 1, (rel) => buildWorkspace(temp, rel));
   const failure = settled.find((outcome) => outcome.status === 'rejected');
   if (failure) throw failure.reason;
@@ -69,11 +83,31 @@ const collectExportDirectories = async (workspaces, temp) => {
   const byId = new Map();
   const owner = new Map();
   workspaces.forEach((rel, index) => {
-    for (const exp of results[index].exports) {
+    const res = results[index];
+    const ws = JSON.parse(fs.readFileSync(path.join(temp, rel), 'utf8'));
+    const wsDirRel = path.posix.dirname(rel);
+    const wsExportsById = new Map((ws.exports || []).map((item) => [item.name, item]));
+    const catalog = JSON.parse(fs.readFileSync(res.catalogPath, 'utf8'));
+    const catalogById = new Map((catalog.assets || []).map((item) => [item.id, item]));
+    for (const exp of res.exports) {
       if (byId.has(exp.id)) {
         throw new Error(`Export ${exp.id} is declared by both ${owner.get(exp.id)} and ${rel}`);
       }
-      byId.set(exp.id, exp.directory);
+      const catalogAsset = catalogById.get(exp.id);
+      if (!catalogAsset) {
+        throw new Error(`Missing catalog entry for export ${exp.id}`);
+      }
+      if (catalogAsset.kind === 'pack') continue;
+      const wsExp = wsExportsById.get(exp.id);
+      if (!wsExp) {
+        throw new Error(`Missing workspace declaration for export ${exp.id}`);
+      }
+      byId.set(exp.id, {
+        directory: exp.directory,
+        kind: catalogAsset.kind,
+        metadata: catalogAsset.metadata,
+        sourcePath: resolveExportSourcePath(wsDirRel, ws, wsExp, temp),
+      });
       owner.set(exp.id, rel);
     }
   });

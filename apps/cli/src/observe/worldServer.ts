@@ -1,4 +1,3 @@
-import * as http from 'node:http';
 import * as path from 'node:path';
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import {
@@ -13,19 +12,14 @@ import {
   type DirectoryFile,
   type WorldProduct,
 } from '@ashfox/engine-core';
+import { mimeTypeForPath } from '@ashfox/internal-contracts';
+import { startLoopbackServer } from '../shared/loopback';
 
 interface WorldAssetServer {
   readonly manifestUrl: string;
   readonly structures: Readonly<Record<string, string>>;
   readonly close: () => Promise<void>;
 }
-
-const contentTypeFor = (relPath: string): string => {
-  if (relPath.endsWith('.glb')) return 'model/gltf-binary';
-  if (relPath.endsWith('.json')) return 'application/json; charset=utf-8';
-  if (relPath.endsWith('.png')) return 'image/png';
-  return 'application/octet-stream';
-};
 
 const collectStructureEntries = (
   world: WorldProduct,
@@ -150,38 +144,31 @@ export const startWorldAssetServer = async (
   const structureGlbs = compileWorldSettlementGlbs(world, sourcePath, sourceFiles);
   for (const [id, bytes] of structureGlbs) files.set(`structures/${id}.glb`, bytes);
 
-  const server = http.createServer((req, res) => {
-    const rawPath = (req.url ?? '/').split('?')[0]!.replace(/^\/+/, '');
-    const bytes = files.get(rawPath);
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Connection', 'close');
-    if (!bytes) {
-      res.writeHead(404);
-      res.end();
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': contentTypeFor(rawPath) });
-    res.end(bytes);
+  const handle = await startLoopbackServer({
+    corsMode: 'opaque',
+    onRequest: (_req, res, url, cors) => {
+      const rawPath = url.pathname.replace(/^\/+/, '');
+      const bytes = files.get(rawPath);
+      if (!bytes) {
+        res.writeHead(404, { ...cors, Connection: 'close' });
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        ...cors,
+        Connection: 'close',
+        'Content-Type': mimeTypeForPath(rawPath),
+      });
+      res.end(bytes);
+    },
   });
-
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') {
-    server.close();
-    throw new Error('Failed to bind ephemeral world capture server');
-  }
-  const baseUrl = `http://127.0.0.1:${address.port}`;
   const structures: Record<string, string> = {};
   for (const id of structureGlbs.keys()) {
-    structures[id] = `${baseUrl}/structures/${id}.glb`;
+    structures[id] = `${handle.baseUrl}/structures/${id}.glb`;
   }
   return {
-    manifestUrl: `${baseUrl}/${bundle.manifestPath}`,
+    manifestUrl: `${handle.baseUrl}/${bundle.manifestPath}`,
     structures,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
+    close: handle.close,
   };
 };

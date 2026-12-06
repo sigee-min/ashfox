@@ -4,37 +4,14 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
+const { MIME_BY_EXT } = require('@ashfox/internal-contracts');
+const { chromeLaunchArgs, findChromeExecutable } = require('../../shared/chrome');
+const { serveStaticFile } = require('../../shared/staticServer');
+const { catalogFileStem } = require('./compile');
 
 const THUMB_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
-const MIME_BY_EXT = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.glb': 'model/gltf-binary',
-  '.json': 'application/json; charset=utf-8',
-  '.png': 'image/png',
-  '.bin': 'application/octet-stream',
-};
-
-const findChromeExecutable = () => {
-  const candidates = [
-    process.env.ASHFOX_CHROME_PATH,
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].filter(Boolean);
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  for (const cmd of ['google-chrome', 'chromium', 'chromium-browser']) {
-    try {
-      const resolved = execFileSync('which', [cmd], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      if (resolved && fs.existsSync(resolved)) return resolved;
-    } catch {
-      // Binary not installed in PATH.
-    }
-  }
-  return null;
-};
 
 const bundleThumbRuntime = (root) =>
   buildSync({
@@ -65,9 +42,9 @@ const buildRenderHtml = (items, shardIndex) => `<!doctype html>
     for (const item of items) {
       const dataUrl = await ctrl.render(item, { asDataUrl: true });
       if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,')) {
-        throw new Error('WebGL thumbnail render failed for ' + item.slug);
+        throw new Error('WebGL thumbnail render failed for ' + item.id);
       }
-      await fetch('/save/' + item.slug, { method: 'POST', body: dataUrl });
+      await fetch('/save/' + item.id, { method: 'POST', body: dataUrl });
     }
     await fetch('/done/${shardIndex}', { method: 'POST' });
   } catch (err) {
@@ -85,8 +62,8 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
-const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDone, onError }) => {
-  const server = http.createServer(async (req, res) => {
+const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDone, onError }) =>
+  http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const urlPath = url.pathname;
@@ -102,10 +79,13 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDon
         return;
       }
       if (urlPath.startsWith('/save/') && req.method === 'POST') {
-        const slug = path.basename(urlPath.slice('/save/'.length));
+        const id = path.basename(urlPath.slice('/save/'.length));
         const dataUrl = await readBody(req);
         const base64 = dataUrl.replace(/^data:image\/png;base64,/u, '');
-        fs.writeFileSync(path.join(thumbDir, `${slug}.png`), Buffer.from(base64, 'base64'));
+        fs.writeFileSync(
+          path.join(thumbDir, `${catalogFileStem(id)}.png`),
+          Buffer.from(base64, 'base64'),
+        );
         res.writeHead(200).end('ok');
         return;
       }
@@ -122,15 +102,11 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDon
         return;
       }
       if (urlPath.startsWith('/media/catalog/')) {
-        const rel = urlPath.slice('/media/catalog/'.length);
-        const filePath = path.resolve(outDir, rel);
-        if (!filePath.startsWith(outDir + path.sep) || !fs.existsSync(filePath)) {
-          res.writeHead(404).end();
-          return;
-        }
-        const ext = path.extname(filePath);
-        res.writeHead(200, { 'Content-Type': MIME_BY_EXT[ext] || 'application/octet-stream' });
-        res.end(fs.readFileSync(filePath));
+        serveStaticFile(req, res, {
+          rootDir: outDir,
+          pathname: urlPath.slice('/media/catalog'.length),
+          traversalStatus: 404,
+        });
         return;
       }
       res.writeHead(404).end();
@@ -138,24 +114,19 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDon
       res.writeHead(500).end(String(err));
     }
   });
-  return server;
-};
 
 const resolveThumbSrc = (entry) => {
   if (typeof entry.outputHref === 'string' && entry.outputHref.length > 0) {
     return entry.outputHref.split('?')[0];
   }
-  if (typeof entry.outputFile === 'string' && entry.outputFile.length > 0) {
-    return `/media/catalog/${entry.outputFile}`;
-  }
-  throw new Error(`Missing outputHref/outputFile for thumbnail entry ${entry.id || entry.slug}`);
+  throw new Error(`Missing outputHref for thumbnail entry ${entry.id}`);
 };
 
 const buildThumbItems = (catalog) =>
   catalog
     .filter((entry) => THUMB_DOMAINS.has(entry.domain))
     .map((entry) => ({
-      slug: entry.slug,
+      id: entry.id,
       domain: entry.domain,
       src: resolveThumbSrc(entry),
       ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
@@ -210,25 +181,17 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
-    const glArgs =
-      process.platform === 'linux'
-        ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--ignore-gpu-blocklist']
-        : [];
     for (let i = 0; i < workerCount; i += 1) {
       const workerProfile = path.join(profileRoot, `w-${i}`);
       fs.mkdirSync(workerProfile, { recursive: true });
       const child = spawn(
         chromePath,
-        [
-          '--headless=new',
-          '--no-first-run',
-          '--no-default-browser-check',
-          '--disable-dev-shm-usage',
-          ...glArgs,
-          `--user-data-dir=${workerProfile}`,
-          '--window-size=480,360',
-          `http://127.0.0.1:${port}/render?shard=${i}`,
-        ],
+        chromeLaunchArgs({
+          profile: workerProfile,
+          width: 480,
+          height: 360,
+          url: `http://127.0.0.1:${port}/render?shard=${i}`,
+        }),
         { stdio: 'ignore' },
       );
       child.on('error', rejectDone);
@@ -243,7 +206,9 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
     } finally {
       clearTimeout(timeout);
     }
-    console.log(`ashfox build thumbs: rendered ${items.length} PNGs (${workerCount} workers) -> ${thumbDir}`);
+    console.log(
+      `ashfox build thumbs: rendered ${items.length} PNGs (${workerCount} workers) -> ${thumbDir}`,
+    );
     return { rendered: items.length, skipped: false };
   } catch (err) {
     console.warn(

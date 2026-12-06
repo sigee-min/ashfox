@@ -69,7 +69,7 @@ const REQUIRED_KO_MARKUP = [
 const VISUAL_MEDIA_PATTERNS = [
   /data-stage-model="\/media\/catalog\/goblin-wolf-rider\.glb\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/tavern\.glb\?v=[a-f0-9]{12}"/,
-  /data-stage-model="\/media\/catalog\/worlds\/thornhold_basin\/window\.world\.json\?v=[a-f0-9]{12}"/,
+  /data-stage-model="\/media\/catalog\/worlds\/thornhold-basin\/window\.world\.json\?v=[a-f0-9]{12}"/,
   /data-stage-model="\/media\/catalog\/flame-cleave\.glb\?v=[a-f0-9]{12}"/,
   /src="\/media\/catalog\/heater-shield\.png\?v=[a-f0-9]{12}"/,
   /data-stage-audio="\/media\/catalog\/day-theme\.wav\?v=[a-f0-9]{12}"/,

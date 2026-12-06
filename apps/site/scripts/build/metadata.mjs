@@ -1,3 +1,4 @@
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -9,17 +10,9 @@ export const writeRoute = async (outputRoot, route, html) => {
   await writeFile(destination, html);
 };
 
-const escapeXml = (value) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
-
 const sitemap = (routes, siteOrigin) => `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${routes.map((route) => `  <url><loc>${escapeXml(new URL(route, siteOrigin).toString())}</loc></url>`).join('\n')}
+${routes.map((route) => `  <url><loc>${escapeHtml(new URL(route, siteOrigin).toString())}</loc></url>`).join('\n')}
 </urlset>
 `;
 
@@ -64,10 +57,6 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
   Cache-Control: public, max-age=0, must-revalidate
 
 /downloads/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-/showcase/*.glb
-  Content-Type: model/gltf-binary
   Cache-Control: public, max-age=0, must-revalidate
 
 /skills/ashfox/*

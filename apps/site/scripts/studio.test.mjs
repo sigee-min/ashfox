@@ -20,8 +20,10 @@ const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js'
 const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
 const { ASHFOX_LANGUAGE_KEYWORDS, ASHFOX_UNIT_SUFFIXES } = require('@ashfox/internal-contracts');
-const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
+const builtCatalog = JSON.parse(
+  readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
+);
 
 // R7-19: a superseded mount never disposes the controller a newer mount reuses.
 {
@@ -70,7 +72,7 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   }
   const missing = path.join(repoRoot, '.ashfox-missing-studio-source/asset.ashfox');
   const domains = new Set();
-  for (const entry of ASSET_CATALOG) {
+  for (const entry of builtCatalog) {
     if (domains.has(entry.domain)) continue;
     domains.add(entry.domain);
     for (const line of buildCliSnippet(entry).split('\n')) {
@@ -104,7 +106,7 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
     assert.ok(godotSdk.includes(name), `Godot SDK exposes ${name}`);
   }
   const copy = {};
-  for (const entry of ASSET_CATALOG) {
+  for (const entry of builtCatalog) {
     const snippets = Object.fromEntries(
       buildUseSnippets(entry, 'en', copy).map((s) => [s.id, s.code]),
     );
@@ -140,8 +142,7 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   assert.deepEqual(variantPeaks(entry, 'base'), [0.1, 0.2]);
   assert.deepEqual(variantPeaks(entry, 'alternate'), [0.9, 0.8]);
   assert.deepEqual(variantPeaks({ peaks: [0.1] }, 'alternate'), []);
-  const built = JSON.parse(readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'));
-  const alternates = built.filter((record) => record.alternateHref);
+  const alternates = builtCatalog.filter((record) => record.alternateHref);
   assert.ok(alternates.length > 0, 'catalog has alternate sound variants');
   for (const record of alternates) {
     assert.equal(record.alternatePeaks?.length, record.peaks.length, record.id);
@@ -212,16 +213,15 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
 
 // R7-26: buildThumbItems resolves outputHref from built catalog records without undefined paths.
 {
-  const built = JSON.parse(readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'));
-  const items = buildThumbItems(built);
+  const items = buildThumbItems(builtCatalog);
   assert.ok(items.length >= 106, `expected at least 106 3D thumb items, got ${items.length}`);
   for (const item of items) {
-    assert.ok(item.src.startsWith('/media/catalog/'), `${item.slug} src prefix: ${item.src}`);
-    assert.ok(!item.src.includes('undefined'), `${item.slug} src must not include undefined`);
+    assert.ok(item.src.startsWith('/media/catalog/'), `${item.id} src prefix: ${item.src}`);
+    assert.ok(!item.src.includes('undefined'), `${item.id} src must not include undefined`);
     const rel = item.src.slice('/media/catalog/'.length);
     assert.ok(
       existsSync(path.join(repoRoot, 'dist/landing', rel)),
-      `${item.slug} thumb source missing in dist/landing: ${rel}`,
+      `${item.id} thumb source missing in dist/landing: ${rel}`,
     );
   }
 }

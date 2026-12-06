@@ -1,21 +1,14 @@
 'use strict';
 
 const mapSpriteEntry =
-  (domain, baseTags) =>
-  ([id, genre, category, spriteProfile, featured, en, ko, enSum, koSum, tags]) => ({
+  (baseTags) =>
+  ([id, genre, category, featured, en, ko, enSum, koSum, tags]) => ({
     id,
-    slug: id.replaceAll('_', '-'),
-    exportId: id,
-    domain,
     genre,
     category,
-    spriteProfile,
     featured,
     name: { en, ko },
     summary: { en: enSum, ko: koSum },
-    sourcePath: `showcase/assets/sprites/${id}.ashfox`,
-    outputFile: `${id.replaceAll('_', '-')}.png`,
-    motions: [],
     tags: [...baseTags, ...tags],
   });
 
@@ -24,7 +17,6 @@ const SPRITE_ENTRIES = [
     'iron_sword',
     'fantasy',
     'weapon',
-    'item',
     true,
     'Iron Sword',
     '철검',
@@ -36,7 +28,6 @@ const SPRITE_ENTRIES = [
     'ruby_potion',
     'fantasy',
     'potion',
-    'item',
     false,
     'Ruby Potion',
     '루비 물약',
@@ -48,7 +39,6 @@ const SPRITE_ENTRIES = [
     'ui_inventory_panel',
     'ui',
     'ui',
-    'ui_9slice',
     false,
     'UI Inventory Panel',
     'UI 인벤토리 패널',
@@ -60,7 +50,6 @@ const SPRITE_ENTRIES = [
     'sun_crest_coin',
     'fantasy',
     'currency',
-    'item',
     false,
     'Sun Crest Coin',
     '태양 문장 금화',
@@ -72,7 +61,6 @@ const SPRITE_ENTRIES = [
     'heater_shield',
     'fantasy',
     'equipment',
-    'item',
     false,
     'Heater Shield',
     '기사 문장 방패',
@@ -84,7 +72,6 @@ const SPRITE_ENTRIES = [
     'arcane_ingot',
     'fantasy',
     'resource',
-    'item',
     false,
     'Arcane Ingot',
     '비전 주괴',
@@ -95,7 +82,6 @@ const SPRITE_ENTRIES = [
   [
     'frost_puddle',
     'nature',
-    'decal',
     'decal',
     false,
     'Frost Puddle Decal',
@@ -108,7 +94,6 @@ const SPRITE_ENTRIES = [
     'crit_callout',
     'ui',
     'ui',
-    'icon',
     false,
     'Critical Hit Callout',
     '치명타 표식 아이콘',
@@ -120,7 +105,6 @@ const SPRITE_ENTRIES = [
     'quest_minimap',
     'ui',
     'ui',
-    'icon',
     false,
     'Quest Minimap',
     '퀘스트 미니맵 아이콘',
@@ -132,7 +116,6 @@ const SPRITE_ENTRIES = [
     'skill_hotkey',
     'ui',
     'ui',
-    'icon',
     false,
     'Skill Hotkey Slot',
     '스킬 단축키 슬롯',
@@ -144,7 +127,6 @@ const SPRITE_ENTRIES = [
     'emote_bubble',
     'ui',
     'ui',
-    'icon',
     false,
     'Emote Speech Bubble',
     '감정 표현 말풍선',
@@ -152,14 +134,13 @@ const SPRITE_ENTRIES = [
     '깔끔한 테두리와 느낌표 심볼을 담은 32x32 대화 말풍선 아이콘입니다.',
     ['ui', 'speech', 'emote', '32x32'],
   ],
-].map(mapSpriteEntry('sprite', ['sprite', 'png']));
+].map(mapSpriteEntry(['sprite', 'png']));
 
 const TILE_ENTRIES = [
   [
     'oak_planks',
     'nature',
     'wood',
-    'tile',
     true,
     'Oak Timber Planks',
     '참나무 판자 타일',
@@ -171,7 +152,6 @@ const TILE_ENTRIES = [
     'meadow_canopy',
     'nature',
     'foliage',
-    'tile',
     false,
     'Meadow Canopy Tile',
     '초원 잔디 꽃 타일',
@@ -183,7 +163,6 @@ const TILE_ENTRIES = [
     'mossy_cobble',
     'dungeon',
     'stone',
-    'tile',
     false,
     'Mossy Cobblestone',
     '이끼 낀 조약돌 타일',
@@ -191,6 +170,6 @@ const TILE_ENTRIES = [
     '모르타르 틈과 이끼 군락이 어우러진 64x64 심리스 던전 석재 타일입니다.',
     ['stone', 'cobble', 'moss', '64x64'],
   ],
-].map(mapSpriteEntry('tile', ['tile', 'seamless']));
+].map(mapSpriteEntry(['tile', 'seamless']));
 
 module.exports = { SPRITE_ENTRIES, TILE_ENTRIES };

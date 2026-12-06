@@ -1,6 +1,6 @@
 import { CdpFrameBuffer } from './cdpFrames';
 import { chromeShutdown } from './shutdown';
-import { findChrome } from '../onboarding/browser';
+import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -33,7 +33,7 @@ export class ChromeRenderer {
   async start(): Promise<void> {
     if (this.closing) await this.closing;
     if (this.child) return;
-    const executable = findChrome();
+    const executable = findChromeExecutable();
     if (!executable)
       throw new BuildFailure(
         'capture.browser',

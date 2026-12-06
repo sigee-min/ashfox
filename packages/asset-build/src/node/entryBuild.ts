@@ -182,7 +182,7 @@ export const resolveUncachedOtherBuilds = async (
       const item: ResolvedBuildEntry = {
         entry,
         productKind: reply.productKind,
-        metadata: { width: 0, height: 0 },
+        metadata: { width: 0, height: 0, profile: 'item' },
         targets: [],
         pkgInterfaces: reply.pkgInterfaces,
         ...(reply.cueSummary

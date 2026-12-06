@@ -1,6 +1,7 @@
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
-import { absoluteUrl, escapeHtml, pageShell } from './shell.mjs';
+import { absoluteUrl, pageShell } from './shell.mjs';
 
 const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
 

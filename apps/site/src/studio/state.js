@@ -28,8 +28,6 @@ export const buildCatalogIndex = (catalog) => {
   for (const entry of catalog) {
     const parts = [
       entry.id,
-      entry.slug,
-      entry.exportId,
       entry.domain,
       entry.genre,
       entry.category,

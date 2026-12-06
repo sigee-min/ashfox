@@ -26,6 +26,11 @@ const readStable = (directory = root) => {
     grouped: record.version !== '1.0.0',
   };
 };
+const interpolateStableDocPlaceholders = (markdown, stable = readStable()) =>
+  String(markdown)
+    .replaceAll('{{stableCli}}', stable.cli)
+    .replaceAll('{{stableVersion}}', stable.version);
+
 const files = {
   'docs/guides/install.md': ['install', 'check', 'start', 'offline', 'availability'],
   'docs/guides/cli.md': ['availability'],
@@ -64,4 +69,4 @@ const sync = (check = false, directory = root, stable = readStable(directory)) =
     }
 };
 if (require.main === module) sync(process.argv.includes('--check'));
-module.exports = { readStable, sync };
+module.exports = { interpolateStableDocPlaceholders, readStable, sync };

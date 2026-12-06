@@ -1,6 +1,8 @@
 import {
+  SPRITE_PROFILES,
   validateDirectoryCueLinks,
   type DirectoryWorkspace,
+  type SpriteProfile,
   type WorkspaceCueModelTarget,
 } from '@ashfox/engine-core';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
@@ -196,15 +198,24 @@ const verifyWorldMetadata = (value: unknown): AssetMetadata => {
   };
 };
 
+const SPRITE_PROFILE_SET = new Set<string>(SPRITE_PROFILES);
+
 /** Validate closed asset metadata records by asset kind. */
 export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadata => {
   if (kind === 'pack') return verifyPackMetadata(value);
   if (kind === 'sprite') {
-    const r = record(value, ['width', 'height']);
+    const r = record(value, ['width', 'height', 'profile']);
     if (![64, 128, 256].includes(r.width as number) || r.width !== r.height) {
       fail('Invalid sprite dimensions');
     }
-    return { width: r.width as number, height: r.height as number };
+    if (typeof r.profile !== 'string' || !SPRITE_PROFILE_SET.has(r.profile)) {
+      fail('Invalid sprite profile');
+    }
+    return {
+      width: r.width as number,
+      height: r.height as number,
+      profile: r.profile as SpriteProfile,
+    };
   }
   if (kind === 'model') return verifyModelMetadata(value);
   if (kind === 'structure') return verifyStructureMetadata(value);

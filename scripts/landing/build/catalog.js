@@ -3,36 +3,35 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GLB_DOMAINS, writeSpecimenCardSvg } = require('./compile');
+const { GLB_DOMAINS, catalogFileStem, writeSpecimenCardSvg } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
 const hashDigest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 const withVersion = (href, bytes) => `${href}?v=${hashDigest(bytes)}`;
 
-const buildSoundMetadata = (entry, asset, outDir) => {
+const buildSoundMetadata = (asset, outDir) => {
   const wav = parseWavInfo(asset.bytes);
   const peaks = wav.peaks;
-  const waveBytes = writeWaveSvg(outDir, peaks, entry.waveFile, '#e69a43');
-  const thumbHref = withVersion(entry.thumbHref, waveBytes);
-  const previewHref = withVersion(`/media/catalog/${entry.waveFile}`, waveBytes);
-  const hasAlternate = Boolean(entry.alternateFile && asset.altBytes);
+  const waveBytes = writeWaveSvg(outDir, peaks, asset.waveFile, '#e69a43');
+  const thumbHref = withVersion(`/media/catalog/${asset.waveFile}`, waveBytes);
+  const hasAlternate = Boolean(asset.alternateFile && asset.altBytes);
   let alternatePeaks;
   let alternateHref = null;
   let alternateWaveHref = null;
   if (hasAlternate) {
-    fs.writeFileSync(path.join(outDir, entry.alternateFile), asset.altBytes);
+    fs.writeFileSync(path.join(outDir, asset.alternateFile), asset.altBytes);
     const altWav = parseWavInfo(asset.altBytes);
     alternatePeaks = altWav.peaks;
-    const altWaveBytes = writeWaveSvg(outDir, altWav.peaks, entry.alternateWaveFile, '#e69a43');
-    alternateHref = withVersion(`/media/catalog/${entry.alternateFile}`, asset.altBytes);
-    alternateWaveHref = withVersion(`/media/catalog/${entry.alternateWaveFile}`, altWaveBytes);
+    const altWaveBytes = writeWaveSvg(outDir, altWav.peaks, asset.alternateWaveFile, '#e69a43');
+    alternateHref = withVersion(`/media/catalog/${asset.alternateFile}`, asset.altBytes);
+    alternateWaveHref = withVersion(`/media/catalog/${asset.alternateWaveFile}`, altWaveBytes);
   }
   const meta = {
     durationSec: wav.durationSec,
     sampleRate: wav.sampleRate,
     channels: wav.channels,
-    loop: Boolean(entry.loop),
+    loop: Boolean(asset.loop),
     hasAlternate,
     byteLength: wav.byteLength,
   };
@@ -42,42 +41,46 @@ const buildSoundMetadata = (entry, asset, outDir) => {
     peaks,
     alternatePeaks,
     thumbHref,
-    previewHref,
+    previewHref: thumbHref,
     alternateHref,
     alternateWaveHref,
   };
 };
 
 const resolveEntryMedia = (entry, asset, { outDir }) => {
-  if (GLB_DOMAINS.has(entry.domain) || entry.domain === 'world') {
+  const { domain } = asset;
+  if (GLB_DOMAINS.has(domain) || domain === 'world') {
     const meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
-    const pngPath = path.join(outDir, 'thumbs', `${entry.slug}.png`);
+    const stem = catalogFileStem(entry.id);
+    const pngPath = path.join(outDir, 'thumbs', `${stem}.png`);
     const hasPng = fs.existsSync(pngPath);
-    const thumbBytes = hasPng ? fs.readFileSync(pngPath) : writeSpecimenCardSvg(outDir, entry, meta);
+    const thumbBytes = hasPng
+      ? fs.readFileSync(pngPath)
+      : writeSpecimenCardSvg(outDir, entry, domain, meta);
     const thumbExt = hasPng ? 'png' : 'svg';
-    const thumbHref = withVersion(`/media/catalog/thumbs/${entry.slug}.${thumbExt}`, thumbBytes);
+    const thumbHref = withVersion(`/media/catalog/thumbs/${stem}.${thumbExt}`, thumbBytes);
     return {
       meta,
-      specs: formatGlbSpecs(entry, meta),
+      specs: formatGlbSpecs({ domain }, meta),
       thumbHref,
       previewHref: thumbHref,
       alternateHref: null,
       alternateWaveHref: null,
     };
   }
-  if (entry.domain === 'sound') return buildSoundMetadata(entry, asset, outDir);
+  if (domain === 'sound') return buildSoundMetadata(asset, outDir);
   const dims = parsePngDimensions(asset.bytes);
   const meta = {
     width: dims.width,
     height: dims.height,
-    spriteProfile: entry.spriteProfile || entry.domain,
-    nineSlice: asset.spriteJson?.nineSlice ?? null,
+    spriteProfile: asset.spriteProfile || domain,
+    nineSlice: asset.nineSlice ?? null,
     byteLength: asset.bytes.byteLength,
   };
-  const thumbHref = withVersion(entry.thumbHref, asset.bytes);
+  const thumbHref = withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes);
   return {
     meta,
-    specs: formatPngSpecs(entry, meta),
+    specs: formatPngSpecs({ domain }, meta),
     thumbHref,
     previewHref: thumbHref,
     alternateHref: null,
@@ -88,8 +91,8 @@ const resolveEntryMedia = (entry, asset, { outDir }) => {
 const buildEntryRecord = (entry, compiled, paths) => {
   const asset = compiled.get(entry.id);
   if (!asset) throw new Error(`Missing built landing asset for ${entry.id}`);
-  const outPath = path.join(paths.outDir, entry.outputFile);
-  if (entry.domain === 'world') {
+  const outPath = path.join(paths.outDir, asset.outputFile);
+  if (asset.domain === 'world') {
     fs.rmSync(path.dirname(outPath), { recursive: true, force: true });
   }
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -102,12 +105,10 @@ const buildEntryRecord = (entry, compiled, paths) => {
   const media = resolveEntryMedia(entry, asset, paths);
   return {
     id: entry.id,
-    slug: entry.slug,
-    exportId: entry.exportId,
-    domain: entry.domain,
+    domain: asset.domain,
     genre: entry.genre,
     category: entry.category,
-    featured: entry.featured,
+    featured: Boolean(entry.featured),
     name: entry.name,
     summary: entry.summary,
     specs: media.specs,
@@ -115,14 +116,14 @@ const buildEntryRecord = (entry, compiled, paths) => {
     ...(media.peaks ? { peaks: media.peaks } : {}),
     ...(media.alternatePeaks ? { alternatePeaks: media.alternatePeaks } : {}),
     ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
-    sourcePath: entry.sourcePath,
-    sourceHref: entry.sourceHref,
-    outputHref: withVersion(entry.outputHref, asset.bytes),
+    sourcePath: asset.sourcePath,
+    sourceHref: `/${asset.sourcePath}`,
+    outputHref: withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes),
     thumbHref: media.thumbHref,
     previewHref: media.previewHref,
     alternateHref: media.alternateHref,
     alternateWaveHref: media.alternateWaveHref,
-    motions: media.meta.clips ?? entry.motions,
+    motions: media.meta.clips ?? [],
     tags: entry.tags,
   };
 };
@@ -152,10 +153,11 @@ const attachWorldStructures = (catalog, compiled) => {
 const applyRenderedThumbnails = (catalog, outDir) => {
   for (const record of catalog) {
     if (!GLB_DOMAINS.has(record.domain) && record.domain !== 'world') continue;
-    const pngPath = path.join(outDir, 'thumbs', `${record.slug}.png`);
+    const stem = catalogFileStem(record.id);
+    const pngPath = path.join(outDir, 'thumbs', `${stem}.png`);
     if (!fs.existsSync(pngPath)) continue;
     const bytes = fs.readFileSync(pngPath);
-    const href = withVersion(`/media/catalog/thumbs/${record.slug}.png`, bytes);
+    const href = withVersion(`/media/catalog/thumbs/${stem}.png`, bytes);
     record.thumbHref = href;
     record.previewHref = href;
   }

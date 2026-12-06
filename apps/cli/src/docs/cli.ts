@@ -5,9 +5,9 @@ import {
   DOCS_TOPICS,
   DOCS_TOPIC_IDS,
   findDocsTopic,
-  readDocsMarkdown,
   type DocsTopicEntry,
-} from './catalog';
+} from '@ashfox/internal-contracts';
+import { readDocsMarkdown } from './catalog';
 
 interface DocsArgs {
   readonly topic?: string;

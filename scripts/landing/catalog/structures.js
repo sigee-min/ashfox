@@ -93,17 +93,11 @@ const STRUCTURE_ENTRIES = [
   ],
 ].map(([id, genre, featured, en, ko, enSum, koSum, tags]) => ({
   id,
-  slug: id.replaceAll('_', '-'),
-  exportId: id,
-  domain: 'structure',
   genre,
   category: 'structure',
   featured,
   name: { en, ko },
   summary: { en: enSum, ko: koSum },
-  sourcePath: `showcase/assets/structures/${id}.ashfox`,
-  outputFile: `${id.replaceAll('_', '-')}.glb`,
-  motions: [],
   tags: ['structure', 'interior', 'glb', genre, ...tags],
 }));
 

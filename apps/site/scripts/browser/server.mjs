@@ -1,30 +1,17 @@
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import path from 'node:path';
+import { createRequire } from 'node:module';
 import { docsHarness } from './docs.mjs';
 import { landingHarness } from './landing.mjs';
 import { studioDeeplinkHarness, studioHarness } from './studio.mjs';
+
+const require = createRequire(import.meta.url);
+const { serveStaticFile } = require('../../../../scripts/shared/staticServer.js');
 
 const HARNESS_BY_MODE = {
   landing: landingHarness,
   studio: studioHarness,
   'studio-deeplink': studioDeeplinkHarness,
   docs: docsHarness,
-};
-
-const MIME_BY_EXT = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.png': 'image/png',
-  '.mp4': 'video/mp4',
-  '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-  '.glb': 'model/gltf-binary',
-  '.wav': 'audio/wav',
-  '.json': 'application/json',
-  '.bin': 'application/octet-stream',
-  '.ashfox': 'text/plain; charset=utf-8',
 };
 
 export const createTestServer = (root) => {
@@ -72,20 +59,15 @@ export const createTestServer = (root) => {
         );
         return;
       }
-      const relative = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
-      const target = path.resolve(root, `.${relative}`);
-      if (!target.startsWith(root + path.sep)) {
-        response.writeHead(403).end();
-        return;
-      }
-      response.setHeader(
-        'Content-Type',
-        MIME_BY_EXT[path.extname(target)] || 'application/octet-stream',
-      );
-      response.end(await readFile(target));
+      serveStaticFile(request, response, {
+        rootDir: root,
+        pathname: url.pathname,
+        traversalStatus: 403,
+        onNotFound: (reqPath) => {
+          if (reqPath.startsWith('/media/catalog/')) state.catalog404s.push(reqPath);
+        },
+      });
     } catch {
-      const reqPath = (request.url || '').split('?')[0];
-      if (reqPath.startsWith('/media/catalog/')) state.catalog404s.push(reqPath);
       response.writeHead(404).end();
     }
   });
