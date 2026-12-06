@@ -85,12 +85,35 @@ const snapshotEntry = (entry, renderer) => {
   return canvas;
 };
 
+const renderEntryFrame = (entry, renderer, delta) => {
+  const dpr = entry.pixelRatio();
+  if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
+  renderer.setSize(entry.width, entry.height, false);
+  renderer.shadowMap.enabled = entry.shadowEnabled;
+  renderer.shadowMap.autoUpdate = entry.shadowAutoUpdate;
+  renderer.localClippingEnabled = entry.localClipping;
+  renderer.setClearColor(entry.clearHex, entry.clearAlpha);
+  renderer.toneMapping = entry.toneMapping;
+  renderer.toneMappingExposure = entry.toneMappingExposure;
+  try {
+    entry.onFrame(delta, renderer);
+    entry.renderedFrames += 1;
+  } finally {
+    renderer.toneMapping = defaultToneMapping;
+    renderer.toneMappingExposure = defaultToneMappingExposure;
+  }
+};
+
 const leaseRendererTo = (entry, renderer) => {
   if (leasedEntry === entry && renderer.domElement.parentNode === entry.host) return;
   const prev = leasedEntry;
   if (prev && prev !== entry) {
     if (!prev.disposed && prev.host.isConnected && prev.visible && prev.renderedFrames > 0) {
-      const fallback = prev.snapshotFresh ? prev.fallbackCanvas : snapshotEntry(prev, renderer);
+      let fallback = prev.fallbackCanvas;
+      if (!prev.snapshotFresh) {
+        renderEntryFrame(prev, renderer, 0);
+        fallback = snapshotEntry(prev, renderer);
+      }
       mountCanvasInHost(prev.host, fallback, prev.prepend);
     } else if (renderer.domElement.parentNode === prev.host) {
       renderer.domElement.remove();
@@ -126,23 +149,8 @@ const drawEntry = (entry, delta) => {
   const renderer = ensureSharedRenderer(entry.createRenderer);
   leaseRendererTo(entry, renderer);
   entry.snapshotFresh = false;
-  const dpr = entry.pixelRatio();
-  if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
-  renderer.setSize(entry.width, entry.height, false);
-  renderer.shadowMap.enabled = entry.shadowEnabled;
-  renderer.shadowMap.autoUpdate = entry.shadowAutoUpdate;
-  renderer.localClippingEnabled = entry.localClipping;
-  renderer.setClearColor(entry.clearHex, entry.clearAlpha);
-  renderer.toneMapping = entry.toneMapping;
-  renderer.toneMappingExposure = entry.toneMappingExposure;
-  try {
-    entry.onFrame(delta, renderer);
-    entry.renderedFrames += 1;
-    if (hasConcurrentDrawingEntry(entry)) snapshotEntry(entry, renderer);
-  } finally {
-    renderer.toneMapping = defaultToneMapping;
-    renderer.toneMappingExposure = defaultToneMappingExposure;
-  }
+  renderEntryFrame(entry, renderer, delta);
+  if (hasConcurrentDrawingEntry(entry)) snapshotEntry(entry, renderer);
 };
 
 const SOFTWARE_MIN_INTERVAL_MS = 100;

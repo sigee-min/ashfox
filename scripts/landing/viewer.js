@@ -195,10 +195,7 @@ const createStudioController = (host, initialOptions = {}) => {
       scene.add(currentModel);
 
       ibl.syncDomain(domain);
-      const bounds = stage.attachModel(currentModel, domain, studioControls.camera);
-      vp.setLocalClipping(domain === 'structure');
-      if (domain === 'structure') section.attach(currentModel, bounds);
-      worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
+      const bounds = stage.computeBounds(currentModel, domain);
       studioControls.frameBounds(bounds, {
         domain,
         enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
@@ -208,11 +205,14 @@ const createStudioController = (host, initialOptions = {}) => {
         worldMeta: currentModel.userData?.worldMeta,
       });
       studioControls.camera.layers.enable(1);
+      const dims = studioControls.resize();
+      stage.attachModel(currentModel, domain, studioControls.camera, bounds);
+      stage.resize(dims.w, dims.h);
+      vp.setLocalClipping(domain === 'structure');
+      if (domain === 'structure') section.attach(currentModel, bounds);
+      worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations);
-
-      const dims = studioControls.resize();
-      stage.resize(dims.w, dims.h);
 
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';

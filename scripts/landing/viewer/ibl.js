@@ -19,6 +19,14 @@ export const createStudioIbl = (renderer, scene) => {
   let envRT = null;
   let active = false;
 
+  const clearEnvTarget = () => {
+    if (envRT && scene.environment === envRT.texture) {
+      scene.environment = null;
+    }
+    envRT?.dispose();
+    envRT = null;
+  };
+
   const bake = () => {
     envRT?.dispose();
     envRT = applyStudioEnvironment(renderer, scene);
@@ -46,14 +54,13 @@ export const createStudioIbl = (renderer, scene) => {
       resetStudioEnvironmentCache(renderer);
       return bake();
     },
-    invalidate: () => resetStudioEnvironmentCache(renderer),
+    invalidate: () => {
+      clearEnvTarget();
+      resetStudioEnvironmentCache(renderer);
+    },
     dispose: () => {
       active = false;
-      if (scene.environment === envRT?.texture) {
-        scene.environment = null;
-      }
-      envRT?.dispose();
-      envRT = null;
+      clearEnvTarget();
     },
   };
 };
