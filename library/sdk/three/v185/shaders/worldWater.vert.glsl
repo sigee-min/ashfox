@@ -16,11 +16,10 @@ varying float vDepth;
 varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
+varying float vMarine;
 varying vec4 vReflCoord;
 
-vec3 addGerstnerWave(vec2 xz, vec2 dir, float wl, float steep, float amp, float t, inout vec3 dX, inout vec3 dZ) {
-  float k = 6.2831853 / wl;
-  float c = sqrt(9.81 / k);
+vec3 addGerstnerWave(vec2 xz, vec2 dir, float k, float c, float steep, float amp, float t, inout vec3 dX, inout vec3 dZ) {
   float phase = k * (dot(dir, xz) - c * t);
   float sn = sin(phase);
   float cs = cos(phase);
@@ -35,26 +34,45 @@ vec3 addGerstnerWave(vec2 xz, vec2 dir, float wl, float steep, float amp, float 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * normal);
-  float isTop = smoothstep(0.25, 0.55, abs(wn.y));
-  float depth = uHasDepth > 0.5 ? max(_water_depth, 0.0) : 1.0;
+  float rawD = max(_water_depth, 0.0);
+  float marine = uHasDepth > 0.5 ? (rawD > 0.0 ? fract(rawD) : 0.0) : (1.0 - smoothstep(0.18, 0.65, length(uv1)));
+  float depth = uHasDepth > 0.5 ? (rawD - marine) * 0.015625 : 1.0;
   float shoreDamp = uHasDepth > 0.5 ? smoothstep(0.05, 0.95, depth) : 0.7;
-  float riverDamp = 1.0 - smoothstep(0.18, 0.65, length(uv1));
-  float cascMask = clamp(max(_water_cascade.x, _water_cascade.y), 0.0, 1.0);
-  float waveMask = isTop * shoreDamp * riverDamp * (1.0 - cascMask) * max(uWaveHeight, 0.0);
+  float cascMask = (_water_cascade.x >= 0.5 || _water_cascade.y > 0.0) ? 1.0 : clamp(_water_cascade.x * 2.0, 0.0, 1.0);
+  float waveScale = shoreDamp * (1.0 - cascMask) * max(uWaveHeight, 0.0);
+  float flowLen = length(uv1);
+  float oceanW = marine * waveScale;
+  float riverW = (1.0 - marine) * smoothstep(0.02, 0.35, flowLen) * waveScale;
   float t = uTime * max(uFlowSpeed, 0.0);
 
   vec3 dX = vec3(1.0, 0.0, 0.0);
   vec3 dZ = vec3(0.0, 0.0, 1.0);
   vec3 disp = vec3(0.0);
-  if (waveMask > 0.002) {
-    float baseAmp = 0.032 * waveMask;
-    disp += addGerstnerWave(wp.xz, normalize(vec2(0.86, 0.51)), 11.5, 0.22, baseAmp * 0.45, t, dX, dZ);
-    disp += addGerstnerWave(wp.xz, normalize(vec2(0.42, -0.91)), 6.8, 0.18, baseAmp * 0.28, t * 1.15, dX, dZ);
-    disp += addGerstnerWave(wp.xz, normalize(vec2(-0.77, 0.64)), 4.1, 0.14, baseAmp * 0.17, t * 1.32, dX, dZ);
-    disp += addGerstnerWave(wp.xz, normalize(vec2(0.19, 0.98)), 2.5, 0.10, baseAmp * 0.10, t * 1.48, dX, dZ);
+  if (oceanW > 0.002) {
+    float baseAmp = 0.032 * oceanW;
+    disp += addGerstnerWave(wp.xz, vec2(0.860129, 0.510077), 0.46542113, 4.5910440, 0.22, baseAmp * 0.48, t, dX, dZ);
+    disp += addGerstnerWave(wp.xz, vec2(0.419058, -0.907959), 0.87266463, 3.3528245, 0.18, baseAmp * 0.32, t * 1.15, dX, dZ);
+    disp += addGerstnerWave(wp.xz, vec2(-0.769039, 0.639201), 1.61107316, 2.4676120, 0.14, baseAmp * 0.20, t * 1.32, dX, dZ);
+  }
+  if (riverW > 0.002 && flowLen > 0.001) {
+    vec2 flowDir = uv1 / flowLen;
+    float along = dot(wp.xz, flowDir);
+    float across = dot(wp.xz, vec2(-flowDir.y, flowDir.x));
+    float ph0 = along * 2.4 - t * 3.8 + across * 1.1;
+    float ph1 = along * 4.3 - t * 5.2 - across * 1.7;
+    float chopAmp = 0.011 * riverW;
+    disp.y += (sin(ph0) * 0.62 + sin(ph1) * 0.38) * chopAmp;
+    float c0 = cos(ph0) * 0.62;
+    float c1 = cos(ph1) * 0.38;
+    float dAlong = (2.4 * c0 + 4.3 * c1) * chopAmp;
+    float dAcross = (1.1 * c0 - 1.7 * c1) * chopAmp;
+    dX.y += flowDir.x * dAlong - flowDir.y * dAcross;
+    dZ.y += flowDir.y * dAlong + flowDir.x * dAcross;
+  }
+  if (oceanW > 0.002 || (riverW > 0.002 && flowLen > 0.001)) {
     wp.xyz += disp;
     vec3 gNorm = normalize(cross(dZ, dX));
-    wn = normalize(mix(wn, gNorm * (wn.y < 0.0 ? -1.0 : 1.0), clamp(waveMask * 0.85, 0.0, 0.85)));
+    wn = normalize(mix(wn, gNorm * (wn.y < 0.0 ? -1.0 : 1.0), clamp(max(oceanW, riverW) * 0.85, 0.0, 0.85)));
   }
 
   vWaveCrest = clamp(disp.y / max(0.032 * max(uWaveHeight, 0.001), 0.001), 0.0, 1.0);
@@ -62,7 +80,8 @@ void main() {
   vWorldNormal = wn;
   vUv = uv;
   vFlow = uv1;
-  vDepth = _water_depth;
+  vDepth = depth;
+  vMarine = marine;
   vCascade = _water_cascade;
   vec4 viewPos = viewMatrix * wp;
   vViewZ = max(-viewPos.z, 0.001);

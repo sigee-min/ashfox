@@ -12,6 +12,7 @@ import { GltfBinaryWriter } from './binary';
 import { vertexColorAttribute } from './primitive';
 import {
   compactBufferViews,
+  computeCanonicalWaterBounds,
   readAccessorValues,
   transformNodeForBounds,
 } from './quantizeTransform';
@@ -182,16 +183,50 @@ const readRawPrimitiveStreams = (
   return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawCascade, rawColor, rawIndices, rawTan };
 };
 
+const isWaterMesh = (mesh: GltfMesh): boolean =>
+  Boolean(mesh.name?.endsWith('_water')) ||
+  mesh.primitives.some(
+    (p) => p.attributes._WATER_DEPTH !== undefined || p.attributes._WATER_CASCADE !== undefined,
+  );
+
+const writeExtraStreamAccessors = (
+  writer: MutableQuantizeState['writer'],
+  s: ReturnType<typeof readRawPrimitiveStreams>,
+  vCount: number,
+  remap: Uint32Array | null,
+  keepFloatUv1: boolean,
+): { readonly uv1Acc?: number; readonly depthAcc?: number; readonly cascadeAcc?: number } => {
+  const uv1Ordered = remapOpt(s.rawUv1, vCount, remap);
+  const depthOrdered = remapOpt(s.rawDepth, vCount, remap);
+  const cascadeOrdered = remapOpt(s.rawCascade, vCount, remap);
+  return {
+    uv1Acc:
+      uv1Ordered !== undefined
+        ? keepFloatUv1
+          ? writer.addFloatAccessor(uv1Ordered, 2, false, 34962)
+          : writer.addNormalizedVec2Accessor(uv1Ordered)
+        : undefined,
+    depthAcc:
+      depthOrdered !== undefined
+        ? writer.addFloatAccessor(depthOrdered, 1, false, 34962)
+        : undefined,
+    cascadeAcc:
+      cascadeOrdered !== undefined
+        ? writer.addFloatAccessor(cascadeOrdered, 3, false, 34962)
+        : undefined,
+  };
+};
+
 const rebuildQuantizedPrimitive = (
   st: MutableQuantizeState,
   prim: GltfPrimitive,
   bounds: PositionBounds,
+  keepFloatUv1 = false,
 ): GltfPrimitive => {
   const s = readRawPrimitiveStreams(st.doc, st.binary, prim);
   const vCount = s.rawPos.length / 3;
   const order = optimizeVertexCache(s.rawIndices, vCount);
-  const qPos = remapOpt(normalizePositionsWithBounds(s.rawPos, bounds), vCount, order.remap)!;
-  const norm = remapOpt(s.rawNorm, vCount, order.remap)!;
+  const normPos = normalizePositionsWithBounds(s.rawPos, bounds);
   const uvsOrdered = remapOpt(s.rawUvs, vCount, order.remap);
   const uvResult = uvsOrdered !== undefined ? encodeQuantizedUvs(uvsOrdered) : undefined;
   if (uvResult?.transform) st.usesTextureTransform = true;
@@ -202,26 +237,20 @@ const rebuildQuantizedPrimitive = (
     st.matCache,
   );
   const accs = st.writer.addInterleavedVertexAccessors(
-    qPos,
-    norm,
+    remapOpt(normPos, vCount, order.remap)!,
+    remapOpt(s.rawNorm, vCount, order.remap)!,
     uvResult?.normalizedUvs,
     undefined,
     remapOpt(s.rawColor, vCount, order.remap),
     remapOpt(s.rawTan, vCount, order.remap),
   );
-  const uv1Ordered = remapOpt(s.rawUv1, vCount, order.remap);
-  const uv1Acc =
-    uv1Ordered !== undefined ? st.writer.addNormalizedVec2Accessor(uv1Ordered) : undefined;
-  const depthOrdered = remapOpt(s.rawDepth, vCount, order.remap);
-  const depthAcc =
-    depthOrdered !== undefined
-      ? st.writer.addFloatAccessor(depthOrdered, 1, false, 34962)
-      : undefined;
-  const cascadeOrdered = remapOpt(s.rawCascade, vCount, order.remap);
-  const cascadeAcc =
-    cascadeOrdered !== undefined
-      ? st.writer.addFloatAccessor(cascadeOrdered, 3, false, 34962)
-      : undefined;
+  const { uv1Acc, depthAcc, cascadeAcc } = writeExtraStreamAccessors(
+    st.writer,
+    s,
+    vCount,
+    order.remap,
+    keepFloatUv1,
+  );
   return {
     attributes: {
       POSITION: accs.position,
@@ -253,7 +282,12 @@ const collectMeshBounds = (doc: GltfDocument, binary: Uint8Array): Map<number, P
   const meshBounds = new Map<number, PositionBounds>();
   (doc.meshes ?? []).forEach((mesh, idx) => {
     if (mesh.primitives.some((p) => primitiveNeedsQuantization(p, accessors))) {
-      meshBounds.set(idx, computeMeshPositionBounds(doc, binary, mesh));
+      meshBounds.set(
+        idx,
+        isWaterMesh(mesh)
+          ? computeCanonicalWaterBounds(doc, binary, mesh)
+          : computeMeshPositionBounds(doc, binary, mesh),
+      );
     }
   });
   return meshBounds;
@@ -367,10 +401,13 @@ const remapQuantizedMeshesAndNodes = (
   const meshes = (doc.meshes ?? []).map((mesh, idx) => {
     const bounds = meshBounds.get(idx);
     if (!bounds) return mesh;
+    const keepFloatPos = isWaterMesh(mesh);
     return {
       ...mesh,
       primitives: mesh.primitives.map((p) =>
-        primitiveNeedsQuantization(p, accessors) ? rebuildQuantizedPrimitive(st, p, bounds) : p,
+        primitiveNeedsQuantization(p, accessors)
+          ? rebuildQuantizedPrimitive(st, p, bounds, keepFloatPos)
+          : p,
       ),
     };
   });

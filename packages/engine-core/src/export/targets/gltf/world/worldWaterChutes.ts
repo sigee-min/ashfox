@@ -1,5 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { packWaterDepth } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
+import { sampleMarineBlend } from './worldWaterHalo';
 import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
 import {
   WATER_DROP_THRESHOLD,
@@ -22,11 +24,14 @@ const CORNER_OFFSETS = [
   [0, 0],
 ] as const;
 
+const WATER_HALO_PAD = 2;
+
 export interface WaterGrid {
   readonly product: WorldProduct;
   readonly heights: Float32Array;
   readonly waterTops: Float32Array;
   readonly n: number;
+  readonly haloN: number;
   readonly originX: number;
   readonly originZ: number;
   readonly stepM: number;
@@ -46,6 +51,8 @@ export interface SolvedCorner {
   readonly fx: number;
   readonly fz: number;
   readonly depth: number;
+  readonly marine: number;
+  readonly packedDepth: number;
   readonly tuckX: number;
   readonly tuckZ: number;
   readonly crestMask: number;
@@ -71,6 +78,65 @@ export interface CornerTable {
   readonly slots: (CornerSlot | undefined)[];
 }
 
+const sampleOutsideColumn = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+  cellOx: number,
+  cellOz: number,
+  stepM: number,
+  downsample?: RegionDownsample,
+) =>
+  downsample
+    ? sampleDownsampledWaterColumn(product, cellOx, cellOz, stepM, downsample)
+    : sampleVoxelColumnWater(product, wx, wz);
+
+const buildHaloWaterArrays = (
+  product: WorldProduct,
+  heights: Float32Array,
+  waterTops: Float32Array,
+  n: number,
+  originX: number,
+  originZ: number,
+  stepM: number,
+  downsample?: RegionDownsample,
+): {
+  readonly haloN: number;
+  readonly haloHeights: Float32Array;
+  readonly haloWaterTops: Float32Array;
+} => {
+  const haloN = n + WATER_HALO_PAD * 2;
+  const haloHeights = new Float32Array(haloN * haloN);
+  const haloWaterTops = new Float32Array(haloN * haloN);
+  for (let hz = 0; hz < haloN; hz += 1) {
+    const z = hz - WATER_HALO_PAD;
+    const wz = originZ + (z + 0.5) * stepM;
+    const inZ = z >= 0 && z < n;
+    for (let hx = 0; hx < haloN; hx += 1) {
+      const x = hx - WATER_HALO_PAD;
+      const dst = hz * haloN + hx;
+      if (inZ && x >= 0 && x < n) {
+        const src = z * n + x;
+        haloHeights[dst] = heights[src]!;
+        haloWaterTops[dst] = waterTops[src]!;
+        continue;
+      }
+      const col = sampleOutsideColumn(
+        product,
+        originX + (x + 0.5) * stepM,
+        wz,
+        originX + x * stepM,
+        originZ + z * stepM,
+        stepM,
+        downsample,
+      );
+      haloHeights[dst] = col.height;
+      haloWaterTops[dst] = col.waterLevel;
+    }
+  }
+  return { haloN, haloHeights, haloWaterTops };
+};
+
 export const buildWaterGrid = (
   product: WorldProduct,
   heights: Float32Array,
@@ -83,30 +149,43 @@ export const buildWaterGrid = (
   downsample?: RegionDownsample,
 ): WaterGrid => {
   const sampler = createWaterFlowSampler(product);
-  const { flowX, flowZ, isRiver } = populateWaterFlowGrid(
+  const { haloN, haloHeights, haloWaterTops } = buildHaloWaterArrays(
+    product,
     heights,
     waterTops,
     n,
     originX,
     originZ,
     stepM,
+    downsample,
+  );
+  const haloOx = originX - WATER_HALO_PAD * stepM;
+  const haloOz = originZ - WATER_HALO_PAD * stepM;
+  const { flowX, flowZ, isRiver } = populateWaterFlowGrid(
+    haloHeights,
+    haloWaterTops,
+    haloN,
+    haloOx,
+    haloOz,
+    stepM,
     sampler,
     product.waterfalls,
   );
   return {
     product,
-    heights,
+    heights: haloHeights,
     waterTops: applyBridgeWaterCaps(
       product.bridges,
-      heights,
-      waterTops,
+      haloHeights,
+      haloWaterTops,
       isRiver,
-      n,
-      originX,
-      originZ,
+      haloN,
+      haloOx,
+      haloOz,
       stepM,
     ),
     n,
+    haloN,
     originX,
     originZ,
     stepM,
@@ -119,13 +198,19 @@ export const buildWaterGrid = (
   };
 };
 
-export const isWetCell = (grid: WaterGrid, idx: number): boolean =>
-  isWetColumn(grid.heights[idx]!, grid.waterTops[idx]!);
+const haloCellIndex = (grid: WaterGrid, x: number, z: number): number =>
+  (z + WATER_HALO_PAD) * grid.haloN + (x + WATER_HALO_PAD);
+
+export const isWetCell = (grid: WaterGrid, x: number, z: number): boolean => {
+  const idx = haloCellIndex(grid, x, z);
+  return isWetColumn(grid.heights[idx]!, grid.waterTops[idx]!);
+};
 
 export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSample => {
-  const { n, originX, originZ, stepM } = grid;
-  if (x >= 0 && z >= 0 && x < n && z < n) {
-    const idx = z * n + x;
+  const { haloN, originX, originZ, stepM } = grid;
+  const [hx, hz] = [x + WATER_HALO_PAD, z + WATER_HALO_PAD];
+  if (hx >= 0 && hz >= 0 && hx < haloN && hz < haloN) {
+    const idx = hz * haloN + hx;
     const height = grid.heights[idx]!;
     const waterLevel = grid.waterTops[idx]!;
     return {
@@ -139,15 +224,15 @@ export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSa
   }
   const wx = originX + (x + 0.5) * stepM;
   const wz = originZ + (z + 0.5) * stepM;
-  const col = grid.downsample
-    ? sampleDownsampledWaterColumn(
-        grid.product,
-        originX + x * stepM,
-        originZ + z * stepM,
-        stepM,
-        grid.downsample,
-      )
-    : sampleVoxelColumnWater(grid.product, wx, wz);
+  const col = sampleOutsideColumn(
+    grid.product,
+    wx,
+    wz,
+    originX + x * stepM,
+    originZ + z * stepM,
+    stepM,
+    grid.downsample,
+  );
   if (!isWetColumn(col.height, col.waterLevel)) {
     return {
       height: col.height,
@@ -221,9 +306,18 @@ const cornerDropFlags = (cells: FourCells, mask: number, y: number, hasRiver: bo
   const inM = (k: number): boolean => ((mask >> k) & 1) !== 0;
   const isDrop = (a: number, b: number): boolean =>
     inM(a) && !inM(b) && cells[b]!.wet && cells[b]!.waterLevel < y;
-  const hasDropX = isDrop(0, 1) || isDrop(2, 3) || isDrop(1, 0) || isDrop(3, 2);
-  const hasDropZ = isDrop(0, 2) || isDrop(1, 3) || isDrop(2, 0) || isDrop(3, 1);
-  let isCrest = hasDropX || hasDropZ;
+  const isSplit = (a: number, b: number): boolean => inM(a) && !inM(b) && cells[b]!.wet;
+  const hasSplitX = isSplit(0, 1) || isSplit(2, 3) || isSplit(1, 0) || isSplit(3, 2);
+  const hasSplitZ = isSplit(0, 2) || isSplit(1, 3) || isSplit(2, 0) || isSplit(3, 1);
+  let isCrest =
+    isDrop(0, 1) ||
+    isDrop(2, 3) ||
+    isDrop(1, 0) ||
+    isDrop(3, 2) ||
+    isDrop(0, 2) ||
+    isDrop(1, 3) ||
+    isDrop(2, 0) ||
+    isDrop(3, 1);
   for (let k = 0; k < 4 && !isCrest; k += 1) {
     if (inM(k)) continue;
     const nb = cells[k]!;
@@ -231,7 +325,7 @@ const cornerDropFlags = (cells: FourCells, mask: number, y: number, hasRiver: bo
       isCrest = true;
     }
   }
-  return { hasDropX, hasDropZ, crestMask: isCrest ? 1 : 0 };
+  return { hasSplitX, hasSplitZ, crestMask: isCrest ? 1 : 0 };
 };
 
 const resolveAxisBankTuck = (
@@ -251,21 +345,21 @@ const cornerBankTuck = (
   stepM: number,
   hasRiver: boolean,
   smoothRivers: boolean,
-  hasDropX: boolean,
-  hasDropZ: boolean,
+  hasSplitX: boolean,
+  hasSplitZ: boolean,
 ): readonly [number, number] => {
-  if (!smoothRivers || !hasRiver) return [0, 0];
+  if (!smoothRivers || !hasRiver || hasSplitX || hasSplitZ) return [0, 0];
   const inM = (k: number): boolean => ((mask >> k) & 1) !== 0;
   const isDry = (k: number): boolean => !cells[k]!.wet && cells[k]!.height >= y - 0.05;
   const t = Math.min(RIVER_BANK_TUCK_M, stepM * 0.45);
   const tuckX = resolveAxisBankTuck(
-    hasDropX,
+    false,
     (inM(1) && isDry(0)) || (inM(3) && isDry(2)),
     (inM(0) && isDry(1)) || (inM(2) && isDry(3)),
     t,
   );
   const tuckZ = resolveAxisBankTuck(
-    hasDropZ,
+    false,
     (inM(2) && isDry(0)) || (inM(3) && isDry(1)),
     (inM(0) && isDry(2)) || (inM(1) && isDry(3)),
     t,
@@ -328,13 +422,13 @@ const buildSolvedCorner = (
   cells: FourCells,
   mask: number,
 ): SolvedCorner => {
-  const { y, fx, fz } = solveCornerMask(cells, mask, grid.smoothRivers);
+  const { y, fx: rawFx, fz: rawFz } = solveCornerMask(cells, mask, grid.smoothRivers);
   let hasRiver = false;
   for (let k = 0; k < 4; k += 1) {
     if (((mask >> k) & 1) !== 0 && cells[k]!.isRiver) hasRiver = true;
   }
   const depth = cornerWaterDepth(cells, mask, y);
-  const { hasDropX, hasDropZ, crestMask } = cornerDropFlags(cells, mask, y, hasRiver);
+  const { hasSplitX, hasSplitZ, crestMask } = cornerDropFlags(cells, mask, y, hasRiver);
   const [tuckX, tuckZ] = cornerBankTuck(
     cells,
     mask,
@@ -342,24 +436,33 @@ const buildSolvedCorner = (
     grid.stepM,
     hasRiver,
     grid.smoothRivers,
-    hasDropX,
-    hasDropZ,
+    hasSplitX,
+    hasSplitZ,
   );
-  const [nx, ny, nz] = cornerSmoothNormal(grid, table, vx, vz, y);
+  const [px, pz] = [grid.originX + vx * grid.stepM + tuckX, grid.originZ + vz * grid.stepM + tuckZ];
+  const marine = sampleMarineBlend(grid.product, px, pz, y, hasRiver);
+  const rawMag = Math.hypot(rawFx, rawFz);
+  const cascBoost = crestMask >= 0.5 && rawMag > 1e-4 && rawMag < 1.9 ? 1.9 / rawMag : 1;
+  const flowScale = (1 - 0.72 * marine) * cascBoost;
+  const [rawNx, rawNy, rawNz] = cornerSmoothNormal(grid, table, vx, vz, y);
+  const clampedNy = Math.max(0.35, rawNy);
+  const nLen = Math.hypot(rawNx, clampedNy, rawNz) || 1;
   return {
     mask,
     y,
-    px: grid.originX + vx * grid.stepM + tuckX,
-    pz: grid.originZ + vz * grid.stepM + tuckZ,
-    fx,
-    fz,
+    px,
+    pz,
+    fx: rawFx * flowScale,
+    fz: rawFz * flowScale,
     depth,
+    marine,
+    packedDepth: packWaterDepth(depth, marine),
     tuckX,
     tuckZ,
     crestMask,
-    nx,
-    ny,
-    nz,
+    nx: rawNx / nLen,
+    ny: clampedNy / nLen,
+    nz: rawNz / nLen,
   };
 };
 
@@ -386,17 +489,3 @@ export const resolveSharedCorner = (
   const mask = cornerReachMask(cells, seedIdx, grid.smoothRivers);
   return buildSolvedCorner(grid, table, vx, vz, cells, mask);
 };
-
-export const waterRiserCorners = (
-  x: number,
-  z: number,
-  axis: 'x' | 'z',
-  sign: number,
-): readonly [number, number, number, number, number, number] =>
-  axis === 'x'
-    ? sign > 0
-      ? [x + 1, z + 1, 0, x + 1, z, 2]
-      : [x, z, 3, x, z + 1, 1]
-    : sign > 0
-      ? [x, z + 1, 1, x + 1, z + 1, 0]
-      : [x + 1, z, 2, x, z, 3];

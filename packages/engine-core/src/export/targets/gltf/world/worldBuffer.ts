@@ -7,12 +7,17 @@ export interface TerrainMeshBuffers {
   readonly indices: number[];
 }
 
-/** Untextured surfaces (water, canopy) that still carry a COLOR_0 stream. */
+/** Untextured surfaces (water, canopy) that still carry a COLOR_0 stream unless `skipColors` is set. */
 export interface GreedyMeshBuffers extends TerrainMeshBuffers {
   readonly colors: number[];
+  readonly skipColors?: boolean;
   readonly depth?: number[];
   readonly cascade?: number[];
 }
+
+/** Packs water depth (m) and estuarine regime `marine ∈ [0, 1]` into one scalar float (`0` = dry base). */
+export const packWaterDepth = (depth: number, marine: number): number =>
+  depth <= 0 ? 0 : Math.round(Math.min(depth, 127) * 64) + Math.min(0.999, Math.max(0.001, marine));
 
 export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   positions: [],
@@ -87,29 +92,31 @@ export const pushQuadFlat = (
   buf.positions.push(x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3);
   buf.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
   buf.uvs.push(u0, v0, u1, v1, u2, v2, u3, v3);
-  buf.colors.push(
-    r * ao0,
-    g * ao0,
-    b * ao0,
-    alpha,
-    r * ao1,
-    g * ao1,
-    b * ao1,
-    alpha,
-    r * ao2,
-    g * ao2,
-    b * ao2,
-    alpha,
-    r * ao3,
-    g * ao3,
-    b * ao3,
-    alpha,
-  );
+  if (!buf.skipColors) {
+    buf.colors.push(
+      r * ao0,
+      g * ao0,
+      b * ao0,
+      alpha,
+      r * ao1,
+      g * ao1,
+      b * ao1,
+      alpha,
+      r * ao2,
+      g * ao2,
+      b * ao2,
+      alpha,
+      r * ao3,
+      g * ao3,
+      b * ao3,
+      alpha,
+    );
+  }
   buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
 /** Appends one uniform VEC2 attribute tuple for the four vertices of a quad. */
-export const pushQuadUv1 = (buf: GreedyMeshBuffers, u: number, v: number): void => {
+const pushQuadUv1 = (buf: GreedyMeshBuffers, u: number, v: number): void => {
   buf.uv1?.push(u, v, u, v, u, v, u, v);
 };
 
@@ -182,6 +189,7 @@ export const pushCascadeWaterQuad = (
     1,
   );
   pushQuadUv1(buf, flow[0], flow[1]);
-  pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
+  const d = packWaterDepth(0.55, 0);
+  pushQuadDepth(buf, d, d, d, d);
   pushQuadCascade(buf, c0, c0, c1, c1);
 };

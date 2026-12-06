@@ -14,7 +14,6 @@ import {
   createCornerTable,
   isWetCell,
   resolveSharedCorner,
-  waterRiserCorners,
   type CornerTable,
   type SolvedCorner,
   type WaterGrid,
@@ -24,8 +23,9 @@ import {
   WATER_DROP_THRESHOLD,
   pushClippedDryRiser,
   pushWaterRiserQuad,
-  safeQuadNormal,
+  type RiserCornerAttrs,
 } from './worldWaterFlow';
+import { emitLodPerimeterSkirt, isChunkBorderEdge, waterRiserCorners } from './worldWaterHalo';
 
 const WATER_UV_METRES = 8;
 
@@ -49,9 +49,6 @@ const probeCascadeEdgeDrop = (
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
   if (!cell.wet || !nb.wet) return null;
-  const gentleRiver = grid.smoothRivers && (cell.isRiver || nb.isRiver);
-  if (gentleRiver && cell.waterLevel - nb.waterLevel < WATER_DROP_THRESHOLD) return null;
-  if (!gentleRiver && nb.waterLevel >= cell.waterLevel) return null;
   const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
   const [cA, cB] = [
     resolveSharedCorner(grid, table, vxA, vzA, seedA),
@@ -66,10 +63,10 @@ const probeCascadeEdgeDrop = (
     cB.y,
     Math.max(resolveSharedCorner(grid, table, vxB, vzB, seedB ^ flip).y, nb.height),
   );
+  const maxGap = Math.max(cA.y - loA, cB.y - loB);
   const dropOk =
-    cell.waterLevel - nb.waterLevel >= WATER_DROP_THRESHOLD ||
-    Math.max(cA.y - loA, cB.y - loB) >= CASCADE_MIN_DROP_M;
-  if (!dropOk || (cA.y - loA <= 0.15 && cB.y - loB <= 0.15)) return null;
+    cell.waterLevel - nb.waterLevel >= WATER_DROP_THRESHOLD || maxGap >= CASCADE_MIN_DROP_M;
+  if (!dropOk || maxGap <= 0.15) return null;
   return {
     hiA: cA.y,
     hiB: cB.y,
@@ -218,32 +215,7 @@ const emitGreedyCascadeRuns = (
   }
 };
 
-const pushCellCornerNormals = (
-  stepM: number,
-  buf: GreedyMeshBuffers,
-  c00: SolvedCorner,
-  c01: SolvedCorner,
-  c11: SolvedCorner,
-  c10: SolvedCorner,
-): void => {
-  const g0 = [stepM * (c01.y - c11.y), stepM * stepM, stepM * (c00.y - c01.y)] as const;
-  const g1 = [stepM * (c00.y - c10.y), stepM * stepM, stepM * (c10.y - c11.y)] as const;
-  const avgLen = Math.hypot(g0[0] + g1[0], g0[1] + g1[1], g0[2] + g1[2]) || 1;
-  const fb = [
-    (g0[0] + g1[0]) / avgLen,
-    (g0[1] + g1[1]) / avgLen,
-    (g0[2] + g1[2]) / avgLen,
-  ] as const;
-  buf.normals.push(
-    ...safeQuadNormal([c00.nx, c00.ny, c00.nz], fb, g0, g1),
-    ...safeQuadNormal([c01.nx, c01.ny, c01.nz], fb, g0, g1),
-    ...safeQuadNormal([c11.nx, c11.ny, c11.nz], fb, g0, g1),
-    ...safeQuadNormal([c10.nx, c10.ny, c10.nz], fb, g0, g1),
-  );
-};
-
 const pushCellQuadGeom = (
-  grid: WaterGrid,
   buf: GreedyMeshBuffers,
   c00: SolvedCorner,
   c01: SolvedCorner,
@@ -265,7 +237,20 @@ const pushCellQuadGeom = (
     c10.y,
     c10.pz,
   );
-  pushCellCornerNormals(grid.stepM, buf, c00, c01, c11, c10);
+  buf.normals.push(
+    c00.nx,
+    c00.ny,
+    c00.nz,
+    c01.nx,
+    c01.ny,
+    c01.nz,
+    c11.nx,
+    c11.ny,
+    c11.nz,
+    c10.nx,
+    c10.ny,
+    c10.nz,
+  );
   buf.uvs.push(
     c00.px / WATER_UV_METRES,
     c00.pz / WATER_UV_METRES,
@@ -276,7 +261,6 @@ const pushCellQuadGeom = (
     c10.px / WATER_UV_METRES,
     c10.pz / WATER_UV_METRES,
   );
-  for (let i = 0; i < 16; i += 1) buf.colors.push(1);
   buf.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
@@ -288,14 +272,14 @@ const emitWaterCell = (
   x: number,
   z: number,
 ): void => {
-  if (!isWetCell(grid, z * grid.n + x)) return;
+  if (!isWetCell(grid, x, z)) return;
   const c00 = resolveSharedCorner(grid, table, x, z, 3);
   const c01 = resolveSharedCorner(grid, table, x, z + 1, 1);
   const c11 = resolveSharedCorner(grid, table, x + 1, z + 1, 0);
   const c10 = resolveSharedCorner(grid, table, x + 1, z, 2);
-  pushCellQuadGeom(grid, buf, c00, c01, c11, c10);
+  pushCellQuadGeom(buf, c00, c01, c11, c10);
   buf.uv1?.push(c00.fx, c00.fz, c01.fx, c01.fz, c11.fx, c11.fz, c10.fx, c10.fz);
-  pushQuadDepth(buf, c00.depth, c01.depth, c11.depth, c10.depth);
+  pushQuadDepth(buf, c00.packedDepth, c01.packedDepth, c11.packedDepth, c10.packedDepth);
   pushImpactCascadeQuad(
     buf,
     impacts,
@@ -321,6 +305,13 @@ const emitWaterCell = (
   }
 };
 
+const cornerWaveAttrs = (c: SolvedCorner): RiserCornerAttrs => ({
+  depth: c.packedDepth,
+  fx: c.fx,
+  fz: c.fz,
+  crest: c.crestMask,
+});
+
 const emitWaterRiser = (
   grid: WaterGrid,
   table: CornerTable,
@@ -328,14 +319,10 @@ const emitWaterRiser = (
   x: number,
   z: number,
   d: RiserDir,
+  emitSkirt: boolean,
 ): void => {
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
-  if (nb.wet) {
-    const gentleRiver = grid.smoothRivers && (cell.isRiver || nb.isRiver);
-    if (gentleRiver || nb.waterLevel >= cell.waterLevel) return;
-    if (cell.waterLevel - nb.waterLevel >= WATER_DROP_THRESHOLD) return;
-  }
   const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
   const [cA, cB] = [
     resolveSharedCorner(grid, table, vxA, vzA, seedA),
@@ -352,33 +339,32 @@ const emitWaterRiser = (
       Math.max(nb.height, cell.height),
       cA.y,
       cB.y,
-      cA.depth,
-      cB.depth,
-      cA.crestMask,
-      cB.crestMask,
+      cornerWaveAttrs(cA),
+      cornerWaveAttrs(cB),
     );
     return;
   }
   const flip = d.axis === 'x' ? 1 : 2;
-  const loA = Math.min(
-    cA.y,
-    Math.max(resolveSharedCorner(grid, table, vxA, vzA, seedA ^ flip).y, nb.height),
-  );
-  const loB = Math.min(
-    cB.y,
-    Math.max(resolveSharedCorner(grid, table, vxB, vzB, seedB ^ flip).y, nb.height),
-  );
-  if (loA < cA.y - 1e-5 || loB < cB.y - 1e-5) {
+  const [nbA, nbB] = [
+    resolveSharedCorner(grid, table, vxA, vzA, seedA ^ flip),
+    resolveSharedCorner(grid, table, vxB, vzB, seedB ^ flip),
+  ];
+  const [loA, loB] = [
+    Math.min(cA.y, Math.max(nbA.y, nb.height)),
+    Math.min(cB.y, Math.max(nbB.y, nb.height)),
+  ];
+  if (Math.max(cA.y - loA, cB.y - loB) > 1e-4) {
     pushWaterRiserQuad(
       buf,
       [cA.px, loA, cA.pz, cB.px, loB, cB.pz, cB.y, cA.y],
       [d.dx, 0, d.dz],
-      cA.depth,
-      cB.depth,
-      cA.crestMask,
-      cB.crestMask,
+      cornerWaveAttrs(nbA),
+      cornerWaveAttrs(nbB),
+      cornerWaveAttrs(cA),
+      cornerWaveAttrs(cB),
     );
   }
+  if (emitSkirt && isChunkBorderEdge(grid.n, x, z, d)) emitLodPerimeterSkirt(buf, d, cA, cB);
 };
 
 const emitCellRisers = (
@@ -389,11 +375,48 @@ const emitCellRisers = (
   x: number,
   z: number,
 ): void => {
+  if (!isWetCell(grid, x, z)) return;
   const idx = z * grid.n + x;
-  if (!isWetCell(grid, idx)) return;
+  const emitSkirt = grid.downsample?.mode === 'ceilMax';
   for (let dIdx = 0; dIdx < RISER_DIRS.length; dIdx += 1) {
-    if ((cascadeHandled[idx]! & (1 << dIdx)) === 0) {
-      emitWaterRiser(grid, table, buf, x, z, RISER_DIRS[dIdx]!);
+    if ((cascadeHandled[idx]! & (1 << dIdx)) !== 0) continue;
+    emitWaterRiser(grid, table, buf, x, z, RISER_DIRS[dIdx]!, emitSkirt);
+  }
+};
+
+const pushHaloCellImpacts = (
+  grid: WaterGrid,
+  table: CornerTable,
+  impacts: CascadeImpactSegment[],
+  x: number,
+  z: number,
+): void => {
+  if (!isWetCell(grid, x, z)) return;
+  for (const d of RISER_DIRS) {
+    const drop = probeCascadeEdgeDrop(grid, table, x, z, d);
+    if (!drop) continue;
+    impacts.push({
+      ax: drop.cA.px + d.dx * 0.18,
+      az: drop.cA.pz + d.dz * 0.18,
+      bx: drop.cB.px + d.dx * 0.18,
+      bz: drop.cB.pz + d.dz * 0.18,
+      dirX: d.dx,
+      dirZ: d.dz,
+      lo: (drop.loA + drop.loB) * 0.5,
+    });
+  }
+};
+
+const collectHaloCascadeImpacts = (
+  grid: WaterGrid,
+  table: CornerTable,
+  impacts: CascadeImpactSegment[],
+): void => {
+  for (let z = -2; z < grid.n + 2; z += 1) {
+    const inZ = z >= 0 && z < grid.n;
+    for (let x = -2; x < grid.n + 2; x += 1) {
+      if (inZ && x >= 0 && x < grid.n) continue;
+      pushHaloCellImpacts(grid, table, impacts, x, z);
     }
   }
 };
@@ -407,6 +430,7 @@ const emitAllWaterQuads = (
   const table = createCornerTable(grid.n);
   const cascadeHandled = new Uint8Array(count);
   emitGreedyCascadeRuns(grid, table, buf, impacts, cascadeHandled);
+  collectHaloCascadeImpacts(grid, table, impacts);
   emitWaterfallChutes(
     grid.product,
     grid.originX,
@@ -445,6 +469,7 @@ export const emitWaterSurfaceFromArrays = (
     depth: [],
     cascade: [],
     colors: [],
+    skipColors: true,
     indices: [],
   };
   const grid = buildWaterGrid(

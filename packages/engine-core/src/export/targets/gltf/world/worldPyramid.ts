@@ -144,7 +144,25 @@ const pickTileColumn = (
   return pick;
 };
 
-/** Reduces one cell's LOD0 columns into `out[cellIdx]` (preserving road surfaces against neighbor cliff `ceilMax`). */
+const pickDominantWetWaterLevel = (wetLevels: readonly number[]): number => {
+  if (wetLevels.length === 0) return -1e6;
+  let best = wetLevels[0]!;
+  let bestCount = 0;
+  for (let i = 0; i < wetLevels.length; i += 1) {
+    const wl = wetLevels[i]!;
+    let count = 0;
+    for (let j = 0; j < wetLevels.length; j += 1) {
+      if (wetLevels[j] === wl) count += 1;
+    }
+    if (count > bestCount || (count === bestCount && wl > best)) {
+      bestCount = count;
+      best = wl;
+    }
+  }
+  return best;
+};
+
+/** Reduces one cell's LOD0 columns into `out[cellIdx]` (preserving road surfaces and exact wet lake/sea water levels). */
 const reduceCell = (
   base: BaseSamples,
   range: CellRange,
@@ -156,7 +174,7 @@ const reduceCell = (
   const sign = ds.mode === 'ceilMax' ? 1 : -1;
   let best = NaN;
   let roadBest = NaN;
-  let water = -1e6;
+  const wetLevels: number[] = [];
   let flag = 0;
   forEachColumn(base, range, (i) => {
     const h = src.heights[i]!;
@@ -164,12 +182,14 @@ const reduceCell = (
     if ((src.flags[i]! & ROAD_CELL_FLAG) !== 0 && (Number.isNaN(roadBest) || h > roadBest)) {
       roadBest = h;
     }
-    water = Math.max(water, src.waterTops[i]!);
+    const wt = src.waterTops[i]!;
+    if (wt > h + 0.05) wetLevels.push(wt);
     flag |= src.flags[i]!;
   });
   const preserveRoadTile = ds.mode === 'ceilMax' && !Number.isNaN(roadBest);
   const pick = pickTileColumn(base, range, preserveRoadTile ? roadBest : best, preserveRoadTile);
   const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
+  const water = pickDominantWetWaterLevel(wetLevels);
   out.heights[cellIdx] = h;
   out.biomes[cellIdx] = src.biomes[pick]!;
   out.tiles[cellIdx] = src.tiles[pick]!;
@@ -224,15 +244,16 @@ export const sampleDownsampledWaterColumn = (
   const z1 = columnIndexAt(hf, a, cellOriginZ + stepM - eps);
   const sign = ds.mode === 'ceilMax' ? 1 : -1;
   let best = NaN;
-  let water = -1e6;
+  const wetLevels: number[] = [];
   for (let z = z0; z <= z1; z += 1) {
     const wz = columnCentre(hf, a, z);
     for (let x = x0; x <= x1; x += 1) {
       const col = sampleVoxelColumnWater(product, columnCentre(hf, a, x), wz);
       if (Number.isNaN(best) || sign * (col.height - best) > 0) best = col.height;
-      water = Math.max(water, col.waterLevel);
+      if (col.waterLevel > col.height + 0.05) wetLevels.push(col.waterLevel);
     }
   }
   const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
+  const water = pickDominantWetWaterLevel(wetLevels);
   return { height: h, waterLevel: water > h + 0.05 ? water : -1e6 };
 };

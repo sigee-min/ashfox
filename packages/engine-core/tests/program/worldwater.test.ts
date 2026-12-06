@@ -14,6 +14,7 @@ import {
   assertWindingMatchesNormals,
   findWindingConflicts,
   readMeshWorldPositions,
+  unpackWaterDepth,
   windingDecoderReady,
 } from '../support/winding';
 
@@ -74,11 +75,21 @@ const runQuantizationChecks = (): void => {
   }
 };
 
-// #R2-2: welded cells at distinct levels do not smooth together; the step gets a riser.
+// #R2-2: welded cells at distinct levels do not smooth together when smoothRivers=false; the step gets a riser.
 const runStepChecks = (): void => {
   const highDry = uniformWorld(3, 0);
   const levels = new Float32Array([1, 1.25, 1, 1.25]);
-  const buf = emitWaterSurfaceFromArrays(highDry, new Float32Array(4), levels, 2, -1, -1, 1)!;
+  const buf = emitWaterSurfaceFromArrays(
+    highDry,
+    new Float32Array(4),
+    levels,
+    2,
+    -1,
+    -1,
+    1,
+    undefined,
+    false,
+  )!;
   const quads = quadsOf(buf);
   const tops = quads.filter((q) => q.normal[1] > 0.5);
   assert.equal(tops.length, 4, 'welded grid emits 1 quad per wet cell without T-junctions');
@@ -124,7 +135,7 @@ const runChunkShoreChecks = (): void => {
   )!;
   const deepTops = quadsOf(deepBuf).filter((q) => q.normal[1] > 0.5);
   assert.equal(deepTops.length, n * n, 'LOD0/LOD1 emits welded grid cells with zero T-junctions');
-  const depths = deepBuf.depth ?? [];
+  const depths = (deepBuf.depth ?? []).map((d) => unpackWaterDepth(d).depth);
   assert.ok(
     depths.some((d) => d === 0),
     'dry shore corners encode depth=0',
@@ -133,10 +144,7 @@ const runChunkShoreChecks = (): void => {
     depths.some((d) => d >= 3.5),
     'deep interior corners encode depth>=3.5',
   );
-  assert.ok(
-    deepBuf.colors.every((c) => c === 1),
-    'no baked shade',
-  );
+  assert.equal(deepBuf.colors.length, 0, 'water omits vertex color stream');
 };
 
 // Volumetric 3D cascade chutes wind with outward normals in every direction.
@@ -314,7 +322,7 @@ const runNarrowRiverDepthChecks = (): void => {
     -1e6,
   ]);
   const buf = emitWaterSurfaceFromArrays(riverProduct, heights, waterTops, n, 0, 0, 1)!;
-  const depths = buf.depth ?? [];
+  const depths = (buf.depth ?? []).map((d) => unpackWaterDepth(d).depth);
   let interiorDepths = 0;
   let bankDepths = 0;
   for (let v = 0; v < buf.positions.length / 3; v += 1) {

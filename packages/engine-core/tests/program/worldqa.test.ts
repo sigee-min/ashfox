@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
+import { unpackWaterDepth } from '../support/winding';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { compileTestWorld } from '../support/world';
@@ -241,7 +242,10 @@ const runMeshAndHorizonChecks = (): void => {
   };
   assert.equal(countTopQuads(waterMesh), 4, 'welded grid emits 1 quad per wet cell');
   assert.ok(
-    waterMesh.depth?.some((d) => d > 0.3 && d < 3.5),
+    waterMesh.depth?.some((d) => {
+      const m = unpackWaterDepth(d).depth;
+      return m > 0.3 && m < 3.5;
+    }),
     'shallow shore bathymetry preserved',
   );
   const deepMesh = emitWaterSurfaceFromArrays(
@@ -255,7 +259,7 @@ const runMeshAndHorizonChecks = (): void => {
   )!;
   assert.equal(countTopQuads(deepMesh), 4, 'welded deep grid emits 4 T-junction-free quads');
   assert.ok(
-    deepMesh.depth?.some((d) => d >= 3.5),
+    deepMesh.depth?.some((d) => unpackWaterDepth(d).depth >= 3.5),
     'deep bathymetry preserved',
   );
 };

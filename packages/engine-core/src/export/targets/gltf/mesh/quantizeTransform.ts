@@ -1,5 +1,5 @@
 import { align4 } from '@ashfox/internal-contracts';
-import type { GltfBufferView, GltfDocument, GltfNode } from '../contract';
+import type { GltfBufferView, GltfDocument, GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from './binary';
 import type { PositionBounds } from './vertexLayout';
 
@@ -193,4 +193,49 @@ export const compactBufferViews = (
     binary,
     document: { ...doc, buffers, bufferViews: nextViews, accessors, ...(images ? { images } : {}) },
   };
+};
+
+const canonicalAxisBounds = (
+  minV: number,
+  maxV: number,
+  isVertical: boolean,
+): { readonly c: number; readonly h: number } => {
+  const c =
+    isVertical && Math.max(Math.abs(minV), Math.abs(maxV)) <= 127
+      ? 0
+      : Math.round((minV + maxV) * 0.5);
+  const req = Math.max(Math.abs(minV - c), Math.abs(maxV - c), 1e-4);
+  const divs = isVertical
+    ? [256, 128, 64, 32, 16, 8, 4, 2, 1]
+    : [512, 256, 128, 64, 32, 16, 8, 4, 2, 1, 0.5, 0.25];
+  for (const div of divs) {
+    const h = 32767 / div;
+    if (req <= h - 1e-4) return { c, h };
+  }
+  return { c, h: Math.max(req, 1e-4) };
+};
+
+/** Computes chunk-grid-aligned canonical bounds so shared chunk borders quantize bit-identically. */
+export const computeCanonicalWaterBounds = (
+  doc: GltfDocument,
+  binary: Uint8Array,
+  mesh: GltfMesh,
+): PositionBounds => {
+  const mins = [Infinity, Infinity, Infinity];
+  const maxs = [-Infinity, -Infinity, -Infinity];
+  for (const prim of mesh.primitives) {
+    const pos = readAccessorValues(doc, binary, prim.attributes.POSITION);
+    for (let i = 0; i < pos.length; i += 3) {
+      for (let a = 0; a < 3; a += 1) {
+        const v = pos[i + a]!;
+        mins[a] = Math.min(mins[a]!, v);
+        maxs[a] = Math.max(maxs[a]!, v);
+      }
+    }
+  }
+  if (!Number.isFinite(mins[0]!)) return { center: [0, 0, 0], halfExtent: [1, 1, 1] };
+  const bx = canonicalAxisBounds(mins[0]!, maxs[0]!, false);
+  const by = canonicalAxisBounds(mins[1]!, maxs[1]!, true);
+  const bz = canonicalAxisBounds(mins[2]!, maxs[2]!, false);
+  return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
 };

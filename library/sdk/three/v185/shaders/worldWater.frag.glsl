@@ -36,6 +36,7 @@ varying float vDepth;
 varying vec3 vCascade;
 varying float vViewZ;
 varying float vWaveCrest;
+varying float vMarine;
 varying vec4 vReflCoord;
 
 float hash21(vec2 p) {
@@ -150,9 +151,14 @@ void main() {
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
   float gain = (0.36 + 0.64 * distNormFade) * waveAmp;
-  vec3 nA = sampleRipple(baseUv * 1.45 - flowOffset0 + vec2(t * 0.015, -t * 0.011), gain);
-  vec3 nB = sampleRipple(baseUv * 1.85 - flowOffset1 + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
-  vec3 tangN = normalize(mix(nA, nB, pBlend));
+  vec3 tangN;
+  if (flowSpd < 0.04) {
+    tangN = sampleRipple(baseUv * 1.45 + vec2(t * 0.015, -t * 0.011), gain);
+  } else {
+    vec3 nA = sampleRipple(baseUv * 1.45 - flowOffset0 + vec2(t * 0.015, -t * 0.011), gain);
+    vec3 nB = sampleRipple(baseUv * 1.85 - flowOffset1 + vec2(-t * 0.013, t * 0.018) + vec2(0.37, 0.61), gain);
+    tangN = normalize(mix(nA, nB, pBlend));
+  }
 
   vec3 N = surfN;
   if (isVert < 0.35) {
@@ -181,23 +187,28 @@ void main() {
   float optDepth = uHasSceneDepth > 0.5 ? mix(depth, rayDepth, 0.68) : depth;
   float clarity = clamp(uClarity, 0.05, 0.99);
 
-  vec3 shallowTurquoise = vec3(0.06, 0.44, 0.50);
-  vec3 deepCobalt = vec3(0.014, 0.092, 0.235);
-  vec3 bodyAbsorb = exp(-optDepth * vec3(0.56, 0.17, 0.095) * (1.35 - clarity * 0.85));
-  vec3 body = mix(deepCobalt, shallowTurquoise, clamp(bodyAbsorb.g, 0.0, 1.0));
+  float marine = clamp(vMarine, 0.0, 1.0);
+  vec3 shallowCol = mix(vec3(0.10, 0.46, 0.44), vec3(0.06, 0.44, 0.50), marine);
+  vec3 deepCol = mix(vec3(0.025, 0.14, 0.18), vec3(0.014, 0.092, 0.235), marine);
+  vec3 absorbCoeff = mix(vec3(0.68, 0.24, 0.15), vec3(0.56, 0.17, 0.095), marine);
+  vec3 bodyAbsorb = exp(-optDepth * absorbCoeff * (1.35 - clarity * 0.85));
+  vec3 body = mix(deepCol, shallowCol, clamp(bodyAbsorb.g, 0.0, 1.0));
   if (uHasSceneDepth > 0.5) {
     vec3 sceneBg = texture2D(uSceneColorMap, safeRefrUv).rgb;
     body = mix(body, sceneBg * bodyAbsorb, clamp(exp(-optDepth * (0.48 - clarity * 0.34)), 0.06, 0.94));
   }
 
   float sunH = max(dot(L, vec3(0.0, 1.0, 0.0)), 0.05);
-  vec3 viewRay = dist > 0.001 ? (vWorldPos - cameraPosition) / dist : vec3(0.0, -1.0, 0.0);
-  vec3 bedWorldPos = vWorldPos + viewRay * rayDepth;
-  float c0 = causticPattern(bedWorldPos.xz * 0.72 + vec2(t * 0.09, 0.0), t);
-  float c1 = causticPattern(bedWorldPos.xz * 1.15 - vec2(0.0, t * 0.11), t * 1.12);
-  float caustics = (c0 * 0.58 + c1 * 0.42) * exp(-optDepth * 0.42) * sunH * (1.0 - fallMask);
-  float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-  body += vec3(0.16, 0.42, 0.46) * caustics * causticGain * 0.52;
+  float caustics = 0.0;
+  if (depth <= 6.5 && distNormFade >= 0.05) {
+    vec3 viewRay = dist > 0.001 ? (vWorldPos - cameraPosition) / dist : vec3(0.0, -1.0, 0.0);
+    vec3 bedWorldPos = vWorldPos + viewRay * rayDepth;
+    float c0 = causticPattern(bedWorldPos.xz * 0.72 + vec2(t * 0.09, 0.0), t);
+    float c1 = causticPattern(bedWorldPos.xz * 1.15 - vec2(0.0, t * 0.11), t * 1.12);
+    caustics = (c0 * 0.58 + c1 * 0.42) * exp(-optDepth * 0.42) * sunH * (1.0 - fallMask);
+    float causticGain = max(uCausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
+    body += vec3(0.16, 0.42, 0.46) * caustics * causticGain * 0.52;
+  }
 
   float hgForward = pow(max(dot(-V, L), 0.0), 4.0) * 0.68 + pow(max(dot(-V, normalize(L + vec3(0.0, 0.35, 0.0))), 0.0), 2.5) * 0.32;
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
@@ -248,8 +259,9 @@ void main() {
   float boilField = fbm2(worldXZ * 2.8 - vFlow * (t * 0.6) + vec2(0.0, -t * 1.4));
   float impactFoam = impactMask * smoothstep(0.42, 0.82, boilField * 0.65 + shoreN2 * 0.35);
 
+  float waveCapFoam = smoothstep(0.45, 0.92, vWaveCrest * marine) * smoothstep(0.45, 0.80, shoreN1) * 0.42;
   float foamScale = max(uFoamStrength, 0.0) / ASHFOX_DEFAULT_FOAM_STRENGTH;
-  float surfaceFoam = clamp(max(contactFoam, rapidsFoam) * foamScale, 0.0, 1.0) * (0.35 + 0.65 * distNormFade);
+  float surfaceFoam = clamp(max(max(contactFoam, rapidsFoam), waveCapFoam) * foamScale, 0.0, 1.0) * (0.35 + 0.65 * distNormFade);
   float fallWisp = clamp(fallFoam * foamScale, 0.0, 1.0) * 0.14;
   float crestRim = clamp(crestFoam * foamScale, 0.0, 1.0) * 0.20;
   float impactBoil = clamp(impactFoam * foamScale, 0.0, 1.0) * 0.30;

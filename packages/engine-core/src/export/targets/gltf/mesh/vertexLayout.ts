@@ -239,10 +239,11 @@ export const computeVertexLayout = (
   joints: ArrayLike<number> | undefined,
   colors: ArrayLike<number> | undefined,
   tangents?: ArrayLike<number>,
+  quantizePos = true,
 ): VertexLayout => {
   const count = positions.length / 3;
   const colorComponentCount: 3 | 4 = colors?.length === count * 4 ? 4 : 3;
-  const quantizedPosition = fitsNormalizedSigned(positions);
+  const quantizedPosition = quantizePos && fitsNormalizedSigned(positions);
   const quantizedNormal = fitsNormalizedSigned(normals);
   const quantizedTangent = tangents !== undefined && fitsNormalizedSigned(tangents);
   const uvNormalized = uvs !== undefined && fitsNormalizedUnsigned(uvs);
