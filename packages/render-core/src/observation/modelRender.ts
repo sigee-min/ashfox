@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import type { ProjectDocument } from '@ashfox/engine-core';
+import { computeRenderedSceneBounds } from '../bounds';
 import { projectToThreeScene } from '../projection';
 import { applyAnimationPose } from '../animationPose';
 import { replayClipTime, type ReplayFramePlan } from '../capture/replayTiming';
@@ -52,13 +53,11 @@ const sampleAnimatedBounds = (
   clip: ProjectDocument['animations'][string] | undefined,
 ): THREE.Box3 => {
   const bounds = new THREE.Box3();
-  const sampleBounds = new THREE.Box3();
   const sampleCount = replay && clip ? 33 : 1;
   for (let i = 0; i < sampleCount; i++) {
     const time = replay && clip ? (clip.durationSeconds * i) / 32 : v.time;
     applyAnimationPose(model, projection, clip?.id ?? null, time);
-    projection.root.updateMatrixWorld(true);
-    bounds.union(sampleBounds.setFromObject(projection.root));
+    bounds.union(computeRenderedSceneBounds(projection.root));
   }
   return bounds;
 };
@@ -165,8 +164,7 @@ export const renderModelFrames = (
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
   if (shouldAttachGroundShadow(v)) {
     applyAnimationPose(model, projection, clip?.id ?? null, v.time);
-    projection.root.updateMatrixWorld(true);
-    groundShadow = createGroundContactShadow(new THREE.Box3().setFromObject(projection.root), {
+    groundShadow = createGroundContactShadow(computeRenderedSceneBounds(projection.root), {
       studioStage: v.background === 'environment',
     });
     surface.scene.add(groundShadow.object);

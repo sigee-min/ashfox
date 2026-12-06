@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeRenderedSceneBounds } from '../bounds';
 import { computePlayableWorldBounds, type WorldMetaView } from '../worldLoadHelp';
 import type { DevInspectRef, OrbitState, ViewerContext } from './contract';
 import { renderInspectSelection } from './dom';
@@ -75,7 +76,7 @@ export const frameOrbitToRoot = (root: THREE.Object3D, orbit: OrbitState): void 
     orbit.phi = Math.acos(Math.max(-1, Math.min(1, dy / dist)));
     return;
   }
-  const box = meta ? computePlayableWorldBounds(root) : new THREE.Box3().setFromObject(root);
+  const box = meta ? computePlayableWorldBounds(root) : computeRenderedSceneBounds(root);
   if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new THREE.Sphere());
   orbit.target.copy(sphere.center);

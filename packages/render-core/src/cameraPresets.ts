@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeRenderedSceneBounds } from './bounds';
 
 import {
   projectSignedViewFrame,
@@ -88,8 +89,7 @@ const resolveSubjectBounds = (
 ): THREE.Box3 | null => {
   if (!subject) return null;
   if (subject instanceof THREE.Box3) return subject;
-  subject.updateWorldMatrix(true, true);
-  const bounds = new THREE.Box3().setFromObject(subject);
+  const bounds = computeRenderedSceneBounds(subject);
   return bounds.isEmpty() ? null : bounds;
 };
 

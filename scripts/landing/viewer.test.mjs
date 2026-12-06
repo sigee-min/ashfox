@@ -40,6 +40,8 @@ try {
     applyAnimationPose,
     projectToThreeScene,
     createMotionController,
+    computeRenderedSceneBounds,
+    framePerspectiveOptically,
     GLTFLoader,
     MeshoptDecoder,
     sharedTexturePlugin,
@@ -57,6 +59,10 @@ try {
       export { applyAnimationPose } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/animationPose.ts'))};
       export { projectToThreeScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/projection.ts'))};
       export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
+      export {
+        computeRenderedSceneBounds,
+        framePerspectiveOptically,
+      } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/bounds.ts'))};
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
       export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
@@ -430,6 +436,54 @@ try {
     first.dispose();
     assert.notEqual(await atlas('chunks'), first, 'a disposed atlas leaves the cache');
     assert.equal(decoded.length, 3);
+  }
+
+  // 4. Quantized SkinnedMesh bounds recomputation & optical NDC centering
+  {
+    const s = (bit, i) => (i & bit ? 32767 : -32767);
+    const qPos = Array.from({ length: 8 }, (_, i) => [s(1, i), s(2, i), s(4, i)]).flat();
+    const wArr = Array.from({ length: 8 }, () => [1, 0, 0, 0]).flat();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Int16BufferAttribute(qPos, 3, true));
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Array(32).fill(0), 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wArr, 4));
+    const bone = new THREE.Bone();
+    const inv = new THREE.Matrix4().compose(
+      new THREE.Vector3(0, 0.96, 0),
+      new THREE.Quaternion(),
+      new THREE.Vector3(0.3, 0.96, 0.3),
+    );
+    const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+    mesh.add(bone);
+    mesh.bind(new THREE.Skeleton([bone], [inv]), new THREE.Matrix4());
+    mesh.computeBoundingBox(); // pre-populate stale bind-pose box
+    const skinRoot = new THREE.Group();
+    const zeroVar = new THREE.Mesh(
+      new THREE.BoxGeometry(10, 50, 10),
+      new THREE.MeshBasicMaterial(),
+    );
+    zeroVar.scale.set(0, 0, 0);
+    const lod1 = new THREE.Mesh(new THREE.BoxGeometry(10, 50, 10), new THREE.MeshBasicMaterial());
+    lod1.name = 'body_LOD1';
+    lod1.visible = false;
+    skinRoot.add(mesh, zeroVar, lod1);
+    const b0 = computeRenderedSceneBounds(skinRoot);
+    assert.ok(Math.abs(b0.min.y) < 1e-3 && Math.abs(b0.max.y - 1.92) < 1e-3);
+    assert.ok(Math.abs(b0.getCenter(new THREE.Vector3()).y - 0.96) < 1e-3);
+    bone.position.y = 1.0;
+    const b1 = computeRenderedSceneBounds(skinRoot);
+    assert.ok(Math.abs(b1.min.y - 1.0) < 1e-3 && Math.abs(b1.max.y - 2.92) < 1e-3);
+    const cam = new THREE.PerspectiveCamera(34, 640 / 480, 0.05, 500);
+    framePerspectiveOptically(cam, b0, { azimuth: Math.PI + 0.65, elevation: 0.34, padding: 1.14 });
+    const ndc = [b0.min.x, b0.max.x].flatMap((x) =>
+      [b0.min.y, b0.max.y].flatMap((y) =>
+        [b0.min.z, b0.max.z].map((z) => new THREE.Vector3(x, y, z).project(cam)),
+      ),
+    );
+    const [minX, maxX] = [Math.min(...ndc.map((p) => p.x)), Math.max(...ndc.map((p) => p.x))];
+    const [minY, maxY] = [Math.min(...ndc.map((p) => p.y)), Math.max(...ndc.map((p) => p.y))];
+    assert.ok(minX >= -0.88 && maxX <= 0.88 && minY >= -0.88 && maxY <= 0.88);
+    assert.ok(Math.abs((minX + maxX) * 0.5) < 0.01 && Math.abs((minY + maxY) * 0.5) < 0.02);
   }
 
   console.log('viewer expression-variant clip-reset unit tests passed');
