@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, compileProjectBundle, openAssetProject } from '../../src';
+import {
+  compileDirectoryWorkspace,
+  compileProjectBundleResolved,
+  openAssetProject,
+} from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
@@ -78,9 +82,9 @@ for (const id of ['root/base', 'root/lid']) {
   assert.ok(node?.kind === 'cube' && !node.boxUv, `${id} is per-face`);
 }
 
-const gltfTarget = { target: 'gltf', modelPath: 'main' } as const;
+const glbTarget = { target: 'glb', modelPath: 'main' } as const;
 const gltf = buildGltf(
-  validateExportTarget(adaptProjectForExport(doc, gltfTarget), {
+  validateExportTarget(adaptProjectForExport(doc, glbTarget), {
     profileId: 'gltf.2',
     errorMessage: 'glTF fixture failed validation.',
   }).document,
@@ -96,17 +100,28 @@ const canonicalFaces = gltfWorldFaces(
   1 / 16,
 );
 assert.equal(canonicalFaces.length, 10);
-for (const target of ['bedrock', 'geckolib5'] as const) {
-  const files = compileProjectBundle(project, {
-    target,
-    namespace: 'demo',
-    modelPath: 'main',
-  }).files;
-  const geo = files.find((file) => file.path.endsWith('.geo.json'));
-  assert.ok(geo && 'text' in geo && typeof geo.text === 'string');
-  assert.deepEqual(
-    minecraftWorldFaces(JSON.parse(geo.text)['minecraft:geometry'][0].bones),
-    canonicalFaces,
-    `${target} per-face UVs must keep every face's texel rect and orientation`,
-  );
-}
+const pending = (async () => {
+  for (const target of ['bedrock', 'geckolib5'] as const) {
+    const files = (
+      await compileProjectBundleResolved(
+        project,
+        {
+          target,
+          namespace: 'demo',
+          modelPath: 'main',
+        },
+        { resolveBlob: async () => null },
+      )
+    ).files;
+    const geo = files.find((file) => file.path.endsWith('.geo.json'));
+    assert.ok(geo && 'text' in geo && typeof geo.text === 'string');
+    assert.deepEqual(
+      minecraftWorldFaces(JSON.parse(geo.text)['minecraft:geometry'][0].bones),
+      canonicalFaces,
+      `${target} per-face UVs must keep every face's texel rect and orientation`,
+    );
+  }
+})();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

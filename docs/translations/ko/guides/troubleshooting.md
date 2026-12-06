@@ -4,7 +4,7 @@
 
 | 증상·코드 | 조치 |
 | --- | --- |
-| `cli.arguments` | `init`, `doctor`, `build`는 `--json`을 지원(`build`는 `--bindings` 포함). `check`, `render`, `dev`, `library`, `docs` 옵션은 [CLI 레퍼런스](cli.md)와 [렌더링과 확인](observe.md) 참고 |
+| `cli.arguments` | `init`, `doctor`, `build`는 `--json`을 지원(`build`는 `--sdk` 포함). `check`, `render`, `dev`, `library`, `docs` 옵션은 [CLI 레퍼런스](cli.md)와 [렌더링과 확인](observe.md) 참고 |
 | `workspace.config` | 표시된 필드 수정. 루트는 필수 package·build·export와 선택 `packs`를 갖는 정확한 버전 2 설정이며 알 수 없는 필드는 실패 |
 | 예상하지 않은 에셋 빌드 | check·build는 상위 `.ashfoxworkspace`의 전체 프로젝트 선택. 독립 관찰·export는 명시 입력만 선택. 파일을 명시하거나 독립 진입점을 설정 범위 밖에 배치 |
 | 누락·미등록 원본이나 모듈 | 선택된 원본과 도달 가능한 모듈 등록, include·ignore·상대 import 수정 |
@@ -27,7 +27,7 @@
 
 ## 임포트 결과가 이상한 경우
 
-- **GLB 로드 실패:** portable 인코딩을 쓰거나 매니페스트의 모든 `requiredExtensions`를 임포터에서 지원하세요.
+- **GLB 로드 실패:** 게임 매니페스트의 모든 `requiredExtensions`(`KHR_mesh_quantization`, `EXT_meshopt_compression`)를 임포터에서 지원하세요.
 - **모델 크기 오류:** 원본 치수와 임포터 단위 변환을 확인하세요. `unitsPerMeter`는 추가 크기가 이미 적용된 결과가 아닌 힌트이며 한 번 적용합니다.
 - **흐린 스프라이트:** 엔진에서 필터와 단위당 픽셀 설정을 적용하세요.
 - **Minecraft 이미지 누락:** namespace·아이템 ID·아이템 정의 형태·팩 포맷 메타데이터를 확인하세요. 메타데이터만으로 새 아이템을 등록하지 않습니다.

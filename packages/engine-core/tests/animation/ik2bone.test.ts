@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { loadStdLibsCached } from '../support/showcasecache';
 import {
   compileDirectoryWorkspace,
-  compileProjectBundle,
+  compileProjectBundleResolved,
   generateRuntimeSdk,
   openAssetProject,
+  parseGlbContainer,
   readExportAdapterInput,
   solveArmChainLocalIk,
   solveArmTwoBoneIk,
-  virtualLibrarySpecifierFromPath,
   type CompiledModel,
   type Vec3,
 } from '../../src';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
+import { canonicalTextureBytes } from '../../src/export/texture';
 import { mulQuat, quatFromAxisAngle, rotateVec3ByQuat } from '../../src/animation/quat';
 import {
   sampleComposedNumericTransformChannel,
@@ -22,20 +24,7 @@ import {
 } from '../../src/animation/numericChannel';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStd = (dir: string, rel = '', out = new Map<string, string>()): Map<string, string> => {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) loadStd(full, next, out);
-    else if (entry.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-const virtualLibs = loadStd(path.join(repoRoot, 'library/std'));
+const virtualLibs = loadStdLibsCached();
 
 const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
   const err = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -102,15 +91,13 @@ const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
   const gdActor = generateRuntimeSdk('godot', sample).find(
     (f) => f.fileName === 'ashfox_actor.gd',
   )!.content;
-  assert.match(three, /alignWeaponGripToMount/);
-  assert.match(three, /solveTwoBoneArmIkThree/);
-  assert.match(three, /applyEquippedOffhandIk/);
-  assert.match(csActor, /AlignGripToMount/);
-  assert.match(csActor, /SolveTwoBoneArmIk/);
-  assert.match(csActor, /ApplyEquippedOffhandIk/);
-  assert.match(gdActor, /_align_grip_to_mount/);
-  assert.match(gdActor, /solve_two_bone_arm_ik/);
-  assert.match(gdActor, /_apply_equipped_offhand_ik/);
+  for (const [text, patterns] of [
+    [three, [/alignWeaponGripToMount/, /solveTwoBoneArmIkThree/, /applyEquippedOffhandIk/]],
+    [csActor, [/AlignGripToMount/, /SolveTwoBoneArmIk/, /ApplyEquippedOffhandIk/]],
+    [gdActor, [/_align_grip_to_mount/, /solve_two_bone_arm_ik/, /_apply_equipped_offhand_ik/]],
+  ] as const) {
+    for (const pattern of patterns) assert.match(text, pattern);
+  }
 }
 
 // 3. Cross-proportion x all-weapon verification matrix (< 0.02m grip, < 0.03m offhand IK lock).
@@ -190,19 +177,36 @@ const sampleModelClipAtMid = (
   }
 };
 
-const compileProportionChar = (skelName: string): { model: CompiledModel; doc: GltfDocument } => {
+const exportGlbDoc = async (
+  opened: Extract<ReturnType<typeof openAssetProject>, { ok: true }>['project'],
+  modelPath: string,
+): Promise<GltfDocument> => {
+  const textures = new Map(
+    Object.values(opened.document.textures).map((t) => [
+      t.source.key,
+      { bytes: canonicalTextureBytes(opened.document, t), contentType: t.source.contentType },
+    ]),
+  );
+  const bundle = await compileProjectBundleResolved(
+    opened,
+    readExportAdapterInput({ target: 'glb', modelPath }),
+    { resolveBlob: async (blob) => textures.get(blob.key) ?? null },
+  );
+  const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
+  assert.ok(glbFile?.kind === 'binary', `${modelPath} missing glb binary`);
+  return parseGlbContainer<GltfDocument>(glbFile.data)!.gltf;
+};
+
+const compileProportionChar = async (
+  skelName: string,
+): Promise<{ model: CompiledModel; doc: GltfDocument }> => {
   const src = `ashfox 1
 model ${skelName.toLowerCase()} {
-  import "std/model/rig/biped" as biped;
-  import "std/model/anatomy/human_body" as body_kit;
-  import "std/model/motion/humanoid/onehand_melee" as m1;
-  import "std/model/motion/humanoid/twohand_melee" as m2;
-  import "std/model/motion/humanoid/bow" as mb;
-  import "std/model/motion/humanoid/crossbow" as mx;
-  import "std/model/motion/humanoid/staff" as ms;
-  import "std/model/motion/humanoid/shield" as msh;
-  settings { density = 16; forward = north; profile = creature; }
-  skeleton = biped.${skelName};
+  import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/onehand_melee" as m1; import "std/model/motion/humanoid/twohand_melee" as m2;
+  import "std/model/motion/humanoid/bow" as mb; import "std/model/motion/humanoid/crossbow" as mx;
+  import "std/model/motion/humanoid/staff" as ms; import "std/model/motion/humanoid/shield" as msh;
+  settings { density = 16; forward = north; profile = creature; } skeleton = biped.${skelName};
   motions = [m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];
   surface skin: body_kit.HumanBodySurface {
     material = double;
@@ -250,15 +254,9 @@ model ${skelName.toLowerCase()} {
     identity: { id: skelName, revision: 'r1', createdAt: '2000-01-01T00:00:00.000Z' },
   });
   assert.ok(opened.ok);
-  const bundle = compileProjectBundle(
-    opened.project,
-    readExportAdapterInput({ target: 'gltf', modelPath: `models/${skelName.toLowerCase()}` }),
-  );
-  const gltfFile = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.gltf'));
-  assert.ok(gltfFile?.kind === 'json');
   return {
     model: opened.project.document as unknown as CompiledModel,
-    doc: gltfFile.data as unknown as GltfDocument,
+    doc: await exportGlbDoc(opened.project, `models/${skelName.toLowerCase()}`),
   };
 };
 
@@ -318,7 +316,9 @@ const collectWeaponDeps = (
   return { neededPkgs, neededMods };
 };
 
-const loadWorkspaceWeapons = (wsPath: string): { id: string; doc: GltfDocument }[] => {
+const loadWorkspaceWeapons = async (
+  wsPath: string,
+): Promise<{ id: string; doc: GltfDocument }[]> => {
   const wsDir = path.dirname(path.join(repoRoot, wsPath));
   const rawWs = JSON.parse(fs.readFileSync(path.join(repoRoot, wsPath), 'utf8')) as {
     packages: RawWsPkg[];
@@ -362,8 +362,9 @@ const loadWorkspaceWeapons = (wsPath: string): { id: string; doc: GltfDocument }
     virtualLibs,
   );
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  return compiled.products.flatMap((prod) => {
-    if (prod.kind !== 'model') return [];
+  const out: { id: string; doc: GltfDocument }[] = [];
+  for (const prod of compiled.products) {
+    if (prod.kind !== 'model') continue;
     const eObj = prod.entry as unknown as string | { entryName?: string; name?: string };
     const wId = typeof eObj === 'string' ? eObj : (eObj.entryName ?? eObj.name ?? 'weapon');
     const opened = openAssetProject({
@@ -372,21 +373,10 @@ const loadWorkspaceWeapons = (wsPath: string): { id: string; doc: GltfDocument }
       identity: { id: wId, revision: 'r1', createdAt: '2000-01-01T00:00:00.000Z' },
     });
     assert.ok(opened.ok, `${wId}: ${opened.ok ? '' : JSON.stringify(opened.diagnostics)}`);
-    const bundle = compileProjectBundle(
-      opened.project,
-      readExportAdapterInput({ target: 'gltf', modelPath: `weapons/${wId}` }),
-    );
-    const gltfFile = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.gltf'));
-    assert.ok(gltfFile?.kind === 'json', `${wId} missing gltf json`);
-    return [
-      {
-        id: wId,
-        doc: appendHooksToGltfDocument(gltfFile.data as unknown as GltfDocument, prod.hooks, {
-          unitScale: 1 / 16,
-        }),
-      },
-    ];
-  });
+    const doc = await exportGlbDoc(opened.project, `weapons/${wId}`);
+    out.push({ id: wId, doc: appendHooksToGltfDocument(doc, prod.hooks, { unitScale: 1 / 16 }) });
+  }
+  return out;
 };
 
 const MOTION_CLIP_BY_SET: Readonly<Record<string, string>> = {
@@ -406,86 +396,98 @@ const PROPORTIONS = [
   'BruteBipedSkeleton',
 ];
 
-const weapons = loadWorkspaceWeapons('showcase/.ashfoxworkspace');
-assert.equal(weapons.length, 22, `expected 22 standalone weapons, got ${weapons.length}`);
+const main = async (): Promise<void> => {
+  const weapons = await loadWorkspaceWeapons('showcase/.ashfoxworkspace');
+  assert.equal(weapons.length, 22, `expected 22 standalone weapons, got ${weapons.length}`);
 
-for (const skel of PROPORTIONS) {
-  const charData = compileProportionChar(skel);
-  for (const sock of [
-    'anchor_main_hand',
-    'anchor_off_hand',
-    'anchor_back_mount',
-    'anchor_head_mount',
-  ]) {
-    assert.ok(
-      charData.doc.nodes.some((n) => n.name === sock),
-      `${skel} missing auto socket ${sock}; nodes=${JSON.stringify(charData.doc.nodes.map((n) => n.name))}`,
-    );
-  }
-  for (const wpn of weapons) {
-    const wMeta = wpn.doc.extras?.ashfox?.weapon as
-      { socket?: string; motion_set?: string; twoHanded?: boolean } | undefined;
-    assert.ok(wMeta, `${wpn.id} missing extras.ashfox.weapon`);
-    const gripIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_grip');
-    assert.ok(gripIdx >= 0, `${wpn.id} missing anchor_grip`);
-    const clipName = MOTION_CLIP_BY_SET[wMeta.motion_set ?? 'onehand_melee'] ?? 'onehand_idle';
-    const charPoses = buildPosesFromGltf(charData.doc);
-    sampleModelClipAtMid(charData.model, charData.doc, charPoses, clipName);
-    const mountName = wMeta.socket === 'off_hand' ? 'anchor_off_hand' : 'anchor_main_hand';
-    const mountIdx = charData.doc.nodes.findIndex((n) => n.name === mountName);
-    const mountWorld = worldTransformOf(charData.doc, charPoses, mountIdx);
-    const wPoses = buildPosesFromGltf(wpn.doc);
-    const gripLocal = worldTransformOf(wpn.doc, wPoses, gripIdx);
-    const rootPos: Vec3 = [
-      mountWorld.pos[0] - rotateVec3ByQuat(gripLocal.pos, mountWorld.rot)[0],
-      mountWorld.pos[1] - rotateVec3ByQuat(gripLocal.pos, mountWorld.rot)[1],
-      mountWorld.pos[2] - rotateVec3ByQuat(gripLocal.pos, mountWorld.rot)[2],
-    ];
-    const placedGripOff = rotateVec3ByQuat(gripLocal.pos, mountWorld.rot);
-    const placedGripWorld: Vec3 = [
-      rootPos[0] + placedGripOff[0],
-      rootPos[1] + placedGripOff[1],
-      rootPos[2] + placedGripOff[2],
-    ];
-    assertVecNear(placedGripWorld, mountWorld.pos, 0.02, `${skel} x ${wpn.id} primary grip`);
-
-    const offhandIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_offhand_grip');
-    if (wMeta.twoHanded && offhandIdx >= 0 && mountName === 'anchor_main_hand') {
-      const offLocal = worldTransformOf(wpn.doc, wPoses, offhandIdx);
-      const offOff = rotateVec3ByQuat(offLocal.pos, mountWorld.rot);
-      const targetPos: Vec3 = [
-        rootPos[0] + offOff[0],
-        rootPos[1] + offOff[1],
-        rootPos[2] + offOff[2],
-      ];
-      const nodeIdx = (id: string) =>
-        charData.doc.nodes.findIndex((n) => (n.extras?.ashfoxId ?? n.name) === id || n.name === id);
-      const uIdx = nodeIdx('left_arm');
-      const lIdx = nodeIdx('left_forearm');
-      const eIdx = charData.doc.nodes.findIndex((n) => n.name === 'anchor_off_hand');
-      const pIdx = charData.doc.nodes.findIndex((n) => n.children?.includes(uIdx));
-      const parentW = worldTransformOf(charData.doc, charPoses, pIdx);
-      const upperW = worldTransformOf(charData.doc, charPoses, uIdx);
-      const lowerW = worldTransformOf(charData.doc, charPoses, lIdx);
-      const effW = worldTransformOf(charData.doc, charPoses, eIdx);
-      const solved = solveArmChainLocalIk(
-        {
-          shoulderPos: upperW.pos,
-          elbowPos: lowerW.pos,
-          effectorPos: effW.pos,
-          targetPos,
-          poleDir: [-0.6, -0.35, 0.72],
-        },
-        { parentWorldQuat: parentW.rot, upperWorldQuat: upperW.rot, lowerWorldQuat: lowerW.rot },
+  for (const skel of PROPORTIONS) {
+    const charData = await compileProportionChar(skel);
+    for (const sock of [
+      'anchor_main_hand',
+      'anchor_off_hand',
+      'anchor_back_mount',
+      'anchor_head_mount',
+    ]) {
+      assert.ok(
+        charData.doc.nodes.some((n) => n.name === sock),
+        `${skel} missing auto socket ${sock}; nodes=${JSON.stringify(charData.doc.nodes.map((n) => n.name))}`,
       );
-      charPoses.get(uIdx)!.rot = [...solved.upperLocalQuat];
-      charPoses.get(lIdx)!.rot = [...solved.lowerLocalQuat];
-      const nextEff = worldTransformOf(charData.doc, charPoses, eIdx);
-      assertVecNear(nextEff.pos, targetPos, 0.03, `${skel} x ${wpn.id} offhand IK lock`);
+    }
+    for (const wpn of weapons) {
+      const wMeta = wpn.doc.extras?.ashfox?.weapon as
+        { socket?: string; motion_set?: string; twoHanded?: boolean } | undefined;
+      assert.ok(wMeta, `${wpn.id} missing extras.ashfox.weapon`);
+      const gripIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_grip');
+      assert.ok(gripIdx >= 0, `${wpn.id} missing anchor_grip`);
+      const clipName = MOTION_CLIP_BY_SET[wMeta.motion_set ?? 'onehand_melee'] ?? 'onehand_idle';
+      const charPoses = buildPosesFromGltf(charData.doc);
+      sampleModelClipAtMid(charData.model, charData.doc, charPoses, clipName);
+      const mountName = wMeta.socket === 'off_hand' ? 'anchor_off_hand' : 'anchor_main_hand';
+      const mountIdx = charData.doc.nodes.findIndex((n) => n.name === mountName);
+      const mountWorld = worldTransformOf(charData.doc, charPoses, mountIdx);
+      const wPoses = buildPosesFromGltf(wpn.doc);
+      const gripLocal = worldTransformOf(wpn.doc, wPoses, gripIdx);
+      const gripOff = rotateVec3ByQuat(gripLocal.pos, mountWorld.rot);
+      const rootPos: Vec3 = [
+        mountWorld.pos[0] - gripOff[0],
+        mountWorld.pos[1] - gripOff[1],
+        mountWorld.pos[2] - gripOff[2],
+      ];
+      assertVecNear(
+        [rootPos[0] + gripOff[0], rootPos[1] + gripOff[1], rootPos[2] + gripOff[2]],
+        mountWorld.pos,
+        0.02,
+        `${skel} x ${wpn.id} primary grip`,
+      );
+
+      const offhandIdx = wpn.doc.nodes.findIndex((n) => n.name === 'anchor_offhand_grip');
+      if (wMeta.twoHanded && offhandIdx >= 0 && mountName === 'anchor_main_hand') {
+        const offLocal = worldTransformOf(wpn.doc, wPoses, offhandIdx);
+        const offOff = rotateVec3ByQuat(offLocal.pos, mountWorld.rot);
+        const target: Vec3 = [
+          rootPos[0] + offOff[0],
+          rootPos[1] + offOff[1],
+          rootPos[2] + offOff[2],
+        ];
+        const nodeIdx = (id: string) =>
+          charData.doc.nodes.findIndex(
+            (n) => (n.extras?.ashfoxId ?? n.name) === id || n.name === id,
+          );
+        const uIdx = nodeIdx('left_arm');
+        const lIdx = nodeIdx('left_forearm');
+        const eIdx = charData.doc.nodes.findIndex((n) => n.name === 'anchor_off_hand');
+        const pIdx = charData.doc.nodes.findIndex((n) => n.children?.includes(uIdx));
+        const parentW = worldTransformOf(charData.doc, charPoses, pIdx);
+        const upperW = worldTransformOf(charData.doc, charPoses, uIdx);
+        const lowerW = worldTransformOf(charData.doc, charPoses, lIdx);
+        const effW = worldTransformOf(charData.doc, charPoses, eIdx);
+        const solved = solveArmChainLocalIk(
+          {
+            shoulderPos: upperW.pos,
+            elbowPos: lowerW.pos,
+            effectorPos: effW.pos,
+            targetPos: target,
+            poleDir: [-0.6, -0.35, 0.72],
+          },
+          { parentWorldQuat: parentW.rot, upperWorldQuat: upperW.rot, lowerWorldQuat: lowerW.rot },
+        );
+        charPoses.get(uIdx)!.rot = [...solved.upperLocalQuat];
+        charPoses.get(lIdx)!.rot = [...solved.lowerLocalQuat];
+        assertVecNear(
+          worldTransformOf(charData.doc, charPoses, eIdx).pos,
+          target,
+          0.03,
+          `${skel} x ${wpn.id} offhand IK lock`,
+        );
+      }
     }
   }
-}
 
-console.log(
-  `ik2bone matrix passed: ${PROPORTIONS.length} proportions x ${weapons.length} weapons (${PROPORTIONS.length * weapons.length} pairs)`,
-);
+  console.log(
+    `ik2bone matrix passed: ${PROPORTIONS.length} proportions x ${weapons.length} weapons (${PROPORTIONS.length * weapons.length} pairs)`,
+  );
+};
+const pending = main();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

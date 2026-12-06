@@ -1,6 +1,7 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '../contract';
 import { CS_HOT_RELOAD_FIELDS, CS_HOT_RELOAD_METHODS, CS_HOT_RELOAD_TYPES } from '../hotReload';
 import { UNITY_ACTOR_BODY_LINES } from './actor';
+import { emitUnityHookSchemas } from './hookSchemas';
 import { CS_CROWD_METHODS, CS_CROWD_TYPES } from './crowd';
 import { CS_CLIP_FIELDS, CS_CLIP_METHODS, CS_CLIP_TYPES } from './clips';
 import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './instancing';
@@ -215,33 +216,37 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const manifestNote = options?.manifest
     ? `// Manifest assets (${options.manifest.assets.length}): ${options.manifest.assets.map((a) => a.id).join(', ')}\n`
     : '';
+  const hookSchemaLines = emitUnityHookSchemas(options?.hookSchemas ?? [], {
+    namespace: options?.hookNamespace ?? 'Ashfox.Hooks',
+    ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
+  });
+  const runtimeContent =
+    manifestNote +
+    wrapCsNamespace(
+      ns,
+      [
+        'using System;',
+        'using System.Collections.Generic;',
+        'using System.Globalization;',
+        'using System.IO;',
+        'using System.Text;',
+        'using UnityEngine;',
+        'using UnityEngine.Networking;',
+      ],
+      [
+        ...UNITY_RUNTIME_TYPES,
+        ...CS_INSTANCING_TYPES,
+        ...CS_SPRITE_TYPES,
+        ...CS_CROWD_TYPES,
+        ...CS_WORLD_TYPES,
+        ...UNITY_RUNTIME_HEADER,
+        ...UNITY_RUNTIME_AUDIO,
+        ...UNITY_RUNTIME_METHODS,
+      ],
+    ) +
+    (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
   return Object.freeze([
-    unityFile(
-      'AshfoxRuntime.cs',
-      manifestNote +
-        wrapCsNamespace(
-          ns,
-          [
-            'using System;',
-            'using System.Collections.Generic;',
-            'using System.Globalization;',
-            'using System.IO;',
-            'using System.Text;',
-            'using UnityEngine;',
-            'using UnityEngine.Networking;',
-          ],
-          [
-            ...UNITY_RUNTIME_TYPES,
-            ...CS_INSTANCING_TYPES,
-            ...CS_SPRITE_TYPES,
-            ...CS_CROWD_TYPES,
-            ...CS_WORLD_TYPES,
-            ...UNITY_RUNTIME_HEADER,
-            ...UNITY_RUNTIME_AUDIO,
-            ...UNITY_RUNTIME_METHODS,
-          ],
-        ),
-    ),
+    unityFile('AshfoxRuntime.cs', runtimeContent),
     unityFile(
       'AshfoxAssetActor.cs',
       wrapCsNamespace(

@@ -10,9 +10,6 @@ import {
   synthesizeProceduralStructureTile,
   type StructureProceduralSurface,
 } from '../../../textures/procedural/structure';
-import { encodeBase64Bytes } from '../../../textures/textureRecipe/base64';
-import { encodeCanonicalPng } from '../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../textures/textureRecipe/raster';
 import { sha256ByteDigest } from '../../../provenance/digest';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { BlockRenderLayer } from '../tiles/blocks';
@@ -152,15 +149,12 @@ const encodeSheetAsset = (
   packedAtlas: boolean,
 ): TextureAsset => {
   const { width, height } = sheet;
-  const enc = (bytes: Uint8Array): Uint8Array =>
-    encodeCanonicalPng(createCanonicalTextureRaster(width, height, bytes));
-  const basePng = enc(sheet.baseRgba);
   const pbr: TexturePbrMaterial = deepFreeze({
     roughness: 1,
     metallic: 1,
-    baseColorPngBase64: encodeBase64Bytes(basePng),
-    metallicRoughnessPngBase64: encodeBase64Bytes(enc(sheet.mrRgba)),
-    normalPngBase64: encodeBase64Bytes(enc(sheet.normRgba)),
+    baseColor: { width, height, rgba: sheet.baseRgba },
+    metallicRoughness: { width, height, rgba: sheet.mrRgba },
+    normal: { width, height, rgba: sheet.normRgba },
   });
   const raster: TextureRaster = deepFreeze({
     background: '#000000',
@@ -176,8 +170,8 @@ const encodeSheetAsset = (
       bucket: 'structure',
       key: `${id}.png`,
       contentType: 'image/png',
-      contentHash: sha256ByteDigest(basePng),
-      byteLength: basePng.byteLength,
+      contentHash: sha256ByteDigest(sheet.baseRgba),
+      byteLength: sheet.baseRgba.byteLength,
     },
     visible: true,
     sampling: 'nearest',

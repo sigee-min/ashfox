@@ -55,7 +55,7 @@ GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레�
 
 {{source-code:5}}
 
-원본 `outputs { ... }` 블록에 대상 포맷을 선언하세요(생략 시 기본값: 모델 portable GLB, 스프라이트 PNG, 사운드 WAV, 구조물 `java_structure` `.nbt` + `.glb`). 모델(`settings.profile` 필수)과 구조물은 품질 감사 게이트(`score >= 75`)를 통과해야 빌드할 수 있습니다. 여러 에셋 게임 번들과 사운드 팩에는 [프로젝트 빌드](workspace.md)를 사용하세요.
+원본 `outputs { ... }` 블록에 대상 포맷을 선언하세요(생략 시 기본값: 모델 압축 GLB, 스프라이트 PNG, 사운드 WAV, 구조물 `java_structure` `.nbt` + `.glb`). 모델(`settings.profile` 필수)과 구조물은 품질 감사 게이트(`score >= 75`)를 통과해야 빌드할 수 있습니다. 여러 에셋 게임 번들과 사운드 팩에는 [프로젝트 빌드](workspace.md)를 사용하세요.
 
 ## 실제 시점 비교하기
 

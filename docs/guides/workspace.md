@@ -126,8 +126,8 @@ entry/format fails the entire candidate. Use only a format supported for the sel
 
 Every export requires `name`, `entry` (`packageName` and `entryName`), `format`,
 and `directory`. Use `png` for sprites, `wav` for sounds and `glb` for general
-models. A GLB export optionally accepts `encoding: portable|optimized`;
-portable is the CLI default. Minecraft model exports require `namespace` and
+models. A GLB export optionally accepts `encoding: "optimized"` to fail the
+build if runtime budgets are exceeded. Minecraft model exports require `namespace` and
 extensionless `modelPath` in addition to the common fields.
 
 Export, package and entry names start with a lowercase letter and contain only

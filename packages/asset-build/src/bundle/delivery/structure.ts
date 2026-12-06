@@ -28,17 +28,12 @@ const compileStructureArtifacts = async (
     };
   }
   if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
-  const bundle = await exportStructureGltfResolved(
-    product.structure,
-    target.name,
-    {
-      packageName: product.entry.packageName,
-      entryName: product.entry.entryName,
-      path: product.sourcePath,
-      closureHash: product.closureHash,
-    },
-    { encoding: target.encoding ?? 'portable' },
-  );
+  const bundle = await exportStructureGltfResolved(product.structure, target.name, {
+    packageName: product.entry.packageName,
+    entryName: product.entry.entryName,
+    path: product.sourcePath,
+    closureHash: product.closureHash,
+  });
   const { files, lineageTemplate, diagnostics } = collectBundleArtifacts(
     bundle,
     Boolean(context.extractLineage),

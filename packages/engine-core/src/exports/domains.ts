@@ -82,7 +82,7 @@ export { resolveVfxBlendMode, VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '..
 export { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../vfx/particleLife';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
 export { emitVfxRuntimeSpec } from '../vfx/specEmit';
-export { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../vfx/presets';
+export { VFX_PALETTES } from '../vfx/presets';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';

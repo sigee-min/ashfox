@@ -308,7 +308,7 @@ model fox {
 `west`. The optional `profile` (`creature`, `prop`, or `block`) declares the
 asset quality audit rubric weighting used by `ashfox check` and automatically fits
 physics `colliders` (`capsule` + root AABB for `creature`, tight `box` colliders
-for `prop`/`block`) emitted into `.hooks.json`, `assets.json`, and `--bindings`.
+for `prop`/`block`) emitted into `.hooks.json`, `assets.json`, and `--sdk`.
 Optional `crowd = true;` (with optional `crowd_fps = 30;`, range `1..120`) bakes
 every skinned animation clip into a deterministic little-endian RGBA16F 3x4 affine
 Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) for GPU-instanced

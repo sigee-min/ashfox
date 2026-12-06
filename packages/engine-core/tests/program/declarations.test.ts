@@ -263,10 +263,10 @@ assert.deepEqual(structRes.products[0]!.declarations.previews, [
   { name: 'cut', cutaway: 2, camera: 'perspective', azimuth: 30 },
 ]);
 
-// Model declarations: gltf output & turntable gif preview.
+// Model declarations: glb output & turntable gif preview.
 const modelSrc = `ashfox 1
 model totem {
-  outputs { gltf encoding = optimized; }
+  outputs { glb encoding = optimized; }
   preview spin { kind = gif; mode = turntable; fps = 8; duration = 1; }
   export rig contract R {
     handedness = right;
@@ -295,7 +295,7 @@ const modelRes = compileDirectoryWorkspace(
 );
 assert.equal(modelRes.ok, true, modelRes.ok ? '' : JSON.stringify(modelRes.diagnostics));
 assert.deepEqual(modelRes.products[0]!.declarations.outputs, [
-  { format: 'gltf', encoding: 'optimized' },
+  { format: 'glb', encoding: 'optimized' },
 ]);
 assert.deepEqual(modelRes.products[0]!.declarations.previews, [
   { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },

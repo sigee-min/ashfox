@@ -32,8 +32,8 @@ export type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { reado
 export interface DeliveryTarget {
   readonly name: string;
   readonly format:
-    'png' | 'glb' | 'gltf' | 'wav' | 'java_structure' | 'java_block' | 'geckolib5' | 'bedrock';
-  readonly encoding?: 'portable' | 'optimized';
+    'png' | 'glb' | 'wav' | 'java_structure' | 'java_block' | 'geckolib5' | 'bedrock';
+  readonly encoding?: 'optimized';
   readonly namespace?: string;
   readonly modelPath?: string;
   readonly parent?: string;
@@ -76,9 +76,9 @@ interface GlbBudgetResult {
 }
 
 /**
- * The one budget gate for delivered GLBs, whatever their encoding: an `optimized` target that
- * misses its budget fails the build, and any other encoding reports a `quality.performance`
- * warning with the audit's suggested fixes, so default output never ships over budget silently.
+ * The one budget gate for delivered GLBs: an `optimized` target that misses its budget
+ * fails the build, and default output reports a `quality.performance` warning with the
+ * audit's suggested fixes, so default output never ships over budget silently.
  */
 export const evaluateGlbBudget = (
   target: Pick<DeliveryTarget, 'name' | 'format' | 'encoding'>,

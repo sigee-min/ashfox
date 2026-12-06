@@ -1,5 +1,6 @@
 import { renderSoundInspectSheet } from '@ashfox/audio-core';
 import { BuildFailure } from '@ashfox/asset-build';
+import { encodeTransportJson } from '@ashfox/internal-contracts';
 import {
   buildStructureBakedMesh,
   collectStructureCutBands,
@@ -241,6 +242,34 @@ export const renderWorldTopMedia = (
   v: ViewOptions,
 ): Uint8Array => renderWorldTopMapPng(world, v.width, v.height, v.background === 'transparent');
 
+const captureChromeMedia = async (
+  renderer: ChromeRenderer,
+  loadPayload: unknown,
+  v: ViewOptions,
+  gif: boolean,
+  signal: AbortSignal,
+): Promise<Media> => {
+  const abort = () => {
+    void renderer.close();
+  };
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    await renderer.start();
+    await renderer.evaluate('AshfoxObserver.load(' + encodeTransportJson(loadPayload) + ')');
+    const reply = (await renderer.evaluate(
+      'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
+    )) as { mime: string; data: string };
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    const bytes = Buffer.from(reply.data, 'base64');
+    if (bytes.length > 32 * 1024 * 1024)
+      throw new BuildFailure('observe.budget', 'Media exceeds 32 MiB', 3);
+    return { mime: reply.mime, bytes };
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+};
+
 const renderWorldWebglMedia = async (
   world: Parameters<typeof renderWorldTopMapPng>[0],
   sourcePath: string,
@@ -257,33 +286,23 @@ const renderWorldWebglMedia = async (
     transparent: v.background === 'transparent',
   });
   const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
-  const abort = () => {
-    void renderer.close();
-  };
-  signal.addEventListener('abort', abort, { once: true });
   try {
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    await renderer.start();
-    const payload = {
-      world: {
-        manifestUrl: server.manifestUrl,
-        structures: server.structures,
-        camPos,
-        lookAt,
-        transparent: v.background === 'transparent',
+    return await captureChromeMedia(
+      renderer,
+      {
+        world: {
+          manifestUrl: server.manifestUrl,
+          structures: server.structures,
+          camPos,
+          lookAt,
+          transparent: v.background === 'transparent',
+        },
       },
-    };
-    await renderer.evaluate('AshfoxObserver.load(' + JSON.stringify(payload) + ')');
-    const reply = (await renderer.evaluate(
-      'AshfoxObserver.capture(' + JSON.stringify(v) + ',false)',
-    )) as { mime: string; data: string };
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    const bytes = Buffer.from(reply.data, 'base64');
-    if (bytes.length > 32 * 1024 * 1024)
-      throw new BuildFailure('observe.budget', 'Media exceeds 32 MiB', 3);
-    return { mime: reply.mime, bytes };
+      v,
+      false,
+      signal,
+    );
   } finally {
-    signal.removeEventListener('abort', abort);
     await server.close();
   }
 };
@@ -338,23 +357,5 @@ export const renderMedia = async (
   }
   if (asset.product?.kind === 'world')
     return renderWorldObserveMedia(asset.product, asset.files, v, renderer, signal);
-  const abort = () => {
-    void renderer.close();
-  };
-  signal.addEventListener('abort', abort, { once: true });
-  try {
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    await renderer.start();
-    await renderer.evaluate('AshfoxObserver.load(' + JSON.stringify(mediaPayload(asset, v)) + ')');
-    const reply = (await renderer.evaluate(
-      'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
-    )) as { mime: string; data: string };
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    const bytes = Buffer.from(reply.data, 'base64');
-    if (bytes.length > 32 * 1024 * 1024)
-      throw new BuildFailure('observe.budget', 'Media exceeds 32 MiB', 3);
-    return { mime: reply.mime, bytes };
-  } finally {
-    signal.removeEventListener('abort', abort);
-  }
+  return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);
 };

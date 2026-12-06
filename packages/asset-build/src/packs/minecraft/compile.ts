@@ -4,72 +4,15 @@ import {
   type DirectoryExport,
   type JavaResourcePack,
 } from '@ashfox/engine-core';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { archivePack } from '../archive';
+import { createPackBuilder, type PackBuilder } from '../builder';
 import {
   BuildFailure,
   type Artifact,
   type CatalogAsset,
   type PackEncoder,
 } from '../../bundle/contract';
-import { json } from '../../shared/digest';
-import { safeRelative } from '../../shared/path';
-import { indexCatalogAssetFiles } from '../sourceIndex';
-
-interface PackWriter {
-  add: (filePath: string, content: Uint8Array) => void;
-  addJson: (filePath: string, value: unknown) => void;
-  asset: (id: string) => CatalogAsset;
-  bytes: (filePath: string) => Uint8Array;
-  png: (id: string) => Uint8Array;
-  wav: (id: string, variantId: string) => string | undefined;
-  files: Artifact[];
-}
-
-const createPackWriter = (
-  packName: string,
-  assets: readonly CatalogAsset[],
-  artifacts: readonly Artifact[],
-): PackWriter => {
-  const fileMap = new Map<string, Artifact>();
-  const assetMap = new Map(assets.map((item) => [item.id, item]));
-  const artifactMap = new Map(artifacts.map((item) => [item.path, item.bytes]));
-  const sourceIndex = new Map(assets.map((item) => [item.id, indexCatalogAssetFiles(item)]));
-  const add = (filePath: string, content: Uint8Array): void => {
-    const key = filePath.toLowerCase();
-    if (!safeRelative(filePath) || fileMap.has(key))
-      throw new BuildFailure('pack.collision', `${packName}: ${filePath}`);
-    fileMap.set(key, { path: filePath, bytes: content });
-  };
-  const asset = (id: string): CatalogAsset => {
-    const found = assetMap.get(id);
-    if (!found) throw new BuildFailure('pack.source', `${packName}: missing export ${id}`);
-    return found;
-  };
-  const bytes = (filePath: string): Uint8Array => {
-    const found = artifactMap.get(filePath);
-    if (!found) throw new BuildFailure('pack.source', filePath);
-    return found;
-  };
-  const png = (id: string): Uint8Array => {
-    const source = asset(id);
-    const pngPath = sourceIndex.get(id)?.pngPath;
-    if (source.kind !== 'sprite' || !pngPath)
-      throw new BuildFailure('pack.source', id + ': expected sprite');
-    return bytes(pngPath);
-  };
-  return {
-    add,
-    addJson: (filePath, value) => add(filePath, encodeUtf8(json(value))),
-    asset,
-    bytes,
-    png,
-    wav: (id, variantId) => sourceIndex.get(id)?.wavPaths.get(variantId),
-    get files() {
-      return [...fileMap.values()];
-    },
-  };
-};
 
 /** Minecraft Java positions only mono sounds: downmix unless the event asks for stereo. */
 const encodeEventOgg = async (
@@ -105,7 +48,7 @@ const encodeEventOgg = async (
 
 const appendSoundEventVariants = async (
   sound: JavaResourcePack['sounds'][number],
-  writer: PackWriter,
+  writer: PackBuilder,
   encoded: Map<string, Uint8Array>,
   encoder?: PackEncoder,
 ) => {
@@ -180,7 +123,7 @@ const assertPackCoversModel = (
  */
 const appendPackAssets = (
   pack: JavaResourcePack,
-  writer: PackWriter,
+  writer: PackBuilder,
   exports: readonly DirectoryExport[],
 ): void => {
   const metadata = pack.metadata;
@@ -219,7 +162,7 @@ export const compileJavaPack = async (
   exports: readonly DirectoryExport[],
   encoder?: PackEncoder,
 ): Promise<readonly Artifact[]> => {
-  const writer = createPackWriter(pack.name, assets, artifacts);
+  const writer = createPackBuilder(pack.name, assets, artifacts);
   appendPackAssets(pack, writer, exports);
   const sounds = new Map<string, Map<string, unknown>>(),
     encoded = new Map<string, Uint8Array>();

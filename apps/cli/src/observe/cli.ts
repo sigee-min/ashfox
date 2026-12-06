@@ -186,7 +186,7 @@ export const runAssetCheck = async (
   const asset = await prepareWorker(executable, input, signal);
   // Same warning authority as `ashfox build` and workspace check.
   const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
-  return { value: inspect(asset), warnings };
+  return { value: await inspect(asset), warnings };
 };
 
 export const runMediaCommand = async (

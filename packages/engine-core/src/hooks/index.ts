@@ -33,14 +33,6 @@ export {
   isValidMcBlockTemplate,
 } from './validateChecks';
 export {
-  generateAllHookBindings,
-  generateBindingsFromDocument,
-  generateHookBindings,
-  type GeneratedBindingFile,
-  type HookBindingOptions,
-  type HookBindingTarget,
-} from './bindings';
-export {
   checkWorkspaceModularity,
   type BoilerplateBlockKind,
   type BoilerplateOccurrence,

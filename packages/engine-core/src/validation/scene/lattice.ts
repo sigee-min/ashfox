@@ -1,5 +1,5 @@
-import { isSurfacePixelDensity } from '../model';
-import type { SurfacePixelDensity } from '../model';
+import { isSurfacePixelDensity } from '../../model';
+import type { SurfacePixelDensity } from '../../model';
 
 const assertDensity: (density: number) => asserts density is SurfacePixelDensity = (density) => {
   if (!isSurfacePixelDensity(density)) {

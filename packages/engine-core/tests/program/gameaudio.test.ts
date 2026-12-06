@@ -47,7 +47,7 @@ const asset: CatalogAsset = {
   kind: 'sound',
   directory: 'assets/sfx_mix',
   metadata: {
-    variants: VARIANTS.map((v) => ({ ...v, sample_rate: RATE, channels: 1 as const, ...stats })),
+    variants: VARIANTS.map((v) => ({ ...v, sampleRate: RATE, channels: 1 as const, ...stats })),
   },
   files: VARIANTS.map((v) => ({
     path: `assets/sfx_mix/${v.id}.wav`,

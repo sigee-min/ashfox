@@ -8,6 +8,7 @@ import {
 
 import {
   ASHFOX_PACKAGE_FORMAT,
+  ASHFOX_PACKAGE_VERSION,
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
   type AssetEntry,
@@ -168,10 +169,14 @@ export const readContractList = <T>(
   return { ok: true, value: items };
 };
 
-export const readContractVersion = (value: unknown, field: string): WorkspaceReadResult<1> =>
-  value === ASHFOX_WORKSPACE_VERSION
-    ? { ok: true, value: 1 }
-    : schemaFail('workspace.contract.version', `${field} must be version 1.`);
+export const readContractVersion = <V extends number>(
+  value: unknown,
+  field: string,
+  expected: V,
+): WorkspaceReadResult<V> =>
+  value === expected
+    ? { ok: true, value: expected }
+    : schemaFail('workspace.contract.version', `${field} must be version ${expected}.`);
 
 export const findDuplicateName = (
   values: readonly string[],
@@ -277,7 +282,11 @@ export const readPackageManifest = (value: unknown): WorkspaceReadResult<Package
   if (value.format !== ASHFOX_PACKAGE_FORMAT) {
     return schemaFail('workspace.contract.format', 'Package manifest format is invalid.');
   }
-  const packageVersion = readContractVersion(value.version, 'package.version');
+  const packageVersion = readContractVersion(
+    value.version,
+    'package.version',
+    ASHFOX_PACKAGE_VERSION,
+  );
   if (!packageVersion.ok) return packageVersion;
   const entries = readContractList(value.entries, 'package.entries', readEntry);
   if (!entries.ok) return entries;
@@ -291,7 +300,7 @@ export const readPackageManifest = (value: unknown): WorkspaceReadResult<Package
     ok: true,
     value: Object.freeze({
       format: ASHFOX_PACKAGE_FORMAT,
-      version: 1,
+      version: ASHFOX_PACKAGE_VERSION,
       entries: Object.freeze(entries.value.sort((a, b) => compareText(a.name, b.name))),
       modules: Object.freeze(modules.value.sort((a, b) => compareText(a.subpath, b.subpath))),
       dependencies: Object.freeze(dependencies.value.sort((a, b) => compareText(a.name, b.name))),
@@ -329,7 +338,11 @@ export const readWorkspaceManifest = (value: unknown): WorkspaceReadResult<Works
   if (value.format !== ASHFOX_WORKSPACE_FORMAT) {
     return schemaFail('workspace.contract.format', 'Workspace manifest format is invalid.');
   }
-  const workspaceVersion = readContractVersion(value.version, 'workspace.version');
+  const workspaceVersion = readContractVersion(
+    value.version,
+    'workspace.version',
+    ASHFOX_WORKSPACE_VERSION,
+  );
   if (!workspaceVersion.ok) return workspaceVersion;
   const packages = readContractList(value.packages, 'workspace.packages', readWorkspacePackage);
   if (!packages.ok) return packages;
@@ -347,7 +360,7 @@ export const readWorkspaceManifest = (value: unknown): WorkspaceReadResult<Works
     ok: true,
     value: Object.freeze({
       format: ASHFOX_WORKSPACE_FORMAT,
-      version: 1,
+      version: ASHFOX_WORKSPACE_VERSION,
       packages: Object.freeze(packages.value.sort((a, b) => compareText(a.name, b.name))),
     }),
   };

@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { zipSync } = require('fflate');
+const { deterministicZipEntries } = require('../../packages/internal-contracts');
 const { collectDirectoryFiles } = require('../shared');
 const root = path.resolve(__dirname, '../..'),
   out = path.join(root, 'dist/docs-delivery');
@@ -14,7 +15,7 @@ const sources = (directory) =>
       fs.readFileSync(fullPath),
     ]),
   );
-const encodeZip = (files) => zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
+const encodeZip = (files) => zipSync(deterministicZipEntries(Object.entries(files), { level: 6 }));
 const writeZip = (name, bytes) => fs.writeFileSync(path.join(out, name), bytes);
 const starter = Object.fromEntries(
   Object.entries(require('../release/starter').starterFiles(root)).map(([name, text]) => [

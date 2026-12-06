@@ -13,12 +13,7 @@ import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
 import { resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
-import {
-  executeWorkerTask,
-  type TargetExportSpec,
-  type WorkerTaskInput,
-  type WorkerTaskResult,
-} from './workerTask';
+import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
 
 export interface NodeCheckProduct {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
@@ -37,19 +32,6 @@ const entryWarnings = (
     ? { warnings: warnings.map((w) => ({ ...w, file: entry.sourcePath })) }
     : {};
 
-const runLightweightOrPooledTasks = async (
-  tasks: readonly WorkerTaskInput[],
-  pool: WorkerPoolHandle,
-  signal?: AbortSignal,
-): Promise<readonly WorkerTaskResult[]> => {
-  if (tasks.length === 0) return [];
-  if (tasks.length === 1) {
-    if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Compilation cancelled', 130);
-    return [await executeWorkerTask(tasks[0]!)];
-  }
-  return pool.run(tasks, executeWorkerTask, signal);
-};
-
 export const resolveUncachedCheckOthers = async (
   uncachedOther: readonly PlannedEntry[],
   cache: DiskCacheContext,
@@ -65,7 +47,7 @@ export const resolveUncachedCheckOthers = async (
     files: e.files,
     ...(settings ? { settings } : {}),
   }));
-  const replies = await runLightweightOrPooledTasks(tasks, pool, signal);
+  const replies = await pool.run(tasks, executeWorkerTask, signal);
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
     if (reply?.kind !== 'check-entry') {
@@ -173,7 +155,7 @@ export const resolveUncachedOtherBuilds = async (
   const tasks = uncachedOther.map((e) =>
     buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
   );
-  const replies = await runLightweightOrPooledTasks(tasks, pool, signal);
+  const replies = await pool.run(tasks, executeWorkerTask, signal);
   uncachedOther.forEach((entry, idx) => {
     const key = entrySelectorKey(entry.entry);
     const targets = targetsByEntry.get(key) ?? [];

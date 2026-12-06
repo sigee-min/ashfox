@@ -80,11 +80,11 @@ assert.equal(glbDelivery.formatProfile.id, 'gltf.2');
 assert.equal(glbDelivery.formatProfile.container, 'glb');
 assert.deepEqual(canonicalProjectFromExportAdapter(glbDelivery), project);
 
-const gltfAfterMinecraft = adaptProjectForExport(minecraftDelivery, {
-  target: 'gltf',
+const glbAfterMinecraft = adaptProjectForExport(minecraftDelivery, {
+  target: 'glb',
   modelPath: 'empty_project',
 });
-assert.deepEqual(canonicalProjectFromExportAdapter(gltfAfterMinecraft), project);
+assert.deepEqual(canonicalProjectFromExportAdapter(glbAfterMinecraft), project);
 
 assert.throws(
   () =>

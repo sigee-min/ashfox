@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
   computeModelColliders,
-  emptyHooksDocument,
-  generateAllHookBindings,
+  generateAllRuntimeSdks,
 } from '../../src';
 
 const wsConfig = JSON.stringify({
@@ -126,11 +125,17 @@ if (propRes.ok) {
   }
 }
 
-// 3. TS / C# / GDScript bindings include collider schema definitions.
-const bindings = generateAllHookBindings(emptyHooksDocument('demo').schemas);
-assert.match(bindings.ts.content, /export interface AshfoxModelColliders/);
-assert.match(bindings.ts.content, /export interface AshfoxCapsuleCollider/);
-assert.match(bindings.cs.content, /public sealed class ModelColliders/);
-assert.match(bindings.gd.content, /class ModelColliders:/);
+// 3. TS / C# / GDScript SDKs include collider schema definitions.
+const sdks = generateAllRuntimeSdks();
+assert.match(sdks.three[0]!.content, /export interface AshfoxColliderSet/);
+assert.match(sdks.three[0]!.content, /export type AshfoxCollider/);
+assert.match(
+  sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,
+  /public sealed class AshfoxColliderSet/,
+);
+assert.match(
+  sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content,
+  /hooks_doc\.get\("colliders"/,
+);
 
 console.log('automatic model physics collider tests ok');

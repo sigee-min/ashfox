@@ -5,10 +5,11 @@ import * as THREE from 'three';
 import {
   clipPlaybackTime,
   compileVfxRecipe,
+  VFX_PALETTES,
   vfxFlipbookFrameTime,
-  VFX_SHOWCASE_PRESETS,
   type ProjectDocument,
 } from '@ashfox/engine-core';
+type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 import {
   BUILD_CAPTURE_FPS,
@@ -162,7 +163,78 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
 
 // 3. The flipbook manifest's fps matches its frame count and duration, and cells sit on frame
 //    centres of that grid even when the cell count is clamped.
-for (const recipe of Object.values(VFX_SHOWCASE_PRESETS)) {
+const vfxFixtures: readonly VfxRecipe[] = [
+  {
+    schema: 'ashfox 1',
+    kind: 'vfx',
+    name: 'slash_fx',
+    durationSeconds: 0.65,
+    fps: 30,
+    loop: 'once',
+    palette: VFX_PALETTES.EmberSolar,
+    elements: [
+      {
+        id: 'slash',
+        startTime: 0.08,
+        endTime: 0.38,
+        blendMode: 'additive',
+        primitive: {
+          kind: 'slash_arc',
+          innerRadius: 7,
+          outerRadius: 18,
+          thetaStartDeg: -85,
+          thetaEndDeg: 105,
+        },
+        texture: { kind: 'slash_streak', width: 64, height: 64, blendMode: 'additive', seed: 11 },
+        colorRole: 'core',
+        scaleCurve: [
+          { t: 0, value: 0.7 },
+          { t: 1, value: 1.2 },
+        ],
+        alphaCurve: [
+          { t: 0, value: 0.4 },
+          { t: 1, value: 0 },
+        ],
+      },
+    ],
+    emitters: [],
+  },
+  {
+    schema: 'ashfox 1',
+    kind: 'vfx',
+    name: 'loop_fx',
+    durationSeconds: 1.2,
+    fps: 24,
+    loop: 'loop',
+    palette: VFX_PALETTES.HearthGold,
+    elements: [],
+    emitters: [
+      {
+        id: 'embers',
+        startTime: 0,
+        endTime: 1.18,
+        seed: 503,
+        count: 16,
+        shape: 'cone',
+        shapeParams: { angleDeg: 30, radius: 2.5 },
+        particle: 'voxel_cube',
+        speedMin: 6,
+        speedMax: 13,
+        lifeMin: 0.45,
+        lifeMax: 0.95,
+        gravity: 6,
+        drag: 1.0,
+        sizeOverLife: [
+          { t: 0, value: 0.45 },
+          { t: 1, value: 0 },
+        ],
+        colorOverLife: ['core', 'mid', 'edge'],
+        blendMode: 'additive',
+      },
+    ],
+  },
+];
+for (const recipe of vfxFixtures) {
   const manifest = compileVfxRecipe(recipe).flipbookManifest;
   assert.ok(
     Math.abs(manifest.fps * manifest.durationSeconds - manifest.frameCount) < 1e-9,
@@ -174,7 +246,7 @@ for (const recipe of Object.values(VFX_SHOWCASE_PRESETS)) {
   assert.ok(Math.abs(last - (manifest.durationSeconds - step / 2)) < 1e-12);
 }
 {
-  const base = Object.values(VFX_SHOWCASE_PRESETS)[0]!;
+  const base = vfxFixtures[0]!;
   const long = compileVfxRecipe({ ...base, durationSeconds: 2, fps: 30 }).flipbookManifest;
   assert.deepEqual(
     [long.frameCount, long.fps],

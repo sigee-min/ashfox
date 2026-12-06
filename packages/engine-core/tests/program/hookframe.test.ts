@@ -143,9 +143,7 @@ const main = async (): Promise<void> => {
     'main_door at the south wall centre',
   );
 
-  const bundle = await exportStructureGltfResolved(product, 'hut', testStructureSource('hut'), {
-    encoding: 'portable',
-  });
+  const bundle = await exportStructureGltfResolved(product, 'hut', testStructureSource('hut'));
   const glb = bundle.files.find((f) => f.path === 'hut.glb');
   assert.ok(glb?.kind === 'binary');
   const jsonLen = Buffer.from(glb.data).readUInt32LE(12);

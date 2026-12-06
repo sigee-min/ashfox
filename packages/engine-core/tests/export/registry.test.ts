@@ -18,7 +18,7 @@ assert.equal(
 const entries = registeredExportCompatibilityEntries();
 assert.equal(
   entries.length,
-  5,
+  4,
   'Each current target must have exactly one compatibility authority.',
 );
 assert.equal(Object.isFrozen(entries), true);

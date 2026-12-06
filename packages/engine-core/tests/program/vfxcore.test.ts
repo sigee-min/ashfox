@@ -4,7 +4,8 @@ import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';
 import type { VfxPrimitiveMesh, VfxTextureKind } from '../../src/vfx/contract';
 import { bakeDissolveFlipbook } from '../../src/vfx/dissolve';
 import { hexToRgb01 } from '../../src/textures/oklch';
-import { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { VFX_PALETTES } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { buildVfxPrimitive } from '../../src/vfx/primitives';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
@@ -209,14 +210,15 @@ for (let i = 0; i < sphereMesh.positions.length; i += 3) {
 }
 
 // 4. Closed contract reader, .vfx.json + Bedrock .particle.json lowering, & VFX audit gates.
-assert.throws(() => readVfxRecipe({ ...VFX_SHOWCASE_PRESETS.flame_cleave, unknownField: true }));
-const compiled = compileVfxRecipe(VFX_SHOWCASE_PRESETS.flame_cleave);
+const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
+assert.throws(() => readVfxRecipe({ ...SHOWCASE_VFX.flame_cleave, unknownField: true }));
+const compiled = compileVfxRecipe(SHOWCASE_VFX.flame_cleave);
 const runtimeSpec = emitVfxRuntimeSpec(compiled);
 assert.equal(runtimeSpec.schema, 'ashfox 1');
 assert.equal(runtimeSpec.kind, 'vfx');
 assert.ok(runtimeSpec.palette.core.oklch.l >= 0.9);
-const bedrock = lowerBedrockParticles(VFX_SHOWCASE_PRESETS.flame_cleave).particles;
-assert.equal(bedrock.length, 2);
+const bedrock = lowerBedrockParticles(SHOWCASE_VFX.flame_cleave).particles;
+assert.equal(bedrock.length, SHOWCASE_VFX.flame_cleave.emitters.length);
 assert.equal(bedrock[0]!.spec.format_version, '1.10.0');
 assert.equal(bedrock[0]!.spec.particle_effect.description.identifier, 'ashfox:flame_cleave_sparks');
 
@@ -233,7 +235,7 @@ assert.equal(overBudgetAudit.passed, false);
 assert.ok(overBudgetAudit.hardGateFailures.length >= 2);
 
 const dimCompiled = compileVfxRecipe({
-  ...VFX_SHOWCASE_PRESETS.flame_cleave,
+  ...SHOWCASE_VFX.flame_cleave,
   palette: { name: 'Dim', core: '#666666', mid: '#555555', edge: '#444444', smoke: '#222222' },
 });
 const dimAudit = auditVfx(dimCompiled);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import { decodeBase64Bytes, reviveTransportBytes } from '@ashfox/internal-contracts';
 import {
   PBR_OCCLUSION_STRENGTH,
   decodePngBase64Rgba,
@@ -69,13 +70,6 @@ const configureTextureMap = (map: THREE.Texture, texture: TextureAsset): THREE.T
 const createRasterTextureMap = (document: ProjectDocument, texture: TextureAsset): THREE.Texture =>
   configureTextureMap(new THREE.CanvasTexture(renderTextureRaster(document, texture)), texture);
 
-const decodeBase64Png = (encoded: string): Uint8Array => {
-  const binary = atob(encoded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-};
-
 const loadTextureFromBytes = (
   label: string,
   bytes: Uint8Array,
@@ -115,6 +109,7 @@ const configurePbrDataMap = (map: THREE.Texture, texture: TextureAsset): THREE.T
   applyTextureFilter(map, resolveAssetTextureFilter(texture));
   map.colorSpace = THREE.NoColorSpace;
   map.channel = 0;
+  map.flipY = true;
   map.needsUpdate = true;
   return map;
 };
@@ -126,14 +121,23 @@ interface TextureResource {
   normalMap?: THREE.Texture | null;
 }
 
+type PbrRasterMap = NonNullable<TextureAsset['pbr']>['metallicRoughness'];
+
 const loadOptionalPbrMap = (
   label: string,
+  raster: PbrRasterMap,
   base64: string | undefined,
   texture: TextureAsset,
   readiness: Promise<void>[],
 ): THREE.Texture | null => {
+  if (raster) {
+    const rgba = reviveTransportBytes(raster.rgba, raster.width * raster.height * 4);
+    const map = new THREE.DataTexture(rgba, raster.width, raster.height);
+    configurePbrDataMap(map, texture);
+    return map;
+  }
   if (!base64) return null;
-  const loaded = loadTextureFromBytes(label, decodeBase64Png(base64), 'image/png', (m) =>
+  const loaded = loadTextureFromBytes(label, decodeBase64Bytes(base64), 'image/png', (m) =>
     configurePbrDataMap(m, texture),
   );
   readiness.push(loaded.ready);
@@ -155,12 +159,14 @@ const collectTextureResources = (
     }
     const mrMap = loadOptionalPbrMap(
       `${texture.name}_mr`,
+      texture.pbr?.metallicRoughness,
       texture.pbr?.metallicRoughnessPngBase64,
       texture,
       readiness,
     );
     const normalMap = loadOptionalPbrMap(
       `${texture.name}_normal`,
+      texture.pbr?.normal,
       texture.pbr?.normalPngBase64,
       texture,
       readiness,
@@ -332,18 +338,31 @@ const configureStructureMap = (map: THREE.Texture, texture: TextureAsset): void 
   map.needsUpdate = true;
 };
 
+const decodePbrMapSource = (
+  texture: TextureAsset,
+  source: NonNullable<PbrRasterMap> | string,
+  label: string,
+): { readonly width: number; readonly height: number; readonly rgba: Uint8Array } => {
+  const decoded = typeof source === 'string' ? decodePngBase64Rgba(source) : source;
+  if (!decoded)
+    throw new Error(`Structure texture "${texture.name}" ${label} could not be decoded.`);
+  return {
+    width: decoded.width,
+    height: decoded.height,
+    rgba: reviveTransportBytes(decoded.rgba, decoded.width * decoded.height * 4),
+  };
+};
+
 /**
- * Decodes one structure atlas PBR data PNG (ORM or normal) into a linear texture sampled like
- * the atlas, so the preview reads the same maps the exporter ships for the batch.
+ * Resolves one structure atlas PBR data map (binary raster or legacy PNG base64) into a linear
+ * texture sampled like the atlas, so the preview reads the same maps the exporter ships for the batch.
  */
 export const createStructurePbrMap = (
   texture: TextureAsset,
-  base64: string,
+  source: NonNullable<PbrRasterMap> | string,
   label: string,
 ): THREE.Texture => {
-  const decoded = decodePngBase64Rgba(base64);
-  if (!decoded)
-    throw new Error(`Structure texture "${texture.name}" ${label} could not be decoded.`);
+  const decoded = decodePbrMapSource(texture, source, label);
   const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
   map.colorSpace = THREE.NoColorSpace;
   configureStructureMap(map, texture);
@@ -352,11 +371,9 @@ export const createStructurePbrMap = (
 
 /** Materializes a repeatable nearest-filtered texture for StructureBakedMesh batches. */
 export const createStructureTextureMap = (texture: TextureAsset): THREE.Texture => {
-  if (texture.pbr?.baseColorPngBase64) {
-    const decoded = decodePngBase64Rgba(texture.pbr.baseColorPngBase64);
-    if (!decoded) {
-      throw new Error(`Structure texture "${texture.name}" baseColor map could not be decoded.`);
-    }
+  const baseSource = texture.pbr?.baseColor ?? texture.pbr?.baseColorPngBase64;
+  if (baseSource) {
+    const decoded = decodePbrMapSource(texture, baseSource, 'baseColor map');
     const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
     map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     configureStructureMap(map, texture);

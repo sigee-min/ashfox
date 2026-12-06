@@ -108,15 +108,11 @@ const deinterleavePcm16 = (
   return channelData;
 };
 
-/** Decode a canonical 48 kHz mono/stereo PCM16 WAV into normalized per-channel Float32 arrays. */
-export const decodeCanonicalPcm16Wav = (
+const validateCanonicalPcm16Header = (
   wav: Uint8Array,
-): {
-  readonly sample_rate: number;
-  readonly channels: 1 | 2;
-  readonly channelData: readonly Float32Array[];
-} => {
+): { readonly view: DataView; readonly channels: 1 | 2; readonly frames: number } => {
   const info = inspectWav(wav);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   if (
     !info.hasFmt ||
     !info.hasData ||
@@ -125,16 +121,45 @@ export const decodeCanonicalPcm16Wav = (
     info.sampleRate !== 48000 ||
     info.bitsPerSample !== 16 ||
     info.dataOffset !== 44 ||
+    view.getUint32(4, true) !== wav.length - 8 ||
     info.declaredDataSize !== info.dataSize ||
     info.declaredDataSize !== wav.length - 44
   ) {
     throw new Error('Expected 48 kHz mono or stereo PCM16 WAV');
   }
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const frames = info.dataSize / (2 * info.channels);
+  return { view, channels: info.channels, frames: info.dataSize / (2 * info.channels) };
+};
+
+/** Decode a canonical 48 kHz mono/stereo PCM16 WAV into interleaved Float64 samples matching `measure()`. */
+export const decodeCanonicalPcm16Samples = (
+  wav: Uint8Array,
+): {
+  readonly sample_rate: number;
+  readonly channels: 1 | 2;
+  readonly frames: number;
+  readonly pcm: Float64Array;
+} => {
+  const { view, channels, frames } = validateCanonicalPcm16Header(wav);
+  const totalSamples = frames * channels;
+  const pcm = new Float64Array(totalSamples);
+  for (let i = 0; i < totalSamples; i += 1) {
+    pcm[i] = view.getInt16(44 + i * 2, true) / 32767;
+  }
+  return { sample_rate: 48000, channels, frames, pcm };
+};
+
+/** Decode a canonical 48 kHz mono/stereo PCM16 WAV into normalized per-channel Float32 arrays. */
+export const decodeCanonicalPcm16Wav = (
+  wav: Uint8Array,
+): {
+  readonly sample_rate: number;
+  readonly channels: 1 | 2;
+  readonly channelData: readonly Float32Array[];
+} => {
+  const { view, channels, frames } = validateCanonicalPcm16Header(wav);
   return {
-    sample_rate: info.sampleRate,
-    channels: info.channels,
-    channelData: deinterleavePcm16(view, info.dataOffset, frames, info.channels),
+    sample_rate: 48000,
+    channels,
+    channelData: deinterleavePcm16(view, 44, frames, channels),
   };
 };

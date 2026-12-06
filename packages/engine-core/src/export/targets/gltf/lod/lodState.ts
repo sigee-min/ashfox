@@ -39,7 +39,6 @@ export type GltfLodDocument = GltfDocument;
 export interface CompiledGltfWithLod {
   readonly document: GltfLodDocument;
   readonly binary: Uint8Array;
-  readonly textureFiles: CompiledGltf['textureFiles'];
 }
 
 export interface AttachLodOptions {
@@ -218,5 +217,5 @@ export const finalizeLodGltf = (
     Object.assign(doc, { images: st.images, samplers: st.samplers, textures: st.textures });
   if (st.materials.length) doc.materials = st.materials;
   if (st.skins.length) doc.skins = st.skins;
-  return { document: doc, binary, textureFiles: c.textureFiles };
+  return { document: doc, binary };
 };

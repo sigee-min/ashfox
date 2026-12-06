@@ -17,7 +17,7 @@ export const buildSoundMetadata = (sounds: readonly SoundProduct[]): AssetMetada
   variants: sounds.map((sound) => ({
     id: sound.variant,
     frames: sound.frames,
-    sample_rate: sound.sample_rate,
+    sampleRate: sound.sample_rate,
     channels: sound.channels,
     playback: sound.playback,
     peak: sound.peak,

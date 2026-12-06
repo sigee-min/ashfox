@@ -1,5 +1,6 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '../contract';
 import { THREE_ACTOR_SECTION, THREE_HELPERS } from './actor';
+import { emitThreeHookSchemas } from './hookSchemas';
 import { THREE_ARM_IK_HELPERS } from './armIk';
 import { THREE_INSTANCING, THREE_SOUND_POOL, THREE_TEMPLATE_CACHE } from './assets';
 import { THREE_CROWD } from './crowd';
@@ -112,6 +113,9 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
         options.manifest.assets.map((a) => a.id),
       )} as const;\n`
     : '';
+  const hookSchemaSection = emitThreeHookSchemas(options?.hookSchemas ?? [], {
+    ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
+  });
   const content = [
     THREE_HEADER,
     THREE_WORLD_WATER_TYPES,
@@ -119,6 +123,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     THREE_WORLD_POST_TYPES,
     THREE_WORLD_TYPES,
     THREE_SPRITE_TYPES,
+    hookSchemaSection,
     manifestBanner + THREE_HELPERS,
     THREE_WORLD_WATER_HELPERS,
     THREE_WORLD_WATER_PLANAR_HELPERS,

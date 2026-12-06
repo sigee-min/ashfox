@@ -5,7 +5,7 @@ import {
   type ExportPreset,
 } from '../model/exportFormat';
 
-type MinecraftActorPreset = Exclude<ExportPreset, 'glb' | 'gltf' | 'java_block'>;
+type MinecraftActorPreset = Exclude<ExportPreset, 'glb' | 'java_block'>;
 
 /** Optional Java block model fields; absent values take the registry defaults. */
 export type JavaBlockModelOptions = Readonly<{
@@ -42,7 +42,7 @@ export type ExportAdapterInput =
     }> &
       JavaBlockModelOptions)
   | Readonly<{
-      target: 'glb' | 'gltf';
+      target: 'glb';
       modelPath: string;
     }>;
 
@@ -125,7 +125,7 @@ export function readExportAdapterInput(value: unknown): ExportAdapterInput {
   if (typeof target !== 'string' || !EXPORT_PRESETS.includes(target as ExportPreset))
     return fail('exportAdapter.target', 'Unknown export target.');
   const preset = target as ExportPreset;
-  const minecraft = preset !== 'glb' && preset !== 'gltf';
+  const minecraft = preset !== 'glb';
   exactKeys(
     value,
     minecraft ? ['target', 'namespace', 'modelPath'] : ['target', 'modelPath'],

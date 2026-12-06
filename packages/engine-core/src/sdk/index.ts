@@ -12,6 +12,7 @@ import { UNITY_SDK_STRATEGY } from './unity';
 export {
   SDK_TARGETS,
   type GeneratedSdkFile,
+  type SdkGenerationOptions,
   type SdkManifestAsset,
   type SdkManifestInput,
   type SdkTarget,

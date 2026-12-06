@@ -12,7 +12,8 @@ import type {
 import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
 import { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../../src/vfx/particleLife';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
-import { VFX_PALETTES, VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { VFX_PALETTES } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 import { synthesizeVfxTexture } from '../../src/vfx/textures';
 
@@ -74,7 +75,8 @@ for (const [mode, blend] of Object.entries(VFX_RUNTIME_BLEND)) {
 assert.ok(godot.includes('_instantiate_vfx(vfx_id, scene_res)'), 'godot pool applies blend');
 assert.ok(godot.includes('apply_vfx_materials(vfx_id, node)'));
 assert.ok(unity.includes('ApplyVfxBlend(prefab, spec)'), 'unity registration applies blend');
-const compiled = compileVfxRecipe(VFX_SHOWCASE_PRESETS.flame_cleave);
+const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
+const compiled = compileVfxRecipe(SHOWCASE_VFX.flame_cleave);
 const spec = emitVfxRuntimeSpec(compiled);
 const glb = emitVfxGlb(compiled);
 const jsonLen = new DataView(glb.buffer, glb.byteOffset, 16).getUint32(12, true);
@@ -179,7 +181,7 @@ const cutClip: VfxParticleClip = { durationSeconds: 2.4, loop: 'once' };
 const cutBurst = simulateVoxelBurst(growShrink, VFX_PALETTES.EmberSolar, cutClip);
 assertAuthoredLife(cutBurst, growShrink, cutClip);
 assert.ok(cutBurst.tracks.some((tr) => tr.deathTime > cutClip.durationSeconds));
-for (const [name, recipe] of Object.entries(VFX_SHOWCASE_PRESETS)) {
+for (const [name, recipe] of Object.entries(SHOWCASE_VFX)) {
   const compiledPreset = compileVfxRecipe(recipe);
   compiledPreset.particleBursts.forEach((b, i) => {
     assertAuthoredLife(b, recipe.emitters[i]!, compiledPreset);
@@ -201,12 +203,12 @@ for (const [name, recipe] of Object.entries(VFX_SHOWCASE_PRESETS)) {
 assert.throws(
   () =>
     compileVfxRecipe({
-      ...VFX_SHOWCASE_PRESETS.hearth_embers,
+      ...SHOWCASE_VFX.hearth_embers,
       emitters: [{ ...emitter, lifeMin: 1.3, lifeMax: 1.3, endTime: 1 }],
     }),
   /emitters\[0\]\.life must be a max life no longer than the looping clip/,
 );
 assert.throws(
-  () => compileVfxRecipe({ ...VFX_SHOWCASE_PRESETS.flame_cleave, emitters: [emitter] }),
+  () => compileVfxRecipe({ ...SHOWCASE_VFX.flame_cleave, emitters: [emitter] }),
   /emitters\[0\]\.at must be an emission window/,
 );

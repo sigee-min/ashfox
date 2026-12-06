@@ -4,6 +4,7 @@ const { zipSync } = require('fflate');
 const {
   SKILL_INSTALL_TARGETS,
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
+  deterministicZipEntries,
 } = require('@ashfox/internal-contracts');
 const { readJson, sha256 } = require('../shared');
 
@@ -40,13 +41,11 @@ const allFiles = (directory, prefix = '') =>
     .sort();
 
 const deterministicArchive = (fileData) => {
-  const archiveEntries = Object.fromEntries(
-    portableFiles.map((relative) => [
-      `ashfox/${relative}`,
-      [new Uint8Array(fileData.get(relative)), { mtime: new Date('1980-01-01T00:00:00.000Z') }],
-    ]),
+  const archiveEntries = deterministicZipEntries(
+    portableFiles.map((relative) => [`ashfox/${relative}`, new Uint8Array(fileData.get(relative))]),
+    { level: 9 },
   );
-  return Buffer.from(zipSync(archiveEntries, { level: 9 }));
+  return Buffer.from(zipSync(archiveEntries));
 };
 
 const packageDescriptor = (url, data, format) => ({

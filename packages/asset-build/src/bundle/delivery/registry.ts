@@ -1,5 +1,5 @@
 import type { GlbPerformanceMetrics } from '@ashfox/engine-core';
-import type { Artifact, AssetMetadata, FailureDiagnostic } from '../contract';
+import type { Artifact, FailureDiagnostic } from '../contract';
 import {
   evaluateGlbBudget,
   type CompiledProduct,
@@ -82,25 +82,5 @@ export const deliverProductTarget = (
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.vfx, target, product, context);
     case 'world':
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, target, product, context);
-  }
-};
-
-export const buildProductMetadata = (
-  product: CompiledProduct,
-  performance?: GlbPerformanceMetrics,
-): AssetMetadata => {
-  switch (product.kind) {
-    case 'model':
-      return PRODUCT_DELIVERY_REGISTRY.model.buildMetadata(product, performance);
-    case 'sprite':
-      return PRODUCT_DELIVERY_REGISTRY.sprite.buildMetadata(product, performance);
-    case 'sound':
-      return PRODUCT_DELIVERY_REGISTRY.sound.buildMetadata(product, performance);
-    case 'structure':
-      return PRODUCT_DELIVERY_REGISTRY.structure.buildMetadata(product, performance);
-    case 'vfx':
-      return PRODUCT_DELIVERY_REGISTRY.vfx.buildMetadata(product, performance);
-    case 'world':
-      return PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product, performance);
   }
 };

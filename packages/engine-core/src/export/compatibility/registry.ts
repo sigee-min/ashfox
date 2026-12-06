@@ -49,17 +49,6 @@ const EXPORT_COMPATIBILITY_ENTRIES = deepFreeze([
       imageStorage: 'embedded',
     },
   },
-  {
-    target: 'gltf',
-    label: 'glTF',
-    animationSupport: 'scene',
-    profile: {
-      id: 'gltf.2',
-      version: '2.0',
-      container: 'gltf',
-      imageStorage: 'external',
-    },
-  },
 ] as const);
 
 export type ExportCompatibilityEntry = (typeof EXPORT_COMPATIBILITY_ENTRIES)[number];

@@ -109,7 +109,7 @@ export type WorkerTaskInput =
     }
   | BuildWorldChunkInput;
 
-export type WorkerTaskResult =
+type WorkerTaskResult =
   | { readonly kind: 'sound-variant'; readonly sounds: readonly SoundProduct[] }
   | { readonly kind: 'sound-audit' }
   | {

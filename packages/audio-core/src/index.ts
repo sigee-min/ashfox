@@ -1,9 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { parseSoundDocument } from './source';
 import { SoundError, fail } from './validate';
+export { SoundError };
 import { checkMastered, renderValidatedRecipe, measure } from './render';
 import { applyMasterBus, conditionMaster, masterVariants } from './master';
-import { encodeWav } from './wav';
+import { decodeCanonicalPcm16Samples, encodeWav } from './wav';
 import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
@@ -21,7 +22,13 @@ export {
 export { resolveCrossModuleSoundDesigns } from './design';
 export { readRecipe } from './read';
 export { render, master, measure } from './render';
-export { encodeWav, inspectWav, decodeCanonicalPcm16Wav, type WavChunkInfo } from './wav';
+export {
+  decodeCanonicalPcm16Samples,
+  decodeCanonicalPcm16Wav,
+  encodeWav,
+  inspectWav,
+  type WavChunkInfo,
+} from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export {
@@ -72,8 +79,7 @@ const productFromPcm = (
 ): SoundProduct => {
   const channels = recipe.channels ?? 2;
   const wav = encodeWav(pcm, recipe.sample_rate, channels);
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(44 + i * 2, true) / 32767;
+  pcm.set(decodeCanonicalPcm16Samples(wav).pcm);
   const stats = measure(pcm, channels);
   if (stats.peak === 0) fail('recipe.output.gainDb', 'output quantizes to silence');
   if (stats.peak > 10 ** (recipe.output.peakDb / 20))

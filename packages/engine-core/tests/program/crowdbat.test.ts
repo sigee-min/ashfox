@@ -423,7 +423,6 @@ const verifyBatAccuracy = (
         o1.project,
         { target: 'glb', modelPath: 'goblin_archer' },
         {
-          encoding: 'optimized',
           resolveBlob: async (ref) => {
             const t = textures.get(ref.key);
             return t

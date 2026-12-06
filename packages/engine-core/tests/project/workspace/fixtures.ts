@@ -1,7 +1,9 @@
 import {
   ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   ASHFOX_PACKAGE_FORMAT,
+  ASHFOX_PACKAGE_VERSION,
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
   computePackageContentHash,
@@ -82,7 +84,7 @@ export const workspaceFixture = (
     root,
     manifest: {
       format: ASHFOX_PACKAGE_FORMAT,
-      version: ASHFOX_WORKSPACE_VERSION,
+      version: ASHFOX_PACKAGE_VERSION,
       entries: options.entries ?? [{ name: 'main', path: 'main.ashfox' }],
       modules: options.modules ?? [],
       dependencies: [],
@@ -100,7 +102,7 @@ export const workspaceFixture = (
     },
     lock: {
       format: ASHFOX_LOCK_FORMAT,
-      version: ASHFOX_WORKSPACE_VERSION,
+      version: ASHFOX_LOCK_VERSION,
       compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
       packages: [lockForPackage(pkg, packageFiles, options.moduleAbis)],
     },
@@ -122,7 +124,7 @@ export const packagesFixture = (
     root: spec.root,
     manifest: {
       format: ASHFOX_PACKAGE_FORMAT,
-      version: ASHFOX_WORKSPACE_VERSION,
+      version: ASHFOX_PACKAGE_VERSION,
       entries: spec.entries,
       modules: spec.modules,
       dependencies: (spec.dependencies ?? []).map((name) => ({ name })),
@@ -153,7 +155,7 @@ export const packagesFixture = (
     manifest: { format: ASHFOX_WORKSPACE_FORMAT, version: ASHFOX_WORKSPACE_VERSION, packages },
     lock: {
       format: ASHFOX_LOCK_FORMAT,
-      version: ASHFOX_WORKSPACE_VERSION,
+      version: ASHFOX_LOCK_VERSION,
       compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
       packages: locks,
     },

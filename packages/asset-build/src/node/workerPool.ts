@@ -301,6 +301,7 @@ export const createWorkerPool = (
   maxTaskCount: number,
   signal?: AbortSignal,
   maxWorkers?: number,
+  allowSingleTaskWorker = false,
 ): WorkerPoolHandle => {
   const ctx: PoolContext = {
     workerModulePath,
@@ -321,9 +322,16 @@ export const createWorkerPool = (
       const sig = runSignal ?? signal;
       assertNotAborted(sig);
       if (tasks.length === 0) return [];
-      const desired = resolveWorkerCount(Math.max(tasks.length, maxTaskCount));
+      const effectiveTaskCount = Math.max(
+        tasks.length,
+        maxTaskCount,
+        allowSingleTaskWorker ? 2 : 0,
+      );
+      const desired = resolveWorkerCount(effectiveTaskCount);
       const count = maxWorkers !== undefined ? Math.min(desired, Math.max(1, maxWorkers)) : desired;
-      if (tasks.length <= 1 || count <= 1) return runSequential(tasks, runLocal, sig);
+      if ((!allowSingleTaskWorker && tasks.length <= 1) || count <= 1) {
+        return runSequential(tasks, runLocal, sig);
+      }
       ensurePoolWorkers(ctx, Math.min(count, Math.max(tasks.length, maxTaskCount)));
       return runPoolBatch<I, O>(ctx, tasks, sig, getTransferables);
     },

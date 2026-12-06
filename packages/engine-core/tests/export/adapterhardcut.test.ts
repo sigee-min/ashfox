@@ -10,7 +10,8 @@ import {
   exportPresetForBundle,
 } from '../../src/export/compatibility/target';
 import type { ExportBundle } from '../../src/export/contract';
-import { compileProjectBundle } from '../../src/export/pipeline/compile';
+import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { canonicalTextureBytes } from '../../src/export/texture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { exportProject } from './fixture';
 
@@ -19,9 +20,9 @@ const minecraft = {
   namespace: 'ashfox',
   modelPath: 'entity/bog',
 } as const;
-const gltf = { target: 'gltf', modelPath: 'models/bog' } as const;
+const glb = { target: 'glb', modelPath: 'models/bog' } as const;
 assert.deepEqual(readExportAdapterInput(minecraft), minecraft);
-assert.deepEqual(readExportAdapterInput(gltf), gltf);
+assert.deepEqual(readExportAdapterInput(glb), glb);
 assert.equal(Object.isFrozen(readExportAdapterInput(minecraft)), true);
 
 const rejects = (value: unknown, path: string): void =>
@@ -80,31 +81,22 @@ assert.equal(
 );
 assert.equal(Object.isFrozen(exportTargetDescriptorForPreset('bedrock').target), true);
 
-const bundle = (container: 'glb' | 'gltf'): ExportBundle =>
+const glbBundle = (): ExportBundle =>
   ({
     target: { id: 'gltf.2', version: '2.0' },
     rootPath: 'gltf',
     files: [
       {
-        kind: container === 'glb' ? 'binary' : 'json',
+        kind: 'binary',
         role: 'model',
-        path: `bog.${container}`,
-        contentType: container === 'glb' ? 'model/gltf-binary' : 'model/gltf+json',
+        path: 'bog.glb',
+        contentType: 'model/gltf-binary',
       },
     ],
   }) as unknown as ExportBundle;
-assert.equal(exportPresetForBundle(bundle('glb')), 'glb');
-assert.equal(exportPresetForBundle(bundle('gltf')), 'gltf');
-assert.doesNotThrow(() => assertExportBundleMatchesPreset('glb', bundle('glb')));
-assert.throws(
-  () => assertExportBundleMatchesPreset('glb', bundle('gltf')),
-  /Requested glb but emitted gltf/u,
-);
-assert.throws(
-  () => assertExportBundleMatchesPreset('gltf', bundle('glb')),
-  /Requested gltf but emitted glb/u,
-);
-const old = bundle('glb');
+assert.equal(exportPresetForBundle(glbBundle()), 'glb');
+assert.doesNotThrow(() => assertExportBundleMatchesPreset('glb', glbBundle()));
+const old = glbBundle();
 (old.target as { version: string }).version = '1.0';
 assert.equal(exportPresetForBundle(old), null);
 assert.throws(() => assertExportBundleMatchesPreset('glb', old), /target\.version/u);
@@ -157,15 +149,28 @@ assert.throws(
 );
 
 const empty = exportProject(undefined, 'adapter-hardcut');
-for (const preset of ['glb', 'gltf'] as const) {
-  const emitted = compileProjectBundle(empty, {
-    target: preset,
-    modelPath: 'adapter_hardcut',
-  });
-  assert.equal(exportPresetForBundle(emitted), preset);
+const alternate = exportProject(
+  VALID_ASSET_SOURCE.replace('origin = (-2u, 0u, -2u)', 'origin = (-1u, 0u, -2u)'),
+  'adapter-alternate',
+);
+
+const pending = (async () => {
+  const textures = new Map(
+    Object.values(empty.document.textures).map((t) => [
+      t.source.key,
+      { bytes: canonicalTextureBytes(empty.document, t), contentType: t.source.contentType },
+    ]),
+  );
+  const resolveBlob = async (blob: { key: string }) => textures.get(blob.key) ?? null;
+  const emitted = await compileProjectBundleResolved(
+    empty,
+    { target: 'glb', modelPath: 'adapter_hardcut' },
+    { resolveBlob },
+  );
+  assert.equal(exportPresetForBundle(emitted), 'glb');
   assert.equal(
     emitted.target,
-    exportTargetDescriptorForPreset(preset).target,
+    exportTargetDescriptorForPreset('glb').target,
     'The exporter must consume the sole registry target descriptor.',
   );
   assert.equal(Object.isFrozen(emitted), true);
@@ -174,47 +179,54 @@ for (const preset of ['glb', 'gltf'] as const) {
   assert.equal(Object.isFrozen(emitted.lineage), true);
   assert.equal(Object.isFrozen(emitted.findings), true);
   assert.equal(Object.isFrozen(emitted.adaptations), true);
-}
 
-const alternate = exportProject(
-  VALID_ASSET_SOURCE.replace('origin = (-2u, 0u, -2u)', 'origin = (-1u, 0u, -2u)'),
-  'adapter-alternate',
-);
-assert.throws(
-  () =>
-    compileProjectBundle(
-      {
-        ...empty,
-        build: { ...empty.build, productHash: alternate.build.productHash },
-      },
-      gltf,
-    ),
-  /workspace, entry, and build identity/u,
-  'A forged build identity must not authorize export.',
-);
-assert.throws(
-  () =>
-    compileProjectBundle(
-      {
-        ...empty,
-        workspace: alternate.workspace,
-      },
-      gltf,
-    ),
-  /workspace, entry, and build identity/u,
-  'A swapped workspace must not authorize export.',
-);
-assert.throws(
-  () =>
-    compileProjectBundle(
-      {
-        ...empty,
-        document: alternate.document,
-      },
-      gltf,
-    ),
-  /workspace, entry, and document/u,
-  'A swapped derived document must not authorize export.',
-);
+  assert.throws(
+    () => assertExportBundleMatchesPreset('bedrock', emitted),
+    /Requested bedrock but emitted glb/u,
+  );
 
-console.log('export adapter current-only hardcut ok');
+  await assert.rejects(
+    () =>
+      compileProjectBundleResolved(
+        {
+          ...empty,
+          build: { ...empty.build, productHash: alternate.build.productHash },
+        },
+        glb,
+        { resolveBlob },
+      ),
+    /workspace, entry, and build identity/u,
+    'A forged build identity must not authorize export.',
+  );
+  await assert.rejects(
+    () =>
+      compileProjectBundleResolved(
+        {
+          ...empty,
+          workspace: alternate.workspace,
+        },
+        glb,
+        { resolveBlob },
+      ),
+    /workspace, entry, and build identity/u,
+    'A swapped workspace must not authorize export.',
+  );
+  await assert.rejects(
+    () =>
+      compileProjectBundleResolved(
+        {
+          ...empty,
+          document: alternate.document,
+        },
+        glb,
+        { resolveBlob },
+      ),
+    /workspace, entry, and document/u,
+    'A swapped derived document must not authorize export.',
+  );
+  console.log('export adapter current-only hardcut ok');
+})();
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

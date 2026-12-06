@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { compileVfxRecipe, emitVfxGlb, evaluateGlbPerformance } from '../../src/index';
 import { BuildFailure } from '../../../asset-build/src/bundle/contract';
 import { evaluateGlbBudget } from '../../../asset-build/src/bundle/delivery/contract';
 
 // A GLB over the prop budget (many draw calls) and one inside it.
-const heavy = emitVfxGlb(compileVfxRecipe(VFX_SHOWCASE_PRESETS.flame_cleave));
+const heavy = emitVfxGlb(compileVfxRecipe(compileShowcaseVfxRecipesCached().flame_cleave));
 assert.equal(evaluateGlbPerformance(heavy, 'prop').passed, false, 'fixture must exceed budget');
 const heavyFiles = [{ path: 'heavy.glb', bytes: heavy }];
 
-// 1. Default (no encoding) and portable output report a warning instead of passing silently.
-for (const encoding of [undefined, 'portable'] as const) {
+// 1. Default (no encoding) reports a warning instead of passing silently.
+{
   const result = evaluateGlbBudget(
-    { name: 'heavy', format: 'glb', ...(encoding ? { encoding } : {}) },
+    { name: 'heavy', format: 'glb' },
     'prop',
     heavyFiles,
     'assets/heavy.ashfox',
   );
-  assert.ok(result.metrics, 'metrics are measured for every encoding');
+  assert.ok(result.metrics, 'metrics are measured for GLB outputs');
   assert.equal(result.warnings.length, 1);
   const [warning] = result.warnings;
   assert.equal(warning!.severity, 'warning');
@@ -41,7 +41,7 @@ assert.deepEqual(
   evaluateGlbBudget({ name: 'heavy', format: 'glb' }, 'compound', heavyFiles).warnings,
   [],
 );
-assert.deepEqual(evaluateGlbBudget({ name: 'heavy', format: 'gltf' }, 'prop', heavyFiles), {
+assert.deepEqual(evaluateGlbBudget({ name: 'heavy', format: 'java_block' }, 'prop', heavyFiles), {
   warnings: [],
 });
 assert.deepEqual(evaluateGlbBudget({ name: 'heavy', format: 'glb' }, undefined, heavyFiles), {

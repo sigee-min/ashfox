@@ -11,7 +11,6 @@ import { compareText } from '@ashfox/internal-contracts';
 
 export interface GltfResolvedExportOptions {
   resolveBlob: BlobResolver;
-  readonly encoding?: 'portable' | 'optimized';
   readonly includeLods?: boolean;
   readonly hooks?: HooksDocument;
 }

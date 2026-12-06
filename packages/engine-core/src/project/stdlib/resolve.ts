@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { lexProgramSource, type ProgramToken } from '../program/syntax/lex';
+import { ASHFOX_PACKAGE_FORMAT, ASHFOX_PACKAGE_VERSION } from '../workspace/contract';
 import type {
   VirtualLibraryDescriptor,
   VirtualModuleDescription,
@@ -459,8 +460,8 @@ export const buildStdPackageEntry = (logicalPaths: Iterable<string>) => {
     name: 'std' as const,
     root: 'library/std' as const,
     manifest: {
-      format: 'ashfox-package' as const,
-      version: 1 as const,
+      format: ASHFOX_PACKAGE_FORMAT,
+      version: ASHFOX_PACKAGE_VERSION,
       dependencies: [] as const,
       entries: [] as const,
       modules,

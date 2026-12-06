@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
-import { compileProjectBundle, readExportAdapterInput, validateProjectDocument } from '../../src';
+import {
+  compileProjectBundleResolved,
+  readExportAdapterInput,
+  validateProjectDocument,
+} from '../../src';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import type { Quat } from '../../src/animation/contract';
@@ -126,17 +130,6 @@ const cued = compileCreature(
 );
 assert.ok(cued.ok, JSON.stringify(diagnosticCodes(cued)));
 if (cued.ok) {
-  const bundle = compileProjectBundle(
-    cued.project,
-    readExportAdapterInput({ target: 'bedrock', namespace: 'demo', modelPath: 'creature' }),
-  );
-  const file = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.animation.json'));
-  assert.ok(file && file.kind === 'json', 'bedrock animation file');
-  const anim = Object.values(
-    (file.data as { animations: Record<string, Record<string, unknown>> }).animations,
-  )[0]!;
-  assert.deepEqual(anim.sound_effects, { '0.25': [{ effect: 'step' }, { effect: 'cloth' }] });
-  assert.deepEqual(anim.particle_effects, { '0.5': { effect: 'dust' } });
   const report = analyzeProjectAnimationCapabilities(cued.document, 'minecraft.bedrock');
   const adaptations = report.clips.flatMap((c) => c.exportAdaptations);
   assert.ok(adaptations.some((a) => a.disposition === 'omitted' && a.code === 'timeline_trigger'));
@@ -148,6 +141,26 @@ if (cued.ok) {
   };
   Object.values(doc.animations)[0]!.cues[0]!.time = 4;
   assert.equal(validateProjectDocument(doc).valid, false, 'cue past duration is invalid');
-}
 
-console.log('animation authoring semantics ok');
+  const project = cued.project;
+  const pending = (async () => {
+    const bundle = await compileProjectBundleResolved(
+      project,
+      readExportAdapterInput({ target: 'bedrock', namespace: 'demo', modelPath: 'creature' }),
+      { resolveBlob: async () => null },
+    );
+    const file = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.animation.json'));
+    assert.ok(file && file.kind === 'json', 'bedrock animation file');
+    const anim = Object.values(
+      (file.data as { animations: Record<string, Record<string, unknown>> }).animations,
+    )[0]!;
+    assert.deepEqual(anim.sound_effects, { '0.25': [{ effect: 'step' }, { effect: 'cloth' }] });
+    assert.deepEqual(anim.particle_effects, { '0.5': { effect: 'dust' } });
+    console.log('animation authoring semantics ok');
+  })();
+  const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+    .__ashfoxEngineTestPromises;
+  if (Array.isArray(bucket)) bucket.push(pending);
+} else {
+  console.log('animation authoring semantics ok');
+}

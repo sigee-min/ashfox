@@ -82,12 +82,8 @@ const assertStructureBitExact = async (
     canonicalJsonString(right.structure.customModels),
     `${id}.customModels`,
   );
-  const glbA = await exportStructureGltfResolved(left.structure, id, source(left), {
-    encoding: 'portable',
-  });
-  const glbB = await exportStructureGltfResolved(right.structure, id, source(right), {
-    encoding: 'portable',
-  });
+  const glbA = await exportStructureGltfResolved(left.structure, id, source(left));
+  const glbB = await exportStructureGltfResolved(right.structure, id, source(right));
   assert.equal(glbA.files.length, glbB.files.length, `${id}.glbFileCount`);
   for (let i = 0; i < glbA.files.length; i += 1) {
     const fa = glbA.files[i]!;

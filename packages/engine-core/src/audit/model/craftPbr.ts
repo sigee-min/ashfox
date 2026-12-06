@@ -6,7 +6,7 @@ import {
   rasterizeTextureSpec,
 } from '../../textures/textureRecipe/raster';
 import type { AuditSceneGeometry } from './geometry';
-import { decodePngBase64Rgba } from '../raster/pngDecode';
+import { resolvePbrMapRgba } from '../raster/pngDecode';
 
 interface CachedTexData {
   readonly width: number;
@@ -28,9 +28,10 @@ const loadTexData = (tex: TextureAsset): CachedTexData | null => {
   if (!tex.raster || tex.renderMode === 'emissive') return null;
   const ras = rasterizeTextureSpec(tex.width, tex.height, tex.raster);
   const albedoRgba = canonicalRgbaBackingBuffer(ras.rgba) ?? ras.rgba.copy();
-  const decoded = tex.pbr?.metallicRoughnessPngBase64
-    ? decodePngBase64Rgba(tex.pbr.metallicRoughnessPngBase64)
-    : null;
+  const decoded = resolvePbrMapRgba(
+    tex.pbr?.metallicRoughness,
+    tex.pbr?.metallicRoughnessPngBase64,
+  );
   const pbrRgba =
     decoded && decoded.width === tex.width && decoded.height === tex.height ? decoded.rgba : null;
   return {

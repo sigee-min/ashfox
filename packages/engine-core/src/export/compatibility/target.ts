@@ -63,7 +63,7 @@ export function exportTargetDescriptorForPreset(
 export function exportPresetForProfile(profile: ExportFormatProfile): ExportPreset {
   if (arguments.length !== 1)
     throw new TypeError('exportPresetForProfile expects exactly one profile.');
-  if (profile.id === 'gltf.2') return profile.container;
+  if (profile.id === 'gltf.2') return 'glb';
   if (profile.id === 'minecraft.bedrock') return 'bedrock';
   if (profile.id === 'minecraft.java.geckolib5') return 'geckolib5';
   return 'java_block';
@@ -123,8 +123,6 @@ const gltfBundlePreset = (bundle: ExportBundle): BundlePresetResult => {
     file.path.endsWith('.glb')
   )
     return { preset: 'glb', path: '' };
-  if (file.kind === 'json' && file.contentType === 'model/gltf+json' && file.path.endsWith('.gltf'))
-    return { preset: 'gltf', path: '' };
   return { preset: null, path: `exportBundle.files[${index}]` };
 };
 

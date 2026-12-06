@@ -1,17 +1,20 @@
 import {
-  buildStdPackageEntry,
+  collectEntryClosure,
   inspectNativeSource,
   isDirectorySource,
   isStdLibraryLogicalPath,
   joinPackagePath,
+  readDirectoryWorkspace,
+  sliceWorkspace,
   type DeclaredAssetKind,
   type DirectoryFile,
   type DirectoryWorkspace,
   type NativeSourceMetadata,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
-import { digest } from '../shared/digest';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
@@ -52,9 +55,13 @@ export const loadSourceMetadata = (
 export const validateDeclaredSnapshotFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
-): ReadonlyMap<string, DirectoryFile> | null => {
+): ReadonlyMap<string, DirectoryFile> => {
   const totalBytes = files.reduce((sum, f) => sum + encodeUtf8(f.source).length, 0);
-  if (files.length > 512 || totalBytes > 8 * 1024 * 1024) return null;
+  if (files.length > 512 || totalBytes > 8 * 1024 * 1024) {
+    throw new BuildFailure('source.budget', 'Workspace source budget exceeded', 1, [
+      { severity: 'error', code: 'source.budget', message: 'Workspace source budget exceeded' },
+    ]);
+  }
   const declared = new Set(
     config.packages.flatMap((p) =>
       [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPackagePath(p.root, e.path)),
@@ -67,84 +74,76 @@ export const validateDeclaredSnapshotFiles = (
       !f.path.startsWith('/') &&
       !seen.has(f.path.toLowerCase()) &&
       (isStd || (isDirectorySource(config, f.path) && declared.has(f.path)));
-    if (!valid) return null;
+    if (!valid) {
+      const message = `Undeclared, ignored or duplicate source: ${f.path}`;
+      throw new BuildFailure('source.invalid', message, 1, [
+        { severity: 'error', code: 'source.invalid', file: f.path, message },
+      ]);
+    }
     seen.add(f.path.toLowerCase());
   }
   const byPath = new Map(files.map((f) => [f.path, f]));
-  for (const p of declared) if (!byPath.has(p)) return null;
+  for (const p of declared) {
+    if (!byPath.has(p)) {
+      const message = `Missing source: ${p}`;
+      throw new BuildFailure('source.missing', message, 1, [
+        { severity: 'error', code: 'source.missing', file: p, message },
+      ]);
+    }
+  }
   return byPath;
-};
-
-const packageRelativePath = (pkgRoot: string, fullPath: string): string =>
-  pkgRoot ? fullPath.slice(pkgRoot.length + 1) : fullPath;
-
-const buildPackageSubset = (
-  pkg: DirectoryWorkspace['packages'][number],
-  ownerEntry: WorkspaceEntrySelector,
-  ownerPath: string,
-  closureSet: ReadonlySet<string>,
-) => {
-  const isOwner = pkg.name === ownerEntry.packageName;
-  const entries = isOwner
-    ? pkg.manifest.entries.filter((e) => e.name === ownerEntry.entryName)
-    : [];
-  const modules = pkg.manifest.modules.filter((m) =>
-    closureSet.has(joinPackagePath(pkg.root, m.path)),
-  );
-  const declaredModPaths = new Set(modules.map((m) => joinPackagePath(pkg.root, m.path)));
-  const prefix = pkg.root ? `${pkg.root}/` : '';
-  const extraModules = [...closureSet]
-    .filter(
-      (p) =>
-        p !== ownerPath &&
-        !isStdLibraryLogicalPath(p) &&
-        !declaredModPaths.has(p) &&
-        (prefix === '' || p.startsWith(prefix)),
-    )
-    .sort(compareText)
-    .map((p, idx) => ({ subpath: `./__dep_${idx}`, path: packageRelativePath(pkg.root, p) }));
-  const allModules = [...modules, ...extraModules];
-  if (entries.length === 0 && allModules.length === 0) return null;
-  return {
-    name: pkg.name,
-    root: pkg.root,
-    manifest: {
-      format: pkg.manifest.format,
-      version: pkg.manifest.version,
-      entries,
-      modules: allModules,
-      dependencies: pkg.manifest.dependencies,
-    },
-  };
 };
 
 export const buildSubConfigJson = (
   config: DirectoryWorkspace,
-  ownerEntry: WorkspaceEntrySelector,
+  _ownerEntry: WorkspaceEntrySelector,
   ownerPath: string,
   closureSet: ReadonlySet<string>,
-): string => {
-  const packages = config.packages
-    .map((pkg) => buildPackageSubset(pkg, ownerEntry, ownerPath, closureSet))
-    .filter((pkg): pkg is NonNullable<typeof pkg> => pkg !== null);
-  const stdPkg = packages.some((p) => p.name === 'std') ? null : buildStdPackageEntry(closureSet);
-  const allPackages = stdPkg ? [...packages, stdPkg] : packages;
-  const validNames = new Set(allPackages.map((p) => p.name));
-  const sanitized = allPackages.map((pkg) => ({
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      dependencies: pkg.manifest.dependencies.filter((d) => validNames.has(d.name)),
-    },
-  }));
-  return JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: config.name,
-    packages: sanitized,
-    include: config.include,
-    ignore: config.ignore,
-    build: { directory: config.build.directory },
-    exports: [],
+): string =>
+  sliceWorkspace({
+    config,
+    keepEntryPaths: new Set([ownerPath]),
+    keepModulePaths: closureSet,
+    dropEmptyPackages: true,
+    includeUndeclaredDeps: true,
+  }).configJson;
+
+/** Narrows a workspace snapshot to one or more declared entry paths and their transitive closures. */
+export const narrowSnapshotToEntries = (
+  snapshot: Snapshot,
+  entryPaths: readonly string[],
+): Snapshot | null => {
+  if (entryPaths.length === 0) return null;
+  const metaByPath = new Map<string, NativeSourceMetadata>();
+  for (const file of snapshot.files) {
+    metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
+  }
+  const keepEntryPaths = new Set<string>();
+  const usedPaths = new Set<string>();
+  for (const rel of entryPaths) {
+    const owner = snapshot.config.packages.find((p) =>
+      p.manifest.entries.some((e) => joinPackagePath(p.root, e.path) === rel),
+    );
+    const meta = metaByPath.get(rel);
+    if (!owner || !meta || meta.kind === 'module') return null;
+    const closure = collectEntryClosure(rel, meta.kind, snapshot.config.packages, metaByPath);
+    if (!closure) return null;
+    keepEntryPaths.add(rel);
+    for (const p of closure) usedPaths.add(p);
+  }
+  const { configJson } = sliceWorkspace({
+    config: snapshot.config,
+    keepEntryPaths,
+    keepModulePaths: usedPaths,
+    dropEmptyPackages: true,
+    includeUndeclaredDeps: true,
   });
+  const files = snapshot.files.filter((f) => usedPaths.has(f.path));
+  return {
+    ...snapshot,
+    configuration: configJson,
+    config: readDirectoryWorkspace(configJson),
+    files,
+    hash: digest(json({ configuration: configJson, files })),
+  };
 };

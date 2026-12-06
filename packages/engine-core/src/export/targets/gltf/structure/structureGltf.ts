@@ -160,7 +160,7 @@ const finalizeBuiltStructureGltf = (
     samplers,
     gltfTextures,
   );
-  const base: CompiledGltf = { document, binary: ctx.writer.toUint8Array(), textureFiles: [] };
+  const base: CompiledGltf = { document, binary: ctx.writer.toUint8Array() };
   const withLod =
     includeLods && product.lodLevels
       ? attachStructureLods(base, product, {

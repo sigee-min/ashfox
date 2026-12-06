@@ -1,4 +1,4 @@
-import { AUDIO_POLICY } from '@ashfox/audio-core';
+import { AUDIO_POLICY, SoundError } from '@ashfox/audio-core';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
@@ -16,6 +16,7 @@ import {
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { checkModularityIncremental } from './modCache';
@@ -45,6 +46,7 @@ export interface PlannedEntry {
 export interface WorkspaceExecutionPlan {
   readonly ok: true;
   readonly config: DirectoryWorkspace;
+  readonly files: readonly DirectoryFile[];
   readonly sourceHash: string;
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
@@ -52,7 +54,7 @@ export interface WorkspaceExecutionPlan {
 
 const EXPORT_FORMATS_BY_KIND: Readonly<Record<AssetEntryKind, readonly string[]>> = {
   sprite: ['png'],
-  model: ['glb', 'gltf', 'java_block', 'geckolib5', 'bedrock'],
+  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
   vfx: ['glb'],
@@ -69,52 +71,77 @@ const prepareEntrySound = (
   const key = `sound-prep-${closureHash}-${cache.fingerprint}`;
   const cached = readCacheJson<PreparedNodeSound>(cache, key);
   if (cached) return cached;
-  const prepared = prepareNodeSound(filesByPath, entryPath, entryName);
-  writeCacheJson(cache, key, prepared);
-  return prepared;
+  try {
+    const prepared = prepareNodeSound(filesByPath, entryPath, entryName);
+    writeCacheJson(cache, key, prepared);
+    return prepared;
+  } catch (error) {
+    if (error instanceof SoundError) {
+      throw failureFromDiagnostics([
+        {
+          code: 'sound.invalid',
+          file: entryPath,
+          message: error.message,
+          ...(error.hint !== undefined ? { hint: error.hint } : {}),
+        },
+      ]);
+    }
+    throw error;
+  }
 };
 
-const isValidPackSoundBinding = (
+const assertValidPackSoundBinding = (
+  packName: string,
   sound: Extract<
     NonNullable<DirectoryWorkspace['packs']>[number],
     { readonly format: 'minecraft_java' }
   >['sounds'][number],
   exportsByName: ReadonlyMap<string, DirectoryWorkspace['exports'][number]>,
   byEntry: ReadonlyMap<string, PlannedEntry>,
-): boolean => {
+): void => {
   const target = exportsByName.get(sound.source);
   const entry = target ? byEntry.get(entrySelectorKey(target.entry)) : undefined;
-  if (!entry || entry.kind !== 'sound' || !entry.preparedSound) return false;
+  if (!entry || entry.kind !== 'sound' || !entry.preparedSound) {
+    throw new BuildFailure('pack.source', `Pack sound source kind mismatch: ${sound.source}`);
+  }
   const rawVariants = entry.preparedSound.resolvedRecipe.variants;
   const available = new Set(
     Array.isArray(rawVariants) ? rawVariants.map((v) => String((v as { id?: unknown }).id)) : [],
   );
-  return sound.variants === 'all' || sound.variants.every((v) => available.has(v.id));
+  if (sound.variants !== 'all' && sound.variants.some((v) => !available.has(v.id))) {
+    throw new BuildFailure(
+      'pack.variant',
+      `Unknown sound variant in pack: ${packName}/${sound.id}`,
+    );
+  }
 };
 
-const validatePackSoundsMatch = (
+const assertPlanExportsAndPacks = (
   config: DirectoryWorkspace,
   byEntry: ReadonlyMap<string, PlannedEntry>,
-): boolean => {
+): void => {
+  for (const target of config.exports) {
+    const entry = byEntry.get(entrySelectorKey(target.entry));
+    if (!entry) {
+      throw new BuildFailure(
+        'export.entry',
+        `Missing compiled product for export "${target.name}".`,
+      );
+    }
+    if (!EXPORT_FORMATS_BY_KIND[entry.kind].includes(target.format)) {
+      throw new BuildFailure(
+        'export.format',
+        `Export format does not match entry kind: ${target.name}`,
+      );
+    }
+  }
   const exportsByName = new Map(config.exports.map((t) => [t.name, t]));
   for (const pack of config.packs ?? []) {
     if (pack.format !== 'minecraft_java') continue;
-    if (pack.sounds.some((sound) => !isValidPackSoundBinding(sound, exportsByName, byEntry))) {
-      return false;
+    for (const sound of pack.sounds) {
+      assertValidPackSoundBinding(pack.name, sound, exportsByName, byEntry);
     }
   }
-  return true;
-};
-
-const validatePlanExportsAndPacks = (
-  config: DirectoryWorkspace,
-  byEntry: ReadonlyMap<string, PlannedEntry>,
-): boolean => {
-  for (const target of config.exports) {
-    const entry = byEntry.get(entrySelectorKey(target.entry));
-    if (!entry || !EXPORT_FORMATS_BY_KIND[entry.kind].includes(target.format)) return false;
-  }
-  return validatePackSoundsMatch(config, byEntry);
 };
 
 interface SoundBudgetState {
@@ -130,11 +157,21 @@ const resolvePlannedEntry = (
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   cache: DiskCacheContext,
   soundBudget: SoundBudgetState,
-): PlannedEntry | null => {
+): PlannedEntry => {
   const meta = metaByPath.get(item.path);
-  if (!meta || meta.kind === 'module') return null;
+  if (!meta || meta.kind === 'module') {
+    const message = `Entry "${item.path}" must declare a compiled asset`;
+    throw new BuildFailure('source.entry', message, 1, [
+      { severity: 'error', code: 'source.entry', file: item.path, message },
+    ]);
+  }
   const closurePaths = collectEntryClosure(item.path, meta.kind, config.packages, metaByPath);
-  if (!closurePaths) return null;
+  if (!closurePaths) {
+    const message = `Unresolved import in entry "${item.path}"`;
+    throw new BuildFailure('source.import', message, 1, [
+      { severity: 'error', code: 'source.import', file: item.path, message },
+    ]);
+  }
   const subConfigJson = buildSubConfigJson(config, item.entry, item.path, new Set(closurePaths));
   const files = closurePaths.map((p) => filesByPath.get(p)!);
   const fileHashes = closurePaths.map((p) => fileHashByPath.get(p)!);
@@ -234,7 +271,7 @@ const resolvePlannedEntriesForItem = (
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   cache: DiskCacheContext,
   soundBudget: SoundBudgetState,
-): readonly PlannedEntry[] | null => {
+): readonly PlannedEntry[] => {
   const base = resolvePlannedEntry(
     config,
     item,
@@ -244,7 +281,6 @@ const resolvePlannedEntriesForItem = (
     cache,
     soundBudget,
   );
-  if (!base) return null;
   if (base.kind !== 'model') return [base];
   const src = filesByPath.get(item.path)?.source;
   if (!src || !/\bvariant\b/.test(src)) return [base];
@@ -265,7 +301,7 @@ const resolveAllPlannedEntries = (
 ): {
   readonly planned: readonly PlannedEntry[];
   readonly reachable: ReadonlySet<string>;
-} | null => {
+} => {
   const reachable = new Set<string>();
   const planned: PlannedEntry[] = [];
   const soundBudget: SoundBudgetState = {
@@ -282,7 +318,6 @@ const resolveAllPlannedEntries = (
       cache,
       soundBudget,
     );
-    if (!entries) return null;
     for (const entry of entries) {
       for (const p of entry.closurePaths) reachable.add(p);
       planned.push(entry);
@@ -303,23 +338,34 @@ const computeFilesDigest = (
     ),
   );
 
-const checkModularityCached = (
+const assertModularityCached = (
   files: readonly DirectoryFile[],
   fileHashByPath: ReadonlyMap<string, string>,
   filesDigest: string,
   cache: DiskCacheContext,
-): boolean => {
+): void => {
   const key = `mod-${filesDigest}-${cache.fingerprint}`;
-  if (readCacheJson<{ readonly ok: true }>(cache, key)?.ok) return true;
+  if (readCacheJson<{ readonly ok: true }>(cache, key)?.ok) return;
   const ok = checkModularityIncremental(
     files,
     fileHashByPath,
     cache,
     () => checkWorkspaceModularity(files).ok,
   );
-  if (!ok) return false;
+  if (!ok) {
+    const result = checkWorkspaceModularity(files);
+    const errors = result.diagnostics
+      .filter((d) => d.severity === 'error')
+      .map((d) => ({
+        code: d.code,
+        file: d.file,
+        message: d.message,
+        ...(d.hint !== undefined ? { hint: d.hint } : {}),
+        location: { file: d.file, line: d.span.start.line, column: d.span.start.column },
+      }));
+    throw failureFromDiagnostics(errors);
+  }
   writeCacheJson(cache, key, { ok: true });
-  return true;
 };
 
 const resolveBuildIdentityCached = (
@@ -353,52 +399,56 @@ const resolveBuildIdentityCached = (
 export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
-): WorkspaceExecutionPlan | null => {
-  try {
-    const config = readDirectoryWorkspace(snapshot.configuration);
-    const files = resolveStdLibraryFiles(snapshot.files, undefined, snapshot.root, cache);
-    const filesByPath = validateDeclaredSnapshotFiles(config, files);
-    if (!filesByPath) return null;
-    const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
-    const filesDigest = computeFilesDigest(files, fileHashByPath);
-    if (!checkModularityCached(files, fileHashByPath, filesDigest, cache)) return null;
-    const rawEntries = config.packages.flatMap((p) =>
-      p.manifest.entries.map((e) => ({
-        entry: { packageName: p.name, entryName: e.name },
-        path: joinPackagePath(p.root, e.path),
-      })),
-    );
-    if (!rawEntries.length) return null;
-    const metaByPath = loadSourceMetadata(files, cache);
-    if (
-      validateWorkspaceLayout(
-        config,
-        metaByPath,
-        rawEntries.map((e) => e.path),
-      ) !== null
-    )
-      return null;
-    const resolved = resolveAllPlannedEntries(
-      config,
-      rawEntries,
-      filesByPath,
-      fileHashByPath,
-      metaByPath,
-      cache,
-    );
-    if (!resolved || files.some((f) => !resolved.reachable.has(f.path))) return null;
-    const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
-    if (!validatePlanExportsAndPacks(config, byEntry)) return null;
-    const { sourceHash, buildKey } = resolveBuildIdentityCached(
-      snapshot.configuration,
-      config,
-      files,
-      filesDigest,
-      cache,
-    );
-    return { ok: true, config, sourceHash, buildKey, entries: resolved.planned };
-  } catch (error) {
-    if (error instanceof BuildFailure) throw error;
-    return null;
+): WorkspaceExecutionPlan => {
+  const config = readDirectoryWorkspace(snapshot.configuration);
+  const files = resolveStdLibraryFiles(snapshot.files, undefined, snapshot.root, cache);
+  const filesByPath = validateDeclaredSnapshotFiles(config, files);
+  const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
+  const filesDigest = computeFilesDigest(files, fileHashByPath);
+  assertModularityCached(files, fileHashByPath, filesDigest, cache);
+  const rawEntries = config.packages.flatMap((p) =>
+    p.manifest.entries.map((e) => ({
+      entry: { packageName: p.name, entryName: e.name },
+      path: joinPackagePath(p.root, e.path),
+    })),
+  );
+  if (!rawEntries.length) {
+    throw new BuildFailure('source.entry', 'Workspace must declare an entry', 1, [
+      { severity: 'error', code: 'source.entry', message: 'Workspace must declare an entry' },
+    ]);
   }
+  const metaByPath = loadSourceMetadata(files, cache);
+  const layoutDiagnostic = validateWorkspaceLayout(
+    config,
+    metaByPath,
+    rawEntries.map((e) => e.path),
+  );
+  if (layoutDiagnostic) {
+    throw failureFromDiagnostics([{ file: snapshot.input, ...layoutDiagnostic }]);
+  }
+  const resolved = resolveAllPlannedEntries(
+    config,
+    rawEntries,
+    filesByPath,
+    fileHashByPath,
+    metaByPath,
+    cache,
+  );
+  const unreachable = files.find((f) => !resolved.reachable.has(f.path));
+  if (unreachable) {
+    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
+    throw new BuildFailure('source.unused', message, 1, [
+      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
+    ]);
+  }
+  const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
+  assertPlanExportsAndPacks(config, byEntry);
+  const { sourceHash, buildKey } = resolveBuildIdentityCached(
+    snapshot.configuration,
+    config,
+    files,
+    filesDigest,
+    cache,
+  );
+  return { ok: true, config, files, sourceHash, buildKey, entries: resolved.planned };
 };

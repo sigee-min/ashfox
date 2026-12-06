@@ -8,7 +8,7 @@ import {
   emitVfxSkinnedChunks,
   weldVfxPositions,
 } from '../../src/export/targets/gltf/vfx/vfxSkin';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { selectStageColorIndices } from '../../src/vfx/particleGeo';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
@@ -109,7 +109,8 @@ const accessorBytes = (doc: Doc, bin: Uint8Array, index: number, size: number): 
 };
 
 // 1. Particle bursts collapse into chunked rigid skinned meshes (<= 64 joints per draw call).
-const flame = compileVfxRecipe(VFX_SHOWCASE_PRESETS.flame_cleave);
+const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
+const flame = compileVfxRecipe(SHOWCASE_VFX.flame_cleave);
 const flameGlb = emitVfxGlb(flame);
 assert.deepEqual(emitVfxGlb(flame), flameGlb, 'skinned VFX GLB must be byte-stable');
 const { doc, bin } = readGlb(flameGlb);
@@ -280,7 +281,6 @@ const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
       accessors: writer.state.accessors,
     },
     binary: writer.toUint8Array(),
-    textureFiles: [],
   });
   const glb = buildGlb(quantized.document, quantized.binary);
   const rep = await validator.validateBytes(glb);
@@ -294,7 +294,7 @@ const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
 // 5. Every showcase preset stays validator-clean (0 errors, 0 warnings).
 const pending = (async () => {
   await assertParentChildQuantizeHierarchy();
-  for (const [name, recipe] of Object.entries(VFX_SHOWCASE_PRESETS)) {
+  for (const [name, recipe] of Object.entries(SHOWCASE_VFX)) {
     const report = await validator.validateBytes(emitVfxGlb(compileVfxRecipe(recipe)));
     assert.equal(report.issues.numErrors, 0, `${name} validator errors`);
     assert.equal(report.issues.numWarnings, 0, `${name} validator warnings`);

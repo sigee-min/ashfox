@@ -1,4 +1,4 @@
-import { decodePngBase64Rgba } from '../../../../audit/raster/pngDecode';
+import { resolvePbrMapRgba } from '../../../../audit/raster/pngDecode';
 import {
   appendDemotedFullBatch,
   createMeshBatchBuffers,
@@ -52,9 +52,8 @@ export interface LayerDrawSource {
 }
 
 const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
-  if (tex.pbr?.baseColorPngBase64) {
-    return decodePngBase64Rgba(tex.pbr.baseColorPngBase64)?.rgba;
-  }
+  const baseDec = resolvePbrMapRgba(tex.pbr?.baseColor, tex.pbr?.baseColorPngBase64);
+  if (baseDec) return baseDec.rgba;
   if (!tex.raster) return undefined;
   const canonical = rasterizeTextureSpec(tex.width, tex.height, tex.raster);
   return canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
@@ -63,10 +62,8 @@ const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
 const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
   const base = decodeBaseSlice(tex);
   if (!base) return undefined;
-  const mrDec = tex.pbr?.metallicRoughnessPngBase64
-    ? decodePngBase64Rgba(tex.pbr.metallicRoughnessPngBase64)
-    : null;
-  const nDec = tex.pbr?.normalPngBase64 ? decodePngBase64Rgba(tex.pbr.normalPngBase64) : null;
+  const mrDec = resolvePbrMapRgba(tex.pbr?.metallicRoughness, tex.pbr?.metallicRoughnessPngBase64);
+  const nDec = resolvePbrMapRgba(tex.pbr?.normal, tex.pbr?.normalPngBase64);
   return {
     id: tex.id,
     width: tex.width,

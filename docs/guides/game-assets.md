@@ -46,16 +46,16 @@ never invokes audio encoding. The original WAV exports remain available separate
 The package always emits a folder; `archive: true` adds a stable ZIP containing
 exactly that folder's files, with `assets.json` at the archive root.
 
-## GLB portability and import settings
+## GLB encoding and import settings
 
-CLI GLB exports default to `encoding: portable`. This stores standard float
-vertex attributes and skips Meshopt compression, requiring no compression or
-mesh-quantization extensions. Embedded textures, meshes, materials, skins and
-animation clips remain in one GLB. Static scene assets need no idle animation;
-geometry, texture coverage and any authored animation are still validated.
-Actor-specific Minecraft targets retain their idle requirement.
+Every model, structure, and VFX GLB uses canonical binary compression (quantized
+vertex attributes and Meshopt compression) with embedded textures, meshes,
+materials, skins, and animation clips in a single `.glb` file. Static scene
+assets need no idle animation; geometry, texture coverage, and any authored
+animation are still validated. Actor-specific Minecraft targets retain their idle
+requirement.
 
-A project can explicitly opt into the smaller existing encoding:
+A project can opt into strict performance budget gating with `encoding`:
 
 ```json
 {
@@ -67,14 +67,13 @@ A project can explicitly opt into the smaller existing encoding:
 }
 ```
 
-The runtime manifest records the GLB's actual `requiredExtensions`; an optimized
-asset may need Meshopt and mesh-quantization support in the receiving importer.
-Use portable output unless you have checked your importer's extension support.
+The runtime manifest records the GLB's `requiredExtensions` (`KHR_mesh_quantization`
+and `EXT_meshopt_compression`).
 
 Every model and structure GLB is measured against its runtime performance budget
-(draw calls, triangles, bytes and LOD ratios) whatever its encoding. A portable
-GLB over budget builds with a `quality.performance` warning naming the exceeded
-metrics and suggested fixes; an `optimized` GLB over budget fails the build.
+(draw calls, triangles, bytes and LOD ratios). A default GLB over budget builds
+with a `quality.performance` warning naming the exceeded metrics and suggested fixes;
+an `optimized` GLB over budget fails the build.
 
 GLB geometry follows the existing glTF exporter: one source `u` is encoded as
 1/16 meter. The model's `coordinateSystem: gltf2` describes the encoded basis.

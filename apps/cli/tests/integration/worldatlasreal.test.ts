@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  compileBundle,
+  compileNodeBundle,
   packSharedWorldPropAtlas,
   readGameAssetManifest,
   readSnapshot,
@@ -66,7 +66,6 @@ const main = async () => {
         name: n,
         entry: { packageName: 'props', entryName: n },
         format: 'glb',
-        encoding: 'portable',
         directory: `dist/${n}`,
       })),
       packs: [
@@ -84,7 +83,9 @@ const main = async () => {
       ],
     };
     fs.writeFileSync(cfg, JSON.stringify(ws));
-    const bundle = await compileBundle(readSnapshot(cfg), 'test-toolchain');
+    const bundle = await compileNodeBundle(readSnapshot(cfg), 'test-toolchain', undefined, {
+      noCache: true,
+    });
     const pfx = 'assets/world_props_pack/game-assets/';
     const packFiles = bundle.artifacts
       .filter((a) => a.path.startsWith(pfx))

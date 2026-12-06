@@ -15,7 +15,7 @@ npx --no-install ashfox build assets/sounds/claw_hit.ashfox --json
 ```
 
 Target formats and adapters are declared in `.ashfox` `outputs { ... }` blocks
-(defaulting to portable `.glb` for models, `.png` for sprites, `.wav` for sounds,
+(defaulting to compressed `.glb` for models, `.png` for sprites, `.wav` for sounds,
 and both `.nbt` and `.glb` for structures). Built files are written to
 `dist/<asset-id>/exports/` alongside immutable bundles under `dist/<asset-id>/build/`.
 For camera images and GIFs declared in `preview` blocks, use

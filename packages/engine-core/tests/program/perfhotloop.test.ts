@@ -22,6 +22,7 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silhouette';
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
@@ -92,6 +93,10 @@ const toProjectDoc = (model: CompiledModel): ProjectDocument => ({
 
 const referenceCanonicalJson = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(referenceCanonicalJson).join(',')}]`;
+  if (ArrayBuffer.isView(value)) {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return JSON.stringify(`${value.constructor.name}:${encodeBase64Bytes(bytes)}`);
+  }
   if (typeof value === 'object' && value !== null) {
     const rec = value as Record<string, unknown>;
     return `{${Object.keys(rec)

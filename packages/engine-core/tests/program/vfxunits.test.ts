@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { bedrockSpawnWindow, lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 
 // Bedrock/glTF unit and timing parity (#R2-25, #R2-26): every authored length, speed and
 // acceleration crosses into blocks through VFX_UNIT_SCALE in both backends, and the Bedrock
@@ -10,7 +10,7 @@ import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
 
 type Components = Record<string, any>;
 
-const base = Object.values(VFX_SHOWCASE_PRESETS).find((r) => r.emitters.length > 0)!;
+const base = Object.values(compileShowcaseVfxRecipesCached()).find((r) => r.emitters.length > 0)!;
 
 const emitterOf = (patch: Partial<VfxEmitterSpec>): VfxEmitterSpec =>
   ({

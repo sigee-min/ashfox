@@ -8,7 +8,6 @@ import {
   SPRITE_POLICY,
   hasSettingsOverride,
   type AshfoxSettingsOverride,
-  type HookBindingTarget,
   type SdkTarget,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
@@ -30,9 +29,9 @@ export interface NodeBuildOptions {
   readonly noCache?: boolean;
   readonly cacheDir?: string;
   readonly compilerInvalidator?: string;
-  readonly bindings?: readonly HookBindingTarget[];
   readonly sdk?: readonly SdkTarget[];
   readonly settings?: AshfoxSettingsOverride;
+  readonly offloadSingleTask?: boolean;
 }
 
 export { hasSettingsOverride };

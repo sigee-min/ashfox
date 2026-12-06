@@ -347,7 +347,6 @@ const encodeAndCompressGlb = (
   const quantized = quantizeGltfDocument({
     document: doc,
     binary: writer.toUint8Array(),
-    textureFiles: [],
   });
   const compressed = compressGltfWithMeshoptSync(quantized);
   return buildGlb(compressed.document, compressed.binary);

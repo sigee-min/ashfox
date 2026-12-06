@@ -1,14 +1,11 @@
 import { resolveSettings, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
-import { checkSnapshot, compileBundle } from '../bundle/compile';
-import { generateWorkspaceHookBindings } from '../bundle/bindings';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
 import {
   assertNoLoopPackBindings,
   finalizeNodeBundle,
   readCachedBuildEntry,
-  requiresVorbisEncoder,
   type ResolvedBuildEntry,
 } from './bundleCache';
 import {
@@ -27,9 +24,12 @@ import {
   toTargetSpecs,
   type NodeCheckProduct,
 } from './entryBuild';
-import { planWorkspaceExecution, type PlannedEntry } from './entryPlan';
+import {
+  planWorkspaceExecution,
+  type PlannedEntry,
+  type WorkspaceExecutionPlan,
+} from './entryPlan';
 import { entrySelectorKey } from './planLayout';
-import { createLazyVorbisGetter } from './packCache';
 import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import { createWorkerPool } from './workerPool';
@@ -43,7 +43,7 @@ interface NodeCheckResult {
 
 /** Workspace cue-link warnings, then each entry's own warnings. */
 const collectPlanWarnings = (
-  plan: NonNullable<ReturnType<typeof planWorkspaceExecution>>,
+  plan: WorkspaceExecutionPlan,
   entries: readonly {
     readonly cueSummary?: WorkspaceCueModelTarget;
     readonly warnings?: readonly FailureDiagnostic[];
@@ -73,22 +73,6 @@ const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCach
   }
   return { results, uncachedSounds, uncachedOther };
 };
-
-const formatCheckWarnings = (
-  warnings: readonly {
-    readonly code: string;
-    readonly file: string;
-    readonly message: string;
-    readonly hint?: string;
-  }[],
-) =>
-  warnings.map((w) => ({
-    severity: 'warning' as const,
-    code: w.code,
-    file: w.file,
-    message: w.message,
-    ...(w.hint !== undefined ? { hint: w.hint } : {}),
-  }));
 
 const resolveUncachedCheckSounds = async (
   uncachedSounds: readonly PlannedEntry[],
@@ -127,24 +111,13 @@ export const checkNodeSnapshot = async (
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, 'node-check', effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
-  if (!plan) {
-    const checked = checkSnapshot(snapshot, effectiveOptions?.settings);
-    const warnings = checked.warnings?.length ? formatCheckWarnings(checked.warnings) : [];
-    return {
-      sourceHash: checked.sourceHash,
-      products: checked.products.map((p) => ({
-        kind: p.kind,
-        entry: p.entry,
-        ...(p.kind === 'structure' ? { audit: p.structure.audit } : {}),
-      })),
-      ...(warnings.length > 0 ? { warnings } : {}),
-    };
-  }
   const { results, uncachedSounds, uncachedOther } = partitionCheckEntries(plan.entries, cache);
   const pool = createWorkerPool(
     poolWorkerModulePath(),
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
+    undefined,
+    options?.offloadSingleTask ?? false,
   );
   try {
     await Promise.all([
@@ -210,10 +183,6 @@ const attachNodeBundleExtras = (
   bundle: CompiledBundle,
   options?: NodeBuildOptions,
 ): CompiledBundle => {
-  const bindings =
-    options?.bindings && options.bindings.length > 0
-      ? generateWorkspaceHookBindings(snapshot.files, options.bindings)
-      : undefined;
   const effectiveSdk = normalizeSdkTargets([
     ...(snapshot.config.sdk ?? []),
     ...(options?.sdk ?? []),
@@ -225,17 +194,17 @@ const attachNodeBundleExtras = (
           bundle.catalog,
           bundle.artifacts,
           effectiveSdk,
+          snapshot.files,
         )
       : undefined;
   return {
     ...bundle,
-    ...(bindings && bindings.length > 0 ? { bindings } : {}),
     ...(sdk && sdk.length > 0 ? { sdk } : {}),
   };
 };
 
 const resolvePlannedEntryBuilds = async (
-  plan: NonNullable<ReturnType<typeof planWorkspaceExecution>>,
+  plan: WorkspaceExecutionPlan,
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
   signal?: AbortSignal,
@@ -250,6 +219,8 @@ const resolvePlannedEntryBuilds = async (
     poolWorkerModulePath(),
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
+    undefined,
+    options?.offloadSingleTask ?? false,
   );
   try {
     await Promise.all([
@@ -279,13 +250,6 @@ export const compileNodeBundle = async (
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
-  if (!plan) {
-    const checked = checkSnapshot(snapshot, effectiveOptions?.settings);
-    const encoder = requiresVorbisEncoder(snapshot)
-      ? await createLazyVorbisGetter(signal)()
-      : undefined;
-    return compileBundle(snapshot, toolchain, encoder, checked, options?.bindings, options?.sdk);
-  }
   const resolved = await resolvePlannedEntryBuilds(
     plan,
     toTargetSpecs(plan),
@@ -295,12 +259,7 @@ export const compileNodeBundle = async (
   );
   assertNoLoopPackBindings(plan.config, resolved);
   const warnings = collectPlanWarnings(plan, [...resolved.values()]);
-  const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(
-    plan,
-    snapshot.files,
-    resolved,
-    cache,
-  );
+  const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(plan, plan.files, resolved, cache);
   const bundle = await finalizeNodeBundle(
     snapshot,
     plan,

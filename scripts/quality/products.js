@@ -268,9 +268,7 @@ const determinismSubsetSnapshot = (snapshot) => {
       ...snapshot,
       config: nextConfig,
       configuration: JSON.stringify(nextConfig),
-      files: snapshot.files.filter(
-        (f) => f.path.startsWith('library/') || visitedFiles.has(f.path),
-      ),
+      files: snapshot.files.filter((f) => visitedFiles.has(f.path)),
     },
   };
 };

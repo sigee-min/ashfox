@@ -8,14 +8,15 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
+import { buildStandaloneWorkspace } from '../../project/directory/slice';
 import {
-  buildStdPackageEntry,
-  isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   resolveImportPath,
   virtualLibraryLogicalPath,
 } from '../../project/stdlib/resolve';
 import {
+  ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   DEFAULT_WORKSPACE_LIMITS,
 } from '../../project/workspace';
@@ -115,31 +116,6 @@ const collectModelClosure = (
   visiting.delete(entryPath);
 };
 
-const buildCustomModelManifest = (
-  entryId: string,
-  modelPath: string,
-  files: readonly DirectoryFile[],
-) => {
-  const customFiles = files.filter((f) => f.path !== modelPath && !isStdLibraryLogicalPath(f.path));
-  const stdPkg = buildStdPackageEntry(files.map((f) => f.path));
-  const base = {
-    name: 'custom',
-    root: '',
-    manifest: {
-      format: 'ashfox-package' as const,
-      version: 1 as const,
-      dependencies: [] as const,
-      entries: [{ name: entryId, path: modelPath }],
-      modules: customFiles.map((f, i) => ({ subpath: `./mod${i}`, path: f.path })),
-    },
-  };
-  return {
-    format: 'ashfox-workspace' as const,
-    version: 1 as const,
-    packages: stdPkg ? [base, stdPkg] : [base],
-  };
-};
-
 /** Compiles an imported custom `.ashfox` model and its closure for a structure entry. */
 export const compileImportedModel = (
   modelPath: string,
@@ -163,13 +139,18 @@ export const compileImportedModel = (
     assetUnits,
   ).unit!;
   const files = [...closure.values()];
-  const manifest = buildCustomModelManifest(entryUnit.id, modelPath, files);
+  const manifest = buildStandaloneWorkspace({
+    packageName: 'custom',
+    entries: [{ name: entryUnit.id, path: modelPath }],
+    filePaths: files.map((f) => f.path),
+    moduleSubpathPrefix: './mod',
+  }).manifest;
   const base = {
     files: [],
     manifest,
     lock: {
-      format: 'ashfox-lock' as const,
-      version: 1 as const,
+      format: ASHFOX_LOCK_FORMAT,
+      version: ASHFOX_LOCK_VERSION,
       compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
       packages: [],
     },

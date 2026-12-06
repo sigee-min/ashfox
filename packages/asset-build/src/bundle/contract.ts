@@ -2,7 +2,6 @@ import type { SoundProduct } from '@ashfox/audio-core';
 import type {
   DirectoryFile,
   DirectoryWorkspace,
-  GeneratedBindingFile,
   GeneratedSdkFile,
   GlbPerformanceMetrics,
   SourceLocation,
@@ -73,7 +72,7 @@ export type AssetMetadata =
       readonly variants: readonly {
         readonly id: string;
         readonly frames: number;
-        readonly sample_rate: number;
+        readonly sampleRate: number;
         readonly channels: 1 | 2;
         readonly playback: SoundProduct['playback'];
         readonly peak: number;
@@ -109,7 +108,6 @@ export interface CompiledBundle {
   readonly catalog: Catalog;
   readonly artifacts: readonly Artifact[];
   readonly bundleHash: string;
-  readonly bindings?: readonly GeneratedBindingFile[];
   readonly sdk?: readonly GeneratedSdkFile[];
   readonly warnings?: readonly FailureDiagnostic[];
 }

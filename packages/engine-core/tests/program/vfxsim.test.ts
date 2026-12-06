@@ -8,11 +8,11 @@ import {
 } from '../../src/vfx/contract';
 import { curlNoise3D } from '../../src/vfx/noise';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
+import { VFX_PALETTES } from '../../src/vfx/presets';
 import {
-  VFX_PALETTES,
-  VFX_SHOWCASE_PRESETS,
-  type VfxShowcasePresetName,
-} from '../../src/vfx/presets';
+  compileShowcaseVfxRecipesCached,
+  type ShowcaseVfxPresetName,
+} from '../support/showcasecache';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 
@@ -111,14 +111,15 @@ for (let i = 0; i < emitterShapes.length; i += 1) {
 }
 
 // 4. All 4 showcase presets pass VFX quality audit & runtime hard gates.
-const presetNames: readonly VfxShowcasePresetName[] = [
+const SHOWCASE_VFX = compileShowcaseVfxRecipesCached();
+const presetNames: readonly ShowcaseVfxPresetName[] = [
   'flame_cleave',
   'arcane_shockwave',
   'lightning_strike',
   'hearth_embers',
 ];
 for (const name of presetNames) {
-  const recipe = VFX_SHOWCASE_PRESETS[name];
+  const recipe = SHOWCASE_VFX[name];
   const compiled = compileVfxRecipe(recipe);
   const compiledAgain = compileVfxRecipe(recipe);
   assert.deepEqual(compiled, compiledAgain, `${name} compile must be deterministic`);

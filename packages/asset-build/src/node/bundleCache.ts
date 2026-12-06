@@ -78,7 +78,7 @@ interface CachedCheckBuildEntry {
   readonly warnings?: readonly FailureDiagnostic[];
 }
 
-export const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
+const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
   Boolean(
     snapshot.config.packs?.some((pack) =>
       pack.format === 'minecraft_java'

@@ -3,7 +3,7 @@ import { adaptProjectForExport, type ExportAdaptedDocument } from '../adapter';
 import type { ExportAdapterInput } from '../../project/exportInput';
 import { exportMinecraftBedrock } from '../targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../targets/geckolib5/exporter';
-import { exportGltf, exportGltfResolved } from '../targets/gltf/exporter';
+import { exportGltfResolved } from '../targets/gltf/exporter';
 import type { GltfResolvedExportOptions } from '../targets/gltf/material/textures';
 import { exportMinecraftJavaBlock } from '../targets/javaBlock/exporter';
 import type { ExportBundle } from '../contract';
@@ -26,21 +26,7 @@ const sealBundleProject = (
   return bundle;
 };
 
-export function compileProjectBundle(
-  project: AssetProject,
-  adapter: ExportAdapterInput,
-): ExportBundle {
-  if (arguments.length !== 2)
-    throw new TypeError('compileProjectBundle expects an AssetProject and closed adapter input.');
-  const snapshot = snapshotAssetProject(project);
-  const adapted = adaptProjectForExport(snapshot.document, adapter);
-  const requestedPreset = exportPresetForProfile(adapted.formatProfile);
-  const bundle = compileAdaptedProjectBundle(adapted, snapshot.build);
-  assertExportBundleMatchesPreset(requestedPreset, bundle);
-  return sealBundleProject(bundle, project, snapshot);
-}
-
-const compileAdaptedProjectBundle = (
+const compileMinecraftProjectBundle = (
   document: ExportAdaptedDocument,
   build: AssetProjectSnapshot['build'],
 ): ExportBundle => {
@@ -51,8 +37,6 @@ const compileAdaptedProjectBundle = (
       return exportMinecraftBedrock(document, build);
     case 'minecraft.java.geckolib5':
       return exportGeckoLib5(document, build);
-    case 'gltf.2':
-      return exportGltf(document, build);
     default:
       throw new Error(
         `Unsupported export target "${String((document.formatProfile as { id?: string }).id)}".`,
@@ -72,11 +56,10 @@ export async function compileProjectBundleResolved(
   const snapshot = snapshotAssetProject(project);
   const adapted = adaptProjectForExport(snapshot.document, adapter);
   const requestedPreset = exportPresetForProfile(adapted.formatProfile);
-  const pending =
+  const bundle =
     adapted.formatProfile.id === 'gltf.2'
-      ? exportGltfResolved(adapted, snapshot.build, options)
-      : compileAdaptedProjectBundle(adapted, snapshot.build);
-  const bundle = await pending;
+      ? await exportGltfResolved(adapted, snapshot.build, options)
+      : compileMinecraftProjectBundle(adapted, snapshot.build);
   assertExportBundleMatchesPreset(requestedPreset, bundle);
   return sealBundleProject(bundle, project, snapshot);
 }

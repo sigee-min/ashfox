@@ -136,9 +136,9 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
   );
   assert.ok((scifi.bakedMesh.trimCount ?? 0) > 0);
   assert.ok(scifi.bakedMesh.batches.some((b) => b.layer === 'emissive'));
-  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.baseColorPngBase64);
-  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.metallicRoughnessPngBase64);
-  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.normalPngBase64);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.baseColor);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.metallicRoughness);
+  assert.ok(scifi.bakedMesh.textures['struct_atlas_opaque']?.pbr?.normal);
   assert.ok(
     !Object.keys(scifi.bakedMesh.textures).some((k) => k.includes('timber_trim')),
     'scifi must not emit timber_trim batches',
@@ -242,9 +242,7 @@ structure ${id} {
 }`;
 
 const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {
-  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name), {
-    encoding: 'portable',
-  });
+  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name));
   const glb = bundle.files.find((f) => f.path === `${name}.glb`);
   assert.ok(glb?.kind === 'binary');
   const rep = await validator.validateBytes(glb.data, {
@@ -356,9 +354,9 @@ const testArchitecturalPbrClasses = (): void => {
     1,
   );
   const opaqueAtlas = packed.textures['struct_atlas_opaque'];
-  assert.ok(opaqueAtlas?.pbr?.baseColorPngBase64);
-  assert.ok(opaqueAtlas?.pbr?.metallicRoughnessPngBase64);
-  assert.ok(opaqueAtlas?.pbr?.normalPngBase64);
+  assert.ok(opaqueAtlas?.pbr?.baseColor);
+  assert.ok(opaqueAtlas?.pbr?.metallicRoughness);
+  assert.ok(opaqueAtlas?.pbr?.normal);
 };
 
 const main = async (): Promise<void> => {

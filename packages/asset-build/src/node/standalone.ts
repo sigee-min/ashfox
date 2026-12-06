@@ -1,21 +1,27 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as path from 'node:path';
 import {
+  buildStandaloneWorkspace,
+  buildStructureGlbBytes,
+  compileDirectoryWorkspace,
   inspectNativeSource,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
+  mergeVirtualLibraryFiles,
+  parseStructureSource,
   readDirectoryWorkspace,
   validateAssetDeclarations,
   virtualLibraryLogicalPath,
   type DeclaredOutputSpec,
   type DirectoryExport,
   type DirectoryFile,
+  type WorldProduct,
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { assertExactPathCase, contained } from './paths';
 import { safeRelative } from '../shared/path';
-import { resolveEffectiveStdLibraries } from './stdlib';
+import { loadBundledStdLibrary, resolveEffectiveStdLibraries } from './stdlib';
 
 const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 'vfx', 'worlds']);
 
@@ -47,11 +53,11 @@ interface StandaloneVisitState {
   total: number;
 }
 
-const assertChildKind = (childKind: string, rootKind: string, target: string): void => {
+const assertChildKind = (childKind: string, parentKind: string, target: string): void => {
   const valid =
     childKind === 'module' ||
-    (rootKind === 'world' && childKind === 'structure') ||
-    ((rootKind === 'structure' || rootKind === 'compound') &&
+    (parentKind === 'world' && childKind === 'structure') ||
+    ((parentKind === 'structure' || parentKind === 'compound') &&
       (childKind === 'model' || childKind === 'structure'));
   if (!valid) throw new BuildFailure('source.import', 'Expected module: ' + target);
 };
@@ -112,7 +118,6 @@ const visitStandaloneModule = (
   state: StandaloneVisitState,
   relative: string,
   depth: number,
-  rootKind?: string,
   importer?: StandaloneImporter,
 ): ReturnType<typeof inspectNativeSource> => {
   if (depth > 32 || state.active.has(relative)) throw new BuildFailure('source.cycle', relative);
@@ -127,18 +132,13 @@ const visitStandaloneModule = (
   state.files.push({ path: relative, source });
   state.seen.add(relative);
   state.active.add(relative);
-  const effectiveRootKind = rootKind ?? unit.kind;
-  if (effectiveRootKind === 'world' && depth > 0) {
-    state.active.delete(relative);
-    return unit;
-  }
   for (const specifier of unit.imports) {
     const target = resolveStandaloneImport(relative, specifier);
-    const child = visitStandaloneModule(state, target, depth + 1, effectiveRootKind, {
+    const child = visitStandaloneModule(state, target, depth + 1, {
       owner: relative,
       specifier,
     });
-    assertChildKind(child.kind, effectiveRootKind, target);
+    assertChildKind(child.kind, unit.kind, target);
   }
   state.active.delete(relative);
   return unit;
@@ -180,7 +180,7 @@ const toStandaloneExport = (
       modelPath: spec.modelPath ?? entryId,
     };
   }
-  if (spec.format === 'glb' || spec.format === 'gltf') {
+  if (spec.format === 'glb') {
     return {
       name,
       entry: selector,
@@ -203,30 +203,14 @@ const buildStandaloneConfig = (
   const { outputs } = validateAssetDeclarations(entry.kind, entry.outputs, [], entryPath);
   const used = new Set<string>();
   const exports = outputs.map((spec) => toStandaloneExport(entry.id, spec, outputs, used));
-  return json({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'standalone',
-    packages: [
-      {
-        name: 'standalone',
-        root: '',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: entry.id, path: entryPath }],
-          modules: files
-            .filter((f) => f.path !== entryPath && !isStdLibraryLogicalPath(f.path))
-            .map((f, i) => ({ subpath: './module' + i, path: f.path })),
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/' + entry.id + '/build' },
+  return buildStandaloneWorkspace({
+    workspaceName: 'standalone',
+    packageName: 'standalone',
+    entries: [{ name: entry.id, path: entryPath }],
+    filePaths: files.map((f) => f.path),
+    buildDirectory: 'dist/' + entry.id + '/build',
     exports,
-  });
+  }).configJson;
 };
 
 /** A transient compilation context, never a generated project configuration file. */
@@ -257,4 +241,89 @@ export const readStandalone = (
     hash: digest(json({ configuration, files: state.files })),
     outputSource: entryPath,
   };
+};
+
+const collectSettlementStructureEntries = (
+  world: WorldProduct,
+  ownerDir: string,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+) => {
+  const needed = new Set(world.settlements.flatMap((s) => s.placements.map((p) => p.structure)));
+  const entries: { readonly name: string; readonly path: string }[] = [];
+  const seenIds = new Set<string>();
+  const entryPaths = new Set<string>();
+  if (needed.size === 0) return { entries, entryPaths };
+  for (const imp of world.source.structureImports) {
+    const resolved = path.posix.normalize(path.posix.join(ownerDir, imp.path));
+    const file = filesByPath.get(resolved);
+    if (!file || entryPaths.has(resolved)) continue;
+    const unit = parseStructureSource(file.source, resolved);
+    if (unit.kind !== 'structure' || !needed.has(unit.id) || seenIds.has(unit.id)) continue;
+    seenIds.add(unit.id);
+    entryPaths.add(resolved);
+    entries.push({ name: unit.id, path: resolved });
+  }
+  return { entries, entryPaths };
+};
+
+const collectReachableStructureFiles = (
+  entryPaths: ReadonlySet<string>,
+  sourcePath: string,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): readonly DirectoryFile[] => {
+  const seen = new Set<string>();
+  const queue = [...entryPaths];
+  const out: DirectoryFile[] = [];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    if (cur === sourcePath || seen.has(cur)) continue;
+    const file = filesByPath.get(cur);
+    if (!file) continue;
+    seen.add(cur);
+    out.push(file);
+    for (const spec of inspectNativeSource(file.source, cur).imports) {
+      if (isVirtualLibrarySpecifier(spec) || !spec.startsWith('.')) continue;
+      queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(cur), spec)));
+    }
+  }
+  return out;
+};
+
+/** Compiles settlement structure GLBs referenced by a world product from source files. */
+export const compileWorldSettlementStructures = (
+  world: WorldProduct,
+  sourcePath?: string,
+  sourceFiles?: readonly DirectoryFile[],
+): ReadonlyMap<string, Uint8Array> => {
+  const glbs = new Map<string, Uint8Array>();
+  if (!sourcePath || !sourceFiles?.length) return glbs;
+  const filesByPath = new Map(sourceFiles.map((f) => [f.path, f]));
+  const { entries, entryPaths } = collectSettlementStructureEntries(
+    world,
+    path.posix.dirname(sourcePath),
+    filesByPath,
+  );
+  if (entries.length === 0) return glbs;
+  const stdLibraries = loadBundledStdLibrary();
+  const reachable = collectReachableStructureFiles(entryPaths, sourcePath, filesByPath);
+  const existingStd = sourceFiles.filter((f) => isStdLibraryLogicalPath(f.path));
+  const filteredFiles = mergeVirtualLibraryFiles(
+    [...reachable, ...existingStd],
+    stdLibraries,
+    (p, s) => ({ path: p, source: s }),
+  );
+  const { configJson } = buildStandaloneWorkspace({
+    packageName: 'structures',
+    entries,
+    filePaths: filteredFiles.map((f) => f.path),
+    moduleSubpathPrefix: './m',
+  });
+  const compiled = compileDirectoryWorkspace(configJson, filteredFiles, stdLibraries);
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  for (const product of compiled.products) {
+    if (product.kind === 'structure') {
+      glbs.set(product.structure.id, buildStructureGlbBytes(product.structure));
+    }
+  }
+  return glbs;
 };

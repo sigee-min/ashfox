@@ -9,7 +9,9 @@
 export const ASHFOX_WORKSPACE_FORMAT = 'ashfox-workspace' as const;
 export const ASHFOX_PACKAGE_FORMAT = 'ashfox-package' as const;
 export const ASHFOX_LOCK_FORMAT = 'ashfox-lock' as const;
-export const ASHFOX_WORKSPACE_VERSION = 1 as const;
+export const ASHFOX_WORKSPACE_VERSION = 2 as const;
+export const ASHFOX_PACKAGE_VERSION = 1 as const;
+export const ASHFOX_LOCK_VERSION = 1 as const;
 export const ASHFOX_MODEL_GRAMMAR = 'ashfox 1' as const;
 /**
  * Build-policy version identity for workspace locks, build keys, and lineage.
@@ -44,7 +46,7 @@ export interface PackageDependency {
 
 export interface PackageManifest {
   readonly format: typeof ASHFOX_PACKAGE_FORMAT;
-  readonly version: typeof ASHFOX_WORKSPACE_VERSION;
+  readonly version: typeof ASHFOX_PACKAGE_VERSION;
   readonly entries: readonly AssetEntry[];
   readonly modules: readonly ModuleDeclaration[];
   readonly dependencies: readonly PackageDependency[];
@@ -96,7 +98,7 @@ export interface LockedPackage {
 
 export interface WorkspaceLock {
   readonly format: typeof ASHFOX_LOCK_FORMAT;
-  readonly version: typeof ASHFOX_WORKSPACE_VERSION;
+  readonly version: typeof ASHFOX_LOCK_VERSION;
   /** Compiler/build fingerprint; it is an input to build keys, not source. */
   readonly compilerFingerprint: string;
   readonly packages: readonly LockedPackage[];

@@ -14,7 +14,7 @@ import { synthesizeProceduralStructureTile } from '../../src/textures/procedural
 import { paletteRampStops } from '../../src/vfx/oklch';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 
 const hueGap = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 
@@ -89,7 +89,7 @@ for (let target = 0; target < 360; target += 15) {
   assert.equal(stops[0]!.hex, palette.core);
   assert.equal(stops[stops.length - 1]!.hex, palette.edge);
   assert.equal(stops[2]!.hex, mixOklabHex(palette.core, palette.mid, 0.8));
-  for (const recipe of Object.values(VFX_SHOWCASE_PRESETS)) {
+  for (const recipe of Object.values(compileShowcaseVfxRecipesCached())) {
     const pack = lowerBedrockParticles(recipe);
     recipe.emitters.forEach((emitter, i) => {
       const tint = pack.particles[i]!.spec.particle_effect.components[

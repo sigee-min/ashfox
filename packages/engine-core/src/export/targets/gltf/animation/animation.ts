@@ -371,7 +371,7 @@ export const compileGltfAnimations = (
   document: ProjectDocument,
   options: GltfAnimationCompileOptions,
 ): GltfAnimation[] => {
-  assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb', 'gltf']);
+  assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb']);
   assertProjectAnimationsExportable(document, 'gltf.2');
   const context: ClipContext = {
     options,

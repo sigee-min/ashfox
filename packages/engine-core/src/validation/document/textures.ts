@@ -220,37 +220,65 @@ const validateTextureMetadata = (value: unknown, path: string, context: Contract
   }
 };
 
+const validatePbrMapRaster = (value: unknown, path: string, context: ContractContext): void => {
+  const map = closedRecord(value, path, ['width', 'height', 'rgba'], [], context);
+  if (!map) return;
+  validateTextureDimension(map.width, `${path}.width`, context);
+  validateTextureDimension(map.height, `${path}.height`, context);
+  if (!(map.rgba instanceof Uint8Array)) {
+    reject(context, `${path}.rgba`, `${path}.rgba must be a Uint8Array.`);
+  } else if (
+    typeof map.width === 'number' &&
+    typeof map.height === 'number' &&
+    map.rgba.length !== map.width * map.height * 4
+  ) {
+    reject(context, `${path}.rgba`, `${path}.rgba length must equal width * height * 4.`);
+  }
+};
+
+const expectBoundedNumber = (
+  value: unknown,
+  path: string,
+  max: number,
+  context: ContractContext,
+): void => {
+  expectFiniteNumber(value, path, context);
+  if (typeof value === 'number' && (value < 0 || value > max)) {
+    reject(context, path, `${path} must be between 0 and ${max}.`);
+  }
+};
+
 const validateTexturePbr = (value: unknown, path: string, context: ContractContext): void => {
   const pbr = closedRecord(
     value,
     path,
     ['roughness', 'metallic'],
-    ['baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'normalScale'],
+    [
+      'baseColor',
+      'metallicRoughness',
+      'normal',
+      'baseColorPngBase64',
+      'metallicRoughnessPngBase64',
+      'normalPngBase64',
+      'normalScale',
+    ],
     context,
   );
   if (!pbr) return;
-  expectFiniteNumber(pbr.roughness, `${path}.roughness`, context);
-  if (typeof pbr.roughness === 'number' && (pbr.roughness < 0 || pbr.roughness > 1)) {
-    reject(context, `${path}.roughness`, `${path}.roughness must be between 0 and 1.`);
+  expectBoundedNumber(pbr.roughness, `${path}.roughness`, 1, context);
+  expectBoundedNumber(pbr.metallic, `${path}.metallic`, 1, context);
+  for (const key of ['baseColor', 'metallicRoughness', 'normal'] as const) {
+    if (hasOwn(pbr, key)) validatePbrMapRaster(pbr[key], `${path}.${key}`, context);
   }
-  expectFiniteNumber(pbr.metallic, `${path}.metallic`, context);
-  if (typeof pbr.metallic === 'number' && (pbr.metallic < 0 || pbr.metallic > 1)) {
-    reject(context, `${path}.metallic`, `${path}.metallic must be between 0 and 1.`);
-  }
-  if (hasOwn(pbr, 'baseColorPngBase64')) {
-    expectString(pbr.baseColorPngBase64, `${path}.baseColorPngBase64`, context);
-  }
-  if (hasOwn(pbr, 'metallicRoughnessPngBase64')) {
-    expectString(pbr.metallicRoughnessPngBase64, `${path}.metallicRoughnessPngBase64`, context);
-  }
-  if (hasOwn(pbr, 'normalPngBase64')) {
-    expectString(pbr.normalPngBase64, `${path}.normalPngBase64`, context);
+  for (const key of [
+    'baseColorPngBase64',
+    'metallicRoughnessPngBase64',
+    'normalPngBase64',
+  ] as const) {
+    if (hasOwn(pbr, key)) expectString(pbr[key], `${path}.${key}`, context);
   }
   if (hasOwn(pbr, 'normalScale')) {
-    expectFiniteNumber(pbr.normalScale, `${path}.normalScale`, context);
-    if (typeof pbr.normalScale === 'number' && (pbr.normalScale < 0 || pbr.normalScale > 2)) {
-      reject(context, `${path}.normalScale`, `${path}.normalScale must be between 0 and 2.`);
-    }
+    expectBoundedNumber(pbr.normalScale, `${path}.normalScale`, 2, context);
   }
 };
 

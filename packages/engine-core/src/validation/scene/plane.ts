@@ -7,7 +7,7 @@ import {
 } from '../../model';
 import { isNonEmptyString, validateVec } from '../shared/value';
 import type { FindingSink, InvariantFinding } from '../contract';
-import { worldToLattice } from '../../modeling/lattice';
+import { worldToLattice } from './lattice';
 
 const FACE_ROTATIONS = [0, 90, 180, 270] as const;
 

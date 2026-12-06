@@ -37,7 +37,7 @@ const mismatchFindings = (
     }));
 
 const validateGltfProfile = (profile: Gltf2ExportProfile): readonly InvariantFinding[] => {
-  const target = profile.container === 'glb' ? 'glb' : 'gltf';
+  const target = 'glb';
   const compatibility = exportCompatibilityFor(target);
   const checks: readonly ProfileCheck[] = [
     ['formatProfile.version', profile.version, compatibility?.profile.version],

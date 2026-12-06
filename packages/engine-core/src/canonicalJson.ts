@@ -1,3 +1,5 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
+
 const SAFE_ASCII_KEY = /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/;
 const KEY_CACHE = new Map<string, string>();
 
@@ -85,6 +87,10 @@ const canonicalJsonInternal = (
   seen?: Set<object>,
 ): string => {
   if (value === null || typeof value !== 'object') return canonicalPrimitive(value);
+  if (ArrayBuffer.isView(value)) {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    return JSON.stringify(`${value.constructor.name}:${encodeBase64Bytes(bytes)}`);
+  }
   if (seen) {
     if (seen.has(value)) return '"[cycle]"';
     seen.add(value);

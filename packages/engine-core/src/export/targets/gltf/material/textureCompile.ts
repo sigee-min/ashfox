@@ -1,12 +1,8 @@
-import type { TextureAsset } from '../../../../model';
+import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
-import { decodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
+import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import type { ExportAdaptedDocument } from '../../../adapter';
-import {
-  canonicalTextureBytes,
-  createTextureExportFile,
-  type MaterializedTextureFile,
-} from '../../../texture';
+import { canonicalTextureBytes } from '../../../texture';
 import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfBuildOptions } from '../build';
@@ -14,9 +10,6 @@ import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contr
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
 import { requireResolvedTexture } from './textures';
-
-const textureExtension = (texture: TextureAsset): 'png' | 'jpg' =>
-  texture.source.contentType === 'image/jpeg' ? 'jpg' : 'png';
 
 const textureMimeType = (texture: TextureAsset): 'image/png' | 'image/jpeg' => {
   if (texture.source.contentType !== 'image/png' && texture.source.contentType !== 'image/jpeg') {
@@ -50,7 +43,6 @@ export interface CompiledGltfTextures {
   readonly materials: GltfMaterial[];
   readonly images: GltfImage[];
   readonly gltfTextures: GltfTexture[];
-  readonly textureFiles: MaterializedTextureFile[];
   readonly materialByTextureId: ReadonlyMap<string, number>;
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
@@ -81,42 +73,24 @@ const embeddedTextureImage = (
 
 const appendAuxPbrTexture = (
   texture: TextureAsset,
-  index: number,
   suffix: string,
+  raster: TexturePbrMapRaster | undefined,
   base64: string | undefined,
-  textureDirectory: string,
-  imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   samplers: GltfSampler[],
   images: GltfImage[],
   gltfTextures: GltfTexture[],
-  textureFiles: MaterializedTextureFile[],
 ): number | undefined => {
-  if (!base64) return undefined;
-  const bytes = decodeBase64Bytes(base64);
+  const bytes = resolvePbrMapPngBytes(raster, base64);
+  if (!bytes) return undefined;
   const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imgIdx = images.length;
   const label = `${texture.name}_${suffix}`;
-  if (imageStorage === 'embedded') {
-    images.push({
-      bufferView: writer.addBufferView(bytes),
-      mimeType: 'image/png',
-      name: label,
-    });
-  } else {
-    images.push({
-      uri: `textures/texture_${index}_${suffix}.png`,
-      mimeType: 'image/png',
-      name: label,
-    });
-    textureFiles.push({
-      kind: 'binary',
-      role: 'texture',
-      path: `${textureDirectory}/texture_${index}_${suffix}.png`,
-      contentType: 'image/png',
-      data: bytes,
-    });
-  }
+  images.push({
+    bufferView: writer.addBufferView(bytes),
+    mimeType: 'image/png',
+    name: label,
+  });
   const texIdx = gltfTextures.length;
   gltfTextures.push({ sampler: samplerIdx, source: imgIdx, name: label });
   return texIdx;
@@ -125,32 +99,16 @@ const appendAuxPbrTexture = (
 const appendColorTexture = (
   document: ExportAdaptedDocument,
   texture: TextureAsset,
-  index: number,
-  textureDirectory: string,
-  imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   options: GltfBuildOptions,
   samplers: GltfSampler[],
   images: GltfImage[],
   gltfTextures: GltfTexture[],
-  textureFiles: MaterializedTextureFile[],
 ): number => {
   const mimeType = textureMimeType(texture);
   const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imageIdx = images.length;
-  if (imageStorage === 'embedded') {
-    images.push(embeddedTextureImage(document, texture, mimeType, writer, options));
-  } else {
-    const extension = textureExtension(texture);
-    images.push({ uri: `textures/texture_${index}.${extension}`, mimeType, name: texture.name });
-    textureFiles.push(
-      createTextureExportFile(
-        document,
-        texture,
-        `${textureDirectory}/texture_${index}.${extension}`,
-      ),
-    );
-  }
+  images.push(embeddedTextureImage(document, texture, mimeType, writer, options));
   const baseTexIdx = gltfTextures.length;
   gltfTextures.push({ sampler: samplerIdx, source: imageIdx, name: texture.name });
   return baseTexIdx;
@@ -158,9 +116,6 @@ const appendColorTexture = (
 
 const appendPbrTexturesForEntry = (
   texture: TextureAsset,
-  index: number,
-  textureDirectory: string,
-  imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   acc: Omit<
     CompiledGltfTextures,
@@ -169,38 +124,29 @@ const appendPbrTexturesForEntry = (
 ): Readonly<{ readonly mrTexIdx?: number; readonly normalTexIdx?: number }> => ({
   mrTexIdx: appendAuxPbrTexture(
     texture,
-    index,
     'mr',
+    texture.pbr?.metallicRoughness,
     texture.pbr?.metallicRoughnessPngBase64,
-    textureDirectory,
-    imageStorage,
     writer,
     acc.samplers,
     acc.images,
     acc.gltfTextures,
-    acc.textureFiles,
   ),
   normalTexIdx: appendAuxPbrTexture(
     texture,
-    index,
     'normal',
+    texture.pbr?.normal,
     texture.pbr?.normalPngBase64,
-    textureDirectory,
-    imageStorage,
     writer,
     acc.samplers,
     acc.images,
     acc.gltfTextures,
-    acc.textureFiles,
   ),
 });
 
 const compileSingleGltfTexture = (
   document: ExportAdaptedDocument,
   texture: TextureAsset,
-  index: number,
-  textureDirectory: string,
-  imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   options: GltfBuildOptions,
   usage: NodeTextureUsage,
@@ -214,24 +160,13 @@ const compileSingleGltfTexture = (
   const baseTexIdx = appendColorTexture(
     document,
     texture,
-    index,
-    textureDirectory,
-    imageStorage,
     writer,
     options,
     acc.samplers,
     acc.images,
     acc.gltfTextures,
-    acc.textureFiles,
   );
-  const { mrTexIdx, normalTexIdx } = appendPbrTexturesForEntry(
-    texture,
-    index,
-    textureDirectory,
-    imageStorage,
-    writer,
-    acc,
-  );
+  const { mrTexIdx, normalTexIdx } = appendPbrTexturesForEntry(texture, writer, acc);
   const onPlane = usage.planeTextureIds.has(texture.id);
   const onNonPlane = usage.nonPlaneTextureIds.has(texture.id) || !onPlane;
   if (onPlane && !onNonPlane && texture.renderSides === 'double') {
@@ -251,12 +186,10 @@ const compileSingleGltfTexture = (
   }
 };
 
-/** Compile document textures, PBR maps, samplers, images, and materials for glTF export. */
+/** Compile document textures, PBR maps, samplers, images, and materials for GLB export. */
 export const compileGltfTextures = (
   document: ExportAdaptedDocument,
   textures: readonly TextureAsset[],
-  textureDirectory: string,
-  imageStorage: 'embedded' | 'external',
   writer: GltfBinaryWriter,
   options: GltfBuildOptions,
 ): CompiledGltfTextures => {
@@ -267,33 +200,28 @@ export const compileGltfTextures = (
     materials: [] as GltfMaterial[],
     images: [] as GltfImage[],
     gltfTextures: [] as GltfTexture[],
-    textureFiles: [] as MaterializedTextureFile[],
   };
   const usage = collectNodeTextureUsage(document);
-  const packed =
-    options.packMegaAtlas && imageStorage === 'embedded'
-      ? packModelMegaAtlases(
-          document,
-          textures,
-          usage,
-          writer,
-          options.resolvedTextures,
-          acc,
-          materialByTextureId,
-          singleSidedMaterialByTextureId,
-        )
-      : {
-          packedTextureIds: new Set<string>(),
-          uvRectByTextureId: new Map<string, MegaAtlasRect>(),
-        };
-  textures.forEach((texture, index) => {
+  const packed = options.packMegaAtlas
+    ? packModelMegaAtlases(
+        document,
+        textures,
+        usage,
+        writer,
+        options.resolvedTextures,
+        acc,
+        materialByTextureId,
+        singleSidedMaterialByTextureId,
+      )
+    : {
+        packedTextureIds: new Set<string>(),
+        uvRectByTextureId: new Map<string, MegaAtlasRect>(),
+      };
+  textures.forEach((texture) => {
     if (packed.packedTextureIds.has(texture.id)) return;
     compileSingleGltfTexture(
       document,
       texture,
-      index,
-      textureDirectory,
-      imageStorage,
       writer,
       options,
       usage,

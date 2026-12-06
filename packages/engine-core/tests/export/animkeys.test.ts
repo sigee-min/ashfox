@@ -9,7 +9,9 @@ import {
   quatAngleDeg,
   quatFromAxisAngle,
 } from '../../src/animation/quat';
-import { compileProjectBundle } from '../../src/export/pipeline/compile';
+import { parseGlbContainer } from '../../src';
+import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { canonicalTextureBytes } from '../../src/export/texture';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
 import { analyzeMinecraftClip } from '../../src/animation/capability/minecraftExport';
 import { exportProject } from './fixture';
@@ -128,11 +130,6 @@ for (const entry of clips.values()) {
     assert.equal(modes.size, 1, `${entry.name}/${channel.id} must lower to one interpolation`);
   }
 }
-const gltfBundle = compileProjectBundle(
-  project,
-  readExportAdapterInput({ target: 'gltf', modelPath: 'wolf' }),
-);
-assert.ok(gltfBundle.files.length > 0, 'mixed step/linear static tracks export to glTF');
 
 // #R2-6: an unrelated position track no longer changes rotation semantics.
 for (const time of TIMES) {
@@ -188,58 +185,6 @@ const playBedrock = (channel: McChannel, time: number): readonly number[] => {
   return side(entries[entries.length - 1]![1], 'post');
 };
 
-const bedrockBundle = compileProjectBundle(
-  project,
-  readExportAdapterInput({ target: 'bedrock', namespace: 'ashfox', modelPath: 'entity/wolf' }),
-);
-const animationFile = bedrockBundle.files.find(
-  (file) => file.kind === 'json' && /animation/u.test(file.path),
-);
-assert.ok(animationFile?.kind === 'json', 'Bedrock animation JSON (STEP keys no longer rejected)');
-const animationData: unknown = animationFile.data;
-const animations = (
-  animationData as {
-    animations: Record<string, { bones?: Record<string, { rotation?: McChannel }> }>;
-  }
-).animations;
-const bedrockRotation = (name: string, bone: string): McChannel => {
-  const entry = Object.entries(animations).find(([id]) => id.endsWith(`.${name}`));
-  const channel = entry?.[1].bones?.[bone]?.rotation;
-  assert.ok(channel, `missing Bedrock ${name} ${bone}.rotation`);
-  return channel;
-};
-
-// #R2-5/#R2-10: Bedrock playback matches the canonical path, spins keep their turns.
-const parity = (name: string, bone: string, tolerance: number): void => {
-  const source = rotation(name, bone);
-  const emitted = bedrockRotation(name, bone);
-  for (const time of TIMES) {
-    const error = quatAngleDeg(
-      canonicalAt(source, time),
-      targetToCanonical(playBedrock(emitted, time)),
-    );
-    assert.ok(
-      error < tolerance,
-      `${name} Bedrock playback diverges ${error.toFixed(3)}deg at ${time}s`,
-    );
-  }
-};
-parity('spin', 'rotor', 0.6);
-parity('yaw', 'arm', 0.6);
-parity('tilt', 'arm', 0.6);
-parity('delayed', 'arm', 0.6);
-parity('snap', 'wheel', 0.01);
-
-const spinYaw = Object.values(bedrockRotation('spin', 'rotor') as Record<string, McKey>).map(
-  (key) => side(key, 'post')[1]!,
-);
-spinYaw
-  .slice(1)
-  .forEach((value, index) =>
-    assert.ok(value < spinYaw[index]!, 'Bedrock rotor yaw must change monotonically'),
-  );
-assert.ok(Math.abs(spinYaw[spinYaw.length - 1]! + 720) < 1e-6, 'two full turns survive');
-
 // #R2-8: a step segment ends with pre = held value, post = new value.
 const rounded = (value: unknown): unknown =>
   JSON.parse(
@@ -247,38 +192,11 @@ const rounded = (value: unknown): unknown =>
       typeof entry === 'number' ? Number(entry.toFixed(6)) : entry,
     ),
   );
-const snap = rounded(bedrockRotation('snap', 'wheel')) as Record<string, McKey>;
-assert.deepEqual(snap['0.4'], { pre: [0, 0, 0], post: [45, 0, 0] });
-assert.deepEqual(snap['0.8'], { pre: [45, 0, 0], post: [90, 0, 0] });
-// A step track beside a baked large-step track, or with its own 150deg step,
-// keeps its exact step keys instead of 1/120s ramps.
-assert.deepEqual(
-  rounded(bedrockRotation('combo', 'wheel')),
-  rounded(bedrockRotation('snap', 'wheel')),
-);
-assert.deepEqual(rounded(bedrockRotation('stepbig', 'wheel')), {
-  '0': [0, 0, 0],
-  '0.5': { pre: [0, 0, 0], post: [150, 0, 0] },
-});
 for (const name of ['combo', 'stepbig']) {
   const wheel = rotation(name, 'wheel');
   assert.ok(
     wheel.keys.every((key) => key.interpolation === 'step'),
     `${name} wheel stays STEP`,
-  );
-}
-const gltfData = gltfBundle.files.find(
-  (file) => file.kind === 'json' && file.path.endsWith('.gltf'),
-);
-assert.ok(gltfData?.kind === 'json');
-const gltfAnimations = (
-  gltfData.data as { animations: { name: string; samplers: { interpolation: string }[] }[] }
-).animations;
-for (const name of ['combo', 'stepbig']) {
-  const animation = gltfAnimations.find((entry) => entry.name === name);
-  assert.ok(
-    animation?.samplers.some((sampler) => sampler.interpolation === 'STEP'),
-    `${name} glTF keeps STEP`,
   );
 }
 
@@ -331,9 +249,106 @@ const tooFast: TransformChannel = {
 };
 assert.deepEqual(issueCodes(tooFast), ['rotation_precision']);
 
-// GeckoLib reads the same converted keys.
-const geckoBundle = compileProjectBundle(
-  project,
-  readExportAdapterInput({ target: 'geckolib5', namespace: 'ashfox', modelPath: 'entity/wolf' }),
-);
-assert.ok(geckoBundle.files.some((file) => file.kind === 'json' && /animation/u.test(file.path)));
+// GeckoLib and GLB read the same converted keys.
+const pendingBundles = (async () => {
+  const textures = new Map(
+    Object.values(project.document.textures).map((t) => [
+      t.source.key,
+      { bytes: canonicalTextureBytes(project.document, t), contentType: t.source.contentType },
+    ]),
+  );
+  const resolveBlob = async (blob: { key: string }) => textures.get(blob.key) ?? null;
+  const gltfBundle = await compileProjectBundleResolved(
+    project,
+    readExportAdapterInput({ target: 'glb', modelPath: 'wolf' }),
+    { resolveBlob },
+  );
+  assert.ok(gltfBundle.files.length > 0, 'mixed step/linear static tracks export to GLB');
+  const glbFile = gltfBundle.files.find(
+    (file) => file.kind === 'binary' && file.path.endsWith('.glb'),
+  );
+  assert.ok(glbFile?.kind === 'binary');
+  const gltfAnimations =
+    parseGlbContainer<{ animations: { name: string; samplers: { interpolation: string }[] }[] }>(
+      glbFile.data,
+    )!.gltf.animations ?? [];
+  for (const name of ['combo', 'stepbig']) {
+    const animation = gltfAnimations.find((entry) => entry.name === name);
+    assert.ok(
+      animation?.samplers.some((sampler) => sampler.interpolation === 'STEP'),
+      `${name} glTF keeps STEP`,
+    );
+  }
+  const bedrockBundle = await compileProjectBundleResolved(
+    project,
+    readExportAdapterInput({ target: 'bedrock', namespace: 'ashfox', modelPath: 'entity/wolf' }),
+    { resolveBlob },
+  );
+  const animationFile = bedrockBundle.files.find(
+    (file) => file.kind === 'json' && /animation/u.test(file.path),
+  );
+  assert.ok(
+    animationFile?.kind === 'json',
+    'Bedrock animation JSON (STEP keys no longer rejected)',
+  );
+  const animationData: unknown = animationFile.data;
+  const animations = (
+    animationData as {
+      animations: Record<string, { bones?: Record<string, { rotation?: McChannel }> }>;
+    }
+  ).animations;
+  const bedrockRotation = (name: string, bone: string): McChannel => {
+    const entry = Object.entries(animations).find(([id]) => id.endsWith(`.${name}`));
+    const channel = entry?.[1].bones?.[bone]?.rotation;
+    assert.ok(channel, `missing Bedrock ${name} ${bone}.rotation`);
+    return channel;
+  };
+  const parity = (name: string, bone: string, tolerance: number): void => {
+    const source = rotation(name, bone);
+    const emitted = bedrockRotation(name, bone);
+    for (const time of TIMES) {
+      const error = quatAngleDeg(
+        canonicalAt(source, time),
+        targetToCanonical(playBedrock(emitted, time)),
+      );
+      assert.ok(
+        error < tolerance,
+        `${name} Bedrock playback diverges ${error.toFixed(3)}deg at ${time}s`,
+      );
+    }
+  };
+  parity('spin', 'rotor', 0.6);
+  parity('yaw', 'arm', 0.6);
+  parity('tilt', 'arm', 0.6);
+  parity('delayed', 'arm', 0.6);
+  parity('snap', 'wheel', 0.01);
+  const spinYaw = Object.values(bedrockRotation('spin', 'rotor') as Record<string, McKey>).map(
+    (key) => side(key, 'post')[1]!,
+  );
+  spinYaw
+    .slice(1)
+    .forEach((value, index) =>
+      assert.ok(value < spinYaw[index]!, 'Bedrock rotor yaw must change monotonically'),
+    );
+  assert.ok(Math.abs(spinYaw[spinYaw.length - 1]! + 720) < 1e-6, 'two full turns survive');
+  const snap = rounded(bedrockRotation('snap', 'wheel')) as Record<string, McKey>;
+  assert.deepEqual(snap['0.4'], { pre: [0, 0, 0], post: [45, 0, 0] });
+  assert.deepEqual(snap['0.8'], { pre: [45, 0, 0], post: [90, 0, 0] });
+  assert.deepEqual(
+    rounded(bedrockRotation('combo', 'wheel')),
+    rounded(bedrockRotation('snap', 'wheel')),
+  );
+  assert.deepEqual(rounded(bedrockRotation('stepbig', 'wheel')), {
+    '0': [0, 0, 0],
+    '0.5': { pre: [0, 0, 0], post: [150, 0, 0] },
+  });
+  const geckoBundle = await compileProjectBundleResolved(
+    project,
+    readExportAdapterInput({ target: 'geckolib5', namespace: 'ashfox', modelPath: 'entity/wolf' }),
+    { resolveBlob },
+  );
+  assert.ok(geckoBundle.files.some((file) => file.kind === 'json' && /animation/u.test(file.path)));
+})();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pendingBundles);

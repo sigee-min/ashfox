@@ -11,7 +11,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `doctor [--json]` | None | Runtime readiness and machine-readable contract |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
 | `render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
-| `build <input> [--json] [--no-cache] [--strict] [--bindings ts\|cs\|gd] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional hook bindings |
+| `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
 | `docs [topic] [--json]` | Optional topic (`agent`, `grammar`, `model`, `rig`, `surface`, `animation`, `vfx`, `sprite`, `sound`, `structure`, `world`, `hooks`, `sdk`) | List documentation topics or print offline single-source-of-truth Markdown |
@@ -65,7 +65,7 @@ one entry does not bypass project checks. Discovery stops at the nearest Git
 root or filesystem root. Invalid configuration fails instead of falling back.
 For a standalone source without an ancestor workspace, the CLI reads the entry, its relative import
 closure, and any imported `"std/..."` standard-library modules, compiles targets declared in its `outputs { ... }` block (defaulting to
-portable `.glb` for models, `.png` for sprites, `.wav` for sounds, and both `.nbt` + `.glb` for structures),
+compressed `.glb` for models, `.png` for sprites, `.wav` for sounds, and both `.nbt` + `.glb` for structures),
 and writes `dist/<entry-id>/build` and `dist/<entry-id>/exports` beside the entry (or at `assets/` root).
 A module is not a build entry.
 

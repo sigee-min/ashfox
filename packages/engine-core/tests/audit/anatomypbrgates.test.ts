@@ -6,7 +6,6 @@ import {
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 
@@ -66,8 +65,8 @@ const sampleChartCenterMr = (
   const face = node.faces.north;
   assert.ok(face.textureId && face.uv);
   const tex = model.textures[face.textureId]!;
-  assert.ok(tex.pbr?.metallicRoughnessPngBase64, 'Expected synthesized ORM PNG');
-  const orm = decodePngBase64Rgba(tex.pbr.metallicRoughnessPngBase64)!;
+  assert.ok(tex.pbr?.metallicRoughness, 'Expected synthesized ORM raster');
+  const orm = tex.pbr.metallicRoughness;
   const cx = Math.floor((face.uv[0] + face.uv[2]) * 0.5);
   const cy = Math.floor((face.uv[1] + face.uv[3]) * 0.5);
   const o = (cy * orm.width + cx) * 4;
@@ -130,7 +129,7 @@ model main {
 }`);
 
 const roleTex = Object.values(rolePbrModel.model.textures)[0]!;
-assert.ok(roleTex.pbr?.normalPngBase64, 'role-aware defaults must synthesize shared normal map');
+assert.ok(roleTex.pbr?.normal, 'role-aware defaults must synthesize shared normal map');
 const coatMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/coat_b');
 const leatherMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/belt_b');
 const bladeMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/blade_b');
@@ -439,9 +438,7 @@ model main {
     (n) => n.kind === 'cube' && n.id.includes('head'),
   );
   assert.ok(node && node.kind === 'cube' && node.faces.north.textureId && node.faces.north.uv);
-  const orm = decodePngBase64Rgba(
-    compiled.model.textures[node.faces.north.textureId!]!.pbr!.metallicRoughnessPngBase64!,
-  )!;
+  const orm = compiled.model.textures[node.faces.north.textureId!]!.pbr!.metallicRoughness!;
   const [x0, y0, x1, y1] = node.faces.north.uv!;
   let lo = 255;
   for (let py = Math.floor(y0); py < Math.ceil(y1); py += 1) {

@@ -110,9 +110,6 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
       built,
       `lwing_${reverse}`,
       testStructureSource('lwing'),
-      {
-        encoding: 'portable',
-      },
     );
     const glb = bundle.files.find((f) => f.path.endsWith('.glb'));
     assert.ok(glb?.kind === 'binary');

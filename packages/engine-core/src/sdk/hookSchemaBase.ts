@@ -1,26 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { HookSchemaDecl, HookSchemaField, HookTargetKind } from '../contract';
+import type { HookSchemaDecl, HookSchemaField, HookTargetKind } from '../hooks/contract';
 
-export type HookBindingTarget = 'ts' | 'cs' | 'gd';
-
-export interface HookBindingOptions {
+export interface HookSchemaEmitOptions {
   readonly namespace?: string;
   readonly classPrefix?: string;
   readonly includeNamespaceInType?: boolean;
-}
-
-export interface GeneratedBindingFile {
-  readonly target: HookBindingTarget;
-  readonly extension: '.d.ts' | '.cs' | '.gd';
-  readonly fileName: string;
-  readonly content: string;
-  readonly schemas: readonly string[];
-}
-
-export interface BindingTargetStrategy {
-  readonly extension: '.d.ts' | '.cs' | '.gd';
-  readonly fileName: string;
-  readonly emit: (schemas: readonly HookSchemaDecl[], options?: HookBindingOptions) => string;
 }
 
 export const PRIM_TYPES: Readonly<
@@ -79,7 +63,7 @@ export const sortedFields = (fields: readonly HookSchemaField[]): readonly HookS
 export const sortedTargets = (targets: readonly HookTargetKind[]): readonly HookTargetKind[] =>
   [...new Set(targets)].sort(compareText);
 
-export const schemaTypeName = (schema: HookSchemaDecl, options?: HookBindingOptions): string =>
+export const schemaTypeName = (schema: HookSchemaDecl, options?: HookSchemaEmitOptions): string =>
   [
     options?.classPrefix ?? '',
     (options?.includeNamespaceInType ?? true) ? schema.namespace : '',

@@ -59,8 +59,8 @@ try {
   const build = path.join(ws, 'dist/build');
   const listing = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
 
-  // R4-22: generated SDK and bindings directories hold exactly the selected targets.
-  const full = runCli(['build', cfg, '--json', '--sdk', 'three,unity', '--bindings', 'ts']);
+  // R4-22: generated SDK directory holds exactly the selected targets.
+  const full = runCli(['build', cfg, '--json', '--sdk', 'three,unity']);
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
@@ -71,11 +71,9 @@ try {
     'AshfoxWorldWater.shader',
     'ashfox-three.ts',
   ]);
-  assert.ok(listing(path.join(build, 'bindings')).length > 0);
   const narrowed = runCli(['build', cfg, '--json', '--sdk', 'three']);
   assert.equal(narrowed.status, 0, narrowed.stdout + narrowed.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), ['ashfox-three.ts']);
-  assert.equal(fs.existsSync(path.join(build, 'bindings')), false, 'stale bindings removed');
   const bare = runCli(['build', cfg, '--json']);
   assert.equal(bare.status, 0, bare.stdout + bare.stderr);
   assert.equal(fs.existsSync(path.join(build, 'sdk')), false, 'stale sdk removed');
