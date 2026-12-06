@@ -74,14 +74,16 @@ const runQuantizationChecks = (): void => {
   }
 };
 
-// #R2-2: no greedy merge across a level step; the step gets a riser.
+// #R2-2: welded cells at distinct levels do not smooth together; the step gets a riser.
 const runStepChecks = (): void => {
   const highDry = uniformWorld(3, 0);
   const levels = new Float32Array([1, 1.25, 1, 1.25]);
   const buf = emitWaterSurfaceFromArrays(highDry, new Float32Array(4), levels, 2, -1, -1, 1)!;
   const quads = quadsOf(buf);
   const tops = quads.filter((q) => q.normal[1] > 0.5);
-  assert.equal(tops.length, 2, 'levels 1 and 1.25 must not merge');
+  assert.equal(tops.length, 4, 'welded grid emits 1 quad per wet cell without T-junctions');
+  assert.equal(tops.filter((q) => q.ys.every((y) => y === 1)).length, 2);
+  assert.equal(tops.filter((q) => q.ys.every((y) => y === 1.25)).length, 2);
   const risers = quads.filter((q) => q.normal[1] === 0);
   assert.equal(risers.length, 2, 'one riser per row where the level steps down');
   for (const r of risers) {
@@ -107,7 +109,7 @@ const runStepChecks = (): void => {
   assertWindingMatchesNormals(pool, 'pool walls');
 };
 
-// Shallow water preserves per-cell shore bathymetry, while deep interior (>= 3.5m) greedy-merges.
+// Welded LOD0/LOD1 grid preserves shore depth=0 and interior depth>=3.5m without T-junctions.
 const runChunkShoreChecks = (): void => {
   const dryAround = uniformWorld(3, 0);
   const n = 4;
@@ -121,9 +123,15 @@ const runChunkShoreChecks = (): void => {
     1,
   )!;
   const deepTops = quadsOf(deepBuf).filter((q) => q.normal[1] > 0.5);
+  assert.equal(deepTops.length, n * n, 'LOD0/LOD1 emits welded grid cells with zero T-junctions');
+  const depths = deepBuf.depth ?? [];
   assert.ok(
-    deepTops.length < n * n,
-    'deep interior >= 3.5m greedy-merges while keeping shore bathymetry',
+    depths.some((d) => d === 0),
+    'dry shore corners encode depth=0',
+  );
+  assert.ok(
+    depths.some((d) => d >= 3.5),
+    'deep interior corners encode depth>=3.5',
   );
   assert.ok(
     deepBuf.colors.every((c) => c === 1),
@@ -206,6 +214,17 @@ const runWaterfallWindingChecks = (): void => {
   assert.equal(internalCheeks, 0, '0 internal cheek triangles between adjacent wet drop cells');
   assert.equal(cheekTris, 8, '4-cell merged cliff cascade emits only 2 end cheeks (4 tris each)');
   assert.ok(impactVerts > 4, 'plunge-pool boil impactMask stamps lower receiving pool');
+  let minCascadeY = Infinity;
+  let maxCascadeCrestY = -Infinity;
+  for (let v = 0; v < merged.positions.length / 3; v += 1) {
+    const crest = merged.cascade?.[v * 3] ?? 0;
+    const fall = merged.cascade?.[v * 3 + 1] ?? 0;
+    const y = merged.positions[v * 3 + 1]!;
+    if (fall > 0.5) minCascadeY = Math.min(minCascadeY, y);
+    if (crest > 0.9 && fall > 0.05 && fall < 0.5) maxCascadeCrestY = Math.max(maxCascadeCrestY, y);
+  }
+  assert.ok(minCascadeY <= 2 - 0.15, `cascade bottom submerged <= lo - 0.15m (got ${minCascadeY})`);
+  assert.ok(Math.abs(maxCascadeCrestY - 8) < 1e-4, 'cascade crest lip meets upper water y=8');
 };
 
 // Generic self-check over every primitive kind a world bundle emits (terrain, water, risers,

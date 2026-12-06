@@ -55,6 +55,13 @@ float vNoise(vec2 p) {
   );
 }
 
+float fbm2(vec2 p) {
+  float v = 0.55 * vNoise(p);
+  v += 0.30 * vNoise(p * 2.13 + vec2(3.7, 1.9));
+  v += 0.15 * vNoise(p * 4.31 - vec2(2.3, 5.1));
+  return v;
+}
+
 float linearizeSceneDepth(float rawD) {
   float ndc = rawD * 2.0 - 1.0;
   return (2.0 * uCameraNear * uCameraFar) / max(uCameraFar + uCameraNear - ndc * (uCameraFar - uCameraNear), 0.0001);
@@ -136,7 +143,9 @@ void main() {
   float distNormFade = 1.0 - smoothstep(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_FAR_M, dist);
   vec2 worldXZ = vWorldPos.xz;
   float fallUvY = vUv.y * ASHFOX_WATER_UV_METRES;
-  vec2 baseUv = mix(worldXZ / ASHFOX_WATER_UV_METRES, vec2(vUv.x, fallUvY / ASHFOX_WATER_UV_METRES), step(0.35, isVert));
+  float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
+  vec2 fallFlowUv = vec2(vUv.x, (fallUvY / (0.85 + 0.22 * gravStretch)) / ASHFOX_WATER_UV_METRES);
+  vec2 baseUv = mix(worldXZ / ASHFOX_WATER_UV_METRES, fallFlowUv, step(0.35, isVert));
   vec2 flowOffset0 = vFlow * (p0 * 0.55);
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
@@ -152,10 +161,12 @@ void main() {
     vec3 Bvec = cross(surfN, Tvec);
     N = normalize(Tvec * tangN.x + surfN * tangN.y + Bvec * tangN.z);
   } else {
-    N = normalize(surfN + vec3(tangN.x, 0.0, tangN.z) * 0.25);
+    vec3 rightVec = normalize(cross(vec3(0.0, 1.0, 0.0), surfN));
+    vec3 downVec = cross(surfN, rightVec);
+    N = normalize(surfN * tangN.y + rightVec * tangN.x * 0.55 + downVec * tangN.z * 0.55);
   }
 
-  vec2 refrOffset = N.xz * (0.028 * max(uRefraction, 0.0) * (1.0 - fallMask));
+  vec2 refrOffset = N.xz * (0.028 * max(uRefraction, 0.0) * mix(1.0, 0.75, fallMask));
   vec2 refrUv = clamp(screenUv + refrOffset, vec2(0.002), vec2(0.998));
   float safeSceneZ = centerSceneZ;
   vec2 safeRefrUv = screenUv;
@@ -228,25 +239,25 @@ void main() {
   float rapidCell = mix(vNoise(worldXZ * ASHFOX_RAPIDS_MACRO_FREQ - vFlow * (p0 * 2.4)), vNoise((worldXZ + vec2(3.7, 5.1)) * ASHFOX_RAPIDS_MACRO_FREQ - vFlow * (p1 * 2.4)), pBlend);
   float rapidsFoam = rapidGate * (1.0 - fallMask) * smoothstep(ASHFOX_RAPIDS_THRESHOLD_MIN, ASHFOX_RAPIDS_THRESHOLD_MAX, rapidCell * 0.65 + shoreN2 * 0.35);
 
-  float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));
-  vec2 cellUv = vec2(vUv.x * 8.0 * 4.5, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.35);
-  float cellCoarse = vNoise(floor(cellUv * 2.0) * 0.5);
-  float cellStreak = vNoise(vec2(floor(vUv.x * 36.0) * 0.5, cellUv.y * 4.5));
-  float fallFoam = fallMask * smoothstep(0.28, 0.86, cellCoarse * 0.52 + cellStreak * 0.48) * 0.78;
-  float crestFoam = crestMask * smoothstep(0.22, 0.78, cellStreak * 0.6 + shoreN1 * 0.4) * 0.82;
-  float boilWave = sin(length(worldXZ - floor(worldXZ) - 0.5) * 8.0 + shoreN1 * 4.0 - t * 6.2) * 0.5 + 0.5;
-  float impactFoam = impactMask * smoothstep(0.32, 0.88, boilWave * 0.65 + shoreN2 * 0.35) * 0.90;
+  vec2 flowUv = vec2(vUv.x * ASHFOX_WATER_UV_METRES * 1.35, fallUvY / (0.85 + 0.25 * gravStretch) - t * 2.15);
+  float wispMacro = fbm2(flowUv * vec2(1.4, 0.42));
+  float wispFine = fbm2(flowUv * vec2(3.8, 0.85) + vec2(wispMacro * 0.9, -t * 0.65));
+  float streakField = wispMacro * 0.52 + wispFine * 0.48;
+  float fallFoam = fallMask * smoothstep(0.56, 0.86, streakField);
+  float crestFoam = crestMask * smoothstep(0.46, 0.82, wispFine * 0.62 + shoreN1 * 0.38);
+  float boilField = fbm2(worldXZ * 2.8 - vFlow * (t * 0.6) + vec2(0.0, -t * 1.4));
+  float impactFoam = impactMask * smoothstep(0.42, 0.82, boilField * 0.65 + shoreN2 * 0.35);
 
   float foamScale = max(uFoamStrength, 0.0) / ASHFOX_DEFAULT_FOAM_STRENGTH;
   float surfaceFoam = clamp(max(contactFoam, rapidsFoam) * foamScale, 0.0, 1.0) * (0.35 + 0.65 * distNormFade);
-  float cascadeFoam = clamp(max(max(fallFoam, crestFoam), impactFoam) * max(foamScale, 0.75), 0.0, 1.0);
-  float totalFoam = max(surfaceFoam, cascadeFoam);
-
-  vec3 cascadeCore = mix(vec3(0.14, 0.56, 0.66), vec3(ASHFOX_FOAM_RGB), cascadeFoam);
-  col = mix(col, vec3(ASHFOX_FOAM_RGB), surfaceFoam * 0.68);
-  col = mix(col, cascadeCore + vec3(0.08, 0.14, 0.18) * sunH, max(crestMask, fallMask));
-  col = mix(col, vec3(ASHFOX_FOAM_RGB), impactFoam * 0.72);
-  float alpha = mix(max(surfaceAlpha, surfaceFoam * 0.52), clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, totalFoam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX), max(crestMask, fallMask));
+  float fallWisp = clamp(fallFoam * foamScale, 0.0, 1.0) * 0.14;
+  float crestRim = clamp(crestFoam * foamScale, 0.0, 1.0) * 0.20;
+  float impactBoil = clamp(impactFoam * foamScale, 0.0, 1.0) * 0.30;
+  float cascadeFoamWeight = max(fallWisp, max(crestRim, impactBoil));
+  float foamMix = clamp(max(surfaceFoam * 0.68, cascadeFoamWeight), 0.0, 0.68);
+  col = mix(col, vec3(ASHFOX_FOAM_RGB), foamMix);
+  float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, cascadeFoamWeight / 0.30), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
+  float alpha = mix(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask);
 
   if (uIsUnderwater > 0.001) {
     float cosThetaI = max(0.0, dot(-V, N));

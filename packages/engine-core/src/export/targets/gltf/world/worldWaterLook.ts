@@ -132,8 +132,8 @@ const copyWaterVertex = (
 export const hasWaterCascadeGeometry = (buf: GreedyMeshBuffers | null | undefined): boolean => {
   const cascade = buf?.cascade;
   if (!buf || !cascade || cascade.length < buf.positions.length) return false;
-  for (let i = 0; i < cascade.length; i += 3) {
-    if (cascade[i]! > 0.05 || cascade[i + 1]! > 0.05) return true;
+  for (let i = 1; i < cascade.length; i += 3) {
+    if (cascade[i]! > 0.05) return true;
   }
   return false;
 };
@@ -145,14 +145,7 @@ const isCascadeTriangle = (
   c: number,
 ): boolean => {
   const th = 0.05;
-  return (
-    cascade[a * 3]! > th ||
-    cascade[a * 3 + 1]! > th ||
-    cascade[b * 3]! > th ||
-    cascade[b * 3 + 1]! > th ||
-    cascade[c * 3]! > th ||
-    cascade[c * 3 + 1]! > th
-  );
+  return cascade[a * 3 + 1]! > th || cascade[b * 3 + 1]! > th || cascade[c * 3 + 1]! > th;
 };
 
 /**

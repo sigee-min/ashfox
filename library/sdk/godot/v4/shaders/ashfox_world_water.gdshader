@@ -62,6 +62,13 @@ float value_noise(vec2 p) {
 	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+float fbm2(vec2 p) {
+	float v = 0.55 * value_noise(p);
+	v += 0.30 * value_noise(p * 2.13 + vec2(3.7, 1.9));
+	v += 0.15 * value_noise(p * 4.31 - vec2(2.3, 5.1));
+	return v;
+}
+
 float wave_height_fn(vec2 p) {
 	vec2 p_macro = p * 0.55;
 	vec2 warp = vec2(value_noise(p_macro * 0.72), value_noise(p_macro * 0.72 + vec2(7.3, 13.1))) * 0.85;
@@ -84,7 +91,7 @@ vec2 proc_wave_grad(vec2 p) {
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	float is_top = smoothstep(0.55, 0.88, abs(wn.y));
+	float is_top = smoothstep(0.25, 0.55, abs(wn.y));
 	float river_damp = 1.0 - smoothstep(0.18, 0.65, length(UV2));
 	float wave_mask = is_top * river_damp * max(wave_height, 0.0);
 	float t = water_time * max(flow_speed, 0.0);
@@ -183,7 +190,7 @@ void fragment() {
 	vec3 n_sparkle = normalize(mix(slope_sparkle_n, surf_n, vert_blend));
 
 	float fall_mask = smoothstep(ASHFOX_WATER_FALL_VERT_MIN, ASHFOX_WATER_FALL_VERT_MAX, is_vert);
-	vec2 refr_uv = clamp(SCREEN_UV + n_world.xz * (0.028 * max(refraction, 0.0) * (1.0 - fall_mask)), vec2(0.002), vec2(0.998));
+	vec2 refr_uv = clamp(SCREEN_UV + n_world.xz * (0.028 * max(refraction, 0.0) * mix(1.0, 0.75, fall_mask)), vec2(0.002), vec2(0.998));
 	float refr_raw_d = texture(depth_texture, refr_uv).x;
 	vec4 refr_view = INV_PROJECTION_MATRIX * vec4(refr_uv * 2.0 - 1.0, refr_raw_d, 1.0);
 	refr_view.xyz /= max(refr_view.w, 0.0001);
@@ -273,18 +280,16 @@ void fragment() {
 	float contact_foam = contact_band * smoothstep(0.42, 0.84, shore_n1 * 0.52 + shore_n2 * 0.48 + (1.0 - smoothstep(0.0, 0.12, depth)) * 0.38);
 
 	float grav_stretch = sqrt(max(1.0 + 19.6 * max(-v_world_pos.y, 0.0), 1.0));
-	vec2 cell_uv = vec2(across * 4.5, v_world_pos.y / (0.85 + 0.15 * grav_stretch) + t * 2.35);
-	float cell_coarse = value_noise(floor(cell_uv * 2.0) * 0.5);
-	float cell_streak = value_noise(vec2(floor(across * 9.0) * 0.5, cell_uv.y * 4.5));
-	float fall_foam = fall_mask * smoothstep(0.28, 0.86, cell_coarse * 0.52 + cell_streak * 0.48) * 0.78;
+	vec2 flow_uv = vec2(across * 1.35, v_world_pos.y / (0.85 + 0.25 * grav_stretch) + t * 2.15);
+	float wisp_macro = fbm2(flow_uv * vec2(1.4, 0.42));
+	float wisp_fine = fbm2(flow_uv * vec2(3.8, 0.85) + vec2(wisp_macro * 0.9, -t * 0.65));
+	float fall_foam = fall_mask * smoothstep(0.56, 0.86, wisp_macro * 0.52 + wisp_fine * 0.48);
 	float foam_scale = max(foam_strength, 0.0) / ASHFOX_WATER_DEFAULT_FOAM;
 	float surface_foam = clamp(max(contact_foam, rapids_foam) * foam_scale, 0.0, 1.0) * (0.35 + 0.65 * dist_norm_fade);
-	float cascade_foam = clamp(fall_foam * max(foam_scale, 0.75), 0.0, 1.0);
-	float foam = max(surface_foam, cascade_foam);
-	vec3 cascade_core = mix(vec3(0.14, 0.56, 0.66), vec3(ASHFOX_WATER_FOAM_COLOR), cascade_foam);
-	vec3 final_col = mix(col, vec3(ASHFOX_WATER_FOAM_COLOR), surface_foam * 0.68);
-	final_col = mix(final_col, cascade_core, fall_mask);
-	float alpha = mix(max(surface_alpha, surface_foam * 0.52), clamp(mix(ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX, foam), ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX), fall_mask);
+	float fall_wisp = clamp(fall_foam * foam_scale, 0.0, 1.0) * 0.14;
+	vec3 final_col = mix(col, vec3(ASHFOX_WATER_FOAM_COLOR), clamp(max(surface_foam * 0.68, fall_wisp), 0.0, 0.68));
+	float cascade_sheet_alpha = clamp(mix(ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX, fall_wisp / 0.14), ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX);
+	float alpha = mix(max(surface_alpha, surface_foam * 0.52), cascade_sheet_alpha, fall_mask);
 
 	if (underwater_factor > 0.001) {
 		float cos_theta_i = max(0.0, dot(-view_dir, n_world));

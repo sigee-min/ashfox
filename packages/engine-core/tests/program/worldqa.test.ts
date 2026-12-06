@@ -224,7 +224,7 @@ const runMeshAndHorizonChecks = (): void => {
   assert.ok(caveWallCount >= 4, `expected inward cave sidewalls, got ${caveWallCount}`);
   assert.ok(caveEndCapCount >= 2, `expected cave terminal end cap, got ${caveEndCapCount}`);
 
-  // Shallow (<3.5m) vs deep drop preserves bathymetry (2 quads), while uniform deep (>3.5m) merges (1 quad).
+  // Shallow (<3.5m) vs deep drop preserves distinct corner bathymetry on welded grid (4 quads, 0 T-junctions).
   const waterMesh = emitWaterSurfaceFromArrays(
     grassWorld,
     new Float32Array([-1, -1, -20, -20]),
@@ -239,7 +239,11 @@ const runMeshAndHorizonChecks = (): void => {
     for (let v = 0; v < m.normals.length / 3; v += 4) if (m.normals[v * 3 + 1]! > 0.5) n += 1;
     return n;
   };
-  assert.equal(countTopQuads(waterMesh), 2, 'shallow and deep columns preserve bathymetry');
+  assert.equal(countTopQuads(waterMesh), 4, 'welded grid emits 1 quad per wet cell');
+  assert.ok(
+    waterMesh.depth?.some((d) => d > 0.3 && d < 3.5),
+    'shallow shore bathymetry preserved',
+  );
   const deepMesh = emitWaterSurfaceFromArrays(
     grassWorld,
     new Float32Array([-10, -10, -20, -20]),
@@ -249,7 +253,11 @@ const runMeshAndHorizonChecks = (): void => {
     0,
     1,
   )!;
-  assert.equal(countTopQuads(deepMesh), 1, 'deep (>=3.5m) columns at one level merge');
+  assert.equal(countTopQuads(deepMesh), 4, 'welded deep grid emits 4 T-junction-free quads');
+  assert.ok(
+    deepMesh.depth?.some((d) => d >= 3.5),
+    'deep bathymetry preserved',
+  );
 };
 
 const runSkylightCheck = (): void => {

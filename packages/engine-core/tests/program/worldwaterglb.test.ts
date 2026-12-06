@@ -397,6 +397,12 @@ const countCoplanarWaterTerrain = (
   for (let v = 0; v < water.positions.length / 3; v += 4) {
     const w = planeRect(water, v);
     if (!w) continue;
+    const isCascBack =
+      (water.cascade?.[v * 3] ?? 0) > 0.9 &&
+      (water.cascade?.[v * 3 + 1] ?? 0) > 0.05 &&
+      (water.cascade?.[v * 3 + 1] ?? 0) < 0.25 &&
+      Math.abs(water.normals[v * 3 + 1]!) < 0.01;
+    if (isCascBack) continue;
     for (const t of byPlane.get(w.key) ?? []) {
       if (
         Math.min(w.a1, t.a1) - Math.max(w.a0, t.a0) > 1e-4 &&

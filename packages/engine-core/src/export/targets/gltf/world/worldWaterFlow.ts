@@ -38,21 +38,20 @@ export interface WaterCellSample {
   readonly fz: number;
 }
 
-export interface WaterCornerSolution {
+interface WaterCornerSolution {
   readonly y: number;
   readonly fx: number;
   readonly fz: number;
 }
 
-/** Gentle river drops below 0.5m interpolate smoothly; 0.5m..1.2m step as bank-tucked weir rapids. */
-export const WATER_DROP_THRESHOLD = 0.5;
-/** Drops >= 1.2m emit greedy run-merged parabolic cascade volumes instead of stepped weir risers. */
-export const CASCADE_MIN_DROP_M = 1.2;
+/** Gentle river drops below 0.6m interpolate smoothly; >= 0.6m unify into flush fluid-fall cascades. */
+export const WATER_DROP_THRESHOLD = 0.6;
+/** Unified drop threshold >= 0.6m emitting watertight bevel + flush fluid-fall manifolds. */
+export const CASCADE_MIN_DROP_M = 0.6;
 const WATER_UV_METRES = 8;
 /** Minimum clearance above a cell's quantized terrain top so sloped water never clips blocks. */
 const WATER_CLEARANCE = 0.25;
 
-const FLOW_DIRECTION_BINS = 16;
 const QUAD_EDGES = [
   [0, 1],
   [2, 3],
@@ -165,24 +164,30 @@ export const createWaterFlowSampler = (product: WorldProduct): WaterFlowSampler 
   };
 };
 
-const quantizeWaterFlowKey = (fx: number, fz: number): number => {
-  if (fx * fx + fz * fz <= 1e-6) return 0;
-  const angle = Math.atan2(fz, fx);
-  const bin = Math.round(((angle + Math.PI) / (2 * Math.PI)) * FLOW_DIRECTION_BINS);
-  return (bin % FLOW_DIRECTION_BINS) + 1;
+const canConnectReach = (
+  a: WaterCellSample,
+  b: WaterCellSample,
+  smoothRivers: boolean,
+): boolean => {
+  if (!a.wet || !b.wet) return false;
+  if (!smoothRivers) return a.waterLevel === b.waterLevel;
+  if (a.waterLevel === b.waterLevel) return true;
+  return (a.isRiver || b.isRiver) && Math.abs(a.waterLevel - b.waterLevel) < WATER_DROP_THRESHOLD;
 };
 
-const canConnectReach = (a: WaterCellSample, b: WaterCellSample): boolean =>
-  a.wet &&
-  b.wet &&
-  (a.isRiver || b.isRiver) &&
-  Math.abs(a.waterLevel - b.waterLevel) < WATER_DROP_THRESHOLD;
-
-const cornerReachMask = (cells: readonly WaterCellSample[], seedIdx: number): number => {
+/** Computes the 4-bit connected reach mask around a corner for `seedIdx`. */
+export const cornerReachMask = (
+  cells: readonly WaterCellSample[],
+  seedIdx: number,
+  smoothRivers: boolean,
+): number => {
   let mask = 1 << seedIdx;
   for (let pass = 0; pass < 3; pass += 1) {
     for (const [ia, ib] of QUAD_EDGES) {
-      if (((mask >> ia) & 1) !== ((mask >> ib) & 1) && canConnectReach(cells[ia]!, cells[ib]!)) {
+      if (
+        ((mask >> ia) & 1) !== ((mask >> ib) & 1) &&
+        canConnectReach(cells[ia]!, cells[ib]!, smoothRivers)
+      ) {
         mask |= (1 << ia) | (1 << ib);
       }
     }
@@ -190,33 +195,30 @@ const cornerReachMask = (cells: readonly WaterCellSample[], seedIdx: number): nu
   return mask;
 };
 
-/** Solves corner surface height (safe above terrain) and blended flow over the 2x2 reach. */
-export const solveCornerReach = (
+/** Solves corner surface height (safe above terrain) and blended flow purely from `mask`. */
+export const solveCornerMask = (
   cells: readonly WaterCellSample[],
-  seedIdx: number,
+  mask: number,
   smoothRivers: boolean,
 ): WaterCornerSolution => {
-  const seed = cells[seedIdx]!;
-  if (!smoothRivers) return { y: seed.waterLevel, fx: seed.fx, fz: seed.fz };
-  const mask = cornerReachMask(cells, seedIdx);
-  if (mask === 1 << seedIdx) return { y: seed.waterLevel, fx: seed.fx, fz: seed.fz };
   let [sumY, count, minSafe, sumFx, sumFz, flowCount] = [0, 0, -Infinity, 0, 0, 0];
   for (let k = 0; k < 4; k += 1) {
     if (((mask >> k) & 1) === 0) continue;
     const c = cells[k]!;
     sumY += c.waterLevel;
     count += 1;
-    minSafe = Math.max(minSafe, c.height + WATER_CLEARANCE);
+    if (smoothRivers) minSafe = Math.max(minSafe, c.height + WATER_CLEARANCE);
     if (c.fx !== 0 || c.fz !== 0) {
       sumFx += c.fx;
       sumFz += c.fz;
       flowCount += 1;
     }
   }
+  const avgY = count > 0 ? sumY / count : 0;
   return {
-    y: Math.max(sumY / count, minSafe),
-    fx: flowCount > 0 ? sumFx / flowCount : seed.fx,
-    fz: flowCount > 0 ? sumFz / flowCount : seed.fz,
+    y: smoothRivers ? Math.max(avgY, minSafe) : avgY,
+    fx: flowCount > 0 ? sumFx / flowCount : 0,
+    fz: flowCount > 0 ? sumFz / flowCount : 0,
   };
 };
 
@@ -246,12 +248,15 @@ export const safeQuadNormal = (
 
 const FALL_FLOW_SPEED = 1.8;
 
-/** Pushes a vertical water weir/riser quad with continuous world-meter UVs and cascade attributes. */
-export const pushRiserStreams = (
+/** Pushes a vertical water step or dry-bank riser quad matching top corner depth & crest mask. */
+export const pushWaterRiserQuad = (
   buf: GreedyMeshBuffers,
   p: readonly [number, number, number, number, number, number, number, number],
   n: readonly [number, number, number],
-  cascadeMask: readonly [number, number, number] = [0, 0, 0],
+  depthA: number,
+  depthB: number,
+  crestA: number,
+  crestB: number,
 ): void => {
   const spanM = Math.hypot(p[3] - p[0], p[5] - p[2]) / WATER_UV_METRES;
   const vLoA = (p[7] - p[1]) / WATER_UV_METRES;
@@ -290,8 +295,8 @@ export const pushRiserStreams = (
     1,
   );
   pushQuadUv1(buf, 0, FALL_FLOW_SPEED);
-  pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
-  pushQuadCascade(buf, cascadeMask, cascadeMask, cascadeMask, cascadeMask);
+  pushQuadDepth(buf, depthA, depthB, depthB, depthA);
+  pushQuadCascade(buf, [0, 0, 0], [0, 0, 0], [crestB, 0, 0], [crestA, 0, 0]);
 };
 
 /** Clips a dry-bank water side riser against the neighbouring terrain top `lo`. */
@@ -305,6 +310,10 @@ export const pushClippedDryRiser = (
   lo: number,
   hiA: number,
   hiB: number,
+  depthA = 0,
+  depthB = 0,
+  crestA = 0,
+  crestB = 0,
 ): void => {
   if (hiA <= lo + 1e-5 && hiB <= lo + 1e-5) return;
   let [xA, zA, yHiA, xB, zB, yHiB] = [ax, az, hiA, bx, bz, hiB];
@@ -315,7 +324,15 @@ export const pushClippedDryRiser = (
     const t = (yHiB - lo) / (yHiB - yHiA);
     [xA, zA, yHiA] = [xB + (xA - xB) * t, zB + (zA - zB) * t, lo];
   }
-  pushRiserStreams(buf, [xA, lo, zA, xB, lo, zB, yHiB, yHiA], [d.dx, 0, d.dz], [0, 0, 0]);
+  pushWaterRiserQuad(
+    buf,
+    [xA, lo, zA, xB, lo, zB, yHiB, yHiA],
+    [d.dx, 0, d.dz],
+    depthA,
+    depthB,
+    crestA,
+    crestB,
+  );
 };
 
 /** Clamps excessive river surges near bridge spans so water flows cleanly under bridge arches. */
@@ -361,7 +378,7 @@ export const applyBridgeWaterCaps = (
   return out;
 };
 
-const CASCADE_DROP_FOAM_M = 0.5;
+const CASCADE_DROP_FOAM_M = 0.6;
 
 const isDropAdjacent = (
   heights: Float32Array,
@@ -410,7 +427,7 @@ const boostCascadeFlow = (
   return [fx * boost, fz * boost];
 };
 
-/** Populates per-cell flow vectors, quantized direction keys, and river channel flags. */
+/** Populates per-cell flow vectors and river channel flags. */
 export const populateWaterFlowGrid = (
   heights: Float32Array,
   waterTops: Float32Array,
@@ -422,7 +439,6 @@ export const populateWaterFlowGrid = (
   waterfalls: WorldProduct['waterfalls'] = [],
 ) => {
   const count = n * n;
-  const flowKeys = new Int16Array(count);
   const flowX = new Float32Array(count);
   const flowZ = new Float32Array(count);
   const isRiver = new Uint8Array(count);
@@ -447,9 +463,8 @@ export const populateWaterFlowGrid = (
         );
       flowX[idx] = fx;
       flowZ[idx] = fz;
-      flowKeys[idx] = quantizeWaterFlowKey(fx, fz);
       isRiver[idx] = river ? 1 : 0;
     }
   }
-  return { flowKeys, flowX, flowZ, isRiver };
+  return { flowX, flowZ, isRiver };
 };

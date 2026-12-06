@@ -35,9 +35,9 @@ vec3 addGerstnerWave(vec2 xz, vec2 dir, float wl, float steep, float amp, float 
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vec3 wn = normalize(mat3(modelMatrix) * normal);
-  float isTop = smoothstep(0.55, 0.88, abs(wn.y));
+  float isTop = smoothstep(0.25, 0.55, abs(wn.y));
   float depth = uHasDepth > 0.5 ? max(_water_depth, 0.0) : 1.0;
-  float shoreDamp = uHasDepth > 0.5 ? smoothstep(0.15, 0.95, depth) : 0.7;
+  float shoreDamp = uHasDepth > 0.5 ? smoothstep(0.05, 0.95, depth) : 0.7;
   float riverDamp = 1.0 - smoothstep(0.18, 0.65, length(uv1));
   float cascMask = clamp(max(_water_cascade.x, _water_cascade.y), 0.0, 1.0);
   float waveMask = isTop * shoreDamp * riverDamp * (1.0 - cascMask) * max(uWaveHeight, 0.0);
