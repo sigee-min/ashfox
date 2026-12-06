@@ -11,9 +11,45 @@ uniform float pom_fade_start = ASHFOX_POM_FADE_START_M;
 uniform float pom_fade_end = ASHFOX_POM_FADE_END_M;
 uniform float pom_mid_max = ASHFOX_POM_MID_TIER_MAX_M;
 uniform vec2 macro_scales = vec2(24.0, 96.0);
+uniform float camera_subterranean_factor = 0.0;
+uniform float sub_opening_count = 0.0;
+uniform vec4 sub_openings[32];
+uniform float sub_zone_count = 0.0;
+uniform vec4 sub_zones_xz[16];
+uniform vec4 sub_zones_y[16];
 
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
+
+float ashfox_compute_sub_sky_access(vec3 wp) {
+	if (sub_opening_count < 0.5 || sub_zone_count < 0.5) {
+		return 1.0;
+	}
+	bool inside = false;
+	for (int zi = 0; zi < 16; zi++) {
+		if (float(zi) >= sub_zone_count) {
+			break;
+		}
+		vec4 xz = sub_zones_xz[zi];
+		vec4 yy = sub_zones_y[zi];
+		if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) {
+			inside = true;
+			break;
+		}
+	}
+	if (!inside) {
+		return 1.0;
+	}
+	float min_d = 1e6;
+	for (int oi = 0; oi < 32; oi++) {
+		if (float(oi) >= sub_opening_count) {
+			break;
+		}
+		vec4 op = sub_openings[oi];
+		min_d = min(min_d, max(length(wp - op.xyz) - op.w, 0.0));
+	}
+	return clamp(exp(-min_d / 11.0), 0.03, 1.0);
+}
 
 float ashfox_cell_hash(vec2 c) {
 	return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453123);
@@ -94,7 +130,10 @@ void fragment() {
 	float m96 = ashfox_smooth_noise(v_world_pos.xz / max(macro_scales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
 	float macro = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
 	vec3 macro_tint = mix(vec3(0.97, 0.99, 1.02), vec3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
-	ALBEDO = textureGrad(base_arr, vec3(sample_uv, layer), gx, gy).rgb * (1.0 + 0.07 * macro) * macro_tint;
+	float v_sky_access = ashfox_compute_sub_sky_access(v_world_pos);
+	vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
+	float sub_fog = clamp(max(1.0 - v_sky_access, camera_subterranean_factor * 0.85), 0.0, 1.0) * smoothstep(8.0, 52.0, dist);
+	ALBEDO = mix(textureGrad(base_arr, vec3(sample_uv, layer), gx, gy).rgb * (1.0 + 0.07 * macro) * macro_tint * v_sky_access, sub_shadow, sub_fog);
 	if (!far_tier) {
 		vec3 map_n = textureGrad(norm_arr, vec3(sample_uv, layer), gx, gy).rgb * 2.0 - 1.0;
 		if (do_orient) { map_n.xy = transpose(rot_mat) * map_n.xy; }
@@ -102,5 +141,5 @@ void fragment() {
 	}
 	ROUGHNESS = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
 	METALLIC = ormh.b;
-	AO = texture(ao_lut, vec2(UV2.x, 0.5)).r * mix(1.0, ormh.r, 0.55);
+	AO = texture(ao_lut, vec2(UV2.x, 0.5)).r * mix(1.0, ormh.r, 0.55) * v_sky_access;
 }

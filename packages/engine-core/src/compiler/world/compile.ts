@@ -5,8 +5,14 @@ import {
   type AshfoxSettingsOverride,
 } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
+import { compileCaves } from './carve';
 import { compileWorldFeatures } from './compileFeatures';
-import type { WorldCompiledSettlement, WorldProduct, WorldStructureCatalog } from './contract';
+import type {
+  WorldCompiledCave,
+  WorldCompiledSettlement,
+  WorldProduct,
+  WorldStructureCatalog,
+} from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
@@ -66,6 +72,8 @@ const compileBiomesAndScatter = (
   settlements: readonly WorldCompiledSettlement[],
   roads: ReturnType<typeof compileRoadNetwork>['roads'],
   roadMask: Float32Array,
+  caves: readonly WorldCompiledCave[],
+  cavePortalMask: Uint8Array,
 ) => {
   const bio = compileBiomesAndSplatmap(
     macro.heights,
@@ -102,6 +110,8 @@ const compileBiomesAndScatter = (
     hydro.waterLevel,
     macro.gridSize,
     landUse,
+    caves,
+    cavePortalMask,
   );
   return { bio, landUse, scatters };
 };
@@ -146,14 +156,13 @@ const compileWorldPlayLayer = (
   return { heightfield, zones, navGraph };
 };
 
-const compileSettlementAndRoadPass = (
+const createVillageEnv = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
-  inputs: WorldCompileInputs,
-) => {
+): { env: VillageTerrainEnv; roadMask: Float32Array; roadSurface: Uint8Array } => {
   const { gridSize, cellSize, heights } = macro;
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
@@ -171,6 +180,25 @@ const compileSettlementAndRoadPass = (
     cellSize,
     seaLevel: source.terrain.seaLevel,
   };
+  return { env, roadMask, roadSurface };
+};
+
+const compileSettlementAndRoadPass = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  hydro: ReturnType<typeof compileHydrology>,
+  floodFloor: Float32Array,
+  lockedPads: Uint8Array,
+  inputs: WorldCompileInputs,
+) => {
+  const { gridSize, cellSize, heights } = macro;
+  const { env, roadMask, roadSurface } = createVillageEnv(
+    source,
+    macro,
+    hydro,
+    floodFloor,
+    lockedPads,
+  );
   const defaultDressing = inputs.settings
     ? resolveSettings(inputs.settings).world.village.dressing
     : DEFAULT_ASHFOX_SETTINGS.world.village.dressing;
@@ -180,6 +208,14 @@ const compileSettlementAndRoadPass = (
     inputs.structures,
     defaultDressing,
     inputs.file,
+  );
+  const cavePass = compileCaves(
+    source,
+    heights,
+    gridSize,
+    source.terrain.size,
+    cellSize,
+    villages.settlements,
   );
   const roadNet = compileRoadNetwork(
     source,
@@ -192,21 +228,20 @@ const compileSettlementAndRoadPass = (
     gridSize,
     cellSize,
     inputs.file,
+    cavePass.caves,
   );
   const settlements = finalizeCivilSettlements(
     villages.settlements,
     villages.planned,
-    env,
+    { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { settlements, roadMask, roadSurface, roadNet };
+  return { settlements, roadMask, roadSurface, roadNet, cavePass };
 };
 
-const compileTerrainLayout = (
+const runHydrologyStage = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
-  sediment: Float32Array,
-  inputs: WorldCompileInputs,
   highRelief: boolean,
 ) => {
   const { gridSize, cellSize, heights, moisture } = macro;
@@ -232,6 +267,19 @@ const compileTerrainLayout = (
     gridSize,
     cellSize,
   );
+  return { hydro, floodFloor };
+};
+
+const compileTerrainLayout = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  sediment: Float32Array,
+  inputs: WorldCompileInputs,
+  highRelief: boolean,
+) => {
+  const { gridSize, cellSize, heights } = macro;
+  const { size } = source.terrain;
+  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(gridSize * gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
   const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
@@ -240,6 +288,8 @@ const compileTerrainLayout = (
     lockedPads,
     roadMask: pass.roadMask,
     floodFloor,
+    caves: pass.cavePass.caves,
+    cavePortalMask: pass.cavePass.cavePortalMask,
   });
   const bioScatter = compileBiomesAndScatter(
     source,
@@ -249,6 +299,8 @@ const compileTerrainLayout = (
     feat.settlements,
     feat.roads,
     pass.roadMask,
+    feat.caves,
+    feat.cavePortalMask,
   );
   return {
     settlements: feat.settlements,
@@ -316,6 +368,7 @@ export const compileWorld = (
       compiled.settlements,
       compiled.feat.pois,
       compiled.feat.landmarks,
+      compiled.feat.caves,
     ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,

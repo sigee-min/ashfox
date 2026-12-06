@@ -149,10 +149,17 @@ world frostspire_basin {
   }
 
   cave spire_grotto {
+    profile = karst_cavern;
     entrance = (26, -8);
     path = [(18, -18), (10, -30)];
     radius = 3.5;
-    kind = cavern;
+    lighting = crystal;
+    chamber crystal_vault {
+      at = (14, -22);
+      size = (7, 7, 7);
+      skylight = 2.8;
+      pillars = natural;
+    }
   }
 
   poi vale_lantern {

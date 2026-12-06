@@ -6,6 +6,7 @@ import {
   BatchStore,
   collectPropInstances,
   pushQuad,
+  shiftBakedMeshOriginY,
   sliceDimsFor,
   type BatchDraft,
   type MeshCtx,
@@ -464,7 +465,20 @@ export const buildStructureBakedMesh = (
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
   const articulatedGables = new Set<string>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
-  const interiorInstances = emitInteriorBakedMeshes(grid, g.ctx.batches, customModels, maxY);
+  const originY = grid.originY ?? 0;
+  const interiorInstances = emitInteriorBakedMeshes(grid, g.ctx.batches, customModels, maxY).map(
+    (inst) =>
+      originY === 0
+        ? inst
+        : {
+            ...inst,
+            translation: [
+              inst.translation[0],
+              inst.translation[1] + originY,
+              inst.translation[2],
+            ] as const,
+          },
+  );
   const packed = packStructureBatches(
     g.fullBatches.batches,
     g.repeatingKeys,
@@ -473,7 +487,7 @@ export const buildStructureBakedMesh = (
     options?.tileTextureCache,
   );
   return {
-    batches: packed.batches,
+    batches: shiftBakedMeshOriginY(packed.batches, originY),
     textures: packed.textures,
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
     rawFaceCount: fullCounts.rawFaces + nonFullCount,

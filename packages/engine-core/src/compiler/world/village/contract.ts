@@ -38,6 +38,7 @@ export interface VillageTerrainEnv {
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
+  readonly cavePortalMask?: Uint8Array;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;

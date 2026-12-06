@@ -332,24 +332,48 @@ interface ChunkFloraCtx {
   readonly treeCenters: readonly (readonly [number, number])[];
 }
 
+const canEmitFloraColumn = (
+  ctx: ChunkFloraCtx,
+  cellIdx: number,
+  wx: number,
+  wz: number,
+  h: number,
+): boolean => {
+  const { scratch } = ctx;
+  const hf = ctx.product.heightfield;
+  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
+  if (
+    isWetColumn(h, scratch.waterTops[cellIdx]!) ||
+    h <= hf.seaLevel ||
+    (scratch.flags[cellIdx]! & 1) !== 0 ||
+    !isAllowedHostTile(biome, scratch.tiles[cellIdx]!)
+  ) {
+    return false;
+  }
+  const gIdx = columnGridIndex(hf, wx, wz);
+  const inOpening = ctx.product.caves.some((c) =>
+    c.openings.some(
+      (op) => Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + 1.5,
+    ),
+  );
+  return !(
+    hf.roadMask[gIdx]! >= 0.12 ||
+    hf.waterLevel[gIdx]! > h + 0.02 ||
+    (hf.cavePortalMask[gIdx]! & 3) !== 0 ||
+    inOpening ||
+    hf.normals[gIdx * 3 + 1]! < 0.35 ||
+    insideAnyBox(wx, wz, ctx.exclusions)
+  );
+};
+
 const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   const { scratch, n, stepM } = ctx;
   const cellIdx = lz * n + lx;
   const h = scratch.heights[cellIdx]!;
-  const hf = ctx.product.heightfield;
-  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
-  const dryOk = !isWetColumn(h, scratch.waterTops[cellIdx]!) && h > hf.seaLevel;
-  if (
-    !dryOk ||
-    (scratch.flags[cellIdx]! & 1) !== 0 ||
-    !isAllowedHostTile(biome, scratch.tiles[cellIdx]!)
-  )
-    return;
   const [wx, wz] = [ctx.originX + (lx + 0.5) * stepM, ctx.originZ + (lz + 0.5) * stepM];
+  if (!canEmitFloraColumn(ctx, cellIdx, wx, wz, h)) return;
   const lu = allowedFloraLandUse(ctx.landUse, wx, wz, stepM);
-  const gIdx = columnGridIndex(hf, wx, wz);
-  if (lu === null || hf.roadMask[gIdx]! >= 0.12 || hf.waterLevel[gIdx]! > h + 0.02) return;
-  if (hf.normals[gIdx * 3 + 1]! < 0.35 || insideAnyBox(wx, wz, ctx.exclusions)) return;
+  if (lu === null) return;
   const { steep, nearWater, edgeClamp } = hasSteepOrWetNeighbor(
     ctx.product,
     scratch,
@@ -362,6 +386,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     h,
   );
   if (steep) return;
+  const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
   const { profile, patchMeadow, isYard } = resolveColumnProfile(
     biome,
     wx,
@@ -450,13 +475,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   alphaMode: 'MASK',
   alphaCutoff: 0.5,
   doubleSided: true,
-  extras: {
-    ashfoxFlora: {
-      windSway: true,
-      swayAmplitude: 0.14,
-      swayFrequency: 1.6,
-    },
-  },
+  extras: { ashfoxFlora: { windSway: true, swayAmplitude: 0.14, swayFrequency: 1.6 } },
 });
 
 /** Compiles one LOD0 ground flora mesh primitive with linear vertex colors and tip-sway `TEXCOORD_1`. */

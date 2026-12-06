@@ -7,6 +7,7 @@ export interface WeldMeshInput {
   readonly uv1?: ArrayLike<number>;
   readonly waterDepth?: ArrayLike<number>;
   readonly waterCascade?: ArrayLike<number>;
+  readonly skyAccess?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -26,6 +27,7 @@ interface WeldedMeshResult {
   readonly uv1?: Float64Array;
   readonly waterDepth?: Float64Array;
   readonly waterCascade?: Float64Array;
+  readonly skyAccess?: Float64Array;
   readonly colors?: Float64Array;
   readonly tangents?: Float64Array;
   readonly joints?: Uint32Array;
@@ -98,6 +100,14 @@ const resolveJointStride = (
   throw new Error('WeldMeshInput joints must match scalar or VEC4 vertex count.');
 };
 
+const checkAttrLen = (
+  arr: ArrayLike<number> | undefined,
+  expected: number,
+  message: string,
+): void => {
+  if (arr !== undefined && arr.length !== expected) throw new Error(message);
+};
+
 const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
   if (input.positions.length % 3 !== 0 || input.normals.length !== input.positions.length) {
     throw new Error('WeldMeshInput positions and normals must be matching VEC3 arrays.');
@@ -105,29 +115,21 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
   if (input.indices.length % 3 !== 0) {
     throw new Error('WeldMeshInput indices must form complete triangles.');
   }
-  const vertexCount = input.positions.length / 3;
-  if (input.uvs !== undefined && input.uvs.length !== vertexCount * 2) {
-    throw new Error('WeldMeshInput uvs must match VEC2 vertex count.');
-  }
-  if (input.uv1 !== undefined && input.uv1.length !== vertexCount * 2) {
-    throw new Error('WeldMeshInput uv1 must match VEC2 vertex count.');
-  }
-  if (input.waterDepth !== undefined && input.waterDepth.length !== vertexCount) {
-    throw new Error('WeldMeshInput waterDepth must match SCALAR vertex count.');
-  }
-  if (input.waterCascade !== undefined && input.waterCascade.length !== vertexCount * 3) {
-    throw new Error('WeldMeshInput waterCascade must match VEC3 vertex count.');
-  }
-  if (input.tangents !== undefined && input.tangents.length !== vertexCount * 4) {
-    throw new Error('WeldMeshInput tangents must match VEC4 vertex count.');
-  }
-  if (input.weights !== undefined && input.weights.length !== vertexCount * 4) {
-    throw new Error('WeldMeshInput weights must match VEC4 vertex count.');
-  }
+  const n = input.positions.length / 3;
+  const checks: readonly (readonly [ArrayLike<number> | undefined, number, string])[] = [
+    [input.uvs, n * 2, 'WeldMeshInput uvs must match VEC2 vertex count.'],
+    [input.uv1, n * 2, 'WeldMeshInput uv1 must match VEC2 vertex count.'],
+    [input.waterDepth, n, 'WeldMeshInput waterDepth must match SCALAR vertex count.'],
+    [input.waterCascade, n * 3, 'WeldMeshInput waterCascade must match VEC3 vertex count.'],
+    [input.skyAccess, n, 'WeldMeshInput skyAccess must match SCALAR vertex count.'],
+    [input.tangents, n * 4, 'WeldMeshInput tangents must match VEC4 vertex count.'],
+    [input.weights, n * 4, 'WeldMeshInput weights must match VEC4 vertex count.'],
+  ];
+  for (const [arr, expected, msg] of checks) checkAttrLen(arr, expected, msg);
   return {
-    vertexCount,
-    colorStride: resolveColorStride(input.colors, vertexCount),
-    jointStride: resolveJointStride(input.joints, vertexCount),
+    vertexCount: n,
+    colorStride: resolveColorStride(input.colors, n),
+    jointStride: resolveJointStride(input.joints, n),
     hasUvs: input.uvs !== undefined,
     hasTangents: input.tangents !== undefined,
     hasWeights: input.weights !== undefined,
@@ -142,6 +144,7 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   if (input.uv1) h = hashSlice(h, input.uv1, v * 2, 2);
   if (input.waterDepth) h = hashFloat(h, input.waterDepth[v]!);
   if (input.waterCascade) h = hashSlice(h, input.waterCascade, v * 3, 3);
+  if (input.skyAccess) h = hashFloat(h, input.skyAccess[v]!);
   if (input.colors && layout.colorStride > 0) {
     h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
@@ -186,24 +189,28 @@ const tangentAndSkinEqual = (
   return !input.weights || sliceEq(input.weights, a * 4, b * 4, 4);
 };
 
+const optionalSliceEq = (
+  arr: ArrayLike<number> | undefined,
+  a: number,
+  b: number,
+  stride: number,
+): boolean => !arr || sliceEq(arr, a * stride, b * stride, stride);
+
 const verticesEqual = (
   input: WeldMeshInput,
   layout: AttributeLayout,
   a: number,
   b: number,
-): boolean => {
-  if (!sliceEq(input.positions, a * 3, b * 3, 3)) return false;
-  if (!sliceEq(input.normals, a * 3, b * 3, 3)) return false;
-  if (input.uvs && !sliceEq(input.uvs, a * 2, b * 2, 2)) return false;
-  if (input.uv1 && !sliceEq(input.uv1, a * 2, b * 2, 2)) return false;
-  if (input.waterDepth && !floatEq(input.waterDepth[a]!, input.waterDepth[b]!)) return false;
-  if (input.waterCascade && !sliceEq(input.waterCascade, a * 3, b * 3, 3)) return false;
-  if (input.colors && layout.colorStride > 0) {
-    const cs = layout.colorStride;
-    if (!sliceEq(input.colors, a * cs, b * cs, cs)) return false;
-  }
-  return tangentAndSkinEqual(input, layout, a, b);
-};
+): boolean =>
+  sliceEq(input.positions, a * 3, b * 3, 3) &&
+  sliceEq(input.normals, a * 3, b * 3, 3) &&
+  optionalSliceEq(input.uvs, a, b, 2) &&
+  optionalSliceEq(input.uv1, a, b, 2) &&
+  optionalSliceEq(input.waterDepth, a, b, 1) &&
+  optionalSliceEq(input.waterCascade, a, b, 3) &&
+  optionalSliceEq(input.skyAccess, a, b, 1) &&
+  (layout.colorStride === 0 || optionalSliceEq(input.colors, a, b, layout.colorStride)) &&
+  tangentAndSkinEqual(input, layout, a, b);
 
 const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uint32Array => {
   const n = layout.vertexCount;
@@ -329,6 +336,9 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
       : {}),
     ...(input.waterCascade
       ? { waterCascade: copyStridedFloat64(input.waterCascade, order, outVerts, 3) }
+      : {}),
+    ...(input.skyAccess
+      ? { skyAccess: copyStridedFloat64(input.skyAccess, order, outVerts, 1) }
       : {}),
     ...(input.colors && layout.colorStride > 0
       ? { colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride) }

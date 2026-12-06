@@ -48,23 +48,31 @@ const buildChunkTerrainPrims = (
   materials: GltfMaterial[],
   matCache: Map<string, number>,
   onUvTransform: () => void,
-) => [
-  compileQuantizedGltfPrimitive(
-    writer,
-    reg.terrain.positions,
-    reg.terrain.normals,
-    reg.terrain.uvs,
-    reg.terrain.indices,
-    bounds,
-    (uvTx) => {
-      if (uvTx) onUvTransform();
-      return applyUvTransformMaterial(materials, terrainMatIdx, uvTx, matCache) ?? terrainMatIdx;
-    },
-    undefined,
-    () => true,
-    includeUv1 ? reg.terrain.uv1 : undefined,
-  ),
-];
+) => {
+  const hasSubSky = Boolean(
+    reg.terrain.skyAccess &&
+    reg.terrain.skyAccess.length === reg.terrain.positions.length / 3 &&
+    reg.terrain.skyAccess.some((v) => v < 0.999),
+  );
+  return [
+    compileQuantizedGltfPrimitive(
+      writer,
+      reg.terrain.positions,
+      reg.terrain.normals,
+      reg.terrain.uvs,
+      reg.terrain.indices,
+      bounds,
+      (uvTx) => {
+        if (uvTx) onUvTransform();
+        return applyUvTransformMaterial(materials, terrainMatIdx, uvTx, matCache) ?? terrainMatIdx;
+      },
+      undefined,
+      () => true,
+      includeUv1 ? reg.terrain.uv1 : undefined,
+      hasSubSky ? reg.terrain.skyAccess : undefined,
+    ),
+  ];
+};
 
 interface ChunkLodMeshes {
   readonly terrain: number;

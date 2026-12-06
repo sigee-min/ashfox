@@ -78,7 +78,7 @@ world frostspire_basin {
     entrance = (-18, 22);
     path = [(-6, 12), (4, 6)];
     radius = 4;
-    kind = cavern;
+    profile = karst_cavern;
   }
   place lantern_post as gate_lantern {
     at = (-42, 42);
@@ -111,7 +111,7 @@ const testParserAndClosedContracts = (): void => {
   assert.equal(unit.kind, 'world');
   assert.equal(unit.id, 'frostspire_basin');
   assert.equal(unit.caves.length, 1);
-  assert.equal(unit.caves[0]!.kind, 'cavern');
+  assert.equal(unit.caves[0]!.profile, 'karst_cavern');
   assert.equal(unit.bridges.length, 1);
   assert.equal(unit.bridges[0]!.style, 'arch');
   assert.equal(unit.pois.length, 1);

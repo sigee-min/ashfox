@@ -15,6 +15,7 @@ import {
   fetchOptBytes,
   updateChunkLodByBounds,
 } from './worldQuery';
+import { decodeAshfoxSubSpans } from './worldSubQuery';
 import type {
   AshfoxExportedWaterConfig,
   AshfoxWorldAtmosphere,
@@ -74,6 +75,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly template: AshfoxTemplate;
     readonly navBytes: Uint8Array | undefined;
     readonly heightBytes: Uint8Array | undefined;
+    readonly subBytes: Uint8Array | undefined;
     readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
   }
   const decodeQueue: PendingDecode[] = [];
@@ -146,6 +148,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     );
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
     const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
+    const subData = decodeAshfoxSubSpans(task.subBytes);
     const handle: AshfoxWorldChunkHandle = {
       cx: task.cx,
       cz: task.cz,
@@ -156,6 +159,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(task.navBytes ? { navBytes: task.navBytes } : {}),
       ...(task.heightBytes ? { heightBytes: task.heightBytes } : {}),
       ...(heightField ? { heightField } : {}),
+      ...(task.subBytes ? { subBytes: task.subBytes } : {}),
+      ...(subData ? { subData } : {}),
     };
     loaded.set(task.key, { handle, template: task.template, url: task.glbUrl });
     inFlight.delete(task.key);
@@ -228,10 +233,15 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
             const hPromise = deps.streamSidecars
               ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.height.bin`, worldBaseUrl))
               : Promise.resolve(undefined);
-            const [template, navBytes, heightBytes] = await Promise.all([
+            const subPromise =
+              deps.streamSidecars && meta.subBinPath
+                ? fetchOptBytes(fetchFn, resolveRelUrl(meta.subBinPath, worldBaseUrl))
+                : Promise.resolve(undefined);
+            const [template, navBytes, heightBytes, subBytes] = await Promise.all([
               tplPromise,
               navPromise,
               hPromise,
+              subPromise,
             ]);
             if (deps.isDisposed()) {
               inFlight.delete(key);
@@ -249,6 +259,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               template,
               navBytes,
               heightBytes,
+              subBytes,
               resolve,
             });
             scheduleCommitPump();

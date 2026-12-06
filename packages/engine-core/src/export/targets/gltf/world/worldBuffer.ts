@@ -4,6 +4,7 @@ export interface TerrainMeshBuffers {
   readonly normals: number[];
   readonly uvs: number[];
   readonly uv1?: number[];
+  readonly skyAccess?: number[];
   readonly indices: number[];
 }
 
@@ -24,10 +25,24 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   normals: [],
   uvs: [],
   uv1: [],
+  skyAccess: [],
   indices: [],
 });
 
 /** Appends one terrain quad: 4 corners (12 coords), one flat normal, 4 UV0 pairs, optional UV1 AO and diagonal flip. */
+const pushDefaultedQuadAttr = (
+  dst: number[] | undefined,
+  src: ArrayLike<number> | undefined,
+  defaults: readonly number[],
+): void => {
+  if (!dst) return;
+  if (src) {
+    for (let i = 0; i < defaults.length; i += 1) dst.push(src[i]!);
+    return;
+  }
+  dst.push(...defaults);
+};
+
 export const pushTerrainQuad = (
   buf: TerrainMeshBuffers,
   corners: ArrayLike<number>,
@@ -35,18 +50,14 @@ export const pushTerrainQuad = (
   uvs: ArrayLike<number>,
   uv1?: ArrayLike<number>,
   flipDiag = false,
+  skyAccess?: ArrayLike<number>,
 ): void => {
   const base = buf.positions.length / 3;
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
   for (let v = 0; v < 4; v += 1) buf.normals.push(normal[0], normal[1], normal[2]);
   for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
-  if (buf.uv1) {
-    if (uv1) {
-      for (let i = 0; i < 8; i += 1) buf.uv1.push(uv1[i]!);
-    } else {
-      buf.uv1.push(1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5);
-    }
-  }
+  pushDefaultedQuadAttr(buf.uv1, uv1, [1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5]);
+  pushDefaultedQuadAttr(buf.skyAccess, skyAccess, [1, 1, 1, 1]);
   if (flipDiag) {
     buf.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   } else {

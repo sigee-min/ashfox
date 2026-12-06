@@ -1,7 +1,9 @@
+import { buildPlacementBasements, buildPlacementSubSockets } from './planBasements';
 import type {
   WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldStructureCatalog,
+  WorldStructureRef,
 } from '../contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import {
@@ -30,6 +32,7 @@ interface BuildingRequest {
   readonly offset?: readonly [number, number, number];
   readonly facingDeg?: number;
   readonly span: WorldSettlementSpec['places'][number]['span'];
+  readonly structureRef?: WorldStructureRef;
 }
 
 const collectRequests = (
@@ -51,6 +54,7 @@ const collectRequests = (
       offset: p.offset,
       facingDeg: p.facingDeg,
       span: p.span,
+      structureRef: ref,
     });
   }
   for (const b of spec.village?.buildings ?? []) {
@@ -63,6 +67,7 @@ const collectRequests = (
       ...(b.offset ? { offset: b.offset } : {}),
       ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
       span: b.span,
+      structureRef: ref,
     };
     if (req.at || req.offset) explicit.push(req);
     else auto.push(req);
@@ -81,6 +86,25 @@ const makePlacementEntry = (
   parcelId?: string,
 ): PlannedPlacementEntry => {
   const [rx, rz] = [Math.round(cx * 2) / 2, Math.round(cz * 2) / 2];
+  const subVols = buildPlacementBasements(
+    req.alias,
+    req.footprint,
+    req.structureRef,
+    rx,
+    rz,
+    yOffset,
+    facingDeg,
+    padElevation,
+  );
+  const subSocks = buildPlacementSubSockets(
+    req.alias,
+    req.structureRef,
+    rx,
+    rz,
+    yOffset,
+    facingDeg,
+    padElevation,
+  );
   const placement: WorldCompiledPlacement = {
     settlement: settlementName,
     structure: req.structure,
@@ -91,6 +115,8 @@ const makePlacementEntry = (
     padElevation,
     maxClearanceDelta: 0,
     doorThreshold: doorThresholdOf([rx, rz], facingDeg, req.footprint, 1.5),
+    ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
+    ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
   };
   return {
     placement,

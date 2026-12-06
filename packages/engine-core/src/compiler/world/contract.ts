@@ -1,7 +1,6 @@
 import type {
   WorldBiomeId,
   WorldBridgeStyle,
-  WorldCaveKind,
   WorldClimate,
   WorldDistrictRole,
   WorldLandmarkKind,
@@ -15,14 +14,24 @@ import type {
   WorldVillagePlan,
 } from '../../project/world/contract';
 import type {
+  WorldCompiledCave,
   WorldCompiledZone,
   WorldLandUseMask,
   WorldLivingState,
   WorldNavGraph,
+  WorldPlacementBasement,
+  WorldStructureSubSocket,
+  WorldStructureSubVolume,
+  WorldSubterraneanSocket,
 } from './contractWorldEnv';
 
 export type {
   WorldCameraSpawn,
+  WorldCaveChamber,
+  WorldCaveOpening,
+  WorldCavePortal,
+  WorldCaveSegment,
+  WorldCompiledCave,
   WorldCompiledZone,
   WorldLandUse,
   WorldLandUseMask,
@@ -31,7 +40,9 @@ export type {
   WorldNavGraph,
   WorldNavNode,
   WorldNightLight,
+  WorldPlacementBasement,
   WorldPlayableBounds,
+  WorldSubterraneanSocket,
   WorldTimeStageSpec,
   WorldWeatherPresetSpec,
 } from './contractWorldEnv';
@@ -88,6 +99,7 @@ export interface WorldWaterfall {
   readonly width: number;
   readonly drop: number;
   readonly direction: readonly [number, number];
+  readonly subterranean?: boolean;
 }
 
 export interface WorldRoadCrossing {
@@ -115,24 +127,6 @@ export interface WorldCompiledBridge {
   readonly auto?: boolean;
 }
 
-export interface WorldCaveSegment {
-  readonly center: readonly [number, number, number];
-  readonly radius: number;
-  readonly floorY: number;
-  readonly ceilingY: number;
-  readonly breakBefore?: boolean;
-}
-
-export interface WorldCompiledCave {
-  readonly name: string;
-  readonly kind: WorldCaveKind;
-  readonly entrance: readonly [number, number, number];
-  readonly direction: readonly [number, number];
-  readonly radius: number;
-  readonly segments: readonly WorldCaveSegment[];
-  readonly walkableCells: number;
-}
-
 export interface WorldCompiledPoi {
   readonly name: string;
   readonly asset: string;
@@ -142,9 +136,11 @@ export interface WorldCompiledPoi {
 }
 
 /** A structure a world imports: its compiled id and declared block size (1 block = 1 m). */
-interface WorldStructureRef {
+export interface WorldStructureRef {
   readonly id: string;
   readonly size: readonly [number, number, number];
+  readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
+  readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
 }
 
 /** Resolved world structure imports keyed by import alias. */
@@ -162,6 +158,8 @@ export interface WorldCompiledPlacement {
   readonly padElevation: number;
   readonly maxClearanceDelta: number;
   readonly doorThreshold?: readonly [number, number];
+  readonly subterraneanVolumes?: readonly WorldPlacementBasement[];
+  readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
 }
 
 export interface WorldCompiledPlinth {
@@ -172,6 +170,8 @@ export interface WorldCompiledPlinth {
   readonly topY: number;
   readonly bottomY: number;
   readonly cornerBottoms: readonly [number, number, number, number];
+  readonly hasBasement?: boolean;
+  readonly basementFloorY?: number;
 }
 
 export type WorldStreetRank =
@@ -340,7 +340,17 @@ export interface WorldCompiledFarmPlot {
 export interface WorldBoxCollider {
   readonly id: string;
   readonly kind:
-    'building' | 'wall' | 'tower' | 'gate_pier' | 'gate_lintel' | 'retaining_wall' | 'quay';
+    | 'building'
+    | 'wall'
+    | 'tower'
+    | 'gate_pier'
+    | 'gate_lintel'
+    | 'retaining_wall'
+    | 'quay'
+    | 'cave_floor'
+    | 'cave_wall'
+    | 'cave_ceiling'
+    | 'portal_arch';
   readonly center: readonly [number, number, number];
   readonly halfExtents: readonly [number, number, number];
   readonly yawDeg: number;

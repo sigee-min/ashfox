@@ -409,17 +409,21 @@ const emitSingleWaterfallChute = (
   const [ux, uz] = [dx / dLen, dz / dLen];
   const [tx, ty, tz] = wf.top;
   const topCol = sampleVoxelColumnWater(product, tx, tz);
-  let topY = isWetColumn(topCol.height, topCol.waterLevel)
-    ? topCol.waterLevel
-    : Math.floor(ty) + 0.88;
+  let topY = wf.subterranean
+    ? ty
+    : isWetColumn(topCol.height, topCol.waterLevel)
+      ? topCol.waterLevel
+      : Math.floor(ty) + 0.88;
   if (Math.abs(topY - Math.round(topY)) < 0.02) topY += 0.12;
   let botY = Math.min(topY - 0.25, wf.bottom[1]);
   if (Math.abs(botY - Math.round(botY)) < 0.02) botY -= 0.04;
   if (topY - botY <= 0.15) return;
   const halfW = wf.width * 0.5;
-  const scale = [1, 0.75, 0.5, 0.3].find((s) =>
-    chuteSpanFitsTerrain(product, tx, tz, uz * halfW * s, -ux * halfW * s, ux, uz, topY),
-  );
+  const scale = wf.subterranean
+    ? 1
+    : [1, 0.75, 0.5, 0.3].find((s) =>
+        chuteSpanFitsTerrain(product, tx, tz, uz * halfW * s, -ux * halfW * s, ux, uz, topY),
+      );
   if (!scale) return;
   const [perpX, perpZ] = [uz * halfW * scale, -ux * halfW * scale];
   const spec: CascadeSpanSpec = {
@@ -461,16 +465,14 @@ const isCoveredByGridDrop = (
   const [ux, uz] = [dx / dLen, dz / dLen];
   const [mx, mz] = [(wf.top[0] + wf.bottom[0]) * 0.5, (wf.top[2] + wf.bottom[2]) * 0.5];
   const tol = wf.width * 0.5 + stepM * 0.75;
-  return gridDrops.some((s) => {
-    if (s.dirX * ux + s.dirZ * uz < 0.5) return false;
-    if (s.lo > wf.top[1] + 1 || s.lo < wf.bottom[1] - 1.5) return false;
-    return (
-      pointToSegmentDist(wf.top[0], wf.top[2], s) <= tol || pointToSegmentDist(mx, mz, s) <= tol
-    );
-  });
+  return gridDrops.some(
+    (s) =>
+      s.dirX * ux + s.dirZ * uz >= 0.5 &&
+      s.lo <= wf.top[1] + 1 &&
+      s.lo >= wf.bottom[1] - 1.5 &&
+      (pointToSegmentDist(wf.top[0], wf.top[2], s) <= tol || pointToSegmentDist(mx, mz, s) <= tol),
+  );
 };
-
-const WATERFALL_IMPACT_HALO_M = 4;
 
 /** Emits deduplicated cliff waterfall chutes inside chunk bounds and collects halo impacts. */
 export const emitWaterfallChutes = (
@@ -486,13 +488,12 @@ export const emitWaterfallChutes = (
   for (const wf of product.waterfalls) {
     if (waterfallHitsBridge(wf, product.bridges)) continue;
     const [tx, tz] = [wf.top[0], wf.top[2]];
-    const inHalo =
-      tx >= originX - WATERFALL_IMPACT_HALO_M &&
-      tx < originX + spanM + WATERFALL_IMPACT_HALO_M &&
-      tz >= originZ - WATERFALL_IMPACT_HALO_M &&
-      tz < originZ + spanM + WATERFALL_IMPACT_HALO_M;
-    if (!inHalo || isCoveredByGridDrop(wf, gridDrops, stepM)) continue;
-    const inChunk = tx >= originX && tx < originX + spanM && tz >= originZ && tz < originZ + spanM;
-    emitSingleWaterfallChute(product, wf, inChunk ? buf : null, impacts);
+    const inRect = (m: number) =>
+      tx >= originX - m &&
+      tx < originX + spanM + m &&
+      tz >= originZ - m &&
+      tz < originZ + spanM + m;
+    if (!inRect(4) || isCoveredByGridDrop(wf, gridDrops, stepM)) continue;
+    emitSingleWaterfallChute(product, wf, inRect(0) ? buf : null, impacts);
   }
 };

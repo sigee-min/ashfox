@@ -30,6 +30,7 @@ interface BridgeSynthWater {
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
+  readonly isUnderTunnel?: (wx: number, wz: number) => boolean;
 }
 
 type Pt2 = readonly [number, number];
@@ -75,6 +76,7 @@ const scanWetRuns = (
     const onAuthored = authored.some((fp) => isPointOnBridgeDeck(fp, x, z));
     const wet =
       !onAuthored &&
+      !water.isUnderTunnel?.(x, z) &&
       (isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx) ||
         water.riverMask[idx]! >= 0.22);
     if (!wet) {

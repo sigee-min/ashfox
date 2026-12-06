@@ -41,14 +41,21 @@ const compileSinglePlinth = (
   const c2 = sampleCornerPerimeterFloor(p, 1, 1, heights, gridSize, size, chunkSize);
   const c3 = sampleCornerPerimeterFloor(p, -1, 1, heights, gridSize, size, chunkSize);
   const cornerBottoms: readonly [number, number, number, number] = [c0, c1, c2, c3];
+  const subVols = p.subterraneanVolumes;
+  const basementFloorY =
+    subVols && subVols.length > 0 ? Math.min(...subVols.map((v) => v.minY)) : undefined;
   return {
     alias: p.alias,
     center: [p.position[0], p.position[2]],
     facingDeg: p.facingDeg,
     footprint: p.footprint,
     topY,
-    bottomY: Math.min(c0, c1, c2, c3),
+    bottomY:
+      basementFloorY !== undefined
+        ? Math.min(c0, c1, c2, c3, basementFloorY)
+        : Math.min(c0, c1, c2, c3),
     cornerBottoms,
+    ...(basementFloorY !== undefined ? { hasBasement: true, basementFloorY } : {}),
   };
 };
 

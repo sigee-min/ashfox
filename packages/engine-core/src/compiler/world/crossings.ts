@@ -1,11 +1,13 @@
 import type {
   WorldCompiledBridge,
+  WorldCompiledCave,
   WorldCompiledRoad,
   WorldLake,
   WorldRiver,
   WorldRoadCrossing,
 } from './contract';
 import { findBridgeDeckAt } from './bridgeDeck';
+import { sampleRoadTunnelFloorAt } from './tunnelRoute';
 import { isWaterCell, worldGridIndex } from './walkability';
 
 /** Final water state the crossing pass reads (the same arrays the nav and water mesh read). */
@@ -19,6 +21,7 @@ interface WorldCrossingWater {
   readonly cellSize: number;
   readonly rivers: readonly WorldRiver[];
   readonly lakes: readonly WorldLake[];
+  readonly caves?: readonly WorldCompiledCave[];
 }
 
 const RIVER_CHANNEL_MASK = 0.22;
@@ -103,7 +106,11 @@ const collectRawRuns = (
   for (let i = 0; i < road.points.length; i += 1) {
     const p = road.points[i]!;
     const idx = worldGridIndex(water, p[0], p[2]);
-    if (!isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx)) {
+    const inTunnel =
+      water.caves &&
+      water.caves.length > 0 &&
+      sampleRoadTunnelFloorAt(water.caves, p[0], p[2]) !== null;
+    if (inTunnel || !isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx)) {
       if (open) {
         runs.push(open);
         open = null;

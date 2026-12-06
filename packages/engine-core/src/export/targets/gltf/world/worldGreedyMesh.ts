@@ -16,7 +16,7 @@ import {
   type RiserGrid,
 } from './worldRisers';
 import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
-import { sampleColumnSkyLight } from './worldSkyLight';
+import { computePointSkyAccess, sampleColumnSkyLight } from './worldSkyLight';
 import { aoQuadUv1, computeRiserCornerAo, computeTopCornerAo } from './worldTerrainAo';
 
 const STRATA_INDICES: readonly (readonly [number, number, number])[] = TERRAIN_ATLAS_TILES.map(
@@ -212,7 +212,7 @@ export const emitGreedyTopFaces = (
 };
 
 const emitRiserStrataQuad = (
-  _g: RiserGrid,
+  g: RiserGrid,
   d: RiserDir,
   fixed: number,
   s0: number,
@@ -233,6 +233,19 @@ const emitRiserStrataQuad = (
   const [ax, az, bx, bz] = isX ? [fixed, a, fixed, b] : [a, fixed, b, fixed];
   const uSpan = s1 - s0;
   const hSpan = cy1 - cy0;
+  let skyAccess: readonly [number, number, number, number] | undefined;
+  if (
+    g.product.caves.length > 0 &&
+    cy1 <
+      g.scratch.heights[
+        Math.floor((az - g.originZ) / g.stepM) * g.n + Math.floor((ax - g.originX) / g.stepM)
+      ]! -
+        0.5
+  ) {
+    const sBot = computePointSkyAccess(g.product, (ax + bx) * 0.5, cy0, (az + bz) * 0.5, true);
+    const sTop = computePointSkyAccess(g.product, (ax + bx) * 0.5, cy1, (az + bz) * 0.5, true);
+    skyAccess = [sBot, sBot, sTop, sTop];
+  }
   pushTerrainQuad(
     buf,
     [ax, cy0, az, bx, cy0, bz, bx, cy1, bz, ax, cy1, az],
@@ -240,6 +253,7 @@ const emitRiserStrataQuad = (
     [0, hSpan, uSpan, hSpan, uSpan, 0, 0, 0],
     aoQuadUv1(dequant15(qAo0), dequant15(qAo1), dequant15(qAo2), dequant15(qAo3), layer),
     flip,
+    skyAccess,
   );
 };
 
@@ -374,13 +388,14 @@ const collectCellRiserBands = (
     hf.seaLevel - 28,
     hf.oceanFloor - 8,
   );
-  let exposed = columnSolidIntervals(g.product.caves, wx, wz, top, deepFloor);
+  let exposed = columnSolidIntervals(g.product, wx, wz, top, deepFloor, g.stepM);
   for (const sb of columnSolidIntervals(
-    g.product.caves,
+    g.product,
     outerWx,
     outerWz,
     neighborTop,
     deepFloor,
+    g.stepM,
   )) {
     exposed = subtractInterval(exposed, sb);
   }

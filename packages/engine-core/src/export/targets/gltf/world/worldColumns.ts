@@ -274,8 +274,9 @@ const writeSingleColumnScratch = (
   scratch.biomes[cellIdx] = biomeIdx;
   scratch.tiles[cellIdx] = tileIdx;
   scratch.slots[cellIdx] = slotIdx;
+  const mask = hf.cavePortalMask[idx]!;
   scratch.flags[cellIdx] =
-    (hf.cavePortalMask[idx] === 1 ? 1 : 0) | (hf.roadMask[idx]! >= 0.6 ? 2 : 0);
+    ((mask & 1) !== 0 ? 1 : 0) | (hf.roadMask[idx]! >= 0.6 ? 2 : 0) | ((mask & 2) !== 0 ? 4 : 0);
   // Cells merge only when they render the same atlas slot: no light or tint is baked per vertex,
   // so the slot (which carries the tile index) is the whole surface identity.
   scratch.keys[cellIdx] = slotIdx;

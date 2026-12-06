@@ -9,6 +9,7 @@ import { climateAt } from './biome';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
+  type WorldCompiledCave,
   type WorldCompiledRoad,
   type WorldCompiledSettlement,
   type WorldLandUseMask,
@@ -114,9 +115,29 @@ const isNearRoadOrBuilding = (
   hitsBuildingClearance(wx, wz, crownRadius + 2.0, settlements) ||
   roads.some((r) => distToPolyline(wx, wz, r.points) <= r.width * 0.5 + crownRadius + 2.0);
 
+const hitsCaveOpening = (
+  wx: number,
+  wz: number,
+  crownRadius: number,
+  caves: readonly WorldCompiledCave[],
+  cavePortalMask: Uint8Array | undefined,
+  hIdx: number,
+): boolean => {
+  if (cavePortalMask && (cavePortalMask[hIdx]! & 3) !== 0) return true;
+  for (const c of caves) {
+    for (const op of c.openings) {
+      if (Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + crownRadius + 2.2) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
-  // Single-authority hard exclusion: r_crown + 0.75m building clearance + village exclusion.
+  // Single-authority hard exclusion: r_crown + 0.75m building clearance + village exclusion + cave portals/skylights.
   const crownRadius = ctx.propRadius * Math.max(1, ctx.rule.scaleRange[1]);
+  if (hitsCaveOpening(wx, wz, crownRadius, ctx.caves, ctx.cavePortalMask, hIdx)) return true;
   if (hitsBuildingClearance(wx, wz, crownRadius, ctx.settlements)) return true;
   if (isVillageOrBuildingLandUse(landUseAt(ctx.landUse, wx, wz))) return true;
   const { avoid } = ctx.rule;
@@ -195,6 +216,8 @@ interface ScatterCtx {
   readonly waterLevel: Float32Array;
   readonly gridSize: number;
   readonly landUse: WorldLandUseMask;
+  readonly caves: readonly WorldCompiledCave[];
+  readonly cavePortalMask?: Uint8Array;
 }
 
 const expandClusterGrove = (
@@ -337,6 +360,8 @@ export const generateWorldScatter = (
   waterLevel: Float32Array,
   gridSize: number,
   landUse: WorldLandUseMask,
+  caves: readonly WorldCompiledCave[] = [],
+  cavePortalMask?: Uint8Array,
 ): readonly WorldScatterInstance[] =>
   source.scatters.flatMap((rule) =>
     scatterSingleRule({
@@ -353,5 +378,7 @@ export const generateWorldScatter = (
       waterLevel,
       gridSize,
       landUse,
+      caves,
+      ...(cavePortalMask ? { cavePortalMask } : {}),
     }),
   );

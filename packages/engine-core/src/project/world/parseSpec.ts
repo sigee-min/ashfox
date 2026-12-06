@@ -10,7 +10,9 @@ import type { SourceSpan } from '../source/contract';
 import {
   WORLD_ATMOSPHERE_PRESETS,
   WORLD_BRIDGE_STYLES,
-  WORLD_CAVE_KINDS,
+  WORLD_CAVE_LIGHTINGS,
+  WORLD_CAVE_PROFILES,
+  WORLD_CHAMBER_PILLARS,
   WORLD_CLIMATES,
   WORLD_DISTRICT_ROLES,
   WORLD_LANDFORMS,
@@ -27,7 +29,9 @@ import {
   WorldInputError,
   type WorldAtmospherePreset,
   type WorldBridgeStyle,
-  type WorldCaveKind,
+  type WorldCaveLighting,
+  type WorldCaveProfile,
+  type WorldChamberPillars,
   type WorldClimate,
   type WorldDistrictRole,
   type WorldLandform,
@@ -326,15 +330,50 @@ export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldSca
   );
 };
 
-export const readCaveKind = (expr: AshfoxExpr, file: string): WorldCaveKind =>
+export const readCaveProfile = (expr: AshfoxExpr, file: string): WorldCaveProfile =>
   assertClosedChoice(
-    readIdent(expr, file, 'cave kind'),
-    WORLD_CAVE_KINDS,
+    readIdent(expr, file, 'cave profile'),
+    WORLD_CAVE_PROFILES,
     file,
     expr.span,
-    'cave kind',
+    'cave profile',
     failWorld,
   );
+
+export const readCaveLighting = (expr: AshfoxExpr, file: string): WorldCaveLighting =>
+  assertClosedChoice(
+    readIdent(expr, file, 'cave lighting'),
+    WORLD_CAVE_LIGHTINGS,
+    file,
+    expr.span,
+    'cave lighting',
+    failWorld,
+  );
+
+export const readChamberPillars = (expr: AshfoxExpr, file: string): WorldChamberPillars =>
+  assertClosedChoice(
+    readIdent(expr, file, 'chamber pillars'),
+    WORLD_CHAMBER_PILLARS,
+    file,
+    expr.span,
+    'chamber pillars',
+    failWorld,
+  );
+
+export const readPositiveVec3 = (
+  expr: AshfoxExpr,
+  file: string,
+  label: string,
+): readonly [number, number, number] => {
+  if (expr.kind !== 'tuple' || expr.elements.length !== 3) {
+    return failWorld(file, expr.span, `${label} (x, y, z) tuple`, expr.kind);
+  }
+  return [
+    readPositiveNum(expr.elements[0]!, file, `${label}.x`),
+    readPositiveNum(expr.elements[1]!, file, `${label}.y`),
+    readPositiveNum(expr.elements[2]!, file, `${label}.z`),
+  ];
+};
 
 export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyle =>
   assertClosedChoice(

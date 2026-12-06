@@ -105,6 +105,8 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'route',
   'bridge',
   'cave',
+  'chamber',
+  'branch',
   'landmark',
   'poi',
   'place',

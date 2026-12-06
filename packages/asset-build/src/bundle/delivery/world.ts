@@ -28,6 +28,9 @@ const compileWorldArtifacts = (
       { path: chunk.navBinPath, bytes: chunk.navBinBytes },
       { path: chunk.metaPath, bytes: encodeUtf8(chunk.metaJson) },
     );
+    if (chunk.subBinPath && chunk.subBinBytes) {
+      files.push({ path: chunk.subBinPath, bytes: chunk.subBinBytes });
+    }
   }
   return { files };
 };

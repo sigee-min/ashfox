@@ -1,6 +1,10 @@
 import type {
+  WorldCaveLighting,
+  WorldCaveProfile,
+  WorldChamberPillars,
   WorldClimate,
   WorldEncounterSpec,
+  WorldRoadSurface,
   WorldZoneBounds,
 } from '../../project/world/contract';
 
@@ -25,7 +29,7 @@ export interface WorldWeatherPresetSpec {
 
 export interface WorldNightLight {
   readonly id: string;
-  readonly sourceKind: 'building' | 'poi' | 'landmark';
+  readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;
@@ -38,6 +42,7 @@ export interface WorldLivingState {
   readonly timeStages: readonly WorldTimeStageSpec[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
   readonly nightLights: readonly WorldNightLight[];
+  readonly subterraneanLights?: readonly WorldNightLight[];
 }
 
 export interface WorldNavNode {
@@ -91,4 +96,91 @@ export interface WorldCameraSpawn {
   readonly fovDeg: number;
   readonly minDistance: number;
   readonly maxDistance: number;
+}
+
+export interface WorldCavePortal {
+  readonly id: string;
+  readonly kind: 'entrance' | 'exit' | 'branch_exit';
+  readonly position: readonly [number, number, number];
+  readonly outwardDir: readonly [number, number];
+  readonly radius: number;
+  readonly height: number;
+  readonly roadSurface?: WorldRoadSurface;
+  readonly dockedSocketId?: string;
+}
+
+export interface WorldCaveChamber {
+  readonly id: string;
+  readonly center: readonly [number, number, number];
+  readonly rx: number;
+  readonly height: number;
+  readonly rz: number;
+  readonly skylight: number;
+  readonly pillars: WorldChamberPillars;
+  readonly waterLevel?: number;
+}
+
+export interface WorldCaveOpening {
+  readonly position: readonly [number, number, number];
+  readonly radius: number;
+  readonly kind: 'portal' | 'skylight';
+}
+
+export interface WorldCaveSegment {
+  readonly center: readonly [number, number, number];
+  readonly radius: number;
+  readonly height: number;
+  readonly floorY: number;
+  readonly ceilingY: number;
+  readonly profile: WorldCaveProfile;
+  readonly breakBefore?: boolean;
+  readonly branchId?: string;
+  readonly roadSurface?: WorldRoadSurface;
+  readonly waterLevel?: number;
+}
+
+export interface WorldCompiledCave {
+  readonly name: string;
+  readonly profile: WorldCaveProfile;
+  readonly lighting: WorldCaveLighting;
+  readonly connectRoads: boolean;
+  readonly waterLevel?: number;
+  readonly entrance: readonly [number, number, number];
+  readonly exit?: readonly [number, number, number];
+  readonly direction: readonly [number, number];
+  readonly radius: number;
+  readonly height: number;
+  readonly portals: readonly WorldCavePortal[];
+  readonly chambers: readonly WorldCaveChamber[];
+  readonly openings: readonly WorldCaveOpening[];
+  readonly segments: readonly WorldCaveSegment[];
+  readonly walkableCells: number;
+}
+
+export interface WorldStructureSubVolume {
+  readonly id: string;
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
+export interface WorldStructureSubSocket {
+  readonly id: string;
+  readonly position: readonly [number, number, number];
+  readonly normal: readonly [number, number, number];
+}
+
+export interface WorldPlacementBasement {
+  readonly alias: string;
+  readonly center: readonly [number, number];
+  readonly facingDeg: number;
+  readonly halfExtents: readonly [number, number];
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+export interface WorldSubterraneanSocket {
+  readonly placementAlias: string;
+  readonly id: string;
+  readonly position: readonly [number, number, number];
+  readonly outwardDir: readonly [number, number];
 }

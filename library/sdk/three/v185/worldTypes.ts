@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
+import type { AshfoxSubChunkData } from './worldSubQuery';
 
 export interface AshfoxExportedWaterConfig {
   readonly flowSpeed?: number;
@@ -36,6 +37,7 @@ export interface AshfoxWorldAtmosphere {
   isAttached(): boolean;
   isActive(): boolean;
   setSkyExposure(exposure: number): void;
+  setSubterraneanFactor(factor: number): void;
   getWaterEnv(): AshfoxWorldWaterEnv;
   getSunDirection(): THREE.Vector3;
   getSunColor(): THREE.Color;
@@ -83,6 +85,7 @@ export interface AshfoxWorldStateMeta {
   readonly timeStages: readonly AshfoxWorldTimeStage[];
   readonly weatherPresets: readonly AshfoxWorldWeatherPreset[];
   readonly nightLights: readonly AshfoxWorldNightLight[];
+  readonly subterraneanLights?: readonly AshfoxWorldNightLight[];
 }
 
 export interface AshfoxWorldBoxCollider {
@@ -101,7 +104,33 @@ export interface AshfoxWorldChunkMeta {
   readonly navRes?: number;
   readonly zoneIds?: readonly string[];
   readonly landmarkCount?: number;
+  readonly subBinPath?: string;
+  readonly subSpanCount?: number;
   readonly boxColliders?: readonly AshfoxWorldBoxCollider[];
+}
+
+export interface AshfoxWorldVerticalSpan {
+  readonly floorY: number;
+  readonly ceilingY: number;
+  readonly subterranean: boolean;
+  readonly skyAccess: number;
+}
+
+export interface AshfoxWorldCaveOpening {
+  readonly kind: 'portal' | 'skylight' | 'branch';
+  readonly position: readonly [number, number, number];
+  readonly radius: number;
+}
+
+export interface AshfoxWorldCaveMeta {
+  readonly name: string;
+  readonly profile: string;
+  readonly lighting: string;
+  readonly connectRoads: boolean;
+  readonly entrance: readonly [number, number, number];
+  readonly exit?: readonly [number, number, number];
+  readonly radius: number;
+  readonly openings: readonly AshfoxWorldCaveOpening[];
 }
 
 export interface AshfoxWorldNavNode {
@@ -189,6 +218,7 @@ export interface AshfoxWorldManifest {
   readonly textureFiles?: readonly string[];
   readonly worldState?: AshfoxWorldStateMeta;
   readonly navGraph?: AshfoxWorldNavGraph;
+  readonly caves?: readonly AshfoxWorldCaveMeta[];
   readonly zones?: readonly AshfoxWorldZone[];
   readonly chunks: readonly AshfoxWorldChunkMeta[];
 }
@@ -221,6 +251,8 @@ export interface AshfoxWorldChunkHandle {
   readonly navBytes?: Uint8Array;
   readonly heightBytes?: Uint8Array;
   readonly heightField?: AshfoxWorldHeightFieldData;
+  readonly subBytes?: Uint8Array;
+  readonly subData?: AshfoxSubChunkData;
   readonly boxColliders: readonly AshfoxWorldBoxCollider[];
 }
 
@@ -254,6 +286,7 @@ export interface AshfoxWorldHandle {
   setTimeStage(stage: string): AshfoxWorldTimeStage | undefined;
   setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
   getActiveNightLights(): readonly AshfoxWorldNightLight[];
+  getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
   setWaterMaterial(material: THREE.Material): void;
   updateWater(dt: number, speed?: number): void;
   updateFlora(dt: number): void;
@@ -261,10 +294,12 @@ export interface AshfoxWorldHandle {
   render(camera: THREE.Camera): boolean;
   update(dt: number, camera?: THREE.Camera): void;
   findPath(
-    fromXZ: readonly [number, number],
-    toXZ: readonly [number, number],
+    fromPt: readonly [number, number] | readonly [number, number, number],
+    toPt: readonly [number, number] | readonly [number, number, number],
   ): AshfoxWorldPathResult;
-  isWalkableAt(wx: number, wz: number): boolean | undefined;
+  heightAt(wx: number, wz: number, refY?: number): number | undefined;
+  sampleVerticalSpanAt(wx: number, wz: number, refY: number): AshfoxWorldVerticalSpan | undefined;
+  isWalkableAt(wx: number, wz: number, refY?: number): boolean | undefined;
   zonesAt(wx: number, wz: number): readonly AshfoxWorldZone[];
   rollEncounter(
     zoneName: string,

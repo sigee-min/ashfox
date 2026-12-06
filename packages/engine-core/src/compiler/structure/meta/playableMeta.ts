@@ -18,13 +18,14 @@ import { collectInteriorLights } from './interiorLights';
 
 const buildZones = (grid: StructureGrid): readonly PlayableZone[] => {
   const [w, _h, d] = grid.size;
+  const originY = grid.originY ?? 0;
   const hw = w / 2;
   const hd = d / 2;
   return grid.rooms.map((r) => ({
     id: r.name,
     kind: r.kind,
-    from: [r.from[0] - hw, r.from[1], r.from[2] - hd],
-    to: [r.to[0] + 1 - hw, r.to[1] + 1, r.to[2] + 1 - hd],
+    from: [r.from[0] - hw, r.from[1] + originY, r.from[2] - hd],
+    to: [r.to[0] + 1 - hw, r.to[1] + 1 + originY, r.to[2] + 1 - hd],
     enclosed: r.enclosed,
     acousticSpace: r.acousticSpace,
   }));
@@ -81,7 +82,9 @@ const makeInteractable = (
   seq: number,
 ): PlayableInteractable => {
   const [w, _h, d] = grid.size;
+  const originY = grid.originY ?? 0;
   const wx = x - w / 2 + 0.5;
+  const wy = y + originY;
   const wz = z - d / 2 + 0.5;
   const opening =
     meta.kind === 'door'
@@ -93,11 +96,11 @@ const makeInteractable = (
   return {
     id: `${meta.kind}_${seq}`,
     kind: meta.kind,
-    position: [wx, y, wz],
+    position: [wx, wy, wz],
     facing: meta.facing,
     ...(meta.kind === 'door'
       ? {
-          hingePivot: hingePivotForDoor(wx, y, wz, meta.facing, meta.hinge),
+          hingePivot: hingePivotForDoor(wx, wy, wz, meta.facing, meta.hinge),
         }
       : {}),
     ...(opening?.connectsRooms ? { connectsZones: opening.connectsRooms } : {}),
@@ -128,8 +131,9 @@ const buildNavigation = (
   descriptors: readonly BlockDescriptor[],
 ): PlayableStructureMeta['navigation'] => {
   const [w, h, d] = grid.size;
+  const originY = grid.originY ?? 0;
   const entryCells: IntVec3[] = [];
-  const floorSet = new Set<number>(grid.floors.map((f) => f.y));
+  const floorSet = new Set<number>(grid.floors.map((f) => f.y + originY));
   let walkableCellCount = 0;
   for (let idx = w * d; idx < (h - 1) * w * d; idx += 1) {
     const x = idx % w;
@@ -137,14 +141,14 @@ const buildNavigation = (
     const y = Math.floor(idx / (w * d));
     const v = grid.voxels[idx]!;
     if (v > 0 && descriptors[v]!.shape === 'door' && !grid.states[v]!.includes('half=upper')) {
-      entryCells.push([x, y, z]);
+      entryCells.push([x, y + originY, z]);
     }
     if (isStandCell(grid, descriptors, x, y, z)) {
       walkableCellCount += 1;
-      if (grid.floors.length === 0) floorSet.add(y - 1);
+      if (grid.floors.length === 0) floorSet.add(y - 1 + originY);
     }
   }
-  if (floorSet.size === 0) floorSet.add(0);
+  if (floorSet.size === 0) floorSet.add(originY);
   return {
     entryCells,
     walkableCellCount,
@@ -152,8 +156,27 @@ const buildNavigation = (
   };
 };
 
+const collectSubterraneanVolumes = (
+  zones: readonly PlayableZone[],
+  boundsMin: Vec3,
+  boundsMax: Vec3,
+): readonly { readonly id: string; readonly min: Vec3; readonly max: Vec3 }[] => {
+  const out: { readonly id: string; readonly min: Vec3; readonly max: Vec3 }[] = [];
+  for (const z of zones) {
+    if (z.from[1] >= 0) continue;
+    out.push({ id: z.id, min: z.from, max: [z.to[0], Math.min(0, z.to[1]), z.to[2]] });
+  }
+  if (out.length === 0 && boundsMin[1] < 0) {
+    out.push({ id: 'subterranean', min: boundsMin, max: [boundsMax[0], 0, boundsMax[2]] });
+  }
+  return out;
+};
+
 const transformSockets = (grid: StructureGrid): readonly StructureSocketMeta[] =>
-  grid.sockets.map((s) => ({ ...s, position: socketFramePoint(grid, s) }));
+  grid.sockets.map((s) => {
+    const position = socketFramePoint(grid, s);
+    return { ...s, position, ...(position[1] < 0 ? { subterranean: true } : {}) };
+  });
 
 export const buildPlayableStructureMeta = (
   grid: StructureGrid,
@@ -161,13 +184,19 @@ export const buildPlayableStructureMeta = (
   descriptors: readonly BlockDescriptor[] = grid.states.map(describeBlockState),
 ): PlayableStructureMeta => {
   const [w, h, d] = grid.size;
+  const originY = grid.originY ?? 0;
+  const boundsMin: Vec3 = [-w / 2, originY, -d / 2];
+  const boundsMax: Vec3 = [w / 2, h + originY, d / 2];
+  const zones = buildZones(grid);
+  const subVols = collectSubterraneanVolumes(zones, boundsMin, boundsMax);
   return {
     schemaVersion: 1,
     id: grid.id,
     unitsPerBlock: 1,
-    bounds: { min: [-w / 2, 0, -d / 2], max: [w / 2, h, d / 2] },
+    bounds: { min: boundsMin, max: boundsMax },
+    ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
     colliders: [...mergeColliders(grid, descriptors), ...collectInteriorColliders(grid)],
-    zones: buildZones(grid),
+    zones,
     lights: collectInteriorLights(grid, lights),
     interactables: buildInteractables(grid, descriptors),
     sockets: transformSockets(grid),

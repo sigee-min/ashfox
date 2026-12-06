@@ -12,6 +12,12 @@ import {
 } from './roadGrade';
 import { isWaterCell } from './walkability';
 import { smoothLegToSpline } from './roadSpline';
+import {
+  isInsideTunnelOverburden,
+  sampleTunnelElevAt,
+  tryPickTunnelShortcut,
+  type TunnelShortcutEdge,
+} from './tunnelRoute';
 
 interface RoadRouteOptions {
   readonly name: string;
@@ -37,6 +43,7 @@ interface RoadRouteOptions {
   readonly buildings?: Uint8Array;
   /** Cells within 1.5m of POIs or cave mouths: avoided by road centerlines. */
   readonly repulsionMask?: Uint8Array;
+  readonly caveTunnels?: readonly TunnelShortcutEdge[];
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -274,7 +281,12 @@ const buildInitialPolyPoint = (
   z: number,
   opts: RoadRouteOptions,
   inlandFloors: number[],
-): [number, number, number] => {
+): { readonly pt: [number, number, number]; readonly isTunnel: boolean } => {
+  const tunY = sampleTunnelElevAt(opts.caveTunnels, x, z);
+  if (tunY !== null) {
+    inlandFloors.push(-1e6);
+    return { pt: [x, tunY, z], isTunnel: true };
+  }
   const [cx, cz] = worldToCell(x, z, opts.gridSize, opts.size);
   const idx = cz * opts.gridSize + cx;
   const rawY = sampleGridBilinear(opts.heights, opts.gridSize, opts.size, x, z);
@@ -284,7 +296,7 @@ const buildInitialPolyPoint = (
     opts.heights[idx]! <= opts.seaLevel || opts.waterLevel[idx]! > opts.heights[idx]! + 0.05;
   const dryFloor = Math.max(datum, wlDatum, opts.seaLevel + 1.0);
   inlandFloors.push(!isWet && datum > opts.seaLevel + 2.5 ? datum : -1e6);
-  return [x, !isWet ? Math.max(rawY, dryFloor) : rawY, z];
+  return { pt: [x, !isWet ? Math.max(rawY, dryFloor) : rawY, z], isTunnel: false };
 };
 
 const smoothUnlockedHeights = (
@@ -305,9 +317,10 @@ const sampleAndClampPolyline = (
   opts: RoadRouteOptions,
 ): [number, number, number][] => {
   const inlandFloors: number[] = [];
-  const out = pts.map(([x, z]) => buildInitialPolyPoint(x, z, opts, inlandFloors));
+  const init = pts.map(([x, z]) => buildInitialPolyPoint(x, z, opts, inlandFloors));
+  const out = init.map((r) => r.pt);
   const [first, last] = [out[0]!, out[out.length - 1]!];
-  const locked = out.map((pt) => isLockedPoint(pt, opts, first, last));
+  const locked = init.map((r) => r.isTunnel || isLockedPoint(r.pt, opts, first, last));
   const limit = Math.min(opts.maxSlope * 0.68, Math.max(0.05, opts.maxSlope - 0.06));
   clampPolylineSlopes(out, limit, locked);
   smoothUnlockedHeights(out, locked);
@@ -372,7 +385,24 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
       if (buildings?.[idx] || repulse?.[idx]) return true;
       return !rawHasWater && isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx);
     };
-    const leg = smoothLegToSpline(raw, opts.cellSize, opts.width, legBlocked);
+    const tunnelHit = tryPickTunnelShortcut(
+      opts.waypoints[i]!,
+      opts.waypoints[i + 1]!,
+      raw,
+      opts.caveTunnels,
+      (sa, sb) => runAStarLeg(sa, sb, opts, selfAvoid),
+      opts.heights,
+      opts.gridSize,
+      opts.size,
+      opts.maxSlope,
+    );
+    const leg = tunnelHit
+      ? [
+          ...smoothLegToSpline(tunnelHit.inLeg, opts.cellSize, opts.width, legBlocked),
+          ...tunnelHit.spine.map(([x, z]): [number, number] => [x, z]),
+          ...smoothLegToSpline(tunnelHit.outLeg, opts.cellSize, opts.width, legBlocked),
+        ]
+      : smoothLegToSpline(raw, opts.cellSize, opts.width, legBlocked);
     if (selfAvoid && i < opts.waypoints.length - 2) {
       markSelfLegCorridor(selfAvoid, leg, opts.waypoints[i + 1]!, opts);
     }
@@ -432,6 +462,12 @@ export const gradeRoutedPolyline = (
     ...(opts.floodFloor ? { floodFloor: opts.floodFloor } : {}),
     lockedPads: opts.lockedPads,
     ...(opts.buildings ? { buildings: opts.buildings } : {}),
+    ...(opts.caveTunnels?.length
+      ? {
+          tunnelSkip: (wx: number, wz: number) =>
+            isInsideTunnelOverburden(opts.caveTunnels, wx, wz),
+        }
+      : {}),
     bridges: decks,
     gridSize: opts.gridSize,
     size: opts.size,

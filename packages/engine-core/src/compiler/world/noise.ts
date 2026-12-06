@@ -149,6 +149,7 @@ const sampleOverlandArc = (
   gridSize: number,
   size: number,
   skipDeck?: (x: number, z: number) => boolean,
+  sampleTunnelY?: (x: number, z: number) => number | null,
 ): { readonly arc: number[]; readonly elev: number[] } => {
   const arc: number[] = [];
   const elev: number[] = [];
@@ -161,8 +162,9 @@ const sampleOverlandArc = (
     }
     if (sampleGridBilinear(riverMask, gridSize, size, p[0], p[2]) >= 0.02) continue;
     if (skipDeck?.(p[0], p[2])) continue;
+    const tunY = sampleTunnelY?.(p[0], p[2]);
     arc.push(totalArc);
-    elev.push(sampleGridBilinear(heights, gridSize, size, p[0], p[2]));
+    elev.push(tunY ?? sampleGridBilinear(heights, gridSize, size, p[0], p[2]));
   }
   return { arc, elev };
 };
@@ -175,9 +177,18 @@ export const measureRoadTerrainSlope = (
   gridSize: number,
   size: number,
   skipDeck?: (x: number, z: number) => boolean,
+  sampleTunnelY?: (x: number, z: number) => number | null,
 ): number => {
   if (points.length < 2) return 0;
-  const { arc, elev } = sampleOverlandArc(points, heights, riverMask, gridSize, size, skipDeck);
+  const { arc, elev } = sampleOverlandArc(
+    points,
+    heights,
+    riverMask,
+    gridSize,
+    size,
+    skipDeck,
+    sampleTunnelY,
+  );
   if (arc.length < 2) return 0;
   const totalLen = arc[arc.length - 1]! - arc[0]!;
   if (totalLen <= 1e-4) return 0;

@@ -12,7 +12,7 @@ import type { StructureGrid, StructureSocketMeta } from '../contract';
  * glTF anchor nodes, `extras.ashfox.hooks` and `.hooks.json` all use it; NBT stays in grid cells.
  */
 const structureFrameOffset = (grid: StructureGrid): Vec3 =>
-  Object.freeze([-grid.size[0] / 2, 0, -grid.size[2] / 2]);
+  Object.freeze([-grid.size[0] / 2, grid.originY ?? 0, -grid.size[2] / 2]);
 
 /** A socket names a grid cell; its point is the cell's floor centre in the grid frame. */
 const socketCellPoint = (socket: StructureSocketMeta): Vec3 =>
@@ -22,7 +22,7 @@ const socketCellPoint = (socket: StructureSocketMeta): Vec3 =>
 export const socketFramePoint = (grid: StructureGrid, socket: StructureSocketMeta): Vec3 => {
   const cell = socketCellPoint(socket);
   const offset = structureFrameOffset(grid);
-  return Object.freeze([cell[0] + offset[0], cell[1], cell[2] + offset[2]]);
+  return Object.freeze([cell[0] + offset[0], cell[1] + offset[1], cell[2] + offset[2]]);
 };
 
 const socketAnchor = (anchor: CompiledAnchor, socket: StructureSocketMeta): CompiledAnchor =>

@@ -89,9 +89,11 @@ export const createEvalState = (
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+  originY = 0,
 ): EvalState => {
   const root = units.get(rootPath)!;
-  const size = root.size!;
+  const rawSize = root.size!;
+  const size: IntVec3 = originY < 0 ? [rawSize[0], rawSize[1] - originY, rawSize[2]] : rawSize;
   const volume = size[0] * size[1] * size[2];
   return {
     rootPath,

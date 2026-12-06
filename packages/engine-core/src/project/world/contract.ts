@@ -65,8 +65,19 @@ export const WORLD_ATMOSPHERE_PRESETS = [
 ] as const;
 export type WorldAtmospherePreset = (typeof WORLD_ATMOSPHERE_PRESETS)[number];
 
-export const WORLD_CAVE_KINDS = ['cavern', 'mine', 'dungeon_gate'] as const;
-export type WorldCaveKind = (typeof WORLD_CAVE_KINDS)[number];
+export const WORLD_CAVE_PROFILES = [
+  'karst_cavern',
+  'timbered_mine',
+  'masonry_vault',
+  'bored_tunnel',
+] as const;
+export type WorldCaveProfile = (typeof WORLD_CAVE_PROFILES)[number];
+
+export const WORLD_CAVE_LIGHTINGS = ['torch', 'lantern', 'crystal', 'strip', 'none'] as const;
+export type WorldCaveLighting = (typeof WORLD_CAVE_LIGHTINGS)[number];
+
+export const WORLD_CHAMBER_PILLARS = ['natural', 'timber', 'masonry', 'concrete', 'none'] as const;
+export type WorldChamberPillars = (typeof WORLD_CHAMBER_PILLARS)[number];
 
 export const WORLD_BRIDGE_STYLES = ['arch', 'timber', 'girder', 'ford'] as const;
 export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
@@ -299,16 +310,46 @@ export interface WorldScatterSpec {
   readonly cluster?: WorldScatterClusterSpec;
 }
 
+interface WorldCaveCoordSpec {
+  readonly pos: readonly [number, number, number];
+  readonly hasY: boolean;
+}
+
+export interface WorldCaveChamberSpec {
+  readonly id: string;
+  readonly at: readonly [number, number, number];
+  readonly hasExplicitY: boolean;
+  readonly size: readonly [number, number, number];
+  readonly skylight: number;
+  readonly pillars: WorldChamberPillars;
+}
+
+export interface WorldCaveBranchSpec {
+  readonly id: string;
+  readonly from: readonly [number, number, number];
+  readonly fromHasY: boolean;
+  readonly exit?: readonly [number, number, number];
+  readonly exitHasY: boolean;
+  readonly path: readonly WorldCaveCoordSpec[];
+  readonly radius?: number;
+  readonly height?: number;
+}
+
 export interface WorldCaveSpec {
   readonly name: string;
+  readonly profile: WorldCaveProfile;
   readonly entrance: readonly [number, number, number];
   readonly hasExplicitY: boolean;
-  readonly path: readonly {
-    readonly pos: readonly [number, number, number];
-    readonly hasY: boolean;
-  }[];
+  readonly exit?: readonly [number, number, number];
+  readonly exitHasY: boolean;
+  readonly path: readonly WorldCaveCoordSpec[];
   readonly radius: number;
-  readonly kind: WorldCaveKind;
+  readonly height?: number;
+  readonly connectRoads: boolean;
+  readonly waterLevel?: number;
+  readonly lighting: WorldCaveLighting;
+  readonly chambers: readonly WorldCaveChamberSpec[];
+  readonly branches: readonly WorldCaveBranchSpec[];
 }
 
 export interface WorldBridgeSpec {

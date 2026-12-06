@@ -1,3 +1,4 @@
+import { evaluateScalarInt } from '../../project/structure/expr';
 import {
   MAX_STRUCTURE_OPS,
   type StructureOp,
@@ -156,19 +157,33 @@ const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
   breaches: EvalState['intentionalBreaches'],
+  originY: number,
 ): EvaluatedStructureResult['grid'] => {
-  if (stairs.length === 0 && breaches.length === 0) return baseGrid;
+  if (stairs.length === 0 && breaches.length === 0 && originY === 0) return baseGrid;
   return {
     ...baseGrid,
+    ...(originY < 0 ? { originY } : {}),
     ...(stairs.length > 0 ? { stairs } : {}),
     ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
   };
+};
+
+const scanMinOriginY = (root: StructureSourceUnit, rootPath: string): number => {
+  let minY = 0;
+  for (const op of root.ops) {
+    if (op.op === 'floor') {
+      const y = evaluateScalarInt(op.y, root.params, rootPath);
+      if (y < minY) minY = y;
+    }
+  }
+  return minY;
 };
 
 const finalizeEvalResult = (
   rootPath: string,
   root: StructureSourceUnit,
   state: EvalState,
+  originY: number,
 ): EvaluatedStructureResult => {
   solveBlockConnections(state.voxels, state.states, state.stateToIdx, state.size);
   const rooms = resolveRoomEnclosure([...state.rooms.values()], state.voxels, state.size);
@@ -214,7 +229,7 @@ const finalizeEvalResult = (
     placements,
     combinedInteriors.length > 0 ? combinedInteriors : undefined,
   );
-  const grid = attachGridExtras(baseGrid, stairs, state.intentionalBreaches);
+  const grid = attachGridExtras(baseGrid, stairs, state.intentionalBreaches, originY);
   return {
     grid,
     prefabUses: state.prefabUses,
@@ -233,16 +248,19 @@ export const evaluateStructure = (
   const designUsedImports = new Map<string, Set<string>>();
   const resolvedUnits = resolveStructureUnitDesigns(units, relative, designUsedImports);
   const root = resolvedUnits.get(rootPath)!;
-  const state = createEvalState(rootPath, resolvedUnits, relative, evaluatedGridCache);
+  const originY = scanMinOriginY(root, rootPath);
+  const state = createEvalState(rootPath, resolvedUnits, relative, evaluatedGridCache, originY);
   for (const [owner, aliases] of designUsedImports) {
     const target = state.usedImports.get(owner);
     if (target) for (const a of aliases) target.add(a);
   }
-  const rootCtx = createOpContext(state, rootPath, IDENTITY_FRAME, 0, dispatchOp, (childPath) =>
+  const rootFrame =
+    originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
+  const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp, (childPath) =>
     evaluateStructure(childPath, units, state.relative, state.evaluatedGridCache),
   );
   for (const op of root.ops) dispatchOp(rootCtx, op);
-  const result = finalizeEvalResult(rootPath, root, state);
+  const result = finalizeEvalResult(rootPath, root, state, originY);
   if (evaluatedGridCache) evaluatedGridCache.set(rootPath, deepFreeze(result));
   return result;
 };

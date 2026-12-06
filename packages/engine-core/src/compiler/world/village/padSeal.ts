@@ -1,7 +1,13 @@
 import { findBridgeDeckAt } from '../bridgeDeck';
-import type { WorldCompiledBridge, WorldCompiledRoad, WorldCompiledSettlement } from '../contract';
+import type {
+  WorldCompiledBridge,
+  WorldCompiledCave,
+  WorldCompiledRoad,
+  WorldCompiledSettlement,
+} from '../contract';
 import { isPointInPlacement, placementCorners } from '../footprint';
 import { gridWorldCoord } from '../noise';
+import { sampleRoadTunnelFloorAt } from '../tunnelRoute';
 import {
   clampAboveNeighborWater,
   isWetCell,
@@ -20,7 +26,7 @@ type LaneStepSealEnv = Pick<
   | 'size'
   | 'cellSize'
   | 'seaLevel'
->;
+> & { readonly caves?: readonly WorldCompiledCave[] };
 
 const isCellLocked = (env: LaneStepSealEnv, idx: number, buildingsMask?: Uint8Array): boolean =>
   isWetCell(env, idx) || Boolean(buildingsMask?.[idx]);
@@ -255,7 +261,9 @@ const collectDryRoadSpans = (
       Math.min(env.gridSize - 1, Math.round((p[2] + env.size * 0.5) / env.cellSize)),
     );
     const wetOrDeck =
-      isWetCell(env, gz * env.gridSize + gx) || Boolean(findBridgeDeckAt(bridges, p[0], p[2]));
+      isWetCell(env, gz * env.gridSize + gx) ||
+      Boolean(findBridgeDeckAt(bridges, p[0], p[2])) ||
+      Boolean(env.caves?.length && sampleRoadTunnelFloorAt(env.caves, p[0], p[2]) !== null);
     if (wetOrDeck) {
       if (cur.length >= 2) spans.push(cur);
       cur = [];

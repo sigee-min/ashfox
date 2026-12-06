@@ -22,6 +22,7 @@ uniform vec2 uResolution;
 uniform float uWaterY;
 uniform float uIsUnderwater;
 uniform float uHasDepth;
+uniform float uCameraSubterraneanFactor;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
@@ -38,6 +39,7 @@ varying float vViewZ;
 varying float vWaveCrest;
 varying float vMarine;
 varying vec4 vReflCoord;
+varying float vSkyAccess;
 
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -214,25 +216,27 @@ void main() {
   float sssWeight = clamp(vWaveCrest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
   body += vec3(0.08, 0.62, 0.66) * uSunColor * hgForward * sssWeight * (0.35 + 0.65 * clarity);
 
+  float skyAccess = clamp(vSkyAccess, 0.03, 1.0);
+  float reflAccess = smoothstep(0.18, 0.35, skyAccess) * step(0.25, skyAccess);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
   vec3 envRefl = sampleEnvReflection(R, L);
-  float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(vWorldPos.y - uWaterY))) * (1.0 - fallMask);
+  float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(vWorldPos.y - uWaterY))) * (1.0 - fallMask) * reflAccess;
   float planarW = 0.0;
-  vec3 refl = envRefl;
+  vec3 refl = envRefl * reflAccess;
   if (uHasPlanarRefl > 0.5 && vReflCoord.w > 0.001 && planarValid > 0.005) {
     vec2 pUv = vReflCoord.xy / vReflCoord.w + N.xz * ASHFOX_PLANAR_REFL_DISTORT;
     vec2 inBounds = step(vec2(0.01), pUv) * step(pUv, vec2(0.99));
     float edgeFade = smoothstep(0.0, 0.08, pUv.x) * smoothstep(1.0, 0.92, pUv.x) * smoothstep(0.0, 0.08, pUv.y) * smoothstep(1.0, 0.92, pUv.y);
     vec3 pSample = texture2D(uPlanarReflMap, clamp(pUv, 0.002, 0.998)).rgb;
     planarW = edgeFade * inBounds.x * inBounds.y * planarValid * 0.88;
-    refl = mix(envRefl, pSample, planarW);
+    refl = mix(envRefl, pSample, planarW) * reflAccess;
   }
 
   float fresnel = clamp(ASHFOX_FRESNEL_F0 + (1.0 - ASHFOX_FRESNEL_F0) * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.02, 0.94);
   float grazingBias = clamp(dot(N, V) * 1.15, 0.25, 1.0);
   float surfaceAlpha = clamp(1.0 - exp(-optDepth * (0.98 - clarity * 0.56)) * grazingBias + fresnel * 0.34, 0.38, 0.97);
-  vec3 col = mix(body, refl, fresnel * 0.72);
+  vec3 col = mix(body, refl, fresnel * 0.72 * reflAccess);
 
   vec3 H = normalize(L + V);
   float glossBroad = mix(36.0, 14.0, 1.0 - distNormFade);
@@ -291,6 +295,9 @@ void main() {
     vec3 scatterCol = mix(midSteel, farHaze, farMix);
     float mieDot = max(dot(-V, L), 0.0);
     scatterCol += uSunColor * (pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38) * ASHFOX_AERIAL_MIE_GAIN * farMix;
+    vec3 subShadow = vec3(0.0024, 0.0034, 0.0056);
+    float subMix = clamp(max(1.0 - skyAccess, uCameraSubterraneanFactor * 0.85), 0.0, 1.0);
+    scatterCol = mix(scatterCol, subShadow, subMix);
     float expFog = 1.0 - exp(-pow(dist * max(uFogDensity, 0.0), 2.0));
     col = mix(col, scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
   }

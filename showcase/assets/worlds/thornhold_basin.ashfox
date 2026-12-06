@@ -148,6 +148,25 @@ world thornhold_basin {
     place dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
   }
 
+  cave ridge_vault_tunnel {
+    profile = masonry_vault;
+    entrance = (56, -24);
+    exit = (132, -24);
+    path = [(82, -26), (108, -22)];
+    radius = 4.2;
+    lighting = lantern;
+    chamber guard_rotunda {
+      at = (94, -24);
+      size = (7, 7, 7);
+      pillars = masonry;
+    }
+    branch watch_gallery {
+      from = (94, -24);
+      path = [(96, -40)];
+      radius = 3.2;
+    }
+  }
+
   scatter rim_pines {
     asset = pine_tree;
     biome = [temperate_forest, alpine_rock, tundra];

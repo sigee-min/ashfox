@@ -1,15 +1,26 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
+import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import type { OverhangColliderBox } from './worldOverhangs';
 import { classifyPropAsset } from './worldPropShapes';
+import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
 
 type ColliderPropInstance = Pick<
   WorldScatterInstance,
   'asset' | 'position' | 'rotationY' | 'scale'
 >;
 
-type WorldBoxColliderKind = 'structure' | 'overhang' | 'boulder' | 'bridge' | 'trunk';
+type WorldBoxColliderKind =
+  | 'structure'
+  | 'overhang'
+  | 'boulder'
+  | 'bridge'
+  | 'trunk'
+  | 'cave_floor'
+  | 'cave_wall'
+  | 'cave_ceiling'
+  | 'portal_arch';
 
 export interface WorldBoxCollider {
   readonly min: readonly [number, number, number];
@@ -190,6 +201,135 @@ const collectPropTrunkBoxes = (
   }
 };
 
+const CARDINAL_DIRS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+const appendCaveBoundaryWalls = (
+  product: WorldProduct,
+  gx: number,
+  gz: number,
+  floorY: number,
+  ceilingY: number,
+  wallSeen: Set<string>,
+  out: WorldBoxCollider[],
+): void => {
+  const hf = product.heightfield;
+  for (const [dx, dz] of CARDINAL_DIRS) {
+    const [nx, nz] = [gx + dx, gz + dz];
+    const [nwx, nwz] = [nx + 0.5, nz + 0.5];
+    const nSurfY = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, nwx, nwz);
+    if (nSurfY <= floorY + 0.5) continue;
+    const nCuts = collectMergedCaveAndBasementIntervals(product, nwx, nwz, 1);
+    if (nCuts.some((c) => c[0] < ceilingY - 0.4 && c[1] > floorY + 0.4)) continue;
+    const fMinY = snapFloor(floorY);
+    const cMaxY = snapCeil(Math.min(ceilingY, nSurfY));
+    if (cMaxY <= fMinY) continue;
+    const key = `${nx},${nz},${fMinY},${cMaxY}`;
+    if (wallSeen.has(key)) continue;
+    wallSeen.add(key);
+    out.push({ kind: 'cave_wall', min: [nx, fMinY, nz], max: [nx + 1, cMaxY, nz + 1] });
+  }
+};
+
+const appendCaveCellColliders = (
+  product: WorldProduct,
+  gx: number,
+  gz: number,
+  wallSeen: Set<string>,
+  out: WorldBoxCollider[],
+): void => {
+  const [wx, wz] = [gx + 0.5, gz + 0.5];
+  const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, 1);
+  if (cuts.length === 0) return;
+  const hf = product.heightfield;
+  const surfY = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz);
+  for (const [floorY, ceilingY] of cuts) {
+    if (ceilingY - floorY < 1.5 || floorY >= surfY - 0.5) continue;
+    const fTop = snapFloor(floorY);
+    out.push({
+      kind: 'cave_floor',
+      min: [gx, snapFloor(floorY - 0.5), gz],
+      max: [gx + 1, fTop, gz + 1],
+    });
+    if (ceilingY < surfY - 0.5) {
+      out.push({
+        kind: 'cave_ceiling',
+        min: [gx, snapCeil(ceilingY), gz],
+        max: [gx + 1, snapCeil(ceilingY + 1.0), gz + 1],
+      });
+    }
+    appendCaveBoundaryWalls(product, gx, gz, floorY, ceilingY, wallSeen, out);
+  }
+};
+
+const computeCaveChunkBounds = (
+  product: WorldProduct,
+  x0: number,
+  z0: number,
+  spanM: number,
+): readonly [number, number, number, number] | null => {
+  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const cave of product.caves) {
+    for (const s of cave.segments) {
+      minX = Math.min(minX, s.center[0] - s.radius - 2);
+      maxX = Math.max(maxX, s.center[0] + s.radius + 2);
+      minZ = Math.min(minZ, s.center[2] - s.radius - 2);
+      maxZ = Math.max(maxZ, s.center[2] + s.radius + 2);
+    }
+    for (const ch of cave.chambers) {
+      minX = Math.min(minX, ch.center[0] - ch.rx - 2);
+      maxX = Math.max(maxX, ch.center[0] + ch.rx + 2);
+      minZ = Math.min(minZ, ch.center[2] - ch.rz - 2);
+      maxZ = Math.max(maxZ, ch.center[2] + ch.rz + 2);
+    }
+  }
+  const gx0 = Math.max(Math.floor(x0), Math.floor(minX));
+  const gx1 = Math.min(Math.floor(x0 + spanM) - 1, Math.ceil(maxX));
+  const gz0 = Math.max(Math.floor(z0), Math.floor(minZ));
+  const gz1 = Math.min(Math.floor(z0 + spanM) - 1, Math.ceil(maxZ));
+  return gx0 <= gx1 && gz0 <= gz1 ? [gx0, gx1, gz0, gz1] : null;
+};
+
+const collectCaveColliderBoxes = (
+  product: WorldProduct,
+  x0: number,
+  z0: number,
+  spanM: number,
+  out: WorldBoxCollider[],
+): void => {
+  if (product.caves.length === 0) return;
+  for (const cave of product.caves) {
+    for (const p of cave.portals) {
+      const [px, py, pz] = p.position;
+      if (px < x0 - 4 || px > x0 + spanM + 4 || pz < z0 - 4 || pz > z0 + spanM + 4) continue;
+      out.push({
+        kind: 'portal_arch',
+        min: [
+          snapFloor(px - p.radius - 0.8),
+          snapFloor(py + p.height - 0.2),
+          snapFloor(pz - p.radius - 0.8),
+        ],
+        max: [
+          snapCeil(px + p.radius + 0.8),
+          snapCeil(py + p.height + 1.0),
+          snapCeil(pz + p.radius + 0.8),
+        ],
+      });
+    }
+  }
+  const bounds = computeCaveChunkBounds(product, x0, z0, spanM);
+  if (!bounds) return;
+  const [gx0, gx1, gz0, gz1] = bounds;
+  const wallSeen = new Set<string>();
+  for (let gz = gz0; gz <= gz1; gz += 1) {
+    for (let gx = gx0; gx <= gx1; gx += 1) appendCaveCellColliders(product, gx, gz, wallSeen, out);
+  }
+};
+
 /** Collects and 3D-greedy-merges chunk physics box colliders within bounded budgets. */
 export const buildChunkBoxColliders = (
   product: WorldProduct,
@@ -206,6 +346,7 @@ export const buildChunkBoxColliders = (
   }));
   collectStructureBoxes(product, originX, originZ, spanM, raw);
   collectBridgeBoxes(product, originX, originZ, spanM, raw);
+  collectCaveColliderBoxes(product, originX, originZ, spanM, raw);
   collectPropTrunkBoxes(props, raw);
   const merged = greedyMergeBoxColliders(raw);
   return merged.length > MAX_CHUNK_BOX_COLLIDERS

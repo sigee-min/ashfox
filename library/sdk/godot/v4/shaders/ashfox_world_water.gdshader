@@ -25,12 +25,48 @@ uniform vec3 sky_color : source_color = vec3(0.36, 0.58, 0.83);
 uniform vec3 horizon_color : source_color = vec3(0.78, 0.87, 0.96);
 uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform float fog_density = 0.0012;
+uniform float camera_subterranean_factor = 0.0;
+uniform float sub_opening_count = 0.0;
+uniform vec4 sub_openings[32];
+uniform float sub_zone_count = 0.0;
+uniform vec4 sub_zones_xz[16];
+uniform vec4 sub_zones_y[16];
 
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
 varying vec4 v_refl_clip;
 varying float v_wave_crest;
 varying float v_marine;
+
+float ashfox_water_sky_access(vec3 wp) {
+	if (sub_opening_count < 0.5 || sub_zone_count < 0.5) {
+		return 1.0;
+	}
+	bool inside = false;
+	for (int zi = 0; zi < 16; zi++) {
+		if (float(zi) >= sub_zone_count) {
+			break;
+		}
+		vec4 xz = sub_zones_xz[zi];
+		vec4 yy = sub_zones_y[zi];
+		if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) {
+			inside = true;
+			break;
+		}
+	}
+	if (!inside) {
+		return 1.0;
+	}
+	float min_d = 1e6;
+	for (int oi = 0; oi < 32; oi++) {
+		if (float(oi) >= sub_opening_count) {
+			break;
+		}
+		vec4 op = sub_openings[oi];
+		min_d = min(min_d, max(length(wp - op.xyz) - op.w, 0.0));
+	}
+	return clamp(exp(-min_d / 11.0), 0.03, 1.0);
+}
 
 vec3 add_gerstner_wave(vec2 xz, vec2 dir, float k, float c, float steep, float amp, float t, inout vec3 dx, inout vec3 dz) {
 	float phase = k * (dot(dir, xz) - c * t);
@@ -261,16 +297,20 @@ void fragment() {
 	vec3 refl_dir = normalize(reflect(-view_dir, n_world));
 	vec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
 	vec3 refl_col = sky_refl_col;
-	float planar_valid = (1.0 - smoothstep(ASHFOX_WATER_PLANAR_VALID_MIN_M, ASHFOX_WATER_PLANAR_VALID_MAX_M, abs(v_world_pos.y - water_plane_y))) * (1.0 - fall_mask);
+	float v_sky_access = ashfox_water_sky_access(v_world_pos);
+	float refl_access = smoothstep(0.18, 0.35, v_sky_access) * step(0.25, v_sky_access);
+	float planar_valid = (1.0 - smoothstep(ASHFOX_WATER_PLANAR_VALID_MIN_M, ASHFOX_WATER_PLANAR_VALID_MAX_M, abs(v_world_pos.y - water_plane_y))) * (1.0 - fall_mask) * refl_access;
 	if (has_planar_refl > 0.5 && v_refl_clip.w > 0.001 && underwater_factor < 0.5 && planar_valid > 0.005) {
 		vec2 proj_uv = (v_refl_clip.xy / v_refl_clip.w) * 0.5 + 0.5;
 		vec2 refl_uv = clamp(proj_uv + vec2(n_world.x, n_world.z) * ASHFOX_WATER_PLANAR_REFL_DISTORT * refr_gain * dist_norm_fade, vec2(0.002), vec2(0.998));
 		vec3 planar_col = texture(reflection_tex, refl_uv).rgb;
-		refl_col = mix(sky_refl_col, planar_col, clamp(planar_valid, 0.0, 1.0));
+		refl_col = mix(sky_refl_col, planar_col, clamp(planar_valid, 0.0, 1.0)) * refl_access;
+	} else {
+		refl_col *= refl_access;
 	}
 
 	float body_alpha = clamp(mix(0.08, 0.95, 1.0 - absorption.r) + (ASHFOX_WATER_DEFAULT_CLARITY - clamp(clarity, 0.0, 1.0)) * 0.28, 0.06, 0.96);
-	float refl_weight = clamp(fresnel * 0.96, 0.02, 0.96);
+	float refl_weight = clamp(fresnel * 0.96 * refl_access, 0.0, 0.96);
 	float surface_alpha = clamp(body_alpha + refl_weight * (1.0 - body_alpha), 0.06, 0.98);
 	vec3 col = (refl_col * refl_weight + body * body_alpha * (1.0 - refl_weight)) / max(surface_alpha, 0.001);
 
@@ -347,6 +387,9 @@ void fragment() {
 		float mie_dot = max(dot(aerial_dir, l_dir), 0.0);
 		float mie_phase = pow(mie_dot, 4.0) * 0.42 + pow(mie_dot, 24.0) * 0.38;
 		scatter_col += sun_color * mie_phase * ASHFOX_AERIAL_MIE_GAIN * far_mix;
+		vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
+		float sub_mix = clamp(max(1.0 - v_sky_access, camera_subterranean_factor * 0.85), 0.0, 1.0);
+		scatter_col = mix(scatter_col, sub_shadow, sub_mix);
 		float exp_fog = 1.0 - exp(-pow(dist * max(fog_density, 0.0), 2.0));
 		float total_aerial = clamp(max(rayleigh_t, exp_fog), 0.0, 0.96);
 		final_col = mix(final_col, scatter_col, total_aerial);

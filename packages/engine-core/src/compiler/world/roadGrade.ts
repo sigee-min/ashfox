@@ -41,6 +41,7 @@ export interface RoadStampContext {
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly buildings?: Uint8Array;
+  readonly tunnelSkip?: (wx: number, wz: number) => boolean;
   readonly bridges: readonly BridgeDeckFootprint[];
   readonly gridSize: number;
   readonly size: number;
@@ -196,7 +197,9 @@ const stampBandCell = (
   segIdx: number,
   ctx: RoadStampContext,
 ): void => {
-  if (!ctx.gradeTerrain || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) return;
+  if (!ctx.gradeTerrain || ctx.tunnelSkip?.(wx, wz) || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) {
+    return;
+  }
   const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex);
   if (!sample) return;
   const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));

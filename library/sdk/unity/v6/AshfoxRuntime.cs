@@ -213,10 +213,13 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = "golden_hour"; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }
     [Serializable] public sealed class AshfoxWorldNightLight { public string id = ""; public string sourceKind = ""; public float[] position = Array.Empty<float>(); public string color = ""; public float radius = 10f; public float intensity = 1f; }
-    [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); }
+    [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldHeightBinFormat { public string layout = "column_top_u16"; public int samplesPerAxis; public float spacing = 1f; public float decodeMin; public float decodeMax; }
-    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
+    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
+    [Serializable] public sealed class AshfoxWorldCaveOpening { public string kind = ""; public float[] position = Array.Empty<float>(); public float radius; }
+    [Serializable] public sealed class AshfoxWorldCaveChamber { public string id = ""; public float[] at = Array.Empty<float>(); public float[] size = Array.Empty<float>(); }
+    [Serializable] public sealed class AshfoxWorldCave { public string name = ""; public string profile = ""; public string lighting = ""; public bool connectRoads; public float[] entrance = Array.Empty<float>(); public float[] exit = Array.Empty<float>(); public float radius; public AshfoxWorldCaveChamber[] chambers = Array.Empty<AshfoxWorldCaveChamber>(); public AshfoxWorldCaveOpening[] openings = Array.Empty<AshfoxWorldCaveOpening>(); }
     [Serializable] public sealed class AshfoxWorldNavNode { public string id = ""; public string kind = ""; public float[] position = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxWorldNavEdge { public string from = ""; public string to = ""; public float cost; public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldNavGraph { public AshfoxWorldNavNode[] nodes = Array.Empty<AshfoxWorldNavNode>(); public AshfoxWorldNavEdge[] edges = Array.Empty<AshfoxWorldNavEdge>(); }
@@ -232,13 +235,17 @@ namespace Ashfox.Runtime
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
         public float heightMin; public float heightMax; public string horizonFile = "world_horizon.glb"; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();
+        public AshfoxWorldCave[] caves = Array.Empty<AshfoxWorldCave>();
         public AshfoxWorldZone[] zones = Array.Empty<AshfoxWorldZone>(); public AshfoxWorldChunkMeta[] chunks = Array.Empty<AshfoxWorldChunkMeta>();
     }
+    public struct AshfoxSubSpanRecord { public ushort cellIdx; public bool walkable; public bool portal; public bool road; public float skyAccess; public float floorY; public float ceilingY; }
+    public struct AshfoxVerticalSpan { public float floorY; public float ceilingY; public bool subterranean; public float skyAccess; }
+    public sealed class AshfoxSubChunkData { public int subRes; public readonly Dictionary<int, List<AshfoxSubSpanRecord>> byCell = new Dictionary<int, List<AshfoxSubSpanRecord>>(); }
     public sealed class AshfoxWorldPathResult { public bool found; public float totalCost; public readonly List<string> nodeIds = new List<string>(); public readonly List<Vector3> waypoints = new List<Vector3>(); }
     public sealed class AshfoxWorldEncounterRoll { public string model = ""; public int count; public Vector3 position; }
     public sealed class AshfoxWorldHandle : IDisposable
     {
-        private readonly Dictionary<(int, int), (GameObject go, byte[] nav, byte[] height, TerrainData td)> _chunks = new Dictionary<(int, int), (GameObject, byte[], byte[], TerrainData)>();
+        private readonly Dictionary<(int, int), (GameObject go, byte[] nav, byte[] height, TerrainData td, AshfoxSubChunkData sub)> _chunks = new Dictionary<(int, int), (GameObject, byte[], byte[], TerrainData, AshfoxSubChunkData)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
         private float _floraTime;
         private readonly MaterialPropertyBlock _floraPropBlock = new MaterialPropertyBlock();
@@ -319,13 +326,75 @@ namespace Ashfox.Runtime
             hfGo.AddComponent<TerrainCollider>().terrainData = td;
             return td;
         }
-        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null)
+        private static AshfoxSubChunkData DecodeSubSpans(byte[] subBin)
+        {
+            if (subBin == null || subBin.Length < 12) return null;
+            if (subBin[0] != 65 || subBin[1] != 83 || subBin[2] != 85 || subBin[3] != 66) return null;
+            ushort version = BitConverter.ToUInt16(subBin, 4);
+            ushort subRes = BitConverter.ToUInt16(subBin, 6);
+            uint spanCount = BitConverter.ToUInt32(subBin, 8);
+            if (version != 1 || subRes == 0 || subBin.Length < 12 + (int)spanCount * 12) return null;
+            var data = new AshfoxSubChunkData { subRes = subRes };
+            for (int i = 0; i < (int)spanCount; i++)
+            {
+                int o = 12 + i * 12;
+                ushort cellIdx = BitConverter.ToUInt16(subBin, o);
+                byte flags = subBin[o + 2];
+                float skyAccess = subBin[o + 3] / 255f;
+                float floorY = BitConverter.ToSingle(subBin, o + 4);
+                float ceilingY = BitConverter.ToSingle(subBin, o + 8);
+                if (!data.byCell.TryGetValue(cellIdx, out var list)) { list = new List<AshfoxSubSpanRecord>(); data.byCell[cellIdx] = list; }
+                list.Add(new AshfoxSubSpanRecord { cellIdx = cellIdx, walkable = (flags & 1) != 0, portal = (flags & 2) != 0, road = (flags & 4) != 0, skyAccess = skyAccess, floorY = floorY, ceilingY = ceilingY });
+            }
+            return data;
+        }
+        private void PushSubShaderGlobals()
+        {
+            var openings = new Vector4[32]; var zonesXZ = new Vector4[16]; var zonesY = new Vector4[16];
+            int oc = 0, zc = 0;
+            if (Manifest.caves != null) foreach (var cave in Manifest.caves)
+            {
+                if (cave.openings != null) foreach (var op in cave.openings)
+                {
+                    if (oc < 32 && op?.position != null && op.position.Length >= 3)
+                        openings[oc++] = new Vector4(AshfoxGltfSpace.ToUnityX(op.position[0]), op.position[1], op.position[2], op.radius);
+                }
+                if (zc < 16 && cave.entrance != null && cave.entrance.Length >= 3)
+                {
+                    float ex0 = AshfoxGltfSpace.ToUnityX(cave.entrance[0]), ez0 = cave.entrance[2], ey0 = cave.entrance[1];
+                    float ex1 = (cave.exit != null && cave.exit.Length >= 3) ? AshfoxGltfSpace.ToUnityX(cave.exit[0]) : ex0;
+                    float ez1 = (cave.exit != null && cave.exit.Length >= 3) ? cave.exit[2] : ez0;
+                    float ey1 = (cave.exit != null && cave.exit.Length >= 3) ? cave.exit[1] : ey0;
+                    float pad = Mathf.Max(cave.radius + 14f, 18f);
+                    float minX = Mathf.Min(ex0, ex1) - pad, maxX = Mathf.Max(ex0, ex1) + pad;
+                    float minZ = Mathf.Min(ez0, ez1) - pad, maxZ = Mathf.Max(ez0, ez1) + pad;
+                    float minY = Mathf.Min(ey0, ey1) - pad, maxY = Mathf.Max(ey0, ey1) + pad * 0.6f;
+                    if (cave.chambers != null) foreach (var ch in cave.chambers) if (ch?.at != null && ch.at.Length >= 3)
+                    {
+                        float cx = AshfoxGltfSpace.ToUnityX(ch.at[0]), cy = ch.at[1], cz = ch.at[2];
+                        float rx = (ch.size != null && ch.size.Length >= 3) ? ch.size[0] + 4f : pad;
+                        float hh = (ch.size != null && ch.size.Length >= 3) ? ch.size[1] + 4f : pad;
+                        float rz = (ch.size != null && ch.size.Length >= 3) ? ch.size[2] + 4f : pad;
+                        minX = Mathf.Min(minX, cx - rx); maxX = Mathf.Max(maxX, cx + rx);
+                        minZ = Mathf.Min(minZ, cz - rz); maxZ = Mathf.Max(maxZ, cz + rz);
+                        minY = Mathf.Min(minY, cy - 4f); maxY = Mathf.Max(maxY, cy + hh);
+                    }
+                    zonesXZ[zc] = new Vector4(minX, minZ, maxX, maxZ);
+                    zonesY[zc] = new Vector4(minY, maxY, 0f, 0f);
+                    zc++;
+                }
+            }
+            Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc); Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
+            Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc); Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ); Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
+        }
+        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null)
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             UnloadChunk(cx, cz);
             TerrainData td = null;
             if (chunkGo != null) { chunkGo.transform.SetParent(Root.transform, false); if (_waterMaterial != null) ApplyWaterMaterial(chunkGo, _waterMaterial); BindFloraRenderers(chunkGo); td = AttachChunkColliders(cx, cz, chunkGo, heightBin); }
-            _chunks[(cx, cz)] = (chunkGo, navBin, heightBin, td);
+            _chunks[(cx, cz)] = (chunkGo, navBin, heightBin, td, DecodeSubSpans(subBin));
+            PushSubShaderGlobals();
         }
         private static bool IsWaterRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_water", StringComparison.Ordinal) || (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_water", StringComparison.Ordinal)));
         private static void ApplyWaterMaterial(GameObject scope, Material mat)
@@ -644,9 +713,80 @@ namespace Ashfox.Runtime
             if (_reflCam != null) { UnityEngine.Object.Destroy(_reflCam.gameObject); _reflCam = null; }
         }
         public AshfoxWorldNightLight[] GetActiveNightLights() => ActiveTimeStage == "night" ? (Manifest.worldState?.nightLights ?? Array.Empty<AshfoxWorldNightLight>()) : Array.Empty<AshfoxWorldNightLight>();
-        public bool? IsWalkableAt(float wx, float wz)
+        public AshfoxWorldNightLight[] GetActiveSubterraneanLights() => Manifest.worldState?.subterraneanLights ?? Array.Empty<AshfoxWorldNightLight>();
+        private float? SampleSurfaceHeightGltf(float gx, float gz)
         {
-            wx = AshfoxGltfSpace.ToGltfX(wx);
+            float half = Manifest.size * 0.5f; int cx = Mathf.FloorToInt((gx + half) / Manifest.chunkSize); int cz = Mathf.FloorToInt((gz + half) / Manifest.chunkSize);
+            if (!_chunks.TryGetValue((cx, cz), out var entry) || entry.height == null) return null;
+            var fmt = Manifest.heightBin; int n = fmt != null ? fmt.samplesPerAxis : 0;
+            if (n <= 0 || fmt.spacing <= 0f || entry.height.Length < n * n * 2) return null;
+            float ox = -half + cx * Manifest.chunkSize; float oz = -half + cz * Manifest.chunkSize;
+            float fx = Mathf.Clamp((gx - ox) / fmt.spacing - 0.5f, 0f, n - 1);
+            float fz = Mathf.Clamp((gz - oz) / fmt.spacing - 0.5f, 0f, n - 1);
+            return fmt.decodeMin + SampleHeight01(entry.height, n, fx, fz) * (fmt.decodeMax - fmt.decodeMin);
+        }
+        private AshfoxSubSpanRecord? PickSubSpanGltf(float gx, float gz, float refY, bool requireWalkable)
+        {
+            float half = Manifest.size * 0.5f; int cx = Mathf.FloorToInt((gx + half) / Manifest.chunkSize); int cz = Mathf.FloorToInt((gz + half) / Manifest.chunkSize);
+            if (!_chunks.TryGetValue((cx, cz), out var entry) || entry.sub == null || entry.sub.subRes <= 0) return null;
+            float ox = -half + cx * Manifest.chunkSize; float oz = -half + cz * Manifest.chunkSize;
+            int lx = Mathf.Clamp(Mathf.FloorToInt(((gx - ox) / Manifest.chunkSize) * entry.sub.subRes), 0, entry.sub.subRes - 1);
+            int lz = Mathf.Clamp(Mathf.FloorToInt(((gz - oz) / Manifest.chunkSize) * entry.sub.subRes), 0, entry.sub.subRes - 1);
+            if (!entry.sub.byCell.TryGetValue(lz * entry.sub.subRes + lx, out var list)) return null;
+            AshfoxSubSpanRecord? best = null; float bestScore = float.MaxValue;
+            foreach (var r in list)
+            {
+                if (r.ceilingY - r.floorY < 1.5f || (requireWalkable && !r.walkable)) continue;
+                bool inside = refY >= r.floorY - 0.8f && refY <= r.ceilingY + 0.35f;
+                float score = (inside ? 0f : 1000f) + Mathf.Abs(r.floorY - refY);
+                if (score < bestScore) { bestScore = score; best = r; }
+            }
+            return best;
+        }
+        public AshfoxVerticalSpan? SampleVerticalSpanAt(float wx, float wz, float refY)
+        {
+            float gx = AshfoxGltfSpace.ToGltfX(wx);
+            float? surf = SampleSurfaceHeightGltf(gx, wz);
+            var sub = PickSubSpanGltf(gx, wz, refY, false);
+            if (sub.HasValue)
+            {
+                var r = sub.Value;
+                bool insideSub = refY >= r.floorY - 0.8f && refY <= r.ceilingY - 0.3f;
+                bool closerSub = !surf.HasValue || Mathf.Abs(r.floorY - refY) <= Mathf.Abs(surf.Value - refY);
+                if (insideSub || closerSub) return new AshfoxVerticalSpan { floorY = r.floorY, ceilingY = r.ceilingY, subterranean = true, skyAccess = r.skyAccess };
+            }
+            if (!surf.HasValue) return null;
+            return new AshfoxVerticalSpan { floorY = surf.Value, ceilingY = float.PositiveInfinity, subterranean = false, skyAccess = 1f };
+        }
+        public float? HeightAt(float wx, float wz, float? refY = null)
+        {
+            float gx = AshfoxGltfSpace.ToGltfX(wx);
+            if (!refY.HasValue) return SampleSurfaceHeightGltf(gx, wz);
+            var sub = PickSubSpanGltf(gx, wz, refY.Value, true);
+            float? surf = SampleSurfaceHeightGltf(gx, wz);
+            if (sub.HasValue && (!surf.HasValue || (refY.Value >= sub.Value.floorY - 0.8f && refY.Value <= sub.Value.ceilingY - 0.3f) || Mathf.Abs(sub.Value.floorY - refY.Value) <= Mathf.Abs(surf.Value - refY.Value)))
+                return sub.Value.floorY;
+            return surf;
+        }
+        public void UpdateSubterraneanAtmosphere(Vector3 cameraWorldPos)
+        {
+            var span = SampleVerticalSpanAt(cameraWorldPos.x, cameraWorldPos.z, cameraWorldPos.y);
+            float factor = (span.HasValue && span.Value.subterranean && cameraWorldPos.y <= span.Value.ceilingY + 0.5f) ? Mathf.Clamp01(1f - span.Value.skyAccess) : 0f;
+            Shader.SetGlobalFloat("_AshfoxCameraSubterranean", factor);
+        }
+        public bool? IsWalkableAt(float wx, float wz, float? refY = null)
+        {
+            float gxGltf = AshfoxGltfSpace.ToGltfX(wx);
+            if (refY.HasValue)
+            {
+                var span = SampleVerticalSpanAt(wx, wz, refY.Value);
+                if (span.HasValue && span.Value.subterranean)
+                {
+                    var sub = PickSubSpanGltf(gxGltf, wz, refY.Value, false);
+                    return sub.HasValue && sub.Value.walkable && (sub.Value.ceilingY - sub.Value.floorY >= 1.5f);
+                }
+            }
+            wx = gxGltf;
             float half = Manifest.size * 0.5f; int cx = Mathf.FloorToInt((wx + half) / Manifest.chunkSize); int cz = Mathf.FloorToInt((wz + half) / Manifest.chunkSize);
             if (!_chunks.TryGetValue((cx, cz), out var entry) || entry.nav == null) return null;
             int navRes = 0; foreach (var cm in Manifest.chunks) if (cm.cx == cx && cm.cz == cz) { navRes = cm.navRes; break; }
@@ -656,14 +796,19 @@ namespace Ashfox.Runtime
             int gz = Mathf.Clamp(Mathf.FloorToInt(((wz - oz) / Manifest.chunkSize) * navRes), 0, navRes - 1);
             int bit = gz * navRes + gx; return ((entry.nav[bit >> 3] >> (bit & 7)) & 1) == 1;
         }
-        public AshfoxWorldPathResult FindPath(Vector2 fromXz, Vector2 toXz)
+        public AshfoxWorldPathResult FindPath(Vector2 fromXz, Vector2 toXz) => FindPathCore(new Vector3(fromXz.x, 0f, fromXz.y), new Vector3(toXz.x, 0f, toXz.y), false);
+        public AshfoxWorldPathResult FindPath(Vector3 fromPos, Vector3 toPos) => FindPathCore(fromPos, toPos, true);
+        private AshfoxWorldPathResult FindPathCore(Vector3 fromPos, Vector3 toPos, bool use3D)
         {
             var res = new AshfoxWorldPathResult(); var nodes = Manifest.navGraph?.nodes; var edges = Manifest.navGraph?.edges;
             if (nodes == null || nodes.Length == 0) return res;
             AshfoxWorldNavNode start = nodes[0], goal = nodes[0]; float sd = float.MaxValue, gd = float.MaxValue;
             foreach (var n in nodes) {
-                float d0 = Vector2.Distance(new Vector2(AshfoxGltfSpace.ToUnityX(n.position[0]), n.position[2]), fromXz); if (d0 < sd) { sd = d0; start = n; }
-                float d1 = Vector2.Distance(new Vector2(AshfoxGltfSpace.ToUnityX(n.position[0]), n.position[2]), toXz); if (d1 < gd) { gd = d1; goal = n; }
+                var up = AshfoxGltfSpace.ToUnity(n.position);
+                float d0 = use3D ? Vector3.Distance(new Vector3(up.x, up.y * 2.5f, up.z), new Vector3(fromPos.x, fromPos.y * 2.5f, fromPos.z)) : Vector2.Distance(new Vector2(up.x, up.z), new Vector2(fromPos.x, fromPos.z));
+                float d1 = use3D ? Vector3.Distance(new Vector3(up.x, up.y * 2.5f, up.z), new Vector3(toPos.x, toPos.y * 2.5f, toPos.z)) : Vector2.Distance(new Vector2(up.x, up.z), new Vector2(toPos.x, toPos.z));
+                if (d0 < sd) { sd = d0; start = n; }
+                if (d1 < gd) { gd = d1; goal = n; }
             }
             var byId = new Dictionary<string, AshfoxWorldNavNode>(); var adj = new Dictionary<string, List<(string to, float cost)>>();
             foreach (var n in nodes) { byId[n.id] = n; adj[n.id] = new List<(string, float)>(); }

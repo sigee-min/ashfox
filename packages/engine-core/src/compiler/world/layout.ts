@@ -11,11 +11,17 @@ import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type {
   CivilRegime,
+  WorldCompiledCave,
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
   WorldLake,
 } from './contract';
+import {
+  buildCaveTunnelShortcuts,
+  isInsideTunnelOverburden,
+  type TunnelShortcutEdge,
+} from './tunnelRoute';
 import { placementCorners, placementsOverlap } from './footprint';
 import {
   assertWaypointsClearOfBuildings,
@@ -111,6 +117,7 @@ interface RoadCompileCtx {
   readonly gridSize: number;
   readonly cellSize: number;
   readonly file: string;
+  readonly caveTunnels: readonly TunnelShortcutEdge[];
 }
 
 const maskOtherBridgeFootprints = (
@@ -174,6 +181,7 @@ const buildRouteOpts = (
     lockedPads: ctx.lockedPads,
     buildings,
     ...(repulsionMask ? { repulsionMask } : {}),
+    ...(ctx.caveTunnels.length > 0 ? { caveTunnels: ctx.caveTunnels } : {}),
     gridSize: ctx.gridSize,
     size: ctx.source.terrain.size,
     cellSize: ctx.cellSize,
@@ -265,12 +273,52 @@ const routeSingleEntry = (
   };
 };
 
+const buildBridgeWaterOpts = (ctx: RoadCompileCtx) => ({
+  heights: ctx.heights,
+  waterLevel: ctx.water.waterLevel,
+  riverMask: ctx.water.riverMask,
+  ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
+  lockedPads: ctx.lockedPads,
+  lakes: ctx.water.lakes ?? [],
+  seaLevel: ctx.source.terrain.seaLevel,
+  gridSize: ctx.gridSize,
+  size: ctx.source.terrain.size,
+  cellSize: ctx.cellSize,
+  ...(ctx.caveTunnels.length > 0
+    ? {
+        isUnderTunnel: (wx: number, wz: number) =>
+          isInsideTunnelOverburden(ctx.caveTunnels, wx, wz),
+      }
+    : {}),
+});
+
+const buildGentleSpanOpts = (ctx: RoadCompileCtx, entry: RoutedEntry) => ({
+  waypoints: entry.waypoints,
+  maxSlope: entry.item.maxSlope,
+  roadWidth: entry.item.width,
+  seaLevel: ctx.source.terrain.seaLevel,
+  heights: ctx.heights,
+  riverMask: ctx.water.riverMask,
+  waterLevel: ctx.water.waterLevel,
+  ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
+  lockedPads: ctx.lockedPads,
+  buildings: ctx.buildings,
+  ...(entry.repulsionMask ? { repulsionMask: entry.repulsionMask } : {}),
+  otherBridges: ctx.source.bridges
+    .filter((b) => b.onRoad !== entry.item.name)
+    .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? entry.item.width })),
+  zones: ctx.source.zones.map((z) => z.bounds),
+  gridSize: ctx.gridSize,
+  size: ctx.source.terrain.size,
+  cellSize: ctx.cellSize,
+});
+
 const alignEntryBridgesAndSwitchbacks = (
   ctx: RoadCompileCtx,
   entry: RoutedEntry,
   allBridges: ResolvedBridgePlan[],
 ) => {
-  const { item, kind, regime, waypoints, pts2d } = entry;
+  const { item, kind, regime, pts2d } = entry;
   const routeKind = 'kind' in item ? item.kind : undefined;
   const plans = prepareRoadBridgesAndBanks(
     ctx.source,
@@ -278,18 +326,7 @@ const alignEntryBridgesAndSwitchbacks = (
     item.width,
     kind === 'road' || routeKind !== 'ferry',
     pts2d,
-    {
-      heights: ctx.heights,
-      waterLevel: ctx.water.waterLevel,
-      riverMask: ctx.water.riverMask,
-      ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
-      lockedPads: ctx.lockedPads,
-      lakes: ctx.water.lakes ?? [],
-      seaLevel: ctx.source.terrain.seaLevel,
-      gridSize: ctx.gridSize,
-      size: ctx.source.terrain.size,
-      cellSize: ctx.cellSize,
-    },
+    buildBridgeWaterOpts(ctx),
     regime,
   );
   allBridges.push(...plans);
@@ -299,30 +336,10 @@ const alignEntryBridgesAndSwitchbacks = (
     size: ctx.source.terrain.size,
     cellSize: ctx.cellSize,
   });
-  const otherBridges = ctx.source.bridges
-    .filter((b) => b.onRoad !== item.name)
-    .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
   const alignedPts2d =
     routeKind === 'ferry'
       ? straightened
-      : ensureGentleSpans(straightened, plans, {
-          waypoints,
-          maxSlope: item.maxSlope,
-          roadWidth: item.width,
-          seaLevel: ctx.source.terrain.seaLevel,
-          heights: ctx.heights,
-          riverMask: ctx.water.riverMask,
-          waterLevel: ctx.water.waterLevel,
-          ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
-          lockedPads: ctx.lockedPads,
-          buildings: ctx.buildings,
-          ...(entry.repulsionMask ? { repulsionMask: entry.repulsionMask } : {}),
-          otherBridges,
-          zones: ctx.source.zones.map((z) => z.bounds),
-          gridSize: ctx.gridSize,
-          size: ctx.source.terrain.size,
-          cellSize: ctx.cellSize,
-        });
+      : ensureGentleSpans(straightened, plans, buildGentleSpanOpts(ctx, entry));
   return { plans, alignedPts2d };
 };
 
@@ -364,6 +381,7 @@ export const compileRoadNetwork = (
   gridSize: number,
   cellSize: number,
   file: string,
+  caves: readonly WorldCompiledCave[] = [],
 ): {
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
@@ -382,6 +400,7 @@ export const compileRoadNetwork = (
     gridSize,
     cellSize,
     file,
+    caveTunnels: buildCaveTunnelShortcuts(caves),
   };
   const entries = [
     ...source.roads.map((item) => ({ item, kind: 'road' as const })),

@@ -100,7 +100,7 @@ export const isTerrainWalkable = (ctx: WorldWalkContext, wx: number, wz: number)
   const hf = ctx.heightfield;
   const idx = worldGridIndex(hf, wx, wz);
   if (isWaterCell(hf.heights, hf.waterLevel, hf.seaLevel, idx)) return false;
-  if (hf.roadMask[idx]! >= ROAD_WALK_MASK || hf.cavePortalMask[idx] === 1) return true;
+  if (hf.roadMask[idx]! >= ROAD_WALK_MASK || (hf.cavePortalMask[idx]! & 1) !== 0) return true;
   return hf.normals[idx * 3 + 1]! >= NAV_MIN_NORMAL_Y;
 };
 
