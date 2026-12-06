@@ -49,7 +49,7 @@ function isSseReadyEvent(raw: string): boolean {
   }
 }
 
-export interface HotReloadHost {
+interface HotReloadHost {
   readonly isDisposed: () => boolean;
   readonly manifestUrl: string | undefined;
   readonly fetchFn: typeof fetch | undefined;

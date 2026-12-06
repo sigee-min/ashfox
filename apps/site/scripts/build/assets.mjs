@@ -65,7 +65,7 @@ const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
   const perAxis = manifest.chunksPerAxis || Math.round(Math.sqrt(manifest.chunks.length));
   const lo = Math.floor((perAxis - chunkSpan) / 2);
   const hi = lo + chunkSpan - 1;
-  const half = (manifest.size || 256) / 2;
+  const half = manifest.size / 2;
   const edge = (index) => index * manifest.chunkSize - half;
   const inside = ([x, , z]) => x >= edge(lo) && x <= edge(hi + 1) && z >= edge(lo) && z <= edge(hi + 1);
   const settlements = (manifest.settlements ?? [])

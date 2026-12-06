@@ -80,7 +80,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       lods,
       clips: [],
       chunks: (manifest.chunks || []).length,
-      worldSize: manifest.size || 256,
+      worldSize: manifest.size,
       byteLength: totalGlbBytes + manifestBytes.byteLength,
       ...(vista ? { vista } : {}),
     },

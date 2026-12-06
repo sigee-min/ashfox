@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ASHFOX_REFL_DETAIL_LAYER, ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
-import { createWorldPost } from '../../../render-core/src/worldPost';
-import { mountWorldWater } from '../../../render-core/src/worldWater';
+import { createAshfoxWorldPost as createWorldPost } from '../../../../library/sdk/three/v185/worldPost';
+import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import {
   buildWaterElevationGrid,
@@ -11,16 +11,12 @@ import {
 } from '../../../../library/sdk/three/v185/worldWaterPlanar';
 import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
 import * as worldFloraMod from '../../../../library/sdk/three/v185/worldFlora';
-import {
-  ASHFOX_POM_ENABLE_UNIFORM,
-  buildTerrainOrientMask,
-} from '../../../../library/sdk/three/v185/worldWaterMath';
+import { ASHFOX_POM_ENABLE_UNIFORM } from '../../../../library/sdk/three/v185/worldWaterMath';
 import {
   bindWorldRootPom,
   injectAshfoxTerrainArrayShader,
   resolveAshfoxTerrainArray,
 } from '../../../../library/sdk/three/v185/worldWaterPom';
-import * as worldLoadHelp from '../../../render-core/src/worldLoadHelp';
 
 const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
   READ_FRAMEBUFFER_BINDING: 0x8caa,
@@ -201,20 +197,34 @@ const runGridTests = (): void => {
     new THREE.Vector3(0, -0.3, -1).normalize(),
     0,
   );
-  assert.equal(lodSample.waterY, 4, 'O(1) grid rasterizes LOD0 water and skips _LOD1/_LOD2 meshes');
-  const binsGrid = buildWaterElevationGrid([], {
+  assert.equal(lodSample.waterY, 4, 'O(1) grid stamps LOD0 water bounds and skips _LOD1/_LOD2');
+  const verts = [-20, 2, -20, -12, 2, -20, -12, 2, -12, 12, 12, 12, 20, 12, 12, 20, 12, 20];
+  const poolGeo = new THREE.BufferGeometry().setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(verts, 3),
+  );
+  const splitMat = new THREE.MeshStandardMaterial({ name: 'world_water' });
+  const { grid: triGrid } = buildWaterElevationGrid([new THREE.Mesh(poolGeo, splitMat)]);
+  const gx = Math.floor(-triGrid.minX / triGrid.cellSize);
+  const gz = Math.floor(-triGrid.minZ / triGrid.cellSize);
+  assert.equal(triGrid.wetMask[gz * triGrid.cols + gx], 0, 'dry gap stays unwatered');
+  poolGeo.dispose();
+  splitMat.dispose();
+  const binChunk = {
     heights: new Float32Array([0, 0, 0, 0]),
     waterTops: new Float32Array([7.5, 7.5, 7.5, 7.5]),
     gridSize: 2,
     size: 16,
-  }).grid;
-  const binsSample = resolveCameraWaterSample(
-    binsGrid,
-    new THREE.Vector3(0, 5, 0),
-    new THREE.Vector3(0, 0, -1),
-    0,
-  );
-  assert.equal(binsSample.submerged && binsSample.uwY === 7.5, true);
+  };
+  for (const input of [binChunk, new Map([['0_0', binChunk]]), { '0_0': binChunk }]) {
+    const s = resolveCameraWaterSample(
+      buildWaterElevationGrid([], input).grid,
+      new THREE.Vector3(0, 5, 0),
+      new THREE.Vector3(0, 0, -1),
+      0,
+    );
+    assert.equal(s.submerged && s.uwY === 7.5, true);
+  }
   [lod0Water, lod1Water].forEach((w) => {
     w.geometry.dispose();
     (w.material as THREE.Material).dispose();
@@ -378,7 +388,6 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
 
 const runAtmoAttachAndHorizonTest = (): void => {
   assert.equal(typeof worldFloraMod.stripInteriorHorizonOverlap, 'function');
-  assert.equal(typeof worldLoadHelp.stripInteriorHorizonOverlap, 'function');
   const root = new THREE.Group();
   const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const hzMat = new THREE.MeshStandardMaterial({ name: 'world_horizon' });
@@ -406,11 +415,6 @@ const runAtmoAttachAndHorizonTest = (): void => {
 };
 
 const runOrientMaskAndReflPomTest = (): void => {
-  const mask = buildTerrainOrientMask([1, 5, 35], [5]);
-  assert.equal(
-    (mask[0]! & (1 << 1)) !== 0 && (mask[0]! & (1 << 5)) === 0 && (mask[1]! & (1 << 3)) !== 0,
-    true,
-  );
   const root = new THREE.Group();
   const arrMat = new THREE.MeshStandardMaterial({
     name: 'world_terrain',
@@ -421,8 +425,6 @@ const runOrientMaskAndReflPomTest = (): void => {
     rows: 1,
     tilePx: 16,
     layerCount: 1,
-    orientableLayers: [0],
-    lipLayers: [],
   };
   const bundle = resolveAshfoxTerrainArray(
     Object.assign(arrMat, { userData: { ashfoxTerrainArray: arrMeta } }),

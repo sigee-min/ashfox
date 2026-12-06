@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { prepareAshfoxScene } from './glbPrepare';
-import { createWorldAtmosphere } from './worldAtmo';
+import { prepareAshfoxTemplate as prepareAshfoxScene } from '../../../library/sdk/three/v185/glbPrepare';
+import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost';
+import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount';
+import { disposeGlbTree } from './glbLoad';
 import { loadWorldFromManifestUrl } from './worldLoader';
-import { computeWorldFrustumPlanes } from './worldLoadHelp';
-import { createWorldPost } from './worldPost';
-import { mountWorldWater } from './worldWater';
 
 export interface WorldObservationPayload {
   readonly manifestUrl: string;
@@ -16,16 +17,6 @@ export interface WorldObservationPayload {
   readonly fovDeg?: number;
   readonly transparent?: boolean;
 }
-
-const disposeSceneTree = (root: THREE.Object3D): void => {
-  (root.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    obj.geometry?.dispose();
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const m of mats) m?.dispose();
-  });
-};
 
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {
@@ -99,7 +90,7 @@ const buildObservationCamera = (
 
 /**
  * Renders a compiled Ashfox world bundle using the canonical `@ashfox/engine-core`
- * Three.js atmosphere, clouds, Rayleigh/Mie aerial perspective, CSM, GTAO/Bloom/ACES
+ * Three.js atmosphere, clouds, Rayleigh/Mie aerial perspective, CSM, Bloom/ACES
  * post pipeline, and shared water shader.
  */
 export const renderWorldObservation = async (
@@ -114,10 +105,10 @@ export const renderWorldObservation = async (
   const renderer = createWorldRenderer(canvas, width, height, transparent);
   const scene = new THREE.Scene();
   const loader = createWorldGlbLoader();
-  const atmo = createWorldAtmosphere(scene, renderer);
-  const post = createWorldPost(renderer, scene);
+  const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+  const post = createAshfoxWorldPost(renderer, scene);
   let worldRoot: THREE.Group | null = null;
-  let water: ReturnType<typeof mountWorldWater> | null = null;
+  let water: ReturnType<typeof mountAshfoxWorldWater> | null = null;
 
   try {
     const bundle = await loadWorldFromManifestUrl(payload.manifestUrl, {
@@ -130,7 +121,7 @@ export const renderWorldObservation = async (
     atmo.attach(worldRoot, camera);
     atmo.setEnabled(true);
     atmo.update(camera, 0);
-    water = mountWorldWater(worldRoot);
+    water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
     if (transparent) {
       const sky = scene.getObjectByName('ashfoxWorldSky');
@@ -150,7 +141,10 @@ export const renderWorldObservation = async (
     water?.dispose();
     post.dispose();
     atmo.dispose();
-    if (worldRoot) disposeSceneTree(worldRoot);
+    if (worldRoot) {
+      (worldRoot.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
+      disposeGlbTree(worldRoot);
+    }
     renderer.dispose();
   }
 };

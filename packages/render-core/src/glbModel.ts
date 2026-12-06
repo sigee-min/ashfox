@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { compileModelGlbBytes, type ProjectDocument, type TextureAsset } from '@ashfox/engine-core';
 
 type TexturePbrMaterial = NonNullable<TextureAsset['pbr']>;
@@ -12,20 +10,15 @@ import {
   resetGltfExpressionVariants,
   resetUnanimatedExpressionVariants,
 } from './expressionPose';
-import { applyAshfoxLoop, isAshfoxLoopClip, prepareAshfoxScene } from './glbPrepare';
-import { registerMsftLod } from './msftLod';
+import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } from './glbLoad';
+import {
+  applyAshfoxLoop,
+  isAshfoxLoopClip,
+  prepareAshfoxTemplate as prepareAshfoxScene,
+} from '../../../library/sdk/three/v185/glbPrepare';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
-import { registerSharedTextures } from './sharedTextures';
-import { isThreeTexture } from './threeGuards';
 
 const VOXEL_UNITS_PER_METER = 16;
-
-type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
-  ready?: Promise<void>;
-};
-
-const meshoptDecoder =
-  (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderType }).MeshoptDecoder ?? null;
 
 interface LoadModelGlbOptions {
   readonly showSkeleton?: boolean;
@@ -46,67 +39,6 @@ export interface GlbModelHandle {
   dispose(): void;
 }
 
-interface NodeRestTransform {
-  readonly object: THREE.Object3D;
-  readonly position: THREE.Vector3;
-  readonly quaternion: THREE.Quaternion;
-  readonly scale: THREE.Vector3;
-}
-
-class NodeStubTextureLoader extends THREE.TextureLoader {
-  override load(
-    _url: string,
-    onLoad?: (texture: THREE.Texture<HTMLImageElement>) => void,
-  ): THREE.Texture<HTMLImageElement> {
-    const tex = new THREE.Texture<HTMLImageElement>();
-    onLoad?.(tex);
-    return tex;
-  }
-}
-
-const createModelGlbLoader = (): GLTFLoader => {
-  const needsNodeImageStub =
-    typeof Image === 'undefined' && typeof createImageBitmap === 'undefined';
-  const manager = needsNodeImageStub ? new THREE.LoadingManager() : undefined;
-  if (manager) {
-    manager.addHandler(/^(blob:|data:|.*\.png)/i, new NodeStubTextureLoader(manager));
-  }
-  const loader = new GLTFLoader(manager);
-  if (meshoptDecoder) loader.setMeshoptDecoder(meshoptDecoder);
-  return registerSharedTextures(registerMsftLod(loader));
-};
-
-const parseGlbBuffer = async (bytes: Uint8Array): Promise<GLTF> => {
-  const g = globalThis as { self?: typeof globalThis };
-  if (!g.self) g.self = globalThis;
-  await meshoptDecoder?.ready;
-  const exact = new Uint8Array(bytes.byteLength);
-  exact.set(bytes);
-  return createModelGlbLoader().parseAsync(exact.buffer, '');
-};
-
-const captureRestTransforms = (root: THREE.Object3D): NodeRestTransform[] => {
-  const list: NodeRestTransform[] = [];
-  root.traverse((obj) => {
-    if (obj.userData?.overlay) return;
-    list.push({
-      object: obj,
-      position: obj.position.clone(),
-      quaternion: obj.quaternion.clone(),
-      scale: obj.scale.clone(),
-    });
-  });
-  return list;
-};
-
-const restoreRestTransforms = (rests: readonly NodeRestTransform[]): void => {
-  for (const entry of rests) {
-    entry.object.position.copy(entry.position);
-    entry.object.quaternion.copy(entry.quaternion);
-    entry.object.scale.copy(entry.scale);
-  }
-};
-
 const indexObjectsByAshfoxId = (root: THREE.Object3D): Map<string, THREE.Object3D> => {
   const map = new Map<string, THREE.Object3D>();
   root.traverse((obj) => {
@@ -114,32 +46,6 @@ const indexObjectsByAshfoxId = (root: THREE.Object3D): Map<string, THREE.Object3
     if (typeof id === 'string' && id.length > 0 && !map.has(id)) map.set(id, obj);
   });
   return map;
-};
-
-const disposeSceneTree = (root: THREE.Object3D): void => {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    mesh.geometry?.dispose();
-    const mats = Array.isArray(mesh.material)
-      ? mesh.material
-      : mesh.material
-        ? [mesh.material]
-        : [];
-    for (const mat of mats) {
-      for (const key of [
-        'map',
-        'roughnessMap',
-        'metalnessMap',
-        'normalMap',
-        'aoMap',
-        'emissiveMap',
-      ] as const) {
-        const tex = Reflect.get(mat, key);
-        if (isThreeTexture(tex)) tex.dispose();
-      }
-      mat.dispose();
-    }
-  });
 };
 
 const indexClips = (
@@ -244,7 +150,7 @@ export const loadModelGlbScene = async (
     includeLods: false,
     preservePartNodes: options.preservePartNodes,
   });
-  const gltf = await parseGlbBuffer(glbBytes);
+  const gltf = await parseGlbBytes(glbBytes);
   prepareAshfoxScene(gltf.scene);
   const voxelScale = options.voxelScale !== false;
   const root = new THREE.Group();
@@ -252,7 +158,7 @@ export const loadModelGlbScene = async (
   if (voxelScale) gltf.scene.scale.setScalar(VOXEL_UNITS_PER_METER);
   root.add(gltf.scene);
 
-  const rests = captureRestTransforms(gltf.scene);
+  const rests = captureNodeRests(gltf.scene);
   const variants = collectGltfExpressionVariants(gltf.scene);
   resetGltfExpressionVariants(variants);
   const overlay = decorateAshfoxSceneOverlay(gltf.scene, {
@@ -276,7 +182,7 @@ export const loadModelGlbScene = async (
     clips: gltf.animations,
     poseAt: (clipIdOrName, timeSeconds) => {
       mixer.stopAllAction();
-      restoreRestTransforms(rests);
+      restoreNodeRests(rests);
       resetGltfExpressionVariants(variants);
       const clip = clipIdOrName ? clipsByKey.get(clipIdOrName) : undefined;
       if (clip) evaluateClipPose(mixer, clip, timeSeconds, variants);
@@ -286,7 +192,7 @@ export const loadModelGlbScene = async (
       mixer.stopAllAction();
       mixer.uncacheRoot(gltf.scene);
       overlay.dispose();
-      disposeSceneTree(gltf.scene);
+      disposeGlbTree(gltf.scene);
     },
   };
 };

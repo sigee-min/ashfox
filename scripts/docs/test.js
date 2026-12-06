@@ -29,7 +29,8 @@ const run = async (exe, args, cwd, options = {}) => {
     });
     return stdout;
   } catch (error) {
-    const msg = `${error?.stderr || ''}${String(error?.stdout || '').slice(0, 1000)}`;
+    const sig = error?.signal ? `signal=${error.signal} ` : '';
+    const msg = `${sig}${error?.stderr || ''}${String(error?.stdout || '').slice(0, 1000)}`;
     assert.fail(msg || error?.message || `command failed: ${exe} ${args.join(' ')}`);
   }
 };
@@ -119,7 +120,17 @@ const main = async () => {
     await install(starter);
     const [, checkedShowcaseRaw] = await Promise.all([
       verifyStarterExports(starter),
-      cli(starter, 'check', path.join(showcaseDir, '.ashfoxworkspace'), '--json'),
+      run(
+        process.execPath,
+        [
+          path.join(starter, 'node_modules/@ashfox/cli/dist/ashfox.cjs'),
+          'check',
+          path.join(showcaseDir, '.ashfoxworkspace'),
+          '--json',
+        ],
+        starter,
+        { env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '1' } },
+      ),
       run(process.execPath, ['build.mjs'], webGameDir, {
         env: {
           ...process.env,

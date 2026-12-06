@@ -9,19 +9,16 @@ import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
 import {
   ASHFOX_POM_ENABLE_UNIFORM,
   ASHFOX_REFL_DETAIL_LAYER,
-  WORLD_POM_FRAG_PARS,
-  WORLD_POM_FRAG_SETUP,
   WORLD_WATER_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
   WORLD_WATER_VERTEX_GLSL,
   applyObliqueClipToProjArray,
   computeReflectedCameraPose,
   computeUnderwaterBlend,
-  patchThreePomShaderSource,
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
-import { bindWorldRootPom } from '../../../render-core/src/worldWaterPom';
-import { mountWorldWater } from '../../../render-core/src/worldWater';
+import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
+import { bindWorldRootPom } from '../../../../library/sdk/three/v185/worldWaterPom';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -54,44 +51,8 @@ const run = async (): Promise<void> => {
   assert.ok(midUw > 0 && midUw < 1, `expected smooth waterline blend, got ${midUw}`);
   assert.equal(computeUnderwaterBlend(1.5, 2.0, true), 1);
 
-  // 4. Distance-faded POM (0-18m) patches only materials carrying a height map
-  assert.match(WORLD_POM_FRAG_PARS, /ashfoxComputePomUv/);
-  assert.match(WORLD_POM_FRAG_SETUP, /ashfoxPomUv/);
-  const patched = patchThreePomShaderSource(THREE.ShaderLib.standard.fragmentShader);
-  assert.match(patched, /texture2D\(\s*map,\s*ashfoxPomUv\s*\)/);
-  assert.match(patched, /texture2D\(\s*normalMap,\s*ashfoxPomUv\s*\)/);
-
-  const plainMat = new THREE.MeshStandardMaterial({ name: 'plain_gltf' });
-  const heightTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
-  const pomMat = new THREE.MeshStandardMaterial({ name: 'world_voxel_terrain_pbr' });
+  // 4. 3-tier array POM GLSL + skipping world_horizon & LOD1/LOD2-only materials
   const testRoot = new THREE.Group();
-  testRoot.userData.terrainHeightMap = heightTex;
-  const plainMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), plainMat);
-  const pomMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), pomMat);
-  testRoot.add(plainMesh, pomMesh);
-  bindWorldRootPom(testRoot, testRoot);
-  assert.equal(
-    (plainMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
-    undefined,
-    'glTF materials without heightPng must remain untouched',
-  );
-  assert.equal((pomMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex, heightTex);
-  const mockShader = {
-    uniforms: {} as Record<string, { value: unknown }>,
-    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
-  };
-  pomMat.onBeforeCompile(
-    mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
-    {} as THREE.WebGLRenderer,
-  );
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 10);
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 5);
-  assert.equal(mockShader.uniforms.uAshfoxHeightMap?.value, heightTex);
-  assert.equal(mockShader.uniforms.uAshfoxPomEnable?.value, 1);
-  assert.match(mockShader.fragmentShader, /float denom = beforeH - afterH;/);
-  assert.match(mockShader.fragmentShader, /-afterH \/ max\(denom, 0\.0001\)/);
-
-  // 4b. 3-tier POM GLSL + skipping world_horizon & LOD1/LOD2-only materials
   assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 5);
   assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 10);
   assert.equal(WORLD_WATER_TUNING.pomMidTierMaxM, 120);
@@ -117,8 +78,6 @@ const run = async (): Promise<void> => {
     rows: 1,
     tilePx: 1,
     layerCount: 1,
-    orientableLayers: [],
-    lipLayers: [],
   };
   const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
   const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
@@ -425,11 +384,6 @@ const run = async (): Promise<void> => {
     floraMesh.geometry.dispose();
     microProp.geometry.dispose();
     macroProp.geometry.dispose();
-    plainMesh.geometry.dispose();
-    pomMesh.geometry.dispose();
-    plainMat.dispose();
-    pomMat.dispose();
-    heightTex.dispose();
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

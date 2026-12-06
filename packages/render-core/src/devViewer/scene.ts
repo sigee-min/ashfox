@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
-import { computeRenderedSceneBounds } from '../bounds';
+import type { ProjectDocument } from '@ashfox/engine-core';
+import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/bounds';
 import { loadModelGlbScene } from '../glbModel';
-import { buildStructureScene, type StructureObservationPayload } from '../structureRender';
+import { buildStructureScene, type StructureObservationPayload } from '../glbStruct';
+import type { VfxObservationPayload } from '../glbVfx';
 import {
   addViewportLighting,
   applyStudioEnvironmentTarget,
@@ -71,10 +72,13 @@ export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void 
   resizeViewport(ctx);
 };
 
-/** Mount a compiled VFX group playing on the capture evaluator's timeline. */
-export const mountVfxContent = (ctx: ViewerContext, vfx: CompiledVfx): void => {
+/** Mount a canonical compiled VFX `.glb` playing on the capture evaluator's timeline. */
+export const mountVfxContent = async (
+  ctx: ViewerContext,
+  vfx: VfxObservationPayload,
+): Promise<void> => {
   ctx.dom.preview2d.style.display = 'none';
-  const group = mountVfxPlayback(ctx, vfx);
+  const group = await mountVfxPlayback(ctx, vfx);
   ctx.activeScene.add(group.root);
   group.root.traverse((o) => {
     if (o instanceof THREE.Mesh) ctx.selectable.push(o);

@@ -3,7 +3,7 @@ import type { GLTF, GLTFParser, GLTFLoaderPlugin } from 'three/examples/jsm/load
 import type { AshfoxSprite, AshfoxSpriteAtlas, AshfoxSpriteFilter, AshfoxNineSlice, AshfoxTextureLoaderLike } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
 
-export type AshfoxCueKind = 'vfx' | 'sound' | 'event';
+type AshfoxCueKind = 'vfx' | 'sound' | 'event';
 
 export interface AshfoxCueRecord {
   readonly kind: AshfoxCueKind;
@@ -42,7 +42,7 @@ export type AshfoxCollider =
       readonly max: readonly [number, number, number];
     };
 
-export type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
+type AshfoxHitZoneShape = 'box' | 'capsule' | 'sphere';
 export type AshfoxDamageStateKind = 'intact' | 'damaged' | 'destroyed';
 
 export interface AshfoxHitZone {
@@ -168,7 +168,7 @@ export interface AshfoxGltfLoaderLike {
   register?(plugin: (parser: GLTFParser) => GLTFLoaderPlugin): unknown;
 }
 
-export interface AshfoxVfxSpawnEvent {
+interface AshfoxVfxSpawnEvent {
   readonly id: string;
   readonly anchor?: string;
   readonly object: THREE.Object3D;
@@ -188,7 +188,7 @@ export interface AshfoxRuntimeDiagnostic {
   readonly assetId?: string;
 }
 
-export interface AshfoxSoundPlayEvent {
+interface AshfoxSoundPlayEvent {
   readonly id: string;
   readonly variant: AshfoxSoundVariant;
   readonly loopStart: number;
@@ -237,7 +237,7 @@ export interface AshfoxInstancedGroup {
   dispose(): void;
 }
 
-export interface AshfoxCrowdPlayOptions {
+interface AshfoxCrowdPlayOptions {
   readonly loop?: boolean;
   readonly phase?: number;
   readonly speed?: number;

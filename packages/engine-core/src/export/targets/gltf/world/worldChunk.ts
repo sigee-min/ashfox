@@ -371,8 +371,6 @@ export const buildTerrainPbrMaterial = (
       rows: TERRAIN_ATLAS_SPEC.rows,
       tilePx: TERRAIN_ATLAS_SPEC.tilePx,
       layerCount: ATLAS_SLOT_COUNT,
-      orientableLayers: [],
-      lipLayers: [],
       hasOrmhHeight: true,
       pomDepthM: TILE_NORMAL_DEPTH_M,
       macroScaleM: [24, 96],

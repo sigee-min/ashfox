@@ -1609,7 +1609,7 @@ class AshfoxWorldHandle:
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 			env.ambient_light_sky_contribution = 0.85
 			env.ssao_enabled = true
-			env.ssao_radius = ASHFOX_ATMO_GTAO_RADIUS
+			env.ssao_radius = 1.35
 			env.ssao_intensity = 1.45
 			env.ssao_detail = 0.65
 			env.glow_enabled = true

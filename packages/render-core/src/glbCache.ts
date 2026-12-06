@@ -1,9 +1,11 @@
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { prepareAshfoxScene } from './glbPrepare';
-import { registerMsftLod } from './msftLod';
-import { registerSharedTextures } from './sharedTextures';
+import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
+import {
+  registerSharedTextures,
+  trackSharedTextureUrlQuery,
+} from '../../../library/sdk/three/v185/assets';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
   useWorkers?: (count: number) => void;
@@ -29,9 +31,7 @@ const bufferCache = new Map<string, ArrayBuffer>();
 const inflightFetches = new Map<string, InflightEntry>();
 let totalCacheBytes = 0;
 
-const sharedLoader = registerSharedTextures(
-  registerMsftLod(new GLTFLoader().setMeshoptDecoder(meshoptDecoder)),
-);
+const sharedLoader = registerSharedTextures(new GLTFLoader().setMeshoptDecoder(meshoptDecoder));
 
 const touchLru = (key: string, value: ArrayBuffer): void => {
   const prev = bufferCache.get(key);
@@ -202,12 +202,10 @@ const createScopedLoader = (search: string): GLTFLoader => {
   manager.setURLModifier((url) =>
     /^(blob:|data:)/i.test(url) || url.includes('?') ? url : `${url}${search}`,
   );
-  return registerSharedTextures(
-    registerMsftLod(new GLTFLoader(manager).setMeshoptDecoder(meshoptDecoder)),
-  );
+  return registerSharedTextures(new GLTFLoader(manager).setMeshoptDecoder(meshoptDecoder));
 };
 
-/** Parses a cached GLB zero-copy with shared textures, `MSFT_lod`, Meshopt workers, and scene prep. */
+/** Parses a cached GLB zero-copy with shared textures, Meshopt workers, and scene prep. */
 export const loadGlbFromCache = async (
   src: string,
   {
@@ -215,9 +213,10 @@ export const loadGlbFromCache = async (
     signal,
   }: { readonly onProgress?: (p: number) => void; readonly signal?: AbortSignal } = {},
 ): Promise<GLTF> => {
+  trackSharedTextureUrlQuery(src);
   const buffer = await fetchGlbBuffer(src, { onProgress, signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const gltf = await createScopedLoader(searchOf(src)).parseAsync(buffer, resolveResourcePath(src));
-  prepareAshfoxScene(gltf.scene);
+  prepareAshfoxTemplate(gltf.scene);
   return gltf;
 };

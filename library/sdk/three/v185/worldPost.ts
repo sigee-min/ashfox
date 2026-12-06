@@ -11,8 +11,6 @@ import {
 import type { AshfoxWorldPost } from './worldTypes';
 
 export interface AshfoxWorldPostOptions {
-  readonly software?: boolean;
-  readonly fastSoftware?: boolean;
   readonly spec?: typeof SDK_DEFAULT_GRADE_SPEC;
   readonly waterTuning?: AshfoxWaterTuningSpec;
 }
@@ -45,12 +43,11 @@ function createDepthTexture(w: number, h: number): THREE.DepthTexture {
 function createPostTarget(
   w: number,
   h: number,
-  software: boolean,
   withDepth: boolean,
 ): THREE.WebGLRenderTarget {
   const dt = withDepth ? createDepthTexture(w, h) : undefined;
   return new THREE.WebGLRenderTarget(w, h, {
-    type: software ? THREE.UnsignedByteType : THREE.HalfFloatType,
+    type: THREE.HalfFloatType,
     samples: 0,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
@@ -73,7 +70,6 @@ function blitTargetBuffers(
   w: number,
   h: number,
 ): boolean {
-  if (r.capabilities?.isWebGL2 === false) return false;
   const gl =
     typeof r.getContext === 'function' ? (r.getContext() as WebGL2RenderingContext | null) : null;
   const props = (r as unknown as { readonly properties?: RendererFboProps }).properties;
@@ -188,7 +184,6 @@ function restoreWaterLayer(saved: readonly [THREE.Mesh, number][]): void {
 function createUberCompositeMaterial(
   spec: typeof SDK_DEFAULT_GRADE_SPEC,
   gradeFrag: string,
-  software: boolean,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: spec.name,
@@ -198,7 +193,7 @@ function createUberCompositeMaterial(
     uniforms: {
       tDiffuse: { value: null },
       uTexelSize: { value: new THREE.Vector2(1 / 64, 1 / 64) },
-      uBloomStrength: { value: software ? 0 : spec.bloomStrength },
+      uBloomStrength: { value: spec.bloomStrength },
       uBloomThreshold: { value: spec.bloomThreshold },
       uVibrance: { value: spec.vibrance },
       uContrast: { value: spec.contrast },
@@ -220,11 +215,9 @@ export function createAshfoxWorldPost(
   options?: AshfoxWorldPostOptions,
 ): AshfoxWorldPost {
   const spec = options?.spec ?? SDK_DEFAULT_GRADE_SPEC;
-  const software = Boolean(options?.software);
-  const fastSoftware = Boolean(options?.fastSoftware);
   const gradeFrag = buildWorldGradeFragmentShader(options?.waterTuning);
   const triGeo = createFullscreenTriangle();
-  const gradeMat = createUberCompositeMaterial(spec, gradeFrag, software);
+  const gradeMat = createUberCompositeMaterial(spec, gradeFrag);
   const triMesh = new THREE.Mesh(triGeo, gradeMat);
   triMesh.frustumCulled = false;
   const postScene = new THREE.Scene();
@@ -264,9 +257,8 @@ export function createAshfoxWorldPost(
   const ensureSceneRT = (w: number, h: number): THREE.WebGLRenderTarget => {
     if (sceneRT && sceneW === w && sceneH === h) return sceneRT;
     disposeTarget(sceneRT);
-    const hasDepth =
-      renderer.capabilities?.isWebGL2 !== false && typeof THREE.DepthTexture === 'function';
-    sceneRT = createPostTarget(w, h, software, hasDepth);
+    const hasDepth = typeof THREE.DepthTexture === 'function';
+    sceneRT = createPostTarget(w, h, hasDepth);
     sceneW = w;
     sceneH = h;
     return sceneRT;
@@ -275,9 +267,8 @@ export function createAshfoxWorldPost(
   const ensureRefract = (w: number, h: number): THREE.WebGLRenderTarget => {
     if (refractRT && refractW === w && refractH === h) return refractRT;
     disposeTarget(refractRT);
-    const hasDepth =
-      renderer.capabilities?.isWebGL2 !== false && typeof THREE.DepthTexture === 'function';
-    refractRT = createPostTarget(w, h, software, hasDepth);
+    const hasDepth = typeof THREE.DepthTexture === 'function';
+    refractRT = createPostTarget(w, h, hasDepth);
     refractW = w;
     refractH = h;
     return refractRT;
@@ -351,7 +342,7 @@ export function createAshfoxWorldPost(
 
   return {
     render(camera) {
-      if (!enabled || !camera || fastSoftware) return false;
+      if (!enabled || !camera) return false;
       applyTone(true);
       try {
         renderFrame(camera);

@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
-import type { CompiledVfx, ProjectDocument, SourceLocation } from '@ashfox/engine-core';
-import type { StructureObservationPayload } from '../structureRender';
+import type { ProjectDocument, SourceLocation } from '@ashfox/engine-core';
+import type { StructureObservationPayload } from '../glbStruct';
+import type { VfxObservationPayload } from '../glbVfx';
 
 export interface DevInspectRef {
   readonly id: string;
@@ -52,7 +53,7 @@ export interface DevViewerState {
   readonly inspectRefs: readonly DevInspectRef[];
   readonly document?: ProjectDocument;
   readonly structure?: StructureObservationPayload;
-  readonly vfx?: CompiledVfx;
+  readonly vfx?: VfxObservationPayload;
   readonly png?: string;
   readonly sounds?: readonly DevSoundPreview[];
 }

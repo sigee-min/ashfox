@@ -1,36 +1,11 @@
 import * as THREE from 'three';
 
-import type { StructureProduct } from '@ashfox/engine-core';
+import { compileTerrainTileSurfaces, type StructureProduct } from '@ashfox/engine-core';
 
 type PlayableMeta = StructureProduct['playableMeta'];
 type CardinalFacing = PlayableMeta['interactables'][number]['facing'];
-
-interface DioramaPalette {
-  readonly grass: string;
-  readonly grassDark: string;
-  readonly soil: string;
-  readonly stone: string;
-  readonly cobble: string;
-  readonly cobbleMoss: string;
-}
-
-const DAY_PALETTE: DioramaPalette = {
-  grass: '#5f8f44',
-  grassDark: '#4f7a38',
-  soil: '#6b4c35',
-  stone: '#4e545c',
-  cobble: '#6e7378',
-  cobbleMoss: '#5b6c52',
-};
-
-const TWILIGHT_PALETTE: DioramaPalette = {
-  grass: '#4e6d56',
-  grassDark: '#3d5844',
-  soil: '#4e3c36',
-  stone: '#3a4152',
-  cobble: '#555d6b',
-  cobbleMoss: '#4a5c53',
-};
+type TileSurface =
+  ReturnType<typeof compileTerrainTileSurfaces> extends ReadonlyMap<string, infer V> ? V : never;
 
 const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
@@ -39,90 +14,58 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
   west: [-1, 0],
 };
 
-const createMeadowTexture = (
-  baseHex: string,
-  accentHex: string,
+let cachedTileSurfaces: ReadonlyMap<string, TileSurface> | null = null;
+const getTileSurfaces = (): ReadonlyMap<string, TileSurface> => {
+  if (!cachedTileSurfaces) cachedTileSurfaces = compileTerrainTileSurfaces();
+  return cachedTileSurfaces;
+};
+
+const createSurfaceMaterial = (
+  tileName: string,
   repeatX: number,
   repeatZ: number,
-): THREE.Texture | null => {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 16;
-  canvas.height = 16;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 16, 16);
-  ctx.fillStyle = accentHex;
-  for (let y = 0; y < 16; y += 1) {
-    for (let x = 0; x < 16; x += 1) {
-      const hash = ((x * 73 + y * 151 + x * y * 19) & 0xff) / 255;
-      if (hash > 0.68) ctx.fillRect(x, y, 1, 1);
-    }
+  tint: string,
+  roughness: number,
+  disposables: (() => void)[],
+): THREE.MeshStandardMaterial => {
+  const surface = getTileSurfaces().get(tileName);
+  let map: THREE.DataTexture | null = null;
+  if (surface) {
+    map = new THREE.DataTexture(surface.rgba, surface.size, surface.size, THREE.RGBAFormat);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.magFilter = THREE.NearestFilter;
+    map.minFilter = THREE.NearestFilter;
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.repeat.set(Math.max(1, Math.round(repeatX)), Math.max(1, Math.round(repeatZ)));
+    map.needsUpdate = true;
   }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(Math.max(1, Math.round(repeatX)), Math.max(1, Math.round(repeatZ)));
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+  const mat = new THREE.MeshStandardMaterial({ color: tint, map, roughness, metalness: 0.02 });
+  disposables.push(() => {
+    map?.dispose();
+    mat.dispose();
+  });
+  return mat;
 };
 
-const pushQuad = (
-  positions: number[],
-  normals: number[],
-  indices: number[],
-  p0: readonly [number, number, number],
-  p1: readonly [number, number, number],
-  p2: readonly [number, number, number],
-  p3: readonly [number, number, number],
+const addStageBox = (
+  group: THREE.Group,
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  material: THREE.Material,
+  disposables: (() => void)[],
 ): void => {
-  const base = positions.length / 3;
-  positions.push(...p0, ...p1, ...p2, ...p3);
-  const ax = p1[0] - p0[0];
-  const ay = p1[1] - p0[1];
-  const az = p1[2] - p0[2];
-  const bx = p2[0] - p0[0];
-  const by = p2[1] - p0[1];
-  const bz = p2[2] - p0[2];
-  const nx = ay * bz - az * by;
-  const ny = az * bx - ax * bz;
-  const nz = ax * by - ay * bx;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  for (let i = 0; i < 4; i += 1) normals.push(nx / len, ny / len, nz / len);
-  indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-};
-
-const createBevelSkirtGeometry = (
-  topW: number,
-  topD: number,
-  botW: number,
-  botD: number,
-  topY: number,
-  botY: number,
-): THREE.BufferGeometry => {
-  const tx = topW / 2;
-  const tz = topD / 2;
-  const bx = Math.max(0.8, botW / 2);
-  const bz = Math.max(0.8, botD / 2);
-  const pos: number[] = [];
-  const norm: number[] = [];
-  const idx: number[] = [];
-  pushQuad(pos, norm, idx, [-tx, topY, tz], [-bx, botY, bz], [bx, botY, bz], [tx, topY, tz]);
-  pushQuad(pos, norm, idx, [tx, topY, -tz], [bx, botY, -bz], [-bx, botY, -bz], [-tx, topY, -tz]);
-  pushQuad(pos, norm, idx, [tx, topY, tz], [bx, botY, bz], [bx, botY, -bz], [tx, topY, -tz]);
-  pushQuad(pos, norm, idx, [-tx, topY, -tz], [-bx, botY, -bz], [-bx, botY, bz], [-tx, topY, tz]);
-  pushQuad(pos, norm, idx, [-bx, botY, bz], [-bx, botY, -bz], [bx, botY, -bz], [bx, botY, bz]);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-  geo.setIndex(idx);
-  geo.computeBoundingSphere();
-  return geo;
+  const geometry = new THREE.BoxGeometry(Math.max(0.4, w), h, Math.max(0.4, d));
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  group.add(mesh);
+  disposables.push(() => geometry.dispose());
 };
 
 interface EntryApron {
@@ -164,26 +107,6 @@ const collectEntryAprons = (
   return unique;
 };
 
-const addCobbleBox = (
-  group: THREE.Group,
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  material: THREE.Material,
-  disposables: (() => void)[],
-): void => {
-  const geo = new THREE.BoxGeometry(w, h, d);
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(x, y, z);
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  group.add(mesh);
-  disposables.push(() => geo.dispose());
-};
-
 const appendEntryPath = (
   group: THREE.Group,
   apron: EntryApron,
@@ -201,7 +124,7 @@ const appendEntryPath = (
   const cx = apron.x + dx * (mainLen * 0.5 + 0.25);
   const cz = apron.z + dz * (mainLen * 0.5 + 0.25);
   const isX = dx !== 0;
-  addCobbleBox(
+  addStageBox(
     group,
     isX ? mainLen : 1.7,
     0.024,
@@ -215,7 +138,7 @@ const appendEntryPath = (
   const step1 = mainLen + 0.65;
   const step2 = mainLen + 1.25;
   if (step1 <= edgeDist) {
-    addCobbleBox(
+    addStageBox(
       group,
       isX ? 0.65 : 1.15,
       0.022,
@@ -228,7 +151,7 @@ const appendEntryPath = (
     );
   }
   if (step2 <= edgeDist) {
-    addCobbleBox(
+    addStageBox(
       group,
       isX ? 0.52 : 0.9,
       0.02,
@@ -242,51 +165,10 @@ const appendEntryPath = (
   }
 };
 
-const createDioramaMaterials = (
-  palette: DioramaPalette,
-  topW: number,
-  topD: number,
-  disposables: (() => void)[],
-) => {
-  const grassTex = createMeadowTexture(palette.grass, palette.grassDark, topW / 2, topD / 2);
-  const makeMat = (
-    color: string,
-    roughness: number,
-    metalness: number,
-    map: THREE.Texture | null = null,
-  ) => new THREE.MeshStandardMaterial({ color, map, roughness, metalness });
-  const grassMat = makeMat(grassTex ? '#ffffff' : palette.grass, 0.94, 0.02, grassTex);
-  const soilMat = makeMat(palette.soil, 0.96, 0.02);
-  const stoneMat = makeMat(palette.stone, 0.92, 0.04);
-  const cobbleMat = makeMat(palette.cobble, 0.9, 0.04);
-  const mossMat = makeMat(palette.cobbleMoss, 0.92, 0.03);
-  disposables.push(() => {
-    grassTex?.dispose();
-    grassMat.dispose();
-    soilMat.dispose();
-    stoneMat.dispose();
-    cobbleMat.dispose();
-    mossMat.dispose();
-  });
-  return { grassMat, soilMat, stoneMat, cobbleMat, mossMat };
-};
-
-const addDioramaLayer = (
-  group: THREE.Group,
-  geometry: THREE.BufferGeometry,
-  material: THREE.Material,
-  yOffset: number,
-  disposables: (() => void)[],
-): void => {
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.y = yOffset;
-  mesh.receiveShadow = true;
-  mesh.castShadow = false;
-  group.add(mesh);
-  disposables.push(() => geometry.dispose());
-};
-
-/** Builds a layered observation-only voxel diorama island strictly at y <= 0. */
+/**
+ * Builds an observation-only voxel diorama plinth strictly at `y <= 0` using canonical engine
+ * procedural terrain tile surfaces (`compileTerrainTileSurfaces`).
+ */
 export const createObservationDiorama = (
   size: readonly [number, number, number],
   playableMeta: PlayableMeta,
@@ -295,42 +177,20 @@ export const createObservationDiorama = (
 ): THREE.Group => {
   const group = new THREE.Group();
   group.name = 'ashfoxObservationDiorama';
-  const palette = twilight ? TWILIGHT_PALETTE : DAY_PALETTE;
+  const tint = twilight ? '#8d9cb0' : '#ffffff';
   const margin = Math.max(2.2, Math.min(3.8, Math.max(size[0], size[2]) * 0.18));
   const topW = size[0] + margin * 2;
   const topD = size[2] + margin * 2;
-  const mats = createDioramaMaterials(palette, topW, topD, disposables);
-  addDioramaLayer(
-    group,
-    new THREE.BoxGeometry(topW, 0.16, topD),
-    mats.grassMat,
-    -0.088,
-    disposables,
-  );
-  addDioramaLayer(
-    group,
-    createBevelSkirtGeometry(topW - 0.14, topD - 0.14, topW - 0.72, topD - 0.72, -0.168, -0.46),
-    mats.soilMat,
-    0,
-    disposables,
-  );
-  addDioramaLayer(
-    group,
-    createBevelSkirtGeometry(topW - 0.72, topD - 0.72, topW - 1.65, topD - 1.65, -0.46, -0.85),
-    mats.stoneMat,
-    0,
-    disposables,
-  );
+  const grassMat = createSurfaceMaterial('grass_top', topW / 2, topD / 2, tint, 0.94, disposables);
+  const soilMat = createSurfaceMaterial('dirt', topW / 2, 1, tint, 0.96, disposables);
+  const stoneMat = createSurfaceMaterial('alpine_rock', topW / 2, 1, tint, 0.92, disposables);
+  const cobbleMat = createSurfaceMaterial('cobble_road', 2, 2, tint, 0.9, disposables);
+  const mossMat = createSurfaceMaterial('moss', 1, 1, tint, 0.92, disposables);
+  addStageBox(group, topW, 0.16, topD, 0, -0.088, 0, grassMat, disposables);
+  addStageBox(group, topW - 0.5, 0.29, topD - 0.5, 0, -0.313, 0, soilMat, disposables);
+  addStageBox(group, topW - 1.3, 0.39, topD - 1.3, 0, -0.653, 0, stoneMat, disposables);
   for (const apron of collectEntryAprons(size, playableMeta)) {
-    appendEntryPath(
-      group,
-      apron,
-      topW / 2 - 0.3,
-      topD / 2 - 0.3,
-      mats.cobbleMat,
-      mats.mossMat,
-      disposables,
-    );
+    appendEntryPath(group, apron, topW / 2 - 0.3, topD / 2 - 0.3, cobbleMat, mossMat, disposables);
   }
   return group;
 };

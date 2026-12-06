@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { prepareAshfoxScene } from '../../../render-core/src/glbPrepare';
+import { prepareAshfoxTemplate as prepareAshfoxScene } from '../../../../library/sdk/three/v185/glbPrepare';
 import { compileTestWorld } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');

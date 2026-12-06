@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import {
   applyWorldInitialLod0,
+  resolveAshfoxLodTier,
+  resolveRelUrl,
+} from '../../../library/sdk/three/v185/helpers';
+import {
   deduplicateWorldMaterials,
   initPartTextures,
-  resolveAshfoxLodTier,
-} from './worldLoadHelp';
-import { bindWorldRootPom } from './worldWaterPom';
+} from '../../../library/sdk/three/v185/worldFlora';
+import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 
 const INTERIOR_PROP_CULL_M = 24;
 const STRUCTURE_SHELL_MESH_RE = /(?:_voxels|_lod1_voxels|_lod2|_lod2_horizon|_mesh)$/i;
@@ -97,18 +100,13 @@ const registerStructureInteriorProps = (building: THREE.Object3D, root: THREE.Gr
 };
 
 const loadPlayableMeta = async (glbUrl: string, signal?: AbortSignal): Promise<unknown> => {
-  const u = new URL(glbUrl);
+  const rawOrigin = typeof window !== 'undefined' ? window.location.href : '';
+  const origin = /^https?:/i.test(rawOrigin) ? rawOrigin : 'http://127.0.0.1/';
+  const u = new URL(glbUrl, origin);
   if (!u.pathname.endsWith('.glb')) return null;
   u.pathname = `${u.pathname.slice(0, -'.glb'.length)}.structure.json`;
   const res = await fetch(u.href, { signal });
   return res.ok ? res.json() : null;
-};
-
-const resolveRelativeUrl = (relPath: string): string => {
-  if (/^(https?:|blob:|data:)/i.test(relPath)) return relPath;
-  const rawOrigin = typeof window !== 'undefined' ? window.location.href : '';
-  const origin = /^https?:/i.test(rawOrigin) ? rawOrigin : 'http://127.0.0.1/';
-  return new URL(relPath, new URL(origin)).href;
 };
 
 const resolveAncestorTier = (obj: THREE.Object3D, stopAt: THREE.Object3D): 0 | 1 | 2 => {
@@ -246,6 +244,43 @@ const mountSingleStructure = (
   group.add(building);
 };
 
+const loadStructureTemplates = async (
+  ids: readonly string[],
+  opts: SettlementLoadOptions,
+  root: THREE.Group,
+): Promise<Map<string, StructureTemplateEntry>> => {
+  const rawOrigin = typeof window !== 'undefined' ? window.location.href : '';
+  const baseUrl = /^https?:/i.test(rawOrigin) ? rawOrigin : 'http://127.0.0.1/';
+  const entries = await Promise.all(
+    ids.map(async (id): Promise<[string, StructureTemplateEntry]> => {
+      const url = resolveRelUrl(opts.structures![id]!, baseUrl);
+      const [gltf, playable] = await Promise.all([
+        opts.loadGlb(url, { signal: opts.signal }),
+        loadPlayableMeta(url, opts.signal),
+      ]);
+      bindWorldRootPom(gltf.scene, root);
+      deduplicateWorldMaterials(gltf.scene, root);
+      initPartTextures(gltf.scene, opts.renderer, root);
+      return [id, { scene: gltf.scene, playable }];
+    }),
+  );
+  return new Map(entries);
+};
+
+const groupPlacementsByStructure = (
+  placements: readonly SettlementPlacement[],
+  templates: ReadonlyMap<string, StructureTemplateEntry>,
+): Map<string, SettlementPlacement[]> => {
+  const byStructure = new Map<string, SettlementPlacement[]>();
+  for (const p of placements) {
+    if (!templates.has(p.structure)) continue;
+    const list = byStructure.get(p.structure) ?? [];
+    list.push(p);
+    byStructure.set(p.structure, list);
+  }
+  return byStructure;
+};
+
 /** Loads settlement structure GLBs, GPU-instancing repeated static shells and culling interior props at 24m. */
 export const placeSettlementStructures = async (
   placements: readonly SettlementPlacement[],
@@ -258,28 +293,8 @@ export const placeSettlementStructures = async (
     (id) => opts.structures?.[id],
   );
   if (ids.length === 0) return group;
-  const entries = await Promise.all(
-    ids.map(async (id): Promise<[string, StructureTemplateEntry]> => {
-      const url = resolveRelativeUrl(opts.structures![id]!);
-      const [gltf, playable] = await Promise.all([
-        opts.loadGlb(url, { signal: opts.signal }),
-        loadPlayableMeta(url, opts.signal),
-      ]);
-      bindWorldRootPom(gltf.scene, root);
-      deduplicateWorldMaterials(gltf.scene, root);
-      initPartTextures(gltf.scene, opts.renderer, root);
-      return [id, { scene: gltf.scene, playable }];
-    }),
-  );
-  const templates = new Map(entries);
-  const byStructure = new Map<string, SettlementPlacement[]>();
-  for (const p of placements) {
-    if (!templates.has(p.structure)) continue;
-    const list = byStructure.get(p.structure) ?? [];
-    list.push(p);
-    byStructure.set(p.structure, list);
-  }
-  for (const [structureId, list] of byStructure) {
+  const templates = await loadStructureTemplates(ids, opts, root);
+  for (const [structureId, list] of groupPlacementsByStructure(placements, templates)) {
     const tpl = templates.get(structureId)!;
     if (list.length < 2) {
       mountSingleStructure(tpl, list[0]!, root, group);

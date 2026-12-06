@@ -13,7 +13,7 @@ import {
 } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { createLodController } from '../../../render-core/src/lodController';
-import { registerSharedTextures } from '../../../render-core/src/sharedTextures';
+import { registerSharedTextures } from '../../../../library/sdk/three/v185/assets';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime
 // must decode and upload each atlas once, not once per chunk, and keep it alive until

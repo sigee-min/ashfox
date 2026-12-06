@@ -9,7 +9,7 @@ export interface AshfoxNineSlice {
   readonly bottom: number;
 }
 
-export interface AshfoxSpriteAtlasFrame {
+interface AshfoxSpriteAtlasFrame {
   readonly frame: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   readonly uv: readonly [number, number, number, number];
   readonly nineSlice?: AshfoxNineSlice;

@@ -5,13 +5,11 @@ import {
   configureStudioRendererTone,
   resetStudioEnvironmentCache,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { isSoftwareWebGl } from '../../../packages/render-core/src/webglSoftware.ts';
 
 export const configureStudioRenderer = (renderer) => {
   configureStudioRendererTone(renderer);
-  const software = isSoftwareWebGl(renderer);
-  renderer.shadowMap.type = software ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 };
 
 /** Landing reflections come from the same studio IBL bake as CLI captures and the dev viewer. */

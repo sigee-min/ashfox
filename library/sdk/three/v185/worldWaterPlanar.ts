@@ -15,16 +15,16 @@ import {
   computeUnderwaterBlend,
   createEmptyElevationGrid,
   quatMaxDelta,
-  rasterizeWaterTri,
   resolveCameraWaterSample,
+  stampWaterTriCells,
   type AshfoxWaterElevationGrid,
-  type AshfoxWaterHeightBins,
+  type AshfoxWaterHeightBinsInput,
 } from './worldWaterMath';
 
-export type { AshfoxWaterCameraSample, AshfoxWaterElevationGrid, AshfoxWaterHeightBins } from './worldWaterMath';
+export type { AshfoxWaterHeightBins, AshfoxWaterHeightBinsInput } from './worldWaterMath';
 export { resolveCameraWaterSample } from './worldWaterMath';
 
-export interface AshfoxWaterMeshEntry {
+interface AshfoxWaterMeshEntry {
   readonly mesh: THREE.Mesh;
   readonly bounds: THREE.Box3;
 }
@@ -33,7 +33,7 @@ export interface AshfoxPlanarWaterController {
   refreshMeshes(
     meshes: Set<THREE.Mesh>,
     seaLevel?: number,
-    heightBins?: AshfoxWaterHeightBins | null,
+    heightBins?: AshfoxWaterHeightBinsInput | null,
   ): void;
   updateUnderwater(
     scene: THREE.Scene,
@@ -57,7 +57,7 @@ const REFL_POS_EPS_SQ = 0.02 * 0.02;
 const REFL_QUAT_EPS = 1e-4;
 const REFL_MAX_SKIP_FRAMES = 2;
 
-export function isAshfoxObjectVisible(obj: THREE.Object3D): boolean {
+function isAshfoxObjectVisible(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
     if (!cur.visible) return false;
   }
@@ -83,9 +83,40 @@ function isLod12WaterMesh(obj: THREE.Object3D): boolean {
   return false;
 }
 
+function stampMeshTrianglesToGrid(grid: AshfoxWaterElevationGrid, meshes: readonly THREE.Mesh[]): number {
+  let skirtY = -Infinity;
+  const v0 = new THREE.Vector3();
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const pos = mesh.geometry?.getAttribute('position');
+    if (!pos) continue;
+    const mw = mesh.matrixWorld;
+    const idx = mesh.geometry.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    for (let t = 0; t < triCount; t += 1) {
+      v0.fromBufferAttribute(pos, idx ? idx.getX(t * 3) : t * 3).applyMatrix4(mw);
+      v1.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 1) : t * 3 + 1).applyMatrix4(mw);
+      v2.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 2) : t * 3 + 2).applyMatrix4(mw);
+      n.crossVectors(e1.subVectors(v1, v0), e2.subVectors(v2, v0));
+      const len = n.length();
+      if (len < 1e-6 || Math.abs(n.y / len) < 0.75) continue;
+      const y = (v0.y + v1.y + v2.y) / 3;
+      const spanX = Math.max(v0.x, v1.x, v2.x) - Math.min(v0.x, v1.x, v2.x);
+      const spanZ = Math.max(v0.z, v1.z, v2.z) - Math.min(v0.z, v1.z, v2.z);
+      if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) skirtY = Math.max(skirtY, y);
+      else stampWaterTriCells(grid, v0.x, v0.z, v1.x, v1.z, v2.x, v2.z, y);
+    }
+  }
+  return skirtY;
+}
+
 export function buildWaterElevationGrid(
   meshes: Iterable<THREE.Mesh>,
-  heightBins?: AshfoxWaterHeightBins | null,
+  heightBins?: AshfoxWaterHeightBinsInput | null,
 ): {
   readonly entries: AshfoxWaterMeshEntry[];
   readonly grid: AshfoxWaterElevationGrid;
@@ -121,44 +152,8 @@ export function buildWaterElevationGrid(
     maxZ = WATER_SKIRT_SPAN_M * 0.5;
   }
   const grid = createEmptyElevationGrid(minX, minZ, maxX, maxZ);
-  let skirtY = -Infinity;
-  const v0 = new THREE.Vector3();
-  const v1 = new THREE.Vector3();
-  const v2 = new THREE.Vector3();
-  const e1 = new THREE.Vector3();
-  const e2 = new THREE.Vector3();
-  const n = new THREE.Vector3();
-  for (const mesh of lod0Meshes) {
-    const pos = mesh.geometry?.getAttribute('position');
-    if (!pos) continue;
-    const mw = mesh.matrixWorld;
-    const idx = mesh.geometry.index;
-    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-    for (let t = 0; t < triCount; t += 1) {
-      const i0 = idx ? idx.getX(t * 3) : t * 3;
-      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
-      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
-      v0.fromBufferAttribute(pos, i0).applyMatrix4(mw);
-      v1.fromBufferAttribute(pos, i1).applyMatrix4(mw);
-      v2.fromBufferAttribute(pos, i2).applyMatrix4(mw);
-      e1.subVectors(v1, v0);
-      e2.subVectors(v2, v0);
-      n.crossVectors(e1, e2);
-      const len = n.length();
-      if (len < 1e-6 || Math.abs(n.y / len) < 0.75) continue;
-      const y = (v0.y + v1.y + v2.y) / 3;
-      const spanX = Math.max(v0.x, v1.x, v2.x) - Math.min(v0.x, v1.x, v2.x);
-      const spanZ = Math.max(v0.z, v1.z, v2.z) - Math.min(v0.z, v1.z, v2.z);
-      if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) {
-        if (y > skirtY) skirtY = y;
-      }
-      rasterizeWaterTri(grid, v0, v1, v2, y);
-    }
-  }
-  return {
-    entries,
-    grid: skirtY > -Infinity ? { ...grid, skirtY } : grid,
-  };
+  const skirtY = stampMeshTrianglesToGrid(grid, lod0Meshes);
+  return { entries, grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
 }
 
 interface ReflLodSetEntry {
@@ -323,11 +318,10 @@ export function createAshfoxPlanarWaterController(
     hasCachedRefl = false;
     rtW = w;
     rtH = h;
-    const type = renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
     reflRT = new THREE.WebGLRenderTarget(w, h, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
-      type,
+      type: THREE.HalfFloatType,
       depthBuffer: true,
       generateMipmaps: false,
     });

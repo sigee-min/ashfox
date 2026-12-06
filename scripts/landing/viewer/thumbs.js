@@ -2,29 +2,26 @@ import * as THREE from 'three';
 import {
   computeRenderedSceneBounds,
   framePerspectiveOptically,
-} from '../../../packages/render-core/src/bounds.ts';
+} from '../../../library/sdk/three/v185/bounds.ts';
+import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
+import { applyInitialLod0 } from '../../../library/sdk/three/v185/worldFlora.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
+import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount.ts';
 import {
   clipAnimatedScaleNodeNames,
   collectGltfExpressionVariants,
   resetGltfExpressionVariants,
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
+import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import {
-  addViewportLighting,
   applyStudioEnvironment,
+  addViewportLighting,
   configureStudioRendererTone,
   fitDirectionalShadowBounds,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
-import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
-import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
-import {
-  applyInitialLod0,
-  computeWorldFrustumPlanes,
-} from '../../../packages/render-core/src/worldLoadHelp.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
-import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
-import { bindWorldRootPom } from '../../../packages/render-core/src/worldWaterPom.ts';
-import { loadGlbFromCache } from './cache.js';
 import { disposeObjectResources } from './scene.js';
 
 const THUMB_WIDTH = 640;
@@ -70,43 +67,12 @@ const applyClipPose = (sceneRoot, animations, domain, peakTimeSec) => {
   return mixer;
 };
 
-const resolveRelativeUrl = (relPath, baseUrl) => {
-  if (/^(https?:|blob:|data:)/i.test(relPath)) return relPath;
-  const base = new URL(baseUrl, window.location.href);
-  return new URL(relPath, base).href;
-};
-
 const loadWorldPreviewRoot = async (manifestUrl, structures) => {
-  const res = await fetch(manifestUrl);
-  if (!res.ok) throw new Error(`Failed to fetch world manifest (${res.status}): ${manifestUrl}`);
-  const manifest = await res.json();
-  if (!manifest.horizonFile) {
-    const bundle = await loadWorldFromManifestUrl(manifestUrl, {
-      structures,
-      loadGlb: loadGlbFromCache,
-    });
-    return { root: bundle.scene, manifest };
-  }
-  const root = new THREE.Group();
-  root.name = `world_${manifest.id || 'scene'}`;
-  root.userData.worldMeta = {
-    size: manifest.size || 256,
-    heightMin: manifest.heightMin ?? -20,
-    heightMax: manifest.heightMax ?? 90,
-    ...(manifest.playableBounds ? { playableBounds: manifest.playableBounds } : {}),
-    ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
-    worldState: manifest.worldState || null,
-  };
-  const partUrls = [manifest.horizonFile, manifest.canopyFile].filter(Boolean);
-  const parts = await Promise.all(
-    partUrls.map((rel) => loadGlbFromCache(resolveRelativeUrl(rel, manifestUrl))),
-  );
-  for (const part of parts) {
-    applyInitialLod0(part.scene);
-    root.add(part.scene);
-  }
-  bindWorldRootPom(root, root);
-  return { root, manifest };
+  const bundle = await loadWorldFromManifestUrl(manifestUrl, {
+    structures,
+    loadGlb: loadGlbFromCache,
+  });
+  return { root: bundle.scene, manifest: bundle.manifest };
 };
 
 const snapCanvasOutput = (canvas, asDataUrl) => {
@@ -186,8 +152,8 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
 const renderWorldAsset = async (ctx, spec, asDataUrl) => {
   const { canvas, renderer } = ctx;
   const worldScene = new THREE.Scene();
-  const atmo = createWorldAtmosphere(worldScene, renderer, { fastSoftware: true });
-  const post = createWorldPost(renderer, worldScene, { fastSoftware: true });
+  const atmo = createAshfoxWorldAtmosphere(worldScene, renderer);
+  const post = createAshfoxWorldPost(renderer, worldScene);
   let worldRoot = null;
   let water = null;
   try {
@@ -215,7 +181,7 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
     atmo.attach(worldRoot, camera);
     atmo.setEnabled(true);
     atmo.update(camera, 0);
-    water = mountWorldWater(worldRoot);
+    water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
     post.setSize(THUMB_WIDTH, THUMB_HEIGHT);
     post.setEnabled(true);

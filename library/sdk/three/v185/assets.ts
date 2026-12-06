@@ -40,7 +40,7 @@ export function cloneAshfoxScene(source: THREE.Object3D): THREE.Object3D {
   return clone;
 }
 
-export function forEachSceneTexture(
+function forEachSceneTexture(
   root: THREE.Object3D,
   visit: (tex: THREE.Texture) => void,
 ): void {
@@ -81,27 +81,44 @@ interface SharedTexStore {
   readonly pathQueries: Map<string, string>;
 }
 
+function resolveSharedTexUrl(
+  store: SharedTexStore,
+  parser: GLTFParser,
+  uri: string,
+): { readonly effUri: string; readonly resolvedUrl: string } {
+  const baseDir = parser.options.path ?? '';
+  const q = store.pathQueries.get(baseDir);
+  const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
+  const rawUrl = THREE.LoaderUtils.resolveURL(effUri, baseDir);
+  const mgr = parser.options.manager as { resolveURL?: (url: string) => string } | undefined;
+  const resolvedUrl = mgr?.resolveURL ? mgr.resolveURL(rawUrl) : rawUrl;
+  return { effUri, resolvedUrl };
+}
+
 function loadSharedExtraUri(
   store: SharedTexStore,
   parser: GLTFParser,
   uri: string,
   samplerKey: string,
 ): Promise<THREE.Texture | null> {
-  const baseDir = parser.options.path ?? '';
-  const q = store.pathQueries.get(baseDir);
-  const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
-  const key = `${THREE.LoaderUtils.resolveURL(effUri, baseDir)}#${samplerKey}`;
+  const { effUri, resolvedUrl } = resolveSharedTexUrl(store, parser, uri);
+  const key = `${resolvedUrl}#${samplerKey}`;
   const existing = store.byKey.get(key);
   if (existing) return existing;
   const texLoader = parser.options.manager.getHandler(effUri) ?? parser.textureLoader;
-  const url = THREE.LoaderUtils.resolveURL(effUri, baseDir);
-  const pending = loadTextureUrl(texLoader, url).then((tex): THREE.Texture | null => {
+  const pending = loadTextureUrl(texLoader, resolvedUrl).then((tex): THREE.Texture | null => {
     if (tex) {
       tex.flipY = false;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       store.keyOf.set(tex, key);
       store.resolved.set(key, tex);
+      tex.addEventListener('dispose', () => {
+        if (store.resolved.get(key) === tex) {
+          store.resolved.delete(key);
+          store.byKey.delete(key);
+        }
+      });
     } else if (store.byKey.get(key) === pending) {
       store.byKey.delete(key);
     }
@@ -171,17 +188,18 @@ function createSharedTextures() {
       if (source === undefined || !uri || uri.startsWith('data:') || uri.startsWith('blob:')) {
         return null;
       }
-      const baseDir = parser.options.path ?? '';
-      const q = pathQueries.get(baseDir);
-      const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
-      const key = `${THREE.LoaderUtils.resolveURL(effUri, baseDir)}#${JSON.stringify(
+      const { effUri, resolvedUrl } = resolveSharedTexUrl(store, parser, uri);
+      const key = `${resolvedUrl}#${JSON.stringify(
         def?.sampler === undefined ? null : (json.samplers?.[def.sampler] ?? null),
       )}`;
       let hit = byKey.get(key);
       if (!hit) {
         const imgDef = json.images![source]!;
         const prevUri = imgDef.uri;
-        if (effUri !== prevUri) imgDef.uri = effUri;
+        const baseDir = parser.options.path ?? '';
+        const targetUri =
+          resolvedUrl !== THREE.LoaderUtils.resolveURL(effUri, baseDir) ? resolvedUrl : effUri;
+        if (targetUri !== prevUri) imgDef.uri = targetUri;
         let pending: Promise<THREE.Texture | null>;
         try {
           const texLoader = parser.options.manager.getHandler(effUri) ?? parser.textureLoader;
@@ -190,6 +208,12 @@ function createSharedTextures() {
               if (tex) {
                 keyOf.set(tex, key);
                 resolved.set(key, tex);
+                tex.addEventListener('dispose', () => {
+                  if (resolved.get(key) === tex) {
+                    resolved.delete(key);
+                    byKey.delete(key);
+                  }
+                });
               } else if (byKey.get(key) === pending) {
                 byKey.delete(key);
               }
@@ -240,6 +264,16 @@ function createSharedTextures() {
 }
 
 const ashfoxSharedTextures = createSharedTextures();
+export const sharedTexturePlugin = ashfoxSharedTextures.plugin;
+
+export function registerSharedTextures<T extends AshfoxGltfLoaderLike>(loader: T): T {
+  loader.register?.(ashfoxSharedTextures.plugin);
+  return loader;
+}
+
+export function trackSharedTextureUrlQuery(url: string): void {
+  ashfoxSharedTextures.trackUrlQuery(url);
+}
 
 function releaseSceneResources(root: THREE.Object3D): void {
   root.traverse((obj) => {

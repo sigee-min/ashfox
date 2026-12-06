@@ -377,11 +377,10 @@ const assertExhaustiveStrata = (): void => {
   assert.ok(oakTrunk.positions.length > 0);
   const matExtras = (
     buildTerrainPbrMaterial(1).extras as {
-      ashfoxTerrainArray: { lipLayers: readonly number[]; orientableLayers: readonly number[] };
+      ashfoxTerrainArray: { cols: number; rows: number; tilePx: number; layerCount: number };
     }
   ).ashfoxTerrainArray;
-  assert.deepEqual(matExtras.lipLayers, []);
-  assert.deepEqual(matExtras.orientableLayers, []);
+  assert.ok(matExtras.layerCount > 0);
 };
 
 const assertGreedyUvTransform = (): void => {

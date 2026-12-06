@@ -10,7 +10,7 @@ import type {
 import type { AshfoxManifest, AshfoxManifestAsset, AshfoxRuntimeOptions } from './types';
 
 /** Apply the pack filter hint: `nearest` keeps pixel art crisp with no mipmaps. */
-export function applyAshfoxSpriteFilter(
+function applyAshfoxSpriteFilter(
   texture: THREE.Texture,
   filter: AshfoxSpriteFilter,
 ): THREE.Texture {
@@ -29,7 +29,7 @@ export function applyAshfoxSpriteFilter(
 }
 
 /** Convert a top-left-origin atlas `uv` rect into three.js UV space for a `flipY` texture. */
-export function ashfoxAtlasUv(
+function ashfoxAtlasUv(
   doc: AshfoxSpriteAtlasDoc,
   id: string,
 ): readonly [number, number, number, number] | undefined {

@@ -3,7 +3,9 @@ import { BuildFailure } from '@ashfox/asset-build';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
 import {
   buildStructureBakedMesh,
+  buildStructureGlbBytes,
   collectStructureCutBands,
+  emitVfxGlb,
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   formatDidYouMean,
@@ -84,27 +86,45 @@ const buildStructureCutSlices = (
 ) =>
   collectStructureCutBands(structure.grid.floors, structure.grid.size[1]).map((entry) => ({
     ...entry,
-    bakedMesh: buildStructureBakedMesh(structure.grid, structure.lighting, structure.customModels, {
-      cutawayY: entry.cutY,
-    }),
+    glb: Buffer.from(
+      buildStructureGlbBytes(
+        {
+          ...structure,
+          bakedMesh: buildStructureBakedMesh(
+            structure.grid,
+            structure.lighting,
+            structure.customModels,
+            { cutawayY: entry.cutY },
+          ),
+        },
+        { includeLods: false },
+      ),
+    ).toString('base64'),
   }));
 
 const structurePayload = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
   v: ViewOptions,
 ) => {
-  const bakedMesh =
+  const cutStructure =
     v.cutaway !== undefined
-      ? buildStructureBakedMesh(structure.grid, structure.lighting, structure.customModels, {
-          cutawayY: v.cutaway,
-        })
-      : structure.bakedMesh;
+      ? {
+          ...structure,
+          bakedMesh: buildStructureBakedMesh(
+            structure.grid,
+            structure.lighting,
+            structure.customModels,
+            { cutawayY: v.cutaway },
+          ),
+        }
+      : structure;
   return {
     structure: {
       id: structure.id,
       size: structure.grid.size,
-      bakedMesh,
-      customModels: structure.customModels,
+      glb: Buffer.from(buildStructureGlbBytes(cutStructure, { includeLods: false })).toString(
+        'base64',
+      ),
       playableMeta: structure.playableMeta,
       floors: structure.grid.floors,
       rooms: structure.grid.rooms,
@@ -128,7 +148,17 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
       ).toString('base64'),
     };
   if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
-  if (asset.product?.kind === 'vfx') return { vfx: asset.product.vfx };
+  if (asset.product?.kind === 'vfx') {
+    const { vfx } = asset.product;
+    return {
+      vfx: {
+        glb: Buffer.from(emitVfxGlb(vfx)).toString('base64'),
+        durationSeconds: vfx.durationSeconds,
+        loop: vfx.loop,
+        flipbookManifest: vfx.flipbookManifest,
+      },
+    };
+  }
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 

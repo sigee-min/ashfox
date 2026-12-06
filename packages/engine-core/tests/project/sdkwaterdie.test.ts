@@ -183,12 +183,17 @@ const run = async (): Promise<void> => {
     path.join(repoRoot, 'library/sdk/three/v185/worldWater.ts'),
     'utf8',
   );
-  const renderWaterSrc = fs.readFileSync(
-    path.join(repoRoot, 'packages/render-core/src/worldWater.ts'),
+  const sdkWaterMountSrc = fs.readFileSync(
+    path.join(repoRoot, 'library/sdk/three/v185/worldWaterMount.ts'),
     'utf8',
   );
   assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);
-  assert.match(renderWaterSrc, /applyWaterEnvMap/);
+  assert.match(sdkWaterMountSrc, /applyWaterEnvMap/);
+  assert.equal(
+    fs.existsSync(path.join(repoRoot, 'packages/render-core/src/worldWater.ts')),
+    false,
+    'render-core must not duplicate worldWater.ts',
+  );
   assert.equal(
     fs.existsSync(path.join(repoRoot, 'scripts/landing/viewer/worldWater.js')),
     false,
@@ -347,17 +352,17 @@ const run = async (): Promise<void> => {
     // PMREM CubeUV textures must NEVER bind to uEnvMap; only EquirectangularReflectionMapping binds
     const cubeUvTex = new THREE.DataTexture(new Uint8Array([255, 0, 255, 255]), 1, 1);
     cubeUvTex.mapping = THREE.CubeUVReflectionMapping;
-    mod.updateAshfoxWaterEnv(shaderWaterMat, cubeUvTex);
+    mod.applyWaterEnvMap(shaderWaterMat.uniforms, cubeUvTex);
     assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 0);
     assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, null);
 
     const eqTex = new THREE.DataTexture(new Uint8Array([120, 180, 255, 255]), 1, 1);
     eqTex.mapping = THREE.EquirectangularReflectionMapping;
-    mod.updateAshfoxWaterEnv(shaderWaterMat, eqTex);
+    mod.applyWaterEnvMap(shaderWaterMat.uniforms, eqTex);
     assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 1);
     assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, eqTex);
 
-    mod.updateAshfoxWaterEnv(shaderWaterMat, null);
+    mod.applyWaterEnvMap(shaderWaterMat.uniforms, null);
     assert.equal(shaderWaterMat.uniforms.uHasEnvMap!.value, 0);
     assert.equal(shaderWaterMat.uniforms.uEnvMap!.value, null);
 

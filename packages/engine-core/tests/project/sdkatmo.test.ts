@@ -9,7 +9,12 @@ import {
   WORLD_ATMO_TUNING,
   WORLD_GRADE_FRAGMENT_GLSL,
   WORLD_SKY_FRAGMENT_GLSL,
+  WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
+import {
+  SDK_DEFAULT_ATMO_TUNING,
+  SDK_DEFAULT_WATER_TUNING,
+} from '../../../../library/sdk/three/v185/tuning';
 import { formatShaderFloat } from '../../src/settings';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -76,25 +81,49 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /ssao_enabled = true/);
   assert.match(gdRuntime, /glow_enabled = true/);
 
-  // 2. Zero viewer privilege & shared render-core imports
+  // 1b. 4-way tuning SSOT parity across engine-core, Three SDK, Unity SDK, and Godot SDK (#091)
+  for (const [k, v] of Object.entries(SDK_DEFAULT_ATMO_TUNING)) {
+    assert.deepEqual(
+      v,
+      (WORLD_ATMO_TUNING as unknown as Record<string, unknown>)[k],
+      `SDK_DEFAULT_ATMO_TUNING.${k} must match WORLD_ATMO_TUNING`,
+    );
+  }
+  for (const [k, v] of Object.entries(SDK_DEFAULT_WATER_TUNING)) {
+    assert.deepEqual(
+      v,
+      (WORLD_WATER_TUNING as unknown as Record<string, unknown>)[k],
+      `SDK_DEFAULT_WATER_TUNING.${k} must match WORLD_WATER_TUNING`,
+    );
+  }
+  const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  assert.ok(gdAtmo.includes(String(WORLD_ATMO_TUNING.csmMaxFar)));
+  assert.ok(gdAtmo.includes(String(WORLD_WATER_TUNING.reflMaxResolutionPx)));
+  assert.ok(csRuntime.includes(`${WORLD_ATMO_TUNING.csmMaxFar}f`));
+  assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
+
+  // 2. Zero viewer privilege & thin SDK imports in render-core
   for (const retired of [
     'scripts/landing/viewer/worldAtmosphere.js',
     'scripts/landing/viewer/worldPost.js',
     'scripts/landing/viewer/worldWater.js',
     'scripts/landing/viewer/worldLoader.js',
+    'packages/render-core/src/worldAtmo.ts',
+    'packages/render-core/src/worldPost.ts',
+    'packages/render-core/src/worldWater.ts',
+    'packages/render-core/src/worldWaterPom.ts',
+    'packages/render-core/src/worldLoadHelp.ts',
+    'packages/render-core/src/webglSoftware.ts',
   ]) {
     assert.equal(fs.existsSync(path.join(REPO_ROOT, retired)), false, `${retired} must be deleted`);
   }
-  const renderAtmo = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/render-core/src/worldAtmo.ts'),
+  const renderWorldSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',
   );
-  const renderPost = fs.readFileSync(
-    path.join(REPO_ROOT, 'packages/render-core/src/worldPost.ts'),
-    'utf8',
-  );
-  assert.match(renderAtmo, /@ashfox\/engine-core\/exports\/worldSdk/);
-  assert.match(renderPost, /@ashfox\/engine-core\/exports\/worldSdk/);
+  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldAtmo/);
+  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldPost/);
+  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldWaterMount/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uVibrance/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
@@ -112,8 +141,12 @@ const run = async (): Promise<void> => {
     repoRequire,
     mod,
   );
-  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as (scene: THREE.Scene) => {
+  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as (
+    scene: THREE.Scene,
+    renderer?: Record<string, unknown>,
+  ) => {
     attach(root: THREE.Object3D, camera?: THREE.Camera): void;
+    detach(): void;
     setEnabled(next: boolean): boolean;
     update(camera?: THREE.Camera, delta?: number): void;
     getWaterEnv(): { fogDensity: number; sunDir: THREE.Vector3 };
@@ -171,6 +204,30 @@ const run = async (): Promise<void> => {
   atmo.dispose();
   assert.equal(scene.background, origBg);
   assert.equal(scene.fog, origFog);
+  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
+  THREE.PMREMGenerator.prototype.fromScene = () =>
+    ({
+      texture: new THREE.Texture(),
+      dispose: () => undefined,
+    }) as unknown as THREE.WebGLRenderTarget;
+  try {
+    const noShadowAtmo = createAtmo(scene, {
+      shadowMap: { enabled: false },
+      setClearColor: () => undefined,
+    });
+    noShadowAtmo.attach(root, cam);
+    const unshadowedSun = scene.getObjectByName('ashfoxWorldSunLight') as
+      THREE.DirectionalLight | undefined;
+    assert.ok(
+      unshadowedSun?.isDirectionalLight &&
+        unshadowedSun.castShadow === false &&
+        unshadowedSun.intensity > 0,
+    );
+    noShadowAtmo.dispose();
+    assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
+  } finally {
+    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+  }
   origEnv.dispose();
   await verifyDisableAtmosphereOpt(mod.exports);
 };

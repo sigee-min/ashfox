@@ -55,11 +55,8 @@ function getCachedAtmoPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator
 }
 
 export interface AshfoxAtmoOptions {
-  readonly fastSoftware?: boolean;
-  readonly skyFragmentShader?: string;
   readonly tuning?: AshfoxAtmoTuningSpec;
   readonly waterTuning?: AshfoxWaterTuningSpec;
-  readonly isSoftwareRenderer?: (renderer: THREE.WebGLRenderer) => boolean;
 }
 
 interface AshfoxAerialUniforms {
@@ -305,8 +302,7 @@ export function createAshfoxWorldAtmosphere(
   options?: AshfoxAtmoOptions,
 ): AshfoxWorldAtmosphere {
   const tuning = options?.tuning ?? SDK_DEFAULT_ATMO_TUNING;
-  const fastSoftware = Boolean(options?.fastSoftware);
-  const skyFrag = options?.skyFragmentShader ?? `${buildSkyTuningHeader(tuning)}${worldSkyFragRaw}`;
+  const skyFrag = `${buildSkyTuningHeader(tuning)}${worldSkyFragRaw}`;
   const cloudLutTex = createAshfoxCloudLutTexture();
   const skyMat = createSkyMaterial(tuning, skyFrag, cloudLutTex);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 48, 24), skyMat);
@@ -330,7 +326,7 @@ export function createAshfoxWorldAtmosphere(
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
   let csm: CSM | null = null;
-  let fallbackSun: THREE.DirectionalLight | null = null;
+  let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
@@ -341,7 +337,7 @@ export function createAshfoxWorldAtmosphere(
   let savedBg: THREE.Scene['background'] = null;
   let savedFog: THREE.Scene['fog'] = null;
   let worldRoot: THREE.Object3D | null = null;
-  let worldSize = 256;
+  let worldSize = 0;
   let elapsed = 0;
   let sunIntensity = tuning.sunDayIntensity;
   const csmState: CsmThrottleState = {
@@ -353,7 +349,7 @@ export function createAshfoxWorldAtmosphere(
   };
 
   const bakeEnvironment = (): void => {
-    if (!renderer || fastSoftware) return;
+    if (!renderer) return;
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
@@ -366,7 +362,6 @@ export function createAshfoxWorldAtmosphere(
   const prepareMeshes = (root: THREE.Object3D): void => {
     bindWorldRootPom(root, worldRoot ?? root, {
       waterTuning: options?.waterTuning,
-      isSoftwareRenderer: options?.isSoftwareRenderer,
     });
     syncWorldFloraSunDir(root, sunDir);
     const bound = new Set<THREE.Material>();
@@ -395,33 +390,42 @@ export function createAshfoxWorldAtmosphere(
     });
   };
 
-  const ensureFallbackSun = (): void => {
-    if (csm || fallbackSun) return;
-    fallbackSun = new THREE.DirectionalLight(sunColor, sunIntensity);
-    fallbackSun.name = 'ashfoxWorldSun';
-    fallbackSun.position.copy(lightDir).multiplyScalar(280);
-    group.add(fallbackSun, fallbackSun.target);
+  const disposeUnshadowedSun = (): void => {
+    if (!sunLight) return;
+    sunLight.target.removeFromParent();
+    sunLight.removeFromParent();
+    sunLight.dispose?.();
+    sunLight = null;
+  };
+
+  const ensureUnshadowedSun = (): void => {
+    if (!sunLight) {
+      sunLight = new THREE.DirectionalLight(sunColor, sunIntensity);
+      sunLight.name = 'ashfoxWorldSunLight';
+      sunLight.castShadow = false;
+      group.add(sunLight, sunLight.target);
+    }
+    sunLight.color.copy(sunColor);
+    sunLight.intensity = sunIntensity;
+    sunLight.position.copy(lightDir).multiplyScalar(100);
+    sunLight.updateMatrixWorld();
   };
 
   const ensureCsm = (camera?: THREE.Camera): void => {
-    if (csm || !camera || fastSoftware || (renderer && !renderer.shadowMap.enabled)) {
-      if (!csm) ensureFallbackSun();
+    if (renderer && !renderer.shadowMap.enabled) {
+      ensureUnshadowedSun();
       return;
     }
-    if (fallbackSun) {
-      fallbackSun.target.removeFromParent();
-      fallbackSun.removeFromParent();
-      fallbackSun = null;
-    }
-    const soft = Boolean(renderer && options?.isSoftwareRenderer?.(renderer));
+    disposeUnshadowedSun();
+    if (csm || !camera) return;
     csm = new CSM({
       camera,
       parent: group,
-      cascades: soft ? 1 : tuning.csmCascades,
+      cascades: tuning.csmCascades,
       maxFar: tuning.csmMaxFar,
       mode: 'custom',
       customSplitsCallback: computeCsmSplits,
-      shadowMapSize: soft ? Math.min(tuning.csmShadowMapSize, 512) : tuning.csmShadowMapSize,
+      shadowMapSize: tuning.csmShadowMapSize,
       shadowBias: tuning.csmShadowBias,
       lightDirection: lightDir.clone().negate(),
       lightIntensity: sunIntensity,
@@ -482,11 +486,8 @@ export function createAshfoxWorldAtmosphere(
         if (idx > 0) l.shadow.needsUpdate = true;
       });
       csmState.hasPos = false;
-    } else if (fallbackSun) {
-      fallbackSun.color.copy(sunColor);
-      fallbackSun.intensity = sunIntensity;
-      fallbackSun.position.copy(lightDir).multiplyScalar(280);
     }
+    if (sunLight) ensureUnshadowedSun();
     const density = computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult);
     aerial.uAerialFogDensity.value = density;
     if (fog) {
@@ -534,11 +535,10 @@ export function createAshfoxWorldAtmosphere(
         root.userData as
           { worldMeta?: { size?: number; worldState?: AshfoxWorldStateMeta } } | undefined
       )?.worldMeta;
-      worldSize = meta?.size || 256;
+      worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
       applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning));
       if (camera) ensureCsm(camera);
-      else ensureFallbackSun();
       bakeEnvironment();
       prepareMeshes(root);
       attached = true;
@@ -558,6 +558,7 @@ export function createAshfoxWorldAtmosphere(
       csm?.remove();
       csm?.dispose();
       csm = null;
+      disposeUnshadowedSun();
     },
     setEnabled: (next) => {
       enabled = Boolean(next);

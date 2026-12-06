@@ -23,16 +23,20 @@ try {
       contents: `
         import * as THREE from 'three';
         export { THREE };
-        export * from ${src('packages/render-core/src/glbPrepare.ts')};
+        export {
+          prepareAshfoxScene,
+          isAshfoxLoopClip,
+          applyAshfoxLoop,
+        } from ${src('packages/render-core/src/index.ts')};
         export {
           prepareAshfoxTemplate,
           isAshfoxLoopClip as sdkIsAshfoxLoopClip,
           applyAshfoxLoop as sdkApplyAshfoxLoop,
         } from ${src('library/sdk/three/v185/glbPrepare.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
-        export { loadGlbFromCache } from ${src('scripts/landing/viewer/cache.js')};
-        export { createVfxThreeGroup } from ${src('packages/render-core/src/vfxRender.ts')};
-        export { compileVfxRecipe, VFX_PALETTES } from ${src('packages/engine-core/src/index.ts')};
+        export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
+        export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};
+        export { compileVfxRecipe, emitVfxGlb, VFX_PALETTES } from ${src('packages/engine-core/src/index.ts')};
       `,
       resolveDir: repoRoot,
       loader: 'js',
@@ -257,11 +261,14 @@ try {
   ];
   for (const recipe of vfxRecipes) {
     const vfx = P.compileVfxRecipe(recipe);
-    const state = P.createVfxThreeGroup(vfx);
-    const materials = [
-      ...state.elements.map((el) => [el.spec.blendMode, el.material]),
-      ...state.bursts.flatMap((b) => b.particles.map((p) => [b.spec.blendMode, p.material])),
-    ];
+    const state = await P.loadVfxGlbScene(P.emitVfxGlb(vfx));
+    const materials = [];
+    state.root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const blendMode = obj.material?.userData?.ashfoxBlendMode;
+      if (blendMode) materials.push([blendMode, obj.material]);
+    });
+    assert.ok(materials.length > 0, `${recipe.name}: GLB carries ashfoxBlendMode materials`);
     for (const [blendMode, material] of materials) {
       const shipped = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
       shipped.material.userData = { ashfoxBlendMode: blendMode };

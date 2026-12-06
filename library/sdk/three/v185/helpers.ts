@@ -262,3 +262,123 @@ export function applySpawnTransform(
     else root.rotation.copy(r as THREE.Euler);
   }
 }
+
+const LOD_TIER_NAME_RE = /(?:^|_)LOD([0-2])$/i;
+const EXCLUDED_WORLD_BOUNDS_RE = /^(?:world_horizon|ashfoxWorldSky|ashfoxWorldAtmosphere)/;
+
+/** Resolves LOD tier index (`0 | 1 | 2`) from `ashfoxTier`, `ashfoxLod`, or `*_LOD[0-2]` node name. */
+export function resolveAshfoxLodTier(obj: THREE.Object3D): 0 | 1 | 2 | null {
+  const ud = obj.userData as { ashfoxTier?: unknown; ashfoxLod?: unknown } | undefined;
+  if (ud?.ashfoxTier === 0 || ud?.ashfoxTier === 1 || ud?.ashfoxTier === 2) return ud.ashfoxTier;
+  const raw = ud?.ashfoxLod;
+  if (raw === 0 || raw === 1 || raw === 2) return raw;
+  if (typeof raw === 'string') {
+    const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
+    if (sm) return Number(sm[1]) as 0 | 1 | 2;
+  }
+  if (raw && typeof raw === 'object') {
+    const t = (raw as { tier?: unknown }).tier;
+    if (t === 0 || t === 1 || t === 2) return t;
+  }
+  const m = LOD_TIER_NAME_RE.exec(obj.name || '');
+  return m ? (Number(m[1]) as 0 | 1 | 2) : null;
+}
+
+/** Walks children of `root`, stopping descent at any tier root (`ashfoxTier`, `ashfoxLod`, or `*_LOD[0-2]`). */
+export function visitTierRoots(
+  root: THREE.Object3D,
+  onTier: (obj: THREE.Object3D, tier: 0 | 1 | 2) => void,
+): void {
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop();
+    if (!obj) continue;
+    const tier = obj === root ? null : resolveAshfoxLodTier(obj);
+    if (tier !== null) {
+      onTier(obj, tier);
+      continue;
+    }
+    for (let i = obj.children.length - 1; i >= 0; i -= 1) stack.push(obj.children[i]!);
+  }
+}
+
+/** Sets initial LOD0 visibility across `ashfoxTier`, `ashfoxLod`, and `*_LOD[0-2]` subtrees. */
+export function applyWorldInitialLod0(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    const tier = resolveAshfoxLodTier(obj);
+    if (tier !== null) obj.visible = tier === 0;
+  });
+}
+
+export interface WorldMetaView {
+  readonly size?: number;
+  readonly edge?: string;
+  readonly playableBounds?: {
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+  };
+  readonly cameraSpawn?: {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovDeg: number;
+    readonly minDistance: number;
+    readonly maxDistance: number;
+  };
+}
+
+export function computePlayableWorldBounds(root: THREE.Object3D): THREE.Box3 {
+  const meta = (root.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
+  if (meta?.playableBounds) {
+    const { min, max } = meta.playableBounds;
+    return new THREE.Box3(
+      new THREE.Vector3(min[0], min[1], min[2]),
+      new THREE.Vector3(max[0], max[1], max[2]),
+    );
+  }
+  const box = new THREE.Box3();
+  const stack: THREE.Object3D[] = [root];
+  root.updateMatrixWorld(true);
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (EXCLUDED_WORLD_BOUNDS_RE.test(cur.name || '')) continue;
+    const mesh = cur as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      mesh.geometry.computeBoundingBox();
+      if (mesh.geometry.boundingBox) {
+        box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+      }
+    }
+    for (const child of cur.children) stack.push(child);
+  }
+  if (box.isEmpty() && typeof meta?.size === 'number') {
+    const half = meta.size * 0.5;
+    box.set(new THREE.Vector3(-half, -20, -half), new THREE.Vector3(half, 90, half));
+  }
+  return box;
+}
+
+export function computeWorldFrustumPlanes(
+  root?: THREE.Object3D | null,
+): { readonly near: number; readonly far: number; readonly size: number } {
+  const meta = (root?.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
+  const size = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
+  let horizonRadius =
+    meta?.edge === 'ocean' ? Math.max(4200, size * 0.5 + 2048) : Math.max(128, size * 1.5);
+  const horizon =
+    root && typeof root.getObjectByName === 'function'
+      ? root.getObjectByName('world_horizon')
+      : undefined;
+  if (horizon) {
+    const hBox = new THREE.Box3().setFromObject(horizon);
+    if (!hBox.isEmpty()) {
+      horizonRadius = Math.max(
+        horizonRadius,
+        Math.hypot(
+          Math.max(Math.abs(hBox.min.x), Math.abs(hBox.max.x)),
+          Math.max(Math.abs(hBox.min.z), Math.abs(hBox.max.z)),
+        ),
+      );
+    }
+  }
+  return { near: 0.25, far: Math.max(size * 6, horizonRadius * 1.25), size };
+}

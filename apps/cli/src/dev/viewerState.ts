@@ -2,7 +2,9 @@ import * as path from 'node:path';
 import type { Snapshot } from '@ashfox/asset-build';
 import { evaluateSoundQuality } from '@ashfox/audio-core';
 import {
+  buildStructureGlbBytes,
   collectInspectRefs,
+  emitVfxGlb,
   evaluateAssetQuality,
   evaluateSpriteQuality,
 } from '@ashfox/engine-core';
@@ -71,8 +73,7 @@ const attachViewerPayload = (
       structure: {
         id: s.id,
         size: s.grid.size,
-        bakedMesh: s.bakedMesh,
-        customModels: s.customModels,
+        glb: Buffer.from(buildStructureGlbBytes(s, { includeLods: false })).toString('base64'),
         playableMeta: s.playableMeta,
         floors: s.grid.floors,
         rooms: s.grid.rooms,
@@ -88,7 +89,18 @@ const attachViewerPayload = (
     }));
     return { ...base, sounds };
   }
-  if (product?.kind === 'vfx') return { ...base, vfx: product.vfx };
+  if (product?.kind === 'vfx') {
+    const { vfx } = product;
+    return {
+      ...base,
+      vfx: {
+        glb: Buffer.from(emitVfxGlb(vfx)).toString('base64'),
+        durationSeconds: vfx.durationSeconds,
+        loop: vfx.loop,
+        flipbookManifest: vfx.flipbookManifest,
+      },
+    };
+  }
   if (product?.kind === 'world') {
     return {
       ...base,

@@ -2,15 +2,15 @@ import * as THREE from 'three';
 import { createStudioIbl } from './viewer/ibl.js';
 import { createStudioStage } from './viewer/scene.js';
 import { createStudioControls, createMotionController } from './viewer/controls.js';
-import { createLodController } from './viewer/lod.js';
+import { createLodController } from '../../packages/render-core/src/lodController.ts';
 import { mountWorldBackdrop } from './viewer/backdrop.js';
 import { createViewerMounts } from './viewer/mounts.js';
 import { createSectionCut } from './viewer/section.js';
-import { loadGlbFromCache } from './viewer/cache.js';
+import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
 import { createThumbnailController } from './viewer/thumbs.js';
 import { createViewportHost } from './viewer/viewportHost.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
-import { mountWorldWater } from '../../packages/render-core/src/worldWater.ts';
+import { mountAshfoxWorldWater } from '../../library/sdk/three/v185/worldWaterMount.ts';
 
 const isWorldManifestUrl = (url) =>
   typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
@@ -214,7 +214,7 @@ const createStudioController = (host, initialOptions = {}) => {
       stage.resize(dims.w, dims.h);
       vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
-      worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
+      worldWater = domain === 'world' ? mountAshfoxWorldWater(currentModel) : null;
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations);
 

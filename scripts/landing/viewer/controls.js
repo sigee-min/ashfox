@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { computeWorldFrustumPlanes } from '../../../packages/render-core/src/worldLoadHelp.ts';
+import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers.ts';
 import { createSpectatorCameraController } from './spectatorCamera.js';
 export { createMotionController } from './motion.js';
 
