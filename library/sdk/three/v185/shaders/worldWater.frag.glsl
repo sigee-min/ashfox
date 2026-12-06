@@ -40,6 +40,7 @@ varying float vWaveCrest;
 varying float vMarine;
 varying vec4 vReflCoord;
 varying float vSkyAccess;
+varying vec4 vAshfoxAerial;
 
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -287,19 +288,7 @@ void main() {
     col = mix(col, mix(vec3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten), uIsUnderwater);
     alpha = mix(alpha, mix(0.94, 0.52, winMask), uIsUnderwater);
   } else {
-    float fgClear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, dist);
-    float farMix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
-    float rayleighT = clamp(1.0 - exp(-max(dist - ASHFOX_AERIAL_NEAR_M, 0.0) * max(uFogDensity, 0.0) * 1.15), 0.0, 0.88) * fgClear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
-    vec3 midSteel = mix(uSkyColor * 1.12, mix(vec3(0.46, 0.62, 0.82), uHorizonColor, 0.28), 0.54);
-    vec3 farHaze = mix(mix(vec3(0.58, 0.74, 0.92), uHorizonColor, 0.65), uFogColor, 0.42);
-    vec3 scatterCol = mix(midSteel, farHaze, farMix);
-    float mieDot = max(dot(-V, L), 0.0);
-    scatterCol += uSunColor * (pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38) * ASHFOX_AERIAL_MIE_GAIN * farMix;
-    vec3 subShadow = vec3(0.0024, 0.0034, 0.0056);
-    float subMix = clamp(max(1.0 - skyAccess, uCameraSubterraneanFactor * 0.85), 0.0, 1.0);
-    scatterCol = mix(scatterCol, subShadow, subMix);
-    float expFog = 1.0 - exp(-pow(dist * max(uFogDensity, 0.0), 2.0));
-    col = mix(col, scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
+    col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   }
 
   gl_FragColor = vec4(softShoulderCap(col), alpha);

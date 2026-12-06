@@ -1,11 +1,20 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_back, fog_disabled;
 uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_nearest_mipmap, repeat_enable;
 uniform vec4 albedo_col = vec4(1.0);
 uniform float flora_time = 0.0;
 uniform float flora_amp = 0.10;
 uniform float flora_freq = 1.15;
+uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
+uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
+uniform vec3 sky_color : source_color = vec3(0.28, 0.50, 0.79);
+uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
+uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
+uniform float fog_density = 0.0012;
+uniform float camera_subterranean_factor = 0.0;
+varying vec4 vAshfoxAerial;
+
 void vertex() {
 	float t_sway = UV2.y;
 	if (t_sway > 0.0) {
@@ -34,10 +43,35 @@ void vertex() {
 			dot(world_disp, c2) / max(1e-8, dot(c2, c2))
 		);
 	}
+	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
+	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 aerial_vec = world_pos - cam_pos;
+	float aerial_dist = length(aerial_vec);
+	vec3 aerial_dir = aerial_vec / max(aerial_dist, 0.0001);
+	float fg_clear = smoothstep(36.0, 210.0, aerial_dist);
+	float far_mix = smoothstep(210.0, 860.0, aerial_dist);
+	float fog_den = max(fog_density, 0.0);
+	float rayleigh_t = clamp(1.0 - exp(-max(aerial_dist - 36.0, 0.0) * fog_den * 1.15), 0.0, 0.88) * fg_clear * 0.88;
+	vec3 mid_steel = mix(sky_color * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon_color, 0.28), 0.54);
+	vec3 far_haze = mix(mix(vec3(0.58, 0.74, 0.92), horizon_color, 0.65), fog_color, 0.42);
+	vec3 scatter_col = mix(mid_steel, far_haze, far_mix);
+	float m = max(dot(aerial_dir, normalize(sun_dir)), 0.0);
+	float m2 = m * m;
+	float m4 = m2 * m2;
+	float m8 = m4 * m4;
+	float m24 = m8 * m8 * m8;
+	scatter_col += sun_color * (m4 * 0.42 + m24 * 0.38) * 0.28 * far_mix;
+	vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
+	float sub_mix = clamp(camera_subterranean_factor * 0.85, 0.0, 1.0);
+	scatter_col = mix(scatter_col, sub_shadow, sub_mix);
+	float fog_d = aerial_dist * fog_den;
+	float exp_fog = 1.0 - exp(-(fog_d * fog_d));
+	vAshfoxAerial = vec4(scatter_col, clamp(max(rayleigh_t, exp_fog), 0.0, 0.96));
 }
+
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * albedo_col * COLOR;
-	ALBEDO = c.rgb;
+	ALBEDO = mix(c.rgb, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
 	ROUGHNESS = 0.82;
 }

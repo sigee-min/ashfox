@@ -808,6 +808,13 @@ class AshfoxWorldHandle:
 	var _water_time: float = 0.0
 	var _flora_time: float = 0.0
 	var _flora_sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42).normalized()
+	var _has_aerial_params: bool = false
+	var _aerial_sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42).normalized()
+	var _aerial_sun_color: Color = Color(1.0, 0.96, 0.88)
+	var _aerial_sky_color: Color = Color(0.28, 0.56, 0.92)
+	var _aerial_horizon_color: Color = Color(0.66, 0.80, 0.95)
+	var _aerial_fog_color: Color = Color(0.68, 0.78, 0.88)
+	var _aerial_fog_density: float = 0.0012
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
 	var _world_env: WorldEnvironment = null
@@ -1042,7 +1049,10 @@ class AshfoxWorldHandle:
 			return
 		_water_mat_seen[id] = true
 		if mat is ShaderMaterial:
-			_water_shader_mats.append(mat as ShaderMaterial)
+			var sm := mat as ShaderMaterial
+			_water_shader_mats.append(sm)
+			if _has_aerial_params:
+				_apply_aerial_params_to_mat(sm)
 		elif mat is BaseMaterial3D:
 			_water_base_mats.append(mat as BaseMaterial3D)
 
@@ -1051,14 +1061,20 @@ class AshfoxWorldHandle:
 			var id: int = mat.get_instance_id()
 			if not _flora_mat_seen.has(id):
 				_flora_mat_seen[id] = true
-				_flora_mats.append(mat as ShaderMaterial)
+				var sm := mat as ShaderMaterial
+				_flora_mats.append(sm)
+				if _has_aerial_params:
+					_apply_aerial_params_to_mat(sm)
 
 	func _track_terrain_arr_mat(mat: Material) -> void:
 		if mat is ShaderMaterial:
 			var id: int = mat.get_instance_id()
 			if not _terrain_mat_seen.has(id):
 				_terrain_mat_seen[id] = true
-				_terrain_arr_mats.append(mat as ShaderMaterial)
+				var sm := mat as ShaderMaterial
+				_terrain_arr_mats.append(sm)
+				if _has_aerial_params:
+					_apply_aerial_params_to_mat(sm)
 
 	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array) -> void:
 		if scope == null:
@@ -1638,6 +1654,8 @@ class AshfoxWorldHandle:
 			_sun_light.light_color = sun_col
 			_sun_light.light_energy = sun_int
 			_sun_light.look_at_from_position(light_dir * 200.0, Vector3.ZERO, Vector3.UP)
+		var aerial_sun_col := sun_col * (0.2 + 0.8 * daylight)
+		var fog_dens: float = maxf(0.0, float(st.get("fogDensity", ASHFOX_ATMO_FALLBACK_FOG_DENSITY))) * _active_weather_mult()
 		if _sky_mat != null:
 			_ensure_cloud_lut()
 			_sky_mat.set_shader_parameter("zenith_color", zenith)
@@ -1645,16 +1663,24 @@ class AshfoxWorldHandle:
 			_sky_mat.set_shader_parameter("haze_color", haze)
 			_sky_mat.set_shader_parameter("ground_color", haze * 0.55)
 			_sky_mat.set_shader_parameter("sun_dir", sun_dir)
-			_sky_mat.set_shader_parameter("sun_color", sun_col * (0.2 + 0.8 * daylight))
+			_sky_mat.set_shader_parameter("sun_color", aerial_sun_col)
 			_sky_mat.set_shader_parameter("cloud_cover", ASHFOX_ATMO_CLOUD_COVERAGE)
 		_flora_sun_dir = sun_dir
 		_push_flora_param("sun_dir", _flora_sun_dir)
+		_has_aerial_params = true
+		_aerial_sun_dir = sun_dir
+		_aerial_sun_color = aerial_sun_col
+		_aerial_sky_color = zenith
+		_aerial_horizon_color = horizon
+		_aerial_fog_color = haze
+		_aerial_fog_density = fog_dens
+		_push_aerial_params()
 		if _world_env != null and _world_env.environment != null:
 			var env := _world_env.environment
 			env.fog_enabled = true
 			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 			env.fog_light_color = haze
-			env.fog_density = maxf(0.0, float(st.get("fogDensity", ASHFOX_ATMO_FALLBACK_FOG_DENSITY))) * _active_weather_mult()
+			env.fog_density = fog_dens
 			env.fog_aerial_perspective = 0.85
 			env.fog_sun_scatter = 0.35
 			env.fog_sky_affect = 0.72
@@ -1665,6 +1691,31 @@ class AshfoxWorldHandle:
 		_sky_time += dt
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter("sky_time", _sky_time)
+
+	func _apply_aerial_params_to_mat(sm: ShaderMaterial) -> void:
+		if sm == null or not is_instance_valid(sm):
+			return
+		sm.set_shader_parameter("sun_dir", _aerial_sun_dir)
+		sm.set_shader_parameter("sun_color", _aerial_sun_color)
+		sm.set_shader_parameter("sky_color", _aerial_sky_color)
+		sm.set_shader_parameter("horizon_color", _aerial_horizon_color)
+		sm.set_shader_parameter("fog_color", _aerial_fog_color)
+		sm.set_shader_parameter("fog_density", _aerial_fog_density)
+
+	func _push_aerial_to_list(mats: Array[ShaderMaterial]) -> void:
+		for i in range(mats.size() - 1, -1, -1):
+			var sm := mats[i]
+			if sm == null or not is_instance_valid(sm):
+				mats.remove_at(i)
+				continue
+			_apply_aerial_params_to_mat(sm)
+
+	func _push_aerial_params() -> void:
+		_push_aerial_to_list(_terrain_arr_mats)
+		_push_aerial_to_list(_flora_mats)
+		if _water_material is ShaderMaterial:
+			_apply_aerial_params_to_mat(_water_material as ShaderMaterial)
+		_push_aerial_to_list(_water_shader_mats)
 
 	func _push_flora_param(param: String, val: Variant) -> void:
 		for i in range(_flora_mats.size() - 1, -1, -1):

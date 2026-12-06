@@ -60,7 +60,7 @@ const run = async (): Promise<void> => {
   assert.match(threeTs, /ashfoxAcesFilmic/);
   assert.match(threeTs, /ashfoxLinearToSrgb/);
   assert.match(threeTs, /new CSM\(/);
-  assert.match(threeTs, /vAerialWorldPos/);
+  assert.match(threeTs, /vAshfoxAerial/);
 
   assert.match(csRuntime, /ConfigureWorldAtmosphere/);
   assert.match(csRuntime, /ConfigureWorldPostVolume/);

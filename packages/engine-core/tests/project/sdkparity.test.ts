@@ -225,15 +225,15 @@ const threePom = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.fragmentShader,
 ).fragmentShader;
 assert.equal(
-  /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]/.test(
-    csTerrainArr + gdTerrainArr + gdRuntime + threePom,
+  /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]|ashfoxCellDihedral|ashfox_cell_dihedral|uAshfoxLayerOrientMask|_OrientMaskLo/.test(
+    csTerrainArr + gdTerrainArr + threePom,
   ),
   false,
 );
-assert.match(threePom, /uniform ivec2 uAshfoxLayerOrientMask;/);
-assert.match(csTerrainArr, /int _OrientMaskLo;[\s\S]*SampleLevel\(sampler_OrmhArr/);
-assert.match(gdTerrainArr, /uniform ivec2 orient_mask_bits[\s\S]*textureLod\(ormh_arr/);
-assert.match(gdRuntime, /uniform ivec2 orient_mask_bits[\s\S]*textureLod\(ormh_arr/);
+assert.match(threePom, /vAshfoxTView[\s\S]*textureLod\(uAshfoxTerrainOrmhArr/);
+assert.match(csTerrainArr, /vAshfoxMacroVal[\s\S]*SampleLevel\(sampler_OrmhArr/);
+assert.match(gdTerrainArr, /vAshfoxMacroVal[\s\S]*textureLod\(ormh_arr/);
+assert.match(gdRuntime, /textureLod\(ormh_arr/);
 assert.equal(readRepo('packages/render-core/src/worldPost.ts').includes('scene.traverse'), false);
 for (const s of [
   csRuntime.slice(

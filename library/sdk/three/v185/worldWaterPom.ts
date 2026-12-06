@@ -5,7 +5,6 @@ import {
 } from './tuning';
 import {
   ASHFOX_POM_ENABLE_UNIFORM,
-  buildTerrainOrientMask,
   patchThreePomShaderSource,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
@@ -16,8 +15,6 @@ export interface AshfoxTerrainArrayBundle {
   readonly base: THREE.DataArrayTexture;
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
-  readonly orientMask: readonly [number, number];
-  readonly hasOrient: boolean;
   readonly macroScales: readonly [number, number];
 }
 
@@ -155,14 +152,11 @@ export function resolveAshfoxTerrainArray(
   if (!base) return null;
   const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot, 'terrain_ormh');
   const normal = buildAshfoxArrayTex(std.normalMap, meta, false, worldRoot, 'terrain_normal');
-  const orientMask = buildTerrainOrientMask(meta.orientableLayers ?? [], meta.lipLayers ?? []);
   const ms = meta.macroScaleM;
   return {
     base,
     ormh,
     normal,
-    orientMask,
-    hasOrient: orientMask[0] !== 0 || orientMask[1] !== 0,
     macroScales: [ms?.[0] ?? 24, ms?.[1] ?? 96],
   };
 }
@@ -184,14 +178,10 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxTerrainNormArr: { value: bundle.normal ?? bundle.base },
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
-    uAshfoxHasOrient: { value: bundle.hasOrient ? 1 : 0 },
     uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
-    uAshfoxLayerOrientMask: {
-      value: new THREE.Vector2(bundle.orientMask[0], bundle.orientMask[1]),
-    },
     uAshfoxPomScale: { value: software ? 0 : waterTuning.pomHeightScale },
-    uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
-    uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
+    uAshfoxPomFadeStart: { value: Math.min(waterTuning.pomFadeStartM, 5.0) },
+    uAshfoxPomFadeEnd: { value: Math.min(waterTuning.pomFadeEndM, 10.0) },
     uAshfoxMacroScales: { value: new THREE.Vector2(bundle.macroScales[0], bundle.macroScales[1]) },
   });
   const patched = patchThreeTerrainArrayShaderSource(
@@ -233,8 +223,8 @@ export function injectAshfoxPomShader(
     uAshfoxHasHeightMap: { value: 1 },
     uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
     uAshfoxPomScale: { value: software ? 0 : waterTuning.pomHeightScale },
-    uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
-    uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
+    uAshfoxPomFadeStart: { value: Math.min(waterTuning.pomFadeStartM, 5.0) },
+    uAshfoxPomFadeEnd: { value: Math.min(waterTuning.pomFadeEndM, 10.0) },
   });
   const patched = patchThreePomShaderSource(shader.fragmentShader);
   shader.fragmentShader = software ? `#define ASHFOX_NO_POM 1\n${patched}` : patched;
