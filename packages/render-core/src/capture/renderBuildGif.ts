@@ -1,7 +1,7 @@
-import * as THREE from 'three';
 import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
 
 import { applyAnimationPose } from '../animationPose';
+import { computeRenderedSceneBounds } from '../bounds';
 import type { CameraMode } from '../cameraPresets';
 import type { ProjectSceneProjection } from '../sceneTypes';
 import type { ViewportEnvironmentId } from '../viewportEnvironment';
@@ -150,8 +150,7 @@ export const renderBuildGif = async (
     neutral = createCaptureProjection(options.document, { showTextures: false });
     textured = createCaptureProjection(options.document);
     frameCaptureObject(surface, options.cameraMode, textured.root);
-    textured.root.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(textured.root);
+    const bounds = computeRenderedSceneBounds(textured.root);
     fitDirectionalShadowBounds(surface.scene, bounds);
     groundShadow = createGroundContactShadow(bounds, {
       studioStage: options.environment === 'studio',

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import type { CompiledModel, StructureProduct } from '@ashfox/engine-core';
 
+import { computeRenderedSceneBounds } from './bounds';
 import { createObservationDiorama } from './diorama';
 import { appendBakedBatches } from './structureMaterials';
 import { appendCustomInstances, appendWarmPointLights } from './structureProps';
@@ -73,9 +74,8 @@ export const buildStructureScene = async (
   const activeMesh = options.bakedMesh ?? payload.bakedMesh;
   await appendStructureGeometry(root, payload, activeMesh, options, disposables);
   appendWarmPointLights(root, payload.playableMeta, options);
-  root.updateMatrixWorld(true);
   const [w, h, d] = payload.size;
-  const bounds = new THREE.Box3().setFromObject(root);
+  const bounds = computeRenderedSceneBounds(root);
   if (bounds.isEmpty()) {
     bounds.set(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2));
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
+import { computeRenderedSceneBounds } from '../bounds';
 import { waitForProjectionTextures } from '../captureSurface';
 import { projectToThreeScene } from '../projection';
 import { buildStructureScene, type StructureObservationPayload } from '../structureRender';
@@ -96,8 +97,7 @@ export const mountModelContent = async (
     showWireframe: false,
   });
   await waitForProjectionTextures(proj);
-  proj.root.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(proj.root);
+  const bounds = computeRenderedSceneBounds(proj.root);
   fitDirectionalShadowBounds(ctx.activeScene, bounds);
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
   ctx.activeScene.add(groundShadow.object, proj.root);

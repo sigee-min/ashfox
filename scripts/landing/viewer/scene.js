@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeRenderedSceneBounds } from '../../../packages/render-core/src/bounds.ts';
 import {
   STUDIO_LIGHTING_PROFILE,
   addViewportLighting,
@@ -279,7 +280,7 @@ export const createStudioStage = (scene, renderer, host) => {
 
     const bounds = isWorld
       ? computePlayableWorldBounds(modelRoot)
-      : new THREE.Box3().setFromObject(modelRoot);
+      : computeRenderedSceneBounds(modelRoot);
     activeBounds = bounds.isEmpty()
       ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
       : bounds;
