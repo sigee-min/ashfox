@@ -286,9 +286,17 @@ structure s {
     const gltf = (await validateGltfBinary(glbFile.data, req)) as {
       accessors?: { count: number }[];
       nodes: {
+        name?: string;
+        children?: number[];
+        extras?: { ashfoxRole?: string; cullDistanceM?: number; castShadowInWorld?: boolean };
         extensions?: { EXT_mesh_gpu_instancing?: { attributes: { TRANSLATION: number } } };
       }[];
     };
+    const interiorNode = gltf.nodes.find((n) => n.name === 's_interior_props');
+    assert.ok(interiorNode, 'structure GLB exports explicit *_interior_props node');
+    assert.equal(interiorNode.extras?.ashfoxRole, 'interior_props');
+    assert.equal(interiorNode.extras?.cullDistanceM, 28);
+    assert.equal(interiorNode.extras?.castShadowInWorld, false);
     const instanced = gltf.nodes.map(
       (n) => n.extensions?.EXT_mesh_gpu_instancing?.attributes.TRANSLATION,
     );
@@ -429,16 +437,7 @@ const testMassingOctagonSpireAndValleys = (): void => {
   const src = `ashfox 1
 structure massing_test {
   size = (15b, 22b, 15b);
-  palette {
-    stone = "minecraft:stone_bricks";
-    plank = "minecraft:oak_planks";
-    timber = "minecraft:spruce_log[axis=y]";
-    stair = "minecraft:deepslate_brick_stairs";
-    ridge = "minecraft:deepslate_brick_slab[type=bottom]";
-    glass = "minecraft:glass_pane";
-    sill = "minecraft:spruce_slab[type=top]";
-    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-  }
+  palette { stone = "minecraft:stone_bricks"; plank = "minecraft:oak_planks"; timber = "minecraft:spruce_log[axis=y]"; stair = "minecraft:deepslate_brick_stairs"; ridge = "minecraft:deepslate_brick_slab[type=bottom]"; glass = "minecraft:glass_pane"; sill = "minecraft:spruce_slab[type=top]"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f0 {
     y = 0b; height = 4b;
     room base { from = (2b, 2b); size = (9b, 9b); kind = tower; shape = octagon; plinth = stone; floor = plank; wall = stone; frame = timber; ceiling = plank; }

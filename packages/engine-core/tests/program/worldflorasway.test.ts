@@ -361,7 +361,7 @@ const verifySdkShaderParity = (): void => {
   assert.match(godotGd, /get_surface_count/);
   assert.match(godotGd, /sun_dir/);
   assert.match(godotGd, /_flora_sun_dir/);
-  assert.match(godotGd, /_apply_foliage_norm_shader\([^)]*_flora_sun_dir\)/);
+  assert.match(godotGd, /_build_flora_shader_mat\([^)]*_flora_sun_dir\)/);
   assert.match(godotGd, /_push_flora_param\("sun_dir", _flora_sun_dir\)/);
   assert.match(godotGd, /BACKLIGHT/);
   assert.match(godotGd, /back_dot/);

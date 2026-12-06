@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { partitionScatterKeys } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { prepareAshfoxScene } from '../../../render-core/src/glbPrepare';
 import { compileTestWorld } from '../support/world';
 
@@ -41,35 +40,7 @@ const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
   return JSON.parse(new TextDecoder().decode(jsonBytes)) as GltfJsonDoc;
 };
 
-// 1. partitionScatterKeys preserves repeated props for EXT_mesh_gpu_instancing and batches only singletons
-{
-  const makeItem = (asset: string) => ({
-    asset,
-    position: [0, 0, 0] as const,
-    rotationY: 0,
-    scale: 1,
-  });
-  const byAsset = new Map([
-    ['village_lantern', [makeItem('village_lantern'), makeItem('village_lantern')]],
-    ['village_bench', [makeItem('village_bench'), makeItem('village_bench')]],
-    ['village_crates', [makeItem('village_crates')]],
-    ['village_garden', [makeItem('village_garden')]],
-    ['village_well', [makeItem('village_well')]],
-  ]);
-  const partSmall = partitionScatterKeys(byAsset, 4);
-  assert.ok(partSmall.instancedKeys.includes('village_lantern'));
-  assert.ok(partSmall.instancedKeys.includes('village_bench'));
-  assert.ok(partSmall.instancedKeys.includes('village_well'));
-  assert.ok(partSmall.batchedKeys.length >= 1);
-  assert.equal(partSmall.batchedKeys.includes('village_lantern'), false);
-  assert.equal(partSmall.batchedKeys.includes('village_bench'), false);
-
-  const partBudget = partitionScatterKeys(byAsset, 10);
-  assert.equal(partBudget.batchedKeys.length, 0);
-  assert.equal(partBudget.instancedKeys.length, 5);
-}
-
-// 2. High-dressing village + forest world: repeated village props emit EXT_mesh_gpu_instancing & flora is LOD0-only
+// 1. High-dressing village + forest world: chunk scatter coalesces to <=3 prims/tier & flora is LOD0-only
 const VILLAGE_SRC = `ashfox 1
 world perf_village {
   import "../structures/tavern.ashfox" as tavern;
@@ -96,6 +67,7 @@ const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 assert.equal(audit.passed, true, `world audit failed: ${JSON.stringify(audit.hardGates)}`);
 
+let coalescedScatterMeshes = 0;
 let gpuInstancedCount = 0;
 let floraInLod0 = 0;
 for (const chunk of bundle.chunks) {
@@ -120,16 +92,17 @@ for (const chunk of bundle.chunks) {
     }
     return out;
   };
-  for (const n of nodes) {
-    const gpu = n.extensions?.EXT_mesh_gpu_instancing?.attributes;
-    if (
-      gpu &&
-      typeof gpu.TRANSLATION === 'number' &&
-      typeof gpu.ROTATION === 'number' &&
-      typeof gpu.SCALE === 'number'
-    ) {
-      gpuInstancedCount += 1;
+  for (const m of doc.meshes ?? []) {
+    if (m.name?.endsWith('_scatter')) {
+      assert.ok(
+        (m.primitives?.length ?? 0) >= 1 && (m.primitives?.length ?? 0) <= 3,
+        `${chunk.glbPath} ${m.name} exceeded <=3 coalesced scatter primitives`,
+      );
+      coalescedScatterMeshes += 1;
     }
+  }
+  for (const n of nodes) {
+    if (n.extensions?.EXT_mesh_gpu_instancing) gpuInstancedCount += 1;
   }
   for (const idx of collectSubtree(`c_${chunk.cx}_${chunk.cz}_LOD0`)) {
     if (nodeIsFlora(nodes[idx]!)) floraInLod0 += 1;
@@ -144,7 +117,11 @@ const hzDoc = readGlbJson(bundle.horizonGlbBytes);
 for (const n of hzDoc.nodes ?? []) {
   assert.equal(Boolean(n.name?.endsWith('_flora')), false, 'flora must not appear in horizon');
 }
-assert.ok(gpuInstancedCount > 0, 'repeated scatter/village props must use EXT_mesh_gpu_instancing');
+assert.ok(
+  coalescedScatterMeshes > 0,
+  'sparse/village scatter coalesces into <=3 primitives per LOD tier',
+);
+assert.ok(gpuInstancedCount > 0, 'dense repeated tree forests keep EXT_mesh_gpu_instancing');
 assert.ok(floraInLod0 > 0, 'LOD0 must contain ground flora');
 
 // 3. InstancedMesh bounding box/sphere spans all instance transforms in prepareAshfoxScene & Three SDK

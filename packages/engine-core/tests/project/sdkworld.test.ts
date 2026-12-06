@@ -475,14 +475,14 @@ const jsCode = compileStrictThree(generateRuntimeSdk('three', manifest)[0]!.cont
 const unitySrc = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 assert.equal((unitySrc.match(/\{/g) ?? []).length, (unitySrc.match(/\}/g) ?? []).length);
 const uToks =
-  'LoadWorldFromJson,class AshfoxWorldHandle,IsWalkableAt,IndexWorldSpawnPoints,RollEncounter,BindFloraRenderers,world_leaf_block,ShadowCastingMode.Off,receiveShadows = true,UpdateFlora,DisposeWorlds';
+  'LoadWorldFromJson,class AshfoxWorldHandle,IsWalkableAt,IndexWorldSpawnPoints,RollEncounter,IndexAndShareScopeRenderers,world_leaf_block,ShadowCastingMode.Off,receiveShadows = true,UpdateFlora,DisposeWorlds';
 for (const s of uToks.split(',')) assert.ok(unitySrc.includes(s), `Unity SDK missing ${s}`);
 const unityFoliageSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!;
 assert.match(unityFoliageSh.content, /Shader "Ashfox\/WorldFoliageMask"/);
 assert.match(unityFoliageSh.content, /floor\(v\.uv1\.x\)/);
 const godotSrc = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 const gToks =
-  'class AshfoxWorldHandle:,func load_world(,func is_walkable_at(,spawnPoints,func roll_encounter(,func _bind_flora_meshes(,world_leaf_block,SHADOW_CASTING_SETTING_OFF,func update_flora(';
+  'class AshfoxWorldHandle:,func load_world(,func is_walkable_at(,spawnPoints,func roll_encounter(,func _index_and_share_scope(,world_leaf_block,SHADOW_CASTING_SETTING_OFF,func update_flora(';
 for (const s of gToks.split(',')) assert.ok(godotSrc.includes(s), `Godot SDK missing ${s}`);
 
 const p = runThreeWorldRuntimeTest(jsCode, manifest).finally(() =>

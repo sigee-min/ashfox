@@ -4,6 +4,7 @@ export {
   attachFloraWindHook,
   computePlayableWorldBounds,
   computeWorldFrustumPlanes,
+  deduplicateWorldMaterials,
   initPartTextures,
   stripInteriorHorizonOverlap,
   type WorldMetaView,

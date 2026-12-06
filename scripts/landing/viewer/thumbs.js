@@ -219,7 +219,11 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
     water.update(1.2, atmo.getWaterEnv());
     post.setSize(THUMB_WIDTH, THUMB_HEIGHT);
     post.setEnabled(true);
-    post.render(camera);
+    if (!post.render(camera)) {
+      camera.layers.enable(2);
+      renderer.render(worldScene, camera);
+      camera.layers.disable(2);
+    }
     return await snapCanvasOutput(canvas, asDataUrl);
   } finally {
     water?.dispose();

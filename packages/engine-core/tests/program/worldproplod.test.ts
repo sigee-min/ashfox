@@ -18,10 +18,8 @@ import {
   buildProceduralPropLod2Bundle,
 } from '../../src/export/targets/gltf/world/worldPropLod2';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import {
-  appendChunkScatterNodes,
-  buildTreeLeafBlockMaterial,
-} from '../../src/export/targets/gltf/world/worldScatter';
+import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldScatter';
+import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
 
 const countUnmergedVoxelFaces = (grid: VoxelGrid): number => {
@@ -176,16 +174,9 @@ const lodMeshes: GltfMesh[] = [];
 const lodNodes: GltfNode[] = [];
 const lodChildren: number[] = [];
 const testInstances = [{ asset: 'oak_tree', position: [0, 0, 0] as const, rotationY: 0, scale: 1 }];
-appendChunkScatterNodes(
-  testInstances,
-  lodWriter,
-  lodMeshes,
-  lodNodes,
-  lodChildren,
-  0,
-  { leafBlock: () => 1 },
-  true,
-);
+emitGpuInstancedGroup('oak_tree', testInstances, lodWriter, lodMeshes, lodNodes, lodChildren, 0, {
+  leafBlock: () => 1,
+});
 assert.ok(lodNodes[0]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
 assert.deepEqual(lodNodes[0]!.extensions?.MSFT_lod?.ids, [1, 2]);
 assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD1');

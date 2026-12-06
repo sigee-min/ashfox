@@ -251,15 +251,28 @@ const runGlbChecks = async (): Promise<void> => {
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));
   assert.equal(horizonRep.issues.numWarnings, 0, JSON.stringify(horizonRep.issues));
 
+  const oceanWorld = compileWorld(
+    parseWorldSource(
+      `ashfox 1\nworld water_ocean_glb { ${BODY(128).replace('seed = 77;', 'seed = 77; edge = ocean;')} }`,
+      'water_ocean_glb.ashfox',
+    ),
+  );
+  const oceanBundle = buildWorldGltfBundle(oceanWorld);
+  const oceanHorizon = glbJson(oceanBundle.horizonGlbBytes);
+  assert.equal(oceanHorizon.meshes.length, 2);
+  assert.equal(assertWaterPrimitives(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb'), 1);
+  assert.equal(oceanBundle.horizonDrawCalls, 2);
+  assertGlbWindingMatchesNormals(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb');
+
   // Horizon water sits at exact flush seaLevel + 0.88m (zero bias step) and includes the >=3,500m ocean skirt ring.
-  const waterMesh = horizon.meshes.findIndex((m) => m.name?.endsWith('_water'));
-  const waterNode = horizon.nodes.find((n) => n.mesh === waterMesh);
+  const waterMesh = oceanHorizon.meshes.findIndex((m) => m.name?.endsWith('_water'));
+  const waterNode = oceanHorizon.nodes.find((n) => n.mesh === waterMesh);
   const wScale = waterNode?.scale ?? [1, 1, 1];
   const wTrans = waterNode?.translation ?? [0, 0, 0];
-  const attrs = horizon.meshes[waterMesh]!.primitives[0]!.attributes;
-  const rawPos = readFloatAttr(bundle.horizonGlbBytes, horizon, attrs.POSITION!, 3);
+  const attrs = oceanHorizon.meshes[waterMesh]!.primitives[0]!.attributes;
+  const rawPos = readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attrs.POSITION!, 3);
   const positions = rawPos.map((v, idx) => v * wScale[idx % 3]! + wTrans[idx % 3]!);
-  const normals = readFloatAttr(bundle.horizonGlbBytes, horizon, attrs.NORMAL!, 3);
+  const normals = readFloatAttr(oceanBundle.horizonGlbBytes, oceanHorizon, attrs.NORMAL!, 3);
   let surfaces = 0;
   let maxSkirtRadius = 0;
   for (let i = 0; i < positions.length; i += 3) {

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
+import { WORLD_ATMO_TUNING } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -109,20 +110,36 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
       const water = buildVoxelRegionMesh(dryProduct, ox, oz, hf.chunkSize, step).water;
       const n = Math.round(hf.chunkSize / step);
       const covered = new Int8Array(n * n).fill(-1);
-      for (let v = 0; water && v < water.positions.length / 3; v += 4) {
-        if (water.normals[v * 3 + 1]! < 0.5) continue;
-        assert.ok(
-          water.colors.slice(v * 4, v * 4 + 16).every((c) => c === 1),
-          'water carries no baked band colour',
-        );
-        const xs = [water.positions[v * 3]!, water.positions[v * 3 + 6]!];
-        const zs = [water.positions[v * 3 + 2]!, water.positions[v * 3 + 8]!];
-        const lx0 = Math.round((Math.min(...xs) - ox) / step);
-        const lx1 = Math.round((Math.max(...xs) - ox) / step);
-        const lz0 = Math.round((Math.min(...zs) - oz) / step);
-        const lz1 = Math.round((Math.max(...zs) - oz) / step);
-        for (let lz = lz0; lz < lz1; lz += 1) {
-          for (let lx = lx0; lx < lx1; lx += 1) covered[lz * n + lx] = 1;
+      for (let t = 0; water && t + 2 < water.indices.length; t += 3) {
+        const tri = [water.indices[t]!, water.indices[t + 1]!, water.indices[t + 2]!] as const;
+        if (tri.some((v) => water.normals[v * 3 + 1]! < 0.5)) continue;
+        for (const v of tri) {
+          assert.ok(
+            water.colors.slice(v * 4, v * 4 + 4).every((c) => c === 1),
+            'water carries no baked band colour',
+          );
+        }
+        const [ax, az] = [water.positions[tri[0] * 3]!, water.positions[tri[0] * 3 + 2]!];
+        const [bx, bz] = [water.positions[tri[1] * 3]!, water.positions[tri[1] * 3 + 2]!];
+        const [cx, cz] = [water.positions[tri[2] * 3]!, water.positions[tri[2] * 3 + 2]!];
+        const lx0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - ox) / step));
+        const lx1 = Math.min(n - 1, Math.floor((Math.max(ax, bx, cx) - ox) / step));
+        const lz0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - oz) / step));
+        const lz1 = Math.min(n - 1, Math.floor((Math.max(az, bz, cz) - oz) / step));
+        for (let lz = lz0; lz <= lz1; lz += 1) {
+          const pz = oz + (lz + 0.5) * step;
+          for (let lx = lx0; lx <= lx1; lx += 1) {
+            const px = ox + (lx + 0.5) * step;
+            const d0 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
+            const d1 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
+            const d2 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
+            if (!(
+              (d0 < -1e-4 || d1 < -1e-4 || d2 < -1e-4) &&
+              (d0 > 1e-4 || d1 > 1e-4 || d2 > 1e-4)
+            )) {
+              covered[lz * n + lx] = 1;
+            }
+          }
         }
       }
       for (let lz = 0; lz < n; lz += 1) {
@@ -189,5 +206,11 @@ const shadowExclude = new RegExp(
 assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), true);
 assert.equal(shadowExclude.test('scatter_oak_tree world_scatter'), false);
 assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
+
+// Balanced real-time CSM & GTAO defaults
+assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
+assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 240);
+assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1536);
+assert.equal(WORLD_ATMO_TUNING.gtaoSamples, 8);
 
 console.log('world atmosphere authority tests ok');

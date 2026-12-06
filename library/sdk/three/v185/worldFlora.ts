@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
   SDK_DEFAULT_WATER_TUNING,
 } from './tuning';
 import {
@@ -71,13 +72,66 @@ export function bindChunkWaterMeshes(
     const exported = readExportedWaterConfig(obj.material);
     if (exported && onExportedConfig) onExportedConfig(exported);
     if (customMat) obj.material = customMat;
+    obj.layers.enable(0);
+    obj.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     targetSet.add(obj);
   });
 }
 
-export function unbindChunkWaterMeshes(root: THREE.Object3D, targetSet: Set<THREE.Mesh>): void {
+export function registerWaterPostEntries(
+  scene: THREE.Scene | null | undefined,
+  meshes: Iterable<THREE.Mesh>,
+  mats: Iterable<THREE.ShaderMaterial>,
+): void {
+  if (!scene) return;
+  const ud = scene.userData as {
+    __ashfoxWaterPostRegistry?: {
+      readonly meshes: Set<THREE.Mesh>;
+      readonly mats: Set<THREE.ShaderMaterial>;
+    };
+  };
+  const reg = (ud.__ashfoxWaterPostRegistry ??= {
+    meshes: new Set<THREE.Mesh>(),
+    mats: new Set<THREE.ShaderMaterial>(),
+  });
+  for (const m of meshes) reg.meshes.add(m);
+  for (const mat of mats) reg.mats.add(mat);
+}
+
+export function unregisterWaterPostEntries(
+  scene: THREE.Scene | null | undefined,
+  meshes: Iterable<THREE.Mesh>,
+  mats: Iterable<THREE.ShaderMaterial>,
+): void {
+  const ud = scene?.userData as
+    | {
+        __ashfoxWaterPostRegistry?: {
+          readonly meshes: Set<THREE.Mesh>;
+          readonly mats: Set<THREE.ShaderMaterial>;
+        };
+      }
+    | undefined;
+  const reg = ud?.__ashfoxWaterPostRegistry;
+  if (!reg) return;
+  for (const m of meshes) reg.meshes.delete(m);
+  for (const mat of mats) reg.mats.delete(mat);
+}
+
+export function unbindChunkWaterMeshes(
+  root: THREE.Object3D,
+  targetSet: Set<THREE.Mesh>,
+  scene?: THREE.Scene | null,
+): void {
+  const reg = (
+    scene?.userData as
+      | { __ashfoxWaterPostRegistry?: { readonly meshes: Set<THREE.Mesh> } }
+      | undefined
+  )?.__ashfoxWaterPostRegistry;
   root.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) targetSet.delete(obj as THREE.Mesh);
+    if ((obj as THREE.Mesh).isMesh) {
+      targetSet.delete(obj as THREE.Mesh);
+      reg?.meshes.delete(obj as THREE.Mesh);
+    }
   });
 }
 
@@ -251,6 +305,11 @@ function patchFloraShader(
 }
 
 function assignMeshReflLayer(mesh: THREE.Mesh, microPropRadiusM = WORLD_MICRO_PROP_RADIUS_M): void {
+  if (isWorldWaterMesh(mesh as THREE.Object3D)) {
+    mesh.layers.enable(0);
+    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
+    return;
+  }
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   const isGroundFlora =
     mesh.name.endsWith('_flora') || mats.some((m) => m?.name === 'world_flora_mask');
@@ -449,6 +508,131 @@ export function assignLoaderReflectionLayers(
   });
 }
 
+function isLod12Descendant(obj: THREE.Object3D, stopAt: THREE.Object3D | null): boolean {
+  for (let cur: THREE.Object3D | null = obj; cur && cur !== stopAt; cur = cur.parent) {
+    if (/_LOD[12](?:_|$)/i.test(cur.name || '')) return true;
+  }
+  return false;
+}
+
+const MAT_TEX_SLOTS = [
+  'map',
+  'roughnessMap',
+  'metalnessMap',
+  'normalMap',
+  'emissiveMap',
+  'aoMap',
+  'alphaMap',
+  'bumpMap',
+  'displacementMap',
+] as const;
+
+const TERRAIN_ARR_SLOTS = new Set<string>(['map', 'roughnessMap', 'metalnessMap', 'normalMap']);
+
+function collectMatTextures(mats: Iterable<THREE.Material>, out: Set<THREE.Texture>): void {
+  for (const m of mats) {
+    const rec = m as unknown as Record<string, unknown>;
+    for (const slot of MAT_TEX_SLOTS) {
+      const tex = rec[slot] as THREE.Texture | undefined;
+      if (tex?.isTexture) out.add(tex);
+    }
+  }
+}
+
+function disposeSupersededMat(
+  mat: THREE.Material,
+  activeTexs: ReadonlySet<THREE.Texture>,
+): void {
+  const rec = mat as unknown as Record<string, unknown>;
+  for (const slot of MAT_TEX_SLOTS) {
+    const tex = rec[slot] as THREE.Texture | undefined;
+    if (!tex || !tex.isTexture || activeTexs.has(tex)) continue;
+    const img = tex.image as { close?: () => void } | undefined;
+    if (typeof img?.close === 'function') img.close();
+    tex.dispose();
+    rec[slot] = null;
+  }
+  mat.dispose();
+}
+
+function hashBufferSample(view: ArrayBufferView): string {
+  const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  let h = 2166136261;
+  const step = Math.max(1, Math.ceil(bytes.length / 128));
+  for (let i = 0; i < bytes.length; i += step) {
+    h = Math.imul(h ^ bytes[i]!, 16777619) >>> 0;
+  }
+  return `b:${bytes.length}:${h}`;
+}
+
+function texImageId(tex: THREE.Texture): string {
+  const img = (tex.source?.data ?? tex.image) as
+    | { currentSrc?: string; src?: string; data?: unknown; width?: number; height?: number }
+    | null
+    | undefined;
+  const raw =
+    typeof img?.currentSrc === 'string' && img.currentSrc
+      ? img.currentSrc
+      : typeof img?.src === 'string'
+        ? img.src
+        : '';
+  if (raw && !raw.startsWith('blob:')) return `u:${raw}`;
+  if (img && ArrayBuffer.isView(img.data)) {
+    return `${img.width ?? 0}x${img.height ?? 0}:${hashBufferSample(img.data)}`;
+  }
+  return tex.source?.uuid ?? tex.uuid;
+}
+
+function texUvKey(tex: THREE.Texture | null | undefined): string {
+  if (!tex || !tex.isTexture) return '0';
+  return `${tex.offset.x},${tex.offset.y},${tex.repeat.x},${tex.repeat.y},${tex.center.x},${tex.center.y},${tex.rotation}`;
+}
+
+function texIdentityKey(tex: THREE.Texture | null | undefined): string {
+  if (!tex || !tex.isTexture) return '0';
+  const id = texImageId(tex);
+  const uv = texUvKey(tex);
+  const smp = `${tex.wrapS},${tex.wrapT},${tex.magFilter},${tex.minFilter},${tex.colorSpace},${tex.flipY ? 1 : 0},${tex.channel ?? 0}`;
+  return `${id}@${uv}@${smp}`;
+}
+
+function matScalarSignature(mat: THREE.Material): string {
+  const alphaMode = mat.transparent ? 'B' : mat.alphaTest > 0 ? 'M' : 'O';
+  const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}`;
+  const std = mat as THREE.MeshStandardMaterial;
+  if (!std.isMeshStandardMaterial) return common;
+  const col = std.color?.getHexString() ?? '';
+  const em = std.emissive?.getHexString() ?? '';
+  const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
+  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}`;
+}
+
+function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
+  const rec = mat as unknown as Record<string, unknown>;
+  const ud = mat.userData as {
+    __ashfoxTerrainArr?: THREE.Texture;
+    ashfoxTerrainArray?: unknown;
+    ashfoxWater?: unknown;
+    ashfoxFlora?: unknown;
+  };
+  const arrKey = ud?.__ashfoxTerrainArr ? `arr:${texIdentityKey(ud.__ashfoxTerrainArr)}` : '';
+  const texSig = MAT_TEX_SLOTS.map((slot) => {
+    const tex = rec[slot] as THREE.Texture | undefined;
+    if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
+      return slot === 'map' ? `${arrKey}@${texUvKey(tex)}` : arrKey;
+    }
+    return texIdentityKey(tex);
+  }).join(';');
+  const prog = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
+  const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}`;
+  return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${texSig}|${prog}|${meta}`;
+}
+
+function canDeduplicateMat(mat: THREE.Material | null | undefined): mat is THREE.Material {
+  if (!mat || !mat.name || (mat as THREE.ShaderMaterial).isShaderMaterial) return false;
+  return mat.name !== 'world_water' && mat.name !== 'world_water_cascade';
+}
+
 function isExteriorHorizonTri(
   pos: THREE.BufferAttribute,
   norm: THREE.BufferAttribute | undefined,
@@ -459,16 +643,22 @@ function isExteriorHorizonTri(
   half: number,
 ): boolean {
   const e = matrix.elements;
-  const wx = (i: number) => pos.getX(i) * e[0]! + pos.getY(i) * e[4]! + pos.getZ(i) * e[8]! + e[12]!;
-  const wz = (i: number) => pos.getX(i) * e[2]! + pos.getY(i) * e[6]! + pos.getZ(i) * e[10]! + e[14]!;
+  const wx = (i: number) =>
+    pos.getX(i) * e[0]! + pos.getY(i) * e[4]! + pos.getZ(i) * e[8]! + e[12]!;
+  const wz = (i: number) =>
+    pos.getX(i) * e[2]! + pos.getY(i) * e[6]! + pos.getZ(i) * e[10]! + e[14]!;
   const [ax, az, bx, bz, cx, cz] = [wx(a), wz(a), wx(b), wz(b), wx(c), wz(c)];
-  if (Math.max(Math.abs(ax), Math.abs(az), Math.abs(bx), Math.abs(bz), Math.abs(cx), Math.abs(cz)) > half + 1e-3) {
+  if (
+    Math.max(Math.abs(ax), Math.abs(az), Math.abs(bx), Math.abs(bz), Math.abs(cx), Math.abs(cz)) >
+    half + 1e-3
+  ) {
     return true;
   }
   if (!norm) return false;
   const tx = (ax + bx + cx) / 3;
   const tz = (az + bz + cz) / 3;
-  const onPerimeter = Math.abs(Math.abs(tx) - half) < 1e-2 || Math.abs(Math.abs(tz) - half) < 1e-2;
+  const onPerimeter =
+    Math.abs(Math.abs(tx) - half) < 1e-2 || Math.abs(Math.abs(tz) - half) < 1e-2;
   return onPerimeter && norm.getX(a) * tx + norm.getZ(a) * tz < -1e-3;
 }
 
@@ -492,24 +682,101 @@ export function stripInteriorHorizonOverlap(root: THREE.Object3D, half: number):
   });
 }
 
-export function initPartTextures(root: THREE.Object3D, renderer?: THREE.WebGLRenderer): void {
+/** Deduplicates named chunk materials across `worldRoot` and disposes superseded duplicates + textures. */
+export function deduplicateWorldMaterials(
+  partRoot: THREE.Object3D,
+  worldRoot: THREE.Object3D,
+): void {
+  const ud = worldRoot.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> };
+  const shared = (ud.__ashfoxSharedWorldMats ??= new Map<string, THREE.Material>());
+  const usedInLod0 = new Set<THREE.Material>();
+  partRoot.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || isLod12Descendant(obj, partRoot)) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) if (m) usedInLod0.add(m);
+  });
+  const survivingLocal = new Set<THREE.Material>();
+  const superseded = new Set<THREE.Material>();
+  partRoot.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const isArr = Array.isArray(mesh.material);
+    const mats: THREE.Material[] = isArr
+      ? (mesh.material as THREE.Material[])
+      : [mesh.material as THREE.Material];
+    let changed = false;
+    const next = mats.map((m) => {
+      if (!canDeduplicateMat(m)) {
+        if (m) survivingLocal.add(m);
+        return m;
+      }
+      const key = worldMaterialKey(m, !usedInLod0.has(m));
+      const canon = shared.get(key);
+      if (!canon) {
+        shared.set(key, m);
+        survivingLocal.add(m);
+        return m;
+      }
+      if (canon !== m) {
+        changed = true;
+        superseded.add(m);
+      }
+      return canon;
+    });
+    if (changed) mesh.material = isArr ? next : next[0]!;
+  });
+  if (superseded.size === 0) return;
+  const activeTexs = new Set<THREE.Texture>();
+  collectMatTextures(shared.values(), activeTexs);
+  collectMatTextures(survivingLocal, activeTexs);
+  for (const dup of superseded) {
+    if (!survivingLocal.has(dup)) disposeSupersededMat(dup, activeTexs);
+  }
+}
+
+export function initPartTextures(
+  root: THREE.Object3D,
+  renderer?: THREE.WebGLRenderer,
+  worldRoot?: THREE.Object3D | null,
+): void {
   if (!renderer || typeof renderer.initTexture !== 'function') return;
-  const seen = new Set<THREE.Texture>();
+  const ud = worldRoot?.userData as { __ashfoxInitedTexs?: Set<THREE.Texture> } | undefined;
+  const seen = ud ? (ud.__ashfoxInitedTexs ??= new Set<THREE.Texture>()) : new Set<THREE.Texture>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
       if (!mat) continue;
+      const isArrBound = Boolean((mat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr);
       for (const val of Object.values(mat)) {
         const tex = val as THREE.Texture | null | undefined;
-        if (tex && tex.isTexture && !seen.has(tex)) {
-          seen.add(tex);
-          renderer.initTexture(tex);
+        if (!tex || !tex.isTexture || seen.has(tex)) continue;
+        if (
+          isArrBound &&
+          (tex === (mat as THREE.MeshStandardMaterial).map ||
+            tex === (mat as THREE.MeshStandardMaterial).roughnessMap ||
+            tex === (mat as THREE.MeshStandardMaterial).metalnessMap ||
+            tex === (mat as THREE.MeshStandardMaterial).normalMap)
+        ) {
+          continue;
         }
+        seen.add(tex);
+        renderer.initTexture(tex);
       }
     }
   });
+  const arrCache = (worldRoot?.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> } | undefined)
+    ?.__ashfoxArrCache;
+  if (arrCache) {
+    for (const arrTex of arrCache.values()) {
+      if (!seen.has(arrTex)) {
+        seen.add(arrTex);
+        renderer.initTexture(arrTex);
+      }
+    }
+  }
 }
 
 export interface WorldMetaView {

@@ -31,7 +31,11 @@ const parseGlbJson = (glb: Uint8Array) => {
     Buffer.from(glb.buffer, glb.byteOffset + 20, dv.getUint32(12, true)).toString('utf8'),
   ) as {
     extensionsUsed?: string[];
-    nodes?: { extensions?: { EXT_mesh_gpu_instancing?: unknown; MSFT_lod?: unknown } }[];
+    meshes?: { name?: string; primitives: unknown[] }[];
+    nodes?: {
+      name?: string;
+      extensions?: { EXT_mesh_gpu_instancing?: unknown; MSFT_lod?: unknown };
+    }[];
   };
 };
 
@@ -140,18 +144,22 @@ assert.ok((hamlet.farmPlots?.length ?? 0) >= 2, 'rural farming village emits fur
 // Check GPU instancing, MSFT_lod, draw-call budget, and Khronos gltf-validator on city chunks.
 const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
 const runChecks = async () => {
-  let sawArchInstancing = false;
+  let sawCoalescedArchLod = false;
   for (const chunk of bundle.chunks) {
     assert.ok(
       chunk.meta.drawCallsLod0 <= 16,
       `chunk ${chunk.glbPath} drawCallsLod0=${chunk.meta.drawCallsLod0}`,
     );
     const doc = parseGlbJson(chunk.glbBytes);
+    const scatterMeshes = (doc.meshes ?? []).filter((m) => m.name?.endsWith('_scatter'));
+    for (const sm of scatterMeshes) {
+      assert.ok(sm.primitives.length <= 3, `${chunk.glbPath} ${sm.name} >3 primitives`);
+    }
     if (
-      doc.extensionsUsed?.includes('EXT_mesh_gpu_instancing') &&
-      doc.nodes?.some((n) => n.extensions?.EXT_mesh_gpu_instancing && n.extensions?.MSFT_lod)
+      scatterMeshes.some((m) => m.name?.includes('_lod0_scatter')) &&
+      scatterMeshes.some((m) => m.name?.includes('_lod1_scatter'))
     ) {
-      sawArchInstancing = true;
+      sawCoalescedArchLod = true;
     }
     const rep = await validator.validateBytes(chunk.glbBytes, {
       externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
@@ -163,9 +171,9 @@ const runChecks = async () => {
     );
   }
   assert.equal(
-    sawArchInstancing,
+    sawCoalescedArchLod,
     true,
-    'expected EXT_mesh_gpu_instancing + MSFT_lod on procedural buildings/forts',
+    'expected coalesced chunk scatter across LOD tiers on procedural buildings/forts',
   );
 };
 

@@ -11,7 +11,9 @@ uniform float cloud_cover : hint_range(0.0, 1.0) = ASHFOX_SKY_CLOUD_COVERAGE;
 uniform float sky_time = 0.0;
 
 float hash21(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
 }
 
 float noise2d(vec2 p) {
@@ -35,6 +37,14 @@ float fbm(vec2 p) {
 float hg_phase(float cos_theta, float g) {
 	float g2 = g * g;
 	return (1.0 - g2) / (4.0 * 3.1415926 * pow(max(1.0 + g2 - 2.0 * g * cos_theta, 0.001), 1.5));
+}
+
+float fbm2(vec2 p) {
+	return 0.5 * noise2d(p) + 0.25 * noise2d(p * 2.03 + vec2(11.7, 7.3));
+}
+
+float cumulus_coarse_density(vec2 uv) {
+	return fbm2(uv) * 0.72 + fbm2(uv * 2.35 + vec2(2.7, 4.1)) * 0.28;
 }
 
 float cumulus_density(vec2 uv) {
@@ -66,7 +76,7 @@ void sky() {
 		float thr1 = 0.65 - cloud_cover * 0.42;
 		float c1 = smoothstep(thr1, thr1 + 0.12, shape1);
 		vec2 sun_step = normalize(sdir.xz + vec2(0.0001, 0.0)) * 0.12;
-		float d_sun = cumulus_density(uv1 + sun_step);
+		float d_sun = cumulus_coarse_density(uv1 + sun_step);
 		float self_shadow = smoothstep(-0.14, 0.14, d_sun - shape1);
 		float under_shade = smoothstep(0.36, 0.78, shape1);
 		vec3 cloud_top = mix(vec3(1.0, 0.99, 0.97), sun_color * 1.06, ASHFOX_SKY_CLOUD_WARM_TOP_MIX) * (1.0 + pow(sd, 4.0) * 0.35);

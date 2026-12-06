@@ -126,6 +126,9 @@ interface GltfNodeExtras {
     | 'vfx_frame_skin';
   visible?: boolean;
   ashfoxTags?: string[];
+  ashfoxRole?: string;
+  cullDistanceM?: number;
+  castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
   MSFT_screencoverage?: number[];
   ashfox?: {

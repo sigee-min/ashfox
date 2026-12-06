@@ -138,7 +138,9 @@ export const renderWorldObservation = async (
       scene.fog = null;
       water.renderReflection(renderer, scene, camera);
       renderer.setClearColor(0x000000, 0);
+      camera.layers.enable(2);
       renderer.render(scene, camera);
+      camera.layers.disable(2);
     } else {
       post.setEnabled(true);
       post.render(camera);

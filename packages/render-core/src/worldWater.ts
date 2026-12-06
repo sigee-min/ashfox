@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
@@ -9,13 +10,18 @@ import {
   assignLoaderReflectionLayers,
   isWorldWaterMesh,
   readExportedWaterConfig,
+  registerWaterPostEntries,
+  unregisterWaterPostEntries,
 } from '../../../library/sdk/three/v185/worldFlora';
 import {
   applyWaterEnvMap,
   createAshfoxWaterCascadeMaterial,
   createAshfoxWaterMaterial,
 } from '../../../library/sdk/three/v185/worldWater';
-import { createAshfoxPlanarWaterController } from '../../../library/sdk/three/v185/worldWaterPlanar';
+import {
+  createAshfoxPlanarWaterController,
+  type AshfoxWaterHeightBins,
+} from '../../../library/sdk/three/v185/worldWaterPlanar';
 import type { AshfoxExportedWaterConfig } from '../../../library/sdk/three/v185/worldTypes';
 import type { WorldWaterEnv } from './worldAtmo';
 
@@ -80,6 +86,8 @@ const prepareWaterMeshes = (root?: THREE.Object3D) => {
     const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const isCascade = rawMats.some((m) => m?.name === 'world_water_cascade');
     mesh.material = isCascade ? cascadeMat : surfaceMat;
+    mesh.layers.enable(0);
+    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
   }
   return { meshes, mats: new Set([surfaceMat]), surfaceMat, cascadeMat, exportedWater };
 };
@@ -104,13 +112,26 @@ const unregisterSceneHook = (scene: THREE.Scene | null, hook: BeforeRenderHook):
   if (list && idx >= 0) list.splice(idx, 1);
 };
 
+const syncMountScene = (
+  current: THREE.Scene | null,
+  root: THREE.Object3D | undefined,
+  hook: BeforeRenderHook,
+  meshes: Set<THREE.Mesh>,
+  mats: Set<THREE.ShaderMaterial>,
+): THREE.Scene | null => {
+  const next = registerSceneHook(current, root, hook);
+  if (next && next !== current) registerWaterPostEntries(next, meshes, mats);
+  return next;
+};
+
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
 export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
   if (root) assignLoaderReflectionLayers(root);
   const { meshes, mats, surfaceMat, cascadeMat, exportedWater } = prepareWaterMeshes(root);
   const planar = createAshfoxPlanarWaterController(WORLD_WATER_TUNING);
-  const meta = (root?.userData as { worldMeta?: { seaLevel?: number } } | undefined)?.worldMeta;
-  planar.refreshMeshes(meshes, meta?.seaLevel ?? 0);
+  const udRoot = root?.userData as
+    { worldMeta?: { seaLevel?: number }; heightBins?: AshfoxWaterHeightBins } | undefined;
+  planar.refreshMeshes(meshes, udRoot?.worldMeta?.seaLevel ?? 0, udRoot?.heightBins);
   const uwClarity =
     exportedWater?.underwaterClarity ?? DEFAULT_ASHFOX_SETTINGS.water.underwaterClarity;
   let elapsed = 0;
@@ -125,20 +146,21 @@ export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
     ud.__ashfoxUnderwaterTime = elapsed;
     planar.renderReflection(renderer, scene, camera, mats, meshes);
   };
-  hookScene = registerSceneHook(null, root, runBeforeRender);
+  hookScene = syncMountScene(null, root, runBeforeRender, meshes, mats);
   return {
     update(dt, env) {
       if (disposed || !surfaceMat || !(dt >= 0)) return;
       elapsed += dt;
       surfaceMat.uniforms.uTime!.value = elapsed;
       syncWaterEnvUniforms(surfaceMat, env);
-      hookScene = registerSceneHook(hookScene, root, runBeforeRender);
+      hookScene = syncMountScene(hookScene, root, runBeforeRender, meshes, mats);
     },
     renderReflection: (renderer, scene, camera) => runBeforeRender(renderer, scene, camera),
     dispose() {
       if (disposed) return;
       disposed = true;
       unregisterSceneHook(hookScene, runBeforeRender);
+      unregisterWaterPostEntries(hookScene, meshes, mats);
       if (hookScene) planar.dispose(hookScene);
       meshes.clear();
       surfaceMat?.dispose();

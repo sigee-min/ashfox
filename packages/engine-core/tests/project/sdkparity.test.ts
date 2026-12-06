@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
 import { emptyHooksDocument, generateRuntimeSdk, type HooksDocument } from '../../src';
+import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/transform';
@@ -210,3 +214,75 @@ const diagHeights = Array.from({ length: resDst }, (_, gz) => {
 assert.equal(diagHeights[0], 0);
 assert.ok(Math.abs(diagHeights[resDst - 1]! - 1) < 1e-4);
 assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[40]!);
+
+// 7. Cross-engine parity: bitmask orient, mipLevel POM, zero per-frame tree scans, interior_props cull.
+const rootDir = path.resolve(__dirname, '../../../..');
+const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+const csTerrainArr = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader');
+const gdTerrainArr = readRepo('library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader');
+const threePom = patchThreeTerrainArrayShaderSource(
+  THREE.ShaderLib.standard.vertexShader,
+  THREE.ShaderLib.standard.fragmentShader,
+).fragmentShader;
+assert.equal(
+  /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]/.test(
+    csTerrainArr + gdTerrainArr + gdRuntime + threePom,
+  ),
+  false,
+);
+assert.match(threePom, /uniform ivec2 uAshfoxLayerOrientMask;/);
+assert.match(csTerrainArr, /int _OrientMaskLo;[\s\S]*SampleLevel\(sampler_OrmhArr/);
+assert.match(gdTerrainArr, /uniform ivec2 orient_mask_bits[\s\S]*textureLod\(ormh_arr/);
+assert.match(gdRuntime, /uniform ivec2 orient_mask_bits[\s\S]*textureLod\(ormh_arr/);
+assert.equal(readRepo('packages/render-core/src/worldPost.ts').includes('scene.traverse'), false);
+for (const s of [
+  csRuntime.slice(
+    csRuntime.indexOf('public void UpdateWater('),
+    csRuntime.indexOf('private static bool IsFloraRenderer('),
+  ),
+  csRuntime.slice(
+    csRuntime.indexOf('public void UpdateFlora('),
+    csRuntime.indexOf('public bool UnloadChunk('),
+  ),
+  csRuntime.slice(
+    csRuntime.indexOf('private bool HasVisibleWaterInFrustum('),
+    csRuntime.indexOf('public static Texture2DArray'),
+  ),
+  gdRuntime.slice(
+    gdRuntime.indexOf('func update_water('),
+    gdRuntime.indexOf('static func _is_flora_mesh('),
+  ),
+  gdRuntime.slice(
+    gdRuntime.indexOf('func _push_flora_param('),
+    gdRuntime.indexOf('func _bind_water_layers_cached('),
+  ),
+  gdRuntime.slice(
+    gdRuntime.indexOf('func _has_visible_water_in_frustum('),
+    gdRuntime.indexOf('static func build_terrain_texture_array('),
+  ),
+]) {
+  assert.ok(s.length > 0 && !/GetComponentsInChildren|while not stack\.is_empty/.test(s));
+}
+assert.match(
+  csRuntime,
+  /_interior_props[\s\S]*ShadowCastingMode\.Off[\s\S]*AshfoxInteriorPropLayer/,
+);
+assert.match(
+  gdRuntime,
+  /_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = 28\.0/,
+);
+assert.match(gdRuntime, /set_surface_override_material\(s,/);
+assert.equal(
+  gdRuntime
+    .slice(
+      gdRuntime.indexOf('func _index_and_share_scope('),
+      gdRuntime.indexOf('if _is_water_mesh(cur):'),
+    )
+    .includes('material_override'),
+  false,
+  'Godot multi-surface scatter deduplicates per surface without overwriting mi.material_override',
+);
+assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);
+assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
+assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
+assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);

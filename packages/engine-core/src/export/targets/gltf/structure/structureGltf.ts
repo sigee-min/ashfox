@@ -218,6 +218,22 @@ const collectLod1PropTex = (
 ): Record<string, TextureAsset> =>
   Object.fromEntries(prims.flatMap((p) => (p.texture ? [[p.texture.id, p.texture]] : [])));
 
+const attachInteriorPropsNode = (
+  productId: string,
+  nodes: GltfNode[],
+  children: number[],
+  propChildren: readonly number[],
+): void => {
+  if (propChildren.length === 0) return;
+  children.push(
+    nodes.push({
+      name: `${productId}_interior_props`,
+      children: [...propChildren],
+      extras: { ashfoxRole: 'interior_props', cullDistanceM: 28, castShadowInWorld: false },
+    }) - 1,
+  );
+};
+
 /** Builds a glTF document, binary buffer, and texture map for a compiled structure product. */
 export const buildStructureGltf = (
   product: StructureProduct,
@@ -257,7 +273,9 @@ export const buildStructureGltf = (
     [] as number[],
   ];
   emitVoxelStaticMeshNode(product.id, collapsed.batches, ctx, meshes, nodes, children);
-  const props = appendCustomInstances(propGroups, modelTexRemap, ctx, meshes, nodes, children);
+  const propChildren: number[] = [];
+  const props = appendCustomInstances(propGroups, modelTexRemap, ctx, meshes, nodes, propChildren);
+  attachInteriorPropsNode(product.id, nodes, children, propChildren);
   ctx.usesGpuInstancing = props.usesGpuInstancing;
   if (children.length > 0) nodes[0]!.children = children;
   const compiled = finalizeBuiltStructureGltf(

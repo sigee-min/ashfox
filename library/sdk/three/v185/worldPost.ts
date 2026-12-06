@@ -9,6 +9,8 @@ import worldGradeVertRaw from './shaders/worldGrade.vert.glsl';
 import worldGradeFragRaw from './shaders/worldGrade.frag.glsl';
 import { buildGradeTuningHeader } from './shaderHeaders';
 import {
+  ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
   SDK_DEFAULT_GRADE_SPEC,
   SDK_DEFAULT_WATER_TUNING,
   type AshfoxWaterTuningSpec,
@@ -22,7 +24,12 @@ export interface AshfoxWorldPostOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
 }
 
-const WATER_COMPOSITE_LAYER = 2;
+export interface AshfoxWaterPostRegistry {
+  readonly meshes: Set<THREE.Mesh>;
+  readonly mats: Set<THREE.ShaderMaterial>;
+}
+
+const WATER_COMPOSITE_LAYER = ASHFOX_WATER_COMPOSITE_LAYER;
 
 export function buildWorldGradeFragmentShader(
   waterTuning: AshfoxWaterTuningSpec = SDK_DEFAULT_WATER_TUNING,
@@ -30,28 +37,78 @@ export function buildWorldGradeFragmentShader(
   return `${buildGradeTuningHeader(waterTuning)}${worldGradeFragRaw}`;
 }
 
-function collectPostWater(scene: THREE.Scene): {
-  readonly meshes: THREE.Mesh[];
-  readonly mats: THREE.ShaderMaterial[];
-} {
-  const meshes: THREE.Mesh[] = [];
-  const matSet = new Set<THREE.ShaderMaterial>();
-  scene.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!obj.visible || !mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const isW =
-      mesh.name.endsWith('_water') ||
-      /_water_\d+$/.test(mesh.name) ||
-      mats.some((m) => m?.name === 'world_water' || m?.name === 'world_water_cascade');
-    if (!isW) return;
-    meshes.push(mesh);
-    for (const m of mats) {
-      const sh = m as THREE.ShaderMaterial;
-      if (sh?.isShaderMaterial && sh.uniforms?.uSceneColorMap) matSet.add(sh);
+interface RendererFboProps {
+  readonly get?: (target: object) => { __webglFramebuffer?: WebGLFramebuffer } | undefined;
+}
+
+function blitTargetBuffers(
+  r: THREE.WebGLRenderer,
+  srcColorRT: THREE.WebGLRenderTarget,
+  dstColorRT: THREE.WebGLRenderTarget,
+  srcDepthRT: THREE.WebGLRenderTarget | null,
+  w: number,
+  h: number,
+): boolean {
+  if (r.capabilities?.isWebGL2 === false) return false;
+  const gl =
+    typeof r.getContext === 'function' ? (r.getContext() as WebGL2RenderingContext | null) : null;
+  const props = (r as unknown as { readonly properties?: RendererFboProps }).properties;
+  if (!gl || typeof gl.blitFramebuffer !== 'function' || !props?.get) return false;
+  if (!props.get(dstColorRT)?.__webglFramebuffer) {
+    const prevT = r.getRenderTarget();
+    r.setRenderTarget(dstColorRT);
+    r.setRenderTarget(prevT);
+  }
+  const colorSrcFbo = props.get(srcColorRT)?.__webglFramebuffer;
+  const colorDstFbo = props.get(dstColorRT)?.__webglFramebuffer;
+  const depthSrcFbo = srcDepthRT ? props.get(srcDepthRT)?.__webglFramebuffer : undefined;
+  if (!colorSrcFbo || !colorDstFbo) return false;
+  const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+  const scissorWasOn =
+    typeof gl.isEnabled === 'function' ? gl.isEnabled(gl.SCISSOR_TEST) : false;
+  if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
+  try {
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, colorSrcFbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, colorDstFbo);
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    if (srcDepthRT && srcDepthRT !== srcColorRT && depthSrcFbo) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, depthSrcFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, colorSrcFbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    } else if (srcDepthRT === srcColorRT && dstColorRT.depthTexture) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, colorSrcFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, colorDstFbo);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     }
-  });
-  return { meshes, mats: [...matSet] };
+    return true;
+  } finally {
+    if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+  }
+}
+
+function runComposerWithWaterLayer(
+  scene: THREE.Scene,
+  composer: EffectComposer,
+): void {
+  const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
+    .__ashfoxWaterPostRegistry;
+  if (!reg || reg.meshes.size === 0) {
+    composer.render();
+    return;
+  }
+  const saved: [THREE.Mesh, number][] = [];
+  for (const m of reg.meshes) {
+    saved.push([m, m.layers.mask]);
+    m.layers.set(WATER_COMPOSITE_LAYER);
+  }
+  try {
+    composer.render();
+  } finally {
+    for (const [m, mask] of saved) m.layers.mask = mask;
+  }
 }
 
 export function createAshfoxWorldPost(
@@ -68,10 +125,10 @@ export function createAshfoxWorldPost(
   let gtao: GTAOPass | null = null;
   let waterPass: RenderPass | null = null;
   let grade: ShaderPass | null = null;
-  let opaqueRT: THREE.WebGLRenderTarget | null = null;
-  let opaqueW = 0;
-  let opaqueH = 0;
-  let activeWater: THREE.Mesh[] = [];
+  let opaqueDepthRT: THREE.WebGLRenderTarget | null = null;
+  let refractRT: THREE.WebGLRenderTarget | null = null;
+  let refractW = 0;
+  let refractH = 0;
   let disposables: { dispose?: () => void }[] = [];
   let enabled = false;
   let savedToneMapping: THREE.ToneMapping | null = null;
@@ -94,86 +151,86 @@ export function createAshfoxWorldPost(
     }
   };
 
-  const ensureOpaque = (w: number, h: number): THREE.WebGLRenderTarget => {
-    if (opaqueRT && opaqueW === w && opaqueH === h) return opaqueRT;
-    opaqueRT?.depthTexture?.dispose();
-    opaqueRT?.dispose();
-    const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
-    dt.minFilter = THREE.NearestFilter;
-    dt.magFilter = THREE.NearestFilter;
-    dt.generateMipmaps = false;
-    opaqueRT = new THREE.WebGLRenderTarget(w, h, {
+  const ensureRefract = (w: number, h: number): THREE.WebGLRenderTarget => {
+    if (refractRT && refractW === w && refractH === h) return refractRT;
+    refractRT?.depthTexture?.dispose();
+    refractRT?.dispose();
+    let dt: THREE.DepthTexture | undefined;
+    if (software && renderer.capabilities?.isWebGL2 !== false && typeof THREE.DepthTexture === 'function') {
+      dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+      dt.minFilter = THREE.NearestFilter;
+      dt.magFilter = THREE.NearestFilter;
+      dt.generateMipmaps = false;
+    }
+    refractRT = new THREE.WebGLRenderTarget(w, h, {
       type: software ? THREE.UnsignedByteType : THREE.HalfFloatType,
       samples: 0,
-      depthBuffer: true,
-      depthTexture: dt,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: Boolean(dt),
+      ...(dt ? { depthTexture: dt } : {}),
     });
-    opaqueW = w;
-    opaqueH = h;
-    return opaqueRT;
+    refractW = w;
+    refractH = h;
+    return refractRT;
   };
 
-  const captureOpaque = (camera: THREE.Camera): void => {
-    const { meshes, mats } = collectPostWater(scene);
-    activeWater = [];
-    if (
-      meshes.length === 0 ||
-      mats.length === 0 ||
-      renderer.capabilities?.isWebGL2 === false ||
-      typeof THREE.DepthTexture !== 'function'
-    ) {
-      for (const m of mats) if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = 0;
-      return;
-    }
-    renderer.getSize(size);
-    const pr = renderer.getPixelRatio();
-    const w = Math.max(1, Math.round(size.x * pr));
-    const h = Math.max(1, Math.round(size.y * pr));
-    const rt = ensureOpaque(w, h);
-    for (const m of meshes) {
-      m.layers.enable(WATER_COMPOSITE_LAYER);
-      m.visible = false;
-      activeWater.push(m);
-    }
-    const prevT = renderer.getRenderTarget();
-    const prevA = renderer.autoClear;
-    try {
-      renderer.setRenderTarget(rt);
-      renderer.autoClear = true;
-      renderer.clear(true, true, true);
-      renderer.render(scene, camera);
-    } finally {
-      renderer.setRenderTarget(prevT);
-      renderer.autoClear = prevA;
-    }
+  const syncWaterUniforms = (
+    mats: Set<THREE.ShaderMaterial>,
+    camera: THREE.Camera,
+    refRt: THREE.WebGLRenderTarget,
+    depthTex: THREE.DepthTexture | null | undefined,
+    hasDepth: boolean,
+    w: number,
+    h: number,
+  ): void => {
     const persp = camera as THREE.PerspectiveCamera;
     const near = typeof persp.near === 'number' ? persp.near : 0.25;
     const far = typeof persp.far === 'number' ? persp.far : 1000;
     for (const m of mats) {
-      m.uniforms.uSceneColorMap!.value = rt.texture;
-      m.uniforms.uSceneDepthMap!.value = rt.depthTexture;
-      m.uniforms.uHasSceneDepth!.value = 1;
-      m.uniforms.uCameraNear!.value = near;
-      m.uniforms.uCameraFar!.value = far;
-      (m.uniforms.uResolution!.value as THREE.Vector2).set(w, h);
+      if (!m.uniforms?.uSceneColorMap) continue;
+      m.uniforms.uSceneColorMap.value = hasDepth ? refRt.texture : null;
+      if (m.uniforms.uSceneDepthMap) m.uniforms.uSceneDepthMap.value = hasDepth ? (depthTex ?? null) : null;
+      if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = hasDepth ? 1 : 0;
+      if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = near;
+      if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = far;
+      if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(w, h);
     }
   };
 
   const build = (camera: THREE.Camera): void => {
     renderer.getSize(size);
     const pr = renderer.getPixelRatio();
-    const target = new THREE.WebGLRenderTarget(
-      Math.max(1, size.x * pr),
-      Math.max(1, size.y * pr),
-      {
-        type: software ? THREE.UnsignedByteType : THREE.HalfFloatType,
-        samples: software ? 0 : 4,
-      },
-    );
+    const w = Math.max(1, Math.round(size.x * pr));
+    const h = Math.max(1, Math.round(size.y * pr));
+    const isWebGL2 = renderer.capabilities?.isWebGL2 !== false;
+    let dt: THREE.DepthTexture | undefined;
+    if (isWebGL2 && typeof THREE.DepthTexture === 'function') {
+      dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+      dt.minFilter = THREE.NearestFilter;
+      dt.magFilter = THREE.NearestFilter;
+      dt.generateMipmaps = false;
+    }
+    const target = new THREE.WebGLRenderTarget(w, h, {
+      type: software ? THREE.UnsignedByteType : THREE.HalfFloatType,
+      samples: 0,
+      ...(dt ? { depthBuffer: true, depthTexture: dt } : {}),
+    });
     composer = new EffectComposer(renderer, target);
     composer.setPixelRatio(pr);
     composer.setSize(size.x, size.y);
     renderPass = new RenderPass(scene, camera);
+    const baseSceneRender = renderPass.render.bind(renderPass);
+    renderPass.render = (r, wb, rb, delta, mask) => {
+      opaqueDepthRT = rb;
+      const prevMask = renderPass!.camera.layers.mask;
+      renderPass!.camera.layers.disable(WATER_COMPOSITE_LAYER);
+      try {
+        baseSceneRender(r, wb, rb, delta, mask);
+      } finally {
+        renderPass!.camera.layers.mask = prevMask;
+      }
+    };
     composer.addPass(renderPass);
     disposables = [target, renderPass];
     if (!software) {
@@ -197,17 +254,42 @@ export function createAshfoxWorldPost(
         rings: 2,
         samples: 12,
       });
+      const baseGtaoRender = gtao.render.bind(gtao);
+      gtao.render = (r, wb, rb, delta, mask) => {
+        const prevMask = gtao!.camera.layers.mask;
+        gtao!.camera.layers.disable(ASHFOX_REFL_DETAIL_LAYER);
+        gtao!.camera.layers.disable(WATER_COMPOSITE_LAYER);
+        try {
+          baseGtaoRender(r, wb, rb, delta, mask);
+        } finally {
+          gtao!.camera.layers.mask = prevMask;
+        }
+      };
       composer.addPass(gtao);
       disposables.push(gtao);
     }
     waterPass = new RenderPass(scene, camera);
     waterPass.needsSwap = false;
     waterPass.render = (r, _w, readBuffer) => {
-      if (activeWater.length === 0) return;
-      for (const w of activeWater) {
-        w.visible = true;
-        w.layers.enable(WATER_COMPOSITE_LAYER);
-      }
+      const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
+        .__ashfoxWaterPostRegistry;
+      if (!reg || reg.meshes.size === 0) return;
+      const rw = readBuffer?.width > 0 ? readBuffer.width : Math.max(1, Math.round(size.x * r.getPixelRatio()));
+      const rh = readBuffer?.height > 0 ? readBuffer.height : Math.max(1, Math.round(size.y * r.getPixelRatio()));
+      const refRt = ensureRefract(rw, rh);
+      const depthRT = opaqueDepthRT;
+      const blitOk = blitTargetBuffers(r, readBuffer, refRt, depthRT, rw, rh);
+      const depthTex =
+        depthRT && depthRT !== readBuffer ? depthRT.depthTexture : refRt.depthTexture;
+      syncWaterUniforms(
+        reg.mats,
+        waterPass!.camera,
+        refRt,
+        depthTex,
+        blitOk && Boolean(depthTex),
+        rw,
+        rh,
+      );
       const prevBg = scene.background;
       const prevT = r.getRenderTarget();
       const prevA = r.autoClear;
@@ -217,7 +299,6 @@ export function createAshfoxWorldPost(
       try {
         r.setRenderTarget(readBuffer);
         r.autoClear = false;
-        r.clearDepth();
         r.render(scene, waterPass!.camera);
       } finally {
         waterPass!.camera.layers.mask = prevMask;
@@ -230,7 +311,7 @@ export function createAshfoxWorldPost(
     disposables.push(waterPass);
     if (!software) {
       const bloom = new UnrealBloomPass(
-        new THREE.Vector2(size.x, size.y),
+        new THREE.Vector2(Math.max(1, Math.floor(size.x * 0.5)), Math.max(1, Math.floor(size.y * 0.5))),
         spec.bloomStrength,
         spec.bloomRadius,
         spec.bloomThreshold,
@@ -277,19 +358,17 @@ export function createAshfoxWorldPost(
           grade.uniforms.uUnderwater!.value = ud.__ashfoxUnderwater ?? 0;
           grade.uniforms.uUnderwaterTime!.value = ud.__ashfoxUnderwaterTime ?? 0;
         }
-        captureOpaque(camera);
         renderPass!.camera = camera;
         if (gtao) gtao.camera = camera;
         if (waterPass) waterPass.camera = camera;
-        composer!.render();
+        runComposerWithWaterLayer(scene, composer!);
       } finally {
-        for (const w of activeWater) w.visible = true;
-        activeWater = [];
         applyTone(false);
       }
       return true;
     },
     setSize(w, h) {
+      size.set(w, h);
       if (!composer) return;
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);
@@ -302,10 +381,13 @@ export function createAshfoxWorldPost(
     isEnabled: () => enabled,
     dispose() {
       applyTone(false);
+      composer?.renderTarget1?.depthTexture?.dispose();
+      composer?.renderTarget2?.depthTexture?.dispose();
       composer?.dispose();
-      opaqueRT?.depthTexture?.dispose();
-      opaqueRT?.dispose();
-      opaqueRT = null;
+      refractRT?.depthTexture?.dispose();
+      refractRT?.dispose();
+      refractRT = null;
+      opaqueDepthRT = null;
       for (const item of disposables) item.dispose?.();
       disposables = [];
       composer = null;

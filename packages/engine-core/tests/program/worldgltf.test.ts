@@ -384,30 +384,26 @@ world odd_extent {
   const scatterChunk = wideBundle.chunks.find((c) => c.meta.scatterCount >= 4);
   assert.ok(scatterChunk, 'expected chunk with multiple scatter instances');
   const glb = scatterChunk.glbBytes;
-  const jsonLength = new DataView(glb.buffer, glb.byteOffset + 12, 4).getUint32(0, true);
   const chunkJson = parseGlbJson(glb) as {
-    nodes: {
-      extensions?: {
-        EXT_mesh_gpu_instancing?: { attributes: { ROTATION: number } };
-      };
-    }[];
-    accessors: { bufferView: number; count: number }[];
-    bufferViews: { byteOffset: number; byteLength: number }[];
+    meshes: { name?: string; primitives: { attributes: { NORMAL?: number } }[] }[];
+    nodes: { name?: string; children?: number[] }[];
   };
-  const rotAccIdx = chunkJson.nodes.find((n) => n.extensions?.EXT_mesh_gpu_instancing)?.extensions
-    ?.EXT_mesh_gpu_instancing?.attributes.ROTATION;
-  assert.ok(rotAccIdx !== undefined);
-  const rotBv = chunkJson.bufferViews[chunkJson.accessors[rotAccIdx]!.bufferView]!;
-  const binStart = 20 + jsonLength + 8;
-  const quats = new Float32Array(
-    glb.buffer,
-    glb.byteOffset + binStart + rotBv.byteOffset,
-    rotBv.byteLength / 4,
+  const lod0Scatter = chunkJson.meshes.find(
+    (m) =>
+      m.name?.endsWith('_lod0_scatter') ||
+      (Boolean(m.name?.startsWith('scatter_')) &&
+        !m.name?.endsWith('_LOD1') &&
+        !m.name?.endsWith('_LOD2')),
   );
-  const minW = Math.min(
-    ...Array.from({ length: quats.length / 4 }, (_, k) => Math.abs(quats[k * 4 + 3]!)),
+  assert.ok(lod0Scatter, 'chunk emits bounded LOD0 scatter mesh');
+  assert.ok(
+    lod0Scatter.primitives.length >= 1 && lod0Scatter.primitives.length <= 3,
+    `scatter primitives=${lod0Scatter.primitives.length} (expected <=3)`,
   );
-  assert.ok(minW < 0.9, `expected full 360deg yaw distribution (min |w|=${minW})`);
+  const scatterNode = chunkJson.nodes.some(
+    (n) => Boolean(n.name?.endsWith('_LOD0_scatter')) || Boolean(n.name?.startsWith('inst_')),
+  );
+  assert.ok(scatterNode, 'LOD0 scatter or instanced node present');
 
   const flatMeta = buildWorldGltfBundle(
     quickWorld(

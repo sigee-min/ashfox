@@ -16,7 +16,7 @@ export interface AshfoxTerrainArrayBundle {
   readonly base: THREE.DataArrayTexture;
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
-  readonly orientMask: number[];
+  readonly orientMask: readonly [number, number];
   readonly hasOrient: boolean;
   readonly macroScales: readonly [number, number];
 }
@@ -106,11 +106,13 @@ export function buildAshfoxArrayTex(
   meta: AshfoxTerrainArrayMeta,
   srgb: boolean,
   worldRoot?: THREE.Object3D | null,
+  slotTag?: string,
 ): THREE.DataArrayTexture | null {
   if (!tex) return null;
   const cache = resolveArrCache(tex, worldRoot);
   const img = tex.image as { src?: string } | undefined;
-  const key = `${img?.src || tex.uuid}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|${srgb ? 1 : 0}`;
+  const idPart = worldRoot && slotTag ? slotTag : img?.src || tex.uuid;
+  const key = `${idPart}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|${srgb ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const px = extractAshfoxTexPixels(tex);
@@ -131,10 +133,14 @@ export function buildAshfoxArrayTex(
   arr.minFilter = THREE.LinearMipmapLinearFilter;
   arr.magFilter = THREE.LinearFilter;
   arr.generateMipmaps = true;
-  arr.anisotropy = 16;
+  arr.anisotropy = 8;
   arr.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   arr.needsUpdate = true;
   cache.set(key, arr);
+  if (worldRoot && slotTag) {
+    const ud = worldRoot.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> };
+    (ud.__ashfoxArrOwners ??= new Map<string, THREE.Texture>()).set(key, tex);
+  }
   return arr;
 }
 
@@ -145,10 +151,10 @@ export function resolveAshfoxTerrainArray(
   const meta = (std.userData as { ashfoxTerrainArray?: AshfoxTerrainArrayMeta } | undefined)
     ?.ashfoxTerrainArray;
   if (!meta || !std.map) return null;
-  const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot);
+  const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot, 'terrain_base');
   if (!base) return null;
-  const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot);
-  const normal = buildAshfoxArrayTex(std.normalMap, meta, false, worldRoot);
+  const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot, 'terrain_ormh');
+  const normal = buildAshfoxArrayTex(std.normalMap, meta, false, worldRoot, 'terrain_normal');
   const orientMask = buildTerrainOrientMask(meta.orientableLayers ?? [], meta.lipLayers ?? []);
   const ms = meta.macroScaleM;
   return {
@@ -156,7 +162,7 @@ export function resolveAshfoxTerrainArray(
     ormh,
     normal,
     orientMask,
-    hasOrient: orientMask.some((v) => v > 0.5),
+    hasOrient: orientMask[0] !== 0 || orientMask[1] !== 0,
     macroScales: [ms?.[0] ?? 24, ms?.[1] ?? 96],
   };
 }
@@ -180,7 +186,9 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
     uAshfoxHasOrient: { value: bundle.hasOrient ? 1 : 0 },
     uAshfoxPomEnable: ASHFOX_POM_ENABLE_UNIFORM,
-    uAshfoxLayerOrient: { value: bundle.orientMask },
+    uAshfoxLayerOrientMask: {
+      value: new THREE.Vector2(bundle.orientMask[0], bundle.orientMask[1]),
+    },
     uAshfoxPomScale: { value: software ? 0 : waterTuning.pomHeightScale },
     uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
     uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
@@ -254,15 +262,79 @@ function installPomMaterialHook(
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    if (cur.name === 'world_horizon' || /_LOD[12](?:_|$)/i.test(cur.name || '')) return true;
+    if (cur.name === 'world_horizon') return true;
   }
   return false;
+}
+
+function findOwnerBaseTex(owners: Map<string, THREE.Texture>): THREE.Texture | null {
+  for (const [key, val] of owners) {
+    if (key.startsWith('terrain_base|')) return val;
+  }
+  return null;
+}
+
+function retainMapWithUvTransform(
+  src: THREE.Texture,
+  ownerBase: THREE.Texture | null,
+): THREE.Texture | null {
+  if (!ownerBase) return null;
+  if (
+    src.offset.x === ownerBase.offset.x &&
+    src.offset.y === ownerBase.offset.y &&
+    src.repeat.x === ownerBase.repeat.x &&
+    src.repeat.y === ownerBase.repeat.y &&
+    src.center.x === ownerBase.center.x &&
+    src.center.y === ownerBase.center.y &&
+    src.rotation === ownerBase.rotation &&
+    src.channel === ownerBase.channel
+  ) {
+    return ownerBase;
+  }
+  const proxy = ownerBase.clone();
+  proxy.offset.copy(src.offset);
+  proxy.repeat.copy(src.repeat);
+  proxy.center.copy(src.center);
+  proxy.rotation = src.rotation;
+  proxy.channel = src.channel;
+  proxy.matrixAutoUpdate = true;
+  return proxy;
+}
+
+function disposeDuplicateAtlasTextures(
+  std: THREE.MeshStandardMaterial,
+  worldRoot: THREE.Object3D | null,
+  protectedTexs: ReadonlySet<THREE.Texture>,
+): void {
+  if (!worldRoot) return;
+  const owners = (worldRoot.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> })
+    .__ashfoxArrOwners;
+  if (!owners || owners.size === 0) return;
+  const ownerSet = new Set(owners.values());
+  const ownerBase = findOwnerBaseTex(owners);
+  for (const slot of ['map', 'roughnessMap', 'metalnessMap', 'normalMap'] as const) {
+    const tex = std[slot];
+    if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedTexs.has(tex)) continue;
+    if (slot === 'map') {
+      const nextMap = retainMapWithUvTransform(tex, ownerBase);
+      if (nextMap) std.map = nextMap;
+    } else {
+      std[slot] = null;
+    }
+    const img = tex.image as { close?: () => void } | undefined;
+    if (!ownerBase || tex.source !== ownerBase.source) {
+      if (typeof img?.close === 'function') img.close();
+      tex.dispose();
+    }
+    if (slot === 'map' && !ownerBase) std.map = null;
+  }
 }
 
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
   options?: BindWorldPomOptions,
+  protectedTexs: ReadonlySet<THREE.Texture> = new Set(),
 ): void {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
@@ -272,6 +344,7 @@ function bindWorldMaterialPom(
   const ud = std.userData as Record<string, unknown>;
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
   if (bundle) {
+    disposeDuplicateAtlasTextures(std, worldRoot, protectedTexs);
     if (ud.__ashfoxTerrainArr === bundle.base) return;
     ud.__ashfoxTerrainArr = bundle.base;
     ud.__ashfoxPomBound = true;
@@ -299,20 +372,31 @@ function bindWorldMaterialPom(
   );
 }
 
-/** Binds terrain `Texture2DArray` + POM shaders directly on `root` (skipping horizon & LOD1/2-only mats). */
+/** Binds terrain `Texture2DArray` + POM shaders directly on `root` (skipping `world_horizon` only). */
 export function bindWorldRootPom(
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,
   options?: BindWorldPomOptions,
 ): void {
   const primaryMats = new Set<THREE.Material>();
+  const protectedTexs = new Set<THREE.Texture>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || isPomExcludedNode(obj)) return;
+    if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const excluded = isPomExcludedNode(obj);
     for (const m of mats) {
-      if (m && m.blending !== THREE.AdditiveBlending) primaryMats.add(m);
+      if (!m) continue;
+      if (!excluded && m.blending !== THREE.AdditiveBlending) primaryMats.add(m);
+      const isArrMat = Boolean((m.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+      if (excluded || !isArrMat) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.map?.isTexture) protectedTexs.add(std.map);
+        if (std.roughnessMap?.isTexture) protectedTexs.add(std.roughnessMap);
+        if (std.metalnessMap?.isTexture) protectedTexs.add(std.metalnessMap);
+        if (std.normalMap?.isTexture) protectedTexs.add(std.normalMap);
+      }
     }
   });
-  for (const m of primaryMats) bindWorldMaterialPom(m, worldRoot, options);
+  for (const m of primaryMats) bindWorldMaterialPom(m, worldRoot, options, protectedTexs);
 }

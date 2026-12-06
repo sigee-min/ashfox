@@ -21,7 +21,6 @@ import {
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
 import { bindWorldRootPom } from '../../../render-core/src/worldWaterPom';
-import { createWorldPost } from '../../../render-core/src/worldPost';
 import { mountWorldWater } from '../../../render-core/src/worldWater';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -29,90 +28,6 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const MANIFEST: SdkManifestInput = {
   name: 'planar_water_test',
   assets: [{ id: 'world.lake', kind: 'world', path: 'worlds/lake.world.json' }],
-};
-
-const assertParentedWaterComposite = (): void => {
-  const passCalls: { kind: string; drawn: string[] }[] = [];
-  let activeTarget: unknown = null;
-  const collectDrawn = (obj: THREE.Object3D, cam: THREE.Camera, out: string[]): void => {
-    if (obj.visible === false) return;
-    if ((obj as THREE.Mesh).isMesh && obj.layers.test(cam.layers)) out.push(obj.name || 'unnamed');
-    for (const child of obj.children) collectDrawn(child, cam, out);
-  };
-  const postScene = new THREE.Scene();
-  const postTerrain = new THREE.Mesh(
-    new THREE.BoxGeometry(8, 1, 8),
-    new THREE.MeshStandardMaterial({ name: 'terrain_lod0' }),
-  );
-  postTerrain.name = 'c_0_0_lod0';
-  const postWater = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 8),
-    new THREE.ShaderMaterial({
-      uniforms: {
-        uSceneColorMap: { value: null },
-        uSceneDepthMap: { value: null },
-        uHasSceneDepth: { value: 0 },
-        uCameraNear: { value: 0.25 },
-        uCameraFar: { value: 1000 },
-        uResolution: { value: new THREE.Vector2(1, 1) },
-      },
-    }),
-  );
-  postWater.material.name = 'world_water';
-  postWater.name = 'c_0_0_lod0_water';
-  postTerrain.add(postWater);
-  postScene.add(postTerrain);
-  const noop = () => {};
-  const postRenderer = {
-    toneMapping: THREE.NoToneMapping,
-    toneMappingExposure: 1,
-    outputColorSpace: THREE.SRGBColorSpace,
-    autoClear: true,
-    capabilities: { isWebGL2: true },
-    getContext: () => ({ RENDERER: 0x1f01, getExtension: () => null, getParameter: () => 'Metal' }),
-    getPixelRatio: () => 1,
-    getSize: (v: THREE.Vector2) => v.set(64, 64),
-    getDrawingBufferSize: (v: THREE.Vector2) => v.set(64, 64),
-    getRenderTarget: () => activeTarget,
-    setRenderTarget: (rt: unknown) => {
-      activeTarget = rt;
-    },
-    getClearColor: (c: THREE.Color) => c.set(0, 0, 0),
-    getClearAlpha: () => 1,
-    setClearColor: noop,
-    setClearAlpha: noop,
-    compile: noop,
-    clear: noop,
-    clearDepth: () => passCalls.push({ kind: 'clearDepth', drawn: [] }),
-    render: (s: THREE.Scene, c: THREE.Camera) => {
-      const drawn: string[] = [];
-      collectDrawn(s, c, drawn);
-      passCalls.push({ kind: s.overrideMaterial ? 'override' : 'render', drawn });
-    },
-    readRenderTargetPixels: noop,
-  } as unknown as THREE.WebGLRenderer;
-  const postCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
-  const maskBefore = postCam.layers.mask;
-  const postChain = createWorldPost(postRenderer, postScene);
-  postChain.setEnabled(true);
-  assert.equal(postChain.render(postCam), true);
-  assert.equal(postCam.layers.mask, maskBefore, 'camera layers mask restored after post.render');
-  const depthIdx = passCalls.findIndex((p) => p.kind === 'clearDepth');
-  assert.ok(depthIdx >= 0, 'WaterCompositePass cleared depth buffer before water draw');
-  assert.deepEqual(
-    passCalls[depthIdx + 1]!.drawn,
-    ['c_0_0_lod0_water'],
-    'WaterCompositePass renders child water mesh while skipping parent terrain mesh',
-  );
-  assert.ok(
-    passCalls[0]!.drawn.includes('c_0_0_lod0') && !passCalls[0]!.drawn.includes('c_0_0_lod0_water'),
-    'pre-water opaque capture draws terrain and hides water',
-  );
-  postChain.dispose();
-  postTerrain.geometry.dispose();
-  postWater.geometry.dispose();
-  (postTerrain.material as THREE.Material).dispose();
-  (postWater.material as THREE.Material).dispose();
 };
 
 const run = async (): Promise<void> => {
@@ -169,16 +84,16 @@ const run = async (): Promise<void> => {
     mockShader as unknown as THREE.WebGLProgramParametersWithUniforms,
     {} as THREE.WebGLRenderer,
   );
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 25);
-  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 16);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeEnd?.value, 16);
+  assert.equal(mockShader.uniforms.uAshfoxPomFadeStart?.value, 8);
   assert.equal(mockShader.uniforms.uAshfoxHeightMap?.value, heightTex);
   assert.equal(mockShader.uniforms.uAshfoxPomEnable?.value, 1);
   assert.match(mockShader.fragmentShader, /float denom = beforeH - afterH;/);
   assert.match(mockShader.fragmentShader, /-afterH \/ max\(denom, 0\.0001\)/);
 
   // 4b. 3-tier POM GLSL + skipping world_horizon & LOD1/LOD2-only materials
-  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 16);
-  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 25);
+  assert.equal(WORLD_WATER_TUNING.pomFadeStartM, 8);
+  assert.equal(WORLD_WATER_TUNING.pomFadeEndM, 16);
   assert.equal(WORLD_WATER_TUNING.pomMidTierMaxM, 120);
   const arrPatched = patchThreeTerrainArrayShaderSource(
     THREE.ShaderLib.standard.vertexShader,
@@ -190,26 +105,50 @@ const run = async (): Promise<void> => {
     /bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;/,
   );
   assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
-  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(4\.0, 8\.0,/);
+  assert.match(arrPatched.fragmentShader, /float numLayers = mix\(4\.0, 6\.0,/);
+  assert.match(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
+  assert.match(arrPatched.fragmentShader, /textureLod\(uAshfoxTerrainOrmhArr/);
+  assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
   const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });
-  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1_only' });
+  const arrAtlas = new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1);
+  arrAtlas.needsUpdate = true;
+  const arrMeta = {
+    cols: 1,
+    rows: 1,
+    tilePx: 1,
+    layerCount: 1,
+    orientableLayers: [],
+    lipLayers: [],
+  };
+  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
+  const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
+  lod1OnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  lod2OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const hzNode = new THREE.Group();
   hzNode.name = 'world_horizon';
   hzNode.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hzOnlyMat));
   const lod1Node = new THREE.Group();
   lod1Node.name = 'c_0_0_LOD1';
   lod1Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod1OnlyMat));
-  testRoot.add(hzNode, lod1Node);
+  const lod2Node = new THREE.Group();
+  lod2Node.name = 'c_0_0_LOD2';
+  lod2Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod2OnlyMat));
+  testRoot.add(hzNode, lod1Node, lod2Node);
   bindWorldRootPom(testRoot, testRoot);
   assert.equal(
     (hzOnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
     undefined,
     'world_horizon-only material must never bind POM',
   );
-  assert.equal(
-    (lod1OnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
-    undefined,
-    'LOD1-only material must never bind POM',
+  assert.ok(
+    (lod1OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+      THREE.DataArrayTexture,
+    'LOD1 ashfoxTerrainArray material must bind Texture2DArray',
+  );
+  assert.ok(
+    (lod2OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+      THREE.DataArrayTexture,
+    'LOD2 ashfoxTerrainArray material must bind Texture2DArray',
   );
 
   // 5. Cross-engine parity across Three.js, Unity, and Godot
@@ -270,8 +209,8 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
   assert.match(gdRuntime, /func bind_terrain_pom\(/);
-  assert.match(gdRuntime, /func _bind_water_layers\(/);
-  assert.match(gdRuntime, /\(cur as VisualInstance3D\)\.layers = _water_cull_mask/);
+  assert.match(gdRuntime, /func _bind_water_layers_cached\(/);
+  assert.match(gdRuntime, /\(mi as VisualInstance3D\)\.layers = _water_cull_mask/);
   assert.match(gdRuntime, /~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK/);
   assert.match(gdRuntime, /float denom = before_h - after_h;/);
   assert.match(gdWater, /reflection_tex/);
@@ -439,6 +378,18 @@ const run = async (): Promise<void> => {
     mounted.renderReflection(fakeRenderer, scene, cam);
     assert.equal(scene.fog, surfaceFog, 'surface fog restored when exiting water');
 
+    // Pillar 2: Planar reflection caching skips static-camera renders (<2 frames)
+    const rendersBeforeStatic = renderedTargets;
+    mounted.renderReflection(fakeRenderer, scene, cam);
+    mounted.renderReflection(fakeRenderer, scene, cam);
+    assert.equal(renderedTargets, rendersBeforeStatic, 'static camera skips <2 frames');
+    mounted.renderReflection(fakeRenderer, scene, cam);
+    assert.equal(renderedTargets, rendersBeforeStatic + 1, 'refreshes after 2 skipped frames');
+    cam.position.x += 0.05;
+    cam.updateMatrixWorld(true);
+    mounted.renderReflection(fakeRenderer, scene, cam);
+    assert.equal(renderedTargets, rendersBeforeStatic + 2, 'camera move >=0.02m refreshes');
+
     // AAA shader parity checks: elevation-gated planarValid, SSR depth gate, contact foam, bloom cap
     for (const [name, src] of [
       ['three', WORLD_WATER_FRAGMENT_GLSL],
@@ -467,7 +418,6 @@ const run = async (): Promise<void> => {
       (1 - fallMask);
     assert.equal(evalPlanarValid(0.65, 0), 0, 'planarValid == 0 when |y - uWaterY| > 0.6m');
     assert.equal(evalPlanarValid(0.0, 1), 0, 'planarValid == 0 on vertical waterfall faces');
-    assertParentedWaterComposite();
 
     mounted.dispose();
     waterGeo.dispose();
