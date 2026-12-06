@@ -198,19 +198,33 @@ const runGridTests = (): void => {
     0,
   );
   assert.equal(lodSample.waterY, 4, 'O(1) grid stamps LOD0 water bounds and skips _LOD1/_LOD2');
-  const binsGrid = buildWaterElevationGrid([], {
+  const verts = [-20, 2, -20, -12, 2, -20, -12, 2, -12, 12, 12, 12, 20, 12, 12, 20, 12, 20];
+  const poolGeo = new THREE.BufferGeometry().setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(verts, 3),
+  );
+  const splitMat = new THREE.MeshStandardMaterial({ name: 'world_water' });
+  const { grid: triGrid } = buildWaterElevationGrid([new THREE.Mesh(poolGeo, splitMat)]);
+  const gx = Math.floor(-triGrid.minX / triGrid.cellSize);
+  const gz = Math.floor(-triGrid.minZ / triGrid.cellSize);
+  assert.equal(triGrid.wetMask[gz * triGrid.cols + gx], 0, 'dry gap stays unwatered');
+  poolGeo.dispose();
+  splitMat.dispose();
+  const binChunk = {
     heights: new Float32Array([0, 0, 0, 0]),
     waterTops: new Float32Array([7.5, 7.5, 7.5, 7.5]),
     gridSize: 2,
     size: 16,
-  }).grid;
-  const binsSample = resolveCameraWaterSample(
-    binsGrid,
-    new THREE.Vector3(0, 5, 0),
-    new THREE.Vector3(0, 0, -1),
-    0,
-  );
-  assert.equal(binsSample.submerged && binsSample.uwY === 7.5, true);
+  };
+  for (const input of [binChunk, new Map([['0_0', binChunk]]), { '0_0': binChunk }]) {
+    const s = resolveCameraWaterSample(
+      buildWaterElevationGrid([], input).grid,
+      new THREE.Vector3(0, 5, 0),
+      new THREE.Vector3(0, 0, -1),
+      0,
+    );
+    assert.equal(s.submerged && s.uwY === 7.5, true);
+  }
   [lod0Water, lod1Water].forEach((w) => {
     w.geometry.dispose();
     (w.material as THREE.Material).dispose();

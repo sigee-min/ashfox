@@ -20,7 +20,7 @@ import {
 import {
   createAshfoxPlanarWaterController,
   type AshfoxPlanarWaterController,
-  type AshfoxWaterHeightBins,
+  type AshfoxWaterHeightBinsInput,
 } from './worldWaterPlanar';
 
 type BeforeRenderHook = (
@@ -44,7 +44,7 @@ interface WaterMountState {
   readonly mats: Set<THREE.ShaderMaterial>;
   readonly planar: AshfoxPlanarWaterController;
   readonly seaLevel: number;
-  readonly heightBins: AshfoxWaterHeightBins | undefined;
+  readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   surfaceMat: THREE.ShaderMaterial | null;
   cascadeMat: THREE.ShaderMaterial | null;
   exportedWater: AshfoxExportedWaterConfig | undefined;
@@ -56,7 +56,7 @@ interface WaterMountState {
 
 type WaterRootUserData = {
   worldMeta?: { seaLevel?: number };
-  heightBins?: AshfoxWaterHeightBins;
+  heightBins?: AshfoxWaterHeightBinsInput;
   __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
 };
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../library/sdk/three/v185/assets';
-import { isThreeTexture } from './threeGuards';
+import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
   ready?: Promise<void>;
@@ -94,22 +94,21 @@ const TEXTURE_KEYS = [
   'emissiveMap',
 ] as const;
 
-/** Disposes geometries, materials, and texture slots across a parsed GLB scene graph. */
+const disposeMaterialWithTextures = (mat: THREE.Material): void => {
+  for (const key of TEXTURE_KEYS) {
+    const tex = Reflect.get(mat, key);
+    if (isThreeTexture(tex)) tex.dispose();
+  }
+  mat.dispose();
+};
+
+/** Disposes geometries, materials, instanced GPU buffers, and texture slots across a parsed GLB scene graph. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     mesh.geometry?.dispose();
-    const mats = Array.isArray(mesh.material)
-      ? mesh.material
-      : mesh.material
-        ? [mesh.material]
-        : [];
-    for (const mat of mats) {
-      for (const key of TEXTURE_KEYS) {
-        const tex = Reflect.get(mat, key);
-        if (isThreeTexture(tex)) tex.dispose();
-      }
-      mat.dispose();
-    }
+    if (isThreeInstancedMesh(obj)) obj.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach(disposeMaterialWithTextures);
+    else if (mesh.material) disposeMaterialWithTextures(mesh.material);
   });
 };

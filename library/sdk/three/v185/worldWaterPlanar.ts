@@ -16,11 +16,12 @@ import {
   createEmptyElevationGrid,
   quatMaxDelta,
   resolveCameraWaterSample,
+  stampWaterTriCells,
   type AshfoxWaterElevationGrid,
-  type AshfoxWaterHeightBins,
+  type AshfoxWaterHeightBinsInput,
 } from './worldWaterMath';
 
-export type { AshfoxWaterHeightBins } from './worldWaterMath';
+export type { AshfoxWaterHeightBins, AshfoxWaterHeightBinsInput } from './worldWaterMath';
 export { resolveCameraWaterSample } from './worldWaterMath';
 
 interface AshfoxWaterMeshEntry {
@@ -32,7 +33,7 @@ export interface AshfoxPlanarWaterController {
   refreshMeshes(
     meshes: Set<THREE.Mesh>,
     seaLevel?: number,
-    heightBins?: AshfoxWaterHeightBins | null,
+    heightBins?: AshfoxWaterHeightBinsInput | null,
   ): void;
   updateUnderwater(
     scene: THREE.Scene,
@@ -82,34 +83,46 @@ function isLod12WaterMesh(obj: THREE.Object3D): boolean {
   return false;
 }
 
-function stampWaterBoundsToGrid(
-  grid: AshfoxWaterElevationGrid,
-  bounds: THREE.Box3,
-): void {
-  const y = bounds.max.y;
-  const x0 = Math.max(0, Math.floor((bounds.min.x - grid.minX) / grid.cellSize));
-  const x1 = Math.min(grid.cols - 1, Math.floor((bounds.max.x - grid.minX) / grid.cellSize));
-  const z0 = Math.max(0, Math.floor((bounds.min.z - grid.minZ) / grid.cellSize));
-  const z1 = Math.min(grid.rows - 1, Math.floor((bounds.max.z - grid.minZ) / grid.cellSize));
-  for (let cz = z0; cz <= z1; cz += 1) {
-    const rowOff = cz * grid.cols;
-    for (let cx = x0; cx <= x1; cx += 1) {
-      const idx = rowOff + cx;
-      grid.wetMask[idx] = 1;
-      if (y > grid.maxWaterY[idx]!) grid.maxWaterY[idx] = y;
+function stampMeshTrianglesToGrid(grid: AshfoxWaterElevationGrid, meshes: readonly THREE.Mesh[]): number {
+  let skirtY = -Infinity;
+  const v0 = new THREE.Vector3();
+  const v1 = new THREE.Vector3();
+  const v2 = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  for (const mesh of meshes) {
+    const pos = mesh.geometry?.getAttribute('position');
+    if (!pos) continue;
+    const mw = mesh.matrixWorld;
+    const idx = mesh.geometry.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    for (let t = 0; t < triCount; t += 1) {
+      v0.fromBufferAttribute(pos, idx ? idx.getX(t * 3) : t * 3).applyMatrix4(mw);
+      v1.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 1) : t * 3 + 1).applyMatrix4(mw);
+      v2.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 2) : t * 3 + 2).applyMatrix4(mw);
+      n.crossVectors(e1.subVectors(v1, v0), e2.subVectors(v2, v0));
+      const len = n.length();
+      if (len < 1e-6 || Math.abs(n.y / len) < 0.75) continue;
+      const y = (v0.y + v1.y + v2.y) / 3;
+      const spanX = Math.max(v0.x, v1.x, v2.x) - Math.min(v0.x, v1.x, v2.x);
+      const spanZ = Math.max(v0.z, v1.z, v2.z) - Math.min(v0.z, v1.z, v2.z);
+      if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) skirtY = Math.max(skirtY, y);
+      else stampWaterTriCells(grid, v0.x, v0.z, v1.x, v1.z, v2.x, v2.z, y);
     }
   }
+  return skirtY;
 }
 
 export function buildWaterElevationGrid(
   meshes: Iterable<THREE.Mesh>,
-  heightBins?: AshfoxWaterHeightBins | null,
+  heightBins?: AshfoxWaterHeightBinsInput | null,
 ): {
   readonly entries: AshfoxWaterMeshEntry[];
   readonly grid: AshfoxWaterElevationGrid;
 } {
   const entries: AshfoxWaterMeshEntry[] = [];
-  const lod0Bounds: THREE.Box3[] = [];
+  const lod0Meshes: THREE.Mesh[] = [];
   let minX = Infinity;
   let minZ = Infinity;
   let maxX = -Infinity;
@@ -119,7 +132,7 @@ export function buildWaterElevationGrid(
     const bounds = new THREE.Box3().setFromObject(mesh);
     entries.push({ mesh, bounds });
     if (isLod12WaterMesh(mesh) || bounds.isEmpty()) continue;
-    lod0Bounds.push(bounds);
+    lod0Meshes.push(mesh);
     if (
       bounds.max.x - bounds.min.x <= WATER_GRID_MAX_DIM * WATER_GRID_CELL_M &&
       bounds.max.z - bounds.min.z <= WATER_GRID_MAX_DIM * WATER_GRID_CELL_M
@@ -138,16 +151,8 @@ export function buildWaterElevationGrid(
     maxX = WATER_SKIRT_SPAN_M * 0.5;
     maxZ = WATER_SKIRT_SPAN_M * 0.5;
   }
-  let skirtY = -Infinity;
   const grid = createEmptyElevationGrid(minX, minZ, maxX, maxZ);
-  for (const bounds of lod0Bounds) {
-    const spanX = bounds.max.x - bounds.min.x;
-    const spanZ = bounds.max.z - bounds.min.z;
-    if (spanX > WATER_SKIRT_SPAN_M || spanZ > WATER_SKIRT_SPAN_M) {
-      if (bounds.max.y > skirtY) skirtY = bounds.max.y;
-    }
-    stampWaterBoundsToGrid(grid, bounds);
-  }
+  const skirtY = stampMeshTrianglesToGrid(grid, lod0Meshes);
   return { entries, grid: skirtY > -Infinity ? { ...grid, skirtY } : grid };
 }
 

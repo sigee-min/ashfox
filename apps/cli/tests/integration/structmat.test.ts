@@ -198,12 +198,22 @@ const runChecks = async (): Promise<void> => {
     },
     { dioramaBase: false },
   );
+  let disposedInstances = 0;
+  let expectedInstances = 0;
   try {
     const instanced: THREE.InstancedMesh[] = [];
     customHandle.root.traverse((obj) => {
-      if (isThreeInstancedMesh(obj)) instanced.push(obj);
+      if (isThreeInstancedMesh(obj)) {
+        const origDispose = obj.dispose.bind(obj);
+        obj.dispose = () => {
+          disposedInstances += 1;
+          origDispose();
+        };
+        instanced.push(obj);
+      }
       assert.ok(!isThreeSkinnedMesh(obj), 'custom prop is baked rigid, never SkinnedMesh');
     });
+    expectedInstances = instanced.length;
     assert.ok(instanced.length > 0, 'animated custom prop emits InstancedMesh geometry');
     for (const child of instanced) {
       assert.equal(child.count, 2);
@@ -217,6 +227,11 @@ const runChecks = async (): Promise<void> => {
   } finally {
     customHandle.dispose();
   }
+  assert.equal(
+    disposedInstances,
+    expectedInstances,
+    'disposeGlbTree disposes InstancedMesh buffers',
+  );
   console.log('render-core structure GLB layer materials and custom InstancedMesh props ok');
 };
 void runChecks();

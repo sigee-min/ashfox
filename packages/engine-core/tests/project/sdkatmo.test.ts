@@ -141,8 +141,12 @@ const run = async (): Promise<void> => {
     repoRequire,
     mod,
   );
-  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as (scene: THREE.Scene) => {
+  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as (
+    scene: THREE.Scene,
+    renderer?: Record<string, unknown>,
+  ) => {
     attach(root: THREE.Object3D, camera?: THREE.Camera): void;
+    detach(): void;
     setEnabled(next: boolean): boolean;
     update(camera?: THREE.Camera, delta?: number): void;
     getWaterEnv(): { fogDensity: number; sunDir: THREE.Vector3 };
@@ -200,6 +204,30 @@ const run = async (): Promise<void> => {
   atmo.dispose();
   assert.equal(scene.background, origBg);
   assert.equal(scene.fog, origFog);
+  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
+  THREE.PMREMGenerator.prototype.fromScene = () =>
+    ({
+      texture: new THREE.Texture(),
+      dispose: () => undefined,
+    }) as unknown as THREE.WebGLRenderTarget;
+  try {
+    const noShadowAtmo = createAtmo(scene, {
+      shadowMap: { enabled: false },
+      setClearColor: () => undefined,
+    });
+    noShadowAtmo.attach(root, cam);
+    const unshadowedSun = scene.getObjectByName('ashfoxWorldSunLight') as
+      THREE.DirectionalLight | undefined;
+    assert.ok(
+      unshadowedSun?.isDirectionalLight &&
+        unshadowedSun.castShadow === false &&
+        unshadowedSun.intensity > 0,
+    );
+    noShadowAtmo.dispose();
+    assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
+  } finally {
+    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+  }
   origEnv.dispose();
   await verifyDisableAtmosphereOpt(mod.exports);
 };

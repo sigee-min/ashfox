@@ -326,6 +326,7 @@ export function createAshfoxWorldAtmosphere(
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
   let csm: CSM | null = null;
+  let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
   let enabled = false;
   let fog: THREE.FogExp2 | null = null;
@@ -389,8 +390,34 @@ export function createAshfoxWorldAtmosphere(
     });
   };
 
+  const disposeUnshadowedSun = (): void => {
+    if (!sunLight) return;
+    sunLight.target.removeFromParent();
+    sunLight.removeFromParent();
+    sunLight.dispose?.();
+    sunLight = null;
+  };
+
+  const ensureUnshadowedSun = (): void => {
+    if (!sunLight) {
+      sunLight = new THREE.DirectionalLight(sunColor, sunIntensity);
+      sunLight.name = 'ashfoxWorldSunLight';
+      sunLight.castShadow = false;
+      group.add(sunLight, sunLight.target);
+    }
+    sunLight.color.copy(sunColor);
+    sunLight.intensity = sunIntensity;
+    sunLight.position.copy(lightDir).multiplyScalar(100);
+    sunLight.updateMatrixWorld();
+  };
+
   const ensureCsm = (camera?: THREE.Camera): void => {
-    if (csm || !camera || (renderer && !renderer.shadowMap.enabled)) return;
+    if (renderer && !renderer.shadowMap.enabled) {
+      ensureUnshadowedSun();
+      return;
+    }
+    disposeUnshadowedSun();
+    if (csm || !camera) return;
     csm = new CSM({
       camera,
       parent: group,
@@ -460,6 +487,7 @@ export function createAshfoxWorldAtmosphere(
       });
       csmState.hasPos = false;
     }
+    if (sunLight) ensureUnshadowedSun();
     const density = computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult);
     aerial.uAerialFogDensity.value = density;
     if (fog) {
@@ -530,6 +558,7 @@ export function createAshfoxWorldAtmosphere(
       csm?.remove();
       csm?.dispose();
       csm = null;
+      disposeUnshadowedSun();
     },
     setEnabled: (next) => {
       enabled = Boolean(next);
