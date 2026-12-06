@@ -1,4 +1,5 @@
 export { buildStandardMaterial } from './sceneMaterials';
+export { compileRenderModelGlb } from './glbModel';
 export { mountDevViewer } from './devViewer';
 export { createEntryIntent } from './devViewer/intent';
 export { applyAshfoxLoop, isAshfoxLoopClip, prepareAshfoxScene } from './glbPrepare';

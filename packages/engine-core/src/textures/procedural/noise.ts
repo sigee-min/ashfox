@@ -1,20 +1,12 @@
 import { clamp, clamp01, lerp } from '@ashfox/internal-contracts';
+import { hash2d } from '../../math/noise';
 import type { BlockTilePx } from '../../settings';
-import { linearChannelToSrgb, srgbChannelToLinear } from '../colorSpace';
+import { linearChannelToSrgb } from '../colorSpace';
 import type { LinearTriple, ProceduralSurface, ProceduralTileFn, TexelSample } from './contract';
 
 const modInt = (v: number, n: number): number => ((v % n) + n) % n;
 
 export const fract = (x: number): number => x - Math.floor(x);
-
-/** Converts `#rrggbb` sRGB hex into linear `[0, 1]` triple. */
-export const hexToLinear = (hex: string): LinearTriple => {
-  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
-  const r = parseInt(clean.slice(0, 2), 16) / 255;
-  const g = parseInt(clean.slice(2, 4), 16) / 255;
-  const b = parseInt(clean.slice(4, 6), 16) / 255;
-  return [srgbChannelToLinear(r), srgbChannelToLinear(g), srgbChannelToLinear(b)];
-};
 
 export const mixRgb = (a: LinearTriple, b: LinearTriple, t: number): LinearTriple => [
   lerp(a[0], b[0], t),
@@ -27,17 +19,6 @@ export const scaleRgb = (c: LinearTriple, k: number): LinearTriple => [
   clamp01(c[1] * k),
   clamp01(c[2] * k),
 ];
-
-/** Deterministic 2D integer lattice hash returning `[0, 1)`. */
-const hash2i = (ix: number, iy: number, seed: number): number => {
-  let h =
-    (Math.imul(ix | 0, 374761393) +
-      Math.imul(iy | 0, 668265263) +
-      Math.imul(seed | 0, 1442695041)) |
-    0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
 
 /** Seamless periodic 2D value noise over `[0, 1)^2` with integer lattice periods `(px, py)`. */
 const periodicValue2 = (u: number, v: number, px: number, py: number, seed: number): number => {
@@ -53,10 +34,10 @@ const periodicValue2 = (u: number, v: number, px: number, py: number, seed: numb
   const ix1 = modInt(x0 + 1, px);
   const iy0 = modInt(y0, py);
   const iy1 = modInt(y0 + 1, py);
-  const a = hash2i(ix0, iy0, seed);
-  const b = hash2i(ix1, iy0, seed);
-  const c = hash2i(ix0, iy1, seed);
-  const d = hash2i(ix1, iy1, seed);
+  const a = hash2d(ix0, iy0, seed);
+  const b = hash2d(ix1, iy0, seed);
+  const c = hash2d(ix0, iy1, seed);
+  const d = hash2d(ix1, iy1, seed);
   return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
 };
 
@@ -124,14 +105,14 @@ const voronoiOffset = (
 ): readonly [number, number] => {
   if (!borderSafe) {
     return [
-      0.5 + (hash2i(ix, iy, seed) - 0.5) * jitter,
-      0.5 + (hash2i(ix, iy, seed + 79) - 0.5) * jitter,
+      0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter,
+      0.5 + (hash2d(ix, iy, seed + 79) - 0.5) * jitter,
     ];
   }
   const [rx, sx] = mirrorCoord(ix, cellsX);
   const [ry, sy] = mirrorCoord(iy, cellsY);
-  const dx = sx === 0 ? 0 : (hash2i(rx, ry, seed) - 0.5) * jitter * sx;
-  const dy = sy === 0 ? 0 : (hash2i(rx, ry, seed + 79) - 0.5) * jitter * sy;
+  const dx = sx === 0 ? 0 : (hash2d(rx, ry, seed) - 0.5) * jitter * sx;
+  const dy = sy === 0 ? 0 : (hash2d(rx, ry, seed + 79) - 0.5) * jitter * sy;
   return [0.5 + dx, 0.5 + dy];
 };
 
@@ -158,8 +139,8 @@ export const periodicVoronoi2 = (
       const d = Math.hypot(cx + ox + jx - gx, cy + oy + jy - gy);
       if (d < f1) {
         [f2, f1] = [f1, d];
-        cellHash = hash2i(ix, iy, seed + 193);
-        cellHash2 = hash2i(ix, iy, seed + 311);
+        cellHash = hash2d(ix, iy, seed + 193);
+        cellHash2 = hash2d(ix, iy, seed + 311);
       } else if (d < f2) {
         f2 = d;
       }

@@ -1,6 +1,9 @@
+import type { ProjectDocument } from '../../../model';
 import type { AssetBuildIdentity } from '../../../project/asset';
-import type { ExportAdaptedDocument } from '../../adapter';
+import type { Sha256Digest } from '../../../project/workspace/contract';
+import { adaptProjectForExport, type ExportAdaptedDocument } from '../../adapter';
 import { type ExportBundle } from '../../contract';
+import { canonicalTextureBytes } from '../../texture';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
@@ -53,6 +56,7 @@ export const buildGltf = (
     normalMaterialIndices: collectNormalMaterialIndices(compiledTex.materials),
     uvRectByTextureId: compiledTex.uvRectByTextureId,
     optimized: options.optimized ?? true,
+    preservePartNodes: options.preservePartNodes,
     unitScale: GLTF_UNIT_SCALE,
   });
   const animations = compileGltfAnimations(document, {
@@ -102,6 +106,7 @@ export const exportGltfResolved = async (
     resolvedTextures,
     packMegaAtlas: true,
     optimized: true,
+    preservePartNodes: options.preservePartNodes,
     deferVertexCache,
   });
   const withLod =
@@ -117,4 +122,44 @@ export const exportGltfResolved = async (
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
   const compiled = await compressGltfWithMeshopt(withHooks);
   return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
+};
+
+const ZERO_SHA256 =
+  'sha256:0000000000000000000000000000000000000000000000000000000000000000' as Sha256Digest;
+
+const PREVIEW_BUILD_IDENTITY: AssetBuildIdentity = Object.freeze({
+  packageName: 'preview',
+  entryName: 'model',
+  path: 'model.ashfox',
+  workspaceHash: ZERO_SHA256,
+  closureHash: ZERO_SHA256,
+  buildKey: ZERO_SHA256,
+  compilerFingerprint: 'preview',
+  productHash: ZERO_SHA256,
+});
+
+/** Compiles a concrete `ProjectDocument` into canonical GLB bytes for observation/preview. */
+export const compileModelGlbBytes = async (
+  document: ProjectDocument,
+  options: { readonly includeLods?: boolean; readonly preservePartNodes?: boolean } = {},
+): Promise<Uint8Array> => {
+  const adapted = adaptProjectForExport(document, {
+    target: 'glb',
+    modelPath: document.name || 'model',
+  });
+  const texturesByKey = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
+  const bundle = await exportGltfResolved(adapted, PREVIEW_BUILD_IDENTITY, {
+    includeLods: options.includeLods ?? false,
+    preservePartNodes: options.preservePartNodes,
+    resolveBlob: async (ref) => {
+      const tex = texturesByKey.get(ref.key);
+      if (!tex?.raster) return null;
+      return { bytes: canonicalTextureBytes(document, tex), contentType: 'image/png' };
+    },
+  });
+  const modelFile = bundle.files.find((f) => f.kind === 'binary' && f.role === 'model');
+  if (!modelFile || modelFile.kind !== 'binary') {
+    throw new Error('Canonical GLB compilation produced no model binary.');
+  }
+  return modelFile.data;
 };

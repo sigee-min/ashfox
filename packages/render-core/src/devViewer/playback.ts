@@ -1,7 +1,6 @@
 import type { ProjectDocument } from '@ashfox/engine-core';
-import { applyAnimationPose } from '../animationPose';
 import { resolveBuildReviewClip } from '../capture/buildReviewClip';
-import type { ProjectSceneProjection } from '../sceneTypes';
+import type { GlbModelHandle } from '../glbModel';
 import { createVfxThreeGroup, evaluateVfxThreeGroup } from '../vfxRender';
 import type { DevSoundPreview, ViewerContext } from './contract';
 import { el, renderWaveCanvas } from './dom';
@@ -23,13 +22,13 @@ const clipOption = (value: string, label: string, selected: boolean): HTMLOption
 };
 
 /**
- * Plays authored clips through the capture pose path (`applyAnimationPose`). The canonical review
- * clip starts selected when it exists; otherwise the rest pose shows until a clip is chosen.
+ * Plays authored clips through the canonical `.glb` `THREE.AnimationMixer` path. The canonical
+ * review clip starts selected when it exists; otherwise the rest pose shows until chosen.
  */
 export const mountClipPlayback = (
   ctx: ViewerContext,
   doc: ProjectDocument,
-  projection: ProjectSceneProjection,
+  model: GlbModelHandle,
 ): void => {
   const clips = Object.values(doc.animations);
   ctx.dom.playback.replaceChildren();
@@ -49,7 +48,7 @@ export const mountClipPlayback = (
     const time = clip
       ? timelineSeconds(seconds - origin, clip.durationSeconds, clip.loop === 'loop')
       : 0;
-    applyAnimationPose(doc, projection, clip?.id ?? null, time);
+    model.poseAt(clip?.id ?? null, time);
   };
 };
 

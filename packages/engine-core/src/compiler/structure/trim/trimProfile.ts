@@ -1,3 +1,4 @@
+import { parseHexBytes } from '../../../textures/colorSpace';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 import { type FacadeCraftSlots, type TrimArchKind } from './trimSlotPresets';
@@ -141,12 +142,8 @@ const PROFILE_BY_ARCH: Readonly<Record<TrimArchKind, TrimProfile>> = {
 };
 
 const isAmberHex = (hex: string | undefined): boolean => {
-  if (!hex) return false;
-  const clean = hex.replace(/^#/, '');
-  if (clean.length !== 6) return false;
-  const r = Number.parseInt(clean.slice(0, 2), 16);
-  const b = Number.parseInt(clean.slice(4, 6), 16);
-  return Number.isFinite(r) && Number.isFinite(b) && r > b + 40;
+  const bytes = parseHexBytes(hex);
+  return bytes !== null && bytes[0] > bytes[2] + 40;
 };
 
 /** Resolve a calibrated TrimProfile from DNA arch and optional explicit trim/accent overrides. */

@@ -1,5 +1,5 @@
 import type { LinearTriple } from './contract';
-import { hexToLinear } from './noise';
+import { hexToLinear } from '../colorSpace';
 
 /** Vibrant natural block-world meadow, soil, snow, and sand palettes. */
 export const GROUND_PALETTES = {

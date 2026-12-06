@@ -4,7 +4,6 @@ import type { ProjectDocument, ProjectForwardDirection } from '@ashfox/engine-co
 
 import type { CameraMode } from './cameraPresets';
 import { applyCameraPreset } from './cameraPresets';
-import type { ProjectSceneProjection } from './sceneTypes';
 import {
   addViewportLighting,
   applyStudioEnvironment,
@@ -118,16 +117,4 @@ export const disposeCaptureSurface = (surface: CaptureSurface): void => {
   surface.environment.dispose();
   surface.environmentTarget.dispose();
   surface.renderer.dispose();
-};
-
-export const waitForProjectionTextures = async (
-  projection: ProjectSceneProjection,
-): Promise<void> => {
-  await projection.ready;
-  if (projection.readiness.status === 'failed') {
-    throw new Error(projection.readiness.error ?? 'A project texture could not be decoded.');
-  }
-  if (projection.readiness.status !== 'ready') {
-    throw new Error('Project textures did not reach a ready state.');
-  }
 };

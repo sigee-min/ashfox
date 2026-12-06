@@ -1,6 +1,3 @@
-/// <reference path="../gifenc.d.ts" />
-import { GIFEncoder, applyPalette, quantize } from 'gifenc';
-
 import type { ProjectForwardDirection } from '@ashfox/engine-core';
 
 import type { CameraMode } from '../cameraPresets';
@@ -13,14 +10,14 @@ import {
   type CaptureSurface,
 } from '../captureSurface';
 import { BUILD_CAPTURE_FPS } from './buildCaptureTimeline';
+import { GifFrameRecorder } from './gifRecorder';
 
 export const GIF_CAPTURE_WIDTH = 640;
 export const GIF_CAPTURE_HEIGHT = 360;
 
 export interface GifCaptureSurface extends CaptureSurface {
   outputContext: CanvasRenderingContext2D;
-  encoder: ReturnType<typeof GIFEncoder>;
-  frameCount: number;
+  recorder: GifFrameRecorder;
 }
 
 export interface GifCaptureResult extends CaptureDimensions {
@@ -56,8 +53,11 @@ export const createGifCaptureSurface = (
       forward,
     }),
     outputContext,
-    encoder: GIFEncoder(),
-    frameCount: 0,
+    recorder: new GifFrameRecorder({
+      width: GIF_CAPTURE_WIDTH,
+      height: GIF_CAPTURE_HEIGHT,
+      oneBitAlpha: false,
+    }),
   };
 };
 
@@ -75,28 +75,14 @@ export const encodeGifSurfaceFrame = (
     GIF_CAPTURE_HEIGHT,
   );
   overlay?.(surface.outputContext);
-
-  const rgba = surface.outputContext.getImageData(0, 0, GIF_CAPTURE_WIDTH, GIF_CAPTURE_HEIGHT).data;
-  const palette = quantize(rgba, 128, {
-    format: 'rgba4444',
-    oneBitAlpha: false,
-  });
-  const indexed = applyPalette(rgba, palette, 'rgba4444');
-  surface.encoder.writeFrame(indexed, GIF_CAPTURE_WIDTH, GIF_CAPTURE_HEIGHT, {
-    palette,
-    delay: 1000 / BUILD_CAPTURE_FPS,
-    repeat: surface.frameCount === 0 ? 0 : undefined,
-  });
-  surface.frameCount += 1;
+  surface.recorder.addFrame(surface.outputContext, 1000 / BUILD_CAPTURE_FPS);
 };
 
-export const finishGifCaptureSurface = (surface: GifCaptureSurface): Uint8Array => {
-  surface.encoder.finish();
-  return surface.encoder.bytes();
-};
+export const finishGifCaptureSurface = (surface: GifCaptureSurface): Uint8Array =>
+  surface.recorder.finish();
 
 export const gifCaptureByteLength = (surface: GifCaptureSurface): number =>
-  surface.encoder.bytesView().byteLength;
+  surface.recorder.byteLength();
 
 export const disposeGifCaptureSurface = (surface: GifCaptureSurface): void => {
   disposeCaptureSurface(surface);

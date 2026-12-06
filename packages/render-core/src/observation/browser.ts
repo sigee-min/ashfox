@@ -1,12 +1,8 @@
 import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
-import { projectToThreeScene } from '../projection';
-import {
-  createCaptureSurface,
-  disposeCaptureSurface,
-  waitForProjectionTextures,
-} from '../captureSurface';
+import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
+import { loadModelGlbScene } from '../glbModel';
 import type { StructureObservationPayload } from '../structureRender';
 import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
 import type { ViewOptions } from './contract';
@@ -180,18 +176,16 @@ const renderSheetTile = async (
     skeleton: spec.skeleton ?? v.skeleton,
     sheet: undefined,
   };
-  const projection = projectToThreeScene(model, {
+  const modelHandle = await loadModelGlbScene(model, {
     showSkeleton: tv.skeleton,
     showTextures: tv.textures,
     showWireframe: tv.wireframe,
   });
-  surface.scene.add(projection.root);
+  surface.scene.add(modelHandle.root);
   try {
-    await waitForProjectionTextures(projection);
-    const { target, distance } = computeTargetFraming(model, projection, surface, tv, false, clip);
+    const { target, distance } = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
     renderModelFrames(
-      model,
-      projection,
+      modelHandle,
       surface,
       tileCanvas,
       tv,
@@ -202,8 +196,8 @@ const renderSheetTile = async (
       distance,
     );
   } finally {
-    surface.scene.remove(projection.root);
-    projection.dispose();
+    surface.scene.remove(modelHandle.root);
+    modelHandle.dispose();
   }
 };
 
@@ -279,7 +273,7 @@ const captureModelMedia = async (
     : STILL_FRAME_PLAN;
   if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
-  const projection = projectToThreeScene(model, {
+  const modelHandle = await loadModelGlbScene(model, {
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
@@ -293,23 +287,11 @@ const captureModelMedia = async (
   });
   const output = createCanvas2d(v.width, v.height);
   try {
-    surface.scene.add(projection.root);
-    await waitForProjectionTextures(projection);
-    const { target, distance } = computeTargetFraming(model, projection, surface, v, replay, clip);
-    return renderModelFrames(
-      model,
-      projection,
-      surface,
-      output,
-      v,
-      replay,
-      clip,
-      plan,
-      target,
-      distance,
-    );
+    surface.scene.add(modelHandle.root);
+    const { target, distance } = computeTargetFraming(model, modelHandle, surface, v, replay, clip);
+    return renderModelFrames(modelHandle, surface, output, v, replay, clip, plan, target, distance);
   } finally {
-    projection.dispose();
+    modelHandle.dispose();
     disposeCaptureSurface(surface);
   }
 };

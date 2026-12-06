@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { parseHexRgb, parseSurfaceColor } from './color';
+import { parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
 
 /**
  * Color-space owner for every value that ends up in a vertex color stream.
@@ -57,7 +57,26 @@ export const linearFactor = (r: number, g: number, b: number): LinearRgb => {
 export const toLinear = (c: SrgbRgb): LinearRgb =>
   linearFactor(srgbChannelToLinear(c[0]), srgbChannelToLinear(c[1]), srgbChannelToLinear(c[2]));
 
-const BYTE_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) => srgbChannelToLinear(i / 255));
+export const SRGB_BYTE_TO_LINEAR = Float64Array.from({ length: 256 }, (_, i) =>
+  srgbChannelToLinear(i / 255),
+);
+
+/** Parses `#RRGGBB`, `#RRGGBBAA`, or bare `RRGGBB` hex into `[0..255]` RGB bytes. */
+export const parseHexBytes = (
+  hex: string | undefined,
+  allowBare = true,
+): readonly [number, number, number] | null => parseHexRgbBytes(hex, allowBare);
+
+/** Converts `#rrggbb` (or bare `rrggbb`) sRGB hex into a linear `[0, 1]` RGB triple. */
+export const hexToLinear = (hex: string): LinearRgb => {
+  const bytes = parseHexBytes(hex);
+  if (!bytes) return linearFactor(0, 0, 0);
+  return linearFactor(
+    SRGB_BYTE_TO_LINEAR[bytes[0]]!,
+    SRGB_BYTE_TO_LINEAR[bytes[1]]!,
+    SRGB_BYTE_TO_LINEAR[bytes[2]]!,
+  );
+};
 
 /** Averages sRGB texel bytes in linear light (decode first, then average). */
 interface SrgbTexelAverage {
@@ -69,9 +88,9 @@ export const createSrgbTexelAverage = (): SrgbTexelAverage => {
   let [sr, sg, sb, n] = [0, 0, 0, 0];
   return {
     add: (r, g, b) => {
-      sr += BYTE_TO_LINEAR[r]!;
-      sg += BYTE_TO_LINEAR[g]!;
-      sb += BYTE_TO_LINEAR[b]!;
+      sr += SRGB_BYTE_TO_LINEAR[r]!;
+      sg += SRGB_BYTE_TO_LINEAR[g]!;
+      sb += SRGB_BYTE_TO_LINEAR[b]!;
       n += 1;
     },
     result: (fallback) => (n === 0 ? fallback : linearFactor(sr / n, sg / n, sb / n)),

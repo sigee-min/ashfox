@@ -1,3 +1,4 @@
+import { fbm2d, hash3d, valueNoise2d } from '../math/noise';
 import { smoothstep01 } from '../math/scalar';
 import type { Vec3 } from '../model/identity';
 
@@ -12,41 +13,14 @@ export const createSeededRng = (seed: number): (() => number) => {
   };
 };
 
-const hashInt3 = (x: number, y: number, z: number, seed: number): number => {
-  let h = (seed ^ Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-};
-
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 /** Smooth 2D value noise in [0, 1]. */
-export const noise2D = (x: number, y: number, seed: number): number => {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = smoothstep01(x - ix);
-  const fy = smoothstep01(y - iy);
-  const n00 = hashInt3(ix, iy, 0, seed);
-  const n10 = hashInt3(ix + 1, iy, 0, seed);
-  const n01 = hashInt3(ix, iy + 1, 0, seed);
-  const n11 = hashInt3(ix + 1, iy + 1, 0, seed);
-  return lerp(lerp(n00, n10, fx), lerp(n01, n11, fx), fy);
-};
+export const noise2D = (x: number, y: number, seed: number): number => valueNoise2d(x, y, seed);
 
 /** 2D fractal Brownian motion noise in [0, 1]. */
-export const fbm2D = (x: number, y: number, seed: number, octaves = 3): number => {
-  let sum = 0;
-  let amp = 0.5;
-  let norm = 0;
-  let freq = 1;
-  for (let i = 0; i < octaves; i += 1) {
-    sum += noise2D(x * freq, y * freq, seed + i * 101) * amp;
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2.03;
-  }
-  return norm > 0 ? sum / norm : 0;
-};
+export const fbm2D = (x: number, y: number, seed: number, octaves = 3): number =>
+  fbm2d(x, y, seed, octaves);
 
 /** Deterministic 2D Voronoi normalized distance F1 in [0, 1]. */
 export const voronoi2D = (x: number, y: number, seed: number): number => {
@@ -57,8 +31,8 @@ export const voronoi2D = (x: number, y: number, seed: number): number => {
     for (let dx = -1; dx <= 1; dx += 1) {
       const cx = ix + dx;
       const cy = iy + dy;
-      const px = cx + hashInt3(cx, cy, 17, seed);
-      const py = cy + hashInt3(cx, cy, 53, seed);
+      const px = cx + hash3d(cx, cy, 17, seed);
+      const py = cy + hash3d(cx, cy, 53, seed);
       const dist = Math.hypot(px - x, py - y);
       if (dist < minDist) minDist = dist;
     }
@@ -74,14 +48,14 @@ const noise3D = (x: number, y: number, z: number, seed: number): number => {
   const fx = smoothstep01(x - ix);
   const fy = smoothstep01(y - iy);
   const fz = smoothstep01(z - iz);
-  const c000 = hashInt3(ix, iy, iz, seed);
-  const c100 = hashInt3(ix + 1, iy, iz, seed);
-  const c010 = hashInt3(ix, iy + 1, iz, seed);
-  const c110 = hashInt3(ix + 1, iy + 1, iz, seed);
-  const c001 = hashInt3(ix, iy, iz + 1, seed);
-  const c101 = hashInt3(ix + 1, iy, iz + 1, seed);
-  const c011 = hashInt3(ix, iy + 1, iz + 1, seed);
-  const c111 = hashInt3(ix + 1, iy + 1, iz + 1, seed);
+  const c000 = hash3d(ix, iy, iz, seed);
+  const c100 = hash3d(ix + 1, iy, iz, seed);
+  const c010 = hash3d(ix, iy + 1, iz, seed);
+  const c110 = hash3d(ix + 1, iy + 1, iz, seed);
+  const c001 = hash3d(ix, iy, iz + 1, seed);
+  const c101 = hash3d(ix + 1, iy, iz + 1, seed);
+  const c011 = hash3d(ix, iy + 1, iz + 1, seed);
+  const c111 = hash3d(ix + 1, iy + 1, iz + 1, seed);
   const x00 = lerp(c000, c100, fx);
   const x10 = lerp(c010, c110, fx);
   const x01 = lerp(c001, c101, fx);

@@ -1,12 +1,17 @@
 import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
 
-import { applyAnimationPose } from '../animationPose';
 import { computeRenderedSceneBounds } from '../bounds';
 import type { CameraMode } from '../cameraPresets';
-import type { ProjectSceneProjection } from '../sceneTypes';
-import type { ViewportEnvironmentId } from '../viewportEnvironment';
-import { BUILD_CAPTURE_FPS, createBuildCapturePlan } from './buildCaptureTimeline';
 import { yieldCaptureFrame } from '../captureAbort';
+import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
+import { loadModelGlbScene, type GlbModelHandle } from '../glbModel';
+import {
+  createGroundContactShadow,
+  fitDirectionalShadowBounds,
+  type ViewportEnvironmentId,
+} from '../viewportEnvironment';
+import { BUILD_CAPTURE_FPS, createBuildCapturePlan } from './buildCaptureTimeline';
+import { resolveBuildReviewClip } from './buildReviewClip';
 import {
   createGifCaptureSurface,
   disposeGifCaptureSurface,
@@ -16,15 +21,7 @@ import {
   type GifCaptureResult,
   type GifCaptureSurface,
 } from './gifCaptureSurface';
-import {
-  frameCaptureObject,
-  requiredCaptureForward,
-  waitForProjectionTextures,
-} from '../captureSurface';
-import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
 import { drawBuildFrameOverlay } from './gifFrameOverlay';
-import { resolveBuildReviewClip } from './buildReviewClip';
-import { createCaptureProjection } from './projection';
 
 interface BuildGifCaptureOptions {
   readonly document: ProjectDocument;
@@ -34,27 +31,30 @@ interface BuildGifCaptureOptions {
 
 const MAX_BUILD_CAPTURE_BYTES = 32 * 1024 * 1024;
 
+const isRevealablePart = (node: ProjectDocument['scene']['nodes'][string]): boolean =>
+  node.kind === 'cube' || node.kind === 'plane';
+
 const setRenderableVisibility = (
-  projection: ProjectSceneProjection,
+  model: GlbModelHandle,
   document: ProjectDocument,
   visible: boolean,
 ): void => {
   for (const node of Object.values(document.scene.nodes)) {
-    if (node.kind !== 'cube' && node.kind !== 'plane') continue;
-    const object = projection.objectsByNodeId.get(node.id);
+    if (!isRevealablePart(node)) continue;
+    const object = model.objectsByAshfoxId.get(node.id);
     if (object) object.visible = visible && node.visible;
   }
 };
 
 const showNode = (
-  projection: ProjectSceneProjection,
+  model: GlbModelHandle,
   document: ProjectDocument,
   nodeId: string,
   visible: boolean,
 ): void => {
   const node = document.scene.nodes[nodeId];
-  const object = projection.objectsByNodeId.get(nodeId);
-  if (object && node && (node.kind === 'cube' || node.kind === 'plane')) {
+  const object = model.objectsByAshfoxId.get(nodeId);
+  if (object && node && isRevealablePart(node)) {
     object.visible = visible && node.visible;
   }
 };
@@ -62,8 +62,8 @@ const showNode = (
 const applyBuildCaptureFrame = (
   frame: ReturnType<typeof createBuildCapturePlan>['frames'][number],
   document: ProjectDocument,
-  neutral: ProjectSceneProjection,
-  textured: ProjectSceneProjection,
+  neutral: GlbModelHandle,
+  textured: GlbModelHandle,
 ): void => {
   if (frame.eventFrameIndex === 0) {
     const nodeId = frame.event.nodeId;
@@ -80,16 +80,14 @@ const applyBuildCaptureFrame = (
       setRenderableVisibility(neutral, document, false);
       setRenderableVisibility(textured, document, true);
       if (frame.event.category === 'complete') {
-        applyAnimationPose(document, textured, null, 0);
+        textured.poseAt(null, 0);
       }
     }
   }
   if (frame.event.category !== 'motion') return;
   const clip = resolveBuildReviewClip(document);
   if (!clip) return;
-  applyAnimationPose(
-    document,
-    textured,
+  textured.poseAt(
     clip.id,
     clipPlaybackTime(clip.loop, clip.durationSeconds, frame.eventFrameIndex / BUILD_CAPTURE_FPS),
   );
@@ -99,8 +97,8 @@ const recordBuildGifFrames = async (
   plan: ReturnType<typeof createBuildCapturePlan>,
   options: BuildGifCaptureOptions,
   surface: GifCaptureSurface,
-  neutral: ProjectSceneProjection,
-  textured: ProjectSceneProjection,
+  neutral: GlbModelHandle,
+  textured: GlbModelHandle,
 ): Promise<Uint8Array> => {
   for (const frame of plan.frames) {
     applyBuildCaptureFrame(frame, options.document, neutral, textured);
@@ -137,8 +135,8 @@ export const renderBuildGif = async (
 ): Promise<GifCaptureResult> => {
   const plan = createBuildCapturePlan(options.document);
   let surface: GifCaptureSurface | null = null;
-  let neutral: ProjectSceneProjection | null = null;
-  let textured: ProjectSceneProjection | null = null;
+  let neutral: GlbModelHandle | null = null;
+  let textured: GlbModelHandle | null = null;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
 
   try {
@@ -147,8 +145,17 @@ export const renderBuildGif = async (
       options.cameraMode,
       requiredCaptureForward(options.document),
     );
-    neutral = createCaptureProjection(options.document, { showTextures: false });
-    textured = createCaptureProjection(options.document);
+    [neutral, textured] = await Promise.all([
+      loadModelGlbScene(options.document, {
+        showTextures: false,
+        untexturedColor: '#b59a74',
+        preservePartNodes: true,
+      }),
+      loadModelGlbScene(options.document, {
+        showTextures: true,
+        preservePartNodes: true,
+      }),
+    ]);
     frameCaptureObject(surface, options.cameraMode, textured.root);
     const bounds = computeRenderedSceneBounds(textured.root);
     fitDirectionalShadowBounds(surface.scene, bounds);
@@ -158,7 +165,6 @@ export const renderBuildGif = async (
     setRenderableVisibility(neutral, options.document, false);
     setRenderableVisibility(textured, options.document, false);
     surface.scene.add(groundShadow.object, neutral.root, textured.root);
-    await Promise.all([waitForProjectionTextures(neutral), waitForProjectionTextures(textured)]);
     const bytes = await recordBuildGifFrames(plan, options, surface, neutral, textured);
     return {
       bytes,

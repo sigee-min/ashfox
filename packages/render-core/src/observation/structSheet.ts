@@ -1,6 +1,4 @@
-/// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
-import { GIFEncoder } from 'gifenc';
 
 import { collectStructureCutBands } from '@ashfox/engine-core';
 import { applyEyeLevelCamera, frameBoxAtAngles } from '../cameraPresets';
@@ -20,8 +18,9 @@ import {
 } from '../structureRender';
 import { createViewportEnvironment } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
+import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames, type ReplayFramePlan } from '../capture/replayTiming';
-import { base64Bytes, createCanvas2d, fillBackground, writeGifFrame } from './modelRender';
+import { base64Bytes, createCanvas2d, fillBackground } from './modelRender';
 import {
   computeInteriorCameras,
   detectFrontAzimuth,
@@ -366,17 +365,16 @@ const renderStructureGifFrames = (
   const baseAz = resolveSingleAzimuth(payload, v);
   const el = v.elevation ?? (v.camera === 'top' ? 88 : v.camera === 'bottom' ? -88 : 22);
   const bg = v.background === 'environment' ? 'transparent' : v.background;
-  const encoder = GIFEncoder();
+  const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   for (let i = 0; i < frames; i += 1) {
     if (clipPlane) clipPlane.constant = 1 + (payload.size[1] * (i + 1)) / frames;
     frameHeroAngles(surface.camera, handle.bounds, baseAz + (360 * i) / frames, el, v.zoom);
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
-    writeGifFrame(encoder, output, v, i, plan.delaysMs[i]!);
+    recorder.addFrame(output.context, plan.delaysMs[i]!);
   }
-  encoder.finish();
-  return encoder.bytes();
+  return recorder.finish();
 };
 
 /** Renders structure turntable or build-reveal GIF directly from bakedMesh. */

@@ -80,7 +80,7 @@ const mergeBatch = (
 };
 
 const buildMergedGroups = (
-  primitives: readonly (GltfPrimitiveData & { jointId: string | null })[],
+  primitives: readonly (GltfPrimitiveData & { readonly jointId?: string | null })[],
   jointIndexById: ReadonlyMap<string, number> | undefined,
 ): MergedGroup[] => {
   const byKey = new Map<string, PrimitiveBatch>();
@@ -279,4 +279,40 @@ export const compileMergedModelGltf = (
     });
   }
   return { meshes, skins, meshNodes };
+};
+
+/** Emits one child mesh node per drawable node so build replay can reveal individual parts. */
+export const compilePerPartModelGltf = (
+  doc: ProjectDocument,
+  keptNodes: readonly SceneNode[],
+  gltfNodes: GltfNode[],
+  nodeIdx: ReadonlyMap<string, number>,
+  opts: GltfSceneCompileOptions,
+): { readonly meshes: GltfMesh[]; readonly childMeshNodes: GltfNode[] } => {
+  const meshes: GltfMesh[] = [];
+  const childMeshNodes: GltfNode[] = [];
+  for (const node of keptNodes) {
+    if (node.kind === 'bone' || node.kind === 'locator') continue;
+    const prims = primitiveDataForGltfNode(doc, node, opts);
+    if (prims.length === 0) continue;
+    const { primitives, bounds } = compileQuantizedGroups(
+      buildMergedGroups(prims, undefined),
+      opts,
+    );
+    const meshIdx = meshes.length;
+    meshes.push({ name: `${node.name}_mesh`, primitives });
+    const childIndex = gltfNodes.length + childMeshNodes.length;
+    childMeshNodes.push({
+      name: `${node.name}_prim`,
+      mesh: meshIdx,
+      translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
+      scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
+    });
+    const parentIdx = nodeIdx.get(node.id);
+    if (parentIdx !== undefined) {
+      const parent = gltfNodes[parentIdx]!;
+      parent.children = [...(parent.children ?? []), childIndex];
+    }
+  }
+  return { meshes, childMeshNodes };
 };

@@ -1,7 +1,8 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { hash2d } from '../../math/noise';
 import type { LinearTriple } from './contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
-import { hashTileCell, hex, texel, type StructureTileFn } from './structureBase';
+import { hex, texel, type StructureTileFn } from './structureBase';
 
 /**
  * Overlapping slate shingles / deepslate tiles with beveled course lips,
@@ -27,7 +28,7 @@ const sampleShingles =
     const mask = courseGap * sideGap;
 
     const cleave = warpedFbm2(u + sOff, v, 8, 12, 0.06, 3, baseSeed + 19);
-    const rand = hashTileCell(col, row, seed + baseSeed);
+    const rand = hash2d(col, row, seed + baseSeed);
     let tone = mixRgb(dark, mid, smoothstep(0.15, 0.85, rand * 0.6 + cleave * 0.4));
     tone = mixRgb(tone, light, smoothstep(0.55, 0.92, cleave) * 0.45);
     // Crisp sunlit lip just above the bottom edge + underside drop shadow below

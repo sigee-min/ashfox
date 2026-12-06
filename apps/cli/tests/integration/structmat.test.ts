@@ -11,10 +11,13 @@ import {
   rasterizeCanonicalTexture,
   resolveStructureLayerMaterial,
   virtualLibrarySpecifierFromPath,
+  type CompiledModel,
   type StructureBakedMesh,
   type TextureAsset,
 } from '@ashfox/engine-core';
+import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 import { appendBakedBatches } from '../../../../packages/render-core/src/structureMaterials';
+import { appendCustomInstances } from '../../../../packages/render-core/src/structureProps';
 
 // Preview/export parity: the render-core structure preview projects the same engine layer
 // descriptor that the glTF exporter serializes (engine-core tests/export/structmat.test.ts).
@@ -312,4 +315,72 @@ for (const wireMesh of [
   for (const dispose of wireDisposables) dispose();
 }
 
-console.log('render-core structure layer materials match the engine descriptor and shipped GLB');
+// Animated custom structure props export to static rigid InstancedMesh geometry in rest pose.
+const runCustomPropCheck = async (): Promise<void> => {
+  const doc = exportProject().document;
+  const boneId = Object.keys(doc.scene.nodes).find((k) => doc.scene.nodes[k]?.kind === 'bone')!;
+  assert.ok(boneId, 'fixture prop has a root bone');
+  const animatedModel: CompiledModel = {
+    id: doc.id,
+    name: doc.name,
+    forward: doc.settings.forward,
+    textureDensity: 16,
+    textureResolution: [
+      doc.settings.textureResolution.width,
+      doc.settings.textureResolution.height,
+    ],
+    scene: doc.scene,
+    textures: doc.textures,
+    animations: {
+      sway: {
+        id: 'sway',
+        name: 'sway',
+        durationSeconds: 1,
+        fps: 24,
+        loop: 'loop',
+        triggers: {},
+        channels: {
+          swayRot: {
+            id: 'swayRot',
+            targetNodeId: boneId,
+            property: 'rotation',
+            keys: [
+              { id: 'sway_k0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+              { id: 'sway_k1', timeSeconds: 1, value: [0, 20, 0], interpolation: 'linear' },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const propRoot = new THREE.Group();
+  const propDisposables: (() => void)[] = [];
+  await appendCustomInstances(
+    propRoot,
+    {
+      ...bakedMesh,
+      instances: [
+        { assetKey: 'animated_fox', translation: [4, 2, 0], rotation: 0 },
+        { assetKey: 'animated_fox', translation: [8, 2, 0], rotation: 90 },
+      ],
+    },
+    { animated_fox: animatedModel },
+    undefined,
+    propDisposables,
+  );
+  assert.ok(propRoot.children.length > 0, 'animated custom prop emits InstancedMesh geometry');
+  for (const child of propRoot.children) {
+    assert.ok(child instanceof THREE.InstancedMesh, 'custom prop renders as InstancedMesh');
+    assert.ok(
+      !(child instanceof THREE.SkinnedMesh),
+      'custom prop is baked rigid, never SkinnedMesh',
+    );
+    assert.equal(child.count, 2);
+    child.geometry.computeBoundingBox();
+    const size = child.geometry.boundingBox!.getSize(new THREE.Vector3());
+    assert.ok(size.x > 0.1 && size.y > 0.1 && size.z > 0.1, 'rest-pose bounds stay non-degenerate');
+  }
+  for (const dispose of propDisposables) dispose();
+  console.log('render-core structure layer materials match the engine descriptor and shipped GLB');
+};
+void runCustomPropCheck();

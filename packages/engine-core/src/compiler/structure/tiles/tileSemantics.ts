@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../../model/identity';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
-import { linearChannelToSrgb, srgbChannelToLinear } from '../../../textures/colorSpace';
+import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../textures/colorSpace';
 import {
   STRUCTURE_TILE_IDS,
   isSeedInvariantStructureTile,
@@ -152,7 +152,6 @@ export const tileSemantics = (tileId: string): TileSemantics => {
 };
 
 const ALBEDO_CACHE = new Map<string, Vec3 | null>();
-const SRGB_LIN_LUT = Float64Array.from({ length: 256 }, (_, c) => srgbChannelToLinear(c / 255));
 
 /**
  * The one per-tile albedo: the 128px procedural tile averaged over its covered texels in
@@ -172,9 +171,9 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   let [lr, lg, lb, w] = [0, 0, 0, 0];
   for (let i = 0; i < surf.size * surf.size * 4; i += 4) {
     if (bytes[i + 3] === 0) continue;
-    lr += SRGB_LIN_LUT[bytes[i]!]!;
-    lg += SRGB_LIN_LUT[bytes[i + 1]!]!;
-    lb += SRGB_LIN_LUT[bytes[i + 2]!]!;
+    lr += SRGB_BYTE_TO_LINEAR[bytes[i]!]!;
+    lg += SRGB_BYTE_TO_LINEAR[bytes[i + 1]!]!;
+    lb += SRGB_BYTE_TO_LINEAR[bytes[i + 2]!]!;
     w += 1;
   }
   const out: Vec3 | null =

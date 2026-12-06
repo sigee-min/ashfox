@@ -1,14 +1,8 @@
 import { clamp, clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { hash2d } from '../../math/noise';
+import { hexToLinear } from '../colorSpace';
 import type { LinearTriple } from './contract';
-import {
-  fract,
-  hexToLinear,
-  mixRgb,
-  periodicFbm2,
-  periodicVoronoi2,
-  scaleRgb,
-  warpedFbm2,
-} from './noise';
+import { fract, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
 
 export interface StructureTexel {
   readonly rgb: LinearTriple;
@@ -35,13 +29,6 @@ export const texel = (
 });
 
 export const hex = (code: string): LinearTriple => hexToLinear(code);
-
-export const hashTileCell = (a: number, b: number, c: number): number => {
-  let h =
-    (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 1442695041)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-};
 
 interface MasonryParams {
   readonly dark: LinearTriple;
@@ -81,7 +68,7 @@ export const sampleMasonryCourse = (
   const bevel = smoothstep(p.mortarWidth, p.mortarWidth + 0.085, edge);
   const faceFlat = smoothstep(p.mortarWidth + 0.04, p.mortarWidth + 0.19, edge);
 
-  const cellRand = hashTileCell(col, row, seed + p.baseSeed);
+  const cellRand = hash2d(col, row, seed + p.baseSeed);
   const grain = warpedFbm2(u + sOff, v, 10, 10, 0.07, 3, p.baseSeed + 41);
   const pit = periodicVoronoi2(u, v, 14, 14, 0.85, p.baseSeed + 71);
   const pitDip = (1 - smoothstep(0.06, 0.22, pit.f1)) * (pit.cellHash > 0.62 ? 0.14 : 0);
@@ -184,7 +171,7 @@ export const sampleWoodPlanks = (
   const sOff = (seed % 61) * 0.019;
   const plankIdx = Math.floor(av * p.planks);
   const localV = fract(av * p.planks);
-  const jointShift = 0.12 + hashTileCell(plankIdx, 0, seed + p.baseSeed) * 0.76;
+  const jointShift = 0.12 + hash2d(plankIdx, 0, seed + p.baseSeed) * 0.76;
   const localU = fract(au + jointShift);
   const seamV = Math.min(localV, 1 - localV);
   const seamU = Math.min(localU, 1 - localU) / p.planks;
@@ -193,7 +180,7 @@ export const sampleWoodPlanks = (
   const warp = (periodicFbm2(au + sOff, av, 4, 12, 2, p.baseSeed + 17) - 0.5) * 0.18;
   const ring = Math.sin((localV * 3.2 + warp * 4.5) * Math.PI * 2) * 0.5 + 0.5;
   const fiber = periodicFbm2(au + sOff, av, 4, 28, 3, p.baseSeed + 43);
-  const plankTone = hashTileCell(plankIdx + 11, 0, seed + p.baseSeed + 5);
+  const plankTone = hash2d(plankIdx + 11, 0, seed + p.baseSeed + 5);
   const base = mixRgb(p.dark, p.mid, 0.35 + plankTone * 0.65);
   const grained = mixRgb(base, p.light, smoothstep(0.22, 0.88, ring * 0.58 + fiber * 0.42) * 0.48);
 

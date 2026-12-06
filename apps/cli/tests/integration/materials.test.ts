@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import type { ProjectDocument, TextureAsset } from '@ashfox/engine-core';
+import {
+  decodePngBytesRgba,
+  parseGlbContainer,
+  type ProjectDocument,
+  type TextureAsset,
+} from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
-import { buildStandardMaterial } from '@ashfox/render-core';
-import { createProjectMaterials } from '../../../../packages/render-core/src/sceneMaterials';
+import { buildStandardMaterial, compileRenderModelGlb } from '@ashfox/render-core';
+import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 
 const makeTexture = (overrides: Partial<TextureAsset>): TextureAsset => ({
   id: 'tex:test',
@@ -137,73 +142,68 @@ for (const overrides of [
 }
 
 // 5. Binary model PBR rasters survive JSON transport (compact base64 & bare Uint8Array JSON)
-//    and match color CanvasTexture flipY = true.
+//    and compile into canonical GLB metallicRoughnessTexture and normalTexture images.
 {
-  const fakeContext = {
-    fillStyle: '',
-    fillRect: () => undefined,
-    putImageData: () => undefined,
-    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-  };
-  const prevWindow = (globalThis as { window?: unknown }).window;
-  (globalThis as { window?: unknown }).window = {
-    document: { createElement: () => ({ width: 1, height: 1, getContext: () => fakeContext }) },
-  };
-  try {
-    const mrBytes = new Uint8Array([
-      255, 180, 12, 255, 220, 160, 0, 255, 200, 140, 24, 255, 240, 190, 8, 255,
-    ]);
-    const normalBytes = new Uint8Array([
-      128, 128, 255, 255, 132, 124, 250, 255, 120, 130, 252, 255, 128, 128, 255, 255,
-    ]);
-    const doc = {
-      format: 'ashfox-project',
-      version: 1,
-      name: 'pbr_json_test',
-      textures: {
-        'tex:pbr': makeTexture({
-          id: 'tex:pbr',
-          width: 2,
-          height: 2,
-          raster: {
-            background: '#445566',
-            backgroundAlpha: 255,
-            canvasDetails: [],
-          },
-          pbr: {
-            roughness: 0.7,
-            metallic: 0.1,
-            metallicRoughness: { width: 2, height: 2, rgba: mrBytes },
-            normal: { width: 2, height: 2, rgba: normalBytes },
-          },
-        }),
+  const mrBytes = new Uint8Array([
+    255, 180, 12, 255, 220, 160, 0, 255, 200, 140, 24, 255, 240, 190, 8, 255,
+  ]);
+  const normalBytes = new Uint8Array([
+    128, 128, 255, 255, 132, 124, 250, 255, 120, 130, 252, 255, 128, 128, 255, 255,
+  ]);
+  const baseDoc = structuredClone(exportProject().document);
+  const texId = Object.keys(baseDoc.textures)[0]!;
+  const baseTex = baseDoc.textures[texId]!;
+  const doc = {
+    ...baseDoc,
+    textures: {
+      ...baseDoc.textures,
+      [texId]: {
+        ...baseTex,
+        pbr: {
+          roughness: 0.7,
+          metallic: 0.1,
+          metallicRoughness: { width: 2, height: 2, rgba: mrBytes },
+          normal: { width: 2, height: 2, rgba: normalBytes },
+        },
       },
-      materials: {},
-      nodes: [],
-      cubes: [],
-      animations: {},
-    } as unknown as ProjectDocument;
+    },
+  } as unknown as ProjectDocument;
+  const runChecks = async () => {
     for (const wireDoc of [
       JSON.parse(encodeTransportJson(doc)) as ProjectDocument,
       JSON.parse(JSON.stringify(doc)) as ProjectDocument,
     ]) {
-      const lib = createProjectMaterials(wireDoc);
-      const mat = lib.resolve('tex:pbr') as THREE.MeshStandardMaterial;
-      assert.ok(mat instanceof THREE.MeshStandardMaterial);
-      assert.ok(mat.map && mat.map.flipY === true);
-      assert.ok(mat.roughnessMap instanceof THREE.DataTexture);
-      assert.ok(mat.normalMap instanceof THREE.DataTexture);
-      assert.equal(mat.roughnessMap.flipY, true);
-      assert.equal(mat.normalMap.flipY, true);
-      assert.ok(mat.roughnessMap.image.data instanceof Uint8Array);
-      assert.ok(mat.normalMap.image.data instanceof Uint8Array);
-      assert.deepEqual(Array.from(mat.roughnessMap.image.data), Array.from(mrBytes));
-      assert.deepEqual(Array.from(mat.normalMap.image.data), Array.from(normalBytes));
-      lib.dispose();
+      const glbBytes = await compileRenderModelGlb(wireDoc);
+      const parsed = parseGlbContainer<{
+        materials?: Array<{
+          pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
+          normalTexture?: { index: number };
+        }>;
+        textures?: Array<{ source?: number }>;
+        images?: Array<{ bufferView?: number }>;
+        bufferViews?: Array<{ byteOffset?: number; byteLength: number }>;
+      }>(glbBytes);
+      assert.ok(parsed);
+      const mat = parsed.gltf.materials?.[0];
+      assert.ok(mat?.pbrMetallicRoughness?.metallicRoughnessTexture);
+      assert.ok(mat?.normalTexture);
+      const readTexBytes = (texIndex: number): Uint8Array => {
+        const imgIdx = parsed.gltf.textures![texIndex]!.source!;
+        const bv = parsed.gltf.bufferViews![parsed.gltf.images![imgIdx]!.bufferView!]!;
+        const off = bv.byteOffset ?? 0;
+        return parsed.binChunk.subarray(off, off + bv.byteLength);
+      };
+      const decodedMr = decodePngBytesRgba(
+        readTexBytes(mat.pbrMetallicRoughness.metallicRoughnessTexture.index),
+      );
+      const decodedNormal = decodePngBytesRgba(readTexBytes(mat.normalTexture.index));
+      assert.ok(decodedMr && decodedNormal);
+      assert.deepEqual(Array.from(decodedMr.rgba), Array.from(mrBytes));
+      assert.deepEqual(Array.from(decodedNormal.rgba), Array.from(normalBytes));
     }
-  } finally {
-    (globalThis as { window?: unknown }).window = prevWindow;
-  }
+  };
+  void (async () => {
+    await runChecks();
+    console.log('render-core binary cutout depthWrite tests ok');
+  })();
 }
-
-console.log('render-core binary cutout depthWrite tests ok');
