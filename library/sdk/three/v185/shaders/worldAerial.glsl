@@ -1,8 +1,17 @@
 // @section vert_pars
+#ifdef ASHFOX_HAS_SKY_ACCESS
+attribute float _sky_access;
+#endif
+varying float vAshfoxSkyAccess;
 varying vec3 vAerialWorldPos;
 
 // @section vert_body
 #include <worldpos_vertex>
+#ifdef ASHFOX_HAS_SKY_ACCESS
+vAshfoxSkyAccess = clamp(_sky_access, 0.03, 1.0);
+#else
+vAshfoxSkyAccess = 1.0;
+#endif
 vec4 aerialWp = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 aerialWp = instanceMatrix * aerialWp;
@@ -21,7 +30,15 @@ uniform float uAerialMid;
 uniform float uAerialFar;
 uniform float uAerialRayleighGain;
 uniform float uAerialMieGain;
+uniform float uCameraSubterraneanFactor;
+varying float vAshfoxSkyAccess;
 varying vec3 vAerialWorldPos;
+
+// @section lights_body
+#include <aomap_fragment>
+float ashfoxSkyAtten = clamp(vAshfoxSkyAccess, 0.03, 1.0);
+reflectedLight.indirectDiffuse *= ashfoxSkyAtten;
+reflectedLight.indirectSpecular *= ashfoxSkyAtten;
 
 // @section frag_body
 #ifdef USE_FOG
@@ -37,6 +54,9 @@ varying vec3 vAerialWorldPos;
   float mieDot = max(dot(aerialDir, uAerialSunDir), 0.0);
   float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
   scatterCol += uAerialSunColor * miePhase * uAerialMieGain * farMix;
+  vec3 subShadow = vec3(0.0024, 0.0034, 0.0056);
+  float subMix = clamp(max(1.0 - vAshfoxSkyAccess, uCameraSubterraneanFactor * 0.85), 0.0, 1.0);
+  scatterCol = mix(scatterCol, subShadow, subMix);
   float expFog = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
   float totalAerial = clamp(max(rayleighT, expFog), 0.0, 0.96);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, scatterCol, totalAerial);

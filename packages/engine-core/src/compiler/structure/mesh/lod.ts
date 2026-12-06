@@ -3,7 +3,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { BlockRotation, CardinalFacing } from '../../../project/structure/contract';
 import { packStructureBatches } from './atlas';
-import { BatchStore, finalizeBatchDraft } from './batch';
+import { BatchStore, finalizeBatchDraft, shiftBakedMeshOriginY } from './batch';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 import type {
   StructureBakedMesh,
@@ -30,6 +30,7 @@ const buildInstances = (
   const out: StructurePropInstance[] = [];
   if (h) return out;
   const [w, _h, d] = g.size;
+  const originY = g.originY ?? 0;
   for (const cp of g.customPlacements) {
     if (
       !m[cp.assetAlias] ||
@@ -37,7 +38,11 @@ const buildInstances = (
       l.sky[(cp.y * d + cp.z) * w + cp.x]! < 64
     )
       continue;
-    const translation: [number, number, number] = [cp.x - w / 2 + 0.5, cp.y, cp.z - d / 2 + 0.5];
+    const translation: [number, number, number] = [
+      cp.x - w / 2 + 0.5,
+      cp.y + originY,
+      cp.z - d / 2 + 0.5,
+    ];
     out.push({
       assetKey: cp.assetAlias,
       translation,
@@ -93,10 +98,11 @@ const buildTier = (
         textures: {},
       }
     : packStructureBatches(ctx.full.batches, ctx.rep, ctx.nonRep.batches, grid, tileTextureCache);
+  const sortedBatches = [...packed.batches].sort(
+    (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
+  );
   return {
-    batches: [...packed.batches].sort(
-      (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
-    ),
+    batches: shiftBakedMeshOriginY(sortedBatches, grid.originY ?? 0),
     textures: packed.textures,
     instances: buildInstances(grid, light, models, horizon),
     rawFaceCount: raw + other,

@@ -90,6 +90,7 @@ export function createAshfoxWaterMaterial(
 ): THREE.ShaderMaterial {
   const ripple = extractWaterRippleMap(meshes);
   const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
+  const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
   const d = SDK_DEFAULT_WATER_SETTINGS;
   const mat = new THREE.ShaderMaterial({
     vertexShader: worldWaterVertRaw,
@@ -123,6 +124,8 @@ export function createAshfoxWaterMaterial(
       uWaterY: { value: 0 },
       uIsUnderwater: { value: 0 },
       uHasDepth: { value: hasDepth ? 1 : 0 },
+      uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
+      uCameraSubterraneanFactor: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
       uSkyColor: { value: new THREE.Color('#5c93d4') },

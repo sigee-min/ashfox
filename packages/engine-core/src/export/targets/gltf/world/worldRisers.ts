@@ -1,10 +1,8 @@
-import type { WorldCompiledCave, WorldProduct } from '../../../../compiler/world/contract';
-import { atlasTileIndex } from './worldAtlas';
-import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { TerrainMeshBuffers } from './worldBuffer';
 import type { ChunkColumnScratch } from './worldColumns';
-import { aoQuadUv1 } from './worldTerrainAo';
-
-const CAVE_TILE_IDX = atlasTileIndex('cave_stone');
+import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
+import { emitGreedySubterraneanCaps } from './worldSubMesh';
 
 export interface RiserDir {
   readonly dx: number;
@@ -36,53 +34,6 @@ export interface RiserGrid {
   readonly quantized: boolean;
 }
 
-type SolidInterval = readonly [number, number];
-
-const segDistSq2d = (
-  wx: number,
-  wz: number,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-): number => {
-  const [abx, abz] = [bx - ax, bz - az];
-  const lenSq = abx * abx + abz * abz;
-  const t =
-    lenSq > 1e-6 ? Math.max(0, Math.min(1, ((wx - ax) * abx + (wz - az) * abz) / lenSq)) : 0;
-  return (wx - (ax + abx * t)) ** 2 + (wz - (az + abz * t)) ** 2;
-};
-
-/** Returns merged solid vertical cave `[floorY, ceilingY]` cut intervals at `(wx, wz)`. */
-const caveCutsAtPoint = (
-  caves: readonly WorldCompiledCave[],
-  wx: number,
-  wz: number,
-): SolidInterval[] => {
-  const raw: [number, number][] = [];
-  for (const cave of caves) {
-    for (let i = 1; i < cave.segments.length; i += 1) {
-      const a = cave.segments[i - 1]!;
-      const b = cave.segments[i]!;
-      if (b.breakBefore) continue;
-      const r = Math.max(0.5, Math.max(a.radius, b.radius) - 0.05);
-      if (segDistSq2d(wx, wz, a.center[0], a.center[2], b.center[0], b.center[2]) <= r * r) {
-        raw.push([Math.min(a.floorY, b.floorY), Math.max(a.ceilingY, b.ceilingY)]);
-      }
-    }
-  }
-  if (raw.length <= 1) return raw;
-  raw.sort((a, b) => a[0] - b[0]);
-  const merged: [number, number][] = [raw[0]!];
-  for (let i = 1; i < raw.length; i += 1) {
-    const cur = raw[i]!;
-    const last = merged[merged.length - 1]!;
-    if (cur[0] <= last[1]) last[1] = Math.max(last[1], cur[1]);
-    else merged.push(cur);
-  }
-  return merged;
-};
-
 export const subtractInterval = (
   solid: readonly SolidInterval[],
   cut: SolidInterval,
@@ -99,17 +50,18 @@ export const subtractInterval = (
   return out;
 };
 
-/** Returns solid column Y intervals between `floor` and `top` after subtracting caves. */
+/** Returns solid column Y intervals between `floor` and `top` after subtracting caves and basements. */
 export const columnSolidIntervals = (
-  caves: readonly WorldCompiledCave[],
+  product: WorldProduct,
   wx: number,
   wz: number,
   top: number,
   floor: number,
+  stepM = 1,
 ): readonly SolidInterval[] => {
   let intervals: readonly SolidInterval[] = [[floor, top]];
-  if (caves.length === 0) return intervals;
-  for (const cut of caveCutsAtPoint(caves, wx, wz)) {
+  const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, stepM);
+  for (const cut of cuts) {
     if (cut[0] < top - 0.5 && cut[1] > cut[0] + 0.5) {
       intervals = subtractInterval(intervals, cut);
     }
@@ -117,35 +69,7 @@ export const columnSolidIntervals = (
   return intervals;
 };
 
-const emitCellCaveCaps = (g: RiserGrid, lx: number, lz: number, buf: TerrainMeshBuffers): void => {
-  const [x0, z0] = [g.originX + lx * g.stepM, g.originZ + lz * g.stepM];
-  const [x1, z1] = [x0 + g.stepM, z0 + g.stepM];
-  const top = g.scratch.heights[lz * g.n + lx]!;
-  for (const [f, c] of caveCutsAtPoint(g.product.caves, x0 + g.stepM * 0.5, z0 + g.stepM * 0.5)) {
-    if (f >= top - 0.5 || c <= f + 0.5) continue;
-    pushTerrainQuad(
-      buf,
-      [x0, f, z0, x0, f, z1, x1, f, z1, x1, f, z0],
-      [0, 1, 0],
-      [0, 0, 0, g.stepM, g.stepM, g.stepM, g.stepM, 0],
-      aoQuadUv1(0.45, 0.45, 0.45, 0.45, CAVE_TILE_IDX),
-    );
-    if (c < top) {
-      pushTerrainQuad(
-        buf,
-        [x0, c, z0, x1, c, z0, x1, c, z1, x0, c, z1],
-        [0, -1, 0],
-        [0, 0, g.stepM, 0, g.stepM, g.stepM, 0, g.stepM],
-        aoQuadUv1(0.28, 0.28, 0.28, 0.28, CAVE_TILE_IDX),
-      );
-    }
-  }
-};
-
-/** Emits watertight voxel cave floors (+Y) and ceilings (-Y) across all LODs. */
+/** Emits 2D-greedy-merged vaulted cave floors (+Y) and ceilings (-Y) across all LODs. */
 export const emitWatertightCaveCaps = (g: RiserGrid, buf: TerrainMeshBuffers): void => {
-  if (g.product.caves.length === 0) return;
-  for (let lz = 0; lz < g.n; lz += 1) {
-    for (let lx = 0; lx < g.n; lx += 1) emitCellCaveCaps(g, lx, lz, buf);
-  }
+  emitGreedySubterraneanCaps(g.product, g.scratch.heights, g.n, g.originX, g.originZ, g.stepM, buf);
 };

@@ -3,6 +3,7 @@ import type { WorldSourceUnit } from '../../project/world/contract';
 import { climateAt } from './biome';
 import { deriveTimeStages, WORLD_LIGHT_PRESETS } from './atmoLook';
 import type {
+  WorldCompiledCave,
   WorldCompiledLandmark,
   WorldCompiledPoi,
   WorldCompiledSettlement,
@@ -10,6 +11,7 @@ import type {
   WorldNightLight,
   WorldWeatherPresetSpec,
 } from './contract';
+import { collectCaveSubterraneanLights } from './subExtras';
 
 const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
   {
@@ -126,12 +128,15 @@ export const compileLivingWorldState = (
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
+  caves: readonly WorldCompiledCave[] = [],
 ): WorldLivingState => {
   const present = presentClimates(climates);
+  const subterraneanLights = collectCaveSubterraneanLights(caves);
   return {
     defaultStage: WORLD_LIGHT_PRESETS[source.atmosphere.preset].anchorStage,
     timeStages: deriveTimeStages(source.atmosphere),
     weatherPresets: WEATHER_PRESETS.filter((w) => w.climates.some((c) => present.has(c))),
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
+    ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
   };
 };

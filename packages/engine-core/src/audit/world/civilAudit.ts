@@ -4,6 +4,7 @@ import type {
   WorldProduct,
 } from '../../compiler/world/contract';
 import { isPointInPlacement } from '../../compiler/world/footprint';
+import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { isWaterCell, navSurfaceY, worldGridIndex } from '../../compiler/world/walkability';
 
 export type CivilAuditGateId =
@@ -64,12 +65,13 @@ const checkPolylineWalkSteps = (
     const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (ds < 0.25) continue;
     const steps = Math.max(1, Math.ceil(ds));
-    let prevY = navSurfaceY(product, a[0], a[2]);
+    let prevY =
+      sampleRoadTunnelFloorAt(product.caves, a[0], a[2]) ?? navSurfaceY(product, a[0], a[2]);
     for (let k = 1; k <= steps; k += 1) {
       const t = k / steps;
       const sx = a[0] + (b[0] - a[0]) * t;
       const sz = a[2] + (b[2] - a[2]) * t;
-      const y = navSurfaceY(product, sx, sz);
+      const y = sampleRoadTunnelFloorAt(product.caves, sx, sz) ?? navSurfaceY(product, sx, sz);
       if (
         Math.abs(y - prevY) > MAX_1M_STEP_DELTA &&
         !(stairCheck && isInsideStairZone(stairCheck, sx, sz))

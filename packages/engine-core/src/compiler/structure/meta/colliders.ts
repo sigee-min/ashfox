@@ -195,21 +195,17 @@ const shapedColliders = (
   return out;
 };
 
-export const mergeColliders = (
+const collectFullBlockColliders = (
   grid: StructureGrid,
-  descriptors: readonly BlockDescriptor[],
-): readonly PlayableCollider[] => {
-  const [w, h, d] = grid.size;
-  const hw = w / 2;
-  const hd = d / 2;
-  const mats: (ColliderMaterial | null)[] = descriptors.map((desc, idx) =>
-    idx === 0 || desc.passable || desc.shape !== 'full' ? null : desc.material,
-  );
-  const visited = new Uint8Array(w * h * d);
+  mats: readonly (ColliderMaterial | null)[],
+  visited: Uint8Array,
+): PlayableCollider[] => {
+  const [w, _h, d] = grid.size;
+  const [hw, hd] = [w / 2, d / 2];
+  const originY = grid.originY ?? 0;
   const colliders: PlayableCollider[] = [];
   for (let idx = 0; idx < visited.length; idx += 1) {
-    if (visited[idx]) continue;
-    const v = grid.voxels[idx]!;
+    const v = visited[idx] ? 0 : grid.voxels[idx]!;
     const mat = v > 0 ? mats[v]! : null;
     if (!mat) continue;
     const x = idx % w;
@@ -218,12 +214,35 @@ export const mergeColliders = (
     if (isOccludedSolidVoxel(grid, mats, x, y, z)) continue;
     const box = expandColliderBox(grid, mats, visited, x, y, z, mat);
     colliders.push({
-      from: [box.x0 - hw, box.y0, box.z0 - hd],
-      to: [box.x1 - hw, box.y1, box.z1 - hd],
+      from: [box.x0 - hw, box.y0 + originY, box.z0 - hd],
+      to: [box.x1 - hw, box.y1 + originY, box.z1 - hd],
       material: mat,
     });
   }
-  return [...mergeCoplanarColliders(colliders), ...sweepMerge(shapedColliders(grid, descriptors))];
+  return colliders;
+};
+
+export const mergeColliders = (
+  grid: StructureGrid,
+  descriptors: readonly BlockDescriptor[],
+): readonly PlayableCollider[] => {
+  const [w, h, d] = grid.size;
+  const mats: (ColliderMaterial | null)[] = descriptors.map((desc, idx) =>
+    idx === 0 || desc.passable || desc.shape !== 'full' ? null : desc.material,
+  );
+  const visited = new Uint8Array(w * h * d);
+  const colliders = collectFullBlockColliders(grid, mats, visited);
+  const originY = grid.originY ?? 0;
+  const shaped = shapedColliders(grid, descriptors).map((c) =>
+    originY === 0
+      ? c
+      : {
+          ...c,
+          from: [c.from[0], c.from[1] + originY, c.from[2]] as const,
+          to: [c.to[0], c.to[1] + originY, c.to[2]] as const,
+        },
+  );
+  return [...mergeCoplanarColliders(colliders), ...sweepMerge(shaped)];
 };
 
 const NON_COLLIDING_INTERIOR_TAGS =
@@ -237,10 +256,15 @@ const isCollidingInteriorBox = (tag: string): boolean =>
 export const collectInteriorColliders = (grid: StructureGrid): readonly PlayableCollider[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
+  const originY = grid.originY ?? 0;
   const raw: InteriorColliderInput[] = [];
   const clearCells: Vec3[] = [];
   (grid.interiors ?? []).forEach((room, roomIndex) => {
-    clearCells.push(...clearCellsToWorld(room.ir.clear_path_cells, hw, hd));
+    clearCells.push(
+      ...clearCellsToWorld(room.ir.clear_path_cells, hw, hd).map(
+        (c) => [c[0], c[1] + originY, c[2]] as const,
+      ),
+    );
     for (const box of room.ir.boxes) {
       if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
       const material: ColliderMaterial =
@@ -250,8 +274,8 @@ export const collectInteriorColliders = (grid: StructureGrid): readonly Playable
         roomIndex,
         id: box.id,
         tag: box.semantic_tag ?? '',
-        from: [x0 / 16 - hw, box.from_16[1] / 16, z0 / 16 - hd],
-        to: [x1 / 16 - hw, box.to_16[1] / 16, z1 / 16 - hd],
+        from: [x0 / 16 - hw, box.from_16[1] / 16 + originY, z0 / 16 - hd],
+        to: [x1 / 16 - hw, box.to_16[1] / 16 + originY, z1 / 16 - hd],
         material,
       });
     }

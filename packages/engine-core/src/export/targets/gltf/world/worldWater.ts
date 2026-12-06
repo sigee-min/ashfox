@@ -1,5 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadDepth, type GreedyMeshBuffers } from './worldBuffer';
+import { emitSubterraneanWater } from './worldSubWater';
 import type { RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import {
@@ -468,6 +469,7 @@ export const emitWaterSurfaceFromArrays = (
     uv1: [],
     depth: [],
     cascade: [],
+    skyAccess: [],
     colors: [],
     skipColors: true,
     indices: [],
@@ -484,5 +486,6 @@ export const emitWaterSurfaceFromArrays = (
     downsample,
   );
   emitAllWaterQuads(grid, buf, []);
+  emitSubterraneanWater(grid, buf);
   return buf.indices.length > 0 ? buf : null;
 };

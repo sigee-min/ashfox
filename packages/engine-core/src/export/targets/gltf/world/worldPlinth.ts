@@ -91,13 +91,15 @@ const emitEdgeStrips = (
   originX: number,
   originZ: number,
   spanM: number,
+  inward = false,
 ): void => {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const len = Math.hypot(dx, dz);
   if (len < 1e-4) return;
-  // Counter-clockwise corner order (-hw,-hd) -> (hw,-hd) -> (hw,hd) -> (-hw,hd): outward normal is (dz, -dx) in XZ.
-  const normal: readonly [number, number, number] = [dz / len, 0, -dx / len];
+  const normal: readonly [number, number, number] = inward
+    ? [-dz / len, 0, dx / len]
+    : [dz / len, 0, -dx / len];
   const segs = Math.max(1, Math.round(len / STRIP_LEN_M));
   for (let i = 0; i < segs; i += 1) {
     const t0 = i / segs;
@@ -109,7 +111,10 @@ const emitEdgeStrips = (
     if (!inChunkRect((x0 + x1) * 0.5, (z0 + z1) * 0.5, originX, originZ, spanM)) continue;
     const bot0 = a.botY + (b.botY - a.botY) * t0;
     const bot1 = a.botY + (b.botY - a.botY) * t1;
-    emitWallCourseQuads(buf, x0, z0, x1, z1, bot0, bot1, topY, normal, rect);
+    const [sx0, sz0, sx1, sz1, sb0, sb1] = inward
+      ? [x1, z1, x0, z0, bot1, bot0]
+      : [x0, z0, x1, z1, bot0, bot1];
+    emitWallCourseQuads(buf, sx0, sz0, sx1, sz1, sb0, sb1, topY, normal, rect);
   }
 };
 
@@ -179,11 +184,18 @@ export const emitVillagePlinthGeometry = (
   }
   const rect = atlasTileUvRect('cobble_road');
   const outer = rotatedPlinthCorners(plinth, PLINTH_COLLAR_M);
-  const inner = rotatedPlinthCorners(plinth, 0);
+  const inner = rotatedPlinthCorners(plinth, 0).map((c) =>
+    plinth.hasBasement && plinth.basementFloorY !== undefined
+      ? { ...c, botY: Math.min(c.botY, plinth.basementFloorY) }
+      : c,
+  );
   const topY = plinth.topY + PLINTH_LIP_M;
   for (let i = 0; i < 4; i += 1) {
     const j = (i + 1) % 4;
     emitEdgeStrips(outer[i]!, outer[j]!, topY, rect, buf, originX, originZ, spanM);
+    if (plinth.hasBasement) {
+      emitEdgeStrips(inner[i]!, inner[j]!, topY, rect, buf, originX, originZ, spanM, true);
+    }
     emitCollarTopEdge(
       inner[i]!,
       inner[j]!,

@@ -14,6 +14,7 @@ import {
 import { buildSingleChunkGlb } from './worldChunkGlb';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
+import { encodeChunkSubBin } from './worldSubSidecar';
 import { chunkLodSteps } from './worldBorder';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import {
@@ -32,6 +33,8 @@ export interface WorldChunkArtifact {
   readonly heightBinBytes: Uint8Array;
   readonly navBinPath: string;
   readonly navBinBytes: Uint8Array;
+  readonly subBinPath?: string;
+  readonly subBinBytes?: Uint8Array;
   readonly metaPath: string;
   readonly metaJson: string;
   readonly meta: WorldChunkMeta;
@@ -74,6 +77,7 @@ const formatWorldChunkArtifact = (
   nav: ReturnType<typeof encodeChunkNavBin>,
   meta: ReturnType<typeof collectChunkMeta>,
   lodVertices: readonly [number, number, number],
+  subBin?: { readonly path: string; readonly bytes: Uint8Array },
 ): WorldChunkArtifact => ({
   cx,
   cz,
@@ -83,11 +87,60 @@ const formatWorldChunkArtifact = (
   heightBinBytes: hBin.bytes,
   navBinPath: `chunks/c_${cx}_${cz}.nav.bin`,
   navBinBytes: nav.bytes,
+  ...(subBin ? { subBinPath: subBin.path, subBinBytes: subBin.bytes } : {}),
   metaPath: `chunks/c_${cx}_${cz}.meta.json`,
   metaJson: canonicalJsonString(meta),
   meta,
   lodVertices,
 });
+
+const buildSubMetaArtifact = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  originX: number,
+  originZ: number,
+  built: ReturnType<typeof buildSingleChunkGlb>,
+  props: ReturnType<typeof chunkPropsInBounds>,
+  hBin: ReturnType<typeof encodeChunkHeightBin>,
+  nav: ReturnType<typeof encodeChunkNavBin>,
+): WorldChunkArtifact => {
+  const colliders = buildChunkBoxColliders(
+    product,
+    originX,
+    originZ,
+    props.allProps,
+    built.overhangColliders,
+  );
+  const subRaw = encodeChunkSubBin(product, originX, originZ);
+  const subPath = `chunks/c_${cx}_${cz}.sub.bin`;
+  const meta = collectChunkMeta(
+    product,
+    cx,
+    cz,
+    originX,
+    originZ,
+    built.boundsMin,
+    built.boundsMax,
+    hBin,
+    built.drawCallsLod0,
+    props.scatters.length,
+    props.pois.length,
+    nav.navRes,
+    colliders,
+    subRaw ? { path: subPath, spanCount: subRaw.spanCount } : undefined,
+  );
+  return formatWorldChunkArtifact(
+    cx,
+    cz,
+    built.glbBytes,
+    hBin,
+    nav,
+    meta,
+    built.lodVertices,
+    subRaw ? { path: subPath, bytes: subRaw.bytes } : undefined,
+  );
+};
 
 /** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
 export const buildWorldChunkArtifact = (
@@ -98,8 +151,10 @@ export const buildWorldChunkArtifact = (
   settings?: AshfoxSettingsOverride,
 ): WorldChunkArtifact => {
   const hf = product.heightfield;
-  const originX = -hf.size * 0.5 + cx * hf.chunkSize;
-  const originZ = -hf.size * 0.5 + cz * hf.chunkSize;
+  const [originX, originZ] = [
+    -hf.size * 0.5 + cx * hf.chunkSize,
+    -hf.size * 0.5 + cz * hf.chunkSize,
+  ];
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
   const props = chunkPropsInBounds(product, originX, originZ, hf.chunkSize);
@@ -115,29 +170,7 @@ export const buildWorldChunkArtifact = (
     scratch,
     settings,
   );
-  const boxColliders = buildChunkBoxColliders(
-    product,
-    originX,
-    originZ,
-    props.allProps,
-    built.overhangColliders,
-  );
-  const meta = collectChunkMeta(
-    product,
-    cx,
-    cz,
-    originX,
-    originZ,
-    built.boundsMin,
-    built.boundsMax,
-    hBin,
-    built.drawCallsLod0,
-    props.scatters.length,
-    props.pois.length,
-    nav.navRes,
-    boxColliders,
-  );
-  return formatWorldChunkArtifact(cx, cz, built.glbBytes, hBin, nav, meta, built.lodVertices);
+  return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav);
 };
 
 /** Draw calls of a GLB: one per primitive (terrain, and water when it is present). */

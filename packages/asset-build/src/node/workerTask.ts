@@ -339,6 +339,7 @@ const collectReplyTransfers = (value: WorkerTaskResult): Transferable[] => {
   add(value.chunk.glbBytes);
   add(value.chunk.heightBinBytes);
   add(value.chunk.navBinBytes);
+  if (value.chunk.subBinBytes) add(value.chunk.subBinBytes);
   return out;
 };
 

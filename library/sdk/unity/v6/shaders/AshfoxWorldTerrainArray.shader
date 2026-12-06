@@ -33,6 +33,34 @@ Shader "Ashfox/WorldTerrainArray"
             float _PomFadeStart;
             float _PomFadeEnd;
             float4 _MacroScales;
+            float _AshfoxCameraSubterranean;
+            float _AshfoxSubOpeningCount;
+            float4 _AshfoxSubOpenings[32];
+            float _AshfoxSubZoneCount;
+            float4 _AshfoxSubZonesXZ[16];
+            float4 _AshfoxSubZonesY[16];
+
+            float ashfoxComputeSubSkyAccess(float3 wp)
+            {
+                if (_AshfoxSubOpeningCount < 0.5 || _AshfoxSubZoneCount < 0.5) return 1.0;
+                bool inside = false;
+                for (int zi = 0; zi < 16; zi++)
+                {
+                    if ((float)zi >= _AshfoxSubZoneCount) break;
+                    float4 xz = _AshfoxSubZonesXZ[zi];
+                    float4 yy = _AshfoxSubZonesY[zi];
+                    if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) { inside = true; break; }
+                }
+                if (!inside) return 1.0;
+                float minD = 1e6;
+                for (int oi = 0; oi < 32; oi++)
+                {
+                    if ((float)oi >= _AshfoxSubOpeningCount) break;
+                    float4 op = _AshfoxSubOpenings[oi];
+                    minD = min(minD, max(length(wp - op.xyz) - op.w, 0.0));
+                }
+                return clamp(exp(-minD / 11.0), 0.03, 1.0);
+            }
 
             struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; };
             struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float2 uv1 : TEXCOORD1; float3 worldPos : TEXCOORD2; float3 worldNorm : TEXCOORD3; float3 tView : TEXCOORD4; };
@@ -129,7 +157,11 @@ Shader "Ashfox/WorldTerrainArray"
                 float macro = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
                 float3 macroTint = lerp(float3(0.97, 0.99, 1.02), float3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
                 float skyAo = tex2D(_AoLut, float2(i.uv1.x, 0.5)).r * lerp(1.0, ormh.r, 0.55);
-                col.rgb *= (1.0 + 0.07 * macro) * macroTint * lerp(0.55, 1.0, skyAo);
+                float vSkyAccess = ashfoxComputeSubSkyAccess(i.worldPos);
+                col.rgb *= (1.0 + 0.07 * macro) * macroTint * lerp(0.55, 1.0, skyAo) * vSkyAccess;
+                float3 subShadow = float3(0.0024, 0.0034, 0.0056);
+                float subFog = saturate(max(1.0 - vSkyAccess, _AshfoxCameraSubterranean * 0.85)) * smoothstep(8.0, 52.0, dist);
+                col.rgb = lerp(col.rgb, subShadow, subFog);
                 return col;
             }
             ENDHLSL

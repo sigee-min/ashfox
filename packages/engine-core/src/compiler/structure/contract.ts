@@ -92,6 +92,7 @@ export interface StructureSocketMeta {
   readonly schema: string;
   readonly pool?: string;
   readonly target?: string;
+  readonly subterranean?: boolean;
 }
 
 export interface StructureStairMeta {
@@ -122,6 +123,8 @@ export interface StructureGrid {
   readonly density: StructureDensity;
   readonly seed: number;
   readonly size: IntVec3;
+  /** Signed ground-relative Y origin (`< 0` when structure includes subterranean basement floors). */
+  readonly originY?: number;
   /** Distinct canonical block states; index 0 is always "minecraft:air". */
   readonly states: readonly string[];
   /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
@@ -227,11 +230,18 @@ export interface PlayableInteractable {
   readonly connectsZones?: readonly [string, string];
 }
 
+interface PlayableSubterraneanVolume {
+  readonly id: string;
+  readonly min: Vec3;
+  readonly max: Vec3;
+}
+
 export interface PlayableStructureMeta {
   readonly schemaVersion: 1;
   readonly id: string;
   readonly unitsPerBlock: 1;
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
+  readonly subterraneanVolumes?: readonly PlayableSubterraneanVolume[];
   readonly colliders: readonly PlayableCollider[];
   readonly zones: readonly PlayableZone[];
   readonly lights: readonly PlayableLight[];

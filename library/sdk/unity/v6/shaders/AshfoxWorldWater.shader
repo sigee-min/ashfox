@@ -65,6 +65,34 @@ Shader "Ashfox/WorldWater"
             float4 _FogColor;
             float _FogDensity;
             float _HasDepthTex;
+            float _AshfoxCameraSubterranean;
+            float _AshfoxSubOpeningCount;
+            float4 _AshfoxSubOpenings[32];
+            float _AshfoxSubZoneCount;
+            float4 _AshfoxSubZonesXZ[16];
+            float4 _AshfoxSubZonesY[16];
+
+            float ashfoxWaterSkyAccess(float3 wp)
+            {
+                if (_AshfoxSubOpeningCount < 0.5 || _AshfoxSubZoneCount < 0.5) return 1.0;
+                bool inside = false;
+                for (int zi = 0; zi < 16; zi++)
+                {
+                    if ((float)zi >= _AshfoxSubZoneCount) break;
+                    float4 xz = _AshfoxSubZonesXZ[zi];
+                    float4 yy = _AshfoxSubZonesY[zi];
+                    if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) { inside = true; break; }
+                }
+                if (!inside) return 1.0;
+                float minD = 1e6;
+                for (int oi = 0; oi < 32; oi++)
+                {
+                    if ((float)oi >= _AshfoxSubOpeningCount) break;
+                    float4 op = _AshfoxSubOpenings[oi];
+                    minD = min(minD, max(length(wp - op.xyz) - op.w, 0.0));
+                }
+                return clamp(exp(-minD / 11.0), 0.03, 1.0);
+            }
 
             struct appdata
             {
@@ -325,16 +353,18 @@ Shader "Ashfox/WorldWater"
                 float fresnel = ASHFOX_FRESNEL_F0 + (1.0 - ASHFOX_FRESNEL_F0) * pow(1.0 - effNdotV, 5.0);
                 float3 reflDir = normalize(reflect(-V, N));
                 float3 skyReflCol = sampleSkyFallback(reflDir, L);
-                float3 reflCol = skyReflCol;
-                float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(i.worldPos.y - _WaterPlaneY))) * (1.0 - fallMask);
+                float vSkyAccess = ashfoxWaterSkyAccess(i.worldPos);
+                float reflAccess = smoothstep(0.18, 0.35, vSkyAccess) * step(0.25, vSkyAccess);
+                float3 reflCol = skyReflCol * reflAccess;
+                float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(i.worldPos.y - _WaterPlaneY))) * (1.0 - fallMask) * reflAccess;
                 if (_HasPlanarRefl > 0.5 && i.reflPos.w > 0.001 && _UnderwaterFactor < 0.5 && planarValid > 0.005) {
                     float2 reflUv = clamp(i.reflPos.xy / i.reflPos.w + float2(N.x, N.z) * ASHFOX_PLANAR_REFL_DISTORT * refrGain * distNormFade, float2(0.002, 0.002), float2(0.998, 0.998));
                     float3 planarCol = tex2D(_ReflectionTex, reflUv).rgb;
-                    reflCol = lerp(skyReflCol, planarCol, saturate(planarValid));
+                    reflCol = lerp(skyReflCol, planarCol, saturate(planarValid)) * reflAccess;
                 }
 
                 float bodyAlpha = clamp(lerp(0.08, 0.95, 1.0 - absorption.r) + (ASHFOX_DEFAULT_CLARITY - saturate(_Clarity)) * 0.28, 0.06, 0.96);
-                float reflWeight = clamp(fresnel * 0.96, 0.02, 0.96);
+                float reflWeight = clamp(fresnel * 0.96 * reflAccess, 0.0, 0.96);
                 float surfaceAlpha = clamp(bodyAlpha + reflWeight * (1.0 - bodyAlpha), 0.06, 0.98);
                 float3 col = (reflCol * reflWeight + body * bodyAlpha * (1.0 - reflWeight)) / max(surfaceAlpha, 0.001);
 
@@ -411,6 +441,9 @@ Shader "Ashfox/WorldWater"
                     float mieDot = max(dot(aerialDir, L), 0.0);
                     float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
                     scatterCol += _SunColor.rgb * miePhase * ASHFOX_AERIAL_MIE_GAIN * farMix;
+                    float3 subShadow = float3(0.0024, 0.0034, 0.0056);
+                    float subMix = saturate(max(1.0 - vSkyAccess, _AshfoxCameraSubterranean * 0.85));
+                    scatterCol = lerp(scatterCol, subShadow, subMix);
                     float expFog = 1.0 - exp(-pow(dist * max(_FogDensity, 0.0), 2.0));
                     float totalAerial = saturate(max(rayleighT, expFog) * 1.04);
                     col = lerp(col, scatterCol, min(totalAerial, 0.96));

@@ -69,7 +69,7 @@ world eldermere {
     entrance = (18, 28);
     path = [(24, 16), (30, 4)];
     radius = 3.5;
-    kind = mine;
+    profile = timbered_mine;
   }
   poi east_brazier {
     asset = iron_brazier;
@@ -295,7 +295,7 @@ world cave_nav {
     entrance = (0, 0);
     path = [(0, 40), (40, 40)];
     radius = 3.5;
-    kind = cavern;
+    profile = karst_cavern;
   }
 }`,
       'cave_nav.ashfox',
@@ -315,7 +315,7 @@ world cave_nav {
         `ashfox 1
 world cave_far {
   terrain { size = 128u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
-  cave clipped_far { entrance = (1000, 1000); path = [(1010, 1000)]; radius = 3; kind = mine; }
+  cave clipped_far { entrance = (1000, 1000); path = [(1010, 1000)]; radius = 3; profile = timbered_mine; }
 }`,
         'cave_far.ashfox',
       ),

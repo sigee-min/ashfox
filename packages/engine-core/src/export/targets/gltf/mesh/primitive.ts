@@ -19,6 +19,7 @@ interface PrimitiveStreams {
   readonly uv1?: ArrayLike<number> | undefined;
   readonly waterDepth?: ArrayLike<number> | undefined;
   readonly waterCascade?: ArrayLike<number> | undefined;
+  readonly skyAccess?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
   readonly tangents: ArrayLike<number> | undefined;
@@ -52,6 +53,7 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
     uv1: remapOptional(streams.uv1, vertexCount, remap),
     waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
     waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
+    skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
     joints: remapOptional(streams.joints, vertexCount, remap),
     colors: remapOptional(streams.colors, vertexCount, remap),
     tangents: remapOptional(streams.tangents, vertexCount, remap),
@@ -72,6 +74,7 @@ const preparePrimitiveStreams = (
           uv1: streams.uv1,
           waterDepth: streams.waterDepth,
           waterCascade: streams.waterCascade,
+          skyAccess: streams.skyAccess,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -87,6 +90,7 @@ const preparePrimitiveStreams = (
           uv1: welded.uv1,
           waterDepth: welded.waterDepth,
           waterCascade: welded.waterCascade,
+          skyAccess: welded.skyAccess,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -170,6 +174,9 @@ const buildPrimitiveAttributes = (
   const cascadeAcc = streams.waterCascade
     ? addFloatAttribute(writer, streams.waterCascade, 'VEC3')
     : undefined;
+  const skyAccessAcc = streams.skyAccess
+    ? addFloatAttribute(writer, streams.skyAccess, 'SCALAR')
+    : undefined;
   return {
     POSITION: attr.position,
     NORMAL: attr.normal,
@@ -178,6 +185,7 @@ const buildPrimitiveAttributes = (
     ...(uv1Acc !== undefined ? { TEXCOORD_1: uv1Acc } : {}),
     ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
+    ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
     ...vertexColorAttribute(attr.color),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
@@ -198,6 +206,7 @@ export const compileGltfPrimitive = (
   uv1?: ArrayLike<number>,
   waterDepth?: ArrayLike<number>,
   waterCascade?: ArrayLike<number>,
+  skyAccess?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -207,6 +216,7 @@ export const compileGltfPrimitive = (
       uv1,
       waterDepth,
       waterCascade,
+      skyAccess,
       joints,
       colors: colors?.values,
       tangents,
@@ -233,6 +243,7 @@ export const compileQuantizedGltfPrimitive = (
   colors?: LinearVertexColors,
   includeTangents?: (material: number | undefined) => boolean,
   uv1?: ArrayLike<number>,
+  skyAccess?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
@@ -253,6 +264,9 @@ export const compileQuantizedGltfPrimitive = (
     colors,
     tangents,
     uv1,
+    undefined,
+    undefined,
+    skyAccess,
   );
 };
 

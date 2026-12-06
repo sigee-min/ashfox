@@ -218,14 +218,97 @@ const appendRoadChain = (
   }
 };
 
+const resolveCaveNodeId = (
+  c: WorldCompiledCave,
+  i: number,
+  lastIdx: number,
+  seg: WorldCompiledCave['segments'][number],
+  nextBreak: boolean,
+): string => {
+  if (i === 0) return `cave:${c.name}:in`;
+  const isMainEnd = Boolean(c.exit && !seg.branchId && nextBreak);
+  if (i === lastIdx || isMainEnd) return `cave:${c.name}:${seg.branchId ?? 'exit'}:${i}`;
+  return `cave:${c.name}:${i}`;
+};
+
+const appendCaveChambers = (
+  c: WorldCompiledCave,
+  segNodes: readonly { readonly id: string; readonly pos: readonly [number, number, number] }[],
+  nodes: WorldNavNode[],
+  edges: WorldNavEdge[],
+): void => {
+  for (const ch of c.chambers) {
+    const chId = `cave:${c.name}:ch:${ch.id}`;
+    const chPos: readonly [number, number, number] = [
+      round2(ch.center[0]),
+      round2(ch.center[1]),
+      round2(ch.center[2]),
+    ];
+    nodes.push({ id: chId, kind: 'cave', position: chPos });
+    const nearest = segNodes.reduce<{ id: string; d: number } | null>((best, sn) => {
+      const d = Math.hypot(sn.pos[0] - chPos[0], sn.pos[1] - chPos[1], sn.pos[2] - chPos[2]);
+      return !best || d < best.d ? { id: sn.id, d } : best;
+    }, null);
+    if (nearest) edges.push({ from: nearest.id, to: chId, cost: round2(nearest.d), kind: 'cave' });
+  }
+};
+
+interface CaveNavNodeRef {
+  readonly id: string;
+  readonly pos: readonly [number, number, number];
+  readonly branchId?: string;
+}
+
+const findBranchJunctionIndices = (segments: WorldCompiledCave['segments']): Set<number> => {
+  const junctions = new Set<number>();
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]!;
+    if (!seg.branchId || !seg.breakBefore) continue;
+    let bestJ = -1;
+    let bestD = Infinity;
+    for (let j = 0; j < i; j += 1) {
+      const p = segments[j]!;
+      if (p.branchId) continue;
+      const d = Math.hypot(
+        p.center[0] - seg.center[0],
+        p.center[1] - seg.center[1],
+        p.center[2] - seg.center[2],
+      );
+      if (d < bestD) {
+        bestD = d;
+        bestJ = j;
+      }
+    }
+    if (bestJ >= 0) junctions.add(bestJ);
+  }
+  return junctions;
+};
+
+const connectBranchJunctionEdge = (
+  segNodes: readonly CaveNavNodeRef[],
+  id: string,
+  pos: readonly [number, number, number],
+  branchId: string,
+  edges: WorldNavEdge[],
+): void => {
+  let best: { id: string; d: number } | null = null;
+  for (const sn of segNodes) {
+    if (sn.branchId === branchId || (best !== null && sn.branchId !== undefined)) continue;
+    const d = Math.hypot(sn.pos[0] - pos[0], sn.pos[1] - pos[1], sn.pos[2] - pos[2]);
+    if (!best || (!sn.branchId && d < best.d)) best = { id: sn.id, d };
+  }
+  if (best) edges.push({ from: best.id, to: id, cost: round2(best.d), kind: 'cave' });
+};
+
 const appendCaveChain = (
   c: WorldCompiledCave,
   nodes: WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   if (c.segments.length === 0) return;
-  let prevId: string | null = null;
-  let prevPos: readonly [number, number, number] | null = null;
+  const junctions = findBranchJunctionIndices(c.segments);
+  let [prevId, prevPos]: [string | null, readonly [number, number, number] | null] = [null, null];
+  const segNodes: CaveNavNodeRef[] = [];
   const lastIdx = c.segments.length - 1;
   for (let i = 0; i <= lastIdx; i += 1) {
     const seg = c.segments[i]!;
@@ -235,25 +318,28 @@ const appendCaveChain = (
       i === lastIdx ||
       Boolean(seg.breakBefore) ||
       nextBreak ||
+      junctions.has(i) ||
       (prevPos !== null && isNavBend(prevPos, seg.center, c.segments[i + 1]!.center));
     if (!keep) continue;
-    const id =
-      i === 0 ? `cave:${c.name}:in` : i === lastIdx ? `cave:${c.name}:end` : `cave:${c.name}:${i}`;
+    const id = resolveCaveNodeId(c, i, lastIdx, seg, nextBreak);
     const pos: readonly [number, number, number] = [
       round2(seg.center[0]),
       round2(seg.center[1]),
       round2(seg.center[2]),
     ];
     nodes.push({ id, kind: 'cave', position: pos });
-    if (!seg.breakBefore && prevId && prevPos) {
+    if (seg.breakBefore && seg.branchId)
+      connectBranchJunctionEdge(segNodes, id, pos, seg.branchId, edges);
+    else if (!seg.breakBefore && prevId && prevPos) {
       const cost = round2(
         Math.hypot(pos[0] - prevPos[0], pos[1] - prevPos[1], pos[2] - prevPos[2]),
       );
       edges.push({ from: prevId, to: id, cost, kind: 'cave' });
     }
-    prevId = id;
-    prevPos = pos;
+    segNodes.push({ id, pos, ...(seg.branchId ? { branchId: seg.branchId } : {}) });
+    [prevId, prevPos] = [id, pos];
   }
+  appendCaveChambers(c, segNodes, nodes, edges);
 };
 
 const appendRoadAndCaveGraph = (
@@ -273,8 +359,22 @@ const appendRoadAndCaveGraph = (
 const isSameCave = (a: WorldNavNode, b: WorldNavNode): boolean =>
   a.kind === 'cave' && b.kind === 'cave' && a.id.split(':')[1] === b.id.split(':')[1];
 
-const isSurfaceAccessibleNode = (hf: WorldHeightfield, n: WorldNavNode): boolean => {
+const isSurfaceAccessibleNode = (
+  hf: WorldHeightfield,
+  caves: readonly WorldCompiledCave[],
+  n: WorldNavNode,
+): boolean => {
   if (n.kind !== 'cave') return true;
+  for (const c of caves) {
+    for (const p of c.portals) {
+      if (
+        Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <=
+        p.radius + 2.5
+      ) {
+        return true;
+      }
+    }
+  }
   const surfaceY = sampleVoxelColumnElevation(
     hf.heights,
     hf.gridSize,
@@ -288,12 +388,17 @@ const isSurfaceAccessibleNode = (hf: WorldHeightfield, n: WorldNavNode): boolean
 
 const tryConnectNavPair = (
   ctx: WorldWalkContext,
+  caves: readonly WorldCompiledCave[],
   a: WorldNavNode,
   b: WorldNavNode,
   edges: WorldNavEdge[],
 ): void => {
   const hf = ctx.heightfield;
-  if (isSameCave(a, b) || !isSurfaceAccessibleNode(hf, a) || !isSurfaceAccessibleNode(hf, b)) {
+  if (
+    isSameCave(a, b) ||
+    !isSurfaceAccessibleNode(hf, caves, a) ||
+    !isSurfaceAccessibleNode(hf, caves, b)
+  ) {
     return;
   }
   const dist = Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]);
@@ -313,12 +418,13 @@ const tryConnectNavPair = (
 
 const appendProximityEdges = (
   ctx: WorldWalkContext,
+  caves: readonly WorldCompiledCave[],
   nodes: readonly WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
   for (let i = 0; i < nodes.length; i += 1) {
     for (let j = i + 1; j < nodes.length; j += 1) {
-      tryConnectNavPair(ctx, nodes[i]!, nodes[j]!, edges);
+      tryConnectNavPair(ctx, caves, nodes[i]!, nodes[j]!, edges);
     }
   }
 };
@@ -366,6 +472,6 @@ export const compileNavGraph = (
   const edges: WorldNavEdge[] = [];
   for (const s of settlements) appendVillageNav(ctx, s, nodes, edges);
   appendRoadAndCaveGraph(ctx, roads, caves, nodes, edges);
-  appendProximityEdges(ctx, nodes, edges);
+  appendProximityEdges(ctx, caves, nodes, edges);
   return { nodes, edges };
 };

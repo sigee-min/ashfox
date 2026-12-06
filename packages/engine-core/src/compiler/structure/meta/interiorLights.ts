@@ -7,6 +7,7 @@ export const collectInteriorLights = (
 ): readonly PlayableLight[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
+  const originY = grid.originY ?? 0;
   const seen = new Set(existing.map((l) => l.id));
   const out: PlayableLight[] = [...existing];
   for (const room of grid.interiors ?? []) {
@@ -15,7 +16,7 @@ export const collectInteriorLights = (
       seen.add(hook.light_id);
       out.push({
         id: hook.light_id,
-        position: [hook.position[0] - hw, hook.position[1], hook.position[2] - hd],
+        position: [hook.position[0] - hw, hook.position[1] + originY, hook.position[2] - hd],
         color: hook.color,
         intensity: 1.5,
         radius: 6,

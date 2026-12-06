@@ -50,6 +50,8 @@ export interface WorldChunkMeta {
   readonly navRes: number;
   readonly zoneIds: readonly string[];
   readonly landmarkCount: number;
+  readonly subBinPath?: string;
+  readonly subSpanCount?: number;
   readonly boxColliders?: readonly WorldBoxCollider[];
 }
 
@@ -124,6 +126,7 @@ export const collectChunkMeta = (
   poiCount: number,
   navRes: number,
   boxColliders?: readonly WorldBoxCollider[],
+  subBin?: { readonly path: string; readonly spanCount: number },
 ): WorldChunkMeta => {
   const hf = product.heightfield;
   const inChunk = (x: number, z: number) =>
@@ -165,6 +168,7 @@ export const collectChunkMeta = (
     navRes,
     zoneIds,
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
+    ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
     ...(boxColliders && boxColliders.length > 0 ? { boxColliders } : {}),
   };
 };
@@ -179,13 +183,35 @@ const manifestNetworkFields = (product: WorldProduct) => ({
     pointCount: points.length,
   })),
   rivers: product.rivers.map(({ id, width, points }) => ({ id, width, pointCount: points.length })),
-  caves: product.caves.map(({ name, kind, entrance, radius, walkableCells }) => ({
-    name,
-    kind,
-    entrance,
-    radius,
-    walkableCells,
-  })),
+  caves: product.caves.map(
+    ({
+      name,
+      profile,
+      lighting,
+      connectRoads,
+      waterLevel,
+      entrance,
+      exit,
+      radius,
+      portals,
+      chambers,
+      openings,
+      walkableCells,
+    }) => ({
+      name,
+      profile,
+      lighting,
+      connectRoads,
+      ...(waterLevel !== undefined ? { waterLevel } : {}),
+      entrance,
+      ...(exit ? { exit } : {}),
+      radius,
+      portals,
+      chambers,
+      openings,
+      walkableCells,
+    }),
+  ),
 });
 
 const readPreviewNumber = (

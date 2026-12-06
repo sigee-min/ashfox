@@ -144,6 +144,8 @@ const pickTileColumn = (
   return pick;
 };
 
+const PORTAL_OR_SKYLIGHT_FLAG = 1 | 4;
+
 const pickDominantWetWaterLevel = (wetLevels: readonly number[]): number => {
   if (wetLevels.length === 0) return -1e6;
   let best = wetLevels[0]!;
@@ -162,7 +164,43 @@ const pickDominantWetWaterLevel = (wetLevels: readonly number[]): number => {
   return best;
 };
 
-/** Reduces one cell's LOD0 columns into `out[cellIdx]` (preserving road surfaces and exact wet lake/sea water levels). */
+const collectCellStats = (
+  base: BaseSamples,
+  range: CellRange,
+  sign: number,
+): { best: number; roadBest: number; openBest: number; water: number; flag: number } => {
+  const src = base.scratch;
+  let best = NaN;
+  let roadBest = NaN;
+  let openBest = NaN;
+  const wetLevels: number[] = [];
+  let flag = 0;
+  forEachColumn(base, range, (i) => {
+    const h = src.heights[i]!;
+    const f = src.flags[i]!;
+    if (Number.isNaN(best) || sign * (h - best) > 0) best = h;
+    if ((f & PORTAL_OR_SKYLIGHT_FLAG) !== 0 && (Number.isNaN(openBest) || h < openBest)) {
+      openBest = h;
+    }
+    if ((f & ROAD_CELL_FLAG) !== 0 && (Number.isNaN(roadBest) || h > roadBest)) roadBest = h;
+    const wt = src.waterTops[i]!;
+    if (wt > h + 0.05) wetLevels.push(wt);
+    flag |= f;
+  });
+  return { best, roadBest, openBest, water: pickDominantWetWaterLevel(wetLevels), flag };
+};
+
+const resolveCellHeight = (
+  ds: RegionDownsample,
+  best: number,
+  openBest: number,
+  preserveOpen: boolean,
+): number => {
+  if (preserveOpen) return Math.floor(openBest / ds.layerM + 1e-9) * ds.layerM;
+  return ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
+};
+
+/** Reduces one cell's LOD0 columns into `out[cellIdx]` (preserving road surfaces, open portals/skylights, and exact wet lake/sea levels). */
 const reduceCell = (
   base: BaseSamples,
   range: CellRange,
@@ -171,25 +209,16 @@ const reduceCell = (
   cellIdx: number,
 ): void => {
   const src = base.scratch;
-  const sign = ds.mode === 'ceilMax' ? 1 : -1;
-  let best = NaN;
-  let roadBest = NaN;
-  const wetLevels: number[] = [];
-  let flag = 0;
-  forEachColumn(base, range, (i) => {
-    const h = src.heights[i]!;
-    if (Number.isNaN(best) || sign * (h - best) > 0) best = h;
-    if ((src.flags[i]! & ROAD_CELL_FLAG) !== 0 && (Number.isNaN(roadBest) || h > roadBest)) {
-      roadBest = h;
-    }
-    const wt = src.waterTops[i]!;
-    if (wt > h + 0.05) wetLevels.push(wt);
-    flag |= src.flags[i]!;
-  });
-  const preserveRoadTile = ds.mode === 'ceilMax' && !Number.isNaN(roadBest);
-  const pick = pickTileColumn(base, range, preserveRoadTile ? roadBest : best, preserveRoadTile);
-  const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
-  const water = pickDominantWetWaterLevel(wetLevels);
+  const { best, roadBest, openBest, water, flag } = collectCellStats(
+    base,
+    range,
+    ds.mode === 'ceilMax' ? 1 : -1,
+  );
+  const preserveOpen = ds.mode === 'ceilMax' && !Number.isNaN(openBest);
+  const preserveRoad = ds.mode === 'ceilMax' && !Number.isNaN(roadBest);
+  const refH = preserveOpen ? openBest : preserveRoad ? roadBest : best;
+  const pick = pickTileColumn(base, range, refH, preserveRoad || preserveOpen);
+  const h = resolveCellHeight(ds, best, openBest, preserveOpen);
   out.heights[cellIdx] = h;
   out.biomes[cellIdx] = src.biomes[pick]!;
   out.tiles[cellIdx] = src.tiles[pick]!;

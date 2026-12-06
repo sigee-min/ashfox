@@ -1,4 +1,4 @@
-import { clamp01, smoothstep } from '@ashfox/internal-contracts';
+import { clamp, clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { classifyPropAsset } from './worldPropShapes';
 
@@ -221,4 +221,54 @@ export const sampleColumnSkyLight = (
   const canopyOcc = sampleCanopyOcclusion(cache, wx, wz, y);
   const eavesOcc = sampleBuildingEavesOcclusion(cache.buildings, wx, wz, y);
   return clamp01(Math.max(0.22, horizonSky * canopyOcc * eavesOcc));
+};
+
+const isPointInsideCave = (
+  cave: WorldProduct['caves'][number],
+  wx: number,
+  wy: number,
+  wz: number,
+): boolean =>
+  cave.segments.some(
+    (s) =>
+      wy <= s.ceilingY + 0.35 && Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + 1.2,
+  );
+
+const minCaveOpeningDist = (
+  caves: WorldProduct['caves'],
+  wx: number,
+  wy: number,
+  wz: number,
+): number => {
+  let best = Infinity;
+  for (const c of caves) {
+    for (const op of c.openings) {
+      const dRim = Math.max(
+        0,
+        Math.hypot(wx - op.position[0], wy - op.position[1], wz - op.position[2]) - op.radius,
+      );
+      if (dRim < best) best = dRim;
+    }
+  }
+  return best;
+};
+
+/**
+ * Computes exact 3D portal & skylight optical attenuation:
+ * `vSkyAccess = clamp(exp(-distFromOpening / 11.0), 0.03, 1.0)` when subterranean, else `1.0`.
+ */
+export const computePointSkyAccess = (
+  product: WorldProduct,
+  wx: number,
+  wy: number,
+  wz: number,
+  forceSubterranean = false,
+): number => {
+  const caves = product.caves;
+  if (!forceSubterranean && caves.length === 0) return 1.0;
+  const inSub = forceSubterranean || caves.some((c) => isPointInsideCave(c, wx, wy, wz));
+  if (!inSub) return 1.0;
+  const bestDist = minCaveOpeningDist(caves, wx, wy, wz);
+  if (!Number.isFinite(bestDist)) return 0.03;
+  return clamp(Math.exp(-bestDist / 11.0), 0.03, 1.0);
 };

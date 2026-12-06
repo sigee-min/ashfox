@@ -153,7 +153,7 @@ world frostspire_basin {
     entrance = (-18, 18);
     path = [(-6, 8), (4, 0)];
     radius = 4;
-    kind = cavern;
+    profile = karst_cavern;
   }
   poi waystone_west {
     asset = rune_pillar;

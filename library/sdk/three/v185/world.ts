@@ -10,7 +10,14 @@ import type { AshfoxManifest } from './types';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import { advanceWaterMaterials, bindChunkWaterMeshes } from './worldFlora';
 import { createAshfoxWorldPost } from './worldPost';
-import { bindHorizonTiles, rollWorldEncounterFromManifest, runWorldNavSearch } from './worldQuery';
+import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
+import {
+  computeSubterraneanCameraFactor,
+  findWorldPathMultiLayer,
+  queryChunkHeightAt,
+  queryChunkWalkableAt,
+  sampleSubVerticalSpanAt,
+} from './worldSubQuery';
 import { createWorldStreamer } from './worldStream';
 import type {
   AshfoxExportedWaterConfig,
@@ -110,6 +117,12 @@ export function createWorldHandle(
         [...waterMeshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')))
       ) {
         ownedWaterMat.uniforms.uHasDepth!.value = 1;
+      }
+      if (
+        !(ownedWaterMat.uniforms.uHasSkyAccess!.value > 0.5) &&
+        [...waterMeshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')))
+      ) {
+        ownedWaterMat.uniforms.uHasSkyAccess!.value = 1;
       }
     }
     for (const mesh of waterMeshes) {
@@ -285,6 +298,7 @@ export function createWorldHandle(
     },
     getActiveNightLights: () =>
       activeTime === 'night' ? (manifest.worldState?.nightLights ?? []) : [],
+    getActiveSubterraneanLights: () => manifest.worldState?.subterraneanLights ?? [],
     setWaterMaterial(material) {
       customWaterMat = material;
       syncWaterBinding();
@@ -308,22 +322,46 @@ export function createWorldHandle(
       const ud = scene.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
       ud.__ashfoxUnderwater = uw;
       ud.__ashfoxUnderwaterTime = waterElapsed;
+      if (camera) {
+        const halfSz = manifest.size * 0.5;
+        const cx = Math.floor((camera.position.x + halfSz) / manifest.chunkSize);
+        const cz = Math.floor((camera.position.z + halfSz) / manifest.chunkSize);
+        const camChunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
+        const subFactor = computeSubterraneanCameraFactor(
+          camChunk,
+          manifest,
+          camera.position.x,
+          camera.position.y,
+          camera.position.z,
+        );
+        atmosphere?.setSubterraneanFactor(subFactor);
+        if (ownedWaterMat?.uniforms.uCameraSubterraneanFactor) {
+          ownedWaterMat.uniforms.uCameraSubterraneanFactor.value = subFactor;
+        }
+      }
       atmosphere?.update(camera, dt);
     },
-    findPath: (fromXZ, toXZ) => runWorldNavSearch(manifest.navGraph, fromXZ, toXZ),
-    isWalkableAt(wx, wz) {
+    findPath: (fromPt, toPt) => findWorldPathMultiLayer(manifest.navGraph, fromPt, toPt),
+    heightAt(wx, wz, refY) {
       const halfSz = manifest.size * 0.5;
       const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
       const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
       const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      const navRes = chunk?.meta.navRes ?? 0;
-      if (!chunk?.navBytes || navRes <= 0) return undefined;
-      const ox = -halfSz + cx * manifest.chunkSize;
-      const oz = -halfSz + cz * manifest.chunkSize;
-      const gx = Math.max(0, Math.min(navRes - 1, Math.floor(((wx - ox) / manifest.chunkSize) * navRes)));
-      const gz = Math.max(0, Math.min(navRes - 1, Math.floor(((wz - oz) / manifest.chunkSize) * navRes)));
-      const bit = gz * navRes + gx;
-      return ((chunk.navBytes[bit >> 3]! >> (bit & 7)) & 1) === 1;
+      return queryChunkHeightAt(chunk, manifest, wx, wz, refY);
+    },
+    sampleVerticalSpanAt(wx, wz, refY) {
+      const halfSz = manifest.size * 0.5;
+      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
+      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
+      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
+      return sampleSubVerticalSpanAt(chunk, manifest, wx, wz, refY);
+    },
+    isWalkableAt(wx, wz, refY) {
+      const halfSz = manifest.size * 0.5;
+      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
+      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
+      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
+      return queryChunkWalkableAt(chunk, manifest, wx, wz, refY);
     },
     zonesAt: (wx, wz) =>
       (manifest.zones ?? []).filter(

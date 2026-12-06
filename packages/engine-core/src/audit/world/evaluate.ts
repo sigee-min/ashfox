@@ -7,6 +7,7 @@ import {
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { placementCorners, placementLocalOffset } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
+import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import type { WorldScatterSpec } from '../../project/world/contract';
@@ -129,6 +130,7 @@ const checkRoadSlopes = (product: WorldProduct) => {
   const bad: string[] = [];
   let maxRatio = 0;
   const skipDeck = (x: number, z: number) => Boolean(findBridgeDeckAt(product.bridges, x, z));
+  const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(product.caves, x, z);
   for (const r of product.roads) {
     if (r.routeKind === 'ferry') continue;
     const slope = measureRoadTerrainSlope(
@@ -139,6 +141,7 @@ const checkRoadSlopes = (product: WorldProduct) => {
       hf.gridSize,
       hf.size,
       skipDeck,
+      sampleTunnel,
     );
     maxRatio = Math.max(maxRatio, slope);
     if (slope > r.maxSlopeLimit + 1e-4) bad.push(r.name);
@@ -482,8 +485,7 @@ export const evaluateWorldAudit = (
   bundle?: WorldGltfBundle,
 ): WorldAuditReport => {
   const { hardGates, metrics } = collectWorldGates(product, bundle);
-  const passedCount = hardGates.filter((g) => g.passed).length;
-  const score = Math.round((passedCount / hardGates.length) * 100);
+  const score = Math.round((hardGates.filter((g) => g.passed).length / hardGates.length) * 100);
   const passed = hardGates.every((g) => g.passed);
   return {
     schemaVersion: 2,

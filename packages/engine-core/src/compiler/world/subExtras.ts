@@ -1,0 +1,249 @@
+import { round2 } from '@ashfox/internal-contracts';
+import type { WorldCaveLighting } from '../../project/world/contract';
+import type {
+  WorldCaveChamber,
+  WorldCaveOpening,
+  WorldCavePortal,
+  WorldCompiledCave,
+  WorldCompiledRoad,
+  WorldNightLight,
+  WorldRiver,
+  WorldWaterfall,
+} from './contract';
+import { sampleGridBilinear } from './noise';
+
+const LIGHT_COLOR: Readonly<Record<WorldCaveLighting, string>> = {
+  torch: '#ff9d47',
+  lantern: '#ffd28a',
+  crystal: '#62e0ff',
+  strip: '#e6f2ff',
+  none: '#000000',
+};
+
+const LIGHT_SPEC: Readonly<Record<WorldCaveLighting, readonly [number, number]>> = {
+  torch: [12, 1.4],
+  lantern: [13, 1.3],
+  crystal: [11, 1.15],
+  strip: [14, 1.5],
+  none: [0, 0],
+};
+
+const isNearPortalOrSkylight = (
+  wx: number,
+  wz: number,
+  portals: readonly WorldCavePortal[],
+  openings: readonly WorldCaveOpening[],
+): boolean => {
+  for (const p of portals) {
+    if (Math.hypot(wx - p.position[0], wz - p.position[2]) <= Math.max(5.5, p.radius * 1.85)) {
+      return true;
+    }
+  }
+  for (const op of openings) {
+    if (
+      op.kind === 'skylight' &&
+      Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + 1.0
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Enforces minimum rock overburden `ceilingY <= surfaceBedY - 3.0m` outside portals/skylights. */
+export const clampOverburdenAndWater = (
+  floorY: number,
+  ceilingY: number,
+  wx: number,
+  wz: number,
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  portals: readonly WorldCavePortal[],
+  openings: readonly WorldCaveOpening[],
+): readonly [number, number] => {
+  if (isNearPortalOrSkylight(wx, wz, portals, openings)) return [floorY, ceilingY];
+  const bedY = sampleGridBilinear(heights, gridSize, size, wx, wz);
+  const maxCeil = bedY - 3.0;
+  const clampedCeil = Math.min(ceilingY, maxCeil);
+  const span = Math.max(2.6, Math.min(4.0, ceilingY - floorY));
+  const clampedFloor = Math.min(floorY, clampedCeil - span);
+  return [clampedFloor, clampedCeil];
+};
+
+/** Re-enforces minimum 3.0m overburden against finalized/quantized terrain column heights. */
+export const enforceCaveOverburden = (
+  caves: readonly WorldCompiledCave[],
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+): readonly WorldCompiledCave[] => {
+  if (caves.length === 0) return caves;
+  return caves.map((c) => ({
+    ...c,
+    segments: c.segments.map((sg) => {
+      const [fl, cl] = clampOverburdenAndWater(
+        sg.floorY,
+        sg.ceilingY,
+        sg.center[0],
+        sg.center[2],
+        heights,
+        gridSize,
+        size,
+        c.portals,
+        c.openings,
+      );
+      if (fl === sg.floorY && cl === sg.ceilingY) return sg;
+      return {
+        ...sg,
+        center: [sg.center[0], fl, sg.center[2]],
+        floorY: fl,
+        ceilingY: cl,
+        height: cl - fl,
+        ...(sg.waterLevel !== undefined ? { waterLevel: Math.min(sg.waterLevel, cl - 1.5) } : {}),
+      };
+    }),
+  }));
+};
+
+export const attachRoadSurfacesToCaves = (
+  caves: readonly WorldCompiledCave[],
+  roads: readonly WorldCompiledRoad[],
+): readonly WorldCompiledCave[] => {
+  if (caves.length === 0 || roads.length === 0) return caves;
+  return caves.map((c) => {
+    if (!c.connectRoads) return c;
+    const hitRoad = roads.find((r) =>
+      r.points.some(
+        (rp) => Math.hypot(rp[0] - c.entrance[0], rp[2] - c.entrance[2]) <= c.radius + 4.0,
+      ),
+    );
+    if (!hitRoad) return c;
+    return {
+      ...c,
+      portals: c.portals.map((p) => ({ ...p, roadSurface: hitRoad.surface })),
+      segments: c.segments.map((s) => (s.branchId ? s : { ...s, roadSurface: hitRoad.surface })),
+    };
+  });
+};
+
+const findChamberRimStream = (
+  ch: WorldCaveChamber,
+  poolY: number,
+  rivers: readonly WorldRiver[],
+  waterLevel: Float32Array,
+  gridSize: number,
+  size: number,
+): {
+  readonly pt: readonly [number, number, number];
+  readonly riverId: string;
+  readonly width: number;
+} | null => {
+  let bestPt: readonly [number, number, number] | null = null;
+  let bestDist = Infinity;
+  let riverId = 'cenote';
+  let width = 2.0;
+  for (const r of rivers) {
+    for (const p of r.points) {
+      const d = Math.hypot(p[0] - ch.center[0], p[2] - ch.center[2]);
+      if (d >= ch.skylight * 0.7 && d <= ch.skylight + 3.5 && p[1] - poolY >= 3.0 && d < bestDist) {
+        bestDist = d;
+        bestPt = p;
+        riverId = r.id;
+        width = Math.min(4.0, Math.max(1.4, r.width));
+      }
+    }
+  }
+  if (!bestPt) {
+    const wl = sampleGridBilinear(
+      waterLevel,
+      gridSize,
+      size,
+      ch.center[0] + ch.skylight + 0.8,
+      ch.center[2],
+    );
+    if (!Number.isNaN(wl) && wl - poolY >= 3.0) {
+      bestPt = [ch.center[0] + ch.skylight + 0.5, wl, ch.center[2]];
+    }
+  }
+  return bestPt ? { pt: bestPt, riverId, width } : null;
+};
+
+/** Emits coupled cenote waterfalls when a surface river intersects a chamber `skylight` rim. */
+export const detectCenoteWaterfalls = (
+  caves: readonly WorldCompiledCave[],
+  rivers: readonly WorldRiver[],
+  waterLevel: Float32Array,
+  gridSize: number,
+  size: number,
+): readonly WorldWaterfall[] => {
+  const out: WorldWaterfall[] = [];
+  for (const cave of caves) {
+    for (const ch of cave.chambers) {
+      if (ch.skylight <= 0) continue;
+      const poolY = cave.waterLevel ?? ch.waterLevel ?? ch.center[1];
+      const hit = findChamberRimStream(ch, poolY, rivers, waterLevel, gridSize, size);
+      if (!hit) continue;
+      const dx = ch.center[0] - hit.pt[0];
+      const dz = ch.center[2] - hit.pt[2];
+      const len = Math.hypot(dx, dz) || 1;
+      const dir: readonly [number, number] = [dx / len, dz / len];
+      const rimX = ch.center[0] - dir[0] * Math.max(0.5, ch.skylight - 0.6);
+      const rimZ = ch.center[2] - dir[1] * Math.max(0.5, ch.skylight - 0.6);
+      out.push({
+        id: `cenote_${cave.name}_${ch.id}_fall`,
+        riverId: hit.riverId,
+        top: [round2(rimX), round2(hit.pt[1]), round2(rimZ)],
+        bottom: [round2(rimX + dir[0] * 1.4), round2(poolY), round2(rimZ + dir[1] * 1.4)],
+        width: hit.width,
+        drop: round2(hit.pt[1] - poolY),
+        direction: dir,
+        subterranean: true,
+      });
+    }
+  }
+  return out;
+};
+
+/** Emits always-active 24/7 subterranean light descriptors from cave lighting profiles. */
+export const collectCaveSubterraneanLights = (
+  caves: readonly WorldCompiledCave[],
+): readonly WorldNightLight[] => {
+  const lights: WorldNightLight[] = [];
+  for (const c of caves) {
+    if (c.lighting === 'none') continue;
+    const color = LIGHT_COLOR[c.lighting];
+    const [radius, intensity] = LIGHT_SPEC[c.lighting];
+    const step = c.lighting === 'strip' ? 8 : 10;
+    for (let i = 2; i < c.segments.length; i += step) {
+      const sg = c.segments[i]!;
+      lights.push({
+        id: `sublight_${c.name}_${i}`,
+        sourceKind: 'cave',
+        position: [
+          round2(sg.center[0]),
+          round2(Math.min(sg.ceilingY - 0.5, sg.floorY + 2.6)),
+          round2(sg.center[2]),
+        ],
+        color,
+        radius,
+        intensity,
+      });
+    }
+    for (const ch of c.chambers) {
+      lights.push({
+        id: `sublight_${c.name}_ch_${ch.id}`,
+        sourceKind: 'cave',
+        position: [
+          round2(ch.center[0]),
+          round2(ch.center[1] + Math.min(3.5, ch.height - 0.6)),
+          round2(ch.center[2]),
+        ],
+        color,
+        radius: radius + 4,
+        intensity: intensity * 1.15,
+      });
+    }
+  }
+  return lights;
+};

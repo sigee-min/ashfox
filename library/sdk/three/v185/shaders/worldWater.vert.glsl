@@ -3,10 +3,12 @@ attribute vec2 uv1;
 #endif
 attribute float _water_depth;
 attribute vec3 _water_cascade;
+attribute float _sky_access;
 uniform float uTime;
 uniform float uFlowSpeed;
 uniform float uWaveHeight;
 uniform float uHasDepth;
+uniform float uHasSkyAccess;
 uniform mat4 uReflMatrix;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -18,6 +20,7 @@ varying float vViewZ;
 varying float vWaveCrest;
 varying float vMarine;
 varying vec4 vReflCoord;
+varying float vSkyAccess;
 
 vec3 addGerstnerWave(vec2 xz, vec2 dir, float k, float c, float steep, float amp, float t, inout vec3 dX, inout vec3 dZ) {
   float phase = k * (dot(dir, xz) - c * t);
@@ -83,6 +86,7 @@ void main() {
   vDepth = depth;
   vMarine = marine;
   vCascade = _water_cascade;
+  vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_access, 0.03, 1.0) : 1.0;
   vec4 viewPos = viewMatrix * wp;
   vViewZ = max(-viewPos.z, 0.001);
   vReflCoord = uReflMatrix * wp;

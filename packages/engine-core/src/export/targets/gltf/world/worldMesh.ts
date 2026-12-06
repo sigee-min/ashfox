@@ -7,6 +7,7 @@ import {
 import { emitExplicitBridgeGeometry } from './worldFeatures';
 import { emitVillagePlinthGeometry } from './worldPlinth';
 import { emitSettlementInfraGeometry } from './worldSettleMesh';
+import { emitSubterraneanProfileProps } from './worldSubProps';
 import { chunkLodSteps } from './worldBorder';
 import { RISER_DIRS, emitWatertightCaveCaps, type RiserGrid } from './worldRisers';
 import {
@@ -43,6 +44,7 @@ const appendRegionFeatures = (
   }
   emitSettlementInfraGeometry(product.settlements, terrain, originX, originZ, spanM);
   convertSheetQuadsToArray(terrain, featureStartVert);
+  emitSubterraneanProfileProps(product, originX, originZ, spanM, terrain);
 };
 
 export interface VoxelRegionMesh {

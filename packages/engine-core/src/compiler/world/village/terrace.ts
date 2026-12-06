@@ -171,7 +171,8 @@ const applyTerraceCell = (
     }
     return;
   }
-  if (env.lockedPads[idx]) return;
+  if (env.lockedPads[idx] || env.roadMask[idx]! >= 0.25 || (env.cavePortalMask?.[idx] ?? 0) !== 0)
+    return;
   const contoured = blendContourHeight(village, boxes, wx, wz, env.baseHeights[idx]!, apron, outer);
   if (contoured !== null) env.heights[idx] = clampAboveNeighborWater(env, idx, contoured);
 };

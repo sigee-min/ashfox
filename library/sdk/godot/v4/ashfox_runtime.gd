@@ -862,7 +862,7 @@ class AshfoxWorldHandle:
 		if body.get_child_count() > 0:
 			node.add_child(body)
 
-	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray()) -> void:
+	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray(), sub_bin := PackedByteArray()) -> void:
 		if _disposed:
 			if node != null:
 				node.queue_free()
@@ -876,7 +876,94 @@ class AshfoxWorldHandle:
 				_apply_water_material(node, _water_material)
 			_bind_flora_meshes(node)
 			_attach_chunk_colliders(cx, cz, node, height_bin)
-		_chunks[key] = {"node": node, "nav": nav_bin, "height": height_bin}
+			_push_sub_shader_params(node)
+		_chunks[key] = {"node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin)}
+
+	static func _decode_sub_spans(sub_bin: PackedByteArray) -> Dictionary:
+		if sub_bin.size() < 12:
+			return {}
+		if sub_bin[0] != 65 or sub_bin[1] != 83 or sub_bin[2] != 85 or sub_bin[3] != 66:
+			return {}
+		var version: int = sub_bin.decode_u16(4)
+		var sub_res: int = sub_bin.decode_u16(6)
+		var span_count: int = sub_bin.decode_u32(8)
+		if version != 1 or sub_res <= 0 or sub_bin.size() < 12 + span_count * 12:
+			return {}
+		var by_cell: Dictionary = {}
+		for i in range(span_count):
+			var off: int = 12 + i * 12
+			var cell_idx: int = sub_bin.decode_u16(off)
+			var flags: int = sub_bin[off + 2]
+			var sky_access: float = float(sub_bin[off + 3]) / 255.0
+			var floor_y: float = sub_bin.decode_float(off + 4)
+			var ceiling_y: float = sub_bin.decode_float(off + 8)
+			var rec := {
+				"walkable": (flags & 1) != 0,
+				"portal": (flags & 2) != 0,
+				"road": (flags & 4) != 0,
+				"skyAccess": sky_access,
+				"floorY": floor_y,
+				"ceilingY": ceiling_y,
+			}
+			if not by_cell.has(cell_idx):
+				by_cell[cell_idx] = []
+			by_cell[cell_idx].append(rec)
+		return {"subRes": sub_res, "byCell": by_cell}
+
+	func _build_sub_shader_uniforms() -> Dictionary:
+		var openings: Array[Vector4] = []
+		var zones_xz: Array[Vector4] = []
+		var zones_y: Array[Vector4] = []
+		for cave in manifest.get("caves", []):
+			for op in cave.get("openings", []):
+				var pos: Array = op.get("position", [])
+				if openings.size() < 32 and pos.size() >= 3:
+					openings.append(Vector4(float(pos[0]), float(pos[1]), float(pos[2]), float(op.get("radius", 3.0))))
+			var ent: Array = cave.get("entrance", [])
+			if zones_xz.size() < 16 and ent.size() >= 3:
+				var ext: Array = cave.get("exit", ent)
+				if ext.size() < 3:
+					ext = ent
+				var pad: float = maxf(float(cave.get("radius", 3.0)) + 14.0, 18.0)
+				var min_x: float = minf(float(ent[0]), float(ext[0])) - pad
+				var max_x: float = maxf(float(ent[0]), float(ext[0])) + pad
+				var min_z: float = minf(float(ent[2]), float(ext[2])) - pad
+				var max_z: float = maxf(float(ent[2]), float(ext[2])) + pad
+				var min_y: float = minf(float(ent[1]), float(ext[1])) - pad
+				var max_y: float = maxf(float(ent[1]), float(ext[1])) + pad * 0.6
+				for ch in cave.get("chambers", []):
+					var at: Array = ch.get("at", [])
+					var sz: Array = ch.get("size", [pad, pad, pad])
+					if at.size() >= 3 and sz.size() >= 3:
+						min_x = minf(min_x, float(at[0]) - float(sz[0]) - 4.0)
+						max_x = maxf(max_x, float(at[0]) + float(sz[0]) + 4.0)
+						min_z = minf(min_z, float(at[2]) - float(sz[2]) - 4.0)
+						max_z = maxf(max_z, float(at[2]) + float(sz[2]) + 4.0)
+						min_y = minf(min_y, float(at[1]) - 4.0)
+						max_y = maxf(max_y, float(at[1]) + float(sz[1]) + 4.0)
+				zones_xz.append(Vector4(min_x, min_z, max_x, max_z))
+				zones_y.append(Vector4(min_y, max_y, 0.0, 0.0))
+		return {"oc": float(openings.size()), "openings": openings, "zc": float(zones_xz.size()), "xz": zones_xz, "y": zones_y}
+
+	func _push_sub_shader_params(scope: Node) -> void:
+		if scope == null:
+			return
+		var info: Dictionary = _build_sub_shader_uniforms()
+		var stack: Array = [scope]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				var mat := mi.get_active_material(0)
+				if mat is ShaderMaterial:
+					var sm := mat as ShaderMaterial
+					sm.set_shader_parameter("sub_opening_count", info["oc"])
+					sm.set_shader_parameter("sub_openings", info["openings"])
+					sm.set_shader_parameter("sub_zone_count", info["zc"])
+					sm.set_shader_parameter("sub_zones_xz", info["xz"])
+					sm.set_shader_parameter("sub_zones_y", info["y"])
+			for ch in cur.get_children():
+				stack.append(ch)
 
 	static func _is_water_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
@@ -1372,7 +1459,110 @@ class AshfoxWorldHandle:
 	func get_active_night_lights() -> Array:
 		return manifest.get("worldState", {}).get("nightLights", []) if active_time_stage == "night" else []
 
-	func is_walkable_at(wx: float, wz: float) -> Variant:
+	func get_active_subterranean_lights() -> Array:
+		return manifest.get("worldState", {}).get("subterraneanLights", [])
+
+	func _sample_surface_height(wx: float, wz: float) -> Variant:
+		var world_size: float = float(manifest.get("size", 256.0))
+		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var half: float = world_size * 0.5
+		var cx: int = int(floor((wx + half) / chunk_size))
+		var cz: int = int(floor((wz + half) / chunk_size))
+		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
+		var hbin: PackedByteArray = entry.get("height", PackedByteArray())
+		var fmt: Dictionary = manifest.get("heightBin", {})
+		var n: int = int(fmt.get("samplesPerAxis", 0))
+		var spacing: float = float(fmt.get("spacing", 1.0))
+		if n <= 0 or spacing <= 0.0 or hbin.size() < n * n * 2:
+			return null
+		var ox: float = -half + float(cx) * chunk_size
+		var oz: float = -half + float(cz) * chunk_size
+		var fx: float = clampf((wx - ox) / spacing - 0.5, 0.0, float(n - 1))
+		var fz: float = clampf((wz - oz) / spacing - 0.5, 0.0, float(n - 1))
+		var x0: int = clampi(int(floor(fx)), 0, n - 1)
+		var z0: int = clampi(int(floor(fz)), 0, n - 1)
+		var x1: int = mini(n - 1, x0 + 1)
+		var z1: int = mini(n - 1, z0 + 1)
+		var tx: float = clampf(fx - float(x0), 0.0, 1.0)
+		var tz: float = clampf(fz - float(z0), 0.0, 1.0)
+		var dmin: float = float(fmt.get("decodeMin", 0.0))
+		var span_y: float = float(fmt.get("decodeMax", dmin + 1.0)) - dmin
+		var h00: float = dmin + (float(hbin.decode_u16((z0 * n + x0) * 2)) / 65535.0) * span_y
+		var h10: float = dmin + (float(hbin.decode_u16((z0 * n + x1) * 2)) / 65535.0) * span_y
+		var h01: float = dmin + (float(hbin.decode_u16((z1 * n + x0) * 2)) / 65535.0) * span_y
+		var h11: float = dmin + (float(hbin.decode_u16((z1 * n + x1) * 2)) / 65535.0) * span_y
+		return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+
+	func _pick_sub_span(wx: float, wz: float, ref_y: float, require_walkable: bool) -> Dictionary:
+		var world_size: float = float(manifest.get("size", 256.0))
+		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var half: float = world_size * 0.5
+		var cx: int = int(floor((wx + half) / chunk_size))
+		var cz: int = int(floor((wz + half) / chunk_size))
+		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
+		var sub: Dictionary = entry.get("sub", {})
+		var sub_res: int = int(sub.get("subRes", 0))
+		if sub_res <= 0:
+			return {}
+		var ox: float = -half + float(cx) * chunk_size
+		var oz: float = -half + float(cz) * chunk_size
+		var lx: int = clampi(int(floor(((wx - ox) / chunk_size) * float(sub_res))), 0, sub_res - 1)
+		var lz: int = clampi(int(floor(((wz - oz) / chunk_size) * float(sub_res))), 0, sub_res - 1)
+		var bucket: Array = sub.get("byCell", {}).get(lz * sub_res + lx, [])
+		var best: Dictionary = {}
+		var best_score: float = INF
+		for rec in bucket:
+			var fy: float = float(rec["floorY"])
+			var cy: float = float(rec["ceilingY"])
+			if cy - fy < 1.5 or (require_walkable and not bool(rec["walkable"])):
+				continue
+			var inside: bool = ref_y >= fy - 0.8 and ref_y <= cy + 0.35
+			var score: float = (0.0 if inside else 1000.0) + absf(fy - ref_y)
+			if score < best_score:
+				best_score = score
+				best = rec
+		return best
+
+	func sample_vertical_span_at(wx: float, wz: float, ref_y: float) -> Dictionary:
+		var surf: Variant = _sample_surface_height(wx, wz)
+		var sub: Dictionary = _pick_sub_span(wx, wz, ref_y, false)
+		if not sub.is_empty():
+			var fy: float = float(sub["floorY"])
+			var cy: float = float(sub["ceilingY"])
+			var inside_sub: bool = ref_y >= fy - 0.8 and ref_y <= cy - 0.3
+			var closer_sub: bool = surf == null or absf(fy - ref_y) <= absf(float(surf) - ref_y)
+			if inside_sub or closer_sub:
+				return {"floorY": fy, "ceilingY": cy, "subterranean": true, "skyAccess": float(sub["skyAccess"])}
+		if surf == null:
+			return {}
+		return {"floorY": float(surf), "ceilingY": INF, "subterranean": false, "skyAccess": 1.0}
+
+	func height_at(wx: float, wz: float, ref_y: float = NAN) -> Variant:
+		if is_nan(ref_y):
+			return _sample_surface_height(wx, wz)
+		var surf: Variant = _sample_surface_height(wx, wz)
+		var sub: Dictionary = _pick_sub_span(wx, wz, ref_y, true)
+		if not sub.is_empty():
+			var fy: float = float(sub["floorY"])
+			var cy: float = float(sub["ceilingY"])
+			if surf == null or (ref_y >= fy - 0.8 and ref_y <= cy - 0.3) or absf(fy - ref_y) <= absf(float(surf) - ref_y):
+				return fy
+		return surf
+
+	func update_subterranean_atmosphere(camera_pos: Vector3) -> void:
+		var span: Dictionary = sample_vertical_span_at(camera_pos.x, camera_pos.z, camera_pos.y)
+		var factor: float = 0.0
+		if not span.is_empty() and bool(span.get("subterranean", false)) and camera_pos.y <= float(span.get("ceilingY", -INF)) + 0.5:
+			factor = clampf(1.0 - float(span.get("skyAccess", 1.0)), 0.0, 1.0)
+		if _water_material is ShaderMaterial:
+			(_water_material as ShaderMaterial).set_shader_parameter("camera_subterranean_factor", factor)
+
+	func is_walkable_at(wx: float, wz: float, ref_y: float = NAN) -> Variant:
+		if not is_nan(ref_y):
+			var span: Dictionary = sample_vertical_span_at(wx, wz, ref_y)
+			if not span.is_empty() and bool(span.get("subterranean", false)):
+				var sub: Dictionary = _pick_sub_span(wx, wz, ref_y, false)
+				return (not sub.is_empty()) and bool(sub["walkable"]) and (float(sub["ceilingY"]) - float(sub["floorY"]) >= 1.5)
 		var world_size: float = float(manifest.get("size", 256.0))
 		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
 		var half: float = world_size * 0.5
@@ -1396,7 +1586,7 @@ class AshfoxWorldHandle:
 		var bit: int = gz * nav_res + gx
 		return ((nav[bit >> 3] >> (bit & 7)) & 1) == 1
 
-	func find_path(from_xz: Vector2, to_xz: Vector2) -> Dictionary:
+	func find_path(from_pt: Variant, to_pt: Variant) -> Dictionary:
 		var nodes: Array = manifest.get("navGraph", {}).get("nodes", [])
 		var edges: Array = manifest.get("navGraph", {}).get("edges", [])
 		if nodes.is_empty():
@@ -1407,12 +1597,13 @@ class AshfoxWorldHandle:
 		var gd := INF
 		for n in nodes:
 			var np: Array = n.get("position", [0.0, 0.0, 0.0])
-			var v2 := Vector2(float(np[0]), float(np[2]))
-			if v2.distance_to(from_xz) < sd:
-				sd = v2.distance_to(from_xz)
+			var d0: float = Vector3(float(np[0]), float(np[1]) * 2.5, float(np[2])).distance_to(Vector3(float(from_pt.x), float(from_pt.y) * 2.5, float(from_pt.z))) if from_pt is Vector3 else Vector2(float(np[0]), float(np[2])).distance_to(from_pt as Vector2)
+			var d1: float = Vector3(float(np[0]), float(np[1]) * 2.5, float(np[2])).distance_to(Vector3(float(to_pt.x), float(to_pt.y) * 2.5, float(to_pt.z))) if to_pt is Vector3 else Vector2(float(np[0]), float(np[2])).distance_to(to_pt as Vector2)
+			if d0 < sd:
+				sd = d0
 				start = n
-			if v2.distance_to(to_xz) < gd:
-				gd = v2.distance_to(to_xz)
+			if d1 < gd:
+				gd = d1
 				goal = n
 		var by_id: Dictionary = {}
 		var adj: Dictionary = {}

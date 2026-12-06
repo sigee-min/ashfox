@@ -93,13 +93,14 @@ const waterPlanarUvs = (
   return uvs;
 };
 
-const emptyWaterSlice = (hasCascade: boolean): GreedyMeshBuffers => ({
+const emptyWaterSlice = (hasCascade: boolean, hasSkyAccess: boolean): GreedyMeshBuffers => ({
   positions: [],
   normals: [],
   uvs: [],
   uv1: [],
   depth: [],
   ...(hasCascade ? { cascade: [] } : {}),
+  ...(hasSkyAccess ? { skyAccess: [] } : {}),
   colors: [],
   indices: [],
 });
@@ -124,6 +125,11 @@ const copyWaterVertex = (
   if (src.depth && src.depth.length > srcIdx) dst.depth!.push(src.depth[srcIdx]!);
   if (dst.cascade && src.cascade && src.cascade.length > i3 + 2) {
     dst.cascade.push(src.cascade[i3]!, src.cascade[i3 + 1]!, src.cascade[i3 + 2]!);
+  }
+  if (dst.skyAccess) {
+    dst.skyAccess.push(
+      src.skyAccess && src.skyAccess.length > srcIdx ? src.skyAccess[srcIdx]! : 1.0,
+    );
   }
   return next;
 };
@@ -161,8 +167,9 @@ const splitWaterBuffersByCascade = (
   const vertCount = buf.positions.length / 3;
   const surfMap = new Int32Array(vertCount).fill(-1);
   const cascMap = new Int32Array(vertCount).fill(-1);
-  const surface = emptyWaterSlice(true);
-  const cascade = emptyWaterSlice(true);
+  const hasSky = Boolean(buf.skyAccess && buf.skyAccess.some((v) => v < 0.999));
+  const surface = emptyWaterSlice(true, hasSky);
+  const cascade = emptyWaterSlice(true, hasSky);
   for (let t = 0; t < buf.indices.length; t += 3) {
     const [a, b, c] = [buf.indices[t]!, buf.indices[t + 1]!, buf.indices[t + 2]!];
     const isCasc = isCascadeTriangle(cascadeAttr, a, b, c);
@@ -188,6 +195,11 @@ export const compileWaterPrimitive = (
   const depth = buf.depth && buf.depth.length > 0 ? buf.depth : undefined;
   const cascade =
     buf.cascade && buf.cascade.length === buf.positions.length ? buf.cascade : undefined;
+  const vCount = buf.positions.length / 3;
+  const skyAccess =
+    buf.skyAccess && buf.skyAccess.length === vCount && buf.skyAccess.some((v) => v < 0.999)
+      ? buf.skyAccess
+      : undefined;
   return compileGltfPrimitive(
     writer,
     buf.positions,
@@ -201,6 +213,7 @@ export const compileWaterPrimitive = (
     uv1,
     depth,
     cascade,
+    skyAccess,
   );
 };
 

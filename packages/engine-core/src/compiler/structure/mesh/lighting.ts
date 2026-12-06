@@ -218,7 +218,7 @@ const collectBlockLights = (
     const y = Math.floor(idx / (w * d));
     lights.push({
       id: `light_${lights.length}`,
-      position: [x - w / 2 + 0.5, y + 0.5, z - d / 2 + 0.5],
+      position: [x - w / 2 + 0.5, y + (grid.originY ?? 0) + 0.5, z - d / 2 + 0.5],
       color: active.color,
       intensity: active.intensity,
       radius: active.radius,

@@ -183,19 +183,32 @@ export const sliceDimsFor = (
       ? { axis: 0, sliceLen: w, uLen: d, vLen: maxY }
       : { axis: 1, sliceLen: maxY, uLen: w, vLen: d };
 
+export const shiftBakedMeshOriginY = (
+  batches: readonly StructureBakedBatch[],
+  originY: number,
+): readonly StructureBakedBatch[] => {
+  if (originY === 0) return batches;
+  return batches.map((b) => {
+    const pos = Array.from(b.positions);
+    for (let i = 1; i < pos.length; i += 3) pos[i] = pos[i]! + originY;
+    return { ...b, positions: pos };
+  });
+};
+
 export const collectPropInstances = (
   grid: StructureGrid,
   customModels: Readonly<Record<string, CompiledModel>>,
   maxY: number,
 ): readonly StructurePropInstance[] => {
   const [w, _h, d] = grid.size;
+  const originY = grid.originY ?? 0;
   const rotY = (f: CardinalFacing): 0 | 90 | 180 | 270 =>
     f === 'east' ? 270 : f === 'south' ? 180 : f === 'west' ? 90 : 0;
   return grid.customPlacements
     .filter((cp) => cp.y < maxY && Boolean(customModels[cp.assetAlias]))
     .map((cp) => ({
       assetKey: cp.assetAlias,
-      translation: [cp.x - w / 2 + 0.5, cp.y, cp.z - d / 2 + 0.5] as const,
+      translation: [cp.x - w / 2 + 0.5, cp.y + originY, cp.z - d / 2 + 0.5] as const,
       rotation: rotY(cp.facing),
     }));
 };

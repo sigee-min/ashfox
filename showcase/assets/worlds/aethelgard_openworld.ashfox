@@ -159,7 +159,8 @@ world aethelgard_openworld {
     entrance = (88, -16);
     path = [(94, -22), (98, -28)];
     radius = 3.5;
-    kind = mine;
+    profile = timbered_mine;
+    lighting = lantern;
   }
 
   poi hearth_lantern {

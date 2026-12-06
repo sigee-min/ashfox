@@ -85,7 +85,7 @@ world parallel_vale {
     entrance = (20, 28);
     path = [(30, 36), (40, 44)];
     radius = 3.2;
-    kind = cavern;
+    profile = karst_cavern;
   }
   poi lamp {
     asset = wall_lantern;
