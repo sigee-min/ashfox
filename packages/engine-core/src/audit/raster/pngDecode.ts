@@ -1,4 +1,5 @@
-import { decodeBase64Bytes } from '../../textures/textureRecipe/base64';
+import { decodeBase64Bytes } from '@ashfox/internal-contracts';
+import type { TexturePbrMapRaster } from '../../model/texture';
 
 interface DecodedPngRgba {
   readonly width: number;
@@ -405,3 +406,9 @@ export const decodePngBase64Rgba = (base64: string): DecodedPngRgba | null => {
     return null;
   }
 };
+
+/** Resolve RGBA8 pixels directly from a binary PBR raster, falling back to base64 only for fixtures. */
+export const resolvePbrMapRgba = (
+  raster: TexturePbrMapRaster | undefined,
+  base64: string | undefined,
+): DecodedPngRgba | null => raster ?? (base64 ? decodePngBase64Rgba(base64) : null);

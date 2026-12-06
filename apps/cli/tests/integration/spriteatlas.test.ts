@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {
-  compileBundle,
   compileGamePack,
+  compileNodeBundle,
   packGameSpriteAtlas,
   parseSpriteNineSlice,
   readGameAssetManifest,
@@ -211,7 +211,9 @@ sprite coin {
     }),
   );
 
-  const bundle = await compileBundle(readSnapshot(configPath), 'test-toolchain');
+  const bundle = await compileNodeBundle(readSnapshot(configPath), 'test-toolchain', undefined, {
+    noCache: true,
+  });
   const getArt = (p: string) => bundle.artifacts.find((a) => a.path === p)!.bytes;
   const gameManifest = readGameAssetManifest(
     JSON.parse(Buffer.from(getArt('assets/ui_game/game-assets/assets.json')).toString('utf8')),

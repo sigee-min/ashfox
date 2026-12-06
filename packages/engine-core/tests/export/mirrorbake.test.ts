@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
-  compileProjectBundle,
+  compileProjectBundleResolved,
   openAssetProject,
   validateAssetProjectExportTarget,
 } from '../../src';
@@ -117,7 +117,7 @@ const roundFaceDecimals = (fKey: string | { readonly key: string }): string =>
 
 /** LOD0 oracle: the emitted quantized glTF read back through node TRS. */
 const emittedGltf = (document: ProjectDocument) => {
-  const target = { target: 'gltf', modelPath: 'main' } as const;
+  const target = { target: 'glb', modelPath: 'main' } as const;
   const validated = validateExportTarget(adaptProjectForExport(document, target), {
     profileId: 'gltf.2',
     errorMessage: 'glTF fixture failed validation.',
@@ -192,16 +192,6 @@ for (const id of ['root', 'hand']) {
 }
 const canonicalFaces = gltfWorldFaces(lod0Json, lod0.binary, texture, SCALE);
 assert.equal(canonicalFaces.length, 12);
-for (const target of ['bedrock', 'geckolib5'] as const) {
-  const files = compileProjectBundle(project, { ...bedrock, target }).files;
-  const geo = files.find((file) => file.path.endsWith('.geo.json'));
-  assert.ok(geo && 'text' in geo && typeof geo.text === 'string');
-  assert.deepEqual(
-    minecraftWorldFaces(JSON.parse(geo.text)['minecraft:geometry'][0].bones).map(roundFaceDecimals),
-    canonicalFaces.map(roundFaceDecimals),
-    `${target} geometry must keep every world corner, outward normal and texel orientation`,
-  );
-}
 const restored = canonicalProjectFromExportAdapter(adapted);
 const frames = (document: ProjectDocument) =>
   Object.values(document.scene.nodes).map((n) => [
@@ -229,10 +219,30 @@ assert.throws(
     }),
   /mirroredCubeUv/,
 );
-const bundle = compileProjectBundle(project, bedrock);
-assert.ok(
-  bundle.adaptations.converted.some((entry) => entry.code === 'scene.mirror_baked_for_actor'),
-);
+const pendingBundleChecks = (async () => {
+  const resolveBlob = async () => null;
+  for (const target of ['bedrock', 'geckolib5'] as const) {
+    const files = (
+      await compileProjectBundleResolved(project, { ...bedrock, target }, { resolveBlob })
+    ).files;
+    const geo = files.find((file) => file.path.endsWith('.geo.json'));
+    assert.ok(geo && 'text' in geo && typeof geo.text === 'string');
+    assert.deepEqual(
+      minecraftWorldFaces(JSON.parse(geo.text)['minecraft:geometry'][0].bones).map(
+        roundFaceDecimals,
+      ),
+      canonicalFaces.map(roundFaceDecimals),
+      `${target} geometry must keep every world corner, outward normal and texel orientation`,
+    );
+  }
+  const bundle = await compileProjectBundleResolved(project, bedrock, { resolveBlob });
+  assert.ok(
+    bundle.adaptations.converted.some((entry) => entry.code === 'scene.mirror_baked_for_actor'),
+  );
+})();
+const mirrorBucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(mirrorBucket)) mirrorBucket.push(pendingBundleChecks);
 
 // Animation channels below a baked mirror are conjugated with the geometry.
 const withClip: ProjectDocument = {

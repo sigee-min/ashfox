@@ -119,7 +119,7 @@ const success = (value: ReturnType<typeof run>) => {
 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const interrupt = async (change: (child: import('node:child_process').ChildProcess) => void) => {
-  const child = spawn(process.execPath, [cli, 'build', config, '--json']);
+  const child = spawn(process.execPath, [cli, 'build', config, '--no-cache', '--json']);
   let output = '',
     errors = '';
   child.stdout.on('data', (data) => {

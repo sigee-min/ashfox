@@ -8,7 +8,7 @@
 
 {{source-code:0}}
 
-대상 포맷과 어댑터는 `.ashfox` 안의 `outputs { ... }` 블록에서 선언하며(기본값: 모델 portable `.glb`, 스프라이트 `.png`, 사운드 `.wav`, 구조물 `.nbt` + `.glb`), 결과는 `dist/<asset-id>/exports/`와 불변 번들 `dist/<asset-id>/build/`에 생성됩니다. `preview` 블록에 선언한 카메라 이미지와 GIF는 [렌더링과 확인](observe.md)을 사용하세요. 단일 진입점 빌드에는 워크스페이스가 필요 없습니다.
+대상 포맷과 어댑터는 `.ashfox` 안의 `outputs { ... }` 블록에서 선언하며(기본값: 모델 압축 `.glb`, 스프라이트 `.png`, 사운드 `.wav`, 구조물 `.nbt` + `.glb`), 결과는 `dist/<asset-id>/exports/`와 불변 번들 `dist/<asset-id>/build/`에 생성됩니다. `preview` 블록에 선언한 카메라 이미지와 GIF는 [렌더링과 확인](observe.md)을 사용하세요. 단일 진입점 빌드에는 워크스페이스가 필요 없습니다.
 
 ## 프로젝트 출력 파일 선택하기
 

@@ -232,7 +232,6 @@ const run = async (): Promise<void> => {
           ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, t)), contentType: 'image/png' }
           : null;
       },
-      encoding: 'portable',
     },
   );
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));

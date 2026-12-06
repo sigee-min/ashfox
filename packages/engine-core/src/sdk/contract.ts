@@ -1,3 +1,4 @@
+import type { HookSchemaDecl } from '../hooks/contract';
 import type { ModelDamageStateMeta } from '../model/hitzone';
 
 export const SDK_TARGETS = ['three', 'unity', 'godot'] as const;
@@ -86,8 +87,10 @@ export interface SdkManifestInput {
 
 export interface SdkGenerationOptions {
   readonly namespace?: string;
+  readonly hookNamespace?: string;
   readonly classPrefix?: string;
   readonly manifest?: SdkManifestInput;
+  readonly hookSchemas?: readonly HookSchemaDecl[];
 }
 
 export interface SdkTargetStrategy {

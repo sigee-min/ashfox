@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 
 import {
   ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   ASHFOX_WORKSPACE_FORMAT,
+  ASHFOX_WORKSPACE_VERSION,
   computeWorkspaceHash,
   readWorkspaceLock,
   readWorkspaceManifest,
@@ -22,8 +24,19 @@ assert.equal(Object.isFrozen(opened.value.files), true);
 assert.equal(computeWorkspaceHash(opened.value), computeWorkspaceHash(workspace));
 
 for (const unknownKey of [
-  { format: ASHFOX_WORKSPACE_FORMAT, version: 1, packages: [], extra: true },
-  { format: ASHFOX_LOCK_FORMAT, version: 1, compilerFingerprint: 'x', packages: [], extra: true },
+  {
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
+    packages: [],
+    extra: true,
+  },
+  {
+    format: ASHFOX_LOCK_FORMAT,
+    version: ASHFOX_LOCK_VERSION,
+    compilerFingerprint: 'x',
+    packages: [],
+    extra: true,
+  },
 ]) {
   const result =
     'compilerFingerprint' in unknownKey

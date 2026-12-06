@@ -132,6 +132,6 @@ export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | unde
       },
     ],
   };
-  const compressed = compressGltfWithMeshoptSync({ document: doc, binary: bin, textureFiles: [] });
+  const compressed = compressGltfWithMeshoptSync({ document: doc, binary: bin });
   return buildGlb(compressed.document, compressed.binary);
 };

@@ -121,8 +121,8 @@ const resolveBatchMaps = (
 ): StructureBatchMaps => {
   const hit = texCache.get(batch.textureId);
   if (hit) return hit;
-  const mr = asset.pbr?.metallicRoughnessPngBase64;
-  const normal = asset.pbr?.normalPngBase64;
+  const mr = asset.pbr?.metallicRoughness ?? asset.pbr?.metallicRoughnessPngBase64;
+  const normal = asset.pbr?.normal ?? asset.pbr?.normalPngBase64;
   const maps: StructureBatchMaps = {
     map: createStructureTextureMap(asset),
     orm: mr ? createStructurePbrMap(asset, mr, 'metallic-roughness map') : null,

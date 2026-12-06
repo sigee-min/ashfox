@@ -38,6 +38,14 @@ const { parseDesignExpr } = require('./designParse');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
 const { DOCS_TOPICS, DOCS_TOPIC_IDS, findDocsTopic } = require('./docsTopics');
 const { SKILL_INSTALL_TARGETS } = require('./skillTargets');
+const {
+  DETERMINISTIC_ZIP_MTIME,
+  decodeBase64Bytes,
+  deterministicZipEntries: buildDeterministicZipEntries,
+  encodeBase64Bytes,
+  encodeTransportJson,
+  reviveTransportBytes,
+} = require('./binary');
 
 /** Current-only serialized schema authorities. Historical internal registries,
  * generic version lookup, and unused routing versions are deliberately absent. */
@@ -277,7 +285,11 @@ const suggestClosest = (input, candidates, maxDistance = 2) => {
   return best;
 };
 
+const deterministicZipEntries = (entries, options) =>
+  buildDeterministicZipEntries(entries, compareText, options);
+
 module.exports = {
+  DETERMINISTIC_ZIP_MTIME,
   ASHFOX_LANGUAGE_KEYWORDS,
   ASHFOX_TOP_KINDS,
   ASHFOX_UNIT_SUFFIXES,
@@ -296,9 +308,13 @@ module.exports = {
   compareText,
   createLineTable,
   damerauLevenshtein,
+  decodeBase64Bytes,
   decodeUtf8,
   DEFAULT_AUDIT_THRESHOLD,
   designValueToAst,
+  deterministicZipEntries,
+  encodeBase64Bytes,
+  encodeTransportJson,
   encodeUtf8,
   escapeHtml,
   evalDesignBuiltinCall,
@@ -327,6 +343,7 @@ module.exports = {
   readAshfoxUnitSuffix,
   resolveCrossModuleDesigns,
   resolveDesignFields,
+  reviveTransportBytes,
   round2,
   round4,
   SKILL_INSTALL_TARGETS,

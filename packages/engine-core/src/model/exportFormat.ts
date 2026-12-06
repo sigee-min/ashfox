@@ -1,13 +1,12 @@
 import type { Vec3 } from './identity';
 
-export type ExportPreset = 'geckolib5' | 'java_block' | 'bedrock' | 'glb' | 'gltf';
+export type ExportPreset = 'geckolib5' | 'java_block' | 'bedrock' | 'glb';
 
 export const EXPORT_PRESETS: readonly ExportPreset[] = Object.freeze([
   'geckolib5',
   'java_block',
   'bedrock',
   'glb',
-  'gltf',
 ]);
 
 const MINECRAFT_NAMESPACE = /^[a-z0-9_.-]+$/;
@@ -24,16 +23,14 @@ export const isExportNamespaceValid = (target: ExportPreset, value: string): boo
   !isMinecraftExportPreset(target) || MINECRAFT_NAMESPACE.test(value);
 
 export const isExportModelPathValid = (target: ExportPreset, value: string): boolean => {
-  const pattern = target === 'gltf' || target === 'glb' ? GLTF_MODEL_PATH : MINECRAFT_MODEL_PATH;
+  const pattern = target === 'glb' ? GLTF_MODEL_PATH : MINECRAFT_MODEL_PATH;
   return (
     pattern.test(value) &&
     !value.startsWith('/') &&
     !value.endsWith('/') &&
     !value.includes('..') &&
     !(target === 'java_block' && JAVA_BLOCK_RESERVED_PREFIX.test(value)) &&
-    (target === 'gltf' || target === 'glb'
-      ? !/\.(?:gltf|glb|bin)$/i.test(value)
-      : !value.endsWith('.json'))
+    (target === 'glb' ? !/\.(?:gltf|glb|bin)$/i.test(value) : !value.endsWith('.json'))
   );
 };
 
@@ -90,8 +87,8 @@ export type MinecraftJavaGeckoLib5ExportProfile = Readonly<{
 export type Gltf2ExportProfile = Readonly<{
   id: 'gltf.2';
   version: '2.0';
-  container: 'gltf' | 'glb';
-  imageStorage: 'external' | 'embedded';
+  container: 'glb';
+  imageStorage: 'embedded';
   modelPath: string;
   copyright?: string;
 }>;

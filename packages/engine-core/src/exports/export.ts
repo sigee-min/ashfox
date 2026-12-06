@@ -12,7 +12,6 @@ export {
 } from '../export/compatibility';
 export { exportProductionProjectResolved } from '../export/pipeline/production';
 export {
-  compileProjectBundle,
   compileProjectBundleResolved,
   verifyExportBundleForProject,
 } from '../export/pipeline/compile';

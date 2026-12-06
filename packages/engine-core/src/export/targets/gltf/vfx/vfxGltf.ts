@@ -398,8 +398,6 @@ export const emitVfxGlb = (compiled: CompiledVfx): Uint8Array => {
     ...(state.skins.length > 0 ? { skins: state.skins } : {}),
     ...(state.animations.length > 0 ? { animations: state.animations } : {}),
   };
-  const compressed = compressGltfWithMeshoptSync(
-    quantizeGltfDocument({ document: gltf, binary, textureFiles: [] }),
-  );
+  const compressed = compressGltfWithMeshoptSync(quantizeGltfDocument({ document: gltf, binary }));
   return buildGlb(compressed.document, compressed.binary);
 };

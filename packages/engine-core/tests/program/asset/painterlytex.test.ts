@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import { compileDirectoryWorkspace, rasterizeCanonicalTexture } from '../../../src';
-import { decodePngBase64Rgba } from '../../../src/audit/raster/pngDecode';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -187,7 +186,7 @@ if (withAo.ok && withoutAo.ok) {
         lumAt(rgbaAo, texAo.width, eastUv[0] + 2, eastUv[1] + 3),
         lumAt(rgbaNoAo, texNoAo.width, eastUv[0] + 2, eastUv[1] + 3),
       );
-      const orm = decodePngBase64Rgba(texAo.pbr?.metallicRoughnessPngBase64 ?? '');
+      const orm = texAo.pbr?.metallicRoughness;
       assert.ok(orm, 'AO forces an ORM map on lit textures');
       assert.ok(orm.rgba[((eastUv[1] + 3) * orm.width + eastUv[0] + 2) * 4]! < 255);
     }

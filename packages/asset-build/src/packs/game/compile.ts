@@ -1,12 +1,6 @@
 import { isStreamedVariant, readGameAssetManifest } from './read';
-import {
-  readGlbRequiredExtensions,
-  type CrowdBatMetadata,
-  type GameAssetPack,
-  type ModelColliderSet,
-  type ModelDamageStateMeta,
-} from '@ashfox/engine-core';
-import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import { readGlbRequiredExtensions, type GameAssetPack } from '@ashfox/engine-core';
+import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
   type Artifact,
@@ -21,11 +15,18 @@ import type {
 } from './contract';
 import { digest, json } from '../../shared/digest';
 import { archivePack } from '../archive';
+import { createPackBuilder, type PackBuilder } from '../builder';
+import {
+  projectSoundVariantBase,
+  readCatalogCrowdMeta,
+  readCatalogHooksMeta,
+  type SoundVariantMeta,
+} from '../runtimeProjector';
 import { defaultGlbStageTransform } from './glbStage';
 import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
-import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
-import { compileVfxGameAsset, compileWorldGameAsset, readArtifactBytes } from './runtimeKinds';
+import { type IndexedCatalogAssetFiles } from '../sourceIndex';
+import { compileVfxGameAsset, compileWorldGameAsset } from './runtimeKinds';
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'structure' }>, 'files'>
@@ -34,28 +35,8 @@ type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'vfx' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'world' }>, 'files'>;
 
-interface GamePackContext {
-  readonly assetMap: ReadonlyMap<string, CatalogAsset>;
-  readonly artifactMap: ReadonlyMap<string, Uint8Array>;
-  readonly sourceFiles: ReadonlyMap<string, IndexedCatalogAssetFiles>;
-}
-
-const createGamePackContext = (
-  assets: readonly CatalogAsset[],
-  artifacts: readonly Artifact[],
-): GamePackContext => ({
-  assetMap: new Map(assets.map((asset) => [asset.id, asset])),
-  artifactMap: new Map(artifacts.map((artifact) => [artifact.path, artifact.bytes])),
-  sourceFiles: new Map(assets.map((asset) => [asset.id, indexCatalogAssetFiles(asset)])),
-});
-
-type SoundVariantMeta = Extract<
-  CatalogAsset['metadata'],
-  { readonly variants: readonly unknown[] }
->['variants'][number];
-
 interface SoundEncodeContext {
-  readonly artifactMap: ReadonlyMap<string, Uint8Array>;
+  readonly readBytes: (path: string) => Uint8Array;
   readonly encoded: Map<string, Promise<Uint8Array>>;
   readonly add: (name: string, bytes: Uint8Array) => string;
   readonly encoder?: PackEncoder;
@@ -91,7 +72,7 @@ const prepareSoundVariant = async (
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ) => {
-  const stream = isStreamedVariant(variant.playback.kind, variant.frames, variant.sample_rate);
+  const stream = isStreamedVariant(variant.playback.kind, variant.frames, variant.sampleRate);
   const transcode = stream && packAudio === 'wav' && context.encoder !== undefined;
   const codec = transcode ? 'ogg' : packAudio;
   const loopMeta =
@@ -102,7 +83,7 @@ const prepareSoundVariant = async (
         }
       : undefined;
   const data = await encodeVariantBytes(
-    readArtifactBytes(context.artifactMap, filePath),
+    context.readBytes(filePath),
     codec,
     filePath,
     loopMeta,
@@ -128,58 +109,12 @@ const compileSoundGameAsset = async (
     }),
   );
   const variants = prepared.map(({ variant, codec, stream, transcode, data }) => ({
-    id: variant.id,
-    file: context.add(`${variant.id}.${codec}`, data),
-    durationSeconds: variant.frames / variant.sample_rate,
-    sampleRate: variant.sample_rate,
-    channels: variant.channels,
+    ...projectSoundVariantBase(variant, context.add(`${variant.id}.${codec}`, data)),
     frames: variant.frames,
-    playback: variant.playback,
     stream,
     ...(transcode ? { codec: 'ogg' as const } : {}),
   }));
   return { id: bindingId, kind: 'sound', codec: packAudio, variants };
-};
-
-const readModelHooksMeta = (
-  sourceFiles: IndexedCatalogAssetFiles,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
-): { readonly colliders?: ModelColliderSet; readonly damageState?: ModelDamageStateMeta } => {
-  if (!sourceFiles.hooksPath) return {};
-  const bytes = artifactMap.get(sourceFiles.hooksPath);
-  if (!bytes) return {};
-  const hooks = JSON.parse(decodeUtf8(bytes)) as {
-    colliders?: ModelColliderSet;
-    damageState?: ModelDamageStateMeta;
-  };
-  return {
-    ...(hooks.colliders ? { colliders: hooks.colliders } : {}),
-    ...(hooks.damageState ? { damageState: hooks.damageState } : {}),
-  };
-};
-
-const readModelCrowdMeta = (
-  sourceId: string,
-  sourceFiles: IndexedCatalogAssetFiles,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
-  add: (name: string, bytes: Uint8Array) => string,
-): Extract<RuntimeAsset, { kind: 'model' }>['crowd'] | undefined => {
-  if (!sourceFiles.batBinPath || !sourceFiles.batJsonPath) return undefined;
-  const binBytes = readArtifactBytes(artifactMap, sourceFiles.batBinPath);
-  const jsonBytes = readArtifactBytes(artifactMap, sourceFiles.batJsonPath);
-  const meta = JSON.parse(decodeUtf8(jsonBytes)) as CrowdBatMetadata;
-  return {
-    texture: add(`${sourceId}.bat.bin`, binBytes),
-    meta: add(`${sourceId}.bat.json`, jsonBytes),
-    boneCount: meta.boneCount,
-    texelsPerBone: meta.texelsPerBone,
-    width: meta.width,
-    height: meta.height,
-    fps: meta.fps,
-    format: meta.format,
-    ...(meta.normalScale ? { normalScale: meta.normalScale } : {}),
-    clips: meta.clips,
-  };
 };
 
 const compileModelGameAsset = (
@@ -188,14 +123,23 @@ const compileModelGameAsset = (
   sourceFiles: IndexedCatalogAssetFiles,
   clips: Extract<CatalogAsset['metadata'], { readonly clips: readonly unknown[] }>['clips'],
   unitsPerMeter: number,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
+  builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
 ): RuntimeAssetDetail => {
   const filePath = sourceFiles.glbPath;
   if (!filePath) throw new BuildFailure('pack.source', source.id + ': expected embedded GLB');
-  const data = readArtifactBytes(artifactMap, filePath);
-  const { colliders, damageState } = readModelHooksMeta(sourceFiles, artifactMap);
-  const crowd = readModelCrowdMeta(source.id, sourceFiles, artifactMap, add);
+  const data = builder.bytes(filePath);
+  const { colliders, damageState } = readCatalogHooksMeta(
+    sourceFiles.hooksPath,
+    builder.maybeBytes,
+  );
+  const crowd = readCatalogCrowdMeta(
+    source.id,
+    sourceFiles,
+    builder.maybeBytes,
+    (catalogPath, targetName) =>
+      catalogPath ? add(targetName, builder.bytes(catalogPath)) : undefined,
+  );
   return {
     id: bindingId,
     kind: 'model',
@@ -215,15 +159,15 @@ const compileStructureGameAsset = (
   source: CatalogAsset,
   sourceFiles: IndexedCatalogAssetFiles,
   meta: Extract<CatalogAsset['metadata'], { readonly blockCount: number }>,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
+  builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
 ): RuntimeAssetDetail => {
   const glbPath = sourceFiles.glbPath;
   if (!glbPath) throw new BuildFailure('pack.source', source.id + ': expected embedded GLB');
   const metaPath = sourceFiles.structureMetaPath;
   if (!metaPath) throw new BuildFailure('pack.source', source.id + ': expected structure metadata');
-  const glbBytes = readArtifactBytes(artifactMap, glbPath);
-  const metaBytes = readArtifactBytes(artifactMap, metaPath);
+  const glbBytes = builder.bytes(glbPath);
+  const metaBytes = builder.bytes(metaPath);
   return {
     id: bindingId,
     kind: 'structure',
@@ -245,18 +189,18 @@ const compileSpriteGameAsset = (
   sourceFiles: IndexedCatalogAssetFiles,
   meta: Extract<CatalogAsset['metadata'], { readonly width: number }>,
   pack: GameAssetPack,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
+  builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
 ): RuntimeAssetDetail => {
   const filePath = sourceFiles.pngPath;
   if (!filePath) throw new BuildFailure('pack.source', source.id);
   const nineSlice = sourceFiles.spriteMetaPath
-    ? parseSpriteNineSlice(readArtifactBytes(artifactMap, sourceFiles.spriteMetaPath))
+    ? parseSpriteNineSlice(builder.bytes(sourceFiles.spriteMetaPath))
     : undefined;
   return {
     id: bindingId,
     kind: 'sprite',
-    image: add(`${source.id}.png`, readArtifactBytes(artifactMap, filePath)),
+    image: add(`${source.id}.png`, builder.bytes(filePath)),
     width: meta.width,
     height: meta.height,
     pixelsPerUnit: pack.pixelsPerUnit,
@@ -270,7 +214,7 @@ const compileBindingDetail = (
   source: CatalogAsset,
   sourceFiles: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
-  artifactMap: ReadonlyMap<string, Uint8Array>,
+  builder: PackBuilder,
   encoded: Map<string, Promise<Uint8Array>>,
   add: (name: string, bytes: Uint8Array) => string,
   encoder?: PackEncoder,
@@ -282,7 +226,7 @@ const compileBindingDetail = (
       sourceFiles,
       source.metadata.variants,
       pack.audio,
-      { artifactMap, encoded, add, encoder },
+      { readBytes: builder.bytes, encoded, add, encoder },
     );
   }
   if (source.kind === 'sprite' && 'width' in source.metadata) {
@@ -292,7 +236,7 @@ const compileBindingDetail = (
       sourceFiles,
       source.metadata,
       pack,
-      artifactMap,
+      builder,
       add,
     );
   }
@@ -303,24 +247,17 @@ const compileBindingDetail = (
       sourceFiles,
       source.metadata.clips,
       pack.unitsPerMeter,
-      artifactMap,
+      builder,
       add,
     );
   }
   if (source.kind === 'structure' && 'blockCount' in source.metadata) {
-    return compileStructureGameAsset(
-      bindingId,
-      source,
-      sourceFiles,
-      source.metadata,
-      artifactMap,
-      add,
-    );
+    return compileStructureGameAsset(bindingId, source, sourceFiles, source.metadata, builder, add);
   }
   if (source.kind === 'vfx')
-    return compileVfxGameAsset(bindingId, source, sourceFiles, artifactMap, add);
+    return compileVfxGameAsset(bindingId, source, sourceFiles, builder.bytes, add);
   if (source.kind === 'world')
-    return compileWorldGameAsset(bindingId, source, sourceFiles, artifactMap, add);
+    return compileWorldGameAsset(bindingId, source, sourceFiles, builder.bytes, add);
   throw new BuildFailure('pack.source', source.id + ': unsupported metadata');
 };
 
@@ -415,13 +352,13 @@ const finalizeGamePack = (
 const compileOneBinding = async (
   binding: GameAssetPack['assets'][number],
   pack: GameAssetPack,
-  context: GamePackContext,
+  builder: PackBuilder,
   encoded: Map<string, Promise<Uint8Array>>,
   encoder?: PackEncoder,
 ) => {
-  const source = context.assetMap.get(binding.source);
-  const sourceFiles = context.sourceFiles.get(binding.source);
-  if (!source || !sourceFiles || source.kind === 'pack') {
+  const source = builder.asset(binding.source);
+  const sourceFiles = builder.sourceFiles(binding.source);
+  if (source.kind === 'pack') {
     throw new BuildFailure('pack.source', binding.source);
   }
   const localFiles: Artifact[] = [];
@@ -437,7 +374,7 @@ const compileOneBinding = async (
     source,
     sourceFiles,
     pack,
-    context.artifactMap,
+    builder,
     encoded,
     add,
     encoder,
@@ -457,10 +394,10 @@ export const compileGamePack = async (
     encoded = new Map<string, Promise<Uint8Array>>(),
     propGlbPaths = new Set<string>(),
     spriteInputs: SpriteAtlasInput[] = [],
-    context = createGamePackContext(assets, artifacts);
+    builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
   const compiledBindings = await Promise.all(
-    sortedBindings.map((binding) => compileOneBinding(binding, pack, context, encoded, encoder)),
+    sortedBindings.map((binding) => compileOneBinding(binding, pack, builder, encoded, encoder)),
   );
   for (const { binding, sourceFiles, localFiles, paths, detail } of compiledBindings) {
     files.push(...localFiles);
@@ -468,9 +405,9 @@ export const compileGamePack = async (
     if (detail.kind === 'sprite' && sourceFiles.pngPath) {
       spriteInputs.push({
         id: binding.id,
-        png: readArtifactBytes(context.artifactMap, sourceFiles.pngPath),
+        png: builder.bytes(sourceFiles.pngPath),
         ...(sourceFiles.spriteMetaPath
-          ? { spriteMetaBytes: readArtifactBytes(context.artifactMap, sourceFiles.spriteMetaPath) }
+          ? { spriteMetaBytes: builder.bytes(sourceFiles.spriteMetaPath) }
           : {}),
       });
     }

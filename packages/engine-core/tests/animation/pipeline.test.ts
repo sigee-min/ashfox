@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
-  compileProjectBundle,
+  compileProjectBundleResolved,
   openAssetProject,
+  parseGlbContainer,
   readExportAdapterInput,
 } from '../../src';
 import {
@@ -15,30 +16,57 @@ import { bakeClip } from '../../src/animation/bake';
 import type { Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { buildModelLod1Document } from '../../src/export/targets/gltf/lod/modelLod';
+import { canonicalTextureBytes } from '../../src/export/texture';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 
-const workspaceConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 2,
-  name: 'anim_pipe',
-  packages: [
-    {
-      name: 'anim_pipe',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'creature', path: 'creature.ashfox' }],
-        modules: [],
+const makePipeWs = (name: string, entryName: string, entryPath: string): string =>
+  JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name,
+    packages: [
+      {
+        name,
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: entryName, path: entryPath }],
+          modules: [],
+        },
       },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+
+const exportGlb = async <T>(
+  openedProject: Extract<ReturnType<typeof openAssetProject>, { ok: true }>['project'],
+  modelPath: string,
+) => {
+  const textures = new Map(
+    Object.values(openedProject.document.textures).map((t) => [
+      t.source.key,
+      {
+        bytes: canonicalTextureBytes(openedProject.document, t),
+        contentType: t.source.contentType,
+      },
+    ]),
+  );
+  const bundle = await compileProjectBundleResolved(
+    openedProject,
+    readExportAdapterInput({ target: 'glb', modelPath }),
+    { resolveBlob: async (blob) => textures.get(blob.key) ?? null },
+  );
+  const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
+  assert.ok(glbFile?.kind === 'binary');
+  return parseGlbContainer<T>(glbFile.data)!;
+};
+
+const workspaceConfig = makePipeWs('anim_pipe', 'creature', 'creature.ashfox');
 
 const SOURCE = `ashfox 1
 model creature {
@@ -104,14 +132,10 @@ model creature {
     bind bone pelvis to rig_port.pelvis;
     bind bone torso to rig_port.torso;
     bind bone head to rig_port.head;
-    bind bone thigh_l to rig_port.thigh_l;
-    bind bone shin_l to rig_port.shin_l;
-    bind bone thigh_r to rig_port.thigh_r;
-    bind bone shin_r to rig_port.shin_r;
-    bind bone foot_l to rig_port.foot_l;
-    bind bone foot_r to rig_port.foot_r;
-    bind bone tail_1 to rig_port.tail_1;
-    bind bone tail_2 to rig_port.tail_2;
+    bind bone thigh_l to rig_port.thigh_l; bind bone shin_l to rig_port.shin_l;
+    bind bone thigh_r to rig_port.thigh_r; bind bone shin_r to rig_port.shin_r;
+    bind bone foot_l to rig_port.foot_l; bind bone foot_r to rig_port.foot_r;
+    bind bone tail_1 to rig_port.tail_1; bind bone tail_2 to rig_port.tail_2;
     geometry {
       bone root {
         bone pelvis {
@@ -119,42 +143,22 @@ model creature {
           bone torso { cube chest { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
           bone head { cube skull { origin = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
           bone thigh_l { cube ul { origin = (-3u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_l {
-            cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; }
-            bone foot_l { cube fl { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          }
+          bone shin_l { cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_l { cube fl { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
           bone thigh_r { cube ur { origin = (1u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_r {
-            cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; }
-            bone foot_r { cube fr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          }
+          bone shin_r { cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_r { cube fr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
           bone tail_1 { cube t1 { origin = (-1u, 7u, 2u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
           bone tail_2 { cube t2 { origin = (-1u, 7u, 6u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
         }
       }
     }
   }
-
   motion attack for Rig {
-    duration = 0.8s;
-    fps = 30;
-    loop = once;
-    rest_relative = true;
-
+    duration = 0.8s; fps = 30; loop = once; rest_relative = true;
     pose windup { torso.rotation = (-18deg, -20deg, 0deg); head.rotation = (6deg, 14deg, 0deg); }
     pose strike { torso.rotation = (28deg, 24deg, 0deg); head.rotation = (-10deg, -18deg, 0deg); }
-
-    at 0.0s pose windup smooth;
-    at 0.3s pose windup anticipate(0.35);
-    at 0.45s pose strike snap;
-    at 0.8s pose windup ease_out;
-
-    track pelvis.position {
-      key 0.0s = (0u, 0u, 0u) smooth;
-      key 0.35s = (0u, -0.8u, -0.5u) ease_in_out;
-      key 0.55s = (0u, 0.4u, -1.2u) overshoot(0.2);
-      key 0.8s = (0u, 0u, 0u) ease_out;
-    }
+    at 0.0s pose windup smooth; at 0.3s pose windup anticipate(0.35);
+    at 0.45s pose strike snap; at 0.8s pose windup ease_out;
+    track pelvis.position { key 0.0s = (0u, 0u, 0u) smooth; key 0.35s = (0u, -0.8u, -0.5u) ease_in_out; key 0.55s = (0u, 0.4u, -1.2u) overshoot(0.2); key 0.8s = (0u, 0u, 0u) ease_out; }
 
     wave torso.rotation.x = breath(0.8s, inhale = 0.42) * 3deg;
     ik left_leg { foot_lock = 0.0s..0.38s; }
@@ -200,15 +204,17 @@ if (compiled.ok) {
     });
     assert.equal(opened.ok, true);
     if (opened.ok) {
-      const adapter = readExportAdapterInput({ target: 'gltf', modelPath: 'creature' });
-      const bundle = compileProjectBundle(opened.project, adapter);
-      const gltfFile = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.gltf'));
-      assert.ok(gltfFile && gltfFile.kind === 'json');
-      const gltf = gltfFile.data as { animations?: { extras?: { ashfoxCues?: unknown[] } }[] };
-      assert.ok(
-        (gltf.animations?.[0]?.extras?.ashfoxCues?.length ?? 0) >= 2,
-        'expected ashfoxCues in glTF',
-      );
+      const pendingCueCheck = exportGlb<{
+        animations?: { extras?: { ashfoxCues?: unknown[] } }[];
+      }>(opened.project, 'creature').then(({ gltf }) => {
+        assert.ok(
+          (gltf.animations?.[0]?.extras?.ashfoxCues?.length ?? 0) >= 2,
+          'expected ashfoxCues in glTF',
+        );
+      });
+      const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+        .__ashfoxEngineTestPromises;
+      if (Array.isArray(bucket)) bucket.push(pendingCueCheck);
     }
   }
 }
@@ -216,28 +222,7 @@ if (compiled.ok) {
 console.log('animation end-to-end pipeline ok');
 
 // Multi-turn glTF sample retention never exceeds 61 deg per chord & preserves 90/180/270 deg poses
-const spinWs = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 2,
-  name: 'spin_pipe',
-  packages: [
-    {
-      name: 'spin_pipe',
-      root: 'assets/models',
-      manifest: {
-        format: 'ashfox-package',
-        version: 1,
-        dependencies: [],
-        entries: [{ name: 'spinner', path: 'spinner.ashfox' }],
-        modules: [],
-      },
-    },
-  ],
-  include: ['assets/**/*.ashfox'],
-  ignore: [],
-  build: { directory: 'dist/build' },
-  exports: [],
-});
+const spinWs = makePipeWs('spin_pipe', 'spinner', 'spinner.ashfox');
 
 const SPIN_SOURCE = `ashfox 1
 model spinner {
@@ -336,14 +321,7 @@ if (spinCompiled.ok && spinCompiled.products[0]?.kind === 'model') {
     const flattenedDecor = ['decor_a', 'decor_b', 'decor_c'].filter((id) => !lod1.scene.nodes[id]);
     assert.ok(flattenedDecor.length >= 1, 'LOD1 must still flatten un-animated leaf bones');
 
-    const bundle = compileProjectBundle(
-      opened.project,
-      readExportAdapterInput({ target: 'gltf', modelPath: 'spinner' }),
-    );
-    const gltfFile = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.gltf'));
-    const binFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.bin'));
-    assert.ok(gltfFile?.kind === 'json' && binFile?.kind === 'binary');
-    const gltf = gltfFile.data as {
+    const pendingSpinCheck = exportGlb<{
       nodes: { name?: string }[];
       accessors: {
         bufferView: number;
@@ -357,34 +335,43 @@ if (spinCompiled.ok && spinCompiled.products[0]?.kind === 'model') {
         samplers: { input: number; output: number }[];
         channels: { sampler: number; target: { node: number; path: string } }[];
       }[];
-    };
-    const readQuats = (accessorIdx: number): Quat[] => {
-      const acc = gltf.accessors[accessorIdx]!;
-      const bv = gltf.bufferViews[acc.bufferView]!;
-      const off = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-      const view = new DataView(binFile.data.buffer, binFile.data.byteOffset + off, acc.count * 8);
-      return Array.from({ length: acc.count }, (_, i) => [
-        view.getInt16(i * 8, true) / 32767,
-        view.getInt16(i * 8 + 2, true) / 32767,
-        view.getInt16(i * 8 + 4, true) / 32767,
-        view.getInt16(i * 8 + 6, true) / 32767,
-      ]);
-    };
-    const anim = gltf.animations[0]!;
-    for (const nodeName of ['rotor', 'turbine', 'wheel']) {
-      const nodeIdx = gltf.nodes.findIndex((n) => n.name === nodeName);
-      const ch = anim.channels.find(
-        (c) => c.target.node === nodeIdx && c.target.path === 'rotation',
-      )!;
-      const quats = readQuats(anim.samplers[ch.sampler]!.output);
-      assert.ok(quats.length >= 7, `expected subdivided rotation keys for ${nodeName}`);
-      for (let i = 0; i < quats.length - 1; i += 1) {
-        assert.ok(
-          quatAngleDeg(quats[i]!, quats[i + 1]!) <= 61,
-          `${nodeName} chord exceeded 61 deg`,
+    }>(opened.project, 'spinner').then((parsed) => {
+      const gltf = parsed.gltf;
+      const readQuats = (accessorIdx: number): Quat[] => {
+        const acc = gltf.accessors[accessorIdx]!;
+        const bv = gltf.bufferViews[acc.bufferView]!;
+        const off = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+        const view = new DataView(
+          parsed.binChunk.buffer,
+          parsed.binChunk.byteOffset + off,
+          acc.count * 8,
         );
+        return Array.from({ length: acc.count }, (_, i) => [
+          view.getInt16(i * 8, true) / 32767,
+          view.getInt16(i * 8 + 2, true) / 32767,
+          view.getInt16(i * 8 + 4, true) / 32767,
+          view.getInt16(i * 8 + 6, true) / 32767,
+        ]);
+      };
+      const anim = gltf.animations[0]!;
+      for (const nodeName of ['rotor', 'turbine', 'wheel']) {
+        const nodeIdx = gltf.nodes.findIndex((n) => n.name === nodeName);
+        const ch = anim.channels.find(
+          (c) => c.target.node === nodeIdx && c.target.path === 'rotation',
+        )!;
+        const quats = readQuats(anim.samplers[ch.sampler]!.output);
+        assert.ok(quats.length >= 7, `expected subdivided rotation keys for ${nodeName}`);
+        for (let i = 0; i < quats.length - 1; i += 1) {
+          assert.ok(
+            quatAngleDeg(quats[i]!, quats[i + 1]!) <= 61,
+            `${nodeName} chord exceeded 61 deg`,
+          );
+        }
       }
-    }
+    });
+    const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+      .__ashfoxEngineTestPromises;
+    if (Array.isArray(bucket)) bucket.push(pendingSpinCheck);
     const readChannelPoses = (name: string) => {
       const ch = Object.values(Object.values(doc.animations)[0]!.channels).find(
         (c) => c.targetNodeId === name && c.property === 'rotation',

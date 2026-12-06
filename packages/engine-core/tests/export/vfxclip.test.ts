@@ -4,7 +4,7 @@ import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/vfxState
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 
 // A looping clip wraps lives that run past its end back to t = 0 (`vfxClipSpans`). The GLB
 // must keep every sampler input >= 0 (glTF ACCESSOR_ANIMATION_INPUT_NEGATIVE) while showing
@@ -48,7 +48,7 @@ const near = (a: number, b: number, what: string): void =>
 }
 
 // 2. A wrapping loop exports non-negative sampler inputs and the evaluator's t = 0 pose.
-const base = Object.values(VFX_SHOWCASE_PRESETS).find((r) => r.emitters.length > 0)!;
+const base = Object.values(compileShowcaseVfxRecipesCached()).find((r) => r.emitters.length > 0)!;
 const emitter: VfxEmitterSpec = {
   ...base.emitters[0]!,
   startTime: 0.3,

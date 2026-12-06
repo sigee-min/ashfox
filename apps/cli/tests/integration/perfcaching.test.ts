@@ -7,10 +7,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
   checkNodeSnapshot,
-  checkSnapshot,
-  compileBundle,
   compileNodeBundle,
-  createVorbisEncoder,
   readSnapshot,
   type CompiledBundle,
 } from '@ashfox/asset-build';
@@ -78,7 +75,6 @@ const runCli = (args: readonly string[], env?: NodeJS.ProcessEnv) => {
 
 interface BenchRow {
   readonly workspace: string;
-  readonly baselineMs: number;
   readonly singleColdMs: number;
   readonly parallelColdMs: number;
   readonly warmMs: number;
@@ -93,12 +89,6 @@ const verifyWorkspaceDeterminismAndBench = async (
   const cfgPath = copyWorkspace(name, wsDir);
   const snap = readSnapshot(cfgPath);
 
-  // Baseline sequential bundle compilation (no node pool/cache)
-  const tBase = performance.now();
-  const baseChecked = checkSnapshot(snap);
-  const baseBundle = await compileBundle(snap, TOOLCHAIN, await createVorbisEncoder(), baseChecked);
-  const baselineMs = performance.now() - tBase;
-
   // Single-thread cold via compileNodeBundle (ASHFOX_JOBS=1, noCache)
   process.env.ASHFOX_JOBS = '1';
   const tSingle = performance.now();
@@ -106,7 +96,6 @@ const verifyWorkspaceDeterminismAndBench = async (
   const singleColdMs = performance.now() - tSingle;
   delete process.env.ASHFOX_JOBS;
   assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
-  assertBundlesIdentical(`${name} single vs baseline`, baseBundle, singleBundle);
 
   // Parallel cold (noCache)
   const tParallel = performance.now();
@@ -135,11 +124,11 @@ const verifyWorkspaceDeterminismAndBench = async (
   }
   assert.equal(warmCheck.sourceHash, singleBundle.receipt.sourceHash);
   assert.ok(
-    warmCheckMs < Math.max(150, baselineMs * 0.25),
+    warmCheckMs < Math.max(150, singleColdMs * 0.25),
     `${name} warm check ${warmCheckMs.toFixed(1)}ms exceeded budget`,
   );
 
-  return { workspace: name, baselineMs, singleColdMs, parallelColdMs, warmMs, warmCheckMs };
+  return { workspace: name, singleColdMs, parallelColdMs, warmMs, warmCheckMs };
 };
 
 const verifySingleFileEditIncremental = async (
@@ -358,9 +347,7 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
       .replaceAll('"shared_modules/', '"shared/'),
   );
   const snap = readSnapshot(cfgPath);
-  const seqBundle = await compileBundle(snap, TOOLCHAIN, undefined, checkSnapshot(snap));
   const nodeCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, { noCache: true });
-  assertBundlesIdentical('split shared module with implicit std probe', seqBundle, nodeCold);
 
   // Warm populate, then verify settings override, dependency edit, and deletion invalidation.
   const warmPop = await compileNodeBundle(snap, TOOLCHAIN);
@@ -440,11 +427,11 @@ const main = async (): Promise<void> => {
     await verifySpriteTargetCache(tempRoot, cachedShowcaseDir);
     await verifySplitSharedStdProbe(tempRoot);
     process.stdout.write(
-      'Benchmark (Before / Single Cold / Parallel Cold / Warm Build / Warm Check ms):\n' +
+      'Benchmark (Single Cold / Parallel Cold / Warm Build / Warm Check ms):\n' +
         rows
           .map(
             (r) =>
-              `  ${r.workspace.padEnd(16)} before=${r.baselineMs.toFixed(1)}ms single=${r.singleColdMs.toFixed(1)}ms parallel=${r.parallelColdMs.toFixed(1)}ms warmBuild=${r.warmMs.toFixed(1)}ms warmCheck=${r.warmCheckMs.toFixed(1)}ms`,
+              `  ${r.workspace.padEnd(16)} single=${r.singleColdMs.toFixed(1)}ms parallel=${r.parallelColdMs.toFixed(1)}ms warmBuild=${r.warmMs.toFixed(1)}ms warmCheck=${r.warmCheckMs.toFixed(1)}ms`,
           )
           .join('\n') +
         '\n',

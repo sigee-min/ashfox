@@ -184,9 +184,7 @@ const testShowcaseEnvelopesAndGlb = async (): Promise<void> => {
       true,
       `${name} must pass exterior_envelope_integrity`,
     );
-    const bundle = await exportStructureGltfResolved(st, name, testStructureSource(name), {
-      encoding: 'portable',
-    });
+    const bundle = await exportStructureGltfResolved(st, name, testStructureSource(name));
     const glb = bundle.files.find((f) => f.path === `${name}.glb`);
     assert.ok(glb?.kind === 'binary', `${name} missing .glb binary`);
     const report = await validator.validateBytes(glb.data);

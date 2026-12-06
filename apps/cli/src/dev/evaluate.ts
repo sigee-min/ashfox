@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   BuildFailure,
+  compileNodeBundle,
   readSnapshot,
   runJob,
   type CompiledBundle,
@@ -9,7 +10,6 @@ import {
 } from '@ashfox/asset-build';
 import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-core';
 import { formatDiagnosticLine } from '../diagnostics';
-import { runWorker } from '../worker';
 import { collectDistFiles } from './dist';
 import { createMemo, toViewerDiagnostics, type Outcome } from './memo';
 import { initialDevEntry, listDevEntries, narrowToDevEntry } from './select';
@@ -225,8 +225,8 @@ export const createDevEvaluator = (
       runJob<DevView>(executable, { devView: { input: resolvedInput, snapshot } }, signal),
     ),
     bundles: createMemo(1, signal, (snapshot) =>
-      runWorker(executable, snapshot, DEV_TOOLCHAIN, signal).then((bundle: CompiledBundle) =>
-        collectDistFiles(bundle),
+      compileNodeBundle(snapshot, DEV_TOOLCHAIN, signal, { offloadSingleTask: true }).then(
+        (bundle: CompiledBundle) => collectDistFiles(bundle),
       ),
     ),
   };

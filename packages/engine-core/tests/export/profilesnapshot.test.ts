@@ -7,7 +7,7 @@ import {
   validateAssetProjectExportTarget,
 } from '../../src/export/pipeline/validate';
 import * as geckoApi from '../../src/export/targets/geckolib5/exporter';
-import { buildGltf, exportGltf } from '../../src/export/targets/gltf/exporter';
+import { buildGltf, exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
 import {
   buildMinecraftJavaModel,
@@ -252,8 +252,11 @@ assert.throws(() => buildMinecraftJavaPackMetadata(java), /sealed validated/u);
 
 const profileAccessorAttack = (
   base: ExportAdaptedDocument,
-  exportTarget: (document: ExportAdaptedDocument, build: AssetProject['build']) => unknown,
-): void => {
+  exportTarget: (
+    document: ExportAdaptedDocument,
+    build: AssetProject['build'],
+  ) => Promise<unknown> | unknown,
+): Promise<void> => {
   let reads = 0;
   const forged = { ...base };
   Object.defineProperty(forged, 'formatProfile', {
@@ -269,23 +272,39 @@ const profileAccessorAttack = (
           };
     },
   });
-  assert.throws(
-    () => exportTarget(forged as ExportAdaptedDocument, project.build),
-    (error: unknown) =>
-      error instanceof ProjectExportError &&
-      error.findings.some((finding) => finding.path === 'formatProfile'),
-  );
-  assert.equal(reads, 0, 'A document profile accessor must reject without one attacker read.');
+  return Promise.resolve()
+    .then(() => exportTarget(forged as ExportAdaptedDocument, project.build))
+    .then(
+      () => {
+        assert.fail('A document profile accessor must reject.');
+      },
+      (error: unknown) => {
+        assert.ok(
+          error instanceof ProjectExportError &&
+            error.findings.some((finding) => finding.path === 'formatProfile'),
+        );
+        assert.equal(
+          reads,
+          0,
+          'A document profile accessor must reject without one attacker read.',
+        );
+      },
+    );
 };
-profileAccessorAttack(gecko, geckoApi.exportGeckoLib5);
-profileAccessorAttack(
-  adaptProjectForExport(project.document, {
-    target: 'glb',
-    modelPath: 'profile_accessor',
-  }),
-  exportGltf,
-);
-profileAccessorAttack(java, exportMinecraftJavaBlock);
+const profileAccessorPending = Promise.all([
+  profileAccessorAttack(gecko, geckoApi.exportGeckoLib5),
+  profileAccessorAttack(
+    adaptProjectForExport(project.document, {
+      target: 'glb',
+      modelPath: 'profile_accessor',
+    }),
+    (doc, build) => exportGltfResolved(doc, build, { resolveBlob: async () => null }),
+  ),
+  profileAccessorAttack(java, exportMinecraftJavaBlock),
+]);
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(profileAccessorPending);
 
 let fieldReads = 0;
 const accessorProfile = { ...gecko.formatProfile } as Record<string, unknown>;

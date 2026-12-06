@@ -6,30 +6,10 @@ import type { GltfDocument } from './contract';
 import type { compileGltfScene } from './scene';
 import type { CompiledGltfTextures } from './material/textureCompile';
 
-export const modelPathInfo = (modelPath: string) => {
-  const segments = modelPath.split('/');
-  const modelFileName = segments[segments.length - 1];
-  const modelDirectory = segments.slice(0, -1).join('/');
-  return {
-    modelFileName,
-    textureDirectory: modelDirectory.length > 0 ? `${modelDirectory}/textures` : 'textures',
-  };
-};
-
-const bufferFields = (
-  profile: Extract<ExportAdaptedDocument['formatProfile'], { id: 'gltf.2' }>,
-  modelFileName: string,
-  writer: GltfBinaryWriter,
-  binary: Uint8Array,
-): Partial<GltfDocument> =>
+const bufferFields = (writer: GltfBinaryWriter, binary: Uint8Array): Partial<GltfDocument> =>
   binary.byteLength > 0
     ? {
-        buffers: [
-          {
-            byteLength: binary.byteLength,
-            ...(profile.container === 'gltf' ? { uri: `${modelFileName}.bin` } : {}),
-          },
-        ],
+        buffers: [{ byteLength: binary.byteLength }],
         bufferViews: writer.state.bufferViews,
         accessors: writer.state.accessors,
       }
@@ -39,7 +19,6 @@ const bufferFields = (
 export const assembleGltfDocument = (
   document: ExportAdaptedDocument,
   profile: Extract<ExportAdaptedDocument['formatProfile'], { id: 'gltf.2' }>,
-  modelFileName: string,
   writer: GltfBinaryWriter,
   binary: Uint8Array,
   textures: readonly TextureAsset[],
@@ -67,7 +46,7 @@ export const assembleGltfDocument = (
     scene: 0,
     scenes: [{ name: document.name, nodes: scene.rootNodeIndices }],
     nodes: scene.nodes,
-    ...bufferFields(profile, modelFileName, writer, binary),
+    ...bufferFields(writer, binary),
     ...(scene.meshes.length > 0 ? { meshes: scene.meshes } : {}),
     ...(scene.skins.length > 0 ? { skins: scene.skins } : {}),
     ...(textures.length > 0

@@ -88,7 +88,7 @@ export const assertSoundWorkspaceBudget = (
 
 const EXPORT_FORMATS = {
   sprite: ['png'],
-  model: ['glb', 'gltf', 'java_block', 'geckolib5', 'bedrock'],
+  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
   vfx: ['glb'],

@@ -3,7 +3,8 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { buildStdPackageEntry, isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { sliceWorkspace } from '../../project/directory/slice';
+import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { elaborateModelVariants } from '../../project/program/asset/variants';
 import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
@@ -11,6 +12,8 @@ import { sealWorkspaceCandidate } from '../../project/workspace/seal';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
 import { workspaceFailures, type SourceFailure } from '../../project/source/failure';
 import {
+  ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   DEFAULT_WORKSPACE_LIMITS,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   type AuthoredAssetWorkspace,
@@ -62,30 +65,13 @@ const entryKey = (entry: WorkspaceEntrySelector): string =>
 const modelManifest = (
   config: DirectoryWorkspace,
   output: ModelCompileOutput,
-  excludedCustom: ReadonlySet<string>,
   sources: readonly DirectoryFile[],
-) => {
-  const modelPaths = new Set(output.modelEntries.map((e) => e.path));
-  const packages = config.packages.map((p) => ({
-    ...p,
-    manifest: {
-      ...p.manifest,
-      entries: p.manifest.entries.filter((e) => modelPaths.has(joinPath(p.root, e.path))),
-      modules: p.manifest.modules.filter((e) => {
-        const pth = joinPath(p.root, e.path);
-        return !output.nonModelPaths.has(pth) && !excludedCustom.has(pth);
-      }),
-    },
-  }));
-  const stdPkg = packages.some((p) => p.name === 'std')
-    ? null
-    : buildStdPackageEntry(sources.map((f) => f.path));
-  return {
-    format: 'ashfox-workspace' as const,
-    version: 1 as const,
-    packages: stdPkg ? [...packages, stdPkg] : packages,
-  };
-};
+) =>
+  sliceWorkspace({
+    config,
+    keepEntryPaths: new Set(output.modelEntries.map((e) => e.path)),
+    keepModulePaths: new Set(sources.map((f) => f.path)),
+  }).manifest;
 
 const mergeModelHooks = (
   model: CompiledModel,
@@ -301,10 +287,10 @@ const buildModelWorkspace = (
       !excludedCustom.has(f.path) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
-  const manifest = modelManifest(expanded.config, effectiveOutput, excludedCustom, sources);
+  const manifest = modelManifest(expanded.config, effectiveOutput, sources);
   const lock = {
-    format: 'ashfox-lock' as const,
-    version: 1 as const,
+    format: ASHFOX_LOCK_FORMAT,
+    version: ASHFOX_LOCK_VERSION,
     compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
     packages: [],
   };

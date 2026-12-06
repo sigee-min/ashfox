@@ -81,8 +81,7 @@ or sound-event bindings from animation names.
 
 ## Choose a destination
 
-Use `format: glb` in `exports` for a general engine. `encoding: portable` is the
-CLI default. `optimized` requires additional importer extensions. See
+Use `format: glb` in `exports` for a general engine (set `"encoding": "optimized"` to fail builds on budget overrun). See
 [Game assets](game-assets.md) for unit hints and runtime IDs.
 
 For Minecraft, configure `namespace` and `modelPath` on a supported model export.

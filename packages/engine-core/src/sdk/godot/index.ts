@@ -1,5 +1,6 @@
 import type { GeneratedSdkFile, SdkGenerationOptions, SdkTargetStrategy } from '../contract';
 import { GD_HOT_RELOAD_LINES } from '../hotReload';
+import { emitGodotHookSchemas } from './hookSchemas';
 import { GODOT_ACTOR_CONTENT_LINES } from './actor';
 import { GD_CLIP_FIELDS, GD_CLIP_RUNTIME_LINES } from './clips';
 import { GD_CROWD_LINES } from './crowd';
@@ -179,11 +180,14 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const manifestComment = options?.manifest
     ? `# Manifest assets (${options.manifest.assets.length}): ${options.manifest.assets.map((a) => a.id).join(', ')}\n`
     : '';
+  const hookSchemaLines = emitGodotHookSchemas(options?.hookSchemas ?? [], {
+    ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
+  });
   return Object.freeze([
     Object.freeze({
       target: 'godot',
       fileName: 'ashfox_runtime.gd',
-      content: manifestComment + GODOT_RUNTIME_LINES.join('\n') + '\n',
+      content: manifestComment + [...GODOT_RUNTIME_LINES, ...hookSchemaLines].join('\n') + '\n',
     }),
     Object.freeze({
       target: 'godot',

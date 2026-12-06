@@ -19,7 +19,6 @@ import { createExportBundle } from './bundle';
 import { snapshotExportData } from './dataSnapshot';
 
 interface StructureGltfOptions {
-  readonly encoding?: 'portable' | 'optimized';
   readonly includeLods?: boolean;
 }
 

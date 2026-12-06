@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
   compileVfxRecipe,
+  VFX_PALETTES,
   VFX_RUNTIME_BLEND,
-  VFX_SHOWCASE_PRESETS,
   vfxParticleLifeAt,
   type TextureAsset,
   type VfxBlendMode,
 } from '@ashfox/engine-core';
+type VfxRecipe = Parameters<typeof compileVfxRecipe>[0];
 import {
   buildStandardMaterial,
   createVfxThreeGroup,
@@ -21,7 +22,75 @@ const expectBlend = (mat: THREE.Material, mode: VfxBlendMode, where: string): vo
 };
 
 const modes = Object.keys(VFX_RUNTIME_BLEND) as VfxBlendMode[];
-const base = VFX_SHOWCASE_PRESETS.flame_cleave;
+const base: VfxRecipe = {
+  schema: 'ashfox 1',
+  kind: 'vfx',
+  name: 'flame_cleave',
+  durationSeconds: 0.65,
+  fps: 30,
+  loop: 'once',
+  palette: VFX_PALETTES.EmberSolar,
+  elements: [
+    {
+      id: 'main_slash',
+      startTime: 0.08,
+      endTime: 0.38,
+      blendMode: 'additive',
+      primitive: {
+        kind: 'slash_arc',
+        innerRadius: 7,
+        outerRadius: 18,
+        thetaStartDeg: -85,
+        thetaEndDeg: 105,
+        pitchTwistDeg: 16,
+        crossed: true,
+      },
+      texture: {
+        kind: 'slash_streak',
+        width: 64,
+        height: 64,
+        blendMode: 'additive',
+        seed: 11,
+        posterize: 4,
+      },
+      colorRole: 'core',
+      scaleCurve: [
+        { t: 0, value: 0.7 },
+        { t: 0.4, value: 1.15, easing: 'ease_out' },
+        { t: 1, value: 1.25 },
+      ],
+      alphaCurve: [
+        { t: 0, value: 0.4 },
+        { t: 0.25, value: 1, easing: 'snap' },
+        { t: 1, value: 0, easing: 'ease_in' },
+      ],
+    },
+  ],
+  emitters: [
+    {
+      id: 'sparks',
+      startTime: 0.1,
+      endTime: 0.6,
+      seed: 42,
+      count: 16,
+      shape: 'cone',
+      shapeParams: { angleDeg: 55, radius: 3 },
+      particle: 'shard',
+      speedMin: 18,
+      speedMax: 34,
+      lifeMin: 0.25,
+      lifeMax: 0.52,
+      gravity: -28,
+      drag: 1.4,
+      sizeOverLife: [
+        { t: 0, value: 1.2 },
+        { t: 1, value: 0 },
+      ],
+      colorOverLife: ['core', 'mid', 'edge'],
+      blendMode: 'additive',
+    },
+  ],
+};
 for (const mode of modes) {
   const recipe = {
     ...base,
@@ -69,7 +138,41 @@ for (const mode of modes) {
 
 // #R2-27: a looping preview wraps lives over the seam, so particles alive just before the end
 // are the ones alive just after t = 0, and each shows its authored life fraction.
-const loop = compileVfxRecipe(VFX_SHOWCASE_PRESETS.hearth_embers);
+const loop = compileVfxRecipe({
+  schema: 'ashfox 1',
+  kind: 'vfx',
+  name: 'hearth_embers',
+  durationSeconds: 1.2,
+  fps: 24,
+  loop: 'loop',
+  palette: VFX_PALETTES.HearthGold,
+  elements: [],
+  emitters: [
+    {
+      id: 'rising_sparks',
+      startTime: 0,
+      endTime: 1.18,
+      seed: 503,
+      count: 24,
+      shape: 'cone',
+      shapeParams: { angleDeg: 30, radius: 2.5 },
+      particle: 'voxel_cube',
+      speedMin: 6,
+      speedMax: 13,
+      lifeMin: 0.45,
+      lifeMax: 0.95,
+      gravity: 6,
+      drag: 1.0,
+      sizeOverLife: [
+        { t: 0, value: 0.45 },
+        { t: 0.5, value: 0.7 },
+        { t: 1, value: 0 },
+      ],
+      colorOverLife: ['core', 'mid', 'edge'],
+      blendMode: 'additive',
+    },
+  ],
+});
 assert.equal(loop.loop, 'loop');
 const loopScene = createVfxThreeGroup(loop);
 try {

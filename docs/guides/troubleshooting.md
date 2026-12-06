@@ -7,7 +7,7 @@ preserves the previous selected build.
 
 | Symptom / code | What to do |
 | --- | --- |
-| `cli.arguments` | `init`, `doctor`, and `build` accept `--json` (`build` also accepts `--bindings`). For `check`, `render`, `dev`, `library`, and `docs` options, see [CLI reference](cli.md) and [Render and check](observe.md). |
+| `cli.arguments` | `init`, `doctor`, and `build` accept `--json` (`build` also accepts `--sdk`). For `check`, `render`, `dev`, `library`, and `docs` options, see [CLI reference](cli.md) and [Render and check](observe.md). |
 | `workspace.config` | Fix the reported field. The root is an exact version-2 configuration with required package/build/export fields and optional `packs`. Unknown fields fail. |
 | Unexpected assets build | For `check` and `build`, a parent `.ashfoxworkspace` selects the whole project. Standalone observation/export commands always select their explicit input. Pass that file explicitly or move a standalone entry outside its scope. |
 | Missing/undeclared source or module | Register every selected source and reachable module; fix include/ignore rules and relative imports. |
@@ -33,8 +33,7 @@ unsupported features will be removed automatically. [Choose output](choose-a-for
 
 ## Import looks or sounds wrong
 
-- **GLB won't load:** use portable encoding, or supply importer support for every
-  `requiredExtensions` value in the game manifest.
+- **GLB won't load:** supply importer support for every `requiredExtensions` value in the game manifest (`KHR_mesh_quantization` and `EXT_meshopt_compression`).
 - **Wrong model size:** check source dimensions and the importer's unit conversion.
   Apply `unitsPerMeter` once; it is a hint, not an already-baked extra scale.
 - **Blurry sprite:** apply its filter and pixels-per-unit settings in the engine.

@@ -10,7 +10,7 @@ const validateProfile = (
   profile: Extract<ExportAdaptedDocument['formatProfile'], { id: 'gltf.2' }>,
   add: FindingSink,
 ): void => {
-  const currentVersion = exportCompatibilityFor(profile.container)?.profile;
+  const currentVersion = exportCompatibilityFor('glb')?.profile;
   const expectedVersion = currentVersion?.id === 'gltf.2' ? currentVersion.version : null;
   if (expectedVersion === null || profile.version !== expectedVersion) {
     add({
@@ -35,29 +35,20 @@ const validateProfile = (
       fix: 'Use a safe relative path without a file extension or parent traversal.',
     });
   }
-  if (profile.container !== 'gltf' && profile.container !== 'glb') {
+  if (profile.container !== 'glb') {
     add({
       code: 'format.unsupported_data',
       severity: 'error',
-      message: 'glTF container must be gltf or glb.',
+      message: 'glTF container must be glb.',
       path: 'formatProfile.container',
     });
   }
-  if (profile.imageStorage !== 'external' && profile.imageStorage !== 'embedded') {
+  if (profile.imageStorage !== 'embedded') {
     add({
       code: 'format.unsupported_data',
       severity: 'error',
-      message: 'glTF image storage must be external or embedded.',
+      message: 'GLB image storage must be embedded.',
       path: 'formatProfile.imageStorage',
-    });
-  }
-  if (profile.imageStorage === 'embedded' && profile.container !== 'glb') {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'Embedded glTF images require the GLB container.',
-      path: 'formatProfile.imageStorage',
-      fix: 'Use container "glb" or imageStorage "external".',
     });
   }
 };

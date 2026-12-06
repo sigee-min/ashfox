@@ -131,7 +131,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 {{source-code:7}}
 
-현재 density는 `16`, forward는 `north`, `south`, `east`, `west`입니다. 선택적 `profile`(`creature`, `prop`, `block`)은 `ashfox check`의 품질 감사 가중치를 지정하며 `creature`에는 `capsule`+루트 AABB, `prop`/`block`에는 밀착 `box` 물리 `colliders`를 자동 계산해 `.hooks.json`, `assets.json`, `--bindings`로 출력합니다. 선택적 `crowd = true;`와 `crowd_fps = 30;`(`1..120`)을 지정하면 스키닝된 모든 애니메이션 클립을 리틀엔디언 RGBA16F 3x4 아핀 본 애니메이션 텍스처(`<name>.bat.bin` + `<name>.bat.json`)로 베이크하여 `createCrowd()` GPU 인스턴스 군중 렌더링에 사용할 수 있습니다(`crowd = true`가 없는 모델에는 출력 오버헤드가 없습니다). `use`는 이름 있는 인스턴스를 만들고 모든 required 포트를 연결합니다. 조립의 `skeleton`은 구체 구현, `use`의 rig 포트 바인딩은 대응 rig contract를 지정합니다. `motions = [...]`에 여러 동작을 나열할 수 있으며 모두 skeleton과 같은 rig를 사용하고 한 번씩만 나타나야 합니다.
+현재 density는 `16`, forward는 `north`, `south`, `east`, `west`입니다. 선택적 `profile`(`creature`, `prop`, `block`)은 `ashfox check`의 품질 감사 가중치를 지정하며 `creature`에는 `capsule`+루트 AABB, `prop`/`block`에는 밀착 `box` 물리 `colliders`를 자동 계산해 `.hooks.json`, `assets.json`, `--sdk`로 출력합니다. 선택적 `crowd = true;`와 `crowd_fps = 30;`(`1..120`)을 지정하면 스키닝된 모든 애니메이션 클립을 리틀엔디언 RGBA16F 3x4 아핀 본 애니메이션 텍스처(`<name>.bat.bin` + `<name>.bat.json`)로 베이크하여 `createCrowd()` GPU 인스턴스 군중 렌더링에 사용할 수 있습니다(`crowd = true`가 없는 모델에는 출력 오버헤드가 없습니다). `use`는 이름 있는 인스턴스를 만들고 모든 required 포트를 연결합니다. 조립의 `skeleton`은 구체 구현, `use`의 rig 포트 바인딩은 대응 rig contract를 지정합니다. `motions = [...]`에 여러 동작을 나열할 수 있으며 모두 skeleton과 같은 rig를 사용하고 한 번씩만 나타나야 합니다.
 
 소켓 부착에는 명시적 계약과 제공·요구 endpoint를 연결합니다. 방향은 `provider.port -> required.port`이며 가까운 형상으로 부착을 추론하지 않습니다.
 

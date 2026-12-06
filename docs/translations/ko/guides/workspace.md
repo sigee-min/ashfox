@@ -34,7 +34,7 @@ CLI는 불변 번들과 출력 경로를 반환합니다. `build/current.json`�
 
 ## 출력 설정
 
-모든 export에는 `name`, `entry`, `format`, `directory`가 필요하고 entry는 `packageName`과 `entryName`을 가집니다. 스프라이트는 `png`, 사운드는 `wav`, 일반 모델은 `glb`를 사용하세요. GLB는 선택적으로 `encoding: portable|optimized`를 받으며 CLI 기본값은 portable입니다. Minecraft 모델 출력에는 공통 필드 외에 `namespace`와 확장자 없는 `modelPath`가 필요합니다.
+모든 export에는 `name`, `entry`, `format`, `directory`가 필요하고 entry는 `packageName`과 `entryName`을 가집니다. 스프라이트는 `png`, 사운드는 `wav`, 일반 모델은 `glb`를 사용하세요. GLB는 선택적으로 `encoding: "optimized"`를 받아 예산 초과 시 빌드를 실패시킵니다. Minecraft 모델 출력에는 공통 필드 외에 `namespace`와 확장자 없는 `modelPath`가 필요합니다.
 
 export·패키지·진입점 이름은 소문자로 시작하고 소문자·숫자·밑줄만 사용하며 최대 48자입니다. 프로젝트 이름에는 하이픈도 허용합니다. 이름은 에셋 식별자이므로 export 이름을 바꾸면 팩의 참조도 갱신해야 합니다.
 

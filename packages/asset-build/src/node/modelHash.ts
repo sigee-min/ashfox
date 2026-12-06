@@ -1,4 +1,6 @@
 import {
+  ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   buildStdPackageEntry,
   computePackageContentHash,
@@ -7,6 +9,7 @@ import {
   computeSourceContentHash,
   computeWorkspaceHash,
   readDirectoryWorkspace,
+  sliceWorkspace,
   virtualLibrarySpecifierFromPath,
   type AuthoredAssetWorkspace,
   type DirectoryFile,
@@ -116,16 +119,15 @@ const probePackageInterfaceHash = (
     seedNames.has(p.name) ? p : { ...p, manifest: { ...p.manifest, entries: [] } },
   );
   const { files, pkgs } = resolveProbeFilesAndStd(rawPkgs, filesByPath);
-  const subConfig = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: config.name,
-    packages: pkgs,
-    include: config.include,
-    ignore: config.ignore,
-    build: { directory: config.build.directory },
-    exports: [],
-  });
+  const subConfig = sliceWorkspace({
+    config,
+    keepEntryPaths: new Set(
+      pkgs.flatMap((p) => p.manifest.entries.map((e) => joinPackagePath(p.root, e.path))),
+    ),
+    keepModulePaths: new Set(files.map((f) => f.path)),
+    packagesOverride: pkgs,
+    appendStd: false,
+  }).configJson;
   const snap: Snapshot = {
     input: '.ashfoxworkspace',
     root: '',
@@ -270,20 +272,11 @@ export const computeModelWorkspaceHash = (
   const modelPaths = new Set(modelEntries.map((e) => e.sourcePath));
   const modelReachable = new Set(modelEntries.flatMap((e) => e.closurePaths));
   const filesByPath = new Map(snapshotFiles.map((f) => [f.path, f]));
-  const basePkgs: WorkspaceManifestPkg[] = config.packages.map((p) => ({
-    ...p,
-    manifest: {
-      ...p.manifest,
-      entries: p.manifest.entries.filter((e) => modelPaths.has(joinPackagePath(p.root, e.path))),
-      modules: p.manifest.modules.filter((m) =>
-        modelReachable.has(joinPackagePath(p.root, m.path)),
-      ),
-    },
-  }));
-  const stdPkg = basePkgs.some((p) => p.name === 'std')
-    ? null
-    : buildStdPackageEntry(modelReachable);
-  const modelPkgs: WorkspaceManifestPkg[] = stdPkg ? [...basePkgs, stdPkg] : basePkgs;
+  const { packages: modelPkgs, manifest } = sliceWorkspace({
+    config,
+    keepEntryPaths: modelPaths,
+    keepModulePaths: modelReachable,
+  });
   const modelFiles = snapshotFiles
     .filter((f) => modelReachable.has(f.path))
     .sort((a, b) => compareText(a.path, b.path));
@@ -298,10 +291,10 @@ export const computeModelWorkspaceHash = (
   if (cached) return cached.hash;
   const hash = computeWorkspaceHash({
     files: modelFiles,
-    manifest: { format: 'ashfox-workspace', version: 1, packages: modelPkgs },
+    manifest,
     lock: {
-      format: 'ashfox-lock',
-      version: 1,
+      format: ASHFOX_LOCK_FORMAT,
+      version: ASHFOX_LOCK_VERSION,
       compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
       packages: buildLockedPackages(modelPkgs, config, filesByPath, knownInterfaces, cache),
     },

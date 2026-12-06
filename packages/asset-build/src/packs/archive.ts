@@ -1,4 +1,4 @@
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, deterministicZipEntries } from '@ashfox/internal-contracts';
 import { zipSync, type Zippable } from 'fflate';
 import { BuildFailure, type Artifact } from '../bundle/contract';
 import { safeRelative } from '../shared/path';
@@ -33,11 +33,9 @@ export const archivePack = (
     throw new BuildFailure('pack.budget', name);
   const result = ordered.map((f) => ({ path: `${root}/${f.path}`, bytes: f.bytes }));
   if (archive) {
-    const entries: Zippable = Object.fromEntries(
-      ordered.map((f) => [
-        f.path,
-        [f.bytes, { level: 0, mtime: new Date(1980, 0, 1), os: 0, attrs: 0 }],
-      ]),
+    const entries: Zippable = deterministicZipEntries(
+      ordered.map((f) => [f.path, f.bytes] as const),
+      { level: 0, os: 0, attrs: 0 },
     );
     result.push({ path: `${name}.zip`, bytes: zipSync(entries) });
   }

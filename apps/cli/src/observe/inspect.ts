@@ -3,11 +3,13 @@ import { BuildFailure } from '@ashfox/asset-build';
 import {
   auditVfx,
   buildStructureGlbBytes,
-  compileProjectBundle,
+  compileProjectBundleResolved,
   computeModelColliders,
+  encodeCanonicalPng,
   evaluateAssetQuality,
   evaluateGlbPerformance,
   evaluateSpriteQuality,
+  rasterizeTexture,
   type AuditReport,
   type CanonicalTextureRaster,
 } from '@ashfox/engine-core';
@@ -23,11 +25,27 @@ const auditAsset = (asset: Prepared): AuditReport => {
 };
 
 /** Telemetry is measured on the real GLB; an export failure fails check instead of reporting 0. */
-const inspectModelPerformance = (asset: Prepared, modelId: string) => {
+const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
-  let bundle: ReturnType<typeof compileProjectBundle>;
+  let bundle: Awaited<ReturnType<typeof compileProjectBundleResolved>>;
   try {
-    bundle = compileProjectBundle(asset.project, { target: 'glb', modelPath: modelId });
+    const doc = asset.project.document;
+    const textures = new Map(Object.values(doc?.textures ?? {}).map((t) => [t.source.key, t]));
+    bundle = await compileProjectBundleResolved(
+      asset.project,
+      { target: 'glb', modelPath: modelId },
+      {
+        resolveBlob: async (ref) => {
+          const texture = textures.get(ref.key);
+          return texture
+            ? {
+                bytes: encodeCanonicalPng(rasterizeTexture(doc, texture)),
+                contentType: 'image/png',
+              }
+            : null;
+        },
+      },
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new BuildFailure('observe.export', `GLB export failed: ${detail}`, 1, [
@@ -50,14 +68,17 @@ const inspectModelPerformance = (asset: Prepared, modelId: string) => {
 const inspectStructurePerformance = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
 ) => {
-  const bytes = buildStructureGlbBytes(structure, { encoding: 'optimized' });
+  const bytes = buildStructureGlbBytes(structure);
   const kind = structure.grid.size[0] * structure.grid.size[2] > 900 ? 'compound' : 'structure';
   return evaluateGlbPerformance(bytes, kind);
 };
 
-const buildModelInspectFields = (asset: Prepared, docId: string): Record<string, unknown> => {
+const buildModelInspectFields = async (
+  asset: Prepared,
+  docId: string,
+): Promise<Record<string, unknown>> => {
   if (asset.product?.kind !== 'model') return {};
-  const modelPerf = inspectModelPerformance(asset, docId);
+  const modelPerf = await inspectModelPerformance(asset, docId);
   const colliderCount =
     asset.product.hooks?.colliders?.colliders.length ??
     computeModelColliders(asset.product.model, asset.product.telemetry).colliders.length;
@@ -111,11 +132,11 @@ const buildStructureInspectFields = (asset: Prepared): Record<string, unknown> =
   };
 };
 
-const inspectDocument = (
+const inspectDocument = async (
   asset: Prepared,
   d: NonNullable<Prepared['document']>,
   summary: Record<string, unknown>,
-): unknown => ({
+): Promise<unknown> => ({
   ...summary,
   kind: asset.kind,
   revision: asset.revision,
@@ -129,7 +150,7 @@ const inspectDocument = (
   })),
   animations: Object.values(d.animations),
   settings: d.settings,
-  ...buildModelInspectFields(asset, d.id),
+  ...(await buildModelInspectFields(asset, d.id)),
   ...buildStructureInspectFields(asset),
 });
 
@@ -193,7 +214,7 @@ const inspectCompiledProduct = (
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 
-export const inspect = (asset: Prepared): unknown => {
+export const inspect = async (asset: Prepared): Promise<unknown> => {
   const summary = asset.products ? { sourceHash: asset.revision, products: asset.products } : {};
   if (asset.document) return inspectDocument(asset, asset.document, summary);
   if (asset.sprite) {

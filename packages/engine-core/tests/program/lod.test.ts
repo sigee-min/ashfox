@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { openAssetProject, parseStructureSource, compileStructureUnits } from '../../src';
+import {
+  openAssetProject,
+  parseGlbContainer,
+  parseStructureSource,
+  compileStructureUnits,
+} from '../../src';
 import { compileShowcaseCoreCached } from '../support/showcasecache';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { buildGltf, exportGltf } from '../../src/export/targets/gltf/exporter';
+import { canonicalTextureBytes } from '../../src/export/texture';
+import { buildGltf, exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { attachModelLods, attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import {
   DEFAULT_LOD_HYSTERESIS,
@@ -232,20 +237,13 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
     );
     assert.deepEqual(lod0.extensions?.MSFT_lod?.ids, [lod1Idx, lod2Idx]);
 
-    const texByName = new Map<string, Uint8Array>();
-    for (const tf of compiled.textureFiles) {
-      if (tf.kind === 'binary') texByName.set(path.basename(tf.path), tf.data);
-    }
-    const report = await validator.validateBytes(toGlbBytes(withLod.document, withLod.binary), {
-      externalResourceFunction: async (uri) =>
-        texByName.get(path.basename(uri)) ?? new Uint8Array(),
-    });
+    const report = await validator.validateBytes(toGlbBytes(withLod.document, withLod.binary));
     assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
     assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
   }
 };
 
-const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
+const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
   const compiledShowcase = compileShowcaseCoreCached();
   const prod = compiledShowcase.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'red_fox',
@@ -260,26 +258,25 @@ const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
   assert.equal(opened.ok, true);
   if (!opened.ok) return;
   const doc = opened.project.document;
-
-  const gltfBundle = exportGltf(
-    adaptProjectForExport(doc, { target: 'gltf', modelPath: 'red_fox' }),
-    opened.project.build,
+  const textures = new Map(
+    Object.values(doc.textures).map((t) => [
+      t.source.key,
+      { bytes: canonicalTextureBytes(doc, t), contentType: t.source.contentType },
+    ]),
   );
-  const gltfFile = gltfBundle.files.find((f) => f.path.endsWith('red_fox.gltf'));
-  const binFile = gltfBundle.files.find((f) => f.path.endsWith('red_fox.bin'));
-  assert.ok(gltfFile && gltfFile.kind === 'json');
-  assert.ok(binFile && binFile.kind === 'binary');
-  const parsed = JSON.parse(gltfFile.text) as GltfLodDocument;
-  assert.equal(parsed.buffers?.[0]?.uri, 'red_fox.bin');
-  assert.equal(parsed.buffers?.[0]?.byteLength, binFile.data.byteLength);
+  const resolveBlob = async (blob: { key: string }) => textures.get(blob.key) ?? null;
 
-  const ext = new Map<string, Uint8Array>([['fox.bin', binFile.data]]);
-  for (const tf of gltfBundle.files) {
-    if (tf.kind === 'binary') ext.set(path.posix.basename(tf.path), tf.data);
-  }
-  const gltfReport = await validator.validateBytes(Buffer.from(gltfFile.text), {
-    externalResourceFunction: async (uri) => ext.get(path.posix.basename(uri)) ?? new Uint8Array(),
-  });
+  const glbBundle = await exportGltfResolved(
+    adaptProjectForExport(doc, { target: 'glb', modelPath: 'red_fox' }),
+    opened.project.build,
+    { resolveBlob },
+  );
+  const glbFile = glbBundle.files.find((f) => f.path.endsWith('red_fox.glb'));
+  assert.ok(glbFile && glbFile.kind === 'binary');
+  const parsed = parseGlbContainer<GltfLodDocument>(glbFile.data)!.gltf;
+  assert.equal(parsed.buffers?.[0]?.uri, undefined);
+
+  const gltfReport = await validator.validateBytes(glbFile.data);
   assert.equal(gltfReport.issues.numErrors, 0, JSON.stringify(gltfReport.issues.messages));
   assert.equal(gltfReport.issues.numWarnings, 0, JSON.stringify(gltfReport.issues.messages));
 
@@ -302,13 +299,14 @@ const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
       nodes: { ...structuredClone(doc.scene.nodes), [staticCube.id]: staticCube },
     },
   };
-  const hybridBundle = exportGltf(
-    adaptProjectForExport(hybridDoc, { target: 'gltf', modelPath: 'hybrid' }),
+  const hybridBundle = await exportGltfResolved(
+    adaptProjectForExport(hybridDoc, { target: 'glb', modelPath: 'hybrid' }),
     opened.project.build,
+    { resolveBlob },
   );
-  const hybridFile = hybridBundle.files.find((f) => f.path.endsWith('hybrid.gltf'));
-  assert.ok(hybridFile && hybridFile.kind === 'json');
-  const hybridDocJson = JSON.parse(hybridFile.text) as GltfLodDocument;
+  const hybridFile = hybridBundle.files.find((f) => f.path.endsWith('hybrid.glb'));
+  assert.ok(hybridFile && hybridFile.kind === 'binary');
+  const hybridDocJson = parseGlbContainer<GltfLodDocument>(hybridFile.data)!.gltf;
   const lod0 = hybridDocJson.nodes.find((n) => n.name === 'hybrid_LOD0');
   const lod1 = hybridDocJson.nodes.find((n) => n.name === 'hybrid_LOD1');
   assert.ok(lod0 && lod1);
@@ -318,7 +316,31 @@ const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
       (sum, ci) => sum + countMeshesInSubtree(hybridDocJson.nodes[ci]!),
       0,
     );
-  assert.ok(countMeshesInSubtree(lod0) >= 2, 'LOD0 should include both skinned and static meshes');
+  const countPositions = (
+    gltfDoc: GltfLodDocument,
+    node: (typeof hybridDocJson.nodes)[number],
+  ): number => {
+    const selfVerts =
+      node.mesh !== undefined
+        ? gltfDoc.meshes![node.mesh]!.primitives.reduce(
+            (sum, p) => sum + (gltfDoc.accessors![p.attributes.POSITION!]?.count ?? 0),
+            0,
+          )
+        : 0;
+    return (
+      selfVerts +
+      (node.children ?? []).reduce(
+        (sum, ci) => sum + countPositions(gltfDoc, gltfDoc.nodes[ci]!),
+        0,
+      )
+    );
+  };
+  const baseLod0 = parsed.nodes.find((n) => n.name === 'red_fox_LOD0')!;
+  assert.ok(countMeshesInSubtree(lod0) >= 1, 'LOD0 emits merged skinned+static geometry');
+  assert.ok(
+    countPositions(hybridDocJson, lod0) > countPositions(parsed, baseLod0),
+    'LOD0 includes static_pedestal vertices',
+  );
   assert.ok(countMeshesInSubtree(lod1) >= 2, 'LOD1 should include both skinned and static meshes');
 };
 
@@ -347,7 +369,7 @@ const main = async (): Promise<void> => {
   await testStructureThreeTierLod();
   testStairWedgeAndWindowGlowPreservation();
   await testCreatureModelsThreeTierLod();
-  await testGltfExternalBufferUriAndMixedLod1();
+  await testGlbContainerAndMixedLod1();
   console.log('ashfox semantic lod tests ok');
 };
 

@@ -3,13 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  checkSnapshot,
-  compileBundle,
-  compileNodeBundle,
-  readSnapshot,
-  type CompiledBundle,
-} from '@ashfox/asset-build';
+import { compileNodeBundle, readSnapshot, type CompiledBundle } from '@ashfox/asset-build';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { structureDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/structure';
 import {
@@ -180,27 +174,20 @@ const runEndToEnd = async (): Promise<void> => {
   const snapshot = readSnapshot(cfg);
   const hook = injectExportWarning();
   try {
-    // Unplanned path: compileBundle merges delivered diagnostics into CompiledBundle.warnings.
-    assertWarnings(
-      'compileBundle',
-      await compileBundle(snapshot, 'exportwarn-e2e', undefined, checkSnapshot(snapshot)),
-    );
-    assert.equal(hook.calls(), 2, 'compileBundle must deliver both targets');
-
     // Planned path, cold: model and structure worker tasks carry diagnostics into the cache.
     const cacheDir = path.join(temp, 'cache');
     assertWarnings(
       'cold compileNodeBundle',
       await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
     );
-    assert.equal(hook.calls(), 4, 'cold build must deliver both targets');
+    assert.equal(hook.calls(), 2, 'cold build must deliver both targets');
 
     // Planned path, warm: no delivery runs, warnings come back from the disk cache.
     assertWarnings(
       'warm compileNodeBundle',
       await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
     );
-    assert.equal(hook.calls(), 4, 'warm build must be served from the cache');
+    assert.equal(hook.calls(), 2, 'warm build must be served from the cache');
   } finally {
     hook.restore();
   }

@@ -20,7 +20,7 @@ npx --no-install ashfox library std eject <module> [--to dir] # Copy std module 
 npx --no-install ashfox check <input>                         # Validate, inspect IDs, and audit (0 Hard Gate failures, score >= 75, target >= 85)
 npx --no-install ashfox render <source> --view <name> --output <file> # Render declared preview sheet/still/GIF
 npx --no-install ashfox dev <input>                           # Live watch server + Three.js viewer + click-to-inspect
-npx --no-install ashfox build <input> [--json] [--bindings ts|cs|gd]  # Build GLB/PNG/WAV/OGG/NBT/hooks/packs
+npx --no-install ashfox build <input> [--json] [--sdk three|unity|godot]  # Build GLB/PNG/WAV/OGG/NBT/hooks/packs/SDK
 ```
 
 ## Rules

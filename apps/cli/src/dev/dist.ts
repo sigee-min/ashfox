@@ -50,9 +50,6 @@ export const collectDistFiles = (
   }
   const catalogBytes = artifactMap.get('catalog.json');
   if (catalogBytes) files.set('catalog.json', catalogBytes);
-  for (const binding of bundle.bindings ?? []) {
-    files.set(`bindings/${binding.fileName}`, Buffer.from(binding.content, 'utf8'));
-  }
   for (const sdkFile of bundle.sdk ?? []) {
     files.set(`sdk/${sdkFile.fileName}`, Buffer.from(sdkFile.content, 'utf8'));
   }

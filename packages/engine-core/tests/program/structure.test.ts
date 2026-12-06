@@ -277,13 +277,9 @@ structure s {
     );
   }
 
-  for (const [enc, req] of [
-    ['portable', ['KHR_mesh_quantization', 'EXT_meshopt_compression']],
-    ['optimized', ['KHR_mesh_quantization', 'EXT_meshopt_compression']],
-  ] as const) {
-    const bundle = await exportStructureGltfResolved(built, 's', testStructureSource('s'), {
-      encoding: enc,
-    });
+  {
+    const req = ['KHR_mesh_quantization', 'EXT_meshopt_compression'] as const;
+    const bundle = await exportStructureGltfResolved(built, 's', testStructureSource('s'));
     const glbFile = bundle.files.find((f) => f.path === 's.glb');
     const metaFile = bundle.files.find((f) => f.path === 's.structure.json');
     assert.ok(glbFile?.kind === 'binary' && metaFile?.kind === 'json');

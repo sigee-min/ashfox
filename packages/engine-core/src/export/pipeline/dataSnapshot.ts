@@ -177,6 +177,11 @@ const snapshotData = (
     }
     return existing;
   }
+  if (value instanceof Uint8Array && Object.getPrototypeOf(value) === Uint8Array.prototype) {
+    const copy = new Uint8Array(value);
+    copies.set(value, copy);
+    return copy;
+  }
   return Array.isArray(value)
     ? snapshotArray(value, prefix, segment, errorMessage, copies, visiting)
     : snapshotRecord(value, prefix, segment, errorMessage, copies, visiting);

@@ -10,7 +10,7 @@ export type DirectoryExport = Readonly<{
 }> &
   (
     | Readonly<{ format: 'png' | 'wav' | 'java_structure' }>
-    | Readonly<{ format: 'glb' | 'gltf'; encoding?: 'portable' | 'optimized'; modelPath?: string }>
+    | Readonly<{ format: 'glb'; encoding?: 'optimized'; modelPath?: string }>
     | Readonly<{
         format: 'geckolib5' | 'bedrock';
         namespace: string;

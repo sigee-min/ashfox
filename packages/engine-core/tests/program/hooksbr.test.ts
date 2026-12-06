@@ -364,13 +364,10 @@ const main = async (): Promise<void> => {
   const handNode = hookedJson.nodes.find((n) => n.name === 'hand_r');
   assert.ok(handNode?.children?.includes(anchorNodeIdx));
 
-  const texByName = new Map<string, Uint8Array>();
-  for (const tf of compiledGltf.textureFiles) {
-    if (tf.kind === 'binary') texByName.set(tf.path.split('/').pop()!, tf.data);
-  }
   const modelReport = await validator.validateBytes(toGlbBytes(hookedDoc, compiledGltf.binary), {
-    externalResourceFunction: async (uri) =>
-      texByName.get(uri.split('/').pop()!) ?? new Uint8Array(),
+    externalResourceFunction: async () => {
+      throw new Error('GLB must be self-contained');
+    },
   });
   assert.equal(modelReport.issues.numErrors, 0, JSON.stringify(modelReport.issues));
   assert.equal(modelReport.issues.numWarnings, 0, JSON.stringify(modelReport.issues));
@@ -379,7 +376,6 @@ const main = async (): Promise<void> => {
     structProd.structure,
     'outpost',
     testStructureSource('outpost'),
-    { encoding: 'portable' },
   );
   const structGlbFile = structBundle.files.find((f) => f.path === 'outpost.glb');
   assert.ok(structGlbFile?.kind === 'binary');

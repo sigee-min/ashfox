@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
-import { BuildFailure, type Snapshot } from '@ashfox/asset-build';
+import { BuildFailure, narrowSnapshotToEntries, type Snapshot } from '@ashfox/asset-build';
 import type { DevEntryRef } from '@ashfox/render-core';
-import { narrowSnapshotToEntry, workspaceRelativePath } from '../observe/prepare';
+import { workspaceRelativePath } from '../observe/prepare';
 
 /** Every declared entry of the workspace in stable `package/entry` order. */
 export const listDevEntries = (snapshot: Snapshot): readonly DevEntryRef[] =>
@@ -54,7 +54,7 @@ export const narrowToDevEntry = (
   id: string,
 ): Snapshot => {
   const entry = entries.find((e) => e.id === id);
-  const narrowed = entry ? narrowSnapshotToEntry(snapshot, entry.file) : null;
+  const narrowed = entry ? narrowSnapshotToEntries(snapshot, [entry.file]) : null;
   if (!narrowed) throw unknownEntry(id, entries);
   return narrowed;
 };

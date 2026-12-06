@@ -3,7 +3,7 @@ import type { ExportAdaptedDocument } from '../../adapter';
 import { type ExportBundle } from '../../contract';
 import { assertValidatedExportTargetDocument, validateExportTarget } from '../../pipeline/validate';
 import { compileGltfAnimations } from './animation/animation';
-import { assembleGltfDocument, modelPathInfo } from './assemble';
+import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
 import type { CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
@@ -12,7 +12,6 @@ import { appendHooksToGltfDocument } from './hooksEmit';
 import { attachModelLods } from './lod/lodEmit';
 import {
   compressGltfWithMeshopt,
-  compressGltfWithMeshoptSync,
   isMeshoptEncoderReady,
   waitForMeshoptEncoder,
 } from './mesh/meshopt';
@@ -40,29 +39,20 @@ export const buildGltf = (
   document: ExportAdaptedDocument,
   options: GltfBuildOptions = {},
 ): CompiledGltf => {
-  assertValidatedExportTargetDocument(document, ['glb', 'gltf']);
+  assertValidatedExportTargetDocument(document, ['glb']);
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
   const writer = new GltfBinaryWriter({ deferVertexCache: options.deferVertexCache });
-  const autoOpt = profile.imageStorage === 'embedded';
-  const { modelFileName, textureDirectory } = modelPathInfo(profile.modelPath);
   const textures = orderedTextures(document);
-  const texOpts = { ...options, packMegaAtlas: options.packMegaAtlas ?? autoOpt };
-  const compiledTex = compileGltfTextures(
-    document,
-    textures,
-    textureDirectory,
-    profile.imageStorage,
-    writer,
-    texOpts,
-  );
+  const texOpts = { ...options, packMegaAtlas: options.packMegaAtlas ?? true };
+  const compiledTex = compileGltfTextures(document, textures, writer, texOpts);
   const scene = compileGltfScene(document, {
     writer,
     materialByTextureId: compiledTex.materialByTextureId,
     singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
     normalMaterialIndices: collectNormalMaterialIndices(compiledTex.materials),
     uvRectByTextureId: compiledTex.uvRectByTextureId,
-    optimized: options.optimized ?? autoOpt,
+    optimized: options.optimized ?? true,
     unitScale: GLTF_UNIT_SCALE,
   });
   const animations = compileGltfAnimations(document, {
@@ -77,7 +67,6 @@ export const buildGltf = (
   const gltfDoc = assembleGltfDocument(
     document,
     profile,
-    modelFileName,
     writer,
     binary,
     textures,
@@ -88,39 +77,12 @@ export const buildGltf = (
   return {
     document: gltfDoc,
     binary,
-    textureFiles: compiledTex.textureFiles,
     atlasMeta: {
       materialByTextureId: compiledTex.materialByTextureId,
       singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
       uvRectByTextureId: compiledTex.uvRectByTextureId,
     },
   };
-};
-
-export const exportGltf = (
-  document: ExportAdaptedDocument,
-  build: AssetBuildIdentity,
-): ExportBundle => {
-  const validation = validateExportTarget(document, {
-    profileId: 'gltf.2',
-    errorMessage: 'glTF 2.0 export validation failed.',
-  });
-  const validatedDocument = validation.document;
-  const deferVertexCache =
-    validation.profile.imageStorage === 'embedded' && isMeshoptEncoderReady();
-  const withLod = attachModelLods(
-    buildGltf(validatedDocument, { deferVertexCache }),
-    validatedDocument,
-    { deferVertexCache },
-  );
-  const compiled = compressGltfWithMeshoptSync({
-    ...withLod,
-    document: appendHooksToGltfDocument(withLod.document, undefined, {
-      unitScale: GLTF_UNIT_SCALE,
-    }),
-  });
-  const crowdBat = bakeModelCrowdBat(validatedDocument, compiled);
-  return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
 };
 
 export const exportGltfResolved = async (
@@ -133,17 +95,12 @@ export const exportGltfResolved = async (
     errorMessage: 'glTF 2.0 export validation failed.',
   });
   const validatedDocument = validation.document;
-  const profile = validation.profile;
-  const embedded = profile.imageStorage === 'embedded';
-  if (embedded) await waitForMeshoptEncoder();
-  const deferVertexCache = embedded && isMeshoptEncoderReady();
-  const resolvedTextures =
-    profile.imageStorage === 'external'
-      ? undefined
-      : await resolveGltfTextures(validatedDocument, options.resolveBlob);
+  await waitForMeshoptEncoder();
+  const deferVertexCache = isMeshoptEncoderReady();
+  const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);
   const plain = buildGltf(validatedDocument, {
     resolvedTextures,
-    packMegaAtlas: embedded,
+    packMegaAtlas: true,
     optimized: true,
     deferVertexCache,
   });

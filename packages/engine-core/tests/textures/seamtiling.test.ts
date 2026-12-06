@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { atlasTileUvRect } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -70,8 +69,8 @@ for (const tileId of structureTiles) {
   const tex = tileTextures[`struct_opaque_${tileId}`]!;
   assert.equal(tex.width, 128, `${tileId} repeating texture is 1x1 (128px)`);
   assert.equal(tex.height, 128, `${tileId} repeating texture is 1x1 (128px)`);
-  const decodedBase = decodePngBase64Rgba(tex.pbr!.baseColorPngBase64!)!;
-  const decodedMr = decodePngBase64Rgba(tex.pbr!.metallicRoughnessPngBase64!)!;
+  const decodedBase = tex.pbr!.baseColor!;
+  const decodedMr = tex.pbr!.metallicRoughness!;
   const decodedH = Float32Array.from(
     { length: 128 * 128 },
     (_, i) => decodedMr.rgba[i * 4 + 3]! / 255,

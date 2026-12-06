@@ -1,6 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { compileNodeBundle, failureMessage, type Snapshot } from '@ashfox/asset-build';
-import type { AshfoxSettingsOverride, HookBindingTarget, SdkTarget } from '@ashfox/engine-core';
+import { failureMessage, type Snapshot } from '@ashfox/asset-build';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
 import { prepare } from './observe/prepare';
@@ -25,30 +24,6 @@ const runDevViewWorker = (job: { readonly input: string; readonly snapshot: Snap
   }
 };
 
-const runBuildWorker = async (
-  input: {
-    snapshot: Snapshot;
-    toolchain: string;
-    noCache?: boolean;
-    bindings?: readonly HookBindingTarget[];
-    sdk?: readonly SdkTarget[];
-    settings?: AshfoxSettingsOverride;
-  },
-  signal: AbortSignal,
-): Promise<void> => {
-  try {
-    const value = await compileNodeBundle(input.snapshot, input.toolchain, signal, {
-      noCache: input.noCache,
-      bindings: input.bindings,
-      sdk: input.sdk,
-      ...(input.settings ? { settings: input.settings } : {}),
-    });
-    parentPort!.postMessage({ ok: true, value });
-  } catch (error) {
-    postWorkerFailure(error, 'build.failure', 3);
-  }
-};
-
 /** Returns true when this worker thread belongs to the persistent asset-build pool. */
 export const isPoolWorker = (): boolean =>
   Boolean(
@@ -58,8 +33,8 @@ export const isPoolWorker = (): boolean =>
     (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true,
   );
 
-/** Dispatches a single-shot worker thread task for observation, dev preview or build. */
-export const executeWorker = async (signal: AbortSignal): Promise<void> => {
+/** Dispatches a single-shot worker thread task for observation or dev preview. */
+export const executeWorker = async (_signal: AbortSignal): Promise<void> => {
   await waitForMeshoptEncoder();
   if (workerData.observe) {
     runObserveWorker(workerData.observe);
@@ -69,15 +44,5 @@ export const executeWorker = async (signal: AbortSignal): Promise<void> => {
     runDevViewWorker(workerData.devView);
     return;
   }
-  await runBuildWorker(
-    workerData as {
-      snapshot: Snapshot;
-      toolchain: string;
-      noCache?: boolean;
-      bindings?: readonly HookBindingTarget[];
-      sdk?: readonly SdkTarget[];
-      settings?: AshfoxSettingsOverride;
-    },
-    signal,
-  );
+  postWorkerFailure(new Error('Unknown worker task payload'), 'build.worker', 3);
 };

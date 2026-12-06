@@ -18,7 +18,6 @@ import {
 
 const DECLARED_OUTPUT_FORMATS = [
   'glb',
-  'gltf',
   'java_block',
   'java_structure',
   'geckolib5',
@@ -31,7 +30,7 @@ type DeclaredOutputFormat = (typeof DECLARED_OUTPUT_FORMATS)[number];
 
 export interface DeclaredOutputSpec {
   readonly format: DeclaredOutputFormat;
-  readonly encoding?: 'portable' | 'optimized';
+  readonly encoding?: 'optimized';
   readonly namespace?: string;
   readonly modelPath?: string;
 }
@@ -47,7 +46,7 @@ export interface RawDeclaredOutput {
 }
 
 const FORMATS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly DeclaredOutputFormat[]>> = {
-  model: ['glb', 'gltf', 'java_block', 'geckolib5', 'bedrock'],
+  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
   sprite: ['png'],
   sound: ['wav'],
   structure: ['java_structure', 'glb'],
@@ -101,9 +100,9 @@ const readEncodingAttr = (
   file: string,
 ): DeclaredOutputSpec['encoding'] => {
   if (val === undefined) return undefined;
-  if (format !== 'glb' && format !== 'gltf') failDecl(file, 'encoding applies only to glb/gltf');
-  if (val !== 'portable' && val !== 'optimized') {
-    failDecl(file, 'encoding must be portable or optimized');
+  if (format !== 'glb') failDecl(file, 'encoding applies only to glb');
+  if (val !== 'optimized') {
+    failDecl(file, 'encoding must be optimized');
   }
   return val;
 };
@@ -127,7 +126,7 @@ const readModelPathAttr = (
   file: string,
 ): string | undefined => {
   if (val === undefined) return undefined;
-  if (!['java_block', 'geckolib5', 'bedrock', 'glb', 'gltf'].includes(format)) {
+  if (!['java_block', 'geckolib5', 'bedrock', 'glb'].includes(format)) {
     failDecl(file, 'path is not supported for ' + format);
   }
   if (typeof val !== 'string' || !val.length) failDecl(file, 'path must be nonempty string');

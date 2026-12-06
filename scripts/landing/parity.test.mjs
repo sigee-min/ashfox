@@ -27,7 +27,7 @@ try {
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
         export { loadGlbFromCache } from ${src('scripts/landing/viewer/cache.js')};
         export { createVfxThreeGroup } from ${src('packages/render-core/src/vfxRender.ts')};
-        export { compileVfxRecipe, VFX_SHOWCASE_PRESETS } from ${src('packages/engine-core/src/index.ts')};
+        export { compileVfxRecipe, VFX_PALETTES } from ${src('packages/engine-core/src/index.ts')};
       `,
       resolveDir: repoRoot,
       loader: 'js',
@@ -199,7 +199,58 @@ try {
   }
 
   // 5. The observe VFX renderer (sheets, replay GIFs) blends exactly like the shipped SDK.
-  for (const recipe of Object.values(P.VFX_SHOWCASE_PRESETS)) {
+  const vfxRecipes = [
+    {
+      schema: 'ashfox 1',
+      kind: 'vfx',
+      name: 'parity_additive',
+      durationSeconds: 0.5,
+      fps: 30,
+      loop: 'once',
+      palette: P.VFX_PALETTES.EmberSolar,
+      elements: [
+        {
+          id: 'slash',
+          startTime: 0,
+          endTime: 0.4,
+          blendMode: 'additive',
+          primitive: { kind: 'ring', innerRadius: 2, outerRadius: 6 },
+          texture: { kind: 'ring_wave', width: 32, height: 32, blendMode: 'additive', seed: 1 },
+          colorRole: 'core',
+          scaleCurve: [
+            { t: 0, value: 0.7 },
+            { t: 1, value: 1.1 },
+          ],
+          alphaCurve: [
+            { t: 0, value: 1 },
+            { t: 1, value: 0 },
+          ],
+        },
+      ],
+      emitters: [
+        {
+          id: 'sparks',
+          startTime: 0,
+          endTime: 0.4,
+          seed: 7,
+          count: 8,
+          shape: 'point',
+          particle: 'shard',
+          speedMin: 4,
+          speedMax: 8,
+          lifeMin: 0.2,
+          lifeMax: 0.4,
+          sizeOverLife: [
+            { t: 0, value: 1 },
+            { t: 1, value: 0 },
+          ],
+          colorOverLife: ['core', 'mid', 'edge'],
+          blendMode: 'blend',
+        },
+      ],
+    },
+  ];
+  for (const recipe of vfxRecipes) {
     const vfx = P.compileVfxRecipe(recipe);
     const state = P.createVfxThreeGroup(vfx);
     const materials = [

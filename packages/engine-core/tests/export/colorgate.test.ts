@@ -264,10 +264,10 @@ const unlit = compileTex('emissive', false);
 assert.notDeepEqual(unlit.up, unlit.down, 'unlit (emissive) targets keep authored voxel tone');
 const litGrain = compileTex('default', false, true);
 const litAo = compileTex('default', true, true);
-assert.ok(litAo.tex.pbr?.metallicRoughnessPngBase64, 'contact AO is carried by ORM.R');
-assert.ok(litAo.tex.pbr?.normalPngBase64, 'grain relief emits a normal map');
-assert.equal(
-  litAo.tex.pbr?.normalPngBase64,
-  litGrain.tex.pbr?.normalPngBase64,
+assert.ok(litAo.tex.pbr?.metallicRoughness, 'contact AO is carried by ORM.R');
+assert.ok(litAo.tex.pbr?.normal, 'grain relief emits a normal map');
+assert.deepEqual(
+  litAo.tex.pbr?.normal,
+  litGrain.tex.pbr?.normal,
   'contact AO must not change the normal map',
 );

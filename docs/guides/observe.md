@@ -77,7 +77,7 @@ Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses
 
 ## Declare `outputs` and run `build`
 
-Declare build targets inside the entry's `outputs { ... }` clause (optional; defaults are portable GLB for models, PNG for sprites, WAV for sounds, and both `java_structure` `.nbt` and portable `.glb` for structures):
+Declare build targets inside the entry's `outputs { ... }` clause (optional; defaults are compressed GLB for models, PNG for sprites, WAV for sounds, and both `java_structure` `.nbt` and compressed `.glb` for structures):
 
 ```text
 model marker {

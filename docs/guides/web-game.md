@@ -45,7 +45,7 @@ That script builds a complete bundle and copies only its selected runtime folder
 to `public/game-assets`. Captures are useful for reviewing source changes before
 checking the result under the game's camera and lighting.
 
-The sample uses one engine unit per meter, portable GLB and nearest sprite
+The sample uses one engine unit per meter, compressed GLB and nearest sprite
 filtering. The loader handles glTF axes; do not also rotate the source to compensate.
 Source models encode one `u` as 1/16 meter. `unitsPerMeter` is an import hint and is
 applied once by the sample. The HTML item is a UI image, so its CSS size controls

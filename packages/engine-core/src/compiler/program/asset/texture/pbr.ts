@@ -1,5 +1,5 @@
 import { clampByte } from '../../../../math/scalar';
-import type { TexturePbrMaterial } from '../../../../model/texture';
+import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/texture';
 import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
 import { docsHint } from '../../../../project/source/suggest';
@@ -7,13 +7,10 @@ import { srgbLuma } from '../../../../textures/color';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../../textures/curvature';
 import {
   grainHeightOffset,
-  synthesizeNormalMapPngBase64,
+  synthesizeNormalMapRgba,
   type NormalGrainKind,
   type NormalRegionBounds,
 } from '../../../../textures/normalMap';
-import { encodeBase64Bytes } from '../../../../textures/textureRecipe/base64';
-import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
-import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import type { GrainMode } from '../../../../model/telemetry';
 import type { TextureExpressionContext } from './expressions';
 import { toneColor, type PaintGrid, type PaintTone, type TextureRegion } from './raster';
@@ -266,9 +263,12 @@ const paintChartPbrPixels = (
   extrudePbrBorder(rgba, atlasWidth, atlasHeight, entry);
 };
 
-/** Encode linear RGBA bytes as a deterministic canonical PNG. */
-const encodeLinearRgbaPngBase64 = (width: number, height: number, rgba: Uint8Array): string =>
-  encodeBase64Bytes(encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba)));
+/** Wrap linear RGBA bytes directly as an in-memory PBR raster. */
+const createPbrMapRaster = (
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+): TexturePbrMapRaster => ({ width, height, rgba });
 
 const resolveRegionNormalStrength = (
   entry: ChartPbrGridEntry,
@@ -341,7 +341,7 @@ const synthesizeAtlasNormal = (
   height: number,
   entries: readonly ChartPbrGridEntry[],
   renderMode: 'default' | 'emissive',
-): string | undefined => {
+): TexturePbrMapRaster | undefined => {
   const regions: NormalRegionBounds[] = [];
   const heights = new Float32Array(width * height).fill(0.5);
   let active = false;
@@ -365,7 +365,7 @@ const synthesizeAtlasNormal = (
       });
     }
   }
-  return active ? synthesizeNormalMapPngBase64(width, height, heights, regions) : undefined;
+  return active ? synthesizeNormalMapRgba(width, height, heights, regions) : undefined;
 };
 
 const synthesizeMetallicRoughness = (
@@ -374,7 +374,7 @@ const synthesizeMetallicRoughness = (
   entries: readonly ChartPbrGridEntry[],
   defaults: ChartPbrSettings,
   renderMode: 'default' | 'emissive',
-): string | undefined => {
+): TexturePbrMapRaster | undefined => {
   if (isUniformPbr(entries, defaults, renderMode)) return undefined;
   const rgba = new Uint8Array(width * height * 4);
   const bgR = clampByte(defaults.roughness * 255);
@@ -386,7 +386,7 @@ const synthesizeMetallicRoughness = (
     rgba[i + 3] = 255;
   }
   for (const entry of entries) paintChartPbrPixels(rgba, width, height, entry, renderMode);
-  return encodeLinearRgbaPngBase64(width, height, rgba);
+  return createPbrMapRaster(width, height, rgba);
 };
 
 const meanOpaqueEntryLuma = (grid: PaintGrid, lumaTable: Float32Array): number => {
@@ -419,7 +419,7 @@ const calibrateAutoMetallicEntries = (
     };
   });
 
-/** Synthesize scalar PBR factors, optional MetallicRoughness+AO PNG, and optional Normal PNG. */
+/** Synthesize scalar PBR factors, optional MetallicRoughness+AO raster, and optional Normal raster. */
 export const synthesizeAtlasPbr = (
   width: number,
   height: number,
@@ -429,13 +429,19 @@ export const synthesizeAtlasPbr = (
 ): TexturePbrMaterial | undefined => {
   const calibrated = calibrateAutoMetallicEntries(entries);
   const sample = calibrated[0]?.pbr ?? defaults;
-  const mrPng = synthesizeMetallicRoughness(width, height, calibrated, defaults, renderMode);
-  const normalPng = synthesizeAtlasNormal(width, height, calibrated, renderMode);
-  const roughness = mrPng ? defaults.roughness : sample.roughness;
-  const metallic = mrPng ? defaults.metallic : sample.metallic;
+  const metallicRoughness = synthesizeMetallicRoughness(
+    width,
+    height,
+    calibrated,
+    defaults,
+    renderMode,
+  );
+  const normal = synthesizeAtlasNormal(width, height, calibrated, renderMode);
+  const roughness = metallicRoughness ? defaults.roughness : sample.roughness;
+  const metallic = metallicRoughness ? defaults.metallic : sample.metallic;
   if (
-    !mrPng &&
-    !normalPng &&
+    !metallicRoughness &&
+    !normal &&
     roughness === DEFAULT_PBR_ROUGHNESS &&
     metallic === DEFAULT_PBR_METALLIC
   ) {
@@ -444,7 +450,7 @@ export const synthesizeAtlasPbr = (
   return Object.freeze({
     roughness,
     metallic,
-    ...(mrPng ? { metallicRoughnessPngBase64: mrPng } : {}),
-    ...(normalPng ? { normalPngBase64: normalPng } : {}),
+    ...(metallicRoughness ? { metallicRoughness } : {}),
+    ...(normal ? { normal } : {}),
   });
 };

@@ -50,7 +50,6 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
   const adapted = adaptProjectForExport(doc, { target: 'glb', modelPath: 'knight_paladin' });
   const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' });
   const bundle = await exportGltfResolved(validated.document, opened.project.build, {
-    encoding: 'optimized',
     resolveBlob: async (ref) => {
       const t = texByKey.get(ref.key);
       return t
@@ -96,7 +95,6 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
     validateExportTarget(hAdapted, { profileId: 'gltf.2', errorMessage: 'err' }).document,
     opened.project.build,
     {
-      encoding: 'optimized',
       resolveBlob: async (ref) => {
         const t = texByKey.get(ref.key);
         return t
@@ -117,7 +115,7 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
     (p) => p.kind === 'structure' && p.entry.entryName === 'tavern',
   );
   assert.ok(tavern && tavern.kind === 'structure');
-  const tGlb = buildStructureGlbBytes(tavern.structure, { encoding: 'optimized' });
+  const tGlb = buildStructureGlbBytes(tavern.structure);
   const tMetrics = inspectGlbPerformance(tGlb);
   assert.ok(tMetrics.drawCalls <= 8, `Expected tavern DC <= 8 (was 15), got ${tMetrics.drawCalls}`);
   assert.ok(
@@ -164,7 +162,7 @@ structure prop_hall {
         }
       : undefined,
   };
-  const glb = buildStructureGlbBytes(withProp, { encoding: 'optimized' });
+  const glb = buildStructureGlbBytes(withProp);
   const doc = parseGlbJson(glb) as {
     nodes: { name?: string; mesh?: number }[];
     meshes: { name?: string; primitives: { attributes: { POSITION: number } }[] }[];
@@ -173,9 +171,7 @@ structure prop_hall {
   assert.ok(doc.nodes.some((n) => n.name === 'prop_hall_mesh'));
   assert.equal(inspectGlbPerformance(glb).samplerCount, 1);
   assert.equal((await validator.validateBytes(glb)).issues.numErrors, 0);
-  const baseDoc = parseGlbJson(
-    buildStructureGlbBytes(baseOut, { encoding: 'optimized' }),
-  ) as typeof doc;
+  const baseDoc = parseGlbJson(buildStructureGlbBytes(baseOut)) as typeof doc;
   const lod1Verts = (d: typeof doc) => {
     const m = d.meshes.find((x) => x.name === 'prop_hall_lod1');
     return (m?.primitives ?? []).reduce(
@@ -237,7 +233,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
   const lod0Atlas = withProp.bakedMesh.textures['struct_atlas_opaque']!;
   const lod1Atlas = withProp.lodLevels?.lod1.textures['struct_atlas_opaque'];
   assert.ok(lod1Atlas && lod0Atlas.source.contentHash !== lod1Atlas.source.contentHash);
-  const lod1ImgBase = extractLod1Png(buildStructureGlbBytes(withProp, { encoding: 'optimized' }));
+  const lod1ImgBase = extractLod1Png(buildStructureGlbBytes(withProp));
   const barrierTex = Object.values(barrier.model.textures)[0]!;
   const fakeLod0Tex = {
     ...lod0Atlas,
@@ -253,7 +249,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
       textures: { ...withProp.bakedMesh.textures, struct_atlas_opaque: fakeLod0Tex },
     },
   };
-  const lod1ImgAlt = extractLod1Png(buildStructureGlbBytes(alt, { encoding: 'optimized' }));
+  const lod1ImgAlt = extractLod1Png(buildStructureGlbBytes(alt));
   assert.equal(
     Buffer.compare(lod1ImgBase, lod1ImgAlt),
     0,
@@ -343,7 +339,6 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
   const ad = adaptProjectForExport(doc, { target: 'glb', modelPath: 'pbr_diff' });
   const val = validateExportTarget(ad, { profileId: 'gltf.2', errorMessage: 'err' });
   const b = await exportGltfResolved(val.document, opened.project.build, {
-    encoding: 'optimized',
     resolveBlob: async () => ({ bytes: png16, contentType: 'image/png' }),
   });
   const glb = b.files.find((f) => f.kind === 'binary' && f.role === 'model');
@@ -371,7 +366,6 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
   const bigAd = adaptProjectForExport(bigDoc, { target: 'glb', modelPath: 'big_fb' });
   const bigVal = validateExportTarget(bigAd, { profileId: 'gltf.2', errorMessage: 'err' });
   const bigB = await exportGltfResolved(bigVal.document, opened.project.build, {
-    encoding: 'optimized',
     resolveBlob: async () => ({ bytes: png2048, contentType: 'image/png' }),
   });
   assert.ok(bigB.files.some((f) => f.kind === 'binary' && f.role === 'model'));

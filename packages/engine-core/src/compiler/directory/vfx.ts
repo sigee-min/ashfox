@@ -176,11 +176,7 @@ const createModuleIndex = (
   paths: Set<string>,
 ): VfxModuleIndex => {
   const idx: VfxModuleIndex = {
-    palettes: new Map<string, VfxPalette>(
-      Object.entries(VFX_PALETTES)
-        .map(([, p]) => [p.name, p] as const)
-        .concat(Object.entries(VFX_PALETTES)),
-    ),
+    palettes: new Map<string, VfxPalette>(Object.entries(VFX_PALETTES)),
     palettesByOwner: new Map(),
     deferredPalettesByOwner: new Map(),
     paramsByAlias: new Map(),

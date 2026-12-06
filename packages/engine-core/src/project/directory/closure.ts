@@ -78,7 +78,6 @@ export const collectEntryClosure = (
     seen.add(cur);
     const meta = metaByPath.get(cur);
     if (!meta) return null;
-    if (kind === 'world' && cur !== entryPath) continue;
     if (!enqueueClosureImports(cur, meta.imports, allowPkg, packages, metaByPath, seen, queue))
       return null;
   }

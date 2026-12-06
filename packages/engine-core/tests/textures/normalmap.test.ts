@@ -10,14 +10,13 @@ import {
   rasterizeTexture,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { decodePngBase64Rgba } from '../../src/audit/raster/pngDecode';
 import { computeOrthogonalTangents } from '../../src/export/targets/gltf/mesh/tangent';
 import {
   applyCurvatureOklch,
   applyCurvaturePbr,
   bakeChartCurvatureMask,
 } from '../../src/textures/curvature';
-import { grainHeightOffset, synthesizeNormalMapPngBase64 } from '../../src/textures/normalMap';
+import { grainHeightOffset, synthesizeNormalMapRgba } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
 import { testStructureSource } from '../support/structuresource';
 
@@ -100,9 +99,7 @@ const parseGlb = (glb: Uint8Array) => {
 const testScharrNormalSynthesis = (): void => {
   const flat = new Float32Array(16 * 16).fill(0.5);
   assert.equal(
-    synthesizeNormalMapPngBase64(16, 16, flat, [
-      { x: 0, y: 0, width: 16, height: 16, strength: 0.5 },
-    ]),
+    synthesizeNormalMapRgba(16, 16, flat, [{ x: 0, y: 0, width: 16, height: 16, strength: 0.5 }]),
     undefined,
   );
   const sloped = new Float32Array(16 * 16).fill(0.5);
@@ -112,20 +109,17 @@ const testScharrNormalSynthesis = (): void => {
     }
   }
   assert.equal(
-    synthesizeNormalMapPngBase64(16, 16, sloped, [
-      { x: 0, y: 0, width: 16, height: 16, strength: 0 },
-    ]),
+    synthesizeNormalMapRgba(16, 16, sloped, [{ x: 0, y: 0, width: 16, height: 16, strength: 0 }]),
     undefined,
   );
-  const b64A = synthesizeNormalMapPngBase64(16, 16, sloped, [
+  const decoded = synthesizeNormalMapRgba(16, 16, sloped, [
     { x: 0, y: 0, width: 16, height: 16, strength: 0.6 },
   ]);
-  const b64B = synthesizeNormalMapPngBase64(16, 16, sloped, [
+  const normB = synthesizeNormalMapRgba(16, 16, sloped, [
     { x: 0, y: 0, width: 16, height: 16, strength: 0.6 },
   ]);
-  assert.ok(b64A && b64A === b64B, 'normal PNG synthesis must be deterministic');
-  const decoded = decodePngBase64Rgba(b64A);
-  assert.ok(decoded !== null, 'decoded normal PNG must be valid');
+  assert.ok(decoded !== undefined && normB !== undefined);
+  assert.deepEqual(decoded, normB, 'normal synthesis must be deterministic');
   const stepOff = (8 * 16 + 7) * 4;
   assert.ok(
     decoded.rgba[stepOff]! < 120,
@@ -137,11 +131,10 @@ const testScharrNormalSynthesis = (): void => {
   // normal toward image-down, so green must drop below 128.
   const rampUp = new Float32Array(16 * 16);
   for (let y = 0; y < 16; y += 1) rampUp.fill(1 - y / 15, y * 16, y * 16 + 16);
-  const rampB64 = synthesizeNormalMapPngBase64(16, 16, rampUp, [
+  const ramp = synthesizeNormalMapRgba(16, 16, rampUp, [
     { x: 0, y: 0, width: 16, height: 16, strength: 0.6 },
   ]);
-  const ramp = rampB64 ? decodePngBase64Rgba(rampB64) : null;
-  assert.ok(ramp !== null, 'ramp normal PNG must decode');
+  assert.ok(ramp !== undefined, 'ramp normal map must synthesize');
   const rampOff = (8 * 16 + 8) * 4;
   assert.ok(ramp.rgba[rampOff + 1]! < 120, 'height rising toward image-up gives G < 128 (Y-up)');
   assert.equal(ramp.rgba[rampOff], 128, 'pure vertical ramp has neutral R=128');
@@ -229,7 +222,7 @@ model main {
   use Body as body { skeleton = R; skin = coat; }
 }`;
 
-const exportModel = async (source: string, encoding: 'portable' | 'optimized') => {
+const exportModel = async (source: string) => {
   const res = compileOne(source);
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
   if (!res.ok || res.products[0]?.kind !== 'model') throw new Error('compile failed');
@@ -253,7 +246,6 @@ const exportModel = async (source: string, encoding: 'portable' | 'optimized') =
           ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, t)), contentType: 'image/png' }
           : null;
       },
-      encoding,
     },
   );
   const glb = bundle.files.find((f) => f.path.endsWith('.glb'));
@@ -272,9 +264,9 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
         chart plate box { fill = steel; grain = brushed; }
       }
     }`);
-  const off = await exportModel(offSrc, 'portable');
+  const off = await exportModel(offSrc);
   const offTex = Object.values(off.prod.model.textures)[0]!;
-  assert.equal(offTex.pbr?.normalPngBase64, undefined, 'normal_strength = 0 omits normalPngBase64');
+  assert.equal(offTex.pbr?.normal, undefined, 'normal_strength = 0 omits normal raster');
   const offParsed = parseGlb(off.glb);
   assert.equal(offParsed.gltf.materials[0]!.normalTexture, undefined);
   assert.equal(offParsed.gltf.meshes[0]!.primitives[0]!.attributes.TANGENT, undefined);
@@ -295,20 +287,20 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
         }
       }
     }`);
-  for (const encoding of ['portable', 'optimized'] as const) {
-    const on = await exportModel(onSrc, encoding);
+  {
+    const on = await exportModel(onSrc);
     const onTex = Object.values(on.prod.model.textures)[0]!;
-    assert.ok(onTex.pbr?.normalPngBase64, 'active normal_strength emits shared normal PNG');
-    assert.ok(onTex.pbr?.metallicRoughnessPngBase64, 'active edge_wear emits shared MR+AO PNG');
+    assert.ok(onTex.pbr?.normal, 'active normal_strength emits shared normal raster');
+    assert.ok(onTex.pbr?.metallicRoughness, 'active edge_wear emits shared MR+AO raster');
     const parsed = parseGlb(on.glb);
     assert.equal(parsed.gltf.meshes[0]!.primitives.length, 1, '0 extra draw calls');
     const prim = parsed.gltf.meshes[0]!.primitives[0]!;
-    assert.ok(prim.attributes.TANGENT !== undefined, `${encoding} emits TANGENT attribute`);
+    assert.ok(prim.attributes.TANGENT !== undefined, 'emits TANGENT attribute');
     assert.ok(parsed.gltf.materials[prim.material!]!.normalTexture !== undefined);
     const tanAcc = parsed.gltf.accessors[prim.attributes.TANGENT!]!;
     assert.equal(tanAcc.type, 'VEC4');
     const rep = await validator.validateBytes(on.glb);
-    assert.equal(rep.issues.numErrors, 0, `${encoding}: ${JSON.stringify(rep.issues.messages)}`);
+    assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
   }
 
   const bad = compileOne(
@@ -385,9 +377,9 @@ model main {
     assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
     if (res.ok && res.products[0]?.kind === 'model') {
       const tex = Object.values(res.products[0].model.textures)[0]!;
-      assert.ok(tex.pbr?.normalPngBase64, `std ${c.mod}.${c.surf} carries calibrated normal map`);
+      assert.ok(tex.pbr?.normal, `std ${c.mod}.${c.surf} carries calibrated normal map`);
       assert.ok(
-        tex.pbr?.metallicRoughnessPngBase64,
+        tex.pbr?.metallicRoughness,
         `std ${c.mod}.${c.surf} carries calibrated edge_wear MR+AO`,
       );
     }
@@ -409,9 +401,6 @@ model main {
         prod.structure,
         'tavern',
         testStructureSource('tavern'),
-        {
-          encoding: 'optimized',
-        },
       );
       const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
       assert.ok(glbFile && glbFile.kind === 'binary');

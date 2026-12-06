@@ -64,4 +64,4 @@ module gameplay_rules {
 - **구조물 좌표계**: `.hooks.json`, glTF 앵커 노드, `extras.ashfox.hooks`, `.structure.json`은 하나의 좌표계(X/Z는 바닥 면 중앙, Y는 지면 기준)를 씁니다(`.nbt`는 그리드 셀 유지). `std.entry` 같은 소켓 앵커는 구조물 소켓에서 위치를 받으므로, `at` 없이 `room = cell; wall = south;`이면 남쪽 벽 중앙 바닥 셀입니다.
 - **리그 프레임**: 리그 `anchor`와 `socket` 프레임은 관절에 붙은 훅 앵커(스키마 `rig.anchor`, `rig.socket`, 소켓 계약은 `props.contract`)로 내보냅니다. `equip(socket, …)`은 이 프레임에만 장착하며 모르는 소켓이면 실패합니다. 훅 앵커는 리그 프레임 id를 재사용할 수 없습니다(`hooks.duplicate-rig-frame`).
 - **glTF**: 3D 모델과 구조물은 추가 드로우 콜 없이 `anchor_<id>` 빈 노드(`bone` 지정 시 해당 본 노드의 자식)를 추가하며, 정규화된 훅 페이로드를 `extras.ashfox.hooks`에 기록합니다. 앵커와 `hitzone_<id>` 노드는 본 로컬 포즈 `inverse(boneWorld) * 모델공간포즈`를 가지며, 런타임 SDK의 유일한 배치 기준입니다. `.hooks.json` 위치는 모델 공간 메타데이터일 뿐 대체값으로 쓰지 않습니다([엔진 계약](../guides/sdk.md#엔진-계약)).
-- **타입 코드 생성**: `--bindings ts|cs|gd` (예: `ashfox build --bindings ts,cs,gd`)를 전달하면 `<build>/bindings/` 아래에 TypeScript(`.d.ts`), Unity C#(`.cs`), Godot GDScript(`.gd`) 바인딩이 생성됩니다.
+- **타입 코드 생성**: `--sdk three|unity|godot` (예: `ashfox build --sdk three,unity,godot`)를 전달하면 `<build>/sdk/` 아래의 런타임 SDK와 함께 타입 훅 스키마가 생성됩니다.

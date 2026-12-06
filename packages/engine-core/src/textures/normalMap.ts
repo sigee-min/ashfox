@@ -1,8 +1,6 @@
 import { clampByte } from '../math/scalar';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { encodeBase64Bytes } from './textureRecipe/base64';
-import { encodeCanonicalPng } from './textureRecipe/png';
-import { createCanonicalTextureRaster } from './textureRecipe/raster';
+import type { TexturePbrMapRaster } from '../model/texture';
 
 export type NormalGrainKind =
   'clustered' | 'soft' | 'fur' | 'wood' | 'cloth' | 'brushed' | 'stone' | 'none';
@@ -188,16 +186,16 @@ const applyRegionNormals = (
 };
 
 /**
- * Apply 3x3 Scharr gradient filter on a scalar height field [0, 1] and encode
- * an OpenGL/glTF tangent-space normal map PNG around RGB (128, 128, 255).
+ * Apply 3x3 Scharr gradient filter on a scalar height field [0, 1] and synthesize an
+ * OpenGL/glTF tangent-space normal map raster around RGB (128, 128, 255).
  * Returns undefined when all regions have zero effective strength or flat normals.
  */
-export const synthesizeNormalMapPngBase64 = (
+export const synthesizeNormalMapRgba = (
   width: number,
   height: number,
   heights: Float32Array,
   regions: readonly NormalRegionBounds[],
-): string | undefined => {
+): TexturePbrMapRaster | undefined => {
   if (width <= 0 || height <= 0 || regions.every((r) => r.strength <= 0)) return undefined;
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < rgba.length; i += 4) {
@@ -210,6 +208,5 @@ export const synthesizeNormalMapPngBase64 = (
   for (const region of regions) {
     if (applyRegionNormals(heights, width, height, region, rgba)) hasRelief = true;
   }
-  if (!hasRelief) return undefined;
-  return encodeBase64Bytes(encodeCanonicalPng(createCanonicalTextureRaster(width, height, rgba)));
+  return hasRelief ? { width, height, rgba } : undefined;
 };

@@ -6,7 +6,9 @@ import type { AshfoxSettingsOverride } from '../settings';
 
 export {
   ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   ASHFOX_PACKAGE_FORMAT,
+  ASHFOX_PACKAGE_VERSION,
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
@@ -77,6 +79,13 @@ export {
   resolvePackageImport,
   resolveWorkspaceImport,
 } from '../project/directory/closure';
+export {
+  buildStandaloneWorkspace,
+  sliceWorkspace,
+  type SliceWorkspaceOptions,
+  type StandaloneWorkspaceOptions,
+  type WorkspaceSliceResult,
+} from '../project/directory/slice';
 export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],

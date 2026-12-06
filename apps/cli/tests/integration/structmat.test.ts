@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
+import { encodeTransportJson } from '@ashfox/internal-contracts';
 import {
   PBR_OCCLUSION_STRENGTH,
   buildStructureGlbBytes,
@@ -215,7 +216,7 @@ assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagn
 const prod = compiled.ok ? compiled.products.find((p) => p.kind === 'structure') : undefined;
 assert.ok(prod?.kind === 'structure');
 const { bakedMesh } = prod.structure;
-const glb = buildStructureGlbBytes(prod.structure, { encoding: 'portable', includeLods: false });
+const glb = buildStructureGlbBytes(prod.structure, { includeLods: false });
 const jsonLen = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);
 const gltf = JSON.parse(Buffer.from(glb.subarray(20, 20 + jsonLen)).toString('utf8')) as {
   textures: { name?: string; sampler?: number }[];
@@ -283,5 +284,32 @@ batches.forEach((batch, i) => {
   }
 });
 for (const dispose of disposables) dispose();
+
+// Real compiled structure binary PBR rasters survive JSON wire transport with flipY = false.
+for (const wireMesh of [
+  JSON.parse(encodeTransportJson(bakedMesh)) as StructureBakedMesh,
+  JSON.parse(JSON.stringify(bakedMesh)) as StructureBakedMesh,
+]) {
+  const wireRoot = new THREE.Group();
+  const wireDisposables: (() => void)[] = [];
+  appendBakedBatches(wireRoot, wireMesh, false, null, wireDisposables);
+  assert.equal(wireRoot.children.length, bakedMesh.batches.length);
+  const opaqueIdx = wireMesh.batches.findIndex((b) => b.layer === 'opaque');
+  assert.ok(opaqueIdx >= 0);
+  const mat = (wireRoot.children[opaqueIdx] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  assert.ok(mat.map instanceof THREE.DataTexture);
+  assert.ok(mat.roughnessMap instanceof THREE.DataTexture);
+  assert.ok(mat.normalMap instanceof THREE.DataTexture);
+  assert.equal(mat.map.flipY, false);
+  assert.equal(mat.roughnessMap.flipY, false);
+  assert.equal(mat.normalMap.flipY, false);
+  assert.ok(mat.roughnessMap.image.data instanceof Uint8Array);
+  const origTex: TextureAsset = bakedMesh.textures[wireMesh.batches[opaqueIdx]!.textureId]!;
+  assert.deepEqual(
+    Array.from(mat.roughnessMap.image.data),
+    Array.from(origTex.pbr!.metallicRoughness!.rgba),
+  );
+  for (const dispose of wireDisposables) dispose();
+}
 
 console.log('render-core structure layer materials match the engine descriptor and shipped GLB');

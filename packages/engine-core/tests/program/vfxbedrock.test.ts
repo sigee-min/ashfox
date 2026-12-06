@@ -10,7 +10,7 @@ import {
 } from '../../src/vfx/contract';
 import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
 import { bakedParticleCount } from '../../src/vfx/particles';
-import { VFX_SHOWCASE_PRESETS } from '../../src/vfx/presets';
+import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 
 // Bedrock lowering parity: the `.particle.json` export reads the same recipe the baked GLB,
 // flipbook and preview read, so its curves and timing must agree with the simulation.
@@ -70,7 +70,7 @@ const evalMolang = (expr: string | number, t: number): number => {
   return new Function('t', 'clamp', `return ${js};`)(t, clamp) as number;
 };
 
-const presets = Object.entries(VFX_SHOWCASE_PRESETS) as [string, VfxRecipe][];
+const presets = Object.entries(compileShowcaseVfxRecipesCached()) as [string, VfxRecipe][];
 assert.ok(presets.some(([, r]) => r.emitters.length > 0));
 
 for (const [name, recipe] of presets) {

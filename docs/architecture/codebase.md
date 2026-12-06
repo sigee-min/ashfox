@@ -281,9 +281,8 @@ and archives, and its Node adapters own built-in WASM Vorbis encoding and public
 See [resource-pack configuration](../guides/minecraft-packs.md). Pack-format choices are
 project data; changing a version label does not change the source compiler.
 
-The sibling `game_assets` pack emits engine-neutral GLB/PNG/audio, hook bindings,
-and a closed runtime manifest. CLI GLB exports choose portable encoding by default,
-with optimized encoding explicit in workspace exports. See [game assets](../guides/game-assets.md).
+The sibling `game_assets` pack emits engine-neutral GLB/PNG/audio and a closed runtime
+manifest, with typed runtime hook schemas emitted via `--sdk`. See [game assets](../guides/game-assets.md).
 
 ## Shared observation renderer
 

@@ -21,10 +21,7 @@ type CompiledModelProduct = Extract<
   { kind: 'model' }
 >;
 
-const exportModelGlb = async (
-  prod: CompiledModelProduct,
-  encoding: 'portable' | 'optimized',
-): Promise<Uint8Array> => {
+const exportModelGlb = async (prod: CompiledModelProduct): Promise<Uint8Array> => {
   const opened = openAssetProject({
     workspace: prod.workspace,
     entry: prod.entry,
@@ -44,7 +41,6 @@ const exportModelGlb = async (
           ? { bytes: encodeCanonicalPng(rasterizeTexture(doc, t)), contentType: 'image/png' }
           : null;
       },
-      encoding,
     },
   );
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
@@ -164,8 +160,8 @@ const testUniformScalarPbr = async (): Promise<void> => {
   const tex = Object.values(prod.model.textures)[0]!;
   assert.equal(tex.pbr?.roughness, 0.72);
   assert.equal(tex.pbr?.metallic, 0.15);
-  assert.equal(tex.pbr?.metallicRoughnessPngBase64, undefined);
-  const glb = await exportModelGlb(prod, 'portable');
+  assert.equal(tex.pbr?.metallicRoughness, undefined);
+  const glb = await exportModelGlb(prod);
   const gltf = parseGlbJson(glb);
   assert.equal(gltf.meshes[0]!.primitives.length, 1);
   const matIdx = gltf.meshes[0]!.primitives[0]!.material as number;
@@ -204,7 +200,7 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
   assert.equal(prod.kind, 'model');
   if (prod.kind !== 'model') return;
   const tex = Object.values(prod.model.textures)[0]!;
-  assert.ok(tex.pbr?.metallicRoughnessPngBase64, 'mixed PBR charts synthesize shared MR+AO PNG');
+  assert.ok(tex.pbr?.metallicRoughness, 'mixed PBR charts synthesize shared MR+AO raster');
 
   const horn = prod.model.scene.nodes['body/root/horn'];
   const ramp = prod.model.scene.nodes['body/root/ramp'];
@@ -239,7 +235,7 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
   }
 
   // GLB export emits 1 draw call (merged static primitive) + MR texture + occlusionTexture.
-  const glb = await exportModelGlb(prod, 'optimized');
+  const glb = await exportModelGlb(prod);
   const gltf = parseGlbJson(glb);
   assert.equal(gltf.meshes[0]!.primitives.length, 1);
   const matIdx = gltf.meshes[0]!.primitives[0]!.material as number;
@@ -314,7 +310,7 @@ const testFacialExpressions = async (): Promise<void> => {
   assert.deepEqual(blink.transform.scale, [0, 0, 0]);
   assert.ok(Math.abs(neutral.transform.position[2] - -2.02) < 1e-4);
 
-  const glb = await exportModelGlb(prod, 'portable');
+  const glb = await exportModelGlb(prod);
   const gltf = parseGlbJson(glb);
   assert.equal(gltf.meshes[0]!.primitives.length, 1, 'expressions share single atlas / draw call');
   assert.ok(
@@ -340,16 +336,13 @@ const testStructureTilePbr = async (): Promise<void> => {
   assert.ok(prod && prod.kind === 'structure');
   if (!prod || prod.kind !== 'structure') return;
   const texWithPbr = Object.values(prod.structure.bakedMesh.textures).filter(
-    (t) => t.pbr?.metallicRoughnessPngBase64 !== undefined,
+    (t) => t.pbr?.metallicRoughness !== undefined,
   );
   assert.ok(texWithPbr.length > 0);
   const bundle = await exportStructureGltfResolved(
     prod.structure,
     'structure',
     testStructureSource('structure'),
-    {
-      encoding: 'portable',
-    },
   );
   const glbFile = bundle.files.find((f) => f.path.endsWith('.glb'));
   assert.ok(glbFile && glbFile.kind === 'binary');

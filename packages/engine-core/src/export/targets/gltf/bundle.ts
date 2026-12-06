@@ -34,42 +34,25 @@ export const createGltfBundle = (
   findings: readonly InvariantFinding[],
   crowdBat?: BakedCrowdBat | null,
 ): ExportBundle => {
-  assertValidatedExportTargetDocument(document, ['glb', 'gltf']);
+  assertValidatedExportTargetDocument(document, ['glb']);
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') {
     throw new Error('Project does not use the gltf.2 profile.');
   }
-  const modelPath = `${profile.modelPath}.${profile.container}`;
-  const binaryPath = `${profile.modelPath}.bin`;
-  const modelFile =
-    profile.container === 'gltf'
-      ? createCompactJsonExportFile('model', modelPath, compiled.document, 'model/gltf+json')
-      : ({
-          kind: 'binary',
-          role: 'model',
-          path: modelPath,
-          contentType: 'model/gltf-binary',
-          data: buildGlb(compiled.document, compiled.binary),
-        } satisfies BinaryExportFile);
-  const binaryFiles: BinaryExportFile[] =
-    profile.container === 'gltf' && compiled.binary.byteLength > 0
-      ? [
-          {
-            kind: 'binary',
-            role: 'buffer',
-            path: binaryPath,
-            contentType: 'application/octet-stream',
-            data: compiled.binary,
-          },
-        ]
-      : [];
-
+  const modelPath = `${profile.modelPath}.glb`;
+  const modelFile: BinaryExportFile = {
+    kind: 'binary',
+    role: 'model',
+    path: modelPath,
+    contentType: 'model/gltf-binary',
+    data: buildGlb(compiled.document, compiled.binary),
+  };
   const crowdFiles = buildCrowdBatFiles(profile.modelPath, crowdBat);
 
   return createExportBundle(document, build, findings, {
-    target: exportTargetDescriptorForPreset(profile.container).target,
+    target: exportTargetDescriptorForPreset('glb').target,
     rootPath: 'gltf',
     entrypoints: [modelPath],
-    files: [modelFile, ...binaryFiles, ...compiled.textureFiles, ...crowdFiles],
+    files: [modelFile, ...crowdFiles],
   });
 };

@@ -127,7 +127,7 @@ const writeCurrentPointer = (output: string, bundleHash: string): void => {
  */
 const replaceGeneratedDirectory = (
   output: string,
-  name: 'bindings' | 'sdk',
+  name: 'sdk',
   files: readonly { readonly fileName: string; readonly content: string }[] | undefined,
 ): readonly string[] => {
   const target = path.join(output, name);
@@ -162,7 +162,6 @@ export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
       publishMirrorAsset(snapshot.root, destination, bundle.bundleHash, asset),
     );
     assertSnapshot(snapshot);
-    const bindings = replaceGeneratedDirectory(output, 'bindings', bundle.bindings);
     const sdk = replaceGeneratedDirectory(output, 'sdk', bundle.sdk);
     writeCurrentPointer(output, bundle.bundleHash);
     return {
@@ -171,7 +170,6 @@ export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
       bundlePath: destination,
       catalogPath: path.join(destination, 'catalog.json'),
       exports,
-      ...(bindings.length > 0 ? { bindings } : {}),
       ...(sdk.length > 0 ? { sdk } : {}),
     };
   } finally {

@@ -6,9 +6,8 @@ export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormat
   if (arguments.length !== 1)
     throw new TypeError('exportProfileForAdapter expects exactly one closed input.');
   switch (input.target) {
-    case 'gltf':
     case 'glb': {
-      const compatibility = exportCompatibilityFor(input.target);
+      const compatibility = exportCompatibilityFor('glb');
       if (!compatibility) return null;
       return {
         ...compatibility.profile,

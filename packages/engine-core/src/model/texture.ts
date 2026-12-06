@@ -50,14 +50,24 @@ export interface TextureRaster {
  */
 export const PBR_OCCLUSION_STRENGTH = 1;
 
+export interface TexturePbrMapRaster {
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+}
+
 export interface TexturePbrMaterial {
   readonly roughness: number;
   readonly metallic: number;
-  /** Synthesized sRGB RGBA8 BaseColor PNG for procedural 128px surfaces. */
+  /** Synthesized sRGB RGBA8 BaseColor raster for procedural structure atlases. */
+  readonly baseColor?: TexturePbrMapRaster;
+  /** Synthesized ORMH raster (R=AO, G=roughness, B=metallic, A=height). */
+  readonly metallicRoughness?: TexturePbrMapRaster;
+  /** Synthesized OpenGL/glTF tangent-space normal raster (RGB around 128,128,255). */
+  readonly normal?: TexturePbrMapRaster;
+  /** Optional base64-encoded PNG fallbacks (lazily populated for preview bridges or JSON fixtures). */
   readonly baseColorPngBase64?: string;
-  /** Synthesized ORMH texture PNG (R=AO, G=roughness, B=metallic, A=height). */
   readonly metallicRoughnessPngBase64?: string;
-  /** Synthesized OpenGL/glTF tangent-space normal map PNG (RGB around 128,128,255). */
   readonly normalPngBase64?: string;
   /** Optional glTF normalTexture.scale multiplier (defaults to 1 when omitted). */
   readonly normalScale?: number;

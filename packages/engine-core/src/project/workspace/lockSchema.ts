@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import {
   ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
   type LockedDependency,
   type LockedFile,
   type LockedPackage,
@@ -228,7 +229,7 @@ export const readWorkspaceLock = (value: unknown): WorkspaceReadResult<Workspace
   if (value.format !== ASHFOX_LOCK_FORMAT) {
     return schemaFail('workspace.contract.format', 'Workspace lock format is invalid.');
   }
-  const lockVersion = readContractVersion(value.version, 'lock.version');
+  const lockVersion = readContractVersion(value.version, 'lock.version', ASHFOX_LOCK_VERSION);
   if (!lockVersion.ok) return lockVersion;
   const fingerprint = readSchemaText(value.compilerFingerprint, 'lock.compilerFingerprint');
   if (!fingerprint.ok) return fingerprint;
@@ -248,7 +249,7 @@ export const readWorkspaceLock = (value: unknown): WorkspaceReadResult<Workspace
     ok: true,
     value: Object.freeze({
       format: ASHFOX_LOCK_FORMAT,
-      version: 1,
+      version: ASHFOX_LOCK_VERSION,
       compilerFingerprint: fingerprint.value,
       packages: Object.freeze(packages.value.sort((a, b) => compareText(a.name, b.name))),
     }),

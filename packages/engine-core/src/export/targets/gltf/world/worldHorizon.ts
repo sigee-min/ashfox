@@ -284,7 +284,6 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
     quantizeGltfDocument({
       document: buildHorizonGltfDoc(`${product.id}_horizon`, writer, prim, imgBv, water, waterPrim),
       binary: bin,
-      textureFiles: [],
     }),
   );
   return buildGlb(compressed.document, compressed.binary);

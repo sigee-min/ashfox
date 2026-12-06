@@ -1,7 +1,7 @@
 export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
 export { readSnapshot } from './node/snapshot';
-export { checkSnapshot, compileBundle } from './bundle/compile';
+export { checkSnapshot } from './bundle/compile';
 export { verifyCurrent } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
@@ -13,7 +13,8 @@ export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
 export { packSharedWorldPropAtlas } from './packs/game/worldAtlas';
 export { parseSpriteNineSlice } from './bundle/delivery/sprite';
-export { readStandalone } from './node/standalone';
+export { compileWorldSettlementStructures, readStandalone } from './node/standalone';
+export { narrowSnapshotToEntries } from './node/planLayout';
 export { readSingleSnapshot } from './node/snapshot';
 export { loadBundledStdLibrary } from './node/stdlib';
 

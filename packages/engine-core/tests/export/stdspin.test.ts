@@ -8,7 +8,7 @@ import {
   readExportAdapterInput,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
-import { compileProjectBundle } from '../../src/export/pipeline/compile';
+import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 
 // #R2-5/#R2-10 golden: the std spin motions keep monotonic full turns on Minecraft targets.
 const repoRoot = path.resolve(__dirname, '../../../..');
@@ -168,28 +168,38 @@ const cases = [
   },
 ];
 
-for (const entry of cases) {
-  const project = openModel(entry.name, entry.source);
-  for (const target of ['bedrock', 'geckolib5'] as const) {
-    const bundle = compileProjectBundle(
-      project,
-      readExportAdapterInput({ target, namespace: 'ashfox', modelPath: `entity/${entry.name}` }),
-    );
-    const file = bundle.files.find((item) => item.kind === 'json' && /animation/u.test(item.path));
-    assert.ok(file?.kind === 'json', `${entry.name} ${target} animation JSON`);
-    const animations = (
-      file.data as { animations: Record<string, { bones: Record<string, { rotation?: unknown }> }> }
-    ).animations;
-    const [animation] = Object.values(animations);
-    assert.ok(animation);
-    for (const bone of entry.bones) {
-      const rotation = animation.bones[bone]?.rotation;
-      assertSpin(
-        `${entry.name} ${target} ${bone}`,
-        axisValues(rotation, entry.axis),
-        entry.turns,
-        [0, 1, 2].filter((axis) => axis !== entry.axis).map((axis) => axisValues(rotation, axis)),
+const pending = (async () => {
+  for (const entry of cases) {
+    const project = openModel(entry.name, entry.source);
+    for (const target of ['bedrock', 'geckolib5'] as const) {
+      const bundle = await compileProjectBundleResolved(
+        project,
+        readExportAdapterInput({ target, namespace: 'ashfox', modelPath: `entity/${entry.name}` }),
+        { resolveBlob: async () => null },
       );
+      const file = bundle.files.find(
+        (item) => item.kind === 'json' && /animation/u.test(item.path),
+      );
+      assert.ok(file?.kind === 'json', `${entry.name} ${target} animation JSON`);
+      const animations = (
+        file.data as {
+          animations: Record<string, { bones: Record<string, { rotation?: unknown }> }>;
+        }
+      ).animations;
+      const [animation] = Object.values(animations);
+      assert.ok(animation);
+      for (const bone of entry.bones) {
+        const rotation = animation.bones[bone]?.rotation;
+        assertSpin(
+          `${entry.name} ${target} ${bone}`,
+          axisValues(rotation, entry.axis),
+          entry.turns,
+          [0, 1, 2].filter((axis) => axis !== entry.axis).map((axis) => axisValues(rotation, axis)),
+        );
+      }
     }
   }
-}
+})();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

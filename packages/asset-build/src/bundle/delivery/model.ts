@@ -50,7 +50,7 @@ const modelAdapterForTarget = (target: DeliveryTarget): ExportAdapterInput => {
     };
   }
   return {
-    target: target.format === 'gltf' ? 'gltf' : 'glb',
+    target: 'glb',
     modelPath: target.modelPath || target.name,
   };
 };
@@ -69,12 +69,7 @@ const compileModelArtifacts = async (
   const document = opened.project.document;
   const textures = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
   const gltfOptions =
-    target.format === 'glb' || target.format === 'gltf'
-      ? {
-          encoding: target.encoding ?? 'portable',
-          ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
-        }
-      : {};
+    target.format === 'glb' && hasHooksContent(product.hooks) ? { hooks: product.hooks } : {};
   const bundle = await exportProductionProjectResolved(
     opened.project,
     modelAdapterForTarget(target),

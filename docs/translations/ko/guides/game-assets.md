@@ -14,15 +14,15 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 
 `audio: wav`에는 외부 인코더가 필요 없습니다. `audio: ogg`는 외부 도구 없이 내장 WebAssembly OGG Vorbis 인코더로 사운드를 변환합니다. 사운드가 없으면 오디오 인코딩을 실행하지 않습니다. WAV 원본 export는 별도로 유지됩니다. 항상 폴더를 출력하며 `archive: true`는 그 파일만 포함하고 루트에 `assets.json`을 두는 안정적인 ZIP을 추가합니다.
 
-## GLB 이식성과 임포트 설정
+## GLB 인코딩과 임포트 설정
 
-CLI GLB 기본값 `encoding: portable`은 표준 부동소수점 정점 속성을 저장하고 Meshopt 압축을 생략해 압축·메시 양자화 확장을 요구하지 않습니다. 텍스처·메시·재질·스킨·애니메이션은 GLB 하나에 들어갑니다. 정적 장면에는 idle이 필요 없지만 형상·텍스처 커버리지·작성한 애니메이션은 검증합니다. Minecraft 액터 대상의 idle 요건은 유지됩니다.
+모든 모델·구조물·VFX GLB는 정량화된 정점 속성과 Meshopt 압축을 사용한 단일 바이너리 압축 `.glb` 포맷으로 출력되며 텍스처·메시·재질·스킨·애니메이션 클립이 하나의 GLB에 포함됩니다. 정적 장면에는 idle이 필요 없지만 형상·텍스처 커버리지·작성한 애니메이션은 검증합니다. Minecraft 액터 대상의 idle 요건은 유지됩니다.
 
-더 작은 기존 인코딩을 명시적으로 선택할 수 있습니다.
+엄격한 성능 예산 게이트를 적용하려면 `encoding`을 선택할 수 있습니다.
 
 {{source-code:1}}
 
-런타임 매니페스트는 실제 `requiredExtensions`를 기록합니다. optimized는 대상 임포터에서 Meshopt·메시 양자화 지원이 필요할 수 있으므로 확인 전에는 portable을 사용하세요.
+런타임 매니페스트는 GLB의 `requiredExtensions`(`KHR_mesh_quantization`, `EXT_meshopt_compression`)를 기록합니다.
 
 GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코딩합니다. `coordinateSystem: gltf2`는 인코딩된 좌표계입니다. 축·좌우손 좌표계 변환은 엔진의 GLB 임포터에 맡기세요. `unitsPerMeter`는 추가로 적용된 변환이 아닌 게임 임포트 힌트이며, 임포터가 처리하지 않으면 한 번 적용합니다. 미터당 엔진 단위 하나는 1, 센티미터 단위는 100을 사용합니다.
 
@@ -55,7 +55,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 내보낸 GLB 에셋은 드로우 콜, 삼각형 수, 파일 크기, 3단계 LOD(`*_LOD0`, `*_LOD1`, `*_LOD2` 및 `MSFT_lod`)에 대한 엄격한 런타임 예산을 목표로 합니다.
 
-모든 모델·구조물 GLB는 인코딩과 관계없이 런타임 성능 예산(드로우 콜, 삼각형 수, 바이트, LOD 비율)으로 측정됩니다. 예산을 넘는 portable GLB는 초과한 지표와 권장 수정 방법을 알려 주는 `quality.performance` 경고와 함께 빌드되고, 예산을 넘는 `optimized` GLB는 빌드에 실패합니다.
+모든 모델·구조물 GLB는 인코딩과 관계없이 런타임 성능 예산(드로우 콜, 삼각형 수, 바이트, LOD 비율)으로 측정됩니다. 예산을 넘는 기본 GLB는 초과한 지표와 권장 수정 방법을 알려 주는 `quality.performance` 경고와 함께 빌드되고, 예산을 넘는 `optimized` GLB는 빌드에 실패합니다.
 
 | 에셋 등급 | 드로우 콜 | 삼각형 수 (LOD0) | GLB 크기 | LOD1 삼각형 비율 | LOD2 드로우 콜 |
 | --- | --- | --- | --- | --- | --- |

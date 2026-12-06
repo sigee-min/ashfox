@@ -1,9 +1,45 @@
 import assert from 'node:assert/strict';
-import { compileVfxRecipe, evalScalarLifeCurve, VFX_SHOWCASE_PRESETS } from '@ashfox/engine-core';
+import { compileVfxRecipe, evalScalarLifeCurve, VFX_PALETTES } from '@ashfox/engine-core';
 import { createVfxThreeGroup, evaluateVfxThreeGroup } from '@ashfox/render-core';
 
 // The observation preview must ease element life curves exactly like the engine evaluator.
-const vfx = compileVfxRecipe(VFX_SHOWCASE_PRESETS.flame_cleave);
+const vfx = compileVfxRecipe({
+  schema: 'ashfox 1',
+  kind: 'vfx',
+  name: 'flame_cleave',
+  durationSeconds: 0.65,
+  fps: 30,
+  loop: 'once',
+  palette: VFX_PALETTES.EmberSolar,
+  elements: [
+    {
+      id: 'main_slash',
+      startTime: 0.08,
+      endTime: 0.38,
+      blendMode: 'additive',
+      primitive: {
+        kind: 'slash_arc',
+        innerRadius: 7,
+        outerRadius: 18,
+        thetaStartDeg: -85,
+        thetaEndDeg: 105,
+      },
+      texture: { kind: 'slash_streak', width: 64, height: 64, blendMode: 'additive', seed: 11 },
+      colorRole: 'core',
+      scaleCurve: [
+        { t: 0, value: 0.7 },
+        { t: 0.4, value: 1.15, easing: 'ease_out' },
+        { t: 1, value: 1.25 },
+      ],
+      alphaCurve: [
+        { t: 0, value: 0.4 },
+        { t: 0.25, value: 1, easing: 'snap' },
+        { t: 1, value: 0, easing: 'ease_in' },
+      ],
+    },
+  ],
+  emitters: [],
+});
 const scene = createVfxThreeGroup(vfx);
 try {
   const slash = scene.elements.find((el) => el.spec.id === 'main_slash');

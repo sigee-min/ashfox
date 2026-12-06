@@ -1,8 +1,14 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { BuildFailure, publishBundle, readSnapshot, withOutputLocks } from '@ashfox/asset-build';
-import { SDK_TARGETS, type HookBindingTarget, type SdkTarget } from '@ashfox/engine-core';
+import {
+  BuildFailure,
+  compileNodeBundle,
+  publishBundle,
+  readSnapshot,
+  withOutputLocks,
+} from '@ashfox/asset-build';
+import { SDK_TARGETS, type SdkTarget } from '@ashfox/engine-core';
 import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
 import {
   hasSettingsOverride,
@@ -10,11 +16,9 @@ import {
   parseSetOverrides,
   resolveCliSettings,
 } from '../settings/env';
-import { runWorker } from '../worker';
 import { CLI_USAGE } from './usage';
 
 const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
-const VALID_BINDING_TARGETS = new Set<string>(['ts', 'cs', 'gd']);
 const VALID_SDK_TARGETS = new Set<string>(SDK_TARGETS);
 
 const parseTargetListValue = <T extends string>(
@@ -82,7 +86,7 @@ const collectBuildPositionals = (args: readonly string[]): readonly string[] => 
     if (a === '--json' || a === '--no-cache' || a === '--strict' || a.startsWith('--set=')) {
       continue;
     }
-    if (a === '--bindings' || a === '--sdk' || a === '--set') {
+    if (a === '--sdk' || a === '--set') {
       i += 1;
       continue;
     }
@@ -100,19 +104,12 @@ const parseBuildArgs = (
   readonly input: string;
   readonly noCache: boolean;
   readonly strict: boolean;
-  readonly bindings: readonly HookBindingTarget[];
   readonly sdk: readonly SdkTarget[];
   readonly setValues: readonly string[];
 } => {
   const jsonCount = args.filter((a) => a === '--json').length;
   const noCacheCount = args.filter((a) => a === '--no-cache').length;
   const strictCount = args.filter((a) => a === '--strict').length;
-  const bindings = parseTargetListFlag<HookBindingTarget>(
-    args,
-    '--bindings',
-    VALID_BINDING_TARGETS,
-    'ts|cs|gd',
-  );
   const sdk = parseTargetListFlag<SdkTarget>(args, '--sdk', VALID_SDK_TARGETS, 'three|unity|godot');
   const setValues = parseSetFlags(args);
   const positional = collectBuildPositionals(args);
@@ -133,7 +130,6 @@ const parseBuildArgs = (
     input: positional[0]!,
     noCache: noCacheCount === 1,
     strict: strictCount === 1,
-    bindings,
     sdk,
     setValues,
   };
@@ -148,13 +144,13 @@ const buildToolchainFingerprint = (executable: string): string =>
     arch: os.arch(),
   });
 
-/** Executes `ashfox build` inside a worker thread under output locks and publishes artifacts. */
+/** Executes `ashfox build` in-process using the worker-pooled compiler under output locks and publishes artifacts. */
 export const runBuildCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const { input, noCache, strict, bindings, sdk, setValues } = parseBuildArgs(args);
+  const { input, noCache, strict, sdk, setValues } = parseBuildArgs(args);
   parseEnvSettings(process.env);
   parseSetOverrides(setValues);
   const snapshot = readSnapshot(input);
@@ -162,17 +158,11 @@ export const runBuildCommand = async (
   const settings = hasSettingsOverride(resolvedSettings) ? resolvedSettings : undefined;
   const toolchain = buildToolchainFingerprint(executable);
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
-    const bundle = await runWorker(
-      executable,
-      snapshot,
-      toolchain,
-      signal,
+    const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
       noCache,
-      bindings,
       sdk,
-      settings,
-    );
-    if (!('bundleHash' in bundle)) throw new BuildFailure('build.worker', 'Missing bundle', 3);
+      ...(settings ? { settings } : {}),
+    });
     if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
     const { warnings: bundleWarnings, ...cleanBundle } = bundle;
     // --strict fails before publishing, so a warned build never replaces outputs.

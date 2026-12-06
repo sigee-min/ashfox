@@ -9,10 +9,11 @@ import {
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
 } from '../../src/index';
+import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const CACHE_SCHEMA_VERSION = 'v2';
+const CACHE_SCHEMA_VERSION = 'v3';
 const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 const BYTES_TAG = '__ashfoxImmutableBytes';
 
@@ -504,29 +505,91 @@ export const compileShowcaseFullBenchOnly = (): DirectorySuccess => {
 
 const CORE_SHOWCASE_ROOTS = ['assets/models', 'assets/structures'];
 
-export const compileShowcaseCoreCached = (): DirectorySuccess => {
+const compileShowcaseFilteredCached = (
+  includePackage: (pkg: {
+    readonly name: string;
+    readonly root: string;
+    readonly manifest: {
+      readonly entries: readonly { readonly name: string; readonly path: string }[];
+      readonly modules: readonly unknown[];
+    };
+  }) => typeof pkg | null,
+  includeFile: (file: DirectoryFile) => boolean,
+): DirectorySuccess => {
   const { cfg, files } = loadShowcaseWorkspaceCached();
   const parsed = JSON.parse(cfg) as {
     readonly packages: readonly {
       readonly name: string;
       readonly root: string;
       readonly manifest: {
-        readonly entries: readonly unknown[];
+        readonly entries: readonly { readonly name: string; readonly path: string }[];
         readonly modules: readonly unknown[];
       };
     }[];
     readonly [k: string]: unknown;
   };
-  const keptPackages = parsed.packages.filter(
-    (p) => CORE_SHOWCASE_ROOTS.includes(p.root) || p.manifest.entries.length === 0,
-  );
-  const keptRoots = keptPackages.map((p) => `${p.root}/`);
-  const keptFiles = files.filter((f) => keptRoots.some((root) => f.path.startsWith(root)));
-  const coreCfg = JSON.stringify({
+  const keptPackages = parsed.packages
+    .map(includePackage)
+    .filter((pkg): pkg is NonNullable<typeof pkg> => pkg !== null);
+  const keptFiles = files.filter(includeFile);
+  const subsetCfg = JSON.stringify({
     ...parsed,
     packages: keptPackages,
     exports: [],
     packs: [],
   });
-  return compileDirectoryDiskCached(coreCfg, keptFiles, loadStdLibsCached());
+  return compileDirectoryDiskCached(subsetCfg, keptFiles, loadStdLibsCached());
+};
+
+export const compileShowcaseCoreCached = (): DirectorySuccess =>
+  compileShowcaseFilteredCached(
+    (p) => (CORE_SHOWCASE_ROOTS.includes(p.root) || p.manifest.entries.length === 0 ? p : null),
+    (f) =>
+      f.path.startsWith('assets/models/') ||
+      f.path.startsWith('assets/structures/') ||
+      f.path.startsWith('assets/module/'),
+  );
+
+const SHOWCASE_VFX_NAMES = [
+  'flame_cleave',
+  'arcane_shockwave',
+  'lightning_strike',
+  'hearth_embers',
+] as const;
+
+export type ShowcaseVfxPresetName = (typeof SHOWCASE_VFX_NAMES)[number];
+
+let cachedShowcaseVfx: Readonly<Record<ShowcaseVfxPresetName, VfxRecipe>> | undefined;
+
+export const compileShowcaseVfxRecipesCached = (): Readonly<
+  Record<ShowcaseVfxPresetName, VfxRecipe>
+> => {
+  if (cachedShowcaseVfx) return cachedShowcaseVfx;
+  const wanted = new Set<string>(SHOWCASE_VFX_NAMES);
+  const compiled = compileShowcaseFilteredCached(
+    (p) => {
+      if (p.root !== 'assets/vfx') return null;
+      return {
+        ...p,
+        manifest: {
+          ...p.manifest,
+          entries: p.manifest.entries.filter((e) => wanted.has(e.name)),
+        },
+      };
+    },
+    (f) =>
+      f.path.startsWith('assets/vfx/') &&
+      SHOWCASE_VFX_NAMES.some((name) => f.path === `assets/vfx/${name}.ashfox`),
+  );
+  const out: Partial<Record<ShowcaseVfxPresetName, VfxRecipe>> = {};
+  for (const product of compiled.products) {
+    if (product.kind === 'vfx' && wanted.has(product.vfx.name)) {
+      out[product.vfx.name as ShowcaseVfxPresetName] = product.recipe;
+    }
+  }
+  for (const name of SHOWCASE_VFX_NAMES) {
+    assert.ok(out[name], `Missing compiled showcase VFX recipe ${name}`);
+  }
+  cachedShowcaseVfx = deepFreeze(out as Record<ShowcaseVfxPresetName, VfxRecipe>);
+  return cachedShowcaseVfx;
 };

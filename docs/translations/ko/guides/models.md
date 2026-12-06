@@ -65,7 +65,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 ## 대상 선택하기
 
-일반 엔진에는 `exports`의 `format: glb`를 사용합니다. CLI 기본값은 `encoding: portable`입니다. `optimized`는 추가 임포터 확장이 필요합니다. 단위 힌트와 런타임 ID는 [게임 에셋](game-assets.md)을 참고하세요.
+일반 엔진에는 `exports`의 `format: glb`를 사용합니다(예산 초과 시 빌드를 실패시키려면 `"encoding": "optimized"` 설정). 단위 힌트와 런타임 ID는 [게임 에셋](game-assets.md)을 참고하세요.
 
 Minecraft는 지원되는 모델 export에 `namespace`와 `modelPath`를 설정합니다. Java block은 정적이며 GeckoLib와 Bedrock 액터 전달에는 idle 클립이 필요합니다. 대상과 맞지 않는 기능은 조용히 버리지 않고 실패합니다. [출력 포맷](choose-a-format.md)을 참고하세요.
 

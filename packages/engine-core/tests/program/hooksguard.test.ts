@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
-import type { HookSchemaDecl, HookSourceSpan, HooksDocument } from '../../src/hooks/contract';
-import {
-  generateAllHookBindings,
-  generateBindingsFromDocument,
-  generateHookBindings,
-} from '../../src/hooks/bindings';
+import type { HookSchemaDecl, HookSourceSpan } from '../../src/hooks/contract';
+import { generateAllRuntimeSdks, generateRuntimeSdk } from '../../src/sdk';
 import { checkWorkspaceModularity } from '../../src/hooks/modularityGuard';
 import { summarizeSourceModularity } from '../../src/hooks/modularityScan';
 
@@ -99,66 +95,63 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   },
 ];
 
-// 1. Multi-engine bindings codegen (TS / C# / GDScript) + determinism.
+// 1. Multi-engine SDK hook schema codegen (TS / C# / GDScript) + determinism.
 {
-  const all = generateAllHookBindings(BR_SCHEMAS);
-  assert.equal(all.ts.extension, '.d.ts');
-  assert.equal(all.cs.extension, '.cs');
-  assert.equal(all.gd.extension, '.gd');
-  assert.deepEqual(all.ts.schemas, ['game_world.LootSpawn', 'game_world.MeleeHitbox']);
+  const all = generateAllRuntimeSdks(undefined, { hookSchemas: BR_SCHEMAS });
+  const tsContent = all.three[0]!.content;
+  const csContent = all.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
+  const gdContent = all.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 
-  // TypeScript assertions: literal union, range/default JSDoc, optional, SchemaMap, getHooks.
-  assert.match(all.ts.content, /export interface GameWorldLootSpawn/);
-  assert.match(all.ts.content, /readonly tier: 'common' \| 'rare' \| 'epic';/);
-  assert.match(all.ts.content, /@range float\[0, 1\] @default 0\.65/);
-  assert.match(all.ts.content, /readonly prefab\?: AshfoxAssetRef;/);
-  assert.match(all.ts.content, /readonly 'game_world\.LootSpawn': GameWorldLootSpawn;/);
-  assert.match(all.ts.content, /export declare function getHooks</);
+  // TypeScript assertions: literal union, range/default JSDoc, optional, SchemaMap, runtime getHooks.
+  assert.match(tsContent, /export interface GameWorldLootSpawn/);
+  assert.match(tsContent, /readonly tier: 'common' \| 'rare' \| 'epic';/);
+  assert.match(tsContent, /@range float\[0, 1\] @default 0\.65/);
+  assert.match(tsContent, /readonly prefab\?: AshfoxAssetRef;/);
+  assert.match(tsContent, /readonly 'game_world\.LootSpawn': GameWorldLootSpawn;/);
+  assert.match(tsContent, /export function getHooks<K extends AshfoxHookSchemaId>/);
 
   // Unity C# assertions: enum, [Range], nullable optional, keyword escape, defaults.
-  assert.match(all.cs.content, /namespace Ashfox\.Hooks/);
-  assert.match(all.cs.content, /public enum GameWorldLootSpawnTier/);
-  assert.match(all.cs.content, /Common = 0,\s+Rare = 1,\s+Epic = 2/);
-  assert.match(all.cs.content, /\[Range\(0\.0f, 1\.0f\)\]/);
-  assert.match(all.cs.content, /public float chance = 0\.65f;/);
-  assert.match(all.cs.content, /public string prefab = null;/);
-  assert.match(all.cs.content, /\[Range\(1, 10\)\]/);
-  assert.match(all.cs.content, /public Vector3\? offset = null;/);
-  assert.match(all.cs.content, /public bool @event = true;/);
+  assert.match(csContent, /namespace Ashfox\.Hooks/);
+  assert.match(csContent, /public enum GameWorldLootSpawnTier/);
+  assert.match(csContent, /Common = 0,\s+Rare = 1,\s+Epic = 2/);
+  assert.match(csContent, /\[Range\(0\.0f, 1\.0f\)\]/);
+  assert.match(csContent, /public float chance = 0\.65f;/);
+  assert.match(csContent, /public string prefab = null;/);
+  assert.match(csContent, /\[Range\(1, 10\)\]/);
+  assert.match(csContent, /public Vector3\? offset = null;/);
+  assert.match(csContent, /public bool @event = true;/);
 
   // Godot GDScript assertions: enum, @export_range, Variant optional.
-  assert.match(all.gd.content, /class_name AshfoxHooks/);
-  assert.match(all.gd.content, /class GameWorldLootSpawn:/);
-  assert.match(all.gd.content, /enum Tier \{ COMMON, RARE, EPIC \}/);
-  assert.match(all.gd.content, /@export_range\(0, 1\)/);
-  assert.match(all.gd.content, /@export var chance: float = 0\.65/);
-  assert.match(all.gd.content, /var prefab: Variant = null/);
-  assert.match(all.gd.content, /@export_range\(1, 10, 1\)/);
-  assert.match(all.gd.content, /@export var event: bool = true/);
+  assert.match(gdContent, /class AshfoxHooks:/);
+  assert.match(gdContent, /class GameWorldLootSpawn:/);
+  assert.match(gdContent, /enum Tier \{ COMMON, RARE, EPIC \}/);
+  assert.match(gdContent, /@export_range\(0, 1\)/);
+  assert.match(gdContent, /@export var chance: float = 0\.65/);
+  assert.match(gdContent, /var prefab: Variant = null/);
+  assert.match(gdContent, /@export_range\(1, 10, 1\)/);
+  assert.match(gdContent, /@export var event: bool = true/);
 
-  // Reversed schema and field order must yield byte-identical bindings.
+  // Reversed schema and field order must yield byte-identical SDK files.
   const reversedSchemas: readonly HookSchemaDecl[] = [
     { ...BR_SCHEMAS[1]!, fields: [...BR_SCHEMAS[1]!.fields].reverse() },
     { ...BR_SCHEMAS[0]!, fields: [...BR_SCHEMAS[0]!.fields].reverse() },
   ];
-  const allReversed = generateAllHookBindings(reversedSchemas);
-  assert.equal(allReversed.ts.content, all.ts.content);
-  assert.equal(allReversed.cs.content, all.cs.content);
-  assert.equal(allReversed.gd.content, all.gd.content);
+  const allReversed = generateAllRuntimeSdks(undefined, { hookSchemas: reversedSchemas });
+  assert.equal(allReversed.three[0]!.content, tsContent);
+  assert.equal(
+    allReversed.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,
+    csContent,
+  );
+  assert.equal(
+    allReversed.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content,
+    gdContent,
+  );
 
-  const doc: HooksDocument = {
-    schemaVersion: 1,
-    assetId: 'tavern',
-    schemas: BR_SCHEMAS,
-    anchors: [],
-    volumes: [],
-    cues: [],
-    meta: [],
-    zones: [],
-  };
-  assert.equal(generateBindingsFromDocument(doc, 'ts').content, all.ts.content);
   assert.match(
-    generateHookBindings(BR_SCHEMAS, 'cs', { namespace: 'Game.Hooks' }).content,
+    generateRuntimeSdk('unity', undefined, {
+      hookSchemas: BR_SCHEMAS,
+      hookNamespace: 'Game.Hooks',
+    }).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,
     /namespace Game\.Hooks/,
   );
 }

@@ -95,16 +95,22 @@ try {
       project: {},
     }),
   );
-  assert.throws(
-    () => inspect(brokenModel),
-    (error: { code?: string; exitCode?: number; message?: string }) =>
-      error.code === 'observe.export' &&
-      error.exitCode === 1 &&
-      /^GLB export failed: /.test(String(error.message)),
-  );
-  console.log(
-    'CLI source diagnostics: six domains exit 1 with file:line:col; verb help and args ok',
-  );
+  const checkBrokenModel = (async () => {
+    await assert.rejects(
+      () => inspect(brokenModel),
+      (error: { code?: string; exitCode?: number; message?: string }) =>
+        error.code === 'observe.export' &&
+        error.exitCode === 1 &&
+        /^GLB export failed: /.test(String(error.message)),
+    );
+    console.log(
+      'CLI source diagnostics: six domains exit 1 with file:line:col; verb help and args ok',
+    );
+  })();
+  void checkBrokenModel.catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

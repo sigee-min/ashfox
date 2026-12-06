@@ -171,9 +171,7 @@ const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySe
 };
 
 const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {
-  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name), {
-    encoding: 'portable',
-  });
+  const bundle = await exportStructureGltfResolved(product, name, testStructureSource(name));
   const glb = bundle.files.find((f) => f.path === `${name}.glb`);
   assert.ok(glb?.kind === 'binary');
   const rep = await validator.validateBytes(glb.data, {

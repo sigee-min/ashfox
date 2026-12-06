@@ -306,3 +306,18 @@ export interface SkillInstallTarget {
 }
 
 export declare const SKILL_INSTALL_TARGETS: readonly SkillInstallTarget[];
+
+export declare const encodeBase64Bytes: (bytes: Uint8Array) => string;
+export declare const decodeBase64Bytes: (encoded: string) => Uint8Array;
+export declare const encodeTransportJson: (value: unknown) => string;
+export declare const reviveTransportBytes: (raw: unknown, expectedLength?: number) => Uint8Array;
+export declare const DETERMINISTIC_ZIP_MTIME: Date;
+export interface DeterministicZipOptions {
+  readonly level?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  readonly os?: number;
+  readonly attrs?: number;
+}
+export declare const deterministicZipEntries: (
+  entries: Iterable<readonly [string, Uint8Array]>,
+  options?: DeterministicZipOptions,
+) => Record<string, [Uint8Array, DeterministicZipOptions & { readonly mtime: Date }]>;

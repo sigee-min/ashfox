@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
-import { mimeTypeForPath } from '@ashfox/internal-contracts';
+import { encodeTransportJson, mimeTypeForPath } from '@ashfox/internal-contracts';
 import type { DevViewerState } from '@ashfox/render-core';
 import { startLoopbackServer, type LoopbackHeaders } from '../shared/loopback';
 import { renderDevViewerHtml } from './viewer';
@@ -32,7 +32,7 @@ const responseCors = new WeakMap<http.ServerResponse, LoopbackHeaders>();
 const corsOf = (res: http.ServerResponse): LoopbackHeaders => responseCors.get(res) ?? {};
 
 const sendJson = (res: http.ServerResponse, status: number, body: unknown): void => {
-  const payload = JSON.stringify(body);
+  const payload = encodeTransportJson(body);
   res.writeHead(status, {
     ...corsOf(res),
     'content-type': 'application/json; charset=utf-8',

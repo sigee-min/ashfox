@@ -3,11 +3,11 @@ import {
   compileDirectoryWorkspace,
   computeModelColliders,
   elaborateModelVariants,
-  emptyHooksDocument,
   encodeCanonicalPng,
   exportProductionProjectResolved,
-  generateAllHookBindings,
+  generateAllRuntimeSdks,
   openAssetProject,
+  parseGlbContainer,
   rasterizeTexture,
 } from '../../src';
 
@@ -140,9 +140,8 @@ const runAsync = async (): Promise<void> => {
     const textures = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
     const bundle = await exportProductionProjectResolved(
       opened.project,
-      { target: 'gltf', modelPath: 'main' },
+      { target: 'glb', modelPath: 'main' },
       {
-        encoding: 'portable',
         hooks: prod.hooks,
         resolveBlob: async (ref) => {
           const tex = textures.get(ref.key);
@@ -155,24 +154,30 @@ const runAsync = async (): Promise<void> => {
         },
       },
     );
-    const gltfFile = bundle.files.find((f) => f.path.endsWith('.gltf'))!;
-    assert.ok(gltfFile && gltfFile.kind === 'json');
-    const gltfJson = gltfFile.data as {
+    const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
+    assert.ok(glbFile && glbFile.kind === 'binary');
+    const gltfJson = parseGlbContainer<{
       nodes: Array<{ name?: string; extras?: { ashfox?: { hitzone?: { id: string } } } }>;
       extras?: { ashfox?: { hooks?: { colliders?: { hitzones?: unknown[] } } } };
-    };
+    }>(glbFile.data)!.gltf;
     assert.ok(gltfJson.nodes.some((n) => n.name === 'hitzone_head'));
     assert.ok(gltfJson.nodes.some((n) => n.name === 'hitzone_weakpoint'));
     assert.equal(gltfJson.extras?.ashfox?.hooks?.colliders?.hitzones?.length, 3);
   }
 };
 
-// 2. Bindings emit hitzone definitions across TS / C# / GDScript.
+// 2. SDKs emit hitzone definitions across TS / C# / GDScript.
 {
-  const bindings = generateAllHookBindings(emptyHooksDocument('demo').schemas);
-  assert.match(bindings.ts.content, /export interface AshfoxModelHitZone/);
-  assert.match(bindings.cs.content, /public sealed class ModelHitZone/);
-  assert.match(bindings.gd.content, /class ModelHitZone:/);
+  const sdks = generateAllRuntimeSdks();
+  assert.match(sdks.three[0]!.content, /export interface AshfoxHitZone/);
+  assert.match(
+    sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,
+    /public sealed class AshfoxHitZoneEntry/,
+  );
+  assert.match(
+    sdks.godot.find((f) => f.fileName === 'ashfox_actor.gd')!.content,
+    /func get_hit_zone/,
+  );
 }
 
 // 3. Variant damage_state elaboration + backward compatibility.

@@ -1,7 +1,12 @@
 import { readResourcePacks } from './packRead';
 import { JAVA_BLOCK_MODEL_OPTION_KEYS, readExportAdapterInput } from '../exportInput';
 import { parseDirectoryJson } from './json';
-import { readWorkspaceManifest, type WorkspacePackage } from '../workspace';
+import {
+  ASHFOX_WORKSPACE_FORMAT,
+  ASHFOX_WORKSPACE_VERSION,
+  readWorkspaceManifest,
+  type WorkspacePackage,
+} from '../workspace';
 import { isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { deepFreeze } from '../../immutable';
 import type { DirectoryWorkspace } from './contract';
@@ -17,7 +22,6 @@ import { failWorkspaceConfig, readClosedRecord } from './validate';
 const EXPORT_FORMATS = [
   'png',
   'glb',
-  'gltf',
   'wav',
   'java_structure',
   'java_block',
@@ -86,10 +90,7 @@ const isMinecraftExport = (value: unknown): boolean =>
   MINECRAFT_FORMATS.includes(String(value.format) as (typeof MINECRAFT_FORMATS)[number]);
 
 const isGltfExport = (value: unknown): boolean =>
-  value !== null &&
-  typeof value === 'object' &&
-  'format' in value &&
-  (value.format === 'glb' || value.format === 'gltf');
+  value !== null && typeof value === 'object' && 'format' in value && value.format === 'glb';
 
 const javaBlockOptionsOf = (entry: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(
@@ -142,8 +143,8 @@ const readDirectoryExport = (
 ): string => {
   const pointer = `/exports/${index}`;
   const entry = readClosedRecord(value, exportKeysFor(value), pointer);
-  if ('encoding' in entry && !['portable', 'optimized'].includes(String(entry.encoding))) {
-    failWorkspaceConfig(`${pointer}/encoding`, 'portable|optimized', entry.encoding);
+  if ('encoding' in entry && entry.encoding !== 'optimized') {
+    failWorkspaceConfig(`${pointer}/encoding`, 'optimized', entry.encoding);
   }
   if ('modelPath' in entry && !directoryPath(entry.modelPath)) {
     failWorkspaceConfig(`${pointer}/modelPath`, 'relative modelPath', entry.modelPath);
@@ -177,8 +178,8 @@ const readDirectoryExport = (
 
 const readWorkspacePackages = (rawPackages: unknown): readonly WorkspacePackage[] => {
   const manifest = readWorkspaceManifest({
-    format: 'ashfox-workspace',
-    version: 1,
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
     packages: rawPackages,
   });
   if (!manifest.ok) {
@@ -332,10 +333,10 @@ const readWorkspaceSettings = (raw: unknown): AshfoxSettingsOverride => {
 /** Validates and freezes a `.ashfoxworkspace` configuration document. */
 export const readDirectoryWorkspace = (source: string): DirectoryWorkspace => {
   const { record, optKeys } = readWorkspaceRecord(source);
-  if (record.format !== 'ashfox-workspace' || record.version !== 2) {
+  if (record.format !== ASHFOX_WORKSPACE_FORMAT || record.version !== ASHFOX_WORKSPACE_VERSION) {
     failWorkspaceConfig(
       '/version',
-      'root configuration version 2; use import for embedded v1',
+      `root configuration version ${ASHFOX_WORKSPACE_VERSION}`,
       record.version,
     );
   }

@@ -326,23 +326,19 @@ sound slash_sfx {
     });
 
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
-    const buildRes = runCli('build', wsPath, '--bindings', 'ts,cs,gd', '--json');
+    const buildRes = runCli('build', wsPath, '--sdk', 'three,unity,godot', '--json');
     assert.equal(buildRes.status, 0, buildRes.stdout + buildRes.stderr);
     const built = JSON.parse(buildRes.stdout).result;
 
-    // 1. Verify bindings directory artifacts for TS, C#, and GDScript.
-    const bindingsDir = path.join(wsDir, 'dist/build/bindings');
-    const bindingFiles = fs.readdirSync(bindingsDir).sort();
-    assert.equal(bindingFiles.length, 3, JSON.stringify(bindingFiles));
-    const tsFile = bindingFiles.find((f) => f.endsWith('.d.ts'))!;
-    const csFile = bindingFiles.find((f) => f.endsWith('.cs'))!;
-    const gdFile = bindingFiles.find((f) => f.endsWith('.gd'))!;
-    assert.match(fs.readFileSync(path.join(bindingsDir, tsFile), 'utf8'), /BrRulesLootSpawn/);
-    assert.match(
-      fs.readFileSync(path.join(bindingsDir, csFile), 'utf8'),
-      /namespace Ashfox\.Hooks/,
-    );
-    assert.match(fs.readFileSync(path.join(bindingsDir, gdFile), 'utf8'), /class_name AshfoxHooks/);
+    // 1. Verify unified SDK directory includes typed hook schemas for TS, C#, and GDScript.
+    const sdkDir = path.join(wsDir, 'dist/build/sdk');
+    const tsText = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
+    const csText = fs.readFileSync(path.join(sdkDir, 'AshfoxRuntime.cs'), 'utf8');
+    const gdText = fs.readFileSync(path.join(sdkDir, 'ashfox_runtime.gd'), 'utf8');
+    assert.match(tsText, /BrRulesLootSpawn/);
+    assert.match(tsText, /export function getHooks/);
+    assert.match(csText, /namespace Ashfox\.Hooks/);
+    assert.match(gdText, /class AshfoxHooks:/);
 
     const exportDir = (expId: string): string => {
       const match = (built.exports as { id: string; directory: string }[]).find(
