@@ -11,7 +11,6 @@ concurrency:
 
 env:
   NODE_VERSION: 24
-  NODE_COMPILE_CACHE: ${{ runner.temp }}/v8-compile-cache
 
 jobs:
   quality:

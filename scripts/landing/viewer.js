@@ -90,9 +90,15 @@ const createStudioController = (host, initialOptions = {}) => {
   let abortCtrl = null;
   let lastTimelineEmit = 0;
   let worldWater = null;
+  let renderedFrames = 0;
 
   const draw = (cam) => {
     if (!stage.render(cam)) renderer.render(scene, cam);
+    renderedFrames += 1;
+    host.dataset.renderedFrames = String(renderedFrames);
+    host.dataset.cameraAzimuth = `${cam.position.x.toFixed(4)},${cam.position.z.toFixed(4)}`;
+    host.dataset.clipTime = Number(motion.getState().time || 0).toFixed(4);
+    host.dataset.sectionCut = section.getCurrent().toFixed(3);
   };
 
   const getState = () => ({
@@ -152,6 +158,10 @@ const createStudioController = (host, initialOptions = {}) => {
     ready = false;
     errorMsg = null;
     delete host.dataset.ready;
+    delete host.dataset.renderedFrames;
+    delete host.dataset.cameraAzimuth;
+    delete host.dataset.clipTime;
+    delete host.dataset.sectionCut;
     emitState();
 
     try {
@@ -333,6 +343,10 @@ const createStudioController = (host, initialOptions = {}) => {
       const poster = host.querySelector('img');
       if (poster) poster.hidden = false;
       delete host.dataset.ready;
+      delete host.dataset.renderedFrames;
+      delete host.dataset.cameraAzimuth;
+      delete host.dataset.clipTime;
+      delete host.dataset.sectionCut;
     },
   };
 };

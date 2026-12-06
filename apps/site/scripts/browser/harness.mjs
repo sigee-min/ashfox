@@ -8,7 +8,7 @@ const createContext = (w, d) => ({
       if (fn()) return;
       await new Promise((r) => setTimeout(r, 50));
     }
-    throw Error(message);
+    throw Error(typeof message === 'function' ? message() : message);
   },
   check: (value, message) => {
     if (!value) throw Error(message);

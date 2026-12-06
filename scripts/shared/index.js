@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { compareText } = require('@ashfox/internal-contracts');
+const { compareText } = require('../../packages/internal-contracts');
 
 const ASHFOX_GENERATED_DIRS = Object.freeze([
   'dist',
