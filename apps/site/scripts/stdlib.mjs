@@ -1,86 +1,42 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { compareText } from '@ashfox/internal-contracts';
 
 const execFileAsync = promisify(execFile);
-const CLI_CONCURRENCY = 16;
 
-const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-const extractSourceImports = (source) => {
-  const imports = [];
-  for (const match of source.matchAll(/^\s*import\s+"([^"]+)"/gmu)) {
-    imports.push(match[1]);
-  }
-  return imports;
+const listShowcaseWorkspaces = async (repoRoot) => {
+  const workspaces = ['showcase/.ashfoxworkspace'];
+  const packsDir = path.join(repoRoot, 'showcase', 'packs');
+  if (!existsSync(packsDir)) return workspaces;
+  const dirents = await readdir(packsDir, { withFileTypes: true });
+  const packPaths = dirents
+    .filter(
+      (dirent) =>
+        dirent.isDirectory() && existsSync(path.join(packsDir, dirent.name, '.ashfoxworkspace')),
+    )
+    .map((dirent) => path.posix.join('showcase/packs', dirent.name, '.ashfoxworkspace'))
+    .sort(compareText);
+  return [...workspaces, ...packPaths];
 };
 
-const buildWorkspacePackageMap = async (repoRoot) => {
-  const workspacePath = path.join(repoRoot, 'showcase', '.ashfoxworkspace');
-  const workspace = JSON.parse(await readFile(workspacePath, 'utf8'));
-  return new Map((workspace.packages || []).map((pkg) => [pkg.name, pkg]));
-};
-
-const resolveShowcaseImport = (ownerPath, specifier, pkgMap) => {
-  if (specifier.startsWith('std/')) return { std: specifier };
-  if (specifier.startsWith('./') || specifier.startsWith('../')) {
-    const resolved = path.posix.normalize(
-      path.posix.join(path.posix.dirname(ownerPath), specifier),
-    );
-    return { file: resolved };
-  }
-  const [pkgName, ...rest] = specifier.split('/');
-  const pkg = pkgMap.get(pkgName);
-  if (!pkg) return null;
-  const subpath = `./${rest.join('/')}`;
-  const mod = (pkg.manifest?.modules || []).find((entry) => entry.subpath === subpath);
-  if (!mod) return null;
-  return { file: path.posix.join('showcase', pkg.root, mod.path) };
-};
-
-const buildUsedByMap = async (repoRoot, catalog) => {
-  const pkgMap = await buildWorkspacePackageMap(repoRoot);
-  const usedBy = new Map();
-  const fileCache = new Map();
-
-  const readCached = async (relPath) => {
-    if (fileCache.has(relPath)) return fileCache.get(relPath);
-    const full = path.join(repoRoot, relPath);
-    const content = existsSync(full) ? await readFile(full, 'utf8') : '';
-    fileCache.set(relPath, content);
-    return content;
-  };
-
+const buildCatalogIdsBySource = (catalog) => {
+  const map = new Map();
   for (const entry of catalog) {
     if (!entry.sourcePath) continue;
-    const seen = new Set([entry.sourcePath]);
-    const queue = [entry.sourcePath];
-    while (queue.length > 0) {
-      const current = queue.pop();
-      const source = await readCached(current);
-      for (const spec of extractSourceImports(source)) {
-        const resolved = resolveShowcaseImport(current, spec, pkgMap);
-        if (!resolved) continue;
-        if (resolved.std) {
-          if (!usedBy.has(resolved.std)) usedBy.set(resolved.std, new Set());
-          usedBy.get(resolved.std).add(entry.id);
-        } else if (resolved.file && !seen.has(resolved.file)) {
-          seen.add(resolved.file);
-          queue.push(resolved.file);
-        }
-      }
-    }
+    const ids = map.get(entry.sourcePath) ?? [];
+    ids.push(entry.id);
+    map.set(entry.sourcePath, ids);
   }
-
-  return new Map([...usedBy.entries()].map(([spec, ids]) => [spec, [...ids].sort(compareText)]));
+  return map;
 };
 
 const runCliJson = async (cliPath, repoRoot, args) => {
   const { stdout } = await execFileAsync(process.execPath, [cliPath, ...args], {
     cwd: repoRoot,
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: 32 * 1024 * 1024,
   });
   const parsed = JSON.parse(stdout);
   if (!parsed?.ok) {
@@ -89,10 +45,16 @@ const runCliJson = async (cliPath, repoRoot, args) => {
   return parsed.result;
 };
 
-const toCatalogEntry = (detail, usedByMap) => {
+const toCatalogEntry = (detail, catalogIdsBySource) => {
   const segments = detail.specifier.split('/');
   const id = segments.slice(1).join('/');
   const moduleName = segments.slice(3).join('/');
+  const usedByIds = new Set();
+  for (const ref of detail.usedBy || []) {
+    for (const entryId of catalogIdsBySource.get(ref.sourcePath) || []) {
+      usedByIds.add(entryId);
+    }
+  }
   return {
     specifier: detail.specifier,
     id,
@@ -104,7 +66,7 @@ const toCatalogEntry = (detail, usedByMap) => {
     imports: detail.imports || [],
     exports: detail.detailedExports || [],
     params: detail.detailedParams || [],
-    usedBy: usedByMap.get(detail.specifier) || [],
+    usedBy: [...usedByIds].sort(compareText),
     source: detail.source,
   };
 };
@@ -114,34 +76,17 @@ export const buildStdlibCatalog = async ({ repoRoot, catalog }) => {
   if (!existsSync(cliPath)) {
     throw new Error(`Missing CLI bundle at ${cliPath}; run npm run build:cli first.`);
   }
-
-  const [listResult, usedByMap] = await Promise.all([
-    runCliJson(cliPath, repoRoot, ['library', 'std', 'list', '--json']),
-    buildUsedByMap(repoRoot, catalog),
+  const workspaces = await listShowcaseWorkspaces(repoRoot);
+  const workspaceArgs = workspaces.flatMap((wsPath) => ['--workspace', wsPath]);
+  const result = await runCliJson(cliPath, repoRoot, [
+    'library',
+    'std',
+    'catalog',
+    ...workspaceArgs,
+    '--json',
   ]);
-
-  const summaries = [...(listResult.modules || [])].sort((a, b) =>
-    compareText(a.specifier, b.specifier),
-  );
-  const details = new Array(summaries.length);
-  let cursor = 0;
-
-  const worker = async () => {
-    while (cursor < summaries.length) {
-      const index = cursor;
-      cursor += 1;
-      const summary = summaries[index];
-      const detail = await runCliJson(cliPath, repoRoot, [
-        'library',
-        'std',
-        'show',
-        summary.module,
-        '--json',
-      ]);
-      details[index] = toCatalogEntry(detail, usedByMap);
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(CLI_CONCURRENCY, summaries.length) }, worker));
-  return details;
+  const catalogIdsBySource = buildCatalogIdsBySource(catalog);
+  return [...(result.modules || [])]
+    .sort((a, b) => compareText(a.specifier, b.specifier))
+    .map((detail) => toCatalogEntry(detail, catalogIdsBySource));
 };

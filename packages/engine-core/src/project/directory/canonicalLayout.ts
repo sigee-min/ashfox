@@ -1,5 +1,7 @@
+import { resolveImportPath, isStdLibraryLogicalPath } from '../stdlib/resolve';
+import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
-import { isStdLibraryLogicalPath } from '../stdlib/resolve';
+import type { NativeSourceMetadata } from './source';
 
 /**
  * Single authority for the canonical multi-asset workspace layout. The compiler
@@ -81,3 +83,75 @@ export const sharedModuleViolation = (
         modulePath,
         `Shared module imported by ${ownerCount} entries must live under ${MODULE_PREFIX}`,
       );
+
+const recordEntryModuleImport = (
+  entryPath: string,
+  target: string | null,
+  seen: Set<string>,
+  queue: string[],
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  importersByModule: Map<string, Set<string>>,
+): void => {
+  if (!target || seen.has(target)) return;
+  seen.add(target);
+  const targetMeta = metaByPath.get(target);
+  if (!targetMeta) return;
+  if (targetMeta.kind === 'module') {
+    const owners = importersByModule.get(target) ?? new Set<string>();
+    owners.add(entryPath);
+    importersByModule.set(target, owners);
+  }
+  queue.push(target);
+};
+
+const collectEntryModuleImporters = (
+  entryPath: string,
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  importersByModule: Map<string, Set<string>>,
+): void => {
+  const queue = [entryPath];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    const meta = metaByPath.get(cur);
+    if (!meta || meta.kind === 'world') continue;
+    for (const spec of meta.imports) {
+      recordEntryModuleImport(
+        entryPath,
+        resolveImportPath(cur, spec),
+        seen,
+        queue,
+        metaByPath,
+        importersByModule,
+      );
+    }
+  }
+};
+
+/** Validates canonical boilerplate layout rules across all inspected files and entry paths. */
+export const validateWorkspaceLayout = (
+  config: DirectoryWorkspace,
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  entryPaths: readonly string[],
+): CanonicalLayoutViolation | null => {
+  if (config.name === 'standalone') return null;
+  for (const [filePath, meta] of metaByPath) {
+    const rootViolation = sourceRootViolation(filePath);
+    if (rootViolation) return rootViolation;
+    const modViolation = moduleOnlyViolation(filePath, meta.kind);
+    if (modViolation) return modViolation;
+  }
+  const importersByModule = new Map<string, Set<string>>();
+  for (const entryPath of new Set(entryPaths)) {
+    const meta = metaByPath.get(entryPath);
+    if (!meta || meta.kind === 'module') continue;
+    const bucketViolation = entryBucketViolation(entryPath, meta.kind);
+    if (bucketViolation) return bucketViolation;
+    collectEntryModuleImporters(entryPath, metaByPath, importersByModule);
+  }
+  for (const [modPath, owners] of importersByModule) {
+    const sharedViolation = sharedModuleViolation(modPath, owners.size);
+    if (sharedViolation) return sharedViolation;
+  }
+  return null;
+};

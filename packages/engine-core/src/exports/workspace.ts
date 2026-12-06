@@ -58,7 +58,7 @@ export {
 export { validateProjectDocument } from '../validation/project/validate';
 export { type InvariantFinding } from '../validation/contract';
 export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
-export { inspectNativeSource } from '../project/directory/source';
+export { inspectNativeSource, type NativeSourceMetadata } from '../project/directory/source';
 export { canonicalSourceNewlines } from '../project/workspace/path';
 export {
   readDirectoryWorkspace,
@@ -70,13 +70,21 @@ export {
   type AssetDeclarations,
   type DeclaredOutputSpec,
 } from '../project/directory/declarations';
-export type { DeclaredPreviewSpec } from '../project/directory/previewDecl';
+export type { DeclaredAssetKind, DeclaredPreviewSpec } from '../project/directory/previewDecl';
 export {
   entryBucketViolation,
   moduleOnlyViolation,
   sharedModuleViolation,
   sourceRootViolation,
+  validateWorkspaceLayout,
+  type CanonicalLayoutViolation,
 } from '../project/directory/canonicalLayout';
+export {
+  collectEntryClosure,
+  joinPackagePath,
+  resolvePackageImport,
+  resolveWorkspaceImport,
+} from '../project/directory/closure';
 export const compileDirectoryWorkspace = (
   configuration: string,
   files: readonly DirectoryFile[],

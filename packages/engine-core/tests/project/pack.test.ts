@@ -62,7 +62,7 @@ for (const [field, value] of Object.entries({
   unknown: true,
   models: ['iron_sword'],
   icon: 'claw_hit',
-  itemDefinitions: 'guess',
+  itemDefinitions: 'legacy',
   archive: 'yes',
   minecraftVersion: '',
 })) {
@@ -73,8 +73,7 @@ for (const [field, value] of Object.entries({
 for (const metadata of [
   { format: 'range', description: 'test', minFormat: [89, 0], maxFormat: [88, 0] },
   { format: 'range', description: 'test', minFormat: [-1, 0], maxFormat: [88, 0] },
-  { format: 'legacy', description: 'test', packFormat: 1.5 },
-  { format: 'legacy', description: 'test', packFormat: 65 },
+  { format: 'legacy', description: 'test', packFormat: 34 },
 ]) {
   const config = structuredClone(original);
   config.packs[javaPackIndex].metadata = metadata;
@@ -96,16 +95,6 @@ for (const [field, value] of Object.entries({
 const duplicate = structuredClone(original);
 duplicate.packs[javaPackIndex].items.push(duplicate.packs[javaPackIndex].items[0]);
 assert.throws(() => readDirectoryWorkspace(JSON.stringify(duplicate)));
-const legacy = structuredClone(original);
-legacy.packs[javaPackIndex].metadata = {
-  format: 'legacy',
-  description: 'legacy project',
-  packFormat: 34,
-};
-legacy.packs[javaPackIndex].itemDefinitions = 'legacy';
-legacy.packs[javaPackIndex].minecraftVersion = 'project-selected-version';
-const oldPack = readDirectoryWorkspace(JSON.stringify(legacy)).packs?.[javaPackIndex];
-assert.ok(oldPack?.format === 'minecraft_java' && oldPack.metadata.format === 'legacy');
 console.log(
   'pack declarations: closed fields, references, formats, safe resources, output ownership and configurable profiles ok',
 );

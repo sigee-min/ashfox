@@ -248,52 +248,49 @@ try {
   assert.match(JSON.stringify(staleRun), /pack\.format/);
   assert.deepEqual(fs.readFileSync(current), pointer);
   write(original);
-  const legacy = structuredClone(original);
-  legacy.packs[0].metadata = {
+  const rejectedLegacyMeta = structuredClone(original);
+  rejectedLegacyMeta.packs[0].metadata = {
     format: 'legacy',
     packFormat: 34,
-    description: 'Configured legacy shape',
+    description: 'Removed legacy shape',
   };
-  legacy.packs[0].itemDefinitions = 'legacy';
-  legacy.packs[0].archive = false;
-  legacy.packs[0].models = [];
-  legacy.packs[0].minecraftVersion = 'user-defined';
-  legacy.packs.push({ ...original.packs[0], name: 'second_pack', directory: 'dist/second-pack' });
-  legacy.packs.push({
+  write(rejectedLegacyMeta);
+  assert.equal(run('build').ok, false);
+  const rejectedLegacyItems = structuredClone(original);
+  rejectedLegacyItems.packs[0].itemDefinitions = 'legacy';
+  write(rejectedLegacyItems);
+  assert.equal(run('build').ok, false);
+
+  const modernMulti = structuredClone(original);
+  modernMulti.packs[0].archive = false;
+  modernMulti.packs[0].models = [];
+  modernMulti.packs[0].minecraftVersion = 'user-defined';
+  modernMulti.packs.push({
     ...original.packs[0],
-    name: 'legacy_items_88',
-    directory: 'dist/legacy-items-88',
-    itemDefinitions: 'legacy',
-    models: ['marker'],
+    name: 'second_pack',
+    directory: 'dist/second-pack',
   });
-  write(legacy);
+  write(modernMulti);
   const combined = success(run('build'));
   const other = combined.exports.find((e: { id: string }) => e.id === 'second_pack').directory;
   assert.ok(fs.existsSync(path.join(other, 'second_pack.zip')));
   assert.ok(
     fs.existsSync(path.join(other, 'resource-pack/assets/minecraft/items/iron_sword.json')),
   );
-  const legacyItems88 = combined.exports.find(
-    (e: { id: string }) => e.id === 'legacy_items_88',
-  ).directory;
-  assert.equal(
-    fs.existsSync(path.join(legacyItems88, 'resource-pack/assets/minecraft/items')),
-    false,
-  );
+  const modern = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
+  assert.equal(fs.existsSync(path.join(modern, 'game_pack.zip')), false);
   assert.ok(
-    fs.existsSync(
-      path.join(legacyItems88, 'resource-pack/assets/minecraft/models/item/stone.json'),
-    ),
+    fs.existsSync(path.join(modern, 'resource-pack/assets/minecraft/items/iron_sword.json')),
   );
-  const old = combined.exports.find((e: { id: string }) => e.id === 'game_pack').directory;
-  assert.equal(fs.existsSync(path.join(old, 'game_pack.zip')), false);
-  assert.equal(fs.existsSync(path.join(old, 'resource-pack/assets/minecraft/items')), false);
-  assert.equal(
-    JSON.parse(String(fs.readFileSync(path.join(old, 'resource-pack/pack.mcmeta')))).pack
-      .pack_format,
-    34,
+  assert.deepEqual(
+    JSON.parse(String(fs.readFileSync(path.join(modern, 'resource-pack/pack.mcmeta')))).pack,
+    {
+      min_format: [88, 0],
+      max_format: [88, 0],
+      description: original.packs[0].metadata.description,
+    },
   );
-  fs.appendFileSync(path.join(old, 'resource-pack/pack.mcmeta'), 'corrupt');
+  fs.appendFileSync(path.join(modern, 'resource-pack/pack.mcmeta'), 'corrupt');
   // Canonical verification remains valid when a delivery mirror was changed later.
   success(run('check', path.join(project, 'dist/build')));
   assert.equal(run('build').ok, false, 'republication must reject corrupt mirrors');

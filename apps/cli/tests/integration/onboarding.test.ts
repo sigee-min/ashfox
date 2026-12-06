@@ -27,6 +27,10 @@ try {
   const diagnosed = run('doctor', '--json');
   assert.equal(diagnosed.status, 0);
   const diagnosis = JSON.parse(String(diagnosed.stdout)).result;
+  assert.equal(diagnosis.version, require('../../../../package.json').version);
+  assert.equal('cliVersion' in diagnosis, false);
+  assert.deepEqual(diagnosis.packs.itemDefinitions, ['modern']);
+  assert.deepEqual(diagnosis.packs.metadata, ['range']);
   assert.equal(diagnosis.capture.available, false);
   assert.equal(diagnosis.ogg.available, true);
   assert.equal(diagnosis.ogg.builtin, true);

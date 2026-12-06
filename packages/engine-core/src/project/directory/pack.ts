@@ -8,16 +8,13 @@ export interface JavaResourcePack {
   readonly directory: string;
   /** Informational project version; format fields below control emitted bytes. */
   readonly minecraftVersion: string;
-  readonly metadata: Readonly<{ description: string }> &
-    (
-      | Readonly<{ format: 'legacy'; packFormat: number }>
-      | Readonly<{
-          format: 'range';
-          minFormat: readonly [number, number];
-          maxFormat: readonly [number, number];
-        }>
-    );
-  readonly itemDefinitions: 'legacy' | 'modern';
+  readonly metadata: Readonly<{
+    format: 'range';
+    description: string;
+    minFormat: readonly [number, number];
+    maxFormat: readonly [number, number];
+  }>;
+  readonly itemDefinitions: 'modern';
   readonly archive: boolean;
   readonly icon: string | null;
   readonly models: readonly string[];

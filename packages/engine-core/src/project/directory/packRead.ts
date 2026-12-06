@@ -1,5 +1,5 @@
 import { readGamePack } from './gameRead';
-import { MODERN_RESOURCE_PACK_FORMAT_MINIMUM, type DirectoryPack } from './pack';
+import type { DirectoryPack } from './pack';
 import type { DirectoryExport } from './contract';
 import {
   failWorkspaceConfig,
@@ -53,23 +53,15 @@ const readRangeBound = (
 };
 
 const readPackMetadata = (value: unknown, pointer: string): void => {
-  const modern =
-    value !== null && typeof value === 'object' && 'format' in value && value.format === 'range';
-  const keys = modern
-    ? ['format', 'description', 'minFormat', 'maxFormat']
-    : ['format', 'description', 'packFormat'];
-  const meta = readClosedRecord(value, keys, pointer);
-  readConfigText(meta.description, `${pointer}/description`);
-  if (!modern) {
-    if (meta.format !== 'legacy' || !isPackInteger(meta.packFormat)) {
-      failWorkspaceConfig(pointer, 'legacy packFormat integer', meta);
-    }
-    // Pack format 65 and later is only readable through min_format/max_format.
-    if ((meta.packFormat as number) >= MODERN_RESOURCE_PACK_FORMAT_MINIMUM) {
-      failWorkspaceConfig(`${pointer}/packFormat`, 'legacy packFormat below 65', meta.packFormat);
-    }
-    return;
+  const meta = readClosedRecord(
+    value,
+    ['format', 'description', 'minFormat', 'maxFormat'],
+    pointer,
+  );
+  if (meta.format !== 'range') {
+    failWorkspaceConfig(`${pointer}/format`, 'range', meta.format);
   }
+  readConfigText(meta.description, `${pointer}/description`);
   const min = readRangeBound(meta, 'minFormat', pointer);
   const max = readRangeBound(meta, 'maxFormat', pointer);
   if (min[0]! > max[0]! || (min[0] === max[0] && min[1]! > max[1]!)) {
@@ -172,8 +164,8 @@ const readMinecraftPack = (
     failWorkspaceConfig(`${pointer}/format`, 'minecraft_java', record.format);
   }
   readConfigText(record.minecraftVersion, `${pointer}/minecraftVersion`);
-  if (!['modern', 'legacy'].includes(String(record.itemDefinitions))) {
-    failWorkspaceConfig(`${pointer}/itemDefinitions`, 'modern|legacy', record.itemDefinitions);
+  if (record.itemDefinitions !== 'modern') {
+    failWorkspaceConfig(`${pointer}/itemDefinitions`, 'modern', record.itemDefinitions);
   }
   if (typeof record.archive !== 'boolean') {
     failWorkspaceConfig(`${pointer}/archive`, 'boolean', record.archive);

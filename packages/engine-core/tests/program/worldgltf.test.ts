@@ -267,6 +267,8 @@ const runTests = async (): Promise<void> => {
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));
   assert.equal(canopyRep.issues.numWarnings, 0, JSON.stringify(canopyRep.issues.messages));
   const manifestObj = JSON.parse(frostBundleA.manifestJson) as {
+    edge?: string;
+    vista?: { edge: string; azimuth?: number; elevation?: number; zoom?: number };
     textureFiles: string[];
     atmosphere: {
       alpenglow: number;
@@ -275,6 +277,8 @@ const runTests = async (): Promise<void> => {
       valleyMist?: unknown;
     };
   };
+  assert.equal(manifestObj.edge, 'landlocked');
+  assert.equal(manifestObj.vista, undefined);
   assert.deepEqual(
     manifestObj.textureFiles,
     frostBundleA.textures.map((t) => t.path),

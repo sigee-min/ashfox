@@ -64,9 +64,7 @@ project-relative, and outside source paths and reserved directories.
 | --- | --- |
 | `minecraftVersion` | Informational project label recorded in the catalog; never controls hidden branching |
 | `metadata.format: range` | Emit `min_format` and `max_format` from explicit `[major, minor]` tuples |
-| `metadata.format: legacy` | Use `packFormat` (below 65) instead of the two range fields; emit `pack_format` |
 | `itemDefinitions: modern` | Emit both `items/<id>.json` and `models/item/<id>.json` |
-| `itemDefinitions: legacy` | Emit the item model without the newer `items/` entry point |
 | `archive` | Also produce a ZIP with `pack.mcmeta` at the archive root |
 | `icon` | Named PNG export to use as `pack.png` |
 | `models` | Named `java_block` or `geckolib5` exports to merge at their existing resource paths; the declared format must include each `java_block` model's pack format (88); `geckolib5` files carry their own `format_version` and require none |
@@ -144,8 +142,7 @@ Original PNG/WAV/model exports remain available as ordinary catalog entries.
 
 Pack metadata is emitted once from `packs[].metadata`. Only the `assets/` files of
 merged model exports enter the pack: their `pack.mcmeta`, lineage and hooks files
-stay with the individual export, and `itemDefinitions: legacy` drops their
-`items/` entry points. All other duplicate paths fail with `pack.collision`, even
+stay with the individual export. All other duplicate paths fail with `pack.collision`, even
 if their bytes match.
 
 A `java_block` export maps model space to block space with one fixed rule: x and z

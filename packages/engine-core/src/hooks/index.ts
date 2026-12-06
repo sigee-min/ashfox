@@ -50,7 +50,11 @@ export {
   type ModularityGuardOptions,
   type ModularityGuardResult,
 } from './modularityGuard';
-export { normalizeWorkspacePath } from './modularityScan';
+export {
+  normalizeWorkspacePath,
+  summarizeSourceModularity,
+  type SourceModularitySummary,
+} from './modularityScan';
 export {
   buildHooksBoneContext,
   collectUsedHookAliases,

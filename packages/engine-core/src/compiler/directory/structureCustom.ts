@@ -1,4 +1,5 @@
 import type { CompiledModel } from '../../model/compiled';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { AssetSourceParseResult } from '../../project/program/asset/contract';
 import { parseAssetSource } from '../../project/program/asset/parse';
@@ -11,6 +12,7 @@ import {
   buildStdPackageEntry,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
+  resolveImportPath,
   virtualLibraryLogicalPath,
 } from '../../project/stdlib/resolve';
 import {
@@ -27,50 +29,16 @@ export const resolveStructureImportPath = (owner: string, target: string): strin
   if (!target.startsWith('./') && !target.startsWith('../')) {
     throw new Error(`Structure imports must be relative .ashfox paths: ${target}`);
   }
-  if (!target.endsWith('.ashfox') || /[\\\x00-\x1f]/u.test(target)) {
-    throw new Error(`Invalid structure import: ${target}`);
-  }
-  const parts = owner.split('/').slice(0, -1);
-  for (const segment of target.split('/')) {
-    if (segment === '.') continue;
-    if (segment === '..') {
-      if (!parts.length) throw new Error(`Import escapes root: ${target}`);
-      parts.pop();
-    } else if (!segment) throw new Error(`Empty import segment: ${target}`);
-    else parts.push(segment);
-  }
-  return parts.join('/');
-};
-
-const resolvePackageImport = (
-  packages: DirectoryWorkspace['packages'],
-  specifier: string,
-): string | null => {
-  for (const pkg of packages) {
-    if (specifier !== pkg.name && !specifier.startsWith(`${pkg.name}/`)) continue;
-    const subpath = specifier === pkg.name ? '.' : `./${specifier.slice(pkg.name.length + 1)}`;
-    const mod = pkg.manifest.modules.find((m) => m.subpath === subpath);
-    if (!mod) return null;
-    return pkg.root ? `${pkg.root}/${mod.path}` : mod.path;
-  }
-  return null;
+  const resolved = resolveImportPath(owner, target);
+  if (!resolved) throw new Error(`Invalid structure import: ${target}`);
+  return resolved;
 };
 
 const resolveModelImport = (
   packages: DirectoryWorkspace['packages'],
   ownerPath: string,
   specifier: string,
-): string | null => {
-  if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
-    return resolvePackageImport(packages, specifier);
-  }
-  try {
-    return resolveStructureImportPath(ownerPath, specifier);
-  } catch {
-    return null;
-  }
-};
+): string | null => resolveWorkspaceImport(packages, ownerPath, specifier, true);
 
 const parseAssetCached = (
   filePath: string,

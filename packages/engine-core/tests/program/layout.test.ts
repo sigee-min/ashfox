@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import {
+  collectEntryClosure,
   compileDirectoryWorkspace,
   entryBucketViolation,
+  inspectNativeSource,
   moduleOnlyViolation,
+  readDirectoryWorkspace,
+  resolveWorkspaceImport,
   sharedModuleViolation,
   sourceRootViolation,
+  validateWorkspaceLayout,
 } from '../../src';
 
 const spriteSource = (id: string, importSpec = ''): string => `ashfox 1
@@ -148,5 +153,40 @@ assert.equal(
 );
 assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 1), null);
 assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 2)?.code, 'layout.shared-in-module');
+
+// 8. Canonical facade: validateWorkspaceLayout, collectEntryClosure, resolveWorkspaceImport.
+{
+  const ws = readDirectoryWorkspace(
+    workspace(
+      'proj',
+      'assets',
+      [{ name: 'a', path: 'sprites/a.ashfox' }],
+      [{ subpath: './shared', path: 'module/shared.ashfox' }],
+    ),
+  );
+  const metaByPath = new Map([
+    [
+      'assets/sprites/a.ashfox',
+      inspectNativeSource(spriteSource('a', '../module/shared.ashfox'), 'assets/sprites/a.ashfox'),
+    ],
+    [
+      'assets/module/shared.ashfox',
+      inspectNativeSource(sharedSpriteModule, 'assets/module/shared.ashfox'),
+    ],
+  ]);
+  assert.equal(validateWorkspaceLayout(ws, metaByPath, ['assets/sprites/a.ashfox']), null);
+  assert.deepEqual(
+    collectEntryClosure('assets/sprites/a.ashfox', 'sprite', ws.packages, metaByPath),
+    ['assets/module/shared.ashfox', 'assets/sprites/a.ashfox'],
+  );
+  assert.equal(
+    resolveWorkspaceImport(ws.packages, 'assets/sprites/a.ashfox', 'pkg/shared', true),
+    'assets/module/shared.ashfox',
+  );
+  assert.equal(
+    resolveWorkspaceImport(ws.packages, 'assets/sprites/a.ashfox', 'pkg/shared', false),
+    null,
+  );
+}
 
 console.log('canonical boilerplate layout rules ok');

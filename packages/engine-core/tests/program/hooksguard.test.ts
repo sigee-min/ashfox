@@ -6,6 +6,7 @@ import {
   generateHookBindings,
 } from '../../src/hooks/bindings';
 import { checkWorkspaceModularity } from '../../src/hooks/modularityGuard';
+import { summarizeSourceModularity } from '../../src/hooks/modularityScan';
 
 const span = (file: string, line = 1): HookSourceSpan => ({
   file,
@@ -416,4 +417,37 @@ module game {
       (d) => d.code === 'modular.unused-import' && d.token === 'entries/a.ashfox#import:table',
     ),
   );
+}
+
+// 6. summarizeSourceModularity uses the canonical lexer and matches duplicate/inline detection.
+{
+  const modA = `ashfox 1
+sprite a {
+  profile = item;
+  canvas = (64px, 64px);
+  palette {
+    ink = #112233;
+    paper = #eeddcc;
+  }
+}`;
+  const modB = `ashfox 1
+sprite b {
+  profile = item;
+  canvas = (64px, 64px);
+  palette {
+    paper = #eeddcc;
+    ink = #112233;
+  }
+}`;
+  const sumA = summarizeSourceModularity(modA);
+  const sumB = summarizeSourceModularity(modB);
+  assert.equal(sumA.inlineSchema, false);
+  assert.equal(sumA.blocks.length, 1);
+  assert.deepEqual(sumA.blocks, sumB.blocks);
+
+  const inlineSchemaSrc = `ashfox 1
+structure s {
+  schema InlineBad : anchor { field label : string; }
+}`;
+  assert.equal(summarizeSourceModularity(inlineSchemaSrc).inlineSchema, true);
 }
