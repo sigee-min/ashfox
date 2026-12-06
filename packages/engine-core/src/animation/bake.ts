@@ -13,7 +13,6 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
-import { applyDeathPinToFrames } from './deathPin';
 import { applyIkLimbPass, computeWorldTransforms } from './ik';
 import { evaluateLayerStack, prepareLayerEvaluator, type EvaluatedJointTransform } from './layers';
 import { IDENTITY_QUAT, mulQuat, quatAngleDeg, slerpQuat } from './quat';
@@ -221,7 +220,7 @@ const decimateSamples = <T extends Vec3 | Quat>(
 };
 
 /** Quaternion-aware Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-const decimateQuatSamples = (
+export const decimateQuatSamples = (
   samples: readonly { readonly time: number; readonly val: Quat }[],
   stepBoundaries: readonly number[],
 ): readonly BakedKey[] =>
@@ -355,7 +354,6 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
     applySecondaryPass(frames, clip, sec);
   }
   applyCombatPass(frames, clip);
-  applyDeathPinToFrames(frames, clip);
 
   const stepMarks = collectCombatStepBoundaries(clip.combat);
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));

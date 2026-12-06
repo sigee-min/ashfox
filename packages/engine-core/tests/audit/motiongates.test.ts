@@ -11,8 +11,11 @@ import {
   type DirectoryFile,
 } from '../../src';
 import type { RigJoint, SkinBonePoints } from '../../src/animation/contract';
-import type { Vec3 } from '../../src/model/identity';
-import type { AnimationVec3 } from '../../src/model/motion';
+import { decimateQuatSamples, decimateVec3Samples } from '../../src/animation/bake';
+import { pinDeathAnimationsToGround } from '../../src/animation/deathPin';
+import type { ClipId, ChannelId, EntityId, KeyframeId, Vec3 } from '../../src/model/identity';
+import type { AnimationClip, AnimationVec3 } from '../../src/model/motion';
+import type { BoneNode, PlaneNode } from '../../src/model/scene';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { poseBonesAt, buildChannelLookup, transformObb } from '../../src/audit/model/poseObb';
 import { sampleComposedQuaternionChannel } from '../../src/animation/numericChannel';
@@ -198,34 +201,81 @@ const makeQuadJoints = (): readonly RigJoint[] => [
     `soldier_salute misclassified as death: ${JSON.stringify(saluteReport.deductions)}`,
   );
 
-  const goodDeathSpec: ClipSpec = {
-    id: 'good_death',
+  const pelvisBone: BoneNode = {
+    id: 'pelvis' as EntityId,
+    name: 'pelvis',
+    kind: 'bone',
+    parentId: null,
+    visible: true,
+    transform: { position: [0, 0, 0], pivot: [0, 10, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+  };
+  const faceOff = { enabled: false, textureId: null } as const;
+  const pelvisPlane: PlaneNode = {
+    id: 'pelvis_plane' as EntityId,
+    name: 'pelvis_plane',
+    kind: 'plane',
+    parentId: pelvisBone.id,
+    visible: true,
+    size: [2, 10],
+    basis: { uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1], orientation: 'normal' },
+    sidedness: 'double',
+    coverageId: 'body',
+    faces: { front: faceOff, back: faceOff },
+    transform: { position: [0, 0, 0], pivot: [0, -5, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+  };
+  const unpinnedDeath: AnimationClip = {
+    id: 'good_death' as ClipId,
     name: 'good_death',
-    duration: 1.0,
+    durationSeconds: 1.0,
     fps: 24,
-    loop: 'once',
-    loopMode: 'hold_on_last_frame',
-    rig: { joints },
-    skinBounds,
-    layers: [
-      {
-        id: 'base',
-        mode: 'base',
-        weight: 1,
-        tracks: [
-          {
-            jointId: 'pelvis',
-            property: 'position',
-            keys: [
-              { time: 0, value: [0, 0, 0], curve: { kind: 'smooth' } },
-              { time: 1.0, value: [0, -3.5, 0], curve: { kind: 'smooth' } },
-            ],
-          },
+    loop: 'hold_on_last_frame',
+    triggers: {},
+    channels: {
+      pelvis_pos: {
+        id: 'pelvis_pos' as ChannelId,
+        targetNodeId: pelvisBone.id,
+        property: 'position',
+        keys: [
+          { id: 'gd0' as KeyframeId, timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+          { id: 'gd1' as KeyframeId, timeSeconds: 1, value: [0, -3.5, 0], interpolation: 'linear' },
         ],
       },
-    ],
+    },
   };
-  const bakedDeath = bakeClip(goodDeathSpec);
+  const pinnedMap = pinDeathAnimationsToGround(
+    [pelvisBone],
+    [pelvisPlane],
+    { good_death: unpinnedDeath },
+    decimateVec3Samples,
+    decimateQuatSamples,
+  );
+  const pinnedDeath = pinnedMap.good_death!;
+  const bakedDeath: BakedClip = {
+    id: pinnedDeath.id,
+    name: pinnedDeath.name,
+    duration: pinnedDeath.durationSeconds,
+    fps: pinnedDeath.fps,
+    loop: 'once',
+    loopMode: pinnedDeath.loop,
+    channels: Object.values(pinnedDeath.channels).map((ch) => ({
+      jointId: ch.targetNodeId,
+      property: ch.property,
+      keys: ch.keys.map((k) => ({
+        time: k.timeSeconds,
+        value: [
+          (typeof k.value[0] === 'number' ? k.value[0] : 0) +
+            (ch.property === 'position' ? pelvisBone.transform.pivot[0] : 0),
+          (typeof k.value[1] === 'number' ? k.value[1] : 0) +
+            (ch.property === 'position' ? pelvisBone.transform.pivot[1] : 0),
+          (typeof k.value[2] === 'number' ? k.value[2] : 0) +
+            (ch.property === 'position' ? pelvisBone.transform.pivot[2] : 0),
+        ] as Vec3,
+        interpolation: k.interpolation === 'step' ? ('step' as const) : ('linear' as const),
+      })),
+    })),
+    cues: [],
+    sampledFrames: 24,
+  };
   const goodReport = evaluateMotionQuality({ clips: [bakedDeath], joints, skinBounds });
   assert.equal(
     goodReport.deductions.some((d) => d.includes('death_')),

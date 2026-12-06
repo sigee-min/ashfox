@@ -144,6 +144,9 @@ export const createStudioStage = (scene, renderer, host) => {
     return activeBackdrop;
   };
 
+  const resolveGroundY = (bounds) =>
+    bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.002;
+
   const rebuildGround = (bounds) => {
     if (groundGroup) {
       scene.remove(groundGroup);
@@ -155,7 +158,7 @@ export const createStudioStage = (scene, renderer, host) => {
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3());
     const footprint = Math.max(size.x, size.z, 1.4);
-    const y = bounds.min.y - 0.002;
+    const y = resolveGroundY(bounds);
 
     const group = new THREE.Group();
     group.name = 'ashfoxStudioGround';
@@ -207,7 +210,7 @@ export const createStudioStage = (scene, renderer, host) => {
     const divisions = Math.min(24, Math.max(8, Math.round(gridSize * 2)));
     const cfg = BACKDROP_CONFIG[activeBackdrop];
     const grid = new THREE.GridHelper(gridSize, divisions, cfg.gridMain, cfg.gridSub);
-    grid.position.set(center.x, activeBounds.min.y - 0.001, center.z);
+    grid.position.set(center.x, resolveGroundY(activeBounds) + 0.001, center.z);
     grid.visible = gridVisible;
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
     for (const mat of mats) {
