@@ -110,24 +110,45 @@ const run = async (): Promise<void> => {
   assert.match(arrPatched.fragmentShader, /textureLod\(uAshfoxTerrainOrmhArr/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
   const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });
-  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1_only' });
+  const arrAtlas = new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1);
+  arrAtlas.needsUpdate = true;
+  const arrMeta = {
+    cols: 1,
+    rows: 1,
+    tilePx: 1,
+    layerCount: 1,
+    orientableLayers: [],
+    lipLayers: [],
+  };
+  const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
+  const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
+  lod1OnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  lod2OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const hzNode = new THREE.Group();
   hzNode.name = 'world_horizon';
   hzNode.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hzOnlyMat));
   const lod1Node = new THREE.Group();
   lod1Node.name = 'c_0_0_LOD1';
   lod1Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod1OnlyMat));
-  testRoot.add(hzNode, lod1Node);
+  const lod2Node = new THREE.Group();
+  lod2Node.name = 'c_0_0_LOD2';
+  lod2Node.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lod2OnlyMat));
+  testRoot.add(hzNode, lod1Node, lod2Node);
   bindWorldRootPom(testRoot, testRoot);
   assert.equal(
     (hzOnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
     undefined,
     'world_horizon-only material must never bind POM',
   );
-  assert.equal(
-    (lod1OnlyMat.userData as { __ashfoxPomTex?: unknown }).__ashfoxPomTex,
-    undefined,
-    'LOD1-only material must never bind POM',
+  assert.ok(
+    (lod1OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+      THREE.DataArrayTexture,
+    'LOD1 ashfoxTerrainArray material must bind Texture2DArray',
+  );
+  assert.ok(
+    (lod2OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+      THREE.DataArrayTexture,
+    'LOD2 ashfoxTerrainArray material must bind Texture2DArray',
   );
 
   // 5. Cross-engine parity across Three.js, Unity, and Godot
@@ -188,8 +209,8 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
   assert.match(gdRuntime, /func bind_terrain_pom\(/);
-  assert.match(gdRuntime, /func _bind_water_layers\(/);
-  assert.match(gdRuntime, /\(cur as VisualInstance3D\)\.layers = _water_cull_mask/);
+  assert.match(gdRuntime, /func _bind_water_layers_cached\(/);
+  assert.match(gdRuntime, /\(mi as VisualInstance3D\)\.layers = _water_cull_mask/);
   assert.match(gdRuntime, /~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK/);
   assert.match(gdRuntime, /float denom = before_h - after_h;/);
   assert.match(gdWater, /reflection_tex/);

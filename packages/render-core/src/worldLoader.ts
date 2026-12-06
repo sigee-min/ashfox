@@ -132,24 +132,55 @@ const STRUCTURE_SHELL_MESH_RE = /(?:_voxels|_lod1_voxels|_lod2|_lod2_horizon|_me
 interface InteriorPropRef {
   readonly obj: THREE.Object3D;
   readonly pos: THREE.Vector3;
+  readonly cullDistSq?: number;
 }
+
+const isInteriorPropsGroup = (obj: THREE.Object3D): boolean => {
+  const ud = obj.userData as { ashfoxRole?: string } | undefined;
+  return ud?.ashfoxRole === 'interior_props' || /_interior_props$/i.test(obj.name || '');
+};
+
+const markMeshNoShadow = (mesh: THREE.Mesh): void => {
+  mesh.castShadow = false;
+  (mesh.userData as { __ashfoxNoCastShadow?: boolean }).__ashfoxNoCastShadow = true;
+};
+
+const addInteriorGroup = (
+  obj: THREE.Object3D,
+  list: InteriorPropRef[],
+  tagged: Set<THREE.Object3D>,
+): void => {
+  const grpUd = obj.userData as { cullDistanceM?: number; castShadowInWorld?: boolean };
+  const noShadow = grpUd.castShadowInWorld !== true;
+  const dist =
+    typeof grpUd.cullDistanceM === 'number' && grpUd.cullDistanceM > 0 ? grpUd.cullDistanceM : 28;
+  list.push({ obj, pos: obj.getWorldPosition(new THREE.Vector3()), cullDistSq: dist * dist });
+  obj.traverse((sub) => {
+    tagged.add(sub);
+    const mesh = sub as THREE.Mesh;
+    if (mesh.isMesh && noShadow) markMeshNoShadow(mesh);
+  });
+};
 
 const registerStructureInteriorProps = (building: THREE.Object3D, root: THREE.Group): void => {
   building.updateMatrixWorld(true);
   const ud = root.userData as { __ashfoxInteriorProps?: InteriorPropRef[] };
   const list = (ud.__ashfoxInteriorProps ??= []);
+  const tagged = new Set<THREE.Object3D>();
+  building.traverse((obj) => {
+    if (isInteriorPropsGroup(obj)) addInteriorGroup(obj, list, tagged);
+  });
   building.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || tagged.has(mesh)) return;
     if (
       STRUCTURE_SHELL_MESH_RE.test(mesh.name || '') ||
       /_LOD[12]$/i.test(mesh.parent?.name || '')
     ) {
       return;
     }
-    mesh.castShadow = false;
-    (mesh.userData as { __ashfoxNoCastShadow?: boolean }).__ashfoxNoCastShadow = true;
-    list.push({ obj: mesh, pos: mesh.getWorldPosition(new THREE.Vector3()) });
+    markMeshNoShadow(mesh);
+    list.push({ obj: mesh, pos: mesh.getWorldPosition(new THREE.Vector3()), cullDistSq: 28 * 28 });
   });
 };
 

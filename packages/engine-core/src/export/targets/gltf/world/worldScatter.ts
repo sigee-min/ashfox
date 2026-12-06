@@ -49,7 +49,7 @@ export const settlementArchToInstancedProps = (
 
 const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
 
-const compilePropPrimitive = (
+export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
   materialIdx: number,
@@ -72,7 +72,7 @@ const compilePropPrimitive = (
 
 const matIndexOrZero = (m: number): number => Math.max(0, m);
 
-const instanceScale = (
+export const instanceScale = (
   inst: InstancedWorldProp,
   species: string,
 ): readonly [number, number, number] => {
@@ -109,7 +109,7 @@ const maxSpeciesScale = (species: string): readonly [number, number] =>
       ? [1.1, 1.14]
       : [1, 1];
 
-interface ScatterMatFactories {
+export interface ScatterMatFactories {
   readonly leafBlock?: () => number;
 }
 

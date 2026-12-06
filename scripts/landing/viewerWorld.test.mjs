@@ -376,31 +376,20 @@ try {
     post.dispose();
   }
 
-  // Pillar 1 & 2 source invariants: cameraSpawn framing, near=0.25 frustum, zero bindLegacyDomControls, pre-water opaque capture
+  // Pillar 1 & 2 source invariants: cameraSpawn framing, near=0.25 frustum, zero bindLegacyDomControls, single-pass opaque capture
   {
-    const controlsSrc = await readFile(
-      path.join(repoRoot, 'scripts/landing/viewer/controls.js'),
-      'utf8',
-    );
-    const loadHelpSrc = await readFile(
-      path.join(repoRoot, 'library/sdk/three/v185/worldFlora.ts'),
-      'utf8',
-    );
-    const viewerSrc = await readFile(path.join(repoRoot, 'scripts/landing/viewer.js'), 'utf8');
-    const postSrc = await readFile(
-      path.join(repoRoot, 'library/sdk/three/v185/worldPost.ts'),
-      'utf8',
-    );
+    const rText = (p) => readFile(path.join(repoRoot, p), 'utf8');
+    const [controlsSrc, loadHelpSrc, viewerSrc, postSrc] = await Promise.all([
+      rText('scripts/landing/viewer/controls.js'),
+      rText('library/sdk/three/v185/worldFlora.ts'),
+      rText('scripts/landing/viewer.js'),
+      rText('library/sdk/three/v185/worldPost.ts'),
+    ]);
     assert.match(controlsSrc, /computeWorldFrustumPlanes/);
     assert.match(loadHelpSrc, /near:\s*0\.25/);
     assert.match(controlsSrc, /cameraSpawn/);
-    assert.equal(
-      /bindLegacyDomControls/.test(viewerSrc),
-      false,
-      'dead bindLegacyDomControls purged',
-    );
-    assert.equal(/captureOpaque/.test(postSrc), false, 'duplicate captureOpaque render purged');
-    assert.equal(/collectPostWater/.test(postSrc), false, 'per-frame scene.traverse purged');
+    assert.equal(/bindLegacyDomControls/.test(viewerSrc), false);
+    assert.equal(/captureOpaque|collectPostWater/.test(postSrc), false);
     assert.match(postSrc, /__ashfoxWaterPostRegistry/);
     assert.match(postSrc, /blitFramebuffer/);
     assert.match(postSrc, /WATER_COMPOSITE_LAYER/);
@@ -411,15 +400,13 @@ try {
     const prevFetch = globalThis.fetch;
     globalThis.fetch = async (url) => {
       assert.ok(String(url).endsWith('pillar1.world.json'));
-      return new Response(
-        JSON.stringify({
-          id: 'pillar1',
-          size: 128,
-          chunkSize: 64,
-          chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
-        }),
-        { status: 200 },
-      );
+      const manifest = {
+        id: 'pillar1',
+        size: 128,
+        chunkSize: 64,
+        chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
+      };
+      return new Response(JSON.stringify(manifest), { status: 200 });
     };
     try {
       const atlas = new THREE.DataTexture(
@@ -429,8 +416,7 @@ try {
         THREE.RGBAFormat,
       );
       atlas.needsUpdate = true;
-      const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
-      terrainMat.userData.ashfoxTerrainArray = {
+      const arrMeta = {
         cols: 2,
         rows: 1,
         tilePx: 16,
@@ -438,6 +424,11 @@ try {
         orientableLayers: [],
         lipLayers: [],
       };
+      const terrainMats = [0, 1, 2].map(() =>
+        Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), {
+          userData: { ashfoxTerrainArray: arrMeta },
+        }),
+      );
       const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
       const mk = (name, geo, mat) => Object.assign(new THREE.Mesh(geo, mat), { name });
       const loaded = await loadWorldFromManifestUrl(
@@ -445,17 +436,27 @@ try {
         {
           loadGlb: async () => {
             const g = new THREE.Group();
-            g.add(mk('chunk_terrain', new THREE.PlaneGeometry(4, 4), terrainMat));
+            [0, 1, 2].forEach((t) => {
+              const tier = Object.assign(new THREE.Group(), { name: `c_0_0_LOD${t}` });
+              tier.add(mk(`c_0_0_lod${t}`, new THREE.PlaneGeometry(4, 4), terrainMats[t]));
+              g.add(tier);
+            });
             g.add(mk('oak_tree_LOD0', new THREE.BoxGeometry(1, 1, 1), leafMat));
             return { scene: g };
           },
         },
       );
-      assert.ok(
-        terrainMat.userData.__ashfoxTerrainArr instanceof THREE.DataArrayTexture,
-        'loader must bind __ashfoxTerrainArr without waiting for createWorldAtmosphere.attach',
-      );
-      assert.ok(loaded.scene.getObjectByName('chunk_terrain'));
+      const lodMats = [0, 1, 2].map((t) => {
+        const mesh = loaded.scene.getObjectByName(`c_0_0_lod${t}`);
+        assert.ok(
+          mesh?.material?.userData?.__ashfoxTerrainArr instanceof THREE.DataArrayTexture,
+          `LOD${t} terrain arr bound`,
+        );
+        return mesh.material;
+      });
+      assert.equal(lodMats[1], lodMats[2], 'LOD1 and LOD2 share canonical material');
+      assert.notEqual(lodMats[0], lodMats[1], 'LOD0 keeps distinct material from LOD1/2');
+      assert.ok(loaded.scene.getObjectByName('c_0_0_lod0'));
       const floraShader = {
         uniforms: {},
         vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>',
@@ -480,8 +481,10 @@ try {
         ambientRgb: [0.35, 0.25, 0.22],
       });
       const sunsetDir = atmo.getSunDirection().clone();
-      assert.ok(sunsetDir.distanceTo(noonDir) > 0.1);
-      assert.ok(floraShader.uniforms.uSunDir.value.distanceTo(sunsetDir) < 1e-5);
+      assert.ok(
+        sunsetDir.distanceTo(noonDir) > 0.1 &&
+          floraShader.uniforms.uSunDir.value.distanceTo(sunsetDir) < 1e-5,
+      );
       atmo.dispose();
     } finally {
       globalThis.fetch = prevFetch;

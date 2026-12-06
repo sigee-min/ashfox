@@ -150,22 +150,121 @@ export const transformNodeForBounds = (
   };
 };
 
-const usedBufferViewSet = (doc: GltfDocument): Set<number> => {
+const addMeshUsedAccessors = (meshes: GltfDocument['meshes'], used: Set<number>): void => {
+  for (const m of meshes ?? []) {
+    for (const p of m.primitives) {
+      if (p.indices !== undefined) used.add(p.indices);
+      for (const a of Object.values(p.attributes)) if (a !== undefined) used.add(a);
+    }
+  }
+};
+
+const addInstancingUsedAccessors = (nodes: GltfDocument['nodes'], used: Set<number>): void => {
+  for (const n of nodes ?? []) {
+    const inst = n.extensions?.EXT_mesh_gpu_instancing?.attributes;
+    if (!inst) continue;
+    for (const a of Object.values(inst)) if (typeof a === 'number') used.add(a);
+  }
+};
+
+const collectUsedAccessors = (doc: GltfDocument): Set<number> => {
   const used = new Set<number>();
-  for (const acc of doc.accessors ?? []) used.add(acc.bufferView);
-  for (const im of doc.images ?? []) if ('bufferView' in im) used.add(im.bufferView);
+  addMeshUsedAccessors(doc.meshes, used);
+  addInstancingUsedAccessors(doc.nodes, used);
+  for (const s of doc.skins ?? []) {
+    if (s.inverseBindMatrices !== undefined) used.add(s.inverseBindMatrices);
+  }
+  for (const anim of doc.animations ?? []) {
+    for (const sp of anim.samplers) (used.add(sp.input), used.add(sp.output));
+  }
   return used;
 };
 
-/** Packs referenced bufferViews into a tight 4-byte-aligned GLB binary chunk. */
-export const compactBufferViews = (
+const mapAcc = (remap: ReadonlyMap<number, number>, a: number | undefined): number | undefined =>
+  a === undefined ? undefined : (remap.get(a) ?? a);
+
+const remapNodeAccessors = (node: GltfNode, remap: ReadonlyMap<number, number>): GltfNode => {
+  const inst = node.extensions?.EXT_mesh_gpu_instancing?.attributes;
+  if (!inst) return node;
+  return {
+    ...node,
+    extensions: {
+      ...node.extensions,
+      EXT_mesh_gpu_instancing: {
+        attributes: {
+          TRANSLATION: mapAcc(remap, inst.TRANSLATION)!,
+          ...(inst.ROTATION !== undefined ? { ROTATION: mapAcc(remap, inst.ROTATION)! } : {}),
+          ...(inst.SCALE !== undefined ? { SCALE: mapAcc(remap, inst.SCALE)! } : {}),
+        },
+      },
+    },
+  };
+};
+
+const remapMeshAccessors = (
+  meshes: GltfDocument['meshes'],
+  remap: ReadonlyMap<number, number>,
+): GltfDocument['meshes'] =>
+  meshes?.map((m) => ({
+    ...m,
+    primitives: m.primitives.map((p) => {
+      const attrs: Record<string, number> = {};
+      for (const [k, v] of Object.entries(p.attributes)) {
+        if (v !== undefined) attrs[k] = mapAcc(remap, v)!;
+      }
+      return {
+        ...p,
+        ...(p.indices !== undefined ? { indices: mapAcc(remap, p.indices)! } : {}),
+        attributes: attrs as typeof p.attributes,
+      };
+    }),
+  }));
+
+const remapDocumentAccessors = (
   doc: GltfDocument,
+  accRemap: ReadonlyMap<number, number>,
+): GltfDocument => {
+  const meshes = remapMeshAccessors(doc.meshes, accRemap);
+  const nodes = doc.nodes?.map((n) => remapNodeAccessors(n, accRemap));
+  const skins = doc.skins?.map((s) =>
+    s.inverseBindMatrices !== undefined
+      ? { ...s, inverseBindMatrices: mapAcc(accRemap, s.inverseBindMatrices)! }
+      : s,
+  );
+  const animations = doc.animations?.map((a) => ({
+    ...a,
+    samplers: a.samplers.map((sp) => ({
+      ...sp,
+      input: mapAcc(accRemap, sp.input)!,
+      output: mapAcc(accRemap, sp.output)!,
+    })),
+  }));
+  return {
+    ...doc,
+    ...(meshes ? { meshes } : {}),
+    ...(nodes ? { nodes } : {}),
+    ...(skins ? { skins } : {}),
+    ...(animations ? { animations } : {}),
+  };
+};
+
+const usedBufferViewSet = (
+  accessors: NonNullable<GltfDocument['accessors']>,
+  images: GltfDocument['images'],
+): Set<number> => {
+  const used = new Set<number>();
+  for (const acc of accessors) used.add(acc.bufferView);
+  for (const im of images ?? []) if ('bufferView' in im) used.add(im.bufferView);
+  return used;
+};
+
+const packFilteredBufferViews = (
   allViews: readonly GltfBufferView[],
+  used: ReadonlySet<number>,
   origBinary: Uint8Array,
   extraBinary: Uint8Array,
   extraStartIndex: number,
-): { readonly document: GltfDocument; readonly binary: Uint8Array } => {
-  const used = usedBufferViewSet(doc);
+) => {
   const chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
   const nextViews: GltfBufferView[] = [];
   const remap = new Map<number, number>();
@@ -182,16 +281,49 @@ export const compactBufferViews = (
   });
   const binary = new Uint8Array(cursor);
   for (const c of chunks) binary.set(c.bytes, c.offset);
-  const images = doc.images?.map((im) =>
+  return { binary, nextViews, remap };
+};
+
+/** Packs referenced bufferViews and accessors into a tight 4-byte-aligned GLB binary chunk. */
+export const compactBufferViews = (
+  doc: GltfDocument,
+  allViews: readonly GltfBufferView[],
+  origBinary: Uint8Array,
+  extraBinary: Uint8Array,
+  extraStartIndex: number,
+): { readonly document: GltfDocument; readonly binary: Uint8Array } => {
+  const usedAcc = collectUsedAccessors(doc);
+  const accRemap = new Map<number, number>();
+  const keptAccessors = (doc.accessors ?? []).flatMap((a, idx) => {
+    if (!usedAcc.has(idx)) return [];
+    accRemap.set(idx, accRemap.size);
+    return [a];
+  });
+  const remappedDoc = remapDocumentAccessors(doc, accRemap);
+  const used = usedBufferViewSet(keptAccessors, remappedDoc.images);
+  const { binary, nextViews, remap } = packFilteredBufferViews(
+    allViews,
+    used,
+    origBinary,
+    extraBinary,
+    extraStartIndex,
+  );
+  const images = remappedDoc.images?.map((im) =>
     'bufferView' in im ? { ...im, bufferView: remap.get(im.bufferView)! } : im,
   );
-  const accessors = doc.accessors?.map((a) => ({ ...a, bufferView: remap.get(a.bufferView)! }));
-  const buffers = doc.buffers?.map((b, i) =>
+  const accessors = keptAccessors.map((a) => ({ ...a, bufferView: remap.get(a.bufferView)! }));
+  const buffers = remappedDoc.buffers?.map((b, i) =>
     i === 0 ? { ...b, byteLength: binary.byteLength } : b,
   );
   return {
     binary,
-    document: { ...doc, buffers, bufferViews: nextViews, accessors, ...(images ? { images } : {}) },
+    document: {
+      ...remappedDoc,
+      buffers,
+      bufferViews: nextViews,
+      accessors,
+      ...(images ? { images } : {}),
+    },
   };
 };
 

@@ -34,6 +34,7 @@ interface LodGroupSet {
 interface InteriorPropEntry {
   readonly obj: THREE.Object3D;
   readonly pos: THREE.Vector3;
+  readonly cullDistSq?: number;
 }
 
 interface LodInternalState {
@@ -54,7 +55,7 @@ const LOD_NAME_RE = /(?:^|_)LOD([0-2])$/i;
 const HYSTERESIS = 0.35;
 const CHUNK_TIER_DISTANCES: readonly number[] = [64, 128];
 const STRUCTURE_TIER_DISTANCES: readonly number[] = [42, 110];
-const INTERIOR_PROP_CULL_SQ = 26 * 26;
+const INTERIOR_PROP_CULL_SQ = 28 * 28;
 const CHUNK_NAME_RE = /^c_-?\d+_-?\d+$/;
 const GROUP_HYSTERESIS = 8;
 const SCALE_SCRATCH = new THREE.Vector3();
@@ -307,7 +308,7 @@ const updateInteriorPropCulling = (
 ): void => {
   if (!props || props.length === 0) return;
   for (const p of props) {
-    p.obj.visible = p.pos.distanceToSquared(cameraPos) <= INTERIOR_PROP_CULL_SQ;
+    p.obj.visible = p.pos.distanceToSquared(cameraPos) <= (p.cullDistSq ?? INTERIOR_PROP_CULL_SQ);
   }
 };
 

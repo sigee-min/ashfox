@@ -27,12 +27,12 @@ import { buildFloraMaterial, compileFloraPrimitive } from './worldFlora';
 import { worldLodDistances, worldLodScreenCoverage } from './worldLodRing';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import {
-  appendChunkScatterNodes,
   buildScatterMaterial,
   buildTreeLeafBlockMaterial,
   expandScatterBounds,
   type InstancedWorldProp,
 } from './worldScatter';
+import { appendCoalescedChunkScatter } from './worldScatterMerge';
 import { compileWaterPrimitives, hasWaterCascadeGeometry } from './worldWaterLook';
 
 const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
@@ -212,7 +212,7 @@ const attachChunkLodHierarchy = (
   meshes: readonly [ChunkLodMeshes, ChunkLodMeshes, ChunkLodMeshes],
   distances: readonly [number, number, number],
   sphere: readonly [number, number, number, number],
-): number[] => {
+): { readonly children: number[]; readonly tierNodes: readonly [number, number, number] } => {
   const lod2Node = nodes.push(pushLodNode(nodes, `${name}_LOD2`, meshes[2])) - 1;
   const lod1Node = nodes.push(pushLodNode(nodes, `${name}_LOD1`, meshes[1])) - 1;
   const lod0 = pushLodNode(nodes, `${name}_LOD0`, meshes[0]);
@@ -222,7 +222,7 @@ const attachChunkLodHierarchy = (
   nodes[0]!.extras = {
     ashfox: { lod: buildLodDocumentMetadata(distances, sphere, DEFAULT_LOD_HYSTERESIS) },
   };
-  return [lod0Node];
+  return { children: [lod0Node], tierNodes: [lod0Node, lod1Node, lod2Node] };
 };
 
 const buildChunkLods = (
@@ -306,13 +306,14 @@ const buildLodMeshes = (
 
 const appendFoliageScatter = (
   props: readonly InstancedWorldProp[],
+  chunkName: string,
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
-  children: number[],
+  tierNodes: readonly [number, number, number],
+  rootChildren: number[],
   scatterMatIdx: number,
   slots: ReturnType<typeof buildChunkMaterials>,
-  maxLod0Draws: number,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
   let leafBlockMatIdx = -1;
@@ -323,15 +324,16 @@ const appendFoliageScatter = (
     }
     return leafBlockMatIdx;
   };
-  return appendChunkScatterNodes(
+  return appendCoalescedChunkScatter(
     props,
+    chunkName,
     writer,
     meshes,
     nodes,
-    children,
+    tierNodes,
     scatterMatIdx,
     { leafBlock: ensureLeafBlockMatIdx },
-    maxLod0Draws,
+    rootChildren,
   );
 };
 
@@ -380,7 +382,7 @@ const encodeChunkGlbBytes = (
     props.length > 0,
   );
   const nodes: GltfNode[] = [{ name }];
-  const children = attachChunkLodHierarchy(
+  const { children, tierNodes } = attachChunkLodHierarchy(
     nodes,
     name,
     lodMeshes,
@@ -390,13 +392,14 @@ const encodeChunkGlbBytes = (
   const baseDraws = countBaseLod0DrawCalls(meshes, lodMeshes[0]);
   const scatterRes = appendFoliageScatter(
     props,
+    name,
     writer,
     meshes,
     nodes,
+    tierNodes,
     children,
     scatterMatIdx,
     slots,
-    Math.max(2, 15 - baseDraws),
   );
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, slots.materials, {
