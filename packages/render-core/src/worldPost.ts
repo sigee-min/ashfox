@@ -179,10 +179,14 @@ export const createWorldPost = (
     render(camera) {
       if (!st.enabled || !camera || st.fastSoftware) return false;
       applyPostTone(st, true);
-      runPostBeforeRender(st, camera);
-      st.renderPass!.camera = camera;
-      if (st.gtao) st.gtao.camera = camera;
-      st.composer!.render();
+      try {
+        runPostBeforeRender(st, camera);
+        st.renderPass!.camera = camera;
+        if (st.gtao) st.gtao.camera = camera;
+        st.composer!.render();
+      } finally {
+        applyPostTone(st, false);
+      }
       return true;
     },
     setSize(w, h) {
@@ -193,7 +197,7 @@ export const createWorldPost = (
     },
     setEnabled(next) {
       st.enabled = Boolean(next);
-      applyPostTone(st, st.enabled);
+      if (!st.enabled) applyPostTone(st, false);
     },
     isEnabled: () => st.enabled,
     dispose() {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {
+  ASHFOX_POM_ENABLE_UNIFORM,
+  ASHFOX_REFL_DETAIL_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_WATER_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
@@ -10,6 +12,16 @@ import {
 } from '@ashfox/engine-core/exports/worldSdk';
 import { isSoftwareWebGl } from './webglSoftware';
 import type { WorldWaterEnv } from './worldAtmo';
+import {
+  assignWorldReflectionLayers,
+  collectWaterEntries,
+  collectWaterInfo,
+  isObjectVisible,
+  probeCameraWater,
+  type WaterInfo,
+  type WaterMeshEntry,
+  type WaterQuad,
+} from './worldWaterProbe';
 
 const WATER_DEFAULTS = DEFAULT_ASHFOX_SETTINGS.water;
 const BIAS_MATRIX = new THREE.Matrix4().makeScale(0.5, 0.5, 0.5).setPosition(0.5, 0.5, 0.5);
@@ -20,14 +32,6 @@ type BeforeRenderHook = (
   camera: THREE.Camera,
 ) => void;
 
-interface WaterQuad {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-  readonly y: number;
-}
-
 interface MountedWorldWater {
   update(
     dt: number,
@@ -37,126 +41,8 @@ interface MountedWorldWater {
   dispose(): void;
 }
 
-const isWaterMesh = (obj: THREE.Object3D): obj is THREE.Mesh => {
-  const mesh = obj as THREE.Mesh;
-  if (!mesh.isMesh) return false;
-  if (mesh.name.endsWith('_water')) return true;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => m?.name === 'world_water');
-};
-
 const readWaterNum = (cfg: Record<string, unknown> | undefined, key: string, fallback: number) =>
   typeof cfg?.[key] === 'number' ? (cfg[key] as number) : fallback;
-
-interface WaterInfo {
-  readonly meshes: Set<THREE.Mesh>;
-  rippleMap: THREE.Texture | null;
-  hasDepth: boolean;
-  exportedWater: Record<string, unknown> | undefined;
-}
-
-const visitWaterMesh = (mesh: THREE.Mesh, info: WaterInfo): void => {
-  info.meshes.add(mesh);
-  if (mesh.geometry?.getAttribute('_water_depth')) info.hasDepth = true;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const m of mats) {
-    const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
-    if (!info.exportedWater && raw) info.exportedWater = raw;
-    if (!info.rippleMap && (m as THREE.MeshStandardMaterial)?.normalMap) {
-      info.rippleMap = (m as THREE.MeshStandardMaterial).normalMap;
-    }
-  }
-};
-
-const collectWaterInfo = (root?: THREE.Object3D): WaterInfo => {
-  const info: WaterInfo = {
-    meshes: new Set<THREE.Mesh>(),
-    rippleMap: null,
-    hasDepth: false,
-    exportedWater: undefined,
-  };
-  root?.traverse((obj) => {
-    if (isWaterMesh(obj)) visitWaterMesh(obj, info);
-  });
-  return info;
-};
-
-const collectMeshWaterQuads = (mesh: THREE.Mesh, out: WaterQuad[]): void => {
-  const pos = mesh.geometry?.getAttribute('position');
-  if (!pos) return;
-  mesh.updateWorldMatrix(true, false);
-  const mw = mesh.matrixWorld;
-  const idx = mesh.geometry.index;
-  const tris = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
-  const [v0, v1, v2] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const [e1, e2, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  for (let t = 0; t < tris; t += 1) {
-    v0.fromBufferAttribute(pos, idx ? idx.getX(t * 3) : t * 3).applyMatrix4(mw);
-    v1.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 1) : t * 3 + 1).applyMatrix4(mw);
-    v2.fromBufferAttribute(pos, idx ? idx.getX(t * 3 + 2) : t * 3 + 2).applyMatrix4(mw);
-    e1.subVectors(v1, v0);
-    e2.subVectors(v2, v0);
-    n.crossVectors(e1, e2);
-    const len = n.length();
-    if (len < 1e-6 || Math.abs(n.y / len) < 0.75) continue;
-    out.push({
-      minX: Math.min(v0.x, v1.x, v2.x),
-      maxX: Math.max(v0.x, v1.x, v2.x),
-      minZ: Math.min(v0.z, v1.z, v2.z),
-      maxZ: Math.max(v0.z, v1.z, v2.z),
-      y: (v0.y + v1.y + v2.y) / 3,
-    });
-  }
-};
-
-const collectAllWaterQuads = (meshes: Set<THREE.Mesh>): WaterQuad[] => {
-  const out: WaterQuad[] = [];
-  for (const mesh of meshes) collectMeshWaterQuads(mesh, out);
-  return out;
-};
-
-const probeCameraWater = (
-  quads: readonly WaterQuad[],
-  camPos: THREE.Vector3,
-  lookDir: THREE.Vector3,
-  fallbackY: number,
-  prevReflY?: number,
-): {
-  readonly waterY: number;
-  readonly submerged: boolean;
-  readonly uwY: number;
-  readonly hasBelow: boolean;
-} => {
-  if (quads.length === 0) {
-    return { waterY: fallbackY, submerged: false, uwY: fallbackY, hasBelow: false };
-  }
-  const [px, pz] = [camPos.x + lookDir.x * 16, camPos.z + lookDir.z * 16];
-  let bestScore = Infinity;
-  let bestY = fallbackY;
-  let hasBelow = false;
-  let uwY = fallbackY;
-  let submerged = false;
-  for (const q of quads) {
-    const inside =
-      camPos.x >= q.minX && camPos.x <= q.maxX && camPos.z >= q.minZ && camPos.z <= q.maxZ;
-    if (inside && camPos.y < q.y + 0.08 && (!submerged || q.y < uwY)) {
-      submerged = true;
-      uwY = q.y;
-    }
-    if (q.y >= camPos.y - 0.05) continue;
-    hasBelow = true;
-    const area = Math.max(0.25, (q.maxX - q.minX) * (q.maxZ - q.minZ));
-    const dx = Math.max(q.minX - px, 0, px - q.maxX);
-    const dz = Math.max(q.minZ - pz, 0, pz - q.maxZ);
-    const score = (dx * dx + dz * dz + 1) / Math.sqrt(area);
-    if (score < bestScore) {
-      bestScore = score;
-      bestY = q.y;
-    }
-  }
-  if (hasBelow && prevReflY !== undefined && Math.abs(bestY - prevReflY) <= 0.15) bestY = prevReflY;
-  return { waterY: submerged ? uwY : bestY, submerged, uwY, hasBelow };
-};
 
 const buildWaterMaterial = (
   rippleMap: THREE.Texture | null,
@@ -235,10 +121,13 @@ const findAncestorScene = (root?: THREE.Object3D): THREE.Scene | null => {
 };
 
 interface PlanarState {
+  readonly entries: readonly WaterMeshEntry[];
   readonly quads: readonly WaterQuad[];
   readonly seaLevel: number;
   readonly reflCam: THREE.PerspectiveCamera;
   readonly reflMatrix: THREE.Matrix4;
+  readonly projScreenMatrix: THREE.Matrix4;
+  readonly frustum: THREE.Frustum;
   readonly size: THREE.Vector2;
   readonly camPos: THREE.Vector3;
   readonly camFwd: THREE.Vector3;
@@ -261,8 +150,11 @@ const ensureReflectionRT = (
 ): THREE.WebGLRenderTarget => {
   renderer.getSize(st.size);
   const pr = renderer.getPixelRatio();
-  const w = Math.max(2, Math.floor(st.size.x * pr * 0.5));
-  const h = Math.max(2, Math.floor(st.size.y * pr * 0.5));
+  const wFull = Math.max(1, st.size.x * pr);
+  const hFull = Math.max(1, st.size.y * pr);
+  const scale = Math.min(0.5, WORLD_WATER_TUNING.reflMaxResolutionPx / Math.max(wFull, hFull));
+  const w = Math.max(2, Math.floor(wFull * scale));
+  const h = Math.max(2, Math.floor(hFull * scale));
   if (st.reflRT && st.rtW === w && st.rtH === h) return st.reflRT;
   st.reflRT?.dispose();
   st.rtW = w;
@@ -322,10 +214,13 @@ const setupMirroredCamera = (st: PlanarState, camera: THREE.Camera, waterY: numb
     st.reflCam.fov = pCam.fov;
     st.reflCam.aspect = pCam.aspect;
     st.reflCam.near = pCam.near;
-    st.reflCam.far = pCam.far;
+    st.reflCam.far = Math.min(pCam.far, WORLD_WATER_TUNING.reflMaxFarM);
     st.reflCam.zoom = pCam.zoom;
+    st.reflCam.updateProjectionMatrix();
+  } else {
+    st.reflCam.projectionMatrix.copy(camera.projectionMatrix);
   }
-  st.reflCam.projectionMatrix.copy(camera.projectionMatrix);
+  st.reflCam.layers.mask = camera.layers.mask & ~(1 << ASHFOX_REFL_DETAIL_LAYER);
   camera.getWorldQuaternion(st.quat);
   st.camUp.copy(camera.up).applyQuaternion(st.quat);
   const pose = computeReflectedCameraPose(
@@ -353,27 +248,26 @@ const setupMirroredCamera = (st: PlanarState, camera: THREE.Camera, waterY: numb
     .multiply(st.reflCam.matrixWorldInverse);
 };
 
-const drawPlanarPass = (
+const collectFrustumWaterQuads = (st: PlanarState, camera: THREE.Camera): WaterQuad[] => {
+  camera.updateMatrixWorld();
+  st.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  st.frustum.setFromProjectionMatrix(st.projScreenMatrix);
+  const visibleQuads: WaterQuad[] = [];
+  for (const entry of st.entries) {
+    if (!isObjectVisible(entry.mesh) || !st.frustum.intersectsBox(entry.bounds)) continue;
+    for (const q of entry.quads) visibleQuads.push(q);
+  }
+  return visibleQuads;
+};
+
+const renderPlanarTarget = (
   st: PlanarState,
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
-  camera: THREE.Camera,
-  mat: THREE.ShaderMaterial,
   meshes: Set<THREE.Mesh>,
+  rt: THREE.WebGLRenderTarget,
+  firstPass: boolean,
 ): void => {
-  camera.getWorldPosition(st.camPos);
-  camera.getWorldDirection(st.camFwd);
-  const sample = probeCameraWater(st.quads, st.camPos, st.camFwd, st.seaLevel, st.lastWaterY);
-  const softSkip =
-    !sample.hasBelow || sample.submerged || st.camPos.y < sample.waterY + 0.02 || meshes.size === 0;
-  if (softSkip || isSoftwareWebGl(renderer)) {
-    mat.uniforms.uHasPlanarRefl!.value = 0;
-    return;
-  }
-  st.lastWaterY = sample.waterY;
-  setupMirroredCamera(st, camera, sample.waterY);
-  const firstPass = st.reflRT === null;
-  const rt = ensureReflectionRT(st, renderer);
   const vis = new Map<THREE.Mesh, boolean>();
   for (const m of meshes) {
     vis.set(m, m.visible);
@@ -390,42 +284,88 @@ const drawPlanarPass = (
   renderer.xr.enabled = false;
   if (!firstPass) renderer.shadowMap.autoUpdate = false;
   try {
+    ASHFOX_POM_ENABLE_UNIFORM.value = 0;
     renderer.setRenderTarget(rt);
     renderer.clear();
     renderer.render(scene, st.reflCam);
   } finally {
+    ASHFOX_POM_ENABLE_UNIFORM.value = 1;
     renderer.setRenderTarget(prevRT);
     renderer.xr.enabled = prevXr;
     renderer.shadowMap.autoUpdate = prevSh;
     for (const [m, v] of vis) m.visible = v;
     if (sky && skyPos) sky.position.copy(skyPos);
   }
+};
+
+const drawPlanarPass = (
+  st: PlanarState,
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  mat: THREE.ShaderMaterial,
+  meshes: Set<THREE.Mesh>,
+): void => {
+  if (meshes.size === 0 || isSoftwareWebGl(renderer)) {
+    mat.uniforms.uHasPlanarRefl!.value = 0;
+    return;
+  }
+  const visibleQuads = collectFrustumWaterQuads(st, camera);
+  if (visibleQuads.length === 0) {
+    mat.uniforms.uHasPlanarRefl!.value = 0;
+    return;
+  }
+  camera.getWorldPosition(st.camPos);
+  camera.getWorldDirection(st.camFwd);
+  const sample = probeCameraWater(
+    visibleQuads,
+    st.camPos,
+    st.camFwd,
+    st.seaLevel,
+    st.lastWaterY,
+    st.quads,
+  );
+  if (!sample.hasBelow || sample.submerged || st.camPos.y < sample.waterY + 0.02) {
+    mat.uniforms.uHasPlanarRefl!.value = 0;
+    return;
+  }
+  st.lastWaterY = sample.waterY;
+  setupMirroredCamera(st, camera, sample.waterY);
+  const firstPass = st.reflRT === null;
+  const rt = ensureReflectionRT(st, renderer);
+  renderPlanarTarget(st, renderer, scene, meshes, rt, firstPass);
   mat.uniforms.uPlanarReflMap!.value = rt.texture;
   mat.uniforms.uHasPlanarRefl!.value = 1;
   (mat.uniforms.uReflMatrix!.value as THREE.Matrix4).copy(st.reflMatrix);
   mat.uniforms.uWaterY!.value = sample.waterY;
 };
 
-const createPlanarState = (meshes: Set<THREE.Mesh>, seaLevel: number): PlanarState => ({
-  quads: collectAllWaterQuads(meshes),
-  seaLevel,
-  reflCam: new THREE.PerspectiveCamera(),
-  reflMatrix: new THREE.Matrix4(),
-  size: new THREE.Vector2(),
-  camPos: new THREE.Vector3(),
-  camFwd: new THREE.Vector3(),
-  camUp: new THREE.Vector3(),
-  quat: new THREE.Quaternion(),
-  clipPlane: new THREE.Plane(),
-  uwColor: new THREE.Color(...WORLD_WATER_TUNING.underwaterTint),
-  reflRT: null,
-  rtW: 0,
-  rtH: 0,
-  savedFog: undefined,
-  uwFog: null,
-  hookScene: null,
-  lastWaterY: undefined,
-});
+const createPlanarState = (meshes: Set<THREE.Mesh>, seaLevel: number): PlanarState => {
+  const { entries, quads } = collectWaterEntries(meshes);
+  return {
+    entries,
+    quads,
+    seaLevel,
+    reflCam: new THREE.PerspectiveCamera(),
+    reflMatrix: new THREE.Matrix4(),
+    projScreenMatrix: new THREE.Matrix4(),
+    frustum: new THREE.Frustum(),
+    size: new THREE.Vector2(),
+    camPos: new THREE.Vector3(),
+    camFwd: new THREE.Vector3(),
+    camUp: new THREE.Vector3(),
+    quat: new THREE.Quaternion(),
+    clipPlane: new THREE.Plane(),
+    uwColor: new THREE.Color(...WORLD_WATER_TUNING.underwaterTint),
+    reflRT: null,
+    rtW: 0,
+    rtH: 0,
+    savedFog: undefined,
+    uwFog: null,
+    hookScene: null,
+    lastWaterY: undefined,
+  };
+};
 
 const attachBeforeRenderHook = (
   st: PlanarState,
@@ -456,6 +396,7 @@ const bindSharedWaterMaterial = (info: WaterInfo): THREE.ShaderMaterial | null =
 
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
 export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
+  assignWorldReflectionLayers(root);
   const info = collectWaterInfo(root);
   const shaderMat = bindSharedWaterMaterial(info);
   const meta = (root?.userData as { worldMeta?: { seaLevel?: number } } | undefined)?.worldMeta;
@@ -468,7 +409,9 @@ export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
   let elapsed = 0;
   let disposed = false;
   const runBeforeRender: BeforeRenderHook = (renderer, scene, camera) => {
-    if (disposed || !shaderMat) return;
+    if (disposed) return;
+    camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
+    if (!shaderMat) return;
     applyUnderwaterSceneState(planar, scene, camera, shaderMat, elapsed, uwClarity);
     drawPlanarPass(planar, renderer, scene, camera, shaderMat, info.meshes);
   };

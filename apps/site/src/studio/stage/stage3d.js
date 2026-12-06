@@ -124,7 +124,8 @@ export const createStage3dController = (els, hud, syncHud, getActiveEntry) => {
 
   const stop = () => {
     state.loadSeq += 1;
-    state.controller?.setPlaying?.(false);
+    if (state.controller?.stop) state.controller.stop();
+    else state.controller?.setPlaying?.(false);
   };
 
   return { state, stop, load: (entry) => loadStage3dEntry(ctx, entry) };

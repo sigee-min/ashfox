@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  ASHFOX_POM_ENABLE_UNIFORM,
   WORLD_WATER_TUNING,
   buildTerrainOrientMask,
   patchThreePomShaderSource,
@@ -160,6 +161,7 @@ const injectTerrainArrayShader = (
   shader.uniforms.uAshfoxHasOrmhArr = { value: bundle.ormh ? 1 : 0 };
   shader.uniforms.uAshfoxHasNormArr = { value: bundle.normal ? 1 : 0 };
   shader.uniforms.uAshfoxHasOrient = { value: bundle.hasOrient ? 1 : 0 };
+  shader.uniforms.uAshfoxPomEnable = ASHFOX_POM_ENABLE_UNIFORM;
   shader.uniforms.uAshfoxLayerOrient = { value: bundle.orientMask };
   shader.uniforms.uAshfoxPomScale = { value: software ? 0 : WORLD_WATER_TUNING.pomHeightScale };
   shader.uniforms.uAshfoxPomFadeStart = { value: WORLD_WATER_TUNING.pomFadeStartM };
@@ -185,12 +187,13 @@ const resolveWorldHeightMap = (
   if (ud?.heightPng instanceof THREE.Texture) return ud.heightPng;
   if (std.displacementMap) return std.displacementMap;
   if (std.bumpMap) return std.bumpMap;
+  if (std.name === 'world_horizon') return null;
   const rootTex = (worldRoot?.userData as { terrainHeightMap?: THREE.Texture } | undefined)
     ?.terrainHeightMap;
   return rootTex instanceof THREE.Texture && /terrain/i.test(std.name) ? rootTex : null;
 };
 
-/** Injects distance-faded POM (`0-18m`) uniforms and GLSL when a height map is present. */
+/** Injects distance-faded POM (`16-25m`) uniforms and GLSL when a height map is present. */
 const injectWorldPomShader = (
   shader: THREE.WebGLProgramParametersWithUniforms,
   heightTex: THREE.Texture | null,
@@ -200,6 +203,7 @@ const injectWorldPomShader = (
   const software = isSoftwareWebGl(renderer);
   shader.uniforms.uAshfoxHeightMap = { value: heightTex };
   shader.uniforms.uAshfoxHasHeightMap = { value: 1 };
+  shader.uniforms.uAshfoxPomEnable = ASHFOX_POM_ENABLE_UNIFORM;
   shader.uniforms.uAshfoxPomScale = {
     value: software ? 0 : WORLD_WATER_TUNING.pomHeightScale,
   };
@@ -228,9 +232,18 @@ const installMaterialHook = (
  * Upgrades terrain `ashfoxTerrainArray` materials to hardware `DataArrayTexture` + `ORMH` POM +
  * continuous macro modulation, falling back to `ashfoxHeightMap` POM on legacy heightmap mats.
  */
+const isLodOrHorizonOnlyNode = (obj: THREE.Object3D): boolean => {
+  for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
+    if (cur.name === 'world_horizon' || /_LOD[12](?:_|$)/i.test(cur.name || '')) return true;
+  }
+  return false;
+};
+
 const bindWorldMaterialPom = (mat: THREE.Material, worldRoot: THREE.Object3D | null): void => {
   const std = mat as THREE.MeshStandardMaterial;
-  if (!std.isMeshStandardMaterial || std.name === 'world_water') return;
+  if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
+    return;
+  }
   const ud = std.userData as Record<string, unknown>;
   const bundle = resolveTerrainArrayBundle(std, worldRoot);
   if (bundle) {
@@ -249,17 +262,23 @@ const bindWorldMaterialPom = (mat: THREE.Material, worldRoot: THREE.Object3D | n
   );
 };
 
-/** Traverses `root` and binds terrain `Texture2DArray` + POM shaders. */
+const collectPrimaryMaterials = (root: THREE.Object3D): Set<THREE.Material> => {
+  const primaryMats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || isLodOrHorizonOnlyNode(obj)) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (m && m.blending !== THREE.AdditiveBlending) primaryMats.add(m);
+    }
+  });
+  return primaryMats;
+};
+
+/** Traverses `root` and binds terrain `Texture2DArray` + POM shaders (skipping horizon & LOD1/2-only mats). */
 export const bindWorldRootPom = (
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,
 ): void => {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of mats) {
-      if (m && m.blending !== THREE.AdditiveBlending) bindWorldMaterialPom(m, worldRoot);
-    }
-  });
+  for (const m of collectPrimaryMaterials(root)) bindWorldMaterialPom(m, worldRoot);
 };

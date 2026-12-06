@@ -1,4 +1,9 @@
-export { DEFAULT_ASHFOX_SETTINGS, WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
+export {
+  ASHFOX_REFL_DETAIL_LAYER,
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_ATMO_TUNING,
+  WORLD_WATER_TUNING,
+} from '../settings';
 export {
   WORLD_AERIAL_FRAG_BODY,
   WORLD_AERIAL_FRAG_PARS,
@@ -8,6 +13,10 @@ export {
   WORLD_SKY_VERTEX_GLSL,
 } from '../sdk/three/worldAtmo';
 export {
+  WORLD_FLORA_FADE_FRAG_BODY,
+  WORLD_FLORA_FADE_FRAG_PARS,
+  WORLD_FLORA_FADE_VERT_BODY,
+  WORLD_FLORA_FADE_VERT_PARS,
   WORLD_FLORA_VERT_BODY,
   WORLD_FLORA_VERT_PARS,
   WORLD_FOLIAGE_NORM_FRAG,
@@ -32,6 +41,7 @@ export {
   type PlanarReflPose,
 } from '../sdk/three/worldWaterPlanar';
 export {
+  ASHFOX_POM_ENABLE_UNIFORM,
   WORLD_POM_FRAG_PARS,
   WORLD_POM_FRAG_SETUP,
   buildTerrainOrientMask,
