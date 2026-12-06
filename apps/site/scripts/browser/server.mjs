@@ -31,6 +31,7 @@ export const createTestServer = (root) => {
   const state = {
     testMode: 'landing',
     missingModel: false,
+    fastLayout: false,
     localePath: '/',
     hold: undefined,
     onDone: undefined,
@@ -60,10 +61,14 @@ export const createTestServer = (root) => {
       if (url.pathname === '/test') {
         response.setHeader('Content-Type', 'text/html');
         const template = HARNESS_BY_MODE[state.testMode] || landingHarness;
+        const iframeSrc = state.fastLayout
+          ? `${state.localePath}${state.localePath.includes('?') ? '&' : '?'}fastLayout=1`
+          : state.localePath;
         response.end(
           template
             .replace('data-missing="false"', `data-missing="${state.missingModel}"`)
-            .replace(/iframe src="[^"]+"/, `iframe src="${state.localePath}"`),
+            .replace('data-fast-layout="false"', `data-fast-layout="${Boolean(state.fastLayout)}"`)
+            .replace(/iframe src="[^"]+"/, `iframe src="${iframeSrc}"`),
         );
         return;
       }

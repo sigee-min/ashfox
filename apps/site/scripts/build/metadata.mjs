@@ -70,6 +70,14 @@ ${locales.map((locale) => `${locale.prefix}/assets/*\n  Cache-Control: public, m
   Content-Type: model/gltf-binary
   Cache-Control: public, max-age=0, must-revalidate
 
+/skills/ashfox/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/skills/ashfox/ashfox.skill
+  Content-Type: application/zip
+
+/skills/ashfox/ashfox.zip
+  Content-Type: application/zip
 `;
 
 export const writeSiteControlFiles = async ({
@@ -82,7 +90,13 @@ export const writeSiteControlFiles = async ({
   await writeFile(path.join(outputRoot, '_headers'), buildHeadersText(locales));
   await writeFile(
     path.join(outputRoot, '_redirects'),
-    `/docs /docs/ 301\n/downloads/ashfox-cli.tgz ${stableCli} 302\n`,
+    [
+      '/home / 301',
+      '/home/ / 301',
+      '/docs /docs/ 301',
+      `/downloads/ashfox-cli.tgz ${stableCli} 302`,
+      '',
+    ].join('\n'),
   );
   await writeFile(
     path.join(outputRoot, 'robots.txt'),

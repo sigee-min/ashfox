@@ -40,14 +40,16 @@ const checkHtmlHref = async (file, href, ids, outputRoot, failures) => {
 
 const checkHtmlSources = async (file, html, outputRoot, failures) => {
   const sources = [...html.matchAll(/\ssrc="([^"]+)"/g)].map((match) => match[1]);
-  for (const source of sources) {
-    if (/^(?:https?:|data:)/.test(source)) continue;
-    const pathname = source.split(/[?#]/)[0];
-    if (!pathname.startsWith('/')) continue;
-    if (!(await exists(path.join(outputRoot, pathname)))) {
-      failures.push(`${file}: missing source asset ${source}`);
-    }
-  }
+  await Promise.all(
+    sources.map(async (source) => {
+      if (/^(?:https?:|data:)/.test(source)) return;
+      const pathname = source.split(/[?#]/)[0];
+      if (!pathname.startsWith('/')) return;
+      if (!(await exists(path.join(outputRoot, pathname)))) {
+        failures.push(`${file}: missing source asset ${source}`);
+      }
+    }),
+  );
 };
 
 const checkHtmlMetadata = (file, html, indexedCanonicalUrls, failures) => {
@@ -64,23 +66,25 @@ const checkHtmlMetadata = (file, html, indexedCanonicalUrls, failures) => {
 
 export const checkHtmlPages = async (htmlFiles, outputRoot, failures) => {
   const indexedCanonicalUrls = [];
-  for (const file of htmlFiles) {
-    const html = await readFile(file, 'utf8');
-    checkRetiredTermsInHtml(file, html, failures);
-    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]));
-    const hrefs = [...html.matchAll(/\shref="([^"]+)"/g)].map((match) => match[1]);
-    for (const href of hrefs) {
-      await checkHtmlHref(file, href, ids, outputRoot, failures);
-    }
-    await checkHtmlSources(file, html, outputRoot, failures);
-    if (/localhost|127\.0\.0\.1/.test(html)) {
-      failures.push(`${file}: local development origin leaked into output`);
-    }
-    if (/\/gallery\/|\/demos\/|data-agent-demo|data-scroll-story/.test(html)) {
-      failures.push(`${file}: retired gallery or demo markup is published`);
-    }
-    checkHtmlMetadata(file, html, indexedCanonicalUrls, failures);
-  }
+  await Promise.all(
+    htmlFiles.map(async (file) => {
+      const html = await readFile(file, 'utf8');
+      checkRetiredTermsInHtml(file, html, failures);
+      const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]));
+      const hrefs = [...html.matchAll(/\shref="([^"]+)"/g)].map((match) => match[1]);
+      await Promise.all([
+        ...hrefs.map((href) => checkHtmlHref(file, href, ids, outputRoot, failures)),
+        checkHtmlSources(file, html, outputRoot, failures),
+      ]);
+      if (/localhost|127\.0\.0\.1/.test(html)) {
+        failures.push(`${file}: local development origin leaked into output`);
+      }
+      if (/\/gallery\/|\/demos\/|data-agent-demo|data-scroll-story/.test(html)) {
+        failures.push(`${file}: retired gallery or demo markup is published`);
+      }
+      checkHtmlMetadata(file, html, indexedCanonicalUrls, failures);
+    }),
+  );
   return indexedCanonicalUrls;
 };
 

@@ -59,7 +59,7 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 ## 애니메이션 크리처 만들기
 
-[게임 프로젝트](/downloads/game-assets.zip)를 풀고 `models/workbench/`에서 시작합니다. `main.ashfox`, `animation.ashfox`, `surface.ashfox`, `body.ashfox`를 함께 보관하고 설정된 프로젝트로 복사할 때 패키지·모듈 항목을 유지하세요. import한 모듈을 재사용하려면 그 소스 파일도 필요합니다. 진입점만으로 완전한 백업이 되지는 않습니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)를 풀고 `assets/models/griffin_boss.ashfox`와 `assets/models/`를 참고합니다. 진입점이 import한 모듈 파일도 함께 보관하고, 설정된 프로젝트로 복사할 때 패키지·모듈 항목을 유지하세요. import한 모듈을 재사용하려면 그 소스 파일도 필요합니다. 진입점만으로 완전한 백업이 되지는 않습니다.
 
 [애니메이션](animation.md)을 따라 이름 있는 동작을 할당합니다. 일반 게임 번들은 `assets.json`에 출력 클립 이름과 길이를 기록합니다. 재생 시점은 게임 코드가 결정합니다. CLI는 애니메이션 이름에서 공격 타이밍·이동 상태·사운드 이벤트 바인딩을 추론하지 않습니다.
 

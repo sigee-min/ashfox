@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { readDevelopmentManifest } = require('./manifest');
 const {
   REQUIRED_SECTIONS,
   branchNameViolations,
@@ -16,7 +15,9 @@ const {
 } = require('./prCheck');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
-const policy = readDevelopmentManifest(repoRoot).workflow.commits;
+const policy = JSON.parse(
+  fs.readFileSync(path.join(repoRoot, 'config/development-manifest.json'), 'utf8'),
+).workflow.commits;
 
 const validBody = [
   '## Summary',

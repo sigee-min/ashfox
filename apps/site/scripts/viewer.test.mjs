@@ -1,16 +1,27 @@
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-for (const test of [
-  'viewer.test.mjs',
-  'viewerWorld.test.mjs',
-  'lighting.test.mjs',
-  'parity.test.mjs',
-]) {
-  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/landing', test)], {
-    cwd: repoRoot,
-    stdio: 'inherit',
+const tests = ['viewer.test.mjs', 'viewerWorld.test.mjs', 'lighting.test.mjs', 'parity.test.mjs'];
+
+const runTest = (file) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(repoRoot, 'scripts/landing', file)], {
+      cwd: repoRoot,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    let err = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => (out += chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk) => (err += chunk));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (out) process.stdout.write(out);
+      if (err) process.stderr.write(err);
+      if (code === 0) resolve();
+      else reject(new Error(`${file} exited with ${code}`));
+    });
   });
-}
+
+await Promise.all(tests.map(runTest));

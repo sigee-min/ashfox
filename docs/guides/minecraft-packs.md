@@ -15,7 +15,7 @@ network lookup, automatic version selection, or authoring of generated files.
 
 ## Configuration
 
-Download and extract [the complete resource-pack project](/downloads/resource-pack.zip), or inspect
+Download and extract [the showcase project](/downloads/showcase.zip), or inspect
 `showcase/.ashfoxworkspace` for the repository's configured pack build.
 It declares the sources and exports, then uses this pack declaration:
 

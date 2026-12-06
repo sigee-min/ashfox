@@ -2,29 +2,20 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { zipSync } = require('fflate');
-const { compareText } = require('../shared');
+const { collectDirectoryFiles } = require('../shared');
 const root = path.resolve(__dirname, '../..'),
   out = path.join(root, 'dist/docs-delivery');
 fs.mkdirSync(out, { recursive: true });
 require('../release/package').packageCli(root, out);
-const sources = (directory) => {
-  const result = {};
-  const visit = (dir, prefix = '') => {
-    for (const e of fs
-      .readdirSync(dir, { withFileTypes: true })
-      .sort((a, b) => compareText(a.name, b.name))) {
-      if (['dist', 'build', 'exports', 'node_modules', '.ashfox', '.ashfox-cache'].includes(e.name))
-        continue;
-      const key = prefix + e.name;
-      if (e.isDirectory()) visit(path.join(dir, e.name), key + '/');
-      else if (e.isFile()) result[key] = fs.readFileSync(path.join(dir, e.name));
-    }
-  };
-  visit(path.join(root, directory));
-  return result;
-};
-const zip = (name, files) =>
-  fs.writeFileSync(path.join(out, name), zipSync(files, { level: 9, mtime: new Date(1980, 0, 1) }));
+const sources = (directory) =>
+  Object.fromEntries(
+    collectDirectoryFiles(path.join(root, directory)).map(({ relative, fullPath }) => [
+      relative,
+      fs.readFileSync(fullPath),
+    ]),
+  );
+const encodeZip = (files) => zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
+const writeZip = (name, bytes) => fs.writeFileSync(path.join(out, name), bytes);
 const starter = Object.fromEntries(
   Object.entries(require('../release/starter').starterFiles(root)).map(([name, text]) => [
     name,
@@ -32,10 +23,11 @@ const starter = Object.fromEntries(
   ]),
 );
 starter['package.json'] = Buffer.from('{"name":"my-ashfox-assets","private":true}\n');
-zip('starter.zip', starter);
+writeZip('starter.zip', encodeZip(starter));
 const showcaseFiles = sources('showcase');
+const showcaseBytes = encodeZip(showcaseFiles);
 for (const name of ['showcase', 'items', 'game-assets', 'resource-pack']) {
-  zip(`${name}.zip`, showcaseFiles);
+  writeZip(`${name}.zip`, showcaseBytes);
 }
 const entryMatchesKept = (pkg, entry, keptEntries, showcaseFiles) => {
   if (keptEntries.has(`${pkg.name}:${entry.name}`)) return true;
@@ -121,10 +113,9 @@ const buildWebGameAssets = (showcaseFiles) => {
   }
   return out;
 };
-
 const webGame = {
   ...sources('scripts/docs/web-game'),
   ...buildWebGameAssets(showcaseFiles),
 };
-zip('web-game.zip', webGame);
+writeZip('web-game.zip', encodeZip(webGame));
 process.stdout.write('User downloads ready: ' + out + '\n');

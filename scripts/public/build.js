@@ -4,7 +4,6 @@ const path = require('node:path');
 const repoRoot = path.resolve(__dirname, '../..');
 const siteOutput = path.join(repoRoot, 'apps', 'site', 'dist');
 const publicOutput = path.join(repoRoot, 'dist', 'public');
-const { buildSkillRelease } = require('../skill/build');
 
 const requireFile = (target) => {
   if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
@@ -34,36 +33,15 @@ const removeSourceMaps = (directory) => {
 
 requireFile(path.join(siteOutput, 'index.html'));
 requireFile(path.join(siteOutput, 'docs', 'index.html'));
+requireFile(path.join(siteOutput, '_headers'));
+requireFile(path.join(siteOutput, '_redirects'));
+requireFile(path.join(siteOutput, 'skills', 'ashfox', 'latest.json'));
 
 fs.rmSync(publicOutput, { recursive: true, force: true });
 fs.mkdirSync(publicOutput, { recursive: true });
 
 copyDirectoryContents(siteOutput, publicOutput);
-buildSkillRelease(publicOutput);
 removeSourceMaps(publicOutput);
-
-fs.writeFileSync(
-  path.join(publicOutput, '_redirects'),
-  [
-    '/home / 301',
-    '/home/ / 301',
-    fs.readFileSync(path.join(siteOutput, '_redirects'), 'utf8').trim(),
-    '',
-  ].join('\n'),
-);
-fs.appendFileSync(
-  path.join(publicOutput, '_headers'),
-  `
-/skills/ashfox/*
-  Cache-Control: public, max-age=0, must-revalidate
-
-/skills/ashfox/ashfox.skill
-  Content-Type: application/zip
-
-/skills/ashfox/ashfox.zip
-  Content-Type: application/zip
-`,
-);
 
 const landingHtml = fs.readFileSync(path.join(publicOutput, 'index.html'), 'utf8');
 if (!landingHtml.includes('<link rel="canonical" href="https://ashfox.io/">')) {

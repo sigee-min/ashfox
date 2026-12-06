@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -7,8 +8,8 @@ const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/te
 
 // Tests run as isolated processes in a bounded pool; `npm run typecheck` owns type checking.
 const CLI_TEST_WEIGHTS = {
+  'world.test.ts': 100,
   'structure.test.ts': 63,
-  'world.test.ts': 33,
   'librarysearch.test.ts': 30,
   'worldparallel.test.ts': 23,
   'docs.test.ts': 21,
@@ -63,21 +64,20 @@ const parseArgs = (argv) => {
     }
   }
   const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  // CLI builds use about two cores each, so half the cores keeps every build within its 120s budget.
-  const jobCount = jobs ? Number(jobs) : Math.max(1, Math.min(4, Math.floor(cpus / 2)));
+  const jobCount = jobs ? Number(jobs) : Math.max(2, Math.min(4, cpus));
   if (!Number.isInteger(jobCount) || jobCount < 1) throw new Error(`Invalid --jobs value: ${jobs}`);
   return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
 };
 
-const runFile = (file) =>
+const TS_REGISTER_PATH = path.resolve(__dirname, '../../scripts/tests/tsRegister.js');
+
+const runFile = (file, compileCacheDir) =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, ['-r', 'ts-node/register', file], {
+    const child = spawn(process.execPath, ['-r', TS_REGISTER_PATH, file], {
       cwd: __dirname,
       env: {
         ...process.env,
-        TS_NODE_PROJECT: path.resolve(__dirname, '../../config/tsconfig.tests.json'),
-        TS_NODE_COMPILER_OPTIONS: JSON.stringify({ module: 'CommonJS' }),
-        TS_NODE_TRANSPILE_ONLY: 'true',
+        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || compileCacheDir,
       },
     });
     let output = '';
@@ -96,12 +96,17 @@ const main = async () => {
     discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
     { shard: options.shard, weight: cliTestWeight, label: `CLI ${options.profile} tests` },
   );
-  require('./build');
+  const cliDistPath = path.join(__dirname, 'dist/ashfox.cjs');
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDistPath)) {
+    require('./build');
+  }
+  const compileCacheDir =
+    process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));
   const failures = [];
   const worker = async () => {
     while (queue.length > 0 && failures.length === 0) {
-      const result = await runFile(queue.shift());
+      const result = await runFile(queue.shift(), compileCacheDir);
       process.stdout.write(result.output);
       if (!result.ok) failures.push(result);
     }

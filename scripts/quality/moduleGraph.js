@@ -27,7 +27,7 @@ const importSpecifiers = (source) => {
   return values;
 };
 
-const resolveImport = (fromFile, specifier, knownFiles, compilerOptions) => {
+const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) => {
   if (specifier.startsWith('.')) {
     const base = path.resolve(path.dirname(fromFile), specifier);
     return (
@@ -36,8 +36,8 @@ const resolveImport = (fromFile, specifier, knownFiles, compilerOptions) => {
       ) ?? null
     );
   }
-  const resolved = ts.resolveModuleName(specifier, fromFile, compilerOptions, ts.sys).resolvedModule
-    ?.resolvedFileName;
+  const resolved = ts.resolveModuleName(specifier, fromFile, compilerOptions, ts.sys, cache)
+    .resolvedModule?.resolvedFileName;
   if (!resolved) return null;
   const target = path.resolve(resolved);
   return knownFiles.has(target) ? target : null;
@@ -45,11 +45,16 @@ const resolveImport = (fromFile, specifier, knownFiles, compilerOptions) => {
 
 const dependencyGraph = (files, sources, compilerOptions = {}) => {
   const knownFiles = new Set(files);
+  const cache = ts.createModuleResolutionCache(
+    process.cwd(),
+    (fileName) => fileName,
+    compilerOptions,
+  );
   return new Map(
     files.map((file) => [
       file,
       importSpecifiers(sources.get(file))
-        .map((specifier) => resolveImport(file, specifier, knownFiles, compilerOptions))
+        .map((specifier) => resolveImport(file, specifier, knownFiles, compilerOptions, cache))
         .filter((target) => target !== null),
     ]),
   );

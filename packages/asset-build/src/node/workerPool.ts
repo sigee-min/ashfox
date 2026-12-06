@@ -1,6 +1,6 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { Worker, type Transferable } from 'node:worker_threads';
+import { Worker, isMainThread, workerData, type Transferable } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
@@ -29,12 +29,25 @@ const tsBundleCache = new Map<string, string>();
 let registeredWorkerPath: string | null = null;
 
 export const registerPoolWorkerPath = (workerPath: string): void => {
+  if (workerPath === '[worker eval]') return;
   registeredWorkerPath = workerPath;
 };
 
-export const getPoolWorkerPath = (): string =>
-  registeredWorkerPath ??
-  path.join(__dirname, path.extname(__filename) === '.ts' ? 'workerTask.ts' : 'workerTask.js');
+export const getPoolWorkerPath = (): string => {
+  if (registeredWorkerPath) return registeredWorkerPath;
+  if (
+    !isMainThread &&
+    typeof workerData === 'object' &&
+    workerData !== null &&
+    typeof (workerData as { workerModulePath?: unknown }).workerModulePath === 'string'
+  ) {
+    return (workerData as { workerModulePath: string }).workerModulePath;
+  }
+  return path.join(
+    __dirname,
+    path.extname(__filename) === '.ts' ? 'workerTask.ts' : 'workerTask.js',
+  );
+};
 
 export const resolveWorkerCount = (taskCount: number): number => {
   if (taskCount <= 1) return 1;
@@ -88,7 +101,7 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   if (compiled) {
     return new Worker(compiled, {
       eval: true,
-      workerData: { ashfoxPoolWorker: true, ashfoxPoolEval: true },
+      workerData: { ashfoxPoolWorker: true, ashfoxPoolEval: true, workerModulePath },
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
   }
@@ -142,10 +155,17 @@ interface BatchState {
   readonly finish: (error?: Error) => void;
 }
 
+interface InFlightSlot {
+  readonly batch: BatchState;
+  readonly index: number;
+}
+
 interface PoolContext {
   readonly workerModulePath: string;
   workers: Worker[] | null;
-  activeBatch: BatchState | null;
+  idleWorkers: Worker[];
+  readonly pendingBatches: BatchState[];
+  readonly inFlight: Map<number, InFlightSlot>;
   closed: boolean;
   nextBatchOffset: number;
 }
@@ -162,23 +182,48 @@ const postTaskToWorker = (
   else worker.postMessage(msg);
 };
 
+const nextReadyBatch = (ctx: PoolContext): BatchState | null => {
+  for (const batch of ctx.pendingBatches) {
+    if (!batch.settled && batch.nextIndex < batch.tasks.length) return batch;
+  }
+  return null;
+};
+
+const drainPoolQueue = (ctx: PoolContext): void => {
+  while (!ctx.closed && ctx.idleWorkers.length > 0) {
+    const batch = nextReadyBatch(ctx);
+    if (!batch) break;
+    const worker = ctx.idleWorkers.pop()!;
+    const idx = batch.nextIndex++;
+    const id = batch.offset + idx;
+    ctx.inFlight.set(id, { batch, index: idx });
+    postTaskToWorker(worker, id, batch.tasks[idx], batch.getTransferables);
+  }
+};
+
+const failActiveBatches = (ctx: PoolContext, error: Error): void => {
+  for (const batch of [...ctx.pendingBatches]) {
+    batch.finish(error);
+  }
+};
+
 const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unknown>): void => {
-  const batch = ctx.activeBatch;
-  if (!batch || batch.settled) return;
+  const slot = ctx.inFlight.get(reply.id);
+  ctx.inFlight.delete(reply.id);
+  if (!ctx.closed) ctx.idleWorkers.push(worker);
+  if (!slot || slot.batch.settled) {
+    drainPoolQueue(ctx);
+    return;
+  }
+  const { batch, index } = slot;
   if (!reply.ok) {
     batch.finish(fromFailureMessage(reply, 'Worker task failed'));
     return;
   }
-  batch.results[reply.id - batch.offset] = reply.value;
+  batch.results[index] = reply.value;
   batch.completed += 1;
-  if (batch.completed === batch.tasks.length) {
-    batch.finish();
-    return;
-  }
-  if (batch.nextIndex < batch.tasks.length) {
-    const idx = batch.nextIndex++;
-    postTaskToWorker(worker, batch.offset + idx, batch.tasks[idx], batch.getTransferables);
-  }
+  if (batch.completed === batch.tasks.length) batch.finish();
+  drainPoolQueue(ctx);
 };
 
 const ensurePoolWorkers = (ctx: PoolContext, count: number): Worker[] => {
@@ -186,12 +231,13 @@ const ensurePoolWorkers = (ctx: PoolContext, count: number): Worker[] => {
   ctx.workers = Array.from({ length: count }, () => {
     const worker = createPoolWorker(ctx.workerModulePath);
     worker.on('message', (reply: PoolReply<unknown>) => handlePoolReply(ctx, worker, reply));
-    worker.once('error', (error) => ctx.activeBatch?.finish(error));
+    worker.once('error', (error) => failActiveBatches(ctx, error));
     worker.once('exit', (code) => {
-      if (!ctx.closed && ctx.activeBatch && !ctx.activeBatch.settled) {
-        ctx.activeBatch.finish(new BuildFailure('build.worker', `Pool worker exited (${code})`, 3));
+      if (!ctx.closed) {
+        failActiveBatches(ctx, new BuildFailure('build.worker', `Pool worker exited (${code})`, 3));
       }
     });
+    ctx.idleWorkers.push(worker);
     return worker;
   });
   return ctx.workers;
@@ -199,6 +245,8 @@ const ensurePoolWorkers = (ctx: PoolContext, count: number): Worker[] => {
 
 const closePoolContext = async (ctx: PoolContext): Promise<void> => {
   ctx.closed = true;
+  ctx.idleWorkers = [];
+  ctx.inFlight.clear();
   const list = ctx.workers;
   ctx.workers = null;
   if (list && list.length > 0) await Promise.allSettled(list.map((w) => w.terminate()));
@@ -206,7 +254,6 @@ const closePoolContext = async (ctx: PoolContext): Promise<void> => {
 
 const runPoolBatch = <I, O>(
   ctx: PoolContext,
-  pool: Worker[],
   tasks: readonly I[],
   signal?: AbortSignal,
   getTransferables?: (task: I) => readonly Transferable[],
@@ -215,6 +262,10 @@ const runPoolBatch = <I, O>(
   ctx.nextBatchOffset += tasks.length;
   return new Promise<O[]>((resolve, reject) => {
     const results = new Array<O>(tasks.length);
+    const removeBatch = (): void => {
+      const pos = ctx.pendingBatches.indexOf(batch);
+      if (pos >= 0) ctx.pendingBatches.splice(pos, 1);
+    };
     const onAbort = (): void => {
       batch.finish(
         new BuildFailure('build.cancelled', 'Compilation cancelled; previous output retained', 130),
@@ -233,19 +284,15 @@ const runPoolBatch = <I, O>(
       finish: (error?: Error) => {
         if (batch.settled) return;
         batch.settled = true;
-        ctx.activeBatch = null;
+        removeBatch();
         signal?.removeEventListener('abort', onAbort);
         if (error) void closePoolContext(ctx).then(() => reject(error));
         else resolve(results);
       },
     };
-    ctx.activeBatch = batch;
+    ctx.pendingBatches.push(batch);
     signal?.addEventListener('abort', onAbort, { once: true });
-    const activeCount = Math.min(pool.length, tasks.length);
-    for (let i = 0; i < activeCount; i++) {
-      const idx = batch.nextIndex++;
-      postTaskToWorker(pool[i]!, batchOffset + idx, tasks[idx], batch.getTransferables);
-    }
+    drainPoolQueue(ctx);
   });
 };
 
@@ -253,11 +300,14 @@ export const createWorkerPool = (
   workerModulePath: string,
   maxTaskCount: number,
   signal?: AbortSignal,
+  maxWorkers?: number,
 ): WorkerPoolHandle => {
   const ctx: PoolContext = {
     workerModulePath,
     workers: null,
-    activeBatch: null,
+    idleWorkers: [],
+    pendingBatches: [],
+    inFlight: new Map(),
     closed: false,
     nextBatchOffset: 0,
   };
@@ -271,10 +321,11 @@ export const createWorkerPool = (
       const sig = runSignal ?? signal;
       assertNotAborted(sig);
       if (tasks.length === 0) return [];
-      const count = resolveWorkerCount(Math.max(tasks.length, maxTaskCount));
+      const desired = resolveWorkerCount(Math.max(tasks.length, maxTaskCount));
+      const count = maxWorkers !== undefined ? Math.min(desired, Math.max(1, maxWorkers)) : desired;
       if (tasks.length <= 1 || count <= 1) return runSequential(tasks, runLocal, sig);
-      const pool = ensurePoolWorkers(ctx, Math.min(count, Math.max(tasks.length, maxTaskCount)));
-      return runPoolBatch<I, O>(ctx, pool, tasks, sig, getTransferables);
+      ensurePoolWorkers(ctx, Math.min(count, Math.max(tasks.length, maxTaskCount)));
+      return runPoolBatch<I, O>(ctx, tasks, sig, getTransferables);
     },
     close: () => closePoolContext(ctx),
   };

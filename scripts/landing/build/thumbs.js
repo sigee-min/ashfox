@@ -54,7 +54,7 @@ const bundleThumbRuntime = (root) =>
     target: 'es2022',
   }).outputFiles[0].text;
 
-const buildRenderHtml = (items) => `<!doctype html>
+const buildRenderHtml = (items, shardIndex) => `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
 <script src="/thumbs-runtime.js"></script>
 <script>
@@ -69,7 +69,7 @@ const buildRenderHtml = (items) => `<!doctype html>
       }
       await fetch('/save/' + item.slug, { method: 'POST', body: dataUrl });
     }
-    await fetch('/done', { method: 'POST' });
+    await fetch('/done/${shardIndex}', { method: 'POST' });
   } catch (err) {
     await fetch('/error', { method: 'POST', body: String(err && err.stack ? err.stack : err) });
   }
@@ -85,13 +85,15 @@ const readBody = (req) =>
     req.on('error', reject);
   });
 
-const launchThumbServer = ({ outDir, thumbDir, runtimeJs, html, onDone, onError }) => {
+const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDone, onError }) => {
   const server = http.createServer(async (req, res) => {
     try {
-      const urlPath = (req.url || '/').split('?')[0];
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      const urlPath = url.pathname;
       if (urlPath === '/render') {
+        const shard = Number(url.searchParams.get('shard') ?? '0');
         res.writeHead(200, { 'Content-Type': MIME_BY_EXT['.html'] });
-        res.end(html);
+        res.end(shardHtmls[shard] ?? shardHtmls[0]);
         return;
       }
       if (urlPath === '/thumbs-runtime.js') {
@@ -107,9 +109,10 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, html, onDone, onError 
         res.writeHead(200).end('ok');
         return;
       }
-      if (urlPath === '/done' && req.method === 'POST') {
+      if (urlPath.startsWith('/done/') && req.method === 'POST') {
+        const shard = Number(urlPath.slice('/done/'.length));
         res.writeHead(200).end('ok');
-        onDone();
+        onShardDone(shard);
         return;
       }
       if (urlPath === '/error' && req.method === 'POST') {
@@ -176,12 +179,18 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
 
   const thumbDir = path.join(outDir, 'thumbs');
   fs.mkdirSync(thumbDir, { recursive: true });
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-build-thumbs-'));
+  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-build-thumbs-'));
   let server;
-  let browser;
+  const browsers = [];
   try {
     const runtimeJs = bundleThumbRuntime(root);
-    const html = buildRenderHtml(items);
+    const workerCount = Math.min(4, Math.max(1, items.length));
+    const shards = Array.from({ length: workerCount }, () => []);
+    items.forEach((item, index) => shards[index % workerCount].push(item));
+    const shardHtmls = shards.map((shardItems, shardIndex) =>
+      buildRenderHtml(shardItems, shardIndex),
+    );
+    const pendingShards = new Set(shards.map((_, i) => i));
     let resolveDone;
     let rejectDone;
     const finished = new Promise((resolve, reject) => {
@@ -192,36 +201,49 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
       outDir,
       thumbDir,
       runtimeJs,
-      html,
-      onDone: resolveDone,
+      shardHtmls,
+      onShardDone: (shard) => {
+        pendingShards.delete(shard);
+        if (pendingShards.size === 0) resolveDone();
+      },
       onError: rejectDone,
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
-    browser = spawn(
-      chromePath,
-      [
-        '--headless=new',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-dev-shm-usage',
-        `--user-data-dir=${profile}`,
-        '--window-size=480,360',
-        `http://127.0.0.1:${port}/render`,
-      ],
-      { stdio: 'ignore' },
-    );
+    const glArgs =
+      process.platform === 'linux'
+        ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--ignore-gpu-blocklist']
+        : [];
+    for (let i = 0; i < workerCount; i += 1) {
+      const workerProfile = path.join(profileRoot, `w-${i}`);
+      fs.mkdirSync(workerProfile, { recursive: true });
+      const child = spawn(
+        chromePath,
+        [
+          '--headless=new',
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-dev-shm-usage',
+          ...glArgs,
+          `--user-data-dir=${workerProfile}`,
+          '--window-size=480,360',
+          `http://127.0.0.1:${port}/render?shard=${i}`,
+        ],
+        { stdio: 'ignore' },
+      );
+      child.on('error', rejectDone);
+      browsers.push(child);
+    }
     const timeout = setTimeout(
       () => rejectDone(new Error('Build-time thumbnail render timed out')),
       120_000,
     );
-    browser.on('error', rejectDone);
     try {
       await finished;
     } finally {
       clearTimeout(timeout);
     }
-    console.log(`ashfox build thumbs: rendered ${items.length} PNGs -> ${thumbDir}`);
+    console.log(`ashfox build thumbs: rendered ${items.length} PNGs (${workerCount} workers) -> ${thumbDir}`);
     return { rendered: items.length, skipped: false };
   } catch (err) {
     console.warn(
@@ -229,10 +251,10 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
     );
     return { rendered: 0, skipped: true };
   } finally {
-    browser?.kill('SIGTERM');
+    for (const browser of browsers) browser?.kill('SIGTERM');
     server?.closeAllConnections?.();
     await new Promise((resolve) => (server ? server.close(resolve) : resolve()));
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+    fs.rmSync(profileRoot, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
   }
 };
 

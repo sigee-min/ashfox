@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildSync } = require('esbuild');
+const { build } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
 const {
   applyRenderedThumbnails,
@@ -16,9 +16,9 @@ const { renderBuildTimeThumbs } = require('./build/thumbs');
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/landing');
 
-const bundleScript = (entryFile, outfile) => {
+const bundleScript = async (entryFile, outfile) => {
   if (!fs.existsSync(entryFile)) return false;
-  buildSync({
+  await build({
     entryPoints: [entryFile],
     outfile,
     bundle: true,
@@ -31,6 +31,18 @@ const bundleScript = (entryFile, outfile) => {
 };
 
 const main = async () => {
+  const prebuilt =
+    process.env.ASHFOX_USE_PREBUILT_LANDING === '1' &&
+    fs.existsSync(path.join(out, 'catalog.json'));
+  if (prebuilt) {
+    fs.mkdirSync(out, { recursive: true });
+    await Promise.all([
+      bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js')),
+      bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js')),
+    ]);
+    console.log(`Reused prebuilt landing catalog (rebuilt viewer/studio bundles) -> ${out}`);
+    return;
+  }
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
 
@@ -48,8 +60,10 @@ const main = async () => {
   if (thumbResult.rendered > 0) applyRenderedThumbnails(catalog, out);
   fs.writeFileSync(path.join(out, 'catalog.json'), JSON.stringify(catalog, null, 2));
 
-  bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js'));
-  bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js'));
+  await Promise.all([
+    bundleScript(path.join(root, 'scripts/landing/viewer.js'), path.join(out, 'viewer.js')),
+    bundleScript(path.join(root, 'apps/site/src/studio/index.js'), path.join(out, 'studio.js')),
+  ]);
   console.log(`Built landing catalog (${catalog.length} assets) -> ${out}`);
 };
 

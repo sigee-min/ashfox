@@ -9,7 +9,16 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { commitConventionViolations } = require('./commitConvention');
-const { readDevelopmentManifest } = require('./manifest');
+
+const readCommitPolicy = (repoRoot) => {
+  const raw = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'config/development-manifest.json'), 'utf8'),
+  );
+  if (!raw?.workflow?.commits) {
+    throw new Error('config/development-manifest.json is missing workflow.commits');
+  }
+  return raw.workflow.commits;
+};
 
 const REQUIRED_SECTIONS = Object.freeze([
   'Summary',
@@ -196,9 +205,9 @@ const main = () => {
   }
 
   const repoRoot = path.resolve(__dirname, '..', '..');
-  const manifest = readDevelopmentManifest(repoRoot);
+  const policy = readCommitPolicy(repoRoot);
   const violations = pullRequestViolations({
-    policy: manifest.workflow.commits,
+    policy,
     ...input,
   });
   if (violations.length > 0) {

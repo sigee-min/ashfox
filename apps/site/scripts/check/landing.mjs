@@ -211,23 +211,27 @@ export const checkLandingCopyAndHeaders = async ({
       '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /media/*',
     );
   }
-  if (
-    !/\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(
-      headersContent,
-    )
-  ) {
-    failures.push(
+  for (const [pattern, message] of [
+    [
+      /\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
       '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /media/catalog/*',
-    );
-  }
-  if (
-    !/\/media\/catalog\/\*\.glb\r?\n\s+Content-Type:\s*model\/gltf-binary\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(
-      headersContent,
-    )
-  ) {
-    failures.push(
+    ],
+    [
+      /\/media\/catalog\/\*\.glb\r?\n\s+Content-Type:\s*model\/gltf-binary\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
       '_headers must configure Content-Type: model/gltf-binary and revalidation for /media/catalog/*.glb',
-    );
+    ],
+    [
+      /\/skills\/ashfox\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u,
+      '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /skills/ashfox/*',
+    ],
+    [
+      /\/skills\/ashfox\/ashfox\.skill\r?\n\s+Content-Type:\s*application\/zip/u,
+      '_headers must configure Content-Type: application/zip for /skills/ashfox/ashfox.skill',
+    ],
+  ]) {
+    if (!pattern.test(headersContent)) {
+      failures.push(message);
+    }
   }
   if (
     landingHtml.includes('Browse all 35 assets') ||

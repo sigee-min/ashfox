@@ -5,6 +5,7 @@ const path = require('path');
 const ts = require('typescript');
 
 const {
+  analyzeProgramUnusedExports,
   inspectUnusedExports,
   packageExportEntries,
   publicExportGraph,
@@ -170,6 +171,55 @@ try {
     }),
     [path.join(webRoot, 'orphan.ts').replace(/\\/g, '/')],
   );
+  const astRoot = path.join(fixture, 'ast');
+  fs.mkdirSync(path.join(astRoot, 'src'), { recursive: true });
+  fs.mkdirSync(path.join(astRoot, 'tests'), { recursive: true });
+  fs.writeFileSync(path.join(astRoot, 'src/index.ts'), "export { pub } from './mod';\n");
+  fs.writeFileSync(
+    path.join(astRoot, 'src/mod.ts'),
+    [
+      'export const pub = 1;',
+      'export const dead = 2;',
+      'export const localOnly = 3;',
+      'export const usedLocal = localOnly + 1;',
+      'export const testOnly = 4;',
+      'export const shared = 5;',
+    ].join('\n'),
+  );
+  fs.writeFileSync(
+    path.join(astRoot, 'src/consumer.ts'),
+    "import { shared } from './mod';\nexport const out = shared;\n",
+  );
+  fs.writeFileSync(
+    path.join(astRoot, 'tests/mod.test.ts'),
+    "import { testOnly } from '../src/mod';\nvoid testOnly;\n",
+  );
+  const astProgram = ts.createProgram(
+    [
+      path.join(astRoot, 'src/index.ts'),
+      path.join(astRoot, 'src/mod.ts'),
+      path.join(astRoot, 'src/consumer.ts'),
+      path.join(astRoot, 'tests/mod.test.ts'),
+    ],
+    {
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      target: ts.ScriptTarget.ES2022,
+      noLib: true,
+    },
+  );
+  const astFindings = analyzeProgramUnusedExports({
+    program: astProgram,
+    entryFiles: new Set(['src/index.ts']),
+    baseRoot: astRoot,
+  }).map((f) => [f.file, f.symbol, f.kind]);
+  assert.deepStrictEqual(astFindings, [
+    ['src/mod.ts', 'dead', 'unused'],
+    ['src/mod.ts', 'localOnly', 'module-local'],
+    ['src/mod.ts', 'usedLocal', 'unused'],
+    ['src/mod.ts', 'testOnly', 'test-only'],
+    ['src/consumer.ts', 'out', 'unused'],
+  ]);
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }

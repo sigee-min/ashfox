@@ -12,7 +12,7 @@ import { writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
-import type { WorkerPoolHandle } from './workerPool';
+import { resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
 import {
   executeWorkerTask,
   type TargetExportSpec,
@@ -39,19 +39,13 @@ const entryWarnings = (
 
 const runLightweightOrPooledTasks = async (
   tasks: readonly WorkerTaskInput[],
-  allSprites: boolean,
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
 ): Promise<readonly WorkerTaskResult[]> => {
   if (tasks.length === 0) return [];
-  const preferOuterWorld = tasks.length < 4 && tasks.every((t) => t.kind === 'build-world');
-  if ((allSprites && tasks.length <= 24) || preferOuterWorld) {
-    const out: WorkerTaskResult[] = [];
-    for (const task of tasks) {
-      if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Compilation cancelled', 130);
-      out.push(await executeWorkerTask(task));
-    }
-    return out;
+  if (tasks.length === 1) {
+    if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Compilation cancelled', 130);
+    return [await executeWorkerTask(tasks[0]!)];
   }
   return pool.run(tasks, executeWorkerTask, signal);
 };
@@ -71,12 +65,7 @@ export const resolveUncachedCheckOthers = async (
     files: e.files,
     ...(settings ? { settings } : {}),
   }));
-  const replies = await runLightweightOrPooledTasks(
-    tasks,
-    uncachedOther.every((e) => e.kind === 'sprite'),
-    pool,
-    signal,
-  );
+  const replies = await runLightweightOrPooledTasks(tasks, pool, signal);
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
     if (reply?.kind !== 'check-entry') {
@@ -121,6 +110,7 @@ const buildEntryTask = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
   settings?: AshfoxSettingsOverride,
+  chunkWorkers?: number,
 ): WorkerTaskInput => {
   if (targets.length === 0) {
     return {
@@ -157,6 +147,7 @@ const buildEntryTask = (
       files: entry.files,
       targets,
       ...(settings ? { settings } : {}),
+      ...(chunkWorkers !== undefined ? { chunkWorkers } : {}),
     };
   }
   return { kind: 'build-model', configuration: entry.subConfigJson, files: entry.files, targets };
@@ -172,15 +163,17 @@ export const resolveUncachedOtherBuilds = async (
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
+  const worldCount = uncachedOther.filter(
+    (e) => e.kind === 'world' && (targetsByEntry.get(entrySelectorKey(e.entry))?.length ?? 0) > 0,
+  ).length;
+  const chunkWorkers =
+    worldCount > 0
+      ? Math.max(1, Math.floor(resolveWorkerCount(Number.MAX_SAFE_INTEGER) / worldCount))
+      : undefined;
   const tasks = uncachedOther.map((e) =>
-    buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings),
+    buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
   );
-  const replies = await runLightweightOrPooledTasks(
-    tasks,
-    uncachedOther.every((e) => e.kind === 'sprite'),
-    pool,
-    signal,
-  );
+  const replies = await runLightweightOrPooledTasks(tasks, pool, signal);
   uncachedOther.forEach((entry, idx) => {
     const key = entrySelectorKey(entry.entry);
     const targets = targetsByEntry.get(key) ?? [];

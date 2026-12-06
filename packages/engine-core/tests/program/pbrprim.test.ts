@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildPrimitivePolygons,
@@ -10,24 +9,12 @@ import {
   openAssetProject,
   rasterizeTexture,
   validateAssetProjectExportTarget,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
 } from '../../src';
 
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { compileShowcaseCoreCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
-
-const loadStdLibs = (): Map<string, string> => {
-  const stdDir = path.resolve(__dirname, '../../../../library/std');
-  const out = new Map<string, string>();
-  for (const rel of fs.readdirSync(stdDir, { recursive: true }) as string[]) {
-    if (!rel.endsWith('.ashfox')) continue;
-    const spec = virtualLibrarySpecifierFromPath(`library/std/${rel.replaceAll(path.sep, '/')}`);
-    if (spec) out.set(spec, fs.readFileSync(path.join(stdDir, rel), 'utf8'));
-  }
-  return out;
-};
 
 type CompiledModelProduct = Extract<
   Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>['products'][number],
@@ -340,21 +327,6 @@ const testFacialExpressions = async (): Promise<void> => {
   assert.equal(rep.issues.numErrors, 0, JSON.stringify(rep.issues.messages));
 };
 
-const walkAshfoxFiles = (rootDir: string, base: string): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
-    if (entry.name === 'dist' || entry.name === 'build') continue;
-    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
-    if (!base && entry.name === 'packs') continue;
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const full = path.join(rootDir, entry.name);
-    if (entry.isDirectory()) out.push(...walkAshfoxFiles(full, rel));
-    else if (entry.name.endsWith('.ashfox'))
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-  }
-  return out;
-};
-
 const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(synthesizeProceduralStructureTile('iron_block', 128, 1).metallic[0]! > 0.8, true);
   assert.equal(synthesizeProceduralStructureTile('glass', 128, 1).roughness[0]! < 0.2, true);
@@ -363,17 +335,7 @@ const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(tileSemantics('oak_planks').pbr, 'wood');
   assert.equal(tileSemantics('plaster_white').pbr, 'plaster');
 
-  const dir = path.resolve(__dirname, '../../../../showcase');
-  const cfg = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(
-    cfg,
-    walkAshfoxFiles(dir, '').filter(
-      (f) => !f.path.startsWith('dist/') && !f.path.startsWith('.ashfox'),
-    ),
-    loadStdLibs(),
-  );
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
   const prod = compiled.products.find((p) => p.kind === 'structure');
   assert.ok(prod && prod.kind === 'structure');
   if (!prod || prod.kind !== 'structure') return;

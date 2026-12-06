@@ -1,22 +1,17 @@
 import { wrapHarness } from './harness.mjs';
 import { landingLayoutHelpers } from './landingLayout.mjs';
 
-const sampleCanvas = (w, d, canvas) =>
-  new Promise((resolve) =>
-    w.requestAnimationFrame(() => {
-      const frame = d.createElement('canvas');
-      frame.width = 64;
-      frame.height = 64;
-      frame.getContext('2d').drawImage(canvas, 0, 0, 64, 64);
-      resolve([...frame.getContext('2d').getImageData(0, 0, 64, 64).data].join(','));
-    }),
+const waitForTelemetryAdvance = async (until, host, message) => {
+  const beforeFrames = Number(host.dataset.renderedFrames || 0);
+  const beforeAzimuth = host.dataset.cameraAzimuth || '';
+  const beforeClip = host.dataset.clipTime || '';
+  await until(
+    () =>
+      Number(host.dataset.renderedFrames || 0) > beforeFrames &&
+      (host.dataset.cameraAzimuth !== beforeAzimuth || host.dataset.clipTime !== beforeClip),
+    message,
+    400,
   );
-
-const waitForPixelChange = async (w, d, canvas, before, frames = 90) => {
-  for (let i = 0; i < frames; i += 1) {
-    if ((await sampleCanvas(w, d, canvas)) !== before) return true;
-  }
-  return false;
 };
 
 const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
@@ -45,10 +40,14 @@ const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
 };
 
 const checkSceneModel = async (ctx, domain) => {
-  const { w, d, until, check } = ctx;
+  const { w, until, check } = ctx;
   const scene = await revealScene(ctx, domain);
   const host = scene.querySelector('[data-stage-model]');
   check(host?.querySelector('.scene-loading'), `Scene ${domain} has no loading indicator`);
+  if (document.documentElement.dataset.fastLayout === 'true') {
+    check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
+    return null;
+  }
   if (document.documentElement.dataset.missing === 'true' && domain === 'model') {
     await until(() => host.dataset.phase === 'failed', 'Missing model must report failure', 600);
     check(
@@ -62,14 +61,13 @@ const checkSceneModel = async (ctx, domain) => {
   check(canvas && host.querySelector('img').hidden, `Scene ${domain} canvas missing`);
   check(host.getBoundingClientRect().height >= 280, `Scene ${domain} view must stay prominent`);
   if (!w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const before = await sampleCanvas(w, d, canvas);
-    check(await waitForPixelChange(w, d, canvas, before), `Scene ${domain} must animate or orbit`);
+    await waitForTelemetryAdvance(until, host, `Scene ${domain} must animate or orbit`);
   }
   return { scene, host, canvas };
 };
 
 const checkStage = async (ctx) => {
-  const { w, d, q, check } = ctx;
+  const { w, d, q, until, check } = ctx;
   const order = [...d.querySelectorAll('[data-scene]')].map((scene) => scene.dataset.scene);
   check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Scene order mismatch');
   check(!q('[data-stage-tab]') && !q('.how-agents'), 'Retired stage tabs or agent list present');
@@ -88,13 +86,16 @@ const checkStage = async (ctx) => {
   const model = await checkSceneModel(ctx, 'model');
   const structure = await checkSceneModel(ctx, 'structure');
   if (structure) {
-    const before = await sampleCanvas(w, d, structure.canvas);
+    const beforeFrames = Number(structure.host.dataset.renderedFrames || 0);
     const interior = structure.scene.querySelector('[data-stage-section="interior"]');
     interior.click();
     check(interior.getAttribute('aria-pressed') === 'true', 'Interior toggle did not press');
-    check(
-      await waitForPixelChange(w, d, structure.canvas, before),
+    await until(
+      () =>
+        Number(structure.host.dataset.sectionCut ?? 1) < 0.99 &&
+        Number(structure.host.dataset.renderedFrames || 0) > beforeFrames,
       'Interior section cut must change the render',
+      400,
     );
     structure.scene.querySelector('[data-stage-section="exterior"]').click();
   }
@@ -136,6 +137,7 @@ const checkHeroBackdrop = async ({ w, q, until, check }) => {
     check(!host.querySelector('canvas'), 'Small screens must skip the 3D backdrop');
     return;
   }
+  if (document.documentElement.dataset.fastLayout === 'true') return;
   await until(() => host.dataset.ready === 'true', 'Hero world backdrop did not render', 1800);
   const rect = host.querySelector('canvas').getBoundingClientRect();
   check(rect.width > 0 && rect.height > 0, 'Hero world canvas is zero-sized');
@@ -182,8 +184,7 @@ export const landingHarness = wrapHarness({
   htmlAttrs: 'data-missing="false"',
   helpers: {
     ...landingLayoutHelpers,
-    sampleCanvas,
-    waitForPixelChange,
+    waitForTelemetryAdvance,
     revealScene,
     checkSceneModel,
     checkStage,

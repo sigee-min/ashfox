@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { register } = require('ts-node');
+const { register } = require('../tests/tsRegister');
 const { extractAshfoxBlocks, loadStdFilesFromDisk, verifyBlocks } = require('./doctest');
 
 register({

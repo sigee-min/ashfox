@@ -1,12 +1,19 @@
-const { spawn, spawnSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
 const { dependencyGraph, reachableFiles, sourceFiles } = require('./moduleGraph');
+const {
+  analyzeProgramUnusedExports,
+  buildScriptIndex,
+  exportKey,
+  isDeclarationFile,
+  normalizePath,
+  publicExportGraphFromProgram,
+  scriptConsumes,
+} = require('./deadcodeAst');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
-
-const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '');
 
 const compilerConfig = (name = 'tsconfig.json') => {
   const configPath = path.join(repoRoot, name);
@@ -15,21 +22,6 @@ const compilerConfig = (name = 'tsconfig.json') => {
     throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, '\n'));
   }
   return ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(configPath));
-};
-
-const moduleExportNames = (config) => {
-  const program = ts.createProgram(config.fileNames, config.options);
-  const checker = program.getTypeChecker();
-  const exportsByFile = new Map();
-  for (const source of program.getSourceFiles()) {
-    const symbol = checker.getSymbolAtLocation(source);
-    if (!symbol) continue;
-    exportsByFile.set(
-      normalizePath(path.relative(repoRoot, source.fileName)),
-      new Set(checker.getExportsOfModule(symbol).map((entry) => entry.name)),
-    );
-  }
-  return exportsByFile;
 };
 
 const unreachableModules = ({ root, entries, options }) => {
@@ -75,9 +67,7 @@ const packageExportEntries = (packageRoot) => {
     const normalized = normalizePath(target);
     if (!normalized.includes('*')) {
       const file = path.resolve(packageRoot, normalized);
-      if (!fs.existsSync(file)) {
-        throw new Error(`package export target does not exist: ${target}`);
-      }
+      if (!fs.existsSync(file)) throw new Error(`package export target does not exist: ${target}`);
       entries.add(normalizePath(path.relative(repoRoot, file)));
       continue;
     }
@@ -85,12 +75,8 @@ const packageExportEntries = (packageRoot) => {
     const matches = packageFiles.filter((file) =>
       pattern.test(normalizePath(path.relative(packageRoot, file))),
     );
-    if (matches.length === 0) {
-      throw new Error(`package export pattern has no targets: ${target}`);
-    }
-    for (const file of matches) {
-      entries.add(normalizePath(path.relative(repoRoot, file)));
-    }
+    if (matches.length === 0) throw new Error(`package export pattern has no targets: ${target}`);
+    for (const file of matches) entries.add(normalizePath(path.relative(repoRoot, file)));
   }
   return entries;
 };
@@ -102,8 +88,7 @@ const workspacePackageRoots = (root) => {
     .filter((workspace) => {
       const packagePath = path.join(workspace, 'package.json');
       if (!fs.existsSync(packagePath)) return false;
-      const value = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
-      return value.exports !== undefined;
+      return JSON.parse(fs.readFileSync(packagePath, 'utf8')).exports !== undefined;
     });
 };
 
@@ -114,37 +99,7 @@ const publicEntryFiles = (root) =>
 
 const publicExportGraph = (config, entryFiles, baseRoot = repoRoot) => {
   const program = ts.createProgram(config.fileNames, config.options);
-  const checker = program.getTypeChecker();
-  const publicExports = new Set();
-  const targetOf = (symbol) =>
-    (symbol.flags & ts.SymbolFlags.Alias) === 0 ? symbol : checker.getAliasedSymbol(symbol);
-  const publicTargets = new Set();
-  for (const entry of entryFiles) {
-    const source = program.getSourceFile(path.resolve(baseRoot, entry));
-    if (!source) {
-      if (!/\.tsx?$/.test(entry)) continue;
-      throw new Error(`public export entry is not compiled: ${entry}`);
-    }
-    const module = checker.getSymbolAtLocation(source);
-    if (!module) continue;
-    for (const symbol of checker.getExportsOfModule(module)) {
-      publicTargets.add(targetOf(symbol));
-    }
-  }
-  for (const source of program.getSourceFiles()) {
-    const module = checker.getSymbolAtLocation(source);
-    if (!module) continue;
-    for (const symbol of checker.getExportsOfModule(module)) {
-      if (!publicTargets.has(targetOf(symbol))) continue;
-      publicExports.add(
-        exportKey({
-          file: normalizePath(path.relative(baseRoot, source.fileName)),
-          symbol: symbol.name,
-        }),
-      );
-    }
-  }
-  return publicExports;
+  return publicExportGraphFromProgram(program, program.getTypeChecker(), entryFiles, baseRoot);
 };
 
 const parseTsPrune = (output) =>
@@ -164,19 +119,6 @@ const parseTsPrune = (output) =>
       };
     });
 
-const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
-
-const isDeclarationFile = (file) => file.endsWith('.d.ts');
-
-const scriptModuleKey = (file) =>
-  file.replace(/^(packages|apps)\//, '').replace(/\.(d\.)?tsx?$/, '');
-
-const scriptConsumes = (scripts, { file, symbol }) => {
-  const key = scriptModuleKey(file);
-  const pattern = new RegExp(`(^|[^A-Za-z0-9_$])${symbol.replace(/\$/g, '\\$')}($|[^A-Za-z0-9_$])`);
-  return scripts.some((text) => text.includes(key) && pattern.test(text));
-};
-
 const inspectUnusedExports = ({
   output,
   productionOutput,
@@ -184,6 +126,7 @@ const inspectUnusedExports = ({
   declaredExports,
   scripts = [],
 }) => {
+  const scriptIndex = buildScriptIndex(scripts);
   const isDeclared = (entry) =>
     declaredExports === undefined || declaredExports.get(entry.file)?.has(entry.symbol) === true;
   const isOwned = (entry) => isDeclared(entry) && !publicExports.has(exportKey(entry));
@@ -192,48 +135,18 @@ const inspectUnusedExports = ({
     .filter((entry) => isOwned(entry))
     .filter(
       (entry) =>
-        !entry.usedInModule || (!isDeclarationFile(entry.file) && !scriptConsumes(scripts, entry)),
+        !entry.usedInModule ||
+        (!isDeclarationFile(entry.file) && !scriptConsumes(scriptIndex, entry)),
     )
     .map((entry) => ({ ...entry, kind: entry.usedInModule ? 'module-local' : 'unused' }));
   if (productionOutput === undefined) return findings;
-  // An export production code never reads (not even its own module) but tests do.
   const reported = new Set(entries.map(exportKey));
   const testOnly = parseTsPrune(productionOutput)
     .filter((entry) => !entry.usedInModule && !reported.has(exportKey(entry)) && isOwned(entry))
-    .filter((entry) => !isDeclarationFile(entry.file) && !scriptConsumes(scripts, entry))
+    .filter((entry) => !isDeclarationFile(entry.file) && !scriptConsumes(scriptIndex, entry))
     .map((entry) => ({ ...entry, kind: 'test-only' }));
   return [...findings, ...testOnly];
 };
-
-const runTsPrune = (extraArgs = []) =>
-  new Promise((resolve, reject) => {
-    const npmExecPath = process.env.npm_execpath;
-    const cmd = npmExecPath ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const pruneArgs = ['ts-prune', '-p', 'config/tsconfig.deadcode.json', ...extraArgs];
-    const args = npmExecPath
-      ? [npmExecPath, 'exec', '--', ...pruneArgs]
-      : ['exec', '--', ...pruneArgs];
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk) => {
-      stderr += chunk;
-    });
-    const fail = (status) => {
-      const error = new Error('deadcode gate failed to run ts-prune');
-      error.status = status ?? 1;
-      error.stderr = stderr;
-      reject(error);
-    };
-    child.on('error', () => fail(1));
-    child.on('close', (status) => (status === 0 ? resolve(stdout) : fail(status)));
-  });
-
-// Production reachability: test files do not count as consumers.
-const productionSkip = '/tests/';
 
 const repositoryScripts = () => {
   const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
@@ -292,30 +205,16 @@ const checkedSourcePrefixes = Object.freeze([
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));
 
 const main = async () => {
-  let output;
-  let productionOutput;
-  try {
-    // Both passes type-load the same project; run them concurrently.
-    [output, productionOutput] = await Promise.all([
-      runTsPrune(),
-      runTsPrune(['-s', productionSkip]),
-    ]);
-  } catch (error) {
-    console.error(error.message);
-    if (error.stderr) process.stderr.write(error.stderr);
-    process.exitCode = error.status ?? 1;
-    return;
-  }
-  const deadcodeConfig = compilerConfig('config/tsconfig.deadcode.json');
-  const publicEntries = publicEntryFiles(repoRoot);
-  const findings = inspectUnusedExports({
-    output,
-    productionOutput,
+  const { createWorkspaceContext } = require('./workspaceContext');
+  const ctx = createWorkspaceContext(repoRoot);
+  const program = ctx.deadcodeProgram('config/tsconfig.deadcode.json');
+  const findings = analyzeProgramUnusedExports({
+    program,
+    entryFiles: publicEntryFiles(repoRoot),
     scripts: repositoryScripts(),
-    publicExports: publicExportGraph(deadcodeConfig, publicEntries),
-    declaredExports: moduleExportNames(deadcodeConfig),
+    baseRoot: repoRoot,
   }).filter((entry) => isCheckedSource(entry.file));
-  const unreachable = reachabilityScopes(compilerConfig().options).flatMap((scope) =>
+  const unreachable = reachabilityScopes(ctx.compilerConfig().options).flatMap((scope) =>
     unreachableModules(scope).map((file) => ({ ...scope, file })),
   );
   for (const entry of unreachable) {
@@ -349,6 +248,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  analyzeProgramUnusedExports: (opts) =>
+    analyzeProgramUnusedExports({ baseRoot: repoRoot, ...opts }),
   inspectUnusedExports,
   packageExportEntries,
   publicExportGraph,

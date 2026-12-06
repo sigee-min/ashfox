@@ -1,10 +1,8 @@
-process.env.DISABLE_V8_COMPILE_CACHE = process.env.DISABLE_V8_COMPILE_CACHE || '1';
-
 const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { register } = require('ts-node');
+const { register } = require('../../scripts/tests/tsRegister');
 const {
   discoverTests,
   parseShardSpec,
@@ -13,19 +11,19 @@ const {
 } = require('../../scripts/tests/discovery');
 
 const ENGINE_TEST_WEIGHTS = {
-  'export/drawcallopt.test.ts': 74,
-  'project/directory.test.ts': 60,
-  'program/lod.test.ts': 54,
-  'program/perfcache.test.ts': 39,
-  'program/perfhotloop.test.ts': 23,
+  'project/directory.test.ts': 90,
+  'export/drawcallopt.test.ts': 45,
+  'program/perfcache.test.ts': 35,
+  'program/perfhotloop.test.ts': 25,
   'program/stdexport/compile.test.ts': 22,
-  'audit/jointintegrity.test.ts': 20,
-  'audit/calibration.test.ts': 20,
-  'program/collideropt.test.ts': 20,
   'program/lodparts.test.ts': 18,
-  'program/pbrprim.test.ts': 18,
   'program/structure.test.ts': 17,
-  'program/worldgltf.test.ts': 6,
+  'program/worldgltf.test.ts': 12,
+  'program/lod.test.ts': 8,
+  'audit/jointintegrity.test.ts': 6,
+  'audit/calibration.test.ts': 6,
+  'program/collideropt.test.ts': 6,
+  'program/pbrprim.test.ts': 6,
 };
 
 const TESTS_DIR_SUFFIX = '/packages/engine-core/tests/';
@@ -93,7 +91,7 @@ const failedExitCode = () =>
   process.exitCode === undefined || process.exitCode === 0 ? null : process.exitCode;
 
 const runChildWorker = () => {
-  register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+  register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   process.on('message', async (msg) => {
     // Never force exit(0): disconnect and let pending work drain, so a late
@@ -120,7 +118,7 @@ const runChildWorker = () => {
 };
 
 const runInProcess = async (selected) => {
-  register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+  register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
   globalThis.__ashfoxEngineTestPromises = [];

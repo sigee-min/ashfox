@@ -7,7 +7,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { register } = require('ts-node');
+const { register } = require('../tests/tsRegister');
 const { compareText } = require('../shared');
 
 const ROOT = path.resolve(__dirname, '..', '..');

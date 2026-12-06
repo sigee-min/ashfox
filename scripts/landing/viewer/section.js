@@ -40,5 +40,6 @@ export const createSectionCut = (renderer) => {
       if (Math.abs(target - current) < 1e-3) current = target;
       apply();
     },
+    getCurrent: () => current,
   };
 };

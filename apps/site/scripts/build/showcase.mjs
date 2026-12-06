@@ -1,33 +1,34 @@
-import { cp, mkdir, readdir } from 'node:fs/promises';
+import { cp, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { collectDirectoryFiles } = require('../../../../scripts/shared');
 
 const SHOWCASE_CREATURE_SLUGS = ['griffin', 'fox', 'goblin'];
 
 export const copyCompiledShowcaseGlbs = async ({ repoRoot, outputRoot }) => {
-  for (const slug of SHOWCASE_CREATURE_SLUGS) {
-    await cp(
-      path.join(repoRoot, `dist/landing/${slug}.glb`),
-      path.join(outputRoot, `showcase/${slug}.glb`),
-    );
-  }
+  await Promise.all(
+    SHOWCASE_CREATURE_SLUGS.map((slug) =>
+      cp(
+        path.join(repoRoot, `dist/landing/${slug}.glb`),
+        path.join(outputRoot, `showcase/${slug}.glb`),
+      ),
+    ),
+  );
 };
 
 // Publish source showcase without generated output or internal model snapshots.
 export const copyNativeSources = async (repoRoot, outputRoot, relative) => {
-  for (const entry of await readdir(path.join(repoRoot, relative), { withFileTypes: true })) {
-    const child = path.join(relative, entry.name);
-    if (
-      entry.isDirectory() &&
-      !['dist', 'build', 'exports', '.ashfox', '.ashfox-cache', 'node_modules'].includes(entry.name)
-    ) {
-      await copyNativeSources(repoRoot, outputRoot, child);
-    } else if (
-      entry.isFile() &&
-      (entry.name.endsWith('.ashfox') || entry.name === '.ashfoxworkspace')
-    ) {
-      const destination = path.join(outputRoot, child);
+  const entries = collectDirectoryFiles(path.join(repoRoot, relative), {
+    extensions: ['.ashfox'],
+    exactNames: ['.ashfoxworkspace'],
+  });
+  await Promise.all(
+    entries.map(async ({ relative: rel, fullPath }) => {
+      const destination = path.join(outputRoot, relative, rel);
       await mkdir(path.dirname(destination), { recursive: true });
-      await cp(path.join(repoRoot, child), destination);
-    }
-  }
+      await cp(fullPath, destination);
+    }),
+  );
 };

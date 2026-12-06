@@ -53,30 +53,33 @@ const main = async () => {
     const stable = require('../release/stable').readStable(root);
     assert.ok(guide.includes(stable.cli));
     assert.doesNotMatch(guide, /\{\{stable/);
-    for (const match of guide.matchAll(/https:\/\/ashfox\.io(\/docs\/[^)\s]+)/g)) {
-      assert.equal((await fetch(origin + match[1])).status, 200, match[0]);
-    }
-    for (const route of ['/', '/ko/', '/docs/', '/ko/docs/']) {
-      const response = await fetch(origin + route);
-      assert.equal(response.status, 200, route);
-      assert.doesNotMatch(
-        await response.text(),
-        /href="(?:https:\/\/ashfox.io)?\/workbench(?:\/|\")|data-ashfox-agent-manifest/,
-      );
-    }
-    for (const route of [
-      '/workbench',
-      '/workbench/',
-      '/workbench/agent-manifest.json',
-      '/agent-manifest.json',
-      '/docs/guides/workbench-api/',
-      '/ko/docs/guides/workbench-api/',
-      '/missing-page',
-    ]) {
-      const response = await fetch(origin + route);
-      assert.equal(response.status, 404, route);
-      assert.match(await response.text(), /Page not found/);
-    }
+    const guideDocPaths = [...guide.matchAll(/https:\/\/ashfox\.io(\/docs\/[^)\s]+)/g)];
+    await Promise.all([
+      ...guideDocPaths.map(async (match) => {
+        assert.equal((await fetch(origin + match[1])).status, 200, match[0]);
+      }),
+      ...['/', '/ko/', '/docs/', '/ko/docs/'].map(async (route) => {
+        const response = await fetch(origin + route);
+        assert.equal(response.status, 200, route);
+        assert.doesNotMatch(
+          await response.text(),
+          /href="(?:https:\/\/ashfox.io)?\/workbench(?:\/|\")|data-ashfox-agent-manifest/,
+        );
+      }),
+      ...[
+        '/workbench',
+        '/workbench/',
+        '/workbench/agent-manifest.json',
+        '/agent-manifest.json',
+        '/docs/guides/workbench-api/',
+        '/ko/docs/guides/workbench-api/',
+        '/missing-page',
+      ].map(async (route) => {
+        const response = await fetch(origin + route);
+        assert.equal(response.status, 404, route);
+        assert.match(await response.text(), /Page not found/);
+      }),
+    ]);
     console.log(
       'Public deployment: localized site and CLI skill served; retired authoring paths return 404',
     );

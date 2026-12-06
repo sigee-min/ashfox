@@ -2,6 +2,7 @@
 
 const ts = require('typescript');
 const { compareText } = require('../shared');
+const { getSourceAst } = require('./astCache');
 
 /** Executable implementations for the manifest-owned source rules. */
 const LINE_PATTERN_REGISTRY = Object.freeze({
@@ -252,13 +253,7 @@ const astPatternFindings = (filePath, relativePath, source, policiesById) => {
     }),
   );
   if (active.size === 0) return [];
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const sourceFile = getSourceAst(filePath, source);
   const lines = source.split(/\r?\n/);
   const brandAliases = active.has('vertex-color-owner')
     ? collectBrandAliases(sourceFile)

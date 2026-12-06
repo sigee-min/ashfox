@@ -1,7 +1,16 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { collectDirectoryFiles } = require('../shared');
+const { createWorkspaceContext } = require('./workspaceContext');
+const {
+  rawGlbMagicViolations,
+  shadowAshfoxLexerViolations,
+  stringCoordinateKeyViolations,
+} = require('./fitness');
 const { readDevelopmentManifest } = require('./manifest');
 const {
   dependencyPolicyViolations,
@@ -201,5 +210,38 @@ for (const owner of [
   assert.equal(vertexColorRules(owner, vertexColorViolations.join('')), 0, owner);
 }
 assert.equal(vertexColorRules('apps/site/src/example.ts', vertexColorViolations[0]), 0);
+
+const ctxFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-ctx-test-'));
+try {
+  fs.mkdirSync(path.join(ctxFixture, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(ctxFixture, 'showcase/dist'), { recursive: true });
+  fs.writeFileSync(path.join(ctxFixture, 'scripts/bad.js'), `function ${'lexFast'}() {}\n`);
+  fs.writeFileSync(path.join(ctxFixture, 'scripts/badGlb.js'), `const m = ${'0x46546c' + '67'};\n`);
+  fs.writeFileSync(path.join(ctxFixture, 'showcase/a.ashfox'), 'model "a" {}\n');
+  fs.writeFileSync(path.join(ctxFixture, 'showcase/dist/ignored.ashfox'), 'ignored\n');
+  assert.deepStrictEqual(shadowAshfoxLexerViolations(ctxFixture), [{ file: 'scripts/bad.js' }]);
+  assert.deepStrictEqual(rawGlbMagicViolations(ctxFixture), [{ file: 'scripts/badGlb.js' }]);
+  assert.deepStrictEqual(
+    collectDirectoryFiles(path.join(ctxFixture, 'showcase'), { extensions: ['.ashfox'] }).map(
+      (e) => e.relative,
+    ),
+    ['a.ashfox'],
+  );
+  const coordFile = path.join(ctxFixture, 'packages/engine-core/src/newMod.ts');
+  assert.deepStrictEqual(
+    stringCoordinateKeyViolations(
+      [coordFile],
+      new Map([[coordFile, 'export const cellKey = (x: number, z: number) => `${x},${z}`;']]),
+      ctxFixture,
+    ),
+    [{ file: 'packages/engine-core/src/newMod.ts' }],
+  );
+  const wsCtx = createWorkspaceContext(repoRoot);
+  const firstFiles = wsCtx.sourceFiles();
+  assert.equal(firstFiles, wsCtx.sourceFiles());
+  assert.equal(wsCtx.ast(firstFiles[0]), wsCtx.ast(firstFiles[0]));
+} finally {
+  fs.rmSync(ctxFixture, { recursive: true, force: true });
+}
 
 console.log('ashfox quality fixture tests ok');

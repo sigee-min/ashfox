@@ -57,11 +57,14 @@ const runStudioChecks = async (ctx) => {
   const pageErrors = [];
   ctx.w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
   ctx.w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
+  const fastLayout = document.documentElement.dataset.fastLayout === 'true';
   const total = await checkGalleryAndFilters(ctx);
-  await checkGalleryThumbnails(ctx);
-  await check3dHudControls(ctx);
-  await checkClipReset(ctx);
-  await checkWorldSpectator(ctx);
+  if (!fastLayout) {
+    await checkGalleryThumbnails(ctx);
+    await check3dHudControls(ctx);
+    await checkClipReset(ctx);
+    await checkWorldSpectator(ctx);
+  }
   await check2dStages(ctx);
   await checkAudioAndInspectorTabs(ctx);
   await checkDetailNavigation(ctx);

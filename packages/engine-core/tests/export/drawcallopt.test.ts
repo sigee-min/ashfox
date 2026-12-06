@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   buildStructureGlbBytes,
-  compileDirectoryWorkspace,
   compileStructureUnits,
   encodeCanonicalPng,
   evaluateGlbPerformance,
@@ -12,53 +9,17 @@ import {
   openAssetProject,
   parseStructureSource,
   rasterizeTexture,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
 } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
+import { compileShowcaseCoreCached } from '../support/showcasecache';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
     issues: { numErrors: number; numWarnings: number; messages: unknown[] };
   }>;
-};
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const walkAshfox = (dir: string, base = ''): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'dist' || e.name === 'build' || e.name === '.ashfox') continue;
-    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
-    if (!base && e.name === 'packs') continue;
-    const rel = base ? `${base}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...walkAshfox(full, rel));
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-    }
-  }
-  return out;
 };
 
 const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
@@ -71,11 +32,7 @@ const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
 };
 
 const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
 
   const paladin = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'knight_paladin',
@@ -173,11 +130,7 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
 };
 
 const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
@@ -234,11 +187,7 @@ structure prop_hall {
 };
 
 const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
@@ -313,11 +262,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
 };
 
 const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );

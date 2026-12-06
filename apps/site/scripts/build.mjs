@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import stableRelease from '../../../scripts/release/stable.js';
 import { loadAllDocumentation } from '../src/docs.mjs';
@@ -14,11 +15,17 @@ import {
   renderLandingPage,
   renderNotFoundPage,
 } from '../src/templates/index.mjs';
-import { buildBaseStaticAssets, buildDocsSearch, bundleLandingAndStudio } from './build/assets.mjs';
+import {
+  buildBaseStaticAssets,
+  buildDocsSearch,
+  buildLandingOutputs,
+  bundleLandingAndStudio,
+} from './build/assets.mjs';
 import { writeRoute, writeSiteControlFiles } from './build/metadata.mjs';
 import { copyCompiledShowcaseGlbs, copyNativeSources } from './build/showcase.mjs';
 
 const require = createRequire(import.meta.url);
+const execFileAsync = promisify(execFile);
 const { buildSkillRelease } = require('../../../scripts/skill/build.js');
 
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,83 +46,88 @@ const ensureCliBuilt = () => {
   });
 };
 
-const runPrebuildDocs = () => {
-  execFileSync(
+const runNodeScript = async (scriptRel, args = []) => {
+  const { stdout, stderr } = await execFileAsync(
     process.execPath,
-    [path.join(repoRoot, 'scripts/docs/translations.mjs'), '--check'],
+    [path.join(repoRoot, scriptRel), ...args],
     {
       cwd: repoRoot,
-      stdio: 'inherit',
+      env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
+      maxBuffer: 16 * 1024 * 1024,
     },
   );
-  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/docs/build.js')], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  if (stdout) process.stdout.write(stdout);
+  if (stderr) process.stderr.write(stderr);
 };
 
 const renderPages = async ({ assets, catalog, stdlibMeta, config, documents, docsByLocale }) => {
-  for (const locale of localeRegistry.locales) {
-    await writeRoute(
-      outputRoot,
-      `${locale.prefix}/`,
-      renderLandingPage({ assets, catalog, config, locale, stdlib: stdlibMeta }),
-    );
-    await writeRoute(
-      outputRoot,
-      `${locale.prefix}/assets/`,
-      renderAssetsPage({ assets, catalog, config, locale }),
-    );
-  }
-  for (const document of documents) {
-    await writeRoute(
-      outputRoot,
-      document.route,
-      renderDocumentationPage({
-        assets,
-        config,
-        document,
-        documents: docsByLocale.get(document.locale.code) ?? [],
-      }),
-    );
-  }
-  await writeFile(path.join(outputRoot, '404.html'), renderNotFoundPage({ assets, config }));
+  await Promise.all([
+    ...localeRegistry.locales.flatMap((locale) => [
+      writeRoute(
+        outputRoot,
+        `${locale.prefix}/`,
+        renderLandingPage({ assets, catalog, config, locale, stdlib: stdlibMeta }),
+      ),
+      writeRoute(
+        outputRoot,
+        `${locale.prefix}/assets/`,
+        renderAssetsPage({ assets, catalog, config, locale }),
+      ),
+    ]),
+    ...documents.map((document) =>
+      writeRoute(
+        outputRoot,
+        document.route,
+        renderDocumentationPage({
+          assets,
+          config,
+          document,
+          documents: docsByLocale.get(document.locale.code) ?? [],
+        }),
+      ),
+    ),
+    writeFile(path.join(outputRoot, '404.html'), renderNotFoundPage({ assets, config })),
+  ]);
 };
 
 const main = async () => {
   ensureCliBuilt();
-  runPrebuildDocs();
   await rm(outputRoot, { recursive: true, force: true });
-  await mkdir(path.join(outputRoot, 'static'), { recursive: true });
-  await mkdir(path.join(outputRoot, 'media', 'showcase'), { recursive: true });
-  await mkdir(path.join(outputRoot, 'showcase'), { recursive: true });
+  await Promise.all([
+    mkdir(path.join(outputRoot, 'static'), { recursive: true }),
+    mkdir(path.join(outputRoot, 'media', 'showcase'), { recursive: true }),
+    mkdir(path.join(outputRoot, 'showcase'), { recursive: true }),
+  ]);
 
-  const assets = await buildBaseStaticAssets({ sourceRoot, outputRoot });
   const config = { siteOrigin, stable: stableRelease.readStable(repoRoot) };
-  const agentGuide = (await readFile(path.join(docsRoot, 'agent.md'), 'utf8'))
+  const usePrebuiltDocs =
+    process.env.ASHFOX_USE_PREBUILT_LANDING === '1' &&
+    existsSync(path.join(repoRoot, 'dist', 'docs-delivery', 'showcase.zip'));
+  const [, , , assets, documents, agentRaw] = await Promise.all([
+    runNodeScript('scripts/docs/translations.mjs', ['--check']),
+    usePrebuiltDocs ? Promise.resolve() : runNodeScript('scripts/docs/build.js'),
+    buildLandingOutputs(repoRoot),
+    buildBaseStaticAssets({ sourceRoot, outputRoot }),
+    loadAllDocumentation(docsRoot),
+    readFile(path.join(docsRoot, 'agent.md'), 'utf8'),
+    copyNativeSources(repoRoot, outputRoot, 'showcase'),
+  ]);
+  const agentGuide = agentRaw
     .replaceAll('{{stableCli}}', config.stable.cli)
     .replaceAll('{{stableVersion}}', config.stable.version);
-  await writeFile(path.join(outputRoot, 'agent.md'), agentGuide);
 
-  const documents = await loadAllDocumentation(docsRoot);
-  await copyNativeSources(repoRoot, outputRoot, 'showcase');
-  const { catalog, stdlibMeta } = await bundleLandingAndStudio({
-    repoRoot,
-    sourceRoot,
-    outputRoot,
-    assets,
-  });
-  await copyCompiledShowcaseGlbs({ repoRoot, outputRoot });
-  const docsByLocale = await buildDocsSearch({
-    documents,
-    locales: localeRegistry.locales,
-    outputRoot,
-    assets,
-  });
+  const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
+    bundleLandingAndStudio({ repoRoot, sourceRoot, outputRoot, assets, landingBuilt: true }),
+    buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
+    writeFile(path.join(outputRoot, 'agent.md'), agentGuide),
+  ]);
 
-  await renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale });
-  await cp(publicRoot, outputRoot, { recursive: true });
-  await cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true });
+  await Promise.all([
+    copyCompiledShowcaseGlbs({ repoRoot, outputRoot }),
+    renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale }),
+    cp(publicRoot, outputRoot, { recursive: true }),
+    cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
+  ]);
   buildSkillRelease(outputRoot);
   await writeSiteControlFiles({
     outputRoot,

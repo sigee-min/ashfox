@@ -21,6 +21,7 @@ const {
   schemaValidator,
   source,
 } = require('./harness');
+const { GROUPS } = require('../runParallelChecks');
 const rootPackage = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 const continuousIntegration = fs.readFileSync(
   path.join(repoRoot, '.github/workflows/ci.yml'),
@@ -163,38 +164,53 @@ assert.match(
   /config\/tsconfig\.tests\.json/,
   'typecheck must cover test contracts in strict mode',
 );
-assert.match(
+const qualityArgs = GROUPS.quality.map((task) => task.args.join(' '));
+assert.equal(
   rootPackage.scripts['quality:check'],
-  /(?:^|&&\s*)npm run typecheck(?:\s*&&|$)/,
+  'node scripts/quality/runParallelChecks.js quality',
+);
+assert.ok(
+  qualityArgs.some((args) => args.includes('tsconfig.json') && args.includes('--noEmit')) &&
+    qualityArgs.some(
+      (args) => args.includes('config/tsconfig.tests.json') && args.includes('--noEmit'),
+    ),
   'quality:check must execute strict source and test typechecks',
 );
-assert.match(
-  rootPackage.scripts['quality:check'],
-  /(?:^|&&\s*)node scripts\/quality\/manifest\/test\.js(?:\s*&&|$)/,
+assert.ok(
+  qualityArgs.some((args) => args.includes('scripts/quality/manifest/test.js')),
   'quality:check must execute the manifest contract tests',
 );
-assert.match(
-  rootPackage.scripts['quality:check'],
-  /(?:^|&&\s*)node scripts\/quality\/manifest\/index\.js(?:\s*&&|$)/,
+assert.ok(
+  qualityArgs.some((args) => args.includes('scripts/quality/manifest/index.js')),
   'quality:check must execute the manifest hard gate',
 );
-assert.match(
-  rootPackage.scripts['quality:check'],
-  /(?:^|&&\s*)node scripts\/tests\/test\.js(?:\s*&&|$)/,
+assert.ok(
+  qualityArgs.some((args) => args.includes('scripts/tests/test.js')),
   'quality:check must execute the stable recursive discovery contract',
 );
-assert.match(
-  rootPackage.scripts['quality:check'],
-  /(?:^|&&\s*)node scripts\/quality\/commitConvention\.js(?:\s*&&|$)/,
+assert.ok(
+  qualityArgs.some((args) => args.includes('scripts/quality/commitConvention.js')),
   'quality:check must enforce manifest commit conventions',
 );
+const releaseArgs = GROUPS.release.map((task) => task.args.join(' '));
 assert.equal(
   rootPackage.scripts['release:validate'],
-  'node scripts/release/validate.test.js && node scripts/release/publish.test.js && node scripts/release/stable.test.js && node scripts/release/validate.js',
+  'npm run build:cli && node scripts/quality/runParallelChecks.js release',
 );
+for (const script of [
+  'scripts/release/validate.test.js',
+  'scripts/release/publish.test.js',
+  'scripts/release/stable.test.js',
+  'scripts/release/validate.js',
+]) {
+  assert.ok(
+    releaseArgs.some((args) => args.includes(script)),
+    `release:validate must execute ${script}`,
+  );
+}
 assert.match(
   continuousIntegration,
-  /run:\s*npm run quality:check/,
+  /\bnpm run quality:check\b/,
   'CI must inherit the manifest gate through quality:check',
 );
 assert.match(
@@ -204,7 +220,7 @@ assert.match(
 );
 assert.match(
   continuousIntegration,
-  /run:\s*npm run test:skill/,
+  /\bnpm run test:skill\b/,
   'CI must validate the published skill package',
 );
 

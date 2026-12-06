@@ -1,15 +1,17 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { WINDOWED_WORLDS } from '../../src/templates/landingData.mjs';
 import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
+const execFileAsync = promisify(execFile);
 
 const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];
 const JS_TAIL_FILES = ['landing.js', 'docs-client.js'];
@@ -106,46 +108,72 @@ const readOrBuildStudioBytes = async (repoRoot, sourceRoot) => {
   return bundled.outputFiles[0].contents;
 };
 
-export const bundleLandingAndStudio = async ({ repoRoot, sourceRoot, outputRoot, assets }) => {
-  execFileSync(process.execPath, [path.join(repoRoot, 'scripts/landing/build.js')], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
-  for (const [key, file] of [['viewerJs', 'viewer.js']]) {
-    const bytes = await readFile(path.join(repoRoot, 'dist/landing', file));
-    const ext = path.extname(file);
-    const name = `${path.basename(file, ext)}-${shortHash(bytes)}${ext}`;
-    await writeFile(path.join(outputRoot, 'static', name), bytes);
-    assets[key] = `/static/${name}`;
-  }
-  const studioBytes = await readOrBuildStudioBytes(repoRoot, sourceRoot);
-  const studioName = `studio-${shortHash(studioBytes)}.js`;
-  await writeFile(path.join(outputRoot, 'static', studioName), studioBytes);
-  assets.studioJs = `/static/${studioName}`;
-
-  const catalog = JSON.parse(
-    await readFile(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
+export const buildLandingOutputs = async (repoRoot) => {
+  const { stdout, stderr } = await execFileAsync(
+    process.execPath,
+    [path.join(repoRoot, 'scripts/landing/build.js')],
+    {
+      cwd: repoRoot,
+      env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
+      maxBuffer: 16 * 1024 * 1024,
+    },
   );
+  if (stdout) process.stdout.write(stdout);
+  if (stderr) process.stderr.write(stderr);
+};
+
+export const bundleLandingAndStudio = async ({
+  repoRoot,
+  sourceRoot,
+  outputRoot,
+  assets,
+  landingBuilt = false,
+}) => {
+  if (!landingBuilt) {
+    execFileSync(process.execPath, [path.join(repoRoot, 'scripts/landing/build.js')], {
+      cwd: repoRoot,
+      env: { ...process.env, ASHFOX_CLI_PREBUILT: '1' },
+      stdio: 'inherit',
+    });
+  }
+  const [viewerBytes, studioBytes, catalogRaw] = await Promise.all([
+    readFile(path.join(repoRoot, 'dist/landing/viewer.js')),
+    readOrBuildStudioBytes(repoRoot, sourceRoot),
+    readFile(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
+  ]);
+  const viewerName = `viewer-${shortHash(viewerBytes)}.js`;
+  const studioName = `studio-${shortHash(studioBytes)}.js`;
+  assets.viewerJs = `/static/${viewerName}`;
+  assets.studioJs = `/static/${studioName}`;
+  const catalog = JSON.parse(catalogRaw);
+
   await rm(path.join(outputRoot, 'media/catalog'), { recursive: true, force: true });
-  await cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
-    recursive: true,
-    filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
-  });
+  await Promise.all([
+    writeFile(path.join(outputRoot, 'static', viewerName), viewerBytes),
+    writeFile(path.join(outputRoot, 'static', studioName), studioBytes),
+    cp(path.join(repoRoot, 'dist/landing'), path.join(outputRoot, 'media/catalog'), {
+      recursive: true,
+      filter: (source) => !['viewer.js', 'studio.js'].includes(path.basename(source)),
+    }),
+    cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
+      recursive: true,
+    }),
+  ]);
   await writeWorldWindows(outputRoot, catalog, assets);
   const stdlibCatalog = await buildStdlibCatalog({ repoRoot, catalog });
   // Not served to pages: the catalog check reads it to prove every std module is in use.
-  await writeFile(
-    path.join(outputRoot, 'media/catalog/stdlib-catalog.json'),
-    JSON.stringify(stdlibCatalog),
-  );
   const landingThumbsDir = path.join(repoRoot, 'dist/landing/thumbs');
-  if (existsSync(landingThumbsDir)) {
-    await mkdir(path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true });
-    await cp(landingThumbsDir, path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true });
-  }
-  await cp(path.join(repoRoot, 'dist/docs-delivery'), path.join(outputRoot, 'downloads'), {
-    recursive: true,
-  });
+  await Promise.all([
+    writeFile(
+      path.join(outputRoot, 'media/catalog/stdlib-catalog.json'),
+      JSON.stringify(stdlibCatalog),
+    ),
+    existsSync(landingThumbsDir)
+      ? mkdir(path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true }).then(() =>
+          cp(landingThumbsDir, path.join(outputRoot, 'media/catalog/thumbs'), { recursive: true }),
+        )
+      : Promise.resolve(),
+  ]);
   return { catalog, stdlibMeta: { total: stdlibCatalog.length } };
 };
 

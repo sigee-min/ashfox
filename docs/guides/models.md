@@ -72,10 +72,7 @@ Use `ashfox library std list model` (`std/model/rig/*`, `std/model/anatomy/*`, `
 
 ## Create an animated creature
 
-Extract [the game project](/downloads/game-assets.zip) and start with `models/workbench/`. Keep
-`main.ashfox`, `animation.ashfox`, `surface.ashfox`, and `body.ashfox` together, and preserve the package/module
-entries when copying them into a configured project. Reusing an imported module
-requires its source file; the entry alone is not a complete backup.
+Extract [the showcase project](/downloads/showcase.zip) and inspect `assets/models/griffin_boss.ashfox` alongside `assets/models/`. Keep any multi-file modules imported by an entry together, and preserve the package/module entries when copying them into a configured project. Reusing an imported module requires its source file; the entry alone is not a complete backup.
 
 Follow [Animation](animation.md) to assign named motions. General game bundles
 list exported clip names and durations in `assets.json`. Gameplay code decides

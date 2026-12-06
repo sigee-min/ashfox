@@ -147,15 +147,17 @@ export const checkNodeSnapshot = async (
     signal,
   );
   try {
-    await resolveUncachedCheckSounds(uncachedSounds, cache, results, pool, signal);
-    await resolveUncachedCheckOthers(
-      uncachedOther,
-      cache,
-      results,
-      pool,
-      signal,
-      effectiveOptions?.settings,
-    );
+    await Promise.all([
+      resolveUncachedCheckSounds(uncachedSounds, cache, results, pool, signal),
+      resolveUncachedCheckOthers(
+        uncachedOther,
+        cache,
+        results,
+        pool,
+        signal,
+        effectiveOptions?.settings,
+      ),
+    ]);
   } finally {
     await pool.close();
   }
@@ -250,16 +252,18 @@ const resolvePlannedEntryBuilds = async (
     signal,
   );
   try {
-    await resolveUncachedSoundBuilds(uncachedSounds, targetsByEntry, cache, resolved, pool, signal);
-    await resolveUncachedOtherBuilds(
-      uncachedOther,
-      targetsByEntry,
-      cache,
-      resolved,
-      pool,
-      signal,
-      options?.settings,
-    );
+    await Promise.all([
+      resolveUncachedSoundBuilds(uncachedSounds, targetsByEntry, cache, resolved, pool, signal),
+      resolveUncachedOtherBuilds(
+        uncachedOther,
+        targetsByEntry,
+        cache,
+        resolved,
+        pool,
+        signal,
+        options?.settings,
+      ),
+    ]);
   } finally {
     await pool.close();
   }
