@@ -927,17 +927,30 @@ class AshfoxWorldHandle:
 			for child in cur.get_children():
 				stack.append(child)
 
+	static func _surface_count(mi: MeshInstance3D) -> int:
+		return mi.mesh.get_surface_count() if mi.mesh != null else 0
+
+	static func _surface_mat(mi: MeshInstance3D, s: int) -> Material:
+		var mat := mi.get_active_material(s)
+		if mat != null:
+			return mat
+		return mi.mesh.surface_get_material(s) if mi.mesh != null else null
+
+	static func _is_flora_mat(mat: Material) -> bool:
+		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_foliage_mask") or mat.resource_name.begins_with("world_leaf_block") or mat.resource_name.begins_with("world_scatter"))
+
 	static func _is_flora_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
 			return false
 		if node.name.ends_with("_flora"):
 			return true
 		var mi := node as MeshInstance3D
-		var mat := mi.get_active_material(0)
-		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_foliage_mask") or mat.resource_name.begins_with("world_leaf_block") or mat.resource_name.begins_with("world_scatter"))
+		for s in range(_surface_count(mi)):
+			if _is_flora_mat(_surface_mat(mi, s)):
+				return true
+		return _is_flora_mat(mi.get_active_material(0))
 
-	static func _apply_scatter_sway_shader(mi: MeshInstance3D) -> void:
-		var mat := mi.get_active_material(0)
+	static func _apply_scatter_sway_shader(mi: MeshInstance3D, surface_idx: int, mat: Material) -> void:
 		if not (mat is BaseMaterial3D):
 			return
 		var bm := mat as BaseMaterial3D
@@ -949,10 +962,9 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("normal_tex", bm.normal_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		mi.material_override = sm
+		mi.set_surface_override_material(surface_idx, sm)
 
-	static func _apply_foliage_norm_shader(mi: MeshInstance3D, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> void:
-		var mat := mi.get_active_material(0)
+	static func _apply_foliage_norm_shader(mi: MeshInstance3D, surface_idx: int, mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> void:
 		if not (mat is BaseMaterial3D):
 			return
 		var bm := mat as BaseMaterial3D
@@ -968,7 +980,7 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("flora_amp", 0.14 if is_ground else 0.10)
 		sm.set_shader_parameter("flora_freq", 1.6 if is_ground else 1.15)
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
-		mi.material_override = sm
+		mi.set_surface_override_material(surface_idx, sm)
 
 	func _bind_flora_meshes(scope: Node) -> void:
 		if scope == null:
@@ -978,21 +990,35 @@ class AshfoxWorldHandle:
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
-				var mat := mi.get_active_material(0)
-				var is_ground_flora := cur.name.ends_with("_flora") or (mat != null and mat.resource_name.begins_with("world_flora_mask"))
-				var is_leaf_block := mat != null and mat.resource_name.begins_with("world_leaf_block")
-				var is_scatter := mat != null and mat.resource_name.begins_with("world_scatter")
-				var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
+				var surf_count := _surface_count(mi)
+				var is_ground_flora := cur.name.ends_with("_flora")
+				var is_leaf_block := false
+				var has_shadow_surf := false
+				var has_ground_only := is_ground_flora
+				for s in range(surf_count):
+					var mat := _surface_mat(mi, s)
+					var rname := mat.resource_name if mat != null else ""
+					var surf_ground := cur.name.ends_with("_flora") or rname.begins_with("world_flora_mask")
+					var surf_leaf := rname.begins_with("world_leaf_block")
+					var surf_scatter := rname.begins_with("world_scatter")
+					var surf_foliage := rname.begins_with("world_foliage_mask")
+					if surf_ground:
+						is_ground_flora = true
+						has_ground_only = true
+					if surf_leaf:
+						is_leaf_block = true
+					if not surf_ground and not surf_leaf:
+						has_shadow_surf = true
+					if surf_scatter:
+						_apply_scatter_sway_shader(mi, s, mat)
+					elif surf_ground or surf_leaf or surf_foliage:
+						_apply_foliage_norm_shader(mi, s, mat, surf_ground, surf_leaf, _flora_sun_dir)
+				var is_prop := not cur.name.ends_with("_flora") and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
 				var is_micro := is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M
-				if is_ground_flora or is_micro:
+				if has_ground_only or is_micro:
 					(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
-				if _is_flora_mesh(cur):
-					if is_ground_flora or is_leaf_block:
-						(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					if is_scatter:
-						_apply_scatter_sway_shader(mi)
-					else:
-						_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block, _flora_sun_dir)
+				if (is_ground_flora or is_leaf_block) and not has_shadow_surf:
+					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for child in cur.get_children():
 				stack.append(child)
 
@@ -1000,17 +1026,7 @@ class AshfoxWorldHandle:
 		if _disposed or dt <= 0.0:
 			return
 		_flora_time += dt
-		if root == null:
-			return
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_flora_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter("flora_time", _flora_time)
-			for child in cur.get_children():
-				stack.append(child)
+		_push_flora_param("flora_time", _flora_time)
 
 	func unload_chunk(cx: int, cz: int) -> bool:
 		var key := "%d_%d" % [cx, cz]
@@ -1174,9 +1190,11 @@ class AshfoxWorldHandle:
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D and _is_flora_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter(param, val)
+				var mi := cur as MeshInstance3D
+				for s in range(_surface_count(mi)):
+					var m := _surface_mat(mi, s)
+					if m is ShaderMaterial:
+						(m as ShaderMaterial).set_shader_parameter(param, val)
 			for child in cur.get_children():
 				stack.append(child)
 

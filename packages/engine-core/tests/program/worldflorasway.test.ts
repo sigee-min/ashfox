@@ -326,6 +326,8 @@ const verifySdkShaderParity = (): void => {
   assert.match(threeTs, /uSunDir/);
   assert.match(threeTs, /syncWorldFloraSunDir/);
   assert.match(threeTs, /__ashfoxFloraSunDir/);
+  assert.match(threeTs, /customDepthMaterial/);
+  assert.match(threeTs, /RGBADepthPacking/);
   assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
   assert.match(unitySh, /floor\(v\.uv1\.x\)/);
   assert.match(unitySh, /0\.34 \* yArm/);
@@ -355,6 +357,8 @@ const verifySdkShaderParity = (): void => {
   assert.match(godotGd, /0\.34 \* y_arm/);
   assert.match(godotGd, /ASHFOX_WORLD_SCATTER_SHADER/);
   assert.match(godotGd, /is_ground_flora or is_leaf_block/);
+  assert.match(godotGd, /set_surface_override_material/);
+  assert.match(godotGd, /get_surface_count/);
   assert.match(godotGd, /sun_dir/);
   assert.match(godotGd, /_flora_sun_dir/);
   assert.match(godotGd, /_apply_foliage_norm_shader\([^)]*_flora_sun_dir\)/);

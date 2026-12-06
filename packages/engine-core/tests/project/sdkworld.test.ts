@@ -391,7 +391,7 @@ const runThreeWorldRuntimeTest = async (
     secondDisposed = true;
     origMatDispose();
   };
-  const extractTimeUniform = (mat: THREE.MeshStandardMaterial): { value: number } => {
+  const extractTimeUniform = (mat: THREE.Material): { value: number } => {
     const shader = {
       uniforms: {} as Record<string, { value: number }>,
       vertexShader: '#include <begin_vertex>',
@@ -408,19 +408,26 @@ const runThreeWorldRuntimeTest = async (
   const pineTrunk = chunk0.root.getObjectByName('scatter_pine_trunk') as THREE.Mesh;
   const pineLeaf = chunk0.root.getObjectByName('scatter_pine_leaf') as THREE.Mesh;
   assert.ok(pineTrunk?.castShadow, 'opaque world_scatter inner core & trunk castShadow = true');
+  assert.ok(
+    pineTrunk.customDepthMaterial instanceof THREE.MeshDepthMaterial,
+    'swaying shadow depth mat',
+  );
   assert.ok(pineLeaf && !pineLeaf.castShadow, 'MASK world_leaf_block castShadow = false');
   const pineTrunkTime = extractTimeUniform(pineTrunk.material as THREE.MeshStandardMaterial);
+  const pineDepthTime = extractTimeUniform(pineTrunk.customDepthMaterial);
   const pineLeafBlockTime = extractTimeUniform(pineLeaf.material as THREE.MeshStandardMaterial);
   world.updateFlora(1.25);
   secondWorld.updateFlora(3.5);
   assert.equal(firstTime.value, 1.25);
   assert.equal(pineTrunkTime.value, 1.25);
+  assert.equal(pineDepthTime.value, 1.25);
   assert.equal(pineLeafBlockTime.value, 1.25);
   assert.equal(secondTime.value, 3.5);
   secondWorld.dispose();
   assert.equal(secondDisposed, true, 'disposing world disposes cloned flora materials');
   world.updateFlora(0.75);
   assert.equal(firstTime.value, 2.0, 'disposing one world handle does not freeze another');
+  assert.equal(pineDepthTime.value, 2.0, 'customDepthMaterial stays synced with uFloraTime');
 
   const firstChunk = world.getLoadedChunks()[0]!;
   assert.equal(world.unloadChunk(firstChunk.cx, firstChunk.cz), true);

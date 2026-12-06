@@ -118,6 +118,67 @@ const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
   Boolean(m && FLORA_MATS.has(m.name));
 const isNoShadowFloraMat = (m?: THREE.Material | null): boolean =>
   Boolean(m && (m.name === 'world_flora_mask' || m.name === 'world_leaf_block'));
+const FLORA_DEPTH_MATS = new WeakMap<{ value: number }, Map<string, THREE.MeshDepthMaterial>>();
+
+function readFloraSwayConfig(mat: THREE.Material): {
+  readonly windSway: boolean;
+  readonly amp: number;
+  readonly freq: number;
+} {
+  const cfg = (mat.userData as { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number } })?.ashfoxFlora;
+  const scatterOrLeaf = mat.name === 'world_leaf_block' || mat.name === 'world_scatter';
+  return {
+    windSway: Boolean(cfg?.windSway),
+    amp: typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : scatterOrLeaf || mat.name !== 'world_flora_mask' ? 0.1 : 0.14,
+    freq: typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : scatterOrLeaf ? 1.15 : 1.6,
+  };
+}
+
+function getFloraSwayDepthMaterial(
+  timeUniform: { value: number },
+  amp: number,
+  freq: number,
+): THREE.MeshDepthMaterial {
+  let byKey = FLORA_DEPTH_MATS.get(timeUniform);
+  if (!byKey) {
+    byKey = new Map();
+    FLORA_DEPTH_MATS.set(timeUniform, byKey);
+  }
+  const key = `${amp.toFixed(4)}:${freq.toFixed(4)}`;
+  const cached = byKey.get(key);
+  if (cached) return cached;
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  mat.customProgramCacheKey = () => `ashfox_flora_depth_${key}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFloraTime = timeUniform;
+    shader.uniforms.uFloraAmp = { value: amp };
+    shader.uniforms.uFloraFreq = { value: freq };
+    shader.vertexShader = `${WORLD_FLORA_VERT_PARS}\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      WORLD_FLORA_VERT_BODY,
+    );
+  };
+  byKey.set(key, mat);
+  return mat;
+}
+
+function attachSwayDepthIfNeeded(
+  mesh: THREE.Mesh,
+  mats: readonly THREE.Material[],
+  resolveTime: (mat: THREE.Material) => { value: number } | undefined,
+): void {
+  if (!mesh.castShadow) return;
+  for (const m of mats) {
+    if (!isFloraMaterial(m)) continue;
+    const cfg = readFloraSwayConfig(m);
+    if (!cfg.windSway) continue;
+    const tRef = resolveTime(m);
+    if (tRef) {
+      mesh.customDepthMaterial = getFloraSwayDepthMaterial(tRef, cfg.amp, cfg.freq);
+      return;
+    }
+  }
+}
 
 export function isWorldFloraMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
@@ -227,20 +288,7 @@ function installFloraCompileHook(
     (targetUd.__ashfoxFloraSunDir as { value: THREE.Vector3 } | undefined) ??
     ({ value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() } as { value: THREE.Vector3 });
   targetUd.__ashfoxFloraSunDir = sunRef;
-  const cfg = ud?.ashfoxFlora;
-  const windSway = Boolean(cfg?.windSway);
-  const amp =
-    typeof cfg?.swayAmplitude === 'number'
-      ? cfg.swayAmplitude
-      : isLeafBlock || isScatter || !isGroundMat
-        ? 0.1
-        : 0.14;
-  const freq =
-    typeof cfg?.swayFrequency === 'number'
-      ? cfg.swayFrequency
-      : isLeafBlock || isScatter
-        ? 1.15
-        : 1.6;
+  const { windSway, amp, freq } = readFloraSwayConfig(source);
   const prevCompile = source.onBeforeCompile;
   const prevKey = source.customProgramCacheKey;
   const tag = isScatter
@@ -335,6 +383,7 @@ export function bindChunkFloraMeshes(
       return rep;
     });
     if (changed) rawMesh.material = Array.isArray(rawMesh.material) ? next : next[0]!;
+    attachSwayDepthIfNeeded(rawMesh, next, () => timeUniform);
   });
 }
 
@@ -374,6 +423,11 @@ export function attachFloraWindHook(
         sunDirUniform,
       );
     }
+    attachSwayDepthIfNeeded(
+      mesh,
+      mats,
+      (m) => (m.userData as { __ashfoxFloraTime?: { value: number } } | undefined)?.__ashfoxFloraTime,
+    );
   });
 }
 
