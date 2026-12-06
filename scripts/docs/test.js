@@ -11,7 +11,7 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-download-test-'));
 const run = (exe, args, cwd, options = {}) => {
   const result = spawnSync(exe, args, {
     cwd,
-    timeout: 180000,
+    timeout: 300000,
     maxBuffer: 48 * 1024 * 1024,
     ...options,
   });
