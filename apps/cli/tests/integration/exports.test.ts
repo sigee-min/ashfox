@@ -63,7 +63,12 @@ const config = {
       format: 'minecraft_java',
       directory: 'dist/minecraft',
       minecraftVersion: 'configured',
-      metadata: { format: 'legacy', description: 'Many items', packFormat: 46 },
+      metadata: {
+        format: 'range',
+        description: 'Many items',
+        minFormat: [88, 0],
+        maxFormat: [88, 0],
+      },
       itemDefinitions: 'modern',
       archive: false,
       icon: null,

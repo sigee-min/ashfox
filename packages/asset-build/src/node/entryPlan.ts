@@ -5,8 +5,10 @@ import {
   assertSoundWorkspaceBudget,
   canonicalJsonString,
   checkWorkspaceModularity,
+  collectEntryClosure,
   elaborateModelVariants,
   readDirectoryWorkspace,
+  validateWorkspaceLayout,
   type DirectoryFile,
   type DirectoryWorkspace,
   type ElaboratedVariantSource,
@@ -19,8 +21,6 @@ import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCach
 import { checkModularityIncremental } from './modCache';
 import {
   buildSubConfigJson,
-  checkLayout,
-  collectEntryClosure,
   entrySelectorKey,
   joinPackagePath,
   loadSourceMetadata,
@@ -371,11 +371,11 @@ export const planWorkspaceExecution = (
     if (!rawEntries.length) return null;
     const metaByPath = loadSourceMetadata(files, cache);
     if (
-      !checkLayout(
+      validateWorkspaceLayout(
         config,
         metaByPath,
         rawEntries.map((e) => e.path),
-      )
+      ) !== null
     )
       return null;
     const resolved = resolveAllPlannedEntries(

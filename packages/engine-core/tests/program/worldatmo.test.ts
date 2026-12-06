@@ -147,4 +147,30 @@ assert.equal(species('std/pine_tree'), 'conifer');
 assert.equal(species('std/granite_boulder'), 'rock');
 assert.equal(species('std/sign_post'), 'marker');
 
+// Preview vista + edge metadata are emitted into .world.json.
+{
+  const vistaProd = compileTestWorld(
+    parseWorldSource(
+      `ashfox 1
+world vista_probe {
+  preview vista { camera = perspective; azimuth = 215; elevation = 18; zoom = 0.85; width = 640; height = 400; }
+  terrain { size = 128u; chunk_size = 64u; edge = ocean; seed = 3; }
+  region core { landform = continent; at = (0, 0); radius = 50; elevation = 32; climate = temperate; }
+}`,
+      'vista_probe.ashfox',
+    ),
+  );
+  const vistaManifest = JSON.parse(buildWorldGltfBundle(vistaProd).manifestJson) as {
+    edge?: string;
+    vista?: { edge: string; azimuth?: number; elevation?: number; zoom?: number };
+  };
+  assert.equal(vistaManifest.edge, 'ocean');
+  assert.deepEqual(vistaManifest.vista, {
+    edge: 'ocean',
+    azimuth: 215,
+    elevation: 18,
+    zoom: 0.85,
+  });
+}
+
 console.log('world atmosphere authority tests ok');

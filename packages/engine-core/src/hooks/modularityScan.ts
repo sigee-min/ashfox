@@ -335,10 +335,15 @@ const mergeParsedUnit = (unit: HookSourceUnit, f: FileFacts): void => {
   }
 };
 
-export const analyzeModularityFile = (
+export interface SourceModularitySummary {
+  readonly inlineSchema: boolean;
+  readonly blocks: readonly string[];
+}
+
+const scanModularityTokens = (
   input: { readonly path: string; readonly source: string; readonly parsedUnit?: HookSourceUnit },
   known: ReadonlySet<string>,
-): FileFacts => {
+): { readonly tokens: readonly ProgramToken[]; readonly facts: FileFacts } => {
   const file = normalizeWorkspacePath(input.path);
   const tokens = lexProgramSource(input.source).tokens.filter((tok) => tok.kind !== 'eof');
   const hdr = unitHeader(tokens);
@@ -356,7 +361,29 @@ export const analyzeModularityFile = (
     importOffsets: new Set(),
   };
   scanRange(tokens, hdr.bodyStart, hdr.bodyEnd, f);
-  collectRefs(tokens, f);
-  if (input.parsedUnit) mergeParsedUnit(input.parsedUnit, f);
-  return f;
+  return { tokens, facts: f };
+};
+
+/** Summarizes inline schemas and canonical block hashes for one source file using the program lexer. */
+export const summarizeSourceModularity = (
+  source: string,
+  minBoilerplateTokens = 10,
+): SourceModularitySummary => {
+  const { facts } = scanModularityTokens({ path: '', source }, new Set());
+  return Object.freeze({
+    inlineSchema: facts.schemas.some((s) => s.inline),
+    blocks: Object.freeze(
+      facts.blocks.filter((b) => b.count >= minBoilerplateTokens).map((b) => b.hash),
+    ),
+  });
+};
+
+export const analyzeModularityFile = (
+  input: { readonly path: string; readonly source: string; readonly parsedUnit?: HookSourceUnit },
+  known: ReadonlySet<string>,
+): FileFacts => {
+  const { tokens, facts } = scanModularityTokens(input, known);
+  collectRefs(tokens, facts);
+  if (input.parsedUnit) mergeParsedUnit(input.parsedUnit, facts);
+  return facts;
 };

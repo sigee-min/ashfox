@@ -16,9 +16,7 @@
 | --- | --- |
 | `minecraftVersion` | 카탈로그 정보용 라벨. 숨은 분기를 제어하지 않음 |
 | `metadata.format: range` | 명시적 `[major, minor]`에서 `min_format`, `max_format` 생성 |
-| `metadata.format: legacy` | 범위 대신 `packFormat`(65 미만)을 받아 `pack_format` 생성 |
 | `itemDefinitions: modern` | `items/<id>.json`, `models/item/<id>.json` 모두 생성 |
-| `itemDefinitions: legacy` | 새로운 `items/` 진입점 없이 아이템 모델 생성 |
 | `archive` | 루트에 `pack.mcmeta`가 있는 ZIP도 생성 |
 | `icon` | `pack.png`로 사용할 PNG export 이름 |
 | `models` | 기존 리소스 경로로 합칠 `java_block`·`geckolib5` export 이름. 선언한 포맷은 각 `java_block` 모델의 팩 포맷(88)을 포함해야 함. `geckolib5` 파일은 자체 `format_version`을 가지므로 팩 포맷 요구가 없음 |
@@ -50,7 +48,7 @@ volume은 0 초과 1 이하, pitch는 0 초과 2 이하이며 weight는 양의 �
 
 폴더는 항상, ZIP은 선택적으로 생성합니다. ZIP 항목은 순서·시각이 안정적이며 저장 모드를 사용합니다. 래퍼 폴더·영수증·WAV 원본 없이 리소스 팩 파일만 포함합니다. `kind: pack` 카탈로그는 `resourceRoot`, 선택 압축파일명, 프로젝트 버전을 기록합니다. 원래 PNG·WAV·모델 export는 일반 카탈로그 항목으로 유지됩니다.
 
-팩 메타데이터는 `packs[].metadata`에서 한 번 생성합니다. 병합하는 모델 export는 `assets/` 파일만 팩에 들어가고 `pack.mcmeta`, lineage, hooks 파일은 개별 export에 남습니다. `itemDefinitions: legacy`이면 `items/` 진입점을 뺍니다. 다른 경로 중복은 바이트가 같아도 `pack.collision`으로 실패합니다.
+팩 메타데이터는 `packs[].metadata`에서 한 번 생성합니다. 병합하는 모델 export는 `assets/` 파일만 팩에 들어가고 `pack.mcmeta`, lineage, hooks 파일은 개별 export에 남습니다. 다른 경로 중복은 바이트가 같아도 `pack.collision`으로 실패합니다.
 
 `java_block` export는 고정 규칙 하나로 모델 좌표를 블록 좌표로 옮깁니다. x·z는 +8, y는 그대로라 바닥에 만든 반 블록은 바닥에, 벽 소품은 벽에 붙어 있습니다. -16..32를 벗어나면 `format.coordinate_overflow`로 실패합니다. 텍스처는 `block/ashfox/<id>`에 두므로 `minecraft:stone`을 바꿔도 다른 바닐라 모델이 쓰는 `block/stone` 텍스처를 덮지 않습니다. 블록 export마다 블록 아이템(`items/<id>.json`, `models/item/<id>.json`)도 씁니다. `render_mode = emissive` 표면은 요소의 `light_emission: 15`가 되고, Bedrock·GeckoLib은 형상에 발광 슬롯이 없어 `format.render_mode_dropped`를 보고합니다. namespace마다 팩 안의 `sounds.json` 하나로 합칩니다. 선택 사운드는 인코딩 후 독립 디코딩하여 길이·클리핑을 확인하고 실제 출력 경로로 참조합니다.
 

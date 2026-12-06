@@ -12,25 +12,7 @@ const { inspectGlbMeta } = require('./inspect');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
 
-const readWorldVistaConfig = (sourceFilePath) => {
-  if (!sourceFilePath || !fs.existsSync(sourceFilePath)) return null;
-  const source = fs.readFileSync(sourceFilePath, 'utf8');
-  const edgeMatch = /\bedge\s*=\s*(ocean|landlocked)\b/u.exec(source);
-  const vistaMatch = /\bpreview\s+vista\s*\{([^}]*)\}/u.exec(source);
-  const vistaBody = vistaMatch ? vistaMatch[1] : '';
-  const readNum = (key) => {
-    const m = new RegExp(`\\b${key}\\s*=\\s*(-?\\d+(?:\\.\\d+)?)`, 'u').exec(vistaBody);
-    return m ? Number(m[1]) : undefined;
-  };
-  return {
-    edge: edgeMatch ? edgeMatch[1] : 'ocean',
-    ...(readNum('azimuth') !== undefined ? { azimuth: readNum('azimuth') } : {}),
-    ...(readNum('elevation') !== undefined ? { elevation: readNum('elevation') } : {}),
-    ...(readNum('zoom') !== undefined ? { zoom: readNum('zoom') } : {}),
-  };
-};
-
-const collectWorldPackage = (dir, expId, outputRelDir, sourceFilePath) => {
+const collectWorldPackage = (dir, expId, outputRelDir) => {
   const manifestRel = `${expId}.world.json`;
   const manifestBytes = fs.readFileSync(path.join(dir, manifestRel));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -74,7 +56,10 @@ const collectWorldPackage = (dir, expId, outputRelDir, sourceFilePath) => {
       (manifest.settlements || []).flatMap((s) => (s.placements || []).map((p) => p.structure)),
     ),
   ].sort();
-  const vista = readWorldVistaConfig(sourceFilePath);
+  const vista =
+    manifest.vista || manifest.edge
+      ? { edge: manifest.edge || 'ocean', ...(manifest.vista || {}) }
+      : null;
   return {
     bytes: manifestBytes,
     extraFiles,
@@ -137,15 +122,7 @@ const compileAllAssets = async (root, temp) => {
         extraFiles,
       });
     } else if (entry.domain === 'world') {
-      compiled.set(
-        entry.id,
-        collectWorldPackage(
-          dir,
-          expId,
-          path.posix.dirname(entry.outputFile),
-          entry.sourcePath ? path.join(root, entry.sourcePath) : null,
-        ),
-      );
+      compiled.set(entry.id, collectWorldPackage(dir, expId, path.posix.dirname(entry.outputFile)));
     } else if (entry.domain === 'sprite' || entry.domain === 'tile') {
       const spriteJsonPath = path.join(dir, `${expId}.sprite.json`);
       const spriteJson = fs.existsSync(spriteJsonPath)

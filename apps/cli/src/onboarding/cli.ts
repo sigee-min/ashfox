@@ -131,8 +131,8 @@ const SPRITE_CAPABILITIES = {
 
 const PACK_CAPABILITIES = {
   formats: ['minecraft_java', 'game_assets'],
-  itemDefinitions: ['legacy', 'modern'],
-  metadata: ['legacy', 'range'],
+  itemDefinitions: ['modern'],
+  metadata: ['range'],
   audio: 'vorbis',
   encoder: 'Built-in WebAssembly Ogg Vorbis (libvorbis)',
   archive: 'zip',
@@ -140,7 +140,6 @@ const PACK_CAPABILITIES = {
 
 const doctorPayload = (capture: boolean, chrome: string | null) => ({
   version: cliVersion,
-  cliVersion,
   node: process.version,
   platform: process.platform,
   arch: process.arch,

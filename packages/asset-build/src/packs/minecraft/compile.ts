@@ -164,10 +164,8 @@ const assertPackCoversModel = (
   if (required === null) return;
   const metadata = pack.metadata;
   const covered =
-    metadata.format === 'legacy'
-      ? metadata.packFormat === required[0]
-      : compareVersion(metadata.minFormat, required) <= 0 &&
-        compareVersion(required, metadata.maxFormat) <= 0;
+    compareVersion(metadata.minFormat, required) <= 0 &&
+    compareVersion(required, metadata.maxFormat) <= 0;
   if (!covered)
     throw new BuildFailure(
       'pack.format',
@@ -178,15 +176,8 @@ const assertPackCoversModel = (
 /**
  * A model export is a standalone resource pack plus delivery metadata. The pack
  * owns pack.mcmeta, and lineage/hooks files are not game resources, so only
- * `assets/` files merge; legacy item definitions drop the 1.21.4+ `items/` folder.
+ * `assets/` files merge.
  */
-const isPackModelResource = (
-  relative: string,
-  itemDefinitions: JavaResourcePack['itemDefinitions'],
-): boolean =>
-  relative.startsWith('assets/') &&
-  !(itemDefinitions === 'legacy' && /^assets\/[^/]+\/items\//.test(relative));
-
 const appendPackAssets = (
   pack: JavaResourcePack,
   writer: PackWriter,
@@ -194,22 +185,18 @@ const appendPackAssets = (
 ): void => {
   const metadata = pack.metadata;
   writer.addJson('pack.mcmeta', {
-    pack:
-      metadata.format === 'legacy'
-        ? { pack_format: metadata.packFormat, description: metadata.description }
-        : {
-            min_format: metadata.minFormat,
-            max_format: metadata.maxFormat,
-            description: metadata.description,
-          },
+    pack: {
+      min_format: metadata.minFormat,
+      max_format: metadata.maxFormat,
+      description: metadata.description,
+    },
   });
   if (pack.icon !== null) writer.add('pack.png', writer.png(pack.icon));
   for (const source of [...pack.models].sort(compareText)) {
     assertPackCoversModel(pack, source, exports);
     for (const file of writer.asset(source).files) {
       const relative = file.path.slice(`assets/${source}/`.length);
-      if (isPackModelResource(relative, pack.itemDefinitions))
-        writer.add(relative, writer.bytes(file.path));
+      if (relative.startsWith('assets/')) writer.add(relative, writer.bytes(file.path));
     }
   }
   for (const item of [...pack.items].sort((a, b) => compareText(a.id, b.id))) {
@@ -219,10 +206,9 @@ const appendPackAssets = (
       parent: `minecraft:item/${item.parent}`,
       textures: { layer0: `${namespace}:item/${itemPath}` },
     });
-    if (pack.itemDefinitions === 'modern')
-      writer.addJson(`assets/${namespace}/items/${itemPath}.json`, {
-        model: { type: 'minecraft:model', model: `${namespace}:item/${itemPath}` },
-      });
+    writer.addJson(`assets/${namespace}/items/${itemPath}.json`, {
+      model: { type: 'minecraft:model', model: `${namespace}:item/${itemPath}` },
+    });
   }
 };
 

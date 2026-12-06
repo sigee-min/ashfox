@@ -2,16 +2,14 @@ import { parseSoundUnit } from '@ashfox/audio-core';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { type NativeSourceMetadata } from '../../project/directory/source';
 import {
-  entryBucketViolation,
   moduleOnlyViolation,
-  sharedModuleViolation,
   sourceRootViolation,
+  validateWorkspaceLayout,
   type CanonicalLayoutViolation,
 } from '../../project/directory/canonicalLayout';
 import { parseAssetSource } from '../../project/program/asset/parse';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseSpriteSource } from '../../project/sprite/source';
-import { resolveImportPath } from '../../project/stdlib/resolve';
 import { parseStructureSource } from '../../project/structure';
 import { parseVfxSource } from '../../project/vfx/source';
 import { parseWorldSource } from '../../project/world';
@@ -153,51 +151,6 @@ const inspectCachedSource = (
   return meta;
 };
 
-const recordImportDep = (
-  entryPath: string,
-  target: string | null,
-  seen: Set<string>,
-  queue: string[],
-  inspected: InspectedMap,
-  importersByModule: Map<string, Set<string>>,
-): void => {
-  if (!target || seen.has(target)) return;
-  seen.add(target);
-  const targetMeta = inspected.get(target);
-  if (!targetMeta) return;
-  if (targetMeta.kind === 'module') {
-    const owners = importersByModule.get(target) ?? new Set<string>();
-    owners.add(entryPath);
-    importersByModule.set(target, owners);
-  }
-  queue.push(target);
-};
-
-const collectEntryModuleDeps = (
-  entryPath: string,
-  inspected: InspectedMap,
-  importersByModule: Map<string, Set<string>>,
-): void => {
-  const queue = [entryPath];
-  const seen = new Set<string>();
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    const meta = inspected.get(cur);
-    if (!meta) continue;
-    if (meta.kind === 'world') continue;
-    for (const spec of meta.imports) {
-      recordImportDep(
-        entryPath,
-        resolveImportPath(cur, spec),
-        seen,
-        queue,
-        inspected,
-        importersByModule,
-      );
-    }
-  }
-};
-
 const throwLayoutViolation = (violation: CanonicalLayoutViolation | null): void => {
   if (violation) throw new Error(`${violation.path}: ${violation.code}: ${violation.message}`);
 };
@@ -225,14 +178,5 @@ export const validateCanonicalLayout = (
 ): void => {
   if (config.name === 'standalone') return;
   const inspected = inspectWorkspaceFiles(filesByPath, cache);
-  const importersByModule = new Map<string, Set<string>>();
-  for (const entryPath of new Set(entryPaths)) {
-    const meta = inspected.get(entryPath);
-    if (!meta || meta.kind === 'module') continue;
-    throwLayoutViolation(entryBucketViolation(entryPath, meta.kind));
-    collectEntryModuleDeps(entryPath, inspected, importersByModule);
-  }
-  for (const [modPath, owners] of importersByModule) {
-    throwLayoutViolation(sharedModuleViolation(modPath, owners.size));
-  }
+  throwLayoutViolation(validateWorkspaceLayout(config, inspected, entryPaths));
 };

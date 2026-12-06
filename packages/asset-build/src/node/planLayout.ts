@@ -1,58 +1,23 @@
 import {
   buildStdPackageEntry,
-  entryBucketViolation,
   inspectNativeSource,
   isDirectorySource,
   isStdLibraryLogicalPath,
-  isVirtualLibrarySpecifier,
-  moduleOnlyViolation,
-  resolveImportPath,
-  sharedModuleViolation,
-  sourceRootViolation,
-  virtualLibraryLogicalPath,
+  joinPackagePath,
+  type DeclaredAssetKind,
   type DirectoryFile,
   type DirectoryWorkspace,
+  type NativeSourceMetadata,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import { digest } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
-export type AssetEntryKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
-export type NativeSourceMetadata = ReturnType<typeof inspectNativeSource>;
-
-export const joinPackagePath = (root: string, rel: string): string =>
-  [root, rel].filter(Boolean).join('/');
+export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
 
 export const entrySelectorKey = (entry: WorkspaceEntrySelector): string =>
   JSON.stringify([entry.packageName, entry.entryName]);
-
-const resolvePackageImport = (
-  packages: DirectoryWorkspace['packages'],
-  specifier: string,
-): string | null => {
-  for (const pkg of packages) {
-    if (specifier !== pkg.name && !specifier.startsWith(`${pkg.name}/`)) continue;
-    const subpath = specifier === pkg.name ? '.' : `./${specifier.slice(pkg.name.length + 1)}`;
-    const mod = pkg.manifest.modules.find((m) => m.subpath === subpath);
-    if (!mod) return null;
-    return joinPackagePath(pkg.root, mod.path);
-  }
-  return null;
-};
-
-const resolveImportTarget = (
-  packages: DirectoryWorkspace['packages'],
-  ownerPath: string,
-  specifier: string,
-  allowPackage: boolean,
-): string | null => {
-  if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
-  if (specifier.startsWith('./') || specifier.startsWith('../')) {
-    return resolveImportPath(ownerPath, specifier);
-  }
-  return allowPackage ? resolvePackageImport(packages, specifier) : null;
-};
 
 /**
  * Per-file source metadata, indexed by content key. The index is rebuilt from the current
@@ -108,116 +73,6 @@ export const validateDeclaredSnapshotFiles = (
   const byPath = new Map(files.map((f) => [f.path, f]));
   for (const p of declared) if (!byPath.has(p)) return null;
   return byPath;
-};
-
-const recordModuleImport = (
-  entryPath: string,
-  target: string | null,
-  seen: Set<string>,
-  queue: string[],
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  importers: Map<string, Set<string>>,
-): void => {
-  if (!target || seen.has(target)) return;
-  seen.add(target);
-  const targetMeta = metaByPath.get(target);
-  if (!targetMeta) return;
-  if (targetMeta.kind === 'module') {
-    const owners = importers.get(target) ?? new Set<string>();
-    owners.add(entryPath);
-    importers.set(target, owners);
-  }
-  queue.push(target);
-};
-
-const collectEntryModuleImporters = (
-  entryPath: string,
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  importers: Map<string, Set<string>>,
-): void => {
-  const seen = new Set<string>();
-  const queue = [entryPath];
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    const curMeta = metaByPath.get(cur);
-    if (!curMeta) continue;
-    if (curMeta.kind === 'world') continue;
-    for (const spec of curMeta.imports) {
-      recordModuleImport(
-        entryPath,
-        resolveImportPath(cur, spec),
-        seen,
-        queue,
-        metaByPath,
-        importers,
-      );
-    }
-  }
-};
-
-/** Mirrors the compiler's canonical layout rules (one owner in engine-core) as a planning predicate. */
-const hasInvalidLayoutFile = (metaByPath: ReadonlyMap<string, NativeSourceMetadata>): boolean =>
-  [...metaByPath].some(
-    ([filePath, meta]) =>
-      sourceRootViolation(filePath) !== null || moduleOnlyViolation(filePath, meta.kind) !== null,
-  );
-
-export const checkLayout = (
-  config: DirectoryWorkspace,
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  entryPaths: readonly string[],
-): boolean => {
-  if (config.name === 'standalone') return true;
-  if (hasInvalidLayoutFile(metaByPath)) return false;
-  const importers = new Map<string, Set<string>>();
-  for (const entryPath of new Set(entryPaths)) {
-    const meta = metaByPath.get(entryPath);
-    if (!meta || meta.kind === 'module') continue;
-    if (entryBucketViolation(entryPath, meta.kind)) return false;
-    collectEntryModuleImporters(entryPath, metaByPath, importers);
-  }
-  return [...importers.entries()].every(
-    ([modPath, owners]) => sharedModuleViolation(modPath, owners.size) === null,
-  );
-};
-
-const enqueueClosureImports = (
-  cur: string,
-  imports: readonly string[],
-  allowPkg: boolean,
-  packages: DirectoryWorkspace['packages'],
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  seen: ReadonlySet<string>,
-  queue: string[],
-): boolean => {
-  for (const spec of imports) {
-    const target = resolveImportTarget(packages, cur, spec, allowPkg);
-    if (!target || !metaByPath.has(target)) return false;
-    if (!seen.has(target)) queue.push(target);
-  }
-  return true;
-};
-
-export const collectEntryClosure = (
-  entryPath: string,
-  kind: AssetEntryKind,
-  packages: DirectoryWorkspace['packages'],
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-): readonly string[] | null => {
-  const seen = new Set<string>();
-  const queue = [entryPath];
-  const allowPkg = kind === 'model';
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    if (seen.has(cur)) continue;
-    seen.add(cur);
-    const meta = metaByPath.get(cur);
-    if (!meta) return null;
-    if (kind === 'world' && cur !== entryPath) continue;
-    if (!enqueueClosureImports(cur, meta.imports, allowPkg, packages, metaByPath, seen, queue))
-      return null;
-  }
-  return [...seen].sort(compareText);
 };
 
 const packageRelativePath = (pkgRoot: string, fullPath: string): string =>

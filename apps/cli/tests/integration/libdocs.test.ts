@@ -14,6 +14,7 @@ const runCli = (args: string[], cwd = root) =>
     cwd,
     encoding: 'utf8',
     timeout: 60000,
+    maxBuffer: 16 * 1024 * 1024,
   });
 
 const CANONICAL_TOPICS = [
@@ -254,6 +255,112 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
     },
   );
   assert.equal(stdinCheck.status, 0, stdinCheck.stdout + stdinCheck.stderr);
+
+  // Batch CQRS catalog query: returns all std modules and resolves workspace usedBy in 1 call.
+  const catalogStandalone = runCli(['library', 'std', 'catalog', '--json'], temp);
+  assert.equal(catalogStandalone.status, 0, catalogStandalone.stderr);
+  const catStandaloneParsed = JSON.parse(catalogStandalone.stdout) as {
+    ok: boolean;
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly unknown[];
+        source: string;
+      }[];
+    };
+  };
+  assert.equal(catStandaloneParsed.ok, true);
+  assert.equal(catStandaloneParsed.result.modules.length, stdNs!.moduleCount);
+  assert.ok(catStandaloneParsed.result.modules.every((m) => m.usedBy.length === 0 && m.source));
+
+  const catalogShowcase = runCli(
+    ['library', 'std', 'catalog', '--workspace', 'showcase/.ashfoxworkspace', '--json'],
+    root,
+  );
+  assert.equal(catalogShowcase.status, 0, catalogShowcase.stderr);
+  const catShowcaseParsed = JSON.parse(catalogShowcase.stdout) as {
+    ok: boolean;
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly { entryName: string; sourcePath: string }[];
+      }[];
+    };
+  };
+  assert.equal(catShowcaseParsed.ok, true);
+  const bipedEntry = catShowcaseParsed.result.modules.find(
+    (m) => m.specifier === 'std/model/rig/biped',
+  );
+  assert.ok(bipedEntry, 'catalog must include std/model/rig/biped');
+  assert.ok(
+    bipedEntry.usedBy.some((u) => u.sourcePath === 'showcase/assets/models/goblin_raider.ashfox'),
+    'usedBy must resolve transitive/direct showcase importers',
+  );
+
+  assert.equal(
+    runCli(['library', 'std', 'list', '--workspace', 'showcase/.ashfoxworkspace'], root).status,
+    2,
+  );
+  assert.equal(
+    runCli(['library', 'std', 'catalog', '--workspace', 'missing.ashfoxworkspace'], temp).status,
+    2,
+  );
+
+  // Local workspace overrides under library/std/ take precedence over bundled std modules.
+  const overrideDir = path.join(temp, 'std-override');
+  fs.mkdirSync(path.join(overrideDir, 'assets/models'), { recursive: true });
+  fs.mkdirSync(path.join(overrideDir, 'library/std/model/anatomy'), { recursive: true });
+  const overrideWsPath = path.join(overrideDir, '.ashfoxworkspace');
+  fs.writeFileSync(
+    overrideWsPath,
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 2,
+      name: 'std-override',
+      packages: [
+        {
+          name: 'models',
+          root: 'assets/models',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries: [{ name: 'probe', path: 'probe.ashfox' }],
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      exports: [],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(overrideDir, 'assets/models/probe.ashfox'),
+    'ashfox 1\nmodel probe {\n  import "std/model/anatomy/human_body" as body;\n}\n',
+  );
+  fs.writeFileSync(
+    path.join(overrideDir, 'library/std/model/anatomy/human_body.ashfox'),
+    'ashfox 1\nmodule human_body {\n  import "std/model/rig/quadruped" as q;\n}\n',
+  );
+  const overrideCat = runCli(
+    ['library', 'std', 'catalog', '--workspace', overrideWsPath, '--json'],
+    temp,
+  );
+  assert.equal(overrideCat.status, 0, overrideCat.stderr);
+  const overrideModules = (
+    JSON.parse(overrideCat.stdout) as {
+      result: {
+        modules: readonly { specifier: string; usedBy: readonly { entryName: string }[] }[];
+      };
+    }
+  ).result.modules;
+  const usedByNames = (spec: string) =>
+    overrideModules.find((m) => m.specifier === spec)?.usedBy.map((u) => u.entryName) ?? [];
+  assert.deepEqual(usedByNames('std/model/anatomy/human_body'), ['probe']);
+  assert.deepEqual(usedByNames('std/model/rig/quadruped'), ['probe']);
+  assert.deepEqual(usedByNames('std/model/rig/biped'), []);
 };
 
 const main = (): void => {
