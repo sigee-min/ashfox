@@ -308,6 +308,8 @@ const verifySdkShaderParity = (): void => {
   assert.match(threeTs, /floor\(uv1\.x\)/);
   assert.match(threeTs, /ashfoxBackDot/);
   assert.match(threeTs, /uSunDir/);
+  assert.match(threeTs, /syncWorldFloraSunDir/);
+  assert.match(threeTs, /__ashfoxFloraSunDir/);
   assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
   assert.match(unitySh, /floor\(v\.uv1\.x\)/);
   assert.match(unitySh, /0\.34 \* yArm/);
@@ -331,6 +333,9 @@ const verifySdkShaderParity = (): void => {
   assert.match(godotGd, /floor\(UV2\.x\)/);
   assert.match(godotGd, /0\.34 \* y_arm/);
   assert.match(godotGd, /sun_dir/);
+  assert.match(godotGd, /_flora_sun_dir/);
+  assert.match(godotGd, /_apply_foliage_norm_shader\([^)]*_flora_sun_dir\)/);
+  assert.match(godotGd, /_push_flora_param\("sun_dir", _flora_sun_dir\)/);
   assert.match(godotGd, /BACKLIGHT/);
   assert.match(godotGd, /back_dot/);
 };

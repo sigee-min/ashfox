@@ -16,8 +16,6 @@ import {
 } from './worldAtmoMath';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
-const DEFAULT_FLORA_SUN_DIR = { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() };
-
 const LOD_TIER_RE = /(?:^|_)LOD([0-2])$/i;
 const EXCLUDED_WORLD_BOUNDS_RE = /^(?:world_horizon|ashfoxWorldSky|ashfoxWorldAtmosphere)/;
 const WORLD_MICRO_PROP_RADIUS_M = SDK_DEFAULT_WATER_TUNING.reflMicroPropRadiusM;
@@ -115,18 +113,16 @@ export function advanceWaterMaterials(
   }
 }
 
+const FLORA_MATS = new Set(['world_flora_mask', 'world_foliage_mask', 'world_leaf_block']);
+const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
+  Boolean(m && FLORA_MATS.has(m.name));
+
 export function isWorldFloraMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
   if (mesh.name.endsWith('_flora')) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some(
-    (m) =>
-      m &&
-      (m.name === 'world_flora_mask' ||
-        m.name === 'world_foliage_mask' ||
-        m.name === 'world_leaf_block'),
-  );
+  return mats.some(isFloraMaterial);
 }
 
 interface FloraSssSpec {
@@ -215,12 +211,18 @@ function installFloraCompileHook(
   isGroundMat: boolean,
   isLeafBlock: boolean,
   timeUniform: { value: number },
-  sunDirUniform: { value: THREE.Vector3 },
+  sunDirUniform?: { value: THREE.Vector3 },
 ): { readonly windSway: boolean; readonly timeUniform: { value: number } } {
   const ud = source.userData as {
     ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
     ashfoxSss?: FloraSssSpec;
   };
+  const targetUd = target.userData as Record<string, unknown>;
+  const sunRef =
+    sunDirUniform ??
+    (targetUd.__ashfoxFloraSunDir as { value: THREE.Vector3 } | undefined) ??
+    ({ value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() } as { value: THREE.Vector3 });
+  targetUd.__ashfoxFloraSunDir = sunRef;
   const cfg = ud?.ashfoxFlora;
   const windSway = Boolean(cfg?.windSway);
   const amp =
@@ -245,7 +247,7 @@ function installFloraCompileHook(
       timeUniform,
       amp,
       freq,
-      sunDirUniform,
+      sunRef,
       ud?.ashfoxSss,
     );
   };
@@ -257,16 +259,9 @@ function prepareFloraMaterialClone(
   mat: THREE.Material,
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
-  sunDirUniform: { value: THREE.Vector3 },
+  sunDirUniform?: { value: THREE.Vector3 },
 ): THREE.Material {
-  if (
-    !mat ||
-    (mat.name !== 'world_flora_mask' &&
-      mat.name !== 'world_foliage_mask' &&
-      mat.name !== 'world_leaf_block')
-  ) {
-    return mat;
-  }
+  if (!isFloraMaterial(mat)) return mat;
   const existing = clones.get(mat);
   if (existing) return existing;
   const cloned = mat.clone();
@@ -282,11 +277,25 @@ function prepareFloraMaterialClone(
   return cloned;
 }
 
+export function syncWorldFloraSunDir(root: THREE.Object3D, sunDir: THREE.Vector3): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!isFloraMaterial(m)) continue;
+      const ud = m.userData as Record<string, unknown>;
+      const u = (ud.__ashfoxFloraSunDir ??= { value: sunDir.clone() }) as { value: THREE.Vector3 };
+      u.value.copy(sunDir);
+    }
+  });
+}
+
 export function bindChunkFloraMeshes(
   root: THREE.Object3D,
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
-  sunDirUniform: { value: THREE.Vector3 } = DEFAULT_FLORA_SUN_DIR,
+  sunDirUniform?: { value: THREE.Vector3 },
 ): void {
   root.traverse((obj) => {
     const rawMesh = obj as THREE.Mesh;
@@ -311,21 +320,14 @@ export function bindChunkFloraMeshes(
 export function attachFloraWindHook(
   root: THREE.Object3D,
   floraUniforms: Set<{ value: number }>,
-  sunDirUniform: { value: THREE.Vector3 } = DEFAULT_FLORA_SUN_DIR,
+  sunDirUniform?: { value: THREE.Vector3 },
 ): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
-      if (
-        !mat ||
-        (mat.name !== 'world_flora_mask' &&
-          mat.name !== 'world_foliage_mask' &&
-          mat.name !== 'world_leaf_block')
-      ) {
-        continue;
-      }
+      if (!isFloraMaterial(mat)) continue;
       const ud = mat.userData as Record<string, unknown>;
       const timeUniform = (ud.__ashfoxFloraTime ??= { value: 0 }) as { value: number };
       const windSway = Boolean(

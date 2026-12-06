@@ -20,6 +20,7 @@ import type {
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
 } from './worldTypes';
+import { syncWorldFloraSunDir } from './worldFlora';
 import { bindWorldRootPom } from './worldWaterPom';
 
 const AERIAL_SECTIONS = parseGlslSections(worldAerialRaw);
@@ -185,6 +186,7 @@ export function createAshfoxWorldAtmosphere(
       waterTuning: options?.waterTuning,
       isSoftwareRenderer: options?.isSoftwareRenderer,
     });
+    syncWorldFloraSunDir(root, sunDir);
     const bound = new Set<THREE.Material>();
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
@@ -301,6 +303,7 @@ export function createAshfoxWorldAtmosphere(
       fog = new THREE.FogExp2((u.uHaze!.value as THREE.Color).clone(), density);
     }
     if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
+    if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
   };
 
   const applyEnabled = (): void => {
