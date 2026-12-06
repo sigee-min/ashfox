@@ -87,7 +87,15 @@ const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | u
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
     ),
   );
-  return { meshIdx: st.meshes.push({ name: `${product.id}_lod1`, primitives: prims }) - 1, bounds };
+  return {
+    meshIdx:
+      st.meshes.push({
+        name: `${product.id}_lod1`,
+        primitives: prims,
+        extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+      }) - 1,
+    bounds,
+  };
 };
 
 const collectStructLod1Kids = (
@@ -105,20 +113,72 @@ const collectStructLod1Kids = (
         name: `${product.id}_lod1_voxels`,
         mesh: l1Voxel.meshIdx,
         ...lodTransformProps(st, l1Voxel.bounds),
+        extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
       }) - 1,
     );
   }
   return l1Kids;
 };
 
-/** Attach LOD1 and LOD2 nodes to a compiled structure glTF using MSFT_lod. */
+const assembleStructureHierarchy = (
+  compiled: CompiledGltf,
+  st: LodEmitState,
+  product: StructureProduct,
+  l1Kids: number[],
+  l2Voxel: QMesh | undefined,
+  meta: ReturnType<typeof buildLodDocumentMetadata>,
+): CompiledGltfWithLod => {
+  const sceneRoots = compiled.document.scenes[0]?.nodes ?? [0];
+  const reuseRoot =
+    sceneRoots.length === 1 &&
+    sceneRoots[0] === 0 &&
+    st.nodes[0] !== undefined &&
+    st.nodes[0]!.mesh === undefined;
+  const l0Children = reuseRoot ? [...(st.nodes[0]!.children ?? [])] : [...sceneRoots];
+  const l0Idx =
+    st.nodes.push({
+      name: `${product.id}_LOD0`,
+      ...(l0Children.length ? { children: l0Children } : {}),
+      extras: { ashfoxTier: 0, ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+    }) - 1;
+  const l1Idx =
+    st.nodes.push({
+      name: `${product.id}_LOD1`,
+      ...(l1Kids.length ? { children: l1Kids } : {}),
+      extras: { ashfoxTier: 1, ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+    }) - 1;
+  const l2Idx =
+    st.nodes.push({
+      name: `${product.id}_LOD2`,
+      ...(l2Voxel ? { mesh: l2Voxel.meshIdx, ...lodTransformProps(st, l2Voxel.bounds) } : {}),
+      extras: { ashfoxTier: 2, ashfoxRole: 'structure_shell', ashfoxCastShadow: false },
+    }) - 1;
+  if (reuseRoot) {
+    st.nodes[0] = {
+      ...st.nodes[0]!,
+      children: [l0Idx, l1Idx, l2Idx],
+      extras: { ...(st.nodes[0]!.extras ?? {}), ashfoxLod: meta },
+    };
+    return finalizeLodGltf(compiled, st, [0]);
+  }
+  const wrapIdx =
+    st.nodes.push({
+      name: product.id,
+      children: [l0Idx, l1Idx, l2Idx],
+      extras: { ashfoxLod: meta },
+    }) - 1;
+  return finalizeLodGltf(compiled, st, [wrapIdx]);
+};
+
+/** Attach `[LOD0, LOD1, LOD2]` directly as children of root `nodes[0]` with `ashfoxLod` extras. */
 export const attachStructureLods = (
   compiled: CompiledGltf,
   product: StructureProduct,
   options: AttachLodOptions = {},
 ): CompiledGltfWithLod => {
   const lods = product.lodLevels;
-  if (!lods || compiled.document.extensionsUsed?.includes('MSFT_lod'))
+  const rootHasLod = compiled.document.nodes[0]?.extras?.ashfoxLod !== undefined;
+  if (!lods || rootHasLod)
     return {
       ...compiled,
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
@@ -137,35 +197,16 @@ export const attachStructureLods = (
         b2.colors,
       )
     : undefined;
+  if (l2Voxel) {
+    st.meshes[l2Voxel.meshIdx]!.extras = { ashfoxRole: 'structure_shell', ashfoxCastShadow: false };
+  }
   const [w, h, d] = product.grid.size;
   const meta = buildLodDocumentMetadata(
     options.distances ?? DEFAULT_STRUCTURE_LOD_DISTANCES,
     [0, h * 0.5, 0, Math.hypot(w, h, d) * 0.5],
     options.hysteresis,
   );
-  const l1Idx =
-    st.nodes.push({ name: `${product.id}_LOD1`, ...(l1Kids.length ? { children: l1Kids } : {}) }) -
-    1;
-  const l2Idx =
-    st.nodes.push({
-      name: `${product.id}_LOD2`,
-      ...(l2Voxel ? { mesh: l2Voxel.meshIdx, ...lodTransformProps(st, l2Voxel.bounds) } : {}),
-    }) - 1;
-  const l0C = compiled.document.scenes[0]?.nodes ?? [0];
-  const l0Idx =
-    st.nodes.push({
-      name: `${product.id}_LOD0`,
-      ...(l0C.length ? { children: [...l0C] } : {}),
-      extensions: { MSFT_lod: { ids: [l1Idx, l2Idx] } },
-      extras: { MSFT_screencoverage: [0.5, 0.2, 0.05] },
-    }) - 1;
-  const wrapIdx =
-    st.nodes.push({
-      name: product.id,
-      children: [l0Idx],
-      extras: { ashfox: { lod: meta } },
-    }) - 1;
-  return finalizeLodGltf(compiled, st, [wrapIdx]);
+  return assembleStructureHierarchy(compiled, st, product, l1Kids, l2Voxel, meta);
 };
 
 const populateLod1MapsByName = (
@@ -244,17 +285,13 @@ const pushLod1ModelNode = (st: LodEmitState, id: string, meshes: GltfLodNode[]):
   return st.nodes.push({ name: `${id}_LOD1`, children }) - 1;
 };
 
-/**
- * Attach LOD1 and LOD2 nodes to a compiled model glTF using MSFT_lod. Lower tiers are reachable
- * only through `LOD0.extensions.MSFT_lod.ids`, never from the scene, so loaders without the
- * extension render LOD0 alone instead of stacking every tier.
- */
+/** Attach LOD0, LOD1, and LOD2 nodes directly in scene roots with canonical `ashfoxTier`/`ashfoxLod` extras. */
 export const attachModelLods = (
   compiled: CompiledGltf,
   sourceDocument: ProjectDocument,
   options: AttachLodOptions = {},
 ): CompiledGltfWithLod => {
-  if (compiled.document.extensionsUsed?.includes('MSFT_lod'))
+  if (compiled.document.nodes.some((n) => n.extras?.ashfoxLod !== undefined))
     return {
       ...compiled,
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
@@ -267,6 +304,7 @@ export const attachModelLods = (
     buildModelLod2Mesh(sourceDocument),
   ];
   const l1Idx = pushLod1ModelNode(st, sourceDocument.id, l1Meshes);
+  st.nodes[l1Idx]!.extras = { ...(st.nodes[l1Idx]!.extras ?? {}), ashfoxTier: 1 };
   const l2Res = buildColorLodMesh(
     st,
     `${sourceDocument.id}_lod2`,
@@ -280,6 +318,7 @@ export const attachModelLods = (
     st.nodes.push({
       name: `${sourceDocument.id}_LOD2`,
       ...(l2Res ? { mesh: l2Res.meshIdx, ...lodTransformProps(st, l2Res.bounds) } : {}),
+      extras: { ashfoxTier: 2, ashfoxCastShadow: false },
     }) - 1;
   const meta = buildLodDocumentMetadata(
     options.distances ?? DEFAULT_MODEL_LOD_DISTANCES,
@@ -300,12 +339,7 @@ export const attachModelLods = (
   st.nodes[l0Idx] = {
     ...prev,
     name: `${sourceDocument.id}_LOD0`,
-    extensions: { ...(prev.extensions ?? {}), MSFT_lod: { ids: [l1Idx, l2Idx] } },
-    extras: {
-      ...(prev.extras ?? {}),
-      MSFT_screencoverage: [0.5, 0.2, 0.05],
-      ashfox: { lod: meta },
-    },
+    extras: { ...(prev.extras ?? {}), ashfoxTier: 0, ashfoxLod: meta },
   };
-  return finalizeLodGltf(compiled, st, [...boneRoots, l0Idx]);
+  return finalizeLodGltf(compiled, st, [...boneRoots, l0Idx, l1Idx, l2Idx]);
 };

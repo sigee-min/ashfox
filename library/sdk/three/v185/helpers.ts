@@ -34,9 +34,39 @@ export function resolveWorldPos(target: AshfoxCameraTarget, out: THREE.Vector3):
   return target === out ? out : out.copy(target as THREE.Vector3);
 }
 
+export interface AshfoxLodMeta {
+  readonly distances?: readonly number[];
+  readonly hysteresis?: number;
+}
+
+export function readAshfoxLodMeta(obj: THREE.Object3D): AshfoxLodMeta | undefined {
+  const ud = obj.userData as
+    | { ashfoxLod?: unknown; ashfox?: { lod?: AshfoxLodMeta } }
+    | undefined;
+  const direct = ud?.ashfoxLod;
+  if (direct && typeof direct === 'object') return direct as AshfoxLodMeta;
+  return ud?.ashfox?.lod;
+}
+
+export function findAshfoxLodMeta(
+  root: THREE.Object3D,
+  preferred?: THREE.Object3D | null,
+): AshfoxLodMeta | undefined {
+  if (preferred) {
+    const meta = readAshfoxLodMeta(preferred);
+    if (meta) return meta;
+  }
+  const rootMeta = readAshfoxLodMeta(root);
+  if (rootMeta) return rootMeta;
+  let found: AshfoxLodMeta | undefined;
+  root.traverse((obj) => {
+    if (!found) found = readAshfoxLodMeta(obj);
+  });
+  return found;
+}
+
 export function readLodDistances(root: THREE.Object3D): readonly [number, number, number] {
-  const raw = (root.userData as { ashfox?: { lod?: { distances?: readonly number[] } } } | undefined)
-    ?.ashfox?.lod?.distances;
+  const raw = readAshfoxLodMeta(root)?.distances;
   return [
     raw?.[0] ?? DEFAULT_LOD_DISTANCES[0],
     raw?.[1] ?? DEFAULT_LOD_DISTANCES[1],
@@ -65,11 +95,7 @@ export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);
   let owner: THREE.Object3D | null = tiers[0]!.parent;
-  while (
-    owner &&
-    owner !== root &&
-    !(owner.userData as { ashfox?: { lod?: unknown } })?.ashfox?.lod
-  ) {
+  while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
     owner = owner.parent;
   }
   const dists = readLodDistances(owner ?? root);

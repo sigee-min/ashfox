@@ -147,6 +147,9 @@ const cornerSkyLight = (product: WorldProduct, wx: number, wz: number, h: number
  * Computes 4-corner geometric voxel AO, gentle riverbank wet-band darkening, and AO-aware
  * diagonal flip for one LOD0 top quad (`(-x,-z), (-x,+z), (+x,+z), (+x,-z)`).
  */
+/** Fuse fine 1m voxel contact AO (`0.55`) with medium 4m/10m sky-aperture occlusion (`0.45`). */
+const fuseMultiScaleAo = (fineAo: number, skyAo: number): number =>
+  clamp01((0.55 * fineAo + 0.45 * skyAo) * Math.min(1, 0.35 + 0.65 * skyAo));
 export const computeTopCornerAo = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -172,11 +175,23 @@ export const computeTopCornerAo = (
   const x1 = x0 + stepM;
   const z0 = originZ + lz * stepM;
   const z1 = z0 + stepM;
-  // Sample sky occlusion at shared grid corners so adjacent chunks compute identical seam AO.
-  const ao0 = cornerTopAo(h, wetSelf, xm, zm, mm) * cornerSkyLight(product, x0, z0, h);
-  const ao1 = cornerTopAo(h, wetSelf, xm, zp, mp) * cornerSkyLight(product, x0, z1, h);
-  const ao2 = cornerTopAo(h, wetSelf, xp, zp, pp) * cornerSkyLight(product, x1, z1, h);
-  const ao3 = cornerTopAo(h, wetSelf, xp, zm, pm) * cornerSkyLight(product, x1, z0, h);
+  // Fuse 1m fine corner contact AO (0.55) with 4m/10m multi-scale sky openness (0.45) at shared corners.
+  const ao0 = fuseMultiScaleAo(
+    cornerTopAo(h, wetSelf, xm, zm, mm),
+    cornerSkyLight(product, x0, z0, h),
+  );
+  const ao1 = fuseMultiScaleAo(
+    cornerTopAo(h, wetSelf, xm, zp, mp),
+    cornerSkyLight(product, x0, z1, h),
+  );
+  const ao2 = fuseMultiScaleAo(
+    cornerTopAo(h, wetSelf, xp, zp, pp),
+    cornerSkyLight(product, x1, z1, h),
+  );
+  const ao3 = fuseMultiScaleAo(
+    cornerTopAo(h, wetSelf, xp, zm, pm),
+    cornerSkyLight(product, x1, z0, h),
+  );
   return {
     uv1: aoQuadUv1(ao0, ao1, ao2, ao3, scratch.slots[idx]!),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),
@@ -248,10 +263,10 @@ export const computeRiserCornerAo = (
     wzMid,
     (cy + cy1) * 0.5,
   );
-  const ao0 = riserVertexAo(aPrev, aNext, cy, columnTop, isRockStrata) * sky;
-  const ao1 = riserVertexAo(bPrev, bNext, cy, columnTop, isRockStrata) * sky;
-  const ao2 = riserVertexAo(bPrev, bNext, cy1, columnTop, isRockStrata) * sky;
-  const ao3 = riserVertexAo(aPrev, aNext, cy1, columnTop, isRockStrata) * sky;
+  const ao0 = fuseMultiScaleAo(riserVertexAo(aPrev, aNext, cy, columnTop, isRockStrata), sky);
+  const ao1 = fuseMultiScaleAo(riserVertexAo(bPrev, bNext, cy, columnTop, isRockStrata), sky);
+  const ao2 = fuseMultiScaleAo(riserVertexAo(bPrev, bNext, cy1, columnTop, isRockStrata), sky);
+  const ao3 = fuseMultiScaleAo(riserVertexAo(aPrev, aNext, cy1, columnTop, isRockStrata), sky);
   return {
     uv1: aoQuadUv1(ao0, ao1, ao2, ao3),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),

@@ -80,9 +80,9 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [123505, 47594, 11852],
-  lodTriangles: [61776, 23798, 5926],
-  g3NonManifoldEdges: 509,
+  lodVertices: [114025, 42390, 10440],
+  lodTriangles: [57036, 21196, 5220],
+  g3NonManifoldEdges: 496,
   g4CoarseSameLodWallOverlapM2: [292, 1056],
 } as const;
 

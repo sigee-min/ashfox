@@ -9,10 +9,18 @@ export type GltfExtensionName =
   | 'KHR_mesh_quantization'
   | 'EXT_mesh_gpu_instancing'
   | 'KHR_texture_transform'
-  | 'KHR_materials_unlit'
-  | 'KHR_materials_ior'
-  | 'MSFT_lod'
-  | 'MSFT_screencoverage';
+  | 'KHR_materials_unlit';
+
+type AshfoxRenderRole =
+  | 'terrain'
+  | 'water'
+  | 'flora_ground'
+  | 'leaf_core'
+  | 'leaf_shell'
+  | 'scatter_solid'
+  | 'structure_shell'
+  | 'interior_props'
+  | 'horizon';
 
 interface GltfAsset {
   version: Gltf2ExportProfile['version'];
@@ -73,21 +81,15 @@ export interface GltfPrimitive {
   mode?: 4;
 }
 
-interface GltfMsftLodExtension {
-  ids: number[];
-}
-
-interface GltfMsftScreenCoverageExtension {
-  screencoverage: number[];
+interface GltfMeshExtras {
+  ashfoxRole?: AshfoxRenderRole;
+  ashfoxCastShadow?: boolean;
 }
 
 export interface GltfMesh {
   name?: string;
   primitives: GltfPrimitive[];
-  extensions?: {
-    MSFT_lod?: GltfMsftLodExtension;
-    MSFT_screencoverage?: GltfMsftScreenCoverageExtension;
-  };
+  extras?: GltfMeshExtras;
 }
 
 interface GltfExtMeshGpuInstancing {
@@ -100,14 +102,12 @@ interface GltfExtMeshGpuInstancing {
 
 interface GltfAshfoxLodExtras {
   distances: readonly number[];
-  hysteresis?: number;
-  boundingSphere?: readonly [number, number, number, number];
+  sphere: readonly [number, number, number, number];
+  hysteresis: number;
 }
 
 interface GltfNodeExtensions {
   EXT_mesh_gpu_instancing?: GltfExtMeshGpuInstancing;
-  MSFT_lod?: GltfMsftLodExtension;
-  MSFT_screencoverage?: GltfMsftScreenCoverageExtension;
 }
 
 interface GltfNodeExtras {
@@ -126,11 +126,13 @@ interface GltfNodeExtras {
     | 'vfx_frame_skin';
   visible?: boolean;
   ashfoxTags?: string[];
-  ashfoxRole?: string;
+  ashfoxTier?: 0 | 1 | 2;
+  ashfoxRole?: AshfoxRenderRole;
+  ashfoxCastShadow?: boolean;
+  ashfoxLod?: GltfAshfoxLodExtras;
   cullDistanceM?: number;
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
-  MSFT_screencoverage?: number[];
   ashfox?: {
     readonly lod?: GltfAshfoxLodExtras;
     readonly hook?: Readonly<Record<string, unknown>>;

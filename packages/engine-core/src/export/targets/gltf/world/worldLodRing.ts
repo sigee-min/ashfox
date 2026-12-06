@@ -12,20 +12,13 @@ import { chunkLodBlockSizes } from './worldBorder';
 import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
 
 /**
- * Chunk LOD rings, one formula for both switch inputs a loader may use.
- *
- * Distance is measured from the camera to the nearest point of the chunk's bounding sphere
- * (`max(0, |camera - centre| - radius)`), never to its centre, so no block of a coarse level is
- * ever nearer than its ring. A level hands over to the next at `64 m` times the block size of
- * level `k - 1` so distant chunks step cleanly into LOD1/LOD2 within interactive frame budgets.
- *
- * `MSFT_screencoverage` is the same switch expressed as the fraction of the reference viewport
- * height the bounding sphere covers at that distance; the last level is never culled (0).
+ * Chunk LOD rings: distance is measured from the camera to the nearest point of the chunk's
+ * bounding sphere (`max(0, |camera - centre| - radius)`). Each tier hands over to the next
+ * at `40 m` times the block size of level `k - 1`.
  */
-const REFERENCE_VFOV_RAD = Math.PI / 3;
-const RING_METRES_PER_BLOCK_M = 64;
+export const RING_METRES_PER_BLOCK_M = 40;
 
-/** Ring start distance of each chunk LOD, finest first (the chunk meta `lodDistances`). */
+/** Ring start distance of each chunk LOD, finest first (`extras.ashfoxLod.distances`). */
 export const worldLodDistances = (
   hf: WorldProduct['heightfield'],
 ): readonly [number, number, number] => {
@@ -33,23 +26,52 @@ export const worldLodDistances = (
   return [0, RING_METRES_PER_BLOCK_M * b0!, RING_METRES_PER_BLOCK_M * b1!];
 };
 
-/**
- * Fraction of the reference viewport height covered by a sphere of `radius` whose nearest point
- * is `distance` away.
- */
-const sphereScreenCoverage = (radius: number, distance: number): number =>
-  Math.min(1, radius / ((distance + radius) * Math.tan(REFERENCE_VFOV_RAD / 2)));
+const expandPositionsBounds = (
+  positions: readonly number[] | undefined,
+  min: [number, number, number],
+  max: [number, number, number],
+): void => {
+  if (!positions) return;
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
+    if (x < min[0]) min[0] = x;
+    if (x > max[0]) max[0] = x;
+    if (y < min[1]) min[1] = y;
+    if (y > max[1]) max[1] = y;
+    if (z < min[2]) min[2] = z;
+    if (z > max[2]) max[2] = z;
+  }
+};
 
-/**
- * `MSFT_screencoverage` of LOD0 and its `MSFT_lod` alternates: the coverage at each next ring's
- * start, then 0 so the coarsest level is never culled.
- */
-export const worldLodScreenCoverage = (
-  distances: readonly [number, number, number],
-  radius: number,
-): readonly [number, number, number] => {
-  const at = (d: number): number => Math.round(sphereScreenCoverage(radius, d) * 1e4) / 1e4;
-  return [at(distances[1]), at(distances[2]), 0];
+/** Computes tight `[min, max]` geometry bounds covering LOD0/1/2 terrain, water, flora, and props. */
+export const measureChunkBoundsFromLods = (
+  lods: readonly {
+    readonly terrain: { readonly positions: readonly number[] };
+    readonly water?: { readonly positions: readonly number[] } | null;
+    readonly flora?: { readonly positions: readonly number[] } | null;
+  }[],
+  fallbackMin: readonly [number, number, number],
+  fallbackMax: readonly [number, number, number],
+  expandExtras?: (min: [number, number, number], max: [number, number, number]) => void,
+): {
+  readonly boundsMin: readonly [number, number, number];
+  readonly boundsMax: readonly [number, number, number];
+  readonly sphere: readonly [number, number, number, number];
+} => {
+  const min: [number, number, number] = [fallbackMin[0], fallbackMin[1], fallbackMin[2]];
+  const max: [number, number, number] = [fallbackMax[0], fallbackMax[1], fallbackMax[2]];
+  for (const reg of lods) {
+    expandPositionsBounds(reg.terrain.positions, min, max);
+    expandPositionsBounds(reg.water?.positions, min, max);
+    expandPositionsBounds(reg.flora?.positions, min, max);
+  }
+  expandExtras?.(min, max);
+  const [cx, cy, cz] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5];
+  return {
+    boundsMin: min,
+    boundsMax: max,
+    sphere: [cx, cy, cz, Math.hypot(max[0] - cx, max[1] - cy, max[2] - cz)],
+  };
 };
 
 interface OuterHorizonTarget {

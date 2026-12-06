@@ -187,33 +187,29 @@ const assertWaterPrimitives = (glb: Uint8Array, label: string): number => {
     const mat = doc.materials[surfIdx >= 0 ? surfIdx : ([...waterMats][0] ?? -1)]!;
     const sampler = doc.samplers?.[doc.textures?.[mat.normalTexture!.index]?.sampler ?? -1];
     assert.equal(mat.pbrMetallicRoughness.metallicFactor, 0, `${label}: water is a dielectric`);
-    assert.equal(mat.extensions?.KHR_materials_ior?.ior, 1.33, `${label}: water IOR`);
     assert.equal(mat.alphaMode, 'BLEND');
-    assert.ok(
-      mat.normalTexture !== undefined && doc.extensionsUsed?.includes('KHR_materials_ior'),
-      label,
-    );
+    assert.ok(mat.normalTexture !== undefined, label);
+    assert.ok(!doc.extensionsUsed?.includes('KHR_materials_ior'), `${label}: no KHR_materials_ior`);
+    assert.ok(!doc.extensionsUsed?.includes('MSFT_lod'), `${label}: no MSFT_lod`);
     assert.equal(sampler?.magFilter, 9729);
     assert.equal(sampler?.minFilter, 9987);
   }
   return waterMeshes;
 };
 
-/** MSFT_lod swaps whole LOD nodes: every target is a LOD node and carries its own water child. */
+/** Direct [LOD0, LOD1, LOD2] children carry their own water child when wet. */
 const assertLodWaterChildren = (glb: Uint8Array, label: string): number => {
   const doc = glbJson(glb);
   let wetTargets = 0;
-  for (const lod0 of doc.nodes) {
-    for (const id of lod0.extensions?.MSFT_lod?.ids ?? []) {
-      const target = doc.nodes[id]!;
-      assert.match(target.name ?? '', /_LOD[12]$/, `${label}: MSFT_lod target ${id}`);
-      const kids = (target.children ?? []).map((c) => doc.nodes[c]!.name);
-      assert.ok(
-        kids.every((name) => name === `${target.name}_water`),
-        `${label}: ${kids}`,
-      );
-      if (kids.length > 0) wetTargets += 1;
-    }
+  for (const idx of doc.nodes[0]?.children ?? []) {
+    const target = doc.nodes[idx]!;
+    if (!/_LOD[12]$/.test(target.name ?? '')) continue;
+    const kids = (target.children ?? []).map((c) => doc.nodes[c]!.name);
+    assert.ok(
+      kids.every((name) => name === `${target.name}_water`),
+      `${label}: ${kids}`,
+    );
+    if (kids.length > 0) wetTargets += 1;
   }
   return wetTargets;
 };
@@ -234,7 +230,7 @@ const runGlbChecks = async (): Promise<void> => {
     assert.equal(rep.issues.numWarnings, 0, `${chunk.glbPath}: ${JSON.stringify(rep.issues)}`);
   }
   assert.ok(waterMeshes > 0, 'basin world exports water meshes');
-  assert.ok(wetLodTargets > 0, 'MSFT_lod targets carry their own water children');
+  assert.ok(wetLodTargets > 0, 'LOD1/LOD2 targets carry their own water children');
 
   // Horizon (far LOD): opaque terrain draw and a separate water node/mesh/material.
   const horizon = glbJson(bundle.horizonGlbBytes);

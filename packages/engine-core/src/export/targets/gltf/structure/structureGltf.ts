@@ -203,13 +203,17 @@ const emitVoxelStaticMeshNode = (
 ): void => {
   const voxel = compileBakedVoxelMesh(productId, batches, ctx);
   if (!voxel) return;
-  meshes.push(voxel.mesh);
+  meshes.push({
+    ...voxel.mesh,
+    extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
+  });
   children.push(nodes.length);
   nodes.push({
     name: `${productId}_mesh`,
     mesh: 0,
     translation: [voxel.bounds.center[0], voxel.bounds.center[1], voxel.bounds.center[2]],
     scale: [voxel.bounds.halfExtent[0], voxel.bounds.halfExtent[1], voxel.bounds.halfExtent[2]],
+    extras: { ashfoxRole: 'structure_shell', ashfoxCastShadow: true },
   });
 };
 
@@ -229,7 +233,12 @@ const attachInteriorPropsNode = (
     nodes.push({
       name: `${productId}_interior_props`,
       children: [...propChildren],
-      extras: { ashfoxRole: 'interior_props', cullDistanceM: 28, castShadowInWorld: false },
+      extras: {
+        ashfoxRole: 'interior_props',
+        ashfoxCastShadow: false,
+        cullDistanceM: 28,
+        castShadowInWorld: false,
+      },
     }) - 1,
   );
 };

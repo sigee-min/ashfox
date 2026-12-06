@@ -5,10 +5,12 @@ import {
   allNormalizedSigned,
   assertValidInterleavedInputs,
   computeVertexLayout,
+  encodeInterleavedVertices,
   fitsNormalizedUnsigned,
   hasUint32Index,
   mapNormalizedShort,
-  quantizeWeightBytes,
+  normalizedShort,
+  normalizedUnsignedShort,
   type VertexLayout,
 } from './vertexLayout';
 
@@ -23,138 +25,11 @@ interface GltfVertexAccessors {
   normal: number;
   tangent?: number;
   uv?: number;
+  uv1?: number;
   color?: number;
   joints?: number;
   weights?: number;
 }
-
-const normalizedByte = (value: number): number =>
-  Math.round(Math.max(-1, Math.min(1, value)) * 127);
-const normalizedShort = (value: number): number =>
-  Math.round(Math.max(-1, Math.min(1, value)) * 32767);
-const normalizedUnsignedShort = (value: number): number =>
-  Math.round(Math.max(0, Math.min(1, value)) * 65535);
-
-const writePositionComponent = (view: DataView, offset: number, value: number, q: boolean): void =>
-  q ? view.setInt16(offset, normalizedShort(value), true) : view.setFloat32(offset, value, true);
-
-const writeNormalComponent = (view: DataView, offset: number, value: number, q: boolean): void =>
-  q ? view.setInt8(offset, normalizedByte(value)) : view.setFloat32(offset, value, true);
-
-const writeVertexUv = (
-  view: DataView,
-  base: number,
-  vertex: number,
-  uvs: ArrayLike<number>,
-  layout: VertexLayout,
-): void => {
-  if (layout.uvOffset === undefined) return;
-  const stride = layout.quantizedUv ? 2 : 4;
-  for (let component = 0; component < 2; component += 1) {
-    const uv = uvs[vertex * 2 + component]!;
-    const offset = base + layout.uvOffset + component * stride;
-    if (layout.quantizedUv) {
-      const enc = layout.uvNormalized ? normalizedUnsignedShort(uv) : Math.round(uv);
-      view.setUint16(offset, enc, true);
-    } else {
-      view.setFloat32(offset, uv, true);
-    }
-  }
-};
-
-/** Rigid skinning binds each vertex fully to one joint: (255, 0, 0, 0) sums to 255. */
-const RIGID_WEIGHT_BYTES = quantizeWeightBytes([1, 0, 0, 0]);
-
-const writeVertexSkin = (
-  view: DataView,
-  base: number,
-  jointIndex: number,
-  layout: VertexLayout,
-): void => {
-  if (layout.jointOffset === undefined || layout.weightOffset === undefined) return;
-  for (let component = 0; component < 4; component += 1) {
-    const joint = component === 0 ? jointIndex : 0;
-    if (layout.jointComponentType === 5123) {
-      view.setUint16(base + layout.jointOffset + component * 2, joint, true);
-    } else {
-      view.setUint8(base + layout.jointOffset + component, joint);
-    }
-    view.setUint8(base + layout.weightOffset + component, RIGID_WEIGHT_BYTES[component]!);
-  }
-};
-
-const writeVertexColor = (
-  view: DataView,
-  base: number,
-  vertex: number,
-  colors: ArrayLike<number>,
-  layout: VertexLayout,
-): void => {
-  if (layout.colorOffset === undefined) return;
-  const count = layout.colorComponentCount;
-  for (let component = 0; component < count; component += 1) {
-    const channel = Math.round(Math.max(0, Math.min(1, colors[vertex * count + component]!)) * 255);
-    view.setUint8(base + layout.colorOffset + component, channel);
-  }
-};
-
-const writeVertexTangent = (
-  view: DataView,
-  base: number,
-  vertex: number,
-  tangents: ArrayLike<number>,
-  layout: VertexLayout,
-): void => {
-  if (layout.tangentOffset === undefined) return;
-  const stride = layout.quantizedTangent ? 1 : 4;
-  for (let component = 0; component < 4; component += 1) {
-    const value = tangents[vertex * 4 + component]!;
-    const offset = base + layout.tangentOffset + component * stride;
-    if (layout.quantizedTangent) {
-      view.setInt8(offset, normalizedByte(value));
-    } else {
-      view.setFloat32(offset, value, true);
-    }
-  }
-};
-
-const encodeInterleavedVertices = (
-  count: number,
-  layout: VertexLayout,
-  positions: ArrayLike<number>,
-  normals: ArrayLike<number>,
-  uvs: ArrayLike<number> | undefined,
-  joints: ArrayLike<number> | undefined,
-  colors: ArrayLike<number> | undefined,
-  tangents: ArrayLike<number> | undefined,
-): Uint8Array => {
-  const bytes = new Uint8Array(count * layout.stride);
-  const view = new DataView(bytes.buffer);
-  const posSize = layout.quantizedPosition ? 2 : 4;
-  const normSize = layout.quantizedNormal ? 1 : 4;
-  for (let vertex = 0; vertex < count; vertex += 1) {
-    const base = vertex * layout.stride;
-    for (let component = 0; component < 3; component += 1) {
-      writePositionComponent(
-        view,
-        base + component * posSize,
-        positions[vertex * 3 + component]!,
-        layout.quantizedPosition,
-      );
-      writeNormalComponent(
-        view,
-        base + layout.normalOffset + component * normSize,
-        normals[vertex * 3 + component]!,
-        layout.quantizedNormal,
-      );
-    }
-    if (tangents) writeVertexTangent(view, base, vertex, tangents, layout);
-    if (uvs) writeVertexUv(view, base, vertex, uvs, layout);
-    if (colors) writeVertexColor(view, base, vertex, colors, layout);
-    if (joints) writeVertexSkin(view, base, joints[vertex]!, layout);
-  }
-  return bytes;
-};
 
 const optionalComponentProps = (q: boolean, t: 5120 | 5123, n = true) =>
   q
@@ -307,19 +182,22 @@ export class GltfBinaryWriter {
     colors?: ArrayLike<number>,
     tangents?: ArrayLike<number>,
     quantizePos = true,
+    uv1?: ArrayLike<number>,
+    quantizeUv1 = true,
   ): GltfVertexAccessors {
     const args = [positions, normals, uvs, joints, colors, tangents] as const;
-    const count = assertValidInterleavedInputs(...args);
-    const layout = computeVertexLayout(...args, quantizePos);
-    const b = encodeInterleavedVertices(count, layout, ...args);
+    const count = assertValidInterleavedInputs(...args, uv1);
+    const layout = computeVertexLayout(...args, quantizePos, uv1, quantizeUv1);
+    const b = encodeInterleavedVertices(count, layout, ...args, uv1);
     this.state.usesMeshQuantization ||=
       layout.quantizedPosition ||
       layout.quantizedNormal ||
       layout.quantizedTangent ||
-      layout.quantizedUv;
+      layout.quantizedUv ||
+      layout.quantizedUv1;
     const bufferView = this.append(b, 34962, layout.stride);
     const result = this.buildPosNormAccessors(bufferView, count, layout, positions);
-    this.appendOptionalAttrs(result, bufferView, count, layout, !!uvs, !!colors, !!tangents);
+    this.appendOptionalAttrs(result, bufferView, count, layout, !!uvs, !!uv1, !!colors, !!tangents);
     if (joints) this.appendSkinAttrs(result, bufferView, count, layout);
     return result;
   }
@@ -360,6 +238,7 @@ export class GltfBinaryWriter {
     count: number,
     layout: VertexLayout,
     hasUvs: boolean,
+    hasUv1: boolean,
     hasColors: boolean,
     hasTangents: boolean,
   ): void {
@@ -377,6 +256,15 @@ export class GltfBinaryWriter {
         bufferView: bv,
         byteOffset: layout.uvOffset,
         ...optionalComponentProps(layout.quantizedUv, 5123, layout.uvNormalized),
+        count,
+        type: 'VEC2',
+      });
+    }
+    if (hasUv1 && layout.uv1Offset !== undefined) {
+      result.uv1 = this.addAccessor({
+        bufferView: bv,
+        byteOffset: layout.uv1Offset,
+        ...optionalComponentProps(layout.quantizedUv1, 5123, layout.uv1Normalized),
         count,
         type: 'VEC2',
       });

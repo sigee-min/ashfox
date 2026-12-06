@@ -174,10 +174,12 @@ const readRawPrimitiveStreams = (
     prim.indices !== undefined
       ? readAccessorValues(doc, binary, prim.indices)
       : Array.from({ length: rawPos.length / 3 }, (_, i) => i);
+  const needsTan =
+    prim.material !== undefined && doc.materials?.[prim.material]?.normalTexture !== undefined;
   const rawTan =
     prim.attributes.TANGENT !== undefined
       ? readAccessorValues(doc, binary, prim.attributes.TANGENT)
-      : rawUvs && rawIndices.length >= 3
+      : needsTan && rawUvs && rawIndices.length >= 3
         ? computeOrthogonalTangents(rawPos, rawNorm, rawUvs, rawIndices)
         : undefined;
   return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawCascade, rawColor, rawIndices, rawTan };
@@ -194,18 +196,10 @@ const writeExtraStreamAccessors = (
   s: ReturnType<typeof readRawPrimitiveStreams>,
   vCount: number,
   remap: Uint32Array | null,
-  keepFloatUv1: boolean,
-): { readonly uv1Acc?: number; readonly depthAcc?: number; readonly cascadeAcc?: number } => {
-  const uv1Ordered = remapOpt(s.rawUv1, vCount, remap);
+): { readonly depthAcc?: number; readonly cascadeAcc?: number } => {
   const depthOrdered = remapOpt(s.rawDepth, vCount, remap);
   const cascadeOrdered = remapOpt(s.rawCascade, vCount, remap);
   return {
-    uv1Acc:
-      uv1Ordered !== undefined
-        ? keepFloatUv1
-          ? writer.addFloatAccessor(uv1Ordered, 2, false, 34962)
-          : writer.addNormalizedVec2Accessor(uv1Ordered)
-        : undefined,
     depthAcc:
       depthOrdered !== undefined
         ? writer.addFloatAccessor(depthOrdered, 1, false, 34962)
@@ -243,21 +237,18 @@ const rebuildQuantizedPrimitive = (
     undefined,
     remapOpt(s.rawColor, vCount, order.remap),
     remapOpt(s.rawTan, vCount, order.remap),
+    true,
+    remapOpt(s.rawUv1, vCount, order.remap),
+    !keepFloatUv1,
   );
-  const { uv1Acc, depthAcc, cascadeAcc } = writeExtraStreamAccessors(
-    st.writer,
-    s,
-    vCount,
-    order.remap,
-    keepFloatUv1,
-  );
+  const { depthAcc, cascadeAcc } = writeExtraStreamAccessors(st.writer, s, vCount, order.remap);
   return {
     attributes: {
       POSITION: accs.position,
       NORMAL: accs.normal,
       ...(accs.tangent === undefined ? {} : { TANGENT: accs.tangent }),
       ...(accs.uv === undefined ? {} : { TEXCOORD_0: accs.uv }),
-      ...(uv1Acc === undefined ? {} : { TEXCOORD_1: uv1Acc }),
+      ...(accs.uv1 === undefined ? {} : { TEXCOORD_1: accs.uv1 }),
       ...(depthAcc === undefined ? {} : { _WATER_DEPTH: depthAcc }),
       ...(cascadeAcc === undefined ? {} : { _WATER_CASCADE: cascadeAcc }),
       ...vertexColorAttribute(accs.color),

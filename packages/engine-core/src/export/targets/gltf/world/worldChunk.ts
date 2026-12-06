@@ -333,14 +333,19 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
   normal: 2,
 };
 
-const AO_LUT_TEXTURE_INDEX = 3;
-export const FLORA_BASE_TEXTURE_INDEX = 4;
+/** Returns per-chunk GLB texture indices depending on whether scatter uses `terrain_normal`. */
+export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
+  aoLut: includeNormal ? 3 : 2,
+  flora: includeNormal ? 4 : 3,
+  mediaCount: includeNormal ? 5 : 4,
+});
 
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + glTF 2.0 valid base maps). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
   bindOcclusion = true,
   name = 'world_voxel_terrain_pbr',
+  aoLutTexIndex = 3,
 ): GltfMaterial => ({
   name,
   pbrMetallicRoughness: {
@@ -351,11 +356,10 @@ export const buildTerrainPbrMaterial = (
     metallicFactor: 1,
     roughnessFactor: 1,
   },
-  normalTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.normal, scale: 1 },
   ...(bindOcclusion
     ? {
         occlusionTexture: {
-          index: AO_LUT_TEXTURE_INDEX,
+          index: aoLutTexIndex,
           texCoord: 1,
           strength: aoStrength,
         },
@@ -372,6 +376,7 @@ export const buildTerrainPbrMaterial = (
       hasOrmhHeight: true,
       pomDepthM: TILE_NORMAL_DEPTH_M,
       macroScaleM: [24, 96],
+      normalUri: 'textures/terrain_normal.png',
     },
   },
 });
@@ -386,10 +391,14 @@ export const buildChunkMaterials = (
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   hasCascades = false,
+  includeNormal = true,
 ) => {
-  const materials: GltfMaterial[] = [buildTerrainPbrMaterial(aoStrength)];
+  const slots = chunkTextureSlotLayout(includeNormal);
+  const materials: GltfMaterial[] = [
+    buildTerrainPbrMaterial(aoStrength, true, undefined, slots.aoLut),
+  ];
   // Water owns image/texture directly after shared terrain maps, and sampler 3.
-  const waterIdx = TERRAIN_TEXTURE_URIS.length;
+  const waterIdx = slots.mediaCount;
   const water = hasWater
     ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings, hasCascades)
     : null;
@@ -399,14 +408,20 @@ export const buildChunkMaterials = (
   return { materials, waterMatIdx, cascadeMatIdx, water };
 };
 
-const chunkMediaArrays = (water: ReturnType<typeof buildChunkMaterials>['water']) => {
-  const images: GltfImage[] = TERRAIN_TEXTURE_URIS.map(([name, uri]) => ({
+const chunkMediaArrays = (
+  water: ReturnType<typeof buildChunkMaterials>['water'],
+  includeNormal = true,
+) => {
+  const entries = includeNormal
+    ? TERRAIN_TEXTURE_URIS
+    : TERRAIN_TEXTURE_URIS.filter(([name]) => name !== 'terrain_normal');
+  const images: GltfImage[] = entries.map(([name, uri]) => ({
     uri,
     mimeType: 'image/png' as const,
     name,
   }));
-  const textures: GltfTexture[] = TERRAIN_TEXTURE_URIS.map(([name], source) => ({
-    sampler: source === AO_LUT_TEXTURE_INDEX ? 2 : source === FLORA_BASE_TEXTURE_INDEX ? 1 : 0,
+  const textures: GltfTexture[] = entries.map(([name], source) => ({
+    sampler: name === 'terrain_ao_lut' ? 2 : name === 'flora_base' ? 1 : 0,
     source,
     name,
   }));
@@ -433,14 +448,17 @@ export const buildChunkGltfDoc = (
   meshes: GltfMesh[],
   slots: ReturnType<typeof buildChunkMaterials>,
   materials: GltfMaterial[],
-  opts: { readonly usesInstancing: boolean; readonly usesTextureTransform?: boolean },
+  opts: {
+    readonly usesInstancing: boolean;
+    readonly usesTextureTransform?: boolean;
+    readonly includeNormal?: boolean;
+  },
 ): GltfDocument => {
   const { water } = slots;
-  const used: GltfExtensionName[] = ['MSFT_lod', 'KHR_mesh_quantization'];
+  const used: GltfExtensionName[] = ['KHR_mesh_quantization'];
   if (opts.usesInstancing) used.push('EXT_mesh_gpu_instancing');
   if (opts.usesTextureTransform) used.push('KHR_texture_transform');
-  if (water) used.push('KHR_materials_ior');
-  const { images, samplers, textures } = chunkMediaArrays(water);
+  const { images, samplers, textures } = chunkMediaArrays(water, opts.includeNormal ?? true);
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,

@@ -51,8 +51,91 @@ export function forEachSceneTexture(
       for (const value of Object.values(mat)) {
         if ((value as { isTexture?: boolean } | null)?.isTexture) visit(value as THREE.Texture);
       }
+      const extraNorm = (mat.userData as { __ashfoxNormalTex?: { isTexture?: boolean } } | undefined)
+        ?.__ashfoxNormalTex;
+      if (extraNorm?.isTexture) visit(extraNorm as THREE.Texture);
     }
   });
+}
+
+const DEFAULT_ATLAS_SAMPLER_KEY = '{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}';
+
+function loadTextureUrl(
+  texLoader: THREE.Loader,
+  url: string,
+): Promise<THREE.Texture | null> {
+  return new Promise((resolve) => {
+    (texLoader as unknown as THREE.TextureLoader).load(
+      url,
+      (tex) => resolve(tex),
+      undefined,
+      () => resolve(null),
+    );
+  });
+}
+
+interface SharedTexStore {
+  readonly byKey: Map<string, Promise<THREE.Texture | null>>;
+  readonly resolved: Map<string, THREE.Texture>;
+  readonly keyOf: WeakMap<THREE.Texture, string>;
+  readonly pathQueries: Map<string, string>;
+}
+
+function loadSharedExtraUri(
+  store: SharedTexStore,
+  parser: GLTFParser,
+  uri: string,
+  samplerKey: string,
+): Promise<THREE.Texture | null> {
+  const baseDir = parser.options.path ?? '';
+  const q = store.pathQueries.get(baseDir);
+  const effUri = q && !uri.includes('?') ? `${uri}${q}` : uri;
+  const key = `${THREE.LoaderUtils.resolveURL(effUri, baseDir)}#${samplerKey}`;
+  const existing = store.byKey.get(key);
+  if (existing) return existing;
+  const texLoader = parser.options.manager.getHandler(effUri) ?? parser.textureLoader;
+  const url = THREE.LoaderUtils.resolveURL(effUri, baseDir);
+  const pending = loadTextureUrl(texLoader, url).then((tex): THREE.Texture | null => {
+    if (tex) {
+      tex.flipY = false;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      store.keyOf.set(tex, key);
+      store.resolved.set(key, tex);
+    } else if (store.byKey.get(key) === pending) {
+      store.byKey.delete(key);
+    }
+    return tex;
+  });
+  store.byKey.set(key, pending);
+  return pending;
+}
+
+async function attachTerrainNormals(
+  store: SharedTexStore,
+  parser: GLTFParser,
+  scene: THREE.Object3D | undefined,
+): Promise<void> {
+  if (!scene) return;
+  const jobs: Promise<void>[] = [];
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const ud = mat.userData as {
+        ashfoxTerrainArray?: { normalUri?: string };
+        __ashfoxNormalTex?: THREE.Texture;
+      };
+      const uri = ud?.ashfoxTerrainArray?.normalUri;
+      if (!uri || (mat as THREE.MeshStandardMaterial).normalMap || ud.__ashfoxNormalTex) continue;
+      jobs.push(
+        loadSharedExtraUri(store, parser, uri, DEFAULT_ATLAS_SAMPLER_KEY).then((tex) => {
+          if (tex) ud.__ashfoxNormalTex = tex;
+        }),
+      );
+    }
+  });
+  await Promise.all(jobs);
 }
 
 function createSharedTextures() {
@@ -62,6 +145,7 @@ function createSharedTextures() {
   const refs = new Map<THREE.Texture, number>();
   const pathQueries = new Map<string, string>();
   const owned = new WeakMap<THREE.Object3D, THREE.Texture[]>();
+  const store: SharedTexStore = { byKey, resolved, keyOf, pathQueries };
   const trackUrlQuery = (url: string): void => {
     const q = url.indexOf('?');
     if (q < 0) return;
@@ -73,6 +157,8 @@ function createSharedTextures() {
   };
   const plugin = (parser: GLTFParser): GLTFLoaderPlugin => ({
     name: 'ashfox_shared_textures',
+    afterRoot: (result): Promise<void> =>
+      attachTerrainNormals(store, parser, result.scene ?? result.scenes?.[0]),
     loadTexture: (index: number): Promise<THREE.Texture> | null => {
       const json = parser.json as {
         textures?: { source?: number; sampler?: number }[];

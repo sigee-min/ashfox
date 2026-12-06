@@ -166,8 +166,9 @@ const buildPrimitiveAttributes = (
     streams.joints,
     streams.colors,
     streams.tangents,
+    true,
+    streams.uv1,
   );
-  const uv1Acc = streams.uv1 ? writer.addNormalizedVec2Accessor(streams.uv1) : undefined;
   const depthAcc = streams.waterDepth
     ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
     : undefined;
@@ -182,7 +183,7 @@ const buildPrimitiveAttributes = (
     NORMAL: attr.normal,
     ...(attr.tangent !== undefined ? { TANGENT: attr.tangent } : {}),
     ...(attr.uv !== undefined ? { TEXCOORD_0: attr.uv } : {}),
-    ...(uv1Acc !== undefined ? { TEXCOORD_1: uv1Acc } : {}),
+    ...(attr.uv1 !== undefined ? { TEXCOORD_1: attr.uv1 } : {}),
     ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
     ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
