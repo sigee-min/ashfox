@@ -402,8 +402,9 @@ export const createThumbnailController = () => {
     if (running) return;
     running = true;
     try {
-      while (queue.length > 0) {
-        const job = queue.shift();
+      let head = 0;
+      while (head < queue.length) {
+        const job = queue[head++];
         const ctx = getCtx();
         if (!ctx) {
           job.resolve(null);
@@ -423,6 +424,7 @@ export const createThumbnailController = () => {
           inflight.delete(job.spec.src);
         }
       }
+      queue.length = 0;
     } finally {
       running = false;
     }

@@ -1,9 +1,10 @@
 import { isStreamedVariant, readGameAssetManifest } from './read';
-import type {
-  CrowdBatMetadata,
-  GameAssetPack,
-  ModelColliderSet,
-  ModelDamageStateMeta,
+import {
+  readGlbRequiredExtensions,
+  type CrowdBatMetadata,
+  type GameAssetPack,
+  type ModelColliderSet,
+  type ModelDamageStateMeta,
 } from '@ashfox/engine-core';
 import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -24,12 +25,7 @@ import { defaultGlbStageTransform } from './glbStage';
 import { packGameSpriteAtlas, SPRITE_ATLAS_CAPACITY, type SpriteAtlasInput } from './spriteAtlas';
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from '../sourceIndex';
-import {
-  compileVfxGameAsset,
-  compileWorldGameAsset,
-  readArtifactBytes,
-  readGlbRequiredExtensions,
-} from './runtimeKinds';
+import { compileVfxGameAsset, compileWorldGameAsset, readArtifactBytes } from './runtimeKinds';
 type RuntimeAssetDetail =
   | Omit<Extract<RuntimeAsset, { kind: 'model' }>, 'files'>
   | Omit<Extract<RuntimeAsset, { kind: 'structure' }>, 'files'>
@@ -60,36 +56,36 @@ type SoundVariantMeta = Extract<
 
 interface SoundEncodeContext {
   readonly artifactMap: ReadonlyMap<string, Uint8Array>;
-  readonly encoded: Map<string, Uint8Array>;
+  readonly encoded: Map<string, Promise<Uint8Array>>;
   readonly add: (name: string, bytes: Uint8Array) => string;
   readonly encoder?: PackEncoder;
 }
 
-const encodeVariantBytes = async (
+const encodeVariantBytes = (
   data: Uint8Array,
   codec: GameAssetPack['audio'],
   filePath: string,
   loopMeta: { readonly startSample: number; readonly lengthSamples: number } | undefined,
-  encoded: Map<string, Uint8Array>,
+  encoded: Map<string, Promise<Uint8Array>>,
   encoder?: PackEncoder,
 ): Promise<Uint8Array> => {
-  if (codec !== 'ogg') return data;
+  if (codec !== 'ogg') return Promise.resolve(data);
   if (!encoder) throw new BuildFailure('pack.encoder', 'OGG game assets require a Vorbis encoder');
   const cacheKey = loopMeta
     ? `${filePath}:${loopMeta.startSample}:${loopMeta.lengthSamples}`
     : filePath;
   const cached = encoded.get(cacheKey);
   if (cached) return cached;
-  const ogg = await encoder.encode(data, loopMeta);
-  encoded.set(cacheKey, ogg);
-  return ogg;
+  const task = encoder.encode(data, loopMeta);
+  encoded.set(cacheKey, task);
+  return task;
 };
 
 /**
  * Short one-shots preload in the pack codec; loops and long tracks stream and,
  * inside a wav pack with an available encoder, are transcoded to OGG Vorbis.
  */
-const compileSoundVariant = async (
+const prepareSoundVariant = async (
   variant: SoundVariantMeta,
   filePath: string,
   packAudio: GameAssetPack['audio'],
@@ -113,24 +109,7 @@ const compileSoundVariant = async (
     context.encoded,
     context.encoder,
   );
-  return {
-    id: variant.id,
-    file: context.add(`${variant.id}.${codec}`, data),
-    durationSeconds: variant.frames / variant.sample_rate,
-    sample_rate: variant.sample_rate,
-    sampleRate: variant.sample_rate,
-    channels: variant.channels,
-    frames: variant.frames,
-    playback: variant.playback,
-    ...(variant.playback.kind === 'loop'
-      ? {
-          loopStartSample: variant.playback.startFrame,
-          loopEndSample: variant.playback.endFrame,
-        }
-      : {}),
-    stream,
-    ...(transcode ? { codec: 'ogg' as const } : {}),
-  };
+  return { variant, codec, stream, transcode, data };
 };
 
 const compileSoundGameAsset = async (
@@ -141,12 +120,24 @@ const compileSoundGameAsset = async (
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ): Promise<RuntimeAssetDetail> => {
-  const variants = [];
-  for (const variant of variantsMeta) {
-    const filePath = sourceFiles.wavPaths.get(variant.id);
-    if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
-    variants.push(await compileSoundVariant(variant, filePath, packAudio, context));
-  }
+  const prepared = await Promise.all(
+    variantsMeta.map((variant) => {
+      const filePath = sourceFiles.wavPaths.get(variant.id);
+      if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
+      return prepareSoundVariant(variant, filePath, packAudio, context);
+    }),
+  );
+  const variants = prepared.map(({ variant, codec, stream, transcode, data }) => ({
+    id: variant.id,
+    file: context.add(`${variant.id}.${codec}`, data),
+    durationSeconds: variant.frames / variant.sample_rate,
+    sampleRate: variant.sample_rate,
+    channels: variant.channels,
+    frames: variant.frames,
+    playback: variant.playback,
+    stream,
+    ...(transcode ? { codec: 'ogg' as const } : {}),
+  }));
   return { id: bindingId, kind: 'sound', codec: packAudio, variants };
 };
 
@@ -280,7 +271,7 @@ const compileBindingDetail = (
   sourceFiles: IndexedCatalogAssetFiles,
   pack: GameAssetPack,
   artifactMap: ReadonlyMap<string, Uint8Array>,
-  encoded: Map<string, Uint8Array>,
+  encoded: Map<string, Promise<Uint8Array>>,
   add: (name: string, bytes: Uint8Array) => string,
   encoder?: PackEncoder,
 ): Promise<RuntimeAssetDetail> | RuntimeAssetDetail => {
@@ -421,6 +412,39 @@ const finalizeGamePack = (
   return archivePack(pack.name, 'game-assets', pack.archive, outputFiles);
 };
 
+const compileOneBinding = async (
+  binding: GameAssetPack['assets'][number],
+  pack: GameAssetPack,
+  context: GamePackContext,
+  encoded: Map<string, Promise<Uint8Array>>,
+  encoder?: PackEncoder,
+) => {
+  const source = context.assetMap.get(binding.source);
+  const sourceFiles = context.sourceFiles.get(binding.source);
+  if (!source || !sourceFiles || source.kind === 'pack') {
+    throw new BuildFailure('pack.source', binding.source);
+  }
+  const localFiles: Artifact[] = [];
+  const paths: string[] = [];
+  const add = (name: string, bytes: Uint8Array): string => {
+    const path = `${binding.path}/${name}`;
+    localFiles.push({ path, bytes });
+    paths.push(path);
+    return path;
+  };
+  const detail = await compileBindingDetail(
+    binding.id,
+    source,
+    sourceFiles,
+    pack,
+    context.artifactMap,
+    encoded,
+    add,
+    encoder,
+  );
+  return { binding, sourceFiles, localFiles, paths, detail };
+};
+
 export const compileGamePack = async (
   pack: GameAssetPack,
   assets: readonly CatalogAsset[],
@@ -430,32 +454,16 @@ export const compileGamePack = async (
 ): Promise<readonly Artifact[]> => {
   const files: Artifact[] = [],
     pending: Array<{ readonly detail: RuntimeAssetDetail; readonly paths: readonly string[] }> = [],
-    encoded = new Map<string, Uint8Array>(),
+    encoded = new Map<string, Promise<Uint8Array>>(),
     propGlbPaths = new Set<string>(),
     spriteInputs: SpriteAtlasInput[] = [],
     context = createGamePackContext(assets, artifacts);
-  for (const binding of [...pack.assets].sort((a, b) => compareText(a.id, b.id))) {
-    const source = context.assetMap.get(binding.source);
-    const sourceFiles = context.sourceFiles.get(binding.source);
-    if (!source || !sourceFiles || source.kind === 'pack')
-      throw new BuildFailure('pack.source', binding.source);
-    const paths: string[] = [];
-    const add = (name: string, bytes: Uint8Array): string => {
-      const path = `${binding.path}/${name}`;
-      files.push({ path, bytes });
-      paths.push(path);
-      return path;
-    };
-    const detail = await compileBindingDetail(
-      binding.id,
-      source,
-      sourceFiles,
-      pack,
-      context.artifactMap,
-      encoded,
-      add,
-      encoder,
-    );
+  const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
+  const compiledBindings = await Promise.all(
+    sortedBindings.map((binding) => compileOneBinding(binding, pack, context, encoded, encoder)),
+  );
+  for (const { binding, sourceFiles, localFiles, paths, detail } of compiledBindings) {
+    files.push(...localFiles);
     if (detail.kind === 'model' && detail.clips.length === 0) propGlbPaths.add(detail.model);
     if (detail.kind === 'sprite' && sourceFiles.pngPath) {
       spriteInputs.push({

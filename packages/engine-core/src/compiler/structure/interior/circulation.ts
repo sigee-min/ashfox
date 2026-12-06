@@ -1,4 +1,6 @@
+import { MinHeap } from '../../../math/minHeap';
 import type { CardinalFacing, IntVec2, IntVec3 } from '../../../project/structure/contract';
+import { packCellKey } from '../tiles/voxelKey';
 import type {
   InteriorAuditGate,
   InteriorOpeningSpan,
@@ -16,7 +18,6 @@ import {
 import {
   DIRS_4,
   addOccupied,
-  cellKey,
   isCellBlockedAt,
   openingInwardCell,
   resolvePartitionDoorway,
@@ -26,14 +27,14 @@ import {
 } from './zoneRect';
 
 export interface CirculationSpine {
-  readonly spineCells: ReadonlySet<string>;
-  readonly doorwayClearCells: ReadonlySet<string>;
-  readonly stairEntryCells: ReadonlySet<string>;
-  readonly stairExitCells: ReadonlySet<string>;
-  readonly stairShaftCells: ReadonlySet<string>;
-  readonly stairHeadroomCells: ReadonlySet<string>;
-  readonly wallSkipCells: ReadonlySet<string>;
-  readonly corridorCells: ReadonlySet<string>;
+  readonly spineCells: ReadonlySet<number>;
+  readonly doorwayClearCells: ReadonlySet<number>;
+  readonly stairEntryCells: ReadonlySet<number>;
+  readonly stairExitCells: ReadonlySet<number>;
+  readonly stairShaftCells: ReadonlySet<number>;
+  readonly stairHeadroomCells: ReadonlySet<number>;
+  readonly wallSkipCells: ReadonlySet<number>;
+  readonly corridorCells: ReadonlySet<number>;
   readonly lockedMap: OccupiedMap;
 }
 
@@ -67,19 +68,14 @@ const roomSpineBounds = (room: InteriorRoomInput): SpineBounds => ({
 const inBounds = (b: SpineBounds, x: number, z: number): boolean =>
   x >= b.ix0 && x <= b.ix1 && z >= b.iz0 && z <= b.iz1;
 
-const parseKey = (k: string): IntVec2 => {
-  const idx = k.indexOf(',');
-  return [Number(k.slice(0, idx)), Number(k.slice(idx + 1))];
-};
-
-const addOpeningClear = (op: InteriorOpeningSpan, b: SpineBounds, out: Set<string>): void => {
+const addOpeningClear = (op: InteriorOpeningSpan, b: SpineBounds, out: Set<number>): void => {
   if (op.kind === 'window' || op.kind === 'bay_window' || op.from[1] > b.floorY + 1) return;
   const [dx, dz] = WALL_INWARD[op.wall];
   for (let z = op.from[2]; z <= op.to[2]; z += 1) {
     for (let x = op.from[0]; x <= op.to[0]; x += 1) {
       for (const dist of [1, 2]) {
         if (inBounds(b, x + dx * dist, z + dz * dist))
-          out.add(cellKey(x + dx * dist, z + dz * dist));
+          out.add(packCellKey(x + dx * dist, z + dz * dist));
       }
     }
   }
@@ -89,7 +85,7 @@ const addPartitionDoorClear = (
   room: InteriorRoomInput,
   vol: PartitionVolumeSpec,
   b: SpineBounds,
-  out: Set<string>,
+  out: Set<number>,
 ): void => {
   const span = resolvePartitionSpan(room, vol);
   if (!span) return;
@@ -100,13 +96,13 @@ const addPartitionDoorClear = (
     for (const off of [-1, 0, 1]) {
       const x = vol.axis === 'x' ? u : vol.at_pos + off;
       const z = vol.axis === 'z' ? u : vol.at_pos + off;
-      if (inBounds(b, x, z)) out.add(cellKey(x, z));
+      if (inBounds(b, x, z)) out.add(packCellKey(x, z));
     }
   }
 };
 
-const collectDoorwayClearSet = (room: InteriorRoomInput, b: SpineBounds): ReadonlySet<string> => {
-  const out = new Set<string>();
+const collectDoorwayClearSet = (room: InteriorRoomInput, b: SpineBounds): ReadonlySet<number> => {
+  const out = new Set<number>();
   for (const op of room.openings) addOpeningClear(op, b, out);
   for (const vol of room.volumes) {
     if (vol.kind === 'partition') addPartitionDoorClear(room, vol, b, out);
@@ -120,35 +116,36 @@ const isStepHeadroomInRoom = (b: SpineBounds, sy: number): boolean =>
 const addFloorApproachCells = (
   cells: readonly IntVec3[],
   b: SpineBounds,
-  out: Set<string>,
+  out: Set<number>,
 ): void => {
   for (const [x, y, z] of cells) {
-    if (y === b.floorY && inBounds(b, x, z)) out.add(cellKey(x, z));
+    if (y === b.floorY && inBounds(b, x, z)) out.add(packCellKey(x, z));
   }
 };
 
 const addSingleStairMasks = (
   st: InteriorStairSpan,
   b: SpineBounds,
-  stairHeadroomCells: Set<string>,
-  stairEntryCells: Set<string>,
-  stairExitCells: Set<string>,
+  stairHeadroomCells: Set<number>,
+  stairEntryCells: Set<number>,
+  stairExitCells: Set<number>,
 ): void => {
   for (const [sx, sy, sz] of st.step_cells) {
-    if (inBounds(b, sx, sz) && isStepHeadroomInRoom(b, sy)) stairHeadroomCells.add(cellKey(sx, sz));
+    if (inBounds(b, sx, sz) && isStepHeadroomInRoom(b, sy))
+      stairHeadroomCells.add(packCellKey(sx, sz));
   }
   addFloorApproachCells(st.entry_cells, b, stairEntryCells);
   addFloorApproachCells(st.exit_cells, b, stairExitCells);
 };
 
 const collectStairMasks = (room: InteriorRoomInput, b: SpineBounds) => {
-  const stairShaftCells = new Set<string>(collectStairShaftSet(room));
-  const stairHeadroomCells = new Set<string>();
-  const stairEntryCells = new Set<string>();
-  const stairExitCells = new Set<string>();
+  const stairShaftCells = new Set<number>(collectStairShaftSet(room));
+  const stairHeadroomCells = new Set<number>();
+  const stairEntryCells = new Set<number>();
+  const stairExitCells = new Set<number>();
   for (const vol of room.volumes) {
     if (vol.kind === 'mezzanine' && vol.stair_at && inBounds(b, vol.stair_at[0], vol.stair_at[1])) {
-      stairShaftCells.add(cellKey(vol.stair_at[0], vol.stair_at[1]));
+      stairShaftCells.add(packCellKey(vol.stair_at[0], vol.stair_at[1]));
     }
   }
   for (const st of room.stairs ?? []) {
@@ -157,13 +154,13 @@ const collectStairMasks = (room: InteriorRoomInput, b: SpineBounds) => {
   return { stairEntryCells, stairExitCells, stairShaftCells, stairHeadroomCells };
 };
 
-const collectPlatformCells = (room: InteriorRoomInput): ReadonlySet<string> => {
-  const out = new Set<string>();
+const collectPlatformCells = (room: InteriorRoomInput): ReadonlySet<number> => {
+  const out = new Set<number>();
   for (const vol of room.volumes) {
     if (vol.kind !== 'platform') continue;
     const r = resolvePlatformRect(room, vol);
     for (let z = r.oz; z < r.oz + r.d; z += 1) {
-      for (let x = r.ox; x < r.ox + r.w; x += 1) out.add(cellKey(x, z));
+      for (let x = r.ox; x < r.ox + r.w; x += 1) out.add(packCellKey(x, z));
     }
   }
   return out;
@@ -173,11 +170,11 @@ const isSpinePassable = (
   b: SpineBounds,
   x: number,
   z: number,
-  shaft: ReadonlySet<string>,
+  shaft: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
 ): boolean => {
   if (!inBounds(b, x, z)) return false;
-  const k = cellKey(x, z);
+  const k = packCellKey(x, z);
   return (
     !shaft.has(k) && !isCellBlockedAt(structuralOccupied, k, { y0: b.floorY, y1: b.floorY + 1.8 })
   );
@@ -187,7 +184,7 @@ const nearestPassable = (
   b: SpineBounds,
   tx: number,
   tz: number,
-  shaft: ReadonlySet<string>,
+  shaft: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
 ): IntVec2 | null => {
   let best: IntVec2 | null = null;
@@ -205,71 +202,95 @@ const nearestPassable = (
   return best;
 };
 
-const relaxSpineNeighbors = (
+interface SpineDijkstraGrid {
+  readonly b: SpineBounds;
+  readonly w: number;
+  readonly h: number;
+  readonly flags: Uint8Array;
+  readonly dist: Float64Array;
+  readonly prev: Int32Array;
+  readonly heap: MinHeap;
+}
+
+const buildSpineGrid = (
   b: SpineBounds,
-  curD: number,
-  cx: number,
-  cz: number,
-  ck: string,
-  shaft: ReadonlySet<string>,
+  shaft: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
-  platforms: ReadonlySet<string>,
-  dist: Map<string, number>,
-  prev: Map<string, string>,
-  open: [number, IntVec2][],
-): void => {
+  platforms: ReadonlySet<number>,
+): SpineDijkstraGrid => {
+  const w = Math.max(0, b.ix1 - b.ix0 + 1);
+  const h = Math.max(0, b.iz1 - b.iz0 + 1);
+  const n = w * h;
+  const flags = new Uint8Array(n);
+  for (let z = b.iz0; z <= b.iz1; z += 1) {
+    const row = (z - b.iz0) * w;
+    for (let x = b.ix0; x <= b.ix1; x += 1) {
+      const k = packCellKey(x, z);
+      if (
+        shaft.has(k) ||
+        isCellBlockedAt(structuralOccupied, k, { y0: b.floorY, y1: b.floorY + 1.8 })
+      ) {
+        continue;
+      }
+      const wallBias = x === b.ix0 || x === b.ix1 || z === b.iz0 || z === b.iz1 ? 2 : 0;
+      const platBias = platforms.has(k) ? 4 : 0;
+      flags[row + (x - b.ix0)] = 1 | wallBias | platBias;
+    }
+  }
+  return {
+    b,
+    w,
+    h,
+    flags,
+    dist: new Float64Array(n),
+    prev: new Int32Array(n),
+    heap: new MinHeap(n),
+  };
+};
+
+const relaxGridNeighbors = (g: SpineDijkstraGrid, curIdx: number, curD: number): void => {
+  const cx = curIdx % g.w;
+  const cz = (curIdx / g.w) | 0;
   for (const [dx, dz] of DIRS_4) {
     const [nx, nz] = [cx + dx, cz + dz];
-    if (!isSpinePassable(b, nx, nz, shaft, structuralOccupied)) continue;
-    const nk = cellKey(nx, nz);
-    const wallBias = nx === b.ix0 || nx === b.ix1 || nz === b.iz0 || nz === b.iz1 ? 1 : 0;
-    const nextD = curD + 10 + wallBias + (platforms.has(nk) ? 3 : 0);
-    if (nextD < (dist.get(nk) ?? Infinity)) {
-      dist.set(nk, nextD);
-      prev.set(nk, ck);
-      open.push([nextD, [nx, nz]]);
+    if (nx < 0 || nx >= g.w || nz < 0 || nz >= g.h) continue;
+    const nIdx = nz * g.w + nx;
+    const f = g.flags[nIdx]!;
+    if ((f & 1) === 0) continue;
+    const nextD = curD + 10 + ((f >> 1) & 1) + (f & 4 ? 3 : 0);
+    if (nextD < g.dist[nIdx]!) {
+      g.dist[nIdx] = nextD;
+      g.prev[nIdx] = curIdx;
+      g.heap.push(nIdx, nextD);
+    } else if (nextD === g.dist[nIdx]! && curIdx < g.prev[nIdx]!) {
+      g.prev[nIdx] = curIdx;
     }
   }
 };
 
 const traceShortestSpinePath = (
-  b: SpineBounds,
+  g: SpineDijkstraGrid,
   from: IntVec2,
   to: IntVec2,
-  shaft: ReadonlySet<string>,
-  structuralOccupied: OccupiedMap,
-  platforms: ReadonlySet<string>,
 ): readonly IntVec2[] => {
-  const startK = cellKey(from[0], from[1]);
-  const goalK = cellKey(to[0], to[1]);
-  const dist = new Map<string, number>([[startK, 0]]);
-  const prev = new Map<string, string>();
-  const open: [number, IntVec2][] = [[0, from]];
-  while (open.length > 0) {
-    open.sort((a, c) => a[0] - c[0]);
-    const [curD, [cx, cz]] = open.shift()!;
-    const ck = cellKey(cx, cz);
-    if (ck === goalK) break;
-    if (curD <= (dist.get(ck) ?? Infinity)) {
-      relaxSpineNeighbors(
-        b,
-        curD,
-        cx,
-        cz,
-        ck,
-        shaft,
-        structuralOccupied,
-        platforms,
-        dist,
-        prev,
-        open,
-      );
-    }
+  const startIdx = (from[1] - g.b.iz0) * g.w + (from[0] - g.b.ix0);
+  const goalIdx = (to[1] - g.b.iz0) * g.w + (to[0] - g.b.ix0);
+  if (g.w <= 0 || g.h <= 0) return [];
+  g.dist.fill(Infinity);
+  g.prev.fill(-1);
+  g.heap.clear();
+  g.dist[startIdx] = 0;
+  g.heap.push(startIdx, 0);
+  while (g.heap.size > 0) {
+    const curIdx = g.heap.popIndex();
+    const curD = g.heap.lastPriority;
+    if (curIdx === goalIdx) break;
+    if (curD <= g.dist[curIdx]!) relaxGridNeighbors(g, curIdx, curD);
   }
-  if (!prev.has(goalK) && startK !== goalK) return [];
+  if (g.prev[goalIdx] === -1 && startIdx !== goalIdx) return [];
   const path: IntVec2[] = [];
-  for (let cur: string | undefined = goalK; cur !== undefined; cur = prev.get(cur)) {
-    path.push(parseKey(cur));
+  for (let cur = goalIdx; cur !== -1; cur = g.prev[cur]!) {
+    path.push([g.b.ix0 + (cur % g.w), g.b.iz0 + ((cur / g.w) | 0)]);
   }
   return path.reverse();
 };
@@ -277,7 +298,7 @@ const traceShortestSpinePath = (
 const findAnchorForOpening = (
   op: InteriorOpeningSpan,
   b: SpineBounds,
-  shaft: ReadonlySet<string>,
+  shaft: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
 ): IntVec2 | null => {
   if (op.kind === 'window' || op.kind === 'bay_window' || op.from[1] > b.floorY + 1) return null;
@@ -290,7 +311,7 @@ const findAnchorForOpening = (
 const collectSpineAnchors = (
   room: InteriorRoomInput,
   b: SpineBounds,
-  shaft: ReadonlySet<string>,
+  shaft: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
 ): { readonly center: IntVec2 | null; readonly terminals: readonly IntVec2[] } => {
   const center = nearestPassable(
@@ -301,10 +322,12 @@ const collectSpineAnchors = (
     structuralOccupied,
   );
   const terminals: IntVec2[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const push = (pt: IntVec2 | null): void => {
-    if (!pt || seen.has(cellKey(pt[0], pt[1]))) return;
-    seen.add(cellKey(pt[0], pt[1]));
+    if (!pt) return;
+    const k = packCellKey(pt[0], pt[1]);
+    if (seen.has(k)) return;
+    seen.add(k);
     terminals.push(pt);
   };
   for (const op of room.openings) push(findAnchorForOpening(op, b, shaft, structuralOccupied));
@@ -321,39 +344,24 @@ const traceSpineCorridors = (
   b: ReturnType<typeof roomSpineBounds>,
   center: IntVec2 | null,
   terminals: readonly IntVec2[],
-  stairShaftCells: ReadonlySet<string>,
+  stairShaftCells: ReadonlySet<number>,
   structuralOccupied: OccupiedMap,
-  platforms: ReadonlySet<string>,
+  platforms: ReadonlySet<number>,
   singleDeadEnd: boolean,
-): ReadonlySet<string> => {
-  const corridorCells = new Set<string>();
+): ReadonlySet<number> => {
+  const corridorCells = new Set<number>();
+  const grid = buildSpineGrid(b, stairShaftCells, structuralOccupied, platforms);
   const addPath = (path: readonly IntVec2[]): void => {
-    for (const [px, pz] of path) corridorCells.add(cellKey(px, pz));
+    for (const [px, pz] of path) corridorCells.add(packCellKey(px, pz));
   };
   if (center) {
     for (const t of terminals) {
-      const path = traceShortestSpinePath(
-        b,
-        center,
-        t,
-        stairShaftCells,
-        structuralOccupied,
-        platforms,
-      );
+      const path = traceShortestSpinePath(grid, center, t);
       addPath(singleDeadEnd ? path.slice(1) : path);
     }
   }
   for (let i = 0; i + 1 < terminals.length; i += 1) {
-    addPath(
-      traceShortestSpinePath(
-        b,
-        terminals[i]!,
-        terminals[i + 1]!,
-        stairShaftCells,
-        structuralOccupied,
-        platforms,
-      ),
-    );
+    addPath(traceShortestSpinePath(grid, terminals[i]!, terminals[i + 1]!));
   }
   return corridorCells;
 };
@@ -379,13 +387,13 @@ export const buildCirculationSpine = (
     platforms,
     singleDeadEnd,
   );
-  const spineCells = new Set<string>([
+  const spineCells = new Set<number>([
     ...doorwayClearCells,
     ...stairEntryCells,
     ...stairExitCells,
     ...corridorCells,
   ]);
-  const wallSkipCells = new Set<string>([
+  const wallSkipCells = new Set<number>([
     ...stairShaftCells,
     ...stairEntryCells,
     ...stairExitCells,
@@ -406,14 +414,6 @@ export const buildCirculationSpine = (
   };
 };
 
-const makeGate = (
-  id: string,
-  passed: boolean,
-  message: string,
-  fix: string,
-  targets: readonly string[],
-): InteriorAuditGate => ({ id, passed, message, fix, targets });
-
 const checkStairSideGate = (
   room: InteriorRoomInput,
   grid: ReturnType<typeof buildWalkGrid>,
@@ -421,23 +421,22 @@ const checkStairSideGate = (
 ): InteriorAuditGate => {
   const blocked: string[] = [];
   for (const st of room.stairs ?? []) {
-    const cells = kind === 'entry' ? st.entry_cells : st.exit_cells;
-    for (const [x, y, z] of cells) {
+    for (const [x, y, z] of kind === 'entry' ? st.entry_cells : st.exit_cells) {
       if (y === grid.floorY && !isCellPassable(grid, x, z))
         blocked.push(`${st.id}@(${x},${y},${z})`);
     }
   }
-  const id = kind === 'entry' ? 'stair_entry_blocked' : 'stair_exit_blocked';
   const label = kind === 'entry' ? 'bottom entry' : 'top exit';
-  return makeGate(
-    id,
-    blocked.length === 0,
-    blocked.length === 0
-      ? `All staircase ${label} landings are clear and inside walkable room bounds.`
-      : `Blocked staircase ${label}: ${blocked.join(', ')}.`,
-    `Keep >= 2 walkable blocks clear in front of every staircase ${label}.`,
-    blocked,
-  );
+  return {
+    id: kind === 'entry' ? 'stair_entry_blocked' : 'stair_exit_blocked',
+    passed: blocked.length === 0,
+    message:
+      blocked.length === 0
+        ? `All staircase ${label} landings are clear and inside walkable room bounds.`
+        : `Blocked staircase ${label}: ${blocked.join(', ')}.`,
+    fix: `Keep >= 2 walkable blocks clear in front of every staircase ${label}.`,
+    targets: blocked,
+  };
 };
 
 const collectFloorStairTargets = (
@@ -467,22 +466,23 @@ const checkDoorToStairGate = (
   if (doors.length > 0 && stairTargets.length > 0) {
     for (const op of doors) {
       const reached = new Set(
-        runCirculationBfs(grid, [openingInwardCell(op)]).map(([x, , z]) => cellKey(x, z)),
+        runCirculationBfs(grid, [openingInwardCell(op)]).map(([x, , z]) => packCellKey(x, z)),
       );
       for (const st of stairTargets) {
-        if (!reached.has(cellKey(st.cell[0], st.cell[2]))) broken.push(`${op.id}->${st.id}`);
+        if (!reached.has(packCellKey(st.cell[0], st.cell[2]))) broken.push(`${op.id}->${st.id}`);
       }
     }
   }
-  return makeGate(
-    'door_to_stair_disconnected',
-    broken.length === 0,
-    broken.length === 0
-      ? 'All room doorways connect cleanly to staircase landings.'
-      : `Disconnected door-to-stair paths: ${broken.join(', ')}.`,
-    'Ensure the Circulation Spine connects every doorway to every staircase without furniture obstruction.',
-    broken,
-  );
+  return {
+    id: 'door_to_stair_disconnected',
+    passed: broken.length === 0,
+    message:
+      broken.length === 0
+        ? 'All room doorways connect cleanly to staircase landings.'
+        : `Disconnected door-to-stair paths: ${broken.join(', ')}.`,
+    fix: 'Ensure the Circulation Spine connects every doorway to every staircase without furniture obstruction.',
+    targets: broken,
+  };
 };
 
 /** Evaluates stair entry/exit clearance and door-to-stair connectivity hard gates for one room. */

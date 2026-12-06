@@ -25,6 +25,7 @@ import {
   type VanillaNbtLoweringIR,
 } from './contract';
 
+import { packVoxelKey } from '../tiles/voxelKey';
 import { evaluateInteriorCirculationGates } from './circulation';
 import { evaluateInteriorSemanticGates } from './facingAudit';
 export interface InteriorAuditInput {
@@ -34,8 +35,6 @@ export interface InteriorAuditInput {
   readonly playableMeta: PlayableInteriorMeta;
   readonly nbt?: VanillaNbtLoweringIR;
 }
-
-const cellKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
 
 const countShellLayers = (room: InteriorRoomInput): number => {
   const a = room.architecture;
@@ -50,12 +49,13 @@ const countShellLayers = (room: InteriorRoomInput): number => {
 
 const findOpeningSeedCell = (
   op: InteriorOpeningSpan,
-  clearSet: ReadonlyMap<string, IntVec3>,
+  clearSet: ReadonlyMap<number, IntVec3>,
 ): IntVec3 | null => {
   for (let z = op.from[2] - 1; z <= op.to[2] + 1; z += 1) {
     for (let x = op.from[0] - 1; x <= op.to[0] + 1; x += 1) {
       const hit =
-        clearSet.get(cellKey(x, op.from[1], z)) ?? clearSet.get(cellKey(x, op.from[1] + 1, z));
+        clearSet.get(packVoxelKey(x, op.from[1], z)) ??
+        clearSet.get(packVoxelKey(x, op.from[1] + 1, z));
       if (hit) return hit;
     }
   }
@@ -64,7 +64,7 @@ const findOpeningSeedCell = (
 
 const findBfsSeedCell = (
   room: InteriorRoomInput,
-  clearSet: ReadonlyMap<string, IntVec3>,
+  clearSet: ReadonlyMap<number, IntVec3>,
 ): IntVec3 | null => {
   for (const op of room.openings) {
     if (op.kind !== 'door' && op.kind !== 'arch') continue;
@@ -84,14 +84,14 @@ const BFS_STEPS: readonly [number, number][] = [
 
 const expandClearNeighbors = (
   cur: IntVec3,
-  clearSet: ReadonlyMap<string, IntVec3>,
-  visited: Set<string>,
+  clearSet: ReadonlyMap<number, IntVec3>,
+  visited: Set<number>,
   queue: IntVec3[],
 ): void => {
   const [cx, cy, cz] = cur;
   for (const [dx, dz] of BFS_STEPS) {
     for (let dy = -1; dy <= 1; dy += 1) {
-      const key = cellKey(cx + dx, cy + dy, cz + dz);
+      const key = packVoxelKey(cx + dx, cy + dy, cz + dz);
       if (visited.has(key)) continue;
       const next = clearSet.get(key);
       if (!next) continue;
@@ -103,10 +103,10 @@ const expandClearNeighbors = (
 
 const allGroundDoorsVisited = (
   room: InteriorRoomInput,
-  visitedSet: ReadonlySet<string>,
-  clearSet: ReadonlyMap<string, IntVec3>,
+  visitedSet: ReadonlySet<number>,
+  clearSet: ReadonlyMap<number, IntVec3>,
 ): boolean => {
-  const visitedMap = new Map<string, IntVec3>();
+  const visitedMap = new Map<number, IntVec3>();
   for (const k of visitedSet) {
     const cell = clearSet.get(k);
     if (cell) visitedMap.set(k, cell);
@@ -121,11 +121,11 @@ const computeClearPathStats = (
   ir: InteriorSubVoxelIR,
 ): { readonly ratio: number; readonly doorsConnected: boolean } => {
   if (ir.clear_path_cells.length === 0) return { ratio: 0, doorsConnected: false };
-  const clearSet = new Map<string, IntVec3>();
-  for (const c of ir.clear_path_cells) clearSet.set(cellKey(c[0], c[1], c[2]), c);
+  const clearSet = new Map<number, IntVec3>();
+  for (const c of ir.clear_path_cells) clearSet.set(packVoxelKey(c[0], c[1], c[2]), c);
   const seed = findBfsSeedCell(room, clearSet);
   if (!seed) return { ratio: 0, doorsConnected: false };
-  const visited = new Set<string>([cellKey(seed[0], seed[1], seed[2])]);
+  const visited = new Set<number>([packVoxelKey(seed[0], seed[1], seed[2])]);
   const queue: IntVec3[] = [seed];
   for (let head = 0; head < queue.length; head += 1)
     expandClearNeighbors(queue[head]!, clearSet, visited, queue);

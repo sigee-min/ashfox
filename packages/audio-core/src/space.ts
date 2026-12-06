@@ -1,6 +1,5 @@
-import { nextPow2 } from '@ashfox/internal-contracts';
+import { clamp, nextPow2 } from '@ashfox/internal-contracts';
 import type { SpacePreset, SpaceSpec } from './contract';
-import { clamp } from './dsp';
 
 interface SpaceParams {
   readonly mix: number;

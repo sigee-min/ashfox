@@ -1,15 +1,6 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import type { LinearTriple } from './contract';
-import {
-  fract,
-  lerp,
-  mixRgb,
-  periodicFbm2,
-  periodicVoronoi2,
-  scaleRgb,
-  smoothstep,
-  warpedFbm2,
-} from './noise';
+import { fract, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
 import { hashTileCell, hex, texel, type StructureTileFn } from './structureBase';
 
 interface PlasterParams {

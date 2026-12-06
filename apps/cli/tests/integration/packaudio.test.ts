@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { createVorbisEncoder, decodeVorbis } from '@ashfox/asset-build';
+import { encodeWav } from '@ashfox/audio-core';
 import { unzipSync } from 'fflate';
 const root = path.resolve(__dirname, '../../../..'),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
@@ -167,6 +168,11 @@ const main = async () => {
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(() => createVorbisEncoder(aborted.signal), /Encoding cancelled/);
+  const midController = new AbortController();
+  const midEncoder = await createVorbisEncoder(midController.signal);
+  const longWav = encodeWav(new Float64Array(48000 * 2), 48000, 1);
+  setImmediate(() => midController.abort());
+  await assert.rejects(() => midEncoder.encode(longWav), /Encoding cancelled/);
   assert.deepEqual(fs.readFileSync(current), pointer);
   assert.equal(fs.existsSync(path.join(project, 'dist/pack/.writer')), false);
   const selected = structuredClone(original);

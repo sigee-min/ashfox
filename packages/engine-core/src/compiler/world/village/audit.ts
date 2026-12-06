@@ -28,8 +28,8 @@ const reachableFrom = (adj: ReadonlyMap<string, readonly string[]>, start: strin
   const seen = new Set<string>();
   const queue = [start];
   seen.add(start);
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
+  for (let head = 0; head < queue.length; head += 1) {
+    const cur = queue[head]!;
     for (const next of adj.get(cur) ?? []) {
       if (seen.has(next)) continue;
       seen.add(next);

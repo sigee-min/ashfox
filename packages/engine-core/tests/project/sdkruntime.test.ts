@@ -18,7 +18,6 @@ const variant = (id: string, file: string, loop: boolean, stream: boolean) => ({
   sampleRate: 48000,
   channels: 2,
   playback: loop ? { kind: 'loop', startFrame: 0, endFrame: 384000 } : { kind: 'oneshot' },
-  ...(loop ? { loopStartSample: 0, loopEndSample: 384000 } : {}),
   stream,
 });
 

@@ -1,5 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { SoundVoice, VoiceDriveSpec, VoiceEqSpec, VoiceFxItem } from './contract';
-import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
+import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 import { createVoiceExciter } from './exciter';
 
 type StereoFilter = (lr: Float64Array) => void;

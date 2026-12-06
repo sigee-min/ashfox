@@ -95,8 +95,11 @@ const main = async () => {
   assert.equal(oggSound.codec, 'ogg');
   for (const variant of oggSound.variants) {
     assert.equal(variant.sampleRate, 48000);
-    assert.equal(variant.loopStartSample, 0);
-    assert.equal(variant.loopEndSample, 111360);
+    assert.equal(variant.playback.kind, 'loop');
+    if (variant.playback.kind === 'loop') {
+      assert.equal(variant.playback.startFrame, 0);
+      assert.equal(variant.playback.endFrame, 111360);
+    }
   }
   success('check', path.join(temp, config.build.directory), '--json');
   fs.writeFileSync(

@@ -11,10 +11,14 @@ import {
   propRoleSlotIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import { createMulberry32 } from '../../src/math/rng';
 import {
   buildSpeciesGrid,
-  createRng,
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
   hashString,
+  voxelKey,
   type VoxelGrid,
 } from '../../src/export/targets/gltf/world/worldPropShapes';
 import {
@@ -266,11 +270,11 @@ const run = async (): Promise<void> => {
   );
 
   // Verify grounded bark trunk voxel grids + alpha-cutout botanical canopy bundles.
-  const oakGrid = buildSpeciesGrid('oak_tree', createRng(hashString('oak_tree')));
-  const birchGrid = buildSpeciesGrid('birch_tree', createRng(hashString('birch_tree')));
-  const deadGrid = buildSpeciesGrid('dead_tree', createRng(hashString('dead_tree')));
-  const pineGrid = buildSpeciesGrid('pine_tree', createRng(hashString('pine_tree')));
-  const palmGrid = buildSpeciesGrid('palm_tree', createRng(hashString('palm_tree')));
+  const oakGrid = buildSpeciesGrid('oak_tree', createMulberry32(hashString('oak_tree')));
+  const birchGrid = buildSpeciesGrid('birch_tree', createMulberry32(hashString('birch_tree')));
+  const deadGrid = buildSpeciesGrid('dead_tree', createMulberry32(hashString('dead_tree')));
+  const pineGrid = buildSpeciesGrid('pine_tree', createMulberry32(hashString('pine_tree')));
+  const palmGrid = buildSpeciesGrid('palm_tree', createMulberry32(hashString('palm_tree')));
   assert.ok(gridRoles(oakGrid).has('prop_bark') && !gridRoles(oakGrid).has('prop_leaf_broad'));
   assert.ok(
     gridRoles(birchGrid).has('prop_bark_pale') && !gridRoles(birchGrid).has('prop_leaf_broad'),
@@ -287,7 +291,7 @@ const run = async (): Promise<void> => {
   }
   assert.ok(pineMaxY >= 14, `pine_tree spire max height ${pineMaxY.toFixed(2)}m must be >= 14m`);
   assert.equal(buildProceduralPropBundle('dead_tree').foliage, null);
-  const rootCells = [...oakGrid.cells.keys()].filter((k) => k.split(',')[1] === '0');
+  const rootCells = [...oakGrid.cells.keys()].filter((k) => decodeVoxelY(k) === 0);
   assert.ok(rootCells.length >= 4, 'oak_tree must have exposed root flare at y=0');
 
   const wellRoles = gridRoles(buildVillagePropGrid('village_well')!);
@@ -395,11 +399,11 @@ const run = async (): Promise<void> => {
     'berry_shrub',
   ]) {
     for (let s = 1; s <= 4; s += 1) {
-      const grid = buildSpeciesGrid(asset, createRng(hashString(`${asset}:${s}`)));
-      const seen = new Set<string>();
+      const grid = buildSpeciesGrid(asset, createMulberry32(hashString(`${asset}:${s}`)));
+      const seen = new Set<number>();
       const queue: [number, number, number][] = [];
       for (const k of grid.cells.keys()) {
-        const [x, y, z] = k.split(',').map(Number) as [number, number, number];
+        const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
         if (y === 0) {
           seen.add(k);
           queue.push([x, y, z]);
@@ -408,7 +412,7 @@ const run = async (): Promise<void> => {
       for (let i = 0; i < queue.length; i += 1) {
         const [cx, cy, cz] = queue[i]!;
         for (const [dx, dy, dz] of dirs6) {
-          const nk = `${cx + dx},${cy + dy},${cz + dz}`;
+          const nk = voxelKey(cx + dx, cy + dy, cz + dz);
           if (grid.cells.has(nk) && !seen.has(nk)) {
             seen.add(nk);
             queue.push([cx + dx, cy + dy, cz + dz]);

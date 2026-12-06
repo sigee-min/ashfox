@@ -40,7 +40,7 @@ export {
 export type { AssetProject } from '../project/asset';
 export { compiledModelToProjectDocument } from '../project/create';
 export { openAssetProject } from '../commands/workspace/open';
-export { sha256ByteDigest, sha256Digest } from '../provenance/digest';
+export { registerSha256ByteHasher, sha256ByteDigest, sha256Digest } from '../provenance/digest';
 export { effectivelyVisibleSceneNodeIds, isSceneNodeEffectivelyVisible } from '../sceneVisibility';
 export {
   projectSignedViewFrame,

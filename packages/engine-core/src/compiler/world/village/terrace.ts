@@ -1,4 +1,4 @@
-import { smoothstep } from '../../../math/scalar';
+import { smoothstep } from '@ashfox/internal-contracts';
 import { gridWorldCoord } from '../noise';
 import {
   clampAboveNeighborWater,

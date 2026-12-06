@@ -1,13 +1,6 @@
+import { clamp, smoothstep } from '@ashfox/internal-contracts';
 import type { TexelSample } from './contract';
-import {
-  clamp,
-  mixRgb,
-  periodicFbm2,
-  periodicVoronoi2,
-  scaleRgb,
-  smoothstep,
-  warpedFbm2,
-} from './noise';
+import { mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
 import { GROUND_PALETTES as P } from './palette';
 
 export const sampleGrassTop = (u: number, v: number): TexelSample => {

@@ -1,4 +1,4 @@
-import { smoothstep } from '../../math/scalar';
+import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit, WorldTerrainEdge } from '../../project/world/contract';
 import {
   LANDFORM_BIASES,

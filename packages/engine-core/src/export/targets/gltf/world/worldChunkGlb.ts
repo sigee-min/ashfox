@@ -9,7 +9,7 @@ import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { applyUvTransformMaterial, quantizeGltfDocument } from '../mesh/quantize';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
@@ -353,7 +353,7 @@ const encodeChunkGlbBytes = (
   aoStrength?: number,
 ) => {
   const { lod0, lod1, lod2 } = lods;
-  const writer = new GltfBinaryWriter();
+  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const hasWater = Boolean(lod0.water || lod1.water || lod2.water);
   const slots = buildChunkMaterials(writer, hasWater, waterSettings, aoStrength);
   const name = `c_${cx}_${cz}`;

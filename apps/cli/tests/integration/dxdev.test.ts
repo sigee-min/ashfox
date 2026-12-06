@@ -79,8 +79,8 @@ const testGaplessOggLoop = async (temp: string): Promise<void> => {
   for (const variant of sound.variants) {
     assert.equal(variant.sampleRate, 48000);
     assert.equal(variant.playback.kind, 'loop');
-    assert.equal(variant.loopStartSample, 0);
-    assert.equal(variant.loopEndSample, 111360);
+    assert.equal(variant.playback.kind === 'loop' ? variant.playback.startFrame : -1, 0);
+    assert.equal(variant.playback.kind === 'loop' ? variant.playback.endFrame : -1, 111360);
     const oggBytes = fs.readFileSync(
       path.join(envelope.result.bundlePath, 'assets/game/game-assets', variant.file),
     );

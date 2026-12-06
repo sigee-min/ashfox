@@ -1,5 +1,5 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { MasterSpec } from './contract';
-import { clamp } from './dsp';
 
 const buildSincPhase = (frac: number): Float64Array => {
   const kernel = new Float64Array(12);

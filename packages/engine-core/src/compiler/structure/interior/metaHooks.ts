@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace, CardinalFacing } from '../../../project/structure/contract';
+import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorAudioCueKind,
@@ -258,7 +259,7 @@ export const emitPlayableInteriorMeta = (
   );
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
-  const uniqueXz = new Set(ir.clear_path_cells.map((c) => `${c[0]},${c[2]}`));
+  const uniqueXz = new Set(ir.clear_path_cells.map((c) => packCellKey(c[0], c[2])));
   return {
     schema_version: 1,
     room_id: room.room_id,

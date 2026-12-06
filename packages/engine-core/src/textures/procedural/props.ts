@@ -1,6 +1,7 @@
+import { clamp, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple, TexelSample } from './contract';
-import { clamp, lerp, periodicFbm2, periodicVoronoi2, smoothstep, warpedFbm2 } from './noise';
+import { periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 
 const neutral = (lum: number, height: number, roughness: number, region: string): TexelSample => {
   // Neutral grayscale linear value whose sRGB byte stays >= 126 (0.50..0.99) for clean tinting.

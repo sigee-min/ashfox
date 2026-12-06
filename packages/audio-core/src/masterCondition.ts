@@ -1,5 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { MasterSpec } from './contract';
-import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
+import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 
 const butterworthCoeffs = (kind: 'low' | 'high', hz: number, rate: number): BiquadCoeffs => {
   const w0 = (2 * Math.PI * clamp(hz, 20, rate * 0.45)) / rate;

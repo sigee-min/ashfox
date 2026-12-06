@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { MaterialPreset, MaterialSource } from './contract';
 import { evaluate } from './curve';
-import { clamp } from './dsp';
 
 const RATE = 48000;
 const TAU = Math.PI * 2;

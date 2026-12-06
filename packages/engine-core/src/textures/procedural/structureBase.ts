@@ -1,15 +1,12 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp, clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import type { LinearTriple } from './contract';
 import {
-  clamp,
   fract,
   hexToLinear,
-  lerp,
   mixRgb,
   periodicFbm2,
   periodicVoronoi2,
   scaleRgb,
-  smoothstep,
   warpedFbm2,
 } from './noise';
 

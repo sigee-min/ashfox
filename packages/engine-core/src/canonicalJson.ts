@@ -1,6 +1,10 @@
 const SAFE_ASCII_KEY = /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/;
 const KEY_CACHE = new Map<string, string>();
 
+interface CanonicalJsonOptions {
+  readonly omitKeys?: ReadonlySet<string>;
+}
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -21,48 +25,78 @@ const isSimplePrimitiveArray = (items: readonly unknown[]): boolean => {
   return true;
 };
 
-const canonicalArrayString = (items: readonly unknown[]): string => {
+const sortRecordKeys = (keys: string[]): string[] => {
+  if (keys.length === 2 && keys[0]! > keys[1]!) {
+    const tmp = keys[0]!;
+    keys[0] = keys[1]!;
+    keys[1] = tmp;
+  } else if (keys.length > 2) {
+    keys.sort();
+  }
+  return keys;
+};
+
+const canonicalArrayString = (
+  items: readonly unknown[],
+  options?: CanonicalJsonOptions,
+  seen?: Set<object>,
+): string => {
   if (items.length === 0) return '[]';
   if (items.length <= 16 && isSimplePrimitiveArray(items)) return JSON.stringify(items);
   let out = '[';
   for (let index = 0; index < items.length; index += 1) {
     if (index > 0) out += ',';
-    out += canonicalJsonString(items[index]);
+    out += canonicalJsonInternal(items[index], options, seen);
   }
   return out + ']';
 };
 
-const canonicalRecordString = (record: Readonly<Record<string, unknown>>): string => {
-  const keys = Object.keys(record);
+const canonicalRecordString = (
+  record: Readonly<Record<string, unknown>>,
+  options?: CanonicalJsonOptions,
+  seen?: Set<object>,
+): string => {
+  const omit = options?.omitKeys;
+  const rawKeys = Object.keys(record);
+  const keys = omit ? rawKeys.filter((k) => !omit.has(k)) : rawKeys;
   const len = keys.length;
   if (len === 0) return '{}';
-  if (len === 2) {
-    if (keys[0]! > keys[1]!) {
-      const tmp = keys[0]!;
-      keys[0] = keys[1]!;
-      keys[1] = tmp;
-    }
-  } else if (len > 2) {
-    keys.sort();
-  }
+  sortRecordKeys(keys);
   let out = '{';
   for (let index = 0; index < len; index += 1) {
     const key = keys[index]!;
     if (index > 0) out += ',';
-    out += formatJsonKey(key) + canonicalJsonString(record[key]);
+    out += formatJsonKey(key) + canonicalJsonInternal(record[key], options, seen);
   }
   return out + '}';
 };
 
 const canonicalPrimitive = (value: unknown): string => {
+  if (typeof value === 'bigint') return JSON.stringify(`${value.toString()}n`);
   if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (value === null) return 'null';
   return JSON.stringify(value) ?? 'undefined';
 };
 
-export const canonicalJsonString = (value: unknown): string => {
+const canonicalJsonInternal = (
+  value: unknown,
+  options?: CanonicalJsonOptions,
+  seen?: Set<object>,
+): string => {
   if (value === null || typeof value !== 'object') return canonicalPrimitive(value);
-  if (Array.isArray(value)) return canonicalArrayString(value);
-  return isRecord(value) ? canonicalRecordString(value) : (JSON.stringify(value) ?? 'undefined');
+  if (seen) {
+    if (seen.has(value)) return '"[cycle]"';
+    seen.add(value);
+  }
+  const out = Array.isArray(value)
+    ? canonicalArrayString(value, options, seen)
+    : isRecord(value)
+      ? canonicalRecordString(value, options, seen)
+      : (JSON.stringify(value) ?? 'undefined');
+  if (seen) seen.delete(value);
+  return out;
 };
+
+export const canonicalJsonString = (value: unknown, options?: CanonicalJsonOptions): string =>
+  canonicalJsonInternal(value, options, options?.omitKeys ? new Set<object>() : undefined);

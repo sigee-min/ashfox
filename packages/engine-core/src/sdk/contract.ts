@@ -21,8 +21,6 @@ interface SdkManifestSoundVariant {
     readonly startFrame?: number;
     readonly endFrame?: number;
   };
-  readonly loopStartSample?: number;
-  readonly loopEndSample?: number;
   /** True for long ambient/loop tracks that should stream instead of preloading. */
   readonly stream?: boolean;
   /** Variant-level codec override (e.g. streamed variants transcoded inside a wav pack). */

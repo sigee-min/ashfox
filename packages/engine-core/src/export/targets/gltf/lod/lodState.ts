@@ -48,6 +48,7 @@ export interface AttachLodOptions {
   readonly customBounds?: ReadonlyMap<string, PositionBounds>;
   readonly bakedLod1Prims?: readonly BakedStaticPropPrimitive[];
   readonly propTextures?: Readonly<Record<string, TextureAsset>>;
+  readonly deferVertexCache?: boolean;
 }
 
 export interface QMesh {
@@ -78,7 +79,7 @@ export type LodEmitState = {
 export const initLodState = (c: CompiledGltf, opts: AttachLodOptions): LodEmitState => {
   const d = c.document;
   return {
-    writer: new GltfBinaryWriter(),
+    writer: new GltfBinaryWriter({ deferVertexCache: opts.deferVertexCache }),
     baseMeshes: d.meshes?.length ?? 0,
     baseNodes: d.nodes.length,
     bvOff: d.bufferViews?.length ?? 0,

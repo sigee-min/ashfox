@@ -167,14 +167,23 @@ const optionalComponentProps = (
       : ({ componentType: quantizedType } as const)
     : ({ componentType: 5126 } as const);
 
+interface GltfBinaryWriterOptions {
+  readonly deferVertexCache?: boolean;
+}
+
 export class GltfBinaryWriter {
   private readonly chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
   private totalLength = 0;
+  readonly deferVertexCache: boolean;
   readonly state: GltfBinaryState = {
     bufferViews: [],
     accessors: [],
     usesMeshQuantization: false,
   };
+
+  constructor(options?: GltfBinaryWriterOptions) {
+    this.deferVertexCache = options?.deferVertexCache ?? false;
+  }
 
   get byteLength(): number {
     return this.totalLength;

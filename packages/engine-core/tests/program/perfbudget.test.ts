@@ -10,7 +10,7 @@ import {
 import type { GameAssetPack } from '../../src/project/directory/pack';
 import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
 import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
-import { deduplicateSharedGlbTextures } from '../../../asset-build/src/packs/game/sharedTextures';
+import { defaultGlbStageTransform } from '../../../asset-build/src/packs/game/glbStage';
 
 const validator = require('gltf-validator');
 
@@ -256,7 +256,7 @@ const testSharedTextureDeduplication = async (): Promise<void> => {
     { path: 'models/a/a.glb', bytes: glbA },
     { path: 'models/b/b.glb', bytes: glbB },
   ];
-  const deduped = deduplicateSharedGlbTextures(inputs);
+  const deduped = defaultGlbStageTransform(inputs, new Set(), true, false);
   assert.equal(deduped.sharedTextures.length, 1);
   const texEntry = deduped.sharedTextures[0]!;
   assert.match(texEntry.path, /^textures\/[a-f0-9]{12}\.png$/);
@@ -274,7 +274,7 @@ const testSharedTextureDeduplication = async (): Promise<void> => {
     });
     assert.equal(res.issues.numErrors, 0, JSON.stringify(res.issues));
   }
-  assert.equal(deduplicateSharedGlbTextures(inputs, false).sharedTextures.length, 0);
+  assert.equal(defaultGlbStageTransform(inputs, new Set(), false, false).sharedTextures.length, 0);
   const assets: CatalogAsset[] = ['a', 'b'].map((id) => ({
     id,
     kind: 'model',

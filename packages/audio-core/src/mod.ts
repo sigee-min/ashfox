@@ -1,5 +1,5 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { VoiceDriftSpec } from './contract';
-import { clamp } from './dsp';
 
 const TAU = Math.PI * 2;
 const RADIUS = 1.65;

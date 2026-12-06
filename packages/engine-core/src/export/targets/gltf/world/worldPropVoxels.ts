@@ -1,6 +1,7 @@
 /**
  * Deterministic voxel-trunk + botanical alpha-cutout canopy builders for world scatter and POI props.
  */
+import { createMulberry32 } from '../../../../math/rng';
 import { voxelAoLevel, aoQuadFlip, VOXEL_AO_CURVE } from '../../../../math/voxelAo';
 import {
   linearFactor,
@@ -22,7 +23,9 @@ import {
   buildSpeciesCanopy,
   buildSpeciesGrid,
   classifyPropAsset,
-  createRng,
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
   hashString,
   voxelKey,
   type BotanicalCard,
@@ -298,9 +301,17 @@ export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry => {
     indices: [],
     colors: createVertexColorWriter(4),
   };
-  const sorted = [...grid.cells.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
-  for (const [k, rawCell] of sorted) {
-    emitCellFaces(draft, grid, k.split(',').map(Number) as [number, number, number], rawCell);
+  const keys = new Uint32Array(grid.cells.size);
+  let keyIdx = 0;
+  for (const k of grid.cells.keys()) keys[keyIdx++] = k;
+  keys.sort();
+  const cell: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < keys.length; i += 1) {
+    const k = keys[i]!;
+    cell[0] = decodeVoxelX(k);
+    cell[1] = decodeVoxelY(k);
+    cell[2] = decodeVoxelZ(k);
+    emitCellFaces(draft, grid, cell, grid.cells.get(k)!);
   }
   const { positions, normals, uvs, indices, colors } = draft;
   return { positions, normals, uvs, colors: colors.finish(), indices };
@@ -416,12 +427,14 @@ const meshBotanicalCards = (cards: readonly BotanicalCard[]): PropFoliageGeometr
   return { positions, normals, uvs, uv1, colors: colors.finish(), indices };
 };
 
+const MAX_PROP_CACHE = 512;
 const bundleCache = new Map<string, PropGeometryBundle>();
 
 /** Builds (and memoises) grounded voxel trunk + botanical canopy card geometry for a prop asset. */
 export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
+  if (bundleCache.size >= MAX_PROP_CACHE) bundleCache.clear();
   const villageGrid = buildVillagePropGrid(asset);
   if (villageGrid) {
     const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(villageGrid), foliage: null };
@@ -429,8 +442,10 @@ export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => 
     return bundle;
   }
   const seed = hashString(asset);
-  const trunk = meshVoxelGrid(buildSpeciesGrid(asset, createRng(seed)));
-  const foliage = meshBotanicalCards(buildSpeciesCanopy(asset, createRng(seed ^ 0x9e3779b9)));
+  const trunk = meshVoxelGrid(buildSpeciesGrid(asset, createMulberry32(seed)));
+  const foliage = meshBotanicalCards(
+    buildSpeciesCanopy(asset, createMulberry32(seed ^ 0x9e3779b9)),
+  );
   const bundle: PropGeometryBundle = { trunk, foliage };
   bundleCache.set(asset, bundle);
   return bundle;

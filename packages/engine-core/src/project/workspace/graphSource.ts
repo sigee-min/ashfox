@@ -112,25 +112,48 @@ export const makeIndexes = (
   return indexes;
 };
 
-const semanticValue = (value: unknown, seen = new Set<object>()): unknown => {
-  if (typeof value === 'bigint') return `${value.toString()}n`;
-  if (Array.isArray(value)) return value.map((item) => semanticValue(item, seen));
-  if (typeof value !== 'object' || value === null) return value;
-  if (seen.has(value)) return '[cycle]';
-  seen.add(value);
-  const result: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort(compareText)) {
-    if (key === 'span' || key === 'ref' || key === 'path' || key === 'source') continue;
-    result[key] = semanticValue((value as Record<string, unknown>)[key], seen);
-  }
-  seen.delete(value);
-  return result;
-};
+const IGNORED_ABI_KEYS = new Set(['span', 'ref', 'path', 'source']);
+const ABI_JSON_OPTIONS = { omitKeys: IGNORED_ABI_KEYS };
 
 const declarationAbi = (declaration: AssetDeclaration): WorkspaceAbiExport => ({
   name: declaration.id,
-  signature: canonicalJsonString(semanticValue(declaration)),
+  signature: canonicalJsonString(declaration, ABI_JSON_OPTIONS),
 });
+
+const buildParsedImports = (
+  packageName: string,
+  path: string,
+  unit: AssetSourceUnit,
+): readonly WorkspaceParsedImport[] =>
+  Object.freeze(
+    unit.imports.map((item: AssetImportDecl) => ({
+      packageName,
+      path,
+      specifier: item.path,
+      alias: item.alias,
+      source: sourceRefFor(packageName, path, {
+        packageName,
+        path,
+        start: item.ref.span.start,
+        end: item.ref.span.end,
+      }),
+    })),
+  );
+
+const buildModuleAbi = (
+  packageName: string,
+  expectedKind: AssetSourceUnit['kind'],
+  unit: AssetSourceUnit,
+): WorkspaceModuleAbi | undefined =>
+  expectedKind === 'module'
+    ? {
+        packageName,
+        subpath: '',
+        exports: Object.freeze(
+          unit.declarations.filter((declaration) => declaration.exported).map(declarationAbi),
+        ),
+      }
+    : undefined;
 
 const convertParserDiagnostic = (
   packageName: string,
@@ -184,31 +207,11 @@ const parseSource = (
     );
     return undefined;
   }
-  const imports: WorkspaceParsedImport[] = parsed.unit.imports.map((item: AssetImportDecl) => ({
-    packageName,
-    path,
-    specifier: item.path,
-    alias: item.alias,
-    source: sourceRefFor(packageName, path, {
-      packageName,
-      path,
-      start: item.ref.span.start,
-      end: item.ref.span.end,
-    }),
-  }));
-  const abi =
-    expectedKind === 'module'
-      ? {
-          packageName,
-          subpath: '',
-          exports: Object.freeze(
-            parsed.unit.declarations
-              .filter((declaration) => declaration.exported)
-              .map(declarationAbi),
-          ),
-        }
-      : undefined;
-  return { unit: parsed.unit, imports: Object.freeze(imports), abi };
+  return Object.freeze({
+    unit: parsed.unit,
+    imports: buildParsedImports(packageName, path, parsed.unit),
+    abi: buildModuleAbi(packageName, expectedKind, parsed.unit),
+  });
 };
 
 export const parseWorkspaceSource = (

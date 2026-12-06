@@ -1,5 +1,5 @@
 import type { WorldErosionSpec } from '../../project/world/contract';
-import { createRng } from './noise';
+import { createMulberry32 } from '../../math/rng';
 
 interface DropletBrush {
   readonly offsets: Int32Array;
@@ -390,7 +390,7 @@ const runHydraulicStage = (
   if (hydraulic <= 0 || gridSize < 8) return;
   const droplets = computeDropletCount(hydraulic, gridSize, highRelief);
   const brush = buildErosionBrush(gridSize, 2);
-  const rng = createRng(seed + 9001);
+  const rng = createMulberry32(seed + 9001, true);
   const span = gridSize - 6;
   for (let i = 0; i < droplets; i += 1) {
     const [sx, sz] = [3 + rng() * span, 3 + rng() * span];

@@ -57,7 +57,10 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   };
 };
 
-const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
+const preparePrimitiveStreams = (
+  streams: PrimitiveStreams,
+  deferVertexCache = false,
+): PrimitiveStreams => {
   const welded =
     streams.positions.length >= 9 && streams.indices.length >= 3 && streams.indices.length % 3 === 0
       ? weldPrimitiveGeometry({
@@ -72,7 +75,7 @@ const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams =>
           indices: streams.indices,
         })
       : null;
-  return cacheOrderedStreams(
+  const resolved =
     welded && welded.indices.length > 0
       ? {
           positions: welded.positions,
@@ -85,8 +88,8 @@ const preparePrimitiveStreams = (streams: PrimitiveStreams): PrimitiveStreams =>
           tangents: welded.tangents,
           indices: welded.indices,
         }
-      : streams,
-  );
+      : streams;
+  return deferVertexCache ? resolved : cacheOrderedStreams(resolved);
 };
 
 /** A `COLOR_0` attribute entry; only this module names the attribute. */
@@ -156,18 +159,21 @@ export const compileGltfPrimitive = (
   uv1?: ArrayLike<number>,
   waterDepth?: ArrayLike<number>,
 ): GltfPrimitive => {
-  const streams = preparePrimitiveStreams({
-    positions,
-    normals,
-    uvs,
-    uv1,
-    waterDepth,
-    joints,
-    colors: colors?.values,
-    tangents,
-    indices,
-  });
-  const attributes = writer.addInterleavedVertexAccessors(
+  const streams = preparePrimitiveStreams(
+    {
+      positions,
+      normals,
+      uvs,
+      uv1,
+      waterDepth,
+      joints,
+      colors: colors?.values,
+      tangents,
+      indices,
+    },
+    writer.deferVertexCache,
+  );
+  const attr = writer.addInterleavedVertexAccessors(
     streams.positions,
     streams.normals,
     streams.uvs,
@@ -175,30 +181,25 @@ export const compileGltfPrimitive = (
     streams.colors,
     streams.tangents,
   );
-  const texcoord1 =
-    streams.uv1 !== undefined ? writer.addNormalizedVec2Accessor(streams.uv1) : undefined;
-  const depthAcc =
-    streams.waterDepth !== undefined
-      ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
-      : undefined;
+  const uv1Acc = streams.uv1 ? writer.addNormalizedVec2Accessor(streams.uv1) : undefined;
+  const depthAcc = streams.waterDepth
+    ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
+    : undefined;
   return {
     attributes: {
-      POSITION: attributes.position,
-      NORMAL: attributes.normal,
-      ...(attributes.tangent === undefined ? {} : { TANGENT: attributes.tangent }),
-      ...(attributes.uv === undefined ? {} : { TEXCOORD_0: attributes.uv }),
-      ...(texcoord1 === undefined ? {} : { TEXCOORD_1: texcoord1 }),
-      ...(depthAcc === undefined ? {} : { _WATER_DEPTH: depthAcc }),
-      ...vertexColorAttribute(attributes.color),
-      ...(attributes.joints === undefined || attributes.weights === undefined
-        ? {}
-        : {
-            JOINTS_0: attributes.joints,
-            WEIGHTS_0: attributes.weights,
-          }),
+      POSITION: attr.position,
+      NORMAL: attr.normal,
+      ...(attr.tangent !== undefined ? { TANGENT: attr.tangent } : {}),
+      ...(attr.uv !== undefined ? { TEXCOORD_0: attr.uv } : {}),
+      ...(uv1Acc !== undefined ? { TEXCOORD_1: uv1Acc } : {}),
+      ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
+      ...vertexColorAttribute(attr.color),
+      ...(attr.joints !== undefined && attr.weights !== undefined
+        ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
+        : {}),
     },
     indices: writer.addIndexAccessor(streams.indices),
-    ...(material === undefined ? {} : { material }),
+    ...(material !== undefined ? { material } : {}),
     mode: 4,
   };
 };

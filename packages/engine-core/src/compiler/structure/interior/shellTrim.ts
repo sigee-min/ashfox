@@ -6,7 +6,7 @@ import {
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from './contract';
-import { cellKey } from './zoneRect';
+import { packCellKey } from '../tiles/voxelKey';
 
 export type B6 = readonly [number, number, number, number, number, number];
 export type TileTuple = readonly [string, string, string, string, string, string];
@@ -110,16 +110,16 @@ export const st = (
   return bx(id, b, tile, tag, layer, tint);
 };
 
-export const wallCellKey = (wc: WallSpan, u: number): string => {
+export const wallCellKey = (wc: WallSpan, u: number): number => {
   const cellFixed = wc.inward > 0 ? Math.floor(wc.fixed / U) : Math.floor(wc.fixed / U) - 1;
-  return wc.alongX ? cellKey(u, cellFixed) : cellKey(cellFixed, u);
+  return wc.alongX ? packCellKey(u, cellFixed) : packCellKey(cellFixed, u);
 };
 
 const emitPerimeterBand = (
   walls: readonly WallSpan[],
   openings: readonly InteriorOpeningSpan[],
   [px, y0, y1, depth, openY, tile, tag, layer, tint]: BandTuple,
-  wallSkipCells: ReadonlySet<string> = new Set(),
+  wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   for (const wc of walls) {
@@ -188,7 +188,7 @@ export const emitWainscot = (
   baseH: number,
   style: WainscotStyle,
   p: TileTuple,
-  wallSkipCells: ReadonlySet<string> = new Set(),
+  wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   if (style === 'none') return [];
   const [fy, cy, out] = [(fromY + 1) * U, toY * U, [] as SubVoxelBoxIR[]];
@@ -301,7 +301,7 @@ export const emitBaseAndMold = (
   p: TileTuple,
   from?: IntVec3,
   to?: IntVec3,
-  wallSkipCells: ReadonlySet<string> = new Set(),
+  wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const bands = [baseboardBand(fromY, arch, p), moldingBand(toY, arch, p)]
     .filter((b): b is BandTuple => b !== null)
@@ -312,7 +312,7 @@ export const emitBaseAndMold = (
   const h = plinth ? 4.8 : 2.8;
   const tl = plinth ? p[4] : p[2];
   for (const c of roomCorners(from, to, 2.0)) {
-    if (!wallSkipCells.has(cellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
+    if (!wallSkipCells.has(packCellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
       bands.push(
         bx(`bb_cnr_${c.key}`, [c.x0, fy, c.z0, c.x1, fy + h, c.z1], tl, 'baseboard_corner'),
       );

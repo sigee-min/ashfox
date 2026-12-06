@@ -1,13 +1,5 @@
-import { clamp01 } from '@ashfox/internal-contracts';
-import {
-  lerp,
-  mixRgb,
-  periodicFbm2,
-  periodicVoronoi2,
-  scaleRgb,
-  smoothstep,
-  warpedFbm2,
-} from './noise';
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
 import {
   hex,
   sampleCobbleField,

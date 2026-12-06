@@ -362,15 +362,34 @@ const expandPositions = (
   }
 };
 
+const localBoxCache = new Map<string, LocalBox>();
+const MAX_LOCAL_BOX_CACHE = 512;
+
 const computeLocalPropBox = (asset: string): LocalBox => {
+  const cached = localBoxCache.get(asset);
+  if (cached) return cached;
+  if (localBoxCache.size >= MAX_LOCAL_BOX_CACHE) localBoxCache.clear();
   const bundle = resolvePropBundle(asset);
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
   if (bundle.foliage) expandPositions(bundle.foliage.positions, lo, hi);
-  if (isArchAsset(asset)) return [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+  if (isArchAsset(asset)) {
+    const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
+    localBoxCache.set(asset, box);
+    return box;
+  }
   const [sxz, sy] = maxSpeciesScale(classifyPropAsset(asset).species);
-  return [lo[0] * sxz, lo[1] * sy, lo[2] * sxz, hi[0] * sxz, hi[1] * sy, hi[2] * sxz];
+  const box: LocalBox = [
+    lo[0] * sxz,
+    lo[1] * sy,
+    lo[2] * sxz,
+    hi[0] * sxz,
+    hi[1] * sy,
+    hi[2] * sxz,
+  ];
+  localBoxCache.set(asset, box);
+  return box;
 };
 
 const expandSingleInstanceBounds = (
@@ -403,11 +422,8 @@ export const expandScatterBounds = (
   min: [number, number, number],
   max: [number, number, number],
 ): void => {
-  const localBoxByAsset = new Map<string, LocalBox>();
   for (const inst of instances) {
-    const box = localBoxByAsset.get(inst.asset) ?? computeLocalPropBox(inst.asset);
-    localBoxByAsset.set(inst.asset, box);
-    expandSingleInstanceBounds(inst, box, min, max);
+    expandSingleInstanceBounds(inst, computeLocalPropBox(inst.asset), min, max);
   }
 };
 

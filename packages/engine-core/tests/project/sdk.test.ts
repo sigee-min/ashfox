@@ -85,8 +85,6 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
           sampleRate: 48000,
           channels: 2,
           playback: { kind: 'loop', startFrame: 4800, endFrame: 48000 },
-          loopStartSample: 4800,
-          loopEndSample: 48000,
         },
       ],
     },

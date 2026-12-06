@@ -9,11 +9,11 @@ import {
   propCellRect,
 } from './facingEnv';
 import { hashSeed01 } from './propsGeo';
+import { packCellKey } from '../tiles/voxelKey';
 import {
   DIRS_4,
   TALL_WALL_PROPS,
   addOccupied,
-  cellKey,
   diningChairPoses,
   isCellBlockedAt,
   propFitsBounds,
@@ -29,11 +29,11 @@ interface FrontSpan {
   readonly y1: number;
   readonly owner?: string;
 }
-type FrontMap = Map<string, FrontSpan[]>;
+type FrontMap = Map<number, FrontSpan[]>;
 
 const isFrontBlockedAt = (
   map: FrontMap,
-  k: string,
+  k: number,
   span: { readonly y0: number; readonly y1: number },
   owner?: string,
 ): boolean =>
@@ -60,7 +60,7 @@ const canPlacePropAt = (
   const span = propSpanY(spec);
   return coords.every(([cx, cz]) => {
     if (cx < bounds.x0 || cx > bounds.x1 || cz < bounds.z0 || cz > bounds.z1) return false;
-    const c = cellKey(cx, cz);
+    const c = packCellKey(cx, cz);
     if (isCellBlockedAt(stairCells, c, span)) return false;
     if (highMount) return true;
     if (isRug) return !isCellBlockedAt(doorClear, c, span);
@@ -75,7 +75,7 @@ const canPlacePropAt = (
 const isWalkableNeighbor = (
   occupied: OccupiedMap,
   spine: CirculationSpine,
-  k: string,
+  k: number,
   span: { readonly y0: number; readonly y1: number },
 ): boolean => spine.spineCells.has(k) || !isCellBlockedAt(occupied, k, span);
 
@@ -87,10 +87,11 @@ const hasAdjacentOpenCell = (
   spine: CirculationSpine,
   span: { readonly y0: number; readonly y1: number },
 ): boolean => {
+  const [ix, iz] = [Math.floor(x), Math.floor(z)];
   for (const [dx, dz] of DIRS_4) {
-    const [nx, nz] = [x + dx, z + dz];
+    const [nx, nz] = [ix + dx, iz + dz];
     if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) continue;
-    if (isWalkableNeighbor(occupied, spine, cellKey(nx, nz), span)) return true;
+    if (isWalkableNeighbor(occupied, spine, packCellKey(nx, nz), span)) return true;
   }
   return false;
 };
@@ -100,7 +101,7 @@ const hasChairExternalAccess = (
   cz: number,
   fdx: number,
   fdz: number,
-  selfCells: ReadonlySet<string>,
+  selfCells: ReadonlySet<number>,
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
   stairCells: OccupiedMap,
@@ -110,7 +111,7 @@ const hasChairExternalAccess = (
     if (dx === fdx && dz === fdz) return false;
     const [nx, nz] = [cx + dx, cz + dz];
     if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
-    const k = cellKey(nx, nz);
+    const k = packCellKey(nx, nz);
     return (
       !selfCells.has(k) &&
       !isCellBlockedAt(occupied, k, span) &&
@@ -129,7 +130,7 @@ const diningAccessPenalty = (
 ): number => {
   if (spec.kind !== 'dining_set') return 0;
   const selfCells = new Set(
-    propFootprintCoords(spec, x, z, bounds).map(([px, pz]) => cellKey(px, pz)),
+    propFootprintCoords(spec, x, z, bounds).map(([px, pz]) => packCellKey(px, pz)),
   );
   let pen = 0;
   for (const pose of diningChairPoses(spec, x, z)) {
@@ -154,7 +155,7 @@ const criticalPenalty = (
 ): number => {
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, spine, span) ? 0 : 25;
   for (const [cx, cz] of propFootprintCoords(spec, x, z, bounds)) {
-    if (isFrontBlockedAt(reservedFront, cellKey(cx, cz), span, spec.group_id)) pen += 120;
+    if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id)) pen += 120;
   }
   return pen + diningAccessPenalty(spec, x, z, bounds, occupied, stairCells, span);
 };
@@ -350,14 +351,14 @@ export const markPlacedProp = (
   const bounds = resolveZoneRect(room, spec.zone_id);
   const { y0, y1 } = propSpanY(placedSpec);
   for (const [cx, cz] of propFootprintCoords(placedSpec, rx, rz, bounds)) {
-    addOccupied(occupied, cellKey(cx, cz), y0, y1);
+    addOccupied(occupied, packCellKey(cx, cz), y0, y1);
   }
   if (FRONT_ACCESS_KINDS.has(spec.kind)) {
     for (const [fx, fz] of frontCellsOfRect(
       propCellRect(placedSpec),
       effectivePropFacing(placedSpec),
     )) {
-      const k = cellKey(fx, fz);
+      const k = packCellKey(fx, fz);
       const list = reservedFront.get(k) ?? [];
       list.push({ y0, y1, ...(spec.group_id ? { owner: spec.group_id } : {}) });
       reservedFront.set(k, list);

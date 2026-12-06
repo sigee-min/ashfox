@@ -1,6 +1,5 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { smoothstep } from '../../../../math/scalar';
 import { classifyPropAsset } from './worldPropShapes';
 
 interface TreeCanopyItem {

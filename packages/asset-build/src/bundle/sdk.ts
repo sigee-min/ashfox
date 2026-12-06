@@ -48,12 +48,6 @@ const toSoundSdkAsset = (asset: CatalogAsset, hooksPath: string | undefined): Sd
       sampleRate: variant.sample_rate,
       channels: variant.channels,
       playback: variant.playback,
-      ...(variant.playback.kind === 'loop'
-        ? {
-            loopStartSample: variant.playback.startFrame,
-            loopEndSample: variant.playback.endFrame,
-          }
-        : {}),
     };
   });
   return {

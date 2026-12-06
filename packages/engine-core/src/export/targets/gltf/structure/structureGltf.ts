@@ -19,6 +19,7 @@ import type {
 import { appendHooksToGltfDocument } from '../hooksEmit';
 import { attachStructureLods } from '../lod/lodEmit';
 import { encodeOrderedGltfTextures as encodeGltfTextures } from '../lod/lodMat';
+import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { optionalLinearVertexColors } from '../../../../textures/vertexColor';
 import type { BakedStaticPropPrimitive } from './atlasSlice';
@@ -166,6 +167,7 @@ const finalizeBuiltStructureGltf = (
           customBounds,
           bakedLod1Prims,
           propTextures,
+          deferVertexCache: ctx.writer.deferVertexCache,
         })
       : base;
   return {
@@ -221,7 +223,7 @@ export const buildStructureGltf = (
   product: StructureProduct,
   options: { readonly includeLods?: boolean } = {},
 ): BuiltStructureGltf => {
-  const writer = new GltfBinaryWriter();
+  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const { textures: rawTextures, modelTexRemap } = collectUsedTextures(product);
   const { bakedStaticPrims, bakedLod1Prims, propGroups } = partitionStructureProps(
     product,

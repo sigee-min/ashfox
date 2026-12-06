@@ -5,7 +5,7 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
 import { ATLAS_ALBEDO_SLOT_COUNT, ATLAS_SLOT_ALBEDO, atlasSlotAlbedoSrgb } from './worldAtlas';
@@ -263,7 +263,7 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
-  const writer = new GltfBinaryWriter();
+  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const prim = compileGltfPrimitive(
     writer,
     mesh.positions,

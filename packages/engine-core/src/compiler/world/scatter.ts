@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { createMulberry32 } from '../../math/rng';
 import type {
   WorldScatterAvoid,
   WorldScatterSpec,
@@ -15,7 +16,7 @@ import {
 } from './contract';
 import { distToPlacementBox } from './footprint';
 import { isVillageOrBuildingLandUse, landUseAt, scatterPropRadius } from './landUse';
-import { createRng, sampleVoxelColumnElevation } from './noise';
+import { sampleVoxelColumnElevation } from './noise';
 
 const distToPolyline = (
   px: number,
@@ -266,7 +267,7 @@ const tryPlaceCandidate = (
 const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   if (ctx.rule.density <= 0) return [];
   const { size, seed } = ctx.source.terrain;
-  const rng = createRng(seed + ctx.rule.seedOffset * 4099);
+  const rng = createMulberry32(seed + ctx.rule.seedOffset * 4099, true);
   const cell = Math.max(
     1e-6,
     Math.max(ctx.rule.minSpacing, ctx.rule.cluster?.spacing ?? 0) / Math.SQRT2,

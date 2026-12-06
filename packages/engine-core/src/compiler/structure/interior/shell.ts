@@ -32,7 +32,7 @@ import {
   type TileTuple,
   type WallSpan,
 } from './shellTrim';
-import { cellKey, resolvePlatformRect } from './zoneRect';
+import { resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
 
 interface InteriorShellResult {
@@ -202,7 +202,7 @@ const emitFloorCell = (
 
 const collectSunkenMask = (
   input: InteriorRoomInput,
-  stairShaftCells: ReadonlySet<string>,
+  stairShaftCells: ReadonlySet<number>,
 ): ReadonlySet<number> => {
   const cut = new Set<number>();
   for (const vol of input.volumes) {
@@ -211,10 +211,7 @@ const collectSunkenMask = (
     for (let z = oz; z < oz + d; z += 1)
       for (let x = ox; x < ox + w; x += 1) cut.add(packCellKey(x, z));
   }
-  for (const k of stairShaftCells) {
-    const idx = k.indexOf(',');
-    cut.add(packCellKey(Number(k.slice(0, idx)), Number(k.slice(idx + 1))));
-  }
+  for (const k of stairShaftCells) cut.add(k);
   return cut;
 };
 
@@ -241,14 +238,17 @@ const emitCornerPosts = (
   baseH: number,
   arch: InteriorArchitectureSpec,
   p: TileTuple,
-  wallSkipCells: ReadonlySet<string> = new Set(),
+  wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const [fy, cy] = [(from[1] + 1) * U, to[1] * U];
   if (cy - fy < 32) return [];
   const tl = arch.baseboard === 'stone_plinth' ? p[4] : p[2];
   const out: SubVoxelBoxIR[] = [];
   for (const c of roomCorners(from, to, 1.5)) {
-    if (wallSkipCells.has(cellKey(c.ux, c.uz)) || !cornerClear(c, openings, from[1] + 1, to[1] - 1))
+    if (
+      wallSkipCells.has(packCellKey(c.ux, c.uz)) ||
+      !cornerClear(c, openings, from[1] + 1, to[1] - 1)
+    )
       continue;
     out.push(bx(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
     const [cx0, cx1] = [
@@ -373,7 +373,7 @@ const emitWallSpanDecor = (
   seed: number,
   shelfBudget: number,
   out: SubVoxelBoxIR[],
-  wallSkipCells: ReadonlySet<string>,
+  wallSkipCells: ReadonlySet<number>,
 ): number => {
   const fy = (from[1] + 1) * U;
   const tallForShelf = to[1] * U - fy >= 56;
@@ -407,7 +407,7 @@ const emitWallDecor = (
   dna: StyleDna,
   p: TileTuple,
   seed: number,
-  wallSkipCells: ReadonlySet<string>,
+  wallSkipCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
   const out: SubVoxelBoxIR[] = [];

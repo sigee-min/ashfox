@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { WaveguideSource } from './contract';
 import { evaluate } from './curve';
-import { clamp } from './dsp';
 import { createSvf } from './filter';
 import { DC_BLOCK_POLE, tunedLoopDelay, type LoopFilters } from './waveguideTuning';
 
