@@ -167,10 +167,10 @@ module foliage {
       cube mid{origin=(-5u*bush_scale,3.5u*bush_scale,-5u*bush_scale);size=(10u,5u,10u);surface=skin.mound_mid;}
       cube crown{origin=(-4u*bush_scale,7.2u*bush_scale,-3.5u*bush_scale);size=(7u,4u,7u);surface=skin.mound_main;}
       cube top{origin=(-3u*bush_scale,9.2u*bush_scale,-3.5u*bush_scale);size=(7u,4u,7u);surface=skin.mound_main;}
-      plane sp_n{origin=(-2u*bush_scale,4.5u*bush_scale,-8u*bush_scale);size=(4u,3u);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,6u*bush_scale,-8u*bush_scale);rotation=(28deg,0deg,0deg);surface=skin.leaf_card;}
-      plane sp_s{origin=(-2u*bush_scale,4.5u*bush_scale,8u*bush_scale);size=(4u,3u);u_axis=(-1,0,0);v_axis=(0,1,0);pivot=(0u,6u*bush_scale,8u*bush_scale);rotation=(-28deg,0deg,0deg);surface=skin.leaf_card;}
-      plane sp_w{origin=(-8u*bush_scale,4.5u*bush_scale,-2u*bush_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);pivot=(-8u*bush_scale,6u*bush_scale,0u);rotation=(0deg,0deg,28deg);surface=skin.leaf_card;}
-      plane sp_e{origin=(8u*bush_scale,4.5u*bush_scale,-2u*bush_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);pivot=(8u*bush_scale,6u*bush_scale,0u);rotation=(0deg,0deg,-28deg);surface=skin.leaf_card;}
+      plane sp_n{origin=(-2u*bush_scale,3u*bush_scale,-6.8u*bush_scale);size=(4u,3u);u_axis=(1,0,0);v_axis=(0,1,0);rotation=(28deg,0deg,0deg);surface=skin.leaf_card;}
+      plane sp_s{origin=(2u*bush_scale,3u*bush_scale,6.8u*bush_scale);size=(4u,3u);u_axis=(-1,0,0);v_axis=(0,1,0);rotation=(-28deg,0deg,0deg);surface=skin.leaf_card;}
+      plane sp_w{origin=(-6.8u*bush_scale,3u*bush_scale,-2u*bush_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);rotation=(0deg,0deg,28deg);surface=skin.leaf_card;}
+      plane sp_e{origin=(6.8u*bush_scale,3u*bush_scale,2u*bush_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);rotation=(0deg,0deg,-28deg);surface=skin.leaf_card;}
      }
     }
    }
@@ -197,14 +197,14 @@ module foliage {
       cube cr_e{origin=(-0.5u*bush_scale,7.6u*bush_scale,-2.5u*bush_scale);size=(6u,4u,6u);surface=skin.mound_main;}
       cube top{origin=(-3u*bush_scale,9.2u*bush_scale,-3u*bush_scale);size=(6u,4u,6u);surface=skin.mound_main;}
       cube b_nw{origin=(-6.8u*bush_scale,7.4u*bush_scale,-4.8u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
-      cube b_ne{origin=(4.2u*bush_scale,7.4u*bush_scale,-4.2u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
-      cube b_se{origin=(3.6u*bush_scale,4.8u*bush_scale,6.8u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
-      cube b_sw{origin=(-6.8u*bush_scale,4.4u*bush_scale,4.5u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
+      cube b_ne{origin=(3.8u*bush_scale,7.4u*bush_scale,-3.8u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
+      cube b_se{origin=(3.6u*bush_scale,3.6u*bush_scale,5.4u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
+      cube b_sw{origin=(-6.2u*bush_scale,3.6u*bush_scale,4.5u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
       cube b_top{origin=(-0.5u*bush_scale,11.4u*bush_scale,0.2u*bush_scale);size=(2u,2u,2u);surface=skin.berry;}
-      plane sp_n{origin=(-3.5u*bush_scale,3u*bush_scale,-8.2u*bush_scale);size=(7u,6u);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,6u*bush_scale,-8.2u*bush_scale);rotation=(28deg,0deg,0deg);surface=skin.leaf_card;}
-      plane sp_s{origin=(-3.5u*bush_scale,3u*bush_scale,8.2u*bush_scale);size=(7u,6u);u_axis=(-1,0,0);v_axis=(0,1,0);pivot=(0u,6u*bush_scale,8.2u*bush_scale);rotation=(-28deg,0deg,0deg);surface=skin.leaf_card;}
-      plane sp_w{origin=(-8.2u*bush_scale,3u*bush_scale,-3.5u*bush_scale);size=(7u,6u);u_axis=(0,0,1);v_axis=(0,1,0);pivot=(-8.2u*bush_scale,6u*bush_scale,0u);rotation=(0deg,0deg,28deg);surface=skin.leaf_card;}
-      plane sp_e{origin=(8.2u*bush_scale,3u*bush_scale,-3.5u*bush_scale);size=(7u,6u);u_axis=(0,0,-1);v_axis=(0,1,0);pivot=(8.2u*bush_scale,6u*bush_scale,0u);rotation=(0deg,0deg,-28deg);surface=skin.leaf_card;}
+      plane sp_n{origin=(-3.5u*bush_scale,3u*bush_scale,-6.8u*bush_scale);size=(7u,6u);u_axis=(1,0,0);v_axis=(0,1,0);rotation=(28deg,0deg,0deg);surface=skin.leaf_card;}
+      plane sp_s{origin=(3.5u*bush_scale,3u*bush_scale,6.8u*bush_scale);size=(7u,6u);u_axis=(-1,0,0);v_axis=(0,1,0);rotation=(-28deg,0deg,0deg);surface=skin.leaf_card;}
+      plane sp_w{origin=(-6.8u*bush_scale,3u*bush_scale,-3.5u*bush_scale);size=(7u,6u);u_axis=(0,0,1);v_axis=(0,1,0);rotation=(0deg,0deg,28deg);surface=skin.leaf_card;}
+      plane sp_e{origin=(6.8u*bush_scale,3u*bush_scale,3.5u*bush_scale);size=(7u,6u);u_axis=(0,0,-1);v_axis=(0,1,0);rotation=(0deg,0deg,-28deg);surface=skin.leaf_card;}
      }
     }
    }
@@ -234,8 +234,8 @@ module foliage {
       cube dm_n{origin=(-6u*tree_scale,23u*tree_scale,-11u*tree_scale);size=(11u,8u,11u);surface=skin.crown_mid;}
       cube dt_1{origin=(-7u*tree_scale,29u*tree_scale,-6u*tree_scale);size=(9u,6u,9u);surface=skin.crown_top;}
       cube dt_2{origin=(-3u*tree_scale,32u*tree_scale,-4u*tree_scale);size=(9u,6u,9u);surface=skin.crown_top;}
-      plane sp_w{origin=(-12u*tree_scale,24u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);pivot=(-12u*tree_scale,26u*tree_scale,0u);rotation=(0deg,0deg,24deg);surface=skin.leaf_sprig;}
-      plane sp_e{origin=(12u*tree_scale,23u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);pivot=(12u*tree_scale,25u*tree_scale,0u);rotation=(0deg,0deg,-24deg);surface=skin.leaf_sprig;}
+      plane sp_w{origin=(-11.2u*tree_scale,24u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);rotation=(0deg,0deg,24deg);surface=skin.leaf_sprig;}
+      plane sp_e{origin=(10.5u*tree_scale,23u*tree_scale,2u*tree_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);rotation=(0deg,0deg,-24deg);surface=skin.leaf_sprig;}
      }
     }
    }
@@ -260,8 +260,8 @@ module foliage {
       cube pm2{origin=(-3u*tree_scale,27u*tree_scale,-4u*tree_scale);size=(11u,5u,11u);surface=skin.crown_mid;}
       cube pt{origin=(-5u*tree_scale,31u*tree_scale,-5u*tree_scale);size=(7u,4u,7u);surface=skin.crown_top;}
       cube pc{origin=(-3u*tree_scale,34u*tree_scale,-3u*tree_scale);size=(7u,4u,7u);surface=skin.crown_top;}
-      plane sp_n{origin=(-2u*tree_scale,26u*tree_scale,-8u*tree_scale);size=(4u,3u);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,28u*tree_scale,-8u*tree_scale);rotation=(24deg,0deg,0deg);surface=skin.leaf_sprig;}
-      plane sp_s{origin=(-2u*tree_scale,26u*tree_scale,8u*tree_scale);size=(4u,3u);u_axis=(-1,0,0);v_axis=(0,1,0);pivot=(0u,28u*tree_scale,8u*tree_scale);rotation=(-24deg,0deg,0deg);surface=skin.leaf_sprig;}
+      plane sp_n{origin=(-2u*tree_scale,26u*tree_scale,-6.5u*tree_scale);size=(4u,3u);u_axis=(1,0,0);v_axis=(0,1,0);rotation=(24deg,0deg,0deg);surface=skin.leaf_sprig;}
+      plane sp_s{origin=(2u*tree_scale,26u*tree_scale,6.5u*tree_scale);size=(4u,3u);u_axis=(-1,0,0);v_axis=(0,1,0);rotation=(-24deg,0deg,0deg);surface=skin.leaf_sprig;}
      }
     }
    }
@@ -286,8 +286,8 @@ module foliage {
       cube w4{origin=(-5u*tree_scale,27u*tree_scale,-5u*tree_scale);size=(10u,6u,10u);pivot=(0u,30u*tree_scale,0u);rotation=(0deg,45deg,0deg);surface=skin.crown_mid;}
       cube w5{origin=(-2.5u*tree_scale,32u*tree_scale,-2.5u*tree_scale);size=(5u,6u,5u);surface=skin.crown_top;}
       cube sp{origin=(-2.5u*tree_scale,36u*tree_scale,-2.5u*tree_scale);size=(5u,6u,5u);pivot=(0u,39u*tree_scale,0u);rotation=(0deg,45deg,0deg);surface=skin.crown_top;}
-      plane sp_w{origin=(-7u*tree_scale,16u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);pivot=(-7u*tree_scale,18u*tree_scale,0u);rotation=(0deg,0deg,26deg);surface=skin.leaf_sprig;}
-      plane sp_e{origin=(7u*tree_scale,16u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);pivot=(7u*tree_scale,18u*tree_scale,0u);rotation=(0deg,0deg,-26deg);surface=skin.leaf_sprig;}
+      plane sp_w{origin=(-6.5u*tree_scale,16u*tree_scale,-2u*tree_scale);size=(4u,3u);u_axis=(0,0,1);v_axis=(0,1,0);rotation=(0deg,0deg,26deg);surface=skin.leaf_sprig;}
+      plane sp_e{origin=(6.5u*tree_scale,16u*tree_scale,2u*tree_scale);size=(4u,3u);u_axis=(0,0,-1);v_axis=(0,1,0);rotation=(0deg,0deg,-26deg);surface=skin.leaf_sprig;}
      }
     }
    }

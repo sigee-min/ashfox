@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   compileDirectoryWorkspace,
+  evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
 } from '../../src';
@@ -55,6 +56,7 @@ const assertOk = (spec: string, entryName: string, entryPath: string, source: st
     virtualLibs,
   );
   assert.equal(res.ok, true, `Failed ${spec}: ${JSON.stringify(res.ok ? [] : res.diagnostics)}`);
+  return res;
 };
 
 assertOk(
@@ -184,20 +186,31 @@ assertOk(
   'models/log_test.ashfox',
   `ashfox 1\nmodel log_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FallenLogSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart bark_top box { fill = tone; } chart hollow box { fill = tone; } chart stub box { fill = tone; } chart moss box { fill = tone; } chart fungus box { fill = tone; } } }\n  use fol.FallenLog as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-assertOk(
+const assertNoFloating = (spec: string, entry: string, file: string, src: string): void => {
+  const res = assertOk(spec, entry, file, src);
+  if (!res.ok) return;
+  const prod = res.products.find((p) => p.kind === 'model');
+  assert.ok(prod && prod.kind === 'model');
+  const gate = evaluateAssetQuality(prod).hardGates.find(
+    (g) => g.id === 'no_disconnected_floating_parts',
+  );
+  assert.equal(gate?.passed, true, `${spec}: ${gate?.message ?? 'missing gate'}`);
+};
+
+assertNoFloating(
   'std/model/nature/foliage#BerryBush',
   'bush_test',
   'models/bush_test.ashfox',
   `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart mound_main box { fill = tone; } chart mound_mid box { fill = tone; } chart mound_low box { fill = tone; } chart berry box { fill = tone; } chart leaf_card flat { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-assertOk(
+assertNoFloating(
   'std/model/nature/foliage#Bush',
   'plain_bush_test',
   'models/plain_bush_test.ashfox',
   `ashfox 1\nmodel plain_bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ShrubSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart mound_main box { fill = tone; } chart mound_mid box { fill = tone; } chart mound_low box { fill = tone; } chart leaf_card flat { fill = tone; } } }\n  use fol.Bush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
-  assertOk(
+  assertNoFloating(
     `std/model/nature/foliage#${treeComp}`,
     `${treeComp.toLowerCase()}_test`,
     `models/${treeComp.toLowerCase()}_test.ashfox`,
