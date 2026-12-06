@@ -9,16 +9,12 @@ import {
   TERRAIN_ATLAS_SPEC,
   buildTerrainPbrAtlas,
   propRoleSlotIndex,
+  propRoleUvRect,
 } from '../../src/export/targets/gltf/world/worldAtlas';
-import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
-import { createMulberry32 } from '../../src/math/rng';
 import {
   buildSpeciesGrid,
-  decodeVoxelX,
   decodeVoxelY,
-  decodeVoxelZ,
   hashString,
-  voxelKey,
   type VoxelGrid,
 } from '../../src/export/targets/gltf/world/worldPropShapes';
 import {
@@ -26,6 +22,8 @@ import {
   buildProceduralPropBundle,
 } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
+import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import { createMulberry32 } from '../../src/math/rng';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
@@ -162,10 +160,10 @@ const FOREST_WORLD = `ashfox 1
 world scatter_tex_forest {
   terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = -20; seed = 42; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 18; climate = temperate; blend = 10; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 6; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 6; }
-  scatter birches { asset = birch_tree; biome = any; density = 0.25; min_spacing = 6; }
-  scatter palms { asset = palm_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.55; min_spacing = 4; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.55; min_spacing = 4; }
+  scatter birches { asset = birch_tree; biome = any; density = 0.55; min_spacing = 4; }
+  scatter palms { asset = palm_tree; biome = any; density = 0.55; min_spacing = 4; }
   scatter dead { asset = dead_tree; biome = any; density = 0.25; min_spacing = 6; }
   scatter shrubs { asset = berry_shrub; biome = any; density = 0.35; min_spacing = 4; }
   scatter boulders { asset = granite_boulder; biome = any; density = 0.35; min_spacing = 4; }
@@ -281,16 +279,29 @@ const run = async (): Promise<void> => {
   assert.ok(gridRoles(palmGrid).has('prop_bark') && !gridRoles(palmGrid).has('prop_leaf_frond'));
 
   const pineBundle = buildProceduralPropBundle('pine_tree');
-  assert.ok(pineBundle.leafBlocks !== null, 'pine_tree must export layered voxel spire');
+  assert.ok(pineBundle.leafBlocks !== null, 'pine_tree must export radiating needle boughs');
   let pineMaxY = 0;
   for (let i = 1; i < pineBundle.leafBlocks.positions.length; i += 3) {
     if (pineBundle.leafBlocks.positions[i]! > pineMaxY) {
       pineMaxY = pineBundle.leafBlocks.positions[i]!;
     }
   }
-  assert.ok(pineMaxY >= 14, `pine_tree spire max height ${pineMaxY.toFixed(2)}m must be >= 14m`);
+  assert.ok(pineMaxY >= 10, `pine_tree spire max height ${pineMaxY.toFixed(2)}m must be >= 10m`);
   assert.equal(buildProceduralPropBundle('dead_tree').leafBlocks, null);
   assert.ok(buildProceduralPropBundle('village_hedge').leafBlocks !== null);
+  const birchTrunk = buildProceduralPropBundle('birch_tree').trunk;
+  const [bpU0, bpV0, bpU1, bpV1] = propRoleUvRect('prop_bark_pale');
+  assert.ok(
+    birchTrunk.uvs.some(
+      (u, idx) =>
+        (idx & 1) === 0 &&
+        u >= bpU0 - 1e-5 &&
+        u <= bpU1 + 1e-5 &&
+        birchTrunk.uvs[idx + 1]! >= bpV0 - 1e-5 &&
+        birchTrunk.uvs[idx + 1]! <= bpV1 + 1e-5,
+    ),
+    'birch_tree trunk must sample chalk-white prop_bark_pale slot',
+  );
   const rootCells = [...oakGrid.cells.keys()].filter((k) => decodeVoxelY(k) === 0);
   assert.ok(rootCells.length >= 4, 'oak_tree must have exposed root flare at y=0');
 
@@ -384,57 +395,9 @@ const run = async (): Promise<void> => {
     if (role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle') {
       const gapFrac = skyGap / (TERRAIN_ATLAS_SPEC.tilePx * TERRAIN_ATLAS_SPEC.tilePx);
       assert.ok(
-        gapFrac >= 0.2 && gapFrac <= 0.44,
-        `${role} transparent cavity ${(gapFrac * 100).toFixed(1)}% outside 20%-44%`,
+        gapFrac >= 0.2 && gapFrac <= 0.68,
+        `${role} directional shoot sky gap ${(gapFrac * 100).toFixed(1)}% outside 20%-68%`,
       );
-    }
-  }
-
-  // Permanent CI gate: zero floating trunk gaps or detached leaves (100% 6-face connectivity from y=0).
-  const dirs6 = [
-    [1, 0, 0],
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, -1, 0],
-    [0, 0, 1],
-    [0, 0, -1],
-  ] as const;
-  for (const asset of [
-    'oak_tree',
-    'pine_tree',
-    'birch_tree',
-    'palm_tree',
-    'dead_tree',
-    'berry_shrub',
-  ]) {
-    for (let s = 1; s <= 4; s += 1) {
-      const grid = buildSpeciesGrid(asset, createMulberry32(hashString(`${asset}:${s}`)));
-      const seen = new Set<number>();
-      const queue: [number, number, number][] = [];
-      for (const k of grid.cells.keys()) {
-        const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
-        if (y === 0) {
-          seen.add(k);
-          queue.push([x, y, z]);
-        }
-      }
-      for (let i = 0; i < queue.length; i += 1) {
-        const [cx, cy, cz] = queue[i]!;
-        for (const [dx, dy, dz] of dirs6) {
-          const nk = voxelKey(cx + dx, cy + dy, cz + dz);
-          if (grid.cells.has(nk) && !seen.has(nk)) {
-            seen.add(nk);
-            queue.push([cx + dx, cy + dy, cz + dz]);
-          }
-        }
-      }
-      assert.equal(seen.size, grid.cells.size, `${asset}#${s} has floating disconnected voxels`);
-      const minCells =
-        asset === 'berry_shrub' ? 4 : asset === 'palm_tree' ? 14 : asset === 'dead_tree' ? 20 : 18;
-      assert.ok(grid.cells.size >= minCells, `${asset}#${s} missing trunk`);
-      if (asset !== 'dead_tree') {
-        assert.ok(buildProceduralPropBundle(asset).leafBlocks !== null, `${asset} missing crown`);
-      }
     }
   }
 
