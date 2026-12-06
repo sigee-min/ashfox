@@ -271,3 +271,18 @@ assert.match(
   gdRuntime,
   /_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = 28\.0/,
 );
+assert.match(gdRuntime, /set_surface_override_material\(s,/);
+assert.equal(
+  gdRuntime
+    .slice(
+      gdRuntime.indexOf('func _index_and_share_scope('),
+      gdRuntime.indexOf('if _is_water_mesh(cur):'),
+    )
+    .includes('material_override'),
+  false,
+  'Godot multi-surface scatter deduplicates per surface without overwriting mi.material_override',
+);
+assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);
+assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
+assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
+assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);

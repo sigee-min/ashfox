@@ -314,7 +314,6 @@ for (const [name, src] of [
   );
 }
 
-<<<<<<< HEAD
 // 6. Simulated-Gerstner seam gate (t=0.73s, uWaveHeight=1.5): <=1e-4m intra-chunk & inter-chunk seams
 {
   const key3 = (v: GlbWaterVertex) =>
@@ -465,16 +464,34 @@ for (const [name, src] of [
 }
 // 8. Stitched 4x4 deep-water cells slash triangle count >=70% with zero T-junctions
 {
-  const deepWorld = compileWorld(parseWorldSource('ashfox 1\nworld deep_sea { terrain { size = 128u; chunk_size = 64u; sea_level = 20; ocean_floor = -10; seed = 1; } }', 'deep_sea.ashfox'));
+  const deepWorld = compileWorld(
+    parseWorldSource(
+      'ashfox 1\nworld deep_sea { terrain { size = 128u; chunk_size = 64u; sea_level = 20; ocean_floor = -10; seed = 1; } }',
+      'deep_sea.ashfox',
+    ),
+  );
   const oceanBuf = buildVoxelRegionMesh(deepWorld, -64, -64, 64, 1).water!;
   assert.ok(oceanBuf.indices.length / 3 <= 64 * 64 * 2 * 0.3);
   assertWatertightAndIdenticalCorners(oceanBuf, 'stitched 64x64 deep ocean');
   assertWindingMatchesNormals(oceanBuf, 'stitched 64x64 deep ocean');
-  const [lakeN, lakeH, lakeW] = [16, new Float32Array(256).fill(-10), new Float32Array(256).fill(0)];
+  const [lakeN, lakeH, lakeW] = [
+    16,
+    new Float32Array(256).fill(-10),
+    new Float32Array(256).fill(0),
+  ];
   for (let i = 0; i < lakeN; i += 1) {
-    for (const idx of [i, 15 * lakeN + i, i * lakeN, i * lakeN + 15]) [lakeH[idx], lakeW[idx]] = [4, -10];
+    for (const idx of [i, 15 * lakeN + i, i * lakeN, i * lakeN + 15])
+      [lakeH[idx], lakeW[idx]] = [4, -10];
   }
-  const lakeBuf = emitWaterSurfaceFromArrays({ ...world, waterfalls: [], rivers: [], bridges: [] }, lakeH, lakeW, lakeN, -8, -8, 1)!;
+  const lakeBuf = emitWaterSurfaceFromArrays(
+    { ...world, waterfalls: [], rivers: [], bridges: [] },
+    lakeH,
+    lakeW,
+    lakeN,
+    -8,
+    -8,
+    1,
+  )!;
   assertWatertightAndIdenticalCorners(lakeBuf, 'stitched 16x16 rim lake');
   assertWindingMatchesNormals(lakeBuf, 'stitched 16x16 rim lake');
 }

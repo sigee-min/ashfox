@@ -440,22 +440,64 @@ namespace Ashfox.Runtime
             _waterGridY = new float[_waterGridW * _waterGridW];
             for (int i = 0; i < _waterGridY.Length; i++) _waterGridY[i] = float.NaN;
         }
-        private void StampWaterBoundsToGrid(Bounds b)
+        private static bool IsLod12Water(Renderer r) =>
+            r.gameObject.name.Contains("_LOD1", StringComparison.Ordinal) ||
+            r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal) ||
+            (r.transform.parent != null && (r.transform.parent.name.Contains("_LOD1", StringComparison.Ordinal) || r.transform.parent.name.Contains("_LOD2", StringComparison.Ordinal)));
+        private void MarkWaterCell(int gx, int gz, float y)
         {
+            if (gx < 0 || gx >= _waterGridW || gz < 0 || gz >= _waterGridW) return;
+            int idx = gz * _waterGridW + gx;
+            if (float.IsNaN(_waterGridY[idx]) || y > _waterGridY[idx]) _waterGridY[idx] = y;
+            _hasWaterGridData = true;
+        }
+        private static bool PointInTri2D(float px, float pz, Vector3 a, Vector3 b, Vector3 c)
+        {
+            float d0 = (px - b.x) * (a.z - b.z) - (a.x - b.x) * (pz - b.z);
+            float d1 = (px - c.x) * (b.z - c.z) - (b.x - c.x) * (pz - c.z);
+            float d2 = (px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z);
+            return !((d0 < -1e-4f || d1 < -1e-4f || d2 < -1e-4f) && (d0 > 1e-4f || d1 > 1e-4f || d2 > 1e-4f));
+        }
+        private void StampWaterMeshToGrid(Renderer r)
+        {
+            if (IsLod12Water(r)) return;
+            var mf = r.GetComponent<MeshFilter>();
+            var mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null || !mesh.isReadable) return;
             EnsureWaterGrid();
             float half = Mathf.Max(4f, Manifest.size) * 0.5f;
-            float topY = b.max.y;
-            int x0 = Mathf.Clamp(Mathf.FloorToInt((b.min.x + half) / 4f), 0, _waterGridW - 1);
-            int x1 = Mathf.Clamp(Mathf.FloorToInt((b.max.x + half) / 4f), 0, _waterGridW - 1);
-            int z0 = Mathf.Clamp(Mathf.FloorToInt((b.min.z + half) / 4f), 0, _waterGridW - 1);
-            int z1 = Mathf.Clamp(Mathf.FloorToInt((b.max.z + half) / 4f), 0, _waterGridW - 1);
-            for (int gz = z0; gz <= z1; gz++)
-                for (int gx = x0; gx <= x1; gx++)
+            var ltw = r.transform.localToWorldMatrix;
+            var verts = mesh.vertices;
+            var tris = mesh.triangles;
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 v0 = ltw.MultiplyPoint3x4(verts[tris[t]]);
+                Vector3 v1 = ltw.MultiplyPoint3x4(verts[tris[t + 1]]);
+                Vector3 v2 = ltw.MultiplyPoint3x4(verts[tris[t + 2]]);
+                Vector3 n = Vector3.Cross(v1 - v0, v2 - v0);
+                float nMag = n.magnitude;
+                if (nMag < 1e-6f || Mathf.Abs(n.y) < 0.75f * nMag) continue;
+                float y = (v0.y + v1.y + v2.y) / 3f;
+                int x0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(v0.x, Mathf.Min(v1.x, v2.x)) + half) / 4f), 0, _waterGridW - 1);
+                int x1 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Max(v0.x, Mathf.Max(v1.x, v2.x)) + half) / 4f), 0, _waterGridW - 1);
+                int z0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(v0.z, Mathf.Min(v1.z, v2.z)) + half) / 4f), 0, _waterGridW - 1);
+                int z1 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Max(v0.z, Mathf.Max(v1.z, v2.z)) + half) / 4f), 0, _waterGridW - 1);
+                if (x1 - x0 <= 2 && z1 - z0 <= 2)
                 {
-                    int idx = gz * _waterGridW + gx;
-                    if (float.IsNaN(_waterGridY[idx]) || topY > _waterGridY[idx]) _waterGridY[idx] = topY;
+                    for (int gz = z0; gz <= z1; gz++)
+                        for (int gx = x0; gx <= x1; gx++) MarkWaterCell(gx, gz, y);
+                    continue;
                 }
-            _hasWaterGridData = true;
+                MarkWaterCell(Mathf.FloorToInt((v0.x + half) / 4f), Mathf.FloorToInt((v0.z + half) / 4f), y);
+                MarkWaterCell(Mathf.FloorToInt((v1.x + half) / 4f), Mathf.FloorToInt((v1.z + half) / 4f), y);
+                MarkWaterCell(Mathf.FloorToInt((v2.x + half) / 4f), Mathf.FloorToInt((v2.z + half) / 4f), y);
+                for (int gz = z0; gz <= z1; gz++)
+                {
+                    float pz = -half + (gz + 0.5f) * 4f;
+                    for (int gx = x0; gx <= x1; gx++)
+                        if (PointInTri2D(-half + (gx + 0.5f) * 4f, pz, v0, v1, v2)) MarkWaterCell(gx, gz, y);
+                }
+            }
         }
         public float ResolveWaterYAt(Vector3 worldPos)
         {
@@ -519,7 +561,7 @@ namespace Ashfox.Runtime
                     if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) _waterMaterials.Add(r.sharedMaterial);
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
-                    StampWaterBoundsToGrid(r.bounds);
+                    StampWaterMeshToGrid(r);
                     continue;
                 }
                 bool isGround = r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal));

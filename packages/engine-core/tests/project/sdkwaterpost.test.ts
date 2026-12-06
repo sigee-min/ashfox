@@ -16,6 +16,7 @@ import {
   buildTerrainOrientMask,
 } from '../../../../library/sdk/three/v185/worldWaterMath';
 import {
+  bindWorldRootPom,
   injectAshfoxTerrainArrayShader,
   resolveAshfoxTerrainArray,
 } from '../../../../library/sdk/three/v185/worldWaterPom';
@@ -192,20 +193,16 @@ export const assertSinglePassWorldPost = (): void => {
 };
 
 const runGridTests = (): void => {
-  const lod1Water = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
-    new THREE.MeshStandardMaterial({ name: 'world_water' }),
-  );
-  lod1Water.geometry.rotateX(-Math.PI / 2);
-  lod1Water.name = 'c_0_0_LOD1_water';
-  lod1Water.position.y = 99;
-  const lod0Water = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
-    new THREE.MeshStandardMaterial({ name: 'world_water' }),
-  );
-  lod0Water.geometry.rotateX(-Math.PI / 2);
-  lod0Water.name = 'c_0_0_LOD0_water';
-  lod0Water.position.y = 4;
+  const mkW = (name: string, y: number) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ name: 'world_water' }),
+    );
+    m.name = name;
+    m.position.y = y;
+    return m;
+  };
+  const [lod0Water, lod1Water] = [mkW('c_0_0_LOD0_water', 4), mkW('c_0_0_LOD1_water', 99)];
   const { grid: lodGrid } = buildWaterElevationGrid([lod0Water, lod1Water]);
   const lodSample = resolveCameraWaterSample(
     lodGrid,
@@ -226,12 +223,11 @@ const runGridTests = (): void => {
     new THREE.Vector3(0, 0, -1),
     0,
   );
-  assert.equal(binsSample.submerged, true, 'heightBins O(1) lookup detects underwater camera');
-  assert.equal(binsSample.uwY, 7.5);
-  lod0Water.geometry.dispose();
-  lod1Water.geometry.dispose();
-  (lod0Water.material as THREE.Material).dispose();
-  (lod1Water.material as THREE.Material).dispose();
+  assert.equal(binsSample.submerged && binsSample.uwY === 7.5, true);
+  [lod0Water, lod1Water].forEach((w) => {
+    w.geometry.dispose();
+    (w.material as THREE.Material).dispose();
+  });
 };
 
 const runMultiChunkDedupTest = async (): Promise<void> => {
@@ -254,9 +250,9 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
   const disposedTexs: THREE.Texture[] = [];
   const disposedMats: THREE.Material[] = [];
   const closedBitmaps: THREE.Texture[] = [];
-  const mkAtlas = () => {
+  const mkAtlas = (fill = 180) => {
     const tex = new THREE.DataTexture(
-      new Uint8Array(32 * 16 * 4).fill(180),
+      new Uint8Array(32 * 16 * 4).fill(fill),
       32,
       16,
       THREE.RGBAFormat,
@@ -318,8 +314,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       loaded.scene.userData as { __ashfoxArrCache?: Map<string, THREE.DataArrayTexture> }
     ).__ashfoxArrCache;
     assert.equal(cache?.size, 3, 'allocates 1 DataArrayTexture bundle (base/ormh/normal)');
-    const tMats = new Set<unknown>();
-    const lMats = new Set<unknown>();
+    const [tMats, lMats] = [new Set<unknown>(), new Set<unknown>()];
     loaded.scene.traverse((o) => {
       if (o.name === 'chunk_terrain') tMats.add((o as THREE.Mesh).material);
       if (o.name === 'oak_tree_LOD0') lMats.add((o as THREE.Mesh).material);
@@ -327,50 +322,64 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     assert.equal(tMats.size, 1, '4 chunks share 1 canonical world_terrain material');
     assert.equal(lMats.size, 1, '4 chunks share 1 canonical world_leaf_block material');
     const structRoot = new THREE.Group();
-    const texA = mkAtlas();
-    const texB = new THREE.DataTexture(
-      new Uint8Array(32 * 16 * 4).fill(90),
-      32,
-      16,
-      THREE.RGBAFormat,
-    );
-    texB.needsUpdate = true;
-    const origDisposeB = texB.dispose.bind(texB);
-    texB.dispose = () => {
-      disposedTexs.push(texB);
-      origDisposeB();
-    };
-    const sMatA = trackDispose(new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texA }));
-    const sMatB = trackDispose(new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texB }));
-    const sMatC = trackDispose(
+    const [texA, texB] = [mkAtlas(180), mkAtlas(90)];
+    const [sMatA, sMatB, sMatC, sMatD] = [
+      new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texA }),
+      new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texB }),
       new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0xff0000, roughness: 0.2 }),
-    );
-    const sMatD = trackDispose(
       new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0x00ff00, roughness: 0.9 }),
+    ].map(trackDispose);
+    const [g1, g2] = [new THREE.Group(), new THREE.Group()];
+    g1.add(
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatA),
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatC),
     );
-    const g1 = new THREE.Group();
-    g1.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatA));
-    g1.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatC));
-    const g2 = new THREE.Group();
-    g2.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatB));
-    g2.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatD));
+    g2.add(
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatB),
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatD),
+    );
     worldFloraMod.deduplicateWorldMaterials(g1, structRoot);
     worldFloraMod.deduplicateWorldMaterials(g2, structRoot);
     assert.notEqual(
       (g1.children[0] as THREE.Mesh).material,
       (g2.children[0] as THREE.Mesh).material,
-      'structures with same mat name cm_0_0 but distinct textures never deduplicate',
     );
     assert.notEqual(
       (g1.children[1] as THREE.Mesh).material,
       (g2.children[1] as THREE.Mesh).material,
-      'structures with distinct PBR color/roughness never deduplicate',
     );
-    assert.equal(disposedTexs.includes(texA), false, 'distinct structure texA stays alive');
-    assert.equal(disposedTexs.includes(texB), false, 'distinct structure texB stays alive');
+    assert.equal(disposedTexs.includes(texA) || disposedTexs.includes(texB), false);
     assert.equal(disposedMats.length, 6, '6 duplicate chunk materials disposed');
     assert.equal(disposedTexs.length, 9, '9 duplicate chunk atlas textures disposed');
     assert.equal(closedBitmaps.length, 9, '9 duplicate atlas ImageBitmaps closed');
+    const [uvA, uvB] = [0.25, 0.75].map((offX) => {
+      const m = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: mkAtlas() });
+      m.map!.offset.set(offX, 0);
+      m.map!.repeat.set(0.5, 0.5);
+      m.userData.ashfoxTerrainArray = {
+        cols: 2,
+        rows: 1,
+        tilePx: 16,
+        layerCount: 2,
+        orientableLayers: [],
+        lipLayers: [],
+      };
+      return m;
+    });
+    const [u0, u1] = ['c_0_0', 'c_1_0'].map((n, i) =>
+      Object.assign(new THREE.Group(), { name: n }).add(
+        new THREE.Mesh(new THREE.PlaneGeometry(2, 2), i === 0 ? uvA : uvB),
+      ),
+    );
+    [u0!, u1!].forEach((u) => {
+      bindWorldRootPom(u, loaded.scene);
+      worldFloraMod.deduplicateWorldMaterials(u, loaded.scene);
+    });
+    const m0 = (u0!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const m1 = (u1!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    assert.notEqual(m0, m1, 'terrainArray mats with different UV transforms stay distinct');
+    assert.equal(m0.map?.offset.x, 0.25);
+    assert.equal(m1.map?.offset.x, 0.75);
   } finally {
     globalThis.fetch = prevFetch;
   }
@@ -395,23 +404,22 @@ const runAtmoAttachAndHorizonTest = (): void => {
   const atmo = createAshfoxWorldAtmosphere(scene);
   atmo.attach(root, cam);
   atmo.setEnabled(true);
-  const keyAfterAttach = terrainMat.customProgramCacheKey();
-  assert.ok(keyAfterAttach.endsWith('|csm|aerial'), 'binds |csm|aerial on initial attach');
+  const boundMat = terrainMesh.material as THREE.Material;
+  const keyAfterAttach = boundMat.customProgramCacheKey();
+  assert.ok(/\|csm\|(?:sky|nosky)\|aerial$/.test(keyAfterAttach), 'binds |csm|*|aerial');
   atmo.update(cam, 0.016);
-  assert.equal(terrainMat.customProgramCacheKey(), keyAfterAttach, 'zero frame-1 key change');
+  assert.equal((terrainMesh.material as THREE.Material).customProgramCacheKey(), keyAfterAttach);
   assert.equal(hzMesh.castShadow, false, 'world_horizon must never cast shadows');
   atmo.dispose();
-  terrainMesh.geometry.dispose();
-  hzMesh.geometry.dispose();
-  terrainMat.dispose();
-  hzMat.dispose();
+  [terrainMesh.geometry, hzMesh.geometry, boundMat, terrainMat, hzMat].forEach((d) => d.dispose());
 };
 
 const runOrientMaskAndReflPomTest = (): void => {
   const mask = buildTerrainOrientMask([1, 5, 35], [5]);
-  assert.equal((mask[0]! & (1 << 1)) !== 0, true);
-  assert.equal((mask[0]! & (1 << 5)) !== 0, false);
-  assert.equal((mask[1]! & (1 << 3)) !== 0, true);
+  assert.equal(
+    (mask[0]! & (1 << 1)) !== 0 && (mask[0]! & (1 << 5)) === 0 && (mask[1]! & (1 << 3)) !== 0,
+    true,
+  );
   const root = new THREE.Group();
   const arrMat = new THREE.MeshStandardMaterial({
     name: 'world_terrain',
@@ -469,17 +477,15 @@ const runOrientMaskAndReflPomTest = (): void => {
   assert.equal(pomDuringRefl, 0, 'ASHFOX_POM_ENABLE_UNIFORM gated to 0 during planar reflection');
   assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'ASHFOX_POM_ENABLE_UNIFORM restored after refl');
   planar.dispose(scene);
-  arrMat.map?.dispose();
-  arrMat.dispose();
-  bundle.base.dispose();
-  waterMesh.geometry.dispose();
-  wMat.dispose();
+  [arrMat.map, arrMat, bundle.base, waterMesh.geometry, wMat].forEach((d) => d?.dispose());
 };
 
-assertSinglePassWorldPost();
-runGridTests();
-runAtmoAttachAndHorizonTest();
-runOrientMaskAndReflPomTest();
+[
+  assertSinglePassWorldPost,
+  runGridTests,
+  runAtmoAttachAndHorizonTest,
+  runOrientMaskAndReflPomTest,
+].forEach((fn) => fn());
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;
 const pending = runMultiChunkDedupTest();

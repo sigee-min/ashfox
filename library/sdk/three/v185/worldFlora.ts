@@ -583,10 +583,15 @@ function texImageId(tex: THREE.Texture): string {
   return tex.source?.uuid ?? tex.uuid;
 }
 
+function texUvKey(tex: THREE.Texture | null | undefined): string {
+  if (!tex || !tex.isTexture) return '0';
+  return `${tex.offset.x},${tex.offset.y},${tex.repeat.x},${tex.repeat.y},${tex.center.x},${tex.center.y},${tex.rotation}`;
+}
+
 function texIdentityKey(tex: THREE.Texture | null | undefined): string {
   if (!tex || !tex.isTexture) return '0';
   const id = texImageId(tex);
-  const uv = `${tex.offset.x},${tex.offset.y},${tex.repeat.x},${tex.repeat.y},${tex.center.x},${tex.center.y},${tex.rotation}`;
+  const uv = texUvKey(tex);
   const smp = `${tex.wrapS},${tex.wrapT},${tex.magFilter},${tex.minFilter},${tex.colorSpace},${tex.flipY ? 1 : 0},${tex.channel ?? 0}`;
   return `${id}@${uv}@${smp}`;
 }
@@ -611,11 +616,13 @@ function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
     ashfoxFlora?: unknown;
   };
   const arrKey = ud?.__ashfoxTerrainArr ? `arr:${texIdentityKey(ud.__ashfoxTerrainArr)}` : '';
-  const texSig = MAT_TEX_SLOTS.map((slot) =>
-    arrKey && TERRAIN_ARR_SLOTS.has(slot)
-      ? arrKey
-      : texIdentityKey(rec[slot] as THREE.Texture | undefined),
-  ).join(';');
+  const texSig = MAT_TEX_SLOTS.map((slot) => {
+    const tex = rec[slot] as THREE.Texture | undefined;
+    if (arrKey && TERRAIN_ARR_SLOTS.has(slot)) {
+      return slot === 'map' ? `${arrKey}@${texUvKey(tex)}` : arrKey;
+    }
+    return texIdentityKey(tex);
+  }).join(';');
   const prog = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey() : '';
   const meta = `${JSON.stringify(ud?.ashfoxTerrainArray ?? null)}|${JSON.stringify(ud?.ashfoxWater ?? null)}|${JSON.stringify(ud?.ashfoxFlora ?? null)}`;
   return `${mat.type}|${mat.name}|${isLod12 ? 1 : 0}|${matScalarSignature(mat)}|${texSig}|${prog}|${meta}`;

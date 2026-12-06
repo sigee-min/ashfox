@@ -43,22 +43,31 @@ const assertZeroTJunctions = (
   }
 };
 
-/** Verifies zero 3D T-junctions and bit-identical shared `(Y, uv1, depth, crest)` across edges. */
-export const assertWatertightAndIdenticalCorners = (
+const collectWaterSurfaceEdges = (
   water: GreedyMeshBuffers,
-  label: string,
-): void => {
+): {
+  readonly edgeList: [number, number][];
+  readonly uniqPts: { x: number; y: number; z: number }[];
+} => {
   const seenPos = new Set<string>();
   const edgeList: [number, number][] = [];
   const uniqPts: { x: number; y: number; z: number }[] = [];
-  for (let v = 0; v + 3 < water.positions.length / 3; v += 4) {
-    const quad = [v, v + 1, v + 2, v + 3] as const;
-    const isSurf = quad.every(
+  for (let t = 0; t + 2 < water.indices.length;) {
+    const a = water.indices[t]!;
+    const b = water.indices[t + 1]!;
+    const c = water.indices[t + 2]!;
+    const isQuad =
+      t + 5 < water.indices.length && water.indices[t + 3] === a && water.indices[t + 4] === c;
+    const verts = isQuad ? [a, b, c, water.indices[t + 5]!] : [a, b, c];
+    t += isQuad ? 6 : 3;
+    const isSurf = verts.every(
       (q) => water.normals[q * 3 + 1]! > 0.25 && (water.cascade?.[q * 3 + 1] ?? 0) <= 0.05,
     );
     if (!isSurf) continue;
-    for (let e = 0; e < 4; e += 1) edgeList.push([quad[e]!, quad[(e + 1) % 4]!]);
-    for (const q of quad) {
+    for (let e = 0; e < verts.length; e += 1) {
+      edgeList.push([verts[e]!, verts[(e + 1) % verts.length]!]);
+    }
+    for (const q of verts) {
       const [x, y, z] = [
         water.positions[q * 3]!,
         water.positions[q * 3 + 1]!,
@@ -71,6 +80,15 @@ export const assertWatertightAndIdenticalCorners = (
       }
     }
   }
+  return { edgeList, uniqPts };
+};
+
+/** Verifies zero 3D T-junctions and bit-identical shared `(Y, uv1, depth, crest)` across edges. */
+export const assertWatertightAndIdenticalCorners = (
+  water: GreedyMeshBuffers,
+  label: string,
+): void => {
+  const { edgeList, uniqPts } = collectWaterSurfaceEdges(water);
   assertZeroTJunctions(water, edgeList, uniqPts, label);
   const byEdge = new Map<string, [number, number][]>();
   for (const [va, vb] of edgeList) {

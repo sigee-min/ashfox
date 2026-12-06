@@ -1,7 +1,7 @@
 import type { GreedyMeshBuffers } from './worldBuffer';
 import type { CascadeImpactSegment } from './worldWaterCasc';
 import {
-  isWetCell,
+  cellSampleAt,
   resolveSharedCorner,
   type CornerTable,
   type SolvedCorner,
@@ -43,15 +43,16 @@ const hasNearbyImpact = (
 const isCellCoarseEligible = (
   grid: WaterGrid,
   cascadeHandled: Uint8Array,
-  idx: number,
+  x: number,
+  z: number,
   constLevel: number,
-): boolean =>
-  isWetCell(grid, idx) &&
-  grid.isRiver[idx] === 0 &&
-  cascadeHandled[idx] === 0 &&
-  grid.flowX[idx] === 0 &&
-  grid.flowZ[idx] === 0 &&
-  Math.abs(grid.waterTops[idx]! - constLevel) <= 1e-5;
+): boolean => {
+  if (cascadeHandled[z * grid.n + x] !== 0) return false;
+  const s = cellSampleAt(grid, x, z);
+  return (
+    s.wet && !s.isRiver && s.fx === 0 && s.fz === 0 && Math.abs(s.waterLevel - constLevel) <= 1e-5
+  );
+};
 
 const checkBlockCells = (
   grid: WaterGrid,
@@ -59,11 +60,10 @@ const checkBlockCells = (
   x0: number,
   z0: number,
 ): number | null => {
-  const constLevel = grid.waterTops[z0 * grid.n + x0]!;
+  const constLevel = cellSampleAt(grid, x0, z0).waterLevel;
   for (let dz = 0; dz < COARSE_BLOCK_SIZE; dz += 1) {
-    const row = (z0 + dz) * grid.n;
     for (let dx = 0; dx < COARSE_BLOCK_SIZE; dx += 1) {
-      if (!isCellCoarseEligible(grid, cascadeHandled, row + x0 + dx, constLevel)) return null;
+      if (!isCellCoarseEligible(grid, cascadeHandled, x0 + dx, z0 + dz, constLevel)) return null;
     }
   }
   return constLevel;

@@ -913,21 +913,76 @@ class AshfoxWorldHandle:
 		_water_grid_y.resize(_water_grid_w * _water_grid_w)
 		_water_grid_y.fill(NAN)
 
-	func _stamp_water_aabb(aabb: AABB) -> void:
+	static func _is_lod12_water(mi: MeshInstance3D) -> bool:
+		if mi.name.contains("_LOD1") or mi.name.contains("_LOD2"):
+			return true
+		var p := mi.get_parent()
+		return p != null and (p.name.contains("_LOD1") or p.name.contains("_LOD2"))
+
+	static func _point_in_tri_2d(px: float, pz: float, a: Vector3, b: Vector3, c: Vector3) -> bool:
+		var d0: float = (px - b.x) * (a.z - b.z) - (a.x - b.x) * (pz - b.z)
+		var d1: float = (px - c.x) * (b.z - c.z) - (b.x - c.x) * (pz - c.z)
+		var d2: float = (px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)
+		return not ((d0 < -1e-4 or d1 < -1e-4 or d2 < -1e-4) and (d0 > 1e-4 or d1 > 1e-4 or d2 > 1e-4))
+
+	func _mark_water_cell(gx: int, gz: int, y: float) -> void:
+		if gx < 0 or gx >= _water_grid_w or gz < 0 or gz >= _water_grid_w:
+			return
+		var idx: int = gz * _water_grid_w + gx
+		var cur: float = _water_grid_y[idx]
+		if is_nan(cur) or y > cur:
+			_water_grid_y[idx] = y
+		_has_water_grid = true
+
+	func _stamp_water_tri(v0: Vector3, v1: Vector3, v2: Vector3, half: float) -> void:
+		var n: Vector3 = (v1 - v0).cross(v2 - v0)
+		var nlen: float = n.length()
+		if nlen < 1e-6 or absf(n.y) < 0.75 * nlen:
+			return
+		var y: float = (v0.y + v1.y + v2.y) / 3.0
+		var x0: int = clampi(int(floor((minf(v0.x, minf(v1.x, v2.x)) + half) / 4.0)), 0, _water_grid_w - 1)
+		var x1: int = clampi(int(floor((maxf(v0.x, maxf(v1.x, v2.x)) + half) / 4.0)), 0, _water_grid_w - 1)
+		var z0: int = clampi(int(floor((minf(v0.z, minf(v1.z, v2.z)) + half) / 4.0)), 0, _water_grid_w - 1)
+		var z1: int = clampi(int(floor((maxf(v0.z, maxf(v1.z, v2.z)) + half) / 4.0)), 0, _water_grid_w - 1)
+		if x1 - x0 <= 2 and z1 - z0 <= 2:
+			for gz in range(z0, z1 + 1):
+				for gx in range(x0, x1 + 1):
+					_mark_water_cell(gx, gz, y)
+			return
+		_mark_water_cell(int(floor((v0.x + half) / 4.0)), int(floor((v0.z + half) / 4.0)), y)
+		_mark_water_cell(int(floor((v1.x + half) / 4.0)), int(floor((v1.z + half) / 4.0)), y)
+		_mark_water_cell(int(floor((v2.x + half) / 4.0)), int(floor((v2.z + half) / 4.0)), y)
+		for gz in range(z0, z1 + 1):
+			var pz: float = -half + (float(gz) + 0.5) * 4.0
+			for gx in range(x0, x1 + 1):
+				if _point_in_tri_2d(-half + (float(gx) + 0.5) * 4.0, pz, v0, v1, v2):
+					_mark_water_cell(gx, gz, y)
+
+	func _stamp_water_mesh(mi: MeshInstance3D) -> void:
+		if _is_lod12_water(mi) or mi.mesh == null:
+			return
 		_ensure_water_grid()
 		var half: float = maxf(4.0, float(manifest.get("size", 256.0))) * 0.5
-		var top_y: float = aabb.end.y
-		var x0: int = clampi(int(floor((aabb.position.x + half) / 4.0)), 0, _water_grid_w - 1)
-		var x1: int = clampi(int(floor((aabb.end.x + half) / 4.0)), 0, _water_grid_w - 1)
-		var z0: int = clampi(int(floor((aabb.position.z + half) / 4.0)), 0, _water_grid_w - 1)
-		var z1: int = clampi(int(floor((aabb.end.z + half) / 4.0)), 0, _water_grid_w - 1)
-		for gz in range(z0, z1 + 1):
-			for gx in range(x0, x1 + 1):
-				var idx: int = gz * _water_grid_w + gx
-				var cur: float = _water_grid_y[idx]
-				if is_nan(cur) or top_y > cur:
-					_water_grid_y[idx] = top_y
-		_has_water_grid = true
+		var xform: Transform3D = mi.global_transform
+		var m := mi.mesh
+		for s in range(m.get_surface_count()):
+			var arrays := m.surface_get_arrays(s)
+			if arrays.size() <= Mesh.ARRAY_VERTEX:
+				continue
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			if verts.is_empty():
+				continue
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else PackedInt32Array()
+			if indices.is_empty():
+				var t: int = 0
+				while t + 2 < verts.size():
+					_stamp_water_tri(xform * verts[t], xform * verts[t + 1], xform * verts[t + 2], half)
+					t += 3
+			else:
+				var t: int = 0
+				while t + 2 < indices.size():
+					_stamp_water_tri(xform * verts[indices[t]], xform * verts[indices[t + 1]], xform * verts[indices[t + 2]], half)
+					t += 3
 
 	func resolve_water_y_at(pos: Vector3) -> float:
 		if not _has_water_grid or _water_grid_w <= 0:
@@ -991,16 +1046,6 @@ class AshfoxWorldHandle:
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
-				var base_mat := mi.get_active_material(0)
-				var ckey: String = _canonical_mat_key(mi, base_mat)
-				if not ckey.is_empty():
-					if _shared_chunk_mats.has(ckey):
-						var shared: Material = _shared_chunk_mats[ckey]
-						if shared != null and shared != base_mat:
-							mi.material_override = shared
-							base_mat = shared
-					else:
-						_shared_chunk_mats[ckey] = base_mat
 				if _is_under_interior_props(cur, scope):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					(cur as GeometryInstance3D).visibility_range_end = 28.0
@@ -1015,30 +1060,70 @@ class AshfoxWorldHandle:
 					_track_water_mat(mi.get_active_material(0))
 					water_out.append(mi)
 					_water_meshes.append(mi)
-					_stamp_water_aabb(mi.global_transform * mi.get_aabb())
+					_stamp_water_mesh(mi)
 				else:
-					var is_ground_flora := cur.name.ends_with("_flora") or (base_mat != null and base_mat.resource_name.begins_with("world_flora_mask"))
-					var is_leaf_block := base_mat != null and base_mat.resource_name.begins_with("world_leaf_block")
-					var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
-					var is_micro := is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M
-					if is_ground_flora or is_micro:
+					var surf_count: int = maxi(1, _surface_count(mi))
+					var any_ground := false
+					var any_leaf := false
+					var has_shadow_surf := false
+					var any_micro := false
+					var any_flora := false
+					for s in range(surf_count):
+						var base_mat := _surface_mat(mi, s)
+						var ckey: String = _canonical_mat_key(mi, base_mat)
+						if not ckey.is_empty():
+							if _shared_chunk_mats.has(ckey):
+								var shared: Material = _shared_chunk_mats[ckey]
+								if shared != null and shared != base_mat:
+									mi.set_surface_override_material(s, shared)
+									base_mat = shared
+							else:
+								_shared_chunk_mats[ckey] = base_mat
+						var is_ground_s := cur.name.ends_with("_flora") or (base_mat != null and base_mat.resource_name.begins_with("world_flora_mask"))
+						var is_leaf_s := base_mat != null and base_mat.resource_name.begins_with("world_leaf_block")
+						var is_scatter_s := base_mat != null and base_mat.resource_name.begins_with("world_scatter")
+						if is_ground_s:
+							any_ground = true
+						if is_leaf_s:
+							any_leaf = true
+						if not is_ground_s and not is_leaf_s:
+							has_shadow_surf = true
+						var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
+						if is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M:
+							any_micro = true
+						if base_mat is ShaderMaterial:
+							_track_terrain_arr_mat(base_mat)
+							if _shared_base_arr != null:
+								_apply_terrain_arr_to_mat(base_mat as ShaderMaterial, _shared_base_arr, _shared_ormh_arr, _shared_norm_arr, [], ASHFOX_POM_SCALE, ASHFOX_POM_FADE_END_M)
+						if is_scatter_s:
+							any_flora = true
+							var skey: String = _canonical_mat_key(mi, base_mat) + "|scatter_sh"
+							if _shared_chunk_mats.has(skey) and _shared_chunk_mats[skey] is ShaderMaterial:
+								mi.set_surface_override_material(s, _shared_chunk_mats[skey])
+							else:
+								var sm := _build_scatter_shader_mat(base_mat)
+								if sm != null:
+									mi.set_surface_override_material(s, sm)
+									if not skey.begins_with("|"):
+										_shared_chunk_mats[skey] = sm
+							_track_flora_mat(_surface_mat(mi, s))
+						elif is_ground_s or is_leaf_s or (base_mat != null and base_mat.resource_name.begins_with("world_flora")):
+							any_flora = true
+							var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
+							if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
+								mi.set_surface_override_material(s, _shared_chunk_mats[fkey])
+							else:
+								var fm := _build_flora_shader_mat(base_mat, is_ground_s, is_leaf_s, _flora_sun_dir)
+								if fm != null:
+									mi.set_surface_override_material(s, fm)
+									if not fkey.begins_with("|"):
+										_shared_chunk_mats[fkey] = fm
+							_track_flora_mat(_surface_mat(mi, s))
+					if any_ground or any_micro:
 						(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
-					if base_mat is ShaderMaterial:
-						_track_terrain_arr_mat(base_mat)
-						if _shared_base_arr != null:
-							_apply_terrain_arr_to_mat(base_mat as ShaderMaterial, _shared_base_arr, _shared_ormh_arr, _shared_norm_arr, [], ASHFOX_POM_SCALE, ASHFOX_POM_FADE_END_M)
-					if _is_flora_mesh(cur):
-						if is_ground_flora and not _is_under_interior_props(cur, scope):
+					if any_flora:
+						if (any_ground or any_leaf) and not has_shadow_surf and not _is_under_interior_props(cur, scope):
 							(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-						var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
-						if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
-							mi.material_override = _shared_chunk_mats[fkey]
-						else:
-							_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block, _flora_sun_dir)
-							var fm := mi.get_active_material(0)
-							if fm is ShaderMaterial and not fkey.begins_with("|"):
-								_shared_chunk_mats[fkey] = fm
-						_track_flora_mat(mi.get_active_material(0))
 						flora_out.append(mi)
 						_flora_meshes.append(mi)
 			for child in cur.get_children():
@@ -1238,9 +1323,9 @@ class AshfoxWorldHandle:
 				return true
 		return _is_flora_mat(mi.get_active_material(0))
 
-	static func _apply_scatter_sway_shader(mi: MeshInstance3D, surface_idx: int, mat: Material) -> void:
+	static func _build_scatter_shader_mat(mat: Material) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):
-			return
+			return null
 		var bm := mat as BaseMaterial3D
 		var sh := Shader.new()
 		sh.code = ASHFOX_WORLD_SCATTER_SHADER
@@ -1250,11 +1335,11 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("normal_tex", bm.normal_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		mi.set_surface_override_material(surface_idx, sm)
+		return sm
 
-	static func _apply_foliage_norm_shader(mi: MeshInstance3D, surface_idx: int, mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> void:
+	static func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):
-			return
+			return null
 		var bm := mat as BaseMaterial3D
 		var sh := Shader.new()
 		sh.code = ASHFOX_WORLD_FLORA_SHADER.replace("cull_disabled", "cull_back") if is_leaf_block else ASHFOX_WORLD_FLORA_SHADER
@@ -1268,7 +1353,7 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("flora_amp", 0.14 if is_ground else 0.10)
 		sm.set_shader_parameter("flora_freq", 1.6 if is_ground else 1.15)
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
-		mi.set_surface_override_material(surface_idx, sm)
+		return sm
 
 	func update_flora(dt: float) -> void:
 		if _disposed or dt <= 0.0:

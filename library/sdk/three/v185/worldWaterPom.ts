@@ -267,6 +267,40 @@ function isPomExcludedNode(obj: THREE.Object3D): boolean {
   return false;
 }
 
+function findOwnerBaseTex(owners: Map<string, THREE.Texture>): THREE.Texture | null {
+  for (const [key, val] of owners) {
+    if (key.startsWith('terrain_base|')) return val;
+  }
+  return null;
+}
+
+function retainMapWithUvTransform(
+  src: THREE.Texture,
+  ownerBase: THREE.Texture | null,
+): THREE.Texture | null {
+  if (!ownerBase) return null;
+  if (
+    src.offset.x === ownerBase.offset.x &&
+    src.offset.y === ownerBase.offset.y &&
+    src.repeat.x === ownerBase.repeat.x &&
+    src.repeat.y === ownerBase.repeat.y &&
+    src.center.x === ownerBase.center.x &&
+    src.center.y === ownerBase.center.y &&
+    src.rotation === ownerBase.rotation &&
+    src.channel === ownerBase.channel
+  ) {
+    return ownerBase;
+  }
+  const proxy = ownerBase.clone();
+  proxy.offset.copy(src.offset);
+  proxy.repeat.copy(src.repeat);
+  proxy.center.copy(src.center);
+  proxy.rotation = src.rotation;
+  proxy.channel = src.channel;
+  proxy.matrixAutoUpdate = true;
+  return proxy;
+}
+
 function disposeDuplicateAtlasTextures(
   std: THREE.MeshStandardMaterial,
   worldRoot: THREE.Object3D | null,
@@ -277,13 +311,22 @@ function disposeDuplicateAtlasTextures(
     .__ashfoxArrOwners;
   if (!owners || owners.size === 0) return;
   const ownerSet = new Set(owners.values());
+  const ownerBase = findOwnerBaseTex(owners);
   for (const slot of ['map', 'roughnessMap', 'metalnessMap', 'normalMap'] as const) {
     const tex = std[slot];
     if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedTexs.has(tex)) continue;
+    if (slot === 'map') {
+      const nextMap = retainMapWithUvTransform(tex, ownerBase);
+      if (nextMap) std.map = nextMap;
+    } else {
+      std[slot] = null;
+    }
     const img = tex.image as { close?: () => void } | undefined;
-    if (typeof img?.close === 'function') img.close();
-    tex.dispose();
-    std[slot] = null;
+    if (!ownerBase || tex.source !== ownerBase.source) {
+      if (typeof img?.close === 'function') img.close();
+      tex.dispose();
+    }
+    if (slot === 'map' && !ownerBase) std.map = null;
   }
 }
 
