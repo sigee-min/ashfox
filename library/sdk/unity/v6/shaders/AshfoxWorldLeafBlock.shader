@@ -2,20 +2,22 @@ Shader "Ashfox/WorldLeafBlock"
 {
     Properties
     {
-        _MainTex ("Albedo (RGB)", 2D) = "white" {}
+        _MainTex ("Albedo (RGB) Alpha (A)", 2D) = "white" {}
         _BumpMap ("Normal Map", 2D) = "bump" {}
         _BumpScale ("Normal Scale", Float) = 1.0
         _MetallicGlossMap ("Metallic (R) Smoothness (A)", 2D) = "white" {}
         _Glossiness ("Smoothness", Range(0, 1)) = 0.25
         _Metallic ("Metallic", Range(0, 1)) = 0.0
         _Color ("Tint", Color) = (1,1,1,1)
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
         _FloraTime ("Flora Time", Float) = 0
         _FloraAmp ("Flora Amp", Float) = 0.10
         _FloraFreq ("Flora Freq", Float) = 1.15
     }
     SubShader
     {
-        Tags { "RenderType"="Opaque" }
+        Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
+        Cull Off
         LOD 200
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow vertex:vert
@@ -29,15 +31,20 @@ Shader "Ashfox/WorldLeafBlock"
         half _Glossiness;
         half _Metallic;
         fixed4 _Color;
+        float _Cutoff;
         float _FloraTime;
         float _FloraAmp;
         float _FloraFreq;
+        float4 _AshfoxSunDir;
 
         struct Input
         {
             float2 uv_MainTex;
             float2 uv_BumpMap;
             fixed4 color : COLOR;
+            float3 worldPos;
+            float3 worldNormal;
+            INTERNAL_DATA
         };
 
         void vert(inout appdata_full v)
@@ -76,13 +83,24 @@ Shader "Ashfox/WorldLeafBlock"
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
-            fixed4 albedo = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
+            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
+            clip(c.a - 0.5);
             fixed4 mg = tex2D(_MetallicGlossMap, IN.uv_MainTex);
-            o.Albedo = albedo.rgb;
+            o.Albedo = c.rgb;
             o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale);
+            float3 worldN = normalize(WorldNormalVector(IN, o.Normal));
+            float3 viewDirW = normalize(_WorldSpaceCameraPos - IN.worldPos);
+            float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
+            float3 sssHalf = normalize(sunDir + worldN * 0.45);
+            float backDot = pow(saturate(dot(viewDirW, -sssHalf)), 2.2);
+            float wrapSun = saturate(0.35 - 0.65 * dot(worldN, sunDir));
+            float hemiUp = 0.5 + 0.5 * worldN.y;
+            float dayFade = max(0.15, saturate(sunDir.y * 1.5 + 0.35));
+            float3 sssCol = float3(0.58, 0.74, 0.24);
+            o.Emission = c.rgb * (sssCol * (backDot * 0.42 + wrapSun * 0.08) + lerp(float3(0.03, 0.05, 0.03), float3(0.08, 0.12, 0.05), hemiUp)) * dayFade;
             o.Metallic = mg.r * _Metallic;
             o.Smoothness = mg.a * _Glossiness;
-            o.Alpha = 1.0;
+            o.Alpha = c.a;
         }
         ENDCG
     }

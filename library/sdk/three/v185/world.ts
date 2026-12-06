@@ -85,6 +85,7 @@ export function createWorldHandle(
   const planarWater = createAshfoxPlanarWaterController();
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
   const floraTimeUniform = { value: 0 };
+  const floraSunDirUniform = { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() };
   const floraClones = new Map<THREE.Material, THREE.Material>();
 
   const syncWaterBinding = (): void => {
@@ -139,7 +140,9 @@ export function createWorldHandle(
   let atmosphere: AshfoxWorldAtmosphere | undefined;
   let post: AshfoxWorldPost | undefined;
   const syncWaterAtmo = (): void => {
-    if (!ownedWaterMat || !atmosphere) return;
+    if (!atmosphere) return;
+    floraSunDirUniform.value.copy(atmosphere.getSunDirection());
+    if (!ownedWaterMat) return;
     const env = atmosphere.getWaterEnv();
     const u = ownedWaterMat.uniforms;
     (u.uSunDir!.value as THREE.Vector3).copy(env.sunDir);
@@ -216,6 +219,7 @@ export function createWorldHandle(
     waterMeshes,
     planarWater,
     floraTimeUniform,
+    floraSunDirUniform,
     floraClones,
     streamSidecars,
     getRenderer: () => initRenderer,

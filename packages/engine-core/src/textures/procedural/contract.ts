@@ -8,6 +8,7 @@ export interface TexelSample {
   readonly rgb: LinearTriple;
   readonly height: number;
   readonly roughness: number;
+  readonly alpha?: number;
   readonly region?: string;
 }
 

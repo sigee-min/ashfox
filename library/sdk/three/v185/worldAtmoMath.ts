@@ -49,6 +49,8 @@ export const WORLD_FLORA_FADE_VERT_BODY = FLORA_SECTIONS.flora_fade_vert_body!;
 export const WORLD_FLORA_FADE_FRAG_PARS = FLORA_SECTIONS.flora_fade_frag_pars!;
 export const WORLD_FLORA_FADE_FRAG_BODY = FLORA_SECTIONS.flora_fade_frag_body!;
 export const WORLD_FOLIAGE_NORM_FRAG = FLORA_SECTIONS.foliage_norm_frag!;
+export const WORLD_FOLIAGE_SSS_FRAG_PARS = FLORA_SECTIONS.foliage_sss_frag_pars!;
+export const WORLD_FOLIAGE_SSS_FRAG_BODY = FLORA_SECTIONS.foliage_sss_frag_body!;
 
 function clamp01(v: number): number {
   return Math.min(1, Math.max(0, v));

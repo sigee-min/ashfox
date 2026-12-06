@@ -792,6 +792,7 @@ class AshfoxWorldHandle:
 	var _water_material: Material = null
 	var _water_time: float = 0.0
 	var _flora_time: float = 0.0
+	var _flora_sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42).normalized()
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
 	var _world_env: WorldEnvironment = null
@@ -935,7 +936,7 @@ class AshfoxWorldHandle:
 		var mat := mi.get_active_material(0)
 		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_foliage_mask") or mat.resource_name.begins_with("world_leaf_block"))
 
-	static func _apply_foliage_norm_shader(mi: MeshInstance3D, is_ground: bool = true, is_leaf_block: bool = false) -> void:
+	static func _apply_foliage_norm_shader(mi: MeshInstance3D, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> void:
 		var mat := mi.get_active_material(0)
 		if not (mat is BaseMaterial3D):
 			return
@@ -947,10 +948,11 @@ class AshfoxWorldHandle:
 		sm.resource_name = bm.resource_name
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		sm.set_shader_parameter("alpha_cut", 0.0 if is_leaf_block else bm.alpha_scissor_threshold)
+		sm.set_shader_parameter("alpha_cut", (bm.alpha_scissor_threshold if bm.alpha_scissor_threshold > 0.0 else 0.5) if is_leaf_block else bm.alpha_scissor_threshold)
 		sm.set_shader_parameter("rough_val", bm.roughness)
 		sm.set_shader_parameter("flora_amp", 0.14 if is_ground else 0.10)
 		sm.set_shader_parameter("flora_freq", 1.6 if is_ground else 1.15)
+		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
 		mi.material_override = sm
 
 	func _bind_flora_meshes(scope: Node) -> void:
@@ -964,14 +966,14 @@ class AshfoxWorldHandle:
 				var mat := mi.get_active_material(0)
 				var is_ground_flora := cur.name.ends_with("_flora") or (mat != null and mat.resource_name.begins_with("world_flora_mask"))
 				var is_leaf_block := mat != null and mat.resource_name.begins_with("world_leaf_block")
-				var is_prop := cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_")
+				var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
 				var is_micro := is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M
 				if is_ground_flora or is_micro:
 					(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
 				if _is_flora_mesh(cur):
 					if is_ground_flora:
 						(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block)
+					_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block, _flora_sun_dir)
 			for child in cur.get_children():
 				stack.append(child)
 
@@ -1127,6 +1129,8 @@ class AshfoxWorldHandle:
 			_sky_mat.set_shader_parameter("sun_dir", sun_dir)
 			_sky_mat.set_shader_parameter("sun_color", sun_col * (0.2 + 0.8 * daylight))
 			_sky_mat.set_shader_parameter("cloud_cover", ASHFOX_ATMO_CLOUD_COVERAGE)
+		_flora_sun_dir = sun_dir
+		_push_flora_param("sun_dir", _flora_sun_dir)
 		if _world_env != null and _world_env.environment != null:
 			var env := _world_env.environment
 			env.fog_enabled = true
@@ -1143,6 +1147,19 @@ class AshfoxWorldHandle:
 		_sky_time += dt
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter("sky_time", _sky_time)
+
+	func _push_flora_param(param: String, val: Variant) -> void:
+		if root == null:
+			return
+		var stack: Array = [root]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D and _is_flora_mesh(cur):
+				var m := (cur as MeshInstance3D).get_active_material(0)
+				if m is ShaderMaterial:
+					(m as ShaderMaterial).set_shader_parameter(param, val)
+			for child in cur.get_children():
+				stack.append(child)
 
 	func _push_water_param(param: String, val: Variant) -> void:
 		if _water_material is ShaderMaterial:

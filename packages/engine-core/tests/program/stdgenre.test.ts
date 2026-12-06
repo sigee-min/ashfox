@@ -191,10 +191,11 @@ const assertNoFloating = (spec: string, entry: string, file: string, src: string
   if (!res.ok) return;
   const prod = res.products.find((p) => p.kind === 'model');
   assert.ok(prod && prod.kind === 'model');
-  const gate = evaluateAssetQuality(prod).hardGates.find(
-    (g) => g.id === 'no_disconnected_floating_parts',
-  );
+  const audit = evaluateAssetQuality(prod);
+  const gate = audit.hardGates.find((g) => g.id === 'no_disconnected_floating_parts');
   assert.equal(gate?.passed, true, `${spec}: ${gate?.message ?? 'missing gate'}`);
+  const buried = audit.hardGates.find((g) => g.id === 'no_buried_hidden_cubes');
+  assert.equal(buried?.passed, true, `${spec}: ${buried?.message ?? 'missing buried gate'}`);
 };
 
 assertNoFloating(

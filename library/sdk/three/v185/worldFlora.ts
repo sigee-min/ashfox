@@ -11,6 +11,8 @@ import {
   WORLD_FLORA_VERT_BODY,
   WORLD_FLORA_VERT_PARS,
   WORLD_FOLIAGE_NORM_FRAG,
+  WORLD_FOLIAGE_SSS_FRAG_BODY,
+  WORLD_FOLIAGE_SSS_FRAG_PARS,
 } from './worldAtmoMath';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
@@ -111,18 +113,22 @@ export function advanceWaterMaterials(
   }
 }
 
+const FLORA_MATS = new Set(['world_flora_mask', 'world_foliage_mask', 'world_leaf_block']);
+const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
+  Boolean(m && FLORA_MATS.has(m.name));
+
 export function isWorldFloraMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
   if (mesh.name.endsWith('_flora')) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some(
-    (m) =>
-      m &&
-      (m.name === 'world_flora_mask' ||
-        m.name === 'world_foliage_mask' ||
-        m.name === 'world_leaf_block'),
-  );
+  return mats.some(isFloraMaterial);
+}
+
+interface FloraSssSpec {
+  readonly strength?: number;
+  readonly color?: readonly [number, number, number];
+  readonly power?: number;
 }
 
 function patchFloraShader(
@@ -133,7 +139,17 @@ function patchFloraShader(
   timeUniform: { value: number },
   amp: number,
   freq: number,
+  sunDirUniform: { value: THREE.Vector3 },
+  sssCfg?: FloraSssSpec,
 ): void {
+  const sssStrength =
+    typeof sssCfg?.strength === 'number' ? sssCfg.strength : isGroundMat ? 0.22 : 0.34;
+  const sssCol = sssCfg?.color ?? [0.58, 0.74, 0.24];
+  const sssPow = typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2;
+  shader.uniforms.uSunDir = sunDirUniform;
+  shader.uniforms.uFloraSssStrength = { value: sssStrength };
+  shader.uniforms.uFloraSssColor = { value: new THREE.Vector3(sssCol[0], sssCol[1], sssCol[2]) };
+  shader.uniforms.uFloraSssPower = { value: sssPow };
   if (typeof shader.fragmentShader === 'string') {
     if (!isLeafBlock) {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -141,6 +157,10 @@ function patchFloraShader(
         WORLD_FOLIAGE_NORM_FRAG,
       );
     }
+    shader.fragmentShader = `${WORLD_FOLIAGE_SSS_FRAG_PARS}\n${shader.fragmentShader}`.replace(
+      '#include <lights_fragment_end>',
+      WORLD_FOLIAGE_SSS_FRAG_BODY,
+    );
     if (isGroundMat) {
       shader.fragmentShader = `${WORLD_FLORA_FADE_FRAG_PARS}\n${shader.fragmentShader}`.replace(
         '#include <alphatest_fragment>',
@@ -185,49 +205,97 @@ function assignMeshReflLayer(mesh: THREE.Mesh, microPropRadiusM = WORLD_MICRO_PR
   if (effR < microPropRadiusM) mesh.layers.set(ASHFOX_REFL_DETAIL_LAYER);
 }
 
+function installFloraCompileHook(
+  target: THREE.Material,
+  source: THREE.Material,
+  isGroundMat: boolean,
+  isLeafBlock: boolean,
+  timeUniform: { value: number },
+  sunDirUniform?: { value: THREE.Vector3 },
+): { readonly windSway: boolean; readonly timeUniform: { value: number } } {
+  const ud = source.userData as {
+    ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
+    ashfoxSss?: FloraSssSpec;
+  };
+  const targetUd = target.userData as Record<string, unknown>;
+  const sunRef =
+    sunDirUniform ??
+    (targetUd.__ashfoxFloraSunDir as { value: THREE.Vector3 } | undefined) ??
+    ({ value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() } as { value: THREE.Vector3 });
+  targetUd.__ashfoxFloraSunDir = sunRef;
+  const cfg = ud?.ashfoxFlora;
+  const windSway = Boolean(cfg?.windSway);
+  const amp =
+    typeof cfg?.swayAmplitude === 'number'
+      ? cfg.swayAmplitude
+      : isLeafBlock || !isGroundMat
+        ? 0.1
+        : 0.14;
+  const freq =
+    typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : isLeafBlock ? 1.15 : 1.6;
+  const prevCompile = source.onBeforeCompile;
+  const prevKey = source.customProgramCacheKey;
+  const tag = windSway ? '|ashfox_flora_sway' : '|ashfox_foliage_norm';
+  target.customProgramCacheKey = () => `${prevKey ? prevKey.call(target) : ''}${tag}`;
+  target.onBeforeCompile = (shader, r) => {
+    if (prevCompile) prevCompile.call(target, shader, r);
+    patchFloraShader(
+      shader,
+      isGroundMat,
+      isLeafBlock,
+      windSway,
+      timeUniform,
+      amp,
+      freq,
+      sunRef,
+      ud?.ashfoxSss,
+    );
+  };
+  target.needsUpdate = true;
+  return { windSway, timeUniform };
+}
+
 function prepareFloraMaterialClone(
   mat: THREE.Material,
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
+  sunDirUniform?: { value: THREE.Vector3 },
 ): THREE.Material {
-  if (
-    !mat ||
-    (mat.name !== 'world_flora_mask' &&
-      mat.name !== 'world_foliage_mask' &&
-      mat.name !== 'world_leaf_block')
-  ) {
-    return mat;
-  }
+  if (!isFloraMaterial(mat)) return mat;
   const existing = clones.get(mat);
   if (existing) return existing;
-  const isGroundMat = mat.name === 'world_flora_mask';
-  const isLeafBlock = mat.name === 'world_leaf_block';
-  const cfg = (
-    mat.userData as
-      | { ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number } }
-      | undefined
-  )?.ashfoxFlora;
-  const amp = typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : isLeafBlock ? 0.1 : 0.14;
-  const freq =
-    typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : isLeafBlock ? 1.15 : 1.6;
   const cloned = mat.clone();
-  const prevCompile = mat.onBeforeCompile;
-  const prevKey = mat.customProgramCacheKey;
-  const tag = cfg?.windSway ? '|ashfox_flora_sway' : '|ashfox_foliage_norm';
-  cloned.customProgramCacheKey = () => `${prevKey ? prevKey.call(cloned) : ''}${tag}`;
-  cloned.onBeforeCompile = (shader, r) => {
-    if (prevCompile) prevCompile.call(cloned, shader, r);
-    patchFloraShader(shader, isGroundMat, isLeafBlock, Boolean(cfg?.windSway), timeUniform, amp, freq);
-  };
-  cloned.needsUpdate = true;
+  installFloraCompileHook(
+    cloned,
+    mat,
+    mat.name === 'world_flora_mask',
+    mat.name === 'world_leaf_block',
+    timeUniform,
+    sunDirUniform,
+  );
   clones.set(mat, cloned);
   return cloned;
+}
+
+export function syncWorldFloraSunDir(root: THREE.Object3D, sunDir: THREE.Vector3): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!isFloraMaterial(m)) continue;
+      const ud = m.userData as Record<string, unknown>;
+      const u = (ud.__ashfoxFloraSunDir ??= { value: sunDir.clone() }) as { value: THREE.Vector3 };
+      u.value.copy(sunDir);
+    }
+  });
 }
 
 export function bindChunkFloraMeshes(
   root: THREE.Object3D,
   timeUniform: { value: number },
   clones: Map<THREE.Material, THREE.Material>,
+  sunDirUniform?: { value: THREE.Vector3 },
 ): void {
   root.traverse((obj) => {
     const rawMesh = obj as THREE.Mesh;
@@ -241,7 +309,7 @@ export function bindChunkFloraMeshes(
     rawMesh.receiveShadow = true;
     let changed = false;
     const next = mats.map((mat) => {
-      const rep = prepareFloraMaterialClone(mat, timeUniform, clones);
+      const rep = prepareFloraMaterialClone(mat, timeUniform, clones, sunDirUniform);
       if (rep !== mat) changed = true;
       return rep;
     });
@@ -252,52 +320,30 @@ export function bindChunkFloraMeshes(
 export function attachFloraWindHook(
   root: THREE.Object3D,
   floraUniforms: Set<{ value: number }>,
+  sunDirUniform?: { value: THREE.Vector3 },
 ): void {
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
-      if (
-        !mat ||
-        (mat.name !== 'world_flora_mask' &&
-          mat.name !== 'world_foliage_mask' &&
-          mat.name !== 'world_leaf_block')
-      ) {
-        continue;
-      }
-      const isGroundMat = mat.name === 'world_flora_mask';
-      const isLeafBlock = mat.name === 'world_leaf_block';
-      const cfg = (
-        mat.userData as {
-          ashfoxFlora?: { windSway?: boolean; swayAmplitude?: number; swayFrequency?: number };
-        }
-      )?.ashfoxFlora;
+      if (!isFloraMaterial(mat)) continue;
       const ud = mat.userData as Record<string, unknown>;
       const timeUniform = (ud.__ashfoxFloraTime ??= { value: 0 }) as { value: number };
-      const windSway = Boolean(cfg?.windSway);
+      const windSway = Boolean(
+        (ud as { ashfoxFlora?: { windSway?: boolean } }).ashfoxFlora?.windSway,
+      );
       if (windSway) floraUniforms.add(timeUniform);
       if (ud.__ashfoxFloraBound) continue;
       ud.__ashfoxFloraBound = true;
-      const amp =
-        typeof cfg?.swayAmplitude === 'number'
-          ? cfg.swayAmplitude
-          : isLeafBlock
-            ? 0.1
-            : isGroundMat
-              ? 0.14
-              : 0.1;
-      const freq =
-        typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : isLeafBlock ? 1.15 : 1.6;
-      const prevCompile = mat.onBeforeCompile;
-      const prevKey = mat.customProgramCacheKey;
-      const tag = windSway ? '|ashfox_flora_sway' : '|ashfox_foliage_norm';
-      mat.customProgramCacheKey = () => `${prevKey ? prevKey.call(mat) : ''}${tag}`;
-      mat.onBeforeCompile = (shader, r) => {
-        if (prevCompile) prevCompile.call(mat, shader, r);
-        patchFloraShader(shader, isGroundMat, isLeafBlock, windSway, timeUniform, amp, freq);
-      };
-      mat.needsUpdate = true;
+      installFloraCompileHook(
+        mat,
+        mat,
+        mat.name === 'world_flora_mask',
+        mat.name === 'world_leaf_block',
+        timeUniform,
+        sunDirUniform,
+      );
     }
   });
 }

@@ -39,6 +39,7 @@ try {
     getGlbCacheStats,
     createLodController,
     createWorldPost,
+    createWorldAtmosphere,
   } = await bundleModule(
     tempDir,
     'harness',
@@ -57,6 +58,7 @@ try {
         export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/lod.js'))};
         export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
         export { createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldPost.ts'))};
+        export { createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldAtmo.ts'))};
       `,
   );
 
@@ -441,14 +443,15 @@ try {
         orientableLayers: [],
         lipLayers: [],
       };
+      const leafMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
+      const mk = (name, geo, mat) => Object.assign(new THREE.Mesh(geo, mat), { name });
       const loaded = await loadWorldFromManifestUrl(
         'https://cdn.example/worlds/p/pillar1.world.json',
         {
           loadGlb: async () => {
             const g = new THREE.Group();
-            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), terrainMat);
-            mesh.name = 'chunk_terrain';
-            g.add(mesh);
+            g.add(mk('chunk_terrain', new THREE.PlaneGeometry(4, 4), terrainMat));
+            g.add(mk('oak_tree_LOD0', new THREE.BoxGeometry(1, 1, 1), leafMat));
             return { scene: g };
           },
         },
@@ -458,6 +461,33 @@ try {
         'loader must bind __ashfoxTerrainArr without waiting for createWorldAtmosphere.attach',
       );
       assert.ok(loaded.scene.getObjectByName('chunk_terrain'));
+      const floraShader = {
+        uniforms: {},
+        vertexShader: '#include <beginnormal_vertex>\n#include <begin_vertex>',
+        fragmentShader: '#include <normal_fragment_begin>\n#include <lights_fragment_end>',
+      };
+      leafMat.onBeforeCompile(floraShader, {});
+      assert.ok(floraShader.uniforms.uSunDir?.value instanceof THREE.Vector3);
+      const atmoScene = new THREE.Scene();
+      atmoScene.add(loaded.scene);
+      const atmo = createWorldAtmosphere(atmoScene);
+      atmo.attach(loaded.scene, new THREE.PerspectiveCamera());
+      const noonDir = atmo.getSunDirection().clone();
+      assert.ok(floraShader.uniforms.uSunDir.value.distanceTo(noonDir) < 1e-5);
+      atmo.setStage({
+        stage: 'sunset',
+        sunElevationDeg: 7,
+        sunAzimuthDeg: 255,
+        skyColor: '#4c5f8c',
+        horizonColor: '#f29e61',
+        fogColor: '#d99c72',
+        fogDensity: 0.004,
+        ambientRgb: [0.35, 0.25, 0.22],
+      });
+      const sunsetDir = atmo.getSunDirection().clone();
+      assert.ok(sunsetDir.distanceTo(noonDir) > 0.1);
+      assert.ok(floraShader.uniforms.uSunDir.value.distanceTo(sunsetDir) < 1e-5);
+      atmo.dispose();
     } finally {
       globalThis.fetch = prevFetch;
     }

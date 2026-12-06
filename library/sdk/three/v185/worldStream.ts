@@ -45,6 +45,7 @@ export interface WorldStreamerDeps {
   readonly waterMeshes: Set<THREE.Mesh>;
   readonly planarWater: AshfoxPlanarWaterController;
   readonly floraTimeUniform: { value: number };
+  readonly floraSunDirUniform?: { value: THREE.Vector3 };
   readonly floraClones: Map<THREE.Material, THREE.Material>;
   readonly streamSidecars: boolean;
   readonly getRenderer: () => THREE.WebGLRenderer | undefined;
@@ -137,7 +138,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     root.add(chunkRoot);
     bindWorldRootPom(chunkRoot, root);
     bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
-    bindChunkFloraMeshes(chunkRoot, deps.floraTimeUniform, deps.floraClones);
+    bindChunkFloraMeshes(
+      chunkRoot,
+      deps.floraTimeUniform,
+      deps.floraClones,
+      deps.floraSunDirUniform,
+    );
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
     const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
     const handle: AshfoxWorldChunkHandle = {

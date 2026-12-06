@@ -28,6 +28,7 @@ Shader "Ashfox/WorldFoliageMask"
             float _FloraTime;
             float _FloraAmp;
             float _FloraFreq;
+            float4 _AshfoxSunDir;
 
             struct appdata
             {
@@ -45,6 +46,8 @@ Shader "Ashfox/WorldFoliageMask"
                 float2 uv : TEXCOORD0;
                 fixed4 color : COLOR;
                 float3 vNorm : TEXCOORD1;
+                float3 worldPos : TEXCOORD2;
+                float3 worldNorm : TEXCOORD3;
             };
 
             v2f vert(appdata v)
@@ -84,6 +87,8 @@ Shader "Ashfox/WorldFoliageMask"
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 o.color = v.color * _Color;
                 o.vNorm = normalize(mul((float3x3)UNITY_MATRIX_IT_MV, v.normal));
+                o.worldPos = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
+                o.worldNorm = normalize(mul((float3x3)unity_ObjectToWorld, v.normal));
                 return o;
             }
 
@@ -91,7 +96,17 @@ Shader "Ashfox/WorldFoliageMask"
             {
                 fixed4 col = tex2D(_MainTex, i.uv) * i.color;
                 clip(col.a - _Cutoff);
-                return col;
+                float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
+                float3 viewDirW = normalize(_WorldSpaceCameraPos - i.worldPos);
+                float3 n = normalize(i.worldNorm);
+                float ndl = saturate(dot(n, sunDir) * 0.5 + 0.5);
+                float hemiUp = 0.5 + 0.5 * n.y;
+                float3 sssHalf = normalize(sunDir + n * 0.45);
+                float backDot = pow(saturate(dot(viewDirW, -sssHalf)), 2.2);
+                float dayFade = max(0.15, saturate(sunDir.y * 1.5 + 0.35));
+                float3 sssTint = float3(0.58, 0.74, 0.24);
+                float3 lit = col.rgb * (lerp(float3(0.46, 0.54, 0.48), float3(1.05, 1.02, 0.94), ndl) + (lerp(float3(0.04, 0.06, 0.04), float3(0.10, 0.14, 0.06), hemiUp) + sssTint * (backDot * 0.45)) * dayFade);
+                return fixed4(lit, col.a);
             }
             ENDHLSL
         }

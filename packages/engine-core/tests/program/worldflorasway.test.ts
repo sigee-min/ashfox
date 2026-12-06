@@ -211,9 +211,23 @@ const verifyCanopyCards = (): void => {
     const lod0 = buildProceduralPropBundle(asset);
     const lod1 = buildProceduralPropLod1Bundle(asset);
     const lod2 = buildProceduralPropLod2Bundle(asset);
-    assert.ok(lod0.leafBlocks && lod0.foliage, `${asset} LOD0 missing leafBlocks or rim sprigs`);
-    assert.equal(lod0.leafBlocks.uv1[0], lod0.foliage.uv1[0], `${asset} unified uv1.x`);
-    for (const f of [lod0.leafBlocks, lod0.foliage, lod1.leafBlocks!, lod2.leafBlocks!]) {
+    assert.ok(
+      lod0.leafBlocks && lod0.foliage,
+      `${asset} LOD0 missing leafBlocks or botanical shell`,
+    );
+    assert.ok(
+      lod1.leafBlocks && lod1.foliage,
+      `${asset} LOD1 missing leafBlocks or botanical shell`,
+    );
+    assert.equal(lod0.leafBlocks.uv1[0], lod0.foliage.uv1[0], `${asset} LOD0 unified uv1.x`);
+    assert.equal(lod1.leafBlocks.uv1[0], lod1.foliage.uv1[0], `${asset} LOD1 unified uv1.x`);
+    for (const f of [
+      lod0.leafBlocks,
+      lod0.foliage,
+      lod1.leafBlocks,
+      lod1.foliage,
+      lod2.leafBlocks!,
+    ]) {
       assert.ok(f.uv1.length === (f.positions.length / 3) * 2);
       for (let i = 0; i < f.uv1.length / 2; i += 1) {
         const x = f.uv1[i * 2]!;
@@ -292,14 +306,23 @@ const verifySdkShaderParity = (): void => {
   const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.doesNotMatch(threeTs, /position\.x \* 0\.7 \+ position\.z \* 0\.5/);
   assert.match(threeTs, /floor\(uv1\.x\)/);
+  assert.match(threeTs, /ashfoxBackDot/);
+  assert.match(threeTs, /uSunDir/);
+  assert.match(threeTs, /syncWorldFloraSunDir/);
+  assert.match(threeTs, /__ashfoxFloraSunDir/);
   assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
   assert.match(unitySh, /floor\(v\.uv1\.x\)/);
   assert.match(unitySh, /0\.34 \* yArm/);
+  assert.match(unitySh, /_AshfoxSunDir/);
+  assert.match(unitySh, /backDot/);
   assert.match(unityLeafSh, /Shader "Ashfox\/WorldLeafBlock"/);
   assert.match(
     unityLeafSh,
     /#pragma surface surf Standard fullforwardshadows addshadow vertex:vert/,
   );
+  assert.match(unityLeafSh, /clip\(c\.a - 0\.5\)/);
+  assert.match(unityLeafSh, /_AshfoxSunDir/);
+  assert.match(unityLeafSh, /backDot/);
   assert.match(unityLeafSh, /_BumpMap/);
   assert.match(unityLeafSh, /_MetallicGlossMap/);
   assert.match(unityLeafSh, /floor\(v\.texcoord1\.x\)/);
@@ -309,6 +332,12 @@ const verifySdkShaderParity = (): void => {
   assert.match(unityCs, /ShadowCastingMode\.On/);
   assert.match(godotGd, /floor\(UV2\.x\)/);
   assert.match(godotGd, /0\.34 \* y_arm/);
+  assert.match(godotGd, /sun_dir/);
+  assert.match(godotGd, /_flora_sun_dir/);
+  assert.match(godotGd, /_apply_foliage_norm_shader\([^)]*_flora_sun_dir\)/);
+  assert.match(godotGd, /_push_flora_param\("sun_dir", _flora_sun_dir\)/);
+  assert.match(godotGd, /BACKLIGHT/);
+  assert.match(godotGd, /back_dot/);
 };
 
 verifyGroundFloraInvariants();
