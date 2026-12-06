@@ -169,15 +169,6 @@ const handleEventsRequest = (
   req.on('close', () => sseClients.delete(res));
 };
 
-const fallbackAssetEvent = (state: DevViewerState): DevAssetUpdateEvent => ({
-  type: 'asset_updated',
-  assetId: state.entry,
-  kind: state.kind,
-  url: '/api/state',
-  hash: `rev-${state.revision}`,
-  timestamp: Date.now(),
-});
-
 export const startDevServer = async (
   requestedPort: number,
   initial: DevServerPayload,
@@ -186,8 +177,7 @@ export const startDevServer = async (
 ): Promise<DevServerHandle> => {
   let state = initial.state;
   let distFiles = initial.distFiles;
-  let latestEvent: DevAssetUpdateEvent | null =
-    initial.assetUpdate ?? (initial.state.ok ? fallbackAssetEvent(initial.state) : null);
+  let latestEvent: DevAssetUpdateEvent | null = initial.assetUpdate ?? null;
   const sseClients = new Set<http.ServerResponse>();
   const html = renderDevViewerHtml();
 

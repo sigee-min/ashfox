@@ -95,3 +95,16 @@ export interface AnimationClip {
   triggers: Readonly<Record<ChannelId, AnimationTriggerTrack>>;
   cues?: readonly MotionCue[];
 }
+
+/** Collects target node IDs referenced by animation channels (optionally requiring non-empty keys). */
+export const collectAnimatedNodeIds = (
+  source: { readonly animations: Readonly<Record<string, AnimationClip>> },
+  requireKeys = false,
+): ReadonlySet<string> =>
+  new Set(
+    Object.values(source.animations).flatMap((clip) =>
+      Object.values(clip.channels).flatMap((channel) =>
+        !requireKeys || channel.keys.length > 0 ? [channel.targetNodeId] : [],
+      ),
+    ),
+  );

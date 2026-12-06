@@ -1,4 +1,9 @@
-import { CUBE_FACE_DIRECTIONS, type CubeNode, type ProjectDocument } from './model';
+import {
+  CUBE_FACE_DIRECTIONS,
+  collectAnimatedNodeIds,
+  type CubeNode,
+  type ProjectDocument,
+} from './model';
 import { effectivelyVisibleSceneNodeIds } from './sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 
@@ -127,16 +132,6 @@ const bestEnclosingOuter = (
     }
   }
   return bestId;
-};
-
-const collectAnimatedNodeIds = (document: ProjectDocument): Set<string> => {
-  const ids = new Set<string>();
-  for (const clip of Object.values(document.animations)) {
-    for (const channel of Object.values(clip.channels)) {
-      ids.add(channel.targetNodeId);
-    }
-  }
-  return ids;
 };
 
 export const findFullyOccludedCubes = (document: ProjectDocument): readonly FullyOccludedCube[] => {

@@ -1,6 +1,6 @@
 import type { ProgramExpr } from '../syntax/contract';
 import { parseProgramExpression } from '../syntax/expression';
-import { PROGRAM_PARSE_NESTING_LIMIT } from '../syntax/limits';
+import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetDiagnostic, AssetQualifiedName } from './contract';
 import {

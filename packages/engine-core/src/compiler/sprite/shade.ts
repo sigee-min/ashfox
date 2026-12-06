@@ -1,3 +1,5 @@
+import { clamp } from '@ashfox/internal-contracts';
+import { normalize3 } from '../../math/vec3';
 import { LIGHTS, type SpriteGrain, type SpriteShade } from '../../project/sprite/contract';
 import {
   shadeEmboss,
@@ -9,12 +11,8 @@ import {
   type ShadeSampleInput,
 } from './shaderModels';
 
-const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
-
-const normalize = (x: number, y: number, z: number): readonly [number, number, number] => {
-  const len = Math.max(1e-6, Math.hypot(x, y, z));
-  return [x / len, y / len, z / len];
-};
+const normalize = (x: number, y: number, z: number): readonly [number, number, number] =>
+  normalize3([x, y, z], 1e-6, [x / 1e-6, y / 1e-6, z / 1e-6]);
 
 const roundNormal = (
   x: number,

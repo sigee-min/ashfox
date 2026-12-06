@@ -21,8 +21,6 @@ export const exists = async (target) => {
   }
 };
 
-export const digestBytes = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-
 export const shortDigest = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
 export const attribute = (tag, name) =>

@@ -1,19 +1,16 @@
+import { add3, mul3, sub3 } from '../../math/vec3';
 import type { ProjectDocument } from '../document';
 import type { Vec3 } from '../identity';
 import {
   cubeGeometryPivot,
   cubeGeometryRotation,
   cubeUnrotatedBounds,
+  nodeOrigin,
   type SceneNode,
 } from '../scene';
 import { primitiveLocalVertices } from '../primitives';
 import { canonicalRotatePoint } from '../transform';
 import type { GeometryMeasurementRequest, MeasurementResult } from './contract';
-
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const scaled = (a: Vec3, b: Vec3): Vec3 => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
-const origin = (node: SceneNode): Vec3 => add(node.transform.pivot, node.transform.position);
 
 const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly Vec3[] => {
   const bounds = cubeUnrotatedBounds(node);
@@ -22,10 +19,10 @@ const cubeLocalCorners = (node: Extract<SceneNode, { kind: 'cube' }>): readonly 
   for (const x of [bounds.from[0] - node.inflate, bounds.to[0] + node.inflate]) {
     for (const y of [bounds.from[1] - node.inflate, bounds.to[1] + node.inflate]) {
       for (const z of [bounds.from[2] - node.inflate, bounds.to[2] + node.inflate]) {
-        const point = sub([x, y, z], pivot);
+        const point = sub3([x, y, z], pivot);
         points.push(
           node.geometryMode === 'oriented-box'
-            ? add(canonicalRotatePoint(point, cubeGeometryRotation(node)), pivot)
+            ? add3(canonicalRotatePoint(point, cubeGeometryRotation(node)), pivot)
             : point,
         );
       }
@@ -53,7 +50,7 @@ const localCorners = (node: SceneNode): readonly Vec3[] => {
   if (node.kind === 'cube') return cubeLocalCorners(node);
   if (node.kind === 'plane') return planeLocalCorners(node);
   if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
-    return primitiveLocalVertices(node).map((pt) => sub(pt, node.transform.pivot));
+    return primitiveLocalVertices(node).map((pt) => sub3(pt, node.transform.pivot));
   }
   return [];
 };
@@ -130,9 +127,9 @@ const accumulateNodeBounds = (
     for (let index = 0; index < chain.length; index += 1) {
       const owner = chain[index]!;
       const parent = chain[index + 1];
-      const translation = sub(origin(owner), parent ? origin(parent) : [0, 0, 0]);
-      point = add(
-        canonicalRotatePoint(scaled(point, owner.transform.scale), owner.transform.rotation),
+      const translation = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
+      point = add3(
+        canonicalRotatePoint(mul3(point, owner.transform.scale), owner.transform.rotation),
         translation,
       );
     }
@@ -208,7 +205,7 @@ export const measureSceneGeometry = (
       envelope: 'full-primitives-including-hidden-and-alpha',
       geometryCount: envelope.geometryCount,
       bounds: { min, max },
-      dimensions: sub(max, min),
+      dimensions: sub3(max, min),
       ground: {
         y: request.groundY,
         tolerance: request.tolerance,

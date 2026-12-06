@@ -1,3 +1,4 @@
+import { smoothstep01 } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
 import { frame } from './curve';
 
@@ -44,7 +45,7 @@ export const bakeLoop = (
   const rho = overlapCorrelation(pcm, (e - x) * channels, s * channels, x * channels);
   for (let k = 0; k < x; k += 1) {
     const u = k / (x - 1),
-      w = u * u * (3 - 2 * u),
+      w = smoothstep01(u),
       norm = Math.sqrt(1 - 2 * (1 - rho) * (1 - w) * w),
       fadeOut = (1 - w) / norm,
       fadeIn = w / norm;

@@ -6,7 +6,7 @@ const {
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   deterministicZipEntries,
 } = require('@ashfox/internal-contracts');
-const { readJson, sha256 } = require('../shared');
+const { collectDirectoryFiles, readJson, sha256 } = require('../shared');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const skillRoot = path.join(repoRoot, 'skills', 'ashfox');
@@ -30,16 +30,6 @@ const portableFiles = releaseFileDefinitions
   .filter((file) => file.role === 'core')
   .map((file) => file.path);
 
-const allFiles = (directory, prefix = '') =>
-  fs
-    .readdirSync(directory, { withFileTypes: true })
-    .flatMap((entry) => {
-      const relative = path.posix.join(prefix, entry.name);
-      const target = path.join(directory, entry.name);
-      return entry.isDirectory() ? allFiles(target, relative) : [relative];
-    })
-    .sort();
-
 const deterministicArchive = (fileData) => {
   const archiveEntries = deterministicZipEntries(
     portableFiles.map((relative) => [`ashfox/${relative}`, new Uint8Array(fileData.get(relative))]),
@@ -56,7 +46,9 @@ const packageDescriptor = (url, data, format) => ({
 });
 
 const validateSkillSources = () => {
-  const actualFiles = allFiles(skillRoot);
+  const actualFiles = collectDirectoryFiles(skillRoot, { ignoredDirs: [] }).map(
+    (entry) => entry.relative,
+  );
   if (JSON.stringify(actualFiles) !== JSON.stringify(releaseFiles)) {
     throw new Error(`ashfox skill files must be exactly: ${releaseFiles.join(', ')}`);
   }

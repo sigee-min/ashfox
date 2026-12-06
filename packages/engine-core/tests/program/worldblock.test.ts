@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {

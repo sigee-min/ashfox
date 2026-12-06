@@ -1,5 +1,5 @@
 import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
-import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../resources';
+import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../limits';
 import type { SourceDiagnostic, SourceSpan } from './contract';
 
 export const sourceSpan = (source: string, start: number, end: number): SourceSpan =>

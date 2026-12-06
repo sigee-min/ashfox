@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';

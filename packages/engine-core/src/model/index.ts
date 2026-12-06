@@ -19,6 +19,8 @@ export {
   cubeGeometryRotation,
   cubeUnrotatedBounds,
   isCanonicalBoneFrame,
+  isSignedAxisVector,
+  nodeOrigin,
   sealCanonicalBoneFrame,
   type BoneNode,
   type AxisCubeNode,
@@ -46,6 +48,7 @@ export {
   type TextureAlphaMask,
 } from './texture';
 export {
+  collectAnimatedNodeIds,
   type AnimationClip,
   type AnimationEffect,
   type AnimationEffectValue,

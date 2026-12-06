@@ -1,4 +1,4 @@
-import { clamp } from '@ashfox/internal-contracts';
+import { clamp, lerp, smoothstep01 } from '@ashfox/internal-contracts';
 import type { GranularSource, GranularTexture } from './contract';
 import { evaluate } from './curve';
 
@@ -156,8 +156,7 @@ const stepTurbulence = (node: TurbulenceNode, rand: () => number): number => {
     node.frame = 0;
   }
   const t = node.frame++ / node.stepFrames;
-  const smooth = t * t * (3 - 2 * t);
-  return node.prev + (node.next - node.prev) * smooth;
+  return lerp(node.prev, node.next, smoothstep01(t));
 };
 
 const stepBandpass = (slot: GrainSlot, x: number, hz: number, rate: number): number => {

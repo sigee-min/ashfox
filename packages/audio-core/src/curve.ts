@@ -1,3 +1,4 @@
+import { applyEasing } from '@ashfox/internal-contracts';
 import type { Control, Curve, CurveEasing, SoundVoice } from './contract';
 
 export const frame = (seconds: number): number => Math.floor(seconds * 48000 + 0.5);
@@ -40,14 +41,6 @@ const compileCurve = (curve: Curve): CompiledCurve => {
     });
   }
   return { isLog, segments, index: 0 };
-};
-
-const applyEasing = (v: number, easing: CurveEasing): number => {
-  if (easing === 'linear') return v;
-  if (easing === 'ease_in') return v * v;
-  if (easing === 'ease_out') return 1 - (1 - v) * (1 - v);
-  if (easing === 'snap') return v < 1 ? 0 : 1;
-  return v * v * (3 - 2 * v);
 };
 
 const selectSegment = (compiled: CompiledCurve, u: number): CurveSegment => {

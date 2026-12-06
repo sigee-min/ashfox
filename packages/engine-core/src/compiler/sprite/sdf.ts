@@ -1,3 +1,4 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, Point, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
 import { evalBadgeSdf } from './sdfBadge';
 
@@ -6,8 +7,6 @@ export interface SdfSample {
   readonly spineT?: number;
   readonly spinePerp?: number;
 }
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const rotateLocal = (
   px: number,

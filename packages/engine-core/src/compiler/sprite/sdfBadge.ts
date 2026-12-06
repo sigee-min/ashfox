@@ -1,6 +1,5 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { BadgeVariant } from '../../project/sprite/contract';
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 const sdSeg = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
   const pax = px - ax;

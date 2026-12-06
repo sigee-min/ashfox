@@ -185,10 +185,50 @@ const decodeUtf8 = (bytes) => UTF8_DECODER.decode(bytes);
 const align4 = (value) => (value + 3) & ~3;
 const clamp = (value, min, max) => (value < min ? min : value > max ? max : value);
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
+const clampByte = (value) => Math.max(0, Math.min(255, Math.round(value)));
+const modInt = (value, modulus) => ((value % modulus) + modulus) % modulus;
 const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep01 = (t) => t * t * (3 - 2 * t);
 const smoothstep = (edge0, edge1, x) => {
   const t = clamp01((x - edge0) / (edge1 - edge0 || 1e-6));
-  return t * t * (3 - 2 * t);
+  return smoothstep01(t);
+};
+const applyEasing = (t, easing = 'linear', snapMode = 'step') => {
+  const u = clamp01(t);
+  if (easing === 'ease_in') return u * u;
+  if (easing === 'ease_out') return 1 - (1 - u) * (1 - u);
+  if (easing === 'ease_in_out' || easing === 'smooth') return smoothstep01(u);
+  if (easing === 'snap') return snapMode === 'power' ? Math.pow(u, 0.38) : u < 1 ? 0 : 1;
+  return u;
+};
+const srgbChannelToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const linearChannelToSrgb = (c) => {
+  const v = clamp01(c);
+  return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+};
+const FNV1A_OFFSET = 2166136261;
+const FNV1A_PRIME = 16777619;
+const fnv1a32 = (input, seed = FNV1A_OFFSET) => {
+  let hash = seed >>> 0;
+  if (typeof input === 'string') {
+    for (let i = 0; i < input.length; i += 1) {
+      hash = Math.imul(hash ^ input.charCodeAt(i), FNV1A_PRIME) >>> 0;
+    }
+    return hash;
+  }
+  for (let i = 0; i < input.length; i += 1) {
+    hash = Math.imul(hash ^ input[i], FNV1A_PRIME) >>> 0;
+  }
+  return hash;
+};
+const assertClosedKeys = (record, allowed, pathOrOnUnknown = 'record') => {
+  const allowedSet = allowed instanceof Set ? allowed : new Set(allowed);
+  for (const key of Object.keys(record)) {
+    if (!allowedSet.has(key)) {
+      if (typeof pathOrOnUnknown === 'function') pathOrOnUnknown(key, allowedSet);
+      throw new Error(`Unknown key "${key}" at ${pathOrOnUnknown}.`);
+    }
+  }
 };
 const nextPow2 = (value, minSize = 1, maxSize = Number.POSITIVE_INFINITY) => {
   let size = minSize;
@@ -301,9 +341,12 @@ module.exports = {
   NUMERIC_DESIGN_BUILTINS,
   SHORT_TO_DESIGN_UNIT,
   align4,
+  applyEasing,
+  assertClosedKeys,
   auditSubmetric,
   clamp,
   clamp01,
+  clampByte,
   coerceDesignExprUnit,
   compareText,
   createLineTable,
@@ -322,6 +365,9 @@ module.exports = {
   evalDesignMember,
   EXPORT_BUNDLE_SCHEMA_VERSION,
   findDocsTopic,
+  FNV1A_OFFSET,
+  FNV1A_PRIME,
+  fnv1a32,
   gradeForAudit,
   hasExactContractKeys,
   isCanonicalIsoDate,
@@ -330,8 +376,10 @@ module.exports = {
   isNonEmptyContractText,
   isUniqueContractTextArray,
   lerp,
+  linearChannelToSrgb,
   makeDesignNumber,
   mimeTypeForPath,
+  modInt,
   nextPow2,
   parseDesignExpr,
   positionInLineTable,
@@ -350,8 +398,10 @@ module.exports = {
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   skipAshfoxSpace,
   smoothstep,
+  smoothstep01,
   sourceSpanFromLineTable,
   spanInLineTable,
+  srgbChannelToLinear,
   suggestClosest,
   toSnakeCaseTrap,
   utf8ContractByteLength,

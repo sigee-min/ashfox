@@ -1,5 +1,4 @@
-import { clampByte } from '../math/scalar';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, clampByte } from '@ashfox/internal-contracts';
 import type { TexturePbrMapRaster } from '../model/texture';
 
 export type NormalGrainKind =

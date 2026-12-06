@@ -1,3 +1,4 @@
+import { add3 } from '../math/vec3';
 import type { AssetId, EntityId, UvRect, Vec2, Vec3 } from './identity';
 
 export interface Transform {
@@ -56,7 +57,7 @@ const crossAxis = (left: readonly number[], right: readonly number[]): [number, 
   left[0]! * right[1]! - left[1]! * right[0]!,
 ];
 
-const signedAxis = (value: readonly number[]): boolean =>
+export const isSignedAxisVector = (value: readonly number[]): boolean =>
   value.length === 3 &&
   value.every((entry) => entry === -1 || entry === 0 || entry === 1) &&
   value.filter((entry) => entry !== 0).length === 1;
@@ -66,9 +67,9 @@ export const isCanonicalBoneFrame = (
   frame: BoneNode['canonicalFrame'],
 ): frame is NonNullable<BoneNode['canonicalFrame']> =>
   frame !== undefined &&
-  signedAxis(frame.xAxis) &&
-  signedAxis(frame.yAxis) &&
-  signedAxis(frame.zAxis) &&
+  isSignedAxisVector(frame.xAxis) &&
+  isSignedAxisVector(frame.yAxis) &&
+  isSignedAxisVector(frame.zAxis) &&
   crossAxis(frame.xAxis, frame.yAxis).every(
     (value, index) =>
       value === (frame.determinant === 1 ? frame.zAxis[index] : -frame.zAxis[index]!),
@@ -259,6 +260,9 @@ export interface SceneGraph {
   roots: readonly EntityId[];
   nodes: Readonly<Record<EntityId, SceneNode>>;
 }
+
+export const nodeOrigin = (node: SceneNode): Vec3 =>
+  add3(node.transform.pivot, node.transform.position);
 
 export const IDENTITY_TRANSFORM: Transform = {
   position: [0, 0, 0],

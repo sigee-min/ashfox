@@ -1,4 +1,4 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { CurveSpec, TransformKeyframe } from './contract';
 import type { Vec3 } from '../model/identity';
 
@@ -82,7 +82,7 @@ export const evaluateCurve = (curve: CurveSpec | undefined, t: number): number =
       return u >= 1 ? 1 : 0;
     case 'smooth':
     case 'ease_in_out':
-      return u * u * (3 - 2 * u);
+      return smoothstep01(u);
     case 'ease_in':
       return u * u * u;
     case 'ease_out':

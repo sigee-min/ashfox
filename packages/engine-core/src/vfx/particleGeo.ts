@@ -1,9 +1,8 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { applyEasing, clamp01 } from '@ashfox/internal-contracts';
 import { normalize3, scale3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {
   CompiledVfxElement,
-  VfxCurveEasing,
   VfxLifeStop,
   VfxParticleShape,
   VfxPrimitiveMesh,
@@ -169,15 +168,6 @@ export const buildSharedParticleMesh = (shape: VfxParticleShape): VfxPrimitiveMe
   }
 };
 
-const applyEasing = (t: number, easing: VfxCurveEasing | undefined): number => {
-  const u = t < 0 ? 0 : t > 1 ? 1 : t;
-  if (easing === 'ease_out') return 1 - (1 - u) * (1 - u);
-  if (easing === 'ease_in') return u * u;
-  if (easing === 'ease_in_out') return u * u * (3 - 2 * u);
-  if (easing === 'snap') return Math.pow(u, 0.38);
-  return u;
-};
-
 /** Evaluate a piecewise scalar life curve over normalized age t in [0, 1]. */
 export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: number): number => {
   if (stops.length === 0) return 1;
@@ -189,7 +179,7 @@ export const evalScalarLifeCurve = (stops: readonly VfxLifeStop<number>[], t: nu
     const b = stops[i + 1]!;
     if (u <= b.t) {
       const span = Math.max(1e-6, b.t - a.t);
-      const frac = applyEasing((u - a.t) / span, b.easing ?? a.easing);
+      const frac = applyEasing((u - a.t) / span, b.easing ?? a.easing, 'power');
       return a.value + (b.value - a.value) * frac;
     }
   }

@@ -1,3 +1,5 @@
+import { fnv1a32 } from '@ashfox/internal-contracts';
+
 export interface ClusterDensity {
   readonly numerator: bigint;
   readonly denominator: bigint;
@@ -69,11 +71,4 @@ export const coherentValue = (
   return interpolate(interpolate(x00, x10, fy, sy), interpolate(x01, x11, fy, sy), fz, sz) >>> 0;
 };
 
-export const hashText = (value: string): number => {
-  let result = 0x811c9dc5;
-  for (let index = 0; index < value.length; index += 1) {
-    result ^= value.charCodeAt(index);
-    result = Math.imul(result, 0x01000193);
-  }
-  return result >>> 0;
-};
+export const hashText = (value: string): number => fnv1a32(value);

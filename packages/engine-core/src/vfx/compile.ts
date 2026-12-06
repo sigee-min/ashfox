@@ -1,3 +1,4 @@
+import { assertClosedKeys } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
 import {
   DEFAULT_VFX_SCALE_CURVE,
@@ -75,17 +76,14 @@ const EMITTER_KEYS = new Set([
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const assertClosedKeys = (
+const assertClosedVfxKeys = (
   obj: Record<string, unknown>,
   allowed: Set<string>,
   path: string,
-): void => {
-  for (const key of Object.keys(obj)) {
-    if (!allowed.has(key)) {
-      throw new Error(`Unknown key "${key}" in VFX contract at ${path}.`);
-    }
-  }
-};
+): void =>
+  assertClosedKeys(obj, allowed, (key) => {
+    throw new Error(`Unknown key "${key}" in VFX contract at ${path}.`);
+  });
 
 const validateHexField = (obj: Record<string, unknown>, role: keyof VfxPalette): string => {
   const val = obj[role];
@@ -97,7 +95,7 @@ const validateHexField = (obj: Record<string, unknown>, role: keyof VfxPalette):
 
 const validatePalette = (palette: unknown): VfxPalette => {
   if (!isRecord(palette)) throw new TypeError('VFX palette must be an object.');
-  assertClosedKeys(palette, PALETTE_KEYS, 'palette');
+  assertClosedVfxKeys(palette, PALETTE_KEYS, 'palette');
   const name =
     typeof palette.name === 'string' && palette.name.length > 0 ? palette.name : 'custom';
   return {
@@ -114,7 +112,7 @@ const isElementArray = (value: unknown): value is readonly VfxElementSpec[] => {
   for (let i = 0; i < value.length; i += 1) {
     const el = value[i];
     if (!isRecord(el)) throw new TypeError(`VFX elements[${i}] must be an object.`);
-    assertClosedKeys(el, ELEMENT_KEYS, `elements[${i}]`);
+    assertClosedVfxKeys(el, ELEMENT_KEYS, `elements[${i}]`);
   }
   return true;
 };
@@ -124,7 +122,7 @@ const isEmitterArray = (value: unknown): value is readonly VfxRecipe['emitters']
   for (let i = 0; i < value.length; i += 1) {
     const em = value[i];
     if (!isRecord(em)) throw new TypeError(`VFX emitters[${i}] must be an object.`);
-    assertClosedKeys(em, EMITTER_KEYS, `emitters[${i}]`);
+    assertClosedVfxKeys(em, EMITTER_KEYS, `emitters[${i}]`);
   }
   return true;
 };
@@ -162,7 +160,7 @@ export const findVfxEmitterTimingIssue = (
 /** Closed reader/validator for an `ashfox 1` VFX recipe; rejects unknown keys. */
 export const readVfxRecipe = (input: unknown): VfxRecipe => {
   if (!isRecord(input)) throw new TypeError('VFX recipe must be an object.');
-  assertClosedKeys(input, RECIPE_KEYS, 'recipe');
+  assertClosedVfxKeys(input, RECIPE_KEYS, 'recipe');
   if (input.schema !== VFX_SCHEMA_VERSION) {
     throw new RangeError(`VFX schema must be "${VFX_SCHEMA_VERSION}".`);
   }

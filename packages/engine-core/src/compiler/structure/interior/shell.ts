@@ -1,6 +1,7 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import {
+  SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
   type CeilingStyle,
   type FloorPatternStyle,
@@ -18,22 +19,23 @@ import { hashSeed01, moodEmissivePalette } from './propsGeo';
 import { buildCirculationSpine } from './circulation';
 import { emitCeiling } from './ceilingTrim';
 import {
-  U,
-  bx,
   cornerClear,
   emitBaseAndMold,
   emitWainscot,
   isOpeningAt,
   roomCorners,
   roomWallCoords,
-  st,
+  subvoxelBox as box,
   wallCellKey,
-  type B6,
+  wallStripBox as strip,
+  type BoxBounds6,
   type TileTuple,
   type WallSpan,
 } from './shellTrim';
 import { resolvePlatformRect } from './zoneRect';
 import { packCellKey } from '../tiles/voxelKey';
+
+const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 interface InteriorShellResult {
   readonly architecture: InteriorArchitectureSpec;
@@ -175,8 +177,8 @@ const emitFloorCell = (
   out: SubVoxelBoxIR[],
 ): void => {
   const [x0, z0, id] = [x * U, z * U, `fl_${x}_${z}`];
-  const push = (k: string, b: B6, tl: string, tg: string, tn?: string) =>
-    out.push(bx(`${id}_${k}`, b, tl, tg, 'opaque', tn));
+  const push = (k: string, b: BoxBounds6, tl: string, tg: string, tn?: string) =>
+    out.push(box(`${id}_${k}`, b, tl, tg, 'opaque', tn));
   if (pat === 'tatami') {
     const tint = (x + z) % 2 === 0 ? '#cfd69c' : '#c6ce92';
     push(
@@ -250,7 +252,7 @@ const emitCornerPosts = (
       !cornerClear(c, openings, from[1] + 1, to[1] - 1)
     )
       continue;
-    out.push(bx(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
+    out.push(box(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
     const [cx0, cx1] = [
       c.x0 === (from[0] + 1) * U ? c.x0 : c.x0 - 0.35,
       c.x1 === to[0] * U ? c.x1 : c.x1 + 0.35,
@@ -259,7 +261,7 @@ const emitCornerPosts = (
       c.z0 === (from[2] + 1) * U ? c.z0 : c.z0 - 0.35,
       c.z1 === to[2] * U ? c.z1 : c.z1 + 0.35,
     ];
-    out.push(bx(`cp_cap_${c.key}`, [cx0, cy - 3.0, cz0, cx1, cy - 0.5, cz1], p[2], 'corner_post'));
+    out.push(box(`cp_cap_${c.key}`, [cx0, cy - 3.0, cz0, cx1, cy - 0.5, cz1], p[2], 'corner_post'));
   }
   return out;
 };
@@ -291,15 +293,15 @@ const sconceBoxes = (
   const [u0, lampColor] = [u * U, moodEmissivePalette(dna.mood).lamp];
   const id = `ws_${wc.wall}_${u}`;
   out.push(
-    st(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
-    st(
+    strip(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
+    strip(
       `${id}_arm`,
       wc,
       [u0 + 7.3, u0 + 8.7, fy + 35, fy + 36.2, 1.75, 0.85],
       'iron_flue',
       'wall_sconce',
     ),
-    st(
+    strip(
       `${id}_gl`,
       wc,
       [u0 + 6.7, u0 + 9.3, fy + 36.2, fy + 39.5, 1.95, 0.9],
@@ -308,7 +310,7 @@ const sconceBoxes = (
       'emissive',
       lampColor,
     ),
-    st(
+    strip(
       `${id}_cp`,
       wc,
       [u0 + 6.3, u0 + 9.7, fy + 39.5, fy + 40.5, 1.98, 0.75],
@@ -337,8 +339,14 @@ const frameBoxes = (
           : 'carpet_red';
   const id = `wf_${wc.wall}_${u}`;
   out.push(
-    st(`${id}_fr`, wc, [u0 + 3.5, u0 + 12.5, fy + 32.5, fy + 41.5, 1.1], p[2], 'wall_frame'),
-    st(`${id}_art`, wc, [u0 + 4.6, u0 + 11.4, fy + 33.6, fy + 40.4, 1.5, 1.1], art, 'wall_frame'),
+    strip(`${id}_fr`, wc, [u0 + 3.5, u0 + 12.5, fy + 32.5, fy + 41.5, 1.1], p[2], 'wall_frame'),
+    strip(
+      `${id}_art`,
+      wc,
+      [u0 + 4.6, u0 + 11.4, fy + 33.6, fy + 40.4, 1.5, 1.1],
+      art,
+      'wall_frame',
+    ),
   );
 };
 
@@ -355,10 +363,16 @@ const shelfBoxes = (
   const itemTile =
     dna.arch === 'scifi' ? 'iron_block' : dna.arch === 'modern' ? 'smooth_stone' : 'terracotta';
   out.push(
-    st(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
-    st(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
-    st(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], 'wall_shelf'),
-    st(`${id}_it`, wc, [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0], itemTile, 'wall_shelf'),
+    strip(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
+    strip(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
+    strip(`${id}_pl`, wc, [u0 + 2.0, u0 + 14.0, sy + 1.8, sy + 3.2, 4.2], p[2], 'wall_shelf'),
+    strip(
+      `${id}_it`,
+      wc,
+      [u0 + 4.2, u0 + 6.6, sy + 3.2, sy + 6.4, 3.6, 1.0],
+      itemTile,
+      'wall_shelf',
+    ),
   );
 };
 
@@ -400,28 +414,24 @@ const emitWallSpanDecor = (
 
 const emitWallDecor = (
   walls: readonly WallSpan[],
-  openings: readonly InteriorOpeningSpan[],
-  volumes: readonly InteriorVolumeSpec[],
-  from: IntVec3,
-  to: IntVec3,
-  dna: StyleDna,
+  input: InteriorRoomInput,
   p: TileTuple,
-  seed: number,
   wallSkipCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
+  const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
   const out: SubVoxelBoxIR[] = [];
   let shelfBudget = 2;
   for (const wc of walls) {
     shelfBudget -= emitWallSpanDecor(
       wc,
-      openings,
-      volumes,
+      input.openings,
+      input.volumes,
       from,
       to,
-      dna,
+      input.style_dna,
       p,
-      seed,
+      input.seed,
       shelfBudget,
       out,
       wallSkipCells,
@@ -452,17 +462,7 @@ export const buildInteriorShell = (
     ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, spine.wallSkipCells),
     ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, spine.wallSkipCells),
     ...emitCornerPosts(from, to, ops, baseH, arch, p, spine.wallSkipCells),
-    ...emitWallDecor(
-      walls,
-      ops,
-      input.volumes,
-      from,
-      to,
-      input.style_dna,
-      p,
-      input.seed,
-      spine.wallSkipCells,
-    ),
+    ...emitWallDecor(walls, input, p, spine.wallSkipCells),
     ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, spine.stairHeadroomCells),
   ];
   const guard = filterSafeExteriorCorbels(
@@ -470,7 +470,7 @@ export const buildInteriorShell = (
     [{ from, to, enclosed: input.kind !== 'courtyard' }],
     ops,
   );
-  const layerList = [
+  const layers = [
     arch.floor_pattern,
     arch.baseboard,
     arch.wainscot,
@@ -481,6 +481,6 @@ export const buildInteriorShell = (
     architecture: arch,
     boxes,
     corbel_blocked_cells: guard.blocked,
-    shell_layer_count: layerList.filter((l) => l !== 'none').length,
+    shell_layer_count: layers.filter((l) => l !== 'none').length,
   };
 };

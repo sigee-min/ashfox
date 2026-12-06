@@ -1,7 +1,7 @@
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import { ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
-import { PROGRAM_PARSE_NESTING_LIMIT } from './limits';
+import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
 
 export const MAX_STATIC_FOR_ITERS = 128;
 export const MAX_STATIC_FOR_DEPTH = 3;

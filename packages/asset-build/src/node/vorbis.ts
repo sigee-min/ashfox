@@ -3,6 +3,7 @@ import { OggVorbisDecoder } from '@wasm-audio-decoders/ogg-vorbis';
 import { decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import { decodeCanonicalPcm16Wav } from '@ashfox/audio-core';
 import { BuildFailure, type LoopAudioMetadata, type PackEncoder } from '../bundle/contract';
+import { assertNotAborted } from './workerPool';
 
 const CHUNK_FRAMES = 4096;
 const MAX_OGG_BYTES = 16 * 1024 * 1024;
@@ -37,10 +38,6 @@ const ASCII_DECODER = new TextDecoder('ascii');
 
 const ascii = (bytes: Uint8Array, start: number, end: number): string =>
   ASCII_DECODER.decode(bytes.subarray(start, end));
-
-const assertNotAborted = (signal?: AbortSignal): void => {
-  if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Encoding cancelled', 130);
-};
 
 const SAMPLE_RATE_KEY = 'sample' + 'Rate';
 
@@ -136,7 +133,7 @@ const encodeOggChunks = async (
   const frames = channelData[0]!.length;
   for (let offset = 0, chunkIdx = 0; offset < frames; offset += CHUNK_FRAMES, chunkIdx += 1) {
     if (chunkIdx > 0 && chunkIdx % 8 === 0) await yieldTurn();
-    assertNotAborted(signal);
+    assertNotAborted(signal, 'Encoding cancelled');
     const end = Math.min(offset + CHUNK_FRAMES, frames);
     append(encoder.encode(channelData.map((ch) => ch.subarray(offset, end))));
   }
@@ -424,11 +421,11 @@ export const readVorbisComments = (ogg: Uint8Array): Readonly<Record<string, str
 };
 
 export const createVorbisEncoder = async (signal?: AbortSignal): Promise<PackEncoder> => {
-  assertNotAborted(signal);
+  assertNotAborted(signal, 'Encoding cancelled');
   return {
     fingerprint: VORBIS_FINGERPRINT,
     encode: async (wav, loop) => {
-      assertNotAborted(signal);
+      assertNotAborted(signal, 'Encoding cancelled');
       const { sample_rate, channels, channelData } = readCanonicalWav(wav);
       const rawEncoded = await encodeOggChunks(sample_rate, channels, channelData, signal);
       const encoded = loop ? embedVorbisLoopComments(rawEncoded, loop) : rawEncoded;

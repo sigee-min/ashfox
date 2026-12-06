@@ -4,7 +4,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_CLIMATES, WORLD_LANDFORMS } from '../../src/project/world/contract';
 import { compileTestWorld } from '../support/world';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');

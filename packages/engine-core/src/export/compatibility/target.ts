@@ -1,7 +1,10 @@
 import type { ExportBundle, ExportTargetId } from '../contract';
 import type { ExportFormatProfile } from '../../model/exportFormat';
-import type { ExportPreset } from './contract';
-import { registeredExportCompatibilityEntries, type ExportCompatibilityEntry } from './registry';
+import {
+  registeredExportCompatibilityEntries,
+  type ExportCompatibilityEntry,
+  type ExportPreset,
+} from './registry';
 
 interface CurrentExportTargetDescriptor {
   readonly preset: ExportPreset;

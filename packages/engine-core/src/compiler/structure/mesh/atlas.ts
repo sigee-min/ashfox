@@ -1,6 +1,5 @@
-import { clamp01, compareText } from '@ashfox/internal-contracts';
+import { clamp01, clampByte, compareText, modInt } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { clampByte } from '../../../math/scalar';
 import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
@@ -82,7 +81,6 @@ const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface
 };
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
-const modInt = (v: number, n: number): number => ((v % n) + n) % n;
 
 interface SheetBuffers {
   readonly width: number;

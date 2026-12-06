@@ -1,10 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
+import { add3, sub3 } from '../../../math/vec3';
 import {
   CUBE_FACE_DIRECTIONS,
   type CubeFaceDirection,
   type CubeNode,
   type PlaneNode,
-  type Vec3,
 } from '../../../model';
 import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
@@ -81,12 +81,6 @@ const elementLightEmission = (
 ): number | undefined =>
   authored ? authored : usesEmissiveTexture(document, faces) ? EMISSIVE_LIGHT_EMISSION : undefined;
 
-const addPosition = (value: Vec3, position: Vec3): [number, number, number] => [
-  value[0] + position[0],
-  value[1] + position[1],
-  value[2] + position[2],
-];
-
 const compileJavaRotation = (
   cube: CubeNode,
 ): MinecraftJavaAxisRotation | MinecraftJavaEulerRotation | undefined => {
@@ -97,7 +91,11 @@ const compileJavaRotation = (
 
   if (activeAxes.length === 0 && !cube.rescale) return undefined;
 
-  const origin = addPosition(cube.transform.pivot, cube.transform.position);
+  const origin = [...add3(cube.transform.pivot, cube.transform.position)] as [
+    number,
+    number,
+    number,
+  ];
   const primary = activeAxes[0] ?? { angle: 0, index: 1 };
   const canUseAxisRotation = activeAxes.length <= 1 && Math.abs(primary.angle) <= 45;
 
@@ -149,12 +147,17 @@ const compileJavaElement = (
   if (cube.geometryMode !== 'axis-box') {
     throw new RangeError('Minecraft Java block export does not accept oriented entity boxes.');
   }
-  const from = addPosition(cube.bounds.from, cube.transform.position);
-  const to = addPosition(cube.bounds.to, cube.transform.position);
-  for (let axis = 0; axis < 3; axis += 1) {
-    from[axis] -= cube.inflate;
-    to[axis] += cube.inflate;
-  }
+  const pad = [cube.inflate, cube.inflate, cube.inflate] as const;
+  const from = [...sub3(add3(cube.bounds.from, cube.transform.position), pad)] as [
+    number,
+    number,
+    number,
+  ];
+  const to = [...add3(add3(cube.bounds.to, cube.transform.position), pad)] as [
+    number,
+    number,
+    number,
+  ];
 
   const faces: Partial<Record<CubeFaceDirection, MinecraftJavaFace>> = {};
   for (const direction of CUBE_FACE_DIRECTIONS) {
@@ -187,7 +190,11 @@ const compileJavaPlaneRotation = (
     .map((angle, index) => ({ angle, index }))
     .filter(({ angle }) => Math.abs(angle) > 0.000001);
   if (activeAxes.length === 0) return undefined;
-  const origin = addPosition(plane.transform.pivot, plane.transform.position);
+  const origin = [...add3(plane.transform.pivot, plane.transform.position)] as [
+    number,
+    number,
+    number,
+  ];
   const primary = activeAxes[0]!;
   if (activeAxes.length <= 1) {
     const axes = ['x', 'y', 'z'] as const;

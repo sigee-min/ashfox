@@ -6,7 +6,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxScene } from '../../../render-core/src/glbPrepare';
 import { compileTestWorld } from '../support/world';

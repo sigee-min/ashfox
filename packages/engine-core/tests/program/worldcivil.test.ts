@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';

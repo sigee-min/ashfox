@@ -14,7 +14,7 @@ import {
   type StructureSourceUnit,
 } from '../../src';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { sampleGridBilinear } from '../../src/compiler/world/noise';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';

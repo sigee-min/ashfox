@@ -13,7 +13,7 @@ import {
   buildTerrainAoLutPng,
 } from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { decodePrimitive, parseGlb } from './blockglb';
 import { assertWindingMatchesNormals } from '../support/winding';
 

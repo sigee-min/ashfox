@@ -2,6 +2,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
+const { collectDirectoryFiles } = require('../shared');
 const { dependencyGraph, reachableFiles, sourceFiles } = require('./moduleGraph');
 const {
   analyzeProgramUnusedExports,
@@ -35,19 +36,6 @@ const unreachableModules = ({ root, entries, options }) => {
   return files.filter((file) => !reached.has(file));
 };
 
-const allFiles = (root) => {
-  const files = [];
-  const visit = (directory) => {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      const value = path.join(directory, entry.name);
-      if (entry.isDirectory()) visit(value);
-      else files.push(value);
-    }
-  };
-  visit(root);
-  return files;
-};
-
 const exportTargets = (value) => {
   if (typeof value === 'string') return [value];
   if (!value || typeof value !== 'object') return [];
@@ -61,7 +49,9 @@ const packageExportEntries = (packageRoot) => {
   const manifestPath = path.join(packageRoot, 'package.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const targets = exportTargets(manifest.exports);
-  const packageFiles = allFiles(packageRoot);
+  const packageFiles = collectDirectoryFiles(packageRoot, { ignoredDirs: [] }).map(
+    (entry) => entry.fullPath,
+  );
   const entries = new Set();
   for (const target of targets) {
     const normalized = normalizePath(target);

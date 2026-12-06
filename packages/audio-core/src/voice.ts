@@ -1,4 +1,4 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { VocalSource } from './contract';
 import { evaluate } from './curve';
 import { createSvf } from './filter';
@@ -197,7 +197,7 @@ const resolveVowelAt = (
   const pos = clamp01(progress) * (n - 1);
   const idx = Math.min(n - 2, Math.floor(pos));
   const t = pos - idx;
-  const w = t * t * (3 - 2 * t);
+  const w = smoothstep01(t);
   const a = stops[idx]!;
   const b = stops[idx + 1]!;
   for (let k = 0; k < 4; k++) {

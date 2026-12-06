@@ -1,4 +1,8 @@
-import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
+import {
+  assertClosedKeys,
+  type AuditQualityGrade,
+  type AuditSubmetricShape,
+} from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type {
   AcousticSpace,
@@ -459,17 +463,14 @@ const failContract = (pointer: string, expected: string, actual: unknown): never
 const isClosedEnum = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
   typeof value === 'string' && (allowed as readonly string[]).includes(value);
 
-const assertClosedKeys = (
+const assertClosedStyleKeys = (
   record: Readonly<Record<string, unknown>>,
   allowed: readonly string[],
   pointer: string,
-): void => {
-  const allowedSet = new Set(allowed);
-  for (const key of Object.keys(record)) {
-    if (!allowedSet.has(key))
-      failContract(`${pointer}.${key}`, `one of [${allowed.join(', ')}]`, key);
-  }
-};
+): void =>
+  assertClosedKeys(record, allowed, (key) =>
+    failContract(`${pointer}.${key}`, `one of [${allowed.join(', ')}]`, key),
+  );
 
 const readEnumField = <T extends string>(
   value: unknown,
@@ -482,7 +483,7 @@ export const parseClosedStyleDna = (input: unknown, pointer = 'style_dna'): Styl
     return failContract(pointer, 'object', input);
   }
   const rec = input as Record<string, unknown>;
-  assertClosedKeys(rec, ['arch', 'furn', 'mood', 'organic'], pointer);
+  assertClosedStyleKeys(rec, ['arch', 'furn', 'mood', 'organic'], pointer);
   const arch = readEnumField(rec.arch, STYLE_DNA_ARCHES, `${pointer}.arch`);
   const furn = readEnumField(rec.furn ?? arch, STYLE_DNA_ARCHES, `${pointer}.furn`);
   const mood = readEnumField(

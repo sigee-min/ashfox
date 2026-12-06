@@ -1,11 +1,11 @@
 import { canonicalJsonString } from '../../canonicalJson';
 import { readSealedAssetProjectAuthority } from '../../commands/workspace/open';
-import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
+import type { ProjectDocument } from '../../model';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { compiledModelToProjectDocument } from '../../project/create';
 import type { AssetBuildIdentity, AssetProject } from '../../project/asset';
 import { sha256Digest } from '../../provenance/digest';
-import { snapshotExportData } from './dataSnapshot';
+import { snapshotExportData, snapshotSealedDocument } from './dataSnapshot';
 
 export interface AssetProjectSnapshot {
   readonly document: ProjectDocument;
@@ -33,18 +33,6 @@ const isImmutableData = (value: unknown, seen = new WeakSet<object>()): boolean 
       isImmutableData(descriptor.value, seen)
     );
   });
-};
-
-const snapshotDocument = (document: ProjectDocument): ProjectDocument => {
-  const snapshot = snapshotExportData(
-    document,
-    'project.document',
-    'Project export document snapshot failed.',
-  );
-  for (const node of Object.values(snapshot.scene.nodes)) {
-    if (node.kind === 'bone') sealCanonicalBoneFrame(node);
-  }
-  return snapshot;
 };
 
 const assertProjectAuthority = (
@@ -124,7 +112,11 @@ export const snapshotAssetProject = (project: AssetProject): AssetProjectSnapsho
     'project.build',
     'Asset build identity snapshot failed.',
   );
-  const document = snapshotDocument(project.document);
+  const document = snapshotSealedDocument(
+    project.document,
+    'project.document',
+    'Project export document snapshot failed.',
+  );
   assertProjectAuthority(project, document, build);
   const snapshot = Object.freeze({
     document,

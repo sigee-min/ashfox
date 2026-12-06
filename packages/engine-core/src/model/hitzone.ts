@@ -1,6 +1,6 @@
 import { freeze } from '../immutable';
 import type { Vec3 } from './identity';
-import type { SceneNode } from './scene';
+import { nodeOrigin, type SceneNode } from './scene';
 
 export type HitZoneShape = 'box' | 'capsule' | 'sphere';
 
@@ -43,12 +43,6 @@ interface HitZoneAabb {
 }
 
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
-
-const nodeOrigin = (node: SceneNode): Vec3 => [
-  node.transform.pivot[0] + node.transform.position[0],
-  node.transform.pivot[1] + node.transform.position[1],
-  node.transform.pivot[2] + node.transform.position[2],
-];
 
 const nearestBoneId = (
   node: SceneNode,

@@ -1,19 +1,10 @@
+import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
 import { fbm2d, hash3d, valueNoise2d } from '../math/noise';
-import { smoothstep01 } from '../math/scalar';
+import { createMulberry32 } from '../math/rng';
 import type { Vec3 } from '../model/identity';
 
 /** Deterministic seeded PRNG returning values in [0, 1). */
-export const createSeededRng = (seed: number): (() => number) => {
-  let state = seed >>> 0 || 1;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
-const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+export const createSeededRng = (seed: number): (() => number) => createMulberry32(seed >>> 0 || 1);
 
 /** Smooth 2D value noise in [0, 1]. */
 export const noise2D = (x: number, y: number, seed: number): number => valueNoise2d(x, y, seed);

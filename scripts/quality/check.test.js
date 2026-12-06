@@ -16,6 +16,7 @@ const { readDevelopmentManifest } = require('./manifest');
 const {
   dependencyPolicyViolations,
   importBoundaryViolations,
+  internalContractsParityViolations,
   tombstoneViolations,
   workspacePolicyViolations,
 } = require('./repositoryPolicyGate');
@@ -263,6 +264,23 @@ try {
   const firstFiles = wsCtx.sourceFiles();
   assert.equal(firstFiles, wsCtx.sourceFiles());
   assert.equal(wsCtx.ast(firstFiles[0]), wsCtx.ast(firstFiles[0]));
+
+  assert.deepStrictEqual(
+    internalContractsParityViolations(
+      path.join(repoRoot, 'packages/internal-contracts/src/index.js'),
+      path.join(repoRoot, 'packages/internal-contracts/src/index.d.ts'),
+    ),
+    [],
+    '@ashfox/internal-contracts index.js and index.d.ts exports must match 1:1',
+  );
+  const parityJs = path.join(ctxFixture, 'ic.js');
+  const parityDts = path.join(ctxFixture, 'ic.d.ts');
+  fs.writeFileSync(parityJs, 'module.exports = { a: 1, b: 2 };\n');
+  fs.writeFileSync(parityDts, 'export declare const a: number;\nexport declare const c: number;\n');
+  assert.deepStrictEqual(internalContractsParityViolations(parityJs, parityDts), [
+    'quality: @ashfox/internal-contracts export "b" missing from index.d.ts',
+    'quality: @ashfox/internal-contracts declaration "c" missing from index.js',
+  ]);
 } finally {
   fs.rmSync(ctxFixture, { recursive: true, force: true });
 }

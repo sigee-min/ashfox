@@ -1,6 +1,11 @@
 import { GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
-import type { ProjectDocument, SceneNode, Vec3 } from '../../../../model';
-import { cubeGeometryRotation } from '../../../../model';
+import {
+  collectAnimatedNodeIds,
+  cubeGeometryRotation,
+  type ProjectDocument,
+  type SceneNode,
+  type Vec3,
+} from '../../../../model';
 import type { GltfPrimitiveData } from '../data';
 import type { GltfSceneCompileOptions } from '../graph';
 import { compileGltfCubePrimitiveData } from './cube';
@@ -22,13 +27,7 @@ export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
 
 /** Returns node IDs targeted by at least one non-empty animation channel. */
 export const animatedNodeIds = (document: ProjectDocument): ReadonlySet<string> =>
-  new Set(
-    Object.values(document.animations).flatMap((clip) =>
-      Object.values(clip.channels).flatMap((channel) =>
-        channel.keys.length > 0 ? [channel.targetNodeId] : [],
-      ),
-    ),
-  );
+  collectAnimatedNodeIds(document, true);
 
 /** Lowers a drawable scene node into raw glTF primitive buffers. */
 export const primitiveDataForGltfNode = (

@@ -16,6 +16,13 @@ export const scale3 = (v: Vec3, scalar: number): Vec3 => [
   v[2] * scalar,
 ];
 
+/** Compute `a + b * scalar` component-wise. */
+export const addScaled3 = (a: Vec3, b: Vec3, scalar: number): Vec3 => [
+  a[0] + b[0] * scalar,
+  a[1] + b[1] * scalar,
+  a[2] + b[2] * scalar,
+];
+
 /** Compute the Euclidean dot product of two 3D vectors. */
 export const dot3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 

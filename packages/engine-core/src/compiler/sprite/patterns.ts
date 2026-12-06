@@ -1,4 +1,4 @@
-import { smoothstep01 } from '../../math/scalar';
+import { smoothstep01 } from '@ashfox/internal-contracts';
 import type { SpritePatternSpec } from '../../project/sprite/contract';
 
 export interface PatternSample {

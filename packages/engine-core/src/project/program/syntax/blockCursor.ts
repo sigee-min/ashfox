@@ -4,7 +4,7 @@ import { toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../source/contract';
 import type { AshfoxParseDiagnostic } from './blockAst';
 import type { ProgramToken } from './lex';
-import { PROGRAM_PARSE_NESTING_LIMIT } from './limits';
+import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
 
 export class BlockAbort extends Error {}
 
