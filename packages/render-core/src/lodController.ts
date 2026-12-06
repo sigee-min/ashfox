@@ -236,7 +236,10 @@ const chunkHorizDistance = (set: LodGroupSet, cameraPos: THREE.Vector3): number 
     const dz = Math.max(set.box.min.z - cameraPos.z, 0, cameraPos.z - set.box.max.z);
     return Math.hypot(dx, dz);
   }
-  return set.sphere ? Math.max(0, set.sphere.distanceToPoint(cameraPos)) : 0;
+  if (!set.sphere) return 0;
+  const dx = set.sphere.center.x - cameraPos.x;
+  const dz = set.sphere.center.z - cameraPos.z;
+  return Math.max(0, Math.hypot(dx, dz) - set.sphere.radius);
 };
 
 const setChunkCulled = (s: LodInternalState, set: LodGroupSet, cull: boolean): boolean => {

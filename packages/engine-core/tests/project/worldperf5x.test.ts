@@ -18,6 +18,7 @@ import { buildChunkLodGroup } from '../../../../library/sdk/three/v185/worldQuer
 import { createAshfoxPlanarWaterController } from '../../../../library/sdk/three/v185/worldWaterPlanar';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { mountWorldWater } from '../../../render-core/src/worldWater';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -360,7 +361,18 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
             g.add(shellLod0, shellLod1, interior);
             return { scene: g };
           }
-          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxLod
+          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxLod + water in streamed c_0_0
+          if (url.includes('c_0_0.glb')) {
+            g.userData.ashfox = { lod: { boundingSphere: [-224, 0, -224, 32] } };
+            const water = Object.assign(
+              new THREE.Mesh(
+                new THREE.PlaneGeometry(8, 8),
+                new THREE.MeshBasicMaterial({ name: 'world_water' }),
+              ),
+              { name: 'c_0_0_water' },
+            );
+            g.add(water);
+          }
           for (const t of [0, 1, 2]) {
             const tier = new THREE.Mesh(
               new THREE.BoxGeometry(4, 1, 4),
@@ -374,6 +386,9 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       },
     );
     const root = bundle.scene;
+    const worldScene = new THREE.Scene();
+    worldScene.add(root);
+    const waterCtrl = mountWorldWater(root);
     assert.equal(
       loadedUrls.some((u) => u.includes('c_3_3.glb')),
       true,
@@ -407,16 +422,37 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     lod.update(new THREE.Vector3(26, 1, 0));
     assert.equal(cotA.visible, false, 'interior_props culled > 24m');
 
-    // Moving camera into c_0_0 triggers dynamic radius load & culls c_3_3 (> 152m)
+    // Moving camera into c_0_0 streams c_0_0, binds its water, culls c_3_3 (> 152m), and keeps XZ sphere chunks visible
     lod.update(new THREE.Vector3(-224, 10, -224));
     await new Promise((r) => setTimeout(r, 15));
     lod.update(new THREE.Vector3(-224, 10, -224));
-    assert.equal(
+    assert.ok(
       loadedUrls.some((u) => u.includes('c_0_0.glb')),
-      true,
       'streamed c_0_0 on approach',
     );
     assert.equal(root.getObjectByName('c_3_3')?.visible, false, 'c_3_3 hidden beyond 152m');
+    const streamedWater = root.getObjectByName('c_0_0_water') as THREE.Mesh;
+    assert.ok(
+      (streamedWater.material as THREE.ShaderMaterial).isShaderMaterial,
+      'streamed water bound',
+    );
+    const postReg = (
+      worldScene.userData as { __ashfoxWaterPostRegistry?: { meshes: Set<THREE.Mesh> } }
+    ).__ashfoxWaterPostRegistry;
+    assert.ok(postReg?.meshes.has(streamedWater), 'streamed water registered in waterPost');
+    lod.update(new THREE.Vector3(-224, 300, -224));
+    assert.equal(root.getObjectByName('c_0_0')?.visible, true, 'XZ sphere cull ignores high Y');
+
+    // Observation callers without opts.camera load all chunks unfiltered
+    const obsUrls: string[] = [];
+    await loadWorldFromManifestUrl('https://cdn.example/worlds/p/perf5x.world.json', {
+      loadGlb: async (url) => (obsUrls.push(url), { scene: new THREE.Group() }),
+    });
+    assert.ok(
+      obsUrls.some((u) => u.includes('c_3_3.glb')) && obsUrls.some((u) => u.includes('c_0_0.glb')),
+      'no-camera load preserves all chunks for observation',
+    );
+    waterCtrl.dispose();
 
     // buildChunkLodGroup handles direct extras.ashfoxLod root children
     const directChunk = new THREE.Group();
@@ -427,10 +463,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
       directChunk.add(m);
     }
     const chunkLod = buildChunkLodGroup(directChunk);
-    assert.ok(
-      chunkLod && chunkLod.levels.length === 3,
-      'buildChunkLodGroup supports extras.ashfoxLod',
-    );
+    assert.ok(chunkLod && chunkLod.levels.length === 3, 'supports direct extras.ashfoxLod');
     lod.reset();
   } finally {
     globalThis.fetch = prevFetch;

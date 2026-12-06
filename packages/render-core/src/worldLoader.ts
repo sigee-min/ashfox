@@ -59,6 +59,7 @@ interface LoadWorldOptions {
   readonly signal?: AbortSignal;
   readonly structures?: Readonly<Record<string, string>>;
   readonly camera?: THREE.Camera;
+  readonly focus?: THREE.Vector3;
   readonly renderer?: THREE.WebGLRenderer;
   readonly viewRadius?: number;
   readonly onPartialMount?: (root: THREE.Group) => void;
@@ -144,12 +145,13 @@ const collectBaseFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
 
 const readCameraBasis = (
   camera?: THREE.Camera,
+  focus?: THREE.Vector3,
   fallbackPos?: readonly [number, number, number],
 ): CameraBasis2D => {
   if (!camera) {
     return {
-      x: fallbackPos?.[0] ?? 0,
-      z: fallbackPos?.[2] ?? 0,
+      x: focus?.x ?? fallbackPos?.[0] ?? 0,
+      z: focus?.z ?? fallbackPos?.[2] ?? 0,
       fwdX: 0,
       fwdZ: 0,
       hasFwd: false,
@@ -174,10 +176,13 @@ const selectInitialChunks = (
   entries: readonly ChunkStreamEntry[],
   basis: CameraBasis2D,
   viewRadius: number,
+  filterByRadius: boolean,
 ): ChunkStreamEntry[] => {
   const rSq = viewRadius * viewRadius;
-  return entries
-    .filter((entry) => chunkDistSqXZ(entry, basis.x, basis.z) <= rSq)
+  const filtered = filterByRadius
+    ? entries.filter((entry) => chunkDistSqXZ(entry, basis.x, basis.z) <= rSq)
+    : entries;
+  return filtered
     .map((entry) => ({ entry, score: scoreChunkPriority(entry, basis) }))
     .sort((a, b) => a.score - b.score || a.entry.cz - b.entry.cz || a.entry.cx - b.entry.cx)
     .map((s) => s.entry);
@@ -341,6 +346,9 @@ const decodeQueuedChunk = (
         floraUniforms,
         opts.renderer,
       );
+      (
+        root.userData as { __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void }
+      ).__ashfoxWaterMountChunk?.(gltf.scene);
       next.entry.scene = gltf.scene;
       next.entry.state = 'loaded';
       activeKeys.add(next.entry.key);
@@ -402,8 +410,9 @@ const loadWorldManifestParts = async (
   const viewRadius = opts.viewRadius ?? WORLD_VIEW_RADIUS_M;
   const baseItems = collectBaseFiles(manifest, manifestUrl);
   const chunkEntries = buildChunkEntries(manifest, manifestUrl);
-  const basis = readCameraBasis(opts.camera, manifest.cameraSpawn?.position);
-  const initialChunks = selectInitialChunks(chunkEntries, basis, viewRadius);
+  const hasStreamingFocus = Boolean(opts.camera || opts.focus);
+  const basis = readCameraBasis(opts.camera, opts.focus, manifest.cameraSpawn?.position);
+  const initialChunks = selectInitialChunks(chunkEntries, basis, viewRadius, hasStreamingFocus);
   const reportPart = createProgressTracker(
     baseItems.length + initialChunks.length,
     opts.onProgress,
