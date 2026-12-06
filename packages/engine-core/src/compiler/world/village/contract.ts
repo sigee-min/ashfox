@@ -9,6 +9,7 @@ import type {
 } from '../../../project/world/contract';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
+  CivilRegime,
   WorldBoxCollider,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
@@ -33,6 +34,7 @@ export interface VillageTerrainEnv {
   readonly baseHeights: Float32Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
+  readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
@@ -79,6 +81,7 @@ export interface GateAnchor {
   readonly id: string;
   readonly roadName: string;
   readonly pos: Xz;
+  readonly y: number;
   readonly dir: Xz;
   readonly roadWidth: number;
 }
@@ -106,6 +109,7 @@ export interface PlannedVillage {
   readonly at: Xz;
   readonly radius: number;
   readonly safeZone: number;
+  readonly regime: CivilRegime;
   readonly plan: WorldVillagePlan;
   readonly center: WorldVillageCenter;
   readonly dressing: WorldVillageDressing;
@@ -159,17 +163,29 @@ export const gridCellIndex = (env: VillageTerrainEnv, wx: number, wz: number): n
   return gz * env.gridSize + gx;
 };
 
-export const isWetCell = (env: VillageTerrainEnv, idx: number): boolean => {
+type WetClampEnv = Pick<
+  VillageTerrainEnv,
+  'baseHeights' | 'riverMask' | 'waterLevel' | 'floodFloor' | 'gridSize' | 'seaLevel'
+>;
+
+export const isWetCell = (
+  env: Pick<VillageTerrainEnv, 'baseHeights' | 'riverMask' | 'waterLevel' | 'seaLevel'>,
+  idx: number,
+): boolean => {
   const h = env.baseHeights[idx]!;
   return h <= env.seaLevel + 0.5 || env.riverMask[idx]! >= 0.12 || env.waterLevel[idx]! >= h - 0.1;
 };
 
-/** Ensures any dry cell bordering a river/water cell stays strictly above neighboring waterLevel + 0.4m. */
-export const clampAboveNeighborWater = (env: VillageTerrainEnv, idx: number, h: number): number => {
+/** Ensures any dry cell bordering a river/water cell stays strictly above neighboring waterLevel + 0.4m and floodFloor. */
+export const clampAboveNeighborWater = (env: WetClampEnv, idx: number, h: number): number => {
   if (isWetCell(env, idx)) return h;
+  let floorH = h;
+  const datum = env.floodFloor?.[idx] ?? -Infinity;
+  if (Number.isFinite(datum) && datum > -1e5) {
+    floorH = Math.max(floorH, Math.ceil(datum));
+  }
   const gx = idx % env.gridSize;
   const gz = (idx - gx) / env.gridSize;
-  let floorH = h;
   for (const [dx, dz] of [
     [-1, 0],
     [1, 0],

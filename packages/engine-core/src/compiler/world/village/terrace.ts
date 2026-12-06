@@ -1,4 +1,5 @@
 import { smoothstep } from '@ashfox/internal-contracts';
+import type { WorldSourceUnit } from '../../../project/world/contract';
 import { gridWorldCoord } from '../noise';
 import {
   clampAboveNeighborWater,
@@ -7,6 +8,7 @@ import {
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
+import { solveHarmonicSettlementMembrane } from './harmonic';
 
 interface TerraceBounds {
   readonly minX: number;
@@ -24,6 +26,20 @@ interface PadBox {
 
 const collectPadBoxes = (village: PlannedVillage): readonly PadBox[] => {
   const boxes: PadBox[] = village.entries.map((e) => e.placement);
+  for (const e of village.entries) {
+    const rad = (e.placement.facingDeg * Math.PI) / 180;
+    const reach = e.placement.footprint[1] * 0.5 + 1.4;
+    boxes.push({
+      position: [
+        e.placement.position[0] + Math.sin(rad) * reach,
+        e.placement.padElevation,
+        e.placement.position[2] + Math.cos(rad) * reach,
+      ],
+      facingDeg: e.placement.facingDeg,
+      footprint: [Math.min(4.2, e.placement.footprint[0] * 0.6), 2.5],
+      padElevation: e.placement.padElevation,
+    });
+  }
   for (const b of village.synthBuildings) {
     boxes.push({
       position: b.position,
@@ -57,10 +73,11 @@ const villageTerraceBounds = (
   env: VillageTerrainEnv,
   outerPad: number,
 ): TerraceBounds => {
-  let minX = village.plazaCenter[0] - village.plazaRadius - outerPad;
-  let maxX = village.plazaCenter[0] + village.plazaRadius + outerPad;
-  let minZ = village.plazaCenter[1] - village.plazaRadius - outerPad;
-  let maxZ = village.plazaCenter[1] + village.plazaRadius + outerPad;
+  const reachR = village.radius + village.blendWidth + 4;
+  let minX = village.plazaCenter[0] - Math.max(village.plazaRadius + outerPad, reachR);
+  let maxX = village.plazaCenter[0] + Math.max(village.plazaRadius + outerPad, reachR);
+  let minZ = village.plazaCenter[1] - Math.max(village.plazaRadius + outerPad, reachR);
+  let maxZ = village.plazaCenter[1] + Math.max(village.plazaRadius + outerPad, reachR);
   for (const b of boxes) {
     const reach = Math.hypot(b.footprint[0], b.footprint[1]) * 0.5 + outerPad;
     minX = Math.min(minX, b.position[0] - reach);
@@ -140,12 +157,13 @@ const applyTerraceCell = (
   apron: number,
   padApron: number,
   outer: number,
+  entryLimit: number,
 ): void => {
   if (isWetCell(env, idx)) return;
-  const locked = lockedBuildingElevation(boxes, village.entries.length, wx, wz, apron);
+  const locked = lockedBuildingElevation(boxes, entryLimit, wx, wz, apron);
   if (locked !== null) {
     env.heights[idx] = clampAboveNeighborWater(env, idx, locked);
-    for (let i = 0; i < village.entries.length; i += 1) {
+    for (let i = 0; i < entryLimit; i += 1) {
       if (distToPlacementBox(boxes[i]!, wx, wz) <= padApron) {
         env.lockedPads[idx] = 1;
         break;
@@ -158,8 +176,43 @@ const applyTerraceCell = (
   if (contoured !== null) env.heights[idx] = clampAboveNeighborWater(env, idx, contoured);
 };
 
-/** Applies stepped integer-voxel architectural terraces for buildings, towers, and plazas. */
-export const applyVillageTerraces = (village: PlannedVillage, env: VillageTerrainEnv): void => {
+const stampGateApronDisks = (
+  gates: PlannedVillage['streetGraph']['gates'],
+  env: VillageTerrainEnv,
+): void => {
+  for (const g of gates) {
+    const rad = Math.max(3.5, g.roadWidth * 0.65);
+    const rc = Math.ceil((rad + 5) / env.cellSize);
+    const cx = Math.max(
+      0,
+      Math.min(env.gridSize - 1, Math.round((g.pos[0] + env.size * 0.5) / env.cellSize)),
+    );
+    const cz = Math.max(
+      0,
+      Math.min(env.gridSize - 1, Math.round((g.pos[1] + env.size * 0.5) / env.cellSize)),
+    );
+    for (let gz = Math.max(0, cz - rc); gz <= Math.min(env.gridSize - 1, cz + rc); gz += 1) {
+      const wz = gridWorldCoord(gz, env.gridSize, env.size);
+      for (let gx = Math.max(0, cx - rc); gx <= Math.min(env.gridSize - 1, cx + rc); gx += 1) {
+        const idx = gz * env.gridSize + gx;
+        if (env.lockedPads[idx] || isWetCell(env, idx)) continue;
+        if (
+          Math.hypot(gridWorldCoord(gx, env.gridSize, env.size) - g.pos[0], wz - g.pos[1]) <= rad
+        ) {
+          env.heights[idx] = clampAboveNeighborWater(env, idx, g.y);
+          env.lockedPads[idx] = 1;
+        }
+      }
+    }
+  }
+};
+
+/** Applies Dirichlet building/forecourt pads + Lipschitz-bounded harmonic membrane grading. */
+export const applyVillageTerraces = (
+  village: PlannedVillage,
+  env: VillageTerrainEnv,
+  source?: WorldSourceUnit,
+): void => {
   const boxes = collectPadBoxes(village);
   const apron = Math.max(1.65, env.cellSize * 1.55);
   const padApron = Math.max(1.5, env.cellSize * 1.45);
@@ -167,12 +220,25 @@ export const applyVillageTerraces = (village: PlannedVillage, env: VillageTerrai
     apron +
     (village.tier === 'walled_city' || village.tier === 'metropolis' ? 2.5 : village.blendWidth);
   const bounds = villageTerraceBounds(village, boxes, env, outer + 2);
+  const placedAndForecourts = village.entries.length * 2;
   for (let gz = bounds.minZ; gz <= bounds.maxZ; gz += 1) {
     const wz = gridWorldCoord(gz, env.gridSize, env.size);
     const row = gz * env.gridSize;
     for (let gx = bounds.minX; gx <= bounds.maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, env.gridSize, env.size);
-      applyTerraceCell(village, boxes, env, row + gx, wx, wz, apron, padApron, outer);
+      applyTerraceCell(
+        village,
+        boxes,
+        env,
+        row + gx,
+        gridWorldCoord(gx, env.gridSize, env.size),
+        wz,
+        apron,
+        padApron,
+        outer,
+        placedAndForecourts,
+      );
     }
   }
+  stampGateApronDisks(village.streetGraph.gates, env);
+  solveHarmonicSettlementMembrane(village, env, bounds, source);
 };

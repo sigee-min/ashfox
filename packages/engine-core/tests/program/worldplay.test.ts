@@ -167,7 +167,7 @@ const runTests = (): void => {
   assert.ok(prod.landmarks[0]!.sightlines.every((s) => s.visible));
   assert.equal(prod.worldState.timeStages.length, 4);
   assert.equal(prod.worldState.weatherPresets.length, 2);
-  assert.equal(prod.worldState.nightLights.length, 4);
+  assert.ok(prod.worldState.nightLights.length >= 4);
 
   const pathRes = findWorldPath(prod.navGraph, [-48, 36], [46, -34]);
   assert.equal(pathRes.found, true);

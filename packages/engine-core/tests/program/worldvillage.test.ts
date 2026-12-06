@@ -169,13 +169,20 @@ for (const [plan, center] of [
   for (const p of oakford.placements) {
     assert.equal(Number.isInteger(p.padElevation), true);
   }
-  // External road extends into the plaza instead of stopping at outer pad edge.
+  // External road connects to oakford Gate Portal (which links internally to plaza and entrances).
   const road = prod.roads[0]!;
-  const startDist = Math.hypot(
-    road.points[0]![0] - oakford.village.plazaCenter[0],
-    road.points[0]![2] - oakford.village.plazaCenter[1],
+  const gateHit = oakford.gates?.some(
+    (g) =>
+      Math.hypot(road.points[0]![0] - g.position[0], road.points[0]![2] - g.position[2]) <= 1.5,
   );
-  assert.ok(startDist <= oakford.village.plazaRadius + 2.5, `road started at dist ${startDist}`);
+  assert.ok(gateHit, `road must start at an oakford gate portal`);
+  const outpost = prod.settlements.find((s) => s.name === 'outpost')!;
+  const plazaToOutpost = findWorldPath(
+    prod.navGraph,
+    oakford.village.plazaCenter,
+    outpost.village!.plazaCenter,
+  );
+  assert.equal(plazaToOutpost.found, true, `${plan}: oakford plaza must reach outpost plaza`);
   // Every building entrance connects walkably via navGraph to plaza and outpost.
   for (const p of oakford.placements) {
     const pathToPlaza = findWorldPath(prod.navGraph, p.doorThreshold!, oakford.village.plazaCenter);

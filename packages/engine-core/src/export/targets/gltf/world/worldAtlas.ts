@@ -42,6 +42,8 @@ export const TERRAIN_ATLAS_TILES = [
   'terracotta',
   'beach_sand',
   'cobble_road',
+  'asphalt_road',
+  'concrete_slab',
   'riverbed_pebble',
   'tundra_lichen',
   'volcanic_ash',
@@ -112,6 +114,8 @@ const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   volcanic_ash: [0.92, 0.9, 0.94],
   riverbed_pebble: [0.96, 0.98, 1],
   cobble_road: [0.98, 0.97, 0.95],
+  asphalt_road: [0.96, 0.97, 1],
+  concrete_slab: [0.98, 0.98, 0.98],
   dirt: [0.97, 0.95, 0.92],
   dirt_path: [1, 0.98, 0.94],
 };

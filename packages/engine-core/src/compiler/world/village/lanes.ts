@@ -1,6 +1,6 @@
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageExclusionMask } from '../contract';
 import { isPointInPlacement } from '../footprint';
-import { gridWorldCoord, sampleGridBilinear } from '../noise';
+import { sampleGridBilinear } from '../noise';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -11,47 +11,49 @@ import {
   type Xz,
 } from './contract';
 import {
-  COBBLE_SURFACE,
   bakeEntryForecourt,
   bakeLaneCurbBorders,
   bakePlazaSurface,
   buildRoadCoreLock,
   gradeLaneOneBlockSteps,
 } from './curbing';
+import { buildVillageFootprintMask, sealPlacementPads } from './padSeal';
+import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
+import { detourGraphEdgesAroundEntries } from './streetDetour';
 
-const buildVillageFootprintMask = (village: PlannedVillage, env: VillageTerrainEnv): Uint8Array => {
-  const mask = new Uint8Array(env.gridSize * env.gridSize);
-  const boxes = [
-    ...village.entries.map((e) => e.placement),
-    ...village.synthBuildings.map((b) => ({
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-    })),
-  ];
-  for (const box of boxes) {
-    const reach = Math.hypot(box.footprint[0], box.footprint[1]) * 0.5 + 1.2;
-    for (let gz = 0; gz < env.gridSize; gz += 1) {
-      const wz = gridWorldCoord(gz, env.gridSize, env.size);
-      if (Math.abs(wz - box.position[2]) > reach) continue;
-      for (let gx = 0; gx < env.gridSize; gx += 1) {
-        const wx = gridWorldCoord(gx, env.gridSize, env.size);
-        if (isPointInPlacement(box, wx, wz, 0.0)) mask[gz * env.gridSize + gx] = 1;
-      }
-    }
+const resolveLockedStripElevs = (
+  pts: readonly Xz[],
+  env: VillageTerrainEnv,
+  endY: number | undefined,
+  buildingsMask: Uint8Array | undefined,
+  roadCoreLock: Uint8Array | undefined,
+): (number | null)[] =>
+  pts.map((p, i) => {
+    const idx = gridCellIndex(env, p[0], p[1]);
+    if (roadCoreLock?.[idx] || buildingsMask?.[idx]) return Math.round(env.heights[idx]!);
+    if (i === pts.length - 1 && endY !== undefined) return Math.round(endY);
+    if ((i === 0 || i === pts.length - 1) && env.lockedPads[idx])
+      return Math.round(env.heights[idx]!);
+    return null;
+  });
+
+const clampStripNeighborSteps = (rawH: number[], locked: readonly (number | null)[]): void => {
+  for (let i = rawH.length - 2; i >= 0; i -= 1) {
+    rawH[i] = locked[i] ?? Math.max(rawH[i + 1]! - 1, Math.min(rawH[i + 1]! + 1, rawH[i]!));
   }
-  return mask;
+  for (let i = 1; i < rawH.length; i += 1) {
+    rawH[i] = locked[i] ?? Math.max(rawH[i - 1]! - 1, Math.min(rawH[i - 1]! + 1, rawH[i]!));
+  }
 };
 
 const smoothAndClampStripElevations = (
   pts: readonly Xz[],
   env: VillageTerrainEnv,
   endY?: number,
+  buildingsMask?: Uint8Array,
+  roadCoreLock?: Uint8Array,
 ): number[] => {
-  const locked = pts.map((p) => {
-    const idx = gridCellIndex(env, p[0], p[1]);
-    return env.lockedPads[idx] ? Math.round(env.heights[idx]!) : null;
-  });
+  const locked = resolveLockedStripElevs(pts, env, endY, buildingsMask, roadCoreLock);
   const rawH = pts.map(
     (p, i) =>
       locked[i] ?? Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, p[0], p[1])),
@@ -64,12 +66,7 @@ const smoothAndClampStripElevations = (
       rawH[i] = locked[i] ?? Math.round((rawH[i - 1]! + rawH[i]! + rawH[i + 1]!) / 3);
     }
   }
-  for (let i = rawH.length - 2; i >= 0; i -= 1) {
-    rawH[i] = locked[i] ?? Math.max(rawH[i + 1]! - 1, Math.min(rawH[i + 1]! + 1, rawH[i]!));
-  }
-  for (let i = 1; i < rawH.length; i += 1) {
-    rawH[i] = locked[i] ?? Math.max(rawH[i - 1]! - 1, Math.min(rawH[i - 1]! + 1, rawH[i]!));
-  }
+  clampStripNeighborSteps(rawH, locked);
   return rawH;
 };
 
@@ -86,7 +83,7 @@ const paintStripSample = (
 ): void => {
   const idx = gridCellIndex(env, wx, wz);
   if (isWetCell(env, idx) || buildingsMask[idx]) return;
-  if (!env.lockedPads[idx] && !roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
+  if (!roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
     bestDist.set(idx, dist);
     env.heights[idx] = clampAboveNeighborWater(env, idx, sy);
   }
@@ -138,7 +135,7 @@ const stampStreetStrip = (
 ): readonly (readonly [number, number, number])[] => {
   const halfW = width * 0.5;
   const out: [number, number, number][] = [];
-  const rawH = smoothAndClampStripElevations(pts, env, endY);
+  const rawH = smoothAndClampStripElevations(pts, env, endY, buildingsMask, roadCoreLock);
   const bestDist = new Map<number, number>();
   for (let i = 0; i < pts.length; i += 1) {
     const p = pts[i]!;
@@ -167,19 +164,23 @@ const stampStreetStrip = (
 
 const buildStreetLane = (
   edge: StreetEdge,
+  village: PlannedVillage,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): WorldCompiledLane => {
   const pts = stampStreetStrip(edge.points, edge.width, edge.surface, env, buildingsMask);
-  gradeLaneOneBlockSteps(pts, env);
+  gradeLaneOneBlockSteps(pts, env, buildingsMask);
+  const isModern = village.regime === 'modern_urban';
   const compiled: WorldCompiledLane = {
     id: edge.id,
     rank: edge.rank,
-    isStepped: edge.isStepped,
+    isStepped: isModern ? false : edge.isStepped,
     width: edge.width,
+    ...(isModern ? { sidewalkWidthM: 1.5, curbHeightM: 0.18 } : {}),
     points: pts,
   };
-  bakeLaneCurbBorders(compiled, env, buildingsMask);
+  const curbSurf = isModern ? surfaceIndexOf('concrete') : undefined;
+  bakeLaneCurbBorders(compiled, env, buildingsMask, curbSurf);
   return compiled;
 };
 
@@ -290,16 +291,37 @@ const buildDoorConnectorLane = (
   const doorIdx = gridCellIndex(env, door[0], door[1]);
   if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx))
     env.heights[doorIdx] = entry.placement.padElevation;
-  const midPts = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, env));
+  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, env));
+  const detoured = detourGraphEdgesAroundEntries(
+    env,
+    [
+      {
+        id: 'door_tmp',
+        fromId: 'st',
+        toId: 'door',
+        rank: 'alley',
+        width: 2.4,
+        points: rawMid,
+        surface: 0,
+        isStepped: false,
+      },
+    ],
+    village.entries,
+    true,
+    true,
+  );
+  const midPts = detoured[0]?.points ?? rawMid;
+  const regProf = CIVIL_REGIME_PROFILES[village.regime];
+  const doorSurf = surfaceIndexOf(regProf.curbSurface);
   const pts = stampStreetStrip(
     midPts,
     2.4,
-    COBBLE_SURFACE,
+    doorSurf,
     env,
     buildingsMask,
     entry.placement.padElevation,
   );
-  gradeLaneOneBlockSteps(pts, env);
+  gradeLaneOneBlockSteps(pts, env, buildingsMask);
   const compiled: WorldCompiledLane = {
     id: `lane:${village.name}:${entry.placement.alias}`,
     targetAlias: entry.placement.alias,
@@ -307,7 +329,7 @@ const buildDoorConnectorLane = (
     width: 2.4,
     points: pts,
   };
-  bakeLaneCurbBorders(compiled, env, buildingsMask);
+  bakeLaneCurbBorders(compiled, env, buildingsMask, doorSurf);
   return compiled;
 };
 
@@ -368,10 +390,11 @@ const collectExclusionMasks = (
 const gradeAllLanesSimultaneously = (
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
   roadCoreLock?: Uint8Array,
 ): void => {
-  for (let pass = 0; pass < 2; pass += 1) {
-    for (const lane of lanes) gradeLaneOneBlockSteps(lane.points, env, roadCoreLock);
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (const lane of lanes) gradeLaneOneBlockSteps(lane.points, env, buildingsMask, roadCoreLock);
   }
 };
 
@@ -384,6 +407,10 @@ export const reassertVillagePlazaSurface = (
 ): void => {
   const roadCoreLock = buildRoadCoreLock(roads, env);
   const mask = buildVillageFootprintMask(village, env);
+  const regProf = CIVIL_REGIME_PROFILES[village.regime];
+  const aveSurf = surfaceIndexOf(regProf.avenueSurface);
+  const streetSurf = surfaceIndexOf(regProf.streetSurface);
+  const curbSurf = village.regime === 'modern_urban' ? surfaceIndexOf('concrete') : undefined;
   bakePlazaSurface(village, env, mask, roadCoreLock);
   for (const lane of lanes) {
     const entry = lane.targetAlias
@@ -392,15 +419,16 @@ export const reassertVillagePlazaSurface = (
     stampStreetStrip(
       lane.points.map(([x, , z]) => [x, z] as const),
       lane.width,
-      lane.rank === 'avenue' ? 2 : COBBLE_SURFACE,
+      lane.rank === 'avenue' ? aveSurf : streetSurf,
       env,
       mask,
       entry?.placement.padElevation,
       roadCoreLock,
     );
   }
-  gradeAllLanesSimultaneously(lanes, env, roadCoreLock);
-  for (const lane of lanes) bakeLaneCurbBorders(lane, env, mask);
+  gradeAllLanesSimultaneously(lanes, env, mask, roadCoreLock);
+  sealPlacementPads(village, env);
+  for (const lane of lanes) bakeLaneCurbBorders(lane, env, mask, curbSurf);
   for (const entry of village.entries) bakeEntryForecourt(entry, env, mask);
 };
 
@@ -415,11 +443,12 @@ export const compileVillageLanes = (
   const buildingsMask = buildVillageFootprintMask(village, env);
   bakePlazaSurface(village, env, buildingsMask);
   const lanes: WorldCompiledLane[] = village.streetGraph.edges.map((edge) =>
-    buildStreetLane(edge, env, buildingsMask),
+    buildStreetLane(edge, village, env, buildingsMask),
   );
   for (const entry of village.entries) {
     lanes.push(buildDoorConnectorLane(village, entry, env, buildingsMask));
   }
-  gradeAllLanesSimultaneously(lanes, env);
+  gradeAllLanesSimultaneously(lanes, env, buildingsMask);
+  sealPlacementPads(village, env);
   return { lanes, masks: collectExclusionMasks(village, lanes) };
 };

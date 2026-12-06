@@ -103,6 +103,10 @@ const HERO_FURNITURE = new Set([
   'village_well',
   'village_fountain',
   'village_hearth',
+  'modern_streetlight',
+  'modern_bench',
+  'modern_planter',
+  'modern_bollard',
 ]);
 
 /** Resolves trunk, optional leaf-block crown, optional rim sprigs, and optional arch LOD1 geometry. */

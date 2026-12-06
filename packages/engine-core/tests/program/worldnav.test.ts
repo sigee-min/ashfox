@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world';
 import { compileWorld } from '../../src/compiler/world';
-import { routeAndGradePath } from '../../src/compiler/world/astar';
+import { gradeRoutedPolyline, routePath2d } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
@@ -87,13 +87,10 @@ const testStandingWaterBeatsRoadMask = (): void => {
       if (Math.hypot(x - 16, z - 16) <= 6) lakeLevel[z * n + x] = 0.6;
     }
   }
-  const routed = routeAndGradePath({
+  const routeOpts = {
     name: 'lake_road',
-    kind: 'road',
-    waypoints: [
-      [-12, 0],
-      [12, 0],
-    ],
+    kind: 'road' as const,
+    waypoints: [[-12, 0] as const, [12, 0] as const],
     width: 3,
     maxSlope: 0.3,
     gradeTerrain: true,
@@ -109,7 +106,8 @@ const testStandingWaterBeatsRoadMask = (): void => {
     gridSize: n,
     size: 32,
     cellSize: 1,
-  });
+  };
+  const routed = gradeRoutedPolyline(routePath2d(routeOpts), routeOpts);
   const closest = Math.min(...routed.points.map((p) => Math.hypot(p[0], p[2])));
   assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
 

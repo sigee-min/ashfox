@@ -148,6 +148,7 @@ const sampleOverlandArc = (
   riverMask: Float32Array,
   gridSize: number,
   size: number,
+  skipDeck?: (x: number, z: number) => boolean,
 ): { readonly arc: number[]; readonly elev: number[] } => {
   const arc: number[] = [];
   const elev: number[] = [];
@@ -159,6 +160,7 @@ const sampleOverlandArc = (
       totalArc += Math.hypot(p[0] - prev[0], p[2] - prev[2]);
     }
     if (sampleGridBilinear(riverMask, gridSize, size, p[0], p[2]) >= 0.02) continue;
+    if (skipDeck?.(p[0], p[2])) continue;
     arc.push(totalArc);
     elev.push(sampleGridBilinear(heights, gridSize, size, p[0], p[2]));
   }
@@ -172,9 +174,10 @@ export const measureRoadTerrainSlope = (
   riverMask: Float32Array,
   gridSize: number,
   size: number,
+  skipDeck?: (x: number, z: number) => boolean,
 ): number => {
   if (points.length < 2) return 0;
-  const { arc, elev } = sampleOverlandArc(points, heights, riverMask, gridSize, size);
+  const { arc, elev } = sampleOverlandArc(points, heights, riverMask, gridSize, size, skipDeck);
   if (arc.length < 2) return 0;
   const totalLen = arc[arc.length - 1]! - arc[0]!;
   if (totalLen <= 1e-4) return 0;

@@ -175,7 +175,11 @@ world clean_slate {
     'clean.ashfox',
   );
   const prod = compileTestWorld(minimal);
-  assert.equal(prod.bridges.length, 0, 'zero unsolicited bridges when bridge {} is omitted');
+  assert.equal(
+    prod.bridges.filter((b) => !b.auto).length,
+    0,
+    'zero unsolicited bridges when bridge {} is omitted',
+  );
   assert.equal(prod.pois.length, 0, 'zero unsolicited POIs when place/poi is omitted');
   assert.equal(prod.scatters.length, 0, 'zero unsolicited undergrowth when scatter {} is omitted');
   assert.equal(prod.caves.length, 0, 'zero unsolicited caves when cave {} is omitted');

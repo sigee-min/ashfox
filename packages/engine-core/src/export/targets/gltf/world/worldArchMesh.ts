@@ -291,26 +291,37 @@ const buildModernBuilding = (
 ): PropGeometry => {
   const spec = ARCHITECTURAL_PALETTES[palette];
   const a = makeAcc();
-  const isCivic = kind === 'civic_keep';
+  const isTower = kind === 'modern_tower' || kind === 'civic_keep';
+  const isPodium = kind === 'flat_podium';
   const wallRgb = toSrgb(
-    isCivic ? spec.civicWallTint : spec.wallTints[variant % spec.wallTints.length]!,
+    isTower ? spec.civicWallTint : spec.wallTints[variant % spec.wallTints.length]!,
   );
   const roofRgb = toSrgb(
-    isCivic ? spec.civicRoofTint : spec.roofTints[variant % spec.roofTints.length]!,
+    isTower ? spec.civicRoofTint : spec.roofTints[variant % spec.roofTints.length]!,
   );
   const frameRgb = srgb(0.24, 0.27, 0.31);
   const glassRgb = palette === 'modular_alloy' ? srgb(0.28, 0.74, 0.9) : srgb(0.36, 0.58, 0.76);
-  const topY = isCivic ? 0.92 : 0.82;
+  const topY = isTower ? 0.92 : isPodium ? 0.8 : 0.84;
   emitBox(a, -0.5, -0.22, -0.48, 0.5, 0.1, 0.48, 'prop_stone_cut', frameRgb);
-  emitBox(a, -0.48, 0.1, -0.46, 0.48, topY, 0.46, 'prop_stone_cut', wallRgb);
-  for (const bandY of [0.24, 0.52]) {
-    emitBox(a, -0.49, bandY, -0.47, 0.49, bandY + 0.14, 0.47, 'prop_glass_glow', glassRgb);
+  if (isPodium) {
+    emitBox(a, -0.5, 0.1, -0.48, 0.5, 0.36, 0.48, 'prop_stone_cut', wallRgb);
+    emitBox(a, -0.42, 0.36, -0.4, 0.42, topY, 0.4, 'prop_stone_cut', wallRgb);
+    emitBox(a, -0.44, 0.16, -0.49, 0.44, 0.3, 0.49, 'prop_glass_glow', glassRgb);
+    emitBox(a, -0.43, 0.46, -0.41, 0.43, 0.68, 0.41, 'prop_glass_glow', glassRgb);
+    emitBox(a, -0.45, topY, -0.43, 0.45, topY + 0.05, 0.43, 'prop_stone_cut', roofRgb);
+    return finishAcc(a);
   }
-  for (const mx of [-0.49, 0, 0.45]) {
+  emitBox(a, -0.48, 0.1, -0.46, 0.48, topY, 0.46, 'prop_stone_cut', wallRgb);
+  for (const bandY of [0.18, 0.38, 0.58, 0.76]) {
+    if (bandY + 0.12 <= topY) {
+      emitBox(a, -0.49, bandY, -0.47, 0.49, bandY + 0.12, 0.47, 'prop_glass_glow', glassRgb);
+    }
+  }
+  for (const mx of [-0.49, -0.18, 0.14, 0.45]) {
     emitBox(a, mx, 0.1, -0.48, mx + 0.04, topY, 0.48, 'prop_stone_cut', frameRgb);
   }
-  emitBox(a, -0.51, topY, -0.49, 0.51, topY + 0.06, 0.49, 'prop_stone_cut', roofRgb);
-  emitBox(a, -0.24, topY + 0.06, -0.24, 0.24, topY + 0.16, 0.24, 'prop_stone_cut', frameRgb);
+  emitBox(a, -0.51, topY, -0.49, 0.51, topY + 0.05, 0.49, 'prop_stone_cut', roofRgb);
+  emitBox(a, -0.22, topY + 0.05, -0.22, 0.22, topY + 0.14, 0.22, 'prop_stone_cut', frameRgb);
   return finishAcc(a);
 };
 
@@ -413,7 +424,7 @@ const buildFromSpec = (s: ArchSpec): PropGeometry => {
   if (s.kind === 'fort_wall') return buildFortWall(wallRgb, roofRgb);
   if (s.kind === 'fort_tower') return buildFortTower(wallRgb, roofRgb, pal.roofPitch > 0.22);
   if (s.kind === 'fort_gate') return buildFortGate(wallRgb, DARK_STONE);
-  return pal.roofPitch <= 0.22
+  return s.kind === 'flat_podium' || s.kind === 'modern_tower' || pal.roofPitch <= 0.22
     ? buildModernBuilding(s.palette, s.kind, s.variant)
     : buildTraditionalBuilding(s.palette, s.kind, s.variant);
 };
@@ -443,7 +454,12 @@ export const buildArchLod1Geometry = (asset: string): PropGeometry | null => {
   let geo = archLod1Cache.get(asset);
   if (!geo) {
     const pal = ARCHITECTURAL_PALETTES[s.palette];
-    const hasPitch = pal.roofPitch > 0.22 && s.kind !== 'fort_wall' && s.kind !== 'fort_gate';
+    const hasPitch =
+      pal.roofPitch > 0.22 &&
+      s.kind !== 'flat_podium' &&
+      s.kind !== 'modern_tower' &&
+      s.kind !== 'fort_wall' &&
+      s.kind !== 'fort_gate';
     const wallRgb = toSrgb(
       s.kind === 'civic_keep' || s.kind.startsWith('fort_')
         ? pal.civicWallTint

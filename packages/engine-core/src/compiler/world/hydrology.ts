@@ -428,6 +428,7 @@ export const compileHydrology = (
     cellSize,
     seaLevel,
     spec.lakes,
+    lockedPads,
   );
   const ctx: RiverTraceCtx = {
     preCarveHeights,

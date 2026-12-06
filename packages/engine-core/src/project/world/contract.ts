@@ -21,7 +21,15 @@ export type WorldTerrainEdge = (typeof WORLD_TERRAIN_EDGES)[number];
 export const WORLD_CLIMATES = ['tundra', 'temperate', 'arid', 'tropical', 'volcanic'] as const;
 export type WorldClimate = (typeof WORLD_CLIMATES)[number];
 
-export const WORLD_ROAD_SURFACES = ['cobble', 'dirt', 'stone', 'gravel', 'sand'] as const;
+export const WORLD_ROAD_SURFACES = [
+  'cobble',
+  'dirt',
+  'stone',
+  'gravel',
+  'sand',
+  'asphalt',
+  'concrete',
+] as const;
 export type WorldRoadSurface = (typeof WORLD_ROAD_SURFACES)[number];
 
 export const WORLD_ROUTE_KINDS = ['trade', 'patrol', 'ferry', 'trail', 'caravan'] as const;
@@ -60,7 +68,7 @@ export type WorldAtmospherePreset = (typeof WORLD_ATMOSPHERE_PRESETS)[number];
 export const WORLD_CAVE_KINDS = ['cavern', 'mine', 'dungeon_gate'] as const;
 export type WorldCaveKind = (typeof WORLD_CAVE_KINDS)[number];
 
-export const WORLD_BRIDGE_STYLES = ['arch', 'timber'] as const;
+export const WORLD_BRIDGE_STYLES = ['arch', 'timber', 'girder', 'ford'] as const;
 export type WorldBridgeStyle = (typeof WORLD_BRIDGE_STYLES)[number];
 
 export const WORLD_LANDMARK_KINDS = [
@@ -75,7 +83,14 @@ export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
 export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
 export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
-export const WORLD_VILLAGE_PLANS = ['plaza_ring', 'crossroads', 'main_street', 'hillside'] as const;
+export const WORLD_VILLAGE_PLANS = [
+  'plaza_ring',
+  'crossroads',
+  'main_street',
+  'hillside',
+  'grid',
+  'citadel',
+] as const;
 export type WorldVillagePlan = (typeof WORLD_VILLAGE_PLANS)[number];
 
 export const WORLD_VILLAGE_CENTERS = [

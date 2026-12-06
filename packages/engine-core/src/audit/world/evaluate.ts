@@ -4,6 +4,7 @@ import {
   type WorldCompiledPlacement,
   type WorldProduct,
 } from '../../compiler/world/contract';
+import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { placementCorners, placementLocalOffset } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import { auditVillageSettlements } from '../../compiler/world/village';
@@ -14,6 +15,7 @@ import {
   checkWorldByteColliderBudget,
   checkWorldQuantAndDraws,
 } from './chunkPerf';
+import { collectCivilAuditGates, type CivilAuditGateId } from './civilAudit';
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
 import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
 
@@ -34,7 +36,8 @@ type WorldAuditGateId =
   | 'road_crossing'
   | 'nav_grounding'
   | 'village_walkability'
-  | SettlementAuditGateId;
+  | SettlementAuditGateId
+  | CivilAuditGateId;
 
 interface WorldAuditSuggestedFix {
   readonly target: string;
@@ -125,6 +128,7 @@ const checkRoadSlopes = (product: WorldProduct) => {
   const hf = product.heightfield;
   const bad: string[] = [];
   let maxRatio = 0;
+  const skipDeck = (x: number, z: number) => Boolean(findBridgeDeckAt(product.bridges, x, z));
   for (const r of product.roads) {
     if (r.routeKind === 'ferry') continue;
     const slope = measureRoadTerrainSlope(
@@ -134,6 +138,7 @@ const checkRoadSlopes = (product: WorldProduct) => {
       hf.riverMask,
       hf.gridSize,
       hf.size,
+      skipDeck,
     );
     maxRatio = Math.max(maxRatio, slope);
     if (slope > r.maxSlopeLimit + 1e-4) bad.push(r.name);
@@ -355,32 +360,22 @@ const checkSlopeMaterialContrast = (product: WorldProduct) => {
   };
 };
 
-const worstLandmarkFix = (
-  sightlines: WorldProduct['landmarks'][number]['sightlines'],
-  name: string,
-  prev: WorldAuditSuggestedFix | undefined,
-): { readonly count: number; readonly fix: WorldAuditSuggestedFix | undefined } => {
-  let count = 0;
-  let fix = prev;
-  for (const s of sightlines) {
-    if (s.visible) continue;
-    count += 1;
-    const delta = s.requiredElevationDelta ?? 8;
-    if (!fix || delta > fix.delta) fix = { target: name, field: 'elevation', delta };
-  }
-  return { count, fix };
-};
-
 const checkLandmarkSightlines = (product: WorldProduct) => {
   let occlusions = 0;
   const bad: string[] = [];
   let suggestedFix: WorldAuditSuggestedFix | undefined;
   for (const lm of product.landmarks) {
-    const res = worstLandmarkFix(lm.sightlines, lm.name, suggestedFix);
-    if (res.count === 0) continue;
-    occlusions += res.count;
+    let lmOcc = 0;
+    for (const s of lm.sightlines) {
+      if (s.visible) continue;
+      lmOcc += 1;
+      const delta = s.requiredElevationDelta ?? 8;
+      if (!suggestedFix || delta > suggestedFix.delta)
+        suggestedFix = { target: lm.name, field: 'elevation', delta };
+    }
+    if (lmOcc === 0) continue;
+    occlusions += lmOcc;
     bad.push(lm.name);
-    suggestedFix = res.fix;
   }
   const message =
     occlusions === 0
@@ -418,10 +413,14 @@ const checkZoneSafety = (product: WorldProduct) => {
 const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult => {
   const res = auditVillageSettlements(product);
   const count = product.settlements.filter((s) => s.village !== undefined).length;
-  const msg = res.passed
-    ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance checks.`
-    : `Detected ${res.issues.length} village integrity/walkability issue(s): ${res.issues.join(', ')}.`;
-  return { id: 'village_walkability', passed: res.passed, message: msg, targets: res.issues };
+  return {
+    id: 'village_walkability',
+    passed: res.passed,
+    message: res.passed
+      ? `All ${count} declarative village(s) pass contour terrace, plinth, dressing, and entrance checks.`
+      : `Detected ${res.issues.length} village integrity/walkability issue(s): ${res.issues.join(', ')}.`,
+    targets: res.issues,
+  };
 };
 
 const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
@@ -455,6 +454,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     checkNavGrounding(product),
     checkVillageWalkability(product),
     ...collectSettlementHardGates(product),
+    ...collectCivilAuditGates(product),
   ];
   const metrics = {
     maxPadClearanceDelta: pad.maxDelta,

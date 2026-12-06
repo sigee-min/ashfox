@@ -140,9 +140,22 @@ const STONE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
   return p01 < keep * 0.5 ? 'cobble_road' : 'riverbed_pebble';
 };
 
+const ASPHALT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.72) return 'asphalt_road';
+  if (roadMaskVal >= 0.45) return 'concrete_slab';
+  if (roadMaskVal < 0.25) return null;
+  return p01 <= smoothstep(0.22, 0.52, roadMaskVal) * 0.85 ? 'concrete_slab' : null;
+};
+
+const CONCRETE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
+  if (roadMaskVal >= 0.52) return 'concrete_slab';
+  if (roadMaskVal < 0.25) return null;
+  return p01 <= smoothstep(0.22, 0.55, roadMaskVal) * 0.85 ? 'concrete_slab' : null;
+};
+
 /**
  * Authoritative Minecraft-style road block palette strategies keyed by encoded roadSurface:
- * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`.
+ * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`.
  */
 const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
   COBBLE_PALETTE,
@@ -150,6 +163,8 @@ const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
   STONE_PALETTE,
   GRAVEL_PALETTE,
   SAND_PALETTE,
+  ASPHALT_PALETTE,
+  CONCRETE_PALETTE,
 ];
 
 /** The surface block a column resolves: its world x/z, the integer top block y and the seed. */
@@ -227,6 +242,8 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   terracotta: STRATA_TERRACOTTA,
   beach_sand: STRATA_SAND,
   cobble_road: STRATA_ROCK,
+  asphalt_road: STRATA_ROCK,
+  concrete_slab: STRATA_ROCK,
   riverbed_pebble: STRATA_ROCK,
   tundra_lichen: STRATA_ROCK,
   volcanic_ash: STRATA_BASALT,
@@ -443,10 +460,7 @@ const ditherNeighborBiome = (
   return bn < diffCount * 0.11 ? diffBiome : rawBiome;
 };
 
-/**
- * Resolves a terrain column's surface tile via road mask, geology strata, and 2-5 m
- * blue-noise stochastic voxel dithering across biome, shore, and road edges.
- */
+/** Resolves a terrain column's surface tile via road mask, geology strata, and blue-noise dithering. */
 export const resolveColumnSurface = (
   hf: WorldHeightfield,
   idx: number,

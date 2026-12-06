@@ -175,6 +175,64 @@ const compileSingleZone = (
   };
 };
 
+const softenNeighborhoodAt = (
+  px: number,
+  pz: number,
+  heights: Float32Array,
+  waterLevel: Float32Array,
+  seaLevel: number,
+  lockedPads: Uint8Array,
+  roadMask: Float32Array,
+  gridSize: number,
+  half: number,
+  cellSize: number,
+): void => {
+  const cx = Math.max(1, Math.min(gridSize - 2, Math.round((px + half) / cellSize)));
+  const cz = Math.max(1, Math.min(gridSize - 2, Math.round((pz + half) / cellSize)));
+  const center = heights[cz * gridSize + cx]!;
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const idx = (cz + dz) * gridSize + (cx + dx);
+      if (lockedPads[idx] || roadMask[idx]! >= 0.25) continue;
+      if (isWaterCell(heights, waterLevel, seaLevel, idx)) continue;
+      heights[idx] = Math.max(center - 0.7, Math.min(center + 0.7, heights[idx]!));
+    }
+  }
+};
+
+/** Softens explicit patrol waypoint neighborhoods slightly so integer quantization keeps slopes walkable. */
+export const softenZonePatrolTerrains = (
+  zones: WorldSourceUnit['zones'],
+  heights: Float32Array,
+  waterLevel: Float32Array,
+  seaLevel: number,
+  lockedPads: Uint8Array,
+  roadMask: Float32Array,
+  gridSize: number,
+  size: number,
+): void => {
+  const half = size * 0.5;
+  const cellSize = size / (gridSize - 1);
+  for (const z of zones) {
+    for (const route of z.patrolRoutes) {
+      for (const [px, pz] of route) {
+        softenNeighborhoodAt(
+          px,
+          pz,
+          heights,
+          waterLevel,
+          seaLevel,
+          lockedPads,
+          roadMask,
+          gridSize,
+          half,
+          cellSize,
+        );
+      }
+    }
+  }
+};
+
 /** Compiles gameplay zones with grounded patrol routes, safe-zone overlap checks, and spawn points. */
 export const compileWorldZones = (
   source: WorldSourceUnit,

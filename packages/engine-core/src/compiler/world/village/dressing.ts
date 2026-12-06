@@ -183,9 +183,23 @@ const tryAddProp = (
 };
 
 const placeCenterFeature = (ctx: PropPlacementCtx): void => {
-  const { center, plazaCenter, mainAxisDeg } = ctx.village;
+  const { center, plazaCenter, mainAxisDeg, regime } = ctx.village;
   if (center === 'none') return;
+  const isModern = regime === 'modern_urban';
   if (center === 'market_square') {
+    if (isModern) {
+      tryAddProp(ctx, {
+        id: 'center_planter',
+        kind: 'planter',
+        asset: 'modern_planter',
+        pos: plazaCenter,
+        facingDeg: mainAxisDeg,
+        scale: 1.2,
+        radius: 1.2,
+        allowCenter: true,
+      });
+      return;
+    }
     const rad = (mainAxisDeg * Math.PI) / 180;
     const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
     for (const [i, side] of [-1, 1].entries()) {
@@ -202,20 +216,21 @@ const placeCenterFeature = (ctx: PropPlacementCtx): void => {
     }
     return;
   }
+  const effectiveCenter = isModern ? 'fountain' : center;
   const assetByCenter = {
     well: 'village_well',
     fountain: 'village_fountain',
     hearth: 'village_hearth',
   } as const;
   tryAddProp(ctx, {
-    id: `center_${center}`,
-    kind: center,
-    asset: assetByCenter[center],
+    id: `center_${effectiveCenter}`,
+    kind: effectiveCenter,
+    asset: assetByCenter[effectiveCenter],
     pos: plazaCenter,
     facingDeg: mainAxisDeg,
-    scale: center === 'fountain' ? 1.1 : 1,
+    scale: effectiveCenter === 'fountain' ? 1.1 : 1,
     radius: 1.4,
-    emitsLight: center === 'hearth',
+    emitsLight: effectiveCenter === 'hearth',
     allowCenter: true,
   });
 };
@@ -259,7 +274,8 @@ const tryPlacePlazaPropRing = (
 };
 
 const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
-  const { dressing, plazaRadius, mainAxisDeg } = ctx.village;
+  const { dressing, plazaRadius, mainAxisDeg, regime } = ctx.village;
+  const isModern = regime === 'modern_urban';
   const baseAng = (mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
   const lanternCount = dressing === 'high' ? 6 : dressing === 'medium' ? 4 : 2;
   tryPlacePlazaPropRing(
@@ -272,7 +288,7 @@ const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
     {
       prefix: 'lantern_plaza',
       kind: 'lantern',
-      asset: 'village_lantern',
+      asset: isModern ? 'modern_streetlight' : 'village_lantern',
       radius: 0.65,
       emitsLight: true,
     },
@@ -288,14 +304,15 @@ const placePlazaLanternsAndBenches = (ctx: PropPlacementCtx): void => {
     {
       prefix: 'bench_plaza',
       kind: 'bench',
-      asset: 'village_bench',
+      asset: isModern ? 'modern_bench' : 'village_bench',
       radius: 0.85,
     },
   );
 };
 
 const placeEntranceSignposts = (ctx: PropPlacementCtx): void => {
-  const { incomingDirections, plazaCenter, radius, dressing } = ctx.village;
+  const { incomingDirections, plazaCenter, radius, dressing, regime } = ctx.village;
+  const isModern = regime === 'modern_urban';
   const dirs =
     incomingDirections.length > 0
       ? incomingDirections
@@ -312,8 +329,8 @@ const placeEntranceSignposts = (ctx: PropPlacementCtx): void => {
     const facing = ((Math.atan2(-dir[0], -dir[1]) * 180) / Math.PI + 360) % 360;
     tryAddProp(ctx, {
       id: `signpost_${idx + 1}`,
-      kind: 'signpost',
-      asset: 'village_signpost',
+      kind: isModern ? 'bollard' : 'signpost',
+      asset: isModern ? 'modern_bollard' : 'village_signpost',
       pos: [base[0] + perp[0] * 3.8, base[1] + perp[1] * 3.8],
       facingDeg: facing,
       scale: 1,
@@ -323,7 +340,7 @@ const placeEntranceSignposts = (ctx: PropPlacementCtx): void => {
       tryAddProp(ctx, {
         id: `gate_lantern_${idx + 1}`,
         kind: 'lantern',
-        asset: 'village_lantern',
+        asset: isModern ? 'modern_streetlight' : 'village_lantern',
         pos: [base[0] - perp[0] * 3.8, base[1] - perp[1] * 3.8],
         facingDeg: facing,
         scale: 1,
@@ -410,10 +427,21 @@ export const compileVillageDressing = (
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
 } => {
   const ctx = createDressingContext(village, env, lanes, laneMasks, roads, allSettlements);
+  if (
+    village.entries.length === 0 &&
+    village.synthBuildings.length === 0 &&
+    village.center === 'none'
+  ) {
+    return { props: ctx.props, exclusionMasks: ctx.masks };
+  }
   placeCenterFeature(ctx);
   placeEntranceSignposts(ctx);
   placePlazaLanternsAndBenches(ctx);
   placeLaneLanterns(ctx, tryAddProp);
+  if (village.regime === 'modern_urban') {
+    placeMarketAndCourtyardProps(ctx, tryAddProp);
+    return { props: ctx.props, exclusionMasks: ctx.masks };
+  }
   placeLotYardProps(ctx, tryAddProp);
   placeMarketAndCourtyardProps(ctx, tryAddProp);
   placeRuralHomesteadFences(ctx, tryAddProp);

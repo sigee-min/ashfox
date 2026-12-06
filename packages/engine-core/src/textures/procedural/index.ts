@@ -34,10 +34,12 @@ import {
 import {
   sampleAlpineCliff,
   sampleAlpineRock,
+  sampleAsphaltRoad,
   sampleBridgeArch,
   sampleBridgeTimber,
   sampleCaveStone,
   sampleCobbleRoad,
+  sampleConcreteSlab,
   sampleDarkBasalt,
   sampleRiverbedPebble,
   sampleVolcanicAsh,
@@ -65,6 +67,8 @@ const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   snow_lip: { sample: sampleSnowLip, metallic: 0, region: 'snow', aoStrength: 0.8 },
   alpine_rock: { sample: sampleAlpineRock, metallic: 0, region: 'rock', aoStrength: 1.0 },
   cobble_road: { sample: sampleCobbleRoad, metallic: 0, region: 'cobble', aoStrength: 1.1 },
+  asphalt_road: { sample: sampleAsphaltRoad, metallic: 0, region: 'asphalt', aoStrength: 0.75 },
+  concrete_slab: { sample: sampleConcreteSlab, metallic: 0, region: 'concrete', aoStrength: 0.8 },
   bridge_arch: { sample: sampleBridgeArch, metallic: 0, region: 'masonry', aoStrength: 1.05 },
   riverbed_pebble: {
     sample: sampleRiverbedPebble,

@@ -112,8 +112,8 @@ const town = roadWorld.settlements[0]!;
 const road = roadWorld.roads[0]!;
 const first = road.points[0]!;
 assert.ok(
-  Math.abs(Math.hypot(first[0] - town.at[0], first[2] - town.at[1]) - town.radius) < 1e-6,
-  'road starts on the settlement pad edge',
+  town.gates?.some((g) => Math.hypot(first[0] - g.position[0], first[2] - g.position[2]) <= 1.5),
+  'road starts at a settlement Gate Portal',
 );
 for (const p of road.points) {
   for (const b of town.placements) {

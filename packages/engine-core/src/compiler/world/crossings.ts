@@ -45,14 +45,83 @@ const resolveWaterBodyId = (water: WorldCrossingWater, x: number, z: number, idx
   }
   let lakeId: string | null = null;
   let bestDist = Infinity;
+  let nearestAny: string | null = null;
+  let bestAnyDist = Infinity;
   for (const lake of water.lakes) {
     const d = Math.hypot(lake.center[0] - x, lake.center[1] - z) - lake.radius;
+    if (d < bestAnyDist) {
+      bestAnyDist = d;
+      nearestAny = lake.id;
+    }
     if (d < bestDist && d <= water.cellSize * 2) {
       bestDist = d;
       lakeId = lake.id;
     }
   }
-  return lakeId ?? 'sea';
+  if (lakeId) return lakeId;
+  if (nearestAny && water.waterLevel[idx]! > water.seaLevel + 0.9) return nearestAny;
+  return 'sea';
+};
+
+interface PendingCrossing {
+  readonly start: number;
+  readonly end: number;
+  readonly bridged: boolean;
+  readonly riverId: string;
+}
+
+const MERGE_GRAVEL_BAR_GAP_M = 6.0;
+
+const flushCrossing = (
+  road: WorldCompiledRoad,
+  run: PendingCrossing,
+  markers: WorldRoadCrossing[],
+): void => {
+  const p = road.points[run.start]!;
+  const prev = road.points[Math.max(0, run.start - 1)]!;
+  const next = road.points[Math.min(road.points.length - 1, run.start + 1)]!;
+  const [dx, dz] = [next[0] - prev[0], next[2] - prev[2]];
+  const len = Math.max(1e-4, Math.hypot(dx, dz));
+  markers.push({
+    id: `${road.name}_crossing_${markers.length + 1}`,
+    roadName: road.name,
+    riverId: run.riverId,
+    position: [p[0], p[1] + 0.5, p[2]],
+    direction: [dx / len, dz / len],
+    spanWidth: road.width + 1.5,
+    bridged: run.bridged,
+  });
+};
+
+const collectRawRuns = (
+  road: WorldCompiledRoad,
+  bridges: readonly WorldCompiledBridge[],
+  water: WorldCrossingWater,
+): PendingCrossing[] => {
+  const runs: PendingCrossing[] = [];
+  let open = null as PendingCrossing | null;
+  for (let i = 0; i < road.points.length; i += 1) {
+    const p = road.points[i]!;
+    const idx = worldGridIndex(water, p[0], p[2]);
+    if (!isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx)) {
+      if (open) {
+        runs.push(open);
+        open = null;
+      }
+      continue;
+    }
+    const decked = Boolean(findBridgeDeckAt(bridges, p[0], p[2]));
+    if (open) open = { ...open, end: i, bridged: open.bridged && decked };
+    else
+      open = {
+        start: i,
+        end: i,
+        bridged: decked,
+        riverId: resolveWaterBodyId(water, p[0], p[2], idx),
+      };
+  }
+  if (open) runs.push(open);
+  return runs;
 };
 
 const detectRoadRuns = (
@@ -60,38 +129,28 @@ const detectRoadRuns = (
   bridges: readonly WorldCompiledBridge[],
   water: WorldCrossingWater,
 ): WorldRoadCrossing[] => {
-  const markers: WorldRoadCrossing[] = [];
-  let open: { start: number; bridged: boolean } | null = null;
-  const close = (): void => {
-    if (!open) return;
-    const p = road.points[open.start]!;
-    const prev = road.points[Math.max(0, open.start - 1)]!;
-    const next = road.points[Math.min(road.points.length - 1, open.start + 1)]!;
-    const [dx, dz] = [next[0] - prev[0], next[2] - prev[2]];
-    const len = Math.max(1e-4, Math.hypot(dx, dz));
-    markers.push({
-      id: `${road.name}_crossing_${markers.length + 1}`,
-      roadName: road.name,
-      riverId: resolveWaterBodyId(water, p[0], p[2], worldGridIndex(water, p[0], p[2])),
-      position: [p[0], p[1] + 0.5, p[2]],
-      direction: [dx / len, dz / len],
-      spanWidth: road.width + 1.5,
-      bridged: open.bridged,
-    });
-    open = null;
-  };
-  for (let i = 0; i < road.points.length; i += 1) {
-    const p = road.points[i]!;
-    const idx = worldGridIndex(water, p[0], p[2]);
-    if (!isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx)) {
-      close();
-      continue;
+  const raw = collectRawRuns(road, bridges, water);
+  const merged: PendingCrossing[] = [];
+  for (const r of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev) {
+      const a = road.points[prev.end]!;
+      const b = road.points[r.start]!;
+      const gap = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      if (gap <= MERGE_GRAVEL_BAR_GAP_M && prev.riverId === r.riverId) {
+        merged[merged.length - 1] = {
+          start: prev.start,
+          end: r.end,
+          bridged: prev.bridged && r.bridged,
+          riverId: prev.riverId,
+        };
+        continue;
+      }
     }
-    const decked = Boolean(findBridgeDeckAt(bridges, p[0], p[2]));
-    if (open) open.bridged &&= decked;
-    else open = { start: i, bridged: decked };
+    merged.push(r);
   }
-  close();
+  const markers: WorldRoadCrossing[] = [];
+  for (const run of merged) flushCrossing(road, run, markers);
   return markers;
 };
 

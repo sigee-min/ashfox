@@ -339,7 +339,11 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   const hf = ctx.product.heightfield;
   const biome = WORLD_BIOME_IDS[scratch.biomes[cellIdx]!]!;
   const dryOk = !isWetColumn(h, scratch.waterTops[cellIdx]!) && h > hf.seaLevel;
-  if (!dryOk || scratch.flags[cellIdx] === 1 || !isAllowedHostTile(biome, scratch.tiles[cellIdx]!))
+  if (
+    !dryOk ||
+    (scratch.flags[cellIdx]! & 1) !== 0 ||
+    !isAllowedHostTile(biome, scratch.tiles[cellIdx]!)
+  )
     return;
   const [wx, wz] = [ctx.originX + (lx + 0.5) * stepM, ctx.originZ + (lz + 0.5) * stepM];
   const lu = allowedFloraLandUse(ctx.landUse, wx, wz, stepM);

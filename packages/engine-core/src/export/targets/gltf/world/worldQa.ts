@@ -172,8 +172,11 @@ const shadeTopDownPixel = (
   }
   const biome = WORLD_BIOME_IDS[hf.biomes[idx]!] ?? 'temperate_grass';
   const rMask = hf.roadMask[idx]!;
+  const rSurf = hf.roadSurface[idx]!;
+  const roadCol: readonly [number, number, number] =
+    rSurf === 5 ? [68, 72, 78] : rSurf === 6 ? [184, 186, 190] : [172, 158, 138];
   const rgb: readonly [number, number, number] =
-    rMask >= 0.9 ? [172, 158, 138] : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
+    rMask >= 0.9 ? roadCol : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
   const light = computeSurfaceLightRgb(product.source.atmosphere.preset, sunDot, 0.92);
   const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
   return [rgb[0] * light[0] * contour, rgb[1] * light[1] * contour, rgb[2] * light[2] * contour];

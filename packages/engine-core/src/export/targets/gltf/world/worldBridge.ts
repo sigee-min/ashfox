@@ -283,6 +283,25 @@ const sampleBedElevation = (
       ) - 1.0
     : Math.min(bridge.deckEnds[0], bridge.deckEnds[1]) - 3.0;
 
+const BRIDGE_TILE: Readonly<
+  Record<
+    WorldCompiledBridge['style'],
+    'bridge_arch' | 'bridge_timber' | 'concrete_slab' | 'cobble_road'
+  >
+> = {
+  arch: 'bridge_arch',
+  timber: 'bridge_timber',
+  girder: 'concrete_slab',
+  ford: 'cobble_road',
+};
+
+const BRIDGE_THICK: Readonly<Record<WorldCompiledBridge['style'], number>> = {
+  arch: 0.65,
+  timber: 0.45,
+  girder: 0.72,
+  ford: 0.35,
+};
+
 const emitBridgeSupports = (
   bridge: WorldCompiledBridge,
   b: BridgeBasis,
@@ -293,6 +312,7 @@ const emitBridgeSupports = (
   halfW: number,
   product?: WorldProduct,
 ): void => {
+  if (bridge.style === 'ford') return;
   const midPiers = bridge.span >= 18 ? 2 : bridge.span >= 9 ? 1 : 0;
   const supportTs = [
     0.03,
@@ -303,7 +323,12 @@ const emitBridgeSupports = (
     const pt = deckPointAt(bridge, b, t);
     if (!inBounds(pt[0], pt[2], originX, originZ, spanM)) continue;
     const bedY = sampleBedElevation(bridge, pt[0], pt[2], product);
-    const pierHalfW = t > 0.1 && t < 0.9 ? Math.max(0.45, halfW - 0.35) : halfW;
+    const isMid = t > 0.1 && t < 0.9;
+    const pierHalfW = isMid
+      ? bridge.style === 'girder'
+        ? Math.max(0.4, halfW * 0.42)
+        : Math.max(0.45, halfW - 0.35)
+      : halfW;
     emitBridgePierBox(buf, b, pt[0], pt[2], pierHalfW, bedY, pt[1] - b.thick + 0.05);
   }
 };
@@ -319,6 +344,7 @@ export const emit3dBridgeGeometry = (
 ): void => {
   const halfW = bridge.width * 0.5;
   const full3d = product !== undefined;
+  const hasParapet = full3d && bridge.style !== 'ford';
   const b: BridgeBasis = {
     cx: bridge.position[0],
     cz: bridge.position[2],
@@ -326,8 +352,8 @@ export const emit3dBridgeGeometry = (
     dz: bridge.direction[1],
     px: -bridge.direction[1] * halfW,
     pz: bridge.direction[0] * halfW,
-    thick: bridge.style === 'timber' ? 0.45 : 0.65,
-    rect: atlasTileUvRect(bridge.style === 'timber' ? 'bridge_timber' : 'bridge_arch'),
+    thick: BRIDGE_THICK[bridge.style],
+    rect: atlasTileUvRect(BRIDGE_TILE[bridge.style]),
   };
   const segments = Math.max(2, Math.ceil(bridge.span / DECK_SEG_M));
   const segLen = bridge.span / segments;
@@ -337,7 +363,7 @@ export const emit3dBridgeGeometry = (
     if (!inBounds((a[0] + e[0]) * 0.5, (a[2] + e[2]) * 0.5, originX, originZ, spanM)) continue;
     const slope = (e[1] - a[1]) / segLen;
     emitDeckTopAndSoffit(buf, b, a, e, bridge.width, segLen, slope, full3d);
-    if (!full3d) continue;
+    if (!hasParapet) continue;
     emitParapetSide(buf, b, a, e, 1, halfW, segLen, slope);
     emitParapetSide(buf, b, a, e, -1, halfW, segLen, slope);
     if (i === 0) emitEndCap(buf, b, a, halfW, -1);
