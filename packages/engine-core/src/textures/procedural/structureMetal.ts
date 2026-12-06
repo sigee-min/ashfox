@@ -1,6 +1,6 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import type { LinearTriple } from './contract';
-import { fract, lerp, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, smoothstep } from './noise';
+import { fract, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb } from './noise';
 import { hex, sampleMasonryCourse, texel, type StructureTileFn } from './structureBase';
 
 export const sampleIronBlock: StructureTileFn = (u, v, seed) =>

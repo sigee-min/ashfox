@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { ParticlesSource, ParticleTexture } from './contract';
 import { evaluate } from './curve';
-import { clamp } from './dsp';
 
 const TAU = Math.PI * 2;
 const MAX_IMPULSES = 32;

@@ -1,4 +1,4 @@
-import { smoothstep } from '../../math/scalar';
+import { smoothstep } from '@ashfox/internal-contracts';
 import {
   WORLD_ROAD_SURFACES,
   type WorldPlacementSpec,

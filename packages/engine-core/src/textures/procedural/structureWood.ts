@@ -1,6 +1,6 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import type { LinearTriple } from './contract';
-import { lerp, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, smoothstep } from './noise';
+import { mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb } from './noise';
 import { hashTileCell, hex, sampleWoodPlanks, texel, type StructureTileFn } from './structureBase';
 
 export const sampleOakPlanks: StructureTileFn = (u, v, seed) =>

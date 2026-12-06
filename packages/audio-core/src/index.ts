@@ -21,7 +21,7 @@ export {
 export { resolveCrossModuleSoundDesigns } from './design';
 export { readRecipe } from './read';
 export { render, master, measure } from './render';
-export { encodeWav } from './wav';
+export { encodeWav, inspectWav, decodeCanonicalPcm16Wav, type WavChunkInfo } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export {

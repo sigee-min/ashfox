@@ -1,3 +1,5 @@
+import { clamp } from '@ashfox/internal-contracts';
+
 export interface BiquadCoeffs {
   readonly b0: number;
   readonly b1: number;
@@ -7,10 +9,6 @@ export interface BiquadCoeffs {
 }
 
 const TAU = Math.PI * 2;
-
-/** Clamp `value` to the inclusive range `[min, max]`. */
-export const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value));
 
 /** Advance a Direct-Form I biquad filter one sample in-place (`s = [x1, x2, y1, y2]`). */
 export const stepBiquad = (s: Float64Array, c: BiquadCoeffs, x: number): number => {

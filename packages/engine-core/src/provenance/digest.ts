@@ -16,6 +16,15 @@ const SCRATCH_STATE = new Uint32Array(8);
 const SCRATCH_WORDS = new Uint32Array(64);
 const SCRATCH_TAIL = new Uint8Array(128);
 
+type Sha256ByteHasher = (bytes: Uint8Array) => string;
+
+const fastByteHasher: { fn: Sha256ByteHasher | null } = { fn: null };
+
+/** Registers a host-provided fast SHA-256 hex digest hook (e.g. Node `node:crypto`). */
+export const registerSha256ByteHasher = (hasher: Sha256ByteHasher): void => {
+  fastByteHasher.fn = hasher;
+};
+
 const initSha256State = (state: Uint32Array): void => {
   state[0] = 0x6a09e667;
   state[1] = 0xbb67ae85;
@@ -127,6 +136,7 @@ export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
         ? inputBytes
         : new Uint8Array(inputBytes.buffer, inputBytes.byteOffset, inputBytes.byteLength)
       : Uint8Array.from(inputBytes);
+  if (fastByteHasher.fn !== null) return `sha256:${fastByteHasher.fn(input)}`;
   const tailLength = input.length & 63;
   const completeLength = input.length - tailLength;
   const paddedLength = buildSha256Tail(input, completeLength, tailLength, input.length);

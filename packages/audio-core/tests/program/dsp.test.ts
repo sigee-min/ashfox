@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { clamp } from '@ashfox/internal-contracts';
 import { compileSoundSource, parseSoundSource, readRecipe } from '../../src';
-import { clamp, shelfCoeffs, stepBiquad } from '../../src/dsp';
+import { shelfCoeffs, stepBiquad } from '../../src/dsp';
 import { createSvf } from '../../src/filter';
 
 // Verify audio DSP chain: SVF filter, PolyBLEP unison osc, granular, waveguide, whoosh, fx rack, duck, drift, space, and mastering limiter.

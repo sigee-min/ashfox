@@ -1,3 +1,4 @@
+import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   fbm2d,
@@ -5,7 +6,6 @@ import {
   sampleGridBilinear,
   warpedRidged2d,
 } from '../../../../compiler/world/noise';
-import { smoothstep } from '../../../../math/scalar';
 import { worldHorizonOuterHalf } from '../../../../project/world/limits';
 import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';

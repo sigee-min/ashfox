@@ -1,10 +1,11 @@
 import {
   decodeMeshoptGltfView,
+  encodeGlbContainer,
   encodeMeshoptGltfView,
+  parseGlbContainer,
   type MeshoptViewSpec,
 } from '@ashfox/engine-core';
-import { align4, clamp01, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
-import { stable } from '../../shared/digest';
+import { align4, clamp01 } from '@ashfox/internal-contracts';
 
 export interface GlbBufferView {
   buffer?: number;
@@ -128,52 +129,11 @@ export interface GlbJson {
   extensionsRequired?: string[];
 }
 
-export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null => {
-  if (bytes.byteLength < 20) return null;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) return null;
-  const total = Math.min(bytes.byteLength, view.getUint32(8, true));
-  let offset = 12;
-  let gltf: GlbJson | undefined;
-  let binChunk: Uint8Array | undefined;
-  while (offset + 8 <= total) {
-    const len = view.getUint32(offset, true);
-    const type = view.getUint32(offset + 4, true);
-    const end = offset + 8 + len;
-    if (end > total) return null;
-    if (type === 0x4e4f534a && !gltf) {
-      gltf = JSON.parse(decodeUtf8(bytes.subarray(offset + 8, end))) as GlbJson;
-    } else if (type === 0x004e4942 && !binChunk) {
-      // Copy via new Uint8Array(...) because Node Buffer.prototype.slice aliases memory.
-      binChunk = new Uint8Array(bytes.subarray(offset + 8, end));
-    }
-    offset = end;
-  }
-  return gltf ? { gltf, binChunk: binChunk ?? new Uint8Array(0) } : null;
-};
+export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null =>
+  parseGlbContainer<GlbJson>(bytes);
 
-export const encodeGlb = (gltf: GlbJson, binChunk: Uint8Array): Uint8Array => {
-  const jsonBytes = encodeUtf8(JSON.stringify(stable(gltf)));
-  const jsonLen = align4(jsonBytes.byteLength);
-  const binLen = align4(binChunk.byteLength);
-  const total = 12 + 8 + jsonLen + (binLen > 0 ? 8 + binLen : 0);
-  const out = new Uint8Array(total);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, 0x46546c67, true);
-  view.setUint32(4, 2, true);
-  view.setUint32(8, total, true);
-  view.setUint32(12, jsonLen, true);
-  view.setUint32(16, 0x4e4f534a, true);
-  out.set(jsonBytes, 20);
-  out.fill(0x20, 20 + jsonBytes.byteLength, 20 + jsonLen);
-  if (binLen > 0) {
-    const binStart = 20 + jsonLen;
-    view.setUint32(binStart, binLen, true);
-    view.setUint32(binStart + 4, 0x004e4942, true);
-    out.set(binChunk, binStart + 8);
-  }
-  return out;
-};
+export const encodeGlb = (gltf: GlbJson, binChunk: Uint8Array): Uint8Array =>
+  encodeGlbContainer(gltf, binChunk);
 
 export const relativePackUri = (glbPath: string, targetPath: string): string => {
   const slash = glbPath.lastIndexOf('/');

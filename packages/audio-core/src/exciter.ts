@@ -1,5 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { VoiceExciterSpec } from './contract';
-import { clamp, shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
+import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 import { createSvf } from './filter';
 
 const OS = 4;

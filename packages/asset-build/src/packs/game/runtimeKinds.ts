@@ -1,3 +1,4 @@
+import { readGlbRequiredExtensions } from '@ashfox/engine-core';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type CatalogAsset } from '../../bundle/contract';
 import type { IndexedCatalogAssetFiles } from '../sourceIndex';
@@ -14,14 +15,6 @@ export const readArtifactBytes = (
   const bytes = artifactMap.get(path);
   if (!bytes) throw new BuildFailure('pack.source', path);
   return bytes;
-};
-
-export const readGlbRequiredExtensions = (data: Uint8Array): readonly string[] => {
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  const gltf = JSON.parse(decodeUtf8(data.subarray(20, 20 + view.getUint32(12, true)))) as {
-    extensionsRequired?: string[];
-  };
-  return gltf.extensionsRequired ?? [];
 };
 
 /**

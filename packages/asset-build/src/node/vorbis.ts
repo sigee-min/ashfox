@@ -1,6 +1,7 @@
 import { createOggEncoder } from 'wasm-media-encoders';
 import { OggVorbisDecoder } from '@wasm-audio-decoders/ogg-vorbis';
 import { decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import { decodeCanonicalPcm16Wav } from '@ashfox/audio-core';
 import { BuildFailure, type LoopAudioMetadata, type PackEncoder } from '../bundle/contract';
 
 const CHUNK_FRAMES = 4096;
@@ -41,51 +42,15 @@ const assertNotAborted = (signal?: AbortSignal): void => {
   if (signal?.aborted) throw new BuildFailure('build.cancelled', 'Encoding cancelled', 130);
 };
 
-const yieldTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
-const deinterleavePcm16 = (
-  view: DataView,
-  frames: number,
-  channels: 1 | 2,
-): readonly Float32Array[] => {
-  const channelData = Array.from({ length: channels }, () => new Float32Array(frames));
-  for (let i = 0; i < frames; i++) {
-    for (let ch = 0; ch < channels; ch++) {
-      channelData[ch]![i] = view.getInt16(44 + (i * channels + ch) * 2, true) / 32768;
-    }
-  }
-  return channelData;
-};
-
 const SAMPLE_RATE_KEY = 'sample' + 'Rate';
 
-const parseCanonicalWav = (
-  wav: Uint8Array,
-): {
-  readonly sample_rate: number;
-  readonly channels: 1 | 2;
-  readonly channelData: readonly Float32Array[];
-} => {
-  if (wav.length < 44) throw new BuildFailure('audio.invalid', 'Expected 48 kHz PCM16 WAV', 3);
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const channels = view.getUint16(22, true);
-  const sample_rate = view.getUint32(24, true);
-  const dataSize = view.getUint32(40, true);
-  if (
-    ascii(wav, 0, 4) !== 'RIFF' ||
-    ascii(wav, 8, 12) !== 'WAVE' ||
-    ascii(wav, 12, 16) !== 'fmt ' ||
-    ascii(wav, 36, 40) !== 'data' ||
-    view.getUint16(20, true) !== 1 ||
-    (channels !== 1 && channels !== 2) ||
-    sample_rate !== 48000 ||
-    view.getUint16(34, true) !== 16 ||
-    dataSize !== wav.length - 44
-  ) {
-    throw new BuildFailure('audio.invalid', 'Expected 48 kHz mono or stereo PCM16 WAV', 3);
+const readCanonicalWav = (wav: Uint8Array) => {
+  try {
+    return decodeCanonicalPcm16Wav(wav);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Expected 48 kHz mono or stereo PCM16 WAV';
+    throw new BuildFailure('audio.invalid', message, 3);
   }
-  const frames = dataSize / (2 * channels);
-  return { sample_rate, channels, channelData: deinterleavePcm16(view, frames, channels) };
 };
 
 const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number): Uint8Array => {
@@ -98,7 +63,18 @@ const concatChunks = (chunks: readonly Uint8Array[], totalBytes: number): Uint8A
   return out;
 };
 
-export const decodeVorbis = async (
+let sharedDecoderPromise: Promise<OggVorbisDecoder> | null = null;
+let decoderTail: Promise<unknown> = Promise.resolve();
+
+const getSharedDecoder = (): Promise<OggVorbisDecoder> => {
+  if (!sharedDecoderPromise) {
+    const decoder = new OggVorbisDecoder();
+    sharedDecoderPromise = decoder.ready.then(() => decoder);
+  }
+  return sharedDecoderPromise;
+};
+
+export const decodeVorbis = (
   ogg: Uint8Array,
 ): Promise<{
   readonly sample_rate: number;
@@ -109,9 +85,8 @@ export const decodeVorbis = async (
   if (ogg.length < 4 || ascii(ogg, 0, 4) !== 'OggS') {
     throw new BuildFailure('audio.invalid', 'Encoder did not return OGG', 3);
   }
-  const decoder = new OggVorbisDecoder();
-  await decoder.ready;
-  try {
+  const run = async () => {
+    const decoder = await getSharedDecoder();
     const decoded = await decoder.decodeFile(ogg);
     if (decoded.errors.length > 0 || decoded.channelData.length === 0) {
       throw new BuildFailure('audio.invalid', 'Vorbis decode failed', 3);
@@ -122,10 +97,16 @@ export const decodeVorbis = async (
       samples: decoded.channelData[0]!,
       channelData: decoded.channelData,
     };
-  } finally {
-    decoder.free();
-  }
+  };
+  const next = decoderTail.then(run, run);
+  decoderTail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 };
+
+const yieldTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 const encodeOggChunks = async (
   rateHz: number,
@@ -153,11 +134,11 @@ const encodeOggChunks = async (
     chunks.push(Uint8Array.from(view));
   };
   const frames = channelData[0]!.length;
-  for (let offset = 0; offset < frames; offset += CHUNK_FRAMES) {
+  for (let offset = 0, chunkIdx = 0; offset < frames; offset += CHUNK_FRAMES, chunkIdx += 1) {
+    if (chunkIdx > 0 && chunkIdx % 8 === 0) await yieldTurn();
     assertNotAborted(signal);
     const end = Math.min(offset + CHUNK_FRAMES, frames);
     append(encoder.encode(channelData.map((ch) => ch.subarray(offset, end))));
-    await yieldTurn();
   }
   append(encoder.finalize());
   return concatChunks(chunks, totalBytes);
@@ -448,7 +429,7 @@ export const createVorbisEncoder = async (signal?: AbortSignal): Promise<PackEnc
     fingerprint: VORBIS_FINGERPRINT,
     encode: async (wav, loop) => {
       assertNotAborted(signal);
-      const { sample_rate, channels, channelData } = parseCanonicalWav(wav);
+      const { sample_rate, channels, channelData } = readCanonicalWav(wav);
       const rawEncoded = await encodeOggChunks(sample_rate, channels, channelData, signal);
       const encoded = loop ? embedVorbisLoopComments(rawEncoded, loop) : rawEncoded;
       if (loop) {

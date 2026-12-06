@@ -172,7 +172,13 @@ const encodeUtf8 = (value) => UTF8_ENCODER.encode(value);
 const decodeUtf8 = (bytes) => UTF8_DECODER.decode(bytes);
 
 const align4 = (value) => (value + 3) & ~3;
+const clamp = (value, min, max) => (value < min ? min : value > max ? max : value);
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (edge0, edge1, x) => {
+  const t = clamp01((x - edge0) / (edge1 - edge0 || 1e-6));
+  return t * t * (3 - 2 * t);
+};
 const nextPow2 = (value, minSize = 1, maxSize = Number.POSITIVE_INFINITY) => {
   let size = minSize;
   while (size < value && size < maxSize) size *= 2;
@@ -278,6 +284,7 @@ module.exports = {
   SHORT_TO_DESIGN_UNIT,
   align4,
   auditSubmetric,
+  clamp,
   clamp01,
   coerceDesignExprUnit,
   compareText,
@@ -298,6 +305,7 @@ module.exports = {
   isDenseContractArray,
   isNonEmptyContractText,
   isUniqueContractTextArray,
+  lerp,
   makeDesignNumber,
   nextPow2,
   parseDesignExpr,
@@ -314,6 +322,7 @@ module.exports = {
   round4,
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   skipAshfoxSpace,
+  smoothstep,
   sourceSpanFromLineTable,
   spanInLineTable,
   suggestClosest,

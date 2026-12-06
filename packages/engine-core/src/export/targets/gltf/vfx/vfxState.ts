@@ -5,6 +5,7 @@ import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { VFX_UNIT_SCALE, type VfxBlendMode } from '../../../../vfx/contract';
 import { GltfBinaryWriter } from '../mesh/binary';
+import { isMeshoptEncoderReady } from '../mesh/meshopt';
 import type { VertexColorAttribute } from '../mesh/primitive';
 import type { PositionBounds } from '../mesh/vertexLayout';
 import type {
@@ -34,7 +35,7 @@ export interface VfxGlbState {
 }
 
 export const createVfxGlbState = (): VfxGlbState => ({
-  writer: new GltfBinaryWriter(),
+  writer: new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() }),
   nodes: [],
   rootNodes: [],
   meshes: [],

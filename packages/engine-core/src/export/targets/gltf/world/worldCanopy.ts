@@ -3,7 +3,7 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { GltfDocument } from '../contract';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
-import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { computePositionsBounds } from '../mesh/vertexLayout';
 import { linearVertexColors } from '../../../../textures/vertexColor';
@@ -88,7 +88,7 @@ export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffer
 export const buildDeclaredCanopyGlb = (product: WorldProduct): Uint8Array | undefined => {
   const canopy = buildDeclaredCanopyMesh(product);
   if (!canopy) return undefined;
-  const writer = new GltfBinaryWriter();
+  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const bounds = computePositionsBounds([canopy.positions]);
   const prim = compileQuantizedGltfPrimitive(
     writer,

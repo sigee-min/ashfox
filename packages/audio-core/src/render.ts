@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { MasterSpec, SoundRecipe, SoundVariant, SoundVoice } from './contract';
 import { evaluate, frame } from './curve';
-import { clamp } from './dsp';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
 import { createVoiceFxRack } from './fx';

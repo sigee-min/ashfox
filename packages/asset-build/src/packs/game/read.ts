@@ -246,7 +246,6 @@ const BASE_VARIANT_KEYS = [
   'id',
   'file',
   'durationSeconds',
-  'sample_rate',
   'sampleRate',
   'channels',
   'frames',
@@ -275,24 +274,6 @@ const readVariantDelivery = (
   return 'ogg';
 };
 
-const validateLoopFields = (
-  v: Readonly<Record<string, unknown>>,
-  playback: ReturnType<typeof readPlayback>,
-  hasLoopFields: boolean,
-): void => {
-  if (playback.kind === 'loop') {
-    if (
-      !hasLoopFields ||
-      v.loopStartSample !== playback.startFrame ||
-      v.loopEndSample !== playback.endFrame
-    ) {
-      fail('Invalid loop sample metadata');
-    }
-    return;
-  }
-  if (hasLoopFields) fail('Unexpected loop sample metadata on oneshot variant');
-};
-
 const validateSoundVariant = (
   rawVariant: unknown,
   codec: string,
@@ -301,12 +282,7 @@ const validateSoundVariant = (
   fileBytes: ReadonlyMap<string, number>,
 ): void => {
   const raw = isClosedContractRecord(rawVariant) ? rawVariant : {};
-  const hasLoopFields = 'loopStartSample' in raw || 'loopEndSample' in raw;
-  const v = record(rawVariant, [
-    ...BASE_VARIANT_KEYS,
-    ...(hasLoopFields ? ['loopStartSample', 'loopEndSample'] : []),
-    ...('codec' in raw ? ['codec'] : []),
-  ]);
+  const v = record(rawVariant, [...BASE_VARIANT_KEYS, ...('codec' in raw ? ['codec'] : [])]);
   if (
     typeof v.id !== 'string' ||
     !v.id ||
@@ -316,14 +292,12 @@ const validateSoundVariant = (
     (v.frames as number) < 2400 ||
     (v.frames as number) > 1440000 ||
     v.durationSeconds !== (v.frames as number) / 48000 ||
-    v.sample_rate !== 48000 ||
     v.sampleRate !== 48000 ||
     (v.channels !== 1 && v.channels !== 2)
   ) {
     fail('Invalid sound variant');
   }
   const playback = readPlayback(v.playback, v.frames as number);
-  validateLoopFields(v, playback, hasLoopFields);
   const effectiveCodec = readVariantDelivery(v, playback.kind, codec);
   if (effectiveCodec === 'wav') {
     const byteLength = typeof v.file === 'string' ? fileBytes.get(v.file) : undefined;

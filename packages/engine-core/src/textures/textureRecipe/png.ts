@@ -33,13 +33,14 @@ const filterSubScanlines = (
 ): Uint8Array => {
   const stride = rowBytes + 1;
   const out = new Uint8Array(stride * height);
+  const lead = Math.min(bpp, rowBytes);
   for (let row = 0; row < height; row += 1) {
     const outBase = row * stride;
     const inBase = row * rowBytes;
     out[outBase] = 1;
-    for (let x = 0; x < rowBytes; x += 1) {
-      const left = x >= bpp ? packed[inBase + x - bpp]! : 0;
-      out[outBase + 1 + x] = (packed[inBase + x]! - left) & 0xff;
+    for (let x = 0; x < lead; x += 1) out[outBase + 1 + x] = packed[inBase + x]!;
+    for (let x = lead; x < rowBytes; x += 1) {
+      out[outBase + 1 + x] = (packed[inBase + x]! - packed[inBase + x - bpp]!) & 0xff;
     }
   }
   return out;
@@ -68,22 +69,35 @@ interface PngLayout {
 const rgbaKey = (rgba: Uint8Array, base: number): number =>
   ((rgba[base]! << 24) | (rgba[base + 1]! << 16) | (rgba[base + 2]! << 8) | rgba[base + 3]!) >>> 0;
 
-const collectUniqueColors = (rgba: Uint8Array, pixelCount: number): number[] | null => {
+const scanRgba = (
+  rgba: Uint8Array,
+  pixelCount: number,
+): { readonly unique: number[] | null; readonly hasAlpha: boolean } => {
   const seen = new Set<number>();
   const colors: number[] = [];
-  for (let p = 0; p < pixelCount; p += 1) {
-    const key = rgbaKey(rgba, p * 4);
+  let hasAlpha = false;
+  let p = 0;
+  for (; p < pixelCount; p += 1) {
+    const base = p * 4;
+    if (rgba[base + 3]! !== 255) hasAlpha = true;
+    const key = rgbaKey(rgba, base);
     if (seen.has(key)) continue;
-    if (colors.length >= 256) return null;
+    if (colors.length >= 256) break;
     seen.add(key);
     colors.push(key);
   }
-  return colors;
+  if (p === pixelCount) return { unique: colors, hasAlpha };
+  for (; p < pixelCount && !hasAlpha; p += 1) {
+    if (rgba[p * 4 + 3]! !== 255) hasAlpha = true;
+  }
+  return { unique: null, hasAlpha };
 };
 
-const buildIndexedPalette = (rgba: Uint8Array, pixelCount: number): IndexedPalette | null => {
-  const unique = collectUniqueColors(rgba, pixelCount);
-  if (unique === null) return null;
+const buildIndexedPalette = (
+  rgba: Uint8Array,
+  pixelCount: number,
+  unique: number[],
+): IndexedPalette => {
   const sorted = [...unique].sort(
     (a, b) => ((a & 0xff) < 255 ? 0 : 1) - ((b & 0xff) < 255 ? 0 : 1) || a - b,
   );
@@ -145,9 +159,14 @@ const makeIndexedLayout = (
   };
 };
 
-const indexedLayouts = (rgba: Uint8Array, width: number, height: number): PngLayout[] => {
-  const palette = buildIndexedPalette(rgba, width * height);
-  if (palette === null) return [];
+const indexedLayouts = (
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  unique: number[] | null,
+): PngLayout[] => {
+  if (unique === null) return [];
+  const palette = buildIndexedPalette(rgba, width * height, unique);
   const packedDepth = paletteBitDepth(palette.plte.length / 3);
   const layouts = [makeIndexedLayout(palette, width, height, packedDepth)];
   // Filter-1 Sub operates byte-wise; 8-bit indices can deflate smaller than packed nibbles.
@@ -155,14 +174,13 @@ const indexedLayouts = (rgba: Uint8Array, width: number, height: number): PngLay
   return layouts;
 };
 
-const rgbLayout = (rgba: Uint8Array, width: number, height: number): PngLayout | null => {
+const rgbLayout = (rgba: Uint8Array, width: number, height: number): PngLayout => {
   const pixelCount = width * height;
-  for (let p = 0; p < pixelCount; p += 1) if (rgba[p * 4 + 3] !== 255) return null;
   const packed = new Uint8Array(pixelCount * 3);
-  for (let p = 0; p < pixelCount; p += 1) {
-    packed[p * 3] = rgba[p * 4]!;
-    packed[p * 3 + 1] = rgba[p * 4 + 1]!;
-    packed[p * 3 + 2] = rgba[p * 4 + 2]!;
+  for (let src = 0, dst = 0; dst < packed.length; src += 4, dst += 3) {
+    packed[dst] = rgba[src]!;
+    packed[dst + 1] = rgba[src + 1]!;
+    packed[dst + 2] = rgba[src + 2]!;
   }
   return { colorType: 2, bitDepth: 8, packed, rowBytes: width * 3, filterBpp: 3 };
 };
@@ -236,8 +254,9 @@ const assemblePng = (width: number, height: number, layout: PngLayout, idat: Uin
 const encodePngRaw = (raster: CanonicalTextureRaster): Uint8Array => {
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   const { width, height } = raster;
-  const indexed = indexedLayouts(rgba, width, height);
-  const rgb = rgbLayout(rgba, width, height);
+  const { unique, hasAlpha } = scanRgba(rgba, width * height);
+  const indexed = indexedLayouts(rgba, width, height, unique);
+  const rgb = hasAlpha ? null : rgbLayout(rgba, width, height);
   const layouts = [
     ...indexed,
     ...(rgb ? [rgb] : []),

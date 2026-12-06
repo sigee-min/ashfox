@@ -1,10 +1,10 @@
+import { smoothstep } from '@ashfox/internal-contracts';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
   type WorldHeightfield,
 } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../compiler/world/noise';
-import { smoothstep } from '../../../../math/scalar';
 import {
   atlasSlotIndex,
   atlasTileIndex,

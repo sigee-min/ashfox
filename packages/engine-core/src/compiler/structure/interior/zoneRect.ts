@@ -4,6 +4,7 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
+import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -370,8 +371,6 @@ export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   barrel_rack: [2, 1],
 };
 
-export const cellKey = (x: number, z: number): string => `${x},${z}`;
-
 export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   const cx = Math.floor((op.from[0] + op.to[0]) / 2);
   const cz = Math.floor((op.from[2] + op.to[2]) / 2);
@@ -385,15 +384,15 @@ interface CellSpan {
   readonly y0: number;
   readonly y1: number;
 }
-export type OccupiedMap = Map<string, CellSpan[]>;
+export type OccupiedMap = Map<number, CellSpan[]>;
 
-export const addOccupied = (map: OccupiedMap, k: string, y0: number, y1: number): void => {
+export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number): void => {
   const list = map.get(k);
   if (list) list.push({ y0, y1 });
   else map.set(k, [{ y0, y1 }]);
 };
 
-export const isCellBlockedAt = (map: OccupiedMap, k: string, span: CellSpan): boolean =>
+export const isCellBlockedAt = (map: OccupiedMap, k: number, span: CellSpan): boolean =>
   map.get(k)?.some((s) => s.y0 < span.y1 - 1e-3 && span.y0 < s.y1 - 1e-3) ?? false;
 
 export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
@@ -413,8 +412,8 @@ const addOpeningClearSpan = (zones: OccupiedMap, op: InteriorOpeningSpan): void 
   const [y0, y1] = [op.from[1], op.to[1] + 1];
   for (let z = op.from[2]; z <= op.to[2]; z += 1) {
     for (let x = op.from[0]; x <= op.to[0]; x += 1) {
-      addOccupied(zones, cellKey(x + dx, z + dz), y0, y1);
-      addOccupied(zones, cellKey(x + dx * 2, z + dz * 2), y0, y1);
+      addOccupied(zones, packCellKey(x + dx, z + dz), y0, y1);
+      addOccupied(zones, packCellKey(x + dx * 2, z + dz * 2), y0, y1);
     }
   }
 };
@@ -432,7 +431,7 @@ export const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): Oc
   for (const o of openings) {
     if (o.kind !== 'window' && o.kind !== 'bay_window') continue;
     const [x, , z] = openingInwardCell(o);
-    addOccupied(zones, cellKey(x, z), o.from[1], o.to[1] + 1);
+    addOccupied(zones, packCellKey(x, z), o.from[1], o.to[1] + 1);
   }
   return zones;
 };
@@ -447,7 +446,7 @@ export const addMezzanineDeckCells = (
   const bot = top - 4 / SUBVOXEL_UNITS_PER_BLOCK;
   for (let z = rect.oz; z < rect.oz + rect.d; z += 1) {
     for (let x = rect.ox; x < rect.ox + rect.w; x += 1)
-      addOccupied(occupied, cellKey(x, z), bot, top);
+      addOccupied(occupied, packCellKey(x, z), bot, top);
   }
 };
 

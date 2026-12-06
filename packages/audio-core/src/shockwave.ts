@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { ShockwaveSource } from './contract';
 import { evaluate } from './curve';
-import { clamp } from './dsp';
 import { createSvf } from './filter';
 
 const TAU = Math.PI * 2;

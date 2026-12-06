@@ -7,10 +7,10 @@ export interface PropCell {
   readonly tint: SrgbRgb;
 }
 
-/** Voxel edge length in metres and the authored cell (role + sRGB tint) of each `x,y,z` cell. */
+/** Voxel edge length in metres and the authored cell (role + sRGB tint) of each packed 30-bit `x,y,z` cell. */
 export interface VoxelGrid {
   readonly size: number;
-  readonly cells: ReadonlyMap<string, PropCell | SrgbRgb>;
+  readonly cells: ReadonlyMap<number, PropCell | SrgbRgb>;
 }
 
 /** One botanical alpha-cutout card anchored from `origin` to `tip` in prop local metres. */
@@ -26,7 +26,29 @@ export interface BotanicalCard {
   readonly lobeCenter?: readonly [number, number, number];
 }
 
-export const voxelKey = (x: number, y: number, z: number): string => `${x},${y},${z}`;
+const PROP_VOXEL_BIAS = 512;
+const PROP_VOXEL_MASK = 0x3ff;
+
+/** Packs integer prop voxel coords in [-512..511] into a sortable 30-bit integer key. */
+export const voxelKey = (x: number, y: number, z: number): number => {
+  if (
+    x < -PROP_VOXEL_BIAS ||
+    x >= PROP_VOXEL_BIAS ||
+    y < -PROP_VOXEL_BIAS ||
+    y >= PROP_VOXEL_BIAS ||
+    z < -PROP_VOXEL_BIAS ||
+    z >= PROP_VOXEL_BIAS
+  ) {
+    throw new RangeError(`Prop voxel coordinate (${x},${y},${z}) outside [-512..511].`);
+  }
+  return (
+    (((x + PROP_VOXEL_BIAS) << 20) | ((y + PROP_VOXEL_BIAS) << 10) | (z + PROP_VOXEL_BIAS)) >>> 0
+  );
+};
+
+export const decodeVoxelX = (k: number): number => ((k >>> 20) & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
+export const decodeVoxelY = (k: number): number => ((k >>> 10) & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
+export const decodeVoxelZ = (k: number): number => (k & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
 
 export const OAK_BARK: SrgbRgb = srgb(0.62, 0.44, 0.29);
 const BIRCH_BARK: SrgbRgb = srgb(0.95, 0.93, 0.88);
@@ -41,7 +63,7 @@ export const shade = (rgb: SrgbRgb, k: number): SrgbRgb =>
   srgb(Math.min(1, rgb[0] * k), Math.min(1, rgb[1] * k), Math.min(1, rgb[2] * k));
 
 export const setCell = (
-  cells: Map<string, PropCell>,
+  cells: Map<number, PropCell>,
   x: number,
   y: number,
   z: number,
@@ -52,7 +74,7 @@ export const setCell = (
 };
 
 export const addRootFlare = (
-  cells: Map<string, PropCell>,
+  cells: Map<number, PropCell>,
   role: PropSurfaceRole,
   bark: SrgbRgb,
   rng: () => number,
@@ -87,29 +109,31 @@ const DIRS_6 = [
 const stepToward = (cur: number, target: number): number =>
   cur < target ? cur + 1 : cur > target ? cur - 1 : cur;
 
-export const pruneDisconnected = (cells: Map<string, PropCell>): void => {
-  const visited = new Set<string>();
-  const queue: [number, number, number][] = [];
+export const pruneDisconnected = (cells: Map<number, PropCell>): void => {
+  const visited = new Set<number>();
+  const queue: number[] = [];
   for (const key of cells.keys()) {
-    const [x, y, z] = key.split(',').map(Number) as [number, number, number];
-    if (y !== 0) continue;
+    if (decodeVoxelY(key) !== 0) continue;
     visited.add(key);
-    queue.push([x, y, z]);
+    queue.push(key);
   }
   for (let head = 0; head < queue.length; head += 1) {
-    const [cx, cy, cz] = queue[head]!;
+    const key = queue[head]!;
+    const cx = decodeVoxelX(key);
+    const cy = decodeVoxelY(key);
+    const cz = decodeVoxelZ(key);
     for (const [dx, dy, dz] of DIRS_6) {
       const nk = voxelKey(cx + dx, cy + dy, cz + dz);
       if (!cells.has(nk) || visited.has(nk)) continue;
       visited.add(nk);
-      queue.push([cx + dx, cy + dy, cz + dz]);
+      queue.push(nk);
     }
   }
   for (const key of cells.keys()) if (!visited.has(key)) cells.delete(key);
 };
 
 export const addLimb = (
-  cells: Map<string, PropCell>,
+  cells: Map<number, PropCell>,
   from: readonly [number, number, number],
   to: readonly [number, number, number],
   role: PropSurfaceRole,
@@ -148,7 +172,7 @@ const oakBranchAnchors = (rng: () => number): readonly (readonly [number, number
 
 /** Grounded oak voxel trunk & primary limbs (no opaque cube canopy). */
 export const buildOakTree = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
   for (let y = 1; y <= 10; y += 1) {
     const leanX = y >= 6 ? 1 : 0;
@@ -166,7 +190,7 @@ export const buildOakTree = (rng: () => number): VoxelGrid => {
 
 /** Grounded pale birch voxel trunk & slender limbs (no opaque cube canopy). */
 export const buildBirchTree = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark_pale', BIRCH_BARK, rng, 3);
   let [cx, cz] = [0, 0];
   for (let y = 1; y <= 18; y += 1) {
@@ -197,7 +221,7 @@ export const buildBirchTree = (rng: () => number): VoxelGrid => {
 };
 
 export const buildDeadTree = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', DEAD_BARK, rng, 5);
   let cx = 0;
   for (let y = 1; y <= 10; y += 1) {

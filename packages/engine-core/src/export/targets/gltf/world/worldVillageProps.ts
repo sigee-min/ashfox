@@ -1,5 +1,6 @@
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
+import { voxelKey } from './worldPropTrees';
 
 interface VillagePropCell {
   readonly role: PropSurfaceRole;
@@ -8,10 +9,8 @@ interface VillagePropCell {
 
 interface VillageVoxelGrid {
   readonly size: number;
-  readonly cells: Map<string, VillagePropCell>;
+  readonly cells: Map<number, VillagePropCell>;
 }
-
-const k = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 const put = (
   g: VillageVoxelGrid,
@@ -21,7 +20,7 @@ const put = (
   role: PropSurfaceRole,
   tint: SrgbRgb,
 ): void => {
-  g.cells.set(k(x, y, z), { role, tint });
+  g.cells.set(voxelKey(x, y, z), { role, tint });
 };
 
 const fillBox = (

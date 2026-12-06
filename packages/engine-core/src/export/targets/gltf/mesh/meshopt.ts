@@ -280,7 +280,7 @@ const meshoptInit: {
 export const waitForMeshoptEncoder = (): Promise<void> => meshoptInit.promise;
 
 /** Returns whether Meshopt WASM encoder is initialized for synchronous compression. */
-const isMeshoptEncoderReady = (): boolean => {
+export const isMeshoptEncoderReady = (): boolean => {
   if (meshoptInit.encoderReady) return true;
   if (!MeshoptEncoder.supported) return false;
   try {

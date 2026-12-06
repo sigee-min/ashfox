@@ -1,7 +1,7 @@
 const VOXEL_XZ_BIAS = 131_072; // 2^17 -> [-131072, 131071] (18 bits)
-const VOXEL_XZ_SPAN = 262_144; // 2^18
 const VOXEL_Y_BIAS = 65_536; // 2^16 -> [-65536, 65535] (17 bits)
 const VOXEL_Y_SPAN = 131_072; // 2^17
+const VOXEL_XZ_SPAN = 262_144; // 2^18
 
 const CELL_XZ_BIAS = 33_554_432; // 2^25 -> [-33554432, 33554431] (26 bits)
 const CELL_XZ_SPAN = 67_108_864; // 2^26

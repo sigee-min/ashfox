@@ -17,9 +17,9 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
+import { packCellKey } from '../tiles/voxelKey';
 import {
   DIRS_4,
-  cellKey,
   diningChairPoses,
   isCellBlockedAt,
   propFitsBounds,
@@ -39,7 +39,7 @@ const isCellOpenForAccess = (
   if (isWallOrPartitionCell(env, x, z, y)) return false;
   if (findPropAtCell(x, z, y, selfId, props)) return false;
   if (y <= env.floorY + 0.8) {
-    const k = cellKey(x, z);
+    const k = packCellKey(x, z);
     const span = { y0: y, y1: y + 1.5 };
     if (isCellBlockedAt(env.structBlocked, k, span) || isCellBlockedAt(env.stairCells, k, span)) {
       return false;
@@ -65,7 +65,7 @@ const canOccupyWithFacing = (
   return propFootprintCoords(candidate, spec.at[0], spec.at[2], bounds).every(([cx, cz]) => {
     if (isWallOrPartitionCell(env, cx, cz, spec.at[1], spec.zone_id)) return false;
     if (findPropAtCell(cx, cz, spec.at[1], spec.id, props)) return false;
-    const k = cellKey(cx, cz);
+    const k = packCellKey(cx, cz);
     return (
       !isCellBlockedAt(env.structBlocked, k, span) &&
       !isCellBlockedAt(env.doorClear, k, span) &&

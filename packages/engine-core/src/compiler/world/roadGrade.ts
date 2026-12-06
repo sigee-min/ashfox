@@ -1,5 +1,4 @@
-import { smoothstep } from '../../math/scalar';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';

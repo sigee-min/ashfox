@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { downmixWavToMono, encodeWav } from '../../src';
+import { decodeCanonicalPcm16Wav, downmixWavToMono, encodeWav, inspectWav } from '../../src';
 import { measureLufs } from '../../src/loudness';
 import { random } from '../../src/random';
 
@@ -45,5 +45,10 @@ assert.equal(downmixWavToMono(monoWav), monoWav, 'mono input passes through');
 const square = new Float64Array(RATE * 2);
 for (let i = 0; i < RATE; i += 1) square[i * 2] = square[i * 2 + 1] = i % 96 < 48 ? 0.89 : -0.89;
 assert.throws(() => downmixWavToMono(encodeWav(square, RATE, 2)), /misses target/);
+
+const truncatedWav = monoWav.subarray(0, monoWav.length - 8);
+const truncatedInfo = inspectWav(truncatedWav);
+assert.ok(truncatedInfo.declaredDataSize > truncatedInfo.dataSize);
+assert.throws(() => decodeCanonicalPcm16Wav(truncatedWav), /Expected 48 kHz/);
 
 process.stdout.write('downmix: loudness-matched mono under the source peak passed\n');

@@ -1,10 +1,7 @@
-import { resolvePackedAtlasFilter } from '@ashfox/engine-core';
+import { canonicalJsonString, resolvePackedAtlasFilter } from '@ashfox/engine-core';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
-import type { Artifact } from '../../bundle/contract';
-import { stable } from '../../shared/digest';
 import {
   compactBufferViews,
-  encodeGlb,
   hasExclusiveAccessorSpan,
   readVec2Accessor,
   relativePackUri,
@@ -32,6 +29,9 @@ export interface PropRewriteTarget {
   readonly path: string;
   readonly gltf: GlbJson;
   binChunk: Uint8Array;
+  extraChunks?: Uint8Array[];
+  extraBytes?: number;
+  dirty?: boolean;
 }
 
 export interface MaterialRewritePlan {
@@ -73,6 +73,33 @@ const remapUvBuffer = (
   return out;
 };
 
+const appendChunkToProp = (prop: PropRewriteTarget, bytes: Uint8Array): number => {
+  const baseTotal = prop.binChunk.byteLength + (prop.extraBytes ?? 0);
+  const offset = align4(baseTotal);
+  const pad = offset - baseTotal;
+  const extra = (prop.extraChunks ??= []);
+  if (pad > 0) extra.push(new Uint8Array(pad));
+  extra.push(bytes);
+  prop.extraBytes = (prop.extraBytes ?? 0) + pad + bytes.byteLength;
+  return offset;
+};
+
+const flushPropBinChunk = (prop: PropRewriteTarget): Uint8Array => {
+  const extra = prop.extraChunks;
+  if (!extra || extra.length === 0) return prop.binChunk;
+  const merged = new Uint8Array(prop.binChunk.byteLength + (prop.extraBytes ?? 0));
+  merged.set(prop.binChunk, 0);
+  let cursor = prop.binChunk.byteLength;
+  for (const chunk of extra) {
+    merged.set(chunk, cursor);
+    cursor += chunk.byteLength;
+  }
+  prop.binChunk = merged;
+  prop.extraChunks = undefined;
+  prop.extraBytes = 0;
+  return merged;
+};
+
 const appendStandaloneUvAccessor = (prop: PropRewriteTarget, uvs: Float32Array): number => {
   const bytes = new Uint8Array(uvs.byteLength);
   const view = new DataView(bytes.buffer);
@@ -90,7 +117,7 @@ const appendStandaloneUvAccessor = (prop: PropRewriteTarget, uvs: Float32Array):
     view.setFloat32(i * 4, u, true);
     view.setFloat32(i * 4 + 4, v, true);
   }
-  const offset = align4(prop.binChunk.byteLength);
+  const offset = appendChunkToProp(prop, bytes);
   const bv: GlbBufferView = {
     buffer: 0,
     byteOffset: offset,
@@ -100,10 +127,6 @@ const appendStandaloneUvAccessor = (prop: PropRewriteTarget, uvs: Float32Array):
   const views = (prop.gltf.bufferViews ??= []);
   const bvIdx = views.length;
   views.push(bv);
-  const merged = new Uint8Array(offset + bytes.byteLength);
-  merged.set(prop.binChunk, 0);
-  merged.set(bytes, offset);
-  prop.binChunk = merged;
   const accessors = (prop.gltf.accessors ??= []);
   const accIdx = accessors.length;
   accessors.push({
@@ -138,19 +161,6 @@ const collectAccessorSignatures = (
   return accSignatures;
 };
 
-const resolveStandaloneUvAccessor = (
-  prop: PropRewriteTarget,
-  clonedByKey: Map<string, number>,
-  key: string,
-  remapped: Float32Array,
-): number => {
-  const cached = clonedByKey.get(key);
-  if (cached !== undefined) return cached;
-  const created = appendStandaloneUvAccessor(prop, remapped);
-  clonedByKey.set(key, created);
-  return created;
-};
-
 const remapPrimUv = (
   prop: PropRewriteTarget,
   prim: NonNullable<GlbJson['meshes']>[number]['primitives'][number],
@@ -167,8 +177,14 @@ const remapPrimUv = (
     (accSignatures.get(accIdx)?.size ?? 0) === 1 && hasExclusiveAccessorSpan(prop.gltf, accIdx);
   if (!canMutate) {
     const key = `${accIdx}:${plan.atlas.basePath}:${plan.slotKey}:${JSON.stringify(plan.transform ?? null)}`;
-    prim.attributes.TEXCOORD_0 = resolveStandaloneUvAccessor(prop, clonedByKey, key, remapped);
+    let nextAcc = clonedByKey.get(key);
+    if (nextAcc === undefined) {
+      nextAcc = appendStandaloneUvAccessor(prop, remapped);
+      clonedByKey.set(key, nextAcc);
+    }
+    prim.attributes.TEXCOORD_0 = nextAcc;
   } else if (!updatedInPlace.has(accIdx)) {
+    flushPropBinChunk(prop);
     prop.binChunk = writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
     updatedInPlace.add(accIdx);
   }
@@ -240,10 +256,6 @@ const compactIndexTable = <T>(
   return { kept, remap };
 };
 
-const remapMatTexRef = (info: GlbTextureInfo | undefined, remap: ReadonlyMap<number, number>) => {
-  if (info) info.index = remap.get(info.index)!;
-};
-
 const isTexInfoObject = (val: unknown): val is GlbTextureInfo =>
   typeof val === 'object' && val !== null && 'index' in val && typeof val.index === 'number';
 
@@ -260,15 +272,14 @@ const walkExtTextureInfos = (node: unknown, visit: (info: GlbTextureInfo) => voi
 
 const forEachMaterialTexInfo = (mat: GlbMaterial, visit: (info: GlbTextureInfo) => void): void => {
   const pbr = mat.pbrMetallicRoughness;
-  [
+  const slots = [
     pbr?.baseColorTexture,
     pbr?.metallicRoughnessTexture,
     mat.normalTexture,
     mat.occlusionTexture,
     mat.emissiveTexture,
-  ].forEach((info) => {
-    if (info) visit(info);
-  });
+  ];
+  for (const info of slots) if (info) visit(info);
   walkExtTextureInfos(mat.extensions, visit);
 };
 
@@ -295,7 +306,9 @@ const visitTextureSources = (
 const pruneUnusedTexturesAndImages = (gltf: GlbJson): void => {
   const texTable = compactIndexTable(gltf.textures, collectUsedTexIndices(gltf));
   for (const mat of gltf.materials ?? []) {
-    forEachMaterialTexInfo(mat, (info) => remapMatTexRef(info, texTable.remap));
+    forEachMaterialTexInfo(mat, (info) => {
+      info.index = texTable.remap.get(info.index)!;
+    });
   }
   const usedImg = new Set<number>();
   const usedSamp = new Set<number>();
@@ -344,7 +357,7 @@ const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
   (gltf.materials ?? []).forEach((mat, idx) => {
     if (!usedMatIndices.has(idx)) return;
     const { name: _ignored, ...functional } = mat;
-    const key = JSON.stringify(stable(functional));
+    const key = canonicalJsonString(functional);
     const existing = matKeyToIdx.get(key);
     const nextIdx = existing ?? deduped.length;
     if (existing === undefined) {
@@ -363,6 +376,11 @@ const deduplicateAndPruneMaterials = (gltf: GlbJson): number => {
   return deduped.length;
 };
 
+const pruneExt = (list: readonly string[] | undefined): string[] | undefined => {
+  const next = list?.filter((e) => e !== 'KHR_texture_transform');
+  return next?.length ? next : undefined;
+};
+
 const stripUnusedTextureTransformExt = (gltf: GlbJson): void => {
   let stillUses = false;
   for (const m of gltf.materials ?? []) {
@@ -371,37 +389,20 @@ const stripUnusedTextureTransformExt = (gltf: GlbJson): void => {
     });
   }
   if (stillUses) return;
-  if (gltf.extensionsUsed) {
-    gltf.extensionsUsed = gltf.extensionsUsed.filter((e) => e !== 'KHR_texture_transform');
-    if (gltf.extensionsUsed.length === 0) delete gltf.extensionsUsed;
-  }
-  if (gltf.extensionsRequired) {
-    gltf.extensionsRequired = gltf.extensionsRequired.filter((e) => e !== 'KHR_texture_transform');
-    if (gltf.extensionsRequired.length === 0) delete gltf.extensionsRequired;
-  }
+  gltf.extensionsUsed = pruneExt(gltf.extensionsUsed);
+  gltf.extensionsRequired = pruneExt(gltf.extensionsRequired);
+  if (!gltf.extensionsUsed) delete gltf.extensionsUsed;
+  if (!gltf.extensionsRequired) delete gltf.extensionsRequired;
 };
 
-const buildNormalInfo = (
-  prev: GlbTextureInfo | undefined,
-  normalTexIdx: number | undefined,
+const texSlotInfo = (
+  index: number | undefined,
+  extra?: number,
+  extraKey?: 'scale' | 'strength',
 ): GlbTextureInfo | undefined =>
-  normalTexIdx === undefined
+  index === undefined
     ? undefined
-    : {
-        index: normalTexIdx,
-        ...(prev?.scale !== undefined ? { scale: prev.scale } : {}),
-      };
-
-const buildOcclusionInfo = (
-  prev: GlbTextureInfo | undefined,
-  mrTexIdx: number | undefined,
-): GlbTextureInfo | undefined =>
-  !prev || mrTexIdx === undefined
-    ? undefined
-    : {
-        index: mrTexIdx,
-        ...(prev.strength !== undefined ? { strength: prev.strength } : {}),
-      };
+    : { index, ...(extra !== undefined && extraKey ? { [extraKey]: extra } : {}) };
 
 const buildRewrittenMaterial = (
   prop: PropRewriteTarget,
@@ -429,8 +430,10 @@ const buildRewrittenMaterial = (
           'world_props_normal_atlas',
         )
       : undefined;
-  const normalTexture = buildNormalInfo(prevMat.normalTexture, normalTexIdx);
-  const occlusionTexture = buildOcclusionInfo(prevMat.occlusionTexture, mrTexIdx);
+  const normalTexture = texSlotInfo(normalTexIdx, prevMat.normalTexture?.scale, 'scale');
+  const occlusionTexture = prevMat.occlusionTexture
+    ? texSlotInfo(mrTexIdx, prevMat.occlusionTexture.strength, 'strength')
+    : undefined;
   const preserveMrFactors = plan.hasMr || mrTexIdx === undefined;
   return {
     ...(prevMat.name ? { name: prevMat.name } : {}),
@@ -447,11 +450,11 @@ const buildRewrittenMaterial = (
   };
 };
 
-/** Rewrite one static prop GLB's UVs, materials, and external atlas image references. */
-export const rewritePropGlb = (
+/** Rewrite one parsed prop GLB's UVs, materials, and bufferViews in memory without encoding GLB. */
+export const rewritePropGlbInPlace = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
-): { readonly artifact: Artifact; readonly materialsAfter: number } => {
+): number => {
   remapPropUvs(prop, matPlan);
   for (const [matIndex, plan] of matPlan.entries()) {
     prop.gltf.materials![matIndex] = buildRewrittenMaterial(
@@ -462,9 +465,7 @@ export const rewritePropGlb = (
   }
   const materialsAfter = deduplicateAndPruneMaterials(prop.gltf);
   stripUnusedTextureTransformExt(prop.gltf);
-  const compacted = compactBufferViews(prop.gltf, prop.binChunk);
-  return {
-    artifact: { path: prop.path, bytes: encodeGlb(prop.gltf, compacted) },
-    materialsAfter,
-  };
+  prop.binChunk = compactBufferViews(prop.gltf, flushPropBinChunk(prop));
+  prop.dirty = true;
+  return materialsAfter;
 };

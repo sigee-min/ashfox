@@ -79,13 +79,10 @@ export type RuntimeAsset = RuntimeAssetBase &
           readonly id: string;
           readonly file: string;
           readonly durationSeconds: number;
-          readonly sample_rate: number;
           readonly sampleRate: number;
           readonly channels: number;
           readonly frames: number;
           readonly playback: SoundProduct['playback'];
-          readonly loopStartSample?: number;
-          readonly loopEndSample?: number;
           /** Loops and long tracks stream; short one-shots preload into memory. */
           readonly stream: boolean;
           /** Present only when a streamed variant was transcoded away from the pack codec. */

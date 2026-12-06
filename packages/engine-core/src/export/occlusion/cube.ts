@@ -227,30 +227,63 @@ const pointCovered = (
       second <= bounds.max[axes.second] + EPSILON,
   );
 
+const isSingleFullCover = (
+  candidate: CubeBounds,
+  axes: FaceAxes,
+  firstMin: number,
+  firstMax: number,
+  secondMin: number,
+  secondMax: number,
+): boolean =>
+  candidate.min[axes.first] <= firstMin + EPSILON &&
+  candidate.max[axes.first] >= firstMax - EPSILON &&
+  candidate.min[axes.second] <= secondMin + EPSILON &&
+  candidate.max[axes.second] >= secondMax - EPSILON;
+
+const collectFaceCovers = (
+  target: CubeBounds,
+  axes: FaceAxes,
+  siblings: readonly CubeBounds[],
+): { readonly covered: true } | { readonly covered: false; readonly covers: CubeBounds[] } => {
+  const plane = target[axes.positive ? 'max' : 'min'][axes.normal];
+  const [firstMin, firstMax] = [target.min[axes.first], target.max[axes.first]];
+  const [secondMin, secondMax] = [target.min[axes.second], target.max[axes.second]];
+  const covers: CubeBounds[] = [];
+  for (const candidate of siblings) {
+    if (candidate.cube.id === target.cube.id || !coversOutwardSide(candidate, plane, axes)) {
+      continue;
+    }
+    if (
+      !overlapsInterval(candidate.min[axes.first], candidate.max[axes.first], firstMin, firstMax) ||
+      !overlapsInterval(
+        candidate.min[axes.second],
+        candidate.max[axes.second],
+        secondMin,
+        secondMax,
+      )
+    ) {
+      continue;
+    }
+    if (isSingleFullCover(candidate, axes, firstMin, firstMax, secondMin, secondMax)) {
+      return { covered: true };
+    }
+    covers.push(candidate);
+  }
+  return { covered: false, covers };
+};
+
 const faceIsCovered = (
   target: CubeBounds,
   direction: CubeFaceDirection,
   siblings: readonly CubeBounds[],
 ): boolean => {
   const axes = FACE_AXES[direction];
-  const plane = target[axes.positive ? 'max' : 'min'][axes.normal];
-  const firstMin = target.min[axes.first];
-  const firstMax = target.max[axes.first];
-  const secondMin = target.min[axes.second];
-  const secondMax = target.max[axes.second];
-  const covers = siblings.filter(
-    (candidate) =>
-      candidate.cube.id !== target.cube.id &&
-      coversOutwardSide(candidate, plane, axes) &&
-      overlapsInterval(candidate.min[axes.first], candidate.max[axes.first], firstMin, firstMax) &&
-      overlapsInterval(
-        candidate.min[axes.second],
-        candidate.max[axes.second],
-        secondMin,
-        secondMax,
-      ),
-  );
+  const collected = collectFaceCovers(target, axes, siblings);
+  if (collected.covered) return true;
+  const { covers } = collected;
   if (covers.length === 0) return false;
+  const [firstMin, firstMax] = [target.min[axes.first], target.max[axes.first]];
+  const [secondMin, secondMax] = [target.min[axes.second], target.max[axes.second]];
   const firstCoordinates = uniqueSorted([
     firstMin,
     firstMax,
@@ -321,14 +354,41 @@ const collectOcclusionGroups = (
   return groups;
 };
 
+const touchOverlap = (a: CubeBounds, b: CubeBounds, axis: 0 | 1 | 2): boolean =>
+  a.min[axis] <= b.max[axis] + EPSILON && b.min[axis] <= a.max[axis] + EPSILON;
+
+const collectSpatialNeighbors = (sorted: readonly CubeBounds[]): readonly CubeBounds[][] => {
+  const neighbors: CubeBounds[][] = sorted.map(() => []);
+  let active: number[] = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    const cur = sorted[i]!;
+    const minX = cur.min[0] - EPSILON;
+    active = active.filter((idx) => sorted[idx]!.max[0] >= minX);
+    for (const j of active) {
+      const other = sorted[j]!;
+      if (touchOverlap(cur, other, 1) && touchOverlap(cur, other, 2)) {
+        neighbors[i]!.push(other);
+        neighbors[j]!.push(cur);
+      }
+    }
+    active.push(i);
+  }
+  return neighbors;
+};
+
 const addGroupOcclusions = (
   siblings: readonly CubeBounds[],
   result: Map<string, ReadonlySet<CubeFaceDirection>>,
 ): void => {
   if (siblings.length < 2) return;
-  for (const target of siblings) {
+  const sorted = [...siblings].sort((a, b) => a.min[0] - b.min[0]);
+  const neighbors = collectSpatialNeighbors(sorted);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const target = sorted[i]!;
+    const near = neighbors[i]!;
+    if (near.length === 0) continue;
     const occluded = new Set(
-      CUBE_FACE_DIRECTIONS.filter((direction) => faceIsCovered(target, direction, siblings)),
+      CUBE_FACE_DIRECTIONS.filter((direction) => faceIsCovered(target, direction, near)),
     );
     if (occluded.size > 0) result.set(target.cube.id, occluded);
   }

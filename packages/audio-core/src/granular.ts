@@ -1,6 +1,6 @@
+import { clamp } from '@ashfox/internal-contracts';
 import type { GranularSource, GranularTexture } from './contract';
 import { evaluate } from './curve';
-import { clamp } from './dsp';
 
 const TAU = Math.PI * 2;
 const MAX_GRAINS = 24;

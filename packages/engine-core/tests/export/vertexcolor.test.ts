@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
+import { voxelKey } from '../../src/export/targets/gltf/world/worldPropShapes';
 import {
   buildProceduralPropBundle,
   meshVoxelGrid,
@@ -56,7 +57,7 @@ const vertexRgb = (geom: PropGeometry, v: number) => {
 
 // 3. A lone voxel: every face carries the same linear albedo (no baked per-face tone, no AO).
 const grey = srgb(0.5, 0.5, 0.5);
-const lone = meshVoxelGrid({ size: 1, cells: new Map([['0,1,0', grey]]) });
+const lone = meshVoxelGrid({ size: 1, cells: new Map([[voxelKey(0, 1, 0), grey]]) });
 assert.equal(lone.positions.length / 3, 24, 'a floating voxel emits six quads');
 assert.equal(lone.colors.stride, 4);
 for (let v = 0; v < 24; v += 1) {
@@ -69,8 +70,8 @@ for (let v = 0; v < 24; v += 1) {
 const pair = meshVoxelGrid({
   size: 1,
   cells: new Map([
-    ['0,0,0', grey],
-    ['1,1,0', grey],
+    [voxelKey(0, 0, 0), grey],
+    [voxelKey(1, 1, 0), grey],
   ]),
 });
 const albedo = srgbChannelToLinear(0.5);

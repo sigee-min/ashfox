@@ -1,12 +1,12 @@
-import { smoothstep } from '../../math/scalar';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import {
   WORLD_CLIMATES,
   type WorldClimate,
   type WorldLandform,
   type WorldRegionSpec,
 } from '../../project/world/contract';
-import { createRng, fbm2d, hash2d, ridgedMultifractal2d, smax } from './noise';
+import { createMulberry32 } from '../../math/rng';
+import { fbm2d, hash2d, ridgedMultifractal2d, smax } from './noise';
 
 const ARCHIPELAGO_ISLANDS = 7;
 
@@ -46,7 +46,7 @@ interface RegionBias {
 export const clampSigned = (v: number): number => (v < -1 ? -1 : v > 1 ? 1 : v);
 
 const precomputeArchipelago = (radius: number, seed: number): Float64Array => {
-  const rng = createRng(seed + 109);
+  const rng = createMulberry32(seed + 109, true);
   const data = new Float64Array(ARCHIPELAGO_ISLANDS * 3);
   for (let i = 0; i < ARCHIPELAGO_ISLANDS; i += 1) {
     const angle = (i / ARCHIPELAGO_ISLANDS) * Math.PI * 2 + rng() * 0.7;

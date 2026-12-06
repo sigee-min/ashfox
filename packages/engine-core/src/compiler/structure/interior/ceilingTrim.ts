@@ -1,10 +1,10 @@
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { CeilingStyle, SubVoxelBoxIR } from './contract';
 import { U, bx, type B6, type TileTuple } from './shellTrim';
-import { cellKey } from './zoneRect';
+import { packCellKey } from '../tiles/voxelKey';
 
 const spanOverlapsStair = (
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   alongX: boolean,
   u: number,
   otherLo: number,
@@ -13,7 +13,7 @@ const spanOverlapsStair = (
   const fc0 = Math.floor(otherLo / U);
   const fc1 = Math.floor((otherHi - 0.01) / U);
   for (let fc = fc0; fc <= fc1; fc += 1) {
-    if (stairHeadroomCells.has(alongX ? cellKey(u, fc) : cellKey(fc, u))) return true;
+    if (stairHeadroomCells.has(alongX ? packCellKey(u, fc) : packCellKey(fc, u))) return true;
   }
   return false;
 };
@@ -31,7 +31,7 @@ const pushSegmentedSpan = (
   yHi: number,
   tile: string,
   tag: string,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   layer: SubVoxelBoxIR['layer'] = 'opaque',
   tint?: string,
 ): void => {
@@ -64,7 +64,7 @@ const emitBeamCorbels = (
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   out: SubVoxelBoxIR[],
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   from: IntVec3,
   to: IntVec3,
 ): void => {
@@ -88,11 +88,11 @@ const emitCofferedCoves = (
   to: IntVec3,
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   stripColor: string,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const cv = 'ceiling_coffered_cove';
-  if (!stairHeadroomCells.has(cellKey(from[0] + 1, from[2] + 1))) {
+  if (!stairHeadroomCells.has(packCellKey(from[0] + 1, from[2] + 1))) {
     out.push(
       bx(
         'cl_cove_n',
@@ -104,7 +104,7 @@ const emitCofferedCoves = (
       ),
     );
   }
-  if (!stairHeadroomCells.has(cellKey(from[0] + 1, to[2] - 1))) {
+  if (!stairHeadroomCells.has(packCellKey(from[0] + 1, to[2] - 1))) {
     out.push(
       bx(
         'cl_cove_s',
@@ -125,7 +125,7 @@ const emitCrossBeams = (
   ax: boolean,
   style: CeilingStyle,
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const [cu0, cu1] = ax ? [from[0] + 2, to[0] - 1] : [from[2] + 2, to[2] - 1];
@@ -157,7 +157,7 @@ const emitBeamedOrCoffered = (
   style: CeilingStyle,
   p: TileTuple,
   tall: boolean,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   stripColor?: string,
 ): readonly SubVoxelBoxIR[] => {
   const [ix0, ix1, iz0, iz1, cy] = rect;
@@ -203,14 +203,14 @@ const emitVaultCorbels = (
   ix1: number,
   cy: number,
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   for (const [id, x, bx0, bx1] of [
     [`cl_vcw_${z}`, x0, ix0, ix0 + 2],
     [`cl_vce_${z}`, x1, ix1 - 2, ix1],
   ] as const) {
-    if (!stairHeadroomCells.has(cellKey(x, z))) {
+    if (!stairHeadroomCells.has(packCellKey(x, z))) {
       out.push(bx(id, [bx0, cy - 8.2, zb + 0.3, bx1, cy - 5.2, zb + 2.7], p[4], 'ceiling_vault'));
     }
   }
@@ -222,7 +222,7 @@ const emitVaultRibs = (
   [ix0, ix1, , , cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   tall: boolean,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const [mx, d, rd] = [(ix0 + ix1) * 0.5, tall ? 6 : 3, tall ? 5.2 : 2.8];
   const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
@@ -275,7 +275,7 @@ const emitSlattedCeiling = (
   to: IntVec3,
   [ix0, ix1, , , cy]: readonly [number, number, number, number, number],
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
   const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
@@ -321,7 +321,7 @@ const emitCeilingRibs = (
   rect: readonly [number, number, number, number, number],
   style: CeilingStyle,
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
   stripColor?: string,
 ): readonly SubVoxelBoxIR[] => {
   const tall = rect[4] - (from[1] + 1) * U >= 48;
@@ -338,7 +338,7 @@ const emitOpenTrussPlates = (
   to: IntVec3,
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
   const out: SubVoxelBoxIR[] = [];
@@ -373,7 +373,7 @@ const emitCeilingSkin = (
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   style: CeilingStyle,
   p: TileTuple,
-  stairHeadroomCells: ReadonlySet<string>,
+  stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   if (stairHeadroomCells.size === 0) {
     return [bx('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`)];
@@ -405,7 +405,7 @@ export const emitCeiling = (
   style: CeilingStyle,
   p: TileTuple,
   stripColor?: string,
-  stairHeadroomCells: ReadonlySet<string> = new Set(),
+  stairHeadroomCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const rect = [(from[0] + 1) * U, to[0] * U, (from[2] + 1) * U, to[2] * U, to[1] * U] as const;
   if (style === 'open_truss') return emitOpenTrussPlates(from, to, rect, p, stairHeadroomCells);

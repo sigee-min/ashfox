@@ -1,11 +1,11 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   type AshfoxBlockSettings,
   type BlockTilePx,
 } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
-import { clamp, computePixelCavityAo, writeSobelNormal } from './noise';
+import { computePixelCavityAo, writeSobelNormal } from './noise';
 import type { StructureTexel } from './structureBase';
 import { STRUCTURE_TILE_SPECS } from './structureSpecs';
 

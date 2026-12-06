@@ -1,13 +1,12 @@
+import { clamp, smoothstep } from '@ashfox/internal-contracts';
 import type { TexelSample } from './contract';
 import {
-  clamp,
   fract,
   mixRgb,
   periodicFbm2,
   periodicVoronoi2,
   scaleRgb,
   shearedFieldUv,
-  smoothstep,
   warpedFbm2,
 } from './noise';
 import { STONE_PALETTES as S } from './palette';

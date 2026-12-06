@@ -26,6 +26,13 @@ export {
   type ExportAdapterInput,
 } from '../project/exportInput';
 export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
+export {
+  encodeGlbContainer,
+  parseGlbContainer,
+  readGlbRequiredExtensions,
+  type ParsedGlbContainer,
+} from '../export/targets/gltf/mesh/glb';
+export { inspectGlbSummary, type GlbSummary } from '../export/targets/gltf/mesh/glbInspect';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
 export {
   bakeModelCrowdBat,

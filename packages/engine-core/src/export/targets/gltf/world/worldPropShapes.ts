@@ -12,6 +12,9 @@ import {
   buildConiferCanopy,
   buildDeadTree,
   buildOakTree,
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
   pruneDisconnected,
   setCell,
   shade,
@@ -29,7 +32,7 @@ const isRockVoxel = (x: number, y: number, z: number, rng: () => number): boolea
 };
 
 const buildRock = (rng: () => number, stone: SrgbRgb): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   for (let y = 0; y <= 5; y += 1) {
     for (let x = -4; x <= 4; x += 1) {
       for (let z = -4; z <= 4; z += 1) {
@@ -46,7 +49,7 @@ const buildRock = (rng: () => number, stone: SrgbRgb): VoxelGrid => {
 };
 
 const buildFallenLog = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   for (let x = -3; x <= 3; x += 1) {
     for (let y = 0; y <= 1; y += 1) {
       for (let z = 0; z <= 1; z += 1) {
@@ -60,7 +63,7 @@ const buildFallenLog = (rng: () => number): VoxelGrid => {
 };
 
 const buildMarker = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   for (let y = 0; y < 6; y += 1) {
     setCell(cells, 0, y, 0, 'prop_wood_plank', shade(MARKER_WOOD, 0.92 + rng() * 0.14));
   }
@@ -74,7 +77,7 @@ const buildMarker = (rng: () => number): VoxelGrid => {
 
 /** Grounded 1m-scale voxel conifer trunk + root flare (wrapped cleanly inside botanical needle tiers). */
 const buildConifer = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
   for (let y = 1; y <= 19; y += 1) {
     setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.14));
@@ -86,7 +89,7 @@ const buildConifer = (rng: () => number): VoxelGrid => {
 };
 
 const buildPalm = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', PALM_BARK, rng, 3);
   let lean = 0;
   for (let y = 1; y <= 16; y += 1) {
@@ -102,7 +105,7 @@ const buildPalm = (rng: () => number): VoxelGrid => {
 };
 
 const buildShrub = (rng: () => number): VoxelGrid => {
-  const cells = new Map<string, PropCell>();
+  const cells = new Map<number, PropCell>();
   for (let y = 0; y <= 2; y += 1) {
     setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.12));
   }
@@ -209,7 +212,15 @@ const buildBoulderMossCards = (rng: () => number): BotanicalCard[] => {
   return cards;
 };
 
-export { voxelKey, type BotanicalCard, type PropCell, type VoxelGrid };
+export {
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
+  voxelKey,
+  type BotanicalCard,
+  type PropCell,
+  type VoxelGrid,
+};
 
 type PropSpecies = 'rock' | 'log' | 'conifer' | 'palm' | 'shrub' | 'broadleaf' | 'marker';
 type PropVariant =
@@ -229,17 +240,6 @@ export const hashString = (text: string): number => {
     h = Math.imul(h, 16777619);
   }
   return h >>> 0;
-};
-
-export const createRng = (seed: number): (() => number) => {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 };
 
 const propCls = (

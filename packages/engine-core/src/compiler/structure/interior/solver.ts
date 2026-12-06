@@ -22,11 +22,11 @@ import {
 } from './solverPath';
 import { findCandidatePlacement, markPlacedProp, resolveGroupDeltaForSpec } from './solverPlace';
 import { compileStoryVignette } from './vignettes';
+import { packCellKey } from '../tiles/voxelKey';
 import {
   addMezzanineDeckCells,
   addOccupied,
   boxCellRange16,
-  cellKey,
   collectDoorClearZones,
   collectWindowZones,
   resolveZoneRect,
@@ -57,7 +57,7 @@ const addStructuralBoxCells = (box: SubVoxelBoxIR, occupied: OccupiedMap): void 
     box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK,
   ];
   for (let z = bz0; z <= bz1; z += 1) {
-    for (let x = bx0; x <= bx1; x += 1) addOccupied(occupied, cellKey(x, z), y0, y1);
+    for (let x = bx0; x <= bx1; x += 1) addOccupied(occupied, packCellKey(x, z), y0, y1);
   }
 };
 

@@ -1,11 +1,11 @@
 import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
-import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
+import { parseGlb, encodeGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
 import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
 import { inspectPropMaterial, type EligibleMaterial } from './worldInspect';
 import {
-  rewritePropGlb,
+  rewritePropGlbInPlace,
   type BuiltWorldAtlas,
   type MaterialRewritePlan,
   type PropRewriteTarget,
@@ -175,6 +175,42 @@ const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtl
     maxAtlasSize,
   );
 
+const slotPaddedArea = (s: AtlasSlotData, padding: number): number =>
+  (s.base.width + padding * 2) * (s.base.height + padding * 2);
+
+const maxPrefixFit = (
+  candidates: readonly AtlasSlotData[],
+  padding: number,
+  maxAtlasSize: number,
+  maxArea: number,
+): {
+  readonly count: number;
+  readonly packed: NonNullable<ReturnType<typeof tryPackSlotList>>;
+} | null => {
+  const prefixArea = new Float64Array(candidates.length + 1);
+  let maxBudgetIdx = 0;
+  for (let i = 0; i < candidates.length; i += 1) {
+    prefixArea[i + 1] = prefixArea[i]! + slotPaddedArea(candidates[i]!, padding);
+    if (prefixArea[i + 1]! <= maxArea) maxBudgetIdx = i + 1;
+  }
+  let lo = 1;
+  let hi = maxBudgetIdx;
+  let bestCount = 0;
+  let bestPacked: ReturnType<typeof tryPackSlotList> = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const packed = tryPackSlotList(candidates.slice(0, mid), padding, maxAtlasSize);
+    if (packed) {
+      bestCount = mid;
+      bestPacked = packed;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return bestPacked ? { count: bestCount, packed: bestPacked } : null;
+};
+
 const packFittingSlots = (
   slotList: readonly AtlasSlotData[],
   padding: number,
@@ -187,15 +223,28 @@ const packFittingSlots = (
     )
     .sort((a, b) => compareText(a.slotKey, b.slotKey));
   if (candidates.length < 2) return null;
-  const full = tryPackSlotList(candidates, padding, maxAtlasSize);
-  if (full) return { used: candidates, packed: full };
-  const fitted: AtlasSlotData[] = [];
-  for (const item of candidates) {
-    if (tryPackSlotList([...fitted, item], padding, maxAtlasSize)) fitted.push(item);
+  const maxArea = maxAtlasSize * maxAtlasSize;
+  const totalArea = candidates.reduce((sum, s) => sum + slotPaddedArea(s, padding), 0);
+  if (totalArea <= maxArea) {
+    const full = tryPackSlotList(candidates, padding, maxAtlasSize);
+    if (full) return { used: candidates, packed: full };
   }
-  if (fitted.length < 2) return null;
-  const packed = tryPackSlotList(fitted, padding, maxAtlasSize);
-  return packed ? { used: fitted, packed } : null;
+  const prefix = maxPrefixFit(candidates, padding, maxAtlasSize, maxArea);
+  const fitted: AtlasSlotData[] = prefix ? candidates.slice(0, prefix.count) : [];
+  let usedArea = fitted.reduce((sum, s) => sum + slotPaddedArea(s, padding), 0);
+  let bestPacked = prefix?.packed ?? null;
+  for (let i = fitted.length; i < candidates.length; i += 1) {
+    const item = candidates[i]!;
+    const area = slotPaddedArea(item, padding);
+    if (usedArea + area > maxArea) continue;
+    const trial = tryPackSlotList([...fitted, item], padding, maxAtlasSize);
+    if (trial) {
+      fitted.push(item);
+      usedArea += area;
+      bestPacked = trial;
+    }
+  }
+  return fitted.length >= 2 && bestPacked ? { used: fitted, packed: bestPacked } : null;
 };
 
 const buildSingleFilterAtlas = (
@@ -291,17 +340,7 @@ const emptyResult = (files: readonly Artifact[]): WorldPropAtlasResult => ({
   },
 });
 
-const collectCandidateProps = (
-  files: readonly Artifact[],
-  propPaths?: ReadonlySet<string>,
-): { readonly props: PropRewriteTarget[]; readonly eligible: EligibleMaterial[] } => {
-  const props: PropRewriteTarget[] = [];
-  files.forEach((file, fileIndex) => {
-    if (!file.path.endsWith('.glb')) return;
-    const parsed = parseGlb(file.bytes);
-    if (!parsed || !isStaticPropGlb(file, parsed.gltf, propPaths)) return;
-    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
-  });
+const inspectEligibleFromProps = (props: readonly PropRewriteTarget[]): EligibleMaterial[] => {
   const eligible: EligibleMaterial[] = [];
   props.forEach((prop, propIndex) => {
     const primsByMat = groupPrimitivesByMaterial(prop.gltf);
@@ -316,23 +355,38 @@ const collectCandidateProps = (
       if (inspected) eligible.push(inspected);
     });
   });
-  return { props, eligible };
+  return eligible;
 };
 
-/**
- * Pack opaque, non-tiling static prop textures across multiple GLBs into shared atlases
- * (`shared/world_props_atlas.png` + aligned MR/Normal atlases when present) and remap UVs.
- */
-export const packSharedWorldPropAtlas = (
+const collectCandidateProps = (
   files: readonly Artifact[],
-  options: WorldPropAtlasOptions = {},
-): WorldPropAtlasResult => {
-  if (options.enabled === false) return emptyResult(files);
-  const { props, eligible } = collectCandidateProps(files, options.propPaths);
-  if (eligible.length < 2) return emptyResult(files);
-  const occupiedLower = new Set(files.map((f) => f.path.toLowerCase()));
-  const { atlases, textures } = buildGroupAtlases(eligible, options, occupiedLower);
-  if (atlases.size === 0) return emptyResult(files);
+  propPaths?: ReadonlySet<string>,
+): readonly PropRewriteTarget[] => {
+  const props: PropRewriteTarget[] = [];
+  files.forEach((file, fileIndex) => {
+    if (!file.path.endsWith('.glb')) return;
+    const parsed = parseGlb(file.bytes);
+    if (!parsed || !isStaticPropGlb(file, parsed.gltf, propPaths)) return;
+    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
+  });
+  return props;
+};
+
+const EMPTY_PROP_ATLAS_STATS: WorldPropAtlasStats = {
+  propsPacked: 0,
+  texturesMerged: 0,
+  materialsBefore: 0,
+  materialsAfter: 0,
+  atlasWidth: 0,
+  atlasHeight: 0,
+  hasMrAtlas: false,
+  hasNormalAtlas: false,
+};
+
+const buildMaterialPlans = (
+  eligible: readonly EligibleMaterial[],
+  atlases: ReadonlyMap<'nearest' | 'linear', BuiltWorldAtlas>,
+): Map<number, Map<number, MaterialRewritePlan>> => {
   const planByProp = new Map<number, Map<number, MaterialRewritePlan>>();
   for (const item of eligible) {
     const atlas = atlases.get(item.filter);
@@ -350,19 +404,36 @@ export const packSharedWorldPropAtlas = (
     });
     planByProp.set(item.propIndex, map);
   }
-  const rewritten = [...files];
+  return planByProp;
+};
+
+/**
+ * In-memory static-prop atlas pass operating directly on pre-parsed `PropRewriteTarget` records
+ * without re-encoding GLB containers.
+ */
+export const packSharedWorldPropAtlasInPlace = (
+  props: readonly PropRewriteTarget[],
+  allFilePaths: readonly string[],
+  options: WorldPropAtlasOptions = {},
+): { readonly sharedTextures: readonly Artifact[]; readonly stats: WorldPropAtlasStats } => {
+  if (options.enabled === false || props.length < 2) {
+    return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
+  }
+  const eligible = inspectEligibleFromProps(props);
+  if (eligible.length < 2) return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
+  const occupiedLower = new Set(allFilePaths.map((p) => p.toLowerCase()));
+  const { atlases, textures } = buildGroupAtlases(eligible, options, occupiedLower);
+  if (atlases.size === 0) return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
+  const planByProp = buildMaterialPlans(eligible, atlases);
   let materialsBefore = 0;
   let materialsAfter = 0;
   for (const [propIndex, matPlan] of planByProp.entries()) {
     const prop = props[propIndex]!;
     materialsBefore += prop.gltf.materials?.length ?? 0;
-    const res = rewritePropGlb(prop, matPlan);
-    rewritten[prop.fileIndex] = res.artifact;
-    materialsAfter += res.materialsAfter;
+    materialsAfter += rewritePropGlbInPlace(prop, matPlan);
   }
   const primaryAtlas = atlases.get('nearest') ?? atlases.values().next().value!;
   return {
-    files: rewritten,
     sharedTextures: textures,
     stats: {
       propsPacked: planByProp.size,
@@ -375,4 +446,29 @@ export const packSharedWorldPropAtlas = (
       hasNormalAtlas: [...atlases.values()].some((a) => a.normalPath !== undefined),
     },
   };
+};
+
+/**
+ * Pack opaque, non-tiling static prop textures across multiple GLBs into shared atlases
+ * (`shared/world_props_atlas.png` + aligned MR/Normal atlases when present) and remap UVs.
+ */
+export const packSharedWorldPropAtlas = (
+  files: readonly Artifact[],
+  options: WorldPropAtlasOptions = {},
+): WorldPropAtlasResult => {
+  if (options.enabled === false) return emptyResult(files);
+  const props = collectCandidateProps(files, options.propPaths);
+  const { sharedTextures, stats } = packSharedWorldPropAtlasInPlace(
+    props,
+    files.map((f) => f.path),
+    options,
+  );
+  if (stats.propsPacked === 0) return emptyResult(files);
+  const rewritten = [...files];
+  for (const prop of props) {
+    if (prop.dirty) {
+      rewritten[prop.fileIndex] = { path: prop.path, bytes: encodeGlb(prop.gltf, prop.binChunk) };
+    }
+  }
+  return { files: rewritten, sharedTextures, stats };
 };
