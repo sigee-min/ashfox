@@ -162,3 +162,38 @@ export const encodeTerrainAtlasPngs = (
     createCanonicalTextureRaster(spec.width, spec.height, raw.normRgba),
   ),
 });
+
+const TWO_PI = Math.PI * 2;
+
+/** Adds periodic vertical mineral weathering streaks continuous across multi-tile rock families. */
+export const applyCliffWeatheringStreaks = (
+  surface: TileSurface & { readonly metallic: number },
+  familyIndex = 0,
+  familyCount = 1,
+): TileSurface & { readonly metallic: number } => {
+  const n = surface.size;
+  const rgba = Uint8Array.from(surface.rgba);
+  const ao = Float32Array.from(surface.ao);
+  const roughness = Float32Array.from(surface.roughness);
+  const totalWidth = Math.max(1, familyCount) * n;
+  for (let y = 0; y < n; y += 1) {
+    const vFade = 0.8 + 0.2 * Math.cos((y / n) * TWO_PI);
+    for (let x = 0; x < n; x += 1) {
+      const u = ((x + familyIndex * n) / totalWidth) * TWO_PI;
+      const colWave =
+        0.5 * Math.sin(u * 3 + 0.4) + 0.35 * Math.cos(u * 7 - 1.1) + 0.15 * Math.sin(u * 13);
+      const streak = clamp01(0.5 + 0.5 * colWave) * vFade;
+      const shade = 0.94 + 0.1 * (1 - streak);
+      const idx = y * n + x;
+      rgba[idx * 4] = Math.max(0, Math.min(255, Math.round(rgba[idx * 4]! * shade)));
+      rgba[idx * 4 + 1] = Math.max(0, Math.min(255, Math.round(rgba[idx * 4 + 1]! * shade)));
+      rgba[idx * 4 + 2] = Math.max(
+        0,
+        Math.min(255, Math.round(rgba[idx * 4 + 2]! * (shade * 0.99))),
+      );
+      ao[idx] = clamp01(ao[idx]! * (0.88 + 0.12 * (1 - streak)));
+      roughness[idx] = clamp01(roughness[idx]! + (streak - 0.5) * 0.08);
+    }
+  }
+  return { ...surface, rgba, ao, roughness };
+};

@@ -32,31 +32,6 @@ export const samplePropBark = (u: number, v: number): TexelSample => {
   );
 };
 
-/** Concentric annual growth rings + medullary rays + fissured bark collar for cut stump tops. */
-export const samplePropBarkTop = (u: number, v: number): TexelSample => {
-  const dx = u - 0.5;
-  const dy = v - 0.5;
-  const angle = Math.atan2(dy, dx);
-  const warp = (periodicFbm2(u, v, 6, 6, 3, 2207) - 0.5) * 0.045;
-  const r = Math.hypot(dx, dy) + warp;
-  const ringFreq = Math.sin(r * 26 * Math.PI * 2) * 0.5 + 0.5;
-  const ray = Math.sin(angle * 18 + warp * 25) * 0.5 + 0.5;
-  const barkCollar = smoothstep(0.41, 0.45, r);
-  const sapwood = smoothstep(0.24, 0.38, r);
-  const grain = periodicFbm2(u, v, 20, 20, 2, 2243);
-  const woodLum =
-    lerp(0.76, 0.96, ringFreq * 0.65 + ray * 0.18 + grain * 0.17) * lerp(0.9, 1.0, sapwood);
-  const barkLum = lerp(0.52, 0.74, grain);
-  const lum = lerp(woodLum, barkLum, barkCollar);
-  const height = clamp(
-    lerp(0.55 + ringFreq * 0.32 + grain * 0.1, 0.25 + grain * 0.45, barkCollar),
-    0.1,
-    0.98,
-  );
-  const rough = clamp(lerp(0.72 + (1 - ringFreq) * 0.14, 0.92, barkCollar), 0.68, 0.96);
-  return neutral(lum, height, rough, 'prop_bark_top');
-};
-
 export const samplePropBarkPale = (u: number, v: number): TexelSample => {
   const band = Math.sin(v * 6 * Math.PI * 2) * 0.04;
   const lent = periodicVoronoi2(u, v, 4, 14, 0.75, 2311);

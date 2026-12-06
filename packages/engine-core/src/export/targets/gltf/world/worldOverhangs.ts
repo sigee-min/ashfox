@@ -6,10 +6,8 @@ import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldCo
 import { isBuriedUnderBuildingPlinth } from './worldSkyLight';
 import { aoQuadUv1 } from './worldTerrainAo';
 
-const CLIFF_TILE_IDX = atlasTileIndex('alpine_cliff');
 const STONE_TILE_IDX = atlasTileIndex('alpine_rock');
 const MOSS_TILE_IDX = atlasTileIndex('moss');
-const DIRT_TILE_IDX = atlasTileIndex('dirt');
 
 const UNDERSIDE_AO = 0.28;
 const LEDGE_SIDE_AO = 0.72;
@@ -29,8 +27,7 @@ const pushBox = (
   x1: number,
   y1: number,
   z1: number,
-  topTile: number,
-  sideTile: number,
+  tile: number,
 ): void => {
   const [dx, dz] = [x1 - x0, z1 - z0];
   const dy = y1 - y0;
@@ -39,42 +36,42 @@ const pushBox = (
     [x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0],
     [0, 1, 0],
     [0, 0, 0, dz, dx, dz, dx, 0],
-    aoQuadUv1(LEDGE_TOP_AO, LEDGE_TOP_AO, LEDGE_TOP_AO, LEDGE_TOP_AO, topTile),
+    aoQuadUv1(LEDGE_TOP_AO, LEDGE_TOP_AO, LEDGE_TOP_AO, LEDGE_TOP_AO, tile),
   );
   pushTerrainQuad(
     buf,
     [x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1],
     [0, -1, 0],
     [0, 0, dx, 0, dx, dz, 0, dz],
-    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, UNDERSIDE_AO, UNDERSIDE_AO, sideTile),
+    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, UNDERSIDE_AO, UNDERSIDE_AO, tile),
   );
   pushTerrainQuad(
     buf,
     [x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0],
     [-1, 0, 0],
     [0, 0, dz, 0, dz, dy, 0, dy],
-    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, sideTile),
+    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, tile),
   );
   pushTerrainQuad(
     buf,
     [x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1],
     [1, 0, 0],
     [0, 0, dz, 0, dz, dy, 0, dy],
-    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, sideTile),
+    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, tile),
   );
   pushTerrainQuad(
     buf,
     [x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0],
     [0, 0, -1],
     [0, 0, dx, 0, dx, dy, 0, dy],
-    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, sideTile),
+    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, tile),
   );
   pushTerrainQuad(
     buf,
     [x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1],
     [0, 0, 1],
     [0, 0, dx, 0, dx, dy, 0, dy],
-    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, sideTile),
+    aoQuadUv1(UNDERSIDE_AO, UNDERSIDE_AO, LEDGE_SIDE_AO, LEDGE_SIDE_AO, tile),
   );
 };
 
@@ -196,8 +193,8 @@ const tryEmitDirectionLedge = (
   const y0 = h - thick;
   if (x1 - x0 < 0.5 || z1 - z0 < 0.5) return false;
   if (!isOverhangSpanClear(scratch, n, originX, originZ, stepM, x0, x1, z0, z1, y0)) return false;
-  const topTile = isBank ? MOSS_TILE_IDX : scratch.slots[lz * n + lx]!;
-  pushBox(buf, x0, y0, z0, x1, h, z1, topTile, isBank ? DIRT_TILE_IDX : CLIFF_TILE_IDX);
+  const blockTile = isBank ? MOSS_TILE_IDX : scratch.slots[lz * n + lx]!;
+  pushBox(buf, x0, y0, z0, x1, h, z1, blockTile);
   colliders.push({ min: [x0, y0, z0], max: [x1, h, z1], kind: 'overhang' });
   return true;
 };
@@ -292,7 +289,7 @@ const tryEmitTalusBoulder = (
   if (bw < 0.75 || bd < 0.75) return;
   const [xc, zc] = [bw > stepM ? 1 : 0, bd > stepM ? 1 : 0];
   if (hasAdjacentWaterAtOrAbove(scratch, n, lx, lx + xc, lz, lz + zc, h - 0.5)) return;
-  pushBox(buf, bx, h, bz, bx + bw, h + bh, bz + bd, STONE_TILE_IDX, CLIFF_TILE_IDX);
+  pushBox(buf, bx, h, bz, bx + bw, h + bh, bz + bd, STONE_TILE_IDX);
   colliders.push({ min: [bx, h, bz], max: [bx + bw, h + bh, bz + bd], kind: 'boulder' });
 };
 

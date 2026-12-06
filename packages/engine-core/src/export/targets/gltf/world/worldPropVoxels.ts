@@ -187,9 +187,7 @@ const buildFaceCellEntry = (
   rawCell: PropCell | SrgbRgb,
   face: FaceSpec,
 ): FaceCellEntry => {
-  const baseRole: PropSurfaceRole = isPropCell(rawCell) ? rawCell.role : 'prop_stone_cut';
-  const role: PropSurfaceRole =
-    face.d[1] === 1 && baseRole === 'prop_bark' ? 'prop_bark_top' : baseRole;
+  const role: PropSurfaceRole = isPropCell(rawCell) ? rawCell.role : 'prop_stone_cut';
   const srgbTint = isPropCell(rawCell) ? rawCell.tint : rawCell;
   const ao0 = cornerAo(grid, cell[0], cell[1], cell[2], face.d, face.c[0]!);
   const ao1 = cornerAo(grid, cell[0], cell[1], cell[2], face.d, face.c[1]!);
@@ -274,7 +272,6 @@ const emitGreedyQuad = (
   const sv0 = modPos(start.cv, steps) * frac;
   const isLeaf = LEAF_ROLES.has(start.role);
   const isDirectional = face.d[1] === 0 && DIRECTIONAL_ROLES.has(start.role);
-  const pad = 0.5 - frac * 0.5;
   for (let i = 0; i < 4; i += 1) {
     const c = face.c[i]!;
     const coords: [number, number, number] = [0, 0, 0];
@@ -288,18 +285,11 @@ const emitGreedyQuad = (
     ];
     draft.positions.push(px, py, pz);
     draft.normals.push(face.d[0], face.d[1], face.d[2]);
-    if (start.role === 'prop_bark_top') {
-      draft.uvs.push(
-        u0 + du * (pad + frac * c[face.uAxis]!),
-        v0 + dv * (pad + frac * c[face.vAxis]!),
-      );
-    } else {
-      const ra = su0 + frac * (c[face.uAxis]! * w);
-      const rb = isDirectional
-        ? 1 - sv0 - frac * (c[face.vAxis]! * h)
-        : sv0 + frac * (c[face.vAxis]! * h);
-      draft.uvs.push(u0 + du * ra, v0 + dv * rb);
-    }
+    const ra = su0 + frac * (c[face.uAxis]! * w);
+    const rb = isDirectional
+      ? 1 - sv0 - frac * (c[face.vAxis]! * h)
+      : sv0 + frac * (c[face.vAxis]! * h);
+    draft.uvs.push(u0 + du * ra, v0 + dv * rb);
     if (draft.uv1 && sway) draft.uv1.push(sway.packedUv1X, crownSwayWeight(px, py, pz, sway));
     const rawAo = VOXEL_AO_CURVE[start.ao[i]!]!;
     draft.colors.corner(start.albedo, isLeaf ? 0.65 + 0.35 * rawAo : rawAo);
@@ -315,9 +305,8 @@ const measureSliceSpan = (
   start: FaceCellEntry,
   steps: number,
 ): readonly [number, number] => {
-  const isSingle = start.role === 'prop_bark_top';
-  const maxW = isSingle ? 1 : steps - modPos(start.cu, steps);
-  const maxH = isSingle ? 1 : steps - modPos(start.cv, steps);
+  const maxW = steps - modPos(start.cu, steps);
+  const maxH = steps - modPos(start.cv, steps);
   let w = 1;
   while (w < maxW && canExtendU(start, sliceMap.get(packSliceCellKey(start.cu + w, start.cv)))) {
     w += 1;

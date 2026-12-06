@@ -34,13 +34,9 @@ export const TERRAIN_TILE_FAMILIES = {
   cave_stone: ['cave_stone', 'cave_stone_b', 'cave_stone_c', 'cave_stone_d'],
 } as const;
 
-/** Tiles whose top band is a cap: they wrap horizontally and never vertically. */
-const LIP_TILES: ReadonlySet<string> = new Set(['grass_lip', 'moss_lip', 'snow_lip']);
-
 export type TerrainTileModule =
   | 'earth'
   | 'ground'
-  | 'turf'
   | 'snow'
   | 'foliage'
   | 'stone'
@@ -56,10 +52,7 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   dirt_path: 'ground',
   beach_sand: 'ground',
   terracotta: 'ground',
-  grass_lip: 'turf',
-  moss_lip: 'turf',
   snow_top: 'snow',
-  snow_lip: 'snow',
   moss: 'foliage',
   tundra_lichen: 'foliage',
   alpine_rock: 'stone',
@@ -107,7 +100,7 @@ const TILE_FAMILY_MAP: ReadonlyMap<string, readonly string[]> = new Map(
 
 /**
  * Resolves a possibly out-of-tile source pixel to the tile and pixel that continue the surface:
- * family windows step into their neighbours, lips clamp vertically, other tiles wrap.
+ * family windows step into their neighbours, other tiles wrap.
  */
 export const resolveTileTexel = (
   tile: string,
@@ -122,7 +115,6 @@ export const resolveTileTexel = (
     const w = Math.floor(fx / n);
     return [members[w]!, fx - w * n, y - k * n];
   }
-  if (LIP_TILES.has(tile)) return [tile, mod(x, n), Math.max(0, Math.min(n - 1, y))];
   return [tile, mod(x, n), mod(y, n)];
 };
 

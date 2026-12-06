@@ -67,23 +67,33 @@ assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('asphalt_road'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('concrete_slab'), true);
-assert.equal(TERRAIN_ATLAS_TILES.includes('moss_lip'), true);
+assert.equal(
+  TERRAIN_ATLAS_TILES.some((t) => t.endsWith('_lip')),
+  false,
+  'no *_lip tiles remain in TERRAIN_ATLAS_TILES',
+);
+assert.equal(
+  (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
+  false,
+  'prop_bark_top purged from PROP_SURFACE_ROLES',
+);
 
 const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
-const [gu0, gv0, gu1, gv1] = atlasTileUvRect('grass_lip');
-const sampleDecodedGrassLip = (
+const sampleDecodedTile = (
+  tile: (typeof TERRAIN_ATLAS_TILES)[number],
   uLocal: number,
   vLocal: number,
 ): readonly [number, number, number] => {
-  const px = Math.floor((gu0 + (gu1 - gu0) * uLocal) * decodedAtlas.width);
-  const py = Math.floor((gv0 + (gv1 - gv0) * vLocal) * decodedAtlas.height);
+  const [tu0, tv0, tu1, tv1] = atlasTileUvRect(tile);
+  const px = Math.floor((tu0 + (tu1 - tu0) * uLocal) * decodedAtlas.width);
+  const py = Math.floor((tv0 + (tv1 - tv0) * vLocal) * decodedAtlas.height);
   const off = (py * decodedAtlas.width + px) * 4;
   return [decodedAtlas.rgba[off]!, decodedAtlas.rgba[off + 1]!, decodedAtlas.rgba[off + 2]!];
 };
-const topGrass = sampleDecodedGrassLip(0.5, 0.05);
-const botSoil = sampleDecodedGrassLip(0.5, 0.72);
-assert.ok(topGrass[1] > topGrass[0], 'grass_lip top should be natural green');
-assert.ok(botSoil[0] > botSoil[2], 'grass_lip bottom should be warm textured earth');
+const topGrass = sampleDecodedTile('grass_top', 0.5, 0.5);
+const botSoil = sampleDecodedTile('dirt', 0.5, 0.5);
+assert.ok(topGrass[1] > topGrass[0], 'grass_top should be natural green');
+assert.ok(botSoil[0] > botSoil[2], 'dirt should be warm textured earth');
 
 const SPEC = TERRAIN_ATLAS_SPEC;
 for (const tile of TERRAIN_ATLAS_TILES) {

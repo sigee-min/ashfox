@@ -4,10 +4,8 @@ import {
   sampleBeachSand,
   sampleDirt,
   sampleDirtPath,
-  sampleGrassLip,
   sampleGrassTop,
   sampleMoss,
-  sampleSnowLip,
   sampleSnowTop,
   sampleTerracotta,
   sampleTundraLichen,
@@ -16,7 +14,6 @@ import { bakeProceduralSurface } from './noise';
 import {
   samplePropBark,
   samplePropBarkPale,
-  samplePropBarkTop,
   samplePropCloth,
   samplePropGlassGlow,
   samplePropLeafBirch,
@@ -56,7 +53,6 @@ interface ProceduralSpec {
 
 const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   grass_top: { sample: sampleGrassTop, metallic: 0, region: 'turf', aoStrength: 0.7 },
-  grass_lip: { sample: sampleGrassLip, metallic: 0, region: 'turf', aoStrength: 0.85 },
   dirt: { sample: sampleDirt, metallic: 0, region: 'soil', aoStrength: 0.85 },
   dirt_path: { sample: sampleDirtPath, metallic: 0, region: 'path', aoStrength: 0.85 },
   beach_sand: { sample: sampleBeachSand, metallic: 0, region: 'sand', aoStrength: 0.6 },
@@ -64,7 +60,6 @@ const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   moss: { sample: sampleMoss, metallic: 0, region: 'moss', aoStrength: 0.85 },
   tundra_lichen: { sample: sampleTundraLichen, metallic: 0, region: 'lichen', aoStrength: 0.8 },
   snow_top: { sample: sampleSnowTop, metallic: 0, region: 'snow', aoStrength: 0.55 },
-  snow_lip: { sample: sampleSnowLip, metallic: 0, region: 'snow', aoStrength: 0.8 },
   alpine_rock: { sample: sampleAlpineRock, metallic: 0, region: 'rock', aoStrength: 1.0 },
   cobble_road: { sample: sampleCobbleRoad, metallic: 0, region: 'cobble', aoStrength: 1.1 },
   asphalt_road: { sample: sampleAsphaltRoad, metallic: 0, region: 'asphalt', aoStrength: 0.75 },
@@ -94,12 +89,6 @@ const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
 
 const PROP_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   prop_bark: { sample: samplePropBark, metallic: 0, region: 'prop_bark', aoStrength: 1.1 },
-  prop_bark_top: {
-    sample: samplePropBarkTop,
-    metallic: 0,
-    region: 'prop_bark_top',
-    aoStrength: 1.0,
-  },
   prop_bark_pale: {
     sample: samplePropBarkPale,
     metallic: 0,

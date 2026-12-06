@@ -193,75 +193,42 @@ interface SurfaceStrata {
 /** Maximum depth (blocks below top layer) that risers display `midLayer` before switching to `deepLayer`. */
 export const STRATA_MID_DEPTH = 3;
 
-const STRATA_ROCK: SurfaceStrata = {
-  topCap: 'alpine_cliff',
-  midLayer: 'alpine_cliff',
-  deepLayer: 'alpine_cliff',
-};
-const STRATA_BASALT: SurfaceStrata = {
-  topCap: 'dark_basalt',
-  midLayer: 'dark_basalt',
-  deepLayer: 'dark_basalt',
-};
-const STRATA_CAVE: SurfaceStrata = {
-  topCap: 'cave_stone',
-  midLayer: 'cave_stone',
-  deepLayer: 'alpine_cliff',
-};
-const STRATA_SOIL: SurfaceStrata = {
-  topCap: 'grass_lip',
-  midLayer: 'dirt',
-  deepLayer: 'alpine_cliff',
-};
-const STRATA_DIRT: SurfaceStrata = {
-  topCap: 'dirt',
-  midLayer: 'dirt',
-  deepLayer: 'alpine_cliff',
-};
-const STRATA_SAND: SurfaceStrata = {
-  topCap: 'beach_sand',
-  midLayer: 'terracotta',
-  deepLayer: 'alpine_cliff',
-};
-const STRATA_TERRACOTTA: SurfaceStrata = {
-  topCap: 'terracotta',
-  midLayer: 'terracotta',
-  deepLayer: 'terracotta',
-};
+const strata = (
+  topCap: TerrainAtlasTile,
+  midLayer: TerrainAtlasTile,
+  deepLayer: TerrainAtlasTile = 'alpine_cliff',
+): SurfaceStrata => ({ topCap, midLayer, deepLayer });
 
-/** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry. */
+/** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry (top 1m block has 6 identical faces). */
 export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceStrata>> = {
-  grass_top: STRATA_SOIL,
-  grass_lip: STRATA_SOIL,
-  moss: { topCap: 'moss_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
-  moss_lip: { topCap: 'moss_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
-  snow_top: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
-  snow_lip: { topCap: 'snow_lip', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
-  alpine_rock: STRATA_ROCK,
-  dark_basalt: STRATA_BASALT,
-  terracotta: STRATA_TERRACOTTA,
-  beach_sand: STRATA_SAND,
-  cobble_road: STRATA_ROCK,
-  asphalt_road: STRATA_ROCK,
-  concrete_slab: STRATA_ROCK,
-  riverbed_pebble: STRATA_ROCK,
-  tundra_lichen: STRATA_ROCK,
-  volcanic_ash: STRATA_BASALT,
-  cave_stone: STRATA_CAVE,
-  bridge_timber: { topCap: 'bridge_timber', midLayer: 'dirt', deepLayer: 'alpine_cliff' },
-  bridge_arch: { topCap: 'bridge_arch', midLayer: 'alpine_cliff', deepLayer: 'alpine_cliff' },
-  dirt: STRATA_DIRT,
-  dirt_path: STRATA_DIRT,
-  alpine_cliff: STRATA_ROCK,
-  alpine_cliff_b: STRATA_ROCK,
-  alpine_cliff_c: STRATA_ROCK,
-  alpine_cliff_d: STRATA_ROCK,
-  dark_basalt_b: STRATA_BASALT,
-  dark_basalt_c: STRATA_BASALT,
-  dark_basalt_d: STRATA_BASALT,
-  cave_stone_b: STRATA_CAVE,
-  cave_stone_c: STRATA_CAVE,
-  cave_stone_d: STRATA_CAVE,
+  grass_top: strata('grass_top', 'dirt'),
+  moss: strata('moss', 'dirt'),
+  snow_top: strata('snow_top', 'dirt'),
+  alpine_rock: strata('alpine_rock', 'alpine_cliff'),
+  dark_basalt: strata('dark_basalt', 'dark_basalt', 'dark_basalt'),
+  terracotta: strata('terracotta', 'terracotta', 'terracotta'),
+  beach_sand: strata('beach_sand', 'beach_sand'),
+  cobble_road: strata('cobble_road', 'alpine_cliff'),
+  asphalt_road: strata('asphalt_road', 'alpine_cliff'),
+  concrete_slab: strata('concrete_slab', 'alpine_cliff'),
+  riverbed_pebble: strata('riverbed_pebble', 'alpine_cliff'),
+  tundra_lichen: strata('tundra_lichen', 'dirt'),
+  volcanic_ash: strata('volcanic_ash', 'dark_basalt', 'dark_basalt'),
+  cave_stone: strata('cave_stone', 'cave_stone'),
+  bridge_timber: strata('bridge_timber', 'dirt'),
+  bridge_arch: strata('bridge_arch', 'alpine_cliff'),
+  dirt: strata('dirt', 'dirt'),
+  dirt_path: strata('dirt_path', 'dirt'),
+  alpine_cliff: strata('alpine_cliff', 'alpine_cliff'),
+  alpine_cliff_b: strata('alpine_cliff_b', 'alpine_cliff'),
+  alpine_cliff_c: strata('alpine_cliff_c', 'alpine_cliff'),
+  alpine_cliff_d: strata('alpine_cliff_d', 'alpine_cliff'),
+  dark_basalt_b: strata('dark_basalt_b', 'dark_basalt', 'dark_basalt'),
+  dark_basalt_c: strata('dark_basalt_c', 'dark_basalt', 'dark_basalt'),
+  dark_basalt_d: strata('dark_basalt_d', 'dark_basalt', 'dark_basalt'),
+  cave_stone_b: strata('cave_stone_b', 'cave_stone'),
+  cave_stone_c: strata('cave_stone_c', 'cave_stone'),
+  cave_stone_d: strata('cave_stone_d', 'cave_stone'),
 };
 
 const tileResult = (tile: TerrainAtlasTile, isRoad = false): CellSurfaceResult => {

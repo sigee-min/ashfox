@@ -1,65 +1,10 @@
 import type { WorldCompiledCave, WorldProduct } from '../../../../compiler/world/contract';
 import { atlasTileIndex } from './worldAtlas';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
-import { resolveColumnSurface } from './worldSurfaceTable';
-import { aoQuadUv1, sampleAoColumn } from './worldTerrainAo';
+import type { ChunkColumnScratch } from './worldColumns';
+import { aoQuadUv1 } from './worldTerrainAo';
 
 const CAVE_TILE_IDX = atlasTileIndex('cave_stone');
-const GRASS_TOP_IDX = atlasTileIndex('grass_top');
-const MOSS_IDX = atlasTileIndex('moss');
-const isTurfTile = (tileIdx: number): boolean => tileIdx === GRASS_TOP_IDX || tileIdx === MOSS_IDX;
-
-/** Returns true when a <= 1.25m non-wet turf riser steps onto an adjacent dry turf block. */
-const isConnectedTurfStep = (
-  g: RiserGrid,
-  d: RiserDir,
-  lx: number,
-  lz: number,
-  top: number,
-  yBot: number,
-  topTile: number,
-  outerWx: number,
-  outerWz: number,
-): boolean => {
-  if (g.quantized || top - yBot > 1.25 || !isTurfTile(topTile)) return false;
-  const [nlx, nlz] = [lx + d.dx, lz + d.dz];
-  if (nlx >= 0 && nlz >= 0 && nlx < g.n && nlz < g.n) {
-    const nIdx = nlz * g.n + nlx;
-    return (
-      !isWetColumn(g.scratch.heights[nIdx]!, g.scratch.waterTops[nIdx]!) &&
-      isTurfTile(g.scratch.tiles[nIdx]!)
-    );
-  }
-  const half = g.product.heightfield.size * 0.5;
-  if (outerWx < -half || outerWx >= half || outerWz < -half || outerWz >= half) return false;
-  const ao = sampleAoColumn(g.product, outerWx, outerWz, g.stepM);
-  if (ao.wet) return false;
-  const surf = resolveColumnSurface(
-    g.product.heightfield,
-    columnGridIndex(g.product.heightfield, outerWx, outerWz),
-    { wx: outerWx, wz: outerWz, y: ao.height - 1, seed: g.scratch.seed },
-  );
-  return isTurfTile(surf.tileIdx);
-};
-
-/** Uses the connected turf layer across <= 1.25m dry turf steps instead of lip/dirt strata. */
-export const pickRiserBandStrata = (
-  g: RiserGrid,
-  d: RiserDir,
-  lx: number,
-  lz: number,
-  top: number,
-  yBot: number,
-  yTop: number,
-  topTile: number,
-  outerWx: number,
-  outerWz: number,
-  strata: readonly [number, number, number],
-): readonly [number, number, number] =>
-  yTop === top && isConnectedTurfStep(g, d, lx, lz, top, yBot, topTile, outerWx, outerWz)
-    ? [topTile, topTile, topTile]
-    : strata;
 
 export interface RiserDir {
   readonly dx: number;
