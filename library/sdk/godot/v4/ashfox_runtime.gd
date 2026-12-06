@@ -1063,8 +1063,8 @@ class AshfoxWorldHandle:
 					_stamp_water_mesh(mi)
 				else:
 					var surf_count: int = maxi(1, _surface_count(mi))
-					var any_ground := false
-					var any_leaf := false
+					var is_ground_flora := cur.name.ends_with("_flora")
+					var is_leaf_block := false
 					var has_shadow_surf := false
 					var any_micro := false
 					var any_flora := false
@@ -1083,9 +1083,9 @@ class AshfoxWorldHandle:
 						var is_leaf_s := base_mat != null and base_mat.resource_name.begins_with("world_leaf_block")
 						var is_scatter_s := base_mat != null and base_mat.resource_name.begins_with("world_scatter")
 						if is_ground_s:
-							any_ground = true
+							is_ground_flora = true
 						if is_leaf_s:
-							any_leaf = true
+							is_leaf_block = true
 						if not is_ground_s and not is_leaf_s:
 							has_shadow_surf = true
 						var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
@@ -1107,7 +1107,7 @@ class AshfoxWorldHandle:
 									if not skey.begins_with("|"):
 										_shared_chunk_mats[skey] = sm
 							_track_flora_mat(_surface_mat(mi, s))
-						elif is_ground_s or is_leaf_s or (base_mat != null and base_mat.resource_name.begins_with("world_flora")):
+						elif is_ground_s or is_leaf_s or (base_mat != null and (base_mat.resource_name.begins_with("world_flora") or base_mat.resource_name.begins_with("world_foliage_mask"))):
 							any_flora = true
 							var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
 							if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
@@ -1119,10 +1119,10 @@ class AshfoxWorldHandle:
 									if not fkey.begins_with("|"):
 										_shared_chunk_mats[fkey] = fm
 							_track_flora_mat(_surface_mat(mi, s))
-					if any_ground or any_micro:
+					if is_ground_flora or any_micro:
 						(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
 					if any_flora:
-						if (any_ground or any_leaf) and not has_shadow_surf and not _is_under_interior_props(cur, scope):
+						if (is_ground_flora or is_leaf_block) and not has_shadow_surf and not _is_under_interior_props(cur, scope):
 							(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 						flora_out.append(mi)
 						_flora_meshes.append(mi)

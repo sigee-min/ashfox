@@ -79,14 +79,17 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
   let lod0Draws = 0;
   for (let meshIdx = 0; meshIdx < doc.meshes.length; meshIdx += 1) {
     const mesh = doc.meshes[meshIdx]!;
+    const isScatterMesh =
+      Boolean(mesh.name?.startsWith('scatter_')) || Boolean(mesh.name?.endsWith('_scatter'));
     const isLod0 =
       mesh.name === lod0Base ||
       mesh.name === `${lod0Base}_water` ||
-      mesh.name === `${lod0Base}_flora`;
+      mesh.name === `${lod0Base}_flora` ||
+      mesh.name === `${lod0Base}_scatter` ||
+      (Boolean(mesh.name?.startsWith('scatter_')) && !/_LOD[12]$/.test(mesh.name!));
     if (isLod0) lod0Draws += mesh.primitives.length;
-    if (!mesh.name?.startsWith('scatter_')) continue;
-    lod0Draws += mesh.primitives.length;
-    seen.add(mesh.name);
+    if (!isScatterMesh) continue;
+    seen.add(mesh.name!);
     for (let primIdx = 0; primIdx < mesh.primitives.length; primIdx += 1) {
       const prim = mesh.primitives[primIdx]!;
       const a = prim.attributes;
@@ -247,24 +250,15 @@ const run = async (): Promise<void> => {
     'scatter_pine_tree',
     'scatter_birch_tree',
     'scatter_palm_tree',
-    'scatter_dead_tree',
-    'scatter_berry_shrub',
-    'scatter_granite_boulder',
+    'c_0_0_lod0_scatter',
   ]);
-  await checkBundle(villageBundle, 'village', [
-    'scatter_market_stall',
-    'scatter_village_well',
-    'scatter_village_lantern',
-    'scatter_village_bench',
-    'scatter_village_signpost',
-  ]);
+  await checkBundle(villageBundle, 'village', ['c_1_0_lod0_scatter', 'c_1_1_lod0_scatter']);
   assert.ok(
     villageBundle.chunks.some(
       (c) =>
-        c.meta.poiCount >= 0 &&
-        /scatter_village_/u.test(Buffer.from(c.glbBytes).toString('latin1')),
+        c.meta.poiCount >= 0 && /_lod0_scatter/u.test(Buffer.from(c.glbBytes).toString('latin1')),
     ),
-    'village bundle must export scatter_village_* meshes',
+    'village bundle must export coalesced scatter/prop meshes',
   );
 
   // Verify grounded bark trunk voxel grids + alpha-cutout botanical canopy bundles.
