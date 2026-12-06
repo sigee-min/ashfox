@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildProceduralPropLod2Bundle } from '../../src/export/targets/gltf/world/worldPropLod2';
+import {
+  buildProceduralPropLod1Bundle,
+  buildProceduralPropLod2Bundle,
+} from '../../src/export/targets/gltf/world/worldPropLod2';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { parseWorldSource } from '../../src/project/world';
 import { generateAllRuntimeSdks } from '../../src/sdk';
@@ -205,8 +208,12 @@ const verifyGroundFloraInvariants = (): void => {
 
 const verifyCanopyCards = (): void => {
   for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_shrub']) {
-    for (const bundle of [buildProceduralPropBundle(asset), buildProceduralPropLod2Bundle(asset)]) {
-      const f = bundle.foliage!;
+    const lod0 = buildProceduralPropBundle(asset);
+    const lod1 = buildProceduralPropLod1Bundle(asset);
+    const lod2 = buildProceduralPropLod2Bundle(asset);
+    assert.ok(lod0.leafBlocks && lod0.foliage, `${asset} LOD0 missing leafBlocks or rim sprigs`);
+    assert.equal(lod0.leafBlocks.uv1[0], lod0.foliage.uv1[0], `${asset} unified uv1.x`);
+    for (const f of [lod0.leafBlocks, lod0.foliage, lod1.leafBlocks!, lod2.leafBlocks!]) {
       assert.ok(f.uv1.length === (f.positions.length / 3) * 2);
       for (let i = 0; i < f.uv1.length / 2; i += 1) {
         const x = f.uv1[i * 2]!;

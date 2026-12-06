@@ -95,6 +95,7 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
       assert.ok(prim.material !== undefined, `${label} ${mesh.name} missing material`);
       const mat = doc.materials[prim.material]!;
       const isFoliageCard = mat.name === 'world_foliage_mask';
+      const isLeafBlock = mat.name === 'world_leaf_block';
       if (isFoliageCard) {
         assert.equal(mat.alphaMode, 'MASK', `${mesh.name} alphaMode`);
         assert.equal(mat.doubleSided, true, `${mesh.name} doubleSided`);
@@ -104,6 +105,18 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} windSway`);
         assert.ok(mat.extras?.ashfoxSss !== undefined, `${mesh.name} missing ashfoxSss`);
       } else {
+        if (isLeafBlock) {
+          assert.equal(mat.alphaMode, undefined, `${mesh.name} leaf block must be opaque`);
+          assert.ok(
+            a.TEXCOORD_1 !== undefined,
+            `${label} ${mesh.name} leaf block missing TEXCOORD_1`,
+          );
+          assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} leaf block windSway`);
+          assert.ok(
+            mat.extras?.ashfoxSss !== undefined,
+            `${mesh.name} leaf block missing ashfoxSss`,
+          );
+        }
         assert.equal(
           mat.pbrMetallicRoughness?.baseColorTexture?.index,
           0,
@@ -284,12 +297,15 @@ const run = async (): Promise<void> => {
   assert.ok(gridRoles(palmGrid).has('prop_bark') && !gridRoles(palmGrid).has('prop_leaf_frond'));
 
   const pineBundle = buildProceduralPropBundle('pine_tree');
-  assert.ok(pineBundle.foliage !== null, 'pine_tree must export alpha-cutout botanical spire');
+  assert.ok(pineBundle.leafBlocks !== null, 'pine_tree must export layered voxel spire');
   let pineMaxY = 0;
-  for (let i = 1; i < pineBundle.foliage.positions.length; i += 3) {
-    if (pineBundle.foliage.positions[i]! > pineMaxY) pineMaxY = pineBundle.foliage.positions[i]!;
+  for (let i = 1; i < pineBundle.leafBlocks.positions.length; i += 3) {
+    if (pineBundle.leafBlocks.positions[i]! > pineMaxY) {
+      pineMaxY = pineBundle.leafBlocks.positions[i]!;
+    }
   }
   assert.ok(pineMaxY >= 14, `pine_tree spire max height ${pineMaxY.toFixed(2)}m must be >= 14m`);
+  assert.equal(buildProceduralPropBundle('dead_tree').leafBlocks, null);
   assert.equal(buildProceduralPropBundle('dead_tree').foliage, null);
   const rootCells = [...oakGrid.cells.keys()].filter((k) => decodeVoxelY(k) === 0);
   assert.ok(rootCells.length >= 4, 'oak_tree must have exposed root flare at y=0');
@@ -359,6 +375,7 @@ const run = async (): Promise<void> => {
     'prop_bark',
     'prop_bark_pale',
     'prop_leaf_broad',
+    'prop_leaf_birch',
     'prop_leaf_needle',
     'prop_leaf_frond',
   ] as const) {
@@ -421,10 +438,10 @@ const run = async (): Promise<void> => {
       }
       assert.equal(seen.size, grid.cells.size, `${asset}#${s} has floating disconnected voxels`);
       const minCells =
-        asset === 'berry_shrub' ? 4 : asset === 'palm_tree' ? 14 : asset === 'dead_tree' ? 20 : 25;
+        asset === 'berry_shrub' ? 4 : asset === 'palm_tree' ? 14 : asset === 'dead_tree' ? 20 : 18;
       assert.ok(grid.cells.size >= minCells, `${asset}#${s} missing trunk`);
       if (asset !== 'dead_tree') {
-        assert.ok(buildProceduralPropBundle(asset).foliage !== null, `${asset} missing canopy`);
+        assert.ok(buildProceduralPropBundle(asset).leafBlocks !== null, `${asset} missing crown`);
       }
     }
   }

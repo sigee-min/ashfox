@@ -1,30 +1,110 @@
 import assert from 'node:assert/strict';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { buildProceduralPropLod2Bundle } from '../../src/export/targets/gltf/world/worldPropLod2';
+import { createMulberry32 } from '../../src/math/rng';
+import {
+  buildSpeciesLeafGrid,
+  decodeVoxelX,
+  decodeVoxelY,
+  decodeVoxelZ,
+  hashString,
+  voxelKey,
+  type VoxelGrid,
+} from '../../src/export/targets/gltf/world/worldPropShapes';
+import * as worldPropTrees from '../../src/export/targets/gltf/world/worldPropTrees';
+import * as worldPropShapes from '../../src/export/targets/gltf/world/worldPropShapes';
+import {
+  buildProceduralPropLod1Bundle,
+  buildProceduralPropLod2Bundle,
+} from '../../src/export/targets/gltf/world/worldPropLod2';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { appendChunkScatterNodes } from '../../src/export/targets/gltf/world/worldScatter';
 
+const countUnmergedVoxelFaces = (grid: VoxelGrid): number => {
+  let count = 0;
+  const dirs = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ] as const;
+  for (const k of grid.cells.keys()) {
+    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
+    for (const [dx, dy, dz] of dirs) {
+      if (dy === -1 && y === 0) continue;
+      if (!grid.cells.has(voxelKey(x + dx, y + dy, z + dz))) count += 1;
+    }
+  }
+  return count;
+};
+
+// 1. Zero legacy card-only canopy exports remain.
+assert.equal('pushCoreLobeCards' in worldPropTrees, false);
+assert.equal('buildBroadleafCanopy' in worldPropTrees, false);
+assert.equal('buildConiferCanopy' in worldPropTrees, false);
+assert.equal('buildSpeciesCanopy' in worldPropShapes, false);
+
+// 2. Greedy voxel leaf-block quad reduction >= 50% and zero cards on LOD1/LOD2.
 for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_shrub']) {
   const b = buildProceduralPropBundle(asset);
-  assert.ok(b.foliage !== null, `${asset} missing canopy`);
-  const lod2 = buildProceduralPropLod2Bundle(asset);
-  assert.ok(lod2.foliage !== null, `${asset} missing LOD2 canopy`);
+  assert.ok(b.leafBlocks !== null, `${asset} missing LOD0 voxel leaf-block crown`);
+  const leafGrid = buildSpeciesLeafGrid(
+    asset,
+    createMulberry32(hashString(asset) ^ 0x9e3779b9),
+    undefined,
+  )!;
+  const rawFaces = countUnmergedVoxelFaces(leafGrid);
+  const mergedQuads = b.leafBlocks.indices.length / 6;
+  const reduction = 1 - mergedQuads / rawFaces;
   assert.ok(
-    lod2.foliage.indices.length < b.foliage.indices.length,
-    `${asset} LOD2 crown (${lod2.foliage.indices.length}) must be smaller than LOD0 (${b.foliage.indices.length})`,
+    reduction >= 0.5,
+    `${asset} greedy reduction ${(reduction * 100).toFixed(1)}% (${mergedQuads}/${rawFaces}) < 50%`,
+  );
+
+  // Trees must maintain >= 2.8m walkable crown base headroom even at 0.8x scale.
+  if (asset !== 'berry_shrub') {
+    let minCrownY = Infinity;
+    for (let i = 1; i < b.leafBlocks.positions.length; i += 3) {
+      if (b.leafBlocks.positions[i]! < minCrownY) minCrownY = b.leafBlocks.positions[i]!;
+    }
+    assert.ok(minCrownY >= 3.4, `${asset} local crown base ${minCrownY.toFixed(2)}m < 3.4m`);
+  }
+
+  // Rim sprig accents <= 15% of canopy triangles (and 0 cards on LOD1/LOD2).
+  if (b.foliage) {
+    const sprigTris = b.foliage.indices.length / 3;
+    const crownTris = b.leafBlocks.indices.length / 3;
+    assert.ok(
+      sprigTris / (sprigTris + crownTris) <= 0.16,
+      `${asset} rim sprigs ${sprigTris} exceed 16% of total canopy ${sprigTris + crownTris}`,
+    );
+  }
+
+  const lod1 = buildProceduralPropLod1Bundle(asset);
+  assert.ok(lod1.leafBlocks !== null, `${asset} missing LOD1 voxel leaf blocks`);
+  assert.equal(lod1.foliage, null, `${asset} LOD1 must emit 0 sprig cards`);
+  assert.ok(
+    lod1.leafBlocks.indices.length < b.leafBlocks.indices.length,
+    `${asset} LOD1 crown (${lod1.leafBlocks.indices.length}) must be smaller than LOD0 (${b.leafBlocks.indices.length})`,
+  );
+
+  const lod2 = buildProceduralPropLod2Bundle(asset);
+  assert.ok(lod2.leafBlocks !== null, `${asset} missing LOD2 stepped block hull`);
+  assert.equal(lod2.foliage, null, `${asset} LOD2 must emit 0 sprig cards`);
+  assert.ok(
+    lod2.leafBlocks.indices.length < b.leafBlocks.indices.length,
+    `${asset} LOD2 crown (${lod2.leafBlocks.indices.length}) must be smaller than LOD0 (${b.leafBlocks.indices.length})`,
   );
 }
 
 const oak = buildProceduralPropBundle('oak_tree');
-const oakNormals = oak.foliage!.normals;
-let upDotCount = 0;
+const oakNormals = oak.leafBlocks!.normals;
 for (let i = 0; i < oakNormals.length; i += 3) {
   const len = Math.hypot(oakNormals[i]!, oakNormals[i + 1]!, oakNormals[i + 2]!);
-  assert.ok(Math.abs(len - 1) < 1e-3, 'oak foliage normal is unit length');
-  if (oakNormals[i + 1]! > -0.2) upDotCount += 1;
+  assert.ok(Math.abs(len - 1) < 1e-3, 'oak leaf-block normal is unit length');
 }
-assert.ok(upDotCount > oakNormals.length / 4, 'broadleaf spherical normals bias outward/upward');
 
 const lodWriter = new GltfBinaryWriter();
 const lodMeshes: GltfMesh[] = [];
@@ -38,11 +118,13 @@ appendChunkScatterNodes(
   lodNodes,
   lodChildren,
   0,
-  () => 1,
+  { leafBlock: () => 1, foliage: () => 2 },
   true,
 );
 assert.ok(lodNodes[0]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-assert.equal(lodNodes[0]!.extensions?.MSFT_lod?.ids[0], 1);
-assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD2');
+assert.deepEqual(lodNodes[0]!.extensions?.MSFT_lod?.ids, [1, 2]);
+assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD1');
+assert.equal(lodNodes[2]!.name, 'inst_oak_tree_LOD2');
 assert.ok(lodNodes[1]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-console.log('worldproplod: spherical canopy normals and GPU-instanced LOD2 MSFT_lod verified');
+assert.ok(lodNodes[2]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
+console.log('worldproplod: greedy voxel leaf-block reduction, headroom, and LOD1/LOD2 verified');

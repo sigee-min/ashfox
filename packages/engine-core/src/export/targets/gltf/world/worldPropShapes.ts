@@ -1,16 +1,21 @@
-import { srgb, toLinear, type SrgbRgb } from '../../../../textures/colorSpace';
+import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import type { PropSurfaceRole } from './worldAtlasPbr';
+import type { FloraCellId } from './worldFloraTex';
 import {
   DEAD_BARK,
   MARKER_WOOD,
   OAK_BARK,
   PALM_BARK,
   ROCK_MOSS,
+  TREE_CROWN_BASE_M,
   addLimb,
   addRootFlare,
+  buildBirchLeafGrid,
   buildBirchTree,
-  buildBroadleafCanopy,
-  buildConiferCanopy,
+  buildConiferLeafGrid,
+  buildCrownRimSprigs,
   buildDeadTree,
+  buildOakLeafGrid,
   buildOakTree,
   decodeVoxelX,
   decodeVoxelY,
@@ -18,6 +23,7 @@ import {
   pruneDisconnected,
   setCell,
   shade,
+  shadeLeafVolume,
   voxelKey,
   type BotanicalCard,
   type PropCell,
@@ -31,18 +37,25 @@ const isRockVoxel = (x: number, y: number, z: number, rng: () => number): boolea
   return oct <= 3.6 - rng() * 0.45 || shoulder <= 1 - rng() * 0.25 || spur <= 1 - rng() * 0.25;
 };
 
+const paintRockVoxel = (
+  cells: Map<number, PropCell>,
+  x: number,
+  y: number,
+  z: number,
+  rng: () => number,
+  stone: SrgbRgb,
+): void => {
+  if (!isRockVoxel(x, y, z, rng)) return;
+  const moss = y >= 2 && rng() < 0.32;
+  const tint = moss ? shade(ROCK_MOSS, 0.94) : shade(stone, y >= 2 ? 1.0 : 0.9);
+  setCell(cells, x, y, z, 'prop_moss_rock', tint);
+};
+
 const buildRock = (rng: () => number, stone: SrgbRgb): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   for (let y = 0; y <= 5; y += 1) {
     for (let x = -4; x <= 4; x += 1) {
-      for (let z = -4; z <= 4; z += 1) {
-        if (!isRockVoxel(x, y, z, rng)) continue;
-        const moss = y >= 2 && rng() < 0.32;
-        const tint = moss
-          ? shade(ROCK_MOSS, 0.9 + rng() * 0.16)
-          : shade(stone, 0.88 + rng() * 0.22);
-        setCell(cells, x, y, z, 'prop_moss_rock', tint);
-      }
+      for (let z = -4; z <= 4; z += 1) paintRockVoxel(cells, x, y, z, rng, stone);
     }
   }
   return { size: 0.34, cells };
@@ -54,7 +67,7 @@ const buildFallenLog = (rng: () => number): VoxelGrid => {
     for (let y = 0; y <= 1; y += 1) {
       for (let z = 0; z <= 1; z += 1) {
         if (y === 1 && z === 1 && Math.abs(x) === 3) continue;
-        setCell(cells, x, y, z, 'prop_bark', shade(OAK_BARK, 0.86 + rng() * 0.16));
+        setCell(cells, x, y, z, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
       }
     }
   }
@@ -64,25 +77,22 @@ const buildFallenLog = (rng: () => number): VoxelGrid => {
 
 const buildMarker = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
-  for (let y = 0; y < 6; y += 1) {
-    setCell(cells, 0, y, 0, 'prop_wood_plank', shade(MARKER_WOOD, 0.92 + rng() * 0.14));
-  }
+  const tint = shade(MARKER_WOOD, rng() < 0.4 ? 0.94 : 1.0);
+  for (let y = 0; y < 6; y += 1) setCell(cells, 0, y, 0, 'prop_wood_plank', tint);
   for (let x = -1; x <= 1; x += 1) {
-    for (let z = -1; z <= 1; z += 1) {
-      setCell(cells, x, 6, z, 'prop_wood_plank', shade(MARKER_WOOD, 0.88 + rng() * 0.14));
-    }
+    for (let z = -1; z <= 1; z += 1) setCell(cells, x, 6, z, 'prop_wood_plank', tint);
   }
   return { size: 0.3, cells };
 };
 
-/** Grounded 1m-scale voxel conifer trunk + root flare (wrapped cleanly inside botanical needle tiers). */
+/** Grounded voxel conifer trunk + root flare tucked cleanly inside stepped needle whorls. */
 const buildConifer = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
-  for (let y = 1; y <= 19; y += 1) {
-    setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.14));
-    if (y <= 2) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.88 + rng() * 0.14));
-    if (y <= 1) setCell(cells, 0, y, 1, 'prop_bark', shade(OAK_BARK, 0.88 + rng() * 0.14));
+  for (let y = 1; y <= 18; y += 1) {
+    setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
+    if (y <= 2) setCell(cells, 1, y, 0, 'prop_bark', shade(OAK_BARK, 0.9));
+    if (y <= 1) setCell(cells, 0, y, 1, 'prop_bark', shade(OAK_BARK, 0.9));
   }
   pruneDisconnected(cells);
   return { size: 0.65, cells };
@@ -94,10 +104,10 @@ const buildPalm = (rng: () => number): VoxelGrid => {
   let lean = 0;
   for (let y = 1; y <= 16; y += 1) {
     if (y > 4 && y % 3 === 0) {
-      setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.04));
+      setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.0));
       lean += 1;
     }
-    setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.04));
+    setCell(cells, lean, y, 0, 'prop_bark', shade(PALM_BARK, y % 2 ? 0.92 : 1.0));
     if (y <= 4) setCell(cells, 0, y, 1, 'prop_bark', shade(PALM_BARK, 0.92));
   }
   pruneDisconnected(cells);
@@ -107,7 +117,7 @@ const buildPalm = (rng: () => number): VoxelGrid => {
 const buildShrub = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   for (let y = 0; y <= 2; y += 1) {
-    setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, 0.9 + rng() * 0.12));
+    setCell(cells, 0, y, 0, 'prop_bark', shade(OAK_BARK, rng() < 0.3 ? 0.9 : 1.0));
   }
   addLimb(cells, [0, 1, 0], [1, 2, 0], 'prop_bark', OAK_BARK, rng);
   addLimb(cells, [0, 1, 0], [-1, 2, 1], 'prop_bark', OAK_BARK, rng);
@@ -115,101 +125,126 @@ const buildShrub = (rng: () => number): VoxelGrid => {
   return { size: 0.32, cells };
 };
 
-const buildPalmCanopy = (rng: () => number): BotanicalCard[] => {
-  const cards: BotanicalCard[] = [];
-  const apex: readonly [number, number, number] = [2.2, 8.8, 0];
-  const outer = toLinear(srgb(0.56, 0.72, 0.34));
-  const inner = toLinear(srgb(0.28, 0.42, 0.18));
-  for (let f = 0; f < 9; f += 1) {
-    const a = (f / 9) * Math.PI * 2 + rng() * 0.3;
-    const len = 3.1 + rng() * 0.8;
-    const tip: readonly [number, number, number] = [
-      apex[0] + Math.cos(a) * len,
-      apex[1] + 0.4 - rng() * 0.8,
-      apex[2] + Math.sin(a) * len,
-    ];
-    cards.push(
-      {
-        cell: 'palm_frond',
-        origin: apex,
-        tip,
-        halfWidth: 0.82,
-        rollRad: 0.25,
-        innerTint: inner,
-        outerTint: outer,
-        swayWeight: 0.9,
-      },
-      {
-        cell: 'palm_frond',
-        origin: apex,
-        tip,
-        halfWidth: 0.72,
-        rollRad: 1.65,
-        innerTint: inner,
-        outerTint: outer,
-        swayWeight: 0.9,
-      },
-    );
+const fillLeafBox = (
+  raw: Map<number, PropSurfaceRole>,
+  role: PropSurfaceRole,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+): void => {
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      for (let z = z0; z <= z1; z += 1) raw.set(voxelKey(x, y, z), role);
+    }
   }
-  return cards;
 };
 
-const buildShrubCanopy = (rng: () => number): BotanicalCard[] => {
-  const cards: BotanicalCard[] = [];
-  const outer = toLinear(srgb(0.5, 0.64, 0.34));
-  const inner = toLinear(srgb(0.46, 0.59, 0.315));
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI * 2 + rng() * 0.5;
-    const origin: readonly [number, number, number] = [0, 0.35, 0];
-    const tip: readonly [number, number, number] = [
-      Math.cos(a) * 0.95,
-      1.15 + rng() * 0.35,
-      Math.sin(a) * 0.95,
-    ];
-    cards.push(
-      {
-        cell: i % 2 === 0 ? 'broadleaf_cluster' : 'fern',
-        origin,
-        tip,
-        halfWidth: 0.62,
-        rollRad: 0.3,
-        innerTint: inner,
-        outerTint: outer,
-        swayWeight: 0.6,
-      },
-      {
-        cell: i % 2 === 0 ? 'broadleaf_cluster' : 'fern',
-        origin,
-        tip,
-        halfWidth: 0.58,
-        rollRad: 1.7,
-        innerTint: inner,
-        outerTint: outer,
-        swayWeight: 0.6,
-      },
-    );
-  }
-  return cards;
+const fillPalmFronds = (
+  raw: Map<number, PropSurfaceRole>,
+  hx: number,
+  hy: number,
+  s: number,
+): void => {
+  const [h, hub, arm, w] = [s, s * 2, s * 2, s];
+  const boxes: readonly (readonly [number, number, number, number, number, number])[] = [
+    [hx, hx + hub - 1, hy, hy + h - 1, -w, w - 1],
+    [hx + hub, hx + hub + arm - 1, hy, hy + h - 1, 0, w - 1],
+    [hx - arm, hx - 1, hy, hy + h - 1, -w, -1],
+    [hx, hx + w - 1, hy, hy + h - 1, w, w + arm - 1],
+    [hx + w, hx + w * 2 - 1, hy, hy + h - 1, -w - arm, -w - 1],
+  ];
+  for (const [x0, x1, y0, y1, z0, z1] of boxes)
+    fillLeafBox(raw, 'prop_leaf_frond', x0, x1, y0, y1, z0, z1);
+  if (s < 2) return;
+  const tips: readonly (readonly [number, number, number, number, number, number])[] = [
+    [hx + hub + arm, hx + hub + arm + 1, hy - 1, hy + h - 2, 0, 1],
+    [hx - arm - 2, hx - arm - 1, hy - 1, hy + h - 2, -2, -1],
+    [hx, hx + 1, hy - 1, hy + h - 2, w + arm, w + arm + 1],
+    [hx + 2, hx + 3, hy - 1, hy + h - 2, -w - arm - 2, -w - arm - 1],
+  ];
+  for (const [x0, x1, y0, y1, z0, z1] of tips)
+    fillLeafBox(raw, 'prop_leaf_frond', x0, x1, y0, y1, z0, z1);
 };
 
-const buildBoulderMossCards = (rng: () => number): BotanicalCard[] => {
-  const outer = toLinear(srgb(0.5, 0.62, 0.36));
-  const inner = toLinear(srgb(0.28, 0.4, 0.22));
-  const cards: BotanicalCard[] = [];
-  for (let i = 0; i < 3; i += 1) {
-    const a = (i / 3) * Math.PI * 2 + rng() * 0.6;
-    cards.push({
-      cell: 'fern',
-      origin: [Math.cos(a) * 0.4, 0.95, Math.sin(a) * 0.4],
-      tip: [Math.cos(a) * 0.85, 1.48, Math.sin(a) * 0.85],
-      halfWidth: 0.38,
-      rollRad: 0.35,
-      innerTint: inner,
-      outerTint: outer,
-      swayWeight: 0.35,
-    });
+/** Stepped voxel frond/crown clusters radiating from palm apex (crownBaseY >= 3.5m). */
+const buildPalmLeafGrid = (_rng: () => number, voxelSize = 0.5): VoxelGrid => {
+  const raw = new Map<number, PropSurfaceRole>();
+  const minCellY = Math.ceil(TREE_CROWN_BASE_M / voxelSize);
+  const snap = voxelSize <= 0.5 ? 2 : 1;
+  const hx = Math.round(2.0 / voxelSize);
+  const hy = Math.max(minCellY, Math.round(8.0 / voxelSize / snap) * snap);
+  if (voxelSize >= 1.5) {
+    fillLeafBox(raw, 'prop_leaf_frond', hx - 1, hx + 1, hy, hy, -1, 1);
+    fillLeafBox(raw, 'prop_leaf_frond', hx, hx, hy + 1, hy + 1, 0, 0);
+  } else {
+    fillPalmFronds(raw, hx, hy, voxelSize <= 0.5 ? 2 : 1);
   }
-  return cards;
+  return shadeLeafVolume(raw, voxelSize, srgb(0.24, 0.44, 0.24), srgb(0.62, 0.78, 0.36));
+};
+
+const fillShrubRow = (
+  raw: Map<number, PropSurfaceRole>,
+  y: number,
+  r: number,
+  cut: number,
+): void => {
+  for (let x = -r; x <= r - 1; x += 1) {
+    const ex = Math.min(x + r, r - 1 - x);
+    for (let z = -r; z <= r - 1; z += 1) {
+      if (ex + Math.min(z + r, r - 1 - z) >= cut) raw.set(voxelKey(x, y, z), 'prop_leaf_broad');
+    }
+  }
+};
+
+const fillShrubTier = (
+  raw: Map<number, PropSurfaceRole>,
+  y0: number,
+  h: number,
+  r: number,
+): void => {
+  const cut = r >= 4 ? 1 : 0;
+  for (let y = y0; y < y0 + h; y += 1) fillShrubRow(raw, y, r, cut);
+};
+
+const buildShrubBerries = (
+  raw: ReadonlyMap<number, PropSurfaceRole>,
+  r0: number,
+  h: number,
+  rng: () => number,
+): Map<number, SrgbRgb> => {
+  const overrides = new Map<number, SrgbRgb>();
+  const berryRgb = srgb(0.66, 0.14, 0.2);
+  const coords: readonly (readonly [number, number, number])[] = [
+    [-r0, h - 1, -1],
+    [r0 - 1, h - 1, 0],
+    [0, h * 2 - 1, -Math.max(1, r0 - 2)],
+    [-1, h * 2 - 1, Math.max(0, r0 - 3)],
+  ];
+  for (const [bx, by, bz] of coords) {
+    const k = voxelKey(bx, by, bz);
+    if (raw.has(k) && rng() >= 0) overrides.set(k, berryRgb);
+  }
+  return overrides;
+};
+
+/** Grounded 3-tier rounded voxel bush mound with optional crimson berry block accents. */
+const buildShrubLeafGrid = (rng: () => number, berries: boolean, voxelSize = 0.25): VoxelGrid => {
+  const raw = new Map<number, PropSurfaceRole>();
+  const h = voxelSize <= 0.25 ? 2 : 1;
+  const snap = voxelSize <= 0.25 ? 2 : 1;
+  for (const [y0, rad] of [
+    [0, 1.0],
+    [h, 0.75],
+    [h * 2, 0.5],
+  ] as const) {
+    fillShrubTier(raw, y0, h, Math.max(1, Math.round(rad / voxelSize / snap) * snap));
+  }
+  const r0 = Math.max(1, Math.round(1.0 / voxelSize / snap) * snap);
+  const overrides = berries ? buildShrubBerries(raw, r0, h, rng) : undefined;
+  return shadeLeafVolume(raw, voxelSize, srgb(0.24, 0.42, 0.24), srgb(0.58, 0.72, 0.36), overrides);
 };
 
 export {
@@ -319,25 +354,55 @@ export const buildSpeciesGrid = (asset: string, rng: () => number): VoxelGrid =>
   }
 };
 
-/** Builds crisp alpha-cutout botanical canopy cards for foliated tree, shrub, and mossy rock props. */
-export const buildSpeciesCanopy = (asset: string, rng: () => number): readonly BotanicalCard[] => {
+/** Builds layered 0.5m-grid (or LOD1 1.0m-grid) voxel leaf-block crown geometry. */
+export const buildSpeciesLeafGrid = (
+  asset: string,
+  rng: () => number,
+  voxelSize?: number,
+): VoxelGrid | null => {
   const cls = classifyPropAsset(asset);
+  const treeSize = voxelSize ?? 0.5;
   switch (cls.variant) {
-    case 'conifer':
-      return buildConiferCanopy(rng);
     case 'oak':
-      return buildBroadleafCanopy(rng, 'broadleaf_cluster', 8.6);
+      return buildOakLeafGrid(rng, treeSize);
     case 'birch':
-      return buildBroadleafCanopy(rng, 'birch_spray', 9.2);
+      return buildBirchLeafGrid(rng, treeSize);
+    case 'conifer':
+      return buildConiferLeafGrid(rng, treeSize);
     case 'palm':
-      return buildPalmCanopy(rng);
+      return buildPalmLeafGrid(rng, treeSize);
     case 'shrub':
-      return buildShrubCanopy(rng);
+      return buildShrubLeafGrid(
+        rng,
+        cls.berries,
+        voxelSize ? Math.min(0.5, voxelSize * 0.5) : 0.25,
+      );
     case 'rock':
     case 'log':
-      return buildBoulderMossCards(rng);
     case 'dead':
     case 'marker':
-      return [];
+      return null;
   }
+};
+
+const RIM_SPRIG_SPEC: Readonly<
+  Partial<Record<PropVariant, readonly [FloraCellId, SrgbRgb, SrgbRgb, number]>>
+> = {
+  oak: ['broadleaf_cluster', srgb(0.32, 0.48, 0.25), srgb(0.46, 0.64, 0.3), 14],
+  birch: ['birch_spray', srgb(0.42, 0.56, 0.28), srgb(0.62, 0.74, 0.34), 12],
+  conifer: ['conifer_bough', srgb(0.22, 0.37, 0.27), srgb(0.32, 0.48, 0.3), 14],
+  palm: ['palm_frond', srgb(0.32, 0.48, 0.22), srgb(0.52, 0.68, 0.32), 8],
+  shrub: ['broadleaf_cluster', srgb(0.32, 0.48, 0.24), srgb(0.48, 0.64, 0.32), 8],
+};
+
+/** Places subtle 0.3m outer rim sprig accents (10-15% max) on select outer crown corners on LOD0. */
+export const buildSpeciesRimSprigs = (
+  asset: string,
+  leafGrid: VoxelGrid | null,
+  rng: () => number,
+): readonly BotanicalCard[] => {
+  if (!leafGrid) return [];
+  const spec = RIM_SPRIG_SPEC[classifyPropAsset(asset).variant];
+  if (!spec) return [];
+  return buildCrownRimSprigs(leafGrid, spec[0], spec[1], spec[2], [0.35, 0.95], rng, spec[3]);
 };

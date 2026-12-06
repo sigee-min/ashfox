@@ -1,9 +1,4 @@
-import type {
-  WorldCompiledPoi,
-  WorldCompiledSettlement,
-  WorldScatterInstance,
-} from '../../../../compiler/world/contract';
-import type { WorldSettlementPalette } from '../../../../project/world/contract';
+import type { WorldCompiledSettlement } from '../../../../compiler/world/contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
@@ -12,100 +7,20 @@ import { quaternionFromEuler } from '../spatial';
 import { isArchAsset } from './worldArchMesh';
 import { worldBlockHash } from './worldBlockHash';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
-import { buildProceduralPropLod2Bundle } from './worldPropLod2';
+import { buildProceduralPropLod1Bundle, buildProceduralPropLod2Bundle } from './worldPropLod2';
 import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 import {
+  archAssetForSynth,
   mergeStaticFurnitureGroup,
   partitionScatterKeys,
+  poiToInstancedProps,
+  pushFortInstances,
   resolvePropBundle,
+  villagePropsToInstancedProps,
+  type InstancedWorldProp,
 } from './worldScatterBatch';
 
-export type InstancedWorldProp = Pick<
-  WorldScatterInstance,
-  'asset' | 'position' | 'rotationY' | 'scale'
-> & {
-  readonly scaleVec?: readonly [number, number, number];
-};
-
-export const poiToInstancedProps = (pois: readonly WorldCompiledPoi[]): InstancedWorldProp[] =>
-  pois.map((p) => ({
-    asset: p.asset,
-    position: p.position,
-    rotationY: (p.facingDeg * Math.PI) / 180,
-    scale: p.scale,
-  }));
-
-export const villagePropsToInstancedProps = (
-  settlements: readonly WorldCompiledSettlement[],
-  inBox: (x: number, z: number) => boolean,
-): InstancedWorldProp[] => {
-  const out: InstancedWorldProp[] = [];
-  for (const s of settlements) {
-    for (const prop of s.village?.props ?? []) {
-      if (!inBox(prop.position[0], prop.position[2])) continue;
-      out.push({
-        asset: prop.asset,
-        position: prop.position,
-        rotationY: (prop.facingDeg * Math.PI) / 180,
-        scale: prop.scale,
-      });
-    }
-  }
-  return out;
-};
-
-const archAssetForSynth = (
-  palette: WorldSettlementPalette,
-  archetype: string,
-  wallTintR: number,
-): string => {
-  const variant =
-    archetype === 'civic_keep' || archetype === 'rural_homestead'
-      ? 0
-      : Math.round(wallTintR * 100) % 2;
-  return `arch_${palette}_${archetype}_${variant}`;
-};
-
-const pushFortInstances = (
-  palette: WorldSettlementPalette,
-  fort: NonNullable<NonNullable<WorldCompiledSettlement['village']>['fortification']>,
-  inBox: (x: number, z: number) => boolean,
-  out: InstancedWorldProp[],
-): void => {
-  for (const w of fort.wallSegments) {
-    const mx = (w.start[0] + w.end[0]) * 0.5;
-    const mz = (w.start[1] + w.end[1]) * 0.5;
-    if (!inBox(mx, mz)) continue;
-    const [dx, dz] = [w.end[0] - w.start[0], w.end[1] - w.start[1]];
-    out.push({
-      asset: `arch_${palette}_fort_wall`,
-      position: [mx, w.baseY, mz],
-      rotationY: Math.atan2(-dz, dx),
-      scale: 1,
-      scaleVec: [Math.hypot(dx, dz), Math.max(4, w.topY - w.baseY), w.thickness],
-    });
-  }
-  for (const t of fort.towers) {
-    if (!inBox(t.pos[0], t.pos[1])) continue;
-    out.push({
-      asset: `arch_${palette}_fort_tower`,
-      position: [t.pos[0], t.baseY, t.pos[1]],
-      rotationY: 0,
-      scale: 1,
-      scaleVec: [t.radius * 2, Math.max(6, t.topY - t.baseY), t.radius * 2],
-    });
-  }
-  for (const g of fort.gatehouses) {
-    if (!inBox(g.pos[0], g.pos[1])) continue;
-    out.push({
-      asset: `arch_${palette}_fort_gate`,
-      position: [g.pos[0], g.baseY, g.pos[1]],
-      rotationY: (g.facingDeg * Math.PI) / 180,
-      scale: 1,
-      scaleVec: [g.portalWidth + 3.2, Math.max(8, g.topY - g.baseY), 4.4],
-    });
-  }
-};
+export { poiToInstancedProps, villagePropsToInstancedProps, type InstancedWorldProp };
 
 /** Converts synthesized buildings and fortification walls/towers/gatehouses into GPU-instanced props. */
 export const settlementArchToInstancedProps = (
@@ -192,11 +107,17 @@ const maxSpeciesScale = (species: string): readonly [number, number] =>
       ? [1.1, 1.14]
       : [1, 1];
 
+interface ScatterMatFactories {
+  readonly leafBlock?: () => number;
+  readonly foliage?: () => number;
+}
+
 const buildInstancedAssetNode = (
   name: string,
   meshName: string,
   bundle: {
     readonly trunk: PropGeometry;
+    readonly leafBlocks: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
     readonly foliage: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
   },
   attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
@@ -204,13 +125,16 @@ const buildInstancedAssetNode = (
   meshes: GltfMesh[],
   nodes: GltfNode[],
   materialIdx: number,
-  ensureFoliageMatIdx?: () => number,
+  mats: ScatterMatFactories,
 ): { readonly nodeIdx: number; readonly primCount: number } => {
   const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
-  if (bundle.foliage && ensureFoliageMatIdx) {
+  if (bundle.leafBlocks && mats.leafBlock) {
     prims.push(
-      compilePropPrimitive(writer, bundle.foliage, ensureFoliageMatIdx(), bundle.foliage.uv1),
+      compilePropPrimitive(writer, bundle.leafBlocks, mats.leafBlock(), bundle.leafBlocks.uv1),
     );
+  }
+  if (bundle.foliage && mats.foliage) {
+    prims.push(compilePropPrimitive(writer, bundle.foliage, mats.foliage(), bundle.foliage.uv1));
   }
   const meshIdx = meshes.push({ name: meshName, primitives: prims }) - 1;
   const nodeIdx =
@@ -239,6 +163,63 @@ const buildGroupAttributes = (
   };
 };
 
+const appendGroupLodNodes = (
+  asset: string,
+  bundle: ReturnType<typeof resolvePropBundle>,
+  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
+  lod0Idx: number,
+  includeLod2: boolean,
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  materialIdx: number,
+  mats: ScatterMatFactories,
+): void => {
+  if (bundle.lod1) {
+    const b1 = { trunk: bundle.lod1, leafBlocks: null, foliage: null };
+    const { nodeIdx: l1 } = buildInstancedAssetNode(
+      `inst_${asset}_LOD1`,
+      `archlod1_${asset}`,
+      b1,
+      attributes,
+      writer,
+      meshes,
+      nodes,
+      materialIdx,
+      {},
+    );
+    nodes[lod0Idx]!.extensions = { ...nodes[lod0Idx]!.extensions, MSFT_lod: { ids: [l1] } };
+    return;
+  }
+  if (!includeLod2) return;
+  const l1 = buildInstancedAssetNode(
+    `inst_${asset}_LOD1`,
+    `scatter_${asset}_LOD1`,
+    buildProceduralPropLod1Bundle(asset),
+    attributes,
+    writer,
+    meshes,
+    nodes,
+    materialIdx,
+    mats,
+  );
+  const l2 = buildInstancedAssetNode(
+    `inst_${asset}_LOD2`,
+    `scatter_${asset}_LOD2`,
+    buildProceduralPropLod2Bundle(asset),
+    attributes,
+    writer,
+    meshes,
+    nodes,
+    materialIdx,
+    mats,
+  );
+  nodes[lod0Idx]!.extensions = {
+    ...nodes[lod0Idx]!.extensions,
+    MSFT_lod: { ids: [l1.nodeIdx, l2.nodeIdx] },
+  };
+};
+
 const emitInstancedGroup = (
   asset: string,
   group: readonly InstancedWorldProp[],
@@ -247,12 +228,12 @@ const emitInstancedGroup = (
   nodes: GltfNode[],
   children: number[],
   materialIdx: number,
-  ensureFoliageMatIdx?: () => number,
+  mats: ScatterMatFactories,
   includeLod2 = false,
 ): number => {
   const bundle = resolvePropBundle(asset);
   const attributes = buildGroupAttributes(group, classifyPropAsset(asset).species, writer);
-  const { nodeIdx: lod0Idx, primCount } = buildInstancedAssetNode(
+  const { nodeIdx, primCount } = buildInstancedAssetNode(
     `inst_${asset}`,
     `scatter_${asset}`,
     bundle,
@@ -261,36 +242,21 @@ const emitInstancedGroup = (
     meshes,
     nodes,
     materialIdx,
-    ensureFoliageMatIdx,
+    mats,
   );
-  children.push(lod0Idx);
-  if (bundle.lod1) {
-    const { nodeIdx: lod1Idx } = buildInstancedAssetNode(
-      `inst_${asset}_LOD1`,
-      `archlod1_${asset}`,
-      { trunk: bundle.lod1, foliage: null },
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      materialIdx,
-    );
-    nodes[lod0Idx]!.extensions = { ...nodes[lod0Idx]!.extensions, MSFT_lod: { ids: [lod1Idx] } };
-  } else if (includeLod2) {
-    const { nodeIdx: lod2Idx } = buildInstancedAssetNode(
-      `inst_${asset}_LOD2`,
-      `scatter_${asset}_LOD2`,
-      buildProceduralPropLod2Bundle(asset),
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      materialIdx,
-      ensureFoliageMatIdx,
-    );
-    children.push(lod2Idx);
-    nodes[lod0Idx]!.extensions = { ...nodes[lod0Idx]!.extensions, MSFT_lod: { ids: [lod2Idx] } };
-  }
+  children.push(nodeIdx);
+  appendGroupLodNodes(
+    asset,
+    bundle,
+    attributes,
+    nodeIdx,
+    includeLod2,
+    writer,
+    meshes,
+    nodes,
+    materialIdx,
+    mats,
+  );
   return primCount;
 };
 
@@ -302,7 +268,7 @@ export const appendChunkScatterNodes = (
   nodes: GltfNode[],
   children: number[],
   materialIdx: number,
-  ensureFoliageMatIdx?: () => number,
+  mats: ScatterMatFactories = {},
   lodBudgetOrIncludeLod2: number | boolean = 12,
   includeLod2Opt = false,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
@@ -327,7 +293,7 @@ export const appendChunkScatterNodes = (
       nodes,
       children,
       materialIdx,
-      ensureFoliageMatIdx,
+      mats,
       includeLod2,
     );
   }
@@ -373,6 +339,7 @@ const computeLocalPropBox = (asset: string): LocalBox => {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
+  if (bundle.leafBlocks) expandPositions(bundle.leafBlocks.positions, lo, hi);
   if (bundle.foliage) expandPositions(bundle.foliage.positions, lo, hi);
   if (isArchAsset(asset)) {
     const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
@@ -440,7 +407,25 @@ export const buildScatterMaterial = (
   normalTexture: { index: atlas.normal, scale: 1 },
 });
 
-/** Dedicated alpha-cutout botanical tree/shrub canopy material with wind-sway and SSS metadata. */
+/** Opaque/depth-writing voxel leaf-block crown material (`world_leaf_block`) casting real CSM shadows. */
+export const buildTreeLeafBlockMaterial = (
+  atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
+): GltfMaterial => ({
+  name: 'world_leaf_block',
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: atlas.baseColor },
+    metallicRoughnessTexture: { index: atlas.metallicRoughness },
+    metallicFactor: 1,
+    roughnessFactor: 1,
+  },
+  normalTexture: { index: atlas.normal, scale: 1 },
+  extras: {
+    ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
+    ashfoxSss: { strength: 0.24, color: [0.42, 0.58, 0.2], power: 2.2 },
+  },
+});
+
+/** Dedicated alpha-cutout outer rim sprig material (`world_foliage_mask`) with wind-sway and SSS. */
 export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   name: 'world_foliage_mask',
   pbrMetallicRoughness: {

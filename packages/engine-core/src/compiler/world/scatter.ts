@@ -81,10 +81,10 @@ const hitsSettlementExclusion = (
 const hitsBuildingClearance = (
   wx: number,
   wz: number,
-  propRadius: number,
+  crownRadius: number,
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
-  const minClear = propRadius + 0.6;
+  const minClear = crownRadius + 0.75;
   for (const s of settlements) {
     for (const p of s.placements) {
       if (distToPlacementBox(p, wx, wz) < minClear) return true;
@@ -104,10 +104,20 @@ const hitsBuildingClearance = (
   return false;
 };
 
+const isNearRoadOrBuilding = (
+  wx: number,
+  wz: number,
+  crownRadius: number,
+  roads: readonly WorldCompiledRoad[],
+  settlements: readonly WorldCompiledSettlement[],
+): boolean =>
+  hitsBuildingClearance(wx, wz, crownRadius + 2.0, settlements) ||
+  roads.some((r) => distToPolyline(wx, wz, r.points) <= r.width * 0.5 + crownRadius + 2.0);
+
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
-  // Single-authority hard exclusion: zero trees/shrubs near buildings or inside any village zone,
-  // regardless of whether `avoid` names `settlements`.
-  if (hitsBuildingClearance(wx, wz, ctx.propRadius, ctx.settlements)) return true;
+  // Single-authority hard exclusion: r_crown + 0.75m building clearance + village exclusion.
+  const crownRadius = ctx.propRadius * Math.max(1, ctx.rule.scaleRange[1]);
+  if (hitsBuildingClearance(wx, wz, crownRadius, ctx.settlements)) return true;
   if (isVillageOrBuildingLandUse(landUseAt(ctx.landUse, wx, wz))) return true;
   const { avoid } = ctx.rule;
   if (avoid.includes('settlements') && hitsSettlementExclusion(wx, wz, ctx.settlements)) {
@@ -246,6 +256,13 @@ const tryPlaceCandidate = (
   buckets.set(key, bucket);
   placed.push([wx, wz]);
   const [sMin, sMax] = ctx.rule.scaleRange;
+  const rawScale = sMin + rng() * (sMax - sMin);
+  // Tree crowns start at 3.5m local Y; enforce >= 2.8m walkable headroom (scale >= 0.8) near paths/buildings.
+  const crownRadius = ctx.propRadius * Math.max(1, sMax);
+  const scale =
+    ctx.propRadius >= 3.0 && isNearRoadOrBuilding(wx, wz, crownRadius, ctx.roads, ctx.settlements)
+      ? Math.max(rawScale, 2.8 / 3.5)
+      : rawScale;
   const elevation = sampleVoxelColumnElevation(
     ctx.heights,
     ctx.gridSize,
@@ -259,7 +276,7 @@ const tryPlaceCandidate = (
     asset: ctx.rule.asset,
     position: [wx, elevation, wz],
     rotationY: rng() * Math.PI * 2,
-    scale: sMin + rng() * (sMax - sMin),
+    scale,
     biome,
   };
 };

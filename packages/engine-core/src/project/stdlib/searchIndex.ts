@@ -216,7 +216,7 @@ const indexModule = (desc: VirtualModuleDescription): IndexedModule => {
     ...leadingCommentTokens,
     ...inlineCommentTokens,
     ...bodyTokens,
-    ...indexedExports.flatMap((exp) => [...exp.tokens]),
+    ...indexedExports.flatMap((exp) => [exp.normalizedName, ...exp.tokens]),
   ]);
   return {
     desc,

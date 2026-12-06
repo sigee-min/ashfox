@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -172,5 +174,19 @@ world vista_probe {
     zoom: 0.85,
   });
 }
+
+// world_leaf_block must NOT be matched by SHADOW_EXCLUDE so voxel tree crowns cast CSM shadows.
+const renderAtmoSrc = fs.readFileSync(
+  path.resolve(__dirname, '../../../render-core/src/worldAtmo.ts'),
+  'utf8',
+);
+const shadowReMatch = /const SHADOW_EXCLUDE\s*=\s*(\/[^;]+\/i?);/.exec(renderAtmoSrc);
+assert.ok(shadowReMatch, 'render-core/src/worldAtmo.ts defines SHADOW_EXCLUDE');
+const shadowExclude = new RegExp(
+  shadowReMatch[1]!.slice(1, shadowReMatch[1]!.lastIndexOf('/')),
+  'i',
+);
+assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), false);
+assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
 
 console.log('world atmosphere authority tests ok');

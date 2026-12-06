@@ -76,6 +76,12 @@ assert.equal(withoutNs.result!.namespace, null);
 assert.equal(withoutNs.result!.matches[0]?.module, 'structure/interior/tavern');
 assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('TavernBar'));
 
+for (const foliageExport of ['OakTree', 'BirchTree', 'PineTree', 'Bush']) {
+  const folRes = searchJson(['search', foliageExport, '--limit', '3']);
+  assert.equal(folRes.result!.matches[0]?.module, 'model/nature/foliage');
+  assert.ok(folRes.result!.matches[0]!.matchedExports.includes(foliageExport));
+}
+
 const textOut = runCli(['library', 'std', 'search', 'bell_chime', '--limit', '2']);
 assert.equal(textOut.status, 0, textOut.stderr);
 assert.match(textOut.stdout, /sound\/ui\/chime/);
@@ -154,6 +160,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['lightning bolt volt arc', ['vfx/element/lightning']],
   ['boulder cliff ore rock formation', ['model/nature/rock']],
   ['campfire foliage grass berry bush', ['model/nature/foliage']],
+  ['oak tree pine birch foliage', ['model/nature/foliage']],
 ];
 assert.ok(AGENT_PROMPTS.length >= 24);
 

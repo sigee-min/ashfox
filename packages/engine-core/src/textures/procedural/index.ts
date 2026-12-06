@@ -19,6 +19,7 @@ import {
   samplePropBarkTop,
   samplePropCloth,
   samplePropGlassGlow,
+  samplePropLeafBirch,
   samplePropLeafBroad,
   samplePropLeafFrond,
   samplePropLeafNeedle,
@@ -105,6 +106,12 @@ const PROP_SPECS: Readonly<Record<string, ProceduralSpec>> = {
     sample: samplePropLeafBroad,
     metallic: 0,
     region: 'prop_leaf_broad',
+    aoStrength: 1.0,
+  },
+  prop_leaf_birch: {
+    sample: samplePropLeafBirch,
+    metallic: 0,
+    region: 'prop_leaf_birch',
     aoStrength: 1.0,
   },
   prop_leaf_needle: {
