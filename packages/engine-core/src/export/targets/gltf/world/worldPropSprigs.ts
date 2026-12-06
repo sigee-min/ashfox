@@ -42,8 +42,12 @@ export const crownSwayWeight = (
   return clamp01(hFrac * 0.72 + rFrac * 0.28);
 };
 
-/** Derives the unified cantilever wind sway specification for a voxel crown + rim sprigs. */
-export const buildCrownSwaySpec = (grid: VoxelGrid, seed: number): CrownSwaySpec => {
+/** Derives the unified cantilever wind sway specification for a voxel crown + botanical shell. */
+export const buildCrownSwaySpec = (
+  grid: VoxelGrid,
+  seed: number,
+  cards: readonly BotanicalCard[] = [],
+): CrownSwaySpec => {
   let minY = Infinity;
   let maxY = -Infinity;
   let maxR = 0.5;
@@ -52,6 +56,15 @@ export const buildCrownSwaySpec = (grid: VoxelGrid, seed: number): CrownSwaySpec
     minY = Math.min(minY, y * grid.size);
     maxY = Math.max(maxY, (y + 1) * grid.size);
     maxR = Math.max(maxR, Math.hypot(x * grid.size, z * grid.size) + grid.size * 0.5);
+  }
+  for (const card of cards) {
+    minY = Math.min(minY, card.origin[1], card.tip[1] - card.halfWidth);
+    maxY = Math.max(maxY, card.origin[1], card.tip[1] + card.halfWidth);
+    maxR = Math.max(
+      maxR,
+      Math.hypot(card.origin[0], card.origin[2]),
+      Math.hypot(card.tip[0], card.tip[2]) + card.halfWidth,
+    );
   }
   const pivotY = minY <= grid.size ? 0 : Math.max(0, minY - grid.size * 0.5);
   const spanH = Math.max(0.5, maxY - pivotY);
@@ -126,8 +139,8 @@ const emitSprigCard = (
   for (let i = 1; i < hull.length - 1; i += 1) idx.push(base, base + i, base + i + 1);
 };
 
-/** Meshes 0.3m outer rim sprig accents using the exact same cantilever sway contract as leaf blocks. */
-export const meshRimSprigCards = (
+/** Meshes crossed 2.5D botanical shell cards using the exact same cantilever sway contract as leaf blocks. */
+export const meshBotanicalShellCards = (
   cards: readonly BotanicalCard[],
   sway: CrownSwaySpec | null,
 ): PropFoliageGeometry | null => {

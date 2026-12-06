@@ -45,6 +45,7 @@ interface GltfDoc {
   materials: {
     name?: string;
     alphaMode?: string;
+    alphaCutoff?: number;
     doubleSided?: boolean;
     pbrMetallicRoughness?: {
       baseColorTexture?: { index: number };
@@ -106,7 +107,9 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         assert.ok(mat.extras?.ashfoxSss !== undefined, `${mesh.name} missing ashfoxSss`);
       } else {
         if (isLeafBlock) {
-          assert.equal(mat.alphaMode, undefined, `${mesh.name} leaf block must be opaque`);
+          assert.equal(mat.alphaMode, 'MASK', `${mesh.name} leaf block must use MASK`);
+          assert.equal(mat.alphaCutoff, 0.5, `${mesh.name} leaf block alphaCutoff 0.5`);
+          assert.equal(mat.doubleSided, true, `${mesh.name} leaf block doubleSided`);
           assert.ok(
             a.TEXCOORD_1 !== undefined,
             `${label} ${mesh.name} leaf block missing TEXCOORD_1`,
@@ -382,12 +385,13 @@ const run = async (): Promise<void> => {
     const slot = propRoleSlotIndex(role);
     const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * baseImg.width);
     const y0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4 + 1]! * baseImg.height);
-    let [lo, hi, maxSlope] = [255, 0, 0];
+    let [lo, hi, maxSlope, skyGap] = [255, 0, 0, 0];
     for (let y = 0; y < TERRAIN_ATLAS_SPEC.tilePx; y += 1) {
       for (let x = 0; x < TERRAIN_ATLAS_SPEC.tilePx; x += 1) {
         const off = ((y0 + y) * baseImg.width + x0 + x) * 4;
         lo = Math.min(lo, baseImg.rgba[off]!);
         hi = Math.max(hi, baseImg.rgba[off]!);
+        if (baseImg.rgba[off + 3]! < 128) skyGap += 1;
         maxSlope = Math.max(
           maxSlope,
           Math.hypot(normImg.rgba[off]! / 255 - 0.5, normImg.rgba[off + 1]! / 255 - 0.5),
@@ -396,6 +400,13 @@ const run = async (): Promise<void> => {
     }
     assert.ok(hi - lo >= 100, `${role} contrast ${hi - lo} must be >= 100`);
     assert.ok(maxSlope >= 0.08, `${role} normal relief ${maxSlope.toFixed(3)} must be >= 0.08`);
+    if (role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle') {
+      const gapFrac = skyGap / (TERRAIN_ATLAS_SPEC.tilePx * TERRAIN_ATLAS_SPEC.tilePx);
+      assert.ok(
+        gapFrac >= 0.1 && gapFrac <= 0.28,
+        `${role} transparent sky-gap ${(gapFrac * 100).toFixed(1)}% outside 10%-28%`,
+      );
+    }
   }
 
   // Permanent CI gate: zero floating trunk gaps or detached leaves (100% 6-face connectivity from y=0).

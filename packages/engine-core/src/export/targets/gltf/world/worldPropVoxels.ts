@@ -13,9 +13,9 @@ import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
+  buildSpeciesBotanicalShell,
   buildSpeciesGrid,
   buildSpeciesLeafGrid,
-  buildSpeciesRimSprigs,
   classifyPropAsset,
   decodeVoxelX,
   decodeVoxelY,
@@ -28,7 +28,7 @@ import {
 import {
   buildCrownSwaySpec,
   crownSwayWeight,
-  meshRimSprigCards,
+  meshBotanicalShellCards,
   type CrownSwaySpec,
   type PropFoliageGeometry,
 } from './worldPropSprigs';
@@ -460,12 +460,12 @@ export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => 
   const seed = hashString(asset);
   const trunk = meshVoxelGrid(buildSpeciesGrid(asset, createMulberry32(seed)));
   const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), 0.5);
-  const sway = leafGrid ? buildCrownSwaySpec(leafGrid, seed) : null;
+  const shellCards = leafGrid
+    ? buildSpeciesBotanicalShell(asset, leafGrid, createMulberry32(seed ^ 0x85ebca6b), 1.0)
+    : [];
+  const sway = leafGrid ? buildCrownSwaySpec(leafGrid, seed, shellCards) : null;
   const leafBlocks = leafGrid && sway ? meshLeafVoxelGrid(leafGrid, sway) : null;
-  const foliage = meshRimSprigCards(
-    buildSpeciesRimSprigs(asset, leafGrid, createMulberry32(seed ^ 0x85ebca6b)),
-    sway,
-  );
+  const foliage = meshBotanicalShellCards(shellCards, sway);
   const bundle: PropGeometryBundle = { trunk, leafBlocks, foliage };
   bundleCache.set(asset, bundle);
   return bundle;

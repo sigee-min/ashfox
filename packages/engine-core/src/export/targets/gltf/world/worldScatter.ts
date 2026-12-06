@@ -407,7 +407,7 @@ export const buildScatterMaterial = (
   normalTexture: { index: atlas.normal, scale: 1 },
 });
 
-/** Opaque/depth-writing voxel leaf-block crown material (`world_leaf_block`) casting real CSM shadows. */
+/** Alpha-cutout porous voxel leaf-block crown material (`world_leaf_block`) casting dappled CSM shadows. */
 export const buildTreeLeafBlockMaterial = (
   atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
 ): GltfMaterial => ({
@@ -419,13 +419,16 @@ export const buildTreeLeafBlockMaterial = (
     roughnessFactor: 1,
   },
   normalTexture: { index: atlas.normal, scale: 1 },
+  alphaMode: 'MASK',
+  alphaCutoff: 0.5,
+  doubleSided: true,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
-    ashfoxSss: { strength: 0.24, color: [0.42, 0.58, 0.2], power: 2.2 },
+    ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },
   },
 });
 
-/** Dedicated alpha-cutout outer rim sprig material (`world_foliage_mask`) with wind-sway and SSS. */
+/** Dedicated alpha-cutout outer 2.5D botanical shell material (`world_foliage_mask`) with wind-sway and SSS. */
 export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   name: 'world_foliage_mask',
   pbrMetallicRoughness: {
@@ -434,7 +437,7 @@ export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial 
     roughnessFactor: 0.96,
   },
   alphaMode: 'MASK',
-  alphaCutoff: 0.45,
+  alphaCutoff: 0.5,
   doubleSided: true,
   extras: {
     ashfoxFlora: {
@@ -443,9 +446,9 @@ export const buildTreeFoliageMaterial = (floraBaseTexIdx: number): GltfMaterial 
       swayFrequency: 1.15,
     },
     ashfoxSss: {
-      strength: 0.15,
-      color: [0.3, 0.44, 0.22],
-      power: 2.5,
+      strength: 0.32,
+      color: [0.58, 0.74, 0.24],
+      power: 2.2,
     },
   },
 });

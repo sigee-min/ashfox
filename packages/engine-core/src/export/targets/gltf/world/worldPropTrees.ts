@@ -1,6 +1,5 @@
-import { srgb, toLinear, type SrgbRgb } from '../../../../textures/colorSpace';
+import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import type { FloraCellId } from './worldFloraTex';
 import {
   DIRS_4,
   decodeVoxelX,
@@ -16,8 +15,10 @@ import {
   type PropCell,
   type VoxelGrid,
 } from './worldPropGrid';
+import { buildCrownBotanicalShell, type BotanicalShellSpec } from './worldPropShell';
 
 export {
+  buildCrownBotanicalShell,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
@@ -28,6 +29,7 @@ export {
   shadeLeafVolume,
   voxelKey,
   type BotanicalCard,
+  type BotanicalShellSpec,
   type PropCell,
   type VoxelGrid,
 };
@@ -184,114 +186,79 @@ interface VoxelDomeSpec {
   readonly rz: number;
 }
 
-const fillSteppedSlab = (
+const fillChamferedDisc = (
   raw: Map<number, PropSurfaceRole>,
   role: PropSurfaceRole,
   cx: number,
   cz: number,
-  y0: number,
-  y1: number,
+  y: number,
   radX: number,
   radZ: number,
-  voxelSize: number,
+  baseSize: number,
 ): void => {
-  // Snap slab bounds to even 2-cell steps at 0.5m so tiers align cleanly for 60-75% greedy merge.
-  const snap = voxelSize <= 0.5 ? 2 : 1;
-  const align = (v: number) => Math.round(v / snap) * snap;
-  const [x0, x1] = [align((cx - radX) / voxelSize), align((cx + radX) / voxelSize)];
-  const [z0, z1] = [align((cz - radZ) / voxelSize), align((cz + radZ) / voxelSize)];
-  const hw = Math.max(1, Math.round((x1 - x0) * 0.5));
-  const hd = Math.max(1, Math.round((z1 - z0) * 0.5));
-  const cornerCut = hw >= 4 && hd >= 4 ? (voxelSize <= 0.5 ? 2 : 1) : 0;
-  for (let y = y0; y <= y1; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
-      const ex = Math.min(x - x0, x1 - x);
-      for (let z = z0; z <= z1; z += 1) {
-        const ez = Math.min(z - z0, z1 - z);
-        if (ex + ez >= cornerCut) raw.set(voxelKey(x, y, z), role);
-      }
+  const cxI = Math.round(cx / baseSize);
+  const czI = Math.round(cz / baseSize);
+  const rx = Math.max(1, Math.round(radX / baseSize));
+  const rz = Math.max(1, Math.round(radZ / baseSize));
+  const cornerCut = rx >= 3 && rz >= 3 ? 2 : rx >= 2 && rz >= 2 ? 1 : 0;
+  for (let dx = -rx; dx <= rx; dx += 1) {
+    const ex = rx - Math.abs(dx);
+    for (let dz = -rz; dz <= rz; dz += 1) {
+      const ez = rz - Math.abs(dz);
+      if (ex + ez >= cornerCut) raw.set(voxelKey(cxI + dx, y, czI + dz), role);
     }
   }
 };
 
-const fillVoxelDome = (
+const fillRoundedDome = (
   raw: Map<number, PropSurfaceRole>,
   role: PropSurfaceRole,
   dome: VoxelDomeSpec,
-  voxelSize: number,
+  baseSize: number,
   minCellY: number,
 ): void => {
-  const tierH = voxelSize <= 0.5 ? 2 : 1;
-  // Align dome base Y to tierH multiples (e.g. 8, 10, 12, 14, 16) so 2-cell walls never cross 4-cell UV tile seams.
-  const rawBase = Math.round((dome.cy - dome.ry * 0.45) / voxelSize);
-  const baseCellY = Math.max(minCellY, Math.round(rawBase / tierH) * tierH);
-  const totalLayers = Math.max(4, Math.round((dome.ry * 1.5) / voxelSize));
-  const tierCount = Math.max(2, Math.min(3, Math.ceil(totalLayers / tierH)));
-  for (let t = 0; t < tierCount; t += 1) {
-    const scale = t === 0 ? 1.0 : t === 1 ? 0.72 : 0.46;
-    const y0 = baseCellY + t * tierH;
-    const y1 = y0 + tierH - 1;
-    fillSteppedSlab(
+  const y0 = Math.max(minCellY, Math.round((dome.cy - dome.ry * 0.45) / baseSize));
+  const y1 = Math.max(y0 + 2, Math.round((dome.cy + dome.ry * 0.65) / baseSize));
+  const span = Math.max(1, y1 - y0);
+  // Crisp rounded pad tiers (1.0m max vertical wall, chamfered top/corners — zero 2m slabs).
+  for (let y = y0; y <= y1; y += 1) {
+    const t = (y - y0) / span;
+    const profile = t <= 0.45 ? 1.0 : t <= 0.78 ? 0.75 : 0.5;
+    fillChamferedDisc(
       raw,
       role,
       dome.cx,
       dome.cz,
-      y0,
-      y1,
-      dome.rx * scale,
-      dome.rz * scale,
-      voxelSize,
+      y,
+      dome.rx * profile,
+      dome.rz * profile,
+      baseSize,
     );
   }
 };
 
-/** Adds 1-2 block hanging outer rim skirts along cardinal lobe perimeters while preserving headroom. */
-const addHangingRimSkirt = (
-  raw: Map<number, PropSurfaceRole>,
-  role: PropSurfaceRole,
-  minCellY: number,
-  dropBlocks: number,
-): void => {
-  const rimKeys: number[] = [];
-  for (const key of raw.keys()) {
-    const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
-    if (y - 1 < minCellY || raw.has(voxelKey(x, y - 1, z))) continue;
-    const isCardinalRim = DIRS_4.some(([dx, dz]) => !raw.has(voxelKey(x + dx, y, z + dz)));
-    if (isCardinalRim && ((Math.floor((x + 512) / 4) + Math.floor((z + 512) / 4)) & 1) === 0) {
-      rimKeys.push(key);
-    }
-  }
-  for (const key of rimKeys) {
-    const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
-    for (let d = 1; d <= dropBlocks; d += 1) {
-      if (y - d >= minCellY) raw.set(voxelKey(x, y - d, z), role);
-    }
-  }
-};
-
-/** Oak: 5 overlapping hemispherical voxel domes (5.0m-6.8m span), flat under-tiers, hanging skirts. */
+/** Oak: recessed organic multi-dome porous voxel core (0.4m inset behind 2.5D cluster shell). */
 export const buildOakLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
   const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
   const minCellY = Math.ceil(4.0 / baseSize);
   const domes: VoxelDomeSpec[] = [
-    { cx: 0, cy: 6.2, cz: 0, rx: 2.5, ry: 2.2, rz: 2.5 },
-    { cx: 0, cy: 7.8, cz: 0, rx: 1.8, ry: 1.5, rz: 1.8 },
+    { cx: 0, cy: 6.1, cz: 0, rx: 2.1, ry: 1.9, rz: 2.1 },
+    { cx: 0, cy: 7.7, cz: 0, rx: 1.45, ry: 1.35, rz: 1.45 },
   ];
   for (let i = 0; i < 4; i += 1) {
     const a = (i / 4) * Math.PI * 2 + 0.35 + rng() * 0.25;
-    const dist = 1.6 + rng() * 0.3;
+    const dist = 1.4 + rng() * 0.25;
     domes.push({
       cx: Math.cos(a) * dist,
-      cy: 4.8 + (i % 2) * 0.8,
+      cy: 5.0 + (i % 2) * 0.7,
       cz: Math.sin(a) * dist,
-      rx: 1.7,
-      ry: 1.5,
-      rz: 1.7,
+      rx: 1.4,
+      ry: 1.25,
+      rz: 1.4,
     });
   }
-  for (const dome of domes) fillVoxelDome(raw, 'prop_leaf_broad', dome, baseSize, minCellY);
-  addHangingRimSkirt(raw, 'prop_leaf_broad', minCellY, 2);
+  for (const dome of domes) fillRoundedDome(raw, 'prop_leaf_broad', dome, baseSize, minCellY);
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
@@ -299,47 +266,28 @@ export const buildOakLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid 
   return shadeLeafVolume(gridRaw, voxelSize, srgb(0.24, 0.42, 0.26), srgb(0.56, 0.72, 0.32));
 };
 
-/** Birch: airy horizontal-stepped voxel leaf pads with sunlit golden-lime upper tiers. */
+/** Birch: recessed airy rounded leaf-pad domes with sunlit golden-lime upper tiers. */
 export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
   const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
   const minCellY = Math.ceil(4.0 / baseSize);
-  const padH = 2;
-  const pads: readonly (readonly [number, number, number, number])[] = [
-    [-1.0, 4.0, -0.5, 1.5],
-    [1.0, 5.0, 0.5, 1.5],
-    [-0.5, 7.0, 1.0, 1.4],
-    [0.5, 8.0, -1.0, 1.4],
-    [0, 10.0, 0, 1.6],
+  const pads: readonly (readonly [number, number, number, number, number])[] = [
+    [-0.95, 4.7, -0.45, 1.25, 0.95],
+    [0.95, 5.6, 0.45, 1.25, 0.95],
+    [-0.45, 7.4, 0.9, 1.18, 0.95],
+    [0.5, 8.5, -0.9, 1.18, 0.95],
+    [0, 10.3, 0, 1.32, 1.05],
+    [0, 11.4, 0, 0.9, 0.85],
   ];
-  const jitter = (rng() - 0.5) * 0.2;
-  for (let i = 0; i < pads.length; i += 1) {
-    const [px, py, pz, pr] = pads[i]!;
-    const y0 = Math.max(minCellY, Math.round(py / baseSize));
-    fillSteppedSlab(
+  const jitter = (rng() - 0.5) * 0.16;
+  for (const [px, py, pz, pr, pry] of pads) {
+    fillRoundedDome(
       raw,
       'prop_leaf_birch',
-      px + jitter,
-      pz - jitter,
-      y0,
-      y0 + padH - 1,
-      pr,
-      pr,
+      { cx: px + jitter, cy: py, cz: pz - jitter, rx: pr, ry: pry, rz: pr },
       baseSize,
+      minCellY,
     );
-    if (i === pads.length - 1) {
-      fillSteppedSlab(
-        raw,
-        'prop_leaf_birch',
-        px,
-        pz,
-        y0 + padH,
-        y0 + padH * 2 - 1,
-        pr * 0.65,
-        pr * 0.65,
-        baseSize,
-      );
-    }
   }
   const gridRaw =
     voxelSize > baseSize
@@ -348,79 +296,45 @@ export const buildBirchLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGri
   return shadeLeafVolume(gridRaw, voxelSize, srgb(0.32, 0.5, 0.28), srgb(0.76, 0.84, 0.36));
 };
 
-/** Pine / Conifer: crisp stepped pyramidal voxel block whorls tapering to a voxel spire tip. */
+const fillChamferedLayer = (
+  raw: Map<number, PropSurfaceRole>,
+  role: PropSurfaceRole,
+  y: number,
+  radiusM: number,
+  baseSize: number,
+  crossOnly = false,
+): void => {
+  const nMax = crossOnly ? 1 : Math.max(1, Math.round(radiusM / baseSize));
+  const cornerCut = crossOnly ? 1 : nMax >= 4 ? 2 : nMax >= 2 ? 1 : 0;
+  for (let x = -nMax; x <= nMax; x += 1) {
+    const ex = nMax - Math.abs(x);
+    for (let z = -nMax; z <= nMax; z += 1) {
+      if (ex + (nMax - Math.abs(z)) >= cornerCut) raw.set(voxelKey(x, y, z), role);
+    }
+  }
+};
+
+/** Pine / Conifer: sawtooth whorl taper stepping on every 0.5m layer with chamfered corners and cluster apex. */
 export const buildConiferLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
   const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
   const minCellY = Math.ceil(4.0 / baseSize);
-  const maxCellY = Math.round(15.2 / baseSize);
-  const whorlStep = Math.round(2.0 / baseSize);
-  const numWhorls = Math.floor((maxCellY - minCellY) / whorlStep);
-  const jitter = (rng() - 0.5) * 0.12;
-  for (let w = 0; w < numWhorls; w += 1) {
-    const frac = w / numWhorls;
-    const y0 = minCellY + w * whorlStep;
-    const baseR = 3.2 * (1 - frac * 0.8) + jitter;
-    fillSteppedSlab(raw, 'prop_leaf_needle', 0, 0, y0, y0 + whorlStep - 1, baseR, baseR, baseSize);
+  const topWhorlY = 25;
+  const jitter = (rng() - 0.5) * 0.1;
+  for (let y = minCellY; y <= topWhorlY; y += 1) {
+    const phase = (y - minCellY) % 3;
+    const frac = (y - minCellY) / (topWhorlY - minCellY);
+    const spineR = 2.35 * (1 - frac * 0.72) + jitter;
+    const whorlDelta = phase === 0 ? 0.42 : phase === 1 ? 0.02 : -0.36;
+    const rM = Math.max(0.5, spineR + whorlDelta);
+    fillChamferedLayer(raw, 'prop_leaf_needle', y, rM, baseSize, rM <= 0.55);
   }
-  for (let y = minCellY + numWhorls * whorlStep; y <= maxCellY + 1; y += 1)
-    raw.set(voxelKey(0, y, 0), 'prop_leaf_needle');
+  fillChamferedLayer(raw, 'prop_leaf_needle', 26, 1.0, baseSize);
+  fillChamferedLayer(raw, 'prop_leaf_needle', 27, 0.6, baseSize);
+  fillChamferedLayer(raw, 'prop_leaf_needle', 28, 0.5, baseSize, true);
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)
       : raw;
   return shadeLeafVolume(gridRaw, voxelSize, srgb(0.18, 0.34, 0.27), srgb(0.38, 0.54, 0.32));
-};
-
-/** Places subtle 0.3m outer rim sprig accents (10-15% max) on select outer crown corners for LOD0. */
-export const buildCrownRimSprigs = (
-  leafGrid: VoxelGrid,
-  cell: FloraCellId,
-  innerTone: SrgbRgb,
-  outerTone: SrgbRgb,
-  swayRange: readonly [number, number],
-  rng: () => number,
-  maxCards: number,
-): BotanicalCard[] => {
-  const candidates: number[] = [];
-  for (const key of leafGrid.cells.keys()) {
-    const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
-    let emptyHoriz = 0;
-    for (const [dx, dz] of DIRS_4)
-      if (!leafGrid.cells.has(voxelKey(x + dx, y, z + dz))) emptyHoriz += 1;
-    if (emptyHoriz >= 2) candidates.push(key);
-  }
-  if (candidates.length === 0) return [];
-  candidates.sort((a, b) => a - b);
-  const stride = Math.max(1, Math.floor(candidates.length / maxCards));
-  const cards: BotanicalCard[] = [];
-  for (let i = 0; i < candidates.length && cards.length < maxCards; i += stride) {
-    const key = candidates[i]!;
-    const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
-    const rLen = Math.hypot(x, z) || 1;
-    const [nx, nz] = [x / rLen, z / rLen];
-    const [ox, oy, oz] = [
-      (x + nx * 0.45) * leafGrid.size,
-      (y + 0.45) * leafGrid.size,
-      (z + nz * 0.45) * leafGrid.size,
-    ];
-    const span = 0.28 + rng() * 0.06; // ~0.3m outer rim sprig accent
-    const tip: readonly [number, number, number] = [
-      ox + nx * span,
-      oy + (0.12 + rng() * 0.14),
-      oz + nz * span,
-    ];
-    const sway = swayRange[0] + (swayRange[1] - swayRange[0]) * 0.75;
-    cards.push({
-      cell,
-      origin: [ox, oy, oz],
-      tip,
-      halfWidth: 0.19 + rng() * 0.04,
-      rollRad: 0.35 + rng() * 0.8,
-      innerTint: toLinear(innerTone),
-      outerTint: toLinear(outerTone),
-      swayWeight: sway,
-    });
-  }
-  return cards;
 };

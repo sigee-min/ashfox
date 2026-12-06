@@ -1,6 +1,5 @@
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import type { FloraCellId } from './worldFloraTex';
 import {
   DEAD_BARK,
   MARKER_WOOD,
@@ -13,7 +12,7 @@ import {
   buildBirchLeafGrid,
   buildBirchTree,
   buildConiferLeafGrid,
-  buildCrownRimSprigs,
+  buildCrownBotanicalShell,
   buildDeadTree,
   buildOakLeafGrid,
   buildOakTree,
@@ -27,6 +26,7 @@ import {
   shadeLeafVolume,
   voxelKey,
   type BotanicalCard,
+  type BotanicalShellSpec,
   type PropCell,
   type VoxelGrid,
 } from './worldPropTrees';
@@ -230,21 +230,20 @@ const buildShrubBerries = (
   return overrides;
 };
 
-/** Grounded 3-tier rounded voxel bush mound with optional crimson berry block accents. */
+/** Compact inset 3-tier rounded voxel bush mound with optional crimson berry accents. */
 const buildShrubLeafGrid = (rng: () => number, berries: boolean, voxelSize = 0.25): VoxelGrid => {
   const baseSize = 0.25;
   const raw = new Map<number, PropSurfaceRole>();
   const h = 2;
-  for (const [y0, rad] of [
-    [0, 1.0],
-    [h, 0.75],
-    [h * 2, 0.5],
+  for (const [y0, r] of [
+    [0, 3],
+    [h, 2],
+    [h * 2, 1],
   ] as const) {
-    fillShrubTier(raw, y0, h, Math.max(1, Math.round(rad / baseSize / 2) * 2));
+    fillShrubTier(raw, y0, h, r);
   }
-  const r0 = Math.max(1, Math.round(1.0 / baseSize / 2) * 2);
   const overrides =
-    berries && voxelSize <= baseSize ? buildShrubBerries(raw, r0, h, rng) : undefined;
+    berries && voxelSize <= baseSize ? buildShrubBerries(raw, 3, h, rng) : undefined;
   const gridRaw = voxelSize > baseSize ? downsampleRawLeafVolume(raw, baseSize, voxelSize) : raw;
   return shadeLeafVolume(
     gridRaw,
@@ -393,24 +392,65 @@ export const buildSpeciesLeafGrid = (
   }
 };
 
-const RIM_SPRIG_SPEC: Readonly<
-  Partial<Record<PropVariant, readonly [FloraCellId, SrgbRgb, SrgbRgb, number]>>
-> = {
-  oak: ['broadleaf_cluster', srgb(0.32, 0.48, 0.25), srgb(0.46, 0.64, 0.3), 14],
-  birch: ['birch_spray', srgb(0.42, 0.56, 0.28), srgb(0.62, 0.74, 0.34), 12],
-  conifer: ['conifer_bough', srgb(0.22, 0.37, 0.27), srgb(0.32, 0.48, 0.3), 14],
-  palm: ['palm_frond', srgb(0.32, 0.48, 0.22), srgb(0.52, 0.68, 0.32), 8],
-  shrub: ['broadleaf_cluster', srgb(0.32, 0.48, 0.24), srgb(0.48, 0.64, 0.32), 8],
+const BOTANICAL_SHELL_SPEC: Readonly<Partial<Record<PropVariant, BotanicalShellSpec>>> = {
+  oak: {
+    cell: 'oak_cluster',
+    innerTone: srgb(0.32, 0.48, 0.25),
+    outerTone: srgb(0.52, 0.7, 0.32),
+    lod0Pairs: 16,
+    spanRange: [0.82, 1.12],
+    halfWidthRange: [0.46, 0.58],
+    pitchMode: 'broadleaf',
+  },
+  birch: {
+    cell: 'birch_sprig',
+    innerTone: srgb(0.42, 0.56, 0.28),
+    outerTone: srgb(0.72, 0.84, 0.38),
+    lod0Pairs: 15,
+    spanRange: [0.78, 1.08],
+    halfWidthRange: [0.43, 0.54],
+    pitchMode: 'birch',
+  },
+  conifer: {
+    cell: 'pine_bough',
+    apexCell: 'conifer_spire',
+    innerTone: srgb(0.22, 0.37, 0.27),
+    outerTone: srgb(0.36, 0.54, 0.32),
+    lod0Pairs: 19,
+    apexPairs: 2,
+    spanRange: [0.84, 1.15],
+    halfWidthRange: [0.45, 0.58],
+    pitchMode: 'conifer',
+  },
+  palm: {
+    cell: 'palm_frond',
+    innerTone: srgb(0.32, 0.48, 0.22),
+    outerTone: srgb(0.56, 0.74, 0.34),
+    lod0Pairs: 7,
+    spanRange: [0.88, 1.2],
+    halfWidthRange: [0.43, 0.52],
+    pitchMode: 'palm',
+  },
+  shrub: {
+    cell: 'oak_cluster',
+    innerTone: srgb(0.32, 0.48, 0.24),
+    outerTone: srgb(0.54, 0.7, 0.34),
+    lod0Pairs: 7,
+    spanRange: [0.76, 0.92],
+    halfWidthRange: [0.42, 0.47],
+    pitchMode: 'shrub',
+  },
 };
 
-/** Places subtle 0.3m outer rim sprig accents (10-15% max) on select outer crown corners on LOD0. */
-export const buildSpeciesRimSprigs = (
+/** Builds the lush crossed 2.5D outer botanical shell for LOD0 (full) and LOD1 (~50% hero cards). */
+export const buildSpeciesBotanicalShell = (
   asset: string,
   leafGrid: VoxelGrid | null,
   rng: () => number,
+  densityScale = 1.0,
 ): readonly BotanicalCard[] => {
   if (!leafGrid) return [];
-  const spec = RIM_SPRIG_SPEC[classifyPropAsset(asset).variant];
+  const spec = BOTANICAL_SHELL_SPEC[classifyPropAsset(asset).variant];
   if (!spec) return [];
-  return buildCrownRimSprigs(leafGrid, spec[0], spec[1], spec[2], [0.35, 0.95], rng, spec[3]);
+  return buildCrownBotanicalShell(leafGrid, spec, [0.35, 0.95], rng, densityScale);
 };

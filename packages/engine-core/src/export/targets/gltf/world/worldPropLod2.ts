@@ -3,7 +3,13 @@ import { srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace'
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import { propRoleUvRect } from './worldAtlas';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import { classifyPropAsset, hashString, buildSpeciesLeafGrid } from './worldPropShapes';
+import {
+  buildSpeciesBotanicalShell,
+  buildSpeciesLeafGrid,
+  classifyPropAsset,
+  hashString,
+} from './worldPropShapes';
+import { meshBotanicalShellCards } from './worldPropSprigs';
 import {
   buildCrownSwaySpec,
   buildProceduralPropBundle,
@@ -72,7 +78,7 @@ const pushLod2PrismTrunk = (
   return { positions, normals, uvs, colors: colors.finish(), indices };
 };
 
-/** Builds LOD1: pure 1.0m greedy voxel leaf-block crown (zero cards) + trunk. */
+/** Builds LOD1: 1.0m porous voxel leaf-block core + ~50% hero 2.5D botanical shell cards + trunk. */
 export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle => {
   const cached = lod1BundleCache.get(asset);
   if (cached) return cached;
@@ -83,10 +89,13 @@ export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle
   }
   const seed = hashString(asset);
   const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), 1.0);
-  const leafBlocks = leafGrid
-    ? meshLeafVoxelGrid(leafGrid, buildCrownSwaySpec(leafGrid, seed))
-    : null;
-  const bundle: PropGeometryBundle = { trunk: lod0.trunk, leafBlocks, foliage: null };
+  const shellCards = leafGrid
+    ? buildSpeciesBotanicalShell(asset, leafGrid, createMulberry32(seed ^ 0x85ebca6b), 0.5)
+    : [];
+  const sway = leafGrid ? buildCrownSwaySpec(leafGrid, seed, shellCards) : null;
+  const leafBlocks = leafGrid && sway ? meshLeafVoxelGrid(leafGrid, sway) : null;
+  const foliage = meshBotanicalShellCards(shellCards, sway);
+  const bundle: PropGeometryBundle = { trunk: lod0.trunk, leafBlocks, foliage };
   lod1BundleCache.set(asset, bundle);
   return bundle;
 };

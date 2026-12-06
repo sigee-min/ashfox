@@ -3,11 +3,17 @@ import { srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple, TexelSample } from './contract';
 import { periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 
-const neutral = (lum: number, height: number, roughness: number, region: string): TexelSample => {
+const neutral = (
+  lum: number,
+  height: number,
+  roughness: number,
+  region: string,
+  alpha = 1,
+): TexelSample => {
   // Neutral grayscale linear value whose sRGB byte stays >= 126 (0.50..0.99) for clean tinting.
   const lin = srgbChannelToLinear(clamp(lum, 0.5, 0.99));
   const rgb: LinearTriple = [lin, lin, lin];
-  return { rgb, height, roughness, region };
+  return { rgb, height, roughness, alpha, region };
 };
 
 /** Domain-warped vertical bark fissures & fibrous ridges (zero black cartoon grid lines). */
@@ -77,7 +83,24 @@ interface LeafClusterSpec {
   readonly needleStreak: boolean;
   readonly seed: number;
   readonly gapBias: number;
+  readonly skyRadius: number;
+  readonly skyEdge: number;
 }
+
+const needleStreakMask = (qu: number, qv: number, cellHash: number, enabled: boolean): boolean =>
+  !enabled || (Math.floor((qu * 64 + qv * 64 + cellHash * 3) * 2) & 3) !== 0;
+
+const leafClusterTier = (
+  inside: boolean,
+  f1: number,
+  sunF1: number,
+  edge: number,
+  spec: LeafClusterSpec,
+): number => {
+  if (!inside) return 0;
+  if (sunF1 > f1 + 0.04 || f1 < spec.radius * 0.38) return 3;
+  return edge < spec.gapBias + 0.07 ? 1 : 2;
+};
 
 const sampleCrispLeafClusters = (u: number, v: number, spec: LeafClusterSpec): TexelSample => {
   // Crisp 32x32-per-0.5m (128x128 tile) periodic pixel-cluster silhouettes + sharp relief bevels.
@@ -91,19 +114,22 @@ const sampleCrispLeafClusters = (u: number, v: number, spec: LeafClusterSpec): T
     0.88,
     spec.seed,
   );
-  const streak = spec.needleStreak
-    ? (Math.floor((qu * 64 + qv * 64 + vor.cellHash * 3) * 2) & 3) !== 0
-      ? 1
-      : 0
-    : 1;
-  const inside = vor.f1 < spec.radius && vor.edge > spec.gapBias && streak === 1 ? 1 : 0;
-  const isSunEdge = inside === 1 && (sunShift.f1 > vor.f1 + 0.04 || vor.f1 < spec.radius * 0.38);
-  const isMidRim = inside === 1 && vor.edge < spec.gapBias + 0.07;
-  const tier = inside === 0 ? 0 : isSunEdge ? 3 : isMidRim ? 1 : 2;
+  const inside =
+    vor.f1 < spec.radius &&
+    vor.edge > spec.gapBias &&
+    needleStreakMask(qu, qv, vor.cellHash, spec.needleStreak);
+  const isSkyGap = !inside && (vor.f1 >= spec.skyRadius || vor.edge <= spec.skyEdge);
+  const tier = leafClusterTier(inside, vor.f1, sunShift.f1, vor.edge, spec);
   const lumTable = [0.51, 0.66, 0.82 + vor.cellHash * 0.08, 0.96 + vor.cellHash * 0.03] as const;
   const heightTable = [0.1, 0.42, 0.72, 0.96] as const;
   const roughTable = [0.95, 0.86, 0.76, 0.64] as const;
-  return neutral(lumTable[tier]!, heightTable[tier]!, roughTable[tier]!, spec.region);
+  return neutral(
+    lumTable[tier]!,
+    heightTable[tier]!,
+    roughTable[tier]!,
+    spec.region,
+    isSkyGap ? 0 : 1,
+  );
 };
 
 export const samplePropLeafBroad = (u: number, v: number): TexelSample =>
@@ -114,16 +140,20 @@ export const samplePropLeafBroad = (u: number, v: number): TexelSample =>
     needleStreak: false,
     seed: 2411,
     gapBias: 0.045,
+    skyRadius: 0.61,
+    skyEdge: 0.013,
   });
 
 export const samplePropLeafBirch = (u: number, v: number): TexelSample =>
   sampleCrispLeafClusters(u, v, {
     region: 'prop_leaf_birch',
     cells: 20,
-    radius: 0.43,
+    radius: 0.45,
     needleStreak: false,
     seed: 2467,
-    gapBias: 0.07,
+    gapBias: 0.065,
+    skyRadius: 0.6,
+    skyEdge: 0.015,
   });
 
 export const samplePropLeafNeedle = (u: number, v: number): TexelSample =>
@@ -134,6 +164,8 @@ export const samplePropLeafNeedle = (u: number, v: number): TexelSample =>
     needleStreak: true,
     seed: 2503,
     gapBias: 0.04,
+    skyRadius: 0.6,
+    skyEdge: 0.01,
   });
 
 export const samplePropLeafFrond = (u: number, v: number): TexelSample => {

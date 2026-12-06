@@ -7,7 +7,10 @@ uniform float rough_val = 0.96;
 uniform float flora_time = 0.0;
 uniform float flora_amp = 0.14;
 uniform float flora_freq = 1.6;
+uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
 varying vec3 v_vn;
+varying vec3 v_world_pos;
+varying vec3 v_world_norm;
 void vertex() {
 	float t_sway = UV2.y;
 	if (t_sway > 0.0) {
@@ -37,12 +40,25 @@ void vertex() {
 		);
 	}
 	v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 void fragment() {
 	vec4 c = texture(albedo_tex, UV) * albedo_col * COLOR;
+	vec3 sdir = normalize(sun_dir);
+	vec3 vdir = normalize(CAMERA_POSITION_WORLD - v_world_pos);
+	vec3 wn = normalize(v_world_norm);
+	vec3 sss_half = normalize(sdir + wn * 0.45);
+	float back_dot = pow(clamp(dot(vdir, -sss_half), 0.0, 1.0), 2.2);
+	float wrap_sun = clamp(0.35 - 0.65 * dot(wn, sdir), 0.0, 1.0);
+	float hemi_up = 0.5 + 0.5 * wn.y;
+	float day_fade = max(0.15, clamp(sdir.y * 1.5 + 0.35, 0.0, 1.0));
+	vec3 sss_col = vec3(0.58, 0.74, 0.24);
 	ALBEDO = c.rgb;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
 	ROUGHNESS = rough_val;
 	NORMAL = normalize(v_vn);
+	BACKLIGHT = sss_col * 0.48 * day_fade;
+	EMISSION = c.rgb * (sss_col * (back_dot * 0.36 + wrap_sun * 0.07) + mix(vec3(0.04, 0.06, 0.04), vec3(0.10, 0.14, 0.06), hemi_up)) * day_fade;
 }

@@ -947,7 +947,7 @@ class AshfoxWorldHandle:
 		sm.resource_name = bm.resource_name
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		sm.set_shader_parameter("alpha_cut", 0.0 if is_leaf_block else bm.alpha_scissor_threshold)
+		sm.set_shader_parameter("alpha_cut", (bm.alpha_scissor_threshold if bm.alpha_scissor_threshold > 0.0 else 0.5) if is_leaf_block else bm.alpha_scissor_threshold)
 		sm.set_shader_parameter("rough_val", bm.roughness)
 		sm.set_shader_parameter("flora_amp", 0.14 if is_ground else 0.10)
 		sm.set_shader_parameter("flora_freq", 1.6 if is_ground else 1.15)
@@ -1127,6 +1127,7 @@ class AshfoxWorldHandle:
 			_sky_mat.set_shader_parameter("sun_dir", sun_dir)
 			_sky_mat.set_shader_parameter("sun_color", sun_col * (0.2 + 0.8 * daylight))
 			_sky_mat.set_shader_parameter("cloud_cover", ASHFOX_ATMO_CLOUD_COVERAGE)
+		_push_flora_param("sun_dir", sun_dir)
 		if _world_env != null and _world_env.environment != null:
 			var env := _world_env.environment
 			env.fog_enabled = true
@@ -1143,6 +1144,19 @@ class AshfoxWorldHandle:
 		_sky_time += dt
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter("sky_time", _sky_time)
+
+	func _push_flora_param(param: String, val: Variant) -> void:
+		if root == null:
+			return
+		var stack: Array = [root]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D and _is_flora_mesh(cur):
+				var m := (cur as MeshInstance3D).get_active_material(0)
+				if m is ShaderMaterial:
+					(m as ShaderMaterial).set_shader_parameter(param, val)
+			for child in cur.get_children():
+				stack.append(child)
 
 	func _push_water_param(param: String, val: Variant) -> void:
 		if _water_material is ShaderMaterial:

@@ -40,10 +40,10 @@ const CELL_GUTTER_PX = 6;
 const ATLAS_COLS = 8;
 
 export const FLORA_CELL_IDS = [
-  'conifer_bough',
+  'pine_bough',
   'conifer_spire',
-  'broadleaf_cluster',
-  'birch_spray',
+  'oak_cluster',
+  'birch_sprig',
   'palm_frond',
   'fern',
   'cattail_reeds',
@@ -86,10 +86,10 @@ const FLORA_SLOTS: readonly FloraSlotSpec[] = FLORA_CELL_IDS.map((id, i) => ({
 }));
 
 const CELL_PAINTERS: Readonly<Record<FloraCellId, (c: FloraCellCanvas) => void>> = {
-  conifer_bough: paintConiferBough,
+  pine_bough: paintConiferBough,
   conifer_spire: paintConiferSpire,
-  broadleaf_cluster: paintBroadleafCluster,
-  birch_spray: paintBirchSpray,
+  oak_cluster: paintBroadleafCluster,
+  birch_sprig: paintBirchSpray,
   palm_frond: paintPalmFrond,
   fern: paintFern,
   cattail_reeds: paintCattailReeds,
