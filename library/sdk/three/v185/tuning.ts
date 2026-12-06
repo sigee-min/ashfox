@@ -113,6 +113,7 @@ export interface AshfoxWaterTuningSpec {
 }
 
 export const ASHFOX_REFL_DETAIL_LAYER = 1;
+export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
 export const DEFAULT_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];
 export const ANIM_CULL_DISTANCE = 80;
 export const ENCOUNTER_SEED_MIX = 0x9e3779b9;
@@ -149,11 +150,11 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   cloudHorizonFadeMin: 0.012,
   cloudHorizonFadeMax: 0.1,
   cloudDensityOpacity: 0.96,
-  csmCascades: 3,
-  csmMaxFar: 360,
+  csmCascades: 2,
+  csmMaxFar: 240,
   csmLightFar: 900,
   csmLightMargin: 120,
-  csmShadowMapSize: 2048,
+  csmShadowMapSize: 1536,
   csmShadowBias: -0.00035,
   csmShadowNormalBias: 0.045,
   csmShadowRadius: 2.0,
@@ -176,7 +177,7 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   gtaoDistanceExponent: 1.6,
   gtaoThickness: 2.2,
   gtaoScale: 1.05,
-  gtaoSamples: 12,
+  gtaoSamples: 8,
   gtaoDistanceFalloff: 0.9,
   gtaoBlendIntensity: 0.85,
   bloomStrength: 0.14,
@@ -231,8 +232,8 @@ export const SDK_DEFAULT_WATER_TUNING: AshfoxWaterTuningSpec = {
   underwaterExtinction: [0.22, 0.065, 0.038],
   underwaterTint: [0.025, 0.19, 0.27],
   toksvigDistMeters: 38.0,
-  pomFadeStartM: 16.0,
-  pomFadeEndM: 25.0,
+  pomFadeStartM: 8.0,
+  pomFadeEndM: 16.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
   reflMaxFarM: 220,

@@ -259,16 +259,23 @@ const assertWaterAboveTerrain = (world: WorldProduct, span: number, step: number
     for (let ox = -half; ox < half; ox += span) {
       const water = buildVoxelRegionMesh(world, ox, oz, span, step).water;
       if (!water) continue;
-      for (let v = 0; v < water.positions.length / 3; v += 4) {
-        if (water.normals[v * 3 + 1]! <= 0.5) continue;
-        const xs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3]!);
-        const zs = [0, 1, 2, 3].map((k) => water.positions[(v + k) * 3 + 2]!);
-        const y = water.positions[v * 3 + 1]!;
+      for (let t = 0; t + 2 < water.indices.length; t += 3) {
+        const [i0, i1, i2] = [water.indices[t]!, water.indices[t + 1]!, water.indices[t + 2]!];
+        if (
+          water.normals[i0 * 3 + 1]! <= 0.5 ||
+          water.normals[i1 * 3 + 1]! <= 0.5 ||
+          water.normals[i2 * 3 + 1]! <= 0.5
+        ) {
+          continue;
+        }
+        const xs = [i0, i1, i2].map((k) => water.positions[k * 3]!);
+        const zs = [i0, i1, i2].map((k) => water.positions[k * 3 + 2]!);
+        const y = water.positions[i0 * 3 + 1]!;
         const xStart = Math.floor((Math.min(...xs) + 0.36 - ox) / step) * step + ox + step * 0.5;
         const xEnd = Math.max(...xs) - 0.36;
         const zStart = Math.floor((Math.min(...zs) + 0.36 - oz) / step) * step + oz + step * 0.5;
         const zEnd = Math.max(...zs) - 0.36;
-        const isFlat = water.normals[v * 3 + 1]! > 0.999;
+        const isFlat = water.normals[i0 * 3 + 1]! > 0.999;
         const minClear = isFlat ? WATER_QUANTUM : 0.25;
         for (let cz = zStart; cz <= zEnd + 1e-4; cz += step) {
           for (let cx = xStart; cx <= xEnd + 1e-4; cx += step) {

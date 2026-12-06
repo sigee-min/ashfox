@@ -8,17 +8,25 @@ uniform float uTime;
 uniform float uCloudCover;
 varying vec3 vDir;
 
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash21(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
 
 float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(
-    mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
     u.y
   );
+}
+
+float fbm2(vec2 p) {
+  return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + vec2(11.7, 7.3));
 }
 
 float fbm(vec2 p) {
@@ -44,6 +52,10 @@ float cumulusDensity(vec2 uv) {
   return d * 0.72 + puff * 0.28;
 }
 
+float cumulusCoarseDensity(vec2 uv) {
+  return fbm2(uv) * 0.72 + fbm2(uv * 2.35 + vec2(2.7, 4.1)) * 0.28;
+}
+
 void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y;
@@ -65,7 +77,7 @@ void main() {
     float thr1 = 0.65 - uCloudCover * 0.42;
     float c1 = smoothstep(thr1, thr1 + 0.12, shape1);
     vec2 sunStep = normalize(uSunDir.xz + vec2(0.0001, 0.0)) * 0.12;
-    float dSun = cumulusDensity(uv1 + sunStep);
+    float dSun = cumulusCoarseDensity(uv1 + sunStep);
     float selfShadow = smoothstep(-0.14, 0.14, dSun - shape1);
     float underShade = smoothstep(0.36, 0.78, shape1);
     vec3 cloudTop = mix(vec3(1.0, 0.99, 0.97), uSunColor * 1.06, ASHFOX_CLOUD_WARM_TOP_MIX) * (1.0 + pow(sd, 4.0) * 0.35);

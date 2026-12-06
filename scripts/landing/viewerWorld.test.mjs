@@ -44,22 +44,17 @@ try {
     tempDir,
     'harness',
     `
-        import * as THREE from 'three';
-        export { THREE };
-        export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-        export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-        export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
-        export {
-          MAX_CACHE_BYTES,
-          clearGlbCache,
-          fetchGlbBuffer,
-          getGlbCacheStats,
-        } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/cache.js'))};
-        export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/lod.js'))};
-        export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
-        export { createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldPost.ts'))};
-        export { createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldAtmo.ts'))};
-      `,
+    import * as THREE from 'three';
+    export { THREE };
+    export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/sharedTextures.js'))};
+    export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/cache.js'))};
+    export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/lod.js'))};
+    export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
+    export { createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldPost.ts'))};
+    export { createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldAtmo.ts'))};
+  `,
   );
 
   const seenFetch = [];
@@ -112,8 +107,8 @@ try {
   }
   const hzMesh = bundleRes.scene.getObjectByName('world_horizon')?.children[0];
   assert.ok(
-    hzMesh && hzMesh.visible === true && hzMesh.geometry.getIndex().count === 3,
-    'quantized scaled horizon keeps exterior tri via matrixWorld',
+    hzMesh && hzMesh.visible === true && hzMesh.geometry.getIndex().count === 6,
+    'runtime mounts world_horizon geometry untouched (compile-time stripped)',
   );
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));
@@ -210,18 +205,18 @@ try {
           await new Promise((r) => setTimeout(r, 5));
           activeLoads -= 1;
           const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-          const floraMat = new THREE.MeshStandardMaterial({
-            name: 'world_flora_mask',
-            map: tex,
-          });
+          const floraMat = new THREE.MeshStandardMaterial({ name: 'world_flora_mask', map: tex });
           floraMat.userData.ashfoxFlora = { windSway: true };
-          const floraMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floraMat);
-          floraMesh.name = 'chunk_flora';
-          const microProp = new THREE.Mesh(
-            new THREE.BoxGeometry(0.4, 0.6, 0.4),
-            new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+          const floraMesh = Object.assign(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), floraMat), {
+            name: 'chunk_flora',
+          });
+          const microProp = Object.assign(
+            new THREE.Mesh(
+              new THREE.BoxGeometry(0.4, 0.6, 0.4),
+              new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+            ),
+            { name: 'village_lantern' },
           );
-          microProp.name = 'village_lantern';
           g.add(floraMesh, microProp);
           return { scene: g };
         },
@@ -231,7 +226,7 @@ try {
         rafCalls.length >= 3,
         `6 chunks must commit <= 2 per rAF (got ${rafCalls.length} rAFs)`,
       );
-      assert.ok(initTextures.size >= 6, 'part textures must pre-upload via initTexture');
+      assert.equal(initTextures.size, 1, 'canonical world_flora_mask texture uploaded once');
       const ahead = chunkUrls.findIndex((u) => u.includes('c_2_0.glb'));
       const behind = chunkUrls.findIndex((u) => u.includes('c_0_1.glb'));
       assert.ok(ahead >= 0 && behind >= 0);
@@ -404,7 +399,10 @@ try {
       false,
       'dead bindLegacyDomControls purged',
     );
-    assert.match(postSrc, /captureOpaque/);
+    assert.equal(/captureOpaque/.test(postSrc), false, 'duplicate captureOpaque render purged');
+    assert.equal(/collectPostWater/.test(postSrc), false, 'per-frame scene.traverse purged');
+    assert.match(postSrc, /__ashfoxWaterPostRegistry/);
+    assert.match(postSrc, /blitFramebuffer/);
     assert.match(postSrc, /WATER_COMPOSITE_LAYER/);
   }
 
@@ -431,10 +429,7 @@ try {
         THREE.RGBAFormat,
       );
       atlas.needsUpdate = true;
-      const terrainMat = new THREE.MeshStandardMaterial({
-        name: 'world_terrain',
-        map: atlas,
-      });
+      const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
       terrainMat.userData.ashfoxTerrainArray = {
         cols: 2,
         rows: 1,

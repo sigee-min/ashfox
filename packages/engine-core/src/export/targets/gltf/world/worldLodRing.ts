@@ -16,15 +16,14 @@ import type { GreedyMeshBuffers } from './worldBuffer';
  *
  * Distance is measured from the camera to the nearest point of the chunk's bounding sphere
  * (`max(0, |camera - centre| - radius)`), never to its centre, so no block of a coarse level is
- * ever nearer than its ring. A level hands over to the next once its blocks shrink to about 10 px
- * in the reference view (1080 px tall, 60 degree vertical field of view): a 1 m block is 9.7 px at
- * 96 m, so ring k starts at 96 m times the block size of level k - 1.
+ * ever nearer than its ring. A level hands over to the next at `64 m` times the block size of
+ * level `k - 1` so distant chunks step cleanly into LOD1/LOD2 within interactive frame budgets.
  *
  * `MSFT_screencoverage` is the same switch expressed as the fraction of the reference viewport
  * height the bounding sphere covers at that distance; the last level is never culled (0).
  */
 const REFERENCE_VFOV_RAD = Math.PI / 3;
-const RING_METRES_PER_BLOCK_M = 96;
+const RING_METRES_PER_BLOCK_M = 64;
 
 /** Ring start distance of each chunk LOD, finest first (the chunk meta `lodDistances`). */
 export const worldLodDistances = (

@@ -5,10 +5,19 @@ import {
   type AshfoxTemplateCache,
 } from './assets';
 import { resolveRelUrl } from './helpers';
-import { ASHFOX_REFL_DETAIL_LAYER, SDK_DEFAULT_WATER_SETTINGS } from './tuning';
+import {
+  ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
+  SDK_DEFAULT_WATER_SETTINGS,
+} from './tuning';
 import type { AshfoxManifest } from './types';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
-import { advanceWaterMaterials, bindChunkWaterMeshes } from './worldFlora';
+import {
+  advanceWaterMaterials,
+  bindChunkWaterMeshes,
+  registerWaterPostEntries,
+  unregisterWaterPostEntries,
+} from './worldFlora';
 import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest, runWorldNavSearch } from './worldQuery';
 import { createWorldStreamer } from './worldStream';
@@ -26,7 +35,10 @@ import {
   createAshfoxWaterMaterial,
   extractWaterRippleMap,
 } from './worldWater';
-import { createAshfoxPlanarWaterController } from './worldWaterPlanar';
+import {
+  createAshfoxPlanarWaterController,
+  type AshfoxWaterHeightBins,
+} from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
 
 export function createWorldHandle(
@@ -119,7 +131,9 @@ export function createWorldHandle(
         (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater
           ? ownedCascadeMat
           : activeMat;
+      mesh.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
     }
+    unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
     activeWaterMats.clear();
     if (!customWaterMat && ownedWaterMat) activeWaterMats.add(ownedWaterMat);
     else if (
@@ -129,7 +143,9 @@ export function createWorldHandle(
     ) {
       activeWaterMats.add(customWaterMat as THREE.ShaderMaterial);
     }
-    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel ?? 0);
+    registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
+    const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
+    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel ?? 0, heightBins);
   };
   bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
   syncWaterBinding();
@@ -215,6 +231,7 @@ export function createWorldHandle(
     worldBaseUrl,
     templates,
     fetchFn,
+    scene,
     root,
     waterMeshes,
     planarWater,
@@ -341,12 +358,19 @@ export function createWorldHandle(
         if (idx >= 0) hooks.splice(idx, 1);
       }
       planarWater.dispose(scene);
+      unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
       activeWaterMats.clear();
       const arrCache = (root.userData as { __ashfoxArrCache?: Map<string, THREE.Texture> })
         .__ashfoxArrCache;
       if (arrCache) {
         for (const t of arrCache.values()) t.dispose();
         arrCache.clear();
+      }
+      const sharedMats = (root.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> })
+        .__ashfoxSharedWorldMats;
+      if (sharedMats) {
+        for (const m of sharedMats.values()) m.dispose();
+        sharedMats.clear();
       }
       post?.dispose();
       post = undefined;

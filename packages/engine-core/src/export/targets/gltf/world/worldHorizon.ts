@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldHorizonOuterHalf, worldHorizonStep } from '../../../../project/world/limits';
+import { worldHorizonOuterHalf } from '../../../../project/world/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { GltfBinaryWriter } from '../mesh/binary';
@@ -8,12 +8,10 @@ import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
-import { ATLAS_ALBEDO_SLOT_COUNT, ATLAS_SLOT_ALBEDO, atlasSlotAlbedoSrgb } from './worldAtlas';
-import { chunkLodBlockSizes } from './worldBorder';
+import { ATLAS_ALBEDO_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import type { GreedyMeshBuffers } from './worldBuffer';
-import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
+import { WATER_FLUSH_OFFSET } from './worldColumns';
 import { appendOuterHorizonRings } from './worldLodRing';
-import { buildVoxelRegionMesh } from './worldMesh';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
 const OCEAN_SKIRT_OUTER_M = 4200;
@@ -112,74 +110,12 @@ interface HorizonMesh {
   readonly water: GreedyMeshBuffers;
 }
 
-const appendIndexed = (
-  dstPos: number[],
-  dstNorm: number[],
-  dstIdx: number[],
-  srcPos: readonly number[],
-  srcNorm: readonly number[],
-  srcIdx: readonly number[],
-): number => {
-  const base = dstPos.length / 3;
-  for (const v of srcPos) dstPos.push(v);
-  for (const v of srcNorm) dstNorm.push(v);
-  for (const i of srcIdx) dstIdx.push(i + base);
-  return base;
-};
-
-const appendHorizonWater = (
-  dst: GreedyMeshBuffers,
-  src: GreedyMeshBuffers | null | undefined,
-): void => {
-  if (!src || src.indices.length === 0) return;
-  appendIndexed(dst.positions, dst.normals, dst.indices, src.positions, src.normals, src.indices);
-  for (const v of src.uvs ?? []) dst.uvs.push(v);
-  for (const v of src.uv1 ?? []) dst.uv1!.push(v);
-  for (const v of src.depth ?? []) dst.depth!.push(v);
-};
-
-const appendHorizonChunk = (
-  product: WorldProduct,
-  ox: number,
-  oz: number,
-  chunkSize: number,
-  stepM: number,
-  downsample: { readonly mode: 'min'; readonly layerM: number; readonly baseStepM: number },
-  scratch: ReturnType<typeof ensureChunkColumnScratch>,
-  dst: HorizonMesh,
-): void => {
-  const reg = buildVoxelRegionMesh(product, ox, oz, chunkSize, stepM, { downsample, scratch });
-  appendIndexed(
-    dst.positions,
-    dst.normals,
-    dst.indices,
-    reg.terrain.positions,
-    reg.terrain.normals,
-    reg.terrain.indices,
-  );
-  for (let i = 0; i < reg.terrain.positions.length / 3; i += 1) {
-    const layer = Math.round((reg.terrain.uv1?.[i * 2 + 1] ?? 0) * 255);
-    dst.entries.push(ATLAS_SLOT_ALBEDO[layer] ?? 0);
-  }
-  appendHorizonWater(dst.water, reg.water);
-};
-
 /**
- * Meshes the horizon one chunk footprint at a time so no horizon triangle crosses a chunk border
- * (streamed-in chunks drop overlapping horizon footprints cleanly). Water stays separate on its own
- * mesh/material with zero vertex colour.
+ * Meshes only the outer horizon perimeter beyond `[-half, +half]^2` (filtering out interior
+ * chunk-overlapping triangles at compile time) aligned inside virtual `chunkSize` tiles.
  */
 const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   const hf = product.heightfield;
-  const stepM = Math.min(hf.chunkSize, worldHorizonStep(hf.size));
-  const n = Math.max(1, Math.round(hf.chunkSize / stepM));
-  const scratch = ensureChunkColumnScratch(null, n * n);
-  const half = -hf.size * 0.5;
-  const downsample = {
-    mode: 'min' as const,
-    layerM: hf.size / Math.max(1, Math.round(hf.size / stepM)),
-    baseStepM: chunkLodBlockSizes(hf)[0]!,
-  };
   const out: HorizonMesh = {
     positions: [],
     normals: [],
@@ -187,24 +123,9 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
     indices: [],
     water: { positions: [], normals: [], uvs: [], uv1: [], depth: [], colors: [], indices: [] },
   };
-  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
-    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
-      appendHorizonChunk(
-        product,
-        half + cx * hf.chunkSize,
-        half + cz * hf.chunkSize,
-        hf.chunkSize,
-        stepM,
-        downsample,
-        scratch,
-        out,
-      );
-    }
-  }
-  const preOuterVerts = out.water.positions.length / 3;
   appendOuterHorizonRings(product, out);
   if (product.source.terrain.edge === 'ocean') {
-    alignOuterWaterY(out.water, preOuterVerts, hf.seaLevel + WATER_FLUSH_OFFSET);
+    alignOuterWaterY(out.water, 0, hf.seaLevel + WATER_FLUSH_OFFSET);
   }
   appendInfiniteOceanSkirt(product, out.water);
   return out;

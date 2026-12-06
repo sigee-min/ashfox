@@ -19,6 +19,7 @@ import {
   type SolvedCorner,
   type WaterGrid,
 } from './worldWaterChutes';
+import { emitCoarseDeepWaterBlocks, isCellInCoarseBlock } from './worldWaterCoarse';
 import {
   CASCADE_MIN_DROP_M,
   WATER_DROP_THRESHOLD,
@@ -416,11 +417,18 @@ const emitAllWaterQuads = (
     buf,
     impacts,
   );
+  const coarse = emitCoarseDeepWaterBlocks(grid, table, buf, cascadeHandled, impacts);
   for (let z = 0; z < grid.n; z += 1) {
-    for (let x = 0; x < grid.n; x += 1) emitWaterCell(grid, table, buf, impacts, x, z);
+    for (let x = 0; x < grid.n; x += 1) {
+      if (!isCellInCoarseBlock(coarse, x, z)) emitWaterCell(grid, table, buf, impacts, x, z);
+    }
   }
   for (let z = 0; z < grid.n; z += 1) {
-    for (let x = 0; x < grid.n; x += 1) emitCellRisers(grid, table, buf, cascadeHandled, x, z);
+    for (let x = 0; x < grid.n; x += 1) {
+      if (!isCellInCoarseBlock(coarse, x, z)) {
+        emitCellRisers(grid, table, buf, cascadeHandled, x, z);
+      }
+    }
   }
 };
 

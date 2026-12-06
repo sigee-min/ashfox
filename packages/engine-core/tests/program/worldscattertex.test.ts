@@ -109,7 +109,7 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         if (isLeafBlock) {
           assert.equal(mat.alphaMode, 'MASK', `${mesh.name} leaf block must use MASK`);
           assert.equal(mat.alphaCutoff, 0.5, `${mesh.name} leaf block alphaCutoff 0.5`);
-          assert.equal(mat.doubleSided, true, `${mesh.name} leaf block doubleSided`);
+          assert.equal(mat.doubleSided, false, `${mesh.name} leaf block doubleSided`);
           assert.ok(
             a.TEXCOORD_1 !== undefined,
             `${label} ${mesh.name} leaf block missing TEXCOORD_1`,

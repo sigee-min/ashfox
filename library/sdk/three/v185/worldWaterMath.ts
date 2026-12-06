@@ -155,11 +155,14 @@ export function sliceAtlasToArrayBuffer(
 export function buildTerrainOrientMask(
   orientableLayers: readonly number[],
   lipLayers: readonly number[],
-): number[] {
-  const mask = new Array<number>(64).fill(0);
+): readonly [number, number] {
+  let lo = 0;
+  let hi = 0;
   const lips = new Set(lipLayers);
   for (const idx of orientableLayers) {
-    if (idx >= 0 && idx < 64 && !lips.has(idx)) mask[idx] = 1;
+    if (idx < 0 || idx >= 64 || lips.has(idx)) continue;
+    if (idx < 32) lo |= 1 << idx;
+    else hi |= 1 << (idx - 32);
   }
-  return mask;
+  return [lo | 0, hi | 0];
 }

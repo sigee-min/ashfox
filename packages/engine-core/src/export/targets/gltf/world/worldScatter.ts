@@ -421,7 +421,7 @@ export const buildTreeLeafBlockMaterial = (
   normalTexture: { index: atlas.normal, scale: 1 },
   alphaMode: 'MASK',
   alphaCutoff: 0.5,
-  doubleSided: true,
+  doubleSided: false,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
     ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },

@@ -169,14 +169,21 @@ const assertWatertightAndIdenticalCorners = (water: WaterBuf, label: string): vo
   const seenPos = new Set<string>();
   const edgeList: [number, number][] = [];
   const uniqPts: { x: number; y: number; z: number }[] = [];
-  for (let v = 0; v + 3 < water.positions.length / 3; v += 4) {
-    const quad = [v, v + 1, v + 2, v + 3] as const;
-    const isSurf = quad.every(
+  for (let t = 0; t + 2 < water.indices.length;) {
+    const a = water.indices[t]!;
+    const b = water.indices[t + 1]!;
+    const c = water.indices[t + 2]!;
+    const isQuad =
+      t + 5 < water.indices.length && water.indices[t + 3] === a && water.indices[t + 4] === c;
+    const verts = isQuad ? [a, b, c, water.indices[t + 5]!] : [a, b, c];
+    t += isQuad ? 6 : 3;
+    const isSurf = verts.every(
       (q) => water.normals[q * 3 + 1]! > 0.25 && (water.cascade?.[q * 3 + 1] ?? 0) <= 0.05,
     );
     if (!isSurf) continue;
-    for (let e = 0; e < 4; e += 1) edgeList.push([quad[e]!, quad[(e + 1) % 4]!]);
-    for (const q of quad) {
+    for (let e = 0; e < verts.length; e += 1)
+      edgeList.push([verts[e]!, verts[(e + 1) % verts.length]!]);
+    for (const q of verts) {
       const x = water.positions[q * 3]!;
       const y = water.positions[q * 3 + 1]!;
       const z = water.positions[q * 3 + 2]!;
@@ -414,4 +421,46 @@ for (const [name, src] of [
     rev.indices.length,
     'parallel chutes emit identically in either order',
   );
+}
+
+// 6. Stitched 4x4 deep-water cells slash triangle count >=70% while guaranteeing zero T-junctions
+{
+  const deepWorld = compileWorld(
+    parseWorldSource(
+      'ashfox 1\nworld deep_sea { terrain { size = 128u; chunk_size = 64u; sea_level = 20; ocean_floor = -10; seed = 1; } }',
+      'deep_sea.ashfox',
+    ),
+  );
+  const oceanReg = buildVoxelRegionMesh(deepWorld, -64, -64, 64, 1);
+  const oceanBuf = oceanReg.water!;
+  const fullTris = 64 * 64 * 2;
+  const actualTris = oceanBuf.indices.length / 3;
+  assert.ok(
+    actualTris <= fullTris * 0.3,
+    `stitched 4x4 deep water tris ${actualTris} did not slash >=70% from ${fullTris}`,
+  );
+  assertWatertightAndIdenticalCorners(oceanBuf, 'stitched 64x64 deep ocean');
+  assertWindingMatchesNormals(oceanBuf, 'stitched 64x64 deep ocean');
+
+  // Rim lake (1m dry rim + 14x14 deep interior = mixed 1x1 shore + stitched 4x4 fans + interior quads)
+  const lakeN = 16;
+  const lakeH = new Float32Array(lakeN * lakeN).fill(-10);
+  const lakeW = new Float32Array(lakeN * lakeN).fill(0);
+  for (let i = 0; i < lakeN; i += 1) {
+    for (const idx of [i, (lakeN - 1) * lakeN + i, i * lakeN, i * lakeN + (lakeN - 1)]) {
+      lakeH[idx] = 4;
+      lakeW[idx] = -10;
+    }
+  }
+  const lakeBuf = emitWaterSurfaceFromArrays(
+    { ...world, waterfalls: [], rivers: [], bridges: [] },
+    lakeH,
+    lakeW,
+    lakeN,
+    -8,
+    -8,
+    1,
+  )!;
+  assertWatertightAndIdenticalCorners(lakeBuf, 'stitched 16x16 rim lake');
+  assertWindingMatchesNormals(lakeBuf, 'stitched 16x16 rim lake');
 }

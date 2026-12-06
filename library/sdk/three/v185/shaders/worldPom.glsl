@@ -152,7 +152,7 @@ uniform float uAshfoxHasOrmhArr;
 uniform float uAshfoxHasNormArr;
 uniform float uAshfoxHasOrient;
 uniform float uAshfoxPomEnable;
-uniform float uAshfoxLayerOrient[64];
+uniform ivec2 uAshfoxLayerOrientMask;
 uniform float uAshfoxPomScale;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
@@ -221,23 +221,27 @@ vec2 ashfoxTerrainPomUv(
   float invMax = inversesqrt(maxLenSq);
   vec3 V = normalize(viewVec);
   vec3 tView = vec3(dot(V, tanU * invMax), dot(V, tanV * invMax), max(abs(dot(V, viewN)), 0.25));
-  float numLayers = mix(4.0, 8.0, 1.0 - clamp(abs(dot(V, viewN)), 0.0, 1.0));
+  float numLayers = mix(4.0, 6.0, 1.0 - clamp(abs(dot(V, viewN)), 0.0, 1.0));
   float layerDepth = 1.0 / numLayers;
   float curLayer = 0.0;
   vec2 deltaUv = ((tView.xy / tView.z) * (uAshfoxPomScale * fade)) / numLayers;
   vec2 rDdx = doOrient ? rotMat * ddx : ddx;
   vec2 rDdy = doOrient ? rotMat * ddy : ddy;
+  vec2 texSize = vec2(textureSize(uAshfoxTerrainOrmhArr, 0).xy);
+  vec2 dxPx = rDdx * texSize;
+  vec2 dyPx = rDdy * texSize;
+  float mipLevel = max(0.0, 0.5 * log2(max(max(dot(dxPx, dxPx), dot(dyPx, dyPx)), 1e-6)));
   vec2 curUv = baseUv;
-  float curH = 1.0 - textureGrad(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
-  for (int i = 0; i < 8; i++) {
+  float curH = 1.0 - textureLod(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(curUv, cell, rotMat, doOrient), layer), mipLevel).a;
+  for (int i = 0; i < 6; i++) {
     if (float(i) >= numLayers || curLayer >= curH) break;
     curUv -= deltaUv;
     curLayer += layerDepth;
-    curH = 1.0 - textureGrad(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
+    curH = 1.0 - textureLod(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(curUv, cell, rotMat, doOrient), layer), mipLevel).a;
   }
   vec2 prevUv = curUv + deltaUv;
   float afterH = curH - curLayer;
-  float beforeH = (1.0 - textureGrad(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(prevUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a) - (curLayer - layerDepth);
+  float beforeH = (1.0 - textureLod(uAshfoxTerrainOrmhArr, vec3(ashfoxOrientLocalUv(prevUv, cell, rotMat, doOrient), layer), mipLevel).a) - (curLayer - layerDepth);
   float weight = clamp(-afterH / max(beforeH - afterH, 0.0001), 0.0, 1.0);
   vec2 finalUv = mix(curUv, prevUv, weight);
   return baseUv + clamp(finalUv - baseUv, vec2(-0.02), vec2(0.02));
@@ -263,7 +267,10 @@ float ashfoxDist = length(vViewPosition);
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
 float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, 63.0);
 int ashfoxArrLayerI = int(ashfoxArrLayer);
-bool ashfoxDoOrient = (uAshfoxHasOrient > 0.5) && !ashfoxFarTier && (uAshfoxLayerOrient[ashfoxArrLayerI] > 0.5) && (abs(vAshfoxWorldNormal.y) > 0.6);
+uint ashfoxLayerBit = ashfoxArrLayerI < 32
+  ? ((uint(uAshfoxLayerOrientMask.x) >> uint(ashfoxArrLayerI)) & 1u)
+  : ((uint(uAshfoxLayerOrientMask.y) >> uint(ashfoxArrLayerI - 32)) & 1u);
+bool ashfoxDoOrient = (uAshfoxHasOrient > 0.5) && !ashfoxFarTier && (ashfoxLayerBit != 0u) && (abs(vAshfoxWorldNormal.y) > 0.6);
 vec2 ashfoxCell = floor(ashfoxArrBaseUv + 1e-4);
 mat2 ashfoxRotMat = ashfoxDoOrient ? ashfoxCellDihedral(ashfoxCell) : mat2(1.0, 0.0, 0.0, 1.0);
 vec2 ashfoxDdx = dFdx(ashfoxArrBaseUv);
