@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
+import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
+import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
+import { isThreeMesh } from '../../../../packages/render-core/src/threeGuards';
 import {
   STRUCTURE_LIGHTING_PROFILES,
   STUDIO_LIGHTING_PROFILE,
@@ -70,4 +75,34 @@ assert.throws(
   'structure lighting fails closed without the studio rig',
 );
 
-console.log('studio rig parity tests passed');
+const devSceneSrc = fs.readFileSync(
+  path.resolve(__dirname, '../../../../packages/render-core/src/devViewer/scene.ts'),
+  'utf8',
+);
+assert.match(
+  devSceneSrc,
+  /mountModelContent[\s\S]*loadModelGlbScene\(doc,[\s\S]*preservePartNodes:\s*true/,
+  'devViewer mountModelContent preserves part nodes for per-part userData.nodeId inspection',
+);
+
+const runPartNodeCheck = async (): Promise<void> => {
+  const doc = exportProject().document;
+  const partModel = await loadModelGlbScene(doc, {
+    showSkeleton: true,
+    showTextures: false,
+    showWireframe: false,
+    preservePartNodes: true,
+  });
+  const partIds = partModel.selectable
+    .filter((o): o is THREE.Mesh => isThreeMesh(o) && !o.userData.overlay)
+    .map((m) => m.userData.nodeId)
+    .filter((id): id is string => typeof id === 'string');
+  assert.ok(partIds.length > 0, 'preservePartNodes assigns userData.nodeId to part meshes');
+  for (const id of partIds) {
+    const node = doc.scene.nodes[id];
+    assert.ok(node && (node.kind === 'cube' || node.kind === 'plane'), `part id ${id} exists`);
+  }
+  partModel.dispose();
+  console.log('studio rig parity tests passed');
+};
+void runPartNodeCheck();

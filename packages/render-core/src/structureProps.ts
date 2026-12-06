@@ -7,6 +7,7 @@ import {
 } from '@ashfox/engine-core';
 
 import { loadModelGlbScene } from './glbModel';
+import { isThreeBufferAttr, isThreeMesh, isThreeSkinnedMesh } from './threeGuards';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type PropInstance = BakedMesh['instances'][number];
@@ -14,15 +15,33 @@ type PlayableMeta = StructureProduct['playableMeta'];
 
 const MAX_POINT_LIGHTS = 16;
 
+const bakeSkinnedGeometry = (mesh: THREE.SkinnedMesh): THREE.BufferGeometry => {
+  mesh.skeleton.update();
+  const baked = mesh.geometry.clone();
+  const pos = baked.getAttribute('position');
+  if (isThreeBufferAttr(pos)) {
+    const vertex = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i += 1) {
+      vertex.fromBufferAttribute(pos, i);
+      mesh.applyBoneTransform(i, vertex);
+      pos.setXYZ(i, vertex.x, vertex.y, vertex.z);
+    }
+    pos.needsUpdate = true;
+    baked.computeVertexNormals();
+  }
+  baked.deleteAttribute('skinIndex');
+  baked.deleteAttribute('skinWeight');
+  return baked;
+};
+
 const populateInstancedMesh = (
   templateMesh: THREE.Mesh,
   instances: readonly PropInstance[],
+  disposables: (() => void)[],
 ): THREE.InstancedMesh => {
-  const instanced = new THREE.InstancedMesh(
-    templateMesh.geometry,
-    templateMesh.material,
-    instances.length,
-  );
+  const isSkinned = isThreeSkinnedMesh(templateMesh);
+  const geometry = isSkinned ? bakeSkinnedGeometry(templateMesh) : templateMesh.geometry;
+  const instanced = new THREE.InstancedMesh(geometry, templateMesh.material, instances.length);
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const unitScale = new THREE.Vector3(1, 1, 1);
@@ -38,6 +57,10 @@ const populateInstancedMesh = (
   instanced.instanceMatrix.needsUpdate = true;
   instanced.castShadow = true;
   instanced.receiveShadow = true;
+  disposables.push(() => {
+    instanced.dispose();
+    if (isSkinned) geometry.dispose();
+  });
   return instanced;
 };
 
@@ -59,16 +82,21 @@ export const appendCustomInstances = async (
   for (const [assetKey, list] of grouped) {
     const model = customModels[assetKey];
     if (!model || list.length === 0) continue;
-    const glbModel = await loadModelGlbScene(
-      compiledModelToProjectDocument(model, { revision: 'structure-prop' }),
-      { voxelScale: false, showSkeleton: false, showTextures: true, showWireframe: false },
-    );
+    const propDoc = {
+      ...compiledModelToProjectDocument(model, { revision: 'structure-prop' }),
+      // Static structure props render via InstancedMesh in rest pose rather than skinned clips.
+      animations: {},
+    };
+    const glbModel = await loadModelGlbScene(propDoc, {
+      voxelScale: false,
+      showSkeleton: false,
+      showTextures: true,
+      showWireframe: false,
+    });
     glbModel.root.updateMatrixWorld(true);
     glbModel.root.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        const instanced = populateInstancedMesh(obj, list);
-        root.add(instanced);
-        disposables.push(() => instanced.dispose());
+      if (isThreeMesh(obj)) {
+        root.add(populateInstancedMesh(obj, list, disposables));
       }
     });
     disposables.push(() => glbModel.dispose());

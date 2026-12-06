@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
+import { isThreeBone, isThreeMesh, isThreeSkinnedMesh, isThreeTexture } from './threeGuards';
 
 interface SceneOverlayOptions {
   readonly document?: ProjectDocument;
@@ -20,7 +21,7 @@ const disposeMaterial = (material: THREE.Material): void => {
   const keys = ['map', 'roughnessMap', 'metalnessMap', 'normalMap', 'aoMap', 'emissiveMap'];
   for (const key of keys) {
     const candidate = Reflect.get(material, key);
-    if (candidate instanceof THREE.Texture) candidate.dispose();
+    if (isThreeTexture(candidate)) candidate.dispose();
   }
   material.dispose();
 };
@@ -61,7 +62,7 @@ const addMeshWireframeOverlay = (
   lineMaterial: THREE.LineBasicMaterial,
   disposables: (() => void)[],
 ): void => {
-  if (mesh instanceof THREE.SkinnedMesh && mesh.skeleton) {
+  if (isThreeSkinnedMesh(mesh) && mesh.skeleton) {
     const wire = new THREE.SkinnedMesh(mesh.geometry, wireMaterial);
     wire.bind(mesh.skeleton, mesh.bindMatrix);
     wire.userData.overlay = true;
@@ -107,7 +108,7 @@ const resolveHelperKind = (
   const docKind = ashfoxId ? document?.scene.nodes[ashfoxId]?.kind : undefined;
   const kind = docKind ?? obj.userData?.ashfoxKind;
   if (kind === 'bone' || kind === 'locator') return kind;
-  return obj instanceof THREE.Bone ? 'bone' : null;
+  return isThreeBone(obj) ? 'bone' : null;
 };
 
 const resolveNearestAshfoxId = (obj: THREE.Object3D): string | undefined => {
@@ -129,7 +130,7 @@ const collectOverlayTargets = (
   const skeletonHosts: SkeletonHost[] = [];
   root.traverse((obj) => {
     if (obj.userData?.overlay) return;
-    if (obj instanceof THREE.Mesh) meshes.push(obj);
+    if (isThreeMesh(obj)) meshes.push(obj);
     if (!includeSkeleton) return;
     const kind = resolveHelperKind(obj, document);
     const id = typeof obj.userData?.ashfoxId === 'string' ? obj.userData.ashfoxId : obj.name;

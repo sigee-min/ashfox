@@ -94,6 +94,7 @@ export const mountModelContent = async (
     showSkeleton: true,
     showTextures: true,
     showWireframe: false,
+    preservePartNodes: true,
   });
   const bounds = computeRenderedSceneBounds(model.root);
   fitDirectionalShadowBounds(ctx.activeScene, bounds);

@@ -16,6 +16,7 @@ import { applyAshfoxLoop, isAshfoxLoopClip, prepareAshfoxScene } from './glbPrep
 import { registerMsftLod } from './msftLod';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 import { registerSharedTextures } from './sharedTextures';
+import { isThreeTexture } from './threeGuards';
 
 const VOXEL_UNITS_PER_METER = 16;
 
@@ -134,7 +135,7 @@ const disposeSceneTree = (root: THREE.Object3D): void => {
         'emissiveMap',
       ] as const) {
         const tex = Reflect.get(mat, key);
-        if (tex instanceof THREE.Texture) tex.dispose();
+        if (isThreeTexture(tex)) tex.dispose();
       }
       mat.dispose();
     }
