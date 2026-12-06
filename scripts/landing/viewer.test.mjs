@@ -484,6 +484,11 @@ try {
     const [minY, maxY] = [Math.min(...ndc.map((p) => p.y)), Math.max(...ndc.map((p) => p.y))];
     assert.ok(minX >= -0.88 && maxX <= 0.88 && minY >= -0.88 && maxY <= 0.88);
     assert.ok(Math.abs((minX + maxX) * 0.5) < 0.01 && Math.abs((minY + maxY) * 0.5) < 0.02);
+    const parentGrp = new THREE.Group();
+    parentGrp.add(skinRoot);
+    parentGrp.position.set(2, 3, 0);
+    const b2 = computeRenderedSceneBounds(skinRoot);
+    assert.ok(Math.abs(b2.min.x - 1.7) < 1e-3 && Math.abs(b2.min.y - 4.0) < 1e-3);
   }
 
   console.log('viewer expression-variant clip-reset unit tests passed');

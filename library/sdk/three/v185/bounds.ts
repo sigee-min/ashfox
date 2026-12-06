@@ -78,6 +78,7 @@ export function computeRenderedSceneBounds(
 ): THREE.Box3 {
   const out = new THREE.Box3();
   if (!root) return out;
+  root.updateWorldMatrix(true, true);
   root.updateMatrixWorld(true);
   const excludeHorizon = Boolean(opts?.excludeHorizon);
   const scratch = new THREE.Box3();
