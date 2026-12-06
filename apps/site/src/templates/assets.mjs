@@ -354,6 +354,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
         <div class="asset-grid" data-studio-gallery-grid>
           ${renderGalleryCards(catalog, t, locale.code)}
         </div>
+        <nav class="studio-pager" data-gallery-pager aria-label="${t('studioPagerLabel')}"></nav>
         <div class="studio-empty" data-gallery-empty hidden>
           <h2>${t('studioEmptyTitle')}</h2>
           <p>${t('studioEmptyBody')}</p>

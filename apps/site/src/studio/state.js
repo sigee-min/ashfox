@@ -77,6 +77,7 @@ export const readInitialState = (catalog) => {
     domain: DOMAINS.includes(rawDomain) ? rawDomain : 'all',
     genre: params.get('genre') || 'all',
     query: params.get('q') || '',
+    page: Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1),
     id: validAsset ? requestedAsset : catalog[0]?.id || '',
   };
 };
@@ -91,6 +92,7 @@ export const syncUrl = (state, { push = false } = {}) => {
   setParam(url, 'domain', state.domain);
   setParam(url, 'genre', state.genre);
   setParam(url, 'q', state.query.trim(), '');
+  setParam(url, 'page', state.mode === 'gallery' && state.page > 1 ? String(state.page) : '', '');
   setParam(url, 'asset', state.mode === 'workbench' ? state.id : '', '');
   const next = url.toString();
   if (next === window.location.href) return;

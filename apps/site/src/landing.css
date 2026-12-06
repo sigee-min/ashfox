@@ -86,9 +86,8 @@
   padding: 6px 6px 6px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
-  background: rgba(17, 17, 19, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* Opaque rather than blurred: a backdrop blur over the live world canvas re-runs every frame. */
+  background: rgba(17, 17, 19, 0.92);
 }
 
 .prompt-text {
@@ -474,9 +473,7 @@
   padding: 4px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: rgba(17, 17, 19, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(17, 17, 19, 0.92);
   transform: translateX(-50%);
 }
 

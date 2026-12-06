@@ -1,5 +1,5 @@
 import { isCodePaneScrollKey, readInitialState } from '../state.js';
-import { applyStudioState, closeDetail, stepSelection } from './controller.js';
+import { applyFilters, applyStudioState, closeDetail, stepSelection } from './controller.js';
 
 const isInputTarget = (target) =>
   target instanceof HTMLElement &&
@@ -40,7 +40,7 @@ const handleKeydown = (e, ctx) => {
 
 export const bindStudioEvents = (ctx) => {
   const { els, state, catalog } = ctx;
-  const apply = () => applyStudioState(ctx, { reloadAsset: state.mode === 'workbench' });
+  const apply = () => applyFilters(ctx);
   for (const btn of els.domainBtns) {
     btn.addEventListener('click', () => {
       state.domain = btn.dataset.domainTab;
