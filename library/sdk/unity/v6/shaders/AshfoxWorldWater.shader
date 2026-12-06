@@ -120,6 +120,14 @@ Shader "Ashfox/WorldWater"
                 return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
             }
 
+            float fbm2(float2 p)
+            {
+                float v = 0.55 * valueNoise(p);
+                v += 0.30 * valueNoise(p * 2.13 + float2(3.7, 1.9));
+                v += 0.15 * valueNoise(p * 4.31 - float2(2.3, 5.1));
+                return v;
+            }
+
             float waveHeight(float2 p)
             {
                 float2 pMacro = p * 0.55;
@@ -146,7 +154,7 @@ Shader "Ashfox/WorldWater"
                 v2f o;
                 float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
-                float isTop = smoothstep(0.55, 0.88, abs(wn.y));
+                float isTop = smoothstep(0.25, 0.55, abs(wn.y));
                 float riverDamp = 1.0 - smoothstep(0.18, 0.65, length(v.uv1));
                 float waveMask = isTop * riverDamp * max(_WaveHeight, 0.0);
                 float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
@@ -336,18 +344,16 @@ Shader "Ashfox/WorldWater"
                 float contactFoam = contactBand * smoothstep(0.42, 0.84, shoreN1 * 0.52 + shoreN2 * 0.48 + (1.0 - smoothstep(0.0, 0.12, depth)) * 0.38);
 
                 float gravStretch = sqrt(max(1.0 + 19.6 * max(-i.worldPos.y, 0.0), 1.0));
-                float2 cellUv = float2(across * 4.5, i.worldPos.y / (0.85 + 0.15 * gravStretch) + t * 2.35);
-                float cellCoarse = valueNoise(floor(cellUv * 2.0) * 0.5);
-                float cellStreak = valueNoise(float2(floor(across * 9.0) * 0.5, cellUv.y * 4.5));
-                float fallFoam = fallMask * smoothstep(0.28, 0.86, cellCoarse * 0.52 + cellStreak * 0.48) * 0.78;
+                float2 flowUv = float2(across * 1.35, i.worldPos.y / (0.85 + 0.25 * gravStretch) + t * 2.15);
+                float wispMacro = fbm2(flowUv * float2(1.4, 0.42));
+                float wispFine = fbm2(flowUv * float2(3.8, 0.85) + float2(wispMacro * 0.9, -t * 0.65));
+                float fallFoam = fallMask * smoothstep(0.56, 0.86, wispMacro * 0.52 + wispFine * 0.48);
                 float foamScale = max(_FoamStrength, 0.0) / ASHFOX_DEFAULT_FOAM_STRENGTH;
                 float surfaceFoam = saturate(max(contactFoam, rapidsFoam) * foamScale) * (0.35 + 0.65 * distNormFade);
-                float cascadeFoam = saturate(fallFoam * max(foamScale, 0.75));
-                float foam = max(surfaceFoam, cascadeFoam);
-                float3 cascadeCore = lerp(float3(0.14, 0.56, 0.66), float3(ASHFOX_FOAM_RGB), cascadeFoam);
-                col = lerp(col, float3(ASHFOX_FOAM_RGB), surfaceFoam * 0.68);
-                col = lerp(col, cascadeCore, fallMask);
-                float alpha = lerp(max(surfaceAlpha, surfaceFoam * 0.52), clamp(lerp(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX), fallMask);
+                float fallWisp = saturate(fallFoam * foamScale) * 0.14;
+                col = lerp(col, float3(ASHFOX_FOAM_RGB), saturate(max(surfaceFoam * 0.68, fallWisp)));
+                float cascadeSheetAlpha = clamp(lerp(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, fallWisp / 0.14), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
+                float alpha = lerp(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask);
 
                 if (_UnderwaterFactor > 0.001) {
                     float cosThetaI = max(0.0, dot(-V, N));

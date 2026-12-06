@@ -1,23 +1,19 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
-import { RISER_DIRS, type RiserDir } from './worldRisers';
-import { pushMergedCascadeManifold, type CascadeImpactSegment } from './worldWaterCasc';
 import {
-  CASCADE_MIN_DROP_M,
   WATER_DROP_THRESHOLD,
   applyBridgeWaterCaps,
+  axisSlope,
   bridgeWaterCap,
+  cornerReachMask,
   createWaterFlowSampler,
   populateWaterFlowGrid,
-  solveCornerReach,
+  solveCornerMask,
   type WaterCellSample,
-  type WaterCornerSolution,
   type WaterFlowSampler,
 } from './worldWaterFlow';
 
-const WATER_UV_METRES = 8;
 const RIVER_BANK_TUCK_M = 0.25;
 const CORNER_OFFSETS = [
   [-1, -1],
@@ -34,14 +30,45 @@ export interface WaterGrid {
   readonly originX: number;
   readonly originZ: number;
   readonly stepM: number;
-  readonly visited: Uint8Array;
-  readonly flowKeys: Int16Array;
   readonly flowX: Float32Array;
   readonly flowZ: Float32Array;
   readonly isRiver: Uint8Array;
   readonly sampler: WaterFlowSampler;
   readonly smoothRivers: boolean;
   readonly downsample?: RegionDownsample;
+}
+
+export interface SolvedCorner {
+  readonly mask: number;
+  readonly y: number;
+  readonly px: number;
+  readonly pz: number;
+  readonly fx: number;
+  readonly fz: number;
+  readonly depth: number;
+  readonly tuckX: number;
+  readonly tuckZ: number;
+  readonly crestMask: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nz: number;
+}
+
+type FourCells = readonly [WaterCellSample, WaterCellSample, WaterCellSample, WaterCellSample];
+
+interface CornerSlot {
+  readonly cells: FourCells;
+  readonly bySeed: [
+    SolvedCorner | null,
+    SolvedCorner | null,
+    SolvedCorner | null,
+    SolvedCorner | null,
+  ];
+}
+
+export interface CornerTable {
+  readonly stride: number;
+  readonly slots: (CornerSlot | undefined)[];
 }
 
 export const buildWaterGrid = (
@@ -52,12 +79,11 @@ export const buildWaterGrid = (
   originX: number,
   originZ: number,
   stepM: number,
-  visited: Uint8Array,
   smoothRivers: boolean,
   downsample?: RegionDownsample,
 ): WaterGrid => {
   const sampler = createWaterFlowSampler(product);
-  const { flowKeys, flowX, flowZ, isRiver } = populateWaterFlowGrid(
+  const { flowX, flowZ, isRiver } = populateWaterFlowGrid(
     heights,
     waterTops,
     n,
@@ -84,8 +110,6 @@ export const buildWaterGrid = (
     originX,
     originZ,
     stepM,
-    visited,
-    flowKeys,
     flowX,
     flowZ,
     isRiver,
@@ -142,85 +166,225 @@ export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSa
   return { height: col.height, waterLevel, wet: true, isRiver, fx, fz };
 };
 
-export const resolveCornerAt = (
+export const createCornerTable = (n: number): CornerTable => ({
+  stride: n + 1,
+  slots: new Array<CornerSlot | undefined>((n + 1) * (n + 1)),
+});
+
+const sampleCornerCells = (grid: WaterGrid, vx: number, vz: number): FourCells => [
+  cellSampleAt(grid, vx + CORNER_OFFSETS[0][0], vz + CORNER_OFFSETS[0][1]),
+  cellSampleAt(grid, vx + CORNER_OFFSETS[1][0], vz + CORNER_OFFSETS[1][1]),
+  cellSampleAt(grid, vx + CORNER_OFFSETS[2][0], vz + CORNER_OFFSETS[2][1]),
+  cellSampleAt(grid, vx + CORNER_OFFSETS[3][0], vz + CORNER_OFFSETS[3][1]),
+];
+
+const getCornerSlot = (
   grid: WaterGrid,
+  table: CornerTable,
+  vx: number,
+  vz: number,
+): CornerSlot | null => {
+  if (vx < 0 || vz < 0 || vx >= table.stride || vz >= table.stride) return null;
+  const idx = vz * table.stride + vx;
+  let slot = table.slots[idx];
+  if (!slot) {
+    slot = { cells: sampleCornerCells(grid, vx, vz), bySeed: [null, null, null, null] };
+    table.slots[idx] = slot;
+  }
+  return slot;
+};
+
+const cornerCellsAt = (grid: WaterGrid, table: CornerTable, vx: number, vz: number): FourCells =>
+  getCornerSlot(grid, table, vx, vz)?.cells ?? sampleCornerCells(grid, vx, vz);
+
+const cornerWaterDepth = (cells: FourCells, mask: number, surfaceY: number): number => {
+  let [wetCount, hasRiver, maxBed] = [0, false, -Infinity];
+  for (let k = 0; k < 4; k += 1) {
+    const col = cells[k]!;
+    if (!col.wet) continue;
+    wetCount += 1;
+    if (((mask >> k) & 1) !== 0 && col.isRiver) hasRiver = true;
+    if (
+      col.waterLevel < surfaceY + WATER_DROP_THRESHOLD &&
+      col.height < surfaceY &&
+      col.height > maxBed
+    ) {
+      maxBed = col.height;
+    }
+  }
+  if ((!hasRiver && wetCount < 4) || wetCount === 0) return 0;
+  const depth = maxBed > -Infinity ? Math.max(0.35, surfaceY - maxBed) : 0.35;
+  return Math.max(0.35, wetCount < 4 ? depth * 0.75 : depth);
+};
+
+const cornerDropFlags = (cells: FourCells, mask: number, y: number, hasRiver: boolean) => {
+  const inM = (k: number): boolean => ((mask >> k) & 1) !== 0;
+  const isDrop = (a: number, b: number): boolean =>
+    inM(a) && !inM(b) && cells[b]!.wet && cells[b]!.waterLevel < y;
+  const hasDropX = isDrop(0, 1) || isDrop(2, 3) || isDrop(1, 0) || isDrop(3, 2);
+  const hasDropZ = isDrop(0, 2) || isDrop(1, 3) || isDrop(2, 0) || isDrop(3, 1);
+  let isCrest = hasDropX || hasDropZ;
+  for (let k = 0; k < 4 && !isCrest; k += 1) {
+    if (inM(k)) continue;
+    const nb = cells[k]!;
+    if ((nb.wet && nb.waterLevel < y) || (!nb.wet && hasRiver && nb.height < y - 0.05)) {
+      isCrest = true;
+    }
+  }
+  return { hasDropX, hasDropZ, crestMask: isCrest ? 1 : 0 };
+};
+
+const resolveAxisBankTuck = (
+  blocked: boolean,
+  negPair: boolean,
+  posPair: boolean,
+  t: number,
+): number => {
+  if (blocked || negPair === posPair) return 0;
+  return posPair ? t : -t;
+};
+
+const cornerBankTuck = (
+  cells: FourCells,
+  mask: number,
+  y: number,
+  stepM: number,
+  hasRiver: boolean,
+  smoothRivers: boolean,
+  hasDropX: boolean,
+  hasDropZ: boolean,
+): readonly [number, number] => {
+  if (!smoothRivers || !hasRiver) return [0, 0];
+  const inM = (k: number): boolean => ((mask >> k) & 1) !== 0;
+  const isDry = (k: number): boolean => !cells[k]!.wet && cells[k]!.height >= y - 0.05;
+  const t = Math.min(RIVER_BANK_TUCK_M, stepM * 0.45);
+  const tuckX = resolveAxisBankTuck(
+    hasDropX,
+    (inM(1) && isDry(0)) || (inM(3) && isDry(2)),
+    (inM(0) && isDry(1)) || (inM(2) && isDry(3)),
+    t,
+  );
+  const tuckZ = resolveAxisBankTuck(
+    hasDropZ,
+    (inM(2) && isDry(0)) || (inM(3) && isDry(1)),
+    (inM(0) && isDry(2)) || (inM(1) && isDry(3)),
+    t,
+  );
+  return [tuckX, tuckZ];
+};
+
+const cornerHeightInReach = (
+  grid: WaterGrid,
+  table: CornerTable,
+  vx: number,
+  vz: number,
+  refLevel: number,
+): number | null => {
+  const cells = cornerCellsAt(grid, table, vx, vz);
+  let best = -1;
+  let bestDiff = Infinity;
+  for (let k = 0; k < 4; k += 1) {
+    const c = cells[k]!;
+    if (!c.wet) continue;
+    const diff = Math.abs(c.waterLevel - refLevel);
+    if (diff < WATER_DROP_THRESHOLD && diff < bestDiff) {
+      bestDiff = diff;
+      best = k;
+    }
+  }
+  if (best < 0) return null;
+  const mask = cornerReachMask(cells, best, grid.smoothRivers);
+  return solveCornerMask(cells, mask, grid.smoothRivers).y;
+};
+
+const cornerSmoothNormal = (
+  grid: WaterGrid,
+  table: CornerTable,
+  vx: number,
+  vz: number,
+  yC: number,
+): readonly [number, number, number] => {
+  const dx = axisSlope(
+    cornerHeightInReach(grid, table, vx - 1, vz, yC),
+    yC,
+    cornerHeightInReach(grid, table, vx + 1, vz, yC),
+    grid.stepM,
+  );
+  const dz = axisSlope(
+    cornerHeightInReach(grid, table, vx, vz - 1, yC),
+    yC,
+    cornerHeightInReach(grid, table, vx, vz + 1, yC),
+    grid.stepM,
+  );
+  const len = Math.hypot(-dx, 1, -dz) || 1;
+  return [-dx / len, 1 / len, -dz / len];
+};
+
+const buildSolvedCorner = (
+  grid: WaterGrid,
+  table: CornerTable,
+  vx: number,
+  vz: number,
+  cells: FourCells,
+  mask: number,
+): SolvedCorner => {
+  const { y, fx, fz } = solveCornerMask(cells, mask, grid.smoothRivers);
+  let hasRiver = false;
+  for (let k = 0; k < 4; k += 1) {
+    if (((mask >> k) & 1) !== 0 && cells[k]!.isRiver) hasRiver = true;
+  }
+  const depth = cornerWaterDepth(cells, mask, y);
+  const { hasDropX, hasDropZ, crestMask } = cornerDropFlags(cells, mask, y, hasRiver);
+  const [tuckX, tuckZ] = cornerBankTuck(
+    cells,
+    mask,
+    y,
+    grid.stepM,
+    hasRiver,
+    grid.smoothRivers,
+    hasDropX,
+    hasDropZ,
+  );
+  const [nx, ny, nz] = cornerSmoothNormal(grid, table, vx, vz, y);
+  return {
+    mask,
+    y,
+    px: grid.originX + vx * grid.stepM + tuckX,
+    pz: grid.originZ + vz * grid.stepM + tuckZ,
+    fx,
+    fz,
+    depth,
+    tuckX,
+    tuckZ,
+    crestMask,
+    nx,
+    ny,
+    nz,
+  };
+};
+
+/** Resolves a corner `(vx, vz)` purely as a function of its coordinates and connected reach. */
+export const resolveSharedCorner = (
+  grid: WaterGrid,
+  table: CornerTable,
   vx: number,
   vz: number,
   seedIdx: number,
-): WaterCornerSolution => {
-  const cells = CORNER_OFFSETS.map(([dx, dz]) => cellSampleAt(grid, vx + dx, vz + dz));
-  return solveCornerReach(cells, seedIdx, grid.smoothRivers);
-};
-
-/** Averages downstream flow `(fx, fz)` over a flat merged quad `[x..x+w, z..z+d]`. */
-export const resolveQuadFlowMean = (
-  flowX: Float32Array,
-  flowZ: Float32Array,
-  n: number,
-  x: number,
-  z: number,
-  w: number,
-  d: number,
-  flowKey: number,
-): readonly [number, number] => {
-  if (flowKey === 0) return [0, 0];
-  let [sx, sz] = [0, 0];
-  for (let dz = 0; dz < d; dz += 1) {
-    const rowBase = (z + dz) * n + x;
-    for (let dx = 0; dx < w; dx += 1) {
-      sx += flowX[rowBase + dx]!;
-      sz += flowZ[rowBase + dx]!;
+): SolvedCorner => {
+  const slot = getCornerSlot(grid, table, vx, vz);
+  if (slot) {
+    const cached = slot.bySeed[seedIdx];
+    if (cached) return cached;
+    const mask = cornerReachMask(slot.cells, seedIdx, grid.smoothRivers);
+    const solved = buildSolvedCorner(grid, table, vx, vz, slot.cells, mask);
+    for (let k = 0; k < 4; k += 1) {
+      if (((mask >> k) & 1) !== 0) slot.bySeed[k] = solved;
     }
+    return solved;
   }
-  const area = w * d;
-  return area > 0 ? [sx / area, sz / area] : [0, 0];
-};
-
-export const depthsMatchBathymetry = (seedDepth: number, candDepth: number): boolean =>
-  (seedDepth >= 3.5 && candDepth >= 3.5) || Math.abs(seedDepth - candDepth) <= 0.15;
-
-/** Emits an upward-facing flat water quad `[x0..x1, z0..z1]` with continuous world-meter UVs. */
-export const pushFlatWaterQuadVerts = (
-  buf: GreedyMeshBuffers,
-  x0: number,
-  z0: number,
-  x1: number,
-  z1: number,
-  level: number,
-): void => {
-  pushQuadFlat(
-    buf,
-    x0,
-    level,
-    z0,
-    x0,
-    level,
-    z1,
-    x1,
-    level,
-    z1,
-    x1,
-    level,
-    z0,
-    0,
-    1,
-    0,
-    x0 / WATER_UV_METRES,
-    z0 / WATER_UV_METRES,
-    x0 / WATER_UV_METRES,
-    z1 / WATER_UV_METRES,
-    x1 / WATER_UV_METRES,
-    z1 / WATER_UV_METRES,
-    x1 / WATER_UV_METRES,
-    z0 / WATER_UV_METRES,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-    1,
-  );
+  const cells = sampleCornerCells(grid, vx, vz);
+  const mask = cornerReachMask(cells, seedIdx, grid.smoothRivers);
+  return buildSolvedCorner(grid, table, vx, vz, cells, mask);
 };
 
 export const waterRiserCorners = (
@@ -236,232 +400,3 @@ export const waterRiserCorners = (
     : sign > 0
       ? [x, z + 1, 1, x + 1, z + 1, 0]
       : [x + 1, z, 2, x, z, 3];
-
-const shouldTuckBank = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  nx: number,
-  nz: number,
-  level: number,
-): boolean => {
-  if (nx < 0 || nz < 0 || nx >= n || nz >= n) return false;
-  const idx = nz * n + nx;
-  return !isWetColumn(heights[idx]!, waterTops[idx]!) && heights[idx]! >= level - 0.05;
-};
-
-/** Computes `[x-, x+, z-, z+]` bank-tuck offsets (`0.25m` max) into adjacent dry risers. */
-export const computeRiverBankTuck = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  isRiver: Uint8Array,
-  n: number,
-  stepM: number,
-  x: number,
-  z: number,
-  level: number,
-): readonly [number, number, number, number] => {
-  if (isRiver[z * n + x] !== 1) return [0, 0, 0, 0];
-  const t = Math.min(RIVER_BANK_TUCK_M, stepM * 0.45);
-  return [
-    shouldTuckBank(heights, waterTops, n, x - 1, z, level) ? t : 0,
-    shouldTuckBank(heights, waterTops, n, x + 1, z, level) ? t : 0,
-    shouldTuckBank(heights, waterTops, n, x, z - 1, level) ? t : 0,
-    shouldTuckBank(heights, waterTops, n, x, z + 1, level) ? t : 0,
-  ];
-};
-
-interface CascadeEdgeDrop {
-  readonly hi: number;
-  readonly lo: number;
-  readonly mergeable: boolean;
-}
-
-const probeCascadeEdgeDrop = (
-  grid: WaterGrid,
-  x: number,
-  z: number,
-  d: RiserDir,
-): CascadeEdgeDrop | null => {
-  const cell = cellSampleAt(grid, x, z);
-  if (!cell.wet) return null;
-  const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
-  if (!nb.wet) return null;
-  const gentleRiver = grid.smoothRivers && (cell.isRiver || nb.isRiver);
-  if (gentleRiver && cell.waterLevel - nb.waterLevel < WATER_DROP_THRESHOLD) return null;
-  if (!gentleRiver && nb.waterLevel >= cell.waterLevel) return null;
-  const [vxA, vzA, seedA, vxB, vzB, seedB] = waterRiserCorners(x, z, d.axis, d.sign);
-  const [hiA, hiB] = [
-    resolveCornerAt(grid, vxA, vzA, seedA).y,
-    resolveCornerAt(grid, vxB, vzB, seedB).y,
-  ];
-  const flip = d.axis === 'x' ? 1 : 2;
-  const loA = Math.min(hiA, Math.max(resolveCornerAt(grid, vxA, vzA, seedA ^ flip).y, cell.height));
-  const loB = Math.min(hiB, Math.max(resolveCornerAt(grid, vxB, vzB, seedB ^ flip).y, cell.height));
-  if (Math.max(hiA - loA, hiB - loB) < CASCADE_MIN_DROP_M) return null;
-  return {
-    hi: (hiA + hiB) * 0.5,
-    lo: (loA + loB) * 0.5,
-    mergeable: Math.abs(hiA - hiB) <= 0.35 && Math.abs(loA - loB) <= 0.35,
-  };
-};
-
-const hasMatchingNeighborDrop = (
-  grid: WaterGrid,
-  x: number,
-  z: number,
-  d: RiserDir,
-  hi: number,
-  lo: number,
-): boolean => {
-  const edge = probeCascadeEdgeDrop(grid, x, z, d);
-  return Boolean(edge && Math.abs(edge.hi - hi) <= 0.25 && Math.abs(edge.lo - lo) <= 0.25);
-};
-
-const runEndpointsForDir = (
-  grid: WaterGrid,
-  d: RiserDir,
-  fixed: number,
-  uStart: number,
-  uEnd: number,
-) => {
-  const { originX, originZ, stepM } = grid;
-  if (d.axis === 'x') {
-    const faceX = originX + (fixed + (d.sign > 0 ? 1 : 0)) * stepM;
-    const [z0, z1] = [originZ + uStart * stepM, originZ + uEnd * stepM];
-    return d.sign > 0
-      ? {
-          ax: faceX,
-          az: z1,
-          bx: faceX,
-          bz: z0,
-          leftPt: [fixed, uEnd] as const,
-          rightPt: [fixed, uStart - 1] as const,
-        }
-      : {
-          ax: faceX,
-          az: z0,
-          bx: faceX,
-          bz: z1,
-          leftPt: [fixed, uStart - 1] as const,
-          rightPt: [fixed, uEnd] as const,
-        };
-  }
-  const faceZ = originZ + (fixed + (d.sign > 0 ? 1 : 0)) * stepM;
-  const [x0, x1] = [originX + uStart * stepM, originX + uEnd * stepM];
-  return d.sign > 0
-    ? {
-        ax: x0,
-        az: faceZ,
-        bx: x1,
-        bz: faceZ,
-        leftPt: [uStart - 1, fixed] as const,
-        rightPt: [uEnd, fixed] as const,
-      }
-    : {
-        ax: x1,
-        az: faceZ,
-        bx: x0,
-        bz: faceZ,
-        leftPt: [uEnd, fixed] as const,
-        rightPt: [uStart - 1, fixed] as const,
-      };
-};
-
-const extendCascadeRunEnd = (
-  grid: WaterGrid,
-  d: RiserDir,
-  fixed: number,
-  uStart: number,
-  seed: CascadeEdgeDrop,
-): number => {
-  if (!seed.mergeable) return uStart + 1;
-  let uEnd = uStart + 1;
-  while (uEnd < grid.n) {
-    const [nx, nz] = d.axis === 'x' ? [fixed, uEnd] : [uEnd, fixed];
-    const next = probeCascadeEdgeDrop(grid, nx, nz, d);
-    if (
-      !next ||
-      !next.mergeable ||
-      Math.abs(next.hi - seed.hi) > 0.25 ||
-      Math.abs(next.lo - seed.lo) > 0.25
-    ) {
-      break;
-    }
-    uEnd += 1;
-  }
-  return uEnd;
-};
-
-const emitCascadeRunsOnSlice = (
-  grid: WaterGrid,
-  buf: GreedyMeshBuffers,
-  impacts: CascadeImpactSegment[],
-  handledMask: Uint8Array,
-  d: RiserDir,
-  bit: number,
-  fixed: number,
-): void => {
-  let u = 0;
-  while (u < grid.n) {
-    const [x, z] = d.axis === 'x' ? [fixed, u] : [u, fixed];
-    const seed = probeCascadeEdgeDrop(grid, x, z, d);
-    if (!seed) {
-      u += 1;
-      continue;
-    }
-    const uEnd = extendCascadeRunEnd(grid, d, fixed, u, seed);
-    for (let k = u; k < uEnd; k += 1) {
-      const [kx, kz] = d.axis === 'x' ? [fixed, k] : [k, fixed];
-      handledMask[kz * grid.n + kx]! |= bit;
-    }
-    const ep = runEndpointsForDir(grid, d, fixed, u, uEnd);
-    const leftCheek = !hasMatchingNeighborDrop(
-      grid,
-      ep.leftPt[0],
-      ep.leftPt[1],
-      d,
-      seed.hi,
-      seed.lo,
-    );
-    const rightCheek = !hasMatchingNeighborDrop(
-      grid,
-      ep.rightPt[0],
-      ep.rightPt[1],
-      d,
-      seed.hi,
-      seed.lo,
-    );
-    pushMergedCascadeManifold(
-      buf,
-      ep.ax,
-      ep.az,
-      ep.bx,
-      ep.bz,
-      seed.lo,
-      seed.hi,
-      d.dx,
-      d.dz,
-      leftCheek,
-      rightCheek,
-      impacts,
-    );
-    u = uEnd;
-  }
-};
-
-/** Greedily merges contiguous cliff-edge drop cells into watertight parabolic cascade manifolds. */
-export const emitGreedyCascadeRuns = (
-  grid: WaterGrid,
-  buf: GreedyMeshBuffers,
-  impacts: CascadeImpactSegment[],
-  handledMask: Uint8Array,
-): void => {
-  for (let dIdx = 0; dIdx < RISER_DIRS.length; dIdx += 1) {
-    const d = RISER_DIRS[dIdx]!;
-    const bit = 1 << dIdx;
-    for (let fixed = 0; fixed < grid.n; fixed += 1) {
-      emitCascadeRunsOnSlice(grid, buf, impacts, handledMask, d, bit, fixed);
-    }
-  }
-};

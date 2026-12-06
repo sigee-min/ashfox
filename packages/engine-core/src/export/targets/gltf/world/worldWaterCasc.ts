@@ -4,11 +4,11 @@ import { pushCascadeWaterQuad, pushQuadCascade, type GreedyMeshBuffers } from '.
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 
 const FALL_FLOW_SPEED = 2.6;
-const CHUTE_THICKNESS_M = 0.38;
+const CHUTE_THICKNESS_M = 0.18;
 const WATER_UV_METRES = 8;
-const CASCADE_WALL_GAP_M = 0.02;
-const CASCADE_CHEEK_INSET_M = 0.02;
-const PLUNGE_BOIL_RADIUS_M = 1.5;
+const CASCADE_BANK_TUCK_M = 0.02;
+const CASCADE_SUBMERGE_M = 0.18;
+const PLUNGE_BOIL_RADIUS_M = 0.9;
 
 export interface CascadeImpactSegment {
   readonly ax: number;
@@ -18,6 +18,23 @@ export interface CascadeImpactSegment {
   readonly dirX: number;
   readonly dirZ: number;
   readonly lo: number;
+}
+
+interface CascadeSpanSpec {
+  readonly ax: number;
+  readonly az: number;
+  readonly bx: number;
+  readonly bz: number;
+  readonly loA: number;
+  readonly loB: number;
+  readonly hiA: number;
+  readonly hiB: number;
+  readonly dirX: number;
+  readonly dirZ: number;
+  readonly leftCheek: boolean;
+  readonly rightCheek: boolean;
+  readonly leftTuck?: boolean;
+  readonly rightTuck?: boolean;
 }
 
 interface ProfileStation {
@@ -30,25 +47,14 @@ interface ProfileStation {
 }
 
 const buildParabolicProfile = (dropH: number): readonly ProfileStation[] => {
-  const k = Math.min(1, (dropH * 0.72) / 0.568);
+  const bevelDrop = Math.min(0.14, dropH * 0.45);
+  const plungeStart = Math.max(bevelDrop + 0.02, dropH - 0.35);
   const raw = [
-    { d: CASCADE_WALL_GAP_M, drop: 0.0, crest: 1.0, fall: 0.15, impact: 0.0 },
-    { d: CASCADE_WALL_GAP_M + 0.16, drop: 0.085 * k, crest: 1.0, fall: 0.45, impact: 0.0 },
-    { d: CASCADE_WALL_GAP_M + 0.3, drop: 0.348 * k, crest: 0.75, fall: 0.85, impact: 0.0 },
-    {
-      d: CASCADE_WALL_GAP_M + CHUTE_THICKNESS_M,
-      drop: 0.568 * k,
-      crest: 0.25,
-      fall: 1.0,
-      impact: 0.0,
-    },
-    {
-      d: CASCADE_WALL_GAP_M + CHUTE_THICKNESS_M,
-      drop: dropH,
-      crest: 0.0,
-      fall: 1.0,
-      impact: 1.0,
-    },
+    { d: 0.0, drop: 0.0, crest: 1.0, fall: 0.15, impact: 0.0 },
+    { d: 0.09, drop: bevelDrop * 0.35, crest: 1.0, fall: 0.45, impact: 0.0 },
+    { d: CHUTE_THICKNESS_M, drop: bevelDrop, crest: 0.3, fall: 1.0, impact: 0.0 },
+    { d: CHUTE_THICKNESS_M, drop: plungeStart, crest: 0.0, fall: 1.0, impact: 0.0 },
+    { d: CHUTE_THICKNESS_M, drop: dropH + CASCADE_SUBMERGE_M, crest: 0.0, fall: 1.0, impact: 1.0 },
   ];
   let arc = 0;
   return raw.map((st, idx) => {
@@ -88,7 +94,7 @@ const pushCascadeCheek = (
   buf: GreedyMeshBuffers,
   x: number,
   z: number,
-  lo: number,
+  subLo: number,
   hi: number,
   dirX: number,
   dirZ: number,
@@ -97,12 +103,8 @@ const pushCascadeCheek = (
   uCoord: number,
   flipWinding: boolean,
 ): void => {
-  const backLo: readonly [number, number, number] = [
-    x + dirX * CASCADE_WALL_GAP_M,
-    lo,
-    z + dirZ * CASCADE_WALL_GAP_M,
-  ];
-  const uvBack: readonly [number, number] = [uCoord, (hi - lo) / WATER_UV_METRES];
+  const backLo: readonly [number, number, number] = [x, subLo, z];
+  const uvBack: readonly [number, number] = [uCoord, (hi - subLo) / WATER_UV_METRES];
   const cBack: readonly [number, number, number] = [0, 1, 1];
   for (let s = 0; s < profile.length - 1; s += 1) {
     const [pA, pB] = [profile[s]!, profile[s + 1]!];
@@ -116,143 +118,182 @@ const pushCascadeCheek = (
   }
 };
 
-const pushCascadeLipQuads = (
-  buf: GreedyMeshBuffers,
-  sx: number,
-  sz: number,
-  ex: number,
-  ez: number,
-  hi: number,
-  dirX: number,
-  dirZ: number,
-  uMax: number,
-  profile: readonly ProfileStation[],
-): void => {
-  for (let s = 0; s < profile.length - 1; s += 1) {
-    const [p0, p1] = [profile[s]!, profile[s + 1]!];
-    const [dd, dDrop] = [p1.d - p0.d, p1.drop - p0.drop];
+interface ManifoldGeom {
+  readonly sx: number;
+  readonly sz: number;
+  readonly ex: number;
+  readonly ez: number;
+  readonly px: number;
+  readonly pz: number;
+  readonly fx0: number;
+  readonly fz0: number;
+  readonly fx1: number;
+  readonly fz1: number;
+  readonly subLoA: number;
+  readonly subLoB: number;
+  readonly hiA: number;
+  readonly hiB: number;
+  readonly dirX: number;
+  readonly dirZ: number;
+  readonly uMax: number;
+  readonly profileA: readonly ProfileStation[];
+  readonly profileB: readonly ProfileStation[];
+}
+
+const pushCascadeLipQuads = (buf: GreedyMeshBuffers, g: ManifoldGeom): void => {
+  for (let s = 0; s < g.profileA.length - 1; s += 1) {
+    const [p0A, p1A] = [g.profileA[s]!, g.profileA[s + 1]!];
+    const [p0B, p1B] = [g.profileB[s]!, g.profileB[s + 1]!];
+    const dd = (p1A.d - p0A.d + p1B.d - p0B.d) * 0.5;
+    const dDrop = (p1A.drop - p0A.drop + p1B.drop - p0B.drop) * 0.5;
     const nLen = Math.hypot(dd, dDrop) || 1;
     const flow =
       s === 0
-        ? ([dirX * FALL_FLOW_SPEED, dirZ * FALL_FLOW_SPEED] as const)
+        ? ([g.dirX * FALL_FLOW_SPEED, g.dirZ * FALL_FLOW_SPEED] as const)
         : ([0, FALL_FLOW_SPEED] as const);
     pushCascadeWaterQuad(
       buf,
-      [sx + dirX * p1.d, hi - p1.drop, sz + dirZ * p1.d],
-      [ex + dirX * p1.d, hi - p1.drop, ez + dirZ * p1.d],
-      [ex + dirX * p0.d, hi - p0.drop, ez + dirZ * p0.d],
-      [sx + dirX * p0.d, hi - p0.drop, sz + dirZ * p0.d],
-      [(dirX * dDrop) / nLen, dd / nLen, (dirZ * dDrop) / nLen],
-      [0, p1.v, uMax, p1.v, uMax, p0.v, 0, p0.v],
+      [g.sx + g.dirX * p1A.d, g.hiA - p1A.drop, g.sz + g.dirZ * p1A.d],
+      [g.ex + g.dirX * p1B.d, g.hiB - p1B.drop, g.ez + g.dirZ * p1B.d],
+      [g.ex + g.dirX * p0B.d, g.hiB - p0B.drop, g.ez + g.dirZ * p0B.d],
+      [g.sx + g.dirX * p0A.d, g.hiA - p0A.drop, g.sz + g.dirZ * p0A.d],
+      [(g.dirX * dDrop) / nLen, dd / nLen, (g.dirZ * dDrop) / nLen],
+      [0, p1A.v, g.uMax, p1B.v, g.uMax, p0B.v, 0, p0A.v],
       flow,
-      [p1.crest, p1.fall, p1.impact],
-      [p0.crest, p0.fall, p0.impact],
+      [p1A.crest, p1A.fall, p1A.impact],
+      [p0A.crest, p0A.fall, p0A.impact],
     );
   }
 };
 
-const pushCascadeBackFace = (
-  buf: GreedyMeshBuffers,
-  bx0: number,
-  bz0: number,
-  bx1: number,
-  bz1: number,
-  lo: number,
-  hi: number,
-  dirX: number,
-  dirZ: number,
-  uMax: number,
-): void => {
-  const vEnd = (hi - lo) / WATER_UV_METRES;
+const pushCascadeShell = (buf: GreedyMeshBuffers, g: ManifoldGeom): void => {
+  const [vEndA, vEndB] = [
+    (g.hiA - g.subLoA) / WATER_UV_METRES,
+    (g.hiB - g.subLoB) / WATER_UV_METRES,
+  ];
   pushCascadeWaterQuad(
     buf,
-    [bx0, hi, bz0],
-    [bx1, hi, bz1],
-    [bx1, lo, bz1],
-    [bx0, lo, bz0],
-    [-dirX, 0, -dirZ],
-    [0, 0, uMax, 0, uMax, vEnd, 0, vEnd],
+    [g.sx, g.hiA, g.sz],
+    [g.ex, g.hiB, g.ez],
+    [g.ex, g.subLoB, g.ez],
+    [g.sx, g.subLoA, g.sz],
+    [-g.dirX, 0, -g.dirZ],
+    [0, 0, g.uMax, 0, g.uMax, vEndB, 0, vEndA],
     [0, FALL_FLOW_SPEED],
     [1, 0.15, 0],
     [0, 1, 1],
   );
-};
-
-const pushCascadeBottomCap = (
-  buf: GreedyMeshBuffers,
-  bx0: number,
-  bz0: number,
-  bx1: number,
-  bz1: number,
-  fx0: number,
-  fz0: number,
-  fx1: number,
-  fz1: number,
-  lo: number,
-  uMax: number,
-): void => {
   const vBot = CHUTE_THICKNESS_M / WATER_UV_METRES;
   pushCascadeWaterQuad(
     buf,
-    [bx0, lo, bz0],
-    [bx1, lo, bz1],
-    [fx1, lo, fz1],
-    [fx0, lo, fz0],
+    [g.sx, g.subLoA, g.sz],
+    [g.ex, g.subLoB, g.ez],
+    [g.fx1, g.subLoB, g.fz1],
+    [g.fx0, g.subLoA, g.fz0],
     [0, -1, 0],
-    [0, 0, uMax, 0, uMax, vBot, 0, vBot],
+    [0, 0, g.uMax, 0, g.uMax, vBot, 0, vBot],
     [0, FALL_FLOW_SPEED],
     [0, 1, 1],
     [0, 1, 1],
   );
 };
 
+const pushCascadeCheeks = (
+  buf: GreedyMeshBuffers,
+  g: ManifoldGeom,
+  leftCheek: boolean,
+  rightCheek: boolean,
+): void => {
+  if (leftCheek) {
+    pushCascadeCheek(
+      buf,
+      g.sx,
+      g.sz,
+      g.subLoA,
+      g.hiA,
+      g.dirX,
+      g.dirZ,
+      [-g.px, 0, -g.pz],
+      g.profileA,
+      0,
+      true,
+    );
+  }
+  if (rightCheek) {
+    pushCascadeCheek(
+      buf,
+      g.ex,
+      g.ez,
+      g.subLoB,
+      g.hiB,
+      g.dirX,
+      g.dirZ,
+      [g.px, 0, g.pz],
+      g.profileB,
+      g.uMax,
+      false,
+    );
+  }
+};
+
+const buildManifoldGeom = (spec: CascadeSpanSpec, dropA: number, dropB: number): ManifoldGeom => {
+  const rawSpan = Math.hypot(spec.bx - spec.ax, spec.bz - spec.az) || 1;
+  const [px, pz] = [(spec.bx - spec.ax) / rawSpan, (spec.bz - spec.az) / rawSpan];
+  const lTuck = spec.leftCheek && spec.leftTuck !== false ? CASCADE_BANK_TUCK_M : 0;
+  const rTuck = spec.rightCheek && spec.rightTuck !== false ? CASCADE_BANK_TUCK_M : 0;
+  const [sx, sz, ex, ez] = [
+    spec.ax - px * lTuck,
+    spec.az - pz * lTuck,
+    spec.bx + px * rTuck,
+    spec.bz + pz * rTuck,
+  ];
+  return {
+    sx,
+    sz,
+    ex,
+    ez,
+    px,
+    pz,
+    fx0: sx + spec.dirX * CHUTE_THICKNESS_M,
+    fz0: sz + spec.dirZ * CHUTE_THICKNESS_M,
+    fx1: ex + spec.dirX * CHUTE_THICKNESS_M,
+    fz1: ez + spec.dirZ * CHUTE_THICKNESS_M,
+    subLoA: spec.loA - CASCADE_SUBMERGE_M,
+    subLoB: spec.loB - CASCADE_SUBMERGE_M,
+    hiA: spec.hiA,
+    hiB: spec.hiB,
+    dirX: spec.dirX,
+    dirZ: spec.dirZ,
+    uMax: (Math.hypot(ex - sx, ez - sz) || 1) / WATER_UV_METRES,
+    profileA: buildParabolicProfile(Math.max(0.16, dropA)),
+    profileB: buildParabolicProfile(Math.max(0.16, dropB)),
+  };
+};
+
 /**
- * Emits a closed 0.38m-thick cascade manifold with a 3-segment parabolic crest rollover lip,
- * continuous world-meter UVs, and optional dry-bank end cheeks (FrontSide cullable).
+ * Emits a closed 0.18m-thick flush cascade manifold with a 0.22m bevel rollover lip,
+ * 0.18m submerged lower-pool plunge, dry-bank tuck, and FrontSide culling.
  */
 export const pushMergedCascadeManifold = (
   buf: GreedyMeshBuffers,
-  ax: number,
-  az: number,
-  bx: number,
-  bz: number,
-  lo: number,
-  hi: number,
-  dirX: number,
-  dirZ: number,
-  leftCheek: boolean,
-  rightCheek: boolean,
+  spec: CascadeSpanSpec,
   impacts?: CascadeImpactSegment[],
 ): void => {
-  const dropH = hi - lo;
-  if (dropH <= 0.15) return;
-  const rawSpan = Math.hypot(bx - ax, bz - az) || 1;
-  const [px, pz] = [(bx - ax) / rawSpan, (bz - az) / rawSpan];
-  const lIn = leftCheek && rawSpan > CASCADE_CHEEK_INSET_M * 4 ? CASCADE_CHEEK_INSET_M : 0;
-  const rIn = rightCheek && rawSpan > CASCADE_CHEEK_INSET_M * 4 ? CASCADE_CHEEK_INSET_M : 0;
-  const [sx, sz, ex, ez] = [ax + px * lIn, az + pz * lIn, bx - px * rIn, bz - pz * rIn];
-  const uMax = (Math.hypot(ex - sx, ez - sz) || 1) / WATER_UV_METRES;
-  const profile = buildParabolicProfile(dropH);
-  pushCascadeLipQuads(buf, sx, sz, ex, ez, hi, dirX, dirZ, uMax, profile);
-  const [bx0, bz0, bx1, bz1] = [
-    sx + dirX * CASCADE_WALL_GAP_M,
-    sz + dirZ * CASCADE_WALL_GAP_M,
-    ex + dirX * CASCADE_WALL_GAP_M,
-    ez + dirZ * CASCADE_WALL_GAP_M,
-  ];
-  const frontD = CASCADE_WALL_GAP_M + CHUTE_THICKNESS_M;
-  const [fx0, fz0, fx1, fz1] = [
-    sx + dirX * frontD,
-    sz + dirZ * frontD,
-    ex + dirX * frontD,
-    ez + dirZ * frontD,
-  ];
-  pushCascadeBackFace(buf, bx0, bz0, bx1, bz1, lo, hi, dirX, dirZ, uMax);
-  pushCascadeBottomCap(buf, bx0, bz0, bx1, bz1, fx0, fz0, fx1, fz1, lo, uMax);
-  if (leftCheek) pushCascadeCheek(buf, sx, sz, lo, hi, dirX, dirZ, [-px, 0, -pz], profile, 0, true);
-  if (rightCheek)
-    pushCascadeCheek(buf, ex, ez, lo, hi, dirX, dirZ, [px, 0, pz], profile, uMax, false);
-  impacts?.push({ ax: fx0, az: fz0, bx: fx1, bz: fz1, dirX, dirZ, lo });
+  const [dropA, dropB] = [spec.hiA - spec.loA, spec.hiB - spec.loB];
+  if (Math.max(dropA, dropB) <= 0.15) return;
+  const g = buildManifoldGeom(spec, dropA, dropB);
+  pushCascadeLipQuads(buf, g);
+  pushCascadeShell(buf, g);
+  pushCascadeCheeks(buf, g, spec.leftCheek, spec.rightCheek);
+  impacts?.push({
+    ax: g.fx0,
+    az: g.fz0,
+    bx: g.fx1,
+    bz: g.fz1,
+    dirX: spec.dirX,
+    dirZ: spec.dirZ,
+    lo: (spec.loA + spec.loB) * 0.5,
+  });
 };
 
 /** Computes plunge-pool boil intensity `[0..1]` within 1.5m downstream of any cascade base. */
@@ -377,26 +418,50 @@ const emitSingleWaterfallChute = (
   const [perpX, perpZ] = [uz * halfW * scale, -ux * halfW * scale];
   pushMergedCascadeManifold(
     buf,
-    tx - perpX,
-    tz - perpZ,
-    tx + perpX,
-    tz + perpZ,
-    botY,
-    topY,
-    ux,
-    uz,
-    true,
-    true,
+    {
+      ax: tx - perpX,
+      az: tz - perpZ,
+      bx: tx + perpX,
+      bz: tz + perpZ,
+      loA: botY,
+      loB: botY,
+      hiA: topY,
+      hiB: topY,
+      dirX: ux,
+      dirZ: uz,
+      leftCheek: true,
+      rightCheek: true,
+    },
     impacts,
   );
 };
 
-/** Emits merged cliff waterfall chutes with parabolic crest rollover lips inside chunk bounds. */
+const isCoveredByGridDrop = (
+  wf: WorldProduct['waterfalls'][number],
+  impacts: readonly CascadeImpactSegment[],
+  stepM: number,
+): boolean => {
+  const mx = (wf.top[0] + wf.bottom[0]) * 0.5;
+  const mz = (wf.top[2] + wf.bottom[2]) * 0.5;
+  const r = wf.width * 0.75 + stepM;
+  return impacts.some((s) => {
+    const cx = (s.ax + s.bx) * 0.5;
+    const cz = (s.az + s.bz) * 0.5;
+    const halfSpan = Math.hypot(s.bx - s.ax, s.bz - s.az) * 0.5;
+    const near =
+      Math.hypot(wf.top[0] - cx, wf.top[2] - cz) <= r + halfSpan ||
+      Math.hypot(mx - cx, mz - cz) <= r + halfSpan;
+    return near && s.lo <= wf.top[1] + 1 && s.lo >= wf.bottom[1] - 1.5;
+  });
+};
+
+/** Emits deduplicated cliff waterfall chutes with bevel rollover lips inside chunk bounds. */
 export const emitWaterfallChutes = (
   product: WorldProduct,
   originX: number,
   originZ: number,
   spanM: number,
+  stepM: number,
   buf: GreedyMeshBuffers,
   impacts: CascadeImpactSegment[] = [],
 ): void => {
@@ -404,46 +469,8 @@ export const emitWaterfallChutes = (
     if (waterfallHitsBridge(wf, product.bridges)) continue;
     const inX = wf.top[0] >= originX && wf.top[0] < originX + spanM;
     const inZ = wf.top[2] >= originZ && wf.top[2] < originZ + spanM;
-    if (inX && inZ) emitSingleWaterfallChute(product, wf, buf, impacts);
-  }
-};
-
-const isCellInImpactZone = (
-  impacts: readonly CascadeImpactSegment[],
-  wx: number,
-  wy: number,
-  wz: number,
-  radius: number,
-): boolean => {
-  if (computeImpactBoilMask(impacts, wx, wy, wz) > 0) return true;
-  return impacts.some(
-    (s) =>
-      Math.hypot(wx - (s.ax + s.bx) * 0.5, wz - (s.az + s.bz) * 0.5) <=
-      radius + Math.hypot(s.bx - s.ax, s.bz - s.az) * 0.5,
-  );
-};
-
-/** Marks receiving water cells within the 1.5m plunge-pool boil apron so greedy flat merges split cleanly. */
-export const markImpactGridCells = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  impacts: readonly CascadeImpactSegment[],
-  impactCells: Uint8Array,
-): void => {
-  if (impacts.length === 0) return;
-  const r = PLUNGE_BOIL_RADIUS_M + stepM * 1.1;
-  for (let z = 0; z < n; z += 1) {
-    const wz = originZ + (z + 0.5) * stepM;
-    for (let x = 0; x < n; x += 1) {
-      const idx = z * n + x;
-      if (!isWetColumn(heights[idx]!, waterTops[idx]!)) continue;
-      if (isCellInImpactZone(impacts, originX + (x + 0.5) * stepM, waterTops[idx]!, wz, r)) {
-        impactCells[idx] = 1;
-      }
+    if (inX && inZ && !isCoveredByGridDrop(wf, impacts, stepM)) {
+      emitSingleWaterfallChute(product, wf, buf, impacts);
     }
   }
 };

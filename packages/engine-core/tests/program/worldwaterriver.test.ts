@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { WORLD_WATER_TUNING } from '../../src/settings';
+import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../../src/exports/worldSdk';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
+import { WATER_DROP_THRESHOLD } from '../../src/export/targets/gltf/world/worldWaterFlow';
 import { assertWindingMatchesNormals } from '../support/winding';
 
 const BODY =
@@ -48,9 +53,9 @@ for (let v = 0; v < smooth.positions.length / 3; v += 4) {
   }
 }
 assert.ok(slopedQuads > 0, 'smoothRivers=true emits sloped river surface quads');
-assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 0.5m)');
+assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 0.6m)');
 
-// Moderate drops (0.5m - 1.2m) step down in crisp voxel-aligned weir rapids tucked 0.25m into banks
+// Drops >= 0.6m unify into bevel+curtain cascades with submerged plunge bottom (lo - 0.18m)
 const rapidLevels = new Float32Array([
   6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75,
 ]);
@@ -71,7 +76,11 @@ for (let v = 0; v < rapids.positions.length / 3; v += 4) {
   const x = rapids.positions[v * 3]!;
   if (Math.abs(ny) < 1e-4 && x > 0.01 && x < n - 0.01) rapidWeirs += 1;
 }
-assert.ok(rapidWeirs > 0, 'moderate river drops (0.5m-1.2m) emit stepped weir rapids');
+assert.ok(rapidWeirs > 0, 'drops >= 0.6m emit unified fluid-fall cascade curtains');
+assert.ok(
+  rapids.cascade?.some((c, idx) => idx % 3 === 1 && c > 0.4),
+  'drops >= 0.6m carry cascade fallMask',
+);
 
 const stepped = emitWaterSurfaceFromArrays(
   riverProduct,
@@ -108,7 +117,7 @@ let cliffDropRisers = 0;
 for (let i = 0; i < (cliff.cascade?.length ?? 0); i += 3) {
   if (cliff.cascade![i]! > 0.5 && cliff.cascade![i + 1]! > 0.4) cliffDropRisers += 1;
 }
-assert.ok(cliffDropRisers > 0, 'cliff drops >= 1.2m emit parabolic cascade manifolds');
+assert.ok(cliffDropRisers > 0, 'cliff drops >= 0.6m emit bevel + flush cascade manifolds');
 
 const ds = { mode: 'ceilMax' as const, layerM: 2, baseStepM: 1 };
 const hf = world.heightfield;
@@ -153,3 +162,198 @@ for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
   }
 }
 assert.ok(sharedChecked > 0, 'verified LOD1 chunk boundary shared river vertices');
+
+type WaterBuf = NonNullable<ReturnType<typeof emitWaterSurfaceFromArrays>>;
+
+const assertWatertightAndIdenticalCorners = (water: WaterBuf, label: string): void => {
+  const seenPos = new Set<string>();
+  const edgeList: [number, number][] = [];
+  const uniqPts: { x: number; y: number; z: number }[] = [];
+  for (let v = 0; v + 3 < water.positions.length / 3; v += 4) {
+    const quad = [v, v + 1, v + 2, v + 3] as const;
+    const isSurf = quad.every(
+      (q) => water.normals[q * 3 + 1]! > 0.25 && (water.cascade?.[q * 3 + 1] ?? 0) <= 0.05,
+    );
+    if (!isSurf) continue;
+    for (let e = 0; e < 4; e += 1) edgeList.push([quad[e]!, quad[(e + 1) % 4]!]);
+    for (const q of quad) {
+      const x = water.positions[q * 3]!;
+      const y = water.positions[q * 3 + 1]!;
+      const z = water.positions[q * 3 + 2]!;
+      const k = `${Math.round(x * 1e4)}:${Math.round(y * 1e4)}:${Math.round(z * 1e4)}`;
+      if (!seenPos.has(k)) {
+        seenPos.add(k);
+        uniqPts.push({ x, y, z });
+      }
+    }
+  }
+  // 1. Zero 3D T-junctions on wet surface edges
+  for (const [va, vb] of edgeList) {
+    const [ax, ay, az] = [
+      water.positions[va * 3]!,
+      water.positions[va * 3 + 1]!,
+      water.positions[va * 3 + 2]!,
+    ];
+    const [bx, by, bz] = [
+      water.positions[vb * 3]!,
+      water.positions[vb * 3 + 1]!,
+      water.positions[vb * 3 + 2]!,
+    ];
+    const [dx, dy, dz] = [bx - ax, by - ay, bz - az];
+    const lenSq = dx * dx + dy * dy + dz * dz;
+    if (lenSq < 1e-8) continue;
+    const [minX, maxX] = [Math.min(ax, bx) - 1e-3, Math.max(ax, bx) + 1e-3];
+    const [minY, maxY] = [Math.min(ay, by) - 1e-3, Math.max(ay, by) + 1e-3];
+    const [minZ, maxZ] = [Math.min(az, bz) - 1e-3, Math.max(az, bz) + 1e-3];
+    for (const pt of uniqPts) {
+      if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY || pt.z < minZ || pt.z > maxZ) {
+        continue;
+      }
+      const t = ((pt.x - ax) * dx + (pt.y - ay) * dy + (pt.z - az) * dz) / lenSq;
+      if (t <= 1e-4 || t >= 1 - 1e-4) continue;
+      const perp = Math.hypot(pt.x - (ax + dx * t), pt.y - (ay + dy * t), pt.z - (az + dz * t));
+      assert.ok(
+        perp > 1e-4,
+        `${label}: T-junction at (${pt.x},${pt.y},${pt.z}) on edge (${ax},${ay},${az})->(${bx},${by},${bz})`,
+      );
+    }
+  }
+  // 2. Bit-identical (Y, uv1, depth, crestMask) on shared (vx, vz) across adjacent cells in the same reach
+  const edgeKey = (ax: number, az: number, bx: number, bz: number): string => {
+    const ka = `${Math.round(ax * 1e4)}:${Math.round(az * 1e4)}`;
+    const kb = `${Math.round(bx * 1e4)}:${Math.round(bz * 1e4)}`;
+    return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+  };
+  const byEdge = new Map<string, [number, number][]>();
+  for (const [va, vb] of edgeList) {
+    const k = edgeKey(
+      water.positions[va * 3]!,
+      water.positions[va * 3 + 2]!,
+      water.positions[vb * 3]!,
+      water.positions[vb * 3 + 2]!,
+    );
+    const arr = byEdge.get(k);
+    if (arr) arr.push([va, vb]);
+    else byEdge.set(k, [[va, vb]]);
+  }
+  const sameVertAttrs = (a: number, b: number, k: string): void => {
+    assert.ok(
+      Math.abs(water.positions[a * 3 + 1]! - water.positions[b * 3 + 1]!) < 1e-6,
+      `${label}: Y mismatch at ${k}`,
+    );
+    assert.ok(
+      Math.abs(water.uv1![a * 2]! - water.uv1![b * 2]!) < 1e-6 &&
+        Math.abs(water.uv1![a * 2 + 1]! - water.uv1![b * 2 + 1]!) < 1e-6,
+      `${label}: uv1 mismatch at ${k}`,
+    );
+    assert.ok(
+      Math.abs(water.depth![a]! - water.depth![b]!) < 1e-6,
+      `${label}: depth mismatch at ${k}`,
+    );
+    assert.ok(
+      Math.abs((water.cascade?.[a * 3] ?? 0) - (water.cascade?.[b * 3] ?? 0)) < 1e-6,
+      `${label}: crestMask mismatch at ${k}`,
+    );
+  };
+  for (const [k, pairs] of byEdge) {
+    for (let i = 0; i < pairs.length; i += 1) {
+      for (let j = i + 1; j < pairs.length; j += 1) {
+        const [a0, a1] = pairs[i]!;
+        const [b0, b1] = pairs[j]!;
+        const matchOrder =
+          Math.abs(water.positions[a0 * 3]! - water.positions[b0 * 3]!) < 1e-4 &&
+          Math.abs(water.positions[a0 * 3 + 2]! - water.positions[b0 * 3 + 2]!) < 1e-4;
+        const [c0, c1] = matchOrder ? [b0, b1] : [b1, b0];
+        if (
+          Math.abs(water.positions[a0 * 3 + 1]! - water.positions[c0 * 3 + 1]!) >=
+            WATER_DROP_THRESHOLD ||
+          Math.abs(water.positions[a1 * 3 + 1]! - water.positions[c1 * 3 + 1]!) >=
+            WATER_DROP_THRESHOLD
+        ) {
+          continue;
+        }
+        sameVertAttrs(a0, c0, k);
+        sameVertAttrs(a1, c1, k);
+      }
+    }
+  }
+};
+
+// Verify LOD0 (stepM=1) and LOD1 (stepM=2) watertightness & Corner-SSOT on compiled world chunks
+for (const [step, downsample] of [
+  [1, undefined],
+  [2, ds],
+] as const) {
+  for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
+    for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
+      const reg = buildVoxelRegionMesh(
+        world,
+        -hf.size * 0.5 + cx * hf.chunkSize,
+        -hf.size * 0.5 + cz * hf.chunkSize,
+        hf.chunkSize,
+        step,
+        downsample ? { downsample } : {},
+      );
+      if (reg.water)
+        assertWatertightAndIdenticalCorners(reg.water, `LOD${step} chunk(${cx},${cz})`);
+    }
+  }
+}
+
+// 3. Zero gap between upper water edges and cascade top lips + submerged bottom <= lo - 0.15m
+{
+  const upperSurfVerts: { x: number; y: number; z: number }[] = [];
+  const crestLipVerts: { x: number; y: number; z: number }[] = [];
+  let minBotY = Infinity;
+  for (let v = 0; v < cliff.positions.length / 3; v += 1) {
+    const [x, y, z] = [
+      cliff.positions[v * 3]!,
+      cliff.positions[v * 3 + 1]!,
+      cliff.positions[v * 3 + 2]!,
+    ];
+    const crest = cliff.cascade?.[v * 3] ?? 0;
+    const fall = cliff.cascade?.[v * 3 + 1] ?? 0;
+    if (cliff.normals[v * 3 + 1]! > 0.5 && fall <= 0.05 && crest > 0.9) {
+      upperSurfVerts.push({ x, y, z });
+    }
+    if (crest > 0.9 && fall > 0.05 && fall < 0.25) crestLipVerts.push({ x, y, z });
+    if (fall > 0.9 && (cliff.cascade?.[v * 3 + 2] ?? 0) > 0.9) minBotY = Math.min(minBotY, y);
+  }
+  assert.ok(crestLipVerts.length > 0 && upperSurfVerts.length > 0);
+  for (const lip of crestLipVerts) {
+    const bestGap = Math.min(
+      ...upperSurfVerts.map((s) => Math.hypot(s.x - lip.x, s.y - lip.y, s.z - lip.z)),
+    );
+    assert.ok(bestGap < 0.03, `cascade top lip gap ${bestGap}m at (${lip.x},${lip.y},${lip.z})`);
+  }
+  assert.ok(minBotY <= 3 - 0.15, `cascade bottom ${minBotY} > lo - 0.15m (2.85)`);
+}
+
+// 4. Translucent cascade alpha (0.50..0.70) and zero floor() barcode stripes across all 3 shaders
+assert.ok(
+  WORLD_WATER_TUNING.cascadeCoreAlphaMin >= 0.5 && WORLD_WATER_TUNING.cascadeCoreAlphaMax <= 0.7,
+  'cascade alpha must be translucent (0.50..0.70)',
+);
+assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
+assert.match(WORLD_WATER_VERTEX_GLSL, /_water_cascade\.x/);
+const repoRoot = path.resolve(__dirname, '../../../..');
+const unityWater = fs.readFileSync(
+  path.join(repoRoot, 'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader'),
+  'utf8',
+);
+const godotWater = fs.readFileSync(
+  path.join(repoRoot, 'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader'),
+  'utf8',
+);
+for (const [name, src] of [
+  ['three', WORLD_WATER_FRAGMENT_GLSL],
+  ['unity', unityWater],
+  ['godot', godotWater],
+] as const) {
+  assert.doesNotMatch(
+    src,
+    /floor\s*\(\s*(?:vUv|cellUv|cell_uv|across|worldXZ)/,
+    `${name} must have zero floor() barcode stripes`,
+  );
+  assert.doesNotMatch(src, /cascadeCore|cascade_core/, `${name} must delete opaque cascadeCore`);
+}
