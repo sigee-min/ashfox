@@ -73,18 +73,18 @@ world frostspire_basin {
 
   settlement greenvale {
     at = (-66, 56);
-    radius = 34;
-    safe_zone = 38;
+    radius = 36;
+    safe_zone = 40;
     flatten { blend = 14; elevation = 7; }
     tier = village;
     palette = timber_stone;
     plan = main_street;
     center = well;
     dressing = high;
-    districts = [civic_plaza, rural_homestead, outskirts_farmland];
+    districts = [civic_plaza, market_ward, artisan_residential, rural_homestead, outskirts_farmland];
     buildings {
-      tavern as north_tavern { offset = (-14, 0, -6); facing = south; }
-      blacksmith as vale_forge { offset = (12, 0, 4); facing = west; }
+      tavern as north_tavern;
+      blacksmith as vale_forge;
       thatch_cottage as vale_cottage;
     }
   }
@@ -99,7 +99,7 @@ world frostspire_basin {
 
   road king_road {
     from = greenvale;
-    through = [(-24, 37), (-11.2, 35.5), (2, 34), (24, 16), (36, 4), (45, -4)];
+    through = [(-48, 47), (-28, 38), (2, 34), (24, 16), (36, 4), (45, -4)];
     to = spire_outpost;
     width = 6;
     max_slope = 0.28;
@@ -109,7 +109,7 @@ world frostspire_basin {
   route valley_trail {
     kind = trail;
     from = greenvale;
-    through = [(-44, 62), (-8, 60), (35, 25), (48, 24)];
+    through = [(-48, 62), (-24, 61), (-8, 60), (35, 25), (48, 24)];
     to = spire_outpost;
     width = 3.5;
     max_slope = 0.34;
@@ -118,33 +118,17 @@ world frostspire_basin {
 
   bridge north_arch {
     on = king_road;
-    at = (-38.7, 43.5);
-    span = 22;
-    width = 10;
-    style = arch;
-  }
-
-  bridge east_arch {
-    on = king_road;
-    at = (34.7, 6.2);
-    span = 26;
-    width = 10;
+    at = (-42.0, 45.0);
+    span = 18;
+    width = 6;
     style = arch;
   }
 
   bridge south_crossing {
     on = valley_trail;
-    at = (-37.8, 61.7);
-    span = 26;
-    width = 10;
-    style = timber;
-  }
-
-  bridge east_crossing {
-    on = valley_trail;
-    at = (39.0, 26.5);
-    span = 26;
-    width = 10;
+    at = (-36.0, 61.5);
+    span = 18;
+    width = 4;
     style = timber;
   }
 

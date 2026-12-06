@@ -13,6 +13,7 @@ import { placementsOverlap } from '../footprint';
 import {
   distToSegment2d,
   hash2d,
+  measureSiteTerrain,
   sampleBaseHeight,
   type PlannedPlacementEntry,
   type VillageTerrainEnv,
@@ -177,6 +178,8 @@ const buildSynthBuilding = (
   const { w, d, cx, cz } = pickBuildingDimensions(parcel, prof.setbackM, prof.partyGap);
   if (!isClearOfStructures(cx, cz, parcel.streetFacingDeg, [w, d], entries, fort, corridors))
     return null;
+  const site = measureSiteTerrain(env, cx, cz, parcel.streetFacingDeg, [w, d]);
+  if (site.wet || site.outOfBounds) return null;
   const floors =
     regime === 'modern_urban'
       ? resolveModernFloors(parcel, h, regimeProf.maxFloors)

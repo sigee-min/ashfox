@@ -3,37 +3,19 @@ import type { WorldBridgeStyle, WorldSourceUnit } from '../../project/world/cont
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import { bridgeAxisNear, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { toDeckFootprints } from './bridgeAlign';
+import {
+  densifyPts2d,
+  mergeOverlappingPlans,
+  widenPlanToDryBanks,
+  type BridgeSynthWater,
+  type Pt2,
+  type ResolvedBridgePlan,
+} from './bridgeWiden';
 import type { CivilRegime, WorldLake } from './contract';
-import { gridWorldCoord, sampleGridBilinear } from './noise';
+import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
 
-/** Planned bridge centerline/deck specification resolved before road vertical grading. */
-export interface ResolvedBridgePlan {
-  readonly name: string;
-  readonly onRoad: string;
-  readonly at: readonly [number, number];
-  readonly direction: readonly [number, number];
-  readonly span: number;
-  readonly width: number;
-  readonly style: WorldBridgeStyle;
-  readonly auto: boolean;
-}
-
-interface BridgeSynthWater {
-  readonly heights: Float32Array;
-  readonly waterLevel: Float32Array;
-  readonly riverMask: Float32Array;
-  readonly floodFloor?: Float32Array;
-  readonly lockedPads: Uint8Array;
-  readonly lakes: readonly WorldLake[];
-  readonly seaLevel: number;
-  readonly gridSize: number;
-  readonly size: number;
-  readonly cellSize: number;
-  readonly isUnderTunnel?: (wx: number, wz: number) => boolean;
-}
-
-type Pt2 = readonly [number, number];
+export type { ResolvedBridgePlan };
 
 interface WetCluster {
   startIdx: number;
@@ -185,20 +167,26 @@ const buildAuthoredPlans = (
   roadName: string,
   roadWidth: number,
   pts: readonly Pt2[],
+  water: BridgeSynthWater,
 ): ResolvedBridgePlan[] => {
   const pts3 = pts.map(([x, z]): readonly [number, number, number] => [x, 0, z]);
   return source.bridges
     .filter((b) => b.onRoad === roadName)
-    .map((b) => ({
-      name: b.name,
-      onRoad: roadName,
-      at: b.at,
-      direction: bridgeAxisNear(pts3, b.at[0], b.at[1], b.span),
-      span: b.span,
-      width: b.width ?? roadWidth,
-      style: b.style,
-      auto: false,
-    }));
+    .map((b) =>
+      widenPlanToDryBanks(
+        {
+          name: b.name,
+          onRoad: roadName,
+          at: b.at,
+          direction: bridgeAxisNear(pts3, b.at[0], b.at[1], b.span),
+          span: b.span,
+          width: b.width ?? roadWidth,
+          style: b.style,
+          auto: false,
+        },
+        water,
+      ),
+    );
 };
 
 const buildClusterAutoPlan = (
@@ -292,49 +280,6 @@ const splitCurvedCluster = (
   ];
 };
 
-const stampShorePocketCauseway = (
-  pts: readonly Pt2[],
-  startIdx: number,
-  endIdx: number,
-  roadWidth: number,
-  water: BridgeSynthWater,
-): void => {
-  const half = water.size * 0.5;
-  const halfW = Math.max(2.2, roadWidth * 0.6);
-  const radCells = Math.ceil((halfW + water.cellSize) / water.cellSize);
-  for (let i = Math.max(0, startIdx); i <= Math.min(pts.length - 1, endIdx); i += 1) {
-    const [px, pz] = pts[i]!;
-    const cx = Math.max(0, Math.min(water.gridSize - 1, Math.round((px + half) / water.cellSize)));
-    const cz = Math.max(0, Math.min(water.gridSize - 1, Math.round((pz + half) / water.cellSize)));
-    for (
-      let gz = Math.max(0, cz - radCells);
-      gz <= Math.min(water.gridSize - 1, cz + radCells);
-      gz += 1
-    ) {
-      const wz = gridWorldCoord(gz, water.gridSize, water.size);
-      for (
-        let gx = Math.max(0, cx - radCells);
-        gx <= Math.min(water.gridSize - 1, cx + radCells);
-        gx += 1
-      ) {
-        const wx = gridWorldCoord(gx, water.gridSize, water.size);
-        if (Math.hypot(wx - px, wz - pz) > halfW) continue;
-        const idx = gz * water.gridSize + gx;
-        if (water.lockedPads[idx]) continue;
-        const datum = Math.max(
-          water.floodFloor?.[idx] ?? water.seaLevel + 1.0,
-          water.waterLevel[idx]! + 0.85,
-          water.seaLevel + 1.0,
-        );
-        water.heights[idx] = Math.max(water.heights[idx]!, datum);
-        water.waterLevel[idx] = -1e6;
-        water.riverMask[idx] = 0;
-        water.lockedPads[idx] = 1;
-      }
-    }
-  }
-};
-
 const appendClusterBridgePlan = (
   authored: readonly ResolvedBridgePlan[],
   clusters: ReturnType<typeof mergeAdjacentClusters>,
@@ -348,7 +293,7 @@ const appendClusterBridgePlan = (
   let autoCount = 1;
   for (const cluster of clusters) {
     if (isCoveredByAuthored(authored, pts2d, cluster)) continue;
-    const plan = buildClusterAutoPlan(
+    const rawPlan = buildClusterAutoPlan(
       roadName,
       roadWidth,
       autoCount,
@@ -357,18 +302,16 @@ const appendClusterBridgePlan = (
       water,
       regime,
     );
-    if (!plan) continue;
-    const overlapsExisting = out.some(
+    if (!rawPlan) continue;
+    const plan = widenPlanToDryBanks(rawPlan, water);
+    const overlapIdx = out.findIndex(
       (prev) =>
         Math.hypot(prev.at[0] - plan.at[0], prev.at[1] - plan.at[1]) <
         Math.min(prev.span, plan.span) * 0.75,
     );
-    if (overlapsExisting) {
-      const a = pts2d[cluster.startIdx]!;
-      const b = pts2d[cluster.endIdx]!;
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) <= 12) {
-        stampShorePocketCauseway(pts2d, cluster.startIdx - 1, cluster.endIdx + 1, roadWidth, water);
-      }
+    if (overlapIdx >= 0) {
+      const merged = mergeOverlappingPlans(out[overlapIdx]!, plan, water);
+      if (merged) out[overlapIdx] = merged;
       continue;
     }
     out.push(plan);
@@ -389,25 +332,25 @@ export const prepareRoadBridgesAndBanks = (
   water: BridgeSynthWater,
   regime: CivilRegime | undefined,
 ): readonly ResolvedBridgePlan[] => {
-  const authored = buildAuthoredPlans(source, roadName, roadWidth, pts2d);
-  if (!gradeTerrain || pts2d.length < 2) {
+  const finePts = densifyPts2d(pts2d);
+  const authored = buildAuthoredPlans(source, roadName, roadWidth, finePts, water);
+  if (!gradeTerrain || finePts.length < 2) {
     gradeBridgeBankPairs(authored, water);
     return authored;
   }
   const merged = mergeAdjacentClusters(
-    pts2d,
-    scanWetRuns(pts2d, water, toDeckFootprints(authored)),
+    finePts,
+    scanWetRuns(finePts, water, toDeckFootprints(authored)),
   );
   const piers: number[] = [];
   const maxDev = Math.max(2.6, roadWidth * 0.42);
   const clusters = merged.flatMap((c) =>
     c.maxRiverMask >= RIVER_MIN_MASK || c.hasInlandWater || c.nearLake
-      ? splitCurvedCluster(pts2d, c, maxDev, 0, piers)
+      ? splitCurvedCluster(finePts, c, maxDev, 0, piers)
       : [c],
   );
-  for (const pIdx of piers) stampShorePocketCauseway(pts2d, pIdx - 2, pIdx + 2, roadWidth, water);
   const out: ResolvedBridgePlan[] = [...authored];
-  appendClusterBridgePlan(authored, clusters, roadName, roadWidth, pts2d, water, regime, out);
+  appendClusterBridgePlan(authored, clusters, roadName, roadWidth, finePts, water, regime, out);
   gradeBridgeBankPairs(out, water);
   return out;
 };

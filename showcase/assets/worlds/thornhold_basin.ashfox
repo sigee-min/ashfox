@@ -84,27 +84,22 @@ world thornhold_basin {
   // watchtowers flanking the southern gate where the pass opens onto the floor.
   settlement thornhold {
     at = (0, -28);
-    radius = 48;
-    safe_zone = 52;
+    radius = 44;
+    safe_zone = 48;
     flatten { blend = 16; elevation = 40; }
-    tier = village;
+    tier = town;
     palette = timber_stone;
     plan = main_street;
     center = well;
     dressing = high;
-    infill = false;
+    districts = [civic_plaza, market_ward, artisan_residential, rural_homestead];
     buildings {
-      stone_chapel as chapel { offset = (4, 0, -32); facing = 0deg; }
-      tavern as hold_inn { offset = (-15, 0, -4); facing = 90deg; }
-      blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; }
-      timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
-      timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
-      timber_house as chapel_house { offset = (-18, 0, -26); facing = 180deg; }
-      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 180deg; }
-      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 200deg; }
-      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 20deg; }
-      hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
-      thatch_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
+      stone_chapel as chapel;
+      tavern as hold_inn;
+      blacksmith as hold_forge;
+      timber_house as lane_house;
+      thatch_cottage as village_cottage;
+      hay_barn as tithe_barn;
       watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
       watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
     }
@@ -122,7 +117,7 @@ world thornhold_basin {
   // Sellsword muster camp pitched just west of the tithe barn, a short walk from the inn.
   // Its pad shares Thornhold's elevation so the two flatten disks meet without a step.
   settlement sellsword_camp {
-    at = (-60, -30);
+    at = (-74, -30);
     radius = 18;
     safe_zone = 20;
     flatten { blend = 10; elevation = 40; }
@@ -141,9 +136,9 @@ world thornhold_basin {
   poi pass_east { asset = goblin_war_totem; at = (22, 76); facing = 0deg; scale = 0.8; }
 
   settlement goblin_warren {
-    at = (6, 96);
-    radius = 14;
-    safe_zone = 16;
+    at = (36, 96);
+    radius = 16;
+    safe_zone = 18;
     flatten { blend = 12; }
     place dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
   }
@@ -165,6 +160,70 @@ world thornhold_basin {
       path = [(96, -40)];
       radius = 3.2;
     }
+  }
+
+  road king_pass {
+    from = thornhold;
+    through = [(0, 14), (2, 28)];
+    to = muster_field;
+    width = 6;
+    max_slope = 0.28;
+    surface = cobble;
+  }
+
+  road camp_highroad {
+    from = thornhold;
+    through = [(-48, -30)];
+    to = sellsword_camp;
+    width = 5;
+    max_slope = 0.28;
+    surface = cobble;
+  }
+
+  route valley_river_road {
+    kind = trade;
+    from = muster_field;
+    through = [(-16, 52), (-38, 56)];
+    to = (-58, 62);
+    width = 4;
+    max_slope = 0.32;
+    surface = cobble;
+  }
+
+  route warren_pass_trail {
+    kind = trail;
+    from = muster_field;
+    through = [(14, 64), (24, 82)];
+    to = goblin_warren;
+    width = 3.5;
+    max_slope = 0.34;
+    surface = dirt;
+  }
+
+  route south_ford_trail {
+    kind = trail;
+    from = goblin_warren;
+    through = [(20, 96), (-6, 94), (-32, 82)];
+    to = (-58, 62);
+    width = 3.5;
+    max_slope = 0.36;
+    surface = dirt;
+  }
+
+  bridge west_river_arch {
+    on = valley_river_road;
+    at = (-26.0, 54.0);
+    span = 18;
+    width = 4;
+    style = arch;
+  }
+
+  bridge warren_timber_bridge {
+    on = south_ford_trail;
+    at = (10.0, 95.0);
+    span = 18;
+    width = 4;
+    style = timber;
   }
 
   scatter rim_pines {

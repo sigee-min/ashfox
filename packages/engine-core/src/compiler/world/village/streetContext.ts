@@ -6,9 +6,11 @@ import type {
 import { failWorldLayout } from '../../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import {
+  RIVER_BANK_BUFFER_M,
   clampAboveNeighborWater,
   gridCellIndex,
   isPointDryAndInBounds,
+  isRiverChannelCell,
   isWetCell,
   sampleBaseHeight,
   type GateAnchor,
@@ -74,20 +76,34 @@ export const collectIncomingRoads = (
   return out;
 };
 
+const isPlazaRiverSafe = (env: VillageTerrainEnv, wx: number, wz: number): boolean => {
+  if (!isPointDryAndInBounds(env, wx, wz, 4)) return false;
+  const step = Math.max(1, env.cellSize);
+  for (let dz = -RIVER_BANK_BUFFER_M; dz <= RIVER_BANK_BUFFER_M; dz += step) {
+    for (let dx = -RIVER_BANK_BUFFER_M; dx <= RIVER_BANK_BUFFER_M; dx += step) {
+      if (Math.hypot(dx, dz) > RIVER_BANK_BUFFER_M) continue;
+      if (!isInsideWorldSquare(wx + dx, wz + dz, env.size)) continue;
+      if (isRiverChannelCell(env, gridCellIndex(env, wx + dx, wz + dz))) return false;
+    }
+  }
+  return true;
+};
+
 /** Resolves a dry plaza anchor at or immediately adjacent to the settlement spec coordinates. */
 export const resolvePlazaCenter = (
   spec: WorldSettlementSpec,
   env: VillageTerrainEnv,
   file: string,
 ): Xz => {
-  if (isPointDryAndInBounds(env, spec.at[0], spec.at[1], 4)) return spec.at;
-  for (let rad = 2; rad <= 18; rad += 2) {
+  if (isPlazaRiverSafe(env, spec.at[0], spec.at[1])) return spec.at;
+  for (let rad = 2; rad <= 28; rad += 2) {
     for (let a = 0; a < 12; a += 1) {
       const ang = (a / 12) * Math.PI * 2;
       const [cx, cz] = [spec.at[0] + Math.cos(ang) * rad, spec.at[1] + Math.sin(ang) * rad];
-      if (isPointDryAndInBounds(env, cx, cz, 4)) return [cx, cz];
+      if (isPlazaRiverSafe(env, cx, cz)) return [cx, cz];
     }
   }
+  if (isPointDryAndInBounds(env, spec.at[0], spec.at[1], 4)) return spec.at;
   return failWorldLayout(
     file,
     spec.village?.buildings[0]?.span ?? {

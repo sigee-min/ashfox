@@ -384,6 +384,7 @@ const stampPlateauDisk = (
   jt: JunctionPt,
   heights: Float32Array,
   waterLevel: Float32Array,
+  riverMask: Float32Array,
   floodFloor: Float32Array | undefined,
   lockedPads: Uint8Array,
   gridSize: number,
@@ -392,7 +393,13 @@ const stampPlateauDisk = (
   seaLevel: number,
 ): void => {
   const cIdx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
-  if (waterLevel[cIdx]! > heights[cIdx]! + 0.05 || heights[cIdx]! <= seaLevel) return;
+  if (
+    riverMask[cIdx]! >= 0.15 ||
+    waterLevel[cIdx]! > heights[cIdx]! + 0.05 ||
+    heights[cIdx]! <= seaLevel
+  ) {
+    return;
+  }
   const jy = Math.max(
     floodFloor?.[cIdx] ?? seaLevel + 0.88,
     sampleGridBilinear(heights, gridSize, size, jt.x, jt.z),
@@ -407,7 +414,9 @@ const stampPlateauDisk = (
       const wx = gridWorldCoord(gx, gridSize, size);
       if (Math.hypot(wx - jt.x, wz - jt.z) > jt.rad) continue;
       const idx = gz * gridSize + gx;
-      if (waterLevel[idx]! > heights[idx]! + 0.05 || lockedPads[idx]) continue;
+      if (riverMask[idx]! >= 0.15 || waterLevel[idx]! > heights[idx]! + 0.05 || lockedPads[idx]) {
+        continue;
+      }
       heights[idx] = jy;
       lockedPads[idx] = 1;
     }
@@ -419,6 +428,7 @@ export const lockJunctionPlateaus = (
   paths: readonly RoadPath2d[],
   heights: Float32Array,
   waterLevel: Float32Array,
+  riverMask: Float32Array,
   floodFloor: Float32Array | undefined,
   lockedPads: Uint8Array,
   gridSize: number,
@@ -438,6 +448,7 @@ export const lockJunctionPlateaus = (
       jt,
       heights,
       waterLevel,
+      riverMask,
       floodFloor,
       lockedPads,
       gridSize,
