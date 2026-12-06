@@ -151,10 +151,10 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   cloudHorizonFadeMax: 0.1,
   cloudDensityOpacity: 0.96,
   csmCascades: 2,
-  csmMaxFar: 240,
+  csmMaxFar: 145,
   csmLightFar: 900,
   csmLightMargin: 120,
-  csmShadowMapSize: 1536,
+  csmShadowMapSize: 1024,
   csmShadowBias: -0.00035,
   csmShadowNormalBias: 0.045,
   csmShadowRadius: 2.0,
@@ -237,7 +237,7 @@ export const SDK_DEFAULT_WATER_TUNING: AshfoxWaterTuningSpec = {
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
   reflMaxFarM: 220,
-  reflMaxResolutionPx: 1024,
+  reflMaxResolutionPx: 512,
   reflMicroPropRadiusM: 1.25,
 };
 

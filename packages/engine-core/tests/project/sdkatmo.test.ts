@@ -56,8 +56,9 @@ const run = async (): Promise<void> => {
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
   assert.match(threeTs, /ACESFilmicToneMapping/);
-  assert.match(threeTs, /GTAOPass/);
-  assert.match(threeTs, /UnrealBloomPass/);
+  assert.doesNotMatch(threeTs, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
+  assert.match(threeTs, /ashfoxAcesFilmic/);
+  assert.match(threeTs, /ashfoxLinearToSrgb/);
   assert.match(threeTs, /new CSM\(/);
   assert.match(threeTs, /vAerialWorldPos/);
 

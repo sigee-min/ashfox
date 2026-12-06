@@ -1,0 +1,457 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
+import { generateRuntimeSdk } from '../../src';
+import {
+  WORLD_ATMO_TUNING,
+  WORLD_GRADE_FRAGMENT_GLSL,
+  WORLD_WATER_TUNING,
+} from '../../src/exports/worldSdk';
+import {
+  SDK_DEFAULT_ATMO_TUNING,
+  SDK_DEFAULT_WATER_TUNING,
+} from '../../../../library/sdk/three/v185/tuning';
+import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
+import { createAshfoxWorldPost } from '../../../../library/sdk/three/v185/worldPost';
+import { buildChunkLodGroup } from '../../../../library/sdk/three/v185/worldQuery';
+import { createAshfoxPlanarWaterController } from '../../../../library/sdk/three/v185/worldWaterPlanar';
+import { createLodController } from '../../../render-core/src/lodController';
+import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+const assertTuningAndZeroComposer = (): void => {
+  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmCascades, 2);
+  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmShadowMapSize, 1024);
+  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmMaxFar, 145);
+  assert.equal(SDK_DEFAULT_WATER_TUNING.reflMaxResolutionPx, 512);
+  assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
+  assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
+  assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
+  assert.equal(WORLD_WATER_TUNING.reflMaxResolutionPx, 512);
+
+  const worldPostSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'library/sdk/three/v185/worldPost.ts'),
+    'utf8',
+  );
+  for (const banned of [
+    'EffectComposer',
+    'RenderPass',
+    'GTAOPass',
+    'UnrealBloomPass',
+    'ShaderPass',
+    'OutputPass',
+  ]) {
+    assert.equal(worldPostSrc.includes(banned), false, `worldPost.ts purged ${banned}`);
+  }
+  const sdkThree = generateRuntimeSdk('three', { name: 'perf5x', assets: [] })[0]!.content;
+  assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uBloomThreshold/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxAcesFilmic/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxLinearToSrgb/);
+};
+
+const assertDirectFboAndFrustumGate = (): void => {
+  const scene = new THREE.Scene();
+  const waterMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uSceneColorMap: { value: null },
+        uSceneDepthMap: { value: null },
+        uHasSceneDepth: { value: 0 },
+        uCameraNear: { value: 0.25 },
+        uCameraFar: { value: 1000 },
+        uResolution: { value: new THREE.Vector2() },
+      },
+    }),
+  );
+  scene.add(waterMesh);
+  scene.userData.__ashfoxWaterPostRegistry = {
+    meshes: new Set([waterMesh]),
+    mats: new Set([waterMesh.material as THREE.ShaderMaterial]),
+  };
+  let blits = 0;
+  const targets: (THREE.WebGLRenderTarget | null)[] = [];
+  const triVertexCounts: number[] = [];
+  let activeRt: THREE.WebGLRenderTarget | null = null;
+  const fakeGl = {
+    READ_FRAMEBUFFER_BINDING: 0x8caa,
+    DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
+    READ_FRAMEBUFFER: 0x8ca8,
+    DRAW_FRAMEBUFFER: 0x8ca9,
+    COLOR_BUFFER_BIT: 0x4000,
+    DEPTH_BUFFER_BIT: 0x0100,
+    NEAREST: 0x2600,
+    SCISSOR_TEST: 0x0c11,
+    getParameter: () => null,
+    isEnabled: () => false,
+    disable: () => undefined,
+    enable: () => undefined,
+    bindFramebuffer: () => undefined,
+    blitFramebuffer: () => {
+      blits += 1;
+    },
+  };
+  const fakeFbos = new WeakMap<object, object>();
+  const renderer = {
+    toneMapping: THREE.NoToneMapping,
+    toneMappingExposure: 1,
+    autoClear: true,
+    capabilities: { isWebGL2: true },
+    properties: {
+      get: (o: object) => {
+        if (!fakeFbos.has(o)) fakeFbos.set(o, { __webglFramebuffer: {} });
+        return fakeFbos.get(o);
+      },
+    },
+    getContext: () => fakeGl,
+    getPixelRatio: () => 1,
+    getSize: (v: THREE.Vector2) => v.set(128, 128),
+    getRenderTarget: () => activeRt,
+    setRenderTarget: (rt: THREE.WebGLRenderTarget | null) => {
+      activeRt = rt;
+      targets.push(rt);
+    },
+    render: (s: THREE.Scene) => {
+      if (s !== scene) {
+        const mesh = s.children[0] as THREE.Mesh;
+        triVertexCounts.push(mesh.geometry.getAttribute('position').count);
+        assert.equal(activeRt, null, 'Uber-Composite pass renders directly to null swapchain');
+      }
+    },
+  } as unknown as THREE.WebGLRenderer;
+  const post = createAshfoxWorldPost(renderer, scene);
+  post.setEnabled(true);
+  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  // Looking away from water: 0 blits, only opaque + 3-vertex uber pass
+  cam.position.set(0, 5, 30);
+  cam.lookAt(0, 5, 60);
+  cam.updateMatrixWorld(true);
+  assert.equal(post.render(cam), true);
+  assert.equal(blits, 0, '0 water in frustum skips blitFramebuffer 100%');
+  assert.deepEqual(triVertexCounts, [3], '3-vertex fullscreen triangle rendered');
+  // Looking at water: blit + water pass execute
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  assert.equal(post.render(cam), true);
+  assert.equal(blits, 2, 'visible water triggers color+depth blit');
+  post.dispose();
+  waterMesh.geometry.dispose();
+  (waterMesh.material as THREE.Material).dispose();
+};
+
+const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  const mkMesh = (name: string, extras: Record<string, unknown>) => {
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 2),
+      new THREE.MeshStandardMaterial({ name }),
+    );
+    m.name = name;
+    m.userData = extras;
+    return m;
+  };
+  const shell = mkMesh('custom_wall', { ashfoxRole: 'structure_shell' });
+  const leafCore = mkMesh('canopy_inner', { ashfoxRole: 'leaf_core' });
+  const leafShingle = mkMesh('canopy_shingle', { ashfoxRole: 'leaf_shingle' });
+  const interior = mkMesh('prop_mug', { ashfoxRole: 'interior_props' });
+  const explicitOff = mkMesh('explicit_off', {
+    ashfoxCastShadow: false,
+    ashfoxRole: 'structure_shell',
+  });
+  root.add(shell, leafCore, leafShingle, interior, explicitOff);
+  scene.add(root);
+  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 500);
+  const atmo = createAshfoxWorldAtmosphere(scene, undefined, { isSoftwareRenderer: () => false });
+  atmo.attach(root, cam);
+  atmo.setEnabled(true);
+  assert.equal(shell.castShadow, true);
+  assert.equal(leafCore.castShadow, true);
+  assert.equal(leafShingle.castShadow, false);
+  assert.equal(interior.castShadow, false);
+  assert.equal(explicitOff.castShadow, false);
+
+  const atmoGroup = scene.getObjectByName('ashfoxWorldAtmosphere')!;
+  const dirLights = atmoGroup.children.filter(
+    (c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight,
+  );
+  assert.equal(dirLights.length, 2, '2 CSM cascade directional lights');
+  const [l0, l1] = dirLights as [THREE.DirectionalLight, THREE.DirectionalLight];
+  assert.equal(l0.shadow.mapSize.width, 1024);
+  assert.equal(l0.shadow.autoUpdate, true);
+  assert.equal(l1.shadow.autoUpdate, false, 'Cascade 1 throttled via shadow.autoUpdate = false');
+
+  // Frame 0: initial position triggers Cascade 1 update
+  cam.position.set(0, 10, 0);
+  cam.updateMatrixWorld(true);
+  atmo.update(cam, 0.016);
+  assert.equal(l1.shadow.needsUpdate, true);
+  // Frame 1 (odd frame): updates; Frame 2 (even frame, tiny move <= 0.75m): skipped!
+  atmo.update(cam, 0.016);
+  assert.equal(l1.shadow.needsUpdate, true);
+  cam.position.x += 0.1;
+  cam.updateMatrixWorld(true);
+  atmo.update(cam, 0.016);
+  assert.equal(l1.shadow.needsUpdate, false, 'even frame with <=0.75m move skips Cascade 1');
+  // Frame 3 (odd) vs Frame 4 (even with >0.75m move)
+  atmo.update(cam, 0.016);
+  cam.position.x += 1.2;
+  cam.updateMatrixWorld(true);
+  atmo.update(cam, 0.016);
+  assert.equal(l1.shadow.needsUpdate, true, 'camera move >0.75m refreshes Cascade 1');
+  atmo.dispose();
+  [shell, leafCore, leafShingle, interior, explicitOff].forEach((m) => {
+    m.geometry.dispose();
+    (m.material as THREE.Material).dispose();
+  });
+};
+
+const assertPlanarReflLodBias = (): void => {
+  const scene = new THREE.Scene();
+  const chunk = new THREE.Group();
+  chunk.name = 'c_0_0';
+  const lod0 = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+  lod0.name = 'c_0_0_LOD0';
+  const lod1 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
+  lod1.name = 'c_0_0_LOD1';
+  lod1.visible = false;
+  chunk.add(lod0, lod1);
+  const waterMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(32, 32).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uPlanarReflMap: { value: null },
+        uHasPlanarRefl: { value: 0 },
+        uReflMatrix: { value: new THREE.Matrix4() },
+        uWaterY: { value: 0 },
+      },
+    }),
+  );
+  scene.add(chunk, waterMesh);
+  const ctrl = createAshfoxPlanarWaterController();
+  ctrl.refreshMeshes(new Set([waterMesh]), 0);
+  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  cam.position.set(0, 6, 12);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  let lod0During = true;
+  let lod1During = false;
+  const renderer = {
+    capabilities: { isWebGL2: true },
+    xr: { enabled: false },
+    shadowMap: { autoUpdate: true },
+    getPixelRatio: () => 2,
+    getSize: (v: THREE.Vector2) => v.set(1920, 1080),
+    getRenderTarget: () => null,
+    setRenderTarget: () => undefined,
+    clear: () => undefined,
+    render: () => {
+      lod0During = lod0.visible;
+      lod1During = lod1.visible;
+    },
+  } as unknown as THREE.WebGLRenderer;
+  ctrl.renderReflection(
+    renderer,
+    scene,
+    cam,
+    new Set([waterMesh.material as THREE.ShaderMaterial]),
+    new Set([waterMesh]),
+  );
+  assert.equal(lod0During, false, 'planar reflection hides LOD0');
+  assert.equal(lod1During, true, 'planar reflection biases to LOD1/2');
+  assert.equal(lod0.visible, true, 'LOD0 restored in finally');
+  assert.equal(lod1.visible, false, 'LOD1 restored in finally');
+  ctrl.dispose(scene);
+  [lod0.geometry, lod1.geometry, waterMesh.geometry].forEach((g) => g.dispose());
+  [lod0.material, lod1.material, waterMesh.material].forEach((m) =>
+    (m as THREE.Material).dispose(),
+  );
+};
+
+const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
+  const prevFetch = globalThis.fetch;
+  const loadedUrls: string[] = [];
+  const manifest = {
+    id: 'perf5x_world',
+    size: 512,
+    chunkSize: 64,
+    horizonFile: 'world_horizon.glb',
+    chunks: [
+      { cx: 3, cz: 3 },
+      { cx: 0, cz: 0 },
+    ],
+    settlements: [
+      {
+        placements: [
+          { structure: 'cottage', alias: 'cot_a', position: [0, 0, 0], facingDeg: 0 },
+          { structure: 'cottage', alias: 'cot_b', position: [12, 0, 8], facingDeg: 90 },
+          { structure: 'cottage', alias: 'cot_c', position: [-10, 0, 10], facingDeg: 180 },
+        ],
+      },
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('perf5x.world.json')) {
+      return new Response(JSON.stringify(manifest), { status: 200 });
+    }
+    return new Response(null, { status: 404 });
+  };
+  try {
+    const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+    cam.position.set(-20, 10, -20);
+    cam.updateMatrixWorld(true);
+    const bundle = await loadWorldFromManifestUrl(
+      'https://cdn.example/worlds/p/perf5x.world.json',
+      {
+        camera: cam,
+        structures: { cottage: 'https://cdn.example/structures/cottage.glb' },
+        loadGlb: async (url) => {
+          loadedUrls.push(url);
+          const g = new THREE.Group();
+          if (url.includes('world_horizon.glb')) {
+            // One quad in chunk 3_3 ([-64..0]) and one in chunk 0_0 ([-256..-192])
+            const pos = new Float32Array([
+              -60, 0, -60, -4, 0, -60, -4, 0, -4, -60, 0, -4, -250, 0, -250, -196, 0, -250, -196, 0,
+              -196, -250, 0, -196,
+            ]);
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setIndex([0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6]);
+            g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial()));
+            return { scene: g };
+          }
+          if (url.includes('cottage.glb')) {
+            const shellLod0 = new THREE.Group();
+            shellLod0.name = 'cottage_LOD0';
+            shellLod0.userData.ashfoxLod = 0;
+            shellLod0.add(
+              Object.assign(
+                new THREE.Mesh(
+                  new THREE.BoxGeometry(4, 3, 4),
+                  new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
+                ),
+                { name: 'cottage_mesh' },
+              ),
+            );
+            const shellLod1 = new THREE.Group();
+            shellLod1.name = 'cottage_LOD1';
+            shellLod1.userData.ashfoxLod = 1;
+            shellLod1.add(
+              Object.assign(
+                new THREE.Mesh(
+                  new THREE.BoxGeometry(4, 3, 4),
+                  new THREE.MeshStandardMaterial({ name: 'cot_wall' }),
+                ),
+                { name: 'cottage_lod1_voxels' },
+              ),
+            );
+            const interior = new THREE.Group();
+            interior.name = 'cottage_interior_props';
+            interior.userData = { ashfoxRole: 'interior_props', cullDistanceM: 28 };
+            interior.add(
+              new THREE.Mesh(
+                new THREE.BoxGeometry(1, 1, 1),
+                new THREE.MeshStandardMaterial({ name: 'table' }),
+              ),
+            );
+            g.add(shellLod0, shellLod1, interior);
+            return { scene: g };
+          }
+          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxLod
+          for (const t of [0, 1, 2]) {
+            const tier = new THREE.Mesh(
+              new THREE.BoxGeometry(4, 1, 4),
+              new THREE.MeshBasicMaterial(),
+            );
+            tier.userData.ashfoxLod = t;
+            g.add(tier);
+          }
+          return { scene: g };
+        },
+      },
+    );
+    const root = bundle.scene;
+    assert.equal(
+      loadedUrls.some((u) => u.includes('c_3_3.glb')),
+      true,
+      'in-radius chunk loaded',
+    );
+    assert.equal(
+      loadedUrls.some((u) => u.includes('c_0_0.glb')),
+      false,
+      'beyond-152m chunk skipped',
+    );
+    const hzMesh = root.getObjectByName('world_horizon')!.children[0] as THREE.Mesh;
+    assert.equal(hzMesh.geometry.drawRange.count, 6, 'horizon draws only beyond-radius tile 0_0');
+
+    // Verify InstancedMesh batching for 3 cottages + 24m interior_props culling
+    const instMeshes: THREE.InstancedMesh[] = [];
+    root.traverse((o) => {
+      if ((o as THREE.InstancedMesh).isInstancedMesh) instMeshes.push(o as THREE.InstancedMesh);
+    });
+    assert.equal(instMeshes.length, 2, 'batched cottage LOD0 and LOD1 into InstancedMeshes');
+    for (const im of instMeshes) {
+      assert.equal(im.count, 3);
+      assert.ok(im.boundingSphere && im.boundingSphere.radius > 0, 'computeBoundingSphere updated');
+    }
+    const lod = createLodController();
+    lod.attachModel(root, new THREE.Box3().setFromObject(root));
+    lod.update(new THREE.Vector3(0, 1, 0));
+    const cotA = root
+      .getObjectByName('structure_cot_a')!
+      .getObjectByName('cottage_interior_props')!;
+    assert.equal(cotA.visible, true, 'interior_props visible <= 24m');
+    lod.update(new THREE.Vector3(26, 1, 0));
+    assert.equal(cotA.visible, false, 'interior_props culled > 24m');
+
+    // Moving camera into c_0_0 triggers dynamic radius load & culls c_3_3 (> 152m)
+    lod.update(new THREE.Vector3(-224, 10, -224));
+    await new Promise((r) => setTimeout(r, 15));
+    lod.update(new THREE.Vector3(-224, 10, -224));
+    assert.equal(
+      loadedUrls.some((u) => u.includes('c_0_0.glb')),
+      true,
+      'streamed c_0_0 on approach',
+    );
+    assert.equal(root.getObjectByName('c_3_3')?.visible, false, 'c_3_3 hidden beyond 152m');
+
+    // buildChunkLodGroup handles direct extras.ashfoxLod root children
+    const directChunk = new THREE.Group();
+    directChunk.name = 'c_1_1';
+    for (const t of [0, 1, 2]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+      m.userData.ashfoxLod = t;
+      directChunk.add(m);
+    }
+    const chunkLod = buildChunkLodGroup(directChunk);
+    assert.ok(
+      chunkLod && chunkLod.levels.length === 3,
+      'buildChunkLodGroup supports extras.ashfoxLod',
+    );
+    lod.reset();
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+};
+
+const run = async (): Promise<void> => {
+  assertTuningAndZeroComposer();
+  assertDirectFboAndFrustumGate();
+  assertCsmTexelSnapAndDeclarativeShadow();
+  assertPlanarReflLodBias();
+  await assertRadiusStreamingAndInstancing();
+};
+
+const pending = run();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);
+else {
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

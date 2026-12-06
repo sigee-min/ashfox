@@ -2,35 +2,33 @@ import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import worldSkyVertRaw from './shaders/worldSky.vert.glsl';
 import worldSkyFragRaw from './shaders/worldSky.frag.glsl';
-import worldAerialRaw from './shaders/worldAerial.glsl';
-import { parseGlslSections } from './glslSections';
 import { buildSkyTuningHeader } from './shaderHeaders';
+import { SDK_DEFAULT_ATMO_TUNING, type AshfoxAtmoTuningSpec, type AshfoxWaterTuningSpec } from './tuning';
 import {
-  SDK_DEFAULT_ATMO_TUNING,
-  type AshfoxAtmoTuningSpec,
-  type AshfoxWaterTuningSpec,
-} from './tuning';
-import {
+  WORLD_AERIAL_FRAG_BODY,
+  WORLD_AERIAL_FRAG_PARS,
+  WORLD_AERIAL_LIGHTS_BODY,
+  WORLD_AERIAL_VERT_BODY,
+  WORLD_AERIAL_VERT_PARS,
+  computeCsmSplits,
   computeWorldFogDensity,
   computeWorldSunParams,
   resolveWorldAtmoStage,
 } from './worldAtmoMath';
-import type {
-  AshfoxWorldAtmosphere,
-  AshfoxWorldStateMeta,
-  AshfoxWorldTimeStage,
-} from './worldTypes';
+import type { AshfoxWorldAtmosphere, AshfoxWorldStateMeta, AshfoxWorldTimeStage } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
 import { bindWorldRootPom } from './worldWaterPom';
 
-const AERIAL_SECTIONS = parseGlslSections(worldAerialRaw);
-const AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
-const AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-const AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
-const AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
-const AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
+const SHADOW_CAST_ROLES = new Set(['structure_shell', 'leaf_core', 'scatter_solid', 'terrain_lod0', 'terrain_lod1']);
+const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const ATMO_PMREM_CACHE = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+const CSM_ORIGIN = new THREE.Vector3();
+const CSM_UP = new THREE.Vector3(0, 1, 0);
+const CSM_LIGHT_MAT = new THREE.Matrix4();
+const CSM_LIGHT_INV = new THREE.Matrix4();
+const CSM_SNAP_POS = new THREE.Vector3();
+const CSM_CAM_POS = new THREE.Vector3();
 
 function getCachedAtmoPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator {
   let gen = ATMO_PMREM_CACHE.get(renderer);
@@ -63,71 +61,54 @@ interface AshfoxAerialUniforms {
   readonly uCameraSubterraneanFactor: { value: number };
 }
 
-function createAerialUniforms(tuning: AshfoxAtmoTuningSpec): AshfoxAerialUniforms {
+interface CsmThrottleState {
+  frame: number;
+  hasPos: boolean;
+  readonly lastCam: THREE.Vector3;
+  readonly savedPos: THREE.Vector3;
+  readonly savedTarget: THREE.Vector3;
+}
+
+function createAerialUniforms(t: AshfoxAtmoTuningSpec): AshfoxAerialUniforms {
   return {
-    uAerialZenith: { value: new THREE.Color(tuning.fallbackSkyColor) },
-    uAerialHorizon: { value: new THREE.Color(tuning.fallbackHorizonColor) },
-    uAerialFog: { value: new THREE.Color(tuning.fallbackFogColor) },
+    uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
+    uAerialHorizon: { value: new THREE.Color(t.fallbackHorizonColor) },
+    uAerialFog: { value: new THREE.Color(t.fallbackFogColor) },
     uAerialSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
     uAerialSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
-    uAerialNear: { value: tuning.aerialNearMeters },
-    uAerialMid: { value: tuning.aerialMidMeters },
-    uAerialFar: { value: tuning.aerialFarMeters },
-    uAerialRayleighGain: { value: tuning.aerialRayleighGain },
-    uAerialMieGain: { value: tuning.aerialMieGain },
+    uAerialNear: { value: t.aerialNearMeters },
+    uAerialMid: { value: t.aerialMidMeters },
+    uAerialFar: { value: t.aerialFarMeters },
+    uAerialRayleighGain: { value: t.aerialRayleighGain },
+    uAerialMieGain: { value: t.aerialMieGain },
     uCameraSubterraneanFactor: { value: 0 },
   };
 }
 
-function injectAerialShader(
-  shader: THREE.WebGLProgramParametersWithUniforms,
-  au: AshfoxAerialUniforms,
-): void {
+function injectAerialShader(shader: THREE.WebGLProgramParametersWithUniforms, au: AshfoxAerialUniforms): void {
   Object.assign(shader.uniforms, au);
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>\n${AERIAL_VERT_PARS}`)
-    .replace('#include <worldpos_vertex>', AERIAL_VERT_BODY);
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\n${AERIAL_FRAG_PARS}`)
-    .replace('#include <aomap_fragment>', AERIAL_LIGHTS_BODY)
-    .replace('#include <fog_fragment>', AERIAL_FRAG_BODY);
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${WORLD_AERIAL_VERT_PARS}`).replace('#include <worldpos_vertex>', WORLD_AERIAL_VERT_BODY);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${WORLD_AERIAL_FRAG_PARS}`).replace('#include <aomap_fragment>', WORLD_AERIAL_LIGHTS_BODY).replace('#include <fog_fragment>', WORLD_AERIAL_FRAG_BODY);
 }
 
-function bindAerialWorldMaterial(
-  mat: THREE.Material,
-  csm: CSM | null,
-  au: AshfoxAerialUniforms,
-): void {
+function bindAerialWorldMaterial(mat: THREE.Material, csm: CSM | null, au: AshfoxAerialUniforms): void {
   const std = mat as THREE.MeshStandardMaterial;
-  if (!std || !std.isMeshStandardMaterial) return;
-  if (std.name === 'world_water' || std.name === 'world_water_cascade') return;
+  if (!std || !std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_water_cascade') return;
   const ud = std.userData as Record<string, unknown>;
-  if (!ud.__ashfoxBaseCompile) {
-    ud.__ashfoxBaseCompile = std.onBeforeCompile;
-    ud.__ashfoxBaseKey = std.customProgramCacheKey;
-  }
+  if (!ud.__ashfoxBaseCompile) { ud.__ashfoxBaseCompile = std.onBeforeCompile; ud.__ashfoxBaseKey = std.customProgramCacheKey; }
   if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm) return;
   const baseCompile = ud.__ashfoxBaseCompile as THREE.Material['onBeforeCompile'];
   const baseKey = ud.__ashfoxBaseKey as THREE.Material['customProgramCacheKey'];
   if (csm) csm.setupMaterial(std);
   const csmCompile = csm ? std.onBeforeCompile : undefined;
-  std.customProgramCacheKey = () =>
-    `${baseKey ? baseKey.call(std) : ''}|${csm ? 'csm' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}|aerial`;
-  std.onBeforeCompile = (shader, r) => {
-    if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
-    if (csmCompile) csmCompile.call(std, shader, r);
-    injectAerialShader(shader, au);
-  };
+  std.customProgramCacheKey = () => `${baseKey ? baseKey.call(std) : ''}|${csm ? 'csm' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}|aerial`;
+  std.onBeforeCompile = (shader, r) => { if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r); if (csmCompile) csmCompile.call(std, shader, r); injectAerialShader(shader, au); };
   ud.__ashfoxAerialBound = true;
   ud.__ashfoxCsm = csm;
   std.needsUpdate = true;
 }
 
-function resolveSkyAccessMaterials(
-  mesh: THREE.Mesh,
-  noSkyMats: Set<THREE.Material>,
-  skyMatClones: Map<THREE.Material, THREE.Material>,
-): THREE.Material[] {
+function resolveSkyAccessMaterials(mesh: THREE.Mesh, noSkyMats: Set<THREE.Material>, skyMatClones: Map<THREE.Material, THREE.Material>): THREE.Material[] {
   const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_access'));
   const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   let replaced = false;
@@ -159,16 +140,68 @@ function resolveSkyAccessMaterials(
   return out;
 }
 
-export function createAshfoxWorldAtmosphere(
-  scene: THREE.Scene,
-  renderer?: THREE.WebGLRenderer,
-  options?: AshfoxAtmoOptions,
-): AshfoxWorldAtmosphere {
-  const tuning = options?.tuning ?? SDK_DEFAULT_ATMO_TUNING;
-  const fastSoftware = Boolean(options?.fastSoftware);
-  const skyFragmentShader =
-    options?.skyFragmentShader ?? `${buildSkyTuningHeader(tuning)}${worldSkyFragRaw}`;
-  const skyMat = new THREE.ShaderMaterial({
+function resolveMeshCastShadow(mesh: THREE.Mesh, mats: readonly THREE.Material[], names: string): boolean {
+  const ud = mesh.userData as { __ashfoxNoCastShadow?: boolean; ashfoxCastShadow?: unknown; ashfoxRole?: unknown };
+  if (ud.__ashfoxNoCastShadow || mats.some((m) => m?.blending === THREE.AdditiveBlending || (m?.transparent && m.opacity < 0.95))) return false;
+  const pUd = mesh.parent?.userData as { ashfoxCastShadow?: unknown; ashfoxRole?: unknown } | undefined;
+  const castFlag = ud.ashfoxCastShadow ?? pUd?.ashfoxCastShadow;
+  if (typeof castFlag === 'boolean') return castFlag;
+  const role = ud.ashfoxRole ?? pUd?.ashfoxRole;
+  if (typeof role === 'string') return SHADOW_CAST_ROLES.has(role) || (role === 'terrain' && !/_lod2/i.test(names));
+  return !SHADOW_EXCLUDE.test(names);
+}
+
+function snapCsmLightOrigins(csm: CSM): void {
+  CSM_LIGHT_MAT.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
+  CSM_LIGHT_INV.copy(CSM_LIGHT_MAT).invert();
+  for (const light of csm.lights) {
+    const sc = light.shadow.camera;
+    const texW = (sc.right - sc.left) / Math.max(1, light.shadow.mapSize.width || csm.shadowMapSize);
+    const texH = (sc.top - sc.bottom) / Math.max(1, light.shadow.mapSize.height || csm.shadowMapSize);
+    if (!(texW > 0 && texH > 0)) continue;
+    CSM_SNAP_POS.copy(light.position).applyMatrix4(CSM_LIGHT_INV);
+    CSM_SNAP_POS.set(Math.round(CSM_SNAP_POS.x / texW) * texW, Math.round(CSM_SNAP_POS.y / texH) * texH, Math.round(CSM_SNAP_POS.z / texW) * texW);
+    CSM_SNAP_POS.applyMatrix4(CSM_LIGHT_MAT);
+    light.position.copy(CSM_SNAP_POS);
+    light.target.position.copy(CSM_SNAP_POS).add(csm.lightDirection);
+    light.updateMatrixWorld();
+    light.target.updateMatrixWorld();
+  }
+}
+
+function updateCsmCascades(csm: CSM, camera: THREE.Camera, state: CsmThrottleState): void {
+  if (csm.camera !== camera) {
+    csm.camera = camera;
+    csm.updateFrustums();
+    state.hasPos = false;
+  }
+  const l1 = csm.lights.length > 1 ? csm.lights[1] : undefined;
+  if (l1 && state.hasPos) {
+    state.savedPos.copy(l1.position);
+    state.savedTarget.copy(l1.target.position);
+  }
+  csm.update();
+  snapCsmLightOrigins(csm);
+  if (!l1) return;
+  camera.getWorldPosition(CSM_CAM_POS);
+  const moved = !state.hasPos || CSM_CAM_POS.distanceTo(state.lastCam) > CSM_FAR_MOVE_THRESHOLD_M;
+  const odd = (state.frame & 1) === 1;
+  state.frame += 1;
+  if (odd || moved) {
+    l1.shadow.needsUpdate = true;
+    state.lastCam.copy(CSM_CAM_POS);
+    state.hasPos = true;
+    return;
+  }
+  l1.shadow.needsUpdate = false;
+  l1.position.copy(state.savedPos);
+  l1.target.position.copy(state.savedTarget);
+  l1.updateMatrixWorld();
+  l1.target.updateMatrixWorld();
+}
+
+function createSkyMaterial(t: AshfoxAtmoTuningSpec, frag: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     name: 'world_sky',
     side: THREE.BackSide,
     depthTest: true,
@@ -176,18 +209,29 @@ export function createAshfoxWorldAtmosphere(
     depthFunc: THREE.LessEqualDepth,
     fog: false,
     uniforms: {
-      uZenith: { value: new THREE.Color(tuning.fallbackSkyColor) },
-      uHorizon: { value: new THREE.Color(tuning.fallbackHorizonColor) },
-      uHaze: { value: new THREE.Color(tuning.fallbackFogColor) },
-      uGround: { value: new THREE.Color(tuning.hemiGroundCoolHex) },
+      uZenith: { value: new THREE.Color(t.fallbackSkyColor) },
+      uHorizon: { value: new THREE.Color(t.fallbackHorizonColor) },
+      uHaze: { value: new THREE.Color(t.fallbackFogColor) },
+      uGround: { value: new THREE.Color(t.hemiGroundCoolHex) },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color('#fff5e4') },
       uTime: { value: 0 },
-      uCloudCover: { value: tuning.cloudCoverage },
+      uCloudCover: { value: t.cloudCoverage },
     },
     vertexShader: worldSkyVertRaw,
-    fragmentShader: skyFragmentShader,
+    fragmentShader: frag,
   });
+}
+
+export function createAshfoxWorldAtmosphere(
+  scene: THREE.Scene,
+  renderer?: THREE.WebGLRenderer,
+  options?: AshfoxAtmoOptions,
+): AshfoxWorldAtmosphere {
+  const tuning = options?.tuning ?? SDK_DEFAULT_ATMO_TUNING;
+  const fastSoftware = Boolean(options?.fastSoftware);
+  const skyFrag = options?.skyFragmentShader ?? `${buildSkyTuningHeader(tuning)}${worldSkyFragRaw}`;
+  const skyMat = createSkyMaterial(tuning, skyFrag);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 48, 24), skyMat);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
@@ -219,6 +263,13 @@ export function createAshfoxWorldAtmosphere(
   let worldSize = 256;
   let elapsed = 0;
   let sunIntensity = tuning.sunDayIntensity;
+  const csmState: CsmThrottleState = {
+    frame: 0,
+    hasPos: false,
+    lastCam: new THREE.Vector3(),
+    savedPos: new THREE.Vector3(),
+    savedTarget: new THREE.Vector3(),
+  };
 
   const bakeEnvironment = (): void => {
     if (!renderer || fastSoftware) return;
@@ -227,8 +278,7 @@ export function createAshfoxWorldAtmosphere(
     const envScene = new THREE.Scene();
     const envSky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat);
     envScene.add(envSky);
-    const pmrem = getCachedAtmoPmrem(renderer);
-    envRT = pmrem.fromScene(envScene, 0, 0.1, 100);
+    envRT = getCachedAtmoPmrem(renderer).fromScene(envScene, 0, 0.1, 100);
     envSky.geometry.dispose();
   };
 
@@ -246,15 +296,8 @@ export function createAshfoxWorldAtmosphere(
       if (!mesh.isMesh) return;
       const mats = resolveSkyAccessMaterials(mesh, noSkyMats, skyMatClones);
       const names = `${mesh.parent?.name || ''} ${mesh.name} ${mats.map((m) => m?.name || '').join(' ')}`;
-      const additive = mats.some((m) => m?.blending === THREE.AdditiveBlending);
-      const translucent = mats.some((m) => m?.transparent && m.opacity < 0.95);
-      const skip =
-        Boolean((mesh.userData as { __ashfoxNoCastShadow?: boolean } | undefined)?.__ashfoxNoCastShadow) ||
-        additive ||
-        translucent ||
-        SHADOW_EXCLUDE.test(names);
-      mesh.castShadow = !skip;
-      mesh.receiveShadow = !additive;
+      mesh.castShadow = resolveMeshCastShadow(mesh, mats, names);
+      mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
       for (const m of mats) {
         if (!m) continue;
         const std = m as THREE.MeshStandardMaterial;
@@ -295,7 +338,8 @@ export function createAshfoxWorldAtmosphere(
       parent: group,
       cascades: soft ? 1 : tuning.csmCascades,
       maxFar: tuning.csmMaxFar,
-      mode: 'practical',
+      mode: 'custom',
+      customSplitsCallback: computeCsmSplits,
       shadowMapSize: soft ? Math.min(tuning.csmShadowMapSize, 512) : tuning.csmShadowMapSize,
       shadowBias: tuning.csmShadowBias,
       lightDirection: lightDir.clone().negate(),
@@ -304,21 +348,23 @@ export function createAshfoxWorldAtmosphere(
       lightMargin: tuning.csmLightMargin,
     });
     csm.fade = true;
-    for (const l of csm.lights) {
+    csm.lights.forEach((l, idx) => {
       l.shadow.normalBias = tuning.csmShadowNormalBias;
       l.shadow.radius = tuning.csmShadowRadius;
       l.color.copy(sunColor);
       l.intensity = sunIntensity;
-    }
+      if (idx > 0) {
+        l.shadow.autoUpdate = false;
+        l.shadow.needsUpdate = true;
+      }
+    });
+    csmState.frame = 0;
+    csmState.hasPos = false;
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
   const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
-    const resolved = resolveWorldAtmoStage(
-      { timeStages: [plain], defaultStage: plain.stage },
-      plain.stage,
-      tuning,
-    );
+    const resolved = resolveWorldAtmoStage({ timeStages: [plain], defaultStage: plain.stage }, plain.stage, tuning);
     const sun = computeWorldSunParams(resolved, tuning);
     sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
@@ -337,28 +383,20 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialSunDir.value.copy(sunDir);
     aerial.uAerialSunColor.value.copy(sunColor);
     hemi.color.copy(u.uZenith!.value as THREE.Color).lerp(new THREE.Color('#ffffff'), tuning.hemiSkyMixWhite);
-    hemi.groundColor
-      .set(tuning.hemiGroundCoolHex)
-      .lerp((u.uHaze!.value as THREE.Color).clone().multiplyScalar(0.55), 0.45);
+    hemi.groundColor.set(tuning.hemiGroundCoolHex).lerp((u.uHaze!.value as THREE.Color).clone().multiplyScalar(0.55), 0.45);
     hemi.intensity = sun.hemiIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
-      for (const l of csm.lights) {
-        l.color.copy(sunColor);
-        l.intensity = sunIntensity;
-      }
+      csm.lights.forEach((l, idx) => { l.color.copy(sunColor); l.intensity = sunIntensity; if (idx > 0) l.shadow.needsUpdate = true; });
+      csmState.hasPos = false;
     } else if (fallbackSun) {
       fallbackSun.color.copy(sunColor);
       fallbackSun.intensity = sunIntensity;
       fallbackSun.position.copy(lightDir).multiplyScalar(280);
     }
     const density = computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult);
-    if (fog) {
-      fog.color.copy(u.uHaze!.value as THREE.Color);
-      fog.density = density;
-    } else {
-      fog = new THREE.FogExp2((u.uHaze!.value as THREE.Color).clone(), density);
-    }
+    if (fog) { fog.color.copy(u.uHaze!.value as THREE.Color); fog.density = density; }
+    else fog = new THREE.FogExp2((u.uHaze!.value as THREE.Color).clone(), density);
     if (attached && enabled && renderer) renderer.setClearColor(fog.color, 1);
     if (worldRoot) syncWorldFloraSunDir(worldRoot, sunDir);
   };
@@ -367,51 +405,24 @@ export function createAshfoxWorldAtmosphere(
     const on = attached && enabled;
     group.visible = on;
     if (on) {
-      if (!stateSaved) {
-        savedEnv = scene.environment;
-        savedEnvIntensity = scene.environmentIntensity;
-        savedBg = scene.background;
-        savedFog = scene.fog;
-        stateSaved = true;
-      }
-      if (envRT) {
-        scene.environment = envRT.texture;
-        scene.environmentIntensity = tuning.sceneEnvIntensity;
-      }
+      if (!stateSaved) { savedEnv = scene.environment; savedEnvIntensity = scene.environmentIntensity; savedBg = scene.background; savedFog = scene.fog; stateSaved = true; }
+      if (envRT) { scene.environment = envRT.texture; scene.environmentIntensity = tuning.sceneEnvIntensity; }
       scene.background = null;
       scene.fog = fog;
       if (renderer && fog) renderer.setClearColor(fog.color, 1);
     } else if (stateSaved) {
-      scene.environment = savedEnv;
-      scene.environmentIntensity = savedEnvIntensity;
-      scene.background = savedBg;
-      scene.fog = savedFog;
-      stateSaved = false;
-      savedEnv = null;
-      savedBg = null;
-      savedFog = null;
+      scene.environment = savedEnv; scene.environmentIntensity = savedEnvIntensity; scene.background = savedBg; scene.fog = savedFog;
+      stateSaved = false; savedEnv = null; savedBg = null; savedFog = null;
     }
   };
 
   return {
     attach(root, camera) {
       worldRoot = root;
-      const meta = (
-        root.userData as { worldMeta?: { size?: number; worldState?: AshfoxWorldStateMeta } } | undefined
-      )?.worldMeta;
+      const meta = (root.userData as { worldMeta?: { size?: number; worldState?: AshfoxWorldStateMeta } } | undefined)?.worldMeta;
       worldSize = meta?.size || 256;
       fog = null;
-      const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning);
-      applyStage({
-        stage: stage.stage,
-        sunElevationDeg: stage.sunElevationDeg,
-        sunAzimuthDeg: stage.sunAzimuthDeg,
-        skyColor: stage.skyColor,
-        horizonColor: stage.horizonColor,
-        fogColor: stage.fogColor,
-        fogDensity: stage.fogDensity,
-        ambientRgb: stage.ambientRgb,
-      });
+      applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning));
       if (camera) ensureCsm(camera);
       else ensureFallbackSun();
       bakeEnvironment();
@@ -419,9 +430,7 @@ export function createAshfoxWorldAtmosphere(
       attached = true;
       if (enabled) applyEnabled();
     },
-    prepareRoot(root) {
-      if (attached) prepareMeshes(root);
-    },
+    prepareRoot: (root) => { if (attached) prepareMeshes(root); },
     detach() {
       enabled = false;
       applyEnabled();
@@ -434,62 +443,36 @@ export function createAshfoxWorldAtmosphere(
       csm?.dispose();
       csm = null;
     },
-    setEnabled(next) {
-      enabled = Boolean(next);
-      applyEnabled();
-      return attached && enabled;
-    },
+    setEnabled: (next) => { enabled = Boolean(next); applyEnabled(); return attached && enabled; },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
       elapsed += delta;
       (skyMat.uniforms.uTime as { value: number }).value = elapsed;
-      if (camera) {
-        sky.position.copy(camera.position);
-        ensureCsm(camera);
-        if (csm) {
-          if (csm.camera !== camera) {
-            csm.camera = camera;
-            csm.updateFrustums();
-          }
-          csm.update();
-        }
-      }
+      if (!camera) return;
+      sky.position.copy(camera.position);
+      ensureCsm(camera);
+      if (csm) updateCsmCascades(csm, camera, csmState);
     },
     setStage(plain, opts) {
       if (!attached || !plain) return;
       applyStage(plain, opts?.weatherMultiplier ?? 1);
-      if (opts?.bake) {
-        bakeEnvironment();
-        if (enabled) applyEnabled();
-      }
+      if (opts?.bake) { bakeEnvironment(); if (enabled) applyEnabled(); }
     },
     resetStage() {
       if (!attached) return false;
-      const meta = (
-        worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined
-      )?.worldMeta;
-      const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning);
-      applyStage(stage, 1);
+      const meta = (worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined)?.worldMeta;
+      applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning), 1);
       bakeEnvironment();
       if (enabled) applyEnabled();
       return true;
     },
-    rebake() {
-      if (!attached) return;
-      bakeEnvironment();
-      if (enabled) applyEnabled();
-    },
+    rebake: () => { if (attached) { bakeEnvironment(); if (enabled) applyEnabled(); } },
     isAttached: () => attached,
     isActive: () => attached && enabled,
-    setSkyExposure(exposure) {
-      if (renderer) renderer.toneMappingExposure = exposure;
-    },
-    setSubterraneanFactor(factor) {
-      aerial.uCameraSubterraneanFactor.value = Math.max(0, Math.min(1, factor));
-    },
+    setSkyExposure: (exposure) => { if (renderer) renderer.toneMappingExposure = exposure; },
+    setSubterraneanFactor: (factor) => { aerial.uCameraSubterraneanFactor.value = Math.max(0, Math.min(1, factor)); },
     getWaterEnv: () => ({
-      sunDir,
-      sunColor,
+      sunDir, sunColor,
       skyColor: skyMat.uniforms.uZenith!.value as THREE.Color,
       horizonColor: skyMat.uniforms.uHorizon!.value as THREE.Color,
       fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
@@ -497,11 +480,6 @@ export function createAshfoxWorldAtmosphere(
     }),
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),
-    dispose() {
-      this.detach();
-      group.removeFromParent();
-      sky.geometry.dispose();
-      skyMat.dispose();
-    },
+    dispose() { this.detach(); group.removeFromParent(); sky.geometry.dispose(); skyMat.dispose(); },
   };
 }

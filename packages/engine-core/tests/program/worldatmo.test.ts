@@ -209,8 +209,8 @@ assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
 
 // Balanced real-time CSM & GTAO defaults
 assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
-assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 240);
-assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1536);
+assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
+assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
 assert.equal(WORLD_ATMO_TUNING.gtaoSamples, 8);
 
 console.log('world atmosphere authority tests ok');

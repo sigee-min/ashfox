@@ -38,20 +38,7 @@ const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
   disable: () => {},
   enable: () => {},
   bindFramebuffer: () => {},
-  blitFramebuffer: (
-    _sx0: number,
-    _sy0: number,
-    _sx1: number,
-    _sy1: number,
-    _dx0: number,
-    _dy0: number,
-    _dx1: number,
-    _dy1: number,
-    mask: number,
-    filter: number,
-  ) => {
-    blitCalls.push({ mask, filter });
-  },
+  blitFramebuffer: (...a: number[]) => blitCalls.push({ mask: a[8]!, filter: a[9]! }),
 });
 
 const collectDrawn = (obj: THREE.Object3D, cam: THREE.Camera, out: string[]): void => {
@@ -95,13 +82,10 @@ export const assertSinglePassWorldPost = (): void => {
     'default layer-0 camera sees water when postprocessing is disabled',
   );
 
-  let ashfoxTraversalsDuringRender = 0;
   let totalTraversalsDuringRender = 0;
   const origTraverse = postScene.traverse.bind(postScene);
   postScene.traverse = (cb: (obj: THREE.Object3D) => void) => {
     totalTraversalsDuringRender += 1;
-    const stack = new Error().stack ?? '';
-    if (!stack.includes('GTAOPass')) ashfoxTraversalsDuringRender += 1;
     return origTraverse(cb);
   };
   const noop = () => {};
@@ -122,9 +106,7 @@ export const assertSinglePassWorldPost = (): void => {
     getSize: (v: THREE.Vector2) => v.set(64, 64),
     getDrawingBufferSize: (v: THREE.Vector2) => v.set(64, 64),
     getRenderTarget: () => activeTarget,
-    setRenderTarget: (rt: unknown) => {
-      activeTarget = rt;
-    },
+    setRenderTarget: (rt: unknown) => (activeTarget = rt),
     getClearColor: (c: THREE.Color) => c.set(0, 0, 0),
     getClearAlpha: () => 1,
     setClearColor: noop,
@@ -134,12 +116,18 @@ export const assertSinglePassWorldPost = (): void => {
     clearDepth: () => passCalls.push({ kind: 'clearDepth', drawn: [] }),
     render: (s: THREE.Scene, c: THREE.Camera) => {
       const drawn: string[] = [];
-      collectDrawn(s, c, drawn);
-      passCalls.push({ kind: s.overrideMaterial ? 'override' : 'render', drawn });
+      if (s === postScene) collectDrawn(s, c, drawn);
+      else
+        for (const ch of s.children)
+          drawn.push(`post_tri_${(ch as THREE.Mesh).geometry?.getAttribute('position')?.count}`);
+      passCalls.push({ kind: s === postScene ? 'render' : 'uber_post', drawn });
     },
     readRenderTargetPixels: noop,
   } as unknown as THREE.WebGLRenderer;
   const postCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  postCam.position.set(0, 0, 8);
+  postCam.lookAt(0, 0, 0);
+  postCam.updateMatrixWorld(true);
   postCam.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
   const maskBefore = postCam.layers.mask;
   const postChain = createWorldPost(postRenderer, postScene);
@@ -147,36 +135,39 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(postChain.render(postCam), true);
   assert.equal(postCam.layers.mask, maskBefore, 'camera layers mask restored after post.render');
   assert.equal(postWater.layers.mask, (1 << 0) | (1 << ASHFOX_WATER_COMPOSITE_LAYER));
-  assert.equal(
-    ashfoxTraversalsDuringRender,
-    0,
-    'zero Ashfox per-frame scene.traverse during post.render',
-  );
-  assert.ok(totalTraversalsDuringRender <= 1);
+  assert.equal(totalTraversalsDuringRender, 0, 'zero Ashfox scene.traverse during post.render');
   assert.equal(
     passCalls.some((p) => p.kind === 'clearDepth'),
     false,
-    'broken clearDepth hack must be deleted',
+    'no clearDepth hack',
   );
   const opaqueRenders = passCalls.filter(
     (p) => p.kind === 'render' && p.drawn.includes('c_0_0_lod0'),
   );
-  assert.equal(opaqueRenders.length, 1, 'opaque world rendered exactly once per frame');
+  assert.equal(opaqueRenders.length, 1, 'opaque world rendered once');
   assert.equal(opaqueRenders[0]!.drawn.includes('c_0_0_lod0_water'), false);
-  const gtaoOverrides = passCalls.filter((p) => p.kind === 'override');
-  assert.ok(gtaoOverrides.length >= 1, 'GTAO normal override ran');
-  assert.equal(
-    gtaoOverrides[0]!.drawn.includes('c_0_0_lod0_flora'),
-    false,
-    'GTAO normal pass excludes ASHFOX_REFL_DETAIL_LAYER flora',
-  );
   const waterPassCall = passCalls.find((p) => p.drawn.includes('c_0_0_lod0_water'));
-  assert.ok(waterPassCall, 'WaterCompositePass rendered child water mesh');
-  assert.deepEqual(waterPassCall.drawn, ['c_0_0_lod0_water']);
+  assert.deepEqual(waterPassCall?.drawn, ['c_0_0_lod0_water']);
+  const uberPostCall = passCalls.find((p) => p.kind === 'uber_post');
+  assert.ok(uberPostCall?.drawn.includes('post_tri_3'), '1-pass 3-vertex uber composite');
   assert.ok(
     blitCalls.some((b) => b.mask === mockGl.COLOR_BUFFER_BIT) &&
       blitCalls.some((b) => b.mask === mockGl.DEPTH_BUFFER_BIT),
     'WebGL2 blitFramebuffer copies opaque color and depth before water draw',
+  );
+  // Off-frustum camera: 0 blitFramebuffer calls, 0 waterPass draws
+  const blitsBeforeOff = blitCalls.length;
+  const passesBeforeOff = passCalls.length;
+  postCam.position.set(0, 0, -20);
+  postCam.lookAt(0, 0, -40);
+  postCam.updateMatrixWorld(true);
+  assert.equal(postChain.render(postCam), true);
+  assert.equal(blitCalls.length, blitsBeforeOff, 'off-frustum skips blit');
+  const offPasses = passCalls.slice(passesBeforeOff);
+  assert.equal(offPasses.length, 2, 'off-frustum runs opaque + uber_post only');
+  assert.equal(
+    offPasses.some((p) => p.drawn.includes('c_0_0_lod0_water')),
+    false,
   );
   const waterMeshRef: THREE.Mesh = postWater;
   const waterShaderMat = waterMeshRef.material as THREE.ShaderMaterial;
@@ -425,7 +416,7 @@ const runOrientMaskAndReflPomTest = (): void => {
     name: 'world_terrain',
     map: new THREE.DataTexture(new Uint8Array(16 * 16 * 4).fill(180), 16, 16),
   });
-  arrMat.userData.ashfoxTerrainArray = {
+  const arrMeta = {
     cols: 1,
     rows: 1,
     tilePx: 16,
@@ -433,7 +424,10 @@ const runOrientMaskAndReflPomTest = (): void => {
     orientableLayers: [0],
     lipLayers: [],
   };
-  const bundle = resolveAshfoxTerrainArray(arrMat, root)!;
+  const bundle = resolveAshfoxTerrainArray(
+    Object.assign(arrMat, { userData: { ashfoxTerrainArray: arrMeta } }),
+    root,
+  )!;
   const fakeShader = {
     uniforms: {} as Record<string, { value: unknown }>,
     vertexShader: THREE.ShaderLib.standard.vertexShader,
@@ -460,7 +454,7 @@ const runOrientMaskAndReflPomTest = (): void => {
   });
   const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(32, 32).rotateX(-Math.PI / 2), wMat);
   planar.refreshMeshes(new Set([waterMesh]), 0);
-  const mockRenderer = {
+  const fakeRenderer = {
     capabilities: { isWebGL2: true },
     xr: { enabled: false },
     shadowMap: { autoUpdate: false },
@@ -473,7 +467,7 @@ const runOrientMaskAndReflPomTest = (): void => {
       pomDuringRefl = ASHFOX_POM_ENABLE_UNIFORM.value;
     },
   } as unknown as THREE.WebGLRenderer;
-  planar.renderReflection(mockRenderer, scene, cam, new Set([wMat]), new Set([waterMesh]));
+  planar.renderReflection(fakeRenderer, scene, cam, new Set([wMat]), new Set([waterMesh]));
   assert.equal(pomDuringRefl, 0, 'ASHFOX_POM_ENABLE_UNIFORM gated to 0 during planar reflection');
   assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'ASHFOX_POM_ENABLE_UNIFORM restored after refl');
   planar.dispose(scene);

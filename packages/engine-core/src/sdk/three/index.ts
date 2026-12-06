@@ -17,12 +17,6 @@ const THREE_HEADER = [
   `import { GLTFLoader, type GLTF, type GLTFLoaderPlugin, type GLTFParser } from '${THREE_MOD}/examples/jsm/loaders/GLTFLoader.js';`,
   `import * as MeshoptModule from '${THREE_MOD}/examples/jsm/libs/meshopt_decoder.module.js';`,
   `import { CSM } from '${THREE_MOD}/examples/jsm/csm/CSM.js';`,
-  `import { EffectComposer } from '${THREE_MOD}/examples/jsm/postprocessing/EffectComposer.js';`,
-  `import { RenderPass } from '${THREE_MOD}/examples/jsm/postprocessing/RenderPass.js';`,
-  `import { GTAOPass } from '${THREE_MOD}/examples/jsm/postprocessing/GTAOPass.js';`,
-  `import { UnrealBloomPass } from '${THREE_MOD}/examples/jsm/postprocessing/UnrealBloomPass.js';`,
-  `import { ShaderPass } from '${THREE_MOD}/examples/jsm/postprocessing/ShaderPass.js';`,
-  `import { OutputPass } from '${THREE_MOD}/examples/jsm/postprocessing/OutputPass.js';`,
 ].join('\n');
 
 const THREE_MODULE_ORDER: readonly string[] = [
@@ -65,6 +59,8 @@ const isSingleLineImport = (line: string): boolean =>
 const isImportEnd = (line: string): boolean =>
   line.includes(';') || /\bfrom\s+['"][^'"]+['"]/.test(line);
 
+const REEXPORT_LOCAL_RE = /^export\s+(?:type\s+)?\{[^}]*\}\s+from\s+['"]\.\/[^'"]+['"];?\s*$/;
+
 const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>): string => {
   const out: string[] = [];
   let inImport = false;
@@ -79,6 +75,7 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
       out.push(`const ${shaderMatch[1]} = ${JSON.stringify(shaderText)};`);
       continue;
     }
+    if (REEXPORT_LOCAL_RE.test(line)) continue;
     if (line.startsWith('import ') || line === 'import {') {
       inImport = !isSingleLineImport(line);
       continue;
