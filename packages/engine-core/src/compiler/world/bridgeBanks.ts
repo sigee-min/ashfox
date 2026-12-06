@@ -33,6 +33,30 @@ interface ResolvedBankPair {
   readonly maxStep: number;
 }
 
+const stampAbutmentCell = (
+  b: BankPlanSpec,
+  bx: number,
+  bz: number,
+  wx: number,
+  wz: number,
+  idx: number,
+  targetY: number,
+  halfW: number,
+  minBankAlong: number,
+  water: BankTerrainEnv,
+): void => {
+  const along = Math.abs((wx - b.at[0]) * b.direction[0] + (wz - b.at[1]) * b.direction[1]);
+  if (along < minBankAlong || Math.hypot(wx - bx, wz - bz) > halfW || water.lockedPads[idx]) return;
+  const rm = water.riverMask[idx]!;
+  if (rm > 0.25 || (rm >= 0.12 && water.waterLevel[idx]! > water.heights[idx]! + 0.05)) return;
+  water.heights[idx] = targetY;
+  if (rm < 0.12) {
+    water.waterLevel[idx] = -1e6;
+    water.riverMask[idx] = 0;
+  }
+  water.lockedPads[idx] = 1;
+};
+
 const stampAbutmentBankLock = (
   b: BankPlanSpec,
   bx: number,
@@ -58,32 +82,31 @@ const stampAbutmentBankLock = (
       gx += 1
     ) {
       const wx = gridWorldCoord(gx, water.gridSize, water.size);
-      const along = Math.abs((wx - b.at[0]) * b.direction[0] + (wz - b.at[1]) * b.direction[1]);
-      if (along < minBankAlong || Math.hypot(wx - bx, wz - bz) > halfW) continue;
-      const idx = gz * water.gridSize + gx;
-      if (water.lockedPads[idx]) continue;
-      water.heights[idx] = targetY;
-      water.waterLevel[idx] = -1e6;
-      water.riverMask[idx] = 0;
-      water.lockedPads[idx] = 1;
+      stampAbutmentCell(
+        b,
+        bx,
+        bz,
+        wx,
+        wz,
+        gz * water.gridSize + gx,
+        targetY,
+        halfW,
+        minBankAlong,
+        water,
+      );
     }
   }
 };
 
-const resolveBankPair = (b: BankPlanSpec, water: BankTerrainEnv): ResolvedBankPair => {
-  const endA = [
-    b.at[0] - b.direction[0] * b.span * 0.5,
-    b.at[1] - b.direction[1] * b.span * 0.5,
-  ] as const;
-  const endB = [
-    b.at[0] + b.direction[0] * b.span * 0.5,
-    b.at[1] + b.direction[1] * b.span * 0.5,
-  ] as const;
-  const [idxA, idxB, midIdx] = [
-    worldGridIndex(water, endA[0], endA[1]),
-    worldGridIndex(water, endB[0], endB[1]),
-    worldGridIndex(water, b.at[0], b.at[1]),
-  ];
+const sampleBankMinY = (
+  b: BankPlanSpec,
+  water: BankTerrainEnv,
+  endA: readonly [number, number],
+  endB: readonly [number, number],
+  idxA: number,
+  idxB: number,
+  midIdx: number,
+) => {
   const isMidWet =
     water.riverMask[midIdx]! > 0.08 ||
     isWaterCell(water.heights, water.waterLevel, water.seaLevel, midIdx);
@@ -93,22 +116,36 @@ const resolveBankPair = (b: BankPlanSpec, water: BankTerrainEnv): ResolvedBankPa
   const minBank = isMidWet
     ? bedH + (b.style === 'ford' ? 0.35 : 1.5) - Math.min(1.5, b.span * 0.08)
     : -1e6;
+  const samp = (pt: readonly [number, number], fl: number) =>
+    Math.round(
+      Math.max(
+        fl,
+        minBank,
+        sampleGridBilinear(water.heights, water.gridSize, water.size, pt[0], pt[1]),
+      ),
+    );
+  return { floorA, floorB, minBank, yA: samp(endA, floorA), yB: samp(endB, floorB) };
+};
+
+const resolveBankPair = (b: BankPlanSpec, water: BankTerrainEnv): ResolvedBankPair => {
+  const half = b.span * 0.5;
+  const endA = [b.at[0] - b.direction[0] * half, b.at[1] - b.direction[1] * half] as const;
+  const endB = [b.at[0] + b.direction[0] * half, b.at[1] + b.direction[1] * half] as const;
+  const [idxA, idxB, midIdx] = [
+    worldGridIndex(water, endA[0], endA[1]),
+    worldGridIndex(water, endB[0], endB[1]),
+    worldGridIndex(water, b.at[0], b.at[1]),
+  ];
+  const {
+    floorA,
+    floorB,
+    minBank,
+    yA: rawA,
+    yB: rawB,
+  } = sampleBankMinY(b, water, endA, endB, idxA, idxB, midIdx);
   const maxStep = Math.max(2, Math.floor(b.span * 0.18));
-  let yA = Math.round(
-    Math.max(
-      floorA,
-      minBank,
-      sampleGridBilinear(water.heights, water.gridSize, water.size, endA[0], endA[1]),
-    ),
-  );
-  let yB = Math.round(
-    Math.max(
-      floorB,
-      minBank,
-      sampleGridBilinear(water.heights, water.gridSize, water.size, endB[0], endB[1]),
-    ),
-  );
   const [lockedA, lockedB] = [water.lockedPads[idxA] === 1, water.lockedPads[idxB] === 1];
+  let [yA, yB] = [rawA, rawB];
   if (lockedA && !lockedB) yB = Math.max(yA - maxStep, Math.min(yA + maxStep, yB));
   else if (lockedB && !lockedA) yA = Math.max(yB - maxStep, Math.min(yB + maxStep, yA));
   else if (Math.abs(yA - yB) > maxStep) {

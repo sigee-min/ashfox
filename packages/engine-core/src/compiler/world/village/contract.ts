@@ -169,6 +169,8 @@ type WetClampEnv = Pick<
   'baseHeights' | 'riverMask' | 'waterLevel' | 'floodFloor' | 'gridSize' | 'seaLevel'
 >;
 
+export const RIVER_BANK_BUFFER_M = 4.0;
+
 export const isWetCell = (
   env: Pick<VillageTerrainEnv, 'baseHeights' | 'riverMask' | 'waterLevel' | 'seaLevel'>,
   idx: number,
@@ -176,6 +178,13 @@ export const isWetCell = (
   const h = env.baseHeights[idx]!;
   return h <= env.seaLevel + 0.5 || env.riverMask[idx]! >= 0.12 || env.waterLevel[idx]! >= h - 0.1;
 };
+
+export const isRiverChannelCell = (
+  env: Pick<VillageTerrainEnv, 'baseHeights' | 'riverMask' | 'waterLevel'>,
+  idx: number,
+): boolean =>
+  env.riverMask[idx]! > 0.25 ||
+  (env.riverMask[idx]! >= 0.15 && env.waterLevel[idx]! >= env.baseHeights[idx]! - 0.1);
 
 /** Ensures any dry cell bordering a river/water cell stays strictly above neighboring waterLevel + 0.4m and floodFloor. */
 export const clampAboveNeighborWater = (env: WetClampEnv, idx: number, h: number): number => {
@@ -241,6 +250,34 @@ interface SiteTerrainStats {
   readonly outOfBounds: boolean;
 }
 
+const scanFootprintRow = (
+  env: VillageTerrainEnv,
+  cx: number,
+  cz: number,
+  c: number,
+  s: number,
+  lz: number,
+  hw: number,
+  innerHw: number,
+  inZ: boolean,
+  step: number,
+): { readonly wet: boolean; readonly outOfBounds: boolean } => {
+  let wet = false;
+  let outOfBounds = false;
+  for (let lx = -hw; lx <= hw + 1e-4; lx += step) {
+    const wx = cx + c * lx + s * lz;
+    const wz = cz - s * lx + c * lz;
+    const inFootprint = inZ && Math.abs(lx) <= innerHw + 1e-4;
+    if (!isInsideWorldSquare(wx, wz, env.size)) {
+      outOfBounds = outOfBounds || inFootprint;
+      continue;
+    }
+    const idx = gridCellIndex(env, wx, wz);
+    if (isRiverChannelCell(env, idx) || (inFootprint && isWetCell(env, idx))) wet = true;
+  }
+  return { wet, outOfBounds };
+};
+
 const scanFootprintGrid = (
   env: VillageTerrainEnv,
   cx: number,
@@ -251,18 +288,27 @@ const scanFootprintGrid = (
 ): { readonly wet: boolean; readonly outOfBounds: boolean } => {
   const rad = (facingDeg * Math.PI) / 180;
   const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  const hw = footprint[0] * 0.5 + margin;
-  const hd = footprint[1] * 0.5 + margin;
+  const rBuf = Math.max(margin, RIVER_BANK_BUFFER_M);
+  const [hw, hd] = [footprint[0] * 0.5 + rBuf, footprint[1] * 0.5 + rBuf];
+  const [innerHw, innerHd] = [footprint[0] * 0.5 + margin, footprint[1] * 0.5 + margin];
   const step = Math.max(1, env.cellSize);
   let wet = false;
   let outOfBounds = false;
   for (let lz = -hd; lz <= hd + 1e-4; lz += step) {
-    for (let lx = -hw; lx <= hw + 1e-4; lx += step) {
-      const wx = cx + c * lx + s * lz;
-      const wz = cz - s * lx + c * lz;
-      if (!isInsideWorldSquare(wx, wz, env.size)) outOfBounds = true;
-      if (isWetCell(env, gridCellIndex(env, wx, wz))) wet = true;
-    }
+    const row = scanFootprintRow(
+      env,
+      cx,
+      cz,
+      c,
+      s,
+      lz,
+      hw,
+      innerHw,
+      Math.abs(lz) <= innerHd + 1e-4,
+      step,
+    );
+    wet = wet || row.wet;
+    outOfBounds = outOfBounds || row.outOfBounds;
   }
   return { wet, outOfBounds };
 };

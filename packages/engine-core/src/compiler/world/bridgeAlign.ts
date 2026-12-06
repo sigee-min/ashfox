@@ -96,15 +96,26 @@ const guideThroughDeckEnds = (
   const [prev, next] = [pts[span.first - 1]!, pts[span.last + 1]!];
   const signIn =
     (prev[0] - b.at[0]) * b.direction[0] + (prev[1] - b.at[1]) * b.direction[1] >= 0 ? 1 : -1;
-  const endIn = pickClearDeckEnd(b, signIn, b.span * 0.5, guard);
-  const endOut = pickClearDeckEnd(b, -signIn, b.span * 0.5, guard);
+  const half = b.span * 0.5;
+  const endIn = pickClearDeckEnd(b, signIn, half, guard);
+  const endOut = pickClearDeckEnd(b, -signIn, half, guard);
   if (!endIn || !endOut) return pts;
-  const needIn = Math.hypot(prev[0] - endIn[0], prev[1] - endIn[1]) > 2.0;
-  const needOut = Math.hypot(next[0] - endOut[0], next[1] - endOut[1]) > 2.0;
+  const deckA: Pt2 = [
+    b.at[0] + b.direction[0] * signIn * Math.max(0.5, half - 0.5),
+    b.at[1] + b.direction[1] * signIn * Math.max(0.5, half - 0.5),
+  ];
+  const deckB: Pt2 = [
+    b.at[0] - b.direction[0] * signIn * Math.max(0.5, half - 0.5),
+    b.at[1] - b.direction[1] * signIn * Math.max(0.5, half - 0.5),
+  ];
+  const needIn = Math.hypot(prev[0] - endIn[0], prev[1] - endIn[1]) > 1.5;
+  const needOut = Math.hypot(next[0] - endOut[0], next[1] - endOut[1]) > 1.5;
   return [
     ...pts.slice(0, span.first),
     ...(needIn ? [endIn] : []),
+    deckA,
     b.at,
+    deckB,
     ...(needOut ? [endOut] : []),
     ...pts.slice(span.last + 1),
   ];

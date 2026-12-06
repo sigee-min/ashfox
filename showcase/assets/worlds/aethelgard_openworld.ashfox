@@ -77,9 +77,9 @@ world aethelgard_openworld {
 
   settlement crown_market {
     at = (-66, 24);
-    radius = 28;
-    safe_zone = 36;
-    flatten { blend = 14; elevation = 28; }
+    radius = 40;
+    safe_zone = 44;
+    flatten { blend = 18; elevation = 28; }
     tier = walled_city;
     fortified = true;
     palette = timber_stone;
@@ -115,10 +115,30 @@ world aethelgard_openworld {
 
   road king_highway {
     from = crown_market;
-    through = [(-44, 34), (-8, 30), (14, 36)];
+    through = [(-16, 32), (-2, 34), (12, 38)];
     to = harbor_keep;
     width = 6;
     max_slope = 0.4;
+    surface = cobble;
+  }
+
+  route harbor_river_road {
+    kind = trade;
+    from = harbor_keep;
+    through = [(14, 72), (0, 92)];
+    to = (-28, 108);
+    width = 5;
+    max_slope = 0.35;
+    surface = cobble;
+  }
+
+  route eastern_coast_trail {
+    kind = trail;
+    from = harbor_keep;
+    through = [(62, 56), (92, 54)];
+    to = (120, 48);
+    width = 4;
+    max_slope = 0.36;
     surface = cobble;
   }
 
@@ -131,28 +151,20 @@ world aethelgard_openworld {
     surface = sand;
   }
 
-  bridge market_river_bridge {
-    on = king_highway;
-    at = (-26.9, 30.0);
-    span = 22;
-    width = 8;
+  bridge south_river_arch {
+    on = harbor_river_road;
+    at = (4.0, 87.0);
+    span = 18;
+    width = 5;
     style = arch;
   }
 
-  bridge limestone_arch {
-    on = king_highway;
-    at = (-8, 30);
-    span = 14;
-    width = 6;
-    style = arch;
-  }
-
-  bridge river_crossing_arch {
-    on = king_highway;
-    at = (20, 4);
-    span = 14;
-    width = 6;
-    style = arch;
+  bridge east_river_timber {
+    on = eastern_coast_trail;
+    at = (88.0, 55.0);
+    span = 18;
+    width = 4;
+    style = timber;
   }
 
   cave smuggler_delve {

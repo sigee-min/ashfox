@@ -168,8 +168,9 @@ const isSubmergedRiverOrWater = (
   wz: number,
 ): boolean => {
   const h = ctx.heights[nIdx]!;
+  if (ctx.riverMask[nIdx]! > 0.25) return true;
   if (ctx.riverMask[nIdx]! >= 0.15 || ctx.waterLevel[nIdx]! > ctx.seaLevel + 0.9) {
-    return ctx.waterLevel[nIdx]! > h + 0.05 || h <= ctx.seaLevel;
+    return ctx.waterLevel[nIdx]! > h + 0.05 || h <= ctx.seaLevel || ctx.riverMask[nIdx]! >= 0.2;
   }
   if (h > ctx.seaLevel && ctx.waterLevel[nIdx]! <= h + 0.05) return false;
   return h < ctx.seaLevel - 4.0 || !isNearBridgeAbutment(ctx, wx, wz);

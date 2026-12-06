@@ -1,28 +1,26 @@
-import {
-  WORLD_ROAD_SURFACES,
-  type WorldSourceUnit,
-  type WorldWaypointRef,
-} from '../../project/world/contract';
+import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
 import type { SourceSpan } from '../../project/source/contract';
-import { gradeRoutedPolyline, routePath2d } from './astar';
-import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
-import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
+import { routePath2d } from './astar';
+import type { ResolvedBridgePlan } from './bridgeSynth';
 import type {
   CivilRegime,
   WorldCompiledCave,
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
-  WorldLake,
 } from './contract';
-import {
-  buildCaveTunnelShortcuts,
-  isInsideTunnelOverburden,
-  type TunnelShortcutEdge,
-} from './tunnelRoute';
+import { buildCaveTunnelShortcuts } from './tunnelRoute';
 import { placementCorners, placementsOverlap } from './footprint';
+import {
+  buildRouteOpts,
+  gradeSingleRoutedEntry,
+  type RoadCompileCtx,
+  type RoadItem,
+  type RoadWater,
+  type RoutedEntry,
+} from './roadGradePass';
 import {
   assertWaypointsClearOfBuildings,
   buildPoiRepulsion,
@@ -32,19 +30,13 @@ import {
   resolveRoadWaypoints,
   type Xz,
 } from './roadWaypoints';
-import { ensureGentleSpans } from './roadSwitchback';
-
-/** Hydrology water state road routing reads: river channels plus lake/sea `waterLevel`. */
-interface RoadWater {
-  readonly riverMask: Float32Array;
-  readonly waterLevel: Float32Array;
-  readonly lakes?: readonly WorldLake[];
-  readonly floodFloor?: Float32Array;
-}
 
 /** Fails when two oriented structure footprints overlap or one leaves the terrain square. */
 export const assertPlacementLayout = (
-  all: readonly { readonly placement: WorldCompiledPlacement; readonly span: SourceSpan }[],
+  all: readonly {
+    readonly placement: WorldCompiledPlacement;
+    readonly span: SourceSpan;
+  }[],
   size: number,
   file: string,
 ): void => {
@@ -74,20 +66,6 @@ export const assertPlacementLayout = (
   }
 };
 
-type RoadItem = WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number];
-
-interface RoutedEntry {
-  readonly item: RoadItem;
-  readonly kind: 'road' | 'route';
-  readonly isModern: boolean;
-  readonly regime: CivilRegime | undefined;
-  readonly waypoints: readonly Xz[];
-  readonly pts2d: readonly Xz[];
-  readonly width: number;
-  readonly grade: boolean;
-  readonly repulsionMask?: Uint8Array;
-}
-
 const inferRoadRegime = (
   item: RoadItem,
   refs: readonly WorldWaypointRef[],
@@ -102,23 +80,6 @@ const inferRoadRegime = (
   }
   return undefined;
 };
-
-interface RoadCompileCtx {
-  readonly source: WorldSourceUnit;
-  readonly regions: ReadonlyMap<string, Xz>;
-  readonly settlements: ReadonlyMap<string, WorldCompiledSettlement>;
-  readonly buildings: Uint8Array;
-  readonly tightBuildings: Uint8Array;
-  readonly heights: Float32Array;
-  readonly roadMask: Float32Array;
-  readonly roadSurface: Uint8Array;
-  readonly water: RoadWater;
-  readonly lockedPads: Uint8Array;
-  readonly gridSize: number;
-  readonly cellSize: number;
-  readonly file: string;
-  readonly caveTunnels: readonly TunnelShortcutEdge[];
-}
 
 const maskOtherBridgeFootprints = (
   base: Uint8Array,
@@ -147,45 +108,6 @@ const maskOtherBridgeFootprints = (
     }
   }
   return out;
-};
-
-const buildRouteOpts = (
-  ctx: RoadCompileCtx,
-  item: RoadItem,
-  kind: 'road' | 'route',
-  waypoints: readonly Xz[],
-  isModern: boolean,
-  bridges: readonly { x: number; z: number; span: number; width: number }[],
-  buildings: Uint8Array,
-  repulsionMask?: Uint8Array,
-) => {
-  const routeKind = 'kind' in item ? item.kind : undefined;
-  return {
-    name: item.name,
-    kind,
-    ...(routeKind ? { routeKind } : {}),
-    waypoints,
-    width: item.width,
-    maxSlope: item.maxSlope,
-    isModern,
-    gradeTerrain: routeKind !== 'ferry',
-    seaLevel: ctx.source.terrain.seaLevel,
-    heights: ctx.heights,
-    roadMask: ctx.roadMask,
-    roadSurface: ctx.roadSurface,
-    surfaceIndex: Math.max(0, WORLD_ROAD_SURFACES.indexOf(item.surface)),
-    riverMask: ctx.water.riverMask,
-    waterLevel: ctx.water.waterLevel,
-    ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
-    bridges,
-    lockedPads: ctx.lockedPads,
-    buildings,
-    ...(repulsionMask ? { repulsionMask } : {}),
-    ...(ctx.caveTunnels.length > 0 ? { caveTunnels: ctx.caveTunnels } : {}),
-    gridSize: ctx.gridSize,
-    size: ctx.source.terrain.size,
-    cellSize: ctx.cellSize,
-  };
 };
 
 const clearWaypointMaskCells = (
@@ -218,18 +140,14 @@ const clearWaypointMaskCells = (
   }
 };
 
-const routeSingleEntry = (
+const resolveEntryPath = (
   ctx: RoadCompileCtx,
   item: RoadItem,
   kind: 'road' | 'route',
-): RoutedEntry => {
-  const routeKind = 'kind' in item ? item.kind : undefined;
-  const isFerry = routeKind === 'ferry';
-  const refs = [item.from, ...item.through, item.to];
-  let waypoints = resolveRoadWaypoints(refs, item.name, ctx.regions, ctx.settlements, isFerry);
-  assertWaypointsClearOfBuildings(item, waypoints, ctx.settlements, ctx.file);
-  const regime = inferRoadRegime(item, refs, ctx.settlements);
-  const isModern = regime === 'modern_urban';
+  waypoints: readonly Xz[],
+  isModern: boolean,
+  isFerry: boolean,
+) => {
   const repulsionMask = buildPoiRepulsion(ctx.source, waypoints, ctx.gridSize);
   const routeBuildings = maskOtherBridgeFootprints(
     ctx.buildings,
@@ -253,13 +171,42 @@ const routeSingleEntry = (
     routeBuildings,
     repulsionMask,
   );
-  let pts2d = routePath2d(routeOpts);
+  const pts2d = routePath2d(routeOpts);
   const adjusted = !isFerry ? insertMissedBridgeWaypoints(pts2d, waypoints, bridges) : null;
-  if (adjusted) {
-    assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
-    waypoints = adjusted;
-    pts2d = routePath2d({ ...routeOpts, waypoints: adjusted });
-  }
+  if (!adjusted) return { waypoints, pts2d, repulsionMask };
+  assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
+  return {
+    waypoints: adjusted,
+    pts2d: routePath2d({ ...routeOpts, waypoints: adjusted }),
+    repulsionMask,
+  };
+};
+
+const routeSingleEntry = (
+  ctx: RoadCompileCtx,
+  item: RoadItem,
+  kind: 'road' | 'route',
+): RoutedEntry => {
+  const isFerry = 'kind' in item && item.kind === 'ferry';
+  const refs = [item.from, ...item.through, item.to];
+  const initWaypoints = resolveRoadWaypoints(
+    refs,
+    item.name,
+    ctx.regions,
+    ctx.settlements,
+    isFerry,
+  );
+  assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
+  const regime = inferRoadRegime(item, refs, ctx.settlements);
+  const isModern = regime === 'modern_urban';
+  const { waypoints, pts2d, repulsionMask } = resolveEntryPath(
+    ctx,
+    item,
+    kind,
+    initWaypoints,
+    isModern,
+    isFerry,
+  );
   return {
     item,
     kind,
@@ -273,101 +220,34 @@ const routeSingleEntry = (
   };
 };
 
-const buildBridgeWaterOpts = (ctx: RoadCompileCtx) => ({
-  heights: ctx.heights,
-  waterLevel: ctx.water.waterLevel,
-  riverMask: ctx.water.riverMask,
-  ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
-  lockedPads: ctx.lockedPads,
-  lakes: ctx.water.lakes ?? [],
-  seaLevel: ctx.source.terrain.seaLevel,
-  gridSize: ctx.gridSize,
-  size: ctx.source.terrain.size,
-  cellSize: ctx.cellSize,
-  ...(ctx.caveTunnels.length > 0
-    ? {
-        isUnderTunnel: (wx: number, wz: number) =>
-          isInsideTunnelOverburden(ctx.caveTunnels, wx, wz),
-      }
-    : {}),
+const buildRoadCompileCtx = (
+  source: WorldSourceUnit,
+  settlements: readonly WorldCompiledSettlement[],
+  lockedPads: Uint8Array,
+  heights: Float32Array,
+  roadMask: Float32Array,
+  roadSurface: Uint8Array,
+  water: RoadWater,
+  gridSize: number,
+  cellSize: number,
+  file: string,
+  caves: readonly WorldCompiledCave[],
+): RoadCompileCtx => ({
+  source,
+  regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
+  settlements: new Map(settlements.map((s) => [s.name, s])),
+  buildings: markBuildingCells(settlements, gridSize, source.terrain.size, 1.35),
+  tightBuildings: markBuildingCells(settlements, gridSize, source.terrain.size, 0.4),
+  heights,
+  roadMask,
+  roadSurface,
+  water,
+  lockedPads,
+  gridSize,
+  cellSize,
+  file,
+  caveTunnels: buildCaveTunnelShortcuts(caves),
 });
-
-const buildGentleSpanOpts = (ctx: RoadCompileCtx, entry: RoutedEntry) => ({
-  waypoints: entry.waypoints,
-  maxSlope: entry.item.maxSlope,
-  roadWidth: entry.item.width,
-  seaLevel: ctx.source.terrain.seaLevel,
-  heights: ctx.heights,
-  riverMask: ctx.water.riverMask,
-  waterLevel: ctx.water.waterLevel,
-  ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
-  lockedPads: ctx.lockedPads,
-  buildings: ctx.buildings,
-  ...(entry.repulsionMask ? { repulsionMask: entry.repulsionMask } : {}),
-  otherBridges: ctx.source.bridges
-    .filter((b) => b.onRoad !== entry.item.name)
-    .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? entry.item.width })),
-  zones: ctx.source.zones.map((z) => z.bounds),
-  gridSize: ctx.gridSize,
-  size: ctx.source.terrain.size,
-  cellSize: ctx.cellSize,
-});
-
-const alignEntryBridgesAndSwitchbacks = (
-  ctx: RoadCompileCtx,
-  entry: RoutedEntry,
-  allBridges: ResolvedBridgePlan[],
-) => {
-  const { item, kind, regime, pts2d } = entry;
-  const routeKind = 'kind' in item ? item.kind : undefined;
-  const plans = prepareRoadBridgesAndBanks(
-    ctx.source,
-    item.name,
-    item.width,
-    kind === 'road' || routeKind !== 'ferry',
-    pts2d,
-    buildBridgeWaterOpts(ctx),
-    regime,
-  );
-  allBridges.push(...plans);
-  const straightened = straightenBridgeDeckPoints(pts2d, plans, {
-    buildings: ctx.tightBuildings,
-    gridSize: ctx.gridSize,
-    size: ctx.source.terrain.size,
-    cellSize: ctx.cellSize,
-  });
-  const alignedPts2d =
-    routeKind === 'ferry'
-      ? straightened
-      : ensureGentleSpans(straightened, plans, buildGentleSpanOpts(ctx, entry));
-  return { plans, alignedPts2d };
-};
-
-const gradeSingleRoutedEntry = (
-  ctx: RoadCompileCtx,
-  entry: RoutedEntry,
-  allBridges: ResolvedBridgePlan[],
-): WorldCompiledRoad => {
-  const { item, kind, isModern, waypoints } = entry;
-  const routeKind = 'kind' in item ? item.kind : undefined;
-  const { plans, alignedPts2d } = alignEntryBridgesAndSwitchbacks(ctx, entry, allBridges);
-  const bridgeBoxes = plans.map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width }));
-  const graded = gradeRoutedPolyline(
-    alignedPts2d,
-    buildRouteOpts(ctx, item, kind, waypoints, isModern, bridgeBoxes, ctx.buildings),
-    toDeckFootprints(plans),
-  );
-  return {
-    name: item.name,
-    kind,
-    ...(routeKind ? { routeKind } : {}),
-    surface: item.surface,
-    width: item.width,
-    maxSlopeLimit: item.maxSlope,
-    actualMaxSlope: graded.actualMaxSlope,
-    points: graded.points,
-  };
-};
 
 /** Routes paths to Gate Portals, locks junctions, synthesizes crossings, and 3-band grades roads. */
 export const compileRoadNetwork = (
@@ -386,22 +266,19 @@ export const compileRoadNetwork = (
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
 } => {
-  const ctx: RoadCompileCtx = {
+  const ctx = buildRoadCompileCtx(
     source,
-    regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
-    settlements: new Map(settlements.map((s) => [s.name, s])),
-    buildings: markBuildingCells(settlements, gridSize, source.terrain.size, 1.35),
-    tightBuildings: markBuildingCells(settlements, gridSize, source.terrain.size, 0.4),
+    settlements,
+    lockedPads,
     heights,
     roadMask,
     roadSurface,
     water,
-    lockedPads,
     gridSize,
     cellSize,
     file,
-    caveTunnels: buildCaveTunnelShortcuts(caves),
-  };
+    caves,
+  );
   const entries = [
     ...source.roads.map((item) => ({ item, kind: 'road' as const })),
     ...source.routes.map((item) => ({ item, kind: 'route' as const })),
@@ -411,6 +288,7 @@ export const compileRoadNetwork = (
     routed,
     heights,
     water.waterLevel,
+    water.riverMask,
     water.floodFloor,
     lockedPads,
     gridSize,

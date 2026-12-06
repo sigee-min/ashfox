@@ -1,6 +1,7 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
-import { alignRoadsToBridgeDecks, findBridgeDeckAt, gradeBridgeApproaches } from './bridgeDeck';
+import { alignRoadsToBridgeDecks, findBridgeDeckAt } from './bridgeDeck';
+import { gradeBridgeApproaches } from './bridgeApproach';
 import { compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
@@ -65,6 +66,8 @@ const compileRoadFeatures = (
     gridSize,
     roadNet.bridgePlans,
     floodFloor,
+    hydro.waterLevel,
+    hydro.riverMask,
   );
   const aligned = gradeBridgeApproaches(
     alignRoadsToBridgeDecks(roadNet.roads, bridges),
@@ -75,6 +78,7 @@ const compileRoadFeatures = (
     roadMask,
     gridSize,
     size,
+    hydro.riverMask,
   );
   const roads = refreshRoadSlopes(
     aligned,

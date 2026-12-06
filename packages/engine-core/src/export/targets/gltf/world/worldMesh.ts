@@ -33,10 +33,10 @@ const appendRegionFeatures = (
   spanM: number,
   terrain: TerrainMeshBuffers,
 ): void => {
-  const featureStartVert = terrain.positions.length / 3;
   for (const b of product.bridges) {
     emitExplicitBridgeGeometry(b, terrain, originX, originZ, spanM, product);
   }
+  const featureStartVert = terrain.positions.length / 3;
   for (const s of product.settlements) {
     for (const plinth of s.village?.plinths ?? []) {
       emitVillagePlinthGeometry(plinth, terrain, originX, originZ, spanM);

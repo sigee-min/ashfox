@@ -4,7 +4,11 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
-import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
+import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { emitExplicitBridgeGeometry } from '../../src/export/targets/gltf/world/worldFeatures';
+import { assertWindingMatchesNormals } from '../support/winding';
 import { compileTestWorld } from '../support/world';
 
 const RURAL_SRC = `ashfox 1
@@ -194,10 +198,165 @@ const testLodColliders = (): void => {
   );
 };
 
+const RIVER_RELOC_SRC = `ashfox 1
+world river_civil {
+  import "../structures/tavern.ashfox" as tavern;
+  terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 77; hydrology { rivers = 4; lakes = false; } }
+  region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
+  region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
+  settlement west_town {
+    at = (-68, 56);
+    radius = 26;
+    flatten { blend = 12; elevation = 7; }
+    tier = village;
+    plan = main_street;
+    palette = timber_stone;
+    buildings { tavern as river_inn { offset = (33, 0, -16); facing = south; } }
+  }
+  settlement east_post { at = (-12, 34); radius = 14; flatten { blend = 10; } }
+  road span_road { from = west_town; through = [(-44, 52)]; to = east_post; width = 5; max_slope = 0.28; surface = cobble; }
+}`;
+
+const assertBuildingClearOfRivers = (
+  prod: ReturnType<typeof compileTestWorld>,
+  label: string,
+  bx: number,
+  bz: number,
+  footprint: readonly [number, number],
+): void => {
+  const hf = prod.heightfield;
+  const [hw, hd] = [footprint[0] * 0.5, footprint[1] * 0.5];
+  const rad = Math.ceil(Math.hypot(hw, hd) + 5);
+  for (let dz = -rad; dz <= rad; dz += 1) {
+    for (let dx = -rad; dx <= rad; dx += 1) {
+      const [wx, wz] = [Math.round(bx) + dx, Math.round(bz) + dz];
+      const idx = worldGridIndex(hf, wx, wz);
+      if (hf.riverMask[idx]! <= 0.25 || hf.waterLevel[idx]! <= hf.heights[idx]! + 0.05) continue;
+      const d = Math.max(0, Math.abs(wx - bx) - hw, Math.abs(wz - bz) - hd);
+      assert.ok(d >= 4.0, `${label} within ${d}m < 4m of river`);
+    }
+  }
+};
+
+const assertNoDammedRiversAndBankClearance = (prod: ReturnType<typeof compileTestWorld>): void => {
+  const hf = prod.heightfield;
+  for (let i = 0; i < hf.heights.length; i += 1) {
+    if (hf.riverMask[i]! <= 0.25) continue;
+    assert.ok(
+      hf.waterLevel[i]! > hf.heights[i]! + 0.05,
+      `river cell ${i} dammed (h=${hf.heights[i]} wl=${hf.waterLevel[i]})`,
+    );
+  }
+  for (const s of prod.settlements) {
+    for (const p of s.placements) {
+      assertBuildingClearOfRivers(
+        prod,
+        `${s.name}.${p.alias}`,
+        p.position[0],
+        p.position[2],
+        p.footprint,
+      );
+    }
+    for (const b of s.village?.synthBuildings ?? []) {
+      assertBuildingClearOfRivers(
+        prod,
+        `${s.name}.${b.id}`,
+        b.position[0],
+        b.position[2],
+        b.footprint,
+      );
+    }
+  }
+};
+
+const assertSingleBridgeValid = (
+  prod: ReturnType<typeof compileTestWorld>,
+  b: ReturnType<typeof compileTestWorld>['bridges'][number],
+): void => {
+  const hf = prod.heightfield;
+  const road = prod.roads.find((r) => r.name === b.roadName);
+  assert.ok(road, `bridge ${b.name} road ${b.roadName} missing`);
+  let [nearestIdx, bestD] = [0, Infinity];
+  for (let i = 0; i < road.points.length; i += 1) {
+    const d = Math.hypot(road.points[i]![0] - b.position[0], road.points[i]![2] - b.position[2]);
+    if (d < bestD) [bestD, nearestIdx] = [d, i];
+  }
+  const prev = road.points[Math.max(0, nearestIdx - 1)]!;
+  const next = road.points[Math.min(road.points.length - 1, nearestIdx + 1)]!;
+  const rLen = Math.max(1e-4, Math.hypot(next[0] - prev[0], next[2] - prev[2]));
+  const cross = Math.abs(
+    (b.direction[0] * (next[2] - prev[2]) - b.direction[1] * (next[0] - prev[0])) / rLen,
+  );
+  assert.ok(cross <= 0.28, `bridge ${b.name} tangent cross ${cross} > 0.28`);
+  for (const sign of [-1, 1] as const) {
+    const ex = b.position[0] + sign * b.direction[0] * (b.span * 0.5);
+    const ez = b.position[2] + sign * b.direction[1] * (b.span * 0.5);
+    const ox = b.position[0] + sign * b.direction[0] * (b.span * 0.5 + 1.0);
+    const oz = b.position[2] + sign * b.direction[1] * (b.span * 0.5 + 1.0);
+    const step = Math.abs(bridgeDeckHeightAt(b, ex, ez) - navSurfaceY(prod, ox, oz));
+    assert.ok(step <= 1.05, `bridge ${b.name} end step ${step}m > 1.05m`);
+  }
+  if (b.style === 'ford') return;
+  for (let t = 0; t <= 1; t += 0.05) {
+    const along = (t - 0.5) * b.span;
+    const [wx, wz] = [
+      b.position[0] + b.direction[0] * along,
+      b.position[2] + b.direction[1] * along,
+    ];
+    const idx = worldGridIndex(hf, wx, wz);
+    if (hf.riverMask[idx]! <= 0.25 || hf.waterLevel[idx]! <= hf.heights[idx]! + 0.05) continue;
+    assert.ok(
+      bridgeDeckHeightAt(b, wx, wz) >= hf.waterLevel[idx]! + 1.5 - 0.05,
+      `bridge ${b.name} below waterLevel + 1.5m`,
+    );
+  }
+};
+
+const assertBridgeAlignmentAndClearance = (prod: ReturnType<typeof compileTestWorld>): void => {
+  for (const b of prod.bridges) assertSingleBridgeValid(prod, b);
+};
+
+const testRiverPreservationAndRelocation = (): void => {
+  const town = compileAndAudit(TOWN_SRC, 'town_river.ashfox');
+  assertNoDammedRiversAndBankClearance(town);
+  assertBridgeAlignmentAndClearance(town);
+  const reloc = compileAndAudit(RIVER_RELOC_SRC, 'river_reloc.ashfox');
+  assertNoDammedRiversAndBankClearance(reloc);
+  assertBridgeAlignmentAndClearance(reloc);
+  assert.ok(
+    reloc.crossings.every((c) => c.bridged),
+    'auto-synthesized bridge covers crossing',
+  );
+  const liftedSrc = RIVER_RELOC_SRC.replace('offset = (33, 0, -16)', 'offset = (33, 2, -16)');
+  const lifted = compileTestWorld(parseWorldSource(liftedSrc, 'river_reloc_lifted.ashfox'));
+  const baseInn = reloc.settlements[0]!.placements[0]!;
+  const liftedInn = lifted.settlements[0]!.placements[0]!;
+  assert.equal(liftedInn.position[1], baseInn.position[1] + 2, 'preserves vertical offset[1]');
+};
+
+const testBridgeArrayUvsAndGeometry = (): void => {
+  const town = compileAndAudit(TOWN_SRC, 'bridge_uv.ashfox');
+  const buf = createTerrainMeshBuffers();
+  const half = town.source.terrain.size * 0.5;
+  emitExplicitBridgeGeometry(town.bridges[0]!, buf, -half, -half, town.source.terrain.size, town);
+  assert.ok(buf.positions.length / 12 >= 24, 'emits solid 3d arch bridge quads');
+  assert.equal(buf.uv1!.length, (buf.positions.length / 3) * 2);
+  const layers = new Set<number>();
+  for (let i = 1; i < buf.uv1!.length; i += 2) layers.add(Math.round(buf.uv1![i]! * 255));
+  assert.ok(layers.size >= 2, 'uses distinct cobble/masonry Texture2DArray layers');
+  assert.ok(
+    buf.uvs.some((u) => u > 1.05),
+    'uses 1m-metric UVs rather than clamped 0..1 sheet',
+  );
+  assertWindingMatchesNormals(buf, 'arch bridge array uvs');
+};
+
 testRuralHamlet();
 testMedievalTown();
 testCastleCitadel();
 testModernUrban();
 testBridgeFlood();
 testLodColliders();
+testRiverPreservationAndRelocation();
+testBridgeArrayUvsAndGeometry();
 console.log('worldcivil tests ok');

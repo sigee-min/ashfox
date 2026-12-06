@@ -29,7 +29,7 @@ type LaneStepSealEnv = Pick<
 > & { readonly caves?: readonly WorldCompiledCave[] };
 
 const isCellLocked = (env: LaneStepSealEnv, idx: number, buildingsMask?: Uint8Array): boolean =>
-  isWetCell(env, idx) || Boolean(buildingsMask?.[idx]);
+  env.riverMask[idx]! > 0.25 || isWetCell(env, idx) || Boolean(buildingsMask?.[idx]);
 
 const sampleLaneSamples = (
   points: readonly (readonly [number, number, number])[],
@@ -132,6 +132,32 @@ export const enforceVoxelStepAlongLane = (
   }
 };
 
+const stampCellHeight = (env: VillageTerrainEnv, gx: number, gz: number, y: number): void => {
+  if (gx < 0 || gx >= env.gridSize || gz < 0 || gz >= env.gridSize) return;
+  const idx = gz * env.gridSize + gx;
+  if (env.riverMask[idx]! > 0.25 || isWetCell(env, idx) || env.roadMask[idx]! >= 0.72) return;
+  env.heights[idx] = y;
+};
+
+const stampCornerVertices = (
+  box: {
+    readonly position: readonly [number, number, number];
+    readonly facingDeg: number;
+    readonly footprint: readonly [number, number];
+  },
+  env: VillageTerrainEnv,
+): void => {
+  const half = env.size * 0.5;
+  for (const [cx, cz] of placementCorners(box)) {
+    const [fx, fz] = [(cx + half) / env.cellSize, (cz + half) / env.cellSize];
+    for (const gx of [Math.floor(fx), Math.ceil(fx)]) {
+      for (const gz of [Math.floor(fz), Math.ceil(fz)]) {
+        stampCellHeight(env, gx, gz, box.position[1]);
+      }
+    }
+  }
+};
+
 const stampBoxPad = (
   box: {
     readonly position: readonly [number, number, number];
@@ -146,7 +172,7 @@ const stampBoxPad = (
     if (Math.abs(wz - box.position[2]) > reach) continue;
     for (let gx = 0; gx < env.gridSize; gx += 1) {
       const idx = gz * env.gridSize + gx;
-      if (isWetCell(env, idx)) continue;
+      if (env.riverMask[idx]! > 0.25 || isWetCell(env, idx)) continue;
       if (isPointInPlacement(box, gridWorldCoord(gx, env.gridSize, env.size), wz, 0.25)) {
         env.heights[idx] = box.position[1];
       }
@@ -156,15 +182,13 @@ const stampBoxPad = (
 
 /** Re-seals building pad grid vertices (within 0.25m footprint margin) after lane grading. */
 export const sealPlacementPads = (village: PlannedVillage, env: VillageTerrainEnv): void => {
-  const boxes = [
-    ...village.entries.map((e) => e.placement),
-    ...village.synthBuildings.map((b) => ({
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-    })),
-  ];
-  for (const box of boxes) stampBoxPad(box, env);
+  for (const e of village.entries) {
+    stampBoxPad(e.placement, env);
+    stampCornerVertices(e.placement, env);
+  }
+  for (const b of village.synthBuildings) {
+    stampBoxPad({ position: b.position, facingDeg: b.facingDeg, footprint: b.footprint }, env);
+  }
 };
 
 const stampCompiledBuildingMask = (
@@ -191,6 +215,7 @@ const stampCompiledBuildingMask = (
       }
     }
   }
+  for (const p of s.placements) markCornerVertices(mask, p, env);
 };
 
 const markCornerVertices = (
@@ -200,7 +225,7 @@ const markCornerVertices = (
     readonly facingDeg: number;
     readonly footprint: readonly [number, number];
   },
-  env: VillageTerrainEnv,
+  env: Pick<VillageTerrainEnv, 'size' | 'cellSize' | 'gridSize'>,
 ): void => {
   const half = env.size * 0.5;
   for (const [cx, cz] of placementCorners(box)) {
@@ -218,7 +243,7 @@ const markCornerVertices = (
 /** Marks terrain grid cells overlapping placed or synthesized buildings in a village. */
 export const buildVillageFootprintMask = (
   village: PlannedVillage,
-  env: VillageTerrainEnv,
+  env: Pick<VillageTerrainEnv, 'size' | 'cellSize' | 'gridSize'>,
 ): Uint8Array => {
   const mask = new Uint8Array(env.gridSize * env.gridSize);
   const boxes = [
