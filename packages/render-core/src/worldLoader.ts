@@ -4,15 +4,20 @@ import {
   type WorldAtmoStateInput,
 } from '@ashfox/engine-core/exports/worldSdk';
 import {
-  applyInitialLod0,
+  applyWorldInitialLod0,
   assignLoaderReflectionLayers,
   attachFloraWindHook,
+  bindHorizonTiles,
   deduplicateWorldMaterials,
   initPartTextures,
-  stripInteriorHorizonOverlap,
+  loadWorldHeightBins,
+  resolveWorldRelativeUrl,
+  runWithConcurrency,
 } from './worldLoadHelp';
+import { placeSettlementStructures, type SettlementPlacement } from './worldSettle';
 import { bindWorldRootPom } from './worldWaterPom';
 
+const WORLD_VIEW_RADIUS_M = 152;
 const MAX_CONCURRENT_DECODES = 4;
 const FRAME_COMMIT_BUDGET_MS = 2.5;
 const MAX_CHUNKS_PER_FRAME = 2;
@@ -20,13 +25,6 @@ const MAX_CHUNKS_PER_FRAME = 2;
 interface WorldManifestChunk {
   readonly cx: number;
   readonly cz: number;
-}
-
-interface WorldManifestPlacement {
-  readonly structure: string;
-  readonly alias?: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg?: number;
 }
 
 interface WorldManifestDoc {
@@ -52,7 +50,7 @@ interface WorldManifestDoc {
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
   readonly chunks?: readonly WorldManifestChunk[];
-  readonly settlements?: readonly { readonly placements?: readonly WorldManifestPlacement[] }[];
+  readonly settlements?: readonly { readonly placements?: readonly SettlementPlacement[] }[];
   readonly worldState?: WorldAtmoStateInput;
 }
 
@@ -62,6 +60,7 @@ interface LoadWorldOptions {
   readonly structures?: Readonly<Record<string, string>>;
   readonly camera?: THREE.Camera;
   readonly renderer?: THREE.WebGLRenderer;
+  readonly viewRadius?: number;
   readonly onPartialMount?: (root: THREE.Group) => void;
   readonly loadGlb: (
     url: string,
@@ -76,178 +75,19 @@ interface LoadedWorldBundle {
   readonly heightBins: Map<string, Uint16Array>;
 }
 
-const resolveRelativeUrl = (relPath: string, baseUrl: string): string => {
-  if (/^(https?:|blob:|data:)/i.test(relPath)) return relPath;
-  const rawOrigin = typeof window !== 'undefined' ? window.location.href : '';
-  const origin = /^https?:/i.test(rawOrigin) ? rawOrigin : 'http://127.0.0.1/';
-  const base = baseUrl ? new URL(baseUrl, origin) : new URL(origin);
-  const resolved = new URL(relPath, base);
-  if (base.search && !resolved.search) resolved.search = base.search;
-  return resolved.href;
-};
-
-interface WorldFileRequest {
+interface ChunkStreamEntry {
+  readonly key: string;
   readonly name: string;
   readonly url: string;
-  readonly cx?: number;
-  readonly cz?: number;
+  readonly cx: number;
+  readonly cz: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+  state: 'unloaded' | 'loading' | 'loaded';
+  scene?: THREE.Object3D;
 }
-
-const collectWorldFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
-  const baseItems: WorldFileRequest[] = [];
-  const chunkItems: WorldFileRequest[] = [];
-  const chunks = manifest.chunks ?? [];
-  if (manifest.horizonFile) {
-    baseItems.push({
-      name: 'world_horizon',
-      url: resolveRelativeUrl(manifest.horizonFile, manifestUrl),
-    });
-  }
-  if (manifest.canopyFile) {
-    baseItems.push({
-      name: 'world_canopy',
-      url: resolveRelativeUrl(manifest.canopyFile, manifestUrl),
-    });
-  }
-  for (const chunk of chunks) {
-    chunkItems.push({
-      name: `c_${chunk.cx}_${chunk.cz}`,
-      url: resolveRelativeUrl(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, manifestUrl),
-      cx: chunk.cx,
-      cz: chunk.cz,
-    });
-  }
-  return { baseItems, chunkItems };
-};
-
-const loadPlayableMeta = async (glbUrl: string, signal?: AbortSignal): Promise<unknown> => {
-  const u = new URL(glbUrl);
-  if (!u.pathname.endsWith('.glb')) return null;
-  u.pathname = `${u.pathname.slice(0, -'.glb'.length)}.structure.json`;
-  const res = await fetch(u.href, { signal });
-  return res.ok ? res.json() : null;
-};
-
-const STRUCTURE_SHELL_MESH_RE = /(?:_voxels|_lod1_voxels|_lod2|_lod2_horizon|_mesh)$/i;
-
-interface InteriorPropRef {
-  readonly obj: THREE.Object3D;
-  readonly pos: THREE.Vector3;
-  readonly cullDistSq?: number;
-}
-
-const isInteriorPropsGroup = (obj: THREE.Object3D): boolean => {
-  const ud = obj.userData as { ashfoxRole?: string } | undefined;
-  return ud?.ashfoxRole === 'interior_props' || /_interior_props$/i.test(obj.name || '');
-};
-
-const markMeshNoShadow = (mesh: THREE.Mesh): void => {
-  mesh.castShadow = false;
-  (mesh.userData as { __ashfoxNoCastShadow?: boolean }).__ashfoxNoCastShadow = true;
-};
-
-const addInteriorGroup = (
-  obj: THREE.Object3D,
-  list: InteriorPropRef[],
-  tagged: Set<THREE.Object3D>,
-): void => {
-  const grpUd = obj.userData as { cullDistanceM?: number; castShadowInWorld?: boolean };
-  const noShadow = grpUd.castShadowInWorld !== true;
-  const dist =
-    typeof grpUd.cullDistanceM === 'number' && grpUd.cullDistanceM > 0 ? grpUd.cullDistanceM : 28;
-  list.push({ obj, pos: obj.getWorldPosition(new THREE.Vector3()), cullDistSq: dist * dist });
-  obj.traverse((sub) => {
-    tagged.add(sub);
-    const mesh = sub as THREE.Mesh;
-    if (mesh.isMesh && noShadow) markMeshNoShadow(mesh);
-  });
-};
-
-const registerStructureInteriorProps = (building: THREE.Object3D, root: THREE.Group): void => {
-  building.updateMatrixWorld(true);
-  const ud = root.userData as { __ashfoxInteriorProps?: InteriorPropRef[] };
-  const list = (ud.__ashfoxInteriorProps ??= []);
-  const tagged = new Set<THREE.Object3D>();
-  building.traverse((obj) => {
-    if (isInteriorPropsGroup(obj)) addInteriorGroup(obj, list, tagged);
-  });
-  building.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || tagged.has(mesh)) return;
-    if (
-      STRUCTURE_SHELL_MESH_RE.test(mesh.name || '') ||
-      /_LOD[12]$/i.test(mesh.parent?.name || '')
-    ) {
-      return;
-    }
-    markMeshNoShadow(mesh);
-    list.push({ obj: mesh, pos: mesh.getWorldPosition(new THREE.Vector3()), cullDistSq: 28 * 28 });
-  });
-};
-
-const placeSettlementStructures = async (
-  manifest: WorldManifestDoc,
-  opts: LoadWorldOptions,
-  root: THREE.Group,
-): Promise<THREE.Group> => {
-  const group = new THREE.Group();
-  group.name = 'settlement_structures';
-  const placements = (manifest.settlements ?? []).flatMap((s) => s.placements ?? []);
-  const ids = [...new Set(placements.map((p) => p.structure))].filter(
-    (id) => opts.structures?.[id],
-  );
-  if (ids.length === 0) return group;
-  const entries = await Promise.all(
-    ids.map(async (id): Promise<[string, { scene: THREE.Object3D; playable: unknown }]> => {
-      const url = resolveRelativeUrl(opts.structures![id]!, '');
-      const [gltf, playable] = await Promise.all([
-        opts.loadGlb(url, { signal: opts.signal }),
-        loadPlayableMeta(url, opts.signal),
-      ]);
-      bindWorldRootPom(gltf.scene, root);
-      deduplicateWorldMaterials(gltf.scene, root);
-      initPartTextures(gltf.scene, opts.renderer, root);
-      return [id, { scene: gltf.scene, playable }];
-    }),
-  );
-  const templates = new Map(entries);
-  for (const p of placements) {
-    const tpl = templates.get(p.structure);
-    if (!tpl) continue;
-    const building = tpl.scene.clone(true);
-    applyInitialLod0(building);
-    if (tpl.playable) building.userData.playable = tpl.playable;
-    building.name = `structure_${p.alias ?? p.structure}`;
-    building.position.set(p.position[0], p.position[1], p.position[2]);
-    building.rotation.y = THREE.MathUtils.degToRad(p.facingDeg ?? 0);
-    building.userData.placement = p.alias;
-    registerStructureInteriorProps(building, root);
-    group.add(building);
-  }
-  return group;
-};
-
-const loadHeightBins = async (
-  manifest: WorldManifestDoc,
-  manifestUrl: string,
-  signal?: AbortSignal,
-): Promise<Map<string, Uint16Array>> => {
-  const heightBins = new Map<string, Uint16Array>();
-  await Promise.all(
-    (manifest.chunks ?? []).map(async (chunk) => {
-      const url = resolveRelativeUrl(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, manifestUrl);
-      try {
-        const binRes = await fetch(url, { signal });
-        if (binRes.ok) {
-          heightBins.set(`${chunk.cx}_${chunk.cz}`, new Uint16Array(await binRes.arrayBuffer()));
-        }
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') throw err;
-      }
-    }),
-  );
-  return heightBins;
-};
 
 interface CameraBasis2D {
   readonly x: number;
@@ -257,8 +97,64 @@ interface CameraBasis2D {
   readonly hasFwd: boolean;
 }
 
-const readCameraBasis = (camera?: THREE.Camera): CameraBasis2D => {
-  if (!camera) return { x: 0, z: 0, fwdX: 0, fwdZ: 0, hasFwd: false };
+const chunkDistSqXZ = (c: ChunkStreamEntry, x: number, z: number): number => {
+  const dx = Math.max(c.minX - x, 0, x - c.maxX);
+  const dz = Math.max(c.minZ - z, 0, z - c.maxZ);
+  return dx * dx + dz * dz;
+};
+
+const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): ChunkStreamEntry[] => {
+  const worldSize = manifest.size || 256;
+  const chunkSize = manifest.chunkSize || worldSize / 4;
+  const origin = -worldSize * 0.5;
+  return (manifest.chunks ?? []).map((chunk) => {
+    const minX = origin + chunk.cx * chunkSize;
+    const minZ = origin + chunk.cz * chunkSize;
+    return {
+      key: `${chunk.cx}_${chunk.cz}`,
+      name: `c_${chunk.cx}_${chunk.cz}`,
+      url: resolveWorldRelativeUrl(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, manifestUrl),
+      cx: chunk.cx,
+      cz: chunk.cz,
+      minX,
+      maxX: minX + chunkSize,
+      minZ,
+      maxZ: minZ + chunkSize,
+      state: 'unloaded',
+    };
+  });
+};
+
+const collectBaseFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
+  const baseItems: { readonly name: string; readonly url: string }[] = [];
+  if (manifest.horizonFile) {
+    baseItems.push({
+      name: 'world_horizon',
+      url: resolveWorldRelativeUrl(manifest.horizonFile, manifestUrl),
+    });
+  }
+  if (manifest.canopyFile) {
+    baseItems.push({
+      name: 'world_canopy',
+      url: resolveWorldRelativeUrl(manifest.canopyFile, manifestUrl),
+    });
+  }
+  return baseItems;
+};
+
+const readCameraBasis = (
+  camera?: THREE.Camera,
+  fallbackPos?: readonly [number, number, number],
+): CameraBasis2D => {
+  if (!camera) {
+    return {
+      x: fallbackPos?.[0] ?? 0,
+      z: fallbackPos?.[2] ?? 0,
+      fwdX: 0,
+      fwdZ: 0,
+      hasFwd: false,
+    };
+  }
   const camPos = camera.getWorldPosition(new THREE.Vector3());
   const camFwd = camera.getWorldDirection(new THREE.Vector3());
   const len = Math.hypot(camFwd.x, camFwd.z);
@@ -266,74 +162,25 @@ const readCameraBasis = (camera?: THREE.Camera): CameraBasis2D => {
   return { x: camPos.x, z: camPos.z, fwdX: camFwd.x / len, fwdZ: camFwd.z / len, hasFwd: true };
 };
 
-const scoreChunkPriority = (
-  item: WorldFileRequest,
-  worldSize: number,
-  chunkSize: number,
-  basis: CameraBasis2D,
-): number => {
-  const dx = -worldSize * 0.5 + ((item.cx ?? 0) + 0.5) * chunkSize - basis.x;
-  const dz = -worldSize * 0.5 + ((item.cz ?? 0) + 0.5) * chunkSize - basis.z;
+const scoreChunkPriority = (entry: ChunkStreamEntry, basis: CameraBasis2D): number => {
+  const dx = (entry.minX + entry.maxX) * 0.5 - basis.x;
+  const dz = (entry.minZ + entry.maxZ) * 0.5 - basis.z;
   const dist = Math.hypot(dx, dz);
   const dot = basis.hasFwd && dist > 1e-4 ? (dx * basis.fwdX + dz * basis.fwdZ) / dist : 0;
   return dist * (dot > 0 ? 1 - 0.35 * dot : 1);
 };
 
-const sortChunksByCameraPriority = (
-  chunkItems: readonly WorldFileRequest[],
-  manifest: WorldManifestDoc,
-  camera?: THREE.Camera,
-): WorldFileRequest[] => {
-  const worldSize = manifest.size || 256;
-  const chunkSize = manifest.chunkSize || worldSize / 4;
-  const basis = readCameraBasis(camera);
-  return chunkItems
-    .map((item) => ({ item, score: scoreChunkPriority(item, worldSize, chunkSize, basis) }))
-    .sort(
-      (a, b) =>
-        a.score - b.score ||
-        (a.item.cz ?? 0) - (b.item.cz ?? 0) ||
-        (a.item.cx ?? 0) - (b.item.cx ?? 0),
-    )
-    .map((s) => s.item);
-};
-
-const runWithConcurrency = async <T, R>(
-  items: readonly T[],
-  limit: number,
-  signal: AbortSignal | undefined,
-  worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> => {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const runWorker = async (): Promise<void> => {
-    while (cursor < items.length) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const idx = cursor;
-      cursor += 1;
-      results[idx] = await worker(items[idx]!, idx);
-    }
-  };
-  const count = Math.min(Math.max(1, limit), items.length);
-  await Promise.all(Array.from({ length: count }, () => runWorker()));
-  return results;
-};
-
-const chunkCoverageHalf = (manifest: WorldManifestDoc, worldSize: number): number => {
-  const chunkSize = manifest.chunkSize || worldSize / 4;
-  let half = 0;
-  for (const { cx, cz } of manifest.chunks ?? []) {
-    const x0 = cx * chunkSize - worldSize * 0.5;
-    const z0 = cz * chunkSize - worldSize * 0.5;
-    half = Math.max(
-      half,
-      Math.abs(x0),
-      Math.abs(x0 + chunkSize),
-      Math.abs(z0),
-      Math.abs(z0 + chunkSize),
-    );
-  }
-  return half;
+const selectInitialChunks = (
+  entries: readonly ChunkStreamEntry[],
+  basis: CameraBasis2D,
+  viewRadius: number,
+): ChunkStreamEntry[] => {
+  const rSq = viewRadius * viewRadius;
+  return entries
+    .filter((entry) => chunkDistSqXZ(entry, basis.x, basis.z) <= rSq)
+    .map((entry) => ({ entry, score: scoreChunkPriority(entry, basis) }))
+    .sort((a, b) => a.score - b.score || a.entry.cz - b.entry.cz || a.entry.cx - b.entry.cx)
+    .map((s) => s.entry);
 };
 
 const prepareWorldPart = (
@@ -341,7 +188,7 @@ const prepareWorldPart = (
   floraUniforms: Set<{ value: number }>,
 ): void => {
   part.scene.name = part.name;
-  applyInitialLod0(part.scene);
+  applyWorldInitialLod0(part.scene);
   attachFloraWindHook(part.scene, floraUniforms);
   assignLoaderReflectionLayers(part.scene);
 };
@@ -357,17 +204,34 @@ const commitSinglePart = (
   if (part.name.startsWith('c_')) deduplicateWorldMaterials(part.scene, root);
   prepareWorldPart(part, floraUniforms);
   initPartTextures(part.scene, renderer, root);
+  const ud = root.userData as { __ashfoxLodEpoch?: number };
+  ud.__ashfoxLodEpoch = (ud.__ashfoxLodEpoch ?? 0) + 1;
 };
 
 const commitPartsWithBudget = async (
-  parts: readonly { readonly name: string; readonly scene: THREE.Object3D }[],
+  parts: readonly { readonly entry: ChunkStreamEntry; readonly scene: THREE.Object3D }[],
   root: THREE.Group,
   floraUniforms: Set<{ value: number }>,
   opts: LoadWorldOptions,
+  activeKeys: Set<string>,
 ): Promise<void> => {
   if (parts.length === 0) return;
+  const commitItem = (item: {
+    readonly entry: ChunkStreamEntry;
+    readonly scene: THREE.Object3D;
+  }) => {
+    commitSinglePart(
+      { name: item.entry.name, scene: item.scene },
+      root,
+      floraUniforms,
+      opts.renderer,
+    );
+    item.entry.state = 'loaded';
+    item.entry.scene = item.scene;
+    activeKeys.add(item.entry.key);
+  };
   if (typeof requestAnimationFrame !== 'function') {
-    for (const part of parts) commitSinglePart(part, root, floraUniforms, opts.renderer);
+    for (const part of parts) commitItem(part);
     return;
   }
   let idx = 0;
@@ -382,7 +246,7 @@ const commitPartsWithBudget = async (
           committed < MAX_CHUNKS_PER_FRAME &&
           (committed === 0 || performance.now() - t0 < FRAME_COMMIT_BUDGET_MS)
         ) {
-          commitSinglePart(parts[idx++]!, root, floraUniforms, opts.renderer);
+          commitItem(parts[idx++]!);
           committed += 1;
         }
         resolve();
@@ -439,54 +303,178 @@ const mountLoadedParts = (
   initPartTextures(root, renderer, root);
 };
 
-/** Loads a compiled `.world.json` manifest, chunks, canopy, height bins, and structures. */
+const bindWorldHorizonTiles = (root: THREE.Group, manifest: WorldManifestDoc) => {
+  const hz = root.getObjectByName('world_horizon');
+  if (!hz) return null;
+  let hasIndexed = false;
+  hz.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.geometry?.index) hasIndexed = true;
+  });
+  if (!hasIndexed) return null;
+  const size = manifest.size || 256;
+  const chunkSize = manifest.chunkSize || size / 4;
+  return bindHorizonTiles(hz, { size, chunkSize } as Parameters<typeof bindHorizonTiles>[1]);
+};
+
+interface QueuedChunkDecode {
+  readonly entry: ChunkStreamEntry;
+  readonly onMounted?: (s: THREE.Object3D) => void;
+}
+
+const decodeQueuedChunk = (
+  next: QueuedChunkDecode,
+  root: THREE.Group,
+  floraUniforms: Set<{ value: number }>,
+  opts: LoadWorldOptions,
+  activeKeys: Set<string>,
+  refreshHorizon: () => void,
+  onDone: () => void,
+): void => {
+  void opts
+    .loadGlb(next.entry.url, { signal: opts.signal })
+    .then((gltf) => {
+      if (opts.signal?.aborted) return;
+      commitSinglePart(
+        { name: next.entry.name, scene: gltf.scene },
+        root,
+        floraUniforms,
+        opts.renderer,
+      );
+      next.entry.scene = gltf.scene;
+      next.entry.state = 'loaded';
+      activeKeys.add(next.entry.key);
+      refreshHorizon();
+      next.onMounted?.(gltf.scene);
+    })
+    .catch(() => {
+      if (next.entry.state === 'loading') next.entry.state = 'unloaded';
+    })
+    .finally(onDone);
+};
+
+const attachDynamicChunkStreamer = (
+  root: THREE.Group,
+  entries: readonly ChunkStreamEntry[],
+  viewRadius: number,
+  floraUniforms: Set<{ value: number }>,
+  opts: LoadWorldOptions,
+  activeKeys: Set<string>,
+  refreshHorizon: () => void,
+): void => {
+  const rSq = viewRadius * viewRadius;
+  let activeDecodes = 0;
+  const queue: QueuedChunkDecode[] = [];
+  const pump = (): void => {
+    while (activeDecodes < MAX_CONCURRENT_DECODES && queue.length > 0 && !opts.signal?.aborted) {
+      const next = queue.shift()!;
+      activeDecodes += 1;
+      decodeQueuedChunk(next, root, floraUniforms, opts, activeKeys, refreshHorizon, () => {
+        activeDecodes = Math.max(0, activeDecodes - 1);
+        pump();
+      });
+    }
+  };
+  root.userData.__ashfoxChunkStreamer = {
+    viewRadius,
+    activeKeys,
+    requestInRadius(cameraPos: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void) {
+      if (opts.signal?.aborted) return;
+      for (const entry of entries) {
+        if (entry.state !== 'unloaded' || chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) > rSq) {
+          continue;
+        }
+        entry.state = 'loading';
+        queue.push({ entry, onMounted });
+      }
+      pump();
+    },
+  };
+};
+
+const loadWorldManifestParts = async (
+  manifest: WorldManifestDoc,
+  manifestUrl: string,
+  opts: LoadWorldOptions,
+  root: THREE.Group,
+  floraUniforms: Set<{ value: number }>,
+): Promise<{ readonly heightBins: Map<string, Uint16Array>; readonly structures: THREE.Group }> => {
+  const viewRadius = opts.viewRadius ?? WORLD_VIEW_RADIUS_M;
+  const baseItems = collectBaseFiles(manifest, manifestUrl);
+  const chunkEntries = buildChunkEntries(manifest, manifestUrl);
+  const basis = readCameraBasis(opts.camera, manifest.cameraSpawn?.position);
+  const initialChunks = selectInitialChunks(chunkEntries, basis, viewRadius);
+  const reportPart = createProgressTracker(
+    baseItems.length + initialChunks.length,
+    opts.onProgress,
+  );
+  opts.onProgress?.(0.08);
+  const baseParts = await Promise.all(
+    baseItems.map(async (item, i) => ({
+      name: item.name,
+      scene: (
+        await opts.loadGlb(item.url, { signal: opts.signal, onProgress: (p) => reportPart(i, p) })
+      ).scene,
+    })),
+  );
+  mountLoadedParts(baseParts, root, floraUniforms, opts.renderer);
+  const horizonTiles = bindWorldHorizonTiles(root, manifest);
+  if (horizonTiles) root.userData.__ashfoxHorizonTiles = horizonTiles;
+  if (baseParts.length > 0) opts.onPartialMount?.(root);
+  const placements = (manifest.settlements ?? []).flatMap((s) => s.placements ?? []);
+  const [heightBins, structures, chunkParts] = await Promise.all([
+    loadWorldHeightBins(manifest.chunks ?? [], manifestUrl, opts.signal),
+    placeSettlementStructures(placements, opts, root),
+    runWithConcurrency(initialChunks, MAX_CONCURRENT_DECODES, opts.signal, async (entry, i) => ({
+      entry,
+      scene: (
+        await opts.loadGlb(entry.url, {
+          signal: opts.signal,
+          onProgress: (p) => reportPart(baseItems.length + i, p),
+        })
+      ).scene,
+    })),
+  ]);
+  if (root.userData.heightBins === undefined) root.userData.heightBins = heightBins;
+  const activeKeys = new Set<string>();
+  await commitPartsWithBudget(chunkParts, root, floraUniforms, opts, activeKeys);
+  const refreshHorizon = () => horizonTiles?.refresh(activeKeys);
+  refreshHorizon();
+  attachDynamicChunkStreamer(
+    root,
+    chunkEntries,
+    viewRadius,
+    floraUniforms,
+    opts,
+    activeKeys,
+    refreshHorizon,
+  );
+  return { heightBins, structures };
+};
+
+/** Loads a compiled `.world.json` manifest, base horizon/canopy, radius-filtered chunks, height bins, and instanced structures. */
 export const loadWorldFromManifestUrl = async (
   manifestUrl: string,
   opts: LoadWorldOptions,
 ): Promise<LoadedWorldBundle> => {
   const res = await fetch(manifestUrl, { signal: opts.signal });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch world manifest (${res.status}): ${manifestUrl}`);
-  }
+  if (!res.ok) throw new Error(`Failed to fetch world manifest (${res.status}): ${manifestUrl}`);
   const manifest = (await res.json()) as WorldManifestDoc;
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   opts.camera?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
-  const { baseItems, chunkItems } = collectWorldFiles(manifest, manifestUrl);
-  const prioritizedChunks = sortChunksByCameraPriority(chunkItems, manifest, opts.camera);
-  const reportPart = createProgressTracker(
-    baseItems.length + prioritizedChunks.length,
-    opts.onProgress,
-  );
-  opts.onProgress?.(0.08);
-  const loadGlbPart = async (item: WorldFileRequest, pIdx: number) => {
-    const gltf = await opts.loadGlb(item.url, {
-      signal: opts.signal,
-      onProgress: (p) => reportPart(pIdx, p),
-    });
-    return { name: item.name, scene: gltf.scene };
-  };
   const root = createBaseWorldRoot(manifest);
   const floraUniforms = new Set<{ value: number }>();
   root.userData.updateFlora = (dt: number) => {
     if (!(dt > 0)) return;
     for (const u of floraUniforms) u.value += dt;
   };
-  const baseParts = await Promise.all(baseItems.map((item, i) => loadGlbPart(item, i)));
-  mountLoadedParts(baseParts, root, floraUniforms, opts.renderer);
-  if (baseParts.length > 0) opts.onPartialMount?.(root);
-  const [heightBins, structures, chunkParts] = await Promise.all([
-    loadHeightBins(manifest, manifestUrl, opts.signal),
-    placeSettlementStructures(manifest, opts, root),
-    runWithConcurrency(prioritizedChunks, MAX_CONCURRENT_DECODES, opts.signal, (item, i) =>
-      loadGlbPart(item, baseItems.length + i),
-    ),
-  ]);
-  if (root.userData.heightBins === undefined) root.userData.heightBins = heightBins;
-  await commitPartsWithBudget(chunkParts, root, floraUniforms, opts);
-  if ((manifest.chunks?.length ?? 0) > 0) {
-    const hz = root.getObjectByName('world_horizon');
-    if (hz) stripInteriorHorizonOverlap(hz, chunkCoverageHalf(manifest, manifest.size ?? 256));
-  }
+  const { heightBins, structures } = await loadWorldManifestParts(
+    manifest,
+    manifestUrl,
+    opts,
+    root,
+    floraUniforms,
+  );
   root.add(structures);
   opts.onProgress?.(1);
   return { scene: root, animations: [], manifest, heightBins };

@@ -1,4 +1,5 @@
 import worldFloraRaw from './shaders/worldFlora.glsl';
+import worldAerialRaw from './shaders/worldAerial.glsl';
 import { parseGlslSections } from './glslSections';
 import { SDK_DEFAULT_ATMO_TUNING, type AshfoxAtmoTuningSpec } from './tuning';
 
@@ -41,6 +42,13 @@ export interface ComputedWorldSunParams {
 }
 
 const FLORA_SECTIONS = parseGlslSections(worldFloraRaw);
+const AERIAL_SECTIONS = parseGlslSections(worldAerialRaw);
+
+export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
+export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
+export const WORLD_AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
+export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
 
 export const WORLD_FLORA_VERT_PARS = FLORA_SECTIONS.flora_vert_pars!;
 export const WORLD_FLORA_VERT_BODY = FLORA_SECTIONS.flora_vert_body!;
@@ -164,4 +172,18 @@ export function computeWorldFogDensity(
   weatherMultiplier = 1,
 ): number {
   return Math.max(0, fogDensity) * Math.max(0.1, weatherMultiplier);
+}
+
+/** Computes 2-cascade (0-32m hero + 32-145m far) or multi-cascade split fractions. */
+export function computeCsmSplits(amount: number, _near: number, far: number, target: number[]): void {
+  if (amount <= 1) {
+    target.push(1);
+    return;
+  }
+  const hero = Math.min(0.9, 32 / Math.max(far, 1));
+  target.push(hero);
+  for (let i = 2; i < amount; i += 1) {
+    target.push(hero + ((1 - hero) * (i - 1)) / (amount - 1));
+  }
+  target.push(1);
 }

@@ -67,6 +67,7 @@ try {
         JSON.stringify({
           id: 'a',
           size: 64,
+          chunkSize: 64,
           horizonFile: 'world_horizon.glb',
           chunks: [{ cx: 0, cz: 0 }],
         }),
@@ -107,8 +108,8 @@ try {
   }
   const hzMesh = bundleRes.scene.getObjectByName('world_horizon')?.children[0];
   assert.ok(
-    hzMesh && hzMesh.visible === true && hzMesh.geometry.getIndex().count === 3,
-    'quantized scaled horizon keeps exterior tri via matrixWorld',
+    hzMesh && hzMesh.visible === true && hzMesh.geometry.drawRange.count === 3,
+    'quantized scaled horizon keeps exterior tri via bindHorizonTiles drawRange',
   );
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));

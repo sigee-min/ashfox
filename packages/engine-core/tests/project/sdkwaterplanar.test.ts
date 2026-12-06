@@ -175,14 +175,14 @@ const run = async (): Promise<void> => {
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uPlanarReflMap/);
   assert.match(threeTs, /ASHFOX_REFL_DETAIL_LAYER = 1/);
   assert.match(threeTs, /"reflMaxFarM":\s*220/);
-  assert.match(threeTs, /"reflMaxResolutionPx":\s*1024/);
+  assert.match(threeTs, /"reflMaxResolutionPx":\s*512/);
   assert.match(threeTs, /ASHFOX_POM_ENABLE_UNIFORM/);
   assert.match(threeTs, /Math\.min\(pCam\.far,\s*tuning\.reflMaxFarM\)/);
   assert.match(threeTs, /waterTuning\.reflMaxResolutionPx\s*\/\s*Math\.max/);
   assert.match(csRuntime, /ConfigurePlanarReflection/);
   assert.match(csRuntime, /AshfoxReflDetailLayer = 1/);
   assert.match(csRuntime, /ReflMaxFarM = 220f/);
-  assert.match(csRuntime, /ReflMaxResPx = 1024/);
+  assert.match(csRuntime, /ReflMaxResPx = 512/);
   assert.match(csRuntime, /HasVisibleWaterInFrustum/);
   assert.match(csRuntime, /Mathf\.Min\(mainCam\.farClipPlane,\s*AshfoxReflMaxFarM\)/);
   assert.match(csRuntime, /Shader\.SetGlobalFloat\("_AshfoxPomEnable"/);
@@ -298,7 +298,7 @@ const run = async (): Promise<void> => {
       capabilities: { isWebGL2: true },
     } as unknown as THREE.WebGLRenderer;
 
-    // Above water in view: planar reflection renders with RT <= 1024px, far <= 220, Layer 1 masked, POM off
+    // Above water in view: planar reflection renders with RT <= 512px, far <= 220, Layer 1 masked, POM off
     cam.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     cam.position.set(0, 6, 10);
     cam.lookAt(0, 2, 0);
@@ -311,8 +311,8 @@ const run = async (): Promise<void> => {
     assert.equal(scene.fog, surfaceFog);
     assert.equal(lastReflCamFar, 220);
     assert.equal(lastReflCamMask, cam.layers.mask & ~(1 << ASHFOX_REFL_DETAIL_LAYER));
-    assert.equal(lastRt!.width, 1024);
-    assert.equal(lastRt!.height, 576);
+    assert.equal(lastRt!.width, 512);
+    assert.equal(lastRt!.height, 288);
     assert.equal(pomDuringRender, 0, 'reflection pass must execute 0 POM steps');
     assert.equal(ASHFOX_POM_ENABLE_UNIFORM.value, 1, 'POM restored after reflection pass');
 
