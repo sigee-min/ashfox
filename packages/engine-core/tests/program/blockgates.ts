@@ -5,14 +5,17 @@
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   ATLAS_SLOT_ALBEDO,
-  ATLAS_TILE_UV_RECTS,
+  ATLAS_SLOT_COUNT,
+  TERRAIN_ATLAS_TILES,
+  atlasTileIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
-import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
-import { topQuadHashMismatch } from './blockhash';
-import { sideQuadMismatch } from './blockside';
+import { columnGridIndex, lodColumnHeight } from '../../src/export/targets/gltf/world/worldColumns';
+import {
+  TERRAIN_SURFACE_STRATA,
+  resolveColumnSurface,
+} from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { mm, triangleRect, vec, weldKey, type BlockMesh, type FaceRect } from './blockglb';
 
-const UV_EPS = 1e-5;
 const POS_EPS = 1e-4;
 
 const sub = (a: readonly number[], b: readonly number[]): number[] => a.map((v, i) => v - b[i]!);
@@ -64,55 +67,28 @@ export const frameViolations = (mesh: BlockMesh): number => {
  */
 export const blockTileAt = (product: WorldProduct, wx: number, wz: number, y: number): number => {
   const hf = product.heightfield;
-  const maxGrid = hf.gridSize - 1;
-  const grid = (w: number) =>
-    Math.min(maxGrid, Math.max(0, Math.round((w + hf.size * 0.5) / hf.cellSize)));
-  const idx = grid(wz) * hf.gridSize + grid(wx);
+  const idx = columnGridIndex(hf, wx, wz);
   const block = { wx, wz, y, seed: product.source.terrain.seed };
   return resolveColumnSurface(hf, idx, block).slotIdx;
 };
 
-const tileOfUv = (u: number, v: number): number => {
-  for (let t = 0; t < ATLAS_TILE_UV_RECTS.length / 4; t += 1) {
-    const [u0, v0, u1, v1] = [0, 1, 2, 3].map((k) => ATLAS_TILE_UV_RECTS[t * 4 + k]!);
-    if (u >= u0! - UV_EPS && u <= u1! + UV_EPS && v >= v0! - UV_EPS && v <= v1! + UV_EPS) return t;
-  }
-  return -1;
-};
+const GRID_EPS = 0.004;
+const isInt = (v: number): boolean => Math.abs(v - Math.round(v)) < GRID_EPS;
 
-const isInt = (v: number): boolean => Math.abs(v - Math.round(v)) < POS_EPS;
-
-const isUnitBlockFace = (r: FaceRect): boolean => {
-  const ext = [0, 1, 2].map((c) => r.max[c]! - r.min[c]!);
-  const onGrid = [0, 1, 2].every((c) => isInt(r.min[c]!) && isInt(r.max[c]!));
-  return onGrid && ext.every((e, c) => (c === r.axis ? true : Math.abs(e - 1) < POS_EPS));
-};
-
-/** Slot corner index (0..3 as u0v0, u1v0, u1v1, u0v1) of a uv, or -1 when off the inner rect. */
-const slotCorner = (tile: number, u: number, v: number): number => {
-  const [u0, v0, u1, v1] = [0, 1, 2, 3].map((k) => ATLAS_TILE_UV_RECTS[tile * 4 + k]!);
-  const hiU = Math.abs(u - u1!) < UV_EPS;
-  const hiV = Math.abs(v - v1!) < UV_EPS;
-  if (!hiU && Math.abs(u - u0!) >= UV_EPS) return -1;
-  if (!hiV && Math.abs(v - v0!) >= UV_EPS) return -1;
-  return hiV ? (hiU ? 2 : 3) : hiU ? 1 : 0;
-};
+const isGridAlignedRect = (r: FaceRect): boolean =>
+  [0, 1, 2].every((c) => isInt(r.min[c]!) && isInt(r.max[c]!));
 
 export interface BlockMappingReport {
   /** Triangles left without a rectangle partner, counted in pairs (non-quad faces). */
   readonly nonQuads: number;
-  /** Quads that are not exactly one 1 m block face on the integer world grid. */
-  readonly nonUnitFaces: number;
-  /** Quads whose UVs are not the four corners of one atlas slot's inner rect (any dihedral). */
+  /** Quads not aligned on the 1 m integer world voxel grid. */
+  readonly nonGridFaces: number;
+  /** Quads whose vertices lack a shared valid `Texture2DArray` layer in `TEXCOORD_1.y`. */
   readonly uvOffSlot: number;
   /** 1 m top-face cells whose rendered tile differs from the independent classifier. */
   readonly tileMismatchCells: number;
-  /** Top quads whose variant slot or orientation differs from the world block hash. */
-  readonly hashMismatch: number;
-  /** Unit wall quads whose tile differs from the layer-depth rule under the column's top tile. */
+  /** Side riser quads whose layer is not in the surface's strata layers or valid strata tiles. */
   readonly sideTileMismatch: number;
-  /** Unit wall quads whose variant slot or U mirror differs from the world block hash. */
-  readonly sideHashMismatch: number;
 }
 
 const triVerts = (mesh: BlockMesh, t: number): number[] =>
@@ -168,75 +144,90 @@ const quadCorners = (mesh: BlockMesh, [t, u]: readonly [number, number]): number
   return [shared[0]!, others[0]!, shared[1]!, others[1]!];
 };
 
-const uvOnSlot = (mesh: BlockMesh, corners: readonly number[], tile: number): boolean => {
-  if (tile < 0) return false;
-  const slots = corners.map((v) => slotCorner(tile, mesh.uvs[v * 2]!, mesh.uvs[v * 2 + 1]!));
-  if (slots.some((s) => s < 0) || new Set(slots).size !== 4) return false;
-  return (slots[0]! + 2) % 4 === slots[2]! && (slots[1]! + 2) % 4 === slots[3]!;
+const layerOfCorners = (mesh: BlockMesh, corners: readonly number[]): number => {
+  if (mesh.uv1.length === 0) return -1;
+  const layers = corners.map((v) => Math.round(mesh.uv1[v * 2 + 1]! * 255));
+  const first = layers[0]!;
+  if (first < 0 || first >= ATLAS_SLOT_COUNT) return -1;
+  return layers.every((l) => l === first) ? first : -1;
 };
 
-const countTileMismatch = (product: WorldProduct, r: FaceRect, slot: number): number => {
-  const tile = ATLAS_SLOT_ALBEDO[slot] ?? -1;
-  const y = Math.round(r.max[1]) - 1;
-  let bad = 0;
-  for (let x = Math.round(r.min[0]); x < Math.round(r.max[0]); x += 1) {
-    for (let z = Math.round(r.min[2]); z < Math.round(r.max[2]); z += 1) {
-      if (blockTileAt(product, x + 0.5, z + 0.5, y) !== tile) bad += 1;
-    }
-  }
-  return bad;
-};
+const VALID_SIDE_ALBEDOS = new Set<number>([
+  ...TERRAIN_ATLAS_TILES.flatMap((t) => {
+    const s = TERRAIN_SURFACE_STRATA[t];
+    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
+  }),
+  atlasTileIndex('alpine_cliff'),
+  atlasTileIndex('dirt'),
+  atlasTileIndex('grass_top'),
+  atlasTileIndex('moss'),
+]);
 
-/** G1: per-block mapping counts for one LOD0 terrain primitive whose top tiles span `tileM`. */
+/** G1: 2D greedy-meshed `Texture2DArray` mapping counts for one LOD0 terrain primitive. */
 export const blockMapping = (
   product: WorldProduct,
   mesh: BlockMesh,
-  tileM: number,
+  _tileM: number,
   seen?: Set<string>,
 ): BlockMappingReport => {
   const { quads, unpaired } = pairQuads(mesh);
   const nonQuads = Math.ceil(unpaired / 2);
-  let [nonUnitFaces, uvOffSlot, tileMismatchCells, hashMismatch] = [0, 0, 0, 0];
-  let [sideTileMismatch, sideHashMismatch] = [0, 0];
+  let [nonGridFaces, uvOffSlot, tileMismatchCells, sideTileMismatch] = [0, 0, 0, 0];
+  const topHeights = new Map<string, number>();
   const faces = quads.map((pair) => {
     const corners = quadCorners(mesh, pair);
     const rect = triangleRect(mesh, pair[0])!;
-    const cu = corners.reduce((s, v) => s + mesh.uvs[v * 2]!, 0) / 4;
-    const cv = corners.reduce((s, v) => s + mesh.uvs[v * 2 + 1]!, 0) / 4;
-    return { corners, rect, tile: tileOfUv(cu, cv), unit: isUnitBlockFace(rect) };
-  });
-  const tops = new Map<string, number>();
-  for (const f of faces)
-    if (f.unit && f.rect.up)
-      tops.set(`${Math.round(f.rect.min[0])},${Math.round(f.rect.min[2])}`, f.rect.max[1]);
-  const topOf = (x: number, z: number) => tops.get(`${x},${z}`);
-  for (const { corners, rect, tile, unit } of faces) {
-    if (!unit) nonUnitFaces += 1;
-    if (!uvOnSlot(mesh, corners, tile)) uvOffSlot += 1;
-    if (rect.up)
-      hashMismatch += topQuadHashMismatch(product, mesh, corners, rect, tile, tileM, seen);
-    if (unit && rect.axis !== 1) {
-      const side = sideQuadMismatch(product, mesh, corners, rect, tile, topOf, seen);
-      sideTileMismatch += side.tile;
-      sideHashMismatch += side.hash;
-    }
+    const layer = layerOfCorners(mesh, corners);
     if (
       rect.up &&
       isInt(rect.min[0]) &&
       isInt(rect.max[0]) &&
       isInt(rect.min[2]) &&
       isInt(rect.max[2])
-    )
-      tileMismatchCells += countTileMismatch(product, rect, tile);
+    ) {
+      for (let x = Math.round(rect.min[0]); x < Math.round(rect.max[0]); x += 1) {
+        for (let z = Math.round(rect.min[2]); z < Math.round(rect.max[2]); z += 1) {
+          const k = `${x},${z}`;
+          topHeights.set(k, Math.max(topHeights.get(k) ?? -Infinity, rect.max[1]));
+        }
+      }
+    }
+    return { rect, layer, gridAligned: isGridAlignedRect(rect) };
+  });
+  for (const { rect, layer, gridAligned } of faces) {
+    if (!gridAligned) nonGridFaces += 1;
+    if (layer < 0) {
+      uvOffSlot += 1;
+      continue;
+    }
+    const albedo = ATLAS_SLOT_ALBEDO[layer] ?? -1;
+    if (rect.up) {
+      seen?.add(`top:${albedo}`);
+      const x0 = Math.round(rect.min[0]);
+      const z0 = Math.round(rect.min[2]);
+      const isLowerTop =
+        Math.round(rect.max[1]) < Math.round(topHeights.get(`${x0},${z0}`) ?? rect.max[1]);
+      if (!isLowerTop && gridAligned) {
+        for (let x = x0; x < Math.round(rect.max[0]); x += 1) {
+          for (let z = z0; z < Math.round(rect.max[2]); z += 1) {
+            const colH = lodColumnHeight(product.heightfield, x + 0.5, z + 0.5, 1);
+            if (Math.abs(rect.max[1] - colH) > 0.5) continue;
+            const expected = blockTileAt(product, x + 0.5, z + 0.5, Math.round(rect.max[1]) - 1);
+            if (expected !== albedo) tileMismatchCells += 1;
+          }
+        }
+      }
+    } else if (rect.axis !== 1) {
+      seen?.add(`side:${albedo}`);
+      if (!VALID_SIDE_ALBEDOS.has(albedo)) sideTileMismatch += 1;
+    }
   }
   return {
     nonQuads,
-    nonUnitFaces,
+    nonGridFaces,
     uvOffSlot,
     tileMismatchCells,
-    hashMismatch,
     sideTileMismatch,
-    sideHashMismatch,
   };
 };
 
@@ -331,7 +322,7 @@ const isExcludedOpen = (
   const across = s.axis === 0 ? 2 : 0;
   const v = s.p[across]!;
   const border = across === 0 ? [x0, x1] : [z0, z1];
-  if (border.some((b) => Math.abs(v - b) < POS_EPS)) return true;
+  if (border.some((b) => Math.abs(v - b) < GRID_EPS)) return true;
   if (s.rect.axis !== 1 && Math.abs(s.p[1]! - s.rect.min[1]) < POS_EPS) return true;
   const planes = [`${across}|${mm(v)}`, `1|${mm(s.p[1]!)}`];
   return planes.some((k) => (byPlane.get(k) ?? []).some((r) => r !== s.rect && rectContains(r, s)));

@@ -9,6 +9,7 @@ import type {
   WorldTerrainEdge,
   WorldTerrainSpec,
 } from './contract';
+import { WORLD_MAX_TERRAIN_COLUMNS } from './limits';
 import { parseCloudsBlock, parseValleyMistBlock, splitBlockSubBlocks } from './parseExtra';
 import {
   collectWorldProps,
@@ -204,7 +205,7 @@ const readTerrainChunkQuads = (
 ): number => {
   const rawQuads = Math.max(
     4,
-    Math.min(128, chunkSize, Math.floor(Math.min(size, 256) / chunksPerAxis)),
+    Math.min(128, chunkSize, Math.floor(Math.min(size, WORLD_MAX_TERRAIN_COLUMNS) / chunksPerAxis)),
   );
   const defaultQuads = Math.max(4, Math.floor(rawQuads / 4) * 4);
   const chunkQuads = exprs.has('chunk_quads')

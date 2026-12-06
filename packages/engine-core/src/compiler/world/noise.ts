@@ -150,7 +150,7 @@ export const sampleVoxelColumnElevation = (
   const lz = Math.max(0, Math.min(n - 1, Math.floor((wz - originZ) / actualStep)));
   const colX = originX + (lx + 0.5) * actualStep;
   const colZ = originZ + (lz + 0.5) * actualStep;
-  return Math.round(sampleGridBilinear(heights, gridSize, size, colX, colZ));
+  return Math.round(sampleGridBilinear(heights, gridSize, size, colX, colZ)) || 0;
 };
 
 const sampleOverlandArc = (

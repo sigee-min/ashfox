@@ -151,7 +151,7 @@ assert.deepEqual(
 );
 
 // Rotation outputs pack as normalized SHORT VEC4: 8 bytes per key.
-const writer = new GltfBinaryWriter(false);
+const writer = new GltfBinaryWriter();
 const accessorIndex = writer.addNormalizedShortAccessor(rotation.values, 4);
 const accessor = writer.state.accessors[accessorIndex]!;
 assert.equal(accessor.componentType, 5122);

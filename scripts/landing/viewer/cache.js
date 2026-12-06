@@ -1,12 +1,20 @@
+import { LoadingManager } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { prepareAshfoxScene } from '../../../packages/render-core/src/glbPrepare.ts';
 import { registerMsftLod } from './msftLod.js';
 import { registerSharedTextures } from './sharedTextures.js';
 
+if (typeof Worker !== 'undefined') {
+  MeshoptDecoder.useWorkers(Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) >> 1)));
+}
+
 const MAX_CACHE_ENTRIES = 6;
 const bufferCache = new Map();
 const inflightFetches = new Map();
-const sharedLoader = registerSharedTextures(registerMsftLod(new GLTFLoader()));
+const sharedLoader = registerSharedTextures(
+  registerMsftLod(new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)),
+);
 
 const touchLru = (key, value) => {
   if (bufferCache.has(key)) bufferCache.delete(key);
@@ -47,10 +55,19 @@ const readWithProgress = async (response, onProgress) => {
   return merged.buffer;
 };
 
+const searchOf = (src) => {
+  const str = String(src);
+  const q = str.indexOf('?');
+  if (q < 0) return '';
+  const h = str.indexOf('#', q);
+  return str.slice(q, h >= 0 ? h : undefined);
+};
+
 const resolveResourcePath = (src) => {
   try {
     const url = new URL(src, window.location.href);
-    return url.href.slice(0, url.href.lastIndexOf('/') + 1);
+    const clean = `${url.origin}${url.pathname}`;
+    return clean.slice(0, clean.lastIndexOf('/') + 1);
   } catch {
     return '';
   }
@@ -124,7 +141,18 @@ const waitShared = (src, entry, signal) => {
 export const loadGlbFromCache = async (src, { onProgress, signal } = {}) => {
   const buffer = await fetchGlbBuffer(src, { onProgress, signal });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const gltf = await sharedLoader.parseAsync(buffer.slice(0), resolveResourcePath(src));
+  const search = searchOf(src);
+  let loader = sharedLoader;
+  if (search) {
+    const manager = new LoadingManager();
+    manager.setURLModifier((url) =>
+      /^(blob:|data:)/i.test(url) || url.includes('?') ? url : `${url}${search}`,
+    );
+    loader = registerSharedTextures(
+      registerMsftLod(new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder)),
+    );
+  }
+  const gltf = await loader.parseAsync(buffer.slice(0), resolveResourcePath(src));
   // Every viewer GLB gets the SDK's material interpretation (additive/premul, unlit).
   prepareAshfoxScene(gltf.scene);
   return gltf;

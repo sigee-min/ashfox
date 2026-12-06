@@ -5,11 +5,13 @@ import { aoQuadFlip, voxelAoLevel } from '../../../../math/voxelAo';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import {
+  columnGridIndex,
   isWetColumn,
   lodColumnCentre,
   sampleVoxelColumnWater,
   type ChunkColumnScratch,
 } from './worldColumns';
+import { sampleColumnSkyLight } from './worldSkyLight';
 
 const LUT_WIDTH = 16;
 const LUT_HEIGHT = 4;
@@ -41,22 +43,26 @@ export const buildTerrainAoLutPng = (): Uint8Array => getTerrainAoLutPng();
 /** Maps a linear AO factor in `[0, 1]` to a texel-center U coordinate in the 16px ramp LUT. */
 const aoToLutU = (ao: number): number => (0.5 + clamp01(ao) * (LUT_WIDTH - 1)) / LUT_WIDTH;
 
-/** Builds a 4-corner `TEXCOORD_1` tuple from linear AO factors `[0..1]`. */
+/** Builds a 4-corner `TEXCOORD_1` tuple (`x = AO LUT U`, `y = Texture2DArray layer / 255`). */
 export const aoQuadUv1 = (
   ao0: number,
   ao1 = ao0,
   ao2 = ao0,
   ao3 = ao0,
-): readonly [number, number, number, number, number, number, number, number] => [
-  aoToLutU(ao0),
-  0.5,
-  aoToLutU(ao1),
-  0.5,
-  aoToLutU(ao2),
-  0.5,
-  aoToLutU(ao3),
-  0.5,
-];
+  layer = 0,
+): readonly [number, number, number, number, number, number, number, number] => {
+  const layerV = clamp01(layer / 255);
+  return [
+    aoToLutU(ao0),
+    layerV,
+    aoToLutU(ao1),
+    layerV,
+    aoToLutU(ao2),
+    layerV,
+    aoToLutU(ao3),
+    layerV,
+  ];
+};
 
 interface AoColumnSample {
   readonly height: number;
@@ -134,6 +140,9 @@ interface TopCornerAoResult {
   readonly flip: boolean;
 }
 
+const cornerSkyLight = (product: WorldProduct, wx: number, wz: number, h: number): number =>
+  sampleColumnSkyLight(product, columnGridIndex(product.heightfield, wx, wz), wx, wz, h);
+
 /**
  * Computes 4-corner geometric voxel AO, gentle riverbank wet-band darkening, and AO-aware
  * diagonal flip for one LOD0 top quad (`(-x,-z), (-x,+z), (+x,+z), (+x,-z)`).
@@ -159,12 +168,17 @@ export const computeTopCornerAo = (
   const mp = readGridAoColumn(product, scratch, n, originX, originZ, stepM, lx - 1, lz + 1);
   const pp = readGridAoColumn(product, scratch, n, originX, originZ, stepM, lx + 1, lz + 1);
   const pm = readGridAoColumn(product, scratch, n, originX, originZ, stepM, lx + 1, lz - 1);
-  const ao0 = cornerTopAo(h, wetSelf, xm, zm, mm);
-  const ao1 = cornerTopAo(h, wetSelf, xm, zp, mp);
-  const ao2 = cornerTopAo(h, wetSelf, xp, zp, pp);
-  const ao3 = cornerTopAo(h, wetSelf, xp, zm, pm);
+  const x0 = originX + lx * stepM;
+  const x1 = x0 + stepM;
+  const z0 = originZ + lz * stepM;
+  const z1 = z0 + stepM;
+  // Sample sky occlusion at shared grid corners so adjacent chunks compute identical seam AO.
+  const ao0 = cornerTopAo(h, wetSelf, xm, zm, mm) * cornerSkyLight(product, x0, z0, h);
+  const ao1 = cornerTopAo(h, wetSelf, xm, zp, mp) * cornerSkyLight(product, x0, z1, h);
+  const ao2 = cornerTopAo(h, wetSelf, xp, zp, pp) * cornerSkyLight(product, x1, z1, h);
+  const ao3 = cornerTopAo(h, wetSelf, xp, zm, pm) * cornerSkyLight(product, x1, z0, h);
   return {
-    uv1: aoQuadUv1(ao0, ao1, ao2, ao3),
+    uv1: aoQuadUv1(ao0, ao1, ao2, ao3, scratch.slots[idx]!),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),
   };
 };
@@ -225,10 +239,19 @@ export const computeRiserCornerAo = (
   const aNext = sampleAt(aCoord + half);
   const bPrev = sampleAt(bCoord - half);
   const bNext = sampleAt(bCoord + half);
-  const ao0 = riserVertexAo(aPrev, aNext, cy, columnTop, isRockStrata);
-  const ao1 = riserVertexAo(bPrev, bNext, cy, columnTop, isRockStrata);
-  const ao2 = riserVertexAo(bPrev, bNext, cy1, columnTop, isRockStrata);
-  const ao3 = riserVertexAo(aPrev, aNext, cy1, columnTop, isRockStrata);
+  const wxMid = axis === 'x' ? fixed : (aCoord + bCoord) * 0.5;
+  const wzMid = axis === 'x' ? (aCoord + bCoord) * 0.5 : fixed;
+  const sky = sampleColumnSkyLight(
+    product,
+    columnGridIndex(product.heightfield, wxMid, wzMid),
+    wxMid,
+    wzMid,
+    (cy + cy1) * 0.5,
+  );
+  const ao0 = riserVertexAo(aPrev, aNext, cy, columnTop, isRockStrata) * sky;
+  const ao1 = riserVertexAo(bPrev, bNext, cy, columnTop, isRockStrata) * sky;
+  const ao2 = riserVertexAo(bPrev, bNext, cy1, columnTop, isRockStrata) * sky;
+  const ao3 = riserVertexAo(aPrev, aNext, cy1, columnTop, isRockStrata) * sky;
   return {
     uv1: aoQuadUv1(ao0, ao1, ao2, ao3),
     flip: aoQuadFlip(ao0, ao1, ao2, ao3),

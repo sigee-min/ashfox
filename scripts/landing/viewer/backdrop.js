@@ -3,6 +3,7 @@ import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAt
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
+import { isSoftwareWebGl } from '../../../packages/render-core/src/webglSoftware.ts';
 import { loadGlbFromCache } from './cache.js';
 import { configureStudioRenderer } from './ibl.js';
 
@@ -28,15 +29,16 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
   configureStudioRenderer(renderer);
-  // A backdrop under a shade gains nothing from device pixels: draw at 3/4 scale and 30fps, and
+  const software = isSoftwareWebGl(renderer);
+  // A backdrop under a shade gains nothing from device pixels: draw at 3/4 scale (0.35 on SW) and
   // refresh the shadow map about once a second instead of every frame (the sun barely moves).
-  renderer.setPixelRatio(0.75);
-  renderer.shadowMap.enabled = true;
+  renderer.setPixelRatio(software ? 0.35 : 0.75);
+  renderer.shadowMap.enabled = !software;
   renderer.shadowMap.autoUpdate = false;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   const scene = new THREE.Scene();
-  const atmo = createWorldAtmosphere(scene, renderer);
-  const post = createWorldPost(renderer, scene);
+  const atmo = createWorldAtmosphere(scene, renderer, { fastSoftware: true });
+  const post = createWorldPost(renderer, scene, { fastSoftware: true });
   const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 4000);
   const abort = new AbortController();
   let root = null;
@@ -128,9 +130,10 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   frame(0);
   host.dataset.ready = 'true';
   let pending = 0;
+  const minInterval = software ? 1.0 : 1 / 30;
   renderer.setAnimationLoop(() => {
     pending += clock.getDelta();
-    if (pending < 1 / 30) return;
+    if (pending < minInterval) return;
     const delta = Math.min(pending, 0.1);
     pending = 0;
     if (disposed || reduced.matches || !visible || document.hidden) return;

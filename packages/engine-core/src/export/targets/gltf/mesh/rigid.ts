@@ -102,11 +102,8 @@ const compileQuantizedGroups = (
   readonly bounds: PositionBounds;
 } => {
   const bounds = computePositionsBounds(groups.map((group) => group.positions));
-  const quantize = options.writer.isQuantized;
   const primitives = groups.map((group) => {
-    const positions = quantize
-      ? normalizePositionsWithBounds(group.positions, bounds)
-      : group.positions;
+    const positions = normalizePositionsWithBounds(group.positions, bounds);
     const needsTangents =
       group.material !== undefined &&
       options.normalMaterialIndices?.has(group.material) &&
@@ -162,15 +159,13 @@ const buildSkinForMesh = (
   bounds: PositionBounds,
   opts: GltfSceneCompileOptions,
 ): GltfSkin => {
-  const dequant = opts.writer.isQuantized
-    ? trsMat4([...bounds.center], [0, 0, 0, 1], [...bounds.halfExtent])
-    : undefined;
+  const dequant = trsMat4([...bounds.center], [0, 0, 0, 1], [...bounds.halfExtent]);
   const ibmFloats = new GrowableFloat32(usedJointIds.length * 16);
   const joints: number[] = [];
   for (const id of usedJointIds) {
     joints.push(nodeIdx.get(id)!);
     const inv = invertAffineMat4(worlds.get(id)!);
-    ibmFloats.pushArray(dequant ? multiplyMat4(inv, dequant) : inv);
+    ibmFloats.pushArray(multiplyMat4(inv, dequant));
   }
   const skeleton = findCommonSkeletonNode(doc, usedJointIds, nodeIdx);
   return {
@@ -279,12 +274,8 @@ export const compileMergedModelGltf = (
     meshNodes.push({
       name: `${doc.name}_static`,
       mesh: meshIdx,
-      ...(opts.writer.isQuantized
-        ? {
-            translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
-            scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
-          }
-        : {}),
+      translation: [bounds.center[0], bounds.center[1], bounds.center[2]],
+      scale: [bounds.halfExtent[0], bounds.halfExtent[1], bounds.halfExtent[2]],
     });
   }
   return { meshes, skins, meshNodes };

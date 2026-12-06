@@ -17,7 +17,7 @@ const face = {
   rotation: 0 as const,
 };
 const options = {
-  writer: new GltfBinaryWriter(false),
+  writer: new GltfBinaryWriter(),
   unitScale: 1,
   materialByTextureId: new Map([[texture.id, 0]]),
   singleSidedMaterialByTextureId: new Map([[texture.id, 0]]),

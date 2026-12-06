@@ -145,10 +145,12 @@ vec3 sample_sky_fallback(vec3 refl_dir, vec3 l_dir) {
 
 void fragment() {
 \tfloat t = water_time * max(flow_speed, 0.0);
-\tvec2 active_uv = UV;
 \tvec2 world_xz = v_world_pos.xz;
 \tvec3 surf_n = normalize(v_world_norm);
 \tfloat is_vert = 1.0 - abs(surf_n.y);
+\tfloat across = abs(surf_n.x) > abs(surf_n.z) ? v_world_pos.z : v_world_pos.x;
+\tvec2 fall_uv = vec2(across * 1.5, v_world_pos.y * 0.6 - t * 2.8);
+\tvec2 active_uv = mix(UV, fall_uv, is_vert);
 \tvec3 view_vec = CAMERA_POSITION_WORLD - v_world_pos;
 \tfloat dist = length(view_vec);
 \tvec3 view_dir = view_vec / max(dist, 0.0001);
@@ -157,7 +159,7 @@ void fragment() {
 \tfloat dist_norm_fade = 1.0 / (1.0 + pow(dist / ${f(T.toksvigDistMeters)}, 1.35));
 \tvec3 ripple_n;
 \tvec3 sparkle_ripple_n;
-\tsample_flow_normals(active_uv, world_xz, UV2, t, ripple_n, sparkle_ripple_n);
+\tsample_flow_normals(active_uv, world_xz, mix(UV2, vec2(0.0, -2.2), is_vert), t, ripple_n, sparkle_ripple_n);
 \tripple_n = normalize(mix(vec3(0.0, 1.0, 0.0), ripple_n, dist_norm_fade));
 \tsparkle_ripple_n = normalize(mix(vec3(0.0, 1.0, 0.0), sparkle_ripple_n, dist_norm_fade * dist_norm_fade));
 
@@ -165,7 +167,7 @@ void fragment() {
 \tvec3 refr_ripple_n = vec3(ripple_n.x * refr_gain, ripple_n.y, ripple_n.z * refr_gain);
 \tvec3 slope_n = normalize(vec3(refr_ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), refr_ripple_n.z + surf_n.z * 0.72));
 \tvec3 slope_sparkle_n = normalize(vec3(sparkle_ripple_n.x + surf_n.x * 0.72, max(surf_n.y, 0.25), sparkle_ripple_n.z + surf_n.z * 0.72));
-\tfloat vert_blend = clamp(is_vert * 0.85, 0.0, 1.0);
+\tfloat vert_blend = clamp(is_vert * 0.22, 0.0, 0.22);
 \tvec3 n_world = normalize(mix(slope_n, surf_n, vert_blend));
 \tvec3 n_sparkle = normalize(mix(slope_sparkle_n, surf_n, vert_blend));
 
@@ -194,7 +196,8 @@ void fragment() {
 \tfloat ray_wave = pow(max(0.0, 0.5 + 0.5 * sin(dot(world_xz, vec2(0.75, 0.55)) * 1.4 - t * 0.7 + caustic * 2.2)), 2.5);
 \tbody += vec3(0.045, 0.11, 0.105) * ray_wave * god_ray_mask * (max(god_ray_strength, 0.0) / ${f(T.defaultGodRayStrength)});
 
-\tfloat fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - max(dot(n_world, view_dir), 0.02), 5.0);
+\tfloat eff_ndotv = mix(max(dot(n_world, view_dir), 0.02), max(max(dot(n_world, view_dir), 0.02), 0.42), is_vert);
+\tfloat fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - eff_ndotv, 5.0);
 \tvec3 refl_dir = normalize(reflect(-view_dir, n_world));
 \tvec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
 \tvec3 refl_col = sky_refl_col;
@@ -250,14 +253,15 @@ void fragment() {
 \tfloat shore_lace = shore_n1 * 0.52 + shore_n2 * 0.48;
 \tfloat shore_pulse = ${f(T.shorePulseAmp)} * sin(t * 1.9 + shore_n1 * 5.0);
 \tfloat shore_edge = (1.0 - clamp(depth / ${f(T.shoreFoamMaxDepth)}, 0.0, 1.0)) * ${f(T.shoreEdgeBias)};
-\tfloat shore_foam = shore_band * smoothstep(${f(T.shoreThresholdMin)}, ${f(T.shoreThresholdMax)}, shore_lace + shore_edge + shore_pulse);
+\tfloat shore_calm_gate = (flow_spd < 0.25 && wave_height < 0.4) ? 0.0 : 1.0;
+\tfloat shore_foam = shore_calm_gate * shore_band * smoothstep(0.64, 0.90, shore_lace + shore_edge + shore_pulse);
 
-\tfloat fall_wave = smoothstep(0.35, 0.86, sin(UV.y * 14.0 - t * 5.2 + shore_n1 * 3.0) * 0.5 + 0.5);
-\tfloat fall_foam = fall_mask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fall_wave * shore_n2);
+\tfloat fall_wave = smoothstep(0.35, 0.86, sin(fall_uv.y * 8.0 + shore_n1 * 3.0) * 0.5 + 0.5);
+\tfloat fall_foam = fall_mask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fall_wave * shore_n2) * 0.45;
 \tfloat foam_scale = max(foam_strength, 0.0) / ${f(T.defaultFoamStrength)};
 \tfloat foam = clamp(max(max(shore_foam, rapids_foam), fall_foam) * foam_scale, 0.0, 1.0) * (0.25 + 0.75 * dist_norm_fade);
 \tvec3 final_col = mix(col, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
-\tfloat alpha = max(surface_alpha, foam * ${f(T.foamAlphaBoostMax)});
+\tfloat alpha = mix(max(surface_alpha, foam * ${f(T.foamAlphaBoostMax)}), clamp(0.68 + foam * 0.14, 0.68, 0.82), fall_mask);
 
 \tif (underwater_factor > 0.001) {
 \t\tfloat cos_theta_i = max(0.0, dot(-view_dir, n_world));

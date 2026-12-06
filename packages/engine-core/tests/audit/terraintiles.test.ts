@@ -13,7 +13,6 @@ import {
 import {
   TERRAIN_TILE_FAMILIES,
   TILE_NORMAL_DEPTH_M,
-  familyWindow,
   resolveTileTexel,
   tileSurfaceNormals,
   type TileSurface,
@@ -119,21 +118,12 @@ assert.ok(Math.abs(normals[1]! / normals[2]! - slope * TILE_NORMAL_DEPTH_M * n) 
 const recoloured = { ...probe, rgba: new Uint8Array(n * n * 4).fill(200) };
 assert.deepEqual(tileSurfaceNormals('probe', new Map([['probe', recoloured]])), normals);
 
-// 4. Family windows continue one field, and the mesher's window choice matches that adjacency.
+// 4. Family windows continue one field across horizontal and vertical neighbours.
 for (const members of Object.values(TERRAIN_TILE_FAMILIES)) {
   members.forEach((tile, w) => {
     assert.equal(resolveTileTexel(tile, n, 0, n)[0], members[(w + 1) % 4], `${tile} right`);
     assert.equal(resolveTileTexel(tile, 0, n, n)[0], members[(w + 2) % 4], `${tile} below`);
   });
-}
-for (const dir of [1, -1] as const) {
-  for (let col = -5; col < 5; col += 1) {
-    for (let row = -3; row < 3; row += 1) {
-      const w = familyWindow(dir, col, row);
-      assert.equal(familyWindow(dir, col + dir, row), (w + 1) % 4, 'next column continues');
-      assert.equal(familyWindow(dir, col, row - 1), (w + 2) % 4, 'row below is v - 2');
-    }
-  }
 }
 
 // 5. 128px procedural PBR relief tiles generate calibrated 4-channel albedo, ORM, normal & height.

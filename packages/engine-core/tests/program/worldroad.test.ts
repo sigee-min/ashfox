@@ -92,7 +92,7 @@ world voxel_road_probe {
       new TextDecoder().decode(chunk.glbBytes.subarray(20, 20 + dv.getUint32(12, true))),
     ) as {
       materials: { name?: string }[];
-      meshes: { name?: string; primitives: unknown[] }[];
+      meshes: { name?: string; primitives: { material?: number }[] }[];
     };
     const matNames = glbJson.materials.map((m) => m.name ?? '');
     assert.equal(
@@ -100,20 +100,21 @@ world voxel_road_probe {
       false,
       'retired world_road_pbr must be absent',
     );
-    // The macro and no-AO materials texture LOD1/LOD2 only; LOD0 draws terrain (+water+flora).
-    const lod0Mats = matNames.filter(
-      (n) => n !== 'world_voxel_terrain_macro' && n !== 'world_voxel_terrain_no_ao',
-    );
-    assert.equal(
-      chunk.meta.drawCallsLod0,
-      lod0Mats.length,
-      `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match terrain(+water) materials (${matNames})`,
-    );
     // Terrain is one primitive; water and flora (when present) are separate LOD0 meshes on child nodes.
     assert.equal(glbJson.meshes[0]!.primitives.length, 1);
     const lod0Water = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_water`);
     const lod0Flora = glbJson.meshes.filter((m) => m.name === `${glbJson.meshes[0]!.name}_flora`);
-    assert.equal(1 + lod0Water.length + lod0Flora.length, lod0Mats.length);
+    const lod0MatIndices = new Set<number>(
+      [glbJson.meshes[0]!, ...lod0Water, ...lod0Flora].flatMap((m) =>
+        m.primitives.map((p) => p.material).filter((idx): idx is number => idx !== undefined),
+      ),
+    );
+    assert.equal(
+      chunk.meta.drawCallsLod0,
+      lod0MatIndices.size,
+      `chunk (${chunk.cx},${chunk.cz}) LOD0 drawCalls must match LOD0 materials (${matNames})`,
+    );
+    assert.equal(1 + lod0Water.length + lod0Flora.length, lod0MatIndices.size);
   }
 
   const cobbleTiles = new Set<string>();
@@ -282,21 +283,28 @@ world texel_probe {
   const prod = compileTestWorld(unit);
   const mesh = buildVoxelRegionMesh(prod, -32, -32, 64, 1).terrain;
   for (let i = 0; i < mesh.indices.length; i += 3) {
-    const ia = mesh.indices[i]! * 3;
-    const ib = mesh.indices[i + 1]! * 3;
-    const ic = mesh.indices[i + 2]! * 3;
-    const spanX =
-      Math.max(mesh.positions[ia]!, mesh.positions[ib]!, mesh.positions[ic]!) -
-      Math.min(mesh.positions[ia]!, mesh.positions[ib]!, mesh.positions[ic]!);
-    const spanY =
-      Math.max(mesh.positions[ia + 1]!, mesh.positions[ib + 1]!, mesh.positions[ic + 1]!) -
-      Math.min(mesh.positions[ia + 1]!, mesh.positions[ib + 1]!, mesh.positions[ic + 1]!);
-    const spanZ =
-      Math.max(mesh.positions[ia + 2]!, mesh.positions[ib + 2]!, mesh.positions[ic + 2]!) -
-      Math.min(mesh.positions[ia + 2]!, mesh.positions[ib + 2]!, mesh.positions[ic + 2]!);
+    const [va, vb, vc] = [mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!];
+    const [ia, ib, ic] = [va * 3, vb * 3, vc * 3];
+    const [e1x, e1y, e1z] = [
+      mesh.positions[ib]! - mesh.positions[ia]!,
+      mesh.positions[ib + 1]! - mesh.positions[ia + 1]!,
+      mesh.positions[ib + 2]! - mesh.positions[ia + 2]!,
+    ];
+    const [e2x, e2y, e2z] = [
+      mesh.positions[ic]! - mesh.positions[ia]!,
+      mesh.positions[ic + 1]! - mesh.positions[ia + 1]!,
+      mesh.positions[ic + 2]! - mesh.positions[ia + 2]!,
+    ];
+    const worldArea =
+      0.5 * Math.hypot(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
+    if (worldArea <= 1e-6) continue;
+    const [ua, ub, uc] = [va * 2, vb * 2, vc * 2];
+    const [u1, v1] = [mesh.uvs[ub]! - mesh.uvs[ua]!, mesh.uvs[ub + 1]! - mesh.uvs[ua + 1]!];
+    const [u2, v2] = [mesh.uvs[uc]! - mesh.uvs[ua]!, mesh.uvs[uc + 1]! - mesh.uvs[ua + 1]!];
+    const uvArea = 0.5 * Math.abs(u1 * v2 - u2 * v1);
     assert.ok(
-      spanX <= 2.01 && spanY <= 2.01 && spanZ <= 2.01,
-      'terrain quads must not stretch > 2m',
+      Math.abs(uvArea / worldArea - 1) < 1e-3,
+      `greedy terrain quad must preserve 1m texel density (ratio=${uvArea / worldArea})`,
     );
   }
 

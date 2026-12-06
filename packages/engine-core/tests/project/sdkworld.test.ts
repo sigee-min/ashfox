@@ -177,10 +177,13 @@ const runThreeWorldRuntimeTest = async (
     mockFiles.set(`assets/skyward/${ch.heightBinPath}`, ch.heightBinBytes);
   }
 
+  const requestedUrls: string[] = [];
   const mockFetch = async (url: string): Promise<Response> => {
-    const val = mockFiles.get(url);
+    requestedUrls.push(url);
+    const clean = url.split('?')[0]!;
+    const val = mockFiles.get(clean);
     if (val === undefined) return new Response(null, { status: 404 });
-    if (url.endsWith('c_1_1.nav.bin')) {
+    if (clean.endsWith('c_1_1.nav.bin')) {
       return {
         ok: true,
         status: 200,
@@ -195,7 +198,9 @@ const runThreeWorldRuntimeTest = async (
   let disposedGeoms = 0;
   const mockLoader = {
     loadAsync: async (url: string) => {
-      assert.ok(mockFiles.has(url), `unexpected glb load: ${url}`);
+      requestedUrls.push(url);
+      const clean = url.split('?')[0]!;
+      assert.ok(mockFiles.has(clean), `unexpected glb load: ${url}`);
       const g = new THREE.Group();
       const mkMesh = (suffix: string) => {
         const geom = new THREE.BoxGeometry(1, 1, 1);
@@ -205,10 +210,10 @@ const runThreeWorldRuntimeTest = async (
           origDispose();
         };
         const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial());
-        m.name = `${path.basename(url, '.glb')}_${suffix}`;
+        m.name = `${path.basename(clean, '.glb')}_${suffix}`;
         return m;
       };
-      if (url.endsWith('world_horizon.glb')) {
+      if (clean.endsWith('world_horizon.glb')) {
         // One quad per 64 m chunk footprint of the 128 m world, as the exporter tiles it.
         const pos: number[] = [];
         const idx: number[] = [];
@@ -429,6 +434,17 @@ const runThreeWorldRuntimeTest = async (
     'disposing world must reclaim horizon and canopy templates',
   );
   assert.equal(scene.children.includes(world.root), false);
+
+  // Verify ?v=<hash> query propagates onto horizon, chunks, and .nav.bin/.height.bin sidecars.
+  const versioned = await runtime.loadWorld('assets/skyward/skyward_vale.world.json?v=ver123456');
+  await versioned.loadChunk(0, 0);
+  const loadedV = requestedUrls.filter((u) => u.includes('?v=ver123456'));
+  assert.ok(loadedV.some((u) => u.endsWith('world_horizon.glb?v=ver123456')));
+  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.glb?v=ver123456')));
+  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.height.bin?v=ver123456')));
+  assert.ok(loadedV.some((u) => u.endsWith('chunks/c_0_0.nav.bin?v=ver123456')));
+  versioned.dispose();
+
   runtime.dispose();
 };
 

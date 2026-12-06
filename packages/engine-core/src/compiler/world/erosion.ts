@@ -232,6 +232,18 @@ const HBAO_DX = new Int8Array([1, -1, 0, 0, 1, -1, 1, -1]);
 const HBAO_DZ = new Int8Array([0, 0, 1, -1, 1, 1, -1, -1]);
 const HBAO_DIAG = new Uint8Array([0, 0, 0, 0, 1, 1, 1, 1]);
 
+const HORIZON_RADII_M = [1, 2, 4, 7, 11, 16, 24, 34, 48] as const;
+
+const buildHorizonStepRadii = (cellSize: number): number[] => {
+  const inv = 1 / Math.max(1, cellSize);
+  const steps: number[] = [];
+  for (const distM of HORIZON_RADII_M) {
+    const s = Math.max(1, Math.round(distM * inv));
+    if (steps.length === 0 || s > steps[steps.length - 1]!) steps.push(s);
+  }
+  return steps;
+};
+
 const rayHorizonOcc = (
   heights: Float32Array,
   gridSize: number,
@@ -241,13 +253,14 @@ const rayHorizonOcc = (
   dx: number,
   dz: number,
   diag: number,
-  steps: number,
+  steps: readonly number[],
 ): number => {
   const h0 = heights[z * gridSize + x]!;
   const dirScale = diag ? cellSize * Math.SQRT2 : cellSize;
   const maxIdx = gridSize - 1;
   let maxTan = 0;
-  for (let s = 1; s <= steps; s += 1) {
+  for (let i = 0; i < steps.length; i += 1) {
+    const s = steps[i]!;
     let nx = x + dx * s;
     let nz = z + dz * s;
     if (nx < 0) nx = 0;
@@ -266,7 +279,7 @@ const cellHorizonSky = (
   cellSize: number,
   x: number,
   z: number,
-  steps: number,
+  steps: readonly number[],
 ): number => {
   let occSum = 0;
   for (let d = 0; d < 8; d += 1) {
@@ -282,18 +295,18 @@ const cellHorizonSky = (
       steps,
     );
   }
-  const vis = 1 - (occSum / 8) * 0.85;
-  return vis < 0.25 ? 0.25 : vis > 1 ? 1 : vis;
+  const vis = 1 - (occSum / 8) * 0.88;
+  return vis < 0.22 ? 0.22 : vis > 1 ? 1 : vis;
 };
 
-/** Computes 8-direction baked heightfield horizon sky-visibility (`[0.25..1.0]`). */
+/** Computes multi-scale 8-direction baked heightfield horizon sky-visibility (`[0.22..1.0]`). */
 export const computeHorizonSkylight = (
   heights: Float32Array,
   gridSize: number,
   cellSize: number,
 ): Float32Array => {
   const sky = new Float32Array(heights.length);
-  const steps = Math.max(4, Math.min(10, Math.round(16 / Math.max(1, cellSize))));
+  const steps = buildHorizonStepRadii(cellSize);
   for (let z = 0; z < gridSize; z += 1) {
     const rowBase = z * gridSize;
     for (let x = 0; x < gridSize; x += 1) {
@@ -309,12 +322,9 @@ const clampErosionSpikes = (heights: Float32Array, gridSize: number, cellSize: n
     const rowBase = z * gridSize;
     for (let x = 1; x < gridSize - 1; x += 1) {
       const idx = rowBase + x;
-      const avg =
-        (heights[idx - 1]! +
-          heights[idx + 1]! +
-          heights[idx - gridSize]! +
-          heights[idx + gridSize]!) *
-        0.25;
+      const s =
+        heights[idx - 1]! + heights[idx + 1]! + heights[idx - gridSize]! + heights[idx + gridSize]!;
+      const avg = s * 0.25;
       const diff = heights[idx]! - avg;
       if (Math.abs(diff) > maxStepDiff) heights[idx] = avg + Math.sign(diff) * maxStepDiff;
     }
@@ -383,15 +393,8 @@ const runHydraulicStage = (
   const rng = createRng(seed + 9001);
   const span = gridSize - 6;
   for (let i = 0; i < droplets; i += 1) {
-    stepSingleDroplet(
-      heights,
-      sedimentAcc,
-      gridSize,
-      3 + rng() * span,
-      3 + rng() * span,
-      brush,
-      profile,
-    );
+    const [sx, sz] = [3 + rng() * span, 3 + rng() * span];
+    stepSingleDroplet(heights, sedimentAcc, gridSize, sx, sz, brush, profile);
   }
 };
 
@@ -405,17 +408,19 @@ const runThermalStage = (
   highRelief: boolean,
 ): void => {
   if (thermal <= 0 || gridSize < 4) return;
-  const maxPasses = highRelief ? 22 : 18;
-  const passMult = highRelief ? 12 : 10;
-  const passes = Math.max(1, Math.min(maxPasses, Math.round(thermal * passMult)));
+  const passes = Math.max(
+    1,
+    Math.min(highRelief ? 22 : 18, Math.round(thermal * (highRelief ? 12 : 10))),
+  );
   const talus = cellSize * (highRelief ? 0.68 : 0.72);
   const rate = Math.min(1, thermal);
   const delta = new Float32Array(heights.length);
-  for (let p = 0; p < passes; p += 1)
+  for (let p = 0; p < passes; p += 1) {
     runThermalPass(heights, sedimentAcc, delta, gridSize, talus, rate, diagonal);
+  }
 };
 
-/** Runs deterministic hydraulic droplet erosion and thermal talus relaxation in place, returning net sediment delta. */
+/** Runs deterministic hydraulic droplet erosion and thermal talus relaxation in place. */
 export const applyTerrainErosion = (
   heights: Float32Array,
   gridSize: number,
@@ -428,12 +433,13 @@ export const applyTerrainErosion = (
   const highRelief = highReliefOverride ?? terrainRelief(heights) >= 88;
   const profile = buildErosionProfile(spec.hydraulic, gridSize, highRelief);
   runHydraulicStage(heights, sedimentAcc, gridSize, spec.hydraulic, seed, profile, highRelief);
+  const { thermal } = spec;
   runThermalStage(
     heights,
     sedimentAcc,
     gridSize,
     cellSize,
-    spec.thermal,
+    thermal,
     profile.diagonalThermal,
     highRelief,
   );

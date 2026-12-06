@@ -198,7 +198,7 @@ model main {
     // 4. Compiled glTF plane & cube UVs are inset strictly inward inside their chart rects.
     const projectDoc = compiledModelToProjectDocument(doc);
     const opts = {
-      writer: new GltfBinaryWriter(false),
+      writer: new GltfBinaryWriter(),
       unitScale: 1,
       materialByTextureId: new Map([[tex.id, 0]]),
       singleSidedMaterialByTextureId: new Map([[tex.id, 0]]),

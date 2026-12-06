@@ -17,6 +17,7 @@ export interface GlbPerformanceMetrics {
   readonly materialCount: number;
   readonly samplerCount: number;
   readonly estimatedVramBytes: number;
+  readonly unquantizedPrimitives: number;
   readonly extensionsUsed: readonly string[];
 }
 
@@ -30,7 +31,13 @@ interface GlbPerformanceBudget {
 }
 
 interface GlbPerformanceViolation {
-  readonly metric: 'drawCalls' | 'triangles' | 'glbBytes' | 'lod1Ratio' | 'lod2DrawCalls';
+  readonly metric:
+    | 'drawCalls'
+    | 'triangles'
+    | 'glbBytes'
+    | 'lod1Ratio'
+    | 'lod2DrawCalls'
+    | 'unquantizedPrimitives';
   readonly actual: number;
   readonly limit: number;
   readonly message: string;
@@ -71,7 +78,11 @@ interface ParsedGltf {
       readonly mode?: number;
     }[];
   }[];
-  readonly accessors?: readonly { readonly bufferView?: number; readonly count?: number }[];
+  readonly accessors?: readonly {
+    readonly bufferView?: number;
+    readonly count?: number;
+    readonly componentType?: number;
+  }[];
   readonly bufferViews?: readonly {
     readonly buffer?: number;
     readonly byteOffset?: number;
@@ -279,6 +290,24 @@ const collectLodStats = (gltf: ParsedGltf): LodCtx => {
   return ctx;
 };
 
+const QUANTIZED_STREAM_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
+
+const countUnquantizedPrimitives = (gltf: ParsedGltf): number => {
+  const accs = gltf.accessors ?? [];
+  let badPrims = 0;
+  for (const mesh of gltf.meshes ?? []) {
+    for (const prim of mesh.primitives ?? []) {
+      const attrs = prim.attributes ?? {};
+      const hasFloat = QUANTIZED_STREAM_ATTRS.some((k) => {
+        const idx = attrs[k];
+        return idx !== undefined && accs[idx]?.componentType === 5126;
+      });
+      if (hasFloat) badPrims += 1;
+    }
+  }
+  return badPrims;
+};
+
 /** Inspect a compiled GLB byte buffer and return draw calls, triangles, LODs, and VRAM. */
 export const inspectGlbPerformance = (
   bytes: Uint8Array,
@@ -300,6 +329,7 @@ export const inspectGlbPerformance = (
     materialCount: gltf.materials?.length ?? 0,
     samplerCount: gltf.samplers?.length ?? 0,
     estimatedVramBytes: computeEstimatedVramBytes(gltf, binChunk, options),
+    unquantizedPrimitives: countUnquantizedPrimitives(gltf),
     extensionsUsed: [...(gltf.extensionsUsed ?? [])],
   };
 };
@@ -375,10 +405,17 @@ const buildPerfSuggestedFix = (
       hint: `Decimate LOD1 geometry so triangle ratio drops from ${actual} to <= ${limit}.`,
     };
   }
+  if (metric === 'lod2DrawCalls') {
+    return {
+      target: `${kind}_LOD2`,
+      field: 'lod2',
+      hint: `Merge LOD2 primitives into 1 draw call (currently ${actual}, expected ${limit}).`,
+    };
+  }
   return {
-    target: `${kind}_LOD2`,
-    field: 'lod2',
-    hint: `Merge LOD2 primitives into 1 draw call (currently ${actual}, expected ${limit}).`,
+    target: kind,
+    field: 'quantization',
+    hint: `Export all vertex streams via KHR_mesh_quantization (${actual} unquantized primitive(s)).`,
   };
 };
 
@@ -430,6 +467,7 @@ export const evaluateGlbPerformance = (
     ['drawCalls', m.drawCalls, b.maxDrawCalls],
     ['triangles', m.triangles, b.maxTriangles],
     ['glbBytes', m.glbBytes, b.maxGlbBytes],
+    ['unquantizedPrimitives', m.unquantizedPrimitives, 0],
   ];
   const violations: GlbPerformanceViolation[] = checks
     .filter(([, actual, limit]) => actual > limit)

@@ -5,6 +5,7 @@ import {
   allNormalizedSigned,
   assertValidInterleavedInputs,
   computeVertexLayout,
+  fitsNormalizedUnsigned,
   hasUint32Index,
   mapNormalizedShort,
   quantizeWeightBytes,
@@ -34,31 +35,11 @@ const normalizedShort = (value: number): number =>
 const normalizedUnsignedShort = (value: number): number =>
   Math.round(Math.max(0, Math.min(1, value)) * 65535);
 
-const writePositionComponent = (
-  view: DataView,
-  offset: number,
-  value: number,
-  quantized: boolean,
-): void => {
-  if (quantized) {
-    view.setInt16(offset, normalizedShort(value), true);
-  } else {
-    view.setFloat32(offset, value, true);
-  }
-};
+const writePositionComponent = (view: DataView, offset: number, value: number, q: boolean): void =>
+  q ? view.setInt16(offset, normalizedShort(value), true) : view.setFloat32(offset, value, true);
 
-const writeNormalComponent = (
-  view: DataView,
-  offset: number,
-  value: number,
-  quantized: boolean,
-): void => {
-  if (quantized) {
-    view.setInt8(offset, normalizedByte(value));
-  } else {
-    view.setFloat32(offset, value, true);
-  }
-};
+const writeNormalComponent = (view: DataView, offset: number, value: number, q: boolean): void =>
+  q ? view.setInt8(offset, normalizedByte(value)) : view.setFloat32(offset, value, true);
 
 const writeVertexUv = (
   view: DataView,
@@ -73,7 +54,8 @@ const writeVertexUv = (
     const uv = uvs[vertex * 2 + component]!;
     const offset = base + layout.uvOffset + component * stride;
     if (layout.quantizedUv) {
-      view.setUint16(offset, normalizedUnsignedShort(uv), true);
+      const enc = layout.uvNormalized ? normalizedUnsignedShort(uv) : Math.round(uv);
+      view.setUint16(offset, enc, true);
     } else {
       view.setFloat32(offset, uv, true);
     }
@@ -174,13 +156,18 @@ const encodeInterleavedVertices = (
   return bytes;
 };
 
-const optionalComponentProps = (quantized: boolean, quantizedType: 5120 | 5123) =>
+const optionalComponentProps = (
+  quantized: boolean,
+  quantizedType: 5120 | 5123,
+  normalized = true,
+) =>
   quantized
-    ? ({ componentType: quantizedType, normalized: true } as const)
+    ? normalized
+      ? ({ componentType: quantizedType, normalized: true } as const)
+      : ({ componentType: quantizedType } as const)
     : ({ componentType: 5126 } as const);
 
 export class GltfBinaryWriter {
-  constructor(private readonly quantize = true) {}
   private readonly chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
   private totalLength = 0;
   readonly state: GltfBinaryState = {
@@ -188,10 +175,6 @@ export class GltfBinaryWriter {
     accessors: [],
     usesMeshQuantization: false,
   };
-
-  get isQuantized(): boolean {
-    return this.quantize;
-  }
 
   get byteLength(): number {
     return this.totalLength;
@@ -214,14 +197,7 @@ export class GltfBinaryWriter {
       bufferView,
       componentType: 5126,
       count,
-      type:
-        componentCount === 1
-          ? 'SCALAR'
-          : componentCount === 2
-            ? 'VEC2'
-            : componentCount === 3
-              ? 'VEC3'
-              : 'VEC4',
+      type: ({ 1: 'SCALAR', 2: 'VEC2', 3: 'VEC3', 4: 'VEC4' } as const)[componentCount],
       ...(includeBounds ? this.bounds(values, componentCount) : {}),
     };
     return this.addAccessor(accessor);
@@ -243,6 +219,61 @@ export class GltfBinaryWriter {
       normalized: true,
       count: values.length / componentCount,
       type: 'VEC4',
+    });
+  }
+
+  addNormalizedShortVec3Accessor(values: ArrayLike<number>, target: 34962 = 34962): number {
+    if (values.length % 3 !== 0 || !allNormalizedSigned(values)) {
+      throw new Error('Normalized glTF VEC3 values must be finite and in [-1, 1].');
+    }
+    const encoded = mapNormalizedShort(values, normalizedShort);
+    const count = values.length / 3;
+    // glTF 2.0 KHR_mesh_quantization requires VEC3 SHORT vertex attributes to be 4-byte aligned (stride 8).
+    const padded = new Int16Array(count * 4);
+    for (let i = 0; i < count; i += 1) {
+      padded[i * 4] = encoded[i * 3]!;
+      padded[i * 4 + 1] = encoded[i * 3 + 1]!;
+      padded[i * 4 + 2] = encoded[i * 3 + 2]!;
+    }
+    const bytes = new Uint8Array(padded.buffer, padded.byteOffset, padded.byteLength);
+    this.state.usesMeshQuantization = true;
+    const bufferView = this.append(bytes, target, 8);
+    return this.addAccessor({
+      bufferView,
+      componentType: 5122,
+      normalized: true,
+      count,
+      type: 'VEC3',
+      ...this.bounds(encoded, 3),
+    });
+  }
+
+  addNormalizedVec2Accessor(values: ArrayLike<number>, target: 34962 = 34962): number {
+    if (values.length % 2 !== 0) {
+      throw new Error('Normalized glTF VEC2 values must have even length.');
+    }
+    const unsigned = fitsNormalizedUnsigned(values);
+    const signed = !unsigned && allNormalizedSigned(values);
+    if (!unsigned && !signed) {
+      return this.addFloatAccessor(values, 2, false, target);
+    }
+    this.state.usesMeshQuantization = true;
+    const bytes = new Uint8Array(values.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let index = 0; index < values.length; index += 1) {
+      if (unsigned) {
+        view.setUint16(index * 2, normalizedUnsignedShort(values[index]!), true);
+      } else {
+        view.setInt16(index * 2, normalizedShort(values[index]!), true);
+      }
+    }
+    const bufferView = this.append(bytes, target);
+    return this.addAccessor({
+      bufferView,
+      componentType: unsigned ? 5123 : 5122,
+      normalized: true,
+      count: values.length / 2,
+      type: 'VEC2',
     });
   }
 
@@ -272,16 +303,8 @@ export class GltfBinaryWriter {
     tangents?: ArrayLike<number>,
   ): GltfVertexAccessors {
     const count = assertValidInterleavedInputs(positions, normals, uvs, joints, colors, tangents);
-    const layout = computeVertexLayout(
-      positions,
-      normals,
-      uvs,
-      joints,
-      colors,
-      this.quantize,
-      tangents,
-    );
-    const bytes = encodeInterleavedVertices(
+    const layout = computeVertexLayout(positions, normals, uvs, joints, colors, tangents);
+    const b = encodeInterleavedVertices(
       count,
       layout,
       positions,
@@ -296,25 +319,45 @@ export class GltfBinaryWriter {
       layout.quantizedNormal ||
       layout.quantizedTangent ||
       layout.quantizedUv;
-    const bufferView = this.append(bytes, 34962, layout.stride);
-    const encodedPositions = layout.quantizedPosition
+    const bufferView = this.append(b, 34962, layout.stride);
+    const encPos = layout.quantizedPosition
       ? mapNormalizedShort(positions, normalizedShort)
       : positions;
-    return this.createInterleavedAccessors(
+    const result: GltfVertexAccessors = {
+      position: this.addAccessor({
+        bufferView,
+        byteOffset: layout.positionOffset,
+        componentType: layout.quantizedPosition ? 5122 : 5126,
+        ...(layout.quantizedPosition ? { normalized: true } : {}),
+        count,
+        type: 'VEC3',
+        ...this.bounds(encPos, 3),
+      }),
+      normal: this.addAccessor({
+        bufferView,
+        byteOffset: layout.normalOffset,
+        componentType: layout.quantizedNormal ? 5120 : 5126,
+        ...(layout.quantizedNormal ? { normalized: true } : {}),
+        count,
+        type: 'VEC3',
+      }),
+    };
+    this.appendOptionalAttrs(
+      result,
       bufferView,
       count,
       layout,
-      encodedPositions,
       uvs !== undefined,
-      joints !== undefined,
       colors !== undefined,
       tangents !== undefined,
     );
+    if (joints) this.appendSkinAttrs(result, bufferView, count, layout);
+    return result;
   }
 
-  private appendOptionalVertexAccessors(
+  private appendOptionalAttrs(
     result: GltfVertexAccessors,
-    bufferView: number,
+    bv: number,
     count: number,
     layout: VertexLayout,
     hasUvs: boolean,
@@ -323,7 +366,7 @@ export class GltfBinaryWriter {
   ): void {
     if (hasTangents && layout.tangentOffset !== undefined) {
       result.tangent = this.addAccessor({
-        bufferView,
+        bufferView: bv,
         byteOffset: layout.tangentOffset,
         ...optionalComponentProps(layout.quantizedTangent, 5120),
         count,
@@ -332,16 +375,16 @@ export class GltfBinaryWriter {
     }
     if (hasUvs && layout.uvOffset !== undefined) {
       result.uv = this.addAccessor({
-        bufferView,
+        bufferView: bv,
         byteOffset: layout.uvOffset,
-        ...optionalComponentProps(layout.quantizedUv, 5123),
+        ...optionalComponentProps(layout.quantizedUv, 5123, layout.uvNormalized),
         count,
         type: 'VEC2',
       });
     }
     if (hasColors && layout.colorOffset !== undefined) {
       result.color = this.addAccessor({
-        bufferView,
+        bufferView: bv,
         byteOffset: layout.colorOffset,
         componentType: 5121,
         normalized: true,
@@ -351,63 +394,22 @@ export class GltfBinaryWriter {
     }
   }
 
-  private createInterleavedAccessors(
-    bufferView: number,
-    count: number,
-    layout: VertexLayout,
-    encodedPositions: ArrayLike<number>,
-    hasUvs: boolean,
-    hasJoints: boolean,
-    hasColors: boolean,
-    hasTangents: boolean,
-  ): GltfVertexAccessors {
-    const position = this.addAccessor({
-      bufferView,
-      byteOffset: layout.positionOffset,
-      componentType: layout.quantizedPosition ? 5122 : 5126,
-      ...(layout.quantizedPosition ? { normalized: true } : {}),
-      count,
-      type: 'VEC3',
-      ...this.bounds(encodedPositions, 3),
-    });
-    const normal = this.addAccessor({
-      bufferView,
-      byteOffset: layout.normalOffset,
-      componentType: layout.quantizedNormal ? 5120 : 5126,
-      ...(layout.quantizedNormal ? { normalized: true } : {}),
-      count,
-      type: 'VEC3',
-    });
-    const result: GltfVertexAccessors = { position, normal };
-    this.appendOptionalVertexAccessors(
-      result,
-      bufferView,
-      count,
-      layout,
-      hasUvs,
-      hasColors,
-      hasTangents,
-    );
-    if (hasJoints) this.appendSkinAccessors(result, bufferView, count, layout);
-    return result;
-  }
-
-  private appendSkinAccessors(
+  private appendSkinAttrs(
     result: GltfVertexAccessors,
-    bufferView: number,
+    bv: number,
     count: number,
     layout: VertexLayout,
   ): void {
     if (layout.jointOffset === undefined || layout.weightOffset === undefined) return;
     result.joints = this.addAccessor({
-      bufferView,
+      bufferView: bv,
       byteOffset: layout.jointOffset,
       componentType: layout.jointComponentType,
       count,
       type: 'VEC4',
     });
     result.weights = this.addAccessor({
-      bufferView,
+      bufferView: bv,
       byteOffset: layout.weightOffset,
       componentType: 5121,
       normalized: true,
@@ -420,14 +422,9 @@ export class GltfBinaryWriter {
     const useUint32 = hasUint32Index(values);
     const bytes = new Uint8Array(values.length * (useUint32 ? 4 : 2));
     const view = new DataView(bytes.buffer);
-    if (useUint32) {
-      for (let index = 0; index < values.length; index += 1) {
-        view.setUint32(index * 4, values[index]!, true);
-      }
-    } else {
-      for (let index = 0; index < values.length; index += 1) {
-        view.setUint16(index * 2, values[index]!, true);
-      }
+    for (let i = 0; i < values.length; i += 1) {
+      if (useUint32) view.setUint32(i * 4, values[i]!, true);
+      else view.setUint16(i * 2, values[i]!, true);
     }
     const bufferView = this.append(bytes, target);
     return this.addAccessor({

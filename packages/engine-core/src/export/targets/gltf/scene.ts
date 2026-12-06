@@ -197,7 +197,7 @@ export const compileGltfScene = (
   const nodeIndexById = new Map<string, number>();
   for (const node of keptNodes) {
     nodeIndexById.set(node.id, nodes.length);
-    nodes.push(createGltfNode(node, restTranslationById.get(node.id)!, options.writer.isQuantized));
+    nodes.push(createGltfNode(node, restTranslationById.get(node.id)!, options.optimized ?? true));
   }
   linkGltfHierarchy(keptNodes, nodes, nodeIndexById);
   const rootNodeIndices = document.scene.roots

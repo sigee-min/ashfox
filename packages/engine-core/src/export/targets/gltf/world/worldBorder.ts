@@ -39,7 +39,14 @@ export const borderWallBottom = (
 ): number => {
   const half = hf.size * 0.5;
   const eps = 1e-6;
-  if (sign > 0 ? fixed >= half - eps : fixed <= -half + eps) return columnTop - WORLD_RIM_DEPTH;
+  if (sign > 0 ? fixed >= half - eps : fixed <= -half + eps) {
+    return Math.min(
+      columnTop - WORLD_RIM_DEPTH,
+      hf.heightMin - 4,
+      hf.seaLevel - 24,
+      hf.oceanFloor - 4,
+    );
+  }
   const across = fixed + sign * lod0Step * 0.5;
   const first = lodColumnCentre(hf, alongLo + eps, lod0Step);
   const last = lodColumnCentre(hf, alongHi - eps, lod0Step);

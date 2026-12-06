@@ -1,5 +1,5 @@
 import { resolvePackedAtlasFilter } from '@ashfox/engine-core';
-import { clamp01 } from '@ashfox/internal-contracts';
+import { align4, clamp01 } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { stable } from '../../shared/digest';
 import {
@@ -90,7 +90,7 @@ const appendStandaloneUvAccessor = (prop: PropRewriteTarget, uvs: Float32Array):
     view.setFloat32(i * 4, u, true);
     view.setFloat32(i * 4 + 4, v, true);
   }
-  const offset = prop.binChunk.byteLength;
+  const offset = align4(prop.binChunk.byteLength);
   const bv: GlbBufferView = {
     buffer: 0,
     byteOffset: offset,
@@ -169,7 +169,7 @@ const remapPrimUv = (
     const key = `${accIdx}:${plan.atlas.basePath}:${plan.slotKey}:${JSON.stringify(plan.transform ?? null)}`;
     prim.attributes.TEXCOORD_0 = resolveStandaloneUvAccessor(prop, clonedByKey, key, remapped);
   } else if (!updatedInPlace.has(accIdx)) {
-    writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
+    prop.binChunk = writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
     updatedInPlace.add(accIdx);
   }
 };

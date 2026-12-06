@@ -297,12 +297,7 @@ const verifyBatAccuracy = (
         adaptProjectForExport(doc1, { target: 'glb', modelPath: 'zombie_walker' }),
         { profileId: 'gltf.2', errorMessage: 'gltf validation failed' },
       ).document;
-      const portableGltf = buildGltf(sealed, { quantize: false });
-      const batPortable = bakeModelCrowdBat(doc1, portableGltf);
-      assert.ok(batPortable);
-      assert.equal(sha256ByteDigest(batPortable.binary), sha256ByteDigest(bat1.binary));
-
-      const quantizedGltf = buildGltf(sealed, { quantize: true });
+      const quantizedGltf = buildGltf(sealed);
       const batQuantized = bakeModelCrowdBat(doc1, quantizedGltf);
       assert.ok(batQuantized);
       assert.equal(batQuantized.metadata.normalScale?.length, 3);

@@ -87,7 +87,7 @@ world thornhold_basin {
     at = (0, -28);
     radius = 48;
     safe_zone = 52;
-    flatten { blend = 16; elevation = 30; }
+    flatten { blend = 16; elevation = 40; }
     tier = village;
     palette = timber_stone;
     plan = main_street;
@@ -100,10 +100,10 @@ world thornhold_basin {
       blacksmith as hold_forge { offset = (16, 0, 2); facing = 270deg; }
       timber_house as lane_house_west { offset = (-12, 0, 18); facing = 70deg; }
       timber_house as lane_house_east { offset = (15, 0, 20); facing = 290deg; }
-      timber_house as chapel_house { offset = (-18, 0, -26); facing = 160deg; }
-      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 95deg; }
-      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 235deg; }
-      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 200deg; }
+      timber_house as chapel_house { offset = (-18, 0, -26); facing = 180deg; }
+      thatch_cottage as meadow_cottage { offset = (-33, 0, 12); facing = 180deg; }
+      thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 200deg; }
+      thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 20deg; }
       hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
       storybook_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
       watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
@@ -126,7 +126,7 @@ world thornhold_basin {
     at = (-60, -30);
     radius = 18;
     safe_zone = 20;
-    flatten { blend = 10; }
+    flatten { blend = 10; elevation = 40; }
     place mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
   }
 

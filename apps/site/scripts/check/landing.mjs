@@ -202,6 +202,16 @@ export const checkLandingCopyAndHeaders = async ({
   }
   const headersContent = await readFile(path.join(outputRoot, '_headers'), 'utf8');
   if (
+    !/\/media\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(
+      headersContent,
+    ) ||
+    /\/media\/\*[\s\S]*?max-age=604800/u.test(headersContent.split('/media/catalog/*')[0] ?? '')
+  ) {
+    failures.push(
+      '_headers must configure Cache-Control: public, max-age=0, must-revalidate for /media/*',
+    );
+  }
+  if (
     !/\/media\/catalog\/\*\r?\n\s+Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate/u.test(
       headersContent,
     )

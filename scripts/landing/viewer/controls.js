@@ -96,7 +96,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
       transition = null;
       controls.target.copy(target);
       camera.position.copy(pos);
-      controls.update();
+      controls.update(0);
       return;
     }
     transition = { pos: pos.clone(), target: target.clone() };
@@ -109,7 +109,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
       const orbitDist = Math.min(Math.max(2, radius * 0.45), 64);
       controls.target.copy(camera.position).addScaledVector(dirScratch, orbitDist);
       controls.enabled = true;
-      controls.update();
+      controls.update(0);
       syncAutoRotate();
     },
     detach: () => {
@@ -131,7 +131,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
           transition = null;
         }
       }
-      controls.update();
+      controls.update(delta);
     },
     reset: () => {
       const dist = fitDistance();
@@ -149,7 +149,7 @@ export const createStudioControls = (renderer, host, reducedMotionQuery, onState
           .add(controls.target);
       }
       framingDistance = nextDistance;
-      controls.update();
+      controls.update(0);
     },
   };
 

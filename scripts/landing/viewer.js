@@ -259,7 +259,7 @@ const createStudioController = (host, initialOptions = {}) => {
     const delta = Math.min(frameDelta, 0.05);
     motion.update(delta);
     section.update(delta);
-    studioControls.update(delta);
+    studioControls.update(frameDelta);
     const cam = studioControls.camera;
     if (worldWater) worldWater.update(delta, stage.getWaterEnv?.());
     currentModel?.userData?.updateFlora?.(delta);

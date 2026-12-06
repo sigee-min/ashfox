@@ -5,12 +5,14 @@ import {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
-import type { GltfMesh, GltfNode } from '../contract';
+import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
-import { compileGltfPrimitive } from '../mesh/primitive';
-import { computeOrthogonalTangents } from '../mesh/tangent';
+import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
+import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { applyUvTransformMaterial, quantizeGltfDocument } from '../mesh/quantize';
+import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import {
@@ -23,7 +25,6 @@ import {
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { buildFloraMaterial, compileFloraPrimitive } from './worldFlora';
 import { worldLodDistances, worldLodScreenCoverage } from './worldLodRing';
-import { bakeChunkMacroTexture } from './worldMacro';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import {
   appendChunkScatterNodes,
@@ -37,102 +38,38 @@ import { compileWaterPrimitive } from './worldWaterLook';
 const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
   Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
 
-const MAX_PRIM_VERTICES = 65532;
-
-const emptyTerrainBuf = (hasUv1: boolean): TerrainMeshBuffers => ({
-  positions: [],
-  normals: [],
-  uvs: [],
-  ...(hasUv1 ? { uv1: [] } : {}),
-  indices: [],
-});
-
-const copySplitVertex = (
-  src: TerrainMeshBuffers,
-  dstBuf: TerrainMeshBuffers,
-  remap: Int32Array,
-  used: number[],
-  v: number,
-): number => {
-  const existing = remap[v]!;
-  if (existing >= 0) return existing;
-  const dst = used.length;
-  remap[v] = dst;
-  used.push(v);
-  dstBuf.positions.push(
-    src.positions[v * 3]!,
-    src.positions[v * 3 + 1]!,
-    src.positions[v * 3 + 2]!,
-  );
-  dstBuf.normals.push(src.normals[v * 3]!, src.normals[v * 3 + 1]!, src.normals[v * 3 + 2]!);
-  dstBuf.uvs.push(src.uvs[v * 2]!, src.uvs[v * 2 + 1]!);
-  if (dstBuf.uv1 && src.uv1) dstBuf.uv1.push(src.uv1[v * 2]!, src.uv1[v * 2 + 1]!);
-  return dst;
-};
-
-const flushSplitBatch = (
-  out: TerrainMeshBuffers[],
-  cur: TerrainMeshBuffers,
-  remap: Int32Array,
-  used: number[],
-  hasUv1: boolean,
-): TerrainMeshBuffers => {
-  if (cur.indices.length > 0) out.push(cur);
-  for (const v of used) remap[v] = -1;
-  used.length = 0;
-  return emptyTerrainBuf(hasUv1);
-};
-
-const splitTerrainBuffers = (buf: TerrainMeshBuffers): readonly TerrainMeshBuffers[] => {
-  const vCount = buf.positions.length / 3;
-  if (vCount <= MAX_PRIM_VERTICES) return [buf];
-  const hasUv1 = hasValidUv1(buf);
-  const remap = new Int32Array(vCount).fill(-1);
-  const used: number[] = [];
-  const out: TerrainMeshBuffers[] = [];
-  let cur = emptyTerrainBuf(hasUv1);
-  for (let i = 0; i < buf.indices.length; i += 3) {
-    const [a, b, c] = [buf.indices[i]!, buf.indices[i + 1]!, buf.indices[i + 2]!];
-    const need = (remap[a]! < 0 ? 1 : 0) + (remap[b]! < 0 ? 1 : 0) + (remap[c]! < 0 ? 1 : 0);
-    if (used.length + need > MAX_PRIM_VERTICES)
-      cur = flushSplitBatch(out, cur, remap, used, hasUv1);
-    cur.indices.push(
-      copySplitVertex(buf, cur, remap, used, a),
-      copySplitVertex(buf, cur, remap, used, b),
-      copySplitVertex(buf, cur, remap, used, c),
-    );
-  }
-  flushSplitBatch(out, cur, remap, used, hasUv1);
-  return out;
-};
-
-// Terrain albedo is the atlas slot alone: no COLOR_0, so no light can be baked per vertex.
-const compileTexturedPrim = (
+const buildChunkTerrainPrims = (
   writer: GltfBinaryWriter,
-  buf: TerrainMeshBuffers,
-  matIdx: number,
+  reg: VoxelRegionMesh,
+  terrainMatIdx: number,
   includeUv1: boolean,
-) =>
-  compileGltfPrimitive(
+  bounds: ReturnType<typeof computePositionsBounds>,
+  materials: GltfMaterial[],
+  matCache: Map<string, number>,
+  onUvTransform: () => void,
+) => [
+  compileQuantizedGltfPrimitive(
     writer,
-    buf.positions,
-    buf.normals,
-    buf.uvs,
+    reg.terrain.positions,
+    reg.terrain.normals,
+    reg.terrain.uvs,
+    reg.terrain.indices,
+    bounds,
+    (uvTx) => {
+      if (uvTx) onUvTransform();
+      return applyUvTransformMaterial(materials, terrainMatIdx, uvTx, matCache) ?? terrainMatIdx;
+    },
     undefined,
-    matIdx,
-    buf.indices,
-    undefined,
-    computeOrthogonalTangents(buf.positions, buf.normals, buf.uvs, buf.indices),
-    includeUv1 ? buf.uv1 : undefined,
-  );
-
-const compileMacroPrim = (writer: GltfBinaryWriter, buf: TerrainMeshBuffers, matIdx: number) =>
-  compileGltfPrimitive(writer, buf.positions, buf.normals, buf.uvs, undefined, matIdx, buf.indices);
+    () => true,
+    includeUv1 ? reg.terrain.uv1 : undefined,
+  ),
+];
 
 interface ChunkLodMeshes {
   readonly terrain: number;
   readonly water: number;
   readonly flora: number;
+  readonly bounds: ReturnType<typeof computePositionsBounds>;
 }
 
 const pushChunkLodMesh = (
@@ -143,13 +80,26 @@ const pushChunkLodMesh = (
   terrainMatIdx: number,
   includeUv1: boolean,
   waterMatIdx: number,
-  macroMatIdx: number,
   floraMatIdx: number,
+  materials: GltfMaterial[],
+  matCache: Map<string, number>,
+  onUvTransform: () => void,
 ): ChunkLodMeshes => {
-  const prims = splitTerrainBuffers(reg.terrain).map((sub) =>
-    compileTexturedPrim(writer, sub, terrainMatIdx, includeUv1),
+  const bounds = computePositionsBounds([
+    reg.terrain.positions,
+    ...(reg.water ? [reg.water.positions] : []),
+    ...(reg.flora ? [reg.flora.positions] : []),
+  ]);
+  const prims = buildChunkTerrainPrims(
+    writer,
+    reg,
+    terrainMatIdx,
+    includeUv1,
+    bounds,
+    materials,
+    matCache,
+    onUvTransform,
   );
-  if (reg.tops) prims.push(compileMacroPrim(writer, reg.tops, macroMatIdx));
   const terrain = meshes.push({ name, primitives: prims }) - 1;
   const water =
     reg.water && waterMatIdx >= 0
@@ -162,15 +112,29 @@ const pushChunkLodMesh = (
     reg.flora && floraMatIdx >= 0
       ? meshes.push({
           name: `${name}_flora`,
-          primitives: [compileFloraPrimitive(writer, reg.flora, floraMatIdx)],
+          primitives: [
+            compileFloraPrimitive(
+              writer,
+              {
+                ...reg.flora,
+                positions: normalizePositionsWithBounds(reg.flora.positions, bounds),
+              },
+              floraMatIdx,
+            ),
+          ],
         }) - 1
       : -1;
-  return { terrain, water, flora };
+  return { terrain, water, flora, bounds };
 };
 
-/** One LOD level: terrain node with optional water/flora child nodes, swapped as one unit by MSFT_lod. */
+/** One LOD level: quantized terrain node with optional water/flora child nodes, swapped by MSFT_lod. */
 const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): GltfNode => {
-  const node: GltfNode = { name, mesh: lod.terrain };
+  const node: GltfNode = {
+    name,
+    mesh: lod.terrain,
+    translation: [...lod.bounds.center],
+    scale: [...lod.bounds.halfExtent],
+  };
   const children: number[] = [];
   if (lod.water >= 0) children.push(nodes.push({ name: `${name}_water`, mesh: lod.water }) - 1);
   if (lod.flora >= 0) children.push(nodes.push({ name: `${name}_flora`, mesh: lod.flora }) - 1);
@@ -222,7 +186,6 @@ const measureChunkGeometryBounds = (
   const max: [number, number, number] = [fallbackMax[0], fallbackMax[1], fallbackMax[2]];
   for (const reg of lods) {
     expandPositionsBounds(reg.terrain.positions, min, max);
-    expandPositionsBounds(reg.tops?.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
     expandPositionsBounds(reg.flora?.positions, min, max);
   }
@@ -264,7 +227,6 @@ const buildChunkLods = (
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
   const baseN = Math.max(1, Math.round(hf.chunkSize / steps[0]!));
   const colScratch = ensureChunkColumnScratch(scratch ?? null, baseN * baseN);
-  const macro = bakeChunkMacroTexture(product, originX, originZ, colScratch);
   const lods = steps.map((step, k) =>
     buildVoxelRegionMesh(
       product,
@@ -273,16 +235,15 @@ const buildChunkLods = (
       hf.chunkSize,
       step,
       k === 0
-        ? { scratch: colScratch, reuseScratch: true, settings }
+        ? { scratch: colScratch, settings }
         : {
             downsample: { mode: 'ceilMax', layerM: blocks[k]!, baseStepM: blocks[0]! },
-            macroTops: macro.frame,
             scratch: colScratch,
             settings,
           },
     ),
   ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
-  return { lod0: lods[0], lod1: lods[1], lod2: lods[2], macro, distances: worldLodDistances(hf) };
+  return { lod0: lods[0], lod1: lods[1], lod2: lods[2], distances: worldLodDistances(hf) };
 };
 
 const buildLodMeshes = (
@@ -293,7 +254,7 @@ const buildLodMeshes = (
   hasFlora: boolean,
   hasProps: boolean,
 ) => {
-  const { materials, waterMatIdx, macroMatIdx } = slots;
+  const { materials, waterMatIdx } = slots;
   const noAoMatIdx = lods.some((r) => !hasValidUv1(r.terrain))
     ? materials.push(buildTerrainPbrMaterial(0, false, 'world_voxel_terrain_no_ao')) - 1
     : -1;
@@ -304,6 +265,11 @@ const buildLodMeshes = (
     ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
     : -1;
   const meshes: GltfMesh[] = [];
+  const matCache = new Map<string, number>();
+  let usesTextureTransform = false;
+  const markUvTx = () => {
+    usesTextureTransform = true;
+  };
   const push = (lod: number, reg: VoxelRegionMesh): ChunkLodMeshes => {
     const useUv1 = hasValidUv1(reg.terrain);
     return pushChunkLodMesh(
@@ -314,14 +280,17 @@ const buildLodMeshes = (
       useUv1 ? 0 : noAoMatIdx,
       useUv1,
       waterMatIdx,
-      macroMatIdx,
       floraMatIdx,
+      materials,
+      matCache,
+      markUvTx,
     );
   };
   return {
     meshes,
     lodMeshes: [push(0, lods[0]), push(1, lods[1]), push(2, lods[2])] as const,
     scatterMatIdx,
+    usesTextureTransform,
   };
 };
 
@@ -360,16 +329,17 @@ const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodM
   (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
   (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0);
 
-const lodPrimVertices = (
+const encodeAndCompressGlb = (
+  doc: ReturnType<typeof buildChunkGltfDoc>,
   writer: GltfBinaryWriter,
-  meshes: readonly GltfMesh[],
-  m: ChunkLodMeshes,
-): number => {
-  const counts = meshes[m.terrain]!.primitives.map(
-    (p) => writer.state.accessors[p.attributes.POSITION!]!.count,
-  );
-  const sum = counts.reduce((a, b) => a + b, 0);
-  return sum <= MAX_PRIM_VERTICES ? sum : counts.reduce((a, b) => Math.max(a, b), 0);
+): Uint8Array => {
+  const quantized = quantizeGltfDocument({
+    document: doc,
+    binary: writer.toUint8Array(),
+    textureFiles: [],
+  });
+  const compressed = compressGltfWithMeshoptSync(quantized);
+  return buildGlb(compressed.document, compressed.binary);
 };
 
 const encodeChunkGlbBytes = (
@@ -382,12 +352,12 @@ const encodeChunkGlbBytes = (
   waterSettings?: AshfoxWaterSettings,
   aoStrength?: number,
 ) => {
-  const { lod0, lod1, lod2, macro } = lods;
-  const writer = new GltfBinaryWriter(false);
+  const { lod0, lod1, lod2 } = lods;
+  const writer = new GltfBinaryWriter();
   const hasWater = Boolean(lod0.water || lod1.water || lod2.water);
-  const slots = buildChunkMaterials(writer, hasWater, macro.roughness, waterSettings, aoStrength);
+  const slots = buildChunkMaterials(writer, hasWater, waterSettings, aoStrength);
   const name = `c_${cx}_${cz}`;
-  const { meshes, lodMeshes, scatterMatIdx } = buildLodMeshes(
+  const { meshes, lodMeshes, scatterMatIdx, usesTextureTransform } = buildLodMeshes(
     writer,
     name,
     [lod0, lod1, lod2],
@@ -395,7 +365,6 @@ const encodeChunkGlbBytes = (
     Boolean(lod0.flora),
     props.length > 0,
   );
-  const macroImageView = writer.addBufferView(macro.png);
   const nodes: GltfNode[] = [{ name }];
   const children = attachChunkLodHierarchy(
     nodes,
@@ -418,20 +387,18 @@ const encodeChunkGlbBytes = (
   nodes[0]!.children = children;
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, meshes, slots, slots.materials, {
     usesInstancing: scatterRes.usesInstancing,
-    macroImageView,
+    usesTextureTransform,
   });
+  const verts = (m: ChunkLodMeshes) =>
+    writer.state.accessors[meshes[m.terrain]!.primitives[0]!.attributes.POSITION!]!.count;
   return {
-    glbBytes: buildGlb(doc, writer.toUint8Array()),
-    lodVertices: [
-      lodPrimVertices(writer, meshes, lodMeshes[0]),
-      lodPrimVertices(writer, meshes, lodMeshes[1]),
-      lodPrimVertices(writer, meshes, lodMeshes[2]),
-    ] as const,
+    glbBytes: encodeAndCompressGlb(doc, writer),
+    lodVertices: [verts(lodMeshes[0]), verts(lodMeshes[1]), verts(lodMeshes[2])] as const,
     drawCallsLod0: baseDraws + scatterRes.lod0Draws,
   };
 };
 
-/** Builds and encodes one terrain chunk GLB with LOD0/LOD1/LOD2, macro tops, water, flora, and scatter. */
+/** Builds and encodes one terrain chunk GLB with 2D greedy LOD0/1/2, water, flora, and scatter. */
 export const buildSingleChunkGlb = (
   product: WorldProduct,
   cx: number,
@@ -463,5 +430,12 @@ export const buildSingleChunkGlb = (
     resolved.water,
     resolved.world.aoStrength,
   );
-  return { glbBytes, lodVertices, drawCallsLod0, boundsMin, boundsMax };
+  return {
+    glbBytes,
+    lodVertices,
+    drawCallsLod0,
+    boundsMin,
+    boundsMax,
+    overhangColliders: lods.lod0.overhangColliders,
+  };
 };

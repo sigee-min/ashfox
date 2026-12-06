@@ -19,12 +19,21 @@ const waitForPixelChange = async (w, d, canvas, before, frames = 90) => {
   return false;
 };
 
-const revealScene = async ({ w, q, until, check }, domain) => {
+const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
   const scene = q(`[data-scene="${domain}"]`);
   check(scene, `Scene ${domain} missing`);
   scene.scrollIntoView({ behavior: 'instant', block: 'center' });
   if (!w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    await until(() => scene.classList.contains('is-built'), `Scene ${domain} did not reveal`, 400);
+    try {
+      await until(
+        () => scene.classList.contains('is-built'),
+        `Scene ${domain} did not reveal`,
+        1200,
+      );
+    } catch {
+      const diag = `isIn=${scene.classList.contains('is-in')},isTyped=${scene.classList.contains('is-typed')},scrollY=${Math.round(w.scrollY)},errs=${pageErrors?.length ?? 0}`;
+      throw Error(`Scene ${domain} did not reveal (${diag})`);
+    }
   }
   const request = scene.querySelector('.scene-request');
   const label = request.querySelector('.scene-sr')?.textContent || request.textContent;
@@ -150,6 +159,7 @@ const checkSectionsAndReveal = async ({ w, d, q, until, check }) => {
 const runLandingChecks = async (ctx) => {
   const { w, d, check } = ctx;
   const pageErrors = [];
+  ctx.pageErrors = pageErrors;
   w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
   w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   checkSetupLayout(ctx);

@@ -73,8 +73,8 @@ const makeIdx = (tris: number): Uint8Array => {
 };
 
 const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
-  const pos = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]);
-  const uv = new Float32Array([0, 0, 1, 0, 0, 1]);
+  const pos = new Int16Array([0, 0, 0, 0, 32767, 0, 0, 0, 0, 32767, 0, 0]);
+  const uv = new Uint16Array([0, 0, 65535, 0, 0, 65535]);
   const chunks: Uint8Array[] = [];
   const bvs: Record<string, unknown>[] = [];
   let cur = 0;
@@ -88,7 +88,9 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
     return bvs.push(bv) - 1;
   };
   const posBv = push(new Uint8Array(pos.buffer), 34962);
+  bvs[posBv]!.byteStride = 8;
   const uvBv = push(new Uint8Array(uv.buffer), 34962);
+  bvs[uvBv]!.byteStride = 4;
   const idx0Bv = push(makeIdx(opts.lod0Tris), 34963);
   const idx1Bv = opts.lod1Tris ? push(makeIdx(opts.lod1Tris), 34963) : undefined;
   const idx2Bv = opts.lod2Prims ? push(makeIdx(opts.lod2Prims * 2), 34963) : undefined;
@@ -98,13 +100,14 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
   const accs: Record<string, unknown>[] = [
     {
       bufferView: posBv,
-      componentType: 5126,
+      componentType: 5122,
+      normalized: true,
       count: 3,
       type: 'VEC3',
       min: [0, 0, 0],
-      max: [1, 1, 0],
+      max: [32767, 32767, 0],
     },
-    { bufferView: uvBv, componentType: 5126, count: 3, type: 'VEC2' },
+    { bufferView: uvBv, componentType: 5123, normalized: true, count: 3, type: 'VEC2' },
     { bufferView: idx0Bv, componentType: 5123, count: opts.lod0Tris * 3, type: 'SCALAR' },
   ];
   const addAcc = (bv: number, count: number, type = 'SCALAR', componentType = 5123) =>
@@ -175,7 +178,11 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
       bufferViews: bvs,
       buffers: [{ byteLength: bin.byteLength }],
       ...(opts.skinned ? { skins: [{ joints: [0] }] } : {}),
-      ...(opts.instancedCount ? { extensionsUsed: ['EXT_mesh_gpu_instancing'] } : {}),
+      extensionsUsed: [
+        'KHR_mesh_quantization',
+        ...(opts.instancedCount ? ['EXT_mesh_gpu_instancing'] : []),
+      ],
+      extensionsRequired: ['KHR_mesh_quantization'],
       ...texProps,
     },
     bin,

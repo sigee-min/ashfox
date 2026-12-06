@@ -53,7 +53,16 @@ interface GlbAccessor {
   readonly count: number;
   readonly type: string;
 }
+interface GlbNode {
+  readonly mesh?: number;
+  readonly children?: readonly number[];
+  readonly translation?: readonly number[];
+  readonly scale?: readonly number[];
+  readonly rotation?: readonly number[];
+  readonly matrix?: readonly number[];
+}
 interface GlbJson {
+  readonly nodes?: readonly GlbNode[];
   readonly accessors?: readonly GlbAccessor[];
   readonly bufferViews?: readonly {
     readonly byteOffset?: number;
@@ -147,17 +156,116 @@ const parseGlb = (glb: Uint8Array): { json: GlbJson; bin: DataView } => {
   return { json, bin: new DataView(glb.buffer, glb.byteOffset + binStart + 8, binLen) };
 };
 
+const collectMeshWorldScales = (
+  nodes: readonly GlbNode[] = [],
+): Map<number, [number, number, number]> => {
+  const parents = new Map<number, number>();
+  nodes.forEach((n, i) => {
+    for (const c of n.children ?? []) parents.set(c, i);
+  });
+  const scales = new Map<number, [number, number, number]>();
+  nodes.forEach((n, i) => {
+    if (n.mesh === undefined || scales.has(n.mesh)) return;
+    const chain: number[] = [];
+    for (let cur: number | undefined = i; cur !== undefined; cur = parents.get(cur))
+      chain.push(cur);
+    let sx = 1;
+    let sy = 1;
+    let sz = 1;
+    for (let k = chain.length - 1; k >= 0; k -= 1) {
+      const node = nodes[chain[k]!]!;
+      if (node.rotation || node.matrix) return;
+      if (node.scale) {
+        sx *= node.scale[0]!;
+        sy *= node.scale[1]!;
+        sz *= node.scale[2]!;
+      }
+    }
+    scales.set(n.mesh, [sx, sy, sz]);
+  });
+  return scales;
+};
+
+const rotateByQuat = (
+  x: number,
+  y: number,
+  z: number,
+  q: readonly number[],
+): readonly [number, number, number] => {
+  const [qx, qy, qz, qw] = [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0, q[3] ?? 1];
+  const tx = qy * z - qz * y + qw * x;
+  const ty = qz * x - qx * z + qw * y;
+  const tz = qx * y - qy * x + qw * z;
+  return [x + 2 * (qy * tz - qz * ty), y + 2 * (qz * tx - qx * tz), z + 2 * (qx * ty - qy * tx)];
+};
+
+const applyNodeChainToPositions = (
+  nodes: readonly GlbNode[],
+  meshIdx: number,
+  pos: number[],
+): void => {
+  const parents = new Map<number, number>();
+  nodes.forEach((n, i) => {
+    for (const c of n.children ?? []) parents.set(c, i);
+  });
+  const start = nodes.findIndex((n) => n.mesh === meshIdx);
+  if (start < 0) return;
+  const chain: number[] = [];
+  for (let cur: number | undefined = start; cur !== undefined; cur = parents.get(cur))
+    chain.push(cur);
+  for (let i = 0; i < pos.length; i += 3) {
+    let [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
+    for (const ni of chain) {
+      const n = nodes[ni]!;
+      if (n.scale) {
+        x *= n.scale[0] ?? 1;
+        y *= n.scale[1] ?? 1;
+        z *= n.scale[2] ?? 1;
+      }
+      if (n.rotation) [x, y, z] = rotateByQuat(x, y, z, n.rotation);
+      if (n.translation) {
+        x += n.translation[0] ?? 0;
+        y += n.translation[1] ?? 0;
+        z += n.translation[2] ?? 0;
+      }
+    }
+    [pos[i], pos[i + 1], pos[i + 2]] = [x, y, z];
+  }
+};
+
+/** Decodes a mesh primitive's POSITION attribute in world coordinates (supports quantization + meshopt). */
+export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number[] => {
+  const { json, bin } = parseGlb(glb);
+  const meshIdx = (json.meshes ?? []).findIndex((m) =>
+    nameSuffix === '' ? true : Boolean(m.name?.endsWith(nameSuffix)),
+  );
+  if (meshIdx < 0) return [];
+  const prim = json.meshes![meshIdx]!.primitives[0]!;
+  const positions = readAccessor(json, bin, prim.attributes.POSITION!);
+  applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
+  return positions;
+};
+
 /**
  * Asserts every indexed triangle-list primitive with NORMAL in a GLB winds with its normals.
  * Returns the number of primitives checked so callers can prove the check saw geometry.
  */
 export const assertGlbWindingMatchesNormals = (glb: Uint8Array, label: string): number => {
   const { json, bin } = parseGlb(glb);
+  const meshScales = collectMeshWorldScales(json.nodes);
   let checked = 0;
   (json.meshes ?? []).forEach((mesh, m) => {
+    const scale = meshScales.get(m);
     mesh.primitives.forEach((prim, p) => {
       if ((prim.mode ?? 4) !== 4 || prim.attributes.NORMAL === undefined) return;
       const positions = readAccessor(json, bin, prim.attributes.POSITION!);
+      if (scale) {
+        for (let i = 0; i < positions.length; i += 3) {
+          positions[i] = positions[i]! * scale[0];
+          positions[i + 1] = positions[i + 1]! * scale[1];
+          positions[i + 2] = positions[i + 2]! * scale[2];
+        }
+      }
       const normals = readAccessor(json, bin, prim.attributes.NORMAL);
       const indices =
         prim.indices === undefined

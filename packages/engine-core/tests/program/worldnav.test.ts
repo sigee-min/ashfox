@@ -38,7 +38,7 @@ world strait_nav {
 
 const UNBRIDGED = strait('');
 const BRIDGED = strait(
-  'bridge strait_span { on = strait_road; at = (-5, 6.4); span = 30; width = 4; style = arch; }',
+  'bridge strait_span { on = strait_road; at = (-3.2, 8.5); span = 30; width = 8; style = arch; }',
 );
 
 const gate = (prod: WorldProduct, id: string) =>

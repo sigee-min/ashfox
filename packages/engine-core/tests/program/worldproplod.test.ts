@@ -26,7 +26,7 @@ for (let i = 0; i < oakNormals.length; i += 3) {
 }
 assert.ok(upDotCount > oakNormals.length / 4, 'broadleaf spherical normals bias outward/upward');
 
-const lodWriter = new GltfBinaryWriter(false);
+const lodWriter = new GltfBinaryWriter();
 const lodMeshes: GltfMesh[] = [];
 const lodNodes: GltfNode[] = [];
 const lodChildren: number[] = [];

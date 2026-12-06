@@ -1,7 +1,16 @@
 import type { LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import { addVertexColorAttribute } from '../mesh/primitive';
-import { addUnsignedByteVec4Accessor, type VfxGlbState } from './vfxState';
+import {
+  computePositionsBounds,
+  normalizePositionsWithBounds,
+  type PositionBounds,
+} from '../mesh/vertexLayout';
+import {
+  addUnsignedByteVec4Accessor,
+  addVfxSkinDequantIbmAccessor,
+  type VfxGlbState,
+} from './vfxState';
 
 /** Upper bound of joints bound by one skinned VFX primitive (portable across runtimes). */
 export const MAX_VFX_SKIN_JOINTS = 64;
@@ -110,16 +119,18 @@ const emitChunkMesh = (
   chunk: readonly VfxSkinCopy[],
   name: string,
   material: number,
+  bounds: PositionBounds,
 ): number => {
   const geometry = buildChunkGeometry(mesh, chunk);
   const { writer } = state;
+  const qPositions = normalizePositionsWithBounds(geometry.positions, bounds);
   const meshIndex = state.meshes.length;
   state.meshes.push({
     name,
     primitives: [
       {
         attributes: {
-          POSITION: writer.addFloatAccessor(geometry.positions, 3, true, 34962),
+          POSITION: writer.addNormalizedShortVec3Accessor(qPositions, 34962),
           ...addVertexColorAttribute(writer, geometry.colors),
           JOINTS_0: addUnsignedByteVec4Accessor(writer, geometry.joints, false),
           WEIGHTS_0: addUnsignedByteVec4Accessor(writer, geometry.weights, true),
@@ -142,12 +153,14 @@ const emitChunkNode = (
   chunk: readonly VfxSkinCopy[],
   chunkIndex: number,
   options: VfxSkinChunkOptions,
+  bounds: PositionBounds,
 ): number => {
   const skin = state.skins.length;
   state.skins.push({
     name: `${options.name}_skin${chunkIndex}`,
     skeleton: options.skeleton,
     joints: chunk.map((copy) => copy.joint),
+    inverseBindMatrices: addVfxSkinDequantIbmAccessor(state.writer, bounds, chunk.length),
   });
   const nodeIndex = state.nodes.length;
   state.nodes.push({
@@ -173,6 +186,7 @@ export const emitVfxSkinnedChunks = (
   options: VfxSkinChunkOptions,
 ): readonly number[] => {
   const meshes = new Map<string, number>();
+  const bounds = computePositionsBounds([mesh.positions]);
   return chunkCopies(copies, options.groupSize).map((chunk, chunkIndex) => {
     const key = chunkMeshKey(chunk);
     let meshIndex = meshes.get(key);
@@ -183,9 +197,10 @@ export const emitVfxSkinnedChunks = (
         chunk,
         `${options.name}_k${chunkIndex}`,
         options.material,
+        bounds,
       );
       meshes.set(key, meshIndex);
     }
-    return emitChunkNode(state, meshIndex, chunk, chunkIndex, options);
+    return emitChunkNode(state, meshIndex, chunk, chunkIndex, options, bounds);
   });
 };

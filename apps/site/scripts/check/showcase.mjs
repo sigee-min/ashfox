@@ -19,7 +19,11 @@ export const checkHeroAndWorkspaces = async ({
       failures.push(`Missing live motion: ${name}`);
     }
   }
-  if (heroJson.extensionsRequired?.length) failures.push('Landing GLB must use portable encoding');
+  for (const ext of ['KHR_mesh_quantization', 'EXT_meshopt_compression']) {
+    if (!heroJson.extensionsRequired?.includes(ext)) {
+      failures.push(`Landing GLB must require ${ext}`);
+    }
+  }
 
   const publishedGriffinGlbPath = path.join(outputRoot, 'showcase/griffin.glb');
   if (!(await exists(publishedGriffinGlbPath))) {

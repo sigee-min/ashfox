@@ -27,6 +27,7 @@ export {
   type ExportAdapterInput,
 } from '../project/exportInput';
 export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/animation/float16';
+export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
 export {
   bakeModelCrowdBat,
   type CompiledGltfSkinSource,

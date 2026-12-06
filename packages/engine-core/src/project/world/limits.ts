@@ -34,7 +34,8 @@ export const WORLD_HEIGHT_LIMIT = 512;
 /** LOD0 chunk column step: one voxel column per this many metres (owned here, used by meshing). */
 export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {
   const cellSize = size / Math.max(1, gridSize - 1);
-  return chunkSize <= 64 || cellSize === 1 ? 1 : Math.max(1, Math.round(cellSize));
+  if (size <= WORLD_MAX_TERRAIN_COLUMNS || chunkSize <= 64 || cellSize <= 1) return 1;
+  return Math.max(1, Math.round(cellSize));
 };
 
 /**

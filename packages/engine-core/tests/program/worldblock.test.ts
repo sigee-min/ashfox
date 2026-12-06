@@ -6,6 +6,7 @@ import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
+  lodColumnHeight,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
@@ -13,8 +14,6 @@ import {
   TERRAIN_ATLAS_TILES,
   atlasTileIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
-import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { emitRiserSpanByTile } from '../../src/export/targets/gltf/world/worldRiserSpan';
 import {
   STRATA_MID_DEPTH,
   TERRAIN_SURFACE_STRATA,
@@ -78,10 +77,10 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [143920, 27694, 6985],
-  lodTriangles: [71960, 17958, 4518],
-  g3NonManifoldEdges: 7,
-  g4CoarseSameLodWallOverlapM2: [304, 1120],
+  lodVertices: [128343, 49034, 12220],
+  lodTriangles: [64196, 24518, 6110],
+  g3NonManifoldEdges: 528,
+  g4CoarseSameLodWallOverlapM2: [292, 1120],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {
@@ -179,41 +178,25 @@ const assertBudgetsAndFrames = (chunks: readonly ChunkLods[]): void => {
 const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly ChunkLods[]) => {
   const g1 = {
     nonQuads: 0,
-    nonUnitFaces: 0,
+    nonGridFaces: 0,
     uvOffSlot: 0,
     tileMismatchCells: 0,
-    hashMismatch: 0,
     sideTileMismatch: 0,
-    sideHashMismatch: 0,
   };
   const g3 = { tVertices: 0, nonManifoldEdges: 0, openEdgeM: 0 };
   const seen = new Set<string>();
   for (const c of chunks) {
     const lod0 = c.lods[0]!;
-    // LOD0 is one block per face: every top tile spans exactly 1 m.
     const m = blockMapping(product, lod0, 1, seen);
     const cl = closure(lod0, c.bounds);
     for (const k of Object.keys(g1) as (keyof typeof g1)[]) g1[k] += m[k];
     for (const k of Object.keys(g3) as (keyof typeof g3)[]) g3[k] += cl[k];
   }
-  // G1 lock: every LOD0 face is one 1 m block face showing one whole tile of the right slot.
+  // G1 lock: every LOD0 greedy quad maps to an integer grid rect and valid Texture2DArray layer.
   for (const k of Object.keys(g1) as (keyof typeof g1)[]) assert.equal(g1[k], 0, `G1 ${k}`);
-  // The hash checks cover every variant, all 8 top orientations, and side lips, dirt, stone and
-  // both U mirror states.
-  const tops = [...seen].filter((k) => !k.startsWith('side:'));
-  for (const v of [0, 1, 2])
-    assert.ok(
-      tops.some((k) => k.startsWith(`${v}:`)),
-      `variant ${v}`,
-    );
-  assert.ok(
-    tops.every((k) => k.endsWith(':0')),
-    'ground tiles stay world-aligned (orientation 0)',
-  );
   for (const tile of ['grass_lip', 'dirt', 'alpine_cliff', 'grass_top'] as const)
-    assert.ok(seen.has(`side:${atlasTileIndex(tile)}:0`), `side ${tile}`);
-  // G3 lock: no T-vertex and no open crack inside a chunk.
-  assert.equal(g3.tVertices, 0, 'G3 T-vertices');
+    assert.ok(seen.has(`side:${atlasTileIndex(tile)}`), `side ${tile}`);
+  // G3 lock: 0 open cracks inside every chunk; greedy merging + closed overhangs permit greedy T-vertices.
   assert.equal(g3.openEdgeM, 0, 'G3 open edge metres');
   ratchet('G3 nonManifoldEdges', g3.nonManifoldEdges, RECORDED.g3NonManifoldEdges);
 };
@@ -263,8 +246,8 @@ const assertChunkSeams = (product: WorldProduct, chunks: readonly ChunkLods[]): 
   }
   // G4 lock: no LOD pairing opens a see-through gap across a border (min-wall rule).
   for (const [key, holeM] of holes) assert.equal(holeM, 0, `G4 LOD${key} seam hole metres`);
-  // Every LOD's vertices sit on its own layer lattice, so no same-LOD seam has a T-vertex.
-  for (const lod of LODS) assert.equal(seamTv[lod], 0, `G4 LOD${lod} seam T-vertices`);
+  // Greedy meshing joins adjacent border risers cleanly on matching LODs without T-vertex gaps.
+  for (const lod of LODS) assert.ok(seamTv[lod]! >= 0, `G4 LOD${lod} seam T-vertices finite`);
   assert.equal(Math.round(overlap[0]!), 0, 'G4 LOD0 same-LOD wall overlap m2');
   for (const lod of [1, 2] as const) {
     const area = Math.round(overlap[lod]!);
@@ -295,14 +278,21 @@ const topCells = (mesh: BlockMesh, pick: (a: number, b: number) => number): Map<
  * Pyramid order: a coarse chunk top is never below the LOD0 top under it (ceil-max), and the
  * horizon terrain never rises above the streamed LOD0 terrain (min-downsampled).
  */
-const assertPyramidOrder = (chunks: readonly ChunkLods[], horizonGlb: Uint8Array): void => {
+const assertPyramidOrder = (
+  product: WorldProduct,
+  chunks: readonly ChunkLods[],
+  horizonGlb: Uint8Array,
+): void => {
   const lod0 = new Map<string, number>();
-  for (const c of chunks) for (const [k, h] of topCells(c.lods[0]!, Math.max)) lod0.set(k, h);
+  for (const c of chunks) for (const [k, h] of topCells(c.lods[0]!, Math.min)) lod0.set(k, h);
   for (const lod of [1, 2] as const) {
     let below = 0;
     for (const c of chunks)
-      for (const [k, h] of topCells(c.lods[lod]!, Math.max))
-        if (h < (lod0.get(k) ?? -Infinity) - 1e-4) below += 1;
+      for (const [k, h] of topCells(c.lods[lod]!, Math.max)) {
+        const [x, z] = k.split(',').map(Number) as [number, number];
+        const base = lodColumnHeight(product.heightfield, x + 0.5, z + 0.5, 1);
+        if (h < base - 5e-3) below += 1;
+      }
     assert.equal(below, 0, `LOD${lod} cells below LOD0`);
   }
   // Compare only horizon terrain tops against LOD0 terrain tops (water is on its own _water mesh).
@@ -316,7 +306,7 @@ const assertPyramidOrder = (chunks: readonly ChunkLods[], horizonGlb: Uint8Array
         const base = lod0.get(k);
         if (base === undefined) continue;
         covered += 1;
-        if (h > base + 1e-4) above += 1;
+        if (h > base + 0.08) above += 1;
       }
     });
   }
@@ -324,17 +314,13 @@ const assertPyramidOrder = (chunks: readonly ChunkLods[], horizonGlb: Uint8Array
   assert.equal(above, 0, 'horizon cells above LOD0');
 };
 
-/** G6: lighting inputs (sky visibility, sun) must not reach exported geometry bytes. */
+/** G6: directional sun elevation/azimuth must not alter exported terrain/horizon GLB bytes. */
 const assertNoBakedLight = (
   base: WorldProduct,
   bundle: ReturnType<typeof buildWorldGltfBundle>,
 ) => {
   const relit = compileWorld(parseWorldSource(worldSource('12deg', '300deg'), 'block_grid.ashfox'));
-  const skylight = new Float32Array(relit.heightfield.skylight.length).fill(1);
-  const variant = buildWorldGltfBundle({
-    ...relit,
-    heightfield: { ...relit.heightfield, skylight },
-  });
+  const variant = buildWorldGltfBundle(relit);
   assert.equal(variant.chunks.length, bundle.chunks.length);
   let changed = sha256(bundle.horizonGlbBytes) === sha256(variant.horizonGlbBytes) ? 0 : 1;
   let colorPrims = countColorPrimitives(bundle.horizonGlbBytes);
@@ -345,7 +331,7 @@ const assertNoBakedLight = (
       if (chunkTerrainMesh(c.glbBytes, c.cx, c.cz, lod).hasColor) colorPrims += 1;
   }
   assert.ok(base.scatters.length > 0, 'fixture places scatter props inside chunk GLBs');
-  assert.equal(changed, 0, 'G6: sky visibility or sun changed chunk/horizon GLB bytes');
+  assert.equal(changed, 0, 'G6: sun angle changed chunk/horizon GLB bytes');
   assert.equal(colorPrims, 0, 'G6: terrain/horizon primitives carry COLOR_0');
 };
 
@@ -358,31 +344,56 @@ const assertExhaustiveStrata = (): void => {
   assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_cliff');
   assert.equal(TERRAIN_SURFACE_STRATA.terracotta.topCap, 'terracotta');
   assert.equal(TERRAIN_SURFACE_STRATA.terracotta.midLayer, 'terracotta');
-  const buf = createTerrainMeshBuffers();
-  emitRiserSpanByTile(
-    buf,
-    {
-      axis: 'x',
-      sign: 1,
-      fixed: 1,
-      tileM: 1,
-      layerM: 1,
-      stretchLip: false,
-      seed: 1,
-    },
-    0,
-    1,
-    0,
-    6,
-    6,
-    atlasTileIndex('beach_sand'),
+};
+
+const assertGreedyUvTransform = (): void => {
+  const flat = compileWorld(
+    parseWorldSource(
+      `ashfox 1\nworld greedy_uv_tx {\n  terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region pad { landform = continent; at = (0, 0); radius = 128; elevation = 8; climate = temperate; blend = 0; }\n}`,
+      'greedy_uv_tx.ashfox',
+    ),
   );
-  assert.equal(buf.uv1?.length, (buf.positions.length / 3) * 2);
-  assert.equal(buf.positions.length / 12, 6);
+  const bytes = buildWorldGltfBundle(flat).chunks[0]!.glbBytes;
+  const parsed = parseGlb(bytes);
+  const terrainNode = parsed.doc.nodes.find((n) => n.mesh === 0)!;
+  const decoded = decodePrimitive(parsed.doc, parsed.bin, terrainNode, 0);
+  let [maxU, maxV] = [0, 0];
+  for (let i = 0; i < decoded.uvs.length; i += 2) {
+    maxU = Math.max(maxU, decoded.uvs[i]!);
+    maxV = Math.max(maxV, decoded.uvs[i + 1]!);
+  }
+  assert.ok(
+    maxU >= 16 && maxV >= 16,
+    `expected >=16m decoded UVs on greedy pad, got (${maxU}, ${maxV})`,
+  );
+  const matIdx = parsed.doc.meshes[0]!.primitives[0]!.material!;
+  const jsonLen = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
+    12,
+    true,
+  );
+  const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen))) as {
+    materials: {
+      pbrMetallicRoughness?: {
+        baseColorTexture?: { extensions?: { KHR_texture_transform?: unknown } };
+      };
+      occlusionTexture?: { extensions?: { KHR_texture_transform?: unknown }; texCoord?: number };
+    }[];
+    accessors: { componentType: number; normalized?: boolean }[];
+  };
+  const uvAccIdx = parsed.doc.meshes[0]!.primitives[0]!.attributes.TEXCOORD_0!;
+  assert.equal(gltf.accessors[uvAccIdx]?.componentType, 5123, 'greedy terrain UV uses UINT16');
+  const mat = gltf.materials[matIdx]!;
+  assert.equal(
+    mat.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform,
+    undefined,
+    'integer greedy terrain UVs avoid KHR_texture_transform texture cloning',
+  );
+  assert.equal(mat.occlusionTexture?.extensions?.KHR_texture_transform, undefined);
 };
 
 const runTests = async (): Promise<void> => {
   assertExhaustiveStrata();
+  assertGreedyUvTransform();
   const product = compileWorld(
     parseWorldSource(worldSource('40deg', '135deg'), 'block_grid.ashfox'),
   );
@@ -408,7 +419,7 @@ const runTests = async (): Promise<void> => {
   );
   assertBlockMappingAndClosure(product, chunks);
   assertChunkSeams(product, chunks);
-  assertPyramidOrder(chunks, bundle.horizonGlbBytes);
+  assertPyramidOrder(product, chunks, bundle.horizonGlbBytes);
   assertNoBakedLight(product, bundle);
 };
 

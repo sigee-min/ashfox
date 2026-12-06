@@ -5,13 +5,10 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfDocument } from '../contract';
 import { buildGlb } from '../mesh/glb';
+import { compressGltfWithMeshoptSync } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import {
-  ATLAS_ALBEDO_SLOT_COUNT,
-  ATLAS_SLOT_ALBEDO,
-  atlasSlotAlbedoSrgb,
-  atlasSlotAtUv,
-} from './worldAtlas';
+import { quantizeGltfDocument } from '../mesh/quantize';
+import { ATLAS_ALBEDO_SLOT_COUNT, ATLAS_SLOT_ALBEDO, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
@@ -158,10 +155,9 @@ const appendHorizonChunk = (
     reg.terrain.normals,
     reg.terrain.indices,
   );
-  for (let i = 0; i < reg.terrain.uvs.length; i += 2) {
-    dst.entries.push(
-      ATLAS_SLOT_ALBEDO[atlasSlotAtUv(reg.terrain.uvs[i]!, reg.terrain.uvs[i + 1]!)]!,
-    );
+  for (let i = 0; i < reg.terrain.positions.length / 3; i += 1) {
+    const layer = Math.round((reg.terrain.uv1?.[i * 2 + 1] ?? 0) * 255);
+    dst.entries.push(ATLAS_SLOT_ALBEDO[layer] ?? 0);
   }
   appendHorizonWater(dst.water, reg.water);
 };
@@ -267,7 +263,7 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
-  const writer = new GltfBinaryWriter(false);
+  const writer = new GltfBinaryWriter();
   const prim = compileGltfPrimitive(
     writer,
     mesh.positions,
@@ -282,8 +278,12 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const water = hasWater ? buildWaterMaterialSlots(writer, 1, 1, 1) : null;
   const waterPrim = water ? compileWaterPrimitive(writer, mesh.water, 1) : null;
   const bin = writer.toUint8Array();
-  return buildGlb(
-    buildHorizonGltfDoc(`${product.id}_horizon`, writer, prim, imgBv, water, waterPrim),
-    bin,
+  const compressed = compressGltfWithMeshoptSync(
+    quantizeGltfDocument({
+      document: buildHorizonGltfDoc(`${product.id}_horizon`, writer, prim, imgBv, water, waterPrim),
+      binary: bin,
+      textureFiles: [],
+    }),
   );
+  return buildGlb(compressed.document, compressed.binary);
 };
