@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import * as THREE from 'three';
+import ts from 'typescript';
+import {
+  LATEST_SDK_MAJOR,
+  SUPPORTED_SDK_MAJORS,
+  generateRuntimeSdk,
+  parseSdkTargetSpec,
+  type SdkManifestInput,
+} from '../../src';
+
+// 1. Major-version registry & fail-closed contract.
+assert.deepEqual(SUPPORTED_SDK_MAJORS, { three: ['v185'], unity: ['v6'], godot: ['v4'] });
+assert.deepEqual(LATEST_SDK_MAJOR, { three: 'v185', unity: 'v6', godot: 'v4' });
+assert.deepEqual(parseSdkTargetSpec('three'), { target: 'three', major: 'v185' });
+assert.deepEqual(parseSdkTargetSpec('three@v185'), { target: 'three', major: 'v185' });
+assert.deepEqual(parseSdkTargetSpec('unity@v6'), { target: 'unity', major: 'v6' });
+assert.deepEqual(parseSdkTargetSpec('godot@v4'), { target: 'godot', major: 'v4' });
+assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
+assert.equal(generateRuntimeSdk('unity@v6').length, 6);
+assert.equal(generateRuntimeSdk('godot@v4').length, 4);
+
+for (const bad of ['unity@v5', 'godot@v3', 'three@v150', 'three@', 'unknown@v1']) {
+  assert.throws(() => parseSdkTargetSpec(bad), /Unsupported/);
+  assert.throws(() => generateRuntimeSdk(bad), /Unsupported/);
+}
+
+// 2. Death clip auto-lookup widens to authored variants across all 3 engines (#1286).
+const unity = generateRuntimeSdk('unity@v6');
+const csActor = unity.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
+assert.match(csActor, /FindDeathClip/);
+assert.match(csActor, /fall_dead/);
+
+const godot = generateRuntimeSdk('godot@v4');
+const gdActor = godot.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
+assert.match(gdActor, /_find_death_clip/);
+assert.match(gdActor, /fall_dead/);
+
+const loadThreeSdkModule = (): Record<string, unknown> => {
+  const [{ content }] = generateRuntimeSdk('three@v185');
+  const transpiled = ts.transpileModule(content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const mod = { exports: {} as Record<string, unknown> };
+  new Function('module', 'exports', 'require', transpiled)(
+    mod,
+    mod.exports,
+    createRequire(__filename),
+  );
+  return mod.exports;
+};
+
+const runDeathClipDiscoveryTest = async (sdkMod: Record<string, unknown>): Promise<void> => {
+  const createRuntime = sdkMod.createAshfoxRuntime as (opts: Record<string, unknown>) => {
+    spawn(id: string): Promise<{ die(clip?: string): THREE.AnimationAction | null }>;
+    dispose(): void;
+  };
+  for (const clipName of ['biped_death_front', 'quad_death']) {
+    const mockGlb = {
+      scene: new THREE.Group(),
+      animations: [new THREE.AnimationClip(clipName, 0.8, [])],
+    };
+    const loader = {
+      setMeshoptDecoder: () => loader,
+      register: () => loader,
+      loadAsync: async () => mockGlb,
+    };
+    const manifest: SdkManifestInput = {
+      assets: [{ id: 'mob', kind: 'model', model: `${clipName}.glb` }],
+    };
+    const rt = createRuntime({ scene: new THREE.Scene(), manifest, loader });
+    const actor = await rt.spawn('mob');
+    const action = actor.die();
+    assert.equal(action?.getClip().name, clipName, `actor.die() matched ${clipName}`);
+    rt.dispose();
+  }
+};
+
+// 3. Rebinding bindWorldRootPom across two world roots sharing a material patches shader strictly once.
+const runPomRebindTest = (sdkMod: Record<string, unknown>): void => {
+  const bindWorldRootPom = sdkMod.bindWorldRootPom as (
+    root: THREE.Object3D,
+    worldRoot?: THREE.Object3D | null,
+  ) => void;
+  const atlas = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
+  const sharedMat = new THREE.MeshStandardMaterial({ map: atlas });
+  sharedMat.userData.ashfoxTerrainArray = { cols: 2, layerCount: 2, tilePx: 2 };
+  let baseCompileCount = 0;
+  sharedMat.customProgramCacheKey = () => 'baseKey';
+  sharedMat.onBeforeCompile = () => {
+    baseCompileCount += 1;
+  };
+  const rootA = new THREE.Group();
+  rootA.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedMat));
+  const rootB = new THREE.Group();
+  rootB.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sharedMat));
+
+  bindWorldRootPom(rootA, rootA);
+  const arrA = sharedMat.userData.__ashfoxTerrainArr;
+  bindWorldRootPom(rootB, rootB);
+  const arrB = sharedMat.userData.__ashfoxTerrainArr;
+  assert.ok(arrA && arrB && arrA !== arrB, 'distinct DataArrayTextures per world root');
+  assert.equal(sharedMat.customProgramCacheKey(), 'baseKey|terrainArr');
+
+  const fakeShader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader: '#include <common>\n#include <worldpos_vertex>\nvoid main() {\n}',
+    fragmentShader:
+      '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>\nvoid main() {\n}',
+  };
+  sharedMat.onBeforeCompile(fakeShader as never, {} as THREE.WebGLRenderer);
+  assert.equal(baseCompileCount, 1);
+  assert.equal(fakeShader.uniforms.uAshfoxTerrainBaseArr?.value, arrB);
+  const declMatches =
+    fakeShader.fragmentShader.match(
+      /uniform\s+highp\s+sampler2DArray\s+uAshfoxTerrainBaseArr\b/g,
+    ) ?? [];
+  assert.equal(declMatches.length, 1, 'shader patched once without duplicate sampler2DArray decl');
+};
+
+const p = (async () => {
+  const sdkMod = loadThreeSdkModule();
+  await runDeathClipDiscoveryTest(sdkMod);
+  runPomRebindTest(sdkMod);
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(p);

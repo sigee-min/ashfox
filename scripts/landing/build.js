@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { build } = require('esbuild');
 const { ASSET_CATALOG } = require('./catalog.js');
+const { SDK_TEXT_LOADERS } = require('../../scripts/shared/sdkLibrary');
 const {
   applyRenderedThumbnails,
   attachWorldStructures,
@@ -26,6 +27,7 @@ const bundleScript = async (entryFile, outfile) => {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
+    loader: SDK_TEXT_LOADERS,
   });
   return true;
 };

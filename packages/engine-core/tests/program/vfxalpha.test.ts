@@ -65,10 +65,12 @@ const godot = generateRuntimeSdk('godot')[0]!.content;
 const unity = generateRuntimeSdk('unity')[0]!.content;
 assert.ok(!three.includes('premultipliedAlpha = true'), 'three SDK must not re-multiply alpha');
 for (const [mode, blend] of Object.entries(VFX_RUNTIME_BLEND)) {
-  assert.ok(three.includes(`${mode}: THREE.${blend.three}`), `three maps ${mode}`);
+  assert.ok(three.includes(`"${mode}":"${blend.three}"`), `three maps ${mode}`);
   assert.ok(godot.includes(`"${mode}": BaseMaterial3D.${blend.godot}`), `godot maps ${mode}`);
   assert.ok(
-    unity.includes(`case "${mode}": dst = UnityEngine.Rendering.BlendMode.${blend.unityDst};`),
+    unity.includes(
+      `case "${mode}": blend = (int)UnityEngine.Rendering.BlendMode.${blend.unityDst};`,
+    ),
     `unity maps ${mode}`,
   );
 }

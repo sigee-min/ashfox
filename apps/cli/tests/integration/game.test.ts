@@ -164,6 +164,7 @@ const main = async () => {
   const first = success(run('build')),
     { output, files, manifest } = load(first);
   const readerFile = path.join(temp, 'reader.cjs');
+  const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary');
   require('esbuild').buildSync({
     stdin: {
       contents: "export { readGameAssetManifest } from '@ashfox/asset-build';",
@@ -172,6 +173,7 @@ const main = async () => {
     bundle: true,
     platform: 'node',
     format: 'cjs',
+    loader: SDK_TEXT_LOADERS,
     outfile: readerFile,
   });
   const { readGameAssetManifest } = require(readerFile);

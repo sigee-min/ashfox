@@ -72,8 +72,11 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
         target: string;
         format: string;
         write: boolean;
+        loader?: Readonly<Record<string, string>>;
+        define?: Readonly<Record<string, string>>;
       }) => { outputFiles: { text: string }[] };
     };
+    const sdkLib = (globalThis as { ASHFOX_SDK_LIBRARY?: unknown }).ASHFOX_SDK_LIBRARY;
     const result = esbuild.buildSync({
       entryPoints: [workerModulePath],
       bundle: true,
@@ -81,6 +84,14 @@ const tryCompileTsWorkerBundle = (workerModulePath: string): string | null => {
       target: 'node24',
       format: 'cjs',
       write: false,
+      loader: {
+        '.glsl': 'text',
+        '.shader': 'text',
+        '.gdshader': 'text',
+        '.cs': 'text',
+        '.gd': 'text',
+      },
+      ...(sdkLib ? { define: { ASHFOX_SDK_LIBRARY: JSON.stringify(sdkLib) } } : {}),
     });
     const code = result.outputFiles[0]?.text ?? null;
     if (code) tsBundleCache.set(workerModulePath, code);
@@ -106,6 +117,10 @@ const createPoolWorker = (workerModulePath: string): Worker => {
     });
   }
   const bootstrap = [
+    "const nodeFs = require('node:fs');",
+    "for (const ext of ['.glsl', '.shader', '.gdshader', '.cs', '.gd']) {",
+    "  if (!require.extensions[ext]) require.extensions[ext] = (m, f) => { m.exports = nodeFs.readFileSync(f, 'utf8').replace(/\\r\\n/g, '\\n'); };",
+    '}',
     "require('ts-node').register({",
     '  transpileOnly: true,',
     '  skipProject: true,',

@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 
 const bundleModule = async (tempDir, name, source) => {
   const outfile = path.join(tempDir, `${name}.bundle.mjs`);
@@ -24,6 +25,7 @@ const bundleModule = async (tempDir, name, source) => {
     platform: 'node',
     target: 'node24',
     absWorkingDir: repoRoot,
+    loader: SDK_TEXT_LOADERS,
   });
   return import(pathToFileURL(outfile).href);
 };

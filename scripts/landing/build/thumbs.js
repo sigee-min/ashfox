@@ -7,6 +7,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { buildSync } = require('esbuild');
 const { MIME_BY_EXT } = require('@ashfox/internal-contracts');
+const { SDK_TEXT_LOADERS } = require('../../shared/sdkLibrary');
 const { chromeLaunchArgs, findChromeExecutable } = require('../../shared/chrome');
 const { serveStaticFile } = require('../../shared/staticServer');
 const { catalogFileStem } = require('./compile');
@@ -29,6 +30,7 @@ const bundleThumbRuntime = (root) =>
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
+    loader: SDK_TEXT_LOADERS,
   }).outputFiles[0].text;
 
 const buildRenderHtml = (items, shardIndex) => `<!doctype html>

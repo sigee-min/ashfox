@@ -1,0 +1,391 @@
+Shader "Ashfox/WorldWater"
+{
+    Properties
+    {
+        _RippleMap ("Ripple Normal Map", 2D) = "bump" {}
+        _ReflectionTex ("Planar Reflection", 2D) = "black" {}
+        _HasPlanarRefl ("Has Planar Reflection", Float) = 0
+        _WaterPlaneY ("Water Plane Y", Float) = 0
+        _UnderwaterFactor ("Underwater Factor", Range(0, 1)) = 0
+        _FlowSpeed ("Flow Speed", Range(0, 10)) = 1.0
+        _Clarity ("Clarity", Range(0, 1)) = 0.7
+        _WaveHeight ("Wave Height", Range(0, 3)) = 1.0
+        _Refraction ("Refraction", Range(0, 2)) = 0.5
+        _FoamStrength ("Foam Strength", Range(0, 2)) = 0.65
+        _CausticsStrength ("Caustics Strength", Range(0, 2)) = 0.45
+        _GodRayStrength ("God Ray Strength", Range(0, 2)) = 0.35
+        _UnderwaterClarity ("Underwater Clarity", Range(0, 1)) = 0.75
+        _ShallowColor ("Shallow Color", Color) = (0.14, 0.48, 0.40, 1)
+        _DeepColor ("Deep Color", Color) = (0.015, 0.085, 0.19, 1)
+        _SunDir ("Sun Direction", Vector) = (0.45, 0.78, -0.42, 0)
+        _SunColor ("Sun Color", Color) = (1, 0.96, 0.88, 1)
+        _SkyColor ("Sky Color", Color) = (0.36, 0.58, 0.83, 1)
+        _HorizonColor ("Horizon Color", Color) = (0.78, 0.87, 0.96, 1)
+        _FogColor ("Fog Color", Color) = (0.81, 0.89, 0.97, 1)
+        _FogDensity ("Fog Density", Float) = 0.0012
+        _HasDepthTex ("Use Camera Depth", Float) = 0
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" }
+        Blend SrcAlpha OneMinusSrcAlpha
+        ZWrite Off
+        Cull Off
+
+        Pass
+        {
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            // @ashfox:tuning
+
+            sampler2D _RippleMap;
+            sampler2D _ReflectionTex;
+            sampler2D _CameraDepthTexture;
+            float _HasPlanarRefl;
+            float4x4 _AshfoxWaterReflVP;
+            float _WaterPlaneY;
+            float _UnderwaterFactor;
+            float _FlowSpeed;
+            float _Clarity;
+            float _WaveHeight;
+            float _Refraction;
+            float _FoamStrength;
+            float _CausticsStrength;
+            float _GodRayStrength;
+            float _UnderwaterClarity;
+            float _AshfoxWaterTime;
+            float4 _ShallowColor;
+            float4 _DeepColor;
+            float4 _SunDir;
+            float4 _SunColor;
+            float4 _SkyColor;
+            float4 _HorizonColor;
+            float4 _FogColor;
+            float _FogDensity;
+            float _HasDepthTex;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float3 normal : NORMAL;
+                float2 uv0 : TEXCOORD0;
+                float2 uv1 : TEXCOORD1;
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float3 worldPos : TEXCOORD0;
+                float3 worldNormal : TEXCOORD1;
+                float2 uv : TEXCOORD2;
+                float2 flow : TEXCOORD3;
+                float4 screenPos : TEXCOORD4;
+                float4 reflPos : TEXCOORD5;
+                float waveCrest : TEXCOORD6;
+            };
+
+            float3 addGerstnerWave(float2 xz, float2 dir, float wl, float steep, float amp, float t, inout float3 dX, inout float3 dZ)
+            {
+                float k = 6.2831853 / wl;
+                float c = sqrt(9.81 / k);
+                float phase = k * (dot(dir, xz) - c * t);
+                float sn = sin(phase);
+                float cs = cos(phase);
+                float q = steep / max(k * amp, 0.001);
+                float3 disp = float3(dir.x * (q * amp) * cs, amp * sn, dir.y * (q * amp) * cs);
+                float wa = k * amp;
+                dX += float3(-dir.x * dir.x * wa * sn * q, dir.x * wa * cs, -dir.x * dir.y * wa * sn * q);
+                dZ += float3(-dir.x * dir.y * wa * sn * q, dir.y * wa * cs, -dir.y * dir.y * wa * sn * q);
+                return disp;
+            }
+
+            float hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float valueNoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+                float a = hash21(i);
+                float b = hash21(i + float2(1.0, 0.0));
+                float c = hash21(i + float2(0.0, 1.0));
+                float d = hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float waveHeight(float2 p)
+            {
+                float2 pMacro = p * 0.55;
+                float2 warp = float2(valueNoise(pMacro * 0.72), valueNoise(pMacro * 0.72 + float2(7.3, 13.1))) * 0.85;
+                float2 rm = float2((pMacro.x + warp.x) * 0.8 + (pMacro.y + warp.y) * 0.6, -(pMacro.x + warp.x) * 0.6 + (pMacro.y + warp.y) * 0.8);
+                float macro = valueNoise(rm * 1.45) * 0.62 + valueNoise(pMacro * 1.15 - warp * 0.5) * 0.38;
+                float2 pCap = p * 2.25 + warp * 0.65;
+                float2 rc = float2(pCap.x * 0.68 - pCap.y * 0.73, pCap.x * 0.73 + pCap.y * 0.68);
+                float cap = valueNoise(rc * 2.3) * 0.34 + valueNoise(pCap * 3.9 + float2(3.1, -5.7)) * 0.18;
+                return macro + cap;
+            }
+
+            float2 procWaveGrad(float2 p)
+            {
+                float eps = 0.07;
+                float h0 = waveHeight(p);
+                float hx = waveHeight(p + float2(eps, 0.0));
+                float hz = waveHeight(p + float2(0.0, eps));
+                return float2(h0 - hx, h0 - hz) / eps;
+            }
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
+                float isTop = smoothstep(0.55, 0.88, abs(wn.y));
+                float riverDamp = 1.0 - smoothstep(0.18, 0.65, length(v.uv1));
+                float waveMask = isTop * riverDamp * max(_WaveHeight, 0.0);
+                float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
+                float3 dX = float3(1.0, 0.0, 0.0);
+                float3 dZ = float3(0.0, 0.0, 1.0);
+                float3 disp = float3(0.0, 0.0, 0.0);
+                if (waveMask > 0.002) {
+                    float baseAmp = 0.032 * waveMask;
+                    disp += addGerstnerWave(worldPos.xz, normalize(float2(0.86, 0.51)), 11.5, 0.22, baseAmp * 0.45, t, dX, dZ);
+                    disp += addGerstnerWave(worldPos.xz, normalize(float2(0.42, -0.91)), 6.8, 0.18, baseAmp * 0.28, t * 1.15, dX, dZ);
+                    disp += addGerstnerWave(worldPos.xz, normalize(float2(-0.77, 0.64)), 4.1, 0.14, baseAmp * 0.17, t * 1.32, dX, dZ);
+                    disp += addGerstnerWave(worldPos.xz, normalize(float2(0.19, 0.98)), 2.5, 0.10, baseAmp * 0.10, t * 1.48, dX, dZ);
+                    worldPos += disp;
+                    float3 gNorm = normalize(cross(dZ, dX));
+                    wn = normalize(lerp(wn, gNorm * (wn.y < 0.0 ? -1.0 : 1.0), saturate(waveMask * 0.85)));
+                }
+                o.waveCrest = saturate(disp.y / max(0.032 * max(_WaveHeight, 0.001), 0.001));
+                o.worldPos = worldPos;
+                o.pos = mul(UNITY_MATRIX_VP, float4(worldPos, 1.0));
+                o.worldNormal = wn;
+                o.uv = v.uv0;
+                o.flow = v.uv1;
+                o.screenPos = ComputeScreenPos(o.pos);
+                o.reflPos = ComputeScreenPos(mul(_AshfoxWaterReflVP, float4(worldPos, 1.0)));
+                return o;
+            }
+
+            float causticPattern(float2 p, float t)
+            {
+                float2 q = float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+                float n1 = valueNoise(q * 2.6 + float2(t * 0.55, -t * 0.42));
+                float n2 = valueNoise(p * 3.1 - float2(t * 0.48, t * 0.61) + n1 * 0.9);
+                return pow(1.0 - saturate(abs(n1 - n2) * 2.4), 3.0);
+            }
+
+            void sampleFlowNormals(float2 uvCoord, float2 worldXZ, float2 flowVec, float t, out float3 outSurfN, out float3 outSparkleN)
+            {
+                float speed = length(flowVec);
+                float flowMix = smoothstep(0.02, 0.25, speed);
+                float2 flowDir = speed > 0.02 ? flowVec / speed : normalize(float2(0.83, -0.56));
+                float2 flowPerp = float2(-flowDir.y, flowDir.x);
+                float2 advVec = lerp(flowDir * 0.24, flowVec, flowMix);
+                float p0 = frac(t * ASHFOX_FLOW_PHASE_RATE);
+                float p1 = frac(p0 + 0.5);
+                float blend = abs(2.0 * p0 - 1.0);
+                float2 uvA = uvCoord - advVec * (p0 * 0.85);
+                float2 uvB = uvCoord - advVec * (p1 * 0.85) + float2(0.37, 0.61);
+                float3 nA = UnpackNormal(tex2D(_RippleMap, uvA));
+                float3 nB = UnpackNormal(tex2D(_RippleMap, uvB));
+                float3 tn = normalize(lerp(nA, nB, blend));
+
+                float along = dot(worldXZ, flowDir);
+                float across = dot(worldXZ, flowPerp);
+                float kx = lerp(1.0, ASHFOX_FLOW_ALONG_FREQ, flowMix);
+                float ky = lerp(1.0, ASHFOX_FLOW_ACROSS_FREQ, flowMix);
+                float stride = lerp(2.4, ASHFOX_FLOW_STRIDE_M, flowMix);
+                float2 fA = float2((along - p0 * stride) * kx, across * ky);
+                float2 fB = float2((along - p1 * stride) * kx + 5.3, across * ky - 3.7);
+                float2 gFlow = lerp(procWaveGrad(fA), procWaveGrad(fB), blend);
+                float2 procGrad = flowDir * (gFlow.x * kx) + flowPerp * (gFlow.y * ky);
+                float capBoost = 1.0 + min(speed, 2.5) * 0.18;
+                outSurfN = normalize(float3(tn.x * 0.48 + procGrad.x * 0.16 * capBoost, 1.0, tn.y * 0.48 + procGrad.y * 0.16 * capBoost));
+                outSparkleN = normalize(float3(tn.x * 0.85 + procGrad.x * 0.30 * capBoost, 1.0, tn.y * 0.85 + procGrad.y * 0.30 * capBoost));
+            }
+
+            float3 sampleSkyFallback(float3 reflDir, float3 L)
+            {
+                float up = saturate(reflDir.y);
+                float3 skyBand = lerp(_HorizonColor.rgb, _SkyColor.rgb, pow(up, 0.52));
+                float3 zenithBand = lerp(skyBand, _SkyColor.rgb * 0.72, smoothstep(0.42, 0.95, up));
+                float3 horizonBand = lerp(zenithBand, _HorizonColor.rgb * 1.05, exp(-up * 16.0) * 0.44);
+                float3 reflCol = lerp(horizonBand, _HorizonColor.rgb * 0.44, smoothstep(0.0, -0.28, reflDir.y));
+                float rDotL = max(dot(reflDir, L), 0.0);
+                reflCol += _SunColor.rgb * (pow(rDotL, 12.0) * 0.25 + pow(rDotL, 72.0) * 0.55);
+                return reflCol;
+            }
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
+                float3 surfN = normalize(i.worldNormal);
+                float isVert = 1.0 - abs(surfN.y);
+                float across = abs(surfN.x) > abs(surfN.z) ? i.worldPos.z : i.worldPos.x;
+                float2 fallUv = float2(across * 1.5, i.worldPos.y * 0.6 - t * 2.8);
+                float2 uvC = lerp(i.uv, fallUv, isVert);
+                float2 worldXZ = i.worldPos.xz;
+                float3 viewVec = _WorldSpaceCameraPos - i.worldPos;
+                float dist = length(viewVec);
+                float3 V = viewVec / max(dist, 0.0001);
+                float3 L = normalize(_SunDir.xyz);
+
+                float distNormFade = 1.0 / (1.0 + pow(dist / ASHFOX_TOKSVIG_DIST_M, 1.35));
+                float3 rippleN;
+                float3 sparkleRippleN;
+                sampleFlowNormals(uvC, worldXZ, lerp(i.flow, float2(0.0, -2.2), isVert), t, rippleN, sparkleRippleN);
+                rippleN = normalize(lerp(float3(0.0, 1.0, 0.0), rippleN, distNormFade));
+                sparkleRippleN = normalize(lerp(float3(0.0, 1.0, 0.0), sparkleRippleN, distNormFade * distNormFade));
+
+                float refrGain = lerp(0.5, 1.45, saturate(_Refraction * 0.5));
+                float3 refrRippleN = float3(rippleN.x * refrGain, rippleN.y, rippleN.z * refrGain);
+                float3 slopeN = normalize(float3(refrRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), refrRippleN.z + surfN.z * 0.72));
+                float3 slopeSparkleN = normalize(float3(sparkleRippleN.x + surfN.x * 0.72, max(surfN.y, 0.25), sparkleRippleN.z + surfN.z * 0.72));
+                float vertBlend = saturate(isVert * 0.22);
+                float3 N = normalize(lerp(slopeN, surfN, vertBlend));
+                float3 NSparkle = normalize(lerp(slopeSparkleN, surfN, vertBlend));
+
+                float depth = 2.0;
+                if (_HasDepthTex > 0.5) {
+                    float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.screenPos)));
+                    depth = max(0.0, sceneZ - i.screenPos.w);
+                }
+
+                float uwClarity = saturate(_UnderwaterClarity);
+                float3 absorption = exp(-depth * lerp(1.35, 0.58, uwClarity) * float3(0.62, 0.18, 0.075));
+                float fallMask = smoothstep(ASHFOX_FALL_VERT_MIN, ASHFOX_FALL_VERT_MAX, isVert);
+                float3 shallowCol = lerp(float3(0.06, 0.44, 0.50), _ShallowColor.rgb, 0.35);
+                float3 deepCol = lerp(float3(0.014, 0.092, 0.235), _DeepColor.rgb, 0.4);
+                float3 body = lerp(deepCol, shallowCol, absorption);
+
+                float flowSpd = length(i.flow);
+                float p0 = frac(t * ASHFOX_FLOW_PHASE_RATE);
+                float p1 = frac(p0 + 0.5);
+                float pBlend = abs(2.0 * p0 - 1.0);
+                float causticDistFade = smoothstep(110.0, 18.0, dist);
+                float cA = causticPattern((worldXZ - i.flow * (p0 * 1.4)) * 0.45, t);
+                float cB = causticPattern((worldXZ - i.flow * (p1 * 1.4) + float2(3.1, 4.7)) * 0.45, t);
+                float caustics = lerp(cA, cB, pBlend);
+                body += float3(0.065, 0.16, 0.16) * caustics * smoothstep(3.4, 0.12, depth) * (1.0 - fallMask) * causticDistFade * (max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH);
+                float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - fallMask) * causticDistFade;
+                float rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, float2(0.75, 0.55)) * 1.4 - t * 0.7 + caustics * 2.2)), 2.5);
+                body += float3(0.045, 0.11, 0.105) * rayWave * godRayMask * (max(_GodRayStrength, 0.0) / ASHFOX_DEFAULT_GOD_RAY_STRENGTH);
+                float hgForward = pow(max(dot(-V, L), 0.0), 4.0) * 0.68 + pow(max(dot(-V, normalize(L + float3(0.0, 0.35, 0.0))), 0.0), 2.5) * 0.32;
+                body += float3(0.08, 0.62, 0.66) * _SunColor.rgb * hgForward * saturate(i.waveCrest * 0.75 + fallMask * 0.45) * (0.35 + 0.65 * uwClarity);
+
+                float effNdotV = lerp(max(dot(N, V), 0.02), max(max(dot(N, V), 0.02), 0.42), isVert);
+                float fresnel = ASHFOX_FRESNEL_F0 + (1.0 - ASHFOX_FRESNEL_F0) * pow(1.0 - effNdotV, 5.0);
+                float3 reflDir = normalize(reflect(-V, N));
+                float3 skyReflCol = sampleSkyFallback(reflDir, L);
+                float3 reflCol = skyReflCol;
+                float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(i.worldPos.y - _WaterPlaneY))) * (1.0 - fallMask);
+                if (_HasPlanarRefl > 0.5 && i.reflPos.w > 0.001 && _UnderwaterFactor < 0.5 && planarValid > 0.005) {
+                    float2 reflUv = clamp(i.reflPos.xy / i.reflPos.w + float2(N.x, N.z) * ASHFOX_PLANAR_REFL_DISTORT * refrGain * distNormFade, float2(0.002, 0.002), float2(0.998, 0.998));
+                    float3 planarCol = tex2D(_ReflectionTex, reflUv).rgb;
+                    reflCol = lerp(skyReflCol, planarCol, saturate(planarValid));
+                }
+
+                float bodyAlpha = clamp(lerp(0.08, 0.95, 1.0 - absorption.r) + (ASHFOX_DEFAULT_CLARITY - saturate(_Clarity)) * 0.28, 0.06, 0.96);
+                float reflWeight = clamp(fresnel * 0.96, 0.02, 0.96);
+                float surfaceAlpha = clamp(bodyAlpha + reflWeight * (1.0 - bodyAlpha), 0.06, 0.98);
+                float3 col = (reflCol * reflWeight + body * bodyAlpha * (1.0 - reflWeight)) / max(surfaceAlpha, 0.001);
+
+                float3 H = normalize(V + L);
+                float rVar = (1.0 - distNormFade) * ASHFOX_TOKSVIG_ROUGHNESS_GAIN;
+                float rBroad = clamp(0.14 + rVar * 0.65, 0.14, 0.42);
+                float a2Broad = rBroad * rBroad;
+                float nh1 = max(dot(N, H), 0.0);
+                float d1 = nh1 * nh1 * (a2Broad - 1.0) + 1.0;
+                float specBroad = a2Broad / max(3.14159 * d1 * d1, 0.0005);
+
+                float rSparkle = clamp(0.035 + rVar, 0.035, 0.34);
+                float a2Sparkle = rSparkle * rSparkle;
+                float nh2 = max(dot(NSparkle, H), 0.0);
+                float d2 = nh2 * nh2 * (a2Sparkle - 1.0) + 1.0;
+                float specSparkle = a2Sparkle / max(3.14159 * d2 * d2, 0.0002);
+                col += _SunColor.rgb * (specBroad * max(dot(N, L), 0.0) * 0.14 + specSparkle * max(dot(NSparkle, L), 0.0) * 0.48) * (0.25 + 0.75 * distNormFade);
+
+                float2 flowDir = flowSpd > 0.02 ? i.flow / flowSpd : normalize(float2(0.83, -0.56));
+                float2 flowPerp = float2(-flowDir.y, flowDir.x);
+                float2 bA = float2((dot(worldXZ, flowDir) - p0 * ASHFOX_FLOW_STRIDE_M) * ASHFOX_STREAK_ALONG_FREQ, dot(worldXZ, flowPerp) * ASHFOX_STREAK_ACROSS_FREQ);
+                float2 bB = float2((dot(worldXZ + float2(4.1, -2.9), flowDir) - p1 * ASHFOX_FLOW_STRIDE_M) * ASHFOX_STREAK_ALONG_FREQ, dot(worldXZ + float2(4.1, -2.9), flowPerp) * ASHFOX_STREAK_ACROSS_FREQ);
+                float sA = (valueNoise(bA) + valueNoise(bA + float2(0.65, 0.12)) + valueNoise(bA + float2(1.3, -0.1))) / 3.0;
+                float sB = (valueNoise(bB) + valueNoise(bB + float2(0.65, 0.12)) + valueNoise(bB + float2(1.3, -0.1))) / 3.0;
+                float streakRaw = lerp(sA, sB, pBlend);
+                float streaks = smoothstep(0.54, 0.84, streakRaw) * smoothstep(0.05, 0.35, flowSpd) * (1.0 - isVert) * distNormFade;
+                col += lerp(_HorizonColor.rgb, float3(0.65, 0.82, 0.92), 0.5) * streaks * ASHFOX_STREAK_HIGHLIGHT_GAIN;
+
+                float surfSlope = length(surfN.xz) / max(abs(surfN.y), 0.001);
+                float rapidGate = max(smoothstep(ASHFOX_RAPIDS_SLOPE_MIN, ASHFOX_RAPIDS_SLOPE_MAX, surfSlope), smoothstep(ASHFOX_RAPIDS_FLOW_MIN, ASHFOX_RAPIDS_FLOW_MAX, flowSpd));
+                float rapidIntensity = rapidGate * (1.0 - fallMask);
+                float rapidCell = lerp(valueNoise(worldXZ * ASHFOX_RAPIDS_MACRO_FREQ - i.flow * (p0 * 2.4)), valueNoise((worldXZ + float2(3.7, 5.1)) * ASHFOX_RAPIDS_MACRO_FREQ - i.flow * (p1 * 2.4)), pBlend);
+                float rapidFine = valueNoise(worldXZ * ASHFOX_RAPIDS_DETAIL_FREQ - i.flow * (p0 * 3.1));
+                float rapidsFoam = rapidIntensity * smoothstep(ASHFOX_RAPIDS_THRESHOLD_MIN, ASHFOX_RAPIDS_THRESHOLD_MAX, rapidCell * 0.65 + rapidFine * 0.35);
+
+                float contactBand = _HasDepthTex > 0.5 ? (1.0 - smoothstep(0.0, ASHFOX_CONTACT_FOAM_DEPTH_M, depth)) : (1.0 - smoothstep(0.0, 0.22, depth));
+                float shoreN1 = valueNoise(worldXZ * 4.5 + float2(t * 0.28, -t * 0.21));
+                float shoreN2 = valueNoise(worldXZ * 11.5 - float2(t * 0.38, t * 0.31));
+                float contactFoam = contactBand * smoothstep(0.42, 0.84, shoreN1 * 0.52 + shoreN2 * 0.48 + (1.0 - smoothstep(0.0, 0.12, depth)) * 0.38);
+
+                float gravStretch = sqrt(max(1.0 + 19.6 * max(-i.worldPos.y, 0.0), 1.0));
+                float2 cellUv = float2(across * 4.5, i.worldPos.y / (0.85 + 0.15 * gravStretch) + t * 2.35);
+                float cellCoarse = valueNoise(floor(cellUv * 2.0) * 0.5);
+                float cellStreak = valueNoise(float2(floor(across * 9.0) * 0.5, cellUv.y * 4.5));
+                float fallFoam = fallMask * smoothstep(0.28, 0.86, cellCoarse * 0.52 + cellStreak * 0.48) * 0.78;
+                float foamScale = max(_FoamStrength, 0.0) / ASHFOX_DEFAULT_FOAM_STRENGTH;
+                float surfaceFoam = saturate(max(contactFoam, rapidsFoam) * foamScale) * (0.35 + 0.65 * distNormFade);
+                float cascadeFoam = saturate(fallFoam * max(foamScale, 0.75));
+                float foam = max(surfaceFoam, cascadeFoam);
+                float3 cascadeCore = lerp(float3(0.14, 0.56, 0.66), float3(ASHFOX_FOAM_RGB), cascadeFoam);
+                col = lerp(col, float3(ASHFOX_FOAM_RGB), surfaceFoam * 0.68);
+                col = lerp(col, cascadeCore, fallMask);
+                float alpha = lerp(max(surfaceAlpha, surfaceFoam * 0.52), clamp(lerp(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, foam), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX), fallMask);
+
+                if (_UnderwaterFactor > 0.001) {
+                    float cosThetaI = max(0.0, dot(-V, N));
+                    float winMask = smoothstep(ASHFOX_SNELL_CRIT_MIN, ASHFOX_SNELL_CRIT_MAX, cosThetaI);
+                    float3 refrAirDir = dot(-V, -N) < -ASHFOX_SNELL_CRIT_COS ? normalize(refract(-V, -N, 1.333)) : normalize(float3(-V.x, 0.05, -V.z));
+                    float3 winSky = sampleSkyFallback(refrAirDir, L);
+                    float3 tirCol = float3(ASHFOX_UW_TINT_RGB) * 0.62 + body * 0.45;
+                    float uwRays = (caustics * 0.72 + rayWave * 0.58) * (max(_GodRayStrength, 0.0) / ASHFOX_DEFAULT_GOD_RAY_STRENGTH);
+                    float3 uwSurfCol = lerp(tirCol, winSky, winMask) + float3(0.06, 0.19, 0.22) * uwRays * (0.35 + 0.65 * winMask);
+                    float3 uwAtten = exp(-dist * float3(ASHFOX_UW_EXT_RGB) * lerp(1.4, 0.6, uwClarity));
+                    float3 uwFinal = lerp(float3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);
+                    col = lerp(col, uwFinal, _UnderwaterFactor);
+                    alpha = lerp(alpha, lerp(0.94, 0.52, winMask), _UnderwaterFactor);
+                } else {
+                    float3 aerialDir = -V;
+                    float fgClear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, dist);
+                    float farMix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
+                    float rayleighT = clamp(1.0 - exp(-max(dist - ASHFOX_AERIAL_NEAR_M, 0.0) * max(_FogDensity, 0.0) * 1.15), 0.0, 0.88) * fgClear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
+                    float3 midSteel = lerp(_SkyColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _HorizonColor.rgb, 0.28), 0.54);
+                    float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _HorizonColor.rgb, 0.65), _FogColor.rgb, 0.42);
+                    float3 scatterCol = lerp(midSteel, farHaze, farMix);
+                    float mieDot = max(dot(aerialDir, L), 0.0);
+                    float miePhase = pow(mieDot, 4.0) * 0.42 + pow(mieDot, 24.0) * 0.38;
+                    scatterCol += _SunColor.rgb * miePhase * ASHFOX_AERIAL_MIE_GAIN * farMix;
+                    float expFog = 1.0 - exp(-pow(dist * max(_FogDensity, 0.0), 2.0));
+                    float totalAerial = saturate(max(rayleighT, expFog) * 1.04);
+                    col = lerp(col, scatterCol, min(totalAerial, 0.96));
+                }
+
+                float lum = max(dot(col, float3(0.2126, 0.7152, 0.0722)), 0.0001);
+                if (lum > 0.78) {
+                    float ex = lum - 0.78;
+                    float sp = ASHFOX_BLOOM_SAFE_MAX_LUM - 0.78;
+                    col *= (0.78 + sp * (ex / (ex + sp))) / lum;
+                }
+                return fixed4(col, alpha);
+            }
+            ENDHLSL
+        }
+    }
+}

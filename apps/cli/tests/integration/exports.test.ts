@@ -170,6 +170,13 @@ sprite apple {
     bundle: true,
     platform: 'node',
     format: 'cjs',
+    loader: {
+      '.glsl': 'text',
+      '.shader': 'text',
+      '.gdshader': 'text',
+      '.cs': 'text',
+      '.gd': 'text',
+    },
     outfile: readerPath,
   });
   const { readDirectoryWorkspace, readGameAssetManifest } = require(readerPath);

@@ -96,6 +96,7 @@ const readOrBuildStudioBytes = async (repoRoot, sourceRoot) => {
   const landingStudioPath = path.join(repoRoot, 'dist/landing/studio.js');
   if (existsSync(landingStudioPath)) return readFile(landingStudioPath);
   const esbuild = require('esbuild');
+  const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
   const bundled = esbuild.buildSync({
     entryPoints: [path.join(sourceRoot, 'studio/index.js')],
     bundle: true,
@@ -103,6 +104,7 @@ const readOrBuildStudioBytes = async (repoRoot, sourceRoot) => {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
+    loader: SDK_TEXT_LOADERS,
     write: false,
   });
   return bundled.outputFiles[0].contents;

@@ -12,6 +12,7 @@
     "jsx": "react-jsx"
   },
   "include": [
+    "../packages/internal-contracts/src/**/*.d.ts",
     "../packages/engine-core/tests/**/*.ts",
     "../packages/audio-core/tests/**/*.ts",
     "../apps/cli/tests/**/*.ts"

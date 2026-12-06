@@ -454,6 +454,29 @@
         "forbiddenRelativeTargets": [
           "packages/engine-core/"
         ]
+      },
+      {
+        "source": "library/sdk/three/",
+        "extensions": [
+          ".glsl",
+          ".ts"
+        ],
+        "allowedExternalImports": [
+          "three"
+        ],
+        "forbiddenExternalPrefixes": [
+          "@ashfox/",
+          "node:"
+        ],
+        "forbiddenExternalPackageRoots": [
+          "node",
+          "react"
+        ],
+        "forbiddenRelativeTargets": [
+          "apps/",
+          "packages/",
+          "scripts/"
+        ]
       }
     ],
     "forbiddenDependencies": [

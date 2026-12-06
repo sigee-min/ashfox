@@ -1,4 +1,5 @@
 import {
+  parseSdkTargetSpec,
   type GeneratedSdkFile,
   type SdkGenerationOptions,
   type SdkManifestInput,
@@ -10,9 +11,15 @@ import { THREE_SDK_STRATEGY } from './three';
 import { UNITY_SDK_STRATEGY } from './unity';
 
 export {
+  LATEST_SDK_MAJOR,
   SDK_TARGETS,
+  SUPPORTED_SDK_MAJORS,
+  parseSdkTargetSpec,
+  resolveSdkMajor,
   type GeneratedSdkFile,
+  type ResolvedSdkSpec,
   type SdkGenerationOptions,
+  type SdkMajor,
   type SdkManifestAsset,
   type SdkManifestInput,
   type SdkTarget,
@@ -24,14 +31,23 @@ export const SDK_GENERATORS: Readonly<Record<SdkTarget, SdkTargetStrategy>> = Ob
   godot: GODOT_SDK_STRATEGY,
 });
 
-/** Generate zero-dependency runtime SDK source files for a single engine target. */
+/** Generate zero-dependency runtime SDK source files for a single target or `target@v<major>` spec. */
 export const generateRuntimeSdk = (
-  target: SdkTarget,
+  targetOrSpec: string,
   manifest?: SdkManifestInput,
   options?: Omit<SdkGenerationOptions, 'manifest'>,
 ): readonly GeneratedSdkFile[] => {
-  const strategy = SDK_GENERATORS[target];
-  return strategy.files({ ...options, ...(manifest ? { manifest } : {}) });
+  const { target, major } = parseSdkTargetSpec(targetOrSpec);
+  if (options?.major !== undefined && options.major !== major) {
+    throw new Error(
+      `Conflicting major version "${options.major}" vs "${major}" for SDK target "${target}".`,
+    );
+  }
+  return SDK_GENERATORS[target].files({
+    ...options,
+    major,
+    ...(manifest ? { manifest } : {}),
+  });
 };
 
 /** Generate runtime SDK source files across all supported engine targets. */

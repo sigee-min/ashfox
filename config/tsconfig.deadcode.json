@@ -14,12 +14,14 @@
   },
   "include": [
     "../packages/engine-core/src/**/*.ts",
+    "../packages/internal-contracts/src/**/*.d.ts",
     "../packages/engine-core/tests/**/*.ts",
     "../packages/internal-contracts/src/**/*.ts",
     "../apps/cli/src/**/*.ts",
     "../packages/asset-build/src/**/*.ts",
     "../packages/audio-core/src/**/*.ts",
     "../packages/audio-core/tests/**/*.ts",
-    "../packages/render-core/src/**/*.ts"
+    "../packages/render-core/src/**/*.ts",
+    "../library/sdk/three/v185/**/*.ts"
   ]
 }

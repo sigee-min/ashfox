@@ -4,8 +4,7 @@ import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
-import { GD_WORLD_LINES } from '../../src/sdk/godot/world';
-import { CS_WORLD_TYPES } from '../../src/sdk/unity/world';
+import { generateRuntimeSdk } from '../../src/sdk';
 import { compileTestWorld } from '../support/world';
 
 // Regression (#R4-12/#R4-19/#R4-13/#R4-20/#R4-21): settlement footprints were hand-typed boxes
@@ -224,12 +223,13 @@ assert.equal(
   'wolf',
   'time filter removes night entries',
 );
-const gd = GD_WORLD_LINES.join('\n');
-const cs = CS_WORLD_TYPES.join('\n');
+const gd = generateRuntimeSdk('godot').find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+const cs = generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 for (const text of [gd, cs]) {
-  assert.match(text, /2654435769/);
-  assert.match(text, /<< 13/);
-  assert.match(text, />> 17/);
-  assert.match(text, /<< 5/);
+  assert.match(text, /(?:2654435769|0x9E3779B9)/i);
+  assert.match(text, /=\s*13\b/);
+  assert.match(text, /=\s*17\b/);
+  assert.match(text, /=\s*5\b/);
+  assert.match(text, /<<\s*(?:13|ASHFOX_ENCOUNTER_XA|AshfoxSdkTuning\.EncounterXa)/);
   assert.doesNotMatch(text, /RandomNumberGenerator|System\.Random/);
 }

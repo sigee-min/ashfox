@@ -41,11 +41,17 @@ export {
 } from '../export/targets/gltf/animation/crowdBat';
 export * from '../hooks/index';
 export {
+  LATEST_SDK_MAJOR,
   SDK_GENERATORS,
   SDK_TARGETS,
+  SUPPORTED_SDK_MAJORS,
   generateAllRuntimeSdks,
   generateRuntimeSdk,
+  parseSdkTargetSpec,
+  resolveSdkMajor,
   type GeneratedSdkFile,
+  type ResolvedSdkSpec,
+  type SdkMajor,
   type SdkManifestAsset,
   type SdkManifestInput,
   type SdkTarget,

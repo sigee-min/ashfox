@@ -21,3 +21,4 @@ export {
   loadGlbFromCache,
 } from './glbCache';
 export { createLodController, type LodController, type LodState } from './lodController';
+export { bindWorldRootPom } from './worldWaterPom';
