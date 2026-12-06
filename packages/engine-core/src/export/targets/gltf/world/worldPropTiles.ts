@@ -6,7 +6,6 @@ import {
 
 export const PROP_SURFACE_ROLES = [
   'prop_bark',
-  'prop_bark_top',
   'prop_bark_pale',
   'prop_leaf_broad',
   'prop_leaf_birch',

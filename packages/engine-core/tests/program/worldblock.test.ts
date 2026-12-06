@@ -14,6 +14,9 @@ import {
   TERRAIN_ATLAS_TILES,
   atlasTileIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
+import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
+import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import {
   STRATA_MID_DEPTH,
   TERRAIN_SURFACE_STRATA,
@@ -77,9 +80,9 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [123217, 47454, 11828],
-  lodTriangles: [61636, 23728, 5914],
-  g3NonManifoldEdges: 516,
+  lodVertices: [123505, 47594, 11852],
+  lodTriangles: [61776, 23798, 5926],
+  g3NonManifoldEdges: 509,
   g4CoarseSameLodWallOverlapM2: [292, 1056],
 } as const;
 
@@ -208,7 +211,7 @@ const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly Ch
   }
   // G1 lock: every LOD0 greedy quad maps to an integer grid rect and valid Texture2DArray layer.
   for (const k of Object.keys(g1) as (keyof typeof g1)[]) assert.equal(g1[k], 0, `G1 ${k}`);
-  for (const tile of ['grass_lip', 'dirt', 'alpine_cliff', 'grass_top'] as const)
+  for (const tile of ['dirt', 'alpine_cliff', 'grass_top'] as const)
     assert.ok(seen.has(`side:${atlasTileIndex(tile)}`), `side ${tile}`);
   // G3 lock: 0 open cracks inside every chunk; greedy merging + closed overhangs permit greedy T-vertices.
   assert.equal(g3.openEdgeM, 0, 'G3 open edge metres');
@@ -352,12 +355,33 @@ const assertNoBakedLight = (
 const assertExhaustiveStrata = (): void => {
   assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...TERRAIN_ATLAS_TILES].sort());
   assert.equal(STRATA_MID_DEPTH, 3);
-  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.topCap, 'beach_sand');
-  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'terracotta');
+  for (const tile of TERRAIN_ATLAS_TILES) {
+    assert.ok(!tile.endsWith('_lip'), `forbidden *_lip tile in TERRAIN_ATLAS_TILES: ${tile}`);
+    assert.equal(
+      TERRAIN_SURFACE_STRATA[tile].topCap,
+      tile,
+      `6-face invariant: TERRAIN_SURFACE_STRATA.${tile}.topCap must equal ${tile}`,
+    );
+  }
+  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'beach_sand');
+  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'terracotta');
   assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_rock');
   assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_cliff');
-  assert.equal(TERRAIN_SURFACE_STRATA.terracotta.topCap, 'terracotta');
   assert.equal(TERRAIN_SURFACE_STRATA.terracotta.midLayer, 'terracotta');
+  assert.equal(
+    (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
+    false,
+    'prop_bark_top must not exist in PROP_SURFACE_ROLES',
+  );
+  const oakTrunk = buildProceduralPropBundle('oak_tree').trunk;
+  assert.ok(oakTrunk.positions.length > 0);
+  const matExtras = (
+    buildTerrainPbrMaterial(1).extras as {
+      ashfoxTerrainArray: { lipLayers: readonly number[]; orientableLayers: readonly number[] };
+    }
+  ).ashfoxTerrainArray;
+  assert.deepEqual(matExtras.lipLayers, []);
+  assert.deepEqual(matExtras.orientableLayers, []);
 };
 
 const assertGreedyUvTransform = (): void => {

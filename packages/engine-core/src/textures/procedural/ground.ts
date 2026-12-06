@@ -1,6 +1,6 @@
 import { clamp, smoothstep } from '@ashfox/internal-contracts';
 import type { TexelSample } from './contract';
-import { mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
+import { mixRgb, periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 import { GROUND_PALETTES as P } from './palette';
 
 export const sampleGrassTop = (u: number, v: number): TexelSample => {
@@ -38,7 +38,7 @@ export const sampleDirt = (u: number, v: number): TexelSample => {
 };
 
 export const sampleDirtPath = (u: number, v: number): TexelSample => {
-  const tread = warpedFbm2(u, v, 4, 6, 0.07, 4, 307);
+  const tread = warpedFbm2(u, v, 5, 5, 0.07, 4, 307);
   const stone = periodicVoronoi2(u, v, 10, 10, 0.9, 337);
   const fine = periodicFbm2(u, v, 16, 16, 2, 367);
   let rgb = mixRgb(P.pathDark, P.pathMid, smoothstep(0.25, 0.78, tread));
@@ -51,53 +51,35 @@ export const sampleDirtPath = (u: number, v: number): TexelSample => {
   return { rgb, height, roughness, region: 'path' };
 };
 
-export const sampleGrassLip = (u: number, v: number): TexelSample => {
-  const macroNoise = periodicFbm2(u, 0.25, 8, 2, 2, 401);
-  const bladeTeeth = periodicFbm2(u + 0.17, 0.5, 16, 2, 2, 419);
-  const stepped = Math.round(clamp(macroNoise * 0.45 + bladeTeeth * 0.55, 0, 1) * 7) / 7;
-  const drape = 0.58 + stepped * 0.14;
-  if (v <= drape) {
-    const turf = sampleGrassTop(u, v);
-    const lipRim = smoothstep(drape - 0.035, drape, v);
-    return {
-      rgb: scaleRgb(turf.rgb, 1 - lipRim * 0.14),
-      height: clamp(turf.height + 0.14 - lipRim * 0.18, 0, 1),
-      roughness: turf.roughness,
-      region: 'cap',
-    };
-  }
-  const soil = sampleDirt(u, v);
-  const overhangShadow = 1 - (1 - smoothstep(drape, drape + 0.055, v)) * 0.24;
-  return {
-    rgb: scaleRgb(soil.rgb, overhangShadow),
-    height: clamp(soil.height * 0.85, 0, 1),
-    roughness: soil.roughness,
-    region: 'soil',
-  };
-};
-
 export const sampleBeachSand = (u: number, v: number): TexelSample => {
-  const warp = periodicFbm2(u, v, 4, 4, 3, 503) - 0.5;
-  const ripple = Math.sin((u * 3 + v * 2 + warp * 0.45) * Math.PI * 2) * 0.5 + 0.5;
-  const grain = periodicFbm2(u, v, 20, 20, 2, 541);
-  const shell = periodicVoronoi2(u, v, 16, 16, 0.9, 577);
-  let rgb = mixRgb(P.sandShadow, P.sandMid, smoothstep(0.2, 0.8, ripple * 0.7 + grain * 0.3));
-  rgb = mixRgb(rgb, P.sandLight, smoothstep(0.55, 0.95, ripple) * 0.65);
-  if (shell.f1 < 0.14 && shell.cellHash > 0.86) rgb = mixRgb(rgb, P.sandShell, 0.45);
-  const height = clamp(0.28 + ripple * 0.46 + grain * 0.18, 0, 1);
-  const roughness = clamp(0.84 - ripple * 0.08, 0.7, 0.9);
+  const dune = warpedFbm2(u, v, 4, 4, 0.09, 4, 503);
+  const micro = periodicFbm2(u, v, 18, 18, 3, 541);
+  const grain = periodicVoronoi2(u, v, 16, 16, 0.9, 577);
+  const blend = clamp(dune * 0.65 + micro * 0.35, 0, 1);
+  let rgb = mixRgb(P.sandShadow, P.sandMid, smoothstep(0.2, 0.8, blend));
+  rgb = mixRgb(rgb, P.sandLight, smoothstep(0.52, 0.9, blend) * 0.65);
+  if (grain.f1 < 0.16 && grain.cellHash > 0.84) rgb = mixRgb(rgb, P.sandShell, 0.42);
+  const shellLift = (1 - smoothstep(0.12, 0.28, grain.f1)) * 0.06;
+  const height = clamp(0.28 + dune * 0.44 + micro * 0.22 + shellLift, 0, 1);
+  const roughness = clamp(0.84 - dune * 0.08, 0.7, 0.9);
   return { rgb, height, roughness, region: 'sand' };
 };
 
 export const sampleTerracotta = (u: number, v: number): TexelSample => {
-  const warp = (periodicFbm2(u, v, 4, 4, 3, 607) - 0.5) * 0.14;
-  const strata = Math.sin((v * 5 + warp * 3.5) * Math.PI * 2) * 0.5 + 0.5;
-  const grain = warpedFbm2(u, v, 8, 8, 0.06, 3, 641);
-  let rgb = mixRgb(P.terraDeep, P.terraMid, smoothstep(0.2, 0.8, strata));
-  rgb = mixRgb(rgb, P.terraOchre, smoothstep(0.55, 0.92, strata * 0.65 + grain * 0.35) * 0.75);
-  rgb = mixRgb(rgb, P.terraPale, smoothstep(0.75, 0.98, grain) * 0.35);
-  const height = clamp(0.24 + strata * 0.44 + grain * 0.28, 0, 1);
-  const roughness = clamp(0.88 - strata * 0.08, 0.74, 0.93);
+  const clay = warpedFbm2(u, v, 5, 5, 0.11, 4, 607);
+  const mineral = periodicVoronoi2(u, v, 10, 10, 0.85, 629);
+  const grain = periodicFbm2(u, v, 16, 16, 3, 641);
+  const tone = clamp(clay * 0.62 + grain * 0.38, 0, 1);
+  let rgb = mixRgb(P.terraDeep, P.terraMid, smoothstep(0.22, 0.78, tone));
+  rgb = mixRgb(
+    rgb,
+    P.terraOchre,
+    smoothstep(0.52, 0.9, clay * 0.6 + mineral.cellHash * 0.4) * 0.72,
+  );
+  rgb = mixRgb(rgb, P.terraPale, smoothstep(0.72, 0.96, grain) * 0.35);
+  const pit = (1 - smoothstep(0.08, 0.24, mineral.f1)) * 0.12;
+  const height = clamp(0.26 + clay * 0.44 + grain * 0.24 - pit, 0, 1);
+  const roughness = clamp(0.88 - clay * 0.08, 0.74, 0.93);
   return { rgb, height, roughness, region: 'terracotta' };
 };
 
@@ -124,35 +106,13 @@ export const sampleTundraLichen = (u: number, v: number): TexelSample => {
 };
 
 export const sampleSnowTop = (u: number, v: number): TexelSample => {
-  const drift = warpedFbm2(u, v, 3, 3, 0.12, 4, 907);
-  const wind = Math.sin((u * 2 + v + drift * 0.35) * Math.PI * 2) * 0.5 + 0.5;
+  const drift = warpedFbm2(u, v, 5, 5, 0.12, 4, 907);
+  const powder = periodicFbm2(u, v, 8, 8, 3, 929);
   const sparkle = periodicFbm2(u, v, 24, 24, 2, 941);
-  let rgb = mixRgb(P.snowShadow, P.snowMid, smoothstep(0.2, 0.78, drift * 0.65 + wind * 0.35));
+  const blend = drift * 0.65 + powder * 0.35;
+  let rgb = mixRgb(P.snowShadow, P.snowMid, smoothstep(0.2, 0.78, blend));
   rgb = mixRgb(rgb, P.snowBright, smoothstep(0.55, 0.92, drift) * 0.75);
-  const height = clamp(0.25 + drift * 0.52 + wind * 0.18, 0, 1);
+  const height = clamp(0.25 + drift * 0.52 + powder * 0.18, 0, 1);
   const roughness = clamp(0.68 - sparkle * 0.16, 0.48, 0.74);
   return { rgb, height, roughness, region: 'snow' };
-};
-
-export const sampleSnowLip = (u: number, v: number): TexelSample => {
-  const edgeNoise = periodicFbm2(u, 0.2, 6, 2, 3, 977);
-  const drape = 0.24 + edgeNoise * 0.13;
-  if (v <= drape) {
-    const snow = sampleSnowTop(u, v);
-    const lipRim = smoothstep(drape - 0.05, drape, v);
-    return {
-      rgb: mixRgb(snow.rgb, P.snowShadow, lipRim * 0.45),
-      height: clamp(snow.height + 0.14 - lipRim * 0.18, 0, 1),
-      roughness: snow.roughness,
-      region: 'cap',
-    };
-  }
-  const earth = sampleDirt(u, v);
-  const shadow = 1 - (1 - smoothstep(drape, drape + 0.06, v)) * 0.16;
-  return {
-    rgb: scaleRgb(earth.rgb, shadow),
-    height: clamp(earth.height * 0.85, 0, 1),
-    roughness: earth.roughness,
-    region: 'soil',
-  };
 };

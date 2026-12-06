@@ -19,24 +19,18 @@ import {
   type TileSurface,
 } from './worldAtlasPbr';
 import {
+  applyCliffWeatheringStreaks,
   encodeTerrainAtlasPngs,
   renderTerrainAtlasRaw,
   type AtlasRgb,
   type TerrainAtlasRaw,
   type TerrainPbrAtlas,
 } from './worldAtlasCustom';
-import {
-  applyCliffWeatheringStreaks,
-  buildMossLipSurface,
-  enhanceLipUndercut,
-} from './worldAtlasLip';
 
 export const TERRAIN_ATLAS_TILES = [
   'grass_top',
-  'grass_lip',
   'moss',
   'snow_top',
-  'snow_lip',
   'alpine_rock',
   'dark_basalt',
   'terracotta',
@@ -52,7 +46,6 @@ export const TERRAIN_ATLAS_TILES = [
   'bridge_arch',
   'dirt',
   'dirt_path',
-  'moss_lip',
   'alpine_cliff',
   'alpine_cliff_b',
   'alpine_cliff_c',
@@ -146,20 +139,8 @@ const synthesizeSingleTile = (
   surfaces: Map<string, TileSurface>,
   metallic: Map<string, number>,
 ): void => {
-  if (tile === 'moss_lip') {
-    const built = buildMossLipSurface(
-      surfaces.get('moss') ?? synthesizeProceduralTerrainTile('moss', size),
-      surfaces.get('dirt') ?? synthesizeProceduralTerrainTile('dirt', size),
-      0,
-    );
-    surfaces.set(tile, built);
-    metallic.set(tile, built.metallic);
-    return;
-  }
   let surface = synthesizeProceduralTerrainTile(tile, size);
-  if (tile === 'grass_lip' || tile === 'snow_lip') {
-    surface = enhanceLipUndercut(surface, tile);
-  } else if (tile.startsWith('alpine_cliff')) {
+  if (tile.startsWith('alpine_cliff')) {
     const fam: readonly string[] = TERRAIN_TILE_FAMILIES.alpine_cliff;
     surface = applyCliffWeatheringStreaks(surface, Math.max(0, fam.indexOf(tile)), fam.length);
   } else if (tile.startsWith('dark_basalt')) {
@@ -174,9 +155,8 @@ const synthesizeTerrainTiles = (size: BlockTilePx = TERRAIN_TILE_PX): CompiledTe
   const surfaces = new Map<string, TileSurface>();
   const metallic = new Map<string, number>();
   for (const tile of TERRAIN_ATLAS_TILES) {
-    if (tile !== 'moss_lip') synthesizeSingleTile(tile, size, surfaces, metallic);
+    synthesizeSingleTile(tile, size, surfaces, metallic);
   }
-  synthesizeSingleTile('moss_lip', size, surfaces, metallic);
   appendPropTileSurfaces(surfaces, metallic, size);
   return { surfaces, metallic };
 };

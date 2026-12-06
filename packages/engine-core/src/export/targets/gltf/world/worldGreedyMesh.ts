@@ -11,7 +11,6 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { columnGridIndex, type ChunkColumnScratch } from './worldColumns';
 import {
   columnSolidIntervals,
-  pickRiserBandStrata,
   subtractInterval,
   type RiserDir,
   type RiserGrid,
@@ -20,10 +19,6 @@ import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { sampleColumnSkyLight } from './worldSkyLight';
 import { aoQuadUv1, computeRiserCornerAo, computeTopCornerAo } from './worldTerrainAo';
 
-const GRASS_LIP_IDX = atlasTileIndex('grass_lip');
-const MOSS_LIP_IDX = atlasTileIndex('moss_lip');
-const SNOW_LIP_IDX = atlasTileIndex('snow_lip');
-
 const STRATA_INDICES: readonly (readonly [number, number, number])[] = TERRAIN_ATLAS_TILES.map(
   (tile) => {
     const s = TERRAIN_SURFACE_STRATA[tile];
@@ -31,9 +26,6 @@ const STRATA_INDICES: readonly (readonly [number, number, number])[] = TERRAIN_A
   },
 );
 const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
-
-const isLipLayer = (tile: number): boolean =>
-  tile === GRASS_LIP_IDX || tile === MOSS_LIP_IDX || tile === SNOW_LIP_IDX;
 
 const quant15 = (v: number): number => Math.round(clamp01(v) * 15);
 const dequant15 = (q: number): number => q / 15;
@@ -240,7 +232,7 @@ const emitRiserStrataQuad = (
   const b = a === s1 ? s0 : s1;
   const [ax, az, bx, bz] = isX ? [fixed, a, fixed, b] : [a, fixed, b, fixed];
   const uSpan = s1 - s0;
-  const hSpan = isLipLayer(layer) ? Math.min(1, cy1 - cy0) : cy1 - cy0;
+  const hSpan = cy1 - cy0;
   pushTerrainQuad(
     buf,
     [ax, cy0, az, bx, cy0, bz, bx, cy1, bz, ax, cy1, az],
@@ -268,11 +260,11 @@ const buildStrataBandsForSpan = (
   top: number,
   strata: readonly [number, number, number],
 ): readonly (readonly [number, number, number])[] => {
-  const lipBot = Math.max(yBot, top - 1);
+  const topCapBot = Math.max(yBot, top - 1);
   const midBot = Math.max(yBot, top - 1 - STRATA_MID_DEPTH);
   const bands: [number, number, number][] = [];
-  if (yTop > lipBot && lipBot < top) {
-    bands.push([lipBot, yTop, strata[0]]);
+  if (yTop > topCapBot && topCapBot < top) {
+    bands.push([topCapBot, yTop, strata[0]]);
   } else if (yTop === top && yTop - yBot >= 1 && yBot < top - 1) {
     bands.push([top - 1, top, strata[0]]);
   }
@@ -398,20 +390,7 @@ const collectCellRiserBands = (
   const out: RiserBandRun[] = [];
   for (const [yBot, yTop] of exposed) {
     if (yTop <= yBot + 1e-4 || (inside && yTop <= hf.oceanFloor - 1)) continue;
-    const bandStrata = pickRiserBandStrata(
-      g,
-      d,
-      lx,
-      lz,
-      top,
-      yBot,
-      yTop,
-      topTile,
-      outerWx,
-      outerWz,
-      strata,
-    );
-    pushBandsForInterval(g, d, fixed, along0, wx, wz, top, bandStrata, yBot, yTop, out);
+    pushBandsForInterval(g, d, fixed, along0, wx, wz, top, strata, yBot, yTop, out);
   }
   return out;
 };

@@ -291,6 +291,11 @@ const run = async (): Promise<void> => {
   const deadGrid = buildSpeciesGrid('dead_tree', createMulberry32(hashString('dead_tree')));
   const pineGrid = buildSpeciesGrid('pine_tree', createMulberry32(hashString('pine_tree')));
   const palmGrid = buildSpeciesGrid('palm_tree', createMulberry32(hashString('palm_tree')));
+  assert.equal(
+    (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
+    false,
+    'prop_bark_top purged from PROP_SURFACE_ROLES',
+  );
   assert.ok(gridRoles(oakGrid).has('prop_bark') && !gridRoles(oakGrid).has('prop_leaf_broad'));
   assert.ok(
     gridRoles(birchGrid).has('prop_bark_pale') && !gridRoles(birchGrid).has('prop_leaf_broad'),

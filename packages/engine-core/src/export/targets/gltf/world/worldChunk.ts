@@ -17,12 +17,7 @@ import type {
   GltfTexture,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import {
-  ATLAS_SLOT_COUNT,
-  TERRAIN_ATLAS_SPEC,
-  atlasTileIndex,
-  buildTerrainPbrAtlas,
-} from './worldAtlas';
+import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
 import type { WorldBoxCollider } from './worldColliders';
 import { buildFloraAtlasPng } from './worldFloraTex';
@@ -315,12 +310,6 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
 const AO_LUT_TEXTURE_INDEX = 3;
 export const FLORA_BASE_TEXTURE_INDEX = 4;
 
-const LIP_INDICES = [
-  atlasTileIndex('grass_lip'),
-  atlasTileIndex('moss_lip'),
-  atlasTileIndex('snow_lip'),
-];
-
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + glTF 2.0 valid base maps). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
@@ -352,8 +341,8 @@ export const buildTerrainPbrMaterial = (
       rows: TERRAIN_ATLAS_SPEC.rows,
       tilePx: TERRAIN_ATLAS_SPEC.tilePx,
       layerCount: ATLAS_SLOT_COUNT,
-      orientableLayers: new Array<number>(ATLAS_SLOT_COUNT).fill(0),
-      lipLayers: LIP_INDICES,
+      orientableLayers: [],
+      lipLayers: [],
       hasOrmhHeight: true,
       pomDepthM: TILE_NORMAL_DEPTH_M,
       macroScaleM: [24, 96],

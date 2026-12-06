@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict';
-import { sampleGrassLip, sampleGrassTop } from '../../src/textures/procedural/ground';
+import {
+  sampleBeachSand,
+  sampleDirt,
+  sampleDirtPath,
+  sampleGrassTop,
+  sampleSnowTop,
+  sampleTerracotta,
+} from '../../src/textures/procedural/ground';
 
-// Periodic boundary continuity: sampleGrassTop and sampleGrassLip wrap seamlessly across u=0/1 and v=0/1.
+// Periodic boundary continuity: natural ground samplers wrap seamlessly across u=0/1 and v=0/1.
 const assertPeriodicContinuity = (): void => {
+  const samplers = [
+    ['grass_top', sampleGrassTop],
+    ['dirt', sampleDirt],
+    ['dirt_path', sampleDirtPath],
+    ['beach_sand', sampleBeachSand],
+    ['terracotta', sampleTerracotta],
+    ['snow_top', sampleSnowTop],
+  ] as const;
   const steps = 32;
-  for (let i = 0; i < steps; i += 1) {
-    const t = i / steps;
-    const u0 = sampleGrassTop(0, t);
-    const u1 = sampleGrassTop(1 - 1e-9, t);
-    const v0 = sampleGrassTop(t, 0);
-    const v1 = sampleGrassTop(t, 1 - 1e-9);
-    for (let c = 0; c < 3; c += 1) {
-      assert.ok(Math.abs(u0.rgb[c]! - u1.rgb[c]!) < 1e-3, `grass_top U seam mismatch at t=${t}`);
-      assert.ok(Math.abs(v0.rgb[c]! - v1.rgb[c]!) < 1e-3, `grass_top V seam mismatch at t=${t}`);
-    }
-    assert.ok(Math.abs(u0.height - u1.height) < 1e-3, `grass_top U height seam at t=${t}`);
-    assert.ok(Math.abs(v0.height - v1.height) < 1e-3, `grass_top V height seam at t=${t}`);
-
-    const lip0 = sampleGrassLip(0, t);
-    const lip1 = sampleGrassLip(1 - 1e-9, t);
-    for (let c = 0; c < 3; c += 1) {
-      assert.ok(Math.abs(lip0.rgb[c]! - lip1.rgb[c]!) < 1e-3, `grass_lip U seam at t=${t}`);
+  for (const [name, sample] of samplers) {
+    for (let i = 0; i < steps; i += 1) {
+      const t = i / steps;
+      const u0 = sample(0, t);
+      const u1 = sample(1 - 1e-9, t);
+      const v0 = sample(t, 0);
+      const v1 = sample(t, 1 - 1e-9);
+      for (let c = 0; c < 3; c += 1) {
+        assert.ok(Math.abs(u0.rgb[c]! - u1.rgb[c]!) < 1e-3, `${name} U seam mismatch at t=${t}`);
+        assert.ok(Math.abs(v0.rgb[c]! - v1.rgb[c]!) < 1e-3, `${name} V seam mismatch at t=${t}`);
+      }
+      assert.ok(Math.abs(u0.height - u1.height) < 1e-3, `${name} U height seam at t=${t}`);
+      assert.ok(Math.abs(v0.height - v1.height) < 1e-3, `${name} V height seam at t=${t}`);
     }
   }
 };
@@ -57,33 +68,46 @@ const assertNoRadialSwirl = (): void => {
   );
 };
 
-// Lush grass_lip check: irregular hanging grass blades overhang 60%-72% down the block face.
-const assertGrassLipOverhang = (): void => {
-  let capCount = 0;
-  let total = 0;
-  for (let x = 0; x < 32; x += 1) {
-    const u = (x + 0.5) / 32;
-    let firstSoilV = 1;
-    for (let y = 0; y < 64; y += 1) {
-      const v = (y + 0.5) / 64;
-      const s = sampleGrassLip(u, v);
-      total += 1;
-      if (s.region === 'cap') {
-        capCount += 1;
-      } else if (firstSoilV === 1) {
-        firstSoilV = v;
+// Isotropic ground check: natural ground tiles must not have horizontal/vertical/diagonal zebra stripes.
+const assertIsotropicGround = (): void => {
+  const n = 64;
+  for (const [name, sample] of [
+    ['beach_sand', sampleBeachSand],
+    ['terracotta', sampleTerracotta],
+    ['dirt', sampleDirt],
+    ['dirt_path', sampleDirtPath],
+    ['snow_top', sampleSnowTop],
+  ] as const) {
+    const rowMeans = new Float64Array(n);
+    const colMeans = new Float64Array(n);
+    const diagMeans = new Float64Array(n);
+    let total = 0;
+    for (let y = 0; y < n; y += 1) {
+      const v = (y + 0.5) / n;
+      for (let x = 0; x < n; x += 1) {
+        const u = (x + 0.5) / n;
+        const lum =
+          0.2126 * sample(u, v).rgb[0] +
+          0.7152 * sample(u, v).rgb[1] +
+          0.0722 * sample(u, v).rgb[2];
+        rowMeans[y] = rowMeans[y]! + lum / n;
+        colMeans[x] = colMeans[x]! + lum / n;
+        const d = (x + y) % n;
+        diagMeans[d] = diagMeans[d]! + lum / n;
+        total += lum;
       }
     }
-    assert.ok(
-      firstSoilV >= 0.58 && firstSoilV <= 0.78,
-      `grass_lip overhang depth out of range at u=${u}: ${firstSoilV}`,
-    );
+    const mean = total / (n * n);
+    const maxRowDev = Math.max(...Array.from(rowMeans, (m) => Math.abs(m - mean)));
+    const maxColDev = Math.max(...Array.from(colMeans, (m) => Math.abs(m - mean)));
+    const maxDiagDev = Math.max(...Array.from(diagMeans, (m) => Math.abs(m - mean)));
+    assert.ok(maxRowDev < 0.04, `${name} horizontal stripe bias ${maxRowDev.toFixed(4)}`);
+    assert.ok(maxColDev < 0.04, `${name} vertical stripe bias ${maxColDev.toFixed(4)}`);
+    assert.ok(maxDiagDev < 0.04, `${name} diagonal stripe bias ${maxDiagDev.toFixed(4)}`);
   }
-  const capFrac = capCount / total;
-  assert.ok(capFrac >= 0.58 && capFrac <= 0.75, `grass_lip drape fraction ${capFrac}`);
 };
 
 assertPeriodicContinuity();
 assertNoRadialSwirl();
-assertGrassLipOverhang();
-console.log('grasstex: periodic continuity, non-radial turf, and 60-72% grass_lip verified');
+assertIsotropicGround();
+console.log('grasstex: periodic continuity, non-radial turf, and isotropic ground verified');
