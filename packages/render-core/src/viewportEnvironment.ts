@@ -263,6 +263,24 @@ const addStudioSoftboxPanel = (
   disposables.push(geom, mat);
 };
 
+const studioPmremByRenderer = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+
+const getStudioPmremGenerator = (renderer: THREE.WebGLRenderer): THREE.PMREMGenerator => {
+  const existing = studioPmremByRenderer.get(renderer);
+  if (existing) return existing;
+  const created = new THREE.PMREMGenerator(renderer);
+  studioPmremByRenderer.set(renderer, created);
+  return created;
+};
+
+/** Disposes and evicts the cached studio PMREMGenerator for `renderer` (e.g., on context loss/dispose). */
+export const resetStudioEnvironmentCache = (renderer: THREE.WebGLRenderer): void => {
+  const existing = studioPmremByRenderer.get(renderer);
+  if (!existing) return;
+  existing.dispose();
+  studioPmremByRenderer.delete(renderer);
+};
+
 /**
  * The single studio IBL authority: capture surfaces, the dev viewer and the
  * landing viewer all bake reflections from this cyclorama + softbox scene.
@@ -270,7 +288,7 @@ const addStudioSoftboxPanel = (
 export const createStudioEnvironmentMap = (
   renderer: THREE.WebGLRenderer,
 ): THREE.WebGLRenderTarget => {
-  const pmrem = new THREE.PMREMGenerator(renderer);
+  const pmrem = getStudioPmremGenerator(renderer);
   const envScene = new THREE.Scene();
   envScene.background = new THREE.Color('#8c98ab');
   const disposables: { dispose: () => void }[] = [];
@@ -281,7 +299,6 @@ export const createStudioEnvironmentMap = (
   addStudioSoftboxPanel(envScene, disposables, '#6c7686', 1.2, [18, 0.5, 18], [0, -8, 0]);
   const target = pmrem.fromScene(envScene, 0.04);
   for (const item of disposables) item.dispose();
-  pmrem.dispose();
   return target;
 };
 

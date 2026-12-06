@@ -51,15 +51,18 @@ const createStudioController = (host, initialOptions = {}) => {
   const drawScene = (cam, renderer) => {
     if (!stage.render(cam)) renderer.render(scene, cam);
     renderedFrames += 1;
-    host.dataset.renderedFrames = String(renderedFrames);
-    host.dataset.cameraAzimuth = `${cam.position.x.toFixed(4)},${cam.position.z.toFixed(4)}`;
-    host.dataset.clipTime = Number(motion.getState().time || 0).toFixed(4);
-    host.dataset.sectionCut = section.getCurrent().toFixed(3);
+  };
+
+  const resolveMaxDpr = (domain, explicitMax) => {
+    if (typeof explicitMax === 'number' && Number.isFinite(explicitMax) && explicitMax > 0) {
+      return explicitMax;
+    }
+    return domain === 'world' ? 1.5 : 2;
   };
 
   const vp = createViewportHost(host, {
     ariaLabel: siteCopy.previewLabel || 'Interactive 3D model',
-    maxPixelRatio: initialOptions.maxPixelRatio,
+    maxPixelRatio: resolveMaxDpr(currentDomain, initialOptions.maxPixelRatio),
     minIntervalMs: initialOptions.maxFps ? 1000 / initialOptions.maxFps : 0,
     canDraw: () => !contextLost && ready,
     onResize: () => {
@@ -88,6 +91,7 @@ const createStudioController = (host, initialOptions = {}) => {
     },
     onContextLost: () => {
       contextLost = true;
+      ibl.invalidate();
       emitState();
     },
     onContextRestored: () => {
@@ -98,13 +102,10 @@ const createStudioController = (host, initialOptions = {}) => {
     },
   });
 
-  if (initialOptions.maxPixelRatio) {
-    vp.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialOptions.maxPixelRatio));
-  }
   const renderer = vp.renderer;
   ibl = createStudioIbl(renderer, scene);
   stage = createStudioStage(scene, renderer, host);
-  studioControls = createStudioControls(vp.canvas, host, reducedQuery, () => emitState());
+  studioControls = createStudioControls(host, host, reducedQuery, () => emitState());
   section = createSectionCut(renderer);
 
   const getState = () => ({
@@ -115,6 +116,8 @@ const createStudioController = (host, initialOptions = {}) => {
     error: errorMsg,
     contextLost,
     fullscreen: document.fullscreenElement === host,
+    renderedFrames,
+    sectionCut: section.getCurrent(),
     ...motion.getState(),
     ...stage.getState(),
     ...studioControls.getState(),
@@ -157,6 +160,12 @@ const createStudioController = (host, initialOptions = {}) => {
 
     currentSrc = src;
     currentDomain = domain;
+    vp.setPixelRatio(
+      Math.min(
+        window.devicePixelRatio || 1,
+        resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio),
+      ),
+    );
     if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
     if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
     if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
@@ -167,10 +176,6 @@ const createStudioController = (host, initialOptions = {}) => {
     renderedFrames = 0;
     vp.setPaused(false);
     delete host.dataset.ready;
-    delete host.dataset.renderedFrames;
-    delete host.dataset.cameraAzimuth;
-    delete host.dataset.clipTime;
-    delete host.dataset.sectionCut;
     emitState();
 
     try {
@@ -189,7 +194,8 @@ const createStudioController = (host, initialOptions = {}) => {
       currentModel = gltf.scene;
       scene.add(currentModel);
 
-      const bounds = stage.attachModel(currentModel, domain);
+      ibl.syncDomain(domain);
+      const bounds = stage.attachModel(currentModel, domain, studioControls.camera);
       vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
       worldWater = domain === 'world' ? mountWorldWater(currentModel) : null;
@@ -294,10 +300,6 @@ const createStudioController = (host, initialOptions = {}) => {
       const poster = host.querySelector('img');
       if (poster) poster.hidden = false;
       delete host.dataset.ready;
-      delete host.dataset.renderedFrames;
-      delete host.dataset.cameraAzimuth;
-      delete host.dataset.clipTime;
-      delete host.dataset.sectionCut;
     },
   };
 };

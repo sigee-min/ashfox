@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import {
   applyStudioEnvironment,
+  applyStudioEnvironmentTarget,
   configureStudioRendererTone,
+  resetStudioEnvironmentCache,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 import { isSoftwareWebGl } from '../../../packages/render-core/src/webglSoftware.ts';
 
@@ -15,6 +17,7 @@ export const configureStudioRenderer = (renderer) => {
 /** Landing reflections come from the same studio IBL bake as CLI captures and the dev viewer. */
 export const createStudioIbl = (renderer, scene) => {
   let envRT = null;
+  let active = false;
 
   const bake = () => {
     envRT?.dispose();
@@ -22,11 +25,30 @@ export const createStudioIbl = (renderer, scene) => {
     return envRT.texture;
   };
 
-  bake();
+  const syncDomain = (domain) => {
+    if (domain === 'world') {
+      active = false;
+      if (envRT && scene.environment === envRT.texture) {
+        scene.environment = null;
+      }
+      return null;
+    }
+    active = true;
+    if (!envRT) return bake();
+    applyStudioEnvironmentTarget(scene, envRT);
+    return envRT.texture;
+  };
 
   return {
-    rebake: bake,
+    syncDomain,
+    rebake: () => {
+      if (!active) return null;
+      resetStudioEnvironmentCache(renderer);
+      return bake();
+    },
+    invalidate: () => resetStudioEnvironmentCache(renderer),
     dispose: () => {
+      active = false;
       if (scene.environment === envRT?.texture) {
         scene.environment = null;
       }

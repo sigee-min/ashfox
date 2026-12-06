@@ -8,16 +8,19 @@ let defaultToneMapping = THREE.NeutralToneMapping;
 let defaultToneMappingExposure = 0.9;
 let rafId = 0;
 let rrCursor = 0;
+let leasedEntry = null;
 const entries = new Set();
 
-const ensureSharedRenderer = () => {
+const ensureSharedRenderer = (createRenderer) => {
   if (sharedRenderer) return sharedRenderer;
-  sharedRenderer = new THREE.WebGLRenderer({
-    alpha: true,
-    antialias: true,
-    preserveDrawingBuffer: false,
-    powerPreference: 'high-performance',
-  });
+  sharedRenderer = createRenderer
+    ? createRenderer()
+    : new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: false,
+        powerPreference: 'high-performance',
+      });
   configureStudioRenderer(sharedRenderer);
   defaultToneMapping = sharedRenderer.toneMapping;
   defaultToneMappingExposure = sharedRenderer.toneMappingExposure;
@@ -32,20 +35,97 @@ const ensureSharedRenderer = () => {
   return sharedRenderer;
 };
 
-const syncCanvasSize = (entry, w, h) => {
-  entry.width = Math.max(1, w);
-  entry.height = Math.max(1, h);
+const applyCanvasDisplayStyle = (canvas, options) => {
+  canvas.style.display = 'block';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
+  if (options.ariaLabel) canvas.setAttribute('aria-label', options.ariaLabel);
+  else canvas.removeAttribute('aria-label');
+  if (options.ariaHidden) canvas.setAttribute('aria-hidden', 'true');
+  else canvas.removeAttribute('aria-hidden');
+};
+
+const mountCanvasInHost = (host, canvas, prepend) => {
+  for (const prev of host.querySelectorAll('canvas')) {
+    if (prev !== canvas) prev.remove();
+  }
+  if (canvas.parentNode === host) return;
+  if (prepend) host.prepend(canvas);
+  else host.append(canvas);
+};
+
+const ensureFallbackCanvas = (entry) => {
+  if (entry.fallbackCanvas) return entry.fallbackCanvas;
+  const canvas = document.createElement('canvas');
+  applyCanvasDisplayStyle(canvas, entry);
+  entry.fallbackCanvas = canvas;
+  entry.fallbackCtx = canvas.getContext('2d');
+  return canvas;
+};
+
+const syncFallbackSize = (entry) => {
+  if (!entry.fallbackCanvas) return;
   const dpr = entry.pixelRatio();
   const pw = Math.max(1, Math.floor(entry.width * dpr));
   const ph = Math.max(1, Math.floor(entry.height * dpr));
-  if (entry.canvas.width !== pw || entry.canvas.height !== ph) {
-    entry.canvas.width = pw;
-    entry.canvas.height = ph;
+  if (entry.fallbackCanvas.width !== pw || entry.fallbackCanvas.height !== ph) {
+    entry.fallbackCanvas.width = pw;
+    entry.fallbackCanvas.height = ph;
   }
 };
 
+const snapshotEntry = (entry, renderer) => {
+  const canvas = ensureFallbackCanvas(entry);
+  syncFallbackSize(entry);
+  if (entry.fallbackCtx && canvas.width > 0 && canvas.height > 0) {
+    entry.fallbackCtx.clearRect(0, 0, canvas.width, canvas.height);
+    entry.fallbackCtx.drawImage(renderer.domElement, 0, 0, canvas.width, canvas.height);
+  }
+  entry.snapshotFresh = true;
+  return canvas;
+};
+
+const leaseRendererTo = (entry, renderer) => {
+  if (leasedEntry === entry && renderer.domElement.parentNode === entry.host) return;
+  const prev = leasedEntry;
+  if (prev && prev !== entry) {
+    if (!prev.disposed && prev.host.isConnected && prev.visible && prev.renderedFrames > 0) {
+      const fallback = prev.snapshotFresh ? prev.fallbackCanvas : snapshotEntry(prev, renderer);
+      mountCanvasInHost(prev.host, fallback, prev.prepend);
+    } else if (renderer.domElement.parentNode === prev.host) {
+      renderer.domElement.remove();
+    }
+  }
+  leasedEntry = entry;
+  applyCanvasDisplayStyle(renderer.domElement, entry);
+  mountCanvasInHost(entry.host, renderer.domElement, entry.prepend);
+};
+
+const isDrawingCandidate = (entry) =>
+  !entry.disposed && !entry.paused && entry.visible && entry.host.isConnected && entry.canDraw();
+
+const hasConcurrentDrawingEntry = (entry) => {
+  let interactiveCount = 0;
+  let backdropCount = 0;
+  for (const candidate of entries) {
+    if (!isDrawingCandidate(candidate)) continue;
+    if (candidate.isBackdrop) backdropCount += 1;
+    else interactiveCount += 1;
+  }
+  if (entry.isBackdrop) return interactiveCount > 0 || backdropCount > 1;
+  return interactiveCount > 1;
+};
+
+const syncEntrySize = (entry, w, h) => {
+  entry.width = Math.max(1, w);
+  entry.height = Math.max(1, h);
+  syncFallbackSize(entry);
+};
+
 const drawEntry = (entry, delta) => {
-  const renderer = ensureSharedRenderer();
+  const renderer = ensureSharedRenderer(entry.createRenderer);
+  leaseRendererTo(entry, renderer);
+  entry.snapshotFresh = false;
   const dpr = entry.pixelRatio();
   if (renderer.getPixelRatio() !== dpr) renderer.setPixelRatio(dpr);
   renderer.setSize(entry.width, entry.height, false);
@@ -57,11 +137,8 @@ const drawEntry = (entry, delta) => {
   renderer.toneMappingExposure = entry.toneMappingExposure;
   try {
     entry.onFrame(delta, renderer);
-    if (entry.ctx2d && entry.canvas.width > 0 && entry.canvas.height > 0) {
-      entry.ctx2d.clearRect(0, 0, entry.canvas.width, entry.canvas.height);
-      entry.ctx2d.drawImage(renderer.domElement, 0, 0, entry.canvas.width, entry.canvas.height);
-    }
     entry.renderedFrames += 1;
+    if (hasConcurrentDrawingEntry(entry)) snapshotEntry(entry, renderer);
   } finally {
     renderer.toneMapping = defaultToneMapping;
     renderer.toneMappingExposure = defaultToneMappingExposure;
@@ -116,7 +193,15 @@ const releaseEntry = (entry) => {
   entries.delete(entry);
   entry.resizeObs.disconnect();
   entry.visObs.disconnect();
-  entry.canvas.remove();
+  if (leasedEntry === entry) {
+    leasedEntry = null;
+    if (sharedRenderer?.domElement.parentNode === entry.host) {
+      sharedRenderer.domElement.remove();
+    }
+  }
+  entry.fallbackCanvas?.remove();
+  entry.fallbackCanvas = null;
+  entry.fallbackCtx = null;
   if (entries.size === 0 && rafId) {
     cancelAnimationFrame(rafId);
     rafId = 0;
@@ -126,35 +211,25 @@ const releaseEntry = (entry) => {
 /** Returns current count of live WebGLRenderer contexts managed by ViewportHost (0 or 1). */
 export const getActiveWebGlContextCount = () => (sharedRenderer ? 1 : 0);
 
-const mountDisplayCanvas = (host, options) => {
-  const canvas = document.createElement('canvas');
-  canvas.style.display = 'block';
-  canvas.style.width = '100%';
-  canvas.style.height = '100%';
-  if (options.ariaLabel) canvas.setAttribute('aria-label', options.ariaLabel);
-  if (options.ariaHidden) canvas.setAttribute('aria-hidden', 'true');
-  for (const prev of host.querySelectorAll('canvas')) prev.remove();
-  if (options.prepend) host.prepend(canvas);
-  else host.append(canvas);
-  return canvas;
-};
-
 /**
  * Unifies `mounts.mount`, `mountScene`, and `mountBackdrop` behind ONE shared Flyweight
- * `THREE.WebGLRenderer` and single-active-context rAF scheduler.
+ * `THREE.WebGLRenderer` and single-active-context rAF scheduler with direct swapchain lease.
  */
 export const createViewportHost = (host, options = {}) => {
-  const renderer = ensureSharedRenderer();
-  const canvas = mountDisplayCanvas(host, options);
-  const defaultDpr = softwareWebGl
-    ? 1
-    : Math.min(window.devicePixelRatio || 1, options.maxPixelRatio || 2);
-  let customDpr = options.pixelRatio ?? defaultDpr;
+  const renderer = ensureSharedRenderer(options.createRenderer);
+  const resolveDefaultDpr = (maxDpr) =>
+    softwareWebGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr || 2);
+  let customDpr = options.pixelRatio ?? resolveDefaultDpr(options.maxPixelRatio);
 
   const entry = {
     host,
-    canvas,
-    ctx2d: canvas.getContext('2d'),
+    fallbackCanvas: null,
+    fallbackCtx: null,
+    snapshotFresh: false,
+    prepend: Boolean(options.prepend),
+    ariaLabel: options.ariaLabel || '',
+    ariaHidden: Boolean(options.ariaHidden),
+    createRenderer: options.createRenderer,
     width: host.clientWidth || 1,
     height: host.clientHeight || 1,
     visible: true,
@@ -180,9 +255,10 @@ export const createViewportHost = (host, options = {}) => {
     visObs: null,
   };
 
-  syncCanvasSize(entry, entry.width, entry.height);
+  if (leasedEntry === null) leaseRendererTo(entry, renderer);
+  syncEntrySize(entry, entry.width, entry.height);
   entry.resizeObs = new ResizeObserver(() => {
-    syncCanvasSize(entry, host.clientWidth || 1, host.clientHeight || 1);
+    syncEntrySize(entry, host.clientWidth || 1, host.clientHeight || 1);
     options.onResize?.(entry.width, entry.height);
   });
   entry.resizeObs.observe(host);
@@ -195,12 +271,14 @@ export const createViewportHost = (host, options = {}) => {
 
   return {
     renderer,
-    canvas,
+    get canvas() {
+      return leasedEntry === entry ? renderer.domElement : entry.fallbackCanvas;
+    },
     isSoftware: softwareWebGl,
     getSize: () => ({ w: entry.width, h: entry.height }),
     setPixelRatio: (dpr) => {
-      customDpr = dpr;
-      syncCanvasSize(entry, entry.width, entry.height);
+      customDpr = softwareWebGl ? 1 : dpr;
+      syncEntrySize(entry, entry.width, entry.height);
     },
     setShadowEnabled: (enabled) => {
       entry.shadowEnabled = Boolean(enabled);

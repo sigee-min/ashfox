@@ -102,6 +102,7 @@ const loadStage3dEntry = async (ctx, entry) => {
       grid: hud.grid,
       autoRotate: hud.autoRotate,
       backdrop: hud.backdrop,
+      maxPixelRatio: entry.domain === 'world' ? 1.5 : 2,
       onProgress,
       onState,
       structures: entry.domain === 'world' ? entry.structures : undefined,

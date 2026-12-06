@@ -263,7 +263,7 @@ export const createStudioStage = (scene, renderer, host) => {
     rim.intensity = isWorld ? Math.max(lp.rimIntensity, 1.1) : lp.rimIntensity;
   };
 
-  const attachModel = (modelRoot, domain = 'model') => {
+  const attachModel = (modelRoot, domain = 'model', camera = undefined) => {
     activeModelRoot = modelRoot;
     activeDomain = domain || 'model';
     const isVfx = activeDomain === 'vfx';
@@ -285,7 +285,7 @@ export const createStudioStage = (scene, renderer, host) => {
       ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
       : bounds;
 
-    if (isWorld) atmosphere.attach(modelRoot);
+    if (isWorld) atmosphere.attach(modelRoot, camera);
     else atmosphere.detach();
     calibrateLighting(activeBounds);
     rebuildGround(activeBounds);

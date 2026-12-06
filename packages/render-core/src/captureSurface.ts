@@ -9,6 +9,7 @@ import {
   applyStudioEnvironment,
   configureStudioRendererTone,
   createViewportEnvironment,
+  resetStudioEnvironmentCache,
   type ViewportEnvironment,
   type ViewportEnvironmentId,
 } from './viewportEnvironment';
@@ -116,5 +117,6 @@ export const renderCaptureSurface = (surface: CaptureSurface): void => {
 export const disposeCaptureSurface = (surface: CaptureSurface): void => {
   surface.environment.dispose();
   surface.environmentTarget.dispose();
+  resetStudioEnvironmentCache(surface.renderer);
   surface.renderer.dispose();
 };
