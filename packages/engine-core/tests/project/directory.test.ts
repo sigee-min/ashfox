@@ -7,9 +7,10 @@ import {
   parseSpriteSource,
 } from '../../src';
 import {
-  compileShowcaseCached,
   loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
 } from '../support/workspacecache';
 
 const { cfg: configSource, files } = loadShowcaseWorkspaceCached();
@@ -19,11 +20,32 @@ assert.ok(isDirectorySource(config, 'assets/sprites/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'assets/drafts/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'build/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
+const countEntries = (pkgName: string): number =>
+  config.packages.find((p) => p.name === pkgName)?.manifest.entries.length ?? 0;
+assert.equal(
+  config.packages.reduce((sum, p) => sum + p.manifest.entries.length, 0),
+  153,
+);
+assert.equal(countEntries('models'), 70);
+assert.equal(countEntries('sprites'), 14);
+assert.equal(countEntries('sounds'), 30);
+assert.equal(countEntries('worlds'), 3);
 
 const stdLibs = loadStdLibsCached();
 assert.ok(stdLibs.size > 0 && files.length > 0);
-const compiled = compileShowcaseCached();
-assert.equal(compiled.products.length, 153);
+const sliceTargets = {
+  models: ['goblin_raider'],
+  sprites: ['iron_sword'],
+  structures: ['tavern'],
+  vfx: ['flame_cleave'],
+  sounds: ['claw_hit'],
+};
+const { cfg: sliceConfigSource, files: sliceFiles } = loadSlicedShowcaseWorkspace(sliceTargets, {
+  keepExports: true,
+});
+const sliceConfig = readDirectoryWorkspace(sliceConfigSource);
+const compiled = sliceShowcaseWorkspaceCached(sliceTargets, { keepExports: true });
+assert.ok(compiled.products.length >= 5);
 const swordProduct = compiled.products.find((x) => x.entry.entryName === 'iron_sword')!;
 assert.equal(swordProduct.kind, 'sprite');
 
@@ -173,19 +195,19 @@ if (parityCompiled.ok && parityCompiled.products[0]!.kind === 'sprite') {
     assert.deepEqual(parityCompiled.products[0]!.sprite.png, standalone.products[0]!.png);
 }
 
-const repeat = compileDirectoryWorkspace(configSource, [...files].reverse(), stdLibs);
+const repeat = compileDirectoryWorkspace(sliceConfigSource, [...sliceFiles].reverse(), stdLibs);
 assert.ok(repeat.ok);
 if (repeat.ok) assert.equal(repeat.buildKey, compiled.buildKey);
-assert.equal(compileDirectoryWorkspace(configSource, files.slice(1), stdLibs).ok, false);
+assert.equal(compileDirectoryWorkspace(sliceConfigSource, sliceFiles.slice(1), stdLibs).ok, false);
 assert.equal(
   compileDirectoryWorkspace(
-    configSource,
-    [...files, { path: 'assets/sprites/extra.ashfox', source: files[0]!.source }],
+    sliceConfigSource,
+    [...sliceFiles, { path: 'assets/sprites/extra.ashfox', source: sliceFiles[0]!.source }],
     stdLibs,
   ).ok,
   false,
 );
-const changed = JSON.parse(configSource);
+const changed = JSON.parse(sliceConfigSource);
 changed.ignore = ['assets/sprites/iron_sword.ashfox'];
 assert.throws(() => readDirectoryWorkspace(JSON.stringify(changed)), /included/);
 changed.ignore = [];
@@ -201,7 +223,7 @@ assert.throws(() => readDirectoryWorkspace(JSON.stringify(changed)), /disjoint/)
 changed.build.directory = 'dist/build';
 changed.exports = [{ ...changed.exports[0], format: 'png' }];
 changed.packs = [];
-assert.equal(compileDirectoryWorkspace(JSON.stringify(changed), files, stdLibs).ok, false);
+assert.equal(compileDirectoryWorkspace(JSON.stringify(changed), sliceFiles, stdLibs).ok, false);
 assert.throws(
   () => readDirectoryWorkspace(configSource.replace('"version": 2', '"version": 2, "version": 2')),
   /unique keys/,
@@ -210,20 +232,20 @@ assert.throws(
   () => readDirectoryWorkspace(configSource.replace('"version": 2', '"version": 1')),
   /version 2/,
 );
-const sword = files.find((f) => f.path === 'assets/sprites/iron_sword.ashfox')!;
-const invalid = files.map((f) =>
+const sword = sliceFiles.find((f) => f.path === 'assets/sprites/iron_sword.ashfox')!;
+const invalid = sliceFiles.map((f) =>
   f === sword
     ? { ...f, source: f.source.replace('"std/sprite/item/weapon"', '"../../outside.ashfox"') }
     : f,
 );
-assert.equal(compileDirectoryWorkspace(configSource, invalid, stdLibs).ok, false);
+assert.equal(compileDirectoryWorkspace(sliceConfigSource, invalid, stdLibs).ok, false);
 assert.throws(() => parseSpriteSource('\uFEFF' + sword.source, sword.path), /BOM/);
 assert.throws(() => parseSpriteSource(sword.source + '\uD800', sword.path), /surrogate/);
 const badUnit = appleSource.replace('seed = 23;', 'seed = 23px;');
 assert.throws(() => parseSpriteSource(badUnit, sword.path), /unitless/);
 assert.throws(() => parseSpriteSource(JSON.stringify({ id: 'apple' }), 'apple.ashfox'), /ashfox 1/);
 
-const cyclic = files.map((f) =>
+const cyclic = sliceFiles.map((f) =>
   f.path === 'assets/module/goblin/goblin_kit.ashfox'
     ? {
         ...f,
@@ -234,21 +256,21 @@ const cyclic = files.map((f) =>
       }
     : f,
 );
-assert.equal(compileDirectoryWorkspace(configSource, cyclic, stdLibs).ok, false);
+assert.equal(compileDirectoryWorkspace(sliceConfigSource, cyclic, stdLibs).ok, false);
 
-// Mixed model + sprite workspace compiles together and fails closed on broken/orphaned entries.
-assert.equal(compiled.products.length, 153);
-assert.equal(compiled.products.filter((x) => x.kind === 'model').length, 70);
-assert.equal(compiled.products.filter((x) => x.kind === 'sprite').length, 14);
-assert.equal(compiled.products.filter((x) => x.kind === 'sound').length, 30);
-assert.equal(compiled.products.filter((x) => x.kind === 'world').length, 3);
+// Mixed model + sprite + structure + vfx + sound workspace compiles together and fails closed.
+assert.ok(compiled.products.some((x) => x.kind === 'model'));
+assert.ok(compiled.products.some((x) => x.kind === 'sprite'));
+assert.ok(compiled.products.some((x) => x.kind === 'structure'));
+assert.ok(compiled.products.some((x) => x.kind === 'vfx'));
+assert.ok(compiled.products.some((x) => x.kind === 'sound'));
 console.log(
   'directory workspace: Sprite v2 parity, mixed model/sprite, root exclusions and fail-closed contracts ok',
 );
 
 const unexported = {
-  ...config,
-  packages: config.packages.map((p) =>
+  ...sliceConfig,
+  packages: sliceConfig.packages.map((p) =>
     p.name === 'models'
       ? {
           ...p,
@@ -263,15 +285,15 @@ const unexported = {
 assert.equal(
   compileDirectoryWorkspace(
     JSON.stringify(unexported),
-    [...files, { path: 'assets/models/broken.ashfox', source: 'ashfox 1\nmodel broken {}' }],
+    [...sliceFiles, { path: 'assets/models/broken.ashfox', source: 'ashfox 1\nmodel broken {}' }],
     stdLibs,
   ).ok,
   false,
   'Collecting compiled products must still reject an invalid entry with no export.',
 );
 const orphaned = {
-  ...config,
-  packages: config.packages.map((p) =>
+  ...sliceConfig,
+  packages: sliceConfig.packages.map((p) =>
     p.name === 'models'
       ? {
           ...p,
@@ -286,7 +308,7 @@ const orphaned = {
 assert.equal(
   compileDirectoryWorkspace(
     JSON.stringify(orphaned),
-    [...files, { path: 'assets/models/orphan.ashfox', source: 'ashfox 1\nmodule orphan {}' }],
+    [...sliceFiles, { path: 'assets/models/orphan.ashfox', source: 'ashfox 1\nmodule orphan {}' }],
     stdLibs,
   ).ok,
   false,

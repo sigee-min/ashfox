@@ -11,15 +11,16 @@ const {
 } = require('../../scripts/tests/discovery');
 
 const ENGINE_TEST_WEIGHTS = {
-  'project/directory.test.ts': 90,
   'export/drawcallopt.test.ts': 45,
-  'program/perfcache.test.ts': 35,
-  'program/perfhotloop.test.ts': 25,
+  'program/perfcache.test.ts': 22,
   'program/stdexport/compile.test.ts': 22,
   'program/lodparts.test.ts': 18,
   'program/structure.test.ts': 17,
+  'project/directory.test.ts': 12,
   'program/worldgltf.test.ts': 12,
+  'program/perfhotloop.test.ts': 11,
   'program/lod.test.ts': 8,
+  'audit/handgrip.test.ts': 7,
   'audit/jointintegrity.test.ts': 6,
   'audit/calibration.test.ts': 6,
   'program/collideropt.test.ts': 6,

@@ -265,6 +265,31 @@ const writeDiskCacheAtomic = (cacheFile: string, compiled: DirectorySuccess): vo
   }
 };
 
+const isPidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+};
+
+const tryReapDeadLock = (lockFile: string): void => {
+  try {
+    const raw = fs.readFileSync(lockFile, 'utf8').trim();
+    if (raw.length === 0) {
+      if (Date.now() - fs.statSync(lockFile).mtimeMs > 2_000) fs.unlinkSync(lockFile);
+      return;
+    }
+    const holderPid = Number(raw);
+    if (!Number.isInteger(holderPid) || holderPid <= 0 || !isPidAlive(holderPid)) {
+      fs.unlinkSync(lockFile);
+    }
+  } catch {
+    // Lock vanished or became unreadable while checking liveness.
+  }
+};
+
 const compileWithLock = (
   cacheFile: string,
   configText: string,
@@ -272,21 +297,17 @@ const compileWithLock = (
   stdLibs: ReadonlyMap<string, string>,
 ): DirectorySuccess => {
   const lockFile = `${cacheFile}.lock`;
-  const deadline = Date.now() + 180_000;
-  while (Date.now() < deadline) {
+  while (true) {
     const existing = tryReadDiskCache(cacheFile);
     if (existing) return existing;
     let fd: number | null = null;
     try {
       fd = fs.openSync(lockFile, 'wx');
+      fs.writeFileSync(fd, String(process.pid));
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') {
-        try {
-          if (Date.now() - fs.statSync(lockFile).mtimeMs > 180_000) fs.unlinkSync(lockFile);
-        } catch {
-          // Lock vanished while checking staleness.
-        }
+        tryReapDeadLock(lockFile);
         sleepMs(50);
         continue;
       }
@@ -309,10 +330,6 @@ const compileWithLock = (
       }
     }
   }
-  const compiled = compileDirectoryWorkspace(configText, files, stdLibs);
-  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-  if (!compiled.ok) throw new Error('Expected directory compilation to succeed');
-  return compiled;
 };
 
 export const compileDirectoryDiskCached = (
@@ -340,7 +357,147 @@ export const compileDirectoryDiskCached = (
   return frozen;
 };
 
-export const compileShowcaseCached = (): DirectorySuccess => {
+interface RawShowcasePackage {
+  readonly name: string;
+  readonly root: string;
+  readonly manifest: {
+    readonly format: string;
+    readonly version: number;
+    readonly dependencies?: readonly { readonly name: string }[];
+    readonly entries: readonly { readonly name: string; readonly path: string }[];
+    readonly modules?: readonly { readonly subpath: string; readonly path: string }[];
+  };
+}
+
+interface RawShowcaseConfig {
+  readonly packages: readonly RawShowcasePackage[];
+  readonly exports?: readonly {
+    readonly name: string;
+    readonly entry: { readonly packageName: string; readonly entryName: string };
+    readonly [k: string]: unknown;
+  }[];
+  readonly [k: string]: unknown;
+}
+
+const joinPkgPath = (root: string, rel: string): string => {
+  const clean = rel.replace(/^\.\//, '');
+  return root ? `${root}/${clean}` : clean;
+};
+
+const traceShowcaseReachable = (
+  parsed: RawShowcaseConfig,
+  fileByPath: ReadonlyMap<string, DirectoryFile>,
+  targetsByPackage: Readonly<Record<string, readonly string[]>>,
+) => {
+  const pkgByName = new Map(parsed.packages.map((p) => [p.name, p]));
+  const keptEntries = new Set<string>();
+  const keptModules = new Set<string>();
+  const visitedFiles = new Set<string>();
+  const queue: string[] = [];
+  const enqueue = (filePath: string): void => {
+    if (!visitedFiles.has(filePath) && fileByPath.has(filePath)) {
+      visitedFiles.add(filePath);
+      queue.push(filePath);
+    }
+  };
+  for (const [pkgName, entryNames] of Object.entries(targetsByPackage)) {
+    const pkg = pkgByName.get(pkgName);
+    if (!pkg) throw new Error(`Unknown showcase package: ${pkgName}`);
+    for (const entryName of entryNames) {
+      const entry = pkg.manifest.entries.find((e) => e.name === entryName);
+      if (!entry) throw new Error(`Unknown showcase entry ${pkgName}:${entryName}`);
+      keptEntries.add(`${pkg.name}:${entry.name}`);
+      enqueue(joinPkgPath(pkg.root, entry.path));
+    }
+  }
+  while (queue.length > 0) {
+    const current = queue.pop()!;
+    const source = fileByPath.get(current)?.source ?? '';
+    for (const match of source.matchAll(/\bimport\s+"([^"]+)"/g)) {
+      const spec = match[1]!;
+      if (spec.startsWith('std/')) continue;
+      if (spec.startsWith('./') || spec.startsWith('../')) {
+        const targetPath = path.posix.normalize(path.posix.join(path.posix.dirname(current), spec));
+        const owner = parsed.packages.find((p) => targetPath.startsWith(`${p.root}/`));
+        if (!owner) continue;
+        const mod = (owner.manifest.modules ?? []).find(
+          (m) => joinPkgPath(owner.root, m.path) === targetPath,
+        );
+        if (mod) keptModules.add(`${owner.name}:${mod.subpath}`);
+        const ent = owner.manifest.entries.find(
+          (e) => joinPkgPath(owner.root, e.path) === targetPath,
+        );
+        if (ent) keptEntries.add(`${owner.name}:${ent.name}`);
+        enqueue(targetPath);
+        continue;
+      }
+      const slash = spec.indexOf('/');
+      if (slash <= 0) continue;
+      const targetPkg = pkgByName.get(spec.slice(0, slash));
+      const sub = `./${spec.slice(slash + 1)}`;
+      const mod = (targetPkg?.manifest.modules ?? []).find((m) => m.subpath === sub);
+      if (targetPkg && mod) {
+        keptModules.add(`${targetPkg.name}:${sub}`);
+        enqueue(joinPkgPath(targetPkg.root, mod.path));
+      }
+    }
+  }
+  return { keptEntries, keptModules, visitedFiles };
+};
+
+export const loadSlicedShowcaseWorkspace = (
+  targetsByPackage: Readonly<Record<string, readonly string[]>>,
+  options: { readonly keepExports?: boolean } = {},
+): { readonly cfg: string; readonly files: readonly DirectoryFile[] } => {
+  const { cfg, files } = loadShowcaseWorkspaceCached();
+  const parsed = JSON.parse(cfg) as RawShowcaseConfig;
+  const fileByPath = new Map(files.map((f) => [f.path, f]));
+  const { keptEntries, keptModules, visitedFiles } = traceShowcaseReachable(
+    parsed,
+    fileByPath,
+    targetsByPackage,
+  );
+  const rawPkgs = parsed.packages
+    .map((pkg) => {
+      const entries = pkg.manifest.entries.filter((e) => keptEntries.has(`${pkg.name}:${e.name}`));
+      const modules = (pkg.manifest.modules ?? []).filter((m) =>
+        keptModules.has(`${pkg.name}:${m.subpath}`),
+      );
+      if (entries.length === 0 && modules.length === 0) return null;
+      return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+  const keptNames = new Set(rawPkgs.map((p) => p.name));
+  const packages = rawPkgs.map((pkg) => ({
+    ...pkg,
+    manifest: {
+      ...pkg.manifest,
+      dependencies: (pkg.manifest.dependencies ?? []).filter((d) => keptNames.has(d.name)),
+    },
+  }));
+  const exports = options.keepExports
+    ? (parsed.exports ?? []).filter((e) =>
+        keptEntries.has(`${e.entry.packageName}:${e.entry.entryName}`),
+      )
+    : [];
+  return {
+    cfg: JSON.stringify({ ...parsed, packages, exports, packs: [] }),
+    files: files.filter((f) => visitedFiles.has(f.path)),
+  };
+};
+
+export const sliceShowcaseWorkspaceCached = (
+  targetsByPackage: Readonly<Record<string, readonly string[]>>,
+  options: { readonly keepExports?: boolean } = {},
+): DirectorySuccess => {
+  const { cfg, files } = loadSlicedShowcaseWorkspace(targetsByPackage, options);
+  return compileDirectoryDiskCached(cfg, files, loadStdLibsCached());
+};
+
+export const compileShowcaseFullBenchOnly = (): DirectorySuccess => {
+  if (process.env.ASHFOX_FULL_BENCH !== '1') {
+    throw new Error('Full showcase compilation is restricted to ASHFOX_FULL_BENCH=1');
+  }
   const { cfg, files } = loadShowcaseWorkspaceCached();
   return compileDirectoryDiskCached(cfg, files, loadStdLibsCached());
 };

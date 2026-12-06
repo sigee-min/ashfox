@@ -1,5 +1,7 @@
 export {
-  compileShowcaseCached,
+  compileShowcaseFullBenchOnly,
   loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
 } from './showcasecache';
