@@ -436,22 +436,29 @@ const emitSingleWaterfallChute = (
   );
 };
 
+const pointToSegmentDist = (px: number, pz: number, s: CascadeImpactSegment): number => {
+  const [sx, sz] = [s.bx - s.ax, s.bz - s.az];
+  const lenSq = sx * sx + sz * sz;
+  const t = lenSq > 1e-6 ? clamp01(((px - s.ax) * sx + (pz - s.az) * sz) / lenSq) : 0;
+  return Math.hypot(px - (s.ax + sx * t), pz - (s.az + sz * t));
+};
+
 const isCoveredByGridDrop = (
   wf: WorldProduct['waterfalls'][number],
-  impacts: readonly CascadeImpactSegment[],
+  gridDrops: readonly CascadeImpactSegment[],
   stepM: number,
 ): boolean => {
-  const mx = (wf.top[0] + wf.bottom[0]) * 0.5;
-  const mz = (wf.top[2] + wf.bottom[2]) * 0.5;
-  const r = wf.width * 0.75 + stepM;
-  return impacts.some((s) => {
-    const cx = (s.ax + s.bx) * 0.5;
-    const cz = (s.az + s.bz) * 0.5;
-    const halfSpan = Math.hypot(s.bx - s.ax, s.bz - s.az) * 0.5;
-    const near =
-      Math.hypot(wf.top[0] - cx, wf.top[2] - cz) <= r + halfSpan ||
-      Math.hypot(mx - cx, mz - cz) <= r + halfSpan;
-    return near && s.lo <= wf.top[1] + 1 && s.lo >= wf.bottom[1] - 1.5;
+  const [dx, dz] = wf.direction;
+  const dLen = Math.hypot(dx, dz) || 1;
+  const [ux, uz] = [dx / dLen, dz / dLen];
+  const [mx, mz] = [(wf.top[0] + wf.bottom[0]) * 0.5, (wf.top[2] + wf.bottom[2]) * 0.5];
+  const tol = wf.width * 0.5 + stepM * 0.75;
+  return gridDrops.some((s) => {
+    if (s.dirX * ux + s.dirZ * uz < 0.5) return false;
+    if (s.lo > wf.top[1] + 1 || s.lo < wf.bottom[1] - 1.5) return false;
+    return (
+      pointToSegmentDist(wf.top[0], wf.top[2], s) <= tol || pointToSegmentDist(mx, mz, s) <= tol
+    );
   });
 };
 
@@ -465,11 +472,12 @@ export const emitWaterfallChutes = (
   buf: GreedyMeshBuffers,
   impacts: CascadeImpactSegment[] = [],
 ): void => {
+  const gridDrops = impacts.slice();
   for (const wf of product.waterfalls) {
     if (waterfallHitsBridge(wf, product.bridges)) continue;
     const inX = wf.top[0] >= originX && wf.top[0] < originX + spanM;
     const inZ = wf.top[2] >= originZ && wf.top[2] < originZ + spanM;
-    if (inX && inZ && !isCoveredByGridDrop(wf, impacts, stepM)) {
+    if (inX && inZ && !isCoveredByGridDrop(wf, gridDrops, stepM)) {
       emitSingleWaterfallChute(product, wf, buf, impacts);
     }
   }

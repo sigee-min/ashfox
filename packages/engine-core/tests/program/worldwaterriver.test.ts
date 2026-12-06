@@ -357,3 +357,61 @@ for (const [name, src] of [
   );
   assert.doesNotMatch(src, /cascadeCore|cascade_core/, `${name} must delete opaque cascadeCore`);
 }
+
+// 5. Parallel nearby waterfall chutes (2m apart, same elevations) both emit independently regardless of order
+{
+  const wfA: WorldProduct['waterfalls'][number] = {
+    id: 'wf_a',
+    riverId: 'r_a',
+    top: [2, 10, 2],
+    bottom: [2, 2, 4],
+    width: 1,
+    drop: 8,
+    direction: [0, 1],
+  };
+  const wfB: WorldProduct['waterfalls'][number] = {
+    id: 'wf_b',
+    riverId: 'r_b',
+    top: [4, 10, 2],
+    bottom: [4, 2, 4],
+    width: 1,
+    drop: 8,
+    direction: [0, 1],
+  };
+  const countNearX = (b: WaterBuf, targetX: number): number => {
+    let count = 0;
+    for (let v = 0; v < b.positions.length / 3; v += 1) {
+      if (Math.abs(b.positions[v * 3]! - targetX) <= 0.6) count += 1;
+    }
+    return count;
+  };
+  const dryH = new Float32Array(64).fill(0);
+  const dryW = new Float32Array(64).fill(-1e6);
+  const fwd = emitWaterSurfaceFromArrays(
+    { ...world, waterfalls: [wfA, wfB] },
+    dryH,
+    dryW,
+    8,
+    0,
+    0,
+    1,
+  )!;
+  const rev = emitWaterSurfaceFromArrays(
+    { ...world, waterfalls: [wfB, wfA] },
+    dryH,
+    dryW,
+    8,
+    0,
+    0,
+    1,
+  )!;
+  assert.ok(
+    countNearX(fwd, 2) >= 20 && countNearX(fwd, 4) >= 20,
+    'parallel chutes emit both falls',
+  );
+  assert.equal(
+    fwd.indices.length,
+    rev.indices.length,
+    'parallel chutes emit identically in either order',
+  );
+}
