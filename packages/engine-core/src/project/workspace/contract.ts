@@ -108,27 +108,6 @@ export interface AuthoredAssetWorkspace {
   readonly lock: WorkspaceLock;
 }
 
-interface WorkspaceFileWrite {
-  readonly path: string;
-  readonly source: string;
-  /** Optional per-file compare-and-swap guard. */
-  readonly expectedHash?: Sha256Digest | null;
-}
-
-interface WorkspaceFileDelete {
-  readonly path: string;
-  /** Optional per-file compare-and-swap guard. */
-  readonly expectedHash?: Sha256Digest;
-}
-
-export interface WorkspaceChangeSet {
-  readonly expectedWorkspaceHash: Sha256Digest;
-  readonly writes: readonly WorkspaceFileWrite[];
-  readonly deletes: readonly WorkspaceFileDelete[];
-  /** Full replacement; omission preserves the current value. */
-  readonly manifest?: WorkspaceManifest;
-}
-
 /** Compiler-derived ABI input. It is intentionally not part of the source authority. */
 export interface WorkspaceAbiExport {
   readonly name: string;

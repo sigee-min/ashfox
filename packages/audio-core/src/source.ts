@@ -6,12 +6,13 @@ import { applySoundDefaults, parseParamBlock } from './soundParams';
 import { SoundCursor, parseEnumIdent, parseKeyedBlock } from './sourceBlock';
 import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
 import {
-  SOUND_DESIGN_TYPE_UNITS,
+  literalEntryToDesignAst,
+  parseSoundDesignCheckExpr,
+  parseSoundDesignFieldExpr,
   resolvePendingSoundDesigns,
-  toDesignCheckVal,
-  type DesignCheckVal,
   type PendingSoundDesign,
-} from './soundDesign';
+  type SoundDesignCheck,
+} from './design';
 import {
   parseLoopBlock,
   parseMasterBlock,
@@ -20,6 +21,8 @@ import {
   parseVoiceBlock,
 } from './sourceVoice';
 import { HOOK_DECL_KEYWORDS, skipHookDeclaration } from './hookSkip';
+
+import type { DesignAstExpr } from '@ashfox/internal-contracts';
 
 export interface SoundImportDecl {
   readonly path: string;
@@ -294,20 +297,15 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
   const designId = cursor.name();
   cursor.take('{');
   const fields: Record<string, ParamEntry> = {};
-  const checkFields: Record<string, DesignCheckVal> = {};
-  const pendingFields: { readonly field: string; readonly raw: string }[] = [];
-  const checks: Array<{
-    readonly name: string;
-    readonly rawExpr: string;
-    readonly offset: number;
-  }> = [];
+  const rawDesigns: Record<string, DesignAstExpr> = {};
+  const checks: SoundDesignCheck[] = [];
   while (cursor.peek() !== '}') {
     const field = cursor.name();
     if (field === 'check') {
       const name = cursor.name();
       cursor.take('=');
       const offset = cursor.offset;
-      checks.push({ name, rawExpr: readToSemicolon(cursor), offset });
+      checks.push(parseSoundDesignCheckExpr(name, readToSemicolon(cursor), offset));
       continue;
     }
     cursor.take(':');
@@ -321,17 +319,14 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     const val = parseDesignFieldValue(cursor);
     if (val !== null && cursor.tryTake(';')) {
       fields[field] = val;
-      checkFields[field] = toDesignCheckVal(
-        val.value,
-        val.unit ?? SOUND_DESIGN_TYPE_UNITS[fieldType] ?? '',
-      );
+      rawDesigns[field] = literalEntryToDesignAst(val, fieldType, valStart);
       continue;
     }
     cursor.offset = valStart;
-    pendingFields.push({ field, raw: readToSemicolon(cursor) });
+    rawDesigns[field] = parseSoundDesignFieldExpr(readToSemicolon(cursor), fieldType, valStart);
   }
   cursor.take('}');
-  draft.pendingDesigns.push({ designId, fields, checkFields, pendingFields, checks });
+  draft.pendingDesigns.push({ designId, fields, rawDesigns, checks });
 };
 
 const parseUnitStatement = (

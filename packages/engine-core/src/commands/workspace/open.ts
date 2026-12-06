@@ -4,7 +4,6 @@ import {
   isClosedContractRecord,
 } from '@ashfox/internal-contracts';
 
-import { canonicalJsonString } from '../../canonicalJson';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { deepFreeze } from '../../immutable';
 import { createProjectDocument } from '../../project/create';
@@ -37,29 +36,11 @@ interface SealedAssetProjectAuthority {
   readonly build: AssetBuildIdentity;
 }
 
-const verifiedAssetProjects = new WeakSet<object>();
 const sealedAssetProjects = new WeakMap<AssetProject, SealedAssetProjectAuthority>();
 
 export const readSealedAssetProjectAuthority = (
   project: AssetProject,
 ): SealedAssetProjectAuthority | undefined => sealedAssetProjects.get(project);
-
-const isDeepFrozen = (value: unknown, seen = new WeakSet<object>()): boolean => {
-  if (value === null || typeof value !== 'object') return typeof value !== 'function';
-  if (seen.has(value)) return true;
-  if (!Object.isFrozen(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== Array.prototype) return false;
-  seen.add(value);
-  return Reflect.ownKeys(value).every((key) => {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    return (
-      descriptor !== undefined &&
-      Object.prototype.hasOwnProperty.call(descriptor, 'value') &&
-      isDeepFrozen(descriptor.value, seen)
-    );
-  });
-};
 
 const invalidIdentity = (identity: AssetProjectIdentitySeed): string | null => {
   if (
@@ -171,7 +152,6 @@ const snapshotIdentitySeed = (
 
 const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
-  verifiedAssetProjects.add(project);
   sealedAssetProjects.set(
     project,
     Object.freeze({
@@ -238,27 +218,5 @@ export const openAssetProject = (input: OpenAssetProjectInput): OpenAssetProject
         errorDiagnostic('asset-project.failure', 'Asset project materialization failed closed.'),
       ],
     });
-  }
-};
-
-/** Rebuilds the project authority and rejects any forged or stale projection. */
-export const isAssetProjectAuthorityValid = (project: AssetProject): boolean => {
-  try {
-    if (verifiedAssetProjects.has(project)) return true;
-    const opened = openAssetProject({
-      workspace: project.workspace,
-      entry: project.entry,
-      identity: {
-        id: project.id,
-        revision: project.revision,
-        createdAt: project.createdAt,
-        updatedAt: project.updatedAt,
-      },
-    });
-    const valid = opened.ok && canonicalJsonString(opened.project) === canonicalJsonString(project);
-    if (valid && isDeepFrozen(project)) verifiedAssetProjects.add(project);
-    return valid;
-  } catch {
-    return false;
   }
 };

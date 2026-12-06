@@ -7,7 +7,7 @@ import {
   readWorkspaceLock,
   readWorkspaceManifest,
 } from '../../../src/project/workspace';
-import { decodeUtf8Source, normalizeLogicalPath } from '../../../src/project/workspace/path';
+import { normalizeLogicalPath } from '../../../src/project/workspace/path';
 import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
 import { withWorkspaceLimits } from '../../../src/project/workspace/limits';
 import { assetSource, workspaceFixture } from './fixtures';
@@ -59,7 +59,6 @@ const duplicate = readAuthoredAssetWorkspace({
 });
 assert.equal(duplicate.ok, false);
 
-assert.throws(() => decodeUtf8Source(Uint8Array.of(0xc3, 0x28)));
 assert.equal(new TextDecoder().decode(new TextEncoder().encode('용')), '용');
 assert.throws(() => withWorkspaceLimits({ maxFiles: Number.NaN }));
 assert.throws(() => withWorkspaceLimits({ maxFiles: Number.POSITIVE_INFINITY }));

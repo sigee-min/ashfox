@@ -418,7 +418,7 @@
 }
 
 /* ---------- Detail view ---------- */
-.studio[data-studio-mode='workbench'] .studio-head {
+.studio[data-studio-mode='stage'] .studio-head {
   display: none;
 }
 

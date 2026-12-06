@@ -362,8 +362,8 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
         </div>
       </section>
 
-      <section class="studio-detail" data-studio-workbench hidden>
-        <div class="detail-stage" data-wb-stage>
+      <section class="studio-detail" data-studio-stage hidden>
+        <div class="detail-stage" data-detail-stage>
           <nav class="detail-nav" aria-label="${t('studioTitle')}">
             <button type="button" class="detail-back" data-studio-back>← ${t('studioBack')}</button>
             <div class="detail-step">

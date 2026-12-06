@@ -11,7 +11,7 @@ import type {
   HookUnitKind,
   HookZoneShape,
 } from './contract';
-import type { HookToken } from './lex';
+import type { ProgramToken } from '../project/program/syntax/lex';
 import {
   fail,
   peek,
@@ -44,7 +44,7 @@ interface HookBodyData {
   frame?: number;
   target?: string;
   readonly props: HookPropAssignment[];
-  end: HookToken;
+  end: ProgramToken;
 }
 
 const FACING_KINDS = new Set<string>(['north', 'south', 'east', 'west', 'up', 'down']);
@@ -289,14 +289,14 @@ export const readHookBody = (
     } else if (keyTok.value === 'target' && declKind !== 'meta') {
       const semi = peek(state);
       body.props.push(
-        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(keyTok, semi) }),
+        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
       );
     } else if (BODY_ATTRS[keyTok.value]) {
       BODY_ATTRS[keyTok.value]!(state, body, val);
     } else {
       const semi = peek(state);
       body.props.push(
-        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(keyTok, semi) }),
+        Object.freeze({ name: keyTok.value, value: val, span: spanFrom(state, keyTok, semi) }),
       );
     }
     take(state, ';');

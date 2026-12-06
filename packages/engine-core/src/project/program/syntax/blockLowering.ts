@@ -122,6 +122,9 @@ export const decodeUnitNumber = (
   if (expr.unit === 'millisecond' && expr.rawUnit === 'ms') {
     return { ok: true, value: raw / 1000 };
   }
+  if (expr.unit === 'hertz' && expr.rawUnit === 'khz') {
+    return { ok: true, value: raw * 1000 };
+  }
   if (expr.unit === 'ratio' && expr.rawUnit === '%') {
     return { ok: true, value: raw / 100 };
   }

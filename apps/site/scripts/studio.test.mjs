@@ -18,6 +18,8 @@ const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
 const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
 const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
+const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
+const { ASHFOX_LANGUAGE_KEYWORDS, ASHFOX_UNIT_SUFFIXES } = require('@ashfox/internal-contracts');
 const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 
@@ -233,6 +235,46 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
   assert.deepEqual(pageWindow(1, 9), [1, 2, 0, 9]);
   assert.deepEqual(pageWindow(5, 9), [1, 0, 4, 5, 6, 0, 9]);
   assert.deepEqual(pageWindow(9, 9), [1, 0, 8, 9]);
+}
+
+// SSOT keyword & unit suffix highlight parity with @ashfox/internal-contracts.
+{
+  const missingBefore = [
+    'world',
+    'terrain',
+    'settlement',
+    'biome',
+    'hydrology',
+    'atmosphere',
+    'scatter',
+    'road',
+    'route',
+    'bridge',
+    'cave',
+    'landmark',
+    'hooks',
+    'cue',
+    'volume',
+    'socket',
+    'skeleton',
+    'ik',
+  ];
+  for (const kw of missingBefore) {
+    assert.ok(ASHFOX_LANGUAGE_KEYWORDS.includes(kw), `SSOT includes ${kw}`);
+    const html = highlightAshfox(kw);
+    assert.ok(
+      html.includes(`<span class="tok-kw">${kw}</span>`),
+      `highlightAshfox highlights ${kw}`,
+    );
+  }
+  for (const suffix of ASHFOX_UNIT_SUFFIXES) {
+    const token = `12${suffix}`;
+    const html = highlightAshfox(token);
+    assert.ok(
+      html.includes(`<span class="tok-num">${token}</span>`),
+      `highlightAshfox highlights ${token}`,
+    );
+  }
 }
 
 console.log('studio tests passed');

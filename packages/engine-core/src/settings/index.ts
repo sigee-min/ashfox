@@ -10,10 +10,13 @@ export {
   type DeepPartial,
 } from './contract';
 export {
+  SETTINGS_DESCRIPTORS,
   hasSettingsOverride,
+  mergeSettingsOverrides,
   resolveSettings,
   resolveSettingsValue,
   validateSettingsLayer,
+  type SettingsDescriptor,
 } from './resolve';
 export { WORLD_ATMO_TUNING } from './atmoTuning';
 export { WORLD_WATER_TUNING, formatShaderFloat } from './waterTuning';

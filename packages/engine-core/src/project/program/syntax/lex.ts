@@ -1,6 +1,7 @@
+import { ASHFOX_UNIT_SUFFIXES, createLineTable, spanInLineTable } from '@ashfox/internal-contracts';
 import { sourceLengthDiagnostic } from '../../source/lexer';
 import { docsHint, formatDidYouMean, suggestUnit } from '../../source/suggest';
-import type { SourceDiagnostic, SourcePosition, SourceSpan } from '../../source/contract';
+import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 
 type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
 
@@ -39,61 +40,15 @@ const hex = (value: string): boolean => {
 };
 
 const TWO_CHARACTER_SYMBOLS: ReadonlySet<string> = new Set(['==', '!=', '<=', '>=', '..', '->']);
-const ONE_CHARACTER_SYMBOLS = '{}[](),;=:+-*/%<>.?';
+const ONE_CHARACTER_SYMBOLS = '{}[](),;=:+-*/%<>.?|';
 
-export const ALLOWED_NUMBER_UNITS: ReadonlySet<string> = new Set([
-  '',
-  's',
-  'ms',
-  'deg',
-  'u',
-  'px',
-  'b',
-  'hz',
-  'db',
-  'lufs',
-  'st',
-  'cents',
-  '%',
-]);
+export const ALLOWED_NUMBER_UNITS: ReadonlySet<string> = new Set(['', ...ASHFOX_UNIT_SUFFIXES]);
 
 type SpanFactory = (start: number, end: number) => SourceSpan;
 
-const lineStartsFor = (source: string): readonly number[] => {
-  const starts = [0];
-  let pos = source.indexOf('\n');
-  while (pos !== -1) {
-    starts.push(pos + 1);
-    pos = source.indexOf('\n', pos + 1);
-  }
-  return starts;
-};
-
-const findLineIndex = (starts: readonly number[], bounded: number, hint: number): number => {
-  let low = bounded >= starts[hint]! ? hint : 0;
-  while (low + 1 < starts.length && starts[low + 1]! <= bounded) {
-    low += 1;
-  }
-  return low;
-};
-
 const spanFactoryFor = (source: string): SpanFactory => {
-  const starts = lineStartsFor(source);
-  let cursor = 0;
-  const posAt = (offset: number): SourcePosition => {
-    const bounded = Math.max(0, Math.min(Math.ceil(offset), source.length));
-    cursor = findLineIndex(starts, bounded, cursor);
-    return Object.freeze({
-      offset,
-      line: cursor + 1,
-      column: bounded - starts[cursor]! + 1 + Math.max(0, offset - source.length),
-    });
-  };
-  return (start, end): SourceSpan =>
-    Object.freeze({
-      start: posAt(start),
-      end: posAt(end),
-    });
+  const table = createLineTable(source);
+  return (start, end): SourceSpan => spanInLineTable(table, start, end);
 };
 
 const issue = (code: string, message: string, span: SourceSpan, hint?: string): SourceDiagnostic =>

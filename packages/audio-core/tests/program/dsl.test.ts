@@ -102,6 +102,26 @@ assert.deepEqual(designMod.designs?.T?.voice_mat, { value: 'iron' });
 assert.deepEqual(designMod.designs?.T?.alias_mat, { value: 'iron' });
 assert.deepEqual(designMod.designs?.T?.double_dur, { value: 1.2, unit: 's' });
 
+const litMod = parseSoundUnit(
+  `ashfox 1
+module lit_theme {
+  export design Derived {
+    b: string = T.a;
+  }
+  export design T {
+    a: string = iron /* inline comment */;
+    dur: second = 0.6s // line comment
+    ;
+    check c = a == "iron";
+    check d_ok = dur == 600ms;
+  }
+}`,
+  'lit_theme.ashfox',
+);
+assert.deepEqual(litMod.designs?.T?.a, { value: 'iron' });
+assert.deepEqual(litMod.designs?.Derived?.b, { value: 'iron' });
+assert.deepEqual(litMod.designs?.T?.dur, { value: 0.6, unit: 's' });
+
 assert.throws(
   () =>
     parseSoundUnit(

@@ -1,6 +1,6 @@
 // The detail view has no list of its own: go back to the gallery and open the asset's card.
 const openCard = (q, id) => {
-  if (q('[data-studio-app]').dataset.studioMode === 'workbench') q('[data-studio-back]').click();
+  if (q('[data-studio-app]').dataset.studioMode === 'stage') q('[data-studio-back]').click();
   q(`[data-gallery-card="${id}"]`).click();
 };
 
@@ -130,10 +130,8 @@ const checkGalleryThumbnails = async ({ w, d, q, qa, until, check }) => {
 const check3dHudControls = async ({ w, q, until, check }) => {
   q('[data-gallery-card="griffin"]').click();
   await until(
-    () =>
-      q('[data-studio-app]').dataset.studioMode === 'workbench' &&
-      !q('[data-studio-workbench]').hidden,
-    'Workbench did not open from card',
+    () => q('[data-studio-app]').dataset.studioMode === 'stage' && !q('[data-studio-stage]').hidden,
+    'Stage did not open from card',
   );
   check(w.location.search.includes('asset=griffin'), 'URL did not sync ?asset=griffin');
   await until(() => q('[data-inspector-3d] canvas'), '3D WebGL canvas did not mount for griffin');
@@ -203,7 +201,7 @@ const checkClipReset = async ({ w, q, until, check }) => {
       q('[data-inspector-3d]')?.dataset.ready === 'true' &&
       q('[data-clip-btn="tail_wag"]') &&
       w.ashfoxViewer.getExpressionVariantScales().some((n) => n.id.startsWith('fox/')),
-    'Red fox workbench did not load',
+    'Red fox stage did not load',
   );
   for (const targetClip of ['quad_idle', 'quad_trot'])
     await verifyClipReset('tail_wag', targetClip, 'fox');
@@ -227,7 +225,7 @@ const checkWorldSpectator = async ({ w, q, until, check }) => {
     () =>
       w.location.search.includes('asset=aethelgard_openworld') &&
       q('[data-inspector-3d]')?.dataset.ready === 'true',
-    'Aethelgard world failed to load in workbench',
+    'Aethelgard world failed to load in stage',
   );
   check(
     q('[data-hud-cam-mode="fly"]').getAttribute('aria-pressed') === 'true' &&

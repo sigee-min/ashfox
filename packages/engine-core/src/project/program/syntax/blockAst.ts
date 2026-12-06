@@ -1,26 +1,14 @@
+import { ASHFOX_TOP_KINDS, type DesignUnit } from '@ashfox/internal-contracts';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 import type { ProgramBinaryOperator } from './contract';
 
 export const ASHFOX_GRAMMAR = 'ashfox 1' as const;
 
-export const ASHFOX_TOP_KINDS = ['module', 'model', 'sprite', 'sound', 'structure', 'vfx'] as const;
+export { ASHFOX_TOP_KINDS };
 
 export type AshfoxTopKind = (typeof ASHFOX_TOP_KINDS)[number];
 
-export type AshfoxUnit =
-  | 'plain'
-  | 'second'
-  | 'millisecond'
-  | 'degree'
-  | 'unit'
-  | 'texel'
-  | 'block'
-  | 'hertz'
-  | 'decibel'
-  | 'lufs'
-  | 'semitone'
-  | 'cent'
-  | 'ratio';
+export type AshfoxUnit = DesignUnit;
 
 interface AshfoxDiagnostic extends SourceDiagnostic {
   readonly path: string;

@@ -1,3 +1,5 @@
+import { ASHFOX_LANGUAGE_KEYWORDS, ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
+
 const escapeHtml = (value) =>
   String(value)
     .replaceAll('&', '&amp;')
@@ -6,71 +8,13 @@ const escapeHtml = (value) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 
-const KEYWORDS = new Set([
-  'ashfox',
-  'import',
-  'as',
-  'export',
-  'module',
-  'model',
-  'sprite',
-  'sound',
-  'structure',
-  'vfx',
-  'design',
-  'rig',
-  'skeleton',
-  'component',
-  'surface',
-  'motion',
-  'asset',
-  'palette',
-  'material',
-  'chart',
-  'cube',
-  'plane',
-  'taper',
-  'wedge',
-  'cylinder',
-  'rect',
-  'paint',
-  'fill',
-  'pattern',
-  'grain',
-  'outline',
-  'shade',
-  'voice',
-  'seq',
-  'step',
-  'variants',
-  'master',
-  'space',
-  'filter',
-  'gain',
-  'loop',
-  'floor',
-  'room',
-  'facade',
-  'roof',
-  'furnish',
-  'weathering',
-  'interior',
-  'anchor',
-  'zone',
-  'element',
-  'emitter',
-  'params',
-  'preview',
-  'outputs',
-  'for',
-  'in',
-  'true',
-  'false',
-  'once',
-]);
+const KEYWORDS = new Set(ASHFOX_LANGUAGE_KEYWORDS);
 
-const TOKEN_RE =
-  /(\/\/[^\n]*|"(?:[^"\\]|\\.)*"|#[0-9a-fA-F]{3,8}\b|-?\d+(?:\.\d+)?(?:px|ms|hz|lufs|db|deg|tx|s|u|b|%)?|\b[A-Za-z_][A-Za-z0-9_]*\b)/gu;
+const UNIT_ALT = [...ASHFOX_UNIT_SUFFIXES].sort((a, b) => b.length - a.length).join('|');
+const TOKEN_RE = new RegExp(
+  `(\\/\\/[^\\n]*|"(?:[^"\\\\]|\\\\.)*"|#[0-9a-fA-F]{3,8}\\b|-?\\d+(?:\\.\\d+)?(?:${UNIT_ALT})?|\\b[A-Za-z_][A-Za-z0-9_]*\\b)`,
+  'gu',
+);
 
 const renderSwatch = (hex) => {
   const safe = escapeHtml(hex);

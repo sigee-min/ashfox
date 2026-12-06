@@ -7,13 +7,13 @@ import {
   bindMotionEvents,
   bindMenuDismiss,
   bindNavEvents,
-  handleWorkbenchShortcut,
-} from './workbench/events.js';
-import { createHudState, syncHudControls } from './workbench/hud.js';
-import { createStage3dController } from './workbench/stage3d.js';
+  handleStageShortcut,
+} from './stage/events.js';
+import { createHudState, syncHudControls } from './stage/hud.js';
+import { createStage3dController } from './stage/stage3d.js';
 
-const queryWorkbenchElements = (root) => ({
-  workbenchEl: root.querySelector('[data-studio-workbench]'),
+const queryStageElements = (root) => ({
+  stageEl: root.querySelector('[data-studio-stage]'),
   backBtn: root.querySelector('[data-studio-back]'),
   prevBtn: root.querySelector('[data-studio-step="-1"]'),
   nextBtn: root.querySelector('[data-studio-step="1"]'),
@@ -44,19 +44,19 @@ const queryWorkbenchElements = (root) => ({
   vfxReplayBtn: root.querySelector('[data-vfx-replay]'),
 });
 
-const setWorkbenchActive = (els, stages, isActiveMode) => {
-  if (els.workbenchEl) els.workbenchEl.hidden = !isActiveMode;
+const setStageActive = (els, stages, isActiveMode) => {
+  if (els.stageEl) els.stageEl.hidden = !isActiveMode;
   if (isActiveMode) return;
   stages.stage3d.stop();
   stages.stageAudio.hide();
 };
 
-const setWorkbenchPosition = (els, index, total) => {
+const setStagePosition = (els, index, total) => {
   if (els.positionEl) els.positionEl.textContent = total ? `${index} / ${total}` : '';
   for (const btn of [els.prevBtn, els.nextBtn]) if (btn) btn.disabled = total < 2;
 };
 
-const showWorkbenchAsset = (els, stages, entry, lang) => {
+const showStageAsset = (els, stages, entry, lang) => {
   if (is3dDomain(entry.domain)) {
     stages.stage2d.hide();
     stages.stageAudio.hide();
@@ -86,9 +86,9 @@ const createStages = (root, els, options, getActiveEntry) => {
   return { hud, stage2d, stage3d, stageAudio, inspector, syncHud };
 };
 
-export const initWorkbench = (root, options) => {
+export const initStage = (root, options) => {
   const { lang, onBack, onStep } = options;
-  const els = queryWorkbenchElements(root);
+  const els = queryStageElements(root);
   let activeEntry = null;
   const stages = createStages(root, els, options, () => activeEntry);
   const { hud, stage3d, stageAudio, syncHud } = stages;
@@ -99,14 +99,13 @@ export const initWorkbench = (root, options) => {
   bindMotionEvents(els, stage3d, hud, syncHud);
 
   return {
-    setActive: (isActiveMode) => setWorkbenchActive(els, stages, isActiveMode),
-    setPosition: (index, total) => setWorkbenchPosition(els, index, total),
+    setActive: (isActiveMode) => setStageActive(els, stages, isActiveMode),
+    setPosition: (index, total) => setStagePosition(els, index, total),
     showAsset: (entry) => {
       activeEntry = entry;
-      if (entry) showWorkbenchAsset(els, stages, entry, lang);
+      if (entry) showStageAsset(els, stages, entry, lang);
     },
-    handleShortcut: (e) =>
-      handleWorkbenchShortcut(e, { activeEntry, els, hud, stage3d, stageAudio }),
+    handleShortcut: (e) => handleStageShortcut(e, { activeEntry, els, hud, stage3d, stageAudio }),
     isFlyMode: () =>
       Boolean(activeEntry && is3dDomain(activeEntry.domain)) &&
       (hud.cameraMode === 'fly' || Boolean(document.pointerLockElement)),

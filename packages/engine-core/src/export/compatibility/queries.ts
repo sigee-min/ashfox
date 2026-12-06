@@ -1,36 +1,5 @@
-import {
-  registeredExportCompatibilityEntries,
-  registeredExportCompatibilityFor,
-  type ExportCompatibilityEntry,
-} from './registry';
-import type { ExportCompatibilityOption, ExportPreset } from './contract';
-import { EXPORT_PRESETS } from '../../model/exportFormat';
-import { exportTargetDescriptorForPreset } from './target';
-
-const compatibilityEntries = registeredExportCompatibilityEntries();
-
-export function exportCompatibilityOptions(
-  target?: ExportPreset,
-): readonly ExportCompatibilityOption[] {
-  if (arguments.length > 1)
-    throw new TypeError('exportCompatibilityOptions accepts at most one target.');
-  if (target !== undefined && !EXPORT_PRESETS.includes(target))
-    throw new TypeError('exportCompatibilityOptions received an unknown target.');
-  return Object.freeze(
-    compatibilityEntries
-      .filter((entry) => target === undefined || entry.target === target)
-      .map((entry) => {
-        const descriptor = exportTargetDescriptorForPreset(entry.target);
-        return Object.freeze({
-          target: entry.target,
-          label: entry.label,
-          targetVersion: descriptor.target.version,
-          namespaceRequired: descriptor.namespaceRequired,
-          animationSupport: entry.animationSupport,
-        });
-      }),
-  );
-}
+import { registeredExportCompatibilityFor, type ExportCompatibilityEntry } from './registry';
+import type { ExportPreset } from './contract';
 
 export function exportCompatibilityFor<TTarget extends ExportPreset>(
   target: TTarget,

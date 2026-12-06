@@ -3,7 +3,7 @@ import { studioStageHelpers } from './studioChecks.mjs';
 
 const checkDetailNavigation = async ({ w, q, until, check }) => {
   check(
-    q('[data-studio-app]').dataset.studioMode === 'workbench' &&
+    q('[data-studio-app]').dataset.studioMode === 'stage' &&
       w.getComputedStyle(q('[data-studio-topbar]')).display === 'none',
     'Detail view must replace the gallery header',
   );
@@ -81,13 +81,12 @@ const runStudioChecks = async (ctx) => {
 
 const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
   await until(
-    () =>
-      q('[data-studio-app]')?.dataset.studioMode === 'workbench' && q('[data-inspector-3d] canvas'),
-    'Deep-link ?asset=griffin did not open workbench',
+    () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-inspector-3d] canvas'),
+    'Deep-link ?asset=griffin did not open stage',
   );
   check(
-    q('[data-studio-gallery]').hidden && !q('[data-studio-workbench]').hidden,
-    'Deep-link must hide gallery and show workbench',
+    q('[data-studio-gallery]').hidden && !q('[data-studio-stage]').hidden,
+    'Deep-link must hide gallery and show stage',
   );
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed';

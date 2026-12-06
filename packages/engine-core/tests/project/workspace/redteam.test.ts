@@ -7,8 +7,6 @@ import {
   type Sha256Digest,
 } from '../../../src/project/workspace';
 import { readAuthoredAssetWorkspace } from '../../../src/project/workspace/reader';
-import * as workspaceApi from '../../../src/project/workspace';
-import { stageWorkspaceChangeSet } from '../../../src/project/workspace/change';
 import { resolveWorkspaceEntryCompilation } from '../../../src/project/workspace/graph';
 import {
   assetSource,
@@ -267,19 +265,6 @@ expectOneDiagnostic(
   'workspace.budget.import_edges',
 );
 
-const noOp = stageWorkspaceChangeSet(base, {
-  expectedWorkspaceHash: computeWorkspaceHash(base),
-  writes: [],
-  deletes: [],
-});
-assert.equal(noOp.ok, true, noOp.ok ? '' : noOp.diagnostics[0]?.message);
-if (noOp.ok) assert.equal(noOp.workspaceHash, computeWorkspaceHash(base));
-assert.equal(
-  'applyWorkspaceChangeSet' in workspaceApi,
-  false,
-  'the workspace barrel must not expose an authoritative apply operation',
-);
-
 const failures: string[] = [];
 if (sharedIdentityBefore !== sharedIdentityAfter) {
   failures.push('unrelated package bytes change a reachable nominal source identity');
@@ -289,4 +274,4 @@ if (readAuthoredAssetWorkspace(aliasedOwnership).ok) {
 }
 assert.deepEqual(failures, [], failures.join('; '));
 
-console.log('workspace adversarial authority, graph, CAS, and staging gates ok');
+console.log('workspace adversarial authority, graph, and CAS gates ok');

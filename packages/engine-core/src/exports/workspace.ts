@@ -21,7 +21,6 @@ export {
   type AuthoredAssetWorkspace,
   type LockedPackage,
   type Sha256Digest,
-  type WorkspaceChangeSet,
   type WorkspaceDiagnostic,
   type WorkspaceEntrySelector,
   type WorkspaceFile,
@@ -34,20 +33,13 @@ export {
   type WorkspaceCueModelTarget,
 } from '../project/workspace';
 export { compileAssetWorkspaceEntry } from '../compiler/program/asset/compile';
-export { applyWorkspaceChangeSet } from '../compiler/program/asset/workspaceChange';
 export {
   elaborateModelVariants,
   type ElaboratedVariantSource,
 } from '../project/program/asset/variants';
 export type { AssetProject } from '../project/asset';
 export { compiledModelToProjectDocument } from '../project/create';
-export { isAssetProjectAuthorityValid, openAssetProject } from '../commands/workspace/open';
-export {
-  ASHFOX_WORKSPACE_FILE_CONTENT_TYPE,
-  ASHFOX_WORKSPACE_FILE_EXTENSION,
-  readWorkspaceFile,
-  writeWorkspaceFile,
-} from '../project/container';
+export { openAssetProject } from '../commands/workspace/open';
 export { sha256ByteDigest, sha256Digest } from '../provenance/digest';
 export { effectivelyVisibleSceneNodeIds, isSceneNodeEffectivelyVisible } from '../sceneVisibility';
 export {
@@ -106,8 +98,10 @@ export type {
 } from '../project/directory/contract';
 export {
   DEFAULT_ASHFOX_SETTINGS,
+  SETTINGS_DESCRIPTORS,
   SettingsInputError,
   hasSettingsOverride,
+  mergeSettingsOverrides,
   resolveSettings,
   resolveSettingsValue,
   validateSettingsLayer,
@@ -118,6 +112,7 @@ export {
   type AshfoxWaterSettings,
   type BlockTilePx,
   type DeepPartial,
+  type SettingsDescriptor,
 } from '../settings';
 export type { DirectoryProduct } from '../export/directory';
 export { prepareDirectorySound } from '../compiler/directory/sound';

@@ -71,7 +71,7 @@ const canonicalPackageManifest = (manifest: PackageManifest): PackageManifest =>
     .map(canonicalDependency),
 });
 
-export const canonicalWorkspaceManifest = (manifest: WorkspaceManifest): WorkspaceManifest => ({
+const canonicalWorkspaceManifest = (manifest: WorkspaceManifest): WorkspaceManifest => ({
   format: manifest.format,
   version: manifest.version,
   packages: [...manifest.packages]
@@ -111,7 +111,7 @@ const canonicalLockedPackage = (pkg: LockedPackage): LockedPackage => ({
     .map(canonicalLockedDependency),
 });
 
-export const canonicalWorkspaceLock = (lock: WorkspaceLock): WorkspaceLock => ({
+const canonicalWorkspaceLock = (lock: WorkspaceLock): WorkspaceLock => ({
   format: lock.format,
   version: lock.version,
   compilerFingerprint: lock.compilerFingerprint,

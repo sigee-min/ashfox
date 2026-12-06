@@ -28,7 +28,7 @@ const REQUIRED_LANDING_MARKUP = [
 const REQUIRED_STUDIO_MARKUP = [
   'data-studio-app',
   'data-studio-gallery',
-  'data-studio-workbench',
+  'data-studio-stage',
   'data-inspector-sprite',
   'data-studio-audio',
   'data-genre-select',
