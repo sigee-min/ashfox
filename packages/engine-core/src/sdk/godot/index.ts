@@ -13,14 +13,47 @@ import {
   buildGodotWaterDefines,
 } from './tuning';
 
-const extractCrowdBase = (source: string): string => {
-  const start = source.indexOf('// @ashfox:crowd-base-start');
-  const end = source.indexOf('// @ashfox:crowd-base-end');
+const extractSection = (
+  source: string,
+  startMarker: string,
+  endMarker: string,
+  label: string,
+): string => {
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker);
   if (start < 0 || end < 0 || end <= start) {
-    throw new Error('Missing crowd base section markers in ashfox_crowd_skin.gdshader.');
+    throw new Error(`Missing ${label} section markers.`);
   }
   const firstNl = source.indexOf('\n', start);
   return source.slice(firstNl + 1, end).trimEnd();
+};
+
+const extractCrowdBase = (source: string): string =>
+  extractSection(
+    source,
+    '// @ashfox:crowd-base-start',
+    '// @ashfox:crowd-base-end',
+    'crowd base in ashfox_crowd_skin.gdshader',
+  );
+
+const buildGodotShaderConsts = (major: 'v4'): string => {
+  const terrainArrShader = readSdkLibraryFile(
+    'godot',
+    major,
+    'shaders/ashfox_terrain_arr.gdshader',
+  ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
+  const floraShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
+  const scatterShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
+  const crowdBase = extractCrowdBase(
+    readSdkLibraryFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
+  );
+  return [
+    `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
+    `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
+    `const ASHFOX_WORLD_SCATTER_SHADER := ${JSON.stringify(scatterShader)}`,
+    `const ASHFOX_TERRAIN_ARRAY_SHADER := ${JSON.stringify(terrainArrShader)}`,
+    'const ASHFOX_TERRAIN_POM_SHADER := ASHFOX_TERRAIN_ARRAY_SHADER',
+  ].join('\n');
 };
 
 const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
@@ -40,26 +73,16 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     major,
     'shaders/ashfox_world_water.gdshader',
   ).replace('// @ashfox:tuning', buildGodotWaterDefines());
-  const terrainArrShader = readSdkLibraryFile(
-    'godot',
-    major,
-    'shaders/ashfox_terrain_arr.gdshader',
-  ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
-  const floraShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
-  const scatterShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
-  const crowdBase = extractCrowdBase(
-    readSdkLibraryFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
+  const worldBatch = extractSection(
+    readSdkLibraryFile('godot', major, 'ashfox_world_batch.gd'),
+    '# @ashfox:batch-start',
+    '# @ashfox:batch-end',
+    'world batch in ashfox_world_batch.gd',
   );
-  const shaderConsts = [
-    `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
-    `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
-    `const ASHFOX_WORLD_SCATTER_SHADER := ${JSON.stringify(scatterShader)}`,
-    `const ASHFOX_TERRAIN_ARRAY_SHADER := ${JSON.stringify(terrainArrShader)}`,
-    'const ASHFOX_TERRAIN_POM_SHADER := ASHFOX_TERRAIN_ARRAY_SHADER',
-  ].join('\n');
   const runtimeRaw = readSdkLibraryFile('godot', major, 'ashfox_runtime.gd')
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
-    .replace('# @ashfox:shaders', shaderConsts);
+    .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
+    .replace('# @ashfox:world-batch', worldBatch);
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
   const actorRaw = readSdkLibraryFile('godot', major, 'ashfox_actor.gd');
   return Object.freeze([

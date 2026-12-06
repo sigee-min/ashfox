@@ -20,6 +20,16 @@ const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
 const injectMarker = (source: string, marker: string, insertion: string): string =>
   source.replace(marker, insertion);
 
+const extractBatchSection = (source: string): string => {
+  const start = source.indexOf('// @ashfox:batch-start');
+  const end = source.indexOf('// @ashfox:batch-end');
+  if (start < 0 || end < 0 || end <= start) {
+    throw new Error('Missing batch section markers in AshfoxWorldBatch.cs.');
+  }
+  const firstNl = source.indexOf('\n', start);
+  return source.slice(firstNl + 1, end).trimEnd();
+};
+
 const applyNamespaceAndBanner = (source: string, ns: string, banner: string): string => {
   const renamed =
     ns === 'Ashfox.Runtime'
@@ -64,13 +74,18 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
   const shaders = emitUnityShaders(major);
+  const worldBatch = extractBatchSection(readSdkLibraryFile('unity', major, 'AshfoxWorldBatch.cs'));
   const runtimeRaw = readSdkLibraryFile('unity', major, 'AshfoxRuntime.cs');
   const runtimeCs =
     applyNamespaceAndBanner(
       injectMarker(
-        runtimeRaw,
-        '    // @ashfox:tuning-types',
-        buildUnityRuntimeTuningBlock(shaders.crowdShader, shaders.terrainArrayShader),
+        injectMarker(
+          runtimeRaw,
+          '    // @ashfox:tuning-types',
+          buildUnityRuntimeTuningBlock(shaders.crowdShader, shaders.terrainArrayShader),
+        ),
+        '    // @ashfox:world-batch',
+        worldBatch,
       ),
       ns,
       manifestNote,

@@ -269,7 +269,7 @@ assert.match(
 );
 assert.match(
   gdRuntime,
-  /_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = 28\.0/,
+  /_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = 24\.0/,
 );
 assert.match(gdRuntime, /set_surface_override_material\(s,/);
 assert.equal(
