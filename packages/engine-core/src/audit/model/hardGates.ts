@@ -11,8 +11,7 @@ import { findNeonEyeSlots } from './eyeAudit';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditRasterStats } from '../raster/rasterStats';
 import { evaluateJointIntegrityGate } from './jointIntegrity';
-import { findBuriedCubes, findFloatingComponents } from './silhouette';
-import { evaluateFpsRigGates } from './fpsRig';
+import { findFloatingComponents, findBuriedCubes } from './silhouette';
 import { poseBonesAt, type PosedTransform } from './poseObb';
 import {
   buildBuriedSuggestedFix,
@@ -412,7 +411,6 @@ export const evaluateHardGates = (
     expressionNaturalEyeGate(model, scene),
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
-    ...evaluateFpsRigGates(model, scene),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
     evaluateJointIntegrityGate(model, scene, rawTelemetry),
     textureCoverageGate(raster),

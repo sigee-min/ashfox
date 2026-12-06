@@ -25,7 +25,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 214);
+assert.equal(virtualLibs.size, 143);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);
@@ -42,8 +42,8 @@ assert.deepEqual(searchVirtualLibraries(virtualLibs, 'biped', { kind: 'construct
 
 // 2. Determinism across insertion order and repeated calls + deterministic tie-breaking.
 const reversedLibs = new Map([...virtualLibs.entries()].reverse());
-const runA = searchVirtualLibraries(virtualLibs, 'co-op zombie FPS', { limit: 10 });
-const runB = searchVirtualLibraries(reversedLibs, 'co-op zombie FPS', { limit: 10 });
+const runA = searchVirtualLibraries(virtualLibs, 'medieval knight rpg', { limit: 10 });
+const runB = searchVirtualLibraries(reversedLibs, 'medieval knight rpg', { limit: 10 });
 assert.deepEqual(runA, runB);
 assert.ok(runA.length >= 3);
 
@@ -117,17 +117,17 @@ const materialHits = searchVirtualLibraries(virtualLibs, 'oak', { kind: 'materia
 assert.ok(materialHits.some((r) => r.id === 'core/material/wood'));
 assert.ok(materialHits.some((r) => r.id === 'sprite/tile/wood'));
 
-const soundHits = searchVirtualLibraries(virtualLibs, 'gunshot', {
+const soundHits = searchVirtualLibraries(virtualLibs, 'magic_cast', {
   domain: 'sound',
   kind: 'voice',
 });
-assert.equal(soundHits[0]?.id, 'sound/weapon/gunshot');
+assert.equal(soundHits[0]?.id, 'sound/rpg/magic_cast');
 
 const vfxHits = searchVirtualLibraries(virtualLibs, 'slash', { domain: 'vfx', kind: 'vfx' });
 assert.equal(vfxHits[0]?.id, 'vfx/melee/slash');
 
-const motionHits = searchVirtualLibraries(virtualLibs, 'zombie', { kind: 'motion' });
-assert.equal(motionHits[0]?.id, 'model/motion/humanoid/zombie');
+const motionHits = searchVirtualLibraries(virtualLibs, 'staff', { kind: 'motion' });
+assert.equal(motionHits[0]?.id, 'model/motion/humanoid/staff');
 
 const archeryHits = searchVirtualLibraries(virtualLibs, 'archery', {
   domain: 'model',
@@ -155,5 +155,3 @@ assert.ok(footstepHit.score > 0);
 const themeHits = searchVirtualLibraries(virtualLibs, 'theme', { limit: 10 });
 const themeIds = new Set(themeHits.map((r) => r.id));
 assert.ok(themeIds.has('core/theme/medieval_kingdom'));
-assert.ok(themeIds.has('core/theme/frost_citadel'));
-assert.ok(themeIds.has('core/theme/neon_outpost'));

@@ -26,9 +26,10 @@ const SOURCES = [
 const WORLD_DEPS = [
   ['structures', 'tavern'],
   ['structures', 'blacksmith'],
-  ['structures', 'storybook_cottage'],
+  ['structures', 'thatch_cottage'],
+  ['structures', 'timber_house'],
   ['models', 'wall_lantern'],
-  ['models', 'pastel_lantern'],
+  ['models', 'town_signpost'],
 ] as const;
 
 const writeWorkspace = (wsDir: string): string => {

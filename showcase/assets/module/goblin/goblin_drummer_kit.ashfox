@@ -1,0 +1,159 @@
+ashfox 1
+// Goblin war drummer kit: belly war drum + horned helm harness and bone-knob mallet contracts/components,
+// plus drummer motions (swaying idle, drum_beat loop, drum_march walk, mallet_bash) for BipedRig.
+module goblin_drummer_kit {
+  import "std/model/rig/biped" as biped;
+
+  export surface contract DrumHarnessSurface {
+    chart helm box { coverage=opaque; }
+    chart helm_horn box { coverage=opaque; }
+    chart drumhead box { coverage=opaque; }
+    chart drumhead_back box { coverage=opaque; }
+    chart shell box { coverage=opaque; }
+    chart lug box { coverage=opaque; }
+    chart lacing box { coverage=opaque; }
+    chart sling box { coverage=opaque; }
+    chart sigil flat { coverage = binary; }
+    material=double;
+  }
+  export surface contract MalletSurface {
+    chart handle box { coverage=opaque; }
+    chart knob box { coverage=opaque; }
+    chart knob_cap box { coverage=opaque; }
+    chart tassel box { coverage=opaque; }
+    material=double;
+  }
+
+  // Horned helm plates straddle the mohawk; the war drum hangs off the spine with its head canted
+  // 55deg up-forward (drumhead plane centre ~(0,14.55u,-10.93u) at rest) so mallets fall onto it.
+  export component DrumHarness {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: DrumHarnessSurface;
+    bind bone head to skeleton.head;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    geometry {
+      bone head {
+        cube helm_l { origin=(-4.5u,30.5u,-4.5u); size=(4u,1u,9u); pivot=(0u,27u,0u); rotation=(4deg,0,0); surface=skin.helm; }
+        cube helm_r { origin=(0.5u,30.5u,-4.5u); size=(4u,1u,9u); pivot=(0u,27u,0u); rotation=(4deg,0,0); surface=skin.helm; }
+        taper horn_l { origin=(-6u,29u,-1u); size=(2u,6u,2u); top_scale=(0.5,0.5); axis=y; pivot=(-5u,29u,0u); rotation=(-8deg,0,44deg); surface=skin.helm_horn; }
+        taper horn_r { origin=(4u,29u,-1u); size=(2u,6u,2u); top_scale=(0.5,0.5); axis=y; pivot=(5u,29u,0u); rotation=(-8deg,0,-44deg); surface=skin.helm_horn; }
+      }
+      bone spine {
+        cylinder drumhead_front { origin=(0u,12.5u,-12u); radius=5u; radius_top=5u; height=1u; sides=12; axis=z; pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.drumhead; }
+        plane sigil { origin=(-2u,10.5u,-12.05u); size=(4u,4u); u_axis=(1u,0u,0u); v_axis=(0u,1u,0u); pivot=(2u,2u,2.55u); rotation=(55deg,0,0); surface=skin.sigil; }
+        cylinder shell { origin=(0u,12.5u,-11u); radius=4u; radius_top=4u; height=4u; sides=12; axis=z; pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.shell; }
+        cylinder drumhead_back { origin=(0u,12.5u,-7u); radius=4u; radius_top=4u; height=1u; sides=12; axis=z; pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.drumhead_back; }
+        cube lug_top { origin=(-0.5u,16.5u,-10.5u); size=(1u,1u,3u); pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.lug; }
+        cube lug_bottom { origin=(-0.5u,7.5u,-10.5u); size=(1u,1u,3u); pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.lug; }
+        cube lug_l { origin=(-5u,12u,-10.5u); size=(1u,1u,3u); pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.lug; }
+        cube lug_r { origin=(4u,12u,-10.5u); size=(1u,1u,3u); pivot=(0u,12.5u,-9.5u); rotation=(55deg,0,0); surface=skin.lug; }
+        cube lacing { origin=(-2u,12.5u,-5u); size=(4u,2u,2u); surface=skin.lacing; }
+      }
+      bone chest {
+        cube sling { origin=(-0.5u,13u,-4u); size=(1u,11u,1u); pivot=(0u,23u,-3.5u); rotation=(0,0,34deg); surface=skin.sling; }
+      }
+    }
+  }
+
+  // One bone-knob mallet on canonical -Z grip axis; instanced twice. splay=+1 cants the knob toward -X
+  // (outward for the left hand), -1 toward +X (outward for the right). Knob centre sits 7.5u forward (-Z).
+  export component DrumMallet(param splay : number = 0) {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: MalletSurface;
+    bind socket grip to bone root { frame { origin=(0u,0u,0u); x=(1,0,0); y=(0,1,0); z=(0,0,1); } }
+    geometry {
+      bone root {
+        cube handle { origin=(-0.5u,-0.5u,-7u); size=(1u,1u,9u); pivot=(0u,0u,0u); rotation=(0,-10deg*splay,0); surface=skin.handle; }
+        cube knob_core { origin=(-1u,-1u,-8.5u); size=(2u,2u,2u); pivot=(0u,0u,0u); rotation=(0,-10deg*splay,0); surface=skin.knob; }
+        cube knob_cap { origin=(-0.5u,-0.5u,-9u); size=(1u,1u,3u); pivot=(0u,0u,0u); rotation=(0,-10deg*splay,0); surface=skin.knob_cap; }
+        cube tassel { origin=(0.5u,-0.5u,1u); size=(1u,1u,2u); pivot=(0.5u,0u,2u); rotation=(0,20deg,0); surface=skin.tassel; }
+      }
+    }
+  }
+
+  // Swaying idle: mallet knobs hovering just above the canted drumhead, alternating rest taps.
+  export motion idle for biped.BipedRig {
+    duration=2.4s; fps=24; loop=loop; rest_relative=true;
+    track pelvis.position { key 0s=(0u,-0.5u,0u) smooth; key 1.2s=(0u,-0.9u,0u) ease_in_out; key 2.4s=(0u,-0.5u,0u) smooth; }
+    track pelvis.rotation { key 0s=(0,-4deg,2deg) smooth; key 1.2s=(0,4deg,-2deg) ease_in_out; key 2.4s=(0,-4deg,2deg) smooth; }
+    track spine.rotation { key 0s=(4deg,2deg,0) smooth; key 1.2s=(4deg,-2deg,0) ease_in_out; key 2.4s=(4deg,2deg,0) smooth; }
+    track head.rotation { key 0s=(-4deg,-10deg,-3deg) smooth; key 1.2s=(-6deg,10deg,3deg) ease_in_out; key 2.4s=(-4deg,-10deg,-3deg) smooth; }
+    track right_arm.rotation { key 0s=(72.9deg,-47.3deg,-8.5deg) smooth; key 1.2s=(79.9deg,-49deg,-7.5deg) ease_in_out; key 2.4s=(72.9deg,-47.3deg,-8.5deg) smooth; }
+    track right_forearm.rotation { key 0s=(20.6deg,0deg,0deg) smooth; key 1.2s=(18.9deg,0deg,0deg) ease_in_out; key 2.4s=(20.6deg,0deg,0deg) smooth; }
+    track right_hand.rotation { key 0s=(-170.8deg,0deg,4.5deg) smooth; key 1.2s=(-168.6deg,0deg,4.8deg) ease_in_out; key 2.4s=(-170.8deg,0deg,4.5deg) smooth; }
+    track left_arm.rotation { key 0s=(81.1deg,52deg,7.9deg) smooth; key 1.2s=(73.7deg,50.7deg,9.1deg) ease_in_out; key 2.4s=(81.1deg,52deg,7.9deg) smooth; }
+    track left_forearm.rotation { key 0s=(17.7deg,0deg,0deg) smooth; key 1.2s=(19.7deg,0deg,0deg) ease_in_out; key 2.4s=(17.7deg,0deg,0deg) smooth; }
+    track left_hand.rotation { key 0s=(-170.7deg,0deg,-9.2deg) smooth; key 1.2s=(-172.9deg,0deg,-8.7deg) ease_in_out; key 2.4s=(-170.7deg,0deg,-9.2deg) smooth; }
+    track left_leg.rotation { key 0s=(6deg,0,-8deg) smooth; key 2.4s=(6deg,0,-8deg) smooth; }
+    track left_shin.rotation { key 0s=(-10deg,0,0) smooth; key 2.4s=(-10deg,0,0) smooth; }
+    track right_leg.rotation { key 0s=(6deg,0,8deg) smooth; key 2.4s=(6deg,0,8deg) smooth; }
+    track right_shin.rotation { key 0s=(-10deg,0,0) smooth; key 2.4s=(-10deg,0,0) smooth; }
+    expression face { at 0s=neutral; at 0.9s..1.02s=blink; }
+    wave chest.rotation.x=breath(2.4s,inhale=0.4) * 2deg;
+  }
+
+  // War-beat loop: right mallet lands on the drumhead at exactly 0.25s, left at 0.75s; each strike has
+  // a 0.12s anticipation lift and a 0.05s rebound. Arm keys were solved against the canted drum plane
+  // (chest yaw +-4deg only, so pelvis/spine bob never breaks contact).
+  export motion drum_beat for biped.BipedRig {
+    duration=1.0s; fps=30; loop=loop; rest_relative=true;
+    track pelvis.position { key 0s=(0u,-0.3u,0u) smooth; key 0.25s=(0u,-0.9u,0u) snap; key 0.5s=(0u,-0.3u,0u) smooth; key 0.75s=(0u,-0.9u,0u) snap; key 1s=(0u,-0.3u,0u) smooth; }
+    track spine.rotation { key 0s=(2deg,0,0) smooth; key 0.25s=(-3deg,3deg,0) snap; key 0.5s=(2deg,0,0) smooth; key 0.75s=(-3deg,-3deg,0) snap; key 1s=(2deg,0,0) smooth; }
+    track head.rotation { key 0s=(-6deg,0,0) smooth; key 0.25s=(6deg,-6deg,3deg) snap; key 0.5s=(-6deg,0,0) smooth; key 0.75s=(6deg,6deg,-3deg) snap; key 1s=(-6deg,0,0) smooth; }
+    track right_arm.rotation { key 0s=(85.4deg,-48.4deg,-10.6deg) smooth; key 0.13s=(89.8deg,-41.4deg,-14.7deg) ease_out; key 0.25s=(73.7deg,-47.3deg,-2.3deg) snap; key 0.3s=(84.6deg,-50.4deg,-1.2deg) ease_out; key 0.5s=(83.5deg,-49deg,-9.2deg) smooth; key 0.75s=(81.6deg,-46.7deg,-16.1deg) smooth; key 1s=(85.4deg,-48.4deg,-10.6deg) smooth; }
+    track right_forearm.rotation { key 0s=(21.3deg,0deg,0deg) smooth; key 0.13s=(20.2deg,0deg,0deg) ease_out; key 0.25s=(20.3deg,0deg,0deg) snap; key 0.3s=(20.9deg,0deg,0deg) ease_out; key 0.5s=(20.6deg,0deg,0deg) smooth; key 0.75s=(18.1deg,0deg,0deg) smooth; key 1s=(21.3deg,0deg,0deg) smooth; }
+    track right_hand.rotation { key 0s=(-162.2deg,0deg,7.1deg) smooth; key 0.13s=(-144.4deg,0deg,21.1deg) ease_out; key 0.25s=(-174.6deg,0deg,3.6deg) snap; key 0.3s=(-173.9deg,0deg,3.8deg) ease_out; key 0.5s=(-165.6deg,0deg,5.8deg) smooth; key 0.75s=(-155.7deg,0deg,7.9deg) smooth; key 1s=(-162.2deg,0deg,7.1deg) smooth; }
+    track left_arm.rotation { key 0s=(84.8deg,52.5deg,9.4deg) smooth; key 0.25s=(81.8deg,50.4deg,17.1deg) smooth; key 0.5s=(86.6deg,52.1deg,10.9deg) smooth; key 0.63s=(90.2deg,42.2deg,14.9deg) ease_out; key 0.75s=(75.2deg,50.3deg,2.4deg) snap; key 0.8s=(85.9deg,53.2deg,1.5deg) ease_out; key 1s=(84.8deg,52.5deg,9.4deg) smooth; }
+    track left_forearm.rotation { key 0s=(18.9deg,0deg,0deg) smooth; key 0.25s=(16.9deg,0deg,0deg) smooth; key 0.5s=(19.8deg,0deg,0deg) smooth; key 0.63s=(20.5deg,0deg,0deg) ease_out; key 0.75s=(19deg,0deg,0deg) snap; key 0.8s=(20.1deg,0deg,0deg) ease_out; key 1s=(18.9deg,0deg,0deg) smooth; }
+    track left_hand.rotation { key 0s=(-167.8deg,0deg,-10.9deg) smooth; key 0.25s=(-158.7deg,0deg,-14.2deg) smooth; key 0.5s=(-164.8deg,0deg,-12.8deg) smooth; key 0.63s=(-152.4deg,0deg,-40.8deg) ease_out; key 0.75s=(-176.3deg,0deg,-7deg) snap; key 0.8s=(-175.7deg,0deg,-7.3deg) ease_out; key 1s=(-167.8deg,0deg,-10.9deg) smooth; }
+    track chest.rotation { key 0s=(0,0deg,0) smooth; key 0.25s=(0,4deg,0) snap; key 0.5s=(0,0deg,0) smooth; key 0.75s=(0,-4deg,0) snap; key 1s=(0,0deg,0) smooth; }
+    track left_leg.rotation { key 0s=(4deg,0,-8deg) smooth; key 1s=(4deg,0,-8deg) smooth; }
+    track left_shin.rotation { key 0s=(-8deg,0,0) smooth; key 0.25s=(-12deg,0,0) snap; key 0.5s=(-8deg,0,0) smooth; key 0.75s=(-12deg,0,0) snap; key 1s=(-8deg,0,0) smooth; }
+    track right_leg.rotation { key 0s=(4deg,0,8deg) smooth; key 1s=(4deg,0,8deg) smooth; }
+    track right_shin.rotation { key 0s=(-8deg,0,0) smooth; key 0.25s=(-12deg,0,0) snap; key 0.5s=(-8deg,0,0) smooth; key 0.75s=(-12deg,0,0) snap; key 1s=(-8deg,0,0) smooth; }
+    expression face { at 0s=snarl; at 0.5s..0.62s=blink; at 0.62s=snarl; }
+    cue 0.25s sound "war_drums" at spine;
+    cue 0.75s sound "war_drums" at spine;
+    cue 0.25s vfx "troll_slam" at spine;
+  }
+
+  // Marching walk: knees high; left mallet lands on the 0s down-step, right on the 0.6s down-step
+  // (anticipation lift 0.12s before, rebound 0.05s after), same solved contact poses as drum_beat.
+  export motion drum_march for biped.BipedRig {
+    duration=1.2s; fps=24; loop=loop; rest_relative=true;
+    track pelvis.position { key 0s=(0u,-0.6u,0u) smooth; key 0.3s=(0u,0.4u,0u) smooth; key 0.6s=(0u,-0.6u,0u) smooth; key 0.9s=(0u,0.4u,0u) smooth; key 1.2s=(0u,-0.6u,0u) smooth; }
+    track pelvis.rotation { key 0s=(0,6deg,-3deg) smooth; key 0.6s=(0,-6deg,3deg) smooth; key 1.2s=(0,6deg,-3deg) smooth; }
+    track spine.rotation { key 0s=(2deg,-4deg,0) smooth; key 0.6s=(2deg,4deg,0) smooth; key 1.2s=(2deg,-4deg,0) smooth; }
+    track head.rotation { key 0s=(-4deg,4deg,3deg) smooth; key 0.6s=(-4deg,-4deg,-3deg) smooth; key 1.2s=(-4deg,4deg,3deg) smooth; }
+    track right_arm.rotation { key 0s=(83.5deg,-49deg,-9.2deg) smooth; key 0.3s=(85.4deg,-48.4deg,-10.6deg) smooth; key 0.48s=(89.8deg,-41.4deg,-14.7deg) ease_out; key 0.6s=(70deg,-45.9deg,-7.8deg) snap; key 0.65s=(79.9deg,-49deg,-7.5deg) ease_out; key 0.9s=(83.5deg,-49deg,-9.2deg) smooth; key 1.2s=(83.5deg,-49deg,-9.2deg) smooth; }
+    track right_forearm.rotation { key 0s=(20.6deg,0deg,0deg) smooth; key 0.3s=(21.3deg,0deg,0deg) smooth; key 0.48s=(20.2deg,0deg,0deg) ease_out; key 0.6s=(18.5deg,0deg,0deg) snap; key 0.65s=(18.9deg,0deg,0deg) ease_out; key 0.9s=(20.6deg,0deg,0deg) smooth; key 1.2s=(20.6deg,0deg,0deg) smooth; }
+    track right_hand.rotation { key 0s=(-165.6deg,0deg,5.8deg) smooth; key 0.3s=(-162.2deg,0deg,7.1deg) smooth; key 0.48s=(-144.4deg,0deg,21.1deg) ease_out; key 0.6s=(-169.8deg,0deg,4.5deg) snap; key 0.65s=(-168.6deg,0deg,4.8deg) ease_out; key 0.9s=(-165.6deg,0deg,5.8deg) smooth; key 1.2s=(-165.6deg,0deg,5.8deg) smooth; }
+    track left_arm.rotation { key 0s=(70.6deg,49deg,8.6deg) snap; key 0.05s=(81.1deg,52deg,7.9deg) ease_out; key 0.3s=(84.8deg,52.5deg,9.4deg) smooth; key 0.6s=(84.8deg,52.5deg,9.4deg) smooth; key 0.9s=(86.6deg,52.1deg,10.9deg) smooth; key 1.08s=(90.2deg,42.2deg,14.9deg) ease_out; key 1.2s=(70.6deg,49deg,8.6deg) snap; }
+    track left_forearm.rotation { key 0s=(17.8deg,0deg,0deg) snap; key 0.05s=(17.7deg,0deg,0deg) ease_out; key 0.3s=(18.9deg,0deg,0deg) smooth; key 0.6s=(18.9deg,0deg,0deg) smooth; key 0.9s=(19.8deg,0deg,0deg) smooth; key 1.08s=(20.5deg,0deg,0deg) ease_out; key 1.2s=(17.8deg,0deg,0deg) snap; }
+    track left_hand.rotation { key 0s=(-172deg,0deg,-8.5deg) snap; key 0.05s=(-170.7deg,0deg,-9.2deg) ease_out; key 0.3s=(-167.8deg,0deg,-10.9deg) smooth; key 0.6s=(-167.8deg,0deg,-10.9deg) smooth; key 0.9s=(-164.8deg,0deg,-12.8deg) smooth; key 1.08s=(-152.4deg,0deg,-40.8deg) ease_out; key 1.2s=(-172deg,0deg,-8.5deg) snap; }
+    track left_leg.rotation { key 0s=(36deg,0,-4deg) smooth; key 0.3s=(6deg,0,-4deg) smooth; key 0.6s=(-20deg,0,-4deg) smooth; key 0.9s=(10deg,0,-4deg) smooth; key 1.2s=(36deg,0,-4deg) smooth; }
+    track left_shin.rotation { key 0s=(-24deg,0,0) smooth; key 0.3s=(-8deg,0,0) smooth; key 0.6s=(-14deg,0,0) smooth; key 0.9s=(-56deg,0,0) smooth; key 1.2s=(-24deg,0,0) smooth; }
+    track left_foot.rotation { key 0s=(-6deg,0,0) smooth; key 0.6s=(-12deg,0,0) smooth; key 0.9s=(20deg,0,0) smooth; key 1.2s=(-6deg,0,0) smooth; }
+    track right_leg.rotation { key 0s=(-20deg,0,4deg) smooth; key 0.3s=(10deg,0,4deg) smooth; key 0.6s=(36deg,0,4deg) smooth; key 0.9s=(6deg,0,4deg) smooth; key 1.2s=(-20deg,0,4deg) smooth; }
+    track right_shin.rotation { key 0s=(-14deg,0,0) smooth; key 0.3s=(-56deg,0,0) smooth; key 0.6s=(-24deg,0,0) smooth; key 0.9s=(-8deg,0,0) smooth; key 1.2s=(-14deg,0,0) smooth; }
+    track right_foot.rotation { key 0s=(-12deg,0,0) smooth; key 0.3s=(20deg,0,0) smooth; key 0.6s=(-6deg,0,0) smooth; key 1.2s=(-12deg,0,0) smooth; }
+    expression face { at 0s=neutral; at 0.55s..0.7s=snarl; }
+    cue 0s sound "war_drums" at spine;
+    cue 0.6s sound "war_drums" at spine;
+  }
+
+  // Panic melee: two-handed mallet overhead smash; knobs land ahead of the drum rim at chest-low height.
+  export motion mallet_bash for biped.BipedRig {
+    duration=0.85s; fps=30; loop=once; rest_relative=true;
+    pose raise { pelvis.position=(0u,0.2u,0.4u); spine.rotation=(10deg,0,0); chest.rotation=(10deg,0,0); head.rotation=(-14deg,0,0); right_arm.rotation=(150deg,0,44deg); right_forearm.rotation=(20deg,0,0); right_hand.rotation=(30deg,0,0); left_arm.rotation=(142deg,0,-44deg); left_forearm.rotation=(20deg,0,0); left_hand.rotation=(30deg,0,0); left_leg.rotation=(-4deg,0,-8deg); right_leg.rotation=(-4deg,0,8deg); }
+    pose smash { pelvis.position=(0u,-1.6u,-0.8u); spine.rotation=(-14deg,0,0); chest.rotation=(-12deg,0,0); head.rotation=(10deg,0,0); right_arm.rotation=(75deg,20deg,0); right_forearm.rotation=(35deg,0,0); right_hand.rotation=(-90deg,0,0); left_arm.rotation=(70deg,-20deg,0); left_forearm.rotation=(35deg,0,0); left_hand.rotation=(-80deg,0,0); left_leg.rotation=(30deg,0,-8deg); left_shin.rotation=(-40deg,0,0); left_foot.rotation=(10deg,0,0); right_leg.rotation=(-16deg,0,8deg); right_shin.rotation=(-14deg,0,0); right_foot.rotation=(20deg,0,0); }
+    at 0s pose raise smooth;
+    at 0.3s pose raise anticipate(0.3);
+    at 0.44s pose smash snap;
+    at 0.85s pose raise smooth;
+    expression face { at 0s=neutral; at 0.25s..0.7s=snarl; }
+    hitstop { at=0.44s; hold=0.04s; shake=0.3u; }
+    cue 0.42s sound "claw_hit" at right_hand;
+  }
+}

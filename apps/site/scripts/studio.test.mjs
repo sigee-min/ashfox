@@ -210,7 +210,7 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
 {
   const built = JSON.parse(readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'));
   const items = buildThumbItems(built);
-  assert.ok(items.length >= 117, `expected at least 117 3D thumb items, got ${items.length}`);
+  assert.ok(items.length >= 106, `expected at least 106 3D thumb items, got ${items.length}`);
   for (const item of items) {
     assert.ok(item.src.startsWith('/media/catalog/'), `${item.slug} src prefix: ${item.src}`);
     assert.ok(!item.src.includes('undefined'), `${item.slug} src must not include undefined`);

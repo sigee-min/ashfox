@@ -18,25 +18,9 @@ const ensureCliBuilt = (root = repoRoot) => {
 };
 
 /**
- * Every workspace the landing catalog compiles: the main showcase plus one
- * pack workspace at showcase/packs/<pack>/.ashfoxworkspace. Packs keep
- * each workspace under the engine's per-workspace source and sound budgets.
+ * Single consolidated showcase workspace the landing catalog compiles.
  */
-const listShowcaseWorkspaces = (root) => {
-  const packsDir = path.join(root, 'showcase/packs');
-  const packs = fs.existsSync(packsDir)
-    ? fs
-        .readdirSync(packsDir, { withFileTypes: true })
-        .filter(
-          (dirent) =>
-            dirent.isDirectory() &&
-            fs.existsSync(path.join(packsDir, dirent.name, '.ashfoxworkspace')),
-        )
-        .map((dirent) => `showcase/packs/${dirent.name}/.ashfoxworkspace`)
-        .sort()
-    : [];
-  return ['showcase/.ashfoxworkspace', ...packs];
-};
+const listShowcaseWorkspaces = () => ['showcase/.ashfoxworkspace'];
 
 const buildWorkspace = (temp, rel) =>
   new Promise((resolve, reject) => {

@@ -169,7 +169,7 @@ model siege_ram {
   track ram.position { key 0s = (0u, 0u, 0u) smooth; key 0.9s = (0u, 2u, 7.5u) ease_out; key 1.05s = (0u, 2u, 7.5u) ease_in; key 1.3s = (0u, 2.6u, -8.4u) snap; key 1.6s = (0u, 0.15u, 2.1u) ease_out; key 2s = (0u, 0.04u, -1.05u) smooth; key 2.4s = (0u, 0u, 0u) smooth; }
   track frame.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 1.3s = (0deg, 0deg, 0deg) smooth; key 1.38s = (-1.5deg, 0deg, 0deg) snap; key 1.7s = (0deg, 0deg, 0deg) smooth; key 2.4s = (0deg, 0deg, 0deg) smooth; }
   hitstop { at = 1.3s; hold = 0.08s; shake = 0.8u; }
-  cue 0.1s sound "mech_servo" at frame;
+  cue 0.1s sound "ram_impact" at frame;
   cue 1.3s sound "ram_impact" at ram;
   cue 1.3s vfx "splinter_lunge" at ram;
  }

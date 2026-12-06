@@ -29,8 +29,6 @@ const loadStdLibs = (
 
 const walkShowcase = (dir: string, relRoot = ''): DirectoryFile[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
-    if (!relRoot && e.name === 'packs') return [];
     const rel = relRoot ? `${relRoot}/${e.name}` : e.name;
     const full = path.join(dir, e.name);
     return e.isDirectory()
@@ -74,16 +72,16 @@ for (const entryName of [
   assert.ok(report.score >= 85, `${entryName} expected score >= 85, got ${report.score}`);
 }
 
-// 2. Non-articulated creatures, drones, chibis, and props never false-positive.
+// 2. Non-articulated creatures, bipeds, and props never false-positive.
 for (const entryName of [
-  'chibi_ranger',
-  'scifi_drone',
+  'archmage',
+  'hedge_wizard',
   'wall_lantern',
-  'pickup_truck',
+  'goblin_shaman',
   'goblin_raider',
   'abyssal_colossus',
   'adventurer_ranger',
-  'coop_medic',
+  'knight_paladin',
 ]) {
   const report = auditShowcaseEntry(entryName);
   const gate = report.hardGates.find((g) => g.id === 'articulated_joint_integrity');

@@ -119,18 +119,50 @@ const assertSpin = (
   }
 };
 
+const customSpinSource = (name: string, turns: number): string =>
+  `ashfox 1
+model ${name} {
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract R {
+    joint root { parent = none; role = root; channels = (position, rotation); }
+    joint rotor_1 { parent = root; role = joint; channels = rotation; }
+    joint rotor_2 { parent = root; role = joint; channels = rotation; }
+  }
+  skeleton S implements R {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind rotor_1 { parent_origin = (4u, 4u, 0u); }
+    bind rotor_2 { parent_origin = (-4u, 4u, 0u); }
+  }
+  skeleton = S;
+  motion hover for R {
+    duration = 1.0s; fps = 24; loop = loop;
+    track rotor_1.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, ${180 * turns}deg, 0deg) linear; key 1.0s = (0deg, ${360 * turns}deg, 0deg) linear; }
+    track rotor_2.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, ${180 * turns}deg, 0deg) linear; key 1.0s = (0deg, ${360 * turns}deg, 0deg) linear; }
+  }
+  motions = [hover];
+  surface contract Srf { chart b box { coverage = opaque; } material = opaque; }
+  surface skin: Srf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
+  component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
+  use C as main { s = R; u = skin; }
+}`;
+
 const cases = [
   {
-    name: 'stdveh',
-    source: modelSource('stdveh', 'vehicle.Vehicle', 'vehicle.drive_spin', 'root'),
-    bones: ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'],
+    name: 'stdbiped',
+    source: modelSource(
+      'stdbiped',
+      'biped.Biped',
+      'humanoid/locomotion.biped_dodge_roll',
+      'pelvis',
+    ),
+    bones: ['pelvis'],
     axis: 0,
     turns: 1,
   },
   {
-    name: 'stddrone',
-    source: modelSource('stddrone', 'drone.Drone', 'mech.drone_hover', 'body'),
-    bones: ['rotor_1', 'rotor_2', 'rotor_3', 'rotor_4'],
+    name: 'rotor_spin',
+    source: customSpinSource('rotor_spin', 2),
+    bones: ['rotor_1', 'rotor_2'],
     axis: 1,
     turns: 2,
   },

@@ -30,7 +30,7 @@ import {
 import { worldBlockHash } from '../../src/export/targets/gltf/world/worldBlockHash';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood', 'platform', 'urban'] as const;
+const NON_WORLD_TILE_MODULES = ['earth', 'stone', 'foliage', 'wood'] as const;
 
 const files = new Map<string, DirectoryFile>();
 for (const mod of NON_WORLD_TILE_MODULES) {

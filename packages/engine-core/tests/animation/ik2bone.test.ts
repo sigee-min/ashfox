@@ -199,13 +199,11 @@ model ${skelName.toLowerCase()} {
   import "std/model/motion/humanoid/twohand_melee" as m2;
   import "std/model/motion/humanoid/bow" as mb;
   import "std/model/motion/humanoid/crossbow" as mx;
-  import "std/model/motion/humanoid/rifle" as mr;
-  import "std/model/motion/humanoid/pistol" as mp;
   import "std/model/motion/humanoid/staff" as ms;
   import "std/model/motion/humanoid/shield" as msh;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.${skelName};
-  motions = [m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, mr.biped_rifle_aim, mp.biped_pistol_aim, ms.staff_idle, msh.shield_block_hold];
+  motions = [m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];
   surface skin: body_kit.HumanBodySurface {
     material = double;
     texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} }
@@ -266,7 +264,7 @@ model ${skelName.toLowerCase()} {
 
 const WEAPON_IDS = new Set(
   (
-    'ranger_sword short_bow submachine_gun assault_rifle service_pistol crystal_staff ' +
+    'ranger_sword short_bow crystal_staff arcane_staff ' +
     'paladin_shield iron_maul raider_cleaver raider_shield pyro_staff satchel_bomb ' +
     'arming_sword round_shield steel_halberd heavy_crossbow gnarled_staff hand_mortar ' +
     'hand_bomb goblin_bow bone_totem drum_mallet war_cleaver trunk_club'
@@ -396,8 +394,6 @@ const MOTION_CLIP_BY_SET: Readonly<Record<string, string>> = {
   twohand_melee: 'twohand_idle',
   bow: 'biped_bow_aim_hold',
   crossbow: 'biped_crossbow_aim',
-  rifle: 'biped_rifle_aim',
-  pistol: 'biped_pistol_aim',
   staff: 'staff_idle',
   shield: 'shield_block_hold',
 };
@@ -410,11 +406,8 @@ const PROPORTIONS = [
   'BruteBipedSkeleton',
 ];
 
-const weapons = [
-  ...loadWorkspaceWeapons('showcase/.ashfoxworkspace'),
-  ...loadWorkspaceWeapons('showcase/packs/sellswords/.ashfoxworkspace'),
-];
-assert.equal(weapons.length, 24, `expected 24 standalone weapons, got ${weapons.length}`);
+const weapons = loadWorkspaceWeapons('showcase/.ashfoxworkspace');
+assert.equal(weapons.length, 22, `expected 22 standalone weapons, got ${weapons.length}`);
 
 for (const skel of PROPORTIONS) {
   const charData = compileProportionChar(skel);

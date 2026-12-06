@@ -1,21 +1,6 @@
 'use strict';
 
-const { sellswordsPackSource } = require('./shared');
-
 const EFFECT_SOUND_ROWS = [
-  [
-    'mech_servo',
-    'scifi',
-    'mech',
-    false,
-    true,
-    'Mech Servo Actuator',
-    '메카 서보 구동음',
-    'Looping FM servo whir, rotor chop, triangle shield hum, and crystal break layer.',
-    '서보 모터 회전과 로터 파형, 방어막 허밍이 순환하는 메카 루프 효과음입니다.',
-    'mech-servo-alternate.wav',
-    ['loop', 'scifi', 'mech', 'servo'],
-  ],
   [
     'quest_reward',
     'fantasy',
@@ -69,45 +54,6 @@ const EFFECT_SOUND_ROWS = [
     ['ui', 'click', 'chime', 'confirm'],
   ],
   [
-    'frag_blast',
-    'postapoc',
-    'weapon',
-    false,
-    false,
-    'Frag Grenade Blast',
-    '파편 수류탄 폭발',
-    'High-energy blast crack, sub boom, glass shatter, shrapnel spray, and debris tail.',
-    '강렬한 폭발 크랙과 저역 붐, 파편 비산과 잔해 여운이 어우러진 폭발 효과음입니다.',
-    'frag-blast-alternate.wav',
-    ['weapon', 'explosive', 'blast', 'shrapnel'],
-  ],
-  [
-    'carbine_drill',
-    'modern',
-    'weapon',
-    false,
-    false,
-    'Carbine Shot & Reload',
-    '카빈 사격·재장전',
-    'Gunshot bolt snap and muzzle crack followed by brass casing tink, mag swap, and rack.',
-    '총성 볼트 스냅과 격발 후 탄피 튕김, 탄창 교체, 노리쇠 후퇴가 이어집니다.',
-    'carbine-drill-alternate.wav',
-    ['weapon', 'gunshot', 'reload', 'modern'],
-  ],
-  [
-    'distant_battle',
-    'modern',
-    'ambience',
-    false,
-    true,
-    'Distant Battle Loop',
-    '먼 전장 루프',
-    'Gapless far-off front line with rumble bed, scattered reports, steel clash, and shouts.',
-    '낮은 굉음 위로 먼 총성과 금속 충돌, 함성이 이어지는 심리스 전장 루프입니다.',
-    'distant-battle-alternate.wav',
-    ['loop', 'ambient', 'battle', 'war'],
-  ],
-  [
     'rally_horn',
     'fantasy',
     'combat',
@@ -146,20 +92,7 @@ const EFFECT_SOUND_ROWS = [
     'ram-impact-alternate.wav',
     ['combat', 'impact', 'siege'],
   ],
-  [
-    'pump_shotgun',
-    'modern',
-    'weapon',
-    false,
-    false,
-    'Pump Shotgun Blast',
-    '펌프 샷건 사격',
-    'Heavy buckshot boom and pellet crack followed by room tail, pump rack, and shell load.',
-    '묵직한 샷건 격발과 실내 잔향 후 펌프 작동과 탄약 장전이 이어지는 무기 효과음입니다.',
-    'pump-shotgun-alternate.wav',
-    ['weapon', 'shotgun', 'pump', 'blast'],
-  ],
-  // Sellswords pack: sources live in the per-game pack workspace showcase/packs/sellswords.
+  // Sellswords entries consolidated in showcase/assets/sounds.
   [
     'troll_roar',
     'fantasy',
@@ -172,7 +105,6 @@ const EFFECT_SOUND_ROWS = [
     '가슴을 울리는 저음이 오르내리며 거친 으르렁거림과 동굴 잔향이 이어지는 트롤 포효입니다.',
     'troll-roar-alternate.wav',
     ['creature', 'roar', 'troll', 'boss'],
-    { sourcePath: sellswordsPackSource('troll_roar') },
   ],
   [
     'troll_grunt',
@@ -186,7 +118,6 @@ const EFFECT_SOUND_ROWS = [
     '힘쓰거나 피격될 때 내는 짧고 낮은 트롤 신음으로, 사망 신음으로도 쓰입니다.',
     'troll-grunt-alternate.wav',
     ['creature', 'grunt', 'troll', 'pain'],
-    { sourcePath: sellswordsPackSource('troll_grunt') },
   ],
   [
     'troll_breath',
@@ -200,7 +131,6 @@ const EFFECT_SOUND_ROWS = [
     '포효보다 한참 낮게 깔리는 느리고 축축한 트롤 숨소리 두 번이 이어지는 대기 루프입니다.',
     'troll-breath-alternate.wav',
     ['creature', 'breath', 'troll', 'loop'],
-    { sourcePath: sellswordsPackSource('troll_breath') },
   ],
   [
     'dire_wolf_howl',
@@ -214,7 +144,6 @@ const EFFECT_SOUND_ROWS = [
     '낮은 배음과 거친 숨결이 섞여 오르내리는 늑대 기수용 다이어울프 울음소리입니다.',
     'dire-wolf-howl-alternate.wav',
     ['creature', 'howl', 'wolf', 'mounted'],
-    { sourcePath: sellswordsPackSource('dire_wolf_howl') },
   ],
 ];
 

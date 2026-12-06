@@ -28,7 +28,7 @@ try {
     ['models/wall_lantern.ashfox', 'model'],
     ['sprites/oak_planks.ashfox', 'sprite'],
     ['sounds/fire_loop.ashfox', 'sound'],
-    ['vfx/plasma_bolt.ashfox', 'vfx'],
+    ['vfx/flame_cleave.ashfox', 'vfx'],
     ['structures/watchtower.ashfox', 'structure'],
     ['worlds/frostspire_basin.ashfox', 'world'],
   ] as const) {

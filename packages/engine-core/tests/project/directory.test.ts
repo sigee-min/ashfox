@@ -23,7 +23,7 @@ assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
 const stdLibs = loadStdLibsCached();
 assert.ok(stdLibs.size > 0 && files.length > 0);
 const compiled = compileShowcaseCached();
-assert.equal(compiled.products.length, 170);
+assert.equal(compiled.products.length, 153);
 const swordProduct = compiled.products.find((x) => x.entry.entryName === 'iron_sword')!;
 assert.equal(swordProduct.kind, 'sprite');
 
@@ -237,10 +237,10 @@ const cyclic = files.map((f) =>
 assert.equal(compileDirectoryWorkspace(configSource, cyclic, stdLibs).ok, false);
 
 // Mixed model + sprite workspace compiles together and fails closed on broken/orphaned entries.
-assert.equal(compiled.products.length, 170);
-assert.equal(compiled.products.filter((x) => x.kind === 'model').length, 64);
-assert.equal(compiled.products.filter((x) => x.kind === 'sprite').length, 21);
-assert.equal(compiled.products.filter((x) => x.kind === 'sound').length, 27);
+assert.equal(compiled.products.length, 153);
+assert.equal(compiled.products.filter((x) => x.kind === 'model').length, 70);
+assert.equal(compiled.products.filter((x) => x.kind === 'sprite').length, 14);
+assert.equal(compiled.products.filter((x) => x.kind === 'sound').length, 30);
 assert.equal(compiled.products.filter((x) => x.kind === 'world').length, 3);
 console.log(
   'directory workspace: Sprite v2 parity, mixed model/sprite, root exclusions and fail-closed contracts ok',

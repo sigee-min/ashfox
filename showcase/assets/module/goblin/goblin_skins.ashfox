@@ -160,12 +160,12 @@ module goblin_skins {
       palette {
         void = #1f1210;
         char = (#261e20, #3d3034, #59464c);
-        gold = (#8c6422, #d4a13f, #fad575);
+        gold = (#c49635, #e3b854, #ffdf87);
         ember = (elem.FlamePalette.flame_mid, #ffbc4a, elem.FlamePalette.ember_core);
       }
-      chart staff box { fill = char; roughness = 0.74; grain = wood; pattern stripe { paint = gold; axis = y; period = 6px; width = 1px; } }
-      chart cage box { fill = gold; roughness = 0.22; metallic = 0.94; roughness_variation = 0.06; grain = brushed; pattern border { paint = ember; width = 1px; edges = all; } }
-      chart flame_crown box { fill = ember; roughness = 0.22; metallic = 0.05; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      chart staff box { fill = char; roughness = 0.74; grain = wood; pattern stripe { paint = gold; axis = z; period = 6px; width = 1px; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      chart cage box { fill = gold; roughness = 0.22; metallic = 0.94; roughness_variation = 0.06; grain = brushed; pattern border { paint = ember; width = 1px; edges = all; } pattern ao { strength = 0.26; radius = 0.4u; } }
+      chart flame_crown box { fill = ember; roughness = 0.22; metallic = 0.05; grain = soft; pattern gradient { to = gold; axis = z; space = local; soft = 0.25; } pattern ao { strength = 0.24; radius = 0.4u; } }
       grain soft { seed = 4105; }
       tone painterly;
     }

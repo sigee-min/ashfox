@@ -22,7 +22,7 @@ export const DEFAULT_WORKSPACE_LIMITS: WorkspaceLimits = Object.freeze({
   maxPackages: 64,
   maxEntries: 256,
   maxModules: 512,
-  maxSourceCodeUnits: 1_000_000,
+  maxSourceCodeUnits: 4_000_000,
   maxSourceBytes: 4 * 1024 * 1024,
   maxImportEdges: 4096,
   maxImportDepth: 64,

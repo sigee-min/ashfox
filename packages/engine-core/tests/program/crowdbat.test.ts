@@ -200,26 +200,28 @@ const verifyBatAccuracy = (
   }
 };
 
-// 3. Compiled zombie_walker AST with crowd = true: size, accuracy, GLTF IBMs, and SHA-256 determinism.
+// 3. Compiled goblin_archer AST with crowd = true: size, accuracy, GLTF IBMs, and SHA-256 determinism.
 {
-  const zombieSrc = fs
-    .readFileSync(path.join(REPO_ROOT, 'showcase/assets/models/zombie_walker.ashfox'), 'utf8')
-    .replace(
-      'settings { density = 16; forward = north; profile = creature; }',
-      'settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 30; }',
-    );
-  const genreKit = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_kit.ashfox'),
+  const archerSrc = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/models/goblin_archer.ashfox'),
     'utf8',
   );
-  const genreSkins = fs.readFileSync(
-    path.join(REPO_ROOT, 'showcase/assets/module/genre/genre_skins.ashfox'),
+  const goblinKit = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_kit.ashfox'),
     'utf8',
   );
-  const zombieWs = JSON.stringify({
+  const archerKit = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_archer_kit.ashfox'),
+    'utf8',
+  );
+  const archerSkins = fs.readFileSync(
+    path.join(REPO_ROOT, 'showcase/assets/module/goblin/goblin_archer_skins.ashfox'),
+    'utf8',
+  );
+  const archerWs = JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
-    name: 'zombie_crowd_test',
+    name: 'archer_crowd_test',
     packages: [
       {
         name: 'models',
@@ -227,21 +229,22 @@ const verifyBatAccuracy = (
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: [{ name: 'zombie_walker', path: 'zombie_walker.ashfox' }],
+          entries: [{ name: 'goblin_archer', path: 'goblin_archer.ashfox' }],
           modules: [],
-          dependencies: [{ name: 'genre_modules' }],
+          dependencies: [{ name: 'shared_modules' }],
         },
       },
       {
-        name: 'genre_modules',
-        root: 'assets/module/genre',
+        name: 'shared_modules',
+        root: 'assets/module/goblin',
         manifest: {
           format: 'ashfox-package',
           version: 1,
           entries: [],
           modules: [
-            { subpath: './genre_kit', path: 'genre_kit.ashfox' },
-            { subpath: './genre_skins', path: 'genre_skins.ashfox' },
+            { subpath: './goblin_kit', path: 'goblin_kit.ashfox' },
+            { subpath: './goblin_archer_kit', path: 'goblin_archer_kit.ashfox' },
+            { subpath: './goblin_archer_skins', path: 'goblin_archer_skins.ashfox' },
           ],
           dependencies: [],
         },
@@ -252,18 +255,19 @@ const verifyBatAccuracy = (
     build: { directory: 'dist/build' },
     exports: [],
   });
-  const compileZombie = () =>
+  const compileArcher = () =>
     compileDirectoryWorkspace(
-      zombieWs,
+      archerWs,
       [
-        { path: 'assets/models/zombie_walker.ashfox', source: zombieSrc },
-        { path: 'assets/module/genre/genre_kit.ashfox', source: genreKit },
-        { path: 'assets/module/genre/genre_skins.ashfox', source: genreSkins },
+        { path: 'assets/models/goblin_archer.ashfox', source: archerSrc },
+        { path: 'assets/module/goblin/goblin_kit.ashfox', source: goblinKit },
+        { path: 'assets/module/goblin/goblin_archer_kit.ashfox', source: archerKit },
+        { path: 'assets/module/goblin/goblin_archer_skins.ashfox', source: archerSkins },
       ],
       virtualLibs,
     );
 
-  const [z1, z2] = [compileZombie(), compileZombie()];
+  const [z1, z2] = [compileArcher(), compileArcher()];
   assert.equal(z1.ok && z2.ok, true);
   if (z1.ok && z2.ok && z1.products[0]?.kind === 'model' && z2.products[0]?.kind === 'model') {
     const o1 = openAssetProject({
@@ -281,20 +285,23 @@ const verifyBatAccuracy = (
       const [doc1, doc2] = [o1.project.document, o2.project.document];
       const [bat1, bat2] = [bakeModelCrowdBat(doc1), bakeModelCrowdBat(doc2)];
       assert.ok(bat1 && bat2);
-      assert.deepEqual(Object.keys(bat1.metadata.clips), ['bite_lunge', 'shamble']);
-      assert.equal(bat1.metadata.clips.bite_lunge!.id, 0);
-      assert.equal(bat1.metadata.clips.shamble!.id, 1);
-      assert.equal(bat1.metadata.clips.bite_lunge!.startRow, 0);
+      const clipKeys = Object.keys(bat1.metadata.clips);
+      assert.ok(clipKeys.length >= 2 && clipKeys.includes('idle'));
+      const firstKey = clipKeys[0]!;
+      const secondKey = clipKeys[1]!;
+      assert.equal(bat1.metadata.clips[firstKey]!.id, 0);
+      assert.equal(bat1.metadata.clips[secondKey]!.id, 1);
+      assert.equal(bat1.metadata.clips[firstKey]!.startRow, 0);
       assert.equal(
-        bat1.metadata.clips.shamble!.startRow,
-        bat1.metadata.clips.bite_lunge!.frameCount,
+        bat1.metadata.clips[secondKey]!.startRow,
+        bat1.metadata.clips[firstKey]!.frameCount,
       );
       assert.equal(sha256ByteDigest(bat1.binary), sha256ByteDigest(bat2.binary));
       assert.equal(bat1.jsonText, bat2.jsonText);
       verifyBatAccuracy(doc1, bat1);
 
       const sealed = validateExportTarget(
-        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'zombie_walker' }),
+        adaptProjectForExport(doc1, { target: 'glb', modelPath: 'goblin_archer' }),
         { profileId: 'gltf.2', errorMessage: 'gltf validation failed' },
       ).document;
       const quantizedGltf = buildGltf(sealed);
@@ -414,7 +421,7 @@ const verifyBatAccuracy = (
       const textures = new Map(Object.values(doc1.textures).map((t) => [t.source.key, t]));
       const optPromise = exportProductionProjectResolved(
         o1.project,
-        { target: 'glb', modelPath: 'zombie_walker' },
+        { target: 'glb', modelPath: 'goblin_archer' },
         {
           encoding: 'optimized',
           resolveBlob: async (ref) => {
@@ -425,15 +432,15 @@ const verifyBatAccuracy = (
           },
         },
       ).then((bundle) => {
-        assert.ok(bundle.files.some((f) => f.path === 'zombie_walker.bat.bin'));
-        assert.ok(bundle.files.some((f) => f.path === 'zombie_walker.bat.json'));
+        assert.ok(bundle.files.some((f) => f.path === 'goblin_archer.bat.bin'));
+        assert.ok(bundle.files.some((f) => f.path === 'goblin_archer.bat.json'));
       });
       (
         globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
       ).__ashfoxEngineTestPromises?.push(optPromise);
 
       console.log(
-        `zombie_walker BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
+        `goblin_archer BAT ok: bones=${bat1.metadata.boneCount} tex=${bat1.metadata.width}x${bat1.metadata.height} bytes=${bat1.binary.byteLength} sha256=${sha256ByteDigest(bat1.binary).slice(0, 19)}`,
       );
     }
   }

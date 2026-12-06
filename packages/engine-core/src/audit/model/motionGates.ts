@@ -44,6 +44,10 @@ const QUAD_GAIT_RE = /^quad_(?:walk|trot|canter|run|gallop)$/;
 const SYMMETRIC_GAIT_RE = /^quad_(?:walk|trot)$/;
 const FOOT_BONE_RE = /_(?:paw|hoof|foot)$/;
 const FLEX_JOINT_RE = /^(?:front_.*_lower|back_.*_hock)$/;
+const STANCE_CAST_AIM_RE =
+  /^(?:.*_)?(?:idle|stance|cast|channel|aim|brace|heal|ready|guard)(?:_.*)?$/i;
+const BOW_OR_SHIELD_CLIP_RE = /(?:^|_)(?:bow|shield)(?:_|$)/i;
+const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
 
 interface MotionGateContext {
   readonly clips: readonly BakedClip[];
@@ -355,6 +359,45 @@ const checkQuadFootGroundContact = (
   }
 };
 
+const sampleWeaponDirZ = (clip: BakedClip, ctx: MotionGateContext, t: number): number | null => {
+  if (ctx.model?.scene.nodes['weapon']?.kind === 'bone') {
+    const animClip = findMatchingAnimClip(ctx.model, clip);
+    if (!animClip) return null;
+    const chMap = buildChannelLookup(animClip);
+    const q = poseBonesAt(ctx.model.scene.nodes, chMap, t).get('weapon')?.quat;
+    return q ? rotateVec3ByQuat([0, 0, -1], q)[2] : null;
+  }
+  if (!ctx.joints?.some((j) => j.id === 'weapon')) return null;
+  const jointMap = new Map(ctx.joints.map((j) => [j.id, j]));
+  const chMap = new Map(clip.channels.map((c) => [`${c.jointId}:${c.property}`, c]));
+  const world = new Map<string, WorldPose>();
+  const pose = resolveBakedJointWorld('weapon', jointMap, chMap, t, world, new Set());
+  return rotateVec3ByQuat([0, 0, -1], pose.quat)[2];
+};
+
+const checkWeaponStanceAimForward = (
+  clip: BakedClip,
+  ctx: MotionGateContext,
+  failures: string[],
+): void => {
+  if (!STANCE_CAST_AIM_RE.test(clip.name) || BOW_OR_SHIELD_CLIP_RE.test(clip.name)) return;
+  let worstZ = -Infinity;
+  let worstT = 0;
+  for (let s = 0; s <= 16; s += 1) {
+    const t = (s / 16) * clip.duration;
+    const dz = sampleWeaponDirZ(clip, ctx, t);
+    if (dz !== null && dz > worstZ) {
+      worstZ = dz;
+      worstT = t;
+    }
+  }
+  if (worstZ > MAX_STANCE_TIP_BACKWARD_Z + 1e-4) {
+    failures.push(
+      `weapon_forward_direction(${clip.name}@${worstT.toFixed(2)}s): dir.z=${worstZ.toFixed(2)} (> +${MAX_STANCE_TIP_BACKWARD_Z.toFixed(2)})`,
+    );
+  }
+};
+
 /** Evaluate hard motion physics and biomechanical gates across all clips. */
 export const evaluateHardMotionGates = (ctx: MotionGateContext): readonly string[] => {
   const failures: string[] = [];
@@ -362,6 +405,7 @@ export const evaluateHardMotionGates = (ctx: MotionGateContext): readonly string
   for (const clip of ctx.clips) {
     checkRotationContinuity(clip, failures);
     checkDeathGroundContact(clip, ctx, restWorld, failures);
+    checkWeaponStanceAimForward(clip, ctx, failures);
     if (QUAD_GAIT_RE.test(clip.name)) {
       checkSwingFlexion(clip, failures);
       checkBilateralSymmetry(clip, failures);

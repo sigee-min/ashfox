@@ -2,7 +2,8 @@ ashfox 1
 world frostspire_basin {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
-  import "../structures/storybook_cottage.ashfox" as storybook_cottage;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
+  import "../structures/timber_house.ashfox" as timber_house;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 195; elevation = 12; zoom = 0.96; width = 960; height = 600; }
@@ -84,7 +85,7 @@ world frostspire_basin {
     buildings {
       tavern as north_tavern { offset = (-14, 0, -6); facing = south; }
       blacksmith as vale_forge { offset = (12, 0, 4); facing = west; }
-      storybook_cottage as vale_cottage;
+      thatch_cottage as vale_cottage;
     }
   }
 
@@ -93,12 +94,12 @@ world frostspire_basin {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 12; }
-    place storybook_cottage as watch_post { offset = (0, 0, 0); facing = south; }
+    place timber_house as watch_post { offset = (0, 0, 0); facing = west; }
   }
 
   road king_road {
     from = greenvale;
-    through = [(-24, 37), (-11.2, 35.5), (2, 34), (24, 16), (45, -4)];
+    through = [(-24, 37), (-11.2, 35.5), (2, 34), (24, 16), (36, 4), (45, -4)];
     to = spire_outpost;
     width = 6;
     max_slope = 0.28;
@@ -125,7 +126,7 @@ world frostspire_basin {
 
   bridge east_arch {
     on = king_road;
-    at = (45.0, -4.0);
+    at = (34.7, 6.2);
     span = 26;
     width = 10;
     style = arch;
@@ -183,7 +184,7 @@ world frostspire_basin {
       cooldown = 45;
       max_active = 4;
       entry timber_wolf { weight = 3; count = (2, 4); time = night; crowd = 3; }
-      entry iron_brute { weight = 1; count = 1; time = day; }
+      entry brown_bear { weight = 1; count = 1; time = day; }
     }
   }
 

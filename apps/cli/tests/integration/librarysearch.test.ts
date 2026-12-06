@@ -76,9 +76,9 @@ assert.equal(withoutNs.result!.namespace, null);
 assert.equal(withoutNs.result!.matches[0]?.module, 'structure/interior/tavern');
 assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('TavernBar'));
 
-const textOut = runCli(['library', 'std', 'search', 'saferoom_bolt_slam', '--limit', '2']);
+const textOut = runCli(['library', 'std', 'search', 'bell_chime', '--limit', '2']);
 assert.equal(textOut.status, 0, textOut.stderr);
-assert.match(textOut.stdout, /sound\/horror\/stinger/);
+assert.match(textOut.stdout, /sound\/ui\/chime/);
 
 const zeroTextOut = runCli(['library', 'search', 'zzzz_nonexistent_xyzzy']);
 assert.equal(zeroTextOut.status, 0, zeroTextOut.stderr);
@@ -102,10 +102,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 214 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 143 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 214, `Expected 214 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 143, `Expected 143 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -127,28 +127,9 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['cozy RPG potion', ['sprite/item/potion']],
   ['cozy tavern interior hearth', ['structure/interior/tavern']],
   ['cozy chibi character rig', ['model/rig/biped']],
-  ['storybook pastel town palette', ['core/palette/pastel', 'structure/arch/storybook']],
   ['RPG NPC quest merchant', ['core/hook/npc']],
   ['loot chest drop sparkle', ['core/hook/loot', 'vfx/rpg/drop_sparkle', 'model/prop/container']],
   ['RPG level up celebration', ['vfx/rpg/level_up', 'sound/rpg/level_up']],
-  [
-    'co-op zombie FPS',
-    ['core/hook/coop', 'model/motion/humanoid/zombie', 'model/rig/fps_arms', 'sprite/ui/coop_hud'],
-  ],
-  ['zombie shamble locomotion', ['model/motion/humanoid/zombie']],
-  ['zombie horde director saferoom', ['core/hook/director', 'structure/interior/saferoom']],
-  ['first person arms weapon mount', ['model/rig/fps_arms']],
-  [
-    'shotgun muzzle flash blast',
-    ['vfx/weapon/muzzle_flash', 'vfx/weapon/shotgun_blast', 'sound/weapon/shotgun'],
-  ],
-  ['medkit revive healing coop', ['core/hook/coop', 'sound/foley/medical', 'model/prop/medical']],
-  ['horror spawn stinger alarm', ['sound/horror/stinger', 'sound/ambient/urban_alarm']],
-  ['sci-fi cryo pod console', ['structure/interior/scifi']],
-  ['sci-fi bulkhead architecture', ['structure/arch/scifi']],
-  ['plasma bolt energy weapon', ['vfx/weapon/plasma_bolt', 'sound/weapon/energy']],
-  ['mech servo walk', ['model/rig/mech', 'model/motion/mech', 'sound/mech/servo']],
-  ['energy shield hex break', ['vfx/shield/hex_ripple', 'vfx/shield/shield_break']],
   [
     'melee sword slash',
     ['vfx/melee/slash', 'model/motion/humanoid/onehand_melee', 'sound/combat/blade'],
@@ -158,20 +139,21 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
     'magic staff cast spell',
     ['model/weapon/staff', 'model/motion/humanoid/staff', 'sound/rpg/magic_cast'],
   ],
-  ['rain weather storm', ['vfx/weather/rain_sheet', 'sound/weather/storm']],
   ['cobblestone stone tile', ['sprite/tile/stone']],
   ['earth dirt grass tile', ['sprite/tile/earth']],
   ['wood plank tile', ['sprite/tile/wood']],
   ['damage font crit number', ['sprite/ui/damage_font']],
-  ['crosshair reticle UI', ['sprite/ui/crosshair']],
   ['forged iron metal material', ['core/material/metal']],
   ['medieval castle stone palette', ['core/palette/medieval']],
-  ['traversal jump pad portal hook', ['core/hook/traversal']],
   ['archery bow draw release', ['model/motion/archery', 'model/weapon/bow']],
-  [
-    'world theme art bible',
-    ['core/theme/medieval_kingdom', 'core/theme/frost_citadel', 'core/theme/neon_outpost'],
-  ],
+  ['world theme art bible', ['core/theme/medieval_kingdom']],
+  ['blacksmith forge anvil interior', ['structure/interior/workshop']],
+  ['dungeon portcullis gate trap', ['structure/dungeon/trap_gate']],
+  ['stone archway gothic door portal', ['structure/arch/medieval']],
+  ['footstep stone cobble walk foley', ['sound/foley/footstep']],
+  ['lightning bolt volt arc', ['vfx/element/lightning']],
+  ['boulder cliff ore rock formation', ['model/nature/rock']],
+  ['campfire foliage grass berry bush', ['model/nature/foliage']],
 ];
 assert.ok(AGENT_PROMPTS.length >= 24);
 
@@ -184,5 +166,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 214/214 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 143/143 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );

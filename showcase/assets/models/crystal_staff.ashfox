@@ -32,13 +32,13 @@ model crystal_staff {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder main_shaft { origin = (0u, -10u, 0u); radius = 1u; radius_top = 1u; height = 24u; sides = 8; axis = y; surface = skin.shaft; }
-        cube grip_wrap { origin = (-1.5u, -2.5u, -1.5u); size = (3u, 5u, 3u); surface = skin.wrap; }
-        taper bottom_ferrule { origin = (-1u, -12u, -1u); size = (2u, 2u, 2u); top_scale = (0.55, 0.55); axis = y; pivot = (0u, -11u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.ferrule; }
-        cube crown_collar { origin = (-2u, 13.5u, -2u); size = (4u, 2u, 4u); surface = skin.ring; }
-        cube cradle_prong_l { origin = (-4u, 15u, -1u); size = (2u, 5u, 2u); pivot = (-2u, 15u, 0u); rotation = (0deg, 0deg, -18deg); mirror_x = cradle_prong_r; surface = skin.cradle; }
-        taper focus_orb_top { origin = (-2u, 18.5u, -2u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = y; surface = skin.orb; }
-        taper focus_orb_bot { origin = (-2u, 14.5u, -2u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 16.5u, 0u); rotation = (180deg, 0deg, 0deg); surface = skin.orb; }
+        cylinder main_shaft { origin = (0u, 0u, -14u); radius = 1u; radius_top = 1u; height = 24u; sides = 8; axis = z; surface = skin.shaft; }
+        cube grip_wrap { origin = (-1.5u, -1.5u, -2.5u); size = (3u, 3u, 5u); surface = skin.wrap; }
+        taper bottom_ferrule { origin = (-1u, -1u, 10u); size = (2u, 2u, 2u); top_scale = (0.55, 0.55); axis = z; surface = skin.ferrule; }
+        cube crown_collar { origin = (-2u, -2u, -15.5u); size = (4u, 4u, 2u); surface = skin.ring; }
+        cube cradle_prong_l { origin = (-4u, -1u, -20u); size = (2u, 2u, 5u); pivot = (-2u, 0u, -15u); rotation = (0deg, 18deg, 0deg); mirror_x = cradle_prong_r; surface = skin.cradle; }
+        taper focus_orb_top { origin = (-2u, -2u, -22.5u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = z; pivot = (0u, 0u, -20.5u); rotation = (0deg, 180deg, 0deg); surface = skin.orb; }
+        taper focus_orb_bot { origin = (-2u, -2u, -18.5u); size = (4u, 4u, 4u); top_scale = (0.2, 0.2); axis = z; surface = skin.orb; }
       }
     }
   }
@@ -46,7 +46,7 @@ model crystal_staff {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = wpn.GripPropSkeleton;
   use StaffBody as main { skeleton = wpn.GripPropRig; skin = staff_skin; }
-  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 4u, 0u); hand = offhand; }
-  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 16.5u, 0u); projectile_id = "ashfox:sun_bolt"; speed = 26.0; sfx = "ashfox:storm"; }
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-0.8u, 0u, -3.5u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -16.5u); projectile_id = "ashfox:sun_bolt"; speed = 26.0; sfx = "ashfox:storm"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "crystal_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
 }

@@ -70,8 +70,8 @@ module monster_cute {
     track root.position {
       key 0s = (0u, 0u, 0u) snap;
       key 0.15s = (0u, 0u, 0u) ease_out;
-      key 0.45s = (0u, 3u, 0u) ease_in;
-      key 0.6s = (0u, 3.5u, 0u) smooth;
+      key 0.38s = (0u, 0.6u, 0u) ease_in;
+      key 0.6s = (0u, 0u, 0u) smooth;
     }
     track root.scale {
       key 0s = (1, 1, 1) snap;

@@ -55,7 +55,7 @@ jobs:
             case "$file" in
               package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*|scripts/release/sound*|packages/engine-core/src/compiler/directory/sound.ts|packages/engine-core/src/project/sound/*)
                 engine=true; cli=true; site=true; sound=true ;;
-              packages/engine-core/*|library/*|showcase/assets/*|showcase/packs/*|showcase/.ashfoxworkspace|examples/*)
+              packages/engine-core/*|library/*|showcase/assets/*|showcase/.ashfoxworkspace|examples/*)
                 engine=true; cli=true; site=true ;;
               apps/cli/*)
                 cli=true; site=true; sound=true ;;
@@ -195,7 +195,6 @@ jobs:
         with:
           path: |
             showcase/.ashfox-cache
-            showcase/packs/*/.ashfox-cache
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-cache-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'apps/cli/src/**', 'library/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-cache-

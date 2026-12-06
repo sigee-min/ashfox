@@ -135,34 +135,33 @@ const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(STD_LIBS.has('std/structure/dungeon/corridor'));
   assert.ok(STD_LIBS.has('std/structure/dungeon/chamber'));
   assert.ok(STD_LIBS.has('std/structure/dungeon/trap_gate'));
-  assert.ok(STD_LIBS.has('std/structure/arch/scifi'));
-  assert.ok(STD_LIBS.has('std/structure/interior/scifi'));
-  assert.ok(STD_LIBS.has('std/structure/arch/postapoc'));
-  assert.ok(STD_LIBS.has('std/structure/interior/postapoc'));
+  assert.ok(STD_LIBS.has('std/structure/arch/medieval'));
+  assert.ok(STD_LIBS.has('std/structure/interior/tavern'));
 
-  const scifiSrc = `ashfox 1
-structure airlock_unit {
-  import "std/structure/arch/scifi" as arch;
-  import "std/structure/interior/scifi" as int_kit;
+  const medievalSrc = `ashfox 1
+structure citadel_gate {
+  import "std/structure/arch/medieval" as arch;
+  import "std/structure/interior/tavern" as int_kit;
+  import "std/core/hook/world" as world_hook;
   density = 2; seed = 55; size = (11b, 7b, 11b);
   palette {
-    deck = "minecraft:black_concrete";
-    hull = "minecraft:light_gray_concrete";
-    rib = "minecraft:gray_concrete";
-    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
-    lamp = "minecraft:sea_lantern";
+    floor = "minecraft:cobblestone";
+    wall = "minecraft:stone_bricks";
+    beam = "minecraft:oak_log[axis=y]";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+    lamp = "minecraft:lantern[hanging=true]";
   }
   floor f0 {
     y = 0b; height = 5b;
-    room bay { from = (1b, 1b); size = (9b, 9b); kind = lab; plinth = rib; floor = deck; wall = hull; frame = rib; ceiling = rib; }
-    facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    room hall { from = (1b, 1b); size = (9b, 9b); kind = tavern; plinth = floor; floor = floor; wall = wall; frame = beam; ceiling = wall; }
+    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
-  furnish bay {
-    place_anchor { prefab = int_kit.ControlConsole; on = north; offset = (0b, 0b); rotate = 0; }
+  furnish hall {
+    place_anchor { prefab = int_kit.TavernBar; on = north; offset = (0b, 0b); rotate = 0; }
     hang { block = lamp; at = ceiling_center; drop = 1b; }
   }
-  place arch.RibbedBulkhead { at = (0b, 0b, 0b); rotate = 0; }
-  anchor airlock_portal : arch.DoorPortal { room = bay; at = (4b, 1b, 8b); facing = south; door_mode = sliding_airlock; destination = "bridge"; }
+  place arch.StoneArchway { at = (0b, 0b, 0b); rotate = 0; }
+  anchor gate_portal : world_hook.PortalGate { room = hall; at = (4b, 1b, 8b); facing = south; target_world = "overworld"; destination = "courtyard"; }
 }`;
   const res = compileDirectoryWorkspace(
     JSON.stringify({
@@ -176,7 +175,7 @@ structure airlock_unit {
           manifest: {
             format: 'ashfox-package',
             version: 1,
-            entries: [{ name: 'airlock_unit', path: 'structures/airlock.ashfox' }],
+            entries: [{ name: 'citadel_gate', path: 'structures/citadel_gate.ashfox' }],
             modules: [],
             dependencies: [],
           },
@@ -187,7 +186,7 @@ structure airlock_unit {
       build: { directory: 'dist/build' },
       exports: [],
     }),
-    [{ path: 'assets/structures/airlock.ashfox', source: scifiSrc }],
+    [{ path: 'assets/structures/citadel_gate.ashfox', source: medievalSrc }],
     STD_LIBS,
   );
   assert.equal(res.ok, true, res.ok ? '' : res.diagnostics.map((d) => d.message).join('\n'));
@@ -195,8 +194,7 @@ structure airlock_unit {
   assert.equal(prod.kind, 'structure');
   const built = prod.structure;
   assert.equal(built.audit.hardGates.filter((g) => !g.passed).length, 0);
-  assert.ok(built.grid.states.includes('minecraft:cyan_concrete'));
-  assert.ok(built.hooks?.anchors.some((a) => a.id === 'airlock_portal'));
+  assert.ok(built.hooks?.anchors.some((a) => a.id === 'gate_portal'));
 };
 
 testRustStreakDeterministic();

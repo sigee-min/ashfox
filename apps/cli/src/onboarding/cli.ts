@@ -108,10 +108,10 @@ const SOUND_CAPABILITIES = {
   limits: {
     durationSeconds: 30,
     variants: 8,
-    workspaceSources: 32,
-    workspaceRawFrames: 11520000,
-    eventFrames: 24000000,
-    weightedFrames: 192000000,
+    workspaceSources: 64,
+    workspaceRawFrames: 23040000,
+    eventFrames: 48000000,
+    weightedFrames: 384000000,
   },
 };
 

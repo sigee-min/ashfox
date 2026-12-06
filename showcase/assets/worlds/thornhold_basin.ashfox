@@ -8,7 +8,6 @@ world thornhold_basin {
   import "../structures/timber_house.ashfox" as timber_house;
   import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   import "../structures/hay_barn.ashfox" as hay_barn;
-  import "../structures/storybook_cottage.ashfox" as storybook_cottage;
   import "../structures/watchtower.ashfox" as watchtower;
   import "../structures/mercenary_camp.ashfox" as mercenary_camp;
   import "../structures/dungeon_gate.ashfox" as dungeon_gate;
@@ -105,7 +104,7 @@ world thornhold_basin {
       thatch_cottage as orchard_cottage { offset = (30, 0, -16); facing = 200deg; }
       thatch_cottage as glebe_cottage { offset = (22, 0, -32); facing = 20deg; }
       hay_barn as tithe_barn { offset = (-36, 0, -12); facing = 75deg; }
-      storybook_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
+      thatch_cottage as herbalist_cottage { offset = (40, 0, 8); facing = 250deg; }
       watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
       watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
     }

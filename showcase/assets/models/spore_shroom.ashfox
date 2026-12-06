@@ -68,7 +68,7 @@ model spore_shroom {
     track root.scale { key 0s = (1, 1, 1) smooth; key 1.0s = (1.06, 0.92, 1.06) ease_in_out; key 2.0s = (1, 1, 1) smooth; }
     track stem.rotation { key 0s = (0deg, 0deg, -3deg) smooth; key 1.0s = (0deg, 0deg, 3deg) ease_in_out; key 2.0s = (0deg, 0deg, -3deg) smooth; }
     track cap.rotation { key 0s = (2deg, 0deg, 3deg) smooth; key 1.0s = (-4deg, 0deg, -3deg) ease_in_out; key 2.0s = (2deg, 0deg, 3deg) smooth; }
-    cue 0.5s sound "energy" at cap_apex;
+    cue 0.5s sound "slime_bounce" at cap_apex;
   }
 
   settings { density = 16; forward = north; profile = creature; }

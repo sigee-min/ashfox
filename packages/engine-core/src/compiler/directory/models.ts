@@ -104,6 +104,21 @@ const mergeModelHooks = (
   };
 };
 
+const attachWeaponMetaTelemetry = (
+  telemetry: AssetAuthoringTelemetry | undefined,
+  hooks: HooksDocument | undefined,
+): AssetAuthoringTelemetry | undefined => {
+  if (telemetry === undefined) return undefined;
+  const meta = hooks?.meta.find(
+    (m) => m.schema === 'WeaponMeta' || m.schema.endsWith('.WeaponMeta'),
+  );
+  if (!meta) return telemetry;
+  return {
+    ...telemetry,
+    weaponMeta: { kind: String(meta.props.kind ?? ''), socket: String(meta.props.socket ?? '') },
+  };
+};
+
 const pushModelProducts = (
   checkedProducts: ReturnType<typeof compileWorkspaceCandidate> & { readonly ok: true },
   modelEntries: readonly ModelCompileEntry[],
@@ -139,6 +154,7 @@ const pushModelProducts = (
       };
     }
     const hooks = mergeModelHooks(result.model, framed.hooks, result.telemetry);
+    const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
     output.products.push({
       kind: 'model',
       entry: result.entry,
@@ -147,7 +163,7 @@ const pushModelProducts = (
       workspace: checkedProducts.workspace,
       declarations: validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
       ...(hooks ? { hooks } : {}),
-      ...(result.telemetry !== undefined ? { telemetry: result.telemetry } : {}),
+      ...(telemetry !== undefined ? { telemetry } : {}),
     });
   }
   return null;

@@ -21,9 +21,6 @@ const modelEntry = ([id, genre, category, en, ko], enSum, koSum, motions, tags, 
   };
 };
 
-const sellswordsPackSource = (id) => `showcase/packs/sellswords/assets/models/${id}.ashfox`;
-
 module.exports = {
   modelEntry,
-  sellswordsPackSource,
 };

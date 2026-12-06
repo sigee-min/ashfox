@@ -35,7 +35,7 @@ const main = async () => {
     const project = path.join(temp, 'project');
     const cfg = path.join(project, '.ashfoxworkspace');
     fs.mkdirSync(path.join(project, 'assets/models'), { recursive: true });
-    const propNames = ['rune_bricks', 'concrete_barrier', 'town_signpost'];
+    const propNames = ['palisade_wall', 'siege_brazier', 'town_signpost'];
     propNames.forEach((m) =>
       fs.copyFileSync(
         path.join(root, 'showcase/assets/models', `${m}.ashfox`),

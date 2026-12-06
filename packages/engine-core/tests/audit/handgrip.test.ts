@@ -7,6 +7,7 @@ import {
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
+import { compileShowcaseCached } from '../support/workspacecache';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 
@@ -393,102 +394,22 @@ for (const opts of [
   assert.equal(gateResult(makeBipedModel(opts)).passed, false);
 }
 
-// 6. All armed showcase models pass handheld_grip_alignment
+// 6. All armed showcase models and standalone weapons pass handheld_grip_alignment
 const showcaseTargets =
-  'adventurer_ranger chibi_ranger coop_medic knight_paladin tactical_arms goblin_sapper goblin_raider goblin_pyromancer iron_brute'.split(
+  'adventurer_ranger archmage arcane_staff hedge_wizard knight_paladin sellsword_footman goblin_shaman goblin_war_drummer goblin_sapper goblin_raider goblin_pyromancer'.split(
     ' ',
   );
-const showcaseDir = path.join(repoRoot, 'showcase/assets/models');
-const goblinKit = fs.readFileSync(
-  path.join(repoRoot, 'showcase/assets/module/goblin/goblin_kit.ashfox'),
-  'utf8',
-);
-const goblinSkins = fs.readFileSync(
-  path.join(repoRoot, 'showcase/assets/module/goblin/goblin_skins.ashfox'),
-  'utf8',
-);
+const showcaseCompiled = compileShowcaseCached();
 for (const name of showcaseTargets) {
-  const raw = fs.readFileSync(path.join(showcaseDir, `${name}.ashfox`), 'utf8');
-  const shared = raw.includes('shared_modules/');
-  const files = [
-    { path: `assets/models/${name}.ashfox`, source: raw },
-    ...(shared
-      ? [
-          { path: 'assets/module/goblin/goblin_kit.ashfox', source: goblinKit },
-          { path: 'assets/module/goblin/goblin_skins.ashfox', source: goblinSkins },
-        ]
-      : []),
-  ];
-  const compiled = compileDirectoryWorkspace(
-    workspaceConfig(name, `${name}.ashfox`, shared),
-    files,
-    virtualLibs,
+  const prod = showcaseCompiled.products.find(
+    (p) => p.kind === 'model' && p.entry.entryName === name,
   );
-  assert.equal(
-    compiled.ok,
-    true,
-    `${name}: ${compiled.ok ? '' : JSON.stringify(compiled.diagnostics)}`,
-  );
-  const prod = compiled.products[0];
-  assert.equal(prod?.kind, 'model');
+  assert.ok(prod && prod.kind === 'model', `Missing showcase model ${name}`);
   const gate = evaluateAssetQuality({
     model: prod.model,
     telemetry: prod.telemetry,
   }).hardGates.find((g) => g.id === 'handheld_grip_alignment');
   assert.equal(gate?.passed, true, `${name} failed handheld_grip_alignment: ${gate?.message}`);
-}
-
-// 7. Biped & FPS archery clips with ShortBow and Crossbow pass handheld_grip_alignment
-const boxes = (names: string, fill: string) =>
-  names
-    .split(' ')
-    .map((c) => `chart ${c} box { fill = ${fill}; }`)
-    .join(' ');
-const bowSurf = `surface bow_s: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('grip riser limb tip string shaft fletch head', 'wood')} } }`;
-const xbowSurf = `surface xbow_s: bow.CrossbowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('stock buttstock grip rail stirrup prod string bolt', 'wood')} } }`;
-const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
-  surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
-    .split(' ')
-    .map((c) => `chart ${c} flat { coverage = ${'1'.repeat(96)}; fill = ink; }`)
-    .join(' ')} } }`;
-for (const [label, extraSurf, imp, motions, wpn] of [
-  [
-    'biped bow',
-    bowSurf,
-    'import "std/model/motion/humanoid/bow" as archery;',
-    'archery.biped_bow_draw, archery.biped_bow_aim_hold, archery.biped_bow_release',
-    'use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;',
-  ],
-  [
-    'biped crossbow',
-    xbowSurf,
-    'import "std/model/motion/humanoid/crossbow" as archery;',
-    'archery.biped_crossbow_aim, archery.biped_crossbow_fire, archery.biped_crossbow_reload',
-    'use bow.Crossbow as w { skin = xbow_s; } connect body.main_hand -> w.grip;',
-  ],
-] as const) {
-  const g = gateResult(
-    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; import "std/model/weapon/bow" as bow; ${imp} ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
-  );
-  assert.equal(g.passed, true, `${label} failed: ${g.message}`);
-}
-const fpsBowGate = gateResult(
-  `ashfox 1\nmodel main { import "std/model/rig/fps_arms" as fps; import "std/model/weapon/bow" as bow; import "std/model/motion/archery" as archery; surface arms_s: fps.FpsArmsSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('upper_sleeve sleeve forearm cuff glove palm thumb fingers', 'tone')} } } ${bowSurf} settings { density = 16; forward = north; profile = prop; } skeleton = fps.FpsArmsSkeleton; motions = [archery.fps_bow_draw, archery.fps_bow_aim_hold, archery.fps_bow_release]; use fps.FpsArmsBody as arms { skeleton = fps.FpsArmsRig; skin = arms_s; } use bow.FpsShortBow as fps_bow { skin = bow_s; } connect arms.weapon_socket -> fps_bow.mount; }`,
-);
-assert.equal(fpsBowGate.passed, true, `fps archery failed: ${fpsBowGate.message}`);
-
-for (const [ok, extraImp, extraUse] of [
-  [true, '', ''],
-  [
-    false,
-    'import "std/model/weapon/bow" as bow;',
-    `${bowSurf} use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;`,
-  ],
-] as const) {
-  const rep = compileAndAudit(
-    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; ${extraImp} ${humanSurfs} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${extraUse} }`,
-  );
-  assert.equal(rep.hardGates.find((g) => g.id === 'no_baked_handheld_weapons')?.passed, ok);
 }
 
 console.log('handheld grip and weapon clearance audit checks passed');

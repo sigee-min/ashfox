@@ -1,0 +1,65 @@
+ashfox 1
+model arcane_staff {
+  import "std/model/rig/biped" as biped;
+  import "std/model/prop/weapon" as wpn;
+  import "std/model/weapon/staff" as staff;
+  import "std/core/material/crystal" as crystal;
+  import "std/core/material/metal" as metal;
+  import "std/core/hook/combat" as combat_hook;
+
+  surface arcane_staff_skin: staff.MageStaffSurface {
+    material = double;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #1c1829;
+        ebony = (#2d2340, #463763, #66528f);
+        gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        amethyst = (crystal.CrystalParams.amethyst_shadow, crystal.CrystalParams.amethyst_base, crystal.CrystalParams.amethyst_light);
+        arcane_glow = (#7c3aed, #a78bfa, #e9d5ff);
+      }
+      stamp rune_band { pixels = ".g.g/.ggg/.g.g"; g = gold; }
+      chart shaft box { fill = ebony; roughness = 0.62; grain = wood; pattern stripe { paint = gold; axis = z; period = 8px; width = 1px; } pattern ao { strength = 0.30; radius = 0.4u; } }
+      chart wrap box { fill = amethyst; roughness = 0.72; grain = cloth; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.28; radius = 0.4u; } }
+      chart ferrule box { fill = gold; roughness = 0.24; metallic = 0.90; grain = brushed; pattern border { paint = arcane_glow; width = 1px; edges = all; } pattern ao { strength = 0.22; radius = 0.4u; } }
+      chart cradle box { fill = gold; roughness = 0.22; metallic = 0.92; grain = brushed; pattern border { paint = arcane_glow; width = 1px; edges = top; } pattern ao { strength = 0.28; radius = 0.4u; } }
+      chart orb box { fill = arcane_glow; roughness = 0.12; metallic = 0.12; grain = soft; pattern gradient { to = amethyst; axis = z; space = local; soft = 0.35; } pattern ao { strength = 0.22; radius = 0.4u; } }
+      chart ring box { fill = gold; roughness = 0.22; metallic = 0.92; grain = brushed; pattern border { paint = amethyst; width = 1px; edges = all; } face north { stamp rune_band { at = (1px, 1px); protect = true; } } }
+      tone painterly;
+    }
+  }
+
+  component ArcaneStaffBody {
+    requires socket grip: biped.HandGrip;
+    requires surface skin: staff.MageStaffSurface;
+    bind socket grip to bone root {
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        cylinder main_shaft { origin = (0u, 0u, -14u); radius = 1u; radius_top = 1u; height = 24u; sides = 8; axis = z; surface = skin.shaft; }
+        cube grip_wrap { origin = (-1.5u, -1.5u, -2.5u); size = (3u, 3u, 5u); surface = skin.wrap; }
+        cube pommel_collar { origin = (-1u, -1u, 8u); size = (2u, 2u, 2u); surface = skin.ferrule; }
+        taper bottom_ferrule { origin = (-1u, -1u, 10u); size = (2u, 2u, 2u); top_scale = (0.45, 0.45); axis = z; surface = skin.ferrule; }
+        cube crown_collar { origin = (-2.5u, -2.5u, -14.5u); size = (5u, 5u, 2u); surface = skin.ring; }
+        cube cradle_prong_l { origin = (-3.2u, -1u, -19.5u); size = (2u, 2u, 5u); pivot = (-2.2u, 0u, -14.5u); rotation = (0deg, 20deg, 0deg); mirror_x = cradle_prong_r; surface = skin.cradle; }
+        cube astrolabe_top { origin = (-1u, 2.5u, -19.5u); size = (2u, 2u, 5u); pivot = (0u, 2.5u, -15u); rotation = (18deg, 0deg, 0deg); surface = skin.cradle; }
+        cube astrolabe_bot { origin = (-1u, -4.5u, -19.5u); size = (2u, 2u, 5u); pivot = (0u, -2.5u, -15u); rotation = (-18deg, 0deg, 0deg); surface = skin.cradle; }
+        taper focus_orb_top { origin = (-2u, -2u, -22.5u); size = (4u, 4u, 4u); top_scale = (0.18, 0.18); axis = z; pivot = (0u, 0u, -20.5u); rotation = (0deg, 180deg, 0deg); surface = skin.orb; }
+        taper focus_orb_bot { origin = (-2u, -2u, -18.5u); size = (4u, 4u, 4u); top_scale = (0.18, 0.18); axis = z; surface = skin.orb; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = wpn.GripPropSkeleton;
+  use wpn.GripSocketMount as holder { skeleton = wpn.GripPropRig; }
+  use ArcaneStaffBody as main { skin = arcane_staff_skin; }
+  connect holder.mount -> main.grip;
+  anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-1.2u, 0u, -3.0u); hand = offhand; }
+  anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -18.5u); projectile_id = "ashfox:arcane_orb"; speed = 28.0; sfx = "ashfox:arcane_cast"; }
+  meta weapon : combat_hook.WeaponMeta { weapon_id = "arcane_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+}

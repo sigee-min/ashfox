@@ -147,7 +147,7 @@ const checkSectionsAndReveal = async ({ w, d, q, until, check }) => {
   const engines = [...d.querySelectorAll('#engines .engine-row a')];
   const prefix = d.documentElement.lang === 'ko' ? '/ko' : '';
   check(
-    engines.length === 5 &&
+    engines.length === 4 &&
       engines.every((link) => link.getAttribute('href').startsWith(`${prefix}/docs/guides/`)),
     'Engine row links mismatch',
   );

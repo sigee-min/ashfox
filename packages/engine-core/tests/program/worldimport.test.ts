@@ -54,7 +54,7 @@ assert.match(JSON.stringify(modCompiled.diagnostics), /world\.import/);
 assert.throws(
   () =>
     parseWorldSource(
-      'ashfox 1\nworld themed {\n  import "std/core/theme/frost_citadel" as theme;\n  terrain { size = 128u; chunk_size = 64u; seed = 2; }\n}',
+      'ashfox 1\nworld themed {\n  import "std/core/theme/medieval_kingdom" as theme;\n  terrain { size = 128u; chunk_size = 64u; seed = 2; }\n}',
       'themed.ashfox',
     ),
   (error: unknown) =>

@@ -47,10 +47,16 @@ interface BoneRoleAuthoringTelemetry {
   readonly role: string;
 }
 
+interface WeaponMetaTelemetry {
+  readonly kind: string;
+  readonly socket: string;
+}
+
 export interface AssetAuthoringTelemetry {
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly sockets?: readonly SocketAuthoringTelemetry[];
   readonly anchors?: readonly AnchorAuthoringTelemetry[];
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
   readonly boneRoles?: readonly BoneRoleAuthoringTelemetry[];
+  readonly weaponMeta?: WeaponMetaTelemetry;
 }

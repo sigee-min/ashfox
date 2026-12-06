@@ -38,20 +38,8 @@ const buildModuleAliasMap = (workspaceSource: string): Map<string, string> => {
   return aliases;
 };
 
-// The showcase is split into the main workspace plus per-game pack workspaces under
-// showcase/packs/<name>/ (each workspace has its own source-size budget).
-const showcaseWorkspaceRoots = (): string[] => {
-  const packsRoot = path.join(SHOWCASE_ROOT, 'packs');
-  const packs = fs.existsSync(packsRoot)
-    ? fs
-        .readdirSync(packsRoot, { withFileTypes: true })
-        .filter((dirent) => dirent.isDirectory())
-        .map((dirent) => path.join(packsRoot, dirent.name))
-        .filter((root) => fs.existsSync(path.join(root, '.ashfoxworkspace')))
-        .sort()
-    : [];
-  return [SHOWCASE_ROOT, ...packs];
-};
+// All showcase assets are consolidated under showcase/.
+const showcaseWorkspaceRoots = (): string[] => [SHOWCASE_ROOT];
 
 const collectWorkspaceStdImports = (root: string, coveredStd: Set<string>): void => {
   const wsSource = fs.readFileSync(path.join(root, '.ashfoxworkspace'), 'utf8');
@@ -94,7 +82,7 @@ const collectShowcaseStdImports = (): Set<string> => {
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.equal(stdModules.size, 214, `Expected 214 std/ modules, got ${stdModules.size}`);
+assert.equal(stdModules.size, 143, `Expected 143 std/ modules, got ${stdModules.size}`);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

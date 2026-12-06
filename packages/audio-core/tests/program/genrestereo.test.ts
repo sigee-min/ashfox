@@ -59,40 +59,12 @@ const renderModuleRecipe = (
   return { products, audit };
 };
 
-renderModuleRecipe('weapon/gunshot.ashfox', 'impact', '0.65s', [
-  { id: 'bolt', voice: 'bolt_snap', at: '0ms', dur: '60ms' },
-  { id: 'crack', voice: 'muzzle_crack', at: '2ms', dur: '160ms' },
-  { id: 'punch', voice: 'blast_punch', at: '0ms', dur: '220ms' },
-  { id: 'tail', voice: 'outdoor_tail', at: '18ms', dur: '520ms' },
-]);
-
-renderModuleRecipe('weapon/energy.ashfox', 'impact', '0.75s', [
-  { id: 'chg', voice: 'capacitor_charge', at: '0ms', dur: '280ms' },
-  { id: 'zap', voice: 'laser_zap', at: '120ms', dur: '320ms' },
-  { id: 'pls', voice: 'plasma_blast', at: '120ms', dur: '360ms' },
-  { id: 'rail', voice: 'railgun_crack', at: '125ms', dur: '420ms' },
-]);
-
 renderModuleRecipe('weapon/reload.ashfox', 'foley', '0.9s', [
   { id: 'ej', voice: 'mag_eject', at: '0ms', dur: '180ms' },
   { id: 'ins', voice: 'mag_insert', at: '240ms', dur: '220ms' },
   { id: 'rack', voice: 'bolt_rack', at: '480ms', dur: '260ms' },
   { id: 'tink', voice: 'casing_tink', at: '620ms', dur: '240ms' },
 ]);
-
-renderModuleRecipe(
-  'mech/servo.ashfox',
-  'ambient',
-  '1.4s',
-  [
-    { id: 'whir', voice: 'servo_whir', at: '10ms', dur: '1.2s' },
-    { id: 'chop', voice: 'rotor_chop', at: '0ms', dur: '1.35s' },
-    { id: 'hum', voice: 'shield_hum', at: '0ms', dur: '1.35s' },
-    { id: 'brk', voice: 'shield_shatter', at: '200ms', dur: '600ms' },
-    { id: 'stomp', voice: 'foot_stomp', at: '300ms', dur: '300ms' },
-  ],
-  'loop { at = 0.2s..1.15s; xfade = 80ms; }',
-);
 
 renderModuleRecipe(
   'creature/zombie.ashfox',

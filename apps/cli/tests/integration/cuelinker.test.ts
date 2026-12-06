@@ -309,11 +309,8 @@ try {
   // 7. A standalone VFX source reports the same Bedrock export warning on check and build.
   const loneDir = path.join(temp, 'lone');
   fs.mkdirSync(loneDir, { recursive: true });
-  const lone = path.join(loneDir, 'battle_smoke.ashfox');
-  fs.copyFileSync(
-    path.join(__dirname, '../../../../showcase/assets/vfx/battle_smoke.ashfox'),
-    lone,
-  );
+  const lone = path.join(loneDir, 'troll_slam.ashfox');
+  fs.copyFileSync(path.join(__dirname, '../../../../showcase/assets/vfx/troll_slam.ashfox'), lone);
   const loneCheck = runCli(['check', lone, '--json', '--no-cache']);
   assert.equal(loneCheck.status, 0, loneCheck.stdout + loneCheck.stderr);
   assert.deepEqual(codes(loneCheck.stdout), ['vfx.bedrock.unsupported']);

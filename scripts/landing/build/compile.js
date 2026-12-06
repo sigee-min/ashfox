@@ -114,7 +114,7 @@ const compileAllAssets = async (root, temp) => {
       return rel === '' || (rel !== 'dist' && !rel.startsWith('dist/'));
     },
   });
-  // Main showcase plus every pack workspace under showcase/packs/*.
+  // Consolidated showcase workspace.
   const workspaces = listShowcaseWorkspaces(root);
   const byId = await collectExportDirectories(workspaces, temp);
   syncWorkspaceCaches(root, temp, workspaces);

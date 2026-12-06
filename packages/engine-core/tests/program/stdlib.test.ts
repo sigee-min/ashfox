@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 214, `Expected 214 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 143, `Expected 143 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,8 +63,8 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 214);
-assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 41);
+assert.equal(listVirtualLibraries(virtualLibs).length, 143);
+assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 27);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
   describeVirtualModule('std/sound/foley/footstep', virtualLibs.get('std/sound/foley/footstep')!)
@@ -127,7 +127,7 @@ const assertOk = (spec: string, entryName: string, entryPath: string, source: st
   assert.equal(res.ok, true, `Failed ${spec}: ${JSON.stringify(res.ok ? [] : res.diagnostics)}`);
 };
 
-// 3. Compile ALL 57 stdlib modules across all 6 domains.
+// 3. Compile all remaining core stdlib modules across all domains.
 const corePaletteCases: readonly [string, string, string, string, string][] = [
   [
     'std/core/palette/medieval',
@@ -138,13 +138,6 @@ const corePaletteCases: readonly [string, string, string, string, string][] = [
   ],
   ['std/core/palette/element', 'FlamePalette', 'flame_edge', 'flame_mid', 'ember_core'],
   ['std/core/palette/nature', 'WoodlandFoliage', 'canopy_shadow', 'canopy_base', 'canopy_light'],
-  [
-    'std/core/palette/modern',
-    'UrbanConcrete',
-    'concrete_shadow',
-    'concrete_base',
-    'concrete_light',
-  ],
 ];
 for (const [spec, designName, cShadow, cBase, cLight] of corePaletteCases) {
   assertOk(
@@ -174,7 +167,6 @@ for (const [spec, hookLine] of [
   ['world', 'anchor p : h.SpawnPoint { at = (2b, 1b, 2b); kind = npc; }'],
   ['combat', 'anchor p : h.ProjectileMuzzle { at = (2b, 1b, 2b); projectile_id = "arrow"; }'],
   ['loot', 'anchor p : h.LootChest { at = (2b, 1b, 2b); table = "dungeon/basic"; }'],
-  ['traversal', 'anchor p : h.JumpPad { at = (2b, 1b, 2b); }'],
   ['director', 'anchor p : h.RescueBeacon { at = (2b, 1b, 2b); beacon_id = "extract"; }'],
 ] as const) {
   assertOk(
@@ -261,17 +253,6 @@ const motionCases: readonly [string, readonly string[]][] = [
     'crossbow',
     ['biped_crossbow_idle', 'biped_crossbow_aim', 'biped_crossbow_fire', 'biped_crossbow_reload'],
   ],
-  [
-    'rifle',
-    [
-      'biped_rifle_idle',
-      'biped_rifle_walk',
-      'biped_rifle_aim',
-      'biped_rifle_fire',
-      'biped_rifle_reload',
-    ],
-  ],
-  ['pistol', ['biped_pistol_idle', 'biped_pistol_aim', 'biped_pistol_fire']],
   ['staff', ['staff_idle', 'staff_cast', 'channel_loop', 'area_burst']],
   ['shield', ['shield_idle', 'shield_block_hold', 'shield_bash']],
 ];
@@ -395,7 +376,6 @@ const soundCases: readonly [string, string, boolean][] = [
   ['std/sound/ui/click', 'crisp_tick', false],
   ['std/sound/ui/chime', 'bell_chime', false],
   ['std/sound/rpg/pickup', 'coin_jingle', false],
-  ['std/sound/horror/stinger', 'special_spawn_cue', false],
 ];
 for (const [spec, voice, amb] of soundCases) {
   assertOk(
@@ -408,22 +388,14 @@ for (const [spec, voice, amb] of soundCases) {
 
 const structureCases: readonly [string, string][] = [
   ['std/structure/arch/medieval', 'StoneArchway'],
-  ['std/structure/arch/modern', 'ConcretePillar'],
-  ['std/structure/arch/scifi', 'RibbedBulkhead'],
-  ['std/structure/arch/postapoc', 'PlankBarricade'],
   ['std/structure/dungeon/corridor', 'StraightHall'],
   ['std/structure/dungeon/chamber', 'CryptChamber'],
   ['std/structure/dungeon/trap_gate', 'PortcullisGate'],
   ['std/structure/interior/tavern', 'TavernBar'],
   ['std/structure/interior/workshop', 'SmithyBay'],
-  ['std/structure/interior/gallery', 'ExhibitionWing'],
-  ['std/structure/interior/bedroom', 'GuestBedroom'],
-  ['std/structure/interior/scifi', 'ControlConsole'],
-  ['std/structure/interior/postapoc', 'RuinedCounter'],
   ['std/structure/furnish/seating', 'FeastTable'],
   ['std/structure/furnish/storage', 'BarrelStack'],
   ['std/structure/furnish/lighting', 'LanternPost'],
-  ['std/structure/furnish/display', 'RelicPlinth'],
 ];
 for (const [spec, prefab] of structureCases) {
   assertOk(

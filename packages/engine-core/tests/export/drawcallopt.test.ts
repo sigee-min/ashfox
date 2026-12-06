@@ -179,7 +179,7 @@ const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void
   assert.equal(compiled.ok, true);
   if (!compiled.ok) return;
   const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'concrete_barrier',
+    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
   assert.ok(barrier && barrier.kind === 'model');
 
@@ -240,7 +240,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
   assert.equal(compiled.ok, true);
   if (!compiled.ok) return;
   const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'concrete_barrier',
+    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
   assert.ok(barrier && barrier.kind === 'model');
   const blacksmith = compiled.products.find(
@@ -319,7 +319,7 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
   assert.equal(compiled.ok, true);
   if (!compiled.ok) return;
   const barrier = compiled.products.find(
-    (p) => p.kind === 'model' && p.entry.entryName === 'concrete_barrier',
+    (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
   assert.ok(barrier && barrier.kind === 'model');
   const opened = openAssetProject({

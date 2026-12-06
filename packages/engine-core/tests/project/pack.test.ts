@@ -4,6 +4,47 @@ import path from 'node:path';
 import { readDirectoryWorkspace, isDirectorySource } from '../../src';
 const file = path.resolve(__dirname, '../../../../showcase/.ashfoxworkspace');
 const original = JSON.parse(fs.readFileSync(file, 'utf8'));
+original.exports.push({
+  name: 'wall_lantern_java_block',
+  entry: { packageName: 'models', entryName: 'wall_lantern' },
+  format: 'java_block',
+  namespace: 'ashfox',
+  modelPath: 'wall_lantern',
+  directory: 'dist/java_blocks/wall_lantern',
+});
+original.packs.push({
+  name: 'showcase_pack',
+  format: 'minecraft_java',
+  directory: 'dist/pack',
+  minecraftVersion: '26.2',
+  metadata: {
+    format: 'range',
+    minFormat: [88, 0],
+    maxFormat: [88, 0],
+    description: 'Ashfox showcase items, blocks and positional sounds',
+  },
+  itemDefinitions: 'modern',
+  archive: true,
+  icon: 'iron_sword',
+  models: ['wall_lantern_java_block'],
+  items: [
+    { source: 'iron_sword', id: 'ashfox:iron_sword', parent: 'handheld' },
+    { source: 'ruby_potion', id: 'ashfox:ruby_potion', parent: 'generated' },
+  ],
+  sounds: [
+    {
+      source: 'sword_slash',
+      id: 'ashfox:combat.sword_slash',
+      replace: true,
+      subtitle: null,
+      volume: 1,
+      pitch: 1,
+      stream: false,
+      channels: 'mono',
+      variants: 'all',
+    },
+  ],
+});
 const accepted = readDirectoryWorkspace(JSON.stringify(original));
 const javaPack = accepted.packs?.find((p) => p.format === 'minecraft_java');
 const javaPackIndex = original.packs.findIndex(
