@@ -6,7 +6,6 @@ import {
   DIR_BIT,
   emitOutwardBox,
   emitTrimBox,
-  emitTrimStrip,
   trimSolid,
   trimVox,
   type TrimCtx,
@@ -90,9 +89,11 @@ const emitWindowFlowerBox = (
   tx: number,
   tz: number,
   len: number,
-  primaryTile: string,
+  prof: TrimProfile,
 ): number => {
+  const o = prof.slots.opening;
   const [ox, oz] = OUTWARD[op.wall];
+  const backSkip = DIR_BIT[OPPOSITE[op.wall]];
   return emitRuns(
     0,
     len,
@@ -106,10 +107,28 @@ const emitWindowFlowerBox = (
     },
     (u0, u1) => {
       const span = (u1 - u0 + 1) * 16;
-      const pos: V3 = [op.from[0] + u0 * tx + ox, sy, op.from[2] + u0 * tz + oz];
+      const pos: V3 = [op.from[0] + u0 * tx, sy, op.from[2] + u0 * tz];
       return (
-        emitTrimStrip(t, pos, op.wall, [5, 1, span - 1, 10, 16, 'flower_box', DIR_BIT.down]) +
-        emitTrimStrip(t, pos, op.wall, [4, 2, span - 2, 8.5, 10, primaryTile, DIR_BIT.up])
+        emitOutwardBox(t, pos, op.wall, [
+          0,
+          o.sillDepth + 3.5,
+          1,
+          span - 1,
+          8,
+          13,
+          'flower_box',
+          backSkip,
+        ]) +
+        emitOutwardBox(t, pos, op.wall, [
+          0,
+          o.sillDepth + 2.5,
+          2,
+          span - 2,
+          6.5,
+          8,
+          o.jambTile,
+          backSkip | DIR_BIT.up,
+        ])
       );
     },
   );
@@ -224,8 +243,7 @@ const emitWindowAccentDetail = (
 ): number => {
   const o = prof.slots.opening;
   const [ox, oz] = OUTWARD[op.wall];
-  if (o.windowAccent === 'flower_box')
-    return emitWindowFlowerBox(t, op, sy, tx, tz, len, o.jambTile);
+  if (o.windowAccent === 'flower_box') return emitWindowFlowerBox(t, op, sy, tx, tz, len, prof);
   if (o.windowAccent === 'brise_soleil') return emitBriseSoleil(t, op, sy, tx, tz, len, prof);
   if (o.windowAccent === 'shutter_bracket') return emitSillBrackets(t, op, sy, tx, tz, len, prof);
   if (o.windowAccent === 'diagnostic_trim' && prof.accentTile) {
