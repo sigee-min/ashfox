@@ -170,7 +170,8 @@ const pushFloraHull = (
   const [nx, nz] = [-sa * nxy, ca * nxy];
   const base = dst.positions.length / 3;
   const hQ = Math.max(1, Math.round(height * 64));
-  const packedUv1X = spec.sway ? hQ + phase01 : 0;
+  const phaseStep = Math.round(phase01 * 64) / 64;
+  const packedUv1X = spec.sway ? hQ + Math.min(63 / 64, Math.max(1 / 64, phaseStep)) : 0;
   const rootColor = linearFactor(
     terrainLin[0] * ROOT_GROUND_AO,
     terrainLin[1] * ROOT_GROUND_AO,
@@ -189,7 +190,7 @@ const pushFloraHull = (
     dst.positions.push(cx + dx * s, cy + height * t, cz + dz * s);
     dst.normals.push(nx, ny, nz);
     dst.uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
-    dst.uv1.push(packedUv1X, spec.sway ? t : 0);
+    dst.uv1.push(packedUv1X, spec.sway ? Math.round(t * 32) / 32 : 0);
     const blend = spec.tintByGround ? t : Math.min(1, t * 1.65);
     const vertTint = linearFactor(
       Math.min(1, rootColor[0] + (tipColor[0] - rootColor[0]) * blend),

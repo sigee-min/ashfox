@@ -84,9 +84,17 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
       mesh.name === `${lod0Base}_water` ||
       mesh.name === `${lod0Base}_flora`;
     if (isLod0) lod0Draws += mesh.primitives.length;
-    if (!mesh.name?.startsWith('scatter_')) continue;
-    lod0Draws += mesh.primitives.length;
-    seen.add(mesh.name);
+    const isCoalescedScatter = Boolean(mesh.name?.endsWith('_scatter'));
+    const isInstancedScatter = Boolean(mesh.name?.startsWith('scatter_'));
+    if (!isCoalescedScatter && !isInstancedScatter) continue;
+    assert.ok(
+      mesh.primitives.length <= 3,
+      `${label} ${mesh.name} has ${mesh.primitives.length} (>3) scatter primitives`,
+    );
+    const isLod0Scatter =
+      mesh.name === `${lod0Base}_scatter` ||
+      (isInstancedScatter && !mesh.name?.endsWith('_LOD1') && !mesh.name?.endsWith('_LOD2'));
+    if (isLod0Scatter) lod0Draws += mesh.primitives.length;
     for (let primIdx = 0; primIdx < mesh.primitives.length; primIdx += 1) {
       const prim = mesh.primitives[primIdx]!;
       const a = prim.attributes;
@@ -95,6 +103,7 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
       }
       assert.ok(prim.material !== undefined, `${label} ${mesh.name} missing material`);
       const mat = doc.materials[prim.material]!;
+      if (mat.name) seen.add(mat.name);
       const isFoliageCard = mat.name === 'world_foliage_mask';
       const isLeafBlock = mat.name === 'world_leaf_block';
       if (isFoliageCard) {
@@ -261,28 +270,17 @@ const run = async (): Promise<void> => {
     for (const name of expected) assert.ok(seen.has(name), `${label} missing ${name}`);
   };
   await checkBundle(forestBundle, 'forest', [
-    'scatter_oak_tree',
-    'scatter_pine_tree',
-    'scatter_birch_tree',
-    'scatter_palm_tree',
-    'scatter_dead_tree',
-    'scatter_berry_shrub',
-    'scatter_granite_boulder',
+    'world_scatter',
+    'world_leaf_block',
+    'world_foliage_mask',
   ]);
-  await checkBundle(villageBundle, 'village', [
-    'scatter_market_stall',
-    'scatter_village_well',
-    'scatter_village_lantern',
-    'scatter_village_bench',
-    'scatter_village_signpost',
-  ]);
+  await checkBundle(villageBundle, 'village', ['world_scatter']);
   assert.ok(
     villageBundle.chunks.some(
       (c) =>
-        c.meta.poiCount >= 0 &&
-        /scatter_village_/u.test(Buffer.from(c.glbBytes).toString('latin1')),
+        c.meta.drawCallsLod0 <= 12 && /_scatter/u.test(Buffer.from(c.glbBytes).toString('latin1')),
     ),
-    'village bundle must export scatter_village_* meshes',
+    'village bundle coalesces POI scatter under draw-call budget',
   );
 
   // Verify grounded bark trunk voxel grids + alpha-cutout botanical canopy bundles.

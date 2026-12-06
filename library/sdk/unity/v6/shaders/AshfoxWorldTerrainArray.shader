@@ -7,8 +7,8 @@ Shader "Ashfox/WorldTerrainArray"
         _NormArr ("Normal Texture2DArray", 2DArray) = "" {}
         _AoLut ("AO LUT", 2D) = "white" {}
         _PomScale ("POM Height Scale", Range(0, 0.1)) = 0.035
-        _PomFadeStart ("POM Fade Start", Float) = 16.0
-        _PomFadeEnd ("POM Fade End", Float) = 25.0
+        _PomFadeStart ("POM Fade Start", Float) = 8.0
+        _PomFadeEnd ("POM Fade End", Float) = 16.0
         _MacroScales ("Macro Scales (24m, 96m)", Vector) = (24.0, 96.0, 0.0, 0.0)
     }
     SubShader
@@ -27,7 +27,8 @@ Shader "Ashfox/WorldTerrainArray"
             UNITY_DECLARE_TEX2DARRAY(_OrmhArr);
             UNITY_DECLARE_TEX2DARRAY(_NormArr);
             sampler2D _AoLut;
-            float _OrientMask[64];
+            int _OrientMaskLo;
+            int _OrientMaskHi;
             float _AshfoxPomEnable;
             float _PomScale;
             float _PomFadeStart;
@@ -80,24 +81,29 @@ Shader "Ashfox/WorldTerrainArray"
             {
                 float fade = 1.0 - smoothstep(_PomFadeStart, _PomFadeEnd, dist);
                 if (_AshfoxPomEnable < 0.5 || fade <= 0.002) return baseUv;
-                float layers = lerp(4.0, 8.0, 1.0 - saturate(abs(tView.z)));
+                float layers = lerp(4.0, 6.0, 1.0 - saturate(abs(tView.z)));
                 float layerDepth = 1.0 / layers;
                 float curLayer = 0.0;
                 float2 deltaUv = ((tView.xy / tView.z) * (_PomScale * fade)) / layers;
                 float2 rDdx = doOrient ? mul(rotMat, ddxUv) : ddxUv;
                 float2 rDdy = doOrient ? mul(rotMat, ddyUv) : ddyUv;
+                float texW, texH, texElems;
+                _OrmhArr.GetDimensions(texW, texH, texElems);
+                float2 dxPx = rDdx * float2(texW, texH);
+                float2 dyPx = rDdy * float2(texW, texH);
+                float mipLevel = max(0.0, 0.5 * log2(max(max(dot(dxPx, dxPx), dot(dyPx, dyPx)), 1e-6)));
                 float2 curUv = baseUv;
-                float curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
-                for (int k = 0; k < 8; k++)
+                float curH = 1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), mipLevel).a;
+                for (int k = 0; k < 6; k++)
                 {
                     if ((float)k >= layers || curLayer >= curH) break;
                     curUv -= deltaUv;
                     curLayer += layerDepth;
-                    curH = 1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a;
+                    curH = 1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(ashfoxOrientUv(curUv, cell, rotMat, doOrient), layer), mipLevel).a;
                 }
                 float2 prevUv = curUv + deltaUv;
                 float afterH = curH - curLayer;
-                float beforeH = (1.0 - _OrmhArr.SampleGrad(sampler_OrmhArr, float3(ashfoxOrientUv(prevUv, cell, rotMat, doOrient), layer), rDdx, rDdy).a) - (curLayer - layerDepth);
+                float beforeH = (1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(ashfoxOrientUv(prevUv, cell, rotMat, doOrient), layer), mipLevel).a) - (curLayer - layerDepth);
                 float denom = beforeH - afterH;
                 float w = saturate(-afterH / max(denom, 0.0001));
                 return baseUv + clamp(lerp(curUv, prevUv, w) - baseUv, float2(-0.02, -0.02), float2(0.02, 0.02));
@@ -108,7 +114,9 @@ Shader "Ashfox/WorldTerrainArray"
                 float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 63.0);
                 float dist = length(_WorldSpaceCameraPos - i.worldPos);
                 bool farTier = dist > ASHFOX_POM_MID_TIER_MAX_M;
-                bool doOrient = !farTier && (_OrientMask[(int)layer] > 0.5) && (abs(i.worldNorm.y) > 0.6);
+                int li = (int)layer;
+                uint maskW = li < 32 ? (uint)_OrientMaskLo : (uint)_OrientMaskHi;
+                bool doOrient = !farTier && (((maskW >> (li & 31)) & 1u) != 0u) && (abs(i.worldNorm.y) > 0.6);
                 float2 cell = floor(i.uv + 1e-4);
                 float2x2 rotMat = doOrient ? ashfoxCellDihedral(cell) : float2x2(1.0, 0.0, 0.0, 1.0);
                 float2 ddxUv = ddx(i.uv); float2 ddyUv = ddy(i.uv);

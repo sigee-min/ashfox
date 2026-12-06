@@ -20,7 +20,7 @@ import {
   buildProceduralPropLod2Bundle,
 } from '../../src/export/targets/gltf/world/worldPropLod2';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { appendChunkScatterNodes } from '../../src/export/targets/gltf/world/worldScatter';
+import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 
 const countUnmergedVoxelFaces = (grid: VoxelGrid): number => {
   let count = 0;
@@ -203,23 +203,29 @@ for (let i = 0; i < oakNormals.length; i += 3) {
 
 const lodWriter = new GltfBinaryWriter();
 const lodMeshes: GltfMesh[] = [];
-const lodNodes: GltfNode[] = [];
-const lodChildren: number[] = [];
-const testInstances = [{ asset: 'oak_tree', position: [0, 0, 0] as const, rotationY: 0, scale: 1 }];
-appendChunkScatterNodes(
+const lodNodes: GltfNode[] = [
+  { name: 'c_0_0_LOD0' },
+  { name: 'c_0_0_LOD1' },
+  { name: 'c_0_0_LOD2' },
+];
+const testInstances = [
+  { asset: 'oak_tree', position: [0, 0, 0] as const, rotationY: 0, scale: 1 },
+  { asset: 'pine_tree', position: [6, 0, 4] as const, rotationY: 1.1, scale: 1.2 },
+];
+const res = appendCoalescedChunkScatter(
   testInstances,
+  'c_0_0',
   lodWriter,
   lodMeshes,
   lodNodes,
-  lodChildren,
+  [0, 1, 2],
   0,
   { leafBlock: () => 1, foliage: () => 2 },
-  true,
 );
-assert.ok(lodNodes[0]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-assert.deepEqual(lodNodes[0]!.extensions?.MSFT_lod?.ids, [1, 2]);
-assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD1');
-assert.equal(lodNodes[2]!.name, 'inst_oak_tree_LOD2');
-assert.ok(lodNodes[1]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-assert.ok(lodNodes[2]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
+assert.equal(res.usesInstancing, false);
+assert.equal(lodMeshes.length, 3, 'coalesces scatter into 1 mesh per LOD tier');
+assert.ok(lodMeshes.every((m) => m.primitives.length >= 1 && m.primitives.length <= 3));
+assert.equal(lodNodes[0]!.children?.length, 1);
+assert.equal(lodNodes[1]!.children?.length, 1);
+assert.equal(lodNodes[2]!.children?.length, 1);
 console.log('worldproplod: greedy voxel leaf-block reduction, headroom, and LOD1/LOD2 verified');

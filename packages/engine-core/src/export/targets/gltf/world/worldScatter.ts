@@ -1,18 +1,14 @@
 import type { WorldCompiledSettlement } from '../../../../compiler/world/contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfMaterial, GltfMesh, GltfNode, GltfPrimitive } from '../contract';
+import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { quaternionFromEuler } from '../spatial';
 import { isArchAsset } from './worldArchMesh';
 import { worldBlockHash } from './worldBlockHash';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
-import { buildProceduralPropLod1Bundle, buildProceduralPropLod2Bundle } from './worldPropLod2';
 import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 import {
   archAssetForSynth,
-  mergeStaticFurnitureGroup,
-  partitionScatterKeys,
   poiToInstancedProps,
   pushFortInstances,
   resolvePropBundle,
@@ -47,7 +43,7 @@ export const settlementArchToInstancedProps = (
   return out;
 };
 
-const compilePropPrimitive = (
+export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
   materialIdx: number,
@@ -70,7 +66,7 @@ const compilePropPrimitive = (
 
 const matIndexOrZero = (m: number): number => Math.max(0, m);
 
-const instanceScale = (
+export const instanceScale = (
   inst: InstancedWorldProp,
   species: string,
 ): readonly [number, number, number] => {
@@ -107,210 +103,10 @@ const maxSpeciesScale = (species: string): readonly [number, number] =>
       ? [1.1, 1.14]
       : [1, 1];
 
-interface ScatterMatFactories {
+export interface ScatterMatFactories {
   readonly leafBlock?: () => number;
   readonly foliage?: () => number;
 }
-
-const buildInstancedAssetNode = (
-  name: string,
-  meshName: string,
-  bundle: {
-    readonly trunk: PropGeometry;
-    readonly leafBlocks: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
-    readonly foliage: (PropGeometry & { readonly uv1?: readonly number[] }) | null;
-  },
-  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  materialIdx: number,
-  mats: ScatterMatFactories,
-): { readonly nodeIdx: number; readonly primCount: number } => {
-  const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
-  if (bundle.leafBlocks && mats.leafBlock) {
-    prims.push(
-      compilePropPrimitive(writer, bundle.leafBlocks, mats.leafBlock(), bundle.leafBlocks.uv1),
-    );
-  }
-  if (bundle.foliage && mats.foliage) {
-    prims.push(compilePropPrimitive(writer, bundle.foliage, mats.foliage(), bundle.foliage.uv1));
-  }
-  const meshIdx = meshes.push({ name: meshName, primitives: prims }) - 1;
-  const nodeIdx =
-    nodes.push({ name, mesh: meshIdx, extensions: { EXT_mesh_gpu_instancing: { attributes } } }) -
-    1;
-  return { nodeIdx, primCount: prims.length };
-};
-
-const buildGroupAttributes = (
-  group: readonly InstancedWorldProp[],
-  species: string,
-  writer: GltfBinaryWriter,
-) => {
-  const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
-  for (const inst of group) {
-    const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
-    const [sx, sy, sz] = instanceScale(inst, species);
-    tr.push(inst.position[0], inst.position[1], inst.position[2]);
-    ro.push(rq[0], rq[1], rq[2], rq[3]);
-    sc.push(sx, sy, sz);
-  }
-  return {
-    TRANSLATION: writer.addFloatAccessor(tr, 3, false),
-    ROTATION: writer.addFloatAccessor(ro, 4, false),
-    SCALE: writer.addFloatAccessor(sc, 3, false),
-  };
-};
-
-const appendGroupLodNodes = (
-  asset: string,
-  bundle: ReturnType<typeof resolvePropBundle>,
-  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
-  lod0Idx: number,
-  includeLod2: boolean,
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  materialIdx: number,
-  mats: ScatterMatFactories,
-): void => {
-  if (bundle.lod1) {
-    const b1 = { trunk: bundle.lod1, leafBlocks: null, foliage: null };
-    const { nodeIdx: l1 } = buildInstancedAssetNode(
-      `inst_${asset}_LOD1`,
-      `archlod1_${asset}`,
-      b1,
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      materialIdx,
-      {},
-    );
-    nodes[lod0Idx]!.extensions = { ...nodes[lod0Idx]!.extensions, MSFT_lod: { ids: [l1] } };
-    return;
-  }
-  if (!includeLod2) return;
-  const l1 = buildInstancedAssetNode(
-    `inst_${asset}_LOD1`,
-    `scatter_${asset}_LOD1`,
-    buildProceduralPropLod1Bundle(asset),
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    materialIdx,
-    mats,
-  );
-  const l2 = buildInstancedAssetNode(
-    `inst_${asset}_LOD2`,
-    `scatter_${asset}_LOD2`,
-    buildProceduralPropLod2Bundle(asset),
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    materialIdx,
-    mats,
-  );
-  nodes[lod0Idx]!.extensions = {
-    ...nodes[lod0Idx]!.extensions,
-    MSFT_lod: { ids: [l1.nodeIdx, l2.nodeIdx] },
-  };
-};
-
-const emitInstancedGroup = (
-  asset: string,
-  group: readonly InstancedWorldProp[],
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  children: number[],
-  materialIdx: number,
-  mats: ScatterMatFactories,
-  includeLod2 = false,
-): number => {
-  const bundle = resolvePropBundle(asset);
-  const attributes = buildGroupAttributes(group, classifyPropAsset(asset).species, writer);
-  const { nodeIdx, primCount } = buildInstancedAssetNode(
-    `inst_${asset}`,
-    `scatter_${asset}`,
-    bundle,
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    materialIdx,
-    mats,
-  );
-  children.push(nodeIdx);
-  appendGroupLodNodes(
-    asset,
-    bundle,
-    attributes,
-    nodeIdx,
-    includeLod2,
-    writer,
-    meshes,
-    nodes,
-    materialIdx,
-    mats,
-  );
-  return primCount;
-};
-
-/** Appends GPU-instanced scatter, POI, and settlement building nodes within the chunk draw-call budget. */
-export const appendChunkScatterNodes = (
-  instances: readonly InstancedWorldProp[],
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  children: number[],
-  materialIdx: number,
-  mats: ScatterMatFactories = {},
-  lodBudgetOrIncludeLod2: number | boolean = 12,
-  includeLod2Opt = false,
-): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
-  const maxLod0Draws = typeof lodBudgetOrIncludeLod2 === 'number' ? lodBudgetOrIncludeLod2 : 12;
-  const includeLod2 =
-    typeof lodBudgetOrIncludeLod2 === 'boolean' ? lodBudgetOrIncludeLod2 : includeLod2Opt;
-  if (instances.length === 0) return { usesInstancing: false, lod0Draws: 0 };
-  const byAsset = new Map<string, InstancedWorldProp[]>();
-  for (const inst of instances) {
-    const list = byAsset.get(inst.asset) ?? [];
-    list.push(inst);
-    byAsset.set(inst.asset, list);
-  }
-  const { instancedKeys, batchedKeys } = partitionScatterKeys(byAsset, maxLod0Draws);
-  let lod0Draws = 0;
-  for (const asset of instancedKeys) {
-    lod0Draws += emitInstancedGroup(
-      asset,
-      byAsset.get(asset)!,
-      writer,
-      meshes,
-      nodes,
-      children,
-      materialIdx,
-      mats,
-      includeLod2,
-    );
-  }
-  if (batchedKeys.length > 0) {
-    const merged = mergeStaticFurnitureGroup(batchedKeys.flatMap((k) => byAsset.get(k)!));
-    if (merged.indices.length > 0) {
-      const mIdx =
-        meshes.push({
-          name: 'village_furniture_batch',
-          primitives: [compilePropPrimitive(writer, merged, materialIdx)],
-        }) - 1;
-      children.push(nodes.push({ name: 'village_furniture_batch', mesh: mIdx }) - 1);
-      lod0Draws += 1;
-    }
-  }
-  return { usesInstancing: instancedKeys.length > 0, lod0Draws };
-};
 
 type LocalBox = readonly [number, number, number, number, number, number];
 

@@ -803,6 +803,28 @@ class AshfoxWorldHandle:
 	var _water_plane_y: float = 0.0
 	var _refl_downsample: int = 2
 	var _water_cull_mask: int = 2
+	var _water_meshes: Array[MeshInstance3D] = []
+	var _water_shader_mats: Array[ShaderMaterial] = []
+	var _water_base_mats: Array[BaseMaterial3D] = []
+	var _water_mat_seen: Dictionary = {}
+	var _flora_meshes: Array[MeshInstance3D] = []
+	var _flora_mats: Array[ShaderMaterial] = []
+	var _flora_mat_seen: Dictionary = {}
+	var _terrain_arr_mats: Array[ShaderMaterial] = []
+	var _terrain_mat_seen: Dictionary = {}
+	var _shared_chunk_mats: Dictionary = {}
+	var _chunk_cached_nodes: Dictionary = {}
+	var _shared_base_arr: Texture2DArray = null
+	var _shared_ormh_arr: Texture2DArray = null
+	var _shared_norm_arr: Texture2DArray = null
+	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
+	var _water_grid_w: int = 0
+	var _has_water_grid: bool = false
+	var _has_cached_refl: bool = false
+	var _last_refl_pos: Vector3 = Vector3.ZERO
+	var _last_refl_quat: Quaternion = Quaternion.IDENTITY
+	var _last_refl_water_y: float = 0.0
+	var _refl_skip_frames: int = 0
 	var _uw_fog_saved: bool = false
 	var _saved_fog_enabled: bool = false
 	var _saved_fog_color: Color = Color.WHITE
@@ -862,6 +884,184 @@ class AshfoxWorldHandle:
 		if body.get_child_count() > 0:
 			node.add_child(body)
 
+	static func _is_under_interior_props(n: Node, stop: Node) -> bool:
+		var cur := n
+		while cur != null and cur != stop:
+			if cur.name.ends_with("_interior_props"):
+				return true
+			cur = cur.get_parent()
+		return false
+
+	static func _is_horizon_or_lod2(mi: MeshInstance3D) -> bool:
+		if mi.name.contains("_LOD2") or mi.name.contains("world_horizon"):
+			return true
+		var p := mi.get_parent()
+		return p != null and p.name.contains("_LOD2")
+
+	static func _canonical_mat_key(mi: MeshInstance3D, mat: Material) -> String:
+		var mname: String = mat.resource_name if mat != null and not mat.resource_name.is_empty() else ""
+		if mname.is_empty():
+			return ""
+		var lod12: bool = mi.name.contains("_LOD1") or mi.name.contains("_LOD2")
+		return mname + ("|lod12" if lod12 else "|lod0")
+
+	func _ensure_water_grid() -> void:
+		if _water_grid_w > 0:
+			return
+		var sz: float = maxf(4.0, float(manifest.get("size", 256.0)))
+		_water_grid_w = maxi(1, int(ceil(sz / 4.0)))
+		_water_grid_y.resize(_water_grid_w * _water_grid_w)
+		_water_grid_y.fill(NAN)
+
+	func _stamp_water_aabb(aabb: AABB) -> void:
+		_ensure_water_grid()
+		var half: float = maxf(4.0, float(manifest.get("size", 256.0))) * 0.5
+		var top_y: float = aabb.end.y
+		var x0: int = clampi(int(floor((aabb.position.x + half) / 4.0)), 0, _water_grid_w - 1)
+		var x1: int = clampi(int(floor((aabb.end.x + half) / 4.0)), 0, _water_grid_w - 1)
+		var z0: int = clampi(int(floor((aabb.position.z + half) / 4.0)), 0, _water_grid_w - 1)
+		var z1: int = clampi(int(floor((aabb.end.z + half) / 4.0)), 0, _water_grid_w - 1)
+		for gz in range(z0, z1 + 1):
+			for gx in range(x0, x1 + 1):
+				var idx: int = gz * _water_grid_w + gx
+				var cur: float = _water_grid_y[idx]
+				if is_nan(cur) or top_y > cur:
+					_water_grid_y[idx] = top_y
+		_has_water_grid = true
+
+	func resolve_water_y_at(pos: Vector3) -> float:
+		if not _has_water_grid or _water_grid_w <= 0:
+			return _water_plane_y
+		var half: float = maxf(4.0, float(manifest.get("size", 256.0))) * 0.5
+		var cx: int = clampi(int(floor((pos.x + half) / 4.0)), 0, _water_grid_w - 1)
+		var cz: int = clampi(int(floor((pos.z + half) / 4.0)), 0, _water_grid_w - 1)
+		var direct: float = _water_grid_y[cz * _water_grid_w + cx]
+		if not is_nan(direct):
+			return direct
+		var best: float = NAN
+		var best_d2: float = INF
+		var x0: int = maxi(0, cx - 2)
+		var x1: int = mini(_water_grid_w - 1, cx + 2)
+		var z0: int = maxi(0, cz - 2)
+		var z1: int = mini(_water_grid_w - 1, cz + 2)
+		for gz in range(z0, z1 + 1):
+			for gx in range(x0, x1 + 1):
+				var y: float = _water_grid_y[gz * _water_grid_w + gx]
+				if is_nan(y):
+					continue
+				var dx: float = float(gx - cx) * 4.0
+				var dz: float = float(gz - cz) * 4.0
+				var d2: float = dx * dx + dz * dz
+				if d2 < best_d2:
+					best_d2 = d2
+					best = y
+		return _water_plane_y if is_nan(best) else best
+
+	func _track_water_mat(mat: Material) -> void:
+		if mat == null:
+			return
+		var id: int = mat.get_instance_id()
+		if _water_mat_seen.has(id):
+			return
+		_water_mat_seen[id] = true
+		if mat is ShaderMaterial:
+			_water_shader_mats.append(mat as ShaderMaterial)
+		elif mat is BaseMaterial3D:
+			_water_base_mats.append(mat as BaseMaterial3D)
+
+	func _track_flora_mat(mat: Material) -> void:
+		if mat is ShaderMaterial:
+			var id: int = mat.get_instance_id()
+			if not _flora_mat_seen.has(id):
+				_flora_mat_seen[id] = true
+				_flora_mats.append(mat as ShaderMaterial)
+
+	func _track_terrain_arr_mat(mat: Material) -> void:
+		if mat is ShaderMaterial:
+			var id: int = mat.get_instance_id()
+			if not _terrain_mat_seen.has(id):
+				_terrain_mat_seen[id] = true
+				_terrain_arr_mats.append(mat as ShaderMaterial)
+
+	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array) -> void:
+		if scope == null:
+			return
+		var stack: Array = [scope]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
+				var base_mat := mi.get_active_material(0)
+				var ckey: String = _canonical_mat_key(mi, base_mat)
+				if not ckey.is_empty():
+					if _shared_chunk_mats.has(ckey):
+						var shared: Material = _shared_chunk_mats[ckey]
+						if shared != null and shared != base_mat:
+							mi.material_override = shared
+							base_mat = shared
+					else:
+						_shared_chunk_mats[ckey] = base_mat
+				if _is_under_interior_props(cur, scope):
+					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					(cur as GeometryInstance3D).visibility_range_end = 28.0
+					(cur as GeometryInstance3D).visibility_range_end_margin = 1.0
+					(cur as GeometryInstance3D).visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+				elif _is_horizon_or_lod2(mi):
+					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if _is_water_mesh(cur):
+					(cur as VisualInstance3D).layers = _water_cull_mask
+					if _water_material != null:
+						mi.material_override = _water_material
+					_track_water_mat(mi.get_active_material(0))
+					water_out.append(mi)
+					_water_meshes.append(mi)
+					_stamp_water_aabb(mi.global_transform * mi.get_aabb())
+				else:
+					var is_ground_flora := cur.name.ends_with("_flora") or (base_mat != null and base_mat.resource_name.begins_with("world_flora_mask"))
+					var is_leaf_block := base_mat != null and base_mat.resource_name.begins_with("world_leaf_block")
+					var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
+					var is_micro := is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M
+					if is_ground_flora or is_micro:
+						(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
+					if base_mat is ShaderMaterial:
+						_track_terrain_arr_mat(base_mat)
+						if _shared_base_arr != null:
+							_apply_terrain_arr_to_mat(base_mat as ShaderMaterial, _shared_base_arr, _shared_ormh_arr, _shared_norm_arr, [], ASHFOX_POM_SCALE, ASHFOX_POM_FADE_END_M)
+					if _is_flora_mesh(cur):
+						if is_ground_flora and not _is_under_interior_props(cur, scope):
+							(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
+						if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
+							mi.material_override = _shared_chunk_mats[fkey]
+						else:
+							_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block, _flora_sun_dir)
+							var fm := mi.get_active_material(0)
+							if fm is ShaderMaterial and not fkey.begins_with("|"):
+								_shared_chunk_mats[fkey] = fm
+						_track_flora_mat(mi.get_active_material(0))
+						flora_out.append(mi)
+						_flora_meshes.append(mi)
+			for child in cur.get_children():
+				stack.append(child)
+
+	func configure_static_hierarchy(scope: Node) -> void:
+		if _disposed or scope == null:
+			return
+		_index_and_share_scope(scope, [], [])
+
+	func register_horizon(horizon_node: Node3D) -> void:
+		if _disposed or horizon_node == null:
+			return
+		if root != null and horizon_node.get_parent() != root:
+			root.add_child(horizon_node)
+		var stack: Array = [horizon_node]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is GeometryInstance3D:
+				(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			for child in cur.get_children():
+				stack.append(child)
+
 	func register_chunk(cx: int, cz: int, node: Node3D, nav_bin := PackedByteArray(), height_bin := PackedByteArray()) -> void:
 		if _disposed:
 			if node != null:
@@ -869,14 +1069,15 @@ class AshfoxWorldHandle:
 			return
 		var key := "%d_%d" % [cx, cz]
 		unload_chunk(cx, cz)
+		var water_out: Array = []
+		var flora_out: Array = []
 		if node != null and root != null:
 			root.add_child(node)
-			_bind_water_layers(node)
-			if _water_material != null:
-				_apply_water_material(node, _water_material)
-			_bind_flora_meshes(node)
+			_index_and_share_scope(node, water_out, flora_out)
 			_attach_chunk_colliders(cx, cz, node, height_bin)
+		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
 		_chunks[key] = {"node": node, "nav": nav_bin, "height": height_bin}
+		_has_cached_refl = false
 
 	static func _is_water_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
@@ -887,21 +1088,21 @@ class AshfoxWorldHandle:
 		var mat := mi.get_active_material(0)
 		return mat != null and mat.resource_name.begins_with("world_water")
 
-	func _apply_water_material(scope: Node, mat: Material) -> void:
-		if scope == null or mat == null:
+	func _apply_water_material_cached(mat: Material) -> void:
+		if mat == null:
 			return
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_water_mesh(cur):
-				(cur as VisualInstance3D).layers = _water_cull_mask
-				(cur as MeshInstance3D).material_override = mat
-			for child in cur.get_children():
-				stack.append(child)
+		_track_water_mat(mat)
+		for i in range(_water_meshes.size() - 1, -1, -1):
+			var mi := _water_meshes[i]
+			if mi == null or not is_instance_valid(mi):
+				_water_meshes.remove_at(i)
+				continue
+			(mi as VisualInstance3D).layers = _water_cull_mask
+			mi.material_override = mat
 
 	func set_water_material(mat: Material) -> void:
 		_water_material = mat
-		_apply_water_material(root, mat)
+		_apply_water_material_cached(mat)
 
 	func update_water(dt: float, speed: float = ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED) -> void:
 		if _disposed or dt <= 0.0:
@@ -913,19 +1114,19 @@ class AshfoxWorldHandle:
 		if _water_material is BaseMaterial3D:
 			(_water_material as BaseMaterial3D).uv1_offset.y = fmod(_water_time * speed, 1.0)
 			return
-		if root == null:
-			return
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_water_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter("water_time", _water_time)
-				elif m is BaseMaterial3D:
-					(m as BaseMaterial3D).uv1_offset.y = fmod(_water_time * speed, 1.0)
-			for child in cur.get_children():
-				stack.append(child)
+		for i in range(_water_shader_mats.size() - 1, -1, -1):
+			var sm := _water_shader_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_water_shader_mats.remove_at(i)
+				continue
+			sm.set_shader_parameter("water_time", _water_time)
+		var off_y: float = fmod(_water_time * speed, 1.0)
+		for i in range(_water_base_mats.size() - 1, -1, -1):
+			var bm := _water_base_mats[i]
+			if bm == null or not is_instance_valid(bm):
+				_water_base_mats.remove_at(i)
+				continue
+			bm.uv1_offset.y = off_y
 
 	static func _is_flora_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
@@ -955,46 +1156,21 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("sun_dir", sun_dir.normalized())
 		mi.material_override = sm
 
-	func _bind_flora_meshes(scope: Node) -> void:
-		if scope == null:
-			return
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D:
-				var mi := cur as MeshInstance3D
-				var mat := mi.get_active_material(0)
-				var is_ground_flora := cur.name.ends_with("_flora") or (mat != null and mat.resource_name.begins_with("world_flora_mask"))
-				var is_leaf_block := mat != null and mat.resource_name.begins_with("world_leaf_block")
-				var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
-				var is_micro := is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M
-				if is_ground_flora or is_micro:
-					(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
-				if _is_flora_mesh(cur):
-					if is_ground_flora:
-						(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					_apply_foliage_norm_shader(mi, is_ground_flora, is_leaf_block, _flora_sun_dir)
-			for child in cur.get_children():
-				stack.append(child)
-
 	func update_flora(dt: float) -> void:
 		if _disposed or dt <= 0.0:
 			return
 		_flora_time += dt
-		if root == null:
-			return
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_flora_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter("flora_time", _flora_time)
-			for child in cur.get_children():
-				stack.append(child)
+		_push_flora_param("flora_time", _flora_time)
 
 	func unload_chunk(cx: int, cz: int) -> bool:
 		var key := "%d_%d" % [cx, cz]
+		if _chunk_cached_nodes.has(key):
+			var cached: Dictionary = _chunk_cached_nodes[key]
+			_chunk_cached_nodes.erase(key)
+			for w in cached.get("water", []):
+				_water_meshes.erase(w)
+			for f in cached.get("flora", []):
+				_flora_meshes.erase(f)
 		if not _chunks.has(key):
 			return false
 		var entry: Dictionary = _chunks[key]
@@ -1002,6 +1178,7 @@ class AshfoxWorldHandle:
 		var n = entry.get("node", null)
 		if n != null and is_instance_valid(n):
 			n.queue_free()
+		_has_cached_refl = false
 		return true
 
 	func chunks_in_radius(pos: Vector3, view_radius: float = 160.0) -> Array:
@@ -1149,52 +1326,39 @@ class AshfoxWorldHandle:
 			_sky_mat.set_shader_parameter("sky_time", _sky_time)
 
 	func _push_flora_param(param: String, val: Variant) -> void:
-		if root == null:
-			return
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_flora_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter(param, val)
-			for child in cur.get_children():
-				stack.append(child)
+		for i in range(_flora_mats.size() - 1, -1, -1):
+			var sm := _flora_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_flora_mats.remove_at(i)
+				continue
+			sm.set_shader_parameter(param, val)
 
 	func _push_water_param(param: String, val: Variant) -> void:
 		if _water_material is ShaderMaterial:
 			(_water_material as ShaderMaterial).set_shader_parameter(param, val)
-		if root == null:
-			return
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_water_mesh(cur):
-				var m := (cur as MeshInstance3D).get_active_material(0)
-				if m is ShaderMaterial:
-					(m as ShaderMaterial).set_shader_parameter(param, val)
-			for child in cur.get_children():
-				stack.append(child)
+		for i in range(_water_shader_mats.size() - 1, -1, -1):
+			var sm := _water_shader_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_water_shader_mats.remove_at(i)
+				continue
+			sm.set_shader_parameter(param, val)
 
-	func _bind_water_layers(scope: Node) -> void:
-		if scope == null:
-			return
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_water_mesh(cur):
-				(cur as VisualInstance3D).layers = _water_cull_mask
-			for child in cur.get_children():
-				stack.append(child)
+	func _bind_water_layers_cached() -> void:
+		for i in range(_water_meshes.size() - 1, -1, -1):
+			var mi := _water_meshes[i]
+			if mi == null or not is_instance_valid(mi):
+				_water_meshes.remove_at(i)
+				continue
+			(mi as VisualInstance3D).layers = _water_cull_mask
 
 	func configure_planar_reflection(main_cam: Camera3D, water_y: float = 0.0, downsample: int = 2, water_cull_mask: int = 2) -> void:
 		_water_plane_y = water_y
 		_refl_downsample = clampi(downsample, 1, 4)
 		_water_cull_mask = water_cull_mask if water_cull_mask != 0 else 2
-		_bind_water_layers(root)
+		_bind_water_layers_cached()
 		if _refl_viewport == null and root != null:
 			_refl_viewport = SubViewport.new()
-			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 			_refl_cam = Camera3D.new()
 			_refl_cam.cull_mask = 0x7FFFFFFF & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK
 			_refl_viewport.add_child(_refl_cam)
@@ -1234,25 +1398,23 @@ class AshfoxWorldHandle:
 		return uw
 
 	func _has_visible_water_in_frustum(main_cam: Camera3D) -> bool:
-		if root == null:
+		if root == null or _water_meshes.is_empty():
 			return false
 		var planes: Array[Plane] = main_cam.get_frustum()
-		var stack: Array = [root]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and _is_water_mesh(cur):
-				var mi := cur as MeshInstance3D
-				if mi.is_visible_in_tree():
-					var aabb: AABB = mi.global_transform * mi.get_aabb()
-					var inside := true
-					for p in planes:
-						if p.is_point_over(aabb.get_support(-p.normal)):
-							inside = false
-							break
-					if inside:
-						return true
-			for child in cur.get_children():
-				stack.append(child)
+		for i in range(_water_meshes.size() - 1, -1, -1):
+			var mi := _water_meshes[i]
+			if mi == null or not is_instance_valid(mi):
+				_water_meshes.remove_at(i)
+				continue
+			if mi.is_visible_in_tree():
+				var aabb: AABB = mi.global_transform * mi.get_aabb()
+				var inside := true
+				for p in planes:
+					if p.is_point_over(aabb.get_support(-p.normal)):
+						inside = false
+						break
+				if inside:
+					return true
 		return false
 
 	func update_planar_reflection(main_cam: Camera3D) -> void:
@@ -1260,12 +1422,23 @@ class AshfoxWorldHandle:
 			_push_water_param("has_planar_refl", 0.0)
 			return
 		main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK
-		var uw: float = update_underwater_optics(main_cam)
+		var look_pos: Vector3 = main_cam.global_position + (-main_cam.global_transform.basis.z) * 16.0
+		var resolved_y: float = resolve_water_y_at(look_pos) if _has_water_grid else _water_plane_y
+		var uw: float = update_underwater_optics(main_cam, resolved_y)
 		if uw > 0.5 or main_cam.global_position.y < _water_plane_y + 0.02 or not _has_visible_water_in_frustum(main_cam):
+			_has_cached_refl = false
 			if _refl_viewport != null:
 				_refl_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			_push_water_param("has_planar_refl", 0.0)
 			return
+		var mp := main_cam.global_position
+		var mq := main_cam.global_transform.basis.get_rotation_quaternion()
+		if _has_cached_refl and _refl_viewport != null and mp.distance_squared_to(_last_refl_pos) < 0.0004 and mq.angle_to(_last_refl_quat) < 0.0005 and absf(_water_plane_y - _last_refl_water_y) < 0.005 and _refl_skip_frames < 2:
+			_refl_skip_frames += 1
+			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_push_water_param("has_planar_refl", 1.0)
+			return
+		_refl_skip_frames = 0
 		if _refl_viewport == null:
 			configure_planar_reflection(main_cam, _water_plane_y, _refl_downsample)
 		if _refl_viewport == null or _refl_cam == null:
@@ -1277,12 +1450,11 @@ class AshfoxWorldHandle:
 			var sz := Vector2i(maxi(2, int(vrect.x * scale_f)), maxi(2, int(vrect.y * scale_f)))
 			if _refl_viewport.size != sz:
 				_refl_viewport.size = sz
-		_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		_refl_cam.fov = main_cam.fov
 		_refl_cam.near = main_cam.near
 		_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
 		_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK
-		var mp := main_cam.global_position
 		var mf := -main_cam.global_transform.basis.z
 		var mu := main_cam.global_transform.basis.y
 		var r_pos := Vector3(mp.x, 2.0 * _water_plane_y - mp.y, mp.z)
@@ -1290,6 +1462,10 @@ class AshfoxWorldHandle:
 		var r_up := Vector3(mu.x, -mu.y, mu.z).normalized()
 		_refl_cam.look_at_from_position(r_pos, r_tgt, r_up)
 		var refl_vp: Projection = _refl_cam.get_camera_projection() * Projection(_refl_cam.global_transform.affine_inverse())
+		_has_cached_refl = true
+		_last_refl_pos = mp
+		_last_refl_quat = mq
+		_last_refl_water_y = _water_plane_y
 		_push_water_param("reflection_tex", _refl_viewport.get_texture())
 		_push_water_param("refl_vp", refl_vp)
 		_push_water_param("has_planar_refl", 1.0)
@@ -1314,6 +1490,52 @@ class AshfoxWorldHandle:
 		arr.create_from_images(slices)
 		return arr
 
+	static func _pack_orient_mask_bits(orient_mask: Array) -> Vector2i:
+		var lo: int = 0
+		var hi: int = 0
+		var n: int = mini(64, orient_mask.size())
+		for i in range(n):
+			if float(orient_mask[i]) <= 0.5:
+				continue
+			if i < 32:
+				lo |= (1 << i)
+			else:
+				hi |= (1 << (i - 32))
+		if (lo & 0x80000000) != 0:
+			lo -= 0x100000000
+		if (hi & 0x80000000) != 0:
+			hi -= 0x100000000
+		return Vector2i(lo, hi)
+
+	static func _apply_terrain_arr_to_mat(sm: ShaderMaterial, base_arr: Texture2DArray, ormh_arr: Texture2DArray, norm_arr: Texture2DArray, orient_mask: Array, pom_scale: float, fade_end: float) -> void:
+		if sm == null:
+			return
+		sm.set_shader_parameter("base_arr", base_arr)
+		if ormh_arr != null:
+			sm.set_shader_parameter("ormh_arr", ormh_arr)
+		if norm_arr != null:
+			sm.set_shader_parameter("norm_arr", norm_arr)
+		if not orient_mask.is_empty():
+			sm.set_shader_parameter("orient_mask_bits", _pack_orient_mask_bits(orient_mask))
+		sm.set_shader_parameter("pom_scale", pom_scale)
+		sm.set_shader_parameter("pom_fade_end", fade_end)
+
+	func bind_terrain_atlases(base_tex: Texture2D, ormh_tex: Texture2D, norm_tex: Texture2D, cols: int, rows: int, tile_px: int, layer_count: int, orient_mask: Array = [], pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
+		if _shared_base_arr == null and base_tex != null:
+			_shared_base_arr = build_terrain_texture_array(base_tex, cols, rows, tile_px, layer_count)
+		if _shared_ormh_arr == null and ormh_tex != null:
+			_shared_ormh_arr = build_terrain_texture_array(ormh_tex, cols, rows, tile_px, layer_count)
+		if _shared_norm_arr == null and norm_tex != null:
+			_shared_norm_arr = build_terrain_texture_array(norm_tex, cols, rows, tile_px, layer_count)
+		if _shared_base_arr == null:
+			return
+		for i in range(_terrain_arr_mats.size() - 1, -1, -1):
+			var sm := _terrain_arr_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_terrain_arr_mats.remove_at(i)
+				continue
+			_apply_terrain_arr_to_mat(sm, _shared_base_arr, _shared_ormh_arr, _shared_norm_arr, orient_mask, pom_scale, fade_end)
+
 	static func bind_terrain_array(scope: Node, base_arr: Texture2DArray, ormh_arr: Texture2DArray, norm_arr: Texture2DArray, orient_mask: Array = [], pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
 		if scope == null or base_arr == null:
 			return
@@ -1323,16 +1545,7 @@ class AshfoxWorldHandle:
 			if cur is MeshInstance3D and not _is_water_mesh(cur):
 				var mat := (cur as MeshInstance3D).get_active_material(0)
 				if mat is ShaderMaterial:
-					var sm := mat as ShaderMaterial
-					sm.set_shader_parameter("base_arr", base_arr)
-					if ormh_arr != null:
-						sm.set_shader_parameter("ormh_arr", ormh_arr)
-					if norm_arr != null:
-						sm.set_shader_parameter("norm_arr", norm_arr)
-					if not orient_mask.is_empty():
-						sm.set_shader_parameter("orient_mask", orient_mask)
-					sm.set_shader_parameter("pom_scale", pom_scale)
-					sm.set_shader_parameter("pom_fade_end", fade_end)
+					_apply_terrain_arr_to_mat(mat as ShaderMaterial, base_arr, ormh_arr, norm_arr, orient_mask, pom_scale, fade_end)
 			for child in cur.get_children():
 				stack.append(child)
 
@@ -1522,6 +1735,20 @@ class AshfoxWorldHandle:
 			return
 		_disposed = true
 		_dispose_planar_water()
+		_water_meshes.clear()
+		_water_shader_mats.clear()
+		_water_base_mats.clear()
+		_water_mat_seen.clear()
+		_flora_meshes.clear()
+		_flora_mats.clear()
+		_flora_mat_seen.clear()
+		_terrain_arr_mats.clear()
+		_terrain_mat_seen.clear()
+		_shared_chunk_mats.clear()
+		_chunk_cached_nodes.clear()
+		_shared_base_arr = null
+		_shared_ormh_arr = null
+		_shared_norm_arr = null
 		for k in _chunks.keys():
 			var entry: Dictionary = _chunks[k]
 			var n = entry.get("node", null)

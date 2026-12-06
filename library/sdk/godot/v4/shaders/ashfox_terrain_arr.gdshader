@@ -4,7 +4,7 @@ uniform sampler2DArray base_arr : source_color, filter_linear_mipmap_anisotropic
 uniform sampler2DArray ormh_arr : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray norm_arr : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ao_lut : hint_default_white, filter_linear, repeat_disable;
-uniform float orient_mask[64];
+uniform ivec2 orient_mask_bits = ivec2(0, 0);
 uniform float pom_enable = 1.0;
 uniform float pom_scale : hint_range(0.0, 0.1) = ASHFOX_POM_HEIGHT_SCALE;
 uniform float pom_fade_start = ASHFOX_POM_FADE_START_M;
@@ -52,25 +52,29 @@ vec2 ashfox_pom_arr_uv(vec2 base_uv, vec2 ddx_uv, vec2 ddy_uv, vec3 view_dir, ve
 		return base_uv;
 	}
 	vec3 t_view = vec3(dot(view_dir, t_vec), dot(view_dir, b_vec), max(abs(dot(view_dir, n_vec)), 0.25));
-	float layers = mix(4.0, 8.0, 1.0 - clamp(abs(dot(view_dir, n_vec)), 0.0, 1.0));
+	float layers = mix(4.0, 6.0, 1.0 - clamp(abs(dot(view_dir, n_vec)), 0.0, 1.0));
 	float layer_depth = 1.0 / layers;
 	float cur_layer = 0.0;
 	vec2 delta_uv = ((t_view.xy / t_view.z) * (pom_scale * fade)) / layers;
 	vec2 r_ddx = do_orient ? rot_mat * ddx_uv : ddx_uv;
 	vec2 r_ddy = do_orient ? rot_mat * ddy_uv : ddy_uv;
+	vec2 tex_sz = vec2(textureSize(ormh_arr, 0).xy);
+	vec2 dx_px = r_ddx * tex_sz;
+	vec2 dy_px = r_ddy * tex_sz;
+	float mip_level = max(0.0, 0.5 * log2(max(max(dot(dx_px, dx_px), dot(dy_px, dy_px)), 1e-6)));
 	vec2 cur_uv = base_uv;
-	float cur_h = 1.0 - textureGrad(ormh_arr, vec3(ashfox_orient_uv(cur_uv, cell, rot_mat, do_orient), layer), r_ddx, r_ddy).a;
-	for (int i = 0; i < 8; i++) {
+	float cur_h = 1.0 - textureLod(ormh_arr, vec3(ashfox_orient_uv(cur_uv, cell, rot_mat, do_orient), layer), mip_level).a;
+	for (int i = 0; i < 6; i++) {
 		if (float(i) >= layers || cur_layer >= cur_h) {
 			break;
 		}
 		cur_uv -= delta_uv;
 		cur_layer += layer_depth;
-		cur_h = 1.0 - textureGrad(ormh_arr, vec3(ashfox_orient_uv(cur_uv, cell, rot_mat, do_orient), layer), r_ddx, r_ddy).a;
+		cur_h = 1.0 - textureLod(ormh_arr, vec3(ashfox_orient_uv(cur_uv, cell, rot_mat, do_orient), layer), mip_level).a;
 	}
 	vec2 prev_uv = cur_uv + delta_uv;
 	float after_h = cur_h - cur_layer;
-	float before_h = (1.0 - textureGrad(ormh_arr, vec3(ashfox_orient_uv(prev_uv, cell, rot_mat, do_orient), layer), r_ddx, r_ddy).a) - (cur_layer - layer_depth);
+	float before_h = (1.0 - textureLod(ormh_arr, vec3(ashfox_orient_uv(prev_uv, cell, rot_mat, do_orient), layer), mip_level).a) - (cur_layer - layer_depth);
 	float denom = before_h - after_h;
 	float w = clamp(-after_h / max(denom, 0.0001), 0.0, 1.0);
 	return base_uv + clamp(mix(cur_uv, prev_uv, w) - base_uv, vec2(-0.02), vec2(0.02));
@@ -80,7 +84,9 @@ void fragment() {
 	float layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, 63.0);
 	float dist = length(CAMERA_POSITION_WORLD - v_world_pos);
 	bool far_tier = dist > pom_mid_max;
-	bool do_orient = !far_tier && (orient_mask[int(layer)] > 0.5) && (abs(v_world_norm.y) > 0.6);
+	int li = int(layer);
+	int w = (li < 32) ? orient_mask_bits.x : orient_mask_bits.y;
+	bool do_orient = !far_tier && (((uint(w) >> uint(li & 31)) & 1u) != 0u) && (abs(v_world_norm.y) > 0.6);
 	vec2 cell = floor(UV + 1e-4);
 	mat2 rot_mat = do_orient ? ashfox_cell_dihedral(cell) : mat2(vec2(1.0, 0.0), vec2(0.0, 1.0));
 	vec2 ddx_uv = dFdx(UV);

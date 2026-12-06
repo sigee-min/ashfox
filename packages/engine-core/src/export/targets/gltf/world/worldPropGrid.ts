@@ -159,10 +159,16 @@ export const shadeLeafVolume = (
     const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
     const exp = crownCellExposure(raw, x, y, z);
     const band = Math.floor(clamp01((y - minY) / spanY) * 3.99) / 3;
-    const bucket = Math.min(
-      LEAF_TEMP_BUCKETS - 1,
-      Math.max(0, Math.round(clamp01(exp * 0.45 + band * 0.55) * (LEAF_TEMP_BUCKETS - 1))),
-    );
+    const mixVal = clamp01(exp * 0.45 + band * 0.55);
+    const bucket =
+      voxelSize >= 0.99
+        ? mixVal >= 0.5
+          ? LEAF_TEMP_BUCKETS - 1
+          : 0
+        : Math.min(
+            LEAF_TEMP_BUCKETS - 1,
+            Math.max(0, Math.round(mixVal * (LEAF_TEMP_BUCKETS - 1))),
+          );
     cells.set(key, { role, tint: palette[bucket]! });
   }
   return { size: voxelSize, cells };

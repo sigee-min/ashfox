@@ -314,24 +314,27 @@ const fillChamferedLayer = (
   }
 };
 
-/** Pine / Conifer: sawtooth whorl taper stepping on every 0.5m layer with chamfered corners and cluster apex. */
+/** Pine / Conifer: 3 crisp overhanging evergreen whorls tapering cleanly into cluster apex. */
 export const buildConiferLeafGrid = (rng: () => number, voxelSize = 0.5): VoxelGrid => {
   const baseSize = 0.5;
   const raw = new Map<number, PropSurfaceRole>();
   const minCellY = Math.ceil(4.0 / baseSize);
-  const topWhorlY = 25;
   const jitter = (rng() - 0.5) * 0.1;
-  for (let y = minCellY; y <= topWhorlY; y += 1) {
-    const phase = (y - minCellY) % 3;
-    const frac = (y - minCellY) / (topWhorlY - minCellY);
-    const spineR = 2.35 * (1 - frac * 0.72) + jitter;
-    const whorlDelta = phase === 0 ? 0.42 : phase === 1 ? 0.02 : -0.36;
-    const rM = Math.max(0.5, spineR + whorlDelta);
-    fillChamferedLayer(raw, 'prop_leaf_needle', y, rM, baseSize, rM <= 0.55);
+  const tiers: readonly (readonly [number, number, number])[] = [
+    [minCellY, minCellY + 2, 2.35 + jitter],
+    [minCellY + 3, minCellY + 5, 1.85 + jitter],
+    [minCellY + 6, minCellY + 8, 2.05 + jitter],
+    [minCellY + 9, minCellY + 11, 1.45 + jitter],
+    [minCellY + 12, minCellY + 14, 1.55 + jitter],
+    [minCellY + 15, minCellY + 17, 1.0],
+    [minCellY + 18, minCellY + 19, 0.75],
+    [minCellY + 20, minCellY + 20, 0.5],
+  ];
+  for (const [y0, y1, rM] of tiers) {
+    const r = Math.max(0.5, rM);
+    for (let y = y0; y <= y1; y += 1)
+      fillChamferedLayer(raw, 'prop_leaf_needle', y, r, baseSize, r <= 0.55);
   }
-  fillChamferedLayer(raw, 'prop_leaf_needle', 26, 1.0, baseSize);
-  fillChamferedLayer(raw, 'prop_leaf_needle', 27, 0.6, baseSize);
-  fillChamferedLayer(raw, 'prop_leaf_needle', 28, 0.5, baseSize, true);
   const gridRaw =
     voxelSize > baseSize
       ? downsampleRawLeafVolume(raw, baseSize, voxelSize, TREE_CROWN_BASE_M)

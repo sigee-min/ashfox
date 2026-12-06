@@ -262,7 +262,7 @@ function installPomMaterialHook(
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    if (cur.name === 'world_horizon' || /_LOD[12](?:_|$)/i.test(cur.name || '')) return true;
+    if (cur.name === 'world_horizon') return true;
   }
   return false;
 }
@@ -327,7 +327,7 @@ function bindWorldMaterialPom(
   );
 }
 
-/** Binds terrain `Texture2DArray` + POM shaders directly on `root` (skipping horizon & LOD1/2-only mats). */
+/** Binds terrain `Texture2DArray` + POM shaders directly on `root` (skipping `world_horizon` only). */
 export function bindWorldRootPom(
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,

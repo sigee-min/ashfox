@@ -87,6 +87,15 @@ export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle
     lod1BundleCache.set(asset, lod0);
     return lod0;
   }
+  const tb = measureBounds(lod0.trunk.positions);
+  const info = classifyPropAsset(asset);
+  const role: PropSurfaceRole = info.variant === 'birch' ? 'prop_bark_pale' : 'prop_bark';
+  const trunk = pushLod2PrismTrunk(
+    Math.max(1.2, tb.maxY * 0.85),
+    0.32,
+    role,
+    toLinear(srgb(0.36, 0.25, 0.16)),
+  );
   const seed = hashString(asset);
   const leafGrid = buildSpeciesLeafGrid(asset, createMulberry32(seed ^ 0x9e3779b9), 1.0);
   const shellCards = leafGrid
@@ -95,7 +104,7 @@ export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle
   const sway = leafGrid ? buildCrownSwaySpec(leafGrid, seed, shellCards) : null;
   const leafBlocks = leafGrid && sway ? meshLeafVoxelGrid(leafGrid, sway) : null;
   const foliage = meshBotanicalShellCards(shellCards, sway);
-  const bundle: PropGeometryBundle = { trunk: lod0.trunk, leafBlocks, foliage };
+  const bundle: PropGeometryBundle = { trunk, leafBlocks, foliage };
   lod1BundleCache.set(asset, bundle);
   return bundle;
 };
