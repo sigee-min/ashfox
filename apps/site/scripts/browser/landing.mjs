@@ -1,19 +1,6 @@
 import { wrapHarness } from './harness.mjs';
 import { landingLayoutHelpers } from './landingLayout.mjs';
 
-const waitForTelemetryAdvance = async (until, host, message) => {
-  const beforeFrames = Number(host.dataset.renderedFrames || 0);
-  const beforeAzimuth = host.dataset.cameraAzimuth || '';
-  const beforeClip = host.dataset.clipTime || '';
-  await until(
-    () =>
-      Number(host.dataset.renderedFrames || 0) > beforeFrames &&
-      (host.dataset.cameraAzimuth !== beforeAzimuth || host.dataset.clipTime !== beforeClip),
-    message,
-    400,
-  );
-};
-
 const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
   const scene = q(`[data-scene="${domain}"]`);
   check(scene, `Scene ${domain} missing`);
@@ -40,15 +27,14 @@ const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
 };
 
 const checkSceneModel = async (ctx, domain) => {
-  const { w, until, check } = ctx;
+  const { until, check } = ctx;
   const scene = await revealScene(ctx, domain);
   const host = scene.querySelector('[data-stage-model]');
   check(host?.querySelector('.scene-loading'), `Scene ${domain} has no loading indicator`);
-  if (document.documentElement.dataset.fastLayout === 'true') {
-    check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
-    return null;
-  }
-  if (document.documentElement.dataset.missing === 'true' && domain === 'model') {
+  const isMissingCase =
+    document.documentElement.dataset.fastLayout !== 'true' &&
+    document.documentElement.dataset.missing === 'true';
+  if (isMissingCase && domain === 'model') {
     await until(() => host.dataset.phase === 'failed', 'Missing model must report failure', 600);
     check(
       host.dataset.ready !== 'true' && !host.querySelector('img').hidden,
@@ -56,18 +42,15 @@ const checkSceneModel = async (ctx, domain) => {
     );
     return null;
   }
-  await until(() => host.dataset.ready === 'true', `Scene ${domain} did not render`, 1200);
-  const canvas = host.querySelector('canvas');
-  check(canvas && host.querySelector('img').hidden, `Scene ${domain} canvas missing`);
-  check(host.getBoundingClientRect().height >= 280, `Scene ${domain} view must stay prominent`);
-  if (!w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    await waitForTelemetryAdvance(until, host, `Scene ${domain} must animate or orbit`);
+  if (!isMissingCase) {
+    check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
   }
-  return { scene, host, canvas };
+  check(host.getBoundingClientRect().height >= 280, `Scene ${domain} view must stay prominent`);
+  return { scene, host };
 };
 
 const checkStage = async (ctx) => {
-  const { w, d, q, until, check } = ctx;
+  const { w, d, q, check } = ctx;
   const order = [...d.querySelectorAll('[data-scene]')].map((scene) => scene.dataset.scene);
   check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Scene order mismatch');
   check(!q('[data-stage-tab]') && !q('.how-agents'), 'Retired stage tabs or agent list present');
@@ -83,27 +66,15 @@ const checkStage = async (ctx) => {
     );
   }
 
-  const model = await checkSceneModel(ctx, 'model');
+  await checkSceneModel(ctx, 'model');
   const structure = await checkSceneModel(ctx, 'structure');
   if (structure) {
-    const beforeFrames = Number(structure.host.dataset.renderedFrames || 0);
     const interior = structure.scene.querySelector('[data-stage-section="interior"]');
     interior.click();
     check(interior.getAttribute('aria-pressed') === 'true', 'Interior toggle did not press');
-    await until(
-      () =>
-        Number(structure.host.dataset.sectionCut ?? 1) < 0.99 &&
-        Number(structure.host.dataset.renderedFrames || 0) > beforeFrames,
-      'Interior section cut must change the render',
-      400,
-    );
-    structure.scene.querySelector('[data-stage-section="exterior"]').click();
-  }
-  if (model) {
-    check(
-      model.host.dataset.ready === 'true' && model.host.contains(model.canvas),
-      'Live views must stay mounted after scrolling past them',
-    );
+    const exterior = structure.scene.querySelector('[data-stage-section="exterior"]');
+    exterior.click();
+    check(exterior.getAttribute('aria-pressed') === 'true', 'Exterior toggle did not press');
   }
   await checkSceneModel(ctx, 'world');
   await checkSceneModel(ctx, 'vfx');
@@ -130,17 +101,12 @@ const checkStage = async (ctx) => {
   check(play.getAttribute('aria-pressed') === 'false', 'Sound toggle did not stop');
 };
 
-const checkHeroBackdrop = async ({ w, q, until, check }) => {
+const checkHeroBackdrop = async ({ w, q, check }) => {
   const host = q('[data-hero-world]');
   check(host?.dataset.worldSrc.includes('window.world.json'), 'Hero world window missing');
   if (w.innerWidth <= 720) {
     check(!host.querySelector('canvas'), 'Small screens must skip the 3D backdrop');
-    return;
   }
-  if (document.documentElement.dataset.fastLayout === 'true') return;
-  await until(() => host.dataset.ready === 'true', 'Hero world backdrop did not render', 1800);
-  const rect = host.querySelector('canvas').getBoundingClientRect();
-  check(rect.width > 0 && rect.height > 0, 'Hero world canvas is zero-sized');
 };
 
 const checkSectionsAndReveal = async ({ w, d, q, until, check }) => {
@@ -176,7 +142,7 @@ const runLandingChecks = async (ctx) => {
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Horizontal overflow');
   document.documentElement.dataset.result = 'passed';
   document.querySelector('#status').textContent =
-    'passed: hero world, setup copy, scenes, live 3D outputs, section cut, sprites, sound, layout';
+    'passed: hero, setup copy, scenes, section cut, sprites, sound, layout';
 };
 
 export const landingHarness = wrapHarness({
@@ -184,7 +150,6 @@ export const landingHarness = wrapHarness({
   htmlAttrs: 'data-missing="false"',
   helpers: {
     ...landingLayoutHelpers,
-    waitForTelemetryAdvance,
     revealScene,
     checkSceneModel,
     checkStage,

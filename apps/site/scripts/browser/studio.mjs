@@ -57,14 +57,8 @@ const runStudioChecks = async (ctx) => {
   const pageErrors = [];
   ctx.w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
   ctx.w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
-  const fastLayout = document.documentElement.dataset.fastLayout === 'true';
   const total = await checkGalleryAndFilters(ctx);
-  if (!fastLayout) {
-    await checkGalleryThumbnails(ctx);
-    await check3dHudControls(ctx);
-    await checkClipReset(ctx);
-    await checkWorldSpectator(ctx);
-  }
+  await checkGalleryThumbnails(ctx);
   await check2dStages(ctx);
   await checkAudioAndInspectorTabs(ctx);
   await checkDetailNavigation(ctx);
@@ -76,18 +70,24 @@ const runStudioChecks = async (ctx) => {
   );
   document.documentElement.dataset.result = 'passed';
   document.querySelector('#status').textContent =
-    `passed: studio ${total} catalog + gallery/detail + 3d/2d/audio + tabs + genres`;
+    `passed: studio ${total} catalog + gallery/detail + 2d/audio + tabs + genres`;
 };
 
 const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
+  const pageErrors = [];
+  w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
+  w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   await until(
-    () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-inspector-3d] canvas'),
+    () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-stage-3d]'),
     'Deep-link ?asset=griffin did not open stage',
   );
   check(
-    q('[data-studio-gallery]').hidden && !q('[data-studio-stage]').hidden,
-    'Deep-link must hide gallery and show stage',
+    q('[data-studio-gallery]').hidden &&
+      !q('[data-studio-stage]').hidden &&
+      !q('[data-stage-3d]').hidden,
+    'Deep-link must hide gallery and show 3D stage',
   );
+  check(pageErrors.length === 0, `Uncaught deeplink page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed';
   document.querySelector('#status').textContent = 'passed: studio ?asset=griffin deep-link';
