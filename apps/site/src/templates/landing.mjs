@@ -1,3 +1,4 @@
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { readFileSync } from 'node:fs';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
@@ -9,7 +10,7 @@ import {
   STAGE_ITEMS,
   STAGE_LABEL_KEYS,
 } from './landingData.mjs';
-import { absoluteUrl, escapeHtml, githubUrl, pageShell } from './shell.mjs';
+import { absoluteUrl, githubUrl, pageShell } from './shell.mjs';
 
 const repoRoot = new URL('../../../../', import.meta.url);
 const readSource = (sourcePath) => readFileSync(new URL(sourcePath, repoRoot), 'utf8').trimEnd();

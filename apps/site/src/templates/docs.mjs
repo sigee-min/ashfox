@@ -1,4 +1,5 @@
-import { absoluteUrl, escapeHtml, pageShell } from './shell.mjs';
+import { escapeHtml } from '@ashfox/internal-contracts';
+import { absoluteUrl, pageShell } from './shell.mjs';
 import { siteMessages } from '../messages.mjs';
 
 const groupDocuments = (documents) =>

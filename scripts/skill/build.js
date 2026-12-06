@@ -1,7 +1,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { zipSync } = require('fflate');
-const { SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION } = require('@ashfox/internal-contracts');
+const {
+  SKILL_INSTALL_TARGETS,
+  SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
+} = require('@ashfox/internal-contracts');
 const { readJson, sha256 } = require('../shared');
 
 const repoRoot = path.resolve(__dirname, '../..');
@@ -52,39 +55,6 @@ const packageDescriptor = (url, data, format) => ({
   sha256: sha256(data),
   bytes: data.length,
 });
-
-const INSTALL_TARGETS = [
-  {
-    client: 'agent-skills',
-    project: '.agents/skills/ashfox',
-    user: '~/.agents/skills/ashfox',
-  },
-  {
-    client: 'claude-code',
-    project: '.claude/skills/ashfox',
-    user: '~/.claude/skills/ashfox',
-  },
-  {
-    client: 'cursor',
-    project: '.cursor/skills/ashfox',
-    user: '~/.cursor/skills/ashfox',
-  },
-  {
-    client: 'github-copilot',
-    project: '.github/skills/ashfox',
-    user: '~/.copilot/skills/ashfox',
-  },
-  {
-    client: 'gemini-cli',
-    project: '.gemini/skills/ashfox',
-    user: '~/.gemini/skills/ashfox',
-  },
-  {
-    client: 'codex',
-    project: '.codex/skills/ashfox',
-    user: '~/.codex/skills/ashfox',
-  },
-];
 
 const validateSkillSources = () => {
   const actualFiles = allFiles(skillRoot);
@@ -146,7 +116,7 @@ const createSkillDescriptor = ({ release, archive, files }) => ({
     ),
     claudeZip: packageDescriptor('https://ashfox.io/skills/ashfox/ashfox.zip', archive, 'zip'),
   },
-  installTargets: INSTALL_TARGETS,
+  installTargets: SKILL_INSTALL_TARGETS,
   files,
 });
 

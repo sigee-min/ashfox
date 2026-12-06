@@ -267,18 +267,12 @@ const VFX_ENTRIES = [
   ],
 ].map(([id, genre, featured, en, ko, peakTimeSec, enSum, koSum, tags]) => ({
   id,
-  slug: id.replaceAll('_', '-'),
-  exportId: id,
-  domain: 'vfx',
   genre,
   category: 'vfx',
   featured,
   peakTimeSec,
   name: { en, ko },
   summary: { en: enSum, ko: koSum },
-  sourcePath: `showcase/assets/vfx/${id}.ashfox`,
-  outputFile: `${id.replaceAll('_', '-')}.glb`,
-  motions: [id],
   tags: ['vfx', 'glb', genre, ...tags],
 }));
 

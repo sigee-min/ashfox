@@ -1,68 +1,41 @@
 'use strict';
+
 const path = require('node:path');
 const fs = require('node:fs');
 const esbuild = require('esbuild');
+const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
+const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
+const { collectDirectoryFiles } = require('../../scripts/shared');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
+
+const loadDocsBundle = () => {
+  const stable = readStable(repoRoot);
+  const docs = {};
+  for (const { topic, source } of DOCS_TOPICS) {
+    const raw = fs.readFileSync(path.join(repoRoot, 'docs', source), 'utf8');
+    docs[topic] = interpolateStableDocPlaceholders(raw, stable);
+  }
+  return docs;
+};
+
+const loadStdLibraryBundle = () => {
+  const stdRoot = path.join(repoRoot, 'library', 'std');
+  const entries = {};
+  if (!fs.existsSync(stdRoot)) return entries;
+  for (const { relative, fullPath } of collectDirectoryFiles(stdRoot, {
+    extensions: ['.ashfox'],
+  })) {
+    entries[`std/${relative.replace(/\.ashfox$/u, '')}`] = fs.readFileSync(fullPath, 'utf8');
+  }
+  return entries;
+};
+
 const buildCli = () => {
   if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
     return;
   }
-  const stableVersion = require('../../scripts/release/stable.json').version;
-  const stableCli = `https://github.com/sigee-min/ashfox/releases/download/v${stableVersion}/ashfox-cli.tgz`;
-
-  const DOC_SOURCES = Object.freeze({
-    agent: 'agent.md',
-    grammar: 'language/README.md',
-    model: 'language/model.md',
-    rig: 'language/components.md',
-    surface: 'language/textures.md',
-    animation: 'guides/animation.md',
-    vfx: 'language/vfx.md',
-    sprite: 'language/sprites.md',
-    sound: 'language/sounds.md',
-    structure: 'language/structures.md',
-    world: 'language/worlds.md',
-    hooks: 'language/hooks.md',
-    sdk: 'guides/sdk.md',
-  });
-
-  const loadDocsBundle = () => {
-    const docs = {};
-    for (const [topic, relPath] of Object.entries(DOC_SOURCES)) {
-      const raw = fs.readFileSync(path.join(repoRoot, 'docs', relPath), 'utf8');
-      docs[topic] = raw
-        .replaceAll('{{stableCli}}', stableCli)
-        .replaceAll('{{stableVersion}}', stableVersion);
-    }
-    return docs;
-  };
-
-  const loadStdLibraryBundle = () => {
-    const stdRoot = path.join(repoRoot, 'library', 'std');
-    const entries = {};
-    if (!fs.existsSync(stdRoot)) return entries;
-    const walk = (directory) => {
-      for (const entry of fs
-        .readdirSync(directory, { withFileTypes: true })
-        .sort((a, b) => a.name.localeCompare(b.name))) {
-        const full = path.join(directory, entry.name);
-        if (entry.isDirectory()) walk(full);
-        else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-          const rel = path
-            .relative(stdRoot, full)
-            .split(path.sep)
-            .join('/')
-            .replace(/\.ashfox$/u, '');
-          entries[`std/${rel}`] = fs.readFileSync(full, 'utf8');
-        }
-      }
-    };
-    walk(stdRoot);
-    return entries;
-  };
-
   const browser = esbuild.buildSync({
     entryPoints: [path.resolve(__dirname, '../../packages/render-core/src/observation/browser.ts')],
     bundle: true,

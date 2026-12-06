@@ -57,9 +57,9 @@ Inspect the native `.ashfox` sources in the [showcase workspace](showcase/) or p
 
 | Asset | Domain | Source | Live Preview |
 | --- | --- | --- | --- |
-| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=griffin) |
-| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=fox) |
-| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=goblin) |
+| Griffin guardian · 6 motions | Model | [griffin_boss.ashfox](showcase/assets/models/griffin_boss.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=griffin_boss) |
+| Red fox · 3 motions | Model | [red_fox.ashfox](showcase/assets/models/red_fox.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=red_fox) |
+| Goblin raider · 4 motions | Model | [goblin_raider.ashfox](showcase/assets/models/goblin_raider.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=goblin_raider) |
 | Sci-Fi Airlock | Structure | [scifi_airlock.ashfox](showcase/assets/structures/scifi_airlock.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=scifi_airlock) |
 | Flame Cleave | VFX | [flame_cleave.ashfox](showcase/assets/vfx/flame_cleave.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=flame_cleave) |
 | Iron sword | Sprite | [iron_sword.ashfox](showcase/assets/sprites/iron_sword.ashfox) | [Asset Studio](https://ashfox.io/assets/?asset=iron_sword) |

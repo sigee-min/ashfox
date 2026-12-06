@@ -1,12 +1,8 @@
-import { ASHFOX_LANGUAGE_KEYWORDS, ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
-
-const escapeHtml = (value) =>
-  String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+import {
+  ASHFOX_LANGUAGE_KEYWORDS,
+  ASHFOX_UNIT_SUFFIXES,
+  escapeHtml,
+} from '@ashfox/internal-contracts';
 
 const KEYWORDS = new Set(ASHFOX_LANGUAGE_KEYWORDS);
 

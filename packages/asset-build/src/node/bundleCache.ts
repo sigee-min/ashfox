@@ -173,7 +173,7 @@ const readCachedCheckEntry = (
   return {
     entry,
     productKind: hit.productKind,
-    metadata: { width: 0, height: 0 },
+    metadata: { width: 0, height: 0, profile: 'item' },
     targets: [],
     ...(hit.pkgInterfaces ? { pkgInterfaces: hit.pkgInterfaces } : {}),
     ...(hit.cueSummary ? { cueSummary: hit.cueSummary } : {}),

@@ -22,7 +22,7 @@ import {
   bundleLandingAndStudio,
 } from './build/assets.mjs';
 import { writeRoute, writeSiteControlFiles } from './build/metadata.mjs';
-import { copyCompiledShowcaseGlbs, copyNativeSources } from './build/showcase.mjs';
+import { copyNativeSources } from './build/showcase.mjs';
 
 const require = createRequire(import.meta.url);
 const execFileAsync = promisify(execFile);
@@ -112,9 +112,7 @@ const main = async () => {
     readFile(path.join(docsRoot, 'agent.md'), 'utf8'),
     copyNativeSources(repoRoot, outputRoot, 'showcase'),
   ]);
-  const agentGuide = agentRaw
-    .replaceAll('{{stableCli}}', config.stable.cli)
-    .replaceAll('{{stableVersion}}', config.stable.version);
+  const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 
   const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
     bundleLandingAndStudio({ repoRoot, sourceRoot, outputRoot, assets, landingBuilt: true }),
@@ -123,7 +121,6 @@ const main = async () => {
   ]);
 
   await Promise.all([
-    copyCompiledShowcaseGlbs({ repoRoot, outputRoot }),
     renderPages({ assets, catalog, stdlibMeta, config, documents, docsByLocale }),
     cp(publicRoot, outputRoot, { recursive: true }),
     cp(brandRoot, path.join(outputRoot, 'brand'), { recursive: true }),
@@ -134,7 +131,7 @@ const main = async () => {
     siteOrigin,
     locales: localeRegistry.locales,
     documents,
-    stableCli: stableRelease.readStable().cli,
+    stableCli: config.stable.cli,
   });
   console.log(`ashfox static site built: ${documents.length} docs, ${outputRoot}`);
 };

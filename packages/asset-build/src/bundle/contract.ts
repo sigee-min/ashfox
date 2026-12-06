@@ -6,6 +6,7 @@ import type {
   GeneratedSdkFile,
   GlbPerformanceMetrics,
   SourceLocation,
+  SpriteProfile,
 } from '@ashfox/engine-core';
 export interface Snapshot {
   readonly input: string;
@@ -37,7 +38,7 @@ export type AssetMetadata =
       readonly resourceRoot: 'resource-pack';
       readonly archive: string | null;
     }
-  | { readonly width: number; readonly height: number }
+  | { readonly width: number; readonly height: number; readonly profile: SpriteProfile }
   | {
       readonly size: readonly [number, number, number];
       readonly blockCount: number;

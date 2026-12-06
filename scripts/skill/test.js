@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const { SKILL_INSTALL_TARGETS } = require('@ashfox/internal-contracts');
 const {
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   buildSkillRelease,
@@ -24,10 +25,7 @@ try {
     releaseFiles,
   );
   assert.equal(descriptor.specificationUrl, 'https://agentskills.io/specification');
-  assert.deepEqual(
-    descriptor.installTargets.map((target) => target.client),
-    ['agent-skills', 'claude-code', 'cursor', 'github-copilot', 'gemini-cli', 'codex'],
-  );
+  assert.deepEqual(descriptor.installTargets, SKILL_INSTALL_TARGETS);
   for (const entry of descriptor.files) {
     const data = fs.readFileSync(path.join(output, 'skills', 'ashfox', 'files', entry.path));
     assert.equal(data.length, entry.bytes);

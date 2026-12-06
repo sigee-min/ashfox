@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromeLaunchArgs, findChromeExecutable } = require('../../../../scripts/shared/chrome.js');
 
 export const BROWSER_CASES = [
   ['studio', 1440, false, false, '/assets/'],
@@ -16,7 +20,7 @@ export const BROWSER_CASES = [
   ['landing', 1440, false, false, '/ko/'],
   ['landing', 390, false, false, '/ko/'],
   ['landing', 320, true, true, '/ko/'],
-  ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin'],
+  ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin_boss'],
   ['docs', 1440, false, false, '/ko/docs/guides/install/'],
   ['docs', 390, false, false, '/docs/guides/install/'],
 ];
@@ -29,32 +33,29 @@ export const isFastLayoutCase = (testCase) => {
   return mode === 'studio';
 };
 
-const CHROME_PATH =
-  process.env.ASHFOX_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const CASE_TIMEOUT_MS = Number(process.env.ASHFOX_BROWSER_CASE_TIMEOUT_MS) || 360000;
-const LINUX_GL_ARGS =
-  process.platform === 'linux'
-    ? ['--use-gl=angle', '--use-angle=swiftshader-webgl', '--ignore-gpu-blocklist']
-    : [];
 
-const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
-  new Promise((resolve, reject) => {
+const launchCaseBrowser = ({ port, width, reduced, profile, state }) => {
+  const chromePath = findChromeExecutable();
+  if (!chromePath) {
+    return Promise.reject(
+      new Error('Chrome/Chromium is required for browser tests. Set ASHFOX_CHROME_PATH.'),
+    );
+  }
+  return new Promise((resolve, reject) => {
     const browser = spawn(
-      CHROME_PATH,
-      [
-        '--headless=new',
-        '--autoplay-policy=no-user-gesture-required',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-background-networking',
-        '--disable-dev-shm-usage',
-        ...LINUX_GL_ARGS,
-        `--user-data-dir=${profile}`,
-        `--disk-cache-dir=${path.join(profile, 'disk-cache')}`,
-        `--window-size=${width},1000`,
-        ...(reduced ? ['--force-prefers-reduced-motion'] : []),
-        `http://127.0.0.1:${port}/test`,
-      ],
+      chromePath,
+      chromeLaunchArgs({
+        profile,
+        width,
+        height: 1000,
+        url: `http://127.0.0.1:${port}/test`,
+        extraArgs: [
+          '--autoplay-policy=no-user-gesture-required',
+          `--disk-cache-dir=${path.join(profile, 'disk-cache')}`,
+          ...(reduced ? ['--force-prefers-reduced-motion'] : []),
+        ],
+      }),
       { stdio: 'ignore' },
     );
     let verdict = null;
@@ -70,6 +71,7 @@ const launchCaseBrowser = ({ port, width, reduced, profile, state }) =>
       resolve(verdict);
     });
   });
+};
 
 export const runBrowserCase = async ({ server, state }, testCase, caseIndex = 0, sharedProfile) => {
   const [mode, width, reduced, missing, locale = '/'] = testCase;

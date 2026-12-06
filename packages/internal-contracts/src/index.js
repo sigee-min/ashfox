@@ -35,6 +35,9 @@ const {
   skipAshfoxSpace,
 } = require('./lexical');
 const { parseDesignExpr } = require('./designParse');
+const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
+const { DOCS_TOPICS, DOCS_TOPIC_IDS, findDocsTopic } = require('./docsTopics');
+const { SKILL_INSTALL_TARGETS } = require('./skillTargets');
 
 /** Current-only serialized schema authorities. Historical internal registries,
  * generic version lookup, and unused routing versions are deliberately absent. */
@@ -274,6 +277,9 @@ module.exports = {
   ASHFOX_UNIT_SUFFIXES,
   DECLARED_DESIGN_UNITS,
   DESIGN_UNIT_TO_SHORT,
+  DOCS_TOPIC_IDS,
+  DOCS_TOPICS,
+  MIME_BY_EXT,
   NUMERIC_DESIGN_BUILTINS,
   SHORT_TO_DESIGN_UNIT,
   align4,
@@ -287,10 +293,12 @@ module.exports = {
   DEFAULT_AUDIT_THRESHOLD,
   designValueToAst,
   encodeUtf8,
+  escapeHtml,
   evalDesignBuiltinCall,
   evalDesignExpr,
   evalDesignMember,
   EXPORT_BUNDLE_SCHEMA_VERSION,
+  findDocsTopic,
   gradeForAudit,
   hasExactContractKeys,
   isCanonicalIsoDate,
@@ -299,6 +307,7 @@ module.exports = {
   isNonEmptyContractText,
   isUniqueContractTextArray,
   makeDesignNumber,
+  mimeTypeForPath,
   nextPow2,
   parseDesignExpr,
   positionInLineTable,
@@ -312,6 +321,7 @@ module.exports = {
   resolveDesignFields,
   round2,
   round4,
+  SKILL_INSTALL_TARGETS,
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
   skipAshfoxSpace,
   sourceSpanFromLineTable,

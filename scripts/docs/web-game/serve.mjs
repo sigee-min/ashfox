@@ -1,3 +1,4 @@
+// Packaged standalone inside web-game.zip without repository imports.
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';

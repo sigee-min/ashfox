@@ -152,7 +152,7 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
   );
   q('[data-audio-variant="alternate"]').click();
   check(
-    audio.src.includes('claw-alternate.wav') &&
+    audio.src.includes('claw-hit-alternate.wav') &&
       q('[data-audio-variant="alternate"]').getAttribute('aria-pressed') === 'true',
     'Audio alternate seed switch failed',
   );

@@ -1,13 +1,6 @@
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { siteMessages } from '../messages.mjs';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
-
-export const escapeHtml = (value) =>
-  String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 export const absoluteUrl = (origin, pathname) =>
   origin ? new URL(pathname, origin).toString() : pathname;

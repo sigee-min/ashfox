@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@ashfox/asset-build": "^0.0.0",
+    "@ashfox/internal-contracts": "^0.0.0",
     "esbuild": "^0.28.1",
     "@ashfox/render-core": "^0.0.0",
     "@ashfox/engine-core": "^0.0.0",

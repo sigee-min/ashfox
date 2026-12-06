@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { escapeHtml } = require('@ashfox/internal-contracts');
 const { ASSET_CATALOG } = require('../catalog.js');
 const {
   collectExportDirectories,
@@ -11,6 +12,15 @@ const {
 const { inspectGlbMeta } = require('./inspect');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
+const catalogFileStem = (id) => id.replaceAll('_', '-');
+
+const deriveOutputFile = (domain, id) => {
+  const stem = catalogFileStem(id);
+  if (GLB_DOMAINS.has(domain)) return `${stem}.glb`;
+  if (domain === 'world') return `worlds/${stem}/${id}.world.json`;
+  if (domain === 'sound') return `${stem}.wav`;
+  return `${stem}.png`;
+};
 
 const collectWorldPackage = (dir, expId, outputRelDir) => {
   const manifestRel = `${expId}.world.json`;
@@ -89,6 +99,54 @@ const syncWorkspaceCaches = (root, temp, workspaces) => {
   }
 };
 
+const buildCompiledRecord = (entry, built) => {
+  const { directory: dir, kind, metadata, sourcePath } = built;
+  const domain = kind === 'sprite' && metadata?.profile === 'tile' ? 'tile' : kind;
+  const outputFile = deriveOutputFile(domain, entry.id);
+  const base = { domain, sourcePath, outputFile };
+  if (GLB_DOMAINS.has(domain)) {
+    const extraFiles = [];
+    if (domain === 'structure') {
+      const structJsonPath = path.join(dir, `${entry.id}.structure.json`);
+      if (fs.existsSync(structJsonPath)) {
+        extraFiles.push({
+          outPath: outputFile.replace(/\.glb$/u, '.structure.json'),
+          bytes: fs.readFileSync(structJsonPath),
+        });
+      }
+    }
+    return { ...base, bytes: fs.readFileSync(path.join(dir, `${entry.id}.glb`)), extraFiles };
+  }
+  if (domain === 'world') {
+    return { ...base, ...collectWorldPackage(dir, entry.id, path.posix.dirname(outputFile)) };
+  }
+  if (domain === 'sprite' || domain === 'tile') {
+    const spriteJsonPath = path.join(dir, `${entry.id}.sprite.json`);
+    const spriteJson = fs.existsSync(spriteJsonPath)
+      ? JSON.parse(fs.readFileSync(spriteJsonPath, 'utf8'))
+      : null;
+    return {
+      ...base,
+      bytes: fs.readFileSync(path.join(dir, `${entry.id}.png`)),
+      spriteProfile: metadata.profile,
+      nineSlice: spriteJson?.nineSlice ?? null,
+    };
+  }
+  const stem = catalogFileStem(entry.id);
+  const altPath = path.join(dir, entry.id, 'alternate.wav');
+  const altBytes = fs.existsSync(altPath) ? fs.readFileSync(altPath) : null;
+  const loop = Boolean(metadata?.variants?.some((v) => v.playback?.kind === 'loop'));
+  return {
+    ...base,
+    bytes: fs.readFileSync(path.join(dir, entry.id, 'base.wav')),
+    altBytes,
+    loop,
+    waveFile: `${stem}.svg`,
+    alternateFile: altBytes ? `${stem}-alternate.wav` : null,
+    alternateWaveFile: altBytes ? `${stem}-alternate.svg` : null,
+  };
+};
+
 const compileAllAssets = async (root, temp) => {
   ensureCliBuilt(root);
   const showcaseRoot = path.join(root, 'showcase');
@@ -99,43 +157,14 @@ const compileAllAssets = async (root, temp) => {
       return rel === '' || (rel !== 'dist' && !rel.startsWith('dist/'));
     },
   });
-  // Consolidated showcase workspace.
   const workspaces = listShowcaseWorkspaces(root);
   const byId = await collectExportDirectories(workspaces, temp);
   syncWorkspaceCaches(root, temp, workspaces);
   const compiled = new Map();
   for (const entry of ASSET_CATALOG) {
-    const expId = entry.exportId || entry.id;
-    const dir = byId.get(expId);
-    if (!dir) throw new Error(`Missing showcase export ${expId} for ${entry.id}`);
-    if (GLB_DOMAINS.has(entry.domain)) {
-      const extraFiles = [];
-      if (entry.domain === 'structure') {
-        const structJsonPath = path.join(dir, `${expId}.structure.json`);
-        if (fs.existsSync(structJsonPath)) {
-          const outRel = entry.outputFile.replace(/\.glb$/u, '.structure.json');
-          extraFiles.push({ outPath: outRel, bytes: fs.readFileSync(structJsonPath) });
-        }
-      }
-      compiled.set(entry.id, {
-        bytes: fs.readFileSync(path.join(dir, `${expId}.glb`)),
-        extraFiles,
-      });
-    } else if (entry.domain === 'world') {
-      compiled.set(entry.id, collectWorldPackage(dir, expId, path.posix.dirname(entry.outputFile)));
-    } else if (entry.domain === 'sprite' || entry.domain === 'tile') {
-      const spriteJsonPath = path.join(dir, `${expId}.sprite.json`);
-      const spriteJson = fs.existsSync(spriteJsonPath)
-        ? JSON.parse(fs.readFileSync(spriteJsonPath, 'utf8'))
-        : null;
-      compiled.set(entry.id, { bytes: fs.readFileSync(path.join(dir, `${expId}.png`)), spriteJson });
-    } else if (entry.domain === 'sound') {
-      const altPath = path.join(dir, expId, 'alternate.wav');
-      compiled.set(entry.id, {
-        bytes: fs.readFileSync(path.join(dir, expId, 'base.wav')),
-        altBytes: fs.existsSync(altPath) ? fs.readFileSync(altPath) : null,
-      });
-    }
+    const built = byId.get(entry.id);
+    if (!built) throw new Error(`Missing showcase export ${entry.id}`);
+    compiled.set(entry.id, buildCompiledRecord(entry, built));
   }
   return compiled;
 };
@@ -146,13 +175,6 @@ const SPECIMEN_PALETTES = Object.freeze({
   vfx: { accent: '#d96b98', badge: 'VFX' },
   world: { accent: '#7bc47f', badge: 'WORLD' },
 });
-
-const escapeSvg = (value) =>
-  String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 
 const specimenShape = (domain, accent) => {
   if (domain === 'structure') {
@@ -181,9 +203,9 @@ const specimenShape = (domain, accent) => {
   );
 };
 
-const writeSpecimenCardSvg = (outDir, entry, meta) => {
-  const palette = SPECIMEN_PALETTES[entry.domain] || SPECIMEN_PALETTES.model;
-  const title = escapeSvg(entry.name?.en || entry.id);
+const writeSpecimenCardSvg = (outDir, entry, domain, meta) => {
+  const palette = SPECIMEN_PALETTES[domain] || SPECIMEN_PALETTES.model;
+  const title = escapeHtml(entry.name?.en || entry.id);
   const tris = Number(meta?.triangles || 0).toLocaleString('en-US');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360">` +
@@ -192,7 +214,7 @@ const writeSpecimenCardSvg = (outDir, entry, meta) => {
     `<g opacity="0.22" stroke="#304256" stroke-width="1">` +
     `<line x1="40" y1="274" x2="440" y2="274"/><line x1="90" y1="64" x2="90" y2="290"/><line x1="390" y1="64" x2="390" y2="290"/>` +
     `</g>` +
-    specimenShape(entry.domain, palette.accent) +
+    specimenShape(domain, palette.accent) +
     `<text x="36" y="50" fill="${palette.accent}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="1.4">${palette.badge}</text>` +
     `<text x="240" y="302" text-anchor="middle" fill="#eef3f8" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">${title}</text>` +
     `<text x="240" y="324" text-anchor="middle" fill="#8ea1b5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">${tris} tris</text>` +
@@ -200,12 +222,13 @@ const writeSpecimenCardSvg = (outDir, entry, meta) => {
   const thumbOut = path.join(outDir, 'thumbs');
   fs.mkdirSync(thumbOut, { recursive: true });
   const bytes = Buffer.from(svg, 'utf8');
-  fs.writeFileSync(path.join(thumbOut, `${entry.slug}.svg`), bytes);
+  fs.writeFileSync(path.join(thumbOut, `${catalogFileStem(entry.id)}.svg`), bytes);
   return bytes;
 };
 
 module.exports = {
   GLB_DOMAINS,
+  catalogFileStem,
   compileAllAssets,
   writeSpecimenCardSvg,
 };

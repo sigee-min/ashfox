@@ -6,7 +6,7 @@ import { BuildFailure } from '@ashfox/asset-build';
 import { SDK_TARGETS, SPRITE_PROFILES } from '@ashfox/engine-core';
 import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
 import { renderCapabilities } from '../observe/operations';
-import { findChrome } from './browser';
+import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 
 declare const ASHFOX_VERSION: string;
 declare const ASHFOX_STARTER: Readonly<Record<string, string>>;
@@ -164,7 +164,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
 });
 
 const doctor = (json: boolean): void => {
-  const chrome = findChrome();
+  const chrome = findChromeExecutable();
   const browser = chrome
     ? spawnSync(chrome, ['--version'], { timeout: 5000, encoding: 'utf8' })
     : undefined;

@@ -73,5 +73,6 @@ export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['spri
   buildMetadata: (product) => ({
     width: product.sprite.receipt.width,
     height: product.sprite.receipt.height,
+    profile: product.sprite.profile,
   }),
 };

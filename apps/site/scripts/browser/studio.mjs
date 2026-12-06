@@ -79,7 +79,7 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
   w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   await until(
     () => q('[data-studio-app]')?.dataset.studioMode === 'stage' && q('[data-stage-3d]'),
-    'Deep-link ?asset=griffin did not open stage',
+    'Deep-link ?asset=griffin_boss did not open stage',
   );
   check(
     q('[data-studio-gallery]').hidden &&
@@ -90,7 +90,7 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
   check(pageErrors.length === 0, `Uncaught deeplink page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed';
-  document.querySelector('#status').textContent = 'passed: studio ?asset=griffin deep-link';
+  document.querySelector('#status').textContent = 'passed: studio ?asset=griffin_boss deep-link';
 };
 
 export const studioHarness = wrapHarness({
@@ -105,7 +105,7 @@ export const studioHarness = wrapHarness({
 });
 
 export const studioDeeplinkHarness = wrapHarness({
-  src: '/assets/?asset=griffin',
+  src: '/assets/?asset=griffin_boss',
   helpers: { runStudioDeeplinkChecks },
   entry: 'runStudioDeeplinkChecks',
 });

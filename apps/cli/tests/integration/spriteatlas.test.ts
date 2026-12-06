@@ -347,7 +347,7 @@ sprite coin {
         id: 'atlas',
         kind: 'sprite',
         directory: 'assets/atlas',
-        metadata: { width: 16, height: 16 },
+        metadata: { width: 16, height: 16, profile: 'item' },
         files: [
           { path: 'assets/atlas/atlas.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
         ],
@@ -356,7 +356,7 @@ sprite coin {
         id: 'coin',
         kind: 'sprite',
         directory: 'assets/coin',
-        metadata: { width: 16, height: 16 },
+        metadata: { width: 16, height: 16, profile: 'item' },
         files: [
           { path: 'assets/coin/coin.png', sha256: '0'.repeat(64), byteLength: coinPng.length },
         ],
@@ -425,7 +425,7 @@ sprite coin {
         id: 'big1',
         kind: 'sprite',
         directory: 'assets/big1',
-        metadata: { width: 2048, height: 2048 },
+        metadata: { width: 2048, height: 2048, profile: 'item' },
         files: [
           { path: 'assets/big1/big1.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
         ],
@@ -434,7 +434,7 @@ sprite coin {
         id: 'big2',
         kind: 'sprite',
         directory: 'assets/big2',
-        metadata: { width: 2048, height: 2048 },
+        metadata: { width: 2048, height: 2048, profile: 'item' },
         files: [
           { path: 'assets/big2/big2.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
         ],

@@ -280,3 +280,26 @@ export declare const resolveCrossModuleDesigns: <TSpan = LineTableSpan>(
 ) => ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>>;
 
 export declare const parseDesignExpr: (src: string) => DesignAstExpr | null;
+
+export declare const escapeHtml: (value: unknown) => string;
+export declare const MIME_BY_EXT: Readonly<Record<string, string>>;
+export declare const mimeTypeForPath: (filePath: string) => string;
+
+export interface DocsTopicEntry {
+  readonly topic: string;
+  readonly title: string;
+  readonly description: string;
+  readonly source: string;
+}
+
+export declare const DOCS_TOPICS: readonly DocsTopicEntry[];
+export declare const DOCS_TOPIC_IDS: readonly string[];
+export declare const findDocsTopic: (topic: string) => DocsTopicEntry | undefined;
+
+export interface SkillInstallTarget {
+  readonly client: string;
+  readonly project: string;
+  readonly user: string;
+}
+
+export declare const SKILL_INSTALL_TARGETS: readonly SkillInstallTarget[];
