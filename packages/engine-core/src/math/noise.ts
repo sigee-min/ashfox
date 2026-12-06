@@ -1,5 +1,4 @@
-import { lerp } from '@ashfox/internal-contracts';
-import { smoothstep01 } from './scalar';
+import { lerp, smoothstep01 } from '@ashfox/internal-contracts';
 
 /** Deterministic 2D integer lattice hash returning `[0, 1)`. */
 export const hash2d = (ix: number, iy: number, seed: number): number => {

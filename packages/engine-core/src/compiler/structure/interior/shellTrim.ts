@@ -8,7 +8,7 @@ import {
 } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 
-export type B6 = readonly [number, number, number, number, number, number];
+export type BoxBounds6 = readonly [number, number, number, number, number, number];
 export type TileTuple = readonly [string, string, string, string, string, string];
 type Layer = SubVoxelBoxIR['layer'];
 type BandTuple = readonly [string, number, number, number, number, string, string, Layer, string?];
@@ -22,11 +22,11 @@ export interface WallSpan {
   readonly uMax: number;
 }
 
-export const U = SUBVOXEL_UNITS_PER_BLOCK;
+const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-export const bx = (
+export const subvoxelBox = (
   id: string,
-  b: B6,
+  b: BoxBounds6,
   tile_id: string,
   semantic_tag?: string,
   layer: SubVoxelBoxIR['layer'] = 'opaque',
@@ -94,7 +94,7 @@ export const isOpeningAt = (
   });
 };
 
-export const st = (
+export const wallStripBox = (
   id: string,
   wc: WallSpan,
   s: readonly [number, number, number, number, number, number?],
@@ -106,8 +106,8 @@ export const st = (
   const [u0, u1, y0, y1, depth, off = 0] = s;
   const [d0, d1] =
     wc.inward > 0 ? [wc.fixed + off, wc.fixed + depth] : [wc.fixed - depth, wc.fixed - off];
-  const b: B6 = wc.alongX ? [u0, y0, d0, u1, y1, d1] : [d0, y0, u0, d1, y1, u1];
-  return bx(id, b, tile, tag, layer, tint);
+  const b: BoxBounds6 = wc.alongX ? [u0, y0, d0, u1, y1, d1] : [d0, y0, u0, d1, y1, u1];
+  return subvoxelBox(id, b, tile, tag, layer, tint);
 };
 
 export const wallCellKey = (wc: WallSpan, u: number): number => {
@@ -127,7 +127,7 @@ const emitPerimeterBand = (
       if (wallSkipCells.has(wallCellKey(wc, u))) continue;
       if (!isOpeningAt(openings, wc.wall, u, openY, openY)) {
         out.push(
-          st(
+          wallStripBox(
             `${px}_${wc.wall}_${u}`,
             wc,
             [u * U, (u + 1) * U, y0, y1, depth],
@@ -175,7 +175,15 @@ const emitWainscotCell = (
           ];
   for (const [suf, a, b, y0, y1, dep, tl, ly, tn] of rows) {
     out.push(
-      st(`ws_${wc.wall}_${u}_${suf}`, wc, [a, b, y0, y1, dep], tl, `wainscot_${style}`, ly, tn),
+      wallStripBox(
+        `ws_${wc.wall}_${u}_${suf}`,
+        wc,
+        [a, b, y0, y1, dep],
+        tl,
+        `wainscot_${style}`,
+        ly,
+        tn,
+      ),
     );
   }
 };
@@ -314,7 +322,12 @@ export const emitBaseAndMold = (
   for (const c of roomCorners(from, to, 2.0)) {
     if (!wallSkipCells.has(packCellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
       bands.push(
-        bx(`bb_cnr_${c.key}`, [c.x0, fy, c.z0, c.x1, fy + h, c.z1], tl, 'baseboard_corner'),
+        subvoxelBox(
+          `bb_cnr_${c.key}`,
+          [c.x0, fy, c.z0, c.x1, fy + h, c.z1],
+          tl,
+          'baseboard_corner',
+        ),
       );
     }
   }

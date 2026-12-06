@@ -114,7 +114,7 @@ export {
   type WorldCameraOptions,
 } from '../export/targets/gltf/world/worldQaCam';
 export * from './worldSdk';
-export { evaluateWorldAudit } from '../audit/world';
+export { evaluateWorldAudit } from '../audit/world/evaluate';
 export {
   solveArmTwoBoneIk,
   solveArmChainLocalIk,

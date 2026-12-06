@@ -2,12 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { readJson: readJsonFile } = require('../shared');
+const { readJson } = require('../shared');
 const { readDevelopmentManifest } = require('../quality/manifest');
 
 const readText = (repoRoot, relativePath) =>
   fs.readFileSync(path.join(repoRoot, relativePath), 'utf8');
-const readJson = (repoRoot, relativePath) => readJsonFile(path.join(repoRoot, relativePath));
 
 const isStrictSemVer = (value) => {
   if (typeof value !== 'string') return false;
@@ -151,7 +150,7 @@ const releaseValidationFailures = (
   }));
   const failures = versionPolicyFailures(productPolicy, entries);
 
-  const sourcePackage = readJson(repoRoot, productPolicy.sourceOfTruth);
+  const sourcePackage = readJson(path.join(repoRoot, productPolicy.sourceOfTruth));
   const packageName = typeof sourcePackage.name === 'string' ? sourcePackage.name : '';
   if (!packageName) {
     failures.push(`${productPolicy.sourceOfTruth} name is missing or invalid.`);
@@ -165,7 +164,7 @@ const releaseValidationFailures = (
     return failures;
   }
   const releaseConfigPath = path.posix.join(path.posix.dirname(releaseManifestPath), 'config.json');
-  const releaseConfig = readJson(repoRoot, releaseConfigPath);
+  const releaseConfig = readJson(path.join(repoRoot, releaseConfigPath));
   failures.push(
     ...releaseConfigFailures(releaseConfig?.packages?.['.'], packageName, productPolicy),
     ...releaseWorkflowFailures(repoRoot),
@@ -185,7 +184,7 @@ const main = () => {
     return;
   }
   const sourcePath = developmentManifest.versioning.product.sourceOfTruth;
-  const source = readJson(repoRoot, sourcePath);
+  const source = readJson(path.join(repoRoot, sourcePath));
   console.log(`ashfox release validation ok (name=${source.name}, ` + `version=${source.version})`);
 };
 

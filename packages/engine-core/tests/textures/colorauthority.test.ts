@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import {
   RAMP_PRESETS,
   expandRampFive,
@@ -111,7 +112,6 @@ for (let target = 0; target < 360; target += 15) {
 
 // #R5-32: horizon albedo comes from the final 128px procedural texels, averaged in linear RGB.
 {
-  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   for (const tile of ['mossy_cobblestone', 'stone_bricks', 'oak_planks']) {
     const surf = synthesizeProceduralStructureTile(tile, 128, 7);
     const mean = [0, 0, 0];
@@ -119,11 +119,14 @@ for (let target = 0; target < 360; target += 15) {
     for (let i = 0; i < surf.rgba.length; i += 4) {
       if (surf.rgba[i + 3] === 0) continue;
       covered += 1;
-      for (let k = 0; k < 3; k += 1) mean[k]! += lin(surf.rgba[i + k]! / 255);
+      for (let k = 0; k < 3; k += 1) mean[k]! += srgbChannelToLinear(surf.rgba[i + k]! / 255);
     }
     const got = tileMeanSrgb(tile, 7)!;
     for (let k = 0; k < 3; k += 1) {
-      assert.ok(Math.abs(lin(got[k]!) - mean[k]! / covered) < 1e-9, `${tile} channel ${k}`);
+      assert.ok(
+        Math.abs(srgbChannelToLinear(got[k]!) - mean[k]! / covered) < 1e-9,
+        `${tile} channel ${k}`,
+      );
     }
   }
   for (const tile of ['oak_door', 'chest', 'crafting_top', 'timber_trim'] as const) {

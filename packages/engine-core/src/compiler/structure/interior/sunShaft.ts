@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { addScaled3, normalize3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
@@ -43,16 +44,8 @@ interface TranslucentWindowPane {
   readonly box: SubVoxelBoxIR;
 }
 
-const normalize = (v: Vec3): Vec3 => {
-  const len = Math.hypot(v[0], v[1], v[2]);
-  return len > 1e-6 ? [v[0] / len, v[1] / len, v[2] / len] : [0, -1, 0];
-};
+const normalize = (v: Vec3): Vec3 => normalize3(v, 1e-6, [0, -1, 0]);
 
-const addScaled = (a: Vec3, b: Vec3, s: number): Vec3 => [
-  a[0] + b[0] * s,
-  a[1] + b[1] * s,
-  a[2] + b[2] * s,
-];
 const isLitOpening = (op: InteriorOpeningSpan): boolean =>
   op.kind === 'window' || op.kind === 'bay_window' || op.kind === 'arch' || op.kind === 'arcade';
 
@@ -97,7 +90,7 @@ const buildShaftSliceQuad = (
   const floorY = room.bounds_from[1] + 1.02;
   const distToFloor =
     rayDir[1] < -0.05 ? (floorY - originCenter[1]) / rayDir[1] : cfg.shaft_length_b;
-  const endCenter = addScaled(
+  const endCenter = addScaled3(
     originCenter,
     rayDir,
     Math.max(1.2, Math.min(cfg.shaft_length_b, distToFloor)),
@@ -109,10 +102,10 @@ const buildShaftSliceQuad = (
     id: `${room.room_id}_shaft_${op.id}_${sliceIdx}`,
     opening_id: op.id,
     corners: [
-      addScaled(originCenter, axis, -halfW),
-      addScaled(originCenter, axis, halfW),
-      addScaled(endCenter, axis, spread),
-      addScaled(endCenter, axis, -spread),
+      addScaled3(originCenter, axis, -halfW),
+      addScaled3(originCenter, axis, halfW),
+      addScaled3(endCenter, axis, spread),
+      addScaled3(endCenter, axis, -spread),
     ],
     alpha_top: clamp01(cfg.intensity * (sliceIdx === 0 ? 0.55 : 0.38)),
     alpha_bottom: 0.02,

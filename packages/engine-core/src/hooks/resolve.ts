@@ -1,6 +1,6 @@
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
-import type { SceneNode } from '../model/scene';
+import { nodeOrigin, type SceneNode } from '../model/scene';
 import {
   HOOKS_DOCUMENT_SCHEMA_VERSION,
   type HookBoneTransform,
@@ -150,12 +150,6 @@ const buildImportedUnitsForEntry = (
   return imported;
 };
 
-const boneWorldOrigin = (node: SceneNode): [number, number, number] => [
-  node.transform.pivot[0] + node.transform.position[0],
-  node.transform.pivot[1] + node.transform.position[1],
-  node.transform.pivot[2] + node.transform.position[2],
-];
-
 /** Build a `HookTransformContext` with bone hierarchy transforms from compiled scene nodes. */
 export const buildHooksBoneContext = (
   nodes: Readonly<Record<string, SceneNode>>,
@@ -163,9 +157,9 @@ export const buildHooksBoneContext = (
   const bones: Record<string, HookBoneTransform> = {};
   for (const node of Object.values(nodes)) {
     if (node.kind !== 'bone') continue;
-    const origin = boneWorldOrigin(node);
+    const origin = nodeOrigin(node);
     const parent = node.parentId ? nodes[node.parentId] : undefined;
-    const parentOrigin = parent?.kind === 'bone' ? boneWorldOrigin(parent) : [0, 0, 0];
+    const parentOrigin = parent?.kind === 'bone' ? nodeOrigin(parent) : [0, 0, 0];
     bones[node.id] = {
       id: node.id,
       ...(node.parentId ? { parentId: node.parentId } : {}),

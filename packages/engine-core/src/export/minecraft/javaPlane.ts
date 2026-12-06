@@ -1,3 +1,4 @@
+import { addScaled3, dot3 } from '../../math/vec3';
 import type { CubeFaceDirection, PlaneFaceDirection, PlaneNode, Vec2, Vec3 } from '../../model';
 import { canonicalPlaneTextureUvCorners } from './plane';
 
@@ -21,12 +22,6 @@ interface JavaPlaneFace {
   readonly rotation: 0 | 90 | 180 | 270;
 }
 
-const add = (a: Vec3, b: Vec3, s: number): Vec3 => [
-  a[0] + b[0] * s,
-  a[1] + b[1] * s,
-  a[2] + b[2] * s,
-];
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const clean = (value: number): number => (Object.is(value, -0) ? 0 : value);
 const key = (u: number, v: number): string =>
   `${Math.round(u * 1e6) / 1e6 + 0},${Math.round(v * 1e6) / 1e6 + 0}`;
@@ -40,12 +35,12 @@ export const javaPlaneBox = (plane: PlaneNode): JavaPlaneBox => {
   const origin =
     basis === undefined
       ? plane.transform.position
-      : add(
-          add(add(plane.transform.position, uAxis, -pivot[0]), vAxis, -pivot[1]),
+      : addScaled3(
+          addScaled3(addScaled3(plane.transform.position, uAxis, -pivot[0]), vAxis, -pivot[1]),
           normal,
           -pivot[2],
         );
-  const far = add(add(origin, uAxis, plane.size[0]), vAxis, plane.size[1]);
+  const far = addScaled3(addScaled3(origin, uAxis, plane.size[0]), vAxis, plane.size[1]);
   const from = [0, 1, 2].map((axis) => clean(Math.min(origin[axis]!, far[axis]!)));
   const to = [0, 1, 2].map((axis) => clean(Math.max(origin[axis]!, far[axis]!)));
   return {
@@ -161,7 +156,7 @@ export const lowerJavaPlaneFace = (
       world[1] - box.origin[1],
       world[2] - box.origin[2],
     ];
-    return uvAt.get(key(dot(offset, box.uAxis), dot(offset, box.vAxis)));
+    return uvAt.get(key(dot3(offset, box.uAxis), dot3(offset, box.vAxis)));
   });
   if (desired.some((entry) => entry === undefined)) {
     throw new RangeError(`Plane "${plane.id}" has no exact Java face lowering.`);

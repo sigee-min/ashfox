@@ -1,5 +1,6 @@
 import {
   CUBE_FACE_DIRECTIONS,
+  collectAnimatedNodeIds,
   type AxisCubeNode,
   type CubeFace,
   type CubeFaceDirection,
@@ -312,13 +313,6 @@ const faceIsCovered = (
 
 export type CubeFaceOcclusion = ReadonlyMap<string, ReadonlySet<CubeFaceDirection>>;
 
-const animatedNodeIds = (document: ProjectDocument): ReadonlySet<string> =>
-  new Set(
-    Object.values(document.animations).flatMap((clip) =>
-      Object.values(clip.channels).map((channel) => channel.targetNodeId),
-    ),
-  );
-
 /** Cubes only occlude each other inside one parent and one exact Euler frame;
  * different rotations never share a group, so no cross-frame culling occurs. */
 const occlusionGroupKey = (node: CubeNode, groupLooseCubes: boolean | undefined): string => {
@@ -332,7 +326,7 @@ const collectOcclusionGroups = (
   groupLooseCubes: boolean | undefined,
 ): Map<string, CubeBounds[]> => {
   const visible = effectivelyVisibleSceneNodeIds(document);
-  const animated = animatedNodeIds(document);
+  const animated = collectAnimatedNodeIds(document);
   const groups = new Map<string, CubeBounds[]>();
   const rasterCache = new Map<string, CanonicalTextureRaster | null>();
   for (const node of Object.values(document.scene.nodes)) {

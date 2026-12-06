@@ -1,4 +1,4 @@
-import { nextPow2 } from '@ashfox/internal-contracts';
+import { FNV1A_OFFSET, nextPow2 } from '@ashfox/internal-contracts';
 
 export interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
@@ -137,7 +137,7 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
 };
 
 const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): number => {
-  let h = 2166136261;
+  let h: number = FNV1A_OFFSET;
   h = hashSlice(h, input.positions, v * 3, 3);
   h = hashSlice(h, input.normals, v * 3, 3);
   if (input.uvs) h = hashSlice(h, input.uvs, v * 2, 2);

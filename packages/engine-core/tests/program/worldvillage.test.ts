@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { compileDirectoryWorkspace, prepareWorldWorkspaceEntry } from '../../src';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileWorld } from '../../src/compiler/world';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';

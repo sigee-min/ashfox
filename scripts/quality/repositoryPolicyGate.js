@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const ts = require('typescript');
 const { compareText, readJson } = require('../shared');
 
 const readModuleSpecifiers = (source) => {
@@ -165,12 +166,59 @@ const repositoryPolicyViolations = (repoRoot, architecture) => {
       );
     }
   }
+  const runtimePath = path.join(repoRoot, 'packages/internal-contracts/src/index.js');
+  const dtsPath = path.join(repoRoot, 'packages/internal-contracts/src/index.d.ts');
+  if (fs.existsSync(runtimePath) && fs.existsSync(dtsPath)) {
+    violations.push(...internalContractsParityViolations(runtimePath, dtsPath));
+  }
+  return violations;
+};
+
+const dtsValueExports = (dtsSource) => {
+  const sourceFile = ts.createSourceFile('index.d.ts', dtsSource, ts.ScriptTarget.Latest, true);
+  const names = new Set();
+  for (const stmt of sourceFile.statements) {
+    const mods = ts.canHaveModifiers(stmt) ? (ts.getModifiers(stmt) ?? []) : [];
+    if (!mods.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name)) names.add(decl.name.text);
+      }
+    } else if (
+      (ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) &&
+      stmt.name !== undefined
+    ) {
+      names.add(stmt.name.text);
+    }
+  }
+  return names;
+};
+
+const internalContractsParityViolations = (runtimePath, dtsPath) => {
+  const runtimeKeys = new Set(Object.keys(require(runtimePath)));
+  const dtsKeys = dtsValueExports(fs.readFileSync(dtsPath, 'utf8'));
+  const violations = [];
+  for (const key of [...runtimeKeys].sort(compareText)) {
+    if (!dtsKeys.has(key)) {
+      violations.push(
+        `quality: @ashfox/internal-contracts export "${key}" missing from index.d.ts`,
+      );
+    }
+  }
+  for (const key of [...dtsKeys].sort(compareText)) {
+    if (!runtimeKeys.has(key)) {
+      violations.push(
+        `quality: @ashfox/internal-contracts declaration "${key}" missing from index.js`,
+      );
+    }
+  }
   return violations;
 };
 
 module.exports = {
   dependencyPolicyViolations,
   importBoundaryViolations,
+  internalContractsParityViolations,
   repositoryPolicyViolations,
   tombstoneViolations,
   workspacePolicyViolations,

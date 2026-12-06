@@ -1,7 +1,9 @@
 import type { IntVec3 } from '../../../project/structure/contract';
-import type { CeilingStyle, SubVoxelBoxIR } from './contract';
-import { U, bx, type B6, type TileTuple } from './shellTrim';
+import { SUBVOXEL_UNITS_PER_BLOCK, type CeilingStyle, type SubVoxelBoxIR } from './contract';
+import { subvoxelBox, type BoxBounds6, type TileTuple } from './shellTrim';
 import { packCellKey } from '../tiles/voxelKey';
+
+const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 const spanOverlapsStair = (
   stairHeadroomCells: ReadonlySet<number>,
@@ -36,10 +38,10 @@ const pushSegmentedSpan = (
   tint?: string,
 ): void => {
   if (stairHeadroomCells.size === 0) {
-    const b: B6 = alongX
+    const b: BoxBounds6 = alongX
       ? [u0 * U, yLo, otherLo, (u1 + 1) * U, yHi, otherHi]
       : [otherLo, yLo, u0 * U, otherHi, yHi, (u1 + 1) * U];
-    out.push(bx(id, b, tile, tag, layer, tint));
+    out.push(subvoxelBox(id, b, tile, tag, layer, tint));
     return;
   }
   let runStart: number | null = null;
@@ -48,10 +50,10 @@ const pushSegmentedSpan = (
     if (!blocked && runStart === null) runStart = u;
     else if (blocked && runStart !== null) {
       const segEnd = u - 1;
-      const b: B6 = alongX
+      const b: BoxBounds6 = alongX
         ? [runStart * U, yLo, otherLo, (segEnd + 1) * U, yHi, otherHi]
         : [otherLo, yLo, runStart * U, otherHi, yHi, (segEnd + 1) * U];
-      out.push(bx(`${id}_${runStart}`, b, tile, tag, layer, tint));
+      out.push(subvoxelBox(`${id}_${runStart}`, b, tile, tag, layer, tint));
       runStart = null;
     }
   }
@@ -70,16 +72,16 @@ const emitBeamCorbels = (
 ): void => {
   const [uA, uB] = ax ? [from[0] + 1, to[0] - 1] : [from[2] + 1, to[2] - 1];
   if (!spanOverlapsStair(stairHeadroomCells, ax, uA, b0 + 0.5, b0 + 3.5)) {
-    const corbA: B6 = ax
+    const corbA: BoxBounds6 = ax
       ? [ix0, cy - 7.5, b0 + 0.5, ix0 + 2, cy - 4.5, b0 + 3.5]
       : [b0 + 0.5, cy - 7.5, iz0, b0 + 3.5, cy - 4.5, iz0 + 2];
-    out.push(bx(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'));
+    out.push(subvoxelBox(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'));
   }
   if (!spanOverlapsStair(stairHeadroomCells, ax, uB, b0 + 0.5, b0 + 3.5)) {
-    const corbB: B6 = ax
+    const corbB: BoxBounds6 = ax
       ? [ix1 - 2, cy - 7.5, b0 + 0.5, ix1, cy - 4.5, b0 + 3.5]
       : [b0 + 0.5, cy - 7.5, iz1 - 2, b0 + 3.5, cy - 4.5, iz1];
-    out.push(bx(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'));
+    out.push(subvoxelBox(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'));
   }
 };
 
@@ -94,7 +96,7 @@ const emitCofferedCoves = (
   const cv = 'ceiling_coffered_cove';
   if (!stairHeadroomCells.has(packCellKey(from[0] + 1, from[2] + 1))) {
     out.push(
-      bx(
+      subvoxelBox(
         'cl_cove_n',
         [ix0 + 4, cy - 1.2, iz0 + 4, ix1 - 4, cy - 0.5, iz0 + 5],
         'stained_glass',
@@ -106,7 +108,7 @@ const emitCofferedCoves = (
   }
   if (!stairHeadroomCells.has(packCellKey(from[0] + 1, to[2] - 1))) {
     out.push(
-      bx(
+      subvoxelBox(
         'cl_cove_s',
         [ix0 + 4, cy - 1.2, iz1 - 5, ix1 - 4, cy - 0.5, iz1 - 4],
         'stained_glass',
@@ -211,7 +213,9 @@ const emitVaultCorbels = (
     [`cl_vce_${z}`, x1, ix1 - 2, ix1],
   ] as const) {
     if (!stairHeadroomCells.has(packCellKey(x, z))) {
-      out.push(bx(id, [bx0, cy - 8.2, zb + 0.3, bx1, cy - 5.2, zb + 2.7], p[4], 'ceiling_vault'));
+      out.push(
+        subvoxelBox(id, [bx0, cy - 8.2, zb + 0.3, bx1, cy - 5.2, zb + 2.7], p[4], 'ceiling_vault'),
+      );
     }
   }
 };
@@ -376,7 +380,7 @@ const emitCeilingSkin = (
   stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   if (stairHeadroomCells.size === 0) {
-    return [bx('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`)];
+    return [subvoxelBox('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`)];
   }
   const skin: SubVoxelBoxIR[] = [];
   for (let z = from[2] + 1; z <= to[2] - 1; z += 1) {

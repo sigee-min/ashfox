@@ -98,7 +98,7 @@ export const syncUrl = (state, { push = false } = {}) => {
   else window.history.replaceState(null, '', next);
 };
 
-export const copyText = async (text) => {
+const copyText = async (text) => {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(text);
     return;
@@ -115,7 +115,7 @@ export const copyText = async (text) => {
   if (!ok) throw new Error('Clipboard unavailable');
 };
 
-export const flashButtonLabel = (btn, label, fallback) => {
+const flashButtonLabel = (btn, label, fallback) => {
   if (!btn) return;
   const original = fallback || btn.dataset.defaultLabel || btn.textContent;
   btn.dataset.defaultLabel = original;
@@ -127,7 +127,7 @@ export const flashButtonLabel = (btn, label, fallback) => {
   btn.dataset.flashTimer = String(timer);
 };
 
-export const copyTextSafe = async (text) => {
+const copyTextSafe = async (text) => {
   try {
     await copyText(text);
     return true;

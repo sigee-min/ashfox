@@ -1,3 +1,4 @@
+import { clamp } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
 import type { AnimationClip, TransformChannel, TransformKeyframe } from '../model/motion';
 import type { BoneNode } from '../model/scene';
@@ -18,9 +19,6 @@ const CANONICAL_PELVIS_Y = 12;
 const CANONICAL_ARM_LEN = 10;
 const CANONICAL_LEG_LEN = 10.5;
 const CANONICAL_SHOULDER_X = 5.5;
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.min(max, Math.max(min, value));
 
 const round6 = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
 

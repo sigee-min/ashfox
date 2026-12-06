@@ -1,3 +1,4 @@
+import { clamp, clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { SpriteShade } from '../../project/sprite/contract';
 
 export interface ShadeSampleInput {
@@ -21,10 +22,6 @@ export interface ShadeResult {
   readonly tone: number;
   readonly specBoost: number;
 }
-
-const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-const clamp01 = (v: number): number => clamp(v, 0, 1);
-const smoothstep01 = (t: number): number => t * t * (3 - 2 * t);
 
 const norm3 = (x: number, y: number, z: number): readonly [number, number, number] => {
   const len = Math.max(1e-6, Math.hypot(x, y, z));

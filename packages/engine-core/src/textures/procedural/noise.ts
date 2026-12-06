@@ -1,10 +1,8 @@
-import { clamp, clamp01, lerp } from '@ashfox/internal-contracts';
+import { clamp, clamp01, lerp, modInt } from '@ashfox/internal-contracts';
 import { hash2d } from '../../math/noise';
 import type { BlockTilePx } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
 import type { LinearTriple, ProceduralSurface, ProceduralTileFn, TexelSample } from './contract';
-
-const modInt = (v: number, n: number): number => ((v % n) + n) % n;
 
 export const fract = (x: number): number => x - Math.floor(x);
 

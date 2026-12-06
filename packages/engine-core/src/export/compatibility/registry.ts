@@ -54,6 +54,7 @@ const EXPORT_COMPATIBILITY_ENTRIES = deepFreeze([
 export type ExportCompatibilityEntry = (typeof EXPORT_COMPATIBILITY_ENTRIES)[number];
 
 type ExportCompatibilityTarget = ExportCompatibilityEntry['target'];
+export type ExportPreset = ExportCompatibilityTarget;
 
 const entriesByTarget: ReadonlyMap<ExportCompatibilityTarget, ExportCompatibilityEntry> = new Map(
   EXPORT_COMPATIBILITY_ENTRIES.map((entry) => [entry.target, entry]),

@@ -1,14 +1,15 @@
-import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
-import { createExportAdaptationReceipt } from '../adaptations';
+import { createExportAdaptationReceipt } from '../adaptations/receipt';
 import { canonicalJsonString } from '../../canonicalJson';
 import { createCompactJsonExportFile } from '../json';
 import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
+import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 
 const sealedLineages = new WeakMap<object, ExportBundle['lineage']>();
 const sealedEnvelopes = new WeakMap<object, string>();
@@ -36,43 +37,6 @@ interface GlbJsonImages {
   bufferViews?: readonly { byteOffset?: number; byteLength?: number }[];
 }
 
-const readU32 = (bytes: Uint8Array, offset: number): number =>
-  (bytes[offset] ?? 0) |
-  ((bytes[offset + 1] ?? 0) << 8) |
-  ((bytes[offset + 2] ?? 0) << 16) |
-  ((bytes[offset + 3] ?? 0) << 24);
-
-const isGlbHeader = (bytes: Uint8Array): boolean =>
-  bytes.byteLength >= 20 &&
-  bytes[0] === 0x67 &&
-  bytes[1] === 0x6c &&
-  bytes[2] === 0x54 &&
-  bytes[3] === 0x46;
-
-const parseGlbChunks = (bytes: Uint8Array): { json: GlbJsonImages; binary: Uint8Array } | null => {
-  if (!isGlbHeader(bytes)) return null;
-  let offset = 12;
-  let json: GlbJsonImages | null = null;
-  let binary: Uint8Array | null = null;
-  while (offset + 8 <= bytes.byteLength) {
-    const length = readU32(bytes, offset);
-    const type = readU32(bytes, offset + 4);
-    const chunk = bytes.subarray(offset + 8, offset + 8 + length);
-    if (type === 0x4e4f534a) json = JSON.parse(decodeUtf8(chunk));
-    if (type === 0x004e4942) binary = chunk;
-    offset += 8 + length;
-  }
-  if (
-    json === null ||
-    binary === null ||
-    !Array.isArray(json.images) ||
-    !Array.isArray(json.bufferViews)
-  ) {
-    return null;
-  }
-  return { json, binary };
-};
-
 const glbImageDigest = (
   image: { bufferView?: number },
   bufferViews: readonly { byteOffset?: number; byteLength?: number }[],
@@ -92,9 +56,15 @@ const embeddedGlbImageDigests = (file: ExportFile | undefined): readonly string[
     return [];
   }
   try {
-    const parsed = parseGlbChunks(file.data);
-    if (parsed === null) return [];
-    const { json, binary } = parsed;
+    const parsed = parseGlbContainer<GlbJsonImages>(file.data);
+    if (
+      parsed === null ||
+      !Array.isArray(parsed.gltf.images) ||
+      !Array.isArray(parsed.gltf.bufferViews)
+    ) {
+      return [];
+    }
+    const { gltf: json, binChunk: binary } = parsed;
     return json
       .images!.filter((image) => !isAuxPbrImageName(image.name))
       .map((image) => glbImageDigest(image, json.bufferViews!, binary))

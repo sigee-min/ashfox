@@ -1,5 +1,7 @@
-import { clamp01 } from '@ashfox/internal-contracts';
+import { linearChannelToSrgb, srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { parseHexRgb, parseHexRgbBytes, parseSurfaceColor } from './color';
+
+export { linearChannelToSrgb, srgbChannelToLinear };
 
 /**
  * Color-space owner for every value that ends up in a vertex color stream.
@@ -17,16 +19,6 @@ declare const linearBrand: unique symbol;
 export type SrgbRgb = readonly [number, number, number] & { readonly [srgbBrand]: true };
 /** Linear 0..1 RGB: an albedo or a dimensionless multiplier in linear light. */
 export type LinearRgb = readonly [number, number, number] & { readonly [linearBrand]: true };
-
-/** IEC 61966-2-1 sRGB decode of one 0..1 channel. */
-export const srgbChannelToLinear = (c: number): number =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-
-/** IEC 61966-2-1 sRGB encode of one channel, clamped to 0..1. For hex and debug output only. */
-export const linearChannelToSrgb = (c: number): number => {
-  const v = clamp01(c);
-  return v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
-};
 
 type Rgb = readonly [number, number, number];
 

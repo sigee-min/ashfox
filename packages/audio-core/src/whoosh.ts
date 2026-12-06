@@ -1,4 +1,4 @@
-import { clamp } from '@ashfox/internal-contracts';
+import { clamp, lerp, smoothstep01 } from '@ashfox/internal-contracts';
 import type { WhooshSource } from './contract';
 import { evaluate } from './curve';
 import { createSvf } from './filter';
@@ -19,8 +19,7 @@ const stepSmooth = (node: SmoothNoise, rand: () => number): number => {
     node.frame = 0;
   }
   const t = node.frame++ / node.stepFrames;
-  const s = t * t * (3 - 2 * t);
-  return node.prev + (node.next - node.prev) * s;
+  return lerp(node.prev, node.next, smoothstep01(t));
 };
 
 const findPeakProgress = (velocity: WhooshSource['velocity']): number => {

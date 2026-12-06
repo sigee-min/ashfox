@@ -1,8 +1,7 @@
 import type { ExportAdaptedDocument } from '../adapter';
-import { sealCanonicalBoneFrame } from '../../model';
 import type { ExportFormatProfile, MinecraftBedrockExportProfile } from '../../model/exportFormat';
 import { ProjectExportError } from '../contract';
-import { snapshotExportData } from './dataSnapshot';
+import { snapshotSealedDocument } from './dataSnapshot';
 
 type ProfileId = ExportFormatProfile['id'];
 
@@ -264,9 +263,5 @@ export const snapshotExportTargetDocument = (
   const profileSnapshot = Object.freeze(
     Object.create(Object.getPrototypeOf(document), descriptors) as ExportAdaptedDocument,
   );
-  const snapshot = snapshotExportData(profileSnapshot, 'document', errorMessage);
-  for (const node of Object.values(snapshot.scene.nodes)) {
-    if (node.kind === 'bone') sealCanonicalBoneFrame(node);
-  }
-  return snapshot;
+  return snapshotSealedDocument(profileSnapshot, 'document', errorMessage);
 };

@@ -1,6 +1,6 @@
-import { decodeUtf8 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../compiler/world/contract';
 import { borderWallBottom } from '../../export/targets/gltf/world/worldBorder';
+import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 
 interface ParsedChunkGltf {
@@ -23,19 +23,9 @@ const MAX_CHUNK_GLB_BYTES = 1536 * 1024;
 const MAX_CHUNK_BOX_COLLIDERS = 256;
 
 const parseGlbJson = (bytes: Uint8Array): ParsedChunkGltf => {
-  if (bytes.byteLength < 20) throw new Error('GLB shorter than header');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let off = 12;
-  const total = Math.min(bytes.byteLength, view.getUint32(8, true));
-  while (off + 8 <= total) {
-    const len = view.getUint32(off, true);
-    const kind = view.getUint32(off + 4, true);
-    if (kind === 0x4e4f534a && off + 8 + len <= total) {
-      return JSON.parse(decodeUtf8(bytes.subarray(off + 8, off + 8 + len))) as ParsedChunkGltf;
-    }
-    off += 8 + len;
-  }
-  throw new Error('GLB missing JSON chunk');
+  const parsed = parseGlbContainer<ParsedChunkGltf>(bytes);
+  if (!parsed) throw new Error('Invalid GLB container');
+  return parsed.gltf;
 };
 
 const countUnquantized = (gltf: ParsedChunkGltf): number => {

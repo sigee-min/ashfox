@@ -1,3 +1,4 @@
+import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
@@ -114,14 +115,8 @@ export const materialsForStyle = (arch: StyleDnaArch, mood?: StyleDnaMood): Styl
 };
 
 /** Deterministic 32-bit FNV-1a hash normalized to [0, 1). */
-export const hashSeed01 = (seed: number, salt: string): number => {
-  let h = (2166136261 ^ (seed | 0)) >>> 0;
-  for (let i = 0; i < salt.length; i += 1) {
-    h ^= salt.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  return h / 4294967296;
-};
+export const hashSeed01 = (seed: number, salt: string): number =>
+  fnv1a32(salt, (FNV1A_OFFSET ^ (seed | 0)) >>> 0) / 4294967296;
 
 export const signedSeed = (seed: number, salt: string): number => hashSeed01(seed, salt) * 2 - 1;
 

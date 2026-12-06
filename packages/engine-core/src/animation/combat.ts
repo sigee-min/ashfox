@@ -1,3 +1,4 @@
+import { smoothstep01 } from '@ashfox/internal-contracts';
 import type { CombatOps, HitstopOp, Quat, RecoilOp, SmearOp, SquashOp } from './contract';
 import type { Vec3 } from '../model/identity';
 import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
@@ -94,8 +95,7 @@ const evaluateSquashEnvelope = (op: SquashOp, time: number): { readonly amount: 
   const dt = Math.abs(time - op.at);
   if (dt >= halfDur) return { amount: 0 };
   const u = 1 - dt / halfDur;
-  const bell = u * u * (3 - 2 * u);
-  return { amount: op.amount * bell };
+  return { amount: op.amount * smoothstep01(u) };
 };
 
 const evaluateSmearScale = (op: SmearOp, time: number): Vec3 | null => {

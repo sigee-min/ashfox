@@ -1,4 +1,4 @@
-import { evaluateWorldAudit, type WorldAuditReport } from '../audit/world';
+import { evaluateWorldAudit, type WorldAuditReport } from '../audit/world/evaluate';
 import {
   compileDirectoryWorkspace,
   type DirectoryProduct as CompiledDirectoryProduct,

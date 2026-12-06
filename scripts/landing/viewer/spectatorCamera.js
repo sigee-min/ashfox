@@ -11,8 +11,6 @@ const MOVE_SMOOTH_K = 12;
 const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const HUD_SELECTOR = '[data-hud-3d], [data-motion-bar], [data-spectator-hud], .afx-hud';
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-
 const isEditableTarget = (target) => {
   if (!target || typeof target.closest !== 'function') return false;
   if (target.isContentEditable) return true;
@@ -21,7 +19,7 @@ const isEditableTarget = (target) => {
 
 const yawPitchFromDirection = (dir) => ({
   yaw: Math.atan2(-dir.x, -dir.z),
-  pitch: Math.asin(clamp(dir.y, -0.999, 0.999)),
+  pitch: Math.asin(THREE.MathUtils.clamp(dir.y, -0.999, 0.999)),
 });
 
 const applyYawPitch = (camera, yaw, pitch) => {
@@ -45,7 +43,7 @@ const computeMoveVector = (keys, forward, right, worldUp, out) => {
 
 const stepSpectatorFrame = (s, dt) => {
   if (!s.attached || s.disposed) return false;
-  const clampedDt = clamp(dt || 0, 0.001, 0.1);
+  const clampedDt = THREE.MathUtils.clamp(dt || 0, 0.001, 0.1);
   const instant = Boolean(s.reducedQuery?.matches);
   const lookAlpha = instant ? 1 : 1 - Math.exp(-LOOK_SMOOTH_K * clampedDt);
   const moveAlpha = instant ? 1 : 1 - Math.exp(-MOVE_SMOOTH_K * clampedDt);
@@ -78,7 +76,7 @@ const stepSpectatorFrame = (s, dt) => {
 
 const applyLookDelta = (s, dx, dy, sensitivity) => {
   s.targetYaw -= dx * sensitivity;
-  s.targetPitch = clamp(s.targetPitch - dy * sensitivity, -MAX_PITCH, MAX_PITCH);
+  s.targetPitch = THREE.MathUtils.clamp(s.targetPitch - dy * sensitivity, -MAX_PITCH, MAX_PITCH);
   s.onWake?.();
 };
 
@@ -226,7 +224,7 @@ export const createSpectatorCameraController = ({
     applyYawPitch(camera, s.yaw, s.pitch);
   };
   const setSpeedMultiplier = (next) => {
-    const clamped = Math.round(clamp(next, MIN_SPEED, MAX_SPEED) * 100) / 100;
+    const clamped = Math.round(THREE.MathUtils.clamp(next, MIN_SPEED, MAX_SPEED) * 100) / 100;
     if (clamped === s.speedMultiplier) return clamped;
     s.speedMultiplier = clamped;
     notify();
@@ -238,7 +236,7 @@ export const createSpectatorCameraController = ({
     s.dir.copy(s.homeTarget).sub(s.homePos).normalize();
     const derived = yawPitchFromDirection(s.dir);
     s.yaw = s.targetYaw = derived.yaw;
-    s.pitch = s.targetPitch = clamp(derived.pitch, -MAX_PITCH, MAX_PITCH);
+    s.pitch = s.targetPitch = THREE.MathUtils.clamp(derived.pitch, -MAX_PITCH, MAX_PITCH);
     applyYawPitch(camera, s.yaw, s.pitch);
     notify();
     onWake?.();
@@ -280,7 +278,7 @@ export const createSpectatorCameraController = ({
     },
     syncFromCamera,
     setBoundsContext: (radius, floorY) => {
-      s.baseSpeed = clamp(radius * 0.34, 4, 52);
+      s.baseSpeed = THREE.MathUtils.clamp(radius * 0.34, 4, 52);
       s.minFloorY = Number.isFinite(floorY) ? floorY - 32 : -60;
     },
     setHomePose: (pos, target) => {

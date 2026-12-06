@@ -135,13 +135,12 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   });
 };
 
-const assertNotAborted = (signal?: AbortSignal): void => {
+export const assertNotAborted = (
+  signal?: AbortSignal,
+  message = 'Compilation cancelled; previous output retained',
+): void => {
   if (signal?.aborted) {
-    throw new BuildFailure(
-      'build.cancelled',
-      'Compilation cancelled; previous output retained',
-      130,
-    );
+    throw new BuildFailure('build.cancelled', message, 130);
   }
 };
 

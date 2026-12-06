@@ -1,3 +1,4 @@
+import { add3 } from '../../math/vec3';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -79,12 +80,6 @@ interface MinecraftGeometryCompileOptions {
 
 const NO_OCCLUDED_FACES: ReadonlySet<CubeFaceDirection> = new Set();
 
-const addPosition = (value: Vec3, position: Vec3): [number, number, number] => [
-  value[0] + position[0],
-  value[1] + position[1],
-  value[2] + position[2],
-];
-
 const negate = (value: number): number => (Math.abs(value) <= 0.000001 ? 0 : -value);
 
 /**
@@ -122,8 +117,8 @@ const compileFaceUv = (
 
 const compileCube = (cube: CubeNode, occlusion: CubeFaceOcclusion): MinecraftGeometryCube => {
   const bounds = cubeUnrotatedBounds(cube);
-  const from = addPosition(bounds.from, cube.transform.position);
-  const to = addPosition(bounds.to, cube.transform.position);
+  const from = add3(bounds.from, cube.transform.position);
+  const to = add3(bounds.to, cube.transform.position);
   const size: [number, number, number] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
   const rotation = cubeGeometryRotation(cube);
   const pivot = cubeGeometryPivot(cube);

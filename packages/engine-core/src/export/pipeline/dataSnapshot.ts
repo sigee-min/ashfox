@@ -1,3 +1,4 @@
+import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
 import { ProjectExportError } from '../contract';
 
 const formatPath = (prefix: string, segment: string | number): string => `${prefix}.${segment}`;
@@ -190,3 +191,16 @@ const snapshotData = (
 /** Exact descriptor-based copy with no aliases into caller-owned data. */
 export const snapshotExportData = <T>(value: T, path: string, errorMessage: string): T =>
   snapshotData(value, path, null, errorMessage, new WeakMap(), new WeakSet()) as T;
+
+/** Snapshots a canonical document and seals every bone frame on the immutable copy. */
+export const snapshotSealedDocument = <T extends ProjectDocument>(
+  document: T,
+  path: string,
+  errorMessage: string,
+): T => {
+  const snapshot = snapshotExportData(document, path, errorMessage);
+  for (const node of Object.values(snapshot.scene.nodes)) {
+    if (node.kind === 'bone') sealCanonicalBoneFrame(node);
+  }
+  return snapshot;
+};

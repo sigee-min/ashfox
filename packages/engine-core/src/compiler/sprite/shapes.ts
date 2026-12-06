@@ -1,3 +1,4 @@
+import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
 import { evalMaskSdf, type SdfSample } from './sdf';
 
@@ -12,9 +13,6 @@ export interface RasterizedSdf {
   readonly spinePerp: Float32Array | null;
   readonly bounds: readonly [number, number, number, number];
 }
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const smoothstep01 = (t: number): number => t * t * (3 - 2 * t);
 
 const pointRangeBounds = (
   pts: readonly (readonly [number, number])[],

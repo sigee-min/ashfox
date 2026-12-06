@@ -20,14 +20,35 @@ export interface AuditDeductionRankable {
   readonly lostPoints: number;
 }
 
+export type ContractEasing = 'linear' | 'smooth' | 'ease_in' | 'ease_out' | 'ease_in_out' | 'snap';
+export type EasingSnapMode = 'step' | 'power';
+
 export declare const align4: (value: number) => number;
 export declare const compareText: (left: string, right: string) => number;
 export declare const encodeUtf8: (value: string) => Uint8Array;
 export declare const decodeUtf8: (bytes: Uint8Array) => string;
 export declare const clamp: (value: number, min: number, max: number) => number;
 export declare const clamp01: (value: number) => number;
+export declare const clampByte: (value: number) => number;
+export declare const modInt: (value: number, modulus: number) => number;
 export declare const lerp: (a: number, b: number, t: number) => number;
+export declare const smoothstep01: (t: number) => number;
 export declare const smoothstep: (edge0: number, edge1: number, x: number) => number;
+export declare const applyEasing: (
+  t: number,
+  easing?: ContractEasing,
+  snapMode?: EasingSnapMode,
+) => number;
+export declare const srgbChannelToLinear: (c: number) => number;
+export declare const linearChannelToSrgb: (c: number) => number;
+export declare const FNV1A_OFFSET: 2166136261;
+export declare const FNV1A_PRIME: 16777619;
+export declare const fnv1a32: (input: string | Uint8Array, seed?: number) => number;
+export declare const assertClosedKeys: (
+  record: Readonly<Record<string, unknown>>,
+  allowed: Iterable<string>,
+  pathOrOnUnknown?: string | ((key: string, allowed: ReadonlySet<string>) => never),
+) => void;
 export declare const nextPow2: (value: number, minSize?: number, maxSize?: number) => number;
 export declare const ramp: (value: number, low: number, high: number) => number;
 export declare const round2: (value: number) => number;

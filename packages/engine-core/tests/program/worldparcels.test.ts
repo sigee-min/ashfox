@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
 import {
   buildArchGeometry,

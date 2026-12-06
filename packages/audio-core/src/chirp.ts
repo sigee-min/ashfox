@@ -1,8 +1,8 @@
+import { smoothstep01 } from '@ashfox/internal-contracts';
 import type { ChirpSource } from './contract';
 import { evaluate } from './curve';
 
 const TAU = Math.PI * 2;
-const smooth = (value: number) => value * value * (3 - 2 * value);
 
 interface ChirpState {
   phase: number;
@@ -46,7 +46,7 @@ const sampleChirp = (
   }
   const jitter =
     state.jitterFrom +
-    (state.jitterTo - state.jitterFrom) * smooth(state.jitterFrame++ / state.jitterPeriod);
+    (state.jitterTo - state.jitterFrom) * smoothstep01(state.jitterFrame++ / state.jitterPeriod);
   const trillHz = source.trillHz ?? 0;
   const trill = trillHz === 0 ? 0 : Math.sin(TAU * trillHz * time + state.trillPhase);
   const frequency =

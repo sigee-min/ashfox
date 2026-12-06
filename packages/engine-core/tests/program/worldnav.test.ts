@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { round2 } from '@ashfox/internal-contracts';
-import { evaluateWorldAudit } from '../../src/audit/world';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileWorld } from '../../src/compiler/world';
 import { gradeRoutedPolyline, routePath2d } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';

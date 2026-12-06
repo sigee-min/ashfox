@@ -1,5 +1,6 @@
 import { freeze } from '../../../immutable';
 import { cross3, dot3 } from '../../../math/vec3';
+import { isSignedAxisVector } from '../../../model';
 import { assetExactNumber, type AssetExactNumber } from './value/contract';
 
 export type AssetSignedCoordinate = -1 | 0 | 1;
@@ -61,9 +62,7 @@ const sameAxis = (left: AssetSignedAxis, right: AssetSignedAxis): boolean =>
   left.every((value, index) => value === right[index]);
 
 const signedAxis = (value: unknown): value is AssetSignedAxis =>
-  Array.isArray(value) &&
-  value.length === 3 &&
-  value.every((entry) => entry === -1 || entry === 0 || entry === 1);
+  Array.isArray(value) && isSignedAxisVector(value);
 
 const determinant = (
   xAxis: AssetSignedAxis,

@@ -1,4 +1,4 @@
-import { clamp } from '@ashfox/internal-contracts';
+import { clamp, modInt } from '@ashfox/internal-contracts';
 import { linearChannelToSrgb, srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple, TexelSample } from './contract';
 import { buildBotanicalShootAtlas, type ShootRaster, type ShootSpecies } from './shootAtlas';
@@ -52,8 +52,6 @@ const TILE_CACHE = new Map<
     readonly region: string;
   }
 >();
-
-const modInt = (v: number, n: number): number => ((v % n) + n) % n;
 
 const normalizeSampleRgb = (
   rLin: number,

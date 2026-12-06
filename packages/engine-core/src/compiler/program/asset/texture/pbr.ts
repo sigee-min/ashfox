@@ -1,4 +1,4 @@
-import { clampByte } from '../../../../math/scalar';
+import { clampByte } from '@ashfox/internal-contracts';
 import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/texture';
 import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';

@@ -1,5 +1,8 @@
-import { registeredExportCompatibilityFor, type ExportCompatibilityEntry } from './registry';
-import type { ExportPreset } from './contract';
+import {
+  registeredExportCompatibilityFor,
+  type ExportCompatibilityEntry,
+  type ExportPreset,
+} from './registry';
 
 export function exportCompatibilityFor<TTarget extends ExportPreset>(
   target: TTarget,
