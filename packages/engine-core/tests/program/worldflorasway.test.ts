@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildProceduralPropLod2Bundle } from '../../src/export/targets/gltf/world/worldPropLod2';
+import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { parseWorldSource } from '../../src/project/world';
+import { generateAllRuntimeSdks } from '../../src/sdk';
+import { WORLD_FLORA_VERT_BODY } from '../../src/sdk/three/worldAtmoMath';
+import { compileTestWorld } from '../support/world';
+import { decodePrimitive, parseGlb } from './blockglb';
+
+const MEADOW_SOURCE = `ashfox 1
+world flora_sway_probe {
+  terrain {
+    size = 128u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -16;
+    seed = 23;
+    hydrology { rivers = 2; lakes = true; }
+  }
+  region meadow {
+    landform = basin;
+    at = (0, 0);
+    radius = 78;
+    elevation = 24;
+    climate = temperate;
+    blend = 14;
+  }
+}`;
+
+const fract = (x: number): number => x - Math.floor(x);
+
+const simulateCantileverVertex = (
+  localPos: readonly [number, number, number],
+  uv1: readonly [number, number],
+  floraM: readonly [
+    readonly [number, number, number, number],
+    readonly [number, number, number, number],
+    readonly [number, number, number, number],
+    readonly [number, number, number, number],
+  ],
+  uFloraTime: number,
+  uFloraAmp: number,
+  uFloraFreq: number,
+): readonly [number, number, number] => {
+  let [tx, ty, tz] = localPos;
+  const tSway = uv1[1];
+  if (tSway > 0) {
+    const hPacked = Math.floor(uv1[0]);
+    const phase01 = uv1[0] - hPacked;
+    const bladeH = Math.max(0.15, hPacked * 0.015625);
+    const instPhase = fract(floraM[3][0] * 0.11 + floraM[3][2] * 0.08);
+    const rootPhase = fract(phase01 + instPhase) * 6.2831853;
+    const tWind = uFloraTime * uFloraFreq;
+    const gust =
+      (0.32 + 0.68 * Math.sin(tWind + rootPhase)) *
+      (0.72 + 0.28 * Math.sin(tWind * 0.41 + rootPhase * 1.7));
+    const flutter = 0.24 * Math.sin(tWind * 1.73 + rootPhase * 3.17);
+    const bendW = tSway * tSway;
+    const yArm = bladeH * tSway;
+    const rawX = (0.82 * gust - 0.57 * flutter) * (uFloraAmp * bladeH * bendW);
+    const rawZ = (0.57 * gust + 0.82 * flutter) * (uFloraAmp * bladeH * bendW);
+    const maxHoriz = 0.34 * yArm;
+    const rawLen = Math.hypot(rawX, rawZ);
+    const scale = maxHoriz / (maxHoriz + rawLen);
+    const dispX = rawX * scale;
+    const dispZ = rawZ * scale;
+    const dyWorld = -yArm + Math.sqrt(Math.max(0, yArm * yArm - (dispX * dispX + dispZ * dispZ)));
+    const c0 = floraM[0];
+    const c1 = floraM[1];
+    const c2 = floraM[2];
+    const dot = (c: readonly [number, number, number, number]) =>
+      dispX * c[0] + dyWorld * c[1] + dispZ * c[2];
+    tx += dot(c0) / Math.max(1e-8, c0[0] * c0[0] + c0[1] * c0[1] + c0[2] * c0[2]);
+    ty += dot(c1) / Math.max(1e-8, c1[0] * c1[0] + c1[1] * c1[1] + c1[2] * c1[2]);
+    tz += dot(c2) / Math.max(1e-8, c2[0] * c2[0] + c2[1] * c2[1] + c2[2] * c2[2]);
+  }
+  return [
+    floraM[0][0] * tx + floraM[1][0] * ty + floraM[2][0] * tz + floraM[3][0],
+    floraM[0][1] * tx + floraM[1][1] * ty + floraM[2][1] * tz + floraM[3][1],
+    floraM[0][2] * tx + floraM[1][2] * ty + floraM[2][2] * tz + floraM[3][2],
+  ];
+};
+
+const verifyGroundFloraInvariants = (): void => {
+  const product = compileTestWorld(parseWorldSource(MEADOW_SOURCE, 'flora_sway.ashfox'));
+  const bundle = buildWorldGltfBundle(product);
+  const azimuthBins = new Set<number>();
+  let checkedTufts = 0;
+
+  for (const chunk of bundle.chunks) {
+    const { doc, bin } = parseGlb(chunk.glbBytes);
+    const lod0 = doc.nodes.find((n) => n.name === `c_${chunk.cx}_${chunk.cz}_LOD0`);
+    const floraNode = doc.nodes.find((n) => n.name === `c_${chunk.cx}_${chunk.cz}_LOD0_flora`);
+    if (!lod0 || !floraNode) continue;
+
+    const floraMat = doc.materials![doc.meshes![floraNode.mesh!]!.primitives[0]!.material!]! as {
+      extras?: { ashfoxFlora?: { swayAmplitude?: number; swayFrequency?: number } };
+    };
+    assert.equal(floraMat.extras?.ashfoxFlora?.swayAmplitude, 0.14);
+    assert.equal(floraMat.extras?.ashfoxFlora?.swayFrequency, 1.6);
+
+    const mesh = decodePrimitive(
+      doc,
+      bin,
+      { ...floraNode, translation: lod0.translation, scale: lod0.scale } as Parameters<
+        typeof decodePrimitive
+      >[2],
+      0,
+    );
+    const vCount = mesh.positions.length / 3;
+    const adj: number[][] = Array.from({ length: vCount }, () => []);
+    for (let i = 0; i < mesh.indices.length; i += 3) {
+      const [a, b, c] = [mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!];
+      adj[a]!.push(b, c);
+      adj[b]!.push(a, c);
+      adj[c]!.push(a, b);
+    }
+    const visited = new Uint8Array(vCount);
+    const rootBuckets = new Map<string, number[]>();
+    for (let start = 0; start < vCount; start += 1) {
+      if (visited[start]) continue;
+      const comp: number[] = [];
+      const queue = [start];
+      visited[start] = 1;
+      while (queue.length > 0) {
+        const cur = queue.pop()!;
+        comp.push(cur);
+        for (const nxt of adj[cur]!) {
+          if (!visited[nxt]) {
+            visited[nxt] = 1;
+            queue.push(nxt);
+          }
+        }
+      }
+      const refUv1X = mesh.uv1[comp[0]! * 2]!;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const v of comp) {
+        assert.equal(mesh.uv1[v * 2]!, refUv1X, 'card vertices must share exact uv1.x');
+        const [px, py, pz] = [
+          mesh.positions[v * 3]!,
+          mesh.positions[v * 3 + 1]!,
+          mesh.positions[v * 3 + 2]!,
+        ];
+        minX = Math.min(minX, px);
+        maxX = Math.max(maxX, px);
+        minY = Math.min(minY, py);
+        maxY = Math.max(maxY, py);
+        minZ = Math.min(minZ, pz);
+        maxZ = Math.max(maxZ, pz);
+      }
+      const rootKey = `${Math.round((minX + maxX) * 0.5 * 100)}:${Math.round((minZ + maxZ) * 0.5 * 100)}`;
+      const bucket = rootBuckets.get(rootKey) ?? [];
+      bucket.push(refUv1X);
+      rootBuckets.set(rootKey, bucket);
+
+      if (comp.some((v) => mesh.uv1[v * 2 + 1]! > 0)) {
+        const hPacked = Math.floor(refUv1X);
+        const phase01 = refUv1X - hPacked;
+        assert.ok(hPacked >= 1, 'swaying flora must encode positive quantized height');
+        assert.ok(phase01 >= 0.0005 && phase01 <= 0.9995, `phase01 out of guard: ${phase01}`);
+        const bladeH = hPacked / 64;
+        const ts = comp.map((v) => mesh.uv1[v * 2 + 1]!);
+        const spanT = Math.max(...ts) - Math.min(...ts);
+        assert.ok(
+          Math.abs(bladeH * spanT - (maxY - minY)) < 0.03,
+          `encoded height ${bladeH} * spanT ${spanT} vs ${maxY - minY}`,
+        );
+        const p0 = comp[0]!;
+        let bestDx = 0;
+        let bestDz = 0;
+        let bestD = 0;
+        for (const v of comp) {
+          const dx = mesh.positions[v * 3]! - mesh.positions[p0 * 3]!;
+          const dz = mesh.positions[v * 3 + 2]! - mesh.positions[p0 * 3 + 2]!;
+          const d = Math.hypot(dx, dz);
+          if (d > bestD) {
+            bestD = d;
+            bestDx = dx;
+            bestDz = dz;
+          }
+        }
+        assert.ok(bestD > 0.05, 'card has non-zero horizontal span');
+        let ang = Math.atan2(bestDz, bestDx);
+        ang = ((ang % Math.PI) + Math.PI) % Math.PI;
+        azimuthBins.add(Math.min(3, Math.floor((ang / Math.PI) * 4)));
+      }
+    }
+    for (const [, vals] of rootBuckets) {
+      checkedTufts += 1;
+      for (const v of vals) {
+        assert.equal(v, vals[0]!, 'crossed quads of one tuft must share exact uv1.x');
+      }
+    }
+  }
+  assert.ok(checkedTufts > 40, `expected >= 40 tufts, got ${checkedTufts}`);
+  assert.ok(azimuthBins.size >= 3, `expected [0, pi) dispersion, got bins ${[...azimuthBins]}`);
+};
+
+const verifyCanopyCards = (): void => {
+  for (const asset of ['oak_tree', 'pine_tree', 'birch_tree', 'palm_tree', 'berry_shrub']) {
+    for (const bundle of [buildProceduralPropBundle(asset), buildProceduralPropLod2Bundle(asset)]) {
+      const f = bundle.foliage!;
+      assert.ok(f.uv1.length === (f.positions.length / 3) * 2);
+      for (let i = 0; i < f.uv1.length / 2; i += 1) {
+        const x = f.uv1[i * 2]!;
+        const y = f.uv1[i * 2 + 1]!;
+        const hQ = Math.floor(x);
+        const p = x - hQ;
+        assert.ok(hQ >= 1, `${asset} foliage hQ >= 1`);
+        assert.ok(p >= 0.0005 && p <= 0.9995, `${asset} phase01 safe`);
+        assert.ok(y >= 0 && y <= 1, `${asset} uv1.y in [0, 1]`);
+      }
+    }
+  }
+};
+
+const verifyCantileverShaderMath = (): void => {
+  const sx = 32;
+  const sy = 12;
+  const sz = 32;
+  const floraM = [
+    [sx, 0, 0, 17.25],
+    [0, sy, 0, 4.5],
+    [0, 0, sz, -23.75],
+    [17.25, 4.5, -23.75, 1],
+  ] as const;
+  const bladeH = 1.25;
+  const width = 0.9;
+  const hQ = Math.round(bladeH * 64);
+  const packedX = hQ + 0.371;
+  const restRoot: readonly [number, number, number] = [0.2 / sx, 0, -0.1 / sz];
+  const restTopL: readonly [number, number, number] = [
+    (0.2 - width * 0.5) / sx,
+    bladeH / sy,
+    -0.1 / sz,
+  ];
+  const restTopR: readonly [number, number, number] = [
+    (0.2 + width * 0.5) / sx,
+    bladeH / sy,
+    -0.1 / sz,
+  ];
+  const restTopC: readonly [number, number, number] = [0.2 / sx, bladeH / sy, -0.1 / sz];
+
+  for (const amp of [0.14, 1.0]) {
+    for (let t = 0; t <= 20; t += 0.5) {
+      const pRoot = simulateCantileverVertex(restRoot, [packedX, 0], floraM, t, amp, 1.6);
+      const pTip = simulateCantileverVertex(restTopC, [packedX, 1], floraM, t, amp, 1.6);
+      const pL = simulateCantileverVertex(restTopL, [packedX, 1], floraM, t, amp, 1.6);
+      const pR = simulateCantileverVertex(restTopR, [packedX, 1], floraM, t, amp, 1.6);
+      const restTip = simulateCantileverVertex(restTopC, [packedX, 0], floraM, t, 0, 1.6);
+
+      const horizDisp = Math.hypot(pTip[0] - restTip[0], pTip[2] - restTip[2]);
+      assert.ok(
+        horizDisp < 0.34 * bladeH + 1e-6,
+        `tip disp ${horizDisp} exceeded 0.34*bladeH at amp=${amp}`,
+      );
+      const rootToTip = Math.hypot(pTip[0] - pRoot[0], pTip[1] - pRoot[1], pTip[2] - pRoot[2]);
+      assert.ok(
+        Math.abs(rootToTip - bladeH) < 1e-4,
+        `arc length ${rootToTip} drifted from ${bladeH}`,
+      );
+      const topWidth = Math.hypot(pR[0] - pL[0], pR[1] - pL[1], pR[2] - pL[2]);
+      assert.ok(Math.abs(topWidth - width) < 1e-5, `top width ${topWidth} stretched from ${width}`);
+    }
+  }
+};
+
+const verifySdkShaderParity = (): void => {
+  assert.match(WORLD_FLORA_VERT_BODY, /floor\(uv1\.x\)/);
+  assert.match(WORLD_FLORA_VERT_BODY, /0\.34 \* yArm/);
+  const sdks = generateAllRuntimeSdks({
+    assets: [{ id: 'world.demo', kind: 'world', path: 'demo.world.json', model: 'horizon.glb' }],
+  });
+  const threeTs = sdks.three[0]!.content;
+  const unitySh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
+  const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  assert.doesNotMatch(threeTs, /position\.x \* 0\.7 \+ position\.z \* 0\.5/);
+  assert.match(threeTs, /floor\(uv1\.x\)/);
+  assert.match(unitySh, /Shader "Ashfox\/WorldFoliageMask"/);
+  assert.match(unitySh, /floor\(v\.uv1\.x\)/);
+  assert.match(unitySh, /0\.34 \* yArm/);
+  assert.match(godotGd, /floor\(UV2\.x\)/);
+  assert.match(godotGd, /0\.34 \* y_arm/);
+};
+
+verifyGroundFloraInvariants();
+verifyCanopyCards();
+verifyCantileverShaderMath();
+verifySdkShaderParity();
+console.log('worldflorasway: scale-invariant, arc-length-preserving cantilever wind verified');

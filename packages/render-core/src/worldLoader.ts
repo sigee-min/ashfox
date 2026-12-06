@@ -148,7 +148,7 @@ const bindFloraMaterial = (mat: THREE.Material, floraUniforms: Set<{ value: numb
   if (cfg?.windSway) floraUniforms.add(timeUniform);
   if (ud.__ashfoxFloraBound) return;
   ud.__ashfoxFloraBound = true;
-  const amp = typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.08;
+  const amp = typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : 0.14;
   const freq = typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : 1.6;
   const prevCompile = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;

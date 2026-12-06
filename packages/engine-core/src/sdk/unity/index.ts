@@ -7,7 +7,12 @@ import { CS_INSTANCING_METHODS, CS_INSTANCING_TYPES } from './instancing';
 import { CS_SPRITE_METHODS, CS_SPRITE_TYPES } from './sprite';
 import { CS_VFX_FIELDS, CS_VFX_METHODS } from './vfx';
 import { CS_VFX_BLEND_METHODS, CS_VFX_BLEND_TYPES } from './vfxBlend';
-import { CS_WORLD_FIELDS, CS_WORLD_METHODS, CS_WORLD_TYPES } from './world';
+import {
+  CS_WORLD_FIELDS,
+  CS_WORLD_FOLIAGE_MASK_SHADER,
+  CS_WORLD_METHODS,
+  CS_WORLD_TYPES,
+} from './world';
 import { CS_WORLD_SKY_SHADER } from './worldAtmo';
 import { CS_WORLD_WATER_SHADER } from './worldWater';
 
@@ -194,17 +199,24 @@ const wrapCsNamespace = (
     '',
   ].join('\n');
 
+const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
+  Object.freeze({ target: 'unity', fileName, content });
+
+const UNITY_SHADER_FILES: readonly (readonly [string, string])[] = [
+  ['AshfoxWorldWater.shader', CS_WORLD_WATER_SHADER],
+  ['AshfoxWorldSky.shader', CS_WORLD_SKY_SHADER],
+  ['AshfoxWorldFoliageMask.shader', CS_WORLD_FOLIAGE_MASK_SHADER],
+];
+
 const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const ns = options?.namespace ?? 'Ashfox.Runtime';
   const manifestNote = options?.manifest
     ? `// Manifest assets (${options.manifest.assets.length}): ${options.manifest.assets.map((a) => a.id).join(', ')}\n`
     : '';
   return Object.freeze([
-    Object.freeze({
-      target: 'unity',
-      fileName: 'AshfoxRuntime.cs',
-      content:
-        manifestNote +
+    unityFile(
+      'AshfoxRuntime.cs',
+      manifestNote +
         wrapCsNamespace(
           ns,
           [
@@ -227,11 +239,10 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
             ...UNITY_RUNTIME_METHODS,
           ],
         ),
-    }),
-    Object.freeze({
-      target: 'unity',
-      fileName: 'AshfoxAssetActor.cs',
-      content: wrapCsNamespace(
+    ),
+    unityFile(
+      'AshfoxAssetActor.cs',
+      wrapCsNamespace(
         ns,
         [
           'using System;',
@@ -241,17 +252,8 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
         ],
         [...UNITY_ACTOR_BODY_LINES],
       ),
-    }),
-    Object.freeze({
-      target: 'unity',
-      fileName: 'AshfoxWorldWater.shader',
-      content: CS_WORLD_WATER_SHADER,
-    }),
-    Object.freeze({
-      target: 'unity',
-      fileName: 'AshfoxWorldSky.shader',
-      content: CS_WORLD_SKY_SHADER,
-    }),
+    ),
+    ...UNITY_SHADER_FILES.map(([name, src]) => unityFile(name, src)),
   ]);
 };
 

@@ -156,6 +156,7 @@ const pushFloraHull = (
   width: number,
   height: number,
   angle: number,
+  phase01: number,
   spec: FloraSpecies,
   tintLin: LinearRgb,
   terrainLin: LinearRgb,
@@ -168,6 +169,8 @@ const pushFloraHull = (
   const nxy = Math.sqrt(1 - ny * ny);
   const [nx, nz] = [-sa * nxy, ca * nxy];
   const base = dst.positions.length / 3;
+  const hQ = Math.max(1, Math.round(height * 64));
+  const packedUv1X = spec.sway ? hQ + phase01 : 0;
   const rootColor = linearFactor(
     terrainLin[0] * ROOT_GROUND_AO,
     terrainLin[1] * ROOT_GROUND_AO,
@@ -186,7 +189,7 @@ const pushFloraHull = (
     dst.positions.push(cx + dx * s, cy + height * t, cz + dz * s);
     dst.normals.push(nx, ny, nz);
     dst.uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
-    dst.uv1.push(0, spec.sway ? t : 0);
+    dst.uv1.push(packedUv1X, spec.sway ? t : 0);
     const blend = spec.tintByGround ? t : Math.min(1, t * 1.65);
     const vertTint = linearFactor(
       Math.min(1, rootColor[0] + (tipColor[0] - rootColor[0]) * blend),
@@ -208,6 +211,7 @@ const appendCrossedQuads = (
   width: number,
   height: number,
   yaw: number,
+  phase01: number,
   spec: FloraSpecies,
   terrainLin: LinearRgb,
 ): void => {
@@ -221,6 +225,7 @@ const appendCrossedQuads = (
       width,
       height,
       yaw + (q * Math.PI) / spec.quads,
+      phase01,
       spec,
       tintLin,
       terrainLin,
@@ -269,8 +274,11 @@ const emitFloraTufts = (
     const ox = (((th & 0xff) / 255) * 2 - 1) * jitter;
     const oz = ((((th >>> 8) & 0xff) / 255) * 2 - 1) * jitter;
     const ht = spec.hMin + (spec.hMax - spec.hMin) * (((th >>> 28) & 0xf) / 15);
-    const yaw = Math.PI * 0.25 + (((th >>> 4) & 0xff) / 255 - 0.5) * 0.28;
-    appendCrossedQuads(dst, wx + ox, h - 0.03, wz + oz, w, ht, yaw, spec, terrainLin);
+    const yaw = (((th >>> 4) & 0xfff) / 4096) * Math.PI;
+    const [cx, cy, cz] = [wx + ox, h - 0.03, wz + oz];
+    const rawPhase = cx * 0.11 + cz * 0.08 + (((th >>> 12) & 0xff) / 255) * 0.18;
+    const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
+    appendCrossedQuads(dst, cx, cy, cz, w, ht, yaw, phase01, spec, terrainLin);
   }
 };
 
@@ -441,7 +449,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   extras: {
     ashfoxFlora: {
       windSway: true,
-      swayAmplitude: 0.08,
+      swayAmplitude: 0.14,
       swayFrequency: 1.6,
     },
   },

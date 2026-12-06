@@ -5,7 +5,11 @@
  */
 import { DEFAULT_ASHFOX_SETTINGS } from '../../settings';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
-import { WORLD_FOLIAGE_NORM_FRAG } from './worldAtmoMath';
+import {
+  WORLD_FLORA_VERT_BODY,
+  WORLD_FLORA_VERT_PARS,
+  WORLD_FOLIAGE_NORM_FRAG,
+} from './worldAtmoMath';
 
 const [XA, XB, XC] = ENCOUNTER_XORSHIFT;
 
@@ -115,7 +119,7 @@ export const THREE_WORLD_HELPERS = [
   '      const existing = clones.get(mat);',
   '      if (existing) { changed = true; return existing; }',
   '      const cloned = mat.clone();',
-  '      const amp = typeof cfg?.swayAmplitude === "number" ? cfg.swayAmplitude : 0.08;',
+  '      const amp = typeof cfg?.swayAmplitude === "number" ? cfg.swayAmplitude : 0.14;',
   '      const freq = typeof cfg?.swayFrequency === "number" ? cfg.swayFrequency : 1.6;',
   '      const prevCompile = mat.onBeforeCompile;',
   '      const prevKey = mat.customProgramCacheKey;',
@@ -128,8 +132,8 @@ export const THREE_WORLD_HELPERS = [
   '        shader.uniforms.uFloraTime = timeUniform;',
   '        shader.uniforms.uFloraAmp = { value: amp };',
   '        shader.uniforms.uFloraFreq = { value: freq };',
-  '        shader.vertexShader = "#ifndef USE_UV1\\nattribute vec2 uv1;\\n#endif\\nuniform float uFloraTime;\\nuniform float uFloraAmp;\\nuniform float uFloraFreq;\\n" + shader.vertexShader;',
-  '        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\\nfloat swayW = uv1.y * uv1.y;\\nfloat swayP = position.x * 0.7 + position.z * 0.5 + uFloraTime * uFloraFreq;\\ntransformed.x += sin(swayP) * uFloraAmp * swayW;\\ntransformed.z += cos(swayP * 0.85) * uFloraAmp * 0.7 * swayW;");',
+  `        shader.vertexShader = ${JSON.stringify(`${WORLD_FLORA_VERT_PARS}\n`)} + shader.vertexShader;`,
+  `        shader.vertexShader = shader.vertexShader.replace("#include <begin_vertex>", ${JSON.stringify(WORLD_FLORA_VERT_BODY)});`,
   '      };',
   '      cloned.needsUpdate = true;',
   '      clones.set(mat, cloned);',
