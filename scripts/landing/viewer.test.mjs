@@ -14,11 +14,7 @@ const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibr
 const bundleModule = async (tempDir, name, source) => {
   const outfile = path.join(tempDir, `${name}.bundle.mjs`);
   buildSync({
-    stdin: {
-      contents: source,
-      resolveDir: repoRoot,
-      loader: 'js',
-    },
+    stdin: { contents: source, resolveDir: repoRoot, loader: 'js' },
     outfile,
     bundle: true,
     format: 'esm',
@@ -493,6 +489,7 @@ try {
     assert.ok(Math.abs(b2.min.x - 1.7) < 1e-3 && Math.abs(b2.min.y - 4.0) < 1e-3);
   }
 
+  await (await import('./leaseTest.mjs')).runViewerLeaseTests();
   console.log('viewer expression-variant clip-reset unit tests passed');
 } finally {
   await rm(tempDir, { recursive: true, force: true });

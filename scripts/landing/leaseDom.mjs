@@ -1,0 +1,314 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { build } = require('esbuild');
+export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
+const threeEntry = require.resolve('three');
+
+export const makeFakeElement = (tag, metrics) => {
+  const children = [];
+  const attrs = new Map();
+  const listeners = new Map();
+  const ctx2d = {
+    clearRect: () => {
+      metrics.clearRects += 1;
+    },
+    drawImage: () => {
+      metrics.drawImages += 1;
+    },
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    fillRect: () => {},
+  };
+  const el = {
+    tagName: tag.toUpperCase(),
+    style: {},
+    dataset: {},
+    clientWidth: 640,
+    clientHeight: 480,
+    width: 0,
+    height: 0,
+    hidden: false,
+    isConnected: true,
+    parentNode: null,
+    get ownerDocument() {
+      return globalThis.document;
+    },
+    getRootNode: () => globalThis.document,
+    get children() {
+      return children;
+    },
+    append(child) {
+      if (child.parentNode && child.parentNode !== el) child.remove();
+      if (!children.includes(child)) children.push(child);
+      child.parentNode = el;
+    },
+    prepend(child) {
+      if (child.parentNode && child.parentNode !== el) child.remove();
+      const idx = children.indexOf(child);
+      if (idx >= 0) children.splice(idx, 1);
+      children.unshift(child);
+      child.parentNode = el;
+    },
+    remove() {
+      if (!el.parentNode) return;
+      const list = el.parentNode.children;
+      const idx = list.indexOf(el);
+      if (idx >= 0) list.splice(idx, 1);
+      el.parentNode = null;
+    },
+    querySelector: (sel) =>
+      sel === 'canvas' ? children.find((c) => c.tagName === 'CANVAS') || null : null,
+    querySelectorAll: (sel) =>
+      sel === 'canvas' ? children.filter((c) => c.tagName === 'CANVAS') : [],
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    getAttribute: (k) => attrs.get(k) ?? null,
+    removeAttribute: (k) => attrs.delete(k),
+    addEventListener: (t, fn) => listeners.set(t, [...(listeners.get(t) ?? []), fn]),
+    removeEventListener: (t, fn) => {
+      const arr = listeners.get(t);
+      if (arr)
+        listeners.set(
+          t,
+          arr.filter((item) => item !== fn),
+        );
+    },
+    dispatchEvent: () => true,
+    getContext: (kind) => (kind === '2d' ? ((metrics.getContext2d += 1), ctx2d) : null),
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width: el.clientWidth,
+      height: el.clientHeight,
+    }),
+    setPointerCapture: () => {},
+    releasePointerCapture: () => {},
+  };
+  return el;
+};
+
+export const installDomGlobals = (metrics) => {
+  const prev = {
+    window: globalThis.window,
+    self: globalThis.self,
+    document: globalThis.document,
+    matchMedia: globalThis.matchMedia,
+    ResizeObserver: globalThis.ResizeObserver,
+    IntersectionObserver: globalThis.IntersectionObserver,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    cancelAnimationFrame: globalThis.cancelAnimationFrame,
+    ProgressEvent: globalThis.ProgressEvent,
+    fetch: globalThis.fetch,
+  };
+  const intersectionByEl = new Map();
+  const doc = {
+    hidden: false,
+    fullscreenElement: null,
+    body: { dataset: { siteCopy: '{}' } },
+    createElement: (tag) => makeFakeElement(tag, metrics),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const win = {
+    document: doc,
+    devicePixelRatio: 2,
+    location: { href: 'https://example.test/' },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }),
+  };
+  globalThis.window = win;
+  globalThis.self ??= globalThis;
+  globalThis.document = doc;
+  globalThis.matchMedia = win.matchMedia;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  globalThis.IntersectionObserver = class {
+    constructor(cb) {
+      this.cb = cb;
+    }
+    observe(target) {
+      intersectionByEl.set(target, this.cb);
+    }
+    disconnect() {}
+  };
+  const rafTimers = new Set();
+  globalThis.requestAnimationFrame = (cb) => {
+    const id = setTimeout(() => {
+      rafTimers.delete(id);
+      cb(performance.now());
+    }, 1);
+    rafTimers.add(id);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id) => {
+    rafTimers.delete(id);
+    clearTimeout(id);
+  };
+  globalThis.ProgressEvent ??= class extends Event {
+    constructor(type, init) {
+      super(type);
+      Object.assign(this, init);
+    }
+  };
+  const setIntersecting = (el, isIntersecting) => {
+    intersectionByEl.get(el)?.([{ target: el, isIntersecting }]);
+  };
+  const restore = () => {
+    for (const id of rafTimers) clearTimeout(id);
+    rafTimers.clear();
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  };
+  return { doc, setIntersecting, restore };
+};
+
+export const buildLeaseBundle = async (tempDir) => {
+  const outfile = path.join(tempDir, 'lease-harness.bundle.mjs');
+  const threeProxyPlugin = {
+    name: 'three-test-proxy',
+    setup(b) {
+      b.onResolve({ filter: /^three$/ }, (args) =>
+        args.importer === '<virtual-three>'
+          ? { path: threeEntry }
+          : { path: '<virtual-three>', namespace: 'three-proxy' },
+      );
+      b.onLoad({ filter: /.*/, namespace: 'three-proxy' }, () => ({
+        contents: `
+          export * from 'three';
+          import * as RealThree from 'three';
+          export const metrics = (globalThis.__ashfoxLeaseTestMetrics ??= {
+            pmremCount: 0,
+            pmremFromSceneCount: 0,
+            pmremDisposeCount: 0,
+          });
+          export class WebGLRenderer {
+            constructor() {
+              this.domElement = document.createElement('canvas');
+              this.shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false, type: RealThree.PCFShadowMap };
+              this.toneMapping = RealThree.NoToneMapping;
+              this.toneMappingExposure = 1;
+              this.outputColorSpace = RealThree.SRGBColorSpace;
+              this.localClippingEnabled = false;
+              this.capabilities = { isWebGL2: false };
+              this._dpr = 1;
+              this._size = { w: 300, h: 150 };
+            }
+            getContext() { return { RENDERER: 0x1f01, getParameter: () => 'Apple GPU', getExtension: () => null }; }
+            getPixelRatio() { return this._dpr; }
+            setPixelRatio(v) { this._dpr = v; }
+            setSize(w, h) { this._size = { w, h }; this.domElement.width = Math.round(w * this._dpr); this.domElement.height = Math.round(h * this._dpr); }
+            getSize(v) { return v.set(this._size.w, this._size.h); }
+            getClearColor(t) { return t.set(0); }
+            getClearAlpha() { return 1; }
+            setClearColor() {}
+            setClearAlpha() {}
+            getRenderTarget() { return null; }
+            setRenderTarget() {}
+            getDrawingBufferSize(v) { return v.set(Math.round(this._size.w * this._dpr), Math.round(this._size.h * this._dpr)); }
+            getActiveCubeFace() { return 0; }
+            getActiveMipmapLevel() { return 0; }
+            setViewport() {}
+            setScissorTest() {}
+            clear() {}
+            clearDepth() {}
+            initTexture() {}
+            render() {}
+            dispose() {}
+          }
+          export class PMREMGenerator {
+            constructor() { metrics.pmremCount += 1; }
+            fromScene() { metrics.pmremFromSceneCount += 1; return { texture: new RealThree.Texture(), dispose: () => {} }; }
+            dispose() { metrics.pmremDisposeCount += 1; }
+          }
+        `,
+        resolveDir: repoRoot,
+        loader: 'js',
+      }));
+    },
+  };
+  await build({
+    stdin: {
+      contents: `
+        import * as THREE from 'three';
+        export { THREE };
+        export {
+          createViewportHost,
+          getActiveWebGlContextCount,
+        } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/viewportHost.js'))};
+        export { createStudioIbl } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/ibl.js'))};
+        export {
+          applyStudioEnvironment,
+          resetStudioEnvironmentCache,
+        } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        import ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer.js'))};
+      `,
+      resolveDir: repoRoot,
+      loader: 'js',
+    },
+    outfile,
+    bundle: true,
+    format: 'esm',
+    platform: 'node',
+    target: 'node24',
+    absWorkingDir: repoRoot,
+    loader: SDK_TEXT_LOADERS,
+    plugins: [threeProxyPlugin],
+  });
+  return import(pathToFileURL(outfile).href);
+};
+
+export const makeMinimalGlb = (withMesh = false) => {
+  const bin = withMesh ? Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer) : null;
+  const doc = withMesh
+    ? {
+        asset: { version: '2.0' },
+        buffers: [{ byteLength: bin.length }],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.length }],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: 'VEC3',
+            min: [0, 0, 0],
+            max: [1, 1, 0],
+          },
+        ],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        nodes: [{ mesh: 0 }],
+        scenes: [{ nodes: [0] }],
+        scene: 0,
+      }
+    : { asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 };
+  const json = Buffer.from(JSON.stringify(doc));
+  const jPad = Buffer.concat([json, Buffer.alloc((4 - (json.length % 4)) % 4, 0x20)]);
+  const bChunkLen = bin ? 8 + bin.length : 0;
+  const out = Buffer.alloc(12 + 8 + jPad.length + bChunkLen);
+  Buffer.from('glTF', 'ascii').copy(out, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(out.length, 8);
+  out.writeUInt32LE(jPad.length, 12);
+  out.writeUInt32LE(0x4e4f534a, 16);
+  jPad.copy(out, 20);
+  if (bin) {
+    const off = 20 + jPad.length;
+    out.writeUInt32LE(bin.length, off);
+    out.writeUInt32LE(0x004e4942, off + 4);
+    bin.copy(out, off + 8);
+  }
+  return out;
+};
