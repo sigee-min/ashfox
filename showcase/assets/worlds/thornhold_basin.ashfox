@@ -111,7 +111,7 @@ world thornhold_basin {
     at = (2, 42);
     radius = 16;
     safe_zone = 28;
-    flatten { blend = 10; }
+    flatten { blend = 15; elevation = 22; }
   }
 
   // Sellsword muster camp pitched just west of the tithe barn, a short walk from the inn.
@@ -164,7 +164,7 @@ world thornhold_basin {
 
   road king_pass {
     from = thornhold;
-    through = [(0, 14), (2, 28)];
+    through = [(0, 14), (-16, 16), (-22, 24), (-18, 34), (-10, 42)];
     to = muster_field;
     width = 6;
     max_slope = 0.28;
@@ -183,7 +183,7 @@ world thornhold_basin {
   route valley_river_road {
     kind = trade;
     from = muster_field;
-    through = [(-16, 52), (-38, 56)];
+    through = [(16, 52), (14, 62), (-2, 60), (-16, 55), (-38, 56), (-44, 50), (-54, 48)];
     to = (-58, 62);
     width = 4;
     max_slope = 0.32;
@@ -193,7 +193,7 @@ world thornhold_basin {
   route warren_pass_trail {
     kind = trail;
     from = muster_field;
-    through = [(14, 64), (24, 82)];
+    through = [(20, 48), (22, 62), (26, 78)];
     to = goblin_warren;
     width = 3.5;
     max_slope = 0.34;

@@ -190,7 +190,12 @@ const testLodColliders = (): void => {
   const oz = Math.floor((viaduct.position[2] + half) / cs) * cs - half;
   const boxes = buildChunkBoxColliders(prod, ox, oz, [], []);
   const bridgeBoxes = boxes.filter((b) => b.kind === 'bridge');
-  assert.ok(bridgeBoxes.length >= 2, 'bridge collider uses multiple profile segments');
+  assert.ok(bridgeBoxes.length >= 1, 'cardinal flat bridge collider emits merged deck box(es)');
+  const spanCovered = bridgeBoxes.reduce(
+    (sum, b) => sum + Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]),
+    0,
+  );
+  assert.ok(spanCovered >= viaduct.span * 0.4, 'bridge collider spans deck within chunk');
   const lod1 = buildVoxelRegionMesh(prod, ox, oz, cs, 2);
   assert.ok(
     lod1.terrain.positions.length > 0,

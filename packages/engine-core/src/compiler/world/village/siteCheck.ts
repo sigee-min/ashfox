@@ -1,7 +1,14 @@
-import type { WorldCompiledParcel, WorldCompiledPlacement } from '../contract';
-import { placementsOverlap } from '../footprint';
+import type {
+  WorldCompiledParcel,
+  WorldCompiledPlacement,
+  WorldStructureCatalog,
+  WorldStructureRef,
+} from '../contract';
+import type { WorldSettlementSpec } from '../../../project/world/contract';
+import { failWorldImport } from '../../../project/world/parseSpec';
+import { isPointInPlacement, placementsOverlap } from '../footprint';
 import {
-  distToSegment2d,
+  doorThresholdOf,
   measureSiteTerrain,
   sampleBaseHeight,
   type PlannedPlacementEntry,
@@ -49,21 +56,24 @@ export const markOverlappingParcels = (
   }
 };
 
-const buildingCorners = (
-  cx: number,
-  cz: number,
-  facingDeg: number,
-  footprint: readonly [number, number],
-): readonly Xz[] => {
-  const rad = (facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  const [hw, hd] = [footprint[0] * 0.5, footprint[1] * 0.5];
-  return [
-    [-hw, -hd],
-    [hw, -hd],
-    [hw, hd],
-    [-hw, hd],
-  ].map(([lx, lz]) => [cx + c * lx + s * lz, cz - s * lx + c * lz] as const);
+const segHitsPlacementBox = (
+  box: {
+    readonly position: readonly [number, number, number];
+    readonly facingDeg: number;
+    readonly footprint: readonly [number, number];
+  },
+  a: Xz,
+  b: Xz,
+  gap: number,
+): boolean => {
+  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+  for (let s = 0; s <= steps; s += 1) {
+    const t = s / steps;
+    if (isPointInPlacement(box, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, gap)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const hitsStreetEdges = (
@@ -73,15 +83,11 @@ const hitsStreetEdges = (
   footprint: readonly [number, number],
   edges: readonly StreetEdge[],
 ): boolean => {
-  const corners = buildingCorners(cx, cz, facingDeg, footprint);
+  const box = { position: [cx, 0, cz] as const, facingDeg, footprint };
   for (const edge of edges) {
-    const gap = edge.width * 0.5 + 0.25;
+    const gap = edge.width * 0.5 + 0.15;
     for (let i = 1; i < edge.points.length; i += 1) {
-      const [a, b] = [edge.points[i - 1]!, edge.points[i]!];
-      if (distToSegment2d([cx, cz], a, b) < gap + Math.min(footprint[0], footprint[1]) * 0.25) {
-        return true;
-      }
-      if (corners.some((pt) => distToSegment2d(pt, a, b) < gap)) return true;
+      if (segHitsPlacementBox(box, edge.points[i - 1]!, edge.points[i]!, gap)) return true;
     }
   }
   return false;
@@ -106,6 +112,11 @@ export const isSiteClearOfNeighbors = (
   return !entries.some((e) => overlaps(e.placement)) && !priorPlacements.some(overlaps);
 };
 
+export interface SettlementKeepout {
+  readonly at: Xz;
+  readonly radius: number;
+}
+
 export const fitsWithoutOverlap = (
   env: VillageTerrainEnv,
   cx: number,
@@ -117,13 +128,19 @@ export const fitsWithoutOverlap = (
   entries: readonly PlannedPlacementEntry[],
   priorPlacements: readonly WorldCompiledPlacement[],
   edges: readonly StreetEdge[],
+  keepouts: readonly SettlementKeepout[] = [],
+  maxRelief = 9.5,
 ): boolean => {
   const stats = measureSiteTerrain(env, cx, cz, facing, footprint);
-  if (stats.outOfBounds || stats.wet || stats.relief > 9.5) return false;
+  if (stats.outOfBounds || stats.wet || stats.relief > maxRelief) return false;
   if (
     Math.hypot(cx - plazaCenter[0], cz - plazaCenter[1]) <
     plazaRadius + Math.min(footprint[0], footprint[1]) * 0.4 + 2.0
   ) {
+    return false;
+  }
+  const halfR = Math.max(footprint[0], footprint[1]) * 0.5 + 2.0;
+  if (keepouts.some((k) => Math.hypot(cx - k.at[0], cz - k.at[1]) < k.radius + halfR)) {
     return false;
   }
   return isSiteClearOfNeighbors(cx, cz, facing, footprint, entries, priorPlacements, edges);
@@ -150,4 +167,106 @@ export const nearestStreetElevAndDist = (
     dist: bestD,
     elev: Math.round(sampleBaseHeight(env, best[0], best[1])),
   };
+};
+
+const footprintExtents = (
+  facingDeg: number,
+  fp: readonly [number, number],
+): readonly [number, number] => {
+  const rot = ((Math.round(facingDeg / 90) % 2) + 2) % 2 === 1;
+  return rot ? [fp[1], fp[0]] : fp;
+};
+
+const clampYToNeighbor = (
+  y: number,
+  cx: number,
+  cz: number,
+  rw: number,
+  rd: number,
+  p: WorldCompiledPlacement,
+  cellSize: number,
+): number => {
+  const [ew, ed] = footprintExtents(p.facingDeg, p.footprint);
+  const gap =
+    Math.max(0, Math.abs(cx - p.position[0]) - (rw + ew) * 0.5) +
+    Math.max(0, Math.abs(cz - p.position[2]) - (rd + ed) * 0.5);
+  if (gap >= 10) return y;
+  const maxDh = Math.max(1, Math.floor(gap / cellSize));
+  return Math.max(p.padElevation - maxDh, Math.min(p.padElevation + maxDh, y));
+};
+
+export const clampPadYToStreetAndNeighbors = (
+  rawY: number,
+  cx: number,
+  cz: number,
+  facing: number,
+  fp: readonly [number, number],
+  edges: readonly StreetEdge[],
+  plazaCenter: Xz,
+  entries: readonly PlannedPlacementEntry[],
+  env: VillageTerrainEnv,
+): number => {
+  const door = doorThresholdOf([cx, cz], facing, fp, 1.5);
+  const st = nearestStreetElevAndDist(door, edges, plazaCenter, env);
+  const stDh = Math.max(2, Math.floor(st.dist / env.cellSize) - 2);
+  let y = Math.max(st.elev - stDh, Math.min(st.elev + stDh, rawY));
+  const [rw, rd] = footprintExtents(facing, fp);
+  for (const e of entries) {
+    y = clampYToNeighbor(y, cx, cz, rw, rd, e.placement, env.cellSize);
+  }
+  return Math.max(env.seaLevel + 2, y);
+};
+
+export interface BuildingRequest {
+  readonly structure: string;
+  readonly alias: string;
+  readonly footprint: readonly [number, number];
+  readonly at?: Xz;
+  readonly offset?: readonly [number, number, number];
+  readonly facingDeg?: number;
+  readonly span: WorldSettlementSpec['places'][number]['span'];
+  readonly structureRef?: WorldStructureRef;
+}
+
+export const collectRequests = (
+  spec: WorldSettlementSpec,
+  structures: WorldStructureCatalog,
+  file: string,
+): {
+  readonly explicit: readonly BuildingRequest[];
+  readonly auto: readonly BuildingRequest[];
+} => {
+  const explicit: BuildingRequest[] = [];
+  const auto: BuildingRequest[] = [];
+  const resolveRef = (alias: string, span: BuildingRequest['span']) =>
+    structures.get(alias) ??
+    failWorldImport(file, span, 'resolved structure import', alias, [...structures.keys()]);
+  for (const p of spec.places) {
+    const ref = resolveRef(p.structure, p.span);
+    explicit.push({
+      structure: ref.id,
+      alias: p.alias,
+      footprint: [ref.size[0], ref.size[2]],
+      offset: p.offset,
+      facingDeg: p.facingDeg,
+      span: p.span,
+      structureRef: ref,
+    });
+  }
+  for (const b of spec.village?.buildings ?? []) {
+    const ref = resolveRef(b.structure, b.span);
+    const req: BuildingRequest = {
+      structure: ref.id,
+      alias: b.alias,
+      footprint: [ref.size[0], ref.size[2]],
+      ...(b.at ? { at: b.at } : {}),
+      ...(b.offset ? { offset: b.offset } : {}),
+      ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
+      span: b.span,
+      structureRef: ref,
+    };
+    if (req.at || req.offset) explicit.push(req);
+    else auto.push(req);
+  }
+  return { explicit, auto };
 };

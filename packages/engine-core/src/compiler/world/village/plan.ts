@@ -326,6 +326,9 @@ const resolveEntriesAndDetouredGraph = (
     p.structures,
   );
   const parcels = [...raw.parcels];
+  const keepouts = p.source.settlements
+    .filter((s) => s.name !== p.spec.name)
+    .map((s) => ({ at: s.at, radius: s.radius }));
   const entries = placeAllSettlementEntries(
     p.spec,
     p.structures,
@@ -337,6 +340,7 @@ const resolveEntriesAndDetouredGraph = (
     p.env,
     p.file,
     p.priorPlacements,
+    keepouts,
   );
   const graph = {
     ...raw.graph,
@@ -399,9 +403,12 @@ const nudgePlazaClearOfAuthored = (
     const rad = (p.facingDeg * Math.PI) / 180;
     const candidate = doorThresholdOf([bx, bz], p.facingDeg, fp, 3.0);
     if (isPointDryAndInBounds(env, candidate[0], candidate[1], 2)) return candidate;
-    return [bx + Math.sin(rad) * (fp[1] * 0.5 + 3), bz + Math.cos(rad) * (fp[1] * 0.5 + 3)];
+    return [
+      Math.round(bx + Math.sin(rad) * (fp[1] * 0.5 + 3)),
+      Math.round(bz + Math.cos(rad) * (fp[1] * 0.5 + 3)),
+    ];
   }
-  return plazaCenter;
+  return [Math.round(plazaCenter[0]), Math.round(plazaCenter[1])];
 };
 
 /** Unified CivilSettlementSolver planning every settlement through StreetGraph -> Districts -> Parcels -> Infra -> Synth. */
@@ -439,8 +446,8 @@ export const planVillageLayout = (
   const rawPlaza = resolvePlazaCenter(spec, env, file);
   const plazaCenter = nudgePlazaClearOfAuthored(rawPlaza, spec, structures, env);
   const basePlaza =
-    v.center === 'none' ? 5 : tier === 'walled_city' || tier === 'metropolis' ? 8.5 : 6.5;
-  const plazaRadius = Math.min(basePlaza, Math.max(5.0, spec.radius * 0.24));
+    v.center === 'none' ? 5 : tier === 'walled_city' || tier === 'metropolis' ? 9 : 7;
+  const plazaRadius = Math.round(Math.min(basePlaza, Math.max(5, spec.radius * 0.24)));
   return buildVillagePlacementsAndInfra({
     source,
     spec,

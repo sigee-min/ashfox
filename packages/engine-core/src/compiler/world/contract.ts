@@ -13,6 +13,8 @@ import type {
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../project/world/contract';
+import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
+import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type {
   WorldCompiledCave,
   WorldCompiledZone,
@@ -20,9 +22,13 @@ import type {
   WorldLivingState,
   WorldNavGraph,
   WorldPlacementBasement,
+  WorldStructureDoorThreshold,
+  WorldStructureInteriorProp,
   WorldStructureSubSocket,
   WorldStructureSubVolume,
   WorldSubterraneanSocket,
+  WorldZ3CivilBlocks,
+  WorldZ3VoxelBlock,
 } from './contractWorldEnv';
 
 export type {
@@ -42,9 +48,18 @@ export type {
   WorldNightLight,
   WorldPlacementBasement,
   WorldPlayableBounds,
+  WorldStructureDoorThreshold,
+  WorldStructureInteriorProp,
   WorldSubterraneanSocket,
   WorldTimeStageSpec,
   WorldWeatherPresetSpec,
+  WorldZ3AssemblyKind,
+  WorldZ3BlockColumn,
+  WorldZ3BlockShape,
+  WorldZ3CivilBlocks,
+  WorldZ3TileRole,
+  WorldZ3VoxelBlock,
+  WorldZ3VoxelStep,
 } from './contractWorldEnv';
 
 export { WORLD_BIOME_IDS, type WorldBiomeId } from '../../project/world/contract';
@@ -125,6 +140,12 @@ export interface WorldCompiledBridge {
   readonly width: number;
   readonly style: WorldBridgeStyle;
   readonly auto?: boolean;
+  readonly cardinalDeg?: 0 | 90 | 180 | 270;
+  readonly deckY?: number;
+  readonly widthBlocks?: number;
+  readonly spanEndpoints?: readonly [readonly [number, number], readonly [number, number]];
+  readonly pierCoords?: readonly (readonly [number, number])[];
+  readonly blocks?: readonly WorldZ3VoxelBlock[];
 }
 
 export interface WorldCompiledPoi {
@@ -135,12 +156,17 @@ export interface WorldCompiledPoi {
   readonly scale: number;
 }
 
-/** A structure a world imports: its compiled id and declared block size (1 block = 1 m). */
+/** A structure a world imports: its compiled id, declared block size, and evaluated StructureGrid. */
 export interface WorldStructureRef {
   readonly id: string;
   readonly size: readonly [number, number, number];
   readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
   readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
+  readonly grid?: StructureGrid;
+  readonly blockDescriptors?: readonly BlockDescriptor[];
+  readonly doorThresholds?: readonly WorldStructureDoorThreshold[];
+  readonly customPlacements?: readonly StructureCustomPlacement[];
+  readonly interiorProps?: readonly WorldStructureInteriorProp[];
 }
 
 /** Resolved world structure imports keyed by import alias. */
@@ -451,4 +477,7 @@ export interface WorldProduct {
   readonly worldState: WorldLivingState;
   readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];
+  readonly structures?: Readonly<Record<string, WorldStructureRef>>;
+  readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
+  readonly z3Civil?: WorldZ3CivilBlocks;
 }

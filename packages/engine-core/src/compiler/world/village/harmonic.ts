@@ -128,8 +128,9 @@ const relaxPatchPass = (
   env: VillageTerrainEnv,
   yardSlope: number,
 ): void => {
-  const cutStep = 1.43 * env.cellSize;
-  const fillStep = 0.58 * env.cellSize;
+  const pioneer = village.explicitElevation !== undefined || village.radius >= 28;
+  const cutStep = (pioneer ? 1.0 : 1.43) * env.cellSize;
+  const fillStep = (pioneer ? 1.0 : 0.58) * env.cellSize;
   const yardStep = yardSlope * env.cellSize;
   for (let lz = 1; lz < patch.h - 1; lz += 1) {
     const wz = gridWorldCoord(patch.minZ + lz, env.gridSize, env.size);
@@ -160,7 +161,7 @@ const commitHarmonicField = (
   env: VillageTerrainEnv,
 ): void => {
   const yardSlope =
-    village.regime === 'modern_urban'
+    village.explicitElevation !== undefined || village.regime === 'modern_urban'
       ? 0.04
       : Math.max(0.12, CIVIL_REGIME_PROFILES[village.regime].maxGradeSlope);
   for (let pass = 0; pass < 36; pass += 1) relaxPatchPass(patch, village, env, yardSlope);

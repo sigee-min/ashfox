@@ -72,10 +72,10 @@ world frostspire_basin {
   }
 
   settlement greenvale {
-    at = (-66, 56);
-    radius = 36;
-    safe_zone = 40;
-    flatten { blend = 14; elevation = 7; }
+    at = (-72, 64);
+    radius = 22;
+    safe_zone = 26;
+    flatten { blend = 10; elevation = 7; }
     tier = village;
     palette = timber_stone;
     plan = main_street;
@@ -93,13 +93,13 @@ world frostspire_basin {
     at = (64, -4);
     radius = 16;
     safe_zone = 20;
-    flatten { blend = 12; }
+    flatten { blend = 12; elevation = 24; }
     place timber_house as watch_post { offset = (0, 0, 0); facing = west; }
   }
 
   road king_road {
     from = greenvale;
-    through = [(-48, 47), (-28, 38), (2, 34), (24, 16), (36, 4), (45, -4)];
+    through = [(-44, 52), (-30, 52), (-18, 44), (2, 34), (24, 16), (24, 4), (32, -4), (45, -4)];
     to = spire_outpost;
     width = 6;
     max_slope = 0.28;
@@ -109,7 +109,7 @@ world frostspire_basin {
   route valley_trail {
     kind = trail;
     from = greenvale;
-    through = [(-48, 62), (-24, 61), (-8, 60), (35, 25), (48, 24)];
+    through = [(-44, 64), (-26, 64), (-8, 60), (35, 25), (48, 24)];
     to = spire_outpost;
     width = 3.5;
     max_slope = 0.34;
@@ -118,7 +118,7 @@ world frostspire_basin {
 
   bridge north_arch {
     on = king_road;
-    at = (-42.0, 45.0);
+    at = (-37, 52);
     span = 18;
     width = 6;
     style = arch;
@@ -126,7 +126,7 @@ world frostspire_basin {
 
   bridge south_crossing {
     on = valley_trail;
-    at = (-36.0, 61.5);
+    at = (-35, 64);
     span = 18;
     width = 4;
     style = timber;
@@ -163,7 +163,7 @@ world frostspire_basin {
     kind = lighthouse;
     at = (-10, -52);
     elevation = 56;
-    visibility_from = [(-66, 56), (64, -4)];
+    visibility_from = [(-72, 64), (64, -4)];
   }
 
   zone frostfang_ridge {

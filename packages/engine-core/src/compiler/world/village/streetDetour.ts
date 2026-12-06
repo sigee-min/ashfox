@@ -8,6 +8,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import type { ExplicitBuildingDisc } from './streetContext';
 
 const segHitsPlacement = (a: Xz, b: Xz, entry: PlannedPlacementEntry, margin: number): boolean => {
   const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.8));
@@ -247,4 +248,75 @@ export const detourGraphEdgesAroundEntries = (
       e.points.length < 2 ? e : detourSingleEdge(env, e, entries, hasVillage, preserveEnds),
     )
     .filter((e): e is StreetEdge => e !== null);
+};
+
+const segmentHitsOtherBox = (
+  boxes: readonly ExplicitBuildingDisc[],
+  a: Xz,
+  b: Xz,
+  endPos: Xz,
+): boolean => {
+  const [vx, vz] = [b[0] - a[0], b[1] - a[1]];
+  const len2 = vx * vx + vz * vz;
+  if (len2 < 1e-4) return false;
+  for (const bx of boxes) {
+    if (Math.hypot(endPos[0] - bx.x, endPos[1] - bx.z) <= bx.r + 0.5) continue;
+    const t = Math.max(0, Math.min(1, ((bx.x - a[0]) * vx + (bx.z - a[1]) * vz) / len2));
+    const [px, pz] = [a[0] + vx * t, a[1] + vz * t];
+    if (Math.hypot(px - bx.x, pz - bx.z) < bx.r + 1.0) return true;
+  }
+  return false;
+};
+
+const pickClearElbowAround = (
+  boxes: readonly ExplicitBuildingDisc[],
+  bx: ExplicitBuildingDisc,
+  from: Xz,
+  to: Xz,
+  rx: number,
+  rz: number,
+  pref: number,
+): Xz => {
+  for (const pad of [3, 5]) {
+    for (const side of [pref, -pref]) {
+      const elbow: Xz = [
+        Math.round(bx.x + rx * side * (bx.r + pad)),
+        Math.round(bx.z + rz * side * (bx.r + pad)),
+      ];
+      if (
+        !segmentHitsOtherBox(boxes, from, elbow, to) &&
+        !segmentHitsOtherBox(boxes, elbow, to, to)
+      ) {
+        return elbow;
+      }
+    }
+  }
+  return [Math.round(bx.x + rx * pref * (bx.r + 5)), Math.round(bx.z + rz * pref * (bx.r + 5))];
+};
+
+/** Picks an orthogonal cardinal elbow detour around explicit `place` footprints intersecting a gate avenue. */
+export const findGateDetourElbow = (
+  boxes: readonly ExplicitBuildingDisc[],
+  from: Xz,
+  to: Xz,
+): Xz | undefined => {
+  const [vx, vz] = [to[0] - from[0], to[1] - from[1]];
+  const len2 = vx * vx + vz * vz;
+  if (len2 < 1e-4) return undefined;
+  const len = Math.sqrt(len2);
+  const [rx, rz] = Math.abs(vz) >= Math.abs(vx) ? [-Math.sign(vz), 0] : [0, Math.sign(vx)];
+  for (const bx of boxes) {
+    if (
+      Math.hypot(from[0] - bx.x, from[1] - bx.z) <= bx.r + 0.5 ||
+      Math.hypot(to[0] - bx.x, to[1] - bx.z) <= bx.r + 0.5
+    ) {
+      continue;
+    }
+    const t = Math.max(0, Math.min(1, ((bx.x - from[0]) * vx + (bx.z - from[1]) * vz) / len2));
+    const [px, pz] = [from[0] + vx * t, from[1] + vz * t];
+    if (Math.hypot(px - bx.x, pz - bx.z) >= bx.r + 1.5 || len < 1) continue;
+    const pref = (px - bx.x) * rx + (pz - bx.z) * rz >= 0 ? 1 : -1;
+    return pickClearElbowAround(boxes, bx, from, to, rx, rz, pref);
+  }
+  return undefined;
 };

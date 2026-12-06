@@ -6,8 +6,35 @@ const WATER_FLUSH_OFFSET = 0.88;
 const FLOOD_DATUM_CLEARANCE_M = 1.25;
 const FLOOD_SCAN_RADIUS_M = 3.0;
 
-const isNearAuthoredBridge = (source: WorldSourceUnit, wx: number, wz: number): boolean =>
-  source.bridges.some((b) => Math.hypot(wx - b.at[0], wz - b.at[1]) <= b.span * 0.5 + 4);
+const quinticFade = (edge0: number, edge1: number, x: number): number => {
+  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
+  const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return u * u * u * (u * (u * 6 - 15) + 10);
+};
+
+const isNearProtectedPortal = (
+  source: WorldSourceUnit,
+  self: WorldSettlementSpec,
+  dist: number,
+  coreR: number,
+  wx: number,
+  wz: number,
+): boolean => {
+  if (source.bridges.some((b) => Math.hypot(wx - b.at[0], wz - b.at[1]) <= b.span * 0.5 + 4)) {
+    return true;
+  }
+  if (
+    source.caves.some((c) => Math.hypot(wx - c.entrance[0], wz - c.entrance[2]) <= c.radius + 6)
+  ) {
+    return true;
+  }
+  if (dist > coreR) {
+    return source.settlements.some(
+      (o) => o !== self && Math.hypot(wx - o.at[0], wz - o.at[1]) <= o.radius + 1,
+    );
+  }
+  return false;
+};
 
 const sampleSiteMeanHeight = (
   heights: Float32Array,
@@ -47,20 +74,128 @@ const applyEnvelopeCell = (
   lockR: number,
   targetE: number,
   isHarbor: boolean,
+  cutWeight: number,
+  useDeflect: boolean,
   seaLevel: number,
   heights: Float32Array,
   siteLocked: Uint8Array,
 ): void => {
   const curH = heights[idx]!;
   if (isHarbor && curH <= seaLevel + 1.5) return;
-  const t = dist <= coreR ? 1 : smoothstep(outerR, coreR, dist);
+  const t =
+    dist <= coreR
+      ? 1
+      : useDeflect
+        ? smoothstep(outerR, coreR, dist)
+        : quinticFade(outerR, coreR, dist);
   const ringDist = Math.abs(dist - coreR);
-  const deflectLift = curH < targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
+  const deflectLift = useDeflect && curH < targetE && ringDist <= 5 ? (1 - ringDist / 5) * 1.2 : 0;
   const desired = targetE + deflectLift;
-  if (curH < desired) heights[idx] = curH * (1 - t) + desired * t;
+  const w = t * (curH > desired ? cutWeight : 1);
+  if (w > 0) heights[idx] = curH * (1 - w) + desired * w;
   if (dist <= lockR && heights[idx]! > seaLevel + 1.5) {
     siteLocked[idx] = 1;
   }
+};
+
+const sampleCoreRelief = (
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  cellSize: number,
+  sx: number,
+  sz: number,
+  coreR: number,
+  seaLevel: number,
+): number => {
+  const half = size * 0.5;
+  const rad = Math.max(2, Math.ceil(coreR / cellSize));
+  const cx = Math.max(0, Math.min(gridSize - 1, Math.round((sx + half) / cellSize)));
+  const cz = Math.max(0, Math.min(gridSize - 1, Math.round((sz + half) / cellSize)));
+  let [minH, maxH] = [Infinity, -Infinity];
+  for (let dz = -rad; dz <= rad; dz += 2) {
+    const nz = cz + dz;
+    if (nz < 0 || nz >= gridSize) continue;
+    for (let dx = -rad; dx <= rad; dx += 2) {
+      const nx = cx + dx;
+      if (nx < 0 || nx >= gridSize || Math.hypot(dx, dz) * cellSize > coreR) continue;
+      const h = heights[nz * gridSize + nx]!;
+      if (h > seaLevel + 0.5) {
+        minH = Math.min(minH, h);
+        maxH = Math.max(maxH, h);
+      }
+    }
+  }
+  return maxH > minH ? maxH - minH : 0;
+};
+
+interface EnvelopeStampArgs {
+  readonly source: WorldSourceUnit;
+  readonly spec: WorldSettlementSpec;
+  readonly heights: Float32Array;
+  readonly siteLocked: Uint8Array;
+  readonly gridSize: number;
+  readonly size: number;
+  readonly cellSize: number;
+  readonly coreR: number;
+  readonly lockR: number;
+  readonly outerR: number;
+  readonly targetE: number;
+  readonly isHarbor: boolean;
+  readonly cutWeight: number;
+  readonly useDeflect: boolean;
+}
+
+const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
+  const half = a.size * 0.5;
+  const minX = Math.max(0, Math.floor((a.spec.at[0] - a.outerR + half) / a.cellSize));
+  const maxX = Math.min(a.gridSize - 1, Math.ceil((a.spec.at[0] + a.outerR + half) / a.cellSize));
+  const minZ = Math.max(0, Math.floor((a.spec.at[1] - a.outerR + half) / a.cellSize));
+  const maxZ = Math.min(a.gridSize - 1, Math.ceil((a.spec.at[1] + a.outerR + half) / a.cellSize));
+  for (let gz = minZ; gz <= maxZ; gz += 1) {
+    const wz = gridWorldCoord(gz, a.gridSize, a.size);
+    const row = gz * a.gridSize;
+    for (let gx = minX; gx <= maxX; gx += 1) {
+      const wx = gridWorldCoord(gx, a.gridSize, a.size);
+      const dist = Math.hypot(wx - a.spec.at[0], wz - a.spec.at[1]);
+      if (dist > a.outerR || isNearProtectedPortal(a.source, a.spec, dist, a.coreR, wx, wz))
+        continue;
+      applyEnvelopeCell(
+        row + gx,
+        dist,
+        a.coreR,
+        a.outerR,
+        a.lockR,
+        a.targetE,
+        a.isHarbor,
+        a.cutWeight,
+        a.useDeflect,
+        a.source.terrain.seaLevel,
+        a.heights,
+        a.siteLocked,
+      );
+    }
+  }
+};
+
+const resolveEnvelopeRadii = (spec: WorldSettlementSpec, isHarbor: boolean, pioneer: boolean) => {
+  const smallPad =
+    !pioneer && spec.radius <= 20
+      ? spec.radius + Math.min(6, Math.max(2, spec.flatten.blend * 0.5))
+      : spec.radius;
+  const capped = isHarbor
+    ? Math.max(10, Math.min(spec.radius * 0.72, 22))
+    : Math.max(10, Math.min(smallPad, 26));
+  const coreR = pioneer
+    ? isHarbor
+      ? Math.max(10, Math.round(spec.radius * 0.85))
+      : Math.max(10, spec.radius)
+    : capped;
+  const lockR = isHarbor ? coreR * 0.85 : coreR;
+  const outerR = pioneer
+    ? coreR + Math.max(10, Math.min(28, spec.flatten.blend))
+    : coreR + Math.min(10, Math.max(5, spec.flatten.blend * 0.6));
+  return { coreR, lockR, outerR };
 };
 
 const applySingleSiteEnvelope = (
@@ -73,15 +208,8 @@ const applySingleSiteEnvelope = (
   cellSize: number,
 ): void => {
   const isHarbor = spec.village?.districts?.includes('harbor_quay') ?? false;
-  const smallPad =
-    spec.radius <= 20
-      ? spec.radius + Math.min(6, Math.max(2, spec.flatten.blend * 0.5))
-      : spec.radius;
-  const coreR = isHarbor
-    ? Math.max(10, Math.min(spec.radius * 0.72, 22))
-    : Math.max(10, Math.min(smallPad, 26));
-  const lockR = isHarbor ? coreR * 0.85 : coreR;
-  const outerR = coreR + Math.min(10, Math.max(5, spec.flatten.blend * 0.6));
+  const pioneer = spec.flatten.elevation !== undefined;
+  const { coreR, lockR, outerR } = resolveEnvelopeRadii(spec, isHarbor, pioneer);
   const seaLevel = source.terrain.seaLevel;
   const meanH = sampleSiteMeanHeight(
     heights,
@@ -93,32 +221,37 @@ const applySingleSiteEnvelope = (
     seaLevel,
   );
   const targetE = spec.flatten.elevation ?? Math.max(seaLevel + 2.5, Math.round(meanH));
-  const half = size * 0.5;
-  const minX = Math.max(0, Math.floor((spec.at[0] - outerR + half) / cellSize));
-  const maxX = Math.min(gridSize - 1, Math.ceil((spec.at[0] + outerR + half) / cellSize));
-  const minZ = Math.max(0, Math.floor((spec.at[1] - outerR + half) / cellSize));
-  const maxZ = Math.min(gridSize - 1, Math.ceil((spec.at[1] + outerR + half) / cellSize));
-  for (let gz = minZ; gz <= maxZ; gz += 1) {
-    const wz = gridWorldCoord(gz, gridSize, size);
-    const row = gz * gridSize;
-    for (let gx = minX; gx <= maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, gridSize, size);
-      const dist = Math.hypot(wx - spec.at[0], wz - spec.at[1]);
-      if (dist > outerR || isNearAuthoredBridge(source, wx, wz)) continue;
-      applyEnvelopeCell(
-        row + gx,
-        dist,
-        coreR,
-        outerR,
-        lockR,
-        targetE,
-        isHarbor,
-        seaLevel,
-        heights,
-        siteLocked,
-      );
-    }
-  }
+  const relief =
+    spec.flatten.elevation !== undefined || !pioneer
+      ? 0
+      : sampleCoreRelief(
+          heights,
+          gridSize,
+          size,
+          cellSize,
+          spec.at[0],
+          spec.at[1],
+          coreR,
+          seaLevel,
+        );
+  const cutWeight =
+    pioneer && (spec.flatten.elevation !== undefined || relief < coreR * 0.2) ? 1 : 0;
+  stampSiteEnvelopeGrid({
+    source,
+    spec,
+    heights,
+    siteLocked,
+    gridSize,
+    size,
+    cellSize,
+    coreR,
+    lockR,
+    outerR,
+    targetE,
+    isHarbor,
+    cutWeight,
+    useDeflect: !pioneer,
+  });
 };
 
 /**

@@ -372,7 +372,7 @@ const collectPairJunctions = (a: RoadPath2d, b: RoadPath2d, joints: JunctionPt[]
       const pb = b.pts2d[ib]!;
       if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) > hitDist) continue;
       const [jx, jz] = [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5];
-      if (!joints.some((k) => Math.hypot(k.x - jx, k.z - jz) < 8)) {
+      if (!joints.some((k) => Math.hypot(k.x - jx, k.z - jz) < Math.max(8, k.rad + rad + 6))) {
         joints.push({ x: jx, z: jz, rad });
       }
       break;

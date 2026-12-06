@@ -14,12 +14,12 @@ import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
 import {
   clampPt,
   clipDrySegmentEnd,
-  findGateDetourElbow,
   makeBlock,
   makeNode,
   makeStreetEdge,
   type ExplicitBuildingDisc,
 } from './streetContext';
+import { findGateDetourElbow } from './streetDetour';
 
 interface PlanGraphCtx {
   readonly env: VillageTerrainEnv;
@@ -182,10 +182,11 @@ export const addGridCityBlocks = (ctx: PlanGraphCtx, urbanR: number, axisRad: nu
   const aveSurf = surfaceIndexOf(prof.avenueSurface);
   const sidewalkW = ctx.regime === 'modern_urban' ? 1.5 : 0;
   const curbH = prof.curbHeightM;
-  const [fx, fz] = [Math.sin(axisRad), Math.cos(axisRad)];
-  const [rx, rz] = [Math.cos(axisRad), -Math.sin(axisRad)];
-  const span = Math.max(24, urbanR * 0.9);
-  const coords = span >= 46 ? [-span, -span * 0.42, 0, span * 0.42, span] : [-span, 0, span];
+  const [fx, fz] = [Math.round(Math.sin(axisRad)), Math.round(Math.cos(axisRad))];
+  const [rx, rz] = [Math.round(Math.cos(axisRad)), Math.round(-Math.sin(axisRad))];
+  const span = Math.max(24, Math.round(urbanR * 0.9));
+  const midOff = Math.round(span * 0.42);
+  const coords = span >= 46 ? [-span, -midOff, 0, midOff, span] : [-span, 0, span];
   const midIdx = Math.floor(coords.length / 2);
   const grid: StreetNode[][] = coords.map((u, ui) =>
     coords.map((v, vi) => {
@@ -207,28 +208,33 @@ const elevateCitadelNode = (node: StreetNode, deltaY: number): StreetNode => ({
   elevation: node.elevation + deltaY,
 });
 
+const SQUARE_RING_DIRS: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [1, 1],
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, -1],
+  [-1, 0],
+  [-1, 1],
+];
+
 const pushCitadelRing = (
   ctx: PlanGraphCtx,
   tag: string,
   radius: number,
-  sectors: number,
-  axisRad: number,
+  _sectors: number,
+  _axisRad: number,
   elevDelta: number,
   kind: StreetNode['kind'],
 ): StreetNode[] => {
-  const out: StreetNode[] = [];
-  for (let i = 0; i < sectors; i += 1) {
-    const ang = axisRad + (i / sectors) * Math.PI * 2;
-    const pos = clampPt(
-      ctx.env,
-      [ctx.center[0] + Math.sin(ang) * radius, ctx.center[1] + Math.cos(ang) * radius],
-      4,
-    );
+  const r = Math.round(radius);
+  return SQUARE_RING_DIRS.map(([dx, dz], i) => {
+    const pos = clampPt(ctx.env, [ctx.center[0] + dx * r, ctx.center[1] + dz * r], 4);
     const node = elevateCitadelNode(makeNode(ctx.env, `${tag}_${i}`, pos, kind), elevDelta);
-    out.push(node);
     ctx.nodes.push(node);
-  }
-  return out;
+    return node;
+  });
 };
 
 const addCitadelSectorBlocks = (
@@ -333,14 +339,14 @@ export const addCitadelWardBlocks = (
   gates: readonly GateAnchor[],
 ): void => {
   const stoneSurf = surfaceIndexOf('stone');
-  const sectors = urbanR >= 44 ? 6 : 4;
-  const rKeep = Math.max(ctx.plazaRadius + 3, urbanR * 0.3);
-  const rBailey = Math.max(rKeep + 16, urbanR * 0.62);
-  const rOuter = Math.max(rBailey + 14, urbanR * 0.92);
+  const sectors = 8;
+  const rKeep = Math.max(Math.round(ctx.plazaRadius) + 4, Math.round(urbanR * 0.3));
+  const rBailey = Math.max(rKeep + 14, Math.round(urbanR * 0.62));
+  const rOuter = Math.max(rBailey + 14, Math.round(urbanR * 0.92));
   const keepRing = pushCitadelRing(ctx, 'cit_keep', rKeep, sectors, axisRad, 6, 'acropolis');
   const baileyRing = pushCitadelRing(ctx, 'cit_bailey', rBailey, sectors, axisRad, 3, 'junction');
   const outerRing = pushCitadelRing(ctx, 'cit_outer', rOuter, sectors, axisRad, 0, 'junction');
-  const stride = Math.max(1, Math.floor(sectors / 2));
+  const stride = 2;
   for (let i = 0; i < sectors; i += 1) {
     addCitadelSector(ctx, i, sectors, stride, stoneSurf, keepRing, baileyRing, outerRing);
   }

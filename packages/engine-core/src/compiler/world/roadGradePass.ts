@@ -71,7 +71,7 @@ export const buildRouteOpts = (
   isModern,
   waypoints,
   width: item.width,
-  maxSlope: item.maxSlope,
+  maxSlope: bridges.length > 0 ? item.maxSlope * 0.94 : item.maxSlope,
   surface: item.surface,
   surfaceIndex: Math.max(0, WORLD_ROAD_SURFACES.indexOf(item.surface)),
   gradeTerrain: !('kind' in item) || item.kind !== 'ferry',
@@ -130,6 +130,7 @@ const buildSwitchbackOpts = (
   waterLevel: ctx.water.waterLevel,
   ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
   lockedPads: ctx.lockedPads,
+  roadMask: ctx.roadMask,
   buildings: ctx.buildings,
   ...(entry.repulsionMask ? { repulsionMask: entry.repulsionMask } : {}),
   otherBridges,
@@ -184,7 +185,7 @@ const alignEntryBridgesAndSwitchbacks = (
           regime,
         );
   const deckReady =
-    finalPlans.length > plans.length
+    finalPlans.length > 0
       ? straightenBridgeDeckPoints(alignedPts2d, finalPlans, guard)
       : alignedPts2d;
   allBridges.push(...finalPlans);

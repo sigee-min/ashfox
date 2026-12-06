@@ -1,6 +1,17 @@
 import { clamp01, round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 
+/** Snaps any 2D vector onto the nearest cardinal unit direction (`+X | -X | +Z | -Z`). */
+export const snapBridgeDirection = (
+  dx: number,
+  dz: number,
+): { readonly dir: readonly [number, number]; readonly deg: 0 | 90 | 180 | 270 } => {
+  if (Math.abs(dx) >= Math.abs(dz)) {
+    return dx >= 0 ? { dir: [1, 0], deg: 90 } : { dir: [-1, 0], deg: 270 };
+  }
+  return dz >= 0 ? { dir: [0, 1], deg: 0 } : { dir: [0, -1], deg: 180 };
+};
+
 /** Oriented deck rectangle shared by road grading, nav walkability, crossings, and the deck mesh. */
 export interface BridgeDeckFootprint {
   readonly position: readonly [number, number, number];
@@ -57,7 +68,7 @@ export const bridgeAxisNear = (
       Math.min(points.length - 1, iB === bestIdx && bestIdx < points.length - 1 ? bestIdx + 1 : iB)
     ]!;
   const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-  return [(b[0] - a[0]) / len, (b[2] - a[2]) / len];
+  return snapBridgeDirection((b[0] - a[0]) / len, (b[2] - a[2]) / len).dir;
 };
 
 /** Returns true when `(wx, wz)` falls inside the oriented bridge deck footprint. */

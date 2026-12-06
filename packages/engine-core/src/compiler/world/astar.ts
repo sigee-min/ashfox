@@ -310,6 +310,17 @@ const smoothUnlockedHeights = (
       }
     }
   }
+  for (let i = 2; i < out.length - 2; i += 1) {
+    if (locked[i]) continue;
+    const [a, b, c] = [out[i - 2]![1], out[i]![1], out[i + 2]![1]];
+    if (
+      Math.round(a) === Math.round(c) &&
+      (b - a) * (b - c) > 0 &&
+      Math.abs(b - (a + c) * 0.5) <= 0.65
+    ) {
+      out[i]![1] = (a + c) * 0.5;
+    }
+  }
 };
 
 const sampleAndClampPolyline = (

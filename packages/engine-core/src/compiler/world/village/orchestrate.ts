@@ -1,4 +1,3 @@
-import { round2 } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldSourceUnit, WorldVillageDressing } from '../../../project/world/contract';
 import type {
@@ -224,7 +223,7 @@ export const finalizeVillageColumns = (
             lanes: s.village.lanes.map((lane) => ({
               ...lane,
               points: lane.points.map((p) => {
-                const [rx, rz] = [round2(p[0]), round2(p[2])];
+                const [rx, rz] = [Math.round(p[0]), Math.round(p[2])];
                 return [rx, colY(rx, rz), rz] as const;
               }),
             })),

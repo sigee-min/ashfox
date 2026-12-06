@@ -195,7 +195,8 @@ const softenNeighborhoodAt = (
       const idx = (cz + dz) * gridSize + (cx + dx);
       if (lockedPads[idx] || roadMask[idx]! >= 0.25) continue;
       if (isWaterCell(heights, waterLevel, seaLevel, idx)) continue;
-      heights[idx] = Math.max(center - 0.7, Math.min(center + 0.7, heights[idx]!));
+      const snap = Math.round(center);
+      heights[idx] = Math.max(snap - 0.4, Math.min(snap + 0.4, heights[idx]!));
     }
   }
 };

@@ -198,6 +198,9 @@ const lineIntersectsBox = (
   return false;
 };
 
+const segmentHitsAnyBuilding = (a: Xz, b: Xz, entries: PlannedVillage['entries']): boolean =>
+  entries.some((e) => lineIntersectsBox(a, b, e.placement));
+
 const nearestStreetPoint = (
   village: PlannedVillage,
   door: Xz,
@@ -207,8 +210,9 @@ const nearestStreetPoint = (
   let bestScore = Infinity;
   for (const edge of village.streetGraph.edges) {
     for (const pt of edge.points) {
-      const penalty = lineIntersectsBox(door, pt, box) ? 500 : 0;
-      const d = Math.hypot(door[0] - pt[0], door[1] - pt[1]) + penalty;
+      const hitSelf = lineIntersectsBox(door, pt, box) ? 500 : 0;
+      const hitOther = segmentHitsAnyBuilding(door, pt, village.entries) ? 250 : 0;
+      const d = Math.hypot(door[0] - pt[0], door[1] - pt[1]) + hitSelf + hitOther;
       if (d < bestScore) {
         bestScore = d;
         best = pt;
@@ -222,48 +226,39 @@ const buildDoorWaypoints = (
   target: Xz,
   door: Xz,
   entry: PlannedVillage['entries'][number],
-  env: VillageTerrainEnv,
 ): readonly Xz[] => {
-  const waypoints: Xz[] = [target];
-  if (lineIntersectsBox(target, door, entry.placement)) {
-    const rad = (entry.placement.facingDeg * Math.PI) / 180;
-    const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
-    const [rx, rz] = [Math.cos(rad), -Math.sin(rad)];
-    const hw = entry.placement.footprint[0] * 0.5 + 2.5;
-    const hd = entry.placement.footprint[1] * 0.5 + 2.5;
+  const itarget: Xz = [Math.round(target[0]), Math.round(target[1])];
+  const idoor: Xz = [Math.round(door[0]), Math.round(door[1])];
+  const rad = (entry.placement.facingDeg * Math.PI) / 180;
+  const [fx, fz] = [Math.round(Math.sin(rad)), Math.round(Math.cos(rad))];
+  const doorOut: Xz = [idoor[0] + fx, idoor[1] + fz];
+  const waypoints: Xz[] = [itarget];
+  if (lineIntersectsBox(itarget, doorOut, entry.placement)) {
+    const [rx, rz] = [fz, -fx];
+    const hw = Math.ceil(entry.placement.footprint[0] * 0.5) + 3;
+    const hd = Math.ceil(entry.placement.footprint[1] * 0.5) + 3;
     const side =
-      (target[0] - entry.placement.position[0]) * rx +
-        (target[1] - entry.placement.position[2]) * rz >=
+      (itarget[0] - entry.placement.position[0]) * rx +
+        (itarget[1] - entry.placement.position[2]) * rz >=
       0
         ? 1
         : -1;
     waypoints.push([
-      entry.placement.position[0] + rx * side * hw + fx * hd,
-      entry.placement.position[2] + rz * side * hw + fz * hd,
+      Math.round(entry.placement.position[0] + rx * side * hw + fx * hd),
+      Math.round(entry.placement.position[2] + rz * side * hw + fz * hd),
     ]);
   }
-  const rad = (entry.placement.facingDeg * Math.PI) / 180;
-  const [fx, fz] = [Math.sin(rad), Math.cos(rad)];
-  const doorOut: Xz = [door[0] + fx * 1.6, door[1] + fz * 1.6];
-  if (Math.hypot(doorOut[0] - target[0], doorOut[1] - target[1]) > 1.2) {
-    waypoints.push(doorOut);
+  const last = waypoints[waypoints.length - 1]!;
+  if (last[0] !== doorOut[0] && last[1] !== doorOut[1]) {
+    const elbowA: Xz = [doorOut[0], last[1]];
+    const elbowB: Xz = [last[0], doorOut[1]];
+    const clearA =
+      !lineIntersectsBox(last, elbowA, entry.placement) &&
+      !lineIntersectsBox(elbowA, doorOut, entry.placement);
+    waypoints.push(clearA ? elbowA : elbowB);
   }
-  waypoints.push(door);
-  if (waypoints.length <= 3) {
-    const startH = Math.round(
-      sampleGridBilinear(env.heights, env.gridSize, env.size, target[0], target[1]),
-    );
-    const dh = Math.abs(entry.placement.padElevation - startH);
-    const [dx, dz] = [door[0] - target[0], door[1] - target[1]];
-    const dist = Math.hypot(dx, dz);
-    if (dh >= 1 && dist < (dh + 2) * env.cellSize + 2.0 && dist > 0.2) {
-      const lateral = Math.max(2.5, (dh + 2) * env.cellSize + 2.0 - dist);
-      waypoints.splice(1, 0, [
-        (target[0] + door[0]) * 0.5 + (-dz / dist) * lateral,
-        (target[1] + door[1]) * 0.5 + (dx / dist) * lateral,
-      ]);
-    }
-  }
+  if (Math.hypot(doorOut[0] - last[0], doorOut[1] - last[1]) >= 1) waypoints.push(doorOut);
+  waypoints.push(idoor);
   return waypoints;
 };
 
@@ -271,10 +266,13 @@ const sampleDoorLaneMidPoints = (waypoints: readonly Xz[]): readonly Xz[] => {
   const midPts: Xz[] = [];
   for (let w = 1; w < waypoints.length; w += 1) {
     const [wa, wb] = [waypoints[w - 1]!, waypoints[w]!];
-    const steps = Math.max(1, Math.ceil(Math.hypot(wb[0] - wa[0], wb[1] - wa[1]) / 1.5));
+    const steps = Math.max(1, Math.ceil(Math.hypot(wb[0] - wa[0], wb[1] - wa[1])));
     for (let i = w === 1 ? 0 : 1; i <= steps; i += 1) {
       const t = i / steps;
-      midPts.push([wa[0] + (wb[0] - wa[0]) * t, wa[1] + (wb[1] - wa[1]) * t]);
+      midPts.push([
+        Math.round(wa[0] + (wb[0] - wa[0]) * t),
+        Math.round(wa[1] + (wb[1] - wa[1]) * t),
+      ]);
     }
   }
   return midPts;
@@ -291,7 +289,7 @@ const buildDoorConnectorLane = (
   const doorIdx = gridCellIndex(env, door[0], door[1]);
   if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx))
     env.heights[doorIdx] = entry.placement.padElevation;
-  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, env));
+  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry));
   const detoured = detourGraphEdgesAroundEntries(
     env,
     [

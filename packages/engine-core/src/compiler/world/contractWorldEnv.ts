@@ -1,3 +1,4 @@
+import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCaveLighting,
   WorldCaveProfile,
@@ -183,4 +184,80 @@ export interface WorldSubterraneanSocket {
   readonly id: string;
   readonly position: readonly [number, number, number];
   readonly outwardDir: readonly [number, number];
+}
+
+export interface WorldStructureDoorThreshold {
+  readonly localBlock: readonly [number, number, number];
+  readonly wall: CardinalFacing;
+}
+
+export interface WorldStructureInteriorProp {
+  readonly roomId: string;
+  readonly propId: string;
+  readonly assetAlias: string;
+  readonly at16: readonly [number, number, number];
+  readonly facing: CardinalFacing;
+}
+
+export type WorldZ3BlockShape = 'full' | 'stair' | 'slab' | 'wall' | 'fence' | 'lantern';
+
+export type WorldZ3TileRole =
+  | 'cobble_road'
+  | 'stone_brick'
+  | 'bridge_arch'
+  | 'bridge_timber'
+  | 'spruce_timber'
+  | 'spruce_planks'
+  | 'oak_planks'
+  | 'concrete_slab'
+  | 'alpine_cliff'
+  | 'dirt_path'
+  | 'lantern';
+
+export type WorldZ3AssemblyKind =
+  | 'bridge'
+  | 'foundation'
+  | 'retaining_wall'
+  | 'staircase'
+  | 'quay'
+  | 'plaza'
+  | 'gatehouse'
+  | 'well'
+  | 'road_shoulder';
+
+/** Canonical 1x1x1m Z³ integer world voxel block for civil architecture assemblies. */
+export interface WorldZ3VoxelBlock {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly shape: WorldZ3BlockShape;
+  readonly tile: WorldZ3TileRole;
+  readonly facing: 0 | 90 | 180 | 270;
+  readonly kind: WorldZ3AssemblyKind;
+  readonly ownerId?: string;
+}
+
+export interface WorldZ3BlockColumn {
+  readonly x: number;
+  readonly z: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly kind: 'foundation' | 'terrace_wall' | 'retaining_shoulder' | 'bridge_pier';
+  readonly ownerId?: string;
+}
+
+export interface WorldZ3VoxelStep {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly facing: CardinalFacing;
+  readonly halfStep?: boolean;
+  readonly ownerId?: string;
+}
+
+export interface WorldZ3CivilBlocks {
+  readonly foundations: readonly WorldZ3BlockColumn[];
+  readonly terraceWalls: readonly WorldZ3BlockColumn[];
+  readonly stairs: readonly WorldZ3VoxelStep[];
+  readonly roadShoulders: readonly WorldZ3BlockColumn[];
 }

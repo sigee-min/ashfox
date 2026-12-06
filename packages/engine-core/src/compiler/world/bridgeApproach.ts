@@ -100,7 +100,7 @@ const stampApproachCell = (
 };
 
 const stampBridgeDeckEnds = (env: ApproachStampEnv, width: number): void => {
-  const rad = Math.max(1.8, width * 0.5);
+  const rad = Math.max(2.2, width * 0.5 + 1.0);
   const rCells = Math.ceil(rad / (env.size / (env.gridSize - 1)));
   for (const b of env.own) {
     for (const s of [-1, 1] as const) {
@@ -129,6 +129,36 @@ const stampSegmentApproach = (
   }
 };
 
+const stampAbutmentBox = (env: ApproachStampEnv, ax: number, az: number, py: number): void => {
+  const half = env.size * 0.5;
+  const cellSize = env.size / (env.gridSize - 1);
+  const gx0 = Math.max(0, Math.min(env.gridSize - 2, Math.floor((ax + half) / cellSize)));
+  const gz0 = Math.max(0, Math.min(env.gridSize - 2, Math.floor((az + half) / cellSize)));
+  const rounded = Math.round(py);
+  for (const dz of [0, 1] as const) {
+    for (const dx of [0, 1] as const) {
+      const idx = (gz0 + dz) * env.gridSize + (gx0 + dx);
+      if (!isSubmergedCell(env, idx)) env.heights[idx] = rounded;
+    }
+  }
+};
+
+const stampExactAbutmentLip = (env: ApproachStampEnv): void => {
+  for (const b of env.own) {
+    for (const sign of [-1, 1] as const) {
+      const py = sign < 0 ? b.deckEnds[0] : b.deckEnds[1];
+      for (const step of [0, 1] as const) {
+        stampAbutmentBox(
+          env,
+          b.position[0] + sign * b.direction[0] * (b.span * 0.5 + step),
+          b.position[2] + sign * b.direction[1] * (b.span * 0.5 + step),
+          py,
+        );
+      }
+    }
+  }
+};
+
 const stampApproachTerrain = (
   env: ApproachStampEnv,
   pts: readonly (readonly [number, number, number])[],
@@ -141,6 +171,7 @@ const stampApproachTerrain = (
   for (let i = 1; i < pts.length; i += 1) {
     if (changed[i - 1] || changed[i]) stampSegmentApproach(env, pts[i - 1]!, pts[i]!, rad, rCells);
   }
+  stampExactAbutmentLip(env);
 };
 
 const gradeSingleRoadApproaches = (
@@ -154,7 +185,7 @@ const gradeSingleRoadApproaches = (
   const locked = pts.map(
     (p, i) => i === 0 || i === pts.length - 1 || Boolean(findBridgeDeckAt(env.own, p[0], p[2])),
   );
-  const limit = Math.min(0.28, road.maxSlopeLimit * 0.8);
+  const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
   let a = 0;
   while (a < pts.length - 1) {
     let b = a + 1;
@@ -162,7 +193,7 @@ const gradeSingleRoadApproaches = (
     clampApproachSpan(pts, a, b, limit);
     a = b;
   }
-  const changed = pts.map((p, i) => Math.abs(p[1] - road.points[i]![1]) > 0.2);
+  const changed = pts.map((p, i) => Math.abs(p[1] - road.points[i]![1]) > 0.05);
   stampApproachTerrain(env, pts, changed, road.width);
   return { ...road, points: pts.map((p) => [p[0], round2(p[1]), p[2]] as const) };
 };

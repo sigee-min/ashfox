@@ -1,11 +1,18 @@
-import { round2 } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle, WorldSourceUnit } from '../../project/world/contract';
 import { gradeBridgeBankPairs } from './bridgeBanks';
-import { bridgeAxisNear, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
+import {
+  bridgeAxisNear,
+  isPointOnBridgeDeck,
+  snapBridgeDirection,
+  type BridgeDeckFootprint,
+} from './bridgeDeck';
 import { toDeckFootprints } from './bridgeAlign';
 import {
   densifyPts2d,
   mergeOverlappingPlans,
+  snapBridgeAt,
+  snapEvenBridgeSpan,
+  trimPlanPastPrev,
   widenPlanToDryBanks,
   type BridgeSynthWater,
   type Pt2,
@@ -172,21 +179,23 @@ const buildAuthoredPlans = (
   const pts3 = pts.map(([x, z]): readonly [number, number, number] => [x, 0, z]);
   return source.bridges
     .filter((b) => b.onRoad === roadName)
-    .map((b) =>
-      widenPlanToDryBanks(
+    .map((b) => {
+      const snappedAt = snapBridgeAt(b.at);
+      const snappedSpan = snapEvenBridgeSpan(b.span);
+      return widenPlanToDryBanks(
         {
           name: b.name,
           onRoad: roadName,
-          at: b.at,
-          direction: bridgeAxisNear(pts3, b.at[0], b.at[1], b.span),
-          span: b.span,
-          width: b.width ?? roadWidth,
+          at: snappedAt,
+          direction: bridgeAxisNear(pts3, snappedAt[0], snappedAt[1], snappedSpan),
+          span: snappedSpan,
+          width: Math.max(1, Math.round(b.width ?? roadWidth)),
           style: b.style,
           auto: false,
         },
         water,
-      ),
-    );
+      );
+    });
 };
 
 const buildClusterAutoPlan = (
@@ -208,15 +217,14 @@ const buildClusterAutoPlan = (
   const dz = pb[1] - pa[1];
   const rawLen = Math.hypot(dx, dz);
   if (rawLen < 1.5) return null;
-  const span = Math.max(6, Math.min(64, round2(rawLen)));
+  const span = snapEvenBridgeSpan(rawLen);
   const canAuto =
     cluster.maxRiverMask >= RIVER_MIN_MASK ||
     cluster.hasInlandWater ||
     (cluster.nearLake && span <= 48);
   if (!canAuto) return null;
-  const cx = round2((pa[0] + pb[0]) * 0.5);
-  const cz = round2((pa[1] + pb[1]) * 0.5);
-  const dir: readonly [number, number] = [dx / rawLen, dz / rawLen];
+  const [cx, cz] = snapBridgeAt([(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5]);
+  const dir = snapBridgeDirection(dx, dz).dir;
   const midIdx = worldGridIndex(water, cx, cz);
   const bedH = sampleGridBilinear(water.heights, water.gridSize, water.size, cx, cz);
   const clearance = Math.max(water.waterLevel[midIdx]!, water.seaLevel) - bedH;
@@ -226,7 +234,7 @@ const buildClusterAutoPlan = (
     at: [cx, cz],
     direction: dir,
     span,
-    width: roadWidth,
+    width: Math.max(1, Math.round(roadWidth)),
     style: resolveBridgeStyle(regime, span, clearance),
     auto: true,
   };
@@ -280,6 +288,21 @@ const splitCurvedCluster = (
   ];
 };
 
+const plansOverlap = (prev: ResolvedBridgePlan, plan: ResolvedBridgePlan): boolean => {
+  const [dx, dz] = [plan.at[0] - prev.at[0], plan.at[1] - prev.at[1]];
+  const dot = Math.abs(
+    prev.direction[0] * plan.direction[0] + prev.direction[1] * plan.direction[1],
+  );
+  if (dot >= 0.7) {
+    const along = Math.abs(dx * prev.direction[0] + dz * prev.direction[1]);
+    const across = Math.abs(-dx * prev.direction[1] + dz * prev.direction[0]);
+    return (
+      along < (prev.span + plan.span) * 0.5 + 2 && across < (prev.width + plan.width) * 0.5 + 3
+    );
+  }
+  return Math.hypot(dx, dz) < Math.min(prev.span, plan.span) * 0.5;
+};
+
 const appendClusterBridgePlan = (
   authored: readonly ResolvedBridgePlan[],
   clusters: ReturnType<typeof mergeAdjacentClusters>,
@@ -304,14 +327,18 @@ const appendClusterBridgePlan = (
     );
     if (!rawPlan) continue;
     const plan = widenPlanToDryBanks(rawPlan, water);
-    const overlapIdx = out.findIndex(
-      (prev) =>
-        Math.hypot(prev.at[0] - plan.at[0], prev.at[1] - plan.at[1]) <
-        Math.min(prev.span, plan.span) * 0.75,
-    );
+    const overlapIdx = out.findIndex((prev) => plansOverlap(prev, plan));
     if (overlapIdx >= 0) {
-      const merged = mergeOverlappingPlans(out[overlapIdx]!, plan, water);
-      if (merged) out[overlapIdx] = merged;
+      const prev = out[overlapIdx]!;
+      const merged = mergeOverlappingPlans(prev, plan, water);
+      if (merged) {
+        out[overlapIdx] = merged;
+        continue;
+      }
+      const trimmed = trimPlanPastPrev(prev, plan);
+      if (!trimmed) continue;
+      out.push(trimmed);
+      autoCount += 1;
       continue;
     }
     out.push(plan);
