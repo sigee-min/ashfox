@@ -51,15 +51,6 @@ export interface LayerDrawSource {
   readonly prop?: BakedStaticPropPrimitive;
 }
 
-const cropRgba = (src: Uint8Array, srcW: number, w: number, h: number): Uint8Array => {
-  if (w === srcW) return src.subarray(0, w * h * 4);
-  const out = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y += 1) {
-    out.set(src.subarray(y * srcW * 4, (y * srcW + w) * 4), y * w * 4);
-  }
-  return out;
-};
-
 const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
   if (tex.pbr?.baseColorPngBase64) {
     return decodePngBase64Rgba(tex.pbr.baseColorPngBase64)?.rgba;
@@ -69,22 +60,20 @@ const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
   return canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
 };
 
-const extractSlice = (tex: TextureAsset, cropHalf: boolean): SourceRgbaSlice | undefined => {
-  const fullBase = decodeBaseSlice(tex);
-  if (!fullBase) return undefined;
-  const w = cropHalf ? Math.max(1, Math.floor(tex.width / 2)) : tex.width;
-  const h = cropHalf ? Math.max(1, Math.floor(tex.height / 2)) : tex.height;
+const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
+  const base = decodeBaseSlice(tex);
+  if (!base) return undefined;
   const mrDec = tex.pbr?.metallicRoughnessPngBase64
     ? decodePngBase64Rgba(tex.pbr.metallicRoughnessPngBase64)
     : null;
   const nDec = tex.pbr?.normalPngBase64 ? decodePngBase64Rgba(tex.pbr.normalPngBase64) : null;
   return {
     id: tex.id,
-    width: w,
-    height: h,
-    base: cropHalf ? cropRgba(fullBase, tex.width, w, h) : fullBase,
-    ...(mrDec ? { mr: cropHalf ? cropRgba(mrDec.rgba, mrDec.width, w, h) : mrDec.rgba } : {}),
-    ...(nDec ? { normal: cropHalf ? cropRgba(nDec.rgba, nDec.width, w, h) : nDec.rgba } : {}),
+    width: tex.width,
+    height: tex.height,
+    base,
+    ...(mrDec ? { mr: mrDec.rgba } : {}),
+    ...(nDec ? { normal: nDec.rgba } : {}),
     roughness: tex.pbr?.roughness ?? 0.88,
     metallic: tex.pbr?.metallic ?? 0,
   };
@@ -112,7 +101,6 @@ const demoteRepeatingBatch = (batch: StructureBakedBatch): StructureBakedBatch =
 
 /** Check whether a baked structure batch requires UV tiling demotion before atlas packing. */
 export const batchNeedsDemote = (batch: StructureBakedBatch): boolean => {
-  if (batch.textureId.startsWith('struct_opaque_')) return true;
   for (let i = 0; i < batch.uvs.length; i += 1) {
     const v = batch.uvs[i]!;
     if (v < -1e-4 || v > 1 + 1e-4) return true;
@@ -165,12 +153,10 @@ export const makeAtlasTextureAsset = (
 const resolveCachedSlice = (
   sliceCache: Map<string, SourceRgbaSlice | undefined>,
   tex: TextureAsset | undefined,
-  cropHalf: boolean,
 ): SourceRgbaSlice | undefined => {
   if (!tex) return undefined;
-  const key = `${tex.id}:${cropHalf ? 1 : 0}`;
-  if (!sliceCache.has(key)) sliceCache.set(key, extractSlice(tex, cropHalf));
-  return sliceCache.get(key);
+  if (!sliceCache.has(tex.id)) sliceCache.set(tex.id, extractSlice(tex));
+  return sliceCache.get(tex.id);
 };
 
 const propToDrawSource = (
@@ -185,7 +171,7 @@ const propToDrawSource = (
     uvs: prop.uvs ?? defaultUvs(vCount),
     colors: buildSolidColors(vCount),
     indices: prop.indices,
-    slice: resolveCachedSlice(sliceCache, prop.texture, false),
+    slice: resolveCachedSlice(sliceCache, prop.texture),
     prop,
   };
 };
@@ -206,11 +192,7 @@ export const collectLayerSources = (
       uvs: b.uvs.length > 0 ? b.uvs : defaultUvs(b.positions.length / 3),
       colors: b.colors.length > 0 ? b.colors : buildSolidColors(b.positions.length / 3),
       indices: b.indices,
-      slice: resolveCachedSlice(
-        sliceCache,
-        textures[b.textureId],
-        raw.textureId.startsWith('struct_opaque_'),
-      ),
+      slice: resolveCachedSlice(sliceCache, textures[b.textureId]),
       rawBatch: raw,
     };
   });

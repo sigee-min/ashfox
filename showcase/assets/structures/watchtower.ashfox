@@ -16,7 +16,7 @@ structure watchtower {
   preview cutaway { sheet = cutaway; }
 
   palette {
-    rubble = mix("minecraft:cobblestone" * 55%, "minecraft:stone_bricks" * 30%, "minecraft:andesite" * 15%);
+    rubble = mix("minecraft:cobblestone" * 80%, "minecraft:mossy_cobblestone" * 20%);
     moss_rubble = "minecraft:mossy_cobblestone";
     quoin = "minecraft:stone_bricks";
     plaster = mix("minecraft:white_terracotta" * 80%, "minecraft:calcite" * 20%);

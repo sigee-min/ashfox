@@ -113,7 +113,7 @@ for (let target = 0; target < 360; target += 15) {
 {
   const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   for (const tile of ['mossy_cobblestone', 'stone_bricks', 'oak_planks']) {
-    const surf = synthesizeProceduralStructureTile(tile, 128, 7, 0);
+    const surf = synthesizeProceduralStructureTile(tile, 128, 7);
     const mean = [0, 0, 0];
     let covered = 0;
     for (let i = 0; i < surf.rgba.length; i += 4) {

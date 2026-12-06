@@ -52,32 +52,32 @@ const emitWallCourseQuads = (
   bot0: number,
   bot1: number,
   topY: number,
-  vSegs: number,
   normal: readonly [number, number, number],
   rect: readonly [number, number, number, number],
-  uFrac: number,
 ): void => {
   const [u0, v0, u1, v1] = rect;
-  const ua = u0;
-  const ub = u0 + (u1 - u0) * uFrac;
+  const minBot = Math.min(bot0, bot1);
+  const totalDrop = Math.max(0.1, topY - minBot);
+  const vSegs = Math.max(1, Math.ceil(totalDrop / COURSE_H_M));
+  const vSpan = v1 - v0;
+  const vAt = (bandTop: number, y: number): number =>
+    v0 + vSpan * Math.min(1, Math.max(0, (bandTop - y) / COURSE_H_M));
+  const aoAt = (y: number): number =>
+    0.72 + 0.24 * Math.min(1, Math.max(0, (y - minBot) / totalDrop));
   for (let s = 0; s < vSegs; s += 1) {
-    const f0 = s / vSegs;
-    const f1 = (s + 1) / vSegs;
-    const y0a = bot0 + (topY - bot0) * f0;
-    const y0b = bot0 + (topY - bot0) * f1;
-    const y1a = bot1 + (topY - bot1) * f0;
-    const y1b = bot1 + (topY - bot1) * f1;
-    const avgH = (y0b - y0a + (y1b - y1a)) * 0.5;
-    const vFrac = Math.min(1, Math.max(0.05, avgH / COURSE_H_M));
-    const vb = v0 + (v1 - v0) * vFrac;
-    const ao0 = 0.72 + 0.24 * f0;
-    const ao1 = 0.72 + 0.24 * f1;
+    const bandTop = topY - s * COURSE_H_M;
+    const bandBot = bandTop - COURSE_H_M;
+    const y0b = Math.max(bot0, bandTop);
+    const y0a = Math.max(bot0, bandBot);
+    const y1b = Math.max(bot1, bandTop);
+    const y1a = Math.max(bot1, bandBot);
+    if (y0b <= y0a + 1e-5 && y1b <= y1a + 1e-5) continue;
     pushTerrainQuad(
       buf,
       [x0, y0a, z0, x0, y0b, z0, x1, y1b, z1, x1, y1a, z1],
       normal,
-      [ua, vb, ua, v0, ub, v0, ub, vb],
-      aoQuadUv1(ao0, ao1, ao1, ao0),
+      [u0, vAt(bandTop, y0a), u0, vAt(bandTop, y0b), u1, vAt(bandTop, y1b), u1, vAt(bandTop, y1a)],
+      aoQuadUv1(aoAt(y0a), aoAt(y0b), aoAt(y1b), aoAt(y1a)),
     );
   }
 };
@@ -98,10 +98,7 @@ const emitEdgeStrips = (
   if (len < 1e-4) return;
   // Counter-clockwise corner order (-hw,-hd) -> (hw,-hd) -> (hw,hd) -> (-hw,hd): outward normal is (dz, -dx) in XZ.
   const normal: readonly [number, number, number] = [dz / len, 0, -dx / len];
-  const segs = Math.max(1, Math.ceil(len / STRIP_LEN_M));
-  const maxDrop = Math.max(0.1, topY - a.botY, topY - b.botY);
-  const vSegs = Math.max(1, Math.ceil(maxDrop / COURSE_H_M));
-  const uFrac = Math.min(1, len / segs / STRIP_LEN_M);
+  const segs = Math.max(1, Math.round(len / STRIP_LEN_M));
   for (let i = 0; i < segs; i += 1) {
     const t0 = i / segs;
     const t1 = (i + 1) / segs;
@@ -112,7 +109,7 @@ const emitEdgeStrips = (
     if (!inChunkRect((x0 + x1) * 0.5, (z0 + z1) * 0.5, originX, originZ, spanM)) continue;
     const bot0 = a.botY + (b.botY - a.botY) * t0;
     const bot1 = a.botY + (b.botY - a.botY) * t1;
-    emitWallCourseQuads(buf, x0, z0, x1, z1, bot0, bot1, topY, vSegs, normal, rect, uFrac);
+    emitWallCourseQuads(buf, x0, z0, x1, z1, bot0, bot1, topY, normal, rect);
   }
 };
 
@@ -135,11 +132,10 @@ const emitCollarTopEdge = (
 ): void => {
   const len = Math.hypot(outB.x - outA.x, outB.z - outA.z);
   if (len < 1e-4) return;
-  const segs = Math.max(1, Math.ceil(len / STRIP_LEN_M));
+  const segs = Math.max(1, Math.round(len / STRIP_LEN_M));
   const [u0, v0, u1, v1] = rect;
-  const ub = u0 + (u1 - u0) * Math.min(1, len / segs / STRIP_LEN_M);
   const vb = v0 + (v1 - v0) * Math.min(1, PLINTH_COLLAR_M);
-  const uv = [u0, v0, u0, vb, ub, vb, ub, v0];
+  const uv = [u0, v0, u0, vb, u1, vb, u1, v0];
   const uv1 = aoQuadUv1(0.92, 0.84, 0.84, 0.92);
   for (let i = 0; i < segs; i += 1) {
     const t0 = i / segs;
@@ -181,7 +177,7 @@ export const emitVillagePlinthGeometry = (
   ) {
     return;
   }
-  const rect = atlasTileUvRect('alpine_cliff');
+  const rect = atlasTileUvRect('cobble_road');
   const outer = rotatedPlinthCorners(plinth, PLINTH_COLLAR_M);
   const inner = rotatedPlinthCorners(plinth, 0);
   const topY = plinth.topY + PLINTH_LIP_M;

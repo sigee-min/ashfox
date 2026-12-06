@@ -73,16 +73,12 @@ const PACKED_ATLAS_CACHE = new Map<
   { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
 >();
 
-const cachedSurface = (
-  tileId: string,
-  seed: number,
-  variant: number,
-): StructureProceduralSurface => {
+const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface => {
   const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
-  const key = `${tileId}|${STRUCTURE_TILE_PX}|${effSeed}|${variant}`;
+  const key = `${tileId}|${STRUCTURE_TILE_PX}|${effSeed}`;
   let hit = SURFACE_CACHE.get(key);
   if (!hit) {
-    hit = synthesizeProceduralStructureTile(tileId, STRUCTURE_TILE_PX, effSeed, variant);
+    hit = synthesizeProceduralStructureTile(tileId, STRUCTURE_TILE_PX, effSeed);
     if (SURFACE_CACHE.size < 512) SURFACE_CACHE.set(key, hit);
   }
   return hit;
@@ -232,7 +228,7 @@ const buildPackedLayerAtlas = (
     };
     rects.set(rectKey, subRect);
     layerRects.push([rectKey, subRect]);
-    blitSurface(sheet, cachedSurface(tileId, seed, 0), px0, py0, 1);
+    blitSurface(sheet, cachedSurface(tileId, seed), px0, py0, 1);
   }
   const asset = encodeSheetAsset(textureId, layer, sheet, true);
   if (PACKED_ATLAS_CACHE.size < 64) PACKED_ATLAS_CACHE.set(cacheKey, { asset, rects: layerRects });
@@ -257,7 +253,7 @@ export const buildPackedStructureAtlases = (
   return { textures, rects };
 };
 
-const buildMultiTileTexture = (
+const buildSingleTileTexture = (
   layer: AtlasBatchLayer,
   tileId: string,
   seed: number,
@@ -267,19 +263,15 @@ const buildMultiTileTexture = (
   const cached = TILE_TEX_CACHE.get(cacheKey);
   if (cached) return cloneTex(cached);
   const tilePx = STRUCTURE_TILE_PX;
-  const size = tilePx * 2;
   const textureId = structureTileTextureId(layer, tileId);
-  const sheet = createSheetBuffers(size, size, layer === 'cutout' ? 0 : 255);
-  for (let variant = 0; variant < 4; variant += 1) {
-    const [ox, oy] = [(variant & 1) * tilePx, (variant >> 1) * tilePx];
-    blitSurface(sheet, cachedSurface(tileId, effSeed, variant), ox, oy, 0);
-  }
+  const sheet = createSheetBuffers(tilePx, tilePx, layer === 'cutout' ? 0 : 255);
+  blitSurface(sheet, cachedSurface(tileId, effSeed), 0, 0, 0);
   const asset = encodeSheetAsset(textureId, layer, sheet, false);
   if (TILE_TEX_CACHE.size < 256) TILE_TEX_CACHE.set(cacheKey, asset);
   return cloneTex(asset);
 };
 
-/** Builds 2x2 periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
+/** Builds 1x1 toroidal periodic 128px-per-meter PBR + Height tile textures for repeating structure batches. */
 export const buildStructureTileTextures = (
   requests: readonly {
     readonly layer: AtlasBatchLayer;
@@ -300,7 +292,7 @@ export const buildStructureTileTextures = (
     const key = `${id}\u0000${STRUCTURE_TILE_PX}\u0000${cacheSeed}`;
     let asset = cache?.get(key);
     if (!asset) {
-      asset = deepFreeze(buildMultiTileTexture(req.layer, req.tileId, seed));
+      asset = deepFreeze(buildSingleTileTexture(req.layer, req.tileId, seed));
       cache?.set(key, asset);
     }
     textures[id] = asset;

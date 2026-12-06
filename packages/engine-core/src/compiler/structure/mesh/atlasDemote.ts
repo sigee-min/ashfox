@@ -27,8 +27,8 @@ export const finalizeMeshBatchBuffers = (batch: DemotableBatch) => ({
 export const countMultiQuadSavings = (b: DemotableBatch): number => {
   let saved = 0;
   for (let i = 0; i < b.uvs.length; i += 8) {
-    const mw = Math.max(1, Math.round(Math.abs(b.uvs.at(i + 2) - b.uvs.at(i)) * 2));
-    const mh = Math.max(1, Math.round(Math.abs(b.uvs.at(i + 1) - b.uvs.at(i + 5)) * 2));
+    const mw = Math.max(1, Math.round(Math.abs(b.uvs.at(i + 2) - b.uvs.at(i))));
+    const mh = Math.max(1, Math.round(Math.abs(b.uvs.at(i + 1) - b.uvs.at(i + 5))));
     saved += mw * mh - 1;
   }
   return saved;
@@ -96,8 +96,8 @@ export const appendDemotedFullBatch = (dst: DemotableBatch, src: DemotableBatch)
   const quadCount = src.indices.length / 6;
   for (let q = 0; q < quadCount; q += 1) {
     const u0 = q * 8;
-    const mw = Math.max(1, Math.round(Math.abs(src.uvs.at(u0 + 2) - src.uvs.at(u0)) * 2));
-    const mh = Math.max(1, Math.round(Math.abs(src.uvs.at(u0 + 1) - src.uvs.at(u0 + 5)) * 2));
+    const mw = Math.max(1, Math.round(Math.abs(src.uvs.at(u0 + 2) - src.uvs.at(u0))));
+    const mh = Math.max(1, Math.round(Math.abs(src.uvs.at(u0 + 1) - src.uvs.at(u0 + 5))));
     if (mw === 1 && mh === 1) {
       const outBase = dst.positions.length / 3;
       const vBase = q * 4;
@@ -121,7 +121,7 @@ export const appendDemotedFullBatch = (dst: DemotableBatch, src: DemotableBatch)
         src.uvs.at(u0 + 7),
       );
       for (let k = 0; k < 8; k += 2) {
-        dst.uvs.push2((src.uvs.at(u0 + k) - uMin) * 2, (src.uvs.at(u0 + k + 1) - vMin) * 2);
+        dst.uvs.push2(src.uvs.at(u0 + k) - uMin, src.uvs.at(u0 + k + 1) - vMin);
       }
       dst.indices.pushQuadIndices(outBase, flipped);
     } else {

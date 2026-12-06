@@ -302,12 +302,12 @@ const meanVal = (arr: Float32Array): number => {
 const testArchitecturalPbrClasses = (): void => {
   assert.equal(tileSemantics('scifi_rib').pbr, 'brushed_metal');
   assert.equal(
-    meanVal(synthesizeProceduralStructureTile('brushed_metal', 128, 1, 0).metallic) >= 0.9,
+    meanVal(synthesizeProceduralStructureTile('brushed_metal', 128, 1).metallic) >= 0.9,
     true,
   );
   assert.equal(tileSemantics('anodized_mullion').pbr, 'anodized_metal');
   assert.equal(
-    meanVal(synthesizeProceduralStructureTile('anodized_metal', 128, 1, 0).roughness) < 0.5,
+    meanVal(synthesizeProceduralStructureTile('anodized_metal', 128, 1).roughness) < 0.5,
     true,
   );
   assert.equal(tileSemantics('riveted_iron').pbr, 'corrugated_steel');
@@ -327,7 +327,7 @@ const testArchitecturalPbrClasses = (): void => {
     'concrete_coping',
   ]) {
     assert.equal(tileSemantics(tile).pbr, 'architectural_concrete', tile);
-    const meanR = meanVal(synthesizeProceduralStructureTile(tile, 128, 1, 0).roughness);
+    const meanR = meanVal(synthesizeProceduralStructureTile(tile, 128, 1).roughness);
     assert.ok(meanR < 0.85, `${tile} should be smoother than rough stone (${meanR})`);
   }
 
@@ -337,7 +337,7 @@ const testArchitecturalPbrClasses = (): void => {
   assert.equal(describeBlockState('minecraft:polished_andesite').top, 'polished_andesite');
   assert.equal(describeBlockState('minecraft:polished_deepslate_stairs').top, 'deepslate_tiles');
 
-  const concreteSurf = synthesizeProceduralStructureTile('light_gray_concrete', 128, 1, 0);
+  const concreteSurf = synthesizeProceduralStructureTile('light_gray_concrete', 128, 1);
   assert.equal(concreteSurf.size, 128);
   let minConcreteH = 255;
   let maxConcreteH = 0;

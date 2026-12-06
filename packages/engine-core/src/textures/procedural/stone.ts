@@ -11,6 +11,7 @@ import {
   warpedFbm2,
 } from './noise';
 import { STONE_PALETTES as S } from './palette';
+import { sampleCobbleKernel } from './structureBase';
 
 const pebbleTint = (h: number) => {
   if (h < 0.22) return S.pebbleDark;
@@ -40,16 +41,16 @@ export const sampleRiverbedPebble = (u: number, v: number): TexelSample => {
 };
 
 export const sampleCobbleRoad = (u: number, v: number): TexelSample => {
-  const pavers = periodicVoronoi2(u + 0.1, v + 0.1, 5, 5, 0.68, 1213);
-  const grain = periodicFbm2(u, v, 18, 18, 3, 1249);
-  const mask = smoothstep(0.055, 0.14, pavers.edge);
-  const dome = smoothstep(0.05, 0.28, pavers.edge) * 0.55 + grain * 0.15;
-  const tone =
-    pavers.cellHash < 0.32 ? S.cobbleDark : pavers.cellHash < 0.72 ? S.cobbleMid : S.cobbleLight;
-  const rgb = mixRgb(S.mortarDark, mixRgb(tone, S.cobbleLight, grain * 0.22), mask);
-  const height = clamp(0.14 + mask * (0.26 + dome * 0.58), 0, 1);
-  const roughness = clamp(0.92 - mask * 0.16 - grain * 0.05, 0.68, 0.94);
-  return { rgb, height, roughness, region: 'cobble' };
+  const s = sampleCobbleKernel(u, v, 0, {
+    dark: S.cobbleDark,
+    mid: S.cobbleMid,
+    light: S.cobbleLight,
+    mortar: S.mortarDark,
+    cells: 5,
+    jitter: 0.68,
+    baseSeed: 1213,
+  });
+  return { rgb: s.rgb, height: s.height, roughness: s.roughness, region: 'cobble' };
 };
 
 export const sampleAlpineRock = (u: number, v: number): TexelSample => {

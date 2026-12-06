@@ -26,8 +26,8 @@ interface PlasterParams {
  */
 const sampleTroweledPlaster =
   (p: PlasterParams): StructureTileFn =>
-  (u, v, seed, variant) => {
-    const sOff = (variant & 3) * 0.25 + (seed % 89) * 0.013;
+  (u, v, seed) => {
+    const sOff = (seed % 89) * 0.013;
     const warp = (periodicFbm2(u + sOff, v, 4, 4, 2, p.baseSeed) - 0.5) * 0.14;
     const trowelArc = Math.sin((u * 3 + v * 2 + warp * 3.8) * Math.PI * 2) * 0.5 + 0.5;
     const smear = warpedFbm2(u + sOff, v, 5, 5, 0.11, 2, p.baseSeed + 31);
@@ -96,15 +96,15 @@ interface ConcreteParams {
 /** Board-formed dressed architectural concrete with horizontal lift joints and recessed tie cones. */
 const sampleArchitecturalConcrete =
   (p: ConcreteParams): StructureTileFn =>
-  (u, v, seed, variant) => {
+  (u, v, seed) => {
     const courses = 4;
     const row = Math.floor(v * courses);
     const lv = fract(v * courses);
     const seamMask = smoothstep(0.03, 0.09, Math.min(lv, 1 - lv));
-    const grain = warpedFbm2(u + (variant & 3) * 0.25, v, 8, 12, 0.05, 3, p.baseSeed);
+    const grain = warpedFbm2(u, v, 8, 12, 0.05, 3, p.baseSeed);
     const pit = periodicVoronoi2(u, v, 16, 16, 0.88, p.baseSeed + 37);
     const pitDip = (1 - smoothstep(0.05, 0.2, pit.f1)) * (pit.cellHash > 0.7 ? 0.1 : 0);
-    const rowTone = hashTileCell(row, variant, seed + p.baseSeed);
+    const rowTone = hashTileCell(row, 0, seed + p.baseSeed);
 
     let face = mixRgb(p.dark, p.mid, 0.35 + rowTone * 0.4 + grain * 0.25);
     face = mixRgb(face, p.light, smoothstep(0.6, 0.94, grain) * 0.35);
@@ -197,8 +197,8 @@ export const sampleSmoothQuartz = sampleArchitecturalConcrete({
   baseSeed: 7561,
 });
 
-export const sampleSand: StructureTileFn = (u, v, seed, variant) => {
-  const sOff = (variant & 3) * 0.25 + (seed % 43) * 0.017;
+export const sampleSand: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 43) * 0.017;
   const ripple =
     Math.sin((u * 4 + v * 2 + periodicFbm2(u + sOff, v, 6, 6, 2, 7603) * 0.9) * Math.PI * 2) * 0.5 +
     0.5;
@@ -207,8 +207,8 @@ export const sampleSand: StructureTileFn = (u, v, seed, variant) => {
   return texel(rgb, 0.3 + ripple * 0.42 + grain * 0.18, 0.92 - grain * 0.06);
 };
 
-export const sampleGravel: StructureTileFn = (u, v, seed, variant) => {
-  const sOff = (variant & 3) * 0.25 + (seed % 47) * 0.015;
+export const sampleGravel: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 47) * 0.015;
   const peb = periodicVoronoi2(u + sOff, v, 9, 9, 0.88, 7703);
   const mask = smoothstep(0.04, 0.14, peb.edge);
   const tone =

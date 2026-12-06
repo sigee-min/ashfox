@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describeVirtualModule, virtualLibraryLogicalPath, type DirectoryFile } from '../../src';
@@ -136,39 +135,15 @@ const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Arra
   }
   return out;
 };
-const digest16 = (bytes: Uint8Array): string =>
-  crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-
-const slotDigest = (slot: number, dx = 0, dy = 0): string =>
-  [images.base, images.mr, images.normal]
-    .map((im) => digest16(innerTile(im, slot, dx, dy)))
-    .join(' ');
-
 const ALBEDO_SLOT_COUNT = 30;
-const VARIANT_PHASE_PX = [
-  [SPEC.tilePx / 2, SPEC.tilePx / 2],
-  [SPEC.tilePx / 4, (SPEC.tilePx * 3) / 4],
-] as const;
-let variantSlots = 0;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
-  const slots = Array.from(ATLAS_SLOT_ALBEDO).flatMap((a, i) =>
-    a === albedo && i !== albedo ? [i] : [],
-  );
-  for (let v = 1; v <= 2 && v - 1 < slots.length; v += 1) {
-    const slot = slots[v - 1]!;
-    variantSlots += 1;
-    assert.equal(ATLAS_SLOT_ALBEDO[slot], albedo);
-    const [dx, dy] = VARIANT_PHASE_PX[v - 1]!;
-    assert.equal(slotDigest(slot), slotDigest(albedo, dx, dy), `slot ${slot} is albedo ${albedo}`);
-  }
 }
-assert.equal(ALBEDO_SLOT_COUNT + variantSlots + PROP_SURFACE_ROLES.length, ATLAS_SLOT_COUNT);
+assert.equal(ALBEDO_SLOT_COUNT + PROP_SURFACE_ROLES.length, ATLAS_SLOT_COUNT);
 assert.ok(
   ATLAS_SLOT_COUNT <= 64,
   `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (2048x2048)`,
 );
-assert.equal(variantSlots, 14, 'grass, tropical grass, dirt, sand, snow, rock and moss vary');
 
 for (const role of PROP_SURFACE_ROLES) {
   const slot = propRoleSlotIndex(role);

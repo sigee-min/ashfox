@@ -17,7 +17,7 @@ structure timber_house {
   preview interior { sheet = interior; }
 
   palette {
-    cobble = mix("minecraft:cobblestone" * 70%, "minecraft:andesite" * 30%);
+    cobble = mix("minecraft:cobblestone" * 80%, "minecraft:mossy_cobblestone" * 20%);
     moss_cobble = "minecraft:mossy_cobblestone";
     stone_brick = "minecraft:stone_bricks";
     plaster = mix("minecraft:white_terracotta" * 70%, "minecraft:calcite" * 30%);

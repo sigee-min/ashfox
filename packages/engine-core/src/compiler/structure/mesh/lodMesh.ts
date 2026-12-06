@@ -98,13 +98,7 @@ export const emitSlice = (
     [ctx.from[ax], ctx.to[ax]] = [s + off[ax]!, s + 1 + off[ax]!];
     [ctx.from[uAx], ctx.to[uAx]] = [u + off[uAx]!, u + mw + off[uAx]!];
     [ctx.from[vAx], ctx.to[vAx]] = [v + off[vAx]!, v + mh + off[vAx]!];
-    (c.rotated ? writeQuadUvRotated : writeQuadUv)(
-      ctx.uvs,
-      (u & 1) * 0.5,
-      (v & 1) * 0.5,
-      mw * 0.5,
-      mh * 0.5,
-    );
+    (c.rotated ? writeQuadUvRotated : writeQuadUv)(ctx.uvs, 0, 0, mw, mh);
     const b = batchFor(ctx, c.layer, c.tile, true);
     if (!ctx.horizon && (mw > 1 || mh > 1)) ctx.rep.add(`${c.layer}:${b.textureId}`);
     pushLodQuad(ctx, b, dir, c.cols, c.flip);
@@ -136,7 +130,7 @@ const emitQuads = (
     const sh = shOf(ctx, pos, dir, layer === 'emissive', false);
     fillCols(ctx, tile, sh.colors);
     if (spec) writeSpecBoxUv(dir, spec, ctx.uvs);
-    else writeQuadUv(ctx.uvs, 0, 0, 0.5, 0.5);
+    else writeQuadUv(ctx.uvs, 0, 0, 1, 1);
     pushLodQuad(ctx, batchFor(ctx, layer, tile, false), dir, ctx.cols, sh.flip);
     count += 1;
   }
@@ -168,7 +162,7 @@ const pushWedge = (
   for (let i = 0; i < 4; i += 1) {
     b.normals.push3(sN[0]!, sN[1]!, sN[2]!);
     b.colors.push3(cols[0]!, cols[1]!, cols[2]!);
-    if (uv) b.uvs.push2(i === 1 || i === 2 ? 0.5 : 0, i >= 2 ? 0.5 : 0);
+    if (uv) b.uvs.push2(i === 1 || i === 2 ? 1 : 0, i >= 2 ? 1 : 0);
   }
   for (const o of ord) b.indices.push(base + o);
 };

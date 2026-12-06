@@ -1,3 +1,4 @@
+import { writeSobelNormal } from '../../../../textures/procedural/noise';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   type AshfoxBlockSettings,
@@ -152,19 +153,19 @@ export const tileSurfaceNormals = (
   const out = new Float32Array(n * n * 3);
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {
-      const gx =
-        (h(x + 1, y - 1) + 2 * h(x + 1, y) + h(x + 1, y + 1) - h(x - 1, y - 1)) / 8 -
-        (2 * h(x - 1, y) + h(x - 1, y + 1)) / 8;
-      const gyDown =
-        (h(x - 1, y + 1) + 2 * h(x, y + 1) + h(x + 1, y + 1) - h(x - 1, y - 1)) / 8 -
-        (2 * h(x, y - 1) + h(x + 1, y - 1)) / 8;
-      const nx = -gx * scale;
-      const ny = gyDown * scale;
-      const len = Math.hypot(nx, ny, 1);
-      const o = (y * n + x) * 3;
-      out[o] = nx / len;
-      out[o + 1] = ny / len;
-      out[o + 2] = 1 / len;
+      writeSobelNormal(
+        out,
+        y * n + x,
+        h(x - 1, y - 1),
+        h(x, y - 1),
+        h(x + 1, y - 1),
+        h(x - 1, y),
+        h(x + 1, y),
+        h(x - 1, y + 1),
+        h(x, y + 1),
+        h(x + 1, y + 1),
+        scale,
+      );
     }
   }
   return out;

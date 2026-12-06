@@ -103,9 +103,9 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
 type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => TerrainAtlasTile | null;
 
 const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.58) return p01 > 0.9 ? 'riverbed_pebble' : 'cobble_road';
+  if (roadMaskVal >= 0.52) return 'cobble_road';
   if (roadMaskVal < 0.25) return null;
-  const keep = smoothstep(0.22, 0.58, roadMaskVal);
+  const keep = smoothstep(0.22, 0.52, roadMaskVal);
   if (p01 > keep * 0.92) return null;
   return p01 < keep * 0.45 ? 'dirt_path' : 'cobble_road';
 };
