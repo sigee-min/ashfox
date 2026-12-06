@@ -73,7 +73,7 @@ export const readInitialState = (catalog) => {
   const requestedAsset = params.get('asset');
   const validAsset = requestedAsset && catalog.some((item) => item.id === requestedAsset);
   return {
-    mode: requestedAsset ? 'workbench' : 'gallery',
+    mode: requestedAsset ? 'stage' : 'gallery',
     domain: DOMAINS.includes(rawDomain) ? rawDomain : 'all',
     genre: params.get('genre') || 'all',
     query: params.get('q') || '',
@@ -93,7 +93,7 @@ export const syncUrl = (state, { push = false } = {}) => {
   setParam(url, 'genre', state.genre);
   setParam(url, 'q', state.query.trim(), '');
   setParam(url, 'page', state.mode === 'gallery' && state.page > 1 ? String(state.page) : '', '');
-  setParam(url, 'asset', state.mode === 'workbench' ? state.id : '', '');
+  setParam(url, 'asset', state.mode === 'stage' ? state.id : '', '');
   const next = url.toString();
   if (next === window.location.href) return;
   if (push) window.history.pushState(null, '', next);

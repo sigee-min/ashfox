@@ -7,7 +7,6 @@ export {
   type AuthoredAssetWorkspace,
   type LockedPackage,
   type Sha256Digest,
-  type WorkspaceChangeSet,
   type WorkspaceFile,
   type WorkspaceManifest,
   type WorkspacePackage,

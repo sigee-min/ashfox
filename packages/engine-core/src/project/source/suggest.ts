@@ -1,19 +1,6 @@
-import { suggestClosest } from '@ashfox/internal-contracts';
+import { ASHFOX_UNIT_SUFFIXES, suggestClosest } from '@ashfox/internal-contracts';
 
-export const ASHFOX_UNITS: readonly string[] = Object.freeze([
-  's',
-  'ms',
-  'deg',
-  'u',
-  'px',
-  'b',
-  'hz',
-  'db',
-  'lufs',
-  'st',
-  'cents',
-  '%',
-]);
+export const ASHFOX_UNITS: readonly string[] = ASHFOX_UNIT_SUFFIXES;
 
 const UNIT_TRAPS: Readonly<Record<string, string>> = Object.freeze({
   sec: 's',

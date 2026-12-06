@@ -104,7 +104,7 @@ export const bindMotionEvents = (els, stage3d, hud, syncHud) => {
   });
 };
 
-export const handleWorkbenchShortcut = (e, { activeEntry, els, hud, stage3d, stageAudio }) => {
+export const handleStageShortcut = (e, { activeEntry, els, hud, stage3d, stageAudio }) => {
   if (!activeEntry) return;
   if (
     e.target instanceof HTMLElement &&

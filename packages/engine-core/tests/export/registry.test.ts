@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import * as publicApi from '../../src';
-import { exportCompatibilityFor, exportCompatibilityOptions } from '../../src/export/compatibility';
+import { exportCompatibilityFor } from '../../src/export/compatibility';
 import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
 
 assert.equal(
@@ -37,14 +37,6 @@ for (const target of new Set(entries.map((entry) => entry.target))) {
     1,
     `${target} must have exactly one current authority.`,
   );
-  assert.equal(exportCompatibilityOptions(target).length, 1);
-  assert.equal(
-    'isDefaultVersion' in exportCompatibilityOptions(target)[0]!,
-    false,
-    'A current-only registry must not expose a default selector.',
-  );
-  assert.equal('gameVersion' in exportCompatibilityOptions(target)[0]!, false);
-  assert.equal('gameVersionLabel' in exportCompatibilityOptions(target)[0]!, false);
 }
 
 assert.equal(exportCompatibilityFor('geckolib5')?.profile.minecraftVersion, '26.2');

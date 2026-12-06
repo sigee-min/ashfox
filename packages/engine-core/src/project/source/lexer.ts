@@ -1,28 +1,9 @@
+import { sourceSpanFromLineTable } from '@ashfox/internal-contracts';
 import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../resources';
-import type { SourceDiagnostic, SourcePosition, SourceSpan } from './contract';
-
-const position = (source: string, offset: number): SourcePosition => {
-  let line = 1;
-  let column = 1;
-  const boundedOffset = Math.min(offset, source.length);
-  for (let index = 0; index < boundedOffset; index += 1) {
-    if (source[index] === '\n') {
-      line += 1;
-      column = 1;
-    } else column += 1;
-  }
-  return Object.freeze({
-    offset,
-    line,
-    column: column + Math.max(0, offset - source.length),
-  });
-};
+import type { SourceDiagnostic, SourceSpan } from './contract';
 
 export const sourceSpan = (source: string, start: number, end: number): SourceSpan =>
-  Object.freeze({
-    start: position(source, start),
-    end: position(source, end),
-  });
+  sourceSpanFromLineTable(source, start, end);
 
 export const sourceLengthDiagnostic = (source: string): SourceDiagnostic | null =>
   source.length > PROJECT_SOURCE_MAX_CODE_UNITS

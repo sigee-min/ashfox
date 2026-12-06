@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readExportAdapterInput, ExportAdapterInputError } from '../../src/project/exportInput';
 import {
   exportCompatibilityFor,
-  exportCompatibilityOptions,
   exportTargetDescriptorForPreset,
 } from '../../src/export/compatibility';
 import {
@@ -56,10 +55,6 @@ assert.throws(() => Reflect.apply(readExportAdapterInput, null, []), /exactly on
 assert.throws(
   () => Reflect.apply(exportCompatibilityFor, null, ['bedrock', '26.45']),
   /exactly one target/u,
-);
-assert.throws(
-  () => Reflect.apply(exportCompatibilityOptions, null, ['bedrock', '26.45']),
-  /at most one target/u,
 );
 
 assert.deepEqual(exportTargetDescriptorForPreset('bedrock').target, {

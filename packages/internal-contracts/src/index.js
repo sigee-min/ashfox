@@ -1,5 +1,41 @@
 'use strict';
 
+const {
+  ASHFOX_LANGUAGE_KEYWORDS,
+  ASHFOX_TOP_KINDS,
+  ASHFOX_UNIT_SUFFIXES,
+} = require('./languageTokens');
+const {
+  createLineTable,
+  positionInLineTable,
+  sourceSpanFromLineTable,
+  spanInLineTable,
+} = require('./lineTable');
+const {
+  NUMERIC_DESIGN_BUILTINS,
+  evalDesignBuiltinCall,
+  evalDesignMember,
+  makeDesignNumber,
+} = require('./designBuiltins');
+const {
+  DECLARED_DESIGN_UNITS,
+  DESIGN_UNIT_TO_SHORT,
+  SHORT_TO_DESIGN_UNIT,
+  coerceDesignExprUnit,
+  designValueToAst,
+  evalDesignExpr,
+  resolveCrossModuleDesigns,
+  resolveDesignFields,
+  verifyDesignChecks,
+} = require('./designExpr');
+const {
+  readAshfoxIdent,
+  readAshfoxString,
+  readAshfoxUnitSuffix,
+  skipAshfoxSpace,
+} = require('./lexical');
+const { parseDesignExpr } = require('./designParse');
+
 /** Current-only serialized schema authorities. Historical internal registries,
  * generic version lookup, and unused routing versions are deliberately absent. */
 const PROJECT_DOCUMENT_SCHEMA_VERSION = 1;
@@ -233,14 +269,27 @@ const suggestClosest = (input, candidates, maxDistance = 2) => {
 };
 
 module.exports = {
+  ASHFOX_LANGUAGE_KEYWORDS,
+  ASHFOX_TOP_KINDS,
+  ASHFOX_UNIT_SUFFIXES,
+  DECLARED_DESIGN_UNITS,
+  DESIGN_UNIT_TO_SHORT,
+  NUMERIC_DESIGN_BUILTINS,
+  SHORT_TO_DESIGN_UNIT,
   align4,
   auditSubmetric,
   clamp01,
+  coerceDesignExprUnit,
   compareText,
+  createLineTable,
   damerauLevenshtein,
   decodeUtf8,
   DEFAULT_AUDIT_THRESHOLD,
+  designValueToAst,
   encodeUtf8,
+  evalDesignBuiltinCall,
+  evalDesignExpr,
+  evalDesignMember,
   EXPORT_BUNDLE_SCHEMA_VERSION,
   gradeForAudit,
   hasExactContractKeys,
@@ -249,14 +298,26 @@ module.exports = {
   isDenseContractArray,
   isNonEmptyContractText,
   isUniqueContractTextArray,
+  makeDesignNumber,
   nextPow2,
+  parseDesignExpr,
+  positionInLineTable,
   PROJECT_DOCUMENT_SCHEMA_VERSION,
   ramp,
   rankTopAuditDeductions,
+  readAshfoxIdent,
+  readAshfoxString,
+  readAshfoxUnitSuffix,
+  resolveCrossModuleDesigns,
+  resolveDesignFields,
   round2,
   round4,
   SKILL_RELEASE_DESCRIPTOR_SCHEMA_VERSION,
+  skipAshfoxSpace,
+  sourceSpanFromLineTable,
+  spanInLineTable,
   suggestClosest,
   toSnakeCaseTrap,
   utf8ContractByteLength,
+  verifyDesignChecks,
 };

@@ -6,7 +6,6 @@ export {
 } from '../export/contract';
 export {
   exportCompatibilityFor,
-  exportCompatibilityOptions,
   exportPresetForBundle,
   exportTargetDescriptorForPreset,
   requiredJavaResourcePackFormat,

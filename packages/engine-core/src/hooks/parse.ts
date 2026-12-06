@@ -6,7 +6,7 @@ import type {
   HookSourceUnit,
   HookUnitKind,
 } from './contract';
-import { lexHooksSource, type HookToken } from './lex';
+import { lexProgramSource } from '../project/program/syntax/lex';
 import { expandStaticForTokens } from '../project/program/syntax/staticFor';
 import { buildEnclosure, readHookBody } from './parseBody';
 import {
@@ -19,6 +19,7 @@ import {
   readQualified,
   spanFrom,
   take,
+  toHookSpan,
   type ParseState,
 } from './parseHelpers';
 
@@ -55,7 +56,7 @@ const parseAnchorDecl = (state: ParseState): void => {
       ...(body.rotate ? { rotate: body.rotate } : {}),
       ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
       props: Object.freeze(body.props),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -80,7 +81,7 @@ const parseVolumeDecl = (state: ParseState): void => {
       ...(enclosure ? { enclosure } : {}),
       ...(body.mcBlock ? { mcBlock: body.mcBlock } : {}),
       props: Object.freeze(body.props),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -102,7 +103,7 @@ const parseCueDecl = (state: ParseState): void => {
       ...(body.toNum !== undefined ? { to: body.toNum } : {}),
       ...(body.frame !== undefined ? { frame: body.frame } : {}),
       props: Object.freeze(body.props),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -120,7 +121,7 @@ const parseMetaDecl = (state: ParseState): void => {
       schema,
       ...(body.target ? { target: body.target } : {}),
       props: Object.freeze(body.props),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -147,7 +148,7 @@ const parseZoneDecl = (state: ParseState): void => {
       enclosure,
       ...(body.shape ? { shape: body.shape } : {}),
       props: Object.freeze(body.props),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -167,7 +168,7 @@ const parseMcBlockDecl = (state: ParseState): void => {
         kind: 'mc_block',
         targetId,
         blockState: val.value,
-        span: spanFrom(start, end),
+        span: spanFrom(state, start, end),
       }),
     );
     return;
@@ -183,7 +184,7 @@ const parseMcBlockDecl = (state: ParseState): void => {
       targetId,
       blockState: stateProp.value.value,
       ...(body.facing ? { facing: body.facing } : {}),
-      span: spanFrom(start, body.end),
+      span: spanFrom(state, start, body.end),
     }),
   );
 };
@@ -214,7 +215,7 @@ const parseImportDecl = (state: ParseState): void => {
   take(state, 'as');
   const alias = readIdent(state, 'import alias').value;
   const end = skipOptionalImportParams(state, peek(state, -1));
-  state.imports.push(Object.freeze({ path, alias, span: spanFrom(start, end) }));
+  state.imports.push(Object.freeze({ path, alias, span: spanFrom(state, start, end) }));
 };
 
 const skipHostBlockBody = (state: ParseState): void => {
@@ -345,34 +346,44 @@ const toHookSourceUnit = (state: ParseState): HookSourceUnit =>
     mcBlocks: Object.freeze(state.mcBlocks),
   });
 
+const toHookDiags = (
+  source: string,
+  file: string,
+  diags: readonly {
+    readonly code: string;
+    readonly message: string;
+    readonly span:
+      | HookSourceSpan
+      | { readonly start: HookSourceSpan['start']; readonly end: HookSourceSpan['end'] };
+  }[],
+): HookDiagnostic[] =>
+  diags.map((d) =>
+    Object.freeze({
+      severity: 'error' as const,
+      code: d.code,
+      message: d.message,
+      file,
+      line: d.span.start.line,
+      column: d.span.start.column,
+      token: source.slice(d.span.start.offset, d.span.end.offset) || 'EOF',
+      span: toHookSpan(file, d.span),
+    }),
+  );
+
 /** Parse hooks declarations, schema exports, zones, and `mc_block` overrides from `ashfox 1` source. */
 export const parseHooksSource = (
   source: string,
   file = 'hooks.ashfox',
   options?: HookParseOptions,
 ): HookParseResult => {
-  const lexed = lexHooksSource(source, file);
+  const lexed = lexProgramSource(source);
   const expanded = lexed.diagnostics.length === 0 ? expandStaticForTokens(lexed.tokens) : null;
-  const hookDiags: HookDiagnostic[] = expanded
-    ? expanded.diagnostics.map((d) =>
-        Object.freeze({
-          severity: 'error' as const,
-          code: d.code,
-          message: d.message,
-          file,
-          line: d.span.start.line,
-          column: d.span.start.column,
-          token: source.slice(d.span.start.offset, d.span.end.offset) || 'EOF',
-          span: Object.freeze({ file, start: d.span.start, end: d.span.end }) as HookSourceSpan,
-        }),
-      )
-    : [];
+  const lexDiags = toHookDiags(source, file, lexed.diagnostics);
+  const hookDiags = expanded ? toHookDiags(source, file, expanded.diagnostics) : [];
   const state: ParseState = {
     file,
-    tokens: (expanded && expanded.diagnostics.length === 0
-      ? expanded.tokens
-      : lexed.tokens) as readonly HookToken[],
-    diagnostics: [...lexed.diagnostics, ...hookDiags],
+    tokens: expanded && expanded.diagnostics.length === 0 ? expanded.tokens : lexed.tokens,
+    diagnostics: [...lexDiags, ...hookDiags],
     allowHostStatements: options?.allowHostStatements ?? false,
     parentStack: [],
     offset: 0,

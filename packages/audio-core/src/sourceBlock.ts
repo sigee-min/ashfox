@@ -1,3 +1,11 @@
+import {
+  createLineTable,
+  positionInLineTable,
+  readAshfoxIdent,
+  readAshfoxString,
+  skipAshfoxSpace,
+  type LineTable,
+} from '@ashfox/internal-contracts';
 import { SOUND_DOCS_HINT, SoundError, SoundSyntaxError, soundDidYouMean } from './validate';
 import {
   convertUnitValue,
@@ -7,30 +15,26 @@ import {
   type UnitDim,
 } from './soundUnits';
 
-const SPACE_RE = /(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/uy;
 export class SoundCursor {
   offset = 0;
   private count = 0;
+  private readonly lineTable: LineTable;
   readonly spans = new Map<string, number>();
   readonly params = new Set<string>();
   constructor(
     readonly source: string,
     readonly file: string,
-  ) {}
+  ) {
+    this.lineTable = createLineTable(source);
+  }
   fail(message: string, hint: string | undefined = SOUND_DOCS_HINT): never {
-    const lines = this.source.slice(0, this.offset).split('\n');
-    throw new SoundSyntaxError(
-      this.file,
-      lines.length,
-      lines[lines.length - 1]!.length + 1,
-      message,
-      hint,
-    );
+    const pos = positionInLineTable(this.lineTable, this.offset);
+    throw new SoundSyntaxError(this.file, pos.line, pos.column, message, hint);
   }
   space(): void {
-    SPACE_RE.lastIndex = this.offset;
-    if (SPACE_RE.exec(this.source)) this.offset = SPACE_RE.lastIndex;
-    if (this.source.startsWith('/*', this.offset)) this.fail('unclosed block comment');
+    const res = skipAshfoxSpace(this.source, this.offset);
+    this.offset = res.next;
+    if (res.unclosedComment) this.fail('unclosed block comment');
   }
   peek(): string {
     this.space();
@@ -38,7 +42,7 @@ export class SoundCursor {
   }
   peekWord(): string {
     this.space();
-    return /^[a-zA-Z_][a-zA-Z0-9_]*/.exec(this.source.slice(this.offset))?.[0] ?? '';
+    return readAshfoxIdent(this.source, this.offset) ?? '';
   }
   tryTake(text: string): boolean {
     this.space();
@@ -58,12 +62,19 @@ export class SoundCursor {
     return m[0];
   }
   name(): string {
-    return this.match(/^[a-zA-Z_][a-zA-Z0-9_]*/, 'expected identifier');
+    this.space();
+    const ident = readAshfoxIdent(this.source, this.offset);
+    if (!ident) return this.fail('expected identifier');
+    this.take(ident);
+    return ident;
   }
   stringLiteral(): string {
-    return JSON.parse(
-      this.match(/^"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"/, 'expected string'),
-    ) as string;
+    this.space();
+    const str = readAshfoxString(this.source, this.offset);
+    if (!str) return this.fail('expected string');
+    this.offset = str.next;
+    if (++this.count > 16000) this.fail('token budget exceeded');
+    return str.value;
   }
   dotted(): string {
     let r = this.name();

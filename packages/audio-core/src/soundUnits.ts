@@ -1,3 +1,4 @@
+import { readAshfoxUnitSuffix } from '@ashfox/internal-contracts';
 import { soundDidYouMean } from './validate';
 
 export type UnitDim = 'sec' | 'ms' | 'hz' | 'db' | 'lufs' | 'cents' | 'st' | 'raw' | 'any';
@@ -38,12 +39,10 @@ export const readNumberAndUnit = (
   cursor: UnitCursor,
 ): { readonly num: number; readonly unit?: string } => {
   const numStr = cursor.match(/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'expected number');
-  const suf = /^(lufs|cents|ms|khz|hz|db|st|s|%)(?![a-zA-Z0-9_])/i.exec(
-    cursor.source.slice(cursor.offset),
-  );
+  const suf = readAshfoxUnitSuffix(cursor.source, cursor.offset);
   if (!suf) return { num: Number(numStr) };
-  cursor.offset += suf[1]!.length;
-  return { num: Number(numStr), unit: suf[1]!.toLowerCase() };
+  cursor.offset = suf.next;
+  return { num: Number(numStr), unit: suf.unit };
 };
 
 export const convertUnitValue = (

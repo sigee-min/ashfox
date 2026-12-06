@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ASHFOX_SETTINGS,
+  SETTINGS_DESCRIPTORS,
   SettingsInputError,
   SpriteInputError,
   compileSpriteDocument,
   evaluateSpriteQuality,
   evaluateTileStyle,
+  mergeSettingsOverrides,
   parseSpriteSource,
   readDirectoryWorkspace,
   resolveSettings,
@@ -287,5 +289,21 @@ assert.equal(explicitTile.normalStrength, 1.25);
 assert.ok(Number.isFinite(inheritedTile.normalStrength) && inheritedTile.normalStrength > 0);
 assert.equal(resolveSettingsValue(explicitTile.normalStrength, merged.blocks.normalStrength), 1.25);
 assert.equal(resolveSettingsValue(undefined, merged.blocks.normalStrength), 0.9);
+
+// 8. SETTINGS_DESCRIPTORS registry & mergeSettingsOverrides generic nested merge.
+assert.ok(
+  SETTINGS_DESCRIPTORS.some(
+    (d) => d.path === 'world.village.dressing' && d.envVar === 'ASHFOX_WORLD_VILLAGE_DRESSING',
+  ),
+);
+const mergedOverrides = mergeSettingsOverrides(
+  { blocks: { tilePx: 32 }, world: { aoStrength: 0.3, village: { dressing: 'low' } } },
+  { world: { village: { dressing: 'high' } }, water: { clarity: 0.7 } },
+);
+assert.deepEqual(mergedOverrides, {
+  blocks: { tilePx: 32 },
+  water: { clarity: 0.7 },
+  world: { village: { dressing: 'high' }, aoStrength: 0.3 },
+});
 
 console.log('settings tests ok');

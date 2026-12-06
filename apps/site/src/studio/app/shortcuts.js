@@ -9,7 +9,7 @@ const isInputTarget = (target) =>
     target.isContentEditable);
 
 const handleKeydown = (e, ctx) => {
-  const { els, state, workbenchApi } = ctx;
+  const { els, state, stageApi } = ctx;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === '/' && !isInputTarget(e.target)) {
     e.preventDefault();
@@ -22,9 +22,9 @@ const handleKeydown = (e, ctx) => {
     else if (!document.fullscreenElement) closeDetail(ctx);
     return;
   }
-  if (isInputTarget(e.target) || isCodePaneScrollKey(e) || state.mode !== 'workbench') return;
+  if (isInputTarget(e.target) || isCodePaneScrollKey(e) || state.mode !== 'stage') return;
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-  if (step && !workbenchApi.isFlyMode?.()) {
+  if (step && !stageApi.isFlyMode?.()) {
     e.preventDefault();
     stepSelection(ctx, step);
     return;
@@ -35,7 +35,7 @@ const handleKeydown = (e, ctx) => {
   ) {
     return;
   }
-  workbenchApi.handleShortcut(e);
+  stageApi.handleShortcut(e);
 };
 
 export const bindStudioEvents = (ctx) => {
@@ -58,6 +58,6 @@ export const bindStudioEvents = (ctx) => {
   document.addEventListener('keydown', (e) => handleKeydown(e, ctx));
   window.addEventListener('popstate', () => {
     Object.assign(state, readInitialState(catalog));
-    applyStudioState(ctx, { push: false, reloadAsset: state.mode === 'workbench' });
+    applyStudioState(ctx, { push: false, reloadAsset: state.mode === 'stage' });
   });
 };

@@ -18,11 +18,12 @@ import type {
   HookVolumeDecl,
   HookZoneDecl,
 } from './contract';
-import type { HookToken } from './lex';
+import type { ProgramToken } from '../project/program/syntax/lex';
+import type { SourceSpan } from '../project/source/contract';
 
 export interface ParseState {
   readonly file: string;
-  readonly tokens: readonly HookToken[];
+  readonly tokens: readonly ProgramToken[];
   readonly diagnostics: HookDiagnostic[];
   readonly allowHostStatements: boolean;
   readonly parentStack: HookParentRef[];
@@ -79,11 +80,18 @@ const FLOAT_TYPE_UNITS: Readonly<Record<string, HookNumberUnit | undefined>> = {
   percent: 'percent',
 };
 
-export const peek = (state: ParseState, delta = 0): HookToken =>
+export const peek = (state: ParseState, delta = 0): ProgramToken =>
   state.tokens[state.offset + delta] ?? state.tokens[state.tokens.length - 1]!;
 
-export const spanFrom = (start: HookToken, end: HookToken): HookSourceSpan =>
-  Object.freeze({ file: start.span.file, start: start.span.start, end: end.span.end });
+export const toHookSpan = (file: string, span: SourceSpan): HookSourceSpan =>
+  Object.freeze({ file, start: span.start, end: span.end });
+
+export const spanFrom = (
+  state: ParseState,
+  start: ProgramToken,
+  end: ProgramToken,
+): HookSourceSpan =>
+  Object.freeze({ file: state.file, start: start.span.start, end: end.span.end });
 
 export const fail = (
   state: ParseState,
@@ -92,23 +100,24 @@ export const fail = (
   token = peek(state),
   hint?: string,
 ): never => {
+  const span = toHookSpan(state.file, token.span);
   state.diagnostics.push(
     Object.freeze({
       severity: 'error',
       code,
       message,
       file: state.file,
-      line: token.span.start.line,
-      column: token.span.start.column,
+      line: span.start.line,
+      column: span.start.column,
       token: token.value || 'EOF',
-      span: token.span,
+      span,
       ...(hint !== undefined ? { hint } : {}),
     }),
   );
   throw new ParseRecoveryError(message);
 };
 
-export const take = (state: ParseState, expected?: string): HookToken => {
+export const take = (state: ParseState, expected?: string): ProgramToken => {
   const token = peek(state);
   if (expected !== undefined && token.value !== expected) {
     return fail(
@@ -130,7 +139,7 @@ export const take = (state: ParseState, expected?: string): HookToken => {
   return token;
 };
 
-export const readIdent = (state: ParseState, label: string): HookToken => {
+export const readIdent = (state: ParseState, label: string): ProgramToken => {
   const token = peek(state);
   if (token.kind !== 'identifier') return fail(state, 'hooks.syntax', `Expected ${label}.`, token);
   return take(state);
@@ -139,7 +148,7 @@ export const readIdent = (state: ParseState, label: string): HookToken => {
 export const readQualified = (
   state: ParseState,
   label: string,
-): { readonly value: string; readonly token: HookToken } => {
+): { readonly value: string; readonly token: ProgramToken } => {
   const first = readIdent(state, label);
   let value = first.value;
   let last = first;
@@ -148,14 +157,17 @@ export const readQualified = (
     last = readIdent(state, `${label} segment`);
     value += `.${last.value}`;
   }
-  return { value, token: { ...first, value, span: spanFrom(first, last) } };
+  return {
+    value,
+    token: { ...first, value, span: { start: first.span.start, end: last.span.end } },
+  };
 };
 
 const splitNumberUnit = (
   state: ParseState,
   raw: string,
   negative: boolean,
-  token: HookToken,
+  token: ProgramToken,
 ): { readonly value: number; readonly unit: HookNumberUnit } => {
   const match = /^(\d+(?:\.\d+)?)([A-Za-z%]*)$/.exec(raw);
   if (!match) return fail(state, 'hooks.syntax', `Invalid number "${raw}".`, token);
@@ -170,7 +182,7 @@ const splitNumberUnit = (
 
 const readNumberValue = (
   state: ParseState,
-): { readonly value: number; readonly unit: HookNumberUnit; readonly token: HookToken } => {
+): { readonly value: number; readonly unit: HookNumberUnit; readonly token: ProgramToken } => {
   let negative = false;
   const start = peek(state);
   if (start.value === '-' || start.value === '+') negative = take(state).value === '-';
@@ -183,14 +195,14 @@ const readNumberValue = (
   return {
     value: parsed.value,
     unit: parsed.unit,
-    token: { ...numTok, span: spanFrom(start, numTok) },
+    token: { ...numTok, span: { start: start.span.start, end: numTok.span.end } },
   };
 };
 
 /** One explicit unit per vector: plain components adopt it, two distinct units are rejected. */
 const vectorUnit = (
   state: ParseState,
-  parts: readonly { readonly unit: HookNumberUnit; readonly token: HookToken }[],
+  parts: readonly { readonly unit: HookNumberUnit; readonly token: ProgramToken }[],
 ): HookNumberUnit => {
   let unit: HookNumberUnit = 'plain';
   for (const part of parts) {
@@ -219,7 +231,7 @@ const readParenVec = (state: ParseState): HookAstValue => {
   }
   const end = take(state, ')');
   const unit = vectorUnit(state, parts);
-  const span = spanFrom(start, end);
+  const span = spanFrom(state, start, end);
   if (parts.length === 3) {
     const value: Vec3 = Object.freeze([parts[0]!.value, parts[1]!.value, parts[2]!.value]);
     return Object.freeze({ kind: 'vec3', value, unit, span });
@@ -232,7 +244,11 @@ export const readAstValue = (state: ParseState): HookAstValue => {
   const token = peek(state);
   if (token.kind === 'string' || token.kind === 'color') {
     take(state);
-    return Object.freeze({ kind: 'string', value: token.value, span: token.span });
+    return Object.freeze({
+      kind: 'string',
+      value: token.value,
+      span: toHookSpan(state.file, token.span),
+    });
   }
   if (token.value === '(') return readParenVec(state);
   if (token.kind === 'number' || token.value === '-' || token.value === '+') {
@@ -241,16 +257,24 @@ export const readAstValue = (state: ParseState): HookAstValue => {
       kind: 'number',
       value: num.value,
       unit: num.unit,
-      span: num.token.span,
+      span: toHookSpan(state.file, num.token.span),
     });
   }
   if (token.kind === 'identifier') {
     if (token.value === 'true' || token.value === 'false') {
       take(state);
-      return Object.freeze({ kind: 'bool', value: token.value === 'true', span: token.span });
+      return Object.freeze({
+        kind: 'bool',
+        value: token.value === 'true',
+        span: toHookSpan(state.file, token.span),
+      });
     }
     const q = readQualified(state, 'identifier');
-    return Object.freeze({ kind: 'ref', value: q.value, span: q.token.span });
+    return Object.freeze({
+      kind: 'ref',
+      value: q.value,
+      span: toHookSpan(state.file, q.token.span),
+    });
   }
   return fail(state, 'hooks.syntax', `Unexpected value token "${token.value || 'EOF'}".`, token);
 };
@@ -335,7 +359,7 @@ const readSchemaField = (state: ParseState): HookSchemaField => {
     optional,
     ...(parsedType.unit ? { unit: parsedType.unit } : {}),
     ...(defaultValue !== undefined ? { defaultValue } : {}),
-    span: spanFrom(start, endTok),
+    span: spanFrom(state, start, endTok),
   });
 };
 
@@ -380,7 +404,7 @@ export const parseSchemaDecl = (state: ParseState, exported: boolean): void => {
       targets,
       fields: Object.freeze(fields),
       ...(mcBlock !== undefined ? { mcBlock } : {}),
-      span: spanFrom(startTok, endTok),
+      span: spanFrom(state, startTok, endTok),
     }),
   );
 };

@@ -48,6 +48,7 @@ const UNITS: Readonly<Partial<Record<string, AshfoxUnit>>> = freeze({
   px: 'texel',
   b: 'block',
   hz: 'hertz',
+  khz: 'hertz',
   db: 'decibel',
   lufs: 'lufs',
   st: 'semitone',

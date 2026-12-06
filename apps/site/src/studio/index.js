@@ -10,7 +10,7 @@ import {
 } from './app/controller.js';
 import { queryStudioElements } from './app/header.js';
 import { bindStudioEvents } from './app/shortcuts.js';
-import { initWorkbench } from './workbench.js';
+import { initStage } from './stage.js';
 
 const createStudioContext = (root, jsonEl) => {
   const catalog = JSON.parse(jsonEl.textContent || '[]');
@@ -23,7 +23,7 @@ const createStudioContext = (root, jsonEl) => {
     els: queryStudioElements(root),
     visibleEntries: catalog,
     galleryApi: null,
-    workbenchApi: null,
+    stageApi: null,
   };
 };
 
@@ -39,19 +39,19 @@ const initStudio = () => {
     onOpenAsset: (id) => openAsset(ctx, id, { push: true }),
     onResetFilters: () => resetFilters(ctx),
   });
-  ctx.workbenchApi = initWorkbench(root, {
+  ctx.stageApi = initStage(root, {
     lang: ctx.lang,
     copy: ctx.copy,
     onBack: () => closeDetail(ctx),
     onStep: (step) => stepSelection(ctx, step),
     onFilterTag: (tag) => {
       ctx.state.query = tag;
-      applyStudioState(ctx, { reloadAsset: ctx.state.mode === 'workbench' });
+      applyStudioState(ctx, { reloadAsset: ctx.state.mode === 'stage' });
     },
   });
 
   bindStudioEvents(ctx);
-  applyStudioState(ctx, { push: false, reloadAsset: ctx.state.mode === 'workbench' });
+  applyStudioState(ctx, { push: false, reloadAsset: ctx.state.mode === 'stage' });
 };
 
 initStudio();

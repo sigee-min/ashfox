@@ -1,8 +1,6 @@
-import { encodeUtf8, utf8ContractByteLength } from '@ashfox/internal-contracts';
+import { utf8ContractByteLength } from '@ashfox/internal-contracts';
 
 import { DEFAULT_WORKSPACE_LIMITS } from './limits';
-
-const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 type WorkspacePathErrorCode =
   | 'workspace.path.type'
@@ -27,18 +25,10 @@ class WorkspacePathError extends Error {
 }
 
 class WorkspaceTextError extends Error {
-  readonly code:
-    | 'workspace.source.type'
-    | 'workspace.source.utf16'
-    | 'workspace.source.bom'
-    | 'workspace.source.utf8';
+  readonly code: 'workspace.source.type' | 'workspace.source.utf16' | 'workspace.source.bom';
 
   constructor(
-    code:
-      | 'workspace.source.type'
-      | 'workspace.source.utf16'
-      | 'workspace.source.bom'
-      | 'workspace.source.utf8',
+    code: 'workspace.source.type' | 'workspace.source.utf16' | 'workspace.source.bom',
     message: string,
   ) {
     super(message);
@@ -86,29 +76,6 @@ export const assertWellFormedSourceText = (value: unknown): string => {
  */
 export const canonicalSourceNewlines = (text: string): string =>
   text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
-
-/** Decode bytes once at the source boundary and reject lossy UTF-8 recovery. */
-export const decodeUtf8Source = (input: ArrayLike<number>): string => {
-  const bytes = input instanceof Uint8Array ? input : Uint8Array.from(input);
-  let value: string;
-  try {
-    value = FATAL_UTF8_DECODER.decode(bytes);
-  } catch (_error) {
-    throw new WorkspaceTextError(
-      'workspace.source.utf8',
-      'Workspace source contains invalid UTF-8.',
-    );
-  }
-  const checked = assertWellFormedSourceText(value);
-  const roundTrip = encodeUtf8(checked);
-  if (roundTrip.length !== bytes.length || roundTrip.some((byte, index) => byte !== bytes[index])) {
-    throw new WorkspaceTextError(
-      'workspace.source.utf8',
-      'Workspace source did not round-trip as UTF-8.',
-    );
-  }
-  return checked;
-};
 
 const hasControlOrForbiddenPathCharacter = (value: string): boolean => {
   for (const character of value) {

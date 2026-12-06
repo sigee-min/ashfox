@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
-import { isAssetProjectAuthorityValid, openAssetProject } from '../../src';
-import { VALID_ASSET_SOURCE, validAssetWorkspace } from '../program/asset/fixture';
+import { openAssetProject } from '../../src';
+import { validAssetWorkspace } from '../program/asset/fixture';
 
 const entry = Object.freeze({ packageName: 'wolf', entryName: 'wolf' });
 const identity = {
@@ -18,7 +18,6 @@ assert.equal(opened.ok, true, opened.ok ? '' : opened.diagnostics[0]?.message);
 if (!opened.ok) throw new Error('valid project fixture did not open');
 
 assert.equal(opened.project.entry.packageName, 'wolf');
-assert.equal(isAssetProjectAuthorityValid(opened.project), true);
 
 const reopened = openAssetProject({
   workspace: validAssetWorkspace(),
@@ -46,16 +45,5 @@ const invalid = openAssetProject({
   identity,
 });
 assert.equal(invalid.ok, false);
-
-const tamperedSource = {
-  ...opened.project,
-  workspace: {
-    ...opened.project.workspace,
-    files: opened.project.workspace.files.map((file) =>
-      file.path === 'wolf/main.ashfox' ? { ...file, source: VALID_ASSET_SOURCE + '\n' } : file,
-    ),
-  },
-};
-assert.equal(isAssetProjectAuthorityValid(tamperedSource), false);
 
 console.log('workspace project boundary ok');

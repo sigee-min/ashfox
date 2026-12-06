@@ -31,11 +31,11 @@ export interface AshfoxAuditSettings {
   readonly maxTileNoiseRate: number;
 }
 
-export interface AshfoxVillageSettings {
+interface AshfoxVillageSettings {
   readonly dressing: VillageDressingLevel;
 }
 
-export interface AshfoxWorldSettings {
+interface AshfoxWorldSettings {
   readonly village: AshfoxVillageSettings;
   readonly floraDensity: number;
   readonly aoStrength: number;

@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 
-import {
-  compileAssetWorkspaceEntry,
-  isAssetProjectAuthorityValid,
-  openAssetProject,
-} from '../../../src';
+import { compileAssetWorkspaceEntry, openAssetProject } from '../../../src';
 import { validAssetWorkspace } from './fixture';
 
 const selector = Object.freeze({ packageName: 'wolf', entryName: 'wolf' });
@@ -56,26 +52,6 @@ if (opened.ok) {
   ]);
   assert.ok(Object.isFrozen(opened.project));
   assert.ok(Object.isFrozen(opened.project.workspace));
-  assert.equal(isAssetProjectAuthorityValid(opened.project), true);
-  assert.equal(
-    isAssetProjectAuthorityValid({
-      ...opened.project,
-      build: {
-        ...opened.project.build,
-        workspaceHash: `sha256:${'0'.repeat(64)}`,
-      },
-    }),
-    false,
-    'build identity must agree with the exact workspace authority',
-  );
-  assert.equal(
-    isAssetProjectAuthorityValid({
-      ...opened.project,
-      document: { ...opened.project.document, name: 'forged' },
-    }),
-    false,
-    'derived document must agree with the exact selected entry build',
-  );
 }
 
 const invalid = compileAssetWorkspaceEntry(validAssetWorkspace('ashfox 1\nmodel wolf {'), selector);

@@ -69,3 +69,214 @@ export declare const suggestClosest: (
   candidates: Iterable<string>,
   maxDistance?: number,
 ) => string | null;
+
+export declare const ASHFOX_TOP_KINDS: readonly [
+  'module',
+  'model',
+  'sprite',
+  'sound',
+  'structure',
+  'vfx',
+];
+export declare const ASHFOX_UNIT_SUFFIXES: readonly string[];
+export declare const ASHFOX_LANGUAGE_KEYWORDS: readonly string[];
+
+export interface LineTable {
+  readonly length: number;
+  readonly starts: readonly number[];
+}
+
+export interface LineTablePosition {
+  readonly offset: number;
+  readonly line: number;
+  readonly column: number;
+}
+
+export interface LineTableSpan {
+  readonly start: LineTablePosition;
+  readonly end: LineTablePosition;
+}
+
+export declare const createLineTable: (source: string) => LineTable;
+export declare const positionInLineTable: (table: LineTable, offset: number) => LineTablePosition;
+export declare const spanInLineTable: (
+  table: LineTable,
+  start: number,
+  end: number,
+) => LineTableSpan;
+export declare const sourceSpanFromLineTable: (
+  source: string,
+  start: number,
+  end: number,
+) => LineTableSpan;
+
+export declare const skipAshfoxSpace: (
+  source: string,
+  offset: number,
+) => { readonly next: number; readonly unclosedComment: boolean };
+export declare const readAshfoxIdent: (source: string, offset: number) => string | null;
+export declare const readAshfoxString: (
+  source: string,
+  offset: number,
+) => { readonly value: string; readonly next: number } | null;
+export declare const readAshfoxUnitSuffix: (
+  source: string,
+  offset: number,
+) => { readonly unit: string; readonly next: number } | null;
+
+export type DesignUnit =
+  | 'plain'
+  | 'second'
+  | 'millisecond'
+  | 'degree'
+  | 'unit'
+  | 'texel'
+  | 'block'
+  | 'hertz'
+  | 'decibel'
+  | 'lufs'
+  | 'semitone'
+  | 'cent'
+  | 'ratio';
+
+export type DesignValue =
+  | { readonly kind: 'bool'; readonly value: boolean }
+  | { readonly kind: 'string'; readonly value: string }
+  | { readonly kind: 'color'; readonly value: string }
+  | {
+      readonly kind: 'number';
+      readonly numerator: bigint;
+      readonly denominator: bigint;
+      readonly unit: DesignUnit;
+    }
+  | { readonly kind: 'tuple'; readonly items: readonly DesignValue[] };
+
+export type DesignAstExpr =
+  | { readonly kind: 'boolean'; readonly value: boolean; readonly span: LineTableSpan }
+  | { readonly kind: 'string'; readonly value: string; readonly span: LineTableSpan }
+  | { readonly kind: 'color'; readonly value: string; readonly span: LineTableSpan }
+  | {
+      readonly kind: 'number';
+      readonly numerator: bigint;
+      readonly denominator: bigint;
+      readonly text: string;
+      readonly unit: DesignUnit;
+      readonly rawUnit: string;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'path';
+      readonly segments: readonly string[];
+      readonly value: string;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'unary';
+      readonly operator: '+' | '-';
+      readonly operand: DesignAstExpr;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'binary';
+      readonly operator: string;
+      readonly left: DesignAstExpr;
+      readonly right: DesignAstExpr;
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'tuple';
+      readonly elements: readonly DesignAstExpr[];
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'call';
+      readonly callee: string;
+      readonly args: readonly DesignAstExpr[];
+      readonly span: LineTableSpan;
+    }
+  | {
+      readonly kind: 'member';
+      readonly object: DesignAstExpr;
+      readonly member: string;
+      readonly span: LineTableSpan;
+    };
+
+export interface DesignCheckEntry<TSpan = LineTableSpan> {
+  readonly name: string;
+  readonly expr: DesignAstExpr;
+  readonly span: TSpan;
+}
+
+export interface DesignEvalContext {
+  readonly external?: (path: string) => DesignValue | null;
+  readonly unitKey?: string;
+}
+
+export interface CrossDesignModuleInput<TSpan = LineTableSpan> {
+  readonly imports: readonly { readonly path: string; readonly alias: string }[];
+  readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>;
+  readonly designChecks?: Readonly<Record<string, readonly DesignCheckEntry<TSpan>[]>>;
+}
+
+export declare const NUMERIC_DESIGN_BUILTINS: ReadonlySet<string>;
+export declare const DECLARED_DESIGN_UNITS: Readonly<Record<string, DesignUnit>>;
+export declare const DESIGN_UNIT_TO_SHORT: Readonly<Record<DesignUnit, string>>;
+export declare const SHORT_TO_DESIGN_UNIT: Readonly<Record<string, DesignUnit>>;
+
+export declare const makeDesignNumber: (
+  numerator: bigint,
+  denominator: bigint,
+  unit: DesignUnit,
+  rawUnit?: string,
+) => Extract<DesignValue, { readonly kind: 'number' }> | null;
+
+export declare const evalDesignBuiltinCall: (
+  callee: string,
+  args: readonly DesignValue[],
+) => DesignValue | null;
+
+export declare const evalDesignMember: (obj: DesignValue, member: string) => DesignValue | null;
+
+export declare const evalDesignExpr: (
+  expr: DesignAstExpr,
+  designName: string,
+  allDesigns: ReadonlyMap<string, ReadonlyMap<string, DesignAstExpr>>,
+  cache: Map<string, DesignValue | null>,
+  active: Set<string>,
+  ctx?: DesignEvalContext,
+) => DesignValue | null;
+
+export declare const coerceDesignExprUnit: <T extends { readonly kind: string }>(
+  expr: T,
+  unit: DesignUnit | null,
+) => T;
+
+export declare const designValueToAst: <TSpan>(val: DesignValue, span: TSpan) => DesignAstExpr;
+
+export declare const resolveDesignFields: (
+  designs: Map<string, ReadonlyMap<string, DesignAstExpr>>,
+  cache: Map<string, DesignValue | null>,
+  active: Set<string>,
+  ctx?: DesignEvalContext,
+) => void;
+
+export declare const verifyDesignChecks: <TSpan>(
+  out: ReadonlyMap<string, ReadonlyMap<string, DesignAstExpr>>,
+  checksByDesign: readonly {
+    readonly designName: string;
+    readonly checks: readonly DesignCheckEntry<TSpan>[];
+  }[],
+  cache: Map<string, DesignValue | null>,
+  active: Set<string>,
+  onFailure?: (designName: string, checkName: string, span: TSpan) => never,
+  ctx?: DesignEvalContext,
+) => void;
+
+export declare const resolveCrossModuleDesigns: <TSpan = LineTableSpan>(
+  units: ReadonlyMap<string, CrossDesignModuleInput<TSpan>>,
+  resolveImport: (ownerPath: string, specifier: string) => string,
+  onImportUsed?: (ownerPath: string, alias: string) => void,
+  onCheckFailure?: (filePath: string, designName: string, checkName: string, span: TSpan) => never,
+) => ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>>;
+
+export declare const parseDesignExpr: (src: string) => DesignAstExpr | null;

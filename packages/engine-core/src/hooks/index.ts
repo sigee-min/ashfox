@@ -1,5 +1,4 @@
 export * from './contract';
-export { lexHooksSource, type HookToken, type HookTokenKind } from './lex';
 export { parseHooksSource, type HookParseOptions } from './parse';
 export {
   STD_COURTYARD_SCHEMA,
