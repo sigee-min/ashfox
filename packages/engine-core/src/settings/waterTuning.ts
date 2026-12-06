@@ -74,6 +74,9 @@ interface WorldWaterTuning {
 /** Three.js / Unity / Godot layer index excluded from planar reflection passes (`1 << 1`). */
 export const ASHFOX_REFL_DETAIL_LAYER = 1;
 
+/** Three.js layer index dedicated to water composite rendering (`1 << 2`). */
+export const ASHFOX_WATER_COMPOSITE_LAYER = 2;
+
 /**
  * Single cross-engine tuning authority for water look, flow, and restrained foam
  * across Three.js GLSL, Unity HLSL, Godot GDShader, glTF water look, and landing viewer.
@@ -140,8 +143,8 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   underwaterTint: [0.025, 0.19, 0.27],
   toksvigDistMeters: 38.0,
   toksvigRoughnessGain: 0.28,
-  pomFadeStartM: 16.0,
-  pomFadeEndM: 25.0,
+  pomFadeStartM: 8.0,
+  pomFadeEndM: 16.0,
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
   reflMaxFarM: 220,

@@ -44,7 +44,12 @@ Shader "Ashfox/WorldSky"
                 return o;
             }
 
-            float hash21(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+            float hash21(float2 p)
+            {
+                float3 p3 = frac(float3(p.xyx) * 0.1031);
+                p3 += dot(p3, p3.yzx + 33.33);
+                return frac((p3.x + p3.y) * p3.z);
+            }
 
             float noise2d(float2 p)
             {
@@ -66,6 +71,16 @@ Shader "Ashfox/WorldSky"
             {
                 float g2 = g * g;
                 return (1.0 - g2) / (4.0 * 3.1415926 * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 0.001), 1.5));
+            }
+
+            float fbm2(float2 p)
+            {
+                return 0.5 * noise2d(p) + 0.25 * noise2d(p * 2.03 + float2(11.7, 7.3));
+            }
+
+            float cumulusCoarseDensity(float2 uv)
+            {
+                return fbm2(uv) * 0.72 + fbm2(uv * 2.35 + float2(2.7, 4.1)) * 0.28;
             }
 
             float cumulusDensity(float2 uv)
@@ -100,7 +115,7 @@ Shader "Ashfox/WorldSky"
                     float thr1 = 0.65 - _CloudCover * 0.42;
                     float c1 = smoothstep(thr1, thr1 + 0.12, shape1);
                     float2 sunStep = normalize(sdir.xz + float2(0.0001, 0.0)) * 0.12;
-                    float dSun = cumulusDensity(uv1 + sunStep);
+                    float dSun = cumulusCoarseDensity(uv1 + sunStep);
                     float selfShadow = smoothstep(-0.14, 0.14, dSun - shape1);
                     float underShade = smoothstep(0.36, 0.78, shape1);
                     float3 cloudTop = lerp(float3(1.0, 0.99, 0.97), _SunColor.rgb * 1.06, ASHFOX_CLOUD_WARM_TOP_MIX) * (1.0 + pow(sd, 4.0) * 0.35);

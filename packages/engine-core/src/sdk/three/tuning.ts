@@ -5,6 +5,7 @@ import {
 } from '../../../../../library/sdk/three/v185/tuning';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
@@ -76,6 +77,7 @@ export const buildThreeTuningSection = (tuningSource: string): string => {
   return [
     typeDecls,
     `export const ASHFOX_REFL_DETAIL_LAYER = ${ASHFOX_REFL_DETAIL_LAYER};`,
+    `export const ASHFOX_WATER_COMPOSITE_LAYER = ${ASHFOX_WATER_COMPOSITE_LAYER};`,
     'export const DEFAULT_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];',
     'export const ANIM_CULL_DISTANCE = 80;',
     `export const ENCOUNTER_SEED_MIX = 0x${ENCOUNTER_SEED_MIX.toString(16)};`,

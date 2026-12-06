@@ -64,7 +64,11 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
     atmo.update(camera, delta);
     root.userData.updateFlora?.(delta);
     water.update(delta, atmo.getWaterEnv());
-    if (!post.render(camera)) renderer.render(scene, camera);
+    if (!post.render(camera)) {
+      camera.layers.enable(2);
+      renderer.render(scene, camera);
+      camera.layers.disable(2);
+    }
   };
 
   const vp = createViewportHost(host, {

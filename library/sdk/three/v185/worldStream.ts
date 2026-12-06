@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import {
-  cloneAshfoxScene,
-  forEachSceneTexture,
-  type AshfoxTemplate,
-  type AshfoxTemplateCache,
-} from './assets';
+import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { CAM_SCRATCH, resolveRelUrl, resolveWorldPos } from './helpers';
 import { ASHFOX_REFL_DETAIL_LAYER } from './tuning';
 import type { AshfoxCameraTarget } from './types';
-import { bindChunkFloraMeshes, bindChunkWaterMeshes, unbindChunkWaterMeshes } from './worldFlora';
+import {
+  bindChunkFloraMeshes,
+  bindChunkWaterMeshes,
+  deduplicateWorldMaterials,
+  initPartTextures,
+  unbindChunkWaterMeshes,
+} from './worldFlora';
 import {
   buildChunkLodGroup,
   decodeAshfoxHeightField,
@@ -42,6 +43,7 @@ export interface WorldStreamerDeps {
   readonly worldBaseUrl: string | undefined;
   readonly templates: AshfoxTemplateCache;
   readonly fetchFn: typeof fetch | undefined;
+  readonly scene?: THREE.Scene;
   readonly root: THREE.Group;
   readonly waterMeshes: Set<THREE.Mesh>;
   readonly planarWater: AshfoxPlanarWaterController;
@@ -133,10 +135,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       }
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
     }
-    const initRenderer = deps.getRenderer();
-    if (initRenderer && typeof initRenderer.initTexture === 'function') {
-      forEachSceneTexture(chunkRoot, (tex) => initRenderer.initTexture(tex));
-    }
+    deduplicateWorldMaterials(chunkRoot, root);
     root.add(chunkRoot);
     bindWorldRootPom(chunkRoot, root);
     bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
@@ -146,9 +145,18 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       deps.floraClones,
       deps.floraSunDirUniform,
     );
+    initPartTextures(chunkRoot, deps.getRenderer(), root);
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
     const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
     const subData = decodeAshfoxSubSpans(task.subBytes);
+    if (heightField) {
+      const bins = (root.userData as { heightBins?: unknown }).heightBins;
+      if (!bins || bins instanceof Map) {
+        const map =
+          bins instanceof Map ? bins : ((root.userData as { heightBins?: Map<string, unknown> }).heightBins = new Map());
+        map.set(task.key, heightField);
+      }
+    }
     const handle: AshfoxWorldChunkHandle = {
       cx: task.cx,
       cz: task.cz,
@@ -298,8 +306,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     }
     const entry = loaded.get(key);
     if (!entry) return false;
-    unbindChunkWaterMeshes(entry.handle.root, waterMeshes);
-    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel ?? 0);
+    unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
+    planarWater.refreshMeshes(
+      waterMeshes,
+      manifest.seaLevel ?? 0,
+      (root.userData as { heightBins?: never }).heightBins,
+    );
     loaded.delete(key);
     entry.handle.root.removeFromParent();
     templates.release(entry.template);

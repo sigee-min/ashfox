@@ -31,6 +31,11 @@ interface LodGroupSet {
   hysteresis?: number;
 }
 
+interface InteriorPropEntry {
+  readonly obj: THREE.Object3D;
+  readonly pos: THREE.Vector3;
+}
+
 interface LodInternalState {
   tiers: Map<string, THREE.Object3D[]>;
   singleTierStats: Map<string, GeomStats>;
@@ -41,15 +46,18 @@ interface LodInternalState {
   radius: number;
   stats: GeomStats;
   groupSets: LodGroupSet[] | null;
+  interiorProps: InteriorPropEntry[] | null;
   readonly lastCameraPos: THREE.Vector3;
 }
 
 const LOD_NAME_RE = /(?:^|_)LOD([0-2])$/i;
 const HYSTERESIS = 0.35;
-const CHUNK_TIER_DISTANCES: readonly number[] = [96, 192];
-const STRUCTURE_TIER_DISTANCES: readonly number[] = [80, 200];
+const CHUNK_TIER_DISTANCES: readonly number[] = [64, 128];
+const STRUCTURE_TIER_DISTANCES: readonly number[] = [42, 110];
+const INTERIOR_PROP_CULL_SQ = 26 * 26;
 const CHUNK_NAME_RE = /^c_-?\d+_-?\d+$/;
 const GROUP_HYSTERESIS = 8;
+const SCALE_SCRATCH = new THREE.Vector3();
 
 const addMeshStats = (obj: THREE.Object3D, acc: GeomStats): void => {
   const mesh = obj as THREE.Mesh;
@@ -121,16 +129,25 @@ const configureGroupSet = (
       };
     }
   )?.ashfox?.lod;
-  if (CHUNK_NAME_RE.test(parent.name) && Array.isArray(lod?.boundingSphere)) {
+  const isChunk = CHUNK_NAME_RE.test(parent.name);
+  const fallbackDists = isChunk ? CHUNK_TIER_DISTANCES : STRUCTURE_TIER_DISTANCES;
+  set.distances =
+    lod?.distances && lod.distances.length >= 3 ? lod.distances.slice(1) : fallbackDists;
+  if (Array.isArray(lod?.boundingSphere)) {
     const [x, y, z, r] = lod.boundingSphere;
-    set.sphere = new THREE.Sphere(parent.localToWorld(new THREE.Vector3(x, y, z)), r);
-    set.distances =
-      lod.distances && lod.distances.length >= 3 ? lod.distances.slice(1) : CHUNK_TIER_DISTANCES;
+    parent.getWorldScale(SCALE_SCRATCH);
+    const scaleMax = Math.max(
+      Math.abs(SCALE_SCRATCH.x),
+      Math.abs(SCALE_SCRATCH.y),
+      Math.abs(SCALE_SCRATCH.z),
+      1,
+    );
+    set.sphere = new THREE.Sphere(parent.localToWorld(new THREE.Vector3(x, y, z)), r * scaleMax);
     set.hysteresis = lod.hysteresis ?? GROUP_HYSTERESIS;
     return;
   }
   set.box = new THREE.Box3().setFromObject(parent);
-  set.distances = CHUNK_NAME_RE.test(parent.name) ? CHUNK_TIER_DISTANCES : STRUCTURE_TIER_DISTANCES;
+  if (lod?.hysteresis !== undefined) set.hysteresis = lod.hysteresis;
 };
 
 const collectLodGroupSets = (
@@ -275,12 +292,23 @@ const readStateSnapshot = (s: LodInternalState): LodState => ({
 
 const resetInternalState = (s: LodInternalState): void => {
   s.groupSets = null;
+  s.interiorProps = null;
   s.tiers = new Map();
   s.singleTierStats = new Map();
   s.availableLods = [];
   s.lodMode = 'auto';
   s.activeLod = null;
   s.stats = { triangles: 0, vertices: 0 };
+};
+
+const updateInteriorPropCulling = (
+  props: readonly InteriorPropEntry[] | null,
+  cameraPos: THREE.Vector3,
+): void => {
+  if (!props || props.length === 0) return;
+  for (const p of props) {
+    p.obj.visible = p.pos.distanceToSquared(cameraPos) <= INTERIOR_PROP_CULL_SQ;
+  }
 };
 
 const attachModelToState = (
@@ -294,11 +322,16 @@ const attachModelToState = (
   s.radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
   s.lodMode = 'auto';
   s.activeLod = null;
+  const rawProps = (root?.userData as { __ashfoxInteriorProps?: InteriorPropEntry[] } | undefined)
+    ?.__ashfoxInteriorProps;
+  s.interiorProps = Array.isArray(rawProps) && rawProps.length > 0 ? rawProps : null;
   if ((root?.userData as { worldMeta?: unknown } | undefined)?.worldMeta) {
     const collected = collectLodGroupSets(root);
     s.groupSets = collected.sets;
     s.stats = measureBaseGeometry(root, collected.tierRoots);
-    updateGroups(s, s.center.clone().add(new THREE.Vector3(0, s.radius, 0)), null);
+    const initialCam = s.center.clone().add(new THREE.Vector3(0, s.radius, 0));
+    updateGroups(s, initialCam, null);
+    updateInteriorPropCulling(s.interiorProps, initialCam);
     return;
   }
   attachSingleModel(s, root);
@@ -317,6 +350,7 @@ const setLodModeOnState = (s: LodInternalState, mode: string | null | undefined)
 
 const updateLodOnState = (s: LodInternalState, cameraPos: THREE.Vector3): boolean => {
   s.lastCameraPos.copy(cameraPos);
+  updateInteriorPropCulling(s.interiorProps, cameraPos);
   if (s.groupSets) return s.lodMode === 'auto' ? updateGroups(s, cameraPos, null) : false;
   if (s.lodMode !== 'auto' || s.availableLods.length <= 1) return false;
   const ratio = cameraPos.distanceTo(s.center) / Math.max(s.radius, 0.001);
@@ -336,6 +370,7 @@ export const createLodController = (): LodController => {
     radius: 1,
     stats: { triangles: 0, vertices: 0 },
     groupSets: null,
+    interiorProps: null,
     lastCameraPos: new THREE.Vector3(),
   };
   return {

@@ -49,7 +49,11 @@ const createStudioController = (host, initialOptions = {}) => {
   let section = null;
 
   const drawScene = (cam, renderer) => {
-    if (!stage.render(cam)) renderer.render(scene, cam);
+    if (!stage.render(cam)) {
+      cam.layers.enable(2);
+      renderer.render(scene, cam);
+      cam.layers.disable(2);
+    }
     renderedFrames += 1;
   };
 

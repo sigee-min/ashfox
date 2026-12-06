@@ -19,4 +19,9 @@ export {
   type SettingsDescriptor,
 } from './resolve';
 export { WORLD_ATMO_TUNING } from './atmoTuning';
-export { ASHFOX_REFL_DETAIL_LAYER, WORLD_WATER_TUNING, formatShaderFloat } from './waterTuning';
+export {
+  ASHFOX_REFL_DETAIL_LAYER,
+  ASHFOX_WATER_COMPOSITE_LAYER,
+  WORLD_WATER_TUNING,
+  formatShaderFloat,
+} from './waterTuning';
