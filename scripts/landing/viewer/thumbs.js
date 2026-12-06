@@ -18,8 +18,8 @@ import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts
 import { loadGlbFromCache } from './cache.js';
 import { disposeObjectResources } from './scene.js';
 
-const THUMB_WIDTH = 480;
-const THUMB_HEIGHT = 360;
+const THUMB_WIDTH = 640;
+const THUMB_HEIGHT = 480;
 const CORNERS = [
   [-1, -1, -1],
   [1, -1, -1],

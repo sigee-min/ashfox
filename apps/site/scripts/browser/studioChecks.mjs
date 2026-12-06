@@ -47,7 +47,7 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
     qa('[data-gallery-card]').filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
       .length;
   // The gallery shows one page of PAGE_SIZE cards at a time.
-  const pageSize = 48;
+  const pageSize = 12;
   const onPage = (count) => Math.min(count, pageSize);
   check(visibleCards() === onPage(total), `Expected ${onPage(total)} visible cards initially`);
   for (const [domain, expected] of [...domainCounts, ['all', total]]) {
