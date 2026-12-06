@@ -37,16 +37,20 @@ const checkGenreSelect = async ({ w, q, qa, check }) => {
   const genres = [...select.options].map((option) => option.value);
   check(genres[0] === 'all' && genres.length > 2, 'Genre picker must list the catalog genres');
   const visible = () => qa('[data-gallery-card]').filter((card) => !card.hidden).length;
-  const total = visible();
+  const range = () => q('[data-gallery-pager] .pager-range')?.textContent;
+  // Re-apply "all" first: the detail view may have left the gallery on a later page.
+  select.value = 'all';
+  select.dispatchEvent(new w.Event('change', { bubbles: true }));
+  const total = range();
   select.value = genres[1];
   select.dispatchEvent(new w.Event('change', { bubbles: true }));
   check(
-    visible() > 0 && visible() < total && w.location.search.includes(`genre=${genres[1]}`),
+    visible() > 0 && range() !== total && w.location.search.includes(`genre=${genres[1]}`),
     'Genre picker did not filter the gallery',
   );
   select.value = 'all';
   select.dispatchEvent(new w.Event('change', { bubbles: true }));
-  check(visible() === total, 'Clearing the genre did not restore the gallery');
+  check(range() === total, 'Clearing the genre did not restore the gallery');
 };
 
 const runStudioChecks = async (ctx) => {

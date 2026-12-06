@@ -1,3 +1,4 @@
+import { PAGE_SIZE, pageCount } from '../gallery.js';
 import { collectGenres, filterCatalog, syncUrl } from '../state.js';
 import { renderGenreSelect, syncHeaderControls } from './header.js';
 
@@ -8,10 +9,11 @@ export const applyStudioState = (ctx, { push = false, reloadAsset = false } = {}
   }
   ctx.visibleEntries = filterCatalog(catalog, catalogIndex, state);
   const visibleIds = new Set(ctx.visibleEntries.map((item) => item.id));
+  state.page = Math.min(Math.max(1, state.page || 1), pageCount(ctx.visibleEntries.length));
 
   syncHeaderControls(ctx, ctx.visibleEntries.length);
   renderGenreSelect(ctx);
-  galleryApi.update(visibleIds, state.mode === 'gallery');
+  galleryApi.update(ctx.visibleEntries, state.page, state.mode === 'gallery');
   workbenchApi.setActive(state.mode === 'workbench');
 
   if (state.mode === 'workbench') {
@@ -36,8 +38,19 @@ export const openAsset = (ctx, id, { push = true } = {}) => {
   applyStudioState(ctx, { push, reloadAsset: true });
 };
 
+/** Filters changed: the result set is new, so start again from its first page. */
+export const applyFilters = (ctx) => {
+  ctx.state.page = 1;
+  applyStudioState(ctx, { reloadAsset: ctx.state.mode === 'workbench' });
+};
+
+export const goToPage = (ctx, page) => {
+  ctx.state.page = page;
+  applyStudioState(ctx, { push: true });
+};
+
 export const resetFilters = (ctx) => {
-  Object.assign(ctx.state, { domain: 'all', genre: 'all', query: '' });
+  Object.assign(ctx.state, { domain: 'all', genre: 'all', query: '', page: 1 });
   applyStudioState(ctx, { reloadAsset: ctx.state.mode === 'workbench' });
 };
 
@@ -53,5 +66,8 @@ export const stepSelection = (ctx, step) => {
 export const closeDetail = (ctx) => {
   if (ctx.state.mode !== 'workbench') return;
   ctx.state.mode = 'gallery';
+  // Return to the page that holds the asset the reader was looking at.
+  const index = ctx.visibleEntries.findIndex((entry) => entry.id === ctx.state.id);
+  if (index >= 0) ctx.state.page = Math.floor(index / PAGE_SIZE) + 1;
   applyStudioState(ctx, { push: true });
 };

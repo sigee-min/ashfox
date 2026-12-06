@@ -17,6 +17,7 @@ const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
 );
 const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
+const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
 const { ASSET_CATALOG } = require(path.join(repoRoot, 'scripts/landing/catalog.js'));
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 
@@ -219,6 +220,17 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
       `${item.slug} thumb source missing in dist/landing: ${rel}`,
     );
   }
+}
+
+{
+  assert.equal(pageCount(0), 1);
+  assert.equal(pageCount(PAGE_SIZE), 1);
+  assert.equal(pageCount(PAGE_SIZE + 1), 2);
+  assert.deepEqual(pageWindow(1, 1), [1]);
+  assert.deepEqual(pageWindow(1, 3), [1, 2, 3]);
+  assert.deepEqual(pageWindow(1, 9), [1, 2, 0, 9]);
+  assert.deepEqual(pageWindow(5, 9), [1, 0, 4, 5, 6, 0, 9]);
+  assert.deepEqual(pageWindow(9, 9), [1, 0, 8, 9]);
 }
 
 console.log('studio tests passed');

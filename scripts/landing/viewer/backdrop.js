@@ -28,9 +28,11 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
   configureStudioRenderer(renderer);
-  // A blurred-by-shade backdrop gains nothing from device pixels; cap work at 1x and 30fps.
-  renderer.setPixelRatio(1);
+  // A backdrop under a shade gains nothing from device pixels: draw at 3/4 scale and 30fps, and
+  // refresh the shadow map about once a second instead of every frame (the sun barely moves).
+  renderer.setPixelRatio(0.75);
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   const scene = new THREE.Scene();
   const atmo = createWorldAtmosphere(scene, renderer);
@@ -70,7 +72,8 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   };
   const resizeObs = new ResizeObserver(resize);
   const visObs = new IntersectionObserver((entries) => {
-    visible = entries[0]?.isIntersecting ?? true;
+    // Several changes can arrive in one batch (e.g. mid-scroll); only the latest one counts.
+    visible = entries.at(-1)?.isIntersecting ?? true;
   });
 
   try {
@@ -113,7 +116,9 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   water = mountWorldWater(root);
 
   const clock = new THREE.Clock();
+  let shadowFrames = 0;
   const frame = (delta) => {
+    if (shadowFrames++ % 30 === 0) renderer.shadowMap.needsUpdate = true;
     place();
     atmo.update(camera, delta);
     root.userData.updateFlora?.(delta);

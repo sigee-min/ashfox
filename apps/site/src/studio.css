@@ -335,6 +335,68 @@
   font-size: 0.6875rem;
 }
 
+.studio-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.pager-range {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.pager-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pager-pages button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.pager-pages button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+}
+
+.pager-pages button[aria-current='page'] {
+  border-color: var(--copper-line);
+  background: var(--copper-soft);
+  color: var(--copper);
+  cursor: default;
+}
+
+.pager-pages button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.pager-gap {
+  padding: 0 4px;
+  color: var(--text-4);
+}
+
 .studio-empty {
   display: grid;
   justify-items: center;

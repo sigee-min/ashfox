@@ -27,6 +27,31 @@
     return window.matchMedia('(max-width: 720px)').matches;
   };
 
+  // Loading a model parses it on the main thread. Start each load only once the reader has stopped
+  // scrolling for a moment and the browser is idle, so loads never land in the middle of a scroll.
+  let lastScroll = 0;
+  window.addEventListener(
+    'scroll',
+    () => {
+      lastScroll = performance.now();
+    },
+    { passive: true },
+  );
+  const SCROLL_QUIET_MS = 220;
+  const settle = () =>
+    new Promise((resolve) => {
+      const check = () => {
+        const quiet = performance.now() - lastScroll;
+        if (quiet < SCROLL_QUIET_MS) {
+          window.setTimeout(check, SCROLL_QUIET_MS - quiet);
+          return;
+        }
+        if ('requestIdleCallback' in window) window.requestIdleCallback(resolve, { timeout: 800 });
+        else window.setTimeout(resolve, 16);
+      };
+      check();
+    });
+
   const initBackdrop = async () => {
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
@@ -81,6 +106,8 @@
     const controller = await viewer.mountScene(host, host.dataset.stageModel, {
       domain: host.dataset.stageDomain,
       autoRotate: !reducedMotion.matches,
+      maxFps: 30,
+      maxPixelRatio: 1.5,
       cameraMode: 'orbit',
       grid: false,
       controlsRoot: null,
@@ -108,7 +135,11 @@
     const pump = async () => {
       if (running) return;
       running = true;
-      while (queue.length) await mountScene(queue.shift());
+      await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
+      while (queue.length) {
+        await settle();
+        await mountScene(queue.shift());
+      }
       running = false;
     };
     const prioritize = (host) => {
@@ -244,8 +275,9 @@
     }
   };
 
+  // The hero backdrop goes first; scene loads queue behind it instead of competing for the thread.
+  const backdropReady = initBackdrop().catch(() => {});
   initReveal();
   initSceneReveal();
   if ('IntersectionObserver' in window) initLiveViews();
-  void initBackdrop();
 })();

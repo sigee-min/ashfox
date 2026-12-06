@@ -4,6 +4,30 @@ const openCard = (q, id) => {
   q(`[data-gallery-card="${id}"]`).click();
 };
 
+const checkPager = async ({ w, q, qa, check, total, pageSize, visibleCards }) => {
+  const pages = Math.ceil(total / pageSize);
+  const current = () => q('[data-gallery-page][aria-current="page"]')?.dataset.galleryPage;
+  check(!q('[data-gallery-pager]').hidden && current() === '1', 'Pager must start on page 1');
+  q(`[data-gallery-page="${pages}"]`).click();
+  check(
+    current() === String(pages) &&
+      visibleCards() === total - (pages - 1) * pageSize &&
+      w.location.search.includes(`page=${pages}`),
+    'Pager did not open the last page',
+  );
+  q('[data-domain-tab="all"]').click();
+  const search = q('[data-studio-search]');
+  search.value = 'a';
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check(
+    current() === '1' && !w.location.search.includes('page='),
+    'Filtering must reset to page 1',
+  );
+  search.value = '';
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  check(qa('[data-gallery-page]').length <= 7, 'Pager must collapse long page lists');
+};
+
 const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
   const total = catalogData.length;
@@ -22,14 +46,18 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   const visibleCards = () =>
     qa('[data-gallery-card]').filter((c) => !c.hidden && w.getComputedStyle(c).display !== 'none')
       .length;
-  check(visibleCards() === total, `Expected ${total} visible cards initially`);
+  // The gallery shows one page of PAGE_SIZE cards at a time.
+  const pageSize = 48;
+  const onPage = (count) => Math.min(count, pageSize);
+  check(visibleCards() === onPage(total), `Expected ${onPage(total)} visible cards initially`);
   for (const [domain, expected] of [...domainCounts, ['all', total]]) {
     q(`[data-domain-tab="${domain}"]`).click();
     check(
-      visibleCards() === expected,
-      `Expected ${expected} cards for domain ${domain}, got ${visibleCards()}`,
+      visibleCards() === onPage(expected),
+      `Expected ${onPage(expected)} cards for domain ${domain}, got ${visibleCards()}`,
     );
   }
+  await checkPager({ w, q, qa, check, total, pageSize, visibleCards });
   const search = q('[data-studio-search]');
   search.value = 'zzzz_missing_asset';
   search.dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -39,7 +67,7 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   );
   q('[data-gallery-reset]').click();
   await until(
-    () => visibleCards() === total && q('[data-gallery-empty]').hidden,
+    () => visibleCards() === onPage(total) && q('[data-gallery-empty]').hidden,
     'Reset filters failed',
   );
   return total;
@@ -316,6 +344,7 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
 
 export const studioStageHelpers = {
   openCard,
+  checkPager,
   checkGalleryAndFilters,
   checkGalleryThumbnails,
   check3dHudControls,

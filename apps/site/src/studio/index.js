@@ -3,6 +3,7 @@ import { buildCatalogIndex, readInitialState } from './state.js';
 import {
   applyStudioState,
   closeDetail,
+  goToPage,
   openAsset,
   resetFilters,
   stepSelection,
@@ -33,6 +34,8 @@ const initStudio = () => {
 
   const ctx = createStudioContext(root, jsonEl);
   ctx.galleryApi = initGallery(root, {
+    copy: ctx.copy,
+    onPage: (page) => goToPage(ctx, page),
     onOpenAsset: (id) => openAsset(ctx, id, { push: true }),
     onResetFilters: () => resetFilters(ctx),
   });

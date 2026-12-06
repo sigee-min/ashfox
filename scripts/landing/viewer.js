@@ -57,6 +57,11 @@ const createStudioController = (host, initialOptions = {}) => {
     preserveDrawingBuffer: true,
   });
   configureStudioRenderer(renderer);
+  // Embedded views (the landing scenes) trade device pixels and frame rate for a smooth page.
+  if (initialOptions.maxPixelRatio) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialOptions.maxPixelRatio));
+  }
+  const minFrameSeconds = initialOptions.maxFps ? 1 / initialOptions.maxFps : 0;
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-label', siteCopy.previewLabel || 'Interactive 3D model');
   for (const prev of host.querySelectorAll('canvas')) prev.remove();
@@ -217,7 +222,8 @@ const createStudioController = (host, initialOptions = {}) => {
   });
   resizeObs.observe(host);
   const visObs = new IntersectionObserver((entries) => {
-    visible = entries[0]?.isIntersecting ?? true;
+    // Several changes can arrive in one batch (e.g. mid-scroll); only the latest one counts.
+    visible = entries.at(-1)?.isIntersecting ?? true;
   });
   visObs.observe(host);
 
@@ -243,9 +249,13 @@ const createStudioController = (host, initialOptions = {}) => {
     emitState();
   });
 
+  let pending = 0;
   renderer.setAnimationLoop(() => {
+    pending += clock.getDelta();
+    if (pending < minFrameSeconds) return;
+    const frameDelta = Math.min(pending, 0.1);
+    pending = 0;
     if (disposed || contextLost || !visible || document.hidden) return;
-    const frameDelta = Math.min(clock.getDelta(), 0.1);
     const delta = Math.min(frameDelta, 0.05);
     motion.update(delta);
     section.update(delta);
