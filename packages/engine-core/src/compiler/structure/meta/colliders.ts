@@ -227,7 +227,7 @@ export const mergeColliders = (
 };
 
 const NON_COLLIDING_INTERIOR_TAGS =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,ceiling_,window_pane_,partition_door,story_,story:,clutter:,wall_sconce,wall_frame,wall_shelf,corner_post,rug'.split(
+  'drapery:,floor_,baseboard_,wainscot_,molding_,ceiling_,window_pane_,partition_door,story_,story:,clutter:,wall_sconce,wall_frame,wall_shelf,corner_post,rug,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
     ',',
   );
 

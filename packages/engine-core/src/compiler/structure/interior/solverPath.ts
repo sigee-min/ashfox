@@ -40,7 +40,7 @@ interface WalkGrid {
 }
 
 const NON_WALK_OBSTACLE_PREFIXES =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,corner_post,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_'.split(
+  'drapery:,floor_,baseboard_,wainscot_,molding_,corner_post,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
     ',',
   );
 

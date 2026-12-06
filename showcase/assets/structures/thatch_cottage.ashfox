@@ -22,7 +22,7 @@ structure thatch_cottage {
     fieldstone = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
     moss_stone = "minecraft:mossy_cobblestone";
     stone_brick = "minecraft:stone_bricks";
-    daub = mix("minecraft:smooth_sandstone" * 60%, "minecraft:white_terracotta" * 40%);
+    daub = "minecraft:calcite";
     timber = "minecraft:spruce_log[axis=y]";
     beam = "minecraft:spruce_log[axis=x]";
     floor_plank = "minecraft:spruce_planks";

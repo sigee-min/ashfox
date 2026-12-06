@@ -105,7 +105,7 @@ export const detectBlankGable = (
   }
   const hSpan = maxY - minY + 1;
   const { minUs, maxUs, counts } = collectRowBounds(cells, uLen, minY, hSpan);
-  let [gableArea, gableRows, maxRowW] = [0, 0, 0];
+  let [gableArea, gableRows, maxRowW, lastRowW] = [0, 0, 0, 0];
   for (let ry = 0; ry < hSpan; ry += 1) {
     const count = counts[ry]!;
     if (count === 0) continue;
@@ -117,7 +117,10 @@ export const detectBlankGable = (
     if (rowHasGableOpening(grid, paletteMeta, axis, v, u0, u1, y)) return null;
     gableRows += 1;
     gableArea += count;
-    maxRowW = Math.max(maxRowW, u1 - u0 + 1);
+    lastRowW = u1 - u0 + 1;
+    maxRowW = Math.max(maxRowW, lastRowW);
   }
-  return gableRows >= 2 && gableArea >= 9 ? { area: gableArea, w: maxRowW, h: gableRows } : null;
+  return gableRows >= 2 && gableArea >= 9 && lastRowW < maxRowW
+    ? { area: gableArea, w: maxRowW, h: gableRows }
+    : null;
 };

@@ -155,7 +155,8 @@ for (const tileId of [
   assert.ok(maxH > minH, `${tileId} height map has genuine relief (${minH}..${maxH})`);
 }
 
-// 6. Plaster and terracotta tiles are strictly periodic across [0, 1] tile boundaries.
+// 6. Plaster and terracotta tiles are C1-continuous across [0, 1] tile boundaries and isotropic.
+const eps = 1 / 65536;
 for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terracotta'] as const) {
   const fn = STRUCTURE_TILE_SPECS[tileId]!.sample;
   for (const t of [0.1, 0.37, 0.63, 0.9]) {
@@ -163,10 +164,19 @@ for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terra
     const u1 = fn(1, t, 7);
     assert.ok(Math.abs(u0.height - u1.height) < 1e-6, `${tileId} u-boundary height mismatch`);
     assert.ok(Math.abs(u0.rgb[0] - u1.rgb[0]) < 1e-6, `${tileId} u-boundary rgb mismatch`);
+    const duLeft = (fn(1, t, 7).height - fn(1 - eps, t, 7).height) / eps;
+    const duRight = (fn(eps, t, 7).height - fn(0, t, 7).height) / eps;
+    assert.ok(Math.abs(duLeft - duRight) < 0.01, `${tileId} u-boundary C1 height slope gap`);
     const v0 = fn(t, 0, 7);
     const v1 = fn(t, 1, 7);
     assert.ok(Math.abs(v0.height - v1.height) < 1e-6, `${tileId} v-boundary height mismatch`);
     assert.ok(Math.abs(v0.rgb[0] - v1.rgb[0]) < 1e-6, `${tileId} v-boundary rgb mismatch`);
+    const dvBottom = (fn(t, 1, 7).height - fn(t, 1 - eps, 7).height) / eps;
+    const dvTop = (fn(t, eps, 7).height - fn(t, 0, 7).height) / eps;
+    assert.ok(Math.abs(dvBottom - dvTop) < 0.01, `${tileId} v-boundary C1 height slope gap`);
+    // Different tile seeds produce matching continuous seam values (no per-block sOff phase jumps).
+    const u1OtherSeed = fn(1, t, 13);
+    assert.ok(Math.abs(u0.height - u1OtherSeed.height) < 1e-6, `${tileId} cross-seed u seam`);
   }
 }
 

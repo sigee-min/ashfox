@@ -20,7 +20,7 @@ structure timber_house {
     cobble = mix("minecraft:cobblestone" * 80%, "minecraft:mossy_cobblestone" * 20%);
     moss_cobble = "minecraft:mossy_cobblestone";
     stone_brick = "minecraft:stone_bricks";
-    plaster = mix("minecraft:white_terracotta" * 70%, "minecraft:calcite" * 30%);
+    plaster = "minecraft:white_terracotta";
     timber = "minecraft:dark_oak_log[axis=y]";
     beam = "minecraft:dark_oak_log[axis=x]";
     beam_z = "minecraft:dark_oak_log[axis=z]";

@@ -27,7 +27,7 @@ structure tavern {
   palette {
     moss_stone = "minecraft:mossy_stone_bricks";
     stone_brick = mix("minecraft:stone_bricks" * 75%, "minecraft:mossy_stone_bricks" * 15%, "minecraft:cracked_stone_bricks" * 10%);
-    plaster = mix("minecraft:white_terracotta" * 85%, "minecraft:calcite" * 15%);
+    plaster = "minecraft:white_terracotta";
     timber = "minecraft:dark_oak_log[axis=y]";
     beam = "minecraft:dark_oak_log[axis=x]";
     oak_floor = "minecraft:oak_planks";

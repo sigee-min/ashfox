@@ -13,7 +13,13 @@ import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
 import type { EvalState, FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
-import type { InteriorRoomInput, InteriorStairSpan, InteriorSubVoxelIR } from './contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type AlcoveVolumeSpec,
+  type InteriorRoomInput,
+  type InteriorStairSpan,
+  type InteriorSubVoxelIR,
+} from './contract';
 import type { CompiledInteriorRoom, CustomPropMount } from './types';
 import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
@@ -99,8 +105,72 @@ const canCarveAlcoveCell = (
   const curShape = describeBlockState(curState).shape;
   if (curShape === 'door' || curShape === 'pane') return false;
   const [ix, iz] = WALL_INWARD[carve.wall];
-  if (isFragileOutwardBlock(state, x - ix, y, z - iz)) return false;
-  return voxelAt(state, x + ix, y, z + iz) <= 0 || voxelAt(state, x - ix, y, z - iz) > 0;
+  const backing = voxelAt(state, x - ix, y, z - iz);
+  if (backing <= 0 || isFragileOutwardBlock(state, x - ix, y, z - iz)) return false;
+  if (!describeBlockState(state.states[backing] ?? '').solidOpaque) return false;
+  return voxelAt(state, x + ix, y, z + iz) <= 0;
+};
+
+const isAlcoveRowBacked = (
+  state: EvalState,
+  spec: AlcoveVolumeSpec,
+  openings: readonly StructureOpeningMeta[],
+  ax: boolean,
+  wallB: number,
+  u: number,
+  y0: number,
+  y1: number,
+  depth: number,
+): number => {
+  let count = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    const pos: IntVec3 = ax ? [u, y, wallB] : [wallB, y, u];
+    if (!canCarveAlcoveCell(state, { pos, wall: spec.wall, depth_16: depth }, openings)) return -1;
+    count += 1;
+  }
+  return count;
+};
+
+const isAlcoveThickWall = (
+  state: EvalState,
+  room: InteriorRoomInput,
+  spec: AlcoveVolumeSpec,
+  openings: readonly StructureOpeningMeta[],
+): boolean => {
+  const depth = spec.depth_16 === 0 ? 0 : Math.min(12, Math.max(4, spec.depth_16 ?? 8));
+  if (depth <= 0) return false;
+  const ax = spec.wall === 'north' || spec.wall === 'south';
+  const [bf, bt] = [room.bounds_from, room.bounds_to];
+  const wallB = { north: bf[2], south: bt[2], west: bf[0], east: bt[0] }[spec.wall];
+  const u0 = Math.max((ax ? bf[0] : bf[2]) + 1, (ax ? bf[0] : bf[2]) + 1 + spec.at_u);
+  const u1 = Math.min((ax ? bt[0] : bt[2]) - 1, (ax ? bf[0] : bf[2]) + spec.at_u + spec.width_b);
+  const y0 = Math.max(
+    bf[1] + 1,
+    bf[1] + 1 + Math.floor((spec.y_offset_16 ?? 0) / SUBVOXEL_UNITS_PER_BLOCK),
+  );
+  const y1 = Math.min(bt[1] - 1, y0 + spec.height_b - 1);
+  if (u1 < u0 || y1 < y0) return false;
+  let cells = 0;
+  for (let u = u0; u <= u1; u += 1) {
+    const n = isAlcoveRowBacked(state, spec, openings, ax, wallB, u, y0, y1, depth);
+    if (n < 0) return false;
+    cells += n;
+  }
+  return cells > 0;
+};
+
+const resolveAlcoveThickWalls = (
+  state: EvalState,
+  room: InteriorRoomInput,
+  openings: readonly StructureOpeningMeta[],
+): ReadonlyMap<string, boolean> => {
+  const out = new Map<string, boolean>();
+  for (const vol of room.volumes) {
+    if (vol.kind === 'alcove') {
+      out.set(vol.id, isAlcoveThickWall(state, room, vol, openings));
+    }
+  }
+  return out;
 };
 
 const applyVolumeCarvesToGrid = (
@@ -307,7 +377,8 @@ const compileSingleInterior = (
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
   const shell = buildInteriorShell(ctx.roomInput, collectCorbelCandidates(room));
-  const volumes = buildSculptedVolumes(ctx.roomInput);
+  const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
+  const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
   const solved = solveInteriorLayout(ctx.roomInput, [...shell.boxes, ...volumes.boxes]);
   const windowPanes = generateTranslucentWindowPanes(ctx.roomInput);

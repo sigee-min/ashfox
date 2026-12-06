@@ -139,6 +139,7 @@ export interface StructureGrid {
   readonly chimneyCount: number;
   readonly semanticStats: StructureSemanticStats;
   readonly stairs?: readonly StructureStairMeta[];
+  readonly intentionalBreaches?: readonly IntVec3[];
   readonly interiors?: readonly CompiledInteriorRoom[];
 }
 

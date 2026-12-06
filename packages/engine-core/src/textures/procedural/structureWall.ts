@@ -12,33 +12,34 @@ interface PlasterParams {
 }
 
 /**
- * Hand-troweled lime stucco / daub plaster: sweeping trowel arc relief, fine lime-grit
- * aggregate, hairline crazing, and warm-cool mineral dampness modulation (never flat plastic!).
+ * Hand-floated lime stucco / mineral daub plaster: strictly periodic C1-continuous isotropic
+ * lime clouding, fine aggregate sand grit, organic hairline crazing, and subtle mineral dampness.
  */
 const sampleTroweledPlaster =
   (p: PlasterParams): StructureTileFn =>
-  (u, v, seed) => {
-    const sOff = (seed % 89) * 0.013;
-    const warp = (periodicFbm2(u + sOff, v, 4, 4, 2, p.baseSeed) - 0.5) * 0.14;
-    const trowelArc = Math.sin((u * 3 + v * 2 + warp * 3.8) * Math.PI * 2) * 0.5 + 0.5;
-    const smear = warpedFbm2(u + sOff, v, 5, 5, 0.11, 2, p.baseSeed + 31);
-    const grit = periodicFbm2(u + sOff, v, 28, 28, 1, p.baseSeed + 67);
-    const craze = periodicVoronoi2(u + sOff, v, 4, 4, 0.9, p.baseSeed + 101);
-    const hairline =
-      (1 - smoothstep(0.012, 0.042, craze.edge)) * (craze.cellHash > 0.55 ? 0.16 : 0);
+  (u, v) => {
+    const cloud = warpedFbm2(u, v, 3, 3, 0.14, 3, p.baseSeed);
+    const broadMottle = periodicFbm2(u + 0.19, v + 0.43, 2, 2, 2, p.baseSeed + 31);
+    const grit = periodicFbm2(u, v, 24, 24, 1, p.baseSeed + 67);
+    const craze = periodicVoronoi2(u, v, 4, 4, 0.9, p.baseSeed + 101);
+    const hairline = (1 - smoothstep(0.012, 0.04, craze.edge)) * (craze.cellHash > 0.62 ? 0.12 : 0);
 
-    // Subtle mineral damp/weathering blotches + vertical eaves/sill tonal gradient (periodic-safe)
-    const dampNoise = periodicFbm2(u + 0.37, v + 0.19, 3, 2, 2, p.baseSeed + 149);
-    const dampGrad = (0.5 - 0.5 * Math.cos(v * Math.PI * 2)) * 0.35 + dampNoise * 0.65;
-    const dampMask = smoothstep(0.45, 0.85, dampGrad) * 0.38;
+    // Strictly periodic isotropic mineral damp modulation (zero directional striping).
+    const dampNoise = periodicFbm2(u + 0.37, v + 0.19, 3, 3, 2, p.baseSeed + 149);
+    const dampMask = smoothstep(0.48, 0.86, dampNoise) * 0.34;
 
-    let rgb = mixRgb(p.shadow, p.base, smoothstep(0.18, 0.78, smear * 0.65 + trowelArc * 0.35));
-    rgb = mixRgb(rgb, p.highlight, smoothstep(0.58, 0.94, trowelArc * 0.55 + grit * 0.45) * 0.45);
+    const plasterBlend = cloud * 0.65 + broadMottle * 0.35;
+    let rgb = mixRgb(p.shadow, p.base, smoothstep(0.2, 0.78, plasterBlend));
+    rgb = mixRgb(
+      rgb,
+      p.highlight,
+      smoothstep(0.56, 0.92, plasterBlend * 0.62 + grit * 0.38) * 0.42,
+    );
     rgb = mixRgb(rgb, p.dampTint, dampMask);
     rgb = scaleRgb(rgb, 1 - hairline * 0.35);
 
-    const h = clamp01(0.42 + trowelArc * 0.24 + smear * 0.18 + grit * 0.1 - hairline);
-    const r = clamp01(0.93 - trowelArc * 0.06 - smear * 0.04 + dampMask * 0.04);
+    const h = clamp01(0.45 + plasterBlend * 0.32 + grit * 0.1 - hairline);
+    const r = clamp01(0.92 - plasterBlend * 0.08 + dampMask * 0.04);
     return texel(rgb, h, r);
   };
 

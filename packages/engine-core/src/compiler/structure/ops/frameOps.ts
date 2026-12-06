@@ -173,6 +173,7 @@ export const runWeatherAndSocketOp = (
         ownerPath,
         resolve: (k, o, p) => resolvePaletteEntry(state, k, o, p),
         put: (x, y, z, s, a) => putVoxel(state, ownerPath, [x, y, z], s, a),
+        recordBreach: (x, y, z) => state.intentionalBreaches.push([x, y, z]),
       },
       op.rules,
     );

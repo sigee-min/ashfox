@@ -177,7 +177,10 @@ const tryCarveBreachPatch = (
     }
   }
   if (!isSingleComponentWithout(ctx, indices)) return false;
-  for (const [cx, cy, cz] of cells) ctx.put(cx, cy, cz, 'minecraft:air', null);
+  for (const [cx, cy, cz] of cells) {
+    ctx.put(cx, cy, cz, 'minecraft:air', null);
+    ctx.recordBreach?.(cx, cy, cz);
+  }
   placeBreachRubble(ctx, x, z, outDir, rubbleKey);
   return true;
 };
@@ -225,6 +228,7 @@ const stepShatterCell = (
   const idx = (y * d + z) * w + x;
   if (roll < rule.rate * 0.7 && isSingleComponentWithout(ctx, new Set([idx]))) {
     ctx.put(x, y, z, 'minecraft:air', null);
+    ctx.recordBreach?.(x, y, z);
     const outDir = findExteriorOutward(ctx, x, y, z);
     if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
     return;

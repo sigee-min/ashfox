@@ -50,6 +50,7 @@ export interface EvalState {
   readonly socketIds: Set<string>;
   readonly roofCells: IntVec3[];
   readonly chimneyTops: IntVec3[];
+  readonly intentionalBreaches: IntVec3[];
   readonly interiorSpecs: {
     readonly ownerPath: string;
     readonly op: InteriorRoomOp;
@@ -116,6 +117,7 @@ export const createEvalState = (
     socketIds: new Set(),
     roofCells: [],
     chimneyTops: [],
+    intentionalBreaches: [],
     interiorSpecs: [],
     childInteriors: [],
     currentFloor: null,

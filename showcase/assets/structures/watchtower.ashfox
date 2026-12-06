@@ -19,7 +19,7 @@ structure watchtower {
     rubble = mix("minecraft:cobblestone" * 80%, "minecraft:mossy_cobblestone" * 20%);
     moss_rubble = "minecraft:mossy_cobblestone";
     quoin = "minecraft:stone_bricks";
-    plaster = mix("minecraft:white_terracotta" * 80%, "minecraft:calcite" * 20%);
+    plaster = "minecraft:white_terracotta";
     timber = "minecraft:spruce_log[axis=y]";
     beam = "minecraft:spruce_log[axis=x]";
     plank = "minecraft:spruce_planks";

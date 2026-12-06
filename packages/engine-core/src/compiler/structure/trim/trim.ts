@@ -246,10 +246,8 @@ const emitBeltRun = (
   y: number,
   fixed: number,
   uMax: number,
-  prof: TrimProfile,
 ) => {
   const [ox, oz] = OUTWARD[dir];
-  const f = prof.slots.frame;
   const at = (u: number): V3 => [ax ? u : fixed, y, ax ? fixed : u];
   return emitRuns(
     0,
@@ -257,13 +255,18 @@ const emitBeltRun = (
     (u) => trimSolid(t, at(u)[0], y, at(u)[2]) && trimAir(t, at(u)[0] + ox, y, at(u)[2] + oz),
     (u0, u1) => {
       const m = at(Math.floor((u0 + u1) / 2));
+      const prof = resolveTrimProfileAt(t.ctx.grid, m[0], y, m[2], t.profile);
+      const f = prof.slots.frame;
       const smp: V3 = [m[0] + ox, y, m[2] + oz];
-      const span = (u1 - u0 + 1) * 16;
+      const wrapStart = ax && trimAir(t, u0 - 1, y, fixed) && trimAir(t, u0 - 1, y, fixed + oz);
+      const wrapEnd = ax && trimAir(t, u1 + 1, y, fixed) && trimAir(t, u1 + 1, y, fixed + oz);
+      const uStart = wrapStart ? -f.beltDepth : 0;
+      const uEnd = (u1 - u0 + 1) * 16 + (wrapEnd ? f.beltDepth : 0);
       const main = emitTrimStrip(
         t,
         at(u0),
         dir,
-        [f.beltDepth, 0, span, 0, f.beltHeight, f.beltTile],
+        [f.beltDepth, uStart, uEnd, 0, f.beltHeight, f.beltTile],
         smp,
       );
       if (f.accentStyle === 'conduit_seam' && f.accentTile) {
@@ -273,7 +276,7 @@ const emitBeltRun = (
             t,
             at(u0),
             dir,
-            [f.beltDepth + 0.3, 0, span, 1.2, 2.2, f.accentTile, 0, f.accentLayer],
+            [f.beltDepth + 0.3, uStart, uEnd, 1.2, 2.2, f.accentTile, 0, f.accentLayer],
             smp,
           )
         );
@@ -288,14 +291,7 @@ const emitFloorBeltCourses = (t: TrimCtx, beltLevels: readonly number[]): number
   let count = 0;
   for (const y of beltLevels) {
     if (y <= 0 || y >= t.ctx.maxY) continue;
-    const prof = resolveTrimProfileAt(
-      t.ctx.grid,
-      Math.floor(w / 2),
-      y,
-      Math.floor(d / 2),
-      t.profile,
-    );
-    count += scanTrimDirRows(w, d, (dir, ax, v, uMax) => emitBeltRun(t, dir, ax, y, v, uMax, prof));
+    count += scanTrimDirRows(w, d, (dir, ax, v, uMax) => emitBeltRun(t, dir, ax, y, v, uMax));
   }
   return count;
 };

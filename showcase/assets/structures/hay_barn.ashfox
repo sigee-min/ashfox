@@ -18,8 +18,8 @@ structure hay_barn {
   palette {
     sill_stone = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
     moss_stone = "minecraft:mossy_cobblestone";
-    boards = mix("minecraft:stripped_spruce_wood" * 40%, "minecraft:spruce_planks" * 60%);
-    red_boards = mix("minecraft:red_terracotta" * 80%, "minecraft:red_nether_bricks" * 20%);
+    boards = "minecraft:spruce_planks";
+    red_boards = "minecraft:red_terracotta";
     timber = "minecraft:oak_log[axis=y]";
     beam = "minecraft:oak_log[axis=x]";
     beam_z = "minecraft:oak_log[axis=z]";

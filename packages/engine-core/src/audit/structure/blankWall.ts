@@ -1,5 +1,6 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
+import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxelTrim';
 import { detectBlankGable } from './blankGable';
 import type { PaletteStateMeta } from './paletteMeta';
 
@@ -216,6 +217,7 @@ const fillSlice = (
   uLen: number,
   h: number,
   buf: SliceBuffers,
+  beltYSet: ReadonlySet<number>,
 ): boolean => {
   buf.groups.fill('');
   buf.isLight.fill(0);
@@ -223,6 +225,7 @@ const fillSlice = (
   buf.seen.fill(0);
   let any = false;
   for (let y = 1; y < h; y += 1) {
+    if (beltYSet.has(y)) continue;
     for (let u = 0; u < uLen; u += 1) {
       if (fillSliceCell(grid, paletteMeta, interiorMask, axis, v, u, y, uLen, buf)) any = true;
     }
@@ -381,6 +384,7 @@ interface BlankEvalCtx {
   readonly buf: SliceBuffers;
   readonly hasTrimArticulation: boolean;
   readonly articulatedSet: ReadonlySet<string>;
+  readonly beltYSet: ReadonlySet<number>;
 }
 
 const evaluateBlankComponent = (
@@ -457,6 +461,7 @@ export const analyzeBlankExteriorWalls = (
 ): BlankWallSummary => {
   const hasTrimArticulation = trimCount >= 20;
   const articulatedSet = new Set(articulatedGables ?? []);
+  const beltYSet = hasTrimArticulation ? new Set(collectBeltCourseLevels(grid)) : new Set<number>();
   const [w, h, d] = grid.size;
   let worst: BlankWallSummary = {
     exceeded: false,
@@ -473,9 +478,9 @@ export const analyzeBlankExteriorWalls = (
     const uLen = axis.alongX ? w : d;
     const buf = createSliceBuffers(uLen * h);
     for (let v = 0; v < vLen; v += 1) {
-      if (!fillSlice(grid, paletteMeta, interiorMask, axis, v, uLen, h, buf)) continue;
+      if (!fillSlice(grid, paletteMeta, interiorMask, axis, v, uLen, h, buf, beltYSet)) continue;
       worst = scanSliceWorst(
-        { grid, paletteMeta, axis, v, uLen, buf, hasTrimArticulation, articulatedSet },
+        { grid, paletteMeta, axis, v, uLen, buf, hasTrimArticulation, articulatedSet, beltYSet },
         h,
         worst,
       );
