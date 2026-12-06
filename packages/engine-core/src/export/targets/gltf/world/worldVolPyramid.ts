@@ -4,6 +4,7 @@ import {
   buildChunkVoxelVolume,
   clearVoxelLocal,
   getLayerLocal,
+  getSubVoxelEntryLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
@@ -121,6 +122,19 @@ export const propagateVolumeSkyLight = (vol: ChunkVoxelVolume, product: WorldPro
   }
 };
 
+const sampleMacroLayerAt = (
+  vol0: ChunkVoxelVolume,
+  vx: number,
+  vy: number,
+  vz: number,
+): readonly [boolean, number] => {
+  const l = getLayerLocal(vol0, vx, vy, vz);
+  if (l >= 0) return [l >= 44, l];
+  const sv = getSubVoxelEntryLocal(vol0, vx, vy, vz);
+  if (sv && sv.kind !== 'carpet' && sv.kind !== 'vine') return [true, sv.layer];
+  return [false, -1];
+};
+
 const sampleMacroCellStats = (
   vol0: ChunkVoxelVolume,
   x0: number,
@@ -128,16 +142,13 @@ const sampleMacroCellStats = (
   z0: number,
   f: number,
 ): readonly [number, number, number, number] => {
-  let archVotes = 0;
-  let archBest = -1;
-  let terrainVotes = 0;
-  let terrainBest = -1;
+  let [archVotes, archBest, terrainVotes, terrainBest] = [0, -1, 0, -1];
   for (let dz = 0; dz < f; dz += 1) {
     for (let dx = 0; dx < f; dx += 1) {
       for (let dy = 0; dy < f; dy += 1) {
-        const l = getLayerLocal(vol0, x0 + dx, y0 + dy, z0 + dz);
+        const [isArch, l] = sampleMacroLayerAt(vol0, x0 + dx, y0 + dy, z0 + dz);
         if (l < 0) continue;
-        if (l >= 44) {
+        if (isArch) {
           archVotes += 1;
           archBest = l;
         } else {

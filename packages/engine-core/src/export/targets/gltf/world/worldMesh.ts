@@ -102,6 +102,7 @@ const emitLodVolumeMesh = (
     downsample.mode === 'min',
   );
   if (downsample.mode === 'min') stampHorizonVolumeSkylines(vol, product);
+  else stampWorldArchBlocks(vol, product, true);
   propagateVolumeSkyLight(vol, product);
   emitBitboardGreedyMesh(vol, product, terrain, 8, false);
 };

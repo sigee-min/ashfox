@@ -104,21 +104,23 @@ export const clearVoxelLocal = (
   vol.opaqueBits[bIdx] = (vol.opaqueBits[bIdx]! & ~(1 << (ly & 31))) >>> 0;
 };
 
+const worldCellX = (vol: ChunkVoxelVolume, wx: number): number =>
+  Math.floor((wx - vol.originX) / vol.stepM);
+const worldCellY = (vol: ChunkVoxelVolume, wy: number): number =>
+  Math.floor((wy - vol.minY) / vol.stepY);
+const worldCellZ = (vol: ChunkVoxelVolume, wz: number): number =>
+  Math.floor((wz - vol.originZ) / vol.stepM);
+
 export const setVoxelWorld = (
   vol: ChunkVoxelVolume,
   wx: number,
   wy: number,
   wz: number,
   layer: number,
-): void => {
-  setVoxelLocal(
-    vol,
-    Math.floor((wx - vol.originX) / vol.stepM),
-    Math.floor((wy - vol.minY) / vol.stepY),
-    Math.floor((wz - vol.originZ) / vol.stepM),
-    layer,
-  );
-};
+): void => setVoxelLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz), layer);
+
+export const clearVoxelWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number): void =>
+  clearVoxelLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
 
 export const getLayerLocal = (
   vol: ChunkVoxelVolume,
@@ -126,13 +128,28 @@ export const getLayerLocal = (
   ly: number,
   cz: number,
 ): number => {
-  const px = cx + 1;
-  const pz = cz + 1;
+  const [px, pz] = [cx + 1, cz + 1];
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
     return -1;
   }
   const v = vol.layers[voxelIndex(vol, px, ly, pz)]!;
   return v === 0 ? -1 : v - 1;
+};
+
+export const getLayerWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number): number =>
+  getLayerLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
+
+export const getSubVoxelEntryLocal = (
+  vol: ChunkVoxelVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+): SubVoxelEntry | undefined => {
+  if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n || ly < 0 || ly >= vol.height) {
+    return undefined;
+  }
+  const idx = vol.subMap.get((cz * vol.n + cx) * vol.height + ly);
+  return idx === undefined ? undefined : vol.subVoxels[idx];
 };
 
 export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): void => {
@@ -167,18 +184,17 @@ export const addSubVoxelWorld = (
   facing: 0 | 90 | 180 | 270,
   half: 'bottom' | 'top' = 'bottom',
   connMask = 0,
-): void => {
+): void =>
   addSubVoxelLocal(vol, {
-    x: Math.floor((wx - vol.originX) / vol.stepM),
-    y: Math.floor((wy - vol.minY) / vol.stepY),
-    z: Math.floor((wz - vol.originZ) / vol.stepM),
+    x: worldCellX(vol, wx),
+    y: worldCellY(vol, wy),
+    z: worldCellZ(vol, wz),
     kind,
     layer,
     facing,
     half,
     connMask,
   });
-};
 
 const computeVolumeYRange = (
   product: WorldProduct,

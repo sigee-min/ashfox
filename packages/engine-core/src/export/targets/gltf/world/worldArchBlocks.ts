@@ -23,6 +23,8 @@ import {
   addSubVoxelLocal,
   addSubVoxelWorld,
   clearVoxelLocal,
+  getLayerLocal,
+  getLayerWorld,
   setVoxelLocal,
   setVoxelWorld,
   type ChunkVoxelVolume,
@@ -115,20 +117,21 @@ const stampStructureCell = (
   ly: number,
   cz: number,
   steps: number,
+  promoteSubToFull: boolean,
 ): void => {
-  if (v <= 0) {
-    clearVoxelLocal(vol, cx, ly, cz);
-    return;
-  }
-  const st = cache[v];
+  const coarse = vol.stepM > 1 || vol.stepY > 1;
+  const st = v > 0 ? cache[v] : undefined;
   if (!st || st.desc.furniture || st.desc.shape === 'air') {
-    clearVoxelLocal(vol, cx, ly, cz);
+    if (!coarse) clearVoxelLocal(vol, cx, ly, cz);
     return;
   }
-  if (st.desc.shape === 'full' || !SUB_SHAPE_SET.has(st.desc.shape)) {
+  const isFull = st.desc.shape === 'full' || !SUB_SHAPE_SET.has(st.desc.shape);
+  if (isFull || promoteSubToFull) {
+    if (!isFull && coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
     setVoxelLocal(vol, cx, ly, cz, st.layer);
     return;
   }
+  if (coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
   addSubVoxelLocal(vol, {
     x: cx,
     y: ly,
@@ -150,15 +153,25 @@ const stampStructureLayer = (
   gy: number,
   ly: number,
   steps: number,
+  promoteSubToFull: boolean,
 ): void => {
   const [w, _h, d] = grid.size;
   for (let gz = 0; gz < d; gz += 1) {
     for (let gx = 0; gx < w; gx += 1) {
       const [rx, rz] = rotateGridXz(gx, gz, w, d, steps);
-      const cx = baseX + rx - vol.originX;
-      const cz = baseZ + rz - vol.originZ;
+      const cx = Math.floor((baseX + rx - vol.originX) / vol.stepM);
+      const cz = Math.floor((baseZ + rz - vol.originZ) / vol.stepM);
       if (cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) continue;
-      stampStructureCell(vol, grid.voxels[(gy * d + gz) * w + gx]!, cache, cx, ly, cz, steps);
+      stampStructureCell(
+        vol,
+        grid.voxels[(gy * d + gz) * w + gx]!,
+        cache,
+        cx,
+        ly,
+        cz,
+        steps,
+        promoteSubToFull,
+      );
     }
   }
 };
@@ -167,6 +180,7 @@ const stampStructurePlacement = (
   vol: ChunkVoxelVolume,
   p: WorldCompiledPlacement,
   ref: WorldStructureRef,
+  promoteSubToFull: boolean,
 ): void => {
   const grid = ref.grid;
   if (!grid) return;
@@ -178,33 +192,43 @@ const stampStructurePlacement = (
   const baseZ = Math.floor(p.position[2] - rd * 0.5);
   const baseY = Math.round(p.position[1]) + (grid.originY ?? 0);
   const spanM = vol.n * vol.stepM;
+  const pad = vol.stepM;
   if (
-    baseX + rw <= vol.originX - 1 ||
-    baseX >= vol.originX + spanM + 1 ||
-    baseZ + rd <= vol.originZ - 1 ||
-    baseZ >= vol.originZ + spanM + 1
+    baseX + rw <= vol.originX - pad ||
+    baseX >= vol.originX + spanM + pad ||
+    baseZ + rd <= vol.originZ - pad ||
+    baseZ >= vol.originZ + spanM + pad
   ) {
     return;
   }
   const cache = buildStructureStateCache(ref);
   for (let gy = 0; gy < h; gy += 1) {
-    const ly = baseY + gy - vol.minY;
+    const ly = Math.floor((baseY + gy - vol.minY) / vol.stepY);
     if (ly >= 0 && ly < vol.height)
-      stampStructureLayer(vol, grid, cache, baseX, baseZ, gy, ly, steps);
+      stampStructureLayer(vol, grid, cache, baseX, baseZ, gy, ly, steps, promoteSubToFull);
   }
 };
 
-const stampCivilBlocks = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
+const stampCivilBlocks = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  promoteSubToFull: boolean,
+): void => {
   const spanM = vol.n * vol.stepM;
-  const loX = vol.originX - 1;
-  const hiX = vol.originX + spanM;
-  const loZ = vol.originZ - 1;
-  const hiZ = vol.originZ + spanM;
+  const pad = vol.stepM;
+  const loX = vol.originX - pad;
+  const hiX = vol.originX + spanM + pad;
+  const loZ = vol.originZ - pad;
+  const hiZ = vol.originZ + spanM + pad;
   for (const b of product.civilBlocks ?? []) {
     if (b.x < loX || b.x > hiX || b.z < loZ || b.z > hiZ) continue;
     const layer = resolveAnyTileLayer(b.tile);
-    if (b.shape === 'full') setVoxelWorld(vol, b.x, b.y, b.z, layer);
-    else addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, 'bottom');
+    if (b.shape === 'full' || promoteSubToFull) {
+      if (b.shape !== 'full' && getLayerWorld(vol, b.x, b.y, b.z) >= 44) continue;
+      setVoxelWorld(vol, b.x, b.y, b.z, layer);
+    } else if (vol.stepM === 1 || getLayerWorld(vol, b.x, b.y, b.z) < 44) {
+      addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, 'bottom');
+    }
   }
 };
 
@@ -212,6 +236,7 @@ const stampSettlementArch = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
   s: WorldProduct['settlements'][number],
+  promoteSubToFull: boolean,
 ): void => {
   const f = s.village?.fortification;
   for (const t of f?.towers ?? []) {
@@ -238,15 +263,19 @@ const stampSettlementArch = (
       g.facingDeg,
     );
   }
-  for (const sb of s.village?.synthBuildings ?? []) stampSynthBuilding(vol, sb);
+  for (const sb of s.village?.synthBuildings ?? []) stampSynthBuilding(vol, sb, promoteSubToFull);
   for (const p of s.placements) {
     const ref = product.structures?.[p.structure];
-    if (ref) stampStructurePlacement(vol, p, ref);
+    if (ref) stampStructurePlacement(vol, p, ref, promoteSubToFull);
   }
 };
 
 /** Stamps all `civilBlocks`, fortifications, `synthBuildings`, and placed `StructureGrid` shells into `vol`. */
-export const stampWorldArchBlocks = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
-  stampCivilBlocks(vol, product);
-  for (const s of product.settlements) stampSettlementArch(vol, product, s);
+export const stampWorldArchBlocks = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  promoteSubToFull = false,
+): void => {
+  stampCivilBlocks(vol, product, promoteSubToFull);
+  for (const s of product.settlements) stampSettlementArch(vol, product, s, promoteSubToFull);
 };

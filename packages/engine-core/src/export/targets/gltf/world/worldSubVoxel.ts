@@ -49,9 +49,9 @@ const subSkyAndAo = (
     product.caves.length > 0
       ? computePointSkyAccess(
           product,
-          vol.originX + sv.x + 0.5,
-          vol.minY + sv.y + 0.5,
-          vol.originZ + sv.z + 0.5,
+          vol.originX + (sv.x + 0.5) * vol.stepM,
+          vol.minY + (sv.y + 0.5) * vol.stepY,
+          vol.originZ + (sv.z + 0.5) * vol.stepM,
         )
       : 1;
   return [ao, sky];
@@ -103,7 +103,7 @@ const emitSlabRect = (
   }
   const x0 = vol.originX + sv.x * vol.stepM;
   const z0 = vol.originZ + sv.z * vol.stepM;
-  const y0 = vol.minY + sv.y * vol.stepM + (sv.half === 'top' ? 0.5 : 0);
+  const y0 = vol.minY + sv.y * vol.stepY + (sv.half === 'top' ? 0.5 : 0);
   const [ao, sky] = subSkyAndAo(vol, product, sv);
   pushBoxMeters(
     buf,
@@ -155,9 +155,9 @@ const emitMergedStairRun = (
 ): void => {
   const x0 = vol.originX + sv.x * vol.stepM;
   const z0 = vol.originZ + sv.z * vol.stepM;
-  const y0 = vol.minY + sv.y * vol.stepM;
-  const spanX = alongX ? len : 1;
-  const spanZ = alongX ? 1 : len;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const spanX = (alongX ? len : 1) * vol.stepM;
+  const spanZ = (alongX ? 1 : len) * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, product, sv);
   const baseY0 = sv.half === 'top' ? y0 + 0.5 : y0;
   const stepY0 = sv.half === 'top' ? y0 : y0 + 0.5;
@@ -165,9 +165,31 @@ const emitMergedStairRun = (
   if (sv.facing === 0)
     pushBoxMeters(buf, x0, stepY0, z0, x0 + spanX, stepY0 + 0.5, z0 + 0.5, sv.layer, ao, sky);
   else if (sv.facing === 180)
-    pushBoxMeters(buf, x0, stepY0, z0 + 0.5, x0 + spanX, stepY0 + 0.5, z0 + 1, sv.layer, ao, sky);
+    pushBoxMeters(
+      buf,
+      x0,
+      stepY0,
+      z0 + spanZ - 0.5,
+      x0 + spanX,
+      stepY0 + 0.5,
+      z0 + spanZ,
+      sv.layer,
+      ao,
+      sky,
+    );
   else if (sv.facing === 90)
-    pushBoxMeters(buf, x0 + 0.5, stepY0, z0, x0 + 1, stepY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
+    pushBoxMeters(
+      buf,
+      x0 + spanX - 0.5,
+      stepY0,
+      z0,
+      x0 + spanX,
+      stepY0 + 0.5,
+      z0 + spanZ,
+      sv.layer,
+      ao,
+      sky,
+    );
   else pushBoxMeters(buf, x0, stepY0, z0, x0 + 0.5, stepY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
 };
 
@@ -321,9 +343,9 @@ const emitConnectingMicroBlock = (
   subLookup: Map<number, SubVoxelEntry>,
   buf: TerrainMeshBuffers,
 ): void => {
-  const x0 = vol.originX + sv.x;
-  const y0 = vol.minY + sv.y;
-  const z0 = vol.originZ + sv.z;
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const z0 = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, product, sv);
   const c: readonly [boolean, boolean, boolean, boolean] = [
     hasSubNeighbor(vol, subLookup, sv.x + 1, sv.y, sv.z),
@@ -347,9 +369,9 @@ const emitSimpleSubVoxel = (
   sv: SubVoxelEntry,
   buf: TerrainMeshBuffers,
 ): void => {
-  const x0 = vol.originX + sv.x;
-  const y0 = vol.minY + sv.y;
-  const z0 = vol.originZ + sv.z;
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const z0 = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, product, sv);
   if (sv.kind === 'door') {
     if (sv.facing === 0)

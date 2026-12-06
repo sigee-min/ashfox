@@ -2,7 +2,8 @@ import type { WorldCompiledSynthBuilding, WorldProduct } from '../../../../compi
 import { resolveAnyTileLayer } from './worldAtlas';
 import {
   addSubVoxelWorld,
-  clearVoxelLocal,
+  clearVoxelWorld,
+  getLayerWorld,
   setVoxelLocal,
   setVoxelWorld,
   type ChunkVoxelVolume,
@@ -77,39 +78,74 @@ const stampWallShellMaterial = (
   setVoxelWorld(vol, wx, wy, wz, layer);
 };
 
+const emitArchOrSub = (
+  vol: ChunkVoxelVolume,
+  wx: number,
+  wy: number,
+  wz: number,
+  kind: 'door' | 'pane' | 'slab' | 'stair',
+  layer: number,
+  facing: CardinalDeg,
+  half: 'bottom' | 'top',
+  promoteSub: boolean,
+): void => {
+  if (promoteSub) {
+    setVoxelWorld(vol, wx, wy, wz, layer);
+    return;
+  }
+  if ((vol.stepM === 1 && vol.stepY === 1) || getLayerWorld(vol, wx, wy, wz) < 44) {
+    addSubVoxelWorld(vol, wx, wy, wz, kind, layer, facing, half);
+  }
+};
+
 const stampWallCell = (
   vol: ChunkVoxelVolume,
   box: BuildingBox,
   wx: number,
   wy: number,
   wz: number,
+  promoteSub: boolean,
 ): void => {
   const onX = wx === box.minX || wx === box.maxX;
   const onZ = wz === box.minZ || wz === box.maxZ;
   if (!onX && !onZ) {
     if (wy === box.baseY) setVoxelWorld(vol, wx, wy, wz, box.cobbleLayer);
-    else clearVoxelLocal(vol, wx - vol.originX, wy - vol.minY, wz - vol.originZ);
+    else if (vol.stepM === 1 && vol.stepY === 1) clearVoxelWorld(vol, wx, wy, wz);
     return;
   }
   if (isBuildingFrontDoor(box, wx, wz) && wy >= box.baseY + 1 && wy <= box.baseY + 2) {
     const half = wy === box.baseY + 2 ? 'top' : 'bottom';
-    addSubVoxelWorld(vol, wx, wy, wz, 'door', box.doorLayer, box.facing, half);
+    emitArchOrSub(vol, wx, wy, wz, 'door', box.doorLayer, box.facing, half, promoteSub);
     return;
   }
   if (isBuildingWindow(box, wx, wy, wz)) {
-    addSubVoxelWorld(vol, wx, wy, wz, 'pane', box.winLayer, box.facing, 'bottom');
+    emitArchOrSub(vol, wx, wy, wz, 'pane', box.winLayer, box.facing, 'bottom', promoteSub);
     return;
   }
   stampWallShellMaterial(vol, box, wx, wy, wz, (onX && onZ) || wy === box.eavesY);
 };
 
-const stampSynthBuildingWalls = (vol: ChunkVoxelVolume, box: BuildingBox): void => {
+const stampSynthBuildingWalls = (
+  vol: ChunkVoxelVolume,
+  box: BuildingBox,
+  promoteSub: boolean,
+): void => {
   for (let wy = box.baseY; wy <= box.eavesY; wy += 1) {
     for (let wz = box.minZ; wz <= box.maxZ; wz += 1) {
-      for (let wx = box.minX; wx <= box.maxX; wx += 1) stampWallCell(vol, box, wx, wy, wz);
+      for (let wx = box.minX; wx <= box.maxX; wx += 1) {
+        stampWallCell(vol, box, wx, wy, wz, promoteSub);
+      }
     }
   }
 };
+
+const roofSlopeFacing = (
+  ridgeAlongX: boolean,
+  wx: number,
+  xLo: number,
+  wz: number,
+  zLo: number,
+): CardinalDeg => (ridgeAlongX ? (wz === zLo ? 180 : 0) : wx === xLo ? 90 : 270);
 
 const stampRoofCell = (
   vol: ChunkVoxelVolume,
@@ -123,15 +159,16 @@ const stampRoofCell = (
   ridgeAlongX: boolean,
   isTop: boolean,
   roofLayer: number,
+  promoteSub: boolean,
 ): void => {
   const isRidgeLine = ridgeAlongX ? wz === zLo : wx === xLo;
   if (isTop && isRidgeLine) {
-    addSubVoxelWorld(vol, wx, wy, wz, 'slab', roofLayer, 0, 'bottom');
+    emitArchOrSub(vol, wx, wy, wz, 'slab', roofLayer, 0, 'bottom', promoteSub);
     return;
   }
   if (wx === xLo || wx === xHi || wz === zLo || wz === zHi) {
-    const slope: CardinalDeg = ridgeAlongX ? (wz === zLo ? 180 : 0) : wx === xLo ? 90 : 270;
-    addSubVoxelWorld(vol, wx, wy, wz, 'stair', roofLayer, slope, 'bottom');
+    const slope = roofSlopeFacing(ridgeAlongX, wx, xLo, wz, zLo);
+    emitArchOrSub(vol, wx, wy, wz, 'stair', roofLayer, slope, 'bottom', promoteSub);
     return;
   }
   setVoxelWorld(vol, wx, wy, wz, roofLayer);
@@ -147,10 +184,11 @@ const stampRoofTier = (
   ridgeAlongX: boolean,
   isTop: boolean,
   roofLayer: number,
+  promoteSub: boolean,
 ): void => {
   for (let wz = zLo; wz <= zHi; wz += 1) {
     for (let wx = xLo; wx <= xHi; wx += 1) {
-      stampRoofCell(vol, wx, wy, wz, xLo, xHi, zLo, zHi, ridgeAlongX, isTop, roofLayer);
+      stampRoofCell(vol, wx, wy, wz, xLo, xHi, zLo, zHi, ridgeAlongX, isTop, roofLayer, promoteSub);
     }
   }
 };
@@ -163,6 +201,7 @@ const stampSynthBuildingRoof = (
   minZ: number,
   maxZ: number,
   eavesY: number,
+  promoteSub: boolean,
 ): void => {
   const roofLayer = synthRoofLayer(b);
   const ridgeAlongX = maxX - minX >= maxZ - minZ;
@@ -173,7 +212,18 @@ const stampSynthBuildingRoof = (
     const xHi = ridgeAlongX ? maxX + 1 : maxX + 1 - s;
     const zLo = ridgeAlongX ? minZ - 1 + s : minZ - 1;
     const zHi = ridgeAlongX ? maxZ + 1 - s : maxZ + 1;
-    stampRoofTier(vol, xLo, xHi, zLo, zHi, eavesY + 1 + s, ridgeAlongX, s === steps, roofLayer);
+    stampRoofTier(
+      vol,
+      xLo,
+      xHi,
+      zLo,
+      zHi,
+      eavesY + 1 + s,
+      ridgeAlongX,
+      s === steps,
+      roofLayer,
+      promoteSub,
+    );
   }
   if (!b.hasChimney) return;
   const brick = resolveAnyTileLayer('arch_chimney_brick');
@@ -181,7 +231,11 @@ const stampSynthBuildingRoof = (
     setVoxelWorld(vol, maxX - 1, wy, minZ + 1, brick);
 };
 
-export const stampSynthBuilding = (vol: ChunkVoxelVolume, b: WorldCompiledSynthBuilding): void => {
+export const stampSynthBuilding = (
+  vol: ChunkVoxelVolume,
+  b: WorldCompiledSynthBuilding,
+  promoteSub = false,
+): void => {
   const rot90 = (toCardinalDeg(b.facingDeg) / 90) % 2 === 1;
   const rw = Math.max(4, Math.round(rot90 ? b.footprint[1] : b.footprint[0]));
   const rd = Math.max(4, Math.round(rot90 ? b.footprint[0] : b.footprint[1]));
@@ -190,34 +244,51 @@ export const stampSynthBuilding = (vol: ChunkVoxelVolume, b: WorldCompiledSynthB
   const minZ = Math.floor(b.position[2] - rd * 0.5);
   const maxZ = minZ + rd - 1;
   const spanM = vol.n * vol.stepM;
+  const pad = vol.stepM + 2;
   if (
-    maxX < vol.originX - 2 ||
-    minX > vol.originX + spanM + 2 ||
-    maxZ < vol.originZ - 2 ||
-    minZ > vol.originZ + spanM + 2
+    maxX < vol.originX - pad ||
+    minX > vol.originX + spanM + pad ||
+    maxZ < vol.originZ - pad ||
+    minZ > vol.originZ + spanM + pad
   ) {
     return;
   }
   const baseY = Math.round(b.baseY);
   const eavesY = baseY + Math.max(3, Math.round(b.floors * 3));
-  stampSynthBuildingWalls(vol, {
-    minX,
-    maxX,
-    minZ,
-    maxZ,
-    midX: Math.floor((minX + maxX) * 0.5),
-    midZ: Math.floor((minZ + maxZ) * 0.5),
-    baseY,
-    eavesY,
-    facing: toCardinalDeg(b.facingDeg),
-    wallLayer: synthWallLayer(b),
-    timberLayer: resolveAnyTileLayer('arch_timber_frame'),
-    cobbleLayer: resolveAnyTileLayer('arch_cobblestone'),
-    winLayer: resolveAnyTileLayer('arch_window_glow'),
-    doorLayer: resolveAnyTileLayer('arch_door_oak'),
-  });
-  stampSynthBuildingRoof(vol, b, minX, maxX, minZ, maxZ, eavesY);
+  stampSynthBuildingWalls(
+    vol,
+    {
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      midX: Math.floor((minX + maxX) * 0.5),
+      midZ: Math.floor((minZ + maxZ) * 0.5),
+      baseY,
+      eavesY,
+      facing: toCardinalDeg(b.facingDeg),
+      wallLayer: synthWallLayer(b),
+      timberLayer: resolveAnyTileLayer('arch_timber_frame'),
+      cobbleLayer: resolveAnyTileLayer('arch_cobblestone'),
+      winLayer: resolveAnyTileLayer('arch_window_glow'),
+      doorLayer: resolveAnyTileLayer('arch_door_oak'),
+    },
+    promoteSub,
+  );
+  stampSynthBuildingRoof(vol, b, minX, maxX, minZ, maxZ, eavesY, promoteSub);
 };
+
+const isFortPortalAir = (
+  cx: number,
+  cz: number,
+  wx: number,
+  wy: number,
+  wz: number,
+  y0: number,
+  isGate: boolean,
+  gateAlongZ: boolean,
+): boolean =>
+  isGate && wy <= y0 + 3 && (gateAlongZ ? Math.abs(wx - cx) <= 1 : Math.abs(wz - cz) <= 1);
 
 const stampFortCell = (
   vol: ChunkVoxelVolume,
@@ -236,15 +307,12 @@ const stampFortCell = (
 ): void => {
   const edgeX = wx === cx - halfW || wx === cx + halfW;
   const edgeZ = wz === cz - halfW || wz === cz + halfW;
-  if (isGate && wy <= y0 + 3 && (gateAlongZ ? Math.abs(wx - cx) <= 1 : Math.abs(wz - cz) <= 1)) {
-    clearVoxelLocal(vol, wx - vol.originX, wy - vol.minY, wz - vol.originZ);
+  const isInterior = wy > y0 && wy < y1 - 1 && !edgeX && !edgeZ;
+  if (isInterior || isFortPortalAir(cx, cz, wx, wy, wz, y0, isGate, gateAlongZ)) {
+    if (vol.stepM === 1 && vol.stepY === 1) clearVoxelWorld(vol, wx, wy, wz);
     return;
   }
   if (wy === y1 && (edgeX || edgeZ) && ((wx + wz) & 1) === 1) return;
-  if (wy > y0 && wy < y1 - 1 && !edgeX && !edgeZ) {
-    clearVoxelLocal(vol, wx - vol.originX, wy - vol.minY, wz - vol.originZ);
-    return;
-  }
   setVoxelWorld(vol, wx, wy, wz, edgeX && edgeZ ? darkLayer : stoneLayer);
 };
 
@@ -259,11 +327,12 @@ export const stampFortTowerOrGate = (
   facingDeg: number,
 ): void => {
   const spanM = vol.n * vol.stepM;
+  const pad = vol.stepM + 1;
   if (
-    cx + halfW < vol.originX - 1 ||
-    cx - halfW > vol.originX + spanM + 1 ||
-    cz + halfW < vol.originZ - 1 ||
-    cz - halfW > vol.originZ + spanM + 1
+    cx + halfW < vol.originX - pad ||
+    cx - halfW > vol.originX + spanM + pad ||
+    cz + halfW < vol.originZ - pad ||
+    cz - halfW > vol.originZ + spanM + pad
   ) {
     return;
   }
