@@ -11,7 +11,7 @@ language or couple the source compiler to a particular game engine.
 
 ## Configuration
 
-Download [the complete game project](/downloads/game-assets.zip) and extract it, or inspect
+Download [the showcase project](/downloads/showcase.zip) and extract it, or inspect
 `showcase/.ashfoxworkspace` for a complete multi-domain showcase configuration.
 Its pack declaration is:
 

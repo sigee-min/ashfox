@@ -1,31 +1,7 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
-import {
-  compileDirectoryWorkspace,
-  openAssetProject,
-  parseStructureSource,
-  compileStructureUnits,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
-} from '../../src';
-
-const loadStdLibs = (
-  dir = path.resolve(__dirname, '../../../../library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
+import { openAssetProject, parseStructureSource, compileStructureUnits } from '../../src';
+import { compileShowcaseCoreCached } from '../support/showcasecache';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -62,23 +38,6 @@ const validator = require('gltf-validator') as {
   ) => Promise<ValidatorReport>;
 };
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const walkFiles = (rootDir: string, base: string): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
-    if (entry.name === 'dist' || entry.name === 'build') continue;
-    // Per-game pack workspaces under showcase/packs are ignored by the main workspace.
-    if (!base && entry.name === 'packs') continue;
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const full = path.join(rootDir, entry.name);
-    if (entry.isDirectory()) out.push(...walkFiles(full, rel));
-    else if (entry.name.endsWith('.ashfox'))
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-  }
-  return out;
-};
-
 const toGlbBytes = (doc: GltfLodDocument, bin: Uint8Array): Uint8Array => {
   const jsonBuf = Buffer.from(JSON.stringify(doc), 'utf8');
   const jsonPad = (jsonBuf.length + 3) & ~3;
@@ -100,15 +59,7 @@ const triCountOf = (batches: readonly { indices: readonly number[] }[]): number 
   batches.reduce((sum, batch) => sum + batch.indices.length / 3, 0);
 
 const testStructureThreeTierLod = async (): Promise<void> => {
-  const dir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(
-    cfg,
-    walkFiles(dir, '').filter((f) => !f.path.startsWith('dist/') && !f.path.startsWith('.ashfox')),
-    loadStdLibs(),
-  );
-  assert.equal(compiled.ok, true);
-  if (!compiled.ok) return;
+  const compiled = compileShowcaseCoreCached();
 
   for (const product of compiled.products) {
     if (product.kind !== 'structure') continue;
@@ -186,14 +137,7 @@ structure stair_hall {
 };
 
 const testCreatureModelsThreeTierLod = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const ws = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const files = walkFiles(wsDir, '').filter(
-    (f) => !f.path.startsWith('dist/') && !f.path.startsWith('.ashfox'),
-  );
-  const compiledShowcase = compileDirectoryWorkspace(ws, files, loadStdLibs());
-  assert.equal(compiledShowcase.ok, true);
-  if (!compiledShowcase.ok) return;
+  const compiledShowcase = compileShowcaseCoreCached();
   const cases: readonly string[] = ['griffin_boss', 'red_fox', 'goblin_raider'];
   for (const entryName of cases) {
     const prod = compiledShowcase.products.find(
@@ -302,14 +246,7 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
 };
 
 const testGltfExternalBufferUriAndMixedLod1 = async (): Promise<void> => {
-  const wsDir = path.join(REPO_ROOT, 'showcase');
-  const ws = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-  const files = walkFiles(wsDir, '').filter(
-    (f) => !f.path.startsWith('dist/') && !f.path.startsWith('.ashfox'),
-  );
-  const compiledShowcase = compileDirectoryWorkspace(ws, files, loadStdLibs());
-  assert.equal(compiledShowcase.ok, true);
-  if (!compiledShowcase.ok) return;
+  const compiledShowcase = compileShowcaseCoreCached();
   const prod = compiledShowcase.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'red_fox',
   );

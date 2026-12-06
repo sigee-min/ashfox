@@ -1,6 +1,7 @@
 // Landing: live world backdrop, scroll-revealed request/source/output scenes, and scene audio.
 (() => {
   if (!document.querySelector('main.landing')) return;
+  const fastLayout = new URLSearchParams(window.location.search).get('fastLayout') === '1';
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canReveal = !reducedMotion.matches && 'IntersectionObserver' in window;
 
@@ -55,7 +56,7 @@
   const initBackdrop = async () => {
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
-    if (!host || !src || lightweightClient()) return;
+    if (!host || !src || fastLayout || lightweightClient()) return;
     const viewer = await waitForLandingViewer();
     await viewer?.mountBackdrop?.(host, src, { structures: readStructures(host) });
   };
@@ -279,5 +280,5 @@
   const backdropReady = initBackdrop().catch(() => {});
   initReveal();
   initSceneReveal();
-  if ('IntersectionObserver' in window) initLiveViews();
+  if (!fastLayout && 'IntersectionObserver' in window) initLiveViews();
 })();

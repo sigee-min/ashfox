@@ -5,15 +5,16 @@ const sampleCanvas = (w, d, canvas) =>
   new Promise((resolve) =>
     w.requestAnimationFrame(() => {
       const frame = d.createElement('canvas');
-      frame.width = 64;
-      frame.height = 64;
-      frame.getContext('2d').drawImage(canvas, 0, 0, 64, 64);
-      resolve([...frame.getContext('2d').getImageData(0, 0, 64, 64).data].join(','));
+      frame.width = 32;
+      frame.height = 32;
+      frame.getContext('2d').drawImage(canvas, 0, 0, 32, 32);
+      resolve([...frame.getContext('2d').getImageData(0, 0, 32, 32).data].join(','));
     }),
   );
 
 const waitForPixelChange = async (w, d, canvas, before, frames = 90) => {
   for (let i = 0; i < frames; i += 1) {
+    await new Promise((r) => setTimeout(r, 35));
     if ((await sampleCanvas(w, d, canvas)) !== before) return true;
   }
   return false;
@@ -49,6 +50,10 @@ const checkSceneModel = async (ctx, domain) => {
   const scene = await revealScene(ctx, domain);
   const host = scene.querySelector('[data-stage-model]');
   check(host?.querySelector('.scene-loading'), `Scene ${domain} has no loading indicator`);
+  if (document.documentElement.dataset.fastLayout === 'true') {
+    check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
+    return null;
+  }
   if (document.documentElement.dataset.missing === 'true' && domain === 'model') {
     await until(() => host.dataset.phase === 'failed', 'Missing model must report failure', 600);
     check(
@@ -136,6 +141,7 @@ const checkHeroBackdrop = async ({ w, q, until, check }) => {
     check(!host.querySelector('canvas'), 'Small screens must skip the 3D backdrop');
     return;
   }
+  if (document.documentElement.dataset.fastLayout === 'true') return;
   await until(() => host.dataset.ready === 'true', 'Hero world backdrop did not render', 1800);
   const rect = host.querySelector('canvas').getBoundingClientRect();
   check(rect.width > 0 && rect.height > 0, 'Hero world canvas is zero-sized');

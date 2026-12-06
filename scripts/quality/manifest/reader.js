@@ -2,12 +2,19 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const loadContracts = () => {
+  try {
+    return require('@ashfox/internal-contracts');
+  } catch {
+    return require('../../../packages/internal-contracts/src/index.js');
+  }
+};
 const {
   hasExactContractKeys,
   isClosedContractRecord,
   isDenseContractArray,
   isNonEmptyContractText,
-} = require('@ashfox/internal-contracts');
+} = loadContracts();
 const { fail, textCompare } = require('./contract');
 
 const assertClosedOrderedRecord = (value, location, keys) => {

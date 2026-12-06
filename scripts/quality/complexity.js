@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const { compareText, readJson } = require('../shared');
+const { getSourceAst } = require('./astCache');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOGICAL_OPERATORS = new Set([
@@ -138,13 +139,7 @@ const cognitiveComplexity = (body) => {
 
 /** Measures every function in one source file. */
 const functionMetrics = (file, source) => {
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const sourceFile = getSourceAst(file, source);
   const results = [];
   const ordinals = new Map();
   const visit = (node, names, insideFunction) => {
@@ -244,22 +239,35 @@ const sourceFiles = (scopes, root = ROOT) => {
   return files;
 };
 
-const main = () => {
-  const { readDevelopmentManifest } = require('./manifest');
-  const policy = readDevelopmentManifest(ROOT).quality.complexity;
-  const baselinePath = path.join(ROOT, policy.baseline);
-  const metrics = sourceFiles(policy.scopes).flatMap((file) =>
-    functionMetrics(path.relative(ROOT, file).replace(/\\/g, '/'), fs.readFileSync(file, 'utf8')),
+const runComplexityVisitor = (ctx) => {
+  const policy = ctx.manifest().quality.complexity;
+  const baselinePath = path.join(ctx.repoRoot, policy.baseline);
+  const metrics = sourceFiles(policy.scopes, ctx.repoRoot).flatMap((file) =>
+    functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
   );
   const current = exceedances(metrics, policy);
   const baseline = readJson(baselinePath);
+  return {
+    policy,
+    baselinePath,
+    metrics,
+    current,
+    baseline,
+    findings: complexityViolations(current, baseline),
+  };
+};
+
+const main = () => {
+  const { createWorkspaceContext } = require('./workspaceContext');
+  const { policy, baselinePath, metrics, current, baseline, findings } = runComplexityVisitor(
+    createWorkspaceContext(ROOT),
+  );
   if (process.argv.includes('--write')) {
     const next = tightenedBaseline(current, baseline, process.argv.includes('--accept-new'));
     fs.writeFileSync(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
     console.log(`complexity baseline written: ${Object.keys(next).length} functions`);
     return;
   }
-  const findings = complexityViolations(current, baseline);
   if (findings.length) {
     console.error('ashfox complexity gate failed:');
     for (const finding of findings) console.error(`- ${finding}`);
@@ -279,5 +287,6 @@ module.exports = Object.freeze({
   complexityViolations,
   exceedances,
   functionMetrics,
+  runComplexityVisitor,
   tightenedBaseline,
 });

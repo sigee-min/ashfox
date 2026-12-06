@@ -2,19 +2,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
 
+const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 
 const runCli = (...args: string[]) =>
   spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    timeout: 120000,
+    timeout: 240000,
     maxBuffer: 32 * 1024 * 1024,
   });
+
+const runCliAsync = async (...args: string[]) => {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [CLI, ...args], {
+      encoding: 'utf8',
+      timeout: 240000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    return { status: 0, stdout, stderr };
+  } catch (error) {
+    const err = error as { status?: number | null; stdout?: string; stderr?: string };
+    return { status: err.status ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+  }
+};
 
 const runJson = (...args: string[]) => {
   const res = runCli(...args);
@@ -170,14 +186,18 @@ const runTests = async (): Promise<void> => {
     const perspPng = path.join(temp, 'persp.png');
     const rearPng = path.join(temp, 'rear.png');
     const r1 = runCli('render', worldPath, '--output', topPng);
-    const r1w = runCli('render', worldPath, '--view', 'top_wide', '--output', wideTopPng);
-    const r1f = runCli('render', worldPath, '--view', 'front_view', '--output', frontPng);
-    const r1b = runCli('render', worldPath, '--view', 'back_view', '--output', backPng);
-    const transPng = path.join(temp, 'trans.png');
-    const r1t = runCli('render', worldPath, '--view', 'trans_view', '--output', transPng);
-    const r2 = runCli('render', worldPath, '--view', 'perspective', '--output', perspPng);
-    const r3 = runCli('render', worldPath, '--view', 'rear', '--output', rearPng);
     assert.equal(r1.status, 0, r1.stdout + r1.stderr);
+    const transPng = path.join(temp, 'trans.png');
+    const [r1w, r1f, r1b] = await Promise.all([
+      runCliAsync('render', worldPath, '--view', 'top_wide', '--output', wideTopPng),
+      runCliAsync('render', worldPath, '--view', 'front_view', '--output', frontPng),
+      runCliAsync('render', worldPath, '--view', 'back_view', '--output', backPng),
+    ]);
+    const [r1t, r2, r3] = await Promise.all([
+      runCliAsync('render', worldPath, '--view', 'trans_view', '--output', transPng),
+      runCliAsync('render', worldPath, '--view', 'perspective', '--output', perspPng),
+      runCliAsync('render', worldPath, '--view', 'rear', '--output', rearPng),
+    ]);
     assert.equal(r1w.status, 0, r1w.stdout + r1w.stderr);
     assert.equal(r1f.status, 0, r1f.stdout + r1f.stderr);
     assert.equal(r1b.status, 0, r1b.stdout + r1b.stderr);

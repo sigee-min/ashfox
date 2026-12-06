@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
 const { readJson } = require('../shared');
+const { getSourceAst } = require('./astCache');
 const {
   readHistoricalSourceSizeBaselines,
   sourceSizeHistoryViolations,
@@ -21,9 +22,13 @@ const {
   importSpecifiers,
   sourceFiles,
 } = require('./moduleGraph');
+const { createWorkspaceContext } = require('./workspaceContext');
 const {
   disableDirectiveViolations,
+  rawGlbMagicViolations,
   scriptAndSiteLineViolations,
+  shadowAshfoxLexerViolations,
+  stringCoordinateKeyViolations,
   topLevelLetViolations,
   viewerPrivilegeViolations,
 } = require('./fitness');
@@ -91,66 +96,46 @@ const functionName = (node, sourceFile) => {
   return '<anonymous>';
 };
 
-const oversizedFunctions = (file, source) => {
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
-  const findings = [];
-  const visit = (node) => {
-    if (ts.isFunctionLike(node) && node.body) {
-      const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
-      const end = sourceFile.getLineAndCharacterOfPosition(node.end).line + 1;
-      if (end - start + 1 > maxFunctionLines) {
-        findings.push({
-          file: relativePath(file),
-          name: functionName(node, sourceFile),
-          start,
-          lines: end - start + 1,
-        });
+const collectFileAstFindings = (files, sources) => {
+  const oversized = [];
+  const unsafeEscapes = [];
+  for (const file of files) {
+    const sourceFile = getSourceAst(file, sources.get(file));
+    const rel = relativePath(file);
+    const reportEscape = (node, kind) => {
+      unsafeEscapes.push({
+        file: rel,
+        line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+        kind,
+      });
+    };
+    const visit = (node) => {
+      if (ts.isFunctionLike(node) && node.body) {
+        const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        const end = sourceFile.getLineAndCharacterOfPosition(node.end).line + 1;
+        if (end - start + 1 > maxFunctionLines) {
+          oversized.push({
+            file: rel,
+            name: functionName(node, sourceFile),
+            start,
+            lines: end - start + 1,
+          });
+        }
       }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return findings;
-};
-
-const unsafeTypeEscapes = (file, source) => {
-  const sourceFile = ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
-  const findings = [];
-  const report = (node, kind) => {
-    findings.push({
-      file: relativePath(file),
-      line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
-      kind,
-    });
-  };
-  const visit = (node) => {
-    if (node.kind === ts.SyntaxKind.AnyKeyword) {
-      report(node, 'explicit any');
-    }
-    if (
-      ts.isAsExpression(node) &&
-      ts.isAsExpression(node.expression) &&
-      (node.expression.type.kind === ts.SyntaxKind.UnknownKeyword ||
-        node.expression.type.kind === ts.SyntaxKind.AnyKeyword)
-    ) {
-      report(node, 'double assertion');
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return findings;
+      if (node.kind === ts.SyntaxKind.AnyKeyword) reportEscape(node, 'explicit any');
+      if (
+        ts.isAsExpression(node) &&
+        ts.isAsExpression(node.expression) &&
+        (node.expression.type.kind === ts.SyntaxKind.UnknownKeyword ||
+          node.expression.type.kind === ts.SyntaxKind.AnyKeyword)
+      ) {
+        reportEscape(node, 'double assertion');
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+  }
+  return { oversized, unsafeEscapes };
 };
 
 const dependencyCycles = (graph) => {
@@ -293,33 +278,37 @@ const collectLayoutFindings = (fileStats, namedFiles) => {
   };
 };
 
-const collectSourceAndGraphFindings = (files, sources) => {
-  const graph = dependencyGraph(files, sources);
+const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
+  const graph = ctx ? ctx.dependencyGraph(compilerOptions) : dependencyGraph(files, sources);
+  const { oversized, unsafeEscapes } = collectFileAstFindings(files, sources);
   return {
-    oversized: files.flatMap((file) => oversizedFunctions(file, sources.get(file))),
-    unsafeEscapes: files.flatMap((file) => unsafeTypeEscapes(file, sources.get(file))),
+    oversized,
+    unsafeEscapes,
     cycles: dependencyCycles(graph),
     directionViolations: dependencyDirectionViolations(graph),
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
     retiredOwnerPaths: retiredOwnerPathViolations(files, sources),
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
-    oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines),
-    disableDirectives: disableDirectiveViolations(repoRoot),
-    viewerPrivileges: viewerPrivilegeViolations(repoRoot),
+    shadowLexers: shadowAshfoxLexerViolations(repoRoot, ctx),
+    rawGlbMagic: rawGlbMagicViolations(repoRoot, ctx),
+    stringCoordKeys: stringCoordinateKeyViolations(files, sources, repoRoot),
+    oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines, ctx),
+    disableDirectives: disableDirectiveViolations(repoRoot, ctx),
+    viewerPrivileges: viewerPrivilegeViolations(repoRoot, ctx),
   };
 };
 
-const collectArchitectureFindings = () => {
-  const files = sourceRoots.flatMap(sourceFiles);
-  const namedFiles = ownerWorkspaces.flatMap(ownerCodeFiles);
-  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
+const collectArchitectureFindings = (ctx = createWorkspaceContext(repoRoot)) => {
+  const files = ctx.sourceFiles();
+  const namedFiles = ctx.ownerWorkspaces().flatMap(ownerCodeFiles);
+  const sources = ctx.sourcesMap(files);
   const fileStats = files.map((file) => ({
     file: relativePath(file),
     lines: lineCount(sources.get(file)),
   }));
   return {
     ...collectLayoutFindings(fileStats, namedFiles),
-    ...collectSourceAndGraphFindings(files, sources),
+    ...collectSourceAndGraphFindings(files, sources, ctx),
   };
 };
 
@@ -378,6 +367,20 @@ const reportArchitectureFindings = (findings) => {
     findings.topLevelLets,
     (f) =>
       `architecture: forbidden top-level mutable let "${f.name}" in ${f.file}:${f.line} (use explicit context or createLazyValue)`,
+  );
+  printFindings(
+    findings.shadowLexers,
+    (f) =>
+      `architecture: forbidden shadow .ashfox lexer/parser in ${f.file} (use @ashfox/engine-core)`,
+  );
+  printFindings(
+    findings.rawGlbMagic,
+    (f) => `architecture: forbidden raw GLB parser magic in ${f.file} (use canonical GLB codec)`,
+  );
+  printFindings(
+    findings.stringCoordKeys,
+    (f) =>
+      `architecture: forbidden string coordinate key in ${f.file} (use packed numeric voxelKey/cellKey)`,
   );
   printFindings(
     findings.oversizedScriptSiteFiles,

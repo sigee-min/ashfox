@@ -85,7 +85,13 @@ export const initGallery = (root, { copy, onOpenAsset, onResetFilters, onPage })
     for (const card of cards) card.hidden = !pageIds.has(card.dataset.galleryCard);
     if (emptyEl) emptyEl.hidden = entries.length > 0;
     renderPager(pagerEl, { page, pages: pageCount(entries.length), total: entries.length }, copy);
-    if (isActiveMode && section) window.ashfoxViewer?.observeThumbnails?.(section);
+    if (
+      isActiveMode &&
+      section &&
+      new URLSearchParams(window.location.search).get('fastLayout') !== '1'
+    ) {
+      window.ashfoxViewer?.observeThumbnails?.(section);
+    }
   };
 
   return { update };

@@ -92,7 +92,7 @@ Ashfox는 **`+X` 오른쪽**, **`+Y` 위**, **`-Z` 북쪽(앞)**(`+Z` 뒤)의 �
 | `greeting` | 고개 끄덕임과 꼬리 흔들기 | `3s` |
 | `alert` | 자극에 반응해 방향 전환 | `2.4s` |
 
-`showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`, 그리고 내장 표준 라이브러리 모듈(`ashfox library std list model/rig`, `ashfox library std list model/motion`)을 참고하세요. 완전한 번들은 [게임 프로젝트](/downloads/game-assets.zip)에 있습니다.
+`showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`, 그리고 내장 표준 라이브러리 모듈(`ashfox library std list model/rig`, `ashfox library std list model/motion`)을 참고하세요. 완전한 번들은 [쇼케이스 프로젝트](/downloads/showcase.zip)에 있습니다.
 
 여섯 동작 모두 정지 공간 기준 상대입니다. 대상은 `head`, `wing_left`, `wing_right`, `tail` 등 의미 있는 리그 관절입니다.
 

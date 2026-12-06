@@ -62,8 +62,10 @@ const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/t
 
 // R7-20: every CLI Build snippet line passes the CLI's real argument parser.
 {
-  execFileSync(process.execPath, [path.join(repoRoot, 'apps/cli/build.js')], { stdio: 'pipe' });
   const cli = path.join(repoRoot, 'apps/cli/dist/ashfox.cjs');
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !existsSync(cli)) {
+    execFileSync(process.execPath, [path.join(repoRoot, 'apps/cli/build.js')], { stdio: 'pipe' });
+  }
   const missing = path.join(repoRoot, '.ashfox-missing-studio-source/asset.ashfox');
   const domains = new Set();
   for (const entry of ASSET_CATALOG) {

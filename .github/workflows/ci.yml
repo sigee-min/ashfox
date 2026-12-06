@@ -11,18 +11,13 @@ concurrency:
 
 env:
   NODE_VERSION: 24
+  NODE_COMPILE_CACHE: ${{ runner.temp }}/v8-compile-cache
 
 jobs:
-  changes:
+  quality:
     runs-on: ubuntu-latest
-    outputs:
-      engine: ${{ steps.detect.outputs.engine }}
-      cli: ${{ steps.detect.outputs.cli }}
-      site: ${{ steps.detect.outputs.site }}
-      sound: ${{ steps.detect.outputs.sound }}
     steps:
       - uses: actions/checkout@v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
       - id: detect
@@ -30,238 +25,253 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            {
-              echo "engine=true"
-              echo "cli=true"
-              echo "site=true"
-              echo "sound=true"
-            } >> "$GITHUB_OUTPUT"
+            echo "sound=true" >> "$GITHUB_OUTPUT"
+            echo "products=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           base_sha="${{ github.event.pull_request.base.sha }}"
           if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
-            echo "Diff unavailable or empty; enabling all tracks as fail-safe"
-            {
-              echo "engine=true"
-              echo "cli=true"
-              echo "site=true"
-              echo "sound=true"
-            } >> "$GITHUB_OUTPUT"
+            echo "sound=true" >> "$GITHUB_OUTPUT"
+            echo "products=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          engine=false cli=false site=false sound=false
+          sound=false products=false
           while IFS= read -r file; do
             [ -z "$file" ] && continue
             case "$file" in
-              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*|scripts/release/sound*|packages/engine-core/src/compiler/directory/sound.ts|packages/engine-core/src/project/sound/*)
-                engine=true; cli=true; site=true; sound=true ;;
-              packages/engine-core/*|library/*|showcase/assets/*|showcase/.ashfoxworkspace|examples/*)
-                engine=true; cli=true; site=true ;;
+              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|.github/actions/*|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*|scripts/release/sound*|packages/engine-core/src/compiler/directory/sound.ts|packages/engine-core/src/project/sound/*)
+                sound=true; products=true ;;
+              packages/engine-core/*|library/*|showcase/*|scripts/quality/products*|scripts/quality/gltfGate*)
+                products=true ;;
               apps/cli/*)
-                cli=true; site=true; sound=true ;;
-              scripts/tests/*)
-                engine=true; cli=true ;;
-              scripts/quality/*)
-                engine=true; cli=true; site=true ;;
-              scripts/landing/*|scripts/docs/*|scripts/showcase/*|scripts/public/*|scripts/skill/*)
-                site=true ;;
-              scripts/release/*|packages/render-core/*|skills/*)
-                cli=true; site=true ;;
-              scripts/*)
-                engine=true; cli=true; site=true ;;
-              apps/site/*|assets/*|docs/*)
-                site=true ;;
-              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml)
+                sound=true; products=true ;;
+              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml|apps/site/*|docs/*)
                 ;;
               *)
-                engine=true; cli=true; site=true; sound=true ;;
+                sound=true; products=true ;;
             esac
           done <<< "$files"
-          echo "Detected flags: engine=$engine cli=$cli site=$site sound=$sound"
-          {
-            echo "engine=$engine"
-            echo "cli=$cli"
-            echo "site=$site"
-            echo "sound=$sound"
-          } >> "$GITHUB_OUTPUT"
+          echo "Detected quality flags: sound=$sound products=$products"
+          echo "sound=$sound" >> "$GITHUB_OUTPUT"
+          echo "products=$products" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Cache showcase product oracle build
+        if: steps.detect.outputs.products == 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: showcase/.ashfox-cache
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-
+      - run: npm run build:cli
+      - name: Run quality gates in parallel
+        shell: bash
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          pids=()
+          npm run quality:check &
+          pids+=($!)
+          (node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js) &
+          pids+=($!)
+          node scripts/quality/audit.js &
+          pids+=($!)
+          npm run release:validate &
+          pids+=($!)
+          if [ "${{ steps.detect.outputs.sound }}" = "true" ]; then
+            (npm run test:audio-core && node scripts/release/sound.js) &
+            pids+=($!)
+          fi
+          if [ "${{ steps.detect.outputs.products }}" = "true" ]; then
+            npm run quality:products &
+            pids+=($!)
+          fi
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"
 
-  static-quality:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7.0.0
+      - id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_sha="${{ github.event.pull_request.base.sha }}"
+          if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+            echo "cli=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          engine=false cli=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|.github/actions/*|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|packages/engine-core/*|library/*|showcase/*|scripts/tests/*|scripts/quality/*)
+                engine=true; cli=true ;;
+              apps/cli/*|packages/render-core/*|scripts/release/*|skills/*)
+                cli=true ;;
+              scripts/*)
+                engine=true; cli=true ;;
+              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml|apps/site/*|assets/*|docs/*)
+                ;;
+              *)
+                engine=true; cli=true ;;
+            esac
+          done <<< "$files"
+          echo "Detected test flags: engine=$engine cli=$cli"
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          echo "cli=$cli" >> "$GITHUB_OUTPUT"
+      - name: Skip unaffected track
+        if: steps.detect.outputs.engine != 'true' && steps.detect.outputs.cli != 'true'
+        run: echo "Unaffected by PR diff - skipped"
+      - uses: ./.github/actions/setup-workspace
+        if: steps.detect.outputs.engine == 'true' || steps.detect.outputs.cli == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-      - run: npm run quality:check
+      - name: Cache showcase test compilation
+        if: steps.detect.outputs.engine == 'true'
+        uses: actions/cache@v6.1.0
+        with:
+          path: /tmp/ashfox-showcase-cache
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-test-${{ hashFiles('packages/engine-core/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/std/**', 'showcase/**') }}
+      - run: npm run build:cli
+        if: steps.detect.outputs.cli == 'true'
+      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+        if: steps.detect.outputs.cli == 'true'
+      - name: Run engine, CLI, and capture tests in parallel
+        if: steps.detect.outputs.engine == 'true' || steps.detect.outputs.cli == 'true'
+        shell: bash
         env:
-          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      - run: node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js
-      - run: npm run quality:products
-      - run: node scripts/quality/audit.js
-      - run: npm run release:validate
+          ASHFOX_CLI_PREBUILT: '1'
+        run: |
+          set -euo pipefail
+          pids=()
+          if [ "${{ steps.detect.outputs.engine }}" = "true" ]; then
+            npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/2 &
+            pids+=($!)
+          fi
+          if [ "${{ steps.detect.outputs.cli }}" = "true" ]; then
+            npm --workspace @ashfox/cli run test -- core --shard ${{ matrix.shard }}/2 &
+            pids+=($!)
+            if [ "${{ matrix.shard }}" = "1" ]; then
+              npm run test:cli:capture &
+              pids+=($!)
+            fi
+          fi
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"
 
-  engine-tests:
-    needs: [changes]
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+  site:
     runs-on: ubuntu-latest
     steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.engine != 'true'
-        run: echo "Unaffected by PR diff - skipped"
       - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.engine == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.engine == 'true'
+        with:
+          fetch-depth: 0
+      - id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base_sha="${{ github.event.pull_request.base.sha }}"
+          if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
+            echo "site=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          site=false
+          while IFS= read -r file; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/pr-check.yml|.github/workflows/nightly.yml|scripts/tests/*)
+                ;;
+              *)
+                site=true ;;
+            esac
+          done <<< "$files"
+          echo "Detected site flag: site=$site"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+      - name: Skip unaffected track
+        if: steps.detect.outputs.site != 'true'
+        run: echo "Unaffected by PR diff - skipped"
+      - uses: ./.github/actions/setup-workspace
+        if: steps.detect.outputs.site == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.engine == 'true'
-      - run: npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}/4
-        if: needs.changes.outputs.engine == 'true'
-
-  cli-tests:
-    needs: [changes]
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.cli != 'true'
-        run: echo "Unaffected by PR diff - skipped"
-      - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.cli == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.cli == 'true'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.cli == 'true'
-      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-        if: needs.changes.outputs.cli == 'true'
-      - run: npm --workspace @ashfox/cli run test -- core --shard ${{ matrix.shard }}/3
-        if: needs.changes.outputs.cli == 'true'
-
-  cli-capture:
-    needs: [changes]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.cli != 'true'
-        run: echo "Unaffected by PR diff - skipped"
-      - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.cli == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.cli == 'true'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.cli == 'true'
-      - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-        if: needs.changes.outputs.cli == 'true'
-      - run: npm run test:cli:capture
-        if: needs.changes.outputs.cli == 'true'
-
-  site-e2e:
-    needs: [changes]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.site != 'true'
-        run: echo "Unaffected by PR diff - skipped"
-      - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.site == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.site == 'true'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.site == 'true'
-      - name: Cache showcase build outputs
-        if: needs.changes.outputs.site == 'true'
+      - name: Cache showcase and landing build outputs
+        id: site-cache
+        if: steps.detect.outputs.site == 'true'
         uses: actions/cache@v6.1.0
         with:
           path: |
             showcase/.ashfox-cache
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-cache-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'apps/cli/src/**', 'library/**') }}
+            showcase/.ashfox-cache
+            dist/landing
+            dist/docs-delivery
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog/**', 'scripts/landing/build/**', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-showcase-cache-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-
+      - run: npm run build:cli
+        if: steps.detect.outputs.site == 'true'
       - run: npm --workspace @ashfox/site run build
-        if: needs.changes.outputs.site == 'true'
+        if: steps.detect.outputs.site == 'true'
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.site-cache.outputs.cache-hit == 'true' && '1' || '0' }}
       - run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-        if: needs.changes.outputs.site == 'true'
-      - name: Run site post-build checks and headless browser suite
-        if: needs.changes.outputs.site == 'true'
+        if: steps.detect.outputs.site == 'true'
+      - name: Run site, docs, skill, and browser checks in parallel
+        if: steps.detect.outputs.site == 'true'
         shell: bash
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_BROWSER_CONCURRENCY: 4
         run: |
           set -euo pipefail
-          (
-            node apps/site/scripts/docs.test.mjs
-            node apps/site/scripts/locales.test.mjs
-            node apps/site/scripts/viewer.test.mjs
-            node apps/site/scripts/studio.test.mjs
-            node apps/site/scripts/check.mjs
-            node scripts/public/build.js
-            node scripts/public/test.js
-          ) &
-          checks_pid=$!
+          pids=()
+          node apps/site/scripts/docs.test.mjs &
+          pids+=($!)
+          node apps/site/scripts/locales.test.mjs &
+          pids+=($!)
+          node apps/site/scripts/viewer.test.mjs &
+          pids+=($!)
+          node apps/site/scripts/studio.test.mjs &
+          pids+=($!)
+          node apps/site/scripts/check.mjs &
+          pids+=($!)
+          (node scripts/public/build.js && node scripts/public/test.js) &
+          pids+=($!)
+          node scripts/docs/test.js &
+          pids+=($!)
+          npm run test:skill &
+          pids+=($!)
           node apps/site/scripts/browser.test.mjs &
-          browser_pid=$!
-          wait "$checks_pid"
-          wait "$browser_pid"
-
-  site-docs-demo:
-    needs: [changes]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.site != 'true'
-        run: echo "Unaffected by PR diff - skipped"
-      - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.site == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.site == 'true'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.site == 'true'
-      - run: npm run test:skill
-        if: needs.changes.outputs.site == 'true'
-      - run: node scripts/docs/build.js && node scripts/docs/test.js
-        if: needs.changes.outputs.site == 'true'
-
-  audio-tests:
-    needs: [changes]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Skip unaffected track
-        if: needs.changes.outputs.sound != 'true'
-        run: echo "Unaffected by PR diff - skipped"
-      - uses: actions/checkout@v7.0.1
-        if: needs.changes.outputs.sound == 'true'
-      - uses: actions/setup-node@v7.0.0
-        if: needs.changes.outputs.sound == 'true'
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-      - run: npm ci
-        if: needs.changes.outputs.sound == 'true'
-      - run: npm run test:audio-core
-        if: needs.changes.outputs.sound == 'true'
-      - run: npm run build:cli
-        if: needs.changes.outputs.sound == 'true'
-      - run: node scripts/release/sound.js
-        if: needs.changes.outputs.sound == 'true'
+          pids+=($!)
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          exit "$failed"

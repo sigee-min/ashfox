@@ -23,6 +23,7 @@ interface WorldParallelOptions {
   readonly useSharedArrayBuffer?: boolean;
   readonly singleThreaded?: boolean;
   readonly settings?: AshfoxSettingsOverride;
+  readonly maxWorkers?: number;
 }
 
 const MIN_PARALLEL_CHUNKS = 4;
@@ -73,12 +74,14 @@ export const compileWorldBundleParallel = async (
 ): Promise<WorldGltfBundle> => {
   await waitForMeshoptEncoder();
   const chunkCount = product.heightfield.chunksPerAxis * product.heightfield.chunksPerAxis;
-  const workerCount = resolveWorkerCount(chunkCount);
+  const maxAllowed = resolveWorkerCount(chunkCount);
+  const workerCount =
+    options?.maxWorkers !== undefined ? Math.min(maxAllowed, options.maxWorkers) : maxAllowed;
   if (
     options?.singleThreaded ||
     chunkCount < MIN_PARALLEL_CHUNKS ||
     workerCount <= 1 ||
-    isNestedPoolWorker()
+    (isNestedPoolWorker() && options?.maxWorkers === undefined)
   ) {
     return buildWorldGltfBundle(product, options?.settings);
   }

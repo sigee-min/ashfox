@@ -163,9 +163,7 @@ export const checkRetiredTermsInSources = async (repositoryRoot, failures) => {
     ...scopedFiles.flat(),
     ...RETIRED_CONTRACT_FILES.map((file) => path.join(repositoryRoot, file)),
   ];
-  for (const file of files) {
-    await checkRetiredSourceFile(file, failures);
-  }
+  await Promise.all(files.map((file) => checkRetiredSourceFile(file, failures)));
 };
 
 export const checkRetiredTermsInHtml = (file, html, failures) => {

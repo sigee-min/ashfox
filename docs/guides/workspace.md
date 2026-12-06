@@ -38,7 +38,7 @@ items/
   exports/                delivery artifacts
 ```
 
-Download and extract [the complete item project](/downloads/items.zip), or inspect
+Download and extract [the showcase project](/downloads/showcase.zip), or inspect
 `showcase/.ashfoxworkspace` alongside `showcase/assets/` and built-in `"std/..."` modules (`ashfox library std list`).
 Keep the configuration and sources together in Git.
 

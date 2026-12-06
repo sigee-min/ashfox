@@ -1,5 +1,5 @@
 'use strict';
-require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS' } });
+require('../../scripts/tests/tsRegister').register();
 const fs = require('node:fs');
 const path = require('node:path');
 const directory = path.join(__dirname, 'tests/program');

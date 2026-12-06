@@ -1,33 +1,12 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import {
   compileDirectoryWorkspace,
   evaluateAssetQuality,
-  virtualLibrarySpecifierFromPath,
   type AssetQualityProfile,
   type AuditReport,
 } from '../../src';
-
-const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
+import { compileShowcaseCoreCached } from '../support/showcasecache';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -431,33 +410,11 @@ assert.ok(
   JSON.stringify(badProfile.diagnostics),
 );
 
-const showcaseDir = path.join(repoRoot, 'showcase');
-const showcaseCfg = fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 'utf8');
-const walkShowcase = (dir: string, base = ''): { path: string; source: string }[] =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (e.name === 'dist' || e.name === '.ashfox-cache') return [];
-    const rel = base ? `${base}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    return e.isDirectory()
-      ? walkShowcase(full, rel)
-      : e.name.endsWith('.ashfox')
-        ? [{ path: rel, source: fs.readFileSync(full, 'utf8') }]
-        : [];
-  });
-const showcaseCompiled = compileDirectoryWorkspace(
-  showcaseCfg,
-  walkShowcase(showcaseDir),
-  loadStdLibs(),
-);
-assert.equal(
-  showcaseCompiled.ok,
-  true,
-  showcaseCompiled.ok ? '' : JSON.stringify(showcaseCompiled.diagnostics),
-);
+const showcaseCompiled = compileShowcaseCoreCached();
 const compileFile = (entryName: string) => {
-  const prod = showcaseCompiled.ok
-    ? showcaseCompiled.products.find((p) => p.kind === 'model' && p.entry.entryName === entryName)
-    : undefined;
+  const prod = showcaseCompiled.products.find(
+    (p) => p.kind === 'model' && p.entry.entryName === entryName,
+  );
   assert.ok(prod && prod.kind === 'model', `Missing showcase model ${entryName}`);
   return evaluateAssetQuality({ model: prod.model, telemetry: prod.telemetry });
 };

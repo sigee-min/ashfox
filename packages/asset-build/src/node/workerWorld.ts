@@ -14,12 +14,17 @@ const buildWorldEntryProduct = async (
   configuration: string,
   files: readonly DirectoryFile[],
   settings?: AshfoxSettingsOverride,
+  maxWorkers?: number,
 ): Promise<ProductByKind['world']> => {
   const prepared = prepareWorldWorkspaceEntry(configuration, files, undefined, settings);
   if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
+  const parallelOptions = {
+    ...(settings ? { settings } : {}),
+    ...(maxWorkers !== undefined ? { maxWorkers } : {}),
+  };
   const bundle = await compileWorldBundleParallel(
     prepared.world,
-    settings ? { settings } : undefined,
+    Object.keys(parallelOptions).length > 0 ? parallelOptions : undefined,
   );
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {
@@ -38,13 +43,19 @@ export const runBuildWorldTask = async (task: {
   readonly files: readonly DirectoryFile[];
   readonly targets: readonly { readonly name: string }[];
   readonly settings?: AshfoxSettingsOverride;
+  readonly chunkWorkers?: number;
 }): Promise<{
   readonly kind: 'build-entry';
   readonly productKind: 'world';
   readonly metadata: AssetMetadata;
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
-  const product = await buildWorldEntryProduct(task.configuration, task.files, task.settings);
+  const product = await buildWorldEntryProduct(
+    task.configuration,
+    task.files,
+    task.settings,
+    task.chunkWorkers,
+  );
   const targets = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,

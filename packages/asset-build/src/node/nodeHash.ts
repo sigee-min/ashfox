@@ -4,7 +4,7 @@ import { registerFastHasher } from '../shared/digest';
 let registered = false;
 
 /** Registers Node's native OpenSSL SHA-256 implementation with `shared/digest`. */
-export const ensureNodeHasher = (): void => {
+const ensureNodeHasher = (): void => {
   if (registered) return;
   registered = true;
   registerFastHasher({

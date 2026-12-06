@@ -50,40 +50,50 @@ try {
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const documents = await loadDocumentation(path.resolve(siteRoot, '../../docs'));
 const sitemap = await readFile(path.join(siteRoot, 'dist/sitemap.xml'), 'utf8');
-for (const document of documents) {
-  const html = await readFile(path.join(siteRoot, 'dist', document.route, 'index.html'), 'utf8');
-  for (const page of documents) {
-    assert.ok(html.includes(`href="${page.route}"`), `${document.route} must expose ${page.route}`);
-  }
-  assert.ok(html.includes('aria-label="Continue reading"'));
-  assert.ok(sitemap.includes(document.route));
-  assert.doesNotMatch(
-    html,
-    /npm run build:cli|apps\/cli\/|packages\/engine-core|development-manifest\.json/,
-  );
-}
-for (const internal of ['codebase', 'asset-codebase', 'review', 'asset-language']) {
-  const route = `/docs/architecture/${internal}/`;
-  assert.ok(!sitemap.includes(route));
-  await assert.rejects(readFile(path.join(siteRoot, 'dist', route, 'index.html')), {
-    code: 'ENOENT',
-  });
-}
+await Promise.all(
+  documents.map(async (document) => {
+    const html = await readFile(path.join(siteRoot, 'dist', document.route, 'index.html'), 'utf8');
+    for (const page of documents) {
+      assert.ok(
+        html.includes(`href="${page.route}"`),
+        `${document.route} must expose ${page.route}`,
+      );
+    }
+    assert.ok(html.includes('aria-label="Continue reading"'));
+    assert.ok(sitemap.includes(document.route));
+    assert.doesNotMatch(
+      html,
+      /npm run build:cli|apps\/cli\/|packages\/engine-core|development-manifest\.json/,
+    );
+  }),
+);
+await Promise.all(
+  ['codebase', 'asset-codebase', 'review', 'asset-language'].map(async (internal) => {
+    const route = `/docs/architecture/${internal}/`;
+    assert.ok(!sitemap.includes(route));
+    await assert.rejects(readFile(path.join(siteRoot, 'dist', route, 'index.html')), {
+      code: 'ENOENT',
+    });
+  }),
+);
 console.log('public docs catalog, navigation, links, and publication boundaries verified');
 
-for (const relative of ['showcase/assets/sprites/iron_sword.ashfox', 'showcase/.ashfoxworkspace']) {
-  assert.deepEqual(
-    await readFile(path.join(siteRoot, 'dist', relative)),
-    await readFile(path.resolve(siteRoot, '../..', relative)),
-  );
-}
-
-for (const name of ['ashfox-cli.tgz', 'starter.zip', 'showcase.zip']) {
-  assert.deepEqual(
-    await readFile(path.join(siteRoot, 'dist/downloads', name)),
-    await readFile(path.resolve(siteRoot, '../../dist/docs-delivery', name)),
-  );
-}
+await Promise.all([
+  ...['showcase/assets/sprites/iron_sword.ashfox', 'showcase/.ashfoxworkspace'].map(
+    async (relative) => {
+      assert.deepEqual(
+        await readFile(path.join(siteRoot, 'dist', relative)),
+        await readFile(path.resolve(siteRoot, '../..', relative)),
+      );
+    },
+  ),
+  ...['ashfox-cli.tgz', 'starter.zip', 'showcase.zip'].map(async (name) => {
+    assert.deepEqual(
+      await readFile(path.join(siteRoot, 'dist/downloads', name)),
+      await readFile(path.resolve(siteRoot, '../../dist/docs-delivery', name)),
+    );
+  }),
+]);
 const redirects = (await readFile(path.join(siteRoot, 'dist/_redirects'), 'utf8'))
   .trim()
   .split('\n');

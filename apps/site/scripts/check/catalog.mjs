@@ -26,19 +26,23 @@ const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersi
 
 const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {
   actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
-  await verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output');
-  if (!(await exists(path.join(outputRoot, entry.sourceHref)))) {
-    failures.push(`Missing catalog source: ${entry.sourceHref}`);
-  }
-  if (entry.thumbHref) await verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail');
+  const checks = [
+    verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
+    exists(path.join(outputRoot, entry.sourceHref)).then((ok) => {
+      if (!ok) failures.push(`Missing catalog source: ${entry.sourceHref}`);
+    }),
+  ];
+  if (entry.thumbHref)
+    checks.push(verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail'));
   if (entry.previewHref)
-    await verifyCatalogHref(outputRoot, failures, entry.previewHref, 'preview');
+    checks.push(verifyCatalogHref(outputRoot, failures, entry.previewHref, 'preview'));
   if (entry.alternateHref !== null) {
-    await verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate');
+    checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate'));
   }
   if (entry.alternateWaveHref !== null) {
-    await verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave');
+    checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave'));
   }
+  await Promise.all(checks);
   if (['model', 'structure', 'vfx', 'world'].includes(entry.domain) && !entry.thumbHref) {
     failures.push(`Missing thumbHref for 3D/Structure/World/VFX catalog entry: ${entry.id}`);
   }
@@ -100,9 +104,11 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     failures.push(`Expected 150 catalog entries, got ${catalogEntries.length}`);
   }
   const actualDomainCounts = {};
-  for (const entry of catalogEntries) {
-    await checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures);
-  }
+  await Promise.all(
+    catalogEntries.map((entry) =>
+      checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures),
+    ),
+  );
   for (const [domain, expectedCount] of Object.entries(EXPECTED_DOMAIN_COUNTS)) {
     if ((actualDomainCounts[domain] || 0) !== expectedCount) {
       failures.push(

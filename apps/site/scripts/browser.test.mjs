@@ -1,6 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BROWSER_CASES, runBrowserCase } from './browser/runner.mjs';
+import { BROWSER_CASES, isFastLayoutCase, runBrowserCase } from './browser/runner.mjs';
 import { createTestServer } from './browser/server.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -14,23 +16,26 @@ const resolveConcurrency = () => {
     }
     return Math.min(BROWSER_CASES.length, parsed);
   }
-  return 1;
+  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
+  return Math.min(BROWSER_CASES.length, Math.max(1, Math.min(4, cpus)));
 };
 
 const runWorker = async (nextCase) => {
   const { server, state } = createTestServer(root);
+  const profileDir = await mkdtemp(path.join(os.tmpdir(), 'ashfox-site-worker-'));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     for (let item = nextCase(); item !== null; item = nextCase()) {
-      await runBrowserCase({ server, state }, item.testCase, item.index);
+      await runBrowserCase({ server, state }, item.testCase, item.index, profileDir);
     }
   } finally {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
+    await rm(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 };
 
-const isHeavyCase = (testCase) => testCase[0] === 'studio';
+const isHeavyCase = (testCase) => !isFastLayoutCase(testCase) && testCase[0] !== 'docs';
 
 const createQueue = (items, isAborted) => {
   let cursor = 0;
@@ -43,16 +48,12 @@ const createQueue = (items, isAborted) => {
 };
 
 const buildWorkerQueues = (indexed, concurrency, isAborted) => {
-  if (concurrency === 1) return [createQueue(indexed, isAborted)];
-  const heavyQueue = createQueue(
-    indexed.filter((item) => isHeavyCase(item.testCase)),
-    isAborted,
-  );
-  const lightQueue = createQueue(
-    indexed.filter((item) => !isHeavyCase(item.testCase)),
-    isAborted,
-  );
-  return [heavyQueue, ...Array.from({ length: concurrency - 1 }, () => lightQueue)];
+  const ordered = [
+    ...indexed.filter((item) => isHeavyCase(item.testCase)),
+    ...indexed.filter((item) => !isHeavyCase(item.testCase)),
+  ];
+  const sharedQueue = createQueue(ordered, isAborted);
+  return Array.from({ length: concurrency }, () => sharedQueue);
 };
 
 const main = async () => {

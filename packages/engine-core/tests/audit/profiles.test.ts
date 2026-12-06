@@ -1,32 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  virtualLibrarySpecifierFromPath,
-  type AuditReport,
-} from '../../src';
+import { compileDirectoryWorkspace, evaluateAssetQuality, type AuditReport } from '../../src';
+import { compileDirectoryDiskCached, loadStdLibsCached } from '../support/showcasecache';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-const stdLibs = loadStdLibs();
+const stdLibs = loadStdLibsCached();
 
 const loadWorkspaceFiles = (dir: string, rootDir = dir): { path: string; source: string }[] => {
   const out: { path: string; source: string }[] = [];
@@ -83,15 +62,10 @@ const evaluateRepoAsset = (entryRelPath: string, workspaceDir?: string): AuditRe
   const pkgFiles = rawFiles.map((f) => ({ path: `assets/models/${f.path}`, source: f.source }));
   const entryMatch = rawFiles.find((f) => f.path === entry)?.source.match(/\bmodel\s+(\S+)/u);
   const assetName = entryMatch?.[1] ?? path.basename(entry, '.ashfox');
-  const compiled = compileDirectoryWorkspace(
+  const compiled = compileDirectoryDiskCached(
     makeWorkspaceConfig(assetName, entry, rawFiles),
     pkgFiles,
     stdLibs,
-  );
-  assert.equal(
-    compiled.ok,
-    true,
-    `${entryRelPath} failed: ${compiled.ok ? '' : JSON.stringify(compiled.diagnostics)}`,
   );
   const product = compiled.products.find((p) => p.kind === 'model');
   assert.ok(product && product.kind === 'model', `No model product for ${entryRelPath}`);

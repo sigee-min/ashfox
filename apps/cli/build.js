@@ -4,6 +4,10 @@ const fs = require('node:fs');
 const esbuild = require('esbuild');
 
 const repoRoot = path.resolve(__dirname, '../..');
+const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
+if (process.env.ASHFOX_CLI_PREBUILT === '1' && fs.existsSync(distOutPath)) {
+  process.exit(0);
+}
 const stableVersion = require('../../scripts/release/stable.json').version;
 const stableCli = `https://github.com/sigee-min/ashfox/releases/download/v${stableVersion}/ashfox-cli.tgz`;
 
@@ -82,9 +86,11 @@ const devViewer = esbuild.buildSync({
   write: false,
   minify: true,
 });
+const tempOutPath = path.join(__dirname, `dist/ashfox.cjs.tmp.${process.pid}`);
+fs.mkdirSync(path.dirname(distOutPath), { recursive: true });
 esbuild.buildSync({
   entryPoints: [path.join(__dirname, 'src/main.ts')],
-  outfile: path.join(__dirname, 'dist/ashfox.cjs'),
+  outfile: tempOutPath,
   bundle: true,
   platform: 'node',
   target: 'node24',
@@ -99,4 +105,5 @@ esbuild.buildSync({
   },
   banner: { js: '#!/usr/bin/env node' },
 });
-fs.chmodSync(path.join(__dirname, 'dist/ashfox.cjs'), 0o755);
+fs.chmodSync(tempOutPath, 0o755);
+fs.renameSync(tempOutPath, distOutPath);

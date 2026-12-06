@@ -6,7 +6,7 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 
 ## 설정
 
-[완전한 게임 프로젝트](/downloads/game-assets.zip)를 풀거나 저장소의 `showcase/.ashfoxworkspace`에서 전체 다중 도메인 구성을 확인할 수 있습니다. 팩 선언은 다음과 같습니다.
+[쇼케이스 프로젝트](/downloads/showcase.zip)를 풀거나 저장소의 `showcase/.ashfoxworkspace`에서 전체 다중 도메인 구성을 확인할 수 있습니다. 팩 선언은 다음과 같습니다.
 
 {{source-code:0}}
 

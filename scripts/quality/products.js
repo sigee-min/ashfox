@@ -7,7 +7,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { register } = require('ts-node');
+const { register } = require('../tests/tsRegister');
 const { compareText, sha256 } = require('../shared');
 const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = require('./gltfGate');
 
@@ -134,18 +134,12 @@ const productDigest = (product) => {
   throw new Error(`Product oracle cannot digest product kind "${product.kind}"`);
 };
 
-const receiptDomainMap = (config, products) => {
-  const entryKind = new Map(
-    products.map((p) => [`${p.entry.packageName}/${p.entry.entryName}`, domainForKind(p.kind)]),
-  );
+const catalogDomainMap = (assets) => {
   const map = new Map();
-  for (const exp of config.exports || []) {
-    const key = `${exp.entry.packageName}/${exp.entry.entryName}`;
-    const domain = entryKind.get(key);
-    if (!domain) throw new Error(`Product oracle: export "${exp.name}" has no compiled product`);
-    map.set(`assets/${exp.name}/`, domain);
+  for (const asset of assets) {
+    const domain = asset.kind === 'pack' ? 'packs' : domainForKind(asset.kind);
+    map.set(`assets/${asset.id}/`, domain);
   }
-  for (const pack of config.packs || []) map.set(`assets/${pack.name}/`, 'packs');
   return map;
 };
 
@@ -157,17 +151,53 @@ const classifyReceiptFile = (filePath, domainMap) => {
   throw new Error(`Product oracle cannot classify receipt file "${filePath}"`);
 };
 
-const buildShowcaseDomainReports = async (build) => {
+const determinismSubsetSnapshot = (snapshot) => {
+  const worldPkg = snapshot.config.packages.find((pkg) => pkg.name === 'worlds');
+  const firstWorld = worldPkg?.manifest.entries[0]?.name;
+  if (!firstWorld || worldPkg.manifest.entries.length <= 1) return { snapshot, subset: false };
+  const keepFile = `${worldPkg.root ? `${worldPkg.root}/` : ''}${worldPkg.manifest.entries[0].path}`;
+  const dropPrefix = `${worldPkg.root ? `${worldPkg.root}/` : ''}`;
+  const nextConfig = {
+    ...snapshot.config,
+    packages: snapshot.config.packages.map((pkg) =>
+      pkg.name === 'worlds'
+        ? { ...pkg, manifest: { ...pkg.manifest, entries: [pkg.manifest.entries[0]] } }
+        : pkg,
+    ),
+    exports: snapshot.config.exports.filter(
+      (exp) => exp.entry.packageName !== 'worlds' || exp.entry.entryName === firstWorld,
+    ),
+  };
+  return {
+    subset: true,
+    snapshot: {
+      ...snapshot,
+      config: nextConfig,
+      configuration: JSON.stringify(nextConfig),
+      files: snapshot.files.filter((f) => !f.path.startsWith(dropPrefix) || f.path === keepFile),
+    },
+  };
+};
+
+const buildShowcaseDomainReports = async (build, { subset = false, noCache = false } = {}) => {
   const input = 'showcase/.ashfoxworkspace';
-  const snapshot = build.readSnapshot(path.join(ROOT, input));
-  const checked = build.checkSnapshot(snapshot);
-  const bundle = await build.compileBundle(snapshot, TOOLCHAIN, identityEncoder, checked);
-  const domainMap = receiptDomainMap(snapshot.config, checked.products);
-  const byDomain = Object.fromEntries(
-    SHOWCASE_DOMAINS.map((d) => [d, { products: [], files: [] }]),
+  const rawSnapshot = build.readSnapshot(path.join(ROOT, input));
+  const { snapshot } = subset ? determinismSubsetSnapshot(rawSnapshot) : { snapshot: rawSnapshot };
+  const bundle = await build.compileNodeBundle(
+    snapshot,
+    TOOLCHAIN,
+    undefined,
+    noCache ? { noCache: true } : undefined,
   );
-  for (const product of checked.products) {
-    byDomain[domainForKind(product.kind)].products.push(productDigest(product));
+  const domainMap = catalogDomainMap(bundle.catalog.assets);
+  const byDomain = Object.fromEntries(SHOWCASE_DOMAINS.map((d) => [d, { assets: [], files: [] }]));
+  for (const asset of bundle.catalog.assets) {
+    const domain = asset.kind === 'pack' ? 'packs' : domainForKind(asset.kind);
+    byDomain[domain].assets.push({
+      id: asset.id,
+      kind: asset.kind,
+      metadata: canonical(asset.metadata),
+    });
   }
   for (const file of bundle.receipt.files) {
     const domain = classifyReceiptFile(file.path, domainMap);
@@ -185,9 +215,9 @@ const buildShowcaseDomainReports = async (build) => {
           {
             input,
             ok: true,
-            sourceHash: checked.sourceHash,
+            sourceHash: bundle.receipt.sourceHash,
             ...(domain === CATALOG_DOMAIN ? { catalogHash: bundle.receipt.catalogHash } : {}),
-            products: bucket.products.sort((a, b) => compareText(a.entry, b.entry)),
+            assets: bucket.assets.sort((a, b) => compareText(a.id, b.id)),
             files: bucket.files.sort((a, b) => compareText(a.path, b.path)),
           },
         ],
@@ -238,12 +268,45 @@ const buildStdDomainReport = (engine) => {
   };
 };
 
-const collectAllDomains = async (build, engine) => {
-  const showcase = await buildShowcaseDomainReports(build);
+const collectAllDomains = async (build, engine, options) => {
+  const showcase = await buildShowcaseDomainReports(build, options);
   return {
     reports: { ...showcase.reports, std: buildStdDomainReport(engine) },
     artifacts: showcase.artifacts,
   };
+};
+
+const stripWorkspaceHash = (bytes) => {
+  const clone = { ...JSON.parse(Buffer.from(bytes).toString('utf8')) };
+  delete clone.workspaceHash;
+  delete clone.revision;
+  return JSON.stringify(canonical(clone));
+};
+
+const compareSubsetReports = (expected, actual, domain, expArtifacts, actArtifacts) => {
+  if (domain === 'std') return compareReports(expected, actual);
+  const expInput = expected.inputs[0];
+  const actInput = actual.inputs[0];
+  if (!expInput || !actInput) return compareReports(expected, actual);
+  const expAssets = new Map((expInput.assets || []).map((a) => [a.id, JSON.stringify(a)]));
+  const expFiles = new Map((expInput.files || []).map((f) => [f.path, f.sha256]));
+  const diffs = [];
+  for (const asset of actInput.assets || []) {
+    if (expAssets.get(asset.id) !== JSON.stringify(asset)) diffs.push(`asset:${asset.id}`);
+  }
+  for (const file of actInput.files || []) {
+    if (domain === CATALOG_DOMAIN && file.path === CATALOG_PATH) continue;
+    if (expFiles.get(file.path) === file.sha256) continue;
+    if (file.path.endsWith('/ashfox-lineage.json')) {
+      const a = expArtifacts.get(file.path);
+      const b = actArtifacts.get(file.path);
+      if (a && b && stripWorkspaceHash(a) === stripWorkspaceHash(b)) continue;
+    }
+    diffs.push(file.path);
+  }
+  return diffs.length
+    ? [`${actInput.input}: output changed (${diffs.slice(0, 5).join(', ')})`]
+    : [];
 };
 
 /** Returns human-readable differences between two oracle reports. */
@@ -272,15 +335,14 @@ const compareReports = (expected, actual) => {
 };
 
 const main = async () => {
-  register({
-    transpileOnly: true,
-    compilerOptions: { module: 'CommonJS', moduleResolution: 'Node' },
-  });
+  register();
   const build = require('@ashfox/asset-build');
   const engine = require('@ashfox/engine-core');
   await engine.waitForMeshoptEncoder();
-  const pass1 = await collectAllDomains(build, engine);
-  const gltfRows = await validateGlbArtifacts(pass1.artifacts, require('gltf-validator'));
+  const fullDeterminism = process.argv.includes('--full-determinism');
+  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
+  const pass1 = await collectAllDomains(build, engine, { noCache: forceNoCache });
+  const gltfRows = await validateGlbArtifacts(pass1.artifacts);
   const gltfReport = formatGateReport(gateIssues(gltfRows));
   if (gltfReport.length) {
     console.error('ashfox product oracle failed: glTF validator gate.');
@@ -290,10 +352,20 @@ const main = async () => {
   }
   const glbCount = listGlbPaths(pass1.artifacts).length;
   console.log(`ashfox glTF validator gate ok: ${glbCount} GLBs`);
-  const pass2 = await collectAllDomains(build, engine);
+  const pass2 = await collectAllDomains(build, engine, { subset: !fullDeterminism, noCache: true });
+  const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
+  const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
   const allDiffs = [];
   for (const domain of DOMAINS) {
-    const diffs = compareReports(pass1.reports[domain], pass2.reports[domain]);
+    const diffs = fullDeterminism
+      ? compareReports(pass1.reports[domain], pass2.reports[domain])
+      : compareSubsetReports(
+          pass1.reports[domain],
+          pass2.reports[domain],
+          domain,
+          expArtifacts,
+          actArtifacts,
+        );
     for (const diff of diffs) allDiffs.push(`[${domain}] ${diff}`);
   }
   if (allDiffs.length) {

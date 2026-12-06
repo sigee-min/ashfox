@@ -1,50 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {
-  compileDirectoryWorkspace,
-  computeModelColliders,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
-  type ModelCollider,
-  type StructureGrid,
-} from '../../src';
+import { computeModelColliders, type ModelCollider, type StructureGrid } from '../../src';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
 import { runGreedyMergePass, type GreedyCluster } from '../../src/model/colliderHeap';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(REPO_ROOT, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const walkAshfox = (dir: string, base = ''): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'dist' || e.name === 'build' || e.name === '.ashfox') continue;
-    const rel = base ? `${base}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(...walkAshfox(full, rel));
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-    }
-  }
-  return out;
-};
+import { compileShowcaseCoreCached } from '../support/showcasecache';
 
 const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelCollider): boolean => {
   if (c.shape !== 'box') return false;
@@ -93,10 +52,7 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
 }
 
 // 2. Showcase collider regressions: planes excluded, hollow cavities & walkways preserved.
-const wsDir = path.join(REPO_ROOT, 'showcase');
-const cfg = fs.readFileSync(path.join(wsDir, '.ashfoxworkspace'), 'utf8');
-const compiled = compileDirectoryWorkspace(cfg, walkAshfox(wsDir), loadStdLibs());
-assert.equal(compiled.ok, true);
+const compiled = compileShowcaseCoreCached();
 if (compiled.ok) {
   // Berry thicket excludes decorative planes (top leaf cards reach >0.9m while cube AABB stops at 0.84m)
   const thicket = compiled.products.find(

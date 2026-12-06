@@ -19,12 +19,18 @@ export const wrapHarness = ({ src, helpers, entry, htmlAttrs = '' }) => {
   const defs = Object.entries(helpers)
     .map(([name, fn]) => `const ${name} = ${fn.toString()};`)
     .join('\n');
-  return `<!doctype html><html${htmlAttrs ? ` ${htmlAttrs}` : ''}><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="${src}"></iframe><pre id="status">running</pre><script>
+  return `<!doctype html><html${htmlAttrs ? ` ${htmlAttrs}` : ''} data-fast-layout="false"><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><img src="/hold" hidden><iframe src="${src}"></iframe><pre id="status">running</pre><script>
 const createContext = ${createContext.toString()};
 ${defs}
-document.querySelector('iframe').addEventListener('load', () => {
-  const w = document.querySelector('iframe').contentWindow;
-  ${entry}(createContext(w, w.document))
+const frame = document.querySelector('iframe');
+let started = false;
+const start = () => {
+  if (started) return;
+  const w = frame.contentWindow;
+  const doc = frame.contentDocument;
+  if (!w || !doc || doc.readyState !== 'complete' || w.location.href === 'about:blank') return;
+  started = true;
+  ${entry}(createContext(w, doc))
     .catch((error) => {
       document.documentElement.dataset.result = 'failed';
       document.querySelector('#status').textContent = error.stack;
@@ -38,6 +44,8 @@ document.querySelector('iframe').addEventListener('load', () => {
         }),
       }),
     );
-});
+};
+frame.addEventListener('load', start);
+if (frame.contentDocument?.readyState === 'complete') start();
 </script>`;
 };

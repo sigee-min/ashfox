@@ -217,7 +217,7 @@ with the module alias when assigning them:
 
 Inspect `showcase/assets/models/griffin_boss.ashfox`, `showcase/assets/models/goblin_raider.ashfox`,
 and the built-in standard-library modules (`ashfox library std list model/rig` and `ashfox library std list model/motion`).
-Download [the game project](/downloads/game-assets.zip) for a complete multi-asset bundle.
+Download [the showcase project](/downloads/showcase.zip) for a complete multi-asset bundle.
 
 All six are rest-space relative. Their track targets are the Griffin rig's semantic
 joints, including `head`, `wing_left`, `wing_right`, and `tail`.

@@ -105,6 +105,7 @@ export type WorkerTaskInput =
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
       readonly settings?: AshfoxSettingsOverride;
+      readonly chunkWorkers?: number;
     }
   | BuildWorldChunkInput;
 
@@ -358,7 +359,7 @@ export const startPoolWorker = (): void => {
 };
 
 export const poolWorkerModulePath = (): string => __filename;
-registerPoolWorkerPath(__filename);
+if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
 if (
   !isMainThread &&

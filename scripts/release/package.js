@@ -11,10 +11,13 @@ const packageCli = (root, out) => {
   if (!isStrictSemVer(version)) throw new Error('Invalid product version');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-package-'));
   try {
-    execFileSync(process.execPath, [path.join(root, 'apps/cli/build.js')], {
-      cwd: root,
-      stdio: 'inherit',
-    });
+    const cliDist = path.join(root, 'apps/cli/dist/ashfox.cjs');
+    if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDist)) {
+      execFileSync(process.execPath, [path.join(root, 'apps/cli/build.js')], {
+        cwd: root,
+        stdio: 'inherit',
+      });
+    }
     fs.mkdirSync(path.join(stage, 'dist'));
     for (const [source, target] of [
       ['apps/cli/dist/ashfox.cjs', 'dist/ashfox.cjs'],
