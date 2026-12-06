@@ -3,8 +3,6 @@ import { columnGridIndex } from './worldColumns';
 import {
   buildChunkVoxelVolume,
   clearVoxelLocal,
-  getLayerLocal,
-  getSubVoxelEntryLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
@@ -122,43 +120,41 @@ export const propagateVolumeSkyLight = (vol: ChunkVoxelVolume, product: WorldPro
   }
 };
 
-const sampleMacroLayerAt = (
-  vol0: ChunkVoxelVolume,
-  vx: number,
-  vy: number,
-  vz: number,
-): readonly [boolean, number] => {
-  const l = getLayerLocal(vol0, vx, vy, vz);
-  if (l >= 0) return [l >= 44, l];
-  const sv = getSubVoxelEntryLocal(vol0, vx, vy, vz);
-  if (sv && sv.kind !== 'carpet' && sv.kind !== 'vine') return [true, sv.layer];
-  return [false, -1];
+const recordSubVote = (vol0: ChunkVoxelVolume, subKey: number, stats: Int32Array): void => {
+  const sIdx = vol0.subMap.get(subKey);
+  if (sIdx === undefined) return;
+  const sv = vol0.subVoxels[sIdx]!;
+  if (sv.kind === 'carpet' || sv.kind === 'vine') return;
+  stats[0] = stats[0]! + 1;
+  stats[1] = sv.layer;
 };
 
-const sampleMacroCellStats = (
+const accumulateMacroCol = (
   vol0: ChunkVoxelVolume,
-  x0: number,
+  x: number,
   y0: number,
-  z0: number,
-  f: number,
-): readonly [number, number, number, number] => {
-  let [archVotes, archBest, terrainVotes, terrainBest] = [0, -1, 0, -1];
-  for (let dz = 0; dz < f; dz += 1) {
-    for (let dx = 0; dx < f; dx += 1) {
-      for (let dy = 0; dy < f; dy += 1) {
-        const [isArch, l] = sampleMacroLayerAt(vol0, x0 + dx, y0 + dy, z0 + dz);
-        if (l < 0) continue;
-        if (isArch) {
-          archVotes += 1;
-          archBest = l;
-        } else {
-          terrainVotes += 1;
-          terrainBest = l;
-        }
+  z: number,
+  yCount: number,
+  hasSub: boolean,
+  stats: Int32Array,
+): void => {
+  const base = ((z + 1) * vol0.stride + (x + 1)) * vol0.height + y0;
+  const subBase = hasSub ? (z * vol0.n + x) * vol0.height + y0 : 0;
+  for (let dy = 0; dy < yCount; dy += 1) {
+    const v = vol0.layers[base + dy]!;
+    if (v > 0) {
+      const l = v - 1;
+      if (l >= 44) {
+        stats[0] = stats[0]! + 1;
+        stats[1] = l;
+      } else {
+        stats[2] = stats[2]! + 1;
+        stats[3] = l;
       }
+    } else if (hasSub) {
+      recordSubVote(vol0, subBase + dy, stats);
     }
   }
-  return [archVotes, archBest, terrainVotes, terrainBest];
 };
 
 const pickMacroLayer = (
@@ -167,16 +163,23 @@ const pickMacroLayer = (
   y0: number,
   z0: number,
   f: number,
+  hasSub: boolean,
+  stats: Int32Array,
 ): number => {
-  const [archVotes, archBest, terrainVotes, terrainBest] = sampleMacroCellStats(
-    vol0,
-    x0,
-    y0,
-    z0,
-    f,
-  );
-  if (archVotes >= Math.max(1, Math.floor(f * 0.5))) return archBest;
-  return terrainVotes >= 1 ? terrainBest : -1;
+  stats.fill(0);
+  stats[1] = -1;
+  stats[3] = -1;
+  const xEnd = Math.min(vol0.n, x0 + f);
+  const zEnd = Math.min(vol0.n, z0 + f);
+  const yCount = Math.min(f, vol0.height - y0);
+  if (yCount <= 0) return -1;
+  for (let z = z0; z < zEnd; z += 1) {
+    for (let x = x0; x < xEnd; x += 1) {
+      accumulateMacroCol(vol0, x, y0, z, yCount, hasSub, stats);
+    }
+  }
+  if (stats[0]! >= Math.max(1, Math.floor(f * 0.5))) return stats[1]!;
+  return stats[2]! >= 1 ? stats[3]! : -1;
 };
 
 const poolMacroColumn = (
@@ -185,10 +188,12 @@ const poolMacroColumn = (
   cx: number,
   cz: number,
   factor: number,
+  hasSub: boolean,
+  stats: Int32Array,
 ): void => {
   const isBorder = cx === 0 || cx === out.n - 1 || cz === 0 || cz === out.n - 1;
   for (let ly = 0; ly < out.height; ly += 1) {
-    const l = pickMacroLayer(vol0, cx * factor, ly * factor, cz * factor, factor);
+    const l = pickMacroLayer(vol0, cx * factor, ly * factor, cz * factor, factor, hasSub, stats);
     if (l >= 0) {
       setVoxelLocal(out, cx, ly, cz, l);
     } else if (!isBorder) {
@@ -211,8 +216,10 @@ export const downsampleChunkVolume = (
     minY: vol0.minY,
     maxY,
   });
+  const hasSub = vol0.subMap.size > 0;
+  const stats = new Int32Array(4);
   for (let cz = 0; cz < n; cz += 1) {
-    for (let cx = 0; cx < n; cx += 1) poolMacroColumn(vol0, out, cx, cz, factor);
+    for (let cx = 0; cx < n; cx += 1) poolMacroColumn(vol0, out, cx, cz, factor, hasSub, stats);
   }
   propagateVolumeSkyLight(out, product);
   return out;

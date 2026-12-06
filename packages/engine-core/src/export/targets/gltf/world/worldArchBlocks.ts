@@ -89,7 +89,11 @@ interface CachedStateLayer {
   readonly facing: CardinalDeg;
 }
 
-const buildStructureStateCache = (ref: WorldStructureRef): CachedStateLayer[] => {
+const STRUCTURE_STATE_CACHE = new WeakMap<WorldStructureRef, readonly CachedStateLayer[]>();
+
+const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLayer[] => {
+  const hit = STRUCTURE_STATE_CACHE.get(ref);
+  if (hit) return hit;
   const grid = ref.grid!;
   const descs = ref.blockDescriptors;
   const out: CachedStateLayer[] = new Array(grid.states.length);
@@ -106,6 +110,7 @@ const buildStructureStateCache = (ref: WorldStructureRef): CachedStateLayer[] =>
       facing: FACING_TO_DEG[parsed.facing] ?? 0,
     };
   }
+  STRUCTURE_STATE_CACHE.set(ref, out);
   return out;
 };
 
@@ -201,7 +206,7 @@ const stampStructurePlacement = (
   ) {
     return;
   }
-  const cache = buildStructureStateCache(ref);
+  const cache = getStructureStateCache(ref);
   for (let gy = 0; gy < h; gy += 1) {
     const ly = Math.floor((baseY + gy - vol.minY) / vol.stepY);
     if (ly >= 0 && ly < vol.height)
@@ -276,6 +281,6 @@ export const stampWorldArchBlocks = (
   product: WorldProduct,
   promoteSubToFull = false,
 ): void => {
-  stampCivilBlocks(vol, product, promoteSubToFull);
+  if ((product.civilBlocks?.length ?? 0) > 0) stampCivilBlocks(vol, product, promoteSubToFull);
   for (const s of product.settlements) stampSettlementArch(vol, product, s, promoteSubToFull);
 };

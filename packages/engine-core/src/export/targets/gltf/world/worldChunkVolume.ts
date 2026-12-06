@@ -139,19 +139,6 @@ export const getLayerLocal = (
 export const getLayerWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number): number =>
   getLayerLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
 
-export const getSubVoxelEntryLocal = (
-  vol: ChunkVoxelVolume,
-  cx: number,
-  ly: number,
-  cz: number,
-): SubVoxelEntry | undefined => {
-  if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n || ly < 0 || ly >= vol.height) {
-    return undefined;
-  }
-  const idx = vol.subMap.get((cz * vol.n + cx) * vol.height + ly);
-  return idx === undefined ? undefined : vol.subVoxels[idx];
-};
-
 export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): void => {
   if (
     entry.x < 0 ||
