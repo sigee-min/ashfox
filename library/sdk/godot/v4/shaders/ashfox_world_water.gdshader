@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx, fog_disabled;
 // @ashfox:tuning
 
 uniform sampler2D ripple_map : hint_normal, repeat_enable;
@@ -37,6 +37,8 @@ varying vec3 v_world_norm;
 varying vec4 v_refl_clip;
 varying float v_wave_crest;
 varying float v_marine;
+varying float v_sky_access;
+varying vec4 vAshfoxAerial;
 
 float ashfox_water_sky_access(vec3 wp) {
 	if (sub_opening_count < 0.5 || sub_zone_count < 0.5) {
@@ -167,6 +169,31 @@ void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = wn;
 	v_refl_clip = refl_vp * vec4(v_world_pos, 1.0);
+	float sky_access = ashfox_water_sky_access(v_world_pos);
+	v_sky_access = sky_access;
+	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
+	vec3 aerial_vec = v_world_pos - cam_pos;
+	float aerial_dist = length(aerial_vec);
+	vec3 aerial_dir = aerial_vec / max(aerial_dist, 0.0001);
+	float fg_clear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, aerial_dist);
+	float far_mix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, aerial_dist);
+	float fog_den = max(fog_density, 0.0);
+	float rayleigh_t = clamp(1.0 - exp(-max(aerial_dist - ASHFOX_AERIAL_NEAR_M, 0.0) * fog_den * 1.15), 0.0, 0.88) * fg_clear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
+	vec3 mid_steel = mix(sky_color * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon_color, 0.28), 0.54);
+	vec3 far_haze = mix(mix(vec3(0.58, 0.74, 0.92), horizon_color, 0.65), fog_color, 0.42);
+	vec3 scatter_col = mix(mid_steel, far_haze, far_mix);
+	float m = max(dot(aerial_dir, normalize(sun_dir)), 0.0);
+	float m2 = m * m;
+	float m4 = m2 * m2;
+	float m8 = m4 * m4;
+	float m24 = m8 * m8 * m8;
+	scatter_col += sun_color * (m4 * 0.42 + m24 * 0.38) * ASHFOX_AERIAL_MIE_GAIN * far_mix;
+	vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
+	float sub_mix = clamp(max(1.0 - sky_access, camera_subterranean_factor * 0.85), 0.0, 1.0);
+	scatter_col = mix(scatter_col, sub_shadow, sub_mix);
+	float fog_d = aerial_dist * fog_den;
+	float exp_fog = 1.0 - exp(-(fog_d * fog_d));
+	vAshfoxAerial = vec4(scatter_col, clamp(max(rayleigh_t, exp_fog), 0.0, 0.96));
 }
 
 float caustic_pattern(vec2 p, float t) {
@@ -297,7 +324,6 @@ void fragment() {
 	vec3 refl_dir = normalize(reflect(-view_dir, n_world));
 	vec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
 	vec3 refl_col = sky_refl_col;
-	float v_sky_access = ashfox_water_sky_access(v_world_pos);
 	float refl_access = smoothstep(0.18, 0.35, v_sky_access) * step(0.25, v_sky_access);
 	float planar_valid = (1.0 - smoothstep(ASHFOX_WATER_PLANAR_VALID_MIN_M, ASHFOX_WATER_PLANAR_VALID_MAX_M, abs(v_world_pos.y - water_plane_y))) * (1.0 - fall_mask) * refl_access;
 	if (has_planar_refl > 0.5 && v_refl_clip.w > 0.001 && underwater_factor < 0.5 && planar_valid > 0.005) {
@@ -377,22 +403,7 @@ void fragment() {
 		final_col = mix(final_col, uw_final, underwater_factor);
 		alpha = mix(alpha, mix(0.94, 0.52, win_mask), underwater_factor);
 	} else {
-		vec3 aerial_dir = -view_dir;
-		float fg_clear = smoothstep(ASHFOX_AERIAL_NEAR_M, ASHFOX_AERIAL_MID_M, dist);
-		float far_mix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
-		float rayleigh_t = clamp(1.0 - exp(-max(dist - ASHFOX_AERIAL_NEAR_M, 0.0) * max(fog_density, 0.0) * 1.15), 0.0, 0.88) * fg_clear * ASHFOX_AERIAL_RAYLEIGH_GAIN;
-		vec3 mid_steel = mix(sky_color * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon_color, 0.28), 0.54);
-		vec3 far_haze = mix(mix(vec3(0.58, 0.74, 0.92), horizon_color, 0.65), fog_color, 0.42);
-		vec3 scatter_col = mix(mid_steel, far_haze, far_mix);
-		float mie_dot = max(dot(aerial_dir, l_dir), 0.0);
-		float mie_phase = pow(mie_dot, 4.0) * 0.42 + pow(mie_dot, 24.0) * 0.38;
-		scatter_col += sun_color * mie_phase * ASHFOX_AERIAL_MIE_GAIN * far_mix;
-		vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
-		float sub_mix = clamp(max(1.0 - v_sky_access, camera_subterranean_factor * 0.85), 0.0, 1.0);
-		scatter_col = mix(scatter_col, sub_shadow, sub_mix);
-		float exp_fog = 1.0 - exp(-pow(dist * max(fog_density, 0.0), 2.0));
-		float total_aerial = clamp(max(rayleigh_t, exp_fog), 0.0, 0.96);
-		final_col = mix(final_col, scatter_col, total_aerial);
+		final_col = mix(final_col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	}
 
 	float lum = max(dot(final_col, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
