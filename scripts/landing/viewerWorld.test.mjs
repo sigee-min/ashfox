@@ -107,8 +107,8 @@ try {
   }
   const hzMesh = bundleRes.scene.getObjectByName('world_horizon')?.children[0];
   assert.ok(
-    hzMesh && hzMesh.visible === true && hzMesh.geometry.getIndex().count === 6,
-    'runtime mounts world_horizon geometry untouched (compile-time stripped)',
+    hzMesh && hzMesh.visible === true && hzMesh.geometry.getIndex().count === 3,
+    'quantized scaled horizon keeps exterior tri via matrixWorld',
   );
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/world_horizon.glb?v=hash999'));
   assert.ok(seenGlb.includes('https://cdn.example/worlds/a/chunks/c_0_0.glb?v=hash999'));

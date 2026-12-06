@@ -89,6 +89,28 @@ function blitTargetBuffers(
   }
 }
 
+function runComposerWithWaterLayer(
+  scene: THREE.Scene,
+  composer: EffectComposer,
+): void {
+  const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
+    .__ashfoxWaterPostRegistry;
+  if (!reg || reg.meshes.size === 0) {
+    composer.render();
+    return;
+  }
+  const saved: [THREE.Mesh, number][] = [];
+  for (const m of reg.meshes) {
+    saved.push([m, m.layers.mask]);
+    m.layers.set(WATER_COMPOSITE_LAYER);
+  }
+  try {
+    composer.render();
+  } finally {
+    for (const [m, mask] of saved) m.layers.mask = mask;
+  }
+}
+
 export function createAshfoxWorldPost(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -339,7 +361,7 @@ export function createAshfoxWorldPost(
         renderPass!.camera = camera;
         if (gtao) gtao.camera = camera;
         if (waterPass) waterPass.camera = camera;
-        composer!.render();
+        runComposerWithWaterLayer(scene, composer!);
       } finally {
         applyTone(false);
       }

@@ -9,6 +9,7 @@ import {
   attachFloraWindHook,
   deduplicateWorldMaterials,
   initPartTextures,
+  stripInteriorHorizonOverlap,
 } from './worldLoadHelp';
 import { bindWorldRootPom } from './worldWaterPom';
 
@@ -203,8 +204,8 @@ const placeSettlementStructures = async (
         opts.loadGlb(url, { signal: opts.signal }),
         loadPlayableMeta(url, opts.signal),
       ]);
-      deduplicateWorldMaterials(gltf.scene, root);
       bindWorldRootPom(gltf.scene, root);
+      deduplicateWorldMaterials(gltf.scene, root);
       initPartTextures(gltf.scene, opts.renderer, root);
       return [id, { scene: gltf.scene, playable }];
     }),
@@ -318,14 +319,29 @@ const runWithConcurrency = async <T, R>(
   return results;
 };
 
+const chunkCoverageHalf = (manifest: WorldManifestDoc, worldSize: number): number => {
+  const chunkSize = manifest.chunkSize || worldSize / 4;
+  let half = 0;
+  for (const { cx, cz } of manifest.chunks ?? []) {
+    const x0 = cx * chunkSize - worldSize * 0.5;
+    const z0 = cz * chunkSize - worldSize * 0.5;
+    half = Math.max(
+      half,
+      Math.abs(x0),
+      Math.abs(x0 + chunkSize),
+      Math.abs(z0),
+      Math.abs(z0 + chunkSize),
+    );
+  }
+  return half;
+};
+
 const prepareWorldPart = (
   part: { readonly name: string; readonly scene: THREE.Object3D },
-  root: THREE.Group,
   floraUniforms: Set<{ value: number }>,
 ): void => {
   part.scene.name = part.name;
   applyInitialLod0(part.scene);
-  if (part.name.startsWith('c_')) deduplicateWorldMaterials(part.scene, root);
   attachFloraWindHook(part.scene, floraUniforms);
   assignLoaderReflectionLayers(part.scene);
 };
@@ -336,9 +352,10 @@ const commitSinglePart = (
   floraUniforms: Set<{ value: number }>,
   renderer?: THREE.WebGLRenderer,
 ): void => {
-  prepareWorldPart(part, root, floraUniforms);
   root.add(part.scene);
   bindWorldRootPom(part.scene, root);
+  if (part.name.startsWith('c_')) deduplicateWorldMaterials(part.scene, root);
+  prepareWorldPart(part, floraUniforms);
   initPartTextures(part.scene, renderer, root);
 };
 
@@ -415,10 +432,10 @@ const mountLoadedParts = (
   renderer?: THREE.WebGLRenderer,
 ): void => {
   for (const part of parts) {
-    prepareWorldPart(part, root, floraUniforms);
     root.add(part.scene);
+    bindWorldRootPom(part.scene, root);
+    prepareWorldPart(part, floraUniforms);
   }
-  bindWorldRootPom(root, root);
   initPartTextures(root, renderer, root);
 };
 
@@ -466,6 +483,10 @@ export const loadWorldFromManifestUrl = async (
   ]);
   if (root.userData.heightBins === undefined) root.userData.heightBins = heightBins;
   await commitPartsWithBudget(chunkParts, root, floraUniforms, opts);
+  if ((manifest.chunks?.length ?? 0) > 0) {
+    const hz = root.getObjectByName('world_horizon');
+    if (hz) stripInteriorHorizonOverlap(hz, chunkCoverageHalf(manifest, manifest.size ?? 256));
+  }
   root.add(structures);
   opts.onProgress?.(1);
   return { scene: root, animations: [], manifest, heightBins };

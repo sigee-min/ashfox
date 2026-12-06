@@ -236,15 +236,16 @@ const runGlbChecks = async (): Promise<void> => {
   assert.ok(waterMeshes > 0, 'basin world exports water meshes');
   assert.ok(wetLodTargets > 0, 'MSFT_lod targets carry their own water children');
 
-  // Landlocked horizon filters out interior overlap; perimeter-ocean horizon adds exterior _water skirt.
+  // Horizon (far LOD): opaque terrain draw and a separate water node/mesh/material.
   const horizon = glbJson(bundle.horizonGlbBytes);
-  assert.equal(horizon.meshes.length, 1);
+  assert.equal(horizon.meshes.length, 2);
   assert.equal(horizon.meshes[0]!.primitives.length, 1);
   assert.equal(
     horizon.materials[horizon.meshes[0]!.primitives[0]!.material!]!.name,
     'world_horizon',
   );
-  assert.equal(bundle.horizonDrawCalls, 1);
+  assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
+  assert.equal(bundle.horizonDrawCalls, 2);
   assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
   const horizonRep = await validator.validateBytes(bundle.horizonGlbBytes);
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));

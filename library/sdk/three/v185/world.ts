@@ -144,7 +144,8 @@ export function createWorldHandle(
         (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater
           ? ownedCascadeMat
           : activeMat;
-      mesh.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
+      mesh.layers.enable(0);
+      mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     }
     unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
     activeWaterMats.clear();

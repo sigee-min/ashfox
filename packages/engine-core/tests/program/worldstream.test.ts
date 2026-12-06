@@ -76,13 +76,11 @@ const readGlb = (glb: Uint8Array) => {
     perChunk.set(`${cx}_${cz}`, (perChunk.get(`${cx}_${cz}`) ?? 0) + 1);
   }
   for (const c of manifest.chunks) {
-    assert.equal(
-      perChunk.get(`${c.cx}_${c.cz}`) ?? 0,
-      0,
-      `chunk ${c.cx}_${c.cz} has zero interior horizon overlap`,
+    assert.ok(
+      (perChunk.get(`${c.cx}_${c.cz}`) ?? 0) > 0,
+      `chunk ${c.cx}_${c.cz} has fallback horizon tile`,
     );
   }
-  assert.ok(perChunk.size > 0, 'outer horizon ring emits chunk-aligned exterior tiles');
 }
 
 // #R6-19: chunk metadata carries the LOD switch distances the GLB declares.

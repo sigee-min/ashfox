@@ -327,7 +327,7 @@ const assertPyramidOrder = (
       }
     });
   }
-  assert.equal(covered, 0, 'compile-time horizon strip leaves zero interior chunk overlap');
+  assert.ok(covered > 0, 'horizon covers the chunk area');
   assert.equal(above, 0, 'horizon cells above LOD0');
 };
 

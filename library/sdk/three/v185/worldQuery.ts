@@ -14,36 +14,37 @@ import type {
 
 const WORLD_LOD_SCRATCH = new THREE.Vector3();
 
-export function bindHorizonTiles(
-  horizon: THREE.Object3D,
-  manifest: AshfoxWorldManifest,
-): { refresh(loaded: ReadonlySet<string>): void; dispose(): void } {
-  let mesh: THREE.Mesh | undefined;
-  let fallback: THREE.Mesh | undefined;
-  horizon.traverse((o) => {
-    if (!(o as THREE.Mesh).isMesh) return;
-    if (!fallback) fallback = o as THREE.Mesh;
-    if (!mesh && !isWorldWaterMesh(o)) mesh = o as THREE.Mesh;
-  });
-  mesh ??= fallback;
-  const srcIndex = mesh?.geometry.index;
-  if (!mesh || !srcIndex) throw new Error('World horizon has no indexed mesh');
-  horizon.updateMatrixWorld(true);
-  const toRoot = horizon.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+interface HorizonTileEntry {
+  readonly geometry: THREE.BufferGeometry;
+  readonly out: Uint32Array;
+  readonly groups: Map<string, number[]>;
+}
+
+function classifyHorizonMesh(
+  mesh: THREE.Mesh,
+  isWater: boolean,
+  rootInv: THREE.Matrix4,
+  origin: number,
+  cs: number,
+): HorizonTileEntry | null {
+  const srcIndex = mesh.geometry.index;
+  if (!srcIndex) return null;
+  const toRoot = rootInv.clone().multiply(mesh.matrixWorld);
   const pos = mesh.geometry.getAttribute('position');
+  const eps = 1e-3 * cs;
   const v = new THREE.Vector3();
-  const origin = -manifest.size / 2;
-  const cs = manifest.chunkSize;
   const cellOf = (i: number): [number, number] => {
     v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
     return [v.x, v.z];
   };
   const groups = new Map<string, number[]>();
   for (let t = 0; t < srcIndex.count; t += 3) {
-    const pts = [cellOf(srcIndex.getX(t)), cellOf(srcIndex.getX(t + 1)), cellOf(srcIndex.getX(t + 2))];
+    const a = srcIndex.getX(t);
+    const b = srcIndex.getX(t + 1);
+    const c = srcIndex.getX(t + 2);
+    const pts = [cellOf(a), cellOf(b), cellOf(c)];
     const cx = Math.floor(((pts[0]![0] + pts[1]![0] + pts[2]![0]) / 3 - origin) / cs);
     const cz = Math.floor(((pts[0]![1] + pts[1]![1] + pts[2]![1]) / 3 - origin) / cs);
-    const eps = 1e-3 * cs;
     const inside = pts.every(
       ([x, z]) =>
         x >= origin + cx * cs - eps &&
@@ -51,34 +52,57 @@ export function bindHorizonTiles(
         z >= origin + cz * cs - eps &&
         z <= origin + (cz + 1) * cs + eps,
     );
-    if (!inside) {
-      throw new Error(`World horizon triangle ${t / 3} crosses chunk c_${cx}_${cz}; recompile the world`);
+    if (!inside && !isWater) {
+      throw new Error(
+        `World horizon triangle ${t / 3} crosses chunk c_${cx}_${cz}; recompile the world`,
+      );
     }
-    const key = `${cx}_${cz}`;
+    const key = inside ? `${cx}_${cz}` : '__outer';
     let g = groups.get(key);
     if (!g) {
       g = [];
       groups.set(key, g);
     }
-    g.push(srcIndex.getX(t), srcIndex.getX(t + 1), srcIndex.getX(t + 2));
+    g.push(a, b, c);
   }
   const geometry = mesh.geometry.clone();
   mesh.geometry = geometry;
   const out = new Uint32Array(srcIndex.count);
   geometry.setIndex(new THREE.BufferAttribute(out, 1));
+  return { geometry, out, groups };
+}
+
+export function bindHorizonTiles(
+  horizon: THREE.Object3D,
+  manifest: AshfoxWorldManifest,
+): { refresh(loaded: ReadonlySet<string>): void; dispose(): void } {
+  const entries: HorizonTileEntry[] = [];
+  horizon.updateMatrixWorld(true);
+  const rootInv = horizon.matrixWorld.clone().invert();
+  const origin = -manifest.size / 2;
+  const cs = manifest.chunkSize;
+  horizon.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.geometry.index) return;
+    const entry = classifyHorizonMesh(m, isWorldWaterMesh(o), rootInv, origin, cs);
+    if (entry) entries.push(entry);
+  });
+  if (entries.length === 0) throw new Error('World horizon has no indexed mesh');
   return {
     refresh(loaded) {
-      let w = 0;
-      for (const [key, g] of groups) {
-        if (loaded.has(key)) continue;
-        out.set(g, w);
-        w += g.length;
+      for (const e of entries) {
+        let w = 0;
+        for (const [key, g] of e.groups) {
+          if (loaded.has(key)) continue;
+          e.out.set(g, w);
+          w += g.length;
+        }
+        e.geometry.setDrawRange(0, w);
+        e.geometry.index!.needsUpdate = true;
       }
-      geometry.setDrawRange(0, w);
-      geometry.index!.needsUpdate = true;
     },
     dispose() {
-      geometry.dispose();
+      for (const e of entries) e.geometry.dispose();
     },
   };
 }

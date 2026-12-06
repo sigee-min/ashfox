@@ -135,9 +135,9 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       }
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
     }
+    bindWorldRootPom(chunkRoot, root);
     deduplicateWorldMaterials(chunkRoot, root);
     root.add(chunkRoot);
-    bindWorldRootPom(chunkRoot, root);
     bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
     bindChunkFloraMeshes(
       chunkRoot,

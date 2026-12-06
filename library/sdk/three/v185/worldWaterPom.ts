@@ -277,11 +277,13 @@ function disposeDuplicateAtlasTextures(
     .__ashfoxArrOwners;
   if (!owners || owners.size === 0) return;
   const ownerSet = new Set(owners.values());
-  for (const tex of [std.map, std.roughnessMap, std.metalnessMap, std.normalMap]) {
+  for (const slot of ['map', 'roughnessMap', 'metalnessMap', 'normalMap'] as const) {
+    const tex = std[slot];
     if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedTexs.has(tex)) continue;
     const img = tex.image as { close?: () => void } | undefined;
     if (typeof img?.close === 'function') img.close();
     tex.dispose();
+    std[slot] = null;
   }
 }
 

@@ -86,7 +86,8 @@ const prepareWaterMeshes = (root?: THREE.Object3D) => {
     const rawMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const isCascade = rawMats.some((m) => m?.name === 'world_water_cascade');
     mesh.material = isCascade ? cascadeMat : surfaceMat;
-    mesh.layers.set(ASHFOX_WATER_COMPOSITE_LAYER);
+    mesh.layers.enable(0);
+    mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
   }
   return { meshes, mats: new Set([surfaceMat]), surfaceMat, cascadeMat, exportedWater };
 };

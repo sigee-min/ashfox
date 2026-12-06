@@ -84,8 +84,15 @@ export const assertSinglePassWorldPost = (): void => {
   postTerrain.add(postWater, postFlora);
   postScene.add(postTerrain);
   const mountedPost = mountWorldWater(postScene);
-  assert.equal(postWater.layers.mask, 1 << ASHFOX_WATER_COMPOSITE_LAYER);
+  assert.equal(postWater.layers.mask, (1 << 0) | (1 << ASHFOX_WATER_COMPOSITE_LAYER));
   assert.equal(postFlora.layers.mask, 1 << ASHFOX_REFL_DETAIL_LAYER);
+  const plainCam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
+  const plainDrawn: string[] = [];
+  collectDrawn(postScene, plainCam, plainDrawn);
+  assert.ok(
+    plainDrawn.includes('c_0_0_lod0_water'),
+    'default layer-0 camera sees water when postprocessing is disabled',
+  );
 
   let ashfoxTraversalsDuringRender = 0;
   let totalTraversalsDuringRender = 0;
@@ -138,6 +145,7 @@ export const assertSinglePassWorldPost = (): void => {
   postChain.setEnabled(true);
   assert.equal(postChain.render(postCam), true);
   assert.equal(postCam.layers.mask, maskBefore, 'camera layers mask restored after post.render');
+  assert.equal(postWater.layers.mask, (1 << 0) | (1 << ASHFOX_WATER_COMPOSITE_LAYER));
   assert.equal(
     ashfoxTraversalsDuringRender,
     0,
@@ -318,6 +326,48 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     });
     assert.equal(tMats.size, 1, '4 chunks share 1 canonical world_terrain material');
     assert.equal(lMats.size, 1, '4 chunks share 1 canonical world_leaf_block material');
+    const structRoot = new THREE.Group();
+    const texA = mkAtlas();
+    const texB = new THREE.DataTexture(
+      new Uint8Array(32 * 16 * 4).fill(90),
+      32,
+      16,
+      THREE.RGBAFormat,
+    );
+    texB.needsUpdate = true;
+    const origDisposeB = texB.dispose.bind(texB);
+    texB.dispose = () => {
+      disposedTexs.push(texB);
+      origDisposeB();
+    };
+    const sMatA = trackDispose(new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texA }));
+    const sMatB = trackDispose(new THREE.MeshStandardMaterial({ name: 'cm_0_0', map: texB }));
+    const sMatC = trackDispose(
+      new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0xff0000, roughness: 0.2 }),
+    );
+    const sMatD = trackDispose(
+      new THREE.MeshStandardMaterial({ name: 'cm_0_0', color: 0x00ff00, roughness: 0.9 }),
+    );
+    const g1 = new THREE.Group();
+    g1.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatA));
+    g1.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatC));
+    const g2 = new THREE.Group();
+    g2.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatB));
+    g2.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatD));
+    worldFloraMod.deduplicateWorldMaterials(g1, structRoot);
+    worldFloraMod.deduplicateWorldMaterials(g2, structRoot);
+    assert.notEqual(
+      (g1.children[0] as THREE.Mesh).material,
+      (g2.children[0] as THREE.Mesh).material,
+      'structures with same mat name cm_0_0 but distinct textures never deduplicate',
+    );
+    assert.notEqual(
+      (g1.children[1] as THREE.Mesh).material,
+      (g2.children[1] as THREE.Mesh).material,
+      'structures with distinct PBR color/roughness never deduplicate',
+    );
+    assert.equal(disposedTexs.includes(texA), false, 'distinct structure texA stays alive');
+    assert.equal(disposedTexs.includes(texB), false, 'distinct structure texB stays alive');
     assert.equal(disposedMats.length, 6, '6 duplicate chunk materials disposed');
     assert.equal(disposedTexs.length, 9, '9 duplicate chunk atlas textures disposed');
     assert.equal(closedBitmaps.length, 9, '9 duplicate atlas ImageBitmaps closed');
@@ -327,8 +377,8 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
 };
 
 const runAtmoAttachAndHorizonTest = (): void => {
-  assert.equal('stripInteriorHorizonOverlap' in worldFloraMod, false);
-  assert.equal('stripInteriorHorizonOverlap' in worldLoadHelp, false);
+  assert.equal(typeof worldFloraMod.stripInteriorHorizonOverlap, 'function');
+  assert.equal(typeof worldLoadHelp.stripInteriorHorizonOverlap, 'function');
   const root = new THREE.Group();
   const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const hzMat = new THREE.MeshStandardMaterial({ name: 'world_horizon' });
