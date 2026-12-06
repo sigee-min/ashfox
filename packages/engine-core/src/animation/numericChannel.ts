@@ -124,7 +124,7 @@ export const sampleNumericTransformChannel = (
   return interpolateLinear(start.value, end.value, progress);
 };
 
-const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
+export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
   const [x, y, z, w] = quaternion;
   const m11 = 1 - 2 * (y * y + z * z);
   const m12 = 2 * (x * y - z * w);

@@ -77,7 +77,7 @@ module troll_rig {
 
   export motion troll_death for biped.BipedRig {
     duration = 2.2s; fps = 30; loop = hold_on_last_frame; rest_relative = true;
-    track pelvis.position { key 0s = (0u, 0u, 0u) ease_in; key 0.4s = (0u, -1u, 2u) ease_out; key 0.9s = (0u, -8u, -2u) ease_in; key 1.5s = (0u, -15u, -8u) ease_in; key 1.7s = (0u, -14.4u, -8.4u) ease_out; key 2.2s = (0u, -14.6u, -8.6u) smooth; }
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 0.2s = (0u, -0.3u, 0.8u) smooth; key 0.4s = (0u, -1u, 2u) ease_out; key 0.9s = (0u, -8u, -2u) ease_in; key 1.5s = (0u, -15u, -8u) ease_in; key 1.7s = (0u, -14.4u, -8.4u) ease_out; key 2.2s = (0u, -14.6u, -8.6u) smooth; }
     track pelvis.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (10deg, 8deg, 0deg) ease_out; key 0.9s = (-24deg, 6deg, 4deg) ease_in; key 1.5s = (-80deg, 4deg, 6deg) ease_in; key 1.7s = (-76deg, 4deg, 6deg) ease_out; key 2.2s = (-78deg, 4deg, 6deg) smooth; }
     track spine.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (8deg, 0deg, 0deg) ease_out; key 0.9s = (-10deg, 0deg, 0deg) ease_in; key 1.5s = (4deg, 0deg, 0deg) smooth; key 2.2s = (2deg, 0deg, 0deg) smooth; }
     track chest.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (14deg, -8deg, 0deg) ease_out; key 0.9s = (-8deg, 0deg, 0deg) ease_in; key 1.5s = (6deg, 0deg, 0deg) smooth; key 2.2s = (4deg, 0deg, 0deg) smooth; }
@@ -87,11 +87,11 @@ module troll_rig {
     track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (20deg, 0deg, 40deg) ease_out; key 1.5s = (140deg, 0deg, 34deg) smooth; key 2.2s = (150deg, 0deg, 28deg) smooth; }
     track right_forearm.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (30deg, 0deg, 0deg) ease_out; key 2.2s = (14deg, 0deg, 0deg) smooth; }
     track weapon.rotation { key 0s = (-14deg, 0deg, 0deg) ease_in; key 0.4s = (10deg, 0deg, 0deg) ease_out; key 1.5s = (-62deg, 10deg, 0deg) smooth; key 2.2s = (-74deg, 14deg, 0deg) smooth; }
-    track left_leg.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (-6deg, 0deg, -4deg) ease_out; key 0.9s = (54deg, 0deg, -6deg) ease_in; key 1.5s = (10deg, 0deg, -8deg) smooth; key 2.2s = (6deg, 0deg, -8deg) smooth; }
-    track left_shin.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.9s = (-80deg, 0deg, 0deg) ease_in; key 1.5s = (-12deg, 0deg, 0deg) smooth; key 2.2s = (-10deg, 0deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.2s = (16deg, 0deg, -2deg) smooth; key 0.4s = (28deg, 0deg, -4deg) ease_out; key 0.9s = (54deg, 0deg, -6deg) ease_in; key 1.5s = (10deg, 0deg, -8deg) smooth; key 2.2s = (6deg, 0deg, -8deg) smooth; }
+    track left_shin.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.2s = (-28deg, 0deg, 0deg) smooth; key 0.4s = (-48deg, 0deg, 0deg) ease_out; key 0.9s = (-80deg, 0deg, 0deg) ease_in; key 1.5s = (-12deg, 0deg, 0deg) smooth; key 2.2s = (-10deg, 0deg, 0deg) smooth; }
     track left_foot.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 1.5s = (-50deg, 0deg, 0deg) smooth; key 2.2s = (-56deg, 0deg, 0deg) smooth; }
-    track right_leg.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.4s = (16deg, 0deg, 4deg) ease_out; key 0.9s = (40deg, 0deg, 6deg) ease_in; key 1.5s = (8deg, 0deg, 8deg) smooth; key 2.2s = (6deg, 0deg, 8deg) smooth; }
-    track right_shin.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 0.9s = (-70deg, 0deg, 0deg) ease_in; key 1.5s = (-14deg, 0deg, 0deg) smooth; key 2.2s = (-12deg, 0deg, 0deg) smooth; }
+    track right_leg.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.2s = (14deg, 0deg, 2deg) smooth; key 0.4s = (24deg, 0deg, 4deg) ease_out; key 0.9s = (40deg, 0deg, 6deg) ease_in; key 1.5s = (8deg, 0deg, 8deg) smooth; key 2.2s = (6deg, 0deg, 8deg) smooth; }
+    track right_shin.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.2s = (-24deg, 0deg, 0deg) smooth; key 0.4s = (-40deg, 0deg, 0deg) ease_out; key 0.9s = (-70deg, 0deg, 0deg) ease_in; key 1.5s = (-14deg, 0deg, 0deg) smooth; key 2.2s = (-12deg, 0deg, 0deg) smooth; }
     track right_foot.rotation { key 0s = (0deg, 0deg, 0deg) ease_in; key 1.5s = (-48deg, 0deg, 0deg) smooth; key 2.2s = (-54deg, 0deg, 0deg) smooth; }
     expression face { at 0s = hurt; at 1.5s = blink; }
     hitstop { at = 1.5s; hold = 0.06s; shake = 1.0u; }

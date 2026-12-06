@@ -13,7 +13,7 @@ import {
 import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
 import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
-import { decimateVec3Samples } from '../../../animation/bake';
+import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import { lowerAssetGeometry } from './canonicalGeometry';
 import { validateMotionExpressionRefs } from './canonicalExpr';
@@ -143,6 +143,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     geometry.nodes,
     rig.animations,
     decimateVec3Samples,
+    decimateQuatSamples,
   );
   const finalized = finalizeCompiledModel(
     instantiated.ir,

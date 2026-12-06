@@ -63,20 +63,20 @@ track right_hand.rotation{key 0s=(72deg,0deg,0deg)ease_in;key 0.35s=(60deg,-28de
 }
 export motion wizard_death_slump for biped.BipedRig{
 duration=1.2s;fps=30;loop=hold_on_last_frame;
-track pelvis.position{key 0s=(0u,0u,0u)ease_in;key 0.35s=(0u,-3.4u,0.4u)ease_out;key 0.8s=(-1.2u,-7.6u,1.4u)ease_in;key 1.2s=(-1.6u,-8.2u,1.8u)ease_out;}
-track pelvis.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(8deg,-6deg,0deg)ease_out;key 0.8s=(64deg,-12deg,-18deg)ease_in;key 1.2s=(80deg,-14deg,-22deg)ease_out;}
-track spine.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-18deg,0deg,0deg)ease_out;key 1.2s=(-6deg,0deg,4deg)ease_out;}
+track pelvis.position{key 0s=(0u,0u,0u)ease_in;key 0.35s=(0u,-4.5u,-0.6u)ease_out;key 0.8s=(-0.6u,-9.4u,-2.4u)ease_in;key 1.2s=(-0.8u,-10.0u,-2.8u)ease_out;}
+track pelvis.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-24deg,-6deg,-4deg)ease_out;key 0.8s=(-76deg,-10deg,-10deg)ease_in;key 1.2s=(-84deg,-12deg,-12deg)ease_out;}
+track spine.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-18deg,0deg,0deg)ease_out;key 1.2s=(-6deg,0deg,2deg)ease_out;}
 track chest.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-14deg,0deg,0deg)ease_out;key 1.2s=(-4deg,0deg,2deg)ease_out;}
-track head.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.4s=(22deg,-10deg,0deg)ease_out;key 1.2s=(-12deg,-30deg,0deg)smooth;}
-track left_arm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(30deg,0deg,-30deg)ease_out;key 1.2s=(-40deg,0deg,-62deg)smooth;}
-track left_forearm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(40deg,0deg,0deg)ease_out;key 1.2s=(12deg,0deg,0deg)smooth;}
-track right_arm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(24deg,0deg,20deg)ease_out;key 1.2s=(-30deg,0deg,64deg)smooth;}
-track right_forearm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(30deg,0deg,0deg)ease_out;key 1.2s=(10deg,0deg,0deg)smooth;}
-track right_hand.rotation{key 0s=(72deg,0deg,0deg)ease_in;key 0.35s=(70deg,-16deg,0deg)ease_out;key 1.2s=(120deg,-60deg,0deg)smooth;}
-track left_leg.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-30deg,0deg,-4deg)ease_out;key 1.2s=(-70deg,0deg,-10deg)ease_out;}
-track left_shin.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-60deg,0deg,0deg)ease_out;key 1.2s=(-30deg,0deg,0deg)ease_out;}
-track right_leg.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-20deg,0deg,6deg)ease_out;key 1.2s=(-80deg,0deg,8deg)ease_out;}
-track right_shin.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-70deg,0deg,0deg)ease_out;key 1.2s=(-12deg,0deg,0deg)ease_out;}
+track head.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.4s=(16deg,-18deg,0deg)ease_out;key 1.2s=(14deg,-32deg,0deg)smooth;}
+track left_arm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(22deg,0deg,-42deg)ease_out;key 1.2s=(-6deg,0deg,-76deg)smooth;}
+track left_forearm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(34deg,0deg,0deg)ease_out;key 1.2s=(16deg,0deg,0deg)smooth;}
+track right_arm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(18deg,0deg,44deg)ease_out;key 1.2s=(-4deg,0deg,78deg)smooth;}
+track right_forearm.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(30deg,0deg,0deg)ease_out;key 1.2s=(14deg,0deg,0deg)smooth;}
+track right_hand.rotation{key 0s=(72deg,0deg,0deg)ease_in;key 0.35s=(54deg,-16deg,0deg)ease_out;key 1.2s=(18deg,-28deg,0deg)smooth;}
+track left_leg.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(56deg,0deg,-4deg)ease_out;key 1.2s=(6deg,0deg,-8deg)ease_out;}
+track left_shin.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-96deg,0deg,0deg)ease_out;key 1.2s=(-10deg,0deg,0deg)ease_out;}
+track right_leg.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(48deg,0deg,6deg)ease_out;key 1.2s=(10deg,0deg,8deg)ease_out;}
+track right_shin.rotation{key 0s=(0deg,0deg,0deg)ease_in;key 0.35s=(-86deg,0deg,0deg)ease_out;key 1.2s=(-14deg,0deg,0deg)ease_out;}
 expression face{at 0s=hurt;at 0.6s=neutral;}
 cue 0.8s sound "ram_impact" at pelvis;
 }

@@ -403,7 +403,7 @@ export const createGroundContactShadow = (
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
   const footprint = Math.max(size.x, size.z, 1.5);
-  const groundY = bounds.min.y - 0.003;
+  const groundY = bounds.min.y >= -0.08 && bounds.min.y <= 0.08 ? -0.002 : bounds.min.y - 0.003;
   const disposables: { dispose: () => void }[] = [];
 
   if (options?.studioStage) {
