@@ -47,7 +47,15 @@ interface WorldWaterTuning {
   readonly streakAcrossFreq: number;
   readonly fresnelF0: number;
   readonly planarReflDistort: number;
+  readonly planarValidMinM: number;
+  readonly planarValidMaxM: number;
   readonly planarPlaneToleranceM: number;
+  readonly contactFoamDepthM: number;
+  readonly cascadeThicknessM: number;
+  readonly boilApronMeters: number;
+  readonly cascadeCoreAlphaMin: number;
+  readonly cascadeCoreAlphaMax: number;
+  readonly bloomSafeMaxLum: number;
   readonly planarClipBiasM: number;
   readonly snellCritCos: number;
   readonly underwaterExtinction: readonly [number, number, number];
@@ -117,7 +125,15 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   streakAcrossFreq: 2.4,
   fresnelF0: 0.02,
   planarReflDistort: 0.042,
-  planarPlaneToleranceM: 1.5,
+  planarValidMinM: 0.15,
+  planarValidMaxM: 0.55,
+  planarPlaneToleranceM: 0.55,
+  contactFoamDepthM: 0.38,
+  cascadeThicknessM: 0.38,
+  boilApronMeters: 1.5,
+  cascadeCoreAlphaMin: 0.88,
+  cascadeCoreAlphaMax: 0.96,
+  bloomSafeMaxLum: 1.18,
   planarClipBiasM: 0.03,
   snellCritCos: 0.6614,
   underwaterExtinction: [0.22, 0.065, 0.038],

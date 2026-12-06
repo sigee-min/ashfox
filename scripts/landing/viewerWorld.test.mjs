@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -375,6 +375,33 @@ try {
     assert.equal(fakeRenderer.toneMapping, THREE.NeutralToneMapping);
     assert.equal(fakeRenderer.toneMappingExposure, 0.9);
     post.dispose();
+  }
+
+  // Pillar 1 & 2 source invariants: cameraSpawn framing, near=0.25 frustum, zero bindLegacyDomControls, pre-water opaque capture
+  {
+    const controlsSrc = await readFile(
+      path.join(repoRoot, 'scripts/landing/viewer/controls.js'),
+      'utf8',
+    );
+    const loadHelpSrc = await readFile(
+      path.join(repoRoot, 'packages/render-core/src/worldLoadHelp.ts'),
+      'utf8',
+    );
+    const viewerSrc = await readFile(path.join(repoRoot, 'scripts/landing/viewer.js'), 'utf8');
+    const postSrc = await readFile(
+      path.join(repoRoot, 'packages/render-core/src/worldPost.ts'),
+      'utf8',
+    );
+    assert.match(controlsSrc, /computeWorldFrustumPlanes/);
+    assert.match(loadHelpSrc, /near:\s*0\.25/);
+    assert.match(controlsSrc, /cameraSpawn/);
+    assert.equal(
+      /bindLegacyDomControls/.test(viewerSrc),
+      false,
+      'dead bindLegacyDomControls purged',
+    );
+    assert.match(postSrc, /captureOpaqueScene/);
+    assert.match(postSrc, /createWaterCompositePass/);
   }
 
   console.log('viewer world cache-busting & horizon test passed');

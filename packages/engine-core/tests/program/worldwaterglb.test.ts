@@ -44,6 +44,7 @@ interface GlbJson {
     pbrMetallicRoughness: { metallicFactor: number };
     normalTexture?: { index: number };
     alphaMode?: string;
+    doubleSided?: boolean;
     extensions?: { KHR_materials_ior?: { ior: number } };
   }[];
   samplers?: { magFilter?: number; minFilter?: number }[];
@@ -139,7 +140,11 @@ const LOD_NODE = /_LOD[0-2]$/;
 /** Water is its own node/mesh, has no COLOR_0, carries UV + tangent, and is a dielectric IOR 1.33. */
 const assertWaterPrimitives = (glb: Uint8Array, label: string): number => {
   const doc = glbJson(glb);
-  const waterMats = new Set(doc.materials.flatMap((m, i) => (m.name === 'world_water' ? [i] : [])));
+  const waterMats = new Set(
+    doc.materials.flatMap((m, i) =>
+      m.name === 'world_water' || m.name === 'world_water_cascade' ? [i] : [],
+    ),
+  );
   const parentOf = (idx: number) => doc.nodes.find((n) => n.children?.includes(idx));
   let waterMeshes = 0;
   doc.meshes.forEach((mesh, meshIdx) => {
@@ -166,11 +171,19 @@ const assertWaterPrimitives = (glb: Uint8Array, label: string): number => {
           prim.attributes.TANGENT !== undefined,
         label,
       );
+      const mat = doc.materials[prim.material!]!;
+      if (mat.name === 'world_water_cascade') {
+        assert.equal(mat.doubleSided, false, `${label}: cascade manifold uses FrontSide culling`);
+        assert.ok(prim.attributes._WATER_CASCADE !== undefined, `${label}: _WATER_CASCADE stream`);
+      } else {
+        assert.equal(mat.doubleSided, true, `${label}: horizontal water uses DoubleSide`);
+      }
     }
     waterMeshes += 1;
   });
   if (waterMeshes > 0) {
-    const mat = doc.materials[[...waterMats][0] ?? -1]!;
+    const surfIdx = doc.materials.findIndex((m) => m.name === 'world_water');
+    const mat = doc.materials[surfIdx >= 0 ? surfIdx : ([...waterMats][0] ?? -1)]!;
     const sampler = doc.samplers?.[doc.textures?.[mat.normalTexture!.index]?.sampler ?? -1];
     assert.equal(mat.pbrMetallicRoughness.metallicFactor, 0, `${label}: water is a dielectric`);
     assert.equal(mat.extensions?.KHR_materials_ior?.ior, 1.33, `${label}: water IOR`);

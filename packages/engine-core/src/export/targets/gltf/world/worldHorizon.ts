@@ -61,6 +61,7 @@ const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffer
     const ox = -Math.sin(ang) * outerR;
     const oz = -Math.cos(ang) * outerR;
     water.positions.push(ix, y, iz, ox, y, oz);
+    water.uvs.push(ix / 8, iz / 8, ox / 8, oz / 8);
     for (let k = 0; k < 2; k += 1) {
       water.normals.push(0, 1, 0);
       water.uv1!.push(0, 0);
@@ -132,6 +133,7 @@ const appendHorizonWater = (
 ): void => {
   if (!src || src.indices.length === 0) return;
   appendIndexed(dst.positions, dst.normals, dst.indices, src.positions, src.normals, src.indices);
+  for (const v of src.uvs ?? []) dst.uvs.push(v);
   for (const v of src.uv1 ?? []) dst.uv1!.push(v);
   for (const v of src.depth ?? []) dst.depth!.push(v);
 };

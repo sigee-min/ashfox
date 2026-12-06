@@ -164,9 +164,48 @@ const runWaterfallWindingChecks = (): void => {
       0,
       1,
     )!;
-    assert.equal(buf.indices.length, 24);
+    assert.ok(buf.indices.length >= 60, `parabolic cascade manifold ${direction.join(',')}`);
+    assert.ok(
+      buf.cascade && buf.cascade.length === buf.positions.length,
+      `cascade attribute present ${direction.join(',')}`,
+    );
+    let [maxCrest, maxFall, maxImpact] = [0, 0, 0];
+    for (let i = 0; i < buf.cascade.length; i += 3) {
+      maxCrest = Math.max(maxCrest, buf.cascade[i]!);
+      maxFall = Math.max(maxFall, buf.cascade[i + 1]!);
+      maxImpact = Math.max(maxImpact, buf.cascade[i + 2]!);
+    }
+    assert.ok(
+      maxCrest > 0.9 && maxFall > 0.9 && maxImpact > 0.9,
+      'cascade crest/fall/impact masks',
+    );
     assert.deepEqual(findWindingConflicts(buf), [], `waterfall ${direction.join(',')}`);
   }
+  // Greedy run-merged cliff cascades: 4 contiguous wet drop cells merge with 0 internal cheeks
+  const ledgeLevels = new Float32Array([8, 8, 8, 8, 8, 8, 8, 8, 2, 2, 2, 2, 2, 2, 2, 2]);
+  const ledgeHeights = new Float32Array([
+    6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 6.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+  ]);
+  const merged = emitWaterSurfaceFromArrays(base, ledgeHeights, ledgeLevels, 4, 0, 0, 1)!;
+  let cheekTris = 0;
+  let internalCheeks = 0;
+  let impactVerts = 0;
+  for (let t = 0; t < merged.indices.length; t += 3) {
+    const a = merged.indices[t]!;
+    const nx = Math.abs(merged.normals[a * 3]!);
+    const fall = merged.cascade?.[a * 3 + 1] ?? 0;
+    if (nx > 0.99 && Math.abs(merged.normals[a * 3 + 1]!) < 0.01 && fall > 0.05) {
+      cheekTris += 1;
+      const xPos = merged.positions[a * 3]!;
+      if (xPos > 0.1 && xPos < 3.9) internalCheeks += 1;
+    }
+  }
+  for (let i = 2; i < (merged.cascade?.length ?? 0); i += 3) {
+    if (merged.cascade![i]! > 0.05) impactVerts += 1;
+  }
+  assert.equal(internalCheeks, 0, '0 internal cheek triangles between adjacent wet drop cells');
+  assert.equal(cheekTris, 8, '4-cell merged cliff cascade emits only 2 end cheeks (4 tris each)');
+  assert.ok(impactVerts > 4, 'plunge-pool boil impactMask stamps lower receiving pool');
 };
 
 // Generic self-check over every primitive kind a world bundle emits (terrain, water, risers,
@@ -269,7 +308,7 @@ const runNarrowRiverDepthChecks = (): void => {
         `interior narrow river vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,
       );
       interiorDepths += 1;
-    } else if (Math.abs(vx - 0.65) < 1e-4 || Math.abs(vx - 3.35) < 1e-4) {
+    } else if (Math.abs(vx - 0.75) < 1e-4 || Math.abs(vx - 3.25) < 1e-4) {
       assert.ok(
         depths[v]! >= 0.35,
         `narrow river bank vertex (${vx},${vz}) depth=${depths[v]} < 0.35`,

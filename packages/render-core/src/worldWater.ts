@@ -48,8 +48,8 @@ const buildWaterMaterial = (
   rippleMap: THREE.Texture | null,
   hasDepth: boolean,
   exported: Record<string, unknown> | undefined,
-): THREE.ShaderMaterial =>
-  new THREE.ShaderMaterial({
+): THREE.ShaderMaterial => {
+  const mat = new THREE.ShaderMaterial({
     vertexShader: WORLD_WATER_VERTEX_GLSL,
     fragmentShader: WORLD_WATER_FRAGMENT_GLSL,
     transparent: true,
@@ -77,6 +77,12 @@ const buildWaterMaterial = (
       uEnvMap: { value: null },
       uHasPlanarRefl: { value: 0 },
       uPlanarReflMap: { value: null },
+      uHasSceneDepth: { value: 0 },
+      uSceneColorMap: { value: null },
+      uSceneDepthMap: { value: null },
+      uCameraNear: { value: 0.25 },
+      uCameraFar: { value: 1000 },
+      uResolution: { value: new THREE.Vector2(1, 1) },
       uReflMatrix: { value: new THREE.Matrix4() },
       uWaterY: { value: 0 },
       uIsUnderwater: { value: 0 },
@@ -89,6 +95,22 @@ const buildWaterMaterial = (
       uFogDensity: { value: 0.0012 },
     },
   });
+  mat.name = 'world_water';
+  return mat;
+};
+
+const buildWaterCascadeMaterial = (base: THREE.ShaderMaterial): THREE.ShaderMaterial => {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: WORLD_WATER_VERTEX_GLSL,
+    fragmentShader: WORLD_WATER_FRAGMENT_GLSL,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: base.uniforms,
+  });
+  mat.name = 'world_water_cascade';
+  return mat;
+};
 
 const syncWaterUniformEnv = (
   u: Record<string, THREE.IUniform>,
@@ -387,18 +409,37 @@ const detachBeforeRenderHook = (st: PlanarState, hook: BeforeRenderHook): void =
   if (hooks && idx >= 0) hooks.splice(idx, 1);
 };
 
-const bindSharedWaterMaterial = (info: WaterInfo): THREE.ShaderMaterial | null => {
+const isCascadeWaterMesh = (mesh: THREE.Mesh): boolean => {
+  const ud = mesh.userData as { ashfoxIsCascadeWater?: boolean };
+  if (ud.ashfoxIsCascadeWater !== undefined) return ud.ashfoxIsCascadeWater;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const isCascade = mats.some((m) => m?.name === 'world_water_cascade');
+  ud.ashfoxIsCascadeWater = isCascade;
+  return isCascade;
+};
+
+const bindSharedWaterMaterial = (
+  info: WaterInfo,
+): {
+  readonly surfaceMat: THREE.ShaderMaterial;
+  readonly cascadeMat: THREE.ShaderMaterial;
+} | null => {
   if (info.meshes.size === 0) return null;
-  const mat = buildWaterMaterial(info.rippleMap, info.hasDepth, info.exportedWater);
-  for (const mesh of info.meshes) mesh.material = mat;
-  return mat;
+  const surfaceMat = buildWaterMaterial(info.rippleMap, info.hasDepth, info.exportedWater);
+  const cascadeMat = buildWaterCascadeMaterial(surfaceMat);
+  for (const mesh of info.meshes) {
+    mesh.material = isCascadeWaterMesh(mesh) ? cascadeMat : surfaceMat;
+  }
+  return { surfaceMat, cascadeMat };
 };
 
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
 export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
   assignWorldReflectionLayers(root);
   const info = collectWaterInfo(root);
-  const shaderMat = bindSharedWaterMaterial(info);
+  const bound = bindSharedWaterMaterial(info);
+  const shaderMat = bound?.surfaceMat ?? null;
+  const cascadeMat = bound?.cascadeMat ?? null;
   const meta = (root?.userData as { worldMeta?: { seaLevel?: number } } | undefined)?.worldMeta;
   const planar = createPlanarState(info.meshes, meta?.seaLevel ?? 0);
   const uwClarity = readWaterNum(
@@ -434,6 +475,7 @@ export const mountWorldWater = (root?: THREE.Object3D): MountedWorldWater => {
       planar.reflRT = null;
       info.meshes.clear();
       shaderMat?.dispose();
+      cascadeMat?.dispose();
     },
   };
 };

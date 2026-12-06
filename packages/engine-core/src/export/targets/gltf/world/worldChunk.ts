@@ -34,6 +34,7 @@ import {
   worldLod0ColumnGrid,
 } from './worldColumns';
 import { worldLodDistances } from './worldLodRing';
+import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
 
 export interface WorldChunkMeta {
   readonly cx: number;
@@ -217,19 +218,23 @@ const extractWorldVistaMeta = (product: WorldProduct) => {
 /** Serializes the deterministic `schemaVersion: 2` `.world.json` world manifest. */
 export const buildWorldManifestJson = (
   product: WorldProduct,
-  chunkMetas: readonly unknown[],
+  chunkMetas: readonly WorldChunkMeta[],
   hasCanopy: boolean,
   textureFiles: readonly string[],
 ): string => {
   const hf = product.heightfield;
   const atmo = product.source.atmosphere;
   const vista = extractWorldVistaMeta(product);
+  const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
+  const cameraSpawn = resolveWorldCameraSpawn(product);
   return canonicalJsonString({
     schemaVersion: 2,
     id: product.id,
     streaming: product.source.terrain.streaming,
     edge: product.source.terrain.edge,
     ...(vista ? { vista } : {}),
+    playableBounds,
+    cameraSpawn,
     size: hf.size,
     chunkSize: hf.chunkSize,
     chunksPerAxis: hf.chunksPerAxis,
@@ -365,15 +370,18 @@ export const buildChunkMaterials = (
   hasWater: boolean,
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
+  hasCascades = false,
 ) => {
   const materials: GltfMaterial[] = [buildTerrainPbrMaterial(aoStrength)];
   // Water owns image/texture directly after shared terrain maps, and sampler 3.
   const waterIdx = TERRAIN_TEXTURE_URIS.length;
   const water = hasWater
-    ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings)
+    ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings, hasCascades)
     : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
-  return { materials, waterMatIdx, water };
+  const cascadeMatIdx =
+    water?.cascadeMaterial !== undefined ? materials.push(water.cascadeMaterial) - 1 : -1;
+  return { materials, waterMatIdx, cascadeMatIdx, water };
 };
 
 const chunkMediaArrays = (water: ReturnType<typeof buildChunkMaterials>['water']) => {

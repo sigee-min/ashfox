@@ -1,13 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import {
-  clipAnimatedScaleNodeNames,
-  collectGltfExpressionVariants,
-  resetGltfExpressionVariants,
-  resetUnanimatedExpressionVariants,
-} from '../../../packages/render-core/src/expressionPose.ts';
-import { applyAshfoxLoop, isAshfoxLoopClip } from '../../../packages/render-core/src/glbPrepare.ts';
+import { computeWorldFrustumPlanes } from '../../../packages/render-core/src/worldLoadHelp.ts';
 import { createSpectatorCameraController } from './spectatorCamera.js';
+export { createMotionController } from './motion.js';
 
 const DEFAULT_AZIMUTH = Math.PI + 0.65;
 const PRESET_ANGLES = Object.freeze({
@@ -46,6 +41,7 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
   let activePreset = 'iso';
   let activeMode = 'orbit';
   let transition = null;
+  let worldHomePose = null;
   const dirScratch = new THREE.Vector3();
 
   const spectator = createSpectatorCameraController({
@@ -135,6 +131,10 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
       controls.update(delta);
     },
     reset: () => {
+      if (worldHomePose) {
+        moveCameraTo(worldHomePose.pos, worldHomePose.target, false);
+        return;
+      }
       const dist = fitDistance();
       const goal = center.clone().add(offsetFromAngles(DEFAULT_AZIMUTH, 0.28, dist));
       moveCameraTo(goal, center, false);
@@ -165,35 +165,78 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
     return activeMode;
   };
 
+  const onDblClick = () => (
+    activeMode === 'fly' ? spectator.reset() : orbitStrategy.reset(),
+    onStateChange?.()
+  );
+  const onOrbitKeyDown = (event) => {
+    if (
+      activeMode !== 'orbit' ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.code !== 'KeyR'
+    )
+      return;
+    if (
+      /^(?:INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName || '') ||
+      event.target?.isContentEditable
+    )
+      return;
+    event.preventDefault();
+    orbitStrategy.reset();
+    onStateChange?.();
+  };
+  eventTarget.addEventListener('dblclick', onDblClick);
+  window.addEventListener('keydown', onOrbitKeyDown);
+
   const frameBounds = (
     bounds,
-    { domain = 'model', enableZoom = false, enablePan, cameraMode } = {},
+    { domain = 'model', enableZoom = false, enablePan, cameraMode, worldRoot, worldMeta } = {},
   ) => {
     center = bounds.getCenter(new THREE.Vector3());
     radius = Math.max(0.25, bounds.getSize(new THREE.Vector3()).length() * 0.5);
-
     const isWorld = domain === 'world';
     baseEnablePan =
       enablePan !== undefined ? Boolean(enablePan) : domain === 'structure' || isWorld;
     controls.enablePan = baseEnablePan;
     controls.enableZoom = Boolean(enableZoom);
-    controls.minDistance = Math.max(0.15, radius * (isWorld ? 0.06 : 0.6));
-    controls.maxDistance = Math.max(6, radius * 14);
-    camera.near = isWorld ? 0.4 : Math.min(0.1, Math.max(0.005, radius * 0.02));
-    camera.far = Math.max(isWorld ? 4000 : 200, radius * 80);
+    let goal;
+    let spawnTarget = center;
+    if (isWorld) {
+      const frustum = computeWorldFrustumPlanes(worldRoot ?? { userData: { worldMeta } });
+      const spawn = (worldMeta ?? worldRoot?.userData?.worldMeta)?.cameraSpawn;
+      camera.near = frustum.near;
+      camera.far = frustum.far;
+      camera.fov = spawn?.fovDeg ?? 46;
+      controls.minDistance = spawn?.minDistance ?? 6;
+      controls.maxDistance = spawn?.maxDistance ?? Math.max(120, frustum.size * 1.4);
+      if (spawn) {
+        goal = new THREE.Vector3(...spawn.position);
+        spawnTarget = new THREE.Vector3(...spawn.target);
+      } else {
+        goal = center
+          .clone()
+          .add(offsetFromAngles(0.66, 0.34, Math.min(Math.max(radius * 0.35, 42), 68)));
+      }
+      worldHomePose = { pos: goal.clone(), target: spawnTarget.clone() };
+    } else {
+      worldHomePose = null;
+      camera.fov = 34;
+      controls.minDistance = Math.max(0.15, radius * 0.6);
+      controls.maxDistance = Math.max(6, radius * 14);
+      camera.near = Math.min(0.1, Math.max(0.005, radius * 0.02));
+      camera.far = Math.max(200, radius * 80);
+      framingDistance = fitDistance();
+      goal = center.clone().add(offsetFromAngles(DEFAULT_AZIMUTH, 0.28, framingDistance));
+    }
     camera.updateProjectionMatrix();
-
     framingDistance = fitDistance();
     activePreset = 'iso';
-    const spawnDist = isWorld ? radius * 0.88 : framingDistance;
-    const spawnElev = isWorld ? 0.36 : 0.28;
-    const spawnAzimuth = isWorld ? 0.66 : DEFAULT_AZIMUTH;
-    const goal = center.clone().add(offsetFromAngles(spawnAzimuth, spawnElev, spawnDist));
     spectator.setBoundsContext(radius, bounds.min.y);
-    spectator.setHomePose(goal, center);
-    moveCameraTo(goal, center, true);
-    const targetMode = cameraMode || (isWorld ? 'fly' : 'orbit');
-    setMode(targetMode);
+    spectator.setHomePose(goal, spawnTarget);
+    moveCameraTo(goal, spawnTarget, true);
+    setMode(cameraMode || (isWorld ? 'fly' : 'orbit'));
     if (activeMode === 'fly') spectator.syncFromCamera();
     syncAutoRotate();
   };
@@ -212,6 +255,11 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
       return 'reset';
     }
     if (activeMode === 'fly') setMode('orbit');
+    if (preset === 'reset' && worldHomePose) {
+      activePreset = 'reset';
+      moveCameraTo(worldHomePose.pos, worldHomePose.target, instant);
+      return activePreset;
+    }
     const key = PRESET_ANGLES[preset] ? preset : 'iso';
     activePreset = key;
     const { azimuth, elevation } = PRESET_ANGLES[key];
@@ -282,175 +330,11 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
       eventTarget.removeEventListener('pointerdown', onPointerDown, {
         capture: true,
       });
+      eventTarget.removeEventListener('dblclick', onDblClick);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('keydown', onOrbitKeyDown);
       spectator.dispose();
       controls.dispose();
     },
-  };
-};
-
-export const createMotionController = (reducedQuery) => {
-  let mixer = null;
-  let clips = [];
-  let action = null;
-  let activeClip = null;
-  let playing = false;
-  let speed = 1;
-  let expressionVariants = [];
-  let activeClipScaleNames = new Set();
-  const trackedActions = new Set();
-
-  const isFinished = () =>
-    Boolean(action) &&
-    action.loop !== THREE.LoopRepeat &&
-    action.time >= (action.getClip().duration || 0);
-
-  const hasAnimatedExpressions = (scaleNames) =>
-    expressionVariants.some((entry) => entry.matchNames.some((name) => scaleNames.has(name)));
-
-  const dispose = () => {
-    if (mixer) {
-      mixer.stopAllAction();
-      if (mixer.getRoot()) mixer.uncacheRoot(mixer.getRoot());
-      mixer = null;
-    }
-    trackedActions.clear();
-    expressionVariants = [];
-    activeClipScaleNames = new Set();
-    clips = [];
-    action = null;
-    activeClip = null;
-  };
-
-  const select = (name, start = true, instant = false) => {
-    const clip = mixer && (clips.find((c) => c.name === name) || clips[0]);
-    if (!clip) return null;
-    if (start) playing = true;
-    const next = mixer.clipAction(clip);
-    const nextScaleNames = clipAnimatedScaleNodeNames(clip);
-    const bothAnimateExpr =
-      hasAnimatedExpressions(activeClipScaleNames) && hasAnimatedExpressions(nextScaleNames);
-    const shouldCrossfade = Boolean(
-      action && action !== next && !instant && !reducedQuery.matches && playing && !bothAnimateExpr,
-    );
-    if (action !== next) {
-      if (!shouldCrossfade) {
-        mixer.stopAllAction();
-      } else {
-        for (const tracked of trackedActions) {
-          if (tracked !== action && tracked !== next) tracked.stop();
-        }
-        action.fadeOut(0.2);
-        next.fadeIn(0.2);
-      }
-    }
-    trackedActions.add(next);
-    activeClipScaleNames = nextScaleNames;
-    resetGltfExpressionVariants(expressionVariants);
-    action = next;
-    applyAshfoxLoop(action, isAshfoxLoopClip(clip));
-    action.reset();
-    action.paused = !playing;
-    action.play();
-    activeClip = clip.name;
-    mixer.timeScale = speed;
-    if (!playing || !shouldCrossfade) {
-      mixer.update(0);
-      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
-    }
-    return activeClip;
-  };
-
-  const attach = (root, animations) => {
-    dispose();
-    expressionVariants = collectGltfExpressionVariants(root);
-    mixer = new THREE.AnimationMixer(root);
-    clips = Array.isArray(animations) ? animations : [];
-    playing = clips.length > 0 && !reducedQuery.matches;
-    if (!clips.length) return;
-    const preferred = clips.find((c) => c.name === 'wing_display')?.name || clips[0].name;
-    select(preferred, !reducedQuery.matches, true);
-  };
-
-  return {
-    attach,
-    select,
-    setPlaying: (next) => {
-      playing = Boolean(next) && clips.length > 0;
-      if (!action) return;
-      // Playing a finished one-shot clip starts it over, as the engine would.
-      if (playing && isFinished()) action.time = 0;
-      action.paused = !playing;
-    },
-    setSpeed: (rate) => {
-      const val = Number(rate);
-      speed = Number.isFinite(val) && val > 0 ? Math.min(4, Math.max(0.1, val)) : 1;
-      if (mixer) mixer.timeScale = speed;
-    },
-    seek: (norm01) => {
-      if (!mixer || !action) return;
-      for (const tracked of trackedActions) {
-        if (tracked !== action) tracked.stop();
-      }
-      action.enabled = true;
-      action.setEffectiveWeight(1);
-      action.time =
-        Math.min(1, Math.max(0, Number(norm01) || 0)) * (action.getClip().duration || 0);
-      const prev = mixer.timeScale;
-      mixer.timeScale = 1;
-      // A finished one-shot clip is paused by three.js; scrubbing resumes it if playing.
-      action.paused = !playing;
-      mixer.update(0);
-      mixer.timeScale = prev;
-      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
-    },
-    replay: () => {
-      if (!mixer || !clips.length) return;
-      if (!action) {
-        select(clips[0].name, true, true);
-        return;
-      }
-      mixer.stopAllAction();
-      resetGltfExpressionVariants(expressionVariants);
-      playing = true;
-      action.reset();
-      action.paused = false;
-      action.play();
-      mixer.timeScale = speed;
-      mixer.update(0);
-      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
-    },
-    update: (delta) => {
-      if (!mixer || !playing) return;
-      mixer.update(delta);
-      resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
-      // A one-shot clip that reached its end holds the last frame and stops playing.
-      if (isFinished()) playing = false;
-    },
-    getExpressionVariantScales: () =>
-      expressionVariants.map(({ object, isNeutral }) => ({
-        id: object.userData?.ashfoxId || object.userData?.name || object.name,
-        isNeutral,
-        scale: object.scale.toArray(),
-      })),
-    getState: () => {
-      const duration = action ? action.getClip().duration || 0 : 0;
-      const time =
-        !action || !(duration > 0)
-          ? 0
-          : action.loop === THREE.LoopRepeat
-            ? action.time % duration
-            : Math.min(action.time, duration);
-      return {
-        clips: clips.map((c) => c.name),
-        activeClip,
-        playing,
-        speed,
-        time,
-        duration,
-        progress: duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0,
-      };
-    },
-    dispose,
   };
 };

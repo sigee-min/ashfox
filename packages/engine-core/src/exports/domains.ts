@@ -108,7 +108,9 @@ export {
 export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export { renderWorldTopMapPng } from '../export/targets/gltf/world/worldQa';
 export {
+  computeWorldPlayableBounds,
   resolveWorldCameraFraming,
+  resolveWorldCameraSpawn,
   type WorldCameraOptions,
 } from '../export/targets/gltf/world/worldQaCam';
 export * from './worldSdk';

@@ -456,6 +456,19 @@ export interface WorldLandUseMask {
   readonly cells: Uint8Array;
 }
 
+export interface WorldPlayableBounds {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
+export interface WorldCameraSpawn {
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  readonly fovDeg: number;
+  readonly minDistance: number;
+  readonly maxDistance: number;
+}
+
 export interface WorldProduct {
   readonly kind: 'world';
   readonly id: string;

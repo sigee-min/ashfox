@@ -1,6 +1,12 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
-import { pushQuadDepth, pushQuadFlat, pushQuadUv1, type GreedyMeshBuffers } from './worldBuffer';
+import {
+  pushQuadCascade,
+  pushQuadDepth,
+  pushQuadFlat,
+  pushQuadUv1,
+  type GreedyMeshBuffers,
+} from './worldBuffer';
 import { isWetColumn } from './worldColumns';
 import type { RiserDir } from './worldRisers';
 
@@ -38,8 +44,11 @@ export interface WaterCornerSolution {
   readonly fz: number;
 }
 
-/** Drops below this threshold in continuous river reaches interpolate smoothly without risers. */
-export const WATER_DROP_THRESHOLD = 1.5;
+/** Gentle river drops below 0.5m interpolate smoothly; 0.5m..1.2m step as bank-tucked weir rapids. */
+export const WATER_DROP_THRESHOLD = 0.5;
+/** Drops >= 1.2m emit greedy run-merged parabolic cascade volumes instead of stepped weir risers. */
+export const CASCADE_MIN_DROP_M = 1.2;
+const WATER_UV_METRES = 8;
 /** Minimum clearance above a cell's quantized terrain top so sloped water never clips blocks. */
 const WATER_CLEARANCE = 0.25;
 
@@ -63,10 +72,8 @@ const collectRiverSegments = (product: WorldProduct): RiverSegment[] => {
     const maxR = Math.max(river.width * 1.35, minRadius);
     const maxR2 = maxR * maxR;
     for (let i = 0; i < river.points.length - 1; i += 1) {
-      const a = river.points[i]!;
-      const b = river.points[i + 1]!;
-      const dx = b[0] - a[0];
-      const dz = b[2] - a[2];
+      const [a, b] = [river.points[i]!, river.points[i + 1]!];
+      const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
       const lenSq = dx * dx + dz * dz;
       if (lenSq <= 1e-8) continue;
       const len = Math.sqrt(lenSq);
@@ -109,9 +116,7 @@ const sampleSegmentFlow = (
   let [sumFx, sumFz, sumSlope, wSum] = [0, 0, 0, 0];
   for (const seg of segments) {
     const t = clamp01(((wx - seg.ax) * seg.dx + (wz - seg.az) * seg.dz) / seg.lenSq);
-    const px = seg.ax + seg.dx * t;
-    const pz = seg.az + seg.dz * t;
-    const d2 = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+    const d2 = (wx - (seg.ax + seg.dx * t)) ** 2 + (wz - (seg.az + seg.dz * t)) ** 2;
     if (d2 > seg.maxR2) continue;
     const w = 1 / (d2 + 0.25);
     sumFx += seg.fx * w;
@@ -160,7 +165,6 @@ export const createWaterFlowSampler = (product: WorldProduct): WaterFlowSampler 
   };
 };
 
-/** Quantizes a flow vector (`0` = still, `1..16` = directional heading bin) for greedy merging. */
 const quantizeWaterFlowKey = (fx: number, fz: number): number => {
   if (fx * fx + fz * fz <= 1e-6) return 0;
   const angle = Math.atan2(fz, fx);
@@ -242,12 +246,16 @@ export const safeQuadNormal = (
 
 const FALL_FLOW_SPEED = 1.8;
 
-/** Pushes a vertical water riser or drop quad with downward flow UV1 and shallow depth. */
+/** Pushes a vertical water weir/riser quad with continuous world-meter UVs and cascade attributes. */
 export const pushRiserStreams = (
   buf: GreedyMeshBuffers,
   p: readonly [number, number, number, number, number, number, number, number],
   n: readonly [number, number, number],
+  cascadeMask: readonly [number, number, number] = [0, 0, 0],
 ): void => {
+  const spanM = Math.hypot(p[3] - p[0], p[5] - p[2]) / WATER_UV_METRES;
+  const vLoA = (p[7] - p[1]) / WATER_UV_METRES;
+  const vLoB = (p[6] - p[4]) / WATER_UV_METRES;
   pushQuadFlat(
     buf,
     p[0],
@@ -266,14 +274,13 @@ export const pushRiserStreams = (
     n[1],
     n[2],
     0,
+    vLoA,
+    spanM,
+    vLoB,
+    spanM,
     0,
-    1,
     0,
-    1,
-    1,
     0,
-    1,
-    1,
     1,
     1,
     1,
@@ -284,6 +291,7 @@ export const pushRiserStreams = (
   );
   pushQuadUv1(buf, 0, FALL_FLOW_SPEED);
   pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
+  pushQuadCascade(buf, cascadeMask, cascadeMask, cascadeMask, cascadeMask);
 };
 
 /** Clips a dry-bank water side riser against the neighbouring terrain top `lo`. */
@@ -307,7 +315,7 @@ export const pushClippedDryRiser = (
     const t = (yHiB - lo) / (yHiB - yHiA);
     [xA, zA, yHiA] = [xB + (xA - xB) * t, zB + (zA - zB) * t, lo];
   }
-  pushRiserStreams(buf, [xA, lo, zA, xB, lo, zB, yHiB, yHiA], [d.dx, 0, d.dz]);
+  pushRiserStreams(buf, [xA, lo, zA, xB, lo, zB, yHiB, yHiA], [d.dx, 0, d.dz], [0, 0, 0]);
 };
 
 /** Clamps excessive river surges near bridge spans so water flows cleanly under bridge arches. */
@@ -353,7 +361,7 @@ export const applyBridgeWaterCaps = (
   return out;
 };
 
-const CASCADE_DROP_FOAM_M = 0.6;
+const CASCADE_DROP_FOAM_M = 0.5;
 
 const isDropAdjacent = (
   heights: Float32Array,
@@ -374,7 +382,7 @@ const isDropAdjacent = (
     const ni = nz * n + nx;
     if (
       isWetColumn(heights[ni]!, waterTops[ni]!) &&
-      Math.abs(wl - waterTops[ni]!) > CASCADE_DROP_FOAM_M
+      Math.abs(wl - waterTops[ni]!) >= CASCADE_DROP_FOAM_M
     ) {
       return true;
     }

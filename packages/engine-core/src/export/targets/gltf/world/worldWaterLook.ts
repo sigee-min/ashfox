@@ -69,10 +69,16 @@ const waterRippleNormalPng = createLazyValue<Uint8Array>(() => {
 });
 
 /**
- * World-space planar UVs (metres / WATER_UV_METRES): surfaces (including sloped river ribbons)
- * project (x, z), while steep vertical risers and waterfall sheets project their horizontal span and y.
+ * World-space planar UVs (metres / WATER_UV_METRES): preserves authored cascade UVs when present,
+ * otherwise projects horizontal surfaces as (x, z) and steep faces along span and y.
  */
-const waterPlanarUvs = (positions: readonly number[], normals: readonly number[]): number[] => {
+const waterPlanarUvs = (
+  positions: readonly number[],
+  normals: readonly number[],
+  existingUvs?: readonly number[],
+): number[] => {
+  const expectedUvLen = (positions.length / 3) * 2;
+  if (existingUvs && existingUvs.length === expectedUvLen) return [...existingUvs];
   const uvs: number[] = [];
   for (let i = 0; i < positions.length; i += 3) {
     const [x, y, z] = [positions[i]!, positions[i + 1]!, positions[i + 2]!];
@@ -87,15 +93,108 @@ const waterPlanarUvs = (positions: readonly number[], normals: readonly number[]
   return uvs;
 };
 
-/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, optional TEXCOORD_1 flow, and TANGENT, never COLOR_0. */
+const emptyWaterSlice = (hasCascade: boolean): GreedyMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  uv1: [],
+  depth: [],
+  ...(hasCascade ? { cascade: [] } : {}),
+  colors: [],
+  indices: [],
+});
+
+const copyWaterVertex = (
+  src: GreedyMeshBuffers,
+  dst: GreedyMeshBuffers,
+  uvs: readonly number[],
+  srcIdx: number,
+  remap: Int32Array,
+): number => {
+  const existing = remap[srcIdx]!;
+  if (existing >= 0) return existing;
+  const next = dst.positions.length / 3;
+  remap[srcIdx] = next;
+  const i3 = srcIdx * 3;
+  const i2 = srcIdx * 2;
+  dst.positions.push(src.positions[i3]!, src.positions[i3 + 1]!, src.positions[i3 + 2]!);
+  dst.normals.push(src.normals[i3]!, src.normals[i3 + 1]!, src.normals[i3 + 2]!);
+  dst.uvs.push(uvs[i2]!, uvs[i2 + 1]!);
+  if (src.uv1 && src.uv1.length > i2 + 1) dst.uv1!.push(src.uv1[i2]!, src.uv1[i2 + 1]!);
+  if (src.depth && src.depth.length > srcIdx) dst.depth!.push(src.depth[srcIdx]!);
+  if (dst.cascade && src.cascade && src.cascade.length > i3 + 2) {
+    dst.cascade.push(src.cascade[i3]!, src.cascade[i3 + 1]!, src.cascade[i3 + 2]!);
+  }
+  return next;
+};
+
+/** Returns true when a water buffer contains parabolic crest or waterfall manifold triangles. */
+export const hasWaterCascadeGeometry = (buf: GreedyMeshBuffers | null | undefined): boolean => {
+  const cascade = buf?.cascade;
+  if (!buf || !cascade || cascade.length < buf.positions.length) return false;
+  for (let i = 0; i < cascade.length; i += 3) {
+    if (cascade[i]! > 0.05 || cascade[i + 1]! > 0.05) return true;
+  }
+  return false;
+};
+
+const isCascadeTriangle = (
+  cascade: readonly number[],
+  a: number,
+  b: number,
+  c: number,
+): boolean => {
+  const th = 0.05;
+  return (
+    cascade[a * 3]! > th ||
+    cascade[a * 3 + 1]! > th ||
+    cascade[b * 3]! > th ||
+    cascade[b * 3 + 1]! > th ||
+    cascade[c * 3]! > th ||
+    cascade[c * 3 + 1]! > th
+  );
+};
+
+/**
+ * Splits a water buffer into double-sided horizontal surface quads (`world_water`) and
+ * closed FrontSide parabolic cascade manifolds (`world_water_cascade`).
+ */
+const splitWaterBuffersByCascade = (
+  buf: GreedyMeshBuffers,
+): { readonly surface: GreedyMeshBuffers; readonly cascade: GreedyMeshBuffers | null } => {
+  if (!hasWaterCascadeGeometry(buf)) return { surface: buf, cascade: null };
+  const cascadeAttr = buf.cascade!;
+  const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
+  const vertCount = buf.positions.length / 3;
+  const surfMap = new Int32Array(vertCount).fill(-1);
+  const cascMap = new Int32Array(vertCount).fill(-1);
+  const surface = emptyWaterSlice(true);
+  const cascade = emptyWaterSlice(true);
+  for (let t = 0; t < buf.indices.length; t += 3) {
+    const [a, b, c] = [buf.indices[t]!, buf.indices[t + 1]!, buf.indices[t + 2]!];
+    const isCasc = isCascadeTriangle(cascadeAttr, a, b, c);
+    const dst = isCasc ? cascade : surface;
+    const map = isCasc ? cascMap : surfMap;
+    dst.indices.push(
+      copyWaterVertex(buf, dst, uvs, a, map),
+      copyWaterVertex(buf, dst, uvs, b, map),
+      copyWaterVertex(buf, dst, uvs, c, map),
+    );
+  }
+  return { surface, cascade: cascade.indices.length > 0 ? cascade : null };
+};
+
+/** Compiles a water primitive: POSITION, NORMAL, TEXCOORD_0, TEXCOORD_1, _WATER_DEPTH, _WATER_CASCADE. */
 export const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
   material: number,
 ): GltfPrimitive => {
-  const uvs = waterPlanarUvs(buf.positions, buf.normals);
+  const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const uv1 = buf.uv1 && buf.uv1.length > 0 ? buf.uv1 : undefined;
   const depth = buf.depth && buf.depth.length > 0 ? buf.depth : undefined;
+  const cascade =
+    buf.cascade && buf.cascade.length === buf.positions.length ? buf.cascade : undefined;
   return compileGltfPrimitive(
     writer,
     buf.positions,
@@ -108,15 +207,37 @@ export const compileWaterPrimitive = (
     computeOrthogonalTangents(buf.positions, buf.normals, uvs, buf.indices),
     uv1,
     depth,
+    cascade,
   );
+};
+
+/** Compiles surface (`DoubleSide`) and cascade (`FrontSide`) primitives for a chunk water buffer. */
+export const compileWaterPrimitives = (
+  writer: GltfBinaryWriter,
+  buf: GreedyMeshBuffers,
+  waterMatIdx: number,
+  cascadeMatIdx: number,
+): GltfPrimitive[] => {
+  if (cascadeMatIdx < 0) return [compileWaterPrimitive(writer, buf, waterMatIdx)];
+  const split = splitWaterBuffersByCascade(buf);
+  const prims: GltfPrimitive[] = [];
+  if (split.surface.indices.length > 0) {
+    prims.push(compileWaterPrimitive(writer, split.surface, waterMatIdx));
+  }
+  if (split.cascade && split.cascade.indices.length > 0) {
+    prims.push(compileWaterPrimitive(writer, split.cascade, cascadeMatIdx));
+  }
+  return prims.length > 0 ? prims : [compileWaterPrimitive(writer, buf, waterMatIdx)];
 };
 
 /** The water material: dielectric (metallic 0, IOR 1.33), blended, ripple-normal mapped. */
 const buildWaterMaterial = (
   normalTexture: number,
   water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
+  doubleSided = true,
+  name = 'world_water',
 ): GltfMaterial => ({
-  name: 'world_water',
+  name,
   pbrMetallicRoughness: {
     baseColorFactor: [
       WATER_BASE_COLOR[0],
@@ -129,7 +250,7 @@ const buildWaterMaterial = (
   },
   normalTexture: { index: normalTexture, scale: WORLD_WATER_TUNING.normalScale },
   alphaMode: 'BLEND',
-  doubleSided: true,
+  doubleSided,
   extensions: { KHR_materials_ior: { ior: WATER_IOR } },
   extras: {
     ashfoxWater: {
@@ -148,6 +269,7 @@ const buildWaterMaterial = (
 /** Glb document slots for the water material, appended after a document's own slots. */
 interface WaterMaterialSlots {
   readonly material: GltfMaterial;
+  readonly cascadeMaterial?: GltfMaterial;
   readonly image: GltfImage;
   readonly texture: GltfTexture;
   readonly sampler: GltfSampler;
@@ -160,8 +282,12 @@ export const buildWaterMaterialSlots = (
   samplerIndex: number,
   imageIndex: number,
   water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
+  includeCascade = false,
 ): WaterMaterialSlots => ({
-  material: buildWaterMaterial(textureIndex, water),
+  material: buildWaterMaterial(textureIndex, water, true, 'world_water'),
+  ...(includeCascade
+    ? { cascadeMaterial: buildWaterMaterial(textureIndex, water, false, 'world_water_cascade') }
+    : {}),
   image: {
     bufferView: writer.addBufferView(waterRippleNormalPng()),
     mimeType: 'image/png',

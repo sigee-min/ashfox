@@ -29,11 +29,23 @@ interface WorldManifestPlacement {
 
 interface WorldManifestDoc {
   readonly id?: string;
+  readonly edge?: string;
   readonly size?: number;
   readonly chunkSize?: number;
   readonly seaLevel?: number;
   readonly heightMin?: number;
   readonly heightMax?: number;
+  readonly playableBounds?: {
+    readonly min: readonly [number, number, number];
+    readonly max: readonly [number, number, number];
+  };
+  readonly cameraSpawn?: {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovDeg: number;
+    readonly minDistance: number;
+    readonly maxDistance: number;
+  };
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
@@ -322,11 +334,21 @@ const commitPartsWithBudget = async (
 const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
   const root = new THREE.Group();
   root.name = `world_${manifest.id || 'scene'}`;
+  const size = manifest.size || 256;
+  const half = size * 0.5;
+  const heightMin = manifest.heightMin ?? -20;
+  const heightMax = manifest.heightMax ?? 90;
   root.userData.worldMeta = {
-    size: manifest.size || 256,
+    size,
+    edge: manifest.edge ?? 'landlocked',
     seaLevel: manifest.seaLevel ?? 0,
-    heightMin: manifest.heightMin ?? -20,
-    heightMax: manifest.heightMax ?? 90,
+    heightMin,
+    heightMax,
+    playableBounds: manifest.playableBounds ?? {
+      min: [-half, heightMin, -half],
+      max: [half, heightMax, half],
+    },
+    ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
     worldState: manifest.worldState || null,
   };
   return root;

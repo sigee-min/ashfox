@@ -23,6 +23,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, specular_schlick_ggx;
 uniform sampler2D ripple_map : hint_normal, repeat_enable;
 uniform sampler2D reflection_tex : source_color, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform float has_planar_refl = 0.0;
 uniform mat4 refl_vp = mat4(1.0);
 uniform float water_plane_y = 0.0;
@@ -46,6 +47,21 @@ uniform float fog_density = 0.0012;
 varying vec3 v_world_pos;
 varying vec3 v_world_norm;
 varying vec4 v_refl_clip;
+varying float v_wave_crest;
+
+vec3 add_gerstner_wave(vec2 xz, vec2 dir, float wl, float steep, float amp, float t, inout vec3 dx, inout vec3 dz) {
+\tfloat k = 6.2831853 / wl;
+\tfloat c = sqrt(9.81 / k);
+\tfloat phase = k * (dot(dir, xz) - c * t);
+\tfloat sn = sin(phase);
+\tfloat cs = cos(phase);
+\tfloat q = steep / max(k * amp, 0.001);
+\tvec3 disp = vec3(dir.x * (q * amp) * cs, amp * sn, dir.y * (q * amp) * cs);
+\tfloat wa = k * amp;
+\tdx += vec3(-dir.x * dir.x * wa * sn * q, dir.x * wa * cs, -dir.x * dir.y * wa * sn * q);
+\tdz += vec3(-dir.x * dir.y * wa * sn * q, dir.y * wa * cs, -dir.y * dir.y * wa * sn * q);
+\treturn disp;
+}
 
 float hash21(vec2 p) {
 \tp = fract(p * vec2(123.34, 456.21));
@@ -86,11 +102,24 @@ vec2 proc_wave_grad(vec2 p) {
 void vertex() {
 \tvec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 \tvec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-\tfloat is_top = smoothstep(0.45, 0.85, abs(wn.y));
+\tfloat is_top = smoothstep(0.55, 0.88, abs(wn.y));
+\tfloat river_damp = 1.0 - smoothstep(0.18, 0.65, length(UV2));
+\tfloat wave_mask = is_top * river_damp * max(wave_height, 0.0);
 \tfloat t = water_time * max(flow_speed, 0.0);
-\tfloat w1 = sin(wp.x * 1.9 + wp.z * 1.1 - t * 2.3 + cos(wp.z * 1.6 - wp.x * 0.8));
-\tfloat w2 = cos(wp.z * 2.5 - wp.x * 1.4 - t * 1.6);
-\tVERTEX.y += (w1 * 0.6 + w2 * 0.4) * 0.026 * max(wave_height, 0.0) * is_top;
+\tvec3 dx = vec3(1.0, 0.0, 0.0);
+\tvec3 dz = vec3(0.0, 0.0, 1.0);
+\tvec3 disp = vec3(0.0);
+\tif (wave_mask > 0.002) {
+\t\tfloat base_amp = 0.032 * wave_mask;
+\t\tdisp += add_gerstner_wave(wp.xz, normalize(vec2(0.86, 0.51)), 11.5, 0.22, base_amp * 0.45, t, dx, dz);
+\t\tdisp += add_gerstner_wave(wp.xz, normalize(vec2(0.42, -0.91)), 6.8, 0.18, base_amp * 0.28, t * 1.15, dx, dz);
+\t\tdisp += add_gerstner_wave(wp.xz, normalize(vec2(-0.77, 0.64)), 4.1, 0.14, base_amp * 0.17, t * 1.32, dx, dz);
+\t\tdisp += add_gerstner_wave(wp.xz, normalize(vec2(0.19, 0.98)), 2.5, 0.10, base_amp * 0.10, t * 1.48, dx, dz);
+\t\tVERTEX += disp;
+\t\tvec3 g_norm = normalize(cross(dz, dx));
+\t\twn = normalize(mix(wn, g_norm * (wn.y < 0.0 ? -1.0 : 1.0), clamp(wave_mask * 0.85, 0.0, 0.85)));
+\t}
+\tv_wave_crest = clamp(disp.y / max(0.032 * max(wave_height, 0.001), 0.001), 0.0, 1.0);
 \tv_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 \tv_world_norm = wn;
 \tv_refl_clip = refl_vp * vec4(v_world_pos, 1.0);
@@ -171,17 +200,25 @@ void fragment() {
 \tvec3 n_world = normalize(mix(slope_n, surf_n, vert_blend));
 \tvec3 n_sparkle = normalize(mix(slope_sparkle_n, surf_n, vert_blend));
 
+\tfloat fall_mask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, is_vert);
+\tvec2 refr_uv = clamp(SCREEN_UV + n_world.xz * (0.028 * max(refraction, 0.0) * (1.0 - fall_mask)), vec2(0.002), vec2(0.998));
+\tfloat refr_raw_d = texture(depth_texture, refr_uv).x;
+\tvec4 refr_view = INV_PROJECTION_MATRIX * vec4(refr_uv * 2.0 - 1.0, refr_raw_d, 1.0);
+\trefr_view.xyz /= max(refr_view.w, 0.0001);
+\tbool valid_refr = (-refr_view.z) >= (-VERTEX.z) - 0.015;
+\tvec2 safe_refr_uv = valid_refr ? refr_uv : SCREEN_UV;
 \tfloat raw_d = texture(depth_texture, SCREEN_UV).x;
-\tvec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, raw_d);
-\tvec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+\tvec4 view_pos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_d, 1.0);
 \tview_pos.xyz /= max(view_pos.w, 0.0001);
-\tfloat depth = clamp(VERTEX.z - view_pos.z, 0.0, 32.0);
+\tfloat depth = clamp(VERTEX.z - (valid_refr ? refr_view.z : view_pos.z), 0.0, 32.0);
+\tvec3 scene_bg = texture(screen_texture, safe_refr_uv).rgb;
 
 \tfloat uw_clarity = clamp(underwater_clarity, 0.0, 1.0);
 \tvec3 absorption = exp(-depth * mix(1.35, 0.58, uw_clarity) * vec3(0.62, 0.18, 0.075));
-\tvec3 shallow_col = mix(vec3(0.015, 0.155, 0.15), vec3(0.038, 0.26, 0.21), clamp(1.0 - depth * 0.55, 0.0, 1.0));
-\tvec3 deep_col = vec3(0.003, 0.018, 0.058);
+\tvec3 shallow_col = vec3(0.06, 0.44, 0.50);
+\tvec3 deep_col = vec3(0.014, 0.092, 0.235);
 \tvec3 body = mix(deep_col, shallow_col, absorption);
+\tbody = mix(body, scene_bg * absorption, clamp(exp(-depth * (0.48 - uw_clarity * 0.34)), 0.06, 0.94));
 
 \tfloat flow_spd = length(UV2);
 \tfloat p0 = fract(t * ${f(T.flowPhaseRate)});
@@ -191,22 +228,24 @@ void fragment() {
 \tfloat c_a = caustic_pattern((world_xz - UV2 * (p0 * 1.4)) * 0.45, t);
 \tfloat c_b = caustic_pattern((world_xz - UV2 * (p1 * 1.4) + vec2(3.1, 4.7)) * 0.45, t);
 \tfloat caustic = mix(c_a, c_b, p_blend);
-\tbody += vec3(0.055, 0.14, 0.12) * caustic * smoothstep(3.4, 0.12, depth) * (1.0 - is_vert) * caustic_dist_fade * (max(caustics_strength, 0.0) / ${f(T.defaultCausticsStrength)});
-\tfloat god_ray_mask = smoothstep(3.6, 0.18, depth) * (1.0 - is_vert) * caustic_dist_fade;
+\tbody += vec3(0.065, 0.16, 0.16) * caustic * smoothstep(3.4, 0.12, depth) * (1.0 - fall_mask) * caustic_dist_fade * (max(caustics_strength, 0.0) / ${f(T.defaultCausticsStrength)});
+\tfloat god_ray_mask = smoothstep(3.6, 0.18, depth) * (1.0 - fall_mask) * caustic_dist_fade;
 \tfloat ray_wave = pow(max(0.0, 0.5 + 0.5 * sin(dot(world_xz, vec2(0.75, 0.55)) * 1.4 - t * 0.7 + caustic * 2.2)), 2.5);
 \tbody += vec3(0.045, 0.11, 0.105) * ray_wave * god_ray_mask * (max(god_ray_strength, 0.0) / ${f(T.defaultGodRayStrength)});
+\tfloat hg_forward = pow(max(dot(-view_dir, l_dir), 0.0), 4.0) * 0.68 + pow(max(dot(-view_dir, normalize(l_dir + vec3(0.0, 0.35, 0.0))), 0.0), 2.5) * 0.32;
+\tbody += vec3(0.08, 0.62, 0.66) * sun_color * hg_forward * clamp(v_wave_crest * 0.75 + fall_mask * 0.45, 0.0, 1.2) * (0.35 + 0.65 * uw_clarity);
 
 \tfloat eff_ndotv = mix(max(dot(n_world, view_dir), 0.02), max(max(dot(n_world, view_dir), 0.02), 0.42), is_vert);
 \tfloat fresnel = ${f(T.fresnelF0)} + (1.0 - ${f(T.fresnelF0)}) * pow(1.0 - eff_ndotv, 5.0);
 \tvec3 refl_dir = normalize(reflect(-view_dir, n_world));
 \tvec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
 \tvec3 refl_col = sky_refl_col;
-\tif (has_planar_refl > 0.5 && v_refl_clip.w > 0.001 && underwater_factor < 0.5) {
+\tfloat planar_valid = (1.0 - smoothstep(${f(T.planarValidMinM)}, ${f(T.planarValidMaxM)}, abs(v_world_pos.y - water_plane_y))) * (1.0 - fall_mask);
+\tif (has_planar_refl > 0.5 && v_refl_clip.w > 0.001 && underwater_factor < 0.5 && planar_valid > 0.005) {
 \t\tvec2 proj_uv = (v_refl_clip.xy / v_refl_clip.w) * 0.5 + 0.5;
 \t\tvec2 refl_uv = clamp(proj_uv + vec2(n_world.x, n_world.z) * ${f(T.planarReflDistort)} * refr_gain * dist_norm_fade, vec2(0.002), vec2(0.998));
 \t\tvec3 planar_col = texture(reflection_tex, refl_uv).rgb;
-\t\tfloat plane_match = 1.0 - smoothstep(${f(T.planarPlaneToleranceM)}, ${f(T.planarPlaneToleranceM * 3.0)}, abs(v_world_pos.y - water_plane_y));
-\t\trefl_col = mix(sky_refl_col, planar_col, clamp(plane_match * (1.0 - is_vert * 0.85), 0.0, 1.0));
+\t\trefl_col = mix(sky_refl_col, planar_col, clamp(planar_valid, 0.0, 1.0));
 \t}
 
 \tfloat body_alpha = clamp(mix(0.08, 0.95, 1.0 - absorption.r) + (${f(T.defaultClarity)} - clamp(clarity, 0.0, 1.0)) * 0.28, 0.06, 0.96);
@@ -239,7 +278,6 @@ void fragment() {
 \tfloat streaks = smoothstep(0.54, 0.84, streak_raw) * smoothstep(0.05, 0.35, flow_spd) * (1.0 - is_vert) * dist_norm_fade;
 \tcol += mix(horizon_color, vec3(0.65, 0.82, 0.92), 0.5) * streaks * ${f(T.streakHighlightGain)};
 
-\tfloat fall_mask = smoothstep(${f(T.fallVertMin)}, ${f(T.fallVertMax)}, is_vert);
 \tfloat surf_slope = length(surf_n.xz) / max(abs(surf_n.y), 0.001);
 \tfloat rapid_gate = max(smoothstep(${f(T.rapidsSlopeMin)}, ${f(T.rapidsSlopeMax)}, surf_slope), smoothstep(${f(T.rapidsFlowMin)}, ${f(T.rapidsFlowMax)}, flow_spd));
 \tfloat rapid_intensity = rapid_gate * (1.0 - fall_mask);
@@ -247,21 +285,24 @@ void fragment() {
 \tfloat rapid_fine = value_noise(world_xz * ${f(T.rapidsDetailFreq)} - UV2 * (p0 * 3.1));
 \tfloat rapids_foam = rapid_intensity * smoothstep(${f(T.rapidsThresholdMin)}, ${f(T.rapidsThresholdMax)}, rapid_cell * 0.65 + rapid_fine * 0.35);
 
-\tfloat shore_band = 1.0 - smoothstep(0.0, ${f(T.shoreFoamMaxDepth)}, depth);
-\tfloat shore_n1 = value_noise(world_xz * ${f(T.shoreMacroFreq)} + vec2(t * 0.22, -t * 0.18));
-\tfloat shore_n2 = value_noise(world_xz * ${f(T.shoreDetailFreq)} - vec2(t * 0.34, t * 0.27));
-\tfloat shore_lace = shore_n1 * 0.52 + shore_n2 * 0.48;
-\tfloat shore_pulse = ${f(T.shorePulseAmp)} * sin(t * 1.9 + shore_n1 * 5.0);
-\tfloat shore_edge = (1.0 - clamp(depth / ${f(T.shoreFoamMaxDepth)}, 0.0, 1.0)) * ${f(T.shoreEdgeBias)};
-\tfloat shore_calm_gate = (flow_spd < 0.25 && wave_height < 0.4) ? 0.0 : 1.0;
-\tfloat shore_foam = shore_calm_gate * shore_band * smoothstep(0.64, 0.90, shore_lace + shore_edge + shore_pulse);
+\tfloat contact_band = 1.0 - smoothstep(0.0, ${f(T.contactFoamDepthM)}, depth);
+\tfloat shore_n1 = value_noise(world_xz * 4.5 + vec2(t * 0.28, -t * 0.21));
+\tfloat shore_n2 = value_noise(world_xz * 11.5 - vec2(t * 0.38, t * 0.31));
+\tfloat contact_foam = contact_band * smoothstep(0.42, 0.84, shore_n1 * 0.52 + shore_n2 * 0.48 + (1.0 - smoothstep(0.0, 0.12, depth)) * 0.38);
 
-\tfloat fall_wave = smoothstep(0.35, 0.86, sin(fall_uv.y * 8.0 + shore_n1 * 3.0) * 0.5 + 0.5);
-\tfloat fall_foam = fall_mask * (${f(T.fallBaseWeight)} + ${f(T.fallStreakWeight)} * fall_wave * shore_n2) * 0.45;
+\tfloat grav_stretch = sqrt(max(1.0 + 19.6 * max(-v_world_pos.y, 0.0), 1.0));
+\tvec2 cell_uv = vec2(across * 4.5, v_world_pos.y / (0.85 + 0.15 * grav_stretch) + t * 2.35);
+\tfloat cell_coarse = value_noise(floor(cell_uv * 2.0) * 0.5);
+\tfloat cell_streak = value_noise(vec2(floor(across * 9.0) * 0.5, cell_uv.y * 4.5));
+\tfloat fall_foam = fall_mask * smoothstep(0.28, 0.86, cell_coarse * 0.52 + cell_streak * 0.48) * 0.78;
 \tfloat foam_scale = max(foam_strength, 0.0) / ${f(T.defaultFoamStrength)};
-\tfloat foam = clamp(max(max(shore_foam, rapids_foam), fall_foam) * foam_scale, 0.0, 1.0) * (0.25 + 0.75 * dist_norm_fade);
-\tvec3 final_col = mix(col, vec3(${FOAM_RGB}), foam * ${f(T.peakFoamOpacity)});
-\tfloat alpha = mix(max(surface_alpha, foam * ${f(T.foamAlphaBoostMax)}), clamp(0.68 + foam * 0.14, 0.68, 0.82), fall_mask);
+\tfloat surface_foam = clamp(max(contact_foam, rapids_foam) * foam_scale, 0.0, 1.0) * (0.35 + 0.65 * dist_norm_fade);
+\tfloat cascade_foam = clamp(fall_foam * max(foam_scale, 0.75), 0.0, 1.0);
+\tfloat foam = max(surface_foam, cascade_foam);
+\tvec3 cascade_core = mix(vec3(0.14, 0.56, 0.66), vec3(${FOAM_RGB}), cascade_foam);
+\tvec3 final_col = mix(col, vec3(${FOAM_RGB}), surface_foam * 0.68);
+\tfinal_col = mix(final_col, cascade_core, fall_mask);
+\tfloat alpha = mix(max(surface_alpha, surface_foam * 0.52), clamp(mix(${f(T.cascadeCoreAlphaMin)}, ${f(T.cascadeCoreAlphaMax)}, foam), ${f(T.cascadeCoreAlphaMin)}, ${f(T.cascadeCoreAlphaMax)}), fall_mask);
 
 \tif (underwater_factor > 0.001) {
 \t\tfloat cos_theta_i = max(0.0, dot(-view_dir, n_world));
@@ -291,6 +332,12 @@ void fragment() {
 \t\tfinal_col = mix(final_col, scatter_col, total_aerial);
 \t}
 
+\tfloat lum = max(dot(final_col, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+\tif (lum > 0.78) {
+\t\tfloat ex = lum - 0.78;
+\t\tfloat sp = ${f(T.bloomSafeMaxLum)} - 0.78;
+\t\tfinal_col *= (0.78 + sp * (ex / (ex + sp))) / lum;
+\t}
 \tALBEDO = final_col;
 \tROUGHNESS = r_sparkle;
 \tSPECULAR = 0.5;

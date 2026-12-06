@@ -23,33 +23,6 @@ const siteCopy = (() => {
   }
 })();
 
-const bindLegacyDomControls = (scope, motion, ctrl, clips, reducedQuery, onUpdate) => {
-  if (!scope) return;
-  const syncPressed = (name) => {
-    for (const btn of scope.querySelectorAll('[data-model-motion]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.modelMotion === name));
-    }
-  };
-  for (const btn of scope.querySelectorAll('[data-model-motion]')) {
-    btn.disabled = false;
-    btn.onclick = () => {
-      syncPressed(motion.select(btn.dataset.modelMotion, true));
-      onUpdate();
-    };
-  }
-  for (const btn of scope.querySelectorAll('[data-model-view]')) {
-    btn.disabled = false;
-    btn.onclick = () => {
-      ctrl.setAngle(btn.dataset.modelView);
-      onUpdate();
-    };
-  }
-  if (clips.length) {
-    syncPressed(motion.getState().activeClip);
-    if (reducedQuery.matches) motion.setPlaying(false);
-  }
-};
-
 const createStudioController = (host, initialOptions = {}) => {
   const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new THREE.Scene();
@@ -225,6 +198,8 @@ const createStudioController = (host, initialOptions = {}) => {
         enableZoom: opts.enableZoom ?? initialOptions.enableZoom ?? false,
         enablePan: opts.enablePan ?? initialOptions.enablePan,
         cameraMode: opts.cameraMode,
+        worldRoot: currentModel,
+        worldMeta: currentModel.userData?.worldMeta,
       });
       studioControls.camera.layers.enable(1);
       lod.attachModel(currentModel, bounds);
@@ -232,16 +207,6 @@ const createStudioController = (host, initialOptions = {}) => {
 
       const dims = studioControls.resize();
       stage.resize(dims.w, dims.h);
-      if (opts.controlsRoot !== null) {
-        bindLegacyDomControls(
-          opts.controlsRoot || document,
-          motion,
-          studioControls,
-          gltf.animations,
-          reducedQuery,
-          emitState,
-        );
-      }
 
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';

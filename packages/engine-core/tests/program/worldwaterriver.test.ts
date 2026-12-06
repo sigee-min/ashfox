@@ -24,7 +24,7 @@ const riverProduct: WorldProduct = {
 const n = 4;
 const heights = new Float32Array([5, 4, 3, 2, 5, 4, 3, 2, 5, 4, 3, 2, 5, 4, 3, 2]);
 const gentle = new Float32Array([
-  6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75,
+  6, 5.7, 5.4, 5.1, 6, 5.7, 5.4, 5.1, 6, 5.7, 5.4, 5.1, 6, 5.7, 5.4, 5.1,
 ]);
 const smooth = emitWaterSurfaceFromArrays(
   riverProduct,
@@ -48,7 +48,30 @@ for (let v = 0; v < smooth.positions.length / 3; v += 4) {
   }
 }
 assert.ok(slopedQuads > 0, 'smoothRivers=true emits sloped river surface quads');
-assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 1.5m)');
+assert.equal(internalRisers, 0, 'zero internal stair-step risers on gentle river drops (< 0.5m)');
+
+// Moderate drops (0.5m - 1.2m) step down in crisp voxel-aligned weir rapids tucked 0.25m into banks
+const rapidLevels = new Float32Array([
+  6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75, 6, 5.25, 4.5, 3.75,
+]);
+const rapids = emitWaterSurfaceFromArrays(
+  riverProduct,
+  heights,
+  rapidLevels,
+  n,
+  0,
+  0,
+  1,
+  undefined,
+  true,
+)!;
+let rapidWeirs = 0;
+for (let v = 0; v < rapids.positions.length / 3; v += 4) {
+  const ny = rapids.normals[v * 3 + 1]!;
+  const x = rapids.positions[v * 3]!;
+  if (Math.abs(ny) < 1e-4 && x > 0.01 && x < n - 0.01) rapidWeirs += 1;
+}
+assert.ok(rapidWeirs > 0, 'moderate river drops (0.5m-1.2m) emit stepped weir rapids');
 
 const stepped = emitWaterSurfaceFromArrays(
   riverProduct,
@@ -82,12 +105,10 @@ const cliff = emitWaterSurfaceFromArrays(
   true,
 )!;
 let cliffDropRisers = 0;
-for (let v = 0; v < cliff.positions.length / 3; v += 4) {
-  if (Math.abs(cliff.normals[v * 3 + 1]!) < 1e-4 && Math.abs(cliff.positions[v * 3]! - 2) < 1e-4) {
-    cliffDropRisers += 1;
-  }
+for (let i = 0; i < (cliff.cascade?.length ?? 0); i += 3) {
+  if (cliff.cascade![i]! > 0.5 && cliff.cascade![i + 1]! > 0.4) cliffDropRisers += 1;
 }
-assert.ok(cliffDropRisers > 0, 'cliff drops >= 1.5m emit vertical drop risers');
+assert.ok(cliffDropRisers > 0, 'cliff drops >= 1.2m emit parabolic cascade manifolds');
 
 const ds = { mode: 'ceilMax' as const, layerM: 2, baseStepM: 1 };
 const hf = world.heightfield;

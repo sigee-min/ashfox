@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
+import { computeWorldFrustumPlanes } from '../../../packages/render-core/src/worldLoadHelp.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
@@ -117,8 +118,14 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   }
 
   const meta = root.userData.worldMeta ?? {};
-  worldSize = meta.size || 256;
-  target = new THREE.Vector3(0, ((meta.heightMin ?? 0) + (meta.heightMax ?? 60)) * 0.35, 0);
+  const frustum = computeWorldFrustumPlanes(root);
+  camera.near = frustum.near;
+  camera.far = frustum.far;
+  worldSize = frustum.size;
+  const spawnTarget = meta.cameraSpawn?.target;
+  target = spawnTarget
+    ? new THREE.Vector3(spawnTarget[0], spawnTarget[1], spawnTarget[2])
+    : new THREE.Vector3(0, ((meta.heightMin ?? 0) + (meta.heightMax ?? 60)) * 0.35, 0);
   const { w, h } = vp.getSize();
   post.setSize(w, h);
   camera.aspect = w / h;

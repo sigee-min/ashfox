@@ -11,6 +11,7 @@ export interface TerrainMeshBuffers {
 export interface GreedyMeshBuffers extends TerrainMeshBuffers {
   readonly colors: number[];
   readonly depth?: number[];
+  readonly cascade?: number[];
 }
 
 export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
@@ -121,4 +122,66 @@ export const pushQuadDepth = (
   d3: number,
 ): void => {
   buf.depth?.push(d0, d1, d2, d3);
+};
+
+/** Appends four VEC3 `(crestMask, fallMask, impactMask)` tuples matching quad corner order. */
+export const pushQuadCascade = (
+  buf: GreedyMeshBuffers,
+  c0: readonly [number, number, number],
+  c1: readonly [number, number, number],
+  c2: readonly [number, number, number],
+  c3: readonly [number, number, number],
+): void => {
+  buf.cascade?.push(...c0, ...c1, ...c2, ...c3);
+};
+
+/** Appends one cascade manifold quad with flow UV1, 0.55m depth, and top/bottom cascade masks. */
+export const pushCascadeWaterQuad = (
+  buf: GreedyMeshBuffers,
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+  p3: readonly [number, number, number],
+  n: readonly [number, number, number],
+  uvs: readonly [number, number, number, number, number, number, number, number],
+  flow: readonly [number, number],
+  c0: readonly [number, number, number],
+  c1: readonly [number, number, number],
+): void => {
+  pushQuadFlat(
+    buf,
+    p0[0],
+    p0[1],
+    p0[2],
+    p1[0],
+    p1[1],
+    p1[2],
+    p2[0],
+    p2[1],
+    p2[2],
+    p3[0],
+    p3[1],
+    p3[2],
+    n[0],
+    n[1],
+    n[2],
+    uvs[0],
+    uvs[1],
+    uvs[2],
+    uvs[3],
+    uvs[4],
+    uvs[5],
+    uvs[6],
+    uvs[7],
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+  );
+  pushQuadUv1(buf, flow[0], flow[1]);
+  pushQuadDepth(buf, 0.55, 0.55, 0.55, 0.55);
+  pushQuadCascade(buf, c0, c0, c1, c1);
 };

@@ -136,8 +136,8 @@ const run = async (): Promise<void> => {
   // Three.js GLSL + Unity + Godot AAA shader parity & color-space gates
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <tonemapping_fragment>/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <colorspace_fragment>/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /rSparkle.*0\.035/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleFlowNormals/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /specSparkle.*360\.0/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleRipple/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /rapidsFoam/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uHasEnvMap/);
   assert.match(WORLD_WATER_VERTEX_GLSL, /shoreDamp/);
@@ -248,21 +248,16 @@ const run = async (): Promise<void> => {
     ['godot', gdWaterShader],
   ] as const) {
     for (const val of [
-      WORLD_WATER_TUNING.shoreFoamMaxDepth,
-      WORLD_WATER_TUNING.shoreMacroFreq,
-      WORLD_WATER_TUNING.shoreDetailFreq,
+      WORLD_WATER_TUNING.contactFoamDepthM,
+      WORLD_WATER_TUNING.planarValidMinM,
+      WORLD_WATER_TUNING.planarValidMaxM,
+      WORLD_WATER_TUNING.bloomSafeMaxLum,
       WORLD_WATER_TUNING.rapidsSlopeMin,
       WORLD_WATER_TUNING.rapidsFlowMin,
-      WORLD_WATER_TUNING.peakFoamOpacity,
-      WORLD_WATER_TUNING.foamAlphaBoostMax,
-      WORLD_WATER_TUNING.flowStrideMeters,
-      WORLD_WATER_TUNING.flowAlongFreq,
-      WORLD_WATER_TUNING.flowAcrossFreq,
-      WORLD_WATER_TUNING.streakAlongFreq,
-      WORLD_WATER_TUNING.streakAcrossFreq,
+      WORLD_WATER_TUNING.cascadeCoreAlphaMin,
+      WORLD_WATER_TUNING.cascadeCoreAlphaMax,
       WORLD_WATER_TUNING.snellCritCos,
       WORLD_WATER_TUNING.toksvigDistMeters,
-      WORLD_WATER_TUNING.toksvigRoughnessGain,
     ]) {
       assert.ok(
         shaderSrc.includes(formatShaderFloat(val)),

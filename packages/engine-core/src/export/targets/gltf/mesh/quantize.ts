@@ -133,6 +133,7 @@ interface RawPrimitiveStreams {
   readonly rawUvs: number[] | undefined;
   readonly rawUv1: number[] | undefined;
   readonly rawDepth: number[] | undefined;
+  readonly rawCascade: number[] | undefined;
   readonly rawColor: number[] | undefined;
   readonly rawIndices: number[];
   readonly rawTan: number[] | undefined;
@@ -160,6 +161,10 @@ const readRawPrimitiveStreams = (
     prim.attributes._WATER_DEPTH !== undefined
       ? readAccessorValues(doc, binary, prim.attributes._WATER_DEPTH)
       : undefined;
+  const rawCascade =
+    prim.attributes._WATER_CASCADE !== undefined
+      ? readAccessorValues(doc, binary, prim.attributes._WATER_CASCADE)
+      : undefined;
   const rawColor =
     prim.attributes.COLOR_0 !== undefined
       ? readAccessorValues(doc, binary, prim.attributes.COLOR_0)
@@ -174,7 +179,7 @@ const readRawPrimitiveStreams = (
       : rawUvs && rawIndices.length >= 3
         ? computeOrthogonalTangents(rawPos, rawNorm, rawUvs, rawIndices)
         : undefined;
-  return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawColor, rawIndices, rawTan };
+  return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawCascade, rawColor, rawIndices, rawTan };
 };
 
 const rebuildQuantizedPrimitive = (
@@ -212,6 +217,11 @@ const rebuildQuantizedPrimitive = (
     depthOrdered !== undefined
       ? st.writer.addFloatAccessor(depthOrdered, 1, false, 34962)
       : undefined;
+  const cascadeOrdered = remapOpt(s.rawCascade, vCount, order.remap);
+  const cascadeAcc =
+    cascadeOrdered !== undefined
+      ? st.writer.addFloatAccessor(cascadeOrdered, 3, false, 34962)
+      : undefined;
   return {
     attributes: {
       POSITION: accs.position,
@@ -220,6 +230,7 @@ const rebuildQuantizedPrimitive = (
       ...(accs.uv === undefined ? {} : { TEXCOORD_0: accs.uv }),
       ...(uv1Acc === undefined ? {} : { TEXCOORD_1: uv1Acc }),
       ...(depthAcc === undefined ? {} : { _WATER_DEPTH: depthAcc }),
+      ...(cascadeAcc === undefined ? {} : { _WATER_CASCADE: cascadeAcc }),
       ...vertexColorAttribute(accs.color),
     },
     indices: st.writer.addIndexAccessor(order.indices),

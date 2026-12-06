@@ -33,7 +33,7 @@ import {
   expandScatterBounds,
   type InstancedWorldProp,
 } from './worldScatter';
-import { compileWaterPrimitive } from './worldWaterLook';
+import { compileWaterPrimitives, hasWaterCascadeGeometry } from './worldWaterLook';
 
 const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
   Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
@@ -80,6 +80,7 @@ const pushChunkLodMesh = (
   terrainMatIdx: number,
   includeUv1: boolean,
   waterMatIdx: number,
+  cascadeMatIdx: number,
   floraMatIdx: number,
   materials: GltfMaterial[],
   matCache: Map<string, number>,
@@ -105,7 +106,7 @@ const pushChunkLodMesh = (
     reg.water && waterMatIdx >= 0
       ? meshes.push({
           name: `${name}_water`,
-          primitives: [compileWaterPrimitive(writer, reg.water, waterMatIdx)],
+          primitives: compileWaterPrimitives(writer, reg.water, waterMatIdx, cascadeMatIdx),
         }) - 1
       : -1;
   const flora =
@@ -254,7 +255,7 @@ const buildLodMeshes = (
   hasFlora: boolean,
   hasProps: boolean,
 ) => {
-  const { materials, waterMatIdx } = slots;
+  const { materials, waterMatIdx, cascadeMatIdx } = slots;
   const noAoMatIdx = lods.some((r) => !hasValidUv1(r.terrain))
     ? materials.push(buildTerrainPbrMaterial(0, false, 'world_voxel_terrain_no_ao')) - 1
     : -1;
@@ -280,6 +281,7 @@ const buildLodMeshes = (
       useUv1 ? 0 : noAoMatIdx,
       useUv1,
       waterMatIdx,
+      cascadeMatIdx,
       floraMatIdx,
       materials,
       matCache,
@@ -355,7 +357,11 @@ const encodeChunkGlbBytes = (
   const { lod0, lod1, lod2 } = lods;
   const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
   const hasWater = Boolean(lod0.water || lod1.water || lod2.water);
-  const slots = buildChunkMaterials(writer, hasWater, waterSettings, aoStrength);
+  const hasCascades =
+    hasWaterCascadeGeometry(lod0.water) ||
+    hasWaterCascadeGeometry(lod1.water) ||
+    hasWaterCascadeGeometry(lod2.water);
+  const slots = buildChunkMaterials(writer, hasWater, waterSettings, aoStrength, hasCascades);
   const name = `c_${cx}_${cz}`;
   const { meshes, lodMeshes, scatterMatIdx, usesTextureTransform } = buildLodMeshes(
     writer,
