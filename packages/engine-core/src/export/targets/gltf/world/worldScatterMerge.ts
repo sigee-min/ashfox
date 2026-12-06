@@ -1,4 +1,4 @@
-import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
+import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { computePositionsBounds } from '../mesh/vertexLayout';
 import { linearVertexColors } from '../../../../textures/vertexColor';
@@ -124,39 +124,44 @@ const toPropGeometry = (buf: MergedPartBuffers): PropGeometry => ({
   indices: buf.idx,
 });
 
-const compileMergedScatterPrims = (
-  trunk: MergedPartBuffers,
-  leaves: MergedPartBuffers,
+const emitRoleMeshNode = (
+  nodeName: string,
+  meshName: string,
+  buf: MergedPartBuffers,
+  materialIdx: number,
   writer: GltfBinaryWriter,
-  scatterMatIdx: number,
-  mats: ScatterMatFactories,
-): GltfPrimitive[] => {
-  const prims: GltfPrimitive[] = [];
-  if (trunk.idx.length > 0) {
-    prims.push(
-      compilePropPrimitive(writer, toPropGeometry(trunk), scatterMatIdx, trunk.uv1 ?? undefined),
-    );
-  }
-  if (leaves.idx.length > 0 && mats.leafBlock) {
-    prims.push(
-      compilePropPrimitive(
-        writer,
-        toPropGeometry(leaves),
-        mats.leafBlock(),
-        leaves.uv1 ?? undefined,
-      ),
-    );
-  }
-  return prims;
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  role: 'scatter_solid' | 'leaf_shell',
+  castShadow: boolean,
+  tier: 0 | 1 | 2,
+): number => {
+  const prim = compilePropPrimitive(writer, toPropGeometry(buf), materialIdx, buf.uv1 ?? undefined);
+  const meshIdx =
+    meshes.push({
+      name: meshName,
+      primitives: [prim],
+      extras: { ashfoxRole: role, ashfoxCastShadow: castShadow },
+    }) - 1;
+  return (
+    nodes.push({
+      name: nodeName,
+      mesh: meshIdx,
+      extras: { ashfoxTier: tier, ashfoxRole: role, ashfoxCastShadow: castShadow },
+    }) - 1
+  );
 };
 
-const buildTierScatterPrimitives = (
+const emitTierScatterNodes = (
   instances: readonly InstancedWorldProp[],
   tier: 0 | 1 | 2,
+  chunkName: string,
   writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
   scatterMatIdx: number,
   mats: ScatterMatFactories,
-): GltfPrimitive[] => {
+): number[] => {
   const [trunk, leaves] = [createMergedBuffers(true), createMergedBuffers(true)];
   for (const inst of instances) {
     const bundle = resolveTierBundle(inst.asset, tier);
@@ -172,10 +177,43 @@ const buildTierScatterPrimitives = (
   const bounds = computePositionsBounds(posLists);
   compensateChunkWindShift(trunk.uv1, bounds.center[0], bounds.center[2]);
   compensateChunkWindShift(leaves.uv1, bounds.center[0], bounds.center[2]);
-  return compileMergedScatterPrims(trunk, leaves, writer, scatterMatIdx, mats);
+  const out: number[] = [];
+  if (trunk.idx.length > 0) {
+    out.push(
+      emitRoleMeshNode(
+        `${chunkName}_LOD${tier}_scatter`,
+        `${chunkName}_lod${tier}_scatter`,
+        trunk,
+        scatterMatIdx,
+        writer,
+        meshes,
+        nodes,
+        'scatter_solid',
+        tier < 2,
+        tier,
+      ),
+    );
+  }
+  if (leaves.idx.length > 0 && mats.leafBlock) {
+    out.push(
+      emitRoleMeshNode(
+        `${chunkName}_LOD${tier}_leaves`,
+        `${chunkName}_lod${tier}_leaves`,
+        leaves,
+        mats.leafBlock(),
+        writer,
+        meshes,
+        nodes,
+        'leaf_shell',
+        false,
+        tier,
+      ),
+    );
+  }
+  return out;
 };
 
-/** Coalesces static chunk scatter per LOD tier (using EXT_mesh_gpu_instancing for dense repeated tree species). */
+/** Coalesces static chunk scatter per LOD tier (using `EXT_mesh_gpu_instancing` for dense trees). */
 export const appendCoalescedChunkScatter = (
   instances: readonly InstancedWorldProp[],
   chunkName: string,
@@ -185,12 +223,13 @@ export const appendCoalescedChunkScatter = (
   tierNodes: readonly [number, number, number],
   scatterMatIdx: number,
   mats: ScatterMatFactories,
-  rootChildren?: number[],
+  useInstancing = true,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (instances.length === 0 || scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
-  const { instancedGroups, coalesced } = rootChildren
+  const { instancedGroups, coalesced } = useInstancing
     ? partitionScatterByCost(instances)
     : { instancedGroups: [], coalesced: instances };
+  const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
   for (const [asset, group] of instancedGroups) {
     lod0Draws += emitGpuInstancedGroup(
@@ -199,19 +238,27 @@ export const appendCoalescedChunkScatter = (
       writer,
       meshes,
       nodes,
-      rootChildren!,
+      tierInstChildren,
       scatterMatIdx,
       mats,
     );
   }
   for (const tier of [0, 1, 2] as const) {
-    const prims = buildTierScatterPrimitives(coalesced, tier, writer, scatterMatIdx, mats);
-    if (prims.length === 0) continue;
-    const meshIdx = meshes.push({ name: `${chunkName}_lod${tier}_scatter`, primitives: prims }) - 1;
-    const nodeIdx = nodes.push({ name: `${chunkName}_LOD${tier}_scatter`, mesh: meshIdx }) - 1;
+    const coalescedKids = emitTierScatterNodes(
+      coalesced,
+      tier,
+      chunkName,
+      writer,
+      meshes,
+      nodes,
+      scatterMatIdx,
+      mats,
+    );
+    const added = [...tierInstChildren[tier]!, ...coalescedKids];
+    if (added.length === 0) continue;
     const parent = nodes[tierNodes[tier]!]!;
-    parent.children = parent.children ? [...parent.children, nodeIdx] : [nodeIdx];
-    if (tier === 0) lod0Draws += prims.length;
+    parent.children = parent.children ? [...parent.children, ...added] : added;
+    if (tier === 0) lod0Draws += coalescedKids.length;
   }
   return { usesInstancing: instancedGroups.length > 0, lod0Draws };
 };

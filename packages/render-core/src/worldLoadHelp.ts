@@ -15,9 +15,11 @@ export { bindHorizonTiles } from '../../../library/sdk/three/v185/worldQuery';
 
 const LOD_TIER_RE = /(?:^|_)LOD([0-2])$/i;
 
-/** Resolves LOD tier index (`0 | 1 | 2`) from `extras.ashfoxLod` or `*_LOD[0-2]` node naming. */
+/** Resolves LOD tier index (`0 | 1 | 2`) from `extras.ashfoxTier`, `extras.ashfoxLod`, or `*_LOD[0-2]` node naming. */
 export const resolveAshfoxLodTier = (obj: THREE.Object3D): 0 | 1 | 2 | null => {
-  const raw = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
+  const ud = obj.userData as { ashfoxTier?: unknown; ashfoxLod?: unknown } | undefined;
+  if (ud?.ashfoxTier === 0 || ud?.ashfoxTier === 1 || ud?.ashfoxTier === 2) return ud.ashfoxTier;
+  const raw = ud?.ashfoxLod;
   if (raw === 0 || raw === 1 || raw === 2) return raw;
   if (typeof raw === 'string') {
     const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
@@ -29,6 +31,24 @@ export const resolveAshfoxLodTier = (obj: THREE.Object3D): 0 | 1 | 2 | null => {
   }
   const m = LOD_TIER_RE.exec(obj.name || '');
   return m ? (Number(m[1]) as 0 | 1 | 2) : null;
+};
+
+/** Walks children of `root`, stopping descent at any tier root (`ashfoxTier`, `ashfoxLod`, or `*_LOD[0-2]`). */
+export const visitTierRoots = (
+  root: THREE.Object3D,
+  onTier: (obj: THREE.Object3D, tier: 0 | 1 | 2) => void,
+): void => {
+  const stack: THREE.Object3D[] = [root];
+  while (stack.length > 0) {
+    const obj = stack.pop();
+    if (!obj) continue;
+    const tier = obj === root ? null : resolveAshfoxLodTier(obj);
+    if (tier !== null) {
+      onTier(obj, tier);
+      continue;
+    }
+    for (let i = obj.children.length - 1; i >= 0; i -= 1) stack.push(obj.children[i]!);
+  }
 };
 
 /** Sets initial LOD0 visibility across both `extras.ashfoxLod` and `MSFT_lod` subtrees. */

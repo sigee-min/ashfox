@@ -197,6 +197,7 @@ export interface VertexLayout {
   normalOffset: number;
   tangentOffset?: number;
   uvOffset?: number;
+  uv1Offset?: number;
   colorOffset?: number;
   colorComponentCount: 3 | 4;
   jointOffset?: number;
@@ -207,6 +208,8 @@ export interface VertexLayout {
   quantizedTangent: boolean;
   quantizedUv: boolean;
   uvNormalized: boolean;
+  quantizedUv1: boolean;
+  uv1Normalized: boolean;
   jointComponentType: 5121 | 5123;
 }
 
@@ -232,6 +235,13 @@ const optionalOffset = (present: boolean, prevEnd: number, size: number) =>
     ? { offset: align4(prevEnd), end: align4(prevEnd) + size }
     : { offset: undefined, end: prevEnd };
 
+const quantizeUvFlags = (uv: ArrayLike<number> | undefined, allowQuantize: boolean) => {
+  const normalized = allowQuantize && uv !== undefined && fitsNormalizedUnsigned(uv);
+  const quantized =
+    allowQuantize && uv !== undefined && (normalized || fitsIntegerUnsignedShort(uv));
+  return { quantized, normalized };
+};
+
 export const computeVertexLayout = (
   positions: ArrayLike<number>,
   normals: ArrayLike<number>,
@@ -240,25 +250,29 @@ export const computeVertexLayout = (
   colors: ArrayLike<number> | undefined,
   tangents?: ArrayLike<number>,
   quantizePos = true,
+  uv1?: ArrayLike<number>,
+  quantizeUv1 = true,
 ): VertexLayout => {
   const count = positions.length / 3;
   const colorComponentCount: 3 | 4 = colors?.length === count * 4 ? 4 : 3;
   const quantizedPosition = quantizePos && fitsNormalizedSigned(positions);
   const quantizedNormal = fitsNormalizedSigned(normals);
   const quantizedTangent = tangents !== undefined && fitsNormalizedSigned(tangents);
-  const uvNormalized = uvs !== undefined && fitsNormalizedUnsigned(uvs);
-  const quantizedUv = uvs !== undefined && (uvNormalized || fitsIntegerUnsignedShort(uvs));
+  const uvFlags = quantizeUvFlags(uvs, true);
+  const uv1Flags = quantizeUvFlags(uv1, quantizeUv1);
   const normalOffset = align4(quantizedPosition ? 6 : 12);
   const normalEnd = normalOffset + (quantizedNormal ? 4 : 12);
   const tangentSlot = optionalOffset(tangents !== undefined, normalEnd, quantizedTangent ? 4 : 16);
-  const uvSlot = optionalOffset(uvs !== undefined, tangentSlot.end, quantizedUv ? 4 : 8);
-  const colorSlot = optionalOffset(colors !== undefined, uvSlot.end, 4);
+  const uvSlot = optionalOffset(uvs !== undefined, tangentSlot.end, uvFlags.quantized ? 4 : 8);
+  const uv1Slot = optionalOffset(uv1 !== undefined, uvSlot.end, uv1Flags.quantized ? 4 : 8);
+  const colorSlot = optionalOffset(colors !== undefined, uv1Slot.end, 4);
   const skin = jointSkinLayout(joints, colorSlot.end);
   return {
     positionOffset: 0,
     normalOffset,
     ...(tangentSlot.offset === undefined ? {} : { tangentOffset: tangentSlot.offset }),
     ...(uvSlot.offset === undefined ? {} : { uvOffset: uvSlot.offset }),
+    ...(uv1Slot.offset === undefined ? {} : { uv1Offset: uv1Slot.offset }),
     ...(colorSlot.offset === undefined ? {} : { colorOffset: colorSlot.offset }),
     colorComponentCount,
     ...(skin.jointOffset === undefined ? {} : { jointOffset: skin.jointOffset }),
@@ -267,8 +281,10 @@ export const computeVertexLayout = (
     quantizedPosition,
     quantizedNormal,
     quantizedTangent,
-    quantizedUv,
-    uvNormalized,
+    quantizedUv: uvFlags.quantized,
+    uvNormalized: uvFlags.normalized,
+    quantizedUv1: uv1Flags.quantized,
+    uv1Normalized: uv1Flags.normalized,
     jointComponentType: skin.jointComponentType,
   };
 };
@@ -289,6 +305,7 @@ export const assertValidInterleavedInputs = (
   joints: ArrayLike<number> | undefined,
   colors: ArrayLike<number> | undefined,
   tangents?: ArrayLike<number>,
+  uv1?: ArrayLike<number>,
 ): number => {
   if (positions.length % 3 !== 0 || normals.length !== positions.length) {
     throw new Error('glTF vertex positions and normals must be VEC3 pairs.');
@@ -300,6 +317,9 @@ export const assertValidInterleavedInputs = (
   if (uvs && uvs.length !== count * 2) {
     throw new Error('glTF vertex UVs must match the position count.');
   }
+  if (uv1 && uv1.length !== count * 2) {
+    throw new Error('glTF vertex UV1s must match the position count.');
+  }
   if (colors && colors.length !== count * 3 && colors.length !== count * 4) {
     throw new Error('glTF vertex COLOR_0 must match VEC3 or VEC4 position count.');
   }
@@ -307,4 +327,129 @@ export const assertValidInterleavedInputs = (
     throw new Error('glTF rigid joint indices must match the position count.');
   }
   return count;
+};
+
+const normalizedByte = (value: number): number =>
+  Math.round(Math.max(-1, Math.min(1, value)) * 127);
+export const normalizedShort = (value: number): number =>
+  Math.round(Math.max(-1, Math.min(1, value)) * 32767);
+export const normalizedUnsignedShort = (value: number): number =>
+  Math.round(Math.max(0, Math.min(1, value)) * 65535);
+
+const RIGID_WEIGHT_BYTES = quantizeWeightBytes([1, 0, 0, 0]);
+
+const writeUvPair = (
+  view: DataView,
+  base: number,
+  vertex: number,
+  uvs: ArrayLike<number>,
+  attrOffset: number | undefined,
+  quantized: boolean,
+  normalized: boolean,
+): void => {
+  if (attrOffset === undefined) return;
+  const stride = quantized ? 2 : 4;
+  for (let c = 0; c < 2; c += 1) {
+    const uv = uvs[vertex * 2 + c]!;
+    const offset = base + attrOffset + c * stride;
+    if (quantized)
+      view.setUint16(offset, normalized ? normalizedUnsignedShort(uv) : Math.round(uv), true);
+    else view.setFloat32(offset, uv, true);
+  }
+};
+
+const writeVertexSkin = (
+  view: DataView,
+  base: number,
+  jointIndex: number,
+  layout: VertexLayout,
+): void => {
+  if (layout.jointOffset === undefined || layout.weightOffset === undefined) return;
+  for (let c = 0; c < 4; c += 1) {
+    const joint = c === 0 ? jointIndex : 0;
+    if (layout.jointComponentType === 5123)
+      view.setUint16(base + layout.jointOffset + c * 2, joint, true);
+    else view.setUint8(base + layout.jointOffset + c, joint);
+    view.setUint8(base + layout.weightOffset + c, RIGID_WEIGHT_BYTES[c]!);
+  }
+};
+
+const writeVertexColor = (
+  view: DataView,
+  base: number,
+  vertex: number,
+  colors: ArrayLike<number>,
+  layout: VertexLayout,
+): void => {
+  if (layout.colorOffset === undefined) return;
+  const count = layout.colorComponentCount;
+  for (let c = 0; c < count; c += 1) {
+    const ch = Math.round(Math.max(0, Math.min(1, colors[vertex * count + c]!)) * 255);
+    view.setUint8(base + layout.colorOffset + c, ch);
+  }
+};
+
+const writeVertexTangent = (
+  view: DataView,
+  base: number,
+  vertex: number,
+  tangents: ArrayLike<number>,
+  layout: VertexLayout,
+): void => {
+  if (layout.tangentOffset === undefined) return;
+  const stride = layout.quantizedTangent ? 1 : 4;
+  for (let c = 0; c < 4; c += 1) {
+    const val = tangents[vertex * 4 + c]!;
+    const off = base + layout.tangentOffset + c * stride;
+    if (layout.quantizedTangent) view.setInt8(off, normalizedByte(val));
+    else view.setFloat32(off, val, true);
+  }
+};
+
+const writeVertexPosNorm = (
+  view: DataView,
+  base: number,
+  v: number,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  layout: VertexLayout,
+): void => {
+  const posSize = layout.quantizedPosition ? 2 : 4;
+  const normSize = layout.quantizedNormal ? 1 : 4;
+  for (let c = 0; c < 3; c += 1) {
+    const pVal = positions[v * 3 + c]!;
+    if (layout.quantizedPosition) view.setInt16(base + c * posSize, normalizedShort(pVal), true);
+    else view.setFloat32(base + c * posSize, pVal, true);
+    const nVal = normals[v * 3 + c]!;
+    const nOff = base + layout.normalOffset + c * normSize;
+    if (layout.quantizedNormal) view.setInt8(nOff, normalizedByte(nVal));
+    else view.setFloat32(nOff, nVal, true);
+  }
+};
+
+export const encodeInterleavedVertices = (
+  count: number,
+  layout: VertexLayout,
+  positions: ArrayLike<number>,
+  normals: ArrayLike<number>,
+  uvs: ArrayLike<number> | undefined,
+  joints: ArrayLike<number> | undefined,
+  colors: ArrayLike<number> | undefined,
+  tangents: ArrayLike<number> | undefined,
+  uv1?: ArrayLike<number>,
+): Uint8Array => {
+  const bytes = new Uint8Array(count * layout.stride);
+  const view = new DataView(bytes.buffer);
+  for (let v = 0; v < count; v += 1) {
+    const base = v * layout.stride;
+    writeVertexPosNorm(view, base, v, positions, normals, layout);
+    if (tangents) writeVertexTangent(view, base, v, tangents, layout);
+    if (uvs)
+      writeUvPair(view, base, v, uvs, layout.uvOffset, layout.quantizedUv, layout.uvNormalized);
+    if (uv1)
+      writeUvPair(view, base, v, uv1, layout.uv1Offset, layout.quantizedUv1, layout.uv1Normalized);
+    if (colors) writeVertexColor(view, base, v, colors, layout);
+    if (joints) writeVertexSkin(view, base, joints[v]!, layout);
+  }
+  return bytes;
 };

@@ -89,23 +89,27 @@ const testStructureThreeTierLod = async (): Promise<void> => {
 
     const gltf = buildStructureGltf(s).compiled;
     const withLod = attachStructureLods(gltf, s);
+    assert.ok(
+      !(withLod.document.extensionsUsed as readonly string[] | undefined)?.includes('MSFT_lod'),
+    );
     const names = new Set(withLod.document.nodes.map((n) => n.name));
     assert.ok(names.has(`${s.id}_LOD0`) && names.has(`${s.id}_LOD1`) && names.has(`${s.id}_LOD2`));
-    const lod0 = withLod.document.nodes.find((n) => n.name === `${s.id}_LOD0`)!;
-    assert.equal(lod0.extensions?.MSFT_lod?.ids.length, 2);
-    assert.deepEqual(lod0.extras?.MSFT_screencoverage, [0.5, 0.2, 0.05]);
     const rootIdx = withLod.document.scenes[0]?.nodes?.[0] ?? 0;
     const wrap = withLod.document.nodes[rootIdx]!;
     assert.equal(wrap.name, s.id);
     const tierIdx = (t: string) =>
       withLod.document.nodes.findIndex((n) => n.name === `${s.id}_${t}`);
-    assert.ok(wrap.children?.includes(tierIdx('LOD0')), `${s.id} wrapper must parent LOD0`);
+    const tiers = [tierIdx('LOD0'), tierIdx('LOD1'), tierIdx('LOD2')];
     assert.ok(
-      !wrap.children?.includes(tierIdx('LOD1')) && !wrap.children?.includes(tierIdx('LOD2')),
-      `${s.id} wrapper must not parent LOD1/LOD2 (MSFT_lod ids only)`,
+      tiers.every((t) => wrap.children?.includes(t)),
+      `${s.id} root must directly parent [LOD0, LOD1, LOD2]`,
     );
-    assert.deepEqual(wrap.extras?.ashfox?.lod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
-    assert.equal(wrap.extras?.ashfox?.lod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
+    assert.equal(withLod.document.nodes[tierIdx('LOD0')]!.extras?.ashfoxTier, 0);
+    assert.equal(withLod.document.nodes[tierIdx('LOD1')]!.extras?.ashfoxTier, 1);
+    assert.equal(withLod.document.nodes[tierIdx('LOD2')]!.extras?.ashfoxTier, 2);
+    assert.equal(withLod.document.nodes[tierIdx('LOD2')]!.extras?.ashfoxCastShadow, false);
+    assert.deepEqual(wrap.extras?.ashfoxLod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
+    assert.equal(wrap.extras?.ashfoxLod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
 
     const report = await validator.validateBytes(toGlbBytes(withLod.document, withLod.binary));
     assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
@@ -223,19 +227,19 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
     const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' });
     const compiled = buildGltf(validated.document);
     const withLod = attachModelLods(compiled, doc);
+    assert.ok(
+      !(withLod.document.extensionsUsed as readonly string[] | undefined)?.includes('MSFT_lod'),
+    );
     const sceneNodes = withLod.document.scenes[0]?.nodes ?? [];
     const lod0 = withLod.document.nodes.find((n) => n.name === `${doc.id}_LOD0`)!;
-    assert.ok(lod0 && lod0.extensions?.MSFT_lod?.ids.length === 2);
-    assert.deepEqual(lod0.extras?.ashfox?.lod?.distances, DEFAULT_MODEL_LOD_DISTANCES);
+    assert.ok(lod0 && lod0.extras?.ashfoxTier === 0);
+    assert.deepEqual(lod0.extras?.ashfoxLod?.distances, DEFAULT_MODEL_LOD_DISTANCES);
     const lod1Idx = withLod.document.nodes.findIndex((n) => n.name === `${doc.id}_LOD1`);
     const lod2Idx = withLod.document.nodes.findIndex((n) => n.name === `${doc.id}_LOD2`);
-    // MSFT_lod: lower tiers hang off LOD0.ids only; scene roots must not stack them.
     assert.ok(sceneNodes.includes(withLod.document.nodes.indexOf(lod0)));
-    assert.ok(
-      !sceneNodes.includes(lod1Idx) && !sceneNodes.includes(lod2Idx),
-      `${doc.id} scene lists LOD1/LOD2`,
-    );
-    assert.deepEqual(lod0.extensions?.MSFT_lod?.ids, [lod1Idx, lod2Idx]);
+    assert.ok(sceneNodes.includes(lod1Idx) && sceneNodes.includes(lod2Idx));
+    assert.equal(withLod.document.nodes[lod1Idx]!.extras?.ashfoxTier, 1);
+    assert.equal(withLod.document.nodes[lod2Idx]!.extras?.ashfoxTier, 2);
 
     const report = await validator.validateBytes(toGlbBytes(withLod.document, withLod.binary));
     assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));

@@ -43,14 +43,9 @@ const nodeInstances = (node: GltfNode, accessors: readonly GltfAccessor[]): numb
 const collectExplicitTiers = (nodes: readonly GltfNode[]): Map<number, 0 | 1 | 2> => {
   const explicitTiers = new Map<number, 0 | 1 | 2>();
   nodes.forEach((node, idx) => {
-    const tier = nodeLodTier(node.name);
+    const extTier = node.extras?.ashfoxTier;
+    const tier = extTier === 0 || extTier === 1 || extTier === 2 ? extTier : nodeLodTier(node.name);
     if (tier !== null) explicitTiers.set(idx, tier);
-    const lodIds = node.extensions?.MSFT_lod?.ids;
-    if (!lodIds) return;
-    if (!explicitTiers.has(idx)) explicitTiers.set(idx, 0);
-    lodIds.forEach((targetIdx, pos) => {
-      if (!explicitTiers.has(targetIdx)) explicitTiers.set(targetIdx, pos === 0 ? 1 : 2);
-    });
   });
   return explicitTiers;
 };
@@ -92,7 +87,6 @@ const visitGlbNode = (s: NodeTraverseState, idx: number, inheritedTier: 0 | 1 | 
   if (s.explicitTiers.has(idx)) s.hasTier[tier] = true;
   accumulateNodeMesh(node, tier, s.gltf, s.trianglesByTier, s.verticesByTier);
   for (const child of node.children ?? []) visitGlbNode(s, child, tier);
-  for (const lodIdx of node.extensions?.MSFT_lod?.ids ?? []) visitGlbNode(s, lodIdx, tier);
 };
 
 const traverseGlbNodes = (

@@ -451,25 +451,19 @@ world odd_extent {
     (hDoc.accessors[hDoc.meshes[0]!.primitives[0]!.attributes.POSITION]!.max?.[1] ?? -99) >= 0,
   );
 
-  // Verify alternative LOD1/LOD2 chunk nodes live in MSFT_lod.ids rather than active root children
+  // Verify [LOD0, LOD1, LOD2] are direct children of root node without MSFT_lod
   const c0Doc = parseGlbJson(oceanBundle.chunks[0]!.glbBytes) as {
+    extensionsUsed?: string[];
     nodes: {
       name: string;
       children?: number[];
-      extensions?: { MSFT_lod?: { ids: number[] } };
+      extras?: { ashfoxTier?: number; ashfoxLod?: { distances?: number[] } };
     }[];
   };
+  assert.ok(!c0Doc.extensionsUsed?.includes('MSFT_lod'));
   const rootNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
-  assert.ok(
-    rootNames.includes('c_0_0_LOD0') &&
-      !rootNames.includes('c_0_0_LOD1') &&
-      !rootNames.includes('c_0_0_LOD2'),
-  );
-  const lod0Node = c0Doc.nodes.find((n) => n.name === 'c_0_0_LOD0')!;
-  assert.deepEqual(
-    (lod0Node.extensions?.MSFT_lod?.ids ?? []).map((idx) => c0Doc.nodes[idx]!.name),
-    ['c_0_0_LOD1', 'c_0_0_LOD2'],
-  );
+  assert.deepEqual(rootNames, ['c_0_0_LOD0', 'c_0_0_LOD1', 'c_0_0_LOD2']);
+  assert.ok(Array.isArray(c0Doc.nodes[0]!.extras?.ashfoxLod?.distances));
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

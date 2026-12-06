@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readLodDistances } from './helpers';
+import { readAshfoxLodMeta, readLodDistances } from './helpers';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from './tuning';
 import { isWorldWaterMesh } from './worldFlora';
 import type {
@@ -108,7 +108,9 @@ export function bindHorizonTiles(
 }
 
 function resolveChunkLodTier(obj: THREE.Object3D): number | null {
-  const raw = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
+  const ud = obj.userData as { ashfoxTier?: unknown; ashfoxLod?: unknown } | undefined;
+  if (ud?.ashfoxTier === 0 || ud?.ashfoxTier === 1 || ud?.ashfoxTier === 2) return ud.ashfoxTier;
+  const raw = ud?.ashfoxLod;
   if (raw === 0 || raw === 1 || raw === 2) return raw;
   if (typeof raw === 'string') {
     const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
@@ -136,11 +138,7 @@ export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined 
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);
   let owner: THREE.Object3D | null = tiers[0]!.parent;
-  while (
-    owner &&
-    owner !== root &&
-    !(owner.userData as { ashfox?: { lod?: unknown } })?.ashfox?.lod
-  ) {
+  while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
     owner = owner.parent;
   }
   const dists = readLodDistances(owner ?? root);

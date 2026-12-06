@@ -65,8 +65,9 @@ const rotateVec3ByQuat = (
 
 const transformInstancedNode = (
   node: GltfNode,
-  c: readonly [number, number, number],
-  h: readonly [number, number, number],
+  bounds: PositionBounds,
+  pt: readonly [number, number, number],
+  ps: readonly [number, number, number],
   doc: GltfDocument,
   binary: Uint8Array,
   writer: GltfBinaryWriter,
@@ -84,17 +85,26 @@ const transformInstancedNode = (
   const nextTr = new Array<number>(tr.length);
   const nextSc = new Array<number>(tr.length);
   for (let i = 0; i < tr.length / 3; i += 1) {
-    const [sx, sy, sz] = sc ? [sc[i * 3]!, sc[i * 3 + 1]!, sc[i * 3 + 2]!] : [1, 1, 1];
+    const [sx, sy, sz] = sc
+      ? [sc[i * 3]! / ps[0], sc[i * 3 + 1]! / ps[1], sc[i * 3 + 2]! / ps[2]]
+      : [1 / ps[0], 1 / ps[1], 1 / ps[2]];
     const q: [number, number, number, number] = ro
       ? [ro[i * 4]!, ro[i * 4 + 1]!, ro[i * 4 + 2]!, ro[i * 4 + 3]!]
       : [0, 0, 0, 1];
-    const d = rotateVec3ByQuat([sx * c[0], sy * c[1], sz * c[2]], q);
+    const d = rotateVec3ByQuat(
+      [sx * bounds.center[0], sy * bounds.center[1], sz * bounds.center[2]],
+      q,
+    );
     [nextTr[i * 3], nextTr[i * 3 + 1], nextTr[i * 3 + 2]] = [
-      tr[i * 3]! + d[0],
-      tr[i * 3 + 1]! + d[1],
-      tr[i * 3 + 2]! + d[2],
+      (tr[i * 3]! - pt[0]) / ps[0] + d[0],
+      (tr[i * 3 + 1]! - pt[1]) / ps[1] + d[1],
+      (tr[i * 3 + 2]! - pt[2]) / ps[2] + d[2],
     ];
-    [nextSc[i * 3], nextSc[i * 3 + 1], nextSc[i * 3 + 2]] = [sx * h[0], sy * h[1], sz * h[2]];
+    [nextSc[i * 3], nextSc[i * 3 + 1], nextSc[i * 3 + 2]] = [
+      sx * bounds.halfExtent[0],
+      sy * bounds.halfExtent[1],
+      sz * bounds.halfExtent[2],
+    ];
   }
   const rotAttr =
     inst.attributes.ROTATION === undefined ? {} : { ROTATION: inst.attributes.ROTATION };
@@ -122,8 +132,11 @@ export const transformNodeForBounds = (
   writer: GltfBinaryWriter,
   parent?: GltfNode,
 ): GltfNode => {
-  const pt = parent?.translation ?? [0, 0, 0];
-  const ps = parent?.scale ?? [1, 1, 1];
+  const pt: readonly [number, number, number] = parent?.translation ?? [0, 0, 0];
+  const ps: readonly [number, number, number] = parent?.scale ?? [1, 1, 1];
+  if (node.extensions?.EXT_mesh_gpu_instancing) {
+    return transformInstancedNode(node, bounds, pt, ps, doc, binary, writer);
+  }
   const c: readonly [number, number, number] = [
     (bounds.center[0] - pt[0]) / ps[0],
     (bounds.center[1] - pt[1]) / ps[1],
@@ -134,9 +147,6 @@ export const transformNodeForBounds = (
     bounds.halfExtent[1] / ps[1],
     bounds.halfExtent[2] / ps[2],
   ];
-  if (node.extensions?.EXT_mesh_gpu_instancing) {
-    return transformInstancedNode(node, c, h, doc, binary, writer);
-  }
   const s = node.scale ?? [1, 1, 1];
   const t = node.translation ?? [0, 0, 0];
   const d = rotateVec3ByQuat(

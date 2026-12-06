@@ -14,8 +14,6 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
-/** Index of refraction of fresh and sea water (KHR_materials_ior). */
-const WATER_IOR = WORLD_WATER_TUNING.ior;
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
 const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
 const RIPPLE_PX = WORLD_WATER_TUNING.ripplePx;
@@ -257,7 +255,6 @@ const buildWaterMaterial = (
   normalTexture: { index: normalTexture, scale: WORLD_WATER_TUNING.normalScale },
   alphaMode: 'BLEND',
   doubleSided,
-  extensions: { KHR_materials_ior: { ior: WATER_IOR } },
   extras: {
     ashfoxWater: {
       flowSpeed: water.flowSpeed,

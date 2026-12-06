@@ -143,17 +143,25 @@ for (const stream of [oak.trunk.normals, oak.leafBlocks!.normals]) {
 const lodWriter = new GltfBinaryWriter();
 const lodMeshes: GltfMesh[] = [];
 const lodNodes: GltfNode[] = [];
-const lodChildren: number[] = [];
+const tierChildren: [number[], number[], number[]] = [[], [], []];
 const testInstances = [{ asset: 'oak_tree', position: [0, 0, 0] as const, rotationY: 0, scale: 1 }];
-emitGpuInstancedGroup('oak_tree', testInstances, lodWriter, lodMeshes, lodNodes, lodChildren, 0, {
+emitGpuInstancedGroup('oak_tree', testInstances, lodWriter, lodMeshes, lodNodes, tierChildren, 0, {
   leafBlock: () => 1,
 });
-assert.ok(lodNodes[0]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-assert.deepEqual(lodNodes[0]!.extensions?.MSFT_lod?.ids, [1, 2]);
-assert.equal(lodNodes[1]!.name, 'inst_oak_tree_LOD1');
-assert.equal(lodNodes[2]!.name, 'inst_oak_tree_LOD2');
-assert.ok(lodNodes[1]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
-assert.ok(lodNodes[2]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
+assert.equal(tierChildren[0].length, 2, 'LOD0 emits scatter_solid + leaf_shell instanced nodes');
+assert.equal(tierChildren[1].length, 2, 'LOD1 emits scatter_solid + leaf_shell instanced nodes');
+assert.equal(tierChildren[2].length, 2, 'LOD2 emits scatter_solid + leaf_shell instanced nodes');
+assert.ok(lodNodes[tierChildren[0][0]!]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
+assert.equal(lodNodes[tierChildren[0][0]!]!.extras?.ashfoxRole, 'scatter_solid');
+assert.equal(lodNodes[tierChildren[0][1]!]!.extras?.ashfoxRole, 'leaf_shell');
+assert.equal(lodNodes[tierChildren[0][1]!]!.extras?.ashfoxCastShadow, false);
+assert.equal(lodNodes[tierChildren[1][0]!]!.name, 'inst_oak_tree_LOD1');
+assert.equal(lodNodes[tierChildren[2][0]!]!.name, 'inst_oak_tree_LOD2');
+assert.equal(lodNodes[tierChildren[2][0]!]!.extras?.ashfoxCastShadow, false);
+assert.equal(lodNodes[tierChildren[2][1]!]!.extras?.ashfoxRole, 'leaf_shell');
+assert.equal(lodNodes[tierChildren[2][1]!]!.extras?.ashfoxCastShadow, false);
+assert.ok(lodNodes[tierChildren[1][0]!]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
+assert.ok(lodNodes[tierChildren[2][0]!]!.extensions?.EXT_mesh_gpu_instancing !== undefined);
 
 // 4. Dedicated 512x512 2x2 Botanical Shoot Atlas: 4 distinct species quadrants with PBR + non-overlapping palettes.
 const shootAtlas = buildBotanicalShootAtlas();

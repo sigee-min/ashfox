@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {
   measureBaseGeometry,
   measureNodesGeometry,
-  resolveAshfoxLodTier,
+  visitTierRoots,
   type MeshGeomStats,
 } from './worldLoadHelp';
 
@@ -84,9 +84,7 @@ const SCALE_SCRATCH = new THREE.Vector3();
 const collectLodGroups = (root: THREE.Object3D | undefined): Map<string, THREE.Object3D[]> => {
   const tiers = new Map<string, THREE.Object3D[]>();
   if (!root) return tiers;
-  root.traverse((obj) => {
-    const tier = resolveAshfoxLodTier(obj);
-    if (tier === null) return;
+  visitTierRoots(root, (obj, tier) => {
     const label = `LOD${tier}`;
     const list = tiers.get(label) ?? [];
     list.push(obj);
@@ -105,25 +103,23 @@ const configureGroupSet = (
     set.tierStats.set(label, measureNodesGeometry(nodes));
     for (const node of nodes) tierRoots.add(node);
   }
-  const lod = (
-    parent.userData as {
-      ashfox?: {
-        lod?: {
-          boundingSphere?: readonly [number, number, number, number];
-          distances?: readonly number[];
-          hysteresis?: number;
-        };
-      };
-    }
-  )?.ashfox?.lod;
+  type LodExtras = {
+    sphere?: readonly [number, number, number, number];
+    boundingSphere?: readonly [number, number, number, number];
+    distances?: readonly number[];
+    hysteresis?: number;
+  };
+  const ud = parent.userData as { ashfoxLod?: LodExtras; ashfox?: { lod?: LodExtras } } | undefined;
+  const lod = ud?.ashfoxLod ?? ud?.ashfox?.lod;
   set.distances =
     lod?.distances && lod.distances.length >= 3
       ? lod.distances.slice(1)
       : set.isChunk
         ? CHUNK_TIER_DISTANCES
         : STRUCTURE_TIER_DISTANCES;
-  if (Array.isArray(lod?.boundingSphere)) {
-    const [x, y, z, r] = lod.boundingSphere;
+  const rawSphere = lod?.sphere ?? lod?.boundingSphere;
+  if (Array.isArray(rawSphere)) {
+    const [x, y, z, r] = rawSphere;
     parent.getWorldScale(SCALE_SCRATCH);
     const scaleMax = Math.max(
       Math.abs(SCALE_SCRATCH.x),
@@ -132,7 +128,7 @@ const configureGroupSet = (
       1,
     );
     set.sphere = new THREE.Sphere(parent.localToWorld(new THREE.Vector3(x, y, z)), r * scaleMax);
-    set.hysteresis = lod.hysteresis ?? GROUP_HYSTERESIS;
+    set.hysteresis = lod?.hysteresis ?? GROUP_HYSTERESIS;
     return;
   }
   set.box = new THREE.Box3().setFromObject(parent);
@@ -143,9 +139,8 @@ const collectLodGroupSets = (
   root: THREE.Object3D,
 ): { readonly sets: LodGroupSet[]; readonly tierRoots: Set<THREE.Object3D> } => {
   const byParent = new Map<THREE.Object3D, LodGroupSet>();
-  root.traverse((obj) => {
-    const tier = resolveAshfoxLodTier(obj);
-    if (tier === null || !obj.parent) return;
+  visitTierRoots(root, (obj, tier) => {
+    if (!obj.parent) return;
     const chunkMatch = CHUNK_NAME_RE.exec(obj.parent.name);
     const set = byParent.get(obj.parent) ?? {
       parent: obj.parent,
@@ -176,10 +171,11 @@ const collectLodGroupSets = (
 
 const pickGroupTier = (set: LodGroupSet, distance: number): string => {
   const [d1 = 96, d2 = 192] = set.distances;
-  const band = set.hysteresis ?? GROUP_HYSTERESIS;
-  const h = (tier: string) => (set.active === tier ? -band : band);
-  if (set.tiers.has('LOD2') && distance >= d2 + h('LOD2')) return 'LOD2';
-  if (set.tiers.has('LOD1') && distance >= d1 + h('LOD1')) return 'LOD1';
+  const rawBand = set.hysteresis ?? GROUP_HYSTERESIS;
+  const band = (d: number) => (rawBand > 0 && rawBand < 1 ? d * rawBand : rawBand);
+  const h = (tier: string, d: number) => (set.active === tier ? -band(d) : band(d));
+  if (set.tiers.has('LOD2') && distance >= d2 + h('LOD2', d2)) return 'LOD2';
+  if (set.tiers.has('LOD1') && distance >= d1 + h('LOD1', d1)) return 'LOD1';
   return set.tiers.has('LOD0') ? 'LOD0' : [...set.tiers.keys()].sort()[0]!;
 };
 

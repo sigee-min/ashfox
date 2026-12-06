@@ -1,4 +1,4 @@
-import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
+import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
 import { buildProceduralPropLod1Bundle, buildProceduralPropLod2Bundle } from './worldPropLod2';
@@ -65,7 +65,36 @@ const buildGroupAttributes = (
   };
 };
 
-const emitInstancedBundleNode = (
+const emitInstancedRoleNode = (
+  name: string,
+  meshName: string,
+  part: PropPart,
+  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
+  writer: GltfBinaryWriter,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+  materialIdx: number,
+  role: 'scatter_solid' | 'leaf_shell',
+  castShadow: boolean,
+): number => {
+  const prim = compilePropPrimitive(writer, part, materialIdx, part.uv1);
+  const meshIdx =
+    meshes.push({
+      name: meshName,
+      primitives: [prim],
+      extras: { ashfoxRole: role, ashfoxCastShadow: castShadow },
+    }) - 1;
+  return (
+    nodes.push({
+      name,
+      mesh: meshIdx,
+      extensions: { EXT_mesh_gpu_instancing: { attributes } },
+      extras: { ashfoxRole: role, ashfoxCastShadow: castShadow },
+    }) - 1
+  );
+};
+
+const emitInstancedBundle = (
   name: string,
   meshName: string,
   bundle: PropBundleView,
@@ -73,35 +102,56 @@ const emitInstancedBundleNode = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
+  targetChildren: number[],
   materialIdx: number,
   mats: ScatterMatFactories,
-): { readonly nodeIdx: number; readonly primCount: number } => {
-  const prims: GltfPrimitive[] = [compilePropPrimitive(writer, bundle.trunk, materialIdx)];
-  if (bundle.leafBlocks && mats.leafBlock) {
-    prims.push(
-      compilePropPrimitive(writer, bundle.leafBlocks, mats.leafBlock(), bundle.leafBlocks.uv1),
-    );
-  }
-  const meshIdx = meshes.push({ name: meshName, primitives: prims }) - 1;
-  const nodeIdx =
-    nodes.push({ name, mesh: meshIdx, extensions: { EXT_mesh_gpu_instancing: { attributes } } }) -
-    1;
-  return { nodeIdx, primCount: prims.length };
+  castShadow: boolean,
+): number => {
+  targetChildren.push(
+    emitInstancedRoleNode(
+      name,
+      meshName,
+      bundle.trunk,
+      attributes,
+      writer,
+      meshes,
+      nodes,
+      materialIdx,
+      'scatter_solid',
+      castShadow,
+    ),
+  );
+  if (!bundle.leafBlocks || !mats.leafBlock) return 1;
+  targetChildren.push(
+    emitInstancedRoleNode(
+      `${name}_leaves`,
+      `${meshName}_leaves`,
+      bundle.leafBlocks,
+      attributes,
+      writer,
+      meshes,
+      nodes,
+      mats.leafBlock(),
+      'leaf_shell',
+      false,
+    ),
+  );
+  return 2;
 };
 
-const attachInstancedLods = (
+const emitInstancedLod12 = (
   asset: string,
   bundle: PropBundleView,
   attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
-  lod0NodeIdx: number,
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
+  tierChildren: readonly [number[], number[], number[]],
   materialIdx: number,
   mats: ScatterMatFactories,
 ): void => {
   if (bundle.lod1) {
-    const l1 = emitInstancedBundleNode(
+    emitInstancedBundle(
       `inst_${asset}_LOD1`,
       `archlod1_${asset}`,
       { trunk: bundle.lod1, leafBlocks: null },
@@ -109,16 +159,14 @@ const attachInstancedLods = (
       writer,
       meshes,
       nodes,
+      tierChildren[1],
       materialIdx,
       {},
+      true,
     );
-    nodes[lod0NodeIdx]!.extensions = {
-      ...nodes[lod0NodeIdx]!.extensions,
-      MSFT_lod: { ids: [l1.nodeIdx] },
-    };
     return;
   }
-  const l1 = emitInstancedBundleNode(
+  emitInstancedBundle(
     `inst_${asset}_LOD1`,
     `scatter_${asset}_LOD1`,
     buildProceduralPropLod1Bundle(asset),
@@ -126,10 +174,12 @@ const attachInstancedLods = (
     writer,
     meshes,
     nodes,
+    tierChildren[1],
     materialIdx,
     mats,
+    true,
   );
-  const l2 = emitInstancedBundleNode(
+  emitInstancedBundle(
     `inst_${asset}_LOD2`,
     `scatter_${asset}_LOD2`,
     buildProceduralPropLod2Bundle(asset),
@@ -137,29 +187,27 @@ const attachInstancedLods = (
     writer,
     meshes,
     nodes,
+    tierChildren[2],
     materialIdx,
     mats,
+    false,
   );
-  nodes[lod0NodeIdx]!.extensions = {
-    ...nodes[lod0NodeIdx]!.extensions,
-    MSFT_lod: { ids: [l1.nodeIdx, l2.nodeIdx] },
-  };
 };
 
-/** Emits one `EXT_mesh_gpu_instancing` node with MSFT_lod LOD1/LOD2 for dense repeated scatter species. */
+/** Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes into their respective chunk tier lists. */
 export const emitGpuInstancedGroup = (
   asset: string,
   group: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
-  children: number[],
+  tierChildren: readonly [number[], number[], number[]],
   materialIdx: number,
   mats: ScatterMatFactories,
 ): number => {
   const bundle = resolvePropBundle(asset);
   const attributes = buildGroupAttributes(group, classifyPropAsset(asset).species, writer);
-  const lod0 = emitInstancedBundleNode(
+  const lod0Draws = emitInstancedBundle(
     `inst_${asset}`,
     `scatter_${asset}`,
     bundle,
@@ -167,20 +215,21 @@ export const emitGpuInstancedGroup = (
     writer,
     meshes,
     nodes,
+    tierChildren[0],
     materialIdx,
     mats,
+    true,
   );
-  children.push(lod0.nodeIdx);
-  attachInstancedLods(
+  emitInstancedLod12(
     asset,
     bundle,
     attributes,
-    lod0.nodeIdx,
     writer,
     meshes,
     nodes,
+    tierChildren,
     materialIdx,
     mats,
   );
-  return lod0.primCount;
+  return lod0Draws;
 };

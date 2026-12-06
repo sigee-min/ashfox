@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
-import { CAM_SCRATCH, resolveRelUrl, resolveWorldPos } from './helpers';
+import { CAM_SCRATCH, findAshfoxLodMeta, resolveRelUrl, resolveWorldPos } from './helpers';
 import { ASHFOX_REFL_DETAIL_LAYER } from './tuning';
 import type { AshfoxCameraTarget } from './types';
 import {
@@ -122,17 +122,23 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     chunkRoot.name = `c_${task.cx}_${task.cz}`;
     const lod = buildChunkLodGroup(chunkRoot);
     if (lod) {
+      const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
+      const dists = ashfoxLod?.distances;
+      const hysteresis = ashfoxLod?.hysteresis ?? 0.15;
       const cxW = (task.meta.boundsMin[0] + task.meta.boundsMax[0]) * 0.5;
       const cyW = (task.meta.boundsMin[1] + task.meta.boundsMax[1]) * 0.5;
       const czW = (task.meta.boundsMin[2] + task.meta.boundsMax[2]) * 0.5;
       lod.position.set(cxW, cyW, czW);
-      for (const lv of lod.levels) {
+      lod.levels.forEach((lv, i) => {
+        if (dists?.[i] !== undefined) lv.distance = dists[i]!;
+        lv.hysteresis = hysteresis;
+        lv.object.visible = i === 0;
         lv.object.position.set(
           lv.object.position.x - cxW,
           lv.object.position.y - cyW,
           lv.object.position.z - czW,
         );
-      }
+      });
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
     }
     bindWorldRootPom(chunkRoot, root);

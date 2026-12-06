@@ -146,88 +146,11 @@ const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 type Pt2 = readonly [number, number];
 
-const cross2 = (o: Pt2, a: Pt2, b: Pt2): number =>
-  (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-
-const convexHullCcw = (pts: Pt2[]): Pt2[] => {
-  const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (sorted.length <= 2) return sorted;
-  const lower: Pt2[] = [];
-  for (const p of sorted) {
-    while (lower.length >= 2 && cross2(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0)
-      lower.pop();
-    lower.push(p);
-  }
-  const upper: Pt2[] = [];
-  for (let i = sorted.length - 1; i >= 0; i -= 1) {
-    const p = sorted[i]!;
-    while (upper.length >= 2 && cross2(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0)
-      upper.pop();
-    upper.push(p);
-  }
-  lower.pop();
-  upper.pop();
-  return [...lower, ...upper];
-};
-
-const outerIntersect = (a1: Pt2, a2: Pt2, b1: Pt2, b2: Pt2): Pt2 | null => {
-  const [dax, day] = [a2[0] - a1[0], a2[1] - a1[1]];
-  const [dbx, dby] = [b2[0] - b1[0], b2[1] - b1[1]];
-  const denom = dax * dby - day * dbx;
-  if (Math.abs(denom) < 1e-8) return null;
-  const t = ((b1[0] - a1[0]) * dby - (b1[1] - a1[1]) * dbx) / denom;
-  const s = ((b1[0] - a1[0]) * day - (b1[1] - a1[1]) * dax) / denom;
-  if (t < 1 - 1e-6 || s < 1 - 1e-6) return null;
-  const q: Pt2 = [a1[0] + dax * t, a1[1] + day * t];
-  return q[0] >= -1e-4 && q[0] <= 1 + 1e-4 && q[1] >= -1e-4 && q[1] <= 1 + 1e-4
-    ? [clamp01(q[0]), clamp01(q[1])]
-    : null;
-};
-
-const findBestEdgeMerge = (pts: readonly Pt2[]) => {
-  let bestIdx = -1;
-  let bestQ: Pt2 | null = null;
-  let bestArea = Infinity;
-  const m = pts.length;
-  for (let i = 0; i < m; i += 1) {
-    const p0 = pts[(i - 1 + m) % m]!;
-    const p1 = pts[i]!;
-    const p2 = pts[(i + 1) % m]!;
-    const p3 = pts[(i + 2) % m]!;
-    const q = outerIntersect(p0, p1, p3, p2);
-    if (!q) continue;
-    const area = Math.abs(cross2(q, p1, p2));
-    if (area < bestArea) [bestArea, bestIdx, bestQ] = [area, i, q];
-  }
-  return bestIdx >= 0 && bestQ ? { bestIdx, bestQ } : null;
-};
-
-const dropSmallestCorner = (pts: Pt2[]): void => {
-  let minArea = Infinity;
-  let drop = 0;
-  for (let i = 0; i < pts.length; i += 1) {
-    const prev = pts[(i - 1 + pts.length) % pts.length]!;
-    const nxt = pts[(i + 1) % pts.length]!;
-    const a = Math.abs(cross2(prev, pts[i]!, nxt));
-    if (a < minArea) [minArea, drop] = [a, i];
-  }
-  pts.splice(drop, 1);
-};
-
-const reduceHullToMax6 = (hull: Pt2[]): Pt2[] => {
-  const pts = [...hull];
-  while (pts.length > 6) {
-    const merge = findBestEdgeMerge(pts);
-    if (!merge) break;
-    if ((merge.bestIdx + 1) % pts.length > merge.bestIdx) pts.splice(merge.bestIdx, 2, merge.bestQ);
-    else {
-      pts[merge.bestIdx] = merge.bestQ;
-      pts.shift();
-    }
-  }
-  while (pts.length > 6) dropSmallestCorner(pts);
-  return pts;
-};
+interface RowSpanUv {
+  readonly x0: number;
+  readonly x1: number;
+  readonly yUp: number;
+}
 
 const scanRowAlphaBounds = (
   rgba: Uint8Array,
@@ -245,10 +168,32 @@ const scanRowAlphaBounds = (
   return maxX >= minX ? [minX, maxX] : null;
 };
 
+const scoreApexX = (
+  spans: readonly RowSpanUv[],
+  bx0: number,
+  bx1: number,
+  y0: number,
+  y1: number,
+  ax: number,
+): number => {
+  const dy = Math.max(1e-4, y1 - y0);
+  let covered = 0;
+  for (let i = 0; i < spans.length; i += 1) {
+    const sp = spans[i]!;
+    const f = clamp01((sp.yUp - y0) / dy);
+    const lx = bx0 + (ax - bx0) * f;
+    const rx = bx1 + (ax - bx1) * f;
+    const overlap = Math.min(sp.x1, rx) - Math.max(sp.x0, lx);
+    if (overlap > 0) covered += overlap;
+  }
+  return covered;
+};
+
 const computeCellHullUv = (rgba: Uint8Array, size: number, gutter: number): readonly Pt2[] => {
   const inner = Math.max(1, size - 2 * gutter);
   const pad = 1.5 / inner;
-  const extrema: Pt2[] = [];
+  const spans: RowSpanUv[] = [];
+  let [minX, maxX, minY, maxY] = [1, 0, 1, 0];
   for (let y = gutter; y < size - gutter; y += 1) {
     const span = scanRowAlphaBounds(rgba, size, gutter, y);
     if (!span) continue;
@@ -256,24 +201,35 @@ const computeCellHullUv = (rgba: Uint8Array, size: number, gutter: number): read
     const x1 = clamp01((span[1] + 1 - gutter) / inner + pad);
     const y0 = clamp01(1 - (y + 1 - gutter) / inner - pad);
     const y1 = clamp01(1 - (y - gutter) / inner + pad);
-    extrema.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+    spans.push({ x0, x1, yUp: (y0 + y1) * 0.5 });
+    if (x0 < minX) minX = x0;
+    if (x1 > maxX) maxX = x1;
+    if (y0 < minY) minY = y0;
+    if (y1 > maxY) maxY = y1;
   }
-  if (extrema.length === 0) {
-    return [
+  if (spans.length === 0) {
+    return Object.freeze([
       [0, 1],
       [1, 1],
-      [1, 0],
       [0.5, 0],
-      [0, 0],
-    ];
+    ] as const);
   }
-  const reduced = reduceHullToMax6(convexHullCcw(extrema));
-  while (reduced.length < 5) {
-    const a = reduced[0]!;
-    const b = reduced[1]!;
-    reduced.splice(1, 0, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
+  const bx0 = clamp01(minX);
+  const bx1 = Math.max(bx0 + 0.05, clamp01(maxX));
+  const y0 = clamp01(minY);
+  const y1 = Math.min(1, Math.max(y0 + 0.05, maxY));
+  let bestApex = (bx0 + bx1) * 0.5;
+  let bestCov = -1;
+  for (let k = 0; k <= 12; k += 1) {
+    const ax = bx0 + (bx1 - bx0) * (0.1 + 0.8 * (k / 12));
+    const cov = scoreApexX(spans, bx0, bx1, y0, y1, ax);
+    if (cov > bestCov) [bestCov, bestApex] = [cov, ax];
   }
-  return Object.freeze(reduced.map(([lu, yUp]) => [lu, 1 - yUp] as const));
+  return Object.freeze([
+    [bx0, 1 - y0],
+    [bx1, 1 - y0],
+    [clamp01(bestApex), 1 - y1],
+  ] as const);
 };
 
 interface BuiltFloraAtlas {

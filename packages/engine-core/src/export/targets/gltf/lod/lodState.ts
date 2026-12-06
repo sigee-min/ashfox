@@ -15,13 +15,14 @@ import type { BakedStaticPropPrimitive } from '../structure/atlasSlice';
 
 export const DEFAULT_STRUCTURE_LOD_DISTANCES: readonly [number, number, number] = [0, 28, 75];
 export const DEFAULT_MODEL_LOD_DISTANCES: readonly [number, number, number] = [0, 18, 45];
-export const DEFAULT_LOD_HYSTERESIS = 2.5;
+export const DEFAULT_LOD_HYSTERESIS = 0.15;
 
 const ATTR_KEYS = [
   'POSITION',
   'NORMAL',
   'TANGENT',
   'TEXCOORD_0',
+  'TEXCOORD_1',
   'COLOR_0',
   'JOINTS_0',
   'WEIGHTS_0',
@@ -29,8 +30,8 @@ const ATTR_KEYS = [
 
 interface AshfoxLodMetadata {
   readonly distances: readonly number[];
+  readonly sphere: readonly [number, number, number, number];
   readonly hysteresis: number;
-  readonly boundingSphere: readonly [number, number, number, number];
 }
 
 export type GltfLodNode = GltfNode;
@@ -100,12 +101,12 @@ export const initLodState = (c: CompiledGltf, opts: AttachLodOptions): LodEmitSt
 /** Build canonical Ashfox LOD metadata attached to the root node extras. */
 export const buildLodDocumentMetadata = (
   distances: readonly [number, number, number],
-  boundingSphere: readonly [number, number, number, number],
+  sphere: readonly [number, number, number, number],
   hysteresis = DEFAULT_LOD_HYSTERESIS,
 ): AshfoxLodMetadata => ({
   distances: [...distances],
+  sphere: [...sphere],
   hysteresis,
-  boundingSphere: [...boundingSphere],
 });
 
 /** Compute quantized translation/scale node properties for a bounded LOD mesh. */
@@ -186,7 +187,7 @@ export const finalizeLodGltf = (
   binary.set(c.binary, 0);
   binary.set(tail, baseLen);
   const bv = c.document.bufferViews ?? [];
-  const used = new Set<GltfExtensionName>([...(c.document.extensionsUsed ?? []), 'MSFT_lod']);
+  const used = new Set<GltfExtensionName>(c.document.extensionsUsed ?? []);
   const req = new Set<GltfExtensionName>(c.document.extensionsRequired ?? []);
   if (st.writer.state.usesMeshQuantization)
     [used.add('KHR_mesh_quantization'), req.add('KHR_mesh_quantization')];

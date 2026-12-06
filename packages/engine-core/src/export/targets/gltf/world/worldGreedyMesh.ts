@@ -1,34 +1,26 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import {
-  TERRAIN_ATLAS_SPEC,
-  TERRAIN_ATLAS_TILES,
-  atlasTileIndex,
-  sheetUvToArrayLayer,
-} from './worldAtlas';
+import { TERRAIN_ATLAS_SPEC, sheetUvToArrayLayer } from './worldAtlas';
 import { borderWallBottom } from './worldBorder';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { columnGridIndex, type ChunkColumnScratch } from './worldColumns';
 import {
-  columnSolidIntervals,
-  subtractInterval,
+  FALLBACK_STRATA,
+  STRATA_INDICES,
+  buildStrataBandsForSpan,
+  collectExposedRiserSpans,
   type RiserDir,
   type RiserGrid,
 } from './worldRisers';
-import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
-import { computePointSkyAccess, sampleColumnSkyLight } from './worldSkyLight';
+import {
+  computePointSkyAccess,
+  isBuriedInsideBuildingFootprint,
+  sampleColumnSkyLight,
+} from './worldSkyLight';
 import { aoQuadUv1, computeRiserCornerAo, computeTopCornerAo } from './worldTerrainAo';
 
-const STRATA_INDICES: readonly (readonly [number, number, number])[] = TERRAIN_ATLAS_TILES.map(
-  (tile) => {
-    const s = TERRAIN_SURFACE_STRATA[tile];
-    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
-  },
-);
-const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
-
-const quant15 = (v: number): number => Math.round(clamp01(v) * 15);
-const dequant15 = (q: number): number => q / 15;
+const quantAo = (v: number, steps: number): number => Math.round(clamp01(v) * steps);
+const dequantAo = (q: number, steps: number): number => q / steps;
 
 const decodeAoU = (u: number): number => clamp01((u * 16 - 0.5) / 15);
 
@@ -70,6 +62,44 @@ interface TopCellData {
   readonly visited: Uint8Array;
 }
 
+const writeCellAo = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  n: number,
+  originX: number,
+  originZ: number,
+  stepM: number,
+  computeAo: boolean,
+  aoSteps: number,
+  lx: number,
+  lz: number,
+  out: TopCellData,
+): void => {
+  const idx = lz * n + lx;
+  const [wx, wz, h] = [
+    originX + (lx + 0.5) * stepM,
+    originZ + (lz + 0.5) * stepM,
+    out.heights[idx]!,
+  ];
+  if (computeAo) {
+    const ao = computeTopCornerAo(product, scratch, n, originX, originZ, stepM, lx, lz);
+    out.q0[idx] = quantAo(decodeAoU(ao.uv1[0]!), aoSteps);
+    out.q1[idx] = quantAo(decodeAoU(ao.uv1[2]!), aoSteps);
+    out.q2[idx] = quantAo(decodeAoU(ao.uv1[4]!), aoSteps);
+    out.q3[idx] = quantAo(decodeAoU(ao.uv1[6]!), aoSteps);
+    out.flip[idx] = ao.flip ? 1 : 0;
+    return;
+  }
+  const sky = quantAo(
+    sampleColumnSkyLight(product, columnGridIndex(product.heightfield, wx, wz), wx, wz, h),
+    aoSteps,
+  );
+  out.q0[idx] = sky;
+  out.q1[idx] = sky;
+  out.q2[idx] = sky;
+  out.q3[idx] = sky;
+};
+
 const buildTopCellData = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -80,41 +110,32 @@ const buildTopCellData = (
   computeAo: boolean,
 ): TopCellData => {
   const total = n * n;
-  const heights = new Float32Array(total);
-  const layers = new Uint16Array(total);
-  const q0 = new Uint8Array(total);
-  const q1 = new Uint8Array(total);
-  const q2 = new Uint8Array(total);
-  const q3 = new Uint8Array(total);
-  const flip = new Uint8Array(total);
-  const visited = new Uint8Array(total);
-  const hf = product.heightfield;
+  const out: TopCellData = {
+    heights: new Float32Array(total),
+    layers: new Uint16Array(total),
+    q0: new Uint8Array(total),
+    q1: new Uint8Array(total),
+    q2: new Uint8Array(total),
+    q3: new Uint8Array(total),
+    flip: new Uint8Array(total),
+    visited: new Uint8Array(total),
+  };
+  const [aoSteps, insetM] = [computeAo ? 5 : 3, stepM <= 1 ? 1.0 : 1.0 + 0.5 * stepM];
   for (let lz = 0; lz < n; lz += 1) {
     const wz = originZ + (lz + 0.5) * stepM;
     for (let lx = 0; lx < n; lx += 1) {
       const idx = lz * n + lx;
-      const wx = originX + (lx + 0.5) * stepM;
-      const h = scratch.heights[idx]!;
-      heights[idx] = h;
-      layers[idx] = scratch.slots[idx]!;
-      if (computeAo) {
-        const ao = computeTopCornerAo(product, scratch, n, originX, originZ, stepM, lx, lz);
-        q0[idx] = quant15(decodeAoU(ao.uv1[0]!));
-        q1[idx] = quant15(decodeAoU(ao.uv1[2]!));
-        q2[idx] = quant15(decodeAoU(ao.uv1[4]!));
-        q3[idx] = quant15(decodeAoU(ao.uv1[6]!));
-        flip[idx] = ao.flip ? 1 : 0;
-      } else {
-        const gIdx = columnGridIndex(hf, wx, wz);
-        const sky = quant15(sampleColumnSkyLight(product, gIdx, wx, wz, h));
-        q0[idx] = sky;
-        q1[idx] = sky;
-        q2[idx] = sky;
-        q3[idx] = sky;
+      const [wx, h] = [originX + (lx + 0.5) * stepM, scratch.heights[idx]!];
+      out.heights[idx] = h;
+      out.layers[idx] = scratch.slots[idx]!;
+      if (isBuriedInsideBuildingFootprint(product, wx, wz, h, insetM)) {
+        out.visited[idx] = 1;
+        continue;
       }
+      writeCellAo(product, scratch, n, originX, originZ, stepM, computeAo, aoSteps, lx, lz, out);
     }
   }
-  return { heights, layers, q0, q1, q2, q3, flip, visited };
+  return out;
 };
 
 const isUniformCellAo = (d: TopCellData, i: number): boolean =>
@@ -158,6 +179,7 @@ const emitTopCellRect = (
   originX: number,
   originZ: number,
   stepM: number,
+  aoSteps: number,
   lx: number,
   lz: number,
   buf: TerrainMeshBuffers,
@@ -173,10 +195,10 @@ const emitTopCellRect = (
   const [x0, z0, uW, uH] = [originX + lx * stepM, originZ + lz * stepM, w * stepM, hCells * stepM];
   const [x1, z1, y] = [x0 + uW, z0 + uH, d.heights[start]!];
   const uv1 = aoQuadUv1(
-    dequant15(d.q0[start]!),
-    dequant15(d.q1[start]!),
-    dequant15(d.q2[start]!),
-    dequant15(d.q3[start]!),
+    dequantAo(d.q0[start]!, aoSteps),
+    dequantAo(d.q1[start]!, aoSteps),
+    dequantAo(d.q2[start]!, aoSteps),
+    dequantAo(d.q3[start]!, aoSteps),
     d.layers[start]!,
   );
   pushTerrainQuad(
@@ -200,12 +222,13 @@ export const emitGreedyTopFaces = (
   buf: TerrainMeshBuffers,
   computeAo = true,
 ): void => {
+  const aoSteps = computeAo ? 5 : 3;
   const d = buildTopCellData(product, scratch, n, originX, originZ, stepM, computeAo);
   for (let lz = 0; lz < n; lz += 1) {
     for (let lx = 0; lx < n; lx += 1) {
       const start = lz * n + lx;
       if (!d.visited[start]) {
-        emitTopCellRect(d, n, originX, originZ, stepM, lx, lz, buf);
+        emitTopCellRect(d, n, originX, originZ, stepM, aoSteps, lx, lz, buf);
       }
     }
   }
@@ -251,7 +274,13 @@ const emitRiserStrataQuad = (
     [ax, cy0, az, bx, cy0, bz, bx, cy1, bz, ax, cy1, az],
     [isX ? d.sign : 0, 0, isX ? 0 : d.sign],
     [0, hSpan, uSpan, hSpan, uSpan, 0, 0, 0],
-    aoQuadUv1(dequant15(qAo0), dequant15(qAo1), dequant15(qAo2), dequant15(qAo3), layer),
+    aoQuadUv1(
+      dequantAo(qAo0, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
+      dequantAo(qAo1, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
+      dequantAo(qAo2, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
+      dequantAo(qAo3, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
+      layer,
+    ),
     flip,
     skyAccess,
   );
@@ -268,27 +297,6 @@ interface RiserBandRun {
   readonly flip: boolean;
 }
 
-const buildStrataBandsForSpan = (
-  yBot: number,
-  yTop: number,
-  top: number,
-  strata: readonly [number, number, number],
-): readonly (readonly [number, number, number])[] => {
-  const topCapBot = Math.max(yBot, top - 1);
-  const midBot = Math.max(yBot, top - 1 - STRATA_MID_DEPTH);
-  const bands: [number, number, number][] = [];
-  if (yTop > topCapBot && topCapBot < top) {
-    bands.push([topCapBot, yTop, strata[0]]);
-  } else if (yTop === top && yTop - yBot >= 1 && yBot < top - 1) {
-    bands.push([top - 1, top, strata[0]]);
-  }
-  const midTop = Math.min(yTop, top - 1);
-  if (midTop > midBot) bands.push([midBot, midTop, strata[1]]);
-  const deepTop = Math.min(yTop, midBot);
-  if (deepTop > yBot) bands.push([yBot, deepTop, strata[2]]);
-  return bands.length > 0 ? bands : [[yBot, yTop, strata[0]]];
-};
-
 const pushBandsForInterval = (
   g: RiserGrid,
   d: RiserDir,
@@ -303,11 +311,13 @@ const pushBandsForInterval = (
   out: RiserBandRun[],
 ): void => {
   const hf = g.product.heightfield;
+  const aoSteps = g.quantized || g.stepM > g.lod0Step ? 3 : 5;
   for (const [cy0, cy1, layer] of buildStrataBandsForSpan(yBot, yTop, top, strata)) {
     if (cy1 <= cy0 + 1e-4) continue;
     if (g.quantized || g.stepM > g.lod0Step) {
-      const q = quant15(
+      const q = quantAo(
         sampleColumnSkyLight(g.product, columnGridIndex(hf, wx, wz), wx, wz, (cy0 + cy1) * 0.5),
+        aoSteps,
       );
       out.push({ cy0, cy1, layer, q0: q, q1: q, q2: q, q3: q, flip: false });
       continue;
@@ -329,10 +339,10 @@ const pushBandsForInterval = (
       cy0,
       cy1,
       layer,
-      q0: quant15(decodeAoU(ao.uv1[0]!)),
-      q1: quant15(decodeAoU(ao.uv1[2]!)),
-      q2: quant15(decodeAoU(ao.uv1[4]!)),
-      q3: quant15(decodeAoU(ao.uv1[6]!)),
+      q0: quantAo(decodeAoU(ao.uv1[0]!), aoSteps),
+      q1: quantAo(decodeAoU(ao.uv1[2]!), aoSteps),
+      q2: quantAo(decodeAoU(ao.uv1[4]!), aoSteps),
+      q3: quantAo(decodeAoU(ao.uv1[6]!), aoSteps),
       flip: ao.flip,
     });
   }
@@ -371,41 +381,27 @@ const collectCellRiserBands = (
 ): readonly RiserBandRun[] => {
   const [lx, lz] = d.axis === 'x' ? [u, v] : [v, u];
   const idx = lz * g.n + lx;
-  const top = g.scratch.heights[idx]!;
-  const [nlx, nlz] = [lx + d.dx, lz + d.dz];
+  const [top, nlx, nlz] = [g.scratch.heights[idx]!, lx + d.dx, lz + d.dz];
   const inside = nlx >= 0 && nlz >= 0 && nlx < g.n && nlz < g.n;
   const along0 = (d.axis === 'x' ? g.originZ : g.originX) + v * g.stepM;
-  const alongMid = along0 + g.stepM * 0.5;
-  const wx = d.axis === 'x' ? g.originX + (lx + 0.5) * g.stepM : alongMid;
-  const wz = d.axis === 'x' ? alongMid : g.originZ + (lz + 0.5) * g.stepM;
+  const wx = d.axis === 'x' ? g.originX + (lx + 0.5) * g.stepM : along0 + g.stepM * 0.5;
+  const wz = d.axis === 'x' ? along0 + g.stepM * 0.5 : g.originZ + (lz + 0.5) * g.stepM;
   const [outerWx, outerWz] = [wx + d.dx * g.stepM, wz + d.dz * g.stepM];
   const neighborTop = resolveNeighborTop(g, d, inside, nlx, nlz, fixed, along0, top);
-  const hf = g.product.heightfield;
-  const deepFloor = Math.min(
-    neighborTop,
-    top,
-    hf.heightMin - 8,
-    hf.seaLevel - 28,
-    hf.oceanFloor - 8,
-  );
-  let exposed = columnSolidIntervals(g.product, wx, wz, top, deepFloor, g.stepM);
-  for (const sb of columnSolidIntervals(
-    g.product,
-    outerWx,
-    outerWz,
-    neighborTop,
-    deepFloor,
-    g.stepM,
-  )) {
-    exposed = subtractInterval(exposed, sb);
-  }
+  const exposed = collectExposedRiserSpans(g, wx, wz, outerWx, outerWz, top, neighborTop);
   if (exposed.length === 0) return [];
-  const topTile = g.scratch.tiles[idx]!;
-  const strata = STRATA_INDICES[topTile] ?? FALLBACK_STRATA;
+  const strata = STRATA_INDICES[g.scratch.tiles[idx]!] ?? FALLBACK_STRATA;
+  const [riserInset, faceWx, faceWz] = [
+    g.stepM <= 1 ? 1.0 : 1.0 + 0.5 * g.stepM,
+    (wx + outerWx) * 0.5,
+    (wz + outerWz) * 0.5,
+  ];
   const out: RiserBandRun[] = [];
   for (const [yBot, yTop] of exposed) {
-    if (yTop <= yBot + 1e-4 || (inside && yTop <= hf.oceanFloor - 1)) continue;
-    pushBandsForInterval(g, d, fixed, along0, wx, wz, top, strata, yBot, yTop, out);
+    if (yTop <= yBot + 1e-4 || (inside && yTop <= g.product.heightfield.oceanFloor - 1)) continue;
+    if (!isBuriedInsideBuildingFootprint(g.product, faceWx, faceWz, yTop, riserInset)) {
+      pushBandsForInterval(g, d, fixed, along0, wx, wz, top, strata, yBot, yTop, out);
+    }
   }
   return out;
 };

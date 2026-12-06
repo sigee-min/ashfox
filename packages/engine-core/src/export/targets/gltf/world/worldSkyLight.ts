@@ -1,5 +1,6 @@
 import { clamp, clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { classifyPropAsset } from './worldPropShapes';
 
 interface TreeCanopyItem {
@@ -20,6 +21,7 @@ interface BuildingFootprintBox {
   readonly bottomY: number;
   readonly topY: number;
   readonly sealTopY: number;
+  readonly opaqueInterior: boolean;
 }
 
 interface SkyOcclusionCache {
@@ -74,6 +76,47 @@ const collectTreeBuckets = (
   return { buckets, maxRadius };
 };
 
+const placementToFootprintBox = (
+  p: WorldProduct['settlements'][number]['placements'][number],
+  pl: NonNullable<WorldProduct['settlements'][number]['village']>['plinths'][number] | undefined,
+): BuildingFootprintBox => {
+  const rad = ((p.facingDeg ?? 0) * Math.PI) / 180;
+  const fp = pl ? pl.footprint : p.footprint;
+  const topRef = pl ? pl.topY : p.padElevation;
+  return {
+    cx: pl ? pl.center[0] : p.position[0],
+    cz: pl ? pl.center[1] : p.position[2],
+    hx: fp[0] * 0.5,
+    hz: fp[1] * 0.5,
+    cos: Math.cos(rad),
+    sin: Math.sin(rad),
+    bottomY: pl ? pl.bottomY : p.padElevation - 2,
+    topY: topRef + 7,
+    sealTopY: pl ? pl.topY : p.padElevation + 0.25,
+    opaqueInterior: !(pl?.hasBasement || (p.subterraneanVolumes?.length ?? 0) > 0),
+  };
+};
+
+const synthToFootprintBox = (
+  sb: NonNullable<
+    NonNullable<WorldProduct['settlements'][number]['village']>['synthBuildings']
+  >[number],
+): BuildingFootprintBox => {
+  const rad = ((sb.facingDeg ?? 0) * Math.PI) / 180;
+  return {
+    cx: sb.position[0],
+    cz: sb.position[2],
+    hx: sb.footprint[0] * 0.5,
+    hz: sb.footprint[1] * 0.5,
+    cos: Math.cos(rad),
+    sin: Math.sin(rad),
+    bottomY: sb.bottomY,
+    topY: sb.baseY + sb.heightM,
+    sealTopY: sb.baseY + 0.25,
+    opaqueInterior: true,
+  };
+};
+
 const pushSettlementFootprints = (
   settlement: WorldProduct['settlements'][number],
   boxes: BuildingFootprintBox[],
@@ -81,23 +124,9 @@ const pushSettlementFootprints = (
   const plinthByAlias = new Map(
     (settlement.village?.plinths ?? []).map((pl) => [pl.alias, pl] as const),
   );
-  for (const p of settlement.placements) {
-    const pl = plinthByAlias.get(p.alias);
-    const rad = ((p.facingDeg ?? 0) * Math.PI) / 180;
-    const fp = pl ? pl.footprint : p.footprint;
-    const topRef = pl ? pl.topY : p.padElevation;
-    boxes.push({
-      cx: pl ? pl.center[0] : p.position[0],
-      cz: pl ? pl.center[1] : p.position[2],
-      hx: fp[0] * 0.5,
-      hz: fp[1] * 0.5,
-      cos: Math.cos(rad),
-      sin: Math.sin(rad),
-      bottomY: pl ? pl.bottomY : p.padElevation - 2,
-      topY: topRef + 7,
-      sealTopY: pl ? pl.topY : p.padElevation + 0.25,
-    });
-  }
+  for (const p of settlement.placements)
+    boxes.push(placementToFootprintBox(p, plinthByAlias.get(p.alias)));
+  for (const sb of settlement.village?.synthBuildings ?? []) boxes.push(synthToFootprintBox(sb));
 };
 
 const collectBuildingFootprints = (product: WorldProduct): readonly BuildingFootprintBox[] => {
@@ -124,9 +153,48 @@ const getSkyOcclusionCache = (product: WorldProduct): SkyOcclusionCache => {
 const distanceToBuildingBox2d = (box: BuildingFootprintBox, wx: number, wz: number): number => {
   const dx = wx - box.cx;
   const dz = wz - box.cz;
-  const lx = Math.abs(dx * box.cos + dz * box.sin) - box.hx;
-  const lz = Math.abs(-dx * box.sin + dz * box.cos) - box.hz;
+  const lx = Math.abs(box.cos * dx - box.sin * dz) - box.hx;
+  const lz = Math.abs(box.sin * dx + box.cos * dz) - box.hz;
   return Math.hypot(Math.max(0, lx), Math.max(0, lz)) + Math.min(0, Math.max(lx, lz));
+};
+
+const HORIZON_DIRS_8: readonly (readonly [number, number])[] = Array.from({ length: 8 }, (_, k) => [
+  Math.cos((k * Math.PI) / 4),
+  Math.sin((k * Math.PI) / 4),
+]);
+
+const sampleOccluderTopY = (
+  hf: WorldProduct['heightfield'],
+  buildings: readonly BuildingFootprintBox[],
+  wx: number,
+  wz: number,
+): number => {
+  let maxTop = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz);
+  for (let i = 0; i < buildings.length; i += 1) {
+    const b = buildings[i]!;
+    if (b.topY > maxTop && distanceToBuildingBox2d(b, wx, wz) <= 0.5) maxTop = b.topY;
+  }
+  return maxTop;
+};
+
+/** 8-direction medium-scale (`4m` & `10m`) horizon elevation sky-aperture openness `[0.25..1.0]`. */
+const sampleHorizonSkyAperture = (
+  hf: WorldProduct['heightfield'],
+  buildings: readonly BuildingFootprintBox[],
+  wx: number,
+  wz: number,
+  y: number,
+): number => {
+  let sumOpen = 0;
+  for (let i = 0; i < HORIZON_DIRS_8.length; i += 1) {
+    const [dx, dz] = HORIZON_DIRS_8[i]!;
+    const e4 = Math.max(0, sampleOccluderTopY(hf, buildings, wx + dx * 4, wz + dz * 4) - y) / 4;
+    const e10 = Math.max(0, sampleOccluderTopY(hf, buildings, wx + dx * 10, wz + dz * 10) - y) / 10;
+    const maxSlope = Math.max(e4, e10);
+    const sinElev = maxSlope / Math.hypot(1, maxSlope);
+    sumOpen += clamp(1 - sinElev * 0.72, 0.25, 1);
+  }
+  return sumOpen / HORIZON_DIRS_8.length;
 };
 
 /** Returns building footprint occlusion (`[0.48..1.0]`) for eaves/foundation contact shadowing. */
@@ -196,18 +264,33 @@ export const isBuriedUnderBuildingPlinth = (
   wx: number,
   wz: number,
   h: number,
+): boolean => isBuriedInsideBuildingFootprint(product, wx, wz, h, 0.65, false);
+
+/** Returns true when `(wx, wz, h)` is `>= insetM` inside a sealed non-basement building footprint. */
+export const isBuriedInsideBuildingFootprint = (
+  product: WorldProduct,
+  wx: number,
+  wz: number,
+  h: number,
+  insetM = 1.0,
+  sealedOnly = true,
 ): boolean => {
   const { buildings } = getSkyOcclusionCache(product);
   for (let i = 0; i < buildings.length; i += 1) {
     const b = buildings[i]!;
-    if (h >= b.bottomY && h <= b.sealTopY && distanceToBuildingBox2d(b, wx, wz) <= -0.65) {
+    if (sealedOnly && !b.opaqueInterior) continue;
+    if (
+      h >= b.bottomY - 0.5 &&
+      h <= b.sealTopY + 0.25 &&
+      distanceToBuildingBox2d(b, wx, wz) <= -insetM
+    ) {
       return true;
     }
   }
   return false;
 };
 
-/** Evaluates combined multi-scale baked skylight `[0.22..1.0]` (canyon/horizon + canopy + eaves). */
+/** Evaluates combined multi-scale baked skylight `[0.22..1.0]` (`4m/10m` horizon + canopy + eaves). */
 export const sampleColumnSkyLight = (
   product: WorldProduct,
   gridIdx: number,
@@ -218,9 +301,10 @@ export const sampleColumnSkyLight = (
   const hf = product.heightfield;
   const horizonSky = hf.skylight && gridIdx < hf.skylight.length ? hf.skylight[gridIdx]! : 1;
   const cache = getSkyOcclusionCache(product);
+  const apertureOcc = sampleHorizonSkyAperture(hf, cache.buildings, wx, wz, y);
   const canopyOcc = sampleCanopyOcclusion(cache, wx, wz, y);
   const eavesOcc = sampleBuildingEavesOcclusion(cache.buildings, wx, wz, y);
-  return clamp01(Math.max(0.22, horizonSky * canopyOcc * eavesOcc));
+  return clamp01(Math.max(0.22, horizonSky * apertureOcc * canopyOcc * eavesOcc));
 };
 
 const isPointInsideCave = (

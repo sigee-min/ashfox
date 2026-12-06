@@ -78,13 +78,16 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
   for (let meshIdx = 0; meshIdx < doc.meshes.length; meshIdx += 1) {
     const mesh = doc.meshes[meshIdx]!;
     const isScatterMesh =
-      Boolean(mesh.name?.startsWith('scatter_')) || Boolean(mesh.name?.endsWith('_scatter'));
+      Boolean(mesh.name?.startsWith('scatter_')) ||
+      Boolean(mesh.name?.endsWith('_scatter')) ||
+      Boolean(mesh.name?.endsWith('_leaves'));
     const isLod0 =
       mesh.name === lod0Base ||
       mesh.name === `${lod0Base}_water` ||
       mesh.name === `${lod0Base}_flora` ||
       mesh.name === `${lod0Base}_scatter` ||
-      (Boolean(mesh.name?.startsWith('scatter_')) && !/_LOD[12]$/.test(mesh.name!));
+      mesh.name === `${lod0Base}_leaves` ||
+      (Boolean(mesh.name?.startsWith('scatter_')) && !/_LOD[12](?:_leaves)?$/.test(mesh.name!));
     if (isLod0) lod0Draws += mesh.primitives.length;
     if (!isScatterMesh) continue;
     seen.add(mesh.name!);

@@ -151,7 +151,9 @@ export function resolveAshfoxTerrainArray(
   const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot, 'terrain_base');
   if (!base) return null;
   const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot, 'terrain_ormh');
-  const normal = buildAshfoxArrayTex(std.normalMap, meta, false, worldRoot, 'terrain_normal');
+  const normalSrc =
+    std.normalMap ?? (std.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)?.__ashfoxNormalTex;
+  const normal = buildAshfoxArrayTex(normalSrc, meta, false, worldRoot, 'terrain_normal');
   const ms = meta.macroScaleM;
   return {
     base,
@@ -385,6 +387,10 @@ export function bindWorldRootPom(
         if (std.roughnessMap?.isTexture) protectedTexs.add(std.roughnessMap);
         if (std.metalnessMap?.isTexture) protectedTexs.add(std.metalnessMap);
         if (std.normalMap?.isTexture) protectedTexs.add(std.normalMap);
+        const normExtra = (
+          m.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined
+        )?.__ashfoxNormalTex;
+        if (normExtra?.isTexture) protectedTexs.add(normExtra);
       }
     }
   });

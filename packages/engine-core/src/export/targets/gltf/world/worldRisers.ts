@@ -1,8 +1,10 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import type { ChunkColumnScratch } from './worldColumns';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { emitGreedySubterraneanCaps } from './worldSubMesh';
+import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 
 export interface RiserDir {
   readonly dx: number;
@@ -34,7 +36,7 @@ export interface RiserGrid {
   readonly quantized: boolean;
 }
 
-export const subtractInterval = (
+const subtractInterval = (
   solid: readonly SolidInterval[],
   cut: SolidInterval,
 ): readonly SolidInterval[] => {
@@ -51,7 +53,7 @@ export const subtractInterval = (
 };
 
 /** Returns solid column Y intervals between `floor` and `top` after subtracting caves and basements. */
-export const columnSolidIntervals = (
+const columnSolidIntervals = (
   product: WorldProduct,
   wx: number,
   wz: number,
@@ -67,6 +69,68 @@ export const columnSolidIntervals = (
     }
   }
   return intervals;
+};
+
+/** Subtracts outer neighbor solid intervals from a cell column's solid Y spans. */
+export const collectExposedRiserSpans = (
+  g: RiserGrid,
+  wx: number,
+  wz: number,
+  outerWx: number,
+  outerWz: number,
+  top: number,
+  neighborTop: number,
+): readonly SolidInterval[] => {
+  const hf = g.product.heightfield;
+  const deepFloor = Math.min(
+    neighborTop,
+    top,
+    hf.heightMin - 8,
+    hf.seaLevel - 28,
+    hf.oceanFloor - 8,
+  );
+  let exposed = columnSolidIntervals(g.product, wx, wz, top, deepFloor, g.stepM);
+  for (const sb of columnSolidIntervals(
+    g.product,
+    outerWx,
+    outerWz,
+    neighborTop,
+    deepFloor,
+    g.stepM,
+  )) {
+    exposed = subtractInterval(exposed, sb);
+  }
+  return exposed;
+};
+
+/** Top-tile `[topCap, midLayer, deepLayer]` atlas indices and fallback cliff tuple. */
+export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
+  TERRAIN_ATLAS_TILES.map((tile) => {
+    const s = TERRAIN_SURFACE_STRATA[tile];
+    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
+  });
+export const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
+
+/** Splits a vertical exposed riser interval into top cap, mid strata, and deep rock bands. */
+export const buildStrataBandsForSpan = (
+  yBot: number,
+  yTop: number,
+  top: number,
+  strata: readonly [number, number, number],
+): readonly (readonly [number, number, number])[] => {
+  const topCapBot = Math.max(yBot, top - 1);
+  const midBot = Math.max(yBot, top - 1 - STRATA_MID_DEPTH);
+  const bands: [number, number, number][] = [];
+  if (yTop > topCapBot && topCapBot < top) {
+    bands.push([topCapBot, yTop, strata[0]]);
+  } else if (yTop === top && yTop - yBot >= 1 && yBot < top - 1) {
+    bands.push([top - 1, top, strata[0]]);
+  }
+  const midTop = Math.min(yTop, top - 1);
+  if (midTop > midBot) bands.push([midBot, midTop, strata[1]]);
+  const deepTop = Math.min(yTop, midBot);
+  if (deepTop > yBot) bands.push([yBot, deepTop, strata[2]]);
+  return bands.length > 0 ? bands : [[yBot, yTop, strata[0]]];
 };
 
 /** Emits 2D-greedy-merged vaulted cave floors (+Y) and ceilings (-Y) across all LODs. */

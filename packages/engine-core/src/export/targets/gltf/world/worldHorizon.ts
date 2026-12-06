@@ -219,6 +219,46 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   return out;
 };
 
+const buildHorizonSceneEntries = (
+  name: string,
+  prim: ReturnType<typeof compileGltfPrimitive>,
+  waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
+) => ({
+  nodes: [
+    {
+      name,
+      mesh: 0,
+      extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
+      ...(waterPrim ? { children: [1] } : {}),
+    },
+    ...(waterPrim
+      ? [
+          {
+            name: `${name}_water`,
+            mesh: 1,
+            extras: { ashfoxRole: 'water' as const, ashfoxCastShadow: false },
+          },
+        ]
+      : []),
+  ],
+  meshes: [
+    {
+      name,
+      primitives: [prim],
+      extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
+    },
+    ...(waterPrim
+      ? [
+          {
+            name: `${name}_water`,
+            primitives: [waterPrim],
+            extras: { ashfoxRole: 'water' as const, ashfoxCastShadow: false },
+          },
+        ]
+      : []),
+  ],
+});
+
 const buildHorizonGltfDoc = (
   name: string,
   writer: GltfBinaryWriter,
@@ -226,43 +266,42 @@ const buildHorizonGltfDoc = (
   imgBv: number,
   water: ReturnType<typeof buildWaterMaterialSlots> | null,
   waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
-): GltfDocument => ({
-  asset: { version: '2.0', generator: 'ashfox engine core' },
-  ...(water ? { extensionsUsed: ['KHR_materials_ior' as const] } : {}),
-  scene: 0,
-  scenes: [{ name, nodes: [0] }],
-  nodes: [
-    { name, mesh: 0, ...(waterPrim ? { children: [1] } : {}) },
-    ...(waterPrim ? [{ name: `${name}_water`, mesh: 1 }] : []),
-  ],
-  buffers: [{ byteLength: writer.byteLength }],
-  bufferViews: writer.state.bufferViews,
-  accessors: writer.state.accessors,
-  meshes: [
-    { name, primitives: [prim] },
-    ...(waterPrim ? [{ name: `${name}_water`, primitives: [waterPrim] }] : []),
-  ],
-  images: [
-    { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
-    ...(water ? [water.image] : []),
-  ],
-  samplers: [
-    { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
-    ...(water ? [water.sampler] : []),
-  ],
-  textures: [{ sampler: 0, source: 0, name: 'horizon_albedo' }, ...(water ? [water.texture] : [])],
-  materials: [
-    {
-      name: 'world_horizon',
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: 0 },
-        metallicFactor: 0,
-        roughnessFactor: 0.94,
+): GltfDocument => {
+  const { nodes, meshes } = buildHorizonSceneEntries(name, prim, waterPrim);
+  return {
+    asset: { version: '2.0', generator: 'ashfox engine core' },
+    scene: 0,
+    scenes: [{ name, nodes: [0] }],
+    nodes,
+    buffers: [{ byteLength: writer.byteLength }],
+    bufferViews: writer.state.bufferViews,
+    accessors: writer.state.accessors,
+    meshes,
+    images: [
+      { bufferView: imgBv, mimeType: 'image/png', name: 'horizon_albedo' },
+      ...(water ? [water.image] : []),
+    ],
+    samplers: [
+      { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 },
+      ...(water ? [water.sampler] : []),
+    ],
+    textures: [
+      { sampler: 0, source: 0, name: 'horizon_albedo' },
+      ...(water ? [water.texture] : []),
+    ],
+    materials: [
+      {
+        name: 'world_horizon',
+        pbrMetallicRoughness: {
+          baseColorTexture: { index: 0 },
+          metallicFactor: 0,
+          roughnessFactor: 0.94,
+        },
       },
-    },
-    ...(water ? [water.material] : []),
-  ],
-});
+      ...(water ? [water.material] : []),
+    ],
+  };
+};
 
 /**
  * Builds the macro voxel horizon (`world_horizon.glb`): one opaque terrain draw sampling the

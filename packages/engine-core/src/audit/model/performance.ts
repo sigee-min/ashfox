@@ -194,11 +194,16 @@ const nodeNameLodTier = (name: string | undefined): 0 | 1 | 2 | undefined => {
   return /_lod0$/i.test(name) ? 0 : undefined;
 };
 
+const readExplicitNodeTier = (node: ParsedNode): 0 | 1 | 2 | undefined => {
+  const rawTier = (node as { extras?: { ashfoxTier?: unknown } }).extras?.ashfoxTier;
+  return rawTier === 0 || rawTier === 1 || rawTier === 2 ? rawTier : nodeNameLodTier(node.name);
+};
+
 const assignNodeTiers = (nodes: readonly ParsedNode[]): Map<number, 0 | 1 | 2> => {
   const tiers = new Map<number, 0 | 1 | 2>();
   nodes.forEach((node, idx) => {
-    const byName = nodeNameLodTier(node.name);
-    if (byName !== undefined) tiers.set(idx, byName);
+    const explicit = readExplicitNodeTier(node);
+    if (explicit !== undefined) tiers.set(idx, explicit);
     const lodIds = node.extensions?.MSFT_lod?.ids;
     if (!lodIds) return;
     if (!tiers.has(idx)) tiers.set(idx, 0);
