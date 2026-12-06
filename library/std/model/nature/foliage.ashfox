@@ -217,9 +217,9 @@ geometry {
 bone root {
 bone trunk {
 bone canopy {
-cube sprig_a{origin=(-5.5u*hedge_scale,0.5u*hedge_scale,-5.5u*hedge_scale);size=(11u,13u,11u);pivot=(0u,7u*hedge_scale,0u);rotation=(4deg,0deg,4deg);surface=skin.hedge_block;}
-cube sprig_b{origin=(-5.5u*hedge_scale,1.5u*hedge_scale,-5.5u*hedge_scale);size=(11u,13u,11u);pivot=(0u,8u*hedge_scale,0u);rotation=(-4deg,35deg,-4deg);surface=skin.hedge_block;}
-cube sprig_c{origin=(-5.5u*hedge_scale,2.2u*hedge_scale,-5.5u*hedge_scale);size=(11u,13u,11u);pivot=(0u,9u*hedge_scale,0u);rotation=(0deg,-35deg,0deg);surface=skin.hedge_block;}
+cube sprig_a{origin=(-5.5u*hedge_scale,0.5u*hedge_scale,-5.5u*hedge_scale);size=(11u*hedge_scale,13u*hedge_scale,11u*hedge_scale);pivot=(0u,7u*hedge_scale,0u);rotation=(4deg,0deg,4deg);surface=skin.hedge_block;}
+cube sprig_b{origin=(-5.5u*hedge_scale,1.5u*hedge_scale,-5.5u*hedge_scale);size=(11u*hedge_scale,13u*hedge_scale,11u*hedge_scale);pivot=(0u,8u*hedge_scale,0u);rotation=(-4deg,35deg,-4deg);surface=skin.hedge_block;}
+cube sprig_c{origin=(-5.5u*hedge_scale,2.2u*hedge_scale,-5.5u*hedge_scale);size=(11u*hedge_scale,13u*hedge_scale,11u*hedge_scale);pivot=(0u,9u*hedge_scale,0u);rotation=(0deg,-35deg,0deg);surface=skin.hedge_block;}
 }
 }
 }
