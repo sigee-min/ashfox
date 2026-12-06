@@ -9,8 +9,8 @@ const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/te
 
 // Tests run in a persistent forked worker pool; `npm run typecheck` owns type checking.
 const CLI_TEST_WEIGHTS = {
+  'structure.test.ts': 135,
   'world.test.ts': 100,
-  'structure.test.ts': 63,
   'librarysearch.test.ts': 30,
   'worldparallel.test.ts': 23,
   'docs.test.ts': 21,

@@ -98,7 +98,7 @@ Changes to `main` land through scoped pull requests rather than direct commits:
   [PULL_REQUEST_TEMPLATE.md](PULL_REQUEST_TEMPLATE.md) (`Summary`,
   `Scope & Impact`, `Verification`, `Review Checklist`). Non-draft PRs require
   checked verification and review items. CI validates this via
-  `.github/workflows/pr-check.yml`; dry-run locally with:
+  `.github/workflows/ci.yml`; dry-run locally with:
   `npm run quality:pr -- --branch "$(git branch --show-current)" --title "<title>" --body-file <file>`
 
 Real rendering needs Chrome or Chromium; select it with `ASHFOX_CHROME_PATH`.

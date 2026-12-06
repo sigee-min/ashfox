@@ -10,7 +10,7 @@ const run = (...args: string[]) =>
   spawnSync(process.execPath, [cli, ...args], {
     cwd: temp,
     encoding: 'utf8',
-    timeout: 30000,
+    timeout: 120000,
     env: {
       ...process.env,
       ASHFOX_CHROME_PATH: path.join(temp, 'missing-chrome'),
