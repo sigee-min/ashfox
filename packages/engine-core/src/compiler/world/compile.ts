@@ -6,12 +6,14 @@ import {
 } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
 import { compileCaves } from './carve';
+import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type {
   WorldCompiledCave,
   WorldCompiledSettlement,
   WorldProduct,
   WorldStructureCatalog,
+  WorldStructureRef,
 } from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
@@ -236,7 +238,7 @@ const compileSettlementAndRoadPass = (
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { settlements, roadMask, roadSurface, roadNet, cavePass };
+  return { settlements, roadMask, roadSurface, roadNet, cavePass, baseHeights: env.baseHeights };
 };
 
 const runHydrologyStage = (
@@ -302,14 +304,38 @@ const compileTerrainLayout = (
     feat.caves,
     feat.cavePortalMask,
   );
+  const civil = compileWorldCivilBlocks({
+    settlements: feat.settlements,
+    bridges: feat.bridges,
+    roads: feat.roads,
+    heights,
+    baseHeights: pass.baseHeights,
+    roadMask: pass.roadMask,
+    riverMask: hydro.riverMask,
+    gridSize,
+    size,
+    chunkSize: source.terrain.chunkSize,
+  });
   return {
     settlements: feat.settlements,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
     feat,
+    civil,
     ...bioScatter,
   };
+};
+
+const serializeWorldStructures = (
+  catalog: WorldStructureCatalog,
+): Record<string, WorldStructureRef> | undefined => {
+  if (catalog.size === 0) return undefined;
+  const out: Record<string, WorldStructureRef> = {};
+  for (const key of [...catalog.keys()].sort()) {
+    out[key] = catalog.get(key)!;
+  }
+  return out;
 };
 
 interface WorldCompileInputs {
@@ -344,10 +370,12 @@ export const compileWorld = (
     compiled.feat,
     compiled.settlements,
   );
+  const structures = serializeWorldStructures(inputs.structures);
   return {
     kind: 'world',
     id: source.id,
     source,
+    ...(structures ? { structures } : {}),
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,
@@ -362,6 +390,8 @@ export const compileWorld = (
     roads: compiled.feat.roads,
     scatters: compiled.scatters,
     zones: play.zones,
+    civilBlocks: compiled.civil.civilBlocks,
+    z3Civil: compiled.civil.z3Civil,
     worldState: compileLivingWorldState(
       source,
       macro.climates,

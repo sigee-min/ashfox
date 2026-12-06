@@ -21,6 +21,7 @@ import type {
   WorldCompiledSynthBuilding,
   WorldStreetRank,
   WorldStructureCatalog,
+  WorldStructureRef,
 } from '../contract';
 import { distToPlacementBox, placementCorners } from '../footprint';
 import { sampleGridBilinear } from '../noise';
@@ -139,11 +140,21 @@ export interface PlannedVillage {
   readonly structures?: WorldStructureCatalog;
 }
 
-export const facingToward = (from: Xz, to: Xz): number => {
+export const snapCardinalDeg = (deg: number): 0 | 90 | 180 | 270 => {
+  const norm = (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
+  return (norm === 360 ? 0 : norm) as 0 | 90 | 180 | 270;
+};
+
+export const snapCardinalDir = (dx: number, dz: number): readonly [number, number] => {
+  if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? [1, 0] : [-1, 0];
+  return dz >= 0 ? [0, 1] : [0, -1];
+};
+
+export const facingToward = (from: Xz, to: Xz): 0 | 90 | 180 | 270 => {
   const dx = to[0] - from[0];
   const dz = to[1] - from[1];
   if (Math.hypot(dx, dz) < 1e-6) return 0;
-  return ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
+  return snapCardinalDeg((Math.atan2(dx, dz) * 180) / Math.PI);
 };
 
 export const doorThresholdOf = (
@@ -151,10 +162,25 @@ export const doorThresholdOf = (
   facingDeg: number,
   footprint: readonly [number, number],
   offsetM = 1.5,
+  structureRef?: WorldStructureRef,
 ): Xz => {
-  const rad = (facingDeg * Math.PI) / 180;
-  const reach = footprint[1] * 0.5 + offsetM;
-  return [center[0] + Math.sin(rad) * reach, center[1] + Math.cos(rad) * reach];
+  const deg = snapCardinalDeg(facingDeg);
+  const rad = (deg * Math.PI) / 180;
+  const [fx, fz] = [Math.round(Math.sin(rad)), Math.round(Math.cos(rad))];
+  const [rx, rz] = [fz, -fx];
+  const extra = offsetM > 2.0 ? Math.round(offsetM) : 1;
+  const reach = Math.ceil(footprint[1] * 0.5) + extra;
+  let latOff = 0;
+  const door = structureRef?.doorThresholds?.find((d) => d.wall === 'south');
+  if (door && structureRef) {
+    const rawLat = Math.round(door.localBlock[0] + 0.5 - structureRef.size[0] * 0.5);
+    const maxLat = Math.max(0, Math.floor(footprint[0] * 0.5) - 1);
+    latOff = Math.max(-maxLat, Math.min(maxLat, rawLat));
+  }
+  return [
+    Math.round(center[0] + fx * reach + rx * latOff),
+    Math.round(center[1] + fz * reach + rz * latOff),
+  ];
 };
 
 export const gridCellIndex = (env: VillageTerrainEnv, wx: number, wz: number): number => {

@@ -1,7 +1,15 @@
-import { round2 } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle } from '../../project/world/contract';
+import { snapBridgeDirection } from './bridgeDeck';
 import type { WorldLake } from './contract';
 import { isWaterCell, worldGridIndex } from './walkability';
+
+export const snapEvenBridgeSpan = (rawSpan: number): number =>
+  Math.max(6, Math.min(64, Math.ceil(rawSpan / 2) * 2));
+
+export const snapBridgeAt = (at: readonly [number, number]): readonly [number, number] => [
+  Math.round(at[0]),
+  Math.round(at[1]),
+];
 
 /** Planned bridge centerline/deck specification resolved before road vertical grading. */
 export interface ResolvedBridgePlan {
@@ -49,14 +57,15 @@ const walkDryBankAlong = (
   water: BridgeSynthWater,
 ): number => {
   let dryRun = 0;
-  for (let d = 0.5; d <= Math.min(32, initHalf + 8); d += 0.5) {
+  const startD = Math.max(1, Math.ceil(initHalf));
+  for (let d = 1; d <= Math.min(44, startD + 14); d += 1) {
     const x = origin[0] + dir[0] * sign * d;
     const z = origin[1] + dir[1] * sign * d;
     const dry = isCellDryBank(water, x, z);
-    dryRun = dry ? dryRun + 0.5 : 0;
-    if (d >= initHalf && dryRun >= 1.5) return d;
+    dryRun = dry ? dryRun + 1 : 0;
+    if (d >= startD && dryRun >= 3) return d;
   }
-  return initHalf;
+  return startD;
 };
 
 const hasWetUnderSpan = (plan: ResolvedBridgePlan, water: BridgeSynthWater): boolean => {
@@ -82,25 +91,34 @@ export const widenPlanToDryBanks = (
   plan: ResolvedBridgePlan,
   water: BridgeSynthWater,
 ): ResolvedBridgePlan => {
-  if (!hasWetUnderSpan(plan, water)) return plan;
-  const initHalf = plan.span * 0.5;
-  const [dx, dz] = [plan.direction[0] * initHalf, plan.direction[1] * initHalf];
-  if (
-    isCellDryBank(water, plan.at[0] - dx, plan.at[1] - dz) &&
-    isCellDryBank(water, plan.at[0] + dx, plan.at[1] + dz)
-  ) {
-    return plan;
-  }
-  const halfA = walkDryBankAlong(plan.at, plan.direction, -1, initHalf, water);
-  const halfB = walkDryBankAlong(plan.at, plan.direction, 1, initHalf, water);
-  const shift = (halfB - halfA) * 0.5;
-  return {
+  const cardinal = snapBridgeDirection(plan.direction[0], plan.direction[1]).dir;
+  const baseAt = snapBridgeAt(plan.at);
+  const baseSpan = snapEvenBridgeSpan(plan.span);
+  const basePlan: ResolvedBridgePlan = {
     ...plan,
-    at: [
-      round2(plan.at[0] + plan.direction[0] * shift),
-      round2(plan.at[1] + plan.direction[1] * shift),
-    ],
-    span: Math.max(plan.span, Math.min(64, round2(halfA + halfB))),
+    at: baseAt,
+    direction: cardinal,
+    span: baseSpan,
+    width: Math.max(1, Math.round(plan.width)),
+  };
+  if (!hasWetUnderSpan(basePlan, water)) return basePlan;
+  const initHalf = baseSpan * 0.5;
+  const [dx, dz] = [cardinal[0] * initHalf, cardinal[1] * initHalf];
+  if (
+    isCellDryBank(water, baseAt[0] - dx, baseAt[1] - dz) &&
+    isCellDryBank(water, baseAt[0] + dx, baseAt[1] + dz)
+  ) {
+    return basePlan;
+  }
+  const halfA = walkDryBankAlong(baseAt, cardinal, -1, initHalf, water);
+  const halfB = walkDryBankAlong(baseAt, cardinal, 1, initHalf, water);
+  const shift = Math.floor((halfB - halfA) * 0.5);
+  const half = Math.max(baseSpan * 0.5, shift + halfA, halfB - shift);
+  const nextSpan = snapEvenBridgeSpan(half * 2);
+  return {
+    ...basePlan,
+    at: snapBridgeAt([baseAt[0] + cardinal[0] * shift, baseAt[1] + cardinal[1] * shift]),
+    span: nextSpan,
   };
 };
 
@@ -139,18 +157,48 @@ export const mergeOverlappingPlans = (
     minAlong = Math.min(minAlong, along);
     maxAlong = Math.max(maxAlong, along);
   }
-  const span = round2(maxAlong - minAlong);
-  if (span > 64) return null;
-  const mid = (minAlong + maxAlong) * 0.5;
+  const rawSpan = maxAlong - minAlong;
+  if (rawSpan > 64) return null;
+  const span = snapEvenBridgeSpan(rawSpan);
+  const mid = Math.round((minAlong + maxAlong) * 0.5);
   return widenPlanToDryBanks(
     {
       ...prev,
-      at: [
-        round2(prev.at[0] + prev.direction[0] * mid),
-        round2(prev.at[1] + prev.direction[1] * mid),
-      ],
+      at: snapBridgeAt([
+        prev.at[0] + prev.direction[0] * mid,
+        prev.at[1] + prev.direction[1] * mid,
+      ]),
       span: Math.max(prev.span, span),
     },
     water,
   );
+};
+
+/** Trims an unmerged collinear bridge span cleanly past `prev` so neither abutment overlaps. */
+export const trimPlanPastPrev = (
+  prev: ResolvedBridgePlan,
+  plan: ResolvedBridgePlan,
+): ResolvedBridgePlan | null => {
+  const u = prev.direction;
+  if (Math.abs(u[0] * plan.direction[0] + u[1] * plan.direction[1]) < 0.7) return null;
+  const proj = (x: number, z: number) => (x - prev.at[0]) * u[0] + (z - prev.at[1]) * u[1];
+  const [prevMin, prevMax] = [-prev.span * 0.5, prev.span * 0.5];
+  const cMid = proj(plan.at[0], plan.at[1]);
+  const [planMin, planMax] = [cMid - plan.span * 0.5, cMid + plan.span * 0.5];
+  const extendPos = planMax - prevMax > prevMin - planMin;
+  const start = extendPos ? Math.max(planMin, prevMax + 1) : planMin;
+  const end = extendPos ? planMax : Math.min(planMax, prevMin - 1);
+  if (end - start < 4) return null;
+  const span = snapEvenBridgeSpan(end - start);
+  const mid = extendPos ? start + span * 0.5 : end - span * 0.5;
+  const lateral = -(plan.at[0] - prev.at[0]) * u[1] + (plan.at[1] - prev.at[1]) * u[0];
+  return {
+    ...plan,
+    direction: u,
+    at: snapBridgeAt([
+      prev.at[0] + u[0] * mid - u[1] * lateral,
+      prev.at[1] + u[1] * mid + u[0] * lateral,
+    ]),
+    span,
+  };
 };

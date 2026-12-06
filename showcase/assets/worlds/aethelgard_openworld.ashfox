@@ -115,7 +115,7 @@ world aethelgard_openworld {
 
   road king_highway {
     from = crown_market;
-    through = [(-16, 32), (-2, 34), (12, 38)];
+    through = [(-10, 26), (-2, 34), (12, 38)];
     to = harbor_keep;
     width = 6;
     max_slope = 0.4;

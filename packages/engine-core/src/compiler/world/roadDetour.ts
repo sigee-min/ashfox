@@ -14,6 +14,7 @@ export interface SwitchbackOpts {
   readonly waterLevel: Float32Array;
   readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
+  readonly roadMask?: Float32Array;
   readonly buildings: Uint8Array;
   readonly repulsionMask?: Uint8Array;
   readonly otherBridges?: readonly {
@@ -81,7 +82,12 @@ const isCellClearForDetour = (
     return false;
   }
   const idx = worldGridIndex(opts, x, z);
-  if (opts.buildings[idx] === 1 || opts.lockedPads[idx] === 1 || opts.repulsionMask?.[idx] === 1) {
+  if (
+    opts.buildings[idx] === 1 ||
+    opts.lockedPads[idx] === 1 ||
+    opts.repulsionMask?.[idx] === 1 ||
+    (opts.roadMask?.[idx] ?? 0) >= 0.5
+  ) {
     return false;
   }
   if (isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, idx)) return false;
@@ -111,6 +117,7 @@ const isRoadBandClear = (
         opts.buildings[nIdx] === 1 ||
         opts.lockedPads[nIdx] === 1 ||
         opts.repulsionMask?.[nIdx] === 1 ||
+        (opts.roadMask?.[nIdx] ?? 0) >= 0.5 ||
         isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, nIdx) ||
         (opts.floodFloor?.[nIdx] ?? -1e6) > maxBandY
       ) {
@@ -220,10 +227,13 @@ const buildChordCurve = (
   for (let i = 1; i < n; i += 1) {
     const t = i / n;
     const s = Math.sin(Math.PI * t);
-    const wave = oneSided
-      ? 0.55 - 0.45 * Math.cos(2 * waves * Math.PI * t)
-      : Math.sin(waves * Math.PI * t);
-    const off = amp * s * s * wave;
+    const wave =
+      oneSided && waves >= 3
+        ? 0.5 - 0.5 * Math.cos(2 * waves * Math.PI * t)
+        : oneSided
+          ? 0.55 - 0.45 * Math.cos(2 * waves * Math.PI * t)
+          : Math.sin(waves * Math.PI * t);
+    const off = amp * (oneSided && waves >= 3 ? s : s * s) * wave;
     out.push([a[0] + (b[0] - a[0]) * t + nx * off, a[1] + (b[1] - a[1]) * t + nz * off]);
   }
   out.push(b);
@@ -264,6 +274,7 @@ const buildAmpCandidates = (
     ];
   }
   if (maxSlope === 0.3) return [buildBentCandidate(span, nx, nz, waves, amp)];
+  if (waves >= 3) return [buildChordCurve(span, nx, nz, waves, amp, true)];
   const base = [
     buildBentCandidate(span, nx, nz, waves, amp),
     buildChordCurve(span, nx, nz, waves, amp),
@@ -296,8 +307,7 @@ const pickAmpCandidate = (
   return null;
 };
 
-/** Selects the lowest-deviation dry S-curve or switchback detour meeting `neededLen`. */
-export const pickGentleDetour = (
+const searchWaves = (
   span: readonly Pt2[],
   neededLen: number,
   yA: number,
@@ -305,13 +315,14 @@ export const pickGentleDetour = (
   otherPts: readonly Pt2[],
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
-): readonly Pt2[] => {
+  waveList: readonly number[],
+): readonly Pt2[] | null => {
   const [a, b] = [span[0]!, span[span.length - 1]!];
   const chord = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
   const [ux, uz] = [-(b[1] - a[1]) / chord, (b[0] - a[0]) / chord];
   let bestSpan: readonly Pt2[] | null = null;
   let bestScore = Infinity;
-  for (const waves of [1, 2]) {
+  for (const waves of waveList) {
     for (const sign of [1, -1]) {
       const pick = pickAmpCandidate(
         span,
@@ -331,5 +342,19 @@ export const pickGentleDetour = (
       }
     }
   }
-  return bestSpan ?? span;
+  return bestSpan;
 };
+
+/** Selects the lowest-deviation dry S-curve or switchback detour meeting `neededLen`. */
+export const pickGentleDetour = (
+  span: readonly Pt2[],
+  neededLen: number,
+  yA: number,
+  yB: number,
+  otherPts: readonly Pt2[],
+  plans: readonly ResolvedBridgePlan[],
+  opts: SwitchbackOpts,
+): readonly Pt2[] =>
+  searchWaves(span, neededLen, yA, yB, otherPts, plans, opts, [1, 2]) ??
+  (opts.maxSlope < 0.3 ? searchWaves(span, neededLen, yA, yB, otherPts, plans, opts, [3]) : null) ??
+  span;

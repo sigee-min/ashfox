@@ -1,5 +1,6 @@
 import type { DirectoryFile } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
+import { lexProgramSource } from '../../project/program/syntax/lex';
 import {
   isVirtualLibrarySpecifier,
   resolveImportPath,
@@ -15,7 +16,17 @@ import type { CardinalFacing, StructureSourceUnit } from '../../project/structur
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
-import { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../world';
+import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
+import { evaluateStructure } from '../structure/eval';
+import { describeBlockState } from '../structure/tiles/blocks';
+import {
+  compileWorld,
+  type WorldProduct,
+  type WorldStructureCatalog,
+  type WorldStructureDoorThreshold,
+  type WorldStructureInteriorProp,
+  type WorldStructureRef,
+} from '../world';
 import { resolveStructureImportPath } from './structureCustom';
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
@@ -90,6 +101,85 @@ const extractStructureSubterraneanMeta = (structure: StructureSourceUnit, path: 
   };
 };
 
+const collectStructureUnits = (
+  entryPath: string,
+  rootUnit: StructureSourceUnit,
+  readSource: (path: string) => string | undefined,
+): ReadonlyMap<string, StructureSourceUnit> | null => {
+  const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
+  const queue: { readonly owner: string; readonly unit: StructureSourceUnit }[] = [
+    { owner: entryPath, unit: rootUnit },
+  ];
+  while (queue.length > 0) {
+    const { owner, unit } = queue.pop()!;
+    for (const imp of unit.imports) {
+      const depPath = resolveStructureImportPath(owner, imp.path);
+      if (units.has(depPath)) continue;
+      const depSource = readSource(depPath);
+      if (depSource === undefined) return null;
+      if (lexProgramSource(depSource).tokens[2]?.value === 'model') continue;
+      const parsed = parseStructureSource(depSource, depPath);
+      units.set(depPath, parsed);
+      queue.push({ owner: depPath, unit: parsed });
+    }
+  }
+  return units;
+};
+
+const extractDoorThresholds = (grid: StructureGrid): readonly WorldStructureDoorThreshold[] => {
+  const out: WorldStructureDoorThreshold[] = [];
+  const baseY = grid.originY && grid.originY < 0 ? -grid.originY : 0;
+  for (const op of grid.openings) {
+    if (op.kind !== 'door' || op.from[1] > baseY + 2) continue;
+    const midX = Math.floor((op.from[0] + op.to[0]) * 0.5);
+    const midZ = Math.floor((op.from[2] + op.to[2]) * 0.5);
+    const [ox, , oz] = FACING_DIR[op.wall];
+    out.push({ localBlock: [midX + ox, op.from[1] - 1, midZ + oz], wall: op.wall });
+  }
+  return out;
+};
+
+const extractInteriorProps = (grid: StructureGrid): readonly WorldStructureInteriorProp[] => {
+  const out: WorldStructureInteriorProp[] = [];
+  for (const room of grid.interiors ?? []) {
+    for (const m of room.custom_mounts) {
+      out.push({
+        roomId: room.room_id,
+        propId: m.id,
+        assetAlias: m.asset_alias,
+        at16: m.at_16,
+        facing: m.facing,
+      });
+    }
+  }
+  return out;
+};
+
+const buildWorldStructureRef = (
+  path: string,
+  structure: StructureSourceUnit,
+  readSource: (path: string) => string | undefined,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+): WorldStructureRef => {
+  const sub = extractStructureSubterraneanMeta(structure, path);
+  const units = collectStructureUnits(path, structure, readSource);
+  if (!units) return { id: structure.id, size: structure.size!, ...sub };
+  const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
+  const blockDescriptors = grid.states.map(describeBlockState);
+  const doorThresholds = extractDoorThresholds(grid);
+  const interiorProps = extractInteriorProps(grid);
+  return {
+    id: structure.id,
+    size: structure.size!,
+    ...sub,
+    grid,
+    blockDescriptors,
+    ...(doorThresholds.length > 0 ? { doorThresholds } : {}),
+    customPlacements: grid.customPlacements,
+    interiorProps,
+  };
+};
+
 interface DirectoryWorldPrepared {
   readonly unit: WorldSourceUnit;
   readonly world: WorldProduct;
@@ -97,18 +187,16 @@ interface DirectoryWorldPrepared {
 }
 
 /**
- * Resolves a world's structure imports to their compiled ids and declared sizes, the one
- * authority for settlement footprints. `readSource` returns a workspace file or `undefined`.
+ * Resolves a world's structure imports to their compiled ids, declared sizes, and evaluated
+ * `StructureGrid`s, the one authority for settlement footprints and block integration.
  */
 export const resolveWorldStructures = (
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): { readonly structures: WorldStructureCatalog; readonly paths: readonly string[] } => {
-  const structures = new Map<
-    string,
-    WorldStructureCatalog extends ReadonlyMap<string, infer V> ? V : never
-  >();
+  const structures = new Map<string, WorldStructureRef>();
   const paths: string[] = [];
   for (const imp of unit.structureImports) {
     let path: string;
@@ -125,8 +213,10 @@ export const resolveWorldStructures = (
     if (structure.kind !== 'structure' || structure.size === null) {
       return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
     }
-    const sub = extractStructureSubterraneanMeta(structure, path);
-    structures.set(imp.alias, { id: structure.id, size: structure.size, ...sub });
+    structures.set(
+      imp.alias,
+      buildWorldStructureRef(path, structure, readSource, evaluatedGridCache),
+    );
     paths.push(path);
   }
   return { structures, paths };
@@ -162,11 +252,17 @@ export const prepareDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   settings?: AshfoxSettingsOverride,
+  evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): DirectoryWorldPrepared => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
   const unit = parseWorldSource(file.source, entryPath);
-  const resolved = resolveWorldStructures(unit, entryPath, (path) => filesByPath.get(path)?.source);
+  const resolved = resolveWorldStructures(
+    unit,
+    entryPath,
+    (path) => filesByPath.get(path)?.source,
+    evaluatedGridCache ?? new Map<string, EvaluatedStructureResult>(),
+  );
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     ...collectStructureDependencyPaths(filesByPath, resolved.paths),

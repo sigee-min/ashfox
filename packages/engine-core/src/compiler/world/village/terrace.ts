@@ -1,4 +1,3 @@
-import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../../project/world/contract';
 import { gridWorldCoord } from '../noise';
 import {
@@ -9,6 +8,12 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { solveHarmonicSettlementMembrane } from './harmonic';
+
+const quinticFade = (edge0: number, edge1: number, x: number): number => {
+  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
+  const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return u * u * u * (u * (u * 6 - 15) + 10);
+};
 
 interface TerraceBounds {
   readonly minX: number;
@@ -27,16 +32,10 @@ interface PadBox {
 const collectPadBoxes = (village: PlannedVillage): readonly PadBox[] => {
   const boxes: PadBox[] = village.entries.map((e) => e.placement);
   for (const e of village.entries) {
-    const rad = (e.placement.facingDeg * Math.PI) / 180;
-    const reach = e.placement.footprint[1] * 0.5 + 1.4;
     boxes.push({
-      position: [
-        e.placement.position[0] + Math.sin(rad) * reach,
-        e.placement.padElevation,
-        e.placement.position[2] + Math.cos(rad) * reach,
-      ],
+      position: [e.doorThreshold[0], e.placement.padElevation, e.doorThreshold[1]],
       facingDeg: e.placement.facingDeg,
-      footprint: [Math.min(4.2, e.placement.footprint[0] * 0.6), 2.5],
+      footprint: [Math.min(4, Math.max(2, e.placement.footprint[0] * 0.5)), 3],
       padElevation: e.placement.padElevation,
     });
   }
@@ -129,16 +128,21 @@ const blendContourHeight = (
   for (const b of boxes) {
     const d = distToPlacementBox(b, wx, wz);
     if (d >= outer) continue;
-    const w = smoothstep(outer, apron, d);
+    const w = quinticFade(outer, apron, d);
     wSum += w;
     hSum += w * b.padElevation;
     maxW = Math.max(maxW, w);
   }
   const pDist = Math.hypot(wx - village.plazaCenter[0], wz - village.plazaCenter[1]);
-  const pCore = Math.max(3.0, village.plazaRadius * 0.65);
-  const pOuter = pCore + village.blendWidth * 0.75;
+  const pioneer = village.explicitElevation !== undefined || village.radius >= 28;
+  const pCore = pioneer
+    ? Math.max(4.0, village.radius * 0.78)
+    : Math.max(3.0, village.plazaRadius * 0.65);
+  const pOuter = pioneer
+    ? pCore + Math.max(village.blendWidth, village.radius - pCore + 4)
+    : pCore + village.blendWidth * 0.75;
   if (pDist < pOuter) {
-    const pw = pDist <= pCore ? 1 : smoothstep(pOuter, pCore, pDist);
+    const pw = pDist <= pCore ? 1 : quinticFade(pOuter, pCore, pDist);
     wSum += pw;
     hSum += pw * village.plazaElevation;
     maxW = Math.max(maxW, pw);

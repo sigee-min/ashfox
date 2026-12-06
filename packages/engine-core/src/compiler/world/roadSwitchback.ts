@@ -106,6 +106,36 @@ const findStraightSubSpanEnd = (span: readonly Pt2[]): number => {
   return bestIdx;
 };
 
+const sampleDeckEndElev = (
+  pt: Pt2,
+  raw: number,
+  plans: readonly ResolvedBridgePlan[],
+  opts: SwitchbackOpts,
+): number => {
+  const hit = plans.find((pl) => isNearBridge(pt, pl));
+  if (!hit) return raw;
+  const dot = (pt[0] - hit.at[0]) * hit.direction[0] + (pt[1] - hit.at[1]) * hit.direction[1];
+  const half = hit.span * 0.5 * (dot >= 0 ? 1 : -1);
+  return sampleSafeElev(
+    [hit.at[0] + hit.direction[0] * half, hit.at[1] + hit.direction[1] * half],
+    opts,
+  );
+};
+
+const anchorSpanElevs = (
+  a: Pt2,
+  b: Pt2,
+  plans: readonly ResolvedBridgePlan[],
+  opts: SwitchbackOpts,
+): readonly [number, number] => {
+  const [rawA, rawB] = [sampleSafeElev(a, opts), sampleSafeElev(b, opts)];
+  const [da, db] = [
+    sampleDeckEndElev(a, rawA, plans, opts),
+    sampleDeckEndElev(b, rawB, plans, opts),
+  ];
+  return Math.abs(db - da) > Math.abs(rawB - rawA) ? [da, db] : [rawA, rawB];
+};
+
 const lengthenSteepSpan = (
   pts2d: readonly Pt2[],
   i: number,
@@ -125,8 +155,7 @@ const lengthenSteepSpan = (
           ...pts2d.slice(Math.min(pts2d.length, j + 6)),
         ]
       : [...pts2d.slice(0, Math.max(0, i - 20)), ...pts2d.slice(Math.min(pts2d.length, j + 20))];
-  const yStart = sampleSafeElev(span[0]!, opts);
-  const yEnd = sampleSafeElev(span[span.length - 1]!, opts);
+  const [yStart, yEnd] = anchorSpanElevs(span[0]!, span[span.length - 1]!, plans, opts);
   const fullGoal = pickGentleDetour(span, dy / goalSlope, yStart, yEnd, others, plans, opts);
   if (fullGoal !== span || opts.maxSlope === 0.3) return fullGoal;
   const full = pickGentleDetour(span, dy / targetSlope, yStart, yEnd, others, plans, opts);
@@ -205,7 +234,8 @@ const appendGentleSpan = (
   let j = i + 1;
   while (j < pts2d.length - 1 && !anchors[j]) j += 1;
   const rawLen = arcLength2d(pts2d.slice(i, j + 1));
-  const rawDy = Math.abs(sampleSafeElev(pts2d[j]!, opts) - sampleSafeElev(pts2d[i]!, opts));
+  const [rawYA, rawYB] = anchorSpanElevs(pts2d[i]!, pts2d[j]!, plans, opts);
+  const rawDy = Math.abs(rawYB - rawYA);
   let forceDetour = false;
   if (rawLen > 0 && rawDy / rawLen <= targetSlope) {
     const nextJ = pickSteepSplit(pts2d, i, j, targetSlope, goalSlope, plans, opts);
@@ -215,9 +245,8 @@ const appendGentleSpan = (
   }
   const span = pts2d.slice(i, j + 1);
   const len = arcLength2d(span);
-  const dy = Math.abs(
-    sampleSafeElev(span[span.length - 1]!, opts) - sampleSafeElev(span[0]!, opts),
-  );
+  const [spanYA, spanYB] = anchorSpanElevs(span[0]!, span[span.length - 1]!, plans, opts);
+  const dy = Math.abs(spanYB - spanYA);
   const effDy = forceDetour ? Math.max(dy, len * targetSlope * 1.2) : dy;
   if (j - i >= 4 && len >= 4 && effDy / len > targetSlope) {
     const bent = lengthenSteepSpan(pts2d, i, j, effDy, targetSlope, goalSlope, plans, opts, out);

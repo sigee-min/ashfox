@@ -55,165 +55,124 @@ interface GraphBuildCtx {
   readonly blocks: StreetBlock[];
 }
 
-const addSectorRadialEdges = (
-  ctx: GraphBuildCtx,
-  i: number,
-  stride: number,
-  nIn: StreetNode,
-  nOut: StreetNode,
-): void => {
-  const inDry = isSegmentDry(ctx.env, ctx.center, nIn.pos);
-  const outDry = isSegmentDry(ctx.env, nIn.pos, nOut.pos);
-  if (i % stride === 0) {
-    if (inDry) {
-      ctx.edges.push(
-        makeStreetEdge(
-          ctx.env,
-          `ave_in_${i}`,
-          'plaza',
-          nIn.id,
-          'avenue',
-          4.5,
-          ctx.center,
-          nIn.pos,
-          STONE_SURFACE,
-        ),
-      );
-    }
-    if (outDry) {
-      ctx.edges.push(
-        makeStreetEdge(
-          ctx.env,
-          `ave_ex_${i}`,
-          nIn.id,
-          nOut.id,
-          'avenue',
-          4.5,
-          nIn.pos,
-          nOut.pos,
-          COBBLE_SURFACE,
-        ),
-      );
-    }
-    return;
-  }
-  if (!outDry) return;
-  ctx.edges.push(
-    makeStreetEdge(
-      ctx.env,
-      `lane_r_${i}`,
-      nIn.id,
-      nOut.id,
-      'secondary',
-      2.8,
-      nIn.pos,
-      nOut.pos,
-      COBBLE_SURFACE,
-    ),
-  );
-};
-
-const appendSectorCorner = (
-  ctx: GraphBuildCtx,
-  i: number,
-  stride: number,
-  ang: number,
-  rInner: number,
-  rOuter: number,
-  inner: StreetNode[],
-  outer: StreetNode[],
-): void => {
-  const [sx, sz] = [Math.sin(ang), Math.cos(ang)];
-  const nIn = makeNode(
-    ctx.env,
-    `ring_in_${i}`,
-    clampPt(ctx.env, [ctx.center[0] + sx * rInner, ctx.center[1] + sz * rInner], 4),
-    'junction',
-  );
-  const nOut = makeNode(
-    ctx.env,
-    `ring_out_${i}`,
-    clampPt(ctx.env, [ctx.center[0] + sx * rOuter, ctx.center[1] + sz * rOuter], 4),
-    'junction',
-  );
-  inner.push(nIn);
-  outer.push(nOut);
-  ctx.nodes.push(nIn, nOut);
-  addSectorRadialEdges(ctx, i, stride, nIn, nOut);
-};
-
-const addWedgeSectorRings = (
-  ctx: GraphBuildCtx,
-  rInner: number,
-  rOuter: number,
-  sectors: number,
-  axisRad: number,
-): { readonly inner: readonly StreetNode[]; readonly outer: readonly StreetNode[] } => {
-  const inner: StreetNode[] = [];
-  const outer: StreetNode[] = [];
-  const stride = Math.max(1, Math.floor(sectors / 4));
-  for (let i = 0; i < sectors; i += 1) {
-    appendSectorCorner(
-      ctx,
-      i,
-      stride,
-      axisRad + (i / sectors) * Math.PI * 2,
-      rInner,
-      rOuter,
-      inner,
-      outer,
-    );
-  }
-  return { inner, outer };
-};
-
 const pushRingEdge = (
   ctx: GraphBuildCtx,
   id: string,
+  rank: StreetEdge['rank'],
   width: number,
   a: StreetNode,
   b: StreetNode,
+  surf = COBBLE_SURFACE,
 ): void => {
   if (!isSegmentDry(ctx.env, a.pos, b.pos)) return;
-  ctx.edges.push(
-    makeStreetEdge(ctx.env, id, a.id, b.id, 'ring', width, a.pos, b.pos, COBBLE_SURFACE),
+  ctx.edges.push(makeStreetEdge(ctx.env, id, a.id, b.id, rank, width, a.pos, b.pos, surf));
+};
+
+const buildSquareRingNodes = (ctx: GraphBuildCtx, coords: readonly number[]): StreetNode[][] =>
+  coords.map((x, xi) =>
+    coords.map((z, zi) => {
+      if (x === 0 && z === 0) return ctx.nodes[0]!;
+      const pos = clampPt(ctx.env, [ctx.center[0] + x, ctx.center[1] + z], 4);
+      const node = makeNode(ctx.env, `ring_${xi}_${zi}`, pos, 'junction');
+      ctx.nodes.push(node);
+      return node;
+    }),
+  );
+
+const isPlazaInteriorCell = (xi: number, zi: number, lo: number, hi: number): boolean =>
+  xi >= lo && xi < hi && zi >= lo && zi < hi;
+
+const pushSquareAxisEdge = (
+  ctx: GraphBuildCtx,
+  id: string,
+  isAve: boolean,
+  skipInner: boolean,
+  a: StreetNode,
+  b: StreetNode,
+): void => {
+  if (skipInner) return;
+  pushRingEdge(
+    ctx,
+    id,
+    isAve ? 'avenue' : 'ring',
+    isAve ? 4.5 : 3.8,
+    a,
+    b,
+    isAve ? STONE_SURFACE : COBBLE_SURFACE,
   );
 };
 
-const addUrbanWedgeBlocks = (
+const addSquareRingEdges = (
   ctx: GraphBuildCtx,
-  rInner: number,
-  rOuter: number,
-  sectors: number,
-  axisRad: number,
+  grid: readonly (readonly StreetNode[])[],
+  coords: readonly number[],
+  mid: number,
 ): void => {
-  const { inner, outer } = addWedgeSectorRings(ctx, rInner, rOuter, sectors, axisRad);
-  const singleRing = (rOuter - rInner) * Math.cos(Math.PI / sectors) < 16;
-  for (let i = 0; i < sectors; i += 1) {
-    const j = (i + 1) % sectors;
-    const [aIn, bIn, aOut, bOut] = [inner[i]!, inner[j]!, outer[i]!, outer[j]!];
-    if (!singleRing) pushRingEdge(ctx, `ring_in_${i}`, 3.8, aIn, bIn);
-    pushRingEdge(ctx, `ring_out_${i}`, 3.5, aOut, bOut);
-    const frontage: (readonly [Xz, Xz])[] = singleRing
-      ? [[bOut.pos, aOut.pos]]
-      : [
-          [aIn.pos, bIn.pos],
-          [bOut.pos, aOut.pos],
-        ];
-    const blk = makeBlock(
-      ctx.env,
-      `blk_urban_${i}`,
-      'urban_block',
-      [aIn.pos, bIn.pos, bOut.pos, aOut.pos],
-      frontage,
-      ctx.center,
-      ctx.plazaRadius,
-      ctx.waterEdges,
-      false,
-      i % 2 === 0,
-      ctx.baseElev,
-    );
-    if (blk) ctx.blocks.push(blk);
+  const n = coords.length;
+  for (let xi = 0; xi < n; xi += 1) {
+    for (let zi = 0; zi < n; zi += 1) {
+      const a = grid[xi]![zi]!;
+      if (xi + 1 < n) {
+        pushSquareAxisEdge(
+          ctx,
+          `ring_x_${xi}_${zi}`,
+          coords[zi] === 0,
+          coords[xi] === -coords[mid + 1]! && coords[zi] === 0,
+          a,
+          grid[xi + 1]![zi]!,
+        );
+      }
+      if (zi + 1 < n) {
+        pushSquareAxisEdge(
+          ctx,
+          `ring_z_${xi}_${zi}`,
+          coords[xi] === 0,
+          coords[zi] === -coords[mid + 1]! && coords[xi] === 0,
+          a,
+          grid[xi]![zi + 1]!,
+        );
+      }
+    }
+  }
+};
+
+const addUrbanSquareRingBlocks = (ctx: GraphBuildCtx, rInner: number, rOuter: number): void => {
+  const ri = Math.max(Math.round(ctx.plazaRadius) + 4, Math.round(rInner));
+  const ro = Math.max(ri + 12, Math.round(rOuter));
+  const coords = [-ro, -ri, 0, ri, ro];
+  const mid = 2;
+  const grid = buildSquareRingNodes(ctx, coords);
+  addSquareRingEdges(ctx, grid, coords, mid);
+  for (let xi = 0; xi < coords.length - 1; xi += 1) {
+    for (let zi = 0; zi < coords.length - 1; zi += 1) {
+      if (isPlazaInteriorCell(xi, zi, mid - 1, mid + 1)) continue;
+      const [c00, c10, c11, c01] = [
+        grid[xi]![zi]!.pos,
+        grid[xi + 1]![zi]!.pos,
+        grid[xi + 1]![zi + 1]!.pos,
+        grid[xi]![zi + 1]!.pos,
+      ];
+      const nearAve = xi === mid - 1 || xi === mid || zi === mid - 1 || zi === mid;
+      const blk = makeBlock(
+        ctx.env,
+        `blk_urban_${xi}_${zi}`,
+        'urban_block',
+        [c00, c10, c11, c01],
+        [
+          [c00, c10],
+          [c10, c11],
+          [c11, c01],
+          [c01, c00],
+        ],
+        ctx.center,
+        ctx.plazaRadius,
+        ctx.waterEdges,
+        false,
+        nearAve,
+        ctx.baseElev,
+      );
+      if (blk) ctx.blocks.push(blk);
+    }
   }
 };
 
@@ -302,9 +261,9 @@ const addLinearRuralBlocks = (
   axisRad: number,
   isLinearUrban: boolean,
 ): void => {
-  const [fx, fz] = [Math.sin(axisRad), Math.cos(axisRad)];
-  const [rx, rz] = [Math.cos(axisRad), -Math.sin(axisRad)];
-  const spineHalf = Math.max(24, radius * 0.92);
+  const [fx, fz] = [Math.round(Math.sin(axisRad)), Math.round(Math.cos(axisRad))];
+  const [rx, rz] = [Math.round(Math.cos(axisRad)), Math.round(-Math.sin(axisRad))];
+  const spineHalf = Math.max(24, Math.round(radius * 0.92));
   const nStart = makeNode(
     ctx.env,
     'spine_a',
@@ -349,10 +308,12 @@ const addTownOrRuralBlocks = (
   const useRing =
     tier === 'walled_city' || tier === 'metropolis' || tier === 'town' || plan === 'plaza_ring';
   if (useRing) {
-    const sectors = urbanR < 36 ? 4 : tier === 'metropolis' || tier === 'walled_city' ? 8 : 6;
-    const rOuter = urbanR * 0.92;
-    const rInner = Math.max(ctx.plazaRadius + 3.5, Math.min(rOuter - 12, urbanR * 0.35));
-    addUrbanWedgeBlocks(ctx, rInner, rOuter, sectors, axisRad);
+    const rOuter = Math.round(urbanR * 0.92);
+    const rInner = Math.max(
+      Math.round(ctx.plazaRadius) + 4,
+      Math.min(rOuter - 12, Math.round(urbanR * 0.35)),
+    );
+    addUrbanSquareRingBlocks(ctx, rInner, rOuter);
   } else {
     addLinearRuralBlocks(ctx, urbanR, axisRad, plan === 'hillside');
   }

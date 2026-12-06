@@ -405,7 +405,8 @@ const tryConnectNavPair = (
   const limit = a.kind === 'bridge' || b.kind === 'bridge' ? 72 : 48;
   if (
     dist > limit ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 0.5)
+    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 0.5) ||
+    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 1)
   )
     return;
   edges.push({

@@ -15,6 +15,7 @@ import {
   hash2d,
   measureSiteTerrain,
   sampleBaseHeight,
+  snapCardinalDeg,
   type PlannedPlacementEntry,
   type VillageTerrainEnv,
   type Xz,
@@ -115,19 +116,21 @@ const pickBuildingDimensions = (
   partyGap: number,
 ): { readonly w: number; readonly d: number; readonly cx: number; readonly cz: number } => {
   const isRural = parcel.parcelKind === 'rural_homestead' || parcel.parcelKind === 'farmland_plot';
-  const w = isRural
-    ? Math.min(10.5, Math.max(7.0, parcel.width * 0.42))
-    : Math.max(5.5, parcel.width - partyGap);
-  const d = isRural
-    ? Math.min(9.5, Math.max(6.5, parcel.depth * 0.36))
-    : Math.min(11.5, Math.max(6.5, parcel.depth - 1.5));
-  const rad = (parcel.streetFacingDeg * Math.PI) / 180;
+  const w = Math.round(
+    isRural ? Math.min(10, Math.max(7, parcel.width * 0.42)) : Math.max(6, parcel.width - partyGap),
+  );
+  const d = Math.round(
+    isRural
+      ? Math.min(9, Math.max(6, parcel.depth * 0.36))
+      : Math.min(11, Math.max(6, parcel.depth - 1)),
+  );
+  const rad = (snapCardinalDeg(parcel.streetFacingDeg) * Math.PI) / 180;
   const shiftBack = isRural ? -parcel.depth * 0.12 : parcel.depth * 0.5 - d * 0.5 - setbackM;
   return {
     w,
     d,
-    cx: Math.round((parcel.center[0] + Math.sin(rad) * shiftBack) * 50) / 50,
-    cz: Math.round((parcel.center[1] + Math.cos(rad) * shiftBack) * 50) / 50,
+    cx: Math.round(parcel.center[0] + Math.sin(rad) * shiftBack),
+    cz: Math.round(parcel.center[1] + Math.cos(rad) * shiftBack),
   };
 };
 
@@ -176,9 +179,9 @@ const buildSynthBuilding = (
   const pal = ARCHITECTURAL_PALETTES[paletteId];
   const regimeProf = CIVIL_REGIME_PROFILES[regime];
   const { w, d, cx, cz } = pickBuildingDimensions(parcel, prof.setbackM, prof.partyGap);
-  if (!isClearOfStructures(cx, cz, parcel.streetFacingDeg, [w, d], entries, fort, corridors))
-    return null;
-  const site = measureSiteTerrain(env, cx, cz, parcel.streetFacingDeg, [w, d]);
+  const facing = snapCardinalDeg(parcel.streetFacingDeg);
+  if (!isClearOfStructures(cx, cz, facing, [w, d], entries, fort, corridors)) return null;
+  const site = measureSiteTerrain(env, cx, cz, facing, [w, d]);
   if (site.wet || site.outOfBounds) return null;
   const floors =
     regime === 'modern_urban'
@@ -187,19 +190,19 @@ const buildSynthBuilding = (
           prof.minFloors,
           Math.min(Math.min(prof.maxFloors, regimeProf.maxFloors), parcel.tierHint),
         );
-  const baseY = parcel.elevation;
+  const baseY = Math.round(parcel.elevation);
   const minCornerH = Math.round(sampleBaseHeight(env, cx, cz));
   return {
     id: `synth_${parcel.id}`,
     parcelId: parcel.id,
     districtRole: parcel.districtRole,
     position: [cx, baseY, cz],
-    facingDeg: parcel.streetFacingDeg,
-    footprint: [Math.round(w * 10) / 10, Math.round(d * 10) / 10],
+    facingDeg: facing,
+    footprint: [w, d],
     heightM: Math.round(floors * pal.floorHeightM * 10) / 10,
     floors,
     baseY,
-    bottomY: Math.min(baseY - 1.5, minCornerH - 1.0),
+    bottomY: Math.min(baseY - 2, minCornerH - 1),
     ...resolveSynthStyle(parcel, pal, regime, floors, h),
   };
 };
@@ -209,24 +212,23 @@ const buildFarmPlot = (parcel: WorldCompiledParcel): WorldCompiledFarmPlot | nul
   const h = hash2d(parcel.center[0], parcel.center[1], 313);
   const crops = ['grain', 'greens', 'orchard'] as const;
   const cropKind = crops[Math.floor(h * 3) % 3]!;
-  const rad = (parcel.streetFacingDeg * Math.PI) / 180;
+  const facing = snapCardinalDeg(parcel.streetFacingDeg);
+  const rad = (facing * Math.PI) / 180;
   const shift = parcel.parcelKind === 'rural_homestead' ? -parcel.depth * 0.24 : 0;
-  const cx = Math.round((parcel.center[0] - Math.sin(rad) * shift) * 2) / 2;
-  const cz = Math.round((parcel.center[1] - Math.cos(rad) * shift) * 2) / 2;
-  const w = Math.max(6, Math.round((parcel.width - 4) * 10) / 10);
+  const cx = Math.round(parcel.center[0] - Math.sin(rad) * shift);
+  const cz = Math.round(parcel.center[1] - Math.cos(rad) * shift);
+  const w = Math.max(6, Math.round(parcel.width - 4));
   const d = Math.max(
     6,
-    Math.round(
-      (parcel.parcelKind === 'rural_homestead' ? parcel.depth * 0.42 : parcel.depth - 4) * 10,
-    ) / 10,
+    Math.round(parcel.parcelKind === 'rural_homestead' ? parcel.depth * 0.42 : parcel.depth - 4),
   );
   return {
     id: `farm_${parcel.id}`,
     parcelId: parcel.id,
     center: [cx, cz],
-    facingDeg: parcel.streetFacingDeg,
+    facingDeg: facing,
     size: [w, d],
-    elevation: parcel.elevation,
+    elevation: Math.round(parcel.elevation),
     cropKind,
   };
 };

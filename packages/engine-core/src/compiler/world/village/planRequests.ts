@@ -3,84 +3,30 @@ import type {
   WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldStructureCatalog,
-  WorldStructureRef,
 } from '../contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
-import {
-  failWorldBounds,
-  failWorldImport,
-  failWorldLayout,
-} from '../../../project/world/parseSpec';
+import { failWorldBounds, failWorldLayout } from '../../../project/world/parseSpec';
 import {
   doorThresholdOf,
   facingToward,
   measureSiteTerrain,
+  snapCardinalDeg,
   type PlannedPlacementEntry,
   type StreetEdge,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
 import {
+  clampPadYToStreetAndNeighbors,
+  collectRequests,
   fitsWithoutOverlap,
   isSiteClearOfNeighbors,
   markOverlappingParcels,
   nearestStreetElevAndDist,
   rolePreference,
+  type BuildingRequest,
+  type SettlementKeepout,
 } from './siteCheck';
-
-interface BuildingRequest {
-  readonly structure: string;
-  readonly alias: string;
-  readonly footprint: readonly [number, number];
-  readonly at?: Xz;
-  readonly offset?: readonly [number, number, number];
-  readonly facingDeg?: number;
-  readonly span: WorldSettlementSpec['places'][number]['span'];
-  readonly structureRef?: WorldStructureRef;
-}
-
-const collectRequests = (
-  spec: WorldSettlementSpec,
-  structures: WorldStructureCatalog,
-  file: string,
-): {
-  readonly explicit: readonly BuildingRequest[];
-  readonly auto: readonly BuildingRequest[];
-} => {
-  const explicit: BuildingRequest[] = [];
-  const auto: BuildingRequest[] = [];
-  const resolveRef = (alias: string, span: BuildingRequest['span']) =>
-    structures.get(alias) ??
-    failWorldImport(file, span, 'resolved structure import', alias, [...structures.keys()]);
-  for (const p of spec.places) {
-    const ref = resolveRef(p.structure, p.span);
-    explicit.push({
-      structure: ref.id,
-      alias: p.alias,
-      footprint: [ref.size[0], ref.size[2]],
-      offset: p.offset,
-      facingDeg: p.facingDeg,
-      span: p.span,
-      structureRef: ref,
-    });
-  }
-  for (const b of spec.village?.buildings ?? []) {
-    const ref = resolveRef(b.structure, b.span);
-    const req: BuildingRequest = {
-      structure: ref.id,
-      alias: b.alias,
-      footprint: [ref.size[0], ref.size[2]],
-      ...(b.at ? { at: b.at } : {}),
-      ...(b.offset ? { offset: b.offset } : {}),
-      ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
-      span: b.span,
-      structureRef: ref,
-    };
-    if (req.at || req.offset) explicit.push(req);
-    else auto.push(req);
-  }
-  return { explicit, auto };
-};
 
 const makePlacementEntry = (
   settlementName: string,
@@ -92,42 +38,45 @@ const makePlacementEntry = (
   padElevation: number,
   parcelId?: string,
 ): PlannedPlacementEntry => {
-  const [rx, rz] = [Math.round(cx * 2) / 2, Math.round(cz * 2) / 2];
+  const [rx, rz] = [Math.round(cx), Math.round(cz)];
+  const cardinalDeg = snapCardinalDeg(facingDeg);
+  const padY = Math.round(padElevation);
+  const intYOffset = Math.round(yOffset);
   const subVols = buildPlacementBasements(
     req.alias,
     req.footprint,
     req.structureRef,
     rx,
     rz,
-    yOffset,
-    facingDeg,
-    padElevation,
+    intYOffset,
+    cardinalDeg,
+    padY,
   );
   const subSocks = buildPlacementSubSockets(
     req.alias,
     req.structureRef,
     rx,
     rz,
-    yOffset,
-    facingDeg,
-    padElevation,
+    intYOffset,
+    cardinalDeg,
+    padY,
   );
-  const placement: WorldCompiledPlacement = {
-    settlement: settlementName,
-    structure: req.structure,
-    alias: req.alias,
-    position: [rx, padElevation + yOffset, rz],
-    facingDeg,
-    footprint: req.footprint,
-    padElevation,
-    maxClearanceDelta: 0,
-    doorThreshold: doorThresholdOf([rx, rz], facingDeg, req.footprint, 1.5),
-    ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
-    ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
-  };
+  const door = doorThresholdOf([rx, rz], cardinalDeg, req.footprint, 1.5, req.structureRef);
   return {
-    placement,
-    doorThreshold: placement.doorThreshold!,
+    placement: {
+      settlement: settlementName,
+      structure: req.structure,
+      alias: req.alias,
+      position: [rx, padY + intYOffset, rz],
+      facingDeg: cardinalDeg,
+      footprint: req.footprint,
+      padElevation: padY,
+      maxClearanceDelta: 0,
+      doorThreshold: door,
+      ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
+      ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
+    },
+    doorThreshold: door,
     span: req.span,
     ...(parcelId ? { parcelId } : {}),
   };
@@ -147,8 +96,14 @@ const findNearestDrySite = (
   for (let rad = 3; rad <= 45; rad += 3) {
     for (let a = 0; a < 16; a += 1) {
       const ang = (a / 16) * Math.PI * 2;
-      const [cx, cz] = [origX + Math.cos(ang) * rad, origZ + Math.sin(ang) * rad];
-      const facing = req.facingDeg ?? facingToward([cx, cz], plazaCenter);
+      const [cx, cz] = [
+        Math.round(origX + Math.cos(ang) * rad),
+        Math.round(origZ + Math.sin(ang) * rad),
+      ];
+      const facing =
+        req.facingDeg !== undefined
+          ? snapCardinalDeg(req.facingDeg)
+          : facingToward([cx, cz], plazaCenter);
       const stats = measureSiteTerrain(env, cx, cz, facing, req.footprint);
       if (stats.outOfBounds || stats.wet || stats.relief > 11.5) continue;
       if (!isSiteClearOfNeighbors(cx, cz, facing, req.footprint, entries, priorPlacements, edges)) {
@@ -217,9 +172,12 @@ const placeAuthoredRequests = (
 ): PlannedPlacementEntry[] => {
   const entries: PlannedPlacementEntry[] = [];
   for (const req of explicit) {
-    const cx = req.at ? req.at[0] : spec.at[0] + (req.offset?.[0] ?? 0);
-    const cz = req.at ? req.at[1] : spec.at[1] + (req.offset?.[2] ?? 0);
-    const facing = req.facingDeg ?? facingToward([cx, cz], plazaCenter);
+    const cx = Math.round(req.at ? req.at[0] : spec.at[0] + (req.offset?.[0] ?? 0));
+    const cz = Math.round(req.at ? req.at[1] : spec.at[1] + (req.offset?.[2] ?? 0));
+    const facing =
+      req.facingDeg !== undefined
+        ? snapCardinalDeg(req.facingDeg)
+        : facingToward([cx, cz], plazaCenter);
     const stats = measureSiteTerrain(env, cx, cz, facing, req.footprint);
     if (stats.outOfBounds) {
       failWorldBounds(
@@ -270,12 +228,16 @@ const tryParcelAtOffset = (
   priorPlacements: readonly WorldCompiledPlacement[],
   edges: readonly StreetEdge[],
   env: VillageTerrainEnv,
+  keepouts: readonly SettlementKeepout[] = [],
 ): PlannedPlacementEntry | null => {
-  const facing = req.facingDeg ?? p.streetFacingDeg;
+  const facing =
+    req.facingDeg !== undefined
+      ? snapCardinalDeg(req.facingDeg)
+      : snapCardinalDeg(p.streetFacingDeg);
   const rad = (facing * Math.PI) / 180;
   const shiftIn = Math.max(0, (req.footprint[1] - p.depth) * 0.5 + 0.5);
-  const cx = p.center[0] - Math.sin(rad) * shiftIn + Math.cos(rad) * latOff;
-  const cz = p.center[1] - Math.cos(rad) * shiftIn - Math.sin(rad) * latOff;
+  const cx = Math.round(p.center[0] - Math.sin(rad) * shiftIn + Math.cos(rad) * latOff);
+  const cz = Math.round(p.center[1] - Math.cos(rad) * shiftIn - Math.sin(rad) * latOff);
   if (
     !fitsWithoutOverlap(
       env,
@@ -288,11 +250,26 @@ const tryParcelAtOffset = (
       entries,
       priorPlacements,
       edges,
+      keepouts,
+      spec.flatten.elevation !== undefined ? 14 : 9.5,
     )
   ) {
     return null;
   }
-  const padY = Math.round(spec.flatten.elevation ?? Math.max(env.seaLevel + 2, p.elevation));
+  const padY =
+    spec.flatten.elevation !== undefined
+      ? Math.round(spec.flatten.elevation)
+      : clampPadYToStreetAndNeighbors(
+          Math.round(p.elevation),
+          cx,
+          cz,
+          facing,
+          req.footprint,
+          edges,
+          plazaCenter,
+          entries,
+          env,
+        );
   return makePlacementEntry(spec.name, req, cx, cz, req.offset?.[1] ?? 0, facing, padY, p.id);
 };
 
@@ -306,6 +283,7 @@ const snapAutoBuildingToParcels = (
   priorPlacements: readonly WorldCompiledPlacement[],
   edges: readonly StreetEdge[],
   env: VillageTerrainEnv,
+  keepouts: readonly SettlementKeepout[] = [],
 ): PlannedPlacementEntry | null => {
   const allowFarm = /farm|barn|mill|granary/i.test(req.structure);
   const distPlaza = (p: WorldCompiledParcel) =>
@@ -324,7 +302,7 @@ const snapAutoBuildingToParcels = (
         distPlaza(a.p) - distPlaza(b.p),
     );
   for (const { p, idx } of candidates) {
-    const offsets = req.footprint[0] > p.width - 0.5 ? [0, 3, -3, 5, -5] : [0];
+    const offsets = req.footprint[0] > p.width - 0.5 ? [0, 3, -3, 5, -5, 8, -8] : [0];
     for (const off of offsets) {
       const hit = tryParcelAtOffset(
         spec,
@@ -337,6 +315,7 @@ const snapAutoBuildingToParcels = (
         priorPlacements,
         edges,
         env,
+        keepouts,
       );
       if (!hit) continue;
       parcels[idx] = { ...p, occupiedBy: req.alias };
@@ -356,14 +335,19 @@ const pickBestSpokeCandidate = (
   priorPlacements: readonly WorldCompiledPlacement[],
   edges: readonly StreetEdge[],
   env: VillageTerrainEnv,
+  keepouts: readonly SettlementKeepout[] = [],
 ): PlannedPlacementEntry | null => {
-  for (let ring = 0; ring < 9; ring += 1) {
+  const maxRelief = spec.flatten.elevation !== undefined ? 14 : 9.5;
+  for (let ring = 0; ring < 12; ring += 1) {
     const rad = plazaRadius + 3.5 + req.footprint[1] * 0.5 + ring * 5.5;
     for (let a = 0; a < 24; a += 1) {
       const ang = axisRad + (a / 24) * Math.PI * 2;
-      const cx = plazaCenter[0] + Math.sin(ang) * rad;
-      const cz = plazaCenter[1] + Math.cos(ang) * rad;
-      const facing = req.facingDeg ?? facingToward([cx, cz], plazaCenter);
+      const cx = Math.round(plazaCenter[0] + Math.sin(ang) * rad);
+      const cz = Math.round(plazaCenter[1] + Math.cos(ang) * rad);
+      const facing =
+        req.facingDeg !== undefined
+          ? snapCardinalDeg(req.facingDeg)
+          : facingToward([cx, cz], plazaCenter);
       if (
         !fitsWithoutOverlap(
           env,
@@ -376,6 +360,8 @@ const pickBestSpokeCandidate = (
           entries,
           priorPlacements,
           edges,
+          keepouts,
+          maxRelief,
         )
       )
         continue;
@@ -394,34 +380,41 @@ const pickBestSpokeCandidate = (
   return null;
 };
 
+interface PlacementCtx {
+  readonly spec: WorldSettlementSpec;
+  readonly plazaCenter: Xz;
+  readonly plazaRadius: number;
+  readonly parcels: WorldCompiledParcel[];
+  readonly entries: PlannedPlacementEntry[];
+  readonly prior: readonly WorldCompiledPlacement[];
+  readonly edges: readonly StreetEdge[];
+  readonly env: VillageTerrainEnv;
+  readonly keepouts: readonly SettlementKeepout[];
+  readonly file: string;
+}
+
 const fallbackSpokePlacement = (
-  spec: WorldSettlementSpec,
+  ctx: PlacementCtx,
   req: BuildingRequest,
-  plazaCenter: Xz,
-  plazaRadius: number,
   axisRad: number,
-  entries: readonly PlannedPlacementEntry[],
-  priorPlacements: readonly WorldCompiledPlacement[],
-  edges: readonly StreetEdge[],
-  env: VillageTerrainEnv,
-  file: string,
 ): PlannedPlacementEntry =>
   pickBestSpokeCandidate(
-    spec,
+    ctx.spec,
     req,
-    plazaCenter,
-    plazaRadius,
+    ctx.plazaCenter,
+    ctx.plazaRadius,
     axisRad,
-    entries,
-    priorPlacements,
-    edges,
-    env,
+    ctx.entries,
+    ctx.prior,
+    ctx.edges,
+    ctx.env,
+    ctx.keepouts,
   ) ??
   failWorldLayout(
-    file,
+    ctx.file,
     req.span,
-    `dry site for ${req.alias} in ${spec.name}`,
-    spec.village?.plan ?? 'main_street',
+    `dry site for ${req.alias} in ${ctx.spec.name}`,
+    ctx.spec.village?.plan ?? 'main_street',
   );
 
 /** Places all authored (`place`/`at`/`offset`) and auto-snapped explicit settlement structures. */
@@ -436,6 +429,7 @@ export const placeAllSettlementEntries = (
   env: VillageTerrainEnv,
   file: string,
   priorPlacements: readonly WorldCompiledPlacement[] = [],
+  keepouts: readonly SettlementKeepout[] = [],
 ): readonly PlannedPlacementEntry[] => {
   const { explicit, auto } = collectRequests(spec, structures, file);
   const entries = placeAuthoredRequests(
@@ -449,6 +443,18 @@ export const placeAllSettlementEntries = (
     env,
     file,
   );
+  const ctx: PlacementCtx = {
+    spec,
+    plazaCenter,
+    plazaRadius,
+    parcels: parcelsMutable,
+    entries,
+    prior: priorPlacements,
+    edges,
+    env,
+    keepouts,
+    file,
+  };
   const axisRad = (vistaAxisDeg * Math.PI) / 180;
   for (const req of auto) {
     const snapped = snapAutoBuildingToParcels(
@@ -461,22 +467,9 @@ export const placeAllSettlementEntries = (
       priorPlacements,
       edges,
       env,
+      keepouts,
     );
-    entries.push(
-      snapped ??
-        fallbackSpokePlacement(
-          spec,
-          req,
-          plazaCenter,
-          plazaRadius,
-          axisRad,
-          entries,
-          priorPlacements,
-          edges,
-          env,
-          file,
-        ),
-    );
+    entries.push(snapped ?? fallbackSpokePlacement(ctx, req, axisRad));
   }
   return entries;
 };

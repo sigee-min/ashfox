@@ -145,15 +145,14 @@ const resolveBankPair = (b: BankPlanSpec, water: BankTerrainEnv): ResolvedBankPa
   } = sampleBankMinY(b, water, endA, endB, idxA, idxB, midIdx);
   const maxStep = Math.max(2, Math.floor(b.span * 0.18));
   const [lockedA, lockedB] = [water.lockedPads[idxA] === 1, water.lockedPads[idxB] === 1];
-  let [yA, yB] = [rawA, rawB];
-  if (lockedA && !lockedB) yB = Math.max(yA - maxStep, Math.min(yA + maxStep, yB));
-  else if (lockedB && !lockedA) yA = Math.max(yB - maxStep, Math.min(yB + maxStep, yA));
-  else if (Math.abs(yA - yB) > maxStep) {
-    const mid = Math.max(floorA, floorB, minBank, (yA + yB) * 0.5);
-    yA = Math.round(Math.max(mid - maxStep * 0.5, Math.min(mid + maxStep * 0.5, yA)));
-    yB = Math.round(Math.max(mid - maxStep * 0.5, Math.min(mid + maxStep * 0.5, yB)));
+  const minDeck = Math.ceil(Math.max(floorA, floorB, minBank));
+  let levelY = Math.max(minDeck, Math.round((rawA + rawB) * 0.5));
+  if (lockedA && !lockedB) levelY = Math.max(minDeck, rawA);
+  else if (lockedB && !lockedA) levelY = Math.max(minDeck, rawB);
+  else if (lockedA && lockedB && Math.abs(rawA - rawB) <= maxStep) {
+    levelY = Math.max(minDeck, rawA, rawB);
   }
-  return { b, endA, endB, yA, yB, lockedA, lockedB, maxStep };
+  return { b, endA, endB, yA: levelY, yB: levelY, lockedA, lockedB, maxStep };
 };
 
 const couplePairGap = (prev: ResolvedBankPair, cur: ResolvedBankPair): void => {

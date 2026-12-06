@@ -8,6 +8,7 @@ import {
   hash2d,
   measureSiteTerrain,
   sampleBaseHeight,
+  snapCardinalDir,
   type StreetBlock,
   type StreetEdge,
   type StreetGraphPlan,
@@ -170,10 +171,12 @@ const pushFrontageSlot = (
   const [tx, tz] = ctx.tangent;
   const [inx, inz] = ctx.inward;
   const hVal = hash2d(ax + tx * along, az + tz * along, slotIdx + ctx.edgeIdx * 13);
-  const depth =
-    Math.round((ctx.depthRange[0] + (ctx.depthRange[1] - ctx.depthRange[0]) * hVal) * 2) / 2;
-  const cx = Math.round((ax + tx * along + inx * (3.0 + depth * 0.5)) * 50) / 50;
-  const cz = Math.round((az + tz * along + inz * (3.0 + depth * 0.5)) * 50) / 50;
+  const depth = Math.max(
+    4,
+    Math.round(ctx.depthRange[0] + (ctx.depthRange[1] - ctx.depthRange[0]) * hVal),
+  );
+  const cx = Math.round(ax + tx * along + inx * (3 + depth * 0.5));
+  const cz = Math.round(az + tz * along + inz * (3 + depth * 0.5));
   const maxRelief =
     ctx.block.kind === 'outer_farm' ? 10.5 : ctx.regime === 'castle_citadel' ? 28.0 : 14.5;
   if (
@@ -193,8 +196,14 @@ const pushFrontageSlot = (
   )
     return;
   const stats = measureSiteTerrain(ctx.env, cx, cz, ctx.streetFacingDeg, [ctx.actualW, depth]);
-  const f0: Xz = [ax + tx * (along - ctx.actualW * 0.5), az + tz * (along - ctx.actualW * 0.5)];
-  const f1: Xz = [ax + tx * (along + ctx.actualW * 0.5), az + tz * (along + ctx.actualW * 0.5)];
+  const f0: Xz = [
+    Math.round(ax + tx * (along - ctx.actualW * 0.5)),
+    Math.round(az + tz * (along - ctx.actualW * 0.5)),
+  ];
+  const f1: Xz = [
+    Math.round(ax + tx * (along + ctx.actualW * 0.5)),
+    Math.round(az + tz * (along + ctx.actualW * 0.5)),
+  ];
   const elev = resolveParcelElevation(ctx, cx, cz, f0, f1, stats.meanH);
   accepted.push({
     id: `${ctx.block.id}_e${ctx.edgeIdx}_p${slotIdx}`,
@@ -203,7 +212,7 @@ const pushFrontageSlot = (
     center: [cx, cz],
     frontageEdge: [f0, f1],
     streetFacingDeg: ctx.streetFacingDeg,
-    width: Math.round(ctx.actualW * 10) / 10,
+    width: Math.round(ctx.actualW),
     depth,
     elevation: elev,
     districtRole: ctx.block.districtRole,
@@ -223,8 +232,8 @@ const resolveDepthCap = (
   len: number,
   depthRange: readonly [number, number],
 ): number => {
-  if (block.id.startsWith('blk_cit_')) return 5.5;
-  if (block.kind === 'urban_block') return len > 33 ? 6.5 : 7.5;
+  if (block.id.startsWith('blk_cit_')) return 6;
+  if (block.kind === 'urban_block') return len > 33 ? 7 : 8;
   return depthRange[1];
 };
 
@@ -233,16 +242,19 @@ const resolveFrontageSlotMetrics = (block: StreetBlock, edgeIdx: number, len: nu
   const [minW, maxW] = prof.frontageRange;
   const usable = Math.max(0, len - resolveEdgeInset(block, edgeIdx, len) * 2);
   if (usable < minW) return null;
-  const count = Math.max(1, Math.floor(usable / ((minW * 2 + maxW) / 3 + prof.partyGap)));
-  const actualW =
-    Math.floor(Math.min(maxW, Math.max(minW, usable / count - prof.partyGap)) * 10) / 10;
-  const marginStart = (len - count * (actualW + prof.partyGap) + prof.partyGap) * 0.5;
+  const partyGap = Math.max(1, Math.round(prof.partyGap));
+  const count = Math.max(1, Math.floor(usable / ((minW * 2 + maxW) / 3 + partyGap)));
+  const actualW = Math.max(
+    4,
+    Math.floor(Math.min(maxW, Math.max(minW, usable / count - partyGap))),
+  );
+  const marginStart = (len - count * (actualW + partyGap) + partyGap) * 0.5;
   const depthCap = resolveDepthCap(block, len, prof.depthRange);
   const depthRange: readonly [number, number] = [
     Math.min(prof.depthRange[0], depthCap),
     Math.min(prof.depthRange[1], depthCap),
   ];
-  return { count, actualW, partyGap: prof.partyGap, marginStart, depthRange };
+  return { count, actualW, partyGap, marginStart, depthRange };
 };
 
 const subdivideFrontageEdge = (
@@ -264,13 +276,15 @@ const subdivideFrontageEdge = (
   if (len < 6) return;
   const metrics = resolveFrontageSlotMetrics(block, edgeIdx, len);
   if (!metrics) return;
-  const inward = inwardNormalToward(a, b, block.center);
+  const rawInward = inwardNormalToward(a, b, block.center);
+  const inward = snapCardinalDir(rawInward[0], rawInward[1]);
+  const tangent = snapCardinalDir(b[0] - a[0], b[1] - a[1]);
   const ctx: FrontageEdgeContext = {
     env,
     block,
     edgeIdx,
     origin: a,
-    tangent: [(b[0] - a[0]) / len, (b[1] - a[1]) / len],
+    tangent,
     inward,
     actualW: metrics.actualW,
     streetFacingDeg: facingToward([0, 0], [-inward[0], -inward[1]]),
@@ -302,7 +316,7 @@ const tryAppendCourtyard = (
   accepted: WorldCompiledParcel[],
 ): void => {
   if (block.kind !== 'urban_block') return;
-  const [cx, cz] = [Math.round(block.center[0] * 2) / 2, Math.round(block.center[1] * 2) / 2];
+  const [cx, cz] = [Math.round(block.center[0]), Math.round(block.center[1])];
   const [w, d] = [7, 7];
   if (!isParcelValid(env, cx, cz, w, d, 0, plazaCenter, plazaRadius, streetEdges, accepted, 7)) {
     return;

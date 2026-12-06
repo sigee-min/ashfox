@@ -11,6 +11,7 @@ import {
   facingToward,
   isPointDryAndInBounds,
   sampleBaseHeight,
+  snapCardinalDir,
   type GateAnchor,
   type StreetEdge,
   type PlannedPlacementEntry,
@@ -21,10 +22,10 @@ import {
 import { CIVIL_REGIME_PROFILES } from './regime';
 
 const clampWallPt = (env: VillageTerrainEnv, p: Xz): Xz => {
-  const lim = env.size * 0.5 - 4;
+  const lim = Math.floor(env.size * 0.5 - 4);
   return [
-    Math.round(Math.max(-lim, Math.min(lim, p[0])) * 2) / 2,
-    Math.round(Math.max(-lim, Math.min(lim, p[1])) * 2) / 2,
+    Math.round(Math.max(-lim, Math.min(lim, p[0]))),
+    Math.round(Math.max(-lim, Math.min(lim, p[1]))),
   ];
 };
 
@@ -53,11 +54,11 @@ const buildParcelRetainingWalls = (
       if (parcel.elevation - outH < 2) continue;
       walls.push({
         id: `ret_${parcel.id}_${i}`,
-        start: a,
-        end: b,
-        topY: parcel.elevation + 0.35,
-        bottomY: outH - 1.0,
-        thickness: 0.75,
+        start: [Math.round(a[0]), Math.round(a[1])],
+        end: [Math.round(b[0]), Math.round(b[1])],
+        topY: Math.round(parcel.elevation),
+        bottomY: Math.round(outH - 1),
+        thickness: 1,
         style: parcel.districtRole === 'harbor_quay' ? 'quay' : 'masonry',
       });
     }
@@ -71,10 +72,11 @@ const emitStairSeg = (
   env: VillageTerrainEnv,
   stairs: WorldCompiledStaircase[],
 ): void => {
-  const a = edge.points[idx - 1]!;
-  const b = edge.points[idx]!;
+  const a: Xz = [Math.round(edge.points[idx - 1]![0]), Math.round(edge.points[idx - 1]![1])];
+  const b: Xz = [Math.round(edge.points[idx]![0]), Math.round(edge.points[idx]![1])];
+  if (a[0] !== b[0] && a[1] !== b[1]) return;
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 0.8 || len > 6.5) return;
+  if (len < 1 || len > 8) return;
   const ha = Math.round(sampleBaseHeight(env, a[0], a[1]));
   const hb = Math.round(sampleBaseHeight(env, b[0], b[1]));
   const drop = Math.abs(hb - ha);
@@ -83,8 +85,8 @@ const emitStairSeg = (
     id: `stair_${edge.id}_${idx}`,
     start: [a[0], ha, a[1]],
     end: [b[0], hb, b[1]],
-    width: Math.max(2.0, edge.width),
-    stepCount: Math.max(drop * 2, Math.round(len / 0.65)),
+    width: Math.max(2, Math.round(edge.width)),
+    stepCount: Math.max(drop * 2, Math.round(len)),
   });
 };
 
@@ -348,20 +350,21 @@ const buildQuays = (
   plazaElev: number,
 ): readonly WorldCompiledQuay[] =>
   waterEdges.slice(0, 6).map(([a, b], idx) => {
-    const mid: Xz = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    const sa: Xz = [Math.round(a[0]), Math.round(a[1])];
+    const sb: Xz = [Math.round(b[0]), Math.round(b[1])];
+    const mid: Xz = [(sa[0] + sb[0]) * 0.5, (sa[1] + sb[1]) * 0.5];
     const [dx, dz] = [mid[0] - center[0], mid[1] - center[1]];
-    const len = Math.max(1e-4, Math.hypot(dx, dz));
     const topY = Math.max(
       env.seaLevel + 2,
       Math.min(plazaElev, Math.round(sampleBaseHeight(env, mid[0], mid[1])) + 1),
     );
     return {
       id: `quay_${idx}`,
-      start: a,
-      end: b,
+      start: sa,
+      end: sb,
       topY,
       bottomY: Math.round(env.seaLevel - 2),
-      ...(idx < 2 ? { pierDir: [dx / len, dz / len] as const, pierLength: 9 } : {}),
+      ...(idx < 2 ? { pierDir: snapCardinalDir(dx, dz), pierLength: 9 } : {}),
     };
   });
 
