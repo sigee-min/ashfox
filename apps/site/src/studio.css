@@ -215,15 +215,15 @@
   line-height: 1.5;
 }
 
-/* ---------- Gallery: a dense grid of thumbnail cards ---------- */
+/* ---------- Gallery: a page of large thumbnail cards ---------- */
 .studio-gallery {
   padding: 20px var(--studio-inline) 72px;
 }
 
 .asset-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(328px, 1fr));
+  gap: 14px;
 }
 
 .asset-card {
@@ -316,14 +316,14 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px 9px;
+  gap: 10px;
+  padding: 12px 14px 13px;
 }
 
 .asset-card-body strong {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--text-sm);
+  font-size: 0.9375rem;
   font-weight: 560;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -332,7 +332,7 @@
 .asset-card-kicker {
   flex: 0 0 auto;
   color: var(--text-4);
-  font-size: 0.6875rem;
+  font-size: var(--text-xs);
 }
 
 .studio-pager {
@@ -1423,8 +1423,8 @@
   }
 
   .asset-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px;
   }
 
   .asset-card-kicker {
