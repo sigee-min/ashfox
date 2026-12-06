@@ -1,15 +1,15 @@
-/// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
-import { GIFEncoder, quantize, applyPalette } from 'gifenc';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../bounds';
-import { projectToThreeScene } from '../projection';
-import { applyAnimationPose } from '../animationPose';
+import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPresets';
+import { GifFrameRecorder } from '../capture/gifRecorder';
 import { replayClipTime, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';
-import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPresets';
+import type { GlbModelHandle } from '../glbModel';
 import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
+
+type ModelPoseTarget = Pick<GlbModelHandle, 'root' | 'poseAt'>;
 
 export const base64Bytes = (bytes: Uint8Array): string => {
   let text = '';
@@ -46,8 +46,7 @@ export const createCanvas2d = (width: number, height: number) => {
 };
 
 const sampleAnimatedBounds = (
-  model: ProjectDocument,
-  projection: ReturnType<typeof projectToThreeScene>,
+  modelHandle: ModelPoseTarget,
   v: ViewOptions,
   replay: boolean,
   clip: ProjectDocument['animations'][string] | undefined,
@@ -56,22 +55,22 @@ const sampleAnimatedBounds = (
   const sampleCount = replay && clip ? 33 : 1;
   for (let i = 0; i < sampleCount; i++) {
     const time = replay && clip ? (clip.durationSeconds * i) / 32 : v.time;
-    applyAnimationPose(model, projection, clip?.id ?? null, time);
-    bounds.union(computeRenderedSceneBounds(projection.root));
+    modelHandle.poseAt(clip?.id ?? null, time);
+    bounds.union(computeRenderedSceneBounds(modelHandle.root));
   }
   return bounds;
 };
 
 export const computeTargetFraming = (
   model: ProjectDocument,
-  projection: ReturnType<typeof projectToThreeScene>,
+  modelHandle: ModelPoseTarget,
   surface: ReturnType<typeof createCaptureSurface>,
   v: ViewOptions,
   replay: boolean,
   clip: ProjectDocument['animations'][string] | undefined,
 ): { target: THREE.Vector3; distance: number } => {
   // Stable framing covers sampled poses, so motion does not pump the camera.
-  const bounds = sampleAnimatedBounds(model, projection, v, replay, clip);
+  const bounds = sampleAnimatedBounds(modelHandle, v, replay, clip);
   const target = bounds.getCenter(new THREE.Vector3());
   if (v.camera === 'back' || v.camera === 'bottom')
     applySignedProjectViewPreset(
@@ -123,33 +122,11 @@ const positionFrameCamera = (
   camera.lookAt(target);
 };
 
-export const writeGifFrame = (
-  encoder: ReturnType<typeof GIFEncoder>,
-  output: ReturnType<typeof createCanvas2d>,
-  v: ViewOptions,
-  index: number,
-  delayMs: number,
-): void => {
-  const rgba = output.context.getImageData(0, 0, v.width, v.height).data;
-  const palette = quantize(rgba, 128, { format: 'rgba4444' });
-  const transparentIndex = palette.findIndex((color) => color.length === 4 && color[3] === 0);
-  encoder.writeFrame(applyPalette(rgba, palette, 'rgba4444'), v.width, v.height, {
-    palette,
-    delay: delayMs,
-    repeat: index === 0 ? 0 : undefined,
-    transparent: transparentIndex >= 0,
-    transparentIndex: transparentIndex >= 0 ? transparentIndex : undefined,
-    dispose: 2,
-  });
-  if (encoder.bytesView().length > 32 * 1024 * 1024) throw new Error('GIF exceeds 32 MiB');
-};
-
 const shouldAttachGroundShadow = (v: ViewOptions): boolean =>
   !v.wireframe && v.camera !== 'bottom' && (v.elevation === undefined || v.elevation >= 0);
 
 export const renderModelFrames = (
-  model: ProjectDocument,
-  projection: ReturnType<typeof projectToThreeScene>,
+  modelHandle: ModelPoseTarget,
   surface: ReturnType<typeof createCaptureSurface>,
   output: ReturnType<typeof createCanvas2d>,
   v: ViewOptions,
@@ -159,12 +136,12 @@ export const renderModelFrames = (
   target: THREE.Vector3,
   distance: number,
 ): { mime: string; data: string } => {
-  const encoder = GIFEncoder();
+  const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
   if (shouldAttachGroundShadow(v)) {
-    applyAnimationPose(model, projection, clip?.id ?? null, v.time);
-    groundShadow = createGroundContactShadow(computeRenderedSceneBounds(projection.root), {
+    modelHandle.poseAt(clip?.id ?? null, v.time);
+    groundShadow = createGroundContactShadow(computeRenderedSceneBounds(modelHandle.root), {
       studioStage: v.background === 'environment',
     });
     surface.scene.add(groundShadow.object);
@@ -172,7 +149,7 @@ export const renderModelFrames = (
   try {
     for (let i = 0; i < plan.frames; i++) {
       const time = replay && clip ? replayClipTime(clip, plan, i, v.time) : v.time;
-      applyAnimationPose(model, projection, clip?.id ?? null, time);
+      modelHandle.poseAt(clip?.id ?? null, time);
       positionFrameCamera(surface.camera, v, replay, i, plan.frames, target, distance);
       surface.renderer.render(surface.scene, surface.camera);
       fillBackground(output.context, v.width, v.height, bg);
@@ -180,10 +157,9 @@ export const renderModelFrames = (
       if (!replay) {
         return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
       }
-      writeGifFrame(encoder, output, v, i, plan.delaysMs[i]!);
+      recorder.addFrame(output.context, plan.delaysMs[i]!);
     }
-    encoder.finish();
-    return { mime: 'image/gif', data: base64Bytes(encoder.bytes()) };
+    return { mime: 'image/gif', data: base64Bytes(recorder.finish()) };
   } finally {
     if (groundShadow) {
       surface.scene.remove(groundShadow.object);

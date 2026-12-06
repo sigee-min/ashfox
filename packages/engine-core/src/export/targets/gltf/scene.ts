@@ -7,7 +7,7 @@ import {
 } from '../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
-import { compileMergedModelGltf } from './mesh/rigid';
+import { compileMergedModelGltf, compilePerPartModelGltf } from './mesh/rigid';
 import {
   animatedNodeIds,
   gltfNodeGeometryRotation,
@@ -171,6 +171,37 @@ export const buildRestMaps = (
   return { restTranslationById, restRotationById, restScaleById };
 };
 
+const buildKeptGltfNodes = (
+  document: ProjectDocument,
+  orderedNodes: readonly SceneNode[],
+  restTranslationById: ReadonlyMap<string, [number, number, number]>,
+  options: GltfSceneCompileOptions,
+): {
+  readonly keptNodes: readonly SceneNode[];
+  readonly nodes: GltfNode[];
+  readonly nodeIndexById: Map<string, number>;
+  readonly rootNodeIndices: number[];
+  readonly animated: ReadonlySet<string>;
+} => {
+  const animated = animatedNodeIds(document);
+  const keptSet = options.preservePartNodes
+    ? new Set(orderedNodes.map((n) => n.id))
+    : selectKeptNodeIds(document, orderedNodes, animated);
+  const keptNodes = orderedNodes.filter((n) => keptSet.has(n.id));
+  const nodes: GltfNode[] = [];
+  const nodeIndexById = new Map<string, number>();
+  const compactExtras = !options.preservePartNodes && (options.optimized ?? true);
+  for (const node of keptNodes) {
+    nodeIndexById.set(node.id, nodes.length);
+    nodes.push(createGltfNode(node, restTranslationById.get(node.id)!, compactExtras));
+  }
+  linkGltfHierarchy(keptNodes, nodes, nodeIndexById);
+  const rootNodeIndices = document.scene.roots
+    .map((id) => nodeIndexById.get(id))
+    .filter((index): index is number => index !== undefined);
+  return { keptNodes, nodes, nodeIndexById, rootNodeIndices, animated };
+};
+
 export const compileGltfScene = (
   document: ProjectDocument,
   options: GltfSceneCompileOptions,
@@ -179,51 +210,45 @@ export const compileGltfScene = (
   const orderedNodes = Object.values(document.scene.nodes)
     .filter((node) => visibleNodeIds.has(node.id))
     .sort((left, right) => compareText(left.id, right.id));
-  const { restTranslationById, restRotationById, restScaleById } = buildRestMaps(
-    orderedNodes,
-    document,
-    options.unitScale,
-  );
+  const restMaps = buildRestMaps(orderedNodes, document, options.unitScale);
   const worldMatrixById = computeWorldMatrices(
     orderedNodes,
-    restTranslationById,
-    restRotationById,
-    restScaleById,
+    restMaps.restTranslationById,
+    restMaps.restRotationById,
+    restMaps.restScaleById,
   );
-  const animated = animatedNodeIds(document);
-  const keptSet = selectKeptNodeIds(document, orderedNodes, animated);
-  const keptNodes = orderedNodes.filter((n) => keptSet.has(n.id));
-  const nodes: GltfNode[] = [];
-  const nodeIndexById = new Map<string, number>();
-  for (const node of keptNodes) {
-    nodeIndexById.set(node.id, nodes.length);
-    nodes.push(createGltfNode(node, restTranslationById.get(node.id)!, options.optimized ?? true));
+  const hierarchy = buildKeptGltfNodes(
+    document,
+    orderedNodes,
+    restMaps.restTranslationById,
+    options,
+  );
+  const sceneOpts: GltfSceneCompileOptions = {
+    ...options,
+    cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document),
+  };
+  if (options.preservePartNodes) {
+    const parts = compilePerPartModelGltf(
+      document,
+      hierarchy.keptNodes,
+      hierarchy.nodes,
+      hierarchy.nodeIndexById,
+      sceneOpts,
+    );
+    hierarchy.nodes.push(...parts.childMeshNodes);
+    return { ...hierarchy, meshes: parts.meshes, skins: [], ...restMaps };
   }
-  linkGltfHierarchy(keptNodes, nodes, nodeIndexById);
-  const rootNodeIndices = document.scene.roots
-    .map((id) => nodeIndexById.get(id))
-    .filter((index): index is number => index !== undefined);
-
   const compiled = compileMergedModelGltf(
     document,
     orderedNodes,
     worldMatrixById,
-    nodeIndexById,
-    animated,
-    { ...options, cubeFaceOcclusion: compileOpaqueCubeFaceOcclusion(document) },
+    hierarchy.nodeIndexById,
+    hierarchy.animated,
+    sceneOpts,
   );
   for (const meshNode of compiled.meshNodes) {
-    rootNodeIndices.push(nodes.length);
-    nodes.push(meshNode);
+    hierarchy.rootNodeIndices.push(hierarchy.nodes.length);
+    hierarchy.nodes.push(meshNode);
   }
-  return {
-    nodes,
-    meshes: compiled.meshes,
-    skins: compiled.skins,
-    rootNodeIndices,
-    nodeIndexById,
-    restTranslationById,
-    restRotationById,
-    restScaleById,
-  };
+  return { ...hierarchy, meshes: compiled.meshes, skins: compiled.skins, ...restMaps };
 };

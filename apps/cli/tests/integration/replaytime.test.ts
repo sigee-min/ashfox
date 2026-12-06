@@ -18,6 +18,7 @@ import {
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
 import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
 import { renderModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
+import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 
 // Previews and captures play clips and flipbooks on the engine's time base (#R3-17..19).
 
@@ -59,10 +60,11 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
   assert.equal(planReplayFrames(0.05, 30, 60).frames, 2, 'short clips are not padded to 4');
 }
 
-// 2b. Wiring: the model replay renderer poses each frame on the plan and writes its delays.
-{
+// 2b. Wiring: the model replay renderer poses each frame on the plan through canonical GLB + AnimationMixer.
+const runReplayWiring = async () => {
   const document = structuredClone(exportProject().document) as ProjectDocument;
-  const nodeId = Object.keys(document.scene.nodes)[0]!;
+  const boneNode = Object.values(document.scene.nodes).find((n) => n.kind === 'bone')!;
+  const nodeId = boneNode.id;
   document.animations = {
     die: {
       id: 'die',
@@ -84,18 +86,17 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
       triggers: {},
     },
   } as unknown as ProjectDocument['animations'];
-  const node = new THREE.Group();
-  const projection = {
-    root: new THREE.Group().add(node),
-    objectsByNodeId: new Map([[nodeId, node]]),
-  } as unknown as Parameters<typeof renderModelFrames>[1];
+  const modelHandle = await loadModelGlbScene(document, { showTextures: false });
+  const posedNode = modelHandle.objectsByAshfoxId.get(nodeId)!;
+  assert.ok(posedNode, 'GLB scene exposes target bone by ashfoxId');
   const poses: number[] = [];
+  const worldPos = new THREE.Vector3();
   const surface = {
     scene: new THREE.Scene(),
     camera: new THREE.PerspectiveCamera(),
     renderCanvas: {},
-    renderer: { render: () => poses.push(node.position.y) },
-  } as unknown as Parameters<typeof renderModelFrames>[2];
+    renderer: { render: () => poses.push(posedNode.getWorldPosition(worldPos).y) },
+  } as unknown as Parameters<typeof renderModelFrames>[1];
   const context = new Proxy(
     {
       getImageData: (_x: number, _y: number, w: number, h: number) => ({
@@ -104,13 +105,12 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
     },
     { get: (target, key) => (key in target ? target[key as 'getImageData'] : () => {}) },
   );
-  const output = { canvas: {}, context } as unknown as Parameters<typeof renderModelFrames>[3];
+  const output = { canvas: {}, context } as unknown as Parameters<typeof renderModelFrames>[2];
   const view = { ...DEFAULT_VIEW, width: 4, height: 4, wireframe: true, clip: 'die', duration: 2 };
   const plan = planReplayFrames(2, view.fps);
   const clip = document.animations.die!;
   const gif = renderModelFrames(
-    document,
-    projection,
+    modelHandle,
     surface,
     output,
     view,
@@ -120,12 +120,16 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
     new THREE.Vector3(),
     5,
   );
+  modelHandle.dispose();
   assert.equal(poses.length, plan.frames);
   poses.forEach((y, i) => {
     const expected = Math.min(1, plan.frameSeconds[i]!) * 10;
-    assert.ok(Math.abs(y - expected) < 1e-6, `model replay frame ${i}: y ${y} != ${expected}`);
+    assert.ok(Math.abs(y - expected) < 1e-3, `model replay frame ${i}: y ${y} != ${expected}`);
   });
-  assert.equal(poses.at(-1), 10, 'a hold clip stays on its last frame instead of looping');
+  assert.ok(
+    Math.abs(poses.at(-1)! - 10) < 1e-3,
+    'a hold clip stays on its last frame instead of looping',
+  );
   const bytes = Buffer.from(gif.data, 'base64');
   const delays: number[] = [];
   for (let i = 0; i + 5 < bytes.length; i += 1) {
@@ -134,7 +138,8 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
     }
   }
   assert.deepEqual(delays, plan.delaysMs, 'model replay GIF delays come from the plan');
-}
+};
+void runReplayWiring();
 
 // 2c. Wiring: the VFX replay, structure turntable and build replay use the same time rules
 //     (their renderers need WebGL, so their sources are checked for the shared helpers).

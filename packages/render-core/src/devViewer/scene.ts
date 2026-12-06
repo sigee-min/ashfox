@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { CompiledVfx, ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../bounds';
-import { waitForProjectionTextures } from '../captureSurface';
-import { projectToThreeScene } from '../projection';
+import { loadModelGlbScene } from '../glbModel';
 import { buildStructureScene, type StructureObservationPayload } from '../structureRender';
 import {
   addViewportLighting,
@@ -85,29 +84,28 @@ export const mountVfxContent = (ctx: ViewerContext, vfx: CompiledVfx): void => {
   resizeViewport(ctx);
 };
 
-/** Mount a projected 3D model document with ground contact shadow and shadow bounds. */
+/** Mount a canonical compiled `.glb` 3D model document with ground contact shadow and shadow bounds. */
 export const mountModelContent = async (
   ctx: ViewerContext,
   doc: ProjectDocument,
 ): Promise<void> => {
   ctx.dom.preview2d.style.display = 'none';
-  const proj = projectToThreeScene(doc, {
+  const model = await loadModelGlbScene(doc, {
     showSkeleton: true,
     showTextures: true,
     showWireframe: false,
   });
-  await waitForProjectionTextures(proj);
-  const bounds = computeRenderedSceneBounds(proj.root);
+  const bounds = computeRenderedSceneBounds(model.root);
   fitDirectionalShadowBounds(ctx.activeScene, bounds);
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
-  ctx.activeScene.add(groundShadow.object, proj.root);
-  ctx.selectable = [...proj.selectable];
-  mountClipPlayback(ctx, doc, proj);
+  ctx.activeScene.add(groundShadow.object, model.root);
+  ctx.selectable = [...model.selectable];
+  mountClipPlayback(ctx, doc, model);
   ctx.disposeActive = () => {
     groundShadow.dispose();
-    proj.dispose();
+    model.dispose();
   };
-  frameOrbitToRoot(proj.root, ctx.orbit);
+  frameOrbitToRoot(model.root, ctx.orbit);
   resizeViewport(ctx);
 };
 

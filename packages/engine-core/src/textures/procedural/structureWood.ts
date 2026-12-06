@@ -1,7 +1,8 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { hash2d } from '../../math/noise';
 import type { LinearTriple } from './contract';
 import { mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb } from './noise';
-import { hashTileCell, hex, sampleWoodPlanks, texel, type StructureTileFn } from './structureBase';
+import { hex, sampleWoodPlanks, texel, type StructureTileFn } from './structureBase';
 
 export const sampleOakPlanks: StructureTileFn = (u, v, seed) =>
   sampleWoodPlanks(u, v, seed, {
@@ -233,11 +234,11 @@ export const sampleBookshelf: StructureTileFn = (u, v, seed) => {
   if (!inRowA && !inRowB) return sampleOakPlanks(u, v, seed);
   const row = inRowA ? 0 : 1;
   const bookCol = Math.floor(u * 9);
-  const topGap = hashTileCell(bookCol + 3, row, 5813) * 0.08;
+  const topGap = hash2d(bookCol + 3, row, 5813) * 0.08;
   const rowTop = inRowA ? 0.12 : 0.56;
   if (v < rowTop + topGap) return texel(hex('#22150c'), 0.16, 0.92);
   const spines = [hex('#a33430'), hex('#326391'), hex('#427c44'), hex('#c29132'), hex('#7a4586')];
-  const spine = spines[Math.floor(hashTileCell(bookCol, row, seed + 5843) * spines.length)!]!;
+  const spine = spines[Math.floor(hash2d(bookCol, row, seed + 5843) * spines.length)!]!;
   const edge = smoothstep(0.05, 0.18, Math.min((u * 9) % 1, 1 - ((u * 9) % 1)));
   return texel(scaleRgb(spine, 0.72 + 0.28 * edge), 0.45 + 0.32 * edge, 0.74);
 };

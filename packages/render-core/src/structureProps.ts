@@ -6,14 +6,12 @@ import {
   type StructureProduct,
 } from '@ashfox/engine-core';
 
-import { waitForProjectionTextures } from './captureSurface';
-import { projectToThreeScene } from './projection';
+import { loadModelGlbScene } from './glbModel';
 
 type BakedMesh = StructureProduct['bakedMesh'];
 type PropInstance = BakedMesh['instances'][number];
 type PlayableMeta = StructureProduct['playableMeta'];
 
-const VOXEL_MODEL_SCALE = 1 / 16;
 const MAX_POINT_LIGHTS = 16;
 
 const populateInstancedMesh = (
@@ -25,11 +23,6 @@ const populateInstancedMesh = (
     templateMesh.material,
     instances.length,
   );
-  const scaleMat = new THREE.Matrix4().makeScale(
-    VOXEL_MODEL_SCALE,
-    VOXEL_MODEL_SCALE,
-    VOXEL_MODEL_SCALE,
-  );
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const unitScale = new THREE.Vector3(1, 1, 1);
@@ -39,7 +32,7 @@ const populateInstancedMesh = (
     const inst = instances[i]!;
     pos.set(inst.translation[0], inst.translation[1], inst.translation[2]);
     quat.setFromAxisAngle(yAxis, THREE.MathUtils.degToRad(inst.rotation));
-    worldMat.compose(pos, quat, unitScale).multiply(scaleMat).multiply(templateMesh.matrixWorld);
+    worldMat.compose(pos, quat, unitScale).multiply(templateMesh.matrixWorld);
     instanced.setMatrixAt(i, worldMat);
   }
   instanced.instanceMatrix.needsUpdate = true;
@@ -66,24 +59,19 @@ export const appendCustomInstances = async (
   for (const [assetKey, list] of grouped) {
     const model = customModels[assetKey];
     if (!model || list.length === 0) continue;
-    const projection = projectToThreeScene(
+    const glbModel = await loadModelGlbScene(
       compiledModelToProjectDocument(model, { revision: 'structure-prop' }),
-      {
-        showSkeleton: false,
-        showTextures: true,
-        showWireframe: false,
-      },
+      { voxelScale: false, showSkeleton: false, showTextures: true, showWireframe: false },
     );
-    await waitForProjectionTextures(projection);
-    projection.root.updateMatrixWorld(true);
-    projection.root.traverse((obj) => {
+    glbModel.root.updateMatrixWorld(true);
+    glbModel.root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         const instanced = populateInstancedMesh(obj, list);
         root.add(instanced);
         disposables.push(() => instanced.dispose());
       }
     });
-    disposables.push(() => projection.dispose());
+    disposables.push(() => glbModel.dispose());
   }
 };
 

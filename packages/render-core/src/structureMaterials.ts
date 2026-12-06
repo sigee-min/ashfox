@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 
+import { reviveTransportBytes } from '@ashfox/internal-contracts';
 import {
   PBR_OCCLUSION_STRENGTH,
+  decodePngBase64Rgba,
+  rasterizeCanonicalTexture,
+  resolveAssetTextureFilter,
   resolveStructureLayerMaterial,
   VFX_RUNTIME_BLEND,
   type MaterialPolicy,
   type StructureProduct,
   type TextureAsset,
+  type TextureFilter,
 } from '@ashfox/engine-core';
 
-import { createStructurePbrMap, createStructureTextureMap } from './sceneMaterials';
 import { applyVertexColors } from './vertexColor';
 
 type BakedMesh = StructureProduct['bakedMesh'];
@@ -112,6 +116,94 @@ const createBatchMesh = (
   if (batch.layer === 'translucent') mesh.renderOrder = 2;
   disposables.push(() => geometry.dispose());
   return mesh;
+};
+
+const THREE_FILTERS = {
+  9728: THREE.NearestFilter,
+  9729: THREE.LinearFilter,
+  9984: THREE.NearestMipmapNearestFilter,
+  9987: THREE.LinearMipmapLinearFilter,
+} as const;
+
+const applyTextureFilter = (map: THREE.Texture, filter: TextureFilter): void => {
+  map.magFilter = THREE_FILTERS[filter.magFilter];
+  map.minFilter = THREE_FILTERS[filter.minFilter];
+  map.generateMipmaps = filter.minFilter === 9984 || filter.minFilter === 9987;
+};
+
+const configureStructureMap = (map: THREE.Texture, texture: TextureAsset): void => {
+  applyTextureFilter(map, resolveAssetTextureFilter(texture));
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.flipY = false;
+  map.needsUpdate = true;
+};
+
+type PbrRasterMap = NonNullable<TextureAsset['pbr']>['metallicRoughness'];
+
+const decodePbrMapSource = (
+  texture: TextureAsset,
+  source: NonNullable<PbrRasterMap> | string,
+  label: string,
+): { readonly width: number; readonly height: number; readonly rgba: Uint8Array } => {
+  const decoded = typeof source === 'string' ? decodePngBase64Rgba(source) : source;
+  if (!decoded)
+    throw new Error(`Structure texture "${texture.name}" ${label} could not be decoded.`);
+  return {
+    width: decoded.width,
+    height: decoded.height,
+    rgba: reviveTransportBytes(decoded.rgba, decoded.width * decoded.height * 4),
+  };
+};
+
+const createStructurePbrMap = (
+  texture: TextureAsset,
+  source: NonNullable<PbrRasterMap> | string,
+  label: string,
+): THREE.Texture => {
+  const decoded = decodePbrMapSource(texture, source, label);
+  const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
+  map.colorSpace = THREE.NoColorSpace;
+  configureStructureMap(map, texture);
+  return map;
+};
+
+const createStructureTextureMap = (texture: TextureAsset): THREE.Texture => {
+  const baseSource = texture.pbr?.baseColor ?? texture.pbr?.baseColorPngBase64;
+  if (baseSource) {
+    const decoded = decodePbrMapSource(texture, baseSource, 'baseColor map');
+    const map = new THREE.DataTexture(decoded.rgba, decoded.width, decoded.height);
+    map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    configureStructureMap(map, texture);
+    return map;
+  }
+  const canvas = window.document.createElement('canvas');
+  canvas.width = Math.max(1, texture.width);
+  canvas.height = Math.max(1, texture.height);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Structure texture canvas is unavailable.');
+  if (texture.raster) {
+    const raster = rasterizeCanonicalTexture(texture.width, texture.height, {
+      background: texture.raster.background,
+      backgroundAlpha: texture.raster.backgroundAlpha,
+      canvasDetails: texture.raster.canvasDetails,
+      alphaMasks: texture.raster.alphaMasks ?? [],
+    });
+    const image = context.createImageData(raster.width, raster.height);
+    image.data.set(raster.rgba.copy());
+    context.putImageData(image, 0, 0);
+  } else {
+    const fallback =
+      typeof texture.metadata?.previewColor === 'string'
+        ? texture.metadata.previewColor
+        : '#8e98a3';
+    context.fillStyle = fallback;
+    context.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = texture.colorSpace === 'srgb' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  configureStructureMap(map, texture);
+  return map;
 };
 
 const resolveBatchMaps = (

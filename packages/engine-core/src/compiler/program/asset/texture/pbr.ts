@@ -4,6 +4,7 @@ import type { ProgramExpr, ProgramProperty } from '../../../../project/program/s
 import type { SourceSpan } from '../../../../project/source/contract';
 import { docsHint } from '../../../../project/source/suggest';
 import { srgbLuma } from '../../../../textures/color';
+import { parseHexBytes } from '../../../../textures/colorSpace';
 import { applyCurvaturePbr, type ChartCurvatureMask } from '../../../../textures/curvature';
 import {
   grainHeightOffset,
@@ -293,11 +294,8 @@ const buildRoleLumaTable = (grid: PaintGrid): Float32Array => {
         table[idx] = 0.5;
         continue;
       }
-      const hex = toneColor(role, tone as PaintTone);
-      const r = Number.parseInt(hex.slice(1, 3), 16);
-      const g = Number.parseInt(hex.slice(3, 5), 16);
-      const b = Number.parseInt(hex.slice(5, 7), 16);
-      table[idx] = srgbLuma(r, g, b);
+      const bytes = parseHexBytes(toneColor(role, tone as PaintTone));
+      table[idx] = bytes ? srgbLuma(bytes[0], bytes[1], bytes[2]) : 0;
     }
   }
   return table;

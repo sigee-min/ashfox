@@ -25,6 +25,7 @@ const {
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
   disableDirectiveViolations,
+  inlineSdkStringViolations,
   rawGlbMagicViolations,
   scriptAndSiteLineViolations,
   shadowAshfoxLexerViolations,
@@ -292,6 +293,7 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     shadowLexers: shadowAshfoxLexerViolations(repoRoot, ctx),
     rawGlbMagic: rawGlbMagicViolations(repoRoot, ctx),
     stringCoordKeys: stringCoordinateKeyViolations(files, sources, repoRoot),
+    inlineSdkStrings: inlineSdkStringViolations(files, sources, repoRoot),
     oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines, ctx),
     disableDirectives: disableDirectiveViolations(repoRoot, ctx),
     viewerPrivileges: viewerPrivilegeViolations(repoRoot, ctx),
@@ -381,6 +383,11 @@ const reportArchitectureFindings = (findings) => {
     findings.stringCoordKeys,
     (f) =>
       `architecture: forbidden string coordinate key in ${f.file} (use packed numeric voxelKey/cellKey)`,
+  );
+  printFindings(
+    findings.inlineSdkStrings,
+    (f) =>
+      `architecture: forbidden inline shader/SDK string array in ${f.file} (use library/sdk/* files)`,
   );
   printFindings(
     findings.oversizedScriptSiteFiles,

@@ -18,25 +18,18 @@ const SCOPED_LET_PREFIXES = [
 ];
 const SHADOW_LEXER_PATTERN =
   /\b(?:function\s+lexFast|const\s+lexFast|readWorldVistaConfig|extractSourceImports)\b/u;
-const LEGACY_SHADOW_LEXER_FILES = new Set([
-  'packages/asset-build/src/node/modCache.ts',
-  'apps/site/scripts/stdlib.mjs',
-  'scripts/landing/build/compile.js',
-]);
-const COORD_KEY_PATTERN =
-  /\b(?:const|export\s+const)\s+(?:cellKey|voxelKey|k)\s*=\s*\([^)]*\)\s*(?::\s*string\s*)?=>\s*`\$\{[^}]+\},\$\{[^}]+\}/u;
-const LEGACY_COORD_KEY_FILES = new Set([
-  'packages/engine-core/src/compiler/structure/interior/zoneRect.ts',
-  'packages/engine-core/src/compiler/structure/interior/audit.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldVillageProps.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldPropTrees.ts',
-]);
+const COORD_VAR = '(?:x|y|z|cx|cy|cz|wx|wy|wz|ix|iy|iz|gx|gz|tx|tz)';
+const COORD_KEY_PATTERN = new RegExp(
+  `\\b(?:const|export\\s+const)\\s+(?:cellKey|voxelKey|k)\\s*=\\s*\\([^)]*\\)\\s*(?::\\s*string\\s*)?=>\\s*\`\\$\\{[^}]+\\},\\$\\{[^}]+\\}|\\.(?:get|set|has)\\(\\s*\`\\$\\{${COORD_VAR}\\},\\$\\{${COORD_VAR}\\}(?:,\\$\\{${COORD_VAR}\\})?\``,
+  'u',
+);
 const RAW_GLB_MAGIC_PATTERN = /\b0x46546c67\b/iu;
 const ALLOWED_GLB_MAGIC_FILES = new Set([
   'packages/engine-core/src/export/targets/gltf/mesh/glb.ts',
-  'packages/engine-core/src/audit/model/performance.ts',
-  'packages/asset-build/src/packs/game/glbCodec.ts',
 ]);
+const INLINE_SDK_SHADER_PATTERN =
+  /\b(?:gl_FragColor|gl_Position|shader_type|HLSLPROGRAM|CGPROGRAM|void\s+main\s*\(|ALBEDO\s*=|SV_Target)\b/u;
+const INLINE_SDK_ARRAY_MIN_LINES = 15;
 
 const walkCodeFiles = (root, repoRoot) => {
   const results = [];
@@ -132,8 +125,7 @@ const shadowAshfoxLexerViolations = (repoRoot, ctx = null) => {
         rel.includes('.test.') ||
         rel.startsWith('scripts/quality/') ||
         rel.startsWith('packages/engine-core/') ||
-        rel === 'packages/asset-build/src/node/stdlib.ts' ||
-        LEGACY_SHADOW_LEXER_FILES.has(rel)
+        rel === 'packages/asset-build/src/node/stdlib.ts'
       ) {
         continue;
       }
@@ -164,14 +156,56 @@ const stringCoordinateKeyViolations = (files, sources, repoRoot) => {
   const violations = [];
   for (const file of files) {
     const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
-    if (!rel.startsWith('packages/engine-core/src/') || LEGACY_COORD_KEY_FILES.has(rel)) continue;
+    if (!rel.startsWith('packages/engine-core/src/')) continue;
     if (COORD_KEY_PATTERN.test(sources.get(file))) violations.push({ file: rel });
+  }
+  return violations;
+};
+
+const isJoinedNewlineArray = (node) =>
+  ts.isPropertyAccessExpression(node.parent) &&
+  node.parent.name.text === 'join' &&
+  ts.isCallExpression(node.parent.parent) &&
+  node.parent.parent.arguments.length === 1 &&
+  ts.isStringLiteral(node.parent.parent.arguments[0]) &&
+  node.parent.parent.arguments[0].text === '\n';
+
+const hasLargeInlineSdkStringArray = (file, source) => {
+  const ast = getSourceAst(file, source);
+  let found = false;
+  const visit = (node) => {
+    if (found) return;
+    if (ts.isArrayLiteralExpression(node) && isJoinedNewlineArray(node)) {
+      const staticLines = node.elements.filter(
+        (el) => ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el),
+      ).length;
+      if (staticLines >= INLINE_SDK_ARRAY_MIN_LINES) {
+        found = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  return found;
+};
+
+const inlineSdkStringViolations = (files, sources, repoRoot) => {
+  const violations = [];
+  for (const file of files) {
+    const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
+    if (!rel.startsWith('packages/engine-core/src/sdk/')) continue;
+    const source = sources.get(file);
+    if (INLINE_SDK_SHADER_PATTERN.test(source) || hasLargeInlineSdkStringArray(file, source)) {
+      violations.push({ file: rel });
+    }
   }
   return violations;
 };
 
 module.exports = {
   disableDirectiveViolations,
+  inlineSdkStringViolations,
   rawGlbMagicViolations,
   scriptAndSiteLineViolations,
   shadowAshfoxLexerViolations,

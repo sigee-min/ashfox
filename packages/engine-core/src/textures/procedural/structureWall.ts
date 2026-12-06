@@ -1,7 +1,8 @@
 import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { hash2d } from '../../math/noise';
 import type { LinearTriple } from './contract';
 import { fract, mixRgb, periodicFbm2, periodicVoronoi2, scaleRgb, warpedFbm2 } from './noise';
-import { hashTileCell, hex, texel, type StructureTileFn } from './structureBase';
+import { hex, texel, type StructureTileFn } from './structureBase';
 
 interface PlasterParams {
   readonly shadow: LinearTriple;
@@ -96,7 +97,7 @@ const sampleArchitecturalConcrete =
     const grain = warpedFbm2(u, v, 8, 12, 0.05, 3, p.baseSeed);
     const pit = periodicVoronoi2(u, v, 16, 16, 0.88, p.baseSeed + 37);
     const pitDip = (1 - smoothstep(0.05, 0.2, pit.f1)) * (pit.cellHash > 0.7 ? 0.1 : 0);
-    const rowTone = hashTileCell(row, 0, seed + p.baseSeed);
+    const rowTone = hash2d(row, 0, seed + p.baseSeed);
 
     let face = mixRgb(p.dark, p.mid, 0.35 + rowTone * 0.4 + grain * 0.25);
     face = mixRgb(face, p.light, smoothstep(0.6, 0.94, grain) * 0.35);

@@ -1,4 +1,4 @@
-import { decodeUtf8 } from '@ashfox/internal-contracts';
+import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { AuditSuggestedFix } from '../contract';
 
 export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
@@ -99,31 +99,10 @@ type ParsedNode = NonNullable<ParsedGltf['nodes']>[number];
 type ParsedAccessor = NonNullable<ParsedGltf['accessors']>[number];
 type ParsedPrimitive = NonNullable<NonNullable<ParsedGltf['meshes']>[number]['primitives']>[number];
 
-const parseGlbContainer = (bytes: Uint8Array) => {
-  if (bytes.byteLength < 20) throw new Error('Invalid GLB: file shorter than 20-byte header.');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2) {
-    throw new Error('Invalid GLB: bad magic or version.');
-  }
-  const totalLength = view.getUint32(8, true);
-  if (totalLength > bytes.byteLength) throw new Error('Invalid GLB: truncated container.');
-  let offset = 12;
-  let gltf: ParsedGltf | undefined;
-  let binChunk: Uint8Array | undefined;
-  while (offset + 8 <= totalLength) {
-    const chunkLen = view.getUint32(offset, true);
-    const chunkType = view.getUint32(offset + 4, true);
-    const end = offset + 8 + chunkLen;
-    if (end > totalLength) throw new Error('Invalid GLB: chunk exceeds container.');
-    if (chunkType === 0x4e4f534a && !gltf) {
-      gltf = JSON.parse(decodeUtf8(bytes.subarray(offset + 8, end))) as ParsedGltf;
-    } else if (chunkType === 0x004e4942 && !binChunk) {
-      binChunk = bytes.subarray(offset + 8, end);
-    }
-    offset = end;
-  }
-  if (!gltf) throw new Error('Invalid GLB: missing JSON chunk.');
-  return { gltf, binChunk };
+const readGlbOrThrow = (bytes: Uint8Array) => {
+  const parsed = parseGlbContainer<ParsedGltf>(bytes);
+  if (!parsed) throw new Error('Invalid GLB: bad magic, version, or chunk layout.');
+  return parsed;
 };
 
 const parsePngDimensions = (bytes: Uint8Array): { width: number; height: number } | null => {
@@ -313,7 +292,7 @@ export const inspectGlbPerformance = (
   bytes: Uint8Array,
   options?: GlbPerformanceOptions,
 ): GlbPerformanceMetrics => {
-  const { gltf, binChunk } = parseGlbContainer(bytes);
+  const { gltf, binChunk } = readGlbOrThrow(bytes);
   const stats = collectLodStats(gltf);
   return {
     glbBytes: bytes.byteLength,

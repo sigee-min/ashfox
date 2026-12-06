@@ -10,6 +10,7 @@ export interface GltfSceneCompileOptions {
   normalMaterialIndices?: ReadonlySet<number>;
   uvRectByTextureId?: ReadonlyMap<string, MegaAtlasRect>;
   optimized?: boolean;
+  preservePartNodes?: boolean;
   unitScale: number;
   cubeFaceOcclusion?: CubeFaceOcclusion;
 }

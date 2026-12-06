@@ -37,8 +37,7 @@ try {
     collectGltfExpressionVariants,
     resetGltfExpressionVariants,
     resolveGltfExpressionVariant,
-    applyAnimationPose,
-    projectToThreeScene,
+    loadModelGlbScene,
     createMotionController,
     computeRenderedSceneBounds,
     framePerspectiveOptically,
@@ -56,8 +55,7 @@ try {
         resetGltfExpressionVariants,
         resolveGltfExpressionVariant,
       } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
-      export { applyAnimationPose } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/animationPose.ts'))};
-      export { projectToThreeScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/projection.ts'))};
+      export { loadModelGlbScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbModel.ts'))};
       export { createMotionController } from ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer/controls.js'))};
       export {
         computeRenderedSceneBounds,
@@ -285,13 +283,43 @@ try {
     }
   }
 
-  // 3. ProjectDocument applyAnimationPose consistency check
+  // 3. ProjectDocument canonical GLB AnimationMixer pose consistency check
   {
+    const noFace = { enabled: false, textureId: null };
+    const frontFace = { enabled: true, textureId: null };
+    const exprPlane = (name, scale) => ({
+      id: `face/${name}`,
+      kind: 'plane',
+      name: `face/${name}`,
+      parentId: 'head',
+      transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale, pivot: [0, 0, 0] },
+      visible: true,
+      tags: ['expression-variant', 'expression-slot:face', `expression:${name}`],
+      coverageId: `cov/${name}`,
+      size: [1, 1],
+      sidedness: 'front',
+      faces: { front: frontFace, back: noFace },
+    });
     const doc = {
-      schemaVersion: 2,
-      settings: { density: 16, forward: 'north', profile: 'creature' },
+      schemaVersion: 1,
+      id: 'fox_expr_test',
+      name: 'fox_expr_test',
+      revision: '1',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      settings: {
+        forward: 'north',
+        textureResolution: { width: 16, height: 16 },
+        surfacePixelDensity: 1,
+        coordinateSystem: {
+          up: 'y',
+          handedness: 'right',
+          unit: 'pixel',
+          rotationUnit: 'degree',
+          rotationOrder: 'xyz',
+        },
+      },
       textures: {},
-      materials: {},
       scene: {
         roots: ['head'],
         nodes: {
@@ -306,53 +334,24 @@ try {
               scale: [1, 1, 1],
               pivot: [0, 0, 0],
             },
-            visible: true,
-          },
-          'face/neutral': {
-            id: 'face/neutral',
-            kind: 'plane',
-            name: 'face/neutral',
-            parentId: 'head',
-            transform: {
-              position: [0, 0, 0],
+            canonicalFrame: {
+              origin: [0, 0, 0],
+              xAxis: [1, 0, 0],
+              yAxis: [0, 1, 0],
+              zAxis: [0, 0, 1],
+              determinant: 1,
               rotation: [0, 0, 0],
-              scale: [1, 1, 1],
-              pivot: [0, 0, 0],
             },
             visible: true,
-            tags: ['expression-variant', 'expression-slot:face', 'expression:neutral'],
-            size: [1, 1],
-            sidedness: 'front',
-            faces: {
-              front: { enabled: false, textureId: null },
-              back: { enabled: false, textureId: null },
-            },
           },
-          'face/blink': {
-            id: 'face/blink',
-            kind: 'plane',
-            name: 'face/blink',
-            parentId: 'head',
-            transform: {
-              position: [0, 0, 0],
-              rotation: [0, 0, 0],
-              scale: [0, 0, 0],
-              pivot: [0, 0, 0],
-            },
-            visible: true,
-            tags: ['expression-variant', 'expression-slot:face', 'expression:blink'],
-            size: [1, 1],
-            sidedness: 'front',
-            faces: {
-              front: { enabled: false, textureId: null },
-              back: { enabled: false, textureId: null },
-            },
-          },
+          'face/neutral': exprPlane('neutral', [1, 1, 1]),
+          'face/blink': exprPlane('blink', [0, 0, 0]),
         },
       },
       animations: {
         tail_wag: {
           id: 'tail_wag',
+          name: 'tail_wag',
           durationSeconds: 2.4,
           fps: 24,
           loop: 'loop',
@@ -371,33 +370,36 @@ try {
               targetNodeId: 'face/blink',
               property: 'scale',
               keys: [
-                { id: 'k0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'step' },
-                { id: 'k1', timeSeconds: 1.9, value: [1, 1, 1], interpolation: 'step' },
+                { id: 'bk0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'step' },
+                { id: 'bk1', timeSeconds: 1.9, value: [1, 1, 1], interpolation: 'step' },
               ],
             },
           },
+          triggers: {},
         },
         quad_idle: {
           id: 'quad_idle',
+          name: 'quad_idle',
           durationSeconds: 2.0,
           fps: 24,
           loop: 'loop',
           channels: {},
+          triggers: {},
         },
       },
     };
-    const projection = projectToThreeScene(doc, { showTextures: false });
-    applyAnimationPose(doc, projection, 'tail_wag', 1.95);
-    assert.deepEqual(projection.objectsByNodeId.get('face/neutral').scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(projection.objectsByNodeId.get('face/blink').scale.toArray(), [1, 1, 1]);
-    applyAnimationPose(doc, projection, 'quad_idle', 0.2);
-    assert.deepEqual(projection.objectsByNodeId.get('face/neutral').scale.toArray(), [1, 1, 1]);
-    assert.deepEqual(projection.objectsByNodeId.get('face/blink').scale.toArray(), [0, 0, 0]);
+    const model = await loadModelGlbScene(doc, { showTextures: false });
+    model.poseAt('tail_wag', 1.95);
+    assert.deepEqual(model.objectsByAshfoxId.get('face/neutral').scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(model.objectsByAshfoxId.get('face/blink').scale.toArray(), [1, 1, 1]);
+    model.poseAt('quad_idle', 0.2);
+    assert.deepEqual(model.objectsByAshfoxId.get('face/neutral').scale.toArray(), [1, 1, 1]);
+    assert.deepEqual(model.objectsByAshfoxId.get('face/blink').scale.toArray(), [0, 0, 0]);
     assert.deepEqual(
-      collectGltfExpressionVariants(projection.root).map((t) => t.isNeutral),
+      collectGltfExpressionVariants(model.root).map((t) => t.isNeutral),
       [false, true],
     );
-    projection.dispose();
+    model.dispose();
   }
 
   // World chunks reference one atlas PNG by URI: each parse must reuse the same texture

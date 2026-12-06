@@ -7,6 +7,7 @@ const path = require('node:path');
 const { collectDirectoryFiles } = require('../shared');
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
+  inlineSdkStringViolations,
   rawGlbMagicViolations,
   shadowAshfoxLexerViolations,
   stringCoordinateKeyViolations,
@@ -231,10 +232,32 @@ try {
   assert.deepStrictEqual(
     stringCoordinateKeyViolations(
       [coordFile],
-      new Map([[coordFile, 'export const cellKey = (x: number, z: number) => `${x},${z}`;']]),
+      new Map([[coordFile, 'const k = cells.get(`${x},${y},${z}`);']]),
       ctxFixture,
     ),
     [{ file: 'packages/engine-core/src/newMod.ts' }],
+  );
+  const sdkFile = path.join(ctxFixture, 'packages/engine-core/src/sdk/badSdk.ts');
+  assert.deepStrictEqual(
+    inlineSdkStringViolations(
+      [sdkFile],
+      new Map([[sdkFile, 'const SHADER = "void main() { gl_FragColor = vec4(1.0); }";']]),
+      ctxFixture,
+    ),
+    [{ file: 'packages/engine-core/src/sdk/badSdk.ts' }],
+  );
+  assert.deepStrictEqual(
+    inlineSdkStringViolations(
+      [sdkFile],
+      new Map([
+        [
+          sdkFile,
+          `const LINES = [\n${Array.from({ length: 16 }, (_, i) => `  'line ${i}',`).join('\n')}\n].join('\\n');`,
+        ],
+      ]),
+      ctxFixture,
+    ),
+    [{ file: 'packages/engine-core/src/sdk/badSdk.ts' }],
   );
   const wsCtx = createWorkspaceContext(repoRoot);
   const firstFiles = wsCtx.sourceFiles();

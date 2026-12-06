@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { linearChannelToSrgb, srgbChannelToLinear } from '../../../../textures/colorSpace';
+import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../../textures/colorSpace';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { resolveTileTexel, tileSurfaceNormals, type TileSurface } from './worldAtlasPbr';
@@ -36,14 +36,10 @@ type AtlasPixels = Omit<TerrainAtlasRaw, 'albedoSrgb'>;
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
-const SRGB_TO_LINEAR_LUT = Float64Array.from({ length: 256 }, (_, c) =>
-  srgbChannelToLinear(c / 255),
-);
-
 const linearToSrgbByte = (c: number): number => Math.round(linearChannelToSrgb(c) * 255);
 
 const buildTintByteLut = (tint: number): Uint8Array =>
-  Uint8Array.from({ length: 256 }, (_, c) => linearToSrgbByte(SRGB_TO_LINEAR_LUT[c]! * tint));
+  Uint8Array.from({ length: 256 }, (_, c) => linearToSrgbByte(SRGB_BYTE_TO_LINEAR[c]! * tint));
 
 // Copies one source texel (linear-tinted albedo, ORM [AO, roughness, metallic], normal, height) to atlas offset `dst`.
 const writeAtlasTexel = (
@@ -109,9 +105,9 @@ const writeTileSlot = (
       const p = ly * surface.size + lx;
       writeAtlasTexel(raw, rowDst + sx * 4, surface, sources.get(t)!, p, tintBytes);
       if (!isSlotInterior(spec, sx, sy)) continue;
-      sum0 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4]!]! * tint[0];
-      sum1 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4 + 1]!]! * tint[1];
-      sum2 += SRGB_TO_LINEAR_LUT[surface.rgba[p * 4 + 2]!]! * tint[2];
+      sum0 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4]!]! * tint[0];
+      sum1 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4 + 1]!]! * tint[1];
+      sum2 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4 + 2]!]! * tint[2];
     }
   }
   const area = spec.tilePx * spec.tilePx;

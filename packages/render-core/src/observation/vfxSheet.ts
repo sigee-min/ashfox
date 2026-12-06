@@ -1,15 +1,9 @@
-/// <reference path="../gifenc.d.ts" />
 import * as THREE from 'three';
-import { GIFEncoder } from 'gifenc';
 import { vfxFlipbookFrameTime, type CompiledVfx, type ProjectDocument } from '@ashfox/engine-core';
-import { applyAnimationPose } from '../animationPose';
-import {
-  createCaptureSurface,
-  disposeCaptureSurface,
-  waitForProjectionTextures,
-} from '../captureSurface';
+import { GifFrameRecorder } from '../capture/gifRecorder';
+import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime, STILL_FRAME_PLAN } from '../capture/replayTiming';
-import { projectToThreeScene } from '../projection';
+import { loadModelGlbScene, type GlbModelHandle } from '../glbModel';
 import { createVfxThreeGroup, evaluateVfxThreeGroup, type VfxSceneState } from '../vfxRender';
 import type { ViewOptions } from './contract';
 import {
@@ -18,7 +12,6 @@ import {
   createCanvas2d,
   fillBackground,
   renderModelFrames,
-  writeGifFrame,
 } from './modelRender';
 
 const sampleVfxBounds = (
@@ -136,16 +129,15 @@ const encodeVfxGifFrames = (
   bg: ViewOptions['background'],
 ): { mime: string; data: string } => {
   const plan = planReplayFrames(v.duration ?? vfx.durationSeconds, v.fps, MAX_VFX_REPLAY_FRAMES);
-  const encoder = GIFEncoder();
+  const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   for (let i = 0; i < plan.frames; i += 1) {
     evaluateVfxThreeGroup(state, replayClipTime(vfx, plan, i));
     surface.renderer.render(surface.scene, surface.camera);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
-    writeGifFrame(encoder, output, v, i, plan.delaysMs[i]!);
+    recorder.addFrame(output.context, plan.delaysMs[i]!);
   }
-  encoder.finish();
-  return { mime: 'image/gif', data: base64Bytes(encoder.bytes()) };
+  return { mime: 'image/gif', data: base64Bytes(recorder.finish()) };
 };
 
 export const captureVfxMedia = (
@@ -185,7 +177,7 @@ export const captureVfxMedia = (
 
 const renderFlipbookTiles = (
   model: ProjectDocument,
-  projection: ReturnType<typeof projectToThreeScene>,
+  modelHandle: GlbModelHandle,
   surface: ReturnType<typeof createCaptureSurface>,
   sheet: ReturnType<typeof createCanvas2d>,
   v: ViewOptions,
@@ -194,15 +186,14 @@ const renderFlipbookTiles = (
   tileH: number,
 ): void => {
   const tile = createCanvas2d(tileW, tileH);
-  const { target, distance } = computeTargetFraming(model, projection, surface, v, true, clip);
+  const { target, distance } = computeTargetFraming(model, modelHandle, surface, v, true, clip);
   const dur = clip?.durationSeconds ?? v.duration ?? 1;
   const tileView: ViewOptions = { ...v, width: tileW, height: tileH, sheet: undefined };
   for (let i = 0; i < 16; i += 1) {
     const t = (dur * i) / 16;
-    applyAnimationPose(model, projection, clip?.id ?? null, t);
+    modelHandle.poseAt(clip?.id ?? null, t);
     renderModelFrames(
-      model,
-      projection,
+      modelHandle,
       surface,
       tile,
       { ...tileView, time: t },
@@ -226,7 +217,7 @@ export const captureModelFlipbook = async (
   const sheet = createCanvas2d(tileW * 4, tileH * 4);
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   fillBackground(sheet.context, sheet.canvas.width, sheet.canvas.height, bg);
-  const projection = projectToThreeScene(model, {
+  const modelHandle = await loadModelGlbScene(model, {
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
@@ -239,13 +230,12 @@ export const captureModelFlipbook = async (
     forward: model.settings.forward,
   });
   try {
-    surface.scene.add(projection.root);
-    await waitForProjectionTextures(projection);
-    renderFlipbookTiles(model, projection, surface, sheet, v, clip, tileW, tileH);
+    surface.scene.add(modelHandle.root);
+    renderFlipbookTiles(model, modelHandle, surface, sheet, v, clip, tileW, tileH);
     return { mime: 'image/png', data: sheet.canvas.toDataURL('image/png').split(',')[1]! };
   } finally {
-    surface.scene.remove(projection.root);
-    projection.dispose();
+    surface.scene.remove(modelHandle.root);
+    modelHandle.dispose();
     disposeCaptureSurface(surface);
   }
 };
