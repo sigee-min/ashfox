@@ -216,7 +216,10 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldHeightBinFormat { public string layout = "column_top_u16"; public int samplesPerAxis; public float spacing = 1f; public float decodeMin; public float decodeMax; }
-    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
+    // @ashfox:world-batch
+    [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public float[] lodDistances = Array.Empty<float>(); public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
+    [Serializable] public sealed class AshfoxWorldPlacement { public string settlement = ""; public string structure = ""; public string alias = ""; public float[] position = Array.Empty<float>(); public float facingDeg; }
+    [Serializable] public sealed class AshfoxWorldSettlement { public string name = ""; public AshfoxWorldPlacement[] placements = Array.Empty<AshfoxWorldPlacement>(); }
     [Serializable] public sealed class AshfoxWorldCaveOpening { public string kind = ""; public float[] position = Array.Empty<float>(); public float radius; }
     [Serializable] public sealed class AshfoxWorldCaveChamber { public string id = ""; public float[] at = Array.Empty<float>(); public float[] size = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxWorldCave { public string name = ""; public string profile = ""; public string lighting = ""; public bool connectRoads; public float[] entrance = Array.Empty<float>(); public float[] exit = Array.Empty<float>(); public float radius; public AshfoxWorldCaveChamber[] chambers = Array.Empty<AshfoxWorldCaveChamber>(); public AshfoxWorldCaveOpening[] openings = Array.Empty<AshfoxWorldCaveOpening>(); }
@@ -236,6 +239,7 @@ namespace Ashfox.Runtime
         public float heightMin; public float heightMax; public string horizonFile = "world_horizon.glb"; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();
         public AshfoxWorldCave[] caves = Array.Empty<AshfoxWorldCave>();
+        public AshfoxWorldSettlement[] settlements = Array.Empty<AshfoxWorldSettlement>();
         public AshfoxWorldZone[] zones = Array.Empty<AshfoxWorldZone>(); public AshfoxWorldChunkMeta[] chunks = Array.Empty<AshfoxWorldChunkMeta>();
     }
     public struct AshfoxSubSpanRecord { public ushort cellIdx; public bool walkable; public bool portal; public bool road; public float skyAccess; public float floorY; public float ceilingY; }
@@ -245,26 +249,35 @@ namespace Ashfox.Runtime
     public sealed class AshfoxWorldEncounterRoll { public string model = ""; public int count; public Vector3 position; }
     public sealed class AshfoxWorldHandle : IDisposable
     {
-        private readonly Dictionary<(int, int), (GameObject go, byte[] nav, byte[] height, TerrainData td, AshfoxSubChunkData sub)> _chunks = new Dictionary<(int, int), (GameObject, byte[], byte[], TerrainData, AshfoxSubChunkData)>();
+        private sealed class AshfoxChunkRecord { public int cx; public int cz; public GameObject go; public byte[] nav; public byte[] height; public TerrainData td; public GameObject colliderHost; public AshfoxSubChunkData sub; }
+        private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
+        private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
         private float _floraTime;
-        private readonly MaterialPropertyBlock _floraPropBlock = new MaterialPropertyBlock();
+        private bool _hasColliderFocus; private Vector3 _colliderFocus;
         private readonly List<Renderer> _waterRenderers = new List<Renderer>();
         private readonly List<Material> _waterMaterials = new List<Material>();
         private readonly HashSet<Material> _waterMatSet = new HashSet<Material>();
         private readonly List<Renderer> _floraRenderers = new List<Renderer>();
+        private readonly List<Material> _floraMaterials = new List<Material>();
+        private readonly HashSet<Material> _floraMatSet = new HashSet<Material>();
         private readonly HashSet<Material> _terrainArrayMatSet = new HashSet<Material>();
         private readonly Dictionary<string, Material> _sharedChunkMaterials = new Dictionary<string, Material>();
+        private readonly Dictionary<string, Mesh> _sharedStructureMeshes = new Dictionary<string, Mesh>();
+        private readonly List<GameObject> _settlementObjects = new List<GameObject>();
+        private readonly List<(Transform tr, Vector3 pos)> _interiorPropNodes = new List<(Transform, Vector3)>();
         private readonly Dictionary<(int, int), (List<Renderer> water, List<Renderer> flora)> _chunkCachedRenderers = new Dictionary<(int, int), (List<Renderer>, List<Renderer>)>();
         private Texture2DArray _sharedBaseArr; private Texture2DArray _sharedOrmhArr; private Texture2DArray _sharedNormArr;
+        private Texture2D _cloudLut;
         private float[] _waterGridY; private int _waterGridW; private bool _hasWaterGridData;
         private Light _sunLight; private Material _skyboxMat; private float _skyTime;
         public const int AshfoxReflDetailLayer = AshfoxSdkTuning.AshfoxReflDetailLayer;
         public const int AshfoxInteriorPropLayer = 30;
         private const float AshfoxReflMaxFarM = AshfoxSdkTuning.ReflMaxFarM;
-        private const int AshfoxReflMaxResPx = AshfoxSdkTuning.ReflMaxResPx;
+        private const int reflMaxResolutionPx = AshfoxWorldBatch.ReflMaxResolutionPx;
+        private const int AshfoxReflMaxResPx = reflMaxResolutionPx;
         private const float AshfoxReflMicroPropRadiusM = AshfoxSdkTuning.ReflMicroPropRadiusM;
-        private const float AshfoxInteriorCullDistM = 28f;
+        private const float AshfoxInteriorCullDistM = AshfoxWorldBatch.InteriorCullDistanceM;
         private Camera _reflCam; private RenderTexture _reflRt; private float _waterPlaneY; private int _reflDownsample = 2; private int _reflMask = ~0;
         private bool _hasCachedRefl; private Vector3 _lastReflCamPos; private Quaternion _lastReflCamRot = Quaternion.identity; private float _lastReflWaterY; private int _reflSkipFrames;
         private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;
@@ -295,13 +308,20 @@ namespace Ashfox.Runtime
             float b = Mathf.Lerp(Read(x0, z1), Read(x1, z1), tx);
             return Mathf.Lerp(a, b, tz);
         }
-        private TerrainData AttachChunkColliders(int cx, int cz, GameObject chunkGo, byte[] heightBin)
+        private AshfoxWorldChunkMeta FindChunkMeta(int cx, int cz)
         {
+            if (Manifest.chunks != null) foreach (var cm in Manifest.chunks) if (cm.cx == cx && cm.cz == cz) return cm;
+            return null;
+        }
+        private TerrainData AttachChunkColliders(int cx, int cz, GameObject chunkGo, byte[] heightBin) => AttachChunkColliders(cx, cz, chunkGo, heightBin, out _);
+        private TerrainData AttachChunkColliders(int cx, int cz, GameObject chunkGo, byte[] heightBin, out GameObject colliderHost)
+        {
+            colliderHost = null;
             if (chunkGo == null) return null;
-            AshfoxWorldChunkMeta meta = null;
-            if (Manifest.chunks != null) foreach (var cm in Manifest.chunks) if (cm.cx == cx && cm.cz == cz) { meta = cm; break; }
+            var meta = FindChunkMeta(cx, cz);
             if (meta == null) return null;
             var host = new GameObject("AshfoxColliders"); host.transform.SetParent(chunkGo.transform, false);
+            bool hasAnyCollider = false;
             if (meta.boxColliders != null)
             {
                 foreach (var b in meta.boxColliders)
@@ -311,11 +331,17 @@ namespace Ashfox.Runtime
                     var bc = host.AddComponent<BoxCollider>();
                     bc.center = new Vector3((ux0 + ux1) * 0.5f, (b.min[1] + b.max[1]) * 0.5f, (b.min[2] + b.max[2]) * 0.5f);
                     bc.size = new Vector3(Mathf.Abs(ux1 - ux0), Mathf.Abs(b.max[1] - b.min[1]), Mathf.Abs(b.max[2] - b.min[2]));
+                    hasAnyCollider = true;
                 }
             }
             var fmt = Manifest.heightBin;
             int n = fmt != null ? fmt.samplesPerAxis : 0;
-            if (n <= 1 || heightBin == null || heightBin.Length < n * n * 2) return null;
+            if (n <= 1 || heightBin == null || heightBin.Length < n * n * 2)
+            {
+                if (hasAnyCollider) colliderHost = host;
+                else UnityEngine.Object.Destroy(host);
+                return null;
+            }
             int res = Mathf.NextPowerOfTwo(n) + 1;
             float spanY = Mathf.Max(0.01f, fmt.decodeMax - fmt.decodeMin);
             var td = new TerrainData { heightmapResolution = res, size = new Vector3(Manifest.chunkSize, spanY, Manifest.chunkSize) };
@@ -336,6 +362,7 @@ namespace Ashfox.Runtime
             var hfGo = new GameObject("HeightfieldCollider"); hfGo.transform.SetParent(host.transform, false);
             hfGo.transform.localPosition = new Vector3(ox, fmt.decodeMin, oz);
             hfGo.AddComponent<TerrainCollider>().terrainData = td;
+            colliderHost = host;
             return td;
         }
         private static AshfoxSubChunkData DecodeSubSpans(byte[] subBin)
@@ -404,18 +431,67 @@ namespace Ashfox.Runtime
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             UnloadChunk(cx, cz);
             TerrainData td = null;
+            GameObject colliderHost = null;
             var waterOut = new List<Renderer>();
             var floraOut = new List<Renderer>();
+            var meta = FindChunkMeta(cx, cz);
             if (chunkGo != null)
             {
                 chunkGo.transform.SetParent(Root.transform, false);
                 IndexAndShareScopeRenderers(chunkGo, waterOut, floraOut);
-                td = AttachChunkColliders(cx, cz, chunkGo, heightBin);
+                AshfoxWorldBatch.AttachLodGroups(chunkGo, meta?.lodDistances);
+                AshfoxWorldBatch.CollectInteriorProps(chunkGo, _interiorPropNodes);
+                float colliderRadius = AshfoxWorldBatch.ColliderAttachRadiusM;
+                if (_hasColliderFocus && AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
+                    td = AttachChunkColliders(cx, cz, chunkGo, heightBin, out colliderHost);
             }
             _chunkCachedRenderers[(cx, cz)] = (waterOut, floraOut);
-            _chunks[(cx, cz)] = (chunkGo, navBin, heightBin, td, DecodeSubSpans(subBin));
+            _chunks[(cx, cz)] = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin) };
             PushSubShaderGlobals();
             _hasCachedRefl = false;
+        }
+        public void UpdateColliderRing(Vector3 focus)
+        {
+            if (_disposed) return;
+            _colliderFocus = focus;
+            _hasColliderFocus = true;
+            float colliderRadius = AshfoxWorldBatch.ColliderAttachRadiusM;
+            float attachSq = colliderRadius * colliderRadius;
+            float detachSq = AshfoxWorldBatch.ColliderDetachRadiusM * AshfoxWorldBatch.ColliderDetachRadiusM;
+            float gx = AshfoxGltfSpace.ToGltfX(focus.x);
+            _chunkKeyScratch.Clear();
+            foreach (var key in _chunks.Keys) _chunkKeyScratch.Add(key);
+            for (int i = 0; i < _chunkKeyScratch.Count; i++)
+            {
+                var key = _chunkKeyScratch[i];
+                var entry = _chunks[key];
+                if (entry == null || entry.go == null) continue;
+                float distSq = AshfoxWorldBatch.ChunkDistanceSq(FindChunkMeta(entry.cx, entry.cz), entry.cx, entry.cz, Manifest.size, Manifest.chunkSize, gx, focus.z);
+                if (entry.colliderHost == null && distSq <= attachSq)
+                {
+                    entry.td = AttachChunkColliders(entry.cx, entry.cz, entry.go, entry.height, out var host);
+                    entry.colliderHost = host;
+                }
+                else if (entry.colliderHost != null && distSq > detachSq)
+                {
+                    UnityEngine.Object.Destroy(entry.colliderHost);
+                    if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
+                    entry.colliderHost = null;
+                    entry.td = null;
+                }
+            }
+            UpdateInteriorPropCulling(focus);
+        }
+        public void UpdateInteriorPropCulling(Vector3 focus)
+        {
+            float cullSq = AshfoxInteriorCullDistM * AshfoxInteriorCullDistM;
+            for (int i = _interiorPropNodes.Count - 1; i >= 0; i--)
+            {
+                var item = _interiorPropNodes[i];
+                if (item.tr == null) { _interiorPropNodes.RemoveAt(i); continue; }
+                bool inside = (item.pos - focus).sqrMagnitude <= cullSq;
+                if (item.tr.gameObject.activeSelf != inside) item.tr.gameObject.SetActive(inside);
+            }
         }
         private static string CanonicalMaterialKey(Renderer r, Material mat)
         {
@@ -423,13 +499,10 @@ namespace Ashfox.Runtime
             bool lod12 = r.gameObject.name.Contains("_LOD1", StringComparison.Ordinal) || r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal);
             return lod12 ? baseName + "|lod12" : baseName + "|lod0";
         }
-        private static bool IsUnderInteriorProps(Transform t, Transform stop)
-        {
-            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
-                if (cur.name.EndsWith("_interior_props", StringComparison.Ordinal)) return true;
-            return false;
-        }
-        private static bool IsHorizonOrLod2(Renderer r) =>
+        private static bool IsUnderInteriorProps(Transform t, Transform stop) =>
+            AshfoxWorldBatch.IsUnderNamedSuffix(t, stop, "_interior_props");
+        private static bool IsHorizonOrLod2(Renderer r, Transform stop = null) =>
+            AshfoxWorldBatch.IsUnderNamedSuffix(r.transform, stop, "_LOD2") ||
             r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal) ||
             r.gameObject.name.Contains("world_horizon", StringComparison.Ordinal) ||
             (r.transform.parent != null && r.transform.parent.name.Contains("_LOD2", StringComparison.Ordinal));
@@ -538,10 +611,12 @@ namespace Ashfox.Runtime
                     string key = CanonicalMaterialKey(r, m);
                     if (_sharedChunkMaterials.TryGetValue(key, out var canonical) && canonical != null)
                     {
+                        if (!canonical.enableInstancing) canonical.enableInstancing = true;
                         if (m != canonical) { mats[i] = canonical; matsChanged = true; }
                     }
                     else
                     {
+                        if (!m.enableInstancing) m.enableInstancing = true;
                         _sharedChunkMaterials[key] = m;
                     }
                 }
@@ -551,7 +626,7 @@ namespace Ashfox.Runtime
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     r.gameObject.layer = AshfoxInteriorPropLayer;
                 }
-                else if (IsHorizonOrLod2(r))
+                else if (IsHorizonOrLod2(r, scope.transform))
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
@@ -577,7 +652,7 @@ namespace Ashfox.Runtime
                 if (!IsFloraRenderer(r)) continue;
                 bool isLeafBlock = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal);
                 bool isScatter = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal);
-                if (!IsUnderInteriorProps(r.transform, scope.transform) && !IsHorizonOrLod2(r))
+                if (!IsUnderInteriorProps(r.transform, scope.transform) && !IsHorizonOrLod2(r, scope.transform))
                     r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
                 var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;
@@ -587,7 +662,7 @@ namespace Ashfox.Runtime
                     string floraKey = CanonicalMaterialKey(r, src) + "|flora_sh";
                     if (!_sharedChunkMaterials.TryGetValue(floraKey, out var dst) || dst == null)
                     {
-                        dst = new Material(targetSh) { name = src.name };
+                        dst = new Material(targetSh) { name = src.name, enableInstancing = true };
                         if (src.HasProperty("_BaseMap")) dst.SetTexture("_MainTex", src.GetTexture("_BaseMap")); else if (src.HasProperty("_MainTex")) dst.SetTexture("_MainTex", src.GetTexture("_MainTex"));
                         if (src.HasProperty("_BaseColor")) dst.SetColor("_Color", src.GetColor("_BaseColor")); else if (src.HasProperty("_Color")) dst.SetColor("_Color", src.GetColor("_Color"));
                         if (isLeafBlock || isScatter)
@@ -609,12 +684,55 @@ namespace Ashfox.Runtime
                 }
                 floraOut?.Add(r);
                 _floraRenderers.Add(r);
+                if (r.sharedMaterial != null && _floraMatSet.Add(r.sharedMaterial)) _floraMaterials.Add(r.sharedMaterial);
             }
         }
         public void ConfigureStaticHierarchy(GameObject root)
         {
             if (_disposed || root == null) return;
             IndexAndShareScopeRenderers(root, null, null);
+            AshfoxWorldBatch.AttachLodGroups(root);
+            AshfoxWorldBatch.CollectInteriorProps(root, _interiorPropNodes);
+        }
+        public void RegisterStructure(GameObject structureGo, string structureId = null)
+        {
+            if (_disposed || structureGo == null) return;
+            if (!string.IsNullOrEmpty(structureId)) AshfoxWorldBatch.ShareTemplateMeshes(structureGo, _sharedStructureMeshes, structureId);
+            ConfigureStaticHierarchy(structureGo);
+        }
+        public List<GameObject> RegisterSettlementStructures(IReadOnlyDictionary<string, GameObject> structurePrefabs, Transform parent = null)
+        {
+            var allPlacements = new List<AshfoxWorldPlacement>();
+            if (Manifest.settlements != null)
+                foreach (var s in Manifest.settlements)
+                    if (s?.placements != null) allPlacements.AddRange(s.placements);
+            return RegisterStructurePlacements(allPlacements, structurePrefabs, parent);
+        }
+        public List<GameObject> RegisterStructurePlacements(IReadOnlyList<AshfoxWorldPlacement> placements, IReadOnlyDictionary<string, GameObject> structurePrefabs, Transform parent = null)
+        {
+            var spawned = new List<GameObject>();
+            if (_disposed || placements == null || structurePrefabs == null) return spawned;
+            var counts = new Dictionary<string, int>();
+            foreach (var p in placements)
+            {
+                if (p == null || string.IsNullOrEmpty(p.structure)) continue;
+                counts[p.structure] = counts.TryGetValue(p.structure, out var c) ? c + 1 : 1;
+            }
+            var host = parent != null ? parent : Root.transform;
+            foreach (var p in placements)
+            {
+                if (p == null || string.IsNullOrEmpty(p.structure) || !structurePrefabs.TryGetValue(p.structure, out var prefab) || prefab == null) continue;
+                var go = UnityEngine.Object.Instantiate(prefab, host, false);
+                go.name = "structure_" + (!string.IsNullOrEmpty(p.alias) ? p.alias : p.structure);
+                go.transform.position = AshfoxGltfSpace.ToUnity(p.position);
+                go.transform.rotation = Quaternion.Euler(0f, -p.facingDeg, 0f);
+                bool batchInstanced = counts.TryGetValue(p.structure, out var cnt) && cnt >= 2;
+                RegisterStructure(go, batchInstanced ? p.structure : null);
+                _settlementObjects.Add(go);
+                spawned.Add(go);
+            }
+            if (_hasColliderFocus) UpdateInteriorPropCulling(_colliderFocus);
+            return spawned;
         }
         public void RegisterHorizon(GameObject horizonGo)
         {
@@ -658,14 +776,11 @@ namespace Ashfox.Runtime
             if (_disposed || dt <= 0f) return;
             _floraTime += dt;
             Shader.SetGlobalFloat("_AshfoxFloraTime", _floraTime);
-            if (Root == null || _floraRenderers.Count == 0) return;
-            for (int i = _floraRenderers.Count - 1; i >= 0; i--)
+            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
             {
-                var r = _floraRenderers[i];
-                if (r == null) { _floraRenderers.RemoveAt(i); continue; }
-                r.GetPropertyBlock(_floraPropBlock);
-                _floraPropBlock.SetFloat("_FloraTime", _floraTime);
-                r.SetPropertyBlock(_floraPropBlock);
+                var m = _floraMaterials[i];
+                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", _floraTime);
             }
         }
         public bool UnloadChunk(int cx, int cz)
@@ -685,7 +800,10 @@ namespace Ashfox.Runtime
                 }
             }
             if (!_chunks.TryGetValue((cx, cz), out var entry)) return false;
-            _chunks.Remove((cx, cz)); if (entry.td != null) UnityEngine.Object.Destroy(entry.td); if (entry.go != null) UnityEngine.Object.Destroy(entry.go);
+            _chunks.Remove((cx, cz));
+            if (entry.colliderHost != null) UnityEngine.Object.Destroy(entry.colliderHost);
+            if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
+            if (entry.go != null) UnityEngine.Object.Destroy(entry.go);
             _hasCachedRefl = false;
             return true;
         }
@@ -729,15 +847,22 @@ namespace Ashfox.Runtime
             if (list != null) foreach (var w in list) if (w.preset == ActiveWeather) return Mathf.Max(0.1f, w.fogMultiplier);
             return 1f;
         }
+        private void EnsureCloudLut()
+        {
+            if (_cloudLut == null) _cloudLut = AshfoxWorldBatch.BuildCloudLutTexture();
+            Shader.SetGlobalTexture("_CloudLut", _cloudLut);
+            if (_skyboxMat != null && _skyboxMat.HasProperty("_CloudLut")) _skyboxMat.SetTexture("_CloudLut", _cloudLut);
+        }
         public void ConfigureWorldAtmosphere(Light sunLight = null, Material skyboxMat = null, Component postVolume = null)
         {
             _sunLight = sunLight;
             if (skyboxMat != null) _skyboxMat = skyboxMat;
             else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
             if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
-            QualitySettings.shadowCascades = AshfoxSdkTuning.ShadowCascades;
-            QualitySettings.shadowDistance = AshfoxSdkTuning.CsmMaxFar;
-            QualitySettings.shadowCascade4Split = new Vector3(0.08f, 0.24f, 0.56f);
+            EnsureCloudLut();
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowDistance = 145f;
+            QualitySettings.shadowCascade2Split = 0.22f;
             ApplyAtmosphereStage();
             if (postVolume != null) ConfigureWorldPostVolume(postVolume);
         }
@@ -800,7 +925,7 @@ namespace Ashfox.Runtime
             RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogColor = haze;
             RenderSettings.fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
             if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
-            if (_skyboxMat != null) { _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
+            if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
             Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
             DynamicGI.UpdateEnvironment();
@@ -931,7 +1056,14 @@ namespace Ashfox.Runtime
             var cnorm = _reflCam.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
             var clipPlane = new Vector4(cnorm.x, cnorm.y, cnorm.z, -Vector3.Dot(cpos, cnorm));
             _reflCam.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlane);
-            _reflCam.cullingMask = (_reflMask & mainCam.cullingMask) & ~((1 << AshfoxReflDetailLayer) | (1 << AshfoxInteriorPropLayer)); _reflCam.targetTexture = rt;
+            _reflCam.cullingMask = (_reflMask & mainCam.cullingMask) & ~((1 << AshfoxReflDetailLayer) | (1 << AshfoxInteriorPropLayer));
+            _reflCam.useOcclusionCulling = true;
+            _reflCam.layerCullSpherical = true;
+            var reflDists = new float[32];
+            reflDists[AshfoxReflDetailLayer] = 0.01f;
+            reflDists[AshfoxInteriorPropLayer] = 0.01f;
+            _reflCam.layerCullDistances = reflDists;
+            _reflCam.targetTexture = rt;
             var hidden = new List<Renderer>();
             for (int i = _waterRenderers.Count - 1; i >= 0; i--)
             {
@@ -940,7 +1072,10 @@ namespace Ashfox.Runtime
                 if (r.enabled) { r.enabled = false; hidden.Add(r); }
             }
             bool prevInvert = GL.invertCulling; GL.invertCulling = true;
-            try { Shader.SetGlobalFloat("_AshfoxPomEnable", 0f); _reflCam.Render(); } finally { Shader.SetGlobalFloat("_AshfoxPomEnable", 1f); GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }
+            float prevLodBias = QualitySettings.lodBias; int prevMaxLod = QualitySettings.maximumLODLevel;
+            QualitySettings.lodBias = Mathf.Min(prevLodBias, 0.35f);
+            QualitySettings.maximumLODLevel = Math.Max(prevMaxLod, 1);
+            try { Shader.SetGlobalFloat("_AshfoxPomEnable", 0f); _reflCam.Render(); } finally { QualitySettings.lodBias = prevLodBias; QualitySettings.maximumLODLevel = prevMaxLod; Shader.SetGlobalFloat("_AshfoxPomEnable", 1f); GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }
             var vp = GL.GetGPUProjectionMatrix(_reflCam.projectionMatrix, true) * _reflCam.worldToCameraMatrix;
             _hasCachedRefl = true; _lastReflCamPos = camPos; _lastReflCamRot = camRot; _lastReflWaterY = _waterPlaneY;
             PushWaterTex("_ReflectionTex", rt); PushWaterMatrix("_AshfoxWaterReflVP", vp); PushWaterFloat("_HasPlanarRefl", 1f);
@@ -1168,14 +1303,19 @@ namespace Ashfox.Runtime
         {
             if (_disposed) return; _disposed = true;
             DisposePlanarWater();
-            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
+            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             foreach (var kv in _sharedChunkMaterials) if (kv.Value != null && kv.Key.EndsWith("|flora_sh", StringComparison.Ordinal)) UnityEngine.Object.Destroy(kv.Value);
             _sharedChunkMaterials.Clear();
+            _sharedStructureMeshes.Clear();
+            _interiorPropNodes.Clear();
+            for (int i = 0; i < _settlementObjects.Count; i++) if (_settlementObjects[i] != null) UnityEngine.Object.Destroy(_settlementObjects[i]);
+            _settlementObjects.Clear();
+            if (_cloudLut != null) { UnityEngine.Object.Destroy(_cloudLut); _cloudLut = null; }
             if (_sharedBaseArr != null) { UnityEngine.Object.Destroy(_sharedBaseArr); _sharedBaseArr = null; }
             if (_sharedOrmhArr != null) { UnityEngine.Object.Destroy(_sharedOrmhArr); _sharedOrmhArr = null; }
             if (_sharedNormArr != null) { UnityEngine.Object.Destroy(_sharedNormArr); _sharedNormArr = null; }
             _waterMaterial = null; _sunLight = null; _skyboxMat = null;
-            foreach (var kv in _chunks) { if (kv.Value.td != null) UnityEngine.Object.Destroy(kv.Value.td); if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go); }
+            foreach (var kv in _chunks) { if (kv.Value.colliderHost != null) UnityEngine.Object.Destroy(kv.Value.colliderHost); if (kv.Value.td != null) UnityEngine.Object.Destroy(kv.Value.td); if (kv.Value.go != null) UnityEngine.Object.Destroy(kv.Value.go); }
             _chunks.Clear(); if (Root != null) UnityEngine.Object.Destroy(Root); _onDispose?.Invoke();
         }
     }
@@ -1511,6 +1651,7 @@ namespace Ashfox.Runtime
             _frameIndex++;
             TickVfx(dt);
             foreach (var c in _crowds) { c.Update(dt); c.Render(); }
+            if (cameraPosition.HasValue) for (int i = 0; i < _worlds.Count; i++) _worlds[i].UpdateColliderRing(cameraPosition.Value);
         }
 
         public void EnableHotReload(string devServerUrl = "http://127.0.0.1:4173", float pollIntervalSeconds = 0.5f)

@@ -379,6 +379,9 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 			continue
 		crowd.update(dt)
 	_tick_vfx(dt)
+	if has_cam:
+		for w in _worlds:
+			w.update_collider_ring(cam_pos)
 	_frame_index += 1
 
 func enable_hot_reload(dev_server_url: String = "http://127.0.0.1:4173", poll_interval_sec: float = 0.5) -> void:
@@ -782,6 +785,8 @@ class CrowdHandle:
 		bat_texture = null
 		count = 0
 
+# @ashfox:world-batch
+
 class AshfoxWorldHandle:
 	var manifest: Dictionary = {}
 	var base_dir: String = ""
@@ -789,6 +794,10 @@ class AshfoxWorldHandle:
 	var active_time_stage: String = ""
 	var active_weather: String = "clear"
 	var _chunks: Dictionary = {}
+	var _settlement_nodes: Array = []
+	var _cloud_lut: ImageTexture = null
+	var _has_collider_focus: bool = false
+	var _collider_focus: Vector3 = Vector3.ZERO
 	var _water_material: Material = null
 	var _water_time: float = 0.0
 	var _flora_time: float = 0.0
@@ -839,14 +848,18 @@ class AshfoxWorldHandle:
 			parent_node.add_child(root)
 		active_time_stage = str(data.get("worldState", {}).get("defaultStage", ""))
 
-	func _attach_chunk_colliders(cx: int, cz: int, node: Node3D, height_bin: PackedByteArray) -> void:
-		var meta: Dictionary = {}
+	func _find_chunk_meta(cx: int, cz: int) -> Dictionary:
 		for cm in manifest.get("chunks", []):
 			if int(cm.get("cx", -1)) == cx and int(cm.get("cz", -1)) == cz:
-				meta = cm
-				break
+				return cm
+		return {}
+
+	func _attach_chunk_colliders(cx: int, cz: int, node: Node3D, height_bin: PackedByteArray) -> StaticBody3D:
+		if node == null:
+			return null
+		var meta := _find_chunk_meta(cx, cz)
 		if meta.is_empty():
-			return
+			return null
 		var body := StaticBody3D.new()
 		body.name = "AshfoxColliders"
 		for b in meta.get("boxColliders", []):
@@ -883,6 +896,9 @@ class AshfoxWorldHandle:
 			body.add_child(hcs)
 		if body.get_child_count() > 0:
 			node.add_child(body)
+			return body
+		body.free()
+		return null
 
 	static func _is_under_interior_props(n: Node, stop: Node) -> bool:
 		var cur := n
@@ -1048,9 +1064,10 @@ class AshfoxWorldHandle:
 				var mi := cur as MeshInstance3D
 				if _is_under_interior_props(cur, scope):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					(cur as GeometryInstance3D).visibility_range_end = 28.0
+					(cur as GeometryInstance3D).visibility_range_end = 24.0
 					(cur as GeometryInstance3D).visibility_range_end_margin = 1.0
 					(cur as GeometryInstance3D).visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+					(cur as VisualInstance3D).layers = AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 				elif _is_horizon_or_lod2(mi):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if _is_water_mesh(cur):
@@ -1133,6 +1150,82 @@ class AshfoxWorldHandle:
 		if _disposed or scope == null:
 			return
 		_index_and_share_scope(scope, [], [])
+		AshfoxWorldBatch.apply_lod_visibility_ranges(scope)
+
+	func register_structure(scope: Node3D, _structure_id: String = "") -> void:
+		if _disposed or scope == null:
+			return
+		configure_static_hierarchy(scope)
+
+	static func _placement_xform(p: Dictionary) -> Transform3D:
+		var raw_pos: Variant = p.get("position", [0.0, 0.0, 0.0])
+		var pos: Vector3 = raw_pos if raw_pos is Vector3 else Vector3(float(raw_pos[0]), float(raw_pos[1]), float(raw_pos[2]))
+		var yaw: float = deg_to_rad(float(p.get("facingDeg", 0.0)))
+		return Transform3D(Basis(Vector3.UP, yaw), pos)
+
+	func register_settlement_structures(structure_scenes: Dictionary, parent: Node3D = null) -> Array:
+		var all_placements: Array = []
+		for s in manifest.get("settlements", []):
+			for p in s.get("placements", []):
+				all_placements.append(p)
+		return register_structure_placements(all_placements, structure_scenes, parent)
+
+	func register_structure_placements(placements: Array, structure_scenes: Dictionary, parent: Node3D = null) -> Array:
+		var spawned: Array = []
+		if _disposed or placements.is_empty():
+			return spawned
+		var grouped: Dictionary = {}
+		for p in placements:
+			var sid: String = str(p.get("structure", ""))
+			if sid.is_empty() or not structure_scenes.has(sid):
+				continue
+			if not grouped.has(sid):
+				grouped[sid] = []
+			grouped[sid].append(p)
+		var host: Node3D = parent if parent != null else root
+		if host == null:
+			return spawned
+		for sid in grouped.keys():
+			var group: Array = grouped[sid]
+			var scene_or_node: Variant = structure_scenes[sid]
+			if group.size() < 2:
+				for p in group:
+					var inst: Node3D = (scene_or_node as PackedScene).instantiate() as Node3D if scene_or_node is PackedScene else (scene_or_node as Node3D).duplicate() as Node3D
+					if inst == null:
+						continue
+					inst.name = "structure_" + str(p.get("alias", sid))
+					inst.transform = _placement_xform(p)
+					host.add_child(inst)
+					register_structure(inst, sid)
+					_settlement_nodes.append(inst)
+					spawned.append(inst)
+				continue
+			var tpl: Node3D = (scene_or_node as PackedScene).instantiate() as Node3D if scene_or_node is PackedScene else (scene_or_node as Node3D).duplicate() as Node3D
+			if tpl == null:
+				continue
+			_index_and_share_scope(tpl, [], [])
+			var parts := AshfoxWorldBatch.extract_structure_parts(tpl)
+			var xforms: Array = []
+			for p in group:
+				xforms.append(_placement_xform(p))
+			var mm_nodes := AshfoxWorldBatch.build_structure_multimesh_batches(sid, parts["exterior"], xforms, host)
+			for mm_node in mm_nodes:
+				_settlement_nodes.append(mm_node)
+				spawned.append(mm_node)
+			for p in group:
+				var px := _placement_xform(p)
+				for entry in parts["interiors"]:
+					var interior_src: Node3D = entry["node"] as Node3D
+					var interior_dup := interior_src.duplicate() as Node3D
+					if interior_dup == null:
+						continue
+					interior_dup.transform = px * (entry["xform"] as Transform3D)
+					host.add_child(interior_dup)
+					AshfoxWorldBatch.apply_lod_visibility_ranges(interior_dup)
+					_settlement_nodes.append(interior_dup)
+					spawned.append(interior_dup)
+			tpl.queue_free()
+		return spawned
 
 	func register_horizon(horizon_node: Node3D) -> void:
 		if _disposed or horizon_node == null:
@@ -1156,14 +1249,45 @@ class AshfoxWorldHandle:
 		unload_chunk(cx, cz)
 		var water_out: Array = []
 		var flora_out: Array = []
+		var body: StaticBody3D = null
 		if node != null and root != null:
 			root.add_child(node)
 			_index_and_share_scope(node, water_out, flora_out)
-			_attach_chunk_colliders(cx, cz, node, height_bin)
+			AshfoxWorldBatch.apply_lod_visibility_ranges(node)
+			var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
+			var meta := _find_chunk_meta(cx, cz)
+			if _has_collider_focus and AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest.get("size", 256.0)), float(manifest.get("chunkSize", 64.0)), _collider_focus) <= collider_radius * collider_radius:
+				body = _attach_chunk_colliders(cx, cz, node, height_bin)
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
-		_chunks[key] = {"node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin)}
+		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
 		_has_cached_refl = false
+
+	func update_collider_ring(focus: Vector3) -> void:
+		if _disposed:
+			return
+		_collider_focus = focus
+		_has_collider_focus = true
+		var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
+		var attach_sq: float = collider_radius * collider_radius
+		var detach_sq: float = AshfoxWorldBatch.COLLIDER_DETACH_RADIUS_M * AshfoxWorldBatch.COLLIDER_DETACH_RADIUS_M
+		var world_size: float = float(manifest.get("size", 256.0))
+		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		for key in _chunks.keys():
+			var entry: Dictionary = _chunks[key]
+			var node: Node3D = entry.get("node", null)
+			if node == null or not is_instance_valid(node):
+				continue
+			var cx: int = int(entry.get("cx", 0))
+			var cz: int = int(entry.get("cz", 0))
+			var dist_sq: float = AshfoxWorldBatch.chunk_dist_sq(_find_chunk_meta(cx, cz), cx, cz, world_size, chunk_size, focus)
+			var body = entry.get("collider_body", null)
+			var has_body: bool = body != null and is_instance_valid(body)
+			if not has_body and dist_sq <= attach_sq:
+				entry["collider_body"] = _attach_chunk_colliders(cx, cz, node, entry.get("height", PackedByteArray()))
+			elif has_body and dist_sq > detach_sq:
+				(body as StaticBody3D).queue_free()
+				entry["collider_body"] = null
 
 	static func _decode_sub_spans(sub_bin: PackedByteArray) -> Dictionary:
 		if sub_bin.size() < 12:
@@ -1432,12 +1556,19 @@ class AshfoxWorldHandle:
 				return maxf(0.1, float(w.get("fogMultiplier", 1.0)))
 		return 1.0
 
+	func _ensure_cloud_lut() -> void:
+		if _cloud_lut == null:
+			_cloud_lut = AshfoxWorldBatch.build_cloud_lut_texture()
+		if _sky_mat != null:
+			_sky_mat.set_shader_parameter("cloud_lut", _cloud_lut)
+
 	func configure_world_atmosphere(sun_light: DirectionalLight3D = null, world_env: WorldEnvironment = null, sky_shader: Shader = null) -> void:
 		_sun_light = sun_light
 		_world_env = world_env
 		if _sky_mat == null and sky_shader != null:
 			_sky_mat = ShaderMaterial.new()
 			_sky_mat.shader = sky_shader
+		_ensure_cloud_lut()
 		if _world_env != null:
 			if _world_env.environment == null:
 				_world_env.environment = Environment.new()
@@ -1464,11 +1595,9 @@ class AshfoxWorldHandle:
 			env.adjustment_saturation = ASHFOX_ATMO_GRADE_SATURATION
 		if _sun_light != null:
 			_sun_light.shadow_enabled = true
-			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			_sun_light.directional_shadow_max_distance = ASHFOX_ATMO_CSM_MAX_FAR
-			_sun_light.directional_shadow_split_1 = 0.08
-			_sun_light.directional_shadow_split_2 = 0.24
-			_sun_light.directional_shadow_split_3 = 0.56
+			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_sun_light.directional_shadow_max_distance = 145.0
+			_sun_light.directional_shadow_split_1 = 0.22
 			_sun_light.directional_shadow_blend_splits = true
 			_sun_light.shadow_bias = 0.02
 			_sun_light.shadow_normal_bias = 0.45
@@ -1498,6 +1627,7 @@ class AshfoxWorldHandle:
 			_sun_light.light_energy = sun_int
 			_sun_light.look_at_from_position(light_dir * 200.0, Vector3.ZERO, Vector3.UP)
 		if _sky_mat != null:
+			_ensure_cloud_lut()
 			_sky_mat.set_shader_parameter("zenith_color", zenith)
 			_sky_mat.set_shader_parameter("horizon_color", horizon)
 			_sky_mat.set_shader_parameter("haze_color", haze)
@@ -1558,16 +1688,18 @@ class AshfoxWorldHandle:
 		if _refl_viewport == null and root != null:
 			_refl_viewport = SubViewport.new()
 			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			_refl_viewport.mesh_lod_threshold = 4.0
+			_refl_viewport.positional_shadow_atlas_size = 0
 			_refl_cam = Camera3D.new()
-			_refl_cam.cull_mask = 0x7FFFFFFF & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK
+			_refl_cam.cull_mask = 0x7FFFFFFF & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 			_refl_viewport.add_child(_refl_cam)
 			root.add_child(_refl_viewport)
 		if _refl_cam != null and main_cam != null:
-			main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK
+			main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK | AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 			_refl_cam.fov = main_cam.fov
 			_refl_cam.near = main_cam.near
 			_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
-			_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK
+			_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
 		if not is_nan(water_y):
@@ -1607,6 +1739,8 @@ class AshfoxWorldHandle:
 				continue
 			if mi.is_visible_in_tree():
 				var aabb: AABB = mi.global_transform * mi.get_aabb()
+				if main_cam.is_position_in_frustum(aabb.get_center()):
+					return true
 				var inside := true
 				for p in planes:
 					if p.is_point_over(aabb.get_support(-p.normal)):
@@ -1620,7 +1754,7 @@ class AshfoxWorldHandle:
 		if _disposed or main_cam == null:
 			_push_water_param("has_planar_refl", 0.0)
 			return
-		main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK
+		main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK | AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 		var look_pos: Vector3 = main_cam.global_position + (-main_cam.global_transform.basis.z) * 16.0
 		var resolved_y: float = resolve_water_y_at(look_pos) if _has_water_grid else _water_plane_y
 		var uw: float = update_underwater_optics(main_cam, resolved_y)
@@ -1645,15 +1779,16 @@ class AshfoxWorldHandle:
 		var vp := main_cam.get_viewport()
 		if vp != null:
 			var vrect := vp.get_visible_rect().size
-			var scale_f := minf(1.0 / float(_refl_downsample), float(ASHFOX_REFL_MAX_RES_PX) / maxf(1.0, maxf(vrect.x, vrect.y)))
+			var scale_f := minf(1.0 / float(_refl_downsample), float(AshfoxWorldBatch.REFL_MAX_RES_PX) / maxf(1.0, maxf(vrect.x, vrect.y)))
 			var sz := Vector2i(maxi(2, int(vrect.x * scale_f)), maxi(2, int(vrect.y * scale_f)))
 			if _refl_viewport.size != sz:
 				_refl_viewport.size = sz
 		_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_refl_viewport.mesh_lod_threshold = 4.0
 		_refl_cam.fov = main_cam.fov
 		_refl_cam.near = main_cam.near
 		_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
-		_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK
+		_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 		var mf := -main_cam.global_transform.basis.z
 		var mu := main_cam.global_transform.basis.y
 		var r_pos := Vector3(mp.x, 2.0 * _water_plane_y - mp.y, mp.z)
@@ -2052,8 +2187,16 @@ class AshfoxWorldHandle:
 		_shared_base_arr = null
 		_shared_ormh_arr = null
 		_shared_norm_arr = null
+		_cloud_lut = null
+		for sn in _settlement_nodes:
+			if sn != null and is_instance_valid(sn):
+				sn.queue_free()
+		_settlement_nodes.clear()
 		for k in _chunks.keys():
 			var entry: Dictionary = _chunks[k]
+			var cb = entry.get("collider_body", null)
+			if cb != null and is_instance_valid(cb):
+				cb.queue_free()
 			var n = entry.get("node", null)
 			if n != null and is_instance_valid(n):
 				n.queue_free()

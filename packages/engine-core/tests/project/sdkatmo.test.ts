@@ -69,7 +69,7 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /Tonemapping.*ACES/s);
 
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
-  assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS/);
+  assert.match(gdRuntime, /SHADOW_PARALLEL_2_SPLITS/);
   assert.match(gdRuntime, /TONE_MAPPER_ACES/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
   assert.match(gdRuntime, /ssao_enabled = true/);
