@@ -442,7 +442,12 @@ namespace Ashfox.Runtime
                 AshfoxWorldBatch.AttachLodGroups(chunkGo, meta?.lodDistances);
                 AshfoxWorldBatch.CollectInteriorProps(chunkGo, _interiorPropNodes);
                 float colliderRadius = AshfoxWorldBatch.ColliderAttachRadiusM;
-                if (_hasColliderFocus && AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
+                if (!_hasColliderFocus)
+                {
+                    var mainCam = Camera.main;
+                    if (mainCam != null) { _colliderFocus = mainCam.transform.position; _hasColliderFocus = true; }
+                }
+                if (!_hasColliderFocus || AshfoxWorldBatch.ChunkDistanceSq(meta, cx, cz, Manifest.size, Manifest.chunkSize, AshfoxGltfSpace.ToGltfX(_colliderFocus.x), _colliderFocus.z) <= colliderRadius * colliderRadius)
                     td = AttachChunkColliders(cx, cz, chunkGo, heightBin, out colliderHost);
             }
             _chunkCachedRenderers[(cx, cz)] = (waterOut, floraOut);
@@ -1651,7 +1656,8 @@ namespace Ashfox.Runtime
             _frameIndex++;
             TickVfx(dt);
             foreach (var c in _crowds) { c.Update(dt); c.Render(); }
-            if (cameraPosition.HasValue) for (int i = 0; i < _worlds.Count; i++) _worlds[i].UpdateColliderRing(cameraPosition.Value);
+            var focusPos = cameraPosition ?? (Camera.main != null ? (Vector3?)Camera.main.transform.position : null);
+            if (focusPos.HasValue) for (int i = 0; i < _worlds.Count; i++) _worlds[i].UpdateColliderRing(focusPos.Value);
         }
 
         public void EnableHotReload(string devServerUrl = "http://127.0.0.1:4173", float pollIntervalSeconds = 0.5f)

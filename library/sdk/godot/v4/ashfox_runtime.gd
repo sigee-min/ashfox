@@ -365,6 +365,12 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 	elif camera_or_pos is Vector3:
 		has_cam = true
 		cam_pos = camera_or_pos
+	elif is_inside_tree():
+		var vp := get_viewport()
+		var active_cam := vp.get_camera_3d() if vp != null else null
+		if active_cam != null:
+			has_cam = true
+			cam_pos = active_cam.global_position
 	for i in range(_actors.size() - 1, -1, -1):
 		var actor = _actors[i]
 		if not is_instance_valid(actor):
@@ -1256,7 +1262,13 @@ class AshfoxWorldHandle:
 			AshfoxWorldBatch.apply_lod_visibility_ranges(node)
 			var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
 			var meta := _find_chunk_meta(cx, cz)
-			if _has_collider_focus and AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest.get("size", 256.0)), float(manifest.get("chunkSize", 64.0)), _collider_focus) <= collider_radius * collider_radius:
+			if not _has_collider_focus and root.is_inside_tree():
+				var vp := root.get_viewport()
+				var active_cam := vp.get_camera_3d() if vp != null else null
+				if active_cam != null:
+					_collider_focus = active_cam.global_position
+					_has_collider_focus = true
+			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest.get("size", 256.0)), float(manifest.get("chunkSize", 64.0)), _collider_focus) <= collider_radius * collider_radius:
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}

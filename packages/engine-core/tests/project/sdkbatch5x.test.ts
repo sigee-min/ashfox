@@ -55,18 +55,21 @@ const csRegisterChunk = cs.slice(
   cs.indexOf('public void UpdateColliderRing('),
 );
 assert.match(csRegisterChunk, /_hasColliderFocus/);
+assert.match(csRegisterChunk, /!_hasColliderFocus \|\|/);
+assert.match(csRegisterChunk, /Camera\.main/);
 assert.match(csRegisterChunk, /AttachChunkColliders\(/);
 assert.match(csRegisterChunk, /AttachLodGroups\(/);
+assert.match(cs, /cameraPosition \?\? \(Camera\.main != null/);
 
 // 4. Godot v4: visibility_range LOD0/1/2 + MultiMeshInstance3D settlements + 2-split 145m CSM + 512px reflection
 assert.match(gd, /const LOD0_END_M: float = 48\.0/);
 assert.match(gd, /const LOD1_END_M: float = 128\.0/);
 assert.match(gd, /const INTERIOR_CULL_DIST_M: float = 24\.0/);
 assert.match(gd, /gi\.visibility_range_begin = 0\.0/);
-assert.match(gd, /gi\.visibility_range_end = LOD0_END_M/);
+assert.match(gd, /gi\.visibility_range_end = LOD0_END_M if \(has_t1 or has_t2\) else 0\.0/);
 assert.match(gd, /gi\.visibility_range_begin = LOD0_END_M/);
-assert.match(gd, /gi\.visibility_range_end = LOD1_END_M/);
-assert.match(gd, /gi\.visibility_range_begin = LOD1_END_M/);
+assert.match(gd, /gi\.visibility_range_end = LOD1_END_M if has_t2 else 0\.0/);
+assert.match(gd, /if tier < 0:\n[\s\S]*gi\.visibility_range_end = 0\.0/);
 assert.match(gd, /VISIBILITY_RANGE_FADE_DISABLED/);
 assert.match(gd, /SHADOW_PARALLEL_2_SPLITS/);
 assert.match(gd, /directional_shadow_max_distance\s*=\s*145\.0/);
@@ -74,6 +77,8 @@ assert.match(gd, /const REFL_MAX_RES_PX: int = 512/);
 assert.match(gd, /mesh_lod_threshold\s*=\s*4\.0/);
 assert.match(gd, /is_position_in_frustum\(/);
 assert.match(gd, /MultiMeshInstance3D\.new\(\)/);
+assert.match(gd, /mat\.get_instance_id\(\)/);
+assert.match(gd, /gkey := "%d_%d_%d_%d" % \[tier, s, mesh\.get_instance_id\(\), mat_id\]/);
 assert.match(gd, /func register_settlement_structures\(/);
 assert.match(gd, /build_structure_multimesh_batches\(/);
 assert.match(gd, /build_cloud_lut_texture\(/);
@@ -88,6 +93,8 @@ const gdRegisterChunk = gd.slice(
   gd.indexOf('func update_collider_ring('),
 );
 assert.match(gdRegisterChunk, /_has_collider_focus/);
+assert.match(gdRegisterChunk, /not _has_collider_focus or/);
+assert.match(gdRegisterChunk, /get_camera_3d\(\)/);
 assert.match(gdRegisterChunk, /_attach_chunk_colliders\(/);
 assert.match(gdRegisterChunk, /apply_lod_visibility_ranges\(/);
 

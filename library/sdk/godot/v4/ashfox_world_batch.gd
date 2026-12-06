@@ -77,7 +77,7 @@ class AshfoxWorldBatch:
 			return 2
 		return -1
 
-	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool) -> void:
+	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool, has_t1: bool = true, has_t2: bool = true) -> void:
 		if under_interior:
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			gi.visibility_range_begin = 0.0
@@ -86,16 +86,21 @@ class AshfoxWorldBatch:
 			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			(gi as VisualInstance3D).layers = ASHFOX_INTERIOR_PROP_MASK
 			return
+		if tier < 0:
+			gi.visibility_range_begin = 0.0
+			gi.visibility_range_end = 0.0
+			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			return
 		if tier == 0:
 			gi.visibility_range_begin = 0.0
-			gi.visibility_range_end = LOD0_END_M
+			gi.visibility_range_end = LOD0_END_M if (has_t1 or has_t2) else 0.0
 			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		elif tier == 1:
 			gi.visibility_range_begin = LOD0_END_M
-			gi.visibility_range_end = LOD1_END_M
+			gi.visibility_range_end = LOD1_END_M if has_t2 else 0.0
 			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		elif tier == 2:
-			gi.visibility_range_begin = LOD1_END_M
+			gi.visibility_range_begin = LOD1_END_M if has_t1 else LOD0_END_M
 			gi.visibility_range_end = 0.0
 			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -103,7 +108,9 @@ class AshfoxWorldBatch:
 	static func apply_lod_visibility_ranges(scope: Node) -> int:
 		if scope == null:
 			return 0
-		var count: int = 0
+		var items: Array = []
+		var has_t1 := false
+		var has_t2 := false
 		var stack: Array = [[scope, -1, false]]
 		while not stack.is_empty():
 			var item: Array = stack.pop_back()
@@ -113,12 +120,17 @@ class AshfoxWorldBatch:
 			var own_tier: int = _parse_lod_tier(cur.name)
 			if own_tier >= 0:
 				tier = own_tier
+				if tier == 1:
+					has_t1 = true
+				elif tier == 2:
+					has_t2 = true
 			if cur is MeshInstance3D and (tier >= 0 or under_interior):
-				_configure_lod_tier_geometry(cur as GeometryInstance3D, tier, under_interior)
-				count += 1
+				items.append([cur, tier, under_interior])
 			for ch in cur.get_children():
 				stack.append([ch, tier, under_interior])
-		return count
+		for entry in items:
+			_configure_lod_tier_geometry(entry[0] as GeometryInstance3D, int(entry[1]), bool(entry[2]), has_t1, has_t2)
+		return items.size()
 
 	static func extract_structure_parts(template_root: Node3D) -> Dictionary:
 		var exterior: Array = []
@@ -147,7 +159,7 @@ class AshfoxWorldBatch:
 						if mat == null:
 							mat = mi.mesh.surface_get_material(s)
 						mats.append(mat)
-					exterior.append({"tier": maxi(0, tier), "mesh": mi.mesh, "xform": xf, "materials": mats, "name": mi.name})
+					exterior.append({"tier": tier, "mesh": mi.mesh, "xform": xf, "materials": mats, "name": mi.name})
 			for ch in cur.get_children():
 				stack.append([ch, xf, tier])
 		return {"exterior": exterior, "interiors": interiors}
@@ -163,15 +175,25 @@ class AshfoxWorldBatch:
 		var created: Array = []
 		if parent == null or placement_xforms.is_empty():
 			return created
+		var has_t1 := false
+		var has_t2 := false
+		for part in exterior_parts:
+			var pt: int = int(part["tier"])
+			if pt == 1:
+				has_t1 = true
+			elif pt == 2:
+				has_t2 = true
 		var grouped: Dictionary = {}
 		for part in exterior_parts:
 			var mesh: Mesh = part["mesh"]
 			var tier: int = int(part["tier"])
 			var mats: Array = part["materials"]
 			for s in range(mesh.get_surface_count()):
-				var gkey := "%d_%d_%d" % [tier, s, mesh.get_instance_id()]
+				var mat: Material = mats[s] if s < mats.size() else null
+				var mat_id: int = mat.get_instance_id() if mat != null else 0
+				var gkey := "%d_%d_%d_%d" % [tier, s, mesh.get_instance_id(), mat_id]
 				if not grouped.has(gkey):
-					grouped[gkey] = {"tier": tier, "surface": s, "mesh": _surface_single_mesh(mesh, s), "mat": mats[s] if s < mats.size() else null, "parts": []}
+					grouped[gkey] = {"tier": tier, "surface": s, "mesh": _surface_single_mesh(mesh, s), "mat": mat, "parts": []}
 				grouped[gkey]["parts"].append(part["xform"])
 		for gkey in grouped.keys():
 			var bucket: Dictionary = grouped[gkey]
@@ -191,11 +213,12 @@ class AshfoxWorldBatch:
 					mm.set_instance_transform(idx, pxf * (lxf as Transform3D))
 					idx += 1
 			var mmi := MultiMeshInstance3D.new()
-			mmi.name = "%s_LOD%d_s%d_mm" % [structure_id, tier, surf_idx]
+			var tier_tag: String = "LOD%d" % tier if tier >= 0 else "base"
+			mmi.name = "%s_%s_s%d_mm" % [structure_id, tier_tag, surf_idx]
 			mmi.multimesh = mm
 			if bucket["mat"] != null:
 				mmi.material_override = bucket["mat"] as Material
-			_configure_lod_tier_geometry(mmi as GeometryInstance3D, tier, false)
+			_configure_lod_tier_geometry(mmi as GeometryInstance3D, tier, false, has_t1, has_t2)
 			parent.add_child(mmi)
 			created.append(mmi)
 		return created
