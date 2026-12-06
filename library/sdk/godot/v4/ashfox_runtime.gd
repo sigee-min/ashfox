@@ -1210,33 +1210,14 @@ class AshfoxWorldHandle:
 		for sid in grouped.keys():
 			var group: Array = grouped[sid]
 			var scene_or_node: Variant = structure_scenes[sid]
-			if group.size() < 2:
-				for p in group:
-					var inst: Node3D = (scene_or_node as PackedScene).instantiate() as Node3D if scene_or_node is PackedScene else (scene_or_node as Node3D).duplicate() as Node3D
-					if inst == null:
-						continue
-					inst.name = "structure_" + str(p.get("alias", sid))
-					inst.transform = _placement_xform(p)
-					host.add_child(inst)
-					register_structure(inst, sid)
-					_settlement_nodes.append(inst)
-					spawned.append(inst)
-				continue
 			var tpl: Node3D = (scene_or_node as PackedScene).instantiate() as Node3D if scene_or_node is PackedScene else (scene_or_node as Node3D).duplicate() as Node3D
 			if tpl == null:
 				continue
 			_index_and_share_scope(tpl, [], [])
-			var parts := AshfoxWorldBatch.extract_structure_parts(tpl)
-			var xforms: Array = []
-			for p in group:
-				xforms.append(_placement_xform(p))
-			var mm_nodes := AshfoxWorldBatch.build_structure_multimesh_batches(sid, parts["exterior"], xforms, host)
-			for mm_node in mm_nodes:
-				_settlement_nodes.append(mm_node)
-				spawned.append(mm_node)
+			var interiors := AshfoxWorldBatch.extract_interior_parts(tpl)
 			for p in group:
 				var px := _placement_xform(p)
-				for entry in parts["interiors"]:
+				for entry in interiors:
 					var interior_src: Node3D = entry["node"] as Node3D
 					var interior_dup := interior_src.duplicate() as Node3D
 					if interior_dup == null:

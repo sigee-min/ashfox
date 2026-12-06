@@ -11,7 +11,7 @@ import { atlasTileIndex } from './worldAtlas';
 
 export type SolidInterval = readonly [number, number];
 
-export interface VaultCutSample {
+interface VaultCutSample {
   readonly floorY: number;
   readonly ceilingY: number;
   readonly floorLayer: number;

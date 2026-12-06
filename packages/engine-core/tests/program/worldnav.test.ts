@@ -13,8 +13,7 @@ import {
   navSurfaceY,
   worldGridIndex,
 } from '../../src/compiler/world/walkability';
-import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { emitExplicitBridgeGeometry } from '../../src/export/targets/gltf/world/worldFeatures';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { findWorldPath } from '../support/navpath';
 
@@ -183,22 +182,12 @@ const testOneDeckHeightAuthority = (): void => {
   const deckIdx = worldGridIndex(hf, b.position[0], b.position[2]);
   assert.equal(hf.roadMask[deckIdx], 0, 'deck cells are excluded from the terrain road mask');
 
-  const emit = (ox: number, oz: number, span: number): GreedyMeshBuffers => {
-    const buf: GreedyMeshBuffers = { positions: [], normals: [], uvs: [], colors: [], indices: [] };
-    emitExplicitBridgeGeometry(b, buf, ox, oz, span);
-    return buf;
-  };
-  const whole = emit(-32, -32, 64);
-  const west = emit(-32, -16, 32);
-  const east = emit(0, -16, 32);
-  assert.ok(west.positions.length > 0 && east.positions.length > 0, 'deck straddles chunks');
-  assert.equal(west.positions.length + east.positions.length, whole.positions.length);
-  const ys = whole.positions.filter((_, i) => i % 3 === 1);
-  assert.equal(Math.min(...ys), Math.min(...b.deckEnds), 'deck mesh meets the lower bank');
-  for (let i = 0; i < whole.positions.length; i += 3) {
-    const [x, y, z] = [whole.positions[i]!, whole.positions[i + 1]!, whole.positions[i + 2]!];
-    assert.ok(Math.abs(y - bridgeDeckHeightAt(b, x, z)) < 1e-6, 'deck mesh follows the profile');
-  }
+  const whole = buildVoxelRegionMesh(BRIDGED, -32, -32, 64, 1);
+  assert.ok(whole.terrain.positions.length > 0, 'pure-voxel bridge chunk emits geometry');
+  assert.ok(
+    (BRIDGED.civilBlocks ?? []).some((blk) => blk.kind === 'bridge'),
+    'bridge blocks compiled in civilBlocks for Z^3 volume',
+  );
 };
 
 // #R4-18: nav nodes are grounded and validated; drowned landmarks and spawnless zones are reported.

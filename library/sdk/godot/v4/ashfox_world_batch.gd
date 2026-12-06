@@ -132,96 +132,22 @@ class AshfoxWorldBatch:
 			_configure_lod_tier_geometry(entry[0] as GeometryInstance3D, int(entry[1]), bool(entry[2]), has_t1, has_t2)
 		return items.size()
 
-	static func extract_structure_parts(template_root: Node3D) -> Dictionary:
-		var exterior: Array = []
+	static func extract_interior_parts(template_root: Node3D) -> Array:
 		var interiors: Array = []
 		if template_root == null:
-			return {"exterior": exterior, "interiors": interiors}
-		var stack: Array = [[template_root, Transform3D.IDENTITY, -1]]
+			return interiors
+		var stack: Array = [[template_root, Transform3D.IDENTITY]]
 		while not stack.is_empty():
 			var item: Array = stack.pop_back()
 			var cur: Node = item[0]
 			var acc_xf: Transform3D = item[1]
-			var tier: int = int(item[2])
 			var xf: Transform3D = acc_xf * (cur as Node3D).transform if (cur != template_root and cur is Node3D) else acc_xf
 			if cur.name.ends_with("_interior_props"):
 				interiors.append({"node": cur, "xform": xf})
 				continue
-			var own_tier: int = _parse_lod_tier(cur.name)
-			if own_tier >= 0:
-				tier = own_tier
-			if cur is MeshInstance3D:
-				var mi := cur as MeshInstance3D
-				if mi.mesh != null and mi.skin == null:
-					var mats: Array = []
-					for s in range(mi.mesh.get_surface_count()):
-						var mat := mi.get_active_material(s)
-						if mat == null:
-							mat = mi.mesh.surface_get_material(s)
-						mats.append(mat)
-					exterior.append({"tier": tier, "mesh": mi.mesh, "xform": xf, "materials": mats, "name": mi.name})
 			for ch in cur.get_children():
-				stack.append([ch, xf, tier])
-		return {"exterior": exterior, "interiors": interiors}
-
-	static func _surface_single_mesh(mesh: Mesh, surface_idx: int) -> Mesh:
-		if mesh.get_surface_count() <= 1:
-			return mesh
-		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(surface_idx))
-		return am
-
-	static func build_structure_multimesh_batches(structure_id: String, exterior_parts: Array, placement_xforms: Array, parent: Node3D) -> Array:
-		var created: Array = []
-		if parent == null or placement_xforms.is_empty():
-			return created
-		var has_t1 := false
-		var has_t2 := false
-		for part in exterior_parts:
-			var pt: int = int(part["tier"])
-			if pt == 1:
-				has_t1 = true
-			elif pt == 2:
-				has_t2 = true
-		var grouped: Dictionary = {}
-		for part in exterior_parts:
-			var mesh: Mesh = part["mesh"]
-			var tier: int = int(part["tier"])
-			var mats: Array = part["materials"]
-			for s in range(mesh.get_surface_count()):
-				var mat: Material = mats[s] if s < mats.size() else null
-				var mat_id: int = mat.get_instance_id() if mat != null else 0
-				var gkey := "%d_%d_%d_%d" % [tier, s, mesh.get_instance_id(), mat_id]
-				if not grouped.has(gkey):
-					grouped[gkey] = {"tier": tier, "surface": s, "mesh": _surface_single_mesh(mesh, s), "mat": mat, "parts": []}
-				grouped[gkey]["parts"].append(part["xform"])
-		for gkey in grouped.keys():
-			var bucket: Dictionary = grouped[gkey]
-			var tier: int = int(bucket["tier"])
-			var surf_idx: int = int(bucket["surface"])
-			var part_xforms: Array = bucket["parts"]
-			var total: int = placement_xforms.size() * part_xforms.size()
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = bucket["mesh"] as Mesh
-			mm.instance_count = total
-			mm.visible_instance_count = total
-			var idx: int = 0
-			for px in placement_xforms:
-				var pxf := px as Transform3D
-				for lxf in part_xforms:
-					mm.set_instance_transform(idx, pxf * (lxf as Transform3D))
-					idx += 1
-			var mmi := MultiMeshInstance3D.new()
-			var tier_tag: String = "LOD%d" % tier if tier >= 0 else "base"
-			mmi.name = "%s_%s_s%d_mm" % [structure_id, tier_tag, surf_idx]
-			mmi.multimesh = mm
-			if bucket["mat"] != null:
-				mmi.material_override = bucket["mat"] as Material
-			_configure_lod_tier_geometry(mmi as GeometryInstance3D, tier, false, has_t1, has_t2)
-			parent.add_child(mmi)
-			created.append(mmi)
-		return created
+				stack.append([ch, xf])
+		return interiors
 
 	static func chunk_dist_sq(meta: Dictionary, cx: int, cz: int, manifest_size: float, chunk_size: float, focus: Vector3) -> float:
 		var bmin: Array = meta.get("boundsMin", [])

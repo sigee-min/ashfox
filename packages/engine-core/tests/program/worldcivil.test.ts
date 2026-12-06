@@ -6,8 +6,6 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { parseWorldSource } from '../../src/project/world';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
-import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { emitExplicitBridgeGeometry } from '../../src/export/targets/gltf/world/worldFeatures';
 import { assertWindingMatchesNormals } from '../support/winding';
 import { compileTestWorld } from '../support/world';
 
@@ -341,19 +339,20 @@ const testRiverPreservationAndRelocation = (): void => {
 
 const testBridgeArrayUvsAndGeometry = (): void => {
   const town = compileAndAudit(TOWN_SRC, 'bridge_uv.ashfox');
-  const buf = createTerrainMeshBuffers();
   const half = town.source.terrain.size * 0.5;
-  emitExplicitBridgeGeometry(town.bridges[0]!, buf, -half, -half, town.source.terrain.size, town);
-  assert.ok(buf.positions.length / 12 >= 24, 'emits solid 3d arch bridge quads');
-  assert.equal(buf.uv1!.length, (buf.positions.length / 3) * 2);
+  const reg = buildVoxelRegionMesh(town, -half, -half, town.source.terrain.size, 1);
+  assert.ok(reg.terrain.positions.length / 12 >= 24, 'emits unified voxel terrain + bridge quads');
+  assert.equal(reg.terrain.uv1!.length, (reg.terrain.positions.length / 3) * 2);
   const layers = new Set<number>();
-  for (let i = 1; i < buf.uv1!.length; i += 2) layers.add(Math.round(buf.uv1![i]! * 255));
-  assert.ok(layers.size >= 2, 'uses distinct cobble/masonry Texture2DArray layers');
+  for (let i = 1; i < reg.terrain.uv1!.length; i += 2) {
+    layers.add(Math.round(reg.terrain.uv1![i]! * 255));
+  }
+  assert.ok(layers.size >= 2, 'uses distinct cobble/masonry/terrain Texture2DArray layers');
   assert.ok(
-    buf.uvs.some((u) => u > 1.05),
+    reg.terrain.uvs.some((u) => u > 1.05),
     'uses 1m-metric UVs rather than clamped 0..1 sheet',
   );
-  assertWindingMatchesNormals(buf, 'arch bridge array uvs');
+  assertWindingMatchesNormals(reg.terrain, 'arch bridge array uvs');
 };
 
 testRuralHamlet();

@@ -8,7 +8,7 @@ import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
-import { ATLAS_ALBEDO_SLOT_COUNT, ATLAS_SLOT_ALBEDO, atlasSlotAlbedoSrgb } from './worldAtlas';
+import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
@@ -87,7 +87,7 @@ class HorizonPalette {
   readonly colors: Rgb[] = [];
 
   constructor() {
-    for (let s = 0; s < ATLAS_ALBEDO_SLOT_COUNT; s += 1) this.colors.push(atlasSlotAlbedoSrgb(s));
+    for (let s = 0; s < ATLAS_SLOT_COUNT; s += 1) this.colors.push(atlasSlotAlbedoSrgb(s));
   }
 
   get width(): number {
@@ -159,7 +159,7 @@ const appendHorizonChunk = (
   );
   for (let i = 0; i < reg.terrain.positions.length / 3; i += 1) {
     const layer = Math.round((reg.terrain.uv1?.[i * 2 + 1] ?? 0) * 255);
-    dst.entries.push(ATLAS_SLOT_ALBEDO[layer] ?? 0);
+    dst.entries.push(Math.max(0, Math.min(ATLAS_SLOT_COUNT - 1, layer)));
   }
   appendHorizonWater(dst.water, reg.water);
 };

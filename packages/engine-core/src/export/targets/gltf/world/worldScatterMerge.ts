@@ -2,7 +2,6 @@ import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { computePositionsBounds } from '../mesh/vertexLayout';
 import { linearVertexColors } from '../../../../textures/vertexColor';
-import { isArchAsset } from './worldArchMesh';
 import { buildProceduralPropLod1Bundle, buildProceduralPropLod2Bundle } from './worldPropLod2';
 import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 import { compilePropPrimitive, instanceScale, type ScatterMatFactories } from './worldScatter';
@@ -33,10 +32,6 @@ const fract01 = (v: number): number => v - Math.floor(v);
 
 const resolveTierBundle = (asset: string, tier: 0 | 1 | 2) => {
   if (tier === 0) return resolvePropBundle(asset);
-  if (isArchAsset(asset)) {
-    const lod1 = resolvePropBundle(asset).lod1;
-    return lod1 ? { trunk: lod1, leafBlocks: null, foliage: null } : null;
-  }
   return tier === 1 ? buildProceduralPropLod1Bundle(asset) : buildProceduralPropLod2Bundle(asset);
 };
 

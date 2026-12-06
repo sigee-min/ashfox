@@ -1,10 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
-import type { TerrainMeshBuffers } from './worldBuffer';
-import type { ChunkColumnScratch } from './worldColumns';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
-import { emitGreedySubterraneanCaps } from './worldSubMesh';
-import { STRATA_MID_DEPTH, TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
+import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 
 export interface RiserDir {
   readonly dx: number;
@@ -20,28 +17,9 @@ export const RISER_DIRS: readonly RiserDir[] = [
   { dx: 0, dz: -1, axis: 'z', sign: -1 },
 ];
 
-/** One meshed region (a chunk LOD or the horizon) whose side walls are being emitted. */
-export interface RiserGrid {
-  readonly product: WorldProduct;
-  readonly scratch: ChunkColumnScratch;
-  readonly n: number;
-  readonly originX: number;
-  readonly originZ: number;
-  readonly stepM: number;
-  /** Real LOD0 mesh step: the column grid the min-wall rule reads the neighbour on. */
-  readonly lod0Step: number;
-  /** Vertical wall layer: walls are cut on world multiples of it. */
-  readonly layerM: number;
-  /** Set for a ceil-max pyramid level: every top lies on `layerM` multiples. */
-  readonly quantized: boolean;
-}
-
-const subtractInterval = (
-  solid: readonly SolidInterval[],
-  cut: SolidInterval,
-): readonly SolidInterval[] => {
+const subtractInterval = (spans: readonly SolidInterval[], cut: SolidInterval): SolidInterval[] => {
   const out: SolidInterval[] = [];
-  for (const [lo, hi] of solid) {
+  for (const [lo, hi] of spans) {
     if (cut[1] <= lo || cut[0] >= hi) {
       out.push([lo, hi]);
       continue;
@@ -53,7 +31,7 @@ const subtractInterval = (
 };
 
 /** Returns solid column Y intervals between `floor` and `top` after subtracting caves and basements. */
-const columnSolidIntervals = (
+export const columnSolidIntervals = (
   product: WorldProduct,
   wx: number,
   wz: number,
@@ -71,38 +49,6 @@ const columnSolidIntervals = (
   return intervals;
 };
 
-/** Subtracts outer neighbor solid intervals from a cell column's solid Y spans. */
-export const collectExposedRiserSpans = (
-  g: RiserGrid,
-  wx: number,
-  wz: number,
-  outerWx: number,
-  outerWz: number,
-  top: number,
-  neighborTop: number,
-): readonly SolidInterval[] => {
-  const hf = g.product.heightfield;
-  const deepFloor = Math.min(
-    neighborTop,
-    top,
-    hf.heightMin - 8,
-    hf.seaLevel - 28,
-    hf.oceanFloor - 8,
-  );
-  let exposed = columnSolidIntervals(g.product, wx, wz, top, deepFloor, g.stepM);
-  for (const sb of columnSolidIntervals(
-    g.product,
-    outerWx,
-    outerWz,
-    neighborTop,
-    deepFloor,
-    g.stepM,
-  )) {
-    exposed = subtractInterval(exposed, sb);
-  }
-  return exposed;
-};
-
 /** Top-tile `[topCap, midLayer, deepLayer]` atlas indices and fallback cliff tuple. */
 export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
   TERRAIN_ATLAS_TILES.map((tile) => {
@@ -111,29 +57,63 @@ export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
   });
 export const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
 
-/** Splits a vertical exposed riser interval into top cap, mid strata, and deep rock bands. */
-export const buildStrataBandsForSpan = (
-  yBot: number,
-  yTop: number,
-  top: number,
-  strata: readonly [number, number, number],
-): readonly (readonly [number, number, number])[] => {
-  const topCapBot = Math.max(yBot, top - 1);
-  const midBot = Math.max(yBot, top - 1 - STRATA_MID_DEPTH);
-  const bands: [number, number, number][] = [];
-  if (yTop > topCapBot && topCapBot < top) {
-    bands.push([topCapBot, yTop, strata[0]]);
-  } else if (yTop === top && yTop - yBot >= 1 && yBot < top - 1) {
-    bands.push([top - 1, top, strata[0]]);
-  }
-  const midTop = Math.min(yTop, top - 1);
-  if (midTop > midBot) bands.push([midBot, midTop, strata[1]]);
-  const deepTop = Math.min(yTop, midBot);
-  if (deepTop > yBot) bands.push([yBot, deepTop, strata[2]]);
-  return bands.length > 0 ? bands : [[yBot, yTop, strata[0]]];
+const expandCaveSegRange = (
+  seg: WorldProduct['caves'][number]['segments'][number],
+  ox: number,
+  oz: number,
+  spanM: number,
+  range: [number, number],
+): void => {
+  const r = seg.radius + 6;
+  if (seg.center[0] + r < ox || seg.center[0] - r > ox + spanM) return;
+  if (seg.center[2] + r < oz || seg.center[2] - r > oz + spanM) return;
+  range[0] = Math.min(range[0], Math.floor(seg.floorY) - 2);
+  range[1] = Math.max(range[1], Math.ceil(seg.ceilingY) + 3);
 };
 
-/** Emits 2D-greedy-merged vaulted cave floors (+Y) and ceilings (-Y) across all LODs. */
-export const emitWatertightCaveCaps = (g: RiserGrid, buf: TerrainMeshBuffers): void => {
-  emitGreedySubterraneanCaps(g.product, g.scratch.heights, g.n, g.originX, g.originZ, g.stepM, buf);
+const expandSettlementYRange = (
+  product: WorldProduct,
+  s: WorldProduct['settlements'][number],
+  range: [number, number],
+): void => {
+  for (const sb of s.village?.synthBuildings ?? []) {
+    range[0] = Math.min(range[0], Math.floor(sb.bottomY) - 2);
+    range[1] = Math.max(range[1], Math.ceil(sb.baseY + sb.heightM) + 6);
+  }
+  for (const p of s.placements) {
+    for (const b of p.subterraneanVolumes ?? [])
+      range[0] = Math.min(range[0], Math.floor(b.minY) - 2);
+    const st = product.structures?.[p.structure];
+    const base = Math.floor(p.position[1]) + (st?.grid?.originY ?? 0);
+    range[0] = Math.min(range[0], base - 2);
+    range[1] = Math.max(range[1], base + (st?.size[1] ?? 16) + 2);
+  }
+  for (const t of s.village?.fortification?.towers ?? []) {
+    range[1] = Math.max(range[1], Math.ceil(t.topY) + 4);
+  }
+  for (const g of s.village?.fortification?.gatehouses ?? []) {
+    range[1] = Math.max(range[1], Math.ceil(g.topY) + 4);
+  }
+};
+
+/** Expands `[minY, maxY]` bounds for caves, basements, civil blocks, and placed structures. */
+export const expandVolumeWorldYRange = (
+  product: WorldProduct,
+  ox: number,
+  oz: number,
+  spanM: number,
+  range: [number, number],
+): void => {
+  const pad = 4;
+  for (const c of product.caves) {
+    for (const seg of c.segments) expandCaveSegRange(seg, ox, oz, spanM, range);
+  }
+  for (const b of product.civilBlocks ?? []) {
+    if (b.x < ox - pad || b.x > ox + spanM + pad || b.z < oz - pad || b.z > oz + spanM + pad) {
+      continue;
+    }
+    range[0] = Math.min(range[0], b.y - 2);
+    range[1] = Math.max(range[1], b.y + 3);
+  }
+  for (const s of product.settlements) expandSettlementYRange(product, s, range);
 };

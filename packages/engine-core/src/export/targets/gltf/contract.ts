@@ -223,7 +223,6 @@ export interface GltfMaterial {
   doubleSided?: boolean;
   extensions?: {
     KHR_materials_unlit?: Record<string, never>;
-    KHR_materials_ior?: { ior: number };
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend' | 'premul';

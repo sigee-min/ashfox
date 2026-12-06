@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GLTFParser, GLTFLoaderPlugin } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prepareAshfoxTemplate } from './glbPrepare';
+import { reconcileSharedTexClones, texTransformSig } from './helpers';
 import type {
   AshfoxGltfLoaderLike,
   AshfoxHooksDoc,
@@ -159,6 +160,8 @@ function createSharedTextures() {
   const byKey = new Map<string, Promise<THREE.Texture | null>>();
   const resolved = new Map<string, THREE.Texture>();
   const keyOf = new WeakMap<THREE.Texture, string>();
+  const bySource = new WeakMap<THREE.Source<unknown>, THREE.Texture>();
+  const txSig = new WeakMap<THREE.Texture, string>();
   const refs = new Map<THREE.Texture, number>();
   const pathQueries = new Map<string, string>();
   const owned = new WeakMap<THREE.Object3D, THREE.Texture[]>();
@@ -174,8 +177,11 @@ function createSharedTextures() {
   };
   const plugin = (parser: GLTFParser): GLTFLoaderPlugin => ({
     name: 'ashfox_shared_textures',
-    afterRoot: (result): Promise<void> =>
-      attachTerrainNormals(store, parser, result.scene ?? result.scenes?.[0]),
+    afterRoot: (result): Promise<void> => {
+      const scene = result.scene ?? result.scenes?.[0];
+      reconcileSharedTexClones(scene, { keyOf, bySource, txSig });
+      return attachTerrainNormals(store, parser, scene);
+    },
     loadTexture: (index: number): Promise<THREE.Texture> | null => {
       const json = parser.json as {
         textures?: { source?: number; sampler?: number }[];
@@ -207,6 +213,7 @@ function createSharedTextures() {
             (tex): THREE.Texture | null => {
               if (tex) {
                 keyOf.set(tex, key);
+                if (tex.source) bySource.set(tex.source, tex);
                 resolved.set(key, tex);
                 tex.addEventListener('dispose', () => {
                   if (resolved.get(key) === tex) {
@@ -232,7 +239,9 @@ function createSharedTextures() {
   const retain = (root: THREE.Object3D): void => {
     const seen = new Set<THREE.Texture>();
     forEachSceneTexture(root, (tex) => {
-      if (keyOf.has(tex)) seen.add(tex);
+      if (!keyOf.has(tex)) return;
+      seen.add(tex);
+      if (!txSig.has(tex)) txSig.set(tex, texTransformSig(tex));
     });
     for (const tex of seen) refs.set(tex, (refs.get(tex) ?? 0) + 1);
     if (seen.size > 0) owned.set(root, [...seen]);

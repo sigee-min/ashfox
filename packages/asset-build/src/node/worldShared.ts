@@ -44,7 +44,18 @@ export interface BuildWorldChunkOutput {
   readonly chunk: WorldChunkArtifact;
 }
 
-type WorldScalarMeta = Omit<WorldProduct, 'heightfield'> & {
+type SerializedGrid = Omit<
+  NonNullable<WorldProduct['structures']>[string]['grid'] & object,
+  'voxels'
+> & {
+  readonly voxels: readonly number[];
+};
+
+type SerializedStructureRef = Omit<NonNullable<WorldProduct['structures']>[string], 'grid'> & {
+  readonly grid?: SerializedGrid;
+};
+
+type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures'> & {
   readonly heightfield: Pick<
     WorldProduct['heightfield'],
     | 'size'
@@ -58,6 +69,39 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield'> & {
     | 'heightMin'
     | 'heightMax'
   >;
+  readonly structures?: Readonly<Record<string, SerializedStructureRef>>;
+};
+
+const serializeStructures = (
+  structures: WorldProduct['structures'],
+): Readonly<Record<string, SerializedStructureRef>> | undefined => {
+  if (!structures) return undefined;
+  const out: Record<string, SerializedStructureRef> = {};
+  for (const [key, ref] of Object.entries(structures)) {
+    if (ref.grid) {
+      out[key] = { ...ref, grid: { ...ref.grid, voxels: Array.from(ref.grid.voxels) } };
+    } else {
+      const { grid: _unused, ...rest } = ref;
+      out[key] = rest;
+    }
+  }
+  return out;
+};
+
+const restoreStructures = (
+  structures: Readonly<Record<string, SerializedStructureRef>> | undefined,
+): WorldProduct['structures'] => {
+  if (!structures) return undefined;
+  const out: Record<string, NonNullable<WorldProduct['structures']>[string]> = {};
+  for (const [key, ref] of Object.entries(structures)) {
+    if (ref.grid) {
+      out[key] = { ...ref, grid: { ...ref.grid, voxels: new Int32Array(ref.grid.voxels) } };
+    } else {
+      const { grid: _unused, ...rest } = ref;
+      out[key] = rest;
+    }
+  }
+  return out;
 };
 
 const utf8Decoder = new TextDecoder();
@@ -97,6 +141,9 @@ const serializeWorldMeta = (product: WorldProduct): Uint8Array => {
     worldState: product.worldState,
     navGraph: product.navGraph,
     climateOrder: product.climateOrder,
+    ...(product.structures ? { structures: serializeStructures(product.structures) } : {}),
+    ...(product.civilBlocks ? { civilBlocks: product.civilBlocks } : {}),
+    ...(product.z3Civil ? { z3Civil: product.z3Civil } : {}),
   };
   return encodeUtf8(JSON.stringify(meta));
 };
@@ -172,8 +219,11 @@ const unpackWorldFromBuffer = (
   if (cachedWorldProduct && cachedWorldKey === worldKey) return cachedWorldProduct;
   const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
   const meta = JSON.parse(metaJson) as WorldScalarMeta;
+  const { structures: rawStructures, ...restMeta } = meta;
+  const structures = restoreStructures(rawStructures);
   const product: WorldProduct = {
-    ...meta,
+    ...restMeta,
+    ...(structures ? { structures } : {}),
     heightfield: {
       ...meta.heightfield,
       heights: viewFloat32(buffer, layout.heights),

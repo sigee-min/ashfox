@@ -402,16 +402,22 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     const hzMesh = root.getObjectByName('world_horizon')!.children[0] as THREE.Mesh;
     assert.equal(hzMesh.geometry.drawRange.count, 6, 'horizon draws only beyond-radius tile 0_0');
 
-    // Verify InstancedMesh batching for 3 cottages + 24m interior_props culling
+    // Verify zero detached exterior shell InstancedMeshes + 24m interior_props culling
     const instMeshes: THREE.InstancedMesh[] = [];
     root.traverse((o) => {
       if ((o as THREE.InstancedMesh).isInstancedMesh) instMeshes.push(o as THREE.InstancedMesh);
     });
-    assert.equal(instMeshes.length, 2, 'batched cottage LOD0 and LOD1 into InstancedMeshes');
-    for (const im of instMeshes) {
-      assert.equal(im.count, 3);
-      assert.ok(im.boundingSphere && im.boundingSphere.radius > 0, 'computeBoundingSphere updated');
-    }
+    assert.equal(
+      instMeshes.length,
+      0,
+      'exterior building shells baked into chunks (no detached instanced shells)',
+    );
+    const cotAShell = root.getObjectByName('structure_cot_a')!.getObjectByName('cottage_LOD0');
+    assert.equal(
+      cotAShell,
+      undefined,
+      'world placement clones ONLY interior_props, omitting exterior shell meshes',
+    );
     const lod = createLodController();
     lod.attachModel(root, new THREE.Box3().setFromObject(root));
     lod.update(new THREE.Vector3(0, 1, 0));

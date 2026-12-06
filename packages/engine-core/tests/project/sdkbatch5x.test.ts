@@ -77,10 +77,8 @@ assert.match(gd, /const REFL_MAX_RES_PX: int = 512/);
 assert.match(gd, /mesh_lod_threshold\s*=\s*4\.0/);
 assert.match(gd, /is_position_in_frustum\(/);
 assert.match(gd, /MultiMeshInstance3D\.new\(\)/);
-assert.match(gd, /mat\.get_instance_id\(\)/);
-assert.match(gd, /gkey := "%d_%d_%d_%d" % \[tier, s, mesh\.get_instance_id\(\), mat_id\]/);
-assert.match(gd, /func register_settlement_structures\(/);
-assert.match(gd, /build_structure_multimesh_batches\(/);
+assert.match(gd, /extract_interior_parts\(/);
+assert.equal(/build_structure_multimesh_batches/.test(gd), false);
 assert.match(gd, /build_cloud_lut_texture\(/);
 assert.match(gd, /set_shader_parameter\("cloud_lut"/);
 
