@@ -107,11 +107,31 @@ export function bindHorizonTiles(
   };
 }
 
+function resolveChunkLodTier(obj: THREE.Object3D): number | null {
+  const raw = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
+  if (raw === 0 || raw === 1 || raw === 2) return raw;
+  if (typeof raw === 'string') {
+    const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
+    if (sm) return Number(sm[1]);
+  }
+  if (raw && typeof raw === 'object') {
+    const t = (raw as { tier?: unknown }).tier;
+    if (t === 0 || t === 1 || t === 2) return t;
+  }
+  const m = /^c_.*_LOD([0-2])$/i.exec(obj.name);
+  return m ? Number(m[1]) : null;
+}
+
 export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
+  const seenTiers = new Set<number>();
   root.traverse((obj) => {
-    const m = /^c_.*_LOD([0-2])$/i.exec(obj.name);
-    if (m && obj.parent) tiers.push({ tier: Number(m[1]), obj, parent: obj.parent });
+    const tier = resolveChunkLodTier(obj);
+    if (tier === null || !obj.parent || seenTiers.has(tier)) return;
+    const hasExplicit = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod !== undefined;
+    if (hasExplicit && obj.parent !== root && obj.parent.parent !== root) return;
+    seenTiers.add(tier);
+    tiers.push({ tier, obj, parent: obj.parent });
   });
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);

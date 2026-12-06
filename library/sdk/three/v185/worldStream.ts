@@ -322,7 +322,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
 
   const streamAround = async (
     cameraOrPos: AshfoxCameraTarget,
-    viewRadius = 160,
+    viewRadius = 152,
   ): Promise<readonly AshfoxWorldChunkHandle[]> => {
     if (deps.isDisposed()) return [];
     const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);

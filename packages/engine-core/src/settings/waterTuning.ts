@@ -148,7 +148,7 @@ export const WORLD_WATER_TUNING: WorldWaterTuning = deepFreeze({
   pomMidTierMaxM: 120.0,
   pomHeightScale: 0.035,
   reflMaxFarM: 220,
-  reflMaxResolutionPx: 1024,
+  reflMaxResolutionPx: 512,
   reflMicroPropRadiusM: 1.25,
 });
 
