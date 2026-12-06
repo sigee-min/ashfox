@@ -9,5 +9,10 @@ export {
 } from './audit';
 export type { VillageTerrainEnv } from './contract';
 export { reseatVillageProps } from './dressing';
-export { compilePlannedVillages, finalizeDeclarativeVillages } from './orchestrate';
-export { compileVillagePlinths } from './plinth';
+export {
+  compileCivilSettlements,
+  finalizeCivilSettlements,
+  finalizeVillageColumns,
+} from './orchestrate';
+export { sealSettlementLaneSteps } from './padSeal';
+export { resolveCivilRegime, CIVIL_REGIME_PROFILES } from './regime';

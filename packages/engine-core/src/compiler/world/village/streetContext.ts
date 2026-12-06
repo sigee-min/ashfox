@@ -6,6 +6,7 @@ import type {
 import { failWorldLayout } from '../../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import {
+  clampAboveNeighborWater,
   gridCellIndex,
   isPointDryAndInBounds,
   isWetCell,
@@ -235,6 +236,7 @@ export const buildPerimeterAndGates = (
   axisRad: number,
   incoming: readonly IncomingRoadRef[],
   env: VillageTerrainEnv,
+  baseElev?: number,
 ): { readonly perimeter: readonly Xz[]; readonly gates: readonly GateAnchor[] } => {
   const perimeter: Xz[] = Array.from({ length: 8 }, (_, i) => {
     const ang = axisRad + (i / 8) * Math.PI * 2;
@@ -246,14 +248,33 @@ export const buildPerimeterAndGates = (
   });
   const gates: GateAnchor[] = [];
   const usedAngles: number[] = [];
+  const findDryGatePt = (dir: Xz): Xz | null => {
+    const minR = Math.max(10, urbanR * 0.45);
+    for (let r = urbanR; r >= minR; r -= 2.5) {
+      const pt = clampPt(env, [center[0] + dir[0] * r, center[1] + dir[1] * r], 6);
+      if (isPointDryAndInBounds(env, pt[0], pt[1], 3)) return pt;
+    }
+    return null;
+  };
   const pushGate = (roadName: string, dir: Xz, roadWidth: number) => {
     const ang = Math.atan2(dir[0], dir[1]);
-    if (usedAngles.some((a) => Math.abs(Math.atan2(Math.sin(ang - a), Math.cos(ang - a))) < 0.55))
+    if (usedAngles.some((a) => Math.abs(Math.atan2(Math.sin(ang - a), Math.cos(ang - a))) < 0.45))
       return;
-    const pos = clampPt(env, [center[0] + dir[0] * urbanR, center[1] + dir[1] * urbanR], 6);
-    if (!isPointDryAndInBounds(env, pos[0], pos[1], 3)) return;
+    const pos = findDryGatePt(dir);
+    if (!pos) return;
+    const gIdx = gridCellIndex(env, pos[0], pos[1]);
+    const rawY = clampAboveNeighborWater(env, gIdx, sampleBaseHeight(env, pos[0], pos[1]));
+    const dist = Math.max(1, Math.hypot(pos[0] - center[0], pos[1] - center[1]));
+    const clampedY =
+      baseElev !== undefined
+        ? Math.max(
+            baseElev - Math.max(2, Math.round(dist * 0.14)),
+            Math.min(baseElev + Math.max(2, Math.round(dist * 0.14)), rawY),
+          )
+        : rawY;
+    const y = Math.round(clampAboveNeighborWater(env, gIdx, clampedY));
     usedAngles.push(ang);
-    gates.push({ id: `gate_${gates.length + 1}`, roadName, pos, dir, roadWidth });
+    gates.push({ id: `gate_${gates.length + 1}`, roadName, pos, y, dir, roadWidth });
   };
   for (const r of incoming) pushGate(r.roadName, r.dir, r.width);
   if (gates.length === 0) {
@@ -263,12 +284,19 @@ export const buildPerimeterAndGates = (
   return { perimeter, gates };
 };
 
-const subdividePolyline = (a: Xz, b: Xz, stepM: number): readonly Xz[] => {
-  const segs = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / stepM));
-  return Array.from({ length: segs + 1 }, (_, i) => {
-    const t = i / segs;
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;
-  });
+const subdividePolyline = (a: Xz, b: Xz, stepM: number, elbow?: Xz): readonly Xz[] => {
+  const verts = elbow ? [a, elbow, b] : [a, b];
+  const out: Xz[] = [];
+  for (let s = 1; s < verts.length; s += 1) {
+    const p = verts[s - 1]!;
+    const q = verts[s]!;
+    const segs = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / stepM));
+    for (let i = s === 1 ? 0 : 1; i <= segs; i += 1) {
+      const t = i / segs;
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t] as const);
+    }
+  }
+  return out;
 };
 
 /** Constructs a street graph edge with automatic stepped-alley detection on steep gradients. */
@@ -282,20 +310,100 @@ export const makeStreetEdge = (
   a: Xz,
   b: Xz,
   surface: number,
+  opts?: {
+    readonly allowStepped?: boolean;
+    readonly sidewalkWidthM?: number;
+    readonly curbHeightM?: number;
+    readonly elbow?: Xz;
+    readonly startElev?: number;
+    readonly endElev?: number;
+  },
 ): StreetEdge => {
   const len = Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  const dh = Math.abs(sampleBaseHeight(env, b[0], b[1]) - sampleBaseHeight(env, a[0], a[1]));
-  const stepped = rank === 'stepped_alley' || (dh >= 2.0 && dh / len > 0.16);
+  const elevA = opts?.startElev ?? sampleBaseHeight(env, a[0], a[1]);
+  const elevB = opts?.endElev ?? sampleBaseHeight(env, b[0], b[1]);
+  const dh = Math.abs(elevB - elevA);
+  const allowStepped = opts?.allowStepped ?? true;
+  const stepped = allowStepped && (rank === 'stepped_alley' || (dh >= 2.0 && dh / len > 0.16));
   return {
     id,
     fromId,
     toId,
     rank: stepped && rank !== 'avenue' ? 'stepped_alley' : rank,
     width,
-    points: subdividePolyline(a, b, Math.max(1.2, env.cellSize)),
+    points: subdividePolyline(a, b, Math.max(1.2, env.cellSize), opts?.elbow),
     surface,
     isStepped: stepped,
   };
+};
+
+export interface ExplicitBuildingDisc {
+  readonly x: number;
+  readonly z: number;
+  readonly r: number;
+}
+
+const segmentHitsOtherBox = (
+  boxes: readonly ExplicitBuildingDisc[],
+  a: Xz,
+  b: Xz,
+  endPos: Xz,
+): boolean => {
+  const [vx, vz] = [b[0] - a[0], b[1] - a[1]];
+  const len2 = vx * vx + vz * vz;
+  if (len2 < 1e-4) return false;
+  for (const bx of boxes) {
+    if (Math.hypot(endPos[0] - bx.x, endPos[1] - bx.z) <= bx.r + 0.5) continue;
+    const t = Math.max(0, Math.min(1, ((bx.x - a[0]) * vx + (bx.z - a[1]) * vz) / len2));
+    const [px, pz] = [a[0] + vx * t, a[1] + vz * t];
+    if (Math.hypot(px - bx.x, pz - bx.z) < bx.r + 1.0) return true;
+  }
+  return false;
+};
+
+const pickClearElbowAround = (
+  boxes: readonly ExplicitBuildingDisc[],
+  bx: ExplicitBuildingDisc,
+  from: Xz,
+  to: Xz,
+  rx: number,
+  rz: number,
+  pref: number,
+): Xz => {
+  for (const pad of [2.8, 5.2]) {
+    for (const side of [pref, -pref]) {
+      const elbow: Xz = [bx.x + rx * side * (bx.r + pad), bx.z + rz * side * (bx.r + pad)];
+      if (
+        !segmentHitsOtherBox(boxes, from, elbow, to) &&
+        !segmentHitsOtherBox(boxes, elbow, to, to)
+      ) {
+        return elbow;
+      }
+    }
+  }
+  return [bx.x + rx * pref * (bx.r + 4.5), bx.z + rz * pref * (bx.r + 4.5)];
+};
+
+/** Picks a perpendicular elbow detour around explicit `place` footprints intersecting a gate avenue. */
+export const findGateDetourElbow = (
+  boxes: readonly ExplicitBuildingDisc[],
+  from: Xz,
+  to: Xz,
+): Xz | undefined => {
+  const [vx, vz] = [to[0] - from[0], to[1] - from[1]];
+  const len2 = vx * vx + vz * vz;
+  if (len2 < 1e-4) return undefined;
+  const len = Math.sqrt(len2);
+  const [rx, rz] = [-vz / len, vx / len];
+  for (const bx of boxes) {
+    if (Math.hypot(to[0] - bx.x, to[1] - bx.z) <= bx.r + 0.5) continue;
+    const t = Math.max(0, Math.min(1, ((bx.x - from[0]) * vx + (bx.z - from[1]) * vz) / len2));
+    const [px, pz] = [from[0] + vx * t, from[1] + vz * t];
+    if (Math.hypot(px - bx.x, pz - bx.z) >= bx.r + 1.4) continue;
+    const pref = (px - bx.x) * rx + (pz - bx.z) * rz >= 0 ? 1 : -1;
+    return pickClearElbowAround(boxes, bx, from, to, rx, rz, pref);
+  }
+  return undefined;
 };
 
 /** Constructs a polygon block enclosed by streets if its centroid lies on dry ground. */

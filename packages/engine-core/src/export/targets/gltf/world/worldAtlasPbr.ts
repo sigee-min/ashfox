@@ -64,6 +64,8 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   tundra_lichen: 'foliage',
   alpine_rock: 'stone',
   cobble_road: 'stone',
+  asphalt_road: 'stone',
+  concrete_slab: 'stone',
   bridge_arch: 'stone',
   riverbed_pebble: 'gravel',
   volcanic_ash: 'gravel',

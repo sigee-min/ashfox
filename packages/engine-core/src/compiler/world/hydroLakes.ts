@@ -23,6 +23,7 @@ const floodLakeComponent = (
   gridSize: number,
   size: number,
   seaLevel: number,
+  lockedPads?: Uint8Array,
 ): LakeCandidate => {
   let qLen = 1;
   queue[0] = startIdx;
@@ -49,7 +50,12 @@ const floodLakeComponent = (
       const nz = cz + D8_DZ[d]!;
       if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
       const nIdx = nz * gridSize + nx;
-      if (visited[nIdx] || filled[nIdx]! - heights[nIdx]! < 0.4 || heights[nIdx]! <= seaLevel)
+      if (
+        visited[nIdx] ||
+        lockedPads?.[nIdx] ||
+        filled[nIdx]! - heights[nIdx]! < 0.4 ||
+        heights[nIdx]! <= seaLevel
+      )
         continue;
       visited[nIdx] = 1;
       queue[qLen] = nIdx;
@@ -102,6 +108,7 @@ export const extractLakes = (
   cellSize: number,
   seaLevel: number,
   maxLakes: number,
+  lockedPads?: Uint8Array,
 ): WorldLake[] => {
   if (maxLakes <= 0) return [];
   const count = gridSize * gridSize;
@@ -110,7 +117,14 @@ export const extractLakes = (
   const cellsScratch = new Int32Array(count);
   const candidates: LakeCandidate[] = [];
   for (let i = 0; i < count; i += 1) {
-    if (visited[i] || filled[i]! - heights[i]! < 0.75 || heights[i]! <= seaLevel) continue;
+    if (
+      visited[i] ||
+      lockedPads?.[i] ||
+      filled[i]! - heights[i]! < 0.75 ||
+      heights[i]! <= seaLevel
+    ) {
+      continue;
+    }
     const comp = floodLakeComponent(
       i,
       heights,
@@ -121,6 +135,7 @@ export const extractLakes = (
       gridSize,
       size,
       seaLevel,
+      lockedPads,
     );
     if (comp.cells.length >= 5 && comp.maxDepth >= 2.0) candidates.push(comp);
   }

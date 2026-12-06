@@ -119,10 +119,18 @@ const forEachColumn = (base: BaseSamples, range: CellRange, visit: (i: number) =
  * Among the columns of `range` whose height is `best`, the one whose slot is the most frequent
  * there, then the lowest slot index.
  */
-const pickTileColumn = (base: BaseSamples, range: CellRange, best: number): number => {
+const ROAD_CELL_FLAG = 2;
+
+const pickTileColumn = (
+  base: BaseSamples,
+  range: CellRange,
+  best: number,
+  roadOnly: boolean,
+): number => {
   const src = base.scratch;
   const chosen: number[] = [];
   forEachColumn(base, range, (i) => {
+    if (roadOnly && (src.flags[i]! & ROAD_CELL_FLAG) === 0) return;
     if (src.heights[i] !== best) return;
     chosen.push(i);
     slotCounts[src.slots[i]!] = slotCounts[src.slots[i]!]! + 1;
@@ -136,7 +144,7 @@ const pickTileColumn = (base: BaseSamples, range: CellRange, best: number): numb
   return pick;
 };
 
-/** Reduces one cell's LOD0 columns into `out[cellIdx]` (see `RegionDownsample`). */
+/** Reduces one cell's LOD0 columns into `out[cellIdx]` (preserving road surfaces against neighbor cliff `ceilMax`). */
 const reduceCell = (
   base: BaseSamples,
   range: CellRange,
@@ -147,15 +155,20 @@ const reduceCell = (
   const src = base.scratch;
   const sign = ds.mode === 'ceilMax' ? 1 : -1;
   let best = NaN;
+  let roadBest = NaN;
   let water = -1e6;
   let flag = 0;
   forEachColumn(base, range, (i) => {
     const h = src.heights[i]!;
     if (Number.isNaN(best) || sign * (h - best) > 0) best = h;
+    if ((src.flags[i]! & ROAD_CELL_FLAG) !== 0 && (Number.isNaN(roadBest) || h > roadBest)) {
+      roadBest = h;
+    }
     water = Math.max(water, src.waterTops[i]!);
     flag |= src.flags[i]!;
   });
-  const pick = pickTileColumn(base, range, best);
+  const preserveRoadTile = ds.mode === 'ceilMax' && !Number.isNaN(roadBest);
+  const pick = pickTileColumn(base, range, preserveRoadTile ? roadBest : best, preserveRoadTile);
   const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
   out.heights[cellIdx] = h;
   out.biomes[cellIdx] = src.biomes[pick]!;

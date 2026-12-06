@@ -169,3 +169,35 @@ export const sampleCaveStone =
     const roughness = clamp(0.76 - slab * 0.16 - bedding * 0.1, 0.48, 0.84);
     return { rgb, height, roughness, region: 'cave' };
   };
+
+/** Seamless 1x1 toroidal asphalt carriageway with fine mineral aggregate micro-relief. */
+export const sampleAsphaltRoad = (u: number, v: number): TexelSample => {
+  const macro = periodicFbm2(u, v, 4, 4, 2, 2003);
+  const grit = periodicVoronoi2(u, v, 14, 14, 0.85, 2029);
+  const speck = periodicFbm2(u, v, 28, 28, 2, 2053);
+  const agg = smoothstep(0.62, 0.9, speck) * (grit.cellHash > 0.45 ? 1 : 0);
+  let rgb = mixRgb(S.asphaltDark, S.asphaltMid, smoothstep(0.25, 0.78, macro));
+  rgb = mixRgb(rgb, S.asphaltAgg, agg * 0.48);
+  const height = clamp(0.32 + macro * 0.18 + grit.f1 * 0.14 + agg * 0.22, 0, 1);
+  const roughness = clamp(0.84 - agg * 0.12 - macro * 0.06, 0.64, 0.9);
+  return { rgb, height, roughness, region: 'asphalt' };
+};
+
+/** Seamless 1x1 toroidal poured architectural concrete slab with periodic expansion joints. */
+export const sampleConcreteSlab = (u: number, v: number): TexelSample => {
+  const trowel = periodicFbm2(u, v, 6, 6, 3, 2111);
+  const grain = periodicFbm2(u, v, 20, 20, 2, 2137);
+  const cellU = fract(u * 2 + 0.35 + (trowel - 0.5) * 0.025);
+  const cellV = fract(v * 2 + 0.35 + (grain - 0.5) * 0.025);
+  const seam = smoothstep(
+    0.02,
+    0.075,
+    Math.min(Math.min(cellU, 1 - cellU), Math.min(cellV, 1 - cellV)),
+  );
+  const slab = mixRgb(S.concreteShadow, S.concreteMid, smoothstep(0.22, 0.78, trowel));
+  const toned = mixRgb(slab, S.concreteLight, smoothstep(0.55, 0.92, grain) * 0.42);
+  const rgb = mixRgb(toned, S.concreteSeam, (1 - seam) * 0.3);
+  const height = clamp(0.52 - (1 - seam) * 0.16 + trowel * 0.18 + grain * 0.12, 0, 1);
+  const roughness = clamp(0.82 - seam * 0.08 - grain * 0.06, 0.62, 0.88);
+  return { rgb, height, roughness, region: 'concrete' };
+};

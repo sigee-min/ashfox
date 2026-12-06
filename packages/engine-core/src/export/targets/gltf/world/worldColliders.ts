@@ -1,3 +1,5 @@
+import { round2 } from '@ashfox/internal-contracts';
+import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import type { OverhangColliderBox } from './worldOverhangs';
 import { classifyPropAsset } from './worldPropShapes';
@@ -105,19 +107,45 @@ const collectBridgeBoxes = (
   out: WorldBoxCollider[],
 ): void => {
   for (const b of product.bridges) {
-    const [bx, by, bz] = b.position;
-    if (bx < x0 - 16 || bx > x0 + spanM + 16 || bz < z0 - 16 || bz > z0 + spanM + 16) continue;
-    const c = Math.abs(b.direction[0]);
-    const s = Math.abs(b.direction[1]);
+    const [bx, , bz] = b.position;
+    const reach = b.span * 0.5 + b.width * 0.5 + 4;
+    if (bx < x0 - reach || bx > x0 + spanM + reach || bz < z0 - reach || bz > z0 + spanM + reach) {
+      continue;
+    }
+    const [dx, dz] = b.direction;
+    const c = Math.abs(dx);
+    const s = Math.abs(dz);
+    const segs = Math.max(2, Math.ceil(b.span / 3));
+    const segLen = b.span / segs;
     const hw = b.width * 0.5;
-    const hl = b.span * 0.5;
-    const ex = hl * c + hw * s;
-    const ez = hl * s + hw * c;
-    out.push({
-      kind: 'bridge',
-      min: [snapFloor(bx - ex), snapFloor(by - 0.5), snapFloor(bz - ez)],
-      max: [snapCeil(bx + ex), snapCeil(by + 0.5), snapCeil(bz + ez)],
-    });
+    const thick = b.style === 'timber' ? 0.45 : b.style === 'ford' ? 0.35 : 0.65;
+    for (let i = 0; i < segs; i += 1) {
+      const t0 = i / segs;
+      const t1 = (i + 1) / segs;
+      const tm = (t0 + t1) * 0.5;
+      const cx = bx + dx * ((tm - 0.5) * b.span);
+      const cz = bz + dz * ((tm - 0.5) * b.span);
+      if (cx < x0 - 4 || cx > x0 + spanM + 4 || cz < z0 - 4 || cz > z0 + spanM + 4) continue;
+      const y0 = bridgeDeckHeightAt(
+        b,
+        bx + dx * ((t0 - 0.5) * b.span),
+        bz + dz * ((t0 - 0.5) * b.span),
+      );
+      const y1 = bridgeDeckHeightAt(
+        b,
+        bx + dx * ((t1 - 0.5) * b.span),
+        bz + dz * ((t1 - 0.5) * b.span),
+      );
+      const top = round2(Math.max(y0, y1));
+      const bot = round2(Math.min(y0, y1) - thick);
+      const ex = segLen * 0.5 * c + hw * s;
+      const ez = segLen * 0.5 * s + hw * c;
+      out.push({
+        kind: 'bridge',
+        min: [round2(cx - ex), bot, round2(cz - ez)],
+        max: [round2(cx + ex), top, round2(cz + ez)],
+      });
+    }
   }
 };
 

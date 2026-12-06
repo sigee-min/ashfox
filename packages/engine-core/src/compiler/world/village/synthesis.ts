@@ -1,5 +1,6 @@
 import type { WorldSettlementPalette } from '../../../project/world/contract';
 import type {
+  CivilRegime,
   WorldBoxCollider,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
@@ -18,6 +19,38 @@ import {
   type Xz,
 } from './contract';
 import { ARCHITECTURAL_PALETTES, DISTRICT_ZONING_PROFILES } from './profiles';
+import { CIVIL_REGIME_PROFILES } from './regime';
+
+/** Authored road/bridge clearance segment to keep synthetic infill lots off roadways. */
+export interface RoadCorridorSeg {
+  readonly a: Xz;
+  readonly b: Xz;
+  readonly halfClear: number;
+}
+
+const isClearOfFortAndRoads = (
+  cx: number,
+  cz: number,
+  footprint: readonly [number, number],
+  fort: WorldCompiledFortification | undefined,
+  corridors: readonly RoadCorridorSeg[],
+): boolean => {
+  const rad = Math.max(footprint[0], footprint[1]) * 0.5 + 1.5;
+  for (const c of corridors) {
+    if (distToSegment2d([cx, cz], c.a, c.b) < c.halfClear + rad) return false;
+  }
+  if (!fort) return true;
+  for (const t of fort.towers) {
+    if (Math.hypot(cx - t.pos[0], cz - t.pos[1]) < t.radius + rad) return false;
+  }
+  for (const w of fort.wallSegments) {
+    if (distToSegment2d([cx, cz], w.start, w.end) < w.thickness * 0.5 + rad) return false;
+  }
+  for (const g of fort.gatehouses) {
+    if (Math.hypot(cx - g.pos[0], cz - g.pos[1]) < g.portalWidth * 0.5 + rad) return false;
+  }
+  return true;
+};
 
 const isClearOfStructures = (
   cx: number,
@@ -26,6 +59,7 @@ const isClearOfStructures = (
   footprint: readonly [number, number],
   entries: readonly PlannedPlacementEntry[],
   fort: WorldCompiledFortification | undefined,
+  corridors: readonly RoadCorridorSeg[],
 ): boolean => {
   const box = { position: [cx, 0, cz] as const, facingDeg, footprint };
   if (
@@ -41,29 +75,37 @@ const isClearOfStructures = (
   ) {
     return false;
   }
-  if (!fort) return true;
-  const rad = Math.max(footprint[0], footprint[1]) * 0.5 + 1.5;
-  for (const t of fort.towers) {
-    if (Math.hypot(cx - t.pos[0], cz - t.pos[1]) < t.radius + rad) return false;
-  }
-  for (const w of fort.wallSegments) {
-    if (distToSegment2d([cx, cz], w.start, w.end) < w.thickness * 0.5 + rad) return false;
-  }
-  for (const g of fort.gatehouses) {
-    if (Math.hypot(cx - g.pos[0], cz - g.pos[1]) < g.portalWidth * 0.5 + rad) return false;
-  }
-  return true;
+  return isClearOfFortAndRoads(cx, cz, footprint, fort, corridors);
 };
 
 const pickArchetype = (
   parcel: WorldCompiledParcel,
   preferred: WorldSynthArchetype,
   h: number,
+  regime: CivilRegime,
 ): WorldSynthArchetype => {
+  if (regime === 'modern_urban') {
+    const isCore =
+      parcel.districtRole === 'civic_plaza' ||
+      parcel.districtRole === 'citadel_acropolis' ||
+      (parcel.districtRole === 'market_ward' && h > 0.4);
+    return isCore ? 'modern_tower' : 'flat_podium';
+  }
   if (parcel.parcelKind === 'urban_row') {
     return h < 0.55 ? 'rowhouse_gable' : 'rowhouse_hip';
   }
   return preferred;
+};
+
+const resolveModernFloors = (parcel: WorldCompiledParcel, h: number, maxFloors: number): number => {
+  const isCore =
+    parcel.districtRole === 'civic_plaza' || parcel.districtRole === 'citadel_acropolis';
+  const base = isCore
+    ? 8 + Math.floor(h * 8)
+    : parcel.districtRole === 'market_ward'
+      ? 5 + Math.floor(h * 5)
+      : 3 + Math.floor(h * 4);
+  return Math.max(3, Math.min(maxFloors, Math.max(parcel.tierHint, base)));
 };
 
 const pickBuildingDimensions = (
@@ -88,35 +130,65 @@ const pickBuildingDimensions = (
   };
 };
 
+const resolveSynthStyle = (
+  parcel: WorldCompiledParcel,
+  pal: (typeof ARCHITECTURAL_PALETTES)[WorldSettlementPalette],
+  regime: CivilRegime,
+  floors: number,
+  h: number,
+) => {
+  const prof = DISTRICT_ZONING_PROFILES[parcel.districtRole];
+  const regimeProf = CIVIL_REGIME_PROFILES[regime];
+  const archetype = pickArchetype(parcel, prof.preferredArchetype, h, regime);
+  const isCivic = archetype === 'civic_keep' || archetype === 'modern_tower';
+  const isFlat = regimeProf.roofStyle === 'flat_parapet';
+  return {
+    archetype,
+    wallTint: isCivic
+      ? pal.civicWallTint
+      : pal.wallTints[Math.floor(h * 97) % pal.wallTints.length]!,
+    roofTint: isCivic
+      ? pal.civicRoofTint
+      : pal.roofTints[Math.floor(h * 53) % pal.roofTints.length]!,
+    roofPitch: isFlat ? 0 : pal.roofPitch,
+    jettyDepth: isFlat || floors < 2 ? 0 : pal.jettyDepth,
+    hasDormer: !isFlat && floors >= 2 && h > 0.35,
+    hasChimney: !isFlat && h > 0.25 && pal.roofPitch > 0.2,
+    hasAwning: !isFlat && prof.hasAwning && h < 0.72,
+    hasGableStep: !isFlat && archetype === 'rowhouse_gable' && h < pal.gableStepChance,
+  };
+};
+
 const buildSynthBuilding = (
   parcel: WorldCompiledParcel,
   paletteId: WorldSettlementPalette,
+  regime: CivilRegime,
   env: VillageTerrainEnv,
   entries: readonly PlannedPlacementEntry[],
   fort: WorldCompiledFortification | undefined,
+  corridors: readonly RoadCorridorSeg[],
 ): WorldCompiledSynthBuilding | null => {
   if (parcel.occupiedBy || parcel.parcelKind === 'courtyard') return null;
   const h = hash2d(parcel.center[0], parcel.center[1], 103);
   if (parcel.parcelKind === 'farmland_plot' && h > 0.25) return null;
   const prof = DISTRICT_ZONING_PROFILES[parcel.districtRole];
   const pal = ARCHITECTURAL_PALETTES[paletteId];
+  const regimeProf = CIVIL_REGIME_PROFILES[regime];
   const { w, d, cx, cz } = pickBuildingDimensions(parcel, prof.setbackM, prof.partyGap);
-  if (!isClearOfStructures(cx, cz, parcel.streetFacingDeg, [w, d], entries, fort)) return null;
-  const floors = Math.max(prof.minFloors, Math.min(prof.maxFloors, parcel.tierHint));
-  const archetype = pickArchetype(parcel, prof.preferredArchetype, h);
-  const isCivic = archetype === 'civic_keep';
-  const wallTint = isCivic
-    ? pal.civicWallTint
-    : pal.wallTints[Math.floor(h * 97) % pal.wallTints.length]!;
-  const roofTint = isCivic
-    ? pal.civicRoofTint
-    : pal.roofTints[Math.floor(h * 53) % pal.roofTints.length]!;
+  if (!isClearOfStructures(cx, cz, parcel.streetFacingDeg, [w, d], entries, fort, corridors))
+    return null;
+  const floors =
+    regime === 'modern_urban'
+      ? resolveModernFloors(parcel, h, regimeProf.maxFloors)
+      : Math.max(
+          prof.minFloors,
+          Math.min(Math.min(prof.maxFloors, regimeProf.maxFloors), parcel.tierHint),
+        );
   const baseY = parcel.elevation;
   const minCornerH = Math.round(sampleBaseHeight(env, cx, cz));
   return {
     id: `synth_${parcel.id}`,
     parcelId: parcel.id,
-    archetype,
     districtRole: parcel.districtRole,
     position: [cx, baseY, cz],
     facingDeg: parcel.streetFacingDeg,
@@ -125,14 +197,7 @@ const buildSynthBuilding = (
     floors,
     baseY,
     bottomY: Math.min(baseY - 1.5, minCornerH - 1.0),
-    roofPitch: pal.roofPitch,
-    jettyDepth: floors >= 2 ? pal.jettyDepth : 0,
-    wallTint,
-    roofTint,
-    hasDormer: floors >= 2 && h > 0.35,
-    hasChimney: h > 0.25 && pal.roofPitch > 0.2,
-    hasAwning: prof.hasAwning && h < 0.72,
-    hasGableStep: archetype === 'rowhouse_gable' && h < pal.gableStepChance,
+    ...resolveSynthStyle(parcel, pal, regime, floors, h),
   };
 };
 
@@ -280,15 +345,17 @@ const buildGreedyBoxColliders = (
   return out;
 };
 
-/** Synthesizes procedural 1–5F lot-fitted buildings, farmland plots, and greedy Box colliders. */
+/** Synthesizes procedural 1-16F lot-fitted buildings, farmland plots, and greedy Box colliders. */
 export const synthesizeSettlementLots = (
   env: VillageTerrainEnv,
   palette: WorldSettlementPalette,
+  regime: CivilRegime,
   infill: boolean,
   parcels: readonly WorldCompiledParcel[],
   entries: readonly PlannedPlacementEntry[],
   retainingWalls: readonly WorldCompiledRetainingWall[],
   fort: WorldCompiledFortification | undefined,
+  corridors: readonly RoadCorridorSeg[] = [],
 ): {
   readonly synthBuildings: readonly WorldCompiledSynthBuilding[];
   readonly farmPlots: readonly WorldCompiledFarmPlot[];
@@ -296,11 +363,14 @@ export const synthesizeSettlementLots = (
 } => {
   const synthBuildings: WorldCompiledSynthBuilding[] = [];
   const farmPlots: WorldCompiledFarmPlot[] = [];
+  const allowFarms = CIVIL_REGIME_PROFILES[regime].hasFarmland;
   for (const parcel of parcels) {
-    const farm = buildFarmPlot(parcel);
-    if (farm) farmPlots.push(farm);
+    if (allowFarms) {
+      const farm = buildFarmPlot(parcel);
+      if (farm) farmPlots.push(farm);
+    }
     if (!infill) continue;
-    const b = buildSynthBuilding(parcel, palette, env, entries, fort);
+    const b = buildSynthBuilding(parcel, palette, regime, env, entries, fort, corridors);
     if (b) synthBuildings.push(b);
   }
   const colliders = buildGreedyBoxColliders(entries, synthBuildings, retainingWalls, fort);

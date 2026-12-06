@@ -1,0 +1,231 @@
+import type {
+  WorldCompiledPlacement,
+  WorldCompiledSettlement,
+  WorldProduct,
+} from '../../compiler/world/contract';
+import { isPointInPlacement } from '../../compiler/world/footprint';
+import { isWaterCell, navSurfaceY, worldGridIndex } from '../../compiler/world/walkability';
+
+export type CivilAuditGateId =
+  'civil_1m_walkability' | 'zero_orphan_bridge' | 'zero_flooded_civil' | 'zero_era_contamination';
+
+interface CivilAuditGateResult {
+  readonly id: CivilAuditGateId;
+  readonly passed: boolean;
+  readonly message: string;
+  readonly targets: readonly string[];
+}
+
+const MEDIEVAL_ONLY_PROPS = new Set([
+  'cart',
+  'barrel',
+  'well',
+  'hay_bale',
+  'torch_post',
+  'wooden_bench',
+]);
+
+const MAX_1M_STEP_DELTA = 1.05;
+
+const collectBuildingFootprints = (s: WorldCompiledSettlement): WorldCompiledPlacement[] => [
+  ...s.placements,
+  ...(s.village?.synthBuildings ?? []).map((b) => ({
+    settlement: s.name,
+    structure: b.archetype,
+    alias: b.id,
+    position: b.position,
+    facingDeg: b.facingDeg,
+    footprint: b.footprint,
+    padElevation: b.baseY,
+    maxClearanceDelta: 0,
+  })),
+];
+
+const isInsideStairZone = (s: WorldCompiledSettlement, x: number, z: number): boolean =>
+  (s.village?.staircases ?? []).some((st) => {
+    const minX = Math.min(st.start[0], st.end[0]) - st.width;
+    const maxX = Math.max(st.start[0], st.end[0]) + st.width;
+    const minZ = Math.min(st.start[2], st.end[2]) - st.width;
+    const maxZ = Math.max(st.start[2], st.end[2]) + st.width;
+    return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+  });
+
+const checkPolylineWalkSteps = (
+  product: WorldProduct,
+  label: string,
+  pts: readonly (readonly [number, number, number])[],
+  footprints: readonly WorldCompiledPlacement[],
+  stairCheck?: WorldCompiledSettlement,
+  bad: string[] = [],
+): void => {
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (ds < 0.25) continue;
+    const steps = Math.max(1, Math.ceil(ds));
+    let prevY = navSurfaceY(product, a[0], a[2]);
+    for (let k = 1; k <= steps; k += 1) {
+      const t = k / steps;
+      const sx = a[0] + (b[0] - a[0]) * t;
+      const sz = a[2] + (b[2] - a[2]) * t;
+      const y = navSurfaceY(product, sx, sz);
+      if (
+        Math.abs(y - prevY) > MAX_1M_STEP_DELTA &&
+        !(stairCheck && isInsideStairZone(stairCheck, sx, sz))
+      ) {
+        bad.push(`${label}:step_${i}`);
+        break;
+      }
+      if (footprints.some((fp) => isPointInPlacement(fp, sx, sz, -0.25))) {
+        bad.push(`${label}:collision_${i}`);
+        break;
+      }
+      prevY = y;
+    }
+  }
+};
+
+/** Hard gate: 1m maximum vertical step height & zero building collisions along roads and streets. */
+const checkCivilWalkability = (product: WorldProduct): CivilAuditGateResult => {
+  const allFootprints = product.settlements.flatMap(collectBuildingFootprints);
+  const bad: string[] = [];
+  for (const r of product.roads) {
+    if (r.routeKind === 'ferry') continue;
+    checkPolylineWalkSteps(product, `road:${r.name}`, r.points, allFootprints, undefined, bad);
+  }
+  for (const s of product.settlements) {
+    const fp = collectBuildingFootprints(s);
+    for (const lane of s.village?.lanes ?? []) {
+      checkPolylineWalkSteps(product, `${s.name}:${lane.id}`, lane.points, fp, s, bad);
+    }
+  }
+  const unique = [...new Set(bad)].slice(0, 12);
+  return {
+    id: 'civil_1m_walkability',
+    passed: unique.length === 0,
+    message:
+      unique.length === 0
+        ? 'All roads, bridge approaches, and streets satisfy 1m step walkability with zero collisions.'
+        : `Detected ${unique.length} civil walkability/collision violation(s): ${unique.join(', ')}.`,
+    targets: unique,
+  };
+};
+
+const minDistToRoadPoints = (
+  pts: readonly (readonly [number, number, number])[],
+  bx: number,
+  bz: number,
+): number => {
+  let best = Infinity;
+  for (const p of pts) {
+    const d = Math.hypot(p[0] - bx, p[2] - bz);
+    if (d < best) best = d;
+  }
+  return best;
+};
+
+/** Hard gate: zero orphan bridges (every bridge deck sits directly on its target road). */
+const checkOrphanBridges = (product: WorldProduct): CivilAuditGateResult => {
+  const roadMap = new Map(product.roads.map((r) => [r.name, r]));
+  const bad: string[] = [];
+  for (const b of product.bridges) {
+    const r = roadMap.get(b.roadName);
+    if (
+      !r ||
+      minDistToRoadPoints(r.points, b.position[0], b.position[2]) > Math.max(2.5, b.width * 0.6)
+    ) {
+      bad.push(b.name);
+    }
+  }
+  return {
+    id: 'zero_orphan_bridge',
+    passed: bad.length === 0,
+    message:
+      bad.length === 0
+        ? `All ${product.bridges.length} bridge(s) lie flush along their assigned roads.`
+        : `Detected ${bad.length} orphan bridge(s): ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+const checkSettlementFlood = (
+  s: WorldCompiledSettlement,
+  isWet: (x: number, z: number) => boolean,
+  bad: string[],
+): void => {
+  const [px, pz] = s.village?.plazaCenter ?? s.at;
+  if (isWet(px, pz)) bad.push(`${s.name}:plaza`);
+  for (const p of s.placements) {
+    if (isWet(p.position[0], p.position[2])) bad.push(`${s.name}.${p.alias}`);
+  }
+  for (const b of s.village?.synthBuildings ?? []) {
+    if (isWet(b.position[0], b.position[2])) bad.push(`${s.name}.${b.id}`);
+  }
+};
+
+const checkFloodedCivilSurfaces = (product: WorldProduct): CivilAuditGateResult => {
+  const hf = product.heightfield;
+  const bad: string[] = [];
+  const isWet = (x: number, z: number): boolean =>
+    isWaterCell(hf.heights, hf.waterLevel, hf.seaLevel, worldGridIndex(hf, x, z));
+  for (const s of product.settlements) checkSettlementFlood(s, isWet, bad);
+  for (const b of product.bridges) {
+    for (const sign of [-1, 1] as const) {
+      const ex = b.position[0] + sign * b.direction[0] * (b.span * 0.5 + 1.0);
+      const ez = b.position[2] + sign * b.direction[1] * (b.span * 0.5 + 1.0);
+      if (isWet(ex, ez)) bad.push(`${b.name}:abutment`);
+    }
+  }
+  return {
+    id: 'zero_flooded_civil',
+    passed: bad.length === 0,
+    message:
+      bad.length === 0
+        ? 'All settlement plazas, dry structures, and bridge abutments sit cleanly above floodwater.'
+        : `Detected ${bad.length} flooded civil feature(s): ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+const checkModernEraVillage = (s: WorldCompiledSettlement, bad: string[]): void => {
+  const v = s.village!;
+  if ((v.farmPlots?.length ?? 0) > 0) bad.push(`${s.name}:farmPlots`);
+  const hasGable = (v.synthBuildings ?? []).some(
+    (b) => b.archetype === 'rowhouse_gable' || b.archetype === 'rowhouse_hip',
+  );
+  if (hasGable) bad.push(`${s.name}:medieval_roof`);
+  if (v.props.some((p) => MEDIEVAL_ONLY_PROPS.has(p.asset))) bad.push(`${s.name}:medieval_props`);
+};
+
+const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
+  const bad: string[] = [];
+  for (const s of product.settlements) {
+    const v = s.village;
+    if (!v) continue;
+    if (s.regime === 'modern_urban') {
+      checkModernEraVillage(s, bad);
+    } else if (s.regime === 'castle_citadel') {
+      const hasFort = (v.fortification?.wallSegments.length ?? 0) > 0;
+      const hasKeep = (v.synthBuildings ?? []).some((b) => b.archetype === 'civic_keep');
+      if (!hasFort && !hasKeep) bad.push(`${s.name}:unfortified_citadel`);
+    }
+  }
+  return {
+    id: 'zero_era_contamination',
+    passed: bad.length === 0,
+    message:
+      bad.length === 0
+        ? 'All settlements strictly obey their CivilRegime architectural & prop rules.'
+        : `Detected ${bad.length} era contamination violation(s): ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+/** Collects all 4 civil-engineering audit hard gates. */
+export const collectCivilAuditGates = (product: WorldProduct): readonly CivilAuditGateResult[] => [
+  checkCivilWalkability(product),
+  checkOrphanBridges(product),
+  checkFloodedCivilSurfaces(product),
+  checkEraPurity(product),
+];

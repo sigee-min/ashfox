@@ -76,16 +76,32 @@ const groundedNavPoint = (
   return [rx, round2(navSurfaceY(ctx, rx, rz)), rz];
 };
 
-/** The settlement whose pad-edge road entry or declarative plaza is `pt`, if any. */
+/** The settlement whose Gate Portal, quay, or plaza matches `pt`, if any. */
 const settlementEntryOf = (
   settlements: readonly WorldCompiledSettlement[],
   pt: readonly [number, number, number],
 ): WorldCompiledSettlement | undefined =>
-  settlements.find((s) =>
-    s.village
-      ? Math.hypot(pt[0] - s.village.plazaCenter[0], pt[2] - s.village.plazaCenter[1]) <=
-        s.village.plazaRadius + 2.0
-      : Math.abs(Math.hypot(pt[0] - s.at[0], pt[2] - s.at[1]) - s.radius) < 1e-3,
+  settlements.find(
+    (s) =>
+      Boolean(
+        s.gates?.some(
+          (g) => Math.hypot(pt[0] - g.position[0], pt[2] - g.position[2]) <= Math.max(g.width, 3),
+        ),
+      ) ||
+      Boolean(
+        s.village?.quays?.some(
+          (q) =>
+            Math.hypot(
+              pt[0] - (q.start[0] + q.end[0]) * 0.5,
+              pt[2] - (q.start[1] + q.end[1]) * 0.5,
+            ) <= 4,
+        ),
+      ) ||
+      Boolean(
+        s.village &&
+        Math.hypot(pt[0] - s.village.plazaCenter[0], pt[2] - s.village.plazaCenter[1]) <=
+          s.village.plazaRadius + 2,
+      ),
   );
 
 const shouldKeepRoadNode = (
@@ -108,6 +124,58 @@ const shouldKeepRoadNode = (
  * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
  * routes are boat links by design and stay continuous.
  */
+/** Picks the closest walkable node in `entry` to connect an arriving road node cleanly. */
+const findEntryAnchorNode = (
+  ctx: WorldWalkContext,
+  entry: WorldCompiledSettlement,
+  nodes: readonly WorldNavNode[],
+  pos: readonly [number, number, number],
+): WorldNavNode | undefined => {
+  const pfx = [
+    `settlement:${entry.name}`,
+    `street:${entry.name}:`,
+    `lane:${entry.name}:`,
+    `entrance:${entry.name}:`,
+  ];
+  let bestWalk: WorldNavNode | undefined;
+  let bestWalkD = Infinity;
+  let bestAny: WorldNavNode | undefined;
+  let bestAnyD = Infinity;
+  for (const n of nodes) {
+    if (n.id !== pfx[0] && !pfx.slice(1).some((p) => n.id.startsWith(p))) continue;
+    const d = Math.hypot(pos[0] - n.position[0], pos[2] - n.position[2]);
+    if (d < bestAnyD) {
+      bestAnyD = d;
+      bestAny = n;
+    }
+    if (d < bestWalkD && isWalkableLink(ctx, n.position[0], n.position[2], pos[0], pos[2])) {
+      bestWalkD = d;
+      bestWalk = n;
+    }
+  }
+  return bestWalk ?? bestAny;
+};
+
+const linkEntryAnchorEdge = (
+  ctx: WorldWalkContext,
+  entry: WorldCompiledSettlement,
+  nodes: WorldNavNode[],
+  edges: WorldNavEdge[],
+  id: string,
+  pos: readonly [number, number, number],
+): void => {
+  const anchor = findEntryAnchorNode(ctx, entry, nodes, pos);
+  const targetId = anchor?.id ?? `settlement:${entry.name}`;
+  const ax = anchor?.position[0] ?? entry.at[0];
+  const az = anchor?.position[2] ?? entry.at[1];
+  edges.push({
+    from: targetId,
+    to: id,
+    cost: round2(Math.hypot(pos[0] - ax, pos[2] - az)),
+    kind: 'road',
+  });
+};
+
 const appendRoadChain = (
   ctx: WorldWalkContext,
   r: WorldCompiledRoad,
@@ -137,17 +205,16 @@ const appendRoadChain = (
       : groundedNavPoint(ctx, pt[0], pt[2]);
     nodes.push({ id, kind: 'junction', position: pos });
     if (prevId && prevPos && !broken) {
-      const cost = round2(Math.hypot(pos[0] - prevPos[0], pos[2] - prevPos[2]));
-      edges.push({ from: prevId, to: id, cost, kind: 'road' });
+      edges.push({
+        from: prevId,
+        to: id,
+        cost: round2(Math.hypot(pos[0] - prevPos[0], pos[2] - prevPos[2])),
+        kind: 'road',
+      });
     }
     broken = false;
-    if (entry) {
-      const cost = round2(Math.hypot(pos[0] - entry.at[0], pos[2] - entry.at[1]));
-      edges.push({ from: `settlement:${entry.name}`, to: id, cost, kind: 'road' });
-    }
-    prevId = id;
-    prevPos = pos;
-    prevPt = pt;
+    if (entry) linkEntryAnchorEdge(ctx, entry, nodes, edges, id, pos);
+    [prevId, prevPos, prevPt] = [id, pos, pt];
   }
 };
 
@@ -231,10 +298,9 @@ const tryConnectNavPair = (
   }
   const dist = Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]);
   const limit = a.kind === 'bridge' || b.kind === 'bridge' ? 72 : 48;
-  const stepFactor = a.kind === 'bridge' || b.kind === 'bridge' ? 0.5 : 1;
   if (
     dist > limit ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], stepFactor)
+    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 0.5)
   )
     return;
   edges.push({

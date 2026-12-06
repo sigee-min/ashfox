@@ -65,6 +65,8 @@ assert.ok(atlas.normalPng.byteLength > 8192);
 assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
+assert.equal(TERRAIN_ATLAS_TILES.includes('asphalt_road'), true);
+assert.equal(TERRAIN_ATLAS_TILES.includes('concrete_slab'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('moss_lip'), true);
 
 const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
@@ -135,7 +137,7 @@ const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Arra
   }
   return out;
 };
-const ALBEDO_SLOT_COUNT = 30;
+const ALBEDO_SLOT_COUNT = TERRAIN_ATLAS_TILES.length + 1;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
 }

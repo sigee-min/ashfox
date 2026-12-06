@@ -6,7 +6,7 @@ import { compileTestWorld, testWorldStructures } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
-import { flattenSettlements } from '../../src/compiler/world/layout';
+import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
 import { generateMacroTerrain } from '../../src/compiler/world/macro';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -51,7 +51,7 @@ world spline_probe {
 
   const roadProf = createRoadProfile(resolveRoadProfileKind('road'), 5, 1);
   const trailProf = createRoadProfile(resolveRoadProfileKind('route', 'trail'), 3, 1);
-  assert.ok(roadProf.curbWidth > 0 && roadProf.crownHeight > 0);
+  assert.ok(roadProf.curbWidth > 0 && roadProf.crownHeight === 0);
   assert.equal(trailProf.curbWidth, 0);
 
   let hasCore = false;
@@ -153,12 +153,12 @@ const assertHydrologyBankContainment = (file: string, src: string): void => {
     unit.terrain.erosion,
     unit.terrain.seed,
   );
-  const legacy = flattenSettlements(
+  const siteLocked = applyPreHydrologySiteEnvelopes(
     unit,
     macro.heights,
     macro.gridSize,
-    testWorldStructures(unit),
-    file,
+    unit.terrain.size,
+    macro.cellSize,
   );
   const hydro = compileHydrology(
     macro.heights,
@@ -169,7 +169,7 @@ const assertHydrologyBankContainment = (file: string, src: string): void => {
     unit.terrain.seaLevel,
     unit.terrain.hydrology,
     unit.terrain.edge,
-    legacy.lockedPads,
+    siteLocked,
   );
   const n = macro.gridSize;
   for (let z = 1; z < n - 1; z += 1) {

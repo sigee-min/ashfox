@@ -1,27 +1,60 @@
+import { round2 } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldSourceUnit, WorldVillageDressing } from '../../../project/world/contract';
 import type {
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
+  WorldGatePortal,
   WorldStructureCatalog,
 } from '../contract';
 import { assertPlacementLayout } from '../layout';
-import { sampleGridBilinear } from '../noise';
-import type { PlannedVillage, VillageTerrainEnv } from './contract';
-import { compileVillageDressing } from './dressing';
+import { sampleGridBilinear, sampleVoxelColumnElevation } from '../noise';
+import {
+  clampAboveNeighborWater,
+  gridCellIndex,
+  type PlannedVillage,
+  type VillageTerrainEnv,
+} from './contract';
+import { compileVillageDressing, reseatVillageProps } from './dressing';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
 import { planVillageLayout } from './plan';
+import { compileVillagePlinths } from './plinth';
 import { applyVillageTerraces } from './terrace';
 
-const plannedToPreliminarySettlement = (v: PlannedVillage): WorldCompiledSettlement => ({
+const buildGatePortals = (v: PlannedVillage, env: VillageTerrainEnv): readonly WorldGatePortal[] =>
+  v.streetGraph.gates.map((g) => {
+    const idx = gridCellIndex(env, g.pos[0], g.pos[1]);
+    const y = Math.round(
+      clampAboveNeighborWater(
+        env,
+        idx,
+        sampleGridBilinear(env.heights, env.gridSize, env.size, g.pos[0], g.pos[1]),
+      ),
+    );
+    return {
+      id: g.id,
+      roadName: g.roadName,
+      position: [g.pos[0], y, g.pos[1]],
+      outwardDir: g.dir,
+      width: g.roadWidth,
+    };
+  });
+
+const plannedToPreliminarySettlement = (
+  v: PlannedVillage,
+  env: VillageTerrainEnv,
+): WorldCompiledSettlement => ({
   name: v.name,
   at: v.at,
   radius: v.radius,
   safeZone: v.safeZone,
   padElevation: v.plazaElevation,
+  regime: v.regime,
+  gates: buildGatePortals(v, env),
   placements: v.entries.map((e) => e.placement),
   village: {
+    regime: v.regime,
     plan: v.plan,
     center: v.center,
     dressing: v.dressing,
@@ -49,29 +82,21 @@ const plannedToPreliminarySettlement = (v: PlannedVillage): WorldCompiledSettlem
 });
 
 const collectSpanItems = (
-  source: WorldSourceUnit,
-  legacy: readonly (WorldCompiledSettlement | null)[],
   planned: ReadonlyMap<string, PlannedVillage>,
 ): { readonly placement: WorldCompiledPlacement; readonly span: SourceSpan }[] => {
   const items: { placement: WorldCompiledPlacement; span: SourceSpan }[] = [];
-  source.settlements.forEach((spec, si) => {
-    const leg = legacy[si];
-    if (leg) {
-      leg.placements.forEach((placement, pi) =>
-        items.push({ placement, span: spec.places[pi]!.span }),
-      );
-      return;
-    }
-    const pv = planned.get(spec.name);
-    if (pv) pv.entries.forEach((e) => items.push({ placement: e.placement, span: e.span }));
-  });
+  for (const pv of planned.values()) {
+    for (const e of pv.entries) items.push({ placement: e.placement, span: e.span });
+  }
   return items;
 };
 
-/** Plans declarative settlements, grades contour terraces, and bakes street graphs. */
-export const compilePlannedVillages = (
+/**
+ * Unified `CivilSettlementSolver`: compiles EVERY settlement (hamlets, outposts, muster fields,
+ * towns, citadels, modern grids) through one harmonic-graded civil-engineering pipeline.
+ */
+export const compileCivilSettlements = (
   source: WorldSourceUnit,
-  legacy: readonly (WorldCompiledSettlement | null)[],
   env: VillageTerrainEnv,
   structures: WorldStructureCatalog,
   defaultDressing: WorldVillageDressing,
@@ -82,11 +107,7 @@ export const compilePlannedVillages = (
 } => {
   const planned = new Map<string, PlannedVillage>();
   const placedSoFar: WorldCompiledPlacement[] = [];
-  legacy.forEach((s) => {
-    if (s) placedSoFar.push(...s.placements);
-  });
-  const preliminary = source.settlements.map((spec, idx) => {
-    if (!spec.village) return legacy[idx]!;
+  const preliminary = source.settlements.map((spec) => {
     const plan = planVillageLayout(
       source,
       spec,
@@ -96,17 +117,20 @@ export const compilePlannedVillages = (
       file,
       placedSoFar,
     );
-    applyVillageTerraces(plan, env);
+    applyVillageTerraces(plan, env, source);
     planned.set(spec.name, plan);
     plan.entries.forEach((e) => placedSoFar.push(e.placement));
-    return plannedToPreliminarySettlement(plan);
+    return plannedToPreliminarySettlement(plan, env);
   });
-  assertPlacementLayout(collectSpanItems(source, legacy, planned), source.terrain.size, file);
+  assertPlacementLayout(collectSpanItems(planned), source.terrain.size, file);
   const settlements = preliminary.map((s) => {
-    const plan = planned.get(s.name);
-    if (!plan || !s.village) return s;
+    const plan = planned.get(s.name)!;
     const { lanes, masks } = compileVillageLanes(plan, env);
-    return { ...s, village: { ...s.village, lanes, exclusionMasks: masks } };
+    return {
+      ...s,
+      gates: buildGatePortals(plan, env),
+      village: { ...s.village!, lanes, exclusionMasks: masks },
+    };
   });
   return { settlements, planned };
 };
@@ -135,8 +159,8 @@ const reseatStaircases = (
   });
 };
 
-/** Re-asserts street/plaza surfaces and places district-aware village props after external roads route. */
-export const finalizeDeclarativeVillages = (
+/** Re-asserts street/plaza surfaces, updates gate portal Ys, and dresses props after external roads route. */
+export const finalizeCivilSettlements = (
   settlements: readonly WorldCompiledSettlement[],
   planned: ReadonlyMap<string, PlannedVillage>,
   env: VillageTerrainEnv,
@@ -157,6 +181,67 @@ export const finalizeDeclarativeVillages = (
     );
     return {
       ...s,
+      gates: buildGatePortals(plan, env),
       village: { ...s.village, ...(staircases ? { staircases } : {}), props, exclusionMasks },
     };
   });
+
+const reseatFortification = (
+  fort: NonNullable<NonNullable<WorldCompiledSettlement['village']>['fortification']>,
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  chunkSize: number,
+) => {
+  const colY = (x: number, z: number) =>
+    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
+  return {
+    ...fort,
+    towers: fort.towers.map((t) => ({ ...t, baseY: colY(t.pos[0], t.pos[1]) })),
+    wallSegments: fort.wallSegments.map((w) => {
+      const baseY = Math.min(colY(w.start[0], w.start[1]), colY(w.end[0], w.end[1]));
+      return { ...w, baseY, topY: Math.max(w.topY, baseY + 2) };
+    }),
+  };
+};
+
+/** Reseats village props, lanes, plinths, and fortifications onto final quantized voxel columns. */
+export const finalizeVillageColumns = (
+  settlements: readonly WorldCompiledSettlement[],
+  heights: Float32Array,
+  gridSize: number,
+  size: number,
+  chunkSize: number,
+): readonly WorldCompiledSettlement[] => {
+  const colY = (x: number, z: number) =>
+    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
+  return reseatVillageProps(settlements, heights, gridSize, size, chunkSize).map((s) =>
+    s.village
+      ? {
+          ...s,
+          village: {
+            ...s.village,
+            lanes: s.village.lanes.map((lane) => ({
+              ...lane,
+              points: lane.points.map((p) => {
+                const [rx, rz] = [round2(p[0]), round2(p[2])];
+                return [rx, colY(rx, rz), rz] as const;
+              }),
+            })),
+            plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
+            ...(s.village.fortification
+              ? {
+                  fortification: reseatFortification(
+                    s.village.fortification,
+                    heights,
+                    gridSize,
+                    size,
+                    chunkSize,
+                  ),
+                }
+              : {}),
+          },
+        }
+      : s,
+  );
+};

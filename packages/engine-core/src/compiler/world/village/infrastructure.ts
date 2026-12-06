@@ -1,4 +1,5 @@
 import type {
+  CivilRegime,
   WorldCompiledFortification,
   WorldCompiledParcel,
   WorldCompiledQuay,
@@ -17,6 +18,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { CIVIL_REGIME_PROFILES } from './regime';
 
 const clampWallPt = (env: VillageTerrainEnv, p: Xz): Xz => {
   const lim = env.size * 0.5 - 4;
@@ -63,30 +65,39 @@ const buildParcelRetainingWalls = (
   return walls;
 };
 
+const emitStairSeg = (
+  edge: StreetEdge,
+  idx: number,
+  env: VillageTerrainEnv,
+  stairs: WorldCompiledStaircase[],
+): void => {
+  const a = edge.points[idx - 1]!;
+  const b = edge.points[idx]!;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 0.8 || len > 6.5) return;
+  const ha = Math.round(sampleBaseHeight(env, a[0], a[1]));
+  const hb = Math.round(sampleBaseHeight(env, b[0], b[1]));
+  const drop = Math.abs(hb - ha);
+  if (drop < 1 || drop / len < 0.25) return;
+  stairs.push({
+    id: `stair_${edge.id}_${idx}`,
+    start: [a[0], ha, a[1]],
+    end: [b[0], hb, b[1]],
+    width: Math.max(2.0, edge.width),
+    stepCount: Math.max(drop * 2, Math.round(len / 0.65)),
+  });
+};
+
 const buildStaircases = (
   env: VillageTerrainEnv,
   edges: readonly StreetEdge[],
+  allowMainStairs: boolean,
 ): WorldCompiledStaircase[] => {
   const stairs: WorldCompiledStaircase[] = [];
   for (const edge of edges) {
     if (!edge.isStepped || edge.points.length < 2) continue;
-    for (let i = 1; i < edge.points.length; i += 1) {
-      const a = edge.points[i - 1]!;
-      const b = edge.points[i]!;
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len < 0.8 || len > 6.5) continue;
-      const ha = Math.round(sampleBaseHeight(env, a[0], a[1]));
-      const hb = Math.round(sampleBaseHeight(env, b[0], b[1]));
-      const drop = Math.abs(hb - ha);
-      if (drop < 1 || drop / len < 0.25) continue;
-      stairs.push({
-        id: `stair_${edge.id}_${i}`,
-        start: [a[0], ha, a[1]],
-        end: [b[0], hb, b[1]],
-        width: Math.max(2.0, edge.width),
-        stepCount: Math.max(drop * 2, Math.round(len / 0.65)),
-      });
-    }
+    if (!allowMainStairs && edge.rank !== 'alley' && edge.rank !== 'stepped_alley') continue;
+    for (let i = 1; i < edge.points.length; i += 1) emitStairSeg(edge, i, env, stairs);
   }
   return stairs;
 };
@@ -235,12 +246,85 @@ const intersectPerimeterRay = (center: Xz, dir: Xz, ring: readonly Xz[]): Xz | n
   return Number.isFinite(bestT) ? [center[0] + dir[0] * bestT, center[1] + dir[1] * bestT] : null;
 };
 
+const pushPairTowers = (
+  prefix: string,
+  pos: Xz,
+  rx: number,
+  rz: number,
+  flank: number,
+  offX: number,
+  offZ: number,
+  baseY: number,
+  topY: number,
+  radius: number,
+  towers: WorldCompiledFortification['towers'][number][],
+): void => {
+  towers.push(
+    {
+      id: `${prefix}_l`,
+      pos: [pos[0] - rx * flank + offX, pos[1] - rz * flank + offZ],
+      baseY,
+      topY,
+      radius,
+      kind: 'gate_flank',
+    },
+    {
+      id: `${prefix}_r`,
+      pos: [pos[0] + rx * flank + offX, pos[1] + rz * flank + offZ],
+      baseY,
+      topY,
+      radius,
+      kind: 'gate_flank',
+    },
+  );
+};
+
+const appendGatehouseEntry = (
+  env: VillageTerrainEnv,
+  center: Xz,
+  g: StreetGraphPlan['gates'][number],
+  regime: CivilRegime,
+  gatehouses: WorldCompiledFortification['gatehouses'][number][],
+  towers: WorldCompiledFortification['towers'][number][],
+): void => {
+  const baseY = sampleWallElev(env, g.pos);
+  const portalWidth = Math.max(g.roadWidth + 1.5, 6.0);
+  gatehouses.push({
+    id: g.id,
+    roadName: g.roadName,
+    pos: g.pos,
+    facingDeg: facingToward(center, g.pos),
+    portalWidth,
+    baseY,
+    topY: baseY + 11.0,
+  });
+  const [rx, rz] = [-g.dir[1], g.dir[0]];
+  const flank = portalWidth * 0.5 + 1.8;
+  pushPairTowers(`${g.id}_flank`, g.pos, rx, rz, flank, 0, 0, baseY, baseY + 11.5, 2.2, towers);
+  if (regime === 'castle_citadel') {
+    pushPairTowers(
+      `${g.id}_barb`,
+      g.pos,
+      rx,
+      rz,
+      flank,
+      g.dir[0] * 4.2,
+      g.dir[1] * 4.2,
+      baseY,
+      baseY + 10.5,
+      1.9,
+      towers,
+    );
+  }
+};
+
 const buildFortification = (
   env: VillageTerrainEnv,
   center: Xz,
   graph: StreetGraphPlan,
   parcels: readonly WorldCompiledParcel[],
   entries: readonly PlannedPlacementEntry[] = [],
+  regime: CivilRegime = 'medieval_town',
 ): WorldCompiledFortification => {
   const ring = expandPerimeterOutsideParcels(env, center, graph.perimeter, parcels, entries);
   const gates = graph.gates.map((g) => {
@@ -248,47 +332,12 @@ const buildFortification = (
     const dz = g.pos[1] - center[1];
     const len = Math.max(1e-4, Math.hypot(dx, dz));
     const dir: Xz = [dx / len, dz / len];
-    const hit = intersectPerimeterRay(center, dir, ring);
-    const pos = clampWallPt(env, hit ?? g.pos);
-    return { ...g, pos };
+    return { ...g, pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos) };
   });
   const { wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
   const towers = [...baseTowers];
   const gatehouses: WorldCompiledFortification['gatehouses'][number][] = [];
-  for (const g of gates) {
-    const baseY = sampleWallElev(env, g.pos);
-    const portalWidth = Math.max(g.roadWidth + 1.5, 6.0);
-    const facingDeg = facingToward(center, g.pos);
-    gatehouses.push({
-      id: g.id,
-      roadName: g.roadName,
-      pos: g.pos,
-      facingDeg,
-      portalWidth,
-      baseY,
-      topY: baseY + 11.0,
-    });
-    const [rx, rz] = [-g.dir[1], g.dir[0]];
-    const flank = portalWidth * 0.5 + 1.8;
-    towers.push(
-      {
-        id: `${g.id}_flank_l`,
-        pos: [g.pos[0] - rx * flank, g.pos[1] - rz * flank],
-        baseY,
-        topY: baseY + 11.5,
-        radius: 2.2,
-        kind: 'gate_flank',
-      },
-      {
-        id: `${g.id}_flank_r`,
-        pos: [g.pos[0] + rx * flank, g.pos[1] + rz * flank],
-        baseY,
-        topY: baseY + 11.5,
-        radius: 2.2,
-        kind: 'gate_flank',
-      },
-    );
-  }
+  for (const g of gates) appendGatehouseEntry(env, center, g, regime, gatehouses, towers);
   return { perimeter: ring, wallSegments, towers, gatehouses };
 };
 
@@ -322,6 +371,7 @@ export const compileSettlementInfrastructure = (
   center: Xz,
   plazaElev: number,
   fortified: boolean,
+  regime: CivilRegime,
   graph: StreetGraphPlan,
   parcels: readonly WorldCompiledParcel[],
   entries: readonly PlannedPlacementEntry[] = [],
@@ -332,10 +382,14 @@ export const compileSettlementInfrastructure = (
   readonly quays: readonly WorldCompiledQuay[];
 } => {
   const retainingWalls = buildParcelRetainingWalls(env, parcels);
-  const staircases = buildStaircases(env, graph.edges);
+  const staircases = buildStaircases(
+    env,
+    graph.edges,
+    CIVIL_REGIME_PROFILES[regime].allowStaircasesOnMainStreets,
+  );
   const quays = buildQuays(env, center, graph.waterEdgePoints, plazaElev);
   const fortification = fortified
-    ? buildFortification(env, center, graph, parcels, entries)
+    ? buildFortification(env, center, graph, parcels, entries, regime)
     : undefined;
   return {
     retainingWalls,

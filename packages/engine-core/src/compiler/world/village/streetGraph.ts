@@ -3,7 +3,10 @@ import type {
   WorldSettlementTier,
   WorldSourceUnit,
 } from '../../../project/world/contract';
+import type { CivilRegime } from '../contract';
 import {
+  clampAboveNeighborWater,
+  gridCellIndex,
   sampleBaseHeight,
   type GateAnchor,
   type StreetBlock,
@@ -14,6 +17,7 @@ import {
   type Xz,
 } from './contract';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
+import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
 import {
   buildPerimeterAndGates,
   clampPt,
@@ -24,8 +28,16 @@ import {
   makeStreetEdge,
   resolveVistaAxisRad,
   resolveVistaTarget,
+  type ExplicitBuildingDisc,
   type IncomingRoadRef,
 } from './streetContext';
+import {
+  addCitadelWardBlocks,
+  addGateAvenues,
+  addGridCityBlocks,
+  addOutskirtsFarmlandBlocks,
+  isSegmentDry,
+} from './streetPlans';
 
 const COBBLE_SURFACE = 0;
 const STONE_SURFACE = 2;
@@ -37,6 +49,7 @@ interface GraphBuildCtx {
   readonly plazaRadius: number;
   readonly waterEdges: readonly (readonly [Xz, Xz])[];
   readonly baseElev: number;
+  readonly regime: CivilRegime;
   readonly nodes: StreetNode[];
   readonly edges: StreetEdge[];
   readonly blocks: StreetBlock[];
@@ -49,33 +62,42 @@ const addSectorRadialEdges = (
   nIn: StreetNode,
   nOut: StreetNode,
 ): void => {
+  const inDry = isSegmentDry(ctx.env, ctx.center, nIn.pos);
+  const outDry = isSegmentDry(ctx.env, nIn.pos, nOut.pos);
   if (i % stride === 0) {
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `ave_in_${i}`,
-        'plaza',
-        nIn.id,
-        'avenue',
-        4.5,
-        ctx.center,
-        nIn.pos,
-        STONE_SURFACE,
-      ),
-      makeStreetEdge(
-        ctx.env,
-        `ave_ex_${i}`,
-        nIn.id,
-        nOut.id,
-        'avenue',
-        4.5,
-        nIn.pos,
-        nOut.pos,
-        COBBLE_SURFACE,
-      ),
-    );
+    if (inDry) {
+      ctx.edges.push(
+        makeStreetEdge(
+          ctx.env,
+          `ave_in_${i}`,
+          'plaza',
+          nIn.id,
+          'avenue',
+          4.5,
+          ctx.center,
+          nIn.pos,
+          STONE_SURFACE,
+        ),
+      );
+    }
+    if (outDry) {
+      ctx.edges.push(
+        makeStreetEdge(
+          ctx.env,
+          `ave_ex_${i}`,
+          nIn.id,
+          nOut.id,
+          'avenue',
+          4.5,
+          nIn.pos,
+          nOut.pos,
+          COBBLE_SURFACE,
+        ),
+      );
+    }
     return;
   }
+  if (!outDry) return;
   ctx.edges.push(
     makeStreetEdge(
       ctx.env,
@@ -152,6 +174,7 @@ const pushRingEdge = (
   a: StreetNode,
   b: StreetNode,
 ): void => {
+  if (!isSegmentDry(ctx.env, a.pos, b.pos)) return;
   ctx.edges.push(
     makeStreetEdge(ctx.env, id, a.id, b.id, 'ring', width, a.pos, b.pos, COBBLE_SURFACE),
   );
@@ -313,61 +336,30 @@ const addLinearRuralBlocks = (
   addLinearRibbonStrips(ctx, fx, fz, rx, rz, spineHalf, isLinearUrban ? 16 : 24, surf);
 };
 
-const addOutskirtsFarmlandBlocks = (
+const addTownOrRuralBlocks = (
   ctx: GraphBuildCtx,
+  tier: WorldSettlementTier,
+  plan: string,
+  fortified: boolean,
   urbanR: number,
+  axisRad: number,
   gates: readonly GateAnchor[],
 ): void => {
-  gates.forEach((gate, idx) => {
-    const [dx, dz] = gate.dir;
-    const [rx, rz] = [-dz, dx];
-    const rawOuter = clampPt(
-      ctx.env,
-      [ctx.center[0] + dx * (urbanR + 24), ctx.center[1] + dz * (urbanR + 24)],
-      5,
-    );
-    const outerPt = clipDrySegmentEnd(ctx.env, gate.pos, rawOuter);
-    if (!outerPt) return;
-    const outId = `farm_end_${idx}`;
-    ctx.nodes.push(makeNode(ctx.env, outId, outerPt, 'rural'));
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `farm_lane_${idx}`,
-        gate.id,
-        outId,
-        'secondary',
-        3.0,
-        gate.pos,
-        outerPt,
-        DIRT_SURFACE,
-      ),
-    );
-    for (const side of [-1, 1] as const) {
-      const s0 = clampPt(
-        ctx.env,
-        [gate.pos[0] + dx * 4 + rx * side * 3.5, gate.pos[1] + dz * 4 + rz * side * 3.5],
-        4,
-      );
-      const s1 = clampPt(ctx.env, [outerPt[0] + rx * side * 3.5, outerPt[1] + rz * side * 3.5], 4);
-      const o0 = clampPt(ctx.env, [s0[0] + rx * side * 22, s0[1] + rz * side * 22], 4);
-      const o1 = clampPt(ctx.env, [s1[0] + rx * side * 22, s1[1] + rz * side * 22], 4);
-      const blk = makeBlock(
-        ctx.env,
-        `blk_farm_${idx}_${side > 0 ? 'r' : 'l'}`,
-        'outer_farm',
-        [s0, s1, o1, o0],
-        [[s0, s1]],
-        ctx.center,
-        ctx.plazaRadius,
-        ctx.waterEdges,
-        true,
-        false,
-        ctx.baseElev,
-      );
-      if (blk) ctx.blocks.push(blk);
-    }
-  });
+  const regProf = CIVIL_REGIME_PROFILES[ctx.regime];
+  const useRing =
+    tier === 'walled_city' || tier === 'metropolis' || tier === 'town' || plan === 'plaza_ring';
+  if (useRing) {
+    const sectors = urbanR < 36 ? 4 : tier === 'metropolis' || tier === 'walled_city' ? 8 : 6;
+    const rOuter = urbanR * 0.92;
+    const rInner = Math.max(ctx.plazaRadius + 3.5, Math.min(rOuter - 12, urbanR * 0.35));
+    addUrbanWedgeBlocks(ctx, rInner, rOuter, sectors, axisRad);
+  } else {
+    addLinearRuralBlocks(ctx, urbanR, axisRad, plan === 'hillside');
+  }
+  const allowFarm = regProf.hasFarmland && SETTLEMENT_TIER_PROFILES[tier].hasFarmland;
+  if (allowFarm && (fortified || tier !== 'metropolis')) {
+    addOutskirtsFarmlandBlocks(ctx, urbanR, gates.slice(0, 2));
+  }
 };
 
 const populateGraphDistricts = (
@@ -378,38 +370,24 @@ const populateGraphDistricts = (
   urbanR: number,
   axisRad: number,
   gates: readonly GateAnchor[],
+  placeBoxes: readonly ExplicitBuildingDisc[],
 ): void => {
-  for (const gate of gates) {
-    ctx.nodes.push(makeNode(ctx.env, gate.id, gate.pos, 'gate'));
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `gate_ave_${gate.id}`,
-        'plaza',
-        gate.id,
-        'avenue',
-        Math.max(4.5, gate.roadWidth),
-        ctx.center,
-        gate.pos,
-        STONE_SURFACE,
-      ),
-    );
-  }
-  const useRing =
-    tier === 'walled_city' ||
-    tier === 'metropolis' ||
-    tier === 'town' ||
-    spec.village?.plan === 'plaza_ring';
-  if (useRing) {
-    const sectors = urbanR < 36 ? 4 : tier === 'metropolis' || tier === 'walled_city' ? 8 : 6;
-    const rOuter = urbanR * 0.92;
-    const rInner = Math.max(ctx.plazaRadius + 3.5, Math.min(rOuter - 12, urbanR * 0.35));
-    addUrbanWedgeBlocks(ctx, rInner, rOuter, sectors, axisRad);
+  const regProf = CIVIL_REGIME_PROFILES[ctx.regime];
+  const plan = spec.village?.plan ?? 'main_street';
+  addGateAvenues(
+    ctx,
+    plan,
+    regProf.allowStaircasesOnMainStreets,
+    surfaceIndexOf(regProf.avenueSurface),
+    gates,
+    placeBoxes,
+  );
+  if (!spec.village) return;
+  if (plan === 'grid') addGridCityBlocks(ctx, urbanR, axisRad);
+  else if (plan === 'citadel') {
+    addCitadelWardBlocks(ctx, urbanR, axisRad, gates);
   } else {
-    addLinearRuralBlocks(ctx, urbanR, axisRad, spec.village?.plan === 'hillside');
-  }
-  if (SETTLEMENT_TIER_PROFILES[tier].hasFarmland && (fortified || tier !== 'metropolis')) {
-    addOutskirtsFarmlandBlocks(ctx, urbanR, gates.slice(0, 2));
+    addTownOrRuralBlocks(ctx, tier, plan, fortified, urbanR, axisRad, gates);
   }
 };
 
@@ -419,31 +397,49 @@ export const solveStreetGraph = (
   spec: WorldSettlementSpec,
   env: VillageTerrainEnv,
   tier: WorldSettlementTier,
+  regime: CivilRegime,
   fortified: boolean,
   plazaCenter: Xz,
   plazaRadius: number,
   incoming: readonly IncomingRoadRef[],
+  placeBoxes: readonly ExplicitBuildingDisc[] = [],
+  plazaElevation?: number,
 ): StreetGraphPlan => {
   const vistaTarget = resolveVistaTarget(source, spec, plazaCenter);
   const axisRad = resolveVistaAxisRad(env, plazaCenter, incoming, vistaTarget);
-  const baseElev = Math.round(sampleBaseHeight(env, plazaCenter[0], plazaCenter[1]));
-  const urbanR = Math.max(
-    plazaRadius + 14,
-    Math.min(spec.radius, SETTLEMENT_TIER_PROFILES[tier].defaultRadius),
-  );
+  const pIdx = gridCellIndex(env, plazaCenter[0], plazaCenter[1]);
+  const baseElev =
+    plazaElevation ??
+    Math.round(
+      clampAboveNeighborWater(env, pIdx, sampleBaseHeight(env, plazaCenter[0], plazaCenter[1])),
+    );
+  const urbanR = spec.village
+    ? Math.max(
+        plazaRadius + 14,
+        Math.min(spec.radius, SETTLEMENT_TIER_PROFILES[tier].defaultRadius),
+      )
+    : Math.max(8, spec.radius);
   const waterEdges = detectWaterShoreEdges(env, plazaCenter, urbanR);
-  const { perimeter, gates } = buildPerimeterAndGates(plazaCenter, urbanR, axisRad, incoming, env);
+  const { perimeter, gates } = buildPerimeterAndGates(
+    plazaCenter,
+    urbanR,
+    axisRad,
+    incoming,
+    env,
+    baseElev,
+  );
   const ctx: GraphBuildCtx = {
     env,
     center: plazaCenter,
     plazaRadius,
     waterEdges,
     baseElev,
+    regime,
     nodes: [{ id: 'plaza', pos: plazaCenter, elevation: baseElev, kind: 'plaza' }],
     edges: [],
     blocks: [],
   };
-  populateGraphDistricts(ctx, spec, tier, fortified, urbanR, axisRad, gates);
+  populateGraphDistricts(ctx, spec, tier, fortified, urbanR, axisRad, gates, placeBoxes);
   return {
     nodes: ctx.nodes,
     edges: ctx.edges,

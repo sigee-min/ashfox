@@ -88,4 +88,13 @@ export const STONE_PALETTES = {
   timberMid: hexToLinear('#795438'),
   timberLight: hexToLinear('#8e6545'),
   timberSeam: hexToLinear('#462e1d'),
+
+  asphaltDark: hexToLinear('#2c3036'),
+  asphaltMid: hexToLinear('#383d44'),
+  asphaltAgg: hexToLinear('#555b64'),
+
+  concreteShadow: hexToLinear('#8d9094'),
+  concreteMid: hexToLinear('#a4a7aa'),
+  concreteLight: hexToLinear('#b6b9bc'),
+  concreteSeam: hexToLinear('#707377'),
 } as const satisfies Record<string, LinearTriple>;

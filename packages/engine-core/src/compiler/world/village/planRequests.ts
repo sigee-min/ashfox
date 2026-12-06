@@ -4,7 +4,11 @@ import type {
   WorldStructureCatalog,
 } from '../contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
-import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
+import {
+  failWorldBounds,
+  failWorldImport,
+  failWorldLayout,
+} from '../../../project/world/parseSpec';
 import { placementsOverlap } from '../footprint';
 import {
   distToSegment2d,
@@ -149,6 +153,14 @@ const placeAuthoredRequests = (
     const cz = req.at ? req.at[1] : spec.at[1] + (req.offset?.[2] ?? 0);
     const facing = req.facingDeg ?? facingToward([cx, cz], plazaCenter);
     const stats = measureSiteTerrain(env, cx, cz, facing, req.footprint);
+    if (stats.outOfBounds) {
+      failWorldBounds(
+        file,
+        req.span,
+        `place ${req.alias} footprint inside the ${env.size}m terrain square`,
+        `(${cx}, ${cz})`,
+      );
+    }
     if (stats.wet) {
       failWorldLayout(file, req.span, `building ${req.alias} on dry ground`, `(${cx}, ${cz})`);
     }
@@ -406,7 +418,12 @@ const fallbackSpokePlacement = (
     edges,
     env,
   ) ??
-  failWorldLayout(file, req.span, `dry site for ${req.alias} in ${spec.name}`, spec.village!.plan);
+  failWorldLayout(
+    file,
+    req.span,
+    `dry site for ${req.alias} in ${spec.name}`,
+    spec.village?.plan ?? 'main_street',
+  );
 
 /** Places all authored (`place`/`at`/`offset`) and auto-snapped explicit settlement structures. */
 export const placeAllSettlementEntries = (

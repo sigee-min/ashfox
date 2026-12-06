@@ -1,6 +1,8 @@
 import type { WorldDistrictRole, WorldSettlementTier } from '../../../project/world/contract';
+import type { CivilRegime } from '../contract';
 import type { StreetBlock, StreetGraphPlan } from './contract';
 import { DISTRICT_ZONING_PROFILES, SETTLEMENT_TIER_PROFILES } from './profiles';
+import { CIVIL_REGIME_PROFILES } from './regime';
 
 const hasDistrict = (
   allowed: readonly WorldDistrictRole[] | undefined,
@@ -19,15 +21,30 @@ const isCitadelCandidate = (
   block.prominence >= highestProminence - 1.5 &&
   hasDistrict(allowed, 'citadel_acropolis');
 
+const pickModernDistrict = (
+  block: StreetBlock,
+  allowed: readonly WorldDistrictRole[] | undefined,
+  civicFallbackId: string | undefined,
+): WorldDistrictRole => {
+  if ((block.id === civicFallbackId || block.nearPlaza) && hasDistrict(allowed, 'civic_plaza')) {
+    return 'civic_plaza';
+  }
+  if (block.nearAvenue && hasDistrict(allowed, 'market_ward')) return 'market_ward';
+  return hasDistrict(allowed, 'artisan_residential') ? 'artisan_residential' : 'market_ward';
+};
+
 const pickUrbanBlockDistrict = (
   block: StreetBlock,
   highestProminence: number,
   tier: WorldSettlementTier,
+  regime: CivilRegime,
   allowed: readonly WorldDistrictRole[] | undefined,
   civicFallbackId: string | undefined,
 ): WorldDistrictRole => {
-  if (block.outsideGate)
+  if (regime === 'modern_urban') return pickModernDistrict(block, allowed, civicFallbackId);
+  if (block.outsideGate) {
     return hasDistrict(allowed, 'outskirts_farmland') ? 'outskirts_farmland' : 'rural_homestead';
+  }
   if (block.nearWater && hasDistrict(allowed, 'harbor_quay')) return 'harbor_quay';
   if (isCitadelCandidate(block, highestProminence, tier, allowed)) return 'citadel_acropolis';
   if (
@@ -46,10 +63,17 @@ const pickUrbanBlockDistrict = (
 const computeBlockFloorHint = (
   role: WorldDistrictRole,
   tier: WorldSettlementTier,
+  regime: CivilRegime,
   prominence: number,
   maxProminence: number,
 ): number => {
-  const tierMax = SETTLEMENT_TIER_PROFILES[tier].maxFloors;
+  const regimeMax = CIVIL_REGIME_PROFILES[regime].maxFloors;
+  if (regime === 'modern_urban') {
+    if (role === 'civic_plaza' || role === 'citadel_acropolis') return Math.min(regimeMax, 14);
+    if (role === 'market_ward') return Math.min(regimeMax, 8);
+    return Math.min(regimeMax, 5);
+  }
+  const tierMax = Math.min(regimeMax, SETTLEMENT_TIER_PROFILES[tier].maxFloors);
   const prof = DISTRICT_ZONING_PROFILES[role];
   const rel = maxProminence > 0.5 ? Math.max(0, prominence / maxProminence) : 0.4;
   const raw = Math.round(prof.minFloors + (prof.maxFloors - prof.minFloors) * rel);
@@ -60,6 +84,7 @@ const computeBlockFloorHint = (
 export const assignDistrictZoning = (
   graph: StreetGraphPlan,
   tier: WorldSettlementTier,
+  regime: CivilRegime,
   allowed?: readonly WorldDistrictRole[],
 ): {
   readonly blocks: readonly StreetBlock[];
@@ -67,7 +92,9 @@ export const assignDistrictZoning = (
 } => {
   const urbanBlocks = graph.blocks.filter((b) => !b.outsideGate && b.kind === 'urban_block');
   const maxProminence = urbanBlocks.reduce((m, b) => Math.max(m, b.prominence), -Infinity);
-  const hasCivic = tier !== 'hamlet' && tier !== 'village' && hasDistrict(allowed, 'civic_plaza');
+  const hasCivic =
+    (regime === 'modern_urban' || (tier !== 'hamlet' && tier !== 'village')) &&
+    hasDistrict(allowed, 'civic_plaza');
   const civicBlockId = hasCivic
     ? (urbanBlocks.find((b) => b.nearPlaza && !isCitadelCandidate(b, maxProminence, tier, allowed))
         ?.id ??
@@ -77,8 +104,11 @@ export const assignDistrictZoning = (
     : undefined;
   const floorHints = new Map<string, number>();
   const zoned = graph.blocks.map((block) => {
-    const role = pickUrbanBlockDistrict(block, maxProminence, tier, allowed, civicBlockId);
-    floorHints.set(block.id, computeBlockFloorHint(role, tier, block.prominence, maxProminence));
+    const role = pickUrbanBlockDistrict(block, maxProminence, tier, regime, allowed, civicBlockId);
+    floorHints.set(
+      block.id,
+      computeBlockFloorHint(role, tier, regime, block.prominence, maxProminence),
+    );
     return { ...block, districtRole: role };
   });
   return { blocks: zoned, floorHints };

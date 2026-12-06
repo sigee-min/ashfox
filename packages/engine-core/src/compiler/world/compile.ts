@@ -4,28 +4,21 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../settings';
-import { compileBiomesAndSplatmap, quantizeVoxelHeights } from './biome';
-import { compileCaves, detectWaterfalls } from './carve';
+import { compileBiomesAndSplatmap } from './biome';
+import { compileWorldFeatures } from './compileFeatures';
 import type { WorldCompiledSettlement, WorldProduct, WorldStructureCatalog } from './contract';
 import { compileWorldZones } from './encounters';
-import { applyProtectedCragFracture } from './cragFracture';
-import { applyTerrainErosion, computeHorizonSkylight } from './erosion';
-import { alignRoadsToBridgeDecks } from './bridgeDeck';
-import { detectRoadCrossings } from './crossings';
+import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
+import { applyPreHydrologySiteEnvelopes, computeFloodFloorGrid } from './hydroSite';
 import { buildWorldLandUseMask } from './landUse';
-import { compileLandmarks } from './landmark';
-import { compileRoadNetwork, flattenSettlements } from './layout';
+import { compileRoadNetwork } from './layout';
 import { generateWorldScatter } from './scatter';
 import { generateMacroTerrain } from './macro';
 import { compileNavGraph } from './navGraph';
-import { measureRoadTerrainSlope } from './noise';
-import { compileExplicitBridges, compileExplicitPois } from './poi';
 import {
-  compilePlannedVillages,
-  compileVillagePlinths,
-  finalizeDeclarativeVillages,
-  reseatVillageProps,
+  compileCivilSettlements,
+  finalizeCivilSettlements,
   type VillageTerrainEnv,
 } from './village';
 import { compileLivingWorldState } from './worldState';
@@ -64,132 +57,6 @@ const buildHeightfield = (
   cavePortalMask,
   skylight,
 });
-
-const refreshRoadSlopes = (
-  roads: ReturnType<typeof compileRoadNetwork>['roads'],
-  heights: Float32Array,
-  riverMask: Float32Array,
-  gridSize: number,
-  size: number,
-) =>
-  roads.map((road) => ({
-    ...road,
-    actualMaxSlope:
-      road.routeKind === 'ferry'
-        ? 0
-        : measureRoadTerrainSlope(
-            road.points,
-            road.maxSlopeLimit,
-            heights,
-            riverMask,
-            gridSize,
-            size,
-          ),
-  }));
-
-const finalizeVillageColumns = (
-  settlements: readonly WorldCompiledSettlement[],
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  chunkSize: number,
-): readonly WorldCompiledSettlement[] => {
-  const reseated = reseatVillageProps(settlements, heights, gridSize, size, chunkSize);
-  return reseated.map((s) =>
-    s.village
-      ? {
-          ...s,
-          village: {
-            ...s.village,
-            plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
-          },
-        }
-      : s,
-  );
-};
-
-const compileRoadFeatures = (
-  source: WorldSourceUnit,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  hydro: ReturnType<typeof compileHydrology>,
-  rawRoads: ReturnType<typeof compileRoadNetwork>['roads'],
-) => {
-  const graded = refreshRoadSlopes(rawRoads, heights, hydro.riverMask, gridSize, size);
-  const waterfalls = detectWaterfalls(hydro.rivers);
-  const bridges = compileExplicitBridges(source, heights, graded, gridSize);
-  const roads = alignRoadsToBridgeDecks(graded, bridges);
-  const crossings = detectRoadCrossings(roads, bridges, {
-    heights,
-    waterLevel: hydro.waterLevel,
-    riverMask: hydro.riverMask,
-    seaLevel: source.terrain.seaLevel,
-    gridSize,
-    size,
-    cellSize,
-    rivers: hydro.rivers,
-    lakes: hydro.lakes,
-  });
-  return { waterfalls, bridges, roads, crossings };
-};
-
-const compileWorldFeatures = (
-  source: WorldSourceUnit,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  hydro: ReturnType<typeof compileHydrology>,
-  layout: {
-    readonly settlements: readonly WorldCompiledSettlement[];
-    readonly roads: ReturnType<typeof compileRoadNetwork>['roads'];
-    readonly lockedPads: Uint8Array;
-    readonly roadMask: Float32Array;
-  },
-) => {
-  const { caves, cavePortalMask } = compileCaves(source, heights, gridSize, size, cellSize);
-  applyProtectedCragFracture(
-    heights,
-    gridSize,
-    cellSize,
-    source.terrain.seed,
-    source.terrain.seaLevel,
-    source.zones ?? [],
-    hydro,
-    layout,
-  );
-  quantizeVoxelHeights(heights);
-  const settlements = finalizeVillageColumns(
-    layout.settlements,
-    heights,
-    gridSize,
-    size,
-    source.terrain.chunkSize,
-  );
-  const skylight = computeHorizonSkylight(heights, gridSize, cellSize);
-  const roadFeat = compileRoadFeatures(
-    source,
-    heights,
-    gridSize,
-    size,
-    cellSize,
-    hydro,
-    layout.roads,
-  );
-  const pois = compileExplicitPois(source, heights, gridSize);
-  const landmarks = compileLandmarks(source, heights, gridSize, size);
-  return {
-    settlements,
-    caves,
-    cavePortalMask,
-    skylight,
-    ...roadFeat,
-    pois,
-    landmarks,
-  };
-};
 
 const compileBiomesAndScatter = (
   source: WorldSourceUnit,
@@ -283,7 +150,8 @@ const compileSettlementAndRoadPass = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
-  legacy: ReturnType<typeof flattenSettlements>,
+  floodFloor: Float32Array,
+  lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights } = macro;
@@ -294,7 +162,8 @@ const compileSettlementAndRoadPass = (
     baseHeights: Float32Array.from(heights),
     riverMask: hydro.riverMask,
     waterLevel: hydro.waterLevel,
-    lockedPads: legacy.lockedPads,
+    floodFloor,
+    lockedPads,
     roadMask,
     roadSurface,
     gridSize,
@@ -305,9 +174,8 @@ const compileSettlementAndRoadPass = (
   const defaultDressing = inputs.settings
     ? resolveSettings(inputs.settings).world.village.dressing
     : DEFAULT_ASHFOX_SETTINGS.world.village.dressing;
-  const villages = compilePlannedVillages(
+  const villages = compileCivilSettlements(
     source,
-    legacy.settlements,
     env,
     inputs.structures,
     defaultDressing,
@@ -316,16 +184,16 @@ const compileSettlementAndRoadPass = (
   const roadNet = compileRoadNetwork(
     source,
     villages.settlements,
-    legacy.lockedPads,
+    lockedPads,
     heights,
     roadMask,
     roadSurface,
-    hydro,
+    { ...hydro, floodFloor },
     gridSize,
     cellSize,
     inputs.file,
   );
-  const settlements = finalizeDeclarativeVillages(
+  const settlements = finalizeCivilSettlements(
     villages.settlements,
     villages.planned,
     env,
@@ -343,7 +211,7 @@ const compileTerrainLayout = (
 ) => {
   const { gridSize, cellSize, heights, moisture } = macro;
   const { size, seaLevel, hydrology, edge } = source.terrain;
-  const legacy = flattenSettlements(source, heights, gridSize, inputs.structures, inputs.file);
+  const siteLocked = applyPreHydrologySiteEnvelopes(source, heights, gridSize, size, cellSize);
   const hydro = compileHydrology(
     heights,
     moisture,
@@ -353,15 +221,25 @@ const compileTerrainLayout = (
     seaLevel,
     hydrology,
     edge,
-    legacy.lockedPads,
+    siteLocked,
     highRelief,
   );
-  const pass = compileSettlementAndRoadPass(source, macro, hydro, legacy, inputs);
+  const floodFloor = computeFloodFloorGrid(
+    heights,
+    hydro.waterLevel,
+    hydro.riverMask,
+    seaLevel,
+    gridSize,
+    cellSize,
+  );
+  const lockedPads = new Uint8Array(gridSize * gridSize);
+  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
   const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     settlements: pass.settlements,
-    ...pass.roadNet,
-    lockedPads: legacy.lockedPads,
+    roadNet: pass.roadNet,
+    lockedPads,
     roadMask: pass.roadMask,
+    floodFloor,
   });
   const bioScatter = compileBiomesAndScatter(
     source,
@@ -382,13 +260,9 @@ const compileTerrainLayout = (
   };
 };
 
-/** What a world compiles against besides its own source. */
 interface WorldCompileInputs {
-  /** Structures resolved from the world's `import` statements, keyed by alias. */
   readonly structures: WorldStructureCatalog;
-  /** Source path, for diagnostics. */
   readonly file: string;
-  /** Optional settings override (e.g., `world.village.dressing` default). */
   readonly settings?: AshfoxSettingsOverride;
 }
 

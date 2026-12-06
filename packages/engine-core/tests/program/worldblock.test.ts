@@ -77,10 +77,10 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [128343, 49034, 12220],
-  lodTriangles: [64196, 24518, 6110],
-  g3NonManifoldEdges: 528,
-  g4CoarseSameLodWallOverlapM2: [292, 1120],
+  lodVertices: [123217, 47454, 11828],
+  lodTriangles: [61636, 23728, 5914],
+  g3NonManifoldEdges: 516,
+  g4CoarseSameLodWallOverlapM2: [292, 1056],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {
@@ -152,8 +152,22 @@ const assertTileCoverage = (product: WorldProduct): void => {
       for (let i = 0; i < hf.chunkSize * hf.chunkSize; i += 1) tiles.add(scratch.tiles[i]!);
     }
   }
-  // grass, moss, snow, rock, sand, cobble, pebble, lichen, dirt, dirt_path.
-  for (const t of [0, 2, 3, 5, 8, 9, 10, 11, 16, 17]) assert.ok(tiles.has(t), `tile ${t} absent`);
+  const expectedTiles = [
+    'grass_top',
+    'moss',
+    'snow_top',
+    'alpine_rock',
+    'beach_sand',
+    'cobble_road',
+    'riverbed_pebble',
+    'tundra_lichen',
+    'dirt',
+    'dirt_path',
+  ];
+  for (const name of expectedTiles) {
+    const t = TERRAIN_ATLAS_TILES.indexOf(name as (typeof TERRAIN_ATLAS_TILES)[number]);
+    assert.ok(tiles.has(t), `tile ${t} (${name}) absent`);
+  }
   assert.equal(product.caves.length + product.bridges.length, 0, 'fixture stays on the block grid');
 };
 

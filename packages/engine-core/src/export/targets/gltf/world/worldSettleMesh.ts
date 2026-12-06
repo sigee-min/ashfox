@@ -1,5 +1,6 @@
 import type {
   WorldCompiledFarmPlot,
+  WorldCompiledLane,
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
   WorldCompiledSettlement,
@@ -269,7 +270,59 @@ const emitFarmPlot = (
   }
 };
 
-/** Emits chunk-static masonry retaining walls, stone staircases, harbor quays/piers, and furrowed farm plots. */
+const emitCurbedSidewalk = (
+  lane: WorldCompiledLane,
+  buf: TerrainMeshBuffers,
+  originX: number,
+  originZ: number,
+  spanM: number,
+): void => {
+  const curbH = lane.curbHeightM ?? 0;
+  if (curbH <= 0 || lane.points.length < 2) return;
+  const curbRect = atlasTileUvRect('concrete_slab');
+  const sideOffset = lane.width * 0.5 + 0.18;
+  for (let i = 1; i < lane.points.length; i += 1) {
+    const a = lane.points[i - 1]!;
+    const b = lane.points[i]!;
+    const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.25) continue;
+    const [mx, mz] = [(a[0] + b[0]) * 0.5, (a[2] + b[2]) * 0.5];
+    if (!inChunkRect(mx, mz, originX, originZ, spanM)) continue;
+    const [rx, rz] = [-dz / len, dx / len];
+    const baseY = Math.min(a[1], b[1]);
+    for (const sign of [-1, 1] as const) {
+      emitOrientedBoxQuads(
+        buf,
+        mx + rx * sideOffset * sign,
+        mz + rz * sideOffset * sign,
+        dx,
+        dz,
+        0.18,
+        len * 0.5,
+        baseY - 0.08,
+        Math.max(a[1], b[1]) + curbH,
+        curbRect,
+      );
+    }
+  }
+};
+
+const emitVillageInfra = (
+  v: NonNullable<WorldCompiledSettlement['village']>,
+  buf: TerrainMeshBuffers,
+  originX: number,
+  originZ: number,
+  spanM: number,
+): void => {
+  for (const w of v.retainingWalls ?? []) emitRetainingWall(w, buf, originX, originZ, spanM);
+  for (const st of v.staircases ?? []) emitStaircase(st, buf, originX, originZ, spanM);
+  for (const lane of v.lanes) emitCurbedSidewalk(lane, buf, originX, originZ, spanM);
+  for (const q of v.quays ?? []) emitQuay(q, buf, originX, originZ, spanM);
+  for (const f of v.farmPlots ?? []) emitFarmPlot(f, buf, originX, originZ, spanM);
+};
+
+/** Emits chunk-static masonry retaining walls, stone staircases, harbor quays/piers, curbs, and farm plots. */
 export const emitSettlementInfraGeometry = (
   settlements: readonly WorldCompiledSettlement[],
   buf: TerrainMeshBuffers,
@@ -278,11 +331,6 @@ export const emitSettlementInfraGeometry = (
   spanM: number,
 ): void => {
   for (const s of settlements) {
-    const v = s.village;
-    if (!v) continue;
-    for (const w of v.retainingWalls ?? []) emitRetainingWall(w, buf, originX, originZ, spanM);
-    for (const st of v.staircases ?? []) emitStaircase(st, buf, originX, originZ, spanM);
-    for (const q of v.quays ?? []) emitQuay(q, buf, originX, originZ, spanM);
-    for (const f of v.farmPlots ?? []) emitFarmPlot(f, buf, originX, originZ, spanM);
+    if (s.village) emitVillageInfra(s.village, buf, originX, originZ, spanM);
   }
 };

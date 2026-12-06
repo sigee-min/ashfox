@@ -129,7 +129,7 @@ const sampleCatmullRomCurve = (
   return dense;
 };
 
-const resampleByArcLength2d = (
+export const resampleByArcLength2d = (
   dense: readonly (readonly [number, number])[],
   cellSize: number,
 ): [number, number][] => {

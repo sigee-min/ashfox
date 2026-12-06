@@ -251,10 +251,11 @@ const tryPlaceLaneLantern = (
   const [lx, lz] = [bx + px * offset, bz + pz * offset];
   if (hasNearbyLantern(ctx, lx, lz, 7.5)) return false;
   if (Math.abs(sampledHeightAt(ctx.env, lx, lz) - Math.round(by)) > 1) return false;
+  const isModern = ctx.village.regime === 'modern_urban';
   return addProp(ctx, {
     id: `lantern_lane_${seq}`,
     kind: 'lantern',
-    asset: 'village_lantern',
+    asset: isModern ? 'modern_streetlight' : 'village_lantern',
     pos: [lx, lz],
     facingDeg: ((Math.atan2(-px, -pz) * 180) / Math.PI + 360) % 360,
     scale: 1,
@@ -316,42 +317,52 @@ export const isLandUseValidForProp = (
   return allowPlaza ? lu === 'village_plaza' || lu === 'village_yard' : lu === 'village_yard';
 };
 
+const placeParcelFeature = (
+  ctx: PropPlacementCtx,
+  addProp: AddVillagePropFn,
+  parcel: PlannedVillage['parcels'][number],
+  isModern: boolean,
+  marketIdx: number,
+): number => {
+  if (parcel.parcelKind === 'courtyard') {
+    addProp(ctx, {
+      id: isModern ? `courtyard_planter_${parcel.id}` : `courtyard_well_${parcel.id}`,
+      kind: isModern ? 'planter' : 'well',
+      asset: isModern ? 'modern_planter' : 'village_well',
+      pos: parcel.center,
+      facingDeg: 0,
+      scale: 0.9,
+      radius: 1.2,
+    });
+    return marketIdx;
+  }
+  if (parcel.districtRole !== 'market_ward') return marketIdx;
+  const next = marketIdx + 1;
+  if (next % 2 === 1) {
+    const [a, b] = parcel.frontageEdge;
+    addProp(ctx, {
+      id: isModern ? `street_planter_${parcel.id}` : `market_stall_${parcel.id}`,
+      kind: isModern ? 'planter' : 'market_stall',
+      asset: isModern ? 'modern_planter' : 'market_stall',
+      pos: [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+      facingDeg: parcel.streetFacingDeg,
+      scale: 1,
+      radius: 1.3,
+    });
+  }
+  return next;
+};
+
 /** Places market stalls/crates on market_ward frontages and wells/benches in shared block courtyards. */
 export const placeMarketAndCourtyardProps = (
   ctx: PropPlacementCtx,
   addProp: AddVillagePropFn,
 ): void => {
   if (ctx.village.dressing === 'low') return;
+  const isModern = ctx.village.regime === 'modern_urban';
   let marketIdx = 0;
   for (const parcel of ctx.village.parcels) {
-    if (parcel.parcelKind === 'courtyard') {
-      addProp(ctx, {
-        id: `courtyard_well_${parcel.id}`,
-        kind: 'well',
-        asset: 'village_well',
-        pos: parcel.center,
-        facingDeg: 0,
-        scale: 0.9,
-        radius: 1.2,
-      });
-      continue;
-    }
-    if (parcel.districtRole !== 'market_ward') continue;
-    marketIdx += 1;
-    if (marketIdx % 2 === 1) {
-      const [a, b] = parcel.frontageEdge;
-      const mx = (a[0] + b[0]) * 0.5;
-      const mz = (a[1] + b[1]) * 0.5;
-      addProp(ctx, {
-        id: `market_stall_${parcel.id}`,
-        kind: 'market_stall',
-        asset: 'market_stall',
-        pos: [mx, mz],
-        facingDeg: parcel.streetFacingDeg,
-        scale: 1,
-        radius: 1.3,
-      });
-    }
+    marketIdx = placeParcelFeature(ctx, addProp, parcel, isModern, marketIdx);
   }
 };
 

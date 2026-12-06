@@ -1,8 +1,10 @@
-import type { WorldCompiledParcel, WorldParcelKind } from '../contract';
+import type { CivilRegime, WorldCompiledParcel, WorldParcelKind } from '../contract';
 import { placementsOverlap } from '../footprint';
 import {
+  clampAboveNeighborWater,
   distToSegment2d,
   facingToward,
+  gridCellIndex,
   hash2d,
   measureSiteTerrain,
   sampleBaseHeight,
@@ -13,6 +15,7 @@ import {
   type Xz,
 } from './contract';
 import { DISTRICT_ZONING_PROFILES } from './profiles';
+import { CIVIL_REGIME_PROFILES } from './regime';
 
 interface ParcelBox {
   readonly position: readonly [number, number, number];
@@ -114,10 +117,48 @@ interface FrontageEdgeContext {
   readonly depthRange: readonly [number, number];
   readonly plazaCenter: Xz;
   readonly plazaRadius: number;
+  readonly plazaElevation: number;
+  readonly regime: CivilRegime;
   readonly streetEdges: readonly StreetEdge[];
   readonly floorHint: number;
   readonly explicitElevation: number | undefined;
 }
+
+const resolveParcelElevation = (
+  ctx: FrontageEdgeContext,
+  cx: number,
+  cz: number,
+  f0: Xz,
+  f1: Xz,
+  rawMeanH: number,
+): number => {
+  const idx = gridCellIndex(ctx.env, cx, cz);
+  if (ctx.explicitElevation !== undefined) {
+    return clampAboveNeighborWater(ctx.env, idx, Math.round(ctx.explicitElevation));
+  }
+  if (ctx.regime === 'castle_citadel') {
+    const step =
+      ctx.block.districtRole === 'citadel_acropolis'
+        ? 8
+        : ctx.block.districtRole === 'civic_plaza'
+          ? 4
+          : Math.max(0, Math.min(4, Math.round(ctx.block.prominence)));
+    return clampAboveNeighborWater(ctx.env, idx, ctx.plazaElevation + step);
+  }
+  const frontElev = Math.round(
+    sampleBaseHeight(ctx.env, (f0[0] + f1[0]) * 0.5, (f0[1] + f1[1]) * 0.5),
+  );
+  const rawElev = Math.round(Math.max(ctx.env.seaLevel + 2, rawMeanH));
+  const tilted = Math.max(frontElev - 2, Math.min(frontElev + 2, rawElev));
+  const distPlaza = Math.hypot(cx - ctx.plazaCenter[0], cz - ctx.plazaCenter[1]);
+  const maxSlope = CIVIL_REGIME_PROFILES[ctx.regime].maxGradeSlope;
+  const maxDelta = Math.max(1, Math.round(distPlaza * maxSlope));
+  const bounded = Math.max(
+    ctx.plazaElevation - maxDelta,
+    Math.min(ctx.plazaElevation + maxDelta, tilted),
+  );
+  return clampAboveNeighborWater(ctx.env, idx, Math.max(ctx.env.seaLevel + 2, bounded));
+};
 
 const pushFrontageSlot = (
   ctx: FrontageEdgeContext,
@@ -133,7 +174,8 @@ const pushFrontageSlot = (
     Math.round((ctx.depthRange[0] + (ctx.depthRange[1] - ctx.depthRange[0]) * hVal) * 2) / 2;
   const cx = Math.round((ax + tx * along + inx * (3.0 + depth * 0.5)) * 50) / 50;
   const cz = Math.round((az + tz * along + inz * (3.0 + depth * 0.5)) * 50) / 50;
-  const maxRelief = ctx.block.kind === 'outer_farm' ? 10.5 : 14.5;
+  const maxRelief =
+    ctx.block.kind === 'outer_farm' ? 10.5 : ctx.regime === 'castle_citadel' ? 28.0 : 14.5;
   if (
     !isParcelValid(
       ctx.env,
@@ -153,14 +195,7 @@ const pushFrontageSlot = (
   const stats = measureSiteTerrain(ctx.env, cx, cz, ctx.streetFacingDeg, [ctx.actualW, depth]);
   const f0: Xz = [ax + tx * (along - ctx.actualW * 0.5), az + tz * (along - ctx.actualW * 0.5)];
   const f1: Xz = [ax + tx * (along + ctx.actualW * 0.5), az + tz * (along + ctx.actualW * 0.5)];
-  const frontElev = Math.round(
-    sampleBaseHeight(ctx.env, (f0[0] + f1[0]) * 0.5, (f0[1] + f1[1]) * 0.5),
-  );
-  const rawElev = Math.round(Math.max(ctx.env.seaLevel + 2, stats.meanH));
-  const elev =
-    ctx.explicitElevation !== undefined
-      ? Math.round(ctx.explicitElevation)
-      : Math.max(ctx.env.seaLevel + 2, Math.max(frontElev - 2, Math.min(frontElev + 2, rawElev)));
+  const elev = resolveParcelElevation(ctx, cx, cz, f0, f1, stats.meanH);
   accepted.push({
     id: `${ctx.block.id}_e${ctx.edgeIdx}_p${slotIdx}`,
     blockId: ctx.block.id,
@@ -177,6 +212,39 @@ const pushFrontageSlot = (
   });
 };
 
+const resolveEdgeInset = (block: StreetBlock, edgeIdx: number, len: number): number => {
+  if (block.id.startsWith('blk_cit_')) return len > 33 ? 6.5 : 5.5;
+  if (block.kind === 'urban_block' && (edgeIdx === 1 || len > 33)) return len > 33 ? 13.2 : 8.2;
+  return 2.1;
+};
+
+const resolveDepthCap = (
+  block: StreetBlock,
+  len: number,
+  depthRange: readonly [number, number],
+): number => {
+  if (block.id.startsWith('blk_cit_')) return 5.5;
+  if (block.kind === 'urban_block') return len > 33 ? 6.5 : 7.5;
+  return depthRange[1];
+};
+
+const resolveFrontageSlotMetrics = (block: StreetBlock, edgeIdx: number, len: number) => {
+  const prof = DISTRICT_ZONING_PROFILES[block.districtRole];
+  const [minW, maxW] = prof.frontageRange;
+  const usable = Math.max(0, len - resolveEdgeInset(block, edgeIdx, len) * 2);
+  if (usable < minW) return null;
+  const count = Math.max(1, Math.floor(usable / ((minW * 2 + maxW) / 3 + prof.partyGap)));
+  const actualW =
+    Math.floor(Math.min(maxW, Math.max(minW, usable / count - prof.partyGap)) * 10) / 10;
+  const marginStart = (len - count * (actualW + prof.partyGap) + prof.partyGap) * 0.5;
+  const depthCap = resolveDepthCap(block, len, prof.depthRange);
+  const depthRange: readonly [number, number] = [
+    Math.min(prof.depthRange[0], depthCap),
+    Math.min(prof.depthRange[1], depthCap),
+  ];
+  return { count, actualW, partyGap: prof.partyGap, marginStart, depthRange };
+};
+
 const subdivideFrontageEdge = (
   env: VillageTerrainEnv,
   block: StreetBlock,
@@ -184,6 +252,8 @@ const subdivideFrontageEdge = (
   edgeIdx: number,
   plazaCenter: Xz,
   plazaRadius: number,
+  plazaElevation: number,
+  regime: CivilRegime,
   streetEdges: readonly StreetEdge[],
   floorHint: number,
   explicitElevation: number | undefined,
@@ -192,23 +262,9 @@ const subdivideFrontageEdge = (
   const [a, b] = edge;
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (len < 6) return;
-  const prof = DISTRICT_ZONING_PROFILES[block.districtRole];
+  const metrics = resolveFrontageSlotMetrics(block, edgeIdx, len);
+  if (!metrics) return;
   const inward = inwardNormalToward(a, b, block.center);
-  const [minW, maxW] = prof.frontageRange;
-  const isOuterRing = block.kind === 'urban_block' && (edgeIdx === 1 || len > 33);
-  const edgeInset = isOuterRing ? (len > 33 ? 13.2 : 8.2) : 2.1;
-  const usable = Math.max(0, len - edgeInset * 2);
-  if (usable < minW) return;
-  const stepW = (minW * 2 + maxW) / 3 + prof.partyGap;
-  const count = Math.max(1, Math.floor(usable / stepW));
-  const rawW = Math.min(maxW, Math.max(minW, usable / count - prof.partyGap));
-  const actualW = Math.floor(rawW * 10) / 10;
-  const marginStart = (len - count * (actualW + prof.partyGap) + prof.partyGap) * 0.5;
-  const depthCap = block.kind === 'urban_block' ? (len > 33 ? 6.5 : 7.5) : prof.depthRange[1];
-  const depthRange: readonly [number, number] = [
-    Math.min(prof.depthRange[0], depthCap),
-    Math.min(prof.depthRange[1], depthCap),
-  ];
   const ctx: FrontageEdgeContext = {
     env,
     block,
@@ -216,17 +272,24 @@ const subdivideFrontageEdge = (
     origin: a,
     tangent: [(b[0] - a[0]) / len, (b[1] - a[1]) / len],
     inward,
-    actualW,
+    actualW: metrics.actualW,
     streetFacingDeg: facingToward([0, 0], [-inward[0], -inward[1]]),
-    depthRange,
+    depthRange: metrics.depthRange,
     plazaCenter,
     plazaRadius,
+    plazaElevation,
+    regime,
     streetEdges,
     floorHint,
     explicitElevation,
   };
-  for (let i = 0; i < count; i += 1) {
-    pushFrontageSlot(ctx, i, marginStart + i * (actualW + prof.partyGap) + actualW * 0.5, accepted);
+  for (let i = 0; i < metrics.count; i += 1) {
+    pushFrontageSlot(
+      ctx,
+      i,
+      metrics.marginStart + i * (metrics.actualW + metrics.partyGap) + metrics.actualW * 0.5,
+      accepted,
+    );
   }
 };
 
@@ -272,6 +335,8 @@ export const solveBlockParcels = (
   floorHints: ReadonlyMap<string, number>,
   plazaCenter: Xz,
   plazaRadius: number,
+  plazaElevation: number,
+  regime: CivilRegime,
   explicitElevation?: number,
 ): readonly WorldCompiledParcel[] => {
   const accepted: WorldCompiledParcel[] = [];
@@ -285,6 +350,8 @@ export const solveBlockParcels = (
         eIdx,
         plazaCenter,
         plazaRadius,
+        plazaElevation,
+        regime,
         graph.edges,
         hint,
         explicitElevation,

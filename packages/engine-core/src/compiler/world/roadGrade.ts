@@ -3,7 +3,7 @@ import type { WorldRouteKind } from '../../project/world/contract';
 import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';
 
-type RoadProfileKind = 'road' | 'trail';
+type RoadProfileKind = 'road' | 'trail' | 'modern';
 
 interface RoadProfile {
   readonly kind: RoadProfileKind;
@@ -12,6 +12,7 @@ interface RoadProfile {
   readonly vergeWidth: number;
   readonly embankmentWidth: number;
   readonly crownHeight: number;
+  readonly curbSurfaceIndex: number;
   readonly vergeSurfaceIndex: number;
 }
 
@@ -27,13 +28,19 @@ export interface RoadStampContext {
   readonly profile: RoadProfile;
   readonly gradeTerrain: boolean;
   readonly surfaceIndex: number;
+  readonly seaLevel: number;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
   readonly roadDist: Float32Array;
+  readonly roadSegIdx?: Int32Array;
+  readonly roadCoreY?: Float32Array;
   readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly floodFloor?: Float32Array;
   readonly lockedPads: Uint8Array;
+  readonly buildings?: Uint8Array;
   readonly bridges: readonly BridgeDeckFootprint[];
   readonly gridSize: number;
   readonly size: number;
@@ -43,21 +50,37 @@ export interface RoadStampContext {
 const STONE_SURFACE_IDX = 2;
 const GRAVEL_SURFACE_IDX = 3;
 const DIRT_SURFACE_IDX = 1;
+const CONCRETE_SURFACE_IDX = 6;
 
-/** Maps authored road/route declarations to the paved `road` or soft `trail` profile strategy. */
+/** Maps authored road/route declarations to paved `road`, `modern`, or soft `trail` profile strategy. */
 export const resolveRoadProfileKind = (
   kind: 'road' | 'route',
   routeKind?: WorldRouteKind,
-): RoadProfileKind =>
-  kind === 'road' || routeKind === 'trade' || routeKind === 'caravan' ? 'road' : 'trail';
+  isModern?: boolean,
+): RoadProfileKind => {
+  if (isModern && kind === 'road') return 'modern';
+  return kind === 'road' || routeKind === 'trade' || routeKind === 'caravan' ? 'road' : 'trail';
+};
 
-/** Constructs an immutable `RoadProfile` value object for 3-band cross-section grading. */
+/** Constructs an immutable `RoadProfile` value object for 3-band cross-section grading (0m cross-fall). */
 export const createRoadProfile = (
   kind: RoadProfileKind,
   width: number,
   cellSize: number,
 ): RoadProfile => {
   const coreHalfWidth = Math.max(0.5, width * 0.5);
+  if (kind === 'modern') {
+    return {
+      kind,
+      coreHalfWidth,
+      curbWidth: 1.4,
+      vergeWidth: Math.max(1.5, width * 0.3),
+      embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
+      crownHeight: 0,
+      curbSurfaceIndex: CONCRETE_SURFACE_IDX,
+      vergeSurfaceIndex: CONCRETE_SURFACE_IDX,
+    };
+  }
   if (kind === 'road') {
     return {
       kind,
@@ -65,7 +88,8 @@ export const createRoadProfile = (
       curbWidth: Math.min(0.65, Math.max(0.35, width * 0.12)),
       vergeWidth: Math.max(cellSize * 0.85, width * 0.28),
       embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
-      crownHeight: 0.14,
+      crownHeight: 0,
+      curbSurfaceIndex: STONE_SURFACE_IDX,
       vergeSurfaceIndex: GRAVEL_SURFACE_IDX,
     };
   }
@@ -76,6 +100,7 @@ export const createRoadProfile = (
     vergeWidth: Math.max(cellSize * 0.75, width * 0.24),
     embankmentWidth: Math.max(cellSize * 1.1, width * 0.38),
     crownHeight: 0,
+    curbSurfaceIndex: DIRT_SURFACE_IDX,
     vergeSurfaceIndex: DIRT_SURFACE_IDX,
   };
 };
@@ -95,12 +120,11 @@ const evaluateBandSample = (
 ): BandSample | null => {
   const coreW = profile.coreHalfWidth;
   if (dist <= coreW) {
-    const u = dist / coreW;
     return {
       mask: 1,
       surface: coreSurface,
       heightWeight: 1,
-      targetY: py + profile.crownHeight * (1 - u * u),
+      targetY: py,
     };
   }
   const vergeEnd = coreW + profile.vergeWidth;
@@ -109,7 +133,7 @@ const evaluateBandSample = (
     const isCurb = profile.curbWidth > 0 && dist <= coreW + profile.curbWidth;
     return {
       mask: 0.82 - t * 0.4,
-      surface: isCurb ? STONE_SURFACE_IDX : profile.vergeSurfaceIndex,
+      surface: isCurb ? profile.curbSurfaceIndex : profile.vergeSurfaceIndex,
       heightWeight: 1 - smoothstep(0, 1, t) * 0.38,
       targetY: py,
     };
@@ -125,30 +149,86 @@ const evaluateBandSample = (
   };
 };
 
+const isNearBridgeAbutment = (ctx: RoadStampContext, wx: number, wz: number): boolean =>
+  ctx.bridges.some((b) => {
+    const hs = b.span * 0.5;
+    for (const s of [-1, 1]) {
+      const ex = b.position[0] + b.direction[0] * hs * s;
+      const ez = b.position[2] + b.direction[1] * hs * s;
+      if (Math.hypot(wx - ex, wz - ez) <= 9.5) return true;
+    }
+    return false;
+  });
+
+const isSubmergedRiverOrWater = (
+  ctx: RoadStampContext,
+  nIdx: number,
+  wx: number,
+  wz: number,
+): boolean => {
+  const h = ctx.heights[nIdx]!;
+  if (ctx.riverMask[nIdx]! >= 0.15 || ctx.waterLevel[nIdx]! > ctx.seaLevel + 0.9) {
+    return ctx.waterLevel[nIdx]! > h + 0.05 || h <= ctx.seaLevel;
+  }
+  if (h > ctx.seaLevel && ctx.waterLevel[nIdx]! <= h + 0.05) return false;
+  return h < ctx.seaLevel - 4.0 || !isNearBridgeAbutment(ctx, wx, wz);
+};
+
+const isSwitchbackSpilloverBlocked = (
+  ctx: RoadStampContext,
+  nIdx: number,
+  segIdx: number,
+  dist: number,
+  targetY: number,
+): boolean => {
+  const prevSeg = ctx.roadSegIdx?.[nIdx] ?? -1;
+  if (prevSeg < 0 || Math.abs(segIdx - prevSeg) < 10) return false;
+  const prevY = ctx.roadCoreY?.[nIdx] ?? targetY;
+  return Math.abs(prevY - targetY) >= 2.0 && dist > ctx.profile.coreHalfWidth + 0.4;
+};
+
 const stampBandCell = (
   nIdx: number,
   wx: number,
   wz: number,
   dist: number,
   py: number,
+  segIdx: number,
   ctx: RoadStampContext,
 ): void => {
-  if (!ctx.gradeTerrain || ctx.riverMask[nIdx]! >= 0.22) return;
+  if (!ctx.gradeTerrain || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) return;
   const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex);
   if (!sample) return;
   const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
-  if (!inBridge && sample.mask >= ctx.roadMask[nIdx]!) {
+  const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
+  const blockedPad =
+    Boolean(ctx.buildings?.[nIdx]) ||
+    Boolean(ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85);
+  const lockedSlopeConflict = blockedPad && Math.abs(ctx.heights[nIdx]! - sample.targetY) > 0.6;
+  if (!inBridge && !lockedSlopeConflict && sample.mask >= ctx.roadMask[nIdx]!) {
     ctx.roadMask[nIdx] = sample.mask;
     ctx.roadSurface[nIdx] = sample.surface;
   }
-  if (!ctx.lockedPads[nIdx] && dist < ctx.roadDist[nIdx]!) {
-    ctx.roadDist[nIdx] = dist;
-    ctx.heights[nIdx] =
-      ctx.baseHeights[nIdx]! * (1 - sample.heightWeight) + sample.targetY * sample.heightWeight;
-  }
+  if (blockedPad || dist >= ctx.roadDist[nIdx]!) return;
+  if (isSwitchbackSpilloverBlocked(ctx, nIdx, segIdx, dist, sample.targetY)) return;
+  const flood = ctx.floodFloor?.[nIdx] ?? -1e6;
+  const localWl = ctx.waterLevel[nIdx]! > -1e5 ? ctx.waterLevel[nIdx]! + 1.0 : -1e6;
+  const dryDatum = Math.max(flood, localWl, ctx.seaLevel + 1.0);
+  const rawGraded =
+    ctx.baseHeights[nIdx]! * (1 - sample.heightWeight) + sample.targetY * sample.heightWeight;
+  ctx.heights[nIdx] = Math.max(rawGraded, dryDatum);
+  ctx.roadDist[nIdx] = dist;
+  if (ctx.roadSegIdx) ctx.roadSegIdx[nIdx] = segIdx;
+  if (ctx.roadCoreY) ctx.roadCoreY[nIdx] = py;
 };
 
-const stampBandDisk = (px: number, py: number, pz: number, ctx: RoadStampContext): void => {
+const stampBandDisk = (
+  px: number,
+  py: number,
+  pz: number,
+  segIdx: number,
+  ctx: RoadStampContext,
+): void => {
   const half = ctx.size * 0.5;
   const totalW = ctx.profile.coreHalfWidth + ctx.profile.vergeWidth + ctx.profile.embankmentWidth;
   const radCells = Math.ceil(totalW / ctx.cellSize);
@@ -163,15 +243,16 @@ const stampBandDisk = (px: number, py: number, pz: number, ctx: RoadStampContext
     const rowBase = nz * ctx.gridSize;
     for (let nx = minX; nx <= maxX; nx += 1) {
       const wx = gridWorldCoord(nx, ctx.gridSize, ctx.size);
-      stampBandCell(rowBase + nx, wx, wz, Math.hypot(wx - px, wz - pz), py, ctx);
+      stampBandCell(rowBase + nx, wx, wz, Math.hypot(wx - px, wz - pz), py, segIdx, ctx);
     }
   }
 };
 
-/** Stamps 3-band road/trail grading (core + curb/verge + embankment) along one spline segment. */
+/** Stamps 3-band road/trail grading (0m cross-fall + curb/verge + embankment) along one spline segment. */
 export const stampRoadProfileSegment = (
   a: readonly [number, number, number],
   b: readonly [number, number, number],
+  segIdx: number,
   ctx: RoadStampContext,
 ): void => {
   const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
@@ -182,6 +263,7 @@ export const stampRoadProfileSegment = (
       a[0] + (b[0] - a[0]) * t,
       a[1] + (b[1] - a[1]) * t,
       a[2] + (b[2] - a[2]) * t,
+      segIdx,
       ctx,
     );
   }

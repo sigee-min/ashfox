@@ -167,6 +167,42 @@ const buildSignpostGrid = (): VillageVoxelGrid => {
   return g;
 };
 
+const STEEL = srgb(0.48, 0.52, 0.57);
+const CONCRETE = srgb(0.7, 0.72, 0.75);
+const LED_COOL = srgb(0.92, 0.96, 1.0);
+
+const buildModernStreetlightGrid = (): VillageVoxelGrid => {
+  const g: VillageVoxelGrid = { size: 0.25, cells: new Map() };
+  fillBox(g, 0, 0, 0, 0, 10, 0, 'prop_metal', STEEL);
+  fillBox(g, 0, 10, 0, 2, 10, 0, 'prop_metal', STEEL);
+  fillBox(g, 1, 9, 0, 2, 9, 0, 'prop_glass_glow', LED_COOL);
+  return g;
+};
+
+const buildModernBenchGrid = (): VillageVoxelGrid => {
+  const g: VillageVoxelGrid = { size: 0.28, cells: new Map() };
+  fillBox(g, -2, 1, -1, 2, 1, 0, 'prop_stone_cut', CONCRETE);
+  put(g, -2, 0, 0, 'prop_metal', STEEL);
+  put(g, 2, 0, 0, 'prop_metal', STEEL);
+  fillBox(g, -2, 2, -1, 2, 2, -1, 'prop_metal', STEEL);
+  return g;
+};
+
+const buildModernPlanterGrid = (): VillageVoxelGrid => {
+  const g: VillageVoxelGrid = { size: 0.34, cells: new Map() };
+  fillBox(g, -1, 0, -1, 1, 1, 1, 'prop_stone_cut', CONCRETE);
+  fillBox(g, -1, 2, -1, 1, 2, 1, 'prop_leaf_broad', LEAF);
+  put(g, 0, 3, 0, 'prop_leaf_broad', LEAF);
+  return g;
+};
+
+const buildModernBollardGrid = (): VillageVoxelGrid => {
+  const g: VillageVoxelGrid = { size: 0.24, cells: new Map() };
+  fillBox(g, 0, 0, 0, 0, 3, 0, 'prop_metal', STEEL);
+  put(g, 0, 4, 0, 'prop_glass_glow', LED_COOL);
+  return g;
+};
+
 const VILLAGE_PROP_BUILDERS: Readonly<Record<string, () => VillageVoxelGrid>> = {
   village_well: buildWellGrid,
   village_fountain: buildFountainGrid,
@@ -179,6 +215,10 @@ const VILLAGE_PROP_BUILDERS: Readonly<Record<string, () => VillageVoxelGrid>> = 
   village_garden: buildGardenGrid,
   village_fence: buildFenceGrid,
   village_signpost: buildSignpostGrid,
+  modern_streetlight: buildModernStreetlightGrid,
+  modern_bench: buildModernBenchGrid,
+  modern_planter: buildModernPlanterGrid,
+  modern_bollard: buildModernBollardGrid,
 };
 
 /** Returns a voxel proxy grid for village dressing assets, or null for non-village props. */
