@@ -332,9 +332,70 @@ const testMultiBlockTrimUvAndNoInternalCaps = (): void => {
   assertBatchUvsOneToOne(ctx.batches.get('opaque', 'timber_trim'));
 };
 
+const testSubdividedTrimAoContinuity = (): void => {
+  const house = compileStructureUnits(
+    'house.ashfox',
+    new Map<string, StructureSourceUnit>([
+      ['house.ashfox', parseStructureSource(TWO_STORY_RUSTIC_SRC, 'house.ashfox')],
+    ]),
+    {},
+    relPosix,
+  );
+  // Sample beside ground corner wall (x=2, y=1, z=12) where neighbors create non-uniform AO across all 6 faces.
+  const ctx = makeMeshCtx(house.grid, house.lighting);
+  emitTrimBox(
+    { ctx, scratch: makeScratch(), profile: resolveTrimProfile('rustic') },
+    [2, 1, 12],
+    [2, 1, 13],
+    { from: [0, 0, 0], to: [32, 32, 32], tileOverride: 'timber_trim' },
+    0,
+  );
+  const batch = ctx.batches.get('opaque', 'timber_trim');
+  const pos = batch.positions.toArray();
+  const nrm = batch.normals.toArray();
+  const col = batch.colors.toArray();
+  const seen = new Map<string, readonly [number, number, number]>();
+  let sharedChecked = 0;
+  let minR = Infinity;
+  let maxR = -Infinity;
+  for (let i = 0; i < pos.length / 3; i += 1) {
+    const r = col[i * 3]!;
+    const g = col[i * 3 + 1]!;
+    const b = col[i * 3 + 2]!;
+    minR = Math.min(minR, r);
+    maxR = Math.max(maxR, r);
+    const key = [
+      Math.round(pos[i * 3]! * 1e4),
+      Math.round(pos[i * 3 + 1]! * 1e4),
+      Math.round(pos[i * 3 + 2]! * 1e4),
+      Math.round(nrm[i * 3]!),
+      Math.round(nrm[i * 3 + 1]!),
+      Math.round(nrm[i * 3 + 2]!),
+    ].join(',');
+    const prev = seen.get(key);
+    if (prev) {
+      sharedChecked += 1;
+      assert.ok(
+        Math.abs(prev[0] - r) < 1e-6 &&
+          Math.abs(prev[1] - g) < 1e-6 &&
+          Math.abs(prev[2] - b) < 1e-6,
+        `shared vertex ${key} AO seam: (${prev.join(',')}) vs (${r},${g},${b})`,
+      );
+    } else {
+      seen.set(key, [r, g, b]);
+    }
+  }
+  assert.ok(maxR - minR > 0.05, `expected non-uniform corner AO gradient, got ${minR}..${maxR}`);
+  assert.ok(
+    sharedChecked >= 12,
+    `expected >= 12 shared vertices across subdivided faces, got ${sharedChecked}`,
+  );
+};
+
 const main = async (): Promise<void> => {
   testFlowerBoxFlushOnWallAndTavern();
   testMultiBlockTrimUvAndNoInternalCaps();
+  testSubdividedTrimAoContinuity();
   console.log('ashfox trim UV and flower box tests ok');
 };
 

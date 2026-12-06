@@ -8,7 +8,7 @@ import {
   emitRuns,
   layerHasMaskMatch,
 } from '../mesh/greedyMask';
-import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
+import { computeFaceShade, FACE_CORNER_TABLE, SHARED_FACE_SHADE } from '../mesh/lighting';
 import { writeSpecBoxUv } from '../mesh/faceTexture';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import {
@@ -72,6 +72,36 @@ const SUB_BOX_SCRATCH: {
 } = { from: [0, 0, 0], to: [0, 0, 0] };
 const SUB_FROM: [number, number, number] = [0, 0, 0];
 const SUB_TO: [number, number, number] = [0, 0, 0];
+const SUB_COLORS: number[] = new Array<number>(12).fill(1);
+
+const bilerpCornerColor = (src: readonly number[], u: number, v: number, ch: number): number =>
+  (src[ch]! * (1 - u) + src[3 + ch]! * u) * (1 - v) +
+  (src[9 + ch]! * (1 - u) + src[6 + ch]! * u) * v;
+
+const writeSubQuadColors = (
+  src: readonly number[],
+  dir: (typeof DIRS6)[number],
+  a: 0 | 2,
+  b: 1 | 2,
+  fa0: number,
+  fa1: number,
+  fb0: number,
+  fb1: number,
+): void => {
+  const tbl = FACE_CORNER_TABLE[dir];
+  const flipA = tbl[a]! === 1;
+  const flipB = tbl[b]! === 1;
+  for (let c = 0; c < 4; c += 1) {
+    const pa = tbl[c * 3 + a] ? fa1 : fa0;
+    const pb = tbl[c * 3 + b] ? fb1 : fb0;
+    const u = flipA ? 1 - pa : pa;
+    const v = flipB ? 1 - pb : pb;
+    const base = c * 3;
+    SUB_COLORS[base] = bilerpCornerColor(src, u, v, 0);
+    SUB_COLORS[base + 1] = bilerpCornerColor(src, u, v, 1);
+    SUB_COLORS[base + 2] = bilerpCornerColor(src, u, v, 2);
+  }
+};
 
 const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number, number])[] => {
   if (max16 - min16 <= 16 + 1e-6) return [[min16, max16]];
@@ -102,8 +132,10 @@ const emitSubdividedTrimFace = (
   flip: boolean,
 ): number => {
   const [a, b] = faceAxes(dir);
-  const uSegs = splitTrimAxis(spec.from[a], spec.to[a]);
-  const vSegs = splitTrimAxis(spec.from[b], spec.to[b]);
+  const [minA, spanA] = [spec.from[a], spec.to[a] - spec.from[a]];
+  const [minB, spanB] = [spec.from[b], spec.to[b] - spec.from[b]];
+  const uSegs = splitTrimAxis(minA, spec.to[a]);
+  const vSegs = splitTrimAxis(minB, spec.to[b]);
   SUB_BOX_SCRATCH.from[0] = spec.from[0];
   SUB_BOX_SCRATCH.from[1] = spec.from[1];
   SUB_BOX_SCRATCH.from[2] = spec.from[2];
@@ -114,12 +146,15 @@ const emitSubdividedTrimFace = (
   for (const [a0, a1] of uSegs) {
     SUB_BOX_SCRATCH.from[a] = a0;
     SUB_BOX_SCRATCH.to[a] = a1;
+    const [fa0, fa1] = spanA > 1e-6 ? [(a0 - minA) / spanA, (a1 - minA) / spanA] : [0, 1];
     for (const [b0, b1] of vSegs) {
       SUB_BOX_SCRATCH.from[b] = b0;
       SUB_BOX_SCRATCH.to[b] = b1;
+      const [fb0, fb1] = spanB > 1e-6 ? [(b0 - minB) / spanB, (b1 - minB) / spanB] : [0, 1];
       writeSpecBoxBounds(SUB_FROM, SUB_TO, pos, SUB_BOX_SCRATCH, hw, hd);
       writeSpecBoxUv(dir, SUB_BOX_SCRATCH, uvs);
-      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, colors, flip);
+      writeSubQuadColors(colors, dir, a, b, fa0, fa1, fb0, fb1);
+      pushQuad(batch, dir, SUB_FROM, SUB_TO, uvs, SUB_COLORS, flip);
       count += 1;
     }
   }
