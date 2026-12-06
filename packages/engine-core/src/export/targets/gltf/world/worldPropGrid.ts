@@ -1,7 +1,85 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { srgb, toLinear, type SrgbRgb } from '../../../../textures/colorSpace';
+import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import type { LinearVertexColors, VertexColorWriter } from '../../../../textures/vertexColor';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import type { FloraCellId } from './worldFloraTex';
+
+export interface PropMeshDraft {
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[] | null;
+  readonly indices: number[];
+  readonly colors: VertexColorWriter;
+}
+
+export interface FaceSpec {
+  readonly d: readonly [number, number, number];
+  readonly sliceAxis: 0 | 1 | 2;
+  readonly uAxis: 0 | 1 | 2;
+  readonly vAxis: 0 | 1 | 2;
+  readonly c: readonly (readonly [number, number, number])[];
+}
+
+export type Vec3 = readonly [number, number, number];
+
+export const PROP_TEXELS_PER_METER = 64;
+
+const faceSpec = (
+  d: readonly [number, number, number],
+  sliceAxis: 0 | 1 | 2,
+  uAxis: 0 | 1 | 2,
+  vAxis: 0 | 1 | 2,
+  c: readonly (readonly [number, number, number])[],
+): FaceSpec => ({ d, sliceAxis, uAxis, vAxis, c });
+
+export const VOXEL_FACES: readonly FaceSpec[] = [
+  faceSpec([0, 1, 0], 1, 0, 2, [
+    [0, 1, 0],
+    [0, 1, 1],
+    [1, 1, 1],
+    [1, 1, 0],
+  ]),
+  faceSpec([0, -1, 0], 1, 0, 2, [
+    [0, 0, 1],
+    [0, 0, 0],
+    [1, 0, 0],
+    [1, 0, 1],
+  ]),
+  faceSpec([0, 0, 1], 2, 0, 1, [
+    [0, 0, 1],
+    [1, 0, 1],
+    [1, 1, 1],
+    [0, 1, 1],
+  ]),
+  faceSpec([0, 0, -1], 2, 0, 1, [
+    [1, 0, 0],
+    [0, 0, 0],
+    [0, 1, 0],
+    [1, 1, 0],
+  ]),
+  faceSpec([1, 0, 0], 0, 2, 1, [
+    [1, 0, 1],
+    [1, 0, 0],
+    [1, 1, 0],
+    [1, 1, 1],
+  ]),
+  faceSpec([-1, 0, 0], 0, 2, 1, [
+    [0, 0, 0],
+    [0, 0, 1],
+    [0, 1, 1],
+    [0, 1, 0],
+  ]),
+];
+
+export const modPos = (v: number, m: number): number => ((v % m) + m) % m;
+export const packSliceKey = (cu: number, cv: number): number => ((cv + 512) << 11) | (cu + 512);
+export const packSrgbKey = (rgb: SrgbRgb): number =>
+  (Math.round(rgb[0] * 255) << 16) | (Math.round(rgb[1] * 255) << 8) | Math.round(rgb[2] * 255);
+
+export const normVec = (x: number, y: number, z: number, fallback: Vec3): Vec3 => {
+  const len = Math.hypot(x, y, z);
+  return len > 1e-4 ? [x / len, y / len, z / len] : fallback;
+};
 
 export interface PropCell {
   readonly role: PropSurfaceRole;
@@ -14,17 +92,65 @@ export interface VoxelGrid {
   readonly cells: ReadonlyMap<number, PropCell | SrgbRgb>;
 }
 
-/** One outer rim sprig accent anchored on a crown perimeter corner in prop local metres. */
-export interface BotanicalCard {
-  readonly cell: FloraCellId;
-  readonly origin: readonly [number, number, number];
-  readonly tip: readonly [number, number, number];
-  readonly halfWidth: number;
-  readonly rollRad: number;
-  readonly innerTint: ReturnType<typeof toLinear>;
-  readonly outerTint: ReturnType<typeof toLinear>;
-  readonly swayWeight: number;
+export interface PropFoliageGeometry {
+  readonly positions: readonly number[];
+  readonly normals: readonly number[];
+  readonly uvs: readonly number[];
+  readonly uv1: readonly number[];
+  readonly colors: LinearVertexColors;
+  readonly indices: readonly number[];
 }
+
+export interface CrownSwaySpec {
+  readonly pivotY: number;
+  readonly maxY: number;
+  readonly maxR: number;
+  readonly packedUv1X: number;
+}
+
+/** Computes scale-invariant cantilever sway weight [0..1] shared across trunk, core, and outer leaf shells. */
+export const crownSwayWeight = (
+  px: number,
+  py: number,
+  pz: number,
+  sway: CrownSwaySpec,
+): number => {
+  const hFrac = clamp01((py - sway.pivotY) / Math.max(0.5, sway.maxY - sway.pivotY));
+  const rFrac = clamp01(Math.hypot(px, pz) / Math.max(0.5, sway.maxR));
+  return clamp01(hFrac * 0.72 + rFrac * 0.28);
+};
+
+/** Computes grounded cantilever sway weight for trunk + root vertices so `y === 0` stays pinned. */
+export const trunkSwayWeight = (
+  px: number,
+  py: number,
+  pz: number,
+  sway: CrownSwaySpec,
+): number => {
+  if (py <= 1e-4) return 0;
+  if (sway.pivotY > 0 && py < sway.pivotY) {
+    return crownSwayWeight(px, sway.pivotY, pz, sway) * clamp01(py / sway.pivotY);
+  }
+  return crownSwayWeight(px, py, pz, sway);
+};
+
+/** Derives the unified cantilever wind sway specification for a voxel foliage crown. */
+export const buildCrownSwaySpec = (grid: VoxelGrid, seed: number): CrownSwaySpec => {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let maxR = 0.5;
+  for (const k of grid.cells.keys()) {
+    const [x, y, z] = [decodeVoxelX(k), decodeVoxelY(k), decodeVoxelZ(k)];
+    minY = Math.min(minY, y * grid.size);
+    maxY = Math.max(maxY, (y + 1) * grid.size);
+    maxR = Math.max(maxR, Math.hypot(x * grid.size, z * grid.size) + grid.size * 0.5);
+  }
+  const pivotY = minY <= grid.size ? 0 : Math.max(0, minY - grid.size * 0.5);
+  const spanH = Math.max(0.5, maxY - pivotY);
+  const hQ = Math.max(1, Math.round(spanH * 64));
+  const phase01 = 0.001 + 0.998 * ((seed & 0xffff) / 65535);
+  return { pivotY, maxY, maxR, packedUv1X: hQ + phase01 };
+};
 
 const PROP_VOXEL_BIAS = 512;
 const PROP_VOXEL_MASK = 0x3ff;
@@ -95,16 +221,16 @@ export const pruneDisconnected = (cells: Map<number, PropCell>): void => {
   for (const key of cells.keys()) if (!visited.has(key)) cells.delete(key);
 };
 
-const LEAF_TEMP_BUCKETS = 4;
+const LEAF_TEMP_BUCKETS = 3;
 
 const tempBucketTint = (shadowRgb: SrgbRgb, topRgb: SrgbRgb, bucket: number): SrgbRgb => {
-  const t = bucket / (LEAF_TEMP_BUCKETS - 1);
-  // Cool forest-teal shadow (0.52x) -> warm sunlit chartreuse (1.08x) across discrete tiers.
-  const cool: SrgbRgb = srgb(shadowRgb[0] * 0.44, shadowRgb[1] * 0.56, shadowRgb[2] * 0.58);
+  const t = bucket / Math.max(1, LEAF_TEMP_BUCKETS - 1);
+  // Subtle 6-face-symmetric interior overhang cool tint (preserving <1.25 linear top/bottom invariance).
+  const cool: SrgbRgb = srgb(shadowRgb[0] * 0.9, shadowRgb[1] * 0.93, shadowRgb[2] * 0.94);
   const warm: SrgbRgb = srgb(
-    Math.min(1, topRgb[0] * 1.06),
-    Math.min(1, topRgb[1] * 1.08),
-    Math.min(1, topRgb[2] * 0.86),
+    Math.min(1, topRgb[0]),
+    Math.min(1, topRgb[1]),
+    Math.min(1, topRgb[2]),
   );
   return srgb(
     cool[0] + (warm[0] - cool[0]) * t,
@@ -120,17 +246,17 @@ const crownCellExposure = (
   z: number,
 ): number => {
   let overhang = 0;
-  for (let dy = 2; dy <= 5; dy += 1) {
+  for (let dy = 1; dy <= 3; dy += 1) {
     if (raw.has(voxelKey(x, y + dy, z))) {
       overhang = 1;
       break;
     }
   }
   const hasAbove = raw.has(voxelKey(x, y + 1, z));
-  return !hasAbove && overhang === 1 ? 0.0 : overhang === 1 ? 0.55 : 1.0;
+  return !hasAbove && overhang === 1 ? 0.15 : overhang === 1 ? 0.65 : 1.0;
 };
 
-/** Applies 3D cavity AO + vertical color-temperature gradient quantized into mergeable buckets. */
+/** Applies 3D cavity exposure tinting quantized into mergeable buckets (preserving 6-face isotropy). */
 export const shadeLeafVolume = (
   raw: ReadonlyMap<number, PropSurfaceRole>,
   voxelSize: number,
@@ -138,14 +264,6 @@ export const shadeLeafVolume = (
   topRgb: SrgbRgb,
   overrideTints?: ReadonlyMap<number, SrgbRgb>,
 ): VoxelGrid => {
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const key of raw.keys()) {
-    const y = decodeVoxelY(key);
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  const spanY = Math.max(1, maxY - minY);
   const palette = Array.from({ length: LEAF_TEMP_BUCKETS }, (_, b) =>
     tempBucketTint(shadowRgb, topRgb, b),
   );
@@ -158,10 +276,9 @@ export const shadeLeafVolume = (
     }
     const [x, y, z] = [decodeVoxelX(key), decodeVoxelY(key), decodeVoxelZ(key)];
     const exp = crownCellExposure(raw, x, y, z);
-    const band = Math.floor(clamp01((y - minY) / spanY) * 3.99) / 3;
     const bucket = Math.min(
       LEAF_TEMP_BUCKETS - 1,
-      Math.max(0, Math.round(clamp01(exp * 0.45 + band * 0.55) * (LEAF_TEMP_BUCKETS - 1))),
+      Math.max(0, Math.round(clamp01(exp) * (LEAF_TEMP_BUCKETS - 1))),
     );
     cells.set(key, { role, tint: palette[bucket]! });
   }

@@ -242,26 +242,29 @@ const runThreeWorldRuntimeTest = async (
       const owner = new THREE.Group();
       owner.userData = { ashfox: { lod: { distances: [0, 96, 240] } } };
       const lod0 = mkMesh('LOD0');
-      const floraMat = new THREE.MeshStandardMaterial({ name: 'world_flora_mask' });
-      floraMat.userData = {
-        ashfoxFlora: { windSway: true, swayAmplitude: 0.14, swayFrequency: 1.6 },
+      const mkMeshMat = (matName: string, name: string, amp: number, freq?: number): THREE.Mesh => {
+        const m = new THREE.MeshStandardMaterial({ name: matName });
+        m.userData = {
+          ashfoxFlora: {
+            windSway: true,
+            swayAmplitude: amp,
+            ...(freq ? { swayFrequency: freq } : {}),
+          },
+        };
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), m);
+        mesh.name = name;
+        mesh.castShadow = true;
+        return mesh;
       };
-      const floraMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), floraMat);
-      floraMesh.name = `${path.basename(url, '.glb')}_LOD0_flora`;
-      lod0.add(floraMesh);
-      const scatterMat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
-      const leafBlockMat = new THREE.MeshStandardMaterial({ name: 'world_leaf_block' });
-      leafBlockMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.1 } };
-      const foliageMat = new THREE.MeshStandardMaterial({ name: 'world_foliage_mask' });
-      foliageMat.userData = { ashfoxFlora: { windSway: true, swayAmplitude: 0.1 } };
-      const treeMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), [
-        scatterMat,
-        leafBlockMat,
-        foliageMat,
-      ]);
-      treeMesh.name = 'scatter_pine_tree';
-      treeMesh.castShadow = true;
-      owner.add(lod0, mkMesh('LOD1'), treeMesh);
+      lod0.add(
+        mkMeshMat('world_flora_mask', `${path.basename(url, '.glb')}_LOD0_flora`, 0.14, 1.6),
+      );
+      owner.add(
+        lod0,
+        mkMesh('LOD1'),
+        mkMeshMat('world_scatter', 'scatter_pine_trunk', 0.1),
+        mkMeshMat('world_leaf_block', 'scatter_pine_leaf', 0.1),
+      );
       g.add(owner);
       return { scene: g, animations: [] };
     },
@@ -336,14 +339,8 @@ const runThreeWorldRuntimeTest = async (
   assert.deepEqual(
     sidecarFailChunk.lod.levels.map((lv) => lv.distance),
     [0, 96],
-    'chunk LOD must use the distances declared on its owning node',
   );
-
-  assert.equal(
-    world.activeTimeStage,
-    'golden_hour',
-    'runtime starts at the authored atmosphere stage',
-  );
+  assert.equal(world.activeTimeStage, 'golden_hour');
   assert.equal(world.setTimeStage('night')?.stage, 'night');
   assert.equal(world.setWeather('snowstorm'), undefined, 'temperate world ships no snowstorm');
   assert.equal(world.setWeather('rain')?.preset, 'rain');
@@ -394,7 +391,7 @@ const runThreeWorldRuntimeTest = async (
     secondDisposed = true;
     origMatDispose();
   };
-  const extractTimeUniform = (mat: THREE.MeshStandardMaterial): { value: number } => {
+  const extractTimeUniform = (mat: THREE.Material): { value: number } => {
     const shader = {
       uniforms: {} as Record<string, { value: number }>,
       vertexShader: '#include <begin_vertex>',
@@ -407,55 +404,52 @@ const runThreeWorldRuntimeTest = async (
   };
   const firstTime = extractTimeUniform(firstMat);
   const secondTime = extractTimeUniform(secondMat);
-  const pine = world.getLoadedChunks()[0]!.root.getObjectByName('scatter_pine_tree') as THREE.Mesh;
-  assert.ok(pine && pine.castShadow, 'tree leaf blocks & rim sprigs preserve castShadow = true');
-  const pineMats = pine.material as THREE.Material[];
-  assert.equal(pineMats[0]!.name, 'world_scatter');
-  assert.equal(pineMats[1]!.name, 'world_leaf_block');
-  const pineLeafBlockTime = extractTimeUniform(pineMats[1] as THREE.MeshStandardMaterial);
-  const pineFoliageTime = extractTimeUniform(pineMats[2] as THREE.MeshStandardMaterial);
+  const chunk0 = world.getLoadedChunks()[0]!;
+  const pineTrunk = chunk0.root.getObjectByName('scatter_pine_trunk') as THREE.Mesh;
+  const pineLeaf = chunk0.root.getObjectByName('scatter_pine_leaf') as THREE.Mesh;
+  assert.ok(pineTrunk?.castShadow, 'opaque world_scatter inner core & trunk castShadow = true');
+  assert.ok(
+    pineTrunk.customDepthMaterial instanceof THREE.MeshDepthMaterial,
+    'swaying shadow depth mat',
+  );
+  assert.ok(pineLeaf && !pineLeaf.castShadow, 'MASK world_leaf_block castShadow = false');
+  const pineTrunkTime = extractTimeUniform(pineTrunk.material as THREE.MeshStandardMaterial);
+  const pineDepthTime = extractTimeUniform(pineTrunk.customDepthMaterial);
+  const pineLeafBlockTime = extractTimeUniform(pineLeaf.material as THREE.MeshStandardMaterial);
   world.updateFlora(1.25);
   secondWorld.updateFlora(3.5);
   assert.equal(firstTime.value, 1.25);
+  assert.equal(pineTrunkTime.value, 1.25);
+  assert.equal(pineDepthTime.value, 1.25);
   assert.equal(pineLeafBlockTime.value, 1.25);
-  assert.equal(pineFoliageTime.value, 1.25);
   assert.equal(secondTime.value, 3.5);
   secondWorld.dispose();
   assert.equal(secondDisposed, true, 'disposing world disposes cloned flora materials');
   world.updateFlora(0.75);
   assert.equal(firstTime.value, 2.0, 'disposing one world handle does not freeze another');
+  assert.equal(pineDepthTime.value, 2.0, 'customDepthMaterial stays synced with uFloraTime');
 
   const firstChunk = world.getLoadedChunks()[0]!;
   assert.equal(world.unloadChunk(firstChunk.cx, firstChunk.cz), true);
-  assert.ok(
-    drawnHorizonCells().has(`${firstChunk.cx}_${firstChunk.cz}`),
-    'horizon returns on unload',
-  );
+  assert.ok(drawnHorizonCells().has(`${firstChunk.cx}_${firstChunk.cz}`), 'horizon returns');
   await new Promise((r) => setTimeout(r, 0));
-  assert.ok(
-    disposedGeoms > beforeDispose,
-    'unloading streamed chunk must reclaim template GPU resources',
-  );
+  assert.ok(disposedGeoms > beforeDispose, 'unloading chunk reclaims template GPU resources');
   world.dispose();
   await new Promise((r) => setTimeout(r, 0));
-  assert.ok(
-    disposedGeoms >= beforeDispose + 4,
-    'disposing world must reclaim horizon and canopy templates',
-  );
+  assert.ok(disposedGeoms >= beforeDispose + 4, 'disposing world reclaims horizon and canopy');
   assert.equal(scene.children.includes(world.root), false);
 
   // Verify ?v=<hash> query propagates onto horizon, chunks, and .nav.bin/.height.bin sidecars.
   const versioned = await runtime.loadWorld('assets/skyward/skyward_vale.world.json?v=ver123456');
   await versioned.loadChunk(0, 0);
   const loadedV = requestedUrls.filter((u) => u.includes('?v=ver123456'));
-  for (const f of [
+  const sidecars = [
     'world_horizon.glb',
     'chunks/c_0_0.glb',
     'chunks/c_0_0.height.bin',
     'chunks/c_0_0.nav.bin',
-  ]) {
-    assert.ok(loadedV.some((u) => u.endsWith(`${f}?v=ver123456`)));
-  }
+  ];
+  for (const f of sidecars) assert.ok(loadedV.some((u) => u.endsWith(`${f}?v=ver123456`)));
   versioned.dispose();
 
   runtime.dispose();

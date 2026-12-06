@@ -46,12 +46,14 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     'shaders/ashfox_terrain_arr.gdshader',
   ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
   const floraShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
+  const scatterShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
   const crowdBase = extractCrowdBase(
     readSdkLibraryFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
   );
   const shaderConsts = [
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
+    `const ASHFOX_WORLD_SCATTER_SHADER := ${JSON.stringify(scatterShader)}`,
     `const ASHFOX_TERRAIN_ARRAY_SHADER := ${JSON.stringify(terrainArrShader)}`,
     'const ASHFOX_TERRAIN_POM_SHADER := ASHFOX_TERRAIN_ARRAY_SHADER',
   ].join('\n');

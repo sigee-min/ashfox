@@ -109,19 +109,18 @@ const HERO_FURNITURE = new Set([
   'modern_bollard',
 ]);
 
-/** Resolves trunk, optional leaf-block crown, optional rim sprigs, and optional arch LOD1 geometry. */
+/** Resolves trunk, optional leaf-block crown, and optional arch LOD1 geometry. */
 export const resolvePropBundle = (asset: string) => {
   const arch = buildArchGeometry(asset);
   if (arch) {
     return {
       trunk: arch,
       leafBlocks: null,
-      foliage: null,
       lod1: buildArchLod1Geometry(asset),
     };
   }
   const b = buildProceduralPropBundle(asset);
-  return { trunk: b.trunk, leafBlocks: b.leafBlocks, foliage: b.foliage, lod1: null };
+  return { trunk: b.trunk, leafBlocks: b.leafBlocks, lod1: null };
 };
 
 /** Merges static low-priority village furniture props into one chunk-local mesh to cap draw calls. */

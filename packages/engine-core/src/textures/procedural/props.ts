@@ -1,6 +1,7 @@
 import { clamp, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple, TexelSample } from './contract';
+import { sampleBotanicalLeafTile } from './leafTile';
 import { periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 
 const neutral = (
@@ -51,97 +52,14 @@ const quantizeTileUv = (u: number, v: number, gridPx: number): readonly [number,
   (Math.floor((((v % 1) + 1) % 1) * gridPx) + 0.5) / gridPx,
 ];
 
-interface LeafClusterSpec {
-  readonly region: string;
-  readonly cells: number;
-  readonly radius: number;
-  readonly needleStreak: boolean;
-  readonly seed: number;
-  readonly gapBias: number;
-  readonly skyRadius: number;
-  readonly skyEdge: number;
-}
+export const samplePropLeafBroad = (u: number, v: number, size = 128): TexelSample =>
+  sampleBotanicalLeafTile('broad', u, v, size);
 
-const needleStreakMask = (qu: number, qv: number, cellHash: number, enabled: boolean): boolean =>
-  !enabled || (Math.floor((qu * 64 + qv * 64 + cellHash * 3) * 2) & 3) !== 0;
+export const samplePropLeafBirch = (u: number, v: number, size = 128): TexelSample =>
+  sampleBotanicalLeafTile('birch', u, v, size);
 
-const leafClusterTier = (
-  inside: boolean,
-  f1: number,
-  sunF1: number,
-  edge: number,
-  spec: LeafClusterSpec,
-): number => {
-  if (!inside) return 0;
-  if (sunF1 > f1 + 0.04 || f1 < spec.radius * 0.38) return 3;
-  return edge < spec.gapBias + 0.07 ? 1 : 2;
-};
-
-const sampleCrispLeafClusters = (u: number, v: number, spec: LeafClusterSpec): TexelSample => {
-  // Crisp 32x32-per-0.5m (128x128 tile) periodic pixel-cluster silhouettes + sharp relief bevels.
-  const [qu, qv] = quantizeTileUv(u, v, 128);
-  const vor = periodicVoronoi2(qu, qv, spec.cells, spec.cells, 0.88, spec.seed);
-  const sunShift = periodicVoronoi2(
-    qu + 1.5 / 128,
-    qv + 1.5 / 128,
-    spec.cells,
-    spec.cells,
-    0.88,
-    spec.seed,
-  );
-  const inside =
-    vor.f1 < spec.radius &&
-    vor.edge > spec.gapBias &&
-    needleStreakMask(qu, qv, vor.cellHash, spec.needleStreak);
-  const isSkyGap = !inside && (vor.f1 >= spec.skyRadius || vor.edge <= spec.skyEdge);
-  const tier = leafClusterTier(inside, vor.f1, sunShift.f1, vor.edge, spec);
-  const lumTable = [0.51, 0.66, 0.82 + vor.cellHash * 0.08, 0.96 + vor.cellHash * 0.03] as const;
-  const heightTable = [0.1, 0.42, 0.72, 0.96] as const;
-  const roughTable = [0.95, 0.86, 0.76, 0.64] as const;
-  return neutral(
-    lumTable[tier]!,
-    heightTable[tier]!,
-    roughTable[tier]!,
-    spec.region,
-    isSkyGap ? 0 : 1,
-  );
-};
-
-export const samplePropLeafBroad = (u: number, v: number): TexelSample =>
-  sampleCrispLeafClusters(u, v, {
-    region: 'prop_leaf_broad',
-    cells: 16,
-    radius: 0.48,
-    needleStreak: false,
-    seed: 2411,
-    gapBias: 0.045,
-    skyRadius: 0.61,
-    skyEdge: 0.013,
-  });
-
-export const samplePropLeafBirch = (u: number, v: number): TexelSample =>
-  sampleCrispLeafClusters(u, v, {
-    region: 'prop_leaf_birch',
-    cells: 20,
-    radius: 0.45,
-    needleStreak: false,
-    seed: 2467,
-    gapBias: 0.065,
-    skyRadius: 0.6,
-    skyEdge: 0.015,
-  });
-
-export const samplePropLeafNeedle = (u: number, v: number): TexelSample =>
-  sampleCrispLeafClusters(u, v, {
-    region: 'prop_leaf_needle',
-    cells: 16,
-    radius: 0.49,
-    needleStreak: true,
-    seed: 2503,
-    gapBias: 0.04,
-    skyRadius: 0.6,
-    skyEdge: 0.01,
-  });
+export const samplePropLeafNeedle = (u: number, v: number, size = 128): TexelSample =>
+  sampleBotanicalLeafTile('needle', u, v, size);
 
 export const samplePropLeafFrond = (u: number, v: number): TexelSample => {
   const [qu, qv] = quantizeTileUv(u, v, 64);

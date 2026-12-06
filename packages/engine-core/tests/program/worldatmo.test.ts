@@ -175,7 +175,7 @@ world vista_probe {
   });
 }
 
-// world_leaf_block must NOT be matched by SHADOW_EXCLUDE so voxel tree crowns cast CSM shadows.
+// world_leaf_block MUST be matched by SHADOW_EXCLUDE (0 discard in shadows), while world_scatter casts CSM shadows.
 const renderAtmoSrc = fs.readFileSync(
   path.resolve(__dirname, '../../../../library/sdk/three/v185/worldAtmo.ts'),
   'utf8',
@@ -186,7 +186,8 @@ const shadowExclude = new RegExp(
   shadowReMatch[1]!.slice(1, shadowReMatch[1]!.lastIndexOf('/')),
   'i',
 );
-assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), false);
+assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), true);
+assert.equal(shadowExclude.test('scatter_oak_tree world_scatter'), false);
 assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
 
 console.log('world atmosphere authority tests ok');

@@ -418,7 +418,7 @@ namespace Ashfox.Runtime
                 if (r.material.HasProperty("_BumpMap")) r.material.SetTextureOffset("_BumpMap", off);
             }
         }
-        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_foliage_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal))));
+        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_foliage_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal))));
         private static void BindFloraRenderers(GameObject scope)
         {
             if (scope == null) return;
@@ -432,20 +432,22 @@ namespace Ashfox.Runtime
                 if (isGround || isMicro) r.gameObject.layer = AshfoxReflDetailLayer;
                 if (!IsFloraRenderer(r)) continue;
                 bool isLeafBlock = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal);
-                r.shadowCastingMode = isGround ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+                bool isScatter = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal);
+                r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
-                var targetSh = isLeafBlock ? leafSh : foliageSh;
+                var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;
                 if (targetSh != null && r.sharedMaterial != null && r.sharedMaterial.shader != targetSh) {
                     var src = r.sharedMaterial; var dst = new Material(targetSh) { name = src.name };
                     if (src.HasProperty("_BaseMap")) dst.SetTexture("_MainTex", src.GetTexture("_BaseMap")); else if (src.HasProperty("_MainTex")) dst.SetTexture("_MainTex", src.GetTexture("_MainTex"));
                     if (src.HasProperty("_BaseColor")) dst.SetColor("_Color", src.GetColor("_BaseColor")); else if (src.HasProperty("_Color")) dst.SetColor("_Color", src.GetColor("_Color"));
-                    if (isLeafBlock) {
+                    if (isLeafBlock || isScatter) {
                         if (src.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
                         if (src.HasProperty("_BumpScale")) dst.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));
                         if (src.HasProperty("_MetallicGlossMap")) dst.SetTexture("_MetallicGlossMap", src.GetTexture("_MetallicGlossMap"));
                         if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
                         if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));
-                        if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff")); else dst.SetFloat("_Cutoff", 0.5f);
+                        if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); }
+                        else { dst.SetFloat("_IsOpaque", 0f); if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff")); else dst.SetFloat("_Cutoff", 0.5f); }
                     } else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
                     dst.SetFloat("_FloraAmp", isGround ? 0.14f : 0.10f);
                     dst.SetFloat("_FloraFreq", isGround ? 1.6f : 1.15f);

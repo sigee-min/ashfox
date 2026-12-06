@@ -29,7 +29,6 @@ import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import {
   appendChunkScatterNodes,
   buildScatterMaterial,
-  buildTreeFoliageMaterial,
   buildTreeLeafBlockMaterial,
   expandScatterBounds,
   type InstancedWorldProp,
@@ -316,14 +315,7 @@ const appendFoliageScatter = (
   maxLod0Draws: number,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
-  let foliageMatIdx = -1;
   let leafBlockMatIdx = -1;
-  const ensureFoliageMatIdx = (): number => {
-    if (foliageMatIdx < 0) {
-      foliageMatIdx = slots.materials.push(buildTreeFoliageMaterial(FLORA_BASE_TEXTURE_INDEX)) - 1;
-    }
-    return foliageMatIdx;
-  };
   const ensureLeafBlockMatIdx = (): number => {
     if (leafBlockMatIdx < 0) {
       leafBlockMatIdx =
@@ -338,7 +330,7 @@ const appendFoliageScatter = (
     nodes,
     children,
     scatterMatIdx,
-    { leafBlock: ensureLeafBlockMatIdx, foliage: ensureFoliageMatIdx },
+    { leafBlock: ensureLeafBlockMatIdx },
     maxLod0Draws,
   );
 };

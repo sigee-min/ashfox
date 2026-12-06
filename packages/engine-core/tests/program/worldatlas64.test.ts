@@ -182,7 +182,16 @@ for (const role of PROP_SURFACE_ROLES) {
     );
   }
   const pxCount = baseTile.length / 4;
-  assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
+  const isShingledLeaf =
+    role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle';
+  if (isShingledLeaf) {
+    assert.ok(
+      minLum >= 16 && minLum <= 60 && maxLum >= 140 && maxLum - minLum >= 100,
+      `${role} foliage cavity/highlight range [${minLum}, ${maxLum}]`,
+    );
+  } else {
+    assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
+  }
   assert.ok(maxSlope > 0.02, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
   assert.ok(maxH - minH > 20, `${role} height map has relief`);
   if (role !== 'prop_water') assert.ok(minAo < 252, `${role} ORM R channel encodes cavity AO`);

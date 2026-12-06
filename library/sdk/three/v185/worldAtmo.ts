@@ -29,7 +29,7 @@ const AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
 const AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
 const AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 const AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
-const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora/i;
+const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block/i;
 
 export interface AshfoxAtmoOptions {
   readonly fastSoftware?: boolean;

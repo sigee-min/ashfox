@@ -76,7 +76,7 @@ assert.equal(withoutNs.result!.namespace, null);
 assert.equal(withoutNs.result!.matches[0]?.module, 'structure/interior/tavern');
 assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('TavernBar'));
 
-for (const foliageExport of ['OakTree', 'BirchTree', 'PineTree', 'Bush']) {
+for (const foliageExport of ['OakTree', 'BirchTree', 'PineTree', 'Bush', 'Hedge']) {
   const folRes = searchJson(['search', foliageExport, '--limit', '3']);
   assert.equal(folRes.result!.matches[0]?.module, 'model/nature/foliage');
   assert.ok(folRes.result!.matches[0]!.matchedExports.includes(foliageExport));
