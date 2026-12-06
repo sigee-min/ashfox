@@ -1,0 +1,152 @@
+import {
+  ASHFOX_REFL_DETAIL_LAYER,
+  DEFAULT_ASHFOX_SETTINGS,
+  WORLD_ATMO_TUNING,
+  WORLD_WATER_TUNING,
+  formatShaderFloat,
+} from '../../settings';
+import {
+  VFX_BURST_MATERIAL_PREFIX,
+  VFX_ELEMENT_MATERIAL_PREFIX,
+  VFX_RUNTIME_BLEND,
+} from '../../vfx/blendRuntime';
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+
+const T = WORLD_WATER_TUNING;
+const A = WORLD_ATMO_TUNING;
+const f = formatShaderFloat;
+
+const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
+  pairs.map(([k, v]) => `#define ${k} ${v}`).join('\n');
+
+export const buildGodotSkyDefines = (): string =>
+  gdDefineBlock([
+    ['ASHFOX_SKY_CLOUD_COVERAGE', A.cloudCoverage.toFixed(2)],
+    ['ASHFOX_SKY_RAYLEIGH_ZENITH_POWER', f(A.rayleighZenithPower)],
+    ['ASHFOX_SKY_HORIZON_HAZE_FALLOFF', f(A.horizonHazeFalloff)],
+    ['ASHFOX_SKY_HORIZON_HAZE_STRENGTH', f(A.horizonHazeStrength)],
+    ['ASHFOX_SKY_MIE_ANISOTROPY', f(A.mieAnisotropy)],
+    ['ASHFOX_SKY_MIE_GLOW_STRENGTH', f(A.mieGlowStrength)],
+    ['ASHFOX_SKY_SUN_HALO_WIDE_POWER', f(A.sunHaloWidePower)],
+    ['ASHFOX_SKY_SUN_HALO_WIDE_GAIN', f(A.sunHaloWideGain)],
+    ['ASHFOX_SKY_SUN_HALO_CORE_POWER', f(A.sunHaloCorePower)],
+    ['ASHFOX_SKY_SUN_HALO_CORE_GAIN', f(A.sunHaloCoreGain)],
+    ['ASHFOX_SKY_CLOUD_LAYER1_SCALE', f(A.cloudLayer1Scale)],
+    ['ASHFOX_SKY_CLOUD_SPEED_X', f(A.cloudSpeedX)],
+    ['ASHFOX_SKY_CLOUD_SPEED_Z', f(A.cloudSpeedZ)],
+    ['ASHFOX_SKY_CLOUD_WARM_TOP_MIX', f(A.cloudWarmTopMix)],
+    ['ASHFOX_SKY_CLOUD_LAYER2_SCALE', f(A.cloudLayer2Scale)],
+    ['ASHFOX_SKY_CLOUD_SPEED_X2', f(A.cloudSpeedX * 1.45)],
+    ['ASHFOX_SKY_CLOUD_SPEED_Z2', f(A.cloudSpeedZ * 0.8)],
+    ['ASHFOX_SKY_CLOUD_HORIZON_FADE_MIN', f(A.cloudHorizonFadeMin)],
+    ['ASHFOX_SKY_CLOUD_HORIZON_FADE_MAX', f(A.cloudHorizonFadeMax)],
+    ['ASHFOX_SKY_CLOUD_DENSITY_OPACITY', f(A.cloudDensityOpacity)],
+    ['ASHFOX_SKY_SUN_DISC_INNER_COS', f(A.sunDiscInnerCos)],
+    ['ASHFOX_SKY_SUN_DISC_OUTER_COS', f(A.sunDiscOuterCos)],
+    ['ASHFOX_SKY_SUN_DISC_INTENSITY', f(A.sunDiscIntensity)],
+  ]);
+
+export const buildGodotWaterDefines = (): string => {
+  const w = DEFAULT_ASHFOX_SETTINGS.water;
+  return gdDefineBlock([
+    ['ASHFOX_WATER_FLOW_SPEED', w.flowSpeed.toFixed(2)],
+    ['ASHFOX_WATER_CLARITY', w.clarity.toFixed(2)],
+    ['ASHFOX_WATER_WAVE_HEIGHT', w.waveHeight.toFixed(2)],
+    ['ASHFOX_WATER_REFRACTION', w.refraction.toFixed(2)],
+    ['ASHFOX_WATER_FOAM_STRENGTH', w.foamStrength.toFixed(2)],
+    ['ASHFOX_WATER_CAUSTICS_STRENGTH', w.causticsStrength.toFixed(2)],
+    ['ASHFOX_WATER_GOD_RAY_STRENGTH', w.godRayStrength.toFixed(2)],
+    ['ASHFOX_WATER_UNDERWATER_CLARITY', w.underwaterClarity.toFixed(2)],
+    ['ASHFOX_WATER_FLOW_PHASE_RATE', f(T.flowPhaseRate)],
+    ['ASHFOX_WATER_FLOW_ALONG_FREQ', f(T.flowAlongFreq)],
+    ['ASHFOX_WATER_FLOW_ACROSS_FREQ', f(T.flowAcrossFreq)],
+    ['ASHFOX_WATER_FLOW_STRIDE_M', f(T.flowStrideMeters)],
+    ['ASHFOX_WATER_TOKSVIG_DIST_M', f(T.toksvigDistMeters)],
+    ['ASHFOX_WATER_FALL_VERT_MIN', f(T.fallVertMin)],
+    ['ASHFOX_WATER_FALL_VERT_MAX', f(T.fallVertMax)],
+    ['ASHFOX_WATER_DEFAULT_CAUSTICS', f(T.defaultCausticsStrength)],
+    ['ASHFOX_WATER_DEFAULT_GOD_RAYS', f(T.defaultGodRayStrength)],
+    ['ASHFOX_WATER_FRESNEL_F0', f(T.fresnelF0)],
+    ['ASHFOX_WATER_PLANAR_VALID_MIN_M', f(T.planarValidMinM)],
+    ['ASHFOX_WATER_PLANAR_VALID_MAX_M', f(T.planarValidMaxM)],
+    ['ASHFOX_WATER_PLANAR_REFL_DISTORT', f(T.planarReflDistort)],
+    ['ASHFOX_WATER_DEFAULT_CLARITY', f(T.defaultClarity)],
+    ['ASHFOX_WATER_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
+    ['ASHFOX_WATER_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
+    ['ASHFOX_WATER_STREAK_ACROSS_FREQ', f(T.streakAcrossFreq)],
+    ['ASHFOX_WATER_STREAK_HIGHLIGHT_GAIN', f(T.streakHighlightGain)],
+    ['ASHFOX_WATER_RAPIDS_SLOPE_MIN', f(T.rapidsSlopeMin)],
+    ['ASHFOX_WATER_RAPIDS_SLOPE_MAX', f(T.rapidsSlopeMax)],
+    ['ASHFOX_WATER_RAPIDS_FLOW_MIN', f(T.rapidsFlowMin)],
+    ['ASHFOX_WATER_RAPIDS_FLOW_MAX', f(T.rapidsFlowMax)],
+    ['ASHFOX_WATER_RAPIDS_MACRO_FREQ', f(T.rapidsMacroFreq)],
+    ['ASHFOX_WATER_RAPIDS_DETAIL_FREQ', f(T.rapidsDetailFreq)],
+    ['ASHFOX_WATER_RAPIDS_THRESHOLD_MIN', f(T.rapidsThresholdMin)],
+    ['ASHFOX_WATER_RAPIDS_THRESHOLD_MAX', f(T.rapidsThresholdMax)],
+    ['ASHFOX_WATER_CONTACT_FOAM_DEPTH_M', f(T.contactFoamDepthM)],
+    ['ASHFOX_WATER_DEFAULT_FOAM', f(T.defaultFoamStrength)],
+    ['ASHFOX_WATER_FOAM_COLOR', T.foamColor.map(f).join(', ')],
+    ['ASHFOX_WATER_CASCADE_ALPHA_MIN', f(T.cascadeCoreAlphaMin)],
+    ['ASHFOX_WATER_CASCADE_ALPHA_MAX', f(T.cascadeCoreAlphaMax)],
+    ['ASHFOX_WATER_SNELL_CRIT_LO', f(T.snellCritCos - 0.05)],
+    ['ASHFOX_WATER_SNELL_CRIT_HI', f(T.snellCritCos + 0.05)],
+    ['ASHFOX_WATER_SNELL_CRIT_COS', f(T.snellCritCos)],
+    ['ASHFOX_WATER_UW_TINT', T.underwaterTint.map(f).join(', ')],
+    ['ASHFOX_WATER_UW_EXT', T.underwaterExtinction.map(f).join(', ')],
+    ['ASHFOX_AERIAL_NEAR_M', f(A.aerialNearMeters)],
+    ['ASHFOX_AERIAL_MID_M', f(A.aerialMidMeters)],
+    ['ASHFOX_AERIAL_FAR_M', f(A.aerialFarMeters)],
+    ['ASHFOX_AERIAL_RAYLEIGH_GAIN', f(A.aerialRayleighGain)],
+    ['ASHFOX_AERIAL_MIE_GAIN', f(A.aerialMieGain)],
+    ['ASHFOX_WATER_BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum)],
+  ]);
+};
+
+export const buildGodotTerrainArrDefines = (): string =>
+  gdDefineBlock([
+    ['ASHFOX_POM_HEIGHT_SCALE', f(T.pomHeightScale)],
+    ['ASHFOX_POM_FADE_START_M', f(T.pomFadeStartM)],
+    ['ASHFOX_POM_FADE_END_M', f(T.pomFadeEndM)],
+    ['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
+  ]);
+
+export const buildGodotRuntimeTuningConsts = (): string => {
+  const [xa, xb, xc] = ENCOUNTER_XORSHIFT;
+  const blendEntries = Object.entries(VFX_RUNTIME_BLEND)
+    .map(([mode, b]) => `"${mode}": BaseMaterial3D.${b.godot}`)
+    .join(', ');
+  const uwTint = T.underwaterTint.map(f).join(', ');
+  return [
+    `const VFX_BLEND_MODES := { ${blendEntries} }`,
+    `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
+    `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
+    `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
+    `const ASHFOX_REFL_DETAIL_MASK: int = 1 << ${ASHFOX_REFL_DETAIL_LAYER}`,
+    `const ASHFOX_REFL_MAX_FAR_M: float = ${f(T.reflMaxFarM)}`,
+    `const ASHFOX_REFL_MAX_RES_PX: int = ${T.reflMaxResolutionPx}`,
+    `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(T.reflMicroPropRadiusM)}`,
+    `const ASHFOX_POM_SCALE: float = ${f(T.pomHeightScale)}`,
+    `const ASHFOX_POM_FADE_END_M: float = ${f(T.pomFadeEndM)}`,
+    `const ASHFOX_ATMO_FALLBACK_SUN_EL_DEG: float = ${f(A.fallbackSunElevationDeg)}`,
+    `const ASHFOX_ATMO_FALLBACK_SUN_AZ_DEG: float = ${f(A.fallbackSunAzimuthDeg)}`,
+    `const ASHFOX_ATMO_FALLBACK_SKY_COLOR := ${JSON.stringify(A.fallbackSkyColor)}`,
+    `const ASHFOX_ATMO_FALLBACK_HORIZON_COLOR := ${JSON.stringify(A.fallbackHorizonColor)}`,
+    `const ASHFOX_ATMO_FALLBACK_FOG_COLOR := ${JSON.stringify(A.fallbackFogColor)}`,
+    `const ASHFOX_ATMO_FALLBACK_FOG_DENSITY: float = ${f(A.fallbackFogDensity)}`,
+    `const ASHFOX_ATMO_GTAO_RADIUS: float = ${f(A.gtaoRadius)}`,
+    `const ASHFOX_ATMO_BLOOM_STRENGTH: float = ${f(A.bloomStrength)}`,
+    `const ASHFOX_ATMO_BLOOM_THRESHOLD: float = ${f(A.bloomThreshold)}`,
+    `const ASHFOX_ATMO_ACES_EXPOSURE: float = ${f(A.acesExposure)}`,
+    `const ASHFOX_ATMO_GRADE_CONTRAST: float = ${f(A.gradeContrast)}`,
+    `const ASHFOX_ATMO_GRADE_SATURATION: float = ${f(1 + A.gradeVibrance * 0.65)}`,
+    `const ASHFOX_ATMO_CSM_MAX_FAR: float = ${f(A.csmMaxFar)}`,
+    `const ASHFOX_ATMO_SUN_NIGHT_INTENSITY: float = ${f(A.sunNightIntensity)}`,
+    `const ASHFOX_ATMO_SUN_DAY_INTENSITY: float = ${f(A.sunDayIntensity)}`,
+    `const ASHFOX_ATMO_CLOUD_COVERAGE: float = ${f(A.cloudCoverage)}`,
+    `const ASHFOX_UW_TINT_COLOR := Color(${uwTint})`,
+    `const ASHFOX_ENCOUNTER_SEED_MIX: int = 0x${ENCOUNTER_SEED_MIX.toString(16).toUpperCase()}`,
+    `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,
+    `const ASHFOX_ENCOUNTER_XB: int = ${xb}`,
+    `const ASHFOX_ENCOUNTER_XC: int = ${xc}`,
+  ].join('\n');
+};

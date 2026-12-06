@@ -184,7 +184,11 @@ const run = async (): Promise<void> => {
     THREE.ShaderLib.standard.vertexShader,
     THREE.ShaderLib.standard.fragmentShader,
   );
-  assert.match(arrPatched.fragmentShader, /bool ashfoxFarTier = ashfoxDist > 120\.0;/);
+  assert.match(arrPatched.fragmentShader, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);
+  assert.match(
+    arrPatched.fragmentShader,
+    /bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;/,
+  );
   assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
   assert.match(arrPatched.fragmentShader, /float numLayers = mix\(4\.0, 8\.0,/);
   const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });
@@ -231,15 +235,15 @@ const run = async (): Promise<void> => {
   assert.match(WORLD_WATER_VERTEX_GLSL, /uReflMatrix/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uPlanarReflMap/);
   assert.match(threeTs, /ASHFOX_REFL_DETAIL_LAYER = 1/);
-  assert.match(threeTs, /ASHFOX_REFL_MAX_FAR_M = 220/);
-  assert.match(threeTs, /ASHFOX_REFL_MAX_RES_PX = 1024/);
+  assert.match(threeTs, /"reflMaxFarM":\s*220/);
+  assert.match(threeTs, /"reflMaxResolutionPx":\s*1024/);
   assert.match(threeTs, /ASHFOX_POM_ENABLE_UNIFORM/);
-  assert.match(threeTs, /Math\.min\(pCam\.far,\s*ASHFOX_REFL_MAX_FAR_M\)/);
-  assert.match(threeTs, /ASHFOX_REFL_MAX_RES_PX\s*\/\s*Math\.max/);
+  assert.match(threeTs, /Math\.min\(pCam\.far,\s*tuning\.reflMaxFarM\)/);
+  assert.match(threeTs, /waterTuning\.reflMaxResolutionPx\s*\/\s*Math\.max/);
   assert.match(csRuntime, /ConfigurePlanarReflection/);
   assert.match(csRuntime, /AshfoxReflDetailLayer = 1/);
-  assert.match(csRuntime, /AshfoxReflMaxFarM = 220\.0f/);
-  assert.match(csRuntime, /AshfoxReflMaxResPx = 1024/);
+  assert.match(csRuntime, /ReflMaxFarM = 220f/);
+  assert.match(csRuntime, /ReflMaxResPx = 1024/);
   assert.match(csRuntime, /HasVisibleWaterInFrustum/);
   assert.match(csRuntime, /Mathf\.Min\(mainCam\.farClipPlane,\s*AshfoxReflMaxFarM\)/);
   assert.match(csRuntime, /Shader\.SetGlobalFloat\("_AshfoxPomEnable"/);
@@ -260,7 +264,8 @@ const run = async (): Promise<void> => {
   assert.match(csWater, /_UnderwaterFactor/);
   assert.match(gdRuntime, /const ASHFOX_REFL_DETAIL_MASK: int = 1 << 1/);
   assert.match(gdRuntime, /func _has_visible_water_in_frustum\(/);
-  assert.match(gdRuntime, /pom_mid_max\s*=\s*120\.0/);
+  assert.match(gdRuntime, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);
+  assert.match(gdRuntime, /pom_mid_max\s*=\s*ASHFOX_POM_MID_TIER_MAX_M/);
   assert.match(gdRuntime, /func configure_planar_reflection\(/);
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);

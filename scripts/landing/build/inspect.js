@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { registerSdkTextExtensions } = require('../../shared/sdkLibrary');
 
 const PEAK_BAR_COUNT = 96;
 
@@ -15,6 +16,7 @@ const formatByteSize = (byteLength) => {
 let cachedEngine = null;
 let cachedAudio = null;
 const ensureTsNode = () => {
+  registerSdkTextExtensions(path.resolve(__dirname, '../../..'));
   if (!require.extensions['.ts']) {
     require('ts-node').register({
       transpileOnly: true,

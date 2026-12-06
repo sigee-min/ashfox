@@ -6,6 +6,7 @@ const esbuild = require('esbuild');
 const { DOCS_TOPICS } = require('@ashfox/internal-contracts');
 const { interpolateStableDocPlaceholders, readStable } = require('../../scripts/release/stable');
 const { collectDirectoryFiles } = require('../../scripts/shared');
+const { SDK_TEXT_LOADERS, loadSdkLibraryBundle } = require('../../scripts/shared/sdkLibrary');
 
 const repoRoot = path.resolve(__dirname, '../..');
 const distOutPath = path.join(__dirname, 'dist/ashfox.cjs');
@@ -43,6 +44,7 @@ const buildCli = () => {
     target: 'es2020',
     format: 'iife',
     globalName: 'AshfoxObserver',
+    loader: SDK_TEXT_LOADERS,
     write: false,
     minify: true,
   });
@@ -57,6 +59,7 @@ const buildCli = () => {
     target: 'es2020',
     format: 'iife',
     globalName: 'AshfoxDevViewer',
+    loader: SDK_TEXT_LOADERS,
     write: false,
     minify: true,
   });
@@ -69,6 +72,7 @@ const buildCli = () => {
     platform: 'node',
     target: 'node24',
     format: 'cjs',
+    loader: SDK_TEXT_LOADERS,
     define: {
       ASHFOX_VERSION: JSON.stringify(require('../../package.json').version),
       ASHFOX_STARTER: JSON.stringify(
@@ -78,6 +82,7 @@ const buildCli = () => {
       ASHFOX_DEV_VIEWER_BUNDLE: JSON.stringify(devViewer.outputFiles[0].text),
       ASHFOX_DOCS: JSON.stringify(loadDocsBundle()),
       ASHFOX_STD_LIBRARY: JSON.stringify(loadStdLibraryBundle()),
+      ASHFOX_SDK_LIBRARY: JSON.stringify(loadSdkLibraryBundle(repoRoot)),
     },
     banner: { js: '#!/usr/bin/env node' },
   });

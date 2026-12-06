@@ -35,7 +35,6 @@ const RAW_GLB_MAGIC_PATTERN = /\b0x46546c67\b/iu;
 const ALLOWED_GLB_MAGIC_FILES = new Set([
   'packages/engine-core/src/export/targets/gltf/mesh/glb.ts',
   'packages/engine-core/src/audit/model/performance.ts',
-  'packages/engine-core/src/sdk/godot/clips.ts',
   'packages/asset-build/src/packs/game/glbCodec.ts',
 ]);
 

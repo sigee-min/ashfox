@@ -1,17 +1,25 @@
+import worldAerialRaw from '../../../../library/sdk/three/v185/shaders/worldAerial.glsl';
+import worldGradeFragRaw from '../../../../library/sdk/three/v185/shaders/worldGrade.frag.glsl';
+import worldGradeVertRaw from '../../../../library/sdk/three/v185/shaders/worldGrade.vert.glsl';
+import worldSkyFragRaw from '../../../../library/sdk/three/v185/shaders/worldSky.frag.glsl';
+import worldSkyVertRaw from '../../../../library/sdk/three/v185/shaders/worldSky.vert.glsl';
+import worldWaterFragRaw from '../../../../library/sdk/three/v185/shaders/worldWater.frag.glsl';
+import worldWaterVertRaw from '../../../../library/sdk/three/v185/shaders/worldWater.vert.glsl';
+import { parseGlslSections } from '../../../../library/sdk/three/v185/glslSections';
+import {
+  buildSkyTuningHeader,
+  buildWaterTuningHeader,
+} from '../../../../library/sdk/three/v185/shaderHeaders';
+import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
+
+export { WORLD_GRADE_SHADER_SPEC } from '../sdk/three/tuning';
+
 export {
   ASHFOX_REFL_DETAIL_LAYER,
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
 } from '../settings';
-export {
-  WORLD_AERIAL_FRAG_BODY,
-  WORLD_AERIAL_FRAG_PARS,
-  WORLD_AERIAL_VERT_BODY,
-  WORLD_AERIAL_VERT_PARS,
-  WORLD_SKY_FRAGMENT_GLSL,
-  WORLD_SKY_VERTEX_GLSL,
-} from '../sdk/three/worldAtmo';
 export {
   WORLD_FLORA_FADE_FRAG_BODY,
   WORLD_FLORA_FADE_FRAG_PARS,
@@ -27,26 +35,35 @@ export {
   type ResolvedWorldAtmoStage,
   type WorldAtmoStageInput,
   type WorldAtmoStateInput,
-} from '../sdk/three/worldAtmoMath';
-export {
-  WORLD_GRADE_FRAGMENT_GLSL,
-  WORLD_GRADE_SHADER_SPEC,
-  WORLD_GRADE_VERTEX_GLSL,
-} from '../sdk/three/worldPost';
-export { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../sdk/three/worldWater';
-export {
-  applyObliqueClipToProjArray,
-  computeReflectedCameraPose,
-  computeUnderwaterBlend,
-  type PlanarReflPose,
-} from '../sdk/three/worldWaterPlanar';
+} from '../../../../library/sdk/three/v185/worldAtmoMath';
 export {
   ASHFOX_POM_ENABLE_UNIFORM,
   WORLD_POM_FRAG_PARS,
   WORLD_POM_FRAG_SETUP,
+  applyObliqueClipToProjArray,
   buildTerrainOrientMask,
+  computeReflectedCameraPose,
+  computeUnderwaterBlend,
   patchThreePomShaderSource,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
-} from '../sdk/three/worldWaterPom';
+  type PlanarReflPose,
+} from '../../../../library/sdk/three/v185/worldWaterMath';
+
+const AERIAL_SECTIONS = parseGlslSections(worldAerialRaw);
+
+export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
+export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
+export const WORLD_AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
+
+export const WORLD_SKY_VERTEX_GLSL = worldSkyVertRaw;
+export const WORLD_SKY_FRAGMENT_GLSL = buildSkyTuningHeader(WORLD_ATMO_TUNING) + worldSkyFragRaw;
+
+export const WORLD_GRADE_VERTEX_GLSL = worldGradeVertRaw;
+export const WORLD_GRADE_FRAGMENT_GLSL = worldGradeFragRaw;
+
+export const WORLD_WATER_VERTEX_GLSL = worldWaterVertRaw;
+export const WORLD_WATER_FRAGMENT_GLSL =
+  buildWaterTuningHeader(WORLD_WATER_TUNING, WORLD_ATMO_TUNING) + worldWaterFragRaw;

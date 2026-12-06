@@ -10,6 +10,7 @@ import {
   initPartTextures,
   stripInteriorHorizonOverlap,
 } from './worldLoadHelp';
+import { bindWorldRootPom } from './worldWaterPom';
 
 const MAX_CONCURRENT_DECODES = 4;
 const FRAME_COMMIT_BUDGET_MS = 2.5;
@@ -305,6 +306,7 @@ const commitPartsWithBudget = async (
     for (const part of parts) {
       prepareWorldPart(part, manifest, worldSize, hasChunks, floraUniforms, opts.renderer);
       root.add(part.scene);
+      bindWorldRootPom(part.scene, root);
     }
     return;
   }
@@ -323,6 +325,7 @@ const commitPartsWithBudget = async (
           const part = parts[idx++]!;
           prepareWorldPart(part, manifest, worldSize, hasChunks, floraUniforms, opts.renderer);
           root.add(part.scene);
+          bindWorldRootPom(part.scene, root);
           committed += 1;
         }
         resolve();
@@ -365,6 +368,22 @@ const createProgressTracker = (totalCount: number, onProgress?: (p: number) => v
   };
 };
 
+const mountLoadedParts = (
+  parts: readonly { readonly name: string; readonly scene: THREE.Object3D }[],
+  root: THREE.Group,
+  manifest: WorldManifestDoc,
+  worldSize: number,
+  hasChunks: boolean,
+  floraUniforms: Set<{ value: number }>,
+  renderer?: THREE.WebGLRenderer,
+): void => {
+  for (const part of parts) {
+    prepareWorldPart(part, manifest, worldSize, hasChunks, floraUniforms, renderer);
+    root.add(part.scene);
+  }
+  bindWorldRootPom(root, root);
+};
+
 /** Loads a compiled `.world.json` manifest, chunks, canopy, height bins, and structures. */
 export const loadWorldFromManifestUrl = async (
   manifestUrl: string,
@@ -400,10 +419,7 @@ export const loadWorldFromManifestUrl = async (
     for (const u of floraUniforms) u.value += dt;
   };
   const baseParts = await Promise.all(baseItems.map((item, i) => loadGlbPart(item, i)));
-  for (const part of baseParts) {
-    prepareWorldPart(part, manifest, worldSize, hasChunks, floraUniforms, opts.renderer);
-    root.add(part.scene);
-  }
+  mountLoadedParts(baseParts, root, manifest, worldSize, hasChunks, floraUniforms, opts.renderer);
   if (baseParts.length > 0) opts.onPartialMount?.(root);
   const [heightBins, structures, chunkParts] = await Promise.all([
     loadHeightBins(manifest, manifestUrl, opts.signal),
@@ -422,6 +438,7 @@ export const loadWorldFromManifestUrl = async (
     opts,
   );
   root.add(structures);
+  bindWorldRootPom(structures, root);
   opts.onProgress?.(1);
   return { scene: root, animations: [], manifest, heightBins };
 };

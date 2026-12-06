@@ -98,9 +98,9 @@ const fnBody = (name: string): string => {
   assert.doesNotMatch(hit, /new THREE\.Vector3|\[\.\.\.hitzones\]|\.sort\(|\.filter\(/);
   const vfx = fnBody('createVfxService');
   assert.doesNotMatch(vfx, /splice/);
-  assert.match(vfx, /activeVfx\.pop\(\)!; if \(last !== inst\) activeVfx\[index\] = last;/);
+  assert.match(vfx, /activeVfx\.pop\(\)!;\s+if \(last !== inst\) activeVfx\[index\] = last;/);
   assert.match(fnBody('cloneAshfoxScene'), /dst\.bind\(skeleton, src\.bindMatrix\)/);
-  assert.match(source, /readonly stream\?: boolean; readonly codec\?: 'wav' \| 'ogg';/);
+  assert.match(source, /readonly stream\?: boolean;\s+readonly codec\?: 'wav' \| 'ogg';/);
   assert.match(source, /setMediaElementSource\(el\)/);
   assert.match(source, /loadBuffer\(url, variant\.stream !== true\)/);
   assert.doesNotMatch(source, /new THREE\.PositionalAudio\(opts\.audioListener\)/);

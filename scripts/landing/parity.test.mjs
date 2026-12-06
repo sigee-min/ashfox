@@ -10,8 +10,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // the same fixture and must leave identical material and playback state (#R3-15, #R3-17).
 
 const require = createRequire(import.meta.url);
-const { buildSync, transformSync } = require('esbuild');
+const { buildSync } = require('esbuild');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 const src = (rel) => JSON.stringify(path.join(repoRoot, rel));
 
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-parity-test-'));
@@ -23,7 +24,11 @@ try {
         import * as THREE from 'three';
         export { THREE };
         export * from ${src('packages/render-core/src/glbPrepare.ts')};
-        export { THREE_HELPERS } from ${src('packages/engine-core/src/sdk/three/actor.ts')};
+        export {
+          prepareAshfoxTemplate,
+          isAshfoxLoopClip as sdkIsAshfoxLoopClip,
+          applyAshfoxLoop as sdkApplyAshfoxLoop,
+        } from ${src('library/sdk/three/v185/glbPrepare.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
         export { loadGlbFromCache } from ${src('scripts/landing/viewer/cache.js')};
         export { createVfxThreeGroup } from ${src('packages/render-core/src/vfxRender.ts')};
@@ -38,17 +43,17 @@ try {
     platform: 'node',
     target: 'node24',
     absWorkingDir: repoRoot,
+    loader: SDK_TEXT_LOADERS,
     logLevel: 'error',
   });
   const P = await import(pathToFileURL(outfile).href);
   const { THREE } = P;
 
-  // The emitted SDK helpers, compiled the way a consumer's bundler compiles ashfox-three.ts.
-  const sdkJs = transformSync(
-    `${P.THREE_HELPERS}\nreturn { prepareAshfoxTemplate, isAshfoxLoopClip, applyAshfoxLoop };`,
-    { loader: 'ts', format: 'cjs' },
-  ).code;
-  const SDK = new Function('THREE', sdkJs)(THREE);
+  const SDK = {
+    prepareAshfoxTemplate: P.prepareAshfoxTemplate,
+    isAshfoxLoopClip: P.sdkIsAshfoxLoopClip,
+    applyAshfoxLoop: P.sdkApplyAshfoxLoop,
+  };
 
   const fixture = () => {
     const root = new THREE.Group();

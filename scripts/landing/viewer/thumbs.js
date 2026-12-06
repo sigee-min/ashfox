@@ -15,6 +15,7 @@ import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAt
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 import { mountWorldWater } from '../../../packages/render-core/src/worldWater.ts';
+import { bindWorldRootPom } from '../../../packages/render-core/src/worldWaterPom.ts';
 import { loadGlbFromCache } from './cache.js';
 import { disposeObjectResources } from './scene.js';
 
@@ -219,6 +220,7 @@ const loadWorldPreviewRoot = async (manifestUrl, structures) => {
     hideLowerLods(part.scene);
     root.add(part.scene);
   }
+  bindWorldRootPom(root, root);
   return { root, manifest };
 };
 

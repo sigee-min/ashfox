@@ -1,0 +1,373 @@
+import * as THREE from 'three';
+import {
+  cloneAshfoxScene,
+  forEachSceneTexture,
+  type AshfoxTemplate,
+  type AshfoxTemplateCache,
+} from './assets';
+import { CAM_SCRATCH, resolveRelUrl, resolveWorldPos } from './helpers';
+import { ASHFOX_REFL_DETAIL_LAYER } from './tuning';
+import type { AshfoxCameraTarget } from './types';
+import { bindChunkFloraMeshes, bindChunkWaterMeshes, unbindChunkWaterMeshes } from './worldFlora';
+import {
+  buildChunkLodGroup,
+  decodeAshfoxHeightField,
+  fetchOptBytes,
+  updateChunkLodByBounds,
+} from './worldQuery';
+import type {
+  AshfoxExportedWaterConfig,
+  AshfoxWorldAtmosphere,
+  AshfoxWorldChunkHandle,
+  AshfoxWorldChunkMeta,
+  AshfoxWorldManifest,
+} from './worldTypes';
+import type { AshfoxPlanarWaterController } from './worldWaterPlanar';
+import { bindWorldRootPom } from './worldWaterPom';
+
+const WORLD_FWD_SCRATCH = new THREE.Vector3();
+const WORLD_MAX_CONCURRENT_DECODES = 4;
+const WORLD_FRAME_COMMIT_BUDGET_MS = 2.5;
+const WORLD_MAX_CHUNKS_PER_FRAME = 2;
+
+export interface LoadedChunkRecord {
+  readonly handle: AshfoxWorldChunkHandle;
+  readonly template: AshfoxTemplate;
+  readonly url: string;
+}
+
+export interface WorldStreamerDeps {
+  readonly manifest: AshfoxWorldManifest;
+  readonly worldBaseUrl: string | undefined;
+  readonly templates: AshfoxTemplateCache;
+  readonly fetchFn: typeof fetch | undefined;
+  readonly root: THREE.Group;
+  readonly waterMeshes: Set<THREE.Mesh>;
+  readonly planarWater: AshfoxPlanarWaterController;
+  readonly floraTimeUniform: { value: number };
+  readonly floraClones: Map<THREE.Material, THREE.Material>;
+  readonly streamSidecars: boolean;
+  readonly getRenderer: () => THREE.WebGLRenderer | undefined;
+  readonly getAtmosphere: () => AshfoxWorldAtmosphere | undefined;
+  readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
+  readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
+  readonly isDisposed: () => boolean;
+}
+
+export function createWorldStreamer(deps: WorldStreamerDeps) {
+  const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, planarWater } = deps;
+  const loaded = new Map<string, LoadedChunkRecord>();
+  const inFlight = new Map<string, Promise<AshfoxWorldChunkHandle | undefined>>();
+  interface PendingDecode {
+    readonly key: string;
+    readonly priority: number;
+    readonly start: () => void;
+    readonly cancel: () => void;
+  }
+  interface PendingCommit {
+    readonly key: string;
+    readonly cx: number;
+    readonly cz: number;
+    readonly meta: AshfoxWorldChunkMeta;
+    readonly glbUrl: string;
+    readonly template: AshfoxTemplate;
+    readonly navBytes: Uint8Array | undefined;
+    readonly heightBytes: Uint8Array | undefined;
+    readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
+  }
+  const decodeQueue: PendingDecode[] = [];
+  let activeDecodes = 0;
+  const commitQueue: PendingCommit[] = [];
+  let commitRafId = 0;
+
+  const pumpDecodes = (): void => {
+    while (activeDecodes < WORLD_MAX_CONCURRENT_DECODES && decodeQueue.length > 0) {
+      const next = decodeQueue.shift()!;
+      activeDecodes += 1;
+      next.start();
+    }
+  };
+
+  const enqueueDecode = (
+    key: string,
+    priority: number,
+    run: () => Promise<void>,
+    cancel: () => void,
+  ): void => {
+    const start = () => {
+      void run().finally(() => {
+        activeDecodes = Math.max(0, activeDecodes - 1);
+        pumpDecodes();
+      });
+    };
+    decodeQueue.push({ key, priority, start, cancel });
+    decodeQueue.sort((a, b) => a.priority - b.priority);
+    pumpDecodes();
+  };
+
+  const commitSingleChunk = (task: PendingCommit): boolean => {
+    if (deps.isDisposed()) {
+      inFlight.delete(task.key);
+      templates.release(task.template);
+      templates.invalidate(task.glbUrl);
+      task.resolve(undefined);
+      return false;
+    }
+    const chunkRoot = cloneAshfoxScene(task.template.scene);
+    chunkRoot.name = `c_${task.cx}_${task.cz}`;
+    const lod = buildChunkLodGroup(chunkRoot);
+    if (lod) {
+      const cxW = (task.meta.boundsMin[0] + task.meta.boundsMax[0]) * 0.5;
+      const cyW = (task.meta.boundsMin[1] + task.meta.boundsMax[1]) * 0.5;
+      const czW = (task.meta.boundsMin[2] + task.meta.boundsMax[2]) * 0.5;
+      lod.position.set(cxW, cyW, czW);
+      for (const lv of lod.levels) {
+        lv.object.position.set(
+          lv.object.position.x - cxW,
+          lv.object.position.y - cyW,
+          lv.object.position.z - czW,
+        );
+      }
+      lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
+    }
+    const initRenderer = deps.getRenderer();
+    if (initRenderer && typeof initRenderer.initTexture === 'function') {
+      forEachSceneTexture(chunkRoot, (tex) => initRenderer.initTexture(tex));
+    }
+    root.add(chunkRoot);
+    bindWorldRootPom(chunkRoot, root);
+    bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);
+    bindChunkFloraMeshes(chunkRoot, deps.floraTimeUniform, deps.floraClones);
+    deps.getAtmosphere()?.prepareRoot(chunkRoot);
+    const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
+    const handle: AshfoxWorldChunkHandle = {
+      cx: task.cx,
+      cz: task.cz,
+      meta: task.meta,
+      root: chunkRoot,
+      boxColliders: task.meta.boxColliders ?? [],
+      ...(lod ? { lod } : {}),
+      ...(task.navBytes ? { navBytes: task.navBytes } : {}),
+      ...(task.heightBytes ? { heightBytes: task.heightBytes } : {}),
+      ...(heightField ? { heightField } : {}),
+    };
+    loaded.set(task.key, { handle, template: task.template, url: task.glbUrl });
+    inFlight.delete(task.key);
+    task.resolve(handle);
+    return true;
+  };
+
+  const scheduleCommitPump = (): void => {
+    if (commitQueue.length === 0) return;
+    if (typeof requestAnimationFrame !== 'function') {
+      let any = false;
+      while (commitQueue.length > 0) {
+        if (commitSingleChunk(commitQueue.shift()!)) any = true;
+      }
+      if (any) deps.onCommitBatch(new Set(loaded.keys()));
+      return;
+    }
+    if (commitRafId !== 0) return;
+    commitRafId = requestAnimationFrame(() => {
+      commitRafId = 0;
+      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let committed = 0;
+      while (
+        commitQueue.length > 0 &&
+        committed < WORLD_MAX_CHUNKS_PER_FRAME &&
+        (committed === 0 ||
+          (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 <
+            WORLD_FRAME_COMMIT_BUDGET_MS)
+      ) {
+        if (commitSingleChunk(commitQueue.shift()!)) committed += 1;
+      }
+      if (committed > 0) deps.onCommitBatch(new Set(loaded.keys()));
+      if (commitQueue.length > 0) scheduleCommitPump();
+    });
+  };
+
+  const loadChunk = (
+    cx: number,
+    cz: number,
+    priority = 0,
+  ): Promise<AshfoxWorldChunkHandle | undefined> => {
+    if (deps.isDisposed()) return Promise.resolve(undefined);
+    const key = `${cx}_${cz}`;
+    const hit = loaded.get(key);
+    if (hit) return Promise.resolve(hit.handle);
+    const pendingHit = inFlight.get(key);
+    if (pendingHit) return pendingHit;
+    const meta = manifest.chunks.find((c) => c.cx === cx && c.cz === cz);
+    if (!meta) return Promise.resolve(undefined);
+    const glbUrl = resolveRelUrl(`chunks/c_${cx}_${cz}.glb`, worldBaseUrl);
+    const pending = new Promise<AshfoxWorldChunkHandle | undefined>((resolve, reject) => {
+      enqueueDecode(
+        key,
+        priority,
+        async () => {
+          if (deps.isDisposed()) {
+            inFlight.delete(key);
+            resolve(undefined);
+            return;
+          }
+          let acquiredTpl: AshfoxTemplate | undefined;
+          try {
+            const tplPromise = templates.acquire(glbUrl).then((t) => {
+              acquiredTpl = t;
+              return t;
+            });
+            const navPromise = deps.streamSidecars
+              ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.nav.bin`, worldBaseUrl))
+              : Promise.resolve(undefined);
+            const hPromise = deps.streamSidecars
+              ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.height.bin`, worldBaseUrl))
+              : Promise.resolve(undefined);
+            const [template, navBytes, heightBytes] = await Promise.all([
+              tplPromise,
+              navPromise,
+              hPromise,
+            ]);
+            if (deps.isDisposed()) {
+              inFlight.delete(key);
+              templates.release(template);
+              templates.invalidate(glbUrl);
+              resolve(undefined);
+              return;
+            }
+            commitQueue.push({
+              key,
+              cx,
+              cz,
+              meta,
+              glbUrl,
+              template,
+              navBytes,
+              heightBytes,
+              resolve,
+            });
+            scheduleCommitPump();
+          } catch (err) {
+            inFlight.delete(key);
+            if (acquiredTpl) {
+              templates.release(acquiredTpl);
+              templates.invalidate(glbUrl);
+            }
+            reject(err);
+          }
+        },
+        () => {
+          inFlight.delete(key);
+          resolve(undefined);
+        },
+      );
+    });
+    inFlight.set(key, pending);
+    return pending;
+  };
+
+  const unloadChunk = (cx: number, cz: number): boolean => {
+    const key = `${cx}_${cz}`;
+    for (let i = decodeQueue.length - 1; i >= 0; i -= 1) {
+      if (decodeQueue[i]!.key !== key) continue;
+      decodeQueue.splice(i, 1)[0]!.cancel();
+    }
+    for (let i = commitQueue.length - 1; i >= 0; i -= 1) {
+      if (commitQueue[i]!.key !== key) continue;
+      const dropped = commitQueue.splice(i, 1)[0]!;
+      inFlight.delete(key);
+      templates.release(dropped.template);
+      templates.invalidate(dropped.glbUrl);
+      dropped.resolve(undefined);
+    }
+    const entry = loaded.get(key);
+    if (!entry) return false;
+    unbindChunkWaterMeshes(entry.handle.root, waterMeshes);
+    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel ?? 0);
+    loaded.delete(key);
+    entry.handle.root.removeFromParent();
+    templates.release(entry.template);
+    templates.invalidate(entry.url);
+    deps.onCommitBatch(new Set(loaded.keys()));
+    return true;
+  };
+
+  const streamAround = async (
+    cameraOrPos: AshfoxCameraTarget,
+    viewRadius = 160,
+  ): Promise<readonly AshfoxWorldChunkHandle[]> => {
+    if (deps.isDisposed()) return [];
+    const pos = resolveWorldPos(cameraOrPos, CAM_SCRATCH);
+    const rSq = viewRadius * viewRadius;
+    const dropSq = Math.pow(viewRadius + manifest.chunkSize * 0.5, 2);
+    let fwdX = 0;
+    let fwdZ = 0;
+    let hasFwd = false;
+    if (
+      !Array.isArray(cameraOrPos) &&
+      typeof (cameraOrPos as { getWorldDirection?: unknown }).getWorldDirection === 'function'
+    ) {
+      (cameraOrPos as THREE.Camera).layers.enable(ASHFOX_REFL_DETAIL_LAYER);
+      (cameraOrPos as THREE.Camera).getWorldDirection(WORLD_FWD_SCRATCH);
+      const fl = Math.hypot(WORLD_FWD_SCRATCH.x, WORLD_FWD_SCRATCH.z);
+      if (fl > 1e-4) {
+        fwdX = WORLD_FWD_SCRATCH.x / fl;
+        fwdZ = WORLD_FWD_SCRATCH.z / fl;
+        hasFwd = true;
+      }
+    }
+    for (const entry of [...loaded.values()]) {
+      const dx = Math.max(
+        entry.handle.meta.boundsMin[0] - pos.x,
+        0,
+        pos.x - entry.handle.meta.boundsMax[0],
+      );
+      const dz = Math.max(
+        entry.handle.meta.boundsMin[2] - pos.z,
+        0,
+        pos.z - entry.handle.meta.boundsMax[2],
+      );
+      if (dx * dx + dz * dz > dropSq) unloadChunk(entry.handle.cx, entry.handle.cz);
+    }
+    const candidates: { readonly meta: AshfoxWorldChunkMeta; readonly priority: number }[] = [];
+    for (const meta of manifest.chunks) {
+      const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
+      const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
+      if (dx * dx + dz * dz > rSq) continue;
+      const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5 - pos.x;
+      const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5 - pos.z;
+      const dist = Math.hypot(cxW, czW);
+      const dot = hasFwd && dist > 1e-4 ? (cxW * fwdX + czW * fwdZ) / dist : 0;
+      candidates.push({ meta, priority: dist * (dot > 0 ? 1 - 0.35 * dot : 1) });
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    const loads = candidates.map((c) => loadChunk(c.meta.cx, c.meta.cz, c.priority));
+    return (await Promise.all(loads)).filter((h): h is AshfoxWorldChunkHandle => h !== undefined);
+  };
+
+  return {
+    loaded,
+    loadChunk,
+    unloadChunk,
+    streamAround,
+    dispose() {
+      if (commitRafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(commitRafId);
+        commitRafId = 0;
+      }
+      while (decodeQueue.length > 0) decodeQueue.shift()!.cancel();
+      while (commitQueue.length > 0) {
+        const c = commitQueue.shift()!;
+        inFlight.delete(c.key);
+        templates.release(c.template);
+        templates.invalidate(c.glbUrl);
+        c.resolve(undefined);
+      }
+      for (const e of [...loaded.values()]) {
+        e.handle.root.removeFromParent();
+        templates.release(e.template);
+        templates.invalidate(e.url);
+      }
+      loaded.clear();
+    },
+  };
+}

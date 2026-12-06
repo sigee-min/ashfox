@@ -5,7 +5,7 @@ import {
   type DirectoryFile,
 } from '../../src/index';
 import { parseHooksSource } from '../../src/hooks/index';
-import { THREE_HELPERS } from '../../src/sdk/three/actor';
+import { generateRuntimeSdk } from '../../src/sdk';
 import { testStructureSource } from '../support/structuresource';
 
 // #R6-1: vector literals keep their unit; one host table converts, mixed units are rejected.
@@ -180,7 +180,7 @@ const main = async (): Promise<void> => {
   near(helm.rotation, [0, 90, 0], 'head_helm frame axes');
 
   // SDK mounts only on exported frames; unknown sockets fail instead of guessing a bone.
-  const runtime = THREE_HELPERS;
+  const runtime = generateRuntimeSdk('three')[0]!.content;
   assert.ok(!runtime.includes('SOCKET_BONE_FALLBACKS'));
   assert.ok(runtime.includes('Unknown socket'));
 };

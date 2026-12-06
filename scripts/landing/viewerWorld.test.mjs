@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
 
 const bundleModule = async (tempDir, name, source) => {
   const outfile = path.join(tempDir, `${name}.bundle.mjs`);
@@ -19,6 +20,7 @@ const bundleModule = async (tempDir, name, source) => {
     platform: 'node',
     target: 'node24',
     absWorkingDir: repoRoot,
+    loader: SDK_TEXT_LOADERS,
   });
   return import(pathToFileURL(outfile).href);
 };
@@ -384,12 +386,12 @@ try {
       'utf8',
     );
     const loadHelpSrc = await readFile(
-      path.join(repoRoot, 'packages/render-core/src/worldLoadHelp.ts'),
+      path.join(repoRoot, 'library/sdk/three/v185/worldFlora.ts'),
       'utf8',
     );
     const viewerSrc = await readFile(path.join(repoRoot, 'scripts/landing/viewer.js'), 'utf8');
     const postSrc = await readFile(
-      path.join(repoRoot, 'packages/render-core/src/worldPost.ts'),
+      path.join(repoRoot, 'library/sdk/three/v185/worldPost.ts'),
       'utf8',
     );
     assert.match(controlsSrc, /computeWorldFrustumPlanes/);
@@ -400,8 +402,65 @@ try {
       false,
       'dead bindLegacyDomControls purged',
     );
-    assert.match(postSrc, /captureOpaqueScene/);
-    assert.match(postSrc, /createWaterCompositePass/);
+    assert.match(postSrc, /captureOpaque/);
+    assert.match(postSrc, /WATER_COMPOSITE_LAYER/);
+  }
+
+  // Foundational Pillar 1 regression: loadWorldFromManifestUrl self-binds __ashfoxTerrainArr BEFORE createWorldAtmosphere is attached
+  {
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      assert.ok(String(url).endsWith('pillar1.world.json'));
+      return new Response(
+        JSON.stringify({
+          id: 'pillar1',
+          size: 128,
+          chunkSize: 64,
+          chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
+        }),
+        { status: 200 },
+      );
+    };
+    try {
+      const atlas = new THREE.DataTexture(
+        new Uint8Array(32 * 16 * 4).fill(180),
+        32,
+        16,
+        THREE.RGBAFormat,
+      );
+      atlas.needsUpdate = true;
+      const terrainMat = new THREE.MeshStandardMaterial({
+        name: 'world_terrain',
+        map: atlas,
+      });
+      terrainMat.userData.ashfoxTerrainArray = {
+        cols: 2,
+        rows: 1,
+        tilePx: 16,
+        layerCount: 2,
+        orientableLayers: [],
+        lipLayers: [],
+      };
+      const loaded = await loadWorldFromManifestUrl(
+        'https://cdn.example/worlds/p/pillar1.world.json',
+        {
+          loadGlb: async () => {
+            const g = new THREE.Group();
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), terrainMat);
+            mesh.name = 'chunk_terrain';
+            g.add(mesh);
+            return { scene: g };
+          },
+        },
+      );
+      assert.ok(
+        terrainMat.userData.__ashfoxTerrainArr instanceof THREE.DataArrayTexture,
+        'loader must bind __ashfoxTerrainArr without waiting for createWorldAtmosphere.attach',
+      );
+      assert.ok(loaded.scene.getObjectByName('chunk_terrain'));
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   }
 
   console.log('viewer world cache-busting & horizon test passed');

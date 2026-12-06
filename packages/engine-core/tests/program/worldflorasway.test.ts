@@ -7,7 +7,7 @@ import {
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { parseWorldSource } from '../../src/project/world';
 import { generateAllRuntimeSdks } from '../../src/sdk';
-import { WORLD_FLORA_VERT_BODY } from '../../src/sdk/three/worldAtmoMath';
+import { WORLD_FLORA_VERT_BODY } from '../../src/exports/worldSdk';
 import { compileTestWorld } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
 
