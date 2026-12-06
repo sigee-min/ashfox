@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computePlayableWorldBounds, type WorldMetaView } from '../worldLoadHelp';
 import type { DevInspectRef, OrbitState, ViewerContext } from './contract';
 import { renderInspectSelection } from './dom';
 
@@ -59,9 +60,22 @@ const matchInspectRef = (
   return refs[0] ?? null;
 };
 
-/** Frame the orbit target and radius around the bounding sphere of `root`. */
+/** Frame the orbit target and radius around `cameraSpawn` or playable bounds of `root`. */
 export const frameOrbitToRoot = (root: THREE.Object3D, orbit: OrbitState): void => {
-  const box = new THREE.Box3().setFromObject(root);
+  const meta = (root.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
+  if (meta?.cameraSpawn) {
+    const { position, target } = meta.cameraSpawn;
+    orbit.target.set(target[0], target[1], target[2]);
+    const dx = position[0] - target[0];
+    const dy = position[1] - target[1];
+    const dz = position[2] - target[2];
+    const dist = Math.hypot(dx, dy, dz) || 1;
+    orbit.radius = dist;
+    orbit.theta = Math.atan2(dx, dz);
+    orbit.phi = Math.acos(Math.max(-1, Math.min(1, dy / dist)));
+    return;
+  }
+  const box = meta ? computePlayableWorldBounds(root) : new THREE.Box3().setFromObject(root);
   if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new THREE.Sphere());
   orbit.target.copy(sphere.center);

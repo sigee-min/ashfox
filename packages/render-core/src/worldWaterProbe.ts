@@ -25,9 +25,9 @@ export interface WaterInfo {
 const isWaterMesh = (obj: THREE.Object3D): obj is THREE.Mesh => {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
-  if (mesh.name.endsWith('_water')) return true;
+  if (mesh.name.endsWith('_water') || /_water_\d+$/.test(mesh.name)) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((m) => m?.name === 'world_water');
+  return mats.some((m) => m?.name === 'world_water' || m?.name === 'world_water_cascade');
 };
 
 const visitWaterMesh = (mesh: THREE.Mesh, info: WaterInfo): void => {

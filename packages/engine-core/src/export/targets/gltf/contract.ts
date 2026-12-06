@@ -63,6 +63,7 @@ export interface GltfPrimitive {
     TEXCOORD_0?: number;
     TEXCOORD_1?: number;
     _WATER_DEPTH?: number;
+    _WATER_CASCADE?: number;
     COLOR_0?: number;
     JOINTS_0?: number;
     WEIGHTS_0?: number;

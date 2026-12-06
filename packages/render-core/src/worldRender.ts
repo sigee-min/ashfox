@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prepareAshfoxScene } from './glbPrepare';
 import { createWorldAtmosphere } from './worldAtmo';
 import { loadWorldFromManifestUrl } from './worldLoader';
+import { computeWorldFrustumPlanes } from './worldLoadHelp';
 import { createWorldPost } from './worldPost';
 import { mountWorldWater } from './worldWater';
 
@@ -76,6 +77,26 @@ const createWorldGlbLoader = (): GLTFLoader => {
   return loader;
 };
 
+const buildObservationCamera = (
+  worldRoot: THREE.Object3D,
+  payload: WorldObservationPayload,
+  aspect: number,
+): THREE.PerspectiveCamera => {
+  const frustum = computeWorldFrustumPlanes(worldRoot);
+  const camera = new THREE.PerspectiveCamera(
+    payload.fovDeg ?? 46,
+    aspect,
+    frustum.near,
+    frustum.far,
+  );
+  camera.layers.enable(1);
+  camera.position.set(payload.camPos[0], payload.camPos[1], payload.camPos[2]);
+  camera.lookAt(payload.lookAt[0], payload.lookAt[1], payload.lookAt[2]);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+  return camera;
+};
+
 /**
  * Renders a compiled Ashfox world bundle using the canonical `@ashfox/engine-core`
  * Three.js atmosphere, clouds, Rayleigh/Mie aerial perspective, CSM, GTAO/Bloom/ACES
@@ -105,13 +126,7 @@ export const renderWorldObservation = async (
     });
     worldRoot = bundle.scene;
     scene.add(worldRoot);
-    const camera = new THREE.PerspectiveCamera(payload.fovDeg ?? 46, width / height, 0.25, 4000);
-    camera.layers.enable(1);
-    camera.position.set(payload.camPos[0], payload.camPos[1], payload.camPos[2]);
-    camera.lookAt(payload.lookAt[0], payload.lookAt[1], payload.lookAt[2]);
-    camera.updateMatrixWorld(true);
-    camera.updateProjectionMatrix();
-
+    const camera = buildObservationCamera(worldRoot, payload, width / height);
     atmo.attach(worldRoot, camera);
     atmo.setEnabled(true);
     atmo.update(camera, 0);

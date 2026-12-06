@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorld } from '../../src/compiler/world';
+import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { compileTestWorld } from '../support/world';
 import {
@@ -19,7 +20,11 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
-import { resolveWorldCameraFraming } from '../../src/export/targets/gltf/world/worldQaCam';
+import {
+  computeWorldPlayableBounds,
+  resolveWorldCameraFraming,
+  resolveWorldCameraSpawn,
+} from '../../src/export/targets/gltf/world/worldQaCam';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -402,7 +407,72 @@ const runCaveAndMistChecks = (): void => {
   );
 };
 
+const runCameraSpawnAndPlayableBoundsChecks = (): void => {
+  const sampleH = (prod: WorldProduct, wx: number, wz: number): number => {
+    const hf = prod.heightfield;
+    const half = hf.size * 0.5;
+    const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
+    const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
+    return Math.max(hf.heights[gz * hf.gridSize + gx]!, hf.waterLevel[gz * hf.gridSize + gx]!);
+  };
+  const fixtures: readonly [string, WorldProduct][] = [
+    ['basin', compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'))],
+    [
+      'ocean',
+      quickWorld(
+        'spawn_ocean',
+        'terrain { size = 256u; chunk_size = 64u; edge = ocean; seed = 19; } region island { landform = continent; at = (0, 0); radius = 92; elevation = 58; climate = temperate; blend = 20; }',
+      ),
+    ],
+    [
+      'canyon',
+      quickWorld(
+        'spawn_canyon',
+        'terrain { size = 256u; chunk_size = 64u; seed = 42; hydrology { rivers = 2; lakes = false; } } region gorge { landform = canyon; at = (0, 0); radius = 110; elevation = 68; climate = arid; blend = 24; }',
+      ),
+    ],
+    [
+      'walled_city',
+      quickWorld(
+        'spawn_city',
+        'terrain { size = 256u; chunk_size = 64u; seed = 88; } region plain { landform = continent; at = (0, 0); radius = 115; elevation = 44; climate = temperate; blend = 20; } settlement citadel { at = (12, -16); radius = 26; safe_zone = 30; flatten { blend = 12; } }',
+      ),
+    ],
+  ];
+  for (const [label, prod] of fixtures) {
+    const bounds = computeWorldPlayableBounds(prod);
+    const half = prod.heightfield.size * 0.5;
+    assert.equal(bounds.min[0], -half, `${label} bounds minX`);
+    assert.equal(bounds.min[2], -half, `${label} bounds minZ`);
+    assert.equal(bounds.max[0], half, `${label} bounds maxX`);
+    assert.equal(bounds.max[2], half, `${label} bounds maxZ`);
+    assert.ok(bounds.min[1] <= prod.heightfield.heightMin + 0.01, `${label} bounds minY`);
+    assert.ok(bounds.max[1] >= prod.heightfield.heightMax - 0.01, `${label} bounds maxY`);
+    const spawn = resolveWorldCameraSpawn(prod);
+    const dist = Math.hypot(
+      spawn.position[0] - spawn.target[0],
+      spawn.position[1] - spawn.target[1],
+      spawn.position[2] - spawn.target[2],
+    );
+    assert.ok(dist >= 38 && dist <= 72, `${label} spawn distance ${dist.toFixed(2)}m in 38..72m`);
+    const camGround = sampleH(prod, spawn.position[0], spawn.position[2]);
+    assert.ok(spawn.position[1] >= camGround + 6, `${label} camera clears terrain by >= 6m`);
+    assert.ok(
+      spawn.position[1] >= prod.heightfield.seaLevel + 4,
+      `${label} camera clears sea level by >= 4m`,
+    );
+    for (let s = 1; s <= 18; s += 1) {
+      const t = (s / 20) * 0.9;
+      const sx = spawn.position[0] + (spawn.target[0] - spawn.position[0]) * t;
+      const sy = spawn.position[1] + (spawn.target[1] - spawn.position[1]) * t;
+      const sz = spawn.position[2] + (spawn.target[2] - spawn.position[2]) * t;
+      assert.ok(sy >= sampleH(prod, sx, sz) + 2.5 - 1e-3, `${label} sightline step ${s} clear`);
+    }
+  }
+};
+
 runQaTests();
 runMeshAndHorizonChecks();
 runSkylightCheck();
 runCaveAndMistChecks();
+runCameraSpawnAndPlayableBoundsChecks();

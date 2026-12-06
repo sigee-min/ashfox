@@ -220,7 +220,7 @@ export const THREE_WORLD_ATMO_HELPERS = [
   'function bindAshfoxWorldMaterial(mat: THREE.Material, csm: CSM | null, au: AshfoxAerialUniforms, worldRoot?: THREE.Object3D | null, allowPom = true): void {',
   '  const std = mat as THREE.MeshStandardMaterial;',
   '  if (!std || !std.isMeshStandardMaterial) return;',
-  '  if (std.name === "world_water") return;',
+  '  if (std.name === "world_water" || std.name === "world_water_cascade") return;',
   '  const skipPom = !allowPom || std.name === "world_horizon";',
   '  const terrainArr = skipPom ? null : resolveAshfoxTerrainArray(std, worldRoot);',
   '  const heightTex = (skipPom || terrainArr) ? null : resolveAshfoxHeightMap(std, worldRoot);',

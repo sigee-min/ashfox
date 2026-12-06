@@ -4,6 +4,7 @@ import {
   addViewportLighting,
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 import { createWorldAtmosphere } from '../../../packages/render-core/src/worldAtmo.ts';
+import { computePlayableWorldBounds } from '../../../packages/render-core/src/worldLoadHelp.ts';
 import { createWorldPost } from '../../../packages/render-core/src/worldPost.ts';
 
 const BACKDROP_CONFIG = Object.freeze({
@@ -276,7 +277,9 @@ export const createStudioStage = (scene, renderer, host) => {
       obj.receiveShadow = !isVfx && !isWorld && !isAdditive;
     });
 
-    const bounds = new THREE.Box3().setFromObject(modelRoot);
+    const bounds = isWorld
+      ? computePlayableWorldBounds(modelRoot)
+      : new THREE.Box3().setFromObject(modelRoot);
     activeBounds = bounds.isEmpty()
       ? new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5))
       : bounds;

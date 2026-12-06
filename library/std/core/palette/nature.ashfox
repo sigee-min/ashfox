@@ -23,10 +23,10 @@ module nature {
   }
 
   export design MeadowWater {
-    deep_shadow: color = #23475c;
-    stream_base: color = #3a758f;
-    ripple_light: color = #6cb0c7;
-    foam_crest: color = #d4eef5;
+    deep_shadow: color = #123e68;
+    stream_base: color = #1a6d87;
+    ripple_light: color = #39a8b8;
+    foam_crest: color = #e6f6fa;
     reed_green: color = #698548;
   }
 }

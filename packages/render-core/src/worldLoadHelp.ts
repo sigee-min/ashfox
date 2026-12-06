@@ -212,3 +212,86 @@ export const initPartTextures = (root: THREE.Object3D, renderer?: THREE.WebGLRen
     for (const mat of mats) initMaterialTextures(mat, seen, renderer);
   });
 };
+
+interface PlayableBoundsMeta {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
+export interface WorldMetaView {
+  readonly size?: number;
+  readonly edge?: string;
+  readonly playableBounds?: PlayableBoundsMeta;
+  readonly cameraSpawn?: {
+    readonly position: readonly [number, number, number];
+    readonly target: readonly [number, number, number];
+    readonly fovDeg: number;
+    readonly minDistance: number;
+    readonly maxDistance: number;
+  };
+}
+
+const EXCLUDED_WORLD_BOUNDS_RE = /^(?:world_horizon|ashfoxWorldSky|ashfoxWorldAtmosphere)/;
+
+const accumulateMeshBounds = (root: THREE.Object3D, box: THREE.Box3): void => {
+  const stack: THREE.Object3D[] = [root];
+  root.updateMatrixWorld(true);
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (EXCLUDED_WORLD_BOUNDS_RE.test(cur.name || '')) continue;
+    const mesh = cur as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry) {
+      mesh.geometry.computeBoundingBox();
+      if (mesh.geometry.boundingBox) {
+        box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+      }
+    }
+    for (const child of cur.children) stack.push(child);
+  }
+};
+
+/** Computes `playableBounds` from `worldMeta.playableBounds` or object traversal excluding horizon/sky. */
+export const computePlayableWorldBounds = (root: THREE.Object3D): THREE.Box3 => {
+  const meta = (root.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
+  if (meta?.playableBounds) {
+    const { min, max } = meta.playableBounds;
+    return new THREE.Box3(
+      new THREE.Vector3(min[0], min[1], min[2]),
+      new THREE.Vector3(max[0], max[1], max[2]),
+    );
+  }
+  const box = new THREE.Box3();
+  accumulateMeshBounds(root, box);
+  if (box.isEmpty() && typeof meta?.size === 'number') {
+    const half = meta.size * 0.5;
+    box.set(new THREE.Vector3(-half, -20, -half), new THREE.Vector3(half, 90, half));
+  }
+  return box;
+};
+
+/** Computes tightened world camera frustum planes (`near = 0.25`, `far = max(size*6, horizonRadius*1.25)`). */
+export const computeWorldFrustumPlanes = (
+  root?: THREE.Object3D | null,
+): { readonly near: number; readonly far: number; readonly size: number } => {
+  const meta = (root?.userData as { worldMeta?: WorldMetaView } | undefined)?.worldMeta;
+  const size = meta?.size || 256;
+  let horizonRadius = meta?.edge === 'ocean' ? Math.max(4200, size * 0.5 + 2048) : size * 1.5;
+  const horizon = root?.getObjectByName('world_horizon');
+  if (horizon) {
+    const hBox = new THREE.Box3().setFromObject(horizon);
+    if (!hBox.isEmpty()) {
+      horizonRadius = Math.max(
+        horizonRadius,
+        Math.hypot(
+          Math.max(Math.abs(hBox.min.x), Math.abs(hBox.max.x)),
+          Math.max(Math.abs(hBox.min.z), Math.abs(hBox.max.z)),
+        ),
+      );
+    }
+  }
+  return {
+    near: 0.25,
+    far: Math.max(size * 6, horizonRadius * 1.25),
+    size,
+  };
+};
