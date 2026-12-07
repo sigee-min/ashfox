@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import type {
+  InteriorPropSpec,
+  InteriorRoomInput,
+  SubVoxelBoxIR,
+} from '../../src/compiler/structure/interior/contract';
+import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
+import { compileEvaluatedInteriors } from '../../src/compiler/structure/interior/compile';
+import { indexRoomFixtures } from '../../src/compiler/structure/interior/roomFixtures';
+import type {
+  StructureOpeningMeta,
+  StructureRoomMeta,
+  StructureStairMeta,
+} from '../../src/compiler/structure/contract';
+import { createEvalState } from '../../src/compiler/structure/weather/weathering';
+import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
+import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
+import { clearPathOf, snapshotOf, solveRoom } from '../support/interior';
+
+const rel = (owner: string, spec: string): string =>
+  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
+const FILE = 'snap.ashfox';
+const compileInline = (src: string) =>
+  compileStructureUnits(FILE, new Map([[FILE, parseStructureSource(src, FILE)]]), {}, rel);
+
+const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
+  north: [0, -1],
+  south: [0, 1],
+  east: [1, 0],
+  west: [-1, 0],
+};
+
+const PLACE_AT: Readonly<Record<number, string>> = {
+  0: '(1b, 0b, 1b)',
+  90: '(17b, 0b, 1b)',
+  180: '(17b, 0b, 17b)',
+  270: '(1b, 0b, 17b)',
+};
+
+/** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
+const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
+  seed = 9; size = (19b, 14b, 19b);
+  palette {
+    oak = "minecraft:oak_planks"; stair = "minecraft:oak_stairs"; glass = "minecraft:glass_pane";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+  prefab wing {
+    floor g { y = 0b; height = 5b;
+      room hall { from = (1b, 1b); size = (14b, 14b); kind = tavern; floor = oak; wall = oak; ceiling = oak;
+        interior {
+          dna { arch = rustic; organic = 0; }
+          partition a { style = screen; axis = x; at = 6; from = 2; to = 13; doorway_at = 4; doorway_width = 2; }
+          partition b { style = fusuma; axis = x; at = 10; from = 2; to = 13; doorway_at = 10; doorway_width = 2; }
+          dining_set feast { at = (5, 1, 8); size = (2, 1); seats = 4; }
+          pendant lamp { on = center; }
+        }
+      }
+      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+      facade hall.west { door { at = 2b; width = 1b; height = 2b; block = door; } }
+      facade hall.east { window { at = center; width = 2b; height = 1b; y_offset = 1b; glass = glass; } }
+    }
+    floor u { y = 5b; height = 5b;
+      room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bedroom_suite bed { on = se; } pendant lamp { on = center; } }
+      }
+    }
+    staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }
+  }
+  place wing { at = ${PLACE_AT[rotate]}; rotate = ${rotate}; }
+}`;
+
+type Product = ReturnType<typeof compileInline>;
+
+const assertNbtMatchesWalkableCells = (product: Product, label: string): void => {
+  const decoded = decodeStructureNbt(product.nbt);
+  const nameAt = new Map(
+    decoded.blocks.map((b) => [b.pos.join(','), decoded.palette[b.state]!.Name]),
+  );
+  for (const room of product.grid.interiors!) {
+    for (const vol of room.input.volumes) {
+      if (vol.kind !== 'partition') continue;
+      const u = Math.max(vol.span_from, room.input.bounds_from[vol.axis === 'x' ? 0 : 2] + 1);
+      const at = vol.axis === 'x' ? [u, vol.at_pos] : [vol.at_pos, u];
+      const y = room.input.bounds_from[1] + 1;
+      const name = nameAt.get(`${at[0]},${y},${at[1]}`);
+      assert.ok(name && name !== 'minecraft:air', `${label}: partition ${vol.id} missing in nbt`);
+    }
+    for (const [x, y, z] of room.playable_meta.clear_path_cells) {
+      for (const cell of [`${x},${y},${z}`, `${x},${y + 1},${z}`]) {
+        const name = nameAt.get(cell) ?? 'minecraft:air';
+        assert.equal(name, 'minecraft:air', `${label}: ${room.room_id} nbt blocks ${cell}`);
+      }
+    }
+  }
+};
+
+const testRotatedHouseAgreement = (): void => {
+  const structuralCounts = new Set<number>();
+  for (const rotate of [0, 90, 180, 270]) {
+    const label = `rotate=${rotate}`;
+    const product = compileInline(rotatedHouse(rotate));
+    const interiors = product.grid.interiors!;
+    assert.deepEqual(
+      interiors.map((r) => r.room_id),
+      ['hall', 'loft'],
+    );
+    for (const room of interiors) {
+      // The audited path is exactly the walkability of the final emitted geometry, panes included.
+      const snapshot = snapshotOf(room.input, room.ir.boxes);
+      assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
+      assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
+      const gates = evaluateInteriorCirculationGates(room.input, snapshot);
+      for (const g of gates) {
+        assert.deepEqual(
+          room.audit.hard_gates.find((h) => h.id === g.id),
+          g,
+          label,
+        );
+        assert.equal(g.passed, true, `${label}: ${room.room_id} ${g.message}`);
+      }
+      assert.equal(room.input.stairs?.length, 1, `${label}: ${room.room_id} owns the staircase`);
+    }
+    const [hall, loft] = [interiors[0]!, interiors[1]!];
+    assert.ok(hall.ir.boxes.at(-1)!.semantic_tag!.startsWith('window_pane_'), label);
+    assert.equal(hall.window_panes.length, 1);
+    assert.equal(hall.input.openings.length, 3);
+    assert.equal(loft.input.openings.length, 0);
+    structuralCounts.add(snapshotOf(hall.input, []).clear_path_cells.length);
+    assertNbtMatchesWalkableCells(product, label);
+    assert.deepEqual(
+      product.playableMeta.interiors,
+      interiors.map((r) => r.playable_meta),
+    );
+    const lightIds = new Set(product.playableMeta.lights.map((l) => l.id));
+    const toggles = interiors
+      .flatMap((r) => r.playable_meta.hooks)
+      .flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : []));
+    assert.ok(toggles.includes('hall:lamp:glow') && toggles.includes('loft:lamp:glow'));
+    assert.equal(new Set(toggles).size, toggles.length);
+    assert.ok(toggles.every((id) => lightIds.has(id)));
+    assert.deepEqual(compileInline(rotatedHouse(rotate)).nbt, product.nbt, 'recompile is stable');
+  }
+  assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
+};
+
+const BASE_ROOM: InteriorRoomInput = {
+  room_id: 'r',
+  kind: 'hall',
+  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
+  architecture: { floor_pattern: 'plank', baseboard: 'none', wainscot: 'none', ceiling: 'flat' },
+  bounds_from: [0, 0, 0],
+  bounds_to: [10, 5, 10],
+  openings: [
+    { id: 'south', kind: 'door', wall: 'south', from: [5, 1, 10], to: [5, 2, 10] },
+    { id: 'north', kind: 'door', wall: 'north', from: [8, 1, 0], to: [8, 2, 0] },
+  ],
+  volumes: [],
+  stairs: [
+    {
+      id: 'st',
+      style: 'straight',
+      y_from: 0,
+      y_to: 5,
+      facing: 'east',
+      exit_facing: 'east',
+      step_cells: [
+        [4, 1, 2],
+        [5, 2, 2],
+      ],
+      entry_cells: [
+        [3, 1, 2],
+        [2, 1, 2],
+      ],
+      exit_cells: [[6, 6, 2]],
+    },
+  ],
+  seed: 1,
+};
+
+const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
+  id: `beam_${x}_${z}`,
+  from_16: [x * 16, 16 + bottom16, z * 16],
+  to_16: [(x + 1) * 16, 80, (z + 1) * 16],
+  tile_id: 'oak_planks',
+  layer: 'opaque',
+  semantic_tag: 'ceiling_beam',
+});
+
+const testHeadroomAndReachabilityShareOneAnswer = (): void => {
+  const verdict = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
+    const gates = evaluateInteriorCirculationGates(room, snapshotOf(room, boxes));
+    return {
+      report: clearPathOf(room, boxes),
+      failed: gates.filter((g) => !g.passed).map((g) => g.id),
+    };
+  };
+  // Exactly two blocks of headroom over the doorway and the landing is enough for both readers.
+  const exact = verdict(BASE_ROOM, [beam(5, 9, 32), beam(3, 2, 32)]);
+  assert.ok(exact.report.passed && exact.report.min_headroom_b === 2);
+  assert.deepEqual(exact.failed, []);
+  // One sixteenth less over the landing closes it for both.
+  const lowStair = verdict(BASE_ROOM, [beam(3, 2, 31)]);
+  assert.ok(!lowStair.report.clear_path_cells.some((c) => c[0] === 3 && c[2] === 2));
+  assert.deepEqual(lowStair.failed, ['stair_entry_blocked', 'door_to_stair_disconnected']);
+  // One sixteenth less over the entry doorway leaves the player outside.
+  const lowDoor = verdict(BASE_ROOM, [beam(5, 9, 31)]);
+  assert.equal(lowDoor.report.clear_path_cells.length, 0);
+  assert.ok(lowDoor.report.blocked_opening_count >= 1);
+  assert.deepEqual(lowDoor.failed, ['door_to_stair_disconnected']);
+
+  // Two sealed partitions make three regions; only the region holding the stairs reaches them.
+  const wall = (id: string, at_pos: number) =>
+    ({
+      kind: 'partition',
+      id,
+      style: 'fusuma',
+      axis: 'x',
+      at_pos,
+      span_from: 1,
+      span_to: 9,
+      doorway_width: 0,
+    }) as const;
+  const split = { ...BASE_ROOM, volumes: [wall('w1', 4), wall('w2', 7)] };
+  const solved = solveRoom(split);
+  const { regions } = solved.circulation;
+  assert.deepEqual([...new Set(regions)].sort(), [0, 1, 2, 3]);
+  assert.ok(solved.circulation.clear_path_cells.every((c) => c[2] > 7));
+  assert.equal(solved.clearance.clear_path_cells, solved.circulation.clear_path_cells);
+  assert.equal(solved.clearance.blocked_opening_count, 1);
+  const gate = evaluateInteriorCirculationGates(split, solved.circulation).find(
+    (g) => g.id === 'door_to_stair_disconnected',
+  )!;
+  assert.deepEqual(gate.targets, ['south->st']);
+};
+
+const testDiningSeatsSurroundTable = (): void => {
+  const room = { ...BASE_ROOM, bounds_to: [14, 5, 14] as const, openings: [], stairs: [] };
+  for (const facing of ['north', 'east', 'south', 'west'] as const) {
+    for (const [size, seat_count, sides] of [
+      [[3, 1], 8, 4],
+      [[2, 2], 4, 2],
+      [[2, 1], 6, 4],
+    ] as const) {
+      const label = `${facing} ${size.join('x')}/${seat_count}`;
+      const table: InteriorPropSpec = {
+        id: 't',
+        kind: 'dining_set',
+        at: [6, 1, 6],
+        size,
+        facing,
+        seat_count,
+      };
+      const solved = solveRoom({
+        ...room,
+        props: [table, { id: 'lone', kind: 'chair', at: [2, 1, 11], facing: 'north' }],
+      });
+      const placed = solved.resolved_room.props!.find((p) => p.id === 't')!;
+      const [w, d] = facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
+      const inTable = (x: number, z: number): boolean =>
+        x > placed.at[0] && x < placed.at[0] + w && z > placed.at[2] && z < placed.at[2] + d;
+      const sits = solved.hooks.flatMap((h) => (h.kind === 'sit' ? [h] : []));
+      const seats = sits.filter((h) => h.prop_id.startsWith('t:'));
+      assert.equal(seats.length, seat_count, label);
+      assert.equal(new Set(seats.map((s) => s.position.join(','))).size, seat_count, label);
+      assert.equal(new Set(seats.map((s) => s.facing)).size, sides, label);
+      for (const seat of seats) {
+        const [x, , z] = seat.position;
+        const [dx, dz] = STEP[seat.facing];
+        assert.equal(inTable(x, z), false, `${label}: seat stands inside the table`);
+        assert.equal(inTable(x + dx, z + dz), true, `${label}: seat faces away from the table`);
+        assert.ok(
+          Object.values(STEP).some(([ax, az]) =>
+            solved.circulation.clear_path_cells.some(
+              ([cx, , cz]) => cx === Math.floor(x) + ax && cz === Math.floor(z) + az,
+            ),
+          ),
+          `${label}: no walkable cell beside the seat`,
+        );
+        const chair = solved.boxes.filter((b) => b.id.startsWith(`${seat.prop_id}:`));
+        assert.ok(
+          chair.some(
+            (b) =>
+              b.from_16[0] <= x * 16 &&
+              b.to_16[0] >= x * 16 &&
+              b.from_16[2] <= z * 16 &&
+              b.to_16[2] >= z * 16,
+          ),
+          `${label}: seat hook is off its chair`,
+        );
+      }
+      assert.deepEqual(sits.find((h) => h.prop_id === 'lone')?.position, [2.5, 1, 11.5]);
+    }
+  }
+};
+
+const roomMeta = (name: string, from: IntVec3, to: IntVec3): StructureRoomMeta => ({
+  name,
+  kind: 'living',
+  acousticSpace: 'timber_room',
+  from,
+  to,
+  enclosed: true,
+});
+
+const testRoomFixtureIndex = (): void => {
+  const rooms = Array.from({ length: 40 }, (_, i) =>
+    roomMeta(`r${i}`, [i * 6, 0, 0], [i * 6 + 5, 5, 8]),
+  );
+  // Openings are interleaved across rooms so grouping has to preserve source order per room.
+  const openings: StructureOpeningMeta[] = (['south', 'north', 'south'] as const).flatMap(
+    (wall, pass) =>
+      rooms.map((r) => {
+        const cell: IntVec3 = [r.from[0] + 1 + pass, 1, wall === 'south' ? 8 : 0];
+        return { kind: pass === 1 ? 'window' : 'door', room: r.name, wall, from: cell, to: cell };
+      }),
+  );
+  const stair = (id: string, x: number, z: number, exitX: number): StructureStairMeta => ({
+    id,
+    style: 'straight',
+    yFrom: 0,
+    yTo: 5,
+    facing: 'east',
+    exitFacing: 'east',
+    stepCells: [[x, 1, z]],
+    entryCells: [[x - 1, 1, z]],
+    exitCells: [[exitX, 5, z]],
+  });
+  // `b` spans r1 and r2, `wall` only touches r3's wall plane, and `a` follows `b` in source order.
+  const stairs = [stair('b', 9, 3, 14), stair('wall', 18, 0, 19), stair('a', 8, 5, 9)];
+  const index = indexRoomFixtures(rooms, openings, stairs);
+  for (const room of rooms) {
+    const fixtures = index.get(room.name)!;
+    assert.equal(fixtures.room, room);
+    assert.deepEqual(
+      fixtures.openings,
+      openings.filter((o) => o.room === room.name),
+    );
+  }
+  const stairIds = (name: string) => index.get(name)!.stairs.map((s) => s.id);
+  assert.deepEqual(
+    [stairIds('r0'), stairIds('r1'), stairIds('r2'), stairIds('r3')],
+    [[], ['b', 'a'], ['b'], []],
+  );
+};
+
+const testRepeatedRoomKeepsInstanceIdentity = (): void => {
+  const unit = parseStructureSource(rotatedHouse(0), FILE);
+  const op = {
+    op: 'interior',
+    room: 'r',
+    volumes: [],
+    groups: [],
+    props: [{ id: 'lamp', kind: 'pendant', on: 'center' }],
+    draperies: [],
+    stories: [],
+  } as const;
+  const compile = () =>
+    compileEvaluatedInteriors(
+      createEvalState(FILE, new Map([[FILE, unit]]), rel),
+      [
+        { ownerPath: FILE, op },
+        { ownerPath: FILE, op },
+      ],
+      [roomMeta('r', [0, 0, 0], [10, 6, 10])],
+      [],
+    );
+  const [first, second] = compile();
+  assert.deepEqual(compile(), [first, second], 'repeated compilation is deterministic');
+  assert.deepEqual([first!.room_id, second!.room_id], ['r', 'r']);
+  assert.deepEqual(second!.ir, first!.ir);
+  assert.deepEqual(second!.nbt_lowering, first!.nbt_lowering);
+  const ids = (room: typeof first) =>
+    room!.playable_meta.hooks.flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : []));
+  assert.ok(ids(first).includes('r:lamp:glow'));
+  assert.deepEqual(
+    ids(second),
+    ids(first).map((id) => id.replace(/^r:/u, 'r_1:')),
+    'only the instance prefix of a repeated light id changes',
+  );
+};
+
+testRotatedHouseAgreement();
+testHeadroomAndReachabilityShareOneAnswer();
+testDiningSeatsSurroundTable();
+testRoomFixtureIndex();
+testRepeatedRoomKeepsInstanceIdentity();
+console.log('ashfox interior circulation snapshot tests ok');

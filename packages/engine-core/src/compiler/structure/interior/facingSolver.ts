@@ -1,12 +1,11 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { InteriorPropSpec, InteriorRoomInput, SubVoxelBoxIR } from './contract';
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import {
   FACING_DIR,
   FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
   WALL_BACKED_KINDS,
   backCellsOfRect,
-  buildInteriorEnv,
   effectiveFacingFor,
   findFocalAlongRay,
   findPropAtCell,
@@ -17,6 +16,7 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
+import type { StructuralOccupancy } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   DIRS_4,
@@ -28,8 +28,11 @@ import {
   resolveZoneRect,
 } from './zoneRect';
 
+/** Placement-time environment: walls plus the structural solids and keep-clear zones. */
+interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {}
+
 const isCellOpenForAccess = (
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   x: number,
   z: number,
   y: number,
@@ -38,10 +41,10 @@ const isCellOpenForAccess = (
 ): boolean => {
   if (isWallOrPartitionCell(env, x, z, y)) return false;
   if (findPropAtCell(x, z, y, selfId, props)) return false;
-  if (y <= env.floorY + 0.8) {
+  if (y <= env.bounds.floorY + 0.8) {
     const k = packCellKey(x, z);
     const span = { y0: y, y1: y + 1.5 };
-    if (isCellBlockedAt(env.structBlocked, k, span) || isCellBlockedAt(env.stairCells, k, span)) {
+    if (isCellBlockedAt(env.solids, k, span) || isCellBlockedAt(env.stairClear, k, span)) {
       return false;
     }
   }
@@ -51,7 +54,7 @@ const isCellOpenForAccess = (
 const canOccupyWithFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
 ): boolean => {
   const [wB, dB] = spec.size ?? [1, 1];
@@ -67,18 +70,18 @@ const canOccupyWithFacing = (
     if (findPropAtCell(cx, cz, spec.at[1], spec.id, props)) return false;
     const k = packCellKey(cx, cz);
     return (
-      !isCellBlockedAt(env.structBlocked, k, span) &&
+      !isCellBlockedAt(env.solids, k, span) &&
       !isCellBlockedAt(env.doorClear, k, span) &&
-      !isCellBlockedAt(env.stairCells, k, span)
+      !isCellBlockedAt(env.stairClear, k, span)
     );
   });
 };
 
-const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: InteriorEnv): number => {
+const roomCenterDot = (rect: CellRect, facing: CardinalFacing, env: FacingSolveEnv): number => {
   const cx = (rect.x0 + rect.x1) * 0.5;
   const cz = (rect.z0 + rect.z1) * 0.5;
-  const rx = (env.ix0 + env.ix1) * 0.5;
-  const rz = (env.iz0 + env.iz1) * 0.5;
+  const rx = (env.bounds.x0 + env.bounds.x1) * 0.5;
+  const rz = (env.bounds.z0 + env.bounds.z1) * 0.5;
   const [dx, dz] = FACING_DIR[facing];
   return (rx - cx) * dx + (rz - cz) * dz;
 };
@@ -99,7 +102,7 @@ const seatAccessScore = (
   facing: CardinalFacing,
   front: readonly (readonly [number, number])[],
   hasFocalDist1: boolean,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
 ): number => {
   const hasFrontOpen = front.some(([x, z]) =>
@@ -115,7 +118,7 @@ const seatAccessScore = (
 
 const wallHitCount = (
   cells: readonly (readonly [number, number])[],
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   spec: InteriorPropSpec,
 ): number =>
   cells.filter(([x, z]) => isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id)).length;
@@ -123,7 +126,7 @@ const wallHitCount = (
 const scoreSeatFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
 ): number => {
   const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
@@ -141,7 +144,7 @@ const scoreSeatFacing = (
 const scoreAnchoredFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
   wallBackWeight: number,
   allowSeatInFront: boolean,
@@ -172,7 +175,7 @@ const scoreAnchoredFacing = (
 const scoreDiningSetFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
 ): number => {
   const candidate: InteriorPropSpec = { ...spec, facing };
   const poses = diningChairPoses(candidate);
@@ -193,7 +196,7 @@ const CANDIDATE_FACINGS: readonly CardinalFacing[] = ['north', 'south', 'east', 
 
 const pickBestFacing = (
   spec: InteriorPropSpec,
-  env: InteriorEnv,
+  env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
 ): CardinalFacing => {
   let best = spec.facing;
@@ -220,9 +223,9 @@ const pickBestFacing = (
 export const solvePropFacings = (
   room: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
-  structuralBoxes: readonly SubVoxelBoxIR[] = [],
+  structure: StructuralOccupancy,
 ): readonly InteriorPropSpec[] => {
-  const env = buildInteriorEnv(room, structuralBoxes);
+  const env: FacingSolveEnv = { room, ...structure };
   const resolved = [...props];
   for (let i = 0; i < resolved.length; i += 1) {
     const spec = resolved[i]!;

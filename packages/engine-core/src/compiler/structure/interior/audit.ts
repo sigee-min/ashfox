@@ -25,12 +25,16 @@ import {
   type VanillaNbtLoweringIR,
 } from './contract';
 
-import { packVoxelKey } from '../tiles/voxelKey';
+import { packCellKey } from '../tiles/voxelKey';
 import { evaluateInteriorCirculationGates } from './circulation';
 import { evaluateInteriorSemanticGates } from './facingAudit';
+import type { CirculationSnapshot } from './solverPath';
+
 export interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
+  /** Final walkability of `ir.boxes`, as validated by the layout solver. */
+  readonly circulation: CirculationSnapshot;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
   readonly nbt?: VanillaNbtLoweringIR;
@@ -47,95 +51,35 @@ const countShellLayers = (room: InteriorRoomInput): number => {
   );
 };
 
-const findOpeningSeedCell = (
-  op: InteriorOpeningSpan,
-  clearSet: ReadonlyMap<number, IntVec3>,
-): IntVec3 | null => {
+/** True when a reachable floor cell touches the opening's threshold or the step below it. */
+const isOpeningReached = (op: InteriorOpeningSpan, snapshot: CirculationSnapshot): boolean => {
+  const rise = snapshot.bounds.floorY - op.from[1];
+  if (rise !== 0 && rise !== 1) return false;
   for (let z = op.from[2] - 1; z <= op.to[2] + 1; z += 1) {
     for (let x = op.from[0] - 1; x <= op.to[0] + 1; x += 1) {
-      const hit =
-        clearSet.get(packVoxelKey(x, op.from[1], z)) ??
-        clearSet.get(packVoxelKey(x, op.from[1] + 1, z));
-      if (hit) return hit;
+      if (snapshot.reachable.has(packCellKey(x, z))) return true;
     }
   }
-  return null;
-};
-
-const findBfsSeedCell = (
-  room: InteriorRoomInput,
-  clearSet: ReadonlyMap<number, IntVec3>,
-): IntVec3 | null => {
-  for (const op of room.openings) {
-    if (op.kind !== 'door' && op.kind !== 'arch') continue;
-    const hit = findOpeningSeedCell(op, clearSet);
-    if (hit) return hit;
-  }
-  const first = clearSet.values().next();
-  return first.done ? null : first.value;
-};
-
-const BFS_STEPS: readonly [number, number][] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
-const expandClearNeighbors = (
-  cur: IntVec3,
-  clearSet: ReadonlyMap<number, IntVec3>,
-  visited: Set<number>,
-  queue: IntVec3[],
-): void => {
-  const [cx, cy, cz] = cur;
-  for (const [dx, dz] of BFS_STEPS) {
-    for (let dy = -1; dy <= 1; dy += 1) {
-      const key = packVoxelKey(cx + dx, cy + dy, cz + dz);
-      if (visited.has(key)) continue;
-      const next = clearSet.get(key);
-      if (!next) continue;
-      visited.add(key);
-      queue.push(next);
-    }
-  }
-};
-
-const allGroundDoorsVisited = (
-  room: InteriorRoomInput,
-  visitedSet: ReadonlySet<number>,
-  clearSet: ReadonlyMap<number, IntVec3>,
-): boolean => {
-  const visitedMap = new Map<number, IntVec3>();
-  for (const k of visitedSet) {
-    const cell = clearSet.get(k);
-    if (cell) visitedMap.set(k, cell);
-  }
-  return room.openings
-    .filter((o) => (o.kind === 'door' || o.kind === 'arch') && o.from[1] <= room.bounds_from[1] + 2)
-    .every((o) => findOpeningSeedCell(o, visitedMap) !== null);
+  return false;
 };
 
 const computeClearPathStats = (
   room: InteriorRoomInput,
-  ir: InteriorSubVoxelIR,
+  snapshot: CirculationSnapshot,
 ): { readonly ratio: number; readonly doorsConnected: boolean } => {
-  if (ir.clear_path_cells.length === 0) return { ratio: 0, doorsConnected: false };
-  const clearSet = new Map<number, IntVec3>();
-  for (const c of ir.clear_path_cells) clearSet.set(packVoxelKey(c[0], c[1], c[2]), c);
-  const seed = findBfsSeedCell(room, clearSet);
-  if (!seed) return { ratio: 0, doorsConnected: false };
-  const visited = new Set<number>([packVoxelKey(seed[0], seed[1], seed[2])]);
-  const queue: IntVec3[] = [seed];
-  for (let head = 0; head < queue.length; head += 1)
-    expandClearNeighbors(queue[head]!, clearSet, visited, queue);
+  const cellCount = snapshot.clear_path_cells.length;
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
-  const connectivity = visited.size / clearSet.size;
-  const coverage = Math.min(1, clearSet.size / Math.max(1, w * d * 0.45));
   return {
-    ratio: round4(clamp01(connectivity * coverage)),
-    doorsConnected: allGroundDoorsVisited(room, visited, clearSet),
+    ratio: round4(clamp01(cellCount / Math.max(1, w * d * 0.45))),
+    doorsConnected:
+      cellCount > 0 &&
+      room.openings
+        .filter(
+          (o) =>
+            (o.kind === 'door' || o.kind === 'arch') && o.from[1] <= snapshot.bounds.floorY + 1,
+        )
+        .every((o) => isOpeningReached(o, snapshot)),
   };
 };
 
@@ -168,12 +112,16 @@ const cellHeadroom = (
   return localTop - cy;
 };
 
-const computeMinHeadroom = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): number => {
-  if (ir.clear_path_cells.length === 0) return 0;
+const computeMinHeadroom = (
+  room: InteriorRoomInput,
+  boxes: readonly SubVoxelBoxIR[],
+  clearCells: readonly IntVec3[],
+): number => {
+  if (clearCells.length === 0) return 0;
   const ceilingY = room.bounds_to[1] + 1;
-  const overhead = ir.boxes.filter(isOverheadObstruction);
+  const overhead = boxes.filter(isOverheadObstruction);
   let minHeadroom = ceilingY - room.bounds_from[1];
-  for (const cell of ir.clear_path_cells) {
+  for (const cell of clearCells) {
     minHeadroom = Math.min(minHeadroom, cellHeadroom(cell, overhead, ceilingY));
   }
   return round4(Math.max(0, minHeadroom));
@@ -297,7 +245,7 @@ const buildGates = (
   doorsConnected: boolean,
 ): readonly InteriorAuditGate[] => {
   const nbtOk = input.nbt ? input.nbt.clearance.passed : true;
-  const semanticGates = evaluateInteriorSemanticGates(input.room, input.ir).map((g) =>
+  const semanticGates = evaluateInteriorSemanticGates(input.room, input.circulation).map((g) =>
     makeGate(g.id, g.passed, g.message, g.fix, g.targets),
   );
   return [
@@ -325,7 +273,7 @@ const buildGates = (
     ),
     makeGate(
       'clear_path_bfs',
-      metrics.clear_path_ratio >= 0.25 && input.ir.clear_path_cells.length > 0 && doorsConnected,
+      metrics.clear_path_ratio >= 0.25 && doorsConnected,
       `BFS clear_path ratio is ${Math.round(metrics.clear_path_ratio * 100)}%.`,
       'Maintain a continuous 1x2x1 BFS-reachable path between doors and room stations.',
     ),
@@ -335,7 +283,7 @@ const buildGates = (
       `Emitted ${metrics.playable_hook_count} playable/audio interior hook(s).`,
       'Emit sit, hinge/slide, toggle_light, station, and spatial audio emitter hooks.',
     ),
-    ...evaluateInteriorCirculationGates(input.room, input.ir),
+    ...evaluateInteriorCirculationGates(input.room, input.circulation),
     ...semanticGates,
   ];
 };
@@ -404,9 +352,9 @@ const buildSubmetrics = (
 
 /** Evaluates interior quality audit across spatial volume, runtime lights, organic DNA, BFS clear_path, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, sunShafts, playableMeta, nbt } = input;
-  const clearStats = computeClearPathStats(room, ir);
-  const irHeadroom = computeMinHeadroom(room, ir);
+  const { room, ir, circulation, sunShafts, playableMeta, nbt } = input;
+  const clearStats = computeClearPathStats(room, circulation);
+  const irHeadroom = computeMinHeadroom(room, ir.boxes, circulation.clear_path_cells);
   const metrics: InteriorAuditMetrics = {
     volume_feature_count: room.volumes.length,
     shell_layer_count: countShellLayers(room),
