@@ -395,22 +395,39 @@ const remapQuantizedMeshesAndNodes = (
   meshBounds: ReadonlyMap<number, PositionBounds>,
   st: MutableQuantizeState,
   writer: GltfBinaryWriter,
-): { readonly meshes: GltfMesh[]; readonly nodes: NonNullable<GltfDocument['nodes']> } => {
+): {
+  readonly meshes: GltfMesh[];
+  readonly nodes: NonNullable<GltfDocument['nodes']>;
+} => {
   const accessors = doc.accessors ?? [];
+  const shared = new WeakMap<GltfPrimitive, Map<string, GltfPrimitive>>();
+  const quantize = (primitive: GltfPrimitive, bounds: PositionBounds, keepFloatPos: boolean) => {
+    if (!primitiveNeedsQuantization(primitive, accessors)) return primitive;
+    let variants = shared.get(primitive);
+    if (!variants) {
+      variants = new Map();
+      shared.set(primitive, variants);
+    }
+    const key = `${bounds.center}|${bounds.halfExtent}|${keepFloatPos}`;
+    const existing = variants.get(key);
+    if (existing) return existing;
+    const quantized = rebuildQuantizedPrimitive(st, primitive, bounds, keepFloatPos);
+    variants.set(key, quantized);
+    return quantized;
+  };
   const meshes = (doc.meshes ?? []).map((mesh, idx) => {
     const bounds = meshBounds.get(idx);
     if (!bounds) return mesh;
     const keepFloatPos = isWaterMesh(doc, mesh);
     return {
       ...mesh,
-      primitives: mesh.primitives.map((p) =>
-        primitiveNeedsQuantization(p, accessors)
-          ? rebuildQuantizedPrimitive(st, p, bounds, keepFloatPos)
-          : p,
-      ),
+      primitives: mesh.primitives.map((p) => quantize(p, bounds, keepFloatPos)),
     };
   });
-  return { meshes, nodes: remapQuantizedNodes(doc, binary, meshBounds, writer) };
+  return {
+    meshes,
+    nodes: remapQuantizedNodes(doc, binary, meshBounds, writer),
+  };
 };
 
 /** Ensures every mesh primitive in a compiled glTF uses quantized KHR_mesh_quantization streams. */

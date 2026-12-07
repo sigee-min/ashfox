@@ -1,8 +1,7 @@
 import type { WorldPropAsset } from '../../../../compiler/world/village';
-import type { GltfMesh, GltfNode } from '../contract';
+import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import type { PropGeometry } from './worldPropVoxels';
 import { compilePropPrimitive, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 
@@ -54,23 +53,20 @@ const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: Gltf
 const emitInstancedRoleNode = (
   name: string,
   meshName: string,
-  part: PropGeometry,
+  primitive: GltfPrimitive,
   attributes: {
     readonly TRANSLATION: number;
     readonly ROTATION: number;
     readonly SCALE: number;
   },
-  writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
-  materialIdx: number,
   castShadow: boolean,
 ): number => {
-  const prim = compilePropPrimitive(writer, part, materialIdx);
   const meshIdx =
     meshes.push({
       name: meshName,
-      primitives: [prim],
+      primitives: [primitive],
       extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
     }) - 1;
   return (
@@ -95,18 +91,17 @@ export const emitGpuInstancedGroup = (
 ): number => {
   const { trunk } = resolvePropBundle(asset);
   const attributes = buildGroupAttributes(group, writer);
+  const primitive = compilePropPrimitive(writer, trunk, materialIdx);
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(
       emitInstancedRoleNode(
         `inst_${asset}${suffix}`,
         `scatter_${asset}${suffix}`,
-        trunk,
+        primitive,
         attributes,
-        writer,
         meshes,
         nodes,
-        materialIdx,
         tier < 2,
       ),
     );

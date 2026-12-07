@@ -1,4 +1,4 @@
-import type { GltfMesh, GltfNode } from '../contract';
+import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { PropGeometry } from './worldPropVoxels';
@@ -73,19 +73,16 @@ const toPropGeometry = (buf: MergedPartBuffers): PropGeometry => ({
 const emitSolidScatterNode = (
   nodeName: string,
   meshName: string,
-  buf: MergedPartBuffers,
-  materialIdx: number,
-  writer: GltfBinaryWriter,
+  primitive: GltfPrimitive,
   meshes: GltfMesh[],
   nodes: GltfNode[],
   castShadow: boolean,
   tier: 0 | 1 | 2,
 ): number => {
-  const prim = compilePropPrimitive(writer, toPropGeometry(buf), materialIdx);
   const meshIdx =
     meshes.push({
       name: meshName,
-      primitives: [prim],
+      primitives: [primitive],
       extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
     }) - 1;
   return (
@@ -101,35 +98,20 @@ const emitSolidScatterNode = (
   );
 };
 
-const emitTierScatterNodes = (
+const compileMergedScatter = (
   instances: readonly InstancedWorldProp[],
-  tier: 0 | 1 | 2,
-  chunkName: string,
   writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
   scatterMatIdx: number,
-): number[] => {
+): GltfPrimitive | undefined => {
   const solid = createMergedBuffers();
   for (const inst of instances) {
     const bundle = resolvePropBundle(inst.asset);
     const [sx, sy, sz] = instanceScale(inst);
     appendPartInstance(solid, bundle.trunk, inst, sx, sy, sz);
   }
-  if (solid.idx.length === 0) return [];
-  return [
-    emitSolidScatterNode(
-      `${chunkName}_LOD${tier}_scatter`,
-      `${chunkName}_lod${tier}_scatter`,
-      solid,
-      scatterMatIdx,
-      writer,
-      meshes,
-      nodes,
-      tier < 2,
-      tier,
-    ),
-  ];
+  return solid.idx.length
+    ? compilePropPrimitive(writer, toPropGeometry(solid), scatterMatIdx)
+    : undefined;
 };
 
 /** Coalesces custom village/POI props per LOD tier (using GPU instancing for dense repeats). */
@@ -160,21 +142,27 @@ export const appendCoalescedChunkScatter = (
       scatterMatIdx,
     );
   }
+  // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
+  const primitive = compileMergedScatter(coalesced, writer, scatterMatIdx);
   for (const tier of [0, 1, 2] as const) {
-    const coalescedKids = emitTierScatterNodes(
-      coalesced,
-      tier,
-      chunkName,
-      writer,
-      meshes,
-      nodes,
-      scatterMatIdx,
-    );
-    const added = [...tierInstChildren[tier]!, ...coalescedKids];
+    const added = tierInstChildren[tier];
+    if (primitive) {
+      added.push(
+        emitSolidScatterNode(
+          `${chunkName}_LOD${tier}_scatter`,
+          `${chunkName}_lod${tier}_scatter`,
+          primitive,
+          meshes,
+          nodes,
+          tier < 2,
+          tier,
+        ),
+      );
+    }
     if (added.length === 0) continue;
-    const parent = nodes[tierNodes[tier]!]!;
+    const parent = nodes[tierNodes[tier]]!;
     parent.children = parent.children ? [...parent.children, ...added] : added;
-    if (tier === 0) lod0Draws += coalescedKids.length;
   }
+  if (primitive) lod0Draws += 1;
   return { usesInstancing: instancedGroups.length > 0, lod0Draws };
 };
