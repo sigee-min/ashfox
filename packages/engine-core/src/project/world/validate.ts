@@ -20,14 +20,7 @@ const pushSettlementCoords = (
   out: AuthoredCoord[],
 ): void => {
   out.push({ label: `settlement ${s.name}`, at: s.at, span: spanOf(s) });
-  for (const p of s.places) {
-    out.push({
-      label: `place ${p.alias}`,
-      at: [s.at[0] + p.offset[0], s.at[1] + p.offset[2]],
-      span: p.span,
-    });
-  }
-  for (const b of s.village?.buildings ?? []) {
+  for (const b of s.buildings) {
     const at: Xz | null = b.at
       ? b.at
       : b.offset
@@ -128,7 +121,7 @@ const collectImportAliases = (
 
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
- * consumed by at least one settlement `place`; every `place` must name an imported alias.
+ * consumed by at least one settlement `buildings` entry; every entry must name an imported alias.
  */
 export const validateStructureImports = (
   imports: readonly WorldStructureImport[],
@@ -138,16 +131,21 @@ export const validateStructureImports = (
   const aliases = collectImportAliases(imports, file);
   const used = new Set<string>();
   for (const s of settlements) {
-    for (const p of [...s.places, ...(s.village?.buildings ?? [])]) {
-      if (!aliases.has(p.structure)) {
-        failWorldImport(file, p.span, 'imported structure alias', p.structure, [...aliases]);
+    for (const b of s.buildings) {
+      if (!aliases.has(b.structure)) {
+        failWorldImport(file, b.span, 'imported structure alias', b.structure, [...aliases]);
       }
-      used.add(p.structure);
+      used.add(b.structure);
     }
   }
   for (const imp of imports) {
     if (!used.has(imp.alias)) {
-      failWorldImport(file, imp.span, 'structure import consumed by a settlement place', imp.alias);
+      failWorldImport(
+        file,
+        imp.span,
+        'structure import consumed by a settlement building',
+        imp.alias,
+      );
     }
   }
 };

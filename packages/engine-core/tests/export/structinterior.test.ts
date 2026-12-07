@@ -348,7 +348,7 @@ const testInfillCatalogKeyAndSubterraneanShift = (): void => {
     radius: 30,
     safeZone: 30,
     flatten: { blend: 2, elevation: 12 },
-    places: [],
+    buildings: [],
   };
   const streetEdge: StreetEdge = {
     id: 'st_0',

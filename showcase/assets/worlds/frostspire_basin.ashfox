@@ -94,7 +94,9 @@ world frostspire_basin {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 12; elevation = 24; }
-    place timber_house as watch_post { offset = (0, 0, 0); facing = west; }
+    buildings {
+      timber_house as watch_post { offset = (0, 0, 0); facing = west; }
+    }
   }
 
   road king_road {

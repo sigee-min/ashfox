@@ -23,8 +23,8 @@ world spline_probe {
   import "./tower.ashfox" as tower;
   terrain { size = 128u; chunk_size = 64u; seed = 14; hydrology { rivers = 0; lakes = false; } }
   region ridge { landform = continent; at = (0, 0); radius = 60; elevation = 36; climate = temperate; blend = 16; }
-  settlement alpha { at = (-40, 32); radius = 12; flatten { blend = 8; } place keep as k1 { offset = (0, 0, 0); facing = south; } }
-  settlement beta { at = (38, -28); radius = 12; flatten { blend = 8; } place tower as t1 { offset = (0, 0, 0); facing = west; } }
+  settlement alpha { at = (-40, 32); radius = 12; flatten { blend = 8; } buildings { keep as k1 { offset = (0, 0, 0); facing = south; } } }
+  settlement beta { at = (38, -28); radius = 12; flatten { blend = 8; } buildings { tower as t1 { offset = (0, 0, 0); facing = west; } } }
   road paved_way { from = alpha; through = [(0, 12)]; to = beta; width = 5; max_slope = 0.25; surface = cobble; }
   route forest_path { kind = trail; from = alpha; to = (24, 38); width = 3; max_slope = 0.3; surface = dirt; }
 }`,

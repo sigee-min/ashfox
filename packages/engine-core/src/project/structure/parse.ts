@@ -1,9 +1,5 @@
 import { deepFreeze } from '../../immutable';
-import {
-  lowerAssignOutputs,
-  lowerOutputsFromBlock,
-  type RawDeclaredOutput,
-} from '../directory/declarations';
+import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
@@ -197,7 +193,6 @@ const readSizeVec3 = (expr: AshfoxExpr, file: string): IntVec3 => {
 const SCALAR_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxAssignStmt, draft: StructureDraft) => void>
 > = {
-  outputs: (stmt, draft) => draft.outputs.push(...lowerAssignOutputs(stmt, draft.file)),
   size: (stmt, draft) => {
     if (draft.size !== null) failAst(draft.file, stmt.span, 'single size', stmt.path);
     draft.size = readSizeVec3(stmt.value, draft.file);
@@ -260,10 +255,6 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
   if (exported || draft.kind === 'module') {
     failAst(draft.file, stmt.span, 'export prefab declaration', stmt.blockKind);
   }
-  if (stmt.blockKind === 'outputs' && stmt.name === null) {
-    draft.outputs.push(...lowerOutputsFromBlock(stmt.block, draft.file));
-    return;
-  }
   if (stmt.blockKind === 'preview') {
     draft.previews.push(lowerPreviewFromBlock(stmt, draft.file));
     return;
@@ -283,6 +274,13 @@ const readNamedDecl = (stmt: AshfoxNamedBlock, exported: boolean, draft: Structu
 };
 
 const readTopMember = (stmt: AshfoxStatement, draft: StructureDraft): void => {
+  if (draft.kind !== 'module') {
+    const outputs = lowerOutputsStmt(stmt, draft.file);
+    if (outputs !== null) {
+      draft.outputs.push(...outputs);
+      return;
+    }
+  }
   if (stmt.kind === 'import') {
     addUniqueImport(draft.imports, draft.aliases, stmt, draft.file, failAst);
     return;

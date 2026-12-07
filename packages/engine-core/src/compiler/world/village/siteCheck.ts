@@ -4,6 +4,7 @@ import type {
   WorldStructureCatalog,
   WorldStructureRef,
 } from '../contract';
+import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
 import { isPointInPlacement, placementsOverlap } from '../footprint';
@@ -224,7 +225,7 @@ export interface BuildingRequest {
   readonly at?: Xz;
   readonly offset?: readonly [number, number, number];
   readonly facingDeg?: number;
-  readonly span: WorldSettlementSpec['places'][number]['span'];
+  readonly span: SourceSpan;
   readonly structureRef?: WorldStructureRef;
 }
 
@@ -238,23 +239,12 @@ export const collectRequests = (
 } => {
   const explicit: BuildingRequest[] = [];
   const auto: BuildingRequest[] = [];
-  const resolveRef = (alias: string, span: BuildingRequest['span']) =>
-    structures.get(alias) ??
-    failWorldImport(file, span, 'resolved structure import', alias, [...structures.keys()]);
-  for (const p of spec.places) {
-    const ref = resolveRef(p.structure, p.span);
-    explicit.push({
-      structure: ref.id,
-      alias: p.alias,
-      footprint: [ref.size[0], ref.size[2]],
-      offset: p.offset,
-      facingDeg: p.facingDeg,
-      span: p.span,
-      structureRef: ref,
-    });
-  }
-  for (const b of spec.village?.buildings ?? []) {
-    const ref = resolveRef(b.structure, b.span);
+  for (const b of spec.buildings) {
+    const ref =
+      structures.get(b.structure) ??
+      failWorldImport(file, b.span, 'resolved structure import', b.structure, [
+        ...structures.keys(),
+      ]);
     const req: BuildingRequest = {
       structure: ref.id,
       alias: b.alias,

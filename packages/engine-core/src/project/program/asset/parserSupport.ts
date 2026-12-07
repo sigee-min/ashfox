@@ -406,19 +406,6 @@ export const consumeAssetHeader = (
   return true;
 };
 
-/** Parses `outputs = [format, ...];` at model unit scope. */
-export const readOutputsList = (reader: AssetReader, outputs: RawDeclaredOutput[]): void => {
-  reader.take();
-  reader.expect('=', 'Expected = after outputs.');
-  reader.expect('[', 'Expected [ to begin outputs list.');
-  while (!reader.check(']') && !reader.end()) {
-    outputs.push({ format: reader.id('Expected output format name.').value, attributes: {} });
-    if (!reader.match(',')) break;
-  }
-  reader.expect(']', 'Expected ] to close outputs list.');
-  reader.finish();
-};
-
 /** Freezes the final `AssetSourceParseResult` with deterministically sorted diagnostics. */
 export const buildParseResult = (
   path: string,

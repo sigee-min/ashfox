@@ -208,22 +208,10 @@ export interface WorldRegionSpec {
   readonly ruggedness: number;
 }
 
-/** A world `import "<relative structure path>" as <alias>;` consumed by settlement `place`. */
+/** A world `import "<relative structure path>" as <alias>;` consumed by settlement `buildings`. */
 export interface WorldStructureImport {
   readonly alias: string;
   readonly path: string;
-  readonly span: SourceSpan;
-}
-
-/**
- * `place <import alias> as <name>`: the footprint is never authored; the compiler derives it
- * from the imported structure's declared size.
- */
-export interface WorldPlacementSpec {
-  readonly structure: string;
-  readonly alias: string;
-  readonly offset: readonly [number, number, number];
-  readonly facingDeg: number;
   readonly span: SourceSpan;
 }
 
@@ -251,7 +239,6 @@ export interface WorldVillageSpec {
   readonly districts?: readonly WorldDistrictRole[];
   readonly infill?: boolean;
   readonly vistaTarget?: WorldWaypointRef;
-  readonly buildings: readonly WorldVillageBuildingSpec[];
 }
 
 export interface WorldSettlementSpec {
@@ -260,7 +247,7 @@ export interface WorldSettlementSpec {
   readonly radius: number;
   readonly safeZone: number;
   readonly flatten: WorldFlattenSpec;
-  readonly places: readonly WorldPlacementSpec[];
+  readonly buildings: readonly WorldVillageBuildingSpec[];
   readonly village?: WorldVillageSpec;
 }
 

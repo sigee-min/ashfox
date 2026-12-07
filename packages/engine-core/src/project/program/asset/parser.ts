@@ -22,7 +22,6 @@ import {
   join,
   kebabKeyErrorMessage,
   readImportDecl,
-  readOutputsList,
   skipHookDeclaration,
   unitScopeErrorMessage,
   type AssetReader,
@@ -144,15 +143,10 @@ export class Parser extends ParserCursor {
     outputs: RawDeclaredOutput[],
     previews: RawDeclaredPreview[],
   ): boolean {
-    const isAssign = this.checkWord('outputs') && this.assignment();
-    const isOutputs = isAssign || this.matchWord('outputs');
+    const isOutputs = this.matchWord('outputs');
     if (!isOutputs && !this.matchWord('preview')) return false;
     if (kind !== 'asset') {
       this.fail('asset.invalid-declaration', 'outputs and preview apply only to models.');
-    }
-    if (isAssign) {
-      readOutputsList(this.reader(), outputs);
-      return true;
     }
     try {
       this.index = applyUnitDeclarationTokens(

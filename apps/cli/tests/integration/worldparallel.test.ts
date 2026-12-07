@@ -57,14 +57,18 @@ world parallel_vale {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 10; }
-    place tavern as inn { offset = (0, 0, 0); facing = south; }
+    buildings {
+      tavern as inn { offset = (0, 0, 0); facing = south; }
+    }
   }
   settlement ridge_keep {
     at = (46, -34);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place blacksmith as forge { offset = (0, 0, 0); facing = west; }
+    buildings {
+      blacksmith as forge { offset = (0, 0, 0); facing = west; }
+    }
   }
   road king_way {
     from = haven;

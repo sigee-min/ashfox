@@ -236,8 +236,7 @@ const fillSingleParcel = (
 export const infillVillageParcels = (input: ParcelInfillInput): void => {
   const pool = collectInfillPool(input.structures);
   if (pool.length === 0) return;
-  const span =
-    input.spec.places[0]?.span ?? input.spec.village?.buildings[0]?.span ?? DEFAULT_INFILL_SPAN;
+  const span = input.spec.buildings[0]?.span ?? DEFAULT_INFILL_SPAN;
   for (let i = 0; i < input.parcels.length; i += 1) fillSingleParcel(input, pool, span, i);
 };
 

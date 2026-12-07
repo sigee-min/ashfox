@@ -50,15 +50,19 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 28;
     flatten { blend = 14; }
-    place keep as frost_keep { offset = (0, 0, 0); facing = south; }
-    place smithy as east_smithy { offset = (9, 0, 4); facing = west; }
+    buildings {
+      keep as frost_keep { offset = (0, 0, 0); facing = south; }
+      smithy as east_smithy { offset = (9, 0, 4); facing = west; }
+    }
   }
   settlement watchpost {
     at = (66, -42);
     radius = 16;
     safe_zone = 22;
     flatten { blend = 10; }
-    place tower as north_tower { offset = (0, 0, 0); facing = north; }
+    buildings {
+      tower as north_tower { offset = (0, 0, 0); facing = north; }
+    }
   }
   road king_road {
     from = frosthold;
@@ -80,7 +84,8 @@ world frostspire_basin {
     radius = 4;
     profile = karst_cavern;
   }
-  place lantern_post as gate_lantern {
+  poi gate_lantern {
+    asset = lantern_post;
     at = (-42, 42);
     facing = east;
     scale = 1.1;
@@ -193,8 +198,14 @@ const testAllLandformsAndClimates = (): void => {
       `ashfox 1
 world lf_${lf} {
   terrain { size = 128; chunk_size = 64; seed = ${i + 1}; }
-  landform = ${lf};
-  climate = ${cl};
+  region primary {
+    landform = ${lf};
+    at = (0, 0);
+    radius = 54;
+    elevation = 64;
+    climate = ${cl};
+    blend = 12;
+  }
 }`,
       `${lf}.ashfox`,
     );

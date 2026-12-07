@@ -142,7 +142,7 @@ world cellar_keep {
   settlement courtyard {
     at = (0, 0); radius = 16; safe_zone = 20;
     flatten { blend = 4; elevation = 12; }
-    place keep_cellar as keep { offset = (0, 0, 0); facing = east; }
+    buildings { keep_cellar as keep { offset = (0, 0, 0); facing = east; } }
   }
   cave escape_tunnel {
     profile = masonry_vault;

@@ -217,14 +217,7 @@ const consumeInteriorStmt = (stmt: AshfoxStatement, d: InteriorDraft): void => {
       d.room = asStr(d.file, stmt.span, readAssignEntry(stmt, d.file), 'room');
       return;
     }
-    if (stmt.path === 'dna') {
-      const val = readAssignEntry(stmt, d.file).value;
-      if (!val || typeof val !== 'object' || Array.isArray(val))
-        failAst(d.file, stmt.span, 'dna = { arch = ...; }', String(val));
-      d.dna = parseDnaRecord(val as Record<string, unknown>, d.file, stmt.span);
-      return;
-    }
-    failAst(d.file, stmt.span, 'room or dna assignment', stmt.path, ['room', 'dna']);
+    failAst(d.file, stmt.span, 'room assignment', stmt.path, ['room']);
   }
   if (stmt.kind === 'named-block') return consumeInteriorBlock(stmt, d);
   failAst(d.file, stmt.span, 'interior block', stmt.kind);

@@ -13,11 +13,7 @@ import {
   type VfxTextureKind,
   type VfxTextureSpec,
 } from '../../vfx/contract';
-import {
-  lowerAssignOutputs,
-  lowerOutputsFromBlock,
-  type RawDeclaredOutput,
-} from '../directory/declarations';
+import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
@@ -242,8 +238,7 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
 };
 
 const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
-  if (stmt.blockKind === 'outputs') acc.outputs.push(...lowerOutputsFromBlock(stmt.block, file));
-  else if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
+  if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
   else if (stmt.blockKind === 'params') {
     for (const [k, v] of collectBlockAssigns(stmt.block, file, failVfx, false)) {
       acc.params[k] = v;
@@ -270,10 +265,6 @@ const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: Collecte
 };
 
 const collectRootAssign = (stmt: AshfoxAssignStmt, file: string, acc: CollectedVfx): void => {
-  if (stmt.path === 'outputs') {
-    acc.outputs.push(...lowerAssignOutputs(stmt, file));
-    return;
-  }
   assertVfxKey(stmt.path, 'root', file, stmt.span);
   if (acc.props.has(stmt.path)) failVfx(file, stmt.span, 'unique key', stmt.path);
   acc.props.set(stmt.path, stmt.value);
@@ -301,7 +292,9 @@ const collectVfxStatements = (
     props: new Map(),
   };
   for (const stmt of statements) {
-    if (stmt.kind === 'import') acc.imports.push({ path: stmt.path, alias: stmt.alias });
+    const outputs = lowerOutputsStmt(stmt, file);
+    if (outputs !== null) acc.outputs.push(...outputs);
+    else if (stmt.kind === 'import') acc.imports.push({ path: stmt.path, alias: stmt.alias });
     else if (stmt.kind === 'export') collectExportedVfxDecl(stmt.declaration, file, acc);
     else if (stmt.kind === 'named-block') collectNamedVfxStmt(stmt, file, acc);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'use') acc.uses.push(stmt);

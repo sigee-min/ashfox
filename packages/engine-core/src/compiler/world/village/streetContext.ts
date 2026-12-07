@@ -109,7 +109,7 @@ export const resolvePlazaCenter = (
   if (isPointDryAndInBounds(env, sx, sz, 4)) return [sx, sz];
   return failWorldLayout(
     file,
-    spec.village?.buildings[0]?.span ?? {
+    spec.buildings[0]?.span ?? {
       start: { offset: 0, line: 1, column: 1 },
       end: { offset: 0, line: 1, column: 1 },
     },
