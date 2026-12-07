@@ -123,9 +123,13 @@ const hitsCaveOpening = (
   return false;
 };
 
+const BLOCK_STAMPED_ASSET_RE =
+  /(?:fallen|dead|mossy)_log|rock|boulder|stone|outcrop|dead|snag|withered|charred|burnt|pine|spruce|fir|conifer|cedar|palm|hedge|bush|shrub|thicket|berry|birch|aspen|tree|oak|maple|elm|willow|grove/i;
+
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
   // Single-authority hard exclusion: r_crown + 0.75m building clearance + village exclusion + cave portals/skylights.
-  const crownRadius = ctx.propRadius * Math.max(1, ctx.rule.scaleRange[1]);
+  const maxScale = ctx.blockStamped ? 1 : Math.max(1, ctx.rule.scaleRange[1]);
+  const crownRadius = ctx.propRadius * maxScale;
   if (hitsCaveOpening(wx, wz, crownRadius, ctx.caves, ctx.cavePortalMask, hIdx)) return true;
   if (hitsBuildingClearance(wx, wz, crownRadius, ctx.settlements)) return true;
   if (isVillageOrBuildingLandUse(landUseAt(ctx.landUse, wx, wz))) return true;
@@ -194,6 +198,7 @@ const hasTooCloseNeighbor = (
 interface ScatterCtx {
   readonly rule: WorldScatterSpec;
   readonly propRadius: number;
+  readonly blockStamped: boolean;
   readonly source: WorldSourceUnit;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
@@ -218,7 +223,10 @@ const expandClusterGrove = (
   rng: () => number,
   remainingItems: number,
   remainingAttempts: number,
-): { readonly members: WorldScatterInstance[]; readonly attemptsUsed: number } => {
+): {
+  readonly members: WorldScatterInstance[];
+  readonly attemptsUsed: number;
+} => {
   const cluster = ctx.rule.cluster;
   if (!cluster || remainingItems <= 0 || remainingAttempts <= 0) {
     return { members: [], attemptsUsed: 0 };
@@ -239,6 +247,22 @@ const expandClusterGrove = (
   return { members, attemptsUsed };
 };
 
+const resolveScatterScale = (
+  ctx: ScatterCtx,
+  sx: number,
+  sz: number,
+  rng: () => number,
+): number => {
+  const [sMin, sMax] = ctx.rule.scaleRange;
+  const rawScale = sMin + rng() * (sMax - sMin);
+  if (ctx.blockStamped) return 1;
+  const crownRadius = ctx.propRadius * Math.max(1, sMax);
+  return ctx.propRadius >= 3.0 &&
+    isNearRoadOrBuilding(sx, sz, crownRadius, ctx.roads, ctx.settlements)
+    ? Math.max(rawScale, 2.8 / 3.5)
+    : rawScale;
+};
+
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -251,43 +275,41 @@ const tryPlaceCandidate = (
 ): WorldScatterInstance | null => {
   const { size } = ctx.source.terrain;
   const half = size * 0.5;
-  const gc = Math.floor((wx + half) / cell);
-  const gr = Math.floor((wz + half) / cell);
-  const spacing = spacingOverride ?? ctx.rule.minSpacing;
-  if (hasTooCloseNeighbor(buckets, placed, gr, gc, wx, wz, spacing, cell)) return null;
+  const sx = Math.floor(wx) + 0.5;
+  const sz = Math.floor(wz) + 0.5;
+  const gc = Math.floor((sx + half) / cell);
+  const gr = Math.floor((sz + half) / cell);
+  const spacing = Math.max(1e-3, spacingOverride ?? ctx.rule.minSpacing);
+  if (hasTooCloseNeighbor(buckets, placed, gr, gc, sx, sz, spacing, cell)) return null;
   const cellM = size / (ctx.gridSize - 1);
-  const gx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wx + half) / cellM)));
-  const gz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wz + half) / cellM)));
+  const gx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((sx + half) / cellM)));
+  const gz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((sz + half) / cellM)));
   const hIdx = gz * ctx.gridSize + gx;
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
-  if (isAvoided(ctx, wx, wz, hIdx)) return null;
+  if (isAvoided(ctx, sx, sz, hIdx)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
   buckets.set(key, bucket);
-  placed.push([wx, wz]);
-  const [sMin, sMax] = ctx.rule.scaleRange;
-  const rawScale = sMin + rng() * (sMax - sMin);
-  // Tree crowns start at 3.5m local Y; enforce >= 2.8m walkable headroom (scale >= 0.8) near paths/buildings.
-  const crownRadius = ctx.propRadius * Math.max(1, sMax);
-  const scale =
-    ctx.propRadius >= 3.0 && isNearRoadOrBuilding(wx, wz, crownRadius, ctx.roads, ctx.settlements)
-      ? Math.max(rawScale, 2.8 / 3.5)
-      : rawScale;
-  const elevation = sampleVoxelColumnElevation(
-    ctx.heights,
-    ctx.gridSize,
-    size,
-    ctx.source.terrain.chunkSize,
-    wx,
-    wz,
-  );
+  placed.push([sx, sz]);
+  const scale = resolveScatterScale(ctx, sx, sz, rng);
+  const elevation =
+    Math.round(
+      sampleVoxelColumnElevation(
+        ctx.heights,
+        ctx.gridSize,
+        size,
+        ctx.source.terrain.chunkSize,
+        sx,
+        sz,
+      ),
+    ) || 0;
   return {
     scatterName: ctx.rule.name,
     asset: ctx.rule.asset,
-    position: [wx, elevation, wz],
-    rotationY: rng() * Math.PI * 2,
+    position: [sx, elevation, sz],
+    rotationY: (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5),
     scale,
     biome,
   };
@@ -356,6 +378,7 @@ export const generateWorldScatter = (
     scatterSingleRule({
       rule,
       propRadius: scatterPropRadius(rule.asset),
+      blockStamped: BLOCK_STAMPED_ASSET_RE.test(rule.asset),
       source,
       settlements,
       roads,

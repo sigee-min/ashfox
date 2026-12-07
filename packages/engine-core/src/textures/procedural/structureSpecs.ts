@@ -68,6 +68,7 @@ import {
 } from './structureWall';
 import {
   sampleBarrelSide,
+  sampleBirchLogSide,
   sampleBirchPlanks,
   sampleBookshelf,
   sampleCherryPlanks,
@@ -83,6 +84,7 @@ import {
   sampleOakLogTop,
   sampleOakPlanks,
   sampleOakTrapdoor,
+  samplePalmLogSide,
   sampleSpruceDoor,
   sampleSpruceLogSide,
   sampleSpruceLogTop,
@@ -145,6 +147,8 @@ const RAW_SPECS: Readonly<Record<string, SpecTuple>> = {
   birch_planks: spec(sampleBirchPlanks, 0, 1.0, 1.0),
   cherry_planks: spec(sampleCherryPlanks, 0, 1.0, 1.0),
   oak_log_side: spec(sampleOakLogSide, 0, 1.1, 1.15),
+  birch_log_side: spec(sampleBirchLogSide, 0, 1.0, 1.05),
+  palm_log_side: spec(samplePalmLogSide, 0, 1.05, 1.1),
   spruce_log_side: spec(sampleSpruceLogSide, 0, 1.1, 1.15),
   dark_oak_log_side: spec(sampleDarkOakLogSide, 0, 1.1, 1.15),
   oak_log_top: spec(sampleOakLogTop, 0, 0.95, 0.9, true),

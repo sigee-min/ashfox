@@ -1,5 +1,5 @@
 /**
- * Deterministic voxel-trunk + 3-layer volumetric 1x1x1m leaf-block meshing.
+ * Deterministic greedy voxel prop mesher for non-terrain custom village/POI props.
  */
 import { createMulberry32 } from '../../../../math/rng';
 import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
@@ -11,21 +11,16 @@ import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
   PROP_TEXELS_PER_METER,
   VOXEL_FACES,
-  trunkSwayWeight,
-  type CrownSwaySpec,
   type FaceSpec,
-  type PropFoliageGeometry,
   type PropMeshDraft,
 } from './worldPropGrid';
-import { buildSpeciesFoliageMeshes } from './worldLeafMesh';
 import {
-  buildSpeciesGrid,
+  buildMarkerGrid,
   classifyPropAsset,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
   hashString,
-  isFoliageVariant,
   voxelKey,
   type PropCell,
   type VoxelGrid,
@@ -38,14 +33,12 @@ export interface PropGeometry {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
-  readonly uv1?: readonly number[];
   readonly colors: LinearVertexColors;
   readonly indices: readonly number[];
 }
 
 export interface PropGeometryBundle {
   readonly trunk: PropGeometry;
-  readonly leafBlocks: PropFoliageGeometry | null;
 }
 
 const DIRECTIONAL_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
@@ -155,8 +148,9 @@ const canExtendVRow = (
   if (w === 1 && !start.uniformAo && !start.vConstAo) return false;
   for (let dx = 0; dx < w; dx += 1) {
     const cand = sliceMap.get(packSliceCellKey(cu0 + dx, cvNext));
-    if (!cand || cand.visited || cand.role !== start.role || cand.tintKey !== start.tintKey)
+    if (!cand || cand.visited || cand.role !== start.role || cand.tintKey !== start.tintKey) {
       return false;
+    }
     if (
       cand.ao[0] !== start.ao[0] ||
       cand.ao[1] !== start.ao[1] ||
@@ -177,7 +171,6 @@ const emitGreedyQuad = (
   w: number,
   h: number,
   voxelSizeM: number,
-  sway?: CrownSwaySpec,
 ): void => {
   const base = draft.positions.length / 3;
   const [u0, v0, u1, v1] = propRoleUvRect(start.role);
@@ -194,19 +187,17 @@ const emitGreedyQuad = (
     coords[face.sliceAxis] = slice + c[face.sliceAxis]!;
     coords[face.uAxis] = start.cu + c[face.uAxis]! * w;
     coords[face.vAxis] = start.cv + c[face.vAxis]! * h;
-    const [px, py, pz] = [
+    draft.positions.push(
       (coords[0] - 0.5) * voxelSizeM,
       coords[1] * voxelSizeM,
       (coords[2] - 0.5) * voxelSizeM,
-    ];
-    draft.positions.push(px, py, pz);
+    );
     draft.normals.push(face.d[0], face.d[1], face.d[2]);
     const ra = su0 + frac * (c[face.uAxis]! * w);
     const rb = isDirectional
       ? 1 - sv0 - frac * (c[face.vAxis]! * h)
       : sv0 + frac * (c[face.vAxis]! * h);
     draft.uvs.push(u0 + du * ra, v0 + dv * rb);
-    if (draft.uv1 && sway) draft.uv1.push(sway.packedUv1X, trunkSwayWeight(px, py, pz, sway));
     const rawAo = VOXEL_AO_CURVE[start.ao[i]!]!;
     draft.colors.corner(start.albedo, isLeaf ? 0.65 + 0.35 * rawAo : rawAo);
   }
@@ -252,7 +243,6 @@ const greedyMergeSlice = (
   face: FaceSpec,
   slice: number,
   voxelSizeM: number,
-  sway?: CrownSwaySpec,
 ): void => {
   const frac = Math.min(1, (voxelSizeM * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
   const steps = Math.max(1, Math.floor(1 / frac));
@@ -261,7 +251,7 @@ const greedyMergeSlice = (
     if (start.visited) continue;
     const [w, h] = measureSliceSpan(sliceMap, start, steps);
     markSliceQuad(sliceMap, start.cu, start.cv, w, h);
-    emitGreedyQuad(draft, face, slice, start, w, h, voxelSizeM, sway);
+    emitGreedyQuad(draft, face, slice, start, w, h, voxelSizeM);
   }
 };
 
@@ -300,13 +290,11 @@ const sortedVoxelKeys = (grid: VoxelGrid): Uint32Array => {
   return keys;
 };
 
-/** Builds a mutable greedy voxel mesh draft, optionally encoding cantilever sway `uv1`. */
-const buildVoxelMeshDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDraft => {
+const buildVoxelMeshDraft = (grid: VoxelGrid): PropMeshDraft => {
   const draft: PropMeshDraft = {
     positions: [],
     normals: [],
     uvs: [],
-    uv1: sway ? [] : null,
     indices: [],
     colors: createVertexColorWriter(4),
   };
@@ -314,53 +302,34 @@ const buildVoxelMeshDraft = (grid: VoxelGrid, sway?: CrownSwaySpec): PropMeshDra
   for (const face of VOXEL_FACES) {
     const slices = collectFaceSlices(grid, keys, face);
     for (const slice of [...slices.keys()].sort((a, b) => a - b)) {
-      greedyMergeSlice(draft, slices.get(slice)!, face, slice, grid.size, sway);
+      greedyMergeSlice(draft, slices.get(slice)!, face, slice, grid.size);
     }
   }
   return draft;
 };
 
-/** Converts a finished voxel mesh draft into an immutable `PropGeometry`. */
-export const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
+const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
   positions: draft.positions,
   normals: draft.normals,
   uvs: draft.uvs,
-  ...(draft.uv1 ? { uv1: draft.uv1 } : {}),
   colors: draft.colors.finish(),
   indices: draft.indices,
 });
 
-/** Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging with 1x1 world UVs. */
+/** Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging. */
 export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
   finishPropDraft(buildVoxelMeshDraft(grid));
 
 const MAX_PROP_CACHE = 512;
 const bundleCache = new Map<string, PropGeometryBundle>();
 
-/** Builds (and memoises) grounded trunk + hidden shadow core (`world_scatter`) + 3D V-shoot shell (`world_leaf_block`). */
+/** Builds (and memoises) voxel prop geometry for village dressing and custom POI markers. */
 export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
   if (bundleCache.size >= MAX_PROP_CACHE) bundleCache.clear();
-  const villageGrid = buildVillagePropGrid(asset);
-  if (villageGrid) {
-    const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(villageGrid), leafBlocks: null };
-    bundleCache.set(asset, bundle);
-    return bundle;
-  }
-  const seed = hashString(asset);
-  const cls = classifyPropAsset(asset);
-  if (isFoliageVariant(cls.variant)) {
-    const built = buildSpeciesFoliageMeshes(cls.variant, cls.berries, seed, 0);
-    const bundle: PropGeometryBundle = {
-      trunk: finishPropDraft(built.trunkDraft),
-      leafBlocks: built.leafBlocks,
-    };
-    bundleCache.set(asset, bundle);
-    return bundle;
-  }
-  const trunkGrid = buildSpeciesGrid(asset, createMulberry32(seed));
-  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(trunkGrid), leafBlocks: null };
+  const grid = buildVillagePropGrid(asset) ?? buildMarkerGrid(createMulberry32(hashString(asset)));
+  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(grid) };
   bundleCache.set(asset, bundle);
   return bundle;
 };

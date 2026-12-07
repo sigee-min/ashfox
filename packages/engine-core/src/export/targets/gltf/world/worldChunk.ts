@@ -18,12 +18,7 @@ import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './wo
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
 import type { WorldBoxCollider } from './worldColliders';
 import { buildFloraAtlasPng } from './worldFloraTex';
-import {
-  CHUNK_SHOOT_TEXTURE_INDICES,
-  TERRAIN_TEXTURE_URIS,
-  buildChunkMediaArrays,
-  buildShootAtlasPngs,
-} from './worldShootTex';
+import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import { buildWaterMaterialSlots } from './worldWaterLook';
 import {
@@ -185,7 +180,11 @@ const manifestNetworkFields = (product: WorldProduct) => ({
     actualMaxSlope,
     pointCount: points.length,
   })),
-  rivers: product.rivers.map(({ id, width, points }) => ({ id, width, pointCount: points.length })),
+  rivers: product.rivers.map(({ id, width, points }) => ({
+    id,
+    width,
+    pointCount: points.length,
+  })),
   caves: product.caves.map(
     ({
       name,
@@ -296,25 +295,23 @@ export interface WorldTextureArtifact {
   readonly bytes: Uint8Array;
 }
 
-export { CHUNK_SHOOT_TEXTURE_INDICES };
-
-/** The shared terrain and botanical shoot atlas images at their bundle paths, in chunk image order. */
+/** The shared terrain, flora, and 16x16 leaf block atlas images at their bundle paths. */
 export const buildWorldTerrainTextures = (
   settings?: AshfoxSettingsOverride,
 ): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas(settings);
-  const shoot = buildShootAtlasPngs();
   const bytes = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
     buildFloraAtlasPng(),
-    shoot.baseColorPng,
-    shoot.metallicRoughnessPng,
-    shoot.normalPng,
+    buildLeafAtlasPng(),
   ];
-  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
+  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
+    path: `chunks/${uri}`,
+    bytes: bytes[i]!,
+  }));
 };
 
 export interface ChunkAtlasTextureIndices {
@@ -329,11 +326,12 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
   normal: 2,
 };
 
-/** Returns per-chunk GLB texture indices depending on whether scatter/shoot maps are included. */
+/** Returns per-chunk GLB texture indices depending on whether scatter normal map is included. */
 export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
   aoLut: includeNormal ? 3 : 2,
   flora: includeNormal ? 4 : 3,
-  mediaCount: includeNormal ? 8 : 4,
+  leaf: includeNormal ? 5 : 4,
+  mediaCount: includeNormal ? 6 : 5,
 });
 
 export const TERRAIN_UV_UNIT_SCALE = 256;
@@ -407,9 +405,9 @@ export const buildChunkMaterials = (
   const materials: GltfMaterial[] = [
     buildTerrainPbrMaterial(aoStrength, true, undefined, slots.aoLut),
   ];
-  // Water owns image/texture directly after shared terrain/shoot maps, and its own sampler.
+  // Water owns image/texture directly after shared terrain/flora/leaf maps, and sampler index 4.
   const waterIdx = slots.mediaCount;
-  const waterSamplerIdx = includeNormal ? 4 : 3;
+  const waterSamplerIdx = 4;
   const water = hasWater
     ? buildWaterMaterialSlots(
         writer,

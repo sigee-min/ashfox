@@ -171,36 +171,23 @@ const collectPropTrunkBoxes = (
 ): void => {
   for (const prop of props) {
     const sp = classifyPropAsset(prop.asset).species;
+    const [bx, by, bz] = [
+      Math.floor(prop.position[0]),
+      Math.round(prop.position[1]),
+      Math.floor(prop.position[2]),
+    ];
     if (sp === 'broadleaf' || sp === 'conifer' || sp === 'palm') {
-      const r = 0.45 * prop.scale;
-      const h = (sp === 'conifer' ? 4.5 : 3.5) * prop.scale;
+      const h = sp === 'conifer' ? 8 : 5;
       out.push({
         kind: 'trunk',
-        min: [
-          snapFloor(prop.position[0] - r),
-          snapFloor(prop.position[1]),
-          snapFloor(prop.position[2] - r),
-        ],
-        max: [
-          snapCeil(prop.position[0] + r),
-          snapCeil(prop.position[1] + h),
-          snapCeil(prop.position[2] + r),
-        ],
+        min: [bx, by, bz],
+        max: [bx + 1, by + h, bz + 1],
       });
     } else if (sp === 'rock') {
-      const r = 0.8 * prop.scale;
       out.push({
         kind: 'boulder',
-        min: [
-          snapFloor(prop.position[0] - r),
-          snapFloor(prop.position[1]),
-          snapFloor(prop.position[2] - r),
-        ],
-        max: [
-          snapCeil(prop.position[0] + r),
-          snapCeil(prop.position[1] + 1.4 * prop.scale),
-          snapCeil(prop.position[2] + r),
-        ],
+        min: [bx - 1, by, bz - 1],
+        max: [bx + 2, by + 2, bz + 2],
       });
     }
   }
@@ -236,7 +223,11 @@ const appendCaveBoundaryWalls = (
     const key = `${nx},${nz},${fMinY},${cMaxY}`;
     if (wallSeen.has(key)) continue;
     wallSeen.add(key);
-    out.push({ kind: 'cave_wall', min: [nx, fMinY, nz], max: [nx + 1, cMaxY, nz + 1] });
+    out.push({
+      kind: 'cave_wall',
+      min: [nx, fMinY, nz],
+      max: [nx + 1, cMaxY, nz + 1],
+    });
   }
 };
 

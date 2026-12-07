@@ -49,6 +49,7 @@ export const measureChunkBoundsFromLods = (
     readonly terrain: { readonly positions: readonly number[] };
     readonly water?: { readonly positions: readonly number[] } | null;
     readonly flora?: { readonly positions: readonly number[] } | null;
+    readonly leaves?: { readonly positions: readonly number[] } | null;
   }[],
   fallbackMin: readonly [number, number, number],
   fallbackMax: readonly [number, number, number],
@@ -64,6 +65,7 @@ export const measureChunkBoundsFromLods = (
     expandPositionsBounds(reg.terrain.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
     expandPositionsBounds(reg.flora?.positions, min, max);
+    expandPositionsBounds(reg.leaves?.positions, min, max);
   }
   expandExtras?.(min, max);
   const [cx, cy, cz] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5];

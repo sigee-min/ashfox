@@ -2,6 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
+import { getChunkBlockProps } from './worldTreeIndex';
 
 export interface RiserDir {
   readonly dx: number;
@@ -112,4 +113,8 @@ export const expandVolumeWorldYRange = (
     range[1] = Math.max(range[1], b.y + 3);
   }
   for (const s of product.settlements) expandSettlementYRange(product, s, range);
+  for (const tree of getChunkBlockProps(product, ox, oz)) {
+    range[0] = Math.min(range[0], tree.groundY - 4);
+    range[1] = Math.max(range[1], tree.groundY + 18);
+  }
 };

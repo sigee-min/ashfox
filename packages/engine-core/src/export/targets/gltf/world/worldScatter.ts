@@ -2,13 +2,8 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { worldBlockHash } from './worldBlockHash';
-import {
-  CHUNK_ATLAS_TEXTURE_INDICES,
-  CHUNK_SHOOT_TEXTURE_INDICES,
-  type ChunkAtlasTextureIndices,
-} from './worldChunk';
-import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
+import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
+import type { PropGeometry } from './worldPropVoxels';
 import {
   poiToInstancedProps,
   resolvePropBundle,
@@ -24,7 +19,6 @@ export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
   materialIdx: number,
-  uv1?: readonly number[],
 ): GltfPrimitive => {
   const tangents = computeOrthogonalTangents(geom.positions, geom.normals, geom.uvs, geom.indices);
   return compileGltfPrimitive(
@@ -33,56 +27,16 @@ export const compilePropPrimitive = (
     geom.normals,
     geom.uvs,
     undefined,
-    matIndexOrZero(materialIdx),
+    Math.max(0, materialIdx),
     geom.indices,
     geom.colors,
     tangents,
-    uv1 ?? geom.uv1 ?? zeroUv1(geom.positions.length / 3),
+    zeroUv1(geom.positions.length / 3),
   );
 };
 
-const matIndexOrZero = (m: number): number => Math.max(0, m);
-
-export const instanceScale = (
-  inst: InstancedWorldProp,
-  species: string,
-): readonly [number, number, number] => {
-  if (inst.scaleVec) return inst.scaleVec;
-  if (species === 'conifer') {
-    const h = worldBlockHash(
-      Math.round(inst.position[0] * 10),
-      0,
-      Math.round(inst.position[2] * 10),
-      911,
-    );
-    const [u1, u2] = [(h & 0xffff) / 65535, ((h >>> 16) & 0xffff) / 65535];
-    const sxz = inst.scale * (0.86 + 0.24 * u2);
-    return [sxz, inst.scale * (0.76 + 0.56 * u1), sxz];
-  }
-  if (species === 'broadleaf' || species === 'palm') {
-    const h = worldBlockHash(
-      Math.round(inst.position[0] * 10),
-      0,
-      Math.round(inst.position[2] * 10),
-      547,
-    );
-    const [u1, u2] = [(h & 0xffff) / 65535, ((h >>> 16) & 0xffff) / 65535];
-    const sxz = inst.scale * (0.9 + 0.2 * u2);
-    return [sxz, inst.scale * (0.88 + 0.26 * u1), sxz];
-  }
-  return [inst.scale, inst.scale, inst.scale];
-};
-
-const maxSpeciesScale = (species: string): readonly [number, number] =>
-  species === 'conifer'
-    ? [1.1, 1.32]
-    : species === 'broadleaf' || species === 'palm'
-      ? [1.1, 1.14]
-      : [1, 1];
-
-export interface ScatterMatFactories {
-  readonly leafBlock?: () => number;
-}
+export const instanceScale = (inst: InstancedWorldProp): readonly [number, number, number] =>
+  inst.scaleVec ?? [inst.scale, inst.scale, inst.scale];
 
 type LocalBox = readonly [number, number, number, number, number, number];
 
@@ -111,16 +65,7 @@ const computeLocalPropBox = (asset: string): LocalBox => {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
-  if (bundle.leafBlocks) expandPositions(bundle.leafBlocks.positions, lo, hi);
-  const [sxz, sy] = maxSpeciesScale(classifyPropAsset(asset).species);
-  const box: LocalBox = [
-    lo[0] * sxz,
-    lo[1] * sy,
-    lo[2] * sxz,
-    hi[0] * sxz,
-    hi[1] * sy,
-    hi[2] * sxz,
-  ];
+  const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
   localBoxCache.set(asset, box);
   return box;
 };
@@ -131,7 +76,7 @@ const expandSingleInstanceBounds = (
   min: [number, number, number],
   max: [number, number, number],
 ): void => {
-  const [sx, sy, sz] = inst.scaleVec ?? [inst.scale, inst.scale, inst.scale];
+  const [sx, sy, sz] = instanceScale(inst);
   const c = Math.cos(inst.rotationY);
   const s = Math.sin(inst.rotationY);
   const [tx, ty, tz] = inst.position;
@@ -149,7 +94,7 @@ const expandSingleInstanceBounds = (
   max[1] = Math.max(max[1], ty + box[4] * sy);
 };
 
-/** Expands axis-aligned bounds to include all transformed scatter, prop, and building meshes. */
+/** Expands axis-aligned bounds to include all custom village/POI prop meshes. */
 export const expandScatterBounds = (
   instances: readonly InstancedWorldProp[],
   min: [number, number, number],
@@ -171,28 +116,4 @@ export const buildScatterMaterial = (
     roughnessFactor: 1,
   },
   normalTexture: { index: atlas.normal, scale: 1 },
-  extras: {
-    ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
-  },
-});
-
-/** Single-sided alpha-cutout 512px botanical shoot canopy material (`world_leaf_block`), non-shadow-casting. */
-export const buildTreeLeafBlockMaterial = (
-  atlas: ChunkAtlasTextureIndices = CHUNK_SHOOT_TEXTURE_INDICES,
-): GltfMaterial => ({
-  name: 'world_leaf_block',
-  pbrMetallicRoughness: {
-    baseColorTexture: { index: atlas.baseColor },
-    metallicRoughnessTexture: { index: atlas.metallicRoughness },
-    metallicFactor: 1,
-    roughnessFactor: 1,
-  },
-  normalTexture: { index: atlas.normal, scale: 1 },
-  alphaMode: 'MASK',
-  alphaCutoff: 0.5,
-  doubleSided: false,
-  extras: {
-    ashfoxFlora: { windSway: true, swayAmplitude: 0.1, swayFrequency: 1.15 },
-    ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },
-  },
 });

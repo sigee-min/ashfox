@@ -99,6 +99,35 @@ export const sampleDarkOakLogSide = sampleLogSide(
   5479,
 );
 
+/** Chalk-white birch bark with dark horizontal lenticels and papery peel lines. */
+export const sampleBirchLogSide: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 37) * 0.019;
+  const band = Math.sin(v * 8 * Math.PI * 2) * 0.03;
+  const lent = periodicVoronoi2(u + sOff, v, 2, 16, 0.82, 5483);
+  const streak = periodicFbm2(u + sOff, v, 3, 24, 2, 5491);
+  const horiz = Math.sin(v * 24 * Math.PI * 2 + streak * 2.1) * 0.5 + 0.5;
+  const darkMark =
+    smoothstep(0.28, 0.08, lent.f1) * (lent.cellHash > 0.54 ? 1 : 0) * smoothstep(0.32, 0.7, horiz);
+  const base = mixRgb(hex('#cfc8ba'), hex('#eae5da'), clamp01(0.5 + band + streak * 0.4));
+  const rgb = mixRgb(base, hex('#332c24'), darkMark);
+  return texel(
+    rgb,
+    clamp01(lerp(0.74, 0.14, darkMark) + streak * 0.14),
+    lerp(0.76, 0.94, darkMark),
+  );
+};
+
+/** Ringed tropical palm trunk bark with horizontal leaf-scar ridges. */
+export const samplePalmLogSide: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 37) * 0.013;
+  const warp = (periodicFbm2(u + sOff, v, 6, 6, 2, 5497) - 0.5) * 0.08;
+  const ring = Math.sin((v * 7 + warp * 4) * Math.PI * 2) * 0.5 + 0.5;
+  const fiber = periodicFbm2(u + sOff, v, 24, 8, 3, 5503);
+  const ridge = smoothstep(0.22, 0.78, ring) * 0.68 + fiber * 0.32;
+  const rgb = mixRgb(hex('#4e341e'), mixRgb(hex('#755132'), hex('#966d46'), fiber), ridge);
+  return texel(rgb, clamp01(0.16 + ridge * 0.76), clamp01(0.92 - ridge * 0.16));
+};
+
 const sampleLogTop =
   (
     bark: LinearTriple,

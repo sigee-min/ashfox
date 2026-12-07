@@ -1,0 +1,439 @@
+/**
+ * Cutout 1m^3 voxel leaf-block mesher, canopy skylight attenuation, LOD1/LOD2 pooling,
+ * and canonical `world_leaf_block` glTF material & quantized primitive compiler.
+ */
+import { clamp01 } from '@ashfox/internal-contracts';
+import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
+import { linearFactor } from '../../../../textures/colorSpace';
+import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
+import type { GltfMaterial, GltfPrimitive } from '../contract';
+import type { GltfBinaryWriter } from '../mesh/binary';
+import { compileGltfPrimitive } from '../mesh/primitive';
+import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { resolveAnyTileLayer } from './worldAtlas';
+import { worldBlockHash } from './worldBlockHash';
+import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import { LEAF_SPECIES_IDS, leafSpeciesUvRect } from './worldLeafTex';
+import {
+  createEmptyLeafVolume,
+  getLeafLocal,
+  leafVoxelIndex,
+  type ChunkLeafVolume,
+} from './worldTreeCrowns';
+
+export interface LeafBlockMeshBuffer {
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[];
+  readonly colors: LinearVertexColors;
+  readonly indices: number[];
+}
+
+interface LeafFaceAxis {
+  readonly normal: readonly [number, number, number];
+  readonly uAxis: readonly [number, number, number];
+  readonly vAxis: readonly [number, number, number];
+  readonly corners: readonly (readonly [number, number, number])[];
+}
+
+const LEAF_FACES: readonly LeafFaceAxis[] = [
+  {
+    normal: [0, 1, 0],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 0, -1],
+    corners: [
+      [0, 1, 1],
+      [1, 1, 1],
+      [1, 1, 0],
+      [0, 1, 0],
+    ],
+  },
+  {
+    normal: [0, -1, 0],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 0, 1],
+    corners: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 0, 1],
+      [0, 0, 1],
+    ],
+  },
+  {
+    normal: [0, 0, 1],
+    uAxis: [1, 0, 0],
+    vAxis: [0, 1, 0],
+    corners: [
+      [0, 0, 1],
+      [1, 0, 1],
+      [1, 1, 1],
+      [0, 1, 1],
+    ],
+  },
+  {
+    normal: [0, 0, -1],
+    uAxis: [-1, 0, 0],
+    vAxis: [0, 1, 0],
+    corners: [
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+      [1, 1, 0],
+    ],
+  },
+  {
+    normal: [1, 0, 0],
+    uAxis: [0, 0, -1],
+    vAxis: [0, 1, 0],
+    corners: [
+      [1, 0, 1],
+      [1, 0, 0],
+      [1, 1, 0],
+      [1, 1, 1],
+    ],
+  },
+  {
+    normal: [-1, 0, 0],
+    uAxis: [0, 0, 1],
+    vAxis: [0, 1, 0],
+    corners: [
+      [0, 0, 0],
+      [0, 0, 1],
+      [0, 1, 1],
+      [0, 1, 0],
+    ],
+  },
+];
+
+const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+];
+
+const fract01 = (v: number): number => v - Math.floor(v);
+
+const WOOD_LAYER_CODES: ReadonlySet<number> = new Set([
+  (resolveAnyTileLayer('arch_oak_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_birch_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_palm_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_timber_frame') & 63) + 1,
+]);
+
+const attenuateSkyColumn = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  base: number,
+  h: number,
+): void => {
+  let shadeDrop = 0;
+  for (let ly = h - 1; ly >= 0; ly -= 1) {
+    const idx = base + ly;
+    if (lv.cells[idx]! > 0) {
+      shadeDrop = Math.min(108, shadeDrop + 32);
+      continue;
+    }
+    const solidCode = vol.layers[idx]!;
+    if (solidCode !== 0 && !WOOD_LAYER_CODES.has(solidCode)) {
+      shadeDrop = 0;
+      continue;
+    }
+    if (shadeDrop <= 0 || solidCode !== 0) continue;
+    const cur = vol.skyLight[idx]!;
+    if (cur > 96) vol.skyLight[idx] = Math.min(cur, Math.max(96, cur - shadeDrop));
+  }
+};
+
+/**
+ * Attenuates `vol.skyLight` beneath leaf columns BEFORE terrain lighting bakes so forest floors
+ * receive genuine dappled voxel canopy shade without ever brightening caves or bleeding through ground.
+ */
+export const attenuateSkyLightUnderLeaves = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume): void => {
+  if (lv.count === 0) return;
+  const s = vol.stride;
+  const h = vol.height;
+  for (let pz = 0; pz < s; pz += 1) {
+    for (let px = 0; px < s; px += 1) {
+      attenuateSkyColumn(vol, lv, (pz * s + px) * h, h);
+    }
+  }
+};
+
+const pickCoarseLeafCell = (
+  lv0: ChunkLeafVolume,
+  x0: number,
+  y0: number,
+  z0: number,
+  factor: number,
+  votes: Int32Array,
+): { readonly code: number; readonly baseY: number } => {
+  votes.fill(0);
+  const xEnd = Math.min(lv0.n, x0 + factor);
+  const zEnd = Math.min(lv0.n, z0 + factor);
+  const yEnd = Math.min(lv0.height, y0 + factor);
+  let [total, baseSum] = [0, 0];
+  for (let z = z0; z < zEnd; z += 1) {
+    for (let x = x0; x < xEnd; x += 1) {
+      const col = ((z + 1) * lv0.stride + (x + 1)) * lv0.height;
+      for (let y = y0; y < yEnd; y += 1) {
+        const code = lv0.cells[col + y]!;
+        if (code === 0) continue;
+        votes[code] = votes[code]! + 1;
+        baseSum += lv0.baseY[col + y]!;
+        total += 1;
+      }
+    }
+  }
+  const minVotes = factor >= 4 ? 3 : 2;
+  if (total < minVotes) return { code: 0, baseY: 0 };
+  let [bestCode, bestCount] = [0, 0];
+  for (let c = 1; c < votes.length; c += 1) {
+    if (votes[c]! > bestCount) {
+      bestCode = c;
+      bestCount = votes[c]!;
+    }
+  }
+  return { code: bestCode, baseY: Math.round(baseSum / total) };
+};
+
+/** Pools 1m leaf blocks into `2m` (`LOD1`) or `4m` (`LOD2`) coarse leaf blocks with solid priority. */
+export const downsampleLeafVolume = (
+  lv0: ChunkLeafVolume,
+  volCoarse: ChunkVoxelVolume,
+  factor: number,
+): ChunkLeafVolume => {
+  const out = createEmptyLeafVolume(volCoarse);
+  if (lv0.count === 0) return out;
+  const votes = new Int32Array(LEAF_SPECIES_IDS.length + 1);
+  for (let cz = 0; cz < out.n; cz += 1) {
+    for (let cx = 0; cx < out.n; cx += 1) {
+      for (let ly = 0; ly < out.height; ly += 1) {
+        if (getLayerLocal(volCoarse, cx, ly, cz) >= 0) continue;
+        const picked = pickCoarseLeafCell(
+          lv0,
+          cx * factor,
+          ly * factor,
+          cz * factor,
+          factor,
+          votes,
+        );
+        if (picked.code === 0) continue;
+        const idx = leafVoxelIndex(out, cx + 1, ly, cz + 1);
+        out.cells[idx] = picked.code;
+        out.baseY[idx] = picked.baseY;
+        out.count += 1;
+      }
+    }
+  }
+  return out;
+};
+
+const isLeafOrSolid = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+): 0 | 1 => (getLayerLocal(vol, cx, ly, cz) >= 0 || getLeafLocal(lv, cx, ly, cz) > 0 ? 1 : 0);
+
+const leafCornerAo = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  ax: number,
+  ay: number,
+  az: number,
+  face: LeafFaceAxis,
+  su: number,
+  sv: number,
+): number => {
+  const [ux, uy, uz] = face.uAxis;
+  const [vx, vy, vz] = face.vAxis;
+  const s1 = isLeafOrSolid(vol, lv, ax + ux * su, ay + uy * su, az + uz * su);
+  const s2 = isLeafOrSolid(vol, lv, ax + vx * sv, ay + vy * sv, az + vz * sv);
+  const c = isLeafOrSolid(
+    vol,
+    lv,
+    ax + ux * su + vx * sv,
+    ay + uy * su + vy * sv,
+    az + uz * su + vz * sv,
+  );
+  return voxelAoLevel(s1, s2, c);
+};
+
+interface LeafMeshDraft {
+  readonly positions: number[];
+  readonly normals: number[];
+  readonly uvs: number[];
+  readonly uv1: number[];
+  readonly colors: ReturnType<typeof createVertexColorWriter>;
+  readonly indices: number[];
+}
+
+const packLeafSwayUv1 = (
+  wx: number,
+  wy: number,
+  wz: number,
+  baseY: number,
+  centerShift: number,
+): readonly [number, number] => {
+  const relH = Math.max(1, Math.round(wy - baseY));
+  const hQ = Math.min(1024, Math.max(64, Math.min(16, relH) * 64));
+  const gx = Math.floor(wx * 0.25);
+  const gz = Math.floor(wz * 0.25);
+  const phaseStep = Math.round(fract01(gx * 0.37 + gz * 0.23 - centerShift) * 8) / 8;
+  const uv1X = hQ + Math.min(7 / 8, Math.max(1 / 8, phaseStep));
+  const tSway = Math.round(clamp01((relH / 10) * 0.35) * 16) / 16;
+  return [uv1X, tSway];
+};
+
+const emitLeafFace = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  draft: LeafMeshDraft,
+  cx: number,
+  ly: number,
+  cz: number,
+  face: LeafFaceAxis,
+  code: number,
+  baseY: number,
+  seed: number,
+  centerShift: number,
+): void => {
+  const [nx, ny, nz] = face.normal;
+  const [ax, ay, az] = [cx + nx, ly + ny, cz + nz];
+  if (isLeafOrSolid(vol, lv, ax, ay, az) !== 0) return;
+  const sp = LEAF_SPECIES_IDS[code - 1]!;
+  const [u0, v0, u1, v1] = leafSpeciesUvRect(sp);
+  const uvCorners: readonly (readonly [number, number])[] = [
+    [u0, v1],
+    [u1, v1],
+    [u1, v0],
+    [u0, v0],
+  ];
+  const wx0 = vol.originX + cx * vol.stepM;
+  const wy0 = vol.minY + ly * vol.stepY;
+  const wz0 = vol.originZ + cz * vol.stepM;
+  const tone =
+    0.95 +
+    ((worldBlockHash(Math.floor(wx0) >> 1, Math.floor(wy0) >> 1, Math.floor(wz0) >> 1, seed) & 7) /
+      7) *
+      0.1;
+  const skyPx = Math.max(0, Math.min(vol.stride - 1, ax + 1));
+  const skyPz = Math.max(0, Math.min(vol.stride - 1, az + 1));
+  const skyLy = Math.max(0, Math.min(vol.height - 1, ay));
+  const sky = vol.skyLight[(skyPz * vol.stride + skyPx) * vol.height + skyLy]! / 255;
+  const skyMul = 0.72 + 0.28 * sky;
+  const base = draft.positions.length / 3;
+  const aoLvls: [number, number, number, number] = [0, 0, 0, 0];
+  const [su1, sv1] = packLeafSwayUv1(wx0, wy0 + vol.stepY, wz0, baseY, centerShift);
+  for (let i = 0; i < 4; i += 1) {
+    const [dx, dy, dz] = face.corners[i]!;
+    const [su, sv] = CORNER_UV_SIGNS[i]!;
+    const aoLvl = leafCornerAo(vol, lv, ax, ay, az, face, su, sv);
+    aoLvls[i] = aoLvl;
+    const aoVal = 0.58 + 0.42 * VOXEL_AO_CURVE[aoLvl]!;
+    const [px, py, pz] = [wx0 + dx * vol.stepM, wy0 + dy * vol.stepY, wz0 + dz * vol.stepM];
+    draft.positions.push(px, py, pz);
+    draft.normals.push(nx, ny, nz);
+    draft.uvs.push(uvCorners[i]![0], uvCorners[i]![1]);
+    draft.uv1.push(su1, sv1);
+    const shade = Math.min(1, tone * skyMul);
+    draft.colors.corner(linearFactor(shade, shade, shade), aoVal, 1);
+  }
+  const quad = aoQuadFlip(aoLvls[0], aoLvls[1], aoLvls[2], aoLvls[3])
+    ? [1, 2, 3, 1, 3, 0]
+    : [0, 1, 2, 0, 2, 3];
+  for (const q of quad) draft.indices.push(base + q);
+};
+
+const emitLeafFacePass = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  draft: LeafMeshDraft,
+  face: LeafFaceAxis,
+  seed: number,
+  centerShift: number,
+): void => {
+  for (let ly = 0; ly < lv.height; ly += 1) {
+    for (let cz = 0; cz < lv.n; cz += 1) {
+      const row = (cz + 1) * lv.stride;
+      for (let cx = 0; cx < lv.n; cx += 1) {
+        const idx = (row + cx + 1) * lv.height + ly;
+        const code = lv.cells[idx]!;
+        if (code === 0) continue;
+        emitLeafFace(vol, lv, draft, cx, ly, cz, face, code, lv.baseY[idx]!, seed, centerShift);
+      }
+    }
+  }
+};
+
+/** Meshes exposed faces of `lv` grouped by face axis with neighbor/solid culling, 4-level AO, and sway `uv1`. */
+export const emitLeafBlockMesh = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  seed: number,
+): LeafBlockMeshBuffer | null => {
+  if (lv.count === 0) return null;
+  const draft: LeafMeshDraft = {
+    positions: [],
+    normals: [],
+    uvs: [],
+    uv1: [],
+    colors: createVertexColorWriter(4),
+    indices: [],
+  };
+  const centerX = vol.originX + vol.n * vol.stepM * 0.5;
+  const centerZ = vol.originZ + vol.n * vol.stepM * 0.5;
+  const centerShift = fract01(centerX * 0.11 + centerZ * 0.08);
+  for (const face of LEAF_FACES) {
+    emitLeafFacePass(vol, lv, draft, face, seed, centerShift);
+  }
+  if (draft.indices.length === 0) return null;
+  return {
+    positions: draft.positions,
+    normals: draft.normals,
+    uvs: draft.uvs,
+    uv1: draft.uv1,
+    colors: draft.colors.finish(),
+    indices: draft.indices,
+  };
+};
+
+/** Canonical `world_leaf_block` alpha-cutout voxel leaf material bound to `leaf_base.png` (NEAREST). */
+export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial => ({
+  name: 'world_leaf_block',
+  pbrMetallicRoughness: {
+    baseColorTexture: { index: leafBaseTexIdx },
+    metallicFactor: 0,
+    roughnessFactor: 0.86,
+  },
+  alphaMode: 'MASK',
+  alphaCutoff: 0.5,
+  doubleSided: false,
+  extras: {
+    ashfoxFlora: { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 },
+    ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },
+  },
+});
+
+/** Compiles quantized voxel leaf-block geometry sharing the parent LOD node's quantization bounds. */
+export const compileLeafBlocksPrimitive = (
+  writer: GltfBinaryWriter,
+  buf: LeafBlockMeshBuffer,
+  bounds: PositionBounds,
+  materialIdx: number,
+): GltfPrimitive =>
+  compileGltfPrimitive(
+    writer,
+    normalizePositionsWithBounds(buf.positions, bounds),
+    buf.normals,
+    buf.uvs,
+    undefined,
+    materialIdx,
+    buf.indices,
+    buf.colors,
+    undefined,
+    buf.uv1,
+  );

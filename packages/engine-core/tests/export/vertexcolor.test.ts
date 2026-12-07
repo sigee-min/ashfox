@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { voxelKey } from '../../src/export/targets/gltf/world/worldPropShapes';
 import {
-  buildProceduralPropBundle,
   meshVoxelGrid,
   type PropGeometry,
 } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { DIRS6 } from '../../src/compiler/structure/gridQuery';
@@ -57,7 +59,10 @@ const vertexRgb = (geom: PropGeometry, v: number) => {
 
 // 3. A lone voxel: every face carries the same linear albedo (no baked per-face tone, no AO).
 const grey = srgb(0.5, 0.5, 0.5);
-const lone = meshVoxelGrid({ size: 1, cells: new Map([[voxelKey(0, 1, 0), grey]]) });
+const lone = meshVoxelGrid({
+  size: 1,
+  cells: new Map([[voxelKey(0, 1, 0), grey]]),
+});
 assert.equal(lone.positions.length / 3, 24, 'a floating voxel emits six quads');
 assert.equal(lone.colors.stride, 4);
 for (let v = 0; v < 24; v += 1) {
@@ -99,22 +104,32 @@ for (const factor of sideFactors) {
 }
 
 // 4b. Foliage albedo carries no sky-from-above height tone (6-face identical block invariant).
-for (const asset of ['pine_tree', 'shrub', 'village_hedge']) {
-  const g = buildProceduralPropBundle(asset).leafBlocks!;
-  const count = g.positions.length / 3;
-  const ys = Array.from({ length: count }, (_, v) => g.positions[v * 3 + 1]!);
-  const [minY, maxY] = [Math.min(...ys), Math.max(...ys)];
-  const bands: [number[], number[]] = [[], []];
-  for (let v = 0; v < count; v += 1) {
-    const [r, green] = vertexRgb(g, v);
-    if (green! <= r!) continue;
-    bands[(ys[v]! - minY) / Math.max(1e-4, maxY - minY) < 0.6 ? 0 : 1].push(green!);
-  }
-  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-  assert.ok(bands[0].length > 0 && bands[1].length > 0, `${asset} has leaves in both bands`);
-  const ratio = mean(bands[1]) / mean(bands[0]);
-  assert.ok(ratio < 1.25, `${asset} canopy top/bottom albedo ratio ${ratio} is a height tone`);
+const treeProbe = compileTestWorld(
+  parseWorldSource(
+    `ashfox 1
+world leaf_color_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+}`,
+    'leaf_color_probe.ashfox',
+  ),
+);
+const probeLeaves = buildVoxelRegionMesh(treeProbe, -32, -32, 64, 1).leaves!;
+assert.ok(probeLeaves && probeLeaves.positions.length > 0, 'leaf blocks emitted');
+const leafCount = probeLeaves.positions.length / 3;
+const leafYs = Array.from({ length: leafCount }, (_, v) => probeLeaves.positions[v * 3 + 1]!);
+const [lMinY, lMaxY] = [Math.min(...leafYs), Math.max(...leafYs)];
+const leafBands: [number[], number[]] = [[], []];
+for (let v = 0; v < leafCount; v += 1) {
+  const gVal = probeLeaves.colors.values[v * 4 + 1]!;
+  leafBands[(leafYs[v]! - lMinY) / Math.max(1e-4, lMaxY - lMinY) < 0.6 ? 0 : 1].push(gVal);
 }
+const bandMean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+assert.ok(leafBands[0].length > 0 && leafBands[1].length > 0, 'leaves present in both bands');
+const leafRatio = bandMean(leafBands[1]) / bandMean(leafBands[0]);
+assert.ok(leafRatio < 1.25, `canopy top/bottom albedo ratio ${leafRatio} is a height tone`);
 
 // 5. COLOR_0 bytes are linear: sRGB 0.5 grey quantizes to 55, not 128.
 const writer = new GltfBinaryWriter();
@@ -139,11 +154,13 @@ for (let v = 0; v < colorAccessor.count; v += 1) {
   assert.deepEqual([bin[at], bin[at + 1], bin[at + 2], bin[at + 3]], [55, 55, 55, 255]);
 }
 
-// 6. Procedural props emit one in-range linear color per vertex.
-const oak = buildProceduralPropBundle('oak_tree').trunk;
-assert.equal(oak.colors.values.length / oak.colors.stride, oak.positions.length / 3);
-for (let i = 0; i < oak.colors.values.length; i += 1) {
-  const value = oak.colors.values[i]!;
+// 6. Voxel leaf blocks emit one in-range linear color per vertex.
+assert.equal(
+  probeLeaves.colors.values.length / probeLeaves.colors.stride,
+  probeLeaves.positions.length / 3,
+);
+for (let i = 0; i < probeLeaves.colors.values.length; i += 1) {
+  const value = probeLeaves.colors.values[i]!;
   assert.ok(value >= 0 && value <= 1, `channel ${i} in range`);
 }
 
@@ -226,7 +243,13 @@ const contactAo = bakeSubVoxelContactAo(
     room_id: 'r',
     units_per_block: 16,
     boxes: [
-      { id: 'crate', from_16: [0, 0, 0], to_16: [16, 16, 16], tile_id: 'oak', layer: 'opaque' },
+      {
+        id: 'crate',
+        from_16: [0, 0, 0],
+        to_16: [16, 16, 16],
+        tile_id: 'oak',
+        layer: 'opaque',
+      },
     ],
     clear_path_cells: [],
     corbel_blocked_cells: [],

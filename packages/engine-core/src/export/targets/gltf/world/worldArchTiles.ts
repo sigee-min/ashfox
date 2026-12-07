@@ -23,6 +23,9 @@ export const ARCH_SURFACE_ROLES = [
   'arch_shutter_wood',
   'arch_window_glow',
   'arch_iron_bars',
+  'arch_oak_log',
+  'arch_birch_log',
+  'arch_palm_log',
 ] as const;
 
 export type ArchSurfaceRole = (typeof ARCH_SURFACE_ROLES)[number];
@@ -48,6 +51,9 @@ const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
   arch_shutter_wood: 'spruce_door',
   arch_window_glow: 'window_glow',
   arch_iron_bars: 'iron_bars',
+  arch_oak_log: 'oak_log_side',
+  arch_birch_log: 'birch_log_side',
+  arch_palm_log: 'palm_log_side',
 };
 
 /** Maps any structure/civil tile identifier onto a canonical world/arch atlas tile name. */
@@ -67,8 +73,10 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   plaster_cream: 'arch_plaster_warm',
   spruce_log_side: 'arch_timber_frame',
   spruce_log_top: 'arch_timber_frame',
-  oak_log_side: 'arch_timber_frame',
-  oak_log_top: 'arch_timber_frame',
+  oak_log_side: 'arch_oak_log',
+  oak_log_top: 'arch_oak_log',
+  birch_log_side: 'arch_birch_log',
+  palm_log_side: 'arch_palm_log',
   dark_oak_log_side: 'arch_timber_frame',
   dark_oak_log_top: 'arch_timber_frame',
   timber_trim: 'arch_timber_frame',

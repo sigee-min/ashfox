@@ -31,10 +31,17 @@ const RETIRED_FILES = Object.freeze([
     'worldFloraPaint.ts',
     'worldFloraGround.ts',
     'worldFloraTall.ts',
+    'worldLeafDetail.ts',
+    'worldLeafMesh.ts',
+    'worldShootTex.ts',
+    'worldPropTrees.ts',
+    'worldPropLod2.ts',
   ].map((name) => `packages/engine-core/src/export/targets/gltf/world/${name}`),
   'packages/engine-core/src/compiler/world/village/synthesis.ts',
   'packages/engine-core/src/textures/procedural/leafTile.ts',
   'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
+  'packages/engine-core/src/textures/procedural/shootAtlas.ts',
+  'packages/engine-core/src/textures/procedural/shootDilation.ts',
   ...[
     'sceneMaterials.ts',
     'structureRender.ts',
@@ -55,7 +62,7 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE =
-  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color|TavernBar|HearthDining|SmithyBay|AlchemyStation|BenchRow|FeastTable|HearthBench|ChestRack|PantryShelf|CryptChamber|BossVault|CornerHall|CrossHall|BossGate|world_foliage_mask|leaf_core|baseColorPngBase64|metallicRoughnessPngBase64|normalPngBase64|pbrChannel|atlasMode|LEGACY_MARKER|STRUCTURE_SHELL_MESH_RE)\b/g;
+  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color|TavernBar|HearthDining|SmithyBay|AlchemyStation|BenchRow|FeastTable|HearthBench|ChestRack|PantryShelf|CryptChamber|BossVault|CornerHall|CrossHall|BossGate|world_foliage_mask|leaf_core|baseColorPngBase64|metallicRoughnessPngBase64|normalPngBase64|pbrChannel|atlasMode|LEGACY_MARKER|STRUCTURE_SHELL_MESH_RE|emitTaperedBranch|emitArchingShoot|emitDualWoundShootQuad|emitCrossedBoughFans|buildSpeciesFoliageMeshes|buildShootAtlasPngs|shootQuadrantUvRect|CHUNK_SHOOT_TEXTURE_INDICES|shoot_base|shoot_mr|shoot_normal)\b/g;
 const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 
@@ -76,7 +83,9 @@ const collectMatchedFiles = (repoRoot, roots, pattern, files) => {
   for (const relRoot of roots) {
     const absRoot = path.join(repoRoot, relRoot);
     if (!fs.existsSync(absRoot)) continue;
-    for (const entry of collectDirectoryFiles(absRoot, { ignoredDirs: ['dist', 'node_modules'] })) {
+    for (const entry of collectDirectoryFiles(absRoot, {
+      ignoredDirs: ['dist', 'node_modules'],
+    })) {
       const rel = normalizePath(path.relative(repoRoot, entry.fullPath));
       if (!pattern.test(rel) || isTestScriptOrSource(rel)) continue;
       files.push({ abs: entry.fullPath, rel });
@@ -108,7 +117,12 @@ const scanTokenMatches = (text, rel, pattern, out) => {
     pattern.lastIndex = 0;
     let match;
     while ((match = pattern.exec(lines[i])) !== null) {
-      out.push({ kind: 'retired-token', file: rel, line: i + 1, token: match[0] });
+      out.push({
+        kind: 'retired-token',
+        file: rel,
+        line: i + 1,
+        token: match[0],
+      });
     }
   }
 };
@@ -144,7 +158,9 @@ const duplicateUtilityViolations = (repoRoot) => {
   const engineSrc = path.join(repoRoot, 'packages/engine-core/src');
   if (!fs.existsSync(engineSrc)) return [];
   const findings = [];
-  for (const entry of collectDirectoryFiles(engineSrc, { ignoredDirs: ['dist', 'node_modules'] })) {
+  for (const entry of collectDirectoryFiles(engineSrc, {
+    ignoredDirs: ['dist', 'node_modules'],
+  })) {
     const rel = normalizePath(path.relative(repoRoot, entry.fullPath));
     if (!/\.tsx?$/.test(rel) || rel.endsWith('.d.ts')) continue;
     const text = fs.readFileSync(entry.fullPath, 'utf8');

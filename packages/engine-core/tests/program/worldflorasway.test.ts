@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  buildProceduralPropLod1Bundle,
-  buildProceduralPropLod2Bundle,
-} from '../../src/export/targets/gltf/world/worldPropLod2';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { generateAllRuntimeSdks } from '../../src/sdk';
 import { WORLD_FLORA_VERT_BODY } from '../../src/exports/worldSdk';
@@ -101,7 +97,9 @@ const verifyGroundFloraInvariants = (): void => {
     if (!lod0 || !floraNode) continue;
 
     const floraMat = doc.materials![doc.meshes![floraNode.mesh!]!.primitives[0]!.material!]! as {
-      extras?: { ashfoxFlora?: { swayAmplitude?: number; swayFrequency?: number } };
+      extras?: {
+        ashfoxFlora?: { swayAmplitude?: number; swayFrequency?: number };
+      };
     };
     assert.equal(floraMat.extras?.ashfoxFlora?.swayAmplitude, 0.09);
     assert.equal(floraMat.extras?.ashfoxFlora?.swayFrequency, 1.45);
@@ -109,9 +107,11 @@ const verifyGroundFloraInvariants = (): void => {
     const mesh = decodePrimitive(
       doc,
       bin,
-      { ...floraNode, translation: lod0.translation, scale: lod0.scale } as Parameters<
-        typeof decodePrimitive
-      >[2],
+      {
+        ...floraNode,
+        translation: lod0.translation,
+        scale: lod0.scale,
+      } as Parameters<typeof decodePrimitive>[2],
       0,
     );
     const vCount = mesh.positions.length / 3;
@@ -238,65 +238,39 @@ const verifyGroundFloraInvariants = (): void => {
 };
 
 const verifyCanopySway = (): void => {
-  for (const asset of [
-    'oak_tree',
-    'pine_tree',
-    'birch_tree',
-    'palm_tree',
-    'berry_shrub',
-    'village_hedge',
-  ]) {
-    const lod0 = buildProceduralPropBundle(asset);
-    const lod1 = buildProceduralPropLod1Bundle(asset);
-    const lod2 = buildProceduralPropLod2Bundle(asset);
-    assert.ok(
-      lod0.trunk.uv1 && lod0.leafBlocks,
-      `${asset} LOD0 missing swayed trunk core or leafBlocks`,
-    );
-    assert.ok(
-      lod1.trunk.uv1 && lod1.leafBlocks,
-      `${asset} LOD1 missing swayed trunk core or leafBlocks`,
-    );
-    assert.ok(
-      lod2.trunk.uv1 && lod2.leafBlocks,
-      `${asset} LOD2 missing swayed trunk or crossed bough fans`,
-    );
-    assert.ok(
-      lod2.leafBlocks.indices.length / 3 <= 24,
-      `${asset} LOD2 crossed fans must stay <= 24 tris`,
-    );
-    assert.equal(
-      lod0.leafBlocks.uv1[0],
-      lod0.trunk.uv1[lod0.trunk.uv1.length - 2],
-      `${asset} LOD0 unified uv1.x`,
-    );
-    assert.equal(
-      lod1.leafBlocks.uv1[0],
-      lod1.trunk.uv1[lod1.trunk.uv1.length - 2],
-      `${asset} LOD1 unified uv1.x`,
-    );
-    assert.equal(
-      lod2.leafBlocks.uv1[0],
-      lod2.trunk.uv1[lod2.trunk.uv1.length - 2],
-      `${asset} LOD2 unified uv1.x`,
-    );
-    for (const uv1 of [
-      lod0.trunk.uv1,
-      lod0.leafBlocks.uv1,
-      lod1.trunk.uv1,
-      lod1.leafBlocks.uv1,
-      lod2.trunk.uv1,
-      lod2.leafBlocks.uv1,
-    ]) {
-      for (let i = 0; i < uv1.length / 2; i += 1) {
-        const x = uv1[i * 2]!;
-        const y = uv1[i * 2 + 1]!;
-        const hQ = Math.floor(x);
-        const p = x - hQ;
-        assert.ok(hQ >= 1, `${asset} foliage hQ >= 1`);
-        assert.ok(p >= 0.0005 && p <= 0.9995, `${asset} phase01 safe`);
-        assert.ok(y >= 0 && y <= 1, `${asset} uv1.y in [0, 1]`);
-      }
+  const groveSrc = `ashfox 1
+world canopy_sway_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 17; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter birches { asset = birch_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter palms { asset = palm_tree; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter shrubs { asset = berry_shrub; biome = any; density = 0.25; min_spacing = 6; avoid = []; }
+}`;
+  const prod = compileTestWorld(parseWorldSource(groveSrc, 'canopy_sway.ashfox'));
+  const lod0 = buildVoxelRegionMesh(prod, -32, -32, 64, 1);
+  const lod1 = buildVoxelRegionMesh(prod, -32, -32, 64, 2, {
+    downsample: { mode: 'ceilMax', layerM: 2, baseStepM: 1 },
+  });
+  const lod2 = buildVoxelRegionMesh(prod, -32, -32, 64, 4, {
+    downsample: { mode: 'ceilMax', layerM: 4, baseStepM: 1 },
+  });
+  assert.ok(lod0.leaves && lod1.leaves && lod2.leaves, 'LOD0/1/2 must emit voxel leaf blocks');
+  assert.ok(
+    lod0.leaves.indices.length > lod1.leaves.indices.length &&
+      lod1.leaves.indices.length > lod2.leaves.indices.length,
+    'leaf block tris must decrease strictly across LOD0 -> LOD1 -> LOD2',
+  );
+  for (const uv1 of [lod0.leaves.uv1, lod1.leaves.uv1, lod2.leaves.uv1]) {
+    for (let i = 0; i < uv1.length / 2; i += 1) {
+      const x = uv1[i * 2]!;
+      const y = uv1[i * 2 + 1]!;
+      const hQ = Math.floor(x);
+      const p = x - hQ;
+      assert.ok(hQ >= 1, 'leaf block hQ >= 1');
+      assert.ok(p >= 0.0005 && p <= 0.9995, 'leaf block phase01 safe');
+      assert.ok(y >= 0 && y <= 1, 'leaf block uv1.y in [0, 1]');
     }
   }
 };
@@ -356,7 +330,14 @@ const verifySdkShaderParity = (): void => {
   assert.match(WORLD_FLORA_VERT_BODY, /floor\(uv1\.x\)/);
   assert.match(WORLD_FLORA_VERT_BODY, /0\.34 \* yArm/);
   const sdks = generateAllRuntimeSdks({
-    assets: [{ id: 'world.demo', kind: 'world', path: 'demo.world.json', model: 'horizon.glb' }],
+    assets: [
+      {
+        id: 'world.demo',
+        kind: 'world',
+        path: 'demo.world.json',
+        model: 'horizon.glb',
+      },
+    ],
   });
   const threeTs = sdks.three[0]!.content;
   const unitySh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
