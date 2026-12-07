@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
+import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
 import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
 import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -10,6 +11,7 @@ import type { PlayableInteriorHook } from '../../src/compiler/structure/interior
 import { compileWorld } from '../../src/compiler/world';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
 import { alignPlacementCenter, placementWorldPoint } from '../../src/compiler/world/footprint';
+import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -202,8 +204,65 @@ const testThreeLightBudget = (): void => {
   material.dispose();
 };
 
+const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
+  const scene = new THREE.Scene();
+  const world = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial();
+  material.customProgramCacheKey = () => 'terrain-array';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.terrainArray = { value: 1 };
+  };
+  const exposed = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  const sheltered = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  sheltered.geometry.setAttribute('_sky_access', new THREE.Float32BufferAttribute([0], 1));
+  world.add(...(skyFirst ? [sheltered, exposed] : [exposed, sheltered]));
+  const atmo = createAshfoxWorldAtmosphere(scene);
+  try {
+    atmo.attach(world);
+    assert.notEqual(exposed.material, sheltered.material);
+    assert.equal(exposed.material.defines?.ASHFOX_HAS_SKY_ACCESS, undefined);
+    assert.equal(sheltered.material.defines?.ASHFOX_HAS_SKY_ACCESS, 1);
+    for (const mesh of [exposed, sheltered]) {
+      assert.match(mesh.material.customProgramCacheKey(), /terrain-array/);
+      const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
+        THREE.Material['onBeforeCompile']
+      >[0];
+      mesh.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      assert.deepEqual(shader.uniforms, {
+        ...shader.uniforms,
+        terrainArray: { value: 1 },
+      });
+    }
+  } finally {
+    atmo.dispose();
+    exposed.material.dispose();
+    exposed.geometry.dispose();
+    sheltered.material.dispose();
+    sheltered.geometry.dispose();
+  }
+};
+
+const testPoiLights = (source: ReturnType<typeof parseWorldSource>): void => {
+  const emitting = ['wall_lantern', 'siege_brazier', 'torch', 'fireplace', 'watch_beacon'];
+  const decorative = ['war_banner', 'goblin_war_totem', 'town_signpost', 'alarm_bell'];
+  const pois = [...emitting, ...decorative].map((asset) => ({
+    name: asset,
+    asset,
+    position: [0, 0, 0] as const,
+    facingDeg: 0,
+    scale: 1,
+  }));
+  const state = compileLivingWorldState(source, new Uint8Array([0]), [], pois, []);
+  assert.deepEqual(
+    state.nightLights.map((light) => light.id),
+    emitting.map((asset) => `light_poi_${asset}`),
+  );
+};
+
 const run = async (): Promise<void> => {
   testThreeLightBudget();
+  testSkyAccessPreservesShader(false);
+  testSkyAccessPreservesShader(true);
   assert.ok(buildWorldWindowMaterial(false, 1).emissiveFactor![0] > 0.5);
   assert.notEqual(
     resolveAnyTileLayer('chiseled_stone_bricks'),
@@ -217,6 +276,7 @@ const run = async (): Promise<void> => {
     const { structures } = resolveWorldStructures(source, file, readSource);
     const product = compileWorld(source, { structures, file });
     if (id === 'thornhold_basin') {
+      testPoiLights(source);
       testPlacementAlignment(product);
       testCompiledLights(product);
     }

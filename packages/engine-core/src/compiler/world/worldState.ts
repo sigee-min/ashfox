@@ -20,6 +20,7 @@ import type {
 import type { WorldSunShaft } from './contractWorldEnv';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { collectCaveSubterraneanLights } from './subExtras';
+import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
 
 const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
   {
@@ -73,12 +74,25 @@ const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLi
   }
 };
 
+const POI_LIGHT_ASSETS: ReadonlySet<string> = new Set([
+  'lantern',
+  'brazier',
+  'siege_brazier',
+  'torch',
+  'fireplace',
+  'watch_beacon',
+]);
+
 const appendLandmarkAndPoiLights = (
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   lights: WorldNightLight[],
 ): void => {
   for (const poi of pois) {
+    const emitsLight = isWorldPropAsset(poi.asset)
+      ? propSpecOf(poi.asset).emitsLight
+      : POI_LIGHT_ASSETS.has(poi.asset);
+    if (!emitsLight) continue;
     lights.push({
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',

@@ -114,6 +114,13 @@ function injectAerialShader(
     .replace('#include <fog_fragment>', WORLD_AERIAL_FRAG_BODY);
 }
 
+interface AerialMaterialState {
+  __ashfoxBaseCompile?: THREE.Material['onBeforeCompile'];
+  __ashfoxBaseKey?: THREE.Material['customProgramCacheKey'];
+  __ashfoxAerialBound?: boolean;
+  __ashfoxCsm?: CSM | null;
+}
+
 function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: CSM | null,
@@ -127,14 +134,14 @@ function bindAerialWorldMaterial(
     std.name === 'world_water_cascade'
   )
     return;
-  const ud = std.userData as Record<string, unknown>;
+  const ud = std.userData as AerialMaterialState;
   if (!ud.__ashfoxBaseCompile) {
     ud.__ashfoxBaseCompile = std.onBeforeCompile;
     ud.__ashfoxBaseKey = std.customProgramCacheKey;
   }
   if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm) return;
-  const baseCompile = ud.__ashfoxBaseCompile as THREE.Material['onBeforeCompile'];
-  const baseKey = ud.__ashfoxBaseKey as THREE.Material['customProgramCacheKey'];
+  const baseCompile = ud.__ashfoxBaseCompile;
+  const baseKey = ud.__ashfoxBaseKey;
   if (csm) csm.setupMaterial(std);
   const csmCompile = csm ? std.onBeforeCompile : undefined;
   std.customProgramCacheKey = () =>
@@ -147,6 +154,21 @@ function bindAerialWorldMaterial(
   ud.__ashfoxAerialBound = true;
   ud.__ashfoxCsm = csm;
   std.needsUpdate = true;
+}
+
+function cloneSkyAccessMaterial(source: THREE.MeshStandardMaterial, hasSky: boolean) {
+  const clone = source.clone();
+  const { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm, ...baseData } =
+    source.userData as AerialMaterialState;
+  // Three's clone omits shader callbacks and serializes userData. Keep the terrain
+  // array binding live, then let the atmosphere install fresh callbacks on the variant.
+  clone.userData = baseData;
+  clone.onBeforeCompile = __ashfoxBaseCompile ?? source.onBeforeCompile;
+  clone.customProgramCacheKey = __ashfoxBaseKey ?? source.customProgramCacheKey;
+  clone.defines = { ...source.defines };
+  if (hasSky) clone.defines.ASHFOX_HAS_SKY_ACCESS = 1;
+  else delete clone.defines.ASHFOX_HAS_SKY_ACCESS;
+  return clone;
 }
 
 function resolveSkyAccessMaterials(
@@ -164,11 +186,7 @@ function resolveSkyAccessMaterials(
     if (hasSky && !hadSky && noSkyMats.has(m)) {
       let clone = skyMatClones.get(m);
       if (!clone) {
-        clone = m.clone();
-        (clone as THREE.MeshStandardMaterial).defines = {
-          ...(clone as THREE.MeshStandardMaterial).defines,
-          ASHFOX_HAS_SKY_ACCESS: 1,
-        };
+        clone = cloneSkyAccessMaterial(std, true);
         skyMatClones.set(m, clone);
       }
       replaced = true;
@@ -176,9 +194,7 @@ function resolveSkyAccessMaterials(
     }
     if (hasSky && !hadSky) std.defines = { ...std.defines, ASHFOX_HAS_SKY_ACCESS: 1 };
     else if (!hasSky && hadSky) {
-      const clone = m.clone();
-      if ((clone as THREE.MeshStandardMaterial).defines)
-        delete (clone as THREE.MeshStandardMaterial).defines!.ASHFOX_HAS_SKY_ACCESS;
+      const clone = cloneSkyAccessMaterial(std, false);
       replaced = true;
       noSkyMats.add(clone);
       return clone;
