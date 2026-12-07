@@ -2,8 +2,6 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
 import { isInteriorRoomAirCell } from '../interior/shell';
-import { pushOrientedQuad } from '../mesh/batch';
-import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
 import { buildOrientedPrismQuads } from '../mesh/subvoxelBox';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
@@ -58,7 +56,11 @@ const isInRects = (rects: readonly GableOpeningRect[], u: number, y: number): bo
 const resolveGableTrussTiles = (
   prof: TrimProfile,
   masonryWall: boolean,
-): { readonly beamTile: string; readonly postTile: string; readonly collarTile: string } => {
+): {
+  readonly beamTile: string;
+  readonly postTile: string;
+  readonly collarTile: string;
+} => {
   if (prof.family !== 'medieval') {
     return {
       beamTile: prof.slots.frame.beltTile,
@@ -285,7 +287,7 @@ const emitOrientedStrut = (
   yB: number,
   tile: string,
 ): number => {
-  const { grid, descriptors, lighting, maxY, batches } = t.ctx;
+  const { grid } = t.ctx;
   const [w, _h, d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
   const [ox, oz] = OUTWARD[g.dir];
@@ -304,25 +306,7 @@ const emitOrientedStrut = (
   const midY = Math.floor((yA + yB) * 0.5);
   const smpX = (g.ax ? midU : g.v) + ox;
   const smpZ = (g.ax ? g.v : midU) + oz;
-  const shade = computeFaceShade(
-    grid,
-    descriptors,
-    lighting,
-    smpX,
-    midY,
-    smpZ,
-    g.dir,
-    false,
-    maxY,
-    false,
-    t.scratch.colors,
-    SHARED_FACE_SHADE,
-  );
-  const batch = batches.get('opaque', tile);
-  for (const q of quads) {
-    pushOrientedQuad(batch, q.v0, q.v1, q.v2, q.v3, q.normal, q.uvs, shade.colors);
-  }
-  return quads.length;
+  return t.emitStrut(tile, quads, [smpX, midY, smpZ], g.dir);
 };
 
 const tryEmitBayStrut = (

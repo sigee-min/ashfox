@@ -244,7 +244,7 @@ export const atlasTileIndex = (tile: TerrainAtlasTile): number => SLOT_INDEX.get
 export const propRoleSlotIndex = (role: PropSurfaceRole): number =>
   PROP_ROLE_SLOT.get(role) ?? PROP_SLOT_START;
 
-/** Resolves any terrain, prop, or structure tile id onto its canonical `0..63` array layer index. */
+/** Resolves any terrain, prop, or structure tile id onto its canonical array layer index. */
 export const resolveAnyTileLayer = (tileId: string): number => {
   const mapped = STRUCTURE_TO_ATLAS_TILE[tileId] ?? tileId;
   const archIdx = ARCH_ROLE_SLOT.get(mapped as ArchSurfaceRole);
@@ -278,3 +278,7 @@ export const ATLAS_SLOT_ALBEDO: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) =>
 /** Mean albedo of an atlas slot as sRGB bytes (averaged in linear light). */
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
+
+/** Glass slots differ by voxel LOD and use dedicated chunk materials. */
+export const WORLD_GLASS_LAYER = resolveAnyTileLayer('arch_glass');
+export const WORLD_WINDOW_GLOW_LAYER = resolveAnyTileLayer('arch_window_glow');

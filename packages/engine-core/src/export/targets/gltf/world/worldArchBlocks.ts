@@ -21,7 +21,7 @@ import {
   stampHorizonVolumeSkylines,
   type CardinalDeg,
 } from './worldArchFort';
-import { resolveAnyTileLayer } from './worldAtlas';
+import { resolveAnyTileLayer, WORLD_GLASS_LAYER, WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,
@@ -67,9 +67,9 @@ const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
     return resolveAnyTileLayer(desc.top || desc.front || 'arch_shutter_wood');
   }
   if (desc.shape === 'pane') {
-    return resolveAnyTileLayer(desc.glazed ? 'arch_window_glow' : 'arch_iron_bars');
+    return resolveAnyTileLayer(desc.glazed ? 'arch_glass' : 'arch_iron_bars');
   }
-  if (desc.shape === 'lantern' || desc.light) return resolveAnyTileLayer('arch_window_glow');
+  if (desc.shape === 'lantern' || desc.light) return resolveAnyTileLayer(desc.side || 'lantern');
   return resolveAnyTileLayer(desc.side || desc.front || desc.top || 'stone_bricks');
 };
 
@@ -122,19 +122,21 @@ const stampStructureCell = (
     if (!coarse) clearVoxelLocal(vol, cx, ly, cz);
     return;
   }
-  const isFull = st.desc.shape === 'full' || !SUB_SHAPE_SET.has(st.desc.shape);
+  const glaze = st.layer === WORLD_GLASS_LAYER;
+  const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
+  const structureAlreadyStamped = coarse && getLayerLocal(vol, cx, ly, cz) >= 44;
+  if (structureAlreadyStamped && !isFull && !glaze) return;
+  const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
   if (isFull || promoteSubToFull) {
-    if (!isFull && coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
-    setVoxelLocal(vol, cx, ly, cz, st.layer);
+    setVoxelLocal(vol, cx, ly, cz, layer);
     return;
   }
-  if (coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
   addSubVoxelLocal(vol, {
     x: cx,
     y: ly,
     z: cz,
-    kind: st.desc.shape as SubVoxelKind,
-    layer: st.layer,
+    kind: glaze ? 'pane' : (st.desc.shape as SubVoxelKind),
+    layer,
     facing: rotateCardinalDeg(st.facing, steps),
     half: st.half,
     connMask: 0,

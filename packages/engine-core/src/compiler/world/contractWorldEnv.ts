@@ -1,3 +1,4 @@
+import type { Vec3 } from '../../model/identity';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCaveLighting,
@@ -35,6 +36,16 @@ export interface WorldNightLight {
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
+  readonly flicker?: number;
+  readonly shadow?: boolean;
+}
+
+export interface WorldSunShaft {
+  readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
+  readonly inward: Vec3;
+  readonly roomMin: Vec3;
+  readonly roomMax: Vec3;
+  readonly alpha: number;
 }
 
 export interface WorldLivingState {
@@ -42,6 +53,8 @@ export interface WorldLivingState {
   readonly defaultStage: WorldTimeStageSpec['stage'];
   readonly timeStages: readonly WorldTimeStageSpec[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
+  readonly interiorLights?: readonly WorldNightLight[];
+  readonly sunShafts?: readonly WorldSunShaft[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
 }

@@ -29,6 +29,10 @@ Settlement placement aligns each rotated footprint to the world voxel grid, so t
 
 ## Streaming outputs
 
+Village buildings use walk-in interiors in the same world space as roads and terrain. The finest chunk LOD carries the placed building's facade trim, window frames, and translucent glass. Coarser chunk LODs preserve a simple window surface that reflects daylight and glows amber after dusk.
+
+The Three.js world runtime uses compiled structure fixture positions and village lanterns. Hearths, pendant lights, and candles have different brightness and range. Interior fixtures stay lit through the day, while outdoor lanterns brighten at dusk and night. `loadWorld(idOrUrl, { lighting: { maxLights: 8, shadowLights: 2 } })` configures the camera-proximity light pool. Changing the time stage updates window emission and environment reflections. Sun shafts follow the sun direction through compiled room openings and fade in overcast weather.
+
 The `<name>.world.json` manifest is the contract runtimes stream from:
 
 | Field | Contract |

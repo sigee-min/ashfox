@@ -1,3 +1,4 @@
+import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
 import { pushQuad, writeSpecBoxBounds, type MeshCtx, type NonFullScratch } from '../mesh/batch';
@@ -51,9 +52,34 @@ type StripSpec = readonly [
   BlockRenderLayer?,
 ];
 
+export type TrimBoxEmitter = (
+  pos: V3,
+  sample: V3,
+  spec: LocalBoxSpec,
+  tile: string,
+  skipMask: number,
+) => number;
+
+export interface TrimOrientedQuad {
+  readonly v0: Vec3;
+  readonly v1: Vec3;
+  readonly v2: Vec3;
+  readonly v3: Vec3;
+  readonly normal: Vec3;
+  readonly uvs: readonly number[];
+}
+
+export type TrimStrutEmitter = (
+  tile: string,
+  quads: readonly TrimOrientedQuad[],
+  sample: V3,
+  direction: CardinalFacing,
+) => number;
+
 export interface TrimCtx {
-  readonly ctx: MeshCtx;
-  readonly scratch: NonFullScratch;
+  readonly ctx: Pick<MeshCtx, 'grid' | 'descriptors' | 'maxY' | 'parsedStates'>;
+  readonly emitStrut: TrimStrutEmitter;
+  readonly emitBox: TrimBoxEmitter;
   readonly profile: TrimProfile;
 }
 
@@ -168,13 +194,25 @@ export const emitTrimBox = (
   spec: LocalBoxSpec,
   skipMask = 0,
 ): number => {
-  const { ctx, scratch, profile } = t;
-  if (pos[1] < 0 || pos[1] >= ctx.maxY) return 0;
+  return pos[1] < 0 || pos[1] >= t.ctx.maxY
+    ? 0
+    : t.emitBox(pos, smp, spec, spec.tileOverride ?? t.profile.primaryTile, skipMask);
+};
+
+export const emitStructureTrimBox = (
+  ctx: MeshCtx,
+  scratch: NonFullScratch,
+  pos: V3,
+  smp: V3,
+  spec: LocalBoxSpec,
+  tile: string,
+  skipMask: number,
+): number => {
   const [w, _h, d] = ctx.grid.size;
   const [hw, hd] = [w / 2, d / 2];
   writeSpecBoxBounds(scratch.from, scratch.to, pos, spec, hw, hd);
   const layer = spec.layer ?? 'opaque';
-  const batch = ctx.batches.get(layer, spec.tileOverride ?? profile.primaryTile);
+  const batch = ctx.batches.get(layer, tile);
   const { grid, descriptors, lighting, maxY } = ctx;
   let count = 0;
   for (let i = 0; i < 6; i += 1) {

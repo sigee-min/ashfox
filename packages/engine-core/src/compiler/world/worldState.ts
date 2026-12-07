@@ -1,5 +1,9 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
+import { structureFrameOffset } from '../structure/meta/frame';
+import { computeStructureLighting } from '../structure/mesh/lighting';
+import { describeBlockState } from '../structure/tiles/blocks';
+import type { Vec3 } from '../../model/identity';
 import { climateAt } from './biome';
 import { deriveTimeStages, WORLD_LIGHT_PRESETS } from './atmoLook';
 import type {
@@ -10,7 +14,11 @@ import type {
   WorldLivingState,
   WorldNightLight,
   WorldWeatherPresetSpec,
+  WorldCompiledPlacement,
+  WorldStructureRef,
 } from './contract';
+import type { WorldSunShaft } from './contractWorldEnv';
+import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { collectCaveSubterraneanLights } from './subExtras';
 
 const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
@@ -45,16 +53,6 @@ const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
 ];
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
-  for (const p of s.placements) {
-    lights.push({
-      id: `light_${s.name}_${p.alias}`,
-      sourceKind: 'building',
-      position: [round2(p.position[0]), round2(p.padElevation + 2.5), round2(p.position[2])],
-      color: '#ffbe6b',
-      radius: 14,
-      intensity: 1.4,
-    });
-  }
   for (const prop of s.village?.props ?? []) {
     if (!prop.emitsLight) continue;
     const isHearth = prop.kind === 'hearth';
@@ -68,7 +66,9 @@ const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLi
       ],
       color: isHearth ? '#ff9d47' : '#ffd28a',
       radius: isHearth ? 16 : 11,
-      intensity: isHearth ? 1.6 : 1.2,
+      intensity: isHearth ? 62 : 38,
+      shadow: true,
+      ...(isHearth ? { flicker: 0.08 } : {}),
     });
   }
 };
@@ -112,6 +112,102 @@ const collectDeclaredNightLights = (
   return lights;
 };
 
+const INWARD: Readonly<Record<string, Vec3>> = {
+  north: [0, 0, 1],
+  south: [0, 0, -1],
+  east: [-1, 0, 0],
+  west: [1, 0, 0],
+};
+
+const appendSunShafts = (
+  shafts: WorldSunShaft[],
+  placement: WorldCompiledPlacement,
+  grid: NonNullable<WorldStructureRef['grid']>,
+): void => {
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
+  for (const room of grid.interiors ?? []) {
+    const walls = new Map(room.input.openings.map((opening) => [opening.id, opening.wall]));
+    const a = point(room.input.bounds_from);
+    const [x, y, z] = room.input.bounds_to;
+    const b = point([x + 1, y + 1, z + 1]);
+    const roomMin: Vec3 = [Math.min(a[0], b[0]), a[1] + 1, Math.min(a[2], b[2])];
+    const roomMax: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+    for (const shaft of room.sun_shafts) {
+      const wall = walls.get(shaft.opening_id);
+      if (!wall) continue;
+      const [a, b, c, d] = shaft.corners;
+      shafts.push({
+        corners: [point(a), point(b), point(c), point(d)],
+        inward: placementWorldDirection(placement, INWARD[wall]!),
+        roomMin,
+        roomMax,
+        alpha: shaft.alpha_top,
+      });
+    }
+  }
+};
+
+const localStructureLights = (ref: WorldStructureRef) => {
+  if (!ref.grid) return [];
+  const blocks = ref.blockDescriptors ?? ref.grid.states.map(describeBlockState);
+  return computeStructureLighting(ref.grid, blocks).lights;
+};
+
+const placeStructureLights = (
+  prefix: string,
+  placement: WorldCompiledPlacement,
+  descriptors: ReturnType<typeof localStructureLights>,
+  out: WorldNightLight[],
+): void => {
+  for (const light of descriptors) {
+    const key = light.kind === 'hearth';
+    const flicker = key
+      ? 0.1
+      : light.kind === 'torch' || light.kind === 'emissive_prop'
+        ? 0.045
+        : 0;
+    out.push({
+      id: `${prefix}/${light.id}`,
+      sourceKind: 'building',
+      position: placementWorldPoint(placement, light.position),
+      color: light.color,
+      intensity: light.intensity,
+      radius: light.radius,
+      ...(key ? { shadow: true } : {}),
+      ...(flicker ? { flicker } : {}),
+    });
+  }
+};
+
+const collectStructureLighting = (
+  settlements: readonly WorldCompiledSettlement[],
+  structures: Readonly<Record<string, WorldStructureRef>> | undefined,
+): Pick<WorldLivingState, 'interiorLights' | 'sunShafts'> => {
+  const interiorLights: WorldNightLight[] = [];
+  const sunShafts: WorldSunShaft[] = [];
+  const localLights = new Map<WorldStructureRef, ReturnType<typeof localStructureLights>>();
+  for (const settlement of settlements) {
+    for (const placement of settlement.placements) {
+      const ref = structures?.[placement.structure];
+      if (!ref?.grid) continue;
+      const descriptors = localLights.get(ref) ?? localStructureLights(ref);
+      localLights.set(ref, descriptors);
+      placeStructureLights(
+        `${settlement.name}/${placement.alias}`,
+        placement,
+        descriptors,
+        interiorLights,
+      );
+      appendSunShafts(sunShafts, placement, ref.grid);
+    }
+  }
+  return {
+    ...(interiorLights.length ? { interiorLights } : {}),
+    ...(sunShafts.length ? { sunShafts } : {}),
+  };
+};
+
 const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   const seen = new Set<string>();
   for (const idx of new Set(climates)) seen.add(climateAt(idx));
@@ -129,6 +225,7 @@ export const compileLivingWorldState = (
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   caves: readonly WorldCompiledCave[] = [],
+  structures?: Readonly<Record<string, WorldStructureRef>>,
 ): WorldLivingState => {
   const present = presentClimates(climates);
   const subterraneanLights = collectCaveSubterraneanLights(caves);
@@ -137,6 +234,7 @@ export const compileLivingWorldState = (
     timeStages: deriveTimeStages(source.atmosphere),
     weatherPresets: WEATHER_PRESETS.filter((w) => w.climates.some((c) => present.has(c))),
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
+    ...collectStructureLighting(settlements, structures),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
   };
 };
