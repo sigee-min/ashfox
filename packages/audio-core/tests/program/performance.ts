@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileSoundSource, type SoundRecipe } from '../../src';
+import { compileSoundSource } from '../../src';
+import type { SoundRecipe } from '../../src/contract';
 import { fixture, native } from './fixture';
 const modal = process.argv[2] === 'modal',
   fm = process.argv[2] === 'fm',

@@ -5,7 +5,7 @@ module blade {
     ring_pitch = 1280hz;
   }
 
-  export voice air_slice : aero_whoosh {
+  export voice air_slice : whoosh {
     velocity = lin(0: 1.6 -> 0.2: 2.9 -> 1: 0.22);
     thickness = 0.24;
     doppler = 0.85;

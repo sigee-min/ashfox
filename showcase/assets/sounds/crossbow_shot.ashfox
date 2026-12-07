@@ -10,7 +10,7 @@ sound crossbow_shot {
   space { preset = dry_close; mix = 4%; }
 
   // Trigger nut release: small steel latch click
-  voice nut_release : modal_plate {
+  voice nut_release : material {
     material = steel;
     pitch = 1650hz;
     size = 0.42;
@@ -41,7 +41,7 @@ sound crossbow_shot {
   }
 
   // Steel prod limbs slamming forward
-  voice prod_slap : modal_plate {
+  voice prod_slap : material {
     material = iron;
     pitch = 410hz;
     size = 0.9;
@@ -68,7 +68,7 @@ sound crossbow_shot {
   }
 
   // Bolt fletching whistle leaving the rail
-  voice bolt_flight : aero_whoosh {
+  voice bolt_flight : whoosh {
     velocity = lin(0: 2.6 -> 0.4: 1.4 -> 1: 0.2);
     thickness = 0.18;
     doppler = 0.8;

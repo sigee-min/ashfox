@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  PARTICLE_TEXTURES,
-  compileSoundSource,
-  evaluateSoundQuality,
-  formatSoundGateFailure,
-} from '../../src';
+import { compileSoundSource, evaluateSoundQuality, formatSoundGateFailure } from '../../src';
+import { PARTICLE_TEXTURES } from '../../src/contract';
 import { analyzeSoundProducts } from '../../src/auditMetrics';
 import { createParticles } from '../../src/particles';
 import { random } from '../../src/random';
@@ -46,7 +42,7 @@ for (const texture of PARTICLE_TEXTURES) {
   assert.ok(Math.sqrt(sideSq / 12000) > 1e-4, `${texture} should emit stereo spread`);
 }
 
-// 2. Compiled impulse_burst alias foley footsteps pass instant onset & >3kHz presence gates.
+// 2. Compiled particles foley footsteps pass instant onset & >3kHz presence gates.
 const steps = compileSoundSource(
   `ashfox 1
 sound particles_demo {
@@ -54,7 +50,7 @@ sound particles_demo {
   duration = 0.35s;
   seed = 31;
   space { preset = dry_close; mix = 4%; }
-  voice grit : impulse_burst {
+  voice grit : particles {
     texture = gravel;
     density = 850;
     impulse_ms = 1.2ms;
@@ -93,6 +89,4 @@ assert.ok(m.presence3kRatio >= 0.06, `expected >= 6% >3kHz, got ${m.presence3kRa
 const audit = evaluateSoundQuality(steps);
 assert.equal(audit.passed, true, formatSoundGateFailure('particles_demo', audit));
 
-process.stdout.write(
-  'particles: all 6 Poisson micro-impulse textures and impulse_burst alias passed\n',
-);
+process.stdout.write('particles: all 6 Poisson micro-impulse textures passed\n');

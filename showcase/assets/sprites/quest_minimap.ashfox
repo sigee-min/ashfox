@@ -9,14 +9,14 @@ sprite quest_minimap {
   circle bezel_outer {
     cx = 64px;
     cy = 68px;
-    r = 50px;
+    radius = 50px;
     material = mm.bezel_brass;
     shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(16px, 20px), (112px, 116px)]; }
   }
   circle map_basin {
     cx = 64px;
     cy = 68px;
-    r = 41px;
+    radius = 41px;
     material = mm.map_slate;
     shade { form = round; light = top_left; contrast = 1; }
     pattern blotch { scale = 14px; density = 0.36; seed = 77; to_material = mm.map_parchment; }
@@ -42,7 +42,7 @@ sprite quest_minimap {
   arc radar_ping {
     cx = 54px;
     cy = 72px;
-    r = 16px;
+    radius = 16px;
     thickness = 2.8px;
     start_deg = 120;
     end_deg = 250;
@@ -56,7 +56,7 @@ sprite quest_minimap {
   ring bezel_inner_rim {
     cx = 64px;
     cy = 68px;
-    r = 43px;
+    radius = 43px;
     thickness = 6px;
     material = mm.bezel_brass;
     shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 3px; axis = [(22px, 26px), (106px, 110px)]; }
@@ -84,7 +84,7 @@ sprite quest_minimap {
   circle compass_cap {
     cx = 64px;
     cy = 18px;
-    r = 12px;
+    radius = 12px;
     material = mm.bezel_brass;
     shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 3.5px; axis = [(52px, 6px), (76px, 30px)]; }
   }

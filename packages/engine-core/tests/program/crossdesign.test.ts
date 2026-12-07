@@ -79,8 +79,7 @@ sprite cross_sp {
   export material frame { ramp { mode = auto; base = #7a8fa8; preset = metal; } }
   profile = ui_9slice; canvas = (128px, 128px);
   slice = theme.Derived.rect_local;
-  palette {}
-  round_rect dot { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
+  rect dot { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
 }`;
 
 const spriteCrossTupleSrc = `ashfox 1
@@ -89,8 +88,7 @@ sprite cross_sp_tuple {
   export material frame { ramp { mode = auto; base = #8fa8c2; preset = metal; } }
   profile = ui_9slice; canvas = (128px, 128px);
   slice = theme.Derived.rect_cross;
-  palette {}
-  round_rect dot2 { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
+  rect dot2 { x = 16px; y = 16px; width = 96px; height = 96px; radius = 6px; material = frame; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(16px, 16px), (112px, 112px)]; } }
 }`;
 
 const structureSrc = `ashfox 1
@@ -115,7 +113,7 @@ const soundSrc = `ashfox 1
 sound cross_sd {
   import "../module/mid.ashfox" as theme;
   profile = impact; duration = 0.5s; seed = 7;
-  voice strike : modal_plate { material = theme.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
+  voice strike : material { material = theme.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
   seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 300ms; } }
   variants { main = 1; } master { gain = 0db; peak = -1.5db; limit = true; }
 }`;

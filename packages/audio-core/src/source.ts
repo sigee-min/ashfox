@@ -79,24 +79,16 @@ const parseAttrs = (cursor: SoundCursor): Record<string, unknown> => {
 };
 
 const parseOutputsDecl = (cursor: SoundCursor): SoundOutputRaw[] => {
-  if (cursor.tryTake('=')) {
-    cursor.take('[');
-    const out: SoundOutputRaw[] = [];
-    while (cursor.peek() !== ']') {
-      out.push({ format: cursor.name(), attributes: {} });
-      if (!cursor.tryTake(',')) break;
-    }
-    cursor.take(']');
-    cursor.take(';');
-    return out;
-  }
-  cursor.take('{');
+  if (!cursor.tryTake('='))
+    cursor.fail('sound.legacy-syntax: outputs requires "= [...];" in ashfox 1');
+  cursor.take('[');
   const out: SoundOutputRaw[] = [];
-  while (cursor.peek() !== '}') {
-    const format = cursor.name();
-    out.push({ format, attributes: cursor.tryTake(';') ? {} : parseAttrs(cursor) });
+  while (cursor.peek() !== ']') {
+    out.push({ format: cursor.name(), attributes: {} });
+    if (!cursor.tryTake(',')) break;
   }
-  cursor.take('}');
+  cursor.take(']');
+  cursor.take(';');
   return out;
 };
 
@@ -122,14 +114,11 @@ const VOICE_TYPES: Record<string, string> = {
   vocal: 'vocal',
   chirp: 'chirp',
   material: 'material',
-  modal_plate: 'material',
   granular: 'granular',
   whoosh: 'whoosh',
-  aero_whoosh: 'whoosh',
   waveguide: 'waveguide',
   shockwave: 'shockwave',
   particles: 'particles',
-  impulse_burst: 'particles',
 };
 
 const checkExportScope = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
@@ -153,7 +142,7 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
   draft.voices.push({
     exported,
     id,
-    value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind, rawType),
+    value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind),
   });
 };
 
@@ -359,14 +348,11 @@ const parseUnitStatement = (
 
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   if (encodeUtf8(source).length > 262144) throw new Error(`${file}: sound source exceeds 256 KiB`);
-  const cursor = new SoundCursor(source, file),
-    hdr = /^(?:ashfox-model|ashfox-vfx)\b/.exec(
-      cursor.source.slice((cursor.space(), cursor.offset)),
-    )?.[0];
-  if (hdr) cursor.fail(`sound.legacy-syntax: "${hdr} 1" header removed in ashfox 1`);
+  const cursor = new SoundCursor(source, file);
   for (const tok of ['ashfox', '1']) {
     cursor.take(tok);
-    if (!/^(?:\s|\/\/|\/\*)/u.test(source.slice(cursor.offset))) cursor.fail('expected whitespace');
+    if (!/^(?:\s|\/\/|\/\*)/u.test(source.slice(cursor.offset)))
+      cursor.fail('expected "ashfox 1" header with whitespace');
   }
   const rawKind = cursor.name();
   if (rawKind !== 'sound' && rawKind !== 'module') cursor.fail('expected sound or module');

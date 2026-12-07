@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  MATERIAL_PRESETS,
-  compileSoundRecipe,
-  type MaterialPreset,
-  type MaterialSource,
-} from '../../src';
+import { compileSoundRecipe } from '../../src';
+import { MATERIAL_PRESETS, type MaterialPreset, type MaterialSource } from '../../src/contract';
 import { createMaterial } from '../../src/material';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';

@@ -176,7 +176,6 @@ sprite icon {
   outputs = [png];
   profile = item;
   canvas = (16px, 16px);
-  palette {}
 }`,
   'icon.ashfox',
 );

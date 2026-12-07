@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readRecipe, render, type SoundRecipe } from '../../src';
+import { render } from '../../src';
+import type { SoundRecipe } from '../../src/contract';
+import { readRecipe } from '../../src/read';
 import { schedule } from '../../src/schedule';
 import { randomSeed, random, AUDIO_POLICY } from '../../src/random';
 import { fixture } from './fixture';

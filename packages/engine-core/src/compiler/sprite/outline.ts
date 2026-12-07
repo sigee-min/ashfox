@@ -1,5 +1,5 @@
 import type { SpriteLayer } from '../../project/sprite/contract';
-import { parseHexRgbBytes, parseSurfaceColor } from '../../textures/color';
+import { parseSurfaceColor } from '../../textures/color';
 import { hexToOklch, oklchToHex, relativeLuminance, shiftHueToward } from '../../textures/oklch';
 import { blendPixelOver, blendPixelUnder } from './alpha';
 import { SILHOUETTE_RGB, type Canvas } from './canvas';
@@ -196,27 +196,13 @@ const outlineColorAt = (
   x: number,
   y: number,
   srcIdx: number,
-  fixedRgb: readonly [number, number, number] | null,
 ): readonly [number, number, number] => {
-  if (fixedRgb) return fixedRgb;
   if (layer.mode === 'dark') return darkOutlineRgb(layer.strength);
   const so = srcIdx * 4;
   const sx = srcIdx % w;
   const sy = (srcIdx - sx) / w;
   const bias = x < sx || y < sy ? 1 : x > sx || y > sy ? -1 : 0;
   return selOutRgb(rgba[so]!, rgba[so + 1]!, rgba[so + 2]!, layer.strength, bias);
-};
-
-const parseFixedOutlineRgba = (
-  hex: string,
-): { readonly rgb: readonly [number, number, number]; readonly alpha: number } => {
-  const rgb = parseHexRgbBytes(hex);
-  if (!rgb) {
-    const c = parseSurfaceColor(hex);
-    return { rgb: [c.r, c.g, c.b], alpha: 1 };
-  }
-  const alpha = hex.length === 9 ? Number.parseInt(hex.slice(7, 9), 16) / 255 : 1;
-  return { rgb, alpha };
 };
 
 const blendOutlineCell = (
@@ -228,20 +214,16 @@ const blendOutlineCell = (
   d: number,
   srcIdx: number,
   thickness: number,
-  fixed: { readonly rgb: readonly [number, number, number]; readonly alpha: number } | null,
 ): void => {
   if (d <= 0 || d > thickness + 0.85 || srcIdx < 0) return;
   const { rgba, width: w } = canvas;
   const i = y * w + x;
   const subD = d - (rgba[i * 4 + 3]! / 255) * 0.45;
-  const baseCov = Math.max(0, Math.min(1, thickness + 0.35 - subD));
-  const cov = canvas.stage === 'silhouette' || !fixed ? baseCov : baseCov * fixed.alpha;
+  const cov = Math.max(0, Math.min(1, thickness + 0.35 - subD));
   if (cov <= 0.01) return;
   canvas.outlinePixels += 1;
   const [or, og, ob] =
-    canvas.stage === 'silhouette'
-      ? SILHOUETTE_RGB
-      : outlineColorAt(rgba, w, layer, x, y, srcIdx, fixed ? fixed.rgb : null);
+    canvas.stage === 'silhouette' ? SILHOUETTE_RGB : outlineColorAt(rgba, w, layer, x, y, srcIdx);
   blendPixelUnder(rgba, i, or, og, ob, cov);
   if (canvas.evidence[i] === null) canvas.evidence[i] = owner;
 };
@@ -256,14 +238,10 @@ export const applySmoothOutline = (
   const { dist, nearest } = computeOuterDistanceField(rgba, w, h);
   const scaleBias = w >= 128 ? 0.6 : 0;
   const thickness = (layer.strength === 1 ? 1.15 : layer.strength === 2 ? 1.65 : 2.35) + scaleBias;
-  const fixed =
-    layer.mode === 'colored' && layer.color
-      ? parseFixedOutlineRgba(canvas.doc.item.palette[layer.color]!)
-      : null;
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       const i = y * w + x;
-      blendOutlineCell(canvas, layer, owner, x, y, dist[i]!, nearest[i]!, thickness, fixed);
+      blendOutlineCell(canvas, layer, owner, x, y, dist[i]!, nearest[i]!, thickness);
     }
   }
   if (layer.inner_rim) applySmoothInnerRim(canvas, owner);

@@ -27,14 +27,14 @@ const parseVowels = (cursor: SoundCursor): string | ParamValue => {
   return tokens.join(' -> ');
 };
 
-const parseListOrTuple = (cursor: SoundCursor, dim: UnitDim, isCurve: boolean): unknown[] => {
-  const close = cursor.tryTake('[') ? ']' : (cursor.take('('), ')');
+const parseBracketList = (cursor: SoundCursor, dim: UnitDim, isCurve: boolean): unknown[] => {
+  cursor.take('[');
   const items: unknown[] = [];
-  while (cursor.peek() !== close) {
+  while (cursor.peek() !== ']') {
     items.push(isCurve ? parseCurveOrScalar(cursor, dim) : parseUnitScalar(cursor, dim));
     if (!cursor.tryTake(',')) break;
   }
-  cursor.take(close);
+  cursor.take(']');
   return items;
 };
 
@@ -61,7 +61,7 @@ const parseAttrVal = (
 ): unknown => {
   if (key === 'vowels') return parseVowels(cursor);
   if (key === 'formants' || key === 'bandwidths')
-    return parseListOrTuple(cursor, 'hz', key === 'formants');
+    return parseBracketList(cursor, 'hz', key === 'formants');
   if (IDENT_FIELDS.has(key)) return parseEnumIdent(cursor);
   if (key === 'pingPong') return parseBool(cursor);
   if (key === 'by') {
@@ -85,11 +85,12 @@ const parseSubBlock = (
   extraDims: Record<string, UnitDim> = {},
 ): Record<string, unknown> => {
   const hdrField = HDR_FIELD[key];
-  const hdrVal = hdrField
-    ? cursor.tryTake(':') || cursor.peek() !== '{'
-      ? cursor.name()
-      : undefined
-    : undefined;
+  let hdrVal: string | undefined;
+  if (hdrField) {
+    if (!cursor.tryTake(':'))
+      cursor.fail(`sound.legacy-syntax: ${key} requires ": <type> { ... }" in ashfox 1`);
+    hdrVal = cursor.name();
+  }
   if (cursor.peek() !== '{') cursor.fail(`sound.legacy-syntax: ${key} requires { ... } block`);
   cursor.take('{');
   const obj: Record<string, unknown> = hdrVal && hdrField ? { [hdrField]: hdrVal } : {};
@@ -118,10 +119,8 @@ const parseEqBlock = (cursor: SoundCursor): Record<string, unknown> => {
     const band = cursor.name();
     if (band !== 'low' && band !== 'mid' && band !== 'high') cursor.fail(`unknown eq band ${band}`);
     if (Object.hasOwn(eq, band)) cursor.fail(`duplicate eq band ${band}`);
-    if (!cursor.tryTake('=')) {
-      eq[band] = parseSubBlock(cursor, 'eq_band', { hz: 'hz', db: 'db' });
-      continue;
-    }
+    if (!cursor.tryTake('='))
+      cursor.fail('sound.legacy-syntax: eq band requires tuple syntax "= (hz, db);" in ashfox 1');
     cursor.take('(');
     const hz = parseUnitScalar(cursor, 'hz'),
       db = (cursor.take(','), parseUnitScalar(cursor, 'db'));
@@ -138,30 +137,18 @@ interface VoiceDraft {
   readonly voice: Record<string, unknown>;
   readonly source: Record<string, unknown>;
   readonly fxList: Record<string, unknown>[];
-  inlineCutoff?: unknown;
-  inlineQ?: unknown;
 }
 
-const VOICE_ASSIGN = new Set('highpass lowpass pan cutoff q'.split(' '));
+const VOICE_ASSIGN = new Set('highpass lowpass pan'.split(' '));
 const setOnce = (cursor: SoundCursor, obj: Record<string, unknown>, key: string, val: unknown) => {
   if (Object.hasOwn(obj, key)) cursor.fail(`duplicate field ${key}`);
   obj[key] = val;
 };
 
-const parseInlineVoiceKey = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
-  const val = parseCurveOrScalar(cursor, rawKey === 'pan' || rawKey === 'q' ? 'raw' : 'hz');
-  if (rawKey === 'cutoff') {
-    if (d.inlineCutoff !== undefined) cursor.fail('duplicate cutoff in voice');
-    d.inlineCutoff = val;
-  } else if (rawKey === 'q') {
-    if (d.inlineQ !== undefined) cursor.fail('duplicate q in voice');
-    d.inlineQ = val;
-  } else setOnce(cursor, d.voice, rawKey, val);
-};
-
 const parseVoiceAssign = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
   cursor.take('=');
-  if (VOICE_ASSIGN.has(rawKey)) parseInlineVoiceKey(cursor, rawKey, d);
+  if (VOICE_ASSIGN.has(rawKey))
+    setOnce(cursor, d.voice, rawKey, parseCurveOrScalar(cursor, rawKey === 'pan' ? 'raw' : 'hz'));
   else
     setOnce(
       cursor,
@@ -195,12 +182,11 @@ const parseDriveStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
 
 const parseExciterStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
   if (d.voice.exciter !== undefined) cursor.fail('duplicate exciter');
-  if (!cursor.tryTake('=')) {
-    d.voice.exciter = parseSubBlock(cursor, 'exciter', { freq: 'hz' });
-    return;
-  }
-  d.voice.exciter = parseUnitScalar(cursor, 'raw');
-  cursor.take(';');
+  if (cursor.peek() === '=')
+    cursor.fail(
+      'sound.legacy-syntax: scalar exciter = <num> removed; use exciter { amount = ...; }',
+    );
+  d.voice.exciter = parseSubBlock(cursor, 'exciter', { freq: 'hz' });
 };
 
 const VOICE_KEYS = Object.keys(KEY_MAP);
@@ -212,8 +198,6 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
       'highpass',
       'lowpass',
       'pan',
-      'cutoff',
-      'q',
       'pitch',
       'attack',
       'decay',
@@ -224,6 +208,10 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
     );
   }
   if (rawKey === 'source') cursor.fail('sound.legacy-syntax: source = { ... } removed in ashfox 1');
+  if (rawKey === 'cutoff' || rawKey === 'q')
+    cursor.fail(
+      `sound.legacy-syntax: inline "${rawKey}" removed; use filter : bandpass { cutoff = ...; }`,
+    );
   if (rawKey === 'gain') parseGainStmt(cursor, d);
   else if (rawKey === 'eq') setOnce(cursor, d.voice, 'eq', parseEqBlock(cursor));
   else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.peek() === '='))
@@ -240,7 +228,6 @@ export const parseVoiceBlock = (
   cursor: SoundCursor,
   path: string,
   sourceKind: string,
-  rawType: string,
 ): Record<string, unknown> => {
   cursor.take('{');
   const d: VoiceDraft = { voice: {}, source: { kind: sourceKind }, fxList: [] };
@@ -251,19 +238,8 @@ export const parseVoiceBlock = (
     parseVoiceStmt(cursor, rawKey, d);
   }
   cursor.take('}');
-  if (d.inlineCutoff !== undefined) {
-    if (d.voice.filter) cursor.fail('duplicate filter and cutoff in voice');
-    d.voice.filter = {
-      kind: 'bandpass',
-      cutoff: d.inlineCutoff,
-      ...(d.inlineQ !== undefined ? { q: d.inlineQ } : {}),
-    };
-  } else if (d.inlineQ !== undefined) cursor.fail('q requires cutoff or filter block');
-  if (rawType === 'aero_whoosh' && d.source.velocity === undefined) d.source.velocity = 1.2;
-  if (rawType === 'whoosh' && d.source.velocity === undefined) {
-    cursor.fail(
-      'missing field velocity: `: whoosh` requires velocity (`: aero_whoosh` defaults 1.2)',
-    );
+  if (sourceKind === 'whoosh' && d.source.velocity === undefined) {
+    cursor.fail('missing field velocity: `: whoosh` requires velocity');
   }
   if (d.fxList.length > 0) d.voice.fx = d.fxList;
   d.voice.source = d.source;

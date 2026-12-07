@@ -36,7 +36,7 @@ sound impact_demo {
     gain { env = ad; attack = 0ms; peak = 1; curve = exp; }
   }
 
-  voice grit : aero_whoosh {
+  voice grit : whoosh {
     velocity = lin(0: 0.4 -> 0.25: 2.2 -> 1: 0.25);
     thickness = 0.03;
     doppler = 0.65;

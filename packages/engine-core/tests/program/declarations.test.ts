@@ -26,7 +26,7 @@ const ws = (
 const soundMod = `ashfox 1
 module tones {
   params { hz = 640hz; }
-  export voice ping : modal_plate {
+  export voice ping : material {
     material = bell;
     pitch = hz;
     damping = 0.35;
@@ -40,7 +40,7 @@ module tones {
 const soundEntry = `ashfox 1
 sound bell {
   import "../module/tones.ashfox" as t { hz = 720hz; };
-  outputs { wav; }
+  outputs = [wav];
   preview default { width = 320; height = 160; variant = main; }
   profile = ui;
   duration = 0.5s;
@@ -110,7 +110,7 @@ const badSoundOut = compileDirectoryWorkspace(
       path: 'assets/sounds/bad.ashfox',
       source: `ashfox 1
 sound bad {
-  outputs { glb; }
+  outputs = [glb];
   profile = ui;
   duration = 0.4s;
   seed = 1;
@@ -166,7 +166,7 @@ assert.equal(
 // Sprite declarations + unused declaration hygiene.
 const spriteMod = `ashfox 1
 module sprite_parts {
-  export mask square { width = 64px; height = 64px; round_rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
+  export mask square { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
   export material gold { ramp { mode = explicit; colors = [#6c4a12, #c99728, #ffe16e]; } }
 }`;
 const spriteWithPreview = `ashfox 1
@@ -176,7 +176,6 @@ sprite badge {
   preview silhouette { stage = silhouette; scale = 8; background = checker; }
   profile = item;
   canvas = (128px, 128px);
-  palette { bg = #101014; }
   part base {
     mask = parts.square;
     material = parts.gold;
@@ -206,8 +205,7 @@ sprite badge {
   export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
   profile = item;
   canvas = (128px, 128px);
-  palette {}
-  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
+  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const deadSpriteImportRes = compileDirectoryWorkspace(
   ws(
@@ -331,17 +329,16 @@ const dimSoundSrc = `ashfox 1
 sound dim_sfx {
   import "../module/dim_mod.ashfox" as m;
   profile = impact; duration = 0.4s; seed = 7;
-  voice strike : modal_plate { material = m.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
+  voice strike : material { material = m.Derived.mat; pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12; gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; } }
   seq play { start = 5ms; step hit { voice = strike; at = 0s; duration = 300ms; } }
   variants { main = 1; } master { gain = 0db; peak = -1.5db; limit = true; }
 }`;
 const dimSpriteSrc = `ashfox 1
 sprite dim_sp {
   import "../module/dim_mod.ashfox" as m;
-  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
+  export material c { ramp { mode = auto; base = m.Derived.tone; preset = warm; } }
   profile = item; canvas = (128px, 128px);
-  palette { c = m.Derived.tone; }
-  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
+  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const dimStructSrc = `ashfox 1
 structure dim_st {
@@ -395,7 +392,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
     'assets/sprites/bad_sp.ashfox',
-    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export material c { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }\n  profile = item; canvas = (128px, 128px);\n  palette { c = t.T.color; }\n  circle dot { cx = 64px; cy = 64px; r = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export material c { ramp { mode = auto; base = t.T.color; preset = warm; } }\n  profile = item; canvas = (128px, 128px);\n  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
   ],
   [
     { name: 'bad_st', path: 'structures/bad_st.ashfox' },

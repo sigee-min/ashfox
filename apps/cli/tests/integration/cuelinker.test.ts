@@ -71,7 +71,7 @@ model hero {
     `ashfox 1
 sound slash_swing {
   profile = impact; duration = 0.4s; seed = 7;
-  voice air : aero_whoosh { velocity = lin(0: 0.35 -> 0.25: 2.8 -> 1: 0.2); thickness = 0.32; doppler = 0.85; sweep_pan = -0.7 -> 0.7; noise_tone = 0.56; gain { env = ad; attack = 5ms; peak = 0.94; curve = exp; } }
+  voice air : whoosh { velocity = lin(0: 0.35 -> 0.25: 2.8 -> 1: 0.2); thickness = 0.32; doppler = 0.85; sweep_pan = -0.7 -> 0.7; noise_tone = 0.56; gain { env = ad; attack = 5ms; peak = 0.94; curve = exp; } }
   seq play { start = 5ms; step a { voice = air; at = 0s; duration = 300ms; } }
   variants { main = 1; }
   master { gain = 0db; peak = -1.5db; limit = true; }

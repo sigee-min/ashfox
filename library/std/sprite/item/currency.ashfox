@@ -25,7 +25,7 @@ module currency {
   export mask coin_disc {
     width = 96px;
     height = 96px;
-    circle disc { cx = 48px; cy = 48px; r = 44px; }
+    circle disc { cx = 48px; cy = 48px; radius = 44px; }
   }
 
   export mask gem_lozenge {
@@ -43,6 +43,6 @@ module currency {
   export mask coin_ring {
     width = 96px;
     height = 96px;
-    ring rim { cx = 48px; cy = 48px; r = 40px; thickness = 8px; }
+    ring rim { cx = 48px; cy = 48px; radius = 40px; thickness = 8px; }
   }
 }

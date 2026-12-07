@@ -10,7 +10,7 @@ sound coin_pickup {
   space { preset = dry_close; mix = 4%; }
 
   // Second, smaller coin landing a hair later (two-coin "ka-ching")
-  voice coin_small : modal_plate {
+  voice coin_small : material {
     material = bronze;
     pitch = 2350hz;
     size = 0.48;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileSoundSource, type SoundVoice } from '../../src';
+import { compileSoundSource } from '../../src';
+import type { SoundVoice } from '../../src/contract';
 import { fixture, native } from './fixture';
 
 const cases: readonly SoundVoice['source'][] = [

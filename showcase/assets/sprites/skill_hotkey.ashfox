@@ -5,7 +5,7 @@ sprite skill_hotkey {
   profile = icon;
   canvas = (128px, 128px);
 
-  chamfer_box slot_outer {
+  rect slot_outer {
     x = 12px;
     y = 12px;
     width = 104px;
@@ -14,7 +14,7 @@ sprite skill_hotkey {
     material = sk.slot_bezel;
     shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 7px; axis = [(12px, 12px), (116px, 116px)]; }
   }
-  chamfer_box slot_trim {
+  rect slot_trim {
     x = 18px;
     y = 18px;
     width = 92px;
@@ -23,7 +23,7 @@ sprite skill_hotkey {
     material = sk.ready_gold;
     shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; bevel_width = 5px; axis = [(18px, 18px), (110px, 110px)]; }
   }
-  round_rect slot_interior {
+  rect slot_interior {
     x = 24px;
     y = 24px;
     width = 80px;
@@ -56,7 +56,7 @@ sprite skill_hotkey {
   arc cooldown_sweep {
     cx = 64px;
     cy = 64px;
-    r = 32px;
+    radius = 32px;
     thickness = 18px;
     start_deg = 270;
     end_deg = 355;
@@ -67,7 +67,7 @@ sprite skill_hotkey {
     inset = 1px;
     alpha = 0.42;
   }
-  round_rect key_badge {
+  rect key_badge {
     x = 84px;
     y = 84px;
     width = 30px;
@@ -90,7 +90,7 @@ sprite skill_hotkey {
   circle corner_rivet_tl {
     cx = 20px;
     cy = 20px;
-    r = 3.5px;
+    radius = 3.5px;
     material = sk.ready_gold;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
   }

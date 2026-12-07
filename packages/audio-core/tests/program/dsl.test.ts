@@ -23,7 +23,7 @@ sound dsl_demo {
     gain { env = adsr; attack = 8ms; decay = 90ms; sustain = 0.65; release = 110ms; peak = 0.92; curve = exp; }
   }
 
-  voice wind : aero_whoosh {
+  voice wind : whoosh {
     velocity = lin(0: 0.3 -> 0.4: 2.1 -> 1: 0.2);
     thickness = 0.04;
     doppler = 0.7;
@@ -58,16 +58,54 @@ assert.equal(products.length, 2);
 assert.equal(products[0]!.channels, 2);
 assert.notDeepEqual(products[0]!.wav, products[1]!.wav);
 
-// 2. Hard-cut rejection of legacy headers, camelCase keys, JSON syntax, and removed resonator source.
+// 2. Hard-cut rejection of legacy headers, camelCase keys, JSON syntax, legacy voice aliases, and dual-grammar shims.
+assert.throws(
+  () =>
+    parseSoundSource(
+      `ashfox-model 1 sound old_hdr { profile = ui; duration = 0.3s; seed = 1; master { peak = -2db; } }`,
+      'legacy.ashfox',
+    ),
+  /expected "ashfox 1" header/,
+);
+assert.throws(
+  () =>
+    parseSoundSource(
+      `ashfox-vfx 1 sound old_hdr { profile = ui; duration = 0.3s; seed = 1; master { peak = -2db; } }`,
+      'legacy.ashfox',
+    ),
+  /expected "ashfox 1" header/,
+);
 for (const legacy of [
-  `ashfox-model 1 sound old_hdr { profile = ui; duration = 0.3s; seed = 1; master { peak = -2db; } }`,
   `ashfox 1 sound old_arr { profile = ui; duration = 0.3s; seed = 1; voices = []; sequences = []; master { peak = -2db; } }`,
   `ashfox 1 sound old_obj { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = "white"; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_res { profile = ui; duration = 0.3s; seed = 1; voice v : resonator { gain { env = ad; attack = 5ms; } } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
   `ashfox 1 sound old_rate { profile = ui; duration = 0.3s; sampleRate = 48000; seed = 1; voice v : noise { color = white; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+  `ashfox 1 sound old_out { profile = ui; duration = 0.3s; seed = 1; outputs { wav; } voice v : noise { color = white; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+  `ashfox 1 sound old_flt { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; filter bandpass { cutoff = 800hz; } gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+  `ashfox 1 sound old_exc { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; exciter = 0.8; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+  `ashfox 1 sound old_eq { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; eq { low { hz = 120hz; db = 2db; } } gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+  `ashfox 1 sound old_cut { profile = ui; duration = 0.3s; seed = 1; voice v : noise { color = white; cutoff = 1200hz; q = 1.0; gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
 ]) {
   assert.throws(() => parseSoundSource(legacy, 'legacy.ashfox'), /legacy-syntax|legacy-source/);
 }
+for (const alias of ['modal_plate', 'aero_whoosh', 'impulse_burst']) {
+  assert.throws(
+    () =>
+      parseSoundSource(
+        `ashfox 1 sound old_alias { profile = ui; duration = 0.3s; seed = 1; voice v : ${alias} { gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+        'legacy.ashfox',
+      ),
+    /unknown voice source type/,
+  );
+}
+assert.throws(
+  () =>
+    parseSoundSource(
+      `ashfox 1 sound old_tuple { profile = creature; duration = 0.3s; seed = 1; voice v : vocal { pitch = 200hz; formants = (500hz, 1500hz, 2500hz); gain = 0.5; } seq t { step a { voice = v; at = 0s; duration = 0.2s; } } master { peak = -2db; } }`,
+      'legacy.ashfox',
+    ),
+  /expected \[/,
+);
 
 const designMod = parseSoundUnit(
   `ashfox 1
@@ -155,15 +193,12 @@ assert.throws(
   /asset\.design-check/,
 );
 
-// `: whoosh` requires velocity (only `: aero_whoosh` defaults it) and says so by name.
-const plainWhoosh = dsl.replace('voice wind : aero_whoosh', 'voice wind : whoosh');
+// `: whoosh` requires explicit velocity.
 const velocityLine = '    velocity = lin(0: 0.3 -> 0.4: 2.1 -> 1: 0.2);\n';
-assert.doesNotThrow(() => parseSoundSource(plainWhoosh, 'w.ashfox'));
 assert.throws(
-  () => parseSoundSource(plainWhoosh.replace(velocityLine, ''), 'w.ashfox'),
+  () => parseSoundSource(dsl.replace(velocityLine, ''), 'w.ashfox'),
   /missing field velocity/,
 );
-assert.doesNotThrow(() => parseSoundSource(dsl.replace(velocityLine, ''), 'aero.ashfox'));
 
 process.stdout.write(
   'sound dsl: ashfox 1 blocks, units, shorthand curves, smart defaults, and legacy rejection passed\n',

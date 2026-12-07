@@ -227,7 +227,6 @@ sprite noisy_tile {
   export material bright_moss { ramp { mode = auto; base = #7ab855; preset = organic; } }
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
   fill blocks {
     material = stone;
     pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 42; mortar_material = mortar; }

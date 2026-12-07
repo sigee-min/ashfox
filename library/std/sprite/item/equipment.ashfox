@@ -44,6 +44,6 @@ module equipment {
   export mask ring_band {
     width = 64px;
     height = 64px;
-    ring band { cx = 32px; cy = 32px; r = 24px; thickness = 8px; }
+    ring band { cx = 32px; cy = 32px; radius = 24px; thickness = 8px; }
   }
 }

@@ -10,7 +10,7 @@ sound war_drums {
   space { preset = courtyard; mix = 26%; decay = 1.6s; }
 
   // Wooden rim / bachi clack accents
-  voice rim_clack : modal_plate {
+  voice rim_clack : material {
     material = wood;
     pitch = 880hz;
     size = 0.48;

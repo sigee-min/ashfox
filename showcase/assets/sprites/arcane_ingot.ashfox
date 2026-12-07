@@ -24,7 +24,7 @@ sprite arcane_ingot {
     shade { form = bevel; model = metal; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(24px, 56px), (104px, 104px)]; }
     grain clustered { amount = 1; seed = 31; }
   }
-  chamfer_box ingot_band {
+  rect ingot_band {
     x = 48px;
     y = 62px;
     width = 32px;

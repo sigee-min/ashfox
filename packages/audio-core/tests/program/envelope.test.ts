@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { EnvelopeControl } from '../../src';
+import type { EnvelopeControl } from '../../src/contract';
 import { evaluateGain, gainBounds } from '../../src/envelope';
 
 const RATE = 48000;

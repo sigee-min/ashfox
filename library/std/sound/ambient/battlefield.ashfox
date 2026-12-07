@@ -26,7 +26,7 @@ module battlefield {
     gain { env = ad; attack = 3ms; peak = 0.62; curve = exp; }
   }
 
-  export voice steel_clash : modal_plate {
+  export voice steel_clash : material {
     material = steel;
     pitch = clash_pitch;
     size = 0.7;

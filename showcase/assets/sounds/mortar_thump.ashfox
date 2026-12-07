@@ -33,7 +33,7 @@ sound mortar_thump {
   }
 
   // Bronze barrel ring after the shot (presence/air sheen)
-  voice barrel_ring : modal_plate {
+  voice barrel_ring : material {
     material = bronze;
     pitch = 940hz;
     size = 0.9;
@@ -51,7 +51,7 @@ sound mortar_thump {
   }
 
   // Shell climbing away: rising airy whoosh
-  voice shell_rise : aero_whoosh {
+  voice shell_rise : whoosh {
     velocity = lin(0: 1.8 -> 0.5: 1.1 -> 1: 0.3);
     thickness = 0.3;
     doppler = 0.6;

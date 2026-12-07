@@ -80,7 +80,6 @@ sprite apple {
   preview inspect { sheet = inspect; }
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   ellipse body {
     cx = 64px; cy = 72px; rx = 38px; ry = 34px;
     material = shared.red_skin;

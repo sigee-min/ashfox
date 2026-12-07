@@ -123,7 +123,7 @@ structure keep {
       source: `ashfox 1
 sprite crest {
   import "${themeSpec}" as theme;
-  profile = item; canvas = (128px, 128px); palette {}
+  profile = item; canvas = (128px, 128px);
   material metal_coat {
     ramp { mode = auto; base = theme.ThemePalette.metal_base; preset = metal; }
   }
@@ -416,7 +416,7 @@ module voice_mat_design {
 sound voice_design_sfx {
   import "./voice_mat_design.ashfox" as mat;
   profile = impact; duration = 0.5s; seed = 11;
-  voice strike : modal_plate {
+  voice strike : material {
     material = mat.MaterialSpec.kind;
     pitch = 420hz; size = 1.0; hardness = 0.9; damping = 0.5; brightness = 0.7; modes = 12;
     gain { env = ad; attack = 4ms; peak = 0.9; curve = exp; }

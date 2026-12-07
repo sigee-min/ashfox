@@ -222,11 +222,20 @@ const lookupPalette = (
   idx: VfxModuleIndex,
   entryPath: string,
   env: VfxParamEnv,
-  fallback: VfxPalette,
+  fallback: VfxPalette | null,
   paletteOwner = entryPath,
 ): VfxPalette => {
   const paletteRef = props.has('palette') ? asName(props.get('palette')!, entryPath, env) : null;
-  if (!paletteRef) return fallback;
+  if (!paletteRef) {
+    if (fallback) return fallback;
+    throw new VfxInputError({
+      code: 'vfx.palette',
+      file: entryPath,
+      pointer: 'palette',
+      expected: 'palette declaration or palette = <name>',
+      actual: 'missing',
+    });
+  }
   const ownerPalettes = idx.palettesByOwner.get(paletteOwner);
   const resolved =
     ownerPalettes?.get(paletteRef) ??
@@ -260,18 +269,13 @@ const defaultVfxFallbackPalette = (
   unit: VfxSourceUnit,
   entryPath: string,
   idx: VfxModuleIndex,
-): VfxPalette => {
+): VfxPalette | null => {
   const firstDeferredName = Object.keys(unit.paletteBlocks ?? {})[0];
   const firstDeferredPalette = firstDeferredName
     ? (idx.palettesByOwner.get(entryPath)?.get(firstDeferredName) ??
       idx.palettes.get(firstDeferredName))
     : undefined;
-  return (
-    unit.recipe?.palette ??
-    Object.values(unit.palettes)[0] ??
-    firstDeferredPalette ??
-    VFX_PALETTES.EmberSolar
-  );
+  return unit.recipe?.palette ?? Object.values(unit.palettes)[0] ?? firstDeferredPalette ?? null;
 };
 
 export const compileDirectoryVfx = (

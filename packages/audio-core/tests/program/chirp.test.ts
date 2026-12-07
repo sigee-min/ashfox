@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readRecipe, render, compileSoundSource, type SoundRecipe } from '../../src';
+import { render, compileSoundSource } from '../../src';
+import type { SoundRecipe } from '../../src/contract';
+import { readRecipe } from '../../src/read';
 import { fixture, native } from './fixture';
 const base = fixture();
 const bird: SoundRecipe = {

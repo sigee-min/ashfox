@@ -77,7 +77,7 @@ for (const [spec, profile, extraProp, body] of spriteCases) {
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp} palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp}\n  ${body}\n}`,
   );
 }
 
@@ -275,7 +275,7 @@ for (const [spec, profile, extraProp, body] of [
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp} palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = ${profile}; canvas = (128px, 128px); ${extraProp}\n  ${body}\n}`,
   );
 }
 

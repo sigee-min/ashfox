@@ -142,8 +142,8 @@ sprite medkit {
   import "../module/br_rules.ashfox" as br;
   export material case_white { ramp { mode = auto; base = #f0f0f0; preset = cool; } }
   export material cross_red { ramp { mode = auto; base = #cc2222; preset = vivid; } }
-  profile = item; canvas = (128px, 128px); palette {}
-  round_rect body { x = 24px; y = 24px; width = 80px; height = 80px; radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
+  profile = item; canvas = (128px, 128px);
+  rect body { x = 24px; y = 24px; width = 80px; height = 80px; radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
   badge cross { variant = cross; cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = cross_red; shade { form = bevel; model = emboss; light = top_left; contrast = 2; axis = [(40px, 40px), (88px, 88px)]; } clip_to = body; }
   anchor pickup : br.LootSpawn { at = (64px, 64px); tier = rare; table = "br:meds"; }
   outputs { png; }
@@ -156,7 +156,7 @@ sound slash_sfx {
   duration = 0.25s;
   seed = 42;
   space { preset = dry_close; mix = 15%; }
-  voice whoosh : aero_whoosh {
+  voice whoosh : whoosh {
     velocity = lin(0: 0.4 -> 0.25: 2.0 -> 1: 0.25);
     thickness = 0.03;
     doppler = 0.5;
@@ -175,7 +175,7 @@ sound slash_sfx {
     target = slash_sfx;
     radius = 28.0;
   }
-  outputs { wav; }
+  outputs = [wav];
 }
 `;
 

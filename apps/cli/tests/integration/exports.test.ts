@@ -116,7 +116,6 @@ sprite apple {
   export material dimple_tone { ramp { mode = auto; base = #782026; preset = organic; } }
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   ellipse body {
     cx = 64px; cy = 72px; rx = 38px; ry = 34px;
     material = shared.red_skin;
@@ -124,7 +123,7 @@ sprite apple {
     grain soft { amount = 1; seed = 23; }
   }
   part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  circle crown_dimple { cx = 64px; cy = 48px; r = 5px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
+  circle crown_dimple { cx = 64px; cy = 48px; radius = 5px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
   star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; light = top_left; contrast = 1; specular = 2; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }

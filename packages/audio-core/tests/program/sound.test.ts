@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import {
   compileSoundSource,
   parseSoundSource,
-  readRecipe,
   render,
   master,
   encodeWav,
   measure,
 } from '../../src';
+import { readRecipe } from '../../src/read';
 import { fixture, native, envelope } from './fixture';
 
 const recipe = fixture(),

@@ -5,7 +5,7 @@ sprite emote_bubble {
   profile = icon;
   canvas = (128px, 128px);
 
-  round_rect frame_outer {
+  rect frame_outer {
     x = 16px;
     y = 20px;
     width = 96px;
@@ -20,7 +20,7 @@ sprite emote_bubble {
     material = sb.bubble_border;
     shade { form = bevel; model = emboss; light = top_left; contrast = 2; bevel_width = 4px; axis = [(28px, 84px), (56px, 112px)]; }
   }
-  round_rect frame_gold {
+  rect frame_gold {
     x = 21px;
     y = 25px;
     width = 86px;
@@ -31,7 +31,7 @@ sprite emote_bubble {
     clip_to = frame_outer;
     inset = 4px;
   }
-  round_rect fill_cream {
+  rect fill_cream {
     x = 27px;
     y = 31px;
     width = 74px;
@@ -62,21 +62,21 @@ sprite emote_bubble {
   circle dot_a {
     cx = 68px;
     cy = 56px;
-    r = 4.2px;
+    radius = 4.2px;
     material = sb.emote_amber;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
   }
   circle dot_b {
     cx = 80px;
     cy = 56px;
-    r = 4.2px;
+    radius = 4.2px;
     material = sb.emote_sky;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
   }
   circle dot_c {
     cx = 92px;
     cy = 56px;
-    r = 4.2px;
+    radius = 4.2px;
     material = sb.bubble_slate;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 1; bevel_width = 2px; }
   }

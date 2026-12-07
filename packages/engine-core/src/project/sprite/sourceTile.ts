@@ -9,8 +9,6 @@ import { SpriteInputError } from './contract';
 
 export const SHAPE_KINDS = new Set([
   'rect',
-  'round_rect',
-  'chamfer_box',
   'ellipse',
   'circle',
   'capsule',
@@ -42,12 +40,7 @@ export const PIXEL_KEYS = new Set([
   'cy',
   'rx',
   'ry',
-  'r',
   'r2',
-  'x1',
-  'y1',
-  'x2',
-  'y2',
   'radius',
   'chamfer',
   'thickness',
@@ -59,7 +52,6 @@ export const PIXEL_KEYS = new Set([
   'outer_r',
   'inner_r',
   'roundness',
-  'size',
   'stroke',
   'points',
   'period',
@@ -78,7 +70,6 @@ export interface SpriteTileDecl {
   readonly roughness: number;
   readonly metallic: number;
   readonly normalStrength: number;
-  readonly palette: Readonly<Record<string, string>>;
   readonly layers: readonly Record<string, unknown>[];
 }
 
@@ -121,6 +112,9 @@ export const lowerSpriteTileDecl = (
     layers: [],
   };
   for (const stmt of decl.block.statements) lowerStmt(stmt, item);
+  if ('palette' in item) {
+    syntaxFail(file, decl.span, 'material declarations (sprite palette removed)', 'palette');
+  }
   const explicitNormalStrength =
     item.normal_strength === undefined
       ? undefined
@@ -132,7 +126,6 @@ export const lowerSpriteTileDecl = (
     roughness: lowerTileScalar(item.roughness, 0.85, 0, 1, file, decl.span),
     metallic: lowerTileScalar(item.metallic, 0, 0, 1, file, decl.span),
     normalStrength: resolveSettingsValue(explicitNormalStrength, blocks.normalStrength),
-    palette: (item.palette ?? {}) as Readonly<Record<string, string>>,
     layers: item.layers as readonly Record<string, unknown>[],
   };
 };
@@ -152,58 +145,16 @@ const readPairPoint = (val: unknown, file: string, span: SourceSpan): readonly [
 export const SHAPE_KEYS_BY_KIND: Readonly<Record<string, readonly string[]>> = {
   polygon: ['points', 'radius'],
   rect: ['x', 'y', 'width', 'height', 'radius', 'chamfer', 'rotation'],
-  round_rect: ['x', 'y', 'width', 'height', 'radius', 'rotation'],
-  chamfer_box: ['x', 'y', 'width', 'height', 'chamfer', 'rotation'],
   ellipse: ['cx', 'cy', 'rx', 'ry', 'rotation'],
-  circle: ['cx', 'cy', 'r', 'radius'],
-  capsule: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'radius', 'r2'],
-  line: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'thickness'],
-  blade: ['from', 'to', 'x1', 'y1', 'x2', 'y2', 'base_width', 'tip_width', 'belly', 'curve'],
-  arc: ['cx', 'cy', 'r', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
-  ring: ['cx', 'cy', 'r', 'radius', 'thickness'],
+  circle: ['cx', 'cy', 'radius'],
+  capsule: ['from', 'to', 'radius', 'r2'],
+  line: ['from', 'to', 'thickness'],
+  blade: ['from', 'to', 'base_width', 'tip_width', 'belly', 'curve'],
+  arc: ['cx', 'cy', 'radius', 'thickness', 'start_deg', 'end_deg', 'cap'],
+  ring: ['cx', 'cy', 'radius', 'thickness'],
   star: ['cx', 'cy', 'outer_r', 'inner_r', 'points', 'rotation', 'roundness'],
   bezier: ['points', 'thickness', 'end_thickness'],
-  badge: ['variant', 'cx', 'cy', 'rx', 'ry', 'size', 'rotation', 'text', 'stroke'],
-};
-
-const normalizeCircleOrArcOrRing = (
-  kind: string,
-  body: Record<string, unknown>,
-): Record<string, unknown> => {
-  if (kind === 'circle') {
-    const r = body.r ?? body.radius;
-    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
-    if (r !== undefined) {
-      out.rx = r;
-      out.ry = r;
-    }
-    return out;
-  }
-  const out: Record<string, unknown> = { kind, ...body };
-  if (out.radius === undefined && out.r !== undefined) {
-    out.radius = out.r;
-  }
-  delete out.r;
-  return out;
-};
-
-const normalizeRectOrBadge = (
-  kind: string,
-  body: Record<string, unknown>,
-): Record<string, unknown> => {
-  if (kind === 'round_rect' || kind === 'chamfer_box') {
-    return { kind: 'rect', ...body };
-  }
-  if (kind === 'badge') {
-    const out: Record<string, unknown> = { kind, ...body };
-    if (out.size !== undefined) {
-      if (out.rx === undefined) out.rx = out.size;
-      if (out.ry === undefined) out.ry = out.size;
-      delete out.size;
-    }
-    return out;
-  }
-  return { kind, ...body };
+  badge: ['variant', 'cx', 'cy', 'rx', 'ry', 'rotation', 'text', 'stroke'],
 };
 
 export const normalizeShapeBlock = (
@@ -212,16 +163,15 @@ export const normalizeShapeBlock = (
   file: string,
   span: SourceSpan,
 ): Record<string, unknown> => {
-  if (kind === 'circle' || kind === 'arc' || kind === 'ring') {
-    return normalizeCircleOrArcOrRing(kind, body);
+  if (kind === 'circle') {
+    const out: Record<string, unknown> = { kind: 'ellipse', cx: body.cx, cy: body.cy };
+    if (body.radius !== undefined) {
+      out.rx = body.radius;
+      out.ry = body.radius;
+    }
+    return out;
   }
-  if (kind === 'round_rect' || kind === 'chamfer_box' || kind === 'badge') {
-    return normalizeRectOrBadge(kind, body);
-  }
-  if (
-    (kind === 'capsule' || kind === 'line' || kind === 'blade') &&
-    ('from' in body || 'to' in body)
-  ) {
+  if (kind === 'capsule' || kind === 'line' || kind === 'blade') {
     const [x1, y1] = readPairPoint(body.from, file, span);
     const [x2, y2] = readPairPoint(body.to, file, span);
     const out: Record<string, unknown> = { kind, ...body, x1, y1, x2, y2 };

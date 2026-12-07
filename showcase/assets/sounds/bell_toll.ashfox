@@ -10,7 +10,7 @@ sound bell_toll {
   space { preset = dry_close; mix = 5%; }
 
   // Great bronze alarm bell: E4 strike tone with a long beating decay (material hum partial cut, replaced by a controlled hum voice)
-  voice great_bell : modal_plate {
+  voice great_bell : material {
     material = bell;
     pitch = 330hz;
     size = 1.6;
@@ -42,7 +42,7 @@ sound bell_toll {
   }
 
   // Iron clapper clank on the lip (controlled presence transient)
-  voice clapper_clank : modal_plate {
+  voice clapper_clank : material {
     material = iron;
     pitch = 2350hz;
     size = 0.42;

@@ -25,13 +25,12 @@ sprite potion {
   export material cork { ramp { mode = auto; base = #9b6b43; preset = wood; } }
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   capsule stopper {
     from = (64px, 16px); to = (64px, 28px); radius = 9px; r2 = 7px;
     material = cork;
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
-  round_rect neck {
+  rect neck {
     x = 51px; y = 26px; width = 26px; height = 22px; radius = 4px;
     material = glass;
     shade { form = cylinder; model = glass; light = top_left; contrast = 2; specular = 2; axis = [(64px, 26px), (64px, 48px)]; }
@@ -50,7 +49,7 @@ sprite potion {
     inset = 5.5px;
   }
   arc glint {
-    cx = 64px; cy = 80px; r = 28px; thickness = 3.5px; start_deg = 200; end_deg = 250; cap = round;
+    cx = 64px; cy = 80px; radius = 28px; thickness = 3.5px; start_deg = 200; end_deg = 250; cap = round;
     material = glass;
     shade { form = flat; light = top_left; contrast = 1; specular = 2; }
     clip_to = body;
@@ -76,7 +75,6 @@ sprite stone_tile {
   export material moss { ramp { mode = auto; base = #5c8a47; preset = organic; } }
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
   fill blocks {
     material = stone;
     pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 42; mortar_material = mortar; }
@@ -100,7 +98,6 @@ sprite bad_box {
   export material pitch { ramp { mode = explicit; colors = [#050505, #080808, #0c0c0c]; } }
   profile = item;
   canvas = (64px, 64px);
-  palette {}
   rect box {
     x = 16px; y = 16px; width = 32px; height = 32px;
     material = pitch;
@@ -122,18 +119,17 @@ sprite ui_panel {
   profile = ui_9slice;
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
-  palette {}
-  round_rect outer {
+  rect outer {
     x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px;
     material = bezel;
     shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 1; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; }
   }
-  round_rect inner {
+  rect inner {
     x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px;
     material = slate;
     shade { form = flat; light = top_left; contrast = 0; }
   }
-  circle rivets { cx = 12px; cy = 12px; r = 4px; material = accent; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
+  circle rivets { cx = 12px; cy = 12px; radius = 4px; material = accent; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
 assert.deepEqual(uiPanel.nineSlice, { left: 24, right: 24, top: 24, bottom: 24 });
@@ -148,7 +144,6 @@ sprite skewed_panel {
   profile = ui_9slice;
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
-  palette {}
   rect outer {
     x = 4px; y = 4px; width = 120px; height = 120px;
     material = bezel;
@@ -170,11 +165,10 @@ sprite reticle {
   export material rim { ramp { mode = auto; base = #3b424d; preset = metal; } }
   profile = crosshair;
   canvas = (128px, 128px);
-  palette {}
-  arc bracket_arc { cx = 64px; cy = 64px; r = 42px; thickness = 6px; start_deg = 205; end_deg = 245; cap = round; material = rim; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } mirror = xy; }
+  arc bracket_arc { cx = 64px; cy = 64px; radius = 42px; thickness = 6px; start_deg = 205; end_deg = 245; cap = round; material = rim; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } mirror = xy; }
   capsule top_arm { from = (64px, 16px); to = (64px, 44px); radius = 3.5px; material = glow; shade { form = bevel; model = metal; light = top_left; contrast = 2; } mirror = y; }
   capsule left_arm { from = (16px, 64px); to = (44px, 64px); radius = 3.5px; material = core; shade { form = bevel; model = metal; light = top_left; contrast = 2; } mirror = x; }
-  circle dot { cx = 64px; cy = 64px; r = 4.5px; material = core; shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; } }
+  circle dot { cx = 64px; cy = 64px; radius = 4.5px; material = core; shade { form = facet; model = gem; light = top_left; contrast = 2; specular = 2; } }
   outline edge { mode = dark; strength = 2; inner_rim = true; }
 }`);
 const crosshairAudit = evaluateSpriteQuality(crosshairGood);
@@ -186,7 +180,6 @@ sprite skewed_reticle {
   export material core { ramp { mode = auto; base = #e8eef5; preset = cool; } }
   profile = crosshair;
   canvas = (128px, 128px);
-  palette {}
   rect off_arm { x = 12px; y = 12px; width = 32px; height = 16px; material = core; shade { form = flat; light = top_left; contrast = 0; } }
 }`);
 const crosshairBadAudit = evaluateSpriteQuality(crosshairBad);
@@ -201,9 +194,8 @@ sprite hp_bar {
   export material trim { ramp { mode = auto; base = #e8b642; preset = warm; } }
   profile = hud_bar;
   canvas = (128px, 128px);
-  palette {}
-  chamfer_box outer { x = 8px; y = 36px; width = 112px; height = 56px; chamfer = 8px; material = frame; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(8px, 36px), (120px, 92px)]; } }
-  round_rect inner { x = 18px; y = 46px; width = 92px; height = 36px; radius = 4px; material = fill_ruby; shade { form = round; model = glass; light = top; contrast = 2; specular = 2; } clip_to = outer; inset = 8px; }
+  rect outer { x = 8px; y = 36px; width = 112px; height = 56px; chamfer = 8px; material = frame; shade { form = bevel; model = metal; light = top_left; contrast = 2; axis = [(8px, 36px), (120px, 92px)]; } }
+  rect inner { x = 18px; y = 46px; width = 92px; height = 36px; radius = 4px; material = fill_ruby; shade { form = round; model = glass; light = top; contrast = 2; specular = 2; } clip_to = outer; inset = 8px; }
   rect pip_a { x = 62px; y = 46px; width = 4px; height = 36px; material = trim; shade { form = bevel; model = gold; light = top_left; contrast = 2; axis = [(62px, 46px), (66px, 82px)]; } clip_to = inner; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`);
@@ -219,7 +211,6 @@ sprite scorch_decal {
   export material ash { ramp { mode = auto; base = #8a7f7a; preset = warm; } }
   profile = decal;
   canvas = (128px, 128px);
-  palette {}
   ellipse base_scorch {
     cx = 64px; cy = 64px; rx = 46px; ry = 42px;
     material = soot;
@@ -244,7 +235,6 @@ sprite clipped_decal {
   export material soot { ramp { mode = auto; base = #59504d; preset = stone; } }
   profile = decal;
   canvas = (64px, 64px);
-  palette {}
   rect full { x = 0px; y = 0px; width = 64px; height = 64px; material = soot; shade { form = flat; light = top_left; contrast = 0; } }
 }`);
 const decalClipAudit = evaluateSpriteQuality(decalClipped);

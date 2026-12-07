@@ -298,7 +298,6 @@ vfx multi_burst {
 sprite rune_bars {
   profile = item;
   canvas = (128px, 128px);
-  palette { highlight = #fff5cc; }
   material gold { ramp { mode = auto; base = #ffd24a; preset = metal; } }
   for i in 0..4 {
     rect bar_\${i} {

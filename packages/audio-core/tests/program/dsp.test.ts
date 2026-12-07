@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { clamp } from '@ashfox/internal-contracts';
-import { compileSoundSource, parseSoundSource, readRecipe } from '../../src';
+import { compileSoundSource, parseSoundSource } from '../../src';
+import { readRecipe } from '../../src/read';
 import { shelfCoeffs, stepBiquad } from '../../src/dsp';
 import { createSvf } from '../../src/filter';
 

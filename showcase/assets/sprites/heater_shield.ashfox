@@ -50,7 +50,7 @@ sprite heater_shield {
   ring boss_ring {
     cx = 64px;
     cy = 54px;
-    r = 15px;
+    radius = 15px;
     thickness = 5px;
     material = eq.gilded_trim;
     shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 2.5px; axis = [(49px, 39px), (79px, 69px)]; }
@@ -67,7 +67,7 @@ sprite heater_shield {
   circle rivet_tl {
     cx = 37px;
     cy = 29px;
-    r = 3.2px;
+    radius = 3.2px;
     material = eq.gilded_trim;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
     clip_to = shield_plate;
@@ -75,7 +75,7 @@ sprite heater_shield {
   circle rivet_tr {
     cx = 91px;
     cy = 29px;
-    r = 3.2px;
+    radius = 3.2px;
     material = eq.gilded_trim;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 1.8px; }
     clip_to = shield_plate;

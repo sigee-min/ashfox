@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { bakeLoop } from '../../src/loop';
-import { compileSoundSource, readRecipe } from '../../src';
+import { compileSoundSource } from '../../src';
+import { readRecipe } from '../../src/read';
 import { fixture, native } from './fixture';
 const input = Float64Array.from({ length: 20 }, (_, i) => i);
 const output = bakeLoop(input, {

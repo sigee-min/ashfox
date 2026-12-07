@@ -8,7 +8,7 @@ module percussion {
     drum_modes = 8;
   }
 
-  export voice great_drum : modal_plate {
+  export voice great_drum : material {
     material = leather;
     pitch = log(0: 96hz -> 0.25: drum_pitch -> 1: 74hz);
     size = 1.45;
@@ -33,7 +33,7 @@ module percussion {
     gain { env = ad; attack = 3ms; peak = 0.2; curve = exp; }
   }
 
-  export voice tenor_drum : modal_plate {
+  export voice tenor_drum : material {
     material = leather;
     pitch = log(0: 300hz -> 0.3: tenor_pitch -> 1: 262hz);
     size = 1.05;
@@ -59,7 +59,7 @@ module percussion {
     gain { env = ad; attack = 2ms; peak = 1.0; curve = exp; }
   }
 
-  export voice rim_clack : modal_plate {
+  export voice rim_clack : material {
     material = wood;
     pitch = 880hz;
     size = 0.48;
@@ -76,7 +76,7 @@ module percussion {
     gain { env = ad; attack = 2ms; peak = 0.9; curve = exp; }
   }
 
-  export voice gong_tick : modal_plate {
+  export voice gong_tick : material {
     material = bronze;
     pitch = gong_pitch;
     size = 0.4;

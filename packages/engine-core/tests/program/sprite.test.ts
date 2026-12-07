@@ -16,7 +16,6 @@ sprite blade {
   export material grip { ramp { mode = explicit; colors = [#3d2934, #6b433c, #9a6959]; } }
   export material gem { ramp { mode = auto; base = #4cc9f0; preset = gem; } }
   profile = item;
-  palette {}
   blade blade_body {
     from = (42px, 86px); to = (112px, 16px); base_width = 18px; tip_width = 1px; belly = 2px;
     material = steel;
@@ -100,7 +99,6 @@ sprite mossy_tile {
   export material mortar { ramp { mode = auto; base = #4a4f57; preset = stone; } }
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
   fill base_bricks {
     material = stone;
     pattern brick { width = 32px; height = 16px; mortar = 2px; stagger = 16px; seed = 7; mortar_material = mortar; }
@@ -203,7 +201,7 @@ for (const badCanvas of [
   'canvas = (128px, 64px);',
 ]) {
   const badParsed = parseSpriteSource(
-    swordSource.replace('palette {}', `${badCanvas}\n  palette {}`),
+    swordSource.replace('profile = item;', `profile = item;\n  ${badCanvas}`),
     'bad.ashfox',
   );
   assert.equal(
@@ -237,7 +235,6 @@ const clipCheck = compileSpriteDocument({
     id: 'clipped',
     profile: 'item',
     canvas: [128, 128],
-    palette: {},
     layers: [
       {
         id: 'outer',
@@ -273,8 +270,8 @@ if (clipCheck.ok) {
   assert.equal(centerAlpha, 0);
 }
 
-// 1. 8-digit RGBA colored outline (#rrggbbaa) compiles cleanly and applies palette alpha.
-const rgbaOutline = compileSpriteDocument({
+// 1. Legacy sprite palette, colored outline, shape/coord aliases, and `r =` are rejected.
+const coloredOutline = compileSpriteDocument({
   masks: [],
   materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#e2a63b', preset: 'warm' } }],
   item: {
@@ -297,14 +294,18 @@ const rgbaOutline = compileSpriteDocument({
     ],
   },
 });
-assert.equal(rgbaOutline.ok, true);
-if (rgbaOutline.ok) {
-  const bytes = rgbaOutline.products[0]!.raster.rgba.copy();
-  const outlineAlpha = bytes[(32 * 64 + 17) * 4 + 3]!;
-  assert.ok(
-    outlineAlpha > 0 && outlineAlpha < 180,
-    `expected soft RGBA outline alpha, got ${outlineAlpha}`,
-  );
+assert.equal(coloredOutline.ok, false);
+for (const legacySprite of [
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+]) {
+  assert.throws(() => {
+    const u = parseSpriteSource(legacySprite, 'legacy.ashfox');
+    readSpriteDocument({ masks: u.masks, materials: u.materials, item: u.item! }, 'legacy.ashfox');
+  });
 }
 
 // 2. Mask-local bevel lighting on `part` layers stays invariant when moved via `at` & `scale`.
@@ -324,7 +325,6 @@ const renderShadedPartAt = (atX: number, atY: number, scale: number) =>
       id: 'part_space',
       profile: 'item',
       canvas: [128, 128],
-      palette: {},
       layers: [
         {
           id: 'p',
@@ -375,7 +375,6 @@ const fillClip = compileSpriteDocument({
     id: 'fill_clip',
     profile: 'tile',
     canvas: [64, 64],
-    palette: {},
     layers: [
       {
         id: 'base',

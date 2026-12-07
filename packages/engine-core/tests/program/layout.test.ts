@@ -18,7 +18,6 @@ sprite ${id} {
   ${importSpec ? '' : 'export material c { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }'}
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   ${
     importSpec
       ? 'part p { mask = shared.m; material = shared.g; at = (24px, 24px); shade { form = round; light = top_left; contrast = 2; } grain clustered { amount = 0; seed = 7; } }'
@@ -28,7 +27,7 @@ sprite ${id} {
 
 const sharedSpriteModule = `ashfox 1
 module shared {
-  export mask m { width = 64px; height = 64px; round_rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
+  export mask m { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
   export material g { ramp { mode = explicit; colors = [#333333, #777777, #cccccc]; } }
 }`;
 

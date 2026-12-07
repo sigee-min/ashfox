@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileSoundRecipe, type SoundRecipe } from '../../src';
+import { compileSoundRecipe } from '../../src';
+import type { SoundRecipe } from '../../src/contract';
 import { measure, renderValidatedRecipe } from '../../src/render';
 import { resolveDriftSeed } from '../../src/random';
 import { sampleCircularDrift } from '../../src/mod';

@@ -31,7 +31,7 @@ module minimap {
   export mask frame_ring {
     width = 96px;
     height = 96px;
-    ring outer { cx = 48px; cy = 48px; r = 42px; thickness = 10px; }
+    ring outer { cx = 48px; cy = 48px; radius = 42px; thickness = 10px; }
   }
 
   export mask player_cursor {
