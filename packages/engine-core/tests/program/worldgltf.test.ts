@@ -68,6 +68,7 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
     { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 },
     ...(extra.length > 0 ? [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] : []),
   ]);
   const codes = rep.issues.messages.map((m) => m.code);

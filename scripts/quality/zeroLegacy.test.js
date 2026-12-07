@@ -85,7 +85,7 @@ try {
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\n",
   );
   writeFile(
     fixture,
@@ -110,6 +110,7 @@ try {
     'packages/engine-core/src/export/bad.ts:MSFT_lod',
     'packages/engine-core/src/export/bad.ts:KHR_materials_ior',
     'packages/engine-core/src/export/bad.ts:grass_lip',
+    'packages/engine-core/src/export/bad.ts:emitRecessedHedgeCoreFace',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
   ]);
 

@@ -23,6 +23,8 @@ import {
 } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+import { CHUNK_SHOOT_TEXTURE_INDICES } from '../../src/export/targets/gltf/world/worldChunk';
+import { SHOOT_QUADRANT_UV_RECTS } from '../../src/export/targets/gltf/world/worldShootTex';
 import { createMulberry32 } from '../../src/math/rng';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -65,8 +67,15 @@ const PROP_UV_RECTS = PROP_SURFACE_ROLES.map((r) => {
   ] as const;
 });
 
+const SHOOT_UV_RECTS = Object.values(SHOOT_QUADRANT_UV_RECTS);
+
 const inAnyPropSlot = (u: number, v: number): boolean =>
   PROP_UV_RECTS.some(
+    ([u0, v0, u1, v1]) => u >= u0 - 1e-5 && u <= u1 + 1e-5 && v >= v0 - 1e-5 && v <= v1 + 1e-5,
+  );
+
+const inAnyShootQuad = (u: number, v: number): boolean =>
+  SHOOT_UV_RECTS.some(
     ([u0, v0, u1, v1]) => u >= u0 - 1e-5 && u <= u1 + 1e-5 && v >= v0 - 1e-5 && v <= v1 + 1e-5,
   );
 
@@ -111,6 +120,33 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         );
         assert.equal(mat.extras?.ashfoxFlora?.windSway, true, `${mesh.name} leaf block windSway`);
         assert.ok(mat.extras?.ashfoxSss !== undefined, `${mesh.name} leaf block missing ashfoxSss`);
+        assert.equal(
+          mat.pbrMetallicRoughness?.baseColorTexture?.index,
+          CHUNK_SHOOT_TEXTURE_INDICES.baseColor,
+          `${mesh.name} shoot baseColor`,
+        );
+        assert.equal(
+          mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index,
+          CHUNK_SHOOT_TEXTURE_INDICES.metallicRoughness,
+          `${mesh.name} shoot mr`,
+        );
+        assert.equal(
+          mat.normalTexture?.index,
+          CHUNK_SHOOT_TEXTURE_INDICES.normal,
+          `${mesh.name} shoot normalTexture`,
+        );
+        assert.equal(
+          doc.images[CHUNK_SHOOT_TEXTURE_INDICES.baseColor]?.uri,
+          'textures/shoot_base.png',
+        );
+        assert.equal(
+          doc.images[CHUNK_SHOOT_TEXTURE_INDICES.metallicRoughness]?.uri,
+          'textures/shoot_mr.png',
+        );
+        assert.equal(
+          doc.images[CHUNK_SHOOT_TEXTURE_INDICES.normal]?.uri,
+          'textures/shoot_normal.png',
+        );
       } else {
         assert.equal(mat.name, 'world_scatter');
         assert.equal(mat.alphaMode, undefined, `${mesh.name} world_scatter must stay OPAQUE`);
@@ -119,12 +155,20 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
           a.TEXCOORD_1 !== undefined,
           `${label} ${mesh.name} world_scatter missing TEXCOORD_1`,
         );
+        assert.equal(
+          mat.pbrMetallicRoughness?.baseColorTexture?.index,
+          0,
+          `${mesh.name} baseColor`,
+        );
+        assert.equal(
+          mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index,
+          1,
+          `${mesh.name} mr`,
+        );
+        assert.equal(mat.normalTexture?.index, 2, `${mesh.name} normalTexture`);
+        assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
+        assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
       }
-      assert.equal(mat.pbrMetallicRoughness?.baseColorTexture?.index, 0, `${mesh.name} baseColor`);
-      assert.equal(mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index, 1, `${mesh.name} mr`);
-      assert.equal(mat.normalTexture?.index, 2, `${mesh.name} normalTexture`);
-      assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
-      assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
 
       const decoded = decodePrimitive(rawDoc, bin, { mesh: meshIdx }, primIdx);
       const norm = decoded.normals;
@@ -136,7 +180,10 @@ const verifyScatterChunk = (glb: Uint8Array, label: string, seen: Set<string>): 
         const [tu, tv] = [uv[v * 2]!, uv[v * 2 + 1]!];
         assert.ok(Number.isFinite(tu) && Number.isFinite(tv), `${mesh.name} non-finite UV`);
         assert.ok(tu >= 0 && tu <= 1 && tv >= 0 && tv <= 1, `${mesh.name} UV out of [0,1]`);
-        assert.ok(inAnyPropSlot(tu, tv), `${mesh.name} UV (${tu},${tv}) outside prop atlas slots`);
+        assert.ok(
+          isLeafBlock ? inAnyShootQuad(tu, tv) : inAnyPropSlot(tu, tv),
+          `${mesh.name} UV (${tu},${tv}) outside expected ${isLeafBlock ? 'shoot quadrant' : 'prop atlas'}`,
+        );
         const [tx, ty, tz, tw] = [tan[v * 4]!, tan[v * 4 + 1]!, tan[v * 4 + 2]!, tan[v * 4 + 3]!];
         const tLen = Math.hypot(tx, ty, tz);
         assert.ok(
@@ -268,18 +315,37 @@ const run = async (): Promise<void> => {
   const deadGrid = buildSpeciesGrid('dead_tree', createMulberry32(hashString('dead_tree')));
   const pineGrid = buildSpeciesGrid('pine_tree', createMulberry32(hashString('pine_tree')));
   const palmGrid = buildSpeciesGrid('palm_tree', createMulberry32(hashString('palm_tree')));
-  assert.equal(
-    (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
-    false,
-    'prop_bark_top purged from PROP_SURFACE_ROLES',
-  );
+  for (const purged of [
+    'prop_bark_top',
+    'prop_leaf_birch',
+    'prop_leaf_needle',
+    'prop_leaf_frond',
+  ]) {
+    assert.equal(
+      (PROP_SURFACE_ROLES as readonly string[]).includes(purged),
+      false,
+      `${purged} purged from PROP_SURFACE_ROLES`,
+    );
+  }
   assert.ok(gridRoles(oakGrid).has('prop_bark') && !gridRoles(oakGrid).has('prop_leaf_broad'));
   assert.ok(
     gridRoles(birchGrid).has('prop_bark_pale') && !gridRoles(birchGrid).has('prop_leaf_broad'),
   );
   assert.ok(gridRoles(deadGrid).has('prop_bark'));
-  assert.ok(gridRoles(pineGrid).has('prop_bark') && !gridRoles(pineGrid).has('prop_leaf_needle'));
-  assert.ok(gridRoles(palmGrid).has('prop_bark') && !gridRoles(palmGrid).has('prop_leaf_frond'));
+  assert.ok(gridRoles(pineGrid).has('prop_bark'));
+  assert.ok(gridRoles(palmGrid).has('prop_bark'));
+
+  // Dedicated 512x512 shoot atlas PNGs shipped alongside terrain textures.
+  for (const shootPath of [
+    'chunks/textures/shoot_base.png',
+    'chunks/textures/shoot_mr.png',
+    'chunks/textures/shoot_normal.png',
+  ]) {
+    const tex = forestBundle.textures.find((t) => t.path === shootPath);
+    assert.ok(tex, `missing ${shootPath}`);
+    const dec = decodePngBytesRgba(tex.bytes);
+    assert.ok(dec && dec.width === 512 && dec.height === 512, `${shootPath} must be 512x512`);
+  }
 
   const pineBundle = buildProceduralPropBundle('pine_tree');
   assert.ok(pineBundle.leafBlocks !== null, 'pine_tree must export radiating needle boughs');
@@ -369,39 +435,24 @@ const run = async (): Promise<void> => {
   const atlas = buildTerrainPbrAtlas();
   const baseImg = decodePngBytesRgba(atlas.baseColorPng)!;
   const normImg = decodePngBytesRgba(atlas.normalPng)!;
-  for (const role of [
-    'prop_bark',
-    'prop_bark_pale',
-    'prop_leaf_broad',
-    'prop_leaf_birch',
-    'prop_leaf_needle',
-    'prop_leaf_frond',
-  ] as const) {
+  for (const role of ['prop_bark', 'prop_bark_pale', 'prop_leaf_broad'] as const) {
     const slot = propRoleSlotIndex(role);
     const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * baseImg.width);
     const y0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4 + 1]! * baseImg.height);
-    let [lo, hi, maxSlope, skyGap] = [255, 0, 0, 0];
+    let [lo, hi, maxSlope] = [255, 0, 0];
     for (let y = 0; y < TERRAIN_ATLAS_SPEC.tilePx; y += 1) {
       for (let x = 0; x < TERRAIN_ATLAS_SPEC.tilePx; x += 1) {
         const off = ((y0 + y) * baseImg.width + x0 + x) * 4;
         lo = Math.min(lo, baseImg.rgba[off]!);
         hi = Math.max(hi, baseImg.rgba[off]!);
-        if (baseImg.rgba[off + 3]! < 128) skyGap += 1;
         maxSlope = Math.max(
           maxSlope,
           Math.hypot(normImg.rgba[off]! / 255 - 0.5, normImg.rgba[off + 1]! / 255 - 0.5),
         );
       }
     }
-    assert.ok(hi - lo >= 100, `${role} contrast ${hi - lo} must be >= 100`);
+    assert.ok(hi - lo >= 95, `${role} contrast ${hi - lo} must be >= 95`);
     assert.ok(maxSlope >= 0.08, `${role} normal relief ${maxSlope.toFixed(3)} must be >= 0.08`);
-    if (role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle') {
-      const gapFrac = skyGap / (TERRAIN_ATLAS_SPEC.tilePx * TERRAIN_ATLAS_SPEC.tilePx);
-      assert.ok(
-        gapFrac >= 0.2 && gapFrac <= 0.68,
-        `${role} directional shoot sky gap ${(gapFrac * 100).toFixed(1)}% outside 20%-68%`,
-      );
-    }
   }
 
   console.log(

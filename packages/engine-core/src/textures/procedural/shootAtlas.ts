@@ -1,26 +1,26 @@
 import { clamp, lerp } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../lazy';
 import { createMulberry32 } from '../../math/rng';
-import { linearChannelToSrgb, srgbChannelToLinear } from '../colorSpace';
+import { srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple } from './contract';
-import { computePixelCavityAo, writeSobelNormal } from './noise';
+import {
+  SHOOT_ATLAS_SIZE,
+  SHOOT_QUADRANT_GUTTER,
+  SHOOT_QUADRANT_SIZE,
+  finalizeShootRaster,
+  writeShootQuadrantPbr,
+  type ShootPbrBuffers,
+  type ShootRaster,
+  type ShootSpecies,
+} from './shootDilation';
 
-export type ShootSpecies = 'oak' | 'birch' | 'conifer' | 'boxwood';
-
-export const SHOOT_QUADRANT_SIZE = 256;
-export const SHOOT_QUADRANT_GUTTER = 2;
-export const SHOOT_ATLAS_SIZE = 512;
-
-export interface ShootRaster {
-  readonly species: ShootSpecies;
-  readonly size: number;
-  readonly rLin: Float32Array;
-  readonly gLin: Float32Array;
-  readonly bLin: Float32Array;
-  readonly height: Float32Array;
-  readonly rough: Float32Array;
-  readonly alpha: Uint8Array;
-}
+export {
+  SHOOT_ATLAS_SIZE,
+  SHOOT_QUADRANT_GUTTER,
+  SHOOT_QUADRANT_SIZE,
+  type ShootRaster,
+  type ShootSpecies,
+};
 
 interface BotanicalShootAtlas {
   readonly width: number;
@@ -64,10 +64,10 @@ const makePalette = (s: Rgb3, m: Rgb3, u: Rgb3, a: Rgb3, c: Rgb3): ShootPalette 
 
 // prettier-ignore
 const SHOOT_PALETTES: Readonly<Record<ShootSpecies, ShootPalette>> = {
-  oak: makePalette([0.11, 0.25, 0.09], [0.21, 0.43, 0.14], [0.39, 0.62, 0.2], [0.48, 0.66, 0.21], [0.09, 0.2, 0.07]),
-  birch: makePalette([0.22, 0.36, 0.09], [0.44, 0.64, 0.15], [0.7, 0.84, 0.23], [0.82, 0.88, 0.26], [0.16, 0.28, 0.07]),
-  conifer: makePalette([0.06, 0.16, 0.11], [0.13, 0.31, 0.2], [0.24, 0.48, 0.3], [0.32, 0.57, 0.36], [0.05, 0.14, 0.1]),
-  boxwood: makePalette([0.08, 0.21, 0.08], [0.16, 0.38, 0.14], [0.33, 0.58, 0.21], [0.38, 0.63, 0.24], [0.07, 0.18, 0.07]),
+  oak: makePalette([0.12, 0.27, 0.09], [0.23, 0.46, 0.14], [0.42, 0.65, 0.21], [0.52, 0.7, 0.23], [0.14, 0.31, 0.1]),
+  birch: makePalette([0.24, 0.39, 0.1], [0.47, 0.67, 0.16], [0.73, 0.86, 0.24], [0.85, 0.9, 0.28], [0.24, 0.4, 0.1]),
+  conifer: makePalette([0.07, 0.19, 0.13], [0.15, 0.35, 0.23], [0.28, 0.54, 0.34], [0.36, 0.62, 0.4], [0.09, 0.23, 0.16]),
+  boxwood: makePalette([0.09, 0.24, 0.09], [0.19, 0.43, 0.15], [0.37, 0.63, 0.23], [0.44, 0.68, 0.26], [0.12, 0.28, 0.1]),
 };
 
 const createShootRaster = (species: ShootSpecies, size = SHOOT_QUADRANT_SIZE): ShootRaster => {
@@ -98,10 +98,10 @@ const drawTwigSegment = (
   const [x0, y0, x1, y1, r0, r1] = seg;
   const s = cv.size;
   const pad = Math.max(r0, r1) + 2;
-  const minX = Math.max(0, Math.floor(Math.min(x0, x1) - pad));
-  const maxX = Math.min(s - 1, Math.ceil(Math.max(x0, x1) + pad));
-  const minY = Math.max(0, Math.floor(Math.min(y0, y1) - pad));
-  const maxY = Math.min(s - 1, Math.ceil(Math.max(y0, y1) + pad));
+  const minX = Math.max(SHOOT_QUADRANT_GUTTER, Math.floor(Math.min(x0, x1) - pad));
+  const maxX = Math.min(s - 1 - SHOOT_QUADRANT_GUTTER, Math.ceil(Math.max(x0, x1) + pad));
+  const minY = Math.max(SHOOT_QUADRANT_GUTTER, Math.floor(Math.min(y0, y1) - pad));
+  const maxY = Math.min(s - 1 - SHOOT_QUADRANT_GUTTER, Math.ceil(Math.max(y0, y1) + pad));
   const [dx, dy] = [x1 - x0, y1 - y0];
   const lenSq = Math.max(1e-4, dx * dx + dy * dy);
   for (let py = minY; py <= maxY; py += 1) {
@@ -112,7 +112,7 @@ const drawTwigSegment = (
       if (dist > rad) continue;
       const idx = py * s + px;
       const zHere = zVal + (1 - dist / Math.max(0.5, rad)) * 0.05;
-      if (cv.alpha[idx] === 1 && zHere < cv.height[idx]!) continue;
+      if (cv.alpha[idx] === 255 && zHere < cv.height[idx]!) continue;
       const shadeT = clamp(0.5 + ((px - cx) / Math.max(0.5, rad)) * 0.45, 0, 1);
       const c = mixLin(colDark, colLight, shadeT);
       cv.rLin[idx] = c[0];
@@ -120,23 +120,23 @@ const drawTwigSegment = (
       cv.bLin[idx] = c[2];
       cv.height[idx] = clamp(zHere, 0.1, 0.98);
       cv.rough[idx] = roughVal;
-      cv.alpha[idx] = 1;
+      cv.alpha[idx] = 255;
     }
   }
 };
 
 const leafHalfWidth = (species: ShootSpecies, u: number): number => {
   if (species === 'oak') {
-    const env = Math.sin(Math.pow(clamp(u, 0, 1), 0.74) * Math.PI);
-    const lobes = 0.72 + 0.3 * Math.sin(u * Math.PI * 7.2 - 0.55);
+    const env = Math.sin(Math.pow(clamp(u, 0, 1), 0.72) * Math.PI);
+    const lobes = 0.7 + 0.32 * Math.sin(u * Math.PI * 7.4 - 0.55);
     return env * lobes;
   }
   if (species === 'birch') {
     const baseEnv =
-      u < 0.3 ? Math.pow(u / 0.3, 0.54) : Math.pow(Math.max(0, 1 - (u - 0.3) / 0.7), 0.86);
-    return baseEnv * (0.88 + 0.13 * Math.sin(u * Math.PI * 19.0));
+      u < 0.3 ? Math.pow(u / 0.3, 0.52) : Math.pow(Math.max(0, 1 - (u - 0.3) / 0.7), 0.84);
+    return baseEnv * (0.86 + 0.15 * Math.sin(u * Math.PI * 20.0));
   }
-  return Math.sin(clamp(u, 0, 1) * Math.PI) * 0.94;
+  return Math.sin(clamp(u, 0, 1) * Math.PI) * 0.96;
 };
 
 interface LeafStamp {
@@ -153,13 +153,13 @@ interface LeafStamp {
 }
 
 const paintPetiolePixel = (cv: ShootRaster, st: LeafStamp, idx: number): void => {
-  if (cv.alpha[idx] === 1 && st.layerZ < cv.height[idx]!) return;
+  if (cv.alpha[idx] === 255 && st.layerZ < cv.height[idx]!) return;
   cv.rLin[idx] = st.mid[0] * 0.55;
   cv.gLin[idx] = st.mid[1] * 0.6;
   cv.bLin[idx] = st.mid[2] * 0.45;
   cv.height[idx] = clamp(st.layerZ, 0.12, 0.96);
   cv.rough[idx] = 0.72;
-  cv.alpha[idx] = 1;
+  cv.alpha[idx] = 255;
 };
 
 const paintBladePixel = (
@@ -170,26 +170,26 @@ const paintBladePixel = (
   v: number,
   normV: number,
 ): void => {
-  const cupZ = clamp(0.14 + st.layerZ * 0.68 + u * 0.12 + (1 - normV * normV) * 0.05, 0.12, 0.98);
-  if (cv.alpha[idx] === 1 && cupZ < cv.height[idx]!) return;
-  const midrib = Math.exp(-Math.pow(normV / 0.1, 2)) * (1 - 0.5 * u);
+  const cupZ = clamp(0.14 + st.layerZ * 0.68 + u * 0.12 + (1 - normV * normV) * 0.06, 0.12, 0.98);
+  if (cv.alpha[idx] === 255 && cupZ < cv.height[idx]!) return;
+  const midrib = Math.exp(-Math.pow(normV / 0.09, 2)) * (1 - 0.48 * u);
   const latVein =
     st.species === 'oak' || st.species === 'birch'
-      ? Math.exp(-Math.pow((((((u * 5.2 - normV * 1.3) % 1) + 1) % 1) - 0.5) / 0.13, 2)) *
-        (1 - normV * 0.5) *
-        0.32
+      ? Math.exp(-Math.pow((((((u * 5.4 - normV * 1.35) % 1) + 1) % 1) - 0.5) / 0.12, 2)) *
+        (1 - normV * 0.48) *
+        0.38
       : 0;
   const vein = clamp(midrib + latVein, 0, 1);
-  const sunT = clamp(st.layerZ * 0.58 + u * 0.36 + (v > 0 ? 0.08 : -0.05), 0, 1);
+  const sunT = clamp(st.layerZ * 0.56 + u * 0.38 + (v > 0 ? 0.08 : -0.05), 0, 1);
   const base =
     sunT < 0.5 ? mixLin(st.shade, st.mid, sunT * 2) : mixLin(st.mid, st.sun, (sunT - 0.5) * 2);
-  const edgeAo = 0.74 + 0.26 * (1 - normV * normV);
-  cv.rLin[idx] = base[0] * edgeAo + vein * st.sun[0] * 0.18;
-  cv.gLin[idx] = base[1] * edgeAo + vein * st.sun[1] * 0.2;
-  cv.bLin[idx] = base[2] * edgeAo + vein * st.sun[2] * 0.12;
-  cv.height[idx] = cupZ;
-  cv.rough[idx] = clamp(lerp(0.62, 0.42, sunT) - vein * 0.05, 0.4, 0.68);
-  cv.alpha[idx] = 1;
+  const edgeAo = 0.72 + 0.28 * (1 - normV * normV);
+  cv.rLin[idx] = base[0] * edgeAo + vein * st.sun[0] * 0.22;
+  cv.gLin[idx] = base[1] * edgeAo + vein * st.sun[1] * 0.24;
+  cv.bLin[idx] = base[2] * edgeAo + vein * st.sun[2] * 0.14;
+  cv.height[idx] = clamp(cupZ + vein * 0.04, 0.12, 0.99);
+  cv.rough[idx] = clamp(lerp(0.62, 0.4, sunT) - vein * 0.06, 0.38, 0.68);
+  cv.alpha[idx] = 255;
 };
 
 const stampLeafPixel = (
@@ -216,10 +216,17 @@ const stampLeafPixel = (
 
 const stampSpeciesLeaf = (cv: ShootRaster, st: LeafStamp): void => {
   const s = cv.size;
+  const g = SHOOT_QUADRANT_GUTTER + 1;
   const [ca, sa] = [Math.cos(st.ang), Math.sin(st.ang)];
   const pad = Math.ceil(st.lenPx + st.widPx + 3);
-  const [x0, x1] = [Math.max(0, Math.floor(st.bx - pad)), Math.min(s - 1, Math.ceil(st.bx + pad))];
-  const [y0, y1] = [Math.max(0, Math.floor(st.by - pad)), Math.min(s - 1, Math.ceil(st.by + pad))];
+  const [x0, x1] = [
+    Math.max(g, Math.floor(st.bx - pad)),
+    Math.min(s - 1 - g, Math.ceil(st.bx + pad)),
+  ];
+  const [y0, y1] = [
+    Math.max(g, Math.floor(st.by - pad)),
+    Math.min(s - 1 - g, Math.ceil(st.by + pad)),
+  ];
   for (let py = y0; py <= y1; py += 1) {
     for (let px = x0; px <= x1; px += 1) stampLeafPixel(cv, st, px, py, ca, sa);
   }
@@ -259,20 +266,20 @@ const stampNodeFan = (
   for (let k = 0; k < cnt; k += 1) {
     const spread =
       species === 'oak'
-        ? (k / (cnt - 1) - 0.5) * 1.55 + (rng() - 0.5) * 0.22
-        : (rng() - 0.5) * 1.15;
-    const lenPx = lenBase * (0.87 + rng() * 0.26);
+        ? (k / Math.max(1, cnt - 1) - 0.5) * 1.65 + (rng() - 0.5) * 0.22
+        : (k / Math.max(1, cnt - 1) - 0.5) * 1.35 + (rng() - 0.5) * 0.28;
+    const lenPx = lenBase * (0.88 + rng() * 0.26);
     stampSpeciesLeaf(cv, {
       species,
-      bx: nx + (rng() - 0.5) * 12,
-      by: ny + (rng() - 0.5) * 12,
+      bx: nx + (rng() - 0.5) * 10,
+      by: ny + (rng() - 0.5) * 10,
       ang: baseAng + spread,
       lenPx,
       widPx: lenPx * (widRatio + (species === 'oak' ? rng() * 0.08 : 0)),
-      layerZ: (pass === 0 ? 0.12 : 0.54) + sunBias * 0.35 + rng() * 0.11,
+      layerZ: (pass === 0 ? 0.14 : 0.56) + sunBias * 0.34 + rng() * 0.1,
       shade: pal.shade,
       mid: pal.mid,
-      sun: rng() < 0.35 ? pal.accent : pal.sun,
+      sun: rng() < 0.38 ? pal.accent : pal.sun,
     });
   }
 };
@@ -298,15 +305,22 @@ const buildOakShoot = (): ShootRaster => {
   const cv = createShootRaster('oak');
   const rng = createMulberry32(7105);
   // prettier-ignore
-  const rawTwigs = [128,252,128,150,6.0,3.2, 128,200,68,118,3.8,1.8, 128,190,188,114,3.8,1.8, 128,150,128,66,3.2,1.5, 68,118,38,70,2.0,1.0, 188,114,218,68,2.0,1.0];
-  drawFlatTwigs(cv, rawTwigs, toLinTriple([0.24, 0.17, 0.11]), toLinTriple([0.42, 0.31, 0.2]), 0.2);
+  const rawTwigs = [128,252,128,148,6.2,3.4, 128,204,64,118,4.0,1.9, 128,194,192,114,4.0,1.9, 128,148,128,62,3.4,1.6, 64,118,36,68,2.2,1.1, 192,114,220,66,2.2,1.1];
+  drawFlatTwigs(
+    cv,
+    rawTwigs,
+    toLinTriple([0.24, 0.17, 0.11]),
+    toLinTriple([0.44, 0.32, 0.21]),
+    0.2,
+  );
   // prettier-ignore
-  const rawNodes = [128,218,-0.5,0.45, 102,178,-0.68,0.6, 154,174,-0.32,0.6, 76,134,-0.78,0.75, 180,130,-0.22,0.75, 128,136,-0.5,0.72, 54,92,-0.84,0.88, 202,88,-0.16,0.88, 96,86,-0.62,0.92, 160,84,-0.38,0.92, 128,64,-0.5,1.0];
+  const rawNodes = [128,216,-0.5,0.45, 98,176,-0.68,0.6, 158,172,-0.32,0.6, 72,132,-0.78,0.75, 184,128,-0.22,0.75, 128,134,-0.5,0.74, 52,90,-0.84,0.88, 204,86,-0.16,0.88, 94,84,-0.62,0.92, 162,82,-0.38,0.92, 128,60,-0.5,1.0];
   const nodes: [number, number, number, number][] = [];
   for (let i = 0; i < rawNodes.length; i += 4) {
     nodes.push([rawNodes[i]!, rawNodes[i + 1]!, Math.PI * rawNodes[i + 2]!, rawNodes[i + 3]!]);
   }
-  stampLeafNodes(cv, 'oak', SHOOT_PALETTES.oak, nodes, [58, 50], 0.46, [5, 4], rng);
+  stampLeafNodes(cv, 'oak', SHOOT_PALETTES.oak, nodes, [62, 52], 0.48, [5, 4], rng);
+  finalizeShootRaster(cv, SHOOT_PALETTES.oak.mid);
   return cv;
 };
 
@@ -314,31 +328,32 @@ const buildBirchShoot = (): ShootRaster => {
   const cv = createShootRaster('birch');
   const rng = createMulberry32(8219);
   // prettier-ignore
-  const rawTwigs = [128,252,126,146,3.8,1.8, 127,198,68,120,2.3,1.1, 127,182,188,114,2.3,1.1, 126,146,98,58,1.8,0.9, 126,146,158,56,1.8,0.9, 68,120,34,68,1.3,0.7, 188,114,222,66,1.3,0.7];
+  const rawTwigs = [128,252,126,144,3.8,1.8, 127,198,66,118,2.4,1.1, 127,182,190,112,2.4,1.1, 126,144,96,56,1.8,0.9, 126,144,160,54,1.8,0.9, 66,118,34,66,1.4,0.7, 190,112,222,64,1.4,0.7];
   drawFlatTwigs(
     cv,
     rawTwigs,
     toLinTriple([0.22, 0.15, 0.11]),
-    toLinTriple([0.4, 0.29, 0.21]),
+    toLinTriple([0.42, 0.3, 0.22]),
     0.24,
   );
   // prettier-ignore
-  const rawPts = [126,214, 98,168, 156,160, 70,124, 186,118, 114,118, 142,110, 48,88, 206,84, 94,74, 160,70, 126,54, 70,54, 184,52, 128,182, 82,146, 172,142];
+  const rawPts = [126,214, 96,168, 158,160, 68,124, 188,118, 112,116, 144,108, 48,86, 208,82, 92,72, 162,68, 126,52, 68,54, 186,52, 128,180, 80,146, 174,142];
   const nodes: [number, number, number, number][] = [];
   for (let i = 0; i < rawPts.length; i += 2) {
     const [nx, ny] = [rawPts[i]!, rawPts[i + 1]!];
     nodes.push([nx, ny, Math.atan2(ny - 246, nx - 128), 1 - ny / 256]);
   }
-  stampLeafNodes(cv, 'birch', SHOOT_PALETTES.birch, nodes, [43, 37], 0.48, [4, 3], rng);
+  stampLeafNodes(cv, 'birch', SHOOT_PALETTES.birch, nodes, [46, 39], 0.5, [4, 4], rng);
+  finalizeShootRaster(cv, SHOOT_PALETTES.birch.mid);
   return cv;
 };
 
 // prettier-ignore
 const CONIFER_RAW = [
-  128,252,128,18,5.4,1.7,-0.5, 128,224,42,138,3.4,1.2,-0.76, 128,224,214,138,3.4,1.2,-0.24,
-  128,180,44,92,3.0,1.1,-0.74, 128,180,212,92,3.0,1.1,-0.26, 128,134,60,52,2.6,1.0,-0.7,
-  128,134,196,52,2.6,1.0,-0.3, 128,88,84,28,2.2,0.9,-0.66, 128,88,172,28,2.2,0.9,-0.34,
-  82,180,24,158,2.0,0.9,-0.88, 174,180,232,158,2.0,0.9,-0.12,
+  128,252,128,18,5.6,1.8,-0.5, 128,224,40,136,3.6,1.3,-0.76, 128,224,216,136,3.6,1.3,-0.24,
+  128,178,42,90,3.2,1.2,-0.74, 128,178,214,90,3.2,1.2,-0.26, 128,132,58,50,2.8,1.1,-0.7,
+  128,132,198,50,2.8,1.1,-0.3, 128,86,82,26,2.4,1.0,-0.66, 128,86,174,26,2.4,1.0,-0.34,
+  80,178,24,156,2.2,1.0,-0.88, 176,178,232,156,2.2,1.0,-0.12,
 ];
 
 const paintConiferNeedles = (cv: ShootRaster, pal: ShootPalette, rng: () => number): void => {
@@ -350,21 +365,21 @@ const paintConiferNeedles = (cv: ShootRaster, pal: ShootPalette, rng: () => numb
       CONIFER_RAW[b + 3]!,
       CONIFER_RAW[b + 6]! * Math.PI,
     ];
-    const steps = Math.floor(Math.hypot(x1 - x0, y1 - y0) / 3.1);
+    const steps = Math.floor(Math.hypot(x1 - x0, y1 - y0) / 2.8);
     for (let i = 0; i <= steps; i += 1) {
       const t = i / Math.max(1, steps);
       const [sx, sy] = [lerp(x0, x1, t), lerp(y0, y1, t)];
-      const needleLen = lerp(40, 22, t * 0.6) * (0.88 + rng() * 0.24);
-      for (const side of [-1, 1, -0.52, 0.52, -0.2, 0.2] as const) {
+      const needleLen = lerp(42, 24, t * 0.58) * (0.88 + rng() * 0.24);
+      for (const side of [-1, 1, -0.54, 0.54, -0.22, 0.22] as const) {
         const nAng = dir + side * (0.64 + rng() * 0.2) + (rng() - 0.5) * 0.12;
-        const zBase = (Math.abs(side) < 0.3 ? 0.72 : 0.36) + t * 0.22 + rng() * 0.08;
+        const zBase = (Math.abs(side) < 0.3 ? 0.74 : 0.38) + t * 0.22 + rng() * 0.08;
         drawTwigSegment(
           cv,
-          [sx, sy, sx + Math.cos(nAng) * needleLen, sy + Math.sin(nAng) * needleLen, 1.95, 0.75],
-          mixLin(pal.shade, pal.mid, clamp(zBase * 0.75, 0, 1)),
-          mixLin(pal.mid, t > 0.7 ? pal.accent : pal.sun, clamp(zBase, 0, 1)),
+          [sx, sy, sx + Math.cos(nAng) * needleLen, sy + Math.sin(nAng) * needleLen, 2.25, 0.9],
+          mixLin(pal.shade, pal.mid, clamp(zBase * 0.78, 0, 1)),
+          mixLin(pal.mid, t > 0.65 ? pal.accent : pal.sun, clamp(zBase, 0, 1)),
           zBase,
-          0.56,
+          0.54,
         );
       }
     }
@@ -374,9 +389,10 @@ const paintConiferNeedles = (cv: ShootRaster, pal: ShootPalette, rng: () => numb
 const buildConiferBough = (): ShootRaster => {
   const cv = createShootRaster('conifer');
   const rng = createMulberry32(9323);
-  const [bDark, bLight] = [toLinTriple([0.25, 0.15, 0.09]), toLinTriple([0.44, 0.27, 0.17])];
+  const [bDark, bLight] = [toLinTriple([0.26, 0.16, 0.1]), toLinTriple([0.46, 0.28, 0.18])];
   drawFlatTwigs(cv, CONIFER_RAW, bDark, bLight, 0.26, 7);
   paintConiferNeedles(cv, SHOOT_PALETTES.conifer, rng);
+  finalizeShootRaster(cv, SHOOT_PALETTES.conifer.mid);
   return cv;
 };
 
@@ -384,75 +400,23 @@ const buildBoxwoodShoot = (): ShootRaster => {
   const cv = createShootRaster('boxwood');
   const rng = createMulberry32(6427);
   const pal = SHOOT_PALETTES.boxwood;
-  const [bDark, bLight] = [toLinTriple([0.2, 0.14, 0.09]), toLinTriple([0.34, 0.25, 0.16])];
+  const [bDark, bLight] = [toLinTriple([0.22, 0.15, 0.1]), toLinTriple([0.36, 0.26, 0.17])];
   for (let s = 0; s < 8; s += 1) {
     const bx = 30 + s * 28 + (rng() - 0.5) * 8;
     // prettier-ignore
-    drawTwigSegment(cv, [bx, 252, bx + (bx - 128) * 0.22, 42 + rng() * 30, 2.4, 1.0], bDark, bLight, 0.2);
+    drawTwigSegment(cv, [bx, 250, bx + (bx - 128) * 0.22, 40 + rng() * 30, 2.5, 1.0], bDark, bLight, 0.2);
   }
   for (let pass = 0; pass < 3; pass += 1) {
-    for (let i = 0; i < 88; i += 1) {
-      const [bx, by, lenPx] = [18 + rng() * 220, 32 + rng() * 212, 32 + rng() * 14];
-      const ang = -Math.PI * 0.5 + ((bx - 128) / 128) * 0.45 + (rng() - 0.5) * 0.6;
+    for (let i = 0; i < 96; i += 1) {
+      const [bx, by, lenPx] = [18 + rng() * 220, 30 + rng() * 212, 34 + rng() * 14];
+      const ang = -Math.PI * 0.5 + ((bx - 128) / 128) * 0.45 + (rng() - 0.5) * 0.62;
       const layerZ = pass * 0.28 + (1 - by / 256) * 0.24 + rng() * 0.1;
       // prettier-ignore
-      stampSpeciesLeaf(cv, { species: 'boxwood', bx, by, ang, lenPx, widPx: lenPx * 0.42, layerZ, shade: pal.shade, mid: pal.mid, sun: i % 5 === 0 ? pal.accent : pal.sun });
+      stampSpeciesLeaf(cv, { species: 'boxwood', bx, by, ang, lenPx, widPx: lenPx * 0.44, layerZ, shade: pal.shade, mid: pal.mid, sun: i % 4 === 0 ? pal.accent : pal.sun });
     }
   }
+  finalizeShootRaster(cv, SHOOT_PALETTES.boxwood.mid);
   return cv;
-};
-
-const clampIn = (v: number, s: number): number =>
-  clamp(v, SHOOT_QUADRANT_GUTTER, s - 1 - SHOOT_QUADRANT_GUTTER);
-
-interface PbrBuffers {
-  readonly baseRgba: Uint8Array;
-  readonly ormhRgba: Uint8Array;
-  readonly normalRgba: Uint8Array;
-}
-
-const writeQuadrantPixel = (
-  q: ShootRaster,
-  qx: number,
-  qy: number,
-  x: number,
-  y: number,
-  nOut: Float32Array,
-  bufs: PbrBuffers,
-): void => {
-  const s = q.size;
-  const step = Math.max(1, Math.round(s / 64));
-  const [sx, sy] = [clampIn(x, s), clampIn(y, s)];
-  const [src, dst] = [sy * s + sx, ((qy + y) * SHOOT_ATLAS_SIZE + (qx + x)) * 4];
-  const hAt = (hx: number, hy: number): number =>
-    q.height[clamp(hy, 0, s - 1) * s + clamp(hx, 0, s - 1)]!;
-  bufs.baseRgba[dst] = Math.round(linearChannelToSrgb(q.rLin[src]!) * 255);
-  bufs.baseRgba[dst + 1] = Math.round(linearChannelToSrgb(q.gLin[src]!) * 255);
-  bufs.baseRgba[dst + 2] = Math.round(linearChannelToSrgb(q.bLin[src]!) * 255);
-  bufs.baseRgba[dst + 3] = q.alpha[src] ? 255 : 0;
-  const c = hAt(sx, sy);
-  const near = (hAt(sx - 1, sy) + hAt(sx + 1, sy) + hAt(sx, sy - 1) + hAt(sx, sy + 1)) * 0.25;
-  // prettier-ignore
-  const wide = (hAt(sx - step, sy - step) + hAt(sx + step, sy - step) + hAt(sx - step, sy + step) + hAt(sx + step, sy + step)) * 0.25;
-  bufs.ormhRgba[dst] = Math.round(computePixelCavityAo(c, near, wide, 1.0) * 255);
-  bufs.ormhRgba[dst + 1] = Math.round(clamp(q.rough[src]!, 0.04, 1) * 255);
-  bufs.ormhRgba[dst + 2] = 0;
-  bufs.ormhRgba[dst + 3] = Math.round(clamp(c, 0, 1) * 255);
-  // prettier-ignore
-  writeSobelNormal(nOut, 0, hAt(sx-1,sy-1), hAt(sx,sy-1), hAt(sx+1,sy-1), hAt(sx-1,sy), hAt(sx+1,sy), hAt(sx-1,sy+1), hAt(sx,sy+1), hAt(sx+1,sy+1), 0.025*s);
-  bufs.normalRgba[dst] = Math.round((nOut[0]! * 0.5 + 0.5) * 255);
-  bufs.normalRgba[dst + 1] = Math.round((nOut[1]! * 0.5 + 0.5) * 255);
-  bufs.normalRgba[dst + 2] = Math.round((nOut[2]! * 0.5 + 0.5) * 255);
-  bufs.normalRgba[dst + 3] = 255;
-};
-
-const writeQuadrantPbr = (q: ShootRaster, qx: number, qy: number, bufs: PbrBuffers): void => {
-  const nOut = new Float32Array(3);
-  for (let y = 0; y < q.size; y += 1) {
-    for (let x = 0; x < q.size; x += 1) {
-      writeQuadrantPixel(q, qx, qy, x, y, nOut, bufs);
-    }
-  }
 };
 
 const getShootAtlas = createLazyValue<BotanicalShootAtlas>(() => {
@@ -463,7 +427,7 @@ const getShootAtlas = createLazyValue<BotanicalShootAtlas>(() => {
     boxwood: buildBoxwoodShoot(),
   };
   const byteLen = SHOOT_ATLAS_SIZE * SHOOT_ATLAS_SIZE * 4;
-  const bufs: PbrBuffers = {
+  const bufs: ShootPbrBuffers = {
     baseRgba: new Uint8Array(byteLen),
     ormhRgba: new Uint8Array(byteLen),
     normalRgba: new Uint8Array(byteLen),
@@ -474,7 +438,7 @@ const getShootAtlas = createLazyValue<BotanicalShootAtlas>(() => {
     ['conifer', 0, SHOOT_QUADRANT_SIZE],
     ['boxwood', SHOOT_QUADRANT_SIZE, SHOOT_QUADRANT_SIZE],
   ] as const) {
-    writeQuadrantPbr(quadrants[sp], qx, qy, bufs);
+    writeShootQuadrantPbr(quadrants[sp], qx, qy, bufs);
   }
   // prettier-ignore
   return { width: SHOOT_ATLAS_SIZE, height: SHOOT_ATLAS_SIZE, quadrantSize: SHOOT_QUADRANT_SIZE, gutterPx: SHOOT_QUADRANT_GUTTER, ...bufs, quadrants };

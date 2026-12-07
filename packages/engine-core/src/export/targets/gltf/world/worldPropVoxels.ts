@@ -56,12 +56,7 @@ const DIRECTIONAL_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>
   'prop_stone_cut',
 ]);
 
-const LEAF_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
-  'prop_leaf_broad',
-  'prop_leaf_birch',
-  'prop_leaf_needle',
-  'prop_leaf_frond',
-]);
+const LEAF_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>(['prop_leaf_broad']);
 
 const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArray(cell);
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>

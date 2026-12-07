@@ -17,6 +17,7 @@ import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import {
   CHUNK_ATLAS_TEXTURE_INDICES,
+  CHUNK_SHOOT_TEXTURE_INDICES,
   TERRAIN_UV_UNIT_SCALE,
   buildChunkGltfDoc,
   buildChunkMaterials,
@@ -298,7 +299,7 @@ const appendFoliageScatter = (
   const ensureLeafBlockMatIdx = (): number => {
     if (leafBlockMatIdx < 0) {
       leafBlockMatIdx =
-        slots.materials.push(buildTreeLeafBlockMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1;
+        slots.materials.push(buildTreeLeafBlockMaterial(CHUNK_SHOOT_TEXTURE_INDICES)) - 1;
     }
     return leafBlockMatIdx;
   };

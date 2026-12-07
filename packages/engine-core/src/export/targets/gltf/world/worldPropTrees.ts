@@ -2,12 +2,7 @@ import { lerp } from '@ashfox/internal-contracts';
 import { add3, normalize3, scale3, sub3 } from '../../../../math/vec3';
 import { srgb, toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import {
-  emitArchingShoot,
-  emitCrossedBoughFans,
-  emitInnerShadowCore,
-  emitTaperedBranch,
-} from './worldLeafDetail';
+import { emitArchingShoot, emitCrossedBoughFans, emitTaperedBranch } from './worldLeafDetail';
 import {
   DIRS_4,
   decodeVoxelX,
@@ -44,8 +39,8 @@ export const ROCK_MOSS: SrgbRgb = srgb(0.42, 0.56, 0.28);
 export const MARKER_WOOD: SrgbRgb = srgb(0.62, 0.46, 0.3);
 
 const TREE_VOXEL = 0.5;
+const GOLDEN_ANGLE = 2.3999632;
 
-/** Quantizes a tint scale into 2 discrete bark bands so greedy meshing merges bark faces cleanly. */
 const barkTint = (bark: SrgbRgb, rng: () => number): SrgbRgb =>
   shade(bark, rng() < 0.35 ? 0.9 : 1.0);
 
@@ -97,7 +92,7 @@ export const addLimb = (
   }
 };
 
-/** Grounded centered oak trunk whose primary limbs tuck cleanly inside the 1x1x1m crown. */
+/** Grounded centered oak trunk whose primary limbs tuck cleanly inside the crown. */
 export const buildOakTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
@@ -119,7 +114,7 @@ export const buildOakTree = (rng: () => number): VoxelGrid => {
   return { size: TREE_VOXEL, cells };
 };
 
-/** Grounded slender pale birch trunk centered cleanly inside the 1x1x1m leaf pads. */
+/** Grounded slender pale birch trunk centered cleanly inside the crown. */
 export const buildBirchTree = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark_pale', BIRCH_BARK, rng, 3);
@@ -166,10 +161,28 @@ export const OAK_BARK_LIN = toLinear(srgb(0.31, 0.22, 0.15));
 const BIRCH_WHITE_LIN = toLinear(srgb(0.84, 0.82, 0.78));
 const BIRCH_BASE_LIN = toLinear(srgb(0.24, 0.22, 0.21));
 const BIRCH_TWIG_LIN = toLinear(srgb(0.26, 0.19, 0.14));
-const OAK_CORE_LIN = toLinear(srgb(0.14, 0.3, 0.1));
-const BIRCH_CORE_LIN = toLinear(srgb(0.28, 0.44, 0.12));
-const OAK_SHOOT_LIN = toLinear(srgb(0.84, 0.95, 1.0));
-const BIRCH_SHOOT_LIN = toLinear(srgb(0.96, 1.0, 0.96));
+// Near-white species-harmonized vertex tints (shoot_base.png carries true species albedo).
+const OAK_SHOOT_LIN = toLinear(srgb(0.94, 1.0, 0.92));
+const BIRCH_SHOOT_LIN = toLinear(srgb(0.96, 1.0, 0.92));
+
+const OAK_PRIMARY_LIMBS: readonly (readonly [Vec3, Vec3, number, number])[] = [
+  [[0, 2.2, 0], [-1.55, 3.9, 0.55], 0.22, 0.085],
+  [[0, 2.3, 0], [1.65, 4.0, -0.45], 0.22, 0.085],
+  [[0, 2.4, 0], [0.25, 3.95, 1.5], 0.2, 0.08],
+  [[0, 2.4, 0], [-0.35, 4.05, -1.5], 0.2, 0.08],
+  [[0, 2.55, 0], [-0.95, 5.2, -0.45], 0.18, 0.07],
+  [[0, 2.55, 0], [0.95, 5.3, 0.5], 0.18, 0.07],
+  [[0, 2.7, 0], [0.0, 6.0, 0.0], 0.16, 0.06],
+];
+
+const OAK_SECONDARY_FORKS: readonly (readonly [Vec3, Vec3, number, number])[] = [
+  [[-0.85, 3.15, 0.3], [-1.9, 4.45, -0.25], 0.09, 0.035],
+  [[0.9, 3.25, -0.25], [1.95, 4.55, 0.35], 0.09, 0.035],
+  [[0.15, 3.3, 0.85], [0.85, 4.45, 1.75], 0.085, 0.03],
+  [[-0.2, 3.35, -0.85], [-0.9, 4.55, -1.7], 0.085, 0.03],
+  [[-0.5, 4.1, -0.25], [-1.35, 5.65, 0.35], 0.075, 0.03],
+  [[0.5, 4.2, 0.25], [1.35, 5.75, -0.3], 0.075, 0.03],
+];
 
 const emitOakTrunk = (
   trunkDraft: PropMeshDraft,
@@ -213,29 +226,24 @@ const emitOakTrunk = (
     OAK_BARK_LIN,
     sway,
   );
-  const limbs: readonly (readonly [Vec3, Vec3, number, number])[] = [
-    [[0, 2.2, 0], [-1.5, 3.8, 0.5], 0.22, 0.09],
-    [[0, 2.3, 0], [1.6, 3.9, -0.4], 0.22, 0.09],
-    [[0, 2.4, 0], [0.25, 3.85, 1.45], 0.2, 0.08],
-    [[0, 2.4, 0], [-0.35, 3.95, -1.45], 0.2, 0.08],
-    [[0, 2.55, 0], [-0.95, 5.1, -0.45], 0.18, 0.07],
-    [[0, 2.55, 0], [0.95, 5.2, 0.5], 0.18, 0.07],
-    [[0, 2.7, 0], [0.0, 5.95, 0.0], 0.16, 0.06],
-  ];
   const limbSides = lod === 0 ? 5 : 4;
-  for (const [b0, b1, r0, r1] of limbs) {
+  for (const [b0, b1, r0, r1] of OAK_PRIMARY_LIMBS) {
     emitTaperedBranch(trunkDraft, b0, b1, r0, r1, limbSides, 'prop_bark', OAK_BARK_LIN, sway);
+  }
+  if (lod !== 0) return;
+  for (const [b0, b1, r0, r1] of OAK_SECONDARY_FORKS) {
+    emitTaperedBranch(trunkDraft, b0, b1, r0, r1, 4, 'prop_bark', OAK_BARK_LIN, sway);
   }
 };
 
 const OAK_DOMES: readonly (readonly [number, number, number, number])[] = [
-  [-1.65, 4.1, 0.55, 1.45],
-  [1.75, 4.2, -0.45, 1.45],
-  [0.25, 4.1, 1.5, 1.38],
-  [-0.35, 4.2, -1.45, 1.38],
-  [-0.95, 5.25, -0.45, 1.5],
-  [0.95, 5.35, 0.5, 1.5],
-  [0.0, 6.05, 0.0, 1.45],
+  [-1.65, 4.25, 0.55, 1.48],
+  [1.75, 4.35, -0.45, 1.48],
+  [0.25, 4.25, 1.55, 1.4],
+  [-0.35, 4.35, -1.5, 1.4],
+  [-0.95, 5.35, -0.45, 1.52],
+  [0.95, 5.45, 0.5, 1.52],
+  [0.0, 6.1, 0.0, 1.48],
 ];
 
 const emitOakDomeShoot = (
@@ -250,32 +258,34 @@ const emitOakDomeShoot = (
   lod0: boolean,
 ): void => {
   const [dx, dy, dz, rad] = dome;
-  const a = ((d * 1.9 + (s / count) * Math.PI * 2) % (Math.PI * 2)) + (rng() - 0.5) * 0.28;
-  const pitch = d === 6 ? 0.45 + (s & 1) * 0.3 : lerp(-0.22, 0.58, (s % 4) / 3);
+  const ringT = (s + 0.5) / count;
+  const a = d * 1.9 + s * GOLDEN_ANGLE + (rng() - 0.5) * 0.24;
+  const pitch = d === 6 ? lerp(0.18, 0.78, ringT) : lerp(-0.08, 0.68, ringT);
   const dir = normalize3(
     [
-      outBias[0] * 0.5 + Math.cos(a) * 0.82,
-      outBias[1] * 0.35 + pitch,
-      outBias[2] * 0.5 + Math.sin(a) * 0.82,
+      outBias[0] * 0.42 + Math.cos(a) * 0.86,
+      outBias[1] * 0.28 + pitch,
+      outBias[2] * 0.42 + Math.sin(a) * 0.86,
     ],
     1e-4,
     [0, 1, 0],
   );
-  const roll = ((s & 1) === 0 ? 0.72 : -0.72) + (rng() - 0.5) * 0.35;
+  const roll = ((s & 1) === 0 ? 0.64 : -0.64) + (rng() - 0.5) * 0.34;
+  const anchorPull = lod0 ? -0.32 : -0.52;
   emitArchingShoot(
     leafDraft,
     {
-      anchor: add3([dx, dy, dz], scale3(dir, lod0 ? -0.46 : -0.7)),
+      anchor: add3([dx, dy, dz], scale3(dir, anchorPull)),
       dir,
-      len: rad * (lod0 ? 1.42 : 2.05),
-      width: rad * (lod0 ? 1.72 : 2.55),
+      len: rad * (lod0 ? 1.18 + rng() * 0.24 : 1.72),
+      width: rad * (lod0 ? 1.38 + rng() * 0.2 : 2.15),
       rollAngle: roll,
       vFoldRad: 0.38,
-      droopM: pitch < 0 ? 0.22 : 0.1,
-      crownCenter: [0, 4.9, 0],
-      role: 'prop_leaf_broad',
+      droopM: pitch < 0.05 ? 0.16 : 0.08,
+      crownCenter: [0, 4.95, 0],
+      species: 'oak',
       tint: OAK_SHOOT_LIN,
-      baseAo: 0.46,
+      baseAo: 0.44,
     },
     sway,
     true,
@@ -283,7 +293,6 @@ const emitOakDomeShoot = (
 };
 
 const emitOakDome = (
-  trunkDraft: PropMeshDraft,
   leafDraft: PropMeshDraft,
   d: number,
   sway: CrownSwaySpec,
@@ -291,28 +300,16 @@ const emitOakDome = (
   lod: FoliageLodTier,
 ): void => {
   const dome = OAK_DOMES[d]!;
-  const [dx, dy, dz, rad] = dome;
+  const [dx, dy, dz] = dome;
   const lod0 = lod === 0;
-  if (lod0) {
-    emitInnerShadowCore(
-      trunkDraft,
-      [dx, dy, dz],
-      rad * 0.24,
-      rad * 0.2,
-      rad * 0.24,
-      'prop_leaf_broad',
-      OAK_CORE_LIN,
-      sway,
-    );
-  }
   const outBias = normalize3(sub3([dx, dy, dz], [0, 3.2, 0]), 1e-4, [0, 1, 0]);
-  const count = lod0 ? 4 : d >= 5 ? 2 : 1;
+  const count = lod0 ? 12 : 4;
   for (let s = 0; s < count; s += 1) {
     emitOakDomeShoot(leafDraft, dome, d, s, count, outBias, sway, rng, lod0);
   }
 };
 
-/** Builds species-authentic oak trunk, spreading limbs, hidden shadow cores, and 3D V-shoots. */
+/** Builds species-authentic oak trunk, multi-branch scaffold, and lush radiating sub-dome shoots. */
 export const buildOakAssembly = (
   trunkDraft: PropMeshDraft,
   leafDraft: PropMeshDraft,
@@ -322,44 +319,60 @@ export const buildOakAssembly = (
 ): void => {
   emitOakTrunk(trunkDraft, sway, lod);
   if (lod === 2) {
-    emitCrossedBoughFans(
-      leafDraft,
-      [0, 5.2, 0],
-      2.75,
-      2.15,
-      'prop_leaf_broad',
-      OAK_SHOOT_LIN,
-      sway,
-      0.86,
-      5,
-    );
+    emitCrossedBoughFans(leafDraft, [0, 5.2, 0], 2.85, 2.2, 'oak', OAK_SHOOT_LIN, sway, 0.86, 6);
     return;
   }
-  if (lod === 1) {
-    emitInnerShadowCore(
-      trunkDraft,
-      [0, 4.9, 0],
-      0.95,
-      0.85,
-      0.95,
-      'prop_leaf_broad',
-      OAK_CORE_LIN,
-      sway,
-    );
-  }
-  for (let d = 0; d < OAK_DOMES.length; d += 1)
-    emitOakDome(trunkDraft, leafDraft, d, sway, rng, lod);
+  for (let d = 0; d < OAK_DOMES.length; d += 1) emitOakDome(leafDraft, d, sway, rng, lod);
 };
 
 const BIRCH_CLUSTERS: readonly Vec3[] = [
-  [-0.95, 4.3, 0.35],
-  [1.0, 4.6, -0.3],
-  [0.15, 4.9, 0.9],
-  [-0.25, 5.2, -0.85],
-  [-1.0, 6.0, -0.2],
-  [0.95, 6.4, 0.35],
+  [-0.95, 4.45, 0.35],
+  [1.0, 4.7, -0.3],
+  [0.15, 5.0, 0.9],
+  [-0.25, 5.3, -0.85],
+  [-1.0, 6.1, -0.2],
+  [0.95, 6.45, 0.35],
   [0.08, 7.8, 0.0],
 ];
+
+const emitBirchClusterShoot = (
+  leafDraft: PropMeshDraft,
+  c: Vec3,
+  cIdx: number,
+  s: number,
+  count: number,
+  sway: CrownSwaySpec,
+  rng: () => number,
+  lod0: boolean,
+): void => {
+  const ringT = (s + 0.5) / count;
+  const a = cIdx * 2.1 + s * GOLDEN_ANGLE + (rng() - 0.5) * 0.28;
+  const pitch = lerp(-0.12, 0.56, ringT);
+  const dir = normalize3(
+    [c[0] * 0.35 + Math.cos(a) * 0.88, pitch, c[2] * 0.35 + Math.sin(a) * 0.88],
+    1e-4,
+    [0, 1, 0],
+  );
+  const rollSign = (s & 1) === 0 ? 0.58 : -0.58;
+  emitArchingShoot(
+    leafDraft,
+    {
+      anchor: add3(c, scale3(dir, lod0 ? -0.26 : -0.45)),
+      dir,
+      len: lod0 ? 1.38 + rng() * 0.28 : 2.05,
+      width: lod0 ? 1.48 + rng() * 0.22 : 2.25,
+      rollAngle: rollSign + (rng() - 0.5) * 0.3,
+      vFoldRad: 0.34,
+      droopM: 0.22,
+      crownCenter: [0, 5.95, 0],
+      species: 'birch',
+      tint: BIRCH_SHOOT_LIN,
+      baseAo: 0.48,
+    },
+    sway,
+    true,
+  );
+};
 
 const emitBirchCluster = (
   trunkDraft: PropMeshDraft,
@@ -370,46 +383,34 @@ const emitBirchCluster = (
   lod: FoliageLodTier,
 ): void => {
   const c = BIRCH_CLUSTERS[cIdx]!;
+  const lod0 = lod === 0;
   emitTaperedBranch(
     trunkDraft,
-    [c[0] * 0.22, c[1] - 0.8, c[2] * 0.22],
+    [c[0] * 0.22, c[1] - 0.85, c[2] * 0.22],
     c,
     0.06,
-    0.025,
+    0.024,
     4,
     'prop_bark',
     BIRCH_TWIG_LIN,
     sway,
   );
-  if (lod === 0)
-    emitInnerShadowCore(trunkDraft, c, 0.22, 0.16, 0.22, 'prop_leaf_birch', BIRCH_CORE_LIN, sway);
-  const count = lod === 0 ? 4 : cIdx >= 5 ? 2 : 1;
-  for (let s = 0; s < count; s += 1) {
-    const a = ((cIdx * 2.1 + (s / count) * Math.PI * 2) % (Math.PI * 2)) + (rng() - 0.5) * 0.32;
-    const pitch = lerp(-0.22, 0.48, (s % 4) / 3);
-    const dir = normalize3(
-      [c[0] * 0.4 + Math.cos(a) * 0.86, pitch, c[2] * 0.4 + Math.sin(a) * 0.86],
-      1e-4,
-      [0, 1, 0],
-    );
-    emitArchingShoot(
-      leafDraft,
-      {
-        anchor: add3(c, scale3(dir, lod === 0 ? -0.35 : -0.55)),
-        dir,
-        len: lod === 0 ? 1.7 + rng() * 0.25 : 2.35,
-        width: lod === 0 ? 1.85 : 2.65,
-        rollAngle: ((s & 1) === 0 ? 0.65 : -0.65) + (rng() - 0.5) * 0.3,
-        vFoldRad: 0.34,
-        droopM: 0.26,
-        crownCenter: [0, 5.9, 0],
-        role: 'prop_leaf_birch',
-        tint: BIRCH_SHOOT_LIN,
-        baseAo: 0.52,
-      },
+  if (lod0) {
+    emitTaperedBranch(
+      trunkDraft,
+      [c[0] * 0.6, c[1] - 0.4, c[2] * 0.6],
+      [c[0] * 1.15, c[1] + 0.35, c[2] * 1.15],
+      0.032,
+      0.014,
+      4,
+      'prop_bark',
+      BIRCH_TWIG_LIN,
       sway,
-      true,
     );
+  }
+  const count = lod0 ? 10 : 4;
+  for (let s = 0; s < count; s += 1) {
+    emitBirchClusterShoot(leafDraft, c, cIdx, s, count, sway, rng, lod0);
   }
 };
 
@@ -436,20 +437,10 @@ const emitBirchLod2 = (
     sway,
     BIRCH_BASE_LIN,
   );
-  emitCrossedBoughFans(
-    leafDraft,
-    [0, 6.2, 0],
-    2.15,
-    2.75,
-    'prop_leaf_birch',
-    BIRCH_SHOOT_LIN,
-    sway,
-    0.72,
-    5,
-  );
+  emitCrossedBoughFans(leafDraft, [0, 6.2, 0], 2.25, 2.8, 'birch', BIRCH_SHOOT_LIN, sway, 0.72, 6);
 };
 
-/** Builds silver birch chalk-white V-stems, dark whip-twigs, shadow cores, and chartreuse sprays. */
+/** Builds silver birch chalk-white V-stems, dark whip-twigs, and lush chartreuse shoot clusters. */
 export const buildBirchAssembly = (
   trunkDraft: PropMeshDraft,
   leafDraft: PropMeshDraft,
@@ -474,18 +465,6 @@ export const buildBirchAssembly = (
       BIRCH_WHITE_LIN,
       sway,
       baseTint,
-    );
-  }
-  if (lod === 1) {
-    emitInnerShadowCore(
-      trunkDraft,
-      [0, 5.7, 0],
-      0.52,
-      0.7,
-      0.52,
-      'prop_leaf_birch',
-      BIRCH_CORE_LIN,
-      sway,
     );
   }
   for (let cIdx = 0; cIdx < BIRCH_CLUSTERS.length; cIdx += 1) {

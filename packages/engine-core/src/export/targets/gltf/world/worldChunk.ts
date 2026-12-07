@@ -9,18 +9,21 @@ import {
 import type {
   GltfDocument,
   GltfExtensionName,
-  GltfImage,
   GltfMaterial,
   GltfMesh,
   GltfNode,
-  GltfSampler,
-  GltfTexture,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
 import type { WorldBoxCollider } from './worldColliders';
 import { buildFloraAtlasPng } from './worldFloraTex';
+import {
+  CHUNK_SHOOT_TEXTURE_INDICES,
+  TERRAIN_TEXTURE_URIS,
+  buildChunkMediaArrays,
+  buildShootAtlasPngs,
+} from './worldShootTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import { buildWaterMaterialSlots } from './worldWaterLook';
 import {
@@ -293,32 +296,25 @@ export interface WorldTextureArtifact {
   readonly bytes: Uint8Array;
 }
 
-// One shared terrain atlas per world bundle, referenced by every chunk GLB through a relative URI
-// (chunks/ is the GLB directory), so no chunk embeds a copy.
-const TERRAIN_TEXTURE_URIS = [
-  ['terrain_base', 'textures/terrain_base.png'],
-  ['terrain_mr', 'textures/terrain_mr.png'],
-  ['terrain_normal', 'textures/terrain_normal.png'],
-  ['terrain_ao_lut', 'textures/terrain_ao_lut.png'],
-  ['flora_base', 'textures/flora_base.png'],
-] as const;
+export { CHUNK_SHOOT_TEXTURE_INDICES };
 
-/** The shared terrain atlas images at their bundle paths, in chunk image order. */
+/** The shared terrain and botanical shoot atlas images at their bundle paths, in chunk image order. */
 export const buildWorldTerrainTextures = (
   settings?: AshfoxSettingsOverride,
 ): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas(settings);
+  const shoot = buildShootAtlasPngs();
   const bytes = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
     buildFloraAtlasPng(),
+    shoot.baseColorPng,
+    shoot.metallicRoughnessPng,
+    shoot.normalPng,
   ];
-  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
-    path: `chunks/${uri}`,
-    bytes: bytes[i]!,
-  }));
+  return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({ path: `chunks/${uri}`, bytes: bytes[i]! }));
 };
 
 export interface ChunkAtlasTextureIndices {
@@ -333,11 +329,11 @@ export const CHUNK_ATLAS_TEXTURE_INDICES: ChunkAtlasTextureIndices = {
   normal: 2,
 };
 
-/** Returns per-chunk GLB texture indices depending on whether scatter uses `terrain_normal`. */
+/** Returns per-chunk GLB texture indices depending on whether scatter/shoot maps are included. */
 export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
   aoLut: includeNormal ? 3 : 2,
   flora: includeNormal ? 4 : 3,
-  mediaCount: includeNormal ? 5 : 4,
+  mediaCount: includeNormal ? 8 : 4,
 });
 
 export const TERRAIN_UV_UNIT_SCALE = 256;
@@ -411,46 +407,23 @@ export const buildChunkMaterials = (
   const materials: GltfMaterial[] = [
     buildTerrainPbrMaterial(aoStrength, true, undefined, slots.aoLut),
   ];
-  // Water owns image/texture directly after shared terrain maps, and sampler 3.
+  // Water owns image/texture directly after shared terrain/shoot maps, and its own sampler.
   const waterIdx = slots.mediaCount;
+  const waterSamplerIdx = includeNormal ? 4 : 3;
   const water = hasWater
-    ? buildWaterMaterialSlots(writer, waterIdx, 3, waterIdx, waterSettings, hasCascades)
+    ? buildWaterMaterialSlots(
+        writer,
+        waterIdx,
+        waterSamplerIdx,
+        waterIdx,
+        waterSettings,
+        hasCascades,
+      )
     : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
   const cascadeMatIdx =
     water?.cascadeMaterial !== undefined ? materials.push(water.cascadeMaterial) - 1 : -1;
   return { materials, waterMatIdx, cascadeMatIdx, water };
-};
-
-const chunkMediaArrays = (
-  water: ReturnType<typeof buildChunkMaterials>['water'],
-  includeNormal = true,
-) => {
-  const entries = includeNormal
-    ? TERRAIN_TEXTURE_URIS
-    : TERRAIN_TEXTURE_URIS.filter(([name]) => name !== 'terrain_normal');
-  const images: GltfImage[] = entries.map(([name, uri]) => ({
-    uri,
-    mimeType: 'image/png' as const,
-    name,
-  }));
-  const textures: GltfTexture[] = entries.map(([name], source) => ({
-    sampler: name === 'terrain_ao_lut' ? 2 : name === 'flora_base' ? 1 : 0,
-    source,
-    name,
-  }));
-  // Repeat atlas + clamped flora + linear clamped AO LUT.
-  const samplers: GltfSampler[] = [
-    { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
-    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
-    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
-  ];
-  if (water) {
-    images.push(water.image);
-    textures.push(water.texture);
-    samplers.push(water.sampler);
-  }
-  return { images, textures, samplers };
 };
 
 /** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
@@ -472,7 +445,7 @@ export const buildChunkGltfDoc = (
   const used: GltfExtensionName[] = ['KHR_mesh_quantization'];
   if (opts.usesInstancing) used.push('EXT_mesh_gpu_instancing');
   if (opts.usesTextureTransform) used.push('KHR_texture_transform');
-  const { images, samplers, textures } = chunkMediaArrays(water, opts.includeNormal ?? true);
+  const { images, samplers, textures } = buildChunkMediaArrays(water, opts.includeNormal ?? true);
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,

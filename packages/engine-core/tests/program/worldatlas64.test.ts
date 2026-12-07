@@ -73,11 +73,13 @@ assert.equal(
   false,
   'no *_lip tiles remain in TERRAIN_ATLAS_TILES',
 );
-assert.equal(
-  (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
-  false,
-  'prop_bark_top purged from PROP_SURFACE_ROLES',
-);
+for (const purged of ['prop_bark_top', 'prop_leaf_birch', 'prop_leaf_needle', 'prop_leaf_frond']) {
+  assert.equal(
+    (PROP_SURFACE_ROLES as readonly string[]).includes(purged),
+    false,
+    `${purged} purged from PROP_SURFACE_ROLES`,
+  );
+}
 
 const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
 const tileUvRect = (
@@ -168,10 +170,9 @@ assert.equal(
   ALBEDO_SLOT_COUNT + PROP_SURFACE_ROLES.length + ARCH_SURFACE_ROLES.length,
   ATLAS_SLOT_COUNT,
 );
-assert.equal(ATLAS_SLOT_COUNT, 64, 'unified world + arch Texture2DArray occupies all 64 8x8 slots');
 assert.ok(
   ATLAS_SLOT_COUNT <= 64,
-  `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (2048x2048)`,
+  `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (1024x1024 8x8 sheet)`,
 );
 
 for (const role of PROP_SURFACE_ROLES) {
@@ -199,16 +200,7 @@ for (const role of PROP_SURFACE_ROLES) {
     );
   }
   const pxCount = baseTile.length / 4;
-  const isShingledLeaf =
-    role === 'prop_leaf_broad' || role === 'prop_leaf_birch' || role === 'prop_leaf_needle';
-  if (isShingledLeaf) {
-    assert.ok(
-      minLum >= 16 && minLum <= 60 && maxLum >= 140 && maxLum - minLum >= 100,
-      `${role} foliage cavity/highlight range [${minLum}, ${maxLum}]`,
-    );
-  } else {
-    assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
-  }
+  assert.ok(minLum >= 120 && maxLum <= 255, `${role} luminance [${minLum}, ${maxLum}] neutral`);
   assert.ok(maxSlope > 0.02, `${role} normal map must have non-flat relief (slope=${maxSlope})`);
   assert.ok(maxH - minH > 20, `${role} height map has relief`);
   if (role !== 'prop_water') assert.ok(minAo < 252, `${role} ORM R channel encodes cavity AO`);

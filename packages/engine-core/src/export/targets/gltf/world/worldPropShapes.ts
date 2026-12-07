@@ -86,7 +86,6 @@ const buildMarker = (rng: () => number): VoxelGrid => {
   return { size: 0.3, cells };
 };
 
-/** Grounded centered conifer trunk tucked cleanly inside the 1x1x1m stepped pyramid. */
 const buildConifer = (rng: () => number): VoxelGrid => {
   const cells = new Map<number, PropCell>();
   addRootFlare(cells, 'prop_bark', OAK_BARK, rng, 4);
@@ -242,10 +241,9 @@ export const buildSpeciesGrid = (asset: string, rng: () => number): VoxelGrid =>
 };
 
 const PALM_BARK_LIN = toLinear(srgb(0.45, 0.32, 0.2));
-const BOXWOOD_CORE_LIN = toLinear(srgb(0.11, 0.27, 0.1));
 const BERRY_LIN = toLinear(srgb(0.76, 0.16, 0.2));
-const BOXWOOD_SHOOT_LIN = toLinear(srgb(0.32, 0.58, 0.24));
-const PALM_SHOOT_LIN = toLinear(srgb(0.45, 0.78, 0.3));
+const BOXWOOD_SHOOT_LIN = toLinear(srgb(0.92, 1.0, 0.9));
+const PALM_SHOOT_LIN = toLinear(srgb(0.92, 1.0, 0.62));
 
 const PALM_CURVE: readonly [Vec3, number][] = [
   [[0, 0, 0], 0.36],
@@ -263,24 +261,24 @@ const emitPalmFronds = (
   rng: () => number,
   lod: FoliageLodTier,
 ): void => {
-  const count = lod === 0 ? 12 : 7;
+  const count = lod === 0 ? 16 : 10;
   for (let k = 0; k < count; k += 1) {
-    const upper = k >= Math.ceil(count * 0.58);
+    const upper = k >= Math.ceil(count * 0.56);
     const a = (k / count) * Math.PI * 2 + (upper ? 0.35 : 0) + (rng() - 0.5) * 0.2;
     emitArchingShoot(
       leafDraft,
       {
         anchor: crownPt,
         dir: normalize3([Math.cos(a), upper ? 0.96 : 0.48, Math.sin(a)], 1e-4, [1, 0, 0]),
-        len: upper ? 2.45 : 2.9,
-        width: upper ? 1.45 : 1.65,
+        len: upper ? 2.55 : 3.05,
+        width: upper ? 1.55 : 1.75,
         rollAngle: (rng() - 0.5) * 0.22,
         vFoldRad: 0.42,
         droopM: upper ? 0.65 : 1.65,
         crownCenter: crownPt,
-        role: 'prop_leaf_frond',
+        species: 'conifer',
         tint: PALM_SHOOT_LIN,
-        baseAo: 0.54,
+        baseAo: 0.52,
       },
       sway,
       lod === 1,
@@ -309,17 +307,7 @@ export const buildPalmAssembly = (
       PALM_BARK_LIN,
       sway,
     );
-    emitCrossedBoughFans(
-      leafDraft,
-      crownPt,
-      2.5,
-      1.45,
-      'prop_leaf_frond',
-      PALM_SHOOT_LIN,
-      sway,
-      0.92,
-      4,
-    );
+    emitCrossedBoughFans(leafDraft, crownPt, 2.65, 1.55, 'conifer', PALM_SHOOT_LIN, sway, 0.92, 5);
     return;
   }
   const sides = lod === 0 ? 6 : 4;
@@ -336,18 +324,69 @@ export const buildPalmAssembly = (
       sway,
     );
   }
-  emitInnerShadowCore(
+  emitTaperedBranch(
     trunkDraft,
-    crownPt,
-    0.26,
-    0.2,
-    0.26,
-    'prop_leaf_frond',
-    BOXWOOD_CORE_LIN,
+    [crownPt[0], crownPt[1] - 0.25, crownPt[2]],
+    [crownPt[0], crownPt[1] + 0.22, crownPt[2]],
+    0.22,
+    0.12,
+    sides,
+    'prop_bark',
+    PALM_BARK_LIN,
     sway,
   );
   emitPalmFronds(leafDraft, crownPt, sway, rng, lod);
 };
+
+const emitShrubWoodyCore = (
+  trunkDraft: PropMeshDraft,
+  sway: CrownSwaySpec,
+  lod0: boolean,
+): void => {
+  emitTaperedBranch(
+    trunkDraft,
+    [0, 0, 0],
+    [0, 0.44, 0],
+    0.1,
+    0.045,
+    4,
+    'prop_bark',
+    OAK_BARK_LIN,
+    sway,
+  );
+  if (!lod0) return;
+  const twigs: readonly (readonly [Vec3, Vec3])[] = [
+    [
+      [0, 0.16, 0],
+      [0.28, 0.52, 0.12],
+    ],
+    [
+      [0, 0.18, 0],
+      [-0.26, 0.5, 0.16],
+    ],
+    [
+      [0, 0.18, 0],
+      [0.02, 0.54, -0.28],
+    ],
+  ];
+  for (const [a, b] of twigs) {
+    emitTaperedBranch(trunkDraft, a, b, 0.05, 0.02, 4, 'prop_bark', OAK_BARK_LIN, sway);
+  }
+};
+
+interface ShrubTierSpec {
+  readonly pitch: number;
+  readonly radOff: number;
+  readonly anchorY: number;
+  readonly len: number;
+  readonly droopM: number;
+}
+
+const SHRUB_TIERS: readonly ShrubTierSpec[] = [
+  { pitch: 0.06, radOff: 0.09, anchorY: 0.34, len: 0.74, droopM: 0.14 },
+  { pitch: 0.44, radOff: 0.09, anchorY: 0.46, len: 0.64, droopM: 0.05 },
+  { pitch: 0.88, radOff: 0.04, anchorY: 0.46, len: 0.52, droopM: 0.05 },
+];
 
 const emitShrubShoots = (
   leafDraft: PropMeshDraft,
@@ -355,28 +394,32 @@ const emitShrubShoots = (
   rng: () => number,
   lod: FoliageLodTier,
 ): void => {
-  const count = lod === 0 ? 12 : 7;
-  const center: Vec3 = [0, 0.45, 0];
+  const lod0 = lod === 0;
+  const count = lod0 ? 24 : 12;
+  const width = lod0 ? 0.84 : 0.98;
+  const center: Vec3 = [0, 0.48, 0];
   for (let k = 0; k < count; k += 1) {
-    const upper = k >= Math.ceil(count * 0.6);
-    const a = (k / count) * Math.PI * 2 + (rng() - 0.5) * 0.3;
+    const tierIdx = k < count * 0.45 ? 0 : k < count * 0.78 ? 1 : 2;
+    const spec = SHRUB_TIERS[tierIdx]!;
+    const a = k * 2.3999632 + (rng() - 0.5) * 0.24;
+    const rollSign = (k & 1) === 0 ? 0.45 : -0.45;
     emitArchingShoot(
       leafDraft,
       {
-        anchor: [Math.cos(a) * 0.08, upper ? 0.44 : 0.38, Math.sin(a) * 0.08],
-        dir: normalize3([Math.cos(a), upper ? 0.68 : 0.08, Math.sin(a)], 1e-4, [0, 1, 0]),
-        len: upper ? 0.58 : 0.72,
-        width: 0.78,
-        rollAngle: (rng() - 0.5) * 0.7,
+        anchor: [Math.cos(a) * spec.radOff, spec.anchorY, Math.sin(a) * spec.radOff],
+        dir: normalize3([Math.cos(a), spec.pitch, Math.sin(a)], 1e-4, [0, 1, 0]),
+        len: spec.len,
+        width,
+        rollAngle: rollSign + (rng() - 0.5) * 0.3,
         vFoldRad: 0.34,
-        droopM: upper ? 0.04 : 0.16,
+        droopM: spec.droopM,
         crownCenter: center,
-        role: 'prop_leaf_frond',
+        species: 'boxwood',
         tint: BOXWOOD_SHOOT_LIN,
-        baseAo: 0.56,
+        baseAo: 0.72,
       },
       sway,
-      lod === 1,
+      true,
     );
   }
 };
@@ -394,7 +437,7 @@ const emitShrubBerries = (trunkDraft: PropMeshDraft, sway: CrownSwaySpec): void 
   }
 };
 
-/** Builds compact outward-radiating shrub/berry bush across LOD0/1/2. */
+/** Builds compact outward-radiating woody-core shrub/berry bush across LOD0/1/2. */
 export const buildShrubAssembly = (
   trunkDraft: PropMeshDraft,
   leafDraft: PropMeshDraft,
@@ -418,37 +461,17 @@ export const buildShrubAssembly = (
     emitCrossedBoughFans(
       leafDraft,
       [0, 0.52, 0],
-      0.74,
-      0.48,
-      'prop_leaf_frond',
+      0.78,
+      0.5,
+      'boxwood',
       BOXWOOD_SHOOT_LIN,
       sway,
       0.84,
-      4,
+      5,
     );
     return;
   }
-  emitTaperedBranch(
-    trunkDraft,
-    [0, 0, 0],
-    [0, 0.42, 0],
-    0.11,
-    0.06,
-    4,
-    'prop_bark',
-    OAK_BARK_LIN,
-    sway,
-  );
-  emitInnerShadowCore(
-    trunkDraft,
-    [0, 0.46, 0],
-    0.22,
-    0.18,
-    0.22,
-    'prop_leaf_frond',
-    BOXWOOD_CORE_LIN,
-    sway,
-  );
+  emitShrubWoodyCore(trunkDraft, sway, lod === 0);
   emitShrubShoots(leafDraft, sway, rng, lod);
   if (berries && lod === 0) emitShrubBerries(trunkDraft, sway);
 };

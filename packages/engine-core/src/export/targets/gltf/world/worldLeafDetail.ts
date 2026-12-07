@@ -1,6 +1,7 @@
 import { clamp, lerp } from '@ashfox/internal-contracts';
 import { add3, cross3, normalize3, scale3, sub3 } from '../../../../math/vec3';
 import type { LinearRgb } from '../../../../textures/colorSpace';
+import type { ShootSpecies } from '../../../../textures/procedural/shootAtlas';
 import { propRoleUvRect } from './worldAtlas';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 import type { PropSurfaceRole } from './worldAtlasPbr';
@@ -12,6 +13,7 @@ import {
   type PropMeshDraft,
   type Vec3,
 } from './worldPropGrid';
+import { shootQuadrantUvRect } from './worldShootTex';
 
 export interface ShootSpec {
   readonly anchor: Vec3;
@@ -21,8 +23,9 @@ export interface ShootSpec {
   readonly rollAngle: number;
   readonly vFoldRad: number;
   readonly droopM: number;
+  readonly tipLiftM?: number;
   readonly crownCenter: Vec3;
-  readonly role: PropSurfaceRole;
+  readonly species: ShootSpecies;
   readonly tint: LinearRgb;
   readonly baseAo: number;
 }
@@ -34,7 +37,7 @@ const crownOutwardNormal = (p: Vec3, crownCenter: Vec3): Vec3 => {
   return normalize3([rad[0] * 0.85, rad[1] * 0.85 + 0.25, rad[2] * 0.85], 1e-4, [0, 1, 0]);
 };
 
-/** Emits a separate-vertex dual-wound FrontSide quad with crown-outward normals and inner-to-outer AO. */
+/** Emits a separate-vertex dual-wound FrontSide quad bound to the 512px botanical shoot atlas. */
 export const emitDualWoundShootQuad = (
   draft: PropMeshDraft,
   pts: readonly [Vec3, Vec3, Vec3, Vec3],
@@ -46,11 +49,11 @@ export const emitDualWoundShootQuad = (
   ],
   aos: readonly [number, number, number, number],
   crownCenter: Vec3,
-  role: PropSurfaceRole,
+  species: ShootSpecies,
   tint: LinearRgb,
   sway: CrownSwaySpec,
 ): void => {
-  const [u0, v0, u1, v1] = propRoleUvRect(role);
+  const [u0, v0, u1, v1] = shootQuadrantUvRect(species);
   const [du, dv] = [u1 - u0, v1 - v0];
   const normals = pts.map((p) => crownOutwardNormal(p, crownCenter));
   for (const order of [
@@ -113,22 +116,22 @@ const emitWingQuads = (
   ])[],
 ): void => {
   for (const [pts, uvs, aos] of quads) {
-    emitDualWoundShootQuad(draft, pts, uvs, aos, spec.crownCenter, spec.role, spec.tint, sway);
+    emitDualWoundShootQuad(draft, pts, uvs, aos, spec.crownCenter, spec.species, spec.tint, sway);
   }
 };
 
 // prettier-ignore
-const SIMPLE_LEFT_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.02], [0.08, 0.02], [0.14, 0.98]];
+const SIMPLE_LEFT_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.02], [0.06, 0.02], [0.12, 0.98]];
 // prettier-ignore
-const SIMPLE_RIGHT_UV: QuadUvs = [[0.5, 0.98], [0.86, 0.98], [0.92, 0.02], [0.5, 0.02]];
+const SIMPLE_RIGHT_UV: QuadUvs = [[0.5, 0.98], [0.88, 0.98], [0.94, 0.02], [0.5, 0.02]];
 // prettier-ignore
-const FULL_BASE_L_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.48], [0.02, 0.48], [0.16, 0.98]];
+const FULL_BASE_L_UV: QuadUvs = [[0.5, 0.98], [0.5, 0.48], [0.02, 0.48], [0.14, 0.98]];
 // prettier-ignore
-const FULL_TIP_L_UV: QuadUvs = [[0.5, 0.48], [0.5, 0.02], [0.1, 0.02], [0.02, 0.48]];
+const FULL_TIP_L_UV: QuadUvs = [[0.5, 0.48], [0.5, 0.02], [0.08, 0.02], [0.02, 0.48]];
 // prettier-ignore
-const FULL_BASE_R_UV: QuadUvs = [[0.5, 0.98], [0.84, 0.98], [0.98, 0.48], [0.5, 0.48]];
+const FULL_BASE_R_UV: QuadUvs = [[0.5, 0.98], [0.86, 0.98], [0.98, 0.48], [0.5, 0.48]];
 // prettier-ignore
-const FULL_TIP_R_UV: QuadUvs = [[0.5, 0.48], [0.98, 0.48], [0.9, 0.02], [0.5, 0.02]];
+const FULL_TIP_R_UV: QuadUvs = [[0.5, 0.48], [0.98, 0.48], [0.92, 0.02], [0.5, 0.02]];
 
 const emitFullShoot = (
   draft: PropMeshDraft,
@@ -137,7 +140,7 @@ const emitFullShoot = (
   pts: readonly [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3],
 ): void => {
   const [tip, leftBase, rightBase, leftTip, rightTip, mid, leftMid, rightMid] = pts;
-  const midAo = lerp(spec.baseAo, 1.0, 0.62);
+  const midAo = lerp(spec.baseAo, 1.0, 0.58);
   emitWingQuads(draft, spec, sway, [
     [
       [spec.anchor, mid, leftMid, leftBase],
@@ -154,7 +157,7 @@ const emitFullShoot = (
   ]);
 };
 
-/** Emits a 3D V-folded arching leafy shoot (`LOD0`: 4 quads = 16 dual-wound tris; `LOD1`: 2 quads = 8 tris). */
+/** Emits a 3D V-folded arching leafy shoot with optional mid-droop & sunlit tip upturn. */
 export const emitArchingShoot = (
   draft: PropMeshDraft,
   spec: ShootSpec,
@@ -162,9 +165,10 @@ export const emitArchingShoot = (
   simplified = false,
 ): void => {
   const { fwd, rSide, rUp } = shootFrame(spec);
+  const tipLift = spec.tipLiftM ?? 0;
   const tip: Vec3 = [
     spec.anchor[0] + fwd[0] * spec.len,
-    spec.anchor[1] + fwd[1] * spec.len - spec.droopM,
+    spec.anchor[1] + fwd[1] * spec.len - spec.droopM + tipLift,
     spec.anchor[2] + fwd[2] * spec.len,
   ];
   const hw = spec.width * 0.5;
@@ -188,9 +192,10 @@ export const emitArchingShoot = (
     ]);
     return;
   }
+  const midDroop = tipLift > 0 ? spec.droopM * 0.78 : spec.droopM * 0.38;
   const mid: Vec3 = [
     spec.anchor[0] + fwd[0] * spec.len * 0.52,
-    spec.anchor[1] + fwd[1] * spec.len * 0.52 - spec.droopM * 0.35,
+    spec.anchor[1] + fwd[1] * spec.len * 0.52 - midDroop,
     spec.anchor[2] + fwd[2] * spec.len * 0.52,
   ];
   emitFullShoot(draft, spec, sway, [
@@ -205,17 +210,17 @@ export const emitArchingShoot = (
   ]);
 };
 
-/** Emits ultra-lean crossed conical/dome bough fans for LOD2 (`16-24` tris, 0 shadow cost). */
+/** Emits lean crossed conical/dome bough fans for LOD2 (`16-24` tris, 0 shadow cost). */
 export const emitCrossedBoughFans = (
   leafDraft: PropMeshDraft,
   center: Vec3,
   rx: number,
   ry: number,
-  role: PropSurfaceRole,
+  species: ShootSpecies,
   tint: LinearRgb,
   sway: CrownSwaySpec,
   taperTop = 0.82,
-  count = 5,
+  count = 6,
 ): void => {
   const [cx, cy, cz] = center;
   for (let i = 0; i < count; i += 1) {
@@ -230,14 +235,14 @@ export const emitCrossedBoughFans = (
         [cx - ca * rx * taperTop, cy + ry, cz - sa * rx * taperTop],
       ],
       [
-        [0.06, 0.96],
-        [0.94, 0.96],
-        [0.9, 0.04],
-        [0.1, 0.04],
+        [0.05, 0.97],
+        [0.95, 0.97],
+        [0.9, 0.03],
+        [0.1, 0.03],
       ],
-      [0.58, 0.58, 1.0, 1.0],
+      [0.64, 0.64, 1.0, 1.0],
       center,
-      role,
+      species,
       tint,
       sway,
     );
@@ -341,7 +346,7 @@ const OCTA_TRIS: readonly (readonly [number, number, number])[] = [
   [3, 5, 0],
 ];
 
-/** Emits a compact hidden opaque inner shadow blocker (8 tris) inside a crown dome/whorl. */
+/** Emits a compact faceted opaque accent (8 tris, e.g. shrub berry cluster). */
 export const emitInnerShadowCore = (
   draft: PropMeshDraft,
   center: Vec3,
@@ -387,7 +392,7 @@ export const emitInnerShadowCore = (
       draft.normals.push(n[0], n[1], n[2]);
       draft.uvs.push(u0 + du * lu, v0 + dv * lv);
       if (draft.uv1) draft.uv1.push(sway.packedUv1X, crownSwayWeight(pt[0], pt[1], pt[2], sway));
-      draft.colors.corner(tint, 0.75);
+      draft.colors.corner(tint, 0.78);
     }
     draft.indices.push(base, base + 1, base + 2);
   }

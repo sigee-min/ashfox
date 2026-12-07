@@ -33,10 +33,10 @@ const buildFoliageLodBundle = (
   return bundle;
 };
 
-/** Builds LOD1: simplified 4-sided limbs + inner core + 1-quad-per-wing V-boughs (~56-72 tris/tree). */
+/** Builds LOD1: simplified 4-sided limbs + multi-tier V-boughs preserving full crown silhouette. */
 export const buildProceduralPropLod1Bundle = (asset: string): PropGeometryBundle =>
   buildFoliageLodBundle(asset, 1, lod1BundleCache);
 
-/** Builds LOD2: lean 4-sided trunk prism + crossed conical/dome bough fans (16-24 tris/tree, 0 shadow cost). */
+/** Builds LOD2: lean 4-sided trunk prism + crossed conical/dome bough fans (20-24 tris/tree, 0 shadow cost). */
 export const buildProceduralPropLod2Bundle = (asset: string): PropGeometryBundle =>
   buildFoliageLodBundle(asset, 2, lod2BundleCache);
