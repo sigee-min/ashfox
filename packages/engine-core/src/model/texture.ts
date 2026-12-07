@@ -65,10 +65,6 @@ export interface TexturePbrMaterial {
   readonly metallicRoughness?: TexturePbrMapRaster;
   /** Synthesized OpenGL/glTF tangent-space normal raster (RGB around 128,128,255). */
   readonly normal?: TexturePbrMapRaster;
-  /** Optional base64-encoded PNG fallbacks (lazily populated for preview bridges or JSON fixtures). */
-  readonly baseColorPngBase64?: string;
-  readonly metallicRoughnessPngBase64?: string;
-  readonly normalPngBase64?: string;
   /** Optional glTF normalTexture.scale multiplier (defaults to 1 when omitted). */
   readonly normalScale?: number;
 }
@@ -84,14 +80,11 @@ export interface TextureAsset {
   colorSpace: 'srgb' | 'linear';
   renderMode: 'default' | 'emissive' | 'additive' | 'layered';
   renderSides: 'auto' | 'front' | 'double';
-  /** Explicit source raster; generated atlases are not a document mode. */
-  atlasMode?: 'preserve';
   /**
    * Compiler-packed atlas of distinct tiles whose gutters cannot survive a mip chain; its
    * samplers stay single-level. Not a document field.
    */
   packedAtlas?: true;
-  pbrChannel?: 'color' | 'normal' | 'height' | 'mer';
   pbr?: TexturePbrMaterial;
   raster?: TextureRaster;
   metadata?: Readonly<Record<string, string | number | boolean>>;

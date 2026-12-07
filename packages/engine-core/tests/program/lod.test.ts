@@ -359,7 +359,7 @@ const testSelectCubesCursor = (): void => {
   const analysis = {
     totalPartVolume: 90.1,
     boundingBoxVolume: 100,
-    boundingSphere: [0, 0, 0, 1] as const,
+    sphere: [0, 0, 0, 1] as const,
     bounds: { min: [0, 0, 0] as const, max: [1, 1, 1] as const },
     parts,
     lod0TriCount: 60,

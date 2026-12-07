@@ -82,7 +82,6 @@ export const createSceneProject = (): ProjectDocument => {
         colorSpace: 'srgb',
         renderMode: 'default',
         renderSides: 'front',
-        atlasMode: 'preserve',
       },
     },
   };

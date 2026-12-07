@@ -147,9 +147,10 @@ const verifyPosedLodHold = async (
     dispose(): void;
   },
 ): Promise<void> => {
-  const skinnedTier = (name: string) => {
+  const skinnedTier = (name: string, tierIdx: 0 | 1) => {
     const tier = new THREE.Group();
     tier.name = name;
+    tier.userData.ashfoxTier = tierIdx;
     const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
     mesh.bind(new THREE.Skeleton([]));
     tier.add(mesh);
@@ -159,7 +160,8 @@ const verifyPosedLodHold = async (
     const scene = new THREE.Group();
     const proxy = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
     proxy.name = 'knight_LOD2';
-    scene.add(skinnedTier('knight_LOD0'), skinnedTier('knight_LOD1'), proxy);
+    proxy.userData.ashfoxTier = 2;
+    scene.add(skinnedTier('knight_LOD0', 0), skinnedTier('knight_LOD1', 1), proxy);
     const clips = [new THREE.AnimationClip('walk', 1, []), new THREE.AnimationClip('die', 1, [])];
     return { scene, animations: clips };
   };

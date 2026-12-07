@@ -64,16 +64,6 @@ const validateTextures = (document: ExportAdaptedDocument, add: FindingSink): vo
         assetIds: [assetId],
       });
     }
-    if (texture.pbrChannel !== undefined && texture.pbrChannel !== 'color') {
-      add({
-        code: 'format.unsupported_data',
-        severity: 'error',
-        message:
-          'glTF material export currently accepts color textures; normal, height, and MER bindings require an explicit material channel map.',
-        path: `textures.${assetId}.pbrChannel`,
-        assetIds: [assetId],
-      });
-    }
     if (texture.renderMode === 'additive' || texture.renderMode === 'layered') {
       add({
         code: 'format.unsupported_data',

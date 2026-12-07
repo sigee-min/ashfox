@@ -785,7 +785,7 @@ namespace Ashfox.Runtime
                 if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
             }
         }
-        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_foliage_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal))));
+        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal))));
         public void UpdateFlora(float dt)
         {
             if (_disposed || dt <= 0f) return;

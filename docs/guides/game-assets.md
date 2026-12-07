@@ -150,7 +150,7 @@ replace them with one footprint box: that seals doors and interiors.
 ## Runtime budgets and LOD tiers
 
 Exported GLB assets target strict runtime budgets across draw calls, triangles,
-file size, and 3-tier LOD (`*_LOD0`, `*_LOD1`, `*_LOD2` with `MSFT_lod`):
+file size, and 3-tier LOD (`*_LOD0`, `*_LOD1`, `*_LOD2` with `ashfoxTier`/`ashfoxLod`):
 
 | Asset tier | Draw calls | Triangles (LOD0) | GLB size | LOD1 triangle ratio | LOD2 draw calls |
 | --- | --- | --- | --- | --- | --- |

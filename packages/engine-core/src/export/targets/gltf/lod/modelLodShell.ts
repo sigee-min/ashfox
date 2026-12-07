@@ -1,3 +1,4 @@
+import type { GltfAshfoxLodExtras } from '../contract';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -42,7 +43,7 @@ interface ModelPartSize {
 export interface ModelBoundsAnalysis {
   readonly totalPartVolume: number;
   readonly boundingBoxVolume: number;
-  readonly boundingSphere: readonly [number, number, number, number];
+  readonly sphere: GltfAshfoxLodExtras['sphere'];
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
   readonly parts: ReadonlyMap<string, ModelPartSize>;
   readonly lod0TriCount: number;
@@ -53,7 +54,7 @@ export interface ModelLod2Mesh {
   readonly colors: readonly number[];
   readonly indices: readonly number[];
   readonly partCount: number;
-  readonly boundingSphere: readonly [number, number, number, number];
+  readonly sphere: GltfAshfoxLodExtras['sphere'];
 }
 interface BoundsCtx {
   doc: ProjectDocument;
@@ -262,7 +263,7 @@ export const computeModelBoundsAndPartSizes = (document: ProjectDocument): Model
   return {
     totalPartVolume: ctx.vol,
     boundingBoxVolume: dx * dy * dz,
-    boundingSphere: sphere,
+    sphere,
     bounds: { min, max },
     parts: ctx.parts,
     lod0TriCount: ctx.tris,

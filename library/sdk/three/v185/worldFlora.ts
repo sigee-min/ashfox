@@ -166,7 +166,7 @@ export function advanceWaterMaterials(
   }
 }
 
-const FLORA_MATS = new Set(['world_flora_mask', 'world_foliage_mask', 'world_leaf_block', 'world_scatter']);
+const FLORA_MATS = new Set(['world_flora_mask', 'world_leaf_block', 'world_scatter']);
 const isFloraMaterial = (m?: THREE.Material | null): m is THREE.Material =>
   Boolean(m && FLORA_MATS.has(m.name));
 const isNoShadowFloraMat = (m?: THREE.Material | null): boolean =>

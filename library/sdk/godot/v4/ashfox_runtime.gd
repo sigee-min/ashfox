@@ -1146,7 +1146,7 @@ class AshfoxWorldHandle:
 									if not skey.begins_with("|"):
 										_shared_chunk_mats[skey] = sm
 							_track_flora_mat(_surface_mat(mi, s))
-						elif is_ground_s or is_leaf_s or (base_mat != null and (base_mat.resource_name.begins_with("world_flora") or base_mat.resource_name.begins_with("world_foliage_mask"))):
+						elif is_ground_s or is_leaf_s or (base_mat != null and base_mat.resource_name.begins_with("world_flora")):
 							any_flora = true
 							var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
 							if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
@@ -1443,7 +1443,7 @@ class AshfoxWorldHandle:
 		return mi.mesh.surface_get_material(s) if mi.mesh != null else null
 
 	static func _is_flora_mat(mat: Material) -> bool:
-		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_foliage_mask") or mat.resource_name.begins_with("world_leaf_block") or mat.resource_name.begins_with("world_scatter"))
+		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_leaf_block") or mat.resource_name.begins_with("world_scatter"))
 
 	static func _is_flora_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):

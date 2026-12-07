@@ -253,15 +253,7 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
     value,
     path,
     ['roughness', 'metallic'],
-    [
-      'baseColor',
-      'metallicRoughness',
-      'normal',
-      'baseColorPngBase64',
-      'metallicRoughnessPngBase64',
-      'normalPngBase64',
-      'normalScale',
-    ],
+    ['baseColor', 'metallicRoughness', 'normal', 'normalScale'],
     context,
   );
   if (!pbr) return;
@@ -269,13 +261,6 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
   expectBoundedNumber(pbr.metallic, `${path}.metallic`, 1, context);
   for (const key of ['baseColor', 'metallicRoughness', 'normal'] as const) {
     if (hasOwn(pbr, key)) validatePbrMapRaster(pbr[key], `${path}.${key}`, context);
-  }
-  for (const key of [
-    'baseColorPngBase64',
-    'metallicRoughnessPngBase64',
-    'normalPngBase64',
-  ] as const) {
-    if (hasOwn(pbr, key)) expectString(pbr[key], `${path}.${key}`, context);
   }
   if (hasOwn(pbr, 'normalScale')) {
     expectBoundedNumber(pbr.normalScale, `${path}.normalScale`, 2, context);
@@ -298,7 +283,7 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
       'renderMode',
       'renderSides',
     ],
-    ['atlasMode', 'pbrChannel', 'pbr', 'raster', 'metadata'],
+    ['pbr', 'raster', 'metadata'],
     context,
   );
   if (!record) return;
@@ -317,17 +302,6 @@ const validateTexture = (value: unknown, path: string, context: ContractContext)
     context,
   );
   expectLiteral(record.renderSides, ['auto', 'front', 'double'], `${path}.renderSides`, context);
-  if (hasOwn(record, 'atlasMode')) {
-    expectLiteral(record.atlasMode, ['preserve'], `${path}.atlasMode`, context);
-  }
-  if (hasOwn(record, 'pbrChannel')) {
-    expectLiteral(
-      record.pbrChannel,
-      ['color', 'normal', 'height', 'mer'],
-      `${path}.pbrChannel`,
-      context,
-    );
-  }
   if (hasOwn(record, 'pbr')) {
     validateTexturePbr(record.pbr, `${path}.pbr`, context);
   }

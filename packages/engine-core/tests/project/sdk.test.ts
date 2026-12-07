@@ -274,7 +274,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
 
   const goblinGroup = new THREE.Group();
   goblinGroup.name = 'goblin';
-  goblinGroup.userData = { ashfox: { lod: { distances: [0, 12, 30] } } };
+  goblinGroup.userData = { ashfoxLod: { distances: [0, 12, 30] } };
   const lod0 = new THREE.Mesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshBasicMaterial({
@@ -282,8 +282,10 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
     }),
   );
   lod0.name = 'goblin_LOD0';
+  lod0.userData.ashfoxTier = 0;
   const lod1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
   lod1.name = 'goblin_LOD1';
+  lod1.userData.ashfoxTier = 1;
   const anchorTip = new THREE.Object3D();
   anchorTip.name = 'anchor_weapon_tip';
   anchorTip.position.set(1, 2, 3);

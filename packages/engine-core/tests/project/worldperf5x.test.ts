@@ -156,21 +156,21 @@ const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
     return m;
   };
   const shell = mkMesh('custom_wall', { ashfoxRole: 'structure_shell' });
-  const leafCore = mkMesh('canopy_inner', { ashfoxRole: 'leaf_core' });
+  const scatterSolid = mkMesh('tree_trunk', { ashfoxRole: 'scatter_solid' });
   const leafShingle = mkMesh('canopy_shingle', { ashfoxRole: 'leaf_shingle' });
   const interior = mkMesh('prop_mug', { ashfoxRole: 'interior_props' });
   const explicitOff = mkMesh('explicit_off', {
     ashfoxCastShadow: false,
     ashfoxRole: 'structure_shell',
   });
-  root.add(shell, leafCore, leafShingle, interior, explicitOff);
+  root.add(shell, scatterSolid, leafShingle, interior, explicitOff);
   scene.add(root);
   const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 500);
   const atmo = createAshfoxWorldAtmosphere(scene, undefined);
   atmo.attach(root, cam);
   atmo.setEnabled(true);
   assert.equal(shell.castShadow, true);
-  assert.equal(leafCore.castShadow, true);
+  assert.equal(scatterSolid.castShadow, true);
   assert.equal(leafShingle.castShadow, false);
   assert.equal(interior.castShadow, false);
   assert.equal(explicitOff.castShadow, false);
@@ -204,7 +204,7 @@ const assertCsmTexelSnapAndDeclarativeShadow = (): void => {
   atmo.update(cam, 0.016);
   assert.equal(l1.shadow.needsUpdate, true, 'camera move >0.75m refreshes Cascade 1');
   atmo.dispose();
-  [shell, leafCore, leafShingle, interior, explicitOff].forEach((m) => {
+  [shell, scatterSolid, leafShingle, interior, explicitOff].forEach((m) => {
     m.geometry.dispose();
     (m.material as THREE.Material).dispose();
   });
@@ -216,8 +216,10 @@ const assertPlanarReflLodBias = (): void => {
   chunk.name = 'c_0_0';
   const lod0 = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
   lod0.name = 'c_0_0_LOD0';
+  lod0.userData.ashfoxTier = 0;
   const lod1 = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
   lod1.name = 'c_0_0_LOD1';
+  lod1.userData.ashfoxTier = 1;
   lod1.visible = false;
   chunk.add(lod0, lod1);
   const waterMesh = new THREE.Mesh(
@@ -327,7 +329,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
           if (url.includes('cottage.glb')) {
             const shellLod0 = new THREE.Group();
             shellLod0.name = 'cottage_LOD0';
-            shellLod0.userData.ashfoxLod = 0;
+            shellLod0.userData.ashfoxTier = 0;
             shellLod0.add(
               Object.assign(
                 new THREE.Mesh(
@@ -339,7 +341,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
             );
             const shellLod1 = new THREE.Group();
             shellLod1.name = 'cottage_LOD1';
-            shellLod1.userData.ashfoxLod = 1;
+            shellLod1.userData.ashfoxTier = 1;
             shellLod1.add(
               Object.assign(
                 new THREE.Mesh(
@@ -361,9 +363,9 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
             g.add(shellLod0, shellLod1, interior);
             return { scene: g };
           }
-          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxLod + water in streamed c_0_0
+          // Chunk GLB with direct [LOD0, LOD1, LOD2] extras.ashfoxTier + water in streamed c_0_0
           if (url.includes('c_0_0.glb')) {
-            g.userData.ashfox = { lod: { boundingSphere: [-224, 0, -224, 32] } };
+            g.userData.ashfoxLod = { sphere: [-224, 0, -224, 32] };
             const water = Object.assign(
               new THREE.Mesh(
                 new THREE.PlaneGeometry(8, 8),
@@ -378,7 +380,7 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
               new THREE.BoxGeometry(4, 1, 4),
               new THREE.MeshBasicMaterial(),
             );
-            tier.userData.ashfoxLod = t;
+            tier.userData.ashfoxTier = t;
             g.add(tier);
           }
           return { scene: g };
@@ -453,16 +455,16 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     );
     waterCtrl.dispose();
 
-    // buildChunkLodGroup handles direct extras.ashfoxLod root children
+    // buildChunkLodGroup handles direct extras.ashfoxTier root children
     const directChunk = new THREE.Group();
     directChunk.name = 'c_1_1';
     for (const t of [0, 1, 2]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
-      m.userData.ashfoxLod = t;
+      m.userData.ashfoxTier = t;
       directChunk.add(m);
     }
     const chunkLod = buildChunkLodGroup(directChunk);
-    assert.ok(chunkLod && chunkLod.levels.length === 3, 'supports direct extras.ashfoxLod');
+    assert.ok(chunkLod && chunkLod.levels.length === 3, 'supports direct extras.ashfoxTier');
     lod.reset();
   } finally {
     globalThis.fetch = prevFetch;

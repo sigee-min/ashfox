@@ -177,7 +177,6 @@ const encodeSheetAsset = (
     colorSpace: 'srgb',
     renderMode: renderModeForLayer(layer),
     renderSides: renderSidesForLayer(layer),
-    atlasMode: 'preserve',
     ...(packedAtlas ? { packedAtlas: true as const } : {}),
     pbr,
     raster,

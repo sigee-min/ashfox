@@ -146,15 +146,6 @@ const validateTextureIdentity = (
 };
 
 const validateTextureSource = (texture: Texture, path: string, add: FindingSink): void => {
-  if (texture.atlasMode !== undefined && texture.atlasMode !== 'preserve') {
-    add({
-      code: 'texture.invalid_atlas_mode',
-      severity: 'error',
-      message: 'Texture atlas mode must be preserve when provided.',
-      path: `${path}.atlasMode`,
-      assetIds: [texture.id],
-    });
-  }
   if (isInvalidBlob(texture.source)) {
     add({
       code: 'texture.invalid_blob',

@@ -75,13 +75,12 @@ const appendAuxPbrTexture = (
   texture: TextureAsset,
   suffix: string,
   raster: TexturePbrMapRaster | undefined,
-  base64: string | undefined,
   writer: GltfBinaryWriter,
   samplers: GltfSampler[],
   images: GltfImage[],
   gltfTextures: GltfTexture[],
 ): number | undefined => {
-  const bytes = resolvePbrMapPngBytes(raster, base64);
+  const bytes = resolvePbrMapPngBytes(raster);
   if (!bytes) return undefined;
   const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imgIdx = images.length;
@@ -126,7 +125,6 @@ const appendPbrTexturesForEntry = (
     texture,
     'mr',
     texture.pbr?.metallicRoughness,
-    texture.pbr?.metallicRoughnessPngBase64,
     writer,
     acc.samplers,
     acc.images,
@@ -136,7 +134,6 @@ const appendPbrTexturesForEntry = (
     texture,
     'normal',
     texture.pbr?.normal,
-    texture.pbr?.normalPngBase64,
     writer,
     acc.samplers,
     acc.images,

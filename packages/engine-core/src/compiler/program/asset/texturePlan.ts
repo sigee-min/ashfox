@@ -141,7 +141,6 @@ const buildTextureAsset = (
     colorSpace: 'srgb',
     renderMode: prepared.renderMode,
     renderSides: surface.material === 'double' ? 'double' : 'auto',
-    atlasMode: 'preserve',
     ...(composed.pbr ? { pbr: composed.pbr } : {}),
     raster: rasterSpec,
   });

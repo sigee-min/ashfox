@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { resolveAshfoxLodTier, resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
+import { resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
   deduplicateWorldMaterials,
   initPartTextures,
@@ -7,7 +7,6 @@ import {
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 
 const INTERIOR_PROP_CULL_M = 64;
-const STRUCTURE_SHELL_MESH_RE = /(?:_voxels|_lod1_voxels|_lod2|_lod2_horizon|_mesh)$/i;
 
 export interface SettlementPlacement {
   readonly structure: string;
@@ -39,7 +38,7 @@ interface StructureTemplateEntry {
 
 const isInteriorPropsGroup = (obj: THREE.Object3D): boolean => {
   const ud = obj.userData as { ashfoxRole?: string } | undefined;
-  return ud?.ashfoxRole === 'interior_props' || /_interior_props$/i.test(obj.name || '');
+  return ud?.ashfoxRole === 'interior_props';
 };
 
 const markMeshNoShadow = (mesh: THREE.Mesh): void => {
@@ -47,21 +46,17 @@ const markMeshNoShadow = (mesh: THREE.Mesh): void => {
   (mesh.userData as { __ashfoxNoCastShadow?: boolean }).__ashfoxNoCastShadow = true;
 };
 
-const addInteriorGroup = (
-  obj: THREE.Object3D,
-  list: InteriorPropRef[],
-  tagged: Set<THREE.Object3D>,
-): void => {
+const addInteriorGroup = (obj: THREE.Object3D, list: InteriorPropRef[]): void => {
   const grpUd = obj.userData as { cullDistanceM?: number; castShadowInWorld?: boolean };
   const noShadow = grpUd.castShadowInWorld !== true;
   const rawDist =
     typeof grpUd.cullDistanceM === 'number' ? grpUd.cullDistanceM : INTERIOR_PROP_CULL_M;
   const dist = rawDist > 0 ? Math.min(INTERIOR_PROP_CULL_M, rawDist) : INTERIOR_PROP_CULL_M;
   list.push({ obj, pos: obj.getWorldPosition(new THREE.Vector3()), cullDistSq: dist * dist });
+  if (!noShadow) return;
   obj.traverse((sub) => {
-    tagged.add(sub);
     const mesh = sub as THREE.Mesh;
-    if (mesh.isMesh && noShadow) markMeshNoShadow(mesh);
+    if (mesh.isMesh) markMeshNoShadow(mesh);
   });
 };
 
@@ -69,23 +64,8 @@ const registerStructureInteriorProps = (building: THREE.Object3D, root: THREE.Gr
   building.updateMatrixWorld(true);
   const ud = root.userData as { __ashfoxInteriorProps?: InteriorPropRef[] };
   const list = (ud.__ashfoxInteriorProps ??= []);
-  const tagged = new Set<THREE.Object3D>();
   building.traverse((obj) => {
-    if (isInteriorPropsGroup(obj)) addInteriorGroup(obj, list, tagged);
-  });
-  building.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh || tagged.has(mesh)) return;
-    const isShell =
-      STRUCTURE_SHELL_MESH_RE.test(mesh.name || '') ||
-      (mesh.parent !== null && resolveAshfoxLodTier(mesh.parent) !== null);
-    if (isShell) return;
-    markMeshNoShadow(mesh);
-    list.push({
-      obj: mesh,
-      pos: mesh.getWorldPosition(new THREE.Vector3()),
-      cullDistSq: INTERIOR_PROP_CULL_M * INTERIOR_PROP_CULL_M,
-    });
+    if (isInteriorPropsGroup(obj)) addInteriorGroup(obj, list);
   });
 };
 

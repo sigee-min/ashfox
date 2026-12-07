@@ -31,7 +31,6 @@ import { bindWorldRootPom } from './worldWaterPom';
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
   'structure_shell',
-  'leaf_core',
   'scatter_solid',
   'terrain_lod0',
   'terrain_lod1',

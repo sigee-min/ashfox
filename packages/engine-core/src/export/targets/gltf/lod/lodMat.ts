@@ -37,10 +37,9 @@ const ensureLodAuxTexture = (
   st: LodMaterialState,
   name: string,
   raster: TexturePbrMapRaster | undefined,
-  b64: string | undefined,
   samp: number,
 ): number | undefined => {
-  const bytes = resolvePbrMapPngBytes(raster, b64);
+  const bytes = resolvePbrMapPngBytes(raster);
   if (!bytes) return undefined;
   const existing = st.textures.findIndex((t) => t.name === name);
   if (existing >= 0) return existing;
@@ -58,7 +57,7 @@ const resolveTextureBasePng = (
   pre?: PackedStructureLayerAsset,
 ): Uint8Array | undefined => {
   if (pre) return pre.basePng;
-  const pbrBase = resolvePbrMapPngBytes(tex.pbr?.baseColor, tex.pbr?.baseColorPngBase64);
+  const pbrBase = resolvePbrMapPngBytes(tex.pbr?.baseColor);
   if (pbrBase) return pbrBase;
   if (tex.raster)
     return encodeCanonicalPng(rasterizeTextureSpec(tex.width, tex.height, tex.raster));
@@ -97,20 +96,8 @@ const ensureLodTexture = (
     const samp = st.textures[existing]?.sampler ?? 0;
     return {
       tid: existing,
-      mrTid: ensureLodAuxTexture(
-        st,
-        `${tex.name}_mr`,
-        tex.pbr?.metallicRoughness,
-        tex.pbr?.metallicRoughnessPngBase64,
-        samp,
-      ),
-      normalTid: ensureLodAuxTexture(
-        st,
-        `${tex.name}_normal`,
-        tex.pbr?.normal,
-        tex.pbr?.normalPngBase64,
-        samp,
-      ),
+      mrTid: ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp),
+      normalTid: ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp),
     };
   }
   const pre = preEncoded?.get(tex.id);
@@ -126,16 +113,10 @@ const ensureLodTexture = (
   const tid = st.textures.push({ sampler: samp, source: img, name: tex.name }) - 1;
   const mrTid =
     pushLodAuxBytes(st, `${tex.name}_mr`, pre?.mrPng, samp) ??
-    ensureLodAuxTexture(
-      st,
-      `${tex.name}_mr`,
-      tex.pbr?.metallicRoughness,
-      tex.pbr?.metallicRoughnessPngBase64,
-      samp,
-    );
+    ensureLodAuxTexture(st, `${tex.name}_mr`, tex.pbr?.metallicRoughness, samp);
   const normalTid =
     pushLodAuxBytes(st, `${tex.name}_normal`, pre?.normalPng, samp) ??
-    ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, tex.pbr?.normalPngBase64, samp);
+    ensureLodAuxTexture(st, `${tex.name}_normal`, tex.pbr?.normal, samp);
   return { tid, mrTid, normalTid };
 };
 
@@ -243,12 +224,9 @@ export const encodeOrderedGltfTextures = (
     const png = resolveTextureBasePng(tex, pre)!;
     const sampIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(tex));
     texIndexById.set(tex.id, pushPng(png, tex.name, sampIdx));
-    const mrBytes =
-      pre?.mrPng ??
-      resolvePbrMapPngBytes(tex.pbr?.metallicRoughness, tex.pbr?.metallicRoughnessPngBase64);
+    const mrBytes = pre?.mrPng ?? resolvePbrMapPngBytes(tex.pbr?.metallicRoughness);
     if (mrBytes) mrTexIndexById.set(tex.id, pushPng(mrBytes, `${tex.name}_mr`, sampIdx));
-    const nBytes =
-      pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal, tex.pbr?.normalPngBase64);
+    const nBytes = pre?.normalPng ?? resolvePbrMapPngBytes(tex.pbr?.normal);
     if (nBytes) normalTexIndexById.set(tex.id, pushPng(nBytes, `${tex.name}_normal`, sampIdx));
   }
   return {

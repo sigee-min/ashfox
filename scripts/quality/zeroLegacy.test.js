@@ -50,6 +50,10 @@ try {
   );
   writeFile(fixture, 'packages/render-core/src/worldLoader.ts', 'export const load = () => 1;\n');
   writeFile(fixture, 'scripts/landing/viewer/scene.js', 'export const initScene = () => {};\n');
+  writeFile(fixture, 'library/std/core/sample.ashfox', 'ashfox 1\nmodule sample {}\n');
+  writeFile(fixture, 'showcase/assets/worlds/sample.ashfox', 'ashfox 1\nworld sample {}\n');
+  writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nUses canonical `ashfoxTier`.\n');
+  writeFile(fixture, 'skills/ashfox/SKILL.md', '# Ashfox\nUse `buildings { ... }`.\n');
 
   assert.deepStrictEqual(
     zeroLegacyViolations(fixture),
@@ -117,12 +121,24 @@ try {
   );
   assert.ok(RETIRED_FILES.length >= 35, 'retired file registry covers all deleted legacy modules');
 
-  // 3. Retired legacy tokens in production source must fail
+  // 3. Retired legacy tokens in production source, .ashfox, docs/, and skills/ashfox/ must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\nconst wsC = ['world_foliage_mask', 'leaf_core', 'baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'pbrChannel', 'atlasMode', 'LEGACY_MARKER', 'STRUCTURE_SHELL_MESH_RE'];\n",
   );
+  writeFile(
+    fixture,
+    'library/std/core/bad.ashfox',
+    'ashfox 1\n// prop_bark_top grass_lip moss_lip snow_lip\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/worlds/bad.ashfox',
+    'ashfox 1\n// MSFT_screencoverage KHR_materials_ior\n',
+  );
+  writeFile(fixture, 'docs/language/bad.md', 'Legacy `MSFT_lod` and `KHR_materials_ior`.\n');
+  writeFile(fixture, 'skills/ashfox/SKILL.md', 'Legacy `MSFT_lod` and `world_foliage_mask`.\n');
   writeFile(
     fixture,
     'library/sdk/three/v185/worldPost.ts',
@@ -145,9 +161,15 @@ try {
   );
   const tokenFindings = retiredTokenViolations(fixture).map((v) => `${v.file}:${v.token}`);
   assert.deepStrictEqual(tokenFindings, [
+    'docs/language/bad.md:MSFT_lod',
+    'docs/language/bad.md:KHR_materials_ior',
     'library/sdk/three/v185/worldPost.ts:EffectComposer',
     'library/sdk/unity/v6/AshfoxRuntime.cs:SetPropertyBlock',
     'library/sdk/unity/v6/AshfoxRuntime.cs:GetPropertyBlock',
+    'library/std/core/bad.ashfox:prop_bark_top',
+    'library/std/core/bad.ashfox:grass_lip',
+    'library/std/core/bad.ashfox:moss_lip',
+    'library/std/core/bad.ashfox:snow_lip',
     'packages/engine-core/src/export/bad.ts:MSFT_lod',
     'packages/engine-core/src/export/bad.ts:KHR_materials_ior',
     'packages/engine-core/src/export/bad.ts:grass_lip',
@@ -171,6 +193,15 @@ try {
     'packages/engine-core/src/export/bad.ts:parseTopPlaceStmt',
     'packages/engine-core/src/export/bad.ts:parsePlacementStmt',
     'packages/engine-core/src/export/bad.ts:glass_color',
+    'packages/engine-core/src/export/bad.ts:world_foliage_mask',
+    'packages/engine-core/src/export/bad.ts:leaf_core',
+    'packages/engine-core/src/export/bad.ts:baseColorPngBase64',
+    'packages/engine-core/src/export/bad.ts:metallicRoughnessPngBase64',
+    'packages/engine-core/src/export/bad.ts:normalPngBase64',
+    'packages/engine-core/src/export/bad.ts:pbrChannel',
+    'packages/engine-core/src/export/bad.ts:atlasMode',
+    'packages/engine-core/src/export/bad.ts:LEGACY_MARKER',
+    'packages/engine-core/src/export/bad.ts:STRUCTURE_SHELL_MESH_RE',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
     'showcase/assets/structures/bad.ashfox:TavernBar',
     'showcase/assets/structures/bad.ashfox:HearthDining',
@@ -186,6 +217,10 @@ try {
     'showcase/assets/structures/bad.ashfox:CornerHall',
     'showcase/assets/structures/bad.ashfox:CrossHall',
     'showcase/assets/structures/bad.ashfox:BossGate',
+    'showcase/assets/worlds/bad.ashfox:MSFT_screencoverage',
+    'showcase/assets/worlds/bad.ashfox:KHR_materials_ior',
+    'skills/ashfox/SKILL.md:MSFT_lod',
+    'skills/ashfox/SKILL.md:world_foliage_mask',
   ]);
 
   // 4. Duplicate clamp01 / fnv1a32 / mulberry32 declarations in engine-core/src must fail

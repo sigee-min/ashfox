@@ -276,6 +276,6 @@ export const buildModelLod2Mesh = (document: ProjectDocument): ModelLod2Mesh => 
     colors: ctx.colors,
     indices: ctx.indices,
     partCount: ctx.partCount,
-    boundingSphere: a.boundingSphere,
+    sphere: a.sphere,
   };
 };
