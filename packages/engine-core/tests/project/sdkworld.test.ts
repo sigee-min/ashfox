@@ -47,7 +47,7 @@ world skyward_vale {
     kind = lighthouse; at = (0, -28); elevation = 36; visibility_from = [(-26, 20)];
   }
   zone frost_hollow {
-    bounds = ((-8, -8), (24, 24)); danger = 2; patrol_routes = [(4, 4), (16, 12)];
+    bounds = ((-8, -8), (24, 24)); danger = 2; patrol_routes = [[(4, 4), (16, 12)]];
     encounter {
       cooldown = 30; max_active = 4;
       entry timber_wolf { weight = 2; count = (6, 10); time = night; crowd = 3; }

@@ -65,18 +65,15 @@ structure l_wing {
     ridge = "minecraft:dark_oak_slab[type=bottom]";
     glass = "minecraft:glass_pane";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    lamp = "minecraft:lantern[hanging=false]";
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
+    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
     facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
     facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
   }
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
-  furnish wing { hang { block = lamp; at = ceiling_center; drop = 1b; } }
   ${reverseOrder ? `${roofB}\n  ${roofA}` : `${roofA}\n  ${roofB}`}
 }`;
 };
@@ -133,14 +130,12 @@ structure hip_hut {
     stair = "minecraft:spruce_stairs";
     ridge = "minecraft:spruce_slab[type=bottom]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    lamp = "minecraft:lantern[hanging=false]";
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; }
+    room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
   roof { on = hall; style = hip; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; under_eave = true; }
 }`;
   const built = compileOne(src, 'hip.ashfox');
@@ -166,20 +161,17 @@ structure contrasting_trim {
     ridge = "minecraft:deepslate_tile_slab[type=bottom]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
     glass = "minecraft:glass_pane";
-    lamp = "minecraft:lantern[hanging=false]";
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
-    room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; }
+    room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
     facade hall.south { arch { at = 3b; width = 2b; height = 3b; } }
     facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade loft.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade loft.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
-  furnish loft { hang { block = lamp; at = ceiling_center; drop = 1b; } }
   roof { from = (0b, 5b, 1b); to = (7b, 13b, 13b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
   roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
 }`;
@@ -222,17 +214,14 @@ structure quartz_valleys {
     purpur_stair = "minecraft:purpur_stairs";
     purpur_ridge = "minecraft:purpur_slab[type=bottom]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    lamp = "minecraft:lantern[hanging=false]";
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; }
+    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
     facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
   }
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
-  furnish wing { hang { block = lamp; at = ceiling_center; drop = 1b; } }
   roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
   roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = purpur_stair; ridge = purpur_ridge; gable = wall; }
 }`;

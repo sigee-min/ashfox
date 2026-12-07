@@ -24,6 +24,7 @@ const {
 } = require('./moduleGraph');
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
+  ashfoxLineLengthViolations,
   disableDirectiveViolations,
   inlineSdkStringViolations,
   rawGlbMagicViolations,
@@ -297,6 +298,7 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines, ctx),
     disableDirectives: disableDirectiveViolations(repoRoot, ctx),
     viewerPrivileges: viewerPrivilegeViolations(repoRoot, ctx),
+    overlongAshfoxLines: ashfoxLineLengthViolations(repoRoot),
   };
 };
 
@@ -402,6 +404,11 @@ const reportArchitectureFindings = (findings) => {
     (f) =>
       `architecture: forbidden bespoke viewer shader/post token "${f.token}" in ${f.file}:${f.line} (must mount canonical @ashfox/engine-core runtime)`,
   );
+  printFindings(
+    findings.overlongAshfoxLines,
+    (f) =>
+      `architecture: .ashfox line ${f.file}:${f.line} has ${f.length} chars (max ${f.maxLength}); format cleanly instead of minifying`,
+  );
 };
 
 const main = () => {
@@ -425,6 +432,7 @@ const main = () => {
 if (require.main === module) main();
 
 module.exports = {
+  ashfoxLineLengthViolations,
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,

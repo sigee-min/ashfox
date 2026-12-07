@@ -75,19 +75,8 @@ module zombie {
     gain = smooth(0: 0.66 -> 0.5: 0.92 -> 1: 0.66);
   }
 
-  export seq zombie_bite {
-    start = 0ms;
-    step bite { voice = zombie_bite; at = 0ms; duration = 360ms; vary_gain = 92%..108%; }
-  }
-
   export seq bite_snap {
     start = 0ms;
     step snap { voice = zombie_bite; at = 0ms; duration = 240ms; vary_gain = 92%..108%; }
-  }
-
-  export seq feed_tear {
-    start = 0ms;
-    step tear { voice = zombie_bite; at = 0ms; duration = 300ms; vary_gain = 92%..108%; }
-    step groan { voice = zombie_groan; at = 90ms; duration = 620ms; vary_gain = 92%..108%; }
   }
 }

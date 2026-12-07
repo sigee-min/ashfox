@@ -210,7 +210,6 @@ const stationHasAccess = (ctx: AuditCtx, p: InteriorPropSpec): boolean => {
       p.kind === 'counter' ||
       p.kind === 'l_counter' ||
       p.kind === 'terminal' ||
-      p.kind === 'terminals' ||
       p.kind === 'console_terminal';
     if (!isDeskOrCounter) return false;
     const hasPairedSeat = front.some(([x, z]) => {

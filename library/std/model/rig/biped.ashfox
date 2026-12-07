@@ -84,51 +84,6 @@ module biped {
     bind right_foot { parent_origin = (0u, -4.5u, 0u); }
   }
 
-  export skeleton StandardBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 12u, 0u); }
-    bind spine { parent_origin = (0u, 2u, 0u); }
-    bind chest { parent_origin = (0u, 3.5u, 0u); }
-    bind neck { parent_origin = (0u, 6u, 0u); }
-    bind head { parent_origin = (0u, 1.5u, 0u); }
-    bind left_arm { parent_origin = (-5.5u, 4.5u, 0u); }
-    bind left_forearm { parent_origin = (0u, -5.5u, 0u); }
-    bind left_hand { parent_origin = (0u, -4.5u, 0u); }
-    bind right_arm { parent_origin = (5.5u, 4.5u, 0u); }
-    bind right_forearm { parent_origin = (0u, -5.5u, 0u); }
-    bind right_hand { parent_origin = (0u, -4.5u, 0u); }
-    bind weapon { parent_origin = (0u, -1.5u, -0.5u); }
-    bind left_leg { parent_origin = (-2u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -6u, 0u); }
-    bind left_foot { parent_origin = (0u, -4.5u, 0u); }
-    bind right_leg { parent_origin = (2u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -6u, 0u); }
-    bind right_foot { parent_origin = (0u, -4.5u, 0u); }
-  }
-
-  // Stylized 2.5-head-ratio SD biped (25u total) on the canonical 19-joint BipedRig.
-  export skeleton ChibiBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 6u, 0u); }
-    bind spine { parent_origin = (0u, 1.5u, 0u); }
-    bind chest { parent_origin = (0u, 2.5u, 0u); }
-    bind neck { parent_origin = (0u, 4.5u, 0u); }
-    bind head { parent_origin = (0u, 0.5u, 0u); }
-    bind left_arm { parent_origin = (-4.5u, 4u, 0u); }
-    bind left_forearm { parent_origin = (0u, -3u, 0u); }
-    bind left_hand { parent_origin = (0u, -2.5u, 0u); }
-    bind right_arm { parent_origin = (4.5u, 4u, 0u); }
-    bind right_forearm { parent_origin = (0u, -3u, 0u); }
-    bind right_hand { parent_origin = (0u, -2.5u, 0u); }
-    bind weapon { parent_origin = (0u, -1u, -1u); }
-    bind left_leg { parent_origin = (-2u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -3u, 0u); }
-    bind left_foot { parent_origin = (0u, -1.5u, 0u); }
-    bind right_leg { parent_origin = (2u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -3u, 0u); }
-    bind right_foot { parent_origin = (0u, -1.5u, 0u); }
-  }
-
   // Compact hunched goblin proportions (~30u total) on the canonical BipedRig.
   export skeleton GoblinBipedSkeleton implements BipedRig {
     bind root { parent_origin = (0u, 0u, 0u); }
@@ -173,29 +128,6 @@ module biped {
     bind right_leg { parent_origin = (2.7u, 0u, 0u); }
     bind right_shin { parent_origin = (0u, -3.5u, 0u); }
     bind right_foot { parent_origin = (0u, -2.2u, 0u); }
-  }
-
-  // Heavy tank brute proportions (~38u total) on the canonical BipedRig.
-  export skeleton BruteBipedSkeleton implements BipedRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind pelvis { parent_origin = (0u, 14u, 0u); }
-    bind spine { parent_origin = (0u, 3u, 0u); }
-    bind chest { parent_origin = (0u, 5u, 0u); }
-    bind neck { parent_origin = (0u, 6u, -1u); }
-    bind head { parent_origin = (0u, 2u, -1u); }
-    bind left_arm { parent_origin = (-10u, 5u, -1u); }
-    bind left_forearm { parent_origin = (0u, -6.5u, 0u); }
-    bind left_hand { parent_origin = (0u, -5.5u, -1u); }
-    bind right_arm { parent_origin = (10u, 5u, -1u); }
-    bind right_forearm { parent_origin = (0u, -6.5u, 0u); }
-    bind right_hand { parent_origin = (0u, -5.5u, -1u); }
-    bind weapon { parent_origin = (0u, -2u, -1.5u); }
-    bind left_leg { parent_origin = (-4u, 0u, 0u); }
-    bind left_shin { parent_origin = (0u, -7u, 0u); }
-    bind left_foot { parent_origin = (0u, -5.5u, 0u); }
-    bind right_leg { parent_origin = (4u, 0u, 0u); }
-    bind right_shin { parent_origin = (0u, -7u, 0u); }
-    bind right_foot { parent_origin = (0u, -5.5u, 0u); }
   }
 
   // 1.5x Warlord frame on the canonical BipedRig.

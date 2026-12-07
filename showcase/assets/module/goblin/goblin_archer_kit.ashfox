@@ -125,8 +125,18 @@ module goblin_archer_kit {
   // with the bow vertical, the body side-on (-62deg yaw) and the head turned back to the target.
   export motion biped_bow_draw for biped.BipedRig {
     duration=0.65s; fps=30; loop=hold_on_last_frame; rest_relative=true;
-    pose nocked { pelvis.position=(0u,-0.2u,0u); spine.rotation=(-1deg,-14deg,0); chest.rotation=(-2deg,-20deg,0); neck.rotation=(2deg,14deg,0); head.rotation=(2deg,20deg,0); left_arm.rotation=(85.4deg,8.3deg,14.3deg); left_forearm.rotation=(0.6deg,0deg,0deg); left_hand.rotation=(-64.1deg,-9.4deg,1.2deg); right_arm.rotation=(56.9deg,32.8deg,-27.8deg); right_forearm.rotation=(64.4deg,0deg,0deg); right_hand.rotation=(2deg,-0deg,-20deg); weapon.rotation=(-28.2deg,0deg,24.7deg); left_leg.rotation=(8deg,0,-2deg); left_shin.rotation=(-12deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-6deg,0,2deg); right_shin.rotation=(-6deg,0,0); right_foot.rotation=(12deg,0,-2deg); }
-    pose drawn { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    pose nocked {
+      pelvis.position=(0u,-0.2u,0u); spine.rotation=(-1deg,-14deg,0); chest.rotation=(-2deg,-20deg,0); neck.rotation=(2deg,14deg,0); head.rotation=(2deg,20deg,0); left_arm.rotation=(85.4deg,8.3deg,14.3deg);
+      left_forearm.rotation=(0.6deg,0deg,0deg); left_hand.rotation=(-64.1deg,-9.4deg,1.2deg); right_arm.rotation=(56.9deg,32.8deg,-27.8deg); right_forearm.rotation=(64.4deg,0deg,0deg); right_hand.rotation=(2deg,-0deg,-20deg);
+      weapon.rotation=(-28.2deg,0deg,24.7deg); left_leg.rotation=(8deg,0,-2deg); left_shin.rotation=(-12deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-6deg,0,2deg); right_shin.rotation=(-6deg,0,0);
+      right_foot.rotation=(12deg,0,-2deg);
+    }
+    pose drawn {
+      pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg);
+      left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg);
+      weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(22deg,0,-4deg);
+    }
     at 0s pose nocked smooth;
     at 0.65s pose drawn ease_out;
     expression face { at 0s=neutral; at 0.35s=snarl; }
@@ -135,8 +145,18 @@ module goblin_archer_kit {
   // Full-draw hold: nock anchored under the right ear, bow arm locked toward the target, small breathing sway.
   export motion biped_bow_aim_hold for biped.BipedRig {
     duration=1.4s; fps=24; loop=loop; rest_relative=true;
-    pose hold_a { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
-    pose hold_b { pelvis.position=(0u,-0.55u,0.2u); spine.rotation=(-2.5deg,-26.5deg,0); chest.rotation=(-4.5deg,-36.5deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4.5deg,39deg,0); left_arm.rotation=(94.5deg,27.2deg,10deg); left_forearm.rotation=(30.2deg,0deg,0deg); left_hand.rotation=(-63.3deg,52.1deg,-65.9deg); right_arm.rotation=(55.9deg,63deg,15.1deg); right_forearm.rotation=(100.1deg,0deg,0deg); right_hand.rotation=(26.1deg,1deg,-16.3deg); weapon.rotation=(-50.4deg,0deg,1.2deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
+    pose hold_a {
+      pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg);
+      left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg);
+      weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(22deg,0,-4deg);
+    }
+    pose hold_b {
+      pelvis.position=(0u,-0.55u,0.2u); spine.rotation=(-2.5deg,-26.5deg,0); chest.rotation=(-4.5deg,-36.5deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4.5deg,39deg,0); left_arm.rotation=(94.5deg,27.2deg,10deg);
+      left_forearm.rotation=(30.2deg,0deg,0deg); left_hand.rotation=(-63.3deg,52.1deg,-65.9deg); right_arm.rotation=(55.9deg,63deg,15.1deg); right_forearm.rotation=(100.1deg,0deg,0deg); right_hand.rotation=(26.1deg,1deg,-16.3deg);
+      weapon.rotation=(-50.4deg,0deg,1.2deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(22deg,0,-4deg);
+    }
     at 0s pose hold_a smooth;
     at 0.7s pose hold_b smooth;
     at 1.4s pose hold_a smooth;
@@ -147,9 +167,24 @@ module goblin_archer_kit {
   // away with the next one hanging point-down) while the bow arm recoils and settles to the ready idle.
   export motion biped_bow_release for biped.BipedRig {
     duration=0.45s; fps=60; loop=once; rest_relative=true;
-    pose loaded { pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg); weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
-    pose flick { pelvis.position=(0u,-0.3u,0.5u); spine.rotation=(-1deg,-24deg,0); chest.rotation=(-2deg,-32deg,0); neck.rotation=(3deg,22deg,0); head.rotation=(2deg,34deg,0); left_arm.rotation=(95deg,30.4deg,10deg); left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg); weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(22deg,0,-4deg); }
-    pose settle { pelvis.position=(0u,-0.4u,0u); spine.rotation=(-3deg,-6deg,0); chest.rotation=(-2deg,-4deg,0); neck.rotation=(0deg,0deg,0); head.rotation=(4deg,8deg,0); left_arm.rotation=(5.5deg,34.3deg,-15.3deg); left_forearm.rotation=(88.8deg,0deg,0deg); left_hand.rotation=(-97.8deg,3.3deg,26.2deg); right_arm.rotation=(12deg,-4deg,8deg); right_forearm.rotation=(34deg,0,0); right_hand.rotation=(0deg,0deg,0deg); weapon.rotation=(-30deg,0deg,0deg); left_leg.rotation=(10deg,0,-4deg); left_shin.rotation=(-14deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-4deg,0,4deg); right_shin.rotation=(-8deg,0,0); right_foot.rotation=(12deg,0,-2deg); }
+    pose loaded {
+      pelvis.position=(0u,-0.45u,0.2u); spine.rotation=(-2deg,-26deg,0); chest.rotation=(-4deg,-36deg,0); neck.rotation=(3deg,24deg,0); head.rotation=(4deg,38deg,0); left_arm.rotation=(95deg,30.4deg,10deg);
+      left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(52.8deg,64.6deg,19deg); right_forearm.rotation=(101.9deg,0deg,0deg); right_hand.rotation=(18.9deg,1.9deg,-12.9deg);
+      weapon.rotation=(-45.5deg,0deg,0.4deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(22deg,0,-4deg);
+    }
+    pose flick {
+      pelvis.position=(0u,-0.3u,0.5u); spine.rotation=(-1deg,-24deg,0); chest.rotation=(-2deg,-32deg,0); neck.rotation=(3deg,22deg,0); head.rotation=(2deg,34deg,0); left_arm.rotation=(95deg,30.4deg,10deg);
+      left_forearm.rotation=(25.2deg,0deg,0deg); left_hand.rotation=(-59.8deg,49.8deg,-66.5deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg);
+      weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-24deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(22deg,0,-4deg);
+    }
+    pose settle {
+      pelvis.position=(0u,-0.4u,0u); spine.rotation=(-3deg,-6deg,0); chest.rotation=(-2deg,-4deg,0); neck.rotation=(0deg,0deg,0); head.rotation=(4deg,8deg,0); left_arm.rotation=(5.5deg,34.3deg,-15.3deg);
+      left_forearm.rotation=(88.8deg,0deg,0deg); left_hand.rotation=(-97.8deg,3.3deg,26.2deg); right_arm.rotation=(12deg,-4deg,8deg); right_forearm.rotation=(34deg,0,0); right_hand.rotation=(0deg,0deg,0deg);
+      weapon.rotation=(-30deg,0deg,0deg); left_leg.rotation=(10deg,0,-4deg); left_shin.rotation=(-14deg,0,0); left_foot.rotation=(4deg,0,2deg); right_leg.rotation=(-4deg,0,4deg); right_shin.rotation=(-8deg,0,0);
+      right_foot.rotation=(12deg,0,-2deg);
+    }
     at 0s pose loaded snap;
     at 0.06s pose flick ease_out;
     at 0.45s pose settle smooth;
@@ -161,9 +196,24 @@ module goblin_archer_kit {
   // Arcing volley: lean back, draw to the ear with the arrow pitched ~37deg skyward, loose, recover.
   export motion volley for biped.BipedRig {
     duration=1.5s; fps=30; loop=once; rest_relative=true;
-    pose nock { pelvis.position=(0u,-0.4u,0.2u); spine.rotation=(2deg,-20deg,0); chest.rotation=(4deg,-28deg,0); neck.rotation=(-2deg,18deg,0); head.rotation=(-4deg,28deg,0); left_arm.rotation=(96.8deg,20.7deg,4.6deg); left_forearm.rotation=(0.7deg,0deg,0deg); left_hand.rotation=(-64.8deg,26deg,-31.5deg); right_arm.rotation=(87.7deg,38deg,-41.3deg); right_forearm.rotation=(46.7deg,0deg,0deg); right_hand.rotation=(1.4deg,-0.4deg,-26.4deg); weapon.rotation=(-11.5deg,0deg,31.8deg); left_leg.rotation=(14deg,0,-4deg); left_shin.rotation=(-18deg,0,0); left_foot.rotation=(6deg,0,2deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-10deg,0,0); right_foot.rotation=(18deg,0,-2deg); }
-    pose sky_draw { pelvis.position=(0u,-0.9u,0.6u); spine.rotation=(10deg,-26deg,0); chest.rotation=(16deg,-36deg,0); neck.rotation=(8deg,24deg,0); head.rotation=(10deg,36deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg); left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(44.8deg,101.8deg,61.2deg); right_forearm.rotation=(57.7deg,0deg,0deg); right_hand.rotation=(7.7deg,1.4deg,-9.8deg); weapon.rotation=(-19.5deg,0deg,17.2deg); left_leg.rotation=(18deg,0,-4deg); left_shin.rotation=(-26deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-14deg,0,0); right_foot.rotation=(26deg,0,-4deg); }
-    pose loosed { pelvis.position=(0u,-0.6u,0.8u); spine.rotation=(12deg,-22deg,0); chest.rotation=(18deg,-30deg,0); neck.rotation=(8deg,20deg,0); head.rotation=(12deg,30deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg); left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg); weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-22deg,0,0); left_foot.rotation=(6deg,0,4deg); right_leg.rotation=(-14deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(24deg,0,-4deg); }
+    pose nock {
+      pelvis.position=(0u,-0.4u,0.2u); spine.rotation=(2deg,-20deg,0); chest.rotation=(4deg,-28deg,0); neck.rotation=(-2deg,18deg,0); head.rotation=(-4deg,28deg,0); left_arm.rotation=(96.8deg,20.7deg,4.6deg);
+      left_forearm.rotation=(0.7deg,0deg,0deg); left_hand.rotation=(-64.8deg,26deg,-31.5deg); right_arm.rotation=(87.7deg,38deg,-41.3deg); right_forearm.rotation=(46.7deg,0deg,0deg); right_hand.rotation=(1.4deg,-0.4deg,-26.4deg);
+      weapon.rotation=(-11.5deg,0deg,31.8deg); left_leg.rotation=(14deg,0,-4deg); left_shin.rotation=(-18deg,0,0); left_foot.rotation=(6deg,0,2deg); right_leg.rotation=(-10deg,0,4deg); right_shin.rotation=(-10deg,0,0);
+      right_foot.rotation=(18deg,0,-2deg);
+    }
+    pose sky_draw {
+      pelvis.position=(0u,-0.9u,0.6u); spine.rotation=(10deg,-26deg,0); chest.rotation=(16deg,-36deg,0); neck.rotation=(8deg,24deg,0); head.rotation=(10deg,36deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg);
+      left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(44.8deg,101.8deg,61.2deg); right_forearm.rotation=(57.7deg,0deg,0deg); right_hand.rotation=(7.7deg,1.4deg,-9.8deg);
+      weapon.rotation=(-19.5deg,0deg,17.2deg); left_leg.rotation=(18deg,0,-4deg); left_shin.rotation=(-26deg,0,0); left_foot.rotation=(8deg,0,4deg); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-14deg,0,0);
+      right_foot.rotation=(26deg,0,-4deg);
+    }
+    pose loosed {
+      pelvis.position=(0u,-0.6u,0.8u); spine.rotation=(12deg,-22deg,0); chest.rotation=(18deg,-30deg,0); neck.rotation=(8deg,20deg,0); head.rotation=(12deg,30deg,0); left_arm.rotation=(110deg,-28.3deg,-4.6deg);
+      left_forearm.rotation=(0.3deg,0deg,0deg); left_hand.rotation=(-73.6deg,-24.6deg,13.8deg); right_arm.rotation=(10deg,30deg,100deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(10deg,0,-10deg);
+      weapon.rotation=(0deg,0deg,0deg); left_leg.rotation=(16deg,0,-4deg); left_shin.rotation=(-22deg,0,0); left_foot.rotation=(6deg,0,4deg); right_leg.rotation=(-14deg,0,4deg); right_shin.rotation=(-12deg,0,0);
+      right_foot.rotation=(24deg,0,-4deg);
+    }
     at 0s pose nock smooth;
     at 0.55s pose sky_draw ease_out;
     at 0.9s pose sky_draw anticipate(0.2);
@@ -178,8 +228,16 @@ module goblin_archer_kit {
   // with the torso rotating through; the flint spike on the upper tip leads.
   export motion bow_bash for biped.BipedRig {
     duration=0.8s; fps=30; loop=once; rest_relative=true;
-    pose coil { pelvis.position=(0u,-0.8u,0.4u); spine.rotation=(4deg,16deg,0); chest.rotation=(6deg,22deg,0); head.rotation=(0,-14deg,0); left_arm.rotation=(60deg,-3.8deg,-5.3deg); left_forearm.rotation=(28.7deg,0deg,0deg); left_hand.rotation=(-25.7deg,-21.3deg,58.6deg); right_arm.rotation=(20deg,0,14deg); right_forearm.rotation=(40deg,0,0); weapon.rotation=(-30deg,0,0); left_leg.rotation=(-8deg,0,-4deg); left_shin.rotation=(-10deg,0,0); right_leg.rotation=(18deg,0,4deg); right_shin.rotation=(-24deg,0,0); right_foot.rotation=(8deg,0,0); }
-    pose swat { pelvis.position=(0u,-1.2u,-0.8u); spine.rotation=(-8deg,-18deg,0); chest.rotation=(-10deg,-26deg,0); head.rotation=(-4deg,18deg,0); left_arm.rotation=(87.3deg,4.2deg,13deg); left_forearm.rotation=(3.5deg,0deg,0deg); left_hand.rotation=(-88.2deg,44.9deg,-79.5deg); right_arm.rotation=(-10deg,0,10deg); right_forearm.rotation=(30deg,0,0); weapon.rotation=(-20deg,0,0); left_leg.rotation=(30deg,0,-4deg); left_shin.rotation=(-40deg,0,0); left_foot.rotation=(12deg,0,0); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(20deg,0,0); }
+    pose coil {
+      pelvis.position=(0u,-0.8u,0.4u); spine.rotation=(4deg,16deg,0); chest.rotation=(6deg,22deg,0); head.rotation=(0,-14deg,0); left_arm.rotation=(60deg,-3.8deg,-5.3deg); left_forearm.rotation=(28.7deg,0deg,0deg);
+      left_hand.rotation=(-25.7deg,-21.3deg,58.6deg); right_arm.rotation=(20deg,0,14deg); right_forearm.rotation=(40deg,0,0); weapon.rotation=(-30deg,0,0); left_leg.rotation=(-8deg,0,-4deg); left_shin.rotation=(-10deg,0,0);
+      right_leg.rotation=(18deg,0,4deg); right_shin.rotation=(-24deg,0,0); right_foot.rotation=(8deg,0,0);
+    }
+    pose swat {
+      pelvis.position=(0u,-1.2u,-0.8u); spine.rotation=(-8deg,-18deg,0); chest.rotation=(-10deg,-26deg,0); head.rotation=(-4deg,18deg,0); left_arm.rotation=(87.3deg,4.2deg,13deg); left_forearm.rotation=(3.5deg,0deg,0deg);
+      left_hand.rotation=(-88.2deg,44.9deg,-79.5deg); right_arm.rotation=(-10deg,0,10deg); right_forearm.rotation=(30deg,0,0); weapon.rotation=(-20deg,0,0); left_leg.rotation=(30deg,0,-4deg); left_shin.rotation=(-40deg,0,0);
+      left_foot.rotation=(12deg,0,0); right_leg.rotation=(-16deg,0,4deg); right_shin.rotation=(-12deg,0,0); right_foot.rotation=(20deg,0,0);
+    }
     at 0s pose coil smooth;
     at 0.22s pose coil anticipate(0.25);
     at 0.34s pose swat snap;

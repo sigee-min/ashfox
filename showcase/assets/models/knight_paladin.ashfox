@@ -22,7 +22,15 @@ model knight_paladin {
     material=double;
     texture atlas {
       density=2;atlas=(128px,128px);background=void;background_alpha=0;
-      palette{void=#000000;steel=(#6c7685,#9aa6b8,#d4dfeb);steel_dark=(#4c5563,#717d8f,#9eabb8);gold=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);royal=(#264275,#3b68b2,#7aa4e6);ivory=(#9c988c,#d4cfc0,#f0ece0);sapphire=(crystal.CrystalParams.sapphire_shadow,crystal.CrystalParams.sapphire_base,crystal.CrystalParams.sapphire_light);}
+      palette {
+        void=#000000;
+        steel=(#6c7685,#9aa6b8,#d4dfeb);
+        steel_dark=(#4c5563,#717d8f,#9eabb8);
+        gold=(metal.MetalParams.gold_shadow,metal.MetalParams.gold_base,metal.MetalParams.gold_light);
+        royal=(#264275,#3b68b2,#7aa4e6);
+        ivory=(#9c988c,#d4cfc0,#f0ece0);
+        sapphire=(crystal.CrystalParams.sapphire_shadow,crystal.CrystalParams.sapphire_base,crystal.CrystalParams.sapphire_light);
+      }
       stamp cross_emblem{pixels="..gg../gggggg/..gg../..gg..";g=gold;}
       chart tasset box{fill=royal;roughness=0.78;grain=cloth;pattern border{paint=gold;width=1px;edges=bottom;} pattern ao{strength=0.35;radius=0.7u;} face north{stamp cross_emblem{at=(2px,1px);protect=true;}}}
       chart belt box{fill=steel_dark;roughness=0.32;metallic=0.86;grain=brushed;pattern border{paint=gold;width=1px;edges=all;}}
@@ -128,7 +136,16 @@ model knight_paladin {
             wedge helm_crest{origin=(-1u,32.2u,-3.5u);size=(2u,3u,7u);slope=north;surface=skin.crest;}
           }}
           bone left_arm{cube arm_l{origin=(-7.5u,16.2u,-1.5u);size=(3u,6u,3u);surface=skin.arm;} bone left_forearm{cube forearm_l{origin=(-7.5u,12.1u,-1.5u);size=(3u,5u,3u);surface=skin.forearm;} bone left_hand{cube gaunt_l{origin=(-8.5u,9.5u,-2u);size=(4u,3u,4u);surface=skin.gauntlet;}}}}
-          bone right_arm{cube arm_r{origin=(4.5u,16.2u,-1.5u);size=(3u,6u,3u);surface=skin.arm;} bone right_forearm{cube forearm_r{origin=(4.5u,12.1u,-1.5u);size=(3u,5u,3u);surface=skin.forearm;} bone right_hand{cube gaunt_r{origin=(4.5u,9.5u,-2u);size=(4u,3u,4u);surface=skin.gauntlet;} bone weapon{}}}}
+          bone right_arm {
+            cube arm_r { origin=(4.5u,16.2u,-1.5u); size=(3u,6u,3u); surface=skin.arm; }
+            bone right_forearm {
+              cube forearm_r { origin=(4.5u,12.1u,-1.5u); size=(3u,5u,3u); surface=skin.forearm; }
+              bone right_hand {
+                cube gaunt_r { origin=(4.5u,9.5u,-2u); size=(4u,3u,4u); surface=skin.gauntlet; }
+                bone weapon {  }
+              }
+            }
+          }
         }}
         bone left_leg{taper thigh_l{origin=(-4u,5.9u,-2u);size=(4u,6u,4u);top_scale=(1.06,1.06);axis=y;surface=skin.thigh;} bone left_shin{taper knee_l{origin=(-4u,5u,-2.5u);size=(4u,2u,4u);top_scale=(0.9,0.9);axis=y;surface=skin.knee;} bone left_foot{}}}
         bone right_leg{taper thigh_r{origin=(0u,5.9u,-2u);size=(4u,6u,4u);top_scale=(1.06,1.06);axis=y;surface=skin.thigh;} bone right_shin{taper knee_r{origin=(0u,5u,-2.5u);size=(4u,2u,4u);top_scale=(0.9,0.9);axis=y;surface=skin.knee;} bone right_foot{}}}

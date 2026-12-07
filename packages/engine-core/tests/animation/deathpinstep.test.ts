@@ -83,6 +83,7 @@ const kf = (
     [basisPlane],
     { step_death: stepDeathClip },
     decimateVec3Samples,
+    decimateQuatSamples,
   );
   const pinnedStepCh = pinnedStep.step_death!.channels.pelvis_pos!;
   assert.ok(pinnedStepCh.keys.some((k) => k.interpolation === 'step'));

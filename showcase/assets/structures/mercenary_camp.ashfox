@@ -2,8 +2,6 @@ ashfox 1
 // Sellsword muster camp: canvas command, barracks and supply tents ringed around a stone campfire,
 // with weapon racks, war banners and braziers where hired companies gather before the night.
 structure mercenary_camp {
-  import "std/structure/furnish/lighting" as light;
-  import "std/structure/furnish/storage" as store;
   import "std/core/hook/world" as world;
   import "std/core/hook/npc" as npc;
   import "std/core/hook/loot" as loot;
@@ -59,10 +57,23 @@ structure mercenary_camp {
     hay = "minecraft:hay_block";
     barrel = "minecraft:barrel[facing=up]";
     banner_pole = "minecraft:spruce_fence";
-    hang_lantern = "minecraft:lantern[hanging=true]";
+    post_base = "minecraft:cobblestone";
+    post_lamp = "minecraft:lantern[hanging=false]";
     banner = asset(banner_model, "minecraft:red_banner[rotation=8]");
     brazier = asset(brazier_model, "minecraft:campfire[lit=true]");
     weapon_rack = asset(rack_model, "minecraft:armor_stand");
+  }
+
+  prefab CampLanternPost {
+    set { at = (0b, 0b, 0b); block = post_base; }
+    box { from = (0b, 1b, 0b); to = (0b, 2b, 0b); block = fence; }
+    set { at = (0b, 3b, 0b); block = post_lamp; }
+  }
+
+  prefab SupplyBarrels {
+    set { at = (0b, 0b, 0b); block = barrel; }
+    set { at = (1b, 0b, 0b); block = barrel; }
+    set { at = (0b, 1b, 0b); block = barrel; }
   }
 
   floor ground {
@@ -74,7 +85,7 @@ structure mercenary_camp {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
         platform captain_dais {
-          on = ne; size = (2, 3); height = 0.25; step_facing = west;
+          on = ne; size = (2, 3); height = 0.25b; step_facing = west;
         }
         alcove map_niche { kind = display; wall = west; at = 2; width = 2; height = 2; }
         centerpiece {
@@ -87,7 +98,8 @@ structure mercenary_camp {
           on = west;
           cabinet { size = (2, 1); }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
+        pendant command_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#99323a"; }
       }
     }
     room barracks_tent {
@@ -96,7 +108,7 @@ structure mercenary_camp {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
         platform bunk_dais {
-          on = nw; size = (1, 2); height = 0.25; step_facing = east;
+          on = nw; size = (1, 2); height = 0.25b; step_facing = east;
         }
         alcove arms_niche { kind = display; wall = east; at = 3; width = 2; height = 2; }
         wall_line {
@@ -113,7 +125,8 @@ structure mercenary_camp {
           chair { on = west; }
           story tavern_meal { on = mess_table; }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#99323a"; }
+        pendant barracks_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#99323a"; }
       }
     }
     room supply_tent {
@@ -122,7 +135,7 @@ structure mercenary_camp {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
         platform crate_dais {
-          on = se; size = (2, 1); height = 0.25; step_facing = north;
+          on = se; size = (2, 1); height = 0.25b; step_facing = north;
         }
         alcove ledger_niche { kind = display; wall = north; at = 3; width = 2; height = 2; }
         wall_line {
@@ -135,6 +148,7 @@ structure mercenary_camp {
           chair { on = west; }
           story hearth_prep { on = ration_table; }
         }
+        pendant supply_light { on = center; drop = 0.75; }
       }
     }
     facade tent_fronts {
@@ -157,10 +171,6 @@ structure mercenary_camp {
   roof { on = command_tent; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = canvas; under_eave = true; }
   roof { on = barracks_tent; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = stained_canvas; under_eave = true; }
   roof { on = supply_tent; style = gable; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = canvas; under_eave = true; }
-
-  furnish command_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish barracks_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish supply_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   // Ridge-tent skirts: canvas eaves continue the roof pitch down to 2 blocks above the ground,
   // finished with a mercenary-red valance on the lowest course.
@@ -226,7 +236,7 @@ structure mercenary_camp {
   box { from = (12b, 1b, 15b); to = (12b, 1b, 17b); block = log_bench_z; }
 
   // Supplies, hay and barrels by the tents.
-  place store.BarrelStack { at = (24b, 1b, 10b); rotate = 0; }
+  place SupplyBarrels { at = (24b, 1b, 10b); rotate = 0; }
   set { at = (12b, 1b, 12b); block = hay; }
   set { at = (12b, 1b, 11b); block = hay; }
   set { at = (12b, 2b, 11b); block = hay; }
@@ -248,7 +258,7 @@ structure mercenary_camp {
   // A two-rack armoury cluster at the yard entrance where hired sellswords re-arm before the night.
   set { at = (17b, 1b, 23b); block = weapon_rack; }
   set { at = (20b, 1b, 23b); block = weapon_rack; }
-  place light.LanternPost { at = (26b, 1b, 22b); rotate = 0; }
+  place CampLanternPost { at = (26b, 1b, 22b); rotate = 0; }
 
   anchor camp_entry : std.entry { at = (14b, 1b, 23b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   anchor muster_point : world.SpawnPoint { at = (17b, 1b, 22b); kind = npc; radius = 4.0; weight = 1.0; respawn_delay = 0s; tag = "mercenary_muster"; }

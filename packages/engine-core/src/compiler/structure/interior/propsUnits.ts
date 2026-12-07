@@ -429,3 +429,29 @@ export const buildStorageBoxes = (
   if (kind === 'wardrobe') return wardrobeBoxes(w16, mat);
   return cabinetBoxes(w16, mat);
 };
+
+export const buildCeilingLightBoxes = (
+  kind: 'pendant' | 'chandelier',
+  mat: StyleMaterials,
+): readonly LocalBoxDraft[] => {
+  const em = mat.emissiveColor;
+  if (kind === 'pendant') {
+    return toBoxes([
+      ['canopy', 6.5, 11.2, 6.5, 9.5, 12.0, 9.5, mat.metal],
+      ['chain', 7.5, 5.6, 7.5, 8.5, 11.2, 8.5, mat.metal],
+      ['cap', 5.8, 4.6, 5.8, 10.2, 5.6, 10.2, mat.metal],
+      emRow('globe', 6.2, 1.0, 6.2, 9.8, 4.6, 9.8, em),
+      ['finial', 6.8, 0.2, 6.8, 9.2, 1.0, 9.2, mat.metal],
+    ]);
+  }
+  return toBoxes([
+    ['canopy', 6.0, 15.0, 6.0, 10.0, 16.0, 10.0, mat.metal],
+    ['chain', 7.4, 5.0, 7.4, 8.6, 15.0, 8.6, mat.metal],
+    ['arm_x', 2.0, 4.0, 7.3, 14.0, 5.0, 8.7, mat.metal],
+    ['arm_z', 7.3, 4.0, 2.0, 8.7, 5.0, 14.0, mat.metal],
+    emRow('lamp_w', 2.0, 5.0, 7.1, 3.8, 7.6, 8.9, em),
+    emRow('lamp_e', 12.2, 5.0, 7.1, 14.0, 7.6, 8.9, em),
+    emRow('lamp_n', 7.1, 5.0, 2.0, 8.9, 7.6, 3.8, em),
+    emRow('lamp_s', 7.1, 5.0, 12.2, 8.9, 7.6, 14.0, em),
+  ]);
+};

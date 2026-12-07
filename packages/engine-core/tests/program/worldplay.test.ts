@@ -97,7 +97,7 @@ world eldermere {
   zone wolf_hollow {
     bounds = ((-14, 24), (24, 56));
     danger = 3;
-    patrol_routes = [(5, 34), (13, 34), (13, 40)];
+    patrol_routes = [[(5, 34), (13, 34), (13, 40)]];
     encounter {
       cooldown = 45;
       max_active = 4;

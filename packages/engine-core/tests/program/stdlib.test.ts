@@ -64,7 +64,7 @@ assert.equal(
 
 // 2. Catalog & resolver APIs.
 assert.equal(listVirtualLibraries(virtualLibs).length, 140);
-assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 27);
+assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 26);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
   describeVirtualModule('std/sound/foley/footstep', virtualLibs.get('std/sound/foley/footstep')!)
@@ -182,11 +182,8 @@ const bipedBones =
   );
 const rigCases: readonly [string, string, string, readonly string[]][] = [
   ['std/model/rig/biped', 'BipedRig', 'BipedSkeleton', bipedBones],
-  ['std/model/rig/biped#std', 'BipedRig', 'StandardBipedSkeleton', bipedBones],
-  ['std/model/rig/biped#chibi', 'BipedRig', 'ChibiBipedSkeleton', bipedBones],
   ['std/model/rig/biped#goblin', 'BipedRig', 'GoblinBipedSkeleton', bipedBones],
   ['std/model/rig/biped#dwarf', 'BipedRig', 'DwarfBipedSkeleton', bipedBones],
-  ['std/model/rig/biped#brute', 'BipedRig', 'BruteBipedSkeleton', bipedBones],
   ['std/model/rig/biped#warlord', 'BipedRig', 'WarlordBipedSkeleton', bipedBones],
   ['std/model/rig/biped#troll', 'BipedRig', 'TrollBipedSkeleton', bipedBones],
   [
@@ -390,8 +387,6 @@ const structureCases: readonly [string, string][] = [
   ['std/structure/dungeon/corridor', 'StraightHall'],
   ['std/structure/dungeon/chamber', 'TorchSconce'],
   ['std/structure/dungeon/trap_gate', 'PortcullisGate'],
-  ['std/structure/furnish/storage', 'BarrelStack'],
-  ['std/structure/furnish/lighting', 'LanternPost'],
 ];
 for (const [spec, prefab] of structureCases) {
   assertOk(

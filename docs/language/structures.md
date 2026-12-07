@@ -11,7 +11,7 @@ Use the shared `ashfox 1` header with an entry `structure`, a `compound`, or a r
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `furnish`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
 | `compound id { … }`  | Multi-building layout entry                | Same as `structure`, importing child `structure` entries for `compound_place`                                                                                                                                      |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
@@ -50,8 +50,7 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | Place doors (with `porch { … }`), shuttered windows, `bay_window` alcoves, `arcade` colonnades, and arches                                                                  |
 | `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | Generate stairs with protected `>= 2b` headroom and automatic upper-slab cuts                                                                                               |
 | `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | Build pitched stair roofs, `spire` turrets, or deck roofs (`flat_parapet`, `cantilever`, `armored_bulkhead`) with dormers and chimneys                                      |
-| `interior [room] { dna { … } architecture { … } … }`                                                                                                     | Author cross-genre 5-layer interior shells, sculpted volumes, props, drapery, tabletop stories, contact ambient occlusion, and `sun_shaft` sunlit-opening hints              |
-| `furnish room { place_anchor { … } hang { … } }`                                                                                                         | Anchor furniture prefabs to corners/walls/center and hang ceiling lights                                                                                                    |
+| `interior { dna { … } architecture { … } … }`                                                                                                            | Author cross-genre 5-layer interior shells, sculpted volumes, props, ceiling lights (`pendant`/`chandelier`), drapery, tabletop stories, contact AO, and `sun_shaft` hints |
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | Apply deterministic ground moss, corner quoins, chimney soot, metal rust streaks, circulation-safe wall breaches with rubble, shattered glass, and exterior vine overgrowth |
 | `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | Record world-connection connectors and typed gameplay anchors in `.structure.json`, `.hooks.json`, glTF `anchor_*` Empty Nodes, and `.nbt` jigsaw/block entities            |
 | `zone id [: std.courtyard] { … }`                                                                                                                        | Record semantic circulation or courtyard enclosure regions                                                                                                                  |
@@ -61,24 +60,25 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 
 ## Interior architecture, props, and lighting
 
-Nest `interior { … }` directly inside a `room` block (or declare `interior room_id { … }` at `structure` top level) to compose genre-coherent interiors in `1/16` sub-voxel space without stair/slab furniture hacks:
+Nest `interior { … }` directly inside a `room` block to compose genre-coherent interiors in `1/16` sub-voxel space without stair/slab furniture hacks:
 
 ```text
 interior {
   dna { arch = japanese; mood = zen_daylight; }
   architecture { floor_pattern = tatami; baseboard = trim; wainscot = shoji_lattice; molding = timber_cornice; ceiling = slatted; }
   platform dais {
-    on = north; size = (5, 2); height = 0.25; step_facing = south;
+    on = north; size = (5, 2); height = 0.25b; step_facing = south;
     alcove tokonoma { kind = tokonoma; wall = north; width = 3; height = 3; }
   }
-  partition screen { style = sliding_shoji; axis = x; at = 9; span_from = 2; span_to = 14; doorway_at = 7; doorway_width = 2; open_ratio = 0.45; }
+  partition screen { style = sliding_shoji; axis = x; at = 9; from = 2; to = 14; doorway_at = 7; doorway_width = 2; open_ratio = 0.45; }
   centerpiece {
     on = center;
     low_table chabudai { size = (2, 2); }
     cushion { on = west; }
     story tea_ceremony { on = chabudai; }
   }
-  drapery noren { kind = noren; on = doors; split_panels = 3; color = "#243b55"; }
+  pendant hall_lamp { on = center; drop = 0.75; }
+  drapery noren { on = doors; split_panels = 3; color = "#243b55"; }
   lighting { contact_ao_strength = 0.35; }
   sun_shaft { enabled = true; sun_dir = (0.3, -0.75, 0.58); intensity = 0.5; shaft_length = 6.0; }
 }
@@ -124,30 +124,22 @@ structure shrine_hut {
     glass = "minecraft:glass_pane";
     sill = "minecraft:spruce_slab[type=top]";
     shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
-    lantern = "minecraft:lantern[hanging=true]";
     porch_lamp = "minecraft:lantern[hanging=false]";
-    bed_h = "minecraft:red_bed[facing=north,part=head]";
-    bed_f = "minecraft:red_bed[facing=north,part=foot]";
-    chest = "minecraft:chest[facing=north]";
-    bookshelf = "minecraft:bookshelf";
-    table = "minecraft:crafting_table";
-  }
-
-  prefab BedNook {
-    set { at = (0b, 0b, 0b); block = bed_h; }
-    set { at = (1b, 0b, 0b); block = chest; }
-    set { at = (0b, 0b, 1b); block = bed_f; }
-  }
-
-  prefab StudyNook {
-    set { at = (0b, 0b, 0b); block = bookshelf; }
-    set { at = (1b, 0b, 0b); block = table; }
   }
 
   floor ground {
     y = 0b;
     height = 4b;
-    room cell { from = (1b, 1b); size = (7b, 6b); kind = bedroom; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce; }
+    room cell {
+      from = (1b, 1b); size = (7b, 6b); kind = bedroom; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+        bedroom_suite bunk { on = nw; }
+        study_nook desk { on = se; }
+        pendant cell_lamp { on = center; drop = 0.75; }
+      }
+    }
     facade cell.south {
       door {
         at = center;
@@ -186,12 +178,6 @@ structure shrine_hut {
     chimney { room = cell; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = chimney_brick; cap = true; }
   }
 
-  furnish cell {
-    place_anchor { prefab = BedNook; on = nw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = StudyNook; on = se; offset = (0b, 0b); rotate = 0; }
-    hang { block = lantern; at = ceiling_center; drop = 1b; }
-  }
-
   weathering {
     ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 30%; }
     corner_quoin { target = plaster; corners = stone_brick; }
@@ -209,4 +195,4 @@ npx --no-install ashfox render --view cutaway showcase/assets/structures/tavern.
 npx --no-install ashfox build showcase/.ashfoxworkspace --json
 ```
 
-Built-in `"std/structure/..."` architecture (`medieval`, `modern`, `scifi`, `postapoc`), modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook), interior (`tavern`, `workshop`, `gallery`, `bedroom`, `scifi`, `postapoc`), and furnishing (`seating`, `storage`, `lighting`, `display`) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.
+Built-in `"std/structure/..."` architecture (`medieval`) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.

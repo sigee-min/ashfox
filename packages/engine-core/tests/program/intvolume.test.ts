@@ -404,7 +404,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   });
   assert.equal(chairSolve.placed_props.find((p) => p.id === 'adj_cab')?.nudged, true);
   const badPartSrc =
-    'ashfox 1 structure p { size = (11b, 8b, 11b); floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; interior { partition s { style = screen; span_from = 1; span_to = 1000000000; } } } } }';
+    'ashfox 1 structure p { size = (11b, 8b, 11b); floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; interior { partition s { style = screen; from = 1; to = 1000000000; } } } } }';
   assert.throws(() => parseStructureSource(badPartSrc, 'p.ashfox'), StructureInputError);
   const colPart = {
     kind: 'partition',

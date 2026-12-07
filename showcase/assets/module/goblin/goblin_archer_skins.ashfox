@@ -48,7 +48,14 @@ module goblin_archer_skins {
       chart boot box { fill=hide_dark; roughness=0.84; grain=clustered; pattern border { paint=hide; width=1px; edges=top; } }
       chart belt box { fill=hide_dark; roughness=0.8; grain=clustered; pattern border { paint=bone; width=1px; edges=bottom; } }
       chart buckle box { fill=bone; roughness=0.5; grain=none; pattern border { paint=hide_dark; width=1px; edges=all; } }
-      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111110001111111100000110011000; fill=teal; roughness=0.9; grain=cloth; pattern border { paint=hide; width=1px; edges=top; } pattern gradient { to=jerkin_dark; axis=y; space=local; soft=0.3; } }
+      chart loincloth flat  {
+        coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111110001111111100000110011000;
+        fill=teal;
+        roughness=0.9;
+        grain=cloth;
+        pattern border  { paint=hide; width=1px; edges=top; }
+        pattern gradient  { to=jerkin_dark; axis=y; space=local; soft=0.3; }
+      }
       chart pauldron box { fill=hide; roughness=0.76; grain=clustered; pattern border { paint=bone; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
       chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=skin; stamp hunter_eyes { at=(1px,2px); protect=true; } }
       chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=skin; stamp hunter_lids { at=(1px,2px); protect=true; } }

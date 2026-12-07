@@ -92,21 +92,6 @@ export interface RoofDormerSpec {
   readonly windowBlock?: string;
 }
 
-export type FurnishItem =
-  | Readonly<{
-      kind: 'place_anchor';
-      prefab: string;
-      on: CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
-      offset?: IntVec2;
-      rotate?: BlockRotation;
-    }>
-  | Readonly<{
-      kind: 'hang';
-      block: string;
-      at: 'ceiling_center' | CardinalFacing;
-      drop: number;
-    }>;
-
 export type WeatheringRule =
   | Readonly<{ kind: 'ground_moss'; height: number; target: string; into: string; rate: number }>
   | Readonly<{ kind: 'corner_quoin'; target: string; corners: string }>
@@ -231,11 +216,6 @@ export type StructureOp =
       landing?: string;
       rail?: string;
       headroom?: number;
-    }>
-  | Readonly<{
-      op: 'furnish';
-      room: string;
-      items: readonly FurnishItem[];
     }>
   | Readonly<{
       op: 'weathering';

@@ -1,316 +1,76 @@
 ashfox 1
 module infected {
-import "std/model/rig/biped" as biped;
-export motion sprint_frenzy for biped.BipedRig {
-duration = 0.56s; fps = 30; loop = loop;
-track pelvis.position {
-key 0s = (0u, -1.0u, 0u) catmullrom;
-key 0.14s = (0u, 0.7u, 0u) catmullrom;
-key 0.28s = (0u, -1.0u, 0u) catmullrom;
-key 0.42s = (0u, 0.7u, 0u) catmullrom;
-key 0.56s = (0u, -1.0u, 0u) catmullrom;
-}
-track spine.rotation {
-key 0s = (-12deg, -6deg, 3deg) catmullrom;
-key 0.28s = (-14deg, 6deg, -3deg) catmullrom;
-key 0.56s = (-12deg, -6deg, 3deg) catmullrom;
-}
-track chest.rotation {
-key 0s = (-12deg, -6deg, 3deg) catmullrom;
-key 0.28s = (-14deg, 6deg, -3deg) catmullrom;
-key 0.56s = (-12deg, -6deg, 3deg) catmullrom;
-}
-track neck.rotation {
-key 0s = (10deg, 4deg, -2deg) catmullrom;
-key 0.28s = (12deg, -4deg, 2deg) catmullrom;
-key 0.56s = (10deg, 4deg, -2deg) catmullrom;
-}
-track head.rotation {
-key 0s = (8deg, 4deg, -2deg) catmullrom;
-key 0.28s = (10deg, -4deg, 2deg) catmullrom;
-key 0.56s = (8deg, 4deg, -2deg) catmullrom;
-}
-track left_arm.rotation {
-key 0s = (82deg, 0deg, -8deg) catmullrom;
-key 0.28s = (-38deg, 0deg, -10deg) catmullrom;
-key 0.56s = (82deg, 0deg, -8deg) catmullrom;
-}
-track left_forearm.rotation {
-key 0s = (64deg, 0deg, 0deg) catmullrom;
-key 0.28s = (36deg, 0deg, 0deg) catmullrom;
-key 0.56s = (64deg, 0deg, 0deg) catmullrom;
-}
-track right_arm.rotation {
-key 0s = (-38deg, 0deg, 10deg) catmullrom;
-key 0.28s = (82deg, 0deg, 8deg) catmullrom;
-key 0.56s = (-38deg, 0deg, 10deg) catmullrom;
-}
-track right_forearm.rotation {
-key 0s = (36deg, 0deg, 0deg) catmullrom;
-key 0.28s = (64deg, 0deg, 0deg) catmullrom;
-key 0.56s = (36deg, 0deg, 0deg) catmullrom;
-}
-track left_leg.rotation {
-key 0s = (-46deg, 0deg, -3deg) catmullrom;
-key 0.28s = (52deg, 0deg, -3deg) catmullrom;
-key 0.56s = (-46deg, 0deg, -3deg) catmullrom;
-}
-track left_shin.rotation {
-key 0s = (-22deg, 0deg, 0deg) catmullrom;
-key 0.14s = (-86deg, 0deg, 0deg) catmullrom;
-key 0.28s = (-24deg, 0deg, 0deg) catmullrom;
-key 0.56s = (-22deg, 0deg, 0deg) catmullrom;
-}
-track right_leg.rotation {
-key 0s = (52deg, 0deg, 3deg) catmullrom;
-key 0.28s = (-46deg, 0deg, 3deg) catmullrom;
-key 0.56s = (52deg, 0deg, 3deg) catmullrom;
-}
-track right_shin.rotation {
-key 0s = (-24deg, 0deg, 0deg) catmullrom;
-key 0.28s = (-22deg, 0deg, 0deg) catmullrom;
-key 0.42s = (-86deg, 0deg, 0deg) catmullrom;
-key 0.56s = (-24deg, 0deg, 0deg) catmullrom;
-}
-}
-export motion climb_vault for biped.BipedRig {
-duration = 0.85s; fps = 30; loop = once;
-track pelvis.position {
-key 0s = (0u, 0u, 0u) ease_in;
-key 0.22s = (0u, -2.5u, 1u) ease_out;
-key 0.54s = (0u, 7.5u, -3.5u) ease_in_out;
-key 0.85s = (0u, 0u, 0u) smooth;
-}
-track spine.rotation {
-key 0s = (-6deg, 0deg, 0deg) ease_in;
-key 0.28s = (-18deg, -4deg, 0deg) ease_out;
-key 0.58s = (-14deg, 4deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track chest.rotation {
-key 0s = (-4deg, 0deg, 0deg) ease_in;
-key 0.28s = (-16deg, -4deg, 0deg) ease_out;
-key 0.58s = (-14deg, 4deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track head.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.28s = (22deg, 0deg, 0deg) ease_out;
-key 0.6s = (12deg, 0deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track left_arm.rotation {
-key 0s = (20deg, 0deg, -6deg) ease_in;
-key 0.26s = (132deg, 8deg, -10deg) ease_out;
-key 0.56s = (35deg, 0deg, -14deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track left_forearm.rotation {
-key 0s = (18deg, 0deg, 0deg) ease_in;
-key 0.26s = (28deg, 0deg, 0deg) ease_out;
-key 0.56s = (52deg, 0deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track right_arm.rotation {
-key 0s = (12deg, 0deg, 6deg) ease_in;
-key 0.34s = (118deg, -8deg, 10deg) ease_out;
-key 0.62s = (28deg, 0deg, 14deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track right_forearm.rotation {
-key 0s = (18deg, 0deg, 0deg) ease_in;
-key 0.34s = (32deg, 0deg, 0deg) ease_out;
-key 0.62s = (48deg, 0deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track left_leg.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.38s = (78deg, 0deg, -8deg) ease_out;
-key 0.68s = (20deg, 0deg, -4deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track left_shin.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.38s = (-92deg, 0deg, 0deg) ease_out;
-key 0.68s = (-32deg, 0deg, 0deg) ease_in_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track right_leg.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.22s = (-20deg, 0deg, 4deg) ease_out;
-key 0.58s = (72deg, 0deg, 8deg) ease_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-track right_shin.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.22s = (-24deg, 0deg, 0deg) ease_out;
-key 0.58s = (-88deg, 0deg, 0deg) ease_out;
-key 0.85s = (0deg, 0deg, 0deg) smooth;
-}
-}
-export motion pounce_leap for biped.BipedRig {
-duration = 0.9s; fps = 30; loop = once;
-track pelvis.position {
-key 0s = (0u, 0u, 0u) ease_in;
-key 0.24s = (0u, -4.2u, 2u) ease_out;
-key 0.48s = (0u, 6u, -5u) snap;
-key 0.9s = (0u, 0u, 0u) smooth;
-}
-track spine.rotation {
-key 0s = (-6deg, 0deg, 0deg) ease_in;
-key 0.24s = (-20deg, 0deg, 0deg) ease_out;
-key 0.48s = (-28deg, 0deg, 0deg) snap;
-key 0.9s = (-6deg, 0deg, 0deg) smooth;
-}
-track chest.rotation {
-key 0s = (-4deg, 0deg, 0deg) ease_in;
-key 0.24s = (-18deg, 0deg, 0deg) ease_out;
-key 0.48s = (-26deg, 0deg, 0deg) snap;
-key 0.9s = (-4deg, 0deg, 0deg) smooth;
-}
-track head.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.24s = (24deg, 0deg, 0deg) ease_out;
-key 0.48s = (34deg, 0deg, 0deg) snap;
-key 0.9s = (0deg, 0deg, 0deg) smooth;
-}
-track left_arm.rotation {
-key 0s = (20deg, 0deg, -6deg) ease_in;
-key 0.24s = (-36deg, 0deg, -18deg) ease_out;
-key 0.48s = (112deg, 10deg, -14deg) snap;
-key 0.9s = (20deg, 0deg, -6deg) smooth;
-}
-track left_forearm.rotation {
-key 0s = (22deg, 0deg, 0deg) ease_in;
-key 0.48s = (18deg, 0deg, 0deg) snap;
-key 0.9s = (22deg, 0deg, 0deg) smooth;
-}
-track right_arm.rotation {
-key 0s = (20deg, 0deg, 6deg) ease_in;
-key 0.24s = (-36deg, 0deg, 18deg) ease_out;
-key 0.48s = (112deg, -10deg, 14deg) snap;
-key 0.9s = (20deg, 0deg, 6deg) smooth;
-}
-track right_forearm.rotation {
-key 0s = (22deg, 0deg, 0deg) ease_in;
-key 0.48s = (18deg, 0deg, 0deg) snap;
-key 0.9s = (22deg, 0deg, 0deg) smooth;
-}
-track left_leg.rotation {
-key 0s = (0deg, 0deg, -3deg) ease_in;
-key 0.24s = (66deg, 0deg, -8deg) ease_out;
-key 0.52s = (-46deg, 0deg, -6deg) snap;
-key 0.9s = (0deg, 0deg, -3deg) smooth;
-}
-track left_shin.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.24s = (-104deg, 0deg, 0deg) ease_out;
-key 0.52s = (-24deg, 0deg, 0deg) snap;
-key 0.9s = (0deg, 0deg, 0deg) smooth;
-}
-track left_foot.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.24s = (38deg, 0deg, 0deg) ease_out;
-key 0.52s = (-18deg, 0deg, 0deg) snap;
-key 0.9s = (0deg, 0deg, 0deg) smooth;
-}
-track right_leg.rotation {
-key 0s = (0deg, 0deg, 3deg) ease_in;
-key 0.24s = (66deg, 0deg, 8deg) ease_out;
-key 0.52s = (-46deg, 0deg, 6deg) snap;
-key 0.9s = (0deg, 0deg, 3deg) smooth;
-}
-track right_shin.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.24s = (-104deg, 0deg, 0deg) ease_out;
-key 0.52s = (-24deg, 0deg, 0deg) snap;
-key 0.9s = (0deg, 0deg, 0deg) smooth;
-}
-track right_foot.rotation {
-key 0s = (0deg, 0deg, 0deg) ease_in;
-key 0.24s = (38deg, 0deg, 0deg) ease_out;
-key 0.52s = (-18deg, 0deg, 0deg) snap;
-key 0.9s = (0deg, 0deg, 0deg) smooth;
-}
-cue 0.28s sound "pouncer_leap" at head;
-}
-export motion pin_maul for biped.BipedRig {
-duration = 0.9s; fps = 30; loop = loop;
-track pelvis.position {
-key 0s = (0u, -4.4u, 0u) catmullrom;
-key 0.22s = (0u, -3.8u, -0.5u) catmullrom;
-key 0.45s = (0u, -4.4u, 0u) catmullrom;
-key 0.67s = (0u, -3.8u, -0.5u) catmullrom;
-key 0.9s = (0u, -4.4u, 0u) catmullrom;
-}
-track spine.rotation {
-key 0s = (-22deg, 6deg, -2deg) catmullrom;
-key 0.22s = (-26deg, -8deg, 3deg) catmullrom;
-key 0.45s = (-22deg, -6deg, 2deg) catmullrom;
-key 0.67s = (-26deg, 8deg, -3deg) catmullrom;
-key 0.9s = (-22deg, 6deg, -2deg) catmullrom;
-}
-track chest.rotation {
-key 0s = (-22deg, 6deg, -2deg) catmullrom;
-key 0.22s = (-26deg, -8deg, 3deg) catmullrom;
-key 0.45s = (-22deg, -6deg, 2deg) catmullrom;
-key 0.67s = (-26deg, 8deg, -3deg) catmullrom;
-key 0.9s = (-22deg, 6deg, -2deg) catmullrom;
-}
-track head.rotation {
-key 0s = (22deg, -8deg, 0deg) catmullrom;
-key 0.22s = (12deg, 6deg, 0deg) catmullrom;
-key 0.45s = (22deg, 8deg, 0deg) catmullrom;
-key 0.67s = (12deg, -6deg, 0deg) catmullrom;
-key 0.9s = (22deg, -8deg, 0deg) catmullrom;
-}
-track left_arm.rotation {
-key 0s = (114deg, 10deg, -10deg) catmullrom;
-key 0.22s = (44deg, -18deg, -4deg) catmullrom;
-key 0.45s = (78deg, 4deg, -8deg) catmullrom;
-key 0.9s = (114deg, 10deg, -10deg) catmullrom;
-}
-track left_forearm.rotation {
-key 0s = (24deg, 0deg, 0deg) catmullrom;
-key 0.22s = (54deg, 0deg, 0deg) catmullrom;
-key 0.9s = (24deg, 0deg, 0deg) catmullrom;
-}
-track right_arm.rotation {
-key 0s = (78deg, -4deg, 8deg) catmullrom;
-key 0.45s = (114deg, -10deg, 10deg) catmullrom;
-key 0.67s = (44deg, 18deg, 4deg) catmullrom;
-key 0.9s = (78deg, -4deg, 8deg) catmullrom;
-}
-track right_forearm.rotation {
-key 0s = (24deg, 0deg, 0deg) catmullrom;
-key 0.67s = (54deg, 0deg, 0deg) catmullrom;
-key 0.9s = (24deg, 0deg, 0deg) catmullrom;
-}
-track left_leg.rotation {
-key 0s = (64deg, 0deg, -10deg) catmullrom;
-key 0.9s = (64deg, 0deg, -10deg) catmullrom;
-}
-track left_shin.rotation {
-key 0s = (-98deg, 0deg, 0deg) catmullrom;
-key 0.9s = (-98deg, 0deg, 0deg) catmullrom;
-}
-track left_foot.rotation {
-key 0s = (34deg, 0deg, 0deg) catmullrom;
-key 0.9s = (34deg, 0deg, 0deg) catmullrom;
-}
-track right_leg.rotation {
-key 0s = (64deg, 0deg, 10deg) catmullrom;
-key 0.9s = (64deg, 0deg, 10deg) catmullrom;
-}
-track right_shin.rotation {
-key 0s = (-98deg, 0deg, 0deg) catmullrom;
-key 0.9s = (-98deg, 0deg, 0deg) catmullrom;
-}
-track right_foot.rotation {
-key 0s = (34deg, 0deg, 0deg) catmullrom;
-key 0.9s = (34deg, 0deg, 0deg) catmullrom;
-}
-cue 0.22s sound "maul_swipe" at left_hand;
-cue 0.67s sound "maul_swipe" at right_hand;
-}
+  import "std/model/rig/biped" as biped;
+  export motion sprint_frenzy for biped.BipedRig {
+    duration = 0.56s; fps = 30; loop = loop;
+    track pelvis.position {
+      key 0s = (0u, -1.0u, 0u) catmullrom;
+      key 0.14s = (0u, 0.7u, 0u) catmullrom;
+      key 0.28s = (0u, -1.0u, 0u) catmullrom;
+      key 0.42s = (0u, 0.7u, 0u) catmullrom;
+      key 0.56s = (0u, -1.0u, 0u) catmullrom;
+    }
+    track spine.rotation {
+      key 0s = (-12deg, -6deg, 3deg) catmullrom;
+      key 0.28s = (-14deg, 6deg, -3deg) catmullrom;
+      key 0.56s = (-12deg, -6deg, 3deg) catmullrom;
+    }
+    track chest.rotation {
+      key 0s = (-12deg, -6deg, 3deg) catmullrom;
+      key 0.28s = (-14deg, 6deg, -3deg) catmullrom;
+      key 0.56s = (-12deg, -6deg, 3deg) catmullrom;
+    }
+    track neck.rotation {
+      key 0s = (10deg, 4deg, -2deg) catmullrom;
+      key 0.28s = (12deg, -4deg, 2deg) catmullrom;
+      key 0.56s = (10deg, 4deg, -2deg) catmullrom;
+    }
+    track head.rotation {
+      key 0s = (8deg, 4deg, -2deg) catmullrom;
+      key 0.28s = (10deg, -4deg, 2deg) catmullrom;
+      key 0.56s = (8deg, 4deg, -2deg) catmullrom;
+    }
+    track left_arm.rotation {
+      key 0s = (82deg, 0deg, -8deg) catmullrom;
+      key 0.28s = (-38deg, 0deg, -10deg) catmullrom;
+      key 0.56s = (82deg, 0deg, -8deg) catmullrom;
+    }
+    track left_forearm.rotation {
+      key 0s = (64deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (36deg, 0deg, 0deg) catmullrom;
+      key 0.56s = (64deg, 0deg, 0deg) catmullrom;
+    }
+    track right_arm.rotation {
+      key 0s = (-38deg, 0deg, 10deg) catmullrom;
+      key 0.28s = (82deg, 0deg, 8deg) catmullrom;
+      key 0.56s = (-38deg, 0deg, 10deg) catmullrom;
+    }
+    track right_forearm.rotation {
+      key 0s = (36deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (64deg, 0deg, 0deg) catmullrom;
+      key 0.56s = (36deg, 0deg, 0deg) catmullrom;
+    }
+    track left_leg.rotation {
+      key 0s = (-46deg, 0deg, -3deg) catmullrom;
+      key 0.28s = (52deg, 0deg, -3deg) catmullrom;
+      key 0.56s = (-46deg, 0deg, -3deg) catmullrom;
+    }
+    track left_shin.rotation {
+      key 0s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.14s = (-86deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (-24deg, 0deg, 0deg) catmullrom;
+      key 0.56s = (-22deg, 0deg, 0deg) catmullrom;
+    }
+    track right_leg.rotation {
+      key 0s = (52deg, 0deg, 3deg) catmullrom;
+      key 0.28s = (-46deg, 0deg, 3deg) catmullrom;
+      key 0.56s = (52deg, 0deg, 3deg) catmullrom;
+    }
+    track right_shin.rotation {
+      key 0s = (-24deg, 0deg, 0deg) catmullrom;
+      key 0.28s = (-22deg, 0deg, 0deg) catmullrom;
+      key 0.42s = (-86deg, 0deg, 0deg) catmullrom;
+      key 0.56s = (-24deg, 0deg, 0deg) catmullrom;
+    }
+  }
 }

@@ -44,13 +44,29 @@ model spike_barricade {
       stamp rings { pixels = ".hhhh./hcccch/hchhch/hcccch/.hhhh."; h = heart; c = char; }
       stamp gore { pixels = "b.b/.bb/b.."; b = blood; }
 
-      chart log box { fill = bark; roughness = 0.9; grain = wood; pattern stripe { paint = char; axis = x; period = 7px; width = 1px; } pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.14; phase = 2; } pattern gradient { to = pine; axis = y; space = model; soft = 0.3; } pattern ao { strength = 0.45; radius = 0.8u; } }
+      chart log box  {
+        fill = bark;
+        roughness = 0.9;
+        grain = wood;
+        pattern stripe  { paint = char; axis = x; period = 7px; width = 1px; }
+        pattern blotch  { paint = moss; scale = (3px, 3px, 3px); density = 0.14; phase = 2; }
+        pattern gradient  { to = pine; axis = y; space = model; soft = 0.3; }
+        pattern ao  { strength = 0.45; radius = 0.8u; }
+      }
       chart log_cap box { fill = heart; roughness = 0.82; grain = wood; pattern border { paint = bark; width = 1px; edges = all; } face east { stamp rings { at = (1px, 1px); protect = true; } } face west { stamp rings { at = (1px, 1px); protect = true; } } }
       chart stake box { fill = pine; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = y; period = 6px; width = 1px; } pattern gradient { from = loam; to = pine; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
       chart stake_tip box { fill = heart; roughness = 0.7; grain = wood; pattern gradient { to = char; axis = y; space = local; soft = 0.25; } face north { stamp gore { at = (0px, 1px); protect = false; } } }
       chart spear box { fill = pine; roughness = 0.84; grain = wood; pattern stripe { paint = bark; axis = z; period = 6px; width = 1px; } pattern gradient { to = heart; axis = z; space = local; soft = 0.35; } pattern ao { strength = 0.4; radius = 0.7u; } }
       chart spear_tip box { fill = steel; roughness = 0.45; metallic = 0.75; grain = brushed; pattern gradient { to = steel; axis = z; space = local; soft = 0.3; } pattern border { paint = iron; width = 1px; edges = sides; } }
-      chart band box { fill = iron; roughness = 0.66; metallic = 0.4; grain = brushed; pattern border { paint = iron; width = 1px; edges = sides; } pattern blotch { paint = rust; scale = (2px, 2px, 2px); density = 0.15; phase = 3; } pattern gradient { to = iron; axis = y; space = local; soft = 0.2; } }
+      chart band box  {
+        fill = iron;
+        roughness = 0.66;
+        metallic = 0.4;
+        grain = brushed;
+        pattern border  { paint = iron; width = 1px; edges = sides; }
+        pattern blotch  { paint = rust; scale = (2px, 2px, 2px); density = 0.15; phase = 3; }
+        pattern gradient  { to = iron; axis = y; space = local; soft = 0.2; }
+      }
       chart lashing box { fill = rope; roughness = 0.95; grain = cloth; pattern stripe { paint = bark; axis = x; period = 2px; width = 1px; } }
       tone painterly;
     }

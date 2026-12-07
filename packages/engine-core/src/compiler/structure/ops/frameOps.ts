@@ -68,10 +68,6 @@ export const transformRoomBounds = (
   };
 };
 
-export const composeRotation = (rotate: BlockRotation, frame: FrameTransform): BlockRotation =>
-  ((((frame.mirrorX ? frame.rotate - rotate : frame.rotate + rotate) % 360) + 360) %
-    360) as BlockRotation;
-
 const ROTATE_CORNER: Readonly<Record<'nw' | 'ne' | 'se' | 'sw', readonly [number, number]>> = {
   nw: [-1, -1],
   ne: [1, -1],

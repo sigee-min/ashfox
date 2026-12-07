@@ -117,7 +117,6 @@ structure suite_hall {
     sill = "minecraft:spruce_slab[type=top]";
     shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    lantern = "minecraft:lantern[hanging=true]";
   }
   floor ground {
     y = 0b;
@@ -130,11 +129,12 @@ structure suite_hall {
         alcove hearth_niche { kind = display; wall = north; width = 2; height = 2; }
         hearth_lounge lounge_nw { on = nw; }
         platform bar_dais {
-          on = east; size = (4, 5); height = 0.25; step_facing = west;
+          on = east; size = (4, 5); height = 0.25b; step_facing = west;
           tavern_bar main_bar { length = 3; seats = 2; }
         }
         study_nook desk_sw { on = sw; }
         bedroom_suite guest_bed { on = ne; }
+        chandelier room_lamp { on = center; drop = 0.75; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
@@ -151,7 +151,6 @@ structure suite_hall {
     }
   }
   roof { on = great_room; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = plaster; under_eave = true; }
-  furnish great_room { hang { block = lantern; at = ceiling_center; drop = 1b; } }
 }`;
   const compile = () =>
     compileStructureUnits(

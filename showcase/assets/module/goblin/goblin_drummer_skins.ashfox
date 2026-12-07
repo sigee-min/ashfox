@@ -45,7 +45,14 @@ module goblin_drummer_skins {
       chart boot box { fill=bark; roughness=0.84; grain=clustered; pattern border { paint=iron; width=1px; edges=bottom; } }
       chart belt box { fill=bark; roughness=0.8; grain=clustered; pattern stripe { paint=iron; axis=x; period=5px; width=1px; } }
       chart buckle box { fill=iron; roughness=0.4; metallic=0.3; grain=none; pattern border { paint=furs_dark; width=1px; edges=all; } }
-      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111100001111111100; fill=furs; roughness=0.92; grain=clustered; pattern border { paint=warpaint; width=1px; edges=bottom; } pattern gradient { to=furs_dark; axis=y; space=local; soft=0.3; } }
+      chart loincloth flat  {
+        coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111100001111111100;
+        fill=furs;
+        roughness=0.92;
+        grain=clustered;
+        pattern border  { paint=warpaint; width=1px; edges=bottom; }
+        pattern gradient  { to=furs_dark; axis=y; space=local; soft=0.3; }
+      }
       chart pauldron box { fill=iron; roughness=0.42; metallic=0.62; grain=clustered; pattern border { paint=warpaint; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
       chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_eyes { at=(2px,2px); protect=true; } }
       chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=olive; stamp beat_squint { at=(2px,2px); protect=true; } }

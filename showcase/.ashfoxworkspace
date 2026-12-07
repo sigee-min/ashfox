@@ -935,6 +935,10 @@
             "path": "mount_action.ashfox"
           },
           {
+            "subpath": "./mount_combat",
+            "path": "mount_combat.ashfox"
+          },
+          {
             "subpath": "./mount_motion",
             "path": "mount_motion.ashfox"
           }

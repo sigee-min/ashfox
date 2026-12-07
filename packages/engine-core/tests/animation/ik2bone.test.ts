@@ -389,11 +389,10 @@ const MOTION_CLIP_BY_SET: Readonly<Record<string, string>> = {
 };
 
 const PROPORTIONS = [
-  'StandardBipedSkeleton',
-  'ChibiBipedSkeleton',
+  'BipedSkeleton',
   'GoblinBipedSkeleton',
   'DwarfBipedSkeleton',
-  'BruteBipedSkeleton',
+  'WarlordBipedSkeleton',
 ];
 
 const main = async (): Promise<void> => {

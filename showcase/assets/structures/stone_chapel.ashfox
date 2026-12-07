@@ -33,7 +33,6 @@ structure stone_chapel {
     stained = "minecraft:yellow_stained_glass_pane";
     sill = "minecraft:stone_brick_slab[type=top]";
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
   }
 
@@ -46,7 +45,7 @@ structure stone_chapel {
         dna { arch = gothic; mood = warm_hearth; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform altar_dais {
-          on = east; size = (2, 5); height = 0.25; step_facing = west;
+          on = east; size = (2, 5); height = 0.25b; step_facing = west;
           alcove sanctuary_altar { kind = altar; wall = east; width = 3; height = 3; }
           display_case reliquary { size = (1, 2); }
           story scholar_study { on = reliquary; }
@@ -60,7 +59,8 @@ structure stone_chapel {
           on = sw;
           sofa south_pew { size = (3, 1); }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#8b2d2d"; }
+        chandelier nave_light { on = center; drop = 1.5; }
+        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (-0.42, -0.72, 0.55); intensity = 0.55; shaft_length = 6.5; }
       }
     }
@@ -70,7 +70,7 @@ structure stone_chapel {
         dna { arch = gothic; mood = warm_hearth; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform vestry_step {
-          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          on = north; size = (3, 1); height = 0.25b; step_facing = south;
           alcove vestry_niche { kind = display; wall = north; width = 1; height = 2; }
         }
         corner {
@@ -78,7 +78,8 @@ structure stone_chapel {
           table vestry_desk { size = (1, 1); }
           story scholar_study { on = vestry_desk; }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
+        pendant vestry_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#c8963e"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
       }
     }
@@ -117,7 +118,7 @@ structure stone_chapel {
         dna { arch = gothic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         platform bell_step {
-          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          on = north; size = (3, 1); height = 0.25b; step_facing = south;
           alcove bell_niche { kind = display; wall = north; width = 1; height = 2; }
         }
         alcove rope_niche { kind = display; wall = east; width = 1; height = 2; }
@@ -126,7 +127,8 @@ structure stone_chapel {
           table bell_desk { size = (1, 1); }
           story scholar_study { on = bell_desk; }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        pendant ringing_light { on = center; drop = 0.75; }
+        drapery chains { on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
       }
     }
@@ -160,10 +162,6 @@ structure stone_chapel {
   box { from = (16b, 9b, 5b); to = (16b, 11b, 5b); block = stained; }
   set { at = (16b, 12b, 5b); block = quoin; }
   box { from = (1b, 4b, 3b); to = (1b, 4b, 7b); block = beam_z; }
-
-  furnish nave { hang { block = hang_lantern; at = ceiling_center; drop = 2b; } }
-  furnish ringing_chamber { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish bell_loft { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = ashlar; into = moss_brick; rate = 25%; }

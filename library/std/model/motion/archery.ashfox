@@ -24,17 +24,5 @@ module archery {
   track arrow.position{key 0s=(0u,0u,8u) snap;key 0.06s=(0u,0u,-20u) linear;key 0.16s=(0u,0u,-42u) step;key 0.45s=(0u,0u,0u) linear;}
   cue 0.02s sound "bow_release" at bow_grip;
   cue 0.04s vfx "arrow_streak" at arrow_tip;
-    }
-  export motion crossbow_flex_fire for bow.CrossbowRig {
-  duration=0.75s;fps=60;loop=once;rest_relative=true;
-  track prod_arm_l.rotation{key 0s=(0,18deg,0) snap;key 0.08s=(0,-4deg,0) ease_out;key 0.18s=(0,3deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
-  track prod_arm_r.rotation{key 0s=(0,-18deg,0) snap;key 0.08s=(0,4deg,0) ease_out;key 0.18s=(0,-3deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
-  track string_l.rotation{key 0s=(0,-52.6deg,0) snap;key 0.08s=(0,8deg,0) ease_out;key 0.18s=(0,-5deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
-  track string_l.scale{key 0s=(1.054,1,1) snap;key 0.08s=(1,1,1) ease_out;key 0.75s=(1,1,1) linear;}
-  track string_r.rotation{key 0s=(0,52.6deg,0) snap;key 0.08s=(0,-8deg,0) ease_out;key 0.18s=(0,5deg,0) smooth;key 0.42s=(0,0,0) smooth;key 0.75s=(0,0,0) linear;}
-  track string_r.scale{key 0s=(1.054,1,1) snap;key 0.08s=(1,1,1) ease_out;key 0.75s=(1,1,1) linear;}
-  track loaded_bolt.position{key 0s=(0u,0u,2.5u) snap;key 0.08s=(0u,0u,-16u) linear;key 0.18s=(0u,0u,-26u) step;key 0.28s=(0u,0u,0u) linear;key 0.75s=(0u,0u,0u) linear;}
-  cue 0.02s sound "bow_release" at root;
-  cue 0.04s vfx "arrow_streak" at bolt_muzzle;
-    }
+  }
 }

@@ -221,8 +221,24 @@ module goblin_kit {
 
   export motion goblin_challenge for biped.BipedRig {
     duration = 2.0s; fps = 30; loop = once; rest_relative = true;
-    pose windup { spine.rotation = (6deg, 10deg, 0deg); chest.rotation = (8deg, 12deg, 0deg); right_arm.rotation = (-64deg, -10deg, 10deg); right_forearm.rotation = (36deg, 0deg, 0deg); left_arm.rotation = (16deg, 0deg, -12deg); left_forearm.rotation = (44deg, 0deg, 0deg); head.rotation = (5deg, -18deg, 0deg); }
-    pose strike { spine.rotation = (-8deg, -12deg, 0deg); chest.rotation = (-10deg, -12deg, 0deg); right_arm.rotation = (48deg, -4deg, 2deg); right_forearm.rotation = (16deg, 0deg, 0deg); left_arm.rotation = (-14deg, 0deg, -16deg); left_forearm.rotation = (28deg, 0deg, 0deg); head.rotation = (-6deg, 16deg, 0deg); }
+    pose windup  {
+      spine.rotation = (6deg, 10deg, 0deg);
+      chest.rotation = (8deg, 12deg, 0deg);
+      right_arm.rotation = (-64deg, -10deg, 10deg);
+      right_forearm.rotation = (36deg, 0deg, 0deg);
+      left_arm.rotation = (16deg, 0deg, -12deg);
+      left_forearm.rotation = (44deg, 0deg, 0deg);
+      head.rotation = (5deg, -18deg, 0deg);
+    }
+    pose strike  {
+      spine.rotation = (-8deg, -12deg, 0deg);
+      chest.rotation = (-10deg, -12deg, 0deg);
+      right_arm.rotation = (48deg, -4deg, 2deg);
+      right_forearm.rotation = (16deg, 0deg, 0deg);
+      left_arm.rotation = (-14deg, 0deg, -16deg);
+      left_forearm.rotation = (28deg, 0deg, 0deg);
+      head.rotation = (-6deg, 16deg, 0deg);
+    }
     at 0s pose windup smooth;
     at 0.55s pose windup anticipate(0.28);
     at 1.0s pose strike snap;

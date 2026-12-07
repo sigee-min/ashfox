@@ -54,7 +54,6 @@ const makeRoomGrid = (
       roomCount: 1,
       facadeCount: 0,
       stairCount: 0,
-      furnishCount: 0,
       weatheringCount: 0,
       rawSetCount: 0,
     },

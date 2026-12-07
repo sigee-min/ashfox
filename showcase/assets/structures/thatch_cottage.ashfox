@@ -33,7 +33,6 @@ structure thatch_cottage {
     shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=right,open=false]";
     chimney_stone = "minecraft:cobblestone";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
     lane_sign = asset(signpost_model, "minecraft:oak_sign[rotation=8]");
   }
@@ -48,11 +47,12 @@ structure thatch_cottage {
         architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
         alcove crock_niche { kind = display; wall = west; at = 1; width = 1; height = 2; }
         platform hearth_step {
-          on = ne; size = (2, 2); height = 0.25; step_facing = south;
+          on = ne; size = (2, 2); height = 0.25b; step_facing = south;
           barrel_rack { size = (1, 1); }
         }
         hearth_lounge cottage_hearth { on = nw; }
         study_nook cottage_desk { on = se; }
+        pendant hearth_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
@@ -74,8 +74,6 @@ structure thatch_cottage {
     on = hearth; style = hip; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = daub; under_eave = true;
     chimney { room = hearth; corner = nw; offset = (0b, 0b); width = 2b; rise = 2b; block = chimney_stone; cap = true; }
   }
-
-  furnish hearth { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = fieldstone; into = moss_stone; rate = 40%; }

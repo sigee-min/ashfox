@@ -2,7 +2,6 @@ ashfox 1
 // Looping heavy crossbow bolt in flight (head at origin, flying toward -Z; play for the whole flight, stop on impact): bright head glint pinned at the tip, tight white streak and wider wake trailing along +Z at constant strength, shed fletch glints
 vfx crossbow_bolt {
   import "std/vfx/weapon/arrow_streak" as arrow;
-  import "std/vfx/weapon/tracer" as tr;
 
   duration = 0.40s;
   fps = 30;

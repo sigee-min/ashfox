@@ -334,6 +334,7 @@ const pinnedBasis = pinDeathAnimationsToGround(
   [basisPlane],
   { basis_death: basisDeathClip },
   decimateVec3Samples,
+  decimateQuatSamples,
 );
 const endBasisY = pinnedBasis.basis_death!.channels.pelvis_pos!.keys.at(-1)!.value[1] as number;
 assert.ok(

@@ -2,6 +2,7 @@ ashfox 1
 model brown_bear{
 import "std/model/rig/quadruped" as quad;
 import "std/model/anatomy/quadruped_body" as body;
+import "std/model/anatomy/heavy_quad_body" as heavy;
 import "std/model/motion/idle" as idle_kit;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
@@ -63,7 +64,7 @@ chart face_alert flat{coverage=0000000000000110000001100111000011100110000001100
 tone painterly;
 }
 }
-use body.HeavyQuadBody(body_scale=1.05,shoulder_hump=1.1,limb_bulk=1.0)as bear{
+use heavy.HeavyQuadBody(body_scale=1.05,shoulder_hump=1.1,limb_bulk=1.0)as bear{
 skeleton=quad.QuadrupedRig;
 skin=grizzly_coat;
 }

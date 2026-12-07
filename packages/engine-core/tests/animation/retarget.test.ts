@@ -164,9 +164,9 @@ const syntheticClip: AnimationClip = {
 const bonesOf = (model: CompiledModel): readonly BoneNode[] =>
   Object.values(model.scene.nodes).filter((n): n is BoneNode => n.kind === 'bone');
 
-const stdBones = bonesOf(compileSkeletonModel('StandardBipedSkeleton'));
-const chibiBones = bonesOf(compileSkeletonModel('ChibiBipedSkeleton'));
-const bruteBones = bonesOf(compileSkeletonModel('BruteBipedSkeleton'));
+const stdBones = bonesOf(compileSkeletonModel('BipedSkeleton'));
+const dwarfBones = bonesOf(compileSkeletonModel('DwarfBipedSkeleton'));
+const warlordBones = bonesOf(compileSkeletonModel('WarlordBipedSkeleton'));
 const semMap = new Map(stdBones.map((b) => [b.name, b.id]));
 
 // Compiled bones store accumulated bind origins in transform.pivot while transform.position === [0,0,0].
@@ -174,29 +174,38 @@ assert.deepEqual(stdBones.find((b) => b.name === 'pelvis')?.transform.position, 
 assert.equal(
   retargetHumanoidClip(syntheticClip, stdBones, semMap, 'BipedRig'),
   syntheticClip,
-  'StandardBipedSkeleton must yield 1.0 proportion ratios and identity retargeting',
+  'BipedSkeleton must yield 1.0 proportion ratios and identity retargeting',
 );
 
-const chibiRetargeted = retargetHumanoidClip(syntheticClip, chibiBones, semMap, 'BipedRig');
-assert.notEqual(chibiRetargeted, syntheticClip);
-const chibiPelvis = chibiRetargeted.channels.pelvis_pos!.keys[0]!.value;
-// Chibi pelvis=6u/12u -> 0.5; leg=(3+1.5)/10.5 -> 0.428571 (distinct from 0.4 floor fallback).
-assert.ok(Math.abs((chibiPelvis[1] as number) - 5) < 1e-4, `Expected 5, got ${chibiPelvis[1]}`);
+const dwarfRetargeted = retargetHumanoidClip(syntheticClip, dwarfBones, semMap, 'BipedRig');
+assert.notEqual(dwarfRetargeted, syntheticClip);
+const dwarfPelvis = dwarfRetargeted.channels.pelvis_pos!.keys[0]!.value;
+// Dwarf pelvis=7u/12u -> 0.583333; leg=(3.5+2.2)/10.5 -> 0.542857.
 assert.ok(
-  Math.abs((chibiPelvis[2] as number) - (2 * 4.5) / 10.5) < 1e-4,
-  `Expected ~0.8571, got ${chibiPelvis[2]}`,
+  Math.abs((dwarfPelvis[1] as number) - (10 * 7) / 12) < 1e-4,
+  `Expected ~5.8333, got ${dwarfPelvis[1]}`,
+);
+assert.ok(
+  Math.abs((dwarfPelvis[2] as number) - (2 * 5.7) / 10.5) < 1e-4,
+  `Expected ~1.0857, got ${dwarfPelvis[2]}`,
 );
 
-const bruteRetargeted = retargetHumanoidClip(syntheticClip, bruteBones, semMap, 'BipedRig');
-const brutePelvis = bruteRetargeted.channels.pelvis_pos!.keys[0]!.value;
-const bruteArm = bruteRetargeted.channels.left_arm_rot!.keys[0]!.value;
+const dwarfArm = dwarfRetargeted.channels.left_arm_rot!.keys[0]!.value;
 assert.ok(
-  Math.abs((brutePelvis[1] as number) - (10 * 14) / 12) < 1e-4,
-  `Expected ~11.6667, got ${brutePelvis[1]}`,
+  (dwarfArm[2] as number) > 10,
+  `Expected wide dwarf shoulder adduction >10deg, got ${dwarfArm[2]}`,
+);
+
+const warlordRetargeted = retargetHumanoidClip(syntheticClip, warlordBones, semMap, 'BipedRig');
+const warlordPelvis = warlordRetargeted.channels.pelvis_pos!.keys[0]!.value;
+const warlordArm = warlordRetargeted.channels.left_arm_rot!.keys[0]!.value;
+assert.ok(
+  Math.abs((warlordPelvis[1] as number) - (10 * 18) / 12) < 1e-4,
+  `Expected 15, got ${warlordPelvis[1]}`,
 );
 assert.ok(
-  (bruteArm[2] as number) > 10,
-  `Expected wide brute shoulder adduction >10deg, got ${bruteArm[2]}`,
+  (warlordArm[2] as number) > 4,
+  `Expected positive warlord shoulder adduction >4deg, got ${warlordArm[2]}`,
 );
 
 console.log('retarget proportions regression tests ok');

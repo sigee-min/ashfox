@@ -112,7 +112,6 @@ export interface StructureSemanticStats {
   readonly roomCount: number;
   readonly facadeCount: number;
   readonly stairCount: number;
-  readonly furnishCount: number;
   readonly weatheringCount: number;
   readonly rawSetCount: number;
 }

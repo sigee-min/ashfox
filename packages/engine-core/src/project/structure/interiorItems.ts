@@ -9,6 +9,7 @@ import {
   asOptFacing,
   asOptStr,
   asStr,
+  asSubvoxel16,
   assertAllowedAttrs,
   failAst,
   pickOptStrs,
@@ -34,15 +35,11 @@ import {
 } from './interiorProps';
 
 const readScaled16 = (
-  exact: AttrEntry | undefined,
   blocks: AttrEntry | undefined,
   file: string,
   span: SourceSpan,
   name: string,
-): number | undefined => {
-  if (exact) return asNum(file, span, exact, `${name}_16`);
-  return blocks ? Math.round(asNum(file, span, blocks, name) * 16) : undefined;
-};
+): number | undefined => (blocks ? Math.round(asNum(file, span, blocks, name) * 16) : undefined);
 
 export const parseAlcove = (
   stmt: AshfoxNamedBlock | AshfoxBareStmt,
@@ -56,37 +53,18 @@ export const parseAlcove = (
     file,
     stmt.span,
     attrs,
-    new Set([
-      'kind',
-      'alcove_kind',
-      'wall',
-      'at',
-      'at_u',
-      'width',
-      'width_b',
-      'height',
-      'height_b',
-      'depth',
-      'depth_16',
-      'y_offset',
-      'y_offset_16',
-    ]),
+    new Set(['kind', 'wall', 'at', 'width', 'height', 'depth', 'y_offset']),
   );
-  const [atE, wE, hE] = [
-    attrs.at_u ?? attrs.at,
-    attrs.width_b ?? attrs.width,
-    attrs.height_b ?? attrs.height,
-  ];
-  const d16 = readScaled16(attrs.depth_16, attrs.depth, file, stmt.span, 'depth');
-  const y16 = readScaled16(attrs.y_offset_16, attrs.y_offset, file, stmt.span, 'y_offset');
+  const d16 = readScaled16(attrs.depth, file, stmt.span, 'depth');
+  const y16 = readScaled16(attrs.y_offset, file, stmt.span, 'y_offset');
   return {
     kind: 'alcove',
     id: nextId(seq, 'alcove', stmt.name),
-    alcove_kind: asOptStr(file, stmt.span, attrs.alcove_kind ?? attrs.kind, 'kind') ?? 'fireplace',
+    alcove_kind: asOptStr(file, stmt.span, attrs.kind, 'kind') ?? 'fireplace',
     ...(attrs.wall ? { wall: asFacing(file, stmt.span, attrs.wall) } : {}),
-    ...(atE ? { at_u: asInt(file, stmt.span, atE, 'at') } : {}),
-    ...(wE ? { width_b: asInt(file, stmt.span, wE, 'width') } : {}),
-    ...(hE ? { height_b: asInt(file, stmt.span, hE, 'height') } : {}),
+    ...(attrs.at ? { at_u: asInt(file, stmt.span, attrs.at, 'at') } : {}),
+    ...(attrs.width ? { width_b: asInt(file, stmt.span, attrs.width, 'width') } : {}),
+    ...(attrs.height ? { height_b: asInt(file, stmt.span, attrs.height, 'height') } : {}),
     ...(d16 !== undefined ? { depth_16: d16 } : {}),
     ...(y16 !== undefined ? { y_offset_16: y16 } : {}),
   };
@@ -97,10 +75,17 @@ export const parseStory = (
   file: string,
   seq: { count: number },
 ): InteriorStoryAst => {
-  if (stmt.kind === 'bare') return failAst(file, stmt.span, 'story <kind> { ... }', stmt.stmtKind);
+  if (stmt.kind === 'bare' || !stmt.name) {
+    return failAst(
+      file,
+      stmt.span,
+      'story <kind> { ... }',
+      stmt.kind === 'bare' ? stmt.stmtKind : 'story',
+    );
+  }
   const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['kind', 'on', 'facing', 'seed']));
-  const kind = stmt.name ?? asStr(file, stmt.span, attrs.kind, 'kind');
+  assertAllowedAttrs(file, stmt.span, attrs, new Set(['on', 'facing', 'seed']));
+  const kind = stmt.name;
   return {
     id: nextId(seq, kind, null),
     kind,
@@ -118,7 +103,7 @@ const parseSubItem = (
   const kind = stmt.kind === 'named-block' ? stmt.blockKind : stmt.stmtKind;
   if (kind === 'alcove') return { item: 'alcove', spec: parseAlcove(stmt, file, seq) };
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
-  if (kind === 'prop' || PROP_KINDS.has(kind)) {
+  if (PROP_KINDS.has(kind)) {
     const attrs = stmt.kind === 'named-block' ? readBlockAssigns(stmt.block, file) : {};
     if (stmt.kind === 'bare' && stmt.items.length > 0)
       failAst(file, stmt.span, `${kind} { ... } or ${kind};`, kind);
@@ -138,9 +123,7 @@ const parseHeight16 = (
   file: string,
   span: SourceSpan,
 ): number => {
-  if (attrs.height_16) return asNum(file, span, attrs.height_16, 'height_16');
-  const raw = attrs.height ? asNum(file, span, attrs.height, 'height') : 0.25;
-  const scaled = Math.abs(raw) <= 1 ? Math.round(raw * 16) : Math.round(raw);
+  const scaled = attrs.height ? asSubvoxel16(file, span, attrs.height, 'height') : 4;
   return kind === 'sunken' ? -Math.abs(scaled) : Math.abs(scaled);
 };
 
@@ -160,7 +143,6 @@ export const parsePlatformOrSunken = (
       'from',
       'size',
       'height',
-      'height_16',
       'step_facing',
       'floor_pattern',
       'trim_tile',
@@ -194,15 +176,14 @@ export const parseMezzanine = (
     file,
     stmt.span,
     attrs,
-    new Set(['on', 'depth', 'y_offset', 'y_offset_b', 'railing', 'stair_at', 'support_pillars']),
+    new Set(['on', 'depth', 'y_offset', 'railing', 'stair_at', 'support_pillars']),
   );
-  const yOffEntry = attrs.y_offset_b ?? attrs.y_offset;
   return {
     kind: 'mezzanine',
     id: nextId(seq, 'mezzanine', stmt.name),
     on: asFacing(file, stmt.span, attrs.on),
     depth: attrs.depth ? asInt(file, stmt.span, attrs.depth, 'depth') : 3,
-    ...(yOffEntry ? { y_offset_b: asInt(file, stmt.span, yOffEntry, 'y_offset') } : {}),
+    ...(attrs.y_offset ? { y_offset_b: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
     railing: asOptStr(file, stmt.span, attrs.railing, 'railing') ?? 'timber',
     ...(attrs.stair_at ? { stair_at: asIntVec2(file, stmt.span, attrs.stair_at, 'stair_at') } : {}),
     ...(attrs.support_pillars
@@ -222,33 +203,20 @@ export const parseOpenTruss = (
     file,
     stmt.span,
     attrs,
-    new Set([
-      'style',
-      'axis',
-      'bay_spacing',
-      'bay_spacing_b',
-      'ridge_height',
-      'ridge_height_16',
-      'chord_thickness_16',
-    ]),
+    new Set(['style', 'axis', 'bay_spacing', 'ridge_height', 'chord_thickness_16']),
   );
   const axis = (attrs.axis?.value ?? 'x') as 'x' | 'z';
   if (axis !== 'x' && axis !== 'z')
     failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
-  const bayEntry = attrs.bay_spacing_b ?? attrs.bay_spacing;
-  const ridge16 = readScaled16(
-    attrs.ridge_height_16,
-    attrs.ridge_height,
-    file,
-    stmt.span,
-    'ridge_height',
-  );
+  const ridge16 = readScaled16(attrs.ridge_height, file, stmt.span, 'ridge_height');
   return {
     kind: 'open_truss',
     id: nextId(seq, 'truss', stmt.name),
     style: asOptStr(file, stmt.span, attrs.style, 'style') ?? 'a_frame',
     axis,
-    ...(bayEntry ? { bay_spacing_b: asInt(file, stmt.span, bayEntry, 'bay_spacing') } : {}),
+    ...(attrs.bay_spacing
+      ? { bay_spacing_b: asInt(file, stmt.span, attrs.bay_spacing, 'bay_spacing') }
+      : {}),
     ...(ridge16 !== undefined ? { ridge_height_16: ridge16 } : {}),
     ...(attrs.chord_thickness_16
       ? {
@@ -281,11 +249,11 @@ const readPartitionBounds = (
   file: string,
   span: SourceSpan,
 ): { readonly at_pos: number; readonly span_from?: number; readonly span_to?: number } => {
-  const atPos = readPartitionCoord(attrs.at_pos ?? attrs.at, file, span, 'at') ?? 0;
-  const spanFrom = readPartitionCoord(attrs.span_from ?? attrs.from, file, span, 'span_from');
-  const spanTo = readPartitionCoord(attrs.span_to ?? attrs.to, file, span, 'span_to');
+  const atPos = readPartitionCoord(attrs.at, file, span, 'at') ?? 0;
+  const spanFrom = readPartitionCoord(attrs.from, file, span, 'from');
+  const spanTo = readPartitionCoord(attrs.to, file, span, 'to');
   if (spanFrom !== undefined && spanTo !== undefined && spanTo < spanFrom) {
-    failAst(file, span, 'partition span_to >= span_from', `${spanFrom}..${spanTo}`);
+    failAst(file, span, 'partition to >= from', `${spanFrom}..${spanTo}`);
   }
   return {
     at_pos: atPos,
@@ -309,11 +277,8 @@ export const parsePartition = (
       'on',
       'axis',
       'at',
-      'at_pos',
       'from',
-      'span_from',
       'to',
-      'span_to',
       'doorway_at',
       'doorway_width',
       'open_ratio',
@@ -406,19 +371,18 @@ export const parseDrapery = (
   file: string,
   seq: { count: number },
 ): InteriorDraperyAst => {
+  if (!stmt.name) return failAst(file, stmt.span, 'drapery <kind> { ... }', 'drapery');
   const attrs = readBlockAssigns(stmt.block, file);
   assertAllowedAttrs(
     file,
     stmt.span,
     attrs,
     new Set([
-      'kind',
       'on',
       'from',
       'to',
       'facing',
       'sag',
-      'sag_16',
       'pleats',
       'tieback',
       'split_panels',
@@ -426,8 +390,8 @@ export const parseDrapery = (
       'tile',
     ]),
   );
-  const kind = stmt.name ?? asStr(file, stmt.span, attrs.kind, 'kind');
-  const sagVal = readDraperySag(attrs.sag_16 ?? attrs.sag, file, stmt.span);
+  const kind = stmt.name;
+  const sagVal = readDraperySag(attrs.sag, file, stmt.span);
   const from16 = readDraperyVec(attrs.from, file, stmt.span, 'from');
   const to16 = readDraperyVec(attrs.to, file, stmt.span, 'to');
   const pleats = readDraperyInt(attrs.pleats, file, stmt.span, 'pleats', MAX_DRAPERY_PLEATS);

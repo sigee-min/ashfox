@@ -321,7 +321,6 @@ const testWatertightSuggestedFixes = (): void => {
         roomCount: 0,
         facadeCount: 0,
         stairCount: 0,
-        furnishCount: 0,
         weatheringCount: 0,
         rawSetCount: 0,
       },

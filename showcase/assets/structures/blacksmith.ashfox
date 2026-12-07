@@ -43,7 +43,6 @@ structure blacksmith {
     shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
     chimney_brick = "minecraft:deepslate_tiles";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
   }
 
@@ -57,7 +56,7 @@ structure blacksmith {
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = open_truss; }
         alcove forge_hearth { kind = fireplace; wall = north; at = 2; width = 3; height = 3; }
         platform work_dais {
-          on = north; size = (4, 2); height = 0.25; step_facing = south;
+          on = north; size = (4, 2); height = 0.25b; step_facing = south;
           table anvil_bench { size = (2, 1); }
           story hearth_prep { on = anvil_bench; }
         }
@@ -66,7 +65,8 @@ structure blacksmith {
           barrel_rack { size = (2, 1); }
           cabinet { size = (2, 1); }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        chandelier smithy_light { on = center; drop = 1; }
+        drapery chains { on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.5; shaft_length = 6.0; }
       }
     }
@@ -86,6 +86,7 @@ structure blacksmith {
           chair { on = east; }
           story hearth_prep { on = counter_bench; }
         }
+        pendant shop_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
@@ -126,6 +127,7 @@ structure blacksmith {
           chair { on = east; }
           story scholar_study { on = loft_desk; }
         }
+        pendant loft_light { on = center; drop = 0.75; }
         sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
@@ -153,10 +155,6 @@ structure blacksmith {
     set { at = (12b, 11b, (1 + i * 10)b); block = timber; }
     set { at = (11b, 11b, (1 + i * 10)b); block = glass; }
   }
-
-  furnish smithy { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish shop { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish loft { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 35%; }

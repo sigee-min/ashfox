@@ -2,6 +2,7 @@ ashfox 1
 model war_horse{
 import "std/model/rig/quadruped" as quad;
 import "std/model/anatomy/quadruped_body" as body;
+import "std/model/anatomy/equine_body" as equine;
 import "std/model/motion/idle" as idle_kit;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
@@ -132,7 +133,7 @@ grain soft{seed=4117;}
 tone painterly;
 }
 }
-use body.EquineBody(leg_ext=5u,neck_lift=1.0,mane_fullness=1.0)as horse{
+use equine.EquineBody(leg_ext=5u,neck_lift=1.0,mane_fullness=1.0)as horse{
 skeleton=quad.QuadrupedRig;
 skin=bay_horse_coat;
 }

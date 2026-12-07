@@ -239,7 +239,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
         height_b: 2,
       },
     ],
-    props: [{ id: 'cushions_1', kind: 'cushions', at: [4, 1, 4], facing: 'north', seat_count: 4 }],
+    props: [{ id: 'cushions_1', kind: 'cushion', at: [4, 1, 4], facing: 'north', seat_count: 4 }],
     stories: [
       {
         id: 'tea',

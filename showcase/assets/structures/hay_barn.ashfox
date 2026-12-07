@@ -31,7 +31,6 @@ structure hay_barn {
     sill = "minecraft:oak_slab[type=top]";
     shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
     glass = "minecraft:oak_fence";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
     porch_stair = "minecraft:cobblestone_stairs[facing=north,half=bottom]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
@@ -46,7 +45,7 @@ structure hay_barn {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
         platform hay_dais {
-          on = ne; size = (3, 2); height = 0.25; step_facing = south;
+          on = ne; size = (3, 2); height = 0.25b; step_facing = south;
           alcove harvest_shrine { kind = shrine; wall = east; width = 2; height = 2; }
         }
         wall_line {
@@ -60,7 +59,8 @@ structure hay_barn {
           chair { on = west; }
           story hearth_prep { on = thresher_bench; }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        chandelier barn_light { on = center; drop = 1; }
+        drapery chains { on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 5.5; }
       }
     }
@@ -70,7 +70,7 @@ structure hay_barn {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
         platform feed_step {
-          on = north; size = (2, 1); height = 0.25; step_facing = south;
+          on = north; size = (2, 1); height = 0.25b; step_facing = south;
           alcove tack_niche { kind = display; wall = north; width = 2; height = 2; }
         }
         wall_line {
@@ -83,6 +83,7 @@ structure hay_barn {
           chair { on = south; }
           story tavern_meal { on = harness_bench; }
         }
+        pendant stall_light { on = center; drop = 0.75; }
         sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.46; shaft_length = 4.5; }
       }
     }
@@ -119,9 +120,6 @@ structure hay_barn {
   }
   box { from = (0b, 12b, 5b); to = (1b, 12b, 5b); block = beam; }
   box { from = (14b, 12b, 5b); to = (15b, 12b, 5b); block = beam; }
-
-  furnish threshing_floor { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish stall { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = sill_stone; into = moss_stone; rate = 35%; }

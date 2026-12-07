@@ -176,7 +176,7 @@ world frostspire_basin {
     kind = wild;
     bounds = ((18, 22), (62, 64));
     danger = 3;
-    patrol_routes = [(40, 43), (49, 43), (49, 51)];
+    patrol_routes = [[(40, 43), (49, 43), (49, 51)]];
     encounter {
       cooldown = 45;
       max_active = 4;

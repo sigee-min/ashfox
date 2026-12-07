@@ -14,8 +14,7 @@ export const computeMeshAndSemanticRatios = (
   const merged = mesh?.mergedQuadCount ?? 0;
   const greedyCompressionRatio = raw > 0 ? round4(Math.min(1, merged / raw)) : 1;
   const s = grid.semanticStats;
-  const semanticOps =
-    s.roomCount + s.facadeCount + s.stairCount + s.furnishCount + s.weatheringCount;
+  const semanticOps = s.roomCount + s.facadeCount + s.stairCount + s.weatheringCount;
   const totalOps = semanticOps + s.rawSetCount;
   const semanticRatio = totalOps > 0 ? round4(semanticOps / totalOps) : 0;
   return { greedyCompressionRatio, semanticRatio };

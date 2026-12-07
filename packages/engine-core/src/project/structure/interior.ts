@@ -176,7 +176,7 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
 const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void => {
   const fn = BLOCK_DISPATCH[stmt.blockKind];
   if (fn) return fn(stmt, d);
-  if (stmt.blockKind === 'prop' || PROP_KINDS.has(stmt.blockKind)) {
+  if (PROP_KINDS.has(stmt.blockKind)) {
     d.props.push(
       parsePropFromParts(
         stmt.blockKind,

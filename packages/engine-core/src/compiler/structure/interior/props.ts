@@ -26,6 +26,7 @@ import {
 } from './propsGeo';
 import {
   buildBedBoxes,
+  buildCeilingLightBoxes,
   buildChairBoxes,
   buildCushionBoxes,
   buildFireplaceBoxes,
@@ -62,7 +63,7 @@ interface CompiledPropsBundle {
 }
 
 const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
-  'table:16,tables:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,terminals:12,console_terminal:12,fireplace:25,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,sofas:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,cushions:2.8,rug:0.75,holo_screen:3,custom_prop:8'
+  'table:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,console_terminal:12,fireplace:25,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,rug:0.75,holo_screen:3,pendant:12,chandelier:16,custom_prop:8'
     .split(',')
     .map((row) => {
       const [k, v] = row.split(':');
@@ -74,21 +75,18 @@ export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurfa
   mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
 
 const SEAT_KINDS: ReadonlySet<string> = new Set(
-  'chair,swivel_chair,stool,sofa,sofas,cushion,cushions,dining_set'.split(','),
+  'chair,swivel_chair,stool,sofa,cushion,dining_set'.split(','),
 );
 const STATION_KINDS: ReadonlySet<string> = new Set(
-  'table,tables,low_table,counter,l_counter,terminal,terminals,console_terminal,dining_set,bed,nightstand'.split(
+  'table,low_table,counter,l_counter,terminal,console_terminal,dining_set,bed,nightstand'.split(
     ',',
   ),
 );
 
 const JOIN_GROUPS: Partial<Record<InteriorPropKind, string>> = {
   table: 'table',
-  tables: 'table',
   sofa: 'sofa',
-  sofas: 'sofa',
   terminal: 'terminal',
-  terminals: 'terminal',
   console_terminal: 'terminal',
 };
 
@@ -165,25 +163,21 @@ const PROP_DRAFT_BUILDERS: Readonly<
   Record<InteriorPropKind, (c: DraftCtx) => readonly LocalBoxDraft[]>
 > = {
   table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
-  tables: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
   dining_set: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
   low_table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style),
   counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style),
   l_counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style),
   sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
-  sofas: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
   chair: (c) => buildChairBoxes(c.mat, false),
   swivel_chair: (c) => buildChairBoxes(c.mat, true),
   stool: (c) => buildStoolBoxes(c.mat),
   cushion: (c) => buildCushionBoxes(c.mat),
-  cushions: (c) => buildCushionBoxes(c.mat),
   rug: (c) => buildRugBoxes(c.w16, c.d16, c.mat),
   bed: (c) => buildBedBoxes(c.w16, c.d16, c.mat),
   nightstand: (c) => buildNightstandBoxes(c.mat),
   shelving: (c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed),
   wall_shelf: (c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed),
   terminal: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
-  terminals: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
   console_terminal: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
   fireplace: (c) => buildFireplaceBoxes(c.w16, c.mat),
   barrel_rack: (c) => buildStorageBoxes('barrel_rack', c.w16, c.mat),
@@ -195,6 +189,8 @@ const PROP_DRAFT_BUILDERS: Readonly<
   study_nook: (c) => [box16('nook_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
   tavern_bar: (c) => [box16('bar_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
   bedroom_suite: (c) => [box16('suite_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
+  pendant: (c) => buildCeilingLightBoxes('pendant', c.mat),
+  chandelier: (c) => buildCeilingLightBoxes('chandelier', c.mat),
   custom_prop: (c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)],
 };
 
@@ -300,11 +296,21 @@ const emitLitPropHooks = (
   mat: StyleMaterials,
   hooks: PlayableInteriorHook[],
 ): void => {
+  if (spec.kind === 'pendant' || spec.kind === 'chandelier') {
+    hooks.push({
+      kind: 'toggle_light',
+      id: `${spec.id}:light`,
+      position: centerPos,
+      color: mat.emissiveColor,
+      default_on: true,
+      light_id: `${spec.id}:glow`,
+    });
+    return;
+  }
   const isFire = spec.kind === 'fireplace';
   if (
     !isFire &&
     spec.kind !== 'terminal' &&
-    spec.kind !== 'terminals' &&
     spec.kind !== 'console_terminal' &&
     spec.kind !== 'holo_screen'
   ) {
@@ -433,7 +439,11 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, origin16, w16, mat, organic, seed),
-  ].map((b) => (spec.kind === 'rug' ? { ...b, semantic_tag: 'rug' } : b));
+  ].map((b) =>
+    spec.kind === 'rug' || spec.kind === 'pendant' || spec.kind === 'chandelier'
+      ? { ...b, semantic_tag: spec.kind }
+      : b,
+  );
   const [fw, fd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const hooks = [
     ...collectPropHooks(spec, [spec.at[0] + fw / 2, spec.at[1], spec.at[2] + fd / 2], mat),

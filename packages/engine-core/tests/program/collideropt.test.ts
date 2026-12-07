@@ -42,7 +42,6 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
       roomCount: 0,
       facadeCount: 0,
       stairCount: 0,
-      furnishCount: 0,
       weatheringCount: 0,
       rawSetCount: 1,
     },

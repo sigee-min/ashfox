@@ -5,6 +5,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const {
+  ashfoxLineLengthViolations,
   dependencyCycles,
   dependencyDirectionViolations,
   dependencyGraph,
@@ -484,6 +485,12 @@ try {
     ],
     'viewer privilege gate forbids bespoke shaders, post passes, onBeforeCompile, and inline GLSL in viewer/site',
   );
+  const badAshfox = path.join(fitnessFixtureRoot, 'library/std/bad.ashfox');
+  fs.mkdirSync(path.dirname(badAshfox), { recursive: true });
+  fs.writeFileSync(badAshfox, `ashfox 1\n${'a'.repeat(305)}\n    coverage = ${'1'.repeat(320)};\n`);
+  assert.deepEqual(ashfoxLineLengthViolations(fitnessFixtureRoot, 300), [
+    { file: 'library/std/bad.ashfox', line: 2, length: 305, maxLength: 300 },
+  ]);
 } finally {
   fs.rmSync(fitnessFixtureRoot, { recursive: true, force: true });
 }

@@ -31,7 +31,6 @@ structure watchtower {
     slit = "minecraft:iron_bars";
     sill = "minecraft:stone_brick_slab[type=top]";
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
   }
 
@@ -44,7 +43,7 @@ structure watchtower {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform guard_step {
-          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          on = north; size = (3, 1); height = 0.25b; step_facing = south;
           alcove guard_niche { kind = display; wall = north; width = 1; height = 2; }
         }
         corner {
@@ -56,7 +55,8 @@ structure watchtower {
           table guard_desk { size = (1, 1); }
           story tavern_meal { on = guard_desk; }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#8b2d2d"; }
+        pendant guard_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.0; }
       }
     }
@@ -81,7 +81,7 @@ structure watchtower {
         dna { arch = industrial; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = brick_dado; ceiling = beamed; }
         platform armory_dais {
-          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          on = north; size = (3, 1); height = 0.25b; step_facing = south;
           alcove rack_niche { kind = display; wall = north; width = 1; height = 2; }
         }
         alcove shield_niche { kind = display; wall = south; width = 1; height = 2; }
@@ -94,7 +94,8 @@ structure watchtower {
           on = se;
           barrel_rack { size = (1, 1); }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        pendant armory_light { on = center; drop = 0.75; }
+        drapery chains { on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.0; }
       }
     }
@@ -117,7 +118,7 @@ structure watchtower {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
         platform lookout_dais {
-          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          on = north; size = (3, 1); height = 0.25b; step_facing = south;
           alcove watch_niche { kind = display; wall = north; width = 1; height = 2; }
         }
         corner {
@@ -129,7 +130,8 @@ structure watchtower {
           table map_desk { size = (1, 1); }
           story scholar_study { on = map_desk; }
         }
-        drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
+        pendant lookout_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#c8963e"; }
         sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 4.5; }
       }
     }
@@ -142,10 +144,6 @@ structure watchtower {
   staircase { in_room = guard_post; style = spiral; at = (5b, 5b); y_from = 0b; y_to = 10b; facing = north; width = 1b; stair = ladder_stair; landing = plank; rail = fence; headroom = 3b; }
 
   roof { on = lookout; style = pyramid; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true; }
-
-  furnish guard_post { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish armory { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish lookout { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 3b; target = rubble; into = moss_rubble; rate = 40%; }

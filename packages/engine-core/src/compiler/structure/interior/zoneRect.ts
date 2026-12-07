@@ -362,7 +362,6 @@ export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   rug: [2, 2],
   low_table: [2, 1],
   sofa: [2, 1],
-  sofas: [2, 1],
   counter: [3, 1],
   l_counter: [3, 1],
   console_terminal: [3, 1],

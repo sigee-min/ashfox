@@ -22,8 +22,32 @@ track head.rotation{key 0s=(4deg,12deg,0deg)smooth;key 0.35s=(22deg,4deg,0deg)ea
 track right_arm.rotation{key 0s=(38deg,-2deg,-16deg)smooth;key 0.35s=(22deg,0deg,4deg)ease_out;key 1.9s=(23deg,0deg,4deg)smooth;key 2.4s=(38deg,-2deg,-16deg)smooth;}
 track right_forearm.rotation{key 0s=(40deg,0deg,0deg)smooth;key 0.35s=(30deg,0deg,0deg)ease_out;key 1.9s=(31deg,0deg,0deg)smooth;key 2.4s=(40deg,0deg,0deg)smooth;}
 track right_hand.rotation{key 0s=(-76deg,18deg,8deg)smooth;key 0.35s=(-104deg,4deg,0deg)ease_out;key 1.9s=(-103deg,4deg,0deg)smooth;key 2.4s=(-76deg,18deg,8deg)smooth;}
-track left_arm.rotation{key 0s=(48deg,8deg,26deg)smooth;key 0.35s=(40deg,14deg,40deg)ease_out;key 0.5437s=(40deg,24deg,40deg)smooth;key 0.7374s=(50deg,14deg,40deg)smooth;key 0.9312s=(40deg,4deg,40deg)smooth;key 1.125s=(30deg,14deg,40deg)smooth;key 1.3188s=(40deg,24deg,40deg)smooth;key 1.5126s=(50deg,14deg,40deg)smooth;key 1.7064s=(40deg,4deg,40deg)smooth;key 1.9002s=(30deg,14deg,40deg)smooth;key 2.4s=(48deg,8deg,26deg)smooth;}
-track left_forearm.rotation{key 0s=(46deg,4deg,8deg)smooth;key 0.35s=(60deg,4deg,10deg)ease_out;key 0.5437s=(68deg,4deg,10deg)smooth;key 0.7374s=(60deg,4deg,10deg)smooth;key 0.9312s=(52deg,4deg,10deg)smooth;key 1.125s=(60deg,4deg,10deg)smooth;key 1.3188s=(68deg,4deg,10deg)smooth;key 1.5126s=(60deg,4deg,10deg)smooth;key 1.7064s=(52deg,4deg,10deg)smooth;key 1.9002s=(60deg,4deg,10deg)smooth;key 2.4s=(46deg,4deg,8deg)smooth;}
+track left_arm.rotation {
+  key 0s=(48deg,8deg,26deg)smooth;
+  key 0.35s=(40deg,14deg,40deg)ease_out;
+  key 0.5437s=(40deg,24deg,40deg)smooth;
+  key 0.7374s=(50deg,14deg,40deg)smooth;
+  key 0.9312s=(40deg,4deg,40deg)smooth;
+  key 1.125s=(30deg,14deg,40deg)smooth;
+  key 1.3188s=(40deg,24deg,40deg)smooth;
+  key 1.5126s=(50deg,14deg,40deg)smooth;
+  key 1.7064s=(40deg,4deg,40deg)smooth;
+  key 1.9002s=(30deg,14deg,40deg)smooth;
+  key 2.4s=(48deg,8deg,26deg)smooth;
+}
+track left_forearm.rotation {
+  key 0s=(46deg,4deg,8deg)smooth;
+  key 0.35s=(60deg,4deg,10deg)ease_out;
+  key 0.5437s=(68deg,4deg,10deg)smooth;
+  key 0.7374s=(60deg,4deg,10deg)smooth;
+  key 0.9312s=(52deg,4deg,10deg)smooth;
+  key 1.125s=(60deg,4deg,10deg)smooth;
+  key 1.3188s=(68deg,4deg,10deg)smooth;
+  key 1.5126s=(60deg,4deg,10deg)smooth;
+  key 1.7064s=(52deg,4deg,10deg)smooth;
+  key 1.9002s=(60deg,4deg,10deg)smooth;
+  key 2.4s=(46deg,4deg,8deg)smooth;
+}
 track left_leg.rotation{key 0s=(6deg,0deg,0deg)smooth;key 0.35s=(10deg,0deg,-4deg)ease_out;key 1.9s=(11deg,0deg,-4deg)smooth;key 2.4s=(6deg,0deg,0deg)smooth;}
 track left_shin.rotation{key 0s=(-12deg,0deg,0deg)smooth;key 0.35s=(-30deg,0deg,0deg)ease_out;key 1.9s=(-29deg,0deg,0deg)smooth;key 2.4s=(-12deg,0deg,0deg)smooth;}
 track left_foot.rotation{key 0s=(6deg,0deg,0deg)smooth;key 0.35s=(16deg,0deg,0deg)ease_out;key 1.9s=(17deg,0deg,0deg)smooth;key 2.4s=(6deg,0deg,0deg)smooth;}

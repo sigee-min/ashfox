@@ -150,8 +150,10 @@ const boxes = (names: string, fill: string) =>
     .split(' ')
     .map((c) => `chart ${c} box { fill = ${fill}; }`)
     .join(' ');
-const bowSurf = `surface bow_s: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('grip riser limb tip string shaft fletch head', 'wood')} } }`;
-const xbowSurf = `surface xbow_s: bow.CrossbowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } ${boxes('stock buttstock grip rail stirrup prod string bolt', 'wood')} } }`;
+const wpnSurf = `surface contract WpnSurf { chart body box { coverage = opaque; } chart tip box { coverage = opaque; } material = double; } surface wpn_s: WpnSurf { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } chart body box { fill = wood; } chart tip box { fill = wood; } } }`;
+const bowComp = `component TestBow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube riser { origin = (-1u, -4u, -1u); size = (2u, 8u, 2u); surface = skin.body; } cube arrow { origin = (-0.5u, 0u, -12u); size = (1u, 1u, 12u); surface = skin.tip; } } } }`;
+const xbowComp = `component TestCrossbow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube stock { origin = (-1u, -1u, -10u); size = (2u, 2u, 12u); surface = skin.body; } cube prod { origin = (-6u, 0u, -9u); size = (12u, 1u, 1u); surface = skin.tip; } } } }`;
+const staffComp = `component TestStaff { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube shaft { origin = (-0.5u, -0.5u, -14u); size = (1u, 1u, 24u); surface = skin.body; } cube orb { origin = (-1.5u, -1.5u, -19u); size = (3u, 3u, 3u); surface = skin.tip; } } } }`;
 const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
   surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
     .split(' ')
@@ -161,21 +163,21 @@ const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = do
 for (const [label, extraSurf, imp, motions, wpn] of [
   [
     'biped bow',
-    bowSurf,
+    `${wpnSurf} ${bowComp}`,
     'import "std/model/motion/humanoid/bow" as archery;',
     'archery.biped_bow_draw, archery.biped_bow_aim_hold, archery.biped_bow_release',
-    'use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;',
+    'use TestBow as w { skin = wpn_s; } connect body.off_hand -> w.grip;',
   ],
   [
     'biped crossbow',
-    xbowSurf,
+    `${wpnSurf} ${xbowComp}`,
     'import "std/model/motion/humanoid/crossbow" as archery;',
     'archery.biped_crossbow_aim, archery.biped_crossbow_fire, archery.biped_crossbow_reload',
-    'use bow.Crossbow as w { skin = xbow_s; } connect body.main_hand -> w.grip;',
+    'use TestCrossbow as w { skin = wpn_s; } connect body.main_hand -> w.grip;',
   ],
 ] as const) {
   const g = gateResult(
-    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; import "std/model/weapon/bow" as bow; ${imp} ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
+    `ashfox 1\nmodel main { import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit; ${imp} ${humanSurfs} ${extraSurf} settings { density = 16; forward = north; profile = creature; } skeleton = biped.BipedSkeleton; motions = [${motions}]; use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; } ${wpn} }`,
   );
   assert.equal(g.passed, true, `${label} failed: ${g.message}`);
 }
@@ -184,12 +186,9 @@ const staffMotionCase = (xDeg: number): string => `ashfox 1
 model main {
   import "std/model/rig/biped" as biped;
   import "std/model/anatomy/human_body" as body_kit;
-  import "std/model/weapon/staff" as stf;
   ${humanSurfs}
-  surface staff_s: stf.MageStaffSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${'shaft wrap ferrule cradle orb ring'
-    .split(' ')
-    .map((c) => `chart ${c} box { fill = tone; }`)
-    .join(' ')} } }
+  ${wpnSurf}
+  ${staffComp}
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   motion staff_cast for biped.BipedRig {
@@ -198,12 +197,12 @@ model main {
   }
   motions = [staff_cast];
   use body_kit.HumanBody as body { skeleton = biped.BipedRig; skin = body_surf; face_surf = face_s; }
-  use stf.MageStaff as staff { skin = staff_s; }
+  use TestStaff as staff { skin = wpn_s; }
   connect body.main_hand -> staff.grip;
 }`;
 assert.equal(gateResult(staffMotionCase(65)).passed, true, 'forward-pointing staff_cast passes');
 assert.equal(
-  gateResult(staffMotionCase(-55)).passed,
+  gateResult(staffMotionCase(-125)).passed,
   false,
   'backward-pointing staff_cast (+Z dir > 0.20) must fail',
 );
@@ -212,8 +211,8 @@ for (const [ok, extraImp, extraUse] of [
   [true, '', ''],
   [
     false,
-    'import "std/model/weapon/bow" as bow;',
-    `${bowSurf} use bow.ShortBow as w { skin = bow_s; } connect body.off_hand -> w.grip;`,
+    '',
+    `${wpnSurf} ${bowComp} use TestBow as w { skin = wpn_s; } connect body.off_hand -> w.grip;`,
   ],
 ] as const) {
   const rep = compileAndAudit(

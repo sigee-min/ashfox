@@ -2,7 +2,6 @@ import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
-  FurnishItem,
   MirrorAxis,
   RoofChimneySpec,
   RoofDormerSpec,
@@ -15,7 +14,7 @@ import {
   asFacing,
   asInt,
   asIntVec2,
-  asRotate,
+  asOptStr,
   asScalar,
   asStr,
   asVec2,
@@ -29,11 +28,9 @@ import {
 } from './grammar';
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
-const ANCHOR_POS = new Set(['north', 'south', 'east', 'west', 'nw', 'ne', 'sw', 'se', 'center']);
 const DECK_ROOF_STYLES = new Set(['flat_parapet', 'cantilever', 'armored_bulkhead']);
 export const ROOF_STYLES = new Set(['gable', 'hip', 'pyramid', 'spire', ...DECK_ROOF_STYLES]);
 const DESIGN_REF_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*\.[a-zA-Z_][a-zA-Z0-9_]*$/u;
-const HANG_ATS = ['ceiling_center', 'north', 'south', 'east', 'west'] as const;
 
 const STAIR_KEYS = new Set([
   'in_room',
@@ -211,11 +208,11 @@ export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp =
   assertAllowedAttrs(file, stmt.span, attrs, ROOF_KEYS);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
   const { dormers, chimneys } = readRoofBlocks(blocks, file);
-  const isDeck = DECK_ROOF_STYLES.has(style);
-  const ridge = isDeck
-    ? asStr(file, stmt.span, attrs.ridge ?? attrs.gable ?? attrs.stair, 'ridge')
-    : asStr(file, stmt.span, attrs.ridge, 'ridge');
-  const stair = isDeck && !attrs.stair ? ridge : asStr(file, stmt.span, attrs.stair, 'stair');
+  const ridge = asStr(file, stmt.span, attrs.ridge, 'ridge');
+  const stair =
+    style === 'flat_parapet' || style === 'cantilever'
+      ? (asOptStr(file, stmt.span, attrs.stair, 'stair') ?? ridge)
+      : asStr(file, stmt.span, attrs.stair, 'stair');
   return {
     op: 'roof',
     style,
@@ -236,53 +233,4 @@ export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp =
     ...(dormers.length > 0 ? { dormers } : {}),
     ...(chimneys.length > 0 ? { chimneys } : {}),
   };
-};
-
-const parsePlaceAnchorItem = (sub: AshfoxNamedBlock, file: string): FurnishItem => {
-  const subAttrs = readBlockAssigns(sub.block, file);
-  assertAllowedAttrs(file, sub.span, subAttrs, new Set(['prefab', 'on', 'offset', 'rotate']));
-  const on = assertClosedChoice(
-    asStr(file, sub.span, subAttrs.on, 'on'),
-    ANCHOR_POS,
-    file,
-    sub.span,
-    'cardinal|nw|ne|sw|se|center',
-    failAst,
-  );
-  return {
-    kind: 'place_anchor',
-    prefab: asStr(file, sub.span, subAttrs.prefab, 'prefab'),
-    on: on as Extract<FurnishItem, { kind: 'place_anchor' }>['on'],
-    ...(subAttrs.offset ? { offset: asIntVec2(file, sub.span, subAttrs.offset, 'offset') } : {}),
-    ...(subAttrs.rotate ? { rotate: asRotate(file, subAttrs.rotate) } : {}),
-  };
-};
-
-const parseHangItem = (sub: AshfoxNamedBlock, file: string): FurnishItem => {
-  const subAttrs = readBlockAssigns(sub.block, file);
-  assertAllowedAttrs(file, sub.span, subAttrs, new Set(['block', 'at', 'drop']));
-  const at = subAttrs.at ? asStr(file, sub.span, subAttrs.at, 'at') : 'ceiling_center';
-  if (!HANG_ATS.includes(at as (typeof HANG_ATS)[number])) {
-    failAst(file, sub.span, 'at', at);
-  }
-  const drop = subAttrs.drop ? asInt(file, sub.span, subAttrs.drop, 'drop') : 1;
-  if (drop < 1 || drop > 8) failAst(file, sub.span, 'hang drop 1..8', String(drop));
-  return {
-    kind: 'hang',
-    block: asStr(file, sub.span, subAttrs.block, 'block'),
-    at: at as Extract<FurnishItem, { kind: 'hang' }>['at'],
-    drop,
-  };
-};
-
-export const parseFurnishOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
-  const { attrs, blocks } = splitBlockParts(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['room']));
-  const room = stmt.name ?? asStr(file, stmt.span, attrs.room, 'room');
-  const items: FurnishItem[] = blocks.map((sub) => {
-    if (sub.blockKind === 'place_anchor') return parsePlaceAnchorItem(sub, file);
-    if (sub.blockKind === 'hang') return parseHangItem(sub, file);
-    return failAst(file, sub.span, 'place_anchor or hang', sub.blockKind);
-  });
-  return { op: 'furnish', room, items };
 };

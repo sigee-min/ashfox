@@ -28,8 +28,8 @@ import {
   readVec2,
 } from './parseSpec';
 
-const LANDMARK_KEYS = new Set(['kind', 'at', 'elevation', 'height', 'visibility_from']);
-const ZONE_KEYS = new Set(['kind', 'bounds', 'at', 'radius', 'danger', 'patrol_routes']);
+const LANDMARK_KEYS = new Set(['kind', 'at', 'elevation', 'visibility_from']);
+const ZONE_KEYS = new Set(['kind', 'bounds', 'danger', 'patrol_routes']);
 const ENCOUNTER_KEYS = new Set(['cooldown', 'max_active']);
 const ENTRY_KEYS = new Set(['weight', 'count', 'time', 'crowd']);
 
@@ -60,7 +60,7 @@ export const parseLandmarkBlock = (stmt: AshfoxNamedBlock, file: string): WorldL
   );
   const visExpr = exprs.get('visibility_from');
   const visItems = !visExpr ? [] : visExpr.kind === 'list' ? visExpr.elements : [visExpr];
-  const elevExpr = exprs.get('elevation') ?? exprs.get('height');
+  const elevExpr = exprs.get('elevation');
   if (elevExpr) readPositiveNum(elevExpr, file, 'landmark elevation');
   const elevation = elevExpr
     ? readWorldHeight(elevExpr, file, 'landmark elevation')
@@ -144,51 +144,34 @@ const parseEncounterBlock = (block: AshfoxBlock, file: string): WorldEncounterSp
   return { cooldown, maxActive, entries };
 };
 
-const readZoneBounds = (exprs: Map<string, AshfoxExpr>, file: string): WorldZoneBounds => {
-  const bExpr = exprs.get('bounds');
-  if (bExpr) {
-    const items = bExpr.kind === 'list' || bExpr.kind === 'tuple' ? bExpr.elements : [];
-    if (items.length === 2 && items[0]!.kind === 'tuple' && items[1]!.kind === 'tuple') {
-      const p0 = readVec2(items[0]!, file);
-      const p1 = readVec2(items[1]!, file);
-      const [minX, maxX] = [Math.min(p0[0], p1[0]), Math.max(p0[0], p1[0])];
-      const [minZ, maxZ] = [Math.min(p0[1], p1[1]), Math.max(p0[1], p1[1])];
-      return {
-        minX,
-        minZ,
-        maxX,
-        maxZ,
-        centerX: (minX + maxX) * 0.5,
-        centerZ: (minZ + maxZ) * 0.5,
-        radius: Math.hypot(maxX - minX, maxZ - minZ) * 0.5,
-      };
-    }
-    if (bExpr.kind === 'tuple' && bExpr.elements.length === 4) {
-      const nums = bExpr.elements.map((e) => readNum(e, file));
-      const [minX, maxX] = [Math.min(nums[0]!, nums[2]!), Math.max(nums[0]!, nums[2]!)];
-      const [minZ, maxZ] = [Math.min(nums[1]!, nums[3]!), Math.max(nums[1]!, nums[3]!)];
-      return {
-        minX,
-        minZ,
-        maxX,
-        maxZ,
-        centerX: (minX + maxX) * 0.5,
-        centerZ: (minZ + maxZ) * 0.5,
-        radius: Math.hypot(maxX - minX, maxZ - minZ) * 0.5,
-      };
-    }
-    failWorld(file, bExpr.span, '((minX, minZ), (maxX, maxZ)) bounds', bExpr.kind);
+const readZoneBounds = (
+  exprs: Map<string, AshfoxExpr>,
+  file: string,
+  span: SourceSpan,
+): WorldZoneBounds => {
+  const bExpr =
+    exprs.get('bounds') ??
+    failWorld(file, span, 'zone bounds = ((minX, minZ), (maxX, maxZ));', 'missing');
+  if (
+    bExpr.kind !== 'tuple' ||
+    bExpr.elements.length !== 2 ||
+    bExpr.elements[0]!.kind !== 'tuple' ||
+    bExpr.elements[1]!.kind !== 'tuple'
+  ) {
+    return failWorld(file, bExpr.span, '((minX, minZ), (maxX, maxZ)) bounds', bExpr.kind);
   }
-  const at = exprs.has('at') ? readVec2(exprs.get('at')!, file) : ([0, 0] as const);
-  const rad = exprs.has('radius') ? readPositiveNum(exprs.get('radius')!, file, 'zone radius') : 32;
+  const p0 = readVec2(bExpr.elements[0]!, file);
+  const p1 = readVec2(bExpr.elements[1]!, file);
+  const [minX, maxX] = [Math.min(p0[0], p1[0]), Math.max(p0[0], p1[0])];
+  const [minZ, maxZ] = [Math.min(p0[1], p1[1]), Math.max(p0[1], p1[1])];
   return {
-    minX: at[0] - rad,
-    minZ: at[1] - rad,
-    maxX: at[0] + rad,
-    maxZ: at[1] + rad,
-    centerX: at[0],
-    centerZ: at[1],
-    radius: rad,
+    minX,
+    minZ,
+    maxX,
+    maxZ,
+    centerX: (minX + maxX) * 0.5,
+    centerZ: (minZ + maxZ) * 0.5,
+    radius: Math.hypot(maxX - minX, maxZ - minZ) * 0.5,
   };
 };
 
@@ -197,14 +180,15 @@ const readPatrolRoutes = (
   file: string,
 ): readonly (readonly (readonly [number, number])[])[] => {
   if (!expr) return [];
-  if (expr.kind !== 'list') return [[readVec2(expr, file)]];
-  if (expr.elements.length === 0) return [];
-  if (expr.elements[0]!.kind === 'list') {
-    return expr.elements.map((sub) =>
-      sub.kind === 'list' ? sub.elements.map((pt) => readVec2(pt, file)) : [readVec2(sub, file)],
-    );
+  if (expr.kind !== 'list') {
+    return failWorld(file, expr.span, 'patrol_routes = [[(x, z), ...], ...]', expr.kind);
   }
-  return [expr.elements.map((pt) => readVec2(pt, file))];
+  return expr.elements.map((sub) => {
+    if (sub.kind !== 'list') {
+      return failWorld(file, sub.span, 'patrol route waypoint list [(x, z), ...]', sub.kind);
+    }
+    return sub.elements.map((pt) => readVec2(pt, file));
+  });
 };
 
 export const parseZoneBlock = (stmt: AshfoxNamedBlock, file: string): WorldZoneSpec => {
@@ -223,7 +207,7 @@ export const parseZoneBlock = (stmt: AshfoxNamedBlock, file: string): WorldZoneS
   return {
     name,
     kind,
-    bounds: readZoneBounds(exprs, file),
+    bounds: readZoneBounds(exprs, file, stmt.span),
     danger,
     patrolRoutes: readPatrolRoutes(exprs.get('patrol_routes'), file),
     ...(encBlock ? { encounter: parseEncounterBlock(encBlock, file) } : {}),

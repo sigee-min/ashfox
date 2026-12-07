@@ -1,10 +1,8 @@
 import type {
-  BlockRotation,
   CardinalFacing,
   IntVec2,
   IntVec3,
   StairStyle,
-  StructureOp,
 } from '../../../project/structure/contract';
 import { withBlockProperties } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -405,69 +403,4 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): voi
   const geom = computeStaircaseGeometry(input);
   assertApproachCellsValid(ctx, input, geom.entryCells, 'entry');
   assertApproachCellsValid(ctx, input, geom.exitCells, 'exit');
-};
-
-const computePtsBounds = (pts: readonly IntVec3[]) => {
-  if (pts.length === 0) return { minX: 0, maxX: 0, minY: 0, minZ: 0, maxZ: 0 };
-  let [minX, maxX, minY, minZ, maxZ] = [pts[0]![0], pts[0]![0], pts[0]![1], pts[0]![2], pts[0]![2]];
-  for (const [x, y, z] of pts) {
-    minX = Math.min(minX, x);
-    maxX = Math.max(maxX, x);
-    minY = Math.min(minY, y);
-    minZ = Math.min(minZ, z);
-    maxZ = Math.max(maxZ, z);
-  }
-  return { minX, maxX, minY, minZ, maxZ };
-};
-
-type Ev3 = (v: readonly [string | number, string | number, string | number]) => IntVec3;
-
-const alignAxis = (min: number, max: number, span: number, lo: boolean, hi: boolean, off: number) =>
-  (lo ? min : hi ? max - span + 1 : Math.floor((min + max - span + 1) / 2)) + off;
-
-export const computeAnchoredOffset = (
-  room: StructureRoomMeta,
-  pts: readonly IntVec3[],
-  anchor: CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center',
-  offset: IntVec2,
-): IntVec3 => {
-  const [ix0, ix1, iz0, iz1] = [room.from[0] + 1, room.to[0] - 1, room.from[2] + 1, room.to[2] - 1];
-  const { minX, maxX, minY, minZ, maxZ } = computePtsBounds(pts);
-  const wEdge = anchor === 'nw' || anchor === 'sw' || anchor === 'west';
-  const eEdge = anchor === 'ne' || anchor === 'se' || anchor === 'east';
-  const nEdge = anchor === 'nw' || anchor === 'ne' || anchor === 'north';
-  const sEdge = anchor === 'sw' || anchor === 'se' || anchor === 'south';
-  const ax = alignAxis(ix0, ix1, maxX - minX + 1, wEdge, eEdge, offset[0]);
-  const az = alignAxis(iz0, iz1, maxZ - minZ + 1, nEdge, sEdge, offset[1]);
-  return [ax - minX, room.from[1] + 1 - minY, az - minZ];
-};
-
-const walkPrefabOp = (
-  ch: StructureOp,
-  evalV3: Ev3,
-  rotPt: (pt: IntVec3) => IntVec3,
-  coords: IntVec3[],
-): void => {
-  if (ch.op === 'set') coords.push(rotPt(evalV3(ch.at)));
-  else if ('from' in ch && 'to' in ch && ch.from && ch.to) {
-    coords.push(rotPt(evalV3(ch.from)), rotPt(evalV3(ch.to)));
-  } else if ('ops' in ch) ch.ops.forEach((n) => walkPrefabOp(n, evalV3, rotPt, coords));
-};
-
-export const collectPrefabLocalBounds = (
-  ops: readonly StructureOp[],
-  rotate: BlockRotation,
-  evalV3: Ev3,
-): readonly IntVec3[] => {
-  const coords: IntVec3[] = [];
-  const rotPt = ([x, y, z]: IntVec3): IntVec3 =>
-    rotate === 90
-      ? [-z, y, x]
-      : rotate === 180
-        ? [-x, y, -z]
-        : rotate === 270
-          ? [z, y, -x]
-          : [x, y, z];
-  ops.forEach((op) => walkPrefabOp(op, evalV3, rotPt, coords));
-  return coords;
 };

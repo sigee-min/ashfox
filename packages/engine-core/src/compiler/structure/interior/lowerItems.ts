@@ -36,25 +36,15 @@ import {
   type ZoneFootprint,
 } from './zoneRect';
 
-const GROUP_SEAT_KINDS = new Set([
-  'chair',
-  'swivel_chair',
-  'sofa',
-  'sofas',
-  'cushion',
-  'cushions',
-  'stool',
-]);
+const GROUP_SEAT_KINDS = new Set(['chair', 'swivel_chair', 'sofa', 'cushion', 'stool']);
 
 const GROUP_FOCAL_KINDS = new Set([
   'table',
-  'tables',
   'low_table',
   'dining_set',
   'counter',
   'l_counter',
   'terminal',
-  'terminals',
   'console_terminal',
   'holo_screen',
   'fireplace',

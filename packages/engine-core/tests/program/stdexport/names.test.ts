@@ -39,9 +39,11 @@ const duplicateNames = (modules: ReadonlyMap<string, StdModule>): string[] => {
 const modules = scanStdLibrary();
 assert.deepEqual(duplicateNames(modules), [], 'Duplicate std export names');
 
-// The staff family has exactly one owner, compatible with the HandGrip socket.
+// The staff family has exactly one owner, defining MageStaffSurface.
 const staffOwners = [...modules.values()]
-  .filter((m) => m.exports.some((e) => e.kind === 'component' && e.name === 'MageStaff'))
+  .filter((m) =>
+    m.exports.some((e) => e.kind === 'surface contract' && e.name === 'MageStaffSurface'),
+  )
   .map((m) => m.spec);
 assert.deepEqual(staffOwners, ['std/model/weapon/staff']);
 

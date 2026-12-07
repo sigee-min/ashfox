@@ -68,11 +68,41 @@ model sellsword_footman {
       stamp mouth_smirk { pixels = "m..m/.mm."; m = lip; }
       stamp mouth_grit { pixels = "mttm"; m = lip; t = teeth; }
       stamp mouth_gasp { pixels = "mmmm/m..m"; m = lip; }
-      chart neutral flat { coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
-      chart blink flat { coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
-      chart happy flat { coverage = 000000000000011100001110001100001110000000000010000000000010000010010000000001100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_smirk { at = (4px, 5px); protect = true; } }
-      chart angry flat { coverage = 000000000000011000000110001110011110000000000010000000000010000000000000000011110000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp scar_long { at = (10px, 2px); protect = true; } stamp mouth_grit { at = (4px, 6px); protect = true; } }
-      chart hurt flat { coverage = 000000000000110000001100001010010100000100001010000000000010000011110000000010010000000000000000; fill = skin; stamp eyes_hurt { at = (0px, 1px); protect = true; } stamp scar_short { at = (10px, 3px); protect = true; } stamp mouth_gasp { at = (4px, 5px); protect = true; } }
+      chart neutral flat  {
+        coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000;
+        fill = skin;
+        stamp eyes_neutral  { at = (1px, 1px); protect = true; }
+        stamp scar_long  { at = (10px, 2px); protect = true; }
+        stamp mouth_flat  { at = (4px, 6px); protect = true; }
+      }
+      chart blink flat  {
+        coverage = 000000000000011100001110001100001110000000000010000000000010000000000000000011110000000000000000;
+        fill = skin;
+        stamp eyes_blink  { at = (1px, 1px); protect = true; }
+        stamp scar_long  { at = (10px, 2px); protect = true; }
+        stamp mouth_flat  { at = (4px, 6px); protect = true; }
+      }
+      chart happy flat  {
+        coverage = 000000000000011100001110001100001110000000000010000000000010000010010000000001100000000000000000;
+        fill = skin;
+        stamp eyes_neutral  { at = (1px, 1px); protect = true; }
+        stamp scar_long  { at = (10px, 2px); protect = true; }
+        stamp mouth_smirk  { at = (4px, 5px); protect = true; }
+      }
+      chart angry flat  {
+        coverage = 000000000000011000000110001110011110000000000010000000000010000000000000000011110000000000000000;
+        fill = skin;
+        stamp eyes_angry  { at = (1px, 1px); protect = true; }
+        stamp scar_long  { at = (10px, 2px); protect = true; }
+        stamp mouth_grit  { at = (4px, 6px); protect = true; }
+      }
+      chart hurt flat  {
+        coverage = 000000000000110000001100001010010100000100001010000000000010000011110000000010010000000000000000;
+        fill = skin;
+        stamp eyes_hurt  { at = (0px, 1px); protect = true; }
+        stamp scar_short  { at = (10px, 3px); protect = true; }
+        stamp mouth_gasp  { at = (4px, 5px); protect = true; }
+      }
       grain soft { seed = 4417; }
       tone painterly;
     }
@@ -105,12 +135,30 @@ model sellsword_footman {
       }
       stamp stitch_row { pixels = "l.l.l.l"; l = linen; }
       chart collar box { fill = leather_dark; roughness = 0.76; grain = clustered; pattern border { paint = bronze; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
-      chart spaulder box { fill = leather; roughness = 0.70; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.5u; } face up { stamp stitch_row { at = (1px, 4px); protect = true; } } }
+      chart spaulder box  {
+        fill = leather;
+        roughness = 0.70;
+        grain = clustered;
+        pattern gradient  { to = leather_dark; axis = y; space = local; soft = 0.35; }
+        pattern border  { paint = bronze; width = 1px; edges = bottom; }
+        pattern ao  { strength = 0.32; radius = 0.5u; }
+        face up  {
+          stamp stitch_row  { at = (1px, 4px); protect = true; }
+        }
+      }
       chart lame box { fill = leather_dark; roughness = 0.72; grain = clustered; pattern border { paint = bronze; width = 1px; edges = bottom; } }
       chart strap box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
       chart buckle box { fill = bronze; roughness = 0.30; metallic = 0.86; grain = brushed; }
       chart pouch box { fill = leather; roughness = 0.78; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.4; } pattern border { paint = bronze; width = 1px; edges = top; } }
-      chart cape flat { coverage = 0011111111111111110001111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111000111101110001111110001111011100011111100011110111000111100000111100000000000; fill = madder; roughness = 0.90; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.35; } pattern border { paint = linen; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart cape flat  {
+        coverage = 0011111111111111110001111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111000111101110001111110001111011100011111100011110111000111100000111100000000000;
+        fill = madder;
+        roughness = 0.90;
+        grain = cloth;
+        pattern gradient  { to = madder_deep; axis = y; space = local; soft = 0.35; }
+        pattern border  { paint = linen; width = 1px; edges = top; }
+        pattern ao  { strength = 0.3; radius = 0.6u; }
+      }
       tone painterly;
     }
   }

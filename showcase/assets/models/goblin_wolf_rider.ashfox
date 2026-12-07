@@ -7,6 +7,7 @@ model goblin_wolf_rider {
   import "wolf_rider_modules/mount_rig" as mq;
   import "wolf_rider_modules/mount_motion" as mount;
   import "wolf_rider_modules/mount_action" as mact;
+  import "wolf_rider_modules/mount_combat" as mcom;
   import "wolf_rider_modules/wolf_rig" as rig;
   import "wolf_rider_modules/wolf_skins" as skins;
   import "wolf_rider_modules/wolf_parts" as parts;
@@ -24,10 +25,10 @@ model goblin_wolf_rider {
     mact.mounted_charge,
     mact.mounted_pounce,
     mact.mounted_bite,
-    mact.mounted_throw,
-    mact.mounted_hit,
+    mcom.mounted_throw,
+    mcom.mounted_hit,
     rig.wolf_howl,
-    mact.mounted_death
+    mcom.mounted_death
   ];
 
   use parts.DireWolfBody as dire { skeleton = mq.MountedQuadrupedRig; skin = skins.dire_coat; eyes = skins.dire_eyes; }

@@ -38,7 +38,16 @@ model wall_lantern {
       chart brace box { fill = iron; roughness = 0.48; metallic = 0.74; grain = brushed; }
       chart frame box { fill = iron; roughness = 0.46; metallic = 0.76; roughness_variation = 0.08; grain = brushed; pattern border { paint = bronze; width = 1px; edges = top; } pattern ao { strength = 0.22; radius = 0.5u; } }
       chart strut box { fill = iron; roughness = 0.46; metallic = 0.76; grain = brushed; }
-      chart hood box { fill = iron; roughness = 0.50; metallic = 0.72; roughness_variation = 0.08; grain = brushed; pattern gradient { from = iron_dark; to = iron; axis = y; space = local; soft = 0.25; } pattern border { paint = bronze; width = 1px; edges = bottom; } pattern ao { strength = 0.20; radius = 0.5u; } }
+      chart hood box  {
+        fill = iron;
+        roughness = 0.50;
+        metallic = 0.72;
+        roughness_variation = 0.08;
+        grain = brushed;
+        pattern gradient  { from = iron_dark; to = iron; axis = y; space = local; soft = 0.25; }
+        pattern border  { paint = bronze; width = 1px; edges = bottom; }
+        pattern ao  { strength = 0.20; radius = 0.5u; }
+      }
       chart finial box { fill = iron; roughness = 0.46; metallic = 0.75; grain = brushed; pattern gradient { from = iron; to = iron_top; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.20; radius = 0.4u; } }
       grain soft { seed = 707; }
       tone painterly;
