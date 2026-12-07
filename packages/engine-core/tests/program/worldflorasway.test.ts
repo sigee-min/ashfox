@@ -137,6 +137,7 @@ const verifyGroundFloraInvariants = (): void => {
           }
         }
       }
+      assert.equal(comp.length, 4, `flora card must be 4-vertex quad (got ${comp.length})`);
       const refUv1X = mesh.uv1[comp[0]! * 2]!;
       let minX = Infinity;
       let maxX = -Infinity;

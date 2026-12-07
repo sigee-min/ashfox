@@ -1,134 +1,114 @@
-import { GRASS_MID_RGB, GRASS_ROOT_RGB, GRASS_TIP_RGB, mixRgb } from './worldFloraGround';
+import { GRASS_ROOT_RGB, GRASS_TIP_RGB, STEM_ROOT_RGB, STEM_TIP_RGB } from './worldFloraGround';
 import {
-  drawPixelBlade,
-  paintPixelGrid,
+  drawArchBlade,
+  drawBlossom,
+  drawDisc,
+  drawFernFrond,
+  mixRgb,
   type FloraCellCanvas,
   type FloraRgb,
 } from './worldFloraPaint';
 
 export const paintDoubleTallGrass = (c: FloraCellCanvas): void => {
-  paintPixelGrid(c, 16, 32, (px) => {
-    const blades: readonly [number, number, number, number][] = [
-      [1, 14, 0, 1],
-      [3, 21, -1, 1],
-      [5, 27, -1, 1],
-      [7, 30, 0, 1],
-      [9, 17, 0, 1],
-      [10, 29, 1, 1],
-      [12, 23, 1, 1],
-      [14, 15, 0, 1],
-    ];
-    for (const [bx, h, lean, w] of blades) {
-      drawPixelBlade(px, bx, 32, h, lean, w, GRASS_ROOT_RGB, GRASS_TIP_RGB);
+  const inner = c.size - 2 * c.gutter;
+  const blades: readonly [number, number, number, number][] = [
+    [0.12, 0.56, -0.09, 0.052],
+    [0.2, 0.76, -0.11, 0.055],
+    [0.3, 0.88, -0.09, 0.056],
+    [0.42, 0.94, -0.03, 0.06],
+    [0.52, 0.68, 0.02, 0.052],
+    [0.58, 0.92, 0.05, 0.058],
+    [0.7, 0.84, 0.1, 0.056],
+    [0.8, 0.7, 0.11, 0.052],
+    [0.88, 0.52, 0.08, 0.048],
+  ];
+  for (const [bx, h, lean, wFrac] of blades) {
+    const [tx, ty] = drawArchBlade(c, bx, h, lean, inner * wFrac, GRASS_ROOT_RGB, GRASS_TIP_RGB);
+    if (h >= 0.86) {
+      drawDisc(c, tx, ty + inner * 0.025, inner * 0.02, inner * 0.048, [242, 246, 206]);
     }
-    for (const [sx, sy] of [
-      [4, 4],
-      [7, 2],
-      [11, 3],
-    ] as const) {
-      px(sx, sy, [242, 246, 208]);
-    }
-  });
+  }
 };
 
 export const paintGiantFern = (c: FloraCellCanvas): void => {
-  paintPixelGrid(c, 16, 32, (px) => {
-    const fronds: readonly [number, number, number, number][] = [
-      [1, 16, -1, 1],
-      [4, 24, -2, 1],
-      [7, 29, 0, 2],
-      [11, 25, 2, 1],
-      [14, 15, 1, 1],
-    ];
-    for (const [bx, h, lean, w] of fronds) {
-      drawPixelBlade(px, bx, 32, h, lean, w, GRASS_ROOT_RGB, GRASS_TIP_RGB);
-      for (let i = 5; i < h - 3; i += 3) {
-        const t = i / h;
-        const x = Math.round(bx + lean * t * t);
-        const y = 31 - i;
-        const col = mixRgb(GRASS_MID_RGB, GRASS_TIP_RGB, t);
-        px(x - 1, y, col);
-        px(x + w, y, col);
-      }
-    }
-  });
+  const fronds: readonly [number, number, number, number, number][] = [
+    [0.2, 0.64, -0.18, 0.12, 6],
+    [0.34, 0.84, -0.14, 0.14, 8],
+    [0.5, 0.95, 0.01, 0.15, 9],
+    [0.66, 0.84, 0.15, 0.14, 8],
+    [0.8, 0.62, 0.18, 0.12, 6],
+  ];
+  for (const [bx, h, lean, span, pairs] of fronds) {
+    drawFernFrond(c, bx, h, lean, span, pairs, GRASS_ROOT_RGB, GRASS_TIP_RGB);
+  }
 };
 
-const paintLupineSpike = (
-  px: (x: number, y: number, rgb: FloraRgb) => void,
-  bx: number,
-  h: number,
-  lean: number,
-): void => {
-  drawPixelBlade(px, bx, 32, h, lean, 1, GRASS_ROOT_RGB, GRASS_MID_RGB);
-  for (let k = 0; k < 7; k += 1) {
-    const py = 31 - h + k;
-    const pxX = bx + (k < 3 ? lean : 0);
-    const col = mixRgb([210, 180, 248], [126, 94, 210], k / 6);
-    px(pxX, py, col);
-    if (k >= 2 && k <= 5) {
-      px(pxX - 1, py, col);
-      px(pxX + 1, py, col);
+const paintLupineSpike = (c: FloraCellCanvas, bx: number, h: number, lean: number): void => {
+  const inner = c.size - 2 * c.gutter;
+  const [tx, ty] = drawArchBlade(c, bx, h, lean, inner * 0.036, STEM_ROOT_RGB, STEM_TIP_RGB);
+  for (let k = 0; k < 8; k += 1) {
+    const f = k / 7;
+    const py = ty + f * inner * 0.28;
+    const spread = inner * (0.016 + 0.034 * Math.sin(Math.pow(f, 0.7) * Math.PI));
+    const col = mixRgb([214, 184, 250], [116, 84, 204], f);
+    drawDisc(c, tx, py, inner * 0.026, inner * 0.022, col);
+    if (k >= 1 && k <= 6) {
+      drawDisc(c, tx - spread, py + inner * 0.006, inner * 0.024, inner * 0.02, col);
+      drawDisc(c, tx + spread, py + inner * 0.006, inner * 0.024, inner * 0.02, col);
     }
   }
 };
 
 export const paintTallLupine = (c: FloraCellCanvas): void => {
-  paintPixelGrid(c, 16, 32, (px) => {
-    for (const [bx, h] of [
-      [2, 12],
-      [5, 14],
-      [10, 14],
-      [13, 11],
-    ] as const) {
-      drawPixelBlade(px, bx, 32, h, 0, 1, GRASS_ROOT_RGB, GRASS_MID_RGB);
-    }
-    for (const [bx, h, lean] of [
-      [4, 25, -1],
-      [8, 29, 0],
-      [12, 24, 1],
-    ] as const) {
-      paintLupineSpike(px, bx, h, lean);
-    }
-  });
+  const inner = c.size - 2 * c.gutter;
+  for (const [bx, h, lean] of [
+    [0.16, 0.42, -0.07],
+    [0.34, 0.48, -0.03],
+    [0.66, 0.48, 0.03],
+    [0.84, 0.4, 0.07],
+  ] as const) {
+    drawArchBlade(c, bx, h, lean, inner * 0.048, STEM_ROOT_RGB, STEM_TIP_RGB);
+  }
+  paintLupineSpike(c, 0.28, 0.8, -0.07);
+  paintLupineSpike(c, 0.5, 0.92, 0.01);
+  paintLupineSpike(c, 0.72, 0.78, 0.07);
 };
 
-const paintBoldPixelFlower = (c: FloraCellCanvas, petal: FloraRgb, core: FloraRgb): void => {
-  paintPixelGrid(c, 16, 16, (px) => {
-    for (const [bx, h] of [
-      [1, 6],
-      [4, 8],
-      [7, 7],
-      [11, 8],
-      [14, 6],
-    ] as const) {
-      drawPixelBlade(px, bx, 16, h, 0, 1, GRASS_ROOT_RGB, GRASS_MID_RGB);
-    }
-    for (const [bx, h, lean] of [
-      [4, 12, -1],
-      [8, 14, 0],
-      [12, 11, 1],
-    ] as const) {
-      drawPixelBlade(px, bx, 16, h, lean, 1, GRASS_ROOT_RGB, GRASS_MID_RGB);
-      const hx = bx + lean;
-      const hy = 15 - h;
-      px(hx, hy - 1, petal);
-      px(hx - 1, hy, petal);
-      px(hx + 1, hy, petal);
-      px(hx, hy + 1, petal);
-      px(hx, hy, core);
-    }
-  });
+const paintBoldBotanicalFlower = (
+  c: FloraCellCanvas,
+  petal: FloraRgb,
+  core: FloraRgb,
+  petals: number,
+): void => {
+  const inner = c.size - 2 * c.gutter;
+  const hi = mixRgb(petal, [255, 255, 248], 0.28);
+  for (const [bx, h, lean] of [
+    [0.14, 0.46, -0.07],
+    [0.32, 0.54, -0.04],
+    [0.5, 0.5, 0.01],
+    [0.68, 0.54, 0.04],
+    [0.86, 0.44, 0.07],
+  ] as const) {
+    drawArchBlade(c, bx, h, lean, inner * 0.048, STEM_ROOT_RGB, STEM_TIP_RGB);
+  }
+  for (const [bx, h, lean, rad, ang] of [
+    [0.24, 0.74, -0.09, 0.095, 0.15],
+    [0.5, 0.87, 0.01, 0.11, 0.5],
+    [0.76, 0.7, 0.09, 0.09, 0.9],
+  ] as const) {
+    const [tx, ty] = drawArchBlade(c, bx, h, lean, inner * 0.032, STEM_ROOT_RGB, STEM_TIP_RGB);
+    drawBlossom(c, tx, ty, petals, inner * rad, petal, hi, core, ang);
+  }
 };
 
 export const paintPoppy = (c: FloraCellCanvas): void =>
-  paintBoldPixelFlower(c, [224, 56, 46], [42, 22, 20]);
+  paintBoldBotanicalFlower(c, [224, 52, 42], [38, 20, 18], 5);
 
 export const paintDandelion = (c: FloraCellCanvas): void =>
-  paintBoldPixelFlower(c, [246, 204, 52], [216, 148, 28]);
+  paintBoldBotanicalFlower(c, [246, 204, 48], [216, 146, 24], 8);
 
 export const paintCornflower = (c: FloraCellCanvas): void =>
-  paintBoldPixelFlower(c, [84, 138, 234], [240, 226, 146]);
+  paintBoldBotanicalFlower(c, [78, 134, 236], [240, 226, 146], 7);
 
 export const paintDaisy = (c: FloraCellCanvas): void =>
-  paintBoldPixelFlower(c, [246, 246, 238], [234, 188, 54]);
+  paintBoldBotanicalFlower(c, [246, 246, 238], [234, 188, 48], 8);
