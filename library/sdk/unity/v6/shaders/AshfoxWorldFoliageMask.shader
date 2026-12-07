@@ -5,8 +5,8 @@ Shader "Ashfox/WorldFoliageMask"
         _MainTex ("Albedo (RGB) Alpha (A)", 2D) = "white" {}
         _Color ("Tint", Color) = (1,1,1,1)
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
-        _FloraAmp ("Flora Amp", Float) = 0.14
-        _FloraFreq ("Flora Freq", Float) = 1.6
+        _FloraAmp ("Flora Amp", Float) = 0.09
+        _FloraFreq ("Flora Freq", Float) = 1.45
     }
     SubShader
     {

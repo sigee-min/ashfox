@@ -1,13 +1,8 @@
-import { linearFactor, srgb, toLinear, type LinearRgb } from '../../../../textures/colorSpace';
+import { linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import { worldBlockHash } from './worldBlockHash';
-import {
-  pickSpecies,
-  pickStratumSpecies,
-  type BiomeFloraProfile,
-  type FloraSpecies,
-} from './worldFloraData';
-import { floraCellQuad, floraCellUvRect } from './worldFloraTex';
+import { pickSpecies, type BiomeFloraProfile, type FloraSpecies } from './worldFloraData';
+import { floraCellUvRect, type FloraCellId } from './worldFloraTex';
 
 export interface FloraMeshBuffer {
   readonly positions: number[];
@@ -27,7 +22,7 @@ export interface FloraEmitTarget {
   readonly colors: ReturnType<typeof createVertexColorWriter>;
 }
 
-interface CellTuftParams {
+interface CellPlantParams {
   readonly wx: number;
   readonly h: number;
   readonly wz: number;
@@ -36,245 +31,203 @@ interface CellTuftParams {
   readonly profile: BiomeFloraProfile;
   readonly floraDensity: number;
   readonly terrainLin: LinearRgb;
-  readonly groundNorm: readonly [number, number, number];
   readonly patchLush: number;
   readonly patchClump: number;
   readonly isYard: boolean;
   readonly edgeClamp: boolean;
 }
 
-const ROOT_GROUND_AO = 0.84;
+const ROOT_GROUND_AO = 0.86;
 const MAX_CHUNK_FLORA_VERTS = 56000;
+const CROSS_WIDTH_RATIO = 0.96;
+const CROSS_JITTER_MAX = 0.16;
+const FLOWERBED_HOVER_M = 0.015;
+const FLOWERBED_HALF_SPAN = 0.49;
+const CROSS_NORMAL_H = 0.15;
+const CROSS_NORMAL_Y = Math.sqrt(1 - CROSS_NORMAL_H * CROSS_NORMAL_H);
+const CROSS_ANGLES: readonly number[] = [Math.PI * 0.25, Math.PI * 0.75];
+const WHITE_LIN = linearFactor(1, 1, 1);
 
-const SUB_SLOTS: readonly (readonly [number, number])[] = [
-  [-0.18, -0.15],
-  [0.2, -0.11],
-  [0.01, 0.21],
-];
-
-interface FloraCardArgs {
+interface CrossLayerArgs {
+  readonly cell: FloraCellId;
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
   readonly width: number;
   readonly height: number;
-  readonly angle: number;
-  readonly leanM: number;
-  readonly phase01: number;
-  readonly tone: number;
-  readonly spec: FloraSpecies;
-  readonly tintLin: LinearRgb;
-  readonly terrainLin: LinearRgb;
-  readonly groundNorm: readonly [number, number, number];
+  readonly tBot: number;
+  readonly tTop: number;
+  readonly packedUv1X: number;
+  readonly sway: boolean;
+  readonly rootColor: LinearRgb;
+  readonly tipColor: LinearRgb;
 }
 
-const computeCardNormal = (
-  sa: number,
-  ca: number,
-  leanM: number,
-  groundNorm: readonly [number, number, number],
-): readonly [number, number, number] => {
-  const dir = leanM > 0 ? -1 : 1;
-  const rawNx = groundNorm[0] * 0.06 - dir * sa * 0.14;
-  const rawNz = groundNorm[2] * 0.06 + dir * ca * 0.14;
-  const hLen = Math.hypot(rawNx, rawNz);
-  const scaleH = hLen > 0.22 ? 0.22 / hLen : 1;
-  const [nx, nz] = [rawNx * scaleH, rawNz * scaleH];
-  const ny = Math.sqrt(Math.max(0.95, 1 - nx * nx - nz * nz));
-  return [nx, ny, nz];
+const resolvePlantColors = (
+  spec: FloraSpecies,
+  terrainLin: LinearRgb,
+  tone: number,
+): readonly [LinearRgb, LinearRgb] => {
+  if (spec.tintByGround) {
+    return [
+      linearFactor(
+        terrainLin[0] * ROOT_GROUND_AO,
+        terrainLin[1] * ROOT_GROUND_AO,
+        terrainLin[2] * ROOT_GROUND_AO,
+      ),
+      linearFactor(
+        Math.min(1, terrainLin[0] * 1.12 * tone),
+        Math.min(1, terrainLin[1] * 1.12 * tone),
+        Math.min(1, terrainLin[2] * 1.08 * tone),
+      ),
+    ];
+  }
+  return [
+    linearFactor(
+      Math.min(1, WHITE_LIN[0] * 0.9 * tone),
+      Math.min(1, WHITE_LIN[1] * 0.9 * tone),
+      Math.min(1, WHITE_LIN[2] * 0.9 * tone),
+    ),
+    linearFactor(
+      Math.min(1, WHITE_LIN[0] * tone),
+      Math.min(1, WHITE_LIN[1] * tone),
+      Math.min(1, WHITE_LIN[2] * tone),
+    ),
+  ];
 };
 
-const cardColors = (a: FloraCardArgs): readonly [LinearRgb, LinearRgb] => {
-  const rootColor = linearFactor(
-    a.terrainLin[0] * ROOT_GROUND_AO,
-    a.terrainLin[1] * ROOT_GROUND_AO,
-    a.terrainLin[2] * ROOT_GROUND_AO,
-  );
-  const tipColor = a.spec.tintByGround
-    ? linearFactor(
-        Math.min(1, a.terrainLin[0] * 1.14 * a.tone),
-        Math.min(1, a.terrainLin[1] * 1.14 * a.tone),
-        Math.min(1, a.terrainLin[2] * 1.08 * a.tone),
-      )
-    : linearFactor(
-        Math.min(1, a.tintLin[0] * a.tone),
-        Math.min(1, a.tintLin[1] * a.tone),
-        Math.min(1, a.tintLin[2] * a.tone),
-      );
-  return [rootColor, tipColor];
-};
-
-const pushFloraCard = (dst: FloraEmitTarget, a: FloraCardArgs): void => {
-  const [u0, v0, u1, v1] = floraCellUvRect(a.spec.cell);
-  const quad = floraCellQuad(a.spec.cell);
-  const [ca, sa] = [Math.cos(a.angle), Math.sin(a.angle)];
+const pushUprightQuad = (dst: FloraEmitTarget, a: CrossLayerArgs, angle: number): void => {
+  const [u0, v0, u1, v1] = floraCellUvRect(a.cell);
+  const [ca, sa] = [Math.cos(angle), Math.sin(angle)];
   const [dx, dz] = [ca * a.width * 0.5, sa * a.width * 0.5];
-  const [leanNx, leanNz] = [-sa * a.leanM, ca * a.leanM];
-  const [nx, ny, nz] = computeCardNormal(sa, ca, a.leanM, a.groundNorm);
+  const [nx, ny, nz] = [-sa * CROSS_NORMAL_H, CROSS_NORMAL_Y, ca * CROSS_NORMAL_H];
   const base = dst.positions.length / 3;
-  const hQ = Math.max(1, Math.round(a.height * 64));
-  const phaseStep = Math.round(a.phase01 * 64) / 64;
-  const packedUv1X = a.spec.sway ? hQ + Math.min(63 / 64, Math.max(1 / 64, phaseStep)) : 0;
-  const [rootColor, tipColor] = cardColors(a);
-  const tBot = quad[0][1] >= 0.96 ? 0 : Math.round((1 - quad[0][1]) * 32) / 32;
-  const tTop = Math.max(tBot + 1 / 32, Math.round((1 - quad[2][1]) * 32) / 32);
-  for (let i = 0; i < 4; i += 1) {
-    const [lu, lv] = quad[i]!;
-    const tVert = i < 2 ? tBot : tTop;
-    const s = 2 * lu - 1;
-    dst.positions.push(
-      a.cx + dx * s + leanNx * tVert,
-      a.cy + a.height * tVert,
-      a.cz + dz * s + leanNz * tVert,
-    );
+  const corners: readonly (readonly [number, number, number, number, number])[] = [
+    [-1, 0, u0, v1, a.tBot],
+    [1, 0, u1, v1, a.tBot],
+    [1, a.height, u1, v0, a.tTop],
+    [-1, a.height, u0, v0, a.tTop],
+  ];
+  for (const [s, dy, u, v, tVert] of corners) {
+    dst.positions.push(a.cx + dx * s, a.cy + dy, a.cz + dz * s);
     dst.normals.push(nx, ny, nz);
-    dst.uvs.push(u0 + (u1 - u0) * lu, v0 + (v1 - v0) * lv);
-    dst.uv1.push(packedUv1X, a.spec.sway ? tVert : 0);
-    const blend = a.spec.tintByGround
-      ? Math.pow(tVert, 0.72)
-      : Math.min(1, Math.pow(tVert, 0.65) * 1.45);
+    dst.uvs.push(u, v);
+    dst.uv1.push(a.packedUv1X, a.sway ? tVert : 0);
     const vertTint = linearFactor(
-      Math.min(1, rootColor[0] + (tipColor[0] - rootColor[0]) * blend),
-      Math.min(1, rootColor[1] + (tipColor[1] - rootColor[1]) * blend),
-      Math.min(1, rootColor[2] + (tipColor[2] - rootColor[2]) * blend),
+      Math.min(1, a.rootColor[0] + (a.tipColor[0] - a.rootColor[0]) * tVert),
+      Math.min(1, a.rootColor[1] + (a.tipColor[1] - a.rootColor[1]) * tVert),
+      Math.min(1, a.rootColor[2] + (a.tipColor[2] - a.rootColor[2]) * tVert),
     );
     dst.colors.corner(vertTint, 1, 1);
   }
-  const i0 = base * 3;
-  const [e1x, e1y, e1z] = [
-    dst.positions[i0 + 3]! - dst.positions[i0]!,
-    dst.positions[i0 + 4]! - dst.positions[i0 + 1]!,
-    dst.positions[i0 + 5]! - dst.positions[i0 + 2]!,
-  ];
-  const [e2x, e2y, e2z] = [
-    dst.positions[i0 + 6]! - dst.positions[i0]!,
-    dst.positions[i0 + 7]! - dst.positions[i0 + 1]!,
-    dst.positions[i0 + 8]! - dst.positions[i0 + 2]!,
-  ];
-  const fnDot =
-    (e1y * e2z - e1z * e2y) * nx + (e1z * e2x - e1x * e2z) * ny + (e1x * e2y - e1y * e2x) * nz;
-  if (fnDot >= 0) dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  else dst.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
-const appendCrossedCards = (
+const pushCrossPair = (dst: FloraEmitTarget, layer: CrossLayerArgs): void => {
+  for (const angle of CROSS_ANGLES) pushUprightQuad(dst, layer, angle);
+};
+
+const pushFlowerbedQuad = (
   dst: FloraEmitTarget,
-  cx: number,
-  cy: number,
-  cz: number,
-  width: number,
-  height: number,
-  yaw: number,
-  phase01: number,
-  tone: number,
-  tiltFactor: number,
-  cardSpread: number,
   spec: FloraSpecies,
-  terrainLin: LinearRgb,
-  groundNorm: readonly [number, number, number],
-  maxLeanM: number,
+  p: CellPlantParams,
+  rotSteps: number,
+  tone: number,
+  tipColor: LinearRgb,
 ): void => {
-  const tintLin = toLinear(srgb(spec.tint[0], spec.tint[1], spec.tint[2]));
-  const stepAng = Math.PI / spec.quads;
-  for (let q = 0; q < spec.quads; q += 1) {
-    const asym = q === 0 ? 0 : (q % 2 === 1 ? 1 : -1) * cardSpread;
-    const leanM = Math.min(maxLeanM, tiltFactor * height) * (q % 2 === 0 ? 1 : -1);
-    pushFloraCard(dst, {
-      cx,
-      cy,
-      cz,
-      width,
-      height,
-      angle: yaw + q * stepAng + asym,
-      leanM,
-      phase01,
-      tone,
-      spec,
-      tintLin,
-      terrainLin,
-      groundNorm,
-    });
+  const [u0, v0, u1, v1] = floraCellUvRect(spec.cell);
+  const hs = FLOWERBED_HALF_SPAN * p.stepM;
+  const color = spec.tintByGround
+    ? linearFactor(
+        Math.min(1, p.terrainLin[0] * 1.06 * tone),
+        Math.min(1, p.terrainLin[1] * 1.06 * tone),
+        Math.min(1, p.terrainLin[2] * 1.04 * tone),
+      )
+    : tipColor;
+  const uvRing: readonly (readonly [number, number])[] = [
+    [u0, v1],
+    [u1, v1],
+    [u1, v0],
+    [u0, v0],
+  ];
+  const pts: readonly (readonly [number, number])[] = [
+    [p.wx - hs, p.wz + hs],
+    [p.wx + hs, p.wz + hs],
+    [p.wx + hs, p.wz - hs],
+    [p.wx - hs, p.wz - hs],
+  ];
+  const base = dst.positions.length / 3;
+  for (let i = 0; i < 4; i += 1) {
+    const [px, pz] = pts[i]!;
+    const [u, v] = uvRing[(i + rotSteps) & 3]!;
+    dst.positions.push(px, p.h + FLOWERBED_HOVER_M, pz);
+    dst.normals.push(0, 1, 0);
+    dst.uvs.push(u, v);
+    dst.uv1.push(0, 0);
+    dst.colors.corner(color, 1, 1);
   }
+  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
-const resolveCellTuftCount = (p: CellTuftParams, hash: number): number => {
-  const clumpMul = p.isYard ? 0.92 + p.patchClump * 0.24 : 0.65 + p.patchClump * 0.72;
-  const lushMul = p.isYard ? 1 : 0.58 + p.patchLush * 0.42;
+const shouldEmitCellPlant = (p: CellPlantParams, hash: number): boolean => {
+  const clumpMul = p.isYard ? 0.92 + p.patchClump * 0.2 : 0.72 + p.patchClump * 0.56;
+  const lushMul = p.isYard ? 1 : 0.68 + p.patchLush * 0.44;
   const eff = p.profile.density * lushMul * clumpMul * p.floraDensity;
-  if ((hash & 0xffff) / 65536 >= Math.min(0.96, eff)) return 0;
-  if (p.edgeClamp || p.isYard) return 1;
-  let count = 1;
-  const r2 = ((hash >>> 16) & 0xff) / 255;
-  if (eff > 0.62 && r2 < (eff - 0.52) * 0.92) count = 2;
-  const r3 = ((hash >>> 24) & 0xff) / 255;
-  if (count === 2 && eff > 0.92 && p.patchClump > 0.56 && r3 < (eff - 0.8) * 0.75) count = 3;
-  return count;
+  return (hash & 0xffff) / 65536 < Math.min(0.85, eff);
 };
 
-const rotateSubSlot = (slotIdx: number, rot: number): readonly [number, number] => {
-  const [sx, sz] = SUB_SLOTS[slotIdx % SUB_SLOTS.length]!;
-  if (rot === 1) return [-sz, sx];
-  if (rot === 2) return [-sx, -sz];
-  if (rot === 3) return [sz, -sx];
-  return [sx, sz];
+const packFloraUv1X = (totalHeightM: number, phase01: number, sway: boolean): number => {
+  if (!sway) return 0;
+  const hQ = Math.max(1, Math.round(totalHeightM * 64));
+  const phaseStep = Math.round(phase01 * 64) / 64;
+  return hQ + Math.min(63 / 64, Math.max(1 / 64, phaseStep));
 };
 
-const pickTuftSpecies = (
-  profile: BiomeFloraProfile,
-  tuftIdx: number,
-  totalTufts: number,
-  u: number,
-): FloraSpecies => {
-  if (totalTufts <= 1) return pickSpecies(profile.species, u);
-  if (tuftIdx === 0) return pickStratumSpecies(profile.species, 'low', u);
-  if (tuftIdx === 1) return pickStratumSpecies(profile.species, 'mid', u);
-  return u > 0.42
-    ? pickStratumSpecies(profile.species, 'tall', u)
-    : pickSpecies(profile.species, u);
+const emitCrossPlant = (
+  dst: FloraEmitTarget,
+  spec: FloraSpecies,
+  p: CellPlantParams,
+  th: number,
+  rootColor: LinearRgb,
+  tipColor: LinearRgb,
+): void => {
+  const jitter = p.edgeClamp ? 0 : CROSS_JITTER_MAX * p.stepM;
+  const ox = (((th & 0xff) / 255) * 2 - 1) * jitter;
+  const oz = ((((th >>> 8) & 0xff) / 255) * 2 - 1) * jitter;
+  const [cx, cy, cz] = [p.wx + ox, p.h, p.wz + oz];
+  const width = CROSS_WIDTH_RATIO * p.stepM;
+  const rawPhase = cx * 0.11 + cz * 0.08 + (((th >>> 12) & 0xff) / 255) * 0.18;
+  const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
+  const shared = { cx, cz, width, height: p.stepM, sway: spec.sway, rootColor, tipColor };
+  if (spec.form === 'double' && spec.upperCell) {
+    const packedUv1X = packFloraUv1X(2 * p.stepM, phase01, spec.sway);
+    pushCrossPair(dst, { ...shared, cell: spec.cell, cy, tBot: 0, tTop: 0.5, packedUv1X });
+    pushCrossPair(dst, {
+      ...shared,
+      cell: spec.upperCell,
+      cy: cy + p.stepM,
+      tBot: 0.5,
+      tTop: 1,
+      packedUv1X,
+    });
+    return;
+  }
+  const packedUv1X = packFloraUv1X(p.stepM, phase01, spec.sway);
+  pushCrossPair(dst, { ...shared, cell: spec.cell, cy, tBot: 0, tTop: 1, packedUv1X });
 };
 
-/** Emits 0–3 ecologically clumped, multi-strata crossed quad tufts inside one voxel column. */
-export const emitFloraTufts = (dst: FloraEmitTarget, p: CellTuftParams): void => {
+/** Emits at most 1 voxel-pixel plant per block: upright 45°/135° X-Cross, 2-block double stack, or flat flowerbed. */
+export const emitFloraPlant = (dst: FloraEmitTarget, p: CellPlantParams): void => {
   if (dst.positions.length / 3 >= MAX_CHUNK_FLORA_VERTS) return;
   const hash = worldBlockHash(Math.floor(p.wx), p.h, Math.floor(p.wz), p.seed + 7919);
-  const totalTufts = resolveCellTuftCount(p, hash);
-  if (totalTufts <= 0) return;
-  const maxWidth = (p.edgeClamp ? 0.86 : totalTufts > 1 ? 0.88 : 1.04) * p.stepM;
-  const jitter = (p.edgeClamp ? 0.03 : 0.045) * p.stepM;
-  const maxLeanM = p.edgeClamp ? 0 : 0.14 * p.stepM;
-  const cellRot = (hash >>> 28) & 3;
-  for (let t = 0; t < totalTufts; t += 1) {
-    if (dst.positions.length / 3 >= MAX_CHUNK_FLORA_VERTS) break;
-    const th = worldBlockHash(Math.floor(p.wx), p.h + t * 17, Math.floor(p.wz), p.seed + 31337);
-    const spec = pickTuftSpecies(p.profile, t, totalTufts, ((th >>> 16) & 0xff) / 255);
-    const w = Math.min(maxWidth, spec.wMin + (spec.wMax - spec.wMin) * (((th >>> 24) & 0xf) / 15));
-    const [ax, az] = p.edgeClamp ? ([0, 0] as const) : rotateSubSlot(t, cellRot);
-    const ox = ax * p.stepM + (((th & 0xff) / 255) * 2 - 1) * jitter;
-    const oz = az * p.stepM + ((((th >>> 8) & 0xff) / 255) * 2 - 1) * jitter;
-    const ht = spec.hMin + (spec.hMax - spec.hMin) * (((th >>> 28) & 0xf) / 15);
-    const yaw = (((th >>> 4) & 0xfff) / 4096) * Math.PI;
-    const tone = 0.94 + (((th >>> 20) & 0xf) / 15) * 0.13;
-    const tiltFactor = p.edgeClamp ? 0 : 0.1 + (((th >>> 12) & 0xf) / 15) * 0.08;
-    const cardSpread = 0.14 + (((th >>> 8) & 0xf) / 15) * 0.18;
-    const [cx, cy, cz] = [p.wx + ox, p.h - 0.04, p.wz + oz];
-    const rawPhase = cx * 0.11 + cz * 0.08 + (((th >>> 12) & 0xff) / 255) * 0.18;
-    const phase01 = 0.001 + 0.998 * (rawPhase - Math.floor(rawPhase));
-    appendCrossedCards(
-      dst,
-      cx,
-      cy,
-      cz,
-      w,
-      ht,
-      yaw,
-      phase01,
-      tone,
-      tiltFactor,
-      cardSpread,
-      spec,
-      p.terrainLin,
-      p.groundNorm,
-      maxLeanM,
-    );
+  if (!shouldEmitCellPlant(p, hash)) return;
+  const th = worldBlockHash(Math.floor(p.wx), p.h + 17, Math.floor(p.wz), p.seed + 31337);
+  const spec = pickSpecies(p.profile.species, ((th >>> 16) & 0xff) / 255);
+  const tone = 0.95 + (((th >>> 20) & 0xf) / 15) * 0.1;
+  const [rootColor, tipColor] = resolvePlantColors(spec, p.terrainLin, tone);
+  if (spec.form === 'flowerbed') {
+    pushFlowerbedQuad(dst, spec, p, (th >>> 28) & 3, tone, tipColor);
+    return;
   }
+  emitCrossPlant(dst, spec, p, th, rootColor, tipColor);
 };

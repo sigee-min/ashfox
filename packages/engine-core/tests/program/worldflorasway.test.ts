@@ -89,8 +89,10 @@ const simulateCantileverVertex = (
 const verifyGroundFloraInvariants = (): void => {
   const product = compileTestWorld(parseWorldSource(MEADOW_SOURCE, 'flora_sway.ashfox'));
   const bundle = buildWorldGltfBundle(product);
-  const azimuthBins = new Set<number>();
-  let checkedTufts = 0;
+  const crossAnglesDeg = new Set<number>();
+  let checkedCrossPlants = 0;
+  let checkedDoublePlants = 0;
+  let checkedFlowerbeds = 0;
 
   for (const chunk of bundle.chunks) {
     const { doc, bin } = parseGlb(chunk.glbBytes);
@@ -101,8 +103,8 @@ const verifyGroundFloraInvariants = (): void => {
     const floraMat = doc.materials![doc.meshes![floraNode.mesh!]!.primitives[0]!.material!]! as {
       extras?: { ashfoxFlora?: { swayAmplitude?: number; swayFrequency?: number } };
     };
-    assert.equal(floraMat.extras?.ashfoxFlora?.swayAmplitude, 0.14);
-    assert.equal(floraMat.extras?.ashfoxFlora?.swayFrequency, 1.6);
+    assert.equal(floraMat.extras?.ashfoxFlora?.swayAmplitude, 0.09);
+    assert.equal(floraMat.extras?.ashfoxFlora?.swayFrequency, 1.45);
 
     const mesh = decodePrimitive(
       doc,
@@ -164,6 +166,42 @@ const verifyGroundFloraInvariants = (): void => {
       bucket.push(refUv1X);
       rootBuckets.set(rootKey, bucket);
 
+      if (maxY - minY < 0.05) {
+        checkedFlowerbeds += 1;
+        for (const v of comp) {
+          assert.equal(mesh.uv1[v * 2 + 1], 0, 'flowerbed quad must have uv1.y = 0');
+          assert.ok(mesh.normals[v * 3 + 1]! > 0.99, 'flowerbed quad has upward normal');
+        }
+        continue;
+      }
+
+      // Strictly upright cross quad (zero lean): bottom & top vertices share exact XZ pairs.
+      const midY = (minY + maxY) * 0.5;
+      const bots = comp.filter((v) => mesh.positions[v * 3 + 1]! < midY);
+      const tops = comp.filter((v) => mesh.positions[v * 3 + 1]! >= midY);
+      assert.equal(bots.length, 2);
+      assert.equal(tops.length, 2);
+      for (const b of bots) {
+        const matched = tops.some(
+          (t) =>
+            Math.hypot(
+              mesh.positions[t * 3]! - mesh.positions[b * 3]!,
+              mesh.positions[t * 3 + 2]! - mesh.positions[b * 3 + 2]!,
+            ) < 0.02,
+        );
+        assert.ok(matched, 'upright X-Cross quad must have zero lean');
+      }
+      const dx = mesh.positions[bots[1]! * 3]! - mesh.positions[bots[0]! * 3]!;
+      const dz = mesh.positions[bots[1]! * 3 + 2]! - mesh.positions[bots[0]! * 3 + 2]!;
+      let angDeg = (Math.atan2(dz, dx) * 180) / Math.PI;
+      angDeg = ((angDeg % 180) + 180) % 180;
+      const snapDeg = Math.round(angDeg);
+      assert.ok(
+        Math.abs(angDeg - 45) < 2 || Math.abs(angDeg - 135) < 2,
+        `X-Cross must be 45° or 135° (got ${angDeg.toFixed(2)}°)`,
+      );
+      crossAnglesDeg.add(snapDeg);
+
       if (comp.some((v) => mesh.uv1[v * 2 + 1]! > 0)) {
         const hPacked = Math.floor(refUv1X);
         const phase01 = refUv1X - hPacked;
@@ -176,35 +214,27 @@ const verifyGroundFloraInvariants = (): void => {
           Math.abs(bladeH * spanT - (maxY - minY)) < 0.03,
           `encoded height ${bladeH} * spanT ${spanT} vs ${maxY - minY}`,
         );
-        const p0 = comp[0]!;
-        let bestDx = 0;
-        let bestDz = 0;
-        let bestD = 0;
-        for (const v of comp) {
-          const dx = mesh.positions[v * 3]! - mesh.positions[p0 * 3]!;
-          const dz = mesh.positions[v * 3 + 2]! - mesh.positions[p0 * 3 + 2]!;
-          const d = Math.hypot(dx, dz);
-          if (d > bestD) {
-            bestD = d;
-            bestDx = dx;
-            bestDz = dz;
-          }
-        }
-        assert.ok(bestD > 0.05, 'card has non-zero horizontal span');
-        let ang = Math.atan2(bestDz, bestDx);
-        ang = ((ang % Math.PI) + Math.PI) % Math.PI;
-        azimuthBins.add(Math.min(3, Math.floor((ang / Math.PI) * 4)));
       }
     }
     for (const [, vals] of rootBuckets) {
-      checkedTufts += 1;
+      if (vals.length === 2) checkedCrossPlants += 1;
+      else if (vals.length === 4) checkedDoublePlants += 1;
+      else assert.equal(vals.length, 1, `unexpected quad count per plant: ${vals.length}`);
       for (const v of vals) {
-        assert.equal(v, vals[0]!, 'crossed quads of one tuft must share exact uv1.x');
+        assert.equal(v, vals[0]!, 'all quads of one plant must share exact uv1.x');
       }
     }
   }
-  assert.ok(checkedTufts > 40, `expected >= 40 tufts, got ${checkedTufts}`);
-  assert.ok(azimuthBins.size >= 3, `expected [0, pi) dispersion, got bins ${[...azimuthBins]}`);
+  assert.ok(
+    checkedCrossPlants > 40,
+    `expected >= 40 single cross plants, got ${checkedCrossPlants}`,
+  );
+  assert.ok(checkedDoublePlants > 0, `expected double-plant stacks, got ${checkedDoublePlants}`);
+  assert.ok(checkedFlowerbeds > 0, `expected horizontal flowerbeds, got ${checkedFlowerbeds}`);
+  assert.ok(
+    crossAnglesDeg.has(45) && crossAnglesDeg.has(135),
+    `expected 45° and 135° X-Cross planes (got ${[...crossAnglesDeg]})`,
+  );
 };
 
 const verifyCanopySway = (): void => {
