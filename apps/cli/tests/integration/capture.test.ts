@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const fox = path.join(root, 'showcase/assets/models/red_fox.ashfox'),
+  berryThicket = path.join(root, 'showcase/assets/models/berry_thicket.ashfox'),
   sword = path.join(root, 'showcase/assets/sprites/iron_sword.ashfox'),
   cottage = path.join(root, 'showcase/assets/structures/tavern.ashfox');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
@@ -46,6 +48,21 @@ const png = (bytes: Buffer, width: number, height: number) => {
   assert.deepEqual(bytes.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   assert.equal(bytes.readUInt32BE(16), width);
   assert.equal(bytes.readUInt32BE(20), height);
+};
+
+const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
+  const decoded = decodePngBytesRgba(bytes);
+  assert.ok(decoded, 'rendered PNG must decode to RGBA');
+  const { rgba } = decoded;
+  let chromatic = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3]! < 16) continue;
+    const r = rgba[i]!;
+    const g = rgba[i + 1]!;
+    const b = rgba[i + 2]!;
+    if (Math.max(r, g, b) - Math.min(r, g, b) >= minChroma) chromatic += 1;
+  }
+  return chromatic;
 };
 
 const inlineBoxSource = `ashfox 1
@@ -98,22 +115,41 @@ async function main() {
     ['render', sword, '--view', 'nonexistent'],
   ];
 
-  const [smokeResult, retiredResults, badClip, noBrowser] = await Promise.all([
-    runAsync(['render', '--input-json', '--view', 'v'], {
-      input: boxInputJson('camera = left; width = 160; height = 128;'),
-    }),
-    Promise.all(retiredCases.map((args) => runAsync(args))),
-    runAsync(['render', '--input-json', '--view', 'v'], {
-      input: boxInputJson('clip = "nonexistent";'),
-    }),
-    runAsync(['render', fox], {
-      env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
-    }),
-  ]);
+  const [smokeResult, berryResult, tavernResult, retiredResults, badClip, noBrowser] =
+    await Promise.all([
+      runAsync(['render', '--input-json', '--view', 'v'], {
+        input: boxInputJson('camera = left; width = 160; height = 128;'),
+      }),
+      runAsync(['render', berryThicket]),
+      runAsync(['render', cottage]),
+      Promise.all(retiredCases.map((args) => runAsync(args))),
+      runAsync(['render', '--input-json', '--view', 'v'], {
+        input: boxInputJson('clip = "nonexistent";'),
+      }),
+      runAsync(['render', fox], {
+        env: { ...process.env, ASHFOX_CHROME_PATH: '/not/a/browser' },
+      }),
+    ]);
 
   assert.equal(smokeResult.status, 0, smokeResult.stderr.toString());
   assert.equal(smokeResult.stderr.length, 0);
   png(smokeResult.stdout, 160, 128);
+  assert.ok(
+    countChromaticPixels(smokeResult.stdout, 35) > 200,
+    'inline model render must display embedded GLB albedo textures, not monochrome clay',
+  );
+
+  assert.equal(berryResult.status, 0, berryResult.stderr.toString());
+  assert.ok(
+    countChromaticPixels(berryResult.stdout, 40) > 1000,
+    'berry_thicket render must display richly colored GLB textures, not white clay',
+  );
+
+  assert.equal(tavernResult.status, 0, tavernResult.stderr.toString());
+  assert.ok(
+    countChromaticPixels(tavernResult.stdout, 40) > 2000,
+    'tavern render must display richly colored LOD0 textures without untextured LOD2 shell ghosting',
+  );
 
   retiredResults.forEach((result, idx) => {
     assert.equal(result.status, 2, `${retiredCases[idx].join(' ')} must exit 2`);

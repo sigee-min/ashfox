@@ -147,6 +147,58 @@ assert.ok(
 prepInst.geometry.dispose();
 (prepInst.material as THREE.Material).dispose();
 
+// 3b. prepareAshfoxTemplate defaults LOD0 visible and hides LOD1/LOD2 on multi-tier scenes.
+const lodSceneRoot = new THREE.Group();
+const lod0Group = new THREE.Group();
+lod0Group.name = 'tavern_LOD0';
+lod0Group.userData.ashfoxTier = 0;
+const lod1Group = new THREE.Group();
+lod1Group.name = 'tavern_LOD1';
+lod1Group.userData.ashfoxTier = 1;
+const nestedScatterLod1 = new THREE.Group();
+nestedScatterLod1.name = 'inst_pine_LOD1';
+nestedScatterLod1.userData.ashfoxTier = 1;
+lod1Group.add(nestedScatterLod1);
+const lod2Group = new THREE.Group();
+lod2Group.name = 'tavern_LOD2';
+lod2Group.userData.ashfoxTier = 2;
+const nestedScatterLod2 = new THREE.Group();
+nestedScatterLod2.name = 'inst_pine_LOD2';
+nestedScatterLod2.userData.ashfoxTier = 2;
+lod2Group.add(nestedScatterLod2);
+const namedLod1 = new THREE.Group();
+namedLod1.name = 'bush_LOD1';
+const namedLod2 = new THREE.Group();
+namedLod2.name = 'bush_LOD2';
+const anchorNode = new THREE.Group();
+anchorNode.name = 'anchor_door';
+lodSceneRoot.add(lod0Group, lod1Group, lod2Group, namedLod1, namedLod2, anchorNode);
+prepareAshfoxScene(lodSceneRoot);
+assert.equal(lod0Group.visible, true, 'LOD0 tier must remain visible after prepareAshfoxTemplate');
+assert.equal(lod1Group.visible, false, 'LOD1 tier must be hidden after prepareAshfoxTemplate');
+assert.equal(lod2Group.visible, false, 'LOD2 tier must be hidden after prepareAshfoxTemplate');
+assert.equal(
+  nestedScatterLod1.visible,
+  true,
+  'nested LOD1 scatter child must stay visible so activating parent LOD1 renders it',
+);
+assert.equal(
+  nestedScatterLod2.visible,
+  true,
+  'nested LOD2 scatter child must stay visible so activating parent LOD2 renders it',
+);
+assert.equal(
+  namedLod1.visible,
+  false,
+  'name-based LOD1 must be hidden after prepareAshfoxTemplate',
+);
+assert.equal(
+  namedLod2.visible,
+  false,
+  'name-based LOD2 must be hidden after prepareAshfoxTemplate',
+);
+assert.equal(anchorNode.visible, true, 'non-tier siblings stay visible');
+
 // 4. Generated Three SDK: loadWorld priority, <= 4 decodes, batched rAF commit, initTexture, findPath MinHeap
 interface LoadedSdkModule {
   createAshfoxRuntime(opts: {

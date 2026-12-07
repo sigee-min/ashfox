@@ -232,6 +232,31 @@ const runChecks = async (): Promise<void> => {
     expectedInstances,
     'disposeGlbTree disposes InstancedMesh buffers',
   );
+  // Multi-tier structure GLB defaults to LOD0 visible and hides LOD1/LOD2 until a LOD loop runs.
+  const lodGlbBytes = buildStructureGlbBytes(structure, { includeLods: true });
+  const lodHandle = await buildStructureScene(
+    {
+      id: structure.id,
+      size: structure.grid.size,
+      glb: Buffer.from(lodGlbBytes).toString('base64'),
+      playableMeta: structure.playableMeta,
+      floors: structure.grid.floors,
+      rooms: structure.grid.rooms,
+    },
+    { dioramaBase: false },
+  );
+  try {
+    const lod0 = lodHandle.root.getObjectByName(`${structure.id}_LOD0`);
+    const lod1 = lodHandle.root.getObjectByName(`${structure.id}_LOD1`);
+    const lod2 = lodHandle.root.getObjectByName(`${structure.id}_LOD2`);
+    assert.ok(lod0 && lod1 && lod2, 'structure GLB with includeLods emits LOD0, LOD1, LOD2');
+    assert.equal(lod0.visible, true, 'LOD0 must be visible by default after prepareAshfoxTemplate');
+    assert.equal(lod1.visible, false, 'LOD1 must be hidden by default after prepareAshfoxTemplate');
+    assert.equal(lod2.visible, false, 'LOD2 must be hidden by default after prepareAshfoxTemplate');
+  } finally {
+    lodHandle.dispose();
+  }
+
   console.log('render-core structure GLB layer materials and custom InstancedMesh props ok');
 };
 void runChecks();
