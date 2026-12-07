@@ -195,6 +195,21 @@ export const shiftBakedMeshOriginY = (
   });
 };
 
+export const shiftInstanceOriginY = (
+  instances: readonly StructurePropInstance[],
+  originY: number,
+): readonly StructurePropInstance[] =>
+  originY === 0
+    ? instances
+    : instances.map((inst) => ({
+        ...inst,
+        translation: [
+          inst.translation[0],
+          inst.translation[1] + originY,
+          inst.translation[2],
+        ] as const,
+      }));
+
 export const collectPropInstances = (
   grid: StructureGrid,
   customModels: Readonly<Record<string, CompiledModel>>,

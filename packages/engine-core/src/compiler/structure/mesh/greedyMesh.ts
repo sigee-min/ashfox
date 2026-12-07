@@ -7,21 +7,26 @@ import {
   collectPropInstances,
   pushQuad,
   shiftBakedMeshOriginY,
+  shiftInstanceOriginY,
   sliceDimsFor,
   type BatchDraft,
   type MeshCtx,
   type NonFullScratch,
   type SliceDims,
 } from './batch';
-import { describeBlockState, type BlockDescriptor, type BlockRenderLayer } from '../tiles/blocks';
+import {
+  describeBlockState,
+  isInteriorVoxelDescriptor,
+  type BlockDescriptor,
+} from '../tiles/blocks';
 import type { StructureBakedMesh, StructureGrid, StructureLightingField } from '../contract';
 import {
   buildTileTable,
   clearSpanMeta,
   copySpanColors,
+  emitBoxSpecFaces,
   ensureSliceScratch,
   greedySpan,
-  isBoxBoundaryOccluded,
   maskTintKey,
   samePerpNeighbors,
   sliceRowStart,
@@ -30,28 +35,14 @@ import {
   type SliceScratch,
   type TileTable,
 } from './greedyMask';
-import {
-  computeFaceShade,
-  FACE_BASIS,
-  SHARED_FACE_SHADE,
-  type MutableFaceShadeInfo,
-} from './lighting';
+import { computeFaceShade, FACE_BASIS, type MutableFaceShadeInfo } from './lighting';
 import {
   cacheBlockState,
-  tileForBoxFace,
   writeQuadUv,
   writeQuadUvRotated,
-  writeSpecBoxUv,
   type CachedBlockState,
 } from './faceTexture';
-import {
-  connectsShape,
-  emitCulledGridShape,
-  setVec3,
-  shapeBoxSpecs,
-  type EmitCulledQuadFn,
-} from './shapes';
-import type { LocalBoxSpec } from './subvoxelBox';
+import { connectsShape, emitCulledGridShape, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
@@ -82,6 +73,9 @@ interface GreedyState {
   readonly tiles: TileTable;
   readonly fullBatches: BatchStore;
   readonly repeatingKeys: Set<string>;
+  readonly intFullBatches: BatchStore;
+  readonly intRepeatingKeys: Set<string>;
+  readonly intBatches: BatchStore;
   readonly scratch: NonFullScratch;
   readonly shadeScratch: MutableFaceShadeInfo;
 }
@@ -179,10 +173,17 @@ const fillSliceMask = (
 const batchForTile = (g: GreedyState, tileIdx: number): BatchDraft => {
   let batch = g.tiles.batches[tileIdx];
   if (batch === undefined) {
-    batch = g.fullBatches.get(g.tiles.layers[tileIdx]!, g.tiles.tileIds[tileIdx]!);
+    const store = g.tiles.isInterior[tileIdx] === 1 ? g.intFullBatches : g.fullBatches;
+    batch = store.get(g.tiles.layers[tileIdx]!, g.tiles.tileIds[tileIdx]!);
     g.tiles.batches[tileIdx] = batch;
   }
   return batch;
+};
+
+const recordRepeatingKey = (g: GreedyState, tileIdx: number, mw: number, mh: number): void => {
+  if (mw <= 1 && mh <= 1) return;
+  const keys = g.tiles.isInterior[tileIdx] === 1 ? g.intRepeatingKeys : g.repeatingKeys;
+  keys.add(g.tiles.repeatKeys[tileIdx]!);
 };
 
 const emitMergedSliceQuads = (
@@ -217,7 +218,7 @@ const emitMergedSliceQuads = (
       const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
       writeUv(g.scratch.uvs, 0, 0, mw, mh);
       const batch = batchForTile(g, tileIdx);
-      if (mw > 1 || mh > 1) g.repeatingKeys.add(g.tiles.repeatKeys[tileIdx]!);
+      recordRepeatingKey(g, tileIdx, mw, mh);
       pushQuad(batch, dir, g.scratch.from, g.scratch.to, g.scratch.uvs, g.scratch.colors, flip);
       merged += 1;
     }
@@ -257,65 +258,6 @@ const connectsNeighbor = (
   return v > 0 && connectsShape(ctx.descriptors[v], shape);
 };
 
-const emitBoxSpecFaces = (
-  ctx: MeshCtx,
-  desc: BlockDescriptor,
-  cached: CachedBlockState,
-  spec: LocalBoxSpec,
-  x: number,
-  y: number,
-  z: number,
-  scratch: NonFullScratch,
-): number => {
-  const [w, _h, d] = ctx.grid.size;
-  setVec3(
-    scratch.from,
-    x + spec.from[0] / 16 - w / 2,
-    y + spec.from[1] / 16,
-    z + spec.from[2] / 16 - d / 2,
-  );
-  setVec3(
-    scratch.to,
-    x + spec.to[0] / 16 - w / 2,
-    y + spec.to[1] / 16,
-    z + spec.to[2] / 16 - d / 2,
-  );
-  const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
-  const { grid, descriptors, lighting, maxY } = ctx;
-  let count = 0;
-  for (let i = 0; i < 6; i += 1) {
-    const dir = DIRS6[i]!;
-    if (isBoxBoundaryOccluded(ctx, desc.shape, spec, x, y, z, i, dir)) continue;
-    const tileId = tileForBoxFace(desc, spec, dir, cached);
-    const shade = computeFaceShade(
-      grid,
-      descriptors,
-      lighting,
-      x,
-      y,
-      z,
-      dir,
-      layer === 'emissive',
-      maxY,
-      false,
-      scratch.colors,
-      SHARED_FACE_SHADE,
-    );
-    writeSpecBoxUv(dir, spec, scratch.uvs);
-    pushQuad(
-      ctx.batches.get(layer, tileId),
-      dir,
-      scratch.from,
-      scratch.to,
-      scratch.uvs,
-      shade.colors,
-      shade.flip,
-    );
-    count += 1;
-  }
-  return count;
-};
-
 const scanGridShapeRun = (
   ctx: MeshCtx,
   visited: Uint8Array,
@@ -351,40 +293,59 @@ const scanGridShapeRun = (
 };
 
 const emitSingleNonFullVoxel = (
-  ctx: MeshCtx,
+  g: GreedyState,
   visited: Uint8Array,
-  emitQuad: EmitCulledQuadFn,
-  scratch: NonFullScratch,
+  emitShellQuad: EmitCulledQuadFn,
+  emitIntQuad: EmitCulledQuadFn,
   conns: [boolean, boolean, boolean, boolean],
   idx: number,
   v: number,
   desc: BlockDescriptor,
   baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
 ): number => {
+  const { ctx, scratch } = g;
   const [w, _h, d] = ctx.grid.size;
   const [x, row] = [idx % w, (idx / w) | 0];
   const [z, y] = [row % d, (row / d) | 0];
   const cached = ctx.parsedStates[v]!;
+  const interior = isInteriorVoxelDescriptor(desc);
   if (desc.shape === 'stair' || desc.shape === 'slab') {
     visited[idx] = 1;
     const run = scanGridShapeRun(ctx, visited, v, desc, cached, x, y, z);
-    return emitCulledGridShape(ctx, emitQuad, desc, cached, x, y, z, scratch, run);
+    return emitCulledGridShape(
+      ctx,
+      interior ? emitIntQuad : emitShellQuad,
+      desc,
+      cached,
+      x,
+      y,
+      z,
+      scratch,
+      run,
+    );
   }
   conns[0] = connectsNeighbor(ctx, x, y, z - 1, desc.shape);
   conns[1] = connectsNeighbor(ctx, x, y, z + 1, desc.shape);
   conns[2] = connectsNeighbor(ctx, x + 1, y, z, desc.shape);
   conns[3] = connectsNeighbor(ctx, x - 1, y, z, desc.shape);
-  if (desc.glazed && isCoveredByTranslucentWindow(ctx.grid, x, y, z)) {
-    return 0;
-  }
+  if (desc.glazed && isCoveredByTranslucentWindow(ctx.grid, x, y, z)) return 0;
   const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
   const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
+  const targetBatches = interior ? g.intBatches : ctx.batches;
   let count = 0;
   for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, conns, glow, trimTile)) {
-    count += emitBoxSpecFaces(ctx, desc, cached, spec, x, y, z, scratch);
+    count += emitBoxSpecFaces(ctx, targetBatches, desc, cached, spec, x, y, z, scratch);
   }
   return count;
 };
+
+const makeEmitQuad =
+  (full: BatchStore, nonRep: BatchStore, repKeys: Set<string>): EmitCulledQuadFn =>
+  (layer, tile, dir, from, to, uvs, cols, flip, stretch) => {
+    const b = (stretch ? full : nonRep).get(layer, tile);
+    if (stretch) repKeys.add(`${layer}:${b.textureId}`);
+    pushQuad(b, dir, from, to, uvs, cols, flip);
+  };
 
 const emitNonFullBlocks = (
   g: GreedyState,
@@ -393,11 +354,8 @@ const emitNonFullBlocks = (
   const [w, _h, d] = g.ctx.grid.size;
   const conns: [boolean, boolean, boolean, boolean] = [false, false, false, false];
   const visited = new Uint8Array(g.ctx.maxY * d * w);
-  const emitQuad: EmitCulledQuadFn = (layer, tile, dir, from, to, uvs, cols, flip, stretch) => {
-    const b = (stretch ? g.fullBatches : g.ctx.batches).get(layer, tile);
-    if (stretch) g.repeatingKeys.add(`${layer}:${b.textureId}`);
-    pushQuad(b, dir, from, to, uvs, cols, flip);
-  };
+  const emitShellQuad = makeEmitQuad(g.fullBatches, g.ctx.batches, g.repeatingKeys);
+  const emitIntQuad = makeEmitQuad(g.intFullBatches, g.intBatches, g.intRepeatingKeys);
   const { voxels, customTags } = g.ctx.grid;
   const total = g.ctx.maxY * d * w;
   let count = 0;
@@ -406,10 +364,10 @@ const emitNonFullBlocks = (
     const v = voxels[idx]!;
     if (v <= 0 || g.tiles.isFull[v] === 1 || customTags[idx] !== null) continue;
     count += emitSingleNonFullVoxel(
-      g.ctx,
+      g,
       visited,
-      emitQuad,
-      g.scratch,
+      emitShellQuad,
+      emitIntQuad,
       conns,
       idx,
       v,
@@ -441,8 +399,40 @@ const initGreedyState = (
     tiles: buildTileTable(ctx),
     fullBatches: new BatchStore(),
     repeatingKeys: new Set(),
+    intFullBatches: new BatchStore(),
+    intRepeatingKeys: new Set(),
+    intBatches: new BatchStore(),
     scratch: { from: [0, 0, 0], to: [0, 0, 0], uvs: new Array(8), colors },
     shadeScratch: { aoCode: 0, flip: false, quantizedTint: 32767, colors },
+  };
+};
+
+const packGreedyMesh = (
+  g: GreedyState,
+  grid: StructureGrid,
+  tileTextureCache?: Map<string, TextureAsset>,
+) => {
+  const shell = packStructureBatches(
+    g.fullBatches.batches,
+    g.repeatingKeys,
+    g.ctx.batches.batches,
+    grid,
+    tileTextureCache,
+    'struct_atlas',
+    'shell',
+  );
+  const interior = packStructureBatches(
+    g.intFullBatches.batches,
+    g.intRepeatingKeys,
+    g.intBatches.batches,
+    grid,
+    tileTextureCache,
+    'struct_interior_atlas',
+    'interior',
+  );
+  return {
+    batches: shiftBakedMeshOriginY([...shell.batches, ...interior.batches], grid.originY ?? 0),
+    textures: { ...shell.textures, ...interior.textures },
   };
 };
 
@@ -465,29 +455,13 @@ export const buildStructureBakedMesh = (
   const nonFullCount = emitNonFullBlocks(g, baseProfile);
   const articulatedGables = new Set<string>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
-  const originY = grid.originY ?? 0;
-  const interiorInstances = emitInteriorBakedMeshes(grid, g.ctx.batches, customModels, maxY).map(
-    (inst) =>
-      originY === 0
-        ? inst
-        : {
-            ...inst,
-            translation: [
-              inst.translation[0],
-              inst.translation[1] + originY,
-              inst.translation[2],
-            ] as const,
-          },
+  const interiorInstances = shiftInstanceOriginY(
+    emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY),
+    grid.originY ?? 0,
   );
-  const packed = packStructureBatches(
-    g.fullBatches.batches,
-    g.repeatingKeys,
-    g.ctx.batches.batches,
-    grid,
-    options?.tileTextureCache,
-  );
+  const packed = packGreedyMesh(g, grid, options?.tileTextureCache);
   return {
-    batches: shiftBakedMeshOriginY(packed.batches, originY),
+    batches: packed.batches,
     textures: packed.textures,
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
     rawFaceCount: fullCounts.rawFaces + nonFullCount,

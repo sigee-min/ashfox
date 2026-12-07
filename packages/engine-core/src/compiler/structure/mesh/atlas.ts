@@ -51,7 +51,8 @@ const tileLayerKey = (layer: AtlasBatchLayer, tileId: string): string => `${laye
 export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): string =>
   `struct_${layer}_${tileId}`;
 
-const structureAtlasTextureId = (layer: BlockRenderLayer): string => `struct_atlas_${layer}`;
+const structureAtlasTextureId = (layer: BlockRenderLayer, prefix = 'struct_atlas'): string =>
+  `${prefix}_${layer}`;
 
 const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
   if (layer === 'emissive') return 'emissive';
@@ -190,11 +191,12 @@ const buildPackedLayerAtlas = (
   tileIds: readonly string[],
   seed: number,
   rects: Map<string, AtlasSubRect>,
+  atlasPrefix = 'struct_atlas',
 ): TextureAsset => {
   const tilePx = STRUCTURE_TILE_PX;
   const sorted = [...new Set(tileIds)].sort(compareText);
   const effSeed = sorted.every(isSeedInvariantStructureTile) ? 0 : seed;
-  const cacheKey = `${layer}|${tilePx}|${effSeed}|${sorted.join(',')}`;
+  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${effSeed}|${sorted.join(',')}`;
   const cached = PACKED_ATLAS_CACHE.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
@@ -205,7 +207,7 @@ const buildPackedLayerAtlas = (
     { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
   );
   const { width, height } = layout;
-  const textureId = structureAtlasTextureId(layer);
+  const textureId = structureAtlasTextureId(layer, atlasPrefix);
   const sheet = createSheetBuffers(width, height, layer === 'cutout' ? 0 : 255);
   const layerRects: [string, AtlasSubRect][] = [];
   for (const tileId of sorted) {
@@ -232,6 +234,7 @@ export const buildPackedStructureAtlases = (
   requests: readonly { readonly layer: BlockRenderLayer; readonly tileId: string }[],
   _density: StructureDensity = 2,
   seed = 1,
+  atlasPrefix = 'struct_atlas',
 ): PackedStructureAtlasBundle => {
   const byLayer: Record<BlockRenderLayer, string[]> = { opaque: [], cutout: [], emissive: [] };
   for (const req of requests) byLayer[req.layer].push(req.tileId);
@@ -239,7 +242,7 @@ export const buildPackedStructureAtlases = (
   const rects = new Map<string, AtlasSubRect>();
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
     if (byLayer[layer].length === 0) continue;
-    const asset = buildPackedLayerAtlas(layer, byLayer[layer], seed, rects);
+    const asset = buildPackedLayerAtlas(layer, byLayer[layer], seed, rects, atlasPrefix);
     textures[asset.id] = asset;
   }
   return { textures, rects };
@@ -383,17 +386,19 @@ const buildAtlasBatches = (
   grid: StructureGrid,
   repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
   tileTextureCache?: Map<string, TextureAsset>,
+  atlasPrefix = 'struct_atlas',
 ) => {
   const atlas = buildPackedStructureAtlases(
     activeNonRep.map((b) => ({ layer: b.layer as BlockRenderLayer, tileId: b.tileId })),
     grid.density,
     grid.seed,
+    atlasPrefix,
   );
   const atlasByLayer = new Map<BlockRenderLayer, AtlasBatchDraft>();
   for (const src of activeNonRep) {
     const bl = src.layer as BlockRenderLayer;
     const rect = atlas.rects.get(tileLayerKey(bl, src.tileId))!;
-    const dst = atlasByLayer.get(bl) ?? makeDraft(bl, structureAtlasTextureId(bl));
+    const dst = atlasByLayer.get(bl) ?? makeDraft(bl, structureAtlasTextureId(bl, atlasPrefix));
     atlasByLayer.set(bl, dst);
     appendBatch(dst, src, rect);
   }
@@ -416,10 +421,15 @@ export const packStructureBatches = (
   nonRepeatingBatches: Map<string, AtlasBatchDraft>,
   grid: StructureGrid,
   tileTextureCache?: Map<string, TextureAsset>,
+  atlasPrefix = 'struct_atlas',
+  role: 'shell' | 'interior' = 'shell',
 ): {
   readonly batches: readonly StructureBakedBatch[];
   readonly textures: Readonly<Record<string, TextureAsset>>;
 } => {
+  if (fullBatches.size === 0 && nonRepeatingBatches.size === 0) {
+    return { batches: [], textures: {} };
+  }
   const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
   const repeatingBatches: AtlasBatchDraft[] = [];
   const repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[] = [];
@@ -436,10 +446,12 @@ export const packStructureBatches = (
     grid,
     repeatingReqs,
     tileTextureCache,
+    atlasPrefix,
   );
   const batches = [...atlasBatches, ...repeatingBatches, ...activeSpecial]
     .map((batch): StructureBakedBatch => ({
       layer: batch.layer,
+      ...(role === 'interior' ? { role } : {}),
       textureId: batch.textureId,
       ...finalizeMeshBatchBuffers(batch),
     }))

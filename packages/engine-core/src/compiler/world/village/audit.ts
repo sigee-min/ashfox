@@ -159,22 +159,23 @@ export const auditVillageSettlements = (product: WorldProduct): SettlementGateAu
   return { passed: issues.length === 0, issues };
 };
 
-/** Hard gate 1: verifies every synthesized building faces & reaches its street frontage edge. */
+/** Hard gate 1: verifies every parcel-placed structure faces & reaches its street frontage edge. */
 export const auditStreetFrontageAlignment = (product: WorldProduct): SettlementGateAuditResult => {
   const issues: string[] = [];
   for (const s of product.settlements) {
     const v = s.village;
     if (!v?.parcels?.length) continue;
     const byId = new Map(v.parcels.map((p) => [p.id, p]));
-    for (const b of v.synthBuildings ?? []) {
-      const parcel = byId.get(b.parcelId);
+    for (const p of s.placements) {
+      if (!p.parcelId) continue;
+      const parcel = byId.get(p.parcelId);
       if (!parcel) {
-        issues.push(`${s.name}.${b.id}:missing_parcel`);
+        issues.push(`${s.name}.${p.alias}:missing_parcel`);
         continue;
       }
-      const door = doorThresholdOf([b.position[0], b.position[2]], b.facingDeg, b.footprint, 1.0);
+      const door = doorThresholdOf([p.position[0], p.position[2]], p.facingDeg, p.footprint, 1.0);
       const d = distToSegment2d(door, parcel.frontageEdge[0], parcel.frontageEdge[1]);
-      if (d > parcel.depth + 3.0) issues.push(`${s.name}.${b.id}:frontage_gap`);
+      if (d > parcel.depth + 3.0) issues.push(`${s.name}.${p.alias}:frontage_gap`);
     }
   }
   return { passed: issues.length === 0, issues };
@@ -183,20 +184,12 @@ export const auditStreetFrontageAlignment = (product: WorldProduct): SettlementG
 const checkSettlementOverlaps = (s: WorldCompiledSettlement, issues: string[]): void => {
   const v = s.village;
   if (!v) return;
-  const boxes = [
-    ...s.placements.map((p) => ({
-      id: p.alias,
-      position: p.position,
-      facingDeg: p.facingDeg,
-      footprint: p.footprint,
-    })),
-    ...(v.synthBuildings ?? []).map((b) => ({
-      id: b.id,
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-    })),
-  ];
+  const boxes = s.placements.map((p) => ({
+    id: p.alias,
+    position: p.position,
+    facingDeg: p.facingDeg,
+    footprint: p.footprint,
+  }));
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       if (placementsOverlap(boxes[i]!, boxes[j]!))
@@ -312,25 +305,48 @@ export const auditRetainingWallWalkability = (product: WorldProduct): Settlement
   return { passed: issues.length === 0, issues };
 };
 
+const meanRoleHeight = (
+  items: readonly { readonly districtRole: string; readonly heightM: number }[],
+  roles: readonly string[],
+): number | null => {
+  const list = items.filter((b) => roles.includes(b.districtRole));
+  return list.length > 0 ? list.reduce((sum, b) => sum + b.heightM, 0) / list.length : null;
+};
+
+const checkSettlementSkyline = (
+  product: WorldProduct,
+  s: WorldCompiledSettlement,
+  issues: string[],
+): void => {
+  const parcels = s.village?.parcels;
+  if (!parcels?.length || s.placements.length < 3) return;
+  const parcelById = new Map(parcels.map((p) => [p.id, p]));
+  const items = s.placements.flatMap((p) => {
+    const parcel = p.parcelId ? parcelById.get(p.parcelId) : undefined;
+    return parcel
+      ? [
+          {
+            districtRole: parcel.districtRole,
+            heightM: product.structures?.[p.structure]?.size[1] ?? 8,
+          },
+        ]
+      : [];
+  });
+  if (items.length < 3) return;
+  const coreH = meanRoleHeight(items, ['citadel_acropolis', 'civic_plaza']);
+  const wardH = meanRoleHeight(items, ['market_ward', 'artisan_residential']);
+  const outerH = meanRoleHeight(items, ['rural_homestead', 'outskirts_farmland']);
+  if (coreH !== null && wardH !== null && coreH + 0.1 < wardH) {
+    issues.push(`${s.name}:core(${coreH.toFixed(1)}m)<ward(${wardH.toFixed(1)}m)`);
+  }
+  if (wardH !== null && outerH !== null && wardH + 0.1 < outerH) {
+    issues.push(`${s.name}:ward(${wardH.toFixed(1)}m)<outer(${outerH.toFixed(1)}m)`);
+  }
+};
+
 /** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> civic/citadel. */
 export const auditSkylineHierarchy = (product: WorldProduct): SettlementGateAuditResult => {
   const issues: string[] = [];
-  for (const s of product.settlements) {
-    const buildings = s.village?.synthBuildings;
-    if (!buildings || buildings.length < 3) continue;
-    const meanH = (roles: readonly string[]) => {
-      const list = buildings.filter((b) => roles.includes(b.districtRole));
-      return list.length > 0 ? list.reduce((sum, b) => sum + b.heightM, 0) / list.length : null;
-    };
-    const coreH = meanH(['citadel_acropolis', 'civic_plaza']);
-    const wardH = meanH(['market_ward', 'artisan_residential']);
-    const outerH = meanH(['rural_homestead', 'outskirts_farmland']);
-    if (coreH !== null && wardH !== null && coreH + 0.1 < wardH) {
-      issues.push(`${s.name}:core(${coreH.toFixed(1)}m)<ward(${wardH.toFixed(1)}m)`);
-    }
-    if (wardH !== null && outerH !== null && wardH + 0.1 < outerH) {
-      issues.push(`${s.name}:ward(${wardH.toFixed(1)}m)<outer(${outerH.toFixed(1)}m)`);
-    }
-  }
+  for (const s of product.settlements) checkSettlementSkyline(product, s, issues);
   return { passed: issues.length === 0, issues };
 };

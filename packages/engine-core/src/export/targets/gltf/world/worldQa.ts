@@ -230,10 +230,6 @@ const drawSettlementStructuresOverlay = (
     const [tx, ty] = toPx(t.pos[0], t.pos[1]);
     drawDisc(rgba, width, height, tx, ty, 2.0, [146, 154, 168]);
   }
-  for (const b of s.village?.synthBuildings ?? []) {
-    const [bx, by] = toPx(b.position[0], b.position[2]);
-    drawDisc(rgba, width, height, bx, by, 1.8, [206, 126, 92]);
-  }
 };
 
 const drawSingleSettlementOverlay = (

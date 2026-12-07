@@ -90,17 +90,6 @@ const hitsBuildingClearance = (
     for (const p of s.placements) {
       if (distToPlacementBox(p, wx, wz) < minClear) return true;
     }
-    for (const b of s.village?.synthBuildings ?? []) {
-      if (
-        distToPlacementBox(
-          { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
-          wx,
-          wz,
-        ) < minClear
-      ) {
-        return true;
-      }
-    }
   }
   return false;
 };

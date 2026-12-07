@@ -4,6 +4,7 @@ import {
 } from '../../../../compiler/structure/mesh/faceTexture';
 import {
   describeBlockState,
+  isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../../../../compiler/structure/tiles/blocks';
 import type {
@@ -14,10 +15,9 @@ import type {
 import {
   stampFortTowerOrGate,
   stampHorizonVolumeSkylines,
-  stampSynthBuilding,
   toCardinalDeg,
   type CardinalDeg,
-} from './worldArchSynth';
+} from './worldArchFort';
 import { resolveAnyTileLayer } from './worldAtlas';
 import {
   addSubVoxelLocal,
@@ -72,8 +72,10 @@ const rotateGridXz = (
 };
 
 const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
-  if (desc.shape === 'door') return resolveAnyTileLayer('arch_door_oak');
-  if (desc.shape === 'trapdoor') return resolveAnyTileLayer('arch_shutter_wood');
+  if (desc.shape === 'door') return resolveAnyTileLayer(desc.front || 'arch_door_oak');
+  if (desc.shape === 'trapdoor') {
+    return resolveAnyTileLayer(desc.top || desc.front || 'arch_shutter_wood');
+  }
   if (desc.shape === 'pane') {
     return resolveAnyTileLayer(desc.glazed ? 'arch_window_glow' : 'arch_iron_bars');
   }
@@ -126,7 +128,7 @@ const stampStructureCell = (
 ): void => {
   const coarse = vol.stepM > 1 || vol.stepY > 1;
   const st = v > 0 ? cache[v] : undefined;
-  if (!st || st.desc.furniture || st.desc.shape === 'air') {
+  if (!st || isInteriorVoxelDescriptor(st.desc) || st.desc.shape === 'air') {
     if (!coarse) clearVoxelLocal(vol, cx, ly, cz);
     return;
   }
@@ -268,14 +270,13 @@ const stampSettlementArch = (
       g.facingDeg,
     );
   }
-  for (const sb of s.village?.synthBuildings ?? []) stampSynthBuilding(vol, sb, promoteSubToFull);
   for (const p of s.placements) {
     const ref = product.structures?.[p.structure];
     if (ref) stampStructurePlacement(vol, p, ref, promoteSubToFull);
   }
 };
 
-/** Stamps all `civilBlocks`, fortifications, `synthBuildings`, and placed `StructureGrid` shells into `vol`. */
+/** Stamps all `civilBlocks`, fortifications, and placed `StructureGrid` shells into `vol`. */
 export const stampWorldArchBlocks = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,

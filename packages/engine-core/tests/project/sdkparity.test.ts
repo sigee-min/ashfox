@@ -265,11 +265,11 @@ for (const s of [
 }
 assert.match(
   csRuntime,
-  /_interior_props[\s\S]*ShadowCastingMode\.Off[\s\S]*AshfoxInteriorPropLayer/,
+  /InteriorCullDistanceM = 64f;[\s\S]*_interior_props[\s\S]*ShadowCastingMode\.Off[\s\S]*AshfoxInteriorPropLayer/,
 );
 assert.match(
   gdRuntime,
-  /_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = 24\.0/,
+  /INTERIOR_CULL_DIST_M: float = 64\.0[\s\S]*_interior_props[\s\S]*SHADOW_CASTING_SETTING_OFF[\s\S]*visibility_range_end = AshfoxWorldBatch\.INTERIOR_CULL_DIST_M/,
 );
 assert.match(gdRuntime, /set_surface_override_material\(s,/);
 assert.equal(

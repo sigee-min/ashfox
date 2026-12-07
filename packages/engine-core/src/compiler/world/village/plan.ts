@@ -35,7 +35,7 @@ import {
 } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
-import { synthesizeSettlementLots, type RoadCorridorSeg } from './synthesis';
+import { compileSettlementLots, infillVillageParcels, type RoadCorridorSeg } from './lots';
 
 const defaultVillageSpec = (): WorldVillageSpec => ({
   plan: 'main_street',
@@ -97,7 +97,7 @@ interface PlannedVillageBundle {
   readonly parcels: readonly WorldCompiledParcel[];
   readonly entries: readonly PlannedPlacementEntry[];
   readonly infra: ReturnType<typeof compileSettlementInfrastructure>;
-  readonly synth: ReturnType<typeof synthesizeSettlementLots>;
+  readonly lots: ReturnType<typeof compileSettlementLots>;
 }
 
 const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
@@ -136,13 +136,12 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     streetGraph: b.graph,
     parcels: b.parcels,
     entries: b.entries,
-    synthBuildings: b.synth.synthBuildings,
     retainingWalls: b.infra.retainingWalls,
     staircases: b.infra.staircases,
     ...(b.infra.fortification ? { fortification: b.infra.fortification } : {}),
     quays: b.infra.quays,
-    farmPlots: b.synth.farmPlots,
-    colliders: b.synth.colliders,
+    farmPlots: b.lots.farmPlots,
+    colliders: b.lots.colliders,
     incomingDirections: b.incoming.map((r) => r.dir),
     ...(b.spec.flatten.elevation !== undefined
       ? { explicitElevation: b.spec.flatten.elevation }
@@ -244,10 +243,7 @@ const planDistrictParcels = (
   return { graph: { ...graph, blocks }, parcels };
 };
 
-const buildInfraAndSynth = (
-  source: WorldSourceUnit,
-  spec: WorldSettlementSpec,
-  effectiveVillage: WorldVillageSpec,
+const buildInfraAndLots = (
   env: VillageTerrainEnv,
   regime: CivilRegime,
   fortified: boolean,
@@ -267,18 +263,14 @@ const buildInfraAndSynth = (
     parcels,
     entries,
   );
-  const synth = synthesizeSettlementLots(
-    env,
-    resolveDistrictPalette(spec, regime),
+  const lots = compileSettlementLots(
     regime,
-    effectiveVillage.infill ?? true,
     parcels,
     entries,
     infra.retainingWalls,
     infra.fortification,
-    collectSourceRoadCorridors(source),
   );
-  return { infra, synth };
+  return { infra, lots };
 };
 
 interface PlanStageInput {
@@ -306,6 +298,31 @@ const computePlazaElevation = (p: PlanStageInput): number => {
   return clampAboveNeighborWater(p.env, idx, Math.round(p.spec.flatten.elevation ?? fallbackY));
 };
 
+const populateInfillEntries = (
+  p: PlanStageInput,
+  graph: ReturnType<typeof planDistrictParcels>['graph'],
+  parcels: WorldCompiledParcel[],
+  entries: PlannedPlacementEntry[],
+  keepouts: readonly { readonly at: Xz; readonly radius: number }[],
+): void => {
+  if (!(p.effectiveVillage.infill ?? true)) return;
+  infillVillageParcels({
+    spec: p.spec,
+    structures: p.structures,
+    parcels,
+    entries,
+    plazaCenter: p.plazaCenter,
+    plazaRadius: p.plazaRadius,
+    edges: graph.edges,
+    perimeter: graph.perimeter,
+    fortified: p.fortified,
+    env: p.env,
+    priorPlacements: p.priorPlacements,
+    keepouts,
+    corridors: collectSourceRoadCorridors(p.source),
+  });
+};
+
 const resolveEntriesAndDetouredGraph = (
   p: PlanStageInput,
   plazaElevation: number,
@@ -329,19 +346,22 @@ const resolveEntriesAndDetouredGraph = (
   const keepouts = p.source.settlements
     .filter((s) => s.name !== p.spec.name)
     .map((s) => ({ at: s.at, radius: s.radius }));
-  const entries = placeAllSettlementEntries(
-    p.spec,
-    p.structures,
-    parcels,
-    p.plazaCenter,
-    p.plazaRadius,
-    raw.graph.vistaAxisDeg,
-    raw.graph.edges,
-    p.env,
-    p.file,
-    p.priorPlacements,
-    keepouts,
-  );
+  const entries = [
+    ...placeAllSettlementEntries(
+      p.spec,
+      p.structures,
+      parcels,
+      p.plazaCenter,
+      p.plazaRadius,
+      raw.graph.vistaAxisDeg,
+      raw.graph.edges,
+      p.env,
+      p.file,
+      p.priorPlacements,
+      keepouts,
+    ),
+  ];
+  populateInfillEntries(p, raw.graph, parcels, entries, keepouts);
   const graph = {
     ...raw.graph,
     edges: detourGraphEdgesAroundEntries(p.env, raw.graph.edges, entries, Boolean(p.spec.village)),
@@ -353,10 +373,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const incoming = collectIncomingRoads(p.source, p.spec.name, p.plazaCenter);
   const plazaElevation = computePlazaElevation(p);
   const { graph, parcels, entries } = resolveEntriesAndDetouredGraph(p, plazaElevation, incoming);
-  const { infra, synth } = buildInfraAndSynth(
-    p.source,
-    p.spec,
-    p.effectiveVillage,
+  const { infra, lots } = buildInfraAndLots(
     p.env,
     p.regime,
     p.fortified,
@@ -382,7 +399,7 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
     parcels,
     entries,
     infra,
-    synth,
+    lots,
   });
 };
 
@@ -411,7 +428,7 @@ const nudgePlazaClearOfAuthored = (
   return [Math.round(plazaCenter[0]), Math.round(plazaCenter[1])];
 };
 
-/** Unified CivilSettlementSolver planning every settlement through StreetGraph -> Districts -> Parcels -> Infra -> Synth. */
+/** Unified CivilSettlementSolver planning every settlement through StreetGraph -> Districts -> Parcels -> Infill -> Infra. */
 export const planVillageLayout = (
   source: WorldSourceUnit,
   spec: WorldSettlementSpec,

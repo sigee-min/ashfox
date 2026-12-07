@@ -118,10 +118,6 @@ const isBlockedBySingleSettlement = (
       return true;
     }
   }
-  for (const b of s.village?.synthBuildings ?? []) {
-    const box = { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint };
-    if (isPointInPlacement(box, wx, wz, 0.55)) return true;
-  }
   return false;
 };
 
@@ -379,18 +375,40 @@ const minRoadNeighborTopY = (
   return minNb;
 };
 
+const enqueueNonFlatNeighbors = (
+  col: RoadColInfo,
+  plans: ReadonlyMap<string, SlopePlan>,
+  queue: string[],
+  inQueue: Set<string>,
+): void => {
+  for (const [dx, dz] of NEIGHBOR_8_STEPS) {
+    const nKey = colKey(col.ix + dx, col.iz + dz);
+    if (inQueue.has(nKey)) continue;
+    const nPlan = plans.get(nKey);
+    if (!nPlan || nPlan.kind === 'flat') continue;
+    inQueue.add(nKey);
+    queue.push(nKey);
+  }
+};
+
 const demoteUnsafeSlopePlans = (ctx: SlopeEmitCtx, plans: Map<string, SlopePlan>): void => {
-  for (let pass = 0; pass < 6; pass += 1) {
-    let changed = false;
-    for (const [key, col] of ctx.roadCols) {
-      const plan = plans.get(key)!;
-      if (plan.kind === 'flat') continue;
-      const minNb = minRoadNeighborTopY(col, ctx, plans);
-      if (planTopY(col, plan) - minNb <= 1.0 + 1e-4) continue;
-      plan.kind = plan.kind === 'stair' && col.colY + 0.5 - minNb <= 1.0 + 1e-4 ? 'slab' : 'flat';
-      changed = true;
-    }
-    if (!changed) break;
+  const queue: string[] = [];
+  const inQueue = new Set<string>();
+  for (const [key, plan] of plans) {
+    if (plan.kind === 'flat') continue;
+    queue.push(key);
+    inQueue.add(key);
+  }
+  for (let head = 0; head < queue.length; head += 1) {
+    const key = queue[head]!;
+    inQueue.delete(key);
+    const plan = plans.get(key)!;
+    if (plan.kind === 'flat') continue;
+    const col = ctx.roadCols.get(key)!;
+    const minNb = minRoadNeighborTopY(col, ctx, plans);
+    if (planTopY(col, plan) - minNb <= 1.0 + 1e-4) continue;
+    plan.kind = plan.kind === 'stair' && col.colY + 0.5 - minNb <= 1.0 + 1e-4 ? 'slab' : 'flat';
+    enqueueNonFlatNeighbors(col, plans, queue, inQueue);
   }
 };
 

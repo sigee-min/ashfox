@@ -74,7 +74,7 @@ interface LodInternalState {
 }
 
 const HYSTERESIS = 0.35;
-const INTERIOR_PROP_CULL_SQ = 24 * 24;
+const INTERIOR_PROP_CULL_SQ = 64 * 64;
 const WORLD_VIEW_RADIUS_M = 152;
 const CHUNK_NAME_RE = /^c_(-?\d+_-?\d+)$/;
 const GROUP_HYSTERESIS = 8;

@@ -1,10 +1,26 @@
 import type { CubeFaceDirection } from '../../../model/scene';
 import { structureTileTextureId } from './atlas';
-import type { BatchDraft, MeshCtx } from './batch';
-import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
+import {
+  pushQuad,
+  type BatchDraft,
+  type BatchStore,
+  type MeshCtx,
+  type NonFullScratch,
+} from './batch';
+import {
+  isInteriorVoxelDescriptor,
+  type BlockDescriptor,
+  type BlockRenderLayer,
+} from '../tiles/blocks';
 import { DIRS6, voxelAt } from '../gridQuery';
-import { FACE_BASIS } from './lighting';
-import { isPillarSideRotated, tileForFace, type CachedBlockState } from './faceTexture';
+import { computeFaceShade, FACE_BASIS, SHARED_FACE_SHADE } from './lighting';
+import {
+  isPillarSideRotated,
+  tileForBoxFace,
+  tileForFace,
+  writeSpecBoxUv,
+  type CachedBlockState,
+} from './faceTexture';
 import { setVec3 } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 
@@ -17,6 +33,8 @@ export interface TileTable {
   readonly repeatKeys: string[];
   /** 1 where the tile turns a quarter (horizontal pillar sides). */
   readonly rotated: number[];
+  /** 1 where the block belongs to the interior overlay (furniture, interior lights, etc.). */
+  readonly isInterior: number[];
   readonly batches: (BatchDraft | undefined)[];
 }
 
@@ -47,16 +65,18 @@ const registerTileSlot = (
   byKey: Map<string, number>,
   desc: BlockDescriptor,
   dir: CubeFaceDirection,
-  axis: CachedBlockState['axis'],
+  cached: CachedBlockState,
+  interior: 0 | 1,
   tileIds: string[],
   layers: BlockRenderLayer[],
   repeatKeys: string[],
   rotated: number[],
+  isInterior: number[],
 ): number => {
-  const tileId = tileForFace(desc, dir, { axis } as CachedBlockState);
+  const tileId = tileForFace(desc, dir, cached);
   const key = `${desc.layer}:${structureTileTextureId(desc.layer, tileId)}`;
-  const rot = isPillarSideRotated(desc, dir, axis) ? 1 : 0;
-  const slotKey = rot ? `${key}:r` : key;
+  const rot = isPillarSideRotated(desc, dir, cached.axis) ? 1 : 0;
+  const slotKey = `${key}${rot ? ':r' : ''}${interior ? ':i' : ''}`;
   const existing = byKey.get(slotKey);
   if (existing !== undefined) return existing;
   const tileIdx = layers.length;
@@ -65,6 +85,7 @@ const registerTileSlot = (
   tileIds.push(tileId);
   repeatKeys.push(key);
   rotated.push(rot);
+  isInterior.push(interior);
   return tileIdx;
 };
 
@@ -78,22 +99,26 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   const tileIds: string[] = [''];
   const repeatKeys: string[] = [''];
   const rotated: number[] = [0];
+  const isInterior: number[] = [0];
   for (let v = 1; v < count; v += 1) {
     const desc = ctx.descriptors[v]!;
     if (desc.solidOpaque) isOpaque[v] = 1;
     if (desc.shape !== 'full') continue;
     isFull[v] = 1;
-    const axis = ctx.parsedStates[v]!.axis;
+    const cached = ctx.parsedStates[v]!;
+    const interior: 0 | 1 = isInteriorVoxelDescriptor(desc) ? 1 : 0;
     for (let d = 0; d < 6; d += 1) {
       stateDirTileIdx[v * 6 + d] = registerTileSlot(
         byKey,
         desc,
         DIRS6[d]!,
-        axis,
+        cached,
+        interior,
         tileIds,
         layers,
         repeatKeys,
         rotated,
+        isInterior,
       );
     }
   }
@@ -105,6 +130,7 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
     tileIds,
     repeatKeys,
     rotated,
+    isInterior,
     batches: new Array<BatchDraft | undefined>(layers.length),
   };
 };
@@ -245,7 +271,7 @@ export const emitRuns = (
 const FLUSH_FACE_AXIS: readonly (0 | 1 | 2)[] = [2, 2, 0, 0, 1, 1];
 const FLUSH_FACE_BOUND: readonly number[] = [0, 16, 16, 0, 16, 0];
 
-export const isBoxBoundaryOccluded = (
+const isBoxBoundaryOccluded = (
   ctx: MeshCtx,
   shape: BlockDescriptor['shape'],
   spec: LocalBoxSpec,
@@ -308,4 +334,64 @@ export const layerHasMaskMatch = (
     if (v > 0 && mask[v] === 1) return true;
   }
   return false;
+};
+
+export const emitBoxSpecFaces = (
+  ctx: MeshCtx,
+  targetBatches: BatchStore,
+  desc: BlockDescriptor,
+  cached: CachedBlockState,
+  spec: LocalBoxSpec,
+  x: number,
+  y: number,
+  z: number,
+  scratch: NonFullScratch,
+): number => {
+  const [w, _h, d] = ctx.grid.size;
+  setVec3(
+    scratch.from,
+    x + spec.from[0] / 16 - w / 2,
+    y + spec.from[1] / 16,
+    z + spec.from[2] / 16 - d / 2,
+  );
+  setVec3(
+    scratch.to,
+    x + spec.to[0] / 16 - w / 2,
+    y + spec.to[1] / 16,
+    z + spec.to[2] / 16 - d / 2,
+  );
+  const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
+  const { grid, descriptors, lighting, maxY } = ctx;
+  let count = 0;
+  for (let i = 0; i < 6; i += 1) {
+    const dir = DIRS6[i]!;
+    if (isBoxBoundaryOccluded(ctx, desc.shape, spec, x, y, z, i, dir)) continue;
+    const tileId = tileForBoxFace(desc, spec, dir, cached);
+    const shade = computeFaceShade(
+      grid,
+      descriptors,
+      lighting,
+      x,
+      y,
+      z,
+      dir,
+      layer === 'emissive',
+      maxY,
+      false,
+      scratch.colors,
+      SHARED_FACE_SHADE,
+    );
+    writeSpecBoxUv(dir, spec, scratch.uvs);
+    pushQuad(
+      targetBatches.get(layer, tileId),
+      dir,
+      scratch.from,
+      scratch.to,
+      scratch.uvs,
+      shade.colors,
+      shade.flip,
+    );
+    count += 1;
+  }
+  return count;
 };

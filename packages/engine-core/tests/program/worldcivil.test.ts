@@ -34,20 +34,23 @@ world medieval_town {
 
 const CITADEL_SRC = `ashfox 1
 world stone_citadel {
+  import "../structures/stone_chapel.ashfox" as stone_chapel;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 65; hydrology { rivers = 0; lakes = false; } }
   region crest { landform = continent; at = (0, 0); radius = 122; elevation = 56; climate = temperate; blend = 24; }
   region crag { landform = ridged_spire; at = (-74, 74); radius = 38; elevation = 94; climate = temperate; blend = 16; }
-  settlement high_keep { at = (-28, -14); radius = 48; tier = walled_city; plan = citadel; palette = masonry_slate; fortified = true; }
+  settlement high_keep { at = (-28, -14); radius = 48; tier = walled_city; plan = citadel; palette = masonry_slate; fortified = true; buildings { stone_chapel as keep_chapel; thatch_cottage as bailey_house; } }
   settlement watch_gate { at = (64, 24); radius = 14; }
   road keep_causeway { from = high_keep; to = watch_gate; width = 6; max_slope = 0.25; surface = cobble; }
 }`;
 
 const MODERN_SRC = `ashfox 1
 world metro_grid {
+  import "../structures/timber_house.ashfox" as timber_house;
   terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
   region backdrop { landform = ridged_spire; at = (-116, -116); radius = 44; elevation = 88; climate = temperate; blend = 18; }
-  settlement downtown { at = (-52, 8); radius = 64; tier = metropolis; plan = grid; palette = concrete_glass; fortified = false; }
+  settlement downtown { at = (-52, 8); radius = 64; tier = metropolis; plan = grid; palette = concrete_glass; fortified = false; buildings { timber_house as metro_hall; } }
   settlement harbor_yard { at = (72, 22); radius = 34; tier = village; plan = grid; palette = concrete_glass; }
   road central_ave { from = downtown; to = harbor_yard; width = 8; max_slope = 0.18; surface = asphalt; }
   bridge metro_viaduct { on = central_ave; at = (14, 15); span = 16; width = 8; style = girder; }
@@ -78,16 +81,16 @@ const testMedievalTown = (): void => {
   const parcels = s.village?.parcels ?? [];
   const occupied = parcels.filter((p) => p.occupiedBy === 'market_inn');
   assert.equal(occupied.length, 1, 'authored building preserves occupiedBy on returned parcel');
-  const synth = s.village?.synthBuildings ?? [];
-  assert.ok(synth.length >= 3);
+  const infill = s.placements.filter((p) => p.alias.startsWith('lot_'));
+  assert.ok(infill.length >= 2, `expected real Structure infill placements, got ${infill.length}`);
   assert.equal(
-    synth.some((b) =>
+    infill.some((b) =>
       occupied.some(
         (p) => Math.hypot(b.position[0] - p.center[0], b.position[2] - p.center[1]) < 1.5,
       ),
     ),
     false,
-    'synth building does not build on occupied parcel',
+    'infill structure does not build on occupied parcel',
   );
   const b = prod.bridges.find((br) => br.name === 'river_arch')!;
   assert.equal(b.style, 'arch');
@@ -99,10 +102,12 @@ const testCastleCitadel = (): void => {
   assert.equal(s.regime, 'castle_citadel');
   const fort = s.village?.fortification;
   assert.ok(fort && fort.towers.length >= 4 && fort.wallSegments.length >= 4);
-  const synth = s.village?.synthBuildings ?? [];
-  const keepMaxY = Math.max(...synth.map((b) => b.baseY));
-  const wardMinY = Math.min(...synth.map((b) => b.baseY));
-  assert.ok(keepMaxY >= wardMinY + 3, 'citadel keep elevates above outer bailey');
+  assert.ok(s.placements.length >= 2, 'citadel populates parcels with real Structure placements');
+  const parcelElevs = (s.village?.parcels ?? []).map((p) => p.elevation);
+  assert.ok(
+    Math.max(...parcelElevs) >= Math.min(...parcelElevs) + 3,
+    'citadel keep elevates above outer bailey',
+  );
 };
 
 const testModernUrban = (): void => {
@@ -112,16 +117,7 @@ const testModernUrban = (): void => {
   const v = s.village!;
   assert.equal(v.farmPlots?.length ?? 0, 0, 'modern city has zero farmland');
   assert.equal(v.fortification, undefined, 'modern city has zero medieval walls');
-  const synth = v.synthBuildings ?? [];
-  assert.ok(
-    synth.some((b) => b.archetype === 'modern_tower' || b.archetype === 'flat_podium'),
-    'modern city synthesizes modern towers/podiums',
-  );
-  assert.ok(
-    synth.every((b) => b.roofPitch === 0),
-    'modern roofs stay flat',
-  );
-  assert.ok(Math.max(...synth.map((b) => b.floors)) >= 4, 'modern city builds multi-floor towers');
+  assert.ok(s.placements.length >= 4, 'modern city fills parcels with real Structure placements');
   assert.ok(
     v.lanes.some((l) => (l.curbHeightM ?? 0) >= 0.15),
     'modern grid lanes have curbs',
@@ -259,15 +255,6 @@ const assertNoDammedRiversAndBankClearance = (prod: ReturnType<typeof compileTes
         p.position[0],
         p.position[2],
         p.footprint,
-      );
-    }
-    for (const b of s.village?.synthBuildings ?? []) {
-      assertBuildingClearOfRivers(
-        prod,
-        `${s.name}.${b.id}`,
-        b.position[0],
-        b.position[2],
-        b.footprint,
       );
     }
   }

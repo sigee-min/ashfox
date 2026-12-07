@@ -70,7 +70,6 @@ const plannedToPreliminarySettlement = (
     props: [],
     exclusionMasks: [],
     parcels: v.parcels,
-    synthBuildings: v.synthBuildings,
     retainingWalls: v.retainingWalls,
     staircases: v.staircases,
     ...(v.fortification ? { fortification: v.fortification } : {}),

@@ -102,13 +102,6 @@ const assertPlacementsAndDoors = (prod: WorldProduct, label: string): void => {
         `${label}:${s.name}.${p.alias} door threshold Δy=${Math.abs(groundY - p.padElevation)}m != 0`,
       );
     }
-    for (const b of s.village?.synthBuildings ?? []) {
-      assert.ok(
-        isInt(b.position[0]) && isInt(b.position[1]) && isInt(b.position[2]),
-        `${label}:${s.name}.${b.id} synth building must be integer Z3`,
-      );
-      assert.ok(CARDINAL_DEGS.has(b.facingDeg), `${label}:${s.name}.${b.id} synth non-cardinal`);
-    }
   }
 };
 

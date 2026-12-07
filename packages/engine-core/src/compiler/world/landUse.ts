@@ -113,18 +113,6 @@ const isInExclusionMask = (
 const isBuildingFootprint = (wx: number, wz: number, s: WorldCompiledSettlement): boolean => {
   if (s.placements.some((p) => isPointInPlacement(p, wx, wz, 0.25))) return true;
   if (
-    s.village?.synthBuildings?.some((b) =>
-      isPointInPlacement(
-        { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
-        wx,
-        wz,
-        0.25,
-      ),
-    )
-  ) {
-    return true;
-  }
-  if (
     s.village?.fortification?.towers.some(
       (t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius + 0.3,
     )

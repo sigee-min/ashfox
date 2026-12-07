@@ -27,7 +27,9 @@ const RETIRED_FILES = Object.freeze([
     'worldSubProps.ts',
     'worldPropShell.ts',
     'worldPropSprigs.ts',
+    'worldArchSynth.ts',
   ].map((name) => `packages/engine-core/src/export/targets/gltf/world/${name}`),
+  'packages/engine-core/src/compiler/world/village/synthesis.ts',
   'packages/engine-core/src/textures/procedural/leafTile.ts',
   'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
   ...[
@@ -47,7 +49,7 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE =
-  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|ROAD_BLOCK_PALETTES)\b/g;
+  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype)\b/g;
 const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 

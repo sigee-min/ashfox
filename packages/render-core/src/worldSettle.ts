@@ -6,7 +6,7 @@ import {
 } from '../../../library/sdk/three/v185/worldFlora';
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 
-const INTERIOR_PROP_CULL_M = 24;
+const INTERIOR_PROP_CULL_M = 64;
 const STRUCTURE_SHELL_MESH_RE = /(?:_voxels|_lod1_voxels|_lod2|_lod2_horizon|_mesh)$/i;
 
 export interface SettlementPlacement {
@@ -106,9 +106,14 @@ const cloneInteriorOnlyNode = (
   root: THREE.Group,
 ): THREE.Group | null => {
   const interiorNodes: THREE.Object3D[] = [];
-  tplRoot.traverse((obj) => {
-    if (isInteriorPropsGroup(obj)) interiorNodes.push(obj);
-  });
+  const collectTopInterior = (obj: THREE.Object3D): void => {
+    if (isInteriorPropsGroup(obj)) {
+      interiorNodes.push(obj);
+      return;
+    }
+    for (const child of obj.children) collectTopInterior(child);
+  };
+  collectTopInterior(tplRoot);
   if (interiorNodes.length === 0 && !playable) return null;
   const holder = new THREE.Group();
   holder.name = `structure_${placement.alias ?? placement.structure}`;
@@ -158,7 +163,7 @@ const groupPlacementsByStructure = (
   return byStructure;
 };
 
-/** Loads settlement structure GLBs, GPU-instancing repeated static shells and culling interior props at 24m. */
+/** Loads settlement structure GLBs, mounting complete interior nodes and culling them at 64m. */
 export const placeSettlementStructures = async (
   placements: readonly SettlementPlacement[],
   opts: SettlementLoadOptions,

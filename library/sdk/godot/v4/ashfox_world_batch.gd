@@ -4,7 +4,7 @@ class AshfoxWorldBatch:
 	const RING_METRES_PER_BLOCK_M: float = 40.0
 	const COLLIDER_RADIUS_M: float = 48.0
 	const COLLIDER_DETACH_RADIUS_M: float = 64.0
-	const INTERIOR_CULL_DIST_M: float = 24.0
+	const INTERIOR_CULL_DIST_M: float = 64.0
 	const FLORA_CULL_DIST_M: float = 132.0
 	const LOD0_END_M: float = 48.0
 	const LOD1_END_M: float = 128.0

@@ -34,25 +34,6 @@ const placementToFootprintBox = (
   };
 };
 
-const synthToFootprintBox = (
-  sb: NonNullable<
-    NonNullable<WorldProduct['settlements'][number]['village']>['synthBuildings']
-  >[number],
-): BuildingFootprintBox => {
-  const rad = ((sb.facingDeg ?? 0) * Math.PI) / 180;
-  return {
-    cx: sb.position[0],
-    cz: sb.position[2],
-    hx: sb.footprint[0] * 0.5,
-    hz: sb.footprint[1] * 0.5,
-    cos: Math.cos(rad),
-    sin: Math.sin(rad),
-    bottomY: sb.bottomY,
-    sealTopY: sb.baseY + 0.25,
-    opaqueInterior: true,
-  };
-};
-
 const pushSettlementFootprints = (
   settlement: WorldProduct['settlements'][number],
   boxes: BuildingFootprintBox[],
@@ -62,7 +43,6 @@ const pushSettlementFootprints = (
   );
   for (const p of settlement.placements)
     boxes.push(placementToFootprintBox(p, plinthByAlias.get(p.alias)));
-  for (const sb of settlement.village?.synthBuildings ?? []) boxes.push(synthToFootprintBox(sb));
 };
 
 const getBuildingFootprints = (product: WorldProduct): readonly BuildingFootprintBox[] => {

@@ -279,7 +279,7 @@ const markFortCells = (
   }
 };
 
-/** Marks cells covered by any building, synthesized structure, tower, or wall segment. */
+/** Marks cells covered by any placed structure, tower, or wall segment. */
 export const markBuildingCells = (
   settlements: readonly WorldCompiledSettlement[],
   gridSize: number,
@@ -289,24 +289,6 @@ export const markBuildingCells = (
   const out = new Uint8Array(gridSize * gridSize);
   for (const s of settlements) {
     for (const p of s.placements) markPlacementCells(out, p, gridSize, size, margin);
-    for (const b of s.village?.synthBuildings ?? []) {
-      markPlacementCells(
-        out,
-        {
-          settlement: s.name,
-          structure: b.archetype,
-          alias: b.id,
-          position: b.position,
-          facingDeg: b.facingDeg,
-          footprint: b.footprint,
-          padElevation: b.baseY,
-          maxClearanceDelta: 0,
-        },
-        gridSize,
-        size,
-        margin,
-      );
-    }
     markFortCells(out, s, gridSize, size, margin);
   }
   return out;

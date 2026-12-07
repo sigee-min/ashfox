@@ -18,7 +18,6 @@ import type {
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
   WorldCompiledStaircase,
-  WorldCompiledSynthBuilding,
   WorldStreetRank,
   WorldStructureCatalog,
   WorldStructureRef,
@@ -127,7 +126,6 @@ export interface PlannedVillage {
   readonly streetGraph: StreetGraphPlan;
   readonly parcels: readonly WorldCompiledParcel[];
   readonly entries: readonly PlannedPlacementEntry[];
-  readonly synthBuildings: readonly WorldCompiledSynthBuilding[];
   readonly retainingWalls: readonly WorldCompiledRetainingWall[];
   readonly staircases: readonly WorldCompiledStaircase[];
   readonly fortification?: WorldCompiledFortification;
