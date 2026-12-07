@@ -72,7 +72,28 @@ try {
   writeFile(fixture, 'scripts/landing/viewer/scene.js', 'export const initScene = () => {};\n');
   writeFile(fixture, 'library/std/core/sample.ashfox', 'ashfox 1\nmodule sample {}\n');
   writeFile(fixture, 'showcase/assets/worlds/sample.ashfox', 'ashfox 1\nworld sample {}\n');
+  // Valid multi-line non-model DSL properties (VFX direction, Sprite amount/colors/base, Sound amount/roughness) must pass
+  writeFile(
+    fixture,
+    'showcase/assets/vfx/valid_dissolve.ashfox',
+    'ashfox 1\nvfx valid_dissolve {\n  element arc : slash_arc {\n    dissolve directional_wipe {\n      direction = 90;\n    }\n  }\n}\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/sprites/valid_gem.ashfox',
+    'ashfox 1\nsprite valid_gem {\n  export material gem {\n    ramp {\n      mode = explicit;\n      base = #6a7078;\n      colors = [#222222, #6a7078, #aaaaaa];\n    }\n  }\n  rect body {\n    grain {\n      amount = 1;\n    }\n  }\n}\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/sounds/valid_hit.ashfox',
+    'ashfox 1\nsound valid_hit {\n  voice hit : vocal {\n    roughness = raw_curve;\n    drive : tape {\n      amount = 2;\n    }\n  }\n}\n',
+  );
   writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nUses canonical `ashfoxTier`.\n');
+  writeFile(
+    fixture,
+    'docs/language/vfx.md',
+    '# VFX\n```ashfox\nashfox 1\nvfx wipe {\n  element e : ring {\n    dissolve directional_wipe { direction = 90; }\n  }\n}\n```\n',
+  );
   writeFile(fixture, 'skills/ashfox/SKILL.md', '# Ashfox\nUse `buildings { ... }`.\n');
 
   assert.deepStrictEqual(
@@ -237,7 +258,17 @@ try {
   writeFile(
     fixture,
     'showcase/assets/structures/bad.ashfox',
-    'ashfox 1\n// TavernBar HearthDining SmithyBay AlchemyStation BenchRow FeastTable HearthBench ChestRack PantryShelf CryptChamber BossVault CornerHall CrossHall BossGate\n',
+    'ashfox 1\nstructure bad {\n  furnish hall { hang { block = oak; } }\n}\n// TavernBar HearthDining SmithyBay AlchemyStation BenchRow FeastTable HearthBench ChestRack PantryShelf CryptChamber BossVault CornerHall CrossHall BossGate\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/sprites/bad.ashfox',
+    'ashfox 1\nsprite bad {\n  round_rect body {}\n  chamfer_box trim {}\n  use {}\n}\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/models/bad_model_props.ashfox',
+    'ashfox 1\nmodel bad_model {\n  amount = 1;\n  colors = [#111111];\n  direction = 90;\n}\n',
   );
   writeFile(
     fixture,
@@ -267,13 +298,24 @@ try {
   assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:modal_plate'));
   assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:aero_whoosh'));
   assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:impulse_burst'));
-  // Non-model exemption holes are permanently closed across K >= 2 non-model domains (structures.md, worlds.md, sounds/*.ashfox)
+  assert.ok(tokenFindings.includes('showcase/assets/sprites/bad.ashfox:round_rect'));
+  assert.ok(tokenFindings.includes('showcase/assets/sprites/bad.ashfox:chamfer_box'));
+  // Non-model exemption holes are permanently closed across K >= 2 non-model domains,
+  // while model-only property rules still reject retired syntax on model files.
   const syntaxFiles = new Set(
     allTokenAndContractViolations.filter((v) => v.kind === 'retired-syntax').map((v) => v.file),
   );
   assert.ok(syntaxFiles.has('docs/language/structures.md'));
   assert.ok(syntaxFiles.has('docs/language/worlds.md'));
   assert.ok(syntaxFiles.has('showcase/assets/sounds/bad.ashfox'));
+  assert.ok(syntaxFiles.has('showcase/assets/structures/bad.ashfox'));
+  assert.ok(syntaxFiles.has('showcase/assets/sprites/bad.ashfox'));
+  assert.ok(syntaxFiles.has('showcase/assets/models/bad_model_props.ashfox'));
+  // Valid non-model files with direction=/amount=/colors=/base=/roughness= must never trip
+  assert.equal(syntaxFiles.has('showcase/assets/vfx/valid_dissolve.ashfox'), false);
+  assert.equal(syntaxFiles.has('showcase/assets/sprites/valid_gem.ashfox'), false);
+  assert.equal(syntaxFiles.has('showcase/assets/sounds/valid_hit.ashfox'), false);
+  assert.equal(syntaxFiles.has('docs/language/vfx.md'), false);
 
   // 4. Duplicate utility declarations across K >= 2 production scopes (packages, apps, scripts, three sdk) must fail
   writeFile(

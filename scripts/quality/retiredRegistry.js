@@ -246,6 +246,7 @@ const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
   /\btranslate\s*=(?!=)/iu,
   /\bstatic\s+scale\s*=(?!=)/iu,
   /(^|\n)[ \t]*animation\s+[A-Za-z_$][A-Za-z0-9_$-]*\s*\{/u,
+  /(^|\n)[ \t]*furnish\s+[A-Za-z_$][A-Za-z0-9_$-]*\s*\{/u,
   /\bfn\s+[A-Za-z_$][A-Za-z0-9_$-]*\s*\(/iu,
   /(^|\n)[ \t]*macro\s+[A-Za-z_$][A-Za-z0-9_$-]*\s*\(/u,
   /(^|\n)[ \t]*call\s+[A-Za-z_$][A-Za-z0-9_$-]*\s*\(/u,
@@ -256,13 +257,8 @@ const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
   /\buv-origin\s*=(?!=)/iu,
   /(^|\n)[ \t]*uv\s*=(?!=)/iu,
   /(^|\n)[ \t]*grain\s+clustered\s*\{[^}]*\b(?:scale|density|phase)\s*=(?!=)/isu,
-  /(^|\n)[ \t]*amount\s*=(?!=)/iu,
-  /(^|\n)[ \t]*colors\s*=/iu,
-  /(^|\n)[ \t]*roughness\s*=(?!=)(?![ \t]*[0-9.])/iu,
   /(^|\n)[ \t]*continuity\s*=(?!=)/iu,
   /(^|\n)[ \t]*(?:pixel|rect)\s*\(/u,
-  /\b(?:direction|cluster)\s*=(?!=)/iu,
-  /(^|\n)[ \t]*(?:shadow|base|light)\s*=\s*#[0-9a-f]{6}\s*;/iu,
   /(^|\n)[ \t]*(?:annotate|assert)\b/iu,
 ]);
 
@@ -273,6 +269,11 @@ const RETIRED_MODEL_ONLY_STATEMENT_SYNTAX = Object.freeze([
   /(^|\n)[ \t]*alpha\s*=(?!=)/iu,
   /(^|\n)[ \t]*mask(?:[ \t]+[A-Za-z_$][A-Za-z0-9_$-]*|[ \t]*=(?![ \t]*\[))/u,
   /(^|\n)[ \t]*shade\s*\{/iu,
+  /(^|\n)[ \t]*amount\s*=(?!=)/iu,
+  /(^|\n)[ \t]*colors\s*=/iu,
+  /(^|\n)[ \t]*roughness\s*=(?!=)(?![ \t]*[0-9.])/iu,
+  /\b(?:direction|cluster)\s*=(?!=)/iu,
+  /(^|\n)[ \t]*(?:shadow|base|light)\s*=\s*#[0-9a-f]{6}\s*;/iu,
 ]);
 
 const stripHostLanguageCodeBlocks = (source) =>
