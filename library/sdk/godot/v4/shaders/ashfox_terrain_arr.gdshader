@@ -9,6 +9,7 @@ uniform float pom_enable = 1.0;
 uniform float pom_scale : hint_range(0.0, 0.1) = ASHFOX_POM_HEIGHT_SCALE;
 uniform float pom_fade_start = ASHFOX_POM_FADE_START_M;
 uniform float pom_fade_end = ASHFOX_POM_FADE_END_M;
+uniform float uv_scale = 0.00390625;
 uniform float pom_mid_max = ASHFOX_POM_MID_TIER_MAX_M;
 uniform vec2 macro_scales = vec2(24.0, 96.0);
 uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
@@ -74,6 +75,7 @@ float ashfox_smooth_noise(vec2 p) {
 }
 
 void vertex() {
+	UV *= uv_scale;
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vec3 abs_n = abs(wn);

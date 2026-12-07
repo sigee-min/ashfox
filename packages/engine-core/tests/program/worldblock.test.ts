@@ -80,10 +80,10 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [114025, 42390, 10440],
-  lodTriangles: [57036, 21196, 5220],
-  g3NonManifoldEdges: 496,
-  g4CoarseSameLodWallOverlapM2: [292, 1056],
+  lodVertices: [120200, 30928, 8400],
+  lodTriangles: [60100, 15464, 4200],
+  g3NonManifoldEdges: 49,
+  g4CoarseSameLodWallOverlapM2: [296, 1056],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {
@@ -420,11 +420,14 @@ const assertGreedyUvTransform = (): void => {
   const uvAccIdx = parsed.doc.meshes[0]!.primitives[0]!.attributes.TEXCOORD_0!;
   assert.equal(gltf.accessors[uvAccIdx]?.componentType, 5123, 'greedy terrain UV uses UINT16');
   const mat = gltf.materials[matIdx]!;
-  assert.equal(
-    mat.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform,
-    undefined,
-    'integer greedy terrain UVs avoid KHR_texture_transform texture cloning',
+  const terrainMats = (parsed.doc.materials ?? []).filter((m) =>
+    (m.name ?? '').startsWith('world_voxel_terrain_pbr'),
   );
+  assert.equal(terrainMats.length, 1, 'canonical 1/256m terrain material has 0 clones');
+  const uvTx = mat.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform as
+    { scale?: readonly number[]; offset?: readonly number[] } | undefined;
+  assert.deepEqual(uvTx?.scale, [1 / 256, 1 / 256], 'canonical 1/256m UV scale');
+  assert.equal(uvTx?.offset, undefined, 'zero per-chunk UV offset cloning');
   assert.equal(mat.occlusionTexture?.extensions?.KHR_texture_transform, undefined);
 };
 

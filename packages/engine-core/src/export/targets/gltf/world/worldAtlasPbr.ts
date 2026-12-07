@@ -5,12 +5,17 @@ import {
   type BlockTilePx,
 } from '../../../../settings';
 import {
+  ARCH_SURFACE_ROLES,
+  synthesizeArchTileSurface,
+  type ArchSurfaceRole,
+} from './worldArchTiles';
+import {
   PROP_SURFACE_ROLES,
   synthesizePropTileSurface,
   type PropSurfaceRole,
 } from './worldPropTiles';
 
-export { PROP_SURFACE_ROLES, type PropSurfaceRole };
+export { ARCH_SURFACE_ROLES, PROP_SURFACE_ROLES, type ArchSurfaceRole, type PropSurfaceRole };
 
 /** Relief of an authored height of 1 over a tile that spans one metre of texture. */
 export const TILE_NORMAL_DEPTH_M = 0.025;
@@ -126,6 +131,19 @@ export const appendPropTileSurfaces = (
 ): void => {
   for (const role of PROP_SURFACE_ROLES) {
     const surface = synthesizePropTileSurface(role, size);
+    surfaces.set(role, surface);
+    metallic.set(role, surface.metallic);
+  }
+};
+
+/** Populates `surfaces` and `metallic` maps with periodic 6-face architectural PBR tiles. */
+export const appendArchTileSurfaces = (
+  surfaces: Map<string, TileSurface>,
+  metallic: Map<string, number>,
+  size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
+): void => {
+  for (const role of ARCH_SURFACE_ROLES) {
+    const surface = synthesizeArchTileSurface(role, size);
     surfaces.set(role, surface);
     metallic.set(role, surface.metallic);
   }

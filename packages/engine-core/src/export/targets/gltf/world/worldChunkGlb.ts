@@ -5,21 +5,21 @@ import {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
-import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
+import type { GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
-import { applyUvTransformMaterial, quantizeGltfDocument } from '../mesh/quantize';
+import { quantizeGltfDocument } from '../mesh/quantize';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import {
   CHUNK_ATLAS_TEXTURE_INDICES,
+  TERRAIN_UV_UNIT_SCALE,
   buildChunkGltfDoc,
   buildChunkMaterials,
-  buildTerrainPbrMaterial,
   chunkTextureSlotLayout,
 } from './worldChunk';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
@@ -44,27 +44,22 @@ const buildChunkTerrainPrims = (
   terrainMatIdx: number,
   includeUv1: boolean,
   bounds: ReturnType<typeof computePositionsBounds>,
-  materials: GltfMaterial[],
-  matCache: Map<string, number>,
-  onUvTransform: () => void,
 ) => {
   const hasSubSky = Boolean(
     reg.terrain.skyAccess &&
     reg.terrain.skyAccess.length === reg.terrain.positions.length / 3 &&
     reg.terrain.skyAccess.some((v) => v < 0.999),
   );
+  const scaledUvs = reg.terrain.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
   return [
     compileQuantizedGltfPrimitive(
       writer,
       reg.terrain.positions,
       reg.terrain.normals,
-      reg.terrain.uvs,
+      scaledUvs,
       reg.terrain.indices,
       bounds,
-      (uvTx) => {
-        if (uvTx) onUvTransform();
-        return applyUvTransformMaterial(materials, terrainMatIdx, uvTx, matCache) ?? terrainMatIdx;
-      },
+      () => terrainMatIdx,
       undefined,
       () => false,
       includeUv1 ? reg.terrain.uv1 : undefined,
@@ -130,9 +125,6 @@ const pushChunkLodMesh = (
   waterMatIdx: number,
   cascadeMatIdx: number,
   floraMatIdx: number,
-  materials: GltfMaterial[],
-  matCache: Map<string, number>,
-  onUvTransform: () => void,
 ): ChunkLodMeshes => {
   const rawBounds = computePositionsBounds([
     reg.terrain.positions,
@@ -144,16 +136,7 @@ const pushChunkLodMesh = (
     center: rawBounds.center,
     halfExtent: [xzHalf, rawBounds.halfExtent[1], xzHalf] as const,
   };
-  const prims = buildChunkTerrainPrims(
-    writer,
-    reg,
-    terrainMatIdx,
-    includeUv1,
-    bounds,
-    materials,
-    matCache,
-    onUvTransform,
-  );
+  const prims = buildChunkTerrainPrims(writer, reg, terrainMatIdx, includeUv1, bounds);
   const terrain =
     meshes.push({
       name,
@@ -272,21 +255,11 @@ const buildLodMeshes = (
 ) => {
   const { materials, waterMatIdx, cascadeMatIdx } = slots;
   const texSlots = chunkTextureSlotLayout(hasProps);
-  const noAoMatIdx = lods.some((r) => !hasValidUv1(r.terrain))
-    ? materials.push(
-        buildTerrainPbrMaterial(0, false, 'world_voxel_terrain_no_ao', texSlots.aoLut),
-      ) - 1
-    : -1;
   const floraMatIdx = hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1;
   const scatterMatIdx = hasProps
     ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
     : -1;
   const meshes: GltfMesh[] = [];
-  const matCache = new Map<string, number>();
-  let usesTextureTransform = false;
-  const markUvTx = () => {
-    usesTextureTransform = true;
-  };
   const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes => {
     const useUv1 = hasValidUv1(reg.terrain);
     return pushChunkLodMesh(
@@ -295,21 +268,18 @@ const buildLodMeshes = (
       `${name}_lod${lod}`,
       lod,
       reg,
-      useUv1 ? 0 : noAoMatIdx,
+      0,
       useUv1,
       waterMatIdx,
       cascadeMatIdx,
       floraMatIdx,
-      materials,
-      matCache,
-      markUvTx,
     );
   };
   return {
     meshes,
     lodMeshes: [push(0, lods[0]), push(1, lods[1]), push(2, lods[2])] as const,
     scatterMatIdx,
-    usesTextureTransform,
+    usesTextureTransform: true,
   };
 };
 

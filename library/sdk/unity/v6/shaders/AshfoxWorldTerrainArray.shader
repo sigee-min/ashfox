@@ -9,6 +9,7 @@ Shader "Ashfox/WorldTerrainArray"
         _PomScale ("POM Height Scale", Range(0, 0.1)) = 0.035
         _PomFadeStart ("POM Fade Start", Float) = 5.0
         _PomFadeEnd ("POM Fade End", Float) = 10.0
+        _UvScale ("UV Scale", Float) = 0.00390625
         _MacroScales ("Macro Scales (24m, 96m)", Vector) = (24.0, 96.0, 0.0, 0.0)
     }
     SubShader
@@ -33,6 +34,7 @@ Shader "Ashfox/WorldTerrainArray"
                 float _PomScale;
                 float _PomFadeStart;
                 float _PomFadeEnd;
+                float _UvScale;
                 float4 _MacroScales;
             CBUFFER_END
 
@@ -106,7 +108,7 @@ Shader "Ashfox/WorldTerrainArray"
                 UNITY_SETUP_INSTANCE_ID(v);
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
+                o.uv = v.uv * _UvScale;
                 o.uv1 = v.uv1;
                 float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
@@ -229,6 +231,7 @@ Shader "Ashfox/WorldTerrainArray"
                 float _PomScale;
                 float _PomFadeStart;
                 float _PomFadeEnd;
+                float _UvScale;
                 float4 _MacroScales;
             CBUFFER_END
 

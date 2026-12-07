@@ -382,3 +382,62 @@ export function computeWorldFrustumPlanes(
   }
   return { near: 0.25, far: Math.max(size * 6, horizonRadius * 1.25), size };
 }
+
+export interface SharedTexSourceMap {
+  readonly keyOf: WeakMap<THREE.Texture, string>;
+  readonly bySource: WeakMap<THREE.Source<unknown>, THREE.Texture>;
+  readonly txSig: WeakMap<THREE.Texture, string>;
+}
+
+const SHARED_TEX_SLOTS = [
+  'map',
+  'metalnessMap',
+  'roughnessMap',
+  'normalMap',
+  'emissiveMap',
+  'aoMap',
+] as const;
+
+export const texTransformSig = (t: THREE.Texture): string =>
+  `${t.repeat.x},${t.repeat.y},${t.offset.x},${t.offset.y},${t.center.x},${t.center.y},${t.rotation},${t.channel}`;
+
+const reconcileSlotTex = (
+  mat: THREE.MeshStandardMaterial,
+  slot: (typeof SHARED_TEX_SLOTS)[number],
+  st: SharedTexSourceMap,
+): void => {
+  const val = mat[slot];
+  if (!val?.isTexture || st.keyOf.has(val) || !val.source) return;
+  const orig = st.bySource.get(val.source);
+  if (!orig) return;
+  const sig = texTransformSig(val);
+  const prev = st.txSig.get(orig);
+  if (prev !== undefined && prev !== sig) return;
+  if (prev === undefined) {
+    orig.repeat.copy(val.repeat);
+    orig.offset.copy(val.offset);
+    orig.center.copy(val.center);
+    orig.rotation = val.rotation;
+    orig.channel = val.channel;
+    orig.matrixAutoUpdate = val.matrixAutoUpdate;
+    st.txSig.set(orig, sig);
+  }
+  mat[slot] = orig;
+  val.dispose();
+};
+
+export function reconcileSharedTexClones(
+  scene: THREE.Object3D | undefined,
+  st: SharedTexSourceMap,
+): void {
+  if (!scene) return;
+  scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      for (const slot of SHARED_TEX_SLOTS) {
+        reconcileSlotTex(mat as THREE.MeshStandardMaterial, slot, st);
+      }
+    }
+  });
+}

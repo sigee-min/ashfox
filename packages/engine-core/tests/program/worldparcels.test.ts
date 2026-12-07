@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
-import {
-  buildArchGeometry,
-  buildArchLod1Geometry,
-} from '../../src/export/targets/gltf/world/worldArchMesh';
-import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { settlementArchToInstancedProps } from '../../src/export/targets/gltf/world/worldScatter';
-import { emitOrientedBoxQuads } from '../../src/export/targets/gltf/world/worldSettleMesh';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 
@@ -228,30 +222,31 @@ const brokenAudit = evaluateWorldAudit(brokenSkyline);
 const skyGate = brokenAudit.hardGates.find((g) => g.id === 'skyline_hierarchy')!;
 assert.equal(skyGate.passed, false, 'skyline_hierarchy gate must fail on inverted heights');
 
-// 4. Outward winding & normal consistency on infrastructure boxes.
-const boxBuf = createTerrainMeshBuffers();
-emitOrientedBoxQuads(boxBuf, 10, -4, 0.8, 0.6, 1.5, 2.5, 2, 6, [0, 0, 1, 1]);
-assert.equal(boxBuf.indices.length, 30);
-for (let t = 0; t < boxBuf.indices.length; t += 3) {
-  const [i0, i1, i2] = [boxBuf.indices[t]!, boxBuf.indices[t + 1]!, boxBuf.indices[t + 2]!];
+// 4. Outward winding & normal consistency on unified chunk terrain + architectural blocks.
+const parcelMesh = buildVoxelRegionMesh(metroProd, -32, -32, 64, 1);
+assert.ok(parcelMesh.terrain.indices.length > 0, 'emits unified settlement + terrain triangles');
+for (let t = 0; t < parcelMesh.terrain.indices.length; t += 3) {
+  const [i0, i1, i2] = [
+    parcelMesh.terrain.indices[t]!,
+    parcelMesh.terrain.indices[t + 1]!,
+    parcelMesh.terrain.indices[t + 2]!,
+  ];
   const p = (i: number) =>
-    [boxBuf.positions[i * 3]!, boxBuf.positions[i * 3 + 1]!, boxBuf.positions[i * 3 + 2]!] as const;
+    [
+      parcelMesh.terrain.positions[i * 3]!,
+      parcelMesh.terrain.positions[i * 3 + 1]!,
+      parcelMesh.terrain.positions[i * 3 + 2]!,
+    ] as const;
   const [a, b, c] = [p(i0), p(i1), p(i2)];
   const [e1x, e1y, e1z] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const [e2x, e2y, e2z] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   const [nx, ny, nz] = [e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x];
   const sn = [
-    boxBuf.normals[i0 * 3]!,
-    boxBuf.normals[i0 * 3 + 1]!,
-    boxBuf.normals[i0 * 3 + 2]!,
+    parcelMesh.terrain.normals[i0 * 3]!,
+    parcelMesh.terrain.normals[i0 * 3 + 1]!,
+    parcelMesh.terrain.normals[i0 * 3 + 2]!,
   ] as const;
   assert.ok(nx * sn[0] + ny * sn[1] + nz * sn[2] > 0, `tri ${t / 3} winding opposes normal`);
-  const [cx, cy, cz] = [
-    (a[0] + b[0] + c[0]) / 3 - 10,
-    (a[1] + b[1] + c[1]) / 3 - 4,
-    (a[2] + b[2] + c[2]) / 3 + 4,
-  ];
-  assert.ok(cx * nx + cy * ny + cz * nz > 0, `tri ${t / 3} faces inward`);
 }
 
 // 5. Gatehouses from mid-edge road approaches intersect actual perimeter segments cleanly.
@@ -281,19 +276,16 @@ for (const g of rayFort.gatehouses) {
   );
 }
 
-// 6. Architectural GLB lowering preserves distinct palette colors and flat-roof modern profiles.
-const metroInst = settlementArchToInstancedProps([metroProd.settlements[0]!], () => true);
-assert.ok(metroInst.some((i) => i.asset.startsWith('arch_modular_alloy_')));
-const alloyGeo = buildArchGeometry('arch_modular_alloy_rowhouse_gable_0')!;
-const concreteGeo = buildArchGeometry('arch_concrete_glass_rowhouse_gable_0')!;
-const medievalGeo = buildArchGeometry('arch_timber_stone_rowhouse_gable_0')!;
-const maxY = (pos: readonly number[]) =>
-  pos.reduce((m, v, idx) => (idx % 3 === 1 && v > m ? v : m), -Infinity);
-assert.ok(maxY(concreteGeo.positions) < 1.0 && maxY(alloyGeo.positions) < 1.0);
-assert.ok(maxY(medievalGeo.positions) > 1.0);
-assert.ok(maxY(buildArchLod1Geometry('arch_concrete_glass_rowhouse_gable_0')!.positions) <= 0.81);
-assert.notDeepEqual(Array.from(alloyGeo.colors.values), Array.from(concreteGeo.colors.values));
-assert.notDeepEqual(Array.from(alloyGeo.colors.values), Array.from(medievalGeo.colors.values));
+// 6. Architectural infill blocks bake directly inside Z^3 chunk voxel terrain mesh (no detached arch_* instanced props).
+assert.ok((metroProd.settlements[0]!.village!.synthBuildings?.length ?? 0) > 0);
+const metroArchLayers = new Set<number>();
+for (let i = 1; i < parcelMesh.terrain.uv1!.length; i += 2) {
+  metroArchLayers.add(Math.round(parcelMesh.terrain.uv1![i]! * 255));
+}
+assert.ok(
+  Array.from(metroArchLayers).some((l) => l >= 44),
+  'synthBuildings bake directly into chunk arch atlas layers 44..63',
+);
 
 const run = async () => {
   await runChecks();

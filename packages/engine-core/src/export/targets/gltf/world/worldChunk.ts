@@ -340,7 +340,10 @@ export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
   mediaCount: includeNormal ? 5 : 4,
 });
 
-/** Terrain PBR material descriptor (`Texture2DArray` metadata + glTF 2.0 valid base maps). */
+export const TERRAIN_UV_UNIT_SCALE = 256;
+const TERRAIN_UV_TRANSFORM_SCALE = 1 / TERRAIN_UV_UNIT_SCALE;
+
+/** Terrain PBR material descriptor (`Texture2DArray` metadata + canonical `1/256m` UV transform). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
   bindOcclusion = true,
@@ -349,9 +352,21 @@ export const buildTerrainPbrMaterial = (
 ): GltfMaterial => ({
   name,
   pbrMetallicRoughness: {
-    baseColorTexture: { index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor },
+    baseColorTexture: {
+      index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor,
+      extensions: {
+        KHR_texture_transform: {
+          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
+        },
+      },
+    },
     metallicRoughnessTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
+      extensions: {
+        KHR_texture_transform: {
+          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
+        },
+      },
     },
     metallicFactor: 1,
     roughnessFactor: 1,
@@ -371,6 +386,7 @@ export const buildTerrainPbrMaterial = (
       rows: TERRAIN_ATLAS_SPEC.rows,
       tilePx: TERRAIN_ATLAS_SPEC.tilePx,
       layerCount: ATLAS_SLOT_COUNT,
+      uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
       pomDepthM: TILE_NORMAL_DEPTH_M,
       macroScaleM: [24, 96],

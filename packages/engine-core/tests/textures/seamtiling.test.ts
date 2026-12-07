@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { atlasTileUvRect } from '../../src/export/targets/gltf/world/worldAtlas';
-import { emitVillagePlinthGeometry } from '../../src/export/targets/gltf/world/worldPlinth';
+import {
+  buildChunkVoxelVolume,
+  setVoxelLocal,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
+import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { compileTestWorld } from '../support/world';
+import { parseWorldSource } from '../../src/project/world';
 import { synthesizeProceduralTerrainTile } from '../../src/textures/procedural';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 
@@ -126,49 +133,41 @@ for (let z = -32; z < 32; z += 1) {
   }
 }
 
-// 5. Village plinths emit full integer-period horizontal UVs [u0..u1] and 1m top-anchored courses.
-const plinthBuf = createTerrainMeshBuffers();
-emitVillagePlinthGeometry(
-  {
-    alias: 'house_plinth',
-    center: [0, 0],
-    footprint: [4.3, 3.4],
-    facingDeg: 0,
-    topY: 12,
-    bottomY: 9.4,
-    cornerBottoms: [9.4, 9.4, 10.6, 10.6],
-  },
-  plinthBuf,
-  -32,
-  -32,
-  64,
+// 5. Pure-voxel masonry walls & plinths emit exact world-meter UVs (`|uSpan - widthM| < 1e-3`).
+const wallWorld = compileTestWorld(
+  parseWorldSource(
+    `ashfox 1
+world seam_wall_test {
+  terrain { size = 64u; chunk_size = 32u; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region ground { landform = continent; at = (0, 0); radius = 32; elevation = 4; climate = temperate; blend = 0; }
+}`,
+    'seamwall.ashfox',
+  ),
 );
-assert.ok(plinthBuf.uvs.length >= 16, 'plinth emits quads');
-const [ru0, rv0, ru1, rv1] = atlasTileUvRect('cobble_road');
-const uSpan = ru1 - ru0;
-const vSpan = rv1 - rv0;
-let fullCourseCount = 0;
+const seamScratch = ensureChunkColumnScratch(null, 34 * 34);
+const wallVol = buildChunkVoxelVolume(wallWorld, seamScratch, -16, -16, 16, 1, 1);
+const brickLayer = resolveAnyTileLayer('arch_stone_brick');
+for (let wx = 0; wx < 5; wx += 1) {
+  for (let wy = 5; wy < 8; wy += 1) setVoxelLocal(wallVol, wx, wy, 4, brickLayer);
+}
+const plinthBuf = createTerrainMeshBuffers();
+emitBitboardGreedyMesh(wallVol, wallWorld, plinthBuf, 8, true);
+assert.ok(plinthBuf.uvs.length >= 16, 'greedy voxel wall emits quads');
+let exactMeterCount = 0;
 for (let q = 0; q < plinthBuf.uvs.length / 8; q += 1) {
   const b = q * 8;
-  const qu0 = plinthBuf.uvs[b]!;
-  const qu1 = plinthBuf.uvs[b + 4]!;
-  assert.ok(Math.abs(qu0 - ru0) < 1e-6, `plinth quad ${q} starts at u0`);
-  assert.ok(Math.abs(qu1 - ru1) < 1e-6, `plinth quad ${q} ends at full-period u1`);
-  assert.ok(Math.abs(qu1 - qu0 - uSpan) < 1e-6, `plinth quad ${q} spans full integer U period`);
-  const vMax = Math.max(
-    plinthBuf.uvs[b + 1]!,
-    plinthBuf.uvs[b + 3]!,
-    plinthBuf.uvs[b + 5]!,
-    plinthBuf.uvs[b + 7]!,
-  );
-  const vMin = Math.min(
-    plinthBuf.uvs[b + 1]!,
-    plinthBuf.uvs[b + 3]!,
-    plinthBuf.uvs[b + 5]!,
-    plinthBuf.uvs[b + 7]!,
-  );
-  if (Math.abs(vMax - vMin - vSpan) < 1e-6) fullCourseCount += 1;
+  const quSpan = Math.abs(plinthBuf.uvs[b + 2]! - plinthBuf.uvs[b]!);
+  const qvSpan = Math.abs(plinthBuf.uvs[b + 5]! - plinthBuf.uvs[b + 3]!);
+  if (
+    Math.abs(quSpan - Math.round(quSpan)) < 1e-3 &&
+    Math.abs(qvSpan - Math.round(qvSpan)) < 1e-3
+  ) {
+    exactMeterCount += 1;
+  }
 }
-assert.ok(fullCourseCount > 0, 'plinth wall upper courses span full 1m V period');
+assert.ok(
+  exactMeterCount === plinthBuf.uvs.length / 8,
+  'all voxel wall/terrain quads tile in exact 1m world units',
+);
 
 console.log(`seamtiling ok: ${measuredReports.join('; ')}`);

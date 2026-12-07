@@ -13,7 +13,6 @@ type PropPart = PropGeometry & { readonly uv1?: readonly number[] };
 type PropBundleView = {
   readonly trunk: PropPart;
   readonly leafBlocks: PropPart | null;
-  readonly lod1?: PropPart | null;
 };
 
 const bundleVertCount = (b: PropBundleView): number =>
@@ -141,7 +140,7 @@ const emitInstancedBundle = (
 
 const emitInstancedLod12 = (
   asset: string,
-  bundle: PropBundleView,
+  _bundle: PropBundleView,
   attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
@@ -150,22 +149,6 @@ const emitInstancedLod12 = (
   materialIdx: number,
   mats: ScatterMatFactories,
 ): void => {
-  if (bundle.lod1) {
-    emitInstancedBundle(
-      `inst_${asset}_LOD1`,
-      `archlod1_${asset}`,
-      { trunk: bundle.lod1, leafBlocks: null },
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      tierChildren[1],
-      materialIdx,
-      {},
-      true,
-    );
-    return;
-  }
   emitInstancedBundle(
     `inst_${asset}_LOD1`,
     `scatter_${asset}_LOD1`,

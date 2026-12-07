@@ -717,22 +717,21 @@ namespace Ashfox.Runtime
         {
             var spawned = new List<GameObject>();
             if (_disposed || placements == null || structurePrefabs == null) return spawned;
-            var counts = new Dictionary<string, int>();
-            foreach (var p in placements)
-            {
-                if (p == null || string.IsNullOrEmpty(p.structure)) continue;
-                counts[p.structure] = counts.TryGetValue(p.structure, out var c) ? c + 1 : 1;
-            }
             var host = parent != null ? parent : Root.transform;
             foreach (var p in placements)
             {
                 if (p == null || string.IsNullOrEmpty(p.structure) || !structurePrefabs.TryGetValue(p.structure, out var prefab) || prefab == null) continue;
-                var go = UnityEngine.Object.Instantiate(prefab, host, false);
-                go.name = "structure_" + (!string.IsNullOrEmpty(p.alias) ? p.alias : p.structure);
+                var go = new GameObject("structure_" + (!string.IsNullOrEmpty(p.alias) ? p.alias : p.structure));
+                go.transform.SetParent(host, false);
                 go.transform.position = AshfoxGltfSpace.ToUnity(p.position);
                 go.transform.rotation = Quaternion.Euler(0f, -p.facingDeg, 0f);
-                bool batchInstanced = counts.TryGetValue(p.structure, out var cnt) && cnt >= 2;
-                RegisterStructure(go, batchInstanced ? p.structure : null);
+                foreach (var tr in prefab.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr == null || !tr.name.EndsWith("_interior_props", StringComparison.Ordinal)) continue;
+                    var copy = UnityEngine.Object.Instantiate(tr.gameObject, go.transform, false);
+                    copy.name = tr.name;
+                }
+                RegisterStructure(go, null);
                 _settlementObjects.Add(go);
                 spawned.Add(go);
             }

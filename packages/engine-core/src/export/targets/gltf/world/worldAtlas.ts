@@ -8,16 +8,20 @@ import {
 import { synthesizeProceduralTerrainTile } from '../../../../textures/procedural';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
+  ARCH_SURFACE_ROLES,
   PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
   TILE_NORMAL_DEPTH_M,
   TILE_STD_MODULE,
+  appendArchTileSurfaces,
   appendPropTileSurfaces,
   tileNormalDepthM,
+  type ArchSurfaceRole,
   type PropSurfaceRole,
   type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
+import { STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
 import {
   applyCliffWeatheringStreaks,
   encodeTerrainAtlasPngs,
@@ -73,7 +77,7 @@ const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
 
 interface AtlasSlotEntry {
   readonly albedo: number;
-  readonly tile: TerrainAtlasTile | PropSurfaceRole;
+  readonly tile: TerrainAtlasTile | PropSurfaceRole | ArchSurfaceRole;
 }
 
 const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
@@ -85,13 +89,25 @@ const ATLAS_SLOTS: readonly AtlasSlotEntry[] = [
     albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
     tile: role,
   })),
+  ...ARCH_SURFACE_ROLES.map((role, idx) => ({
+    albedo: TERRAIN_ALBEDO_SLOTS.length + PROP_SURFACE_ROLES.length + idx,
+    tile: role,
+  })),
 ];
 
-const PROP_SLOT_START = ATLAS_SLOTS.length - PROP_SURFACE_ROLES.length;
+const PROP_SLOT_START = TERRAIN_ALBEDO_SLOTS.length;
+const ARCH_SLOT_START = PROP_SLOT_START + PROP_SURFACE_ROLES.length;
 const PROP_ROLE_SLOT = new Map<PropSurfaceRole, number>(
   PROP_SURFACE_ROLES.map((role, idx) => [role, PROP_SLOT_START + idx]),
 );
-const ALL_ATLAS_TILES: readonly string[] = [...TERRAIN_ATLAS_TILES, ...PROP_SURFACE_ROLES];
+const ARCH_ROLE_SLOT = new Map<ArchSurfaceRole, number>(
+  ARCH_SURFACE_ROLES.map((role, idx) => [role, ARCH_SLOT_START + idx]),
+);
+const ALL_ATLAS_TILES: readonly string[] = [
+  ...TERRAIN_ATLAS_TILES,
+  ...PROP_SURFACE_ROLES,
+  ...ARCH_SURFACE_ROLES,
+];
 
 type Rgb = readonly [number, number, number];
 
@@ -120,12 +136,13 @@ export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
 const { tilePx: TILE_PX } = TERRAIN_ATLAS_SPEC;
-const { cols: ATLAS_COLS, rows: ATLAS_ROWS, width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
+const { width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
 const SLOT_INDEX = new Map<TerrainAtlasSlot, number>(TERRAIN_ALBEDO_SLOTS.map((t, i) => [t, i]));
 
 const SLOT_TINTS_BY_ALBEDO: readonly AtlasRgb[] = [
   ...TERRAIN_ALBEDO_SLOTS.map((slot): AtlasRgb => SLOT_ALBEDO_TINTS[slot] ?? [1, 1, 1]),
   ...PROP_SURFACE_ROLES.map((): AtlasRgb => [1, 1, 1]),
+  ...ARCH_SURFACE_ROLES.map((): AtlasRgb => [1, 1, 1]),
 ];
 
 interface CompiledTerrainTiles {
@@ -158,6 +175,7 @@ const synthesizeTerrainTiles = (size: BlockTilePx = TERRAIN_TILE_PX): CompiledTe
     synthesizeSingleTile(tile, size, surfaces, metallic);
   }
   appendPropTileSurfaces(surfaces, metallic, size);
+  appendArchTileSurfaces(surfaces, metallic, size);
   return { surfaces, metallic };
 };
 
@@ -221,22 +239,22 @@ export const ATLAS_TILE_UV_RECTS = (() => {
 })();
 
 /** Returns the inner UV rect `[u0, v0, u1, v1]` of a tile's base slot. */
-export const atlasTileUvRect = (
-  tile: TerrainAtlasTile,
-): readonly [number, number, number, number] => {
-  const off = (SLOT_INDEX.get(tile) ?? 0) * 4;
-  return [
-    ATLAS_TILE_UV_RECTS[off]!,
-    ATLAS_TILE_UV_RECTS[off + 1]!,
-    ATLAS_TILE_UV_RECTS[off + 2]!,
-    ATLAS_TILE_UV_RECTS[off + 3]!,
-  ];
-};
-
 export const atlasTileIndex = (tile: TerrainAtlasTile): number => SLOT_INDEX.get(tile) ?? 0;
 
 export const propRoleSlotIndex = (role: PropSurfaceRole): number =>
   PROP_ROLE_SLOT.get(role) ?? PROP_SLOT_START;
+
+/** Resolves any terrain, prop, or structure tile id onto its canonical `0..63` array layer index. */
+export const resolveAnyTileLayer = (tileId: string): number => {
+  const mapped = STRUCTURE_TO_ATLAS_TILE[tileId] ?? tileId;
+  const archIdx = ARCH_ROLE_SLOT.get(mapped as ArchSurfaceRole);
+  if (archIdx !== undefined) return archIdx;
+  const propIdx = PROP_ROLE_SLOT.get(mapped as PropSurfaceRole);
+  if (propIdx !== undefined) return propIdx;
+  const terrainIdx = SLOT_INDEX.get(mapped as TerrainAtlasSlot);
+  if (terrainIdx !== undefined) return terrainIdx;
+  return ARCH_SLOT_START;
+};
 
 /** Returns the inner UV rect `[u0, v0, u1, v1]` of a prop surface role slot. */
 export const propRoleUvRect = (
@@ -254,22 +272,9 @@ export const propRoleUvRect = (
 export const atlasSlotIndex = (slot: TerrainAtlasSlot): number => SLOT_INDEX.get(slot) ?? 0;
 
 /** Albedo slots (base tiles, then biome albedo variants) come first in the atlas. */
-export const ATLAS_ALBEDO_SLOT_COUNT = TERRAIN_ALBEDO_SLOTS.length;
-
 /** Albedo slot (base tile or biome albedo variant) every atlas slot draws its texels from. */
 export const ATLAS_SLOT_ALBEDO: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) => e.albedo);
 
 /** Mean albedo of an atlas slot as sRGB bytes (averaged in linear light). */
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
-
-/** Resolves the array layer slice and tile-local `(u, v)` from packed atlas sheet coordinates. */
-export const sheetUvToArrayLayer = (
-  u: number,
-  v: number,
-): { readonly layer: number; readonly uLocal: number; readonly vLocal: number } => {
-  const cx = Math.max(0, Math.min(ATLAS_COLS - 1, Math.floor(u * ATLAS_COLS)));
-  const cy = Math.max(0, Math.min(ATLAS_ROWS - 1, Math.floor(v * ATLAS_ROWS)));
-  const layer = Math.min(ATLAS_SLOT_COUNT - 1, cy * ATLAS_COLS + cx);
-  return { layer, uLocal: u * ATLAS_COLS - cx, vLocal: v * ATLAS_ROWS - cy };
-};

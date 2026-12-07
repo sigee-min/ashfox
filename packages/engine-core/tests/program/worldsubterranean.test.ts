@@ -18,14 +18,11 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { sampleGridBilinear } from '../../src/compiler/world/noise';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { fillDownsampledColumnScratch } from '../../src/export/targets/gltf/world/worldPyramid';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { computePointSkyAccess } from '../../src/export/targets/gltf/world/worldSkyLight';
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
-import { emitGreedySubterraneanCaps } from '../../src/export/targets/gltf/world/worldSubMesh';
-import { emitSubterraneanProfileProps } from '../../src/export/targets/gltf/world/worldSubProps';
 import { compileTestWorld } from '../support/world';
 import {
   BASEMENT_SRC,
@@ -115,9 +112,16 @@ const testThroughTunnelOverburdenAndLod = (): void => {
     prod.navGraph.edges.some((e) => e.kind === 'cave'),
     'navGraph must contain cave tunnel edges',
   );
-  const propBuf = createTerrainMeshBuffers();
-  emitSubterraneanProfileProps(prod, -64, -64, 128, propBuf);
-  assert.ok(propBuf.indices.length > 0, 'must emit 3D portal collar and profile rib geometry');
+  const caveReg = buildVoxelRegionMesh(prod, -64, -64, 128, 1);
+  assert.ok(caveReg.terrain.indices.length > 0, 'emits unified voxel cave portals and terrain');
+  const caveLayers = new Set<number>();
+  for (let i = 1; i < (caveReg.terrain.uv1?.length ?? 0); i += 2) {
+    caveLayers.add(Math.round(caveReg.terrain.uv1![i]! * 255));
+  }
+  assert.ok(
+    Array.from(caveLayers).some((l) => l >= 44),
+    'emits stone/moss/lantern architectural details inside cave volume',
+  );
 
   // Coupling 6: scatter trees excluded from portal aprons & skylight openings.
   for (const sc of prod.scatters) {
@@ -434,8 +438,8 @@ world stacked_caves {
   cave upper_vault { profile = masonry_vault; entrance = (0, 12, -24); exit = (0, 12, 24); path = [(0, 12, 0)]; radius = 3; height = 4; }
 }`;
   const prod = compileTestWorld(parseWorldSource(src, 'stacked.ashfox'));
-  const capBuf = createTerrainMeshBuffers();
-  emitGreedySubterraneanCaps(prod, new Float32Array(16 * 16).fill(30), 16, -8, -8, 1, capBuf);
+  const capReg = buildVoxelRegionMesh(prod, -8, -8, 16, 1);
+  const capBuf = capReg.terrain;
   const ys: number[] = [];
   for (let i = 0; i < capBuf.indices.length; i += 3) {
     const ia = capBuf.indices[i]! * 3;

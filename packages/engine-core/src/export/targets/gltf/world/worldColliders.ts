@@ -2,9 +2,14 @@ import { round2 } from '@ashfox/internal-contracts';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
-import type { OverhangColliderBox } from './worldOverhangs';
 import { classifyPropAsset } from './worldPropShapes';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
+
+export interface OverhangColliderBox {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly kind: 'overhang' | 'boulder';
+}
 
 type ColliderPropInstance = Pick<
   WorldScatterInstance,

@@ -11,13 +11,14 @@ import {
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_SPEC,
   TERRAIN_ATLAS_TILES,
-  atlasTileUvRect,
+  atlasTileIndex,
   buildTerrainPbrAtlas,
   compileTerrainTileSurfaces,
   propRoleSlotIndex,
   propRoleUvRect,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
+  ARCH_SURFACE_ROLES,
   PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
 } from '../../src/export/targets/gltf/world/worldAtlasPbr';
@@ -79,12 +80,24 @@ assert.equal(
 );
 
 const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
+const tileUvRect = (
+  tile: (typeof TERRAIN_ATLAS_TILES)[number],
+): readonly [number, number, number, number] => {
+  const off = atlasTileIndex(tile) * 4;
+  return [
+    ATLAS_TILE_UV_RECTS[off]!,
+    ATLAS_TILE_UV_RECTS[off + 1]!,
+    ATLAS_TILE_UV_RECTS[off + 2]!,
+    ATLAS_TILE_UV_RECTS[off + 3]!,
+  ];
+};
+
 const sampleDecodedTile = (
   tile: (typeof TERRAIN_ATLAS_TILES)[number],
   uLocal: number,
   vLocal: number,
 ): readonly [number, number, number] => {
-  const [tu0, tv0, tu1, tv1] = atlasTileUvRect(tile);
+  const [tu0, tv0, tu1, tv1] = tileUvRect(tile);
   const px = Math.floor((tu0 + (tu1 - tu0) * uLocal) * decodedAtlas.width);
   const py = Math.floor((tv0 + (tv1 - tv0) * vLocal) * decodedAtlas.height);
   const off = (py * decodedAtlas.width + px) * 4;
@@ -97,7 +110,7 @@ assert.ok(botSoil[0] > botSoil[2], 'dirt should be warm textured earth');
 
 const SPEC = TERRAIN_ATLAS_SPEC;
 for (const tile of TERRAIN_ATLAS_TILES) {
-  const [u0, v0, u1, v1] = atlasTileUvRect(tile);
+  const [u0, v0, u1, v1] = tileUvRect(tile);
   assert.ok(Math.abs((u1 - u0) * SPEC.width - SPEC.tilePx) < 1e-9, `${tile} rect width`);
   assert.ok(Math.abs((v1 - v0) * SPEC.height - SPEC.tilePx) < 1e-9, `${tile} rect height`);
 }
@@ -151,7 +164,11 @@ const ALBEDO_SLOT_COUNT = TERRAIN_ATLAS_TILES.length + 1;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
 }
-assert.equal(ALBEDO_SLOT_COUNT + PROP_SURFACE_ROLES.length, ATLAS_SLOT_COUNT);
+assert.equal(
+  ALBEDO_SLOT_COUNT + PROP_SURFACE_ROLES.length + ARCH_SURFACE_ROLES.length,
+  ATLAS_SLOT_COUNT,
+);
+assert.equal(ATLAS_SLOT_COUNT, 64, 'unified world + arch Texture2DArray occupies all 64 8x8 slots');
 assert.ok(
   ATLAS_SLOT_COUNT <= 64,
   `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (2048x2048)`,

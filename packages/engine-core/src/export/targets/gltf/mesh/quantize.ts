@@ -67,7 +67,7 @@ const withUvTransformOnInfo = <T extends { extensions?: { KHR_texture_transform?
 };
 
 /** Clones a material with a composed `KHR_texture_transform` on `TEXCOORD_0` maps. */
-export const applyUvTransformMaterial = (
+const applyUvTransformMaterial = (
   materials: GltfMaterial[],
   matIdx: number | undefined,
   tr: UvTransform | undefined,

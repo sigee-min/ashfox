@@ -5,9 +5,6 @@ import { compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { emitExplicitBridgeGeometry } from '../../src/export/targets/gltf/world/worldFeatures';
-import { emitVillagePlinthGeometry } from '../../src/export/targets/gltf/world/worldPlinth';
 import {
   aoQuadUv1,
   buildTerrainAoLutPng,
@@ -230,11 +227,13 @@ const assertAoAndFeatureGates = (
       );
     }
   }
-  const bridgeBuf = createTerrainMeshBuffers();
-  emitExplicitBridgeGeometry(frostProd.bridges[0]!, bridgeBuf, -256, -256, 512, frostProd);
-  assert.ok(bridgeBuf.positions.length / 12 >= 24);
-  assert.equal(bridgeBuf.uv1!.length, (bridgeBuf.positions.length / 3) * 2);
-  assertWindingMatchesNormals(bridgeBuf, '3d bridge');
+  const bridge = frostProd.bridges[0]!;
+  const bx = Math.floor(bridge.position[0] / 32) * 32;
+  const bz = Math.floor(bridge.position[2] / 32) * 32;
+  const bridgeChunk = buildVoxelRegionMesh(frostProd, bx, bz, 32, 1);
+  assert.ok(bridgeChunk.terrain.positions.length / 12 >= 24);
+  assert.equal(bridgeChunk.terrain.uv1!.length, (bridgeChunk.terrain.positions.length / 3) * 2);
+  assertWindingMatchesNormals(bridgeChunk.terrain, '3d bridge pure-voxel chunk');
   const cave = frostProd.caves[0]!;
   const caveMesh = buildVoxelRegionMesh(
     frostProd,
@@ -245,13 +244,6 @@ const assertAoAndFeatureGates = (
   );
   const hasCaveCeiling = caveMesh.terrain.normals.some((v, idx) => idx % 3 === 1 && v < -0.5);
   assert.ok(hasCaveCeiling, 'carved cave ceiling downward normals present');
-  const plinthBuf = createTerrainMeshBuffers();
-  for (const p of frostProd.settlements.flatMap((s) => s.village?.plinths ?? [])) {
-    emitVillagePlinthGeometry(p, plinthBuf, -256, -256, 512);
-  }
-  if (plinthBuf.positions.length > 0) {
-    assert.equal(plinthBuf.uv1!.length, (plinthBuf.positions.length / 3) * 2);
-  }
 };
 
 const runTests = async (): Promise<void> => {

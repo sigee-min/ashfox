@@ -1,0 +1,170 @@
+import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
+import { synthesizeProceduralStructureTile } from '../../../../textures/procedural/structure';
+import { STRUCTURE_TILE_SPECS } from '../../../../textures/procedural/structureSpecs';
+
+export const ARCH_SURFACE_ROLES = [
+  'arch_stone_brick',
+  'arch_moss_brick',
+  'arch_cobblestone',
+  'arch_deepslate_brick',
+  'arch_deepslate_tile',
+  'arch_plaster_clean',
+  'arch_plaster_warm',
+  'arch_timber_frame',
+  'arch_oak_planks',
+  'arch_spruce_planks',
+  'arch_dark_oak_planks',
+  'arch_roof_slate',
+  'arch_roof_clay',
+  'arch_roof_thatch',
+  'arch_chimney_brick',
+  'arch_flagstone',
+  'arch_door_oak',
+  'arch_shutter_wood',
+  'arch_window_glow',
+  'arch_iron_bars',
+] as const;
+
+export type ArchSurfaceRole = (typeof ARCH_SURFACE_ROLES)[number];
+
+const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
+  arch_stone_brick: 'stone_bricks',
+  arch_moss_brick: 'mossy_stone_bricks',
+  arch_cobblestone: 'cobblestone',
+  arch_deepslate_brick: 'deepslate_bricks',
+  arch_deepslate_tile: 'deepslate_tiles',
+  arch_plaster_clean: 'plaster_white',
+  arch_plaster_warm: 'plaster_cream',
+  arch_timber_frame: 'spruce_log_side',
+  arch_oak_planks: 'oak_planks',
+  arch_spruce_planks: 'spruce_planks',
+  arch_dark_oak_planks: 'dark_oak_planks',
+  arch_roof_slate: 'slate_shingles',
+  arch_roof_clay: 'red_terracotta',
+  arch_roof_thatch: 'hay_side',
+  arch_chimney_brick: 'bricks',
+  arch_flagstone: 'polished_andesite',
+  arch_door_oak: 'oak_door',
+  arch_shutter_wood: 'spruce_door',
+  arch_window_glow: 'window_glow',
+  arch_iron_bars: 'iron_bars',
+};
+
+/** Maps any structure/civil tile identifier onto a canonical world/arch atlas tile name. */
+export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
+  stone_brick: 'arch_stone_brick',
+  stone_bricks: 'arch_stone_brick',
+  chiseled_stone_bricks: 'arch_stone_brick',
+  mossy_stone_bricks: 'arch_moss_brick',
+  mossy_cobblestone: 'arch_moss_brick',
+  cobblestone: 'arch_cobblestone',
+  deepslate_bricks: 'arch_deepslate_brick',
+  deepslate_tiles: 'arch_deepslate_tile',
+  plaster_white: 'arch_plaster_clean',
+  white_concrete: 'arch_plaster_clean',
+  light_gray_concrete: 'arch_plaster_clean',
+  smooth_quartz: 'arch_plaster_clean',
+  plaster_cream: 'arch_plaster_warm',
+  spruce_log_side: 'arch_timber_frame',
+  spruce_log_top: 'arch_timber_frame',
+  oak_log_side: 'arch_timber_frame',
+  oak_log_top: 'arch_timber_frame',
+  dark_oak_log_side: 'arch_timber_frame',
+  dark_oak_log_top: 'arch_timber_frame',
+  timber_trim: 'arch_timber_frame',
+  spruce_timber: 'arch_timber_frame',
+  oak_planks: 'arch_oak_planks',
+  birch_planks: 'arch_oak_planks',
+  spruce_planks: 'arch_spruce_planks',
+  dark_oak_planks: 'arch_dark_oak_planks',
+  slate_shingles: 'arch_roof_slate',
+  red_terracotta: 'arch_roof_clay',
+  terracotta: 'arch_roof_clay',
+  hay_side: 'arch_roof_thatch',
+  bricks: 'arch_chimney_brick',
+  red_nether_bricks: 'arch_chimney_brick',
+  polished_andesite: 'arch_flagstone',
+  stone: 'arch_flagstone',
+  smooth_stone: 'arch_flagstone',
+  gray_concrete: 'arch_flagstone',
+  black_concrete: 'dark_basalt',
+  cyan_concrete: 'arch_flagstone',
+  oak_door: 'arch_door_oak',
+  oak_trapdoor: 'arch_door_oak',
+  spruce_door: 'arch_shutter_wood',
+  spruce_trapdoor: 'arch_shutter_wood',
+  window_glow: 'arch_window_glow',
+  glass: 'arch_window_glow',
+  stained_glass: 'arch_window_glow',
+  lantern: 'arch_window_glow',
+  soul_lantern: 'arch_window_glow',
+  glowstone: 'arch_window_glow',
+  torch: 'arch_window_glow',
+  iron_bars: 'arch_iron_bars',
+  iron_door: 'arch_iron_bars',
+  iron_block: 'arch_iron_bars',
+  iron_flue: 'arch_iron_bars',
+  anvil: 'arch_iron_bars',
+  gold_block: 'arch_window_glow',
+  copper_block: 'arch_roof_clay',
+  exposed_copper: 'arch_moss_brick',
+  weathered_copper: 'arch_moss_brick',
+  oxidized_copper: 'arch_moss_brick',
+  cobble_road: 'cobble_road',
+  bridge_arch: 'bridge_arch',
+  bridge_timber: 'bridge_timber',
+  concrete_slab: 'concrete_slab',
+  alpine_cliff: 'alpine_cliff',
+  dirt_path: 'dirt_path',
+  dirt: 'dirt',
+  gravel: 'riverbed_pebble',
+  sand: 'beach_sand',
+  grass_top: 'grass_top',
+  grass_side: 'grass_top',
+  leaves: 'prop_leaf_broad',
+};
+
+interface ArchTileSurface {
+  readonly size: number;
+  readonly rgba: Uint8Array;
+  readonly height: Float32Array;
+  readonly ao: Float32Array;
+  readonly roughness: Float32Array;
+  readonly metallic: number;
+  readonly regions: readonly string[];
+  readonly authored: { readonly height: boolean; readonly roughness: boolean };
+}
+
+/** Synthesizes a periodic 6-face architectural PBR surface for the unified 64-layer array. */
+export const synthesizeArchTileSurface = (
+  role: ArchSurfaceRole,
+  size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
+): ArchTileSurface => {
+  const specId = ARCH_ROLE_SPEC[role];
+  const raw = synthesizeProceduralStructureTile(specId, size, 1);
+  const rgba = Uint8Array.from(raw.rgba);
+  const height = Float32Array.from(raw.height);
+  const roughness = Float32Array.from(raw.roughness);
+  const count = size * size;
+  for (let i = 0; i < count; i += 1) {
+    if (raw.alphaMask[i] === 0 && role === 'arch_iron_bars') {
+      rgba[i * 4] = 36;
+      rgba[i * 4 + 1] = 40;
+      rgba[i * 4 + 2] = 46;
+      height[i] = 0.2;
+      roughness[i] = 0.62;
+    }
+    rgba[i * 4 + 3] = 255;
+  }
+  const spec = STRUCTURE_TILE_SPECS[specId]!;
+  return {
+    size,
+    rgba,
+    height,
+    ao: raw.ao,
+    roughness,
+    metallic: spec.metallic,
+    regions: new Array<string>(count).fill(role),
+    authored: { height: true, roughness: true },
+  };
+};

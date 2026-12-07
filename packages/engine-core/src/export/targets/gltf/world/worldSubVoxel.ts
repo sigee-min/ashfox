@@ -1,0 +1,435 @@
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
+import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
+import { computePointSkyAccess } from './worldSkyLight';
+import { aoQuadUv1 } from './worldTerrainAo';
+
+const pushBoxMeters = (
+  buf: TerrainMeshBuffers,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  layer: number,
+  ao: number,
+  sky: number,
+): void => {
+  const [dx, dy, dz] = [x1 - x0, y1 - y0, z1 - z0];
+  const uv1 = aoQuadUv1(ao, ao, ao, ao, layer);
+  const sa: readonly [number, number, number, number] = [sky, sky, sky, sky];
+  const uvTop: readonly number[] = [0, 0, dx, 0, dx, dz, 0, dz];
+  const uvSideX: readonly number[] = [0, 0, dz, 0, dz, dy, 0, dy];
+  const uvSideZ: readonly number[] = [0, 0, dx, 0, dx, dy, 0, dy];
+  const faces: readonly [
+    readonly number[],
+    readonly [number, number, number],
+    readonly number[],
+  ][] = [
+    [[x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], uvTop],
+    [[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1], [0, -1, 0], uvTop],
+    [[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, 1], uvSideZ],
+    [[x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0], [0, 0, -1], uvSideZ],
+    [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX],
+    [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX],
+  ];
+  for (const [c, n, uv] of faces) pushTerrainQuad(buf, c, n, uv, uv1, false, sa);
+};
+
+const subSkyAndAo = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  sv: SubVoxelEntry,
+): readonly [number, number] => {
+  const sIdx = (sv.z + 1) * vol.stride + (sv.x + 1);
+  const v = vol.skyLight[sIdx * vol.height + sv.y] ?? 255;
+  const ao = 0.65 + (v / 255) * 0.35;
+  const sky =
+    product.caves.length > 0
+      ? computePointSkyAccess(
+          product,
+          vol.originX + (sv.x + 0.5) * vol.stepM,
+          vol.minY + (sv.y + 0.5) * vol.stepY,
+          vol.originZ + (sv.z + 0.5) * vol.stepM,
+        )
+      : 1;
+  return [ao, sky];
+};
+
+const slabRowMatches = (
+  grid: Map<number, SubVoxelEntry>,
+  done: Uint8Array,
+  n: number,
+  x0: number,
+  z: number,
+  w: number,
+  layer: number,
+): boolean => {
+  for (let k = 0; k < w; k += 1) {
+    const idx = z * n + x0 + k;
+    const nb = grid.get(idx);
+    if (!nb || done[idx] || nb.layer !== layer) return false;
+  }
+  return true;
+};
+
+const emitSlabRect = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  grid: Map<number, SubVoxelEntry>,
+  done: Uint8Array,
+  sv: SubVoxelEntry,
+  buf: TerrainMeshBuffers,
+): void => {
+  let w = 1;
+  while (
+    sv.x + w < vol.n &&
+    w < 64 &&
+    slabRowMatches(grid, done, vol.n, sv.x + w, sv.z, 1, sv.layer)
+  ) {
+    w += 1;
+  }
+  let d = 1;
+  while (
+    sv.z + d < vol.n &&
+    d < 64 &&
+    slabRowMatches(grid, done, vol.n, sv.x, sv.z + d, w, sv.layer)
+  ) {
+    d += 1;
+  }
+  for (let dz = 0; dz < d; dz += 1) {
+    for (let dx = 0; dx < w; dx += 1) done[(sv.z + dz) * vol.n + (sv.x + dx)] = 1;
+  }
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const z0 = vol.originZ + sv.z * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY + (sv.half === 'top' ? 0.5 : 0);
+  const [ao, sky] = subSkyAndAo(vol, product, sv);
+  pushBoxMeters(
+    buf,
+    x0,
+    y0,
+    z0,
+    x0 + w * vol.stepM,
+    y0 + 0.5,
+    z0 + d * vol.stepM,
+    sv.layer,
+    ao,
+    sky,
+  );
+};
+
+const emitGreedySlabs = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  slabs: readonly SubVoxelEntry[],
+  buf: TerrainMeshBuffers,
+): void => {
+  if (slabs.length === 0) return;
+  const bySlice = new Map<number, Map<number, SubVoxelEntry>>();
+  for (const s of slabs) {
+    const sk = (s.y << 1) | (s.half === 'top' ? 1 : 0);
+    let m = bySlice.get(sk);
+    if (!m) {
+      m = new Map<number, SubVoxelEntry>();
+      bySlice.set(sk, m);
+    }
+    m.set(s.z * vol.n + s.x, s);
+  }
+  const done = new Uint8Array(vol.n * vol.n);
+  for (const [, grid] of bySlice) {
+    done.fill(0);
+    for (const [cellIdx, sv] of grid) {
+      if (!done[cellIdx]) emitSlabRect(vol, product, grid, done, sv, buf);
+    }
+  }
+};
+
+const emitMergedStairRun = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  sv: SubVoxelEntry,
+  len: number,
+  alongX: boolean,
+  buf: TerrainMeshBuffers,
+): void => {
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const z0 = vol.originZ + sv.z * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const spanX = (alongX ? len : 1) * vol.stepM;
+  const spanZ = (alongX ? 1 : len) * vol.stepM;
+  const [ao, sky] = subSkyAndAo(vol, product, sv);
+  const baseY0 = sv.half === 'top' ? y0 + 0.5 : y0;
+  const stepY0 = sv.half === 'top' ? y0 : y0 + 0.5;
+  pushBoxMeters(buf, x0, baseY0, z0, x0 + spanX, baseY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
+  if (sv.facing === 0)
+    pushBoxMeters(buf, x0, stepY0, z0, x0 + spanX, stepY0 + 0.5, z0 + 0.5, sv.layer, ao, sky);
+  else if (sv.facing === 180)
+    pushBoxMeters(
+      buf,
+      x0,
+      stepY0,
+      z0 + spanZ - 0.5,
+      x0 + spanX,
+      stepY0 + 0.5,
+      z0 + spanZ,
+      sv.layer,
+      ao,
+      sky,
+    );
+  else if (sv.facing === 90)
+    pushBoxMeters(
+      buf,
+      x0 + spanX - 0.5,
+      stepY0,
+      z0,
+      x0 + spanX,
+      stepY0 + 0.5,
+      z0 + spanZ,
+      sv.layer,
+      ao,
+      sky,
+    );
+  else pushBoxMeters(buf, x0, stepY0, z0, x0 + 0.5, stepY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
+};
+
+const stairMergeLen = (
+  vol: ChunkVoxelVolume,
+  s: SubVoxelEntry,
+  alongX: boolean,
+  lookup: Map<number, SubVoxelEntry>,
+  visited: Set<number>,
+): number => {
+  let len = 1;
+  while (len < 64) {
+    const nx = alongX ? s.x + len : s.x;
+    const nz = alongX ? s.z : s.z + len;
+    if (nx >= vol.n || nz >= vol.n) break;
+    const nk = (nz * vol.n + nx) * vol.height + s.y;
+    const nb = lookup.get(nk);
+    if (
+      !nb ||
+      visited.has(nk) ||
+      nb.layer !== s.layer ||
+      nb.facing !== s.facing ||
+      nb.half !== s.half
+    )
+      break;
+    visited.add(nk);
+    len += 1;
+  }
+  return len;
+};
+
+const emitGreedyStairs = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  stairs: readonly SubVoxelEntry[],
+  buf: TerrainMeshBuffers,
+): void => {
+  if (stairs.length === 0) return;
+  const lookup = new Map<number, SubVoxelEntry>();
+  for (const s of stairs) lookup.set((s.z * vol.n + s.x) * vol.height + s.y, s);
+  const visited = new Set<number>();
+  for (const s of stairs) {
+    const k = (s.z * vol.n + s.x) * vol.height + s.y;
+    if (visited.has(k)) continue;
+    visited.add(k);
+    const alongX = s.facing === 0 || s.facing === 180;
+    const len = stairMergeLen(vol, s, alongX, lookup, visited);
+    emitMergedStairRun(vol, product, s, len, alongX, buf);
+  }
+};
+
+const hasSubNeighbor = (
+  vol: ChunkVoxelVolume,
+  subLookup: Map<number, SubVoxelEntry>,
+  x: number,
+  y: number,
+  z: number,
+): boolean => {
+  if (getLayerLocal(vol, x, y, z) >= 0) return true;
+  if (x < 0 || x >= vol.n || z < 0 || z >= vol.n) return false;
+  const nb = subLookup.get((z * vol.n + x) * vol.height + y);
+  return nb !== undefined && (nb.kind === 'wall' || nb.kind === 'fence' || nb.kind === 'pane');
+};
+
+const emitWallPost = (
+  x0: number,
+  y0: number,
+  z0: number,
+  c: readonly [boolean, boolean, boolean, boolean],
+  sv: SubVoxelEntry,
+  ao: number,
+  sky: number,
+  buf: TerrainMeshBuffers,
+): void => {
+  pushBoxMeters(buf, x0 + 0.25, y0, z0 + 0.25, x0 + 0.75, y0 + 1, z0 + 0.75, sv.layer, ao, sky);
+  if (c[0])
+    pushBoxMeters(
+      buf,
+      x0 + 0.75,
+      y0,
+      z0 + 0.3125,
+      x0 + 1,
+      y0 + 0.875,
+      z0 + 0.6875,
+      sv.layer,
+      ao,
+      sky,
+    );
+  if (c[1])
+    pushBoxMeters(buf, x0, y0, z0 + 0.3125, x0 + 0.25, y0 + 0.875, z0 + 0.6875, sv.layer, ao, sky);
+  if (c[2])
+    pushBoxMeters(
+      buf,
+      x0 + 0.3125,
+      y0,
+      z0 + 0.75,
+      x0 + 0.6875,
+      y0 + 0.875,
+      z0 + 1,
+      sv.layer,
+      ao,
+      sky,
+    );
+  if (c[3])
+    pushBoxMeters(buf, x0 + 0.3125, y0, z0, x0 + 0.6875, y0 + 0.875, z0 + 0.25, sv.layer, ao, sky);
+};
+
+const FENCE_ARMS: readonly [number, number, number, number][] = [
+  [0.625, 0.4375, 1, 0.5625],
+  [0, 0.4375, 0.375, 0.5625],
+  [0.4375, 0.625, 0.5625, 1],
+  [0.4375, 0, 0.5625, 0.375],
+];
+
+const emitFenceRail = (
+  x0: number,
+  barY: number,
+  z0: number,
+  c: readonly [boolean, boolean, boolean, boolean],
+  layer: number,
+  ao: number,
+  sky: number,
+  buf: TerrainMeshBuffers,
+): void => {
+  for (let i = 0; i < 4; i += 1) {
+    if (!c[i]) continue;
+    const [dx0, dz0, dx1, dz1] = FENCE_ARMS[i]!;
+    pushBoxMeters(buf, x0 + dx0, barY, z0 + dz0, x0 + dx1, barY + 0.125, z0 + dz1, layer, ao, sky);
+  }
+};
+
+const emitFencePost = (
+  x0: number,
+  y0: number,
+  z0: number,
+  c: readonly [boolean, boolean, boolean, boolean],
+  sv: SubVoxelEntry,
+  ao: number,
+  sky: number,
+  buf: TerrainMeshBuffers,
+): void => {
+  pushBoxMeters(buf, x0 + 0.375, y0, z0 + 0.375, x0 + 0.625, y0 + 1, z0 + 0.625, sv.layer, ao, sky);
+  emitFenceRail(x0, y0 + 0.375, z0, c, sv.layer, ao, sky, buf);
+  emitFenceRail(x0, y0 + 0.75, z0, c, sv.layer, ao, sky, buf);
+};
+
+const emitConnectingMicroBlock = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  sv: SubVoxelEntry,
+  subLookup: Map<number, SubVoxelEntry>,
+  buf: TerrainMeshBuffers,
+): void => {
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const z0 = vol.originZ + sv.z * vol.stepM;
+  const [ao, sky] = subSkyAndAo(vol, product, sv);
+  const c: readonly [boolean, boolean, boolean, boolean] = [
+    hasSubNeighbor(vol, subLookup, sv.x + 1, sv.y, sv.z),
+    hasSubNeighbor(vol, subLookup, sv.x - 1, sv.y, sv.z),
+    hasSubNeighbor(vol, subLookup, sv.x, sv.y, sv.z + 1),
+    hasSubNeighbor(vol, subLookup, sv.x, sv.y, sv.z - 1),
+  ];
+  if (sv.kind === 'wall') return emitWallPost(x0, y0, z0, c, sv, ao, sky, buf);
+  if (sv.kind === 'fence') return emitFencePost(x0, y0, z0, c, sv, ao, sky, buf);
+  const ax = sv.facing === 90 || sv.facing === 270;
+  if (c[0] || c[1] || (!c[2] && !c[3] && !ax)) {
+    pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
+  } else {
+    pushBoxMeters(buf, x0 + 0.4375, y0, z0, x0 + 0.5625, y0 + 1, z0 + 1, sv.layer, ao, sky);
+  }
+};
+
+const emitSimpleSubVoxel = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  sv: SubVoxelEntry,
+  buf: TerrainMeshBuffers,
+): void => {
+  const x0 = vol.originX + sv.x * vol.stepM;
+  const y0 = vol.minY + sv.y * vol.stepY;
+  const z0 = vol.originZ + sv.z * vol.stepM;
+  const [ao, sky] = subSkyAndAo(vol, product, sv);
+  if (sv.kind === 'door') {
+    if (sv.facing === 0)
+      pushBoxMeters(buf, x0, y0, z0 + 0.8125, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);
+    else if (sv.facing === 180)
+      pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + 1, z0 + 0.1875, sv.layer, ao, sky);
+    else if (sv.facing === 90)
+      pushBoxMeters(buf, x0, y0, z0, x0 + 0.1875, y0 + 1, z0 + 1, sv.layer, ao, sky);
+    else pushBoxMeters(buf, x0 + 0.8125, y0, z0, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);
+    return;
+  }
+  if (sv.kind === 'trapdoor') {
+    const ty = sv.half === 'top' ? y0 + 0.8125 : y0;
+    pushBoxMeters(buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, ao, sky);
+    return;
+  }
+  if (sv.kind === 'carpet')
+    pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + 0.0625, z0 + 1, sv.layer, ao, sky);
+  else if (sv.kind === 'lantern') {
+    pushBoxMeters(
+      buf,
+      x0 + 0.3125,
+      y0 + 0.0625,
+      z0 + 0.3125,
+      x0 + 0.6875,
+      y0 + 0.5,
+      z0 + 0.6875,
+      sv.layer,
+      ao,
+      sky,
+    );
+  } else pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
+};
+
+/** Emits greedy-merged slabs, collinear stairs, fences/walls/panes, doors, and lanterns into `buf`. */
+export const emitChunkSubVoxels = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+): void => {
+  if (vol.subVoxels.length === 0) return;
+  const slabs: SubVoxelEntry[] = [];
+  const stairs: SubVoxelEntry[] = [];
+  const microLookup = new Map<number, SubVoxelEntry>();
+  for (const s of vol.subVoxels) {
+    if (s.kind === 'slab') slabs.push(s);
+    else if (s.kind === 'stair') stairs.push(s);
+    else if (s.kind === 'wall' || s.kind === 'fence' || s.kind === 'pane') {
+      microLookup.set((s.z * vol.n + s.x) * vol.height + s.y, s);
+    }
+  }
+  emitGreedySlabs(vol, product, slabs, buf);
+  emitGreedyStairs(vol, product, stairs, buf);
+  for (const s of vol.subVoxels) {
+    if (s.kind === 'wall' || s.kind === 'fence' || s.kind === 'pane') {
+      emitConnectingMicroBlock(vol, product, s, microLookup, buf);
+    } else if (s.kind !== 'slab' && s.kind !== 'stair') {
+      emitSimpleSubVoxel(vol, product, s, buf);
+    }
+  }
+};

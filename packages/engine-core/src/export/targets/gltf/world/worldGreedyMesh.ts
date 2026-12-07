@@ -1,474 +1,420 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { TERRAIN_ATLAS_SPEC, sheetUvToArrayLayer } from './worldAtlas';
-import { borderWallBottom } from './worldBorder';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { columnGridIndex, type ChunkColumnScratch } from './worldColumns';
-import {
-  FALLBACK_STRATA,
-  STRATA_INDICES,
-  buildStrataBandsForSpan,
-  collectExposedRiserSpans,
-  type RiserDir,
-  type RiserGrid,
-} from './worldRisers';
-import {
-  computePointSkyAccess,
-  isBuriedInsideBuildingFootprint,
-  sampleColumnSkyLight,
-} from './worldSkyLight';
-import { aoQuadUv1, computeRiserCornerAo, computeTopCornerAo } from './worldTerrainAo';
+import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import { computePointSkyAccess } from './worldSkyLight';
+import { aoQuadUv1 } from './worldTerrainAo';
 
-const quantAo = (v: number, steps: number): number => Math.round(clamp01(v) * steps);
-const dequantAo = (q: number, steps: number): number => q / steps;
+const AO_CURVE: readonly number[] = [1.0, 0.78, 0.58, 0.4];
 
-const decodeAoU = (u: number): number => clamp01((u * 16 - 0.5) / 15);
-
-/** Remaps legacy atlas-sheet quads (`bridge`, `plinth`, `cave`) onto `Texture2DArray` layer UVs. */
-export const convertSheetQuadsToArray = (buf: TerrainMeshBuffers, startVertex: number): void => {
-  const uv = buf.uvs;
-  const uv1 = buf.uv1;
-  if (!uv1) return;
-  const { cols, rows } = TERRAIN_ATLAS_SPEC;
-  const vCount = buf.positions.length / 3;
-  for (let base = startVertex; base + 3 < vCount; base += 4) {
-    let su = 0;
-    let sv = 0;
-    for (let k = 0; k < 4; k += 1) {
-      su += uv[(base + k) * 2]!;
-      sv += uv[(base + k) * 2 + 1]!;
-    }
-    const { layer } = sheetUvToArrayLayer(su * 0.25, sv * 0.25);
-    const cx = layer % cols;
-    const cy = Math.floor(layer / cols);
-    const layerV = clamp01(layer / 255);
-    for (let k = 0; k < 4; k += 1) {
-      const ui = (base + k) * 2;
-      uv[ui] = uv[ui]! * cols - cx;
-      uv[ui + 1] = uv[ui + 1]! * rows - cy;
-      uv1[ui + 1] = layerV;
-    }
-  }
-};
-
-interface TopCellData {
-  readonly heights: Float32Array;
-  readonly layers: Uint16Array;
-  readonly q0: Uint8Array;
-  readonly q1: Uint8Array;
-  readonly q2: Uint8Array;
-  readonly q3: Uint8Array;
-  readonly flip: Uint8Array;
-  readonly visited: Uint8Array;
+interface FaceAxisSpec {
+  readonly normal: readonly [number, number, number];
+  readonly uAxis: readonly [number, number, number];
+  readonly vAxis: readonly [number, number, number];
 }
 
-const writeCellAo = (
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  computeAo: boolean,
-  aoSteps: number,
-  lx: number,
-  lz: number,
-  out: TopCellData,
-): void => {
-  const idx = lz * n + lx;
-  const [wx, wz, h] = [
-    originX + (lx + 0.5) * stepM,
-    originZ + (lz + 0.5) * stepM,
-    out.heights[idx]!,
+const FACE_SPECS: readonly FaceAxisSpec[] = [
+  { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1] },
+  { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1] },
+  { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0] },
+  { normal: [0, 0, -1], uAxis: [-1, 0, 0], vAxis: [0, 1, 0] },
+  { normal: [1, 0, 0], uAxis: [0, 0, -1], vAxis: [0, 1, 0] },
+  { normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0] },
+];
+
+const cornerVoxelAo = (
+  vol: ChunkVoxelVolume,
+  ax: number,
+  ay: number,
+  az: number,
+  spec: FaceAxisSpec,
+  su: number,
+  sv: number,
+): number => {
+  const [ux, uy, uz] = spec.uAxis;
+  const [vx, vy, vz] = spec.vAxis;
+  const s1 = getLayerLocal(vol, ax + ux * su, ay + uy * su, az + uz * su) >= 0 ? 1 : 0;
+  const s2 = getLayerLocal(vol, ax + vx * sv, ay + vy * sv, az + vz * sv) >= 0 ? 1 : 0;
+  if (s1 && s2) return AO_CURVE[3]!;
+  const c =
+    getLayerLocal(vol, ax + ux * su + vx * sv, ay + uy * su + vy * sv, az + uz * su + vz * sv) >= 0
+      ? 1
+      : 0;
+  return AO_CURVE[s1 + s2 + c]!;
+};
+
+const cellSkyMod = (vol: ChunkVoxelVolume, ax: number, ay: number, az: number): number => {
+  const px = Math.max(0, Math.min(vol.stride - 1, ax + 1));
+  const pz = Math.max(0, Math.min(vol.stride - 1, az + 1));
+  const ly = Math.max(0, Math.min(vol.height - 1, ay));
+  const sky = vol.skyLight[(pz * vol.stride + px) * vol.height + ly]! / 255;
+  const wet = vol.wetCol[pz * vol.stride + px]! === 1 ? 0.8 : 1.0;
+  return sky * wet;
+};
+
+const cornerSkyMod = (
+  vol: ChunkVoxelVolume,
+  ax: number,
+  ay: number,
+  az: number,
+  spec: FaceAxisSpec,
+  su: number,
+  sv: number,
+): number => {
+  const [ux, uy, uz] = spec.uAxis;
+  const [vx, vy, vz] = spec.vAxis;
+  let sum = cellSkyMod(vol, ax, ay, az);
+  let count = 1;
+  const offsets: readonly (readonly [number, number, number])[] = [
+    [ax + ux * su, ay + uy * su, az + uz * su],
+    [ax + vx * sv, ay + vy * sv, az + vz * sv],
+    [ax + ux * su + vx * sv, ay + uy * su + vy * sv, az + uz * su + vz * sv],
   ];
-  if (computeAo) {
-    const ao = computeTopCornerAo(product, scratch, n, originX, originZ, stepM, lx, lz);
-    out.q0[idx] = quantAo(decodeAoU(ao.uv1[0]!), aoSteps);
-    out.q1[idx] = quantAo(decodeAoU(ao.uv1[2]!), aoSteps);
-    out.q2[idx] = quantAo(decodeAoU(ao.uv1[4]!), aoSteps);
-    out.q3[idx] = quantAo(decodeAoU(ao.uv1[6]!), aoSteps);
-    out.flip[idx] = ao.flip ? 1 : 0;
-    return;
+  for (const [nx, ny, nz] of offsets) {
+    if (getLayerLocal(vol, nx, ny, nz) >= 0) continue;
+    sum += cellSkyMod(vol, nx, ny, nz);
+    count += 1;
   }
-  const sky = quantAo(
-    sampleColumnSkyLight(product, columnGridIndex(product.heightfield, wx, wz), wx, wz, h),
-    aoSteps,
-  );
-  out.q0[idx] = sky;
-  out.q1[idx] = sky;
-  out.q2[idx] = sky;
-  out.q3[idx] = sky;
+  return sum / count;
 };
 
-const buildTopCellData = (
+const quantAoStep = (ao: number, steps: number): number =>
+  Math.max(0, Math.min(steps - 1, Math.round(ao * (steps - 1))));
+
+const packFaceMergeKey = (
+  vol: ChunkVoxelVolume,
+  cx: number,
+  ly: number,
+  cz: number,
+  faceIdx: number,
+  layer: number,
+  aoSteps: number,
+): number => {
+  const spec = FACE_SPECS[faceIdx]!;
+  const ax = cx + spec.normal[0];
+  const ay = ly + spec.normal[1];
+  const az = cz + spec.normal[2];
+  const c0 =
+    cornerVoxelAo(vol, ax, ay, az, spec, -1, -1) * cornerSkyMod(vol, ax, ay, az, spec, -1, -1);
+  const c1 =
+    cornerVoxelAo(vol, ax, ay, az, spec, 1, -1) * cornerSkyMod(vol, ax, ay, az, spec, 1, -1);
+  const c2 = cornerVoxelAo(vol, ax, ay, az, spec, 1, 1) * cornerSkyMod(vol, ax, ay, az, spec, 1, 1);
+  const c3 =
+    cornerVoxelAo(vol, ax, ay, az, spec, -1, 1) * cornerSkyMod(vol, ax, ay, az, spec, -1, 1);
+  const q0 = quantAoStep(c0, aoSteps);
+  const q1 = quantAoStep(c1, aoSteps);
+  const q2 = quantAoStep(c2, aoSteps);
+  const q3 = quantAoStep(c3, aoSteps);
+  return (layer + 1) | (q0 << 7) | (q1 << 10) | (q2 << 13) | (q3 << 16);
+};
+
+const quadCornersForFace = (
+  vol: ChunkVoxelVolume,
+  faceIdx: number,
+  sc: number,
+  u: number,
+  v: number,
+  w: number,
+  h: number,
+): readonly number[] => {
+  const [sm, sy] = [vol.stepM, vol.stepY];
+  const [wm, hmXz, hmY] = [w * sm, h * sm, h * sy];
+  if (faceIdx === 0) {
+    const [x0, y, z1] = [
+      vol.originX + u * sm,
+      vol.minY + (sc + 1) * sy,
+      vol.originZ + (v + h) * sm,
+    ];
+    return [x0, y, z1, x0 + wm, y, z1, x0 + wm, y, z1 - hmXz, x0, y, z1 - hmXz];
+  }
+  if (faceIdx === 1) {
+    const [x0, y, z0] = [vol.originX + u * sm, vol.minY + sc * sy, vol.originZ + v * sm];
+    return [x0, y, z0, x0 + wm, y, z0, x0 + wm, y, z0 + hmXz, x0, y, z0 + hmXz];
+  }
+  if (faceIdx === 2) {
+    const [x0, y0, z] = [vol.originX + u * sm, vol.minY + v * sy, vol.originZ + (sc + 1) * sm];
+    return [x0, y0, z, x0 + wm, y0, z, x0 + wm, y0 + hmY, z, x0, y0 + hmY, z];
+  }
+  if (faceIdx === 3) {
+    const [x1, y0, z] = [vol.originX + (u + w) * sm, vol.minY + v * sy, vol.originZ + sc * sm];
+    return [x1, y0, z, x1 - wm, y0, z, x1 - wm, y0 + hmY, z, x1, y0 + hmY, z];
+  }
+  if (faceIdx === 4) {
+    const [x, y0, z1] = [
+      vol.originX + (sc + 1) * sm,
+      vol.minY + v * sy,
+      vol.originZ + (u + w) * sm,
+    ];
+    return [x, y0, z1, x, y0, z1 - wm, x, y0 + hmY, z1 - wm, x, y0 + hmY, z1];
+  }
+  const [x, y0, z0] = [vol.originX + sc * sm, vol.minY + v * sy, vol.originZ + u * sm];
+  return [x, y0, z0, x, y0, z0 + wm, x, y0 + hmY, z0 + wm, x, y0 + hmY, z0];
+};
+
+const computeCaveQuadSkyAccess = (
   product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  computeAo: boolean,
-): TopCellData => {
-  const total = n * n;
-  const out: TopCellData = {
-    heights: new Float32Array(total),
-    layers: new Uint16Array(total),
-    q0: new Uint8Array(total),
-    q1: new Uint8Array(total),
-    q2: new Uint8Array(total),
-    q3: new Uint8Array(total),
-    flip: new Uint8Array(total),
-    visited: new Uint8Array(total),
-  };
-  const [aoSteps, insetM] = [computeAo ? 5 : 3, stepM <= 1 ? 1.0 : 1.0 + 0.5 * stepM];
-  for (let lz = 0; lz < n; lz += 1) {
-    const wz = originZ + (lz + 0.5) * stepM;
-    for (let lx = 0; lx < n; lx += 1) {
-      const idx = lz * n + lx;
-      const [wx, h] = [originX + (lx + 0.5) * stepM, scratch.heights[idx]!];
-      out.heights[idx] = h;
-      out.layers[idx] = scratch.slots[idx]!;
-      if (isBuriedInsideBuildingFootprint(product, wx, wz, h, insetM)) {
-        out.visited[idx] = 1;
-        continue;
-      }
-      writeCellAo(product, scratch, n, originX, originZ, stepM, computeAo, aoSteps, lx, lz, out);
-    }
-  }
-  return out;
+  c: readonly number[],
+): readonly [number, number, number, number] | undefined => {
+  if (product.caves.length === 0) return undefined;
+  const s0 = computePointSkyAccess(product, c[0]!, c[1]!, c[2]!);
+  const s1 = computePointSkyAccess(product, c[3]!, c[4]!, c[5]!);
+  const s2 = computePointSkyAccess(product, c[6]!, c[7]!, c[8]!);
+  const s3 = computePointSkyAccess(product, c[9]!, c[10]!, c[11]!);
+  return s0 < 0.999 || s1 < 0.999 || s2 < 0.999 || s3 < 0.999 ? [s0, s1, s2, s3] : undefined;
 };
 
-const isUniformCellAo = (d: TopCellData, i: number): boolean =>
-  d.q0[i] === d.q1[i] && d.q1[i] === d.q2[i] && d.q2[i] === d.q3[i];
-
-const canExtendTopX = (d: TopCellData, start: number, cand: number): boolean => {
-  if (d.visited[cand]) return false;
-  if (d.heights[cand] !== d.heights[start] || d.layers[cand] !== d.layers[start]) return false;
-  if (isUniformCellAo(d, start) && isUniformCellAo(d, cand) && d.q0[start] === d.q0[cand]) {
-    return true;
-  }
-  return (
-    d.q0[start] === d.q3[start] &&
-    d.q1[start] === d.q2[start] &&
-    d.q0[cand] === d.q0[start] &&
-    d.q3[cand] === d.q0[start] &&
-    d.q1[cand] === d.q1[start] &&
-    d.q2[cand] === d.q1[start]
+const emitFaceSliceQuad = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  faceIdx: number,
+  sliceCoord: number,
+  u: number,
+  v: number,
+  w: number,
+  h: number,
+  key: number,
+  aoSteps: number,
+): void => {
+  const layer = (key & 127) - 1;
+  const div = Math.max(1, aoSteps - 1);
+  const a0 = ((key >>> 7) & 7) / div;
+  const a1 = ((key >>> 10) & 7) / div;
+  const a2 = ((key >>> 13) & 7) / div;
+  const a3 = ((key >>> 16) & 7) / div;
+  const wm = w * vol.stepM;
+  const hm = h * (faceIdx < 2 ? vol.stepM : vol.stepY);
+  const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
+  pushTerrainQuad(
+    buf,
+    corners,
+    FACE_SPECS[faceIdx]!.normal,
+    [0, 0, wm, 0, wm, hm, 0, hm],
+    aoQuadUv1(a0, a1, a2, a3, layer),
+    a0 + a2 < a1 + a3,
+    computeCaveQuadSkyAccess(product, corners),
   );
 };
 
-const canExtendTopRow = (d: TopCellData, start: number, rowStart: number, w: number): boolean => {
-  const rowEdgeConstant = d.q0[start] === d.q1[start] && d.q3[start] === d.q2[start];
-  if (w > 1 && !isUniformCellAo(d, start)) return false;
-  if (w === 1 && !rowEdgeConstant && !isUniformCellAo(d, start)) return false;
-  for (let dx = 0; dx < w; dx += 1) {
-    const c = rowStart + dx;
-    const s = start + dx;
-    if (d.visited[c]) return false;
-    if (d.heights[c] !== d.heights[s] || d.layers[c] !== d.layers[s]) return false;
-    if (d.q0[c] !== d.q0[s] || d.q1[c] !== d.q1[s] || d.q2[c] !== d.q2[s] || d.q3[c] !== d.q3[s]) {
-      return false;
-    }
+const rowMatchesKey = (mask: Int32Array, rowOff: number, w: number, key: number): boolean => {
+  for (let k = 0; k < w; k += 1) {
+    if (mask[rowOff + k] !== key) return false;
   }
   return true;
 };
 
-const emitTopCellRect = (
-  d: TopCellData,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  aoSteps: number,
-  lx: number,
-  lz: number,
-  buf: TerrainMeshBuffers,
-): void => {
-  const start = lz * n + lx;
+const greedyMergeAt = (
+  mask: Int32Array,
+  uLen: number,
+  vLen: number,
+  u: number,
+  v: number,
+  maxRun: number,
+  key: number,
+): readonly [number, number] => {
+  const idx = v * uLen + u;
   let w = 1;
-  while (lx + w < n && canExtendTopX(d, start, start + w)) w += 1;
-  let hCells = 1;
-  while (lz + hCells < n && canExtendTopRow(d, start, (lz + hCells) * n + lx, w)) hCells += 1;
-  for (let dz = 0; dz < hCells; dz += 1) {
-    for (let dx = 0; dx < w; dx += 1) d.visited[(lz + dz) * n + lx + dx] = 1;
+  while (u + w < uLen && w < maxRun && mask[idx + w] === key) w += 1;
+  let h = 1;
+  while (v + h < vLen && h < maxRun && rowMatchesKey(mask, (v + h) * uLen + u, w, key)) h += 1;
+  for (let dv = 0; dv < h; dv += 1) {
+    const rowOff = (v + dv) * uLen + u;
+    for (let du = 0; du < w; du += 1) mask[rowOff + du] = 0;
   }
-  const [x0, z0, uW, uH] = [originX + lx * stepM, originZ + lz * stepM, w * stepM, hCells * stepM];
-  const [x1, z1, y] = [x0 + uW, z0 + uH, d.heights[start]!];
-  const uv1 = aoQuadUv1(
-    dequantAo(d.q0[start]!, aoSteps),
-    dequantAo(d.q1[start]!, aoSteps),
-    dequantAo(d.q2[start]!, aoSteps),
-    dequantAo(d.q3[start]!, aoSteps),
-    d.layers[start]!,
-  );
-  pushTerrainQuad(
-    buf,
-    [x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0],
-    [0, 1, 0],
-    [0, 0, 0, uH, uW, uH, uW, 0],
-    uv1,
-    d.flip[start] === 1,
-  );
+  return [w, h];
 };
 
-/** Emits 2D greedy-merged coplanar top quads sharing `(tileLayerIndex, quantizedSkyAo)`. */
-export const emitGreedyTopFaces = (
-  product: WorldProduct,
-  scratch: ChunkColumnScratch,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  buf: TerrainMeshBuffers,
-  computeAo = true,
+const greedyMergeSlice2D = (
+  mask: Int32Array,
+  uLen: number,
+  vLen: number,
+  maxRun: number,
+  emit: (u: number, v: number, w: number, h: number, key: number) => void,
 ): void => {
-  const aoSteps = computeAo ? 5 : 3;
-  const d = buildTopCellData(product, scratch, n, originX, originZ, stepM, computeAo);
-  for (let lz = 0; lz < n; lz += 1) {
-    for (let lx = 0; lx < n; lx += 1) {
-      const start = lz * n + lx;
-      if (!d.visited[start]) {
-        emitTopCellRect(d, n, originX, originZ, stepM, aoSteps, lx, lz, buf);
+  for (let v = 0; v < vLen; v += 1) {
+    for (let u = 0; u < uLen;) {
+      const key = mask[v * uLen + u]!;
+      if (key === 0) {
+        u += 1;
+        continue;
       }
+      const [w, h] = greedyMergeAt(mask, uLen, vLen, u, v, maxRun, key);
+      emit(u, v, w, h, key);
+      u += w;
     }
   }
 };
 
-const emitRiserStrataQuad = (
-  g: RiserGrid,
-  d: RiserDir,
-  fixed: number,
-  s0: number,
-  s1: number,
-  cy0: number,
-  cy1: number,
-  layer: number,
-  qAo0: number,
-  qAo1: number,
-  qAo2: number,
-  qAo3: number,
-  flip: boolean,
-  buf: TerrainMeshBuffers,
-): void => {
-  const isX = d.axis === 'x';
-  const a = isX === d.sign > 0 ? s1 : s0;
-  const b = a === s1 ? s0 : s1;
-  const [ax, az, bx, bz] = isX ? [fixed, a, fixed, b] : [a, fixed, b, fixed];
-  const uSpan = s1 - s0;
-  const hSpan = cy1 - cy0;
-  let skyAccess: readonly [number, number, number, number] | undefined;
-  if (
-    g.product.caves.length > 0 &&
-    cy1 <
-      g.scratch.heights[
-        Math.floor((az - g.originZ) / g.stepM) * g.n + Math.floor((ax - g.originX) / g.stepM)
-      ]! -
-        0.5
-  ) {
-    const sBot = computePointSkyAccess(g.product, (ax + bx) * 0.5, cy0, (az + bz) * 0.5, true);
-    const sTop = computePointSkyAccess(g.product, (ax + bx) * 0.5, cy1, (az + bz) * 0.5, true);
-    skyAccess = [sBot, sBot, sTop, sTop];
+const verticalNeighborBit = (
+  vol: ChunkVoxelVolume,
+  bOff: number,
+  word: number,
+  bit: number,
+  wy: number,
+  upFace: boolean,
+): number => {
+  if (upFace) {
+    if (bit < 31) return (word >>> (bit + 1)) & 1;
+    return wy + 1 < vol.wordsY ? vol.opaqueBits[bOff + 1]! & 1 : 0;
   }
-  pushTerrainQuad(
-    buf,
-    [ax, cy0, az, bx, cy0, bz, bx, cy1, bz, ax, cy1, az],
-    [isX ? d.sign : 0, 0, isX ? 0 : d.sign],
-    [0, hSpan, uSpan, hSpan, uSpan, 0, 0, 0],
-    aoQuadUv1(
-      dequantAo(qAo0, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
-      dequantAo(qAo1, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
-      dequantAo(qAo2, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
-      dequantAo(qAo3, g.quantized || g.stepM > g.lod0Step ? 3 : 5),
-      layer,
-    ),
-    flip,
-    skyAccess,
-  );
+  if (bit > 0) return (word >>> (bit - 1)) & 1;
+  return wy > 0 ? (vol.opaqueBits[bOff - 1]! >>> 31) & 1 : 0;
 };
 
-interface RiserBandRun {
-  readonly cy0: number;
-  readonly cy1: number;
-  readonly layer: number;
-  readonly q0: number;
-  readonly q1: number;
-  readonly q2: number;
-  readonly q3: number;
-  readonly flip: boolean;
-}
-
-const pushBandsForInterval = (
-  g: RiserGrid,
-  d: RiserDir,
-  fixed: number,
-  along0: number,
-  wx: number,
-  wz: number,
-  top: number,
-  strata: readonly [number, number, number],
-  yBot: number,
-  yTop: number,
-  out: RiserBandRun[],
-): void => {
-  const hf = g.product.heightfield;
-  const aoSteps = g.quantized || g.stepM > g.lod0Step ? 3 : 5;
-  for (const [cy0, cy1, layer] of buildStrataBandsForSpan(yBot, yTop, top, strata)) {
-    if (cy1 <= cy0 + 1e-4) continue;
-    if (g.quantized || g.stepM > g.lod0Step) {
-      const q = quantAo(
-        sampleColumnSkyLight(g.product, columnGridIndex(hf, wx, wz), wx, wz, (cy0 + cy1) * 0.5),
+const fillVerticalSliceMask = (
+  vol: ChunkVoxelVolume,
+  mask: Int32Array,
+  ly: number,
+  wy: number,
+  bit: number,
+  aoSteps: number,
+  upFace: boolean,
+): boolean => {
+  const n = vol.n;
+  const faceIdx = upFace ? 0 : 1;
+  let any = false;
+  mask.fill(0);
+  for (let cz = 0; cz < n; cz += 1) {
+    for (let cx = 0; cx < n; cx += 1) {
+      const bOff = bitColOffset(vol, cx + 1, cz + 1) + wy;
+      const word = vol.opaqueBits[bOff]!;
+      if (
+        ((word >>> bit) & 1) === 0 ||
+        verticalNeighborBit(vol, bOff, word, bit, wy, upFace) !== 0
+      ) {
+        continue;
+      }
+      const vSlot = upFace ? n - 1 - cz : cz;
+      mask[vSlot * n + cx] = packFaceMergeKey(
+        vol,
+        cx,
+        ly,
+        cz,
+        faceIdx,
+        getLayerLocal(vol, cx, ly, cz),
         aoSteps,
       );
-      out.push({ cy0, cy1, layer, q0: q, q1: q, q2: q, q3: q, flip: false });
-      continue;
+      any = true;
     }
-    const ao = computeRiserCornerAo(
-      g.product,
-      d.axis,
-      d.sign,
-      fixed,
-      (d.axis === 'x') === d.sign > 0 ? along0 + g.stepM : along0,
-      (d.axis === 'x') === d.sign > 0 ? along0 : along0 + g.stepM,
-      cy0,
-      cy1,
-      g.stepM,
-      top,
-      layer === strata[2],
-    );
-    out.push({
-      cy0,
-      cy1,
-      layer,
-      q0: quantAo(decodeAoU(ao.uv1[0]!), aoSteps),
-      q1: quantAo(decodeAoU(ao.uv1[2]!), aoSteps),
-      q2: quantAo(decodeAoU(ao.uv1[4]!), aoSteps),
-      q3: quantAo(decodeAoU(ao.uv1[6]!), aoSteps),
-      flip: ao.flip,
+  }
+  return any;
+};
+
+const emitVerticalBitboardFaces = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  aoSteps: number,
+  upFace: boolean,
+  maxRun: number,
+): void => {
+  const n = vol.n;
+  const mask = new Int32Array(n * n);
+  const faceIdx = upFace ? 0 : 1;
+  for (let ly = 0; ly < vol.height; ly += 1) {
+    const wy = ly >>> 5;
+    const bit = ly & 31;
+    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace)) continue;
+    greedyMergeSlice2D(mask, n, n, maxRun, (u, v, w, h, key) => {
+      const zStart = upFace ? n - (v + h) : v;
+      emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
     });
   }
 };
 
-const resolveNeighborTop = (
-  g: RiserGrid,
-  d: RiserDir,
-  inside: boolean,
-  nlx: number,
-  nlz: number,
-  fixed: number,
-  along0: number,
-  top: number,
-): number => {
-  if (inside) return g.scratch.heights[nlz * g.n + nlx]!;
-  const rawBot = borderWallBottom(
-    g.product.heightfield,
-    g.lod0Step,
-    d.axis,
-    d.sign,
-    fixed,
-    along0,
-    along0 + g.stepM,
-    top,
-  );
-  return g.quantized ? Math.floor(rawBot / g.layerM + 1e-9) * g.layerM : rawBot;
-};
-
-const collectCellRiserBands = (
-  g: RiserGrid,
-  d: RiserDir,
-  u: number,
-  v: number,
-  fixed: number,
-): readonly RiserBandRun[] => {
-  const [lx, lz] = d.axis === 'x' ? [u, v] : [v, u];
-  const idx = lz * g.n + lx;
-  const [top, nlx, nlz] = [g.scratch.heights[idx]!, lx + d.dx, lz + d.dz];
-  const inside = nlx >= 0 && nlz >= 0 && nlx < g.n && nlz < g.n;
-  const along0 = (d.axis === 'x' ? g.originZ : g.originX) + v * g.stepM;
-  const wx = d.axis === 'x' ? g.originX + (lx + 0.5) * g.stepM : along0 + g.stepM * 0.5;
-  const wz = d.axis === 'x' ? along0 + g.stepM * 0.5 : g.originZ + (lz + 0.5) * g.stepM;
-  const [outerWx, outerWz] = [wx + d.dx * g.stepM, wz + d.dz * g.stepM];
-  const neighborTop = resolveNeighborTop(g, d, inside, nlx, nlz, fixed, along0, top);
-  const exposed = collectExposedRiserSpans(g, wx, wz, outerWx, outerWz, top, neighborTop);
-  if (exposed.length === 0) return [];
-  const strata = STRATA_INDICES[g.scratch.tiles[idx]!] ?? FALLBACK_STRATA;
-  const [riserInset, faceWx, faceWz] = [
-    g.stepM <= 1 ? 1.0 : 1.0 + 0.5 * g.stepM,
-    (wx + outerWx) * 0.5,
-    (wz + outerWz) * 0.5,
-  ];
-  const out: RiserBandRun[] = [];
-  for (const [yBot, yTop] of exposed) {
-    if (yTop <= yBot + 1e-4 || (inside && yTop <= g.product.heightfield.oceanFloor - 1)) continue;
-    if (!isBuriedInsideBuildingFootprint(g.product, faceWx, faceWz, yTop, riserInset)) {
-      pushBandsForInterval(g, d, fixed, along0, wx, wz, top, strata, yBot, yTop, out);
-    }
-  }
-  return out;
-};
-
-const bandsEqual = (a: RiserBandRun, b: RiserBandRun): boolean =>
-  a.layer === b.layer &&
-  a.flip === b.flip &&
-  a.q0 === b.q0 &&
-  a.q1 === b.q1 &&
-  a.q2 === b.q2 &&
-  a.q3 === b.q3 &&
-  Math.abs(a.cy0 - b.cy0) <= 1e-4 &&
-  Math.abs(a.cy1 - b.cy1) <= 1e-4;
-
-const measureRiserRunSpan = (
-  cellBands: readonly (readonly RiserBandRun[])[],
-  used: readonly Uint8Array[],
-  v: number,
-  b: RiserBandRun,
-): number => {
-  if (b.q0 !== b.q1 || b.q2 !== b.q3) return 1;
-  let span = 1;
-  while (v + span < cellBands.length) {
-    const match = cellBands[v + span]!.findIndex(
-      (nb, ni) => !used[v + span]![ni] && bandsEqual(nb, b),
-    );
-    if (match < 0) break;
-    used[v + span]![match] = 1;
-    span += 1;
-  }
-  return span;
-};
-
-/** Emits greedy-merged strata risers plus watertight voxel cave floor/ceiling faces. */
-export const emitGreedyRisers = (
-  g: RiserGrid,
-  d: RiserDir,
-  u: number,
-  buf: TerrainMeshBuffers,
-): void => {
-  const fixed = (d.axis === 'x' ? g.originX : g.originZ) + (u + (d.sign > 0 ? 1 : 0)) * g.stepM;
-  const alongStart = d.axis === 'x' ? g.originZ : g.originX;
-  const cellBands = Array.from({ length: g.n }, (_, v) => collectCellRiserBands(g, d, u, v, fixed));
-  const used = cellBands.map((b) => new Uint8Array(b.length));
-  for (let v = 0; v < g.n; v += 1) {
-    const list = cellBands[v]!;
-    for (let bi = 0; bi < list.length; bi += 1) {
-      if (used[v]![bi]) continue;
-      used[v]![bi] = 1;
-      const b = list[bi]!;
-      const span = measureRiserRunSpan(cellBands, used, v, b);
-      emitRiserStrataQuad(
-        g,
-        d,
-        fixed,
-        alongStart + v * g.stepM,
-        alongStart + (v + span) * g.stepM,
-        b.cy0,
-        b.cy1,
-        b.layer,
-        b.q0,
-        b.q1,
-        b.q2,
-        b.q3,
-        b.flip,
-        buf,
+const fillLateralColumnMask = (
+  vol: ChunkVoxelVolume,
+  mask: Int32Array,
+  cx: number,
+  cz: number,
+  uSlot: number,
+  faceIdx: 2 | 3 | 4 | 5,
+  aoSteps: number,
+): boolean => {
+  const [nx, , nz] = FACE_SPECS[faceIdx]!.normal;
+  const colOff = bitColOffset(vol, cx + 1, cz + 1);
+  const nbOff = bitColOffset(vol, cx + 1 + nx, cz + 1 + nz);
+  let any = false;
+  for (let wy = 0; wy < vol.wordsY; wy += 1) {
+    let exposed = (vol.opaqueBits[colOff + wy]! & ~vol.opaqueBits[nbOff + wy]!) >>> 0;
+    while (exposed !== 0) {
+      const tz = 31 - Math.clz32(exposed & -exposed);
+      exposed &= ~(1 << tz);
+      const ly = (wy << 5) + tz;
+      if (ly >= vol.height) break;
+      mask[ly * vol.n + uSlot] = packFaceMergeKey(
+        vol,
+        cx,
+        ly,
+        cz,
+        faceIdx,
+        getLayerLocal(vol, cx, ly, cz),
+        aoSteps,
       );
+      any = true;
     }
   }
+  return any;
+};
+
+const emitLateralSlice = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  mask: Int32Array,
+  s: number,
+  faceIdx: 2 | 3 | 4 | 5,
+  aoSteps: number,
+  maxRun: number,
+): void => {
+  const n = vol.n;
+  const alongX = faceIdx === 2 || faceIdx === 3;
+  const flipU = faceIdx === 3 || faceIdx === 4;
+  mask.fill(0);
+  let any = false;
+  for (let u = 0; u < n; u += 1) {
+    const cx = alongX ? u : s;
+    const cz = alongX ? s : u;
+    if (fillLateralColumnMask(vol, mask, cx, cz, flipU ? n - 1 - u : u, faceIdx, aoSteps)) {
+      any = true;
+    }
+  }
+  if (!any) return;
+  greedyMergeSlice2D(mask, n, vol.height, maxRun, (uStart, vStart, w, h, key) => {
+    const worldU = flipU ? n - (uStart + w) : uStart;
+    emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
+  });
+};
+
+const emitLateralBitboardFaces = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  aoSteps: number,
+  faceIdx: 2 | 3 | 4 | 5,
+  maxRun: number,
+): void => {
+  const mask = new Int32Array(vol.n * vol.height);
+  for (let s = 0; s < vol.n; s += 1) {
+    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun);
+  }
+};
+
+/** Culls hidden voxel faces with 32-bit column bitboards and emits 2D greedy-merged quads. */
+export const emitBitboardGreedyMesh = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  buf: TerrainMeshBuffers,
+  aoSteps: number,
+  isLod0: boolean,
+): void => {
+  const clampedAo = Math.max(2, Math.min(8, aoSteps));
+  const maxRun = Math.max(1, Math.floor(255 / vol.stepM));
+  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun);
+  if (isLod0 || product.caves.length > 0) {
+    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun);
+  }
+  emitLateralBitboardFaces(vol, product, buf, clampedAo, 2, maxRun);
+  emitLateralBitboardFaces(vol, product, buf, clampedAo, 3, maxRun);
+  emitLateralBitboardFaces(vol, product, buf, clampedAo, 4, maxRun);
+  emitLateralBitboardFaces(vol, product, buf, clampedAo, 5, maxRun);
 };

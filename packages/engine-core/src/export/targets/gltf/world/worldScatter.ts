@@ -1,47 +1,18 @@
-import type { WorldCompiledSettlement } from '../../../../compiler/world/contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { isArchAsset } from './worldArchMesh';
 import { worldBlockHash } from './worldBlockHash';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
 import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 import {
-  archAssetForSynth,
   poiToInstancedProps,
-  pushFortInstances,
   resolvePropBundle,
   villagePropsToInstancedProps,
   type InstancedWorldProp,
 } from './worldScatterBatch';
 
 export { poiToInstancedProps, villagePropsToInstancedProps, type InstancedWorldProp };
-
-/** Converts synthesized buildings and fortification walls/towers/gatehouses into GPU-instanced props. */
-export const settlementArchToInstancedProps = (
-  settlements: readonly WorldCompiledSettlement[],
-  inBox: (x: number, z: number) => boolean,
-): InstancedWorldProp[] => {
-  const out: InstancedWorldProp[] = [];
-  for (const s of settlements) {
-    const v = s.village;
-    if (!v) continue;
-    const palette = v.palette ?? 'timber_stone';
-    for (const b of v.synthBuildings ?? []) {
-      if (!inBox(b.position[0], b.position[2])) continue;
-      out.push({
-        asset: archAssetForSynth(palette, b.archetype, b.wallTint[0]),
-        position: [b.position[0], b.baseY, b.position[2]],
-        rotationY: (b.facingDeg * Math.PI) / 180,
-        scale: 1,
-        scaleVec: [b.footprint[0], b.heightM, b.footprint[1]],
-      });
-    }
-    if (v.fortification) pushFortInstances(palette, v.fortification, inBox, out);
-  }
-  return out;
-};
 
 const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
 
@@ -137,11 +108,6 @@ const computeLocalPropBox = (asset: string): LocalBox => {
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
   if (bundle.leafBlocks) expandPositions(bundle.leafBlocks.positions, lo, hi);
-  if (isArchAsset(asset)) {
-    const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
-    localBoxCache.set(asset, box);
-    return box;
-  }
   const [sxz, sy] = maxSpeciesScale(classifyPropAsset(asset).species);
   const box: LocalBox = [
     lo[0] * sxz,
