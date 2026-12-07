@@ -121,6 +121,10 @@ world thornhold_basin {
     radius = 18;
     safe_zone = 20;
     flatten { blend = 10; elevation = 40; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
     }
@@ -142,6 +146,10 @@ world thornhold_basin {
     radius = 16;
     safe_zone = 18;
     flatten { blend = 12; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
     }

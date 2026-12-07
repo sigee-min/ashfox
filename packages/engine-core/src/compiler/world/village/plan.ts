@@ -49,6 +49,9 @@ const resolveDistrictPalette = (
   regime: CivilRegime,
 ): WorldSettlementPalette => resolveEffectivePalette(regime, spec.village?.palette);
 
+const isExpandedVillage = (spec: WorldSettlementSpec): boolean =>
+  spec.village !== undefined && spec.village.infill !== false;
+
 const computeEffectiveRadius = (
   spec: WorldSettlementSpec,
   plazaCenter: Xz,
@@ -56,7 +59,8 @@ const computeEffectiveRadius = (
   parcels: readonly WorldCompiledParcel[],
   tierDefault: number,
 ): number => {
-  let reach = spec.village ? Math.max(spec.radius, tierDefault) : spec.radius;
+  const expanded = isExpandedVillage(spec);
+  let reach = expanded ? Math.max(spec.radius, tierDefault) : spec.radius;
   for (const e of entries) {
     reach = Math.max(
       reach,
@@ -65,7 +69,7 @@ const computeEffectiveRadius = (
         e.placement.position[2] - plazaCenter[1],
       ) +
         Math.hypot(e.placement.footprint[0], e.placement.footprint[1]) * 0.5 +
-        (spec.village ? 4 : 2),
+        (expanded ? 4 : 2),
     );
   }
   for (const p of parcels) {
@@ -108,10 +112,11 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     b.parcels,
     SETTLEMENT_TIER_PROFILES[b.tier].defaultRadius,
   );
+  const expanded = isExpandedVillage(b.spec);
   const safeZone =
     b.spec.safeZone > b.spec.radius * 1.25
       ? b.spec.safeZone
-      : b.spec.village
+      : expanded
         ? Math.min(radius + 4, Math.max(b.spec.safeZone, 36))
         : Math.max(b.spec.safeZone, radius);
   return {
@@ -212,7 +217,7 @@ const planDistrictParcels = (
     collectAuthoredDiscs(spec, structures),
     plazaElevation,
   );
-  if (!spec.village) return { graph, parcels: [] as readonly WorldCompiledParcel[] };
+  if (!isExpandedVillage(spec)) return { graph, parcels: [] as readonly WorldCompiledParcel[] };
   const { blocks, floorHints } = assignDistrictZoning(
     graph,
     tier,
@@ -356,7 +361,12 @@ const resolveEntriesAndDetouredGraph = (
   populateInfillEntries(p, raw.graph, parcels, entries, keepouts);
   const graph = {
     ...raw.graph,
-    edges: detourGraphEdgesAroundEntries(p.env, raw.graph.edges, entries, Boolean(p.spec.village)),
+    edges: detourGraphEdgesAroundEntries(
+      p.env,
+      raw.graph.edges,
+      entries,
+      isExpandedVillage(p.spec),
+    ),
   };
   return { graph, parcels, entries };
 };

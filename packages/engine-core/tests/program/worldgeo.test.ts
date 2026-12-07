@@ -50,6 +50,10 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 28;
     flatten { blend = 14; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       keep as frost_keep { offset = (0, 0, 0); facing = south; }
       smithy as east_smithy { offset = (9, 0, 4); facing = west; }
@@ -60,6 +64,10 @@ world frostspire_basin {
     radius = 16;
     safe_zone = 22;
     flatten { blend = 10; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       tower as north_tower { offset = (0, 0, 0); facing = north; }
     }

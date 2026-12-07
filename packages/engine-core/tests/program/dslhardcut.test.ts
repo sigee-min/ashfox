@@ -110,6 +110,16 @@ assert.deepEqual(
   ],
 );
 
+// Explicit-only `buildings { ... }` preserves canonical village defaults (`plaza_ring` / `well`).
+const explicitOnlyBuildings = parseWorldSource(
+  wrapWorld('settlement s { at = (0, 0); buildings { hall as a { at = (0, 0); } } }', HALL_IMPORT),
+  'w.ashfox',
+);
+assert.deepEqual(explicitOnlyBuildings.settlements[0]!.village, {
+  plan: 'plaza_ring',
+  center: 'well',
+});
+
 // 5. Consolidated `outputs` declarations across all domains (preserving java_block attributes).
 const modelBlockOutputs = parseAssetSource(
   `ashfox 1

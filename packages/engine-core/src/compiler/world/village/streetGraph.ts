@@ -343,7 +343,7 @@ const populateGraphDistricts = (
     gates,
     placeBoxes,
   );
-  if (!spec.village) return;
+  if (!spec.village || spec.village.infill === false) return;
   if (plan === 'grid') addGridCityBlocks(ctx, urbanR, axisRad);
   else if (plan === 'citadel') {
     addCitadelWardBlocks(ctx, urbanR, axisRad, gates);
@@ -374,12 +374,13 @@ export const solveStreetGraph = (
     Math.round(
       clampAboveNeighborWater(env, pIdx, sampleBaseHeight(env, plazaCenter[0], plazaCenter[1])),
     );
-  const urbanR = spec.village
-    ? Math.max(
-        plazaRadius + 14,
-        Math.min(spec.radius, SETTLEMENT_TIER_PROFILES[tier].defaultRadius),
-      )
-    : Math.max(8, spec.radius);
+  const urbanR =
+    spec.village && spec.village.infill !== false
+      ? Math.max(
+          plazaRadius + 14,
+          Math.min(spec.radius, SETTLEMENT_TIER_PROFILES[tier].defaultRadius),
+        )
+      : Math.max(8, spec.radius);
   const waterEdges = detectWaterShoreEdges(env, plazaCenter, urbanR);
   const { perimeter, gates } = buildPerimeterAndGates(
     plazaCenter,

@@ -7,7 +7,6 @@ import type {
   WorldRouteSpec,
   WorldScatterSpec,
   WorldSettlementSpec,
-  WorldVillageBuildingSpec,
   WorldVillageSpec,
 } from './contract';
 import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
@@ -174,7 +173,7 @@ const TIER_DEFAULT_RADIUS: Readonly<Record<string, number>> = {
 
 const parseSettlementVillage = (
   exprs: ReadonlyMap<string, AshfoxExpr>,
-  buildings: readonly WorldVillageBuildingSpec[],
+  hasBuildingsBlock: boolean,
   file: string,
 ): WorldVillageSpec | undefined => {
   const hasVillageKey =
@@ -187,8 +186,7 @@ const parseSettlementVillage = (
     exprs.has('districts') ||
     exprs.has('infill') ||
     exprs.has('vista_target');
-  const hasAutoBuilding = buildings.some((b) => b.at === undefined && b.offset === undefined);
-  if (!hasVillageKey && !hasAutoBuilding) return undefined;
+  if (!hasVillageKey && !hasBuildingsBlock) return undefined;
   return {
     plan: exprs.has('plan') ? readVillagePlan(exprs.get('plan')!, file) : 'plaza_ring',
     center: exprs.has('center') ? readVillageCenter(exprs.get('center')!, file) : 'well',
@@ -218,7 +216,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     ? readVec2(exprs.get('at')!, file)
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
   const buildings = parseBuildingsBlock(buildingsBlock, file);
-  const village = parseSettlementVillage(exprs, buildings, file);
+  const village = parseSettlementVillage(exprs, buildingsBlock !== null, file);
   const tierRadius = village?.tier ? TIER_DEFAULT_RADIUS[village.tier] : undefined;
   const defaultRadius = village ? Math.max(tierRadius ?? 22, 16 + buildings.length * 3) : 48;
   const radius = exprs.has('radius')

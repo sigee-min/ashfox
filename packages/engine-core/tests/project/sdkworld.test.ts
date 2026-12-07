@@ -37,6 +37,7 @@ world skyward_vale {
   settlement haven {
     at = (-26, 20); radius = 12; safe_zone = 16;
     flatten { blend = 8; }
+    plan = main_street; center = none; dressing = low; infill = false;
     buildings { tavern as inn { offset = (0, 0, 0); facing = south; } }
   }
   road high_road {

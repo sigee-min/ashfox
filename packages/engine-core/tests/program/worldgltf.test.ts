@@ -122,6 +122,10 @@ world frostspire_basin {
     radius = 22;
     safe_zone = 26;
     flatten { blend = 14; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
       guild_hall as hall { offset = (8, 0, 6); facing = west; }
@@ -132,6 +136,10 @@ world frostspire_basin {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
     }
@@ -196,10 +204,12 @@ world shattered_realms {
   region red_canyon { landform = canyon; at = (-115, 115); radius = 110; elevation = 78; climate = arid; blend = 32; }
   settlement port_haven {
     at = (-75, -62); radius = 22; safe_zone = 26; flatten { blend = 14; }
+    plan = main_street; center = none; dressing = low; infill = false;
     buildings { harbor_inn as harbor { offset = (0, 0, 0); facing = east; } }
   }
   settlement mesa_camp {
     at = (-112, 84); radius = 18; safe_zone = 22; flatten { blend = 12; }
+    plan = main_street; center = none; dressing = low; infill = false;
     buildings { outpost as mesa_gate { offset = (0, 0, 0); facing = north; } }
   }
   road west_tradeway { from = port_haven; through = [(-95, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }

@@ -104,6 +104,10 @@ world flora_ao_probe {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       tavern as inn { offset = (0, 0, 0); facing = south; }
     }

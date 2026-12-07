@@ -41,6 +41,10 @@ world eldermere {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       inn as watch_inn { offset = (0, 0, 0); facing = east; }
     }
@@ -50,6 +54,10 @@ world eldermere {
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       tower as keep_tower { offset = (0, 0, 0); facing = south; }
     }
@@ -124,6 +132,10 @@ world ridge_block {
     radius = 12;
     safe_zone = 16;
     flatten { blend = 8; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
     buildings {
       hut as west_hut { offset = (0, 0, 0); facing = east; }
     }
@@ -275,6 +287,7 @@ world blocked_nav {
   region plateau { landform = continent; at = (0, 0); radius = 80; elevation = 24; climate = temperate; blend = 0; }
   settlement center {
     at = (0, 0); radius = 12; safe_zone = 16; flatten { blend = 6; }
+    plan = main_street; center = none; dressing = low; infill = false;
     buildings {
       tavern as center_hall { offset = (0, 0, 0); facing = south; }
     }
