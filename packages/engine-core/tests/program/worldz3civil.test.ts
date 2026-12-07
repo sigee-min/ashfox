@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { placementBounds } from '../../src/compiler/world/footprint';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import type {
@@ -91,9 +92,11 @@ const assertZ3BlockValid = (blk: WorldZ3VoxelBlock, label: string): void => {
 const assertPlacementsAndDoors = (prod: WorldProduct, label: string): void => {
   for (const s of prod.settlements) {
     for (const p of s.placements) {
+      const { minX, minZ } = placementBounds(p);
+      const half = prod.heightfield.size / 2;
       assert.ok(
-        isInt(p.position[0]) && isInt(p.position[1]) && isInt(p.position[2]),
-        `${label}:${s.name}.${p.alias} position [${p.position.join(',')}] must be integer Z3`,
+        isInt(minX + half) && isInt(p.position[1]) && isInt(minZ + half),
+        `${label}:${s.name}.${p.alias} has unaligned footprint edges`,
       );
       assert.ok(
         CARDINAL_DEGS.has(p.facingDeg),

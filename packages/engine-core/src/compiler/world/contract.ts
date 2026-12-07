@@ -170,14 +170,20 @@ export interface WorldStructureRef {
 /** Resolved world structure imports keyed by import alias. */
 export type WorldStructureCatalog = ReadonlyMap<string, WorldStructureRef>;
 
-export interface WorldCompiledPlacement {
+export type WorldPlacementFacing = 0 | 90 | 180 | 270;
+
+export interface WorldPlacementFrame {
+  /** Ground-relative structure frame, with its rotated XZ bounds aligned to voxel edges. */
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: WorldPlacementFacing;
+}
+
+export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
   readonly structure: string;
   readonly alias: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  /** Structure-local `[width, depth]` from the compiled structure size, rotated by `facingDeg`. */
+  /** Structure-local `[width, depth]` before applying `facingDeg`. */
   readonly footprint: readonly [number, number];
   readonly padElevation: number;
   readonly maxClearanceDelta: number;
@@ -332,10 +338,27 @@ export interface WorldCompiledFarmPlot {
   readonly cropKind: 'grain' | 'greens' | 'orchard' | 'pasture';
 }
 
+/** Axis-aligned physics box in world metres, emitted with each intersecting chunk. */
 export interface WorldBoxCollider {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly kind:
+    | 'structure'
+    | 'overhang'
+    | 'boulder'
+    | 'bridge'
+    | 'trunk'
+    | 'cave_floor'
+    | 'cave_wall'
+    | 'cave_ceiling'
+    | 'portal_arch';
+}
+
+export const MAX_CHUNK_BOX_COLLIDERS = 256;
+
+export interface WorldInfrastructureCollider {
   readonly id: string;
   readonly kind:
-    | 'building'
     | 'wall'
     | 'tower'
     | 'gate_pier'
@@ -374,7 +397,7 @@ interface WorldCompiledVillage {
   readonly fortification?: WorldCompiledFortification;
   readonly quays?: readonly WorldCompiledQuay[];
   readonly farmPlots?: readonly WorldCompiledFarmPlot[];
-  readonly colliders?: readonly WorldBoxCollider[];
+  readonly colliders?: readonly WorldInfrastructureCollider[];
 }
 
 export interface WorldCompiledSettlement {
@@ -429,7 +452,7 @@ export interface WorldProduct {
   readonly id: string;
   readonly source: WorldSourceUnit;
   readonly heightfield: WorldHeightfield;
-  readonly landUse?: WorldLandUseMask;
+  readonly landUse: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
@@ -445,6 +468,7 @@ export interface WorldProduct {
   readonly worldState: WorldLivingState;
   readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];
+  /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;

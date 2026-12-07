@@ -7,9 +7,10 @@ import type {
 import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
-import { isPointInPlacement, placementsOverlap } from '../footprint';
+import { alignPlacementCenter, isPointInPlacement, placementsOverlap } from '../footprint';
 import {
   doorThresholdOf,
+  snapCardinalDeg,
   measureSiteTerrain,
   sampleBaseHeight,
   type PlannedPlacementEntry,
@@ -95,6 +96,7 @@ const hitsStreetEdges = (
 };
 
 export const isSiteClearOfNeighbors = (
+  env: VillageTerrainEnv,
   cx: number,
   cz: number,
   facing: number,
@@ -104,7 +106,9 @@ export const isSiteClearOfNeighbors = (
   edges: readonly StreetEdge[],
 ): boolean => {
   if (hitsStreetEdges(cx, cz, facing, footprint, edges)) return false;
-  const cand = { position: [cx, 0, cz] as const, facingDeg: facing, footprint };
+  const cardinal = snapCardinalDeg(facing);
+  const [x, z] = alignPlacementCenter([cx, cz], footprint, cardinal, -env.size / 2);
+  const cand = { position: [x, 0, z] as const, facingDeg: cardinal, footprint };
   const overlaps = (p: WorldCompiledPlacement): boolean =>
     placementsOverlap(cand, {
       ...p,
@@ -144,7 +148,7 @@ export const fitsWithoutOverlap = (
   if (keepouts.some((k) => Math.hypot(cx - k.at[0], cz - k.at[1]) < k.radius + halfR)) {
     return false;
   }
-  return isSiteClearOfNeighbors(cx, cz, facing, footprint, entries, priorPlacements, edges);
+  return isSiteClearOfNeighbors(env, cx, cz, facing, footprint, entries, priorPlacements, edges);
 };
 
 export const nearestStreetElevAndDist = (

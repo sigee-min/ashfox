@@ -1,4 +1,4 @@
-import type { WorldProduct } from '../../compiler/world/contract';
+import { MAX_CHUNK_BOX_COLLIDERS, type WorldProduct } from '../../compiler/world/contract';
 import { borderWallBottom } from '../../export/targets/gltf/world/worldBorder';
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
@@ -24,7 +24,6 @@ interface ParsedChunkGltf {
 const FLOAT32 = 5126;
 const QUANTIZED_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
 const MAX_CHUNK_GLB_BYTES = 1536 * 1024;
-const MAX_CHUNK_BOX_COLLIDERS = 256;
 
 const parseGlbJson = (bytes: Uint8Array): ParsedChunkGltf => {
   const parsed = parseGlbContainer<ParsedChunkGltf>(bytes);
@@ -126,13 +125,15 @@ export const checkWorldByteColliderBudget = (bundle: WorldGltfBundle | undefined
   const bad: string[] = [];
   let maxChunkGlbBytes = 0;
   let chunkLimitBytes = MAX_CHUNK_GLB_BYTES;
+  let maxBoxColliders = 0;
   for (const c of bundle.chunks) {
     const spanX = Math.max(64, Math.round(c.meta.boundsMax[0] - c.meta.boundsMin[0]));
     const perChunkLimit = Math.round(MAX_CHUNK_GLB_BYTES * Math.pow(spanX / 64, 2));
     chunkLimitBytes = Math.max(chunkLimitBytes, perChunkLimit);
     maxChunkGlbBytes = Math.max(maxChunkGlbBytes, c.glbBytes.byteLength);
     if (c.glbBytes.byteLength > perChunkLimit) bad.push(`${c.glbPath}:bytes`);
-    if ((c.meta.boxColliders?.length ?? 0) > MAX_CHUNK_BOX_COLLIDERS) {
+    maxBoxColliders = Math.max(maxBoxColliders, c.meta.boxColliderCount);
+    if (c.meta.boxColliderCount > MAX_CHUNK_BOX_COLLIDERS) {
       bad.push(`${c.glbPath}:colliders`);
     }
   }
@@ -144,7 +145,7 @@ export const checkWorldByteColliderBudget = (bundle: WorldGltfBundle | undefined
       passed,
       message: passed
         ? `All chunks within <= ${chunkLimitBytes} bytes (peak ${maxChunkGlbBytes}) and <= ${MAX_CHUNK_BOX_COLLIDERS} box colliders.`
-        : `Byte/collider budget exceeded: ${bad.join(', ')}.`,
+        : `Byte/collider budget exceeded (peak ${maxBoxColliders} of ${MAX_CHUNK_BOX_COLLIDERS} box colliders): ${bad.join(', ')}.`,
       targets: bad,
     },
   };

@@ -5,11 +5,11 @@ import type {
   WorldCompiledSettlement,
   WorldLandUse,
   WorldLandUseMask,
-  WorldProduct,
   WorldVillageExclusionMask,
 } from './contract';
 import { isPointInPlacement, placementLocalOffset } from './footprint';
 import { gridWorldCoord } from './noise';
+import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { isWaterCell } from './walkability';
 
 const WORLD_LAND_USE_KINDS = [
@@ -54,13 +54,6 @@ export const landUseAt = (mask: WorldLandUseMask, wx: number, wz: number): World
   return WORLD_LAND_USE_KINDS[code] ?? 'wild';
 };
 
-interface LandUseBounds {
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-}
-
 interface LandUseBuildInputs {
   readonly gridSize: number;
   readonly size: number;
@@ -71,7 +64,7 @@ interface LandUseBuildInputs {
   readonly waterLevel: Float32Array;
   readonly roadMask: Float32Array;
   readonly settlements: readonly WorldCompiledSettlement[];
-  readonly bounds?: LandUseBounds;
+  readonly bounds?: WorldXzBounds;
 }
 
 const distToPolyline2d = (
@@ -122,17 +115,10 @@ const isBuildingFootprint = (wx: number, wz: number, s: WorldCompiledSettlement)
   return false;
 };
 
-const isPlazaCell = (
-  wx: number,
-  wz: number,
-  settlements: readonly WorldCompiledSettlement[],
-): boolean =>
-  settlements.some(
-    (s) =>
-      s.village !== undefined &&
-      Math.hypot(wx - s.village.plazaCenter[0], wz - s.village.plazaCenter[1]) <=
-        s.village.plazaRadius + 1.4,
-  );
+const isPlazaCell = (wx: number, wz: number, s: WorldCompiledSettlement): boolean =>
+  s.village !== undefined &&
+  Math.hypot(wx - s.village.plazaCenter[0], wz - s.village.plazaCenter[1]) <=
+    s.village.plazaRadius + 1.4;
 
 const isInsideSettlementYard = (wx: number, wz: number, s: WorldCompiledSettlement): boolean => {
   if (!s.village && s.placements.length === 0) return false;
@@ -162,20 +148,6 @@ const isDoorApproach = (
       Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) <= 1.6,
   );
 
-const isVillageRoadCell = (
-  wx: number,
-  wz: number,
-  roadMaskVal: number,
-  settlements: readonly WorldCompiledSettlement[],
-): boolean => {
-  for (const s of settlements) {
-    if (isDoorApproach(wx, wz, s.placements)) return true;
-    if (s.village && isOnVillageLane(wx, wz, s.village.lanes)) return true;
-    if (roadMaskVal >= 0.25 && isInsideSettlementYard(wx, wz, s)) return true;
-  }
-  return false;
-};
-
 const expandBox = (
   b: { minX: number; maxX: number; minZ: number; maxZ: number },
   x: number,
@@ -188,7 +160,7 @@ const expandBox = (
   b.maxZ = Math.max(b.maxZ, z + r);
 };
 
-const settlementAabb = (s: WorldCompiledSettlement): LandUseBounds => {
+const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
   const rad = Math.max(s.radius, s.safeZone) + 2;
   const b = { minX: s.at[0] - rad, maxX: s.at[0] + rad, minZ: s.at[1] - rad, maxZ: s.at[1] + rad };
   for (const p of s.placements) {
@@ -218,43 +190,52 @@ const settlementAabb = (s: WorldCompiledSettlement): LandUseBounds => {
 
 interface BoundedSettlement {
   readonly settlement: WorldCompiledSettlement;
-  readonly bounds: LandUseBounds;
+  readonly bounds: WorldXzBounds;
 }
 
-const inBounds = (wx: number, wz: number, b: LandUseBounds): boolean =>
+const inBounds = (wx: number, wz: number, b: WorldXzBounds): boolean =>
   wx >= b.minX && wx <= b.maxX && wz >= b.minZ && wz <= b.maxZ;
-
-const hasBoundedFootprint = (
-  wx: number,
-  wz: number,
-  bounded: readonly BoundedSettlement[],
-): boolean =>
-  bounded.some(
-    ({ settlement, bounds }) => inBounds(wx, wz, bounds) && isBuildingFootprint(wx, wz, settlement),
-  );
 
 const classifyCell = (
   wx: number,
   wz: number,
   idx: number,
   inp: LandUseBuildInputs,
-  bounded: readonly BoundedSettlement[],
+  bins: WorldSpatialBins<BoundedSettlement>,
 ): number => {
-  if (isWaterCell(inp.heights, inp.waterLevel, inp.seaLevel, idx) || inp.riverMask[idx]! >= 0.22) {
-    return hasBoundedFootprint(wx, wz, bounded)
-      ? LAND_USE_CODE.building_footprint
-      : LAND_USE_CODE.water;
+  const wet =
+    isWaterCell(inp.heights, inp.waterLevel, inp.seaLevel, idx) || inp.riverMask[idx]! >= 0.22;
+  let code = wet ? LAND_USE_CODE.water : LAND_USE_CODE.wild;
+  const candidates = bins.at(wx, wz);
+  if (!candidates) return code;
+  for (const {
+    value: { settlement, bounds },
+  } of candidates) {
+    if (!inBounds(wx, wz, bounds)) continue;
+    if (isBuildingFootprint(wx, wz, settlement)) return LAND_USE_CODE.building_footprint;
+    if (wet || code === LAND_USE_CODE.village_plaza) continue;
+    const next = classifyVillageCell(wx, wz, inp.roadMask[idx]!, settlement);
+    if (next === LAND_USE_CODE.village_plaza || next > code) code = next;
   }
-  const near = bounded.filter((b) => inBounds(wx, wz, b.bounds)).map((b) => b.settlement);
-  if (near.length === 0) return LAND_USE_CODE.wild;
-  if (near.some((s) => isBuildingFootprint(wx, wz, s))) {
-    return LAND_USE_CODE.building_footprint;
+  return code;
+};
+
+const classifyVillageCell = (
+  wx: number,
+  wz: number,
+  road: number,
+  s: WorldCompiledSettlement,
+): number => {
+  if (isPlazaCell(wx, wz, s)) return LAND_USE_CODE.village_plaza;
+  const yard = isInsideSettlementYard(wx, wz, s);
+  if (
+    (road >= 0.25 && yard) ||
+    isDoorApproach(wx, wz, s.placements) ||
+    (s.village && isOnVillageLane(wx, wz, s.village.lanes))
+  ) {
+    return LAND_USE_CODE.village_road;
   }
-  if (isPlazaCell(wx, wz, near)) return LAND_USE_CODE.village_plaza;
-  if (isVillageRoadCell(wx, wz, inp.roadMask[idx]!, near)) return LAND_USE_CODE.village_road;
-  return near.some((s) => isInsideSettlementYard(wx, wz, s))
-    ? LAND_USE_CODE.village_yard
-    : LAND_USE_CODE.wild;
+  return yard ? LAND_USE_CODE.village_yard : LAND_USE_CODE.wild;
 };
 
 const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, number, number] => {
@@ -274,10 +255,11 @@ const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, num
 /** Builds the single-authority per-cell `WorldLandUseMask` for scatter, flora, and village passes. */
 export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask => {
   const cells = new Uint8Array(inp.gridSize * inp.gridSize);
-  const bounded: BoundedSettlement[] = inp.settlements.map((settlement) => ({
-    settlement,
-    bounds: settlementAabb(settlement),
-  }));
+  const bins = new WorldSpatialBins<BoundedSettlement>(32);
+  for (const settlement of inp.settlements) {
+    const bounds = settlementAabb(settlement);
+    bins.add(bounds, { settlement, bounds });
+  }
   const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp);
   for (let gz = gz0; gz <= gz1; gz += 1) {
     const wz = gridWorldCoord(gz, inp.gridSize, inp.size);
@@ -285,32 +267,8 @@ export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask
     for (let gx = gx0; gx <= gx1; gx += 1) {
       const idx = row + gx;
       const wx = gridWorldCoord(gx, inp.gridSize, inp.size);
-      cells[idx] = classifyCell(wx, wz, idx, inp, bounded);
+      cells[idx] = classifyCell(wx, wz, idx, inp, bins);
     }
   }
   return { gridSize: inp.gridSize, size: inp.size, cellSize: inp.cellSize, cells };
-};
-
-const fallbackLandUseCache = new WeakMap<WorldProduct, WorldLandUseMask>();
-
-/** Returns `product.landUse` or lazily computes the canonical mask when a worker/mock omitted it. */
-export const resolveWorldLandUse = (product: WorldProduct): WorldLandUseMask => {
-  const existing = product.landUse;
-  if (existing && existing.cells instanceof Uint8Array) return existing;
-  const hit = fallbackLandUseCache.get(product);
-  if (hit) return hit;
-  const hf = product.heightfield;
-  const built = buildWorldLandUseMask({
-    gridSize: hf.gridSize,
-    size: hf.size,
-    cellSize: hf.cellSize,
-    heights: hf.heights,
-    seaLevel: hf.seaLevel,
-    riverMask: hf.riverMask,
-    waterLevel: hf.waterLevel,
-    roadMask: hf.roadMask,
-    settlements: product.settlements,
-  });
-  fallbackLandUseCache.set(product, built);
-  return built;
 };

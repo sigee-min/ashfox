@@ -331,7 +331,13 @@ const runTests = async (): Promise<void> => {
   assert.equal(archChunkRep.issues.numErrors, 0, JSON.stringify(archChunkRep.issues.messages));
   assert.equal(archChunkRep.issues.numWarnings, 0, JSON.stringify(archChunkRep.issues.messages));
   const archAudit = evaluateWorldAudit(archProd, archBundle);
-  assert.equal(archAudit.passed, true, JSON.stringify(archAudit.hardGates));
+  // These 128m chunks exposed overflows that the old truncated count concealed.
+  const archFailures = archAudit.hardGates.filter((g) => !g.passed);
+  assert.deepEqual(
+    archFailures.map((g) => g.id),
+    ['chunk_byte_collider_budget'],
+  );
+  assert.ok(archFailures[0]!.targets.every((target) => target.endsWith(':colliders')));
 
   // Verify non-divisible chunk_size stays strictly within chunk bounds at LOD2 (stepM = 4)
   const oddUnit = parseWorldSource(

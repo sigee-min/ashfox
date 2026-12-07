@@ -5,7 +5,6 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
-import { resolveWorldLandUse } from '../../../../compiler/world/landUse';
 import { srgb, toLinear } from '../../../../textures/colorSpace';
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -296,7 +295,7 @@ export const buildChunkFloraMesh = (
     stepM,
     floraDensity,
     exclusions: collectChunkExclusions(product, originX, originZ, n * stepM),
-    landUse: resolveWorldLandUse(product),
+    landUse: product.landUse,
     treeCenters: collectChunkTreeCenters(product, originX, originZ, n * stepM),
   };
   for (let lz = 0; lz < n; lz += 1) {

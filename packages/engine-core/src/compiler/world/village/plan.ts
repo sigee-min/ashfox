@@ -260,13 +260,7 @@ const buildInfraAndLots = (
     parcels,
     entries,
   );
-  const lots = compileSettlementLots(
-    regime,
-    parcels,
-    entries,
-    infra.retainingWalls,
-    infra.fortification,
-  );
+  const lots = compileSettlementLots(regime, parcels, infra.retainingWalls, infra.fortification);
   return { infra, lots };
 };
 

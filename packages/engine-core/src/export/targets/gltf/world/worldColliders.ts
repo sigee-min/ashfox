@@ -1,7 +1,16 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
+import { buildPlayableStructureMeta } from '../../../../compiler/structure/meta/playableMeta';
+import {
+  MAX_CHUNK_BOX_COLLIDERS,
+  type WorldBoxCollider,
+  type WorldProduct,
+  type WorldScatterInstance,
+  type WorldStructureRef,
+} from '../../../../compiler/world/contract';
+import { placementWorldPoint } from '../../../../compiler/world/footprint';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { classifyPropAsset } from './worldPropShapes';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
 
@@ -16,25 +25,7 @@ type ColliderPropInstance = Pick<
   'asset' | 'position' | 'rotationY' | 'scale'
 >;
 
-type WorldBoxColliderKind =
-  | 'structure'
-  | 'overhang'
-  | 'boulder'
-  | 'bridge'
-  | 'trunk'
-  | 'cave_floor'
-  | 'cave_wall'
-  | 'cave_ceiling'
-  | 'portal_arch';
-
-export interface WorldBoxCollider {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-  readonly kind: WorldBoxColliderKind;
-}
-
 const Q_GRID = 0.5;
-const MAX_CHUNK_BOX_COLLIDERS = 256;
 
 const snapFloor = (v: number): number => Math.floor(v / Q_GRID) * Q_GRID;
 const snapCeil = (v: number): number => Math.ceil(v / Q_GRID) * Q_GRID;
@@ -90,6 +81,47 @@ const greedyMergeBoxColliders = (
   return out;
 };
 
+const STRUCTURE_BOXES = new WeakMap<WorldProduct, WorldSpatialBins<WorldBoxCollider>>();
+
+const boxBounds = (box: WorldBoxCollider): WorldXzBounds => ({
+  minX: box.min[0],
+  maxX: box.max[0],
+  minZ: box.min[2],
+  maxZ: box.max[2],
+});
+
+const indexStructureBoxes = (product: WorldProduct): WorldSpatialBins<WorldBoxCollider> => {
+  const hit = STRUCTURE_BOXES.get(product);
+  if (hit) return hit;
+  const index = new WorldSpatialBins<WorldBoxCollider>(product.heightfield.chunkSize);
+  const byRef = new Map<
+    WorldStructureRef,
+    ReturnType<typeof buildPlayableStructureMeta>['colliders']
+  >();
+  for (const settlement of product.settlements) {
+    for (const p of settlement.placements) {
+      const ref = product.structures?.[p.structure];
+      // A reference without evaluated geometry has no physical shell in the chunk.
+      if (!ref?.grid) continue;
+      const boxes =
+        byRef.get(ref) ?? buildPlayableStructureMeta(ref.grid, [], ref.blockDescriptors).colliders;
+      byRef.set(ref, boxes);
+      for (const { from, to } of boxes) {
+        const a = placementWorldPoint(p, from);
+        const b = placementWorldPoint(p, to);
+        const box: WorldBoxCollider = {
+          kind: 'structure',
+          min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])],
+          max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])],
+        };
+        index.add(boxBounds(box), box);
+      }
+    }
+  }
+  STRUCTURE_BOXES.set(product, index);
+  return index;
+};
+
 const collectStructureBoxes = (
   product: WorldProduct,
   x0: number,
@@ -97,21 +129,20 @@ const collectStructureBoxes = (
   spanM: number,
   out: WorldBoxCollider[],
 ): void => {
-  for (const s of product.settlements) {
-    for (const p of s.placements) {
-      const [px, py, pz] = p.position;
-      if (px < x0 - 8 || px > x0 + spanM + 8 || pz < z0 - 8 || pz > z0 + spanM + 8) continue;
-      const rad = ((p.facingDeg ?? 0) * Math.PI) / 180;
-      const c = Math.abs(Math.cos(rad));
-      const sn = Math.abs(Math.sin(rad));
-      const hx = (p.footprint[0] * c + p.footprint[1] * sn) * 0.5;
-      const hz = (p.footprint[0] * sn + p.footprint[1] * c) * 0.5;
-      out.push({
-        kind: 'structure',
-        min: [snapFloor(px - hx), snapFloor(py), snapFloor(pz - hz)],
-        max: [snapCeil(px + hx), snapCeil(py + 5), snapCeil(pz + hz)],
-      });
-    }
+  const region = { minX: x0, maxX: x0 + spanM, minZ: z0, maxZ: z0 + spanM };
+  for (const box of indexStructureBoxes(product).query(region)) {
+    if (
+      box.max[0] <= region.minX ||
+      box.min[0] >= region.maxX ||
+      box.max[2] <= region.minZ ||
+      box.min[2] >= region.maxZ
+    )
+      continue;
+    out.push({
+      kind: box.kind,
+      min: [Math.max(box.min[0], region.minX), box.min[1], Math.max(box.min[2], region.minZ)],
+      max: [Math.min(box.max[0], region.maxX), box.max[1], Math.min(box.max[2], region.maxZ)],
+    });
   }
 };
 
@@ -326,6 +357,11 @@ const collectCaveColliderBoxes = (
   }
 };
 
+export interface ChunkColliderBatch {
+  readonly boxes: readonly WorldBoxCollider[];
+  readonly count: number;
+}
+
 /** Collects and 3D-greedy-merges chunk physics box colliders within bounded budgets. */
 export const buildChunkBoxColliders = (
   product: WorldProduct,
@@ -333,7 +369,7 @@ export const buildChunkBoxColliders = (
   originZ: number,
   props: readonly ColliderPropInstance[],
   overhangs: readonly OverhangColliderBox[],
-): readonly WorldBoxCollider[] => {
+): ChunkColliderBatch => {
   const spanM = product.heightfield.chunkSize;
   const raw: WorldBoxCollider[] = overhangs.map((o) => ({
     kind: o.kind,
@@ -345,7 +381,8 @@ export const buildChunkBoxColliders = (
   collectCaveColliderBoxes(product, originX, originZ, spanM, raw);
   collectPropTrunkBoxes(props, raw);
   const merged = greedyMergeBoxColliders(raw);
-  return merged.length > MAX_CHUNK_BOX_COLLIDERS
-    ? merged.slice(0, MAX_CHUNK_BOX_COLLIDERS)
-    : merged;
+  return {
+    count: merged.length,
+    boxes: merged.slice(0, MAX_CHUNK_BOX_COLLIDERS),
+  };
 };

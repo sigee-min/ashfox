@@ -25,6 +25,7 @@ interface WorldSharedLayout {
   readonly waterLevel: BufferSliceSpec;
   readonly cavePortalMask: BufferSliceSpec;
   readonly skylight: BufferSliceSpec;
+  readonly landUse: BufferSliceSpec;
   readonly metaOffset: number;
   readonly metaLength: number;
 }
@@ -34,14 +35,13 @@ export interface BuildWorldChunkInput {
   readonly worldKey: string;
   readonly buffer: SharedArrayBuffer | ArrayBuffer;
   readonly layout: WorldSharedLayout;
-  readonly cx: number;
-  readonly cz: number;
+  readonly coordinates: readonly (readonly [cx: number, cz: number])[];
   readonly settings?: AshfoxSettingsOverride;
 }
 
 export interface BuildWorldChunkOutput {
   readonly kind: 'build-world-chunk';
-  readonly chunk: WorldChunkArtifact;
+  readonly chunks: readonly WorldChunkArtifact[];
 }
 
 type SerializedGrid = Omit<
@@ -55,7 +55,8 @@ type SerializedStructureRef = Omit<NonNullable<WorldProduct['structures']>[strin
   readonly grid?: SerializedGrid;
 };
 
-type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures'> & {
+type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUse'> & {
+  readonly landUse: Omit<WorldProduct['landUse'], 'cells'>;
   readonly heightfield: Pick<
     WorldProduct['heightfield'],
     | 'size'
@@ -110,7 +111,9 @@ let cachedWorldProduct: WorldProduct | null = null;
 
 const serializeWorldMeta = (product: WorldProduct): Uint8Array => {
   const hf = product.heightfield;
+  const { cells: _cells, ...landUse } = product.landUse;
   const meta: WorldScalarMeta = {
+    landUse,
     kind: product.kind,
     id: product.id,
     source: product.source,
@@ -156,7 +159,10 @@ const copyTypedSlice = (dst: Uint8Array, offset: number, src: Float32Array | Uin
 export const packWorldBuffer = (
   product: WorldProduct,
   useShared: boolean,
-): { readonly buffer: SharedArrayBuffer | ArrayBuffer; readonly layout: WorldSharedLayout } => {
+): {
+  readonly buffer: SharedArrayBuffer | ArrayBuffer;
+  readonly layout: WorldSharedLayout;
+} => {
   const hf = product.heightfield;
   const metaBytes = serializeWorldMeta(product);
   let cursor = 0;
@@ -179,6 +185,7 @@ export const packWorldBuffer = (
     waterLevel: alloc(hf.waterLevel),
     cavePortalMask: alloc(hf.cavePortalMask),
     skylight: alloc(hf.skylight),
+    landUse: alloc(product.landUse.cells),
     metaOffset: align4(cursor),
     metaLength: metaBytes.byteLength,
   };
@@ -198,6 +205,7 @@ export const packWorldBuffer = (
   copyTypedSlice(dst, layout.waterLevel.offset, hf.waterLevel);
   copyTypedSlice(dst, layout.cavePortalMask.offset, hf.cavePortalMask);
   copyTypedSlice(dst, layout.skylight.offset, hf.skylight);
+  copyTypedSlice(dst, layout.landUse.offset, product.landUse.cells);
   dst.set(metaBytes, layout.metaOffset);
   return { buffer, layout };
 };
@@ -211,7 +219,7 @@ const viewUint8 = (buffer: SharedArrayBuffer | ArrayBuffer, spec: BufferSliceSpe
   new Uint8Array(buffer, spec.offset, spec.length);
 
 /** Reconstructs a zero-copy `WorldProduct` over a `SharedArrayBuffer` or transferred `ArrayBuffer`. */
-const unpackWorldFromBuffer = (
+export const unpackWorldFromBuffer = (
   worldKey: string,
   buffer: SharedArrayBuffer | ArrayBuffer,
   layout: WorldSharedLayout,
@@ -223,6 +231,7 @@ const unpackWorldFromBuffer = (
   const structures = restoreStructures(rawStructures);
   const product: WorldProduct = {
     ...restMeta,
+    landUse: { ...meta.landUse, cells: viewUint8(buffer, layout.landUse) },
     ...(structures ? { structures } : {}),
     heightfield: {
       ...meta.heightfield,
@@ -246,11 +255,13 @@ const unpackWorldFromBuffer = (
   return product;
 };
 
-/** Executes a single chunk compilation task in a worker using zero-copy shared views. */
+/** Compiles the assigned chunks against one zero-copy world view. */
 export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldChunkOutput => {
   const product = unpackWorldFromBuffer(task.worldKey, task.buffer, task.layout);
   return {
     kind: 'build-world-chunk',
-    chunk: buildWorldChunkArtifact(product, task.cx, task.cz, undefined, task.settings),
+    chunks: task.coordinates.map(([cx, cz]) =>
+      buildWorldChunkArtifact(product, cx, cz, undefined, task.settings),
+    ),
   };
 };

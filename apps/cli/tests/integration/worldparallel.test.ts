@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { compileWorldBundleParallel, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
-import { compileWorld, parseWorldSource, type WorldGltfBundle } from '@ashfox/engine-core';
+import {
+  compileStructureUnits,
+  compileWorld,
+  parseStructureSource,
+  parseWorldSource,
+  type WorldGltfBundle,
+} from '@ashfox/engine-core';
+import {
+  packWorldBuffer,
+  unpackWorldFromBuffer,
+} from '../../../../packages/asset-build/src/node/worldShared';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto
@@ -20,10 +30,20 @@ const STRUCTURES = [
   { name: 'blacksmith', source: structureSource('blacksmith', 7, 6) },
 ];
 
-const MULTI_CHUNK_STRUCTURES = new Map([
-  ['tavern', { id: 'tavern', size: [9, 4, 7] as const }],
-  ['blacksmith', { id: 'blacksmith', size: [7, 4, 6] as const }],
-]);
+const structuresForWorld = () =>
+  new Map(
+    STRUCTURES.map(({ name, source }) => {
+      const path = `${name}.ashfox`;
+      const parsed = parseStructureSource(source, path);
+      const { grid } = compileStructureUnits(
+        path,
+        new Map([[path, parsed]]),
+        {},
+        (_, spec) => spec,
+      );
+      return [name, { id: name, size: grid.size, grid }];
+    }),
+  );
 
 const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
@@ -157,6 +177,7 @@ const assertBundlesBitIdentical = (
       `${label}: ${a.heightBinPath} sha256`,
     );
     assert.equal(sha256(b.navBinBytes), sha256(a.navBinBytes), `${label}: ${a.navBinPath} sha256`);
+    assert.deepEqual(b.subBinBytes, a.subBinBytes, `${label}: ${a.subBinPath} bytes`);
     assert.equal(sha256(b.metaJson), sha256(a.metaJson), `${label}: ${a.metaPath} sha256`);
   }
 };
@@ -217,14 +238,47 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
 
 const runTests = async (): Promise<void> => {
   const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'), {
-    structures: MULTI_CHUNK_STRUCTURES,
+    structures: structuresForWorld(),
     file: 'parallel_vale.ashfox',
   });
   assert.equal(product.heightfield.chunksPerAxis, 4);
 
-  const singleBundle = await compileWorldBundleParallel(product, { singleThreaded: true });
-  const sabBundle = await compileWorldBundleParallel(product, { useSharedArrayBuffer: true });
-  const transferBundle = await compileWorldBundleParallel(product, { useSharedArrayBuffer: false });
+  // A deliberate mask override distinguishes transport from recomputation.
+  const mask = product.landUse;
+  const cells = new Uint8Array(mask.cells.length + 7).subarray(7);
+  cells.fill(5);
+  const sealed = { ...product, landUse: { ...mask, cells } };
+  for (const shared of [true, false]) {
+    const { buffer, layout } = packWorldBuffer(sealed, shared);
+    const received =
+      buffer instanceof ArrayBuffer
+        ? structuredClone(buffer, { transfer: [buffer] })
+        : structuredClone(buffer);
+    const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
+    assert.deepEqual(restored.landUse, sealed.landUse);
+    assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
+  }
+
+  const normalBundle = await compileWorldBundleParallel(product, {
+    singleThreaded: true,
+  });
+  const singleBundle = await compileWorldBundleParallel(sealed, {
+    singleThreaded: true,
+  });
+  assert.ok(
+    normalBundle.chunks.some(
+      (chunk, i) => sha256(chunk.glbBytes) !== sha256(singleBundle.chunks[i]!.glbBytes),
+    ),
+    'flora must observe the supplied mask',
+  );
+  const sabBundle = await compileWorldBundleParallel(sealed, {
+    useSharedArrayBuffer: true,
+    maxWorkers: 2,
+  });
+  const transferBundle = await compileWorldBundleParallel(sealed, {
+    useSharedArrayBuffer: false,
+    maxWorkers: 2,
+  });
 
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');

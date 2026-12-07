@@ -1,0 +1,221 @@
+import assert from 'node:assert/strict';
+import {
+  compileStructureUnits,
+  compileWorld,
+  parseStructureSource,
+  parseWorldSource,
+} from '../../src';
+import { checkWorldByteColliderBudget } from '../../src/audit/world/chunkPerf';
+import {
+  MAX_CHUNK_BOX_COLLIDERS,
+  type WorldCompiledPlacement,
+  type WorldProduct,
+  type WorldStructureRef,
+  type WorldZ3VoxelBlock,
+} from '../../src/compiler/world/contract';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  buildChunkVoxelVolume,
+  getLayerWorld,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import {
+  buildWorldChunkArtifact,
+  type WorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
+
+const house = (id: string, w: number, d: number) => {
+  const file = `${id}.ashfox`;
+  const unit = parseStructureSource(
+    `ashfox 1
+structure ${id} {
+  size = (${w}b, 5b, ${d}b);
+  palette {
+    stone = "minecraft:stone_bricks";
+    door = "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false]";
+  }
+  floor main {
+    y = 0b; height = 4b;
+    room hall {
+      from = (0b, 0b); size = (${w}b, ${d}b); kind = living;
+      floor = stone; wall = stone; ceiling = stone;
+    }
+    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+  }
+}`,
+    file,
+  );
+  return compileStructureUnits(file, new Map([[file, unit]]), {}, (_owner, spec) => spec);
+};
+
+const sites = [
+  ['south', 0, -45, -45],
+  ['east', 90, 45, -45],
+  ['north', 180, -45, 45],
+  ['west', 270, 45, 45],
+] as const;
+
+const worldWith = (ref: WorldStructureRef, chunkSize = 64): WorldProduct => {
+  const size = chunkSize === 65 ? 195 : 128;
+  const source = parseWorldSource(
+    `ashfox 1
+world frame_probe {
+  import "./${ref.id}.ashfox" as house;
+  terrain { size = ${size}u; chunk_size = ${chunkSize}u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
+  region valley { landform = continent; at = (0, 0); radius = 80; elevation = 46; climate = temperate; }
+  settlement village {
+    at = (0, 0); radius = 45; center = none; infill = false; dressing = low;
+    buildings {
+      ${sites.map(([facing, , x, z]) => `house as house_${facing} { at = (${x}, ${z}); facing = ${facing}; }`).join('\n')}
+    }
+  }
+}`,
+    'frame_probe.ashfox',
+  );
+  return compileWorld(source, {
+    structures: new Map([['house', ref]]),
+    file: 'frame_probe.ashfox',
+  });
+};
+
+type Point = WorldCompiledPlacement['position'];
+
+const mount = (p: WorldCompiledPlacement, [x, y, z]: Point): Point => {
+  const [px, py, pz] = p.position;
+  const [dx, dz] = (
+    [
+      [x, z],
+      [z, -x],
+      [-x, -z],
+      [-z, x],
+    ] as const
+  )[p.facingDeg / 90]!;
+  return [px + dx, py + y, pz + dz];
+};
+
+const regionAt = (world: WorldProduct, [x, y, z]: Point) => {
+  const { chunkSize: n, size } = world.heightfield;
+  const origin = -size / 2;
+  const cx = Math.floor((x - origin) / n);
+  const cz = Math.floor((z - origin) / n);
+  const ox = origin + cx * n;
+  const oz = origin + cz * n;
+  const scratch = ensureChunkColumnScratch(null, n * n);
+  fillChunkColumnScratch(world, ox, oz, 1, n, scratch);
+  return {
+    volume: buildChunkVoxelVolume(world, scratch, ox, oz, n, 1, 1, {
+      minY: y - 2,
+      maxY: y + 7,
+    }),
+    cx,
+    cz,
+  };
+};
+
+for (const [w, d, chunkSize] of [
+  [19, 17],
+  [18, 16],
+  [18, 17, 65],
+] as const) {
+  const structure = house('frame_house', w, d);
+  const world = worldWith({
+    id: structure.id,
+    size: structure.grid.size,
+    grid: structure.grid,
+  });
+  const door = structure.playableMeta.interactables.find((i) => i.kind === 'door');
+  assert.ok(door);
+  for (const [name, facing] of sites) {
+    const placement = world.settlements[0]!.placements.find((p) => p.alias === `house_${name}`);
+    assert.ok(placement);
+    assert.equal(placement.facingDeg, facing);
+    const { volume, cx, cz } = regionAt(world, placement.position);
+    stampWorldArchBlocks(volume, world);
+    const actual = volume.subVoxels.filter((v) => v.kind === 'door').sort((a, b) => a.y - b.y)[0];
+    assert.ok(actual);
+    const point = mount(placement, door.position);
+    assert.deepEqual(
+      [volume.originX + actual.x + 0.5, volume.minY + actual.y, volume.originZ + actual.z + 0.5],
+      point,
+      `door mount alignment for ${w}×${d} at ${facing}°`,
+    );
+
+    const { meta } = buildWorldChunkArtifact(world, cx, cz);
+    const boxes = meta.boxColliders?.filter((b) => b.kind === 'structure') ?? [];
+    const blocked = (p: Point) =>
+      boxes.some((b) => p.every((v, axis) => v > b.min[axis]! && v < b.max[axis]!));
+    for (const dz of [-2, -1, 0, 1]) {
+      assert.equal(
+        blocked(
+          mount(placement, [door.position[0], door.position[1] + 0.75, door.position[2] + dz]),
+        ),
+        false,
+        'walk through the opening at body height',
+      );
+    }
+    assert.equal(
+      blocked(mount(placement, [door.position[0] + 1, door.position[1] + 0.75, door.position[2]])),
+      true,
+      'the adjacent wall still has a collider',
+    );
+  }
+}
+
+const base = worldWith({ id: 'no_grid', size: [8, 4, 8] });
+const block: WorldZ3VoxelBlock = {
+  x: -1,
+  y: 52,
+  z: -20,
+  shape: 'full',
+  tile: 'oak_planks',
+  facing: 0,
+  kind: 'plaza',
+};
+const seamWorld = {
+  ...base,
+  civilBlocks: [
+    block,
+    { ...block, x: 0, tile: 'spruce_planks' },
+    { ...block, tile: 'stone_brick' },
+  ] satisfies readonly WorldZ3VoxelBlock[],
+};
+for (const x of [-0.5, 0.5]) {
+  const { volume } = regionAt(seamWorld, [x, block.y, block.z]);
+  stampWorldArchBlocks(volume, seamWorld);
+  assert.equal(getLayerWorld(volume, -1, block.y, block.z), resolveAnyTileLayer('stone_brick'));
+  assert.equal(getLayerWorld(volume, 0, block.y, block.z), resolveAnyTileLayer('spruce_planks'));
+}
+
+const overflow: WorldProduct = {
+  ...base,
+  pois: Array.from({ length: MAX_CHUNK_BOX_COLLIDERS + 1 }, (_, i) => ({
+    name: `rock_${i}`,
+    asset: 'boulder',
+    position: [
+      -62 + (i % 16) * 4,
+      54 + Math.floor(i / 256) * 3,
+      -62 + (Math.floor(i / 16) % 16) * 4,
+    ],
+    facingDeg: 0,
+    scale: 1,
+  })),
+};
+const chunk = buildWorldChunkArtifact(overflow, 0, 0);
+assert.equal(chunk.meta.boxColliders?.length, MAX_CHUNK_BOX_COLLIDERS);
+assert.ok(chunk.meta.boxColliderCount > MAX_CHUNK_BOX_COLLIDERS);
+const bundle: WorldGltfBundle = {
+  chunks: [chunk],
+  horizonGlbPath: '',
+  horizonGlbBytes: new Uint8Array(),
+  horizonDrawCalls: 0,
+  textures: [],
+  manifestPath: '',
+  manifestJson: '',
+};
+const { gate } = checkWorldByteColliderBudget(bundle);
+assert.equal(gate.passed, false);
+assert.ok(gate.targets.includes(`${chunk.glbPath}:colliders`));

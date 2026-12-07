@@ -1,3 +1,4 @@
+import type { WorldProduct } from '@ashfox/engine-core';
 import * as THREE from 'three';
 import { resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
@@ -8,12 +9,10 @@ import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom'
 
 const INTERIOR_PROP_CULL_M = 64;
 
-export interface SettlementPlacement {
-  readonly structure: string;
-  readonly alias?: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg?: number;
-}
+export type SettlementPlacement = Pick<
+  WorldProduct['settlements'][number]['placements'][number],
+  'structure' | 'alias' | 'position' | 'facingDeg'
+>;
 
 interface SettlementLoadOptions {
   readonly signal?: AbortSignal;
@@ -21,7 +20,10 @@ interface SettlementLoadOptions {
   readonly renderer?: THREE.WebGLRenderer;
   readonly loadGlb: (
     url: string,
-    opts?: { readonly signal?: AbortSignal; readonly onProgress?: (p: number) => void },
+    opts?: {
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (p: number) => void;
+    },
   ) => Promise<{ readonly scene: THREE.Object3D }>;
 }
 
@@ -47,7 +49,10 @@ const markMeshNoShadow = (mesh: THREE.Mesh): void => {
 };
 
 const addInteriorGroup = (obj: THREE.Object3D, list: InteriorPropRef[]): void => {
-  const grpUd = obj.userData as { cullDistanceM?: number; castShadowInWorld?: boolean };
+  const grpUd = obj.userData as {
+    cullDistanceM?: number;
+    castShadowInWorld?: boolean;
+  };
   const noShadow = grpUd.castShadowInWorld !== true;
   const rawDist =
     typeof grpUd.cullDistanceM === 'number' ? grpUd.cullDistanceM : INTERIOR_PROP_CULL_M;
@@ -96,9 +101,9 @@ const cloneInteriorOnlyNode = (
   collectTopInterior(tplRoot);
   if (interiorNodes.length === 0 && !playable) return null;
   const holder = new THREE.Group();
-  holder.name = `structure_${placement.alias ?? placement.structure}`;
+  holder.name = `structure_${placement.alias}`;
   holder.position.set(placement.position[0], placement.position[1], placement.position[2]);
-  holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg ?? 0);
+  holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg);
   holder.userData.placement = placement.alias;
   if (playable) holder.userData.playable = playable;
   for (const node of interiorNodes) holder.add(node.clone(true));

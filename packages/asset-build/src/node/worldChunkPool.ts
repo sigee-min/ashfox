@@ -38,24 +38,29 @@ const isNestedPoolWorker = (): boolean =>
 const createChunkTasks = (
   product: WorldProduct,
   useShared: boolean,
+  poolWorkers: number,
   settings?: AshfoxSettingsOverride,
 ): readonly BuildWorldChunkInput[] => {
   const worldKey = `${process.pid}-${++nextWorldKeyId}-${product.id}`;
   const { buffer, layout } = packWorldBuffer(product, useShared);
   const { chunksPerAxis } = product.heightfield;
+  const count = chunksPerAxis * chunksPerAxis;
+  const batchSize = useShared ? 1 : Math.ceil(count / poolWorkers);
   const tasks: BuildWorldChunkInput[] = [];
-  for (let cz = 0; cz < chunksPerAxis; cz += 1) {
-    for (let cx = 0; cx < chunksPerAxis; cx += 1) {
-      tasks.push({
-        kind: 'build-world-chunk',
-        worldKey,
-        buffer: useShared ? buffer : (buffer as ArrayBuffer).slice(0),
-        layout,
-        cx,
-        cz,
-        ...(settings ? { settings } : {}),
-      });
+  for (let start = 0; start < count; start += batchSize) {
+    const coordinates: [number, number][] = [];
+    for (let i = start; i < Math.min(start + batchSize, count); i += 1) {
+      coordinates.push([i % chunksPerAxis, Math.floor(i / chunksPerAxis)]);
     }
+    tasks.push({
+      kind: 'build-world-chunk',
+      worldKey,
+      // The final task transfers the original, so there is at most one buffer per worker.
+      buffer: buffer instanceof ArrayBuffer && start + batchSize < count ? buffer.slice(0) : buffer,
+      layout,
+      coordinates,
+      ...(settings ? { settings } : {}),
+    });
   }
   return tasks;
 };
@@ -86,8 +91,8 @@ export const compileWorldBundleParallel = async (
     return buildWorldGltfBundle(product, options?.settings);
   }
   const useShared = options?.useSharedArrayBuffer ?? typeof SharedArrayBuffer !== 'undefined';
-  const tasks = createChunkTasks(product, useShared, options?.settings);
   const poolWorkers = Math.min(workerCount, Math.max(2, Math.ceil(chunkCount / 16)));
+  const tasks = createChunkTasks(product, useShared, poolWorkers, options?.settings);
   const pool = createWorkerPool(getPoolWorkerPath(), poolWorkers, options?.signal, poolWorkers);
   try {
     const chunksPromise = pool.run<BuildWorldChunkInput, BuildWorldChunkOutput>(
@@ -99,7 +104,7 @@ export const compileWorldBundleParallel = async (
     const horizon = buildWorldHorizonGlb(product);
     const canopy = buildDeclaredCanopyGlb(product);
     const replies = await chunksPromise;
-    const chunks: WorldChunkArtifact[] = replies.map((r) => r.chunk);
+    const chunks: WorldChunkArtifact[] = replies.flatMap((r) => r.chunks);
     return assembleWorldGltfBundle(product, chunks, horizon, canopy, options?.settings);
   } finally {
     await pool.close();

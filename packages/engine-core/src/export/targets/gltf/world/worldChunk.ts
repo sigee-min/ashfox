@@ -16,7 +16,8 @@ import type {
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
-import type { WorldBoxCollider } from './worldColliders';
+import type { ChunkColliderBatch } from './worldColliders';
+import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
@@ -50,6 +51,7 @@ export interface WorldChunkMeta {
   readonly landmarkCount: number;
   readonly subBinPath?: string;
   readonly subSpanCount?: number;
+  readonly boxColliderCount: number;
   readonly boxColliders?: readonly WorldBoxCollider[];
 }
 
@@ -109,6 +111,19 @@ export const encodeChunkHeightBin = (
   return { bytes, min, max };
 };
 
+const chunkSettlementNames = (product: WorldProduct, originX: number, originZ: number) => {
+  const { chunkSize } = product.heightfield;
+  return product.settlements
+    .filter(
+      (s) =>
+        s.at[0] >= originX - s.radius &&
+        s.at[0] <= originX + chunkSize + s.radius &&
+        s.at[1] >= originZ - s.radius &&
+        s.at[1] <= originZ + chunkSize + s.radius,
+    )
+    .map((s) => s.name);
+};
+
 /** Collects deterministic metadata for one terrain chunk artifact. */
 export const collectChunkMeta = (
   product: WorldProduct,
@@ -123,21 +138,12 @@ export const collectChunkMeta = (
   scatterCount: number,
   poiCount: number,
   navRes: number,
-  boxColliders?: readonly WorldBoxCollider[],
+  colliders: ChunkColliderBatch,
   subBin?: { readonly path: string; readonly spanCount: number },
 ): WorldChunkMeta => {
   const hf = product.heightfield;
   const inChunk = (x: number, z: number) =>
     x >= originX && x < originX + hf.chunkSize && z >= originZ && z < originZ + hf.chunkSize;
-  const settlements = product.settlements
-    .filter(
-      (s) =>
-        s.at[0] >= originX - s.radius &&
-        s.at[0] <= originX + hf.chunkSize + s.radius &&
-        s.at[1] >= originZ - s.radius &&
-        s.at[1] <= originZ + hf.chunkSize + s.radius,
-    )
-    .map((s) => s.name);
   const zoneIds = product.zones
     .filter(
       (z) =>
@@ -160,14 +166,15 @@ export const collectChunkMeta = (
     drawCallsLod0,
     scatterCount,
     poiCount,
-    settlements,
+    settlements: chunkSettlementNames(product, originX, originZ),
     bridgeCount: product.bridges.filter((b) => inChunk(b.position[0], b.position[2])).length,
     caveCount: product.caves.filter((c) => inChunk(c.entrance[0], c.entrance[2])).length,
     navRes,
     zoneIds,
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
     ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
-    ...(boxColliders && boxColliders.length > 0 ? { boxColliders } : {}),
+    boxColliderCount: colliders.count,
+    ...(colliders.boxes.length > 0 ? { boxColliders: colliders.boxes } : {}),
   };
 };
 

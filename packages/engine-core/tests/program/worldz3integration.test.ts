@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileWorld } from '../../src/compiler/world';
+import { placementBounds } from '../../src/compiler/world/footprint';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -125,13 +126,14 @@ const prod = compileWorld(unit, {
   structures: new Map([['house_voxel_test', houseRef]]),
 });
 
-// 2. 100% of WorldCompiledPlacement positions are exact integers and facingDeg % 90 === 0.
+// 2. Every rotated footprint starts on a voxel edge with cardinal facing.
 const placements = prod.settlements.flatMap((s) => s.placements);
 assert.ok(placements.length >= 1, 'must compile placed building');
 for (const p of placements) {
-  assert.ok(Number.isInteger(p.position[0]), `placement x integer: ${p.position[0]}`);
+  const { minX, minZ } = placementBounds(p);
+  assert.ok(Number.isInteger(minX), `footprint minX integer: ${minX}`);
   assert.ok(Number.isInteger(p.position[1]), `placement y integer: ${p.position[1]}`);
-  assert.ok(Number.isInteger(p.position[2]), `placement z integer: ${p.position[2]}`);
+  assert.ok(Number.isInteger(minZ), `footprint minZ integer: ${minZ}`);
   assert.equal(((p.facingDeg % 90) + 90) % 90, 0, `facing cardinal: ${p.facingDeg}`);
 }
 

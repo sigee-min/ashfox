@@ -1,37 +1,27 @@
 import type {
   WorldPlacementBasement,
+  WorldPlacementFrame,
   WorldStructureRef,
   WorldSubterraneanSocket,
 } from '../contract';
 
-const rotateLocalXz = (
-  rx: number,
-  rz: number,
-  lx: number,
-  lz: number,
-  facingDeg: number,
-): readonly [number, number] => {
-  const rad = (facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  return [rx + c * lx + s * lz, rz - s * lx + c * lz];
-};
+import { placementWorldDirection, placementWorldPoint } from '../footprint';
 
 /** Computes world-space basement AABBs for a placed structure. */
 export const buildPlacementBasements = (
   alias: string,
   footprint: readonly [number, number],
   structureRef: WorldStructureRef | undefined,
-  rx: number,
-  rz: number,
-  yOffset: number,
-  facingDeg: number,
+  frame: WorldPlacementFrame,
   padElevation: number,
 ): readonly WorldPlacementBasement[] => {
   const out: WorldPlacementBasement[] = [];
+  const [x, y, z] = frame.position;
+  const { facingDeg } = frame;
   for (const v of structureRef?.subterraneanVolumes ?? []) {
     const lcx = (v.min[0] + v.max[0]) * 0.5;
     const lcz = (v.min[2] + v.max[2]) * 0.5;
-    const [cx, cz] = rotateLocalXz(rx, rz, lcx, lcz, facingDeg);
+    const [cx, , cz] = placementWorldPoint(frame, [lcx, 0, lcz]);
     out.push({
       alias,
       center: [cx, cz],
@@ -40,17 +30,17 @@ export const buildPlacementBasements = (
         Math.max(0.5, (v.max[0] - v.min[0]) * 0.5),
         Math.max(0.5, (v.max[2] - v.min[2]) * 0.5),
       ],
-      minY: padElevation + yOffset + v.min[1],
-      maxY: padElevation + yOffset + v.max[1],
+      minY: y + v.min[1],
+      maxY: y + v.max[1],
     });
   }
-  if (out.length === 0 && yOffset < -0.5) {
+  if (out.length === 0 && y < padElevation - 0.5) {
     out.push({
       alias,
-      center: [rx, rz],
+      center: [x, z],
       facingDeg,
       halfExtents: [footprint[0] * 0.5, footprint[1] * 0.5],
-      minY: padElevation + yOffset,
+      minY: y,
       maxY: padElevation,
     });
   }
@@ -61,24 +51,16 @@ export const buildPlacementBasements = (
 export const buildPlacementSubSockets = (
   alias: string,
   structureRef: WorldStructureRef | undefined,
-  rx: number,
-  rz: number,
-  yOffset: number,
-  facingDeg: number,
-  padElevation: number,
+  frame: WorldPlacementFrame,
 ): readonly WorldSubterraneanSocket[] => {
   const socks = structureRef?.subterraneanSockets;
   if (!socks?.length) return [];
-  const rad = (facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
   return socks.map((sk) => {
-    const [wx, wz] = rotateLocalXz(rx, rz, sk.position[0], sk.position[2], facingDeg);
-    const nx = c * sk.normal[0] + s * sk.normal[2];
-    const nz = -s * sk.normal[0] + c * sk.normal[2];
+    const [nx, , nz] = placementWorldDirection(frame, sk.normal);
     return {
       placementAlias: alias,
       id: sk.id,
-      position: [wx, padElevation + yOffset + sk.position[1], wz],
+      position: placementWorldPoint(frame, sk.position),
       outwardDir: [nx, nz],
     };
   });

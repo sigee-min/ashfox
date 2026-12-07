@@ -10,7 +10,7 @@ import type {
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
   CivilRegime,
-  WorldBoxCollider,
+  WorldInfrastructureCollider,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
   WorldCompiledParcel,
@@ -131,7 +131,7 @@ export interface PlannedVillage {
   readonly fortification?: WorldCompiledFortification;
   readonly quays: readonly WorldCompiledQuay[];
   readonly farmPlots: readonly WorldCompiledFarmPlot[];
-  readonly colliders: readonly WorldBoxCollider[];
+  readonly colliders: readonly WorldInfrastructureCollider[];
   readonly incomingDirections: readonly Xz[];
   readonly explicitElevation?: number;
   readonly blendWidth: number;

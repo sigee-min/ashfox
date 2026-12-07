@@ -3,7 +3,7 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
 import type {
   CivilRegime,
-  WorldBoxCollider,
+  WorldInfrastructureCollider,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
   WorldCompiledParcel,
@@ -268,13 +268,13 @@ const buildFarmPlot = (parcel: WorldCompiledParcel): WorldCompiledFarmPlot | nul
 
 const segCollider = (
   id: string,
-  kind: WorldBoxCollider['kind'],
+  kind: WorldInfrastructureCollider['kind'],
   a: Xz,
   b: Xz,
   botY: number,
   topY: number,
   thickness: number,
-): WorldBoxCollider => {
+): WorldInfrastructureCollider => {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const len = Math.max(0.5, Math.hypot(dx, dz));
@@ -289,7 +289,10 @@ const segCollider = (
   };
 };
 
-const appendFortColliders = (fort: WorldCompiledFortification, out: WorldBoxCollider[]): void => {
+const appendFortColliders = (
+  fort: WorldCompiledFortification,
+  out: WorldInfrastructureCollider[],
+): void => {
   for (const ws of fort.wallSegments) {
     out.push(
       segCollider(`col_${ws.id}`, 'wall', ws.start, ws.end, ws.baseY, ws.topY, ws.thickness),
@@ -317,21 +320,10 @@ const appendFortColliders = (fort: WorldCompiledFortification, out: WorldBoxColl
 };
 
 const buildLotColliders = (
-  entries: readonly PlannedPlacementEntry[],
   walls: readonly WorldCompiledRetainingWall[],
   fort: WorldCompiledFortification | undefined,
-): readonly WorldBoxCollider[] => {
-  const out: WorldBoxCollider[] = [];
-  for (const e of entries) {
-    const p = e.placement;
-    out.push({
-      id: `col_place_${p.alias}`,
-      kind: 'building',
-      center: [p.position[0], p.padElevation + 4, p.position[2]],
-      halfExtents: [p.footprint[0] * 0.5, 4, p.footprint[1] * 0.5],
-      yawDeg: p.facingDeg,
-    });
-  }
+): readonly WorldInfrastructureCollider[] => {
+  const out: WorldInfrastructureCollider[] = [];
   for (const w of walls) {
     out.push(
       segCollider(`col_${w.id}`, 'retaining_wall', w.start, w.end, w.bottomY, w.topY, w.thickness),
@@ -341,16 +333,15 @@ const buildLotColliders = (
   return out;
 };
 
-/** Emits farmland plots and box colliders for placed settlement structures and infrastructure. */
+/** Emits farmland plots and box colliders for settlement infrastructure. */
 export const compileSettlementLots = (
   regime: CivilRegime,
   parcels: readonly WorldCompiledParcel[],
-  entries: readonly PlannedPlacementEntry[],
   retainingWalls: readonly WorldCompiledRetainingWall[],
   fort: WorldCompiledFortification | undefined,
 ): {
   readonly farmPlots: readonly WorldCompiledFarmPlot[];
-  readonly colliders: readonly WorldBoxCollider[];
+  readonly colliders: readonly WorldInfrastructureCollider[];
 } => {
   const farmPlots: WorldCompiledFarmPlot[] = [];
   if (CIVIL_REGIME_PROFILES[regime].hasFarmland) {
@@ -359,5 +350,5 @@ export const compileSettlementLots = (
       if (farm) farmPlots.push(farm);
     }
   }
-  return { farmPlots, colliders: buildLotColliders(entries, retainingWalls, fort) };
+  return { farmPlots, colliders: buildLotColliders(retainingWalls, fort) };
 };

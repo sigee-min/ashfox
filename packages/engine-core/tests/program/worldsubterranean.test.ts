@@ -159,8 +159,8 @@ const testThroughTunnelOverburdenAndLod = (): void => {
 
   // Boundary-derived cave wall colliders must never block carved tunnel centerlines.
   const cColliders = [
-    ...buildChunkBoxColliders(prod, -64, -64, [], []),
-    ...buildChunkBoxColliders(prod, 0, -64, [], []),
+    ...buildChunkBoxColliders(prod, -64, -64, [], []).boxes,
+    ...buildChunkBoxColliders(prod, 0, -64, [], []).boxes,
   ];
   const wallColliders = cColliders.filter((b) => b.kind === 'cave_wall');
   assert.ok(wallColliders.length > 0, 'emits boundary cave_wall colliders');
@@ -372,13 +372,21 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
             wz: number,
             refY: number,
           ) =>
-            | { floorY: number; ceilingY: number; subterranean: boolean; skyAccess: number }
+            | {
+                floorY: number;
+                ceilingY: number;
+                subterranean: boolean;
+                skyAccess: number;
+              }
             | undefined;
           isWalkableAt: (wx: number, wz: number, refY?: number) => boolean | undefined;
           findPath: (
             a: readonly [number, number] | readonly [number, number, number],
             b: readonly [number, number] | readonly [number, number, number],
-          ) => { found: boolean; waypoints: readonly (readonly [number, number, number])[] };
+          ) => {
+            found: boolean;
+            waypoints: readonly (readonly [number, number, number])[];
+          };
           getActiveSubterraneanLights: () => readonly unknown[];
           dispose: () => void;
         }>;

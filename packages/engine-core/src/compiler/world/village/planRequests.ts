@@ -1,3 +1,4 @@
+import { alignPlacementCenter } from '../footprint';
 import { buildPlacementBasements, buildPlacementSubSockets } from './planBasements';
 import type {
   WorldCompiledParcel,
@@ -29,6 +30,7 @@ import {
 } from './siteCheck';
 
 const makePlacementEntry = (
+  env: VillageTerrainEnv,
   settlementName: string,
   req: BuildingRequest,
   cx: number,
@@ -38,37 +40,20 @@ const makePlacementEntry = (
   padElevation: number,
   parcelId?: string,
 ): PlannedPlacementEntry => {
-  const [rx, rz] = [Math.round(cx), Math.round(cz)];
   const cardinalDeg = snapCardinalDeg(facingDeg);
+  const [rx, rz] = alignPlacementCenter([cx, cz], req.footprint, cardinalDeg, -env.size / 2);
   const padY = Math.round(padElevation);
   const intYOffset = Math.round(yOffset);
-  const subVols = buildPlacementBasements(
-    req.alias,
-    req.footprint,
-    req.structureRef,
-    rx,
-    rz,
-    intYOffset,
-    cardinalDeg,
-    padY,
-  );
-  const subSocks = buildPlacementSubSockets(
-    req.alias,
-    req.structureRef,
-    rx,
-    rz,
-    intYOffset,
-    cardinalDeg,
-    padY,
-  );
+  const frame = { position: [rx, padY + intYOffset, rz] as const, facingDeg: cardinalDeg };
+  const subVols = buildPlacementBasements(req.alias, req.footprint, req.structureRef, frame, padY);
+  const subSocks = buildPlacementSubSockets(req.alias, req.structureRef, frame);
   const door = doorThresholdOf([rx, rz], cardinalDeg, req.footprint, 1.5, req.structureRef);
   return {
     placement: {
       settlement: settlementName,
       structure: req.structure,
       alias: req.alias,
-      position: [rx, padY + intYOffset, rz],
-      facingDeg: cardinalDeg,
+      ...frame,
       footprint: req.footprint,
       padElevation: padY,
       maxClearanceDelta: 0,
@@ -107,11 +92,13 @@ const findNearestDrySite = (
           : facingToward([cx, cz], plazaCenter);
       const stats = measureSiteTerrain(env, cx, cz, facing, req.footprint);
       if (stats.outOfBounds || stats.wet || stats.relief > 11.5) continue;
-      if (!isSiteClearOfNeighbors(cx, cz, facing, req.footprint, entries, priorPlacements, edges)) {
+      if (
+        !isSiteClearOfNeighbors(env, cx, cz, facing, req.footprint, entries, priorPlacements, edges)
+      ) {
         continue;
       }
       const padY = Math.round(spec.flatten.elevation ?? Math.max(env.seaLevel + 2, stats.meanH));
-      return makePlacementEntry(spec.name, req, cx, cz, req.offset?.[1] ?? 0, facing, padY);
+      return makePlacementEntry(env, spec.name, req, cx, cz, req.offset?.[1] ?? 0, facing, padY);
     }
   }
   return null;
@@ -204,6 +191,7 @@ const placeAuthoredRequests = (
           file,
         )
       : makePlacementEntry(
+          env,
           spec.name,
           req,
           cx,
@@ -271,7 +259,7 @@ export const tryParcelAtOffset = (
           entries,
           env,
         );
-  return makePlacementEntry(spec.name, req, cx, cz, req.offset?.[1] ?? 0, facing, padY, p.id);
+  return makePlacementEntry(env, spec.name, req, cx, cz, req.offset?.[1] ?? 0, facing, padY, p.id);
 };
 
 const snapAutoBuildingToParcels = (
@@ -375,7 +363,7 @@ const pickBestSpokeCandidate = (
         spec.flatten.elevation !== undefined
           ? rawY
           : Math.max(env.seaLevel + 2, Math.max(st.elev - maxDh, Math.min(st.elev + maxDh, rawY)));
-      return makePlacementEntry(spec.name, req, cx, cz, 0, facing, padY);
+      return makePlacementEntry(env, spec.name, req, cx, cz, 0, facing, padY);
     }
   }
   return null;

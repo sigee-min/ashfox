@@ -1,8 +1,8 @@
 import type { SourceSpan } from '../../project/source/contract';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldLayout } from '../../project/world/parseSpec';
-import type { WorldCompiledPlacement, WorldCompiledSettlement, WorldGatePortal } from './contract';
-import { isPointInPlacement } from './footprint';
+import type { WorldCompiledSettlement, WorldGatePortal } from './contract';
+import { isPointInPlacement, type PlacementBox } from './footprint';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import { worldGridIndex } from './walkability';
 
@@ -53,7 +53,11 @@ const findLegForPoint = (pts2d: readonly Xz[], waypoints: readonly Xz[], target:
 export const insertMissedBridgeWaypoints = (
   pts2d: readonly Xz[],
   waypoints: readonly Xz[],
-  bridges: readonly { readonly x: number; readonly z: number; readonly width: number }[],
+  bridges: readonly {
+    readonly x: number;
+    readonly z: number;
+    readonly width: number;
+  }[],
 ): Xz[] | null => {
   const out = [...waypoints];
   let changed = false;
@@ -215,7 +219,7 @@ export const assertWaypointsClearOfBuildings = (
 
 const markPlacementCells = (
   out: Uint8Array,
-  p: WorldCompiledPlacement,
+  p: PlacementBox,
   gridSize: number,
   size: number,
   margin: number,
@@ -242,14 +246,9 @@ const markFortCells = (
     markPlacementCells(
       out,
       {
-        settlement: s.name,
-        structure: 'tower',
-        alias: t.id,
         position: [t.pos[0], t.baseY, t.pos[1]],
         facingDeg: 0,
         footprint: [t.radius * 2, t.radius * 2],
-        padElevation: t.baseY,
-        maxClearanceDelta: 0,
       },
       gridSize,
       size,
@@ -263,14 +262,9 @@ const markFortCells = (
     markPlacementCells(
       out,
       {
-        settlement: s.name,
-        structure: 'wall',
-        alias: w.id,
         position: [(w.start[0] + w.end[0]) * 0.5, w.baseY, (w.start[1] + w.end[1]) * 0.5],
         facingDeg: yaw,
         footprint: [w.thickness, len],
-        padElevation: w.baseY,
-        maxClearanceDelta: 0,
       },
       gridSize,
       size,

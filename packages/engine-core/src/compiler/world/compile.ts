@@ -341,7 +341,8 @@ const serializeWorldStructures = (
   if (catalog.size === 0) return undefined;
   const out: Record<string, WorldStructureRef> = {};
   for (const key of [...catalog.keys()].sort()) {
-    out[key] = catalog.get(key)!;
+    const ref = catalog.get(key)!;
+    out[ref.id] = ref;
   }
   return out;
 };
