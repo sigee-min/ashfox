@@ -45,25 +45,36 @@ const DEFAULT_INFILL_SPAN: SourceSpan = {
 
 const NON_INFILL_STRUCTURE_RE = /gate|watchtower|tower|camp|fort|wall|ruin/i;
 
-const collectInfillPool = (structures: WorldStructureCatalog): readonly WorldStructureRef[] => {
-  const byId = new Map<string, WorldStructureRef>();
-  for (const ref of structures.values()) {
-    if (!byId.has(ref.id)) byId.set(ref.id, ref);
+interface InfillCandidate {
+  readonly key: string;
+  readonly ref: WorldStructureRef;
+}
+
+const collectInfillPool = (structures: WorldStructureCatalog): readonly InfillCandidate[] => {
+  const sorted = [...structures.entries()].sort((a, b) => compareText(a[0], b[0]));
+  const seenIds = new Set<string>();
+  const all: InfillCandidate[] = [];
+  for (const [key, ref] of sorted) {
+    if (seenIds.has(ref.id)) continue;
+    seenIds.add(ref.id);
+    all.push({ key, ref });
   }
-  const all = [...byId.values()].sort((a, b) => compareText(a.id, b.id));
-  const buildings = all.filter((r) => !NON_INFILL_STRUCTURE_RE.test(r.id));
+  const buildings = all.filter((c) => !NON_INFILL_STRUCTURE_RE.test(c.ref.id));
   return buildings.length > 0 ? buildings : all;
 };
 
 const rankPoolForParcel = (
-  pool: readonly WorldStructureRef[],
+  pool: readonly InfillCandidate[],
   parcel: WorldCompiledParcel,
   h: number,
-): readonly WorldStructureRef[] => {
-  const scored = pool.map((ref) => ({ ref, pref: rolePreference(ref.id, parcel) }));
+): readonly InfillCandidate[] => {
+  const scored = pool.map((candidate) => ({
+    candidate,
+    pref: Math.min(rolePreference(candidate.key, parcel), rolePreference(candidate.ref.id, parcel)),
+  }));
   const bestPref = Math.min(...scored.map((s) => s.pref));
-  const primary = scored.filter((s) => s.pref <= bestPref + 1).map((s) => s.ref);
-  const rest = scored.filter((s) => s.pref > bestPref + 1).map((s) => s.ref);
+  const primary = scored.filter((s) => s.pref <= bestPref + 1).map((s) => s.candidate);
+  const rest = scored.filter((s) => s.pref > bestPref + 1).map((s) => s.candidate);
   const rot = primary.length > 0 ? Math.floor(h * 97) % primary.length : 0;
   return [...primary.slice(rot), ...primary.slice(0, rot), ...rest];
 };
@@ -105,6 +116,37 @@ interface ParcelInfillInput {
   readonly corridors: readonly RoadCorridorSeg[];
 }
 
+const shiftPlacementElevation = (
+  placement: WorldCompiledPlacement,
+  clampedY: number,
+): WorldCompiledPlacement => {
+  const dy = clampedY - placement.padElevation;
+  if (dy === 0) return placement;
+  const [cx, py, cz] = placement.position;
+  return {
+    ...placement,
+    padElevation: clampedY,
+    position: [cx, py + dy, cz] as const,
+    ...(placement.subterraneanVolumes
+      ? {
+          subterraneanVolumes: placement.subterraneanVolumes.map((v) => ({
+            ...v,
+            minY: v.minY + dy,
+            maxY: v.maxY + dy,
+          })),
+        }
+      : {}),
+    ...(placement.subterraneanSockets
+      ? {
+          subterraneanSockets: placement.subterraneanSockets.map((s) => ({
+            ...s,
+            position: [s.position[0], s.position[1] + dy, s.position[2]] as const,
+          })),
+        }
+      : {}),
+  };
+};
+
 const adjustInfillElevation = (
   input: ParcelInfillInput,
   hit: PlannedPlacementEntry,
@@ -132,24 +174,21 @@ const adjustInfillElevation = (
   if (Math.abs(clampedY - hit.placement.padElevation) > 2 || clampedY < input.env.seaLevel + 2) {
     return null;
   }
-  return {
-    ...hit,
-    placement: { ...hit.placement, padElevation: clampedY, position: [cx, clampedY, cz] as const },
-  };
+  return { ...hit, placement: shiftPlacementElevation(hit.placement, clampedY) };
 };
 
 const tryPlaceInfillRef = (
   input: ParcelInfillInput,
   parcel: WorldCompiledParcel,
-  ref: WorldStructureRef,
+  candidate: InfillCandidate,
   span: SourceSpan,
 ): PlannedPlacementEntry | null => {
   const req: BuildingRequest = {
-    structure: ref.id,
+    structure: candidate.key,
     alias: `lot_${parcel.id}`,
-    footprint: [ref.size[0], ref.size[2]],
+    footprint: [candidate.ref.size[0], candidate.ref.size[2]],
     span,
-    structureRef: ref,
+    structureRef: candidate.ref,
   };
   const offsets = req.footprint[0] > parcel.width - 0.5 ? [0, 3, -3, 5, -5] : [0];
   for (const off of offsets) {
@@ -174,7 +213,7 @@ const tryPlaceInfillRef = (
 
 const fillSingleParcel = (
   input: ParcelInfillInput,
-  pool: readonly WorldStructureRef[],
+  pool: readonly InfillCandidate[],
   span: SourceSpan,
   idx: number,
 ): void => {
@@ -183,8 +222,8 @@ const fillSingleParcel = (
   const h = hash2d(parcel.center[0], parcel.center[1], 103);
   if (parcel.parcelKind === 'farmland_plot' && h > 0.25) return;
   if (input.fortified && parcel.districtRole === 'outskirts_farmland') return;
-  for (const ref of rankPoolForParcel(pool, parcel, h)) {
-    const hit = tryPlaceInfillRef(input, parcel, ref, span);
+  for (const candidate of rankPoolForParcel(pool, parcel, h)) {
+    const hit = tryPlaceInfillRef(input, parcel, candidate, span);
     if (!hit) continue;
     input.parcels[idx] = { ...parcel, occupiedBy: hit.placement.alias };
     markOverlappingParcels(hit, hit.placement.alias, input.parcels);

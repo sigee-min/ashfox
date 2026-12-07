@@ -3,6 +3,8 @@ import { compileStructureUnits, parseStructureSource } from '../../src';
 import { compileWorld } from '../../src/compiler/world';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import { ARCH_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
@@ -320,8 +322,8 @@ for (let i = 1; i < parcelMesh.terrain.uv1!.length; i += 2) {
   metroArchLayers.add(Math.round(parcelMesh.terrain.uv1![i]! * 255));
 }
 assert.ok(
-  Array.from(metroArchLayers).some((l) => l >= 44),
-  'placed Structure shells bake directly into chunk arch atlas layers 44..63',
+  ARCH_SURFACE_ROLES.some((r) => metroArchLayers.has(resolveAnyTileLayer(r))),
+  'placed Structure shells bake directly into chunk arch atlas layers',
 );
 
 const run = async () => {
