@@ -246,9 +246,6 @@ export const sealPlacementPads = (village: PlannedVillage, env: VillageTerrainEn
     stampBoxPad(e.placement, env);
     stampCornerVertices(e.placement, env);
   }
-  for (const b of village.synthBuildings) {
-    stampBoxPad({ position: b.position, facingDeg: b.facingDeg, footprint: b.footprint }, env);
-  }
 };
 
 const sealMaskedCell = (mask: Uint8Array, env: LaneStepSealEnv, idx: number, y: number): void => {
@@ -284,15 +281,7 @@ const stampCompiledBuildingMask = (
   env: LaneStepSealEnv,
   mask: Uint8Array,
 ): void => {
-  const boxes = [
-    ...s.placements,
-    ...(s.village?.synthBuildings ?? []).map((b) => ({
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-    })),
-  ];
-  for (const box of boxes) markBoxFootprintMask(box, env, mask);
+  for (const p of s.placements) markBoxFootprintMask(p, env, mask);
   for (const p of s.placements) markCornerVertices(mask, p, env, env);
   for (const p of s.placements) stampDoorThresholdPad(p, env, mask);
 };
@@ -332,20 +321,13 @@ const markCornerVertices = (
   }
 };
 
-/** Marks terrain grid cells overlapping placed or synthesized buildings in a village. */
+/** Marks terrain grid cells overlapping placed buildings in a village. */
 export const buildVillageFootprintMask = (
   village: PlannedVillage,
   env: Pick<VillageTerrainEnv, 'size' | 'cellSize' | 'gridSize'>,
 ): Uint8Array => {
   const mask = new Uint8Array(env.gridSize * env.gridSize);
-  const boxes = [
-    ...village.entries.map((e) => e.placement),
-    ...village.synthBuildings.map((b) => ({
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-    })),
-  ];
+  const boxes = village.entries.map((e) => e.placement);
   for (const box of boxes) {
     const reach = Math.hypot(box.footprint[0], box.footprint[1]) * 0.5 + 1.2;
     for (let gz = 0; gz < env.gridSize; gz += 1) {

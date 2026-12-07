@@ -38,7 +38,7 @@ assert.match(cs, /world_horizon[\s\S]*ShadowCastingMode\.Off/);
 assert.match(cs, /_interior_props[\s\S]*ShadowCastingMode\.Off/);
 assert.match(cs, /world_flora[\s\S]*ShadowCastingMode\.Off/);
 assert.match(cs, /world_leaf_block[\s\S]*ShadowCastingMode\.Off/);
-assert.match(cs, /InteriorCullDistanceM\s*=\s*24f/);
+assert.match(cs, /InteriorCullDistanceM\s*=\s*64f/);
 assert.match(cs, /FloraCullDistanceM\s*=\s*132f/);
 assert.match(cs, /!IsGroundFloraRenderer\(/);
 assert.match(cs, /UpdateInteriorPropCulling\(/);
@@ -66,7 +66,7 @@ assert.match(cs, /cameraPosition \?\? \(Camera\.main != null/);
 // 4. Godot v4: visibility_range LOD0/1/2 + MultiMeshInstance3D settlements + 2-split 145m CSM + 512px reflection
 assert.match(gd, /const LOD0_END_M: float = 48\.0/);
 assert.match(gd, /const LOD1_END_M: float = 128\.0/);
-assert.match(gd, /const INTERIOR_CULL_DIST_M: float = 24\.0/);
+assert.match(gd, /const INTERIOR_CULL_DIST_M: float = 64\.0/);
 assert.match(gd, /const FLORA_CULL_DIST_M: float = 132\.0/);
 assert.match(gd, /if is_ground_flora:\n[\s\S]*gi\.visibility_range_end = FLORA_CULL_DIST_M/);
 assert.match(gd, /gi\.visibility_range_begin = 0\.0/);

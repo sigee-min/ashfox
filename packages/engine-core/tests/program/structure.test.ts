@@ -295,8 +295,13 @@ structure s {
     const interiorNode = gltf.nodes.find((n) => n.name === 's_interior_props');
     assert.ok(interiorNode, 'structure GLB exports explicit *_interior_props node');
     assert.equal(interiorNode.extras?.ashfoxRole, 'interior_props');
-    assert.equal(interiorNode.extras?.cullDistanceM, 28);
+    assert.equal(interiorNode.extras?.cullDistanceM, 64);
     assert.equal(interiorNode.extras?.castShadowInWorld, false);
+    const interiorChildNames = (interiorNode.children ?? []).map((i) => gltf.nodes[i]?.name ?? '');
+    assert.ok(
+      !interiorChildNames.some((n) => n === 's_mesh'),
+      'interior_props must never duplicate exterior shell node',
+    );
     const instanced = gltf.nodes.map(
       (n) => n.extensions?.EXT_mesh_gpu_instancing?.attributes.TRANSLATION,
     );

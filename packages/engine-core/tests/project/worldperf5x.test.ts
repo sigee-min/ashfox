@@ -351,13 +351,13 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
             );
             const interior = new THREE.Group();
             interior.name = 'cottage_interior_props';
-            interior.userData = { ashfoxRole: 'interior_props', cullDistanceM: 28 };
-            interior.add(
-              new THREE.Mesh(
-                new THREE.BoxGeometry(1, 1, 1),
-                new THREE.MeshStandardMaterial({ name: 'table' }),
-              ),
+            interior.userData = { ashfoxRole: 'interior_props', cullDistanceM: 64 };
+            const intMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(1, 1, 1),
+              new THREE.MeshStandardMaterial({ name: 'table', vertexColors: true }),
             );
+            intMesh.name = 'cottage_interior_mesh';
+            interior.add(intMesh);
             g.add(shellLod0, shellLod1, interior);
             return { scene: g };
           }
@@ -402,31 +402,24 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
     const hzMesh = root.getObjectByName('world_horizon')!.children[0] as THREE.Mesh;
     assert.equal(hzMesh.geometry.drawRange.count, 6, 'horizon draws only beyond-radius tile 0_0');
 
-    // Verify zero detached exterior shell InstancedMeshes + 24m interior_props culling
+    // Verify zero detached exterior shell InstancedMeshes + 64m interior_props culling
     const instMeshes: THREE.InstancedMesh[] = [];
     root.traverse((o) => {
       if ((o as THREE.InstancedMesh).isInstancedMesh) instMeshes.push(o as THREE.InstancedMesh);
     });
-    assert.equal(
-      instMeshes.length,
-      0,
-      'exterior building shells baked into chunks (no detached instanced shells)',
-    );
-    const cotAShell = root.getObjectByName('structure_cot_a')!.getObjectByName('cottage_LOD0');
-    assert.equal(
-      cotAShell,
-      undefined,
-      'world placement clones ONLY interior_props, omitting exterior shell meshes',
-    );
+    assert.equal(instMeshes.length, 0, 'no detached exterior shell instanced meshes');
+    const cotHost = root.getObjectByName('structure_cot_a')!;
+    assert.equal(cotHost.getObjectByName('cottage_LOD0'), undefined, 'shell omitted');
     const lod = createLodController();
     lod.attachModel(root, new THREE.Box3().setFromObject(root));
     lod.update(new THREE.Vector3(0, 1, 0));
-    const cotA = root
-      .getObjectByName('structure_cot_a')!
-      .getObjectByName('cottage_interior_props')!;
-    assert.equal(cotA.visible, true, 'interior_props visible <= 24m');
-    lod.update(new THREE.Vector3(26, 1, 0));
-    assert.equal(cotA.visible, false, 'interior_props culled > 24m');
+    const cotA = cotHost.getObjectByName('cottage_interior_props')!;
+    assert.ok(cotA.getObjectByName('cottage_interior_mesh'), 'mounts full interior mesh');
+    assert.equal(cotA.visible, true, 'interior_props visible at origin');
+    lod.update(new THREE.Vector3(60, 1, 0));
+    assert.equal(cotA.visible, true, 'interior_props stays visible <= 64m');
+    lod.update(new THREE.Vector3(66, 1, 0));
+    assert.equal(cotA.visible, false, 'interior_props culled > 64m');
 
     // Moving camera into c_0_0 streams c_0_0, binds its water, culls c_3_3 (> 152m), and keeps XZ sphere chunks visible
     lod.update(new THREE.Vector3(-224, 10, -224));

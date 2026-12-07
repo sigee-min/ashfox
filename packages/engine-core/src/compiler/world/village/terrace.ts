@@ -39,14 +39,6 @@ const collectPadBoxes = (village: PlannedVillage): readonly PadBox[] => {
       padElevation: e.placement.padElevation,
     });
   }
-  for (const b of village.synthBuildings) {
-    boxes.push({
-      position: b.position,
-      facingDeg: b.facingDeg,
-      footprint: b.footprint,
-      padElevation: b.baseY,
-    });
-  }
   for (const t of village.fortification?.towers ?? []) {
     boxes.push({
       position: [t.pos[0], t.baseY, t.pos[1]],

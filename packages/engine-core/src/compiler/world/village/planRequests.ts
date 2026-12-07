@@ -73,6 +73,7 @@ const makePlacementEntry = (
       padElevation: padY,
       maxClearanceDelta: 0,
       doorThreshold: door,
+      ...(parcelId ? { parcelId } : {}),
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
       ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
     },
@@ -217,7 +218,7 @@ const placeAuthoredRequests = (
   return entries;
 };
 
-const tryParcelAtOffset = (
+export const tryParcelAtOffset = (
   spec: WorldSettlementSpec,
   req: BuildingRequest,
   p: WorldCompiledParcel,

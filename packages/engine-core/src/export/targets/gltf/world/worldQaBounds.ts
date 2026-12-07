@@ -73,21 +73,6 @@ const maxSettlementItemHeight = (
       maxY = Math.max(maxY, c.center[1] + c.halfExtents[1]);
     }
   }
-  for (const b of v.synthBuildings ?? []) {
-    if (
-      pointInRotatedBox(
-        wx,
-        wz,
-        b.position[0],
-        b.position[2],
-        b.footprint[0] * 0.5 + 0.5,
-        b.footprint[1] * 0.5 + 0.5,
-        b.facingDeg,
-      )
-    ) {
-      maxY = Math.max(maxY, b.baseY + b.heightM);
-    }
-  }
   return maxY;
 };
 

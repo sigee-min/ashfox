@@ -102,17 +102,6 @@ const isCellBlockedByBuilding = (
     if (s.placements.some((p) => isPointInPlacement(p, wx, wz))) return true;
     const v = s.village;
     if (!v) continue;
-    if (
-      v.synthBuildings?.some((b) =>
-        isPointInPlacement(
-          { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
-          wx,
-          wz,
-        ),
-      )
-    ) {
-      return true;
-    }
     if (v.fortification?.towers.some((t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius)) {
       return true;
     }

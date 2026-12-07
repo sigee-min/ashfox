@@ -449,6 +449,16 @@ const LIT_FURNACES = new Set(['minecraft:furnace', 'minecraft:blast_furnace']);
 /** Every block name in the closed catalog (air excluded). */
 export const knownBlockNames = (): readonly string[] => [...ALL_BLOCKS.keys()];
 
+/**
+ * True when a structure block belongs to the interior overlay (furniture, torches, interior
+ * lights, pressure plates, hanging chains/banners/signs) rather than the exterior terrain shell.
+ */
+export const isInteriorVoxelDescriptor = (desc: BlockDescriptor): boolean =>
+  desc.furniture ||
+  desc.shape === 'torch' ||
+  desc.shape === 'chain' ||
+  (desc.zone === 'interior' && desc.shape !== 'trapdoor');
+
 /** True when the block name of `state` has a catalog descriptor; air counts as known. */
 export const isKnownBlockState = (state: string): boolean => {
   const { name } = parseBlockState(state);

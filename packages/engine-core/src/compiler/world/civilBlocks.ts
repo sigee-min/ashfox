@@ -112,18 +112,6 @@ const collectFoundations = (
         blocks,
       );
     }
-    for (const b of s.village?.synthBuildings ?? []) {
-      emitBoxFoundation(
-        `${s.name}.${b.id}`,
-        b.position,
-        b.facingDeg,
-        b.footprint,
-        b.baseY,
-        input,
-        foundations,
-        blocks,
-      );
-    }
   }
 };
 

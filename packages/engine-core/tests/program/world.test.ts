@@ -95,6 +95,11 @@ const verifyShowcaseWorld = (name: string): void => {
   assert.equal(audit.passed, true, `${name} failed audit gates: ${failed.join(', ')}`);
   assertZeroDammedRiverCells(prod, name);
   for (const s of prod.settlements) {
+    assert.equal(
+      'synthBuildings' in (s.village ?? {}),
+      false,
+      `${name}:${s.name} must never emit synthBuildings`,
+    );
     for (const p of s.placements) {
       assertBuildingRiverBuffer(
         prod,
@@ -102,15 +107,6 @@ const verifyShowcaseWorld = (name: string): void => {
         p.position[0],
         p.position[2],
         p.footprint,
-      );
-    }
-    for (const b of s.village?.synthBuildings ?? []) {
-      assertBuildingRiverBuffer(
-        prod,
-        `${name}:${s.name}.${b.id}`,
-        b.position[0],
-        b.position[2],
-        b.footprint,
       );
     }
   }

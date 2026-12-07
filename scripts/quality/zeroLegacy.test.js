@@ -66,6 +66,16 @@ try {
   );
   writeFile(
     fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/compiler/world/village/synthesis.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
     'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
     'export const old = 1;\n',
   );
@@ -74,18 +84,20 @@ try {
     retiredFileViolations(fixture).map((v) => v.file),
     [
       'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts',
+      'packages/engine-core/src/compiler/world/village/synthesis.ts',
       'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
       'packages/render-core/src/msftLod.ts',
       'scripts/landing/viewer/lod.js',
     ],
   );
-  assert.ok(RETIRED_FILES.length >= 26, 'retired file registry covers all deleted legacy modules');
+  assert.ok(RETIRED_FILES.length >= 29, 'retired file registry covers all deleted legacy modules');
 
   // 3. Retired legacy tokens in production source must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\n",
   );
   writeFile(
     fixture,
@@ -113,6 +125,8 @@ try {
     'packages/engine-core/src/export/bad.ts:emitRecessedHedgeCoreFace',
     'packages/engine-core/src/export/bad.ts:computeCellHullUv',
     'packages/engine-core/src/export/bad.ts:ROAD_BLOCK_PALETTES',
+    'packages/engine-core/src/export/bad.ts:synthBuildings',
+    'packages/engine-core/src/export/bad.ts:WorldCompiledSynthBuilding',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
   ]);
 

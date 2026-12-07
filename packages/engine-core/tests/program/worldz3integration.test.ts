@@ -246,7 +246,7 @@ const settleTs = fs.readFileSync(
   'utf8',
 );
 assert.equal(/buildInstancedShellGroup|mountSingleStructure/.test(settleTs), false);
-assert.match(settleTs, /INTERIOR_PROP_CULL_M = 24/);
+assert.match(settleTs, /INTERIOR_PROP_CULL_M = 64/);
 
 // 5. world_horizon encodes architectural skyline palette layers (`>= 44`) in its vertex UVs.
 const horizonGlb = buildWorldHorizonGlb(prod);

@@ -76,10 +76,6 @@ const expandSettlementYRange = (
   s: WorldProduct['settlements'][number],
   range: [number, number],
 ): void => {
-  for (const sb of s.village?.synthBuildings ?? []) {
-    range[0] = Math.min(range[0], Math.floor(sb.bottomY) - 2);
-    range[1] = Math.max(range[1], Math.ceil(sb.baseY + sb.heightM) + 6);
-  }
   for (const p of s.placements) {
     for (const b of p.subterraneanVolumes ?? [])
       range[0] = Math.min(range[0], Math.floor(b.minY) - 2);

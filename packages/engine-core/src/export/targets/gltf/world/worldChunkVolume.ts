@@ -460,9 +460,7 @@ export const buildChunkVoxelVolume = (
     product.settlements.some((s) =>
       s.placements.some((p) => (p.subterraneanVolumes?.length ?? 0) > 0),
     );
-  const hasBuildings = product.settlements.some(
-    (s) => s.placements.length > 0 || (s.village?.synthBuildings?.length ?? 0) > 0,
-  );
+  const hasBuildings = product.settlements.some((s) => s.placements.length > 0);
   for (let cz = -1; cz <= n; cz += 1) {
     for (let cx = -1; cx <= n; cx += 1) {
       stampColumn(vol, product, scratch, cx, cz, hasSub, hasBuildings, floorTopAll);

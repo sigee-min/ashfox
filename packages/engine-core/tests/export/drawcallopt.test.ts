@@ -117,7 +117,10 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
   assert.ok(tavern && tavern.kind === 'structure');
   const tGlb = buildStructureGlbBytes(tavern.structure);
   const tMetrics = inspectGlbPerformance(tGlb);
-  assert.ok(tMetrics.drawCalls <= 8, `Expected tavern DC <= 8 (was 15), got ${tMetrics.drawCalls}`);
+  assert.ok(
+    tMetrics.drawCalls <= 10,
+    `Expected tavern DC <= 10 (was 15), got ${tMetrics.drawCalls}`,
+  );
   assert.ok(
     tMetrics.samplerCount <= 2,
     `Expected tavern samplers <= 2, got ${tMetrics.samplerCount}`,
@@ -164,11 +167,20 @@ structure prop_hall {
   };
   const glb = buildStructureGlbBytes(withProp);
   const doc = parseGlbJson(glb) as {
-    nodes: { name?: string; mesh?: number }[];
+    nodes: { name?: string; mesh?: number; children?: number[] }[];
     meshes: { name?: string; primitives: { attributes: { POSITION: number } }[] }[];
     accessors: { count: number }[];
   };
   assert.ok(doc.nodes.some((n) => n.name === 'prop_hall_mesh'));
+  const intGroup = doc.nodes.find((n) => n.name === 'prop_hall_interior_props');
+  assert.ok(intGroup, 'unique static custom prop must mount inside *_interior_props');
+  const intMeshNode = (intGroup.children ?? [])
+    .map((idx) => doc.nodes[idx])
+    .find((n) => n?.name === 'prop_hall_interior_mesh');
+  assert.ok(
+    intMeshNode && intMeshNode.mesh !== undefined,
+    'unique static prop bakes into interior mesh',
+  );
   assert.equal(inspectGlbPerformance(glb).samplerCount, 1);
   assert.equal((await validator.validateBytes(glb)).issues.numErrors, 0);
   const baseDoc = parseGlbJson(buildStructureGlbBytes(baseOut)) as typeof doc;

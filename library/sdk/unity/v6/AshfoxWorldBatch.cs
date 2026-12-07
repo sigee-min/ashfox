@@ -11,7 +11,7 @@ namespace Ashfox.Runtime
         public const float RingMetresPerBlockM = 40f;
         public const float ColliderAttachRadiusM = 48f;
         public const float ColliderDetachRadiusM = 64f;
-        public const float InteriorCullDistanceM = 24f;
+        public const float InteriorCullDistanceM = 64f;
         public const float FloraCullDistanceM = 132f;
         public const int CloudLutSize = 256;
         public const int ReflMaxResolutionPx = 512;

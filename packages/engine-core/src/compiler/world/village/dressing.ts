@@ -112,18 +112,6 @@ const hitsVillageEntry = (
       return true;
     }
   }
-  for (const b of village.synthBuildings) {
-    if (
-      isPointInPlacement(
-        { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint },
-        wx,
-        wz,
-        pad,
-      )
-    ) {
-      return true;
-    }
-  }
   for (const t of village.fortification?.towers ?? []) {
     if (Math.hypot(wx - t.pos[0], wz - t.pos[1]) < t.radius + propRad + 0.8) return true;
   }
@@ -386,7 +374,6 @@ const createDressingContext = (
       plinths: [],
       props: [],
       exclusionMasks: masks,
-      synthBuildings: village.synthBuildings,
       ...(village.fortification ? { fortification: village.fortification } : {}),
     },
   };
@@ -427,11 +414,7 @@ export const compileVillageDressing = (
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
 } => {
   const ctx = createDressingContext(village, env, lanes, laneMasks, roads, allSettlements);
-  if (
-    village.entries.length === 0 &&
-    village.synthBuildings.length === 0 &&
-    village.center === 'none'
-  ) {
+  if (village.entries.length === 0 && village.center === 'none') {
     return { props: ctx.props, exclusionMasks: ctx.masks };
   }
   placeCenterFeature(ctx);

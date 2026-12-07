@@ -182,6 +182,7 @@ export interface WorldCompiledPlacement {
   readonly padElevation: number;
   readonly maxClearanceDelta: number;
   readonly doorThreshold?: readonly [number, number];
+  readonly parcelId?: string;
   readonly subterraneanVolumes?: readonly WorldPlacementBasement[];
   readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
 }
@@ -262,36 +263,6 @@ export interface WorldGatePortal {
   readonly position: readonly [number, number, number];
   readonly outwardDir: readonly [number, number];
   readonly width: number;
-}
-
-export type WorldSynthArchetype =
-  | 'rowhouse_gable'
-  | 'rowhouse_hip'
-  | 'civic_keep'
-  | 'rural_homestead'
-  | 'flat_podium'
-  | 'modern_tower';
-
-export interface WorldCompiledSynthBuilding {
-  readonly id: string;
-  readonly parcelId: string;
-  readonly archetype: WorldSynthArchetype;
-  readonly districtRole: WorldDistrictRole;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly footprint: readonly [number, number];
-  readonly heightM: number;
-  readonly floors: number;
-  readonly baseY: number;
-  readonly bottomY: number;
-  readonly roofPitch: number;
-  readonly jettyDepth: number;
-  readonly wallTint: readonly [number, number, number];
-  readonly roofTint: readonly [number, number, number];
-  readonly hasDormer: boolean;
-  readonly hasChimney: boolean;
-  readonly hasAwning: boolean;
-  readonly hasGableStep: boolean;
 }
 
 export interface WorldCompiledRetainingWall {
@@ -398,7 +369,6 @@ interface WorldCompiledVillage {
   readonly props: readonly WorldVillageProp[];
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
   readonly parcels?: readonly WorldCompiledParcel[];
-  readonly synthBuildings?: readonly WorldCompiledSynthBuilding[];
   readonly retainingWalls?: readonly WorldCompiledRetainingWall[];
   readonly staircases?: readonly WorldCompiledStaircase[];
   readonly fortification?: WorldCompiledFortification;

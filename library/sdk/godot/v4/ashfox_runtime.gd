@@ -1086,7 +1086,7 @@ class AshfoxWorldHandle:
 				var mi := cur as MeshInstance3D
 				if _is_under_interior_props(cur, scope):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					(cur as GeometryInstance3D).visibility_range_end = 24.0
+					(cur as GeometryInstance3D).visibility_range_end = AshfoxWorldBatch.INTERIOR_CULL_DIST_M
 					(cur as GeometryInstance3D).visibility_range_end_margin = 1.0
 					(cur as GeometryInstance3D).visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 					(cur as VisualInstance3D).layers = AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK

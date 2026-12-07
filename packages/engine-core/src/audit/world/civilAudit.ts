@@ -28,19 +28,8 @@ const MEDIEVAL_ONLY_PROPS = new Set([
 
 const MAX_1M_STEP_DELTA = 1.05;
 
-const collectBuildingFootprints = (s: WorldCompiledSettlement): WorldCompiledPlacement[] => [
-  ...s.placements,
-  ...(s.village?.synthBuildings ?? []).map((b) => ({
-    settlement: s.name,
-    structure: b.archetype,
-    alias: b.id,
-    position: b.position,
-    facingDeg: b.facingDeg,
-    footprint: b.footprint,
-    padElevation: b.baseY,
-    maxClearanceDelta: 0,
-  })),
-];
+const collectBuildingFootprints = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] =>
+  s.placements;
 
 const isInsideStairZone = (s: WorldCompiledSettlement, x: number, z: number): boolean =>
   (s.village?.staircases ?? []).some((st) => {
@@ -161,9 +150,6 @@ const checkSettlementFlood = (
   for (const p of s.placements) {
     if (isWet(p.position[0], p.position[2])) bad.push(`${s.name}.${p.alias}`);
   }
-  for (const b of s.village?.synthBuildings ?? []) {
-    if (isWet(b.position[0], b.position[2])) bad.push(`${s.name}.${b.id}`);
-  }
 };
 
 const checkFloodedCivilSurfaces = (product: WorldProduct): CivilAuditGateResult => {
@@ -193,10 +179,6 @@ const checkFloodedCivilSurfaces = (product: WorldProduct): CivilAuditGateResult 
 const checkModernEraVillage = (s: WorldCompiledSettlement, bad: string[]): void => {
   const v = s.village!;
   if ((v.farmPlots?.length ?? 0) > 0) bad.push(`${s.name}:farmPlots`);
-  const hasGable = (v.synthBuildings ?? []).some(
-    (b) => b.archetype === 'rowhouse_gable' || b.archetype === 'rowhouse_hip',
-  );
-  if (hasGable) bad.push(`${s.name}:medieval_roof`);
   if (v.props.some((p) => MEDIEVAL_ONLY_PROPS.has(p.asset))) bad.push(`${s.name}:medieval_props`);
 };
 
@@ -209,8 +191,7 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
       checkModernEraVillage(s, bad);
     } else if (s.regime === 'castle_citadel') {
       const hasFort = (v.fortification?.wallSegments.length ?? 0) > 0;
-      const hasKeep = (v.synthBuildings ?? []).some((b) => b.archetype === 'civic_keep');
-      if (!hasFort && !hasKeep) bad.push(`${s.name}:unfortified_citadel`);
+      if (!hasFort) bad.push(`${s.name}:unfortified_citadel`);
     }
   }
   return {

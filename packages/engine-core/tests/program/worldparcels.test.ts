@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource } from '../../src';
+import { compileWorld } from '../../src/compiler/world';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -109,7 +111,8 @@ const audit = evaluateWorldAudit(prod, bundle);
 
 assert.equal(audit.passed, true, `walled_city audit failed: ${JSON.stringify(audit.hardGates)}`);
 
-const city = prod.settlements.find((s) => s.name === 'high_citadel')!.village!;
+const citySettlement = prod.settlements.find((s) => s.name === 'high_citadel')!;
+const city = citySettlement.village!;
 const hamlet = prod.settlements.find((s) => s.name === 'river_hamlet')!.village!;
 
 assert.equal(city.tier, 'walled_city');
@@ -119,8 +122,13 @@ assert.ok(
   `expected >= 16 parcels in city, got ${city.parcels?.length}`,
 );
 assert.ok(
-  (city.synthBuildings?.length ?? 0) >= 8,
-  `expected procedural rowhouses, got ${city.synthBuildings?.length}`,
+  citySettlement.placements.length >= 4,
+  `expected real Structure placements filling city parcels, got ${citySettlement.placements.length}`,
+);
+assert.equal(
+  'synthBuildings' in city,
+  false,
+  'synthBuildings must never exist on compiled village',
 );
 assert.ok((city.fortification?.wallSegments.length ?? 0) >= 4, 'curtain wall segments generated');
 assert.ok((city.fortification?.towers.length ?? 0) >= 4, 'bastion towers generated');
@@ -171,9 +179,10 @@ const runChecks = async () => {
   );
 };
 
-// 2. Genre-agnostic sci-fi / modern metropolis palette compiles cleanly without fantasy assumptions.
+// 2. Genre-agnostic sci-fi / modern metropolis palette compiles cleanly with real Structure assets.
 const SCIFI_METROPOLIS = `ashfox 1
 world metro_sector {
+  import "../structures/tower_block.ashfox" as tower_block;
   terrain { size = 256u; chunk_size = 64u; seed = 42; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 110; elevation = 48; climate = arid; blend = 16; ruggedness = 0.35; }
   settlement sector_alpha {
@@ -185,38 +194,66 @@ world metro_sector {
     plan = plaza_ring;
     center = fountain;
     dressing = medium;
+    buildings { tower_block as sector_core; }
   }
 }`;
-const metroProd = compileTestWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {});
+const towerStruct = compileStructureUnits(
+  'tower_block.ashfox',
+  new Map([
+    [
+      'tower_block.ashfox',
+      parseStructureSource(
+        `ashfox 1
+structure tower_block {
+  size = (7b, 8b, 7b);
+  palette { wall = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (6b, 7b, 6b); block = wall; }
+}`,
+        'tower_block.ashfox',
+      ),
+    ],
+  ]),
+  {},
+  (_o, spec) => spec,
+);
+const metroProd = compileWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {
+  structures: new Map([
+    ['tower_block', { id: 'tower_block', size: towerStruct.grid.size, grid: towerStruct.grid }],
+  ]),
+  file: 'metro.ashfox',
+});
 const metroAudit = evaluateWorldAudit(metroProd);
 assert.equal(
   metroAudit.passed,
   true,
   `sci-fi metropolis audit failed: ${JSON.stringify(metroAudit.hardGates)}`,
 );
-const metro = metroProd.settlements[0]!.village!;
+const metroSettlement = metroProd.settlements[0]!;
+const metro = metroSettlement.village!;
 assert.equal(metro.palette, 'modular_alloy');
 assert.equal(metro.tier, 'metropolis');
-assert.ok((metro.synthBuildings?.length ?? 0) >= 12);
+assert.ok(metroSettlement.placements.length >= 6);
 
-// 3. Hard audit gates detect violations when invariants are broken.
+// 3. Hard audit gates detect violations when skyline hierarchy is inverted across placed structures.
 const brokenSkyline = {
   ...prod,
-  settlements: prod.settlements.map((s) =>
-    s.name === 'high_citadel' && s.village
-      ? {
-          ...s,
-          village: {
-            ...s.village,
-            synthBuildings: (s.village.synthBuildings ?? []).map((b) =>
-              b.districtRole === 'civic_plaza' || b.districtRole === 'citadel_acropolis'
-                ? { ...b, heightM: 2.0, floors: 1 }
-                : { ...b, heightM: 18.0, floors: 5 },
-            ),
-          },
-        }
-      : s,
-  ),
+  structures: {
+    ...(prod.structures ?? {}),
+    tiny_core: { id: 'tiny_core', size: [8, 2, 8] as const },
+    tall_ward: { id: 'tall_ward', size: [8, 20, 8] as const },
+  },
+  settlements: prod.settlements.map((s) => {
+    if (s.name !== 'high_citadel' || !s.village) return s;
+    const byId = new Map((s.village.parcels ?? []).map((p) => [p.id, p]));
+    return {
+      ...s,
+      placements: s.placements.map((pl) => {
+        const role = pl.parcelId ? byId.get(pl.parcelId)?.districtRole : undefined;
+        const isCore = role === 'civic_plaza' || role === 'citadel_acropolis';
+        return { ...pl, structure: isCore ? 'tiny_core' : 'tall_ward' };
+      }),
+    };
+  }),
 };
 const brokenAudit = evaluateWorldAudit(brokenSkyline);
 const skyGate = brokenAudit.hardGates.find((g) => g.id === 'skyline_hierarchy')!;
@@ -276,15 +313,15 @@ for (const g of rayFort.gatehouses) {
   );
 }
 
-// 6. Architectural infill blocks bake directly inside Z^3 chunk voxel terrain mesh (no detached arch_* instanced props).
-assert.ok((metroProd.settlements[0]!.village!.synthBuildings?.length ?? 0) > 0);
+// 6. Real Structure infill blocks bake directly inside Z^3 chunk voxel terrain mesh.
+assert.ok(metroSettlement.placements.length > 0);
 const metroArchLayers = new Set<number>();
 for (let i = 1; i < parcelMesh.terrain.uv1!.length; i += 2) {
   metroArchLayers.add(Math.round(parcelMesh.terrain.uv1![i]! * 255));
 }
 assert.ok(
   Array.from(metroArchLayers).some((l) => l >= 44),
-  'synthBuildings bake directly into chunk arch atlas layers 44..63',
+  'placed Structure shells bake directly into chunk arch atlas layers 44..63',
 );
 
 const run = async () => {
