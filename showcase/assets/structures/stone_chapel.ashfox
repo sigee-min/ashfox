@@ -7,6 +7,7 @@ structure stone_chapel {
   density = 2;
   seed = 1409;
   size = (18b, 34b, 11b);
+  role = chapel;
   data_version = 3955;
 
   outputs = [java_structure, glb];

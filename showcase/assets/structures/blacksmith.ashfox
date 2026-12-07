@@ -8,6 +8,7 @@ structure blacksmith {
   density = 2;
   seed = 303;
   size = (16b, 19b, 15b);
+  role = forge;
   data_version = 3955;
 
   params {

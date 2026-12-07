@@ -23,6 +23,7 @@ import {
   DEFAULT_STRUCTURE_DENSITY,
   MAX_STRUCTURE_DIM,
   MAX_STRUCTURE_VOLUME,
+  STRUCTURE_ROLES,
   StructureInputError,
   type IntVec3,
   type StructureDensity,
@@ -31,6 +32,7 @@ import {
   type StructurePaletteEntry,
   type StructureParamValue,
   type StructurePrefab,
+  type StructureRole,
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
@@ -56,6 +58,7 @@ interface StructureDraft {
   density: StructureDensity | null;
   seed: number | null;
   size: IntVec3 | null;
+  role: StructureRole | null;
   dataVersion: number;
 }
 
@@ -189,6 +192,14 @@ const readSizeVec3 = (expr: AshfoxExpr, file: string): IntVec3 => {
   return [w, h, d];
 };
 
+const readStructureRole = (expr: AshfoxExpr, file: string): StructureRole => {
+  const name = expr.kind === 'path' && expr.segments.length === 1 ? expr.segments[0] : undefined;
+  return (
+    STRUCTURE_ROLES.find((role) => role === name) ??
+    failAst(file, expr.span, 'building role', name ?? expr.kind, [...STRUCTURE_ROLES])
+  );
+};
+
 const SCALAR_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxAssignStmt, draft: StructureDraft) => void>
 > = {
@@ -208,6 +219,11 @@ const SCALAR_HANDLERS: Readonly<
     if (!Number.isSafeInteger(val)) failAst(draft.file, stmt.span, 'integer seed', String(val));
     draft.seed = val;
   },
+  role: (stmt, draft) => {
+    if (draft.kind !== 'structure') failAst(draft.file, stmt.span, 'role on a structure', 'module');
+    if (draft.role !== null) failAst(draft.file, stmt.span, 'single role', stmt.path);
+    draft.role = readStructureRole(stmt.value, draft.file);
+  },
   data_version: (stmt, draft) => {
     const val = exprToNumber(stmt.value, draft.file);
     if (!Number.isSafeInteger(val)) failAst(draft.file, stmt.span, 'integer data_version', '');
@@ -218,10 +234,13 @@ const SCALAR_HANDLERS: Readonly<
 const readScalarAssign = (stmt: AshfoxAssignStmt, draft: StructureDraft): void => {
   const handler = SCALAR_HANDLERS[stmt.path];
   if (!handler)
-    failAst(draft.file, stmt.span, 'size, density, seed, data_version, or outputs', stmt.path, [
-      ...Object.keys(SCALAR_HANDLERS),
-      'outputs',
-    ]);
+    failAst(
+      draft.file,
+      stmt.span,
+      'size, density, seed, role, data_version, or outputs',
+      stmt.path,
+      [...Object.keys(SCALAR_HANDLERS), 'outputs'],
+    );
   handler(stmt, draft);
 };
 
@@ -342,6 +361,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   density: null,
   seed: null,
   size: null,
+  role: null,
   dataVersion: DEFAULT_DATA_VERSION,
 });
 
@@ -384,6 +404,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
     seed: draft.seed ?? 1,
     size: draft.size,
+    ...(draft.role !== null ? { role: draft.role } : {}),
     dataVersion: draft.dataVersion,
     palette: draft.palette,
     prefabs: draft.prefabs,

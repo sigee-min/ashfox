@@ -25,7 +25,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 140);
+assert.equal(virtualLibs.size, 141);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);

@@ -8,6 +8,7 @@ structure thatch_cottage {
   density = 2;
   seed = 1307;
   size = (12b, 18b, 11b);
+  role = dwelling;
   data_version = 3955;
 
   outputs = [java_structure, glb];

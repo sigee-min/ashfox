@@ -1,0 +1,21 @@
+ashfox 1
+// Narrow one-room cottage with its straw gable to the street.
+structure narrow_cottage {
+  import "std/structure/arch/village" as village;
+  import "../module/village/village_trim.ashfox" as trim;
+
+  density = 2;
+  seed = 2101;
+  size = (8b, 11b, 9b);
+  role = dwelling;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  place village.NarrowCottage { at = (0b, 0b, 0b); rotate = 0; }
+  place trim.DoorLantern { at = (3b, 2b, 8b); rotate = 0; }
+}

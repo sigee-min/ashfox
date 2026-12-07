@@ -26,6 +26,8 @@ const copyStructureStandaloneFixtures = (destDir: string): string => {
   for (const rel of [
     'assets/structures/tavern.ashfox',
     'assets/structures/blacksmith.ashfox',
+    'assets/structures/brick_row_house.ashfox',
+    'assets/module/village/village_trim.ashfox',
     'assets/models/wall_lantern.ashfox',
   ]) {
     const target = path.join(destDir, rel);
@@ -48,7 +50,7 @@ const testCheckShowcases = (temp: string): void => {
     entry: { entryName: string };
     audit: { passed: boolean; score: number; grade: string };
   }[];
-  assert.equal(products.filter((p) => p.kind === 'structure').length, 9);
+  assert.equal(products.filter((p) => p.kind === 'structure').length, 15);
   for (const prod of products) {
     if (prod.audit) {
       assert.equal(prod.audit.passed, true, prod.entry.entryName);
@@ -61,6 +63,7 @@ const testCheckShowcases = (temp: string): void => {
   for (const [rel, expectedSize] of [
     ['assets/structures/tavern.ashfox', [19, 22, 17]],
     ['assets/structures/blacksmith.ashfox', [16, 19, 15]],
+    ['assets/structures/brick_row_house.ashfox', [7, 15, 10]],
   ] as const) {
     const json = runJson('check', '--json', path.join(standaloneDir, rel));
     assert.equal(json.ok, true);

@@ -12,6 +12,7 @@ structure mercenary_camp {
   density = 2;
   seed = 2207;
   size = (28b, 12b, 24b);
+  role = camp;
   data_version = 3955;
 
   outputs = [java_structure, glb];

@@ -7,6 +7,7 @@ structure timber_house {
   density = 2;
   seed = 1201;
   size = (14b, 25b, 13b);
+  role = dwelling;
   data_version = 3955;
 
   outputs = [java_structure, glb];

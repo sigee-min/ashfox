@@ -8,6 +8,7 @@ structure tavern {
   density = 2;
   seed = 404;
   size = (19b, 22b, 17b);
+  role = inn;
   data_version = 3955;
 
   params {

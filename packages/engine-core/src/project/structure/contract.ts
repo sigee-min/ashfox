@@ -11,6 +11,25 @@ export const MAX_STRUCTURE_VOLUME = 131_072;
 export const MAX_STRUCTURE_OPS = 16_384;
 export const DEFAULT_DATA_VERSION = 3955;
 
+/** Declared civic role of a building, the one authority settlements plan placement from. */
+export const STRUCTURE_ROLES = [
+  'dwelling',
+  'row_house',
+  'farmhouse',
+  'shop',
+  'inn',
+  'chapel',
+  'hall',
+  'keep',
+  'forge',
+  'barn',
+  'mill',
+  'watchtower',
+  'gate',
+  'camp',
+] as const;
+export type StructureRole = (typeof STRUCTURE_ROLES)[number];
+
 export type CardinalFacing = 'north' | 'south' | 'east' | 'west';
 export type BlockRotation = 0 | 90 | 180 | 270;
 export type MirrorAxis = 'x' | 'z';
@@ -256,6 +275,7 @@ export interface StructureSourceUnit {
   readonly density: StructureDensity;
   readonly seed: number;
   readonly size: IntVec3 | null;
+  readonly role?: StructureRole;
   readonly dataVersion: number;
   readonly palette: Readonly<Record<string, StructurePaletteEntry>>;
   readonly prefabs: readonly StructurePrefab[];

@@ -6,6 +6,7 @@ structure watchtower {
   density = 2;
   seed = 1511;
   size = (11b, 25b, 11b);
+  role = watchtower;
   data_version = 3955;
 
   outputs = [java_structure, glb];

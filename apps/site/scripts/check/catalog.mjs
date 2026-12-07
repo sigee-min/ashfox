@@ -4,7 +4,7 @@ import { exists, walk } from './fs.mjs';
 
 const EXPECTED_DOMAIN_COUNTS = {
   model: 70,
-  structure: 9,
+  structure: 15,
   world: 3,
   vfx: 24,
   sprite: 11,
@@ -115,8 +115,8 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     return;
   }
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 150) {
-    failures.push(`Expected 150 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== 156) {
+    failures.push(`Expected 156 catalog entries, got ${catalogEntries.length}`);
   }
   const actualDomainCounts = {};
   await Promise.all(

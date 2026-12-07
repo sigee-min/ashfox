@@ -7,6 +7,7 @@ structure hay_barn {
   density = 2;
   seed = 1613;
   size = (16b, 18b, 12b);
+  role = barn;
   data_version = 3955;
 
   outputs = [java_structure, glb];
