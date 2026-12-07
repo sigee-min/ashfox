@@ -56,6 +56,8 @@ export interface WorldStreamerDeps {
   readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
   readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
   readonly isDisposed: () => boolean;
+  readonly bindWindowMaterials: (root: THREE.Object3D) => void;
+  readonly unbindWindowMaterials: (root: THREE.Object3D) => void;
 }
 
 export function createWorldStreamer(deps: WorldStreamerDeps) {
@@ -153,13 +155,16 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     );
     initPartTextures(chunkRoot, deps.getRenderer(), root);
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
+    deps.bindWindowMaterials(chunkRoot);
     const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
     const subData = decodeAshfoxSubSpans(task.subBytes);
     if (heightField) {
       const bins = (root.userData as { heightBins?: unknown }).heightBins;
       if (!bins || bins instanceof Map) {
         const map =
-          bins instanceof Map ? bins : ((root.userData as { heightBins?: Map<string, unknown> }).heightBins = new Map());
+          bins instanceof Map
+            ? bins
+            : ((root.userData as { heightBins?: Map<string, unknown> }).heightBins = new Map());
         map.set(task.key, heightField);
       }
     }
@@ -245,7 +250,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.nav.bin`, worldBaseUrl))
               : Promise.resolve(undefined);
             const hPromise = deps.streamSidecars
-              ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.height.bin`, worldBaseUrl))
+              ? fetchOptBytes(
+                  fetchFn,
+                  resolveRelUrl(`chunks/c_${cx}_${cz}.height.bin`, worldBaseUrl),
+                )
               : Promise.resolve(undefined);
             const subPromise =
               deps.streamSidecars && meta.subBinPath
@@ -319,6 +327,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       (root.userData as { heightBins?: never }).heightBins,
     );
     loaded.delete(key);
+    deps.unbindWindowMaterials(entry.handle.root);
     entry.handle.root.removeFromParent();
     templates.release(entry.template);
     templates.invalidate(entry.url);
@@ -363,7 +372,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       );
       if (dx * dx + dz * dz > dropSq) unloadChunk(entry.handle.cx, entry.handle.cz);
     }
-    const candidates: { readonly meta: AshfoxWorldChunkMeta; readonly priority: number }[] = [];
+    const candidates: {
+      readonly meta: AshfoxWorldChunkMeta;
+      readonly priority: number;
+    }[] = [];
     for (const meta of manifest.chunks) {
       const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
       const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
@@ -372,7 +384,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5 - pos.z;
       const dist = Math.hypot(cxW, czW);
       const dot = hasFwd && dist > 1e-4 ? (cxW * fwdX + czW * fwdZ) / dist : 0;
-      candidates.push({ meta, priority: dist * (dot > 0 ? 1 - 0.35 * dot : 1) });
+      candidates.push({
+        meta,
+        priority: dist * (dot > 0 ? 1 - 0.35 * dot : 1),
+      });
     }
     candidates.sort((a, b) => a.priority - b.priority);
     const loads = candidates.map((c) => loadChunk(c.meta.cx, c.meta.cz, c.priority));

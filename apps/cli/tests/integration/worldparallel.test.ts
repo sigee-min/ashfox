@@ -20,14 +20,33 @@ const sha256 = (data: Uint8Array | string): string =>
     .update(typeof data === 'string' ? Buffer.from(data, 'utf8') : data)
     .digest('hex');
 
-const structureSource = (id: string, w: number, d: number): string =>
-  `ashfox 1\nstructure ${id} {\n  size = (${w}b, 4b, ${d}b);\n  data_version = 3955;\n` +
-  '  palette { stone = "minecraft:stone_bricks"; }\n' +
-  `  box { from = (0b, 0b, 0b); to = (${w - 1}b, 0b, ${d - 1}b); block = stone; }\n}\n`;
+const structureSource = (id: string, w: number, d: number, stone: string): string =>
+  `ashfox 1
+structure ${id} {
+  size = (${w}b, 5b, ${d}b);
+  data_version = 3955;
+  palette {
+    stone = "minecraft:${stone}";
+    timber = "minecraft:spruce_log";
+    glass = "minecraft:glass_pane";
+  }
+  floor ground {
+    y = 0b; height = 4b;
+    room main {
+      from = (1b, 1b); size = (${w - 2}b, ${d - 2}b); kind = living;
+      floor = stone; wall = stone; frame = timber; ceiling = timber;
+      interior { pendant diffuse { on = center; drop = 0.75; } }
+    }
+    facade main.south {
+      window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = stone; }
+    }
+  }
+}
+`;
 
 const STRUCTURES = [
-  { name: 'tavern', source: structureSource('tavern', 9, 7) },
-  { name: 'blacksmith', source: structureSource('blacksmith', 7, 6) },
+  { name: 'tavern', source: structureSource('tavern', 9, 7, 'stone_bricks') },
+  { name: 'blacksmith', source: structureSource('blacksmith', 7, 6, 'deepslate_bricks') },
 ];
 
 const structuresForWorld = () =>
@@ -280,6 +299,20 @@ const runTests = async (): Promise<void> => {
     maxWorkers: 2,
   });
 
+  assert.ok(product.worldState.interiorLights?.length);
+  const chunkJson = (bytes: Uint8Array): string => {
+    const header = Buffer.from(bytes);
+    return header.toString('utf8', 20, 20 + header.readUInt32LE(12));
+  };
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('ashfoxTrimCount')),
+  );
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_glass')),
+  );
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_distant')),
+  );
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 

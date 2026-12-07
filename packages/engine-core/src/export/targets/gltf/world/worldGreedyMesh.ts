@@ -1,3 +1,4 @@
+import { resolveAnyTileLayer, WORLD_GLASS_LAYER, WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
@@ -162,6 +163,8 @@ const computeCaveQuadSkyAccess = (
   return s0 < 0.999 || s1 < 0.999 || s2 < 0.999 || s3 < 0.999 ? [s0, s1, s2, s3] : undefined;
 };
 
+const COARSE_GLAZING_BACKING = resolveAnyTileLayer('arch_iron');
+
 const emitFaceSliceQuad = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
@@ -184,12 +187,16 @@ const emitFaceSliceQuad = (
   const wm = w * vol.stepM;
   const hm = h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
+  const backing =
+    layer === WORLD_GLASS_LAYER || layer === WORLD_WINDOW_GLOW_LAYER
+      ? COARSE_GLAZING_BACKING
+      : layer;
   pushTerrainQuad(
     buf,
     corners,
     FACE_SPECS[faceIdx]!.normal,
     [0, 0, wm, 0, wm, hm, 0, hm],
-    aoQuadUv1(a0, a1, a2, a3, layer),
+    aoQuadUv1(a0, a1, a2, a3, backing),
     a0 + a2 < a1 + a3,
     computeCaveQuadSkyAccess(product, corners),
   );

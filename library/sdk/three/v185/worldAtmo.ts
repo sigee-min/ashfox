@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getWorldLighting } from './worldLights';
+import { createWorldSunShafts } from './worldSunShafts';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import worldSkyVertRaw from './shaders/worldSky.vert.glsl';
 import worldSkyFragRaw from './shaders/worldSky.frag.glsl';
@@ -335,6 +337,8 @@ export function createAshfoxWorldAtmosphere(
   let savedEnvIntensity = 1;
   let savedBg: THREE.Scene['background'] = null;
   let savedFog: THREE.Scene['fog'] = null;
+  let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
+  let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
   let elapsed = 0;
@@ -534,6 +538,10 @@ export function createAshfoxWorldAtmosphere(
         root.userData as
           { worldMeta?: { size?: number; worldState?: AshfoxWorldStateMeta } } | undefined
       )?.worldMeta;
+      sunShafts?.dispose();
+      sunShafts = meta?.worldState?.sunShafts?.length
+        ? createWorldSunShafts(root, meta.worldState.sunShafts)
+        : undefined;
       worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
       applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning));
@@ -550,6 +558,8 @@ export function createAshfoxWorldAtmosphere(
       enabled = false;
       applyEnabled();
       attached = false;
+      sunShafts?.dispose();
+      sunShafts = undefined;
       worldRoot = null;
       fog = null;
       envRT?.dispose();
@@ -568,6 +578,8 @@ export function createAshfoxWorldAtmosphere(
       if (!attached || !enabled) return;
       elapsed += delta;
       (skyMat.uniforms.uTime as { value: number }).value = elapsed;
+      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
+      sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
       sky.position.copy(camera.position);
       ensureCsm(camera);
@@ -575,7 +587,10 @@ export function createAshfoxWorldAtmosphere(
     },
     setStage(plain, opts) {
       if (!attached || !plain) return;
-      applyStage(plain, opts?.weatherMultiplier ?? 1);
+      const weather = opts?.weatherMultiplier ?? 1;
+      shaftWeather = 1 / (weather * weather);
+      applyStage(plain, weather);
+      if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
       if (opts?.bake) {
         bakeEnvironment();
         if (enabled) applyEnabled();
@@ -586,7 +601,10 @@ export function createAshfoxWorldAtmosphere(
       const meta = (
         worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined
       )?.worldMeta;
-      applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning), 1);
+      shaftWeather = 1;
+      const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning);
+      applyStage(stage, 1);
+      if (worldRoot) getWorldLighting(worldRoot)?.setStage(stage.stage);
       bakeEnvironment();
       if (enabled) applyEnabled();
       return true;

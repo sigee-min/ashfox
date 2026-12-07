@@ -135,7 +135,7 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const dec = decodePngBytesRgba(scaled.baseColorPng)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
-assert.deepEqual([SPEC.width, SPEC.height], [1024, 1024]);
+assert.deepEqual([SPEC.width, SPEC.height], [1024, 2048]);
 
 const decoded = (png: Uint8Array): DecodedPngRgba => {
   const img = decodePngBytesRgba(png);
@@ -171,8 +171,8 @@ assert.equal(
   ATLAS_SLOT_COUNT,
 );
 assert.ok(
-  ATLAS_SLOT_COUNT <= 64,
-  `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (1024x1024 8x8 sheet)`,
+  ATLAS_SLOT_COUNT < 127,
+  `atlas slot count ${ATLAS_SLOT_COUNT} must fit in the greedy face key`,
 );
 
 for (const role of PROP_SURFACE_ROLES) {

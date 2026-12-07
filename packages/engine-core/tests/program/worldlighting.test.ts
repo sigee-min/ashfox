@@ -1,0 +1,234 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as THREE from 'three';
+import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
+import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
+import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
+import { compileWorld } from '../../src/compiler/world';
+import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
+import { alignPlacementCenter, placementWorldPoint } from '../../src/compiler/world/footprint';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
+import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { buildWorldWindowMaterial } from '../../src/export/targets/gltf/world/worldChunk';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { parseWorldSource } from '../../src/project/world';
+
+const root = resolve(__dirname, '../../../..');
+const readSource = (file: string): string | undefined => {
+  try {
+    return readFileSync(resolve(root, file), 'utf8');
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    return undefined;
+  }
+};
+
+interface ChunkLightingHeader {
+  readonly meshes: readonly { readonly extras?: { readonly ashfoxTrimCount?: number } }[];
+  readonly materials: readonly {
+    readonly name?: string;
+    readonly alphaMode?: string;
+    readonly pbrMetallicRoughness: { readonly baseColorFactor?: readonly number[] };
+    readonly extras?: { readonly ashfoxWindowGlow?: readonly number[] };
+  }[];
+}
+
+const testShowcaseChunkLighting = (product: WorldProduct): void => {
+  const { chunksPerAxis } = product.heightfield;
+  let trims = 0;
+  let near = 0;
+  let far = 0;
+  for (let z = 0; z < chunksPerAxis; z += 1) {
+    for (let x = 0; x < chunksPerAxis; x += 1) {
+      const chunk = buildWorldChunkArtifact(product, x, z);
+      const label = `${product.id} ${chunk.glbPath}`;
+      assert.ok(chunk.glbBytes.length < 1_500_000, `${label} bytes: ${chunk.glbBytes.length}`);
+      const bytes = Buffer.from(chunk.glbBytes);
+      const doc = JSON.parse(
+        bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
+      ) as ChunkLightingHeader;
+      for (const mesh of doc.meshes) trims += mesh.extras?.ashfoxTrimCount ?? 0;
+      for (const material of doc.materials) {
+        if (material.name === 'world_window_glass') {
+          assert.equal(material.alphaMode, 'BLEND', label);
+          const alpha = material.pbrMetallicRoughness.baseColorFactor?.[3] ?? 1;
+          assert.ok(alpha > 0 && alpha < 1, label);
+          near += 1;
+        }
+        if (material.name === 'world_window_distant') {
+          assert.ok((material.extras?.ashfoxWindowGlow?.[0] ?? 0) > 0.5, label);
+          far += 1;
+        }
+      }
+    }
+  }
+  assert.ok(trims && near && far, `${product.id}: trims=${trims} near=${near} far=${far}`);
+};
+
+const testPlacementAlignment = (product: WorldProduct): void => {
+  const settlement = product.settlements.find((entry) =>
+    entry.placements.some((p) => p.structure === 'tavern'),
+  )!;
+  const template = settlement.placements.find((p) => p.structure === 'tavern')!;
+  const bounds = { minX: -64, maxX: 64, minZ: -64, maxZ: 64 };
+  const forFacing = (facingDeg: WorldPlacementFacing) => {
+    const [x, z] = alignPlacementCenter([0, 0], template.footprint, facingDeg, -64);
+    const placement = { ...template, position: [x, 0, z] as const, facingDeg };
+    const world = { ...product, settlements: [{ ...settlement, placements: [placement] }] };
+    const mesh = createTerrainMeshBuffers();
+    emitChunkArchTrims(world, mesh, createTerrainMeshBuffers(), bounds);
+    assert.ok(mesh.positions.length > 100);
+    return { placement, points: mesh.positions };
+  };
+  const baseline = forFacing(0);
+  for (const facing of [90, 180, 270] as const) {
+    const rotated = forFacing(facing);
+    const inverse = { position: [0, 0, 0] as const, facingDeg: (360 - facing) % 360 };
+    const identity = { position: [0, 0, 0] as const, facingDeg: 0 };
+    const canonical = ({ placement, points }: typeof baseline, frame: typeof inverse) => {
+      const [dx, dy, dz] = placement.position;
+      const set = new Set<string>();
+      for (let i = 0; i < points.length; i += 3) {
+        const pos = placementWorldPoint(frame, [
+          points[i]! - dx,
+          points[i + 1]! - dy,
+          points[i + 2]! - dz,
+        ]);
+        set.add(pos.map((v) => v.toFixed(8)).join(','));
+      }
+      return set;
+    };
+    assert.deepEqual(
+      canonical(rotated, inverse),
+      canonical(baseline, identity),
+      `trim facing ${facing}`,
+    );
+  }
+};
+
+const testCompiledLights = (product: WorldProduct): void => {
+  const settlement = product.settlements.find((entry) =>
+    entry.placements.some((p) => p.structure === 'tavern'),
+  )!;
+  const placement = settlement.placements.find((p) => p.structure === 'tavern')!;
+  const grid = product.structures?.tavern?.grid;
+  assert.ok(grid?.interiors?.length);
+  const room = grid.interiors[0]!;
+  const hooks: PlayableInteriorHook[] = ['hearth', 'pendant', 'candle'].map((fixture, n) => ({
+    kind: 'toggle_light',
+    id: fixture,
+    light_id: `${room.room_id}:${fixture}`,
+    position: [n + 1, 4, 2],
+    color: '#ffffff',
+    default_on: true,
+  }));
+  const [key, fill, accent] = collectInteriorLights(
+    {
+      ...grid,
+      interiors: [{ ...room, playable_meta: { ...room.playable_meta, hooks } }],
+    },
+    [],
+  );
+  assert.ok(key!.radius > fill!.radius && fill!.radius > accent!.radius);
+  assert.ok(key!.intensity > fill!.intensity && fill!.intensity > accent!.intensity);
+  assert.equal(new Set([key!.color, fill!.color, accent!.color]).size, 3);
+  const compiled = collectInteriorLights(grid, []);
+  assert.ok(
+    compiled.some((light) => light.intensity === fill!.intensity),
+    'actual pendant classification',
+  );
+  for (const fixture of compiled) {
+    const id = `${settlement.name}/${placement.alias}/${fixture.id}`;
+    const worldLight = product.worldState.interiorLights?.find((light) => light.id === id);
+    assert.deepEqual(worldLight?.position, placementWorldPoint(placement, fixture.position));
+  }
+  assert.ok(product.worldState.sunShafts?.length);
+  assert.ok(product.worldState.nightLights.every((light) => light.sourceKind !== 'building'));
+};
+
+const testThreeLightBudget = (): void => {
+  const root = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera();
+  const fixture = (x: number): AshfoxWorldNightLight => ({
+    id: String(x),
+    sourceKind: 'building',
+    position: [x, 0, 0],
+    color: '#ffab54',
+    radius: 20,
+    intensity: 40,
+    shadow: true,
+    flicker: 0.07,
+  });
+  const lighting = createWorldLighting(root, {
+    defaultStage: 'noon',
+    timeStages: [],
+    weatherPresets: [],
+    interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
+    nightLights: [fixture(51)],
+  });
+  const points = () =>
+    root
+      .getObjectsByProperty('type', 'PointLight')
+      .filter((obj): obj is THREE.PointLight => obj instanceof THREE.PointLight && obj.visible);
+  lighting.update(camera, 1 / 60);
+  assert.deepEqual(
+    points().map((point) => point.position.x),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+  assert.equal(points().filter((point) => point.castShadow).length, 2);
+  camera.position.x = 50;
+  lighting.update(camera, 1);
+  lighting.update(camera, 1);
+  assert.equal(points().length, 0, 'outdoor light sleeps during daylight');
+  const material = new THREE.MeshStandardMaterial();
+  material.userData.ashfoxWindowGlow = [0.85, 0.3, 0.08];
+  const window = new THREE.Mesh(new THREE.BufferGeometry(), material);
+  lighting.bindWindows(window);
+  assert.equal(window.material.emissive.r, 0);
+  lighting.setStage('night');
+  lighting.update(camera, 1);
+  assert.equal(points().length, 1);
+  assert.ok(points()[0]!.intensity > 30);
+  assert.equal(window.material.emissive.r, 0.85);
+  assert.equal(material.emissive.r, 0, 'shared template state stays independent');
+  lighting.dispose();
+  assert.equal(points().length, 0);
+  window.geometry.dispose();
+  material.dispose();
+};
+
+const run = async (): Promise<void> => {
+  testThreeLightBudget();
+  assert.ok(buildWorldWindowMaterial(false, 1).emissiveFactor![0] > 0.5);
+  assert.notEqual(
+    resolveAnyTileLayer('chiseled_stone_bricks'),
+    resolveAnyTileLayer('stone_bricks'),
+  );
+  assert.notEqual(resolveAnyTileLayer('dark_oak_log_side'), resolveAnyTileLayer('spruce_log_side'));
+  await waitForMeshoptEncoder();
+  for (const id of ['thornhold_basin', 'frostspire_basin', 'aethelgard_openworld']) {
+    const file = `showcase/assets/worlds/${id}.ashfox`;
+    const source = parseWorldSource(readSource(file)!, file);
+    const { structures } = resolveWorldStructures(source, file, readSource);
+    const product = compileWorld(source, { structures, file });
+    if (id === 'thornhold_basin') {
+      testPlacementAlignment(product);
+      testCompiledLights(product);
+    }
+    testShowcaseChunkLighting(product);
+  }
+};
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = run();
+if (Array.isArray(bucket)) bucket.push(pending);
+else
+  pending.catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

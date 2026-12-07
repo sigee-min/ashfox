@@ -1,5 +1,6 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { MeshCtx, NonFullScratch } from '../mesh/batch';
+import { pushOrientedQuad, type MeshCtx, type NonFullScratch } from '../mesh/batch';
+import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
 import type { StructureRoomMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
 import { isInteriorRoomAirCell } from '../interior/shell';
@@ -17,6 +18,9 @@ import {
   emitChimneyCaps,
   emitRoofEavesAndBargeboards,
   emitTrimBox,
+  emitStructureTrimBox,
+  type TrimBoxEmitter,
+  type TrimStrutEmitter,
   emitTrimSpecs,
   emitTrimStrip,
   scanTrimDirRows,
@@ -66,7 +70,11 @@ const emitPilasterRunBoxes = (
         t,
         pos,
         smp,
-        { ...s, from: [s.from[0], yLo, s.from[2]], to: [s.to[0], yHi, s.to[2]] },
+        {
+          ...s,
+          from: [s.from[0], yLo, s.from[2]],
+          to: [s.to[0], yHi, s.to[2]],
+        },
         skips[i]!,
       ),
     0,
@@ -321,6 +329,30 @@ const emitJettyCorbels = (t: TrimCtx): number => {
   return count;
 };
 
+const structureStrutEmitter =
+  (ctx: MeshCtx, scratch: NonFullScratch): TrimStrutEmitter =>
+  (tile, quads, [x, y, z], dir) => {
+    const shade = computeFaceShade(
+      ctx.grid,
+      ctx.descriptors,
+      ctx.lighting,
+      x,
+      y,
+      z,
+      dir,
+      false,
+      ctx.maxY,
+      false,
+      scratch.colors,
+      SHARED_FACE_SHADE,
+    );
+    const batch = ctx.batches.get('opaque', tile);
+    for (const q of quads) {
+      pushOrientedQuad(batch, q.v0, q.v1, q.v2, q.v3, q.normal, q.uvs, shade.colors);
+    }
+    return quads.length;
+  };
+
 /** Emit all data-driven facade craft trim layers plus framing, quoins, gable windows, eaves, and crowns. */
 export const emitArchitecturalTrims = (
   ctx: MeshCtx,
@@ -328,7 +360,25 @@ export const emitArchitecturalTrims = (
   profile: TrimProfile = resolveStructureTrimProfile(ctx.grid),
   articulatedGables?: Set<string>,
 ): number => {
-  const t: TrimCtx = { ctx, scratch, profile };
+  return emitTrimBoxes(
+    ctx,
+    (pos, sample, spec, tile, skip) =>
+      emitStructureTrimBox(ctx, scratch, pos, sample, spec, tile, skip),
+    structureStrutEmitter(ctx, scratch),
+    profile,
+    articulatedGables,
+  );
+};
+
+/** Visits the same architectural boxes before target-specific tessellation. */
+export const emitTrimBoxes = (
+  ctx: TrimCtx['ctx'],
+  emitBox: TrimBoxEmitter,
+  emitStrut: TrimStrutEmitter,
+  profile: TrimProfile = resolveStructureTrimProfile(ctx.grid),
+  articulatedGables?: Set<string>,
+): number => {
+  const t: TrimCtx = { ctx, emitBox, emitStrut, profile };
   const beltLevels = collectBeltCourseLevels(ctx.grid);
   const beltSet = new Set<number>(beltLevels);
   return (

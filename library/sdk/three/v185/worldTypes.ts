@@ -78,12 +78,31 @@ export interface AshfoxWorldNightLight {
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
+  readonly flicker?: number;
+  readonly shadow?: boolean;
+}
+
+type WorldLightingVector = readonly [number, number, number];
+
+export interface AshfoxWorldSunShaft {
+  readonly corners: readonly [
+    WorldLightingVector,
+    WorldLightingVector,
+    WorldLightingVector,
+    WorldLightingVector,
+  ];
+  readonly inward: WorldLightingVector;
+  readonly roomMin: WorldLightingVector;
+  readonly roomMax: WorldLightingVector;
+  readonly alpha: number;
 }
 
 export interface AshfoxWorldStateMeta {
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];
   readonly weatherPresets: readonly AshfoxWorldWeatherPreset[];
+  readonly interiorLights?: readonly AshfoxWorldNightLight[];
+  readonly sunShafts?: readonly AshfoxWorldSunShaft[];
   readonly nightLights: readonly AshfoxWorldNightLight[];
   readonly subterraneanLights?: readonly AshfoxWorldNightLight[];
 }
@@ -264,6 +283,10 @@ export interface AshfoxWorldLoadOptions {
   readonly camera?: THREE.Camera;
   readonly enableAtmosphere?: boolean;
   readonly enablePost?: boolean;
+  readonly lighting?: {
+    readonly maxLights?: number;
+    readonly shadowLights?: 0 | 1 | 2;
+  };
 }
 
 export interface AshfoxWorldHandle {

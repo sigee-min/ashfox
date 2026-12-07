@@ -1,9 +1,5 @@
 import * as THREE from 'three';
-import {
-  cloneAshfoxScene,
-  type AshfoxTemplate,
-  type AshfoxTemplateCache,
-} from './assets';
+import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { resolveRelUrl } from './helpers';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
@@ -18,6 +14,7 @@ import {
   registerWaterPostEntries,
   unregisterWaterPostEntries,
 } from './worldFlora';
+import { createWorldLighting } from './worldLights';
 import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
 import {
@@ -42,10 +39,7 @@ import {
   createAshfoxWaterMaterial,
   extractWaterRippleMap,
 } from './worldWater';
-import {
-  createAshfoxPlanarWaterController,
-  type AshfoxWaterHeightBins,
-} from './worldWaterPlanar';
+import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
 
 function createWorldHandle(
@@ -94,6 +88,7 @@ function createWorldHandle(
     root.add(canopy);
   }
   parent.add(root);
+  const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
   bindWorldRootPom(root, root);
 
   const waterMeshes = new Set<THREE.Mesh>();
@@ -108,7 +103,9 @@ function createWorldHandle(
   const planarWater = createAshfoxPlanarWaterController();
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
   const floraTimeUniform = { value: 0 };
-  const floraSunDirUniform = { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() };
+  const floraSunDirUniform = {
+    value: new THREE.Vector3(0.45, 0.78, -0.42).normalize(),
+  };
   const floraClones = new Map<THREE.Material, THREE.Material>();
 
   const syncWaterBinding = (): void => {
@@ -197,6 +194,14 @@ function createWorldHandle(
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer);
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(true);
+      const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
+      const weather = manifest.worldState?.weatherPresets.find((w) => w.preset === activeWeather);
+      if (
+        st &&
+        (activeTime !== manifest.worldState?.defaultStage || (weather?.fogMultiplier ?? 1) !== 1)
+      ) {
+        atmosphere.setStage(st, { weatherMultiplier: weather?.fogMultiplier ?? 1, bake: true });
+      }
     }
     if (renderer && !post && worldOpts?.enablePost !== false) {
       post = createAshfoxWorldPost(renderer, scene);
@@ -211,28 +216,29 @@ function createWorldHandle(
     const uwClarity =
       exportedWaterCfg?.underwaterClarity ?? SDK_DEFAULT_WATER_SETTINGS.underwaterClarity;
     const uw = planarWater.updateUnderwater(s, c, activeWaterMats, uwClarity);
-    const ud = s.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
+    const ud = s.userData as {
+      __ashfoxUnderwater?: number;
+      __ashfoxUnderwaterTime?: number;
+    };
     ud.__ashfoxUnderwater = uw;
     ud.__ashfoxUnderwaterTime = waterElapsed;
     planarWater.renderReflection(r, s, c, activeWaterMats, waterMeshes);
   };
   const sceneUd = scene.userData as {
-    __ashfoxBeforeRender?: Array<
-      (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void
-    >;
+    __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
   };
   (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
   const shouldAttachAtmo = worldOpts?.enableAtmosphere ?? Boolean(initRenderer);
   if (shouldAttachAtmo) attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
 
-  const applyAtmo = (): void => {
+  const applyAtmo = (bake = false): void => {
     const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
     const wt = manifest.worldState?.weatherPresets.find((w) => w.preset === activeWeather);
     if (!st) return;
     const mult = wt?.fogMultiplier ?? 1;
     const density = st.fogDensity * mult;
     if (atmosphere) {
-      atmosphere.setStage(st, { weatherMultiplier: mult });
+      atmosphere.setStage(st, { weatherMultiplier: mult, bake });
       syncWaterAtmo();
       return;
     }
@@ -266,12 +272,11 @@ function createWorldHandle(
       horizonTiles.refresh(loadedKeys);
     },
     isDisposed: () => disposed,
+    bindWindowMaterials: lighting.bindWindows,
+    unbindWindowMaterials: lighting.unbindWindows,
   });
 
-  const updateWater = (
-    dt: number,
-    speed = 0.08 * SDK_DEFAULT_WATER_SETTINGS.flowSpeed,
-  ): void => {
+  const updateWater = (dt: number, speed = 0.08 * SDK_DEFAULT_WATER_SETTINGS.flowSpeed): void => {
     if (disposed || !(dt > 0)) return;
     waterElapsed += dt;
     floraTimeUniform.value += dt;
@@ -307,8 +312,10 @@ function createWorldHandle(
     setTimeStage(stage) {
       const hit = manifest.worldState?.timeStages.find((s) => s.stage === stage);
       if (!hit) return undefined;
+      if (activeTime === stage) return hit;
       activeTime = stage;
-      applyAtmo();
+      lighting.setStage(stage);
+      applyAtmo(true);
       return hit;
     },
     setWeather(preset) {
@@ -341,7 +348,10 @@ function createWorldHandle(
       const uwClarity =
         exportedWaterCfg?.underwaterClarity ?? SDK_DEFAULT_WATER_SETTINGS.underwaterClarity;
       const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, uwClarity);
-      const ud = scene.userData as { __ashfoxUnderwater?: number; __ashfoxUnderwaterTime?: number };
+      const ud = scene.userData as {
+        __ashfoxUnderwater?: number;
+        __ashfoxUnderwaterTime?: number;
+      };
       ud.__ashfoxUnderwater = uw;
       ud.__ashfoxUnderwaterTime = waterElapsed;
       if (camera) {
@@ -361,7 +371,8 @@ function createWorldHandle(
           ownedWaterMat.uniforms.uCameraSubterraneanFactor.value = subFactor;
         }
       }
-      atmosphere?.update(camera, dt);
+      if (atmosphere) atmosphere.update(camera, dt);
+      else lighting.update(camera, dt);
     },
     findPath: (fromPt, toPt) => findWorldPathMultiLayer(manifest.navGraph, fromPt, toPt),
     heightAt(wx, wz, refY) {
@@ -387,7 +398,8 @@ function createWorldHandle(
     },
     zonesAt: (wx, wz) =>
       (manifest.zones ?? []).filter(
-        (z) => wx >= z.bounds.minX && wx <= z.bounds.maxX && wz >= z.bounds.minZ && wz <= z.bounds.maxZ,
+        (z) =>
+          wx >= z.bounds.minX && wx <= z.bounds.maxX && wz >= z.bounds.minZ && wz <= z.bounds.maxZ,
       ),
     rollEncounter: (zoneName, seed, timeOfDay = 'any') =>
       rollWorldEncounterFromManifest(manifest, zoneName, seed, timeOfDay),
@@ -395,7 +407,9 @@ function createWorldHandle(
       if (disposed) return;
       disposed = true;
       streamer.dispose();
-      const hooks = (scene.userData as { __ashfoxBeforeRender?: Array<unknown> }).__ashfoxBeforeRender;
+      lighting.dispose();
+      const hooks = (scene.userData as { __ashfoxBeforeRender?: Array<unknown> })
+        .__ashfoxBeforeRender;
       if (hooks) {
         const idx = hooks.indexOf(beforeRenderHook);
         if (idx >= 0) hooks.splice(idx, 1);
@@ -409,8 +423,11 @@ function createWorldHandle(
         for (const t of arrCache.values()) t.dispose();
         arrCache.clear();
       }
-      const sharedMats = (root.userData as { __ashfoxSharedWorldMats?: Map<string, THREE.Material> })
-        .__ashfoxSharedWorldMats;
+      const sharedMats = (
+        root.userData as {
+          __ashfoxSharedWorldMats?: Map<string, THREE.Material>;
+        }
+      ).__ashfoxSharedWorldMats;
       if (sharedMats) {
         for (const m of sharedMats.values()) m.dispose();
         sharedMats.clear();
@@ -454,7 +471,10 @@ export function createWorldLoader(
   worlds: Set<AshfoxWorldHandle>,
   isDisposed: () => boolean,
 ) {
-  return async (idOrUrl: string, worldOpts?: AshfoxWorldLoadOptions): Promise<AshfoxWorldHandle> => {
+  return async (
+    idOrUrl: string,
+    worldOpts?: AshfoxWorldLoadOptions,
+  ): Promise<AshfoxWorldHandle> => {
     if (isDisposed()) throw new Error('Ashfox runtime disposed');
     let worldUrl: string | undefined = worldOpts?.manifest ? undefined : idOrUrl;
     if (!worldOpts?.manifest) {
