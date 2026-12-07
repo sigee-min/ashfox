@@ -1,9 +1,9 @@
 import type { StructureOp } from '../../../project/structure/contract';
 import { withBlockFacing } from '../../../project/structure/state';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
-import { applyFrame, emitLayerOp, emitRegionOp, transformBlockState } from '../weather/weathering';
+import { applyFrame, emitRegionOp, transformBlockState } from '../weather/weathering';
 
-type VoxelOpKind = 'set' | 'box' | 'hollow' | 'walls' | 'frame' | 'carve' | 'layer';
+type VoxelOpKind = 'set' | 'box' | 'hollow' | 'walls' | 'frame' | 'carve';
 type RegionOp = Extract<StructureOp, { op: 'box' | 'hollow' | 'walls' | 'frame' | 'carve' }>;
 
 const handleSetOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'set' }>): void => {
@@ -12,24 +12,6 @@ const handleSetOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'se
   const res = ctx.resolvePalette(op.block, pos);
   const blockState = op.facing ? withBlockFacing(res.state, op.facing) : res.state;
   ctx.putVoxel(pos, transformBlockState(blockState, ctx.frame), res.assetAlias);
-};
-
-const handleLayerOp = (
-  ctx: StructureOpContext,
-  op: Extract<StructureOp, { op: 'layer' }>,
-): void => {
-  const [ox, oz] = ctx.evalVec2(op.origin);
-  emitLayerOp(
-    op,
-    ox,
-    oz,
-    ctx.evalScalar(op.y),
-    ctx.frame,
-    ctx.ownerPath,
-    (k, o, p) => ctx.resolvePalette(k, p, o),
-    (p, s, a) => ctx.putVoxel(p, s, a),
-    (c, m) => ctx.fail(c, m),
-  );
 };
 
 const handleRegionOp = (ctx: StructureOpContext, op: RegionOp): void => {
@@ -51,5 +33,4 @@ export const VOXEL_OP_HANDLERS: Readonly<Record<VoxelOpKind, StructureOpHandler>
   walls: defineOpHandler<'walls'>(handleRegionOp),
   frame: defineOpHandler<'frame'>(handleRegionOp),
   carve: defineOpHandler<'carve'>(handleRegionOp),
-  layer: defineOpHandler<'layer'>(handleLayerOp),
 };

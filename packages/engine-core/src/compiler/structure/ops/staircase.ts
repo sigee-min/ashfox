@@ -420,9 +420,7 @@ const computePtsBounds = (pts: readonly IntVec3[]) => {
   return { minX, maxX, minY, minZ, maxZ };
 };
 
-type Ev2 = (v: readonly [string | number, string | number]) => IntVec2;
 type Ev3 = (v: readonly [string | number, string | number, string | number]) => IntVec3;
-type EvS = (s: string | number) => number;
 
 const alignAxis = (min: number, max: number, span: number, lo: boolean, hi: boolean, off: number) =>
   (lo ? min : hi ? max - span + 1 : Math.floor((min + max - span + 1) / 2)) + off;
@@ -444,45 +442,22 @@ export const computeAnchoredOffset = (
   return [ax - minX, room.from[1] + 1 - minY, az - minZ];
 };
 
-const addLayerPts = (
-  op: Extract<StructureOp, { op: 'layer' }>,
-  evalV2: Ev2,
-  evalS: EvS,
-  rotPt: (pt: IntVec3) => IntVec3,
-  coords: IntVec3[],
-): void => {
-  const [ox, oz] = evalV2(op.origin);
-  const ly = evalS(op.y);
-  for (let r = 0; r < op.rows.length; r += 1) {
-    const row = op.rows[r]!;
-    for (let c = 0; c < row.length; c += 1) {
-      if (row[c] !== '.' && row[c] !== ' ') coords.push(rotPt([ox + c, ly, oz + r]));
-    }
-  }
-};
-
 const walkPrefabOp = (
   ch: StructureOp,
-  evalV2: Ev2,
   evalV3: Ev3,
-  evalS: EvS,
   rotPt: (pt: IntVec3) => IntVec3,
   coords: IntVec3[],
 ): void => {
   if (ch.op === 'set') coords.push(rotPt(evalV3(ch.at)));
-  else if (ch.op === 'layer') addLayerPts(ch, evalV2, evalS, rotPt, coords);
   else if ('from' in ch && 'to' in ch && ch.from && ch.to) {
     coords.push(rotPt(evalV3(ch.from)), rotPt(evalV3(ch.to)));
-  } else if ('ops' in ch)
-    ch.ops.forEach((n) => walkPrefabOp(n, evalV2, evalV3, evalS, rotPt, coords));
+  } else if ('ops' in ch) ch.ops.forEach((n) => walkPrefabOp(n, evalV3, rotPt, coords));
 };
 
 export const collectPrefabLocalBounds = (
   ops: readonly StructureOp[],
   rotate: BlockRotation,
-  evalV2: Ev2,
   evalV3: Ev3,
-  evalS: EvS,
 ): readonly IntVec3[] => {
   const coords: IntVec3[] = [];
   const rotPt = ([x, y, z]: IntVec3): IntVec3 =>
@@ -493,6 +468,6 @@ export const collectPrefabLocalBounds = (
         : rotate === 270
           ? [z, y, -x]
           : [x, y, z];
-  ops.forEach((op) => walkPrefabOp(op, evalV2, evalV3, evalS, rotPt, coords));
+  ops.forEach((op) => walkPrefabOp(op, evalV3, rotPt, coords));
   return coords;
 };

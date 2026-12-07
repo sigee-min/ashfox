@@ -41,12 +41,11 @@ module rig {
 const surface = `ashfox 1
 module surface {
   export surface contract Skin {
-    atlas { width = 64px; height = 64px; }
     chart body box { width = 16px; height = 16px; coverage = opaque; }
-    material = cutout; slot tint: color;
+    material = cutout;
   }
   export surface scales: Skin {
-    material = cutout; slot tint = #ffffff;
+    material = cutout;
     texture atlas { chart body box { origin = (0px, 0px); } }
   }
 }`;

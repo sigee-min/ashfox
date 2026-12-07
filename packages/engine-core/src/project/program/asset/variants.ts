@@ -251,21 +251,6 @@ const substituteForVariant = (
   return out;
 };
 
-const formatDamageStateBlock = (meta: ModelDamageStateMeta): string => {
-  const parts = [`state = ${meta.state};`];
-  if (meta.baseId) parts.push(`base = ${JSON.stringify(meta.baseId)};`);
-  if (meta.breakVfx) parts.push(`break_vfx = ${JSON.stringify(meta.breakVfx)};`);
-  if (meta.breakSound) parts.push(`break_sound = ${JSON.stringify(meta.breakSound)};`);
-  return `\n  damage_state { ${parts.join(' ')} }`;
-};
-
-const injectDamageStateBlock = (serialized: string, meta?: ModelDamageStateMeta): string => {
-  if (!meta) return serialized;
-  const closeIdx = serialized.lastIndexOf('}');
-  if (closeIdx < 0) return serialized;
-  return `${serialized.slice(0, closeIdx)}${formatDamageStateBlock(meta)}\n}`;
-};
-
 /** Expands `variant` matrix blocks inside an asset model into concrete model sources. */
 export const elaborateModelVariants = (
   source: string,
@@ -298,7 +283,7 @@ export const elaborateModelVariants = (
         baseModelId,
         variantId: variant.id,
         modelId,
-        source: injectDamageStateBlock(serializeTokens(tokens), damageState),
+        source: serializeTokens(tokens),
         ...(damageState ? { damageState } : {}),
       });
     }),

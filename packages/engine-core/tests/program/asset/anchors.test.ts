@@ -12,11 +12,10 @@ const source = (
   palette = 'eye = #00ff00;',
   height = 4,
 ) =>
-  VALID_ASSET_SOURCE.replace('width = 16px; height = 8px;', 'width = 64px; height = 16px;')
-    .replace(
-      'chart body box { width = 16px; height = 8px;',
-      `chart body box { width = ${width * 2 + 8}px; height = ${height + 4}px;`,
-    )
+  VALID_ASSET_SOURCE.replace(
+    'chart body box { width = 16px; height = 8px;',
+    `chart body box { width = ${width * 2 + 8}px; height = ${height + 4}px;`,
+  )
     .replace('atlas = (16px, 8px);', 'atlas = (64px, 16px);')
     .replace('palette { shadow', `palette { ${palette} shadow`)
     .replace(

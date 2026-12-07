@@ -20,7 +20,6 @@ model wolf {
     bind root { parent_origin = (0u, 0u, 0u); ${frame} }
   }
   export surface contract Fur {
-    atlas { width = 16px; height = 8px; }
     chart body box { width = 16px; height = 8px; coverage = opaque; }
     material = opaque;
   }

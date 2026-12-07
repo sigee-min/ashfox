@@ -15,14 +15,12 @@ import {
   rotateBlockState,
 } from '../../../project/structure/state';
 import type {
-  CompoundChildPlacement,
   EvaluatedStructureResult,
   StructureFloorMeta,
   StructureOpeningMeta,
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
-import type { CompiledInteriorRoom } from '../interior/types';
 import { seededNoise, type WeatheringContext } from './weatherCtx';
 import { applyExtraWeatheringRule } from './weatherRules';
 
@@ -31,7 +29,6 @@ export interface EvalState {
   readonly units: ReadonlyMap<string, StructureSourceUnit>;
   readonly relative: (owner: string, specifier: string) => string;
   readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
-  readonly compoundChildren: CompoundChildPlacement[];
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
@@ -56,7 +53,6 @@ export interface EvalState {
     readonly op: InteriorRoomOp;
     readonly frame?: FrameTransform;
   }[];
-  readonly childInteriors: CompiledInteriorRoom[];
   currentFloor: StructureFloorMeta | null;
   hasRoofTrim: boolean;
   roofCount: number;
@@ -100,7 +96,6 @@ export const createEvalState = (
     units,
     relative,
     evaluatedGridCache,
-    compoundChildren: [],
     seed: root.seed,
     size,
     voxels: new Int32Array(volume).fill(-1),
@@ -121,7 +116,6 @@ export const createEvalState = (
     chimneyTops: [],
     intentionalBreaches: [],
     interiorSpecs: [],
-    childInteriors: [],
     currentFloor: null,
     hasRoofTrim: false,
     roofCount: 0,
@@ -430,32 +424,6 @@ export const emitRegionOp = (
         const worldPos = applyFrameScalars(x, y, z, frame);
         emitRegionCell(op, worldPos, ownerPath, staticRes, staticState, txState, resolve, put);
       }
-    }
-  }
-};
-
-export const emitLayerOp = (
-  op: Extract<StructureOp, { op: 'layer' }>,
-  ox: number,
-  oz: number,
-  ly: number,
-  frame: FrameTransform,
-  ownerPath: string,
-  resolve: RegionResolve,
-  put: RegionPut,
-  fail: (code: string, msg: string) => never,
-): void => {
-  const txState = makeStateTransformer(frame);
-  for (let r = 0; r < op.rows.length; r += 1) {
-    const row = op.rows[r]!;
-    for (let c = 0; c < row.length; c += 1) {
-      const ch = row[c]!;
-      if (ch === '.' || ch === ' ') continue;
-      const key = op.map[ch];
-      if (!key) fail('structure.unknown-layer-key', `Unmapped layer char "${ch}"`);
-      const pos = applyFrameScalars(ox + c, ly, oz + r, frame);
-      const res = resolve(key!, ownerPath, pos);
-      put(pos, txState(res.state), res.assetAlias);
     }
   }
 };

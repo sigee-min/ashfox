@@ -374,7 +374,6 @@ export const checkParentValid = (
     room: valid.rooms,
     floor: valid.floors,
     surface: valid.surfaces,
-    compound: valid.compounds,
   };
   const allowed = listMap[parent.kind];
   if (allowed && !allowed.includes(parent.id)) {

@@ -132,7 +132,13 @@ const buildEntryTask = (
       ...(chunkWorkers !== undefined ? { chunkWorkers } : {}),
     };
   }
-  return { kind: 'build-model', configuration: entry.subConfigJson, files: entry.files, targets };
+  return {
+    kind: 'build-model',
+    configuration: entry.subConfigJson,
+    files: entry.files,
+    targets,
+    ...(entry.damageState ? { damageState: entry.damageState } : {}),
+  };
 };
 
 export const resolveUncachedOtherBuilds = async (

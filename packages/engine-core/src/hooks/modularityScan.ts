@@ -269,9 +269,7 @@ const checkIdentRef = (
     return;
   }
   const isLhs = next?.kind === 'symbol' && (next.value === '=' || next.value === ':');
-  const isCompoundCall = prev?.kind === 'identifier' && prev.value === 'compound_place';
-  const isVal =
-    isCompoundCall || (prev && VALUE_PREV.has(prev.value) && !isLhs && !DECL_KW.has(prev.value));
+  const isVal = prev && VALUE_PREV.has(prev.value) && !isLhs && !DECL_KW.has(prev.value);
   if (aliases.has(tok.value) && isVal) f.usedAliases.add(tok.value);
   if (prev?.kind === 'symbol' && prev.value === ':' && schemas.has(tok.value))
     f.localRefs.add(tok.value);

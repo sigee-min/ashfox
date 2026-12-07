@@ -57,7 +57,7 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `zone id [: std.courtyard] { … }`                                                                                                                        | Record semantic circulation or courtyard enclosure regions                                                                                                                  |
 | `compound_place alias { at = (x, y, z); rotate = 0\|90\|180\|270; }`                                                                                     | Place an imported child `structure` inside a `compound` unit                                                                                                                |
 | `for i in start..end { … }`                                                                                                                              | Deterministic compile-time loop unrolling (`<= 128` iterations, depth `<= 3`) with `${i}` interpolation and `(expr)b` integer math                                          |
-| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `layer`, `repeat`, `mirror`, `place`                                                                  | Low-level voxel, ASCII floorplan (`layer { at = …; rows = […]; map { … } }`), repeat/mirror, and prefab placement ops                                                       |
+| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | Low-level voxel, repeat/mirror, and prefab placement ops                                                                                                                    |
 
 ## Interior architecture, props, and lighting
 
@@ -134,28 +134,14 @@ structure shrine_hut {
   }
 
   prefab BedNook {
-    layer {
-      y = 0b;
-      origin = (0b, 0b);
-      rows = ["hc", "f."];
-      map {
-        h = bed_h;
-        f = bed_f;
-        c = chest;
-      }
-    }
+    set { at = (0b, 0b, 0b); block = bed_h; }
+    set { at = (1b, 0b, 0b); block = chest; }
+    set { at = (0b, 0b, 1b); block = bed_f; }
   }
 
   prefab StudyNook {
-    layer {
-      y = 0b;
-      origin = (0b, 0b);
-      rows = ["bt"];
-      map {
-        b = bookshelf;
-        t = table;
-      }
-    }
+    set { at = (0b, 0b, 0b); block = bookshelf; }
+    set { at = (1b, 0b, 0b); block = table; }
   }
 
   floor ground {

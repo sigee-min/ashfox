@@ -4,7 +4,6 @@ import type {
   AssetAssemblyConnect,
   AssetAssemblyDecl,
   AssetAssemblyUse,
-  AssetDamageStateDecl,
   AssetHitzoneDecl,
   AssetParamSetDecl,
   AssetPropertyDecl,
@@ -83,7 +82,6 @@ const readAssemblyUse = (reader: AssetReader): AssetAssemblyUse => {
     component,
     id,
     parameterSets: Object.freeze(parameterSets),
-    portBindings: Object.freeze([]),
     span: join(start.span, endSpan),
   });
 };
@@ -161,7 +159,6 @@ interface AssemblyState {
   skeleton: AssetQualifiedName | null;
   skeletonSeen: boolean;
   motionsSeen: boolean;
-  damageState: AssetDamageStateDecl | null;
   readonly motions: AssetQualifiedName[];
   readonly uses: AssetAssemblyUse[];
   readonly connections: AssetAssemblyConnect[];
@@ -175,7 +172,6 @@ export const createAssemblyState = (): AssemblyState => ({
   skeleton: null,
   skeletonSeen: false,
   motionsSeen: false,
-  damageState: null,
   motions: [],
   uses: [],
   connections: [],
@@ -274,37 +270,6 @@ const readHitzone = (reader: AssetReader): AssetHitzoneDecl => {
   });
 };
 
-const readDamageState = (reader: AssetReader): AssetDamageStateDecl => {
-  const start = reader.expectWord('damage_state', 'Expected damage_state.');
-  const values = readProperties(reader, 'asset damage_state');
-  checkClosedProperties(
-    reader,
-    values,
-    ['state', 'base', 'break_vfx', 'break_sound'],
-    'asset damage_state',
-  );
-  const stateExpr = propertyValue(values, 'state');
-  const stateRaw = nameOr(stateExpr, '');
-  if (!isOneOf(['intact', 'damaged', 'destroyed'] as const, stateRaw)) {
-    reader.failSpan(
-      'asset.invalid-damage-state',
-      'damage_state requires state = intact | damaged | destroyed.',
-      stateExpr?.span ?? start.span,
-    );
-  }
-  const baseId = textOrName(values.find((p) => p.name === 'base'));
-  const breakVfx = textOrName(values.find((p) => p.name === 'break_vfx'));
-  const breakSound = textOrName(values.find((p) => p.name === 'break_sound'));
-  return Object.freeze({
-    kind: 'damage-state',
-    state: isOneOf(['intact', 'damaged', 'destroyed'] as const, stateRaw) ? stateRaw : 'intact',
-    baseId,
-    breakVfx,
-    breakSound,
-    span: join(start.span, reader.blockEnd()),
-  });
-};
-
 const readMotionsAssignment = (reader: AssetReader): readonly AssetQualifiedName[] => {
   reader.expectWord('motions', 'Expected motions.');
   reader.expect('=', 'Expected = after motions.');
@@ -391,17 +356,6 @@ export const readAssemblyEntry = (reader: AssetReader, state: AssemblyState): vo
     readUniqueIdEntry(state.hitzones, readHitzone, reader, 'asset.duplicate-hitzone', 'Hitzone');
     return;
   }
-  if (reader.checkWord('damage_state')) {
-    if (state.damageState !== null) {
-      reader.failSpan(
-        'asset.duplicate-damage-state',
-        'An asset may declare only one damage_state block.',
-        reader.current().span,
-      );
-    }
-    state.damageState = readDamageState(reader);
-    return;
-  }
   reader.scopeError('model');
 };
 
@@ -422,6 +376,5 @@ export const buildAssemblyDecl = (
     connections: Object.freeze(state.connections),
     ...(state.variants.length > 0 ? { variants: Object.freeze(state.variants) } : {}),
     ...(state.hitzones.length > 0 ? { hitzones: Object.freeze(state.hitzones) } : {}),
-    ...(state.damageState ? { damageState: state.damageState } : {}),
     span,
   });

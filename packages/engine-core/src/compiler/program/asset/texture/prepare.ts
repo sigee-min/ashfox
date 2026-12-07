@@ -19,7 +19,7 @@ import { readPalette, readRole, type PaletteRole } from './palette';
 import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './pbr';
 import type { TextureStamp } from './raster';
 import { prepareStamps } from './stamps';
-import { integerContract, propertyIssue, type TextureReporter } from './report';
+import { propertyIssue, type TextureReporter } from './report';
 
 const MAX_PIXELS = 4096 * 4096;
 
@@ -130,42 +130,12 @@ const validateTopStatements = (payload: ProgramTextureDecl, report: TextureRepor
   return !report.bad;
 };
 
-const readContractAtlas = (
-  contract: TypedSurfaceContract,
-  report: TextureReporter,
-): readonly [number, number] | null => {
-  if (contract.atlas === null) return null;
-  const contractWidth = integerContract(
-    contract.atlas.width,
-    report,
-    contract.atlas.span,
-    'Atlas width',
-  );
-  const contractHeight = integerContract(
-    contract.atlas.height,
-    report,
-    contract.atlas.span,
-    'Atlas height',
-  );
-  if (
-    contractWidth === null ||
-    contractHeight === null ||
-    contractWidth * contractHeight > MAX_PIXELS
-  ) {
-    return null;
-  }
-  return [contractWidth, contractHeight] as const;
-};
-
 const readAtlasDimensions = (
   atlas: ProgramProperty | undefined,
   context: TextureExpressionContext,
-  contract: TypedSurfaceContract,
   report: TextureReporter,
 ): Readonly<{ readonly explicit: readonly [number, number] | null }> | null => {
-  const fromContract = readContractAtlas(contract, report);
-  if (contract.atlas !== null && fromContract === null) return null;
-  if (atlas === undefined) return { explicit: fromContract };
+  if (atlas === undefined) return { explicit: null };
   const atlasValue = readTexelVector(
     atlas.value,
     context,
@@ -184,17 +154,6 @@ const readAtlasDimensions = (
       atlas.value.span,
       'asset.texture.invalid-atlas',
       'Texture atlas dimensions must be positive texels within bounds.',
-    );
-    return null;
-  }
-  if (
-    fromContract !== null &&
-    (atlasValue[0] !== fromContract[0] || atlasValue[1] !== fromContract[1])
-  ) {
-    report.report(
-      atlas.value.span,
-      'asset.texture.atlas-mismatch',
-      'Texture atlas dimensions must equal the surface contract.',
     );
     return null;
   }
@@ -313,7 +272,6 @@ export interface PreparedTexture {
 const readRequiredHeader = (
   payload: ProgramTextureDecl,
   context: TextureExpressionContext,
-  contract: TypedSurfaceContract,
   materialPbr: ChartPbrSettings,
   report: TextureReporter,
 ): Readonly<{
@@ -338,7 +296,7 @@ const readRequiredHeader = (
     );
     return null;
   }
-  const dimensions = readAtlasDimensions(atlas, context, contract, report);
+  const dimensions = readAtlasDimensions(atlas, context, report);
   const backgroundAlpha = readBackgroundAlpha(alpha, context, report);
   const density = readTextureDensity(top.get('density'), context, report);
   const renderMode = readRenderMode(top.get('render_mode'), report);
@@ -419,7 +377,7 @@ export const prepareTexture = (
   if (!validateTopStatements(payload, report)) return null;
   const materialPbr = resolveMaterialPbr(materialProperties, context, report);
   if (materialPbr === null) return null;
-  const header = readRequiredHeader(payload, context, contract, materialPbr, report);
+  const header = readRequiredHeader(payload, context, materialPbr, report);
   if (header === null) return null;
   const blocks = readTextureBlocks(payload, report);
   if (blocks === null) return null;

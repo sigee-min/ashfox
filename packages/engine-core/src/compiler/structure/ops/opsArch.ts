@@ -16,7 +16,7 @@ import { runFacadeOp, runRoofOp, runStaircaseOp } from './jigsaw';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { applyFrame, transformBlockState } from '../weather/weathering';
 
-type ArchOpKind = 'floor' | 'room' | 'staircase' | 'roof' | 'facade' | 'interior' | 'weathering';
+type ArchOpKind = 'floor' | 'room' | 'staircase' | 'roof' | 'facade' | 'weathering';
 
 const handleFloorOp = (
   ctx: StructureOpContext,
@@ -166,13 +166,6 @@ const handleFacadeOp = (
   );
 };
 
-const handleInteriorOp = (
-  ctx: StructureOpContext,
-  op: Extract<StructureOp, { op: 'interior' }>,
-): void => {
-  ctx.state.interiorSpecs.push({ ownerPath: ctx.ownerPath, op, frame: ctx.frame });
-};
-
 const handleWeatheringOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'weathering' }>,
@@ -186,6 +179,5 @@ export const ARCH_OP_HANDLERS: Readonly<Record<ArchOpKind, StructureOpHandler>> 
   staircase: defineOpHandler<'staircase'>(handleStairOp),
   roof: defineOpHandler<'roof'>(handleRoofOp),
   facade: defineOpHandler<'facade'>(handleFacadeOp),
-  interior: defineOpHandler<'interior'>(handleInteriorOp),
   weathering: defineOpHandler<'weathering'>(handleWeatheringOp),
 };

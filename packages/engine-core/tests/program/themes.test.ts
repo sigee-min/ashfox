@@ -186,7 +186,7 @@ for (const [spec, expectedRoof] of THEME_SPECS) {
   assert.ok(structure.structure.grid.roofCount >= 1, `Expected roof from ${expectedRoof}`);
 }
 
-// Regression checks for compound child theme imports, prefab design resolution, and deferred VFX local palettes.
+// Regression checks for prefab design resolution and deferred VFX local palettes.
 const edgeCfg = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -201,7 +201,6 @@ const edgeCfg = JSON.stringify({
         entries: [
           { name: 'child_tower', path: 'structures/child_tower.ashfox' },
           { name: 'prefab_keep', path: 'structures/prefab_keep.ashfox' },
-          { name: 'compound_fort', path: 'structures/compound_fort.ashfox' },
           { name: 'deferred_vfx', path: 'vfx/deferred_vfx.ashfox' },
           { name: 'exported_palette_vfx', path: 'vfx/exported_palette_vfx.ashfox' },
           { name: 'scoped_alias_vfx', path: 'vfx/scoped_alias_vfx.ashfox' },
@@ -259,17 +258,6 @@ structure prefab_keep {
     roof { style = theme.ThemeArch.roof_style; axis = z; from = (1b, 5b, 1b); to = (7b, 7b, 7b); stair = stair; ridge = ridge; }
   }
   place hall_roof { at = (0b, 0b, 0b); rotate = 0; }
-}`,
-  },
-  {
-    path: 'assets/structures/compound_fort.ashfox',
-    source: `ashfox 1
-structure compound_fort {
-  import "./child_tower.ashfox" as wing;
-  density = 1; seed = 5; size = (12b, 9b, 8b);
-  palette { ground = "minecraft:stone_bricks"; }
-  box { from = (0b, 0b, 0b); to = (11b, 0b, 7b); block = ground; }
-  compound_place wing { at = (1b, 1b, 1b); rotate = 0; }
 }`,
   },
   {

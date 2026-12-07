@@ -121,7 +121,7 @@ interface DomainEntryCompiler {
 export const resolveDomainKind = (topKind: string | undefined): DomainEntryKind | undefined => {
   if (topKind === 'sprite' || topKind === 'sound' || topKind === 'vfx' || topKind === 'world')
     return topKind;
-  if (topKind === 'structure' || topKind === 'compound') return 'structure';
+  if (topKind === 'structure') return 'structure';
   return undefined;
 };
 

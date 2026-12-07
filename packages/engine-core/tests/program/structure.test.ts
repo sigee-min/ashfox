@@ -58,12 +58,10 @@ module deco {
     unused_in_cottage = "minecraft:blue_carpet";
   }
   export prefab SleepSet {
-    layer {
-      y = 0b;
-      origin = (0b, 0b);
-      rows = ["hf", "cp"];
-      map { h = bed_h; f = bed_f; c = chest; p = plank; }
-    }
+    set { at = (0b, 0b, 0b); block = bed_h; }
+    set { at = (1b, 0b, 0b); block = bed_f; }
+    set { at = (0b, 0b, 1b); block = chest; }
+    set { at = (1b, 0b, 1b); block = plank; }
   }
   export prefab ExtraRug {
     set { at = (0b, 0b, 0b); block = unused_in_cottage; }

@@ -65,7 +65,7 @@ const HUT_SOURCE = `ashfox 1
 structure hut {
   density = 2; seed = 1; size = (3b, 2b, 3b); data_version = 3955;
   palette { stone = "minecraft:stone"; }
-  layer { y = 0b; origin = (0b, 0b); rows = ["sss", "sss", "sss"]; map { s = stone; } }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = stone; }
 }`;
 
 const writeWorkspace = (dir: string): string => {

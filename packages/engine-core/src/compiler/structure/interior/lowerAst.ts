@@ -51,22 +51,17 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
 
 const lowerArchitecture = (dna: StyleDna, op: InteriorRoomOp): InteriorArchitectureSpec => {
   const a = op.architecture;
-  const stripColor = op.lighting?.color ?? a?.strip_light_color;
-  const lightKind = op.lighting?.kind;
-  const molding =
-    a?.molding ??
-    (lightKind === 'strip_light' || lightKind === 'neon_channel' ? lightKind : undefined);
   return resolveInteriorArchitecture(dna, {
     ...(a?.floor_pattern
       ? { floor_pattern: a.floor_pattern as InteriorArchitectureSpec['floor_pattern'] }
       : {}),
     ...(a?.baseboard ? { baseboard: a.baseboard as InteriorArchitectureSpec['baseboard'] } : {}),
     ...(a?.wainscot ? { wainscot: a.wainscot as InteriorArchitectureSpec['wainscot'] } : {}),
-    ...(molding ? { molding: molding as InteriorArchitectureSpec['molding'] } : {}),
+    ...(a?.molding ? { molding: a.molding as InteriorArchitectureSpec['molding'] } : {}),
     ...(a?.ceiling ? { ceiling: a.ceiling as CeilingStyle } : {}),
     ...(a?.trim_tile ? { trim_tile: a.trim_tile } : {}),
     ...(a?.accent_color ? { accent_color: a.accent_color } : {}),
-    ...(stripColor ? { strip_light_color: stripColor } : {}),
+    ...(a?.strip_light_color ? { strip_light_color: a.strip_light_color } : {}),
   });
 };
 

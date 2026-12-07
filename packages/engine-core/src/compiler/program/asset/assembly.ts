@@ -18,13 +18,7 @@ import {
   type TypedSkeleton,
   type TypedSurface,
 } from './contract';
-import {
-  buildHitzones,
-  buildSettings,
-  buildTypedDamageState,
-  buildUse,
-  type AssemblyInstance,
-} from './assemblyUse';
+import { buildHitzones, buildSettings, buildUse, type AssemblyInstance } from './assemblyUse';
 import { type HirIssue } from './hirValues';
 
 export interface AssemblyState {
@@ -410,7 +404,6 @@ export const buildAssetAssembly = (
     components,
   );
   const hitzones = buildHitzones(context, state, declaration);
-  const damageState = buildTypedDamageState(declaration);
   return freeze({
     symbol: entry.symbol,
     settings,
@@ -419,7 +412,6 @@ export const buildAssetAssembly = (
     uses: freeze(typedUses),
     connections: freeze(connections),
     ...(hitzones.length > 0 ? { hitzones } : {}),
-    ...(damageState ? { damageState } : {}),
     span: declaration.span,
   });
 };

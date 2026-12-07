@@ -140,7 +140,7 @@ export const validateConcreteSurfaceCharts = (
       );
       continue;
     }
-    validateChartPair(chart, concrete, definition, path, issue);
+    validateChartPair(chart, concrete, path, issue);
   }
   for (const [id, concrete] of charts) {
     if (definition.charts[id] === undefined)
@@ -163,7 +163,6 @@ export const validateConcreteSurfaceCharts = (
 const validateChartBounds = (
   chart: TypedChartAbi,
   concrete: ConcreteChart,
-  definition: TypedSurfaceContract,
   path: string,
   issue: SurfaceIssue,
 ): void => {
@@ -173,21 +172,7 @@ const validateChartBounds = (
       path,
       concrete.originSpan,
       'asset.chart-out-of-bounds',
-      'Surface chart "' + chart.id + '" lies outside its contract atlas.',
-    );
-    return;
-  }
-  if (chart.width === null || chart.height === null || definition.atlas === null) return;
-  const width = chartDimension(chart.width);
-  const height = chartDimension(chart.height);
-  const atlasWidth = chartDimension(definition.atlas.width);
-  const atlasHeight = chartDimension(definition.atlas.height);
-  if (concrete.origin[0] + width > atlasWidth || concrete.origin[1] + height > atlasHeight) {
-    issue(
-      path,
-      concrete.originSpan,
-      'asset.chart-out-of-bounds',
-      'Surface chart "' + chart.id + '" lies outside its contract atlas.',
+      'Surface chart "' + chart.id + '" lies outside its texture atlas.',
     );
   }
 };
@@ -195,7 +180,6 @@ const validateChartBounds = (
 const validateChartPair = (
   chart: TypedChartAbi,
   concrete: ConcreteChart,
-  definition: TypedSurfaceContract,
   path: string,
   issue: SurfaceIssue,
 ): void => {
@@ -206,7 +190,7 @@ const validateChartPair = (
       'asset.chart-layout-mismatch',
       'Surface chart "' + chart.id + '" has the wrong layout.',
     );
-  validateChartBounds(chart, concrete, definition, path, issue);
+  validateChartBounds(chart, concrete, path, issue);
   if (chart.coverage === 'binary' && concrete.coverage === null)
     issue(
       path,

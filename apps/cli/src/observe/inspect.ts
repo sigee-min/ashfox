@@ -67,11 +67,7 @@ const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
 
 const inspectStructurePerformance = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
-) => {
-  const bytes = buildStructureGlbBytes(structure);
-  const kind = structure.grid.size[0] * structure.grid.size[2] > 900 ? 'compound' : 'structure';
-  return evaluateGlbPerformance(bytes, kind);
-};
+) => evaluateGlbPerformance(buildStructureGlbBytes(structure), 'structure');
 
 const buildModelInspectFields = async (
   asset: Prepared,

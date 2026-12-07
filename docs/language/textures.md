@@ -1,20 +1,16 @@
 # Model texture specification
 
-A model surface has two declarations: a contract describing the charts (and
-optional fixed atlas dimensions), and a concrete surface implementing that
-contract with material and pixels. These textures are distinct from the
-standalone [sprite grammar](sprites.md).
+A model surface has two declarations: a contract describing the charts and
+material ABI, and a concrete surface implementing that contract with material
+and pixels. These textures are distinct from the standalone [sprite grammar](sprites.md).
 
 ## Contract and implementation
 
 | Scope | Declaration | Requirement |
 | --- | --- | --- |
-| `surface contract Skin` | `atlas { width = …; height = …; }` | Optional; omit to auto-pack to a power-of-2 atlas |
-| Contract | `chart name box { coverage = …; }` | Optional `width`/`height`; omitted sizes are inferred from bound geometry |
+| `surface contract Skin` | `chart name box { coverage = …; }` | Optional `width`/`height`; omitted sizes are inferred from bound geometry |
 | Contract | `material = opaque;` | `opaque`, `cutout` or `double` |
-| Contract | `slot name: type;` | Optional named value requirement with a closed type |
 | `surface red: Skin` | `material = opaque;` | Must implement the contract's material |
-| Surface | `slot name = expression;` | Supply declared slots with compatible values |
 | Surface | `texture atlas { … }` | One explicit texture recipe |
 
 Use a concrete [complete model surface](model.md#complete-source) as a starting

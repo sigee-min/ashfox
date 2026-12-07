@@ -185,8 +185,6 @@ const walkSurfaceContract = (
   decl: Extract<AssetDeclaration, { readonly kind: 'surface-contract' }>,
   refs: FileRefSet,
 ): void => {
-  walkExpr(decl.atlas?.width, refs);
-  walkExpr(decl.atlas?.height, refs);
   for (const ch of decl.charts) {
     walkExpr(ch.width, refs);
     walkExpr(ch.height, refs);
@@ -199,7 +197,6 @@ const walkSurface = (
 ): void => {
   walkQName(decl.contract, refs);
   for (const prop of decl.materialProperties ?? []) walkExpr(prop.value, refs);
-  for (const slot of decl.slots) walkExpr(slot.value, refs);
   walkTexture(decl.texture, refs);
 };
 
@@ -287,7 +284,6 @@ const walkAsset = (
   for (const u of decl.uses) {
     walkQName(u.component, refs);
     for (const p of u.parameterSets) walkExpr(p.value, refs);
-    for (const pb of u.portBindings) walkQName(pb.target, refs);
   }
   for (const hz of decl.hitzones ?? []) walkExpr(hz.multiplier, refs);
 };

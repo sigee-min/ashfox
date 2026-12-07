@@ -136,9 +136,6 @@ export interface InteriorStoryAst {
 }
 
 export interface InteriorLightingAst {
-  readonly kind?: string;
-  readonly along?: string;
-  readonly color?: string;
   readonly contact_ao_strength?: number;
 }
 
@@ -163,7 +160,7 @@ export interface InteriorGroupAst {
 
 export interface InteriorRoomOp {
   readonly op: 'interior';
-  readonly room?: string;
+  readonly room: string;
   readonly dna?: InteriorDnaAst;
   readonly architecture?: InteriorArchAst;
   readonly volumes: readonly InteriorVolumeAst[];

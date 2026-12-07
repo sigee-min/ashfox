@@ -1,7 +1,7 @@
 import { canonicalJsonString } from '../../../canonicalJson';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
-import type { CompiledHitZone, ModelDamageStateMeta } from '../../../model/hitzone';
+import type { CompiledHitZone } from '../../../model/hitzone';
 import {
   compileExpressionChannels,
   isExpressionVariantNode,
@@ -223,17 +223,6 @@ const resolveCompiledHitzones = (
   return { hitzones, diagnostics };
 };
 
-const toModelDamageState = (ir: InstantiatedAssetIr): ModelDamageStateMeta | undefined => {
-  const ds = ir.damageState;
-  if (!ds) return undefined;
-  return Object.freeze({
-    state: ds.state,
-    ...(ds.baseId ? { baseId: ds.baseId } : {}),
-    ...(ds.breakVfx ? { breakVfx: ds.breakVfx } : {}),
-    ...(ds.breakSound ? { breakSound: ds.breakSound } : {}),
-  });
-};
-
 /** Index scene nodes, check parent cycles and bindings, and assemble the frozen CompiledModel. */
 export const finalizeCompiledModel = (
   ir: InstantiatedAssetIr,
@@ -262,7 +251,6 @@ export const finalizeCompiledModel = (
   const hzResolved = resolveCompiledHitzones(ir, byId, location);
   const allDiagnostics = [...diagnostics, ...hzResolved.diagnostics];
   const hitzones = hzResolved.hitzones;
-  const damageState = toModelDamageState(ir);
   const model: CompiledModel = {
     id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
     name: ir.asset.name,
@@ -277,7 +265,6 @@ export const finalizeCompiledModel = (
     textures: texResult.record,
     animations: animationRecord,
     ...(hitzones.length > 0 ? { hitzones: Object.freeze(hitzones) } : {}),
-    ...(damageState ? { damageState } : {}),
   };
   return allDiagnostics.length > 0
     ? deepFreeze({ ok: false as const, diagnostics: allDiagnostics })

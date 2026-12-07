@@ -12,6 +12,7 @@ import {
   type DirectoryFile,
   type DirectoryWorkspace,
   type ElaboratedVariantSource,
+  type ModelDamageStateMeta,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
@@ -41,6 +42,7 @@ export interface PlannedEntry {
   readonly subConfigJson: string;
   readonly closureHash: string;
   readonly preparedSound?: PreparedNodeSound;
+  readonly damageState?: ModelDamageStateMeta;
 }
 
 export interface WorkspaceExecutionPlan {
@@ -259,7 +261,15 @@ const buildVariantPlannedEntry = (
     closurePaths,
     files,
     subConfigJson,
-    closureHash: digest(json({ entry: selector, subConfigJson, fileHashes })),
+    closureHash: digest(
+      json({
+        entry: selector,
+        subConfigJson,
+        fileHashes,
+        ...(variant.damageState ? { damageState: variant.damageState } : {}),
+      }),
+    ),
+    ...(variant.damageState ? { damageState: variant.damageState } : {}),
   };
 };
 

@@ -174,7 +174,6 @@ export class Parser extends ParserCursor {
       this.checkWord('connect') ||
       this.checkWord('variant') ||
       this.checkWord('hitzone') ||
-      this.checkWord('damage_state') ||
       ((this.checkWord('skeleton') || this.checkWord('motions')) && this.assignment())
     );
   }

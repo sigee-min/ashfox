@@ -300,7 +300,7 @@ assert.equal(synErr.ok, false);
 assert.equal(synErr.diagnostics[0]?.file, 'broken.ashfox');
 assert.equal(synErr.diagnostics[0]?.line, 2);
 
-// Transform propagation: bone hierarchy, room/floor, compound_place 90 deg, rotate 45 deg, mirror.
+// Transform propagation: bone hierarchy, room/floor, translate + rotate 45 deg, mirror.
 const xformUnit = parseHooksSource(
   `ashfox 1
   anchor hand_tip : std.entry { bone = hand; at = (1, 0, 0); facing = north; }
@@ -326,20 +326,12 @@ assert.deepEqual(handTip.normal, [-1, 0, 0]);
 const roomLoot = boneOut.anchors.find((a) => a.id === 'room_loot')!;
 assert.deepEqual(roomLoot.position, [12, 5, 23]);
 
-const compoundOut = propagateHooksTransforms(xformDoc, {
-  postTransforms: [
-    {
-      kind: 'compound_place',
-      alias: 'wing',
-      origin: [100, 0, 200],
-      rotate: 90,
-      childSize: [10, 8, 12],
-    },
-  ],
+const translatedOut = propagateHooksTransforms(xformDoc, {
+  postTransforms: [{ kind: 'translate', offset: [100, 0, 200] }],
 });
-const hallZone = compoundOut.zones[0]!;
-assert.deepEqual(hallZone.min, [106, 0, 200]);
-assert.deepEqual(hallZone.max, [112, 3, 204]);
+const hallZone = translatedOut.zones[0]!;
+assert.deepEqual(hallZone.min, [100, 0, 200]);
+assert.deepEqual(hallZone.max, [104, 3, 206]);
 
 const rotOut = propagateHooksTransforms(xformDoc, {
   postTransforms: [

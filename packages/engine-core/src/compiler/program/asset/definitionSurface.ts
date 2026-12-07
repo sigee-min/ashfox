@@ -2,10 +2,8 @@ import { freeze } from '../../../immutable';
 import type {
   AssetSurfaceContractDecl,
   AssetSurfaceDecl,
-  AssetValueType,
 } from '../../../project/program/asset/contract';
 import { nullRecord } from './diagnostics';
-import type { AssetValue } from './value/contract';
 import {
   type AssetTexelValue,
   type AssetUnloweredTextureSource,
@@ -113,33 +111,12 @@ const buildSurfaceContractCharts = (
   return freeze(charts);
 };
 
-const buildSurfaceContractSlots = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  declaration: AssetSurfaceContractDecl,
-): Readonly<Record<string, AssetValueType>> => {
-  const slots = nullRecord<AssetValueType>();
-  for (const slot of declaration.slots) {
-    if (slots[slot.id] !== undefined) {
-      context.issue(
-        state.path,
-        slot.span,
-        'asset.duplicate-slot',
-        `Surface slot "${slot.id}" is declared more than once.`,
-      );
-    }
-    slots[slot.id] = slot.type;
-  }
-  return freeze(slots);
-};
-
 export const buildSurfaceContract = (
   context: AssemblyContext,
   state: AssemblyState,
   entry: AssemblyEntry,
 ): TypedSurfaceContract | null => {
   const declaration = entry.declaration as AssetSurfaceContractDecl;
-  const atlas = readContractAtlas(context, state, declaration);
   if (declaration.material === null) {
     context.issue(
       state.path,
@@ -149,80 +126,13 @@ export const buildSurfaceContract = (
     );
   }
   const charts = buildSurfaceContractCharts(context, state, declaration);
-  const slots = buildSurfaceContractSlots(context, state, declaration);
-  if ((declaration.atlas !== null && atlas === null) || declaration.material === null) return null;
+  if (declaration.material === null) return null;
   return freeze({
     symbol: entry.symbol,
-    atlas,
     charts,
     material: declaration.material,
-    slots,
     span: declaration.span,
   });
-};
-
-const readContractAtlas = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  declaration: AssetSurfaceContractDecl,
-): TypedSurfaceContract['atlas'] => {
-  if (declaration.atlas === null) return null;
-  const width = texel(declaration.atlas.width, state.path, declaration.atlas.span, context.issue);
-  const height = texel(declaration.atlas.height, state.path, declaration.atlas.span, context.issue);
-  if (width === null || height === null) return null;
-  return freeze({ width, height, span: declaration.atlas.span });
-};
-
-const buildSurfaceSlots = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  declaration: AssetSurfaceDecl,
-  contract: TypedSurfaceContract,
-): Readonly<Record<string, AssetValue>> => {
-  const slots = nullRecord<AssetValue>();
-  const seen = new Set<string>();
-  for (const slot of declaration.slots) {
-    if (seen.has(slot.id)) {
-      context.issue(
-        state.path,
-        slot.span,
-        'asset.duplicate-slot',
-        `Surface slot "${slot.id}" is set more than once.`,
-      );
-    }
-    seen.add(slot.id);
-    const type = contract.slots[slot.id];
-    if (type === undefined) {
-      context.issue(
-        state.path,
-        slot.span,
-        'asset.unknown-slot',
-        `Concrete surface sets undeclared slot "${slot.id}".`,
-      );
-      continue;
-    }
-    if (slot.value === null) continue;
-    const value = compileAndEvaluateHirExpression(
-      slot.value,
-      type,
-      new Map(),
-      new Map(),
-      state.path,
-      context.issue,
-    );
-    if (value !== null) slots[slot.id] = value;
-  }
-  for (const id of Object.keys(contract.slots)) {
-    if (!seen.has(id)) {
-      context.issue(
-        state.path,
-        declaration.span,
-        'asset.missing-slot',
-        `Concrete surface must set slot "${id}" exactly once.`,
-      );
-    }
-  }
-  return freeze(slots);
 };
 
 export const buildSurface = (
@@ -252,7 +162,6 @@ export const buildSurface = (
       'A concrete surface must explicitly use its contract material.',
     );
   }
-  const slots = buildSurfaceSlots(context, state, declaration, contract);
   const textureSource: AssetUnloweredTextureSource | null =
     declaration.texture === null
       ? null
@@ -276,7 +185,6 @@ export const buildSurface = (
     ...(declaration.materialProperties !== undefined
       ? { materialProperties: declaration.materialProperties }
       : {}),
-    slots,
     span: declaration.span,
   });
 };

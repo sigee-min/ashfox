@@ -2,7 +2,7 @@ import type { SourcePosition } from '../project/source/contract';
 import type { ModelColliderSet } from '../model/collider';
 import type { ModelDamageStateMeta } from '../model/hitzone';
 import type { Vec2, Vec3 } from '../model/identity';
-import type { BlockRotation, CardinalFacing } from '../project/structure/contract';
+import type { CardinalFacing } from '../project/structure/contract';
 
 export const HOOKS_DOCUMENT_SCHEMA_VERSION = 1 as const;
 
@@ -10,8 +10,7 @@ export type HookTargetKind = 'anchor' | 'volume' | 'cue' | 'meta';
 
 export type HookFacing = CardinalFacing | 'up' | 'down';
 
-export type HookUnitKind =
-  'module' | 'structure' | 'model' | 'sprite' | 'sound' | 'compound' | 'vfx' | 'hooks';
+export type HookUnitKind = 'module' | 'structure' | 'model' | 'sprite' | 'sound' | 'vfx' | 'hooks';
 
 export type HookNumberUnit =
   | 'plain'
@@ -99,8 +98,7 @@ export type HookParentRef =
   | Readonly<{ kind: 'bone'; id: string }>
   | Readonly<{ kind: 'room'; id: string }>
   | Readonly<{ kind: 'floor'; id: string }>
-  | Readonly<{ kind: 'surface'; id: string }>
-  | Readonly<{ kind: 'compound'; id: string }>;
+  | Readonly<{ kind: 'surface'; id: string }>;
 
 export interface HookPropAssignment {
   readonly name: string;
@@ -188,7 +186,6 @@ export interface HookMcBlockDecl {
   readonly kind: 'mc_block';
   readonly targetId: string;
   readonly blockState: string;
-  readonly facing?: HookFacing;
   readonly span: HookSourceSpan;
 }
 
@@ -306,7 +303,6 @@ export interface HookValidationOptions {
     readonly rooms?: readonly string[];
     readonly floors?: readonly string[];
     readonly surfaces?: readonly string[];
-    readonly compounds?: readonly string[];
   }>;
 }
 
@@ -345,20 +341,11 @@ export interface HookFloorFrame {
 export type HookTransformStep =
   | Readonly<{ kind: 'translate'; offset: Vec3 }>
   | Readonly<{ kind: 'rotate'; degrees: Vec3; pivot?: Vec3 }>
-  | Readonly<{ kind: 'mirror'; axis: HookMirrorAxis; center: number }>
-  | Readonly<{
-      kind: 'compound_place';
-      alias: string;
-      origin: Vec3;
-      rotate: BlockRotation;
-      childSize?: Vec3;
-      mirror?: Readonly<{ axis: HookMirrorAxis; center: number }>;
-    }>;
+  | Readonly<{ kind: 'mirror'; axis: HookMirrorAxis; center: number }>;
 
 export interface HookTransformContext {
   readonly bones?: Readonly<Record<string, HookBoneTransform>>;
   readonly rooms?: Readonly<Record<string, HookRoomBounds>>;
   readonly floors?: Readonly<Record<string, HookFloorFrame>>;
-  readonly compounds?: Readonly<Record<string, readonly HookTransformStep[]>>;
   readonly postTransforms?: readonly HookTransformStep[];
 }

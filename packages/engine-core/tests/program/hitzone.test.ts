@@ -211,6 +211,11 @@ const runAsync = async (): Promise<void> => {
   assert.equal(elaborated[1]!.damageState?.state, 'damaged');
   assert.equal(elaborated[1]!.damageState?.breakVfx, 'vfx.splinter');
   assert.equal(elaborated[1]!.damageState?.breakSound, 'sfx.crack');
+  assert.equal(
+    elaborated[1]!.source.includes('damage_state'),
+    false,
+    'variant elaboration must pass damageState in memory without injecting DSL text',
+  );
 
   const compiledVars = compileDirectoryWorkspace(wsConfig, [
     { path: 'assets/models/main.ashfox', source: variantSrc },

@@ -1,6 +1,5 @@
 import type { Vec3 } from '../model/identity';
 import { add3, cleanVec3, cleanZero, cross3, length3, normalize3, scale3 } from '../math/vec3';
-import type { BlockRotation } from '../project/structure/contract';
 import type {
   CompiledAnchor,
   CompiledVolume,
@@ -118,47 +117,7 @@ const stepToAffine = (step: HookTransformStep): AffineTransform => {
     return { origin: step.offset, cols: IDENTITY_TRANSFORM.cols };
   }
   if (step.kind === 'rotate') return rotateStepToAffine(step);
-  if (step.kind === 'mirror') return mirrorStepToAffine(step);
-  return compoundStepToAffine(step);
-};
-
-const compoundStepToAffine = (
-  step: Extract<HookTransformStep, { kind: 'compound_place' }>,
-): AffineTransform => {
-  const [cw, _ch, cd] = step.childSize ?? [0, 0, 0];
-  const [ox, oy, oz] = step.origin;
-  const rotMap: Readonly<Record<BlockRotation, AffineTransform>> = {
-    0: { origin: [ox, oy, oz], cols: IDENTITY_TRANSFORM.cols },
-    90: {
-      origin: [ox + cd, oy, oz],
-      cols: [
-        [0, 0, 1],
-        [0, 1, 0],
-        [-1, 0, 0],
-      ],
-    },
-    180: {
-      origin: [ox + cw, oy, oz + cd],
-      cols: [
-        [-1, 0, 0],
-        [0, 1, 0],
-        [0, 0, -1],
-      ],
-    },
-    270: {
-      origin: [ox, oy, oz + cw],
-      cols: [
-        [0, 0, -1],
-        [0, 1, 0],
-        [1, 0, 0],
-      ],
-    },
-  };
-  let xform = rotMap[step.rotate];
-  if (step.mirror) {
-    xform = composeAffine(stepToAffine({ kind: 'mirror', ...step.mirror }), xform);
-  }
-  return xform;
+  return mirrorStepToAffine(step);
 };
 
 const composeSteps = (steps: readonly HookTransformStep[]): AffineTransform => {
@@ -236,9 +195,6 @@ const resolveParentAffine = (
   }
   if (parent.kind === 'room') return resolveRoomTransform(parent.id, context, visited);
   if (parent.kind === 'floor') return resolveFloorTransform(parent.id, context, visited);
-  if (parent.kind === 'compound' && context.compounds?.[parent.id]) {
-    return composeSteps(context.compounds[parent.id]!);
-  }
   return IDENTITY_TRANSFORM;
 };
 

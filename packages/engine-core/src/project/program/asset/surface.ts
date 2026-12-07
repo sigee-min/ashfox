@@ -2,10 +2,8 @@ import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/cont
 import { parseProgramTextureStatement, type ProgramTextureReader } from '../syntax/texture';
 import { docsHint, formatDidYouMean } from '../../source/suggest';
 import type {
-  AssetAtlasDecl,
   AssetChartAbiDecl,
   AssetPropertyDecl,
-  AssetSlotDecl,
   AssetSurfaceContractDecl,
   AssetSurfaceDecl,
 } from './contract';
@@ -51,45 +49,6 @@ const readTexture = (reader: AssetReader): ProgramTextureDecl => {
     id,
     statements: Object.freeze(statements),
     span: join(start.span, reader.blockEnd()),
-  });
-};
-
-const readSlot = (reader: AssetReader, contract: boolean): AssetSlotDecl => {
-  const start = reader.expectWord('slot', 'Expected slot.');
-  const id = reader.id('Expected a slot name.');
-  if (contract) {
-    reader.expect(':', 'Contract slots require a type.');
-    const type = reader.valueType();
-    reader.finish();
-    return Object.freeze({
-      kind: 'slot',
-      id: id.value,
-      type,
-      value: null,
-      span: join(start.span, id.span),
-    });
-  }
-  reader.expect('=', 'Surface and material slots require a value.');
-  const value = reader.expression();
-  reader.finish();
-  return Object.freeze({
-    kind: 'slot',
-    id: id.value,
-    type: 'unit',
-    value,
-    span: join(start.span, value.span),
-  });
-};
-
-const readAtlas = (reader: AssetReader): AssetAtlasDecl => {
-  const start = reader.expectWord('atlas', 'Expected atlas.');
-  const values = readProperties(reader, 'surface atlas');
-  checkClosedProperties(reader, values, ['width', 'height'], 'surface atlas');
-  return Object.freeze({
-    kind: 'atlas',
-    width: propertyValue(values, 'width') ?? null,
-    height: propertyValue(values, 'height') ?? null,
-    span: join(start.span, reader.prevSpan()),
   });
 };
 
@@ -191,38 +150,22 @@ const readMaterial = (
 };
 
 interface SurfaceContractState extends MaterialState {
-  readonly slots: AssetSlotDecl[];
   readonly charts: AssetChartAbiDecl[];
-  atlas: AssetAtlasDecl | null;
-  atlasSeen: boolean;
 }
 
 const readSurfaceContractEntry = (reader: AssetReader, state: SurfaceContractState): void => {
-  if (reader.checkWord('slot')) state.slots.push(readSlot(reader, true));
-  else if (reader.checkWord('atlas')) {
-    if (state.atlasSeen) {
-      reader.failSpan(
-        'asset.duplicate-atlas',
-        'A surface contract may contain only one atlas.',
-        reader.current().span,
-      );
-    }
-    state.atlasSeen = true;
-    state.atlas = readAtlas(reader);
-  } else if (reader.checkWord('chart')) state.charts.push(readChartAbi(reader));
+  if (reader.checkWord('chart')) state.charts.push(readChartAbi(reader));
   else if (reader.checkWord('material')) readMaterial(reader, state, 'A surface contract');
   else reader.scopeError('surface contract');
 };
 
 interface SurfaceState extends MaterialState {
-  readonly slots: AssetSlotDecl[];
   texture: ProgramTextureDecl | null;
   textureSeen: boolean;
 }
 
 const readSurfaceEntry = (reader: AssetReader, state: SurfaceState): void => {
-  if (reader.checkWord('slot')) state.slots.push(readSlot(reader, false));
-  else if (reader.checkWord('texture')) {
+  if (reader.checkWord('texture')) {
     if (state.textureSeen) {
       reader.failSpan(
         'asset.duplicate-texture',
@@ -243,10 +186,7 @@ export const parseSurfaceContract = (
   const start = reader.expectWord('contract', 'Expected contract after surface.');
   const id = reader.id('Expected a surface contract name.');
   const state: SurfaceContractState = {
-    slots: [],
     charts: [],
-    atlas: null,
-    atlasSeen: false,
     material: null,
     materialSeen: false,
   };
@@ -260,10 +200,8 @@ export const parseSurfaceContract = (
     kind: 'surface-contract',
     exported,
     id: id.value,
-    atlas: state.atlas,
     charts: Object.freeze(state.charts),
     material: state.material,
-    slots: Object.freeze(state.slots),
     span: join(start.span, close.span),
   });
 };
@@ -274,7 +212,6 @@ export const parseSurface = (reader: AssetReader, exported: boolean): AssetSurfa
   reader.expect(':', 'Expected : and a surface contract.');
   const contract = reader.qualified('Expected surface contract name.');
   const state: SurfaceState = {
-    slots: [],
     texture: null,
     textureSeen: false,
     material: null,
@@ -297,7 +234,6 @@ export const parseSurface = (reader: AssetReader, exported: boolean): AssetSurfa
     ...(state.materialProperties && state.materialProperties.length > 0
       ? { materialProperties: Object.freeze(state.materialProperties) }
       : {}),
-    slots: Object.freeze(state.slots),
     span: join(start.span, close.span),
   });
 };

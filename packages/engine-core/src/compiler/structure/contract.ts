@@ -297,19 +297,9 @@ export type StructureAuditEvaluator = (
   mesh: StructureBakedMesh,
 ) => StructureAuditReport;
 
-export interface CompoundChildPlacement {
-  readonly unitPath: string;
-  readonly alias: string;
-  readonly origin: IntVec3;
-  readonly rotate: BlockRotation;
-  readonly grid: StructureGrid;
-  readonly compoundChildren?: readonly CompoundChildPlacement[];
-}
-
 export interface EvaluatedStructureResult {
   readonly grid: StructureGrid;
   readonly prefabUses: number;
-  readonly compoundChildren?: readonly CompoundChildPlacement[];
 }
 
 export interface StructureProduct {

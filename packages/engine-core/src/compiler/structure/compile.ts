@@ -9,7 +9,6 @@ import { StructureInputError, type StructureSourceUnit } from '../../project/str
 import { assertCatalogBlock } from './tiles/blockCheck';
 import { describeBlockState } from './tiles/blocks';
 import type {
-  CompoundChildPlacement,
   EvaluatedStructureResult,
   StructureAuditEvaluator,
   StructureFloorMeta,
@@ -109,23 +108,12 @@ export const compileStructureUnits = (
   relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
-  resolveHooks?: (
-    grid: StructureGrid,
-    compoundChildren?: readonly CompoundChildPlacement[],
-  ) => HooksDocument | undefined,
+  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
-  const { grid, prefabUses, compoundChildren } = evaluateStructure(
-    rootPath,
-    units,
-    relative,
-    evaluatedGridCache,
-  );
-  const gridHooks = resolveSocketAnchors(
-    grid,
-    mergeInteriorHooks(grid, resolveHooks?.(grid, compoundChildren)),
-  );
+  const { grid, prefabUses } = evaluateStructure(rootPath, units, relative, evaluatedGridCache);
+  const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);

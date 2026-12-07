@@ -1,17 +1,14 @@
 # 모델 텍스처 스펙
 
-모델 표면은 차트(및 선택적 고정 아틀라스 크기)를 정의하는 계약과 재질·픽셀로 구현하는 구체 표면의 두 선언입니다. 독립적인 [스프라이트 문법](sprites.md)과는 다릅니다.
+모델 표면은 차트와 재질 ABI를 정의하는 계약과 재질·픽셀로 구현하는 구체 표면의 두 선언입니다. 독립적인 [스프라이트 문법](sprites.md)과는 다릅니다.
 
 ## 계약과 구현
 
 | 범위 | 선언 | 요구사항 |
 | --- | --- | --- |
-| `surface contract Skin` | `atlas { width = …; height = …; }` | 선택; 생략 시 2의 거듭제곱 아틀라스로 자동 패킹 |
-| 계약 | `chart name box { coverage = …; }` | `width`/`height` 선택; 생략 시 바인딩된 형상에서 추론 |
+| `surface contract Skin` | `chart name box { coverage = …; }` | `width`/`height` 선택; 생략 시 바인딩된 형상에서 추론 |
 | 계약 | `material = opaque;` | `opaque`, `cutout`, `double` |
-| 계약 | `slot name: type;` | 닫힌 타입의 선택적 이름 있는 값 요구 |
 | `surface red: Skin` | `material = opaque;` | 계약 재질 구현 |
-| 표면 | `slot name = expression;` | 선언 slot에 호환값 제공 |
 | 표면 | `texture atlas { … }` | 명시적인 텍스처 레시피 하나 |
 
 [완전한 모델 표면](model.md#complete-source)에서 시작하세요. 너비·높이·원점에 [design 값](values.md)을 사용할 수 있습니다. 바인딩 시 차트 이름·coverage·재질을 검사하며 철자가 같다고 다른 계약이 같아지지는 않습니다.

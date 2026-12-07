@@ -19,7 +19,6 @@ import type {
 } from './value/contract';
 import type {
   AssetSymbolId,
-  TypedDamageState,
   TypedHitZone,
   TypedMotionIk,
   TypedRigAnchor,
@@ -265,7 +264,6 @@ export interface InstantiatedAssetIr {
   readonly connections: readonly InstantiatedSocketConnection[];
   readonly motions: readonly InstantiatedMotion[];
   readonly hitzones?: readonly TypedHitZone[];
-  readonly damageState?: TypedDamageState;
   readonly budget: AssetBudgetLedger;
 }
 

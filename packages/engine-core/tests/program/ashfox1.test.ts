@@ -261,7 +261,6 @@ module rig {
   const surfaceSrc = `ashfox 1
 module surface {
   export surface contract Fur {
-    atlas { width = 32px; height = 32px; }
     chart head box { width = 16px; height = 8px; }
     chart ear flat { width = 4px; height = 4px; }
     material = double;
@@ -269,6 +268,7 @@ module surface {
   export surface coat: Fur {
     material = double;
     texture atlas {
+      atlas = (32px, 32px);
       density = 1;
       background = bg;
       background_alpha = 255;
