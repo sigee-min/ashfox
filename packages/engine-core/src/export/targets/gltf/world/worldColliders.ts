@@ -1,9 +1,11 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
-import { buildPlayableStructureMeta } from '../../../../compiler/structure/meta/playableMeta';
 import {
-  MAX_CHUNK_BOX_COLLIDERS,
+  collectStaticBlockColliders,
+  collectStaticInteriorColliders,
+} from '../../../../compiler/structure/meta/colliders';
+import {
   type WorldBoxCollider,
   type WorldProduct,
   type WorldScatterInstance,
@@ -12,6 +14,8 @@ import {
 import { placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { classifyPropAsset } from './worldPropShapes';
+import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
+import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
 
 export interface OverhangColliderBox {
@@ -30,57 +34,6 @@ const Q_GRID = 0.5;
 const snapFloor = (v: number): number => Math.floor(v / Q_GRID) * Q_GRID;
 const snapCeil = (v: number): number => Math.ceil(v / Q_GRID) * Q_GRID;
 
-const canMergeAabb = (a: WorldBoxCollider, b: WorldBoxCollider): boolean => {
-  if (a.kind !== b.kind) return false;
-  const eps = 1e-4;
-  const eqY = Math.abs(a.min[1] - b.min[1]) <= eps && Math.abs(a.max[1] - b.max[1]) <= eps;
-  const eqZ = Math.abs(a.min[2] - b.min[2]) <= eps && Math.abs(a.max[2] - b.max[2]) <= eps;
-  if (eqY && eqZ && Math.abs(a.max[0] - b.min[0]) <= eps) return true;
-  const eqX = Math.abs(a.min[0] - b.min[0]) <= eps && Math.abs(a.max[0] - b.max[0]) <= eps;
-  if (eqX && eqY && Math.abs(a.max[2] - b.min[2]) <= eps) return true;
-  if (eqX && eqZ && Math.abs(a.max[1] - b.min[1]) <= eps) return true;
-  return false;
-};
-
-const mergePair = (a: WorldBoxCollider, b: WorldBoxCollider): WorldBoxCollider => ({
-  kind: a.kind,
-  min: [Math.min(a.min[0], b.min[0]), Math.min(a.min[1], b.min[1]), Math.min(a.min[2], b.min[2])],
-  max: [Math.max(a.max[0], b.max[0]), Math.max(a.max[1], b.max[1]), Math.max(a.max[2], b.max[2])],
-});
-
-/** Greedily merges touching coplanar axis-aligned box colliders of the same kind. */
-const greedyMergeBoxColliders = (
-  boxes: readonly WorldBoxCollider[],
-): readonly WorldBoxCollider[] => {
-  if (boxes.length <= 1) return boxes;
-  const sorted = [...boxes].sort(
-    (a, b) =>
-      a.kind.localeCompare(b.kind) ||
-      a.min[1] - b.min[1] ||
-      a.min[2] - b.min[2] ||
-      a.min[0] - b.min[0],
-  );
-  const out: WorldBoxCollider[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    let cur = sorted[i]!;
-    let merged = true;
-    while (merged) {
-      merged = false;
-      for (let j = 0; j < out.length; j += 1) {
-        const prev = out[j]!;
-        if (canMergeAabb(prev, cur) || canMergeAabb(cur, prev)) {
-          cur = mergePair(prev, cur);
-          out.splice(j, 1);
-          merged = true;
-          break;
-        }
-      }
-    }
-    out.push(cur);
-  }
-  return out;
-};
-
 const STRUCTURE_BOXES = new WeakMap<WorldProduct, WorldSpatialBins<WorldBoxCollider>>();
 
 const boxBounds = (box: WorldBoxCollider): WorldXzBounds => ({
@@ -94,17 +47,19 @@ const indexStructureBoxes = (product: WorldProduct): WorldSpatialBins<WorldBoxCo
   const hit = STRUCTURE_BOXES.get(product);
   if (hit) return hit;
   const index = new WorldSpatialBins<WorldBoxCollider>(product.heightfield.chunkSize);
-  const byRef = new Map<
-    WorldStructureRef,
-    ReturnType<typeof buildPlayableStructureMeta>['colliders']
-  >();
+  const byRef = new Map<WorldStructureRef, ReturnType<typeof collectStaticInteriorColliders>>();
   for (const settlement of product.settlements) {
     for (const p of settlement.placements) {
       const ref = product.structures?.[p.structure];
       // A reference without evaluated geometry has no physical shell in the chunk.
       if (!ref?.grid) continue;
-      const boxes =
-        byRef.get(ref) ?? buildPlayableStructureMeta(ref.grid, [], ref.blockDescriptors).colliders;
+      const boxes = byRef.get(ref) ?? [
+        ...collectStaticBlockColliders(
+          ref.grid,
+          ref.blockDescriptors ?? ref.grid.states.map(describeBlockState),
+        ),
+        ...collectStaticInteriorColliders(ref.grid),
+      ];
       byRef.set(ref, boxes);
       for (const { from, to } of boxes) {
         const a = placementWorldPoint(p, from);
@@ -357,19 +312,14 @@ const collectCaveColliderBoxes = (
   }
 };
 
-export interface ChunkColliderBatch {
-  readonly boxes: readonly WorldBoxCollider[];
-  readonly count: number;
-}
-
-/** Collects and 3D-greedy-merges chunk physics box colliders within bounded budgets. */
+/** Collects and 3D-greedy-merges the solid collision input for this chunk. */
 export const buildChunkBoxColliders = (
   product: WorldProduct,
   originX: number,
   originZ: number,
   props: readonly ColliderPropInstance[],
   overhangs: readonly OverhangColliderBox[],
-): ChunkColliderBatch => {
+): readonly WorldBoxCollider[] => {
   const spanM = product.heightfield.chunkSize;
   const raw: WorldBoxCollider[] = overhangs.map((o) => ({
     kind: o.kind,
@@ -380,9 +330,5 @@ export const buildChunkBoxColliders = (
   collectBridgeBoxes(product, originX, originZ, spanM, raw);
   collectCaveColliderBoxes(product, originX, originZ, spanM, raw);
   collectPropTrunkBoxes(props, raw);
-  const merged = greedyMergeBoxColliders(raw);
-  return {
-    count: merged.length,
-    boxes: merged.slice(0, MAX_CHUNK_BOX_COLLIDERS),
-  };
+  return packWorldBoxes(raw);
 };

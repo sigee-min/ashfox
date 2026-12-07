@@ -16,7 +16,6 @@ import type {
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
-import type { ChunkColliderBatch } from './worldColliders';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
@@ -138,7 +137,7 @@ export const collectChunkMeta = (
   scatterCount: number,
   poiCount: number,
   navRes: number,
-  colliders: ChunkColliderBatch,
+  colliders: readonly WorldBoxCollider[],
   subBin?: { readonly path: string; readonly spanCount: number },
 ): WorldChunkMeta => {
   const hf = product.heightfield;
@@ -173,8 +172,8 @@ export const collectChunkMeta = (
     zoneIds,
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
     ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
-    boxColliderCount: colliders.count,
-    ...(colliders.boxes.length > 0 ? { boxColliders: colliders.boxes } : {}),
+    boxColliderCount: colliders.length,
+    ...(colliders.length > 0 ? { boxColliders: colliders } : {}),
   };
 };
 

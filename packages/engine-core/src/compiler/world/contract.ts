@@ -354,8 +354,6 @@ export interface WorldBoxCollider {
     | 'portal_arch';
 }
 
-export const MAX_CHUNK_BOX_COLLIDERS = 256;
-
 export interface WorldInfrastructureCollider {
   readonly id: string;
   readonly kind:

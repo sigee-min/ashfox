@@ -5,9 +5,9 @@ import {
   parseStructureSource,
   parseWorldSource,
 } from '../../src';
-import { checkWorldByteColliderBudget } from '../../src/audit/world/chunkPerf';
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import {
-  MAX_CHUNK_BOX_COLLIDERS,
+  type WorldBoxCollider,
   type WorldCompiledPlacement,
   type WorldProduct,
   type WorldStructureRef,
@@ -15,6 +15,7 @@ import {
 } from '../../src/compiler/world/contract';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import { packWorldBoxes } from '../../src/export/targets/gltf/world/worldBoxPacking';
 import {
   buildChunkVoxelVolume,
   getLayerWorld,
@@ -190,9 +191,9 @@ for (const x of [-0.5, 0.5]) {
   assert.equal(getLayerWorld(volume, 0, block.y, block.z), resolveAnyTileLayer('spruce_planks'));
 }
 
-const overflow: WorldProduct = {
+const crowded: WorldProduct = {
   ...base,
-  pois: Array.from({ length: MAX_CHUNK_BOX_COLLIDERS + 1 }, (_, i) => ({
+  pois: Array.from({ length: 257 }, (_, i) => ({
     name: `rock_${i}`,
     asset: 'boulder',
     position: [
@@ -204,11 +205,11 @@ const overflow: WorldProduct = {
     scale: 1,
   })),
 };
-const chunk = buildWorldChunkArtifact(overflow, 0, 0);
-assert.equal(chunk.meta.boxColliders?.length, MAX_CHUNK_BOX_COLLIDERS);
-assert.ok(chunk.meta.boxColliderCount > MAX_CHUNK_BOX_COLLIDERS);
+const chunk = buildWorldChunkArtifact(crowded, 0, 0);
+assert.equal(chunk.meta.boxColliders?.filter((b) => b.kind === 'boulder').length, 257);
+assert.equal(chunk.meta.boxColliderCount, chunk.meta.boxColliders?.length);
 const bundle: WorldGltfBundle = {
-  chunks: [chunk],
+  chunks: [{ ...chunk, glbBytes: new Uint8Array(0) }],
   horizonGlbPath: '',
   horizonGlbBytes: new Uint8Array(),
   horizonDrawCalls: 0,
@@ -216,6 +217,43 @@ const bundle: WorldGltfBundle = {
   manifestPath: '',
   manifestJson: '',
 };
-const { gate } = checkWorldByteColliderBudget(bundle);
-assert.equal(gate.passed, false);
-assert.ok(gate.targets.includes(`${chunk.glbPath}:colliders`));
+assert.equal(checkWorldChunkByteBudget(bundle).gate.passed, true);
+const oversized = { ...chunk, glbBytes: new Uint8Array(2 * 1024 * 1024) };
+assert.deepEqual(checkWorldChunkByteBudget({ ...bundle, chunks: [oversized] }).gate.targets, [
+  `${chunk.glbPath}:bytes`,
+]);
+
+const cells: WorldBoxCollider[] = [];
+for (let z = 0; z < 4; z += 1) {
+  for (let y = 0; y < 4; y += 1) {
+    for (let x = 0; x < 4; x += 1) {
+      if (x > 0 && x < 3 && y > 0 && y < 3) continue;
+      cells.push({ kind: 'structure', min: [x, y, z], max: [x + 1, y + 1, z + 1] });
+    }
+  }
+}
+const tunnel = packWorldBoxes(cells);
+assert.equal(tunnel.length, 4, 'packs the walls, floor and roof along all three axes');
+for (let z = 0; z < 4; z += 1) {
+  for (let y = 0; y < 4; y += 1) {
+    for (let x = 0; x < 4; x += 1) {
+      const center = [x + 0.5, y + 0.5, z + 0.5] as const;
+      const covered = tunnel.some((box) =>
+        center.every((v, axis) => box.min[axis]! < v && v < box.max[axis]!),
+      );
+      assert.equal(covered, x === 0 || x === 3 || y === 0 || y === 3);
+    }
+  }
+}
+
+const sparse: WorldBoxCollider[] = Array.from({ length: 60 }, (_, i) => ({
+  kind: 'structure',
+  min: [i * 3, i * 3, i * 3],
+  max: [i * 3 + 1, i * 3 + 1, i * 3 + 1],
+}));
+const sparsePacked = packWorldBoxes([
+  ...sparse,
+  { kind: 'structure', min: [1, 0, 0], max: [2, 1, 1] },
+]);
+assert.equal(sparsePacked.length, sparse.length, 'sparse packing still merges coplanar runs');
+assert.deepEqual(sparsePacked[0]?.max, [2, 1, 1]);

@@ -159,8 +159,8 @@ const testThroughTunnelOverburdenAndLod = (): void => {
 
   // Boundary-derived cave wall colliders must never block carved tunnel centerlines.
   const cColliders = [
-    ...buildChunkBoxColliders(prod, -64, -64, [], []).boxes,
-    ...buildChunkBoxColliders(prod, 0, -64, [], []).boxes,
+    ...buildChunkBoxColliders(prod, -64, -64, [], []),
+    ...buildChunkBoxColliders(prod, 0, -64, [], []),
   ];
   const wallColliders = cColliders.filter((b) => b.kind === 'cave_wall');
   assert.ok(wallColliders.length > 0, 'emits boundary cave_wall colliders');

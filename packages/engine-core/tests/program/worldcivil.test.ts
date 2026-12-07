@@ -183,7 +183,7 @@ const testLodColliders = (): void => {
   const cs = prod.source.terrain.chunkSize;
   const ox = Math.floor((viaduct.position[0] + half) / cs) * cs - half;
   const oz = Math.floor((viaduct.position[2] + half) / cs) * cs - half;
-  const boxes = buildChunkBoxColliders(prod, ox, oz, [], []).boxes;
+  const boxes = buildChunkBoxColliders(prod, ox, oz, [], []);
   const bridgeBoxes = boxes.filter((b) => b.kind === 'bridge');
   assert.ok(bridgeBoxes.length >= 1, 'cardinal flat bridge collider emits merged deck box(es)');
   const spanCovered = bridgeBoxes.reduce(
