@@ -37,16 +37,7 @@ import {
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
-
-export interface CustomPropMount {
-  readonly id: string;
-  readonly asset_alias: string;
-  readonly at_16: Vec3;
-  readonly mount_on: MountSurface;
-  readonly facing: CardinalFacing;
-  readonly rotation_y_deg: number;
-  readonly zone_id?: string;
-}
+import type { CustomPropMount } from './types';
 
 interface PropCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];

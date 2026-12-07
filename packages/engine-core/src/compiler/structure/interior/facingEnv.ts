@@ -5,18 +5,10 @@ import {
   type InteriorPropKind,
   type InteriorPropSpec,
   type InteriorRoomInput,
-  type SubVoxelBoxIR,
 } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
-import { addPartitionCells, collectStairCells, isNonWalkObstacle } from './solverPath';
-import {
-  addOccupied,
-  boxCellRange16,
-  collectDoorClearZones,
-  resolveZoneRect,
-  snapRotateFacing,
-  type OccupiedMap,
-} from './zoneRect';
+import { isInsideBounds, type InteriorBounds } from './occupancy';
+import { boxCellRange16, resolveZoneRect, snapRotateFacing } from './zoneRect';
 
 export interface CellRect {
   readonly x0: number;
@@ -156,64 +148,12 @@ export const sideCellsOfRect = (
   return out;
 };
 
+/** Walls and floor partitions a prop can face into or back onto. */
 export interface InteriorEnv {
   readonly room: InteriorRoomInput;
-  readonly floorY: number;
-  readonly ix0: number;
-  readonly ix1: number;
-  readonly iz0: number;
-  readonly iz1: number;
-  readonly partitionWall: ReadonlySet<number>;
-  readonly structBlocked: OccupiedMap;
-  readonly doorClear: OccupiedMap;
-  readonly stairCells: OccupiedMap;
+  readonly bounds: InteriorBounds;
+  readonly partitionCells: ReadonlySet<number>;
 }
-
-const collectPartitionWalls = (room: InteriorRoomInput, floorY: number): ReadonlySet<number> => {
-  const partitionWall = new Set<number>();
-  for (const vol of room.volumes) {
-    if (vol.kind !== 'partition') continue;
-    addPartitionCells(room, vol, (k, y0) => {
-      if (y0 < floorY + 2) partitionWall.add(k);
-    });
-  }
-  return partitionWall;
-};
-
-const collectStructBlocked = (structuralBoxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
-  const structBlocked: OccupiedMap = new Map();
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  for (const box of structuralBoxes) {
-    const tag = box.semantic_tag ?? '';
-    if (isNonWalkObstacle(tag) || box.to_16[1] - box.from_16[1] <= 3.5) continue;
-    const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-    for (let z = bz0; z <= bz1; z += 1) {
-      for (let x = bx0; x <= bx1; x += 1) {
-        addOccupied(structBlocked, packCellKey(x, z), box.from_16[1] / u, box.to_16[1] / u);
-      }
-    }
-  }
-  return structBlocked;
-};
-
-export const buildInteriorEnv = (
-  room: InteriorRoomInput,
-  structuralBoxes: readonly SubVoxelBoxIR[] = [],
-): InteriorEnv => {
-  const floorY = room.bounds_from[1] + 1;
-  return {
-    room,
-    floorY,
-    ix0: room.bounds_from[0] + 1,
-    ix1: room.bounds_to[0] - 1,
-    iz0: room.bounds_from[2] + 1,
-    iz1: room.bounds_to[2] - 1,
-    partitionWall: collectPartitionWalls(room, floorY),
-    structBlocked: collectStructBlocked(structuralBoxes),
-    doorClear: collectDoorClearZones(room.openings),
-    stairCells: collectStairCells(room),
-  };
-};
 
 export const isWallOrPartitionCell = (
   env: InteriorEnv,
@@ -222,9 +162,10 @@ export const isWallOrPartitionCell = (
   y: number,
   zoneId?: string,
 ): boolean => {
-  if (x < env.ix0 || x > env.ix1 || z < env.iz0 || z > env.iz1) return true;
-  if (y <= env.floorY + 0.8 && env.partitionWall.has(packCellKey(x, z))) return true;
-  if (zoneId && y > env.floorY + 0.8) {
+  if (!isInsideBounds(env.bounds, x, z)) return true;
+  const onFloor = y <= env.bounds.floorY + 0.8;
+  if (onFloor && env.partitionCells.has(packCellKey(x, z))) return true;
+  if (zoneId && !onFloor) {
     const zr = resolveZoneRect(env.room, zoneId);
     return x < zr.x0 || x > zr.x1 || z < zr.z0 || z > zr.z1;
   }

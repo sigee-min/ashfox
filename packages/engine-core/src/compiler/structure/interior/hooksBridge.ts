@@ -4,7 +4,7 @@ import { facingToNormal, facingToYawDegrees } from '../../../hooks/transform';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureGrid } from '../contract';
-import type { PlayableInteriorHook } from './contract';
+import { SUBVOXEL_UNITS_PER_BLOCK, type PlayableInteriorHook } from './contract';
 
 const nextUniqueAnchorId = (seen: Set<string>, rawId: string, roomId: string): string => {
   if (!seen.has(rawId)) {
@@ -32,7 +32,7 @@ const schemaAndPropsForHook = (
         schema: 'std.sit',
         props: {
           pose: 'chair',
-          height_offset: hook.seat_height_16 / 16,
+          height_offset: hook.seat_height_16 / SUBVOXEL_UNITS_PER_BLOCK,
           allow_player: true,
           prop_id: hook.prop_id,
         },

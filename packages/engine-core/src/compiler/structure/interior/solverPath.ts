@@ -3,23 +3,20 @@ import {
   MIN_VANILLA_HEADROOM_BLOCKS,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
-  type PartitionVolumeSpec,
   type PlayableInteriorHook,
   type SubVoxelBoxIR,
 } from './contract';
-import { packCellKey } from '../tiles/voxelKey';
 import {
-  DIRS_4,
-  addOccupied,
-  boxCellRange16,
-  openingInwardCell,
-  resolveMezzanineYOffset,
-  resolvePartitionDoorway,
-  resolvePartitionSpan,
-  type OccupiedMap,
-} from './zoneRect';
+  MAX_STEP_OVER_16,
+  isInsideBounds,
+  isNonWalkObstacle,
+  type InteriorBounds,
+  type StructuralOccupancy,
+} from './occupancy';
+import { packCellKey } from '../tiles/voxelKey';
+import { DIRS_4, boxCellRange16, openingInwardCell } from './zoneRect';
 
-export interface ClearPathReport {
+interface ClearPathReport {
   readonly clear_path_cells: readonly IntVec3[];
   readonly walkable_ratio: number;
   readonly min_headroom_b: number;
@@ -29,218 +26,159 @@ export interface ClearPathReport {
   readonly passed: boolean;
 }
 
-interface WalkGrid {
-  readonly x0: number;
-  readonly x1: number;
-  readonly z0: number;
-  readonly z1: number;
-  readonly floorY: number;
-  readonly blocked: ReadonlySet<number>;
-  readonly headroomB: ReadonlyMap<number, number>;
+/**
+ * Final walkability of one room: every emitted box rasterized once and flooded once.
+ * Clearance validation, the circulation gates, and the semantic gates all read this snapshot.
+ */
+export interface CirculationSnapshot {
+  readonly bounds: InteriorBounds;
+  readonly partitionCells: ReadonlySet<number>;
+  /** Row-major connected region id per interior cell; 0 is impassable. */
+  readonly regions: Int32Array;
+  /** Row-major free height in blocks above the floor per interior cell. */
+  readonly headroom_b: Float64Array;
+  /** Cells reachable from the room entry, ordered by z then x. */
+  readonly clear_path_cells: readonly IntVec3[];
+  readonly reachable: ReadonlySet<number>;
 }
 
-const NON_WALK_OBSTACLE_PREFIXES =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,corner_post,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
-    ',',
-  );
+const boundsWidth = (b: InteriorBounds): number => Math.max(0, b.x1 - b.x0 + 1);
+const boundsDepth = (b: InteriorBounds): number => Math.max(0, b.z1 - b.z0 + 1);
+const cellIndex = (b: InteriorBounds, x: number, z: number): number =>
+  (z - b.z0) * boundsWidth(b) + (x - b.x0);
 
-export const isNonWalkObstacle = (tag: string): boolean =>
-  NON_WALK_OBSTACLE_PREFIXES.some((p) => tag.startsWith(p));
-
-export const collectStairShaftSet = (room: InteriorRoomInput): ReadonlySet<number> => {
-  const shaft = new Set<number>();
-  const floorY = room.bounds_from[1] + 1;
-  const floorSlabY = room.bounds_from[1];
-  for (const st of room.stairs ?? []) {
-    for (const [sx, sy, sz] of st.step_cells) {
-      if ((sy >= floorY && sy <= floorY + 2) || (sy <= floorSlabY && sy + 3 >= floorSlabY)) {
-        shaft.add(packCellKey(sx, sz));
-      }
-    }
-  }
-  return shaft;
-};
-
-const addStairLandingOccupied = (
-  out: OccupiedMap,
-  cells: readonly IntVec3[],
-  iy0: number,
-): void => {
-  for (const [x, y, z] of cells) {
-    if (y === iy0) addOccupied(out, packCellKey(x, z), iy0, iy0 + 2);
-  }
-};
-
-export const collectStairCells = (room: InteriorRoomInput): OccupiedMap => {
-  const out: OccupiedMap = new Map();
-  const iy0 = room.bounds_from[1] + 1;
-  const ceilY = room.bounds_to[1];
-  for (const vol of room.volumes) {
-    if (vol.kind === 'mezzanine' && vol.stair_at) {
-      addOccupied(
-        out,
-        packCellKey(vol.stair_at[0], vol.stair_at[1]),
-        iy0,
-        iy0 + resolveMezzanineYOffset(room, vol.y_offset_b),
-      );
-    }
-  }
-  for (const k of collectStairShaftSet(room)) addOccupied(out, k, iy0, ceilY);
-  for (const st of room.stairs ?? []) {
-    addStairLandingOccupied(out, st.entry_cells, iy0);
-    addStairLandingOccupied(out, st.exit_cells, iy0);
-  }
-  return out;
-};
-
-export const addPartitionCells = (
-  room: InteriorRoomInput,
-  vol: PartitionVolumeSpec,
-  visit: (k: number, y0: number, y1: number) => void,
-): void => {
-  const span = resolvePartitionSpan(room, vol);
-  if (!span) return;
-  const [lo, hi] = span;
-  const { doorAt, doorW } = resolvePartitionDoorway(vol);
-  const y0 = room.bounds_from[1] + 1;
-  const y1 =
-    vol.style === 'booth'
-      ? y0 + 18 / SUBVOXEL_UNITS_PER_BLOCK
-      : vol.style === 'screen'
-        ? y0 + 24 / SUBVOXEL_UNITS_PER_BLOCK
-        : room.bounds_to[1];
-  for (let u = lo; u <= hi; u += 1) {
-    if (u >= doorAt && u < doorAt + doorW) continue;
-    if (vol.style === 'colonnade' && (u - vol.span_from) % 2 !== 0) continue;
-    const x = vol.axis === 'x' ? u : vol.at_pos;
-    const z = vol.axis === 'z' ? u : vol.at_pos;
-    visit(packCellKey(x, z), y0, y1);
-  }
-};
-
-const collectPartitionBlocked = (room: InteriorRoomInput): ReadonlySet<number> => {
-  const blocked = new Set<number>();
-  const iy0 = room.bounds_from[1] + 1;
-  for (const vol of room.volumes) {
-    if (vol.kind !== 'partition') continue;
-    addPartitionCells(room, vol, (k, y0) => {
-      if (y0 < iy0 + MIN_VANILLA_HEADROOM_BLOCKS) blocked.add(k);
-    });
-  }
-  return blocked;
-};
-
-const boxHeightClearance = (
-  box: SubVoxelBoxIR,
-  floorY16: number,
-): { blocksWalk: boolean; ceilingTop16: number | null } => {
-  const tag = box.semantic_tag ?? '';
-  if (isNonWalkObstacle(tag)) return { blocksWalk: false, ceilingTop16: null };
-  const relBot = box.from_16[1] - floorY16;
-  const relTop = box.to_16[1] - floorY16;
-  if (relTop <= 3.5) return { blocksWalk: false, ceilingTop16: null };
-  if (relBot >= MIN_VANILLA_HEADROOM_BLOCKS * SUBVOXEL_UNITS_PER_BLOCK) {
-    return { blocksWalk: false, ceilingTop16: box.from_16[1] };
-  }
-  return { blocksWalk: true, ceilingTop16: null };
-};
-
-const markCellForBox = (
-  k: number,
-  blocksWalk: boolean,
-  ceilingTop16: number | null,
-  blocked: Set<number>,
-  ceilMap: Map<number, number>,
-): void => {
-  if (blocksWalk) blocked.add(k);
-  if (ceilingTop16 === null) return;
-  const prev = ceilMap.get(k);
-  if (prev === undefined || ceilingTop16 < prev) ceilMap.set(k, ceilingTop16);
-};
-
-const markBoxOnGrid = (
-  box: SubVoxelBoxIR,
-  floorY16: number,
-  blocked: Set<number>,
-  ceilMap: Map<number, number>,
-): void => {
-  const { blocksWalk, ceilingTop16 } = boxHeightClearance(box, floorY16);
-  if (!blocksWalk && ceilingTop16 === null) return;
+/** Lowers headroom over each cell a box covers; a box inside standing height leaves none. */
+const rasterizeBox = (box: SubVoxelBoxIR, b: InteriorBounds, headroom: Float64Array): void => {
+  if (isNonWalkObstacle(box.semantic_tag ?? '')) return;
+  const floor16 = b.floorY * SUBVOXEL_UNITS_PER_BLOCK;
+  if (box.to_16[1] - floor16 <= MAX_STEP_OVER_16) return;
+  const bottomB = (box.from_16[1] - floor16) / SUBVOXEL_UNITS_PER_BLOCK;
+  const free = bottomB >= MIN_VANILLA_HEADROOM_BLOCKS ? bottomB : 0;
   const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-  for (let z = bz0; z <= bz1; z += 1) {
-    for (let x = bx0; x <= bx1; x += 1) {
-      markCellForBox(packCellKey(x, z), blocksWalk, ceilingTop16, blocked, ceilMap);
+  for (let z = Math.max(b.z0, bz0); z <= Math.min(b.z1, bz1); z += 1) {
+    for (let x = Math.max(b.x0, bx0); x <= Math.min(b.x1, bx1); x += 1) {
+      const i = cellIndex(b, x, z);
+      headroom[i] = Math.min(headroom[i]!, free);
     }
   }
 };
 
-export const buildWalkGrid = (
-  room: InteriorRoomInput,
+const rasterizeHeadroom = (
+  structure: StructuralOccupancy,
   boxes: readonly SubVoxelBoxIR[],
-): WalkGrid => {
-  const x0 = room.bounds_from[0] + 1;
-  const x1 = room.bounds_to[0] - 1;
-  const z0 = room.bounds_from[2] + 1;
-  const z1 = room.bounds_to[2] - 1;
-  const floorY = room.bounds_from[1] + 1;
-  const floorY16 = floorY * SUBVOXEL_UNITS_PER_BLOCK;
-  const defaultCeil16 = room.bounds_to[1] * SUBVOXEL_UNITS_PER_BLOCK;
-  const blocked = new Set<number>([
-    ...collectPartitionBlocked(room),
-    ...collectStairShaftSet(room),
-  ]);
-  const ceilMap = new Map<number, number>();
-  for (const box of boxes) markBoxOnGrid(box, floorY16, blocked, ceilMap);
-  const headroomB = new Map<number, number>();
-  for (let z = z0; z <= z1; z += 1) {
-    for (let x = x0; x <= x1; x += 1) {
+): Float64Array => {
+  const b = structure.bounds;
+  const headroom = new Float64Array(boundsWidth(b) * boundsDepth(b)).fill(b.ceilY - b.floorY);
+  for (const box of boxes) rasterizeBox(box, b, headroom);
+  for (let z = b.z0; z <= b.z1; z += 1) {
+    for (let x = b.x0; x <= b.x1; x += 1) {
       const k = packCellKey(x, z);
-      const ceil16 = ceilMap.get(k) ?? defaultCeil16;
-      headroomB.set(k, (ceil16 - floorY16) / SUBVOXEL_UNITS_PER_BLOCK);
+      if (structure.partitionCells.has(k) || structure.stairs.stepCells.has(k))
+        headroom[cellIndex(b, x, z)] = 0;
     }
   }
-  return { x0, x1, z0, z1, floorY, blocked, headroomB };
+  return headroom;
 };
 
-export const isCellPassable = (grid: WalkGrid, x: number, z: number): boolean => {
-  if (x < grid.x0 || x > grid.x1 || z < grid.z0 || z > grid.z1) return false;
-  const k = packCellKey(x, z);
-  return !grid.blocked.has(k) && (grid.headroomB.get(k) ?? 0) >= MIN_VANILLA_HEADROOM_BLOCKS;
-};
-
-export const runCirculationBfs = (
-  grid: WalkGrid,
-  seeds: readonly IntVec3[],
-): readonly IntVec3[] => {
-  const visited = new Set<number>();
-  const queue: IntVec3[] = [];
-  for (const [sx, , sz] of seeds) {
-    const k = packCellKey(sx, sz);
-    if (!visited.has(k) && isCellPassable(grid, sx, sz)) {
-      visited.add(k);
-      queue.push([sx, grid.floorY, sz]);
-    }
-  }
+const floodRegion = (
+  b: InteriorBounds,
+  headroom: Float64Array,
+  regions: Int32Array,
+  start: number,
+  id: number,
+): void => {
+  const w = boundsWidth(b);
+  const queue = [start];
+  regions[start] = id;
   for (let head = 0; head < queue.length; head += 1) {
-    const [cx, , cz] = queue[head]!;
+    const cur = queue[head]!;
+    const [x, z] = [b.x0 + (cur % w), b.z0 + Math.floor(cur / w)];
     for (const [dx, dz] of DIRS_4) {
-      const nx = cx + dx;
-      const nz = cz + dz;
-      const nk = packCellKey(nx, nz);
-      if (!visited.has(nk) && isCellPassable(grid, nx, nz)) {
-        visited.add(nk);
-        queue.push([nx, grid.floorY, nz]);
-      }
+      if (!isInsideBounds(b, x + dx, z + dz)) continue;
+      const next = cellIndex(b, x + dx, z + dz);
+      if (regions[next] !== 0 || headroom[next]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
+      regions[next] = id;
+      queue.push(next);
     }
   }
-  return queue.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
+};
+
+const labelRegions = (b: InteriorBounds, headroom: Float64Array): Int32Array => {
+  const regions = new Int32Array(headroom.length);
+  let nextId = 1;
+  for (let i = 0; i < headroom.length; i += 1) {
+    if (regions[i] !== 0 || headroom[i]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
+    floodRegion(b, headroom, regions, i, nextId);
+    nextId += 1;
+  }
+  return regions;
+};
+
+/** Connected region id of a cell; 0 when the cell is impassable or outside the room. */
+export const regionAt = (
+  grid: Pick<CirculationSnapshot, 'bounds' | 'regions'>,
+  x: number,
+  z: number,
+): number => (isInsideBounds(grid.bounds, x, z) ? grid.regions[cellIndex(grid.bounds, x, z)]! : 0);
+
+/** Region the player enters: first doorway, else first usable stair landing, else first cell. */
+const resolveEntryRegion = (
+  room: InteriorRoomInput,
+  grid: Pick<CirculationSnapshot, 'bounds' | 'regions'>,
+): number => {
+  const entry = room.openings.find((o) => o.kind !== 'window' && o.kind !== 'bay_window');
+  if (entry) {
+    const [x, , z] = openingInwardCell(entry);
+    return regionAt(grid, x, z);
+  }
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of [...st.exit_cells, ...st.entry_cells]) {
+      const region = y === grid.bounds.floorY ? regionAt(grid, x, z) : 0;
+      if (region !== 0) return region;
+    }
+  }
+  return grid.regions.find((id) => id !== 0) ?? 0;
+};
+
+const collectRegionCells = (
+  b: InteriorBounds,
+  regions: Int32Array,
+  region: number,
+): readonly IntVec3[] => {
+  const cells: IntVec3[] = [];
+  if (region === 0) return cells;
+  const w = boundsWidth(b);
+  regions.forEach((id, i) => {
+    if (id === region) cells.push([b.x0 + (i % w), b.floorY, b.z0 + Math.floor(i / w)]);
+  });
+  return cells;
+};
+
+/** Rasterizes a room's final geometry and floods its reachable regions exactly once. */
+export const buildCirculationSnapshot = (
+  room: InteriorRoomInput,
+  structure: StructuralOccupancy,
+  finalBoxes: readonly SubVoxelBoxIR[],
+): CirculationSnapshot => {
+  const { bounds, partitionCells } = structure;
+  const headroom_b = rasterizeHeadroom(structure, finalBoxes);
+  const regions = labelRegions(bounds, headroom_b);
+  const entryRegion = resolveEntryRegion(room, { bounds, regions });
+  const clear_path_cells = collectRegionCells(bounds, regions, entryRegion);
+  return {
+    bounds,
+    partitionCells,
+    regions,
+    headroom_b,
+    clear_path_cells,
+    reachable: new Set(clear_path_cells.map(([x, , z]) => packCellKey(x, z))),
+  };
 };
 
 const countBlockedOpenings = (
   room: InteriorRoomInput,
-  grid: WalkGrid,
+  snapshot: CirculationSnapshot,
   boxes: readonly SubVoxelBoxIR[],
-  reachable: ReadonlySet<number>,
 ): number => {
   let blocked = 0;
   for (const op of room.openings) {
@@ -248,15 +186,13 @@ const countBlockedOpenings = (
     if (op.kind === 'window' || op.kind === 'bay_window') {
       const sillY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK;
       const hit = boxes.some((b) => {
-        if ((b.semantic_tag ?? '').startsWith('drapery:')) return false;
-        const bx0 = Math.floor(b.from_16[0] / 16);
-        const bx1 = Math.floor((b.to_16[0] - 0.01) / 16);
-        const bz0 = Math.floor(b.from_16[2] / 16);
-        const bz1 = Math.floor((b.to_16[2] - 0.01) / 16);
-        return ix >= bx0 && ix <= bx1 && iz >= bz0 && iz <= bz1 && b.to_16[1] > sillY16 + 6;
+        if ((b.semantic_tag ?? '').startsWith('drapery:') || b.to_16[1] <= sillY16 + 6)
+          return false;
+        const [bx0, bz0, bx1, bz1] = boxCellRange16(b);
+        return ix >= bx0 && ix <= bx1 && iz >= bz0 && iz <= bz1;
       });
       if (hit) blocked += 1;
-    } else if (!isCellPassable(grid, ix, iz) || !reachable.has(packCellKey(ix, iz))) {
+    } else if (!snapshot.reachable.has(packCellKey(ix, iz))) {
       blocked += 1;
     }
   }
@@ -280,63 +216,34 @@ const countBlockedSeats = (
   return blocked;
 };
 
-const findStairSeed = (room: InteriorRoomInput, grid: WalkGrid): IntVec3 | null => {
-  for (const st of room.stairs ?? []) {
-    const cell =
-      st.exit_cells.find((c) => c[1] === grid.floorY && isCellPassable(grid, c[0], c[2])) ??
-      st.entry_cells.find((c) => c[1] === grid.floorY && isCellPassable(grid, c[0], c[2]));
-    if (cell) return cell;
-  }
-  return null;
-};
+const minReachableHeadroom = (snapshot: CirculationSnapshot): number =>
+  snapshot.clear_path_cells.length === 0
+    ? 0
+    : snapshot.clear_path_cells.reduce(
+        (min, [x, , z]) => Math.min(min, snapshot.headroom_b[cellIndex(snapshot.bounds, x, z)]!),
+        Number.POSITIVE_INFINITY,
+      );
 
-const resolveBfsSeeds = (room: InteriorRoomInput, grid: WalkGrid): readonly IntVec3[] => {
-  const entrySeeds = room.openings
-    .filter((o) => o.kind !== 'window' && o.kind !== 'bay_window')
-    .map(openingInwardCell);
-  if (entrySeeds.length > 0) return [entrySeeds[0]!];
-  const stairSeed = findStairSeed(room, grid);
-  if (stairSeed) return [stairSeed];
-  for (let z = grid.z0; z <= grid.z1; z += 1) {
-    for (let x = grid.x0; x <= grid.x1; x += 1) {
-      if (isCellPassable(grid, x, z)) return [[x, grid.floorY, z]];
-    }
-  }
-  return [];
-};
-
-const minHeadroomForCells = (grid: WalkGrid, cells: readonly IntVec3[]): number => {
-  if (cells.length === 0) return 0;
-  let minHeadroom = Number.POSITIVE_INFINITY;
-  for (const [x, , z] of cells) {
-    minHeadroom = Math.min(minHeadroom, grid.headroomB.get(packCellKey(x, z)) ?? 0);
-  }
-  return Number.isFinite(minHeadroom) ? minHeadroom : 0;
-};
-
-/** Validates BFS clear_path connectivity, headroom >= 2, and zero blocked openings/stairs/seats. */
+/** Validates clear_path connectivity, headroom >= 2, and zero blocked openings/stairs/seats. */
 export const validateClearPath = (
   room: InteriorRoomInput,
-  boxes: readonly SubVoxelBoxIR[],
-  hooks: readonly PlayableInteriorHook[] = [],
+  snapshot: CirculationSnapshot,
+  finalBoxes: readonly SubVoxelBoxIR[],
+  hooks: readonly PlayableInteriorHook[],
 ): ClearPathReport => {
-  const grid = buildWalkGrid(room, boxes);
-  const clearCells = runCirculationBfs(grid, resolveBfsSeeds(room, grid));
-  const reachable = new Set(clearCells.map(([x, , z]) => packCellKey(x, z)));
-  const blockedOpenings = countBlockedOpenings(room, grid, boxes, reachable);
+  const { clear_path_cells, reachable } = snapshot;
+  const blockedOpenings = countBlockedOpenings(room, snapshot, finalBoxes);
   const blockedStairs = room.volumes.filter(
     (v) =>
       v.kind === 'mezzanine' &&
       v.stair_at !== undefined &&
-      (grid.blocked.has(packCellKey(v.stair_at[0], v.stair_at[1])) ||
-        !reachable.has(packCellKey(v.stair_at[0], v.stair_at[1]))),
+      !reachable.has(packCellKey(v.stair_at[0], v.stair_at[1])),
   ).length;
   const blockedSeats = countBlockedSeats(hooks, reachable);
-  const totalCells = Math.max(1, (grid.x1 - grid.x0 + 1) * (grid.z1 - grid.z0 + 1));
-  const finalHeadroom = minHeadroomForCells(grid, clearCells);
+  const finalHeadroom = minReachableHeadroom(snapshot);
   return {
-    clear_path_cells: clearCells,
-    walkable_ratio: clearCells.length / totalCells,
+    clear_path_cells,
+    walkable_ratio: clear_path_cells.length / Math.max(1, snapshot.regions.length),
     min_headroom_b: finalHeadroom,
     blocked_opening_count: blockedOpenings,
     blocked_seat_count: blockedSeats,
@@ -346,6 +253,6 @@ export const validateClearPath = (
       blockedSeats === 0 &&
       blockedStairs === 0 &&
       finalHeadroom >= MIN_VANILLA_HEADROOM_BLOCKS &&
-      clearCells.length > 0,
+      clear_path_cells.length > 0,
   };
 };

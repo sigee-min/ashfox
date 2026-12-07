@@ -11,13 +11,10 @@ import {
   type InteriorSubVoxelIR,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-import {
-  buildInteriorShell,
-  filterSafeExteriorCorbels,
-} from '../../src/compiler/structure/interior/shell';
+import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/shell';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
-import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
+import { shellOf, solveRoom } from '../support/interior';
 
 const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',
@@ -172,7 +169,7 @@ const testClosedStyleDnaContract = (): void => {
 
 const testFiveLayerShellAndCorbelGuard = (): void => {
   const ryokan = makeRyokanRoom();
-  const shell = buildInteriorShell(ryokan, [
+  const shell = shellOf(ryokan, [
     [5, 2, 5],
     [5, 2, 9],
     [0, 2, 5],
@@ -204,7 +201,7 @@ const testFiveLayerShellAndCorbelGuard = (): void => {
   ]);
   assert.deepEqual([guard.blocked, guard.safe], [[[4, 2, 4]], [[0, 2, 4]]]);
 
-  const scifiShell = buildInteriorShell({
+  const scifiShell = shellOf({
     ...ryokan,
     style_dna: parseClosedStyleDna({ arch: 'scifi', mood: 'cyber_neon', organic: 0.2 }),
     architecture: {
@@ -305,8 +302,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     draperies: [],
     seed: 11,
   };
-  const volumes = buildSculptedVolumes(regRoom);
-  const solved = solveInteriorLayout(regRoom, volumes.boxes);
+  const solved = solveRoom(regRoom);
   assert.ok(
     !solved.clearance.clear_path_cells.some((c) => c[0] === 1 && c[2] === 3) &&
       solved.placed_props[0]!.nudged,
@@ -316,7 +312,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     nbt.blocks.some((b) => b.pos[2] >= 8 && b.state.includes('slab')) &&
       !nbt.blocks.some((b) => b.pos[2] <= 2 && b.pos[1] === 1 && b.state.includes('slab')),
   );
-  const shell = buildInteriorShell(regRoom);
+  const shell = shellOf(regRoom);
   const pitHit = shell.boxes.some(
     (b) =>
       (b.semantic_tag ?? '').startsWith('floor_') &&
@@ -349,7 +345,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     [5, 1, 5],
     [6, 1, 5],
   ]);
-  const screenSolved = solveInteriorLayout(screenRoom, screenVol.boxes);
+  const screenSolved = solveRoom(screenRoom);
   assert.ok(
     screenSolved.clearance.passed && screenSolved.clearance.clear_path_cells.some((c) => c[2] < 5),
   );
@@ -382,7 +378,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   );
   const in12 = (x: number, z: number) => x >= 1 && x <= 2 && z >= 1 && z <= 2;
   assert.ok(nestedProps.every((p) => in12(p.at[0], p.at[2]) && p.at[1] === 1.25));
-  const daisSolved = solveInteriorLayout({
+  const daisSolved = solveRoom({
     ...screenRoom,
     volumes: nestedVols,
     props: nestedProps,
@@ -394,7 +390,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       (p1.resolved_at[0] !== p2.resolved_at[0] || p1.resolved_at[2] !== p2.resolved_at[2]),
   );
   assert.ok(daisSolved.placed_props.every((p) => in12(p.resolved_at[0], p.resolved_at[2])));
-  const chairSolve = solveInteriorLayout({
+  const chairSolve = solveRoom({
     ...screenRoom,
     volumes: [],
     props: [
@@ -419,9 +415,9 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   const bigPart = { ...colPart, id: 'big', style: 'screen', span_to: 1_000_000_000 } as const;
   const clampedVol = buildSculptedVolumes({ ...screenRoom, volumes: [bigPart] });
   assert.ok(clampedVol.boxes.length <= 9 && clampedVol.boxes.length > 0);
-  const colonnadeSolved = solveInteriorLayout({ ...screenRoom, volumes: [colPart], props: [] });
+  const colonnadeSolved = solveRoom({ ...screenRoom, volumes: [colPart], props: [] });
   assert.ok(colonnadeSolved.clearance.clear_path_cells.some((c) => c[0] === 2 && c[2] === 5));
-  const mezStack = solveInteriorLayout({
+  const mezStack = solveRoom({
     ...screenRoom,
     volumes: [
       { kind: 'mezzanine', id: 'loft', on: 'north', depth: 4, y_offset_b: 4, railing: 'timber' },
@@ -447,13 +443,8 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     ],
     props: [{ id: 'fp', kind: 'fireplace', at: [4, 1, 2], size: [2, 1], facing: 'south' }],
   };
-  for (const res of [
-    solveInteriorLayout(lowMez),
-    solveInteriorLayout(lowMez, buildSculptedVolumes(lowMez).boxes),
-  ]) {
-    const fp = res.placed_props.find((p) => p.id === 'fp')!;
-    assert.ok(fp.nudged && fp.resolved_at[2] >= 4);
-  }
+  const lowFp = solveRoom(lowMez).placed_props.find((p) => p.id === 'fp')!;
+  assert.ok(lowFp.nudged && lowFp.resolved_at[2] >= 4);
   const splitBase: InteriorRoomInput = {
     ...screenRoom,
     openings: [
@@ -462,7 +453,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     ],
     props: [],
   };
-  const splitSolved = solveInteriorLayout({
+  const splitSolved = solveRoom({
     ...splitBase,
     volumes: [{ ...colPart, id: 'wall', style: 'screen', doorway_width: 0 }],
   });
@@ -473,7 +464,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       ...splitBase,
       volumes: [{ ...colPart, id: s, style: s, doorway_width: 2, open_ratio: 1 }],
     };
-    const mvSolved = solveInteriorLayout(mv, buildSculptedVolumes(mv).boxes);
+    const mvSolved = solveRoom(mv);
     assert.ok(mvSolved.clearance.passed && mvSolved.clearance.blocked_opening_count === 0);
   }
 };

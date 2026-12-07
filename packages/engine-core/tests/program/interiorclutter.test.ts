@@ -15,9 +15,8 @@ import {
   compileInteriorProps,
 } from '../../src/compiler/structure/interior/props';
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
-import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
-import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
+import { shellOf, snapshotOf, solveRoom } from '../support/interior';
 
 const makeRoom = (
   style_dna: StyleDna,
@@ -64,13 +63,13 @@ const makeRoom = (
 });
 
 const auditSolvedRoom = (room: InteriorRoomInput) => {
-  const shell = buildInteriorShell(room);
-  const solved = solveInteriorLayout(room, shell.boxes);
+  const shell = shellOf(room);
+  const solved = solveRoom(room, shell.boxes);
   const ir = {
     room_id: room.room_id,
     units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
-    boxes: [...shell.boxes, ...solved.boxes],
-    clear_path_cells: solved.clearance.clear_path_cells,
+    boxes: solved.boxes,
+    clear_path_cells: solved.circulation.clear_path_cells,
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   const sunShafts = generateInteriorSunShafts(solved.resolved_room);
@@ -78,6 +77,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
     ir,
+    circulation: solved.circulation,
     sunShafts,
     playableMeta: meta,
   });
@@ -406,6 +406,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
         },
       ],
     },
+    circulation: snapshotOf(shellRoom, ir.boxes),
     sunShafts: [],
     playableMeta: emitPlayableInteriorMeta(shellRoom, ir, []),
   });

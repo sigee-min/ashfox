@@ -384,6 +384,7 @@ interface CellSpan {
   readonly y1: number;
 }
 export type OccupiedMap = Map<number, CellSpan[]>;
+export type ReadonlyOccupiedMap = ReadonlyMap<number, readonly CellSpan[]>;
 
 export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number): void => {
   const list = map.get(k);
@@ -391,7 +392,7 @@ export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number)
   else map.set(k, [{ y0, y1 }]);
 };
 
-export const isCellBlockedAt = (map: OccupiedMap, k: number, span: CellSpan): boolean =>
+export const isCellBlockedAt = (map: ReadonlyOccupiedMap, k: number, span: CellSpan): boolean =>
   map.get(k)?.some((s) => s.y0 < span.y1 - 1e-3 && span.y0 < s.y1 - 1e-3) ?? false;
 
 export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
@@ -399,7 +400,8 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
   y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
 });
 
-const WALL_INWARD_VEC: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
+/** XZ step from a wall toward the room interior. */
+export const WALL_INWARD: Readonly<Record<CardinalFacing, IntVec2>> = {
   north: [0, 1],
   south: [0, -1],
   west: [1, 0],
@@ -407,7 +409,7 @@ const WALL_INWARD_VEC: Readonly<Record<CardinalFacing, readonly [number, number]
 };
 
 const addOpeningClearSpan = (zones: OccupiedMap, op: InteriorOpeningSpan): void => {
-  const [dx, dz] = WALL_INWARD_VEC[op.wall];
+  const [dx, dz] = WALL_INWARD[op.wall];
   const [y0, y1] = [op.from[1], op.to[1] + 1];
   for (let z = op.from[2]; z <= op.to[2]; z += 1) {
     for (let x = op.from[0]; x <= op.to[0]; x += 1) {
@@ -433,20 +435,6 @@ export const collectWindowZones = (openings: readonly InteriorOpeningSpan[]): Oc
     addOccupied(zones, packCellKey(x, z), o.from[1], o.to[1] + 1);
   }
   return zones;
-};
-
-export const addMezzanineDeckCells = (
-  room: InteriorRoomInput,
-  vol: MezzanineVolumeSpec,
-  occupied: OccupiedMap,
-): void => {
-  const rect = resolveMezzanineRect(room, vol);
-  const top = room.bounds_from[1] + 1 + resolveMezzanineYOffset(room, vol.y_offset_b);
-  const bot = top - 4 / SUBVOXEL_UNITS_PER_BLOCK;
-  for (let z = rect.oz; z < rect.oz + rect.d; z += 1) {
-    for (let x = rect.ox; x < rect.ox + rect.w; x += 1)
-      addOccupied(occupied, packCellKey(x, z), bot, top);
-  }
 };
 
 export const boxYawCosSin = (deg?: number): readonly [number, number] => {

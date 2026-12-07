@@ -1,24 +1,16 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
-import type { AcousticSpace, CardinalFacing } from '../../../project/structure/contract';
+import type { AcousticSpace } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorAudioCueKind,
   type InteriorOpeningSpan,
-  type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PlayableInteriorHook,
   type PlayableInteriorMeta,
 } from './contract';
-
-const TANGENT_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
-  north: [1, 0, 0],
-  south: [1, 0, 0],
-  east: [0, 0, 1],
-  west: [0, 0, 1],
-};
 
 const TIMBER_ARCHS = new Set(['japanese', 'rustic', 'nordic']);
 const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
@@ -30,43 +22,7 @@ const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
   return area <= 24 ? 'small_chamber' : 'stone_hall';
 };
 
-const SEAT_KINDS = new Set('chair,swivel_chair,stool,cushion,sofa,dining_set'.split(','));
-const STATION_KINDS = new Set(
-  'terminal,console_terminal,fireplace,counter,l_counter,holo_screen,table,low_table,barrel_rack,bed,nightstand'.split(
-    ',',
-  ),
-);
 const SLIDE_PARTITIONS = new Set('sliding_shoji,fusuma,glass_wall'.split(','));
-const TECH_KINDS = new Set('terminal,console_terminal,holo_screen'.split(','));
-
-const SEAT_HEIGHT_16: Readonly<Partial<Record<string, number>>> = {
-  cushion: 4,
-  stool: 11,
-  swivel_chair: 9,
-};
-
-const emitSitHooks = (prop: InteriorPropSpec, hooks: PlayableInteriorHook[]): void => {
-  if (!SEAT_KINDS.has(prop.kind)) return;
-  const count = prop.seat_count ?? (prop.kind === 'dining_set' ? 4 : prop.kind === 'sofa' ? 2 : 1);
-  const seatY = SEAT_HEIGHT_16[prop.kind] ?? 8;
-  const tangent = TANGENT_VEC[prop.facing];
-  for (let i = 0; i < count; i += 1) {
-    const off = count === 1 ? 0 : (i - (count - 1) * 0.5) * 0.85;
-    const position: Vec3 = [
-      prop.at[0] + tangent[0] * off,
-      prop.at[1],
-      prop.at[2] + tangent[2] * off,
-    ];
-    hooks.push({
-      kind: 'sit',
-      id: `sit_${prop.id}_${i}`,
-      position,
-      facing: prop.facing,
-      seat_height_16: seatY,
-      prop_id: prop.id,
-    });
-  }
-};
 
 const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
   const left = op.hinge !== 'right';
@@ -113,40 +69,6 @@ const emitPartitionHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook
       pivot: pos,
       travel: vol.doorway_width ?? 1.5,
       target_id: vol.id,
-    });
-  }
-};
-
-const emitPropAndStoryHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
-  for (const prop of room.props ?? []) {
-    emitSitHooks(prop, hooks);
-    if (STATION_KINDS.has(prop.kind))
-      hooks.push({
-        kind: 'station',
-        id: `station_${prop.id}`,
-        position: prop.at,
-        facing: prop.facing,
-        station_kind: prop.kind,
-      });
-    if (prop.kind === 'cabinet' || prop.kind === 'wardrobe' || prop.kind === 'display_case')
-      hooks.push({
-        kind: 'hinge',
-        id: `hinge_${prop.id}`,
-        position: prop.at,
-        facing: prop.facing,
-        pivot: prop.at,
-        travel: 90,
-        target_id: prop.id,
-      });
-  }
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  for (const s of room.stories ?? []) {
-    hooks.push({
-      kind: 'station',
-      id: `station_${s.id}`,
-      position: [s.center_xz_16[0] / u, s.surface_y_16 / u, s.center_xz_16[1] / u],
-      facing: s.facing,
-      station_kind: s.kind,
     });
   }
 };
@@ -201,19 +123,7 @@ const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number
   cryo_pod: ['tech_hum', 6, -11],
 };
 
-const emitPropAudioHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
-  for (const prop of room.props ?? []) {
-    if (prop.kind === 'fireplace') pushAudio(hooks, prop.id, prop.at, ['fire_loop', 9, -6]);
-    else if (TECH_KINDS.has(prop.kind)) pushAudio(hooks, prop.id, prop.at, ['tech_hum', 7, -10]);
-  }
-};
-
-const emitAudioHooks = (
-  room: InteriorRoomInput,
-  hooks: PlayableInteriorHook[],
-  includeProps: boolean,
-): void => {
-  if (includeProps) emitPropAudioHooks(room, hooks);
+const emitAudioHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
   const center: Vec3 = [
     (room.bounds_from[0] + room.bounds_to[0] + 1) * 0.5,
     room.bounds_from[1] + 1,
@@ -236,19 +146,21 @@ const emitAudioHooks = (
   }
 };
 
-/** Emits playable_meta interior interaction hooks (sit, hinge/slide, toggle_light, station, spatial audio). */
+/**
+ * Emits playable_meta for a solved room. Seat, station, and prop hooks come from the compiled
+ * layout, so they sit on the geometry they describe; room openings, partitions, and lights add theirs.
+ */
 export const emitPlayableInteriorMeta = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
-  resolvedHooks?: readonly PlayableInteriorHook[],
+  layoutHooks: readonly PlayableInteriorHook[],
 ): PlayableInteriorMeta => {
   const hooks: PlayableInteriorHook[] = [];
   emitDoorHooks(room, hooks);
   emitPartitionHooks(room, hooks);
-  if (resolvedHooks) hooks.push(...resolvedHooks);
-  else emitPropAndStoryHooks(room, hooks);
+  hooks.push(...layoutHooks);
   emitLightToggleHooks(ir, hooks);
-  emitAudioHooks(room, hooks, !resolvedHooks);
+  emitAudioHooks(room, hooks);
   const qualified = hooks.map((h) =>
     h.kind === 'toggle_light' ? { ...h, light_id: `${room.room_id}:${h.light_id}` } : h,
   );

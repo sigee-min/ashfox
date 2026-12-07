@@ -25,12 +25,15 @@ import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
 import { resolveContactAoStrength } from './contactAo';
+import { resolveStructuralOccupancy } from './occupancy';
+import { indexRoomFixtures } from './roomFixtures';
 import { buildInteriorShell } from './shell';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
-import { generateInteriorSunShafts, generateTranslucentWindowPanes } from './sunShaft';
+import { generateInteriorSunShafts } from './sunShaft';
 import { buildSculptedVolumes } from './volume';
 import type { AlcoveCarveSpec } from './volumeOps';
+import { WALL_INWARD } from './zoneRect';
 
 const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] => {
   if (room.from[1] <= 0) return [];
@@ -43,13 +46,6 @@ const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] =>
     out.push([room.from[0], y, z], [room.to[0], y, z]);
   }
   return out;
-};
-
-const WALL_INWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, 1],
-  south: [0, -1],
-  west: [1, 0],
-  east: [-1, 0],
 };
 
 const FRAGILE_EXTERIOR_SUBSTRS = [
@@ -334,37 +330,6 @@ const assertAuthoredTiles = (ownerPath: string, input: InteriorRoomInput): void 
   }
 };
 
-const stairTouchesRoom = (stair: StructureStairMeta, room: StructureRoomMeta): boolean => {
-  const inCell = ([x, y, z]: IntVec3): boolean =>
-    x > room.from[0] &&
-    x < room.to[0] &&
-    y >= room.from[1] &&
-    y <= room.to[1] &&
-    z > room.from[2] &&
-    z < room.to[2];
-  return (
-    stair.stepCells.some(inCell) || stair.entryCells.some(inCell) || stair.exitCells.some(inCell)
-  );
-};
-
-const filterRoomStairs = (
-  stairs: readonly StructureStairMeta[],
-  room: StructureRoomMeta,
-): readonly InteriorStairSpan[] =>
-  stairs
-    .filter((s) => stairTouchesRoom(s, room))
-    .map((s) => ({
-      id: s.id,
-      style: s.style,
-      y_from: s.yFrom,
-      y_to: s.yTo,
-      facing: s.facing,
-      exit_facing: s.exitFacing,
-      step_cells: s.stepCells,
-      entry_cells: s.entryCells,
-      exit_cells: s.exitCells,
-    }));
-
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
@@ -376,17 +341,17 @@ const compileSingleInterior = (
 ): CompiledInteriorRoom => {
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
-  const shell = buildInteriorShell(ctx.roomInput, collectCorbelCandidates(room));
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
   const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
-  const solved = solveInteriorLayout(ctx.roomInput, [...shell.boxes, ...volumes.boxes]);
-  const windowPanes = generateTranslucentWindowPanes(ctx.roomInput);
+  const structure = resolveStructuralOccupancy(ctx.roomInput, volumes.boxes);
+  const shell = buildInteriorShell(ctx.roomInput, structure, collectCorbelCandidates(room));
+  const solved = solveInteriorLayout(ctx.roomInput, structure, shell.boxes);
   const ir: InteriorSubVoxelIR = {
     room_id: ctx.roomInput.room_id,
-    units_per_block: 16,
-    boxes: [...shell.boxes, ...volumes.boxes, ...solved.boxes, ...windowPanes.map((w) => w.box)],
-    clear_path_cells: solved.clearance.clear_path_cells,
+    units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
+    boxes: solved.boxes,
+    clear_path_cells: solved.circulation.clear_path_cells,
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
@@ -399,6 +364,7 @@ const compileSingleInterior = (
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
     ir,
+    circulation: solved.circulation,
     sunShafts,
     playableMeta,
     nbt: nbtLowering,
@@ -412,7 +378,7 @@ const compileSingleInterior = (
       ctx.contactAoStrength,
     ),
     sun_shafts: sunShafts,
-    window_panes: windowPanes,
+    window_panes: solved.window_panes,
     nbt_lowering: nbtLowering,
     playable_meta: playableMeta,
     audit,
@@ -452,25 +418,24 @@ export const compileEvaluatedInteriors = (
   openings: readonly StructureOpeningMeta[],
   stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
-  const roomMap = new Map(rooms.map((r) => [r.name, r]));
+  const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
   const roomCounts = new Map<string, number>();
   const out: CompiledInteriorRoom[] = [];
   for (const { ownerPath, op, frame } of specs) {
-    const room = roomMap.get(op.room);
-    if (!room) {
+    const fixtures = fixturesByRoom.get(op.room);
+    if (!fixtures) {
       throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     }
-    const roomOpenings = openings.filter((o) => o.room === room.name);
-    const roomStairs = filterRoomStairs(stairs, room);
+    const { room } = fixtures;
     const transformedOp = frame ? transformInteriorOpByFrame(op, frame, room) : op;
     const compiled = compileSingleInterior(
       state,
       ownerPath,
       transformedOp,
       room,
-      roomOpenings,
+      fixtures.openings,
       rooms,
-      roomStairs,
+      fixtures.stairs,
     );
     const occ = roomCounts.get(compiled.room_id) ?? 0;
     roomCounts.set(compiled.room_id, occ + 1);

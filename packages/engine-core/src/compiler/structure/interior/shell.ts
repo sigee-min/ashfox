@@ -16,8 +16,8 @@ import {
   type WainscotStyle,
 } from './contract';
 import { hashSeed01, moodEmissivePalette } from './propsGeo';
-import { buildCirculationSpine } from './circulation';
 import { emitCeiling } from './ceilingTrim';
+import type { StructuralOccupancy } from './occupancy';
 import {
   cornerClear,
   emitBaseAndMold,
@@ -440,30 +440,26 @@ const emitWallDecor = (
   return out;
 };
 
-/** Generates the 5-layer interior architectural shell and checks exterior corbel guard. */
+/** Generates the 5-layer architectural shell around structural occupancy and guards corbels. */
 export const buildInteriorShell = (
   input: InteriorRoomInput,
-  corbelCandidates: readonly IntVec3[] = [],
+  structure: Pick<StructuralOccupancy, 'stairs'>,
+  corbelCandidates: readonly IntVec3[],
 ): InteriorShellResult => {
   const arch = resolveInteriorArchitecture(input.style_dna, input.architecture);
   const p = tilesFor(input.style_dna.arch);
   const walls = roomWallCoords(input.bounds_from, input.bounds_to);
-  const spine = buildCirculationSpine(input, new Map());
+  const { shaftCells, headroomCells, landingCells } = structure.stairs;
+  const wallSkipCells = new Set([...shaftCells, ...landingCells]);
   const baseH = arch.baseboard === 'stone_plinth' ? 4 : arch.baseboard === 'led_strip' ? 1.5 : 2;
   const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
   const boxes: SubVoxelBoxIR[] = [
-    ...emitFloorPattern(
-      from,
-      to,
-      arch.floor_pattern,
-      p,
-      collectSunkenMask(input, spine.stairShaftCells),
-    ),
-    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, spine.wallSkipCells),
-    ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, spine.wallSkipCells),
-    ...emitCornerPosts(from, to, ops, baseH, arch, p, spine.wallSkipCells),
-    ...emitWallDecor(walls, input, p, spine.wallSkipCells),
-    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, spine.stairHeadroomCells),
+    ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input, shaftCells)),
+    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, wallSkipCells),
+    ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, wallSkipCells),
+    ...emitCornerPosts(from, to, ops, baseH, arch, p, wallSkipCells),
+    ...emitWallDecor(walls, input, p, wallSkipCells),
+    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, headroomCells),
   ];
   const guard = filterSafeExteriorCorbels(
     corbelCandidates,

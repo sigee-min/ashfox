@@ -27,6 +27,7 @@ import {
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
+import { snapshotOf, solveRoom } from '../support/interior';
 
 const box = (
   id: string,
@@ -36,14 +37,6 @@ const box = (
   layer: SubVoxelBoxIR['layer'] = 'opaque',
   extra?: Partial<SubVoxelBoxIR>,
 ): SubVoxelBoxIR => ({ id, from_16, to_16, tile_id, layer, ...extra });
-
-const buildClearPath = (x0: number, x1: number, z0: number, z1: number, y: number): IntVec3[] => {
-  const cells: IntVec3[] = [];
-  for (let z = z0; z <= z1; z += 1) {
-    for (let x = x0; x <= x1; x += 1) cells.push([x, y, z]);
-  }
-  return cells;
-};
 
 const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInput => ({
   room_id: 'taproom',
@@ -144,7 +137,7 @@ const makeTavernIr = (): InteriorSubVoxelIR => {
     room_id: 'taproom',
     units_per_block: 16,
     boxes,
-    clear_path_cells: buildClearPath(1, 8, 1, 8, 1),
+    clear_path_cells: snapshotOf(makeTavernRoom(), boxes).clear_path_cells,
     corbel_blocked_cells: [],
   };
 };
@@ -208,7 +201,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     ),
   );
 
-  const playable = emitPlayableInteriorMeta(room, ir);
+  const playable = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
   assert.ok(playable.schema_version === 1 && playable.acoustic_space === 'timber_room');
   const kinds = new Set(playable.hooks.map((h) => h.kind));
   for (const k of ['sit', 'hinge', 'toggle_light', 'station', 'audio_emitter'] as const) {
@@ -251,7 +244,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
       },
     ],
   };
-  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir);
+  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir, solveRoom(ryokan).hooks);
   assert.ok(
     ryokanMeta.hooks.some((h) => h.kind === 'slide') &&
       ryokanMeta.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'chime'),
@@ -262,8 +255,9 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
   const sunShafts = generateInteriorSunShafts(room);
-  const playableMeta = emitPlayableInteriorMeta(room, ir);
-  const passInput: InteriorAuditInput = { room, ir, sunShafts, playableMeta };
+  const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
+  const circulation = snapshotOf(room, ir.boxes);
+  const passInput: InteriorAuditInput = { room, ir, circulation, sunShafts, playableMeta };
   const passReport = evaluateInteriorAudit(passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));
@@ -316,10 +310,16 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       box('floating_crate', [96, 48, 96], [112, 64, 112], 'oak_planks', 'opaque', {
         semantic_tag: 'prop',
       }),
+      box('threshold_blocker', [64, 16, 128], [96, 48, 144], 'oak_planks', 'opaque', {
+        semantic_tag: 'prop',
+      }),
     ],
-    clear_path_cells: [],
   };
-  const directFail = evaluateInteriorAudit({ ...passInput, ir: blockedIr });
+  const directFail = evaluateInteriorAudit({
+    ...passInput,
+    ir: blockedIr,
+    circulation: snapshotOf(room, blockedIr.boxes),
+  });
   assert.ok(
     !directFail.passed &&
       directFail.metrics.blocked_opening_count >= 1 &&

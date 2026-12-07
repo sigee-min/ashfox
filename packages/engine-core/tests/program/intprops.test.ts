@@ -17,9 +17,8 @@ import {
   computeOrganicTransform,
   propSurfaceHeight16,
 } from '../../src/compiler/structure/interior/props';
-import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { validateClearPath } from '../../src/compiler/structure/interior/solverPath';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
+import { clearPathOf, solveRoom } from '../support/interior';
 
 const ZEN_DNA: StyleDna = {
   arch: 'japanese',
@@ -341,8 +340,8 @@ const testBfsSolverAndClearPath = (): void => {
     seed: 404,
   };
 
-  const solvedA = solveInteriorLayout(baseRoom);
-  const solvedB = solveInteriorLayout(baseRoom);
+  const solvedA = solveRoom(baseRoom);
+  const solvedB = solveRoom(baseRoom);
   assert.deepEqual(solvedA, solvedB, 'solver must be byte-deterministic');
   assert.equal(solvedA.clearance.passed, true);
   assert.equal(solvedA.clearance.blocked_opening_count, 0);
@@ -362,7 +361,7 @@ const testBfsSolverAndClearPath = (): void => {
       layer: 'opaque' as const,
     },
   ];
-  const lowReport = validateClearPath(baseRoom, lowCeilBoxes);
+  const lowReport = clearPathOf(baseRoom, lowCeilBoxes);
   assert.equal(lowReport.passed, false);
   assert.equal(lowReport.blocked_opening_count, 1);
 
@@ -386,7 +385,7 @@ const testBfsSolverAndClearPath = (): void => {
     draperies: [],
   };
   const trappedCompiled = compileInteriorProps(walledRoom.props!, TAVERN_DNA, 1);
-  const trappedReport = validateClearPath(walledRoom, trappedCompiled.boxes, trappedCompiled.hooks);
+  const trappedReport = clearPathOf(walledRoom, trappedCompiled.boxes, trappedCompiled.hooks);
   assert.equal(trappedReport.passed, false);
   assert.equal(trappedReport.blocked_seat_count, 1);
 
@@ -409,7 +408,7 @@ const testBfsSolverAndClearPath = (): void => {
     stories: [],
     draperies: [],
   };
-  const xPartSolved = solveInteriorLayout(xPartitionRoom);
+  const xPartSolved = solveRoom(xPartitionRoom);
   assert.equal(
     xPartSolved.clearance.clear_path_cells.some((c) => c[2] === 4),
     false,
@@ -432,7 +431,7 @@ const testBfsSolverAndClearPath = (): void => {
     ],
     draperies: [],
   };
-  const nudgedSolved = solveInteriorLayout(nudgeStoryRoom);
+  const nudgedSolved = solveRoom(nudgeStoryRoom);
   const movedTbl = nudgedSolved.placed_props.find((p) => p.id === 'tea_tbl')!;
   const storyHook = nudgedSolved.hooks.find(
     (h) => h.kind === 'station' && h.station_kind === 'tea_ceremony',
@@ -442,7 +441,7 @@ const testBfsSolverAndClearPath = (): void => {
       Math.abs(storyHook.position[0] - (movedTbl.resolved_at[0] + 0.5)) < 0.01 &&
       Math.abs(storyHook.position[2] - (movedTbl.resolved_at[2] + 0.5)) < 0.01,
   );
-  const fracSolve = solveInteriorLayout({
+  const fracSolve = solveRoom({
     ...nudgeStoryRoom,
     stories: [],
     props: [

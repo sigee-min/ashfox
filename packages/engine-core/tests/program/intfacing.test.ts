@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
 import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
-import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import {
   compileStructureUnits,
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { solveRoom, structureOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -57,7 +57,7 @@ const testFacingSolverAndExplicitPreservation = (): void => {
     },
     { id: 'explicit_bad', kind: 'chair', at: [9, 1, 5], facing: 'east', facing_explicit: true },
   ]);
-  const solved = solvePropFacings(room, room.props!);
+  const solved = solvePropFacings(room, room.props!, structureOf(room));
   const byId = new Map(solved.map((p) => [p.id, p]));
   assert.equal(
     byId.get('auto_chair')?.facing,
@@ -95,7 +95,7 @@ const testFacingSolverAndExplicitPreservation = (): void => {
       },
     ],
   );
-  const partSolved = solvePropFacings(partRoom, partRoom.props!);
+  const partSolved = solvePropFacings(partRoom, partRoom.props!, structureOf(partRoom));
   assert.notEqual(partSolved[0]?.facing, 'north', 'Auto chair must avoid facing solid partition');
 };
 
@@ -226,8 +226,8 @@ structure cp_test {
     JSON.stringify(cpProd.interiorAudits![0]!.hard_gates.filter((g) => !g.passed)),
   );
 
-  // Verify solveInteriorLayout keeps rug walkable and allows furniture above it.
-  const rugSolved = solveInteriorLayout(
+  // Verify the layout solver keeps rug walkable and allows furniture above it.
+  const rugSolved = solveRoom(
     makeRoom([
       { id: 'r', kind: 'rug', at: [3, 1, 3], size: [3, 3], facing: 'south' },
       { id: 'lt', kind: 'low_table', at: [4, 1, 4], size: [2, 1], facing: 'south' },
@@ -247,7 +247,7 @@ structure cp_test {
       facing_explicit: false,
     },
   ]);
-  const rotSolved = solvePropFacings(rotRoom, rotRoom.props!);
+  const rotSolved = solvePropFacings(rotRoom, rotRoom.props!, structureOf(rotRoom));
   const rotChair = rotSolved.find((p) => p.id === 'rot_chair')!;
   const rotFacing = rotChair.facing;
   assert.notEqual(

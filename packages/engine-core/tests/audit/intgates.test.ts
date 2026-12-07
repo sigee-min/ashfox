@@ -7,12 +7,12 @@ import type {
   PlayableInteriorMeta,
 } from '../../src/compiler/structure/interior/contract';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
-import { validateClearPath } from '../../src/compiler/structure/interior/solverPath';
 import {
   compileStructureUnits,
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
+import { clearPathOf, snapshotOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -41,7 +41,8 @@ const makeRoomAndAudit = (
     seed: 1,
   };
   const compiled = compileInteriorProps(props, room.style_dna, room.seed);
-  const clr = validateClearPath(room, compiled.boxes, compiled.hooks);
+  const circulation = snapshotOf(room, compiled.boxes);
+  const clr = clearPathOf(room, compiled.boxes, compiled.hooks);
   const ir: InteriorSubVoxelIR = {
     room_id: room.room_id,
     units_per_block: 16,
@@ -57,7 +58,7 @@ const makeRoomAndAudit = (
     clear_path_cells: clr.clear_path_cells,
     walkable_ratio: clr.walkable_ratio,
   };
-  return evaluateInteriorAudit({ room, ir, sunShafts: [], playableMeta: meta });
+  return evaluateInteriorAudit({ room, ir, circulation, sunShafts: [], playableMeta: meta });
 };
 
 const gate = (rep: ReturnType<typeof evaluateInteriorAudit>, id: string) =>
