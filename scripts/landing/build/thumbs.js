@@ -132,20 +132,18 @@ const buildThumbItems = (catalog) =>
       domain: entry.domain,
       src: resolveThumbSrc(entry),
       ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
-      ...(entry.meta?.vista ? { vista: entry.meta.vista } : {}),
       ...(entry.structures ? { structures: entry.structures } : {}),
     }));
 
 /**
- * Optional build-time PNG thumbnail renderer when ASHFOX_BUILD_THUMBS=1 and headless Chrome
- * is available; never fails builds in containers without Chrome/WebGL (e.g. Cloudflare Pages).
+ * Build-time PNG thumbnail renderer when ASHFOX_BUILD_THUMBS=1. Fails closed if Chrome
+ * is unavailable or any WebGL PNG render fails (never falls back to fake SVG cards).
  */
 const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
   if (process.env.ASHFOX_BUILD_THUMBS !== '1') return { rendered: 0, skipped: true };
   const chromePath = findChromeExecutable();
   if (!chromePath) {
-    console.log('ashfox build thumbs: Chrome not found; relying on client-side WebGL thumbnails');
-    return { rendered: 0, skipped: true };
+    throw new Error('ASHFOX_BUILD_THUMBS=1 requires Chrome/Chromium for WebGL PNG thumbnails');
   }
   const items = buildThumbItems(catalog);
   if (items.length === 0) return { rendered: 0, skipped: false };
@@ -212,11 +210,6 @@ const renderBuildTimeThumbs = async ({ root, outDir, catalog }) => {
       `ashfox build thumbs: rendered ${items.length} PNGs (${workerCount} workers) -> ${thumbDir}`,
     );
     return { rendered: items.length, skipped: false };
-  } catch (err) {
-    console.warn(
-      `ashfox build thumbs skipped (${err?.message || err}); using client-side WebGL thumbnails`,
-    );
-    return { rendered: 0, skipped: true };
   } finally {
     for (const browser of browsers) browser?.kill('SIGTERM');
     server?.closeAllConnections?.();

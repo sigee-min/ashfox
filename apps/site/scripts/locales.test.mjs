@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto';
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
 import { loadAllDocumentation } from '../src/docs.mjs';
 
-let fallbackHtml;
+let renderedKoHtml;
 const fixture = await mkdtemp(path.join(tmpdir(), 'ashfox-locales-'));
 try {
   await mkdir(path.join(fixture, 'translations/ko'), { recursive: true });
   const source =
     '# Start\n\nRead [other](other.md#units).\n\n## Stable anchor\n\n```sh\nashfox --version\n```\n';
+  const otherSource = '# Other\n\n## Units\n';
   await writeFile(
     path.join(fixture, 'public.json'),
     JSON.stringify([
@@ -26,38 +27,61 @@ try {
     ]),
   );
   await writeFile(path.join(fixture, 'README.md'), source);
-  await writeFile(path.join(fixture, 'other.md'), '# Other\n\n## Units\n');
+  await writeFile(path.join(fixture, 'other.md'), otherSource);
   await writeFile(
     path.join(fixture, 'translations/ko/README.md'),
     '# 시작\n\n[다른 문서](other.md#units)\n\n## 안정적인 앵커\n\n{{source-code:0}}\n',
   );
-  const revision = createHash('sha256').update(source).digest('hex');
+  await writeFile(path.join(fixture, 'translations/ko/other.md'), '# 기타\n\n## 단위\n');
+  const readmeRev = createHash('sha256').update(source).digest('hex');
+  const otherRev = createHash('sha256').update(otherSource).digest('hex');
+
+  // Negative 1 (K >= 2 locales: en + ko): missing revision entry must fail closed (never fall back to English)
   await writeFile(
     path.join(fixture, 'translations/ko/revisions.json'),
-    JSON.stringify({ 'README.md': revision }),
+    JSON.stringify({ 'README.md': readmeRev }),
   );
-  let pages = await loadAllDocumentation(fixture);
+  await assert.rejects(
+    loadAllDocumentation(fixture),
+    /Missing ko translation revision for other\.md/,
+  );
+
+  // Positive (K >= 2 locales: en + ko): complete up-to-date translations load across both locales
+  await writeFile(
+    path.join(fixture, 'translations/ko/revisions.json'),
+    JSON.stringify({ 'README.md': readmeRev, 'other.md': otherRev }),
+  );
+  const pages = await loadAllDocumentation(fixture);
+  const englishDoc = pages.find((page) => page.route === '/docs/');
   const translated = pages.find((page) => page.route === '/ko/docs/');
-  const fallback = pages.find((page) => page.route === '/ko/docs/other/');
+  const translatedOther = pages.find((page) => page.route === '/ko/docs/other/');
+  assert.equal(englishDoc.contentLanguage, 'en');
   assert.equal(translated.contentLanguage, 'ko');
-  assert.equal(translated.stale, false);
+  assert.equal(translatedOther.contentLanguage, 'ko');
+  assert.equal('fallback' in translated, false);
+  assert.equal('stale' in translated, false);
   assert.match(translated.html, /id="stable-anchor"/);
   assert.match(translated.html, /href="\/ko\/docs\/other\/#units"/);
   assert.match(translated.html, /ashfox --version/);
-  assert.equal(fallback.fallback, true);
-  assert.equal(fallback.contentLanguage, 'en');
-  fallbackHtml = renderDocumentationPage({
+  renderedKoHtml = renderDocumentationPage({
     assets: { css: '/assets/test.css', js: '/assets/test.js', social: { docs: '/og-docs.png' } },
     config: { siteOrigin: 'https://ashfox.io' },
-    document: fallback,
+    document: translated,
     documents: pages.filter((page) => page.locale.code === 'ko'),
   });
-  assert.equal(fallback.alternatives.find((locale) => locale.code === 'ko').translated, false);
+  assert.doesNotMatch(renderedKoHtml, /translation-notice|noindex/);
+
+  // Negative 2: stale SHA-256 hash in revisions.json must fail closed immediately
   await writeFile(path.join(fixture, 'README.md'), source + '\nChanged paragraph.\n');
-  pages = await loadAllDocumentation(fixture);
-  assert.equal(pages.find((page) => page.route === '/ko/docs/').stale, true);
-  assert.equal(pages.find((page) => page.route === '/ko/docs/').contentLanguage, 'en');
+  await assert.rejects(loadAllDocumentation(fixture), /Stale ko translation for README\.md/);
+
+  // Negative 3: missing translated markdown file on disk must fail closed
   await writeFile(path.join(fixture, 'README.md'), source);
+  await rm(path.join(fixture, 'translations/ko/other.md'));
+  await assert.rejects(loadAllDocumentation(fixture), { code: 'ENOENT' });
+
+  // Negative 4: unknown source-code block index must fail closed
+  await writeFile(path.join(fixture, 'translations/ko/other.md'), '# 기타\n\n## 단위\n');
   await writeFile(path.join(fixture, 'translations/ko/README.md'), '# 시작\n\n{{source-code:99}}');
   await assert.rejects(loadAllDocumentation(fixture), /Unknown source code block/);
 } finally {
@@ -67,20 +91,17 @@ try {
 const output = new URL('../dist/', import.meta.url);
 const english = await readFile(new URL('docs/index.html', output), 'utf8');
 const korean = await readFile(new URL('ko/docs/index.html', output), 'utf8');
-const fallback = fallbackHtml;
 assert.match(english, /<html lang="en">/);
 assert.match(korean, /<html lang="ko">/);
 assert.match(korean, /hreflang="en" href="https:\/\/ashfox.io\/docs\/"/);
 assert.match(korean, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/docs\/"/);
 assert.match(korean, /rel="canonical" href="https:\/\/ashfox.io\/ko\/docs\/"/);
 assert.match(korean, /href="\/docs\/" lang="en"/);
-assert.match(fallback, /name="robots" content="noindex,follow"/);
-assert.match(fallback, /rel="canonical" href="https:\/\/ashfox.io\/docs\/other\/"/);
-assert.doesNotMatch(fallback, /hreflang="ko"/);
-assert.match(fallback, /아직 한국어로 번역되지/);
-assert.match(fallback, /<div lang="en"/);
+assert.doesNotMatch(korean, /translation-notice|noindex/);
+assert.match(renderedKoHtml, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/docs\/"/);
+assert.match(renderedKoHtml, /<div lang="ko"/);
 console.log(
-  'Docs locales: same-page switch, stable anchors, shared code, stale and missing translations, canonical/hreflang pass',
+  'Docs locales: fail-closed missing/stale checks, same-page switch, stable anchors, shared code, canonical/hreflang pass',
 );
 
 for (const route of ['', 'ko/']) {

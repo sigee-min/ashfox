@@ -166,7 +166,7 @@ assert.equal(species('std/pine_tree'), 'conifer');
 assert.equal(species('std/granite_boulder'), 'rock');
 assert.equal(species('std/sign_post'), 'marker');
 
-// Preview vista + edge metadata are emitted into .world.json.
+// Canonical edge + cameraSpawn metadata are emitted into .world.json without legacy vista wrapper.
 {
   const vistaProd = compileTestWorld(
     parseWorldSource(
@@ -181,15 +181,14 @@ world vista_probe {
   );
   const vistaManifest = JSON.parse(buildWorldGltfBundle(vistaProd).manifestJson) as {
     edge?: string;
-    vista?: { edge: string; azimuth?: number; elevation?: number; zoom?: number };
+    cameraSpawn?: { position: number[]; target: number[]; fovDeg: number };
+    vista?: unknown;
   };
   assert.equal(vistaManifest.edge, 'ocean');
-  assert.deepEqual(vistaManifest.vista, {
-    edge: 'ocean',
-    azimuth: 215,
-    elevation: 18,
-    zoom: 0.85,
-  });
+  assert.equal(vistaManifest.vista, undefined);
+  assert.ok(Array.isArray(vistaManifest.cameraSpawn?.position));
+  assert.ok(Array.isArray(vistaManifest.cameraSpawn?.target));
+  assert.equal(vistaProd.source.previews[0]?.name, 'vista');
 }
 
 // world_leaf_block MUST be matched by SHADOW_EXCLUDE (0 discard in shadows), while world_scatter casts CSM shadows.

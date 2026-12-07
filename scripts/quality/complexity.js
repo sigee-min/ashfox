@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const { compareText, readJson } = require('../shared');
+const { collectTypeScriptFiles, compareText, readJson } = require('../shared');
 const { getSourceAst } = require('./astCache');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -224,26 +224,13 @@ const tightenedBaseline = (current, baseline, acceptNew) => {
   return next;
 };
 
-const sourceFiles = (scopes, root = ROOT) => {
-  const files = [];
-  const walk = (directory) => {
-    for (const entry of fs
-      .readdirSync(directory, { withFileTypes: true })
-      .sort((left, right) => compareText(left.name, right.name))) {
-      const target = path.join(directory, entry.name);
-      if (entry.isDirectory()) walk(target);
-      else if (/\.tsx?$/.test(entry.name) && !entry.name.endsWith('.d.ts')) files.push(target);
-    }
-  };
-  for (const scope of scopes) walk(path.join(root, scope));
-  return files;
-};
-
 const runComplexityVisitor = (ctx) => {
   const policy = ctx.manifest().quality.complexity;
   const baselinePath = path.join(ctx.repoRoot, policy.baseline);
-  const metrics = sourceFiles(policy.scopes, ctx.repoRoot).flatMap((file) =>
-    functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
+  const scopeRoots = policy.scopes.map((scope) => path.join(ctx.repoRoot, scope));
+  const metrics = collectTypeScriptFiles(scopeRoots, { includeDeclarations: false }).flatMap(
+    (file) =>
+      functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
   );
   const current = exceedances(metrics, policy);
   const baseline = readJson(baselinePath);

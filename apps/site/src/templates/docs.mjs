@@ -57,7 +57,6 @@ const renderPagination = (documents, currentRoute, t) => {
 
 const renderHeadLinks = (alternatives, siteOrigin, originalRoute) =>
   alternatives
-    .filter((option) => option.translated)
     .map(
       (option) =>
         `<link rel="alternate" hreflang="${option.code}" href="${absoluteUrl(siteOrigin, option.route)}">`,
@@ -73,11 +72,6 @@ const renderTocLinks = (toc) =>
     )
     .join('');
 
-const renderTranslationNotice = (document, t) =>
-  document.fallback || document.stale
-    ? `<aside class="translation-notice" role="note">${escapeHtml(document.stale ? t.stale : t.fallback)} <a href="${document.originalRoute}">${escapeHtml(t.original)}</a></aside>`
-    : '';
-
 const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks, t }) => `
       <article class="doc-article" data-doc-article>
         <div class="doc-breadcrumb">
@@ -89,7 +83,6 @@ const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks,
             ? `<details class="doc-mobile-toc"><summary>${escapeHtml(t.onThisPage)}</summary><nav aria-label="${escapeHtml(t.sections)}">${tocLinks}</nav></details>`
             : ''
         }
-        ${renderTranslationNotice(document, t)}
         <div lang="${document.contentLanguage}" data-copy-label="${escapeHtml(t.copy)}" data-copied-label="${escapeHtml(t.copied)}" data-copy-code-label="${escapeHtml(t.copyCode)}" data-copy-failed-label="${escapeHtml(t.copyFailed)}">${document.html}</div>
         ${renderPagination(documents, document.route, t)}
         <div class="doc-end">
@@ -165,8 +158,7 @@ export const renderDocumentationPage = ({ assets, config, document, documents })
     locale,
     headLinks,
     alternatives,
-    canonicalPath: document.fallback ? document.originalRoute : document.route,
-    ...(document.fallback ? { robots: 'noindex,follow' } : {}),
+    canonicalPath: document.route,
     assets,
     body,
     config,

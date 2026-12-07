@@ -19,7 +19,16 @@ const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
 const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
-const { ASHFOX_LANGUAGE_KEYWORDS, ASHFOX_UNIT_SUFFIXES } = require('@ashfox/internal-contracts');
+const {
+  ASHFOX_LANGUAGE_KEYWORDS,
+  ASHFOX_UNIT_SUFFIXES,
+  computeWaveformBars,
+  normalizeWaveformPeaks,
+  renderWaveformSvg,
+} = require('@ashfox/internal-contracts');
+const { applyRenderedThumbnails } = require(
+  path.join(repoRoot, 'scripts/landing/build/catalog.js'),
+);
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
 const builtCatalog = JSON.parse(
   readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
@@ -275,6 +284,55 @@ const builtCatalog = JSON.parse(
       `highlightAshfox highlights ${token}`,
     );
   }
+}
+
+// Zero-legacy catalog contract (#42, #43, #51, #52): no motions, previewHref, vista, or SVG 3D thumbs; missing PNG fails closed.
+{
+  for (const record of builtCatalog) {
+    assert.equal('motions' in record, false, `${record.id} must not emit duplicate motions`);
+    assert.equal(
+      'previewHref' in record,
+      false,
+      `${record.id} must not emit duplicate previewHref`,
+    );
+    assert.equal(record.meta?.vista, undefined, `${record.id} must not emit legacy meta.vista`);
+    if (['model', 'structure', 'vfx', 'world'].includes(record.domain) && record.thumbHref) {
+      assert.doesNotMatch(
+        record.thumbHref,
+        /\.svg(?:\?|$)/iu,
+        `${record.id} must not use SVG fallback`,
+      );
+    }
+  }
+  const emptyThumbDir = path.join(repoRoot, '.ashfox-missing-thumbs-test');
+  for (const probe of [
+    { id: 'red_fox', domain: 'model' },
+    { id: 'thornhold_basin', domain: 'world' },
+  ]) {
+    assert.throws(
+      () => applyRenderedThumbnails([probe], emptyThumbDir),
+      /Missing rendered WebGL PNG thumbnail/,
+      `${probe.domain} missing PNG thumbnail must fail closed`,
+    );
+  }
+}
+
+// Canonical waveform SSOT (#87) across K >= 2 inputs (active peaks + silent/negative peaks)
+{
+  assert.deepEqual(normalizeWaveformPeaks([0.25, -0.5, 0.5]), [0.5, 1, 1]);
+  assert.deepEqual(normalizeWaveformPeaks([0, 0], 0.01), [0, 0]);
+  const bars = computeWaveformBars([0.5, 1], {
+    width: 100,
+    height: 40,
+    paddingY: 4,
+    minBarHeight: 2,
+  });
+  assert.equal(bars.length, 2);
+  assert.equal(bars[0].height, 16);
+  assert.equal(bars[1].height, 32);
+  const svg = renderWaveformSvg([0.5, 1], { color: '#e69a43' });
+  assert.match(svg, /^<svg [^>]*viewBox="0 0 10 160">/);
+  assert.equal((svg.match(/<rect /g) || []).length, 2);
 }
 
 console.log('studio tests passed');

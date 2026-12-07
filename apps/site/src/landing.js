@@ -5,12 +5,16 @@
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canReveal = !reducedMotion.matches && 'IntersectionObserver' in window;
 
-  const waitForLandingViewer = async () => {
-    for (let i = 0; i < 100; i += 1) {
-      if (window.ashfoxViewer) return window.ashfoxViewer;
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-    }
-    return null;
+  const waitForLandingViewer = () => {
+    if (window.ashfoxViewer) return Promise.resolve(window.ashfoxViewer);
+    if (window.ashfoxViewerReady) return window.ashfoxViewerReady;
+    return new Promise((resolve) => {
+      window.addEventListener(
+        'ashfox:viewer-ready',
+        (event) => resolve(event.detail ?? window.ashfoxViewer),
+        { once: true },
+      );
+    });
   };
 
   const readStructures = (el) => {

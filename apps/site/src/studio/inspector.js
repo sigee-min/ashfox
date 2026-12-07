@@ -8,7 +8,7 @@ const formatBytes = (byteLength) => {
   return `${(byteLength / 1024).toFixed(1)} KB`;
 };
 
-const push3dSpecRows = (rows, entry, meta, copy) => {
+const push3dSpecRows = (rows, meta, copy) => {
   if (Number.isFinite(meta.worldSize)) {
     rows.push([copy.specWorldSize || 'World Bounds', `${meta.worldSize} × ${meta.worldSize} m`]);
   }
@@ -22,7 +22,7 @@ const push3dSpecRows = (rows, entry, meta, copy) => {
   if (Array.isArray(meta.lods) && meta.lods.length) {
     rows.push([copy.specLods || 'LOD Levels', meta.lods.join(', ')]);
   }
-  const clips = meta.clips?.length ? meta.clips : entry.motions || [];
+  const clips = Array.isArray(meta.clips) ? meta.clips : [];
   if (clips.length) rows.push([copy.specMotions || 'Animations', clips.join(', ')]);
 };
 
@@ -53,7 +53,7 @@ const specRowsForEntry = (entry, copy) => {
     [copy.specGenre || 'Genre', entry.genre || '—'],
     [copy.specCategory || 'Category', entry.category || '—'],
   ];
-  if (is3dDomain(entry.domain)) push3dSpecRows(rows, entry, m, copy);
+  if (is3dDomain(entry.domain)) push3dSpecRows(rows, m, copy);
   else if (is2dDomain(entry.domain)) push2dSpecRows(rows, m, copy);
   else if (entry.domain === 'sound') pushSoundSpecRows(rows, m, copy);
   if (Number.isFinite(m.byteLength)) {

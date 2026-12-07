@@ -120,9 +120,11 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
   camera.far = frustum.far;
   worldSize = frustum.size;
   const spawnTarget = meta.cameraSpawn?.target;
-  target = spawnTarget
-    ? new THREE.Vector3(spawnTarget[0], spawnTarget[1], spawnTarget[2])
-    : new THREE.Vector3(0, ((meta.heightMin ?? 0) + (meta.heightMax ?? 60)) * 0.35, 0);
+  if (!Array.isArray(spawnTarget) || spawnTarget.length < 3) {
+    dispose();
+    throw new Error(`World manifest ${src} is missing required cameraSpawn.target`);
+  }
+  target = new THREE.Vector3(spawnTarget[0], spawnTarget[1], spawnTarget[2]);
   const { w, h } = vp.getSize();
   post.setSize(w, h);
   camera.aspect = w / h;

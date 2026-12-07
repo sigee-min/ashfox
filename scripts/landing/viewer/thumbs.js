@@ -49,6 +49,7 @@ const createBackdropTexture = () => {
 const applyThumbUrl = (img, url) => {
   img.src = url;
   img.dataset.thumbReady = 'true';
+  delete img.dataset.thumbPending;
   img.classList.add('is-rendered');
 };
 
@@ -57,8 +58,9 @@ const applyClipPose = (sceneRoot, animations, domain, peakTimeSec) => {
   const variants = collectGltfExpressionVariants(sceneRoot);
   resetGltfExpressionVariants(variants);
   const mixer = new THREE.AnimationMixer(sceneRoot);
+  const previewClip = sceneRoot?.userData?.ashfoxPreviewClip;
   const preferred =
-    animations.find((c) => c.name === 'wing_display') ||
+    (previewClip && animations.find((c) => c.name === previewClip)) ||
     animations.find((c) => /idle|hover|sway|shamble/i.test(c.name)) ||
     animations[0];
   const action = mixer.clipAction(preferred);
@@ -222,8 +224,7 @@ const needsClientRender = (img) => {
   if (!img?.dataset?.thumbSrc) return false;
   if (img.dataset.thumbReady === 'true') return false;
   const current = img.getAttribute('src') || '';
-  if (/\.png(?:\?|$)/iu.test(current) && !current.endsWith('.svg')) return false;
-  return true;
+  return !/\.png(?:\?|$)/iu.test(current);
 };
 
 export const createThumbnailController = () => {

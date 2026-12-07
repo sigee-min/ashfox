@@ -309,6 +309,45 @@ export declare const escapeHtml: (value: unknown) => string;
 export declare const MIME_BY_EXT: Readonly<Record<string, string>>;
 export declare const mimeTypeForPath: (filePath: string) => string;
 
+export interface WaveformBar {
+  readonly index: number;
+  readonly ratio: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+export interface WaveformBarOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly paddingY?: number;
+  readonly minBarHeight?: number;
+  readonly barWidthRatio?: number;
+  readonly minBarWidth?: number;
+  readonly minCeiling?: number;
+}
+export interface WaveformSvgOptions {
+  readonly color?: string;
+  readonly barStep?: number;
+  readonly barWidth?: number;
+  readonly height?: number;
+  readonly maxBarHeight?: number;
+  readonly minBarHeight?: number;
+  readonly rx?: number;
+}
+export declare const normalizeWaveformPeaks: (
+  peaks: readonly number[],
+  minCeiling?: number,
+) => number[];
+export declare const computeWaveformBars: (
+  peaks: readonly number[],
+  options: WaveformBarOptions,
+) => WaveformBar[];
+export declare const renderWaveformSvg: (
+  peaks: readonly number[],
+  options?: WaveformSvgOptions,
+) => string;
+
 export interface DocsTopicEntry {
   readonly topic: string;
   readonly title: string;

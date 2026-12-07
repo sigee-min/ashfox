@@ -4,8 +4,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { collectDirectoryFiles } = require('../shared');
-const { sourceFiles } = require('./moduleGraph');
+const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
 const {
   analyzeProgramUnusedExports,
   buildScriptIndex,
@@ -21,7 +20,7 @@ const { orphanDeclarationFiles, scriptAndSiteFindings } = require('./deadcodeSco
 const repoRoot = path.resolve(__dirname, '..', '..');
 
 const unreachableModules = ({ root, entries, options = {} }) => {
-  const files = sourceFiles(root);
+  const files = collectTypeScriptFiles(root);
   const program = ts.createProgram(files, {
     module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Node10,

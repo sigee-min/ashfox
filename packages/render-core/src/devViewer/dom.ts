@@ -1,3 +1,4 @@
+import { computeWaveformBars } from '@ashfox/internal-contracts';
 import type { DevDiagnostic, DevEntryRef, DevInspectRef, ViewerDom } from './contract';
 
 /** Create an HTML element with optional text content and inline style overrides. */
@@ -158,7 +159,7 @@ export const renderDiagnostics = (dom: ViewerDom, diagnostics: readonly DevDiagn
   }
 };
 
-/** Render an audio waveform preview onto an HTML canvas. */
+/** Render an audio waveform preview onto an HTML canvas using the canonical bar layout. */
 export const renderWaveCanvas = (wave: readonly number[]): HTMLCanvasElement => {
   const canvas = el('canvas', undefined, {
     maxWidth: '90%',
@@ -169,15 +170,17 @@ export const renderWaveCanvas = (wave: readonly number[]): HTMLCanvasElement => 
   canvas.height = 240;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
-  ctx.strokeStyle = '#e4a851';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  for (let i = 0; i < wave.length; i++) {
-    const x = (i / Math.max(1, wave.length - 1)) * canvas.width;
-    const h = (wave[i] ?? 0) * (canvas.height * 0.42);
-    ctx.moveTo(x, canvas.height / 2 - h);
-    ctx.lineTo(x, canvas.height / 2 + h);
+  const bars = computeWaveformBars(wave, {
+    width: canvas.width,
+    height: canvas.height,
+    paddingY: canvas.height * 0.08,
+    minBarHeight: 2,
+    barWidthRatio: 0.65,
+    minBarWidth: 2,
+  });
+  ctx.fillStyle = '#e4a851';
+  for (const bar of bars) {
+    ctx.fillRect(bar.x, bar.y, bar.width, bar.height);
   }
-  ctx.stroke();
   return canvas;
 };

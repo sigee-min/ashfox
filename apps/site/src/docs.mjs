@@ -100,12 +100,9 @@ const collectPageRoutes = (pages, locale) => {
 
 const loadRevisions = async (translationRoot, locale, routes) => {
   if (locale.code === defaultLocale.code) return {};
-  let revisions = {};
-  try {
-    revisions = JSON.parse(await readFile(path.join(translationRoot, 'revisions.json'), 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  const revisions = JSON.parse(
+    await readFile(path.join(translationRoot, 'revisions.json'), 'utf8'),
+  );
   for (const key of Object.keys(revisions)) {
     if (!routes.has(key) || !/^[a-f0-9]{64}$/.test(revisions[key])) {
       throw new Error(`Invalid translation revision: ${locale.code}/${key}`);
@@ -120,12 +117,18 @@ const loadDocumentationPage = async (
 ) => {
   const original = await readFile(path.join(docsRoot, page.source), 'utf8');
   let markdown = original;
-  let translated = false;
-  const stale = Boolean(
-    revisions[page.source] &&
-    revisions[page.source] !== createHash('sha256').update(original).digest('hex'),
-  );
-  if (revisions[page.source] && !stale) {
+  const isTranslatedLocale = locale.code !== defaultLocale.code;
+  if (isTranslatedLocale) {
+    const expectedHash = createHash('sha256').update(original).digest('hex');
+    const recordedHash = revisions[page.source];
+    if (!recordedHash) {
+      throw new Error(`Missing ${locale.code} translation revision for ${page.source}`);
+    }
+    if (recordedHash !== expectedHash) {
+      throw new Error(
+        `Stale ${locale.code} translation for ${page.source}: revision ${recordedHash} !== ${expectedHash}`,
+      );
+    }
     markdown = await readFile(path.join(translationRoot, page.source), 'utf8');
     const codeBlocks = original.match(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm) ?? [];
     markdown = markdown.replace(/\{\{source-code:(\d+)\}\}/g, (_match, index) => {
@@ -134,21 +137,17 @@ const loadDocumentationPage = async (
       }
       return codeBlocks[Number(index)];
     });
-    translated = true;
   }
-  const fallback = locale.code !== defaultLocale.code && !translated;
   const rendered = addHeadingIds(
     marked.parse(rewriteMarkdownLinks(markdown, page.source, routes), { gfm: true }),
-    translated ? marked.parse(original, { gfm: true }) : null,
+    isTranslatedLocale ? marked.parse(original, { gfm: true }) : null,
   );
   return {
     relativePath: page.source,
     route: localizedRoute(page.route, locale),
     originalRoute: page.route,
     locale,
-    fallback,
-    stale,
-    contentLanguage: fallback ? defaultLocale.code : locale.code,
+    contentLanguage: locale.code,
     section: page.section,
     sectionLabel: locale.sections[page.section] ?? page.sectionLabel,
     title: titleFromMarkdown(markdown, path.basename(page.source, '.md')),
@@ -189,7 +188,6 @@ export const loadAllDocumentation = async (docsRoot) => {
         code: page.locale.code,
         label: page.locale.label,
         route: page.route,
-        translated: !page.fallback,
       })),
   }));
 };

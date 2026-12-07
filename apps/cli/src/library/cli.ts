@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, loadBundledStdLibrary } from '@ashfox/asset-build';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
   filterVirtualLibraries,
@@ -20,8 +21,6 @@ import {
   type LibraryNamespaceSummary,
 } from './format';
 import { buildLibraryCatalog } from './catalog';
-
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const DEFAULT_SEARCH_LIMIT = 20;
 

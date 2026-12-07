@@ -17,11 +17,7 @@ const {
   testFileLineViolations,
   testLayoutViolations,
 } = require('./layout');
-const {
-  dependencyGraph: buildDependencyGraph,
-  importSpecifiers,
-  sourceFiles,
-} = require('./moduleGraph');
+const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
   ashfoxLineLengthViolations,

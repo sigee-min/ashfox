@@ -1,18 +1,17 @@
 # Structure syntax
 
-Structures describe parametric buildings, furnished interiors, and multi-building compounds in `.ashfox` source.
-One `structure` or `compound` compiles a Minecraft Java Edition template (`.nbt`, placed via `/place template`),
+Structures describe parametric buildings and furnished interiors in `.ashfox` source.
+One `structure` compiles a Minecraft Java Edition template (`.nbt`, placed via `/place template`),
 a `1 block = 1.0m` GLB mesh whose `COLOR_0` carries only albedo tint, sky visibility and voxel AO (no baked light; the engine lights it from the compiled light descriptors) with instanced custom `.ashfox` props,
 and a `.structure.json` (`PlayableStructureMeta`) runtime manifest for game engines and `game_assets` packs.
 
 ## Units and header
 
-Use the shared `ashfox 1` header with an entry `structure`, a `compound`, or a reusable `module`:
+Use the shared `ashfox 1` header with an entry `structure` or a reusable `module`:
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
-| `compound id { … }`  | Multi-building layout entry                | Same as `structure`, importing child `structure` entries for `compound_place`                                                                                                                                      |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
@@ -41,7 +40,7 @@ palette {
 
 ## Semantic layout and architectural ops
 
-Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and at the top level of `structure` / `compound`, compose buildings using `{ key = value; }` blocks:
+Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and at the top level of `structure`, compose buildings using `{ key = value; }` blocks:
 
 | Operation                                                                                                                                                | Behavior                                                                                                                                                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,7 +53,6 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | Apply deterministic ground moss, corner quoins, chimney soot, metal rust streaks, circulation-safe wall breaches with rubble, shattered glass, and exterior vine overgrowth |
 | `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | Record world-connection connectors and typed gameplay anchors in `.structure.json`, `.hooks.json`, glTF `anchor_*` Empty Nodes, and `.nbt` jigsaw/block entities            |
 | `zone id [: std.courtyard] { … }`                                                                                                                        | Record semantic circulation or courtyard enclosure regions                                                                                                                  |
-| `compound_place alias { at = (x, y, z); rotate = 0\|90\|180\|270; }`                                                                                     | Place an imported child `structure` inside a `compound` unit                                                                                                                |
 | `for i in start..end { … }`                                                                                                                              | Deterministic compile-time loop unrolling (`<= 128` iterations, depth `<= 3`) with `${i}` interpolation and `(expr)b` integer math                                          |
 | `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | Low-level voxel, repeat/mirror, and prefab placement ops                                                                                                                    |
 

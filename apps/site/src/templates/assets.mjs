@@ -35,11 +35,10 @@ const domainLabel = (t, domain) => {
 };
 
 const thumbSource = (entry) => {
-  if (entry.domain === 'sound') return entry.previewHref || entry.thumbHref || entry.outputHref;
-  if (entry.domain === 'sprite' || entry.domain === 'tile') {
+  if (entry.domain === 'sound' || entry.domain === 'sprite' || entry.domain === 'tile') {
     return entry.thumbHref || entry.outputHref;
   }
-  return entry.thumbHref || entry.previewHref || '';
+  return entry.thumbHref || '';
 };
 
 const thumbClass = (domain) => {
@@ -52,22 +51,19 @@ const THREE_D_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
 
 const renderThumbImg = (entry, lang, eager = false) => {
   const src = thumbSource(entry);
-  if (!src) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
   const is3d = THREE_D_DOMAINS.has(entry.domain);
+  if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
   const loadingAttr = eager || is3d ? '' : ' loading="lazy"';
   const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
   const peakAttr =
     is3d && entry.peakTimeSec !== undefined
       ? ` data-thumb-peak="${escapeHtml(String(entry.peakTimeSec))}"`
       : '';
-  const vistaAttr =
-    entry.domain === 'world' && entry.meta?.vista
-      ? ` data-thumb-vista="${escapeHtml(JSON.stringify(entry.meta.vista))}"`
-      : '';
   const threeDAttrs = is3d
-    ? ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peakAttr}${vistaAttr}`
+    ? ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peakAttr}`
     : '';
-  return `<img class="${thumbClass(entry.domain)}" src="${escapeHtml(src)}" alt="${alt}"${loadingAttr}${threeDAttrs}>`;
+  const srcAttr = src ? ` src="${escapeHtml(src)}"` : ' data-thumb-pending="true"';
+  return `<img class="${thumbClass(entry.domain)}"${srcAttr} alt="${alt}"${loadingAttr}${threeDAttrs}>`;
 };
 
 const renderDomainTabs = (t, counts) =>

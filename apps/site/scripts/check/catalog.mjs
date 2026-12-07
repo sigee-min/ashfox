@@ -32,10 +32,21 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
       if (!ok) failures.push(`Missing catalog source: ${entry.sourceHref}`);
     }),
   ];
-  if (entry.thumbHref)
+  if ('previewHref' in entry) {
+    failures.push(`Retired duplicate previewHref present in catalog entry: ${entry.id}`);
+  }
+  if ('motions' in entry) {
+    failures.push(`Retired duplicate motions field present in catalog entry: ${entry.id}`);
+  }
+  if (entry.thumbHref) {
+    if (
+      ['model', 'structure', 'vfx', 'world'].includes(entry.domain) &&
+      /\.svg(?:\?|$)/iu.test(entry.thumbHref)
+    ) {
+      failures.push(`Retired SVG fallback thumbnail present for 3D entry: ${entry.id}`);
+    }
     checks.push(verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail'));
-  if (entry.previewHref)
-    checks.push(verifyCatalogHref(outputRoot, failures, entry.previewHref, 'preview'));
+  }
   if (entry.alternateHref !== null) {
     checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateHref, 'alternate'));
   }
@@ -43,8 +54,12 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
     checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave'));
   }
   await Promise.all(checks);
-  if (['model', 'structure', 'vfx', 'world'].includes(entry.domain) && !entry.thumbHref) {
-    failures.push(`Missing thumbHref for 3D/Structure/World/VFX catalog entry: ${entry.id}`);
+  if (
+    process.env.ASHFOX_BUILD_THUMBS === '1' &&
+    ['model', 'structure', 'vfx', 'world'].includes(entry.domain) &&
+    !entry.thumbHref
+  ) {
+    failures.push(`Missing rendered WebGL PNG thumbHref for 3D catalog entry: ${entry.id}`);
   }
 };
 

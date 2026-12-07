@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { renderWaveformSvg } = require('@ashfox/internal-contracts');
 const { registerSdkTextExtensions } = require('../../shared/sdkLibrary');
 
 const PEAK_BAR_COUNT = 96;
@@ -80,16 +81,7 @@ const parseWavInfo = (wav) => {
 };
 
 const writeWaveSvg = (outDir, peaks, svgName, color) => {
-  const maximum = Math.max(...peaks, 1e-8);
-  const bars = peaks
-    .map((peak, i) => {
-      const height = Math.max(3, (peak / maximum) * 128);
-      return `<rect x="${i * 5}" y="${(80 - height / 2).toFixed(1)}" width="3" height="${height.toFixed(1)}" rx="1.5" fill="${color}"/>`;
-    })
-    .join('');
-  const svgBytes = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PEAK_BAR_COUNT * 5} 160">${bars}</svg>`,
-  );
+  const svgBytes = Buffer.from(renderWaveformSvg(peaks, { color }));
   fs.writeFileSync(path.join(outDir, svgName), svgBytes);
   return svgBytes;
 };

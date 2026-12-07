@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GLB_DOMAINS, catalogFileStem, writeSpecimenCardSvg } = require('./compile');
+const { GLB_DOMAINS, catalogFileStem } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
@@ -41,29 +41,32 @@ const buildSoundMetadata = (asset, outDir) => {
     peaks,
     alternatePeaks,
     thumbHref,
-    previewHref: thumbHref,
     alternateHref,
     alternateWaveHref,
   };
 };
 
-const resolveEntryMedia = (entry, asset, { outDir }) => {
+const readRenderedThumbHref = (outDir, id, requirePng) => {
+  const stem = catalogFileStem(id);
+  const pngPath = path.join(outDir, 'thumbs', `${stem}.png`);
+  if (!fs.existsSync(pngPath)) {
+    if (requirePng) {
+      throw new Error(`Missing rendered WebGL PNG thumbnail for ${id}: ${pngPath}`);
+    }
+    return null;
+  }
+  return withVersion(`/media/catalog/thumbs/${stem}.png`, fs.readFileSync(pngPath));
+};
+
+const resolveEntryMedia = (entry, asset, { outDir, requirePngThumbs = false }) => {
   const { domain } = asset;
   if (GLB_DOMAINS.has(domain) || domain === 'world') {
     const meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
-    const stem = catalogFileStem(entry.id);
-    const pngPath = path.join(outDir, 'thumbs', `${stem}.png`);
-    const hasPng = fs.existsSync(pngPath);
-    const thumbBytes = hasPng
-      ? fs.readFileSync(pngPath)
-      : writeSpecimenCardSvg(outDir, entry, domain, meta);
-    const thumbExt = hasPng ? 'png' : 'svg';
-    const thumbHref = withVersion(`/media/catalog/thumbs/${stem}.${thumbExt}`, thumbBytes);
+    const thumbHref = readRenderedThumbHref(outDir, entry.id, requirePngThumbs);
     return {
       meta,
       specs: formatGlbSpecs({ domain }, meta),
       thumbHref,
-      previewHref: thumbHref,
       alternateHref: null,
       alternateWaveHref: null,
     };
@@ -82,7 +85,6 @@ const resolveEntryMedia = (entry, asset, { outDir }) => {
     meta,
     specs: formatPngSpecs({ domain }, meta),
     thumbHref,
-    previewHref: thumbHref,
     alternateHref: null,
     alternateWaveHref: null,
   };
@@ -120,10 +122,8 @@ const buildEntryRecord = (entry, compiled, paths) => {
     sourceHref: `/${asset.sourcePath}`,
     outputHref: withVersion(`/media/catalog/${asset.outputFile}`, asset.bytes),
     thumbHref: media.thumbHref,
-    previewHref: media.previewHref,
     alternateHref: media.alternateHref,
     alternateWaveHref: media.alternateWaveHref,
-    motions: media.meta.clips ?? [],
     tags: entry.tags,
   };
 };
@@ -153,13 +153,7 @@ const attachWorldStructures = (catalog, compiled) => {
 const applyRenderedThumbnails = (catalog, outDir) => {
   for (const record of catalog) {
     if (!GLB_DOMAINS.has(record.domain) && record.domain !== 'world') continue;
-    const stem = catalogFileStem(record.id);
-    const pngPath = path.join(outDir, 'thumbs', `${stem}.png`);
-    if (!fs.existsSync(pngPath)) continue;
-    const bytes = fs.readFileSync(pngPath);
-    const href = withVersion(`/media/catalog/thumbs/${stem}.png`, bytes);
-    record.thumbHref = href;
-    record.previewHref = href;
+    record.thumbHref = readRenderedThumbHref(outDir, record.id, true);
   }
 };
 

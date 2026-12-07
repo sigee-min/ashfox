@@ -270,18 +270,16 @@
   transform: scale(1.05);
 }
 
-/* A 3D card waits on its client render: dim the vector placeholder under a soft shimmer, then
-   fade the real thumbnail in. */
-.asset-card-media img[data-thumb-src][src*='.svg'] {
-  opacity: 0.28;
-  filter: grayscale(1);
+/* A 3D card waits on its client WebGL render: show a subtle shimmer until the real PNG lands. */
+.asset-card-media img[data-thumb-src][data-thumb-pending='true'] {
+  opacity: 0;
 }
 
 .asset-card-media img.is-rendered {
   animation: studio-fade 360ms var(--ease-out);
 }
 
-.asset-card-media:has(img[data-thumb-src][src*='.svg'])::after {
+.asset-card-media:has(img[data-thumb-src][data-thumb-pending='true'])::after {
   content: '';
   position: absolute;
   inset: 0;

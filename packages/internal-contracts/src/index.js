@@ -36,6 +36,7 @@ const {
 } = require('./lexical');
 const { parseDesignExpr } = require('./designParse');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
+const { computeWaveformBars, normalizeWaveformPeaks, renderWaveformSvg } = require('./waveform');
 const { DOCS_TOPICS, DOCS_TOPIC_IDS, findDocsTopic } = require('./docsTopics');
 const { SKILL_INSTALL_TARGETS } = require('./skillTargets');
 const {
@@ -349,6 +350,7 @@ module.exports = {
   clampByte,
   coerceDesignExprUnit,
   compareText,
+  computeWaveformBars,
   createLineTable,
   damerauLevenshtein,
   decodeBase64Bytes,
@@ -381,6 +383,7 @@ module.exports = {
   mimeTypeForPath,
   modInt,
   nextPow2,
+  normalizeWaveformPeaks,
   parseDesignExpr,
   positionInLineTable,
   PROJECT_DOCUMENT_SCHEMA_VERSION,
@@ -389,6 +392,7 @@ module.exports = {
   readAshfoxIdent,
   readAshfoxString,
   readAshfoxUnitSuffix,
+  renderWaveformSvg,
   resolveCrossModuleDesigns,
   resolveDesignFields,
   reviveTransportBytes,

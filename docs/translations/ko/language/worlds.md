@@ -1,0 +1,38 @@
+# 월드 문법 레퍼런스
+
+네이티브 월드 파일은 `assets/worlds/` 아래에 `ashfox 1` 헤더와 `world <name> { ... }`를 선언하며, 결정론적 청크 기반 순수 복셀 `ℤ³` GLB 지형, 컬럼별 `.height.bin` 지면 높이, `.nav.bin` 보행 가능 마스크, `world_horizon.glb`(지형 드로우 1회 + 수면이 있을 때 수면 드로우 1회), 선택적 `world_canopy.glb`, `<name>.world.json` 매니페스트로 컴파일됩니다. 지형과 지평선 메시에는 정점 색이나 구운 조명이 없으며 알베도는 지형 아틀라스에서 오므로(바이옴 색조는 아틀라스 타일 변형에 포함), 그림자·앰비언트 오클루전·전역 조명은 렌더링 엔진이 담당합니다. 수면은 각 지형 LOD 노드 아래의 `<lod>_water` 자식 노드로(정규 `ashfoxTier` / `ashfoxLod` 단계에서 지형과 수면이 함께 전환되도록) 그리고 지평선 노드 아래에(청크 수면과 평면을 공유하지 않도록 수면 아래 0.125 낮춰) 별도 메시로 출력됩니다. 정점 색 없이 `TEXCOORD_0` 월드 공간 UV, `TANGENT`, 금속성 0·`extras.ashfoxWater` 파라미터·알파 블렌딩·잔물결 노멀 맵을 가진 `world_water` 재질을 사용하므로 엔진이 수심을 직접 셰이딩합니다. 모든 청크 GLB는 사본을 내장하는 대신 공용 2의 거듭제곱 지형 아틀라스(`chunks/textures/terrain_base.png`, `terrain_mr.png`, `terrain_normal.png`, 매니페스트 `textureFiles`에 등재)를 상대 URI로 참조하므로 청크 옆에 함께 배포하세요. 각 블록의 아틀라스 변형과 방향은 정수 월드 좌표와 월드 시드의 해시로 결정되어 청크나 인접 블록에 의존하지 않습니다. LOD0에서는 보이는 모든 블록 면이 정수 `ℤ³` 복셀 격자의 독립 쿼드로 아틀라스 타일 하나를 표시하며(상면은 블록당 하나, 측면 벽은 블록당·1 m 월드 층당 하나: 표면 캡 → 흙 → 깊이에 따른 돌), 면들은 항상 공유 모서리에서 맞닿습니다. LOD1과 LOD2는 같은 블록 격자의 2 m·4 m 슈퍼 복셀로 각 셀이 하위 최고 블록을 자체 높이 단계로 올림해 거친 LOD가 LOD0 아래로 내려가거나 없는 지형을 보이지 않습니다. 상면은 청크 GLB에 내장된 소형 매크로 텍스처(블록당 4텍셀, 같은 변형·방향의 LOD0 블록에서 베이크)를 샘플링해 LOD 전환 시 색을 유지하며 측면 벽은 아틀라스 타일을 유지합니다. 청크 경계의 벽은 인접 청크의 LOD0 상단까지 내려가 서로 다른 LOD의 인접 청크 사이에 틈이 생기지 않으며 월드 외곽은 4블록 깊이 벽으로 닫힙니다. 지평선은 각 셀 아래 최저 블록을 취해 스트리밍 지형 위로 솟지 않습니다. 청크 LOD는 카메라에서 바운딩 스피어 최근접점까지의 거리로 전환되며, 매니페스트 `lodDistances`(1 m 블록 기준 `[0, 40, 80]`, 블록 크기에 비례)와 각 청크 루트의 정규 `extras.ashfoxLod` 메타데이터가 같은 링을 표현합니다.
+
+## 루트 계약
+
+| 블록 / 필드 | 계약 |
+| --- | --- |
+| `terrain { ... }` | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `edge = landlocked \| ocean`(어느 `region`이든 `basin`/`alpine_valley`/`canyon`을 쓰면 기본 `landlocked`, 아니면 `ocean`), `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }` |
+| `atmosphere { ... }` | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, 선택 `clouds { altitude; coverage; }`, 선택 `valley_mist { altitude; density; }` |
+| `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, 선택 `[0, 1]` 조절값: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`) |
+| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `tier = hamlet \| village \| town \| walled_city \| metropolis`, `fortified = true \| false`, `palette = timber_stone \| masonry_slate \| stucco_tile \| concrete_glass \| modular_alloy`, `districts = [...]`, `infill = true \| false`, `vista_target`, `plan = plaza_ring \| crossroads \| main_street \| hillside`, `center = well \| fountain \| hearth \| market_square \| none`, `dressing = low \| medium \| high`(`AshfoxSettings.world.village`로 재정의 가능), `flatten { blend; elevation?; }`, `buildings { <import> [as <alias>] [{ at \| offset; facing; }]; ... }` |
+| `road <name> { ... }` | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand` |
+| `route <name> { ... }` | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface` |
+| `bridge <name> { ... }` | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber` |
+| `cave <name> { ... }` | `profile = karst_cavern \| timbered_mine \| masonry_vault \| bored_tunnel`, `entrance = (x, [y,] z)`, `exit? = (x, [y,] z)`, `path = [...]`, `radius`, `height?`, `connect_roads = true \| false`, `water_level?`, `lighting = torch \| lantern \| crystal \| strip \| none`, 중첩 `chamber <id> { at; size; skylight?; pillars = natural \| timber \| masonry \| concrete \| none; }`, 중첩 `branch <id> { from; exit?; path?; radius?; height?; }` |
+| `poi <name> { ... }` | `asset`, `at = (x, [y,] z)`, `facing`, `scale` |
+| `landmark <name> { ... }` | `kind = spire_ruin \| citadel \| ancient_tree \| monolith \| lighthouse`, `at`, `elevation`, `visibility_from = [...]` |
+| `zone <name> { ... }` | `kind`, `bounds = ((minX, minZ), (maxX, maxZ))`, `danger`, `patrol_routes = [[(x, z), ...], ...]`, `encounter { cooldown; max_active; entry <model> { weight; count; time; crowd?; } }` |
+| `scatter <name> { ... }` | `asset`, `biome = any \| [<biome id>, ...]`(기본 `any`; 정확한 ID 목록은 아래 참조), `climate?`, `density`, `min_spacing`, `avoid = [settlements, roads, routes, water, cliffs]`, `scale`, `seed`, 선택 `cluster { radius; count; spacing; }` |
+
+`scatter`의 `biome` ID는 닫혀 있으며 정확히 일치해야 합니다: `ocean_floor`, `beach_sand`, `temperate_grass`, `temperate_forest`, `alpine_rock`, `snow_peak`, `tundra`, `desert_sand`, `savanna`, `tropical_rainforest`, `volcanic_basalt`, `riverbed`, 또는 `any`. 그 외의 이름(예: `forest`나 `grassland`)은 `world.syntax` 오류로 실패하며 유효한 ID 목록을 안내합니다.
+
+빌드 예산은 파싱 시점에 `world.syntax`로 검증되는 닫힌 범위입니다: `terrain size`는 `64u`..`2048u`(지평선은 축당 최대 128컬럼 유지), 하이트필드는 축당 최대 1025샘플(`size / chunk_size * chunk_quads + 1`), LOD0 지형은 축당 최대 1024컬럼(`chunk_size`가 64 이하이면 1 m 컬럼 메시 생성), 모든 작성 고도(`sea_level`, `ocean_floor`, region·world·settlement·landmark `elevation`)는 `[-512, 512]` 범위 안이어야 합니다.
+
+월드의 `import` 문은 상대 구조물 원본(`import "../structures/tavern.ashfox" as tavern;`)을 지정하고 정착지 `buildings { ... }`가 소비합니다. 비-상대 경로, 해석 불가, 크기 없는 구조물, 미사용 import, 또는 import를 가리키지 않는 건물 항목은 `world.import`로 실패합니다. 배치 풋프린트는 가져온 구조물이 선언한 `size`(`facing`으로 회전한 가로×깊이)이며 별도로 작성하지 않습니다. 겹치는 배치는 `world.layout`으로 실패합니다. 선언적 정착지는 장르 중립적인 `Street Graph -> Blocks -> Parcels` 도시·농촌 솔버로 컴파일되어 티어(`hamlet`..`metropolis`), 다중 구역(`citadel_acropolis`, `civic_plaza`, `market_ward`, `artisan_residential`, `harbor_quay`, `rural_homestead`, `outskirts_farmland`), 계단식 석조 옹벽과 보행 가능한 `stepped_alley` 돌계단, 망루와 도로 관통 성문이 있는 연속 성벽, 항구 부두·선착장, 석조 기단과 그리디 `Box` 콜라이더를 갖춘 복셀 베이크 구조물 대지, 스카이라인 피라미드 매싱, 출입구-도로 내비게이션 연결을 지원합니다. 모든 작성 좌표는 지형 정사각형 `[-size/2, size/2)` 안에 있어야 하며 벗어나면 `world.bounds`로 실패합니다. 모든 런타임 SDK의 존 `rollEncounter` 헬퍼는 동일한 xorshift32 난수 롤을 공유합니다.
+
+## 스트리밍 출력
+
+`<name>.world.json` 매니페스트는 런타임이 스트리밍할 때 따르는 계약입니다:
+
+| 필드 | 계약 |
+| --- | --- |
+| `heightBin` | 모든 `chunks/c_<cx>_<cz>.height.bin`의 디코드 계약: `layout = "column_top_u16"`, `samplesPerAxis`, `spacing`, `decodeMin`, `decodeMax`. 각 파일은 `z`가 바깥쪽인 행 우선 순서로 `samplesPerAxis^2`개의 리틀엔디언 u16 값을 담으며 `chunkOrigin + (i + 0.5) * spacing`의 LOD0 복셀 컬럼 하나에 대응합니다. 값 `v`는 강 침식을 포함한 렌더 컬럼 상단 `decodeMin + v / 65535 * (decodeMax - decodeMin)`으로 디코드되므로 지면 스냅과 물리가 보이는 복셀 계단 위에 정확히 서게 됩니다. 디코드에는 반드시 `heightBin.decodeMin`/`decodeMax`만 사용하세요. 월드·청크의 `heightMin`/`heightMax`는 디코드 범위가 아니라 고도 범위입니다. |
+| `horizonFile` | `world_horizon.glb`는 단일 드로우 콜이며 어떤 지평선 삼각형도 청크 경계를 넘지 않도록 청크 풋프린트 단위로 메시를 생성합니다. 런타임은 스트리밍된 각 청크 풋프린트 안의 지평선 삼각형을 제외하므로 거친 지평선이 로드된 청크 지형 아래에서 그려지지 않습니다. |
+| `chunks[].lodDistances` | 청크 GLB의 LOD 메타데이터와 동일한 미터 단위 `[LOD0, LOD1, LOD2]` 전환 거리입니다. 어떤 `chunk_size`에서도 카메라 아래 청크가 LOD0을 유지하도록 청크 중심이 아니라 카메라에서 청크 바운드(`boundsMin`/`boundsMax`)까지 거리로 측정합니다. |
+
+{{source-code:0}}
