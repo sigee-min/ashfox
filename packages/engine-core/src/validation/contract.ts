@@ -33,7 +33,6 @@ export type InvariantCode =
   | 'plane.texture_missing'
   | 'texture.invalid_dimensions'
   | 'texture.invalid_blob'
-  | 'texture.invalid_atlas_mode'
   | 'texture.invalid_raster'
   | 'animation.invalid_timing'
   | 'animation.target_missing'

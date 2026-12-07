@@ -1,4 +1,3 @@
-import { resolvePbrMapRgba } from '../../../../audit/raster/pngDecode';
 import {
   appendDemotedFullBatch,
   createMeshBatchBuffers,
@@ -52,8 +51,7 @@ export interface LayerDrawSource {
 }
 
 const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
-  const baseDec = resolvePbrMapRgba(tex.pbr?.baseColor, tex.pbr?.baseColorPngBase64);
-  if (baseDec) return baseDec.rgba;
+  if (tex.pbr?.baseColor) return tex.pbr.baseColor.rgba;
   if (!tex.raster) return undefined;
   const canonical = rasterizeTextureSpec(tex.width, tex.height, tex.raster);
   return canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
@@ -62,8 +60,8 @@ const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
 const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
   const base = decodeBaseSlice(tex);
   if (!base) return undefined;
-  const mrDec = resolvePbrMapRgba(tex.pbr?.metallicRoughness, tex.pbr?.metallicRoughnessPngBase64);
-  const nDec = resolvePbrMapRgba(tex.pbr?.normal, tex.pbr?.normalPngBase64);
+  const mrDec = tex.pbr?.metallicRoughness;
+  const nDec = tex.pbr?.normal;
   return {
     id: tex.id,
     width: tex.width,
@@ -142,7 +140,6 @@ export const makeAtlasTextureAsset = (
     colorSpace: 'srgb',
     renderMode: layer === 'emissive' ? 'emissive' : 'default',
     renderSides: layer === 'cutout' || doubleSided ? 'double' : 'auto',
-    atlasMode: 'preserve',
     packedAtlas: true,
     pbr: mrPng ? { roughness: 1, metallic: 1 } : { roughness: repRoughness, metallic: repMetallic },
   });

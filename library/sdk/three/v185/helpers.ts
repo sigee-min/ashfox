@@ -36,16 +36,13 @@ export function resolveWorldPos(target: AshfoxCameraTarget, out: THREE.Vector3):
 
 export interface AshfoxLodMeta {
   readonly distances?: readonly number[];
+  readonly sphere?: readonly [number, number, number, number];
   readonly hysteresis?: number;
 }
 
 export function readAshfoxLodMeta(obj: THREE.Object3D): AshfoxLodMeta | undefined {
-  const ud = obj.userData as
-    | { ashfoxLod?: unknown; ashfox?: { lod?: AshfoxLodMeta } }
-    | undefined;
-  const direct = ud?.ashfoxLod;
-  if (direct && typeof direct === 'object') return direct as AshfoxLodMeta;
-  return ud?.ashfox?.lod;
+  const direct = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod;
+  return direct && typeof direct === 'object' ? (direct as AshfoxLodMeta) : undefined;
 }
 
 export function findAshfoxLodMeta(
@@ -88,9 +85,8 @@ export function animLodInterval(root: THREE.Object3D, cameraPos: THREE.Vector3 |
 
 export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
-  root.traverse((obj) => {
-    const m = /_LOD([0-9]+)$/i.exec(obj.name);
-    if (m && obj.parent) tiers.push({ tier: Number(m[1]), obj, parent: obj.parent });
+  visitTierRoots(root, (obj, tier) => {
+    if (obj.parent) tiers.push({ tier, obj, parent: obj.parent });
   });
   if (tiers.length < 2) return undefined;
   tiers.sort((a, b) => a.tier - b.tier);
@@ -98,7 +94,8 @@ export function buildLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   while (owner && owner !== root && !readAshfoxLodMeta(owner)) {
     owner = owner.parent;
   }
-  const dists = readLodDistances(owner ?? root);
+  const metaOwner = readAshfoxLodMeta(tiers[0]!.obj) ? tiers[0]!.obj : (owner ?? root);
+  const dists = readLodDistances(metaOwner);
   const lod = new THREE.LOD();
   lod.name = root.name ? `${root.name}_lod` : 'ashfox_lod';
   const host = tiers[0]!.parent;
@@ -263,28 +260,15 @@ export function applySpawnTransform(
   }
 }
 
-const LOD_TIER_NAME_RE = /(?:^|_)LOD([0-2])$/i;
 const EXCLUDED_WORLD_BOUNDS_RE = /^(?:world_horizon|ashfoxWorldSky|ashfoxWorldAtmosphere)/;
 
-/** Resolves LOD tier index (`0 | 1 | 2`) from `ashfoxTier`, `ashfoxLod`, or `*_LOD[0-2]` node name. */
-export function resolveAshfoxLodTier(obj: THREE.Object3D): 0 | 1 | 2 | null {
-  const ud = obj.userData as { ashfoxTier?: unknown; ashfoxLod?: unknown } | undefined;
-  if (ud?.ashfoxTier === 0 || ud?.ashfoxTier === 1 || ud?.ashfoxTier === 2) return ud.ashfoxTier;
-  const raw = ud?.ashfoxLod;
-  if (raw === 0 || raw === 1 || raw === 2) return raw;
-  if (typeof raw === 'string') {
-    const sm = /^(?:LOD)?([0-2])$/i.exec(raw.trim());
-    if (sm) return Number(sm[1]) as 0 | 1 | 2;
-  }
-  if (raw && typeof raw === 'object') {
-    const t = (raw as { tier?: unknown }).tier;
-    if (t === 0 || t === 1 || t === 2) return t;
-  }
-  const m = LOD_TIER_NAME_RE.exec(obj.name || '');
-  return m ? (Number(m[1]) as 0 | 1 | 2) : null;
+/** Resolves canonical LOD tier index (`0 | 1 | 2`) from `userData.ashfoxTier`. */
+function resolveAshfoxLodTier(obj: THREE.Object3D): 0 | 1 | 2 | null {
+  const tier = (obj.userData as { ashfoxTier?: unknown } | undefined)?.ashfoxTier;
+  return tier === 0 || tier === 1 || tier === 2 ? tier : null;
 }
 
-/** Walks children of `root`, stopping descent at any tier root (`ashfoxTier`, `ashfoxLod`, or `*_LOD[0-2]`). */
+/** Walks children of `root`, stopping descent at any canonical `ashfoxTier` tier root. */
 export function visitTierRoots(
   root: THREE.Object3D,
   onTier: (obj: THREE.Object3D, tier: 0 | 1 | 2) => void,
@@ -302,7 +286,7 @@ export function visitTierRoots(
   }
 }
 
-/** Sets initial LOD0 visibility on outermost `ashfoxTier`, `ashfoxLod`, and `*_LOD[0-2]` tier roots. */
+/** Sets initial LOD0 visibility on outermost canonical `ashfoxTier` tier roots. */
 export function applyWorldInitialLod0(root: THREE.Object3D): void {
   visitTierRoots(root, (obj, tier) => {
     obj.visible = tier === 0;

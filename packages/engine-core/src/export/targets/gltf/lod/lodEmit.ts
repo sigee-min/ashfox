@@ -26,7 +26,6 @@ import {
   type QMesh,
 } from './lodState';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
-import { computeModelBoundsAndPartSizes } from './modelLodShell';
 
 /** Index existing materials by their serialized payload, the key resolveLodMaterial uses. */
 export const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<string, number> => {
@@ -322,7 +321,7 @@ export const attachModelLods = (
     }) - 1;
   const meta = buildLodDocumentMetadata(
     options.distances ?? DEFAULT_MODEL_LOD_DISTANCES,
-    computeModelBoundsAndPartSizes(sourceDocument).boundingSphere,
+    l2.sphere,
     options.hysteresis,
   );
   const roots = [...(compiled.document.scenes[0]?.nodes ?? [])];

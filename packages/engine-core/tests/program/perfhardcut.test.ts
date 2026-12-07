@@ -189,13 +189,13 @@ assert.equal(
 );
 assert.equal(
   namedLod1.visible,
-  false,
-  'name-based LOD1 must be hidden after prepareAshfoxTemplate',
+  true,
+  'name-only *_LOD1 without canonical ashfoxTier must not trigger legacy name-regex fallback',
 );
 assert.equal(
   namedLod2.visible,
-  false,
-  'name-based LOD2 must be hidden after prepareAshfoxTemplate',
+  true,
+  'name-only *_LOD2 without canonical ashfoxTier must not trigger legacy name-regex fallback',
 );
 assert.equal(anchorNode.visible, true, 'non-tier siblings stay visible');
 

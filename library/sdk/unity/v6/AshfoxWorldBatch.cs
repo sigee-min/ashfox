@@ -129,7 +129,7 @@ namespace Ashfox.Runtime
             foreach (var m in r.sharedMaterials)
             {
                 if (m == null) continue;
-                if (m.name.StartsWith("world_flora", StringComparison.Ordinal) || m.name.StartsWith("world_foliage_mask", StringComparison.Ordinal) || m.name.StartsWith("world_leaf_block", StringComparison.Ordinal))
+                if (m.name.StartsWith("world_flora", StringComparison.Ordinal) || m.name.StartsWith("world_leaf_block", StringComparison.Ordinal))
                     return true;
             }
             return gName.EndsWith("_flora", StringComparison.Ordinal);

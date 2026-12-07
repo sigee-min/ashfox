@@ -116,15 +116,18 @@ const makeActorGroup = (
     new THREE.MeshStandardMaterial(),
   );
   lod0.name = `${rootName}_LOD0`;
+  lod0.userData.ashfoxTier = 0;
   const lod1 = new THREE.SkinnedMesh(
     new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshStandardMaterial(),
   );
   lod1.name = `${rootName}_LOD1`;
+  lod1.userData.ashfoxTier = 1;
   lod0.bind(new THREE.Skeleton([rootBone]));
   lod1.bind(new THREE.Skeleton([rootBone]));
   const lod2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
   lod2.name = `${rootName}_LOD2`;
+  lod2.userData.ashfoxTier = 2;
   const hitHead = new THREE.Object3D();
   hitHead.name = 'hitzone_head';
   group.add(lod0, lod1, lod2, hitHead);

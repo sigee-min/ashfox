@@ -55,11 +55,13 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE =
-  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color|TavernBar|HearthDining|SmithyBay|AlchemyStation|BenchRow|FeastTable|HearthBench|ChestRack|PantryShelf|CryptChamber|BossVault|CornerHall|CrossHall|BossGate)\b/g;
+  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color|TavernBar|HearthDining|SmithyBay|AlchemyStation|BenchRow|FeastTable|HearthBench|ChestRack|PantryShelf|CryptChamber|BossVault|CornerHall|CrossHall|BossGate|world_foliage_mask|leaf_core|baseColorPngBase64|metallicRoughnessPngBase64|normalPngBase64|pbrChannel|atlasMode|LEGACY_MARKER|STRUCTURE_SHELL_MESH_RE)\b/g;
 const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 
-const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd|ashfox)$/u;
+const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd)$/u;
+const CONTENT_SCAN_RE = /\.(?:ashfox|md)$/u;
+const CONTENT_SCAN_ROOTS = Object.freeze(['library/std', 'showcase', 'docs', 'skills/ashfox']);
 const DUPLICATE_UTILITY_NAMES = new Set(['clamp01', 'fnv1a32', 'mulberry32']);
 
 const normalizePath = (value) => value.replace(/\\/g, '/');
@@ -70,28 +72,33 @@ const isTestScriptOrSource = (rel) =>
   rel.endsWith('Test.mjs') ||
   rel === 'scripts/landing/leaseDom.mjs';
 
+const collectMatchedFiles = (repoRoot, roots, pattern, files) => {
+  for (const relRoot of roots) {
+    const absRoot = path.join(repoRoot, relRoot);
+    if (!fs.existsSync(absRoot)) continue;
+    for (const entry of collectDirectoryFiles(absRoot, { ignoredDirs: ['dist', 'node_modules'] })) {
+      const rel = normalizePath(path.relative(repoRoot, entry.fullPath));
+      if (!pattern.test(rel) || isTestScriptOrSource(rel)) continue;
+      files.push({ abs: entry.fullPath, rel });
+    }
+  }
+};
+
 const productionSourceFiles = (repoRoot) => {
-  const roots = [];
+  const codeRoots = [];
   for (const parent of ['packages', 'apps']) {
     const parentAbs = path.join(repoRoot, parent);
     if (!fs.existsSync(parentAbs)) continue;
     for (const entry of fs.readdirSync(parentAbs, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const srcRel = `${parent}/${entry.name}/src`;
-      if (fs.existsSync(path.join(repoRoot, srcRel))) roots.push(srcRel);
+      if (fs.existsSync(path.join(repoRoot, srcRel))) codeRoots.push(srcRel);
     }
   }
-  roots.push('library/sdk', 'library/std', 'showcase/assets', 'scripts/landing');
+  codeRoots.push('library/sdk', 'scripts/landing');
   const files = [];
-  for (const relRoot of roots) {
-    const absRoot = path.join(repoRoot, relRoot);
-    if (!fs.existsSync(absRoot)) continue;
-    for (const entry of collectDirectoryFiles(absRoot, { ignoredDirs: ['dist', 'node_modules'] })) {
-      const rel = normalizePath(path.relative(repoRoot, entry.fullPath));
-      if (!PRODUCTION_CODE_RE.test(rel) || isTestScriptOrSource(rel)) continue;
-      files.push({ abs: entry.fullPath, rel });
-    }
-  }
+  collectMatchedFiles(repoRoot, codeRoots, PRODUCTION_CODE_RE, files);
+  collectMatchedFiles(repoRoot, CONTENT_SCAN_ROOTS, CONTENT_SCAN_RE, files);
   return files.sort((a, b) => compareText(a.rel, b.rel));
 };
 

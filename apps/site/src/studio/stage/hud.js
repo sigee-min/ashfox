@@ -19,7 +19,7 @@ const applyHudStatePatch = (hud, state) => {
   if (state.backdrop) hud.backdrop = state.backdrop;
   if (typeof state.playing === 'boolean') hud.playing = state.playing;
   if (typeof state.speed === 'number') hud.speed = state.speed;
-  if (state.lod || state.activeLod) hud.activeLod = state.lod || state.activeLod;
+  if (state.activeLod) hud.activeLod = state.activeLod;
   if (state.clip || state.activeClip) hud.activeClip = state.clip || state.activeClip;
   if (state.cameraMode === 'orbit' || state.cameraMode === 'fly') {
     hud.cameraMode = state.cameraMode;

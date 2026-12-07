@@ -1,4 +1,4 @@
-import { decodePngBytesRgba, resolvePbrMapRgba } from '../../../../audit/raster/pngDecode';
+import { decodePngBytesRgba } from '../../../../audit/raster/pngDecode';
 import type { AssetId, ProjectDocument, SceneNode, TextureAsset } from '../../../../model';
 import { resolveMaterialPolicy } from '../../../../model/materialPolicy';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
@@ -121,8 +121,8 @@ const resolveTextureRgba = (
     if (!decoded || decoded.width !== tex.width || decoded.height !== tex.height) return null;
     baseBytes = decoded.rgba;
   }
-  const mrDec = resolvePbrMapRgba(tex.pbr?.metallicRoughness, tex.pbr?.metallicRoughnessPngBase64);
-  const nDec = resolvePbrMapRgba(tex.pbr?.normal, tex.pbr?.normalPngBase64);
+  const mrDec = tex.pbr?.metallicRoughness;
+  const nDec = tex.pbr?.normal;
   return {
     tex,
     base: baseBytes,

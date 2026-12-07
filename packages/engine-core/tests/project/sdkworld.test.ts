@@ -241,8 +241,11 @@ const runThreeWorldRuntimeTest = async (
       }
       // Chunk GLBs declare LOD distances on the owning node (node 0), not on the scene.
       const owner = new THREE.Group();
-      owner.userData = { ashfox: { lod: { distances: [0, 96, 240] } } };
+      owner.userData = { ashfoxLod: { distances: [0, 96, 240] } };
       const lod0 = mkMesh('LOD0');
+      lod0.userData.ashfoxTier = 0;
+      const lod1 = mkMesh('LOD1');
+      lod1.userData.ashfoxTier = 1;
       const mkMeshMat = (matName: string, name: string, amp: number, freq?: number): THREE.Mesh => {
         const m = new THREE.MeshStandardMaterial({ name: matName });
         m.userData = {
@@ -262,7 +265,7 @@ const runThreeWorldRuntimeTest = async (
       );
       owner.add(
         lod0,
-        mkMesh('LOD1'),
+        lod1,
         mkMeshMat('world_scatter', 'scatter_pine_trunk', 0.1),
         mkMeshMat('world_leaf_block', 'scatter_pine_leaf', 0.1),
       );

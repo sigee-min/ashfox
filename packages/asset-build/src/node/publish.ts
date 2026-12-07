@@ -9,7 +9,6 @@ import { verifyBundle } from './verify';
 
 const outputMarker = (source?: string): string =>
   json({ format: 'ashfox-output', version: 1, ...(source !== undefined ? { source } : {}) });
-const LEGACY_MARKER = outputMarker();
 /** Claims an output directory for one source identity; another owner's directory is refused. */
 const claimOutput = (directory: string, source: string | undefined): void => {
   const marker = outputMarker(source);
@@ -19,10 +18,7 @@ const claimOutput = (directory: string, source: string | undefined): void => {
   noLinks(owner);
   const existing = fs.existsSync(owner) ? fs.readFileSync(owner, 'utf8') : undefined;
   if (existing === marker) return;
-  // Outputs written before ownership carried a source identity are adopted once.
-  if (existing === LEGACY_MARKER && source !== undefined) return fs.writeFileSync(owner, marker);
-  if (existing === undefined || existing === LEGACY_MARKER)
-    throw new BuildFailure('output.unowned', directory, 3);
+  if (existing === undefined) throw new BuildFailure('output.unowned', directory, 3);
   throw new BuildFailure(
     'output.collision',
     `${directory} belongs to another source than ${source ?? 'this workspace'}`,

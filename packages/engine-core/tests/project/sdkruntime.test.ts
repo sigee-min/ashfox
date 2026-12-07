@@ -181,12 +181,14 @@ const makeKnight = () => {
   skinned.bind(new THREE.Skeleton([spine]));
   const shield = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.1), new THREE.MeshStandardMaterial());
   shield.name = 'shield_LOD0';
+  shield.userData.ashfoxTier = 0;
   shield.position.set(0.5, 1, 0);
   const shieldFar = new THREE.Mesh(
     new THREE.BoxGeometry(1, 1, 0.1),
     new THREE.MeshStandardMaterial(),
   );
   shieldFar.name = 'shield_LOD1';
+  shieldFar.userData.ashfoxTier = 1;
   scene.add(skinned, shield, shieldFar);
   const attack = new THREE.AnimationClip('attack', 1, []);
   attack.userData = { ashfoxCues: [{ kind: 'sound', time: 0.05, name: 'sfx.hit' }] };

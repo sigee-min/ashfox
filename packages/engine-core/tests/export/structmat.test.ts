@@ -183,13 +183,14 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
 // scalar factors and is the occlusion map at PBR_OCCLUSION_STRENGTH. The render-core preview
 // asserts the matching projection (apps/cli tests/integration/structmat.test.ts).
 {
+  const px = { width: 1, height: 1, rgba: new Uint8Array([255, 255, 255, 255]) };
   const tex = makeTexture('orm', {
     pbr: {
       roughness: 0.7,
       metallic: 0,
-      baseColorPngBase64: 'AAAA',
-      metallicRoughnessPngBase64: 'AAAA',
-      normalPngBase64: 'AAAA',
+      baseColor: px,
+      metallicRoughness: px,
+      normal: px,
     },
   });
   for (const layer of LAYERS) {

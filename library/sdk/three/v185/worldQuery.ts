@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readAshfoxLodMeta, readLodDistances, resolveAshfoxLodTier } from './helpers';
+import { readAshfoxLodMeta, readLodDistances, visitTierRoots } from './helpers';
 import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from './tuning';
 import { isWorldWaterMesh } from './worldFlora';
 import type {
@@ -110,11 +110,8 @@ export function bindHorizonTiles(
 export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined {
   const tiers: { tier: number; obj: THREE.Object3D; parent: THREE.Object3D }[] = [];
   const seenTiers = new Set<number>();
-  root.traverse((obj) => {
-    const tier = resolveAshfoxLodTier(obj);
-    if (tier === null || !obj.parent || seenTiers.has(tier)) return;
-    const hasExplicit = (obj.userData as { ashfoxLod?: unknown } | undefined)?.ashfoxLod !== undefined;
-    if (hasExplicit && obj.parent !== root && obj.parent.parent !== root) return;
+  visitTierRoots(root, (obj, tier) => {
+    if (!obj.parent || seenTiers.has(tier)) return;
     seenTiers.add(tier);
     tiers.push({ tier, obj, parent: obj.parent });
   });

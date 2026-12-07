@@ -104,19 +104,13 @@ const configureGroupSet = (
   }
   for (const child of parent.children) {
     const ud = child.userData as { ashfoxRole?: unknown } | undefined;
-    if (ud?.ashfoxRole === 'flora_ground' || child.name.endsWith('_flora')) {
+    if (ud?.ashfoxRole === 'flora_ground') {
       set.floraNodes.push(child);
     }
   }
-  const lod = readAshfoxLodMeta(parent) as
-    | {
-        sphere?: readonly [number, number, number, number];
-        boundingSphere?: readonly [number, number, number, number];
-        hysteresis?: number;
-      }
-    | undefined;
+  const lod = readAshfoxLodMeta(parent);
   set.distances = readLodDistances(parent).slice(1);
-  const rawSphere = lod?.sphere ?? lod?.boundingSphere;
+  const rawSphere = lod?.sphere;
   if (Array.isArray(rawSphere)) {
     const [x, y, z, r] = rawSphere;
     parent.getWorldScale(SCALE_SCRATCH);

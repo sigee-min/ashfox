@@ -15,7 +15,6 @@ type AshfoxRenderRole =
   | 'terrain'
   | 'water'
   | 'flora_ground'
-  | 'leaf_core'
   | 'leaf_shell'
   | 'scatter_solid'
   | 'structure_shell'
@@ -100,7 +99,7 @@ interface GltfExtMeshGpuInstancing {
   };
 }
 
-interface GltfAshfoxLodExtras {
+export interface GltfAshfoxLodExtras {
   distances: readonly number[];
   sphere: readonly [number, number, number, number];
   hysteresis: number;
@@ -134,7 +133,6 @@ interface GltfNodeExtras {
   castShadowInWorld?: boolean;
   ashfoxCanonicalFrame?: BoneNode['canonicalFrame'];
   ashfox?: {
-    readonly lod?: GltfAshfoxLodExtras;
     readonly hook?: Readonly<Record<string, unknown>>;
     readonly hooks?: HooksDocument;
     readonly hitzone?: Readonly<Record<string, unknown>>;
