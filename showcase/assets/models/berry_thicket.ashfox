@@ -6,7 +6,7 @@ model berry_thicket {
   import "std/core/palette/nature" as natpal;
 
   surface woodland_bush: fol.BushSurface {
-    material = cutout;
+    material = double;
     texture atlas {
       density = 2;
       atlas = (128px, 128px);

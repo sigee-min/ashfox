@@ -2,14 +2,14 @@ ashfox 1
 // Branch-radiating foliage with alpha-cutout leaf plane clusters.
 module foliage{
 import "std/model/motion/nature" as nat;
-export surface contract GrassSurface{chart blade flat{coverage=optional;}material=cutout;}
-export surface contract FernSurface{chart frond flat{coverage=optional;}material=cutout;}
-export surface contract ReedSurface{chart stalk box{coverage=opaque;}chart cattail box{coverage=opaque;}chart blade flat{coverage=optional;}material=cutout;}
+export surface contract GrassSurface{chart blade flat{coverage=optional;}material=double;}
+export surface contract FernSurface{chart frond flat{coverage=optional;}material=double;}
+export surface contract ReedSurface{chart stalk box{coverage=opaque;}chart cattail box{coverage=opaque;}chart blade flat{coverage=optional;}material=double;}
 export surface contract FallenLogSurface{chart bark box{coverage=opaque;}chart bark_top box{coverage=opaque;}chart hollow box{coverage=opaque;}chart stub box{coverage=opaque;}chart moss box{coverage=opaque;}chart fungus box{coverage=opaque;}material=double;}
-export surface contract ShrubSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=cutout;}
-export surface contract BushSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}chart berry flat{coverage=optional;}material=cutout;}
-export surface contract HedgeSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=cutout;}
-export surface contract TreeSurface{chart bark box{coverage=opaque;}chart crown_low flat{coverage=optional;}chart crown_mid flat{coverage=optional;}chart crown_top flat{coverage=optional;}material=cutout;}
+export surface contract ShrubSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
+export surface contract BushSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_mid flat{coverage=optional;}chart leaf_top flat{coverage=optional;}chart berry flat{coverage=optional;}material=double;}
+export surface contract HedgeSurface{chart stem box{coverage=opaque;}chart leaf_low flat{coverage=optional;}chart leaf_top flat{coverage=optional;}material=double;}
+export surface contract TreeSurface{chart bark box{coverage=opaque;}chart crown_low flat{coverage=optional;}chart crown_mid flat{coverage=optional;}chart crown_top flat{coverage=optional;}material=double;}
 
 export component GrassTuft(param tuft_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:GrassSurface;
