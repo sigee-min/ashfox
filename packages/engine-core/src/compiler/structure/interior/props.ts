@@ -189,8 +189,8 @@ const PROP_DRAFT_BUILDERS: Readonly<
   study_nook: (c) => [box16('nook_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
   tavern_bar: (c) => [box16('bar_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
   bedroom_suite: (c) => [box16('suite_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
-  pendant: (c) => buildCeilingLightBoxes('pendant', c.mat),
-  chandelier: (c) => buildCeilingLightBoxes('chandelier', c.mat),
+  pendant: (c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b),
+  chandelier: (c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b),
   custom_prop: (c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)],
 };
 

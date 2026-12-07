@@ -22,6 +22,7 @@ import {
   fillBaseShell,
   idxOf,
   inBounds,
+  isHangingState,
   partitionBlockState,
   railStateFor,
   runFloatingPrunePass,
@@ -161,6 +162,16 @@ const SHELL_PREFIXES = [
   'truss_',
 ];
 
+const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
+  const lightState = isHangingState(c.pal.light) ? c.pal.light : 'minecraft:lantern[hanging=true]';
+  setCell(c, lx, ly, lz, lightState);
+  for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
+    if (inBounds(c, lx, cy, lz) && c.cells[idxOf(c, lx, cy, lz)] === 'minecraft:air') {
+      setCell(c, lx, cy, lz, 'minecraft:chain[axis=y]');
+    }
+  }
+};
+
 const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void => {
   for (const box of subVoxelIR.boxes) {
     if (box.semantic_tag && SHELL_PREFIXES.some((p) => box.semantic_tag!.startsWith(p))) continue;
@@ -170,7 +181,12 @@ const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void =
     const ly = Math.floor(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK) - c.off[1];
     const lz =
       Math.floor((box.from_16[2] + box.to_16[2]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[2];
-    if (ly >= 1 && ly < c.h - 1) setCell(c, lx, ly, lz, c.pal.light);
+    if (ly < 1 || ly >= c.h - 1) continue;
+    if (box.semantic_tag === 'pendant' || box.semantic_tag === 'chandelier') {
+      lowerCeilingFixture(c, lx, ly, lz);
+    } else {
+      setCell(c, lx, ly, lz, c.pal.light);
+    }
   }
 };
 

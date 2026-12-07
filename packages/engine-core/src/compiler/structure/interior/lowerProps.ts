@@ -91,7 +91,8 @@ export const convertPropAst = (
   const facingExplicit = ast.facing_explicit ?? ast.facing !== undefined;
   const mountOn = inferMountSurface(ast);
   const defaultDrop = ast.kind === 'chandelier' ? 1.0 : 0.75;
-  const floorY = mountOn === 'ceiling' ? room.to[1] - (ast.drop ?? defaultDrop) : yB;
+  const dropB = ast.drop ?? defaultDrop;
+  const floorY = mountOn === 'ceiling' ? room.to[1] - dropB : yB;
   return {
     id: ast.id,
     kind,
@@ -108,6 +109,7 @@ export const convertPropAst = (
       ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
       ['organic_jitter', ast.organic_jitter],
+      ['drop_b', mountOn === 'ceiling' ? dropB : undefined],
       ['asset_alias', ast.asset_alias],
     ]),
   };

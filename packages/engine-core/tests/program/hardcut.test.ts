@@ -89,6 +89,58 @@ for (const name of STRUCTURES) {
   }
 }
 
+// #55 regression: Gothic chandeliers with non-default drop (1, 1.5, 2) stay flush with the
+// ceiling (0 gap) and retain ceiling-supported soul_lanterns + chains after NBT lowering.
+for (const drop of [1, 1.5, 2] as const) {
+  const src = `ashfox 1
+structure gothic_drop_${String(drop).replace('.', '_')} {
+  size = (13b, 10b, 13b);
+  palette {
+    stone = "minecraft:stone_bricks";
+    oak = "minecraft:oak_planks";
+    door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+  floor f0 {
+    y = 0b; height = 7b;
+    room nave {
+      from = (1b, 1b); size = (11b, 11b); kind = hall;
+      floor = oak; wall = stone; ceiling = oak;
+      interior {
+        dna { arch = gothic; mood = warm_hearth; }
+        chandelier nave_light { on = center; drop = ${drop}; }
+      }
+    }
+    facade nave.south { door { at = center; width = 1b; height = 2b; block = door; } }
+  }
+}`;
+  const unit = parseStructureSource(src, `gothic_${drop}.ashfox`);
+  const prod = compileStructureUnits(
+    `gothic_${drop}.ashfox`,
+    new Map<string, StructureSourceUnit>([[`gothic_${drop}.ashfox`, unit]]),
+    {},
+    (_from, spec) => spec,
+  );
+  const interior = prod.grid.interiors![0]!;
+  const ceilingY16 = interior.input.bounds_to[1] * 16;
+  const fixtureBoxes = interior.ir.boxes.filter((b) => b.semantic_tag === 'chandelier');
+  const maxTopY16 = Math.max(...fixtureBoxes.map((b) => b.to_16[1]));
+  assert.equal(
+    maxTopY16,
+    ceilingY16,
+    `drop=${drop} chandelier canopy must touch ceiling (${ceilingY16}), got ${maxTopY16}`,
+  );
+  assert.ok(
+    interior.nbt_lowering.palette.includes('minecraft:soul_lantern[hanging=true]'),
+    `drop=${drop} gothic chandelier must retain soul_lantern after NBT floating-prune`,
+  );
+  if (drop > 1) {
+    assert.ok(
+      interior.nbt_lowering.palette.includes('minecraft:chain[axis=y]'),
+      `drop=${drop} gothic chandelier must emit chain support to ceiling in NBT`,
+    );
+  }
+}
+
 // #64: All 17 retired interior alias keys fail closed across K >= 2 structures.
 const RETIRED_INTERIOR_ALIASES: readonly string[] = [
   'alcove a { kind = display; wall = north; at_u = 3; width = 2; height = 2; }',

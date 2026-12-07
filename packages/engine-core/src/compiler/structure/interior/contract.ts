@@ -189,6 +189,7 @@ export interface InteriorPropSpec {
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
+  readonly drop_b?: number;
   readonly asset_alias?: string;
 }
 

@@ -118,7 +118,7 @@ const WALL_MOUNT_SHAPES = new Set<BlockShapeKind>([
 ]);
 const isWallMountableState = (s: string): boolean => WALL_MOUNT_SHAPES.has(descOf(s).shape);
 
-const isHangingState = (state: string): boolean =>
+export const isHangingState = (state: string): boolean =>
   parseBlockState(state).properties.hanging === 'true' || descOf(state).shape === 'chain';
 
 export const idxOf = (c: LowerCtx, lx: number, ly: number, lz: number): number =>
