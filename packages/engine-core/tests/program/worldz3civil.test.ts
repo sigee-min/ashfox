@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import { findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import type {
   WorldCompiledBridge,
   WorldProduct,
@@ -7,6 +8,7 @@ import type {
   WorldZ3VoxelBlock,
 } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { parseWorldSource } from '../../src/project/world';
 import {
   compileDirectoryDiskCached,
@@ -215,6 +217,69 @@ const assertEvaluatedStructureCatalog = (prod: WorldProduct, label: string): voi
   }
 };
 
+const PAVED_ROAD_SURFACES = new Set([0, 2, 5, 6]);
+const FORBIDDEN_PAVED_TILES = new Set(['alpine_rock', 'riverbed_pebble', 'dirt', 'dirt_path']);
+
+const assertPavedCarriagewayDiscipline = (prod: WorldProduct, label: string): void => {
+  const hf = prod.heightfield;
+  const seed = prod.source.terrain.seed;
+  const n = hf.gridSize;
+  const half = hf.size * 0.5;
+  for (let gz = 0; gz < n; gz += 1) {
+    const wz = -half + gz * hf.cellSize;
+    for (let gx = 0; gx < n; gx += 1) {
+      const idx = gz * n + gx;
+      if (hf.roadMask[idx]! < 0.85 || !PAVED_ROAD_SURFACES.has(hf.roadSurface[idx]!)) continue;
+      const wx = -half + gx * hf.cellSize;
+      const surf = resolveColumnSurface(hf, idx, {
+        wx,
+        wz,
+        y: Math.round(hf.heights[idx]!) - 1,
+        seed,
+      });
+      assert.equal(
+        FORBIDDEN_PAVED_TILES.has(surf.tile),
+        false,
+        `${label}: paved road cell (${gx},${gz}) surface=${hf.roadSurface[idx]} speckled with ${surf.tile}`,
+      );
+    }
+  }
+};
+
+const assertRoadSlabsAndStairsSafe = (prod: WorldProduct, label: string): void => {
+  const hf = prod.heightfield;
+  const blocks = prod.civilBlocks ?? [];
+  const roadSlabs = blocks.filter((b) => b.kind === 'road_slope' && b.shape === 'slab');
+  const roadStairs = blocks.filter((b) => b.kind === 'staircase' && b.shape === 'stair');
+  assert.ok(roadSlabs.length > 0, `${label}: expected 0.5m road_slope slabs on gentle road slopes`);
+  for (const blk of [...roadSlabs, ...roadStairs]) {
+    if (blk.kind === 'road_slope') {
+      assert.equal(blk.half, 'bottom', `${label}: road_slope slab must use half='bottom'`);
+    }
+    const [wx, wz] = [blk.x + 0.5, blk.z + 0.5];
+    assert.equal(
+      Boolean(findBridgeDeckAt(prod.bridges, wx, wz)),
+      false,
+      `${label}: road slope block (${blk.x},${blk.y},${blk.z}) overlaps bridge deck`,
+    );
+    const idx = worldGridIndex(hf, wx, wz);
+    assert.equal(
+      hf.riverMask[idx]! > 0.25 && hf.waterLevel[idx]! > hf.heights[idx]! + 0.05,
+      false,
+      `${label}: road slope block (${blk.x},${blk.y},${blk.z}) sits in active river`,
+    );
+    for (const s of prod.settlements) {
+      for (const p of s.placements) {
+        if (!p.doorThreshold) continue;
+        assert.ok(
+          Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) > 1.2,
+          `${label}: road slope block collides with door threshold ${s.name}.${p.alias}`,
+        );
+      }
+    }
+  }
+};
+
 const assertWorldZ3Civil = (prod: WorldProduct, label: string, checkCatalog: boolean): void => {
   const audit = evaluateWorldAudit(prod);
   const failed = audit.hardGates.filter((g) => !g.passed).map((g) => g.id);
@@ -223,6 +288,8 @@ const assertWorldZ3Civil = (prod: WorldProduct, label: string, checkCatalog: boo
   assertPlacementsAndDoors(prod, label);
   for (const b of prod.bridges) assertSingleBridgeZ3(prod, b, label);
   assertCivilAssemblies(prod, label);
+  assertPavedCarriagewayDiscipline(prod, label);
+  assertRoadSlabsAndStairsSafe(prod, label);
   if (checkCatalog) assertEvaluatedStructureCatalog(prod, label);
 };
 

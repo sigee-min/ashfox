@@ -232,7 +232,7 @@ const stampCivilBlocks = (
       if (b.shape !== 'full' && getLayerWorld(vol, b.x, b.y, b.z) >= 44) continue;
       setVoxelWorld(vol, b.x, b.y, b.z, layer);
     } else if (vol.stepM === 1 || getLayerWorld(vol, b.x, b.y, b.z) < 44) {
-      addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, 'bottom');
+      addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }
   }
 };

@@ -1,6 +1,7 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageExclusionMask } from '../contract';
 import { isPointInPlacement } from '../footprint';
-import { sampleGridBilinear } from '../noise';
+import { gridWorldCoord, sampleGridBilinear } from '../noise';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -70,9 +71,8 @@ const smoothAndClampStripElevations = (
   return rawH;
 };
 
-const paintStripSample = (
-  wx: number,
-  wz: number,
+const paintStripIdx = (
+  idx: number,
   dist: number,
   sy: number,
   surface: number,
@@ -81,7 +81,6 @@ const paintStripSample = (
   bestDist: Map<number, number>,
   roadCoreLock?: Uint8Array,
 ): void => {
-  const idx = gridCellIndex(env, wx, wz);
   if (isWetCell(env, idx) || buildingsMask[idx]) return;
   if (!roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
     bestDist.set(idx, dist);
@@ -93,10 +92,11 @@ const paintStripSample = (
   }
 };
 
-const paintStripDisk = (
-  sx: number,
-  sz: number,
-  sy: number,
+const paintStripSegment = (
+  prev: Xz,
+  cur: Xz,
+  prevY: number,
+  curY: number,
   halfW: number,
   surface: number,
   env: VillageTerrainEnv,
@@ -104,22 +104,47 @@ const paintStripDisk = (
   bestDist: Map<number, number>,
   roadCoreLock?: Uint8Array,
 ): void => {
-  for (let dz = -halfW; dz <= halfW; dz += 0.6) {
-    for (let dx = -halfW; dx <= halfW; dx += 0.6) {
-      const dist = Math.hypot(dx, dz);
-      if (dist <= halfW) {
-        paintStripSample(
-          sx + dx,
-          sz + dz,
-          dist,
-          sy,
-          surface,
-          env,
-          buildingsMask,
-          bestDist,
-          roadCoreLock,
-        );
-      }
+  const [vx, vz] = [cur[0] - prev[0], cur[1] - prev[1]];
+  const len2 = vx * vx + vz * vz;
+  const len = Math.sqrt(len2);
+  const diagPad = len > 1e-4 ? 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * env.cellSize : 0;
+  const effHalfW = halfW + diagPad;
+  const half = env.size * 0.5;
+  const maxG = env.gridSize - 1;
+  const minX = Math.max(
+    0,
+    Math.floor((Math.min(prev[0], cur[0]) - effHalfW + half) / env.cellSize),
+  );
+  const maxX = Math.min(
+    maxG,
+    Math.ceil((Math.max(prev[0], cur[0]) + effHalfW + half) / env.cellSize),
+  );
+  const minZ = Math.max(
+    0,
+    Math.floor((Math.min(prev[1], cur[1]) - effHalfW + half) / env.cellSize),
+  );
+  const maxZ = Math.min(
+    maxG,
+    Math.ceil((Math.max(prev[1], cur[1]) + effHalfW + half) / env.cellSize),
+  );
+  for (let gz = minZ; gz <= maxZ; gz += 1) {
+    const wz = gridWorldCoord(gz, env.gridSize, env.size);
+    const row = gz * env.gridSize;
+    for (let gx = minX; gx <= maxX; gx += 1) {
+      const wx = gridWorldCoord(gx, env.gridSize, env.size);
+      const t = len2 > 1e-8 ? clamp01(((wx - prev[0]) * vx + (wz - prev[1]) * vz) / len2) : 0;
+      const dist = Math.hypot(wx - (prev[0] + vx * t), wz - (prev[1] + vz * t));
+      if (dist > effHalfW) continue;
+      paintStripIdx(
+        row + gx,
+        dist,
+        Math.round(prevY + (curY - prevY) * t),
+        surface,
+        env,
+        buildingsMask,
+        bestDist,
+        roadCoreLock,
+      );
     }
   }
 };
@@ -142,22 +167,18 @@ const stampStreetStrip = (
     const y = rawH[i]!;
     out.push([p[0], y, p[1]]);
     if (i === 0) continue;
-    const prev = pts[i - 1]!;
-    const steps = Math.max(1, Math.ceil(Math.hypot(p[0] - prev[0], p[1] - prev[1]) / 0.7));
-    for (let s = 0; s <= steps; s += 1) {
-      const t = s / steps;
-      paintStripDisk(
-        prev[0] + (p[0] - prev[0]) * t,
-        prev[1] + (p[1] - prev[1]) * t,
-        Math.round(rawH[i - 1]! + (y - rawH[i - 1]!) * t),
-        halfW,
-        surface,
-        env,
-        buildingsMask,
-        bestDist,
-        roadCoreLock,
-      );
-    }
+    paintStripSegment(
+      pts[i - 1]!,
+      p,
+      rawH[i - 1]!,
+      y,
+      halfW,
+      surface,
+      env,
+      buildingsMask,
+      bestDist,
+      roadCoreLock,
+    );
   }
   return out;
 };
@@ -179,7 +200,7 @@ const buildStreetLane = (
     ...(isModern ? { sidewalkWidthM: 1.5, curbHeightM: 0.18 } : {}),
     points: pts,
   };
-  const curbSurf = isModern ? surfaceIndexOf('concrete') : undefined;
+  const curbSurf = surfaceIndexOf(CIVIL_REGIME_PROFILES[village.regime].curbSurface);
   bakeLaneCurbBorders(compiled, env, buildingsMask, curbSurf);
   return compiled;
 };
@@ -408,7 +429,7 @@ export const reassertVillagePlazaSurface = (
   const regProf = CIVIL_REGIME_PROFILES[village.regime];
   const aveSurf = surfaceIndexOf(regProf.avenueSurface);
   const streetSurf = surfaceIndexOf(regProf.streetSurface);
-  const curbSurf = village.regime === 'modern_urban' ? surfaceIndexOf('concrete') : undefined;
+  const curbSurf = surfaceIndexOf(regProf.curbSurface);
   bakePlazaSurface(village, env, mask, roadCoreLock);
   for (const lane of lanes) {
     const entry = lane.targetAlias

@@ -454,7 +454,7 @@ export const gradeRoutedPolyline = (
   const count = opts.gridSize * opts.gridSize;
   const stampCtx: RoadStampContext = {
     profile: createRoadProfile(
-      resolveRoadProfileKind(opts.kind, opts.routeKind, opts.isModern),
+      resolveRoadProfileKind(opts.kind, opts.routeKind, opts.isModern, opts.surfaceIndex),
       opts.width,
       opts.cellSize,
     ),

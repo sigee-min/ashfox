@@ -210,8 +210,12 @@ export type WorldZ3TileRole =
   | 'spruce_planks'
   | 'oak_planks'
   | 'concrete_slab'
+  | 'asphalt_road'
   | 'alpine_cliff'
   | 'dirt_path'
+  | 'dirt'
+  | 'riverbed_pebble'
+  | 'beach_sand'
   | 'lantern';
 
 export type WorldZ3AssemblyKind =
@@ -223,7 +227,8 @@ export type WorldZ3AssemblyKind =
   | 'plaza'
   | 'gatehouse'
   | 'well'
-  | 'road_shoulder';
+  | 'road_shoulder'
+  | 'road_slope';
 
 /** Canonical 1x1x1m Z³ integer world voxel block for civil architecture assemblies. */
 export interface WorldZ3VoxelBlock {
@@ -231,6 +236,7 @@ export interface WorldZ3VoxelBlock {
   readonly y: number;
   readonly z: number;
   readonly shape: WorldZ3BlockShape;
+  readonly half?: 'bottom' | 'top';
   readonly tile: WorldZ3TileRole;
   readonly facing: 0 | 90 | 180 | 270;
   readonly kind: WorldZ3AssemblyKind;

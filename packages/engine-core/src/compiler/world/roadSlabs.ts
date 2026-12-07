@@ -1,0 +1,372 @@
+import type { CardinalFacing } from '../../project/structure/contract';
+import { isPointOnBridgeDeck } from './bridgeDeck';
+import type {
+  WorldCompiledBridge,
+  WorldCompiledCave,
+  WorldCompiledRoad,
+  WorldCompiledSettlement,
+  WorldZ3BlockColumn,
+  WorldZ3TileRole,
+  WorldZ3VoxelBlock,
+  WorldZ3VoxelStep,
+} from './contract';
+import { isPointInPlacement } from './footprint';
+import { sampleVoxelColumnElevation } from './noise';
+import { sampleRoadTunnelFloorAt } from './tunnelRoute';
+
+interface RoadSlabsInput {
+  readonly settlements: readonly WorldCompiledSettlement[];
+  readonly bridges: readonly WorldCompiledBridge[];
+  readonly roads: readonly WorldCompiledRoad[];
+  readonly caves?: readonly WorldCompiledCave[];
+  readonly heights: Float32Array;
+  readonly roadMask: Float32Array;
+  readonly roadSurface: Uint8Array;
+  readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly seaLevel: number;
+  readonly cavePortalMask?: Uint8Array;
+  readonly gridSize: number;
+  readonly size: number;
+  readonly chunkSize: number;
+}
+
+interface RoadColInfo {
+  readonly ix: number;
+  readonly iz: number;
+  readonly colY: number;
+  readonly tile: WorldZ3TileRole;
+  readonly ownerId: string;
+}
+
+const CARDINAL_STEPS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+const colKey = (ix: number, iz: number): string => `${ix},${iz}`;
+
+const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number => {
+  const half = input.size * 0.5;
+  const cellSize = input.size / (input.gridSize - 1);
+  const maxG = input.gridSize - 1;
+  const gx = Math.max(0, Math.min(maxG, Math.round((wx + half) / cellSize)));
+  const gz = Math.max(0, Math.min(maxG, Math.round((wz + half) / cellSize)));
+  return gz * input.gridSize + gx;
+};
+
+const resolveRoadSlopeTile = (surfaceIdx: number, maskVal: number): WorldZ3TileRole => {
+  if (surfaceIdx === 1) return maskVal >= 0.6 ? 'dirt_path' : 'dirt';
+  if (surfaceIdx === 2) return 'bridge_arch';
+  if (surfaceIdx === 3) return maskVal >= 0.6 ? 'riverbed_pebble' : 'dirt_path';
+  if (surfaceIdx === 4) return maskVal >= 0.6 ? 'beach_sand' : 'dirt_path';
+  if (surfaceIdx === 5) return maskVal >= 0.72 ? 'asphalt_road' : 'concrete_slab';
+  if (surfaceIdx === 6) return 'concrete_slab';
+  return maskVal >= 0.52 ? 'cobble_road' : 'bridge_arch';
+};
+
+const isWetOrPortal = (input: RoadSlabsInput, gIdx: number, wx: number, wz: number): boolean => {
+  if (input.riverMask[gIdx]! > 0.2) return true;
+  if (input.heights[gIdx]! <= input.seaLevel) return true;
+  if (input.waterLevel[gIdx]! > input.heights[gIdx]! + 0.05) return true;
+  if (((input.cavePortalMask?.[gIdx] ?? 0) & 1) !== 0) return true;
+  return Boolean(input.caves?.length && sampleRoadTunnelFloorAt(input.caves, wx, wz) !== null);
+};
+
+const isNearBridgeOrAbutment = (
+  bridges: readonly WorldCompiledBridge[],
+  wx: number,
+  wz: number,
+): boolean => {
+  for (const b of bridges) {
+    if (isPointOnBridgeDeck(b, wx, wz)) return true;
+    const dx = wx - b.position[0];
+    const dz = wz - b.position[2];
+    const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
+    const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
+    if (along <= b.span * 0.5 + 1.6 && across <= b.width * 0.5 + 1.5) return true;
+  }
+  return false;
+};
+
+const isBlockedBySingleSettlement = (
+  s: WorldCompiledSettlement,
+  wx: number,
+  wz: number,
+): boolean => {
+  const reach = s.radius + 36;
+  if (Math.abs(wx - s.at[0]) > reach || Math.abs(wz - s.at[1]) > reach) return false;
+  for (const p of s.placements) {
+    if (isPointInPlacement(p, wx, wz, 0.55)) return true;
+    if (p.doorThreshold && Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) <= 1.8) {
+      return true;
+    }
+  }
+  for (const b of s.village?.synthBuildings ?? []) {
+    const box = { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint };
+    if (isPointInPlacement(box, wx, wz, 0.55)) return true;
+  }
+  return false;
+};
+
+const isBlockedBySettlement = (
+  settlements: readonly WorldCompiledSettlement[],
+  wx: number,
+  wz: number,
+): boolean => settlements.some((s) => isBlockedBySingleSettlement(s, wx, wz));
+
+const isColumnBlocked = (
+  input: RoadSlabsInput,
+  ix: number,
+  iz: number,
+  occupiedCols: ReadonlySet<string>,
+): boolean => {
+  if (occupiedCols.has(colKey(ix, iz))) return true;
+  const [wx, wz] = [ix + 0.5, iz + 0.5];
+  const gIdx = nearestGridIdx(input, wx, wz);
+  if (isWetOrPortal(input, gIdx, wx, wz)) return true;
+  if (isNearBridgeOrAbutment(input.bridges, wx, wz)) return true;
+  return isBlockedBySettlement(input.settlements, wx, wz);
+};
+
+const tryAddRoadCol = (
+  ix: number,
+  iz: number,
+  ownerId: string,
+  input: RoadSlabsInput,
+  occupiedCols: ReadonlySet<string>,
+  roadCols: Map<string, RoadColInfo>,
+): void => {
+  const key = colKey(ix, iz);
+  if (roadCols.has(key) || occupiedCols.has(key)) return;
+  const [wx, wz] = [ix + 0.5, iz + 0.5];
+  const gIdx = nearestGridIdx(input, wx, wz);
+  const maskVal = input.roadMask[gIdx]!;
+  if (maskVal < 0.52 || isColumnBlocked(input, ix, iz, occupiedCols)) return;
+  const colY = sampleVoxelColumnElevation(
+    input.heights,
+    input.gridSize,
+    input.size,
+    input.chunkSize,
+    wx,
+    wz,
+  );
+  roadCols.set(key, {
+    ix,
+    iz,
+    colY,
+    tile: resolveRoadSlopeTile(input.roadSurface[gIdx]!, maskVal),
+    ownerId,
+  });
+};
+
+const collectPolylineRoadCols = (
+  points: readonly (readonly [number, number, number])[],
+  reach: number,
+  ownerId: string,
+  input: RoadSlabsInput,
+  occupiedCols: ReadonlySet<string>,
+  roadCols: Map<string, RoadColInfo>,
+): void => {
+  const half = input.size * 0.5;
+  const loBound = Math.ceil(-half) + 1;
+  const hiBound = Math.floor(half) - 2;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const minX = Math.max(loBound, Math.floor(Math.min(a[0], b[0]) - reach));
+    const maxX = Math.min(hiBound, Math.ceil(Math.max(a[0], b[0]) + reach));
+    const minZ = Math.max(loBound, Math.floor(Math.min(a[2], b[2]) - reach));
+    const maxZ = Math.min(hiBound, Math.ceil(Math.max(a[2], b[2]) + reach));
+    for (let iz = minZ; iz <= maxZ; iz += 1) {
+      for (let ix = minX; ix <= maxX; ix += 1) {
+        tryAddRoadCol(ix, iz, ownerId, input, occupiedCols, roadCols);
+      }
+    }
+  }
+};
+
+const collectAllRoadCols = (
+  input: RoadSlabsInput,
+  occupiedCols: ReadonlySet<string>,
+): Map<string, RoadColInfo> => {
+  const roadCols = new Map<string, RoadColInfo>();
+  for (const road of input.roads) {
+    if (road.routeKind === 'ferry') continue;
+    collectPolylineRoadCols(
+      road.points,
+      road.width * 0.5 + 1.4,
+      `road:${road.name}`,
+      input,
+      occupiedCols,
+      roadCols,
+    );
+  }
+  for (const s of input.settlements) {
+    for (const lane of s.village?.lanes ?? []) {
+      const reach = lane.width * 0.5 + (lane.sidewalkWidthM ?? 0) + 1.3;
+      collectPolylineRoadCols(lane.points, reach, lane.id, input, occupiedCols, roadCols);
+    }
+  }
+  return roadCols;
+};
+
+const uphillFacingDeg = (dx: number, dz: number): 0 | 90 | 180 | 270 => {
+  if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 90 : 270;
+  return dz > 0 ? 180 : 0;
+};
+
+const degToCardinal = (deg: 0 | 90 | 180 | 270): CardinalFacing =>
+  deg === 90 ? 'east' : deg === 270 ? 'west' : deg === 180 ? 'south' : 'north';
+
+const hasUphillContinuation = (
+  col: RoadColInfo,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+): boolean => {
+  for (const [dx, dz] of CARDINAL_STEPS) {
+    const nb = roadCols.get(colKey(col.ix + dx, col.iz + dz));
+    if (nb && nb.colY === col.colY + 1) return true;
+  }
+  return false;
+};
+
+const emitFlankingRetainingCurbs = (
+  col: RoadColInfo,
+  facing: 0 | 90 | 180 | 270,
+  input: RoadSlabsInput,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+  occupiedCols: ReadonlySet<string>,
+  curbSeen: Set<string>,
+  roadShoulders: WorldZ3BlockColumn[],
+  blocks: WorldZ3VoxelBlock[],
+): void => {
+  const [px, pz] = facing === 90 || facing === 270 ? [0, 1] : [1, 0];
+  for (const side of [-1, 1] as const) {
+    const [sx, sz] = [col.ix + px * side, col.iz + pz * side];
+    const sKey = colKey(sx, sz);
+    if (roadCols.has(sKey) || curbSeen.has(sKey) || isColumnBlocked(input, sx, sz, occupiedCols)) {
+      continue;
+    }
+    const sideY = sampleVoxelColumnElevation(
+      input.heights,
+      input.gridSize,
+      input.size,
+      input.chunkSize,
+      sx + 0.5,
+      sz + 0.5,
+    );
+    const isCut = sideY >= col.colY + 2;
+    const isDownhill = sideY <= col.colY;
+    if (!isCut && !isDownhill) continue;
+    curbSeen.add(sKey);
+    const [minY, maxY] = isCut ? [col.colY, sideY - 1] : [Math.max(sideY, col.colY - 3), col.colY];
+    roadShoulders.push({
+      x: sx,
+      z: sz,
+      minY,
+      maxY,
+      kind: 'retaining_shoulder',
+      ownerId: col.ownerId,
+    });
+    for (let y = minY; y <= maxY; y += 1) {
+      blocks.push({
+        x: sx,
+        y,
+        z: sz,
+        shape: 'full',
+        tile: 'stone_brick',
+        facing: 0,
+        kind: 'retaining_wall',
+        ownerId: col.ownerId,
+      });
+    }
+  }
+};
+
+const classifyRoadColSlope = (
+  col: RoadColInfo,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+): { readonly kind: 'flat' | 'slab' | 'stair'; readonly upDx: number; readonly upDz: number } => {
+  let [upDx, upDz, upCount, downCount] = [0, 0, 0, 0];
+  let upContinues = false;
+  for (const [dx, dz] of CARDINAL_STEPS) {
+    const nb = roadCols.get(colKey(col.ix + dx, col.iz + dz));
+    if (!nb) continue;
+    if (nb.colY === col.colY + 1) {
+      upDx += dx;
+      upDz += dz;
+      upCount += 1;
+      if (hasUphillContinuation(nb, roadCols)) upContinues = true;
+    } else if (nb.colY === col.colY - 1) {
+      downCount += 1;
+    }
+  }
+  if (upCount === 0) return { kind: 'flat', upDx: 0, upDz: 0 };
+  const isSteep = (downCount > 0 || upContinues) && (upDx !== 0 || upDz !== 0);
+  return { kind: isSteep ? 'stair' : 'slab', upDx, upDz };
+};
+
+/**
+ * Emits matching road-material `0.5m` half-block (`slab`) steps on gentle road/lane slopes
+ * and uphill-oriented `stair` blocks flanked by `stone_brick` retaining curbs on steep grades.
+ */
+export const collectRoadSlopeBlocks = (
+  input: RoadSlabsInput,
+  occupiedCols: ReadonlySet<string>,
+  stairs: WorldZ3VoxelStep[],
+  roadShoulders: WorldZ3BlockColumn[],
+  blocks: WorldZ3VoxelBlock[],
+): void => {
+  const roadCols = collectAllRoadCols(input, occupiedCols);
+  if (roadCols.size === 0) return;
+  const curbSeen = new Set<string>();
+  for (const col of roadCols.values()) {
+    const slope = classifyRoadColSlope(col, roadCols);
+    if (slope.kind === 'flat') continue;
+    if (slope.kind === 'slab') {
+      blocks.push({
+        x: col.ix,
+        y: col.colY,
+        z: col.iz,
+        shape: 'slab',
+        half: 'bottom',
+        tile: col.tile,
+        facing: 0,
+        kind: 'road_slope',
+        ownerId: col.ownerId,
+      });
+      continue;
+    }
+    const facing = uphillFacingDeg(slope.upDx, slope.upDz);
+    stairs.push({
+      x: col.ix,
+      y: col.colY,
+      z: col.iz,
+      facing: degToCardinal(facing),
+      ownerId: col.ownerId,
+    });
+    blocks.push({
+      x: col.ix,
+      y: col.colY,
+      z: col.iz,
+      shape: 'stair',
+      half: 'bottom',
+      tile: col.tile,
+      facing,
+      kind: 'staircase',
+      ownerId: col.ownerId,
+    });
+    emitFlankingRetainingCurbs(
+      col,
+      facing,
+      input,
+      roadCols,
+      occupiedCols,
+      curbSeen,
+      roadShoulders,
+      blocks,
+    );
+  }
+};

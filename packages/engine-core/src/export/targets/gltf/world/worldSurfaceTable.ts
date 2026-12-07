@@ -1,4 +1,3 @@
-import { smoothstep } from '@ashfox/internal-contracts';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
@@ -100,72 +99,39 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
   return 3;
 };
 
-type RoadBlockPaletteStrategy = (roadMaskVal: number, h01: number) => TerrainAtlasTile | null;
-
-const COBBLE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.52) return 'cobble_road';
-  if (roadMaskVal < 0.25) return null;
-  const keep = smoothstep(0.22, 0.52, roadMaskVal);
-  if (p01 > keep * 0.92) return null;
-  return p01 < keep * 0.45 ? 'dirt_path' : 'cobble_road';
-};
-
-const DIRT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.56) return p01 > 0.88 ? 'dirt' : 'dirt_path';
-  if (roadMaskVal < 0.22) return null;
-  const keep = smoothstep(0.2, 0.56, roadMaskVal);
-  return p01 <= keep * 0.88 ? 'dirt' : null;
-};
-
-const GRAVEL_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.58) return p01 > 0.86 ? 'cobble_road' : 'riverbed_pebble';
-  if (roadMaskVal < 0.24) return null;
-  const keep = smoothstep(0.22, 0.58, roadMaskVal);
-  if (p01 > keep * 0.9) return null;
-  return p01 < keep * 0.55 ? 'dirt' : 'riverbed_pebble';
-};
-
-const SAND_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.56) return p01 > 0.9 ? 'dirt_path' : 'beach_sand';
-  if (roadMaskVal < 0.22) return null;
-  const keep = smoothstep(0.2, 0.56, roadMaskVal);
-  return p01 <= keep * 0.85 ? 'beach_sand' : null;
-};
-
-const STONE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.6) return p01 > 0.85 ? 'cobble_road' : 'alpine_rock';
-  if (roadMaskVal < 0.25) return null;
-  const keep = smoothstep(0.22, 0.6, roadMaskVal);
-  if (p01 > keep * 0.92) return null;
-  return p01 < keep * 0.5 ? 'cobble_road' : 'riverbed_pebble';
-};
-
-const ASPHALT_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.72) return 'asphalt_road';
-  if (roadMaskVal >= 0.45) return 'concrete_slab';
-  if (roadMaskVal < 0.25) return null;
-  return p01 <= smoothstep(0.22, 0.52, roadMaskVal) * 0.85 ? 'concrete_slab' : null;
-};
-
-const CONCRETE_PALETTE: RoadBlockPaletteStrategy = (roadMaskVal, p01) => {
-  if (roadMaskVal >= 0.52) return 'concrete_slab';
-  if (roadMaskVal < 0.25) return null;
-  return p01 <= smoothstep(0.22, 0.55, roadMaskVal) * 0.85 ? 'concrete_slab' : null;
-};
+interface RoadCrossSectionProfile {
+  readonly coreMin: number;
+  readonly coreTile: TerrainAtlasTile;
+  readonly edgeMin: number;
+  readonly edgeTile: TerrainAtlasTile;
+}
 
 /**
- * Authoritative Minecraft-style road block palette strategies keyed by encoded roadSurface:
+ * Deterministic architectural road cross-section profiles keyed by encoded `roadSurface`:
  * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`.
+ * Classifies each road column strictly by cross-section band (`roadMaskVal`) with zero random noise.
  */
-const ROAD_BLOCK_PALETTES: readonly RoadBlockPaletteStrategy[] = [
-  COBBLE_PALETTE,
-  DIRT_PALETTE,
-  STONE_PALETTE,
-  GRAVEL_PALETTE,
-  SAND_PALETTE,
-  ASPHALT_PALETTE,
-  CONCRETE_PALETTE,
+const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
+  { coreMin: 0.52, coreTile: 'cobble_road', edgeMin: 0.36, edgeTile: 'bridge_arch' },
+  { coreMin: 0.6, coreTile: 'dirt_path', edgeMin: 0.36, edgeTile: 'dirt' },
+  { coreMin: 0.52, coreTile: 'bridge_arch', edgeMin: 0.36, edgeTile: 'bridge_arch' },
+  { coreMin: 0.6, coreTile: 'riverbed_pebble', edgeMin: 0.36, edgeTile: 'dirt_path' },
+  { coreMin: 0.6, coreTile: 'beach_sand', edgeMin: 0.36, edgeTile: 'dirt_path' },
+  { coreMin: 0.72, coreTile: 'asphalt_road', edgeMin: 0.42, edgeTile: 'concrete_slab' },
+  { coreMin: 0.42, coreTile: 'concrete_slab', edgeMin: 0.42, edgeTile: 'concrete_slab' },
 ];
+
+const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
+
+const classifyRoadCrossSection = (
+  roadMaskVal: number,
+  roadSurfaceIdx: number,
+): TerrainAtlasTile | null => {
+  const profile = ROAD_CROSS_SECTIONS[roadSurfaceIdx] ?? ROAD_CROSS_SECTIONS[0]!;
+  if (roadMaskVal >= profile.coreMin) return profile.coreTile;
+  if (roadMaskVal >= profile.edgeMin) return profile.edgeTile;
+  return null;
+};
 
 /** The surface block a column resolves: its world x/z, the integer top block y and the seed. */
 interface SurfaceBlock {
@@ -361,20 +327,10 @@ export const resolveTerrainOrRoadCell = (
   biomeIdx: number,
   roadMaskVal: number,
   roadSurfaceIdx: number,
-  block: SurfaceBlock,
+  _block?: SurfaceBlock,
 ): CellSurfaceResult => {
-  if (roadMaskVal >= 0.22) {
-    const p01 = Math.min(
-      1,
-      Math.max(
-        0,
-        fbm2d(block.wx * 0.08, block.wz * 0.08, block.seed + 509, 2) * 0.35 +
-          fbm2d(block.wx * 0.03, block.wz * 0.03, block.seed + 613, 1) * 0.15 +
-          0.5,
-      ),
-    );
-    const strategy = ROAD_BLOCK_PALETTES[roadSurfaceIdx] ?? COBBLE_PALETTE;
-    const tile = strategy(roadMaskVal, p01);
+  if (roadMaskVal >= ROAD_CROSS_SECTION_MIN_MASK) {
+    const tile = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
     if (tile) return tileResult(tile, true);
   }
   const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;
@@ -427,7 +383,7 @@ const ditherNeighborBiome = (
   return bn < diffCount * 0.11 ? diffBiome : rawBiome;
 };
 
-/** Resolves a terrain column's surface tile via road mask, geology strata, and blue-noise dithering. */
+/** Resolves a terrain column's surface tile via road cross-section, geology strata, and blue-noise dithering. */
 export const resolveColumnSurface = (
   hf: WorldHeightfield,
   idx: number,
@@ -435,19 +391,10 @@ export const resolveColumnSurface = (
 ): CellSurfaceResult => {
   const rawBiome = hf.biomes[idx]!;
   const roadVal = hf.roadMask[idx]!;
-  if (roadVal >= 0.22) {
+  if (roadVal >= ROAD_CROSS_SECTION_MIN_MASK) {
     const safeRoad = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-    return resolveTerrainOrRoadCell(safeRoad, roadVal, hf.roadSurface[idx]!, block);
-  }
-  if (roadVal >= 0.1 && hf.gridSize >= 16) {
-    const edgeNoise = blueNoiseHash01(
-      Math.floor(block.wx),
-      Math.floor(block.wz),
-      block.seed + 3137,
-    );
-    if (edgeNoise < (roadVal - 0.1) * 3.5) {
-      return tileResult(edgeNoise < 0.18 ? 'riverbed_pebble' : 'dirt', false);
-    }
+    const resolved = resolveTerrainOrRoadCell(safeRoad, roadVal, hf.roadSurface[idx]!, block);
+    if (resolved.isRoad) return resolved;
   }
   const dithered = ditherNeighborBiome(hf, idx, rawBiome, block);
   const safeBiome = dithered < BIOME_TILE_IDX.length ? dithered : DEFAULT_BIOME_IDX;
