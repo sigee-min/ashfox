@@ -124,7 +124,7 @@ vec2 ashfoxArrBaseUv = vec2(0.0);
 #endif
 float ashfoxDist = vAshfoxCamDist;
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
-float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, 63.0);
+float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 vec2 ashfoxSampleUv = (uAshfoxPomEnable > 0.5 && ashfoxDist <= uAshfoxPomFadeEnd && uAshfoxHasOrmhArr > 0.5)
   ? ashfoxTerrainPomUv(ashfoxArrBaseUv, vAshfoxTView, ashfoxArrLayer, ashfoxDist)
   : ashfoxArrBaseUv;

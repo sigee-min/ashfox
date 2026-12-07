@@ -195,7 +195,7 @@ Shader "Ashfox/WorldTerrainArray"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 63.0);
+                float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 255.0);
                 float dist = i.camDist;
                 bool farTier = dist > ASHFOX_POM_MID_TIER_MAX_M;
                 float2 sampleUv = (_AshfoxPomEnable > 0.5 && dist <= _PomFadeEnd) ? ashfoxPomArrUv(i.uv, i.tView, dist, layer) : i.uv;

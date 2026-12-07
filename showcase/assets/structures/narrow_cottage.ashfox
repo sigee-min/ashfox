@@ -18,4 +18,5 @@ structure narrow_cottage {
 
   place village.NarrowCottage { at = (0b, 0b, 0b); rotate = 0; }
   place trim.DoorLantern { at = (3b, 2b, 8b); rotate = 0; }
+  place trim.DoorLantern { at = (6b, 2b, 8b); rotate = 0; }
 }

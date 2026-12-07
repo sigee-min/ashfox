@@ -157,7 +157,7 @@ vec2 ashfox_pom_arr_uv(vec2 base_uv, vec3 t_view, float dist, float layer) {
 }
 
 void fragment() {
-	float layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, 63.0);
+	float layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, float(textureSize(base_arr, 0).z - 1));
 	float dist = v_cam_dist;
 	bool far_tier = dist > pom_mid_max;
 	vec2 sample_uv = (pom_enable > 0.5 && dist <= pom_fade_end) ? ashfox_pom_arr_uv(UV, vAshfoxTView, dist, layer) : UV;
