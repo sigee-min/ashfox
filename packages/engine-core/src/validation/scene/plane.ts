@@ -1,4 +1,4 @@
-import { cross3, dot3, length3 } from '../../math/vec3';
+import { cross3 } from '../../math/vec3';
 import {
   PLANE_FACE_DIRECTIONS,
   type PlaneFaceDirection,
@@ -32,19 +32,16 @@ const isLatticeSpan = (size: number, density: SurfaceDensity): boolean => {
   }
 };
 
-const isUnitVector = (value: readonly number[]): boolean =>
+const isSignedAxisVector = (value: readonly number[]): boolean =>
   value.length === 3 &&
-  value.every(Number.isFinite) &&
-  Math.abs(length3([value[0]!, value[1]!, value[2]!]) - 1) <= 1e-4;
+  value.filter((entry) => entry !== 0).length === 1 &&
+  value.every((entry) => entry === -1 || entry === 0 || entry === 1);
 
 const isValidBasis = (basis: PlaneBasis): boolean => {
-  if (![basis.normal, basis.uAxis, basis.vAxis].every(isUnitVector)) return false;
-  if (Math.abs(dot3(basis.uAxis, basis.vAxis)) > 1e-4) return false;
+  if (![basis.normal, basis.uAxis, basis.vAxis].every(isSignedAxisVector)) return false;
   const cross = cross3(basis.uAxis, basis.vAxis);
   return (
-    Math.abs(cross[0] - basis.normal[0]) <= 1e-4 &&
-    Math.abs(cross[1] - basis.normal[1]) <= 1e-4 &&
-    Math.abs(cross[2] - basis.normal[2]) <= 1e-4
+    cross[0] === basis.normal[0] && cross[1] === basis.normal[1] && cross[2] === basis.normal[2]
   );
 };
 
@@ -88,7 +85,7 @@ const validatePlaneShape = (
       faceIssue(
         plane,
         `${path}.basis`,
-        'Plane basis must be a right-handed orthonormal frame with u×v equal to normal.',
+        'Plane basis must be a signed right-handed axis frame with u×v equal to normal.',
       ),
     );
   }

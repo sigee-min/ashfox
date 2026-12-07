@@ -426,7 +426,7 @@ namespace Ashfox.Runtime
             Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc); Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
             Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc); Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ); Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
         }
-        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null)
+        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null)
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             UnloadChunk(cx, cz);
@@ -437,6 +437,7 @@ namespace Ashfox.Runtime
             var meta = FindChunkMeta(cx, cz);
             if (chunkGo != null)
             {
+                if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(chunkGo, glb);
                 chunkGo.transform.SetParent(Root.transform, false);
                 IndexAndShareScopeRenderers(chunkGo, waterOut, floraOut);
                 AshfoxWorldBatch.AttachLodGroups(chunkGo, meta?.lodDistances);
@@ -703,18 +704,19 @@ namespace Ashfox.Runtime
                 if (r.sharedMaterial != null && _floraMatSet.Add(r.sharedMaterial)) _floraMaterials.Add(r.sharedMaterial);
             }
         }
-        public void ConfigureStaticHierarchy(GameObject root)
+        public void ConfigureStaticHierarchy(GameObject root, byte[] glb = null)
         {
             if (_disposed || root == null) return;
+            if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);
             IndexAndShareScopeRenderers(root, null, null);
             AshfoxWorldBatch.AttachLodGroups(root);
             AshfoxWorldBatch.CollectInteriorProps(root, _interiorPropNodes);
         }
-        public void RegisterStructure(GameObject structureGo, string structureId = null)
+        public void RegisterStructure(GameObject structureGo, string structureId = null, byte[] glb = null)
         {
             if (_disposed || structureGo == null) return;
             if (!string.IsNullOrEmpty(structureId)) AshfoxWorldBatch.ShareTemplateMeshes(structureGo, _sharedStructureMeshes, structureId);
-            ConfigureStaticHierarchy(structureGo);
+            ConfigureStaticHierarchy(structureGo, glb);
         }
         public List<GameObject> RegisterSettlementStructures(IReadOnlyDictionary<string, GameObject> structurePrefabs, Transform parent = null)
         {
@@ -749,9 +751,11 @@ namespace Ashfox.Runtime
             if (_hasColliderFocus) UpdateInteriorPropCulling(_colliderFocus);
             return spawned;
         }
-        public void RegisterHorizon(GameObject horizonGo)
+        public void RegisterHorizon(GameObject horizonGo, byte[] glb = null)
         {
             if (_disposed || horizonGo == null) return;
+            if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(horizonGo, glb);
+            AshfoxWorldBatch.StampNodeMeta(horizonGo.transform, "horizon");
             horizonGo.transform.SetParent(Root.transform, false);
             foreach (var r in horizonGo.GetComponentsInChildren<Renderer>(true))
                 if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1563,6 +1567,10 @@ namespace Ashfox.Runtime
             foreach (var pool in _vfxPools.Values) while (pool.Count > 0) { var go = pool.Dequeue(); if (go != null) Destroy(go); }
             _vfxPools.Clear(); _vfxPrefabs.Clear(); _vfxSpecs.Clear();
         }
+
+        public static int AttachGlbNodeMeta(GameObject root, byte[] glb) => AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);
+
+        public static int AttachGltfNodeMeta(GameObject root, string gltfJson) => AshfoxWorldBatch.AttachNodeMetaFromGltfJson(root, gltfJson);
 
         public void RegisterModelGlb(string assetId, byte[] glb) => _clipMeta[assetId] = LoadClipMetaFromGlb(glb);
 

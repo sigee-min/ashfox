@@ -10,6 +10,8 @@ import {
   type PlaneNode,
 } from '../../src';
 import { assertGlbWindingMatchesNormals, windingDecoderReady } from '../support/winding';
+import { lowerCanonicalPlane } from '../../src/export/minecraft/plane';
+import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';
 
 const validator = require('gltf-validator') as {
   validateBytes: (bytes: Uint8Array) => Promise<{
@@ -201,10 +203,18 @@ async function main() {
   const cR = cornerProd.model.scene.nodes['b/root/head/face/neutral/right'] as PlaneNode;
   assert.equal(expressionSlotPlacement(cL), 'corner_wrap');
   assert.equal(expressionSlotPlacement(cR), 'corner_wrap');
-  assert.ok(Math.abs(cL.basis.normal[0] + Math.SQRT1_2) < 1e-4);
-  assert.ok(Math.abs(cL.basis.normal[2] + Math.SQRT1_2) < 1e-4);
-  assert.ok(Math.abs(cR.basis.normal[0] - Math.SQRT1_2) < 1e-4);
-  assert.ok(Math.abs(cR.basis.normal[2] + Math.SQRT1_2) < 1e-4);
+  assert.deepEqual(cL.basis.normal, [0, 0, 1]);
+  assert.deepEqual(cR.basis.normal, [0, 0, 1]);
+  assert.ok(Math.abs(cL.transform.rotation[1] - -135) < 1e-4);
+  assert.ok(Math.abs(cR.transform.rotation[1] - 135) < 1e-4);
+  for (const plane of [cL, cR]) {
+    const lowered = lowerCanonicalPlane(plane);
+    assert.deepEqual(lowered.size, [plane.size[0], plane.size[1], 0]);
+    const box = javaPlaneBox(plane);
+    assert.equal(box.from[2], box.to[2]);
+    const face = lowerJavaPlaneFace(plane, box, 'front');
+    assert.equal(face?.direction, 'south');
+  }
   const cornerAudit = evaluateAssetQuality({
     model: cornerProd.model,
     telemetry: cornerProd.telemetry,

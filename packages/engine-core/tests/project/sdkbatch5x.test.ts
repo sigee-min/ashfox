@@ -56,6 +56,13 @@ assert.equal(
 assert.match(cs, /ashfoxTier/);
 assert.match(cs, /ashfoxRole/);
 assert.match(cs, /ashfoxCastShadow/);
+assert.match(cs, /AttachNodeMetaFromGlb\(GameObject root, byte\[\] glb\)/);
+assert.match(cs, /AttachNodeMetaFromGltfJson\(GameObject root, string json\)/);
+assert.match(cs, /AddComponent<AshfoxNodeMeta>\(\)/);
+assert.match(cs, /public static int AttachGlbNodeMeta\(GameObject root, byte\[\] glb\)/);
+assert.match(cs, /RegisterChunk\([^)]*byte\[\] glb = null\)/);
+assert.match(cs, /ConfigureStaticHierarchy\(GameObject root, byte\[\] glb = null\)/);
+assert.match(cs, /StampNodeMeta\(horizonGo\.transform, "horizon"\)/);
 assert.match(gd, /ashfoxTier/);
 assert.match(gd, /ashfoxRole/);
 assert.match(gd, /ashfoxCastShadow/);
