@@ -4,7 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Ajv2020 = require('ajv/dist/2020');
-const { DevelopmentManifestError, validateDevelopmentManifest } = require('./index');
+const {
+  DevelopmentManifestError,
+  parseDevelopmentManifest,
+  validateDevelopmentManifest,
+} = require('./index');
 
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 const manifestPath = path.join(repoRoot, 'config', 'development-manifest.json');
@@ -35,6 +39,17 @@ const expectSchemaInvalid = (value, label) =>
     `${label} must be rejected by the published JSON Schema`,
   );
 
+const expectParseAndSchemaInvalid = (value, location, label) => {
+  assert.throws(
+    () => parseDevelopmentManifest(`${JSON.stringify(value, null, 2)}\n`, repoRoot),
+    (error) =>
+      error instanceof DevelopmentManifestError &&
+      error.code === 'INVALID_DEVELOPMENT_MANIFEST' &&
+      error.location === location,
+  );
+  expectSchemaInvalid(value, label);
+};
+
 const exactPrefixValues = (definition) => definition.prefixItems.map((item) => item.const);
 
 const assertClosedSchemaObjects = (node, location = '$') => {
@@ -57,6 +72,7 @@ module.exports = {
   copyManifest,
   exactPrefixValues,
   expectInvalid,
+  expectParseAndSchemaInvalid,
   expectSchemaInvalid,
   rawManifest,
   repoRoot,

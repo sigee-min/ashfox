@@ -6,7 +6,9 @@ translations and releases. To create assets or integrate Ashfox into a game, use
 
 The [development manifest](../config/development-manifest.json) and its
 [closed schema](../config/development-manifest.schema.json) are the versioned repository
-rule authority. Read them before changing code, then use the
+rule authority (including `hard-cut-replacement`, `ssot-elevation-no-smuggling`,
+`type-sealed-encapsulation`, and `engineering.testing.antiIllusionGates` with
+`multiPartitionMinimum: 2`). Read them before changing code, then use the
 [codebase map](../docs/architecture/codebase.md) for ownership and dependency boundaries.
 This guide describes onboarding and commands rather than defining parallel rules.
 
@@ -96,8 +98,9 @@ Changes to `main` land through scoped pull requests rather than direct commits:
   **Squash and merge** so the PR title becomes the commit on `main`.
 - **Template and CI check**: Fill all sections in
   [PULL_REQUEST_TEMPLATE.md](PULL_REQUEST_TEMPLATE.md) (`Summary`,
-  `Scope & Impact`, `Verification`, `Review Checklist`). Non-draft PRs require
-  checked verification and review items. CI validates this via
+  `Scope & Impact` including `Retired authorities & tombstones`, `Verification`,
+  `Review Checklist` with all required constitutional anchors). Non-draft PRs
+  require checked verification and review items. CI validates this via
   `.github/workflows/ci.yml`; dry-run locally with:
   `npm run quality:pr -- --branch "$(git branch --show-current)" --title "<title>" --body-file <file>`
 

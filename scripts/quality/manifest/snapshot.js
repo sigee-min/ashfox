@@ -31,7 +31,9 @@ const freezeEngineering = (engineering) =>
       ),
     ),
     testing: Object.freeze({
+      antiIllusionGates: freezeList(engineering.testing.antiIllusionGates),
       behaviorChangeRequiresRegression: engineering.testing.behaviorChangeRequiresRegression,
+      multiPartitionMinimum: engineering.testing.multiPartitionMinimum,
       statefulPaths: freezeList(engineering.testing.statefulPaths),
       userVisibleChangeRequiresDocs: engineering.testing.userVisibleChangeRequiresDocs,
     }),

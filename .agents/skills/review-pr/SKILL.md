@@ -22,7 +22,9 @@ Structured review runbook for Ashfox repository changes.
 2. **Check PR hygiene**:
    - Confirm branch name (`<type>/<short-slug>`), Conventional Commits title,
      and populated sections/checklists from
-     [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md).
+     [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md),
+     including a non-empty `- **Retired authorities & tombstones**:` entry and
+     all required constitutional anchors in `## Review Checklist`.
    - Verify the PR covers one atomic slice with no generated artifacts
      (`dist/`, local `.ashfox/`), unrelated edits, or secrets.
 
@@ -30,6 +32,21 @@ Structured review runbook for Ashfox repository changes.
    - **Single authority & closed contracts**: no parallel write paths,
      compatibility shims, or legacy re-exports; persisted/transport readers
      reject unknown keys; public contract changes add versioned contract tests.
+   - **Hard-cut replacement**: superseded types, optional fallback fields, mode
+     flags, and old entrypoints are physically deleted in the same PR with all
+     secondary consumers (LOD, horizon, lighting/AO, colliders, navigation,
+     caches, CLI, SDKs, docs) migrated atomically and retired paths tombstoned.
+   - **SSOT elevation, no magic-key smuggling, & no full-scan**: shared
+     capabilities and schemas live in canonical SSOT owners; reject domain-local
+     duplicate parsers/helpers, magic strings / node-name suffix regexes /
+     ad-hoc `userData` keys, and avoidable linear full-tree or full-collection
+     scans.
+   - **Type sealing & anti-illusion verification (`K >= 2`)**: invalid states
+     and raw-mutation bypasses are unrepresentable at compile time via closed
+     non-optional contracts and minimal public package barrels; tests verify
+     beyond `K = 1` toy fixtures (`K >= 2` partitions, boundary/rotation
+     coverage, cold-cache / worker / binary GLB roundtrips, and leak-free
+     disposal within production budgets).
    - **Pure core vs I/O adapters**: `packages/engine-core` performs no
      filesystem, network, or host imports; Node I/O stays in
      `packages/asset-build/src/node/` and `apps/cli`.

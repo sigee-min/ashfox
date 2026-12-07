@@ -26,6 +26,20 @@ const REQUIRED_SECTIONS = Object.freeze([
   'Verification',
   'Review Checklist',
 ]);
+const REQUIRED_SCOPE_FIELDS = Object.freeze(['Retired authorities & tombstones']);
+const REQUIRED_REVIEW_CHECKLIST_ANCHORS = Object.freeze([
+  'Single mutation authority preserved',
+  'Stateful paths',
+  'User-visible behavior',
+  'No generated output',
+  'Compile speed & hot-path efficiency',
+  'Compiled output efficiency',
+  'Clean code, Clean Architecture, and SRP',
+  'Hard-cut replacement',
+  'SSOT elevation',
+  'Type sealing',
+  'Anti-illusion verification',
+]);
 const CHECKLIST_SECTIONS = Object.freeze(['Verification', 'Review Checklist']);
 const BOT_BRANCH_PATTERN = /^(?:dependabot|renovate)\//;
 const RELEASE_BRANCH_PATTERN = /^(?:release-please--|release\/)/;
@@ -79,6 +93,60 @@ const hasScopeContent = (text) =>
       return colon >= 0 ? line.slice(colon + 1).trim().length > 0 : true;
     });
 
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const scopeFieldViolations = (cleanScope) => {
+  const lines = cleanScope.split(/\r?\n/);
+  const violations = [];
+  for (const field of REQUIRED_SCOPE_FIELDS) {
+    const pattern = new RegExp(`^\\s*-\\s+\\*\\*${escapeRegExp(field)}\\*\\*\\s*:(.*)$`);
+    const match = lines.map((line) => line.match(pattern)).find(Boolean);
+    if (!match) {
+      violations.push(
+        `pr body section "## Scope & Impact" is missing required field "- **${field}**:"`,
+      );
+    } else if (match[1].trim().length === 0) {
+      violations.push(`pr body section "## Scope & Impact" field "${field}" must not be empty`);
+    }
+  }
+  return violations;
+};
+
+const parseChecklistItems = (cleanSection) => {
+  const items = [];
+  for (const line of cleanSection.split(/\r?\n/)) {
+    const match = line.match(/^\s*-\s+\[([ xX])\]\s+(.+)$/);
+    if (match) items.push({ checked: match[1] !== ' ', text: match[2].trim() });
+  }
+  return items;
+};
+
+const reviewChecklistAnchorViolations = (cleanChecklist) => {
+  const items = parseChecklistItems(cleanChecklist);
+  const violations = [];
+  for (const anchor of REQUIRED_REVIEW_CHECKLIST_ANCHORS) {
+    if (!items.some((item) => item.text.includes(anchor))) {
+      violations.push(`pr body section "## Review Checklist" is missing required item "${anchor}"`);
+    }
+  }
+  return violations;
+};
+
+const checklistSectionViolations = (sections) => {
+  const violations = [];
+  for (const heading of CHECKLIST_SECTIONS) {
+    if (!sections.has(heading)) continue;
+    const section = stripHtmlComments(sections.get(heading));
+    if (!/^\s*-\s+\[[xX]\]\s+\S/m.test(section)) {
+      violations.push(`pr body section "## ${heading}" must have at least one checked item`);
+    }
+    if (/^\s*-\s+\[\s\]/m.test(section)) {
+      violations.push(`pr body section "## ${heading}" has unchecked checklist item(s)`);
+    }
+  }
+  return violations;
+};
+
 const prBodyViolations = (body, { draft = false } = {}) => {
   const sections = parseSections(body);
   const violations = [];
@@ -92,17 +160,16 @@ const prBodyViolations = (body, { draft = false } = {}) => {
       violations.push(`pr body section "## ${heading}" must not be empty`);
     }
   }
+  if (sections.has('Scope & Impact')) {
+    violations.push(...scopeFieldViolations(stripHtmlComments(sections.get('Scope & Impact'))));
+  }
+  if (sections.has('Review Checklist')) {
+    violations.push(
+      ...reviewChecklistAnchorViolations(stripHtmlComments(sections.get('Review Checklist'))),
+    );
+  }
   if (!draft) {
-    for (const heading of CHECKLIST_SECTIONS) {
-      if (!sections.has(heading)) continue;
-      const section = stripHtmlComments(sections.get(heading));
-      if (!/^\s*-\s+\[[xX]\]\s+\S/m.test(section)) {
-        violations.push(`pr body section "## ${heading}" must have at least one checked item`);
-      }
-      if (/^\s*-\s+\[\s\]/m.test(section)) {
-        violations.push(`pr body section "## ${heading}" has unchecked checklist item(s)`);
-      }
-    }
+    violations.push(...checklistSectionViolations(sections));
   }
   return violations;
 };
@@ -222,6 +289,8 @@ const main = () => {
 if (require.main === module) main();
 
 module.exports = Object.freeze({
+  REQUIRED_REVIEW_CHECKLIST_ANCHORS,
+  REQUIRED_SCOPE_FIELDS,
   REQUIRED_SECTIONS,
   branchNameViolations,
   parseCliArgs,

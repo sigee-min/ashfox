@@ -267,8 +267,8 @@
         },
         "principles": {
           "type": "array",
-          "minItems": 10,
-          "maxItems": 10,
+          "minItems": 13,
+          "maxItems": 13,
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/engineeringPrinciple"
@@ -373,13 +373,16 @@
             "atomic-mutation",
             "closed-contracts",
             "deterministic-output",
+            "hard-cut-replacement",
             "interface-first",
             "no-derived-write-path",
             "owner-scoped-files",
             "preserve-unrelated-work",
             "pure-core-io-adapters",
             "single-authority",
-            "source-owned-diagnostics"
+            "source-owned-diagnostics",
+            "ssot-elevation-no-smuggling",
+            "type-sealed-encapsulation"
           ]
         },
         "rule": {
@@ -406,13 +409,42 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "antiIllusionGates",
         "behaviorChangeRequiresRegression",
+        "multiPartitionMinimum",
         "statefulPaths",
         "userVisibleChangeRequiresDocs"
       ],
       "properties": {
+        "antiIllusionGates": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "prefixItems": [
+            {
+              "const": "multi-partition-k-ge-2"
+            },
+            {
+              "const": "boundary-and-rotation-coverage"
+            },
+            {
+              "const": "cold-cache-and-binary-roundtrip"
+            },
+            {
+              "const": "resource-disposal-and-budget-scale"
+            },
+            {
+              "const": "compile-time-type-sealing"
+            }
+          ],
+          "items": false
+        },
         "behaviorChangeRequiresRegression": {
           "const": true
+        },
+        "multiPartitionMinimum": {
+          "const": 2
         },
         "statefulPaths": {
           "type": "array",

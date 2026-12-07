@@ -28,6 +28,23 @@ assets, use [the published asset skill](../../../skills/ashfox/SKILL.md) instead
    - Keep one smallest complete slice per PR and preserve unrelated work.
 
 3. **Verify changes with Node 24**:
+   - Verify the three constitutional pillars from `development-manifest.json`
+     within your touched scope before opening the PR:
+     - **Hard-cut replacement**: delete superseded types, optional fallback
+       fields, mode flags, and old entrypoints in the same PR and migrate every
+       secondary consumer (LOD, horizon, lighting/AO, colliders, navigation,
+       caches, CLI, SDKs, docs) atomically; list every deletion and
+       tombstone/`zeroLegacy` update under `Retired authorities & tombstones`.
+     - **SSOT elevation / no magic-key smuggling / no full-scan**: elevate
+       shared capabilities and schemas to canonical SSOT owners before
+       consuming them across packages or domains; forbid local duplicate
+       helpers, magic strings / node-name regexes / ad-hoc `userData` keys, and
+       avoidable linear full-tree or full-collection scans.
+     - **Type sealing & anti-illusion verification (`K >= 2`)**: seal invalid
+       states and legacy bypasses at compile time via closed non-optional
+       contracts and minimal public barrels, and verify beyond `K = 1` toy
+       fixtures (`K >= 2` partitions, boundary/rotation coverage, cold-cache /
+       worker / binary GLB roundtrips, and leak-free disposal within budgets).
    - Audit and fix compile speed & compiled-output efficiency within your
      touched scope (hot-path complexity/allocations, draw calls,
      material/sampler deduplication, vertex/triangle & collider counts,
@@ -52,7 +69,9 @@ assets, use [the published asset skill](../../../skills/ashfox/SKILL.md) instead
      manifest). Include `!` in the title and a `BREAKING CHANGE:` footer if
      breaking.
    - Populate every section of
-     [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md).
+     [.github/PULL_REQUEST_TEMPLATE.md](../../../.github/PULL_REQUEST_TEMPLATE.md),
+     including a non-empty `- **Retired authorities & tombstones**:` entry under
+     `## Scope & Impact` and every required anchor in `## Review Checklist`.
      Non-draft PRs require all items in `## Verification` and
      `## Review Checklist` to be checked (`- [x]`).
 
