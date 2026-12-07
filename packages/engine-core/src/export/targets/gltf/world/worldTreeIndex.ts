@@ -108,6 +108,22 @@ const insertTreeCenterAcrossChunks = (
   }
 };
 
+const indexBlockPlacement = (
+  asset: string,
+  pos: readonly [number, number, number],
+  rotationY: number,
+  half: number,
+  chunkSize: number,
+  chunksPerAxis: number,
+  byChunkWithMargin: Map<string, BlockPropEntry[]>,
+  treeCentersByChunk: Map<string, (readonly [number, number])[]>,
+): void => {
+  const entry = toBlockPropEntry(asset, pos, rotationY);
+  if (!entry) return;
+  insertEntryAcrossChunks(entry, half, chunkSize, chunksPerAxis, byChunkWithMargin);
+  insertTreeCenterAcrossChunks(pos[0], pos[2], half, chunkSize, chunksPerAxis, treeCentersByChunk);
+};
+
 const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex => {
   const hf = product.heightfield;
   const half = hf.size * 0.5;
@@ -119,16 +135,42 @@ const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex =
     const cx = Math.floor((s.position[0] + half) / chunkSize);
     const cz = Math.floor((s.position[2] + half) / chunkSize);
     pushMapList(exactScattersByChunk, `${cx}:${cz}`, s);
-    insertTreeCenterAcrossChunks(
-      s.position[0],
-      s.position[2],
+    indexBlockPlacement(
+      s.asset,
+      s.position,
+      s.rotationY,
       half,
       chunkSize,
       chunksPerAxis,
+      byChunkWithMargin,
       treeCentersByChunk,
     );
-    const entry = toBlockPropEntry(s.asset, s.position, s.rotationY);
-    if (entry) insertEntryAcrossChunks(entry, half, chunkSize, chunksPerAxis, byChunkWithMargin);
+  }
+  for (const p of product.pois) {
+    indexBlockPlacement(
+      p.asset,
+      p.position,
+      (p.facingDeg * Math.PI) / 180,
+      half,
+      chunkSize,
+      chunksPerAxis,
+      byChunkWithMargin,
+      treeCentersByChunk,
+    );
+  }
+  for (const st of product.settlements) {
+    for (const vp of st.village?.props ?? []) {
+      indexBlockPlacement(
+        vp.asset,
+        vp.position,
+        (vp.facingDeg * Math.PI) / 180,
+        half,
+        chunkSize,
+        chunksPerAxis,
+        byChunkWithMargin,
+        treeCentersByChunk,
+      );
+    }
   }
   return {
     chunkSize,

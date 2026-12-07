@@ -9,6 +9,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   buildChunkVoxelVolume,
+  clearVoxelLocal,
   getLayerWorld,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import {
@@ -218,6 +219,140 @@ const shadeSky = skyAt(c00.vol, -2, groundAt(-1.5, -24.5), -25);
 assert.ok(
   shadeSky < openSky - 20,
   `canopy shade (${shadeSky}) must darken vs open sky (${openSky})`,
+);
+
+// P2 regression: underground cave cells (< 96 or below solid ground) must NEVER be brightened by canopy shade.
+const caveVol = buildChunkVoxelVolume(
+  boundaryProd,
+  (() => {
+    const s = ensureChunkColumnScratch(null, 66 * 66);
+    fillChunkColumnScratch(boundaryProd, -64, -64, 1, 64, s);
+    return s;
+  })(),
+  -64,
+  -64,
+  64,
+  1,
+);
+const caveLv = stampWorldTreeBlocks(caveVol, boundaryProd);
+propagateVolumeSkyLight(caveVol, boundaryProd);
+const caveX = -2;
+const caveZ = -25;
+const surfY = groundAt(-1.5, -24.5);
+const caveLowY = surfY - 3;
+const caveHighY = surfY - 2;
+clearVoxelLocal(caveVol, caveX - caveVol.originX, caveLowY - caveVol.minY, caveZ - caveVol.originZ);
+clearVoxelLocal(
+  caveVol,
+  caveX - caveVol.originX,
+  caveHighY - caveVol.minY,
+  caveZ - caveVol.originZ,
+);
+const skyIdx = (wx: number, wy: number, wz: number): number =>
+  ((wz - caveVol.originZ + 1) * caveVol.stride + (wx - caveVol.originX + 1)) * caveVol.height +
+  (wy - caveVol.minY);
+caveVol.skyLight[skyIdx(caveX, caveLowY, caveZ)] = 56;
+caveVol.skyLight[skyIdx(caveX, caveHighY, caveZ)] = 120;
+// Also seed an open-air dark overhang cell directly beneath canopy leaves (no solid terrain above it).
+caveVol.skyLight[skyIdx(caveX, surfY, caveZ)] = 56;
+attenuateSkyLightUnderLeaves(caveVol, caveLv);
+assert.equal(
+  caveVol.skyLight[skyIdx(caveX, caveLowY, caveZ)],
+  56,
+  'underground cave cell (56) beneath solid terrain must never brighten',
+);
+assert.equal(
+  caveVol.skyLight[skyIdx(caveX, caveHighY, caveZ)],
+  120,
+  'underground cave cell (120) beneath solid terrain must not be attenuated through solid rock',
+);
+assert.equal(
+  caveVol.skyLight[skyIdx(caveX, surfY, caveZ)],
+  56,
+  'dark open-air cell (56 < 96) directly beneath leaves must never brighten to 96',
+);
+
+// P1 regression: nature POIs (e.g. oak_tree, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
+const poiWorldSrc = `ashfox 1
+world z3_nature_poi {
+  terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
+  poi sacred_oak { asset = oak_tree; at = (8, 8); facing = east; scale = 1; }
+  poi moss_rock { asset = granite_boulder; at = (-10, 10); facing = north; scale = 1; }
+}`;
+const poiProdBase = compileTestWorld(parseWorldSource(poiWorldSrc, 'z3_nature_poi.ashfox'));
+const hedgeGroundY = sampleVoxelColumnElevation(
+  poiProdBase.heightfield.heights,
+  poiProdBase.heightfield.gridSize,
+  poiProdBase.heightfield.size,
+  poiProdBase.heightfield.chunkSize,
+  -14.5,
+  -14.5,
+);
+const poiProd: WorldProduct = {
+  ...poiProdBase,
+  settlements: [
+    ...poiProdBase.settlements,
+    {
+      name: 'hedge_hamlet',
+      at: [-14, -14],
+      radius: 8,
+      safeZone: 10,
+      padElevation: hedgeGroundY,
+      placements: [],
+      village: {
+        plan: 'main_street',
+        center: 'none',
+        dressing: 'low',
+        plazaCenter: [-14, -14],
+        plazaRadius: 3,
+        plazaElevation: hedgeGroundY,
+        lanes: [],
+        plinths: [],
+        exclusionMasks: [],
+        props: [
+          {
+            id: 'hedge_0',
+            kind: 'hedge',
+            asset: 'village_hedge',
+            position: [-14.5, hedgeGroundY, -14.5],
+            facingDeg: 0,
+            scale: 1,
+          },
+        ],
+      },
+    },
+  ],
+};
+const poiScratch = ensureChunkColumnScratch(null, 66 * 66);
+fillChunkColumnScratch(poiProd, -32, -32, 1, 64, poiScratch);
+const poiVol = buildChunkVoxelVolume(poiProd, poiScratch, -32, -32, 64, 1);
+const poiLv = stampWorldTreeBlocks(poiVol, poiProd, poiScratch);
+const oakPoi = poiProd.pois.find((p) => p.asset === 'oak_tree')!;
+const oakPoiY = Math.round(oakPoi.position[1]);
+assert.equal(
+  getLayerWorld(poiVol, Math.floor(oakPoi.position[0]), oakPoiY, Math.floor(oakPoi.position[2])),
+  OAK_LOG,
+  'nature POI oak_tree trunk must fuse directly into ChunkVoxelVolume',
+);
+assert.ok(
+  poiLv.count >= 30,
+  `nature POI oak_tree + village_hedge must stamp leaves (got ${poiLv.count})`,
+);
+const hedgeIdx =
+  ((-15 - poiLv.originZ + 1) * poiLv.stride + (-15 - poiLv.originX + 1)) * poiLv.height +
+  (hedgeGroundY - poiLv.minY);
+assert.ok(poiLv.cells[hedgeIdx]! > 0, 'village_hedge prop must stamp into ChunkLeafVolume');
+const poiBundle = buildWorldGltfBundle(poiProd);
+const poiDoc = parseGlbJson(poiBundle.chunks[0]!.glbBytes);
+assert.ok(
+  poiDoc.materials.some((m) => m.name === 'world_leaf_block'),
+  'nature POI oak_tree chunk GLB must emit world_leaf_block material',
+);
+assert.equal(
+  poiDoc.materials.some((m) => m.name === 'world_scatter'),
+  false,
+  'nature-only POI chunk must not emit legacy world_scatter material',
 );
 
 // 3. Full K=4 bundle + parallel cold vs warm determinism + 0 world_scatter/shoot_* leftovers + disposal.

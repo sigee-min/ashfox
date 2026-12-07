@@ -10,6 +10,7 @@ import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { resolveAnyTileLayer } from './worldAtlas';
 import { worldBlockHash } from './worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { LEAF_SPECIES_IDS, leafSpeciesUvRect } from './worldLeafTex';
@@ -114,9 +115,40 @@ const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
 
 const fract01 = (v: number): number => v - Math.floor(v);
 
+const WOOD_LAYER_CODES: ReadonlySet<number> = new Set([
+  (resolveAnyTileLayer('arch_oak_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_birch_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_palm_log') & 63) + 1,
+  (resolveAnyTileLayer('arch_timber_frame') & 63) + 1,
+]);
+
+const attenuateSkyColumn = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  base: number,
+  h: number,
+): void => {
+  let shadeDrop = 0;
+  for (let ly = h - 1; ly >= 0; ly -= 1) {
+    const idx = base + ly;
+    if (lv.cells[idx]! > 0) {
+      shadeDrop = Math.min(108, shadeDrop + 32);
+      continue;
+    }
+    const solidCode = vol.layers[idx]!;
+    if (solidCode !== 0 && !WOOD_LAYER_CODES.has(solidCode)) {
+      shadeDrop = 0;
+      continue;
+    }
+    if (shadeDrop <= 0 || solidCode !== 0) continue;
+    const cur = vol.skyLight[idx]!;
+    if (cur > 96) vol.skyLight[idx] = Math.min(cur, Math.max(96, cur - shadeDrop));
+  }
+};
+
 /**
  * Attenuates `vol.skyLight` beneath leaf columns BEFORE terrain lighting bakes so forest floors
- * receive genuine dappled voxel canopy shade.
+ * receive genuine dappled voxel canopy shade without ever brightening caves or bleeding through ground.
  */
 export const attenuateSkyLightUnderLeaves = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume): void => {
   if (lv.count === 0) return;
@@ -124,17 +156,7 @@ export const attenuateSkyLightUnderLeaves = (vol: ChunkVoxelVolume, lv: ChunkLea
   const h = vol.height;
   for (let pz = 0; pz < s; pz += 1) {
     for (let px = 0; px < s; px += 1) {
-      const base = (pz * s + px) * h;
-      let shadeDrop = 0;
-      for (let ly = h - 1; ly >= 0; ly -= 1) {
-        const idx = base + ly;
-        if (lv.cells[idx]! > 0) {
-          shadeDrop = Math.min(108, shadeDrop + 32);
-        } else if (shadeDrop > 0) {
-          const cur = vol.skyLight[idx]!;
-          vol.skyLight[idx] = Math.max(96, cur - shadeDrop);
-        }
-      }
+      attenuateSkyColumn(vol, lv, (pz * s + px) * h, h);
     }
   }
 };
