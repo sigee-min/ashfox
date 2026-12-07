@@ -27,7 +27,10 @@ import {
 
 import { packCellKey } from '../tiles/voxelKey';
 import { evaluateInteriorCirculationGates } from './circulation';
+import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
 import { evaluateInteriorSemanticGates } from './facingAudit';
+import { evaluateRoomActivities } from './roomActivities';
+import { checkFinishAppropriateness } from './roomProfile';
 import type { CirculationSnapshot } from './solverPath';
 
 export interface InteriorAuditInput {
@@ -84,7 +87,7 @@ const computeClearPathStats = (
 };
 
 const NON_OVERHEAD_TAGS =
-  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,pendant,chandelier,volume_platform,volume_step,volume_sunken,partition_door,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
+  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,pendant,chandelier,pot_rack,spice_shelf,tool_rack,volume_platform,volume_step,volume_sunken,partition_door,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
     ',',
   );
 
@@ -146,6 +149,9 @@ const EXEMPT_TAGS = [
   'pipe',
   'pendant',
   'chandelier',
+  'pot_rack',
+  'spice_shelf',
+  'tool_rack',
   'shelf',
   'sconce',
   'alcove_display',
@@ -239,10 +245,29 @@ const makeGate = (
   ...(targets ? { targets } : {}),
 });
 
+const computeClutterMatchRatio = (ir: InteriorSubVoxelIR): number => {
+  let total = 0;
+  let matched = 0;
+  for (const box of ir.boxes) {
+    const tag = box.semantic_tag ?? '';
+    if (!tag.startsWith('clutter:')) continue;
+    total += 1;
+    const parts = tag.split(':');
+    if (parts.length === 3) {
+      const pool = SURFACE_FUNCTION_POOLS[parts[1] as SurfaceFunction];
+      if (pool && (pool as readonly string[]).includes(parts[2]!)) matched += 1;
+    } else {
+      matched += 1;
+    }
+  }
+  return total === 0 ? 1 : round4(matched / total);
+};
+
 const buildGates = (
   metrics: InteriorAuditMetrics,
   input: InteriorAuditInput,
   doorsConnected: boolean,
+  finishCheck: { readonly passed: boolean; readonly reason: string },
 ): readonly InteriorAuditGate[] => {
   const nbtOk = input.nbt ? input.nbt.clearance.passed : true;
   const semanticGates = evaluateInteriorSemanticGates(input.room, input.circulation).map((g) =>
@@ -283,40 +308,66 @@ const buildGates = (
       `Emitted ${metrics.playable_hook_count} playable/audio interior hook(s).`,
       'Emit sit, hinge/slide, toggle_light, station, and spatial audio emitter hooks.',
     ),
+    makeGate(
+      'finish_appropriateness',
+      finishCheck.passed,
+      finishCheck.reason,
+      'Match wainscot, baseboard, and floor finishes to the room role (no paneled wainscot in barns, tents, or smithies).',
+    ),
     ...evaluateInteriorCirculationGates(input.room, input.circulation),
     ...semanticGates,
   ];
 };
 
-/** Lighting scores runtime sources only: fixtures plus daylight openings the engine sun reaches. */
+const buildCraftAndVolumeMetrics = (
+  m: InteriorAuditMetrics,
+  windowOpenings: number,
+): readonly AuditSubmetricShape[] => {
+  const actRatio = m.activity_completeness_ratio ?? 1;
+  const clutterRatio = m.clutter_match_ratio ?? 1;
+  return [
+    auditSubmetric(
+      'interior.craft',
+      'Room Activity & Surface Craft',
+      0.65 * actRatio + 0.35 * clutterRatio,
+      20,
+      actRatio,
+      1,
+      `${Math.round(actRatio * 100)}% room activities, ${Math.round(clutterRatio * 100)}% surface clutter match`,
+    ),
+    auditSubmetric(
+      'interior.lighting',
+      'Runtime Light Fixtures & Daylight Openings',
+      0.7 * ramp(m.light_fixture_count, 0, 2) + 0.3 * ramp(windowOpenings, 0, 2),
+      15,
+      m.light_fixture_count,
+      2,
+      `${m.light_fixture_count} runtime light fixture(s), ${windowOpenings} window opening(s)`,
+    ),
+    auditSubmetric(
+      'interior.volume',
+      'Spatial Volume & Architectural Shell',
+      0.5 * ramp(m.volume_feature_count, 0, 2) + 0.5 * ramp(m.shell_layer_count, 1, 4),
+      15,
+      m.volume_feature_count,
+      2,
+      `${m.volume_feature_count} volume feature(s), ${m.shell_layer_count}/5 shell layers`,
+    ),
+  ];
+};
+
+/** Scores room craft, runtime lighting, organic calibration, circulation, hooks, and integrity. */
 const buildSubmetrics = (
   m: InteriorAuditMetrics,
   hookDiv: number,
+  windowOpenings: number,
 ): readonly AuditSubmetricShape[] => [
-  auditSubmetric(
-    'interior.volume',
-    'Spatial Volume & 5-Layer Shell',
-    0.6 * ramp(m.volume_feature_count, 1, 3) + 0.4 * ramp(m.shell_layer_count, 2, 5),
-    20,
-    m.volume_feature_count,
-    3,
-    `${m.volume_feature_count} volume feature(s), ${m.shell_layer_count}/5 shell layers`,
-  ),
-  auditSubmetric(
-    'interior.lighting',
-    'Runtime Light Fixtures & Sunlit Openings',
-    0.65 * ramp(m.light_fixture_count + 2 * m.sunlit_opening_count, 0, 2) +
-      0.35 * ramp(m.sunlit_opening_count, 0.5, 1.5),
-    20,
-    m.light_fixture_count,
-    2,
-    `${m.light_fixture_count} light fixture(s), ${m.sunlit_opening_count} sunlit opening(s)`,
-  ),
+  ...buildCraftAndVolumeMetrics(m, windowOpenings),
   auditSubmetric(
     'interior.organic',
     'Style DNA Organic Calibration',
     clamp01(1 - ramp(m.organic_calibration_delta, 0.1, 0.55)),
-    15,
+    10,
     m.organic_calibration_delta,
     0,
     `delta ${m.organic_calibration_delta.toFixed(2)} from style_dna target`,
@@ -334,7 +385,7 @@ const buildSubmetrics = (
     'interior.playable',
     'Playable & Spatial Audio Hooks',
     0.5 * ramp(m.playable_hook_count, 2, 6) + 0.5 * hookDiv,
-    15,
+    10,
     m.playable_hook_count,
     5,
     `${m.playable_hook_count} hook(s), ${Math.round(hookDiv * 100)}% kind diversity`,
@@ -350,11 +401,26 @@ const buildSubmetrics = (
   ),
 ];
 
-/** Evaluates interior quality audit across spatial volume, runtime lights, organic DNA, BFS clear_path, and hooks. */
+/** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
   const { room, ir, circulation, sunShafts, playableMeta, nbt } = input;
   const clearStats = computeClearPathStats(room, circulation);
   const irHeadroom = computeMinHeadroom(room, ir.boxes, circulation.clear_path_cells);
+  const area = Math.max(
+    1,
+    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
+  );
+  const activity = evaluateRoomActivities(room);
+  const finishCheck = checkFinishAppropriateness(
+    room.kind,
+    room.room_id,
+    room.architecture,
+    room.room_palette,
+    area,
+  );
+  const windowOpenings = room.openings.filter(
+    (o) => o.kind === 'window' || o.kind === 'bay_window' || o.kind === 'arcade',
+  ).length;
   const metrics: InteriorAuditMetrics = {
     volume_feature_count: room.volumes.length,
     shell_layer_count: countShellLayers(room),
@@ -368,9 +434,12 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
       ? nbt.clearance.blocked_opening_count
       : countBlockedOpenings(room, ir),
     playable_hook_count: playableMeta.hooks.length,
+    activity_completeness_ratio: activity.ratio,
+    clutter_match_ratio: computeClutterMatchRatio(ir),
+    finish_appropriate: finishCheck.passed,
   };
-  const hard_gates = buildGates(metrics, input, clearStats.doorsConnected);
-  const submetrics = buildSubmetrics(metrics, hookDiversityRatio(playableMeta));
+  const hard_gates = buildGates(metrics, input, clearStats.doorsConnected, finishCheck);
+  const submetrics = buildSubmetrics(metrics, hookDiversityRatio(playableMeta), windowOpenings);
   const allGatesPass = hard_gates.every((g) => g.passed);
   const rawScore = Math.round(submetrics.reduce((sum, s) => sum + s.score, 0));
   const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, rawScore));

@@ -17,6 +17,7 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
   type InteriorRoomInput,
+  type InteriorRoomPalette,
   type InteriorStairSpan,
   type InteriorSubVoxelIR,
 } from './contract';
@@ -330,6 +331,42 @@ const assertAuthoredTiles = (ownerPath: string, input: InteriorRoomInput): void 
   }
 };
 
+const sampleTileAt = (
+  state: EvalState,
+  x: number,
+  y: number,
+  z: number,
+  face: 'top' | 'side' | 'bottom',
+): string | undefined => {
+  const v = voxelAt(state, x, y, z);
+  if (v <= 0) return undefined;
+  const desc = describeBlockState(state.states[v] ?? '');
+  if (!desc.solidOpaque) return undefined;
+  return desc[face];
+};
+
+const sampleRoomPalette = (state: EvalState, room: StructureRoomMeta): InteriorRoomPalette => {
+  const midX = Math.floor((room.from[0] + room.to[0]) * 0.5);
+  const midZ = Math.floor((room.from[2] + room.to[2]) * 0.5);
+  const wallY = Math.min(room.to[1] - 1, room.from[1] + 2);
+  const floor =
+    sampleTileAt(state, midX, room.from[1], midZ, 'top') ??
+    sampleTileAt(state, room.from[0] + 1, room.from[1], room.from[2] + 1, 'top');
+  const wall =
+    sampleTileAt(state, midX, wallY, room.from[2], 'side') ??
+    sampleTileAt(state, room.from[0], wallY, midZ, 'side');
+  const trim = sampleTileAt(state, room.from[0], wallY, room.from[2], 'side');
+  const plinth = sampleTileAt(state, room.from[0], room.from[1] + 1, room.from[2], 'side');
+  const ceiling = sampleTileAt(state, midX, room.to[1], midZ, 'bottom');
+  return {
+    ...(floor ? { floor } : {}),
+    ...(wall ? { wall } : {}),
+    ...(trim ? { trim } : {}),
+    ...(plinth ? { plinth } : {}),
+    ...(ceiling ? { ceiling } : {}),
+  };
+};
+
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
@@ -339,7 +376,8 @@ const compileSingleInterior = (
   rooms: readonly StructureRoomMeta[],
   roomStairs: readonly InteriorStairSpan[],
 ): CompiledInteriorRoom => {
-  const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs);
+  const roomPalette = sampleRoomPalette(state, room);
+  const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
   const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
@@ -399,7 +437,10 @@ const disambiguateRoomLights = (
       ...compiled.playable_meta,
       hooks: compiled.playable_meta.hooks.map((h) =>
         h.kind === 'toggle_light' && h.light_id.startsWith(oldPrefix)
-          ? { ...h, light_id: `${newPrefix}${h.light_id.slice(oldPrefix.length)}` }
+          ? {
+              ...h,
+              light_id: `${newPrefix}${h.light_id.slice(oldPrefix.length)}`,
+            }
           : h,
       ),
     },

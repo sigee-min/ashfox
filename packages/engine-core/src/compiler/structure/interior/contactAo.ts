@@ -1,12 +1,27 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
+import type { StructureLightingField } from '../contract';
 import { DIRS6 } from '../gridQuery';
-import { FACE_CORNER_TABLE } from '../mesh/lighting';
-import type { InteriorSubVoxelIR, StyleDnaMood, SubVoxelBoxIR } from './contract';
+import { FACE_BASIS, FACE_CORNER_TABLE, sampleSkyVisibilitySmooth } from '../mesh/lighting';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorSubVoxelIR,
+  type StyleDnaMood,
+  type SubVoxelBoxIR,
+} from './contract';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
+const U = SUBVOXEL_UNITS_PER_BLOCK;
+
+/** Reach of the unified ambient/contact occlusion field in 1/16 sub-voxel units (0.875 m). */
+const OCCLUSION_RADIUS_16 = 14;
+const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
+const CONTACT_RADIUS_SQ = 20;
+
 const CASTER_TAGS = new Set(
-  'leg,baseboard,plinth,beam,truss,pillar,furniture,chair,table'.split(','),
+  'leg,baseboard,plinth,beam,truss,pillar,furniture,chair,table,bed,cabinet,wardrobe,counter,barrel,fireplace,bench,stove,anvil,loom,woodpile,trough,partition,wainscot,corner_post,carcass,frame,jamb,hearth,shelf,cradle,sack,basket'.split(
+    ',',
+  ),
 );
 
 /** Mood-calibrated contact AO strength, used when `lighting { contact_ao_strength }` is absent. */
@@ -29,69 +44,162 @@ const isEmissiveBox = (b: SubVoxelBoxIR): boolean =>
     .some((k) => (b.semantic_tag ?? '').toLowerCase().includes(k));
 
 const isContactCaster = (box: SubVoxelBoxIR): boolean => {
+  if (box.layer === 'translucent' || isEmissiveBox(box)) return false;
   if (box.contact_ao !== undefined) return true;
   const tag = (box.semantic_tag ?? '').toLowerCase();
   if (tag.length === 0) return false;
+  if (tag.startsWith('floor_') || tag.startsWith('rug') || tag.startsWith('drapery')) return false;
   for (const t of CASTER_TAGS) if (tag.includes(t)) return true;
   return false;
 };
 
-const boxDistSq16 = (box: SubVoxelBoxIR, x16: number, y16: number, z16: number): number => {
+interface CasterEntry {
+  readonly box: SubVoxelBoxIR;
+  readonly weight: number;
+  readonly cos: number;
+  readonly negSin: number;
+  readonly minX: number;
+  readonly minY: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  readonly maxZ: number;
+}
+
+const buildCasterEntry = (box: SubVoxelBoxIR): CasterEntry => {
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
-  const [lx, ly, lz] = rotateBoxCorner(x16, y16, z16, box.pivot_16, cos, -sin);
-  const dx = Math.max(0, box.from_16[0] - lx, lx - box.to_16[0]);
-  const dy = Math.max(0, box.from_16[1] - ly, ly - box.to_16[1]);
-  const dz = Math.max(0, box.from_16[2] - lz, lz - box.to_16[2]);
+  const pad = Math.abs(box.rotation_y_deg ?? 0) > 0.01 ? 8 : 0;
+  return {
+    box,
+    weight: box.contact_ao ?? 0.55,
+    cos,
+    negSin: -sin,
+    minX: box.from_16[0] - pad - OCCLUSION_RADIUS_16,
+    minY: box.from_16[1] - OCCLUSION_RADIUS_16,
+    minZ: box.from_16[2] - pad - OCCLUSION_RADIUS_16,
+    maxX: box.to_16[0] + pad + OCCLUSION_RADIUS_16,
+    maxY: box.to_16[1] + OCCLUSION_RADIUS_16,
+    maxZ: box.to_16[2] + pad + OCCLUSION_RADIUS_16,
+  };
+};
+
+const casterDistSq16 = (c: CasterEntry, x16: number, y16: number, z16: number): number => {
+  if (
+    x16 < c.minX ||
+    x16 > c.maxX ||
+    y16 < c.minY ||
+    y16 > c.maxY ||
+    z16 < c.minZ ||
+    z16 > c.maxZ
+  ) {
+    return Infinity;
+  }
+  const [lx, ly, lz] = rotateBoxCorner(x16, y16, z16, c.box.pivot_16, c.cos, c.negSin);
+  const dx = Math.max(0, c.box.from_16[0] - lx, lx - c.box.to_16[0]);
+  const dy = Math.max(0, c.box.from_16[1] - ly, ly - c.box.to_16[1]);
+  const dz = Math.max(0, c.box.from_16[2] - lz, lz - c.box.to_16[2]);
   return dx * dx + dy * dy + dz * dz;
 };
 
-const sampleContactAo = (
-  casters: readonly SubVoxelBoxIR[],
-  aoStrength: number,
-  pt: Vec3,
+const sampleOcclusionAtPoint = (
+  casters: readonly CasterEntry[],
+  x: number,
+  y: number,
+  z: number,
   skipId: string,
 ): number => {
-  let occl = 0;
+  let nearOccl = 0;
+  let midOccl = 0;
   for (const c of casters) {
-    if (c.id === skipId) continue;
-    const d2 = boxDistSq16(c, pt[0], pt[1], pt[2]);
-    if (d2 <= 9) occl = Math.min(1, occl + (c.contact_ao ?? 0.55) * (1 - d2 / 10));
+    if (c.box.id === skipId) continue;
+    const d2 = casterDistSq16(c, x, y, z);
+    if (d2 >= OCCLUSION_RADIUS_SQ) continue;
+    if (d2 <= CONTACT_RADIUS_SQ) {
+      nearOccl = Math.min(1, nearOccl + c.weight * (1 - d2 / (CONTACT_RADIUS_SQ + 1)));
+    } else {
+      const falloff = 1 - Math.sqrt(d2) / OCCLUSION_RADIUS_16;
+      midOccl = Math.min(0.65, midOccl + c.weight * 0.42 * falloff);
+    }
   }
-  return clamp01(1 - occl * aoStrength);
+  return Math.min(1, nearOccl * 0.72 + midOccl * 0.55);
+};
+
+/**
+ * Multi-sample 0.5–1.0 m ambient + contact occlusion combined with unified directional
+ * sky visibility (matching the voxel shell's StructureLightingField).
+ */
+const sampleUnifiedOcclusion = (
+  casters: readonly CasterEntry[],
+  aoStrength: number,
+  pt: Vec3,
+  nrm: Vec3,
+  skipId: string,
+  lighting?: StructureLightingField,
+): number => {
+  const [px, py, pz] = pt;
+  const [nx, ny, nz] = nrm;
+  const o0 = sampleOcclusionAtPoint(casters, px + nx * 0.6, py + ny * 0.6, pz + nz * 0.6, skipId);
+  const o1 = sampleOcclusionAtPoint(casters, px + nx * 5.0, py + ny * 5.0, pz + nz * 5.0, skipId);
+  const o2 = sampleOcclusionAtPoint(
+    casters,
+    px + nx * 10.0,
+    py + ny * 10.0,
+    pz + nz * 10.0,
+    skipId,
+  );
+  const occl = clamp01(o0 * 0.55 + o1 * 0.3 + o2 * 0.15);
+  const aoFactor = clamp01(1 - occl * aoStrength);
+  if (!lighting) return aoFactor;
+  const sky = sampleSkyVisibilitySmooth(
+    lighting,
+    (px + nx * 4.0) / U,
+    (py + ny * 4.0) / U,
+    (pz + nz * 4.0) / U,
+  );
+  // Subtle directional sky-visibility blend (0.65..1.0) so interior furniture matches shell shading.
+  const skyFactor = 0.65 + 0.35 * sky;
+  return clamp01(aoFactor * skyFactor);
 };
 
 const bakeBoxContactAo = (
   box: SubVoxelBoxIR,
-  casters: readonly SubVoxelBoxIR[],
+  casters: readonly CasterEntry[],
   aoStrength: number,
+  lighting?: StructureLightingField,
 ): Float32Array => {
   const ao = new Float32Array(24);
   if (isEmissiveBox(box)) return ao.fill(1);
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   for (let f = 0; f < 6; f += 1) {
-    const tbl = FACE_CORNER_TABLE[DIRS6[f]!];
+    const dir = DIRS6[f]!;
+    const tbl = FACE_CORNER_TABLE[dir];
+    const baseN = FACE_BASIS[dir].normal;
+    const nrm = rotateBoxCorner(baseN[0], baseN[1], baseN[2], [0, 0, 0], cos, sin);
     for (let c = 0; c < 4; c += 1) {
       const k = c * 3;
       const vx = tbl[k]! ? box.to_16[0] : box.from_16[0];
       const vy = tbl[k + 1]! ? box.to_16[1] : box.from_16[1];
       const vz = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
       const pt = rotateBoxCorner(vx, vy, vz, box.pivot_16, cos, sin);
-      ao[f * 4 + c] = sampleContactAo(casters, aoStrength, pt, box.id);
+      ao[f * 4 + c] = sampleUnifiedOcclusion(casters, aoStrength, pt, nrm, box.id, lighting);
     }
   }
   return ao;
 };
 
 /**
- * Per-corner linear contact AO (6 faces x 4 corners per SubVoxelBoxIR). A view-independent
- * occlusion scalar only: no face shade, bounce or sun light is baked into COLOR_0.
+ * Per-corner linear occlusion (6 faces x 4 corners per SubVoxelBoxIR) combining 0.5–1.0 m
+ * multi-sample contact/ambient occlusion with unified directional sky visibility.
  */
 export const bakeSubVoxelContactAo = (
   ir: InteriorSubVoxelIR,
   aoStrength: number,
+  lighting?: StructureLightingField,
 ): ReadonlyMap<string, Float32Array> => {
-  const casters = ir.boxes.filter(isContactCaster);
+  const casters = ir.boxes.filter(isContactCaster).map(buildCasterEntry);
   const result = new Map<string, Float32Array>();
-  for (const box of ir.boxes) result.set(box.id, bakeBoxContactAo(box, casters, aoStrength));
+  for (const box of ir.boxes) {
+    result.set(box.id, bakeBoxContactAo(box, casters, aoStrength, lighting));
+  }
   return result;
 };

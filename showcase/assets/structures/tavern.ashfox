@@ -72,9 +72,11 @@ structure tavern {
           dining_set feast_table { size = (2, 1); seats = 4; facing = north; }
           story tavern_meal { on = feast_table; }
         }
-        corner {
-          on = se;
-          barrel_rack { size = (2, 1); }
+        centerpiece {
+          on = center;
+          table common_table { size = (2, 1); }
+          chair { on = south; }
+          story tavern_meal { on = common_table; }
         }
         chandelier taproom_light { on = center; drop = 1; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }

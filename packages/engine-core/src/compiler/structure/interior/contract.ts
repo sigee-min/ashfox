@@ -1,8 +1,4 @@
-import {
-  assertClosedKeys,
-  type AuditQualityGrade,
-  type AuditSubmetricShape,
-} from '@ashfox/internal-contracts';
+import { assertClosedKeys } from '@ashfox/internal-contracts';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type {
   AcousticSpace,
@@ -49,7 +45,14 @@ export type WainscotStyle =
   'none' | 'paneled' | 'shoji_lattice' | 'tech_ribbed' | 'stone_dado' | 'brick_dado';
 export type CeilingStyle = 'flat' | 'beamed' | 'coffered' | 'vault' | 'slatted' | 'open_truss';
 export type FloorPatternStyle =
-  'plank' | 'tatami' | 'grate' | 'tile' | 'stone_slab' | 'herringbone';
+  | 'plank'
+  | 'tatami'
+  | 'grate'
+  | 'tile'
+  | 'stone_slab'
+  | 'herringbone'
+  | 'flagstone'
+  | 'packed_earth';
 export type MoldingStyle =
   'none' | 'timber_cornice' | 'stone_cornice' | 'strip_light' | 'neon_channel';
 
@@ -141,6 +144,20 @@ export type InteriorVolumeSpec =
   | AlcoveVolumeSpec
   | PartitionVolumeSpec;
 
+export type CraftPropKind =
+  | 'cooking_stove'
+  | 'pot_rack'
+  | 'washstand'
+  | 'loom'
+  | 'woodpile'
+  | 'grain_sacks'
+  | 'linen_basket'
+  | 'spice_shelf'
+  | 'tool_rack'
+  | 'quench_trough'
+  | 'anvil'
+  | 'bench';
+
 export type InteriorPropKind =
   | 'table'
   | 'l_counter'
@@ -171,7 +188,8 @@ export type InteriorPropKind =
   | 'rug'
   | 'pendant'
   | 'chandelier'
-  | 'custom_prop';
+  | 'custom_prop'
+  | CraftPropKind;
 export type MountSurface = 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
 
 export interface InteriorPropSpec {
@@ -251,6 +269,7 @@ export interface InteriorStairSpan {
   readonly step_cells: readonly IntVec3[];
   readonly entry_cells: readonly IntVec3[];
   readonly exit_cells: readonly IntVec3[];
+  readonly rail_cells?: readonly IntVec3[];
 }
 
 export interface InteriorRoomInput {
@@ -258,6 +277,7 @@ export interface InteriorRoomInput {
   readonly kind: string;
   readonly style_dna: StyleDna;
   readonly architecture: InteriorArchitectureSpec;
+  readonly room_palette?: InteriorRoomPalette;
   readonly bounds_from: IntVec3;
   readonly bounds_to: IntVec3;
   readonly openings: readonly InteriorOpeningSpan[];
@@ -385,36 +405,13 @@ export interface PlayableInteriorMeta {
   readonly walkable_ratio: number;
 }
 
-export interface InteriorAuditMetrics {
-  readonly volume_feature_count: number;
-  readonly shell_layer_count: number;
-  readonly light_fixture_count: number;
-  readonly sunlit_opening_count: number;
-  readonly organic_calibration_delta: number;
-  readonly clear_path_ratio: number;
-  readonly min_headroom_b: number;
-  readonly floating_block_count: number;
-  readonly blocked_opening_count: number;
-  readonly playable_hook_count: number;
-}
-
-export interface InteriorAuditGate {
-  readonly id: string;
-  readonly passed: boolean;
-  readonly message: string;
-  readonly fix: string;
-  readonly targets?: readonly string[];
-}
-
-export interface InteriorAuditReport {
-  readonly schema_version: 1;
-  readonly passed: boolean;
-  readonly score: number;
-  readonly grade: AuditQualityGrade;
-  readonly hard_gates: readonly InteriorAuditGate[];
-  readonly submetrics: readonly AuditSubmetricShape[];
-  readonly metrics: InteriorAuditMetrics;
-}
+import type { InteriorRoomPalette } from './auditTypes';
+export {
+  type InteriorAuditGate,
+  type InteriorAuditMetrics,
+  type InteriorAuditReport,
+  type InteriorRoomPalette,
+} from './auditTypes';
 
 export class InteriorContractError extends Error {
   constructor(

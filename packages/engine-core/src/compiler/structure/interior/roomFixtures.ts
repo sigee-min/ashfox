@@ -40,6 +40,7 @@ const toStairEntry = (s: StructureStairMeta): StairEntry => {
       step_cells: s.stepCells,
       entry_cells: s.entryCells,
       exit_cells: s.exitCells,
+      ...(s.railCells && s.railCells.length > 0 ? { rail_cells: s.railCells } : {}),
     },
   };
 };

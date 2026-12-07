@@ -44,14 +44,20 @@ structure thatch_cottage {
       from = (1b, 1b); size = (10b, 7b); kind = living; plinth = fieldstone; floor = floor_plank; wall = daub; frame = timber; ceiling = floor_plank;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = none; ceiling = beamed; }
         alcove crock_niche { kind = display; wall = west; at = 1; width = 1; height = 2; }
         platform hearth_step {
           on = ne; size = (2, 2); height = 0.25b; step_facing = south;
           barrel_rack { size = (1, 1); }
+          grain_sacks cottage_sacks { size = (1, 1); }
         }
         hearth_lounge cottage_hearth { on = nw; }
+        corner {
+          on = sw;
+          woodpile cottage_wood { size = (1, 1); }
+        }
         study_nook cottage_desk { on = se; }
+        spice_shelf cottage_spices { on = north; size = (1, 1); }
         pendant hearth_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }

@@ -2,7 +2,12 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
 import { BatchStore, type BatchDraft } from '../mesh/batch';
-import type { StructureBakedBatch, StructureGrid, StructurePropInstance } from '../contract';
+import type {
+  StructureBakedBatch,
+  StructureGrid,
+  StructureLightingField,
+  StructurePropInstance,
+} from '../contract';
 import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import {
@@ -296,6 +301,7 @@ export const emitInteriorBakedMeshes = (
   batches: BatchStore,
   customModels: Readonly<Record<string, CompiledModel>>,
   maxY: number,
+  lighting?: StructureLightingField,
 ): readonly StructurePropInstance[] => {
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return [];
@@ -303,7 +309,7 @@ export const emitInteriorBakedMeshes = (
   const occ = buildInteriorOcclusionCtx(grid, maxY);
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
-    const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength);
+    const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength, lighting);
     const partitions = room.ir.boxes.filter(
       (b) =>
         b.layer === 'opaque' &&

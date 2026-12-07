@@ -87,7 +87,7 @@ export const buildRugBoxes = (
   mat: StyleMaterials,
 ): readonly LocalBoxDraft[] => {
   const [mw, md] = [Math.min(4, w16 * 0.2), Math.min(4, d16 * 0.2)];
-  const rows: BoxRow[] = [
+  return toBoxes([
     ['border', 0.8, 0, 1.0, w16 - 0.8, 0.42, d16 - 1.0, mat.darkWood],
     ['inlay_n', 1.6, 0.22, 1.7, w16 - 1.6, 0.48, 2.2, mat.accent],
     ['inlay_s', 1.6, 0.22, d16 - 2.2, w16 - 1.6, 0.48, d16 - 1.7, mat.accent],
@@ -105,14 +105,9 @@ export const buildRugBoxes = (
       d16 / 2 + md * 0.5,
       mat.trim,
     ],
-  ];
-  for (let x = 1.4; x <= w16 - 2.0; x += 1.35) {
-    rows.push(
-      [`fringe_n_${Math.round(x * 10)}`, x, 0, 0.15, x + 0.85, 0.28, 1.0, mat.trim],
-      [`fringe_s_${Math.round(x * 10)}`, x, 0, d16 - 1.0, x + 0.85, 0.28, d16 - 0.15, mat.trim],
-    );
-  }
-  return toBoxes(rows);
+    ['fringe_n', 1.2, 0, 0.2, w16 - 1.2, 0.28, 1.0, mat.trim],
+    ['fringe_s', 1.2, 0, d16 - 1.0, w16 - 1.2, 0.28, d16 - 0.2, mat.trim],
+  ]);
 };
 
 export const buildBedBoxes = (

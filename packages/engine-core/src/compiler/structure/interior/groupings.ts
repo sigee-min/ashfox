@@ -117,7 +117,7 @@ const buildHearthLoungeItems = (
       gd: 4,
       items: [
         { key: 'fireplace', kind: 'fireplace', lx: 1, lz: 0, size: [2, 1], facing: 'south' },
-        { key: 'rug', kind: 'rug', lx: 0, lz: 1, size: [4, 2], facing: 'south' },
+        { key: 'rug', kind: 'rug', lx: 1, lz: 1, size: [2, 2], facing: 'south' },
         { key: 'low_table', kind: 'low_table', lx: 1, lz: 2, size: [2, 1], facing: 'south' },
         { key: 'sofa', kind: 'sofa', lx: 1, lz: 3, size: [2, 1], facing: 'north' },
         { key: 'chair', kind: 'chair', lx: 0, lz: 2, size: [1, 1], facing: 'east' },
@@ -129,7 +129,7 @@ const buildHearthLoungeItems = (
     gd: 3,
     items: [
       { key: 'fireplace', kind: 'fireplace', lx: 0, lz: 0, size: [2, 1], facing: 'south' },
-      { key: 'rug', kind: 'rug', lx: 0, lz: 1, size: [3, 2], facing: 'south' },
+      { key: 'rug', kind: 'rug', lx: 0, lz: 1, size: [2, 1], facing: 'south' },
       { key: 'low_table', kind: 'low_table', lx: 0, lz: 2, size: [2, 1], facing: 'south' },
       { key: 'chair', kind: 'chair', lx: 2, lz: 2, size: [1, 1], facing: 'west' },
     ],

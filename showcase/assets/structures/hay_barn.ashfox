@@ -43,7 +43,7 @@ structure hay_barn {
       from = (1b, 1b); size = (10b, 9b); kind = workshop; plinth = sill_stone; floor = plank; wall = red_boards; frame = timber; ceiling = plank;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        architecture { floor_pattern = packed_earth; baseboard = none; wainscot = none; ceiling = open_truss; }
         platform hay_dais {
           on = ne; size = (3, 2); height = 0.25b; step_facing = south;
           alcove harvest_shrine { kind = shrine; wall = east; width = 2; height = 2; }
@@ -51,7 +51,12 @@ structure hay_barn {
         wall_line {
           on = west;
           barrel_rack { size = (2, 1); }
-          cabinet { size = (2, 1); }
+          grain_sacks barn_grain { size = (1, 1); }
+          tool_rack barn_tools { size = (1, 1); }
+        }
+        corner {
+          on = sw;
+          woodpile barn_wood { size = (1, 1); }
         }
         centerpiece {
           on = se;
@@ -68,13 +73,14 @@ structure hay_barn {
       from = (10b, 1b); size = (5b, 9b); kind = workshop; plinth = sill_stone; floor = plank; wall = red_boards; frame = timber; ceiling = plank;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        architecture { floor_pattern = packed_earth; baseboard = none; wainscot = none; ceiling = open_truss; }
         platform feed_step {
           on = north; size = (2, 1); height = 0.25b; step_facing = south;
           alcove tack_niche { kind = display; wall = north; width = 2; height = 2; }
         }
         wall_line {
           on = east;
+          grain_sacks feed_sacks { size = (1, 1); }
           cabinet { size = (2, 1); }
         }
         centerpiece {

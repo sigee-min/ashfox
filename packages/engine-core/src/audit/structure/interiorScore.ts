@@ -113,7 +113,10 @@ export const computeLitInteriorRatio = (
 };
 
 const scoreInteriorSpecs = (
-  specs: readonly { readonly metric: AuditSubmetricShape; readonly fix: string }[],
+  specs: readonly {
+    readonly metric: AuditSubmetricShape;
+    readonly fix: string;
+  }[],
 ) => {
   const metrics = specs.map((s) => s.metric);
   const deductions: StructureAuditDeduction[] = [];
@@ -146,7 +149,10 @@ const interiorItem = (
   target: number,
   detail: string,
   fix: string,
-) => ({ metric: auditSubmetric(id, label, ratio, maxScore, val, target, detail), fix });
+) => ({
+  metric: auditSubmetric(id, label, ratio, maxScore, val, target, detail),
+  fix,
+});
 
 const interiorRatios = (
   grid: StructureGrid,
@@ -178,7 +184,10 @@ export const buildInteriorSemanticGates = (grid: StructureGrid): readonly Struct
   if (interiors.length === 0) return [];
   return SEMANTIC_INTERIOR_GATE_IDS.map((gateId) => {
     const failed = interiors
-      .map((r) => ({ roomId: r.room_id, gate: r.audit.hard_gates.find((g) => g.id === gateId) }))
+      .map((r) => ({
+        roomId: r.room_id,
+        gate: r.audit.hard_gates.find((g) => g.id === gateId),
+      }))
       .filter((x): x is { roomId: string; gate: NonNullable<typeof x.gate> } =>
         Boolean(x.gate && !x.gate.passed),
       );
@@ -216,12 +225,26 @@ const furnishingOverride = (
   furnitureKinds: number,
 ): { readonly ratio: number; readonly detail: string } => {
   const fails = countInteriorSemanticFailures(grid);
+  const interiors = grid.interiors ?? [];
   const baseDetail = `${furnitureCount} furniture blocks across ${furnitureKinds} types`;
-  if (fails === 0) return { ratio: baseRatio, detail: baseDetail };
-  return {
-    ratio: Math.min(baseRatio, 0.35),
-    detail: `${baseDetail} (${fails} semantic gate failure(s))`,
-  };
+  if (fails > 0) {
+    return {
+      ratio: Math.min(baseRatio, 0.35),
+      detail: `${baseDetail} (${fails} semantic gate failure(s))`,
+    };
+  }
+  if (interiors.length === 0) return { ratio: baseRatio, detail: baseDetail };
+  const avgAct =
+    interiors.reduce((sum, r) => sum + (r.audit.metrics.activity_completeness_ratio ?? 1), 0) /
+    interiors.length;
+  const finishFails = interiors.filter((r) => r.audit.metrics.finish_appropriate === false).length;
+  const craftRatio =
+    finishFails > 0 ? Math.min(baseRatio * 0.6, avgAct) : 0.55 * baseRatio + 0.45 * avgAct;
+  const extra =
+    finishFails > 0
+      ? `, ${Math.round(avgAct * 100)}% activity, ${finishFails} finish mismatch(es)`
+      : `, ${Math.round(avgAct * 100)}% room activities`;
+  return { ratio: round4(craftRatio), detail: `${baseDetail}${extra}` };
 };
 
 /** Evaluates Pillar 3: Interior Circulation & Lighting (25 pts). */

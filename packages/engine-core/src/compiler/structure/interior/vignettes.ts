@@ -14,6 +14,7 @@ import {
   type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
+import type { HouseholdProfile } from './roomProfile';
 
 const buildTavernMeal = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('plate', 3, 0, 4, 10, 0.5, 11, mat.trim),
@@ -188,17 +189,43 @@ interface StoryCompileResult {
   readonly hooks: readonly PlayableInteriorHook[];
 }
 
-/** Compiles a narrative story micro-vignette seated at exact 1/16 surface_y_16. */
+const buildHouseholdOverlays = (
+  profile: HouseholdProfile | undefined,
+  mat: StyleMaterials,
+): readonly LocalBoxDraft[] => {
+  if (!profile) return [];
+  const out: LocalBoxDraft[] = [];
+  if (profile.householdSize >= 3) {
+    out.push(
+      box16('extra_mug', 0.8, 0, 1.2, 2.6, 2.8, 3.0, mat.trim),
+      box16('extra_bowl', 12.2, 0, 12.0, 14.8, 1.2, 14.6, mat.wood),
+    );
+  }
+  if (profile.wealth === 'prosperous') {
+    out.push(box16('brass_goblet', 1.2, 0, 12.4, 2.8, 3.0, 14.0, 'gold_block'));
+  }
+  if (profile.trade === 'smith') {
+    out.push(box16('smith_horseshoe', 12.2, 0, 1.2, 14.8, 0.9, 3.6, mat.metal));
+  } else if (profile.trade === 'merchant' || profile.trade === 'innkeeper') {
+    out.push(box16('coin_stack', 13.0, 0, 1.2, 14.4, 1.3, 2.6, 'gold_block'));
+  } else if (profile.trade === 'farmer') {
+    out.push(box16('herb_sprig', 0.8, 0, 11.8, 3.2, 1.2, 14.2, 'leaves'));
+  }
+  return out;
+};
+
+/** Compiles a household-profile-driven narrative vignette seated at exact 1/16 surface_y_16. */
 export const compileStoryVignette = (
   spec: InteriorStorySpec,
   styleDna: StyleDna,
   roomSeed: number,
+  household?: HouseholdProfile,
 ): StoryCompileResult => {
   const mat = materialsForStyle(styleDna.furn, styleDna.mood);
   const seed = spec.seed ?? roomSeed;
   const rotDeg = signedSeed(seed, `story:${spec.id}`) * 10 * styleDna.organic;
   const origin16: Vec3 = [spec.center_xz_16[0] - 8, spec.surface_y_16, spec.center_xz_16[1] - 8];
-  const drafts = STORY_BUILDERS[spec.kind](mat);
+  const drafts = [...STORY_BUILDERS[spec.kind](mat), ...buildHouseholdOverlays(household, mat)];
   const boxes = finalizeLocalBoxes(spec.id, drafts, origin16, 16, 16, spec.facing, rotDeg).map(
     (b) => ({ ...b, semantic_tag: `story:${spec.kind}` }),
   );
