@@ -80,10 +80,10 @@ const LODS = [0, 1, 2] as const;
  *   wall then covers too. The overlap is enclosed between two solids, never visible.
  */
 const RECORDED = {
-  lodVertices: [129104, 30828, 8404],
-  lodTriangles: [64552, 15414, 4202],
-  g3NonManifoldEdges: 1649,
-  g4CoarseSameLodWallOverlapM2: [304, 1040],
+  lodVertices: [127748, 30820, 8400],
+  lodTriangles: [63874, 15410, 4200],
+  g3NonManifoldEdges: 1487,
+  g4CoarseSameLodWallOverlapM2: [300, 1040],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {

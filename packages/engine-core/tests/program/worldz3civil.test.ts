@@ -250,13 +250,23 @@ const assertRoadSlabsAndStairsSafe = (prod: WorldProduct, label: string): void =
   const hf = prod.heightfield;
   const blocks = prod.civilBlocks ?? [];
   const roadSlabs = blocks.filter((b) => b.kind === 'road_slope' && b.shape === 'slab');
-  const roadStairs = blocks.filter((b) => b.kind === 'staircase' && b.shape === 'stair');
+  const roadStairs = blocks.filter(
+    (b) => b.kind === 'staircase' && b.shape === 'stair' && b.half !== undefined,
+  );
   assert.ok(roadSlabs.length > 0, `${label}: expected 0.5m road_slope slabs on gentle road slopes`);
+  const slopeTopByCol = new Map<string, number>();
   for (const blk of [...roadSlabs, ...roadStairs]) {
+    const expectedTop = blk.shape === 'slab' ? blk.y + 0.5 : blk.y + 0.75;
+    const colKey = `${blk.x},${blk.z}`;
+    slopeTopByCol.set(colKey, Math.max(slopeTopByCol.get(colKey) ?? -Infinity, expectedTop));
     if (blk.kind === 'road_slope') {
       assert.equal(blk.half, 'bottom', `${label}: road_slope slab must use half='bottom'`);
     }
     const [wx, wz] = [blk.x + 0.5, blk.z + 0.5];
+    assert.ok(
+      navSurfaceY(prod, wx, wz) >= expectedTop - 1e-3,
+      `${label}: navSurfaceY(${wx},${wz})=${navSurfaceY(prod, wx, wz)} buried below road ${blk.shape} top ${expectedTop}`,
+    );
     assert.equal(
       Boolean(findBridgeDeckAt(prod.bridges, wx, wz)),
       false,
@@ -277,6 +287,17 @@ const assertRoadSlabsAndStairsSafe = (prod: WorldProduct, label: string): void =
         );
       }
     }
+  }
+  for (const node of prod.navGraph.nodes) {
+    if (node.kind === 'cave' || node.kind === 'bridge') continue;
+    const slopeTop = slopeTopByCol.get(
+      `${Math.floor(node.position[0])},${Math.floor(node.position[2])}`,
+    );
+    if (slopeTop === undefined) continue;
+    assert.ok(
+      node.position[1] >= slopeTop - 0.02,
+      `${label}: nav node ${node.id} at y=${node.position[1]} buried inside road slope surface ${slopeTop}`,
+    );
   }
 };
 

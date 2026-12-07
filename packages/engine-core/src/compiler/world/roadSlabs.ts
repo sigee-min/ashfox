@@ -46,6 +46,17 @@ const CARDINAL_STEPS: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
+const NEIGHBOR_8_STEPS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
+
 const colKey = (ix: number, iz: number): string => `${ix},${iz}`;
 
 const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number => {
@@ -308,6 +319,129 @@ const classifyRoadColSlope = (
   return { kind: isSteep ? 'stair' : 'slab', upDx, upDz };
 };
 
+interface SlopePlan {
+  kind: 'flat' | 'slab' | 'stair';
+  readonly upDx: number;
+  readonly upDz: number;
+}
+
+const planTopY = (col: RoadColInfo, plan: SlopePlan): number => {
+  if (plan.kind === 'stair') return col.colY + 0.75;
+  return plan.kind === 'slab' ? col.colY + 0.5 : col.colY;
+};
+
+const neighborWalkTopY = (
+  ix: number,
+  iz: number,
+  input: RoadSlabsInput,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+  plans: ReadonlyMap<string, SlopePlan>,
+): number | undefined => {
+  const key = colKey(ix, iz);
+  const nb = roadCols.get(key);
+  if (nb) return planTopY(nb, plans.get(key)!);
+  const [wx, wz] = [ix + 0.5, iz + 0.5];
+  if (input.roadMask[nearestGridIdx(input, wx, wz)]! < 0.35) return undefined;
+  return sampleVoxelColumnElevation(
+    input.heights,
+    input.gridSize,
+    input.size,
+    input.chunkSize,
+    wx,
+    wz,
+  );
+};
+
+const minRoadNeighborTopY = (
+  col: RoadColInfo,
+  input: RoadSlabsInput,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+  plans: ReadonlyMap<string, SlopePlan>,
+): number => {
+  let minNb = Infinity;
+  for (const [dx, dz] of NEIGHBOR_8_STEPS) {
+    const ny = neighborWalkTopY(col.ix + dx, col.iz + dz, input, roadCols, plans);
+    if (ny !== undefined && ny < minNb) minNb = ny;
+  }
+  return minNb;
+};
+
+const demoteUnsafeSlopePlans = (
+  input: RoadSlabsInput,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+  plans: Map<string, SlopePlan>,
+): void => {
+  for (let pass = 0; pass < 6; pass += 1) {
+    let changed = false;
+    for (const [key, col] of roadCols) {
+      const plan = plans.get(key)!;
+      if (plan.kind === 'flat') continue;
+      const minNb = minRoadNeighborTopY(col, input, roadCols, plans);
+      if (planTopY(col, plan) - minNb <= 1.0 + 1e-4) continue;
+      plan.kind = plan.kind === 'stair' && col.colY + 0.5 - minNb <= 1.0 + 1e-4 ? 'slab' : 'flat';
+      changed = true;
+    }
+    if (!changed) break;
+  }
+};
+
+const emitPlannedSlopeCol = (
+  col: RoadColInfo,
+  slope: SlopePlan,
+  input: RoadSlabsInput,
+  roadCols: ReadonlyMap<string, RoadColInfo>,
+  occupiedCols: ReadonlySet<string>,
+  curbSeen: Set<string>,
+  stairs: WorldZ3VoxelStep[],
+  roadShoulders: WorldZ3BlockColumn[],
+  blocks: WorldZ3VoxelBlock[],
+): void => {
+  if (slope.kind === 'flat') return;
+  if (slope.kind === 'slab') {
+    blocks.push({
+      x: col.ix,
+      y: col.colY,
+      z: col.iz,
+      shape: 'slab',
+      half: 'bottom',
+      tile: col.tile,
+      facing: 0,
+      kind: 'road_slope',
+      ownerId: col.ownerId,
+    });
+    return;
+  }
+  const facing = uphillFacingDeg(slope.upDx, slope.upDz);
+  stairs.push({
+    x: col.ix,
+    y: col.colY,
+    z: col.iz,
+    facing: degToCardinal(facing),
+    ownerId: col.ownerId,
+  });
+  blocks.push({
+    x: col.ix,
+    y: col.colY,
+    z: col.iz,
+    shape: 'stair',
+    half: 'bottom',
+    tile: col.tile,
+    facing,
+    kind: 'staircase',
+    ownerId: col.ownerId,
+  });
+  emitFlankingRetainingCurbs(
+    col,
+    facing,
+    input,
+    roadCols,
+    occupiedCols,
+    curbSeen,
+    roadShoulders,
+    blocks,
+  );
+};
+
 /**
  * Emits matching road-material `0.5m` half-block (`slab`) steps on gentle road/lane slopes
  * and uphill-oriented `stair` blocks flanked by `stone_brick` retaining curbs on steep grades.
@@ -321,50 +455,22 @@ export const collectRoadSlopeBlocks = (
 ): void => {
   const roadCols = collectAllRoadCols(input, occupiedCols);
   if (roadCols.size === 0) return;
+  const plans = new Map<string, SlopePlan>();
+  for (const [key, col] of roadCols) {
+    const s = classifyRoadColSlope(col, roadCols);
+    plans.set(key, { kind: s.kind, upDx: s.upDx, upDz: s.upDz });
+  }
+  demoteUnsafeSlopePlans(input, roadCols, plans);
   const curbSeen = new Set<string>();
-  for (const col of roadCols.values()) {
-    const slope = classifyRoadColSlope(col, roadCols);
-    if (slope.kind === 'flat') continue;
-    if (slope.kind === 'slab') {
-      blocks.push({
-        x: col.ix,
-        y: col.colY,
-        z: col.iz,
-        shape: 'slab',
-        half: 'bottom',
-        tile: col.tile,
-        facing: 0,
-        kind: 'road_slope',
-        ownerId: col.ownerId,
-      });
-      continue;
-    }
-    const facing = uphillFacingDeg(slope.upDx, slope.upDz);
-    stairs.push({
-      x: col.ix,
-      y: col.colY,
-      z: col.iz,
-      facing: degToCardinal(facing),
-      ownerId: col.ownerId,
-    });
-    blocks.push({
-      x: col.ix,
-      y: col.colY,
-      z: col.iz,
-      shape: 'stair',
-      half: 'bottom',
-      tile: col.tile,
-      facing,
-      kind: 'staircase',
-      ownerId: col.ownerId,
-    });
-    emitFlankingRetainingCurbs(
+  for (const [key, col] of roadCols) {
+    emitPlannedSlopeCol(
       col,
-      facing,
+      plans.get(key)!,
       input,
       roadCols,
       occupiedCols,
       curbSeen,
+      stairs,
       roadShoulders,
       blocks,
     );
