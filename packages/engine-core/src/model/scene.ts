@@ -199,9 +199,9 @@ export interface PlaneNode extends NodeBase {
   kind: 'plane';
   /** Primitive-local width and height before the node transform. */
   size: Vec2;
-  /** Canonical signed face chart.  When present, exporters must use these
-   * axes instead of reconstructing an orientation from an Euler guess. */
-  basis?: Readonly<{
+  /** Canonical signed right-handed face chart frame; exporters must consume
+   * these axes directly rather than reconstructing orientation from Euler angles. */
+  basis: Readonly<{
     normal: Vec3;
     uAxis: Vec3;
     vAxis: Vec3;

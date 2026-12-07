@@ -228,10 +228,10 @@ assert.equal(metaSound.outputs.length, 1);
 const metaMod = inspectNativeSource(soundMod, 'tones.ashfox');
 assert.equal(metaMod.kind, 'module');
 
-// Structure declarations: outputs { java_structure; glb encoding = optimized; } + preview cutaway.
+// Structure declarations: outputs { java_structure; glb; } + preview cutaway.
 const structSrc = `ashfox 1
 structure kiosk {
-  outputs { java_structure; glb encoding = optimized; }
+  outputs { java_structure; glb; }
   preview cut { cutaway = 2b; camera = perspective; azimuth = 30deg; }
   size = (5b, 5b, 5b);
   palette {
@@ -255,7 +255,7 @@ const structRes = compileDirectoryWorkspace(
 assert.equal(structRes.ok, true, structRes.ok ? '' : JSON.stringify(structRes.diagnostics));
 assert.deepEqual(structRes.products[0]!.declarations.outputs, [
   { format: 'java_structure' },
-  { format: 'glb', encoding: 'optimized' },
+  { format: 'glb' },
 ]);
 assert.deepEqual(structRes.products[0]!.declarations.previews, [
   { name: 'cut', cutaway: 2, camera: 'perspective', azimuth: 30 },
@@ -264,7 +264,7 @@ assert.deepEqual(structRes.products[0]!.declarations.previews, [
 // Model declarations: glb output & turntable gif preview.
 const modelSrc = `ashfox 1
 model totem {
-  outputs { glb encoding = optimized; }
+  outputs { glb; }
   preview spin { kind = gif; mode = turntable; fps = 8; duration = 1; }
   export rig contract R {
     handedness = right;
@@ -292,9 +292,7 @@ const modelRes = compileDirectoryWorkspace(
   [{ path: 'assets/models/totem.ashfox', source: modelSrc }],
 );
 assert.equal(modelRes.ok, true, modelRes.ok ? '' : JSON.stringify(modelRes.diagnostics));
-assert.deepEqual(modelRes.products[0]!.declarations.outputs, [
-  { format: 'glb', encoding: 'optimized' },
-]);
+assert.deepEqual(modelRes.products[0]!.declarations.outputs, [{ format: 'glb' }]);
 assert.deepEqual(modelRes.products[0]!.declarations.previews, [
   { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },
 ]);

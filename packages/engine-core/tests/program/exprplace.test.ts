@@ -201,8 +201,10 @@ async function main() {
   const cR = cornerProd.model.scene.nodes['b/root/head/face/neutral/right'] as PlaneNode;
   assert.equal(expressionSlotPlacement(cL), 'corner_wrap');
   assert.equal(expressionSlotPlacement(cR), 'corner_wrap');
-  assert.ok(Math.abs(cL.transform.rotation[1] + 135) < 1e-4);
-  assert.ok(Math.abs(cR.transform.rotation[1] - 135) < 1e-4);
+  assert.ok(Math.abs(cL.basis.normal[0] + Math.SQRT1_2) < 1e-4);
+  assert.ok(Math.abs(cL.basis.normal[2] + Math.SQRT1_2) < 1e-4);
+  assert.ok(Math.abs(cR.basis.normal[0] - Math.SQRT1_2) < 1e-4);
+  assert.ok(Math.abs(cR.basis.normal[2] + Math.SQRT1_2) < 1e-4);
   const cornerAudit = evaluateAssetQuality({
     model: cornerProd.model,
     telemetry: cornerProd.telemetry,

@@ -17,13 +17,32 @@ import {
 } from './worldAtmoMath';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
-const LOD_TIER_RE = /(?:^|_)LOD([0-2])$/i;
 const WORLD_MICRO_PROP_RADIUS_M = SDK_DEFAULT_WATER_TUNING.reflMicroPropRadiusM;
+
+interface AshfoxObjectMeta {
+  readonly ashfoxRole?: unknown;
+  readonly ashfoxTier?: unknown;
+  readonly ashfoxCastShadow?: unknown;
+}
+
+const readAshfoxRole = (obj: THREE.Object3D): string | undefined => {
+  const role = (obj.userData as AshfoxObjectMeta | undefined)?.ashfoxRole;
+  return typeof role === 'string' ? role : undefined;
+};
+
+const hasNoShadowRole = (obj: THREE.Object3D): boolean => {
+  const ud = obj.userData as AshfoxObjectMeta | undefined;
+  return (
+    ud?.ashfoxCastShadow === false ||
+    ud?.ashfoxRole === 'flora_ground' ||
+    ud?.ashfoxRole === 'leaf_shell'
+  );
+};
 
 export function isWorldWaterMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
-  if (mesh.name.endsWith('_water') || /_water_\d+$/.test(mesh.name)) return true;
+  if (readAshfoxRole(mesh) === 'water') return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   return mats.some((m) => m && (m.name === 'world_water' || m.name === 'world_water_cascade'));
 }
@@ -134,12 +153,7 @@ export function unbindChunkWaterMeshes(
   });
 }
 
-export function advanceWaterMaterials(
-  waterMeshes: Set<THREE.Mesh>,
-  elapsed: number,
-  dt: number,
-  speed: number,
-): void {
+export function advanceWaterMaterials(waterMeshes: Set<THREE.Mesh>, elapsed: number): void {
   const seen = new Set<THREE.Material>();
   for (const mesh of waterMeshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -147,21 +161,7 @@ export function advanceWaterMaterials(
       if (!mat || seen.has(mat)) continue;
       seen.add(mat);
       const shader = mat as THREE.ShaderMaterial;
-      if (shader.uniforms) {
-        if (shader.uniforms.uTime) shader.uniforms.uTime.value = elapsed;
-        if (shader.uniforms.time) shader.uniforms.time.value = elapsed;
-      }
-      const std = mat as THREE.MeshStandardMaterial;
-      if (std.normalMap) {
-        std.normalMap.wrapS = THREE.RepeatWrapping;
-        std.normalMap.wrapT = THREE.RepeatWrapping;
-        std.normalMap.offset.y = (std.normalMap.offset.y + dt * speed) % 1;
-      }
-      if (std.map) {
-        std.map.wrapS = THREE.RepeatWrapping;
-        std.map.wrapT = THREE.RepeatWrapping;
-        std.map.offset.y = (std.map.offset.y + dt * speed) % 1;
-      }
+      if (shader.uniforms?.uTime) shader.uniforms.uTime.value = elapsed;
     }
   }
 }
@@ -236,7 +236,8 @@ function attachSwayDepthIfNeeded(
 function isWorldFloraMesh(obj: THREE.Object3D): obj is THREE.Mesh {
   const mesh = obj as THREE.Mesh;
   if (!mesh.isMesh) return false;
-  if (mesh.name.endsWith('_flora')) return true;
+  const role = readAshfoxRole(mesh);
+  if (role === 'flora_ground' || role === 'leaf_shell') return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   return mats.some(isFloraMaterial);
 }
@@ -309,15 +310,18 @@ function assignMeshReflLayer(mesh: THREE.Mesh, microPropRadiusM = WORLD_MICRO_PR
     mesh.layers.enable(ASHFOX_WATER_COMPOSITE_LAYER);
     return;
   }
+  const role = readAshfoxRole(mesh);
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  const isGroundFlora =
-    mesh.name.endsWith('_flora') || mats.some((m) => m?.name === 'world_flora_mask');
+  const isGroundFlora = role === 'flora_ground' || mats.some((m) => m?.name === 'world_flora_mask');
   if (isGroundFlora) {
     mesh.layers.set(ASHFOX_REFL_DETAIL_LAYER);
     return;
   }
   const isProp =
-    /^(?:scatter|inst|village)_/i.test(mesh.name) || mats.some((m) => m?.name === 'world_scatter');
+    role === 'scatter_solid' ||
+    role === 'leaf_shell' ||
+    role === 'structure_shell' ||
+    mats.some((m) => m?.name === 'world_scatter');
   if (!isProp || !mesh.geometry) return;
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   const r = mesh.geometry.boundingSphere?.radius ?? Infinity;
@@ -431,7 +435,7 @@ export function bindChunkFloraMeshes(
     assignMeshReflLayer(rawMesh);
     if (!isWorldFloraMesh(obj)) return;
     const mats = Array.isArray(rawMesh.material) ? rawMesh.material : [rawMesh.material];
-    const skipShadow = rawMesh.name.endsWith('_flora') || mats.some(isNoShadowFloraMat);
+    const skipShadow = hasNoShadowRole(rawMesh) || mats.some(isNoShadowFloraMat);
     if (skipShadow) rawMesh.castShadow = false;
     rawMesh.receiveShadow = true;
     let changed = false;
@@ -454,7 +458,7 @@ export function attachFloraWindHook(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    if (mesh.name.endsWith('_flora') || mats.some(isNoShadowFloraMat)) mesh.castShadow = false;
+    if (hasNoShadowRole(mesh) || mats.some(isNoShadowFloraMat)) mesh.castShadow = false;
     for (const mat of mats) {
       if (!isFloraMaterial(mat)) continue;
       if (
@@ -489,14 +493,6 @@ export function attachFloraWindHook(
   });
 }
 
-export function applyInitialLod0(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const m = LOD_TIER_RE.exec(obj.name || '');
-    if (!m) return;
-    obj.visible = m[1] === '0';
-  });
-}
-
 export function assignLoaderReflectionLayers(
   root: THREE.Object3D,
   microPropRadiusM = WORLD_MICRO_PROP_RADIUS_M,
@@ -509,7 +505,8 @@ export function assignLoaderReflectionLayers(
 
 function isLod12Descendant(obj: THREE.Object3D, stopAt: THREE.Object3D | null): boolean {
   for (let cur: THREE.Object3D | null = obj; cur && cur !== stopAt; cur = cur.parent) {
-    if (/_LOD[12](?:_|$)/i.test(cur.name || '')) return true;
+    const tier = (cur.userData as AshfoxObjectMeta | undefined)?.ashfoxTier;
+    if (tier === 1 || tier === 2) return true;
   }
   return false;
 }

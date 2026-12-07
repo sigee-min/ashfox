@@ -84,6 +84,7 @@ function createWorldHandle(
   };
   const horizon = cloneAshfoxScene(horizonTpl.scene);
   horizon.name = 'world_horizon';
+  horizon.userData.ashfoxRole = 'horizon';
   const horizonTiles = bindHorizonTiles(horizon, manifest);
   horizonTiles.refresh(new Set());
   root.add(horizon);
@@ -278,7 +279,7 @@ function createWorldHandle(
       ownedWaterMat.uniforms.uTime!.value = waterElapsed * (speed / 0.08);
       return;
     }
-    advanceWaterMaterials(waterMeshes, waterElapsed, dt, speed);
+    advanceWaterMaterials(waterMeshes, waterElapsed);
   };
 
   return {

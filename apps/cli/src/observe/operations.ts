@@ -86,20 +86,18 @@ const buildStructureCutSlices = (
 ) =>
   collectStructureCutBands(structure.grid.floors, structure.grid.size[1]).map((entry) => ({
     ...entry,
-    glb: Buffer.from(
-      buildStructureGlbBytes(
-        {
-          ...structure,
-          bakedMesh: buildStructureBakedMesh(
-            structure.grid,
-            structure.lighting,
-            structure.customModels,
-            { cutawayY: entry.cutY },
-          ),
-        },
-        { includeLods: false },
-      ),
-    ).toString('base64'),
+    glb: buildStructureGlbBytes(
+      {
+        ...structure,
+        bakedMesh: buildStructureBakedMesh(
+          structure.grid,
+          structure.lighting,
+          structure.customModels,
+          { cutawayY: entry.cutY },
+        ),
+      },
+      { includeLods: false },
+    ),
   }));
 
 const structurePayload = (
@@ -122,9 +120,7 @@ const structurePayload = (
     structure: {
       id: structure.id,
       size: structure.grid.size,
-      glb: Buffer.from(buildStructureGlbBytes(cutStructure, { includeLods: false })).toString(
-        'base64',
-      ),
+      glb: buildStructureGlbBytes(cutStructure, { includeLods: false }),
       playableMeta: structure.playableMeta,
       floors: structure.grid.floors,
       rooms: structure.grid.rooms,
@@ -152,7 +148,7 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
     const { vfx } = asset.product;
     return {
       vfx: {
-        glb: Buffer.from(emitVfxGlb(vfx)).toString('base64'),
+        glb: emitVfxGlb(vfx),
         durationSeconds: vfx.durationSeconds,
         loop: vfx.loop,
         flipbookManifest: vfx.flipbookManifest,

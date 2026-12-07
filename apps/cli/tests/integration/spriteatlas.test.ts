@@ -305,12 +305,6 @@ sprite coin {
     Buffer.from(reversed.manifestArtifact!.bytes),
   );
 
-  // Preserve individual files mode
-  const compat = packGameSpriteAtlas(inputs, { preserveIndividualFiles: true });
-  assert.ok(compat.files.some((f) => f.path === 'sprites/ui.panel.png'));
-  assert.ok(compat.files.some((f) => f.path === 'sprites/ui.panel.sprite.json'));
-  assert.ok(compat.files.some((f) => f.path === 'sprites/atlas.png'));
-
   // Empty and invalid bounds checks
   assert.equal(packGameSpriteAtlas([]).manifest, null);
   assert.throws(() =>

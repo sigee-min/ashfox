@@ -127,7 +127,6 @@ resource-pack/
   assets/minecraft/models/block/stone.json
   assets/minecraft/blockstates/stone.json
   assets/minecraft/items/stone.json
-  assets/minecraft/models/item/stone.json
   assets/minecraft/textures/block/ashfox/stone.png
   assets/demo/sounds.json
   assets/demo/sounds/combat.claw_hit/<variant>.ogg
@@ -151,7 +150,7 @@ wall prop stays against its wall. Elements outside -16..32 fail with
 `format.coordinate_overflow`. Its textures live under `block/ashfox/<id>`, so a
 block that replaces `minecraft:stone` never overwrites the shared `block/stone`
 texture other vanilla models use. Each block export also writes its block item
-(`items/<id>.json` and `models/item/<id>.json`). Surfaces with
+(`items/<id>.json`). Surfaces with
 `render_mode = emissive` become element `light_emission: 15`; Bedrock and
 GeckoLib report `format.render_mode_dropped` because their geometry has no
 emissive slot. Namespaces have one merged `sounds.json` per pack.

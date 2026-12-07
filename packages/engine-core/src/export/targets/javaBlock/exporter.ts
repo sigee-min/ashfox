@@ -182,32 +182,6 @@ const compileJavaElement = (
   };
 };
 
-const compileJavaPlaneRotation = (
-  plane: PlaneNode,
-): MinecraftJavaAxisRotation | MinecraftJavaEulerRotation | undefined => {
-  const rotation = plane.transform.rotation;
-  const activeAxes = rotation
-    .map((angle, index) => ({ angle, index }))
-    .filter(({ angle }) => Math.abs(angle) > 0.000001);
-  if (activeAxes.length === 0) return undefined;
-  const origin = [...add3(plane.transform.pivot, plane.transform.position)] as [
-    number,
-    number,
-    number,
-  ];
-  const primary = activeAxes[0]!;
-  if (activeAxes.length <= 1) {
-    const axes = ['x', 'y', 'z'] as const;
-    return { origin, axis: axes[primary.index]!, angle: primary.angle };
-  }
-  return {
-    origin,
-    ...(Math.abs(rotation[0]) > 0.000001 ? { x: rotation[0] } : {}),
-    ...(Math.abs(rotation[1]) > 0.000001 ? { y: rotation[1] } : {}),
-    ...(Math.abs(rotation[2]) > 0.000001 ? { z: rotation[2] } : {}),
-  };
-};
-
 const compileJavaPlaneElement = (
   document: ExportAdaptedDocument,
   plane: PlaneNode,
@@ -233,9 +207,6 @@ const compileJavaPlaneElement = (
       ...(face.tintIndex !== undefined ? { tintindex: face.tintIndex } : {}),
     };
   }
-  // A basis-carrying plane is already in model space; its transform rotation
-  // is a basis-less hint that must not be applied twice (same rule as glTF).
-  const rotation = plane.basis === undefined ? compileJavaPlaneRotation(plane) : undefined;
   const lightEmission = elementLightEmission(document, undefined, [
     plane.faces.front,
     plane.faces.back,
@@ -244,7 +215,6 @@ const compileJavaPlaneElement = (
     ...(plane.name !== 'plane' ? { name: plane.name } : {}),
     from: box.from,
     to: box.to,
-    ...(rotation ? { rotation } : {}),
     ...(lightEmission ? { light_emission: lightEmission } : {}),
     faces,
   };
@@ -314,7 +284,6 @@ export const exportMinecraftJavaBlock = (
   const packMetadataPath = 'pack.mcmeta';
   const modelPath = `assets/${profile.namespace}/models/block/${profile.modelPath}.json`;
   const blockstatePath = `assets/${profile.namespace}/blockstates/${profile.modelPath}.json`;
-  const itemModelPath = `assets/${profile.namespace}/models/item/${profile.modelPath}.json`;
   const itemDefinitionPath = `assets/${profile.namespace}/items/${profile.modelPath}.json`;
   const blockModelId = `${profile.namespace}:block/${profile.modelPath}`;
   const model = buildMinecraftJavaModel(validatedDocument);
@@ -338,9 +307,6 @@ export const exportMinecraftJavaBlock = (
         buildMinecraftJavaBlockState(validatedDocument),
       ),
       createCompactJsonExportFile('model', modelPath, model),
-      // The block item (pointer files, so the block model stays the one primary model):
-      // legacy packs read models/item, 1.21.4+ packs read items/.
-      createCompactJsonExportFile('manifest', itemModelPath, { parent: blockModelId }),
       createCompactJsonExportFile('manifest', itemDefinitionPath, {
         model: { type: 'minecraft:model', model: blockModelId },
       }),

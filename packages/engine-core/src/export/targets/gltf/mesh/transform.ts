@@ -16,10 +16,9 @@ import { compileGltfCustomPrimitiveData } from './primMesh';
 export type Mat4 = readonly number[];
 
 /** A canonical plane basis already maps its chart into model space. Its
- * transform rotation is a basis-less lowering hint for consumers that cannot
- * read the basis and must never be applied a second time by glTF. */
+ * transform rotation must never be applied a second time by glTF. */
 export const gltfNodeGeometryRotation = (node: SceneNode): Vec3 =>
-  node.kind === 'plane' && node.basis !== undefined
+  node.kind === 'plane'
     ? [0, 0, 0]
     : node.kind === 'cube'
       ? cubeGeometryRotation(node)

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
 import type { StructureProduct } from '@ashfox/engine-core';
+import { reviveTransportBytes } from '@ashfox/internal-contracts';
 import { computeRenderedSceneBounds } from '../../../library/sdk/three/v185/bounds';
 import { createObservationDiorama } from './diorama';
-import { decodeBase64Glb, disposeGlbTree, parseGlbBytes } from './glbLoad';
-import { prepareAshfoxTemplate as prepareAshfoxScene } from '../../../library/sdk/three/v185/glbPrepare';
+import { disposeGlbTree, parseGlbBytes } from './glbLoad';
+import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
 import { appendWarmPointLights } from './structStage';
 import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
 
@@ -17,13 +18,13 @@ const TWILIGHT_EMISSIVE_BOOST = 2.75;
 export interface StructureObservationSlice {
   readonly label: string;
   readonly cutY: number;
-  readonly glb?: string;
+  readonly glb?: Uint8Array;
 }
 
 export interface StructureObservationPayload {
   readonly id: string;
   readonly size: readonly [number, number, number];
-  readonly glb: string;
+  readonly glb: Uint8Array;
   readonly playableMeta: PlayableMeta;
   readonly floors: readonly FloorMeta[];
   readonly rooms: readonly RoomMeta[];
@@ -31,7 +32,7 @@ export interface StructureObservationPayload {
 }
 
 export interface StructureSceneBuildOptions {
-  readonly glb?: string;
+  readonly glb?: Uint8Array;
   readonly twilight?: boolean;
   readonly interiorFill?: boolean;
   readonly clipY?: number;
@@ -84,8 +85,8 @@ export const buildStructureScene = async (
   payload: StructureObservationPayload,
   options: StructureSceneBuildOptions = {},
 ): Promise<StructureSceneHandle> => {
-  const gltf = await parseGlbBytes(decodeBase64Glb(options.glb ?? payload.glb));
-  prepareAshfoxScene(gltf.scene);
+  const gltf = await parseGlbBytes(reviveTransportBytes(options.glb ?? payload.glb));
+  prepareAshfoxTemplate(gltf.scene);
   const clipPlanes =
     options.clipY !== undefined && options.glb === undefined
       ? [new THREE.Plane(new THREE.Vector3(0, -1, 0), options.clipY - 0.05)]

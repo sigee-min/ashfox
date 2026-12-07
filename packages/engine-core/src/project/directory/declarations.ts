@@ -30,7 +30,6 @@ type DeclaredOutputFormat = (typeof DECLARED_OUTPUT_FORMATS)[number];
 
 export interface DeclaredOutputSpec {
   readonly format: DeclaredOutputFormat;
-  readonly encoding?: 'optimized';
   readonly namespace?: string;
   readonly modelPath?: string;
 }
@@ -124,19 +123,6 @@ export const parseOutputsTokens = (
     ? parseOutputsListTokens(tokens, startIndex, file)
     : parseOutputsBlockTokens(tokens, startIndex, file);
 
-const readEncodingAttr = (
-  format: DeclaredOutputFormat,
-  val: unknown,
-  file: string,
-): DeclaredOutputSpec['encoding'] => {
-  if (val === undefined) return undefined;
-  if (format !== 'glb') failDecl(file, 'encoding applies only to glb');
-  if (val !== 'optimized') {
-    failDecl(file, 'encoding must be optimized');
-  }
-  return val;
-};
-
 const readNamespaceAttr = (
   format: DeclaredOutputFormat,
   val: unknown,
@@ -179,16 +165,14 @@ const validateSingleOutput = (
   if (seen.has(format)) failDecl(file, `Duplicate output format "${format}"`);
   seen.add(format);
   for (const attrKey of Object.keys(raw.attributes)) {
-    if (!['encoding', 'namespace', 'path'].includes(attrKey)) {
+    if (!['namespace', 'path'].includes(attrKey)) {
       failDecl(file, `Unknown output attribute "${attrKey}"`);
     }
   }
-  const encoding = readEncodingAttr(format, raw.attributes.encoding, file);
   const namespace = readNamespaceAttr(format, raw.attributes.namespace, file);
   const modelPath = readModelPathAttr(format, raw.attributes.path, file);
   return Object.freeze({
     format,
-    ...(encoding !== undefined ? { encoding } : {}),
     ...(namespace !== undefined ? { namespace } : {}),
     ...(modelPath !== undefined ? { modelPath } : {}),
   });

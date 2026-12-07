@@ -26,9 +26,6 @@ const faceUvs = (
 
 const planePoint = (plane: PlaneNode, u: number, v: number): Vec3 => {
   const pivot = plane.transform.pivot;
-  if (plane.basis === undefined) {
-    return [u - pivot[0], v - pivot[1], -pivot[2]];
-  }
   return [
     plane.basis.uAxis[0]! * (u - pivot[0]) +
       plane.basis.vAxis[0]! * (v - pivot[1]) -
@@ -43,7 +40,7 @@ const planePoint = (plane: PlaneNode, u: number, v: number): Vec3 => {
 };
 
 const planeNormal = (plane: PlaneNode, direction: PlaneFaceDirection): Vec3 => {
-  const frontNormal: Vec3 = plane.basis?.normal ?? [0, 0, 1];
+  const frontNormal: Vec3 = plane.basis.normal;
   if (direction === 'front') return frontNormal;
   return [-frontNormal[0], -frontNormal[1], -frontNormal[2]];
 };

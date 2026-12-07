@@ -209,7 +209,8 @@ function installPomMaterialHook(
 
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-    if (cur.name === 'world_horizon') return true;
+    const role = (cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole;
+    if (role === 'horizon') return true;
   }
   return false;
 }

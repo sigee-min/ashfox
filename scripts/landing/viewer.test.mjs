@@ -99,26 +99,26 @@ try {
 
     assert.deepEqual(resolveGltfExpressionVariant(tagNeutral), { isNeutral: true });
     assert.deepEqual(resolveGltfExpressionVariant(tagBlink), { isNeutral: false });
-    assert.deepEqual(resolveGltfExpressionVariant(vgNeutral), { isNeutral: true });
-    assert.deepEqual(resolveGltfExpressionVariant(vgBlink), { isNeutral: false });
-    assert.deepEqual(resolveGltfExpressionVariant(exprAlert), { isNeutral: false });
-    assert.deepEqual(resolveGltfExpressionVariant(exprNeutral), { isNeutral: true });
+    assert.equal(resolveGltfExpressionVariant(vgNeutral), null);
+    assert.equal(resolveGltfExpressionVariant(vgBlink), null);
+    assert.equal(resolveGltfExpressionVariant(exprAlert), null);
+    assert.equal(resolveGltfExpressionVariant(exprNeutral), null);
     assert.equal(resolveGltfExpressionVariant(exprContainer), null);
     assert.equal(resolveGltfExpressionVariant(bone), null);
 
-    // Scramble scales and verify canonical reset
+    // Scramble scales and verify canonical reset touches only tagged expression-variant nodes
     for (const node of [tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral]) {
       node.scale.set(0.4, 0.4, 0.4);
     }
     bone.scale.set(2, 2, 2);
     const resetCount = resetGltfExpressionVariants(root);
-    assert.equal(resetCount, 6);
+    assert.equal(resetCount, 2);
     assert.deepEqual(tagNeutral.scale.toArray(), [1, 1, 1]);
-    assert.deepEqual(vgNeutral.scale.toArray(), [1, 1, 1]);
-    assert.deepEqual(exprNeutral.scale.toArray(), [1, 1, 1]);
     assert.deepEqual(tagBlink.scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(vgBlink.scale.toArray(), [0, 0, 0]);
-    assert.deepEqual(exprAlert.scale.toArray(), [0, 0, 0]);
+    assert.deepEqual(vgNeutral.scale.toArray(), [0.4, 0.4, 0.4]);
+    assert.deepEqual(vgBlink.scale.toArray(), [0.4, 0.4, 0.4]);
+    assert.deepEqual(exprAlert.scale.toArray(), [0.4, 0.4, 0.4]);
+    assert.deepEqual(exprNeutral.scale.toArray(), [0.4, 0.4, 0.4]);
     assert.deepEqual(bone.scale.toArray(), [2, 2, 2]);
   }
 
@@ -295,6 +295,7 @@ try {
       tags: ['expression-variant', 'expression-slot:face', `expression:${name}`],
       coverageId: `cov/${name}`,
       size: [1, 1],
+      basis: { uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1], orientation: 'normal' },
       sidedness: 'front',
       faces: { front: frontFace, back: noFace },
     });

@@ -4,13 +4,13 @@ export interface SceneBoundsOptions {
   readonly excludeHorizon?: boolean;
 }
 
-export interface OpticalFrameOptions {
+interface OpticalFrameOptions {
   readonly azimuth: number;
   readonly elevation: number;
   readonly padding?: number;
 }
 
-export interface OpticalFrameResult {
+interface OpticalFrameResult {
   readonly target: THREE.Vector3;
   readonly distance: number;
 }

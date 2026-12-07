@@ -6,7 +6,7 @@ import {
 } from '../../../library/sdk/three/v185/helpers';
 import { measureBaseGeometry, measureNodesGeometry, type MeshGeomStats } from './lodStats';
 
-export interface LodState {
+interface LodState {
   readonly lodMode: string;
   readonly activeLod: string | null;
   readonly availableLods: readonly string[];
@@ -14,7 +14,7 @@ export interface LodState {
   readonly vertices: number;
 }
 
-export interface LodController {
+interface LodController {
   attachModel(root: THREE.Object3D, bounds: THREE.Box3): void;
   setLod(mode: string | null | undefined): LodState;
   update(cameraPos: THREE.Vector3): boolean;

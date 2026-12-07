@@ -190,7 +190,7 @@ const buildKeptGltfNodes = (
   const keptNodes = orderedNodes.filter((n) => keptSet.has(n.id));
   const nodes: GltfNode[] = [];
   const nodeIndexById = new Map<string, number>();
-  const compactExtras = !options.preservePartNodes && (options.optimized ?? true);
+  const compactExtras = !options.preservePartNodes;
   for (const node of keptNodes) {
     nodeIndexById.set(node.id, nodes.length);
     nodes.push(createGltfNode(node, restTranslationById.get(node.id)!, compactExtras));

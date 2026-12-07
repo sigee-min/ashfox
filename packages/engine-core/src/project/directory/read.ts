@@ -130,7 +130,6 @@ const exportKeysFor = (value: unknown): readonly string[] => {
     'entry',
     'format',
     'directory',
-    ...(hasGltfField(value, 'encoding') ? ['encoding'] : []),
     ...(hasGltfField(value, 'modelPath') ? ['modelPath'] : []),
   ];
 };
@@ -143,9 +142,6 @@ const readDirectoryExport = (
 ): string => {
   const pointer = `/exports/${index}`;
   const entry = readClosedRecord(value, exportKeysFor(value), pointer);
-  if ('encoding' in entry && entry.encoding !== 'optimized') {
-    failWorkspaceConfig(`${pointer}/encoding`, 'optimized', entry.encoding);
-  }
   if ('modelPath' in entry && !directoryPath(entry.modelPath)) {
     failWorkspaceConfig(`${pointer}/modelPath`, 'relative modelPath', entry.modelPath);
   }

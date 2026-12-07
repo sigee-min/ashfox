@@ -185,7 +185,6 @@ const toStandaloneExport = (
       entry: selector,
       directory,
       format: spec.format,
-      ...(spec.encoding ? { encoding: spec.encoding } : {}),
       ...(spec.modelPath ? { modelPath: spec.modelPath } : {}),
     };
   }

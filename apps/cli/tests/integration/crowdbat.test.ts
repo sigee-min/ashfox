@@ -69,7 +69,6 @@ const makeWorkspaceConfig = (): string =>
           name: 'slime_opt',
           entry: { packageName: 'models', entryName: 'gelatin_slime' },
           format: 'glb',
-          encoding: 'optimized',
           directory: 'dist/slime_opt',
         },
         {

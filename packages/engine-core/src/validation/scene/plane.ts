@@ -1,4 +1,4 @@
-import { cross3 } from '../../math/vec3';
+import { cross3, dot3, length3 } from '../../math/vec3';
 import {
   PLANE_FACE_DIRECTIONS,
   type PlaneFaceDirection,
@@ -12,7 +12,7 @@ import { worldToLattice } from './lattice';
 const FACE_ROTATIONS = [0, 90, 180, 270] as const;
 
 type PlaneFace = PlaneNode['faces'][PlaneFaceDirection];
-type PlaneBasis = NonNullable<PlaneNode['basis']>;
+type PlaneBasis = PlaneNode['basis'];
 type SurfaceDensity = ProjectDocument['settings']['surfacePixelDensity'];
 
 const faceIssue = (plane: PlaneNode, path: string, message: string): InvariantFinding => ({
@@ -32,14 +32,21 @@ const isLatticeSpan = (size: number, density: SurfaceDensity): boolean => {
   }
 };
 
-const isSignedAxis = (value: readonly number[]): boolean =>
+const isUnitVector = (value: readonly number[]): boolean =>
   value.length === 3 &&
-  value.filter((entry) => Math.abs(entry) === 1).length === 1 &&
-  value.filter((entry) => entry === 0).length === 2;
+  value.every(Number.isFinite) &&
+  Math.abs(length3([value[0]!, value[1]!, value[2]!]) - 1) <= 1e-4;
 
-const isValidBasis = (basis: PlaneBasis): boolean =>
-  [basis.normal, basis.uAxis, basis.vAxis].every(isSignedAxis) &&
-  JSON.stringify(cross3(basis.uAxis, basis.vAxis)) === JSON.stringify(basis.normal);
+const isValidBasis = (basis: PlaneBasis): boolean => {
+  if (![basis.normal, basis.uAxis, basis.vAxis].every(isUnitVector)) return false;
+  if (Math.abs(dot3(basis.uAxis, basis.vAxis)) > 1e-4) return false;
+  const cross = cross3(basis.uAxis, basis.vAxis);
+  return (
+    Math.abs(cross[0] - basis.normal[0]) <= 1e-4 &&
+    Math.abs(cross[1] - basis.normal[1]) <= 1e-4 &&
+    Math.abs(cross[2] - basis.normal[2]) <= 1e-4
+  );
+};
 
 const validatePlaneShape = (
   plane: PlaneNode,
@@ -76,12 +83,12 @@ const validatePlaneShape = (
       entityIds: [plane.id],
     });
   }
-  if (plane.basis !== undefined && !isValidBasis(plane.basis)) {
+  if (!plane.basis || !isValidBasis(plane.basis)) {
     add(
       faceIssue(
         plane,
         `${path}.basis`,
-        'Plane basis must be three signed axes with u×v equal to normal.',
+        'Plane basis must be a right-handed orthonormal frame with u×v equal to normal.',
       ),
     );
   }

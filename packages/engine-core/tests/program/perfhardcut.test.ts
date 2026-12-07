@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { prepareAshfoxTemplate as prepareAshfoxScene } from '../../../../library/sdk/three/v185/glbPrepare';
+import { prepareAshfoxTemplate } from '../../../../library/sdk/three/v185/glbPrepare';
 import { compileTestWorld } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -127,11 +127,8 @@ assert.ok(
 assert.ok(leafShellCount > 0, 'terrain-fused forests emit voxel leaf_shell meshes across LODs');
 assert.ok(floraInLod0 > 0, 'LOD0 must contain ground flora');
 
-// 3. InstancedMesh bounding box/sphere spans all instance transforms in prepareAshfoxScene & Three SDK
-const buildInstancedGroup = (): {
-  root: THREE.Group;
-  inst: THREE.InstancedMesh;
-} => {
+// 3. InstancedMesh bounding box/sphere spans all instance transforms in prepareAshfoxTemplate & Three SDK
+const buildInstancedGroup = (): { root: THREE.Group; inst: THREE.InstancedMesh } => {
   const root = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
   const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, 3);
@@ -145,7 +142,7 @@ const buildInstancedGroup = (): {
 };
 
 const { root: prepRoot, inst: prepInst } = buildInstancedGroup();
-prepareAshfoxScene(prepRoot);
+prepareAshfoxTemplate(prepRoot);
 assert.ok(prepInst.boundingSphere && prepInst.boundingSphere.radius > 40);
 assert.ok(
   prepInst.boundingBox && prepInst.boundingBox.max.x >= 99 && prepInst.boundingBox.max.z >= 99,
@@ -179,7 +176,7 @@ namedLod2.name = 'bush_LOD2';
 const anchorNode = new THREE.Group();
 anchorNode.name = 'anchor_door';
 lodSceneRoot.add(lod0Group, lod1Group, lod2Group, namedLod1, namedLod2, anchorNode);
-prepareAshfoxScene(lodSceneRoot);
+prepareAshfoxTemplate(lodSceneRoot);
 assert.equal(lod0Group.visible, true, 'LOD0 tier must remain visible after prepareAshfoxTemplate');
 assert.equal(lod1Group.visible, false, 'LOD1 tier must be hidden after prepareAshfoxTemplate');
 assert.equal(lod2Group.visible, false, 'LOD2 tier must be hidden after prepareAshfoxTemplate');

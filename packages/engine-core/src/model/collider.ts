@@ -94,9 +94,7 @@ const cubeLocalVerts = (node: CubeNode): readonly Vec3[] => {
 const nodeLocalVerts = (node: SceneNode): readonly Vec3[] => {
   if (node.kind === 'cube') return cubeLocalVerts(node);
   if (node.kind === 'plane') {
-    const u = node.basis?.uAxis ?? [1, 0, 0];
-    const v = node.basis?.vAxis ?? [0, 1, 0];
-    const n = node.basis?.normal ?? [0, 0, 1];
+    const { uAxis: u, vAxis: v, normal: n } = node.basis;
     const p = node.transform.pivot;
     const pts: Vec3[] = [];
     for (const x of [0, node.size[0]]) {

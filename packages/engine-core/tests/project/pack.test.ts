@@ -127,5 +127,5 @@ for (const [field, value] of Object.entries({
   assert.throws(() => readDirectoryWorkspace(JSON.stringify(changed)), Error, field);
 }
 const invalidEncoding = structuredClone(game);
-invalidEncoding.exports[0].encoding = 'unknown';
+invalidEncoding.exports[0].encoding = 'optimized';
 assert.throws(() => readDirectoryWorkspace(JSON.stringify(invalidEncoding)));

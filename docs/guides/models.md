@@ -81,7 +81,7 @@ or sound-event bindings from animation names.
 
 ## Choose a destination
 
-Use `format: glb` in `exports` for a general engine (set `"encoding": "optimized"` to fail builds on budget overrun). See
+Use `format: glb` in `exports` for a general engine (runtime performance budgets are enforced on every GLB build). See
 [Game assets](game-assets.md) for unit hints and runtime IDs.
 
 For Minecraft, configure `namespace` and `modelPath` on a supported model export.

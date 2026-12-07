@@ -175,7 +175,7 @@ export function updateChunkLodByBounds(
   if (host) {
     for (const child of host.children) {
       const ud = child.userData as { ashfoxRole?: unknown; cullDistanceM?: unknown } | undefined;
-      if (ud?.ashfoxRole !== 'flora_ground' && !child.name.endsWith('_flora')) continue;
+      if (ud?.ashfoxRole !== 'flora_ground') continue;
       const cullM = typeof ud?.cullDistanceM === 'number' ? ud.cullDistanceM : 132;
       child.visible = dist <= cullM;
     }

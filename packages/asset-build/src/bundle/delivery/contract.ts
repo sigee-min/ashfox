@@ -33,7 +33,6 @@ export interface DeliveryTarget {
   readonly name: string;
   readonly format:
     'png' | 'glb' | 'wav' | 'java_structure' | 'java_block' | 'geckolib5' | 'bedrock';
-  readonly encoding?: 'optimized';
   readonly namespace?: string;
   readonly modelPath?: string;
   readonly parent?: string;
@@ -76,15 +75,14 @@ interface GlbBudgetResult {
 }
 
 /**
- * The one budget gate for delivered GLBs: an `optimized` target that misses its budget
- * fails the build, and default output reports a `quality.performance` warning with the
- * audit's suggested fixes, so default output never ships over budget silently.
+ * Strict performance budget gate for delivered GLB targets: every GLB target
+ * runs the canonical optimized pipeline and fails the build when over budget.
  */
 export const evaluateGlbBudget = (
-  target: Pick<DeliveryTarget, 'name' | 'format' | 'encoding'>,
+  target: Pick<DeliveryTarget, 'name' | 'format'>,
   perfKind: GlbPerformanceKind | undefined,
   files: readonly Artifact[],
-  sourcePath?: string,
+  _sourcePath?: string,
 ): GlbBudgetResult => {
   if (!perfKind || target.format !== 'glb') return { warnings: [] };
   const glb = files.find((file) => file.path.endsWith('.glb'));
@@ -92,20 +90,14 @@ export const evaluateGlbBudget = (
   const report = evaluateGlbPerformance(glb.bytes, perfKind);
   if (report.passed) return { metrics: report.metrics, warnings: [] };
   const message = `GLB "${target.name}" exceeded ${perfKind} performance budget: ${report.violations.map((v) => v.message).join(' ')}`;
-  if (target.encoding === 'optimized') throw new BuildFailure('quality.gate', message, 3);
   const fixes = report.violations.flatMap((v) => (v.suggestedFix ? [v.suggestedFix.hint] : []));
-  return {
-    metrics: report.metrics,
-    warnings: [
-      {
-        severity: 'warning',
-        code: 'quality.performance',
-        ...(sourcePath ? { file: sourcePath } : {}),
-        message,
-        hint: fixes.join(' '),
-      },
-    ],
-  };
+  throw new BuildFailure(
+    'quality.gate',
+    message,
+    3,
+    undefined,
+    fixes.length > 0 ? fixes.join(' ') : undefined,
+  );
 };
 
 export const appendHooksArtifact = (

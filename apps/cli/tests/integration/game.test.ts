@@ -344,9 +344,7 @@ const main = async () => {
       ),
     ),
   );
-  selected.exports.find((e: { name: string }) => e.name === 'griffin').encoding = 'optimized';
-  write(selected);
-  const optimized = load(success(run('build'))).manifest.assets.find(
+  const optimized = load(changed).manifest.assets.find(
     (a: { id: string }) => a.id === 'creature.griffin',
   );
   assert.ok(optimized.requiredExtensions.includes('EXT_meshopt_compression'));

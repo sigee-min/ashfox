@@ -1,5 +1,5 @@
 import { freeze } from '../immutable';
-import { cleanVec3, cleanZero, cross3, dot3, normalize3 } from '../math/vec3';
+import { cleanVec3, cross3, dot3, normalize3 } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { TransformChannel, TransformKeyframe } from './motion';
 import type { PlaneNode, SceneNode } from './scene';
@@ -75,10 +75,9 @@ export const expressionSlotPlacement = (node: SceneNode): ExpressionPlacement =>
 interface PlacementFrame {
   readonly suffix: '' | '/left' | '/right';
   readonly pos: Vec3;
-  readonly uAxis?: Vec3;
-  readonly vAxis?: Vec3;
-  readonly normal?: Vec3;
-  readonly rotationYawDeg?: number;
+  readonly uAxis: Vec3;
+  readonly vAxis: Vec3;
+  readonly normal: Vec3;
   readonly placementTag?: ExpressionPlacement;
 }
 
@@ -181,9 +180,6 @@ const buildLateralPairFrames = (spec: ExpressionSlotPlaneSpec): readonly Placeme
   ];
 };
 
-const cornerYawDegrees = (normal: Vec3): number =>
-  cleanZero((Math.atan2(normal[0], normal[2]) * 180) / Math.PI);
-
 const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly PlacementFrame[] => {
   const { fwd, right } = forwardBasis(spec.forward);
   const { centerR, offsetR, y, fwdMax } = resolveAnchorMetrics(spec, fwd, right);
@@ -193,6 +189,7 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
   const rightN = normalize3([fwd[0] + right[0], 0, fwd[2] + right[2]], 1e-8, [0, 0, 1]);
   const leftU = horizontalUAxis(leftN);
   const rightU = horizontalUAxis(rightN);
+  const vAxis: Vec3 = [0, 1, 0];
   const leftCorner = composeXzPoint(right, centerR - offsetR, fwd, fwdFront, y);
   const rightCorner = composeXzPoint(right, centerR + offsetR, fwd, fwdFront, y);
   return [
@@ -203,7 +200,9 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
         spec.position,
         leftN,
       ),
-      rotationYawDeg: cornerYawDegrees(leftN),
+      uAxis: leftU,
+      vAxis,
+      normal: leftN,
       placementTag: 'corner_wrap',
     },
     {
@@ -213,7 +212,9 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
         spec.position,
         rightN,
       ),
-      rotationYawDeg: cornerYawDegrees(rightN),
+      uAxis: rightU,
+      vAxis,
+      normal: rightN,
       placementTag: 'corner_wrap',
     },
   ];
@@ -233,16 +234,12 @@ const buildVariantPlaneNode = (
     `${EXPRESSION_KEY_TAG_PREFIX}${item.variant}`,
     ...(frame.placementTag ? [`${EXPRESSION_PLACEMENT_TAG_PREFIX}${frame.placementTag}`] : []),
   ];
-  const rotY = cleanZero(spec.rotation[1] + (frame.rotationYawDeg ?? 0));
-  const basis =
-    frame.normal && frame.uAxis && frame.vAxis
-      ? freeze({
-          normal: frame.normal,
-          uAxis: frame.uAxis,
-          vAxis: frame.vAxis,
-          orientation: 'normal' as const,
-        })
-      : undefined;
+  const basis = freeze({
+    normal: frame.normal,
+    uAxis: frame.uAxis,
+    vAxis: frame.vAxis,
+    orientation: 'normal' as const,
+  });
   return freeze({
     id,
     kind: 'plane' as const,
@@ -250,14 +247,14 @@ const buildVariantPlaneNode = (
     parentId: spec.parentId,
     transform: freeze({
       position: freeze([...frame.pos] as Vec3),
-      rotation: freeze([spec.rotation[0], rotY, spec.rotation[2]] as Vec3),
+      rotation: freeze([...spec.rotation] as Vec3),
       scale: freeze((active ? [1, 1, 1] : [0, 0, 0]) as Vec3),
       pivot: freeze([...spec.pivot] as Vec3),
     }),
     visible: spec.visible,
     tags: freeze(tags),
     size: freeze([...spec.size] as Vec2),
-    ...(basis !== undefined ? { basis } : {}),
+    basis,
     sidedness: 'front' as const,
     coverageId: item.coverageId,
     faces: freeze({

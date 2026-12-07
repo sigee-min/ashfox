@@ -47,15 +47,13 @@ export const buildGltf = (
   if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
   const writer = new GltfBinaryWriter({ deferVertexCache: options.deferVertexCache });
   const textures = orderedTextures(document);
-  const texOpts = { ...options, packMegaAtlas: options.packMegaAtlas ?? true };
-  const compiledTex = compileGltfTextures(document, textures, writer, texOpts);
+  const compiledTex = compileGltfTextures(document, textures, writer, options);
   const scene = compileGltfScene(document, {
     writer,
     materialByTextureId: compiledTex.materialByTextureId,
     singleSidedMaterialByTextureId: compiledTex.singleSidedMaterialByTextureId,
     normalMaterialIndices: collectNormalMaterialIndices(compiledTex.materials),
     uvRectByTextureId: compiledTex.uvRectByTextureId,
-    optimized: options.optimized ?? true,
     preservePartNodes: options.preservePartNodes,
     unitScale: GLTF_UNIT_SCALE,
   });
@@ -104,8 +102,6 @@ export const exportGltfResolved = async (
   const resolvedTextures = await resolveGltfTextures(validatedDocument, options.resolveBlob);
   const plain = buildGltf(validatedDocument, {
     resolvedTextures,
-    packMegaAtlas: true,
-    optimized: true,
     preservePartNodes: options.preservePartNodes,
     deferVertexCache,
   });

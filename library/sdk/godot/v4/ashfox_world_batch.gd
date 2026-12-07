@@ -69,14 +69,48 @@ class AshfoxWorldBatch:
 		var img := Image.create_from_data(CLOUD_LUT_SIZE, CLOUD_LUT_SIZE, false, Image.FORMAT_RGBA8, data)
 		return ImageTexture.create_from_image(img)
 
-	static func _parse_lod_tier(node_name: String) -> int:
-		if node_name.ends_with("_LOD0") or node_name == "LOD0":
-			return 0
-		if node_name.ends_with("_LOD1") or node_name == "LOD1":
-			return 1
-		if node_name.ends_with("_LOD2") or node_name == "LOD2":
-			return 2
+	static func node_extras(n: Node) -> Dictionary:
+		if n != null and n.has_meta("extras"):
+			var ex: Variant = n.get_meta("extras")
+			if ex is Dictionary:
+				return ex as Dictionary
+		return {}
+
+	static func node_role(n: Node) -> String:
+		return str(node_extras(n).get("ashfoxRole", ""))
+
+	static func node_tier(n: Node) -> int:
+		var ex := node_extras(n)
+		if ex.has("ashfoxTier"):
+			var t: int = int(ex["ashfoxTier"])
+			if t >= 0 and t <= 2:
+				return t
 		return -1
+
+	static func has_no_shadow_extra(n: Node, stop: Node = null) -> bool:
+		var cur := n
+		while cur != null and cur != stop:
+			var ex := node_extras(cur)
+			if ex.has("ashfoxCastShadow") and not bool(ex["ashfoxCastShadow"]):
+				return true
+			cur = cur.get_parent()
+		return false
+
+	static func is_under_role(n: Node, stop: Node, role: String) -> bool:
+		var cur := n
+		while cur != null and cur != stop:
+			if node_role(cur) == role:
+				return true
+			cur = cur.get_parent()
+		return false
+
+	static func is_under_lod_tier(n: Node, stop: Node, tier: int) -> bool:
+		var cur := n
+		while cur != null and cur != stop:
+			if node_tier(cur) == tier:
+				return true
+			cur = cur.get_parent()
+		return false
 
 	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool, has_t1: bool = true, has_t2: bool = true, is_ground_flora: bool = false) -> void:
 		if under_interior:
@@ -123,15 +157,15 @@ class AshfoxWorldBatch:
 			var item: Array = stack.pop_back()
 			var cur: Node = item[0]
 			var tier: int = int(item[1])
-			var under_interior: bool = bool(item[2]) or cur.name.ends_with("_interior_props")
-			var own_tier: int = _parse_lod_tier(cur.name)
+			var under_interior: bool = bool(item[2]) or node_role(cur) == "interior_props"
+			var own_tier: int = node_tier(cur)
 			if own_tier >= 0:
 				tier = own_tier
 				if tier == 1:
 					has_t1 = true
 				elif tier == 2:
 					has_t2 = true
-			var is_ground_flora: bool = cur.name.ends_with("_flora")
+			var is_ground_flora: bool = node_role(cur) == "flora_ground"
 			if cur is MeshInstance3D and (tier >= 0 or under_interior or is_ground_flora):
 				items.append([cur, tier, under_interior, is_ground_flora])
 			for ch in cur.get_children():
@@ -150,7 +184,7 @@ class AshfoxWorldBatch:
 			var cur: Node = item[0]
 			var acc_xf: Transform3D = item[1]
 			var xf: Transform3D = acc_xf * (cur as Node3D).transform if (cur != template_root and cur is Node3D) else acc_xf
-			if cur.name.ends_with("_interior_props"):
+			if node_role(cur) == "interior_props":
 				interiors.append({"node": cur, "xform": xf})
 				continue
 			for ch in cur.get_children():

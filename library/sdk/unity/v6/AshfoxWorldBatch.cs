@@ -6,6 +6,14 @@ using UnityEngine;
 namespace Ashfox.Runtime
 {
 // @ashfox:batch-start
+    public sealed class AshfoxNodeMeta : MonoBehaviour
+    {
+        public int ashfoxTier = -1;
+        public string ashfoxRole = "";
+        public bool hasCastShadow;
+        public bool ashfoxCastShadow = true;
+    }
+
     internal static class AshfoxWorldBatch
     {
         public const float RingMetresPerBlockM = 40f;
@@ -95,44 +103,94 @@ namespace Ashfox.Runtime
             return tex;
         }
 
-        private static int ParseLodTierSuffix(string name)
+        public static string NormalizeMaterialName(string name)
         {
-            if (string.IsNullOrEmpty(name)) return -1;
-            if (name.EndsWith("_LOD0", StringComparison.Ordinal) || name == "LOD0") return 0;
-            if (name.EndsWith("_LOD1", StringComparison.Ordinal) || name == "LOD1") return 1;
-            if (name.EndsWith("_LOD2", StringComparison.Ordinal) || name == "LOD2") return 2;
-            return -1;
+            if (string.IsNullOrEmpty(name)) return "";
+            const string suffix = " (Instance)";
+            return name.EndsWith(suffix, StringComparison.Ordinal)
+                ? name.Substring(0, name.Length - suffix.Length)
+                : name;
         }
 
-        public static bool IsUnderNamedSuffix(Transform t, Transform stop, string suffix)
+        public static bool IsWaterMaterialName(string name)
+        {
+            string n = NormalizeMaterialName(name);
+            return n == "world_water" || n == "world_water_cascade";
+        }
+
+        public static bool IsFloraMaterialName(string name)
+        {
+            string n = NormalizeMaterialName(name);
+            return n == "world_flora_mask" || n == "world_leaf_block" || n == "world_scatter";
+        }
+
+        public static int ReadAshfoxTier(Transform t)
+        {
+            if (t == null) return -1;
+            var meta = t.GetComponent<AshfoxNodeMeta>();
+            return meta != null && meta.ashfoxTier >= 0 && meta.ashfoxTier <= 2 ? meta.ashfoxTier : -1;
+        }
+
+        public static string ReadAshfoxRole(Transform t)
+        {
+            if (t == null) return "";
+            var meta = t.GetComponent<AshfoxNodeMeta>();
+            return meta != null && !string.IsNullOrEmpty(meta.ashfoxRole) ? meta.ashfoxRole : "";
+        }
+
+        public static bool IsUnderRole(Transform t, Transform stop, string role)
         {
             for (var cur = t; cur != null && cur != stop; cur = cur.parent)
-                if (cur.name.EndsWith(suffix, StringComparison.Ordinal)) return true;
+                if (ReadAshfoxRole(cur) == role) return true;
+            return false;
+        }
+
+        public static bool IsUnderLodTier(Transform t, Transform stop, int tier)
+        {
+            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
+                if (ReadAshfoxTier(cur) == tier) return true;
+            return false;
+        }
+
+        public static bool HasNoShadowMeta(Transform t, Transform stop)
+        {
+            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
+            {
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta != null && meta.hasCastShadow && !meta.ashfoxCastShadow) return true;
+            }
             return false;
         }
 
         public static bool IsGroundFloraRenderer(Renderer r)
         {
             if (r == null) return false;
-            if (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal)) return true;
+            if (IsUnderRole(r.transform, null, "flora_ground")) return true;
             foreach (var m in r.sharedMaterials)
-                if (m != null && m.name.StartsWith("world_flora_mask", StringComparison.Ordinal)) return true;
+                if (m != null && NormalizeMaterialName(m.name) == "world_flora_mask") return true;
             return false;
         }
 
         public static bool ShouldDisableShadows(Renderer r, Transform stop)
         {
             if (r == null) return false;
-            string gName = r.gameObject.name;
-            if (gName.Contains("world_horizon", StringComparison.Ordinal) || IsUnderNamedSuffix(r.transform, stop, "_LOD2") || IsUnderNamedSuffix(r.transform, stop, "_interior_props"))
+            if (
+                HasNoShadowMeta(r.transform, stop) ||
+                IsUnderRole(r.transform, stop, "horizon") ||
+                IsUnderRole(r.transform, stop, "interior_props") ||
+                IsUnderRole(r.transform, stop, "flora_ground") ||
+                IsUnderRole(r.transform, stop, "leaf_shell") ||
+                IsUnderLodTier(r.transform, stop, 2)
+            )
                 return true;
             foreach (var m in r.sharedMaterials)
             {
                 if (m == null) continue;
-                if (m.name.StartsWith("world_flora", StringComparison.Ordinal) || m.name.StartsWith("world_leaf_block", StringComparison.Ordinal))
+                string n = NormalizeMaterialName(m.name);
+                if (n == "world_flora_mask" || n == "world_leaf_block")
                     return true;
             }
-            return gName.EndsWith("_flora", StringComparison.Ordinal);
+            return false;
         }
 
         public static float[] ComputeLodScreenHeights(int count, float[] distances = null, float radius = 0f)
@@ -158,7 +216,7 @@ namespace Ashfox.Runtime
             while (stack.Count > 0)
             {
                 var cur = stack.Pop();
-                int tier = ParseLodTierSuffix(cur.name);
+                int tier = ReadAshfoxTier(cur);
                 if (tier >= 0 && cur.parent != null)
                 {
                     if (!groups.TryGetValue(cur.parent, out var slots))
@@ -220,7 +278,7 @@ namespace Ashfox.Runtime
             while (stack.Count > 0)
             {
                 var cur = stack.Pop();
-                if (cur.name.EndsWith("_interior_props", StringComparison.Ordinal))
+                if (ReadAshfoxRole(cur) == "interior_props")
                 {
                     dst.Add((cur, cur.position));
                     continue;

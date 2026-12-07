@@ -23,7 +23,6 @@ export interface SpriteAtlasInput {
   readonly png: Uint8Array;
   readonly nineSlice?: SpriteNineSliceMargins;
   readonly spriteMetaBytes?: Uint8Array;
-  readonly individualPath?: string;
 }
 
 interface SpriteAtlasOptions {
@@ -32,7 +31,6 @@ interface SpriteAtlasOptions {
   readonly maxSize?: number;
   readonly atlasImagePath?: string;
   readonly atlasManifestPath?: string;
-  readonly preserveIndividualFiles?: boolean;
 }
 
 interface SpriteAtlasFrame {
@@ -67,10 +65,8 @@ interface SpriteAtlasResult {
 
 interface ResolvedSpriteEntry {
   readonly id: string;
-  readonly png: Uint8Array;
   readonly decoded: DecodedPng;
   readonly nineSlice?: SpriteNineSliceMargins;
-  readonly individualPath: string;
 }
 
 const resolveNineSlice = (input: SpriteAtlasInput, width: number, height: number) => {
@@ -100,28 +96,11 @@ const resolveEntries = (sprites: readonly SpriteAtlasInput[]): ResolvedSpriteEnt
     const nineSlice = resolveNineSlice(input, decoded.width, decoded.height);
     resolved.push({
       id: input.id,
-      png: input.png,
       decoded,
       ...(nineSlice ? { nineSlice } : {}),
-      individualPath: input.individualPath ?? `sprites/${input.id}.png`,
     });
   }
   return resolved.sort((a, b) => compareText(a.id, b.id));
-};
-
-const buildIndividualArtifacts = (entries: readonly ResolvedSpriteEntry[]): Artifact[] => {
-  const out: Artifact[] = [];
-  for (const entry of entries) {
-    out.push({ path: entry.individualPath, bytes: entry.png });
-    if (entry.nineSlice) {
-      const metaPath = entry.individualPath.replace(/\.png$/i, '.sprite.json');
-      out.push({
-        path: metaPath,
-        bytes: encodeUtf8(json({ nineSlice: entry.nineSlice })),
-      });
-    }
-  }
-  return out;
 };
 
 const renderAtlasFrameMap = (
@@ -204,10 +183,6 @@ export const packGameSpriteAtlas = (
     sprites: frameMap,
   };
   const manifestArtifact: Artifact = { path: atlasManifestPath, bytes: encodeUtf8(json(manifest)) };
-  const files: Artifact[] = [
-    imageArtifact,
-    manifestArtifact,
-    ...(options.preserveIndividualFiles ? buildIndividualArtifacts(entries) : []),
-  ];
+  const files: Artifact[] = [imageArtifact, manifestArtifact];
   return { files, manifest, imageArtifact, manifestArtifact };
 };

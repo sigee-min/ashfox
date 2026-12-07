@@ -55,14 +55,13 @@ assets need no idle animation; geometry, texture coverage, and any authored
 animation are still validated. Actor-specific Minecraft targets retain their idle
 requirement.
 
-A project can opt into strict performance budget gating with `encoding`:
+A GLB export declaration specifies the entry and output directory:
 
 ```json
 {
   "name": "griffin",
   "entry": { "packageName": "workbench", "entryName": "griffin" },
   "format": "glb",
-  "encoding": "optimized",
   "directory": "dist/models"
 }
 ```
@@ -71,9 +70,8 @@ The runtime manifest records the GLB's `requiredExtensions` (`KHR_mesh_quantizat
 and `EXT_meshopt_compression`).
 
 Every model and structure GLB is measured against its runtime performance budget
-(draw calls, triangles, bytes and LOD ratios). A default GLB over budget builds
-with a `quality.performance` warning naming the exceeded metrics and suggested fixes;
-an `optimized` GLB over budget fails the build.
+(draw calls, triangles, bytes and LOD ratios). Any GLB over budget fails the
+build with a `quality.gate` error naming the exceeded metrics and suggested fixes.
 
 GLB geometry follows the existing glTF exporter: one source `u` is encoded as
 1/16 meter. The model's `coordinateSystem: gltf2` describes the encoded basis.
@@ -154,9 +152,9 @@ file size, and 3-tier LOD (`*_LOD0`, `*_LOD1`, `*_LOD2` with `ashfoxTier`/`ashfo
 
 | Asset tier | Draw calls | Triangles (LOD0) | GLB size | LOD1 triangle ratio | LOD2 draw calls |
 | --- | --- | --- | --- | --- | --- |
-| `creature` / `prop` | `<= 4` (`<= 2` skinned) | `<= 1,500` | `<= 64 KB` | `<= 55%` | `1` |
-| `structure` | `<= 18` | `<= 18,000` | `<= 350 KB` | `<= 25%` | `1` |
-| `compound` | `<= 28` | `<= 45,000` | `<= 1.1 MB` | `<= 25%` | `1` |
+| `creature` | `<= 4` (`<= 3` skinned) | `<= 1,500` | `<= 320 KB` | `<= 55%` | `1` |
+| `prop` | `<= 4` (`<= 2` skinned) | `<= 2,000` | `<= 192 KB` | `<= 65%` | `1` |
+| `structure` | `<= 18` | `<= 55,000` | `<= 6 MB` | `<= 25%` | `1` |
 
 Every entry also has `id` and `files` with exact byte lengths and SHA-256 hashes.
 For OGG, duration is the source's intended duration; decoding may add or remove a

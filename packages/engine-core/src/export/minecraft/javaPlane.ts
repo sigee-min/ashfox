@@ -2,9 +2,7 @@ import { addScaled3, dot3 } from '../../math/vec3';
 import type { CubeFaceDirection, PlaneFaceDirection, PlaneNode, Vec2, Vec3 } from '../../model';
 import { canonicalPlaneTextureUvCorners } from './plane';
 
-/** Java element lowering of one canonical plane.  The chart frame comes from
- * PlaneNode.basis (the same authority Bedrock and glTF consume); a basis-less
- * plane is the legacy +X/+Y chart facing +Z. */
+/** Java element lowering of one canonical plane using its required `PlaneNode.basis`. */
 interface JavaPlaneBox {
   readonly from: [number, number, number];
   readonly to: [number, number, number];
@@ -27,19 +25,13 @@ const key = (u: number, v: number): string =>
   `${Math.round(u * 1e6) / 1e6 + 0},${Math.round(v * 1e6) / 1e6 + 0}`;
 
 export const javaPlaneBox = (plane: PlaneNode): JavaPlaneBox => {
-  const basis = plane.basis;
-  const uAxis: Vec3 = basis?.uAxis ?? [1, 0, 0];
-  const vAxis: Vec3 = basis?.vAxis ?? [0, 1, 0];
-  const normal: Vec3 = basis?.normal ?? [0, 0, 1];
+  const { uAxis, vAxis, normal } = plane.basis;
   const pivot = plane.transform.pivot;
-  const origin =
-    basis === undefined
-      ? plane.transform.position
-      : addScaled3(
-          addScaled3(addScaled3(plane.transform.position, uAxis, -pivot[0]), vAxis, -pivot[1]),
-          normal,
-          -pivot[2],
-        );
+  const origin = addScaled3(
+    addScaled3(addScaled3(plane.transform.position, uAxis, -pivot[0]), vAxis, -pivot[1]),
+    normal,
+    -pivot[2],
+  );
   const far = addScaled3(addScaled3(origin, uAxis, plane.size[0]), vAxis, plane.size[1]);
   const from = [0, 1, 2].map((axis) => clean(Math.min(origin[axis]!, far[axis]!)));
   const to = [0, 1, 2].map((axis) => clean(Math.max(origin[axis]!, far[axis]!)));

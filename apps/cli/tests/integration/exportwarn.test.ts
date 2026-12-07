@@ -164,8 +164,8 @@ const assertWarnings = (label: string, bundle: CompiledBundle): void => {
   );
   assert.equal(
     warnings.filter((w) => w.code === 'quality.performance').length,
-    2,
-    `${label}: expected quality.performance warnings from crate and hut`,
+    0,
+    `${label}: quality.performance warning downgrade is retired`,
   );
 };
 
