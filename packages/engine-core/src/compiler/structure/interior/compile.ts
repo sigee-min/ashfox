@@ -456,10 +456,9 @@ export const compileEvaluatedInteriors = (
   const roomCounts = new Map<string, number>();
   const out: CompiledInteriorRoom[] = [];
   for (const { ownerPath, op, frame } of specs) {
-    const targetName = op.room ?? rooms[0]?.name;
-    const room = targetName ? roomMap.get(targetName) : undefined;
+    const room = roomMap.get(op.room);
     if (!room) {
-      throw new Error(`Unknown interior target room "${targetName ?? ''}" in ${ownerPath}`);
+      throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     }
     const roomOpenings = openings.filter((o) => o.room === room.name);
     const roomStairs = filterRoomStairs(stairs, room);

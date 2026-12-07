@@ -172,13 +172,6 @@ export type StructureOp =
       chimneys?: readonly RoofChimneySpec[];
     }>
   | Readonly<{
-      op: 'layer';
-      y: StructureScalarExpr;
-      origin: ExprVec2;
-      rows: readonly string[];
-      map: Readonly<Record<string, string>>;
-    }>
-  | Readonly<{
       op: 'repeat';
       axis: RepeatAxis;
       count: number;
@@ -220,7 +213,6 @@ export type StructureOp =
       ceiling?: string;
       interior?: InteriorRoomOp;
     }>
-  | InteriorRoomOp
   | Readonly<{
       op: 'facade';
       targets: readonly Readonly<{ readonly room: string; readonly wall: CardinalFacing }>[];
@@ -262,12 +254,6 @@ export type StructureOp =
     }>
   | Readonly<{
       op: 'hook_decl';
-    }>
-  | Readonly<{
-      op: 'compound_place';
-      alias: string;
-      at: ExprVec3;
-      rotate: BlockRotation;
     }>;
 
 export interface StructurePrefab {

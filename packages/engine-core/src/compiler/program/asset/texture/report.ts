@@ -1,6 +1,6 @@
 import type { ProgramTextureDecl } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import type { AssetTexelValue, TypedSurface, TypedSurfaceContract } from '../contract';
+import type { AssetTexelValue, TypedSurface } from '../contract';
 import type { AssetTextureIssue } from './contract';
 import {
   createTextureExpressionContext,
@@ -98,14 +98,7 @@ export const surfacePayload = (
 
 export const expressionContextFor = (
   surface: TypedSurface,
-  contract: TypedSurfaceContract,
   path: string,
   report: TextureReporter,
-): TextureExpressionContext | null =>
-  createTextureExpressionContext(
-    surface.slots,
-    contract.slots,
-    path,
-    surface.span,
-    propertyIssue(report),
-  );
+): TextureExpressionContext =>
+  createTextureExpressionContext(path, surface.span, propertyIssue(report));

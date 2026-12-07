@@ -13,8 +13,6 @@ import type { SourceSpan } from '../../../src/project/source/contract';
 import {
   assetExactNumber,
   assetNumberValue,
-  assetVectorValue,
-  type AssetValue,
 } from '../../../src/compiler/program/asset/value/contract';
 import type {
   AssetSymbolId,
@@ -148,12 +146,7 @@ const texture = (
   });
 };
 
-const sourceAndContract = (
-  width: number,
-  height: number,
-  source: ProgramTextureDecl,
-  slots: Readonly<Record<string, AssetValue>> = {},
-) => {
+const sourceAndContract = (width: number, height: number, source: ProgramTextureDecl) => {
   const { surface, contract } = symbols();
   const surfaceSource: AssetUnloweredTextureSource = Object.freeze({
     kind: 'unlowered-texture-source',
@@ -165,19 +158,12 @@ const sourceAndContract = (
     contract,
     textureSource: surfaceSource,
     material: 'opaque',
-    slots,
     span: source.span,
   });
   const typedContract: TypedSurfaceContract = Object.freeze({
     symbol: contract,
-    atlas: Object.freeze({
-      width: assetNumberValue(assetExactNumber(BigInt(width), 1n, 'texel')) as AssetTexelValue,
-      height: assetNumberValue(assetExactNumber(BigInt(height), 1n, 'texel')) as AssetTexelValue,
-      span: span(),
-    }),
     charts: Object.freeze({ body: chartAbi(width, height) }),
     material: 'opaque',
-    slots: Object.freeze({}),
     span: span(),
   });
   return { typedSurface, typedContract };
@@ -193,13 +179,8 @@ const usage = (width: number, height: number): AssetTextureUsage =>
     span: span(),
   });
 
-const build = (
-  source: ProgramTextureDecl,
-  width: number,
-  height: number,
-  slots: Readonly<Record<string, AssetValue>> = {},
-) => {
-  const { typedSurface, typedContract } = sourceAndContract(width, height, source, slots);
+const build = (source: ProgramTextureDecl, width: number, height: number) => {
+  const { typedSurface, typedContract } = sourceAndContract(width, height, source);
   const diagnostics: Array<{ readonly code: string; readonly span: SourceSpan }> = [];
   const issue: AssetTextureIssue = (_path, owner, code) => diagnostics.push({ code, span: owner });
   const plan = materializeAssetTexturePlan(
@@ -399,31 +380,6 @@ const build = (
   const result = build(malformed, 4, 4);
   assert.equal(result.plan, null);
   assert.ok(result.diagnostics.some((entry) => entry.code === 'asset.texture.out-of-bounds'));
-}
-
-{
-  const contractSlot = assetVectorValue(
-    [
-      assetNumberValue(assetExactNumber(1n, 1n, 'texel')),
-      assetNumberValue(assetExactNumber(2n, 1n, 'texel')),
-    ],
-    'vec2<texel>',
-  );
-  const invalid = sourceAndContract(4, 4, texture(4, 4), { bad: contractSlot });
-  invalid.typedContract = Object.freeze({
-    ...invalid.typedContract,
-    slots: Object.freeze({ bad: 'color' }),
-  });
-  const diagnostics: string[] = [];
-  const result = materializeAssetTexturePlan(
-    invalid.typedSurface,
-    invalid.typedContract,
-    [usage(4, 4)],
-    'root.ashfox',
-    (_path, _span, code) => diagnostics.push(code),
-  );
-  assert.equal(result, null);
-  assert.ok(diagnostics.includes('asset.texture.invalid-slot-value'));
 }
 
 {

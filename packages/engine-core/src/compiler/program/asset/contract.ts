@@ -10,7 +10,7 @@ import type {
 import type { ProgramProperty, ProgramTextureDecl } from '../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
-import type { DamageStateKind, HitZoneShape } from '../../../model/hitzone';
+import type { HitZoneShape } from '../../../model/hitzone';
 import type {
   AssetDeclaration,
   AssetDiagnostic,
@@ -120,12 +120,6 @@ export interface TypedSkeleton {
   readonly span: SourceSpan;
 }
 
-interface TypedAtlasSize {
-  readonly width: AssetTexelValue;
-  readonly height: AssetTexelValue;
-  readonly span: SourceSpan;
-}
-
 export interface TypedChartAbi {
   readonly id: string;
   readonly layout: 'box' | 'flat';
@@ -137,10 +131,8 @@ export interface TypedChartAbi {
 
 export interface TypedSurfaceContract {
   readonly symbol: AssetSymbolId;
-  readonly atlas: TypedAtlasSize | null;
   readonly charts: Readonly<Record<string, TypedChartAbi>>;
   readonly material: 'opaque' | 'cutout' | 'double';
-  readonly slots: Readonly<Record<string, AssetValueType>>;
   readonly span: SourceSpan;
 }
 
@@ -157,7 +149,6 @@ export interface TypedSurface {
   readonly textureSource: AssetUnloweredTextureSource | null;
   readonly material: 'opaque' | 'cutout' | 'double';
   readonly materialProperties?: readonly ProgramProperty[];
-  readonly slots: Readonly<Record<string, AssetValue>>;
   readonly span: SourceSpan;
 }
 
@@ -382,14 +373,6 @@ export interface TypedHitZone {
   readonly span: SourceSpan;
 }
 
-export interface TypedDamageState {
-  readonly state: DamageStateKind;
-  readonly baseId?: string;
-  readonly breakVfx?: string;
-  readonly breakSound?: string;
-  readonly span: SourceSpan;
-}
-
 export interface TypedAssetAssembly {
   readonly symbol: AssetSymbolId;
   readonly settings: Readonly<{
@@ -404,7 +387,6 @@ export interface TypedAssetAssembly {
   readonly uses: readonly TypedAssetUse[];
   readonly connections: readonly TypedAssemblyConnection[];
   readonly hitzones?: readonly TypedHitZone[];
-  readonly damageState?: TypedDamageState;
   readonly span: SourceSpan;
 }
 

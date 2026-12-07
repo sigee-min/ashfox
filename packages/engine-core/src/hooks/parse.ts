@@ -27,15 +27,7 @@ export interface HookParseOptions {
   readonly allowHostStatements?: boolean;
 }
 
-const UNIT_KINDS = new Set<string>([
-  'module',
-  'structure',
-  'model',
-  'sprite',
-  'sound',
-  'compound',
-  'vfx',
-]);
+const UNIT_KINDS = new Set<string>(['module', 'structure', 'model', 'sprite', 'sound', 'vfx']);
 
 const parseAnchorDecl = (state: ParseState): void => {
   const start = take(state, 'anchor');
@@ -156,35 +148,18 @@ const parseZoneDecl = (state: ParseState): void => {
 const parseMcBlockDecl = (state: ParseState): void => {
   const start = take(state, 'mc_block');
   const targetId = readIdent(state, 'mc_block target id').value;
-  if (peek(state).value === '=') {
-    take(state, '=');
-    const val = readAstValue(state);
-    if (val.kind !== 'string') {
-      return fail(state, 'hooks.syntax', 'Expected block state string.');
-    }
-    const end = take(state, ';');
-    state.mcBlocks.push(
-      Object.freeze({
-        kind: 'mc_block',
-        targetId,
-        blockState: val.value,
-        span: spanFrom(state, start, end),
-      }),
-    );
-    return;
+  take(state, '=');
+  const val = readAstValue(state);
+  if (val.kind !== 'string') {
+    return fail(state, 'hooks.syntax', 'Expected block state string.');
   }
-  const body = readHookBody(state);
-  const stateProp = body.props.find((p) => p.name === 'state' || p.name === 'block');
-  if (!stateProp || stateProp.value.kind !== 'string') {
-    return fail(state, 'hooks.syntax', 'mc_block block requires string property `state`.', start);
-  }
+  const end = take(state, ';');
   state.mcBlocks.push(
     Object.freeze({
       kind: 'mc_block',
       targetId,
-      blockState: stateProp.value.value,
-      ...(body.facing ? { facing: body.facing } : {}),
-      span: spanFrom(state, start, body.end),
+      blockState: val.value,
+      span: spanFrom(state, start, end),
     }),
   );
 };

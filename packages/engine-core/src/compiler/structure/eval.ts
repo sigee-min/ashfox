@@ -9,7 +9,7 @@ import {
   buildCustomPlacementsFromTags,
   parseFacingOf,
   verifyReachableHygiene,
-} from './ops/compound';
+} from './ops/hygiene';
 import type { EvaluatedStructureResult, StructureRoomMeta, StructureStairMeta } from './contract';
 import { finalizeEvaluatedGrid } from './ops/jigsaw';
 import { compileEvaluatedInteriors } from './interior/compile';
@@ -190,11 +190,10 @@ const finalizeEvalResult = (
   const openings = resolveOpeningConnections(state.openings, rooms);
   const stairs = STAIR_METAS.get(state) ?? [];
   validateUpperStairExits(rootPath, state, rooms, stairs);
-  const localInteriors =
+  const interiors =
     state.interiorSpecs.length > 0
       ? compileEvaluatedInteriors(state, state.interiorSpecs, rooms, openings, stairs)
       : [];
-  const combinedInteriors = [...state.childInteriors, ...localInteriors];
   verifyReachableHygiene(
     rootPath,
     state.units,
@@ -227,13 +226,12 @@ const finalizeEvalResult = (
     state.chimneyCount,
     state.stats,
     placements,
-    combinedInteriors.length > 0 ? combinedInteriors : undefined,
+    interiors.length > 0 ? interiors : undefined,
   );
   const grid = attachGridExtras(baseGrid, stairs, state.intentionalBreaches, originY);
   return {
     grid,
     prefabUses: state.prefabUses,
-    ...(state.compoundChildren.length > 0 ? { compoundChildren: state.compoundChildren } : {}),
   };
 };
 
@@ -256,9 +254,7 @@ export const evaluateStructure = (
   }
   const rootFrame =
     originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
-  const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp, (childPath) =>
-    evaluateStructure(childPath, units, state.relative, state.evaluatedGridCache),
-  );
+  const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
   for (const op of root.ops) dispatchOp(rootCtx, op);
   const result = finalizeEvalResult(rootPath, root, state, originY);
   if (evaluatedGridCache) evaluatedGridCache.set(rootPath, deepFreeze(result));

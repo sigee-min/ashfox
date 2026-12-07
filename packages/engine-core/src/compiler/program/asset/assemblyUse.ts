@@ -1,10 +1,10 @@
 import { freeze } from '../../../immutable';
 import { formatDidYouMean } from '../../../project/source/suggest';
+import type { SourceSpan } from '../../../project/source/contract';
 import type {
   AssetAssemblyDecl,
   AssetAssemblyUse,
   AssetParamSetDecl,
-  AssetPortBindingDecl,
   AssetQualifiedName,
 } from '../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
@@ -18,11 +18,16 @@ import {
   type TypedAssetAssembly,
   type TypedAssetUse,
   type TypedComponent,
-  type TypedDamageState,
   type TypedHitZone,
   type TypedSkeleton,
   type TypedSurface,
 } from './contract';
+
+interface ResolvedPortBinding {
+  readonly port: string;
+  readonly target: AssetQualifiedName;
+  readonly span: SourceSpan;
+}
 import { compileAndEvaluateHirExpression, type HirIssue } from './hirValues';
 
 export type AssemblyInstance = Readonly<{
@@ -45,12 +50,13 @@ const bindingKind = (port: TypedComponent['ports'][number]): AssetSymbolKind =>
 const buildUseParameters = <S extends { readonly path: string }>(
   context: UseBuildContext<S>,
   state: S,
-  use: AssetAssemblyUse,
+  parameterSets: readonly AssetParamSetDecl[],
+  useSpan: SourceSpan,
   component: TypedComponent,
 ): Readonly<Record<string, AssetValue>> => {
   const parameters = nullRecord<AssetValue>();
-  const sets = new Map<string, AssetAssemblyUse['parameterSets'][number]>();
-  for (const set of use.parameterSets) {
+  const sets = new Map<string, AssetParamSetDecl>();
+  for (const set of parameterSets) {
     if (sets.has(set.id)) {
       context.issue(
         state.path,
@@ -88,7 +94,7 @@ const buildUseParameters = <S extends { readonly path: string }>(
       } else {
         context.issue(
           state.path,
-          use.span,
+          useSpan,
           'asset.missing-parameter',
           'Component parameter "' + id + '" must be set exactly once.',
         );
@@ -101,7 +107,7 @@ const buildUseParameters = <S extends { readonly path: string }>(
 const resolveUsePortBinding = <S extends { readonly path: string }>(
   context: UseBuildContext<S>,
   state: S,
-  binding: AssetAssemblyUse['portBindings'][number],
+  binding: ResolvedPortBinding,
   component: TypedComponent,
   skeleton: TypedSkeleton,
   surfaces: Readonly<Record<string, TypedSurface>>,
@@ -127,7 +133,7 @@ const resolveUsePortBinding = <S extends { readonly path: string }>(
 const validatePortBindingTarget = <S extends { readonly path: string }>(
   context: UseBuildContext<S>,
   state: S,
-  binding: AssetAssemblyUse['portBindings'][number],
+  binding: ResolvedPortBinding,
   port: TypedComponent['ports'][number],
   skeleton: TypedSkeleton,
   surfaces: Readonly<Record<string, TypedSurface>>,
@@ -176,14 +182,15 @@ const validatePortBindingTarget = <S extends { readonly path: string }>(
 const buildUsePortBindings = <S extends { readonly path: string }>(
   context: UseBuildContext<S>,
   state: S,
-  use: AssetAssemblyUse,
+  portList: readonly ResolvedPortBinding[],
+  useSpan: SourceSpan,
   component: TypedComponent,
   skeleton: TypedSkeleton,
   surfaces: Readonly<Record<string, TypedSurface>>,
 ): Readonly<Record<string, AssetSymbolId>> => {
-  const bindings = new Map<string, AssetAssemblyUse['portBindings'][number]>();
+  const bindings = new Map<string, ResolvedPortBinding>();
   const portBindings = nullRecord<AssetSymbolId>();
-  for (const binding of use.portBindings) {
+  for (const binding of portList) {
     if (bindings.has(binding.port)) {
       context.issue(
         state.path,
@@ -200,7 +207,7 @@ const buildUsePortBindings = <S extends { readonly path: string }>(
     if (port.direction === 'requires' && port.domain !== 'socket' && !bindings.has(port.id)) {
       context.issue(
         state.path,
-        use.span,
+        useSpan,
         'asset.missing-port-binding',
         'Required component port "' + port.id + '" must be bound by the assembly.',
       );
@@ -234,11 +241,11 @@ const splitUseEntries = <S extends { readonly path: string }>(
   component: TypedComponent,
 ): Readonly<{
   readonly parameterSets: readonly AssetParamSetDecl[];
-  readonly portBindings: readonly AssetPortBindingDecl[];
+  readonly portBindings: readonly ResolvedPortBinding[];
 }> => {
   const portNames = new Set(component.ports.map((port) => port.id));
   const parameterSets: AssetParamSetDecl[] = [];
-  const portBindings: AssetPortBindingDecl[] = [...use.portBindings];
+  const portBindings: ResolvedPortBinding[] = [];
   for (const entry of use.parameterSets) {
     if (!portNames.has(entry.id)) {
       parameterSets.push(entry);
@@ -254,7 +261,7 @@ const splitUseEntries = <S extends { readonly path: string }>(
       );
       continue;
     }
-    portBindings.push(freeze({ kind: 'port-binding', port: entry.id, target, span: entry.span }));
+    portBindings.push(freeze({ port: entry.id, target, span: entry.span }));
   }
   return { parameterSets: freeze(parameterSets), portBindings: freeze(portBindings) };
 };
@@ -277,22 +284,22 @@ export const buildUse = <S extends { readonly path: string }>(
     );
   }
   const resolved = splitUseEntries(context, state, use, component);
-  const normalizedUse: AssetAssemblyUse = freeze({ ...use, ...resolved });
   const typed: TypedAssetUse = freeze({
     component: component.symbol,
     id: use.id,
-    parameters: buildUseParameters(context, state, normalizedUse, component),
+    parameters: buildUseParameters(context, state, resolved.parameterSets, use.span, component),
     portBindings: buildUsePortBindings(
       context,
       state,
-      normalizedUse,
+      resolved.portBindings,
+      use.span,
       component,
       skeleton,
       surfaces,
     ),
     span: use.span,
   });
-  instances.set(use.id, { use: normalizedUse, component });
+  instances.set(use.id, { use, component });
   return typed;
 };
 
@@ -336,20 +343,6 @@ export const buildHitzones = <S extends { readonly path: string }>(
       });
     }),
   );
-};
-
-export const buildTypedDamageState = (
-  declaration: AssetAssemblyDecl,
-): TypedDamageState | undefined => {
-  const ds = declaration.damageState;
-  if (!ds) return undefined;
-  return freeze({
-    state: ds.state,
-    ...(ds.baseId ? { baseId: ds.baseId } : {}),
-    ...(ds.breakVfx ? { breakVfx: ds.breakVfx } : {}),
-    ...(ds.breakSound ? { breakSound: ds.breakSound } : {}),
-    span: ds.span,
-  });
 };
 
 const DEFAULT_CROWD_FPS = 30;

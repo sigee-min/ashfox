@@ -1,16 +1,10 @@
 import type { StructureOp } from '../../../project/structure/contract';
-import { resolveStructurePrefab } from './compound';
-import {
-  composeRotation,
-  runCompoundMerge,
-  runWeatherAndSocketOp,
-  transformAnchor,
-} from './frameOps';
+import { resolveStructurePrefab } from './hygiene';
+import { composeRotation, runWeatherAndSocketOp, transformAnchor } from './frameOps';
 import { runHangItem } from './jigsaw';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { collectPrefabLocalBounds, computeAnchoredOffset } from './staircase';
 import {
-  applyFrame,
   composeFrames,
   failEval,
   mirrorFrame,
@@ -18,8 +12,7 @@ import {
   type FrameTransform,
 } from '../weather/weathering';
 
-type TransformOpKind =
-  'repeat' | 'mirror' | 'place' | 'furnish' | 'anchor' | 'hook_decl' | 'compound_place';
+type TransformOpKind = 'repeat' | 'mirror' | 'place' | 'furnish' | 'anchor' | 'hook_decl';
 
 const handleRepeatOp = (
   ctx: StructureOpContext,
@@ -98,12 +91,8 @@ const handleFurnishOp = (
       failEval,
     );
     const rot = composeRotation(item.rotate ?? 0, frame);
-    const pts = collectPrefabLocalBounds(
-      target.ops,
-      rot,
-      (v) => ctx.evalVec2(v, target.targetPath),
-      (v) => ctx.evalVec3(v, target.targetPath),
-      (s) => ctx.evalScalar(s, target.targetPath),
+    const pts = collectPrefabLocalBounds(target.ops, rot, (v) =>
+      ctx.evalVec3(v, target.targetPath),
     );
     const sub: FrameTransform = {
       offset: computeAnchoredOffset(
@@ -120,27 +109,6 @@ const handleFurnishOp = (
   state.stats.furnishCount += 1;
 };
 
-const handleCompoundPlaceOp = (
-  ctx: StructureOpContext,
-  op: Extract<StructureOp, { op: 'compound_place' }>,
-): void => {
-  const { state, ownerPath, frame } = ctx;
-  const imp = state.units.get(ownerPath)?.imports.find((i) => i.alias === op.alias);
-  if (!imp) return ctx.fail('structure.unknown-import', `Unknown import "${op.alias}"`);
-  state.usedImports.get(ownerPath)?.add(op.alias);
-  const childPath = state.relative(ownerPath, imp.path);
-  const childUnit = state.units.get(childPath);
-  if (!childUnit || childUnit.kind !== 'structure') {
-    return ctx.fail(
-      'structure.invalid-compound',
-      `compound_place "${op.alias}" must target structure`,
-    );
-  }
-  const child = ctx.evalStructure(childPath);
-  const placed = applyFrame(ctx.evalVec3(op.at), frame);
-  runCompoundMerge(state, ownerPath, op.alias, childPath, child, placed, op.rotate);
-};
-
 const handleSocketOrHookOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'anchor' | 'hook_decl' }>,
@@ -155,5 +123,4 @@ export const TRANSFORM_OP_HANDLERS: Readonly<Record<TransformOpKind, StructureOp
   furnish: defineOpHandler<'furnish'>(handleFurnishOp),
   anchor: defineOpHandler<'anchor'>(handleSocketOrHookOp),
   hook_decl: defineOpHandler<'hook_decl'>(handleSocketOrHookOp),
-  compound_place: defineOpHandler<'compound_place'>(handleCompoundPlaceOp),
 };

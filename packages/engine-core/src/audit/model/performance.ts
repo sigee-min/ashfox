@@ -1,7 +1,7 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { AuditSuggestedFix } from '../contract';
 
-export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'compound';
+export type GlbPerformanceKind = 'creature' | 'prop' | 'structure';
 
 export interface GlbPerformanceMetrics {
   readonly glbBytes: number;
@@ -329,13 +329,6 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
     maxDrawCalls: 18,
     maxTriangles: 18000,
     maxGlbBytes: 350 * 1024,
-    maxLod1Ratio: 0.25,
-    requiredLod2DrawCalls: 1,
-  },
-  compound: {
-    maxDrawCalls: 28,
-    maxTriangles: 45000,
-    maxGlbBytes: 1.1 * 1024 * 1024,
     maxLod1Ratio: 0.25,
     requiredLod2DrawCalls: 1,
   },

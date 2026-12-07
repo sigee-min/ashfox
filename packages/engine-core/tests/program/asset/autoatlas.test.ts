@@ -136,8 +136,8 @@ assert.equal(mismatchedUse.ok, false);
 // 5. Fail-closed when explicit atlas is too small for auto-packed charts.
 const tooSmall = compileSingle(
   autoPackedSource('normal').replace(
-    'surface contract Skin {',
-    'surface contract Skin {\n    atlas { width = 8px; height = 8px; }',
+    'texture main_tex {',
+    'texture main_tex {\n      atlas = (8px, 8px);',
   ),
 );
 assert.equal(tooSmall.ok, false);

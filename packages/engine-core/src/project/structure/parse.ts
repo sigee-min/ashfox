@@ -89,18 +89,14 @@ const readAssetPaletteEntry = (
   if (aliasExpr.kind !== 'path' || aliasExpr.segments.length !== 1) {
     return failAst(file, aliasExpr.span, 'import alias', aliasExpr.kind);
   }
-  let fallback = 'minecraft:oak_planks';
-  const fallbackExpr = args[1];
-  if (fallbackExpr) {
-    if (fallbackExpr.kind !== 'string' || !isValidMinecraftState(fallbackExpr.value)) {
-      return failAst(file, fallbackExpr.span, 'valid minecraft fallback state', fallbackExpr.kind);
-    }
-    fallback = fallbackExpr.value;
+  const fallbackExpr = args[1]!;
+  if (fallbackExpr.kind !== 'string' || !isValidMinecraftState(fallbackExpr.value)) {
+    return failAst(file, fallbackExpr.span, 'valid minecraft fallback state', fallbackExpr.kind);
   }
   return {
     kind: 'asset',
     alias: aliasExpr.value,
-    fallback: formatBlockState(parseBlockState(fallback)),
+    fallback: formatBlockState(parseBlockState(fallbackExpr.value)),
   };
 };
 
@@ -113,12 +109,15 @@ const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry 
   if (expr.kind === 'call' && expr.callee === 'mix' && expr.args.length > 0) {
     return { kind: 'mix', entries: expr.args.map((arg) => readMixEntry(arg, file)) };
   }
-  if (
-    expr.kind === 'call' &&
-    expr.callee === 'asset' &&
-    expr.args.length >= 1 &&
-    expr.args.length <= 2
-  ) {
+  if (expr.kind === 'call' && expr.callee === 'asset') {
+    if (expr.args.length !== 2) {
+      return failAst(
+        file,
+        expr.span,
+        'asset(alias, "minecraft:<blockstate>") with explicit fallback blockstate',
+        `asset(...) with ${expr.args.length} argument(s)`,
+      );
+    }
     return readAssetPaletteEntry(expr.args, file);
   }
   return failAst(file, expr.span, 'minecraft state, mix(...), or asset(...)', expr.kind);

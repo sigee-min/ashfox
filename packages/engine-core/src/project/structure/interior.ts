@@ -1,14 +1,6 @@
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
-import {
-  asNum,
-  asStr,
-  assertAllowedAttrs,
-  failAst,
-  pickOptStrs,
-  readAssignEntry,
-  readBlockAssigns,
-} from './grammar';
+import { asNum, assertAllowedAttrs, failAst, pickOptStrs, readBlockAssigns } from './grammar';
 import type {
   InteriorArchAst,
   InteriorArchKind,
@@ -38,7 +30,6 @@ import { ARCHES, MOODS, PROP_KINDS, asBool, asNumVec3, parsePropFromParts } from
 interface InteriorDraft {
   readonly file: string;
   readonly seq: { count: number };
-  room?: string;
   dna?: InteriorDnaAst;
   architecture?: InteriorArchAst;
   readonly volumes: InteriorVolumeAst[];
@@ -122,18 +113,8 @@ const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst =
 
 const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAst => {
   const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['kind', 'along', 'color', 'contact_ao_strength']),
-  );
+  assertAllowedAttrs(file, stmt.span, attrs, new Set(['contact_ao_strength']));
   return {
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['kind', 'kind'],
-      ['along', 'along'],
-      ['color', 'color'],
-    ]),
     ...(attrs.contact_ao_strength
       ? {
           contact_ao_strength: asNum(
@@ -212,23 +193,22 @@ const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void =>
 };
 
 const consumeInteriorStmt = (stmt: AshfoxStatement, d: InteriorDraft): void => {
-  if (stmt.kind === 'assign') {
-    if (stmt.path === 'room') {
-      d.room = asStr(d.file, stmt.span, readAssignEntry(stmt, d.file), 'room');
-      return;
-    }
-    failAst(d.file, stmt.span, 'room assignment', stmt.path, ['room']);
-  }
   if (stmt.kind === 'named-block') return consumeInteriorBlock(stmt, d);
   failAst(d.file, stmt.span, 'interior block', stmt.kind);
 };
 
-/** Parses an ashfox 1 interior block into closed AST data. */
-export const parseInteriorOp = (stmt: AshfoxNamedBlock, file: string): InteriorRoomOp => {
+/** Parses an ashfox 1 interior block nested inside a room into closed AST data. */
+export const parseInteriorOp = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  roomName: string,
+): InteriorRoomOp => {
+  if (stmt.name !== null) {
+    failAst(file, stmt.span, 'interior { ... } inside room', `interior ${stmt.name}`);
+  }
   const draft: InteriorDraft = {
     file,
     seq: { count: 0 },
-    room: stmt.name ?? undefined,
     volumes: [],
     groups: [],
     props: [],
@@ -238,7 +218,7 @@ export const parseInteriorOp = (stmt: AshfoxNamedBlock, file: string): InteriorR
   for (const child of stmt.block.statements) consumeInteriorStmt(child, draft);
   return {
     op: 'interior',
-    ...(draft.room ? { room: draft.room } : {}),
+    room: roomName,
     ...(draft.dna ? { dna: draft.dna } : {}),
     ...(draft.architecture ? { architecture: draft.architecture } : {}),
     volumes: draft.volumes,

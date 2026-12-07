@@ -1,7 +1,7 @@
 import type { ProgramExpr, ProgramTextureDecl } from '../syntax/contract';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetQualityProfile } from '../../../model/compiled';
-import type { DamageStateKind, HitZoneShape } from '../../../model/hitzone';
+import type { HitZoneShape } from '../../../model/hitzone';
 import type { RawDeclaredOutput } from '../../directory/declarations';
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import type {
@@ -135,22 +135,12 @@ export interface AssetComponentParamDecl {
   readonly span: SourceSpan;
 }
 
-export interface AssetSlotDecl {
-  readonly kind: 'slot';
-  readonly id: string;
-  readonly type: AssetValueType;
-  readonly value: ProgramExpr | null;
-  readonly span: SourceSpan;
-}
-
 export interface AssetSurfaceContractDecl {
   readonly kind: 'surface-contract';
   readonly exported: boolean;
   readonly id: string;
-  readonly atlas: AssetAtlasDecl | null;
   readonly charts: readonly AssetChartAbiDecl[];
   readonly material: 'opaque' | 'cutout' | 'double' | null;
-  readonly slots: readonly AssetSlotDecl[];
   readonly span: SourceSpan;
 }
 
@@ -162,14 +152,6 @@ export interface AssetSurfaceDecl {
   readonly texture: ProgramTextureDecl | null;
   readonly material: 'opaque' | 'cutout' | 'double' | null;
   readonly materialProperties?: readonly AssetPropertyDecl[];
-  readonly slots: readonly AssetSlotDecl[];
-  readonly span: SourceSpan;
-}
-
-export interface AssetAtlasDecl {
-  readonly kind: 'atlas';
-  readonly width: ProgramExpr | null;
-  readonly height: ProgramExpr | null;
   readonly span: SourceSpan;
 }
 
@@ -253,7 +235,6 @@ export interface AssetAssemblyUse {
   readonly component: AssetQualifiedName;
   readonly id: string;
   readonly parameterSets: readonly AssetParamSetDecl[];
-  readonly portBindings: readonly AssetPortBindingDecl[];
   readonly span: SourceSpan;
 }
 
@@ -261,13 +242,6 @@ export interface AssetParamSetDecl {
   readonly kind: 'param-set';
   readonly id: string;
   readonly value: ProgramExpr;
-  readonly span: SourceSpan;
-}
-
-export interface AssetPortBindingDecl {
-  readonly kind: 'port-binding';
-  readonly port: string;
-  readonly target: AssetQualifiedName;
   readonly span: SourceSpan;
 }
 
@@ -305,15 +279,6 @@ export interface AssetHitzoneDecl {
   readonly span: SourceSpan;
 }
 
-export interface AssetDamageStateDecl {
-  readonly kind: 'damage-state';
-  readonly state: DamageStateKind;
-  readonly baseId: string | null;
-  readonly breakVfx: string | null;
-  readonly breakSound: string | null;
-  readonly span: SourceSpan;
-}
-
 export interface AssetAssemblyDecl {
   readonly kind: 'asset';
   readonly exported: boolean;
@@ -326,7 +291,6 @@ export interface AssetAssemblyDecl {
   readonly connections: readonly AssetAssemblyConnect[];
   readonly variants?: readonly AssetVariantDecl[];
   readonly hitzones?: readonly AssetHitzoneDecl[];
-  readonly damageState?: AssetDamageStateDecl | null;
   readonly span: SourceSpan;
 }
 

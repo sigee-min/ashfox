@@ -94,7 +94,6 @@ const makeGenreRoomSource = (
   wall: string,
   door: string,
   extraArch = '',
-  stripColor = '',
 ): string => `ashfox 1
 structure ${id} {
   density = 2;
@@ -115,7 +114,6 @@ structure ${id} {
       interior {
         dna { arch = ${arch}; }
         ${extraArch}
-        ${stripColor ? `lighting { kind = led_strip; color = "${stripColor}"; }` : ''}
       }
     }
     facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }

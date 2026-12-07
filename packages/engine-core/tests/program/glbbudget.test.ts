@@ -35,10 +35,10 @@ assert.throws(
 );
 
 // 3. Output inside budget, non-GLB formats and unbudgeted products report nothing.
-const light = evaluateGlbPerformance(heavy, 'compound');
+const light = evaluateGlbPerformance(heavy, 'structure');
 assert.equal(light.passed, true);
 assert.deepEqual(
-  evaluateGlbBudget({ name: 'heavy', format: 'glb' }, 'compound', heavyFiles).warnings,
+  evaluateGlbBudget({ name: 'heavy', format: 'glb' }, 'structure', heavyFiles).warnings,
   [],
 );
 assert.deepEqual(evaluateGlbBudget({ name: 'heavy', format: 'java_block' }, 'prop', heavyFiles), {

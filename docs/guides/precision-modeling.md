@@ -70,7 +70,6 @@ model study {
     }
   }
   export surface contract Fur {
-    atlas { width = Dimensions.atlas_width; height = Dimensions.atlas_height; }
     chart snout box { width = 8px; height = 4px; coverage = opaque; }
     chart head box { width = Dimensions.chart_width; height = Dimensions.chart_height; coverage = opaque; }
     chart plume box { width = 8px; height = 3px; coverage = opaque; }

@@ -63,7 +63,6 @@ const HOST_LENGTH_SCALE: Partial<
 > = {
   model: { plain: 1, unit: 1, block: MODEL_UNITS_PER_BLOCK },
   structure: { plain: 1, block: 1 },
-  compound: { plain: 1, block: 1 },
   sprite: { plain: 1, texel: 1 },
 };
 
@@ -259,7 +258,7 @@ const readAtAttr = (state: ParseState, body: HookBodyData, val: HookAstValue): v
 
 export const readHookBody = (
   state: ParseState,
-  declKind: 'anchor' | 'volume' | 'cue' | 'meta' | 'zone' | 'mc_block' = 'anchor',
+  declKind: 'anchor' | 'volume' | 'cue' | 'meta' | 'zone' = 'anchor',
 ): HookBodyData => {
   const defaultParent = state.parentStack.at(-1);
   const body: HookBodyData = {
@@ -282,8 +281,7 @@ export const readHookBody = (
       keyTok.value === 'bone' ||
       keyTok.value === 'room' ||
       keyTok.value === 'floor' ||
-      keyTok.value === 'surface' ||
-      keyTok.value === 'compound'
+      keyTok.value === 'surface'
     ) {
       body.parent = Object.freeze({ kind: keyTok.value, id: asText(val, state, keyTok.value) });
     } else if (keyTok.value === 'target' && declKind !== 'meta') {

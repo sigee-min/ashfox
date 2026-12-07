@@ -229,34 +229,6 @@ const run = async (): Promise<void> => {
     `Expected lowered interior partition/platform states in .nbt palette: ${[...paletteNames].join(',')}`,
   );
 
-  // Verify compound_place preserves and rotates child interiors + hooks.
-  const compoundSrc = `ashfox 1
-structure test_compound {
-  import "./test_hall.ashfox" as hall_a;
-  size = (20b, 16b, 20b);
-  palette { grass = "minecraft:grass_block"; }
-  box { from = (0b, 0b, 0b); to = (19b, 0b, 19b); block = grass; }
-  compound_place hall_a { at = (2b, 0b, 2b); rotate = 180; }
-}`;
-  const compUnits = new Map<string, StructureSourceUnit>([
-    ['test_hall.ashfox', unit],
-    ['test_compound.ashfox', parseStructureSource(compoundSrc, 'test_compound.ashfox')],
-  ]);
-  const compProduct = compileStructureUnits('test_compound.ashfox', compUnits, {}, rel);
-  assert.equal(compProduct.grid.interiors?.length, 1);
-  assert.equal(compProduct.grid.interiors![0]!.room_id, 'hall_a.hall');
-  assert.ok((compProduct.playableMeta.interiors?.length ?? 0) === 1);
-  assert.ok(compProduct.hooks?.anchors.some((a) => a.id.startsWith('hall_a.')));
-  const origYawBox = product.grid.interiors![0]!.ir.boxes.find(
-    (b) => b.rotation_y_deg !== undefined,
-  )!;
-  const xformYawBox = compProduct.grid.interiors![0]!.ir.boxes.find((b) => b.id === origYawBox.id)!;
-  assert.equal(
-    xformYawBox.rotation_y_deg,
-    origYawBox.rotation_y_deg,
-    'Rotated compound must preserve local box yaw after transforming bounds/pivot',
-  );
-
   // Verify nudged props emit one resolved station hook (no stale duplicate) and sunken cuts voxel floor.
   const dedupSrc = `ashfox 1
 structure dedup_sunken {
@@ -480,7 +452,7 @@ structure yaw_col {
       mrToggles.every((id) => mrLightIds.has(id)) &&
       new Set(mrToggles).size === mrToggles.length,
   );
-  const stIntSrc = `ashfox 1 structure st_int { size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; } interior r { chair c1 { at = (3, 1, 3); facing = north; } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair fc { at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
+  const stIntSrc = `ashfox 1 structure st_int { size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair c1 { at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair fc { at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
   const stRes = compileOne('stint.ashfox', stIntSrc);
   const stSit = stRes.playableMeta.interiors![0]!.hooks.find((h) => h.id === 'c1:sit')!;
   const fcAt = stRes.grid.interiors![1]!.input.props!.find((p) => p.id === 'fc')!.at;

@@ -97,7 +97,7 @@ const inspectKnownUnit = (
     cache?.spriteUnits.set(filePath, sprite);
     return freezeUnitMeta('sprite', sprite);
   }
-  if (kind === 'structure' || kind === 'compound') {
+  if (kind === 'structure') {
     const structure = parseStructureSource(source, filePath);
     cache?.structureUnits.set(filePath, structure);
     return freezeUnitMeta('structure', structure);

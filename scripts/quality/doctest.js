@@ -76,7 +76,6 @@ const BUCKET_BY_KIND = Object.freeze({
   sprite: 'sprites',
   sound: 'sounds',
   structure: 'structures',
-  compound: 'structures',
   vfx: 'vfx',
   world: 'worlds',
 });

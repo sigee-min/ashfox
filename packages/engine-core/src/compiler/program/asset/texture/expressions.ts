@@ -4,7 +4,6 @@ import type {
   ProgramTextureStampDecl,
 } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
-import type { AssetValueType } from '../../../../project/program/asset/contract';
 import {
   type AssetExpectedType,
   type AssetExpressionType,
@@ -13,8 +12,6 @@ import {
 } from '../value/contract';
 import { compileAssetExpression } from '../value/compile';
 import { evaluateAssetExpression } from '../value/evaluate';
-import { assetTypeCompatible, isAssetExpressionType } from '../value/types';
-import { cloneAssetValue } from '../value/runtime';
 import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
 import type { AssetTextureIssue } from './contract';
 
@@ -36,60 +33,7 @@ const safeIssue = (
   issue(path, span, code, message, hint);
 };
 
-const ownKeys = (value: object): readonly string[] => Object.keys(value).sort();
-
 const diagnosticText = (diagnostic: AssetValueDiagnostic): string => diagnostic.message;
-
-type SlotIssue = (code: string, message: string, hint?: string) => void;
-
-/** Clone of one contract slot's bound value, or null after reporting why it is unusable. */
-const readContractSlot = (
-  name: string,
-  declared: AssetValueType,
-  source: AssetValue | undefined,
-  report: SlotIssue,
-): Readonly<{ readonly type: AssetExpressionType; readonly value: AssetValue }> | null => {
-  if (!isAssetExpressionType(declared)) {
-    report(
-      'asset.texture.invalid-slot-type',
-      'Texture slot "' + name + '" has an unsupported type.',
-    );
-    return null;
-  }
-  if (source === undefined) {
-    report('asset.texture.missing-slot', 'Texture slot "' + name + '" has no bound value.');
-    return null;
-  }
-  const cloned = cloneAssetValue(source);
-  if (cloned === null || !assetTypeCompatible(cloned.type, declared)) {
-    report(
-      'asset.texture.invalid-slot-value',
-      'Texture slot "' + name + '" does not satisfy its contract type.',
-    );
-    return null;
-  }
-  return { type: declared, value: cloned };
-};
-
-const reportUndeclaredSlots = (
-  surfaceSlots: Readonly<Record<string, AssetValue>>,
-  contractSlots: Readonly<Record<string, AssetValueType>>,
-  report: SlotIssue,
-): boolean => {
-  let valid = true;
-  const declaredSlots = ownKeys(contractSlots);
-  for (const name of ownKeys(surfaceSlots)) {
-    if (!Object.prototype.hasOwnProperty.call(contractSlots, name)) {
-      report(
-        'asset.texture.unknown-slot',
-        `Texture slot "${name}" is not declared by the surface contract.${formatDidYouMean(name, declaredSlots)}`,
-        docsHint('surface'),
-      );
-      valid = false;
-    }
-  }
-  return valid;
-};
 
 /** Reporting sink for one texture owner's expression diagnostics. */
 interface ExpressionScope {
@@ -163,38 +107,14 @@ const evaluateInScope = (
   return evaluated.value;
 };
 
-/** Clone and type-check the only values visible to a texture expression. */
+/** Create the expression evaluation context for a surface texture recipe. */
 export const createTextureExpressionContext = (
-  surfaceSlots: Readonly<Record<string, AssetValue>>,
-  contractSlots: Readonly<Record<string, AssetValueType>>,
   path: string,
   ownerSpan: SourceSpan,
   issue: AssetTextureIssue,
-): TextureExpressionContext | null => {
-  const report: SlotIssue = (code, message, hint) =>
-    safeIssue(issue, path, ownerSpan, code, message, hint);
-  if (
-    surfaceSlots === null ||
-    typeof surfaceSlots !== 'object' ||
-    contractSlots === null ||
-    typeof contractSlots !== 'object'
-  ) {
-    report('asset.texture.invalid-slots', 'Texture slots must be closed objects.');
-    return null;
-  }
+): TextureExpressionContext => {
   const types = new Map<string, AssetExpressionType>();
   const values = new Map<string, AssetValue>();
-  let valid = true;
-  for (const name of ownKeys(contractSlots)) {
-    const slot = readContractSlot(name, contractSlots[name], surfaceSlots[name], report);
-    if (slot === null) {
-      valid = false;
-      continue;
-    }
-    types.set(name, slot.type);
-    values.set(name, slot.value);
-  }
-  if (!reportUndeclaredSlots(surfaceSlots, contractSlots, report) || !valid) return null;
   const scope: ExpressionScope = { types, values, path, ownerSpan, issue };
   const evaluate = (expression: ProgramExpr, expected?: AssetExpectedType): AssetValue | null =>
     evaluateInScope(scope, expression, expected);

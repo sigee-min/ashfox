@@ -8,6 +8,7 @@ import {
   type AshfoxSettingsOverride,
   type DirectoryFile,
   type GlbPerformanceMetrics,
+  type ModelDamageStateMeta,
   type StructureAuditReport,
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
@@ -92,6 +93,7 @@ export type WorkerTaskInput =
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
       readonly targets: readonly TargetExportSpec[];
+      readonly damageState?: ModelDamageStateMeta;
     }
   | {
       readonly kind: 'build-vfx';
@@ -255,11 +257,39 @@ const runBuildStructureTask = async (
   };
 };
 
+const withVariantDamageState = <
+  T extends Extract<
+    ReturnType<typeof checkSnapshot>['products'][number],
+    { readonly kind: 'model' }
+  >,
+>(
+  product: T,
+  damageState: ModelDamageStateMeta | undefined,
+): T => {
+  if (!damageState) return product;
+  const baseHooks = product.hooks ?? {
+    schemaVersion: 1 as const,
+    assetId: product.model.name,
+    schemas: [],
+    anchors: [],
+    volumes: [],
+    cues: [],
+    meta: [],
+    zones: [],
+  };
+  return {
+    ...product,
+    model: Object.freeze({ ...product.model, damageState }),
+    hooks: { ...baseHooks, damageState },
+  };
+};
+
 const runBuildModelTask = async (
   task: Extract<WorkerTaskInput, { readonly kind: 'build-model' }>,
 ): Promise<WorkerTaskResult> => {
-  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
-  if (product.kind !== 'model') throw new BuildFailure('workspace.compile', 'Expected model', 3);
+  const rawProduct = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
+  if (rawProduct.kind !== 'model') throw new BuildFailure('workspace.compile', 'Expected model', 3);
+  const product = withVariantDamageState(rawProduct, task.damageState);
   const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
   PRODUCT_DELIVERY_REGISTRY.model.assertGate(firstTargetName, product);
   const opened = openModelProject(product, LINEAGE_PLACEHOLDER_KEY);

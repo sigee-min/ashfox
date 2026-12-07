@@ -5,9 +5,7 @@ import type {
   IntVec3,
   StructureOp,
 } from '../../../project/structure/contract';
-import { applyCompoundChild } from './compound';
-import { transformChildInterior } from '../interior/compoundChild';
-import type { StructureFloorMeta, StructureGrid } from '../contract';
+import type { StructureFloorMeta } from '../contract';
 import {
   applyFrame,
   applyWeatheringRules,
@@ -314,45 +312,4 @@ export const getRoofGuard = (
     access,
     record: (cells: readonly IntVec3[]): void => recordRoofMaxY(roofMaxY!, state.size, cells),
   };
-};
-
-export const runCompoundMerge = (
-  state: EvalState,
-  ownerPath: string,
-  alias: string,
-  childPath: string,
-  childResult: {
-    readonly grid: StructureGrid;
-    readonly prefabUses: number;
-    readonly compoundChildren?: readonly EvalState['compoundChildren'][number][];
-  },
-  origin: IntVec3,
-  rotate: BlockRotation,
-): void => {
-  state.compoundChildren.push({
-    unitPath: childPath,
-    alias,
-    origin,
-    rotate,
-    grid: childResult.grid,
-    ...(childResult.compoundChildren ? { compoundChildren: childResult.compoundChildren } : {}),
-  });
-  const target = {
-    ...state,
-    put: (x: number, y: number, z: number, s: string, a: string | null) =>
-      putVoxel(state, ownerPath, [x, y, z], s, a),
-    carve: (x: number, y: number, z: number) =>
-      putVoxel(state, ownerPath, [x, y, z], 'minecraft:air', null),
-  };
-  applyCompoundChild(target, alias, childResult, origin, rotate);
-  for (const room of childResult.grid.interiors ?? []) {
-    state.childInteriors.push(
-      transformChildInterior(room, alias, childResult.grid.size, origin, rotate),
-    );
-  }
-  state.roofCount = target.roofCount;
-  state.dormerCount = target.dormerCount;
-  state.chimneyCount = target.chimneyCount;
-  state.hasRoofTrim = target.hasRoofTrim;
-  state.prefabUses = target.prefabUses;
 };

@@ -242,7 +242,6 @@ const testPerformanceInspectionAndBudgets = (): void => {
     [structRep.metrics.drawCalls, structRep.metrics.triangles, structRep.passed],
     [2, 10000, true],
   );
-  assert.equal(evaluateGlbPerformance(inst, 'compound').passed, true);
 };
 
 const testSharedTextureDeduplication = async (): Promise<void> => {

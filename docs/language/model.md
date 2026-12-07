@@ -161,7 +161,6 @@ explicitly when an external layout must be locked.
 
 ```text
 export surface contract Fur {
-  atlas { width = 16px; height = 8px; }
   chart body box {
     width = 16px;
     height = 8px;
@@ -372,7 +371,6 @@ model sample {
     }
   }
   export surface contract Skin {
-    atlas { width = 32px; height = 32px; }
     chart base box { width = 16px; height = 4px; coverage = opaque; }
     chart body box { width = 16px; height = 8px; coverage = opaque; }
     chart cap box { width = 12px; height = 3px; coverage = opaque; }

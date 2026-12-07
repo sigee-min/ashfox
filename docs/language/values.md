@@ -25,7 +25,7 @@ square brackets also form vectors. Vector values must match the expected arity.
 
 ## Closed value types
 
-These are the available `design`, component `param` and surface `slot` types.
+These are the available `design` and component `param` types.
 There is no arbitrary generic type constructor.
 
 | Type | Example | Meaning |

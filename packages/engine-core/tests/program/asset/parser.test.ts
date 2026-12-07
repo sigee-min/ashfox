@@ -201,7 +201,7 @@ if (!duplicateEndpointResult.ok)
 
 const outOfBoundsSurface = surface.replace(
   'chart body box { origin = (0px, 0px); }',
-  'chart body box { origin = (60px, 60px); }',
+  'chart body box { origin = (-1px, 0px); }',
 );
 const outOfBoundsResult = compileWorkspace(root, { surface: outOfBoundsSurface });
 assert.equal(outOfBoundsResult.ok, false);

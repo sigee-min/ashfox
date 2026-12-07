@@ -11,7 +11,6 @@ import {
   evaluateExprVec3,
   evaluateScalarInt,
 } from '../../../project/structure/expr';
-import type { EvaluatedStructureResult } from '../contract';
 import { putUnprotected, putVoxel, resolvePaletteEntry } from './jigsaw';
 import { failEval, type EvalState, type FrameTransform } from '../weather/weathering';
 
@@ -42,7 +41,6 @@ export interface StructureOpContext {
   readonly putUnprotected: (pos: IntVec3, blockState: string, assetAlias: string | null) => void;
   readonly fail: (code: string, message: string, targetOwner?: string) => never;
   readonly evalChild: (op: StructureOp, frame?: FrameTransform, targetOwner?: string) => void;
-  readonly evalStructure: (rootPath: string) => EvaluatedStructureResult;
 }
 
 export type StructureOpHandler = (ctx: StructureOpContext, op: StructureOp) => void;
@@ -59,7 +57,6 @@ export const createOpContext = (
   frame: FrameTransform,
   depth: number,
   dispatchOp: (ctx: StructureOpContext, op: StructureOp) => void,
-  evalStructure: (rootPath: string) => EvaluatedStructureResult,
 ): StructureOpContext => {
   const ctx: StructureOpContext = {
     state,
@@ -80,17 +77,9 @@ export const createOpContext = (
       putUnprotected(state, ownerPath, pos, blockState, assetAlias),
     fail: (code, message, targetOwner = ownerPath) => failEval(targetOwner, code, message),
     evalChild: (childOp, nextFrame = frame, nextOwner = ownerPath) => {
-      const childCtx = createOpContext(
-        state,
-        nextOwner,
-        nextFrame,
-        depth + 1,
-        dispatchOp,
-        evalStructure,
-      );
+      const childCtx = createOpContext(state, nextOwner, nextFrame, depth + 1, dispatchOp);
       dispatchOp(childCtx, childOp);
     },
-    evalStructure,
   };
   return Object.freeze(ctx);
 };

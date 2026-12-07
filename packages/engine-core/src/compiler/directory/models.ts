@@ -21,6 +21,7 @@ import {
 } from '../../project/workspace';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
+import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { compileWorkspaceCandidate } from '../program/asset/workspaceCompile';
 import { computeModelColliders } from '../../model/collider';
@@ -77,16 +78,17 @@ const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
   telemetry?: AssetAuthoringTelemetry,
+  damageState?: ModelDamageStateMeta,
 ): HooksDocument | undefined => {
   const colliders = computeModelColliders(model, telemetry);
-  const damageState = model.damageState;
-  const hasExtra = colliders.colliders.length > 0 || damageState !== undefined;
+  const effectiveDamageState = damageState ?? model.damageState;
+  const hasExtra = colliders.colliders.length > 0 || effectiveDamageState !== undefined;
   if (!hasExtra) return resolved;
   const baseHooks = resolved ?? emptyHooksDocument(model.name);
   return {
     ...baseHooks,
     ...(colliders.colliders.length > 0 ? { colliders } : {}),
-    ...(damageState ? { damageState } : {}),
+    ...(effectiveDamageState ? { damageState: effectiveDamageState } : {}),
   };
 };
 
@@ -112,12 +114,16 @@ const pushModelProducts = (
   moduleAliases: ReadonlyMap<string, string>,
   output: ModelCompileOutput,
   originPaths?: ReadonlyMap<string, string>,
+  damageStates?: ReadonlyMap<string, ModelDamageStateMeta>,
 ): ModelCompileFailure | null => {
   const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
   for (const result of checkedProducts.products) {
-    const virtualPath = modelSources.get(entryKey(result.entry))!;
-    const sourcePath = originPaths?.get(entryKey(result.entry)) ?? virtualPath;
-    const boneContext = buildHooksBoneContext(result.model.scene.nodes);
+    const key = entryKey(result.entry);
+    const virtualPath = modelSources.get(key)!;
+    const sourcePath = originPaths?.get(key) ?? virtualPath;
+    const damageState = damageStates?.get(key);
+    const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
+    const boneContext = buildHooksBoneContext(model.scene.nodes);
     const resolvedHooks = resolveDirectoryHooks(
       virtualPath,
       filesByPath,
@@ -126,12 +132,7 @@ const pushModelProducts = (
       moduleAliases,
     );
     if (resolvedHooks.failure) return resolvedHooks.failure;
-    const framed = mergeRigFrames(
-      result.model.name,
-      resolvedHooks.hooks,
-      result.telemetry,
-      boneContext,
-    );
+    const framed = mergeRigFrames(model.name, resolvedHooks.hooks, result.telemetry, boneContext);
     if (framed.duplicate !== undefined) {
       const message = `Hook anchor "${framed.duplicate}" reuses a rig anchor/socket id; rename the hook anchor.`;
       return {
@@ -139,13 +140,13 @@ const pushModelProducts = (
         diagnostics: [{ code: 'hooks.duplicate-rig-frame', file: sourcePath, message }],
       };
     }
-    const hooks = mergeModelHooks(result.model, framed.hooks, result.telemetry);
+    const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
     const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
     output.products.push({
       kind: 'model',
       entry: result.entry,
       sourcePath,
-      model: result.model,
+      model,
       workspace: checkedProducts.workspace,
       declarations: validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
       ...(hooks ? { hooks } : {}),
@@ -161,6 +162,7 @@ interface ExpandedVariantModels {
   readonly filesByPath: Files;
   readonly modelEntries: readonly ModelCompileEntry[];
   readonly originPaths: ReadonlyMap<string, string>;
+  readonly damageStates: ReadonlyMap<string, ModelDamageStateMeta>;
 }
 
 const variantRelPath = (pkgRoot: string, fullPath: string, modelId: string): string => {
@@ -181,6 +183,7 @@ const applyVariantEntries = (
   const nextEntries: ModelCompileEntry[] = [];
   const nextFilesMap = new Map(filesByPath);
   const originPaths = new Map<string, string>();
+  const damageStates = new Map<string, ModelDamageStateMeta>();
   const extraPkgEntries = new Map<string, { readonly name: string; readonly path: string }[]>();
   const removedPkgEntries = new Set<string>();
 
@@ -199,9 +202,11 @@ const applyVariantEntries = (
       const rel = variantRelPath(pkg.root, entry.path, v.modelId);
       const fullPath = joinPath(pkg.root, rel);
       const selector = { packageName: pkg.name, entryName: v.modelId };
+      const selectorKey = entryKey(selector);
       nextEntries.push({ entry: selector, path: fullPath });
       nextFilesMap.set(fullPath, { path: fullPath, source: v.source });
-      originPaths.set(entryKey(selector), entry.path);
+      originPaths.set(selectorKey, entry.path);
+      if (v.damageState) damageStates.set(selectorKey, v.damageState);
       added.push({ name: v.modelId, path: rel });
     }
     extraPkgEntries.set(pkg.name, added);
@@ -214,6 +219,7 @@ const applyVariantEntries = (
     filesByPath: nextFilesMap,
     modelEntries: nextEntries,
     originPaths,
+    damageStates,
   };
 };
 
@@ -251,7 +257,14 @@ const expandVariantModels = (
     if (variants.length > 0) expandedByOrigin.set(entryKey(entry.entry), variants);
   }
   if (expandedByOrigin.size === 0) {
-    return { config, files, filesByPath, modelEntries, originPaths: new Map() };
+    return {
+      config,
+      files,
+      filesByPath,
+      modelEntries,
+      originPaths: new Map(),
+      damageStates: new Map(),
+    };
   }
   return applyVariantEntries(config, filesByPath, modelEntries, expandedByOrigin);
 };
@@ -333,5 +346,6 @@ export const compileModels = (
     moduleAliases,
     output,
     expanded.originPaths,
+    expanded.damageStates,
   );
 };

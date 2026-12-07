@@ -121,10 +121,13 @@ structure outpost {
     table = "minecraft:crafting_table";
   }
   prefab BedNook {
-    layer { y = 0b; origin = (0b, 0b); rows = ["hc", "f."]; map { h = bed_h; f = bed_f; c = chest; } }
+    set { at = (0b, 0b, 0b); block = bed_h; }
+    set { at = (1b, 0b, 0b); block = chest; }
+    set { at = (0b, 0b, 1b); block = bed_f; }
   }
   prefab StudyNook {
-    layer { y = 0b; origin = (0b, 0b); rows = ["bt"]; map { b = bookshelf; t = table; } }
+    set { at = (0b, 0b, 0b); block = bookshelf; }
+    set { at = (1b, 0b, 0b); block = table; }
   }
   floor ground {
     y = 0b;

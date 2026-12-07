@@ -160,7 +160,7 @@ const compileSurfacePlan = (
   if (!Array.isArray(usages) || !validateUsages(usages, contract, report)) return null;
   const payload = surfacePayload(surface, report);
   if (payload === null) return null;
-  const context = expressionContextFor(surface, contract, path, report);
+  const context = expressionContextFor(surface, path, report);
   if (context === null) return null;
   const prepared = prepareTexture(
     payload,
