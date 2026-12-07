@@ -24,7 +24,7 @@ void vertex() {
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
 	vec3 base_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float cam_dist = length(cam_pos - base_world);
-	float flora_collapse = flora_freq > 1.3 ? (1.0 - smoothstep(26.0, 36.0, cam_dist)) : 1.0;
+	float flora_collapse = flora_freq > 1.3 ? (1.0 - smoothstep(95.0, 130.0, cam_dist)) : 1.0;
 	v_flora_fade = flora_collapse;
 	float t_sway = UV2.y;
 	if (t_sway > 0.0) {

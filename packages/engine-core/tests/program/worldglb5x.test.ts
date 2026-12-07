@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-import { FLORA_CELL_IDS, floraCellHull } from '../../src/export/targets/gltf/world/worldFloraTex';
+import { FLORA_CELL_IDS, floraCellQuad } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   RING_METRES_PER_BLOCK_M,
@@ -23,6 +23,7 @@ interface ParsedGlbDoc {
       ashfoxTier?: number;
       ashfoxRole?: string;
       ashfoxCastShadow?: boolean;
+      cullDistanceM?: number;
       ashfoxLod?: { distances?: number[]; sphere?: number[]; hysteresis?: number };
     };
   }[];
@@ -58,13 +59,16 @@ const verifyChunkDoc = (doc: ParsedGlbDoc): boolean => {
   assert.ok(!doc.extensionsUsed?.includes('KHR_materials_ior'), 'KHR_materials_ior must be absent');
   const root = doc.nodes[0]!;
   const rootChildren = root.children ?? [];
-  assert.equal(rootChildren.length, 3, 'root has direct [LOD0, LOD1, LOD2] children');
+  const lodChildren = rootChildren.filter(
+    (idx) => doc.nodes[idx]!.extras?.ashfoxTier !== undefined,
+  );
+  assert.equal(lodChildren.length, 3, 'root has direct [LOD0, LOD1, LOD2] children');
   assert.equal(root.extras?.ashfoxLod?.hysteresis, 0.15);
   assert.equal(root.extras?.ashfoxLod?.sphere?.length, 4);
   assert.deepEqual(root.extras?.ashfoxLod?.distances, [0, 40, 80]);
 
   for (let t = 0; t < 3; t += 1) {
-    const lodNode = doc.nodes[rootChildren[t]!]!;
+    const lodNode = doc.nodes[lodChildren[t]!]!;
     assert.equal(lodNode.extras?.ashfoxTier, t);
     assert.equal(lodNode.extras?.ashfoxRole, 'terrain');
     assert.equal(lodNode.extras?.ashfoxCastShadow, t < 2);
@@ -90,9 +94,15 @@ const verifyChunkRolesAndFlora = (doc: ParsedGlbDoc): boolean => {
     }
     if (n.name?.endsWith('_flora') && n.mesh !== undefined) {
       const fp = doc.meshes[n.mesh]!.primitives[0]!;
-      assert.equal(
-        doc.accessors[fp.attributes.POSITION!]!.count,
-        doc.accessors[fp.indices!]!.count,
+      const posCount = doc.accessors[fp.attributes.POSITION!]!.count;
+      const idxCount = doc.accessors[fp.indices!]!.count;
+      assert.equal(posCount % 4, 0, 'ground _flora uses 4-vertex quad cards');
+      assert.equal(idxCount, (posCount / 4) * 6, 'ground _flora uses 2 tris (6 indices) per quad');
+      assert.equal(n.extras?.ashfoxRole, 'flora_ground');
+      assert.equal(n.extras?.cullDistanceM, 132);
+      assert.ok(
+        doc.nodes[0]!.children?.includes(doc.nodes.indexOf(n)),
+        'ground _flora is a chunk-root sibling independent of 48m LOD0 cutoff',
       );
       checkedFlora = true;
     }
@@ -116,7 +126,7 @@ world canonical_demo {
   for (const chunk of bundle.chunks) {
     if (verifyChunkDoc(parseGlbJson(chunk.glbBytes))) checkedFlora = true;
   }
-  assert.ok(checkedFlora, 'verified ground _flora 3-vertex triangle layout');
+  assert.ok(checkedFlora, 'verified ground _flora 4-vertex quad card layout');
 
   const hDoc = parseGlbJson(bundle.horizonGlbBytes);
   assert.ok(!hDoc.extensionsUsed?.includes('KHR_materials_ior'));
@@ -265,7 +275,11 @@ const verifyBuriedFootprintCulling = (baseProduct: WorldProduct): void => {
   assert.ok(cellarHits > 0, 'building with basement excavation must NOT cull terrain');
 };
 
-for (const id of FLORA_CELL_IDS) assert.equal(floraCellHull(id).length, 3);
+for (const id of FLORA_CELL_IDS) {
+  const quad = floraCellQuad(id);
+  assert.equal(quad.length, 4, `${id} must be 4-vertex quad`);
+  assert.ok(quad[2][0] - quad[3][0] >= 0.45, `${id} upper silhouette width preserved`);
+}
 const flatProduct = compileTestWorld(parseWorldSource(FLAT_PLATEAU_WORLD, 'canyon_flat.ashfox'));
 verifyChunkCanonicalLayout();
 verifyStructureRoles();

@@ -94,7 +94,7 @@ Shader "Ashfox/WorldFoliageMask"
                 v2f o;
                 float3 baseWorld = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
                 float camDist = length(_WorldSpaceCameraPos - baseWorld);
-                float floraCollapse = 1.0 - smoothstep(26.0, 36.0, camDist);
+                float floraCollapse = 1.0 - smoothstep(95.0, 130.0, camDist);
                 o.vFloraFade = floraCollapse;
                 float tSway = v.uv1.y;
                 if (tSway > 0.0)

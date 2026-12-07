@@ -174,6 +174,15 @@ export function updateChunkLodByBounds(
   levels.forEach((lv, i) => {
     lv.object.visible = i === current;
   });
+  const host = lod.parent;
+  if (host) {
+    for (const child of host.children) {
+      const ud = child.userData as { ashfoxRole?: unknown; cullDistanceM?: unknown } | undefined;
+      if (ud?.ashfoxRole !== 'flora_ground' && !child.name.endsWith('_flora')) continue;
+      const cullM = typeof ud?.cullDistanceM === 'number' ? ud.cullDistanceM : 132;
+      child.visible = dist <= cullM;
+    }
+  }
 }
 
 export function fetchOptBytes(

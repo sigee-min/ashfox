@@ -5,6 +5,7 @@ class AshfoxWorldBatch:
 	const COLLIDER_RADIUS_M: float = 48.0
 	const COLLIDER_DETACH_RADIUS_M: float = 64.0
 	const INTERIOR_CULL_DIST_M: float = 24.0
+	const FLORA_CULL_DIST_M: float = 132.0
 	const LOD0_END_M: float = 48.0
 	const LOD1_END_M: float = 128.0
 	const CLOUD_LUT_SIZE: int = 256
@@ -77,7 +78,7 @@ class AshfoxWorldBatch:
 			return 2
 		return -1
 
-	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool, has_t1: bool = true, has_t2: bool = true) -> void:
+	static func _configure_lod_tier_geometry(gi: GeometryInstance3D, tier: int, under_interior: bool, has_t1: bool = true, has_t2: bool = true, is_ground_flora: bool = false) -> void:
 		if under_interior:
 			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			gi.visibility_range_begin = 0.0
@@ -85,6 +86,12 @@ class AshfoxWorldBatch:
 			gi.visibility_range_end_margin = 1.0
 			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			(gi as VisualInstance3D).layers = ASHFOX_INTERIOR_PROP_MASK
+			return
+		if is_ground_flora:
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gi.visibility_range_begin = 0.0
+			gi.visibility_range_end = FLORA_CULL_DIST_M
+			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			return
 		if tier < 0:
 			gi.visibility_range_begin = 0.0
@@ -124,12 +131,13 @@ class AshfoxWorldBatch:
 					has_t1 = true
 				elif tier == 2:
 					has_t2 = true
-			if cur is MeshInstance3D and (tier >= 0 or under_interior):
-				items.append([cur, tier, under_interior])
+			var is_ground_flora: bool = cur.name.ends_with("_flora")
+			if cur is MeshInstance3D and (tier >= 0 or under_interior or is_ground_flora):
+				items.append([cur, tier, under_interior, is_ground_flora])
 			for ch in cur.get_children():
 				stack.append([ch, tier, under_interior])
 		for entry in items:
-			_configure_lod_tier_geometry(entry[0] as GeometryInstance3D, int(entry[1]), bool(entry[2]), has_t1, has_t2)
+			_configure_lod_tier_geometry(entry[0] as GeometryInstance3D, int(entry[1]), bool(entry[2]), has_t1, has_t2, bool(entry[3]))
 		return items.size()
 
 	static func extract_interior_parts(template_root: Node3D) -> Array:

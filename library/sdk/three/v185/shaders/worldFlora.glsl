@@ -58,7 +58,7 @@ ashfoxFloraMv = batchingMatrix * ashfoxFloraMv;
 ashfoxFloraMv = instanceMatrix * ashfoxFloraMv;
 #endif
 float ashfoxFloraDist = length((modelViewMatrix * ashfoxFloraMv).xyz);
-float ashfoxFloraCollapse = 1.0 - smoothstep(26.0, 36.0, ashfoxFloraDist);
+float ashfoxFloraCollapse = 1.0 - smoothstep(95.0, 130.0, ashfoxFloraDist);
 vAshfoxFloraFade = ashfoxFloraCollapse;
 if (uv1.y > 0.0 && ashfoxFloraCollapse < 0.999) {
   float ashfoxFadeH = max(0.15, floor(uv1.x) * 0.015625) * uv1.y;

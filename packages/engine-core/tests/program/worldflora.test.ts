@@ -10,7 +10,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   FLORA_CELL_IDS,
-  floraCellHull,
+  floraCellQuad,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 import {
@@ -166,27 +166,22 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
     'flora atlas has crisp cutouts with color-bled borders',
   );
 
-  // Verify every 3-vertex triangle hull cuts empty alpha area cleanly inside [0, 1]^2.
-  let totalArea = 0;
+  // Verify every 4-vertex quad preserves 100% of upper silhouette width inside [0, 1]^2.
   for (const id of FLORA_CELL_IDS) {
-    const hull = floraCellHull(id);
-    assert.equal(hull.length, 3, `${id} hull must be 3-vertex triangle (got ${hull.length})`);
-    for (const [lu, lv] of hull) {
-      assert.ok(lu >= 0 && lu <= 1 && lv >= 0 && lv <= 1, `${id} hull out of [0,1]^2`);
+    const quad = floraCellQuad(id);
+    assert.equal(quad.length, 4, `${id} must be 4-vertex quad (got ${quad.length})`);
+    for (const [lu, lv] of quad) {
+      assert.ok(lu >= 0 && lu <= 1 && lv >= 0 && lv <= 1, `${id} quad out of [0,1]^2`);
     }
-    const [a, b, c] = hull.map(([lu, lv]) => [lu, 1 - lv] as const) as [
-      readonly [number, number],
-      readonly [number, number],
-      readonly [number, number],
-    ];
-    const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * 0.5;
-    assert.ok(area > 0.12 && area <= 0.501, `${id} triangle hull area=${area.toFixed(3)}`);
-    totalArea += area;
+    const botW = quad[1][0] - quad[0][0];
+    const topW = quad[2][0] - quad[3][0];
+    const heightUv = quad[0][1] - quad[2][1];
+    assert.ok(Math.abs(topW - botW) < 1e-6, `${id} preserves full upper silhouette width`);
+    assert.ok(
+      topW >= 0.45 && heightUv >= 0.35,
+      `${id} quad bounds=${topW.toFixed(3)}x${heightUv.toFixed(3)}`,
+    );
   }
-  assert.ok(
-    totalArea / FLORA_CELL_IDS.length <= 0.5,
-    `average hull area (${(totalArea / FLORA_CELL_IDS.length).toFixed(3)}) must cut >=50% empty area`,
-  );
 };
 
 const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void => {
@@ -195,6 +190,10 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
   let floraCount = 0;
   let yardFloraCount = 0;
   let reedHits = 0;
+  let lowStratumHits = 0;
+  let midStratumHits = 0;
+  let tallStratumHits = 0;
+  let multiTuftCells = 0;
   let minTerrainUv1 = 1;
   let maxTerrainUv1 = 0;
   const seamMap = new Map<string, number>();
@@ -251,7 +250,16 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
 
     const floraNode = doc.nodes.find((n) => n.name === `c_${chunk.cx}_${chunk.cz}_LOD0_flora`);
     if (!floraNode) continue;
-    assert.ok(lod0.children?.includes(doc.nodes.indexOf(floraNode)), 'flora is a child of LOD0');
+    const floraNodeIdx = doc.nodes.indexOf(floraNode);
+    assert.ok(
+      doc.nodes[0]!.children?.includes(floraNodeIdx),
+      'flora is a chunk-root sibling independent of 48m LOD0 cutoff',
+    );
+    assert.equal(
+      lod0.children?.includes(floraNodeIdx) ?? false,
+      false,
+      'flora is not nested inside LOD0',
+    );
     const floraMesh = doc.meshes[floraNode.mesh!]!;
     const floraPrim = floraMesh.primitives[0]!;
     const floraMat = doc.materials[floraPrim.material!]!;
@@ -273,7 +281,24 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     const fPos = fMesh.positions;
     const fNrm = fMesh.normals;
     const fUv = fMesh.uvs;
+    const fUv1 = fMesh.uv1;
     const stepM = worldLod0ColumnGrid(hf).step;
+    const cellTuftPhases = new Map<string, Set<number>>();
+    for (let i = 0; i < fPos.length / 3; i += 4) {
+      const cardH = Math.floor(fUv1[i * 2]!) / 64;
+      if (cardH > 0) {
+        if (cardH < 0.7) lowStratumHits += 1;
+        else if (cardH < 1.3) midStratumHits += 1;
+        else tallStratumHits += 1;
+        const cKey = `${Math.floor(fPos[i * 3]!)}:${Math.floor(fPos[i * 3 + 2]!)}`;
+        const set = cellTuftPhases.get(cKey) ?? new Set<number>();
+        set.add(fUv1[i * 2]!);
+        cellTuftPhases.set(cKey, set);
+      }
+    }
+    for (const set of cellTuftPhases.values()) {
+      if (set.size >= 2) multiTuftCells += 1;
+    }
     for (let i = 0; i < fPos.length / 3; i += 1) {
       const [wx, wy, wz] = [fPos[i * 3]!, fPos[i * 3 + 1]!, fPos[i * 3 + 2]!];
       const [nx, ny, nz] = [fNrm[i * 3]!, fNrm[i * 3 + 1]!, fNrm[i * 3 + 2]!];
@@ -319,6 +344,11 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
   assert.ok(floraCount > 100, `expected ground flora vertices, got ${floraCount}`);
   assert.ok(yardFloraCount > 0, 'expected unpaved village_yard flora tufts');
   assert.ok(reedHits > 0, 'expected riverbank cattail reeds near water');
+  assert.ok(
+    lowStratumHits > 0 && midStratumHits > 0 && tallStratumHits > 0,
+    `expected multi-height strata (low=${lowStratumHits}, mid=${midStratumHits}, tall=${tallStratumHits})`,
+  );
+  assert.ok(multiTuftCells > 20, `expected multi-tuft clumped cells, got ${multiTuftCells}`);
   assert.ok(
     minTerrainUv1 < 0.85 && maxTerrainUv1 > 0.95,
     `expected AO variation (${minTerrainUv1}..${maxTerrainUv1})`,

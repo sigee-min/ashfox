@@ -454,8 +454,14 @@ world odd_extent {
     }[];
   };
   assert.ok(!c0Doc.extensionsUsed?.includes('MSFT_lod'));
-  const rootNames = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!.name);
-  assert.deepEqual(rootNames, ['c_0_0_LOD0', 'c_0_0_LOD1', 'c_0_0_LOD2']);
+  const rootChildren = (c0Doc.nodes[0]!.children ?? []).map((idx) => c0Doc.nodes[idx]!);
+  const tierNames = rootChildren
+    .filter((n) => n.extras?.ashfoxTier !== undefined)
+    .map((n) => n.name);
+  assert.deepEqual(tierNames, ['c_0_0_LOD0', 'c_0_0_LOD1', 'c_0_0_LOD2']);
+  for (const extra of rootChildren.filter((n) => n.extras?.ashfoxTier === undefined)) {
+    assert.equal(extra.name, 'c_0_0_LOD0_flora');
+  }
   assert.ok(Array.isArray(c0Doc.nodes[0]!.extras?.ashfoxLod?.distances));
 };
 

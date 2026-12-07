@@ -104,12 +104,12 @@ for (const chunk of bundle.chunks) {
   for (const n of nodes) {
     if (n.extensions?.EXT_mesh_gpu_instancing) gpuInstancedCount += 1;
   }
-  for (const idx of collectSubtree(`c_${chunk.cx}_${chunk.cz}_LOD0`)) {
+  for (const idx of nodes[0]?.children ?? []) {
     if (nodeIsFlora(nodes[idx]!)) floraInLod0 += 1;
   }
-  for (const tier of ['LOD1', 'LOD2']) {
+  for (const tier of ['LOD0', 'LOD1', 'LOD2']) {
     for (const idx of collectSubtree(`c_${chunk.cx}_${chunk.cz}_${tier}`)) {
-      assert.equal(nodeIsFlora(nodes[idx]!), false, `flora must not appear in ${tier}`);
+      assert.equal(nodeIsFlora(nodes[idx]!), false, `flora must not be trapped in ${tier}`);
     }
   }
 }

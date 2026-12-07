@@ -463,6 +463,7 @@ namespace Ashfox.Runtime
             float colliderRadius = AshfoxWorldBatch.ColliderAttachRadiusM;
             float attachSq = colliderRadius * colliderRadius;
             float detachSq = AshfoxWorldBatch.ColliderDetachRadiusM * AshfoxWorldBatch.ColliderDetachRadiusM;
+            float floraCullSq = AshfoxWorldBatch.FloraCullDistanceM * AshfoxWorldBatch.FloraCullDistanceM;
             float gx = AshfoxGltfSpace.ToGltfX(focus.x);
             _chunkKeyScratch.Clear();
             foreach (var key in _chunks.Keys) _chunkKeyScratch.Add(key);
@@ -483,6 +484,16 @@ namespace Ashfox.Runtime
                     if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
                     entry.colliderHost = null;
                     entry.td = null;
+                }
+                bool showFlora = distSq <= floraCullSq;
+                if (_chunkCachedRenderers.TryGetValue(key, out var cached))
+                {
+                    for (int fi = 0; fi < cached.flora.Count; fi++)
+                    {
+                        var fr = cached.flora[fi];
+                        if (fr != null && AshfoxWorldBatch.IsGroundFloraRenderer(fr) && fr.enabled != showFlora)
+                            fr.enabled = showFlora;
+                    }
                 }
             }
             UpdateInteriorPropCulling(focus);

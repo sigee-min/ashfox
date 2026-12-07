@@ -157,7 +157,9 @@ const pushChunkLodMesh = (
   return { tier, terrain, water: aux.water, flora: aux.flora, bounds };
 };
 
-/** One LOD level: quantized terrain node with optional water/flora/scatter child nodes. */
+const FLORA_CULL_DISTANCE_M = 132;
+
+/** One LOD level: quantized terrain node with optional water child node. */
 const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): GltfNode => {
   const node: GltfNode = {
     name,
@@ -170,32 +172,21 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       ashfoxCastShadow: lod.tier < 2,
     },
   };
-  const children: number[] = [];
   if (lod.water >= 0) {
-    children.push(
+    node.children = [
       nodes.push({
         name: `${name}_water`,
         mesh: lod.water,
         extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
       }) - 1,
-    );
+    ];
   }
-  if (lod.flora >= 0) {
-    children.push(
-      nodes.push({
-        name: `${name}_flora`,
-        mesh: lod.flora,
-        extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
-      }) - 1,
-    );
-  }
-  if (children.length > 0) node.children = children;
   return node;
 };
 
 /**
- * Attaches `[LOD0, LOD1, LOD2]` directly as `nodes[0].children` and stamps canonical `ashfoxLod`
- * metadata (`distances`, `sphere`, `hysteresis`) onto `nodes[0].extras`.
+ * Attaches `[LOD0, LOD1, LOD2]` plus optional chunk-root ground flora sibling (independent of 48m LOD0 cutoff)
+ * directly under `nodes[0].children` and stamps canonical `ashfoxLod` metadata onto `nodes[0].extras`.
  */
 const attachChunkLodHierarchy = (
   nodes: GltfNode[],
@@ -207,11 +198,27 @@ const attachChunkLodHierarchy = (
   const lod0Node = nodes.push(pushLodNode(nodes, `${name}_LOD0`, meshes[0])) - 1;
   const lod1Node = nodes.push(pushLodNode(nodes, `${name}_LOD1`, meshes[1])) - 1;
   const lod2Node = nodes.push(pushLodNode(nodes, `${name}_LOD2`, meshes[2])) - 1;
+  const children = [lod0Node, lod1Node, lod2Node];
+  if (meshes[0].flora >= 0) {
+    children.push(
+      nodes.push({
+        name: `${name}_LOD0_flora`,
+        mesh: meshes[0].flora,
+        translation: [...meshes[0].bounds.center],
+        scale: [...meshes[0].bounds.halfExtent],
+        extras: {
+          ashfoxRole: 'flora_ground',
+          ashfoxCastShadow: false,
+          cullDistanceM: FLORA_CULL_DISTANCE_M,
+        },
+      }) - 1,
+    );
+  }
   nodes[0]!.extras = {
     ashfoxLod: buildLodDocumentMetadata(distances, sphere, DEFAULT_LOD_HYSTERESIS),
   };
   return {
-    children: [lod0Node, lod1Node, lod2Node],
+    children,
     tierNodes: [lod0Node, lod1Node, lod2Node],
   };
 };

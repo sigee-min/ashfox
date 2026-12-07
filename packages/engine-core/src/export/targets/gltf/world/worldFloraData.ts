@@ -9,8 +9,11 @@ import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { worldBlockHash } from './worldBlockHash';
 import type { FloraCellId } from './worldFloraTex';
 
+export type FloraStratum = 'low' | 'mid' | 'tall';
+
 export interface FloraSpecies {
   readonly cell: FloraCellId;
+  readonly stratum: FloraStratum;
   readonly weight: number;
   readonly wMin: number;
   readonly wMax: number;
@@ -29,6 +32,7 @@ export interface BiomeFloraProfile {
 
 const sp = (
   cell: FloraCellId,
+  stratum: FloraStratum,
   weight: number,
   wMin: number,
   wMax: number,
@@ -38,93 +42,143 @@ const sp = (
   tint: readonly [number, number, number],
   sway = true,
   tintByGround = true,
-): FloraSpecies => ({ cell, weight, wMin, wMax, hMin, hMax, quads, tint, sway, tintByGround });
+): FloraSpecies => ({
+  cell,
+  stratum,
+  weight,
+  wMin,
+  wMax,
+  hMin,
+  hMax,
+  quads,
+  tint,
+  sway,
+  tintByGround,
+});
 
 export const SHORELINE_PROFILE: BiomeFloraProfile = {
-  density: 0.84,
+  density: 0.88,
   species: [
-    sp('cattail_reeds', 42, 1.04, 1.18, 1.8, 2.0, 2, [0.96, 0.98, 0.94], true, false),
-    sp('double_tall_grass', 24, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('tall_grass', 18, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('giant_fern', 10, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('mossy_boulder', 6, 0.9, 1.12, 0.55, 0.78, 2, [0.94, 0.95, 0.94], false, false),
+    sp('cattail_reeds', 'tall', 40, 0.94, 1.12, 1.65, 1.98, 3, [0.96, 0.98, 0.94], true, false),
+    sp('double_tall_grass', 'tall', 24, 0.94, 1.12, 1.55, 1.92, 3, [1, 1, 1], true, true),
+    sp('tall_grass', 'mid', 18, 0.88, 1.06, 0.8, 1.02, 3, [1, 1, 1], true, true),
+    sp('short_tuft', 'low', 10, 0.82, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
+    sp('giant_fern', 'tall', 8, 0.96, 1.14, 1.6, 1.92, 3, [1, 1, 1], true, true),
+    sp('mossy_boulder', 'low', 4, 0.84, 1.06, 0.5, 0.72, 2, [0.94, 0.95, 0.94], false, false),
   ],
 };
 
 /** Curated low tufts, clover & wildflowers allowed on unpaved village yard grass away from paths & doors. */
 export const VILLAGE_YARD_PROFILE: BiomeFloraProfile = {
-  density: 0.45,
+  density: 0.52,
   species: [
-    sp('short_tuft', 36, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('clover_patch', 26, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('tall_grass', 14, 1.0, 1.1, 0.82, 0.96, 2, [1, 1, 1], true, true),
-    sp('wildflower_daisy', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.98, 0.96], true, false),
-    sp('wildflower_dandelion', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.97, 0.94], true, false),
+    sp('short_tuft', 'low', 36, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 'low', 28, 0.84, 0.98, 0.42, 0.64, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 'mid', 14, 0.88, 1.02, 0.74, 0.92, 2, [1, 1, 1], true, true),
+    sp('wildflower_daisy', 'mid', 11, 0.7, 0.86, 0.64, 0.84, 2, [0.98, 0.98, 0.96], true, false),
+    sp(
+      'wildflower_dandelion',
+      'mid',
+      11,
+      0.7,
+      0.86,
+      0.64,
+      0.84,
+      2,
+      [0.98, 0.97, 0.94],
+      true,
+      false,
+    ),
   ],
 };
 
 const TEMPERATE_GRASS_PROFILE: BiomeFloraProfile = {
-  density: 0.82,
+  density: 0.86,
   species: [
-    sp('tall_grass', 46, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('double_tall_grass', 18, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('short_tuft', 16, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('clover_patch', 10, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('wildflower_poppy', 5, 0.72, 0.88, 0.68, 0.9, 2, [0.98, 0.96, 0.96], true, false),
-    sp('wildflower_cornflower', 5, 0.72, 0.88, 0.68, 0.9, 2, [0.96, 0.98, 1.0], true, false),
+    sp('tall_grass', 'mid', 42, 0.9, 1.08, 0.8, 1.04, 3, [1, 1, 1], true, true),
+    sp('double_tall_grass', 'tall', 16, 0.94, 1.12, 1.55, 1.92, 3, [1, 1, 1], true, true),
+    sp('short_tuft', 'low', 20, 0.84, 0.98, 0.4, 0.64, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 'low', 12, 0.84, 0.98, 0.42, 0.64, 2, [1, 1, 1], true, true),
+    sp('wildflower_poppy', 'mid', 5, 0.72, 0.88, 0.66, 0.88, 2, [0.98, 0.96, 0.96], true, false),
+    sp(
+      'wildflower_cornflower',
+      'mid',
+      5,
+      0.72,
+      0.88,
+      0.66,
+      0.88,
+      2,
+      [0.96, 0.98, 1.0],
+      true,
+      false,
+    ),
   ],
 };
 
 const TEMPERATE_FOREST_PROFILE: BiomeFloraProfile = {
-  density: 0.8,
+  density: 0.84,
   species: [
-    sp('fern', 34, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('giant_fern', 20, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('tall_grass', 20, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('clover_patch', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('mushroom', 5, 0.72, 0.88, 0.48, 0.66, 2, [0.96, 0.95, 0.92], false, false),
-    sp('fallen_log', 4, 1.0, 1.22, 0.5, 0.72, 2, [0.94, 0.94, 0.92], false, false),
-    sp('mossy_boulder', 5, 0.9, 1.14, 0.52, 0.74, 2, [0.94, 0.95, 0.94], false, false),
+    sp('fern', 'mid', 34, 0.92, 1.08, 0.8, 1.04, 3, [1, 1, 1], true, true),
+    sp('giant_fern', 'tall', 18, 0.96, 1.14, 1.55, 1.92, 3, [1, 1, 1], true, true),
+    sp('tall_grass', 'mid', 20, 0.9, 1.06, 0.78, 1.0, 3, [1, 1, 1], true, true),
+    sp('clover_patch', 'low', 14, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
+    sp('mushroom', 'low', 5, 0.7, 0.86, 0.44, 0.64, 2, [0.96, 0.95, 0.92], false, false),
+    sp('fallen_log', 'low', 4, 0.92, 1.12, 0.48, 0.7, 2, [0.94, 0.94, 0.92], false, false),
+    sp('mossy_boulder', 'low', 5, 0.84, 1.06, 0.48, 0.7, 2, [0.94, 0.95, 0.94], false, false),
   ],
 };
 
 const TROPICAL_PROFILE: BiomeFloraProfile = {
-  density: 0.84,
+  density: 0.88,
   species: [
-    sp('giant_fern', 28, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('fern', 28, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('double_tall_grass', 18, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('wildflower_poppy', 14, 0.72, 0.88, 0.68, 0.9, 2, [1.0, 0.96, 0.94], true, false),
-    sp('glow_frond', 6, 0.92, 1.06, 0.8, 0.98, 2, [0.96, 1.0, 0.98], true, false),
-    sp('mossy_boulder', 6, 0.9, 1.12, 0.5, 0.72, 2, [0.92, 0.95, 0.92], false, false),
+    sp('giant_fern', 'tall', 26, 0.96, 1.14, 1.6, 1.95, 3, [1, 1, 1], true, true),
+    sp('fern', 'mid', 26, 0.92, 1.08, 0.82, 1.06, 3, [1, 1, 1], true, true),
+    sp('double_tall_grass', 'tall', 18, 0.94, 1.12, 1.58, 1.94, 3, [1, 1, 1], true, true),
+    sp('short_tuft', 'low', 10, 0.84, 0.98, 0.42, 0.64, 2, [1, 1, 1], true, true),
+    sp('wildflower_poppy', 'mid', 10, 0.72, 0.88, 0.68, 0.9, 2, [1.0, 0.96, 0.94], true, false),
+    sp('glow_frond', 'mid', 5, 0.86, 1.02, 0.78, 0.96, 2, [0.96, 1.0, 0.98], true, false),
+    sp('mossy_boulder', 'low', 5, 0.84, 1.06, 0.48, 0.7, 2, [0.92, 0.95, 0.92], false, false),
   ],
 };
 
 const TUNDRA_PROFILE: BiomeFloraProfile = {
-  density: 0.64,
+  density: 0.68,
   species: [
-    sp('alpine_sedge', 56, 0.96, 1.08, 0.72, 0.94, 2, [1, 1, 1], true, true),
-    sp('short_tuft', 22, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('wildflower_cornflower', 14, 0.72, 0.88, 0.68, 0.9, 2, [0.96, 0.98, 1.0], true, false),
-    sp('mossy_boulder', 8, 0.88, 1.1, 0.48, 0.7, 2, [0.92, 0.94, 0.95], false, false),
+    sp('alpine_sedge', 'mid', 54, 0.88, 1.04, 0.68, 0.92, 3, [1, 1, 1], true, true),
+    sp('short_tuft', 'low', 24, 0.84, 0.98, 0.38, 0.6, 2, [1, 1, 1], true, true),
+    sp(
+      'wildflower_cornflower',
+      'mid',
+      14,
+      0.7,
+      0.86,
+      0.62,
+      0.84,
+      2,
+      [0.96, 0.98, 1.0],
+      true,
+      false,
+    ),
+    sp('mossy_boulder', 'low', 8, 0.84, 1.04, 0.46, 0.68, 2, [0.92, 0.94, 0.95], false, false),
   ],
 };
 
 const SAVANNA_PROFILE: BiomeFloraProfile = {
-  density: 0.68,
+  density: 0.74,
   species: [
-    sp('double_tall_grass', 26, 1.04, 1.18, 1.8, 2.0, 2, [0.96, 0.92, 0.74], true, false),
-    sp('tall_grass', 40, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('arid_scrub', 22, 0.92, 1.06, 0.72, 0.94, 2, [0.98, 0.94, 0.86], true, false),
-    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('double_tall_grass', 'tall', 26, 0.94, 1.12, 1.55, 1.9, 3, [0.96, 0.92, 0.74], true, false),
+    sp('tall_grass', 'mid', 38, 0.9, 1.06, 0.78, 1.0, 3, [1, 1, 1], true, true),
+    sp('arid_scrub', 'mid', 20, 0.86, 1.02, 0.68, 0.9, 2, [0.98, 0.94, 0.86], true, false),
+    sp('short_tuft', 'low', 16, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
   ],
 };
 
 const ARID_PROFILE: BiomeFloraProfile = {
-  density: 0.16,
+  density: 0.18,
   species: [
-    sp('arid_scrub', 74, 0.88, 1.04, 0.68, 0.9, 2, [1.0, 0.95, 0.88], true, false),
-    sp('alpine_sedge', 26, 0.88, 1.02, 0.52, 0.74, 2, [1, 1, 1], true, true),
+    sp('arid_scrub', 'mid', 72, 0.82, 0.98, 0.64, 0.88, 2, [1.0, 0.95, 0.88], true, false),
+    sp('alpine_sedge', 'low', 28, 0.82, 0.96, 0.44, 0.68, 2, [1, 1, 1], true, true),
   ],
 };
 
@@ -142,11 +196,11 @@ const flowerDrift = (
   cell: FloraCellId,
   tint: readonly [number, number, number],
 ): BiomeFloraProfile => ({
-  density: 0.86,
+  density: 0.9,
   species: [
-    sp(cell, 54, 0.72, 0.88, 0.68, 0.9, 2, tint, true, false),
-    sp('tall_grass', 34, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp(cell, 'mid', 48, 0.72, 0.88, 0.66, 0.9, 2, tint, true, false),
+    sp('tall_grass', 'mid', 34, 0.9, 1.08, 0.8, 1.02, 3, [1, 1, 1], true, true),
+    sp('short_tuft', 'low', 18, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
   ],
 });
 
@@ -156,31 +210,32 @@ const CORNFLOWER_DRIFT = flowerDrift('wildflower_cornflower', [0.96, 0.98, 1.0])
 const DAISY_DRIFT = flowerDrift('wildflower_daisy', [0.98, 0.98, 0.96]);
 
 const CLOVER_TURF_DRIFT: BiomeFloraProfile = {
-  density: 0.72,
+  density: 0.78,
   species: [
-    sp('short_tuft', 46, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('clover_patch', 42, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
-    sp('wildflower_daisy', 12, 0.72, 0.88, 0.68, 0.88, 2, [0.98, 0.98, 0.96], true, false),
+    sp('short_tuft', 'low', 44, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
+    sp('clover_patch', 'low', 42, 0.84, 0.98, 0.42, 0.64, 2, [1, 1, 1], true, true),
+    sp('wildflower_daisy', 'mid', 14, 0.7, 0.86, 0.64, 0.84, 2, [0.98, 0.98, 0.96], true, false),
   ],
 };
 
 const TALL_MEADOW_DRIFT: BiomeFloraProfile = {
-  density: 0.9,
+  density: 0.94,
   species: [
-    sp('tall_grass', 50, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('double_tall_grass', 30, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('tall_lupine', 8, 1.04, 1.16, 1.8, 2.0, 2, [0.98, 0.98, 1.0], true, false),
-    sp('short_tuft', 12, 0.92, 1.04, 0.45, 0.65, 2, [1, 1, 1], true, true),
+    sp('tall_grass', 'mid', 44, 0.9, 1.08, 0.82, 1.06, 3, [1, 1, 1], true, true),
+    sp('double_tall_grass', 'tall', 28, 0.94, 1.12, 1.58, 1.96, 3, [1, 1, 1], true, true),
+    sp('tall_lupine', 'tall', 10, 0.9, 1.06, 1.55, 1.9, 2, [0.98, 0.98, 1.0], true, false),
+    sp('short_tuft', 'low', 18, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
   ],
 };
 
 const CANOPY_FERN_DRIFT: BiomeFloraProfile = {
-  density: 0.84,
+  density: 0.88,
   species: [
-    sp('fern', 44, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('giant_fern', 26, 1.04, 1.18, 1.8, 2.0, 2, [1, 1, 1], true, true),
-    sp('tall_grass', 18, 1.0, 1.12, 0.82, 1.0, 2, [1, 1, 1], true, true),
-    sp('mushroom', 12, 0.72, 0.88, 0.48, 0.66, 2, [0.96, 0.95, 0.92], false, false),
+    sp('fern', 'mid', 40, 0.92, 1.08, 0.8, 1.04, 3, [1, 1, 1], true, true),
+    sp('giant_fern', 'tall', 24, 0.96, 1.14, 1.58, 1.92, 3, [1, 1, 1], true, true),
+    sp('tall_grass', 'mid', 16, 0.9, 1.06, 0.78, 1.0, 3, [1, 1, 1], true, true),
+    sp('clover_patch', 'low', 10, 0.84, 0.98, 0.4, 0.62, 2, [1, 1, 1], true, true),
+    sp('mushroom', 'low', 10, 0.7, 0.86, 0.44, 0.64, 2, [0.96, 0.95, 0.92], false, false),
   ],
 };
 
@@ -188,13 +243,13 @@ const selectTemperateGrassDrift = (
   patchMeadow: number,
   patchFlower: number,
 ): BiomeFloraProfile | undefined => {
-  if (patchMeadow < 0.28) return undefined;
-  if (patchMeadow > 0.62) return TALL_MEADOW_DRIFT;
-  if (patchMeadow > 0.4 && patchFlower > 0.68) return POPPY_DRIFT;
-  if (patchMeadow > 0.4 && patchFlower > 0.56) return DANDELION_DRIFT;
-  if (patchMeadow > 0.4 && patchFlower < 0.28) return CORNFLOWER_DRIFT;
-  if (patchMeadow > 0.4 && patchFlower < 0.4) return DAISY_DRIFT;
-  if (patchMeadow < 0.38) return CLOVER_TURF_DRIFT;
+  if (patchMeadow < 0.24) return undefined;
+  if (patchMeadow > 0.6) return TALL_MEADOW_DRIFT;
+  if (patchMeadow > 0.38 && patchFlower > 0.66) return POPPY_DRIFT;
+  if (patchMeadow > 0.38 && patchFlower > 0.54) return DANDELION_DRIFT;
+  if (patchMeadow > 0.38 && patchFlower < 0.28) return CORNFLOWER_DRIFT;
+  if (patchMeadow > 0.38 && patchFlower < 0.4) return DAISY_DRIFT;
+  if (patchMeadow < 0.35) return CLOVER_TURF_DRIFT;
   return FLORA_PALETTE.temperate_grass!;
 };
 
@@ -206,10 +261,10 @@ export const selectEcologicalDrift = (
   shadyCanopy: boolean,
 ): BiomeFloraProfile | undefined => {
   const isTemperate = biome === 'temperate_grass' || biome === 'temperate_forest';
-  if (shadyCanopy && isTemperate && patchMeadow > 0.34) return CANOPY_FERN_DRIFT;
+  if (shadyCanopy && isTemperate && patchMeadow > 0.32) return CANOPY_FERN_DRIFT;
   if (biome === 'temperate_grass') return selectTemperateGrassDrift(patchMeadow, patchFlower);
-  if (biome === 'temperate_forest' && patchMeadow < 0.24) return undefined;
-  if (biome === 'temperate_forest' && patchMeadow < 0.34) return CLOVER_TURF_DRIFT;
+  if (biome === 'temperate_forest' && patchMeadow < 0.22) return undefined;
+  if (biome === 'temperate_forest' && patchMeadow < 0.32) return CLOVER_TURF_DRIFT;
   return FLORA_PALETTE[biome];
 };
 
@@ -316,6 +371,26 @@ export const pickSpecies = (species: readonly FloraSpecies[], u: number): FloraS
     if (acc <= 0) return s;
   }
   return species[species.length - 1]!;
+};
+
+/** Picks a weighted species from a target height stratum, falling back to the full profile list. */
+export const pickStratumSpecies = (
+  species: readonly FloraSpecies[],
+  stratum: FloraStratum,
+  u: number,
+): FloraSpecies => {
+  let total = 0;
+  for (const s of species) if (s.stratum === stratum) total += s.weight;
+  if (total <= 0) return pickSpecies(species, u);
+  let acc = u * total;
+  let last = species[0]!;
+  for (const s of species) {
+    if (s.stratum !== stratum) continue;
+    last = s;
+    acc -= s.weight;
+    if (acc <= 0) return s;
+  }
+  return last;
 };
 
 const smoothVal2d = (wx: number, wz: number, scaleM: number, seed: number): number => {

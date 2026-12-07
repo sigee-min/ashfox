@@ -55,6 +55,8 @@ export const FLORA_CELL_IDS = [
 ] as const;
 
 export type FloraCellId = (typeof FLORA_CELL_IDS)[number];
+type FloraQuadCorner = readonly [number, number];
+type FloraQuadUv = readonly [FloraQuadCorner, FloraQuadCorner, FloraQuadCorner, FloraQuadCorner];
 
 interface FloraSlotSpec {
   readonly id: FloraCellId;
@@ -127,13 +129,14 @@ const averageNeighborRgb = (snap: Uint8Array, x: number, y: number, w: number): 
 };
 
 const bleedCellRgb = (rgba: Uint8Array, size: number): void => {
-  for (let pass = 0; pass < 4; pass += 1) {
-    const snap = rgba.slice();
+  const scratch = new Uint8Array(rgba.length);
+  for (let pass = 0; pass < 6; pass += 1) {
+    scratch.set(rgba);
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
         const off = (y * size + x) * 4;
-        if (snap[off + 3]! > 0) continue;
-        const rgb = averageNeighborRgb(snap, x, y, size);
+        if (scratch[off + 3]! > 0) continue;
+        const rgb = averageNeighborRgb(scratch, x, y, size);
         if (!rgb) continue;
         rgba[off] = rgb[0];
         rgba[off + 1] = rgb[1];
@@ -143,106 +146,62 @@ const bleedCellRgb = (rgba: Uint8Array, size: number): void => {
   }
 };
 
-type Pt2 = readonly [number, number];
-
-interface RowSpanUv {
-  readonly x0: number;
-  readonly x1: number;
-  readonly yUp: number;
-}
-
-const scanRowAlphaBounds = (
+const scanOpaqueCellBounds = (
   rgba: Uint8Array,
   size: number,
   gutter: number,
-  y: number,
-): readonly [number, number] | null => {
-  let minX = size;
-  let maxX = -1;
-  for (let x = gutter; x < size - gutter; x += 1) {
-    if (rgba[(y * size + x) * 4 + 3]! <= 0) continue;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
+): readonly [number, number, number, number] | null => {
+  let [minX, maxX, minY, maxY] = [size, -1, size, -1];
+  for (let y = gutter; y < size - gutter; y += 1) {
+    for (let x = gutter; x < size - gutter; x += 1) {
+      if (rgba[(y * size + x) * 4 + 3]! <= 0) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
   }
-  return maxX >= minX ? [minX, maxX] : null;
+  return maxX >= minX ? [minX, maxX, minY, maxY] : null;
 };
 
-const scoreApexX = (
-  spans: readonly RowSpanUv[],
-  bx0: number,
-  bx1: number,
-  y0: number,
-  y1: number,
-  ax: number,
-): number => {
-  const dy = Math.max(1e-4, y1 - y0);
-  let covered = 0;
-  for (let i = 0; i < spans.length; i += 1) {
-    const sp = spans[i]!;
-    const f = clamp01((sp.yUp - y0) / dy);
-    const lx = bx0 + (ax - bx0) * f;
-    const rx = bx1 + (ax - bx1) * f;
-    const overlap = Math.min(sp.x1, rx) - Math.max(sp.x0, lx);
-    if (overlap > 0) covered += overlap;
-  }
-  return covered;
-};
-
-const computeCellHullUv = (rgba: Uint8Array, size: number, gutter: number): readonly Pt2[] => {
+const computeCellQuadUv = (rgba: Uint8Array, size: number, gutter: number): FloraQuadUv => {
   const inner = Math.max(1, size - 2 * gutter);
   const pad = 1.5 / inner;
-  const spans: RowSpanUv[] = [];
-  let [minX, maxX, minY, maxY] = [1, 0, 1, 0];
-  for (let y = gutter; y < size - gutter; y += 1) {
-    const span = scanRowAlphaBounds(rgba, size, gutter, y);
-    if (!span) continue;
-    const x0 = clamp01((span[0] - gutter) / inner - pad);
-    const x1 = clamp01((span[1] + 1 - gutter) / inner + pad);
-    const y0 = clamp01(1 - (y + 1 - gutter) / inner - pad);
-    const y1 = clamp01(1 - (y - gutter) / inner + pad);
-    spans.push({ x0, x1, yUp: (y0 + y1) * 0.5 });
-    if (x0 < minX) minX = x0;
-    if (x1 > maxX) maxX = x1;
-    if (y0 < minY) minY = y0;
-    if (y1 > maxY) maxY = y1;
-  }
-  if (spans.length === 0) {
+  const hit = scanOpaqueCellBounds(rgba, size, gutter);
+  if (!hit) {
     return Object.freeze([
       [0, 1],
       [1, 1],
-      [0.5, 0],
+      [1, 0],
+      [0, 0],
     ] as const);
   }
-  const bx0 = clamp01(minX);
-  const bx1 = Math.max(bx0 + 0.05, clamp01(maxX));
-  const y0 = clamp01(minY);
-  const y1 = Math.min(1, Math.max(y0 + 0.05, maxY));
-  let bestApex = (bx0 + bx1) * 0.5;
-  let bestCov = -1;
-  for (let k = 0; k <= 12; k += 1) {
-    const ax = bx0 + (bx1 - bx0) * (0.1 + 0.8 * (k / 12));
-    const cov = scoreApexX(spans, bx0, bx1, y0, y1, ax);
-    if (cov > bestCov) [bestCov, bestApex] = [cov, ax];
-  }
+  const [minX, maxX, minY, maxY] = hit;
+  const x0 = clamp01((minX - gutter) / inner - pad);
+  const x1 = Math.max(x0 + 0.05, clamp01((maxX + 1 - gutter) / inner + pad));
+  const rawY0 = clamp01(1 - (maxY + 1 - gutter) / inner - pad);
+  const y0 = rawY0 <= 0.04 ? 0 : rawY0;
+  const y1 = Math.min(1, Math.max(y0 + 0.05, clamp01(1 - (minY - gutter) / inner + pad)));
   return Object.freeze([
-    [bx0, 1 - y0],
-    [bx1, 1 - y0],
-    [clamp01(bestApex), 1 - y1],
+    [x0, 1 - y0],
+    [x1, 1 - y0],
+    [x1, 1 - y1],
+    [x0, 1 - y1],
   ] as const);
 };
 
 interface BuiltFloraAtlas {
   readonly png: Uint8Array;
-  readonly hulls: Readonly<Record<FloraCellId, readonly Pt2[]>>;
+  readonly quads: Readonly<Record<FloraCellId, FloraQuadUv>>;
 }
 
 const getFloraAtlas = createLazyValue<BuiltFloraAtlas>(() => {
   const rgba = new Uint8Array(FLORA_ATLAS_PX * FLORA_ATLAS_PX * 4);
-  const hulls = {} as Record<FloraCellId, readonly Pt2[]>;
+  const quads = {} as Record<FloraCellId, FloraQuadUv>;
   for (const slot of FLORA_SLOTS) {
     const cellRgba = new Uint8Array(slot.size * slot.size * 4);
     CELL_PAINTERS[slot.id]({ rgba: cellRgba, size: slot.size, gutter: slot.gutter });
-    hulls[slot.id] = computeCellHullUv(cellRgba, slot.size, slot.gutter);
+    quads[slot.id] = computeCellQuadUv(cellRgba, slot.size, slot.gutter);
     bleedCellRgb(cellRgba, slot.size);
     for (let y = 0; y < slot.size; y += 1) {
       const srcOff = y * slot.size * 4;
@@ -252,15 +211,15 @@ const getFloraAtlas = createLazyValue<BuiltFloraAtlas>(() => {
   }
   return {
     png: encodeCanonicalPng(createCanonicalTextureRaster(FLORA_ATLAS_PX, FLORA_ATLAS_PX, rgba)),
-    hulls: Object.freeze(hulls),
+    quads: Object.freeze(quads),
   };
 });
 
-/** Procedural 1024x1024 RGBA alpha-cutout botanical flora & tree canopy sheet (`chunks/textures/flora_base.png`). */
+/** Procedural 2048x2048 RGBA alpha-cutout botanical flora atlas (`chunks/textures/flora_base.png`). */
 export const buildFloraAtlasPng = (): Uint8Array => getFloraAtlas().png;
 
-/** Tight 5-6 vertex CCW alpha-cutout polygon hull `[lu, lv]` in `[0, 1]^2` for a flora cell. */
-export const floraCellHull = (id: FloraCellId): readonly Pt2[] => getFloraAtlas().hulls[id];
+/** Tight 4-vertex CCW alpha-bounded full-width quad `[lu, lv]` in `[0, 1]^2` for a flora cell. */
+export const floraCellQuad = (id: FloraCellId): FloraQuadUv => getFloraAtlas().quads[id];
 
 const FLORA_CELL_UVS: Readonly<Record<FloraCellId, readonly [number, number, number, number]>> =
   Object.fromEntries(
@@ -275,6 +234,6 @@ const FLORA_CELL_UVS: Readonly<Record<FloraCellId, readonly [number, number, num
     ]),
   ) as Readonly<Record<FloraCellId, readonly [number, number, number, number]>>;
 
-/** Inner UV rect `[u0, v0, u1, v1]` of a botanical flora/canopy cell in `flora_base.png`. */
+/** Inner UV rect `[u0, v0, u1, v1]` of a botanical flora cell in `flora_base.png`. */
 export const floraCellUvRect = (id: FloraCellId): readonly [number, number, number, number] =>
   FLORA_CELL_UVS[id];
