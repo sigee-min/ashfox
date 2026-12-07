@@ -1,0 +1,229 @@
+import { execFileSync } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const ALL_CI_FLAGS = Object.freeze({
+  engine: true,
+  cli: true,
+  sound: true,
+  products: true,
+  site: true,
+  docs: true,
+  viewer: true,
+});
+
+export const EMPTY_CI_FLAGS = Object.freeze({
+  engine: false,
+  cli: false,
+  sound: false,
+  products: false,
+  site: false,
+  docs: false,
+  viewer: false,
+});
+
+const FLAG_ORDER = Object.freeze(Object.keys(ALL_CI_FLAGS));
+
+const FULL_FALLBACK_EXACT = new Set([
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  '.github/workflows/ci.yml',
+  'scripts/quality/classifyCiChanges.mjs',
+]);
+
+const FULL_FALLBACK_PREFIXES = Object.freeze([
+  'config/',
+  '.github/actions/',
+  'packages/internal-contracts/',
+  'scripts/shared/',
+]);
+
+const META_EXACT = new Set([
+  'README.md',
+  'LICENSE',
+  'CHANGELOG.md',
+  'AGENTS.md',
+  '.gitignore',
+  '.gitattributes',
+  '.git-blame-ignore-revs',
+  '.github/CONTRIBUTING.md',
+  '.github/PULL_REQUEST_TEMPLATE.md',
+  '.github/workflows/nightly.yml',
+]);
+
+const META_PREFIXES = Object.freeze(['.agents/', '.github/release-please/']);
+
+const SOUND_EXACT = new Set(['packages/engine-core/src/compiler/directory/sound.ts']);
+
+const SOUND_PREFIXES = Object.freeze([
+  'packages/audio-core/',
+  'library/std/sound/',
+  'packages/engine-core/src/project/sound/',
+]);
+
+const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
+
+const isFullFallback = (file) =>
+  FULL_FALLBACK_EXACT.has(file) ||
+  /^tsconfig\.[^/]+\.json$/u.test(file) ||
+  matchesPrefix(file, FULL_FALLBACK_PREFIXES);
+
+const isMetaOnly = (file) => META_EXACT.has(file) || matchesPrefix(file, META_PREFIXES);
+
+const applyFlags = (target, patch) => {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value) target[key] = true;
+  }
+};
+
+const classifySingleFile = (file) => {
+  if (isFullFallback(file)) return ALL_CI_FLAGS;
+  if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
+  if (SOUND_EXACT.has(file) || matchesPrefix(file, SOUND_PREFIXES)) {
+    return { engine: true, cli: true, sound: true, products: true, site: true };
+  }
+  if (file.startsWith('docs/') || file.startsWith('scripts/docs/')) {
+    return { site: true, docs: true };
+  }
+  if (file.startsWith('apps/site/') || file.startsWith('scripts/landing/')) {
+    return { site: true, viewer: true };
+  }
+  if (file.startsWith('scripts/public/') || file.startsWith('assets/')) {
+    return { site: true };
+  }
+  if (file.startsWith('packages/render-core/')) {
+    return { cli: true, site: true, viewer: true };
+  }
+  if (file.startsWith('packages/engine-core/') || file.startsWith('library/')) {
+    return { engine: true, cli: true, products: true, site: true, viewer: true };
+  }
+  if (file.startsWith('showcase/assets/sounds/')) {
+    return {
+      engine: true,
+      cli: true,
+      sound: true,
+      products: true,
+      site: true,
+      docs: true,
+      viewer: true,
+    };
+  }
+  if (file.startsWith('showcase/')) {
+    return { engine: true, cli: true, products: true, site: true, docs: true, viewer: true };
+  }
+  if (file.startsWith('packages/asset-build/')) {
+    return { engine: true, cli: true, sound: true, products: true, site: true };
+  }
+  if (file.startsWith('apps/cli/')) {
+    return { cli: true, sound: true, products: true, site: true, docs: true };
+  }
+  if (file.startsWith('scripts/release/sound')) {
+    return { cli: true, sound: true, site: true, docs: true };
+  }
+  if (file.startsWith('scripts/release/')) {
+    return { cli: true, site: true, docs: true };
+  }
+  if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
+    return { cli: true, site: true };
+  }
+  if (file.startsWith('scripts/quality/products') || file.startsWith('scripts/quality/gltfGate')) {
+    return { products: true };
+  }
+  if (file.startsWith('scripts/quality/')) {
+    return { engine: true, cli: true, products: true };
+  }
+  if (file.startsWith('scripts/tests/')) {
+    return { engine: true, cli: true };
+  }
+  return ALL_CI_FLAGS;
+};
+
+export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {}) => {
+  if (eventName !== 'pull_request') return { ...ALL_CI_FLAGS };
+  if (!Array.isArray(files)) return { ...ALL_CI_FLAGS };
+  const normalized = files
+    .map((entry) =>
+      String(entry ?? '')
+        .replace(/\\/g, '/')
+        .trim(),
+    )
+    .filter(Boolean);
+  if (normalized.length === 0) return { ...ALL_CI_FLAGS };
+
+  const result = { ...EMPTY_CI_FLAGS };
+  for (const file of normalized) {
+    const patch = classifySingleFile(file);
+    if (patch === ALL_CI_FLAGS) return { ...ALL_CI_FLAGS };
+    applyFlags(result, patch);
+  }
+  return result;
+};
+
+export const formatGithubOutput = (flags) =>
+  `${FLAG_ORDER.map((key) => `${key}=${Boolean(flags[key])}`).join('\n')}\n`;
+
+const parseArgs = (argv, env) => {
+  const options = {
+    eventName: env.GITHUB_EVENT_NAME || 'pull_request',
+    baseSha: '',
+    githubOutput: env.GITHUB_OUTPUT || '',
+    files: null,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--event') options.eventName = argv[++i] ?? '';
+    else if (arg === '--base') options.baseSha = argv[++i] ?? '';
+    else if (arg === '--github-output') options.githubOutput = argv[++i] ?? '';
+    else if (arg === '--files') {
+      const value = argv[++i] ?? '';
+      options.files = value ? value.split(',').filter(Boolean) : [];
+    } else {
+      throw new Error(`Unexpected argument: ${arg}`);
+    }
+  }
+  return options;
+};
+
+const readDiffFiles = (baseSha) => {
+  if (!baseSha) return null;
+  try {
+    const output = execFileSync(
+      'git',
+      ['diff', '--name-only', '--no-renames', `${baseSha}...HEAD`],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    );
+    const files = output
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return files.length > 0 ? files : null;
+  } catch {
+    return null;
+  }
+};
+
+const main = () => {
+  const options = parseArgs(process.argv.slice(2), process.env);
+  const files =
+    options.files !== null
+      ? options.files
+      : options.eventName === 'pull_request'
+        ? readDiffFiles(options.baseSha)
+        : null;
+  const flags = classifyChangedFiles(files, { eventName: options.eventName });
+  const formatted = formatGithubOutput(flags);
+  if (options.githubOutput) {
+    appendFileSync(options.githubOutput, formatted, 'utf8');
+  }
+  const summary = FLAG_ORDER.map((key) => `${key}=${flags[key]}`).join(' ');
+  console.log(`Detected CI flags: ${summary}`);
+};
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) main();

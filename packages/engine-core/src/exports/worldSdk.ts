@@ -1,6 +1,5 @@
 import worldAerialRaw from '../../../../library/sdk/three/v185/shaders/worldAerial.glsl';
 import worldGradeFragRaw from '../../../../library/sdk/three/v185/shaders/worldGrade.frag.glsl';
-import worldGradeVertRaw from '../../../../library/sdk/three/v185/shaders/worldGrade.vert.glsl';
 import worldSkyFragRaw from '../../../../library/sdk/three/v185/shaders/worldSky.frag.glsl';
 import worldSkyVertRaw from '../../../../library/sdk/three/v185/shaders/worldSky.vert.glsl';
 import worldWaterFragRaw from '../../../../library/sdk/three/v185/shaders/worldWater.frag.glsl';
@@ -58,7 +57,6 @@ export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
 export const WORLD_SKY_VERTEX_GLSL = worldSkyVertRaw;
 export const WORLD_SKY_FRAGMENT_GLSL = buildSkyTuningHeader(WORLD_ATMO_TUNING) + worldSkyFragRaw;
 
-export const WORLD_GRADE_VERTEX_GLSL = worldGradeVertRaw;
 export const WORLD_GRADE_FRAGMENT_GLSL = worldGradeFragRaw;
 
 export const WORLD_WATER_VERTEX_GLSL = worldWaterVertRaw;
