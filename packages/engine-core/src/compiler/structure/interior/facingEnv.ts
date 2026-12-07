@@ -30,6 +30,7 @@ export const SEAT_PROP_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'stool',
   'sofa',
   'cushion',
+  'bench',
 ]);
 
 export const FOCAL_PROP_KINDS: ReadonlySet<InteriorPropKind> = new Set([
@@ -41,6 +42,7 @@ export const FOCAL_PROP_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'terminal',
   'console_terminal',
   'fireplace',
+  'cooking_stove',
   'holo_screen',
 ]);
 
@@ -50,7 +52,11 @@ export const WALL_BACKED_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'wardrobe',
   'display_case',
   'fireplace',
+  'cooking_stove',
   'wall_shelf',
+  'spice_shelf',
+  'tool_rack',
+  'washstand',
   'bed',
   'nightstand',
 ]);
@@ -62,6 +68,7 @@ export const STATION_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'console_terminal',
   'holo_screen',
   'fireplace',
+  'cooking_stove',
   'shelving',
   'cabinet',
   'wardrobe',
@@ -72,6 +79,10 @@ export const STATION_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([
   'table',
   'low_table',
   'dining_set',
+  'washstand',
+  'loom',
+  'anvil',
+  'quench_trough',
 ]);
 
 export const FRONT_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([

@@ -14,6 +14,7 @@ import { WALL_BACKED_KINDS } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
 import { compileInteriorProps } from './props';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
+import { deriveHouseholdProfile } from './roomProfile';
 import {
   buildCirculationSnapshot,
   validateClearPath,
@@ -131,7 +132,12 @@ const resolvePropSpecs = (
     const placedSpec: InteriorPropSpec = { ...spec, at: nextAt };
     markPlacedProp(spec, placedSpec, rx, rz, room, occupied, reservedFront);
     resolvedSpecs.push(placedSpec);
-    placements.push({ id: spec.id, original_at: spec.at, resolved_at: nextAt, nudged });
+    placements.push({
+      id: spec.id,
+      original_at: spec.at,
+      resolved_at: nextAt,
+      nudged,
+    });
   }
   return { resolvedSpecs, placements };
 };
@@ -150,6 +156,47 @@ const resolveStoryForPlacement = (
     center_xz_16: [story.center_xz_16[0] + dx16, story.center_xz_16[1] + dz16],
     ...(targetSurface !== undefined ? { surface_y_16: targetSurface } : {}),
   };
+};
+
+const compileStoriesAndClutter = (
+  room: InteriorRoomInput,
+  facingSpecs: readonly InteriorPropSpec[],
+  placements: readonly Omit<ResolvedPropPlacement, 'surface_y_16'>[],
+  surfaceYMap: ReadonlyMap<string, number>,
+  boxes: SubVoxelBoxIR[],
+  hooks: PlayableInteriorHook[],
+): readonly InteriorStorySpec[] => {
+  const resolvedStories: InteriorStorySpec[] = [];
+  const pMap = new Map(placements.map((p) => [p.id, p]));
+  const area = Math.max(
+    1,
+    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
+  );
+  const household = deriveHouseholdProfile(
+    room.kind,
+    room.room_id,
+    room.style_dna,
+    area,
+    room.seed,
+  );
+  boxes.push(
+    ...compileRoomSurfaceClutter(
+      facingSpecs,
+      surfaceYMap,
+      room.stories ?? [],
+      room.style_dna,
+      room.seed,
+      room.kind,
+    ),
+  );
+  for (const story of room.stories ?? []) {
+    const resolvedStory = resolveStoryForPlacement(story, pMap, surfaceYMap);
+    resolvedStories.push(resolvedStory);
+    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
+    boxes.push(...res.boxes);
+    hooks.push(...res.hooks);
+  }
+  return resolvedStories;
 };
 
 /**
@@ -171,23 +218,13 @@ export const solveInteriorLayout = (
   }));
   const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
   const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
-  const resolvedStories: InteriorStorySpec[] = [];
-  const pMap = new Map(placements.map((p) => [p.id, p]));
-  for (const story of room.stories ?? []) {
-    const resolvedStory = resolveStoryForPlacement(story, pMap, compiledProps.surface_y_map);
-    resolvedStories.push(resolvedStory);
-    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed);
-    boxes.push(...res.boxes);
-    hooks.push(...res.hooks);
-  }
-  boxes.push(
-    ...compileRoomSurfaceClutter(
-      facingSpecs,
-      compiledProps.surface_y_map,
-      resolvedStories,
-      room.style_dna,
-      room.seed,
-    ),
+  const resolvedStories = compileStoriesAndClutter(
+    room,
+    facingSpecs,
+    placements,
+    compiledProps.surface_y_map,
+    boxes,
+    hooks,
   );
   boxes.push(...compileAllDraperies(room.draperies ?? []));
   const window_panes = generateTranslucentWindowPanes(room);

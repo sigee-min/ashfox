@@ -44,12 +44,31 @@ structure timber_house {
     y = 0b;
     height = 5b;
     room kitchen {
-      from = (1b, 2b); size = (11b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      from = (1b, 2b); size = (11b, 8b); kind = kitchen; plinth = cobble; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        hearth_lounge kitchen_hearth { on = nw; }
-        study_nook ledger_desk { on = sw; }
+        architecture { floor_pattern = flagstone; baseboard = trim; wainscot = none; ceiling = beamed; }
+        partition stair_screen { style = screen; axis = z; at = 7; from = 2; to = 3; }
+        wall_line {
+          on = north;
+          cooking_stove kitchen_stove { size = (2, 1); }
+          cabinet pantry_cupboard { size = (2, 1); }
+          spice_shelf herb_rack { size = (1, 1); }
+        }
+        corner {
+          on = nw;
+          woodpile hearth_wood { size = (1, 1); }
+        }
+        corner {
+          on = sw;
+          grain_sacks flour_sacks { size = (1, 1); }
+        }
+        centerpiece {
+          on = sw;
+          dining_set kitchen_table { size = (2, 1); seats = 2; facing = north; }
+          story hearth_prep { on = kitchen_table; }
+        }
+        pot_rack hanging_pots { on = north; drop = 0.75; }
         pendant kitchen_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
@@ -80,6 +99,14 @@ structure timber_house {
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
         bedroom_suite master_suite { on = ne; }
         study_nook chamber_desk { on = se; }
+        corner {
+          on = nw;
+          washstand chamber_wash { size = (1, 1); }
+        }
+        corner {
+          on = sw;
+          linen_basket chamber_linen { size = (1, 1); }
+        }
         pendant chamber_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }

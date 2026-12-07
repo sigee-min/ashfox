@@ -58,9 +58,18 @@ const anchorPos = (
 
 const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
   if (ast.mount_on) return ast.mount_on as MountSurface;
-  if (ast.kind === 'chandelier' || ast.kind === 'pendant') return 'ceiling';
-  if (ast.kind === 'wall_shelf' || ast.kind === 'painting' || ast.kind === 'holo_screen')
+  if (ast.kind === 'chandelier' || ast.kind === 'pendant' || ast.kind === 'pot_rack') {
+    return 'ceiling';
+  }
+  if (
+    ast.kind === 'wall_shelf' ||
+    ast.kind === 'spice_shelf' ||
+    ast.kind === 'tool_rack' ||
+    ast.kind === 'painting' ||
+    ast.kind === 'holo_screen'
+  ) {
     return 'wall';
+  }
   return 'floor';
 };
 
@@ -122,7 +131,11 @@ export const wallLineStep = (
   anchor: InteriorAnchor,
   cursor: number,
   floorY: number,
-): { readonly at: Vec3; readonly facing: CardinalFacing; readonly advance: number } => {
+): {
+  readonly at: Vec3;
+  readonly facing: CardinalFacing;
+  readonly advance: number;
+} => {
   const size = resolvePropSize(pAst);
   const facing = pAst.facing ?? ANCHOR_FACING[anchor];
   const [rw, rd] = facingSize(size, facing);
@@ -172,7 +185,11 @@ export const scopeGroupSubItem = (
       : sub.spec.on_target;
   return {
     item: 'story',
-    spec: { ...sub.spec, id: `${sub.spec.id}${suffix}`, ...(onT ? { on_target: onT } : {}) },
+    spec: {
+      ...sub.spec,
+      id: `${sub.spec.id}${suffix}`,
+      ...(onT ? { on_target: onT } : {}),
+    },
   };
 };
 

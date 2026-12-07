@@ -456,7 +456,7 @@ export const buildStructureBakedMesh = (
   const articulatedGables = new Set<string>();
   const trimCount = emitArchitecturalTrims(g.ctx, g.scratch, baseProfile, articulatedGables);
   const interiorInstances = shiftInstanceOriginY(
-    emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY),
+    emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
     grid.originY ?? 0,
   );
   const packed = packGreedyMesh(g, grid, options?.tileTextureCache);

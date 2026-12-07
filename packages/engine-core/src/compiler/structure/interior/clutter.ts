@@ -2,9 +2,11 @@ import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import {
   CLUTTER_PALETTES,
+  SURFACE_FUNCTION_POOLS,
   resolveClutterItem,
   type ClutterItemSpec,
   type ClutterKind,
+  type SurfaceFunction,
 } from './clutterItems';
 import type {
   InteriorPropKind,
@@ -91,6 +93,57 @@ const overlapsAny = (r: PlacedRect, placed: readonly PlacedRect[]): boolean =>
     (p) => r.x0 < p.x1 + 0.8 && r.x1 + 0.8 > p.x0 && r.z0 < p.z1 + 0.8 && r.z1 + 0.8 > p.z0,
   );
 
+const DIRECT_SURFACE_KIND: Partial<Record<InteriorPropKind, SurfaceFunction>> = {
+  terminal: 'tech_console',
+  console_terminal: 'tech_console',
+  nightstand: 'nightstand',
+  fireplace: 'mantel',
+  shelving: 'shelf_cabinet',
+  cabinet: 'shelf_cabinet',
+  dining_set: 'dining_table',
+};
+
+const DESK_ID_RE = /desk|ledger|war/i;
+const SMITHY_ID_RE = /anvil|bench/i;
+
+/** Classifies a prop surface by its functional role in the room for semantic clutter selection. */
+export const classifySurfaceFunction = (
+  spec: InteriorPropSpec,
+  roomKind: string,
+): SurfaceFunction => {
+  const direct = DIRECT_SURFACE_KIND[spec.kind];
+  if (direct) return direct;
+  const rk = roomKind.toLowerCase();
+  if (spec.kind === 'counter' || spec.kind === 'l_counter') {
+    if (rk === 'kitchen') return 'kitchen_prep';
+    return rk === 'workshop' || rk === 'smithy' ? 'smithy_bench' : 'bar_counter';
+  }
+  if (DESK_ID_RE.test(spec.id) || rk === 'study' || rk === 'command') return 'desk';
+  if (rk === 'workshop' || rk === 'smithy' || SMITHY_ID_RE.test(spec.id)) return 'smithy_bench';
+  return rk === 'kitchen' || spec.id.toLowerCase().includes('prep')
+    ? 'kitchen_prep'
+    : 'dining_table';
+};
+
+const poolForSurface = (
+  surfaceFn: SurfaceFunction,
+  arch: StyleDna['furn'],
+): readonly ClutterKind[] => {
+  if (arch === 'scifi' || arch === 'modern' || arch === 'japanese') {
+    return surfaceFn === 'tech_console'
+      ? SURFACE_FUNCTION_POOLS.tech_console
+      : CLUTTER_PALETTES[arch];
+  }
+  const base = SURFACE_FUNCTION_POOLS[surfaceFn];
+  if (arch === 'gothic' && surfaceFn !== 'tech_console') {
+    return [...base, 'brass_candlestick', 'apothecary_vials'];
+  }
+  if (arch === 'desert' && surfaceFn !== 'tech_console') {
+    return [...base, 'terracotta_amphora', 'incense_brazier'];
+  }
+  return base;
+};
+
 const applyClutterTransform = (
   boxes: readonly SubVoxelBoxIR[],
   propRotDeg: number,
@@ -98,6 +151,7 @@ const applyClutterTransform = (
   seed: number,
   salt: string,
   itemKind: ClutterKind,
+  surfaceFn: SurfaceFunction,
 ): readonly SubVoxelBoxIR[] => {
   const hasYaw = Math.abs(propRotDeg) > 0.01;
   let [minX, minY, minZ, maxX, maxZ] = [Infinity, Infinity, Infinity, -Infinity, -Infinity];
@@ -115,7 +169,7 @@ const applyClutterTransform = (
   const pivot: Vec3 = [(minX + maxX) * 0.5, minY, (minZ + maxZ) * 0.5];
   return boxes.map((b) => ({
     ...b,
-    semantic_tag: `clutter:${itemKind}`,
+    semantic_tag: `clutter:${surfaceFn}:${itemKind}`,
     ...(b.from_16[1] <= minY + 0.01 ? { contact_ao: 0.45 } : {}),
     ...(!hasYaw && Math.abs(microYaw) > 0.05 ? { rotation_y_deg: microYaw, pivot_16: pivot } : {}),
   }));
@@ -150,6 +204,7 @@ const emitShiftedClutter = (
   spec: InteriorPropSpec,
   slot: number,
   kind: ClutterKind,
+  surfaceFn: SurfaceFunction,
   clutterItem: ClutterItemSpec,
   rect: PlacedRect,
   relY: number,
@@ -191,12 +246,14 @@ const emitShiftedClutter = (
     seed,
     `clutter_yaw:${spec.id}:${slot}`,
     kind,
+    surfaceFn,
   );
 };
 
 const emitPropClutter = (
   spec: InteriorPropSpec,
   surfaceY16: number,
+  roomKind: string,
   styleDna: StyleDna,
   seed: number,
   out: SubVoxelBoxIR[],
@@ -208,7 +265,8 @@ const emitPropClutter = (
   if (regions.length === 0) return;
 
   const mat = materialsForStyle(arch, styleDna.mood);
-  const palette = CLUTTER_PALETTES[arch];
+  const surfaceFn = classifySurfaceFunction(spec, roomKind);
+  const palette = poolForSurface(surfaceFn, arch);
   const relY = surfaceY16 - spec.at[1] * 16;
   const target = Math.max(1, Math.min(4, Math.round(0.6 + wB * dB * (0.6 + organic * 1.1))));
   const placed: PlacedRect[] = [];
@@ -228,17 +286,20 @@ const emitPropClutter = (
     if (!rect) continue;
     if (clutterItem.emissive) usedEmissive = true;
     emitted += 1;
-    out.push(...emitShiftedClutter(spec, slot, kind, clutterItem, rect, relY, organic, seed));
+    out.push(
+      ...emitShiftedClutter(spec, slot, kind, surfaceFn, clutterItem, rect, relY, organic, seed),
+    );
   }
 };
 
-/** Deterministically populates bare furniture surfaces with theme- and mood-calibrated sub-voxel clutter. */
+/** Deterministically populates bare furniture surfaces with surface-function-keyed sub-voxel clutter. */
 export const compileRoomSurfaceClutter = (
   specs: readonly InteriorPropSpec[],
   surfaceYMap: ReadonlyMap<string, number>,
   stories: readonly InteriorStorySpec[],
   styleDna: StyleDna,
   seed: number,
+  roomKind = 'living',
 ): readonly SubVoxelBoxIR[] => {
   const occupiedTargets = new Set(stories.map((s) => s.on_target));
   const out: SubVoxelBoxIR[] = [];
@@ -246,7 +307,7 @@ export const compileRoomSurfaceClutter = (
     if (occupiedTargets.has(spec.id)) continue;
     const surfaceY = surfaceYMap.get(spec.id);
     if (surfaceY === undefined) continue;
-    emitPropClutter(spec, surfaceY, styleDna, seed, out);
+    emitPropClutter(spec, surfaceY, roomKind, styleDna, seed, out);
   }
   return out;
 };

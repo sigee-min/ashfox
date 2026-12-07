@@ -106,6 +106,7 @@ export interface StructureStairMeta {
   readonly stepCells: readonly IntVec3[];
   readonly entryCells: readonly IntVec3[];
   readonly exitCells: readonly IntVec3[];
+  readonly railCells?: readonly IntVec3[];
 }
 
 export interface StructureSemanticStats {

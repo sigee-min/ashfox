@@ -64,6 +64,7 @@ const recordStairMeta = (
     yTo,
     facing,
     width: op.width ?? 1,
+    ...(op.rail ? { rail: op.rail } : {}),
   });
   const list = STAIR_METAS.get(state) ?? [];
   list.push({
@@ -77,6 +78,7 @@ const recordStairMeta = (
     stepCells: geom.stepCells,
     entryCells: geom.entryCells,
     exitCells: geom.exitCells,
+    ...(geom.railCells.length > 0 ? { railCells: geom.railCells } : {}),
   });
   STAIR_METAS.set(state, list);
 };

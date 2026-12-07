@@ -349,7 +349,9 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
 ];
 
 export const TALL_WALL_PROPS = new Set<InteriorPropKind>(
-  'shelving,cabinet,wardrobe,fireplace,barrel_rack,display_case'.split(',') as InteriorPropKind[],
+  'shelving,cabinet,wardrobe,fireplace,cooking_stove,barrel_rack,display_case,loom'.split(
+    ',',
+  ) as InteriorPropKind[],
 );
 
 export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
@@ -366,6 +368,18 @@ export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   l_counter: [3, 1],
   console_terminal: [3, 1],
   fireplace: [2, 1],
+  cooking_stove: [2, 1],
+  pot_rack: [2, 1],
+  washstand: [1, 1],
+  loom: [2, 1],
+  woodpile: [1, 1],
+  grain_sacks: [1, 1],
+  linen_basket: [1, 1],
+  spice_shelf: [1, 1],
+  tool_rack: [1, 1],
+  quench_trough: [2, 1],
+  anvil: [1, 1],
+  bench: [2, 1],
   shelving: [2, 1],
   barrel_rack: [2, 1],
 };

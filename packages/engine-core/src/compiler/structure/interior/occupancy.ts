@@ -60,7 +60,7 @@ export interface StructuralOccupancy {
 export const MAX_STEP_OVER_16 = 3.5;
 
 const NON_WALK_OBSTACLE_PREFIXES =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,corner_post,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
+  'drapery:,floor_,baseboard_,wainscot_,molding_,corner_post,wall_frame,wall_sconce,wall_shelf,pot_rack,spice_shelf,tool_rack,volume_platform,volume_step,volume_sunken,volume_mezzanine,window_pane_,partition_door,railing_,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
     ',',
   );
 
@@ -179,6 +179,23 @@ const addSolidBoxes = (boxes: readonly SubVoxelBoxIR[], solids: OccupiedMap): vo
   }
 };
 
+const addStairRailSolids = (
+  room: InteriorRoomInput,
+  b: InteriorBounds,
+  landingCells: ReadonlySet<number>,
+  doorClear: ReadonlyOccupiedMap,
+  solids: OccupiedMap,
+): void => {
+  for (const st of room.stairs ?? []) {
+    for (const [x, y, z] of st.rail_cells ?? []) {
+      if (y !== b.floorY || !isInsideBounds(b, x, z)) continue;
+      const k = packCellKey(x, z);
+      if (landingCells.has(k) || doorClear.has(k)) continue;
+      addOccupied(solids, k, b.floorY, b.floorY + 1.5);
+    }
+  }
+};
+
 /** Resolves the structural occupancy every later interior pass reads. */
 export const resolveStructuralOccupancy = (
   room: InteriorRoomInput,
@@ -188,9 +205,11 @@ export const resolveStructuralOccupancy = (
   const stairs = collectStairMasks(room, bounds);
   const partitionCells = new Set<number>();
   const solids: OccupiedMap = new Map();
+  const doorClear = collectDoorClearZones(room.openings);
   for (const vol of room.volumes) {
     if (vol.kind === 'partition') addPartitionCells(room, vol, bounds, partitionCells, solids);
   }
+  addStairRailSolids(room, bounds, stairs.landingCells, doorClear, solids);
   addSolidBoxes(volumeBoxes, solids);
   return {
     bounds,
@@ -198,7 +217,7 @@ export const resolveStructuralOccupancy = (
     stairs,
     partitionCells,
     solids,
-    doorClear: collectDoorClearZones(room.openings),
+    doorClear,
     windowClear: collectWindowZones(room.openings),
     stairClear: collectStairClearZones(room, bounds, stairs.stepCells),
   };
