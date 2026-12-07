@@ -216,6 +216,12 @@ assertNoFloating(
   'models/hedge_test.ashfox',
   `ashfox 1\nmodel hedge_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart hedge_block box { fill = tone; } } }\n  use fol.Hedge as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
+assertNoFloating(
+  'std/model/nature/foliage#Hedge(1.5)',
+  'hedge_scaled_test',
+  'models/hedge_scaled_test.ashfox',
+  `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart hedge_block box { fill = tone; } } }\n  use fol.Hedge(hedge_scale = 1.5) as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+);
 for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
   assertNoFloating(
     `std/model/nature/foliage#${treeComp}`,
