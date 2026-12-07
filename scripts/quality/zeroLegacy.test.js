@@ -115,7 +115,7 @@ try {
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad];\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\n",
   );
   writeFile(
     fixture,
@@ -157,6 +157,9 @@ try {
     'packages/engine-core/src/export/bad.ts:SUB_SLOTS',
     'packages/engine-core/src/export/bad.ts:computeCellQuadUv',
     'packages/engine-core/src/export/bad.ts:floraCellQuad',
+    'packages/engine-core/src/export/bad.ts:parseTopPlaceStmt',
+    'packages/engine-core/src/export/bad.ts:parsePlacementStmt',
+    'packages/engine-core/src/export/bad.ts:glass_color',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
   ]);
 

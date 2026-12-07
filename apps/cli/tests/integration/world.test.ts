@@ -101,7 +101,13 @@ world greenvale {
     radius = 14;
     safe_zone = 18;
     flatten { blend = 8; }
-    place tavern as north_inn { offset = (0, 0, 0); facing = south; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      tavern as north_inn { offset = (0, 0, 0); facing = south; }
+    }
   }
   road king_road {
     from = town;

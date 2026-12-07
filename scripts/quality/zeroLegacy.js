@@ -52,7 +52,7 @@ const RETIRED_FILES = Object.freeze([
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE =
-  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS)\b/g;
+  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color)\b/g;
 const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 

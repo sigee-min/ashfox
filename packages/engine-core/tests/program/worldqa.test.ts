@@ -41,11 +41,13 @@ world frostspire_basin {
   region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
   settlement greenvale {
     at = (-56, 46); radius = 22; safe_zone = 26; flatten { blend = 14; }
-    place tavern as north_tavern { offset = (-4, 0, -4); facing = south; }
+    plan = main_street; center = none; dressing = low; infill = false;
+    buildings { tavern as north_tavern { offset = (-4, 0, -4); facing = south; } }
   }
   settlement spire_outpost {
     at = (64, -44); radius = 16; safe_zone = 20; flatten { blend = 10; }
-    place watchtower as gate_tower { offset = (0, 0, 0); facing = south; }
+    plan = main_street; center = none; dressing = low; infill = false;
+    buildings { watchtower as gate_tower { offset = (0, 0, 0); facing = south; } }
   }
   road king_road { from = greenvale; through = [(-16, 30), (26, 8)]; to = spire_outpost; width = 5; max_slope = 0.24; surface = cobble; }
   bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }

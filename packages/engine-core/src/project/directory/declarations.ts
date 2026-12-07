@@ -1,9 +1,9 @@
 import type { ProgramToken } from '../program/syntax/lex';
 import type {
-  AshfoxAssignStmt,
   AshfoxBareStmt,
   AshfoxBlock,
   AshfoxExpr,
+  AshfoxStatement,
 } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import {
@@ -66,8 +66,28 @@ const DEFAULT_OUTPUTS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly Decla
 
 const DEFAULT_OUTPUT_ALLOWED = new Set(DECLARED_OUTPUT_FORMATS as readonly string[]);
 
-/** Parses an `outputs { ... }` token sequence into raw output specifications. */
-export const parseOutputsTokens = (
+const parseOutputsListTokens = (
+  tokens: readonly ProgramToken[],
+  startIndex: number,
+  file: string,
+): { readonly outputs: readonly RawDeclaredOutput[]; readonly nextIndex: number } => {
+  let i = expectTok(tokens, startIndex, '=', file);
+  i = expectTok(tokens, i, '[', file);
+  const outputs: RawDeclaredOutput[] = [];
+  while (tokens[i] && tokens[i]!.value !== ']') {
+    const fmtTok = tokens[i];
+    if (fmtTok?.kind !== 'identifier') failDecl(file, 'Expected output format name');
+    outputs.push({ format: fmtTok.value, attributes: {} });
+    i += 1;
+    if (tokens[i]?.value === ',') i += 1;
+    else break;
+  }
+  i = expectTok(tokens, i, ']', file);
+  i = expectTok(tokens, i, ';', file);
+  return { outputs, nextIndex: i };
+};
+
+const parseOutputsBlockTokens = (
   tokens: readonly ProgramToken[],
   startIndex: number,
   file: string,
@@ -93,6 +113,16 @@ export const parseOutputsTokens = (
   i = expectTok(tokens, i, '}', file);
   return { outputs, nextIndex: i };
 };
+
+/** Parses `outputs = [format, ...];` or `outputs { format [key = val]*; }` from a token stream. */
+export const parseOutputsTokens = (
+  tokens: readonly ProgramToken[],
+  startIndex: number,
+  file: string,
+): { readonly outputs: readonly RawDeclaredOutput[]; readonly nextIndex: number } =>
+  tokens[startIndex]?.value === '='
+    ? parseOutputsListTokens(tokens, startIndex, file)
+    : parseOutputsBlockTokens(tokens, startIndex, file);
 
 const readEncodingAttr = (
   format: DeclaredOutputFormat,
@@ -207,10 +237,7 @@ const lowerBareOutputStmt = (stmt: AshfoxBareStmt, file: string): RawDeclaredOut
   return { format: stmt.stmtKind, attributes };
 };
 
-export const lowerOutputsFromBlock = (
-  block: AshfoxBlock,
-  file: string,
-): readonly RawDeclaredOutput[] =>
+const lowerOutputsFromBlock = (block: AshfoxBlock, file: string): readonly RawDeclaredOutput[] =>
   block.statements.map((stmt) => {
     if (stmt.kind !== 'bare' || stmt.block !== null) {
       return failDecl(file, 'Expected output format statement inside outputs');
@@ -226,7 +253,20 @@ const lowerOutputsFromList = (expr: AshfoxExpr, file: string): readonly RawDecla
   });
 };
 
-export const lowerAssignOutputs = (
-  stmt: AshfoxAssignStmt,
+/** Lowers an `outputs` assignment or block statement, returning `null` for non-`outputs` statements. */
+export const lowerOutputsStmt = (
+  stmt: AshfoxStatement,
   file: string,
-): readonly RawDeclaredOutput[] => lowerOutputsFromList(stmt.value, file);
+): readonly RawDeclaredOutput[] | null => {
+  if (stmt.kind === 'assign' && stmt.path === 'outputs') {
+    if (stmt.easing !== null) failDecl(file, 'Unexpected easing on outputs');
+    return lowerOutputsFromList(stmt.value, file);
+  }
+  if (stmt.kind === 'named-block' && stmt.blockKind === 'outputs') {
+    if (stmt.name !== null || stmt.typeRef || stmt.implementsRef || stmt.forRef) {
+      failDecl(file, 'Unexpected outputs header clause');
+    }
+    return lowerOutputsFromBlock(stmt.block, file);
+  }
+  return null;
+};

@@ -1,9 +1,4 @@
-import type {
-  AshfoxBareStmt,
-  AshfoxBlock,
-  AshfoxExpr,
-  AshfoxNamedBlock,
-} from '../program/syntax/blockAst';
+import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedProps, assertSimpleAssign } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
@@ -14,7 +9,6 @@ import type {
   WorldCaveProfile,
   WorldCaveSpec,
   WorldCloudsSpec,
-  WorldPlacementSpec,
   WorldPoiSpec,
   WorldScatterClusterSpec,
   WorldValleyMistSpec,
@@ -31,14 +25,12 @@ import {
   readFacingDeg,
   readIdent,
   readNum,
-  readOffsetVec3,
   readPositiveNum,
   readPositiveVec3,
   readVec2,
 } from './parseSpec';
 
 const CLUSTER_KEYS = new Set(['radius', 'count', 'spacing']);
-const PLACE_KEYS = new Set(['offset', 'facing']);
 const CAVE_KEYS = new Set([
   'profile',
   'entrance',
@@ -54,29 +46,8 @@ const CHAMBER_KEYS = new Set(['at', 'size', 'skylight', 'pillars']);
 const BRANCH_KEYS = new Set(['from', 'exit', 'path', 'radius', 'height']);
 const BRIDGE_KEYS = new Set(['on', 'at', 'span', 'width', 'style']);
 const POI_KEYS = new Set(['asset', 'at', 'facing', 'scale']);
-const TOP_PLACE_KEYS = new Set(['at', 'facing', 'scale']);
 const CLOUDS_KEYS = new Set(['altitude', 'coverage']);
 const MIST_KEYS = new Set(['altitude', 'density']);
-
-export const parsePlacementStmt = (stmt: AshfoxBareStmt, file: string): WorldPlacementSpec => {
-  const exprs = stmt.items.filter((i) => i.kind === 'expr').map((i) => i.value);
-  if (
-    stmt.items.length !== 3 ||
-    exprs.length !== 3 ||
-    exprs[1]!.kind !== 'path' ||
-    exprs[1]!.value !== 'as'
-  ) {
-    return failWorld(file, stmt.span, 'place <structure> as <alias> { ... }', 'malformed place');
-  }
-  const props = stmt.block ? collectWorldProps(stmt.block, file, PLACE_KEYS).exprs : new Map();
-  return {
-    structure: readIdent(exprs[0]!, file, 'structure name'),
-    alias: readIdent(exprs[2]!, file, 'placement alias'),
-    offset: props.has('offset') ? readOffsetVec3(props.get('offset')!, file) : ([0, 0, 0] as const),
-    facingDeg: props.has('facing') ? readFacingDeg(props.get('facing')!, file) : 0,
-    span: stmt.span,
-  };
-};
 
 export const parseClusterBlock = (
   block: AshfoxBlock | null,
@@ -315,32 +286,5 @@ export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpe
     hasExplicitY: at.hasY,
     facingDeg: exprs.has('facing') ? readFacingDeg(exprs.get('facing')!, file) : 0,
     scale: exprs.has('scale') ? readPositiveNum(exprs.get('scale')!, file, 'poi scale') : 1,
-  };
-};
-
-export const parseTopPlaceStmt = (stmt: AshfoxBareStmt, file: string): WorldPoiSpec => {
-  const exprs = stmt.items.filter((i) => i.kind === 'expr').map((i) => i.value);
-  if (
-    stmt.items.length !== 3 ||
-    exprs.length !== 3 ||
-    exprs[1]!.kind !== 'path' ||
-    exprs[1]!.value !== 'as'
-  ) {
-    return failWorld(file, stmt.span, 'place <asset> as <alias> { ... }', 'malformed place');
-  }
-  const props = stmt.block
-    ? collectWorldProps(stmt.block, file, TOP_PLACE_KEYS).exprs
-    : new Map<string, AshfoxExpr>();
-  const at = readCoord2Or3(
-    props.get('at') ?? failWorld(file, stmt.span, 'place at = (x, z);', 'missing'),
-    file,
-  );
-  return {
-    name: readIdent(exprs[2]!, file, 'placement alias'),
-    asset: readIdent(exprs[0]!, file, 'asset name'),
-    at: at.pos,
-    hasExplicitY: at.hasY,
-    facingDeg: props.has('facing') ? readFacingDeg(props.get('facing')!, file) : 0,
-    scale: props.has('scale') ? readPositiveNum(props.get('scale')!, file, 'place scale') : 1,
   };
 };

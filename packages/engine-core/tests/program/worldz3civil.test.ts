@@ -52,7 +52,13 @@ world z3_hill_river_probe {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 10; elevation = 22; }
-    place thatch_cottage as guard_hut { offset = (4, 0, -4); facing = west; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      thatch_cottage as guard_hut { offset = (4, 0, -4); facing = west; }
+    }
   }
   road high_pass {
     from = ridge_town;

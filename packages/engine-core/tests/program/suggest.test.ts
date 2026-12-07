@@ -255,7 +255,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
   assert.throws(
     () =>
       parseStructureSource(
-        'ashfox 1\nstructure hall {\n  size = (10b, 6b, 10b);\n  interior main {\n    dna = { arch = rustic; };\n    partiion divider { axis = x; }\n  }\n}',
+        'ashfox 1\nstructure hall {\n  size = (10b, 6b, 10b);\n  interior main {\n    dna { arch = rustic; }\n    partiion divider { axis = x; }\n  }\n}',
         'hall.ashfox',
       ),
     (err: unknown) => {

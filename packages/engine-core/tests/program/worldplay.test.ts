@@ -41,14 +41,26 @@ world eldermere {
     radius = 18;
     safe_zone = 22;
     flatten { blend = 12; }
-    place inn as watch_inn { offset = (0, 0, 0); facing = east; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      inn as watch_inn { offset = (0, 0, 0); facing = east; }
+    }
   }
   settlement north_keep {
     at = (46, -34);
     radius = 16;
     safe_zone = 20;
     flatten { blend = 10; }
-    place tower as keep_tower { offset = (0, 0, 0); facing = south; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      tower as keep_tower { offset = (0, 0, 0); facing = south; }
+    }
   }
   road high_road {
     from = dawnwatch;
@@ -120,7 +132,13 @@ world ridge_block {
     radius = 12;
     safe_zone = 16;
     flatten { blend = 8; }
-    place hut as west_hut { offset = (0, 0, 0); facing = east; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      hut as west_hut { offset = (0, 0, 0); facing = east; }
+    }
   }
   landmark hidden_obelisk {
     kind = monolith;
@@ -142,7 +160,7 @@ world ridge_block {
 const BARREN_WORLD = `ashfox 1
 world bare_isle {
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -12; seed = 4; }
-  landform = island;
+  region primary { landform = island; at = (0, 0); radius = 54; elevation = 64; climate = temperate; }
 }`;
 
 const runTests = (): void => {
@@ -269,7 +287,10 @@ world blocked_nav {
   region plateau { landform = continent; at = (0, 0); radius = 80; elevation = 24; climate = temperate; blend = 0; }
   settlement center {
     at = (0, 0); radius = 12; safe_zone = 16; flatten { blend = 6; }
-    place tavern as center_hall { offset = (0, 0, 0); facing = south; }
+    plan = main_street; center = none; dressing = low; infill = false;
+    buildings {
+      tavern as center_hall { offset = (0, 0, 0); facing = south; }
+    }
   }
   landmark west_post { kind = monolith; at = (-10, 0); elevation = 12; }
   landmark east_post { kind = monolith; at = (10, 0); elevation = 12; }

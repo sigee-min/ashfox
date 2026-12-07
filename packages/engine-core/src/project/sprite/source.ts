@@ -1,9 +1,5 @@
 import { deepFreeze } from '../../immutable';
-import {
-  lowerAssignOutputs,
-  lowerOutputsFromBlock,
-  type RawDeclaredOutput,
-} from '../directory/declarations';
+import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
   AshfoxAssignStmt,
@@ -302,11 +298,6 @@ const addLayerBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => 
 
 const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): void => {
   if (HOOK_PASS_KINDS.has(stmt.blockKind)) return;
-  if (stmt.blockKind === 'outputs' && stmt.name === null) {
-    if (members.kind !== 'sprite') failSyntax(members.file, stmt.span, 'export decl', 'outputs');
-    members.outputs.push(...lowerOutputsFromBlock(stmt.block, members.file));
-    return;
-  }
   if (stmt.blockKind === 'preview') {
     if (members.kind !== 'sprite') failSyntax(members.file, stmt.span, 'export decl', 'preview');
     members.previews.push(lowerPreviewFromBlock(stmt, members.file));
@@ -343,6 +334,13 @@ const handleTopNamedBlock = (members: ParsedMembers, stmt: AshfoxNamedBlock): vo
 };
 
 const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void => {
+  if (members.kind === 'sprite') {
+    const outputs = lowerOutputsStmt(stmt, members.file);
+    if (outputs !== null) {
+      members.outputs.push(...outputs);
+      return;
+    }
+  }
   if (stmt.kind === 'import') {
     addUniqueImport(members.imports, members.aliases, stmt, members.file, failSyntax);
     return;
@@ -355,10 +353,6 @@ const handleTopStatement = (members: ParsedMembers, stmt: AshfoxStatement): void
   if (stmt.kind === 'assign') {
     if (members.kind === 'module') {
       failSyntax(members.file, stmt.span, 'export declaration', stmt.path);
-    }
-    if (stmt.path === 'outputs') {
-      members.outputs.push(...lowerAssignOutputs(stmt, members.file));
-      return;
     }
     lowerAssign(stmt, members.item, members.file);
     return;

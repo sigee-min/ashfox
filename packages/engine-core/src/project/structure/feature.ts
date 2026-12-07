@@ -41,7 +41,6 @@ const OPENING_KEYS = new Set([
   'shutter',
   'lintel',
   'stained_glass_color',
-  'glass_color',
   'hinge',
 ]);
 
@@ -160,7 +159,6 @@ const parseOpening = (stmt: AshfoxNamedBlock, file: string): FacadeOpeningSpec =
       ['sill', 'sill'],
       ['shutter', 'shutter'],
       ['lintel', 'lintel'],
-      ['glass_color', 'stainedGlassColor'],
       ['stained_glass_color', 'stainedGlassColor'],
     ]),
     ...(hinge !== undefined ? { hinge } : {}),

@@ -2,7 +2,6 @@ import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/synta
 import { assertClosedProps, assertSimpleAssign } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
-  WorldPlacementSpec,
   WorldRegionSpec,
   WorldRoadSpec,
   WorldRouteSpec,
@@ -10,7 +9,7 @@ import type {
   WorldSettlementSpec,
   WorldVillageSpec,
 } from './contract';
-import { parseClusterBlock, parsePlacementStmt, splitBlockSubBlocks } from './parseExtra';
+import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
 import { parseBuildingsBlock } from './parseVillage';
 import {
   collectWorldProps,
@@ -55,7 +54,6 @@ const SETTLEMENT_KEYS = new Set([
   'at',
   'radius',
   'safe_zone',
-  'elevation',
   'plan',
   'center',
   'dressing',
@@ -122,7 +120,6 @@ const applySettlementStmt = (
   state: {
     exprs: Map<string, AshfoxExpr>;
     spans: Map<string, SourceSpan>;
-    places: WorldPlacementSpec[];
     flattenBlock: AshfoxBlock | null;
     buildingsBlock: AshfoxBlock | null;
   },
@@ -144,18 +141,13 @@ const applySettlementStmt = (
     state.buildingsBlock = child.block;
     return;
   }
-  if (child.kind === 'bare' && child.stmtKind === 'place') {
-    state.places.push(parsePlacementStmt(child, file));
-    return;
-  }
-  failWorld(file, child.span, 'settlement property, flatten, buildings, or place', child.kind);
+  failWorld(file, child.span, 'settlement property, flatten, or buildings', child.kind);
 };
 
 const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
   const state = {
     exprs: new Map<string, AshfoxExpr>(),
     spans: new Map<string, SourceSpan>(),
-    places: [] as WorldPlacementSpec[],
     flattenBlock: null as AshfoxBlock | null,
     buildingsBlock: null as AshfoxBlock | null,
   };
@@ -181,8 +173,7 @@ const TIER_DEFAULT_RADIUS: Readonly<Record<string, number>> = {
 
 const parseSettlementVillage = (
   exprs: ReadonlyMap<string, AshfoxExpr>,
-  buildingsBlock: AshfoxBlock | null,
-  places: readonly WorldPlacementSpec[],
+  hasBuildingsBlock: boolean,
   file: string,
 ): WorldVillageSpec | undefined => {
   const hasVillageKey =
@@ -195,9 +186,7 @@ const parseSettlementVillage = (
     exprs.has('districts') ||
     exprs.has('infill') ||
     exprs.has('vista_target');
-  if (!hasVillageKey && buildingsBlock === null) return undefined;
-  const usedAliases = new Set<string>(places.map((p) => p.alias));
-  const buildings = parseBuildingsBlock(buildingsBlock, usedAliases, file);
+  if (!hasVillageKey && !hasBuildingsBlock) return undefined;
   return {
     plan: exprs.has('plan') ? readVillagePlan(exprs.get('plan')!, file) : 'plaza_ring',
     center: exprs.has('center') ? readVillageCenter(exprs.get('center')!, file) : 'well',
@@ -216,29 +205,27 @@ const parseSettlementVillage = (
     ...(exprs.has('vista_target')
       ? { vistaTarget: readWaypoint(exprs.get('vista_target')!, file) }
       : {}),
-    buildings,
   };
 };
 
 /** Parses a named `settlement` block with grading pad or declarative village configuration. */
 export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): WorldSettlementSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'settlement <name>', 'anonymous');
-  const { exprs, places, flattenBlock, buildingsBlock } = collectSettlementParts(stmt, file);
+  const { exprs, flattenBlock, buildingsBlock } = collectSettlementParts(stmt, file);
   const at = exprs.has('at')
     ? readVec2(exprs.get('at')!, file)
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
-  const village = parseSettlementVillage(exprs, buildingsBlock, places, file);
+  const buildings = parseBuildingsBlock(buildingsBlock, file);
+  const village = parseSettlementVillage(exprs, buildingsBlock !== null, file);
   const tierRadius = village?.tier ? TIER_DEFAULT_RADIUS[village.tier] : undefined;
-  const defaultRadius = village
-    ? Math.max(tierRadius ?? 22, 16 + village.buildings.length * 3)
-    : 48;
+  const defaultRadius = village ? Math.max(tierRadius ?? 22, 16 + buildings.length * 3) : 48;
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'settlement radius')
     : defaultRadius;
   const flatProps = flattenBlock
     ? collectWorldProps(flattenBlock, file, FLATTEN_KEYS).exprs
     : new Map<string, AshfoxExpr>();
-  const elevExpr = flatProps.get('elevation') ?? exprs.get('elevation');
+  const elevExpr = flatProps.get('elevation');
   return {
     name,
     at,
@@ -252,7 +239,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
         : radius * 0.35,
       ...(elevExpr ? { elevation: readWorldHeight(elevExpr, file, 'settlement elevation') } : {}),
     },
-    places,
+    buildings,
     ...(village ? { village } : {}),
   };
 };

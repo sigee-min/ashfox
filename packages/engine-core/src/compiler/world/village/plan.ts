@@ -42,13 +42,15 @@ const defaultVillageSpec = (): WorldVillageSpec => ({
   center: 'none',
   dressing: 'low',
   infill: false,
-  buildings: [],
 });
 
 const resolveDistrictPalette = (
   spec: WorldSettlementSpec,
   regime: CivilRegime,
 ): WorldSettlementPalette => resolveEffectivePalette(regime, spec.village?.palette);
+
+const isExpandedVillage = (spec: WorldSettlementSpec): boolean =>
+  spec.village !== undefined && spec.village.infill !== false;
 
 const computeEffectiveRadius = (
   spec: WorldSettlementSpec,
@@ -57,7 +59,8 @@ const computeEffectiveRadius = (
   parcels: readonly WorldCompiledParcel[],
   tierDefault: number,
 ): number => {
-  let reach = spec.village ? Math.max(spec.radius, tierDefault) : spec.radius;
+  const expanded = isExpandedVillage(spec);
+  let reach = expanded ? Math.max(spec.radius, tierDefault) : spec.radius;
   for (const e of entries) {
     reach = Math.max(
       reach,
@@ -66,7 +69,7 @@ const computeEffectiveRadius = (
         e.placement.position[2] - plazaCenter[1],
       ) +
         Math.hypot(e.placement.footprint[0], e.placement.footprint[1]) * 0.5 +
-        (spec.village ? 4 : 2),
+        (expanded ? 4 : 2),
     );
   }
   for (const p of parcels) {
@@ -109,10 +112,11 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     b.parcels,
     SETTLEMENT_TIER_PROFILES[b.tier].defaultRadius,
   );
+  const expanded = isExpandedVillage(b.spec);
   const safeZone =
     b.spec.safeZone > b.spec.radius * 1.25
       ? b.spec.safeZone
-      : b.spec.village
+      : expanded
         ? Math.min(radius + 4, Math.max(b.spec.safeZone, 36))
         : Math.max(b.spec.safeZone, radius);
   return {
@@ -154,22 +158,15 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
 const collectAuthoredDiscs = (
   spec: WorldSettlementSpec,
   structures: WorldStructureCatalog,
-): ExplicitBuildingDisc[] => {
-  const authored = [...spec.places, ...(spec.village?.buildings ?? [])];
-  return authored.flatMap((p) => {
-    if (!p.offset) return [];
-    const ref = structures.get(p.structure);
-    return ref
-      ? [
-          {
-            x: spec.at[0] + p.offset[0],
-            z: spec.at[1] + p.offset[2],
-            r: Math.hypot(ref.size[0], ref.size[2]) * 0.5 + 1.5,
-          },
-        ]
-      : [];
+): ExplicitBuildingDisc[] =>
+  spec.buildings.flatMap((b) => {
+    if (!b.at && !b.offset) return [];
+    const ref = structures.get(b.structure);
+    if (!ref) return [];
+    const x = b.at ? b.at[0] : spec.at[0] + b.offset![0];
+    const z = b.at ? b.at[1] : spec.at[1] + b.offset![2];
+    return [{ x, z, r: Math.hypot(ref.size[0], ref.size[2]) * 0.5 + 1.5 }];
   });
-};
 
 const collectSourceRoadCorridors = (source: WorldSourceUnit): readonly RoadCorridorSeg[] => {
   const anchors = new Map<string, Xz>([
@@ -220,7 +217,7 @@ const planDistrictParcels = (
     collectAuthoredDiscs(spec, structures),
     plazaElevation,
   );
-  if (!spec.village) return { graph, parcels: [] as readonly WorldCompiledParcel[] };
+  if (!isExpandedVillage(spec)) return { graph, parcels: [] as readonly WorldCompiledParcel[] };
   const { blocks, floorHints } = assignDistrictZoning(
     graph,
     tier,
@@ -364,7 +361,12 @@ const resolveEntriesAndDetouredGraph = (
   populateInfillEntries(p, raw.graph, parcels, entries, keepouts);
   const graph = {
     ...raw.graph,
-    edges: detourGraphEdgesAroundEntries(p.env, raw.graph.edges, entries, Boolean(p.spec.village)),
+    edges: detourGraphEdgesAroundEntries(
+      p.env,
+      raw.graph.edges,
+      entries,
+      isExpandedVillage(p.spec),
+    ),
   };
   return { graph, parcels, entries };
 };
@@ -409,16 +411,18 @@ const nudgePlazaClearOfAuthored = (
   structures: WorldStructureCatalog,
   env: VillageTerrainEnv,
 ): Xz => {
-  for (const p of spec.places) {
-    const ref = structures.get(p.structure);
+  for (const b of spec.buildings) {
+    if (!b.at && !b.offset) continue;
+    const ref = structures.get(b.structure);
     if (!ref) continue;
-    const bx = spec.at[0] + p.offset[0];
-    const bz = spec.at[1] + p.offset[2];
+    const bx = b.at ? b.at[0] : spec.at[0] + b.offset![0];
+    const bz = b.at ? b.at[1] : spec.at[1] + b.offset![2];
+    const facingDeg = b.facingDeg ?? 0;
     const fp: readonly [number, number] = [ref.size[0], ref.size[2]];
-    const box = { position: [bx, 0, bz] as const, facingDeg: p.facingDeg, footprint: fp };
+    const box = { position: [bx, 0, bz] as const, facingDeg, footprint: fp };
     if (!isPointInPlacement(box, plazaCenter[0], plazaCenter[1], 1.5)) continue;
-    const rad = (p.facingDeg * Math.PI) / 180;
-    const candidate = doorThresholdOf([bx, bz], p.facingDeg, fp, 3.0);
+    const rad = (facingDeg * Math.PI) / 180;
+    const candidate = doorThresholdOf([bx, bz], facingDeg, fp, 3.0);
     if (isPointDryAndInBounds(env, candidate[0], candidate[1], 2)) return candidate;
     return [
       Math.round(bx + Math.sin(rad) * (fp[1] * 0.5 + 3)),
@@ -439,12 +443,7 @@ export const planVillageLayout = (
   priorPlacements: readonly WorldCompiledPlacement[] = [],
 ): PlannedVillage => {
   const v = spec.village ?? defaultVillageSpec();
-  const tier = inferSettlementTier(
-    v.tier,
-    v.buildings.length + spec.places.length,
-    spec.radius,
-    v.fortified,
-  );
+  const tier = inferSettlementTier(v.tier, spec.buildings.length, spec.radius, v.fortified);
   const regime = resolveCivilRegime({
     tier,
     plan: v.plan,

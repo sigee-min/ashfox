@@ -121,7 +121,13 @@ world thornhold_basin {
     radius = 18;
     safe_zone = 20;
     flatten { blend = 10; elevation = 40; }
-    place mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      mercenary_camp as mercenary_camp { offset = (0, 0, 0); facing = 0deg; }
+    }
   }
 
   // Alarm bell and defence posts behind the palisade line (z = 12), plus horde spawn
@@ -140,7 +146,13 @@ world thornhold_basin {
     radius = 16;
     safe_zone = 18;
     flatten { blend = 12; }
-    place dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
+    plan = main_street;
+    center = none;
+    dressing = low;
+    infill = false;
+    buildings {
+      dungeon_gate as warren_gate { offset = (0, 0, 4); facing = north; }
+    }
   }
 
   cave ridge_vault_tunnel {

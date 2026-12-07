@@ -30,26 +30,28 @@ ${body}
 
 const HALL = { hall: [12, 6, 4] as const };
 
-// Imports are structure sources consumed by `place`; footprints are never authored.
+// Imports are structure sources consumed by `buildings`; footprints are never authored.
 assert.throws(
   () =>
     parseWorldSource(
-      world('settlement s { at = (0, 0); radius = 10; place hal as a { offset = (0, 0, 0); } }'),
+      world(
+        'settlement s { at = (0, 0); radius = 10; buildings { hal as a { offset = (0, 0, 0); } } }',
+      ),
       'w.ashfox',
     ),
   failsWith('world.import'),
-  'a place naming no import fails',
+  'a building naming no import fails',
 );
 assert.throws(
   () => parseWorldSource(world('settlement s { at = (0, 0); radius = 10; }'), 'w.ashfox'),
   failsWith('world.import', 'line:3:3'),
-  'an import no place consumes fails',
+  'an import no building consumes fails',
 );
 assert.throws(
   () =>
     parseWorldSource(
       world(
-        'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); footprint = (8, 8); } }',
+        'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); footprint = (8, 8); } } }',
       ),
       'w.ashfox',
     ),
@@ -61,7 +63,7 @@ assert.throws(
 const eastHall = compileTestWorld(
   parseWorldSource(
     world(
-      'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); facing = east; } }',
+      'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); facing = east; } } }',
     ),
     'w.ashfox',
   ),
@@ -85,14 +87,16 @@ assert.throws(
       parseWorldSource(
         world(`settlement s {
     at = (0, 0); radius = 14;
-    place hall as a { offset = (0, 0, 0); }
-    place hall as b { offset = (6, 0, 1); }
+    buildings {
+      hall as a { offset = (0, 0, 0); }
+      hall as b { offset = (6, 0, 1); }
+    }
   }`),
         'w.ashfox',
       ),
       HALL,
     ),
-  failsWith('world.layout', 'line:9:5'),
+  failsWith('world.layout', 'line:10:7'),
 );
 
 // Roads end at the settlement pad edge and never cross a structure footprint.
@@ -100,8 +104,10 @@ const roadWorld = compileTestWorld(
   parseWorldSource(
     world(`settlement town {
     at = (-30, 0); radius = 10; flatten { blend = 6; }
-    place hall as west { offset = (0, 0, -3); }
-    place hall as east { offset = (0, 0, 3); }
+    buildings {
+      hall as west { offset = (0, 0, -3); }
+      hall as east { offset = (0, 0, 3); }
+    }
   }
   road high { from = town; to = (40, 0); width = 4; max_slope = 0.4; surface = dirt; }`),
     'w.ashfox',
@@ -131,7 +137,7 @@ assert.throws(
     compileTestWorld(
       parseWorldSource(
         world(
-          'settlement edge { at = (60, 0); radius = 6; place hall as a { offset = (2, 0, 0); facing = east; } }',
+          'settlement edge { at = (60, 0); radius = 6; buildings { hall as a { offset = (2, 0, 0); facing = east; } } }',
         ),
         'w.ashfox',
       ),
@@ -183,7 +189,7 @@ const compiled = compileDirectoryWorkspace(wsCfg, [
   {
     path: 'assets/worlds/settle_probe.ashfox',
     source: world(
-      'settlement s { at = (0, 0); radius = 10; place hall as a { offset = (0, 0, 0); facing = west; } }',
+      'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
     ),
   },
 ]);

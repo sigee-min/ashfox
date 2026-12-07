@@ -1,12 +1,7 @@
 import { deepFreeze } from '../../immutable';
-import {
-  lowerAssignOutputs,
-  lowerOutputsFromBlock,
-  type RawDeclaredOutput,
-} from '../directory/declarations';
+import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
-import { assertSimpleAssign } from '../program/syntax/blockLowering';
 import { parseAshfoxTokens } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
@@ -14,7 +9,6 @@ import type { SourceSpan } from '../source/contract';
 import type {
   WorldBridgeSpec,
   WorldCaveSpec,
-  WorldClimate,
   WorldLandmarkSpec,
   WorldLandform,
   WorldPoiSpec,
@@ -43,9 +37,9 @@ import {
   parseScatterBlock,
   parseSettlementBlock,
 } from './parseLayout';
-import { parseBridgeBlock, parseCaveBlock, parsePoiBlock, parseTopPlaceStmt } from './parseExtra';
+import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
-import { failWorld, readClimate, readLandform, readWorldHeight } from './parseSpec';
+import { failWorld } from './parseSpec';
 import { validateStructureImports, validateWorldBounds } from './validate';
 
 interface WorldDraft {
@@ -55,9 +49,6 @@ interface WorldDraft {
   readonly structureImports: WorldStructureImport[];
   terrain: ParsedTerrainBlock | null;
   atmosphere: WorldSourceUnit['atmosphere'] | null;
-  landform: WorldLandform | null;
-  climate: WorldClimate;
-  elevation: number | null;
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
@@ -99,33 +90,9 @@ const addUniqueItem = <T extends { readonly name: string }>(
   list.push(item);
 };
 
-const handleTopAssign = (
-  stmt: Extract<AshfoxTopDecl['block']['statements'][number], { kind: 'assign' }>,
-  draft: WorldDraft,
-): void => {
-  if (stmt.path === 'outputs') {
-    draft.outputs.push(...lowerAssignOutputs(stmt, draft.file));
-    return;
-  }
-  assertSimpleAssign(stmt, draft.file, failWorld);
-  if (stmt.path === 'landform') draft.landform = readLandform(stmt.value, draft.file);
-  else if (stmt.path === 'climate') draft.climate = readClimate(stmt.value, draft.file);
-  else if (stmt.path === 'elevation')
-    draft.elevation = readWorldHeight(stmt.value, draft.file, 'elevation');
-  else {
-    failWorld(draft.file, stmt.span, 'landform, climate, elevation, or outputs', stmt.path, [
-      'landform',
-      'climate',
-      'elevation',
-      'outputs',
-    ]);
-  }
-};
-
 const NAMED_BLOCK_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxNamedBlock, draft: WorldDraft) => void>
 > = {
-  outputs: (stmt, draft) => draft.outputs.push(...lowerOutputsFromBlock(stmt.block, draft.file)),
   preview: (stmt, draft) => draft.previews.push(lowerPreviewFromBlock(stmt, draft.file)),
   terrain: (stmt, draft) => {
     if (draft.terrain) failWorld(draft.file, stmt.span, 'single terrain block', 'duplicate');
@@ -298,9 +265,6 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   structureImports: [],
   terrain: null,
   atmosphere: null,
-  landform: null,
-  climate: 'temperate',
-  elevation: null as number | null,
   regions: [],
   settlements: [],
   roads: [],
@@ -379,11 +343,11 @@ const resolveWorldRegions = (draft: WorldDraft, terrainSize: number): WorldRegio
     : [
         {
           name: 'primary',
-          landform: draft.landform ?? 'alpine_valley',
+          landform: 'alpine_valley',
           at: [0, 0],
           radius: terrainSize * 0.42,
-          elevation: draft.elevation ?? Math.round(Math.max(64, Math.min(90, terrainSize * 0.5))),
-          climate: draft.climate,
+          elevation: Math.round(Math.max(64, Math.min(90, terrainSize * 0.5))),
+          climate: 'temperate',
           blend: terrainSize * 0.1,
           coastalPlain: 0.45,
           coastWarp: 0.3,
@@ -403,20 +367,13 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
   for (const stmt of top.block.statements) {
-    // Imports name structure sources consumed by settlement `place`; validated after the walk.
-    if (stmt.kind === 'import')
+    const outputs = lowerOutputsStmt(stmt, file);
+    if (outputs !== null) draft.outputs.push(...outputs);
+    else if (stmt.kind === 'import')
       draft.structureImports.push({ alias: stmt.alias, path: stmt.path, span: stmt.span });
-    else if (stmt.kind === 'assign') handleTopAssign(stmt, draft);
     else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
-    else if (stmt.kind === 'bare' && stmt.stmtKind === 'place')
-      addUniqueItem(
-        draft.pois,
-        draft.names.pois,
-        parseTopPlaceStmt(stmt, file),
-        'place',
-        file,
-        stmt.span,
-      );
+    else if (stmt.kind === 'assign')
+      failWorld(file, stmt.span, 'outputs assignment', stmt.path, ['outputs']);
     else failWorld(file, stmt.span, 'world block statement', stmt.kind);
   }
   const baseTerrain = resolveBaseTerrain(draft);
