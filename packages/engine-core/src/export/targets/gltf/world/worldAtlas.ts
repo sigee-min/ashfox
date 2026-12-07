@@ -134,6 +134,9 @@ export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
   TILE_STD_MODULE[tile]!;
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
+
+export const isArchitectureAtlasLayer = (layer: number): boolean =>
+  layer >= ARCH_SLOT_START && layer < ATLAS_SLOT_COUNT;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
 const { tilePx: TILE_PX } = TERRAIN_ATLAS_SPEC;
 const { width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;

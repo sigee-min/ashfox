@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { isArchitectureAtlasLayer } from './worldAtlas';
 import { columnGridIndex } from './worldColumns';
 import {
   buildChunkVoxelVolume,
@@ -144,7 +145,7 @@ const accumulateMacroCol = (
     const v = vol0.layers[base + dy]!;
     if (v > 0) {
       const l = v - 1;
-      if (l >= 44) {
+      if (isArchitectureAtlasLayer(l)) {
         stats[0] = stats[0]! + 1;
         stats[1] = l;
       } else {

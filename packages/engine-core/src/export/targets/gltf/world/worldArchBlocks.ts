@@ -21,7 +21,12 @@ import {
   stampHorizonVolumeSkylines,
   type CardinalDeg,
 } from './worldArchFort';
-import { resolveAnyTileLayer, WORLD_GLASS_LAYER, WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
+import {
+  isArchitectureAtlasLayer,
+  resolveAnyTileLayer,
+  WORLD_GLASS_LAYER,
+  WORLD_WINDOW_GLOW_LAYER,
+} from './worldAtlas';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,
@@ -124,7 +129,8 @@ const stampStructureCell = (
   }
   const glaze = st.layer === WORLD_GLASS_LAYER;
   const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
-  const structureAlreadyStamped = coarse && getLayerLocal(vol, cx, ly, cz) >= 44;
+  const structureAlreadyStamped =
+    coarse && isArchitectureAtlasLayer(getLayerLocal(vol, cx, ly, cz));
   if (structureAlreadyStamped && !isFull && !glaze) return;
   const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
   if (isFull || promoteSubToFull) {
@@ -219,9 +225,10 @@ const stampCivilBlocks = (
     if (b.x < loX || b.x > hiX || b.z < loZ || b.z > hiZ) continue;
     const layer = resolveAnyTileLayer(b.tile);
     if (b.shape === 'full' || promoteSubToFull) {
-      if (b.shape !== 'full' && getLayerWorld(vol, b.x, b.y, b.z) >= 44) continue;
+      if (b.shape !== 'full' && isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z)))
+        continue;
       setVoxelWorld(vol, b.x, b.y, b.z, layer);
-    } else if (vol.stepM === 1 || getLayerWorld(vol, b.x, b.y, b.z) < 44) {
+    } else if (vol.stepM === 1 || !isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z))) {
       addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }
   }

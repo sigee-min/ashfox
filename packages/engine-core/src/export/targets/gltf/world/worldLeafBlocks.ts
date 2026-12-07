@@ -115,11 +115,11 @@ const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
 
 const fract01 = (v: number): number => v - Math.floor(v);
 
-const WOOD_LAYER_CODES: ReadonlySet<number> = new Set([
-  (resolveAnyTileLayer('arch_oak_log') & 63) + 1,
-  (resolveAnyTileLayer('arch_birch_log') & 63) + 1,
-  (resolveAnyTileLayer('arch_palm_log') & 63) + 1,
-  (resolveAnyTileLayer('arch_timber_frame') & 63) + 1,
+const WOOD_LAYERS: ReadonlySet<number> = new Set([
+  resolveAnyTileLayer('arch_oak_log'),
+  resolveAnyTileLayer('arch_birch_log'),
+  resolveAnyTileLayer('arch_palm_log'),
+  resolveAnyTileLayer('arch_timber_frame'),
 ]);
 
 const attenuateSkyColumn = (
@@ -136,7 +136,7 @@ const attenuateSkyColumn = (
       continue;
     }
     const solidCode = vol.layers[idx]!;
-    if (solidCode !== 0 && !WOOD_LAYER_CODES.has(solidCode)) {
+    if (solidCode !== 0 && !WOOD_LAYERS.has(solidCode - 1)) {
       shadeDrop = 0;
       continue;
     }

@@ -17,6 +17,15 @@ import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArc
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildWorldWindowMaterial } from '../../src/export/targets/gltf/world/worldChunk';
+import {
+  buildChunkVoxelVolume,
+  getLayerLocal,
+  setVoxelLocal,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 
@@ -259,6 +268,24 @@ const testPoiLights = (source: ReturnType<typeof parseWorldSource>): void => {
   );
 };
 
+const testExpandedAtlasLayers = (product: WorldProduct): void => {
+  const { size, chunkSize } = product.heightfield;
+  for (const origin of [-size / 2, -size / 2 + chunkSize]) {
+    const scratch = ensureChunkColumnScratch(null, 4);
+    fillChunkColumnScratch(product, origin, origin, 1, 2, scratch);
+    const volume = buildChunkVoxelVolume(product, scratch, origin, origin, 2, 1, 1, {
+      minY: 0,
+      maxY: 1,
+    });
+    for (const tile of ['arch_chiseled_stone', 'arch_glass']) {
+      const layer = resolveAnyTileLayer(tile);
+      assert.ok(layer > 63);
+      setVoxelLocal(volume, 0, 0, 0, layer);
+      assert.equal(getLayerLocal(volume, 0, 0, 0), layer, tile);
+    }
+  }
+};
+
 const run = async (): Promise<void> => {
   testThreeLightBudget();
   testSkyAccessPreservesShader(false);
@@ -277,6 +304,7 @@ const run = async (): Promise<void> => {
     const product = compileWorld(source, { structures, file });
     if (id === 'thornhold_basin') {
       testPoiLights(source);
+      testExpandedAtlasLayers(product);
       testPlacementAlignment(product);
       testCompiledLights(product);
     }
