@@ -1,9 +1,11 @@
+'use strict';
+
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
 const { collectDirectoryFiles } = require('../shared');
-const { dependencyGraph, reachableFiles, sourceFiles } = require('./moduleGraph');
+const { sourceFiles } = require('./moduleGraph');
 const {
   analyzeProgramUnusedExports,
   buildScriptIndex,
@@ -12,28 +14,30 @@ const {
   normalizePath,
   publicExportGraphFromProgram,
   scriptConsumes,
+  transitiveUnreachableFromProgram,
 } = require('./deadcodeAst');
+const { orphanDeclarationFiles, scriptAndSiteFindings } = require('./deadcodeScope');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
-const compilerConfig = (name = 'tsconfig.json') => {
-  const configPath = path.join(repoRoot, name);
-  const read = ts.readConfigFile(configPath, ts.sys.readFile);
-  if (read.error) {
-    throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, '\n'));
-  }
-  return ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(configPath));
-};
-
-const unreachableModules = ({ root, entries, options }) => {
+const unreachableModules = ({ root, entries, options = {} }) => {
   const files = sourceFiles(root);
-  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
-  const graph = dependencyGraph(files, sources, options);
-  const reached = reachableFiles(
-    graph,
-    entries.map((entry) => path.join(root, entry)),
-  );
-  return files.filter((file) => !reached.has(file));
+  const program = ts.createProgram(files, {
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+    target: ts.ScriptTarget.ES2022,
+    jsx: ts.JsxEmit.ReactJSX,
+    allowJs: true,
+    ...(Object.keys(options).length === 0 ? { noLib: true } : {}),
+    ...options,
+  });
+  const entrySet = new Set(entries.map(normalizePath));
+  return transitiveUnreachableFromProgram({
+    program,
+    entryFiles: entrySet,
+    scripts: [],
+    baseRoot: root,
+  }).map((rel) => normalizePath(path.join(root, rel)));
 };
 
 const exportTargets = (value) => {
@@ -71,21 +75,41 @@ const packageExportEntries = (packageRoot) => {
   return entries;
 };
 
+const packageManifestEntries = (packageRoot) => {
+  const manifestPath = path.join(packageRoot, 'package.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const entries = manifest.exports !== undefined ? packageExportEntries(packageRoot) : new Set();
+  for (const candidate of [...exportTargets(manifest.main), ...exportTargets(manifest.bin)]) {
+    const abs = path.resolve(packageRoot, normalizePath(candidate));
+    if (/\.[cm]?[jt]sx?$/.test(abs) && fs.existsSync(abs)) {
+      entries.add(normalizePath(path.relative(repoRoot, abs)));
+    }
+  }
+  return entries;
+};
+
 const workspacePackageRoots = (root) => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   return manifest.workspaces
     .map((workspace) => path.join(root, workspace))
-    .filter((workspace) => {
-      const packagePath = path.join(workspace, 'package.json');
-      if (!fs.existsSync(packagePath)) return false;
-      return JSON.parse(fs.readFileSync(packagePath, 'utf8')).exports !== undefined;
-    });
+    .filter((workspace) => fs.existsSync(path.join(workspace, 'package.json')));
 };
 
 const publicEntryFiles = (root) =>
   new Set(
-    workspacePackageRoots(root).flatMap((packageRoot) => [...packageExportEntries(packageRoot)]),
+    workspacePackageRoots(root).flatMap((packageRoot) => [...packageManifestEntries(packageRoot)]),
   );
+
+const threeSdkEntryFiles = (root) => {
+  const candidates = [
+    'library/sdk/three/v185/index.ts',
+    'library/sdk/three/v185/runtime.ts',
+    'library/sdk/three/v185/types.ts',
+    'library/sdk/three/v185/worldTypes.ts',
+    'library/sdk/three/v185/spriteTypes.ts',
+  ];
+  return candidates.filter((rel) => fs.existsSync(path.join(root, rel)));
+};
 
 const publicExportGraph = (config, entryFiles, baseRoot = repoRoot) => {
   const program = ts.createProgram(config.fileNames, config.options);
@@ -152,37 +176,6 @@ const repositoryScripts = () => {
     .map((file) => fs.readFileSync(file, 'utf8'));
 };
 
-const reachabilityScopes = (options) => [
-  ...[
-    ['cli', 'apps/cli/src', ['main.ts', 'worker.ts', 'observe/worker.ts']],
-    ['asset-build', 'packages/asset-build/src', ['index.ts']],
-    ['audio-core', 'packages/audio-core/src', ['index.ts']],
-    [
-      'render-core',
-      'packages/render-core/src',
-      [
-        'index.ts',
-        'observation/browser.ts',
-        'gifenc.d.ts',
-        ...[...packageExportEntries(path.join(repoRoot, 'packages/render-core'))].map((file) =>
-          file.replace('packages/render-core/src/', ''),
-        ),
-      ],
-    ],
-  ].map(([label, directory, entries]) => ({
-    label,
-    root: path.join(repoRoot, directory),
-    entries,
-    options,
-  })),
-  {
-    label: 'engine',
-    root: path.join(repoRoot, 'packages/engine-core/src'),
-    entries: ['index.ts'],
-    options,
-  },
-];
-
 const checkedSourcePrefixes = Object.freeze([
   'apps/cli/src/',
   'packages/asset-build/src/',
@@ -190,6 +183,7 @@ const checkedSourcePrefixes = Object.freeze([
   'packages/render-core/src/',
   'packages/engine-core/src/',
   'packages/internal-contracts/src/',
+  'library/sdk/three/v185/',
 ]);
 
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));
@@ -198,20 +192,38 @@ const main = async () => {
   const { createWorkspaceContext } = require('./workspaceContext');
   const ctx = createWorkspaceContext(repoRoot);
   const program = ctx.deadcodeProgram('config/tsconfig.deadcode.json');
+  const scripts = repositoryScripts();
+  const entryFiles = new Set([
+    ...publicEntryFiles(repoRoot),
+    'apps/cli/src/main.ts',
+    ...threeSdkEntryFiles(repoRoot),
+  ]);
   const findings = analyzeProgramUnusedExports({
     program,
-    entryFiles: publicEntryFiles(repoRoot),
-    scripts: repositoryScripts(),
+    entryFiles,
+    scripts,
     baseRoot: repoRoot,
   }).filter((entry) => isCheckedSource(entry.file));
-  const unreachable = reachabilityScopes(ctx.compilerConfig().options).flatMap((scope) =>
-    unreachableModules(scope).map((file) => ({ ...scope, file })),
-  );
-  for (const entry of unreachable) {
+  const unreachableTs = transitiveUnreachableFromProgram({
+    program,
+    entryFiles,
+    scripts,
+    baseRoot: repoRoot,
+    scopePrefixes: checkedSourcePrefixes,
+  });
+  const jsFindings = scriptAndSiteFindings({ repoRoot });
+  const orphanDts = orphanDeclarationFiles({ repoRoot });
+  const allUnreachable = [...unreachableTs, ...jsFindings.unreachable];
+  for (const file of allUnreachable) {
+    console.error(`deadcode: module is transitively unreachable: ${file}`);
+  }
+  for (const file of orphanDts) {
     console.error(
-      `deadcode: ${entry.label} module is unreachable: ` +
-        normalizePath(path.relative(repoRoot, entry.file)),
+      `deadcode: orphan .d.ts file has no runtime module or package types entry: ${file}`,
     );
+  }
+  for (const entry of jsFindings.unusedExports) {
+    console.error(`deadcode: unused script/site export: ${entry.file} - ${entry.symbol}`);
   }
   for (const [kind, title] of [
     ['unused', 'unused internal exports'],
@@ -223,7 +235,12 @@ const main = async () => {
     console.error(`ashfox deadcode gate failed (${title}):`);
     for (const finding of group) console.error(`- ${finding.source}`);
   }
-  if (unreachable.length > 0 || findings.length > 0) {
+  if (
+    allUnreachable.length > 0 ||
+    orphanDts.length > 0 ||
+    jsFindings.unusedExports.length > 0 ||
+    findings.length > 0
+  ) {
     process.exitCode = 1;
     return;
   }
@@ -241,7 +258,9 @@ module.exports = {
   analyzeProgramUnusedExports: (opts) =>
     analyzeProgramUnusedExports({ baseRoot: repoRoot, ...opts }),
   inspectUnusedExports,
+  orphanDeclarationFiles,
   packageExportEntries,
   publicExportGraph,
+  scriptAndSiteFindings,
   unreachableModules,
 };

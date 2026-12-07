@@ -7,6 +7,7 @@ const ts = require('typescript');
 const {
   analyzeProgramUnusedExports,
   inspectUnusedExports,
+  orphanDeclarationFiles,
   packageExportEntries,
   publicExportGraph,
   unreachableModules,
@@ -220,6 +221,122 @@ try {
     ['src/mod.ts', 'testOnly', 'test-only'],
     ['src/consumer.ts', 'out', 'unused'],
   ]);
+
+  // Transitive barrel-hidden dead modules & test-only barrel re-exports
+  const barrelRoot = path.join(fixture, 'barrel-transitive');
+  fs.mkdirSync(path.join(barrelRoot, 'src/barrel'), { recursive: true });
+  fs.mkdirSync(path.join(barrelRoot, 'tests'), { recursive: true });
+  fs.writeFileSync(
+    path.join(barrelRoot, 'src/index.ts'),
+    "import { live, starLive } from './barrel';\nexport const api = live + starLive;\n",
+  );
+  fs.writeFileSync(
+    path.join(barrelRoot, 'src/barrel/index.ts'),
+    [
+      "export { live } from './live';",
+      "export { dead } from './dead';",
+      "export * from './starLive';",
+      "export * from './starDead';",
+    ].join('\n') + '\n',
+  );
+  fs.writeFileSync(path.join(barrelRoot, 'src/barrel/live.ts'), 'export const live = 1;\n');
+  fs.writeFileSync(
+    path.join(barrelRoot, 'src/barrel/dead.ts'),
+    "import { deadHelper } from './deadHelper';\nexport const dead = deadHelper;\n",
+  );
+  fs.writeFileSync(
+    path.join(barrelRoot, 'src/barrel/deadHelper.ts'),
+    'export const deadHelper = 2;\n',
+  );
+  fs.writeFileSync(path.join(barrelRoot, 'src/barrel/starLive.ts'), 'export const starLive = 3;\n');
+  fs.writeFileSync(path.join(barrelRoot, 'src/barrel/starDead.ts'), 'export const starDead = 4;\n');
+  fs.writeFileSync(
+    path.join(barrelRoot, 'tests/barrel.test.ts'),
+    "import { dead } from '../src/barrel';\nvoid dead;\n",
+  );
+  assert.deepStrictEqual(
+    unreachableModules({
+      root: path.join(barrelRoot, 'src'),
+      entries: ['index.ts'],
+      options: {},
+    }),
+    [
+      path.join(barrelRoot, 'src/barrel/dead.ts').replace(/\\/g, '/'),
+      path.join(barrelRoot, 'src/barrel/deadHelper.ts').replace(/\\/g, '/'),
+      path.join(barrelRoot, 'src/barrel/starDead.ts').replace(/\\/g, '/'),
+    ],
+    'transitive reachability must catch barrel-re-exported dead files and their dependencies',
+  );
+  const barrelProgram = ts.createProgram(
+    [
+      path.join(barrelRoot, 'src/index.ts'),
+      path.join(barrelRoot, 'src/barrel/index.ts'),
+      path.join(barrelRoot, 'src/barrel/live.ts'),
+      path.join(barrelRoot, 'src/barrel/dead.ts'),
+      path.join(barrelRoot, 'src/barrel/deadHelper.ts'),
+      path.join(barrelRoot, 'src/barrel/starLive.ts'),
+      path.join(barrelRoot, 'src/barrel/starDead.ts'),
+      path.join(barrelRoot, 'tests/barrel.test.ts'),
+    ],
+    {
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      target: ts.ScriptTarget.ES2022,
+      noLib: true,
+    },
+  );
+  const barrelFindings = analyzeProgramUnusedExports({
+    program: barrelProgram,
+    entryFiles: new Set(['src/index.ts']),
+    baseRoot: barrelRoot,
+  }).map((f) => [f.file, f.symbol, f.kind]);
+  assert.deepStrictEqual(barrelFindings, [
+    ['src/barrel/dead.ts', 'dead', 'test-only'],
+    ['src/barrel/starDead.ts', 'starDead', 'unused'],
+    ['src/barrel/index.ts', 'dead', 'test-only'],
+    ['src/barrel/index.ts', 'starDead', 'unused'],
+  ]);
+
+  // Orphan .d.ts positive & negative fixtures
+  const dtsRoot = path.join(fixture, 'dts-fixture');
+  fs.mkdirSync(path.join(dtsRoot, 'packages/pkg/src'), { recursive: true });
+  fs.mkdirSync(path.join(dtsRoot, 'scripts/shared'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dtsRoot, 'package.json'),
+    JSON.stringify({ workspaces: ['packages/*'] }),
+  );
+  fs.writeFileSync(
+    path.join(dtsRoot, 'packages/pkg/package.json'),
+    JSON.stringify({ name: 'pkg', types: './src/index.d.ts', exports: { '.': './src/index.js' } }),
+  );
+  fs.writeFileSync(path.join(dtsRoot, 'packages/pkg/src/index.js'), 'export const ok = 1;\n');
+  fs.writeFileSync(path.join(dtsRoot, 'packages/pkg/src/index.d.ts'), 'export const ok: number;\n');
+  fs.writeFileSync(
+    path.join(dtsRoot, 'packages/pkg/src/consumer.ts'),
+    "import shader from './a.glsl';\nvoid shader;\n",
+  );
+  fs.writeFileSync(
+    path.join(dtsRoot, 'packages/pkg/src/shaders.d.ts'),
+    "declare module '*.glsl' { const s: string; export default s; }\n",
+  );
+  fs.writeFileSync(
+    path.join(dtsRoot, 'packages/pkg/src/stale.d.ts'),
+    'export const dead: number;\n',
+  );
+  fs.writeFileSync(
+    path.join(dtsRoot, 'packages/pkg/src/unusedAmbient.d.ts'),
+    "declare module 'never-imported' {}\n",
+  );
+  fs.writeFileSync(path.join(dtsRoot, 'scripts/shared/helper.js'), 'module.exports = {};\n');
+  fs.writeFileSync(path.join(dtsRoot, 'scripts/shared/helper.d.ts'), 'export {};\n');
+  assert.deepStrictEqual(
+    orphanDeclarationFiles({
+      repoRoot: dtsRoot,
+      scopeRoots: ['packages', 'scripts'],
+    }),
+    ['packages/pkg/src/stale.d.ts', 'packages/pkg/src/unusedAmbient.d.ts'],
+    'orphanDeclarationFiles must catch stale/unconsumed .d.ts while preserving types, paired, and live ambient .d.ts',
+  );
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }

@@ -387,7 +387,6 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
 };
 
 const runAtmoAttachAndHorizonTest = (): void => {
-  assert.equal(typeof worldFloraMod.stripInteriorHorizonOverlap, 'function');
   const root = new THREE.Group();
   const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const hzMat = new THREE.MeshStandardMaterial({ name: 'world_horizon' });

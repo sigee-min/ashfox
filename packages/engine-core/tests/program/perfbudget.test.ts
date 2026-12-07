@@ -149,7 +149,6 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
           mesh: meshes.push({ primitives: prims(opts.lod2Prims!, idx2) }) - 1,
         }) - 1;
       sceneNodes.push(n2);
-      nodes[0] = { ...nodes[0], extensions: { ...extInst, MSFT_lod: { ids: [n1, n2] } } };
     }
   }
   const bin = new Uint8Array(cur);

@@ -61,6 +61,12 @@ const GROUPS = Object.freeze({
       args: ['scripts/quality/commitConvention.test.js'],
     },
     { name: 'prCheck:test', cmd: process.execPath, args: ['scripts/quality/prCheck.test.js'] },
+    { name: 'zeroLegacy', cmd: process.execPath, args: ['scripts/quality/zeroLegacy.js'] },
+    {
+      name: 'zeroLegacy:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/zeroLegacy.test.js'],
+    },
   ],
   release: [
     { name: 'release:validate', cmd: process.execPath, args: ['scripts/release/validate.js'] },

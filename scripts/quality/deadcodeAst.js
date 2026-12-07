@@ -2,10 +2,13 @@
 
 const path = require('node:path');
 const ts = require('typescript');
+const { transitiveUnreachableFromProgram: runTransitiveReach } = require('./deadcodeReach');
 
 const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '');
 const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
 const isDeclarationFile = (file) => file.endsWith('.d.ts');
+const isTestPath = (file) =>
+  file.startsWith('tests/') || file.includes('/tests/') || file.includes('.test.');
 const scriptModuleKey = (file) =>
   file.replace(/^(packages|apps)\//, '').replace(/\.(d\.)?tsx?$/, '');
 
@@ -18,6 +21,38 @@ const buildScriptIndex = (scripts) =>
 const scriptConsumes = (scriptIndex, { file, symbol }) => {
   const key = scriptModuleKey(file);
   return scriptIndex.some((entry) => entry.text.includes(key) && entry.tokens.has(symbol));
+};
+
+const scriptTouchesModule = (scriptIndex, file) => {
+  const key = scriptModuleKey(file);
+  return scriptIndex.some((entry) => entry.text.includes(key));
+};
+
+const isRepoSourceFile = (program, source, baseRoot) => {
+  if (
+    source.isDeclarationFile ||
+    program.isSourceFileDefaultLibrary(source) ||
+    program.isSourceFileFromExternalLibrary(source)
+  ) {
+    return null;
+  }
+  const file = normalizePath(path.relative(baseRoot, source.fileName));
+  return file.startsWith('..') || file.startsWith('node_modules/') ? null : file;
+};
+
+const collectAliasChain = (checker, symbol) => {
+  const chain = [];
+  let cur = symbol;
+  const seen = new Set();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    chain.push(cur);
+    if ((cur.flags & ts.SymbolFlags.Alias) === 0) break;
+    const next = checker.getImmediateAliasedSymbol(cur);
+    if (!next) break;
+    cur = next;
+  }
+  return chain;
 };
 
 const publicExportGraphFromProgram = (program, checker, entryFiles, baseRoot) => {
@@ -54,38 +89,15 @@ const publicExportGraphFromProgram = (program, checker, entryFiles, baseRoot) =>
   return publicExports;
 };
 
-const collectAliasChain = (checker, symbol) => {
-  const chain = [];
-  let cur = symbol;
-  const seen = new Set();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    chain.push(cur);
-    if ((cur.flags & ts.SymbolFlags.Alias) === 0) break;
-    const next = checker.getImmediateAliasedSymbol(cur);
-    if (!next) break;
-    cur = next;
-  }
-  return chain;
-};
-
 const declarationLineFor = (source, symbol) => {
-  const decl =
-    symbol.declarations?.find((d) => d.getSourceFile() === source) ?? symbol.declarations?.[0];
-  if (!decl) return 1;
-  return source.getLineAndCharacterOfPosition(decl.getStart(source)).line + 1;
-};
-
-const isRepoSourceFile = (program, source, baseRoot) => {
-  if (
-    source.isDeclarationFile ||
-    program.isSourceFileDefaultLibrary(source) ||
-    program.isSourceFileFromExternalLibrary(source)
-  ) {
-    return null;
-  }
-  const file = normalizePath(path.relative(baseRoot, source.fileName));
-  return file.startsWith('..') || file.startsWith('node_modules/') ? null : file;
+  const ownDecl = symbol.declarations?.find((d) => d.getSourceFile() === source);
+  if (ownDecl) return source.getLineAndCharacterOfPosition(ownDecl.getStart(source)).line + 1;
+  const fallback = symbol.declarations?.[0];
+  if (!fallback) return 1;
+  const fallbackSf = fallback.getSourceFile();
+  return fallbackSf === source
+    ? source.getLineAndCharacterOfPosition(fallback.getStart(source)).line + 1
+    : 1;
 };
 
 const collectDeclaredExportState = (program, checker, baseRoot, publicExports) => {
@@ -164,8 +176,13 @@ const markExternalSymbol = (checker, symbolUsage, sym, isTest) => {
   if (!sym) return;
   for (const target of collectAliasChain(checker, sym)) {
     const usage = symbolUsage.get(target);
-    if (usage) isTest ? (usage.test = true) : (usage.prod = true);
+    if (usage) uProdOrTest(usage, isTest);
   }
+};
+
+const uProdOrTest = (usage, isTest) => {
+  if (isTest) usage.test = true;
+  else usage.prod = true;
 };
 
 const recordImportReferences = (node, ctx) => {
@@ -196,18 +213,6 @@ const recordImportReferences = (node, ctx) => {
   }
 };
 
-const recordExportReferences = (node, ctx) => {
-  if (!node.moduleSpecifier) return;
-  if (node.exportClause && ts.isNamedExports(node.exportClause)) {
-    for (const el of node.exportClause.elements) {
-      const sym = ctx.checker.getSymbolAtLocation(el.propertyName ?? el.name);
-      markExternalSymbol(ctx.checker, ctx.symbolUsage, sym, ctx.isTest);
-    }
-    return;
-  }
-  markModuleUsed(ctx.checker, ctx.symbolUsage, ctx.moduleExports, node.moduleSpecifier, ctx.isTest);
-};
-
 const recordIdentifierReference = (node, ctx) => {
   if (isDeclarationIdentifier(node)) return;
   const sym = ctx.checker.getSymbolAtLocation(node);
@@ -228,7 +233,7 @@ const scanFileReferences = (source, checker, symbolUsage, moduleExports, isTest)
   const ctx = { source, checker, symbolUsage, moduleExports, isTest, namespaces: new Map() };
   const visit = (node) => {
     if (ts.isImportDeclaration(node)) recordImportReferences(node, ctx);
-    else if (ts.isExportDeclaration(node)) recordExportReferences(node, ctx);
+    else if (ts.isExportDeclaration(node)) return;
     else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const arg = node.arguments[0];
       if (arg && ts.isStringLiteral(arg)) {
@@ -238,6 +243,97 @@ const scanFileReferences = (source, checker, symbolUsage, moduleExports, isTest)
     ts.forEachChild(node, visit);
   };
   visit(source);
+};
+
+const collectTypeNodeTargets = (node, checker, source, out) => {
+  const visitType = (cur) => {
+    if (ts.isTypeReferenceNode(cur) || ts.isExpressionWithTypeArguments(cur)) {
+      const sym = checker.getSymbolAtLocation(
+        ts.isTypeReferenceNode(cur) ? cur.typeName : cur.expression,
+      );
+      if (sym) {
+        for (const target of collectAliasChain(checker, sym)) {
+          if (target.declarations?.some((d) => d.getSourceFile() === source)) out.add(target);
+        }
+      }
+    }
+    ts.forEachChild(cur, visitType);
+  };
+  visitType(node);
+};
+
+const signatureRootsForStatement = (stmt) => {
+  if (ts.isFunctionDeclaration(stmt) && stmt.name) {
+    return [[stmt.name, [stmt.typeParameters, stmt.parameters, stmt.type]]];
+  }
+  if (ts.isInterfaceDeclaration(stmt))
+    return [[stmt.name, [stmt.typeParameters, stmt.heritageClauses, stmt.members]]];
+  if (ts.isTypeAliasDeclaration(stmt)) return [[stmt.name, [stmt.typeParameters, stmt.type]]];
+  if (ts.isClassDeclaration(stmt) && stmt.name) {
+    return [[stmt.name, [stmt.typeParameters, stmt.heritageClauses]]];
+  }
+  if (ts.isVariableStatement(stmt)) {
+    return stmt.declarationList.declarations
+      .filter((d) => ts.isIdentifier(d.name) && d.type)
+      .map((d) => [d.name, [d.type]]);
+  }
+  return [];
+};
+
+const collectSignatureEdges = (source, checker) => {
+  const edges = new Map();
+  for (const stmt of source.statements) {
+    for (const [nameNode, parts] of signatureRootsForStatement(stmt)) {
+      const ownerSym = checker.getSymbolAtLocation(nameNode);
+      if (!ownerSym) continue;
+      const targets = edges.get(ownerSym) ?? new Set();
+      for (const part of parts) {
+        if (!part) continue;
+        const list = Array.isArray(part) ? part : [part];
+        for (const item of list) collectTypeNodeTargets(item, checker, source, targets);
+      }
+      if (targets.size > 0) edges.set(ownerSym, targets);
+    }
+  }
+  return edges;
+};
+
+const propagateSignatureTypes = (program, checker, symbolUsage, publicExports, baseRoot) => {
+  const edges = new Map();
+  for (const source of program.getSourceFiles()) {
+    const file = isRepoSourceFile(program, source, baseRoot);
+    if (!file || isTestPath(file)) continue;
+    for (const [sym, targets] of collectSignatureEdges(source, checker)) {
+      const existing = edges.get(sym) ?? new Set();
+      for (const t of targets) existing.add(t);
+      edges.set(sym, existing);
+    }
+  }
+  const queue = [];
+  for (const [sym, usage] of symbolUsage) {
+    if (usage.prod) queue.push(sym);
+  }
+  for (const source of program.getSourceFiles()) {
+    const file = isRepoSourceFile(program, source, baseRoot);
+    if (!file) continue;
+    const mod = checker.getSymbolAtLocation(source);
+    if (!mod) continue;
+    for (const exp of checker.getExportsOfModule(mod)) {
+      if (!publicExports.has(exportKey({ file, symbol: exp.name }))) continue;
+      for (const s of collectAliasChain(checker, exp)) queue.push(s);
+    }
+  }
+  const visited = new Set();
+  while (queue.length > 0) {
+    const cur = queue.pop();
+    if (!cur || visited.has(cur)) continue;
+    visited.add(cur);
+    for (const dep of edges.get(cur) ?? []) {
+      const u = symbolUsage.get(dep);
+      if (u) u.prod = true;
+      if (!visited.has(dep)) queue.push(dep);
+    }
+  }
 };
 
 const classifyExportFinding = (rec, symbolUsage, scriptIndex) => {
@@ -250,7 +346,7 @@ const classifyExportFinding = (rec, symbolUsage, scriptIndex) => {
   );
   const usedByScript = !isDeclarationFile(rec.file) && scriptConsumes(scriptIndex, rec);
   let kind = null;
-  if (!usedByProd && !usedByTest && !usedInOwn) kind = 'unused';
+  if (!usedByProd && !usedByTest && !usedInOwn && !usedByScript) kind = 'unused';
   else if (!usedByProd && !usedByTest && usedInOwn && !usedByScript) kind = 'module-local';
   else if (!usedByProd && usedByTest && !usedInOwn && !usedByScript) kind = 'test-only';
   if (!kind) return null;
@@ -277,12 +373,33 @@ const analyzeProgramUnusedExports = ({ program, entryFiles, scripts = [], baseRo
   for (const source of program.getSourceFiles()) {
     const file = isRepoSourceFile(program, source, baseRoot);
     if (!file) continue;
-    const isTest = file.startsWith('tests/') || file.includes('/tests/');
-    scanFileReferences(source, checker, symbolUsage, moduleExports, isTest);
+    scanFileReferences(source, checker, symbolUsage, moduleExports, isTestPath(file));
   }
+  propagateSignatureTypes(program, checker, symbolUsage, publicExports, baseRoot);
   const scriptIndex = buildScriptIndex(scripts);
   return records.map((rec) => classifyExportFinding(rec, symbolUsage, scriptIndex)).filter(Boolean);
 };
+
+/**
+ * Computes transitively unreachable production files via symbol-aware AST reachability
+ * so barrel re-exports (`export { x } from ...` / `export * from ...`) only keep targets
+ * alive when at least one re-exported symbol is demanded by a live consumer or entrypoint.
+ */
+const transitiveUnreachableFromProgram = (opts) =>
+  runTransitiveReach({
+    ...opts,
+    helpers: {
+      buildScriptIndex,
+      collectAliasChain,
+      isDeclarationIdentifier,
+      isNamespaceAccessBase,
+      isNamespaceMemberAccess,
+      isRepoSourceFile,
+      isTestPath,
+      scriptConsumes,
+      scriptTouchesModule,
+    },
+  });
 
 module.exports = {
   analyzeProgramUnusedExports,
@@ -292,4 +409,5 @@ module.exports = {
   normalizePath,
   publicExportGraphFromProgram,
   scriptConsumes,
+  transitiveUnreachableFromProgram,
 };

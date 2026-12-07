@@ -60,22 +60,8 @@ const dependencyGraph = (files, sources, compilerOptions = {}) => {
   );
 };
 
-const reachableFiles = (graph, roots) => {
-  const reached = new Set();
-  const pending = [...roots].sort(compareText).reverse();
-  while (pending.length > 0) {
-    const file = pending.pop();
-    if (!file || reached.has(file) || !graph.has(file)) continue;
-    reached.add(file);
-    const targets = [...graph.get(file)].sort(compareText).reverse();
-    pending.push(...targets);
-  }
-  return reached;
-};
-
 module.exports = {
   dependencyGraph,
   importSpecifiers,
-  reachableFiles,
   sourceFiles,
 };

@@ -67,7 +67,6 @@ interface ParsedGltf {
     readonly skin?: number;
     readonly children?: readonly number[];
     readonly extensions?: {
-      readonly MSFT_lod?: { readonly ids?: readonly number[] };
       readonly EXT_mesh_gpu_instancing?: { readonly attributes?: Readonly<Record<string, number>> };
     };
   }[];
@@ -204,12 +203,6 @@ const assignNodeTiers = (nodes: readonly ParsedNode[]): Map<number, 0 | 1 | 2> =
   nodes.forEach((node, idx) => {
     const explicit = readExplicitNodeTier(node);
     if (explicit !== undefined) tiers.set(idx, explicit);
-    const lodIds = node.extensions?.MSFT_lod?.ids;
-    if (!lodIds) return;
-    if (!tiers.has(idx)) tiers.set(idx, 0);
-    lodIds.forEach((targetIdx, pos) => {
-      if (!tiers.has(targetIdx)) tiers.set(targetIdx, pos === 0 ? 1 : 2);
-    });
   });
   return tiers;
 };
@@ -249,7 +242,6 @@ const visitLodNode = (ctx: LodCtx, idx: number, inheritedTier: 0 | 1 | 2): void 
     ctx.triangles[tier] += tris * instances;
   }
   for (const child of node.children ?? []) visitLodNode(ctx, child, tier);
-  for (const lodIdx of node.extensions?.MSFT_lod?.ids ?? []) visitLodNode(ctx, lodIdx, tier);
 };
 
 const collectLodStats = (gltf: ParsedGltf): LodCtx => {

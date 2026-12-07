@@ -43,7 +43,6 @@ const registerSdkTextExtensions = (repoRoot) => {
 };
 
 module.exports = Object.freeze({
-  SDK_BUNDLE_EXTENSIONS,
   SDK_TEXT_EXTENSIONS,
   SDK_TEXT_LOADERS,
   loadSdkLibraryBundle,
