@@ -12,6 +12,7 @@ namespace Ashfox.Runtime
         public const float ColliderAttachRadiusM = 48f;
         public const float ColliderDetachRadiusM = 64f;
         public const float InteriorCullDistanceM = 24f;
+        public const float FloraCullDistanceM = 132f;
         public const int CloudLutSize = 256;
         public const int ReflMaxResolutionPx = 512;
         public static readonly float[] DefaultLodTransitionHeights = { 0.42f, 0.16f, 0.0f };
@@ -110,6 +111,15 @@ namespace Ashfox.Runtime
             return false;
         }
 
+        public static bool IsGroundFloraRenderer(Renderer r)
+        {
+            if (r == null) return false;
+            if (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal)) return true;
+            foreach (var m in r.sharedMaterials)
+                if (m != null && m.name.StartsWith("world_flora_mask", StringComparison.Ordinal)) return true;
+            return false;
+        }
+
         public static bool ShouldDisableShadows(Renderer r, Transform stop)
         {
             if (r == null) return false;
@@ -168,7 +178,11 @@ namespace Ashfox.Runtime
                 for (int t = 0; t < 3; t++)
                 {
                     if (slots[t] == null) continue;
-                    var rs = slots[t].GetComponentsInChildren<Renderer>(true);
+                    var rawRs = slots[t].GetComponentsInChildren<Renderer>(true);
+                    var filtered = new List<Renderer>(rawRs.Length);
+                    for (int ri = 0; ri < rawRs.Length; ri++)
+                        if (rawRs[ri] != null && !IsGroundFloraRenderer(rawRs[ri])) filtered.Add(rawRs[ri]);
+                    var rs = filtered.ToArray();
                     if (t == 2)
                         foreach (var r in rs) if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     if (rs.Length > 0) activeTiers.Add(rs);

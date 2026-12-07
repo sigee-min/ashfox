@@ -27,6 +27,7 @@ interface LodGroupSet {
   readonly isChunk: boolean;
   readonly chunkKey: string;
   readonly tiers: Map<string, THREE.Object3D[]>;
+  readonly floraNodes: THREE.Object3D[];
   tierStats: Map<string, MeshGeomStats>;
   active: string | null;
   culled: boolean;
@@ -101,6 +102,12 @@ const configureGroupSet = (
     set.tierStats.set(label, measureNodesGeometry(nodes));
     for (const node of nodes) tierRoots.add(node);
   }
+  for (const child of parent.children) {
+    const ud = child.userData as { ashfoxRole?: unknown } | undefined;
+    if (ud?.ashfoxRole === 'flora_ground' || child.name.endsWith('_flora')) {
+      set.floraNodes.push(child);
+    }
+  }
   const lod = readAshfoxLodMeta(parent) as
     | {
         sphere?: readonly [number, number, number, number];
@@ -139,6 +146,7 @@ const collectLodGroupSets = (
       isChunk: Boolean(chunkMatch),
       chunkKey: chunkMatch ? chunkMatch[1]! : '',
       tiers: new Map(),
+      floraNodes: [],
       tierStats: new Map(),
       active: null,
       culled: false,
@@ -268,6 +276,11 @@ const updateGroupSetEntry = (
     if (shouldCull) return { changed: horizonDirty, horizonDirty, distance: null };
   }
   const distance = setDistance(set, cameraPos);
+  for (const fn of set.floraNodes) {
+    const ud = fn.userData as { cullDistanceM?: unknown } | undefined;
+    const cullM = typeof ud?.cullDistanceM === 'number' ? ud.cullDistanceM : 132;
+    fn.visible = forced ? forced === 'LOD0' : distance <= cullM;
+  }
   const tier = forced && set.tiers.has(forced) ? forced : pickGroupTier(set, distance);
   const tierChanged = showGroupTier(s, set, tier);
   return { changed: tierChanged || horizonDirty, horizonDirty, distance };

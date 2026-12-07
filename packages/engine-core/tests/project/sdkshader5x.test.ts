@@ -19,6 +19,10 @@ import {
   createAshfoxCloudLutTexture,
   generateAshfoxCloudLutBytes,
 } from '../../../../library/sdk/three/v185/worldCloudLut';
+import {
+  buildChunkLodGroup,
+  updateChunkLodByBounds,
+} from '../../../../library/sdk/three/v185/worldQuery';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -100,6 +104,48 @@ const MANIFEST: SdkManifestInput = {
   assert.match(gdFoliage, /vAshfoxAerial\s*=/);
   const gdScatter = readRepo('library/sdk/godot/v4/shaders/ashfox_world_scatter.gdshader');
   assert.match(gdScatter, /vAshfoxAerial\s*=/);
+
+  // Three runtime chunk LOD keeps sibling ground flora visible at 80m & 120m and culls past 132m
+  const worldRoot = new THREE.Group();
+  const chunk = new THREE.Group();
+  chunk.name = 'c_0_0';
+  const lod0 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  lod0.name = 'c_0_0_LOD0';
+  lod0.userData.ashfoxTier = 0;
+  const lod1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  lod1.name = 'c_0_0_LOD1';
+  lod1.userData.ashfoxTier = 1;
+  const flora = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  flora.name = 'c_0_0_LOD0_flora';
+  flora.userData = { ashfoxRole: 'flora_ground', cullDistanceM: 132 };
+  chunk.add(lod0, lod1, flora);
+  worldRoot.add(chunk);
+  const lod = buildChunkLodGroup(chunk)!;
+  lod.levels[0]!.distance = 0;
+  lod.levels[1]!.distance = 40;
+  const meta = {
+    cx: 0,
+    cz: 0,
+    boundsMin: [0, 0, 0] as readonly [number, number, number],
+    boundsMax: [64, 16, 64] as readonly [number, number, number],
+    heightMin: 0,
+    heightMax: 16,
+  };
+  const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 500);
+  cam.position.set(32, 8, -80);
+  cam.updateMatrixWorld(true);
+  updateChunkLodByBounds(lod, meta, worldRoot, cam);
+  assert.equal(lod0.visible, false, 'terrain switches to LOD1 at 80m');
+  assert.equal(lod1.visible, true, 'LOD1 active at 80m');
+  assert.equal(flora.visible, true, 'ground flora remains visible at 80m past 48m LOD0 cutoff');
+  cam.position.set(32, 8, -120);
+  cam.updateMatrixWorld(true);
+  updateChunkLodByBounds(lod, meta, worldRoot, cam);
+  assert.equal(flora.visible, true, 'ground flora remains visible at 120m inside 95..130m fade');
+  cam.position.set(32, 8, -140);
+  cam.updateMatrixWorld(true);
+  updateChunkLodByBounds(lod, meta, worldRoot, cam);
+  assert.equal(flora.visible, false, 'ground flora culled beyond 132m');
 }
 
 // 4. Deterministic 256x256 RGBA8 tileable Cloud LUT + 2-tap sky sampling + far-plane z=1.0 LEQUAL

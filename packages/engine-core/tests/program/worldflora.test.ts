@@ -250,7 +250,16 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
 
     const floraNode = doc.nodes.find((n) => n.name === `c_${chunk.cx}_${chunk.cz}_LOD0_flora`);
     if (!floraNode) continue;
-    assert.ok(lod0.children?.includes(doc.nodes.indexOf(floraNode)), 'flora is a child of LOD0');
+    const floraNodeIdx = doc.nodes.indexOf(floraNode);
+    assert.ok(
+      doc.nodes[0]!.children?.includes(floraNodeIdx),
+      'flora is a chunk-root sibling independent of 48m LOD0 cutoff',
+    );
+    assert.equal(
+      lod0.children?.includes(floraNodeIdx) ?? false,
+      false,
+      'flora is not nested inside LOD0',
+    );
     const floraMesh = doc.meshes[floraNode.mesh!]!;
     const floraPrim = floraMesh.primitives[0]!;
     const floraMat = doc.materials[floraPrim.material!]!;

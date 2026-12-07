@@ -71,10 +71,12 @@ interface FloraCardArgs {
 const computeCardNormal = (
   sa: number,
   ca: number,
+  leanM: number,
   groundNorm: readonly [number, number, number],
 ): readonly [number, number, number] => {
-  const rawNx = groundNorm[0] * 0.16 - sa * 0.13;
-  const rawNz = groundNorm[2] * 0.16 + ca * 0.13;
+  const dir = leanM > 0 ? -1 : 1;
+  const rawNx = groundNorm[0] * 0.06 - dir * sa * 0.14;
+  const rawNz = groundNorm[2] * 0.06 + dir * ca * 0.14;
   const hLen = Math.hypot(rawNx, rawNz);
   const scaleH = hLen > 0.22 ? 0.22 / hLen : 1;
   const [nx, nz] = [rawNx * scaleH, rawNz * scaleH];
@@ -108,7 +110,7 @@ const pushFloraCard = (dst: FloraEmitTarget, a: FloraCardArgs): void => {
   const [ca, sa] = [Math.cos(a.angle), Math.sin(a.angle)];
   const [dx, dz] = [ca * a.width * 0.5, sa * a.width * 0.5];
   const [leanNx, leanNz] = [-sa * a.leanM, ca * a.leanM];
-  const [nx, ny, nz] = computeCardNormal(sa, ca, a.groundNorm);
+  const [nx, ny, nz] = computeCardNormal(sa, ca, a.leanM, a.groundNorm);
   const base = dst.positions.length / 3;
   const hQ = Math.max(1, Math.round(a.height * 64));
   const phaseStep = Math.round(a.phase01 * 64) / 64;
@@ -138,7 +140,21 @@ const pushFloraCard = (dst: FloraEmitTarget, a: FloraCardArgs): void => {
     );
     dst.colors.corner(vertTint, 1, 1);
   }
-  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  const i0 = base * 3;
+  const [e1x, e1y, e1z] = [
+    dst.positions[i0 + 3]! - dst.positions[i0]!,
+    dst.positions[i0 + 4]! - dst.positions[i0 + 1]!,
+    dst.positions[i0 + 5]! - dst.positions[i0 + 2]!,
+  ];
+  const [e2x, e2y, e2z] = [
+    dst.positions[i0 + 6]! - dst.positions[i0]!,
+    dst.positions[i0 + 7]! - dst.positions[i0 + 1]!,
+    dst.positions[i0 + 8]! - dst.positions[i0 + 2]!,
+  ];
+  const fnDot =
+    (e1y * e2z - e1z * e2y) * nx + (e1z * e2x - e1x * e2z) * ny + (e1x * e2y - e1y * e2x) * nz;
+  if (fnDot >= 0) dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  else dst.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
 };
 
 const appendCrossedCards = (

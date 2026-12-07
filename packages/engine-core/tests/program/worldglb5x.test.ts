@@ -23,6 +23,7 @@ interface ParsedGlbDoc {
       ashfoxTier?: number;
       ashfoxRole?: string;
       ashfoxCastShadow?: boolean;
+      cullDistanceM?: number;
       ashfoxLod?: { distances?: number[]; sphere?: number[]; hysteresis?: number };
     };
   }[];
@@ -58,13 +59,16 @@ const verifyChunkDoc = (doc: ParsedGlbDoc): boolean => {
   assert.ok(!doc.extensionsUsed?.includes('KHR_materials_ior'), 'KHR_materials_ior must be absent');
   const root = doc.nodes[0]!;
   const rootChildren = root.children ?? [];
-  assert.equal(rootChildren.length, 3, 'root has direct [LOD0, LOD1, LOD2] children');
+  const lodChildren = rootChildren.filter(
+    (idx) => doc.nodes[idx]!.extras?.ashfoxTier !== undefined,
+  );
+  assert.equal(lodChildren.length, 3, 'root has direct [LOD0, LOD1, LOD2] children');
   assert.equal(root.extras?.ashfoxLod?.hysteresis, 0.15);
   assert.equal(root.extras?.ashfoxLod?.sphere?.length, 4);
   assert.deepEqual(root.extras?.ashfoxLod?.distances, [0, 40, 80]);
 
   for (let t = 0; t < 3; t += 1) {
-    const lodNode = doc.nodes[rootChildren[t]!]!;
+    const lodNode = doc.nodes[lodChildren[t]!]!;
     assert.equal(lodNode.extras?.ashfoxTier, t);
     assert.equal(lodNode.extras?.ashfoxRole, 'terrain');
     assert.equal(lodNode.extras?.ashfoxCastShadow, t < 2);
@@ -94,6 +98,12 @@ const verifyChunkRolesAndFlora = (doc: ParsedGlbDoc): boolean => {
       const idxCount = doc.accessors[fp.indices!]!.count;
       assert.equal(posCount % 4, 0, 'ground _flora uses 4-vertex quad cards');
       assert.equal(idxCount, (posCount / 4) * 6, 'ground _flora uses 2 tris (6 indices) per quad');
+      assert.equal(n.extras?.ashfoxRole, 'flora_ground');
+      assert.equal(n.extras?.cullDistanceM, 132);
+      assert.ok(
+        doc.nodes[0]!.children?.includes(doc.nodes.indexOf(n)),
+        'ground _flora is a chunk-root sibling independent of 48m LOD0 cutoff',
+      );
       checkedFlora = true;
     }
   }
