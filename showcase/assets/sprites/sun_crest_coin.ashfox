@@ -8,7 +8,7 @@ sprite sun_crest_coin {
   circle coin_rim {
     cx = 64px;
     cy = 64px;
-    r = 50px;
+    radius = 50px;
     material = cur.token_rim;
     shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 7px; axis = [(20px, 20px), (108px, 108px)]; }
     grain clustered { amount = 0; seed = 17; }
@@ -16,7 +16,7 @@ sprite sun_crest_coin {
   circle coin_face {
     cx = 64px;
     cy = 64px;
-    r = 42px;
+    radius = 42px;
     material = cur.gold_coin;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 6px; }
     pattern gradient { axis = radial; to_material = cur.sun_crest; dither = false; seed = 5; }
@@ -26,7 +26,7 @@ sprite sun_crest_coin {
   ring outer_bevel {
     cx = 64px;
     cy = 64px;
-    r = 43px;
+    radius = 43px;
     thickness = 6px;
     material = cur.gold_coin;
     shade { form = bevel; model = emboss; light = top_left; contrast = 3; specular = 2; bevel_width = 3px; axis = [(24px, 24px), (104px, 104px)]; }
@@ -46,7 +46,7 @@ sprite sun_crest_coin {
   ring inner_halo {
     cx = 64px;
     cy = 64px;
-    r = 16px;
+    radius = 16px;
     thickness = 3.5px;
     material = cur.gold_coin;
     shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; axis = [(48px, 48px), (80px, 80px)]; }
@@ -63,7 +63,7 @@ sprite sun_crest_coin {
   arc rim_catchlight {
     cx = 64px;
     cy = 64px;
-    r = 44px;
+    radius = 44px;
     thickness = 2.5px;
     start_deg = 200;
     end_deg = 265;

@@ -153,13 +153,6 @@ const readColor = (file: string, value: unknown, pointer: string): string => {
   return (value as string).toLowerCase();
 };
 
-const readRgbaColor = (file: string, value: unknown, pointer: string): string => {
-  if (typeof value !== 'string' || !/^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/iu.test(value)) {
-    failSprite(file, pointer, '#RRGGBB or #RRGGBBAA', value);
-  }
-  return (value as string).toLowerCase();
-};
-
 export const readAlphaOpt = (file: string, value: unknown, pointer: string): number | undefined =>
   value === undefined ? undefined : readNum(file, value, pointer, 0, 1);
 
@@ -331,21 +324,4 @@ export const readNineSlice = (
     failSprite(file, '/item/slice', 'non-empty center stretch region', [left, right, top, bottom]);
   }
   return { left, right, top, bottom };
-};
-
-export const readPaletteMap = (
-  file: string,
-  raw: unknown,
-): { readonly map: Map<string, string>; readonly out: Record<string, string> } => {
-  const rec = readRecord(file, raw, '/item/palette');
-  if (Object.keys(rec).length > 32) failSprite(file, '/item/palette', '<= 32 colors', 'too many');
-  const map = new Map<string, string>();
-  const out: Record<string, string> = {};
-  for (const [key, color] of Object.entries(rec)) {
-    readId(file, key, `/item/palette/${key}`);
-    const normalized = readRgbaColor(file, color, `/item/palette/${key}`);
-    map.set(key, normalized);
-    out[key] = normalized;
-  }
-  return { map, out };
 };

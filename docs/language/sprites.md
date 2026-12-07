@@ -4,12 +4,12 @@ A native sprite source produces a deterministic square PNG (`64×64`, `128×128`
 
 ## Root and literal syntax
 
-Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile`, `canvas`, and `palette`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), `clip_to` + `inset`, and 8-digit hex `#rrggbbaa` palette colors enable interior clipping and soft compositing.
+Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile` and `canvas`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and `clip_to` + `inset` enable interior clipping and soft compositing.
 
 | Form          | Example                                                    |
 | ------------- | ---------------------------------------------------------- |
 | Assignment    | `canvas = (128px, 128px);`                                 |
-| Nested record | `palette { glint = #ffffff; }`                             |
+| Nested record | `shade { form = round; light = top_left; contrast = 2; }`  |
 | List          | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`    |
 | Empty list    | `axis = [];`                                               |
 | Reference     | `material = shared.steel;`                                 |
@@ -23,10 +23,10 @@ Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 | Layer                                                                                                | Fields                                                                                                    | Semantics                                                                                                            |
 | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `fill name`                                                                                          | `material`, `pattern`, optional `grain`, `alpha`                                                          | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
-| `rect`/`round_rect`/`chamfer_box`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | geometry fields, `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly |
+| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | geometry fields (`radius` for `rect`/`polygon`/`capsule`/`circle`/`arc`/`ring`, `from`/`to` for `capsule`/`line`/`blade`, `rx`/`ry` for `badge`), `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly |
 | `part name`                                                                                          | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`     | Shade a reusable analytical compound `export mask`                                                                   |
 | `pattern name`                                                                                       | `material`, `pattern`, optional `clip`, `clip_to`, `inset`, `alpha`                                       | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name`                                                                                       | `mode` (`sel_out`, `dark`, `colored`), optional `color`, `strength` (`1..3`), `inner_rim`                 | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
+| `outline name`                                                                                       | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                              | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
 | `erase name`                                                                                         | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`) | Carve out smooth analytical interiors, notches, or holes                                                             |
 
 ### Surface channels and compound masks
@@ -39,7 +39,6 @@ sprite slab {
   export material slate { ramp { mode = auto; base = #6a7078; preset = stone; } }
   profile = tile;
   canvas = (64px, 64px);
-  palette { shadow_tone = #5a6068; base_tone = #767c84; }
   fill base {
     material = slate;
     pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = slate; }
@@ -48,7 +47,7 @@ sprite slab {
 }
 ```
 
-An `export tile` inside a sprite `module` takes `canvas` (`64×64`), its own `palette`, and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
+An `export tile` inside a sprite `module` takes `canvas` (`64×64`) and scalar `roughness`, `metallic` and `normal_strength`. World block terrain textures are synthesized mathematically at `128×128` PBR (`BaseColor`, `Normal`, `ORM`, `Height`) in the world atlas.
 
 ## Reusable declarations and OKLCH ramps
 
@@ -75,7 +74,6 @@ sprite badge {
   export material bronze { ramp { mode = auto; base = #b47448; preset = wood; } }
   profile = item;
   canvas = (128px, 128px);
-  palette { glint = #ffffff; trim = #fff0b8; }
   polygon shield {
     points = [(28px, 20px), (100px, 20px), (104px, 68px), (64px, 112px), (24px, 68px)];
     material = gold;

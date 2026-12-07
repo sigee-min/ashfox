@@ -33,18 +33,18 @@
 
 - **음원 타입 (`:<type>`)**:
   - `: noise` — `color = white|pink|brown;` (2채널에서 비상관 스테레오 노이즈).
-  - `: material` / `: modal_plate` — `material = <preset>; pitch = <ctrl>; [size] [hardness] [damping] [brightness] [modes] [strike = mallet|scrape|bounce] [bounces] [twin_beat] [splash] [stereo_spread]` (`steel`, `iron`, `bronze`, `bell`, `wood`, `stone`, `glass`, `ceramic`, `bone`, `leather`; `pitch` `20..4000` Hz).
+  - `: material` — `material = <preset>; pitch = <ctrl>; [size] [hardness] [damping] [brightness] [modes] [strike = mallet|scrape|bounce] [bounces] [twin_beat] [splash] [stereo_spread]` (`steel`, `iron`, `bronze`, `bell`, `wood`, `stone`, `glass`, `ceramic`, `bone`, `leather`; `pitch` `20..4000` Hz).
   - `: granular` — `texture = <preset>; density = <ctrl>; [grain_ms] [pitch] [spread] [burstiness] [turbulence] [stereo_width] [itd_ms]` (`ember`, `gravel`, `water`, `foliage`, `wind`, `spark`, `bubble`; `itd_ms` `0..0.6` ms).
   - `: osc` — `waveform = sine|triangle|saw|square|pulse; pitch = <ctrl>; [pulse_width] [unison = 1..4] [detune_cents]` (PolyBLEP + 스테레오 유니슨 확산).
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
   - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle] [bite]` (LF 성문 파형 + 직렬 4포먼트 필터 + `bite` 비선형 중고역 존재감).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
-  - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `whoosh`는 `velocity`가 필수이며 `aero_whoosh`만 생략할 수 있고 이때 `velocity = 1.2`를 씁니다).
+  - `: whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (속도 세제곱 음압, 스트루할 와류 휘슬, 도플러 변이, 스테레오 패닝; `velocity`는 필수입니다).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (분산형 소수 지연 물리 도파관).
   - `: shockwave` — `pitch = <ctrl>; [rise_ms = 0.1..2ms] [duration_ms = 1..30ms] [punch = 0..1] [crack = 0..1] [tail = 0..1] [drive = 0..4] [stereo_spread = 0..1]` (1ms 미만 초음속 프리들랜더 N-파 크랙 + 빠른 피치 하강 포화 서브펀치 + 난류 공기 테일).
-  - `: particles` / `: impulse_burst` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (샘플 0 즉시 접촉 스냅을 포함한 확률적 푸아송 0.2–3.5 ms 공명 마이크로 임펄스).
-- **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (bandpass는 인라인 `cutoff = <ctrl>; [q = <ctrl>;]` 가능), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
-- **드라이브, 익사이터 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (또는 `exciter = <0..2>;`, 4배 오버샘플링 2.5–12 kHz 배음 존재감 익사이터), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
+  - `: particles` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (샘플 0 즉시 접촉 스냅을 포함한 확률적 푸아송 0.2–3.5 ms 공명 마이크로 임펄스).
+- **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }`, `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
+- **드라이브, 익사이터 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (4배 오버샘플링 2.5–12 kHz 배음 존재감 익사이터), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
 
 ## 시퀀스, 공간, 루프, 오딧
 

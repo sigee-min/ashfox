@@ -1,76 +1,9 @@
 ashfox 1
 module earth {
-  export material grass_meadow {
-    ramp { mode = auto; base = #65ab46; preset = organic; }
-  }
-  export material grass_lush {
-    ramp { mode = auto; base = #7bbf52; preset = organic; }
-  }
-  export material grass_deep {
-    ramp { mode = auto; base = #427d32; preset = organic; }
-  }
   export material dirt_loam {
     ramp { mode = auto; base = #855b3c; preset = wood; }
   }
-  export material dirt_path {
-    ramp { mode = auto; base = #a67a50; preset = warm; }
-  }
   export material dirt_pebble {
     ramp { mode = auto; base = #7a6b5d; preset = stone; }
-  }
-  export material dirt_shadow {
-    ramp { mode = auto; base = #543927; preset = wood; }
-  }
-  export material beach_sand {
-    ramp { mode = auto; base = #d9c18a; preset = warm; }
-  }
-  export material sand_ripple {
-    ramp { mode = auto; base = #c2a56d; preset = warm; }
-  }
-  export material sand_shell {
-    ramp { mode = auto; base = #ebe0be; preset = warm; }
-  }
-  export material snow_fresh {
-    ramp { mode = auto; base = #ebf2fa; preset = cool; }
-  }
-  export material snow_drift {
-    ramp { mode = auto; base = #cdddf0; preset = cool; }
-  }
-  export material snow_ice {
-    ramp { mode = auto; base = #9fbbe0; preset = cool; }
-  }
-  export material terracotta_clay {
-    ramp { mode = auto; base = #b56343; preset = warm; }
-  }
-  export material terracotta_ochre {
-    ramp { mode = auto; base = #cc8654; preset = warm; }
-  }
-  export material terracotta_shadow {
-    ramp { mode = auto; base = #7d422d; preset = warm; }
-  }
-
-  export material ground_meadow {
-    ramp { mode = explicit; colors = [#3b893f, #509a43, #65ab46, #79b852, #8cc65e]; }
-  }
-  export material ground_lush {
-    ramp { mode = explicit; colors = [#4c9e48, #64ae4d, #7bbf52, #8ecc5e, #a2da6b]; }
-  }
-  export material ground_loam {
-    ramp { mode = explicit; colors = [#694124, #774e30, #855b3c, #916848, #9d7556]; }
-  }
-  export material ground_pebble {
-    ramp { mode = explicit; colors = [#614c40, #6e5b4e, #7a6b5d, #857768, #908473]; }
-  }
-  export material ground_path {
-    ramp { mode = explicit; colors = [#885933, #976941, #a67a50, #b3885f, #c0966d]; }
-  }
-
-  export mask grass_fringe_left {
-    width = 64px;
-    height = 24px;
-    rect top_strip { x = 0px; y = 0px; width = 64px; height = 10px; }
-    ellipse tuft_a { cx = 12px; cy = 12px; rx = 10px; ry = 8px; }
-    ellipse tuft_b { cx = 36px; cy = 12px; rx = 12px; ry = 9px; }
-    ellipse tuft_c { cx = 56px; cy = 11px; rx = 8px; ry = 7px; }
   }
 }

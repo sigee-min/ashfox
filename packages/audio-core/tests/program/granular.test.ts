@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { GRANULAR_TEXTURES, compileSoundRecipe, readRecipe, type GranularSource } from '../../src';
+import { compileSoundRecipe } from '../../src';
+import { GRANULAR_TEXTURES, type GranularSource } from '../../src/contract';
+import { readRecipe } from '../../src/read';
 import { createGranular } from '../../src/granular';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';

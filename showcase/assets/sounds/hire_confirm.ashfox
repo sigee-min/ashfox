@@ -11,7 +11,7 @@ sound hire_confirm {
   space { preset = dry_close; mix = 4%; }
 
   // Contract slapped onto the oak board: a short, highpassed wooden knock (kept under the chime)
-  voice board_slap : modal_plate {
+  voice board_slap : material {
     material = wood;
     pitch = 260hz;
     size = 0.85;

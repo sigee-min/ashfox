@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readRecipe } from '../../src';
+import { readRecipe } from '../../src/read';
 import { SoundError } from '../../src/validate';
 import { fixture } from './fixture';
 

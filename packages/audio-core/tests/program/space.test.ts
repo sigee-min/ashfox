@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { SPACE_PRESETS } from '../../src';
+import { SPACE_PRESETS } from '../../src/contract';
 import { measure } from '../../src/render';
 import { applySpace } from '../../src/space';
 

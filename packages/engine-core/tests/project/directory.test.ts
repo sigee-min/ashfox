@@ -66,7 +66,6 @@ sprite apple {
   import "../module/shared.ashfox" as shared;
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   ellipse body {
     cx = 64px; cy = 72px; rx = 36px; ry = 32px;
     material = shared.red_skin;

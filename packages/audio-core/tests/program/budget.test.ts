@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readRecipe, parseSoundSource, soundBudget, type SoundRecipe } from '../../src';
+import { parseSoundSource, soundRecipeBudget } from '../../src';
+import type { SoundRecipe } from '../../src/contract';
+import { readRecipe } from '../../src/read';
 import { fixture, native } from './fixture';
 const base = fixture();
-assert.deepEqual(soundBudget(base), {
+assert.deepEqual(soundRecipeBudget(base), {
   eventFrames: 96000,
   weightedFrames: 96000 * 129,
   outputFrames: 96000,

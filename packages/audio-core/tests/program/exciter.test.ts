@@ -58,9 +58,8 @@ const hfDry = goertzel(dryVocal, 3600) + goertzel(dryVocal, 4800);
 const hfBite = goertzel(biteVocal, 3600) + goertzel(biteVocal, 4800);
 assert.ok(hfBite > hfDry * 2.5, `vocal bite should lift >3kHz presence: ${hfBite} vs ${hfDry}`);
 
-// 3. DSL accepts exciter block and scalar shorthand.
-const compiled = compileSoundSource(
-  `ashfox 1
+// 3. DSL accepts exciter block and rejects scalar shorthand.
+const exciterSource = `ashfox 1
 sound exciter_dsl {
   profile = ui;
   duration = 0.25s;
@@ -74,9 +73,19 @@ sound exciter_dsl {
   seq s { step hit { voice = bell; at = 0ms; duration = 220ms; } }
   variants { a = 1; }
   master { gain = 0db; peak = -1.5db; limit = true; }
-}`,
-  'exciter_dsl.ashfox',
-);
+}`;
+const compiled = compileSoundSource(exciterSource, 'exciter_dsl.ashfox');
 assert.equal(compiled.length, 1);
+assert.throws(
+  () =>
+    compileSoundSource(
+      exciterSource.replace(
+        'exciter { amount = 0.9; freq = 2600hz; air = 0.7; }',
+        'exciter = 0.9;',
+      ),
+      'exciter_scalar.ashfox',
+    ),
+  /legacy-syntax/,
+);
 
 process.stdout.write('exciter: 4x oversampled presence/air exciter and vocal bite passed\n');

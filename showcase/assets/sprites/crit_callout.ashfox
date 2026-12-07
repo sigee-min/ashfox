@@ -20,7 +20,7 @@ sprite crit_callout {
   ring crit_halo {
     cx = 64px;
     cy = 64px;
-    r = 37px;
+    radius = 37px;
     thickness = 4.5px;
     material = hit.damage_crimson;
     shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; axis = [(27px, 27px), (101px, 101px)]; }
@@ -28,7 +28,7 @@ sprite crit_callout {
   arc arc_crown {
     cx = 64px;
     cy = 64px;
-    r = 43px;
+    radius = 43px;
     thickness = 6.5px;
     start_deg = 212;
     end_deg = 328;

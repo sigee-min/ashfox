@@ -21,7 +21,6 @@ import {
   readMirror,
   readNineSlice,
   readNum,
-  readPaletteMap,
   readPoint,
   readRecord,
   readShade,
@@ -36,7 +35,6 @@ interface SpriteReadContext {
   readonly height: number;
   readonly masks: ReadonlyMap<string, SpriteMask>;
   readonly materials: ReadonlySet<string>;
-  readonly palette: ReadonlyMap<string, string>;
   readonly priorClipTargets: Set<string>;
 }
 
@@ -185,23 +183,12 @@ const readOutlineLayer = (
   id: string,
   pointer: string,
 ): SpriteLayer => {
-  readRecord(ctx.file, layer, pointer, ['id', 'op', 'mode'], ['color', 'strength', 'inner_rim']);
-  const mode = readChoice(ctx.file, layer.mode, `${pointer}/mode`, ['sel_out', 'dark', 'colored']);
-  let color: string | undefined;
-  if (mode === 'colored') {
-    const name = typeof layer.color === 'string' ? layer.color : '';
-    if (!ctx.palette.has(name)) {
-      failSprite(ctx.file, `${pointer}/color`, 'palette color', layer.color);
-    }
-    color = name;
-  } else if (layer.color !== undefined) {
-    failSprite(ctx.file, `${pointer}/color`, 'omit color unless mode=colored', layer.color);
-  }
+  readRecord(ctx.file, layer, pointer, ['id', 'op', 'mode'], ['strength', 'inner_rim']);
+  const mode = readChoice(ctx.file, layer.mode, `${pointer}/mode`, ['sel_out', 'dark']);
   return {
     id,
     op: 'outline',
     mode,
-    ...(color ? { color } : {}),
     strength:
       layer.strength === undefined
         ? 2
@@ -290,23 +277,18 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
     root.item,
     '/item',
     ['id', 'profile', 'layers'],
-    ['canvas', 'palette', 'slice'],
+    ['canvas', 'slice'],
   );
   const id = readId(file, itemRaw.id, '/item/id');
   const profile = readChoice(file, itemRaw.profile, '/item/profile', SPRITE_PROFILES);
   const [width, height] = readCanvasDims(file, itemRaw.canvas);
   const slice = readNineSlice(file, itemRaw.slice, profile, width, height);
-  const palette =
-    itemRaw.palette === undefined
-      ? { map: new Map(), out: {} }
-      : readPaletteMap(file, itemRaw.palette);
   const ctx: SpriteReadContext = {
     file,
     width,
     height,
     masks,
     materials: new Set(materials.map((m) => m.id)),
-    palette: palette.map,
     priorClipTargets: new Set(),
   };
   const layerSeen = new Set<string>();
@@ -322,7 +304,6 @@ export const readSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Sprite
       profile,
       canvas: [width, height] as const,
       ...(slice ? { slice } : {}),
-      palette: palette.out,
       layers,
     },
   });

@@ -28,9 +28,9 @@ module foliage {
   export mask leaf_cluster {
     width = 24px;
     height = 16px;
-    circle left_lobe { cx = 8px; cy = 8px; r = 6.5px; }
-    circle right_lobe { cx = 16px; cy = 8px; r = 6.5px; }
-    circle top_lobe { cx = 12px; cy = 5px; r = 5px; }
+    circle left_lobe { cx = 8px; cy = 8px; radius = 6.5px; }
+    circle right_lobe { cx = 16px; cy = 8px; radius = 6.5px; }
+    circle top_lobe { cx = 12px; cy = 5px; radius = 5px; }
   }
 
   export tile meadow_canopy {

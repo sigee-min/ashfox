@@ -1,6 +1,6 @@
 # 사운드 만들고 검토하기
 
-네이티브 `.ashfox` 원본(`ashfox 1`)으로 절차적 오디오를 작성하고 CLI로 컴파일합니다. 기본값으로 트루 스테레오(`channels = 2`) 48 kHz PCM16 WAV를 출력하며 명시적 품질 `profile`, 물리 기반 `material`/`modal_plate`, `granular`, `whoosh`/`aero_whoosh`, `waveguide`, 직렬 LF-성문 `vocal` 합성, 보이스별 `eq`/`drive`/`fx`/`duck`/펄린 `drift`, 트루 스테레오 FDN-8 `space`, 지각 `master`(`target` LUFS, `punch`, `warmth`, `air`, `glue`, `width`, `limit`), 순수 CPU 품질 오딧, 800×520 4분할 `preview inspect { sheet = inspect; }` 진단 시트를 지원합니다.
+네이티브 `.ashfox` 원본(`ashfox 1`)으로 절차적 오디오를 작성하고 CLI로 컴파일합니다. 기본값으로 트루 스테레오(`channels = 2`) 48 kHz PCM16 WAV를 출력하며 명시적 품질 `profile`, 물리 기반 `material`, `granular`, `whoosh`, `waveguide`, 직렬 LF-성문 `vocal` 합성, 보이스별 `eq`/`drive`/`fx`/`duck`/펄린 `drift`, 트루 스테레오 FDN-8 `space`, 지각 `master`(`target` LUFS, `punch`, `warmth`, `air`, `glue`, `width`, `limit`), 순수 CPU 품질 오딧, 800×520 4분할 `preview inspect { sheet = inspect; }` 진단 시트를 지원합니다.
 
 ## 다층 사운드 작성하기
 
@@ -11,7 +11,7 @@
 ## 품질 기준과 전달 게이트
 
 1. **`profile` 선택**: `impact`, `foley`, `creature`, `magic`, `ui`, `ambient` 중 선택합니다. `check`는 다이내믹스/어택 펀치/어택, 프로필별 6밴드 스펙트럼 적합도·거칠기·풍부함·변화, 지각 음량(`master { target = ...; limit = true; }`로 `-18..-12` LUFS 권장), 스테레오 위상 및 IACC 비상관도, 루프 경계·반복 주기성, 변형 차별성을 채점합니다(`build` 통과 기준 `score >= 75`).
-2. **음색과 다이내믹스 레이어링**: `material`/`modal_plate`(`twin_beat`/`splash`/`stereo_spread`), `granular`(`stereo_width`/`itd_ms`), `whoosh`/`aero_whoosh`, `waveguide`(`string`/`blade`/`creak`/`pipe`), `vocal`(LF 성문 + 직렬 포먼트/모음 + `rattle`), PolyBLEP 스테레오 `osc`, `fm`, `chirp` 코어에 `eq`, `drive`(`tape`/`tube`/`grit`/`fold`), `fx`(`chorus`/`phaser`/`delay`/`shimmer`), `duck`, 순환 펄린 `drift`, 동적 `pan`, 트루 스테레오 `space`를 조합하세요.
+2. **음색과 다이내믹스 레이어링**: `material`(`twin_beat`/`splash`/`stereo_spread`), `granular`(`stereo_width`/`itd_ms`), `whoosh`, `waveguide`(`string`/`blade`/`creak`/`pipe`), `vocal`(LF 성문 + 직렬 포먼트/모음 + `rattle`), PolyBLEP 스테레오 `osc`, `fm`, `chirp` 코어에 `eq`, `drive`(`tape`/`tube`/`grit`/`fold`), `fx`(`chorus`/`phaser`/`delay`/`shimmer`), `duck`, 순환 펄린 `drift`, 동적 `pan`, 트루 스테레오 `space`를 조합하세요.
 3. **시트 점검과 청취**: `preview inspect { sheet = inspect; }`를 선언하고 `ashfox render <file> --view inspect --output sheet.png`를 실행해 4분할 시트(`Waveform & Envelope`, `Spectrogram`, `6-Band Spectrum + Audit`, `Variant Overlap`)를 확인한 뒤 빌드된 WAV/OGG 변형을 직접 들어보세요.
 
 `seq`·`step`·`voice` ID가 독립 난수 스트림을 결정합니다. 실제 추출되지 않은 값까지 포함하여 변주 전체 범위가 시간·주파수·자원 제한을 만족해야 합니다.

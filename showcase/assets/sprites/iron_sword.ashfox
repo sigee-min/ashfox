@@ -44,7 +44,7 @@ sprite iron_sword {
   circle pommel {
     cx = 16px;
     cy = 112px;
-    r = 8.5px;
+    radius = 8.5px;
     material = weapon.gold_hilt;
     shade { form = round; model = gold; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; }
   }

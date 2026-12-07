@@ -13,6 +13,7 @@ import {
   type VfxTextureKind,
   type VfxTextureSpec,
 } from '../../vfx/contract';
+import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
@@ -28,7 +29,7 @@ import {
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
-import type { VfxSourceUnit } from './contract';
+import { VfxInputError, type VfxSourceUnit } from './contract';
 import { readVfxEmitter, readVfxPrimitive, VFX_BLENDS, VFX_PRIMITIVES } from './emitters';
 import {
   asChoice,
@@ -59,16 +60,20 @@ const DISSOLVE_MODES: readonly VfxDissolveMode[] = [
   'radial_noise',
 ];
 
-const FALLBACK_PALETTE: VfxPalette = {
-  name: 'ember_solar',
-  core: '#fff7d6',
-  mid: '#ff8a24',
-  edge: '#b8250e',
-  smoke: '#3d2824',
-};
-
 const hasPathPaletteColor = (props: ReadonlyMap<string, AshfoxExpr>): boolean =>
   ['core', 'mid', 'edge', 'smoke'].some((k) => props.get(k)?.kind === 'path');
+
+const readPaletteChannel = (
+  props: ReadonlyMap<string, AshfoxExpr>,
+  key: 'core' | 'mid' | 'edge' | 'smoke',
+  stmt: AshfoxNamedBlock,
+  file: string,
+  env?: VfxParamEnv,
+): string => {
+  const expr = props.get(key);
+  if (!expr) return failVfx(file, stmt.span, `palette channel "${key}"`, 'missing');
+  return asColor(expr, file, env);
+};
 
 export const readPaletteBlockWithEnv = (
   stmt: AshfoxNamedBlock,
@@ -76,13 +81,13 @@ export const readPaletteBlockWithEnv = (
   env?: VfxParamEnv,
 ): VfxPalette => {
   const { props } = readVfxBlock(stmt.block, file, ['palette']);
-  const core = props.has('core') ? asColor(props.get('core')!, file, env) : FALLBACK_PALETTE.core;
-  const mid = props.has('mid') ? asColor(props.get('mid')!, file, env) : FALLBACK_PALETTE.mid;
-  const edge = props.has('edge') ? asColor(props.get('edge')!, file, env) : FALLBACK_PALETTE.edge;
-  const smoke = props.has('smoke')
-    ? asColor(props.get('smoke')!, file, env)
-    : FALLBACK_PALETTE.smoke;
-  return { name: stmt.name ?? 'custom', core, mid, edge, smoke };
+  return {
+    name: stmt.name ?? 'custom',
+    core: readPaletteChannel(props, 'core', stmt, file, env),
+    mid: readPaletteChannel(props, 'mid', stmt, file, env),
+    edge: readPaletteChannel(props, 'edge', stmt, file, env),
+    smoke: readPaletteChannel(props, 'smoke', stmt, file, env),
+  };
 };
 
 const readPaletteBlock = (stmt: AshfoxNamedBlock, file: string): VfxPalette =>
@@ -314,15 +319,40 @@ const collectVfxStatements = (
 };
 
 const resolveVfxPalette = (
+  paletteRef: string | null,
   props: ReadonlyMap<string, AshfoxExpr>,
   palettes: Record<string, VfxPalette>,
   file: string,
-  env?: VfxParamEnv,
-): { readonly paletteRef: string | null; readonly palette: VfxPalette } => {
-  const paletteRef = props.has('palette') ? asName(props.get('palette')!, file, env) : null;
-  const fallback = Object.values(palettes)[0] ?? FALLBACK_PALETTE;
-  const palette = paletteRef && palettes[paletteRef] ? palettes[paletteRef]! : fallback;
-  return { paletteRef, palette };
+): VfxPalette => {
+  if (paletteRef !== null) {
+    const resolved =
+      palettes[paletteRef] ??
+      (Object.hasOwn(VFX_PALETTES, paletteRef)
+        ? VFX_PALETTES[paletteRef as keyof typeof VFX_PALETTES]
+        : undefined);
+    if (!resolved) {
+      throw new VfxInputError({
+        code: 'vfx.palette',
+        file,
+        ...(props.get('palette') ? { span: props.get('palette')!.span } : {}),
+        pointer: 'palette',
+        expected: 'declared or preset palette name',
+        actual: paletteRef,
+      });
+    }
+    return resolved;
+  }
+  const inline = Object.values(palettes)[0];
+  if (!inline) {
+    throw new VfxInputError({
+      code: 'vfx.palette',
+      file,
+      pointer: 'palette',
+      expected: 'palette declaration or palette = <name>',
+      actual: 'missing',
+    });
+  }
+  return inline;
 };
 
 export const buildVfxRecipe = (
@@ -365,19 +395,14 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
   );
   const acc = collectVfxStatements(top.block.statements, file);
   const env: VfxParamEnv = new Map(Object.entries(acc.params));
-  const { paletteRef, palette } = resolveVfxPalette(acc.props, acc.palettes, file, env);
-  const recipe =
-    top.kind === 'module' || needsDirectoryGraph(acc)
-      ? null
-      : buildVfxRecipe(
-          top.name,
-          acc.props,
-          palette,
-          acc.entryElements.map((el) => readVfxElement(el, file, env)),
-          acc.entryEmitters.map((em) => readVfxEmitter(em, file, env)),
-          file,
-          env,
-        );
+  const paletteRef = acc.props.has('palette') ? asName(acc.props.get('palette')!, file, env) : null;
+  let recipe: VfxRecipe | null = null;
+  if (top.kind === 'vfx' && !needsDirectoryGraph(acc)) {
+    const elements = acc.entryElements.map((el) => readVfxElement(el, file, env));
+    const emitters = acc.entryEmitters.map((em) => readVfxEmitter(em, file, env));
+    const palette = resolveVfxPalette(paletteRef, acc.props, acc.palettes, file);
+    recipe = buildVfxRecipe(top.name, acc.props, palette, elements, emitters, file, env);
+  }
   return deepFreeze({
     kind: top.kind,
     id: top.name,

@@ -61,7 +61,6 @@ sprite medkit {
   import "../module/br_rules.ashfox" as br;
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   ellipse body {
     cx = 64px; cy = 72px; rx = 38px; ry = 34px;
     material = shared.red_skin;
@@ -303,7 +302,7 @@ sound slash_sfx {
     highpass = 45hz;
     gain { env = ad; attack = 0ms; peak = 1.0; curve = exp; }
   }
-  voice hit : aero_whoosh {
+  voice hit : whoosh {
     velocity = lin(0: 0.8 -> 0.25: 2.0 -> 1: 0.25);
     thickness = 0.12;
     doppler = 0.5;

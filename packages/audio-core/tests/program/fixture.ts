@@ -1,4 +1,4 @@
-import type { Control, GainControl, SoundRecipe, SoundVoice } from '../../src';
+import type { Control, GainControl, SoundRecipe, SoundVoice } from '../../src/contract';
 
 export const envelope = (peak = 1): Control => ({
   domain: 'linear',
@@ -113,7 +113,7 @@ const fmtGain = (g: GainControl): string => {
 };
 
 const fmtAttrVal = (k: string, v: unknown): string => {
-  if (Array.isArray(v)) return `(${v.map((x) => fmtAttrVal(k, x)).join(', ')})`;
+  if (Array.isArray(v)) return `[${v.map((x) => fmtAttrVal(k, x)).join(', ')}]`;
   if (typeof v === 'string') return v;
   const unit = FIELD_UNIT[k] ?? '';
   return typeof v === 'number' || (v && typeof v === 'object' && 'points' in v)

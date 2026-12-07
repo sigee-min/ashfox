@@ -32,8 +32,7 @@ sprite panel {
   profile = ui_9slice;
   canvas = (128px, 128px);
   ${slice}
-  palette {}
-  round_rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 6px; material = bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(4px, 4px), (124px, 124px)]; } }
+  rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 6px; material = bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(4px, 4px), (124px, 124px)]; } }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
 

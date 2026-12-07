@@ -28,7 +28,7 @@ export const encodeWav = (pcm: Float64Array, rate = 48000, channels: 1 | 2 = 1):
   return bytes;
 };
 
-export interface WavChunkInfo {
+interface WavChunkInfo {
   readonly format: number;
   readonly channels: number;
   readonly sampleRate: number;

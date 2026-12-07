@@ -14,7 +14,7 @@ sprite ruby_potion {
     shade { form = cylinder; light = top_left; contrast = 2; }
     grain soft { amount = 1; seed = 5; }
   }
-  round_rect bottle_neck {
+  rect bottle_neck {
     x = 51px;
     y = 26px;
     width = 26px;
@@ -62,7 +62,7 @@ sprite ruby_potion {
   arc meniscus_rim {
     cx = 64px;
     cy = 74px;
-    r = 31px;
+    radius = 31px;
     thickness = 2.5px;
     start_deg = 175;
     end_deg = 250;
@@ -76,7 +76,7 @@ sprite ruby_potion {
   circle bubble_a {
     cx = 52px;
     cy = 89px;
-    r = 4px;
+    radius = 4px;
     material = pot.stamina_amber;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     clip_to = liquid_body;
@@ -85,7 +85,7 @@ sprite ruby_potion {
   circle bubble_b {
     cx = 69px;
     cy = 96px;
-    r = 2.6px;
+    radius = 2.6px;
     material = pot.stamina_amber;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     clip_to = liquid_body;
@@ -94,7 +94,7 @@ sprite ruby_potion {
   arc glass_sheen {
     cx = 64px;
     cy = 81px;
-    r = 30px;
+    radius = 30px;
     thickness = 4px;
     start_deg = 195;
     end_deg = 248;

@@ -20,7 +20,7 @@ sprite orb {
   export material ruby { ramp { mode = auto; base = #d9466b; preset = gem; } }
   profile = item;
   canvas = (${size}px, ${size}px);
-  circle body { cx = ${size * 0.5}px; cy = ${size * 0.5}px; r = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
+  circle body { cx = ${size * 0.5}px; cy = ${size * 0.5}px; radius = ${size * 0.32}px; material = ruby; shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }`,
     `orb_${size}.ashfox`,

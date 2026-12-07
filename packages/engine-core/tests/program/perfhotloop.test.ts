@@ -284,7 +284,6 @@ sprite blade {
   export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }
   profile = item;
   canvas = (128px, 128px);
-  palette {}
   blade blade_body {
     from = (42px, 86px); to = (112px, 16px); base_width = 18px; tip_width = 1px; belly = 2px;
     material = steel;

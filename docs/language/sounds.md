@@ -33,18 +33,18 @@ Inside `voice <id> : <type> { ... }`, declare source fields, a `gain` block or c
 
 - **Source types (`:<type>`)**:
   - `: noise` — `color = white|pink|brown;` (decorrelated stereo noise in 2ch mode).
-  - `: material` / `: modal_plate` — `material = <preset>; pitch = <ctrl>; [size] [hardness] [damping] [brightness] [modes] [strike = mallet|scrape|bounce] [bounces] [twin_beat] [splash] [stereo_spread]` (`steel`, `iron`, `bronze`, `bell`, `wood`, `stone`, `glass`, `ceramic`, `bone`, `leather`; `pitch` `20..4000` Hz).
+  - `: material` — `material = <preset>; pitch = <ctrl>; [size] [hardness] [damping] [brightness] [modes] [strike = mallet|scrape|bounce] [bounces] [twin_beat] [splash] [stereo_spread]` (`steel`, `iron`, `bronze`, `bell`, `wood`, `stone`, `glass`, `ceramic`, `bone`, `leather`; `pitch` `20..4000` Hz).
   - `: granular` — `texture = <preset>; density = <ctrl>; [grain_ms] [pitch] [spread] [burstiness] [turbulence] [stereo_width] [itd_ms]` (`ember`, `gravel`, `water`, `foliage`, `wind`, `spark`, `bubble`; `itd_ms` `0..0.6` ms).
   - `: osc` — `waveform = sine|triangle|saw|square|pulse; pitch = <ctrl>; [pulse_width] [unison = 1..4] [detune_cents]` (PolyBLEP + stereo unison spread).
   - `: fm` — `pitch = <ctrl>; ratio = <0.25..8>; index = <ctrl>; [vibrato_hz] [vibrato_cents]`.
   - `: vocal` — `pitch = <ctrl>; [vowels = oo -> aa -> uh;] [formants = [...];] [bandwidths = [...];] [breath] [jitter] [roughness] [growl] [chest] [nasal] [rattle] [bite]` (LF glottal derivative + cascade 4-formant filter + `bite` nonlinear upper-mid presence).
   - `: chirp` — `pitch = <ctrl>; brightness = <ctrl>; [trill_hz] [trill_cents] [trill_depth] [breath] [jitter_cents]`.
-  - `: whoosh` / `: aero_whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (velocity-cubed aerodynamic pressure, Strouhal vortex whistle, Doppler shift, and stereo sweep; `velocity` is required for `whoosh`; only `aero_whoosh` may omit it and then uses `velocity = 1.2`).
+  - `: whoosh` — `velocity = <ctrl>; [thickness] [doppler] [sweep_pan] [noise_tone]` (velocity-cubed aerodynamic pressure, Strouhal vortex whistle, Doppler shift, and stereo sweep; `velocity` is required).
   - `: waveguide` — `model = string|blade|creak|pipe; pitch = <ctrl>; [damping] [stiffness] [bow_pressure] [brightness]` (dispersive fractional-delay physical waveguide).
   - `: shockwave` — `pitch = <ctrl>; [rise_ms = 0.1..2ms] [duration_ms = 1..30ms] [punch = 0..1] [crack = 0..1] [tail = 0..1] [drive = 0..4] [stereo_spread = 0..1]` (sub-millisecond supersonic Friedlander N-wave crack + fast pitch-dropping saturated chest sub-punch + turbulent air tail).
-  - `: particles` / `: impulse_burst` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (stochastic Poisson 0.2–3.5 ms resonant micro-impulses with instant sample-0 contact snap).
-- **Filters & EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }` (or inline `cutoff = <ctrl>; [q = <ctrl>;]` for bandpass), `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
-- **Drive, Exciter & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (or `exciter = <0..2>;`, 4× oversampled 2.5–12 kHz harmonic presence exciter), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
+  - `: particles` — `texture = gravel|wood|bone|metal|ember|fizz; density = <10..4000>; [impulse_ms = 0.2..3.5ms] [pitch] [spread] [burstiness] [crispness] [stereo_width]` (stochastic Poisson 0.2–3.5 ms resonant micro-impulses with instant sample-0 contact snap).
+- **Filters & EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }`, `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
+- **Drive, Exciter & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (4× oversampled 2.5–12 kHz harmonic presence exciter), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
 
 ## Sequences, space, loops, and audit
 
@@ -65,7 +65,7 @@ sound bell_pattern {
   seed = 7349;
   space { preset = dry_close; mix = 5%; }
 
-  voice bell_body : modal_plate {
+  voice bell_body : material {
     material = bell;
     pitch = 1046hz;
     size = 0.92;

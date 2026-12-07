@@ -243,7 +243,6 @@ sprite noisy_tile {
   export material b { ramp { mode = explicit; colors = [#3e454d, #4c5560, #5b6673]; } }
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
   fill base {
     material = a;
     pattern dither { mode = bayer; density = 0.5; seed = 7; to_material = b; }
@@ -271,13 +270,11 @@ module tiles {
   export tile explicit_tile {
     canvas = (64px, 64px);
     normal_strength = 1.25;
-    palette {}
-    fill base { material = s; pattern solid {} }
+      fill base { material = s; pattern solid {} }
   }
   export tile inherited_tile {
     canvas = (64px, 64px);
-    palette {}
-    fill base { material = s; pattern solid {} }
+      fill base { material = s; pattern solid {} }
   }
 }`,
   'tiles.ashfox',

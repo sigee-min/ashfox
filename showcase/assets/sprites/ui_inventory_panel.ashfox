@@ -6,7 +6,7 @@ sprite ui_inventory_panel {
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
 
-  round_rect frame_outer {
+  rect frame_outer {
     x = 4px;
     y = 4px;
     width = 120px;
@@ -15,7 +15,7 @@ sprite ui_inventory_panel {
     material = panel.oak_frame;
     shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 1; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; }
   }
-  round_rect rim_inlay {
+  rect rim_inlay {
     x = 12px;
     y = 12px;
     width = 104px;
@@ -24,7 +24,7 @@ sprite ui_inventory_panel {
     material = panel.brass_trim;
     shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; specular = 2; bevel_width = 8px; axis = [(12px, 12px), (116px, 116px)]; }
   }
-  round_rect inner_field {
+  rect inner_field {
     x = 19px;
     y = 19px;
     width = 90px;
@@ -36,7 +36,7 @@ sprite ui_inventory_panel {
   circle corner_rivet {
     cx = 12px;
     cy = 12px;
-    r = 4.5px;
+    radius = 4.5px;
     material = panel.brass_trim;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 2px; }
     mirror = xy;

@@ -15,7 +15,6 @@ sprite gem {
   export material stone_base { ramp { mode = auto; base = #767c8a; preset = stone; } }
   profile = item;
   canvas = (128px, 128px);
-  palette { glint = #ffffff; }
   capsule base_rock {
     from = (36px, 92px); to = (92px, 92px); radius = 14px;
     material = stone_base;
@@ -49,7 +48,7 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 
 ## Compose with OKLCH ramps, shapes, patterns, and outlines
 
-- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect`, `round_rect`, `chamfer_box`, `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `badge` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and physically inspired `model` shaders (`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`).
+- **Direct SDF shapes & `part`**: Compose silhouettes directly with 4×4 supersampled `rect` (with optional `radius` or `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, and `badge` blocks or reusable compound `part` masks, shaded with `flat`, `round`, `bevel`, `cylinder`, or `facet` light forms and physically inspired `model` shaders (`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`).
 - **Interior clipping (`clip_to`)**: Clip liquid fills, heraldry, or minimap paths cleanly inside any prior layer silhouette with optional `inset`.
 - **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates continuous hue-shifted ramps around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.

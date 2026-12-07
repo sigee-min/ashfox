@@ -330,8 +330,7 @@ export type SpriteLayer =
   | {
       readonly id: string;
       readonly op: 'outline';
-      readonly mode: 'sel_out' | 'dark' | 'colored';
-      readonly color?: string;
+      readonly mode: 'sel_out' | 'dark';
       readonly strength: number;
       readonly inner_rim: boolean;
     }
@@ -351,7 +350,6 @@ interface SpriteItem {
   readonly profile: SpriteProfile;
   readonly canvas: Point;
   readonly slice?: SpriteNineSlice;
-  readonly palette: Readonly<Record<string, string>>;
   readonly layers: readonly SpriteLayer[];
 }
 

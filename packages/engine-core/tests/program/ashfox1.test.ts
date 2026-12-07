@@ -85,7 +85,6 @@ sprite iron_sword {
   import "../module/shared.ashfox" as shared;
   profile = item;
   canvas = (32px, 32px);
-  palette { glint = #ffffff; alpha_rim = #78eeff80; }
   polygon blade_body {
     points = [(11px, 16px), (15px, 20px), (26px, 9px)];
     material = shared.steel;
@@ -105,9 +104,10 @@ sound sword_slash {
   duration = 0.56s;
   seed = 5193;
   space { preset = courtyard; mix = 16%; }
-  voice air_slice : aero_whoosh {
-    cutoff = 1800hz -> 8800hz ease_out -> 950hz;
-    q = 1.1; highpass = 85hz;
+  voice air_slice : whoosh {
+    velocity = 1.2;
+    filter : bandpass { cutoff = 1800hz -> 8800hz ease_out -> 950hz; q = 1.1; }
+    highpass = 85hz;
     gain { env = ad; attack = 6ms; peak = 0.96; curve = exp; }
   }
   seq slash {
@@ -125,15 +125,21 @@ sound sword_slash {
   );
   assert.equal(voiceBlock?.kind, 'named-block');
   if (voiceBlock?.kind === 'named-block') {
-    const cutoff = voiceBlock.block.statements.find(
-      (s) => s.kind === 'assign' && s.path === 'cutoff',
+    const filterBlock = voiceBlock.block.statements.find(
+      (s) => s.kind === 'bare' && s.stmtKind === 'filter',
     );
-    assert.equal(cutoff?.kind, 'assign');
-    if (cutoff?.kind === 'assign') {
-      assert.equal(cutoff.value.kind, 'transition');
-      if (cutoff.value.kind === 'transition') {
-        assert.equal(cutoff.value.steps.length, 3);
-        assert.equal(cutoff.value.steps[1]?.easing?.name, 'ease_out');
+    assert.equal(filterBlock?.kind, 'bare');
+    if (filterBlock?.kind === 'bare' && filterBlock.block) {
+      const cutoff = filterBlock.block.statements.find(
+        (s) => s.kind === 'assign' && s.path === 'cutoff',
+      );
+      assert.equal(cutoff?.kind, 'assign');
+      if (cutoff?.kind === 'assign') {
+        assert.equal(cutoff.value.kind, 'transition');
+        if (cutoff.value.kind === 'transition') {
+          assert.equal(cutoff.value.steps.length, 3);
+          assert.equal(cutoff.value.steps[1]?.easing?.name, 'ease_out');
+        }
       }
     }
   }

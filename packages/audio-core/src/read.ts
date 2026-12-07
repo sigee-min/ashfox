@@ -188,7 +188,6 @@ const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
 };
 
 const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
-  if (typeof raw === 'number') return { amount: number(raw, 0, 2, path) };
   const e = closed(raw, ['amount'], path, ['freq', 'air']);
   const freq = readOptNum(e, 'freq', 1200, 8000, path);
   const air = readOptNum(e, 'air', 0, 1, path);

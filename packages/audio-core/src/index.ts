@@ -20,44 +20,17 @@ export {
   type SoundSourceUnit,
 } from './source';
 export { resolveCrossModuleSoundDesigns } from './design';
-export { readRecipe } from './read';
 export { render, master, measure } from './render';
-export {
-  decodeCanonicalPcm16Samples,
-  decodeCanonicalPcm16Wav,
-  encodeWav,
-  inspectWav,
-  type WavChunkInfo,
-} from './wav';
+export { decodeCanonicalPcm16Samples, decodeCanonicalPcm16Wav, encodeWav, inspectWav } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
-export {
-  SOUND_PROFILES,
-  MATERIAL_PRESETS,
-  GRANULAR_TEXTURES,
-  PARTICLE_TEXTURES,
-  SPACE_PRESETS,
-} from './contract';
+export { SOUND_PROFILES } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
 export type { SoundBudget } from './plan';
-export const soundBudget = (recipe: SoundRecipe) => readRecipeWithBudget(recipe).budget;
 export const soundRecipeBudget = (rawRecipe: unknown) => readRecipeWithBudget(rawRecipe).budget;
-export type {
-  SoundRecipe,
-  SoundProduct,
-  SoundVoice,
-  Control,
-  Curve,
-  EnvelopeControl,
-  GainControl,
-  MaterialPreset,
-  MaterialSource,
-  GranularSource,
-  ShockwaveSource,
-  ParticlesSource,
-} from './contract';
+export type { SoundProduct } from './contract';
 
 /** Final-frame ceiling for one-shots: anything louder is an audible end click. */
 const ONESHOT_END_CEILING = 10 ** (-48 / 20);

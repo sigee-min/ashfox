@@ -275,8 +275,9 @@ structure inn {
 sound slash_a {
   profile = impact;
   duration = 0.45s;
-  voice blade_whoosh : aero_whoosh {
-    cutoff = 1800hz -> 8800hz ease_out -> 950hz;
+  voice blade_whoosh : whoosh {
+    velocity = 1.2;
+    filter : bandpass { cutoff = 1800hz -> 8800hz ease_out -> 950hz; }
     gain { env = ad; attack = 6ms; peak = 0.96; curve = exp; }
   }
 }`,
@@ -287,8 +288,9 @@ sound slash_a {
 sound slash_b {
   profile = impact;
   duration = 0.45s;
-  voice axe_whoosh : aero_whoosh {
-    cutoff = 1800hz -> 8800hz ease_out -> 950hz;
+  voice axe_whoosh : whoosh {
+    velocity = 1.2;
+    filter : bandpass { cutoff = 1800hz -> 8800hz ease_out -> 950hz; }
     gain { env = ad; attack = 6ms; peak = 0.96; curve = exp; }
   }
 }`,

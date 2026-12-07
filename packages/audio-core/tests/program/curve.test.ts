@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { parseSoundSource, readRecipe, type Control, type Curve } from '../../src';
+import { parseSoundSource } from '../../src';
+import type { Control, Curve } from '../../src/contract';
+import { readRecipe } from '../../src/read';
 import { evaluate } from '../../src/curve';
 import { fixture } from './fixture';
 const c: Curve = {

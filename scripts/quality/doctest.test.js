@@ -16,7 +16,6 @@ const VALID_SPRITE = [
   '  profile = item;',
   '  canvas = (128px, 128px);',
   '  export material gold { ramp { mode = auto; base = #e2ac48; preset = warm; } }',
-  '  palette { glint = #ffffff; }',
   '  capsule gem { from = (40px, 64px); to = (88px, 64px); radius = 16px; material = gold; shade { form = round; light = top_left; contrast = 2; } }',
   '  star sparkle { cx = 56px; cy = 52px; outer_r = 8px; inner_r = 2.5px; points = 4; material = gold; shade { form = flat; light = top_left; contrast = 1; specular = 2; } }',
   '  outline edge { mode = sel_out; strength = 2; inner_rim = true; }',

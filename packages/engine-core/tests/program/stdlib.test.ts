@@ -339,7 +339,7 @@ for (const [spec, body] of spriteCases) {
     spec,
     'sp',
     'sprites/sp.ashfox',
-    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = tile; canvas = (128px, 128px); palette {}\n  ${body}\n}`,
+    `ashfox 1\nsprite sp {\n  import "${spec}" as lib;\n  profile = tile; canvas = (128px, 128px);\n  ${body}\n}`,
   );
 }
 

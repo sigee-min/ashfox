@@ -28,12 +28,12 @@ module hit_indicator {
   export mask damage_arc_top {
     width = 64px;
     height = 32px;
-    arc arc_band { cx = 32px; cy = 36px; r = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
+    arc arc_band { cx = 32px; cy = 36px; radius = 28px; thickness = 7px; start_deg = 215; end_deg = 325; cap = round; }
   }
 
   export mask crit_ring {
     width = 64px;
     height = 64px;
-    ring ring_band { cx = 32px; cy = 32px; r = 24px; thickness = 5px; }
+    ring ring_band { cx = 32px; cy = 32px; radius = 24px; thickness = 5px; }
   }
 }

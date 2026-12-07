@@ -46,7 +46,7 @@ sprite frost_puddle {
   arc sheen_a {
     cx = 64px;
     cy = 64px;
-    r = 24px;
+    radius = 24px;
     thickness = 3px;
     start_deg = 200;
     end_deg = 255;
@@ -60,7 +60,7 @@ sprite frost_puddle {
   arc sheen_b {
     cx = 64px;
     cy = 64px;
-    r = 16px;
+    radius = 16px;
     thickness = 2.5px;
     start_deg = 25;
     end_deg = 80;

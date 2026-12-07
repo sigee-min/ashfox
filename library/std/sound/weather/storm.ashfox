@@ -45,7 +45,7 @@ module storm {
     gain = smooth(0: 0.56 -> 0.5: 0.86 -> 1: 0.56);
   }
 
-  export voice tense_heartbeat : modal_plate {
+  export voice tense_heartbeat : material {
     material = leather;
     pitch = thunder_pitch;
     size = 1.35;

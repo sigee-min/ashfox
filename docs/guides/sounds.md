@@ -1,6 +1,6 @@
 # Create and review sounds
 
-Write procedural audio in native `.ashfox` source (`ashfox 1`) and compile it with the CLI. Sources default to true-stereo (`channels = 2`) 48 kHz PCM16 WAV with explicit quality `profile`, physical `material`/`modal_plate`, `granular`, `whoosh`/`aero_whoosh`, `waveguide`, and cascade LF-glottal `vocal` synthesis, per-voice `eq`/`drive`/`fx`/`duck`/Perlin `drift`, true-stereo FDN-8 `space`, perceptual `master` (`target` LUFS, `punch`, `warmth`, `air`, `glue`, `width`, `limit`), pure-CPU quality audit, and an 800×520 4-panel `preview inspect { sheet = inspect; }` diagnostic view.
+Write procedural audio in native `.ashfox` source (`ashfox 1`) and compile it with the CLI. Sources default to true-stereo (`channels = 2`) 48 kHz PCM16 WAV with explicit quality `profile`, physical `material`, `granular`, `whoosh`, `waveguide`, and cascade LF-glottal `vocal` synthesis, per-voice `eq`/`drive`/`fx`/`duck`/Perlin `drift`, true-stereo FDN-8 `space`, perceptual `master` (`target` LUFS, `punch`, `warmth`, `air`, `glue`, `width`, `limit`), pure-CPU quality audit, and an 800×520 4-panel `preview inspect { sheet = inspect; }` diagnostic view.
 
 ## Author a layered sound
 
@@ -13,7 +13,7 @@ sound bell_pattern {
   seed = 7349;
   space { preset = dry_close; mix = 5%; }
 
-  voice bell_body : modal_plate {
+  voice bell_body : material {
     material = bell;
     pitch = 1046hz;
     size = 0.92;
@@ -90,7 +90,7 @@ npx --no-install ashfox build bell_pattern.ashfox --json
 ## Craft quality and delivery gate
 
 1. **Choose `profile`**: `impact`, `foley`, `creature`, `magic`, `ui`, or `ambient`. `check` scores dynamics/onset punch/attack, profile-specific 6-band spectral fit/harshness/richness/motion, perceptual loudness (`-18..-12` LUFS recommended via `master { target = ...; limit = true; }`), stereo phase & IACC decorrelation, loop seam/periodicity, and variant distinctness (`score >= 75` required for `build`).
-2. **Layer timbres & dynamics**: Pair `material`/`modal_plate` (with `twin_beat`/`splash`/`stereo_spread`), `granular` (`stereo_width`/`itd_ms`), `whoosh`/`aero_whoosh`, `waveguide` (`string`/`blade`/`creak`/`pipe`), `vocal` (LF glottal + cascade formants/vowels + `rattle`), PolyBLEP stereo `osc`, `fm`, or `chirp` with `eq`, `drive` (`tape`/`tube`/`grit`/`fold`), `fx` (`chorus`/`phaser`/`delay`/`shimmer`), `duck`, circular Perlin `drift`, dynamic `pan`, and true-stereo `space`.
+2. **Layer timbres & dynamics**: Pair `material` (with `twin_beat`/`splash`/`stereo_spread`), `granular` (`stereo_width`/`itd_ms`), `whoosh`, `waveguide` (`string`/`blade`/`creak`/`pipe`), `vocal` (LF glottal + cascade formants/vowels + `rattle`), PolyBLEP stereo `osc`, `fm`, or `chirp` with `eq`, `drive` (`tape`/`tube`/`grit`/`fold`), `fx` (`chorus`/`phaser`/`delay`/`shimmer`), `duck`, circular Perlin `drift`, dynamic `pan`, and true-stereo `space`.
 3. **Inspect & listen**: Declare `preview inspect { sheet = inspect; }` and run `ashfox render <file> --view inspect --output sheet.png` for the 4-panel sheet (`Waveform & Envelope`, `Spectrogram`, `6-Band Spectrum + Audit`, `Variant Overlap`), then audition the built WAV/OGG variants directly.
 
 Named `seq`, `step`, and `voice` IDs own independent deterministic random streams. Variation bounds must fit the full timeline, frequency ranges, and resource limits, including outcomes not sampled in a single run.

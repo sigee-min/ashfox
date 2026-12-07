@@ -136,4 +136,35 @@ for (const stale of ['bevel_height', 'jagged_amp', 'width = start', 'color_over_
   assert.ok(!docs.includes(stale), `docs/language/vfx.md must not name ${stale}`);
 }
 
+// Fail-closed palette resolution: unknown paletteRef, missing palette, or incomplete palette block.
+assert.throws(
+  () =>
+    parseVfxSource(
+      `ashfox 1\nvfx typo_pal {\n  duration = 0.6s; fps = 30; loop = once; palette = UnknownSolar;\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      'typo_pal.ashfox',
+    ),
+  (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
+);
+assert.throws(
+  () =>
+    parseVfxSource(
+      `ashfox 1\nvfx no_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      'no_pal.ashfox',
+    ),
+  (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
+);
+assert.throws(
+  () =>
+    parseVfxSource(
+      `ashfox 1\nvfx partial_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  palette { core = #ffffff; mid = #ff8800; }\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      'partial_pal.ashfox',
+    ),
+  (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.syntax',
+);
+rejectsDir(
+  'duration = 0.6s; fps = 30; loop = once; element a : lib.arc { } element h : lib.halo { }',
+  'vfx.palette',
+  /missing/,
+);
+
 console.log('vfx key schema tests ok');

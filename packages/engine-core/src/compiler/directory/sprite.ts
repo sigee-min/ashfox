@@ -396,7 +396,6 @@ export const compileExportedModuleTile = (
         id: tileDecl.id,
         profile: tileDecl.profile,
         canvas: tileDecl.canvas,
-        palette: tileDecl.palette,
         layers,
       },
     },
