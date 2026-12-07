@@ -14,18 +14,18 @@ export surface contract TreeSurface{chart bark box{coverage=opaque;}chart crown_
 export component GrassTuft(param tuft_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:GrassSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{
-plane a{origin=(-8u*tuft_scale,0u,0u);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);surface=skin.blade;}
-plane b{origin=(-8u*tuft_scale,0u,0u);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,135deg,0deg);surface=skin.blade;}
-}}}}}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
+plane a{origin=(-8u*tuft_scale,0u,0u);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane b{origin=(0u,0u,-8u*tuft_scale);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+}}}}}}
 
 export component FernCluster(param fern_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:FernSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{
-plane a{origin=(-8u*fern_scale,0u,0u);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);surface=skin.frond;}
-plane b{origin=(-8u*fern_scale,0u,0u);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,135deg,0deg);surface=skin.frond;}
-}}}}}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
+plane a{origin=(-8u*fern_scale,0u,0u);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
+plane b{origin=(0u,0u,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
+}}}}}}
 
 export component Reeds(param reed_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:ReedSurface;
@@ -36,9 +36,10 @@ cylinder sb{origin=(1.5u*reed_scale,0u,-0.5u*reed_scale);radius=0.45u;radius_top
 cylinder sc{origin=(0.2u*reed_scale,0u,1.8u*reed_scale);radius=0.45u;radius_top=0.35u;height=17u*reed_scale;sides=6;pivot=(0.2u*reed_scale,0u,1.8u*reed_scale);rotation=(10deg,0deg,6deg);surface=skin.stalk;}
 cylinder ha{origin=(-0.5u*reed_scale,12.5u*reed_scale,-2.2u*reed_scale);radius=0.9u;radius_top=0.8u;height=4u*reed_scale;sides=6;pivot=(-1.8u*reed_scale,0u,-1u*reed_scale);rotation=(4deg,0deg,-5deg);surface=skin.cattail;}
 cylinder hc{origin=(-1.4u*reed_scale,13.5u*reed_scale,-1.2u*reed_scale);radius=0.9u;radius_top=0.8u;height=4u*reed_scale;sides=6;pivot=(0.2u*reed_scale,0u,1.8u*reed_scale);rotation=(10deg,0deg,6deg);surface=skin.cattail;}
-plane ba{origin=(-8u*reed_scale,0u,0u);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);surface=skin.blade;}
-plane bb{origin=(-8u*reed_scale,0u,0u);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);pivot=(0u,0u,0u);rotation=(0deg,135deg,0deg);surface=skin.blade;}
-}}}}}
+bone xcross{pivot=(0u,0u,0u);rotation=(0deg,45deg,0deg);
+plane ba{origin=(-8u*reed_scale,0u,0u);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane bb{origin=(0u,0u,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+}}}}}}
 
 export component FallenLog(param log_scale:ratio=1){
 requires rig skeleton:nat.FoliageRig;requires surface skin:FallenLogSurface;

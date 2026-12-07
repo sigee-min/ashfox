@@ -15,6 +15,7 @@ const pushBoxMeters = (
   layer: number,
   ao: number,
   sky: number,
+  skipMask = 0,
 ): void => {
   const [dx, dy, dz] = [x1 - x0, y1 - y0, z1 - z0];
   const uv1 = aoQuadUv1(ao, ao, ao, ao, layer);
@@ -26,15 +27,18 @@ const pushBoxMeters = (
     readonly number[],
     readonly [number, number, number],
     readonly number[],
+    number,
   ][] = [
-    [[x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], uvTop],
-    [[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1], [0, -1, 0], uvTop],
-    [[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, 1], uvSideZ],
-    [[x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0], [0, 0, -1], uvSideZ],
-    [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX],
-    [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX],
+    [[x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0], [0, 1, 0], uvTop, 0],
+    [[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1], [0, -1, 0], uvTop, 0],
+    [[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1], [0, 0, 1], uvSideZ, 4],
+    [[x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0], [0, 0, -1], uvSideZ, 8],
+    [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX, 1],
+    [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX, 2],
   ];
-  for (const [c, n, uv] of faces) pushTerrainQuad(buf, c, n, uv, uv1, false, sa);
+  for (const [c, n, uv, bit] of faces) {
+    if ((skipMask & bit) === 0) pushTerrainQuad(buf, c, n, uv, uv1, false, sa);
+  }
 };
 
 const subSkyAndAo = (
@@ -57,7 +61,14 @@ const subSkyAndAo = (
   return [ao, sky];
 };
 
+const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
+  (sv.x === vol.n - 1 && getLayerLocal(vol, vol.n, sv.y, sv.z) >= 0 ? 1 : 0) |
+  (sv.x === 0 && getLayerLocal(vol, -1, sv.y, sv.z) >= 0 ? 2 : 0) |
+  (sv.z === vol.n - 1 && getLayerLocal(vol, sv.x, sv.y, vol.n) >= 0 ? 4 : 0) |
+  (sv.z === 0 && getLayerLocal(vol, sv.x, sv.y, -1) >= 0 ? 8 : 0);
+
 const slabRowMatches = (
+  vol: ChunkVoxelVolume,
   grid: Map<number, SubVoxelEntry>,
   done: Uint8Array,
   n: number,
@@ -65,11 +76,12 @@ const slabRowMatches = (
   z: number,
   w: number,
   layer: number,
+  mask: number,
 ): boolean => {
   for (let k = 0; k < w; k += 1) {
     const idx = z * n + x0 + k;
     const nb = grid.get(idx);
-    if (!nb || done[idx] || nb.layer !== layer) return false;
+    if (!nb || done[idx] || nb.layer !== layer || slabSolidMask(vol, nb) !== mask) return false;
   }
   return true;
 };
@@ -82,11 +94,12 @@ const emitSlabRect = (
   sv: SubVoxelEntry,
   buf: TerrainMeshBuffers,
 ): void => {
+  const mask = slabSolidMask(vol, sv);
   let w = 1;
   while (
     sv.x + w < vol.n &&
     w < 64 &&
-    slabRowMatches(grid, done, vol.n, sv.x + w, sv.z, 1, sv.layer)
+    slabRowMatches(vol, grid, done, vol.n, sv.x + w, sv.z, 1, sv.layer, mask)
   ) {
     w += 1;
   }
@@ -94,7 +107,7 @@ const emitSlabRect = (
   while (
     sv.z + d < vol.n &&
     d < 64 &&
-    slabRowMatches(grid, done, vol.n, sv.x, sv.z + d, w, sv.layer)
+    slabRowMatches(vol, grid, done, vol.n, sv.x, sv.z + d, w, sv.layer, mask)
   ) {
     d += 1;
   }
@@ -116,6 +129,7 @@ const emitSlabRect = (
     sv.layer,
     ao,
     sky,
+    mask,
   );
 };
 
