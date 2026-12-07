@@ -3,6 +3,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { parseWorldSource } from '../../src/project/world';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
@@ -355,6 +356,80 @@ const testBridgeArrayUvsAndGeometry = (): void => {
   assertWindingMatchesNormals(reg.terrain, 'arch bridge array uvs');
 };
 
+const DIAG_SLOPE_SRC = `ashfox 1
+world diag_slab_probe {
+  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 31; hydrology { rivers = 0; lakes = false; } }
+  region valley { landform = continent; at = (-32, -32); radius = 78; elevation = 12; climate = temperate; blend = 16; }
+  region hill { landform = ridged_spire; at = (36, 36); radius = 44; elevation = 42; climate = temperate; blend = 18; }
+  settlement low_town { at = (-36, -36); radius = 16; flatten { blend = 8; elevation = 12; } tier = village; plan = main_street; palette = timber_stone; }
+  settlement high_outpost { at = (30, 30); radius = 14; flatten { blend = 8; elevation = 32; } }
+  road diag_way { from = low_town; to = high_outpost; width = 5; max_slope = 0.5; surface = cobble; }
+}`;
+
+const testDiagonalCrossSectionAndSlopeStepping = (): void => {
+  const prod = compileAndAudit(DIAG_SLOPE_SRC, 'diag_slab_probe.ashfox');
+  const hf = prod.heightfield;
+  const seed = prod.source.terrain.seed;
+  const road = prod.roads.find((r) => r.name === 'diag_way')!;
+  const forbidden = new Set(['alpine_rock', 'riverbed_pebble', 'dirt', 'dirt_path']);
+  let [diagSamples, fullWidthCount, dualCurbCount] = [0, 0, 0];
+  for (let i = 4; i < road.points.length - 4; i += 2) {
+    const a = road.points[i - 1]!;
+    const b = road.points[i + 1]!;
+    const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5 || Math.abs(dx) / len < 0.35 || Math.abs(dz) / len < 0.35) continue;
+    diagSamples += 1;
+    const [nx, nz] = [-dz / len, dx / len];
+    const [cx, cz] = [road.points[i]![0], road.points[i]![2]];
+    let coreCells = 0;
+    let [leftCurb, rightCurb] = [false, false];
+    for (let off = -4.2; off <= 4.2; off += 0.5) {
+      const [wx, wz] = [cx + nx * off, cz + nz * off];
+      const idx = worldGridIndex(hf, wx, wz);
+      const surf = resolveColumnSurface(hf, idx, {
+        wx,
+        wz,
+        y: Math.round(hf.heights[idx]!) - 1,
+        seed,
+      });
+      if (Math.abs(off) <= 2.0 && hf.roadMask[idx]! >= 0.85) {
+        assert.equal(
+          forbidden.has(surf.tile),
+          false,
+          `diagonal carriageway speckled with ${surf.tile}`,
+        );
+        if (surf.tile === 'cobble_road') coreCells += 1;
+      }
+      if (off < -1.8 && surf.tile === 'bridge_arch') leftCurb = true;
+      if (off > 1.8 && surf.tile === 'bridge_arch') rightCurb = true;
+    }
+    if (coreCells >= 5) fullWidthCount += 1;
+    if (leftCurb && rightCurb) dualCurbCount += 1;
+  }
+  assert.ok(diagSamples >= 4, `expected diagonal road samples, got ${diagSamples}`);
+  assert.equal(
+    fullWidthCount,
+    diagSamples,
+    'diagonal carriageway must preserve full walkable width',
+  );
+  assert.ok(
+    dualCurbCount >= Math.floor(diagSamples * 0.8),
+    `diagonal road must exhibit continuous stone curbing on both edges (${dualCurbCount}/${diagSamples})`,
+  );
+  const blocks = prod.civilBlocks ?? [];
+  const slabs = blocks.filter((b) => b.kind === 'road_slope' && b.shape === 'slab');
+  const stairs = blocks.filter((b) => b.kind === 'staircase' && b.shape === 'stair');
+  const curbs = blocks.filter((b) => b.kind === 'retaining_wall' && b.tile === 'stone_brick');
+  assert.ok(slabs.length > 0, 'gentle road slopes emit 0.5m bottom road-material slabs');
+  assert.ok(
+    slabs.every((b) => b.half === 'bottom'),
+    'road slope slabs use bottom half',
+  );
+  assert.ok(stairs.length > 0, 'steep road grades emit uphill-oriented stair blocks');
+  assert.ok(curbs.length > 0, 'steep road stairs are flanked by stone_brick retaining curbs');
+};
+
 testRuralHamlet();
 testMedievalTown();
 testCastleCitadel();
@@ -363,4 +438,5 @@ testBridgeFlood();
 testLodColliders();
 testRiverPreservationAndRelocation();
 testBridgeArrayUvsAndGeometry();
+testDiagonalCrossSectionAndSlopeStepping();
 console.log('worldcivil tests ok');

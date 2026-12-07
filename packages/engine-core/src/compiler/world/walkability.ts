@@ -1,4 +1,9 @@
-import type { WorldCompiledBridge, WorldCompiledSettlement, WorldHeightfield } from './contract';
+import type {
+  WorldCompiledBridge,
+  WorldCompiledSettlement,
+  WorldHeightfield,
+  WorldZ3VoxelBlock,
+} from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
 import { isPointInPlacement } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
@@ -35,7 +40,45 @@ export interface WorldWalkContext {
   readonly heightfield: WorldHeightfield;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly bridges: readonly WorldCompiledBridge[];
+  readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
 }
+
+const ROAD_SLOPE_TOP_CACHE = new WeakMap<
+  readonly WorldZ3VoxelBlock[],
+  ReadonlyMap<string, number>
+>();
+
+const roadSlopeBlockTop = (b: WorldZ3VoxelBlock): number | undefined => {
+  if (b.kind !== 'road_slope' && !(b.kind === 'staircase' && b.half !== undefined)) {
+    return undefined;
+  }
+  if (b.shape === 'slab') return b.y + (b.half === 'top' ? 1 : 0.5);
+  return b.shape === 'stair' ? b.y + 0.75 : undefined;
+};
+
+const getRoadSlopeTopMap = (blocks: readonly WorldZ3VoxelBlock[]): ReadonlyMap<string, number> => {
+  const cached = ROAD_SLOPE_TOP_CACHE.get(blocks);
+  if (cached) return cached;
+  const tops = new Map<string, number>();
+  for (const b of blocks) {
+    const top = roadSlopeBlockTop(b);
+    if (top === undefined) continue;
+    const key = `${b.x},${b.z}`;
+    const prev = tops.get(key);
+    if (prev === undefined || top > prev) tops.set(key, top);
+  }
+  ROAD_SLOPE_TOP_CACHE.set(blocks, tops);
+  return tops;
+};
+
+const sampleRoadSlopeTopY = (
+  blocks: readonly WorldZ3VoxelBlock[] | undefined,
+  wx: number,
+  wz: number,
+): number | undefined => {
+  if (!blocks || blocks.length === 0) return undefined;
+  return getRoadSlopeTopMap(blocks).get(`${Math.floor(wx)},${Math.floor(wz)}`);
+};
 
 const distToSeg2 = (
   wx: number,
@@ -128,12 +171,14 @@ export const isWalkableLink = (
   return true;
 };
 
-/** The single nav surface height: the deck profile on a bridge, else the exported voxel column top. */
+/** The single nav surface height: bridge deck, else voxel column top elevated by road slope slabs/stairs. */
 export const navSurfaceY = (ctx: WorldWalkContext, wx: number, wz: number): number => {
   const deck = findBridgeDeckAt(ctx.bridges, wx, wz);
   if (deck) return bridgeDeckHeightAt(deck, wx, wz);
   const hf = ctx.heightfield;
-  return sampleVoxelColumnElevation(hf.heights, hf.gridSize, hf.size, hf.chunkSize, wx, wz);
+  const baseY = sampleVoxelColumnElevation(hf.heights, hf.gridSize, hf.size, hf.chunkSize, wx, wz);
+  const slopeY = sampleRoadSlopeTopY(ctx.civilBlocks, wx, wz);
+  return slopeY !== undefined && slopeY > baseY && slopeY <= baseY + 1 ? slopeY : baseY;
 };
 
 const isWalkableCandidate = (

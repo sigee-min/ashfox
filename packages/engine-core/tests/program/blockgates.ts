@@ -8,6 +8,7 @@ import {
   ATLAS_SLOT_COUNT,
   TERRAIN_ATLAS_TILES,
   atlasTileIndex,
+  resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { columnGridIndex, lodColumnHeight } from '../../src/export/targets/gltf/world/worldColumns';
 import {
@@ -74,9 +75,10 @@ export const blockTileAt = (product: WorldProduct, wx: number, wz: number, y: nu
 
 const GRID_EPS = 0.004;
 const isInt = (v: number): boolean => Math.abs(v - Math.round(v)) < GRID_EPS;
+const isHalfInt = (v: number): boolean => Math.abs(v * 2 - Math.round(v * 2)) < GRID_EPS;
 
 const isGridAlignedRect = (r: FaceRect): boolean =>
-  [0, 1, 2].every((c) => isInt(r.min[c]!) && isInt(r.max[c]!));
+  [0, 1, 2].every((c) => isHalfInt(r.min[c]!) && isHalfInt(r.max[c]!));
 
 export interface BlockMappingReport {
   /** Triangles left without a rectangle partner, counted in pairs (non-quad faces). */
@@ -161,6 +163,7 @@ const VALID_SIDE_ALBEDOS = new Set<number>([
   atlasTileIndex('dirt'),
   atlasTileIndex('grass_top'),
   atlasTileIndex('moss'),
+  resolveAnyTileLayer('stone_brick'),
 ]);
 
 /** G1: 2D greedy-meshed `Texture2DArray` mapping counts for one LOD0 terrain primitive. */
@@ -173,6 +176,7 @@ export const blockMapping = (
   const { quads, unpaired } = pairQuads(mesh);
   const nonQuads = Math.ceil(unpaired / 2);
   let [nonGridFaces, uvOffSlot, tileMismatchCells, sideTileMismatch] = [0, 0, 0, 0];
+  const civilCols = new Set<string>((product.civilBlocks ?? []).map((b) => `${b.x},${b.z}`));
   const topHeights = new Map<string, number>();
   const faces = quads.map((pair) => {
     const corners = quadCorners(mesh, pair);
@@ -207,9 +211,10 @@ export const blockMapping = (
       const z0 = Math.round(rect.min[2]);
       const isLowerTop =
         Math.round(rect.max[1]) < Math.round(topHeights.get(`${x0},${z0}`) ?? rect.max[1]);
-      if (!isLowerTop && gridAligned) {
+      if (!isLowerTop && gridAligned && isInt(rect.max[1])) {
         for (let x = x0; x < Math.round(rect.max[0]); x += 1) {
           for (let z = z0; z < Math.round(rect.max[2]); z += 1) {
+            if (civilCols.has(`${x},${z}`)) continue;
             const colH = lodColumnHeight(product.heightfield, x + 0.5, z + 0.5, 1);
             if (Math.abs(rect.max[1] - colH) > 0.5) continue;
             const expected = blockTileAt(product, x + 0.5, z + 0.5, Math.round(rect.max[1]) - 1);

@@ -11,6 +11,7 @@ import type {
   WorldNavGraph,
   WorldNavNode,
   WorldProduct,
+  WorldZ3VoxelBlock,
 } from './contract';
 import { sampleVoxelColumnElevation } from './noise';
 import {
@@ -444,8 +445,14 @@ export const compileNavGraph = (
   caves: readonly WorldCompiledCave[],
   landmarks: readonly WorldCompiledLandmark[],
   zones: readonly WorldCompiledZone[],
+  civilBlocks?: readonly WorldZ3VoxelBlock[],
 ): WorldNavGraph => {
-  const ctx: WorldWalkContext = { heightfield: hf, settlements, bridges };
+  const ctx: WorldWalkContext = {
+    heightfield: hf,
+    settlements,
+    bridges,
+    ...(civilBlocks ? { civilBlocks } : {}),
+  };
   const nodes: WorldNavNode[] = settlements.map((s) => {
     const cx = s.village ? s.village.plazaCenter[0] : s.at[0];
     const cz = s.village ? s.village.plazaCenter[1] : s.at[1];

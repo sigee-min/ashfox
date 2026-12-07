@@ -118,28 +118,44 @@ world voxel_road_probe {
   }
 
   const cobbleTiles = new Set<string>();
-  const cobbleVergeTiles = new Set<string>();
+  const cobbleCurbTiles = new Set<string>();
+  const cobbleOuterTiles = new Set<string>();
   const dirtTiles = new Set<string>();
+  const dirtShoulderTiles = new Set<string>();
   for (let z = -64; z < 64; z += 2) {
     for (let x = -64; x < 64; x += 2) {
       const block = { wx: x, wz: z, y: 4, seed: 1 };
       cobbleTiles.add(resolveTerrainOrRoadCell(2, 1.0, 0, block).tile);
-      cobbleVergeTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, block).tile);
+      cobbleCurbTiles.add(resolveTerrainOrRoadCell(2, 0.45, 0, block).tile);
+      cobbleOuterTiles.add(resolveTerrainOrRoadCell(2, 0.25, 0, block).tile);
       dirtTiles.add(resolveTerrainOrRoadCell(2, 0.85, 1, block).tile);
+      dirtShoulderTiles.add(resolveTerrainOrRoadCell(2, 0.45, 1, block).tile);
     }
   }
-  assert.ok(
-    cobbleTiles.has('cobble_road') && !cobbleTiles.has('grass_top'),
-    `cobble road core must stay cohesive cobble (plus minor pebble wear), got ${[...cobbleTiles]}`,
+  assert.deepEqual(
+    [...cobbleTiles],
+    ['cobble_road'],
+    `cobble road core must stay pure cobble_road with zero rock/pebble/dirt speckles, got ${[...cobbleTiles]}`,
   );
-  assert.ok(
-    cobbleVergeTiles.has('grass_top') &&
-      (cobbleVergeTiles.has('cobble_road') || cobbleVergeTiles.has('dirt_path')),
-    `cobble road verge must transition organically with biome grass, got ${[...cobbleVergeTiles]}`,
+  assert.deepEqual(
+    [...cobbleCurbTiles],
+    ['bridge_arch'],
+    `cobble road curb edge must resolve deterministically to cut-stone bridge_arch, got ${[...cobbleCurbTiles]}`,
   );
-  assert.ok(
-    dirtTiles.has('dirt_path') && !dirtTiles.has('grass_top') && !dirtTiles.has('riverbed_pebble'),
-    `dirt trail core must stay cohesive dirt_path/dirt without pebble confetti, got ${[...dirtTiles]}`,
+  assert.deepEqual(
+    [...cobbleOuterTiles],
+    ['grass_top'],
+    `outer embankment outside curb must resolve cleanly to biome grass_top, got ${[...cobbleOuterTiles]}`,
+  );
+  assert.deepEqual(
+    [...dirtTiles],
+    ['dirt_path'],
+    `dirt trail center must stay cohesive dirt_path without noise confetti, got ${[...dirtTiles]}`,
+  );
+  assert.deepEqual(
+    [...dirtShoulderTiles],
+    ['dirt'],
+    `dirt trail linear shoulder must stay deterministic dirt, got ${[...dirtShoulderTiles]}`,
   );
 };
 

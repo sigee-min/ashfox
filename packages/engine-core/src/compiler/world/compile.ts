@@ -14,6 +14,7 @@ import type {
   WorldProduct,
   WorldStructureCatalog,
   WorldStructureRef,
+  WorldZ3VoxelBlock,
 } from './contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
@@ -127,6 +128,7 @@ const compileWorldPlayLayer = (
   bio: ReturnType<typeof compileBiomesAndSplatmap>,
   feat: ReturnType<typeof compileWorldFeatures>,
   settlements: readonly WorldCompiledSettlement[],
+  civilBlocks: readonly WorldZ3VoxelBlock[],
 ) => {
   const heightfield = buildHeightfield(
     source,
@@ -154,6 +156,7 @@ const compileWorldPlayLayer = (
     feat.caves,
     feat.landmarks,
     zones,
+    civilBlocks,
   );
   return { heightfield, zones, navGraph };
 };
@@ -308,10 +311,15 @@ const compileTerrainLayout = (
     settlements: feat.settlements,
     bridges: feat.bridges,
     roads: feat.roads,
+    caves: feat.caves,
     heights,
     baseHeights: pass.baseHeights,
     roadMask: pass.roadMask,
+    roadSurface: pass.roadSurface,
     riverMask: hydro.riverMask,
+    waterLevel: hydro.waterLevel,
+    seaLevel: source.terrain.seaLevel,
+    cavePortalMask: feat.cavePortalMask,
     gridSize,
     size,
     chunkSize: source.terrain.chunkSize,
@@ -369,6 +377,7 @@ export const compileWorld = (
     compiled.bio,
     compiled.feat,
     compiled.settlements,
+    compiled.civil.civilBlocks,
   );
   const structures = serializeWorldStructures(inputs.structures);
   return {

@@ -53,13 +53,17 @@ const GRAVEL_SURFACE_IDX = 3;
 const DIRT_SURFACE_IDX = 1;
 const CONCRETE_SURFACE_IDX = 6;
 
+const UNPAVED_SURFACES = new Set([1, 3, 4]);
+
 /** Maps authored road/route declarations to paved `road`, `modern`, or soft `trail` profile strategy. */
 export const resolveRoadProfileKind = (
   kind: 'road' | 'route',
   routeKind?: WorldRouteKind,
   isModern?: boolean,
+  surfaceIndex?: number,
 ): RoadProfileKind => {
-  if (isModern && kind === 'road') return 'modern';
+  if ((isModern && kind === 'road') || surfaceIndex === 5 || surfaceIndex === 6) return 'modern';
+  if (surfaceIndex !== undefined && UNPAVED_SURFACES.has(surfaceIndex)) return 'trail';
   return kind === 'road' || routeKind === 'trade' || routeKind === 'caravan' ? 'road' : 'trail';
 };
 
@@ -71,11 +75,12 @@ export const createRoadProfile = (
 ): RoadProfile => {
   const coreHalfWidth = Math.max(0.5, width * 0.5);
   if (kind === 'modern') {
+    const curbWidth = Math.max(1.4, cellSize * 1.15);
     return {
       kind,
       coreHalfWidth,
-      curbWidth: 1.4,
-      vergeWidth: Math.max(1.5, width * 0.3),
+      curbWidth,
+      vergeWidth: Math.max(curbWidth, width * 0.3),
       embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
       crownHeight: 0,
       curbSurfaceIndex: CONCRETE_SURFACE_IDX,
@@ -83,11 +88,12 @@ export const createRoadProfile = (
     };
   }
   if (kind === 'road') {
+    const curbWidth = Math.max(cellSize * 1.08, Math.min(1.3, width * 0.22));
     return {
       kind,
       coreHalfWidth,
-      curbWidth: Math.min(0.65, Math.max(0.35, width * 0.12)),
-      vergeWidth: Math.max(cellSize * 0.85, width * 0.28),
+      curbWidth,
+      vergeWidth: Math.max(curbWidth, width * 0.28),
       embankmentWidth: Math.max(cellSize * 1.4, width * 0.55),
       crownHeight: 0,
       curbSurfaceIndex: STONE_SURFACE_IDX,
@@ -98,7 +104,7 @@ export const createRoadProfile = (
     kind,
     coreHalfWidth,
     curbWidth: 0,
-    vergeWidth: Math.max(cellSize * 0.75, width * 0.24),
+    vergeWidth: Math.max(cellSize * 1.05, width * 0.28),
     embankmentWidth: Math.max(cellSize * 1.1, width * 0.38),
     crownHeight: 0,
     curbSurfaceIndex: DIRT_SURFACE_IDX,
@@ -118,30 +124,36 @@ const evaluateBandSample = (
   py: number,
   profile: RoadProfile,
   coreSurface: number,
+  diagPad: number,
 ): BandSample | null => {
-  const coreW = profile.coreHalfWidth;
+  const coreW = profile.coreHalfWidth + diagPad;
   if (dist <= coreW) {
+    return { mask: 1, surface: coreSurface, heightWeight: 1, targetY: py };
+  }
+  const curbEnd = coreW + profile.curbWidth + (profile.curbWidth > 0 ? diagPad : 0);
+  if (profile.curbWidth > 0 && dist <= curbEnd) {
+    const t = clamp01((dist - coreW) / Math.max(1e-4, curbEnd - coreW));
     return {
-      mask: 1,
-      surface: coreSurface,
-      heightWeight: 1,
+      mask: 0.8 - t * 0.12,
+      surface: profile.curbSurfaceIndex,
+      heightWeight: 1 - smoothstep(0, 1, t) * 0.28,
       targetY: py,
     };
   }
-  const vergeEnd = coreW + profile.vergeWidth;
-  if (dist <= vergeEnd) {
-    const t = clamp01((dist - coreW) / Math.max(1e-4, profile.vergeWidth));
-    const isCurb = profile.curbWidth > 0 && dist <= coreW + profile.curbWidth;
+  const vergeEnd = coreW + Math.max(profile.curbWidth, profile.vergeWidth) + diagPad;
+  if (profile.curbWidth === 0 && dist <= vergeEnd) {
+    const t = clamp01((dist - coreW) / Math.max(1e-4, vergeEnd - coreW));
     return {
-      mask: 0.82 - t * 0.4,
-      surface: isCurb ? profile.curbSurfaceIndex : profile.vergeSurfaceIndex,
+      mask: 0.56 - t * 0.18,
+      surface: coreSurface,
       heightWeight: 1 - smoothstep(0, 1, t) * 0.38,
       targetY: py,
     };
   }
+  const embStart = profile.curbWidth > 0 ? curbEnd : vergeEnd;
   const totalW = vergeEnd + profile.embankmentWidth;
   if (dist > totalW) return null;
-  const t = clamp01((dist - vergeEnd) / Math.max(1e-4, profile.embankmentWidth));
+  const t = clamp01((dist - embStart) / Math.max(1e-4, totalW - embStart));
   return {
     mask: 0.28 * (1 - t),
     surface: profile.vergeSurfaceIndex,
@@ -196,12 +208,13 @@ const stampBandCell = (
   dist: number,
   py: number,
   segIdx: number,
+  diagPad: number,
   ctx: RoadStampContext,
 ): void => {
   if (!ctx.gradeTerrain || ctx.tunnelSkip?.(wx, wz) || isSubmergedRiverOrWater(ctx, nIdx, wx, wz)) {
     return;
   }
-  const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex);
+  const sample = evaluateBandSample(dist, py, ctx.profile, ctx.surfaceIndex, diagPad);
   if (!sample) return;
   const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
   const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
@@ -226,49 +239,42 @@ const stampBandCell = (
   if (ctx.roadCoreY) ctx.roadCoreY[nIdx] = py;
 };
 
-const stampBandDisk = (
-  px: number,
-  py: number,
-  pz: number,
-  segIdx: number,
-  ctx: RoadStampContext,
-): void => {
-  const half = ctx.size * 0.5;
-  const totalW = ctx.profile.coreHalfWidth + ctx.profile.vergeWidth + ctx.profile.embankmentWidth;
-  const radCells = Math.ceil(totalW / ctx.cellSize);
-  const cx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((px + half) / ctx.cellSize)));
-  const cz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((pz + half) / ctx.cellSize)));
-  const minZ = Math.max(0, cz - radCells);
-  const maxZ = Math.min(ctx.gridSize - 1, cz + radCells);
-  const minX = Math.max(0, cx - radCells);
-  const maxX = Math.min(ctx.gridSize - 1, cx + radCells);
-  for (let nz = minZ; nz <= maxZ; nz += 1) {
-    const wz = gridWorldCoord(nz, ctx.gridSize, ctx.size);
-    const rowBase = nz * ctx.gridSize;
-    for (let nx = minX; nx <= maxX; nx += 1) {
-      const wx = gridWorldCoord(nx, ctx.gridSize, ctx.size);
-      stampBandCell(rowBase + nx, wx, wz, Math.hypot(wx - px, wz - pz), py, segIdx, ctx);
-    }
-  }
+const segmentDiagonalPad = (vx: number, vz: number, cellSize: number): number => {
+  const len = Math.hypot(vx, vz);
+  if (len <= 1e-4) return 0;
+  return 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * cellSize;
 };
 
-/** Stamps 3-band road/trail grading (0m cross-fall + curb/verge + embankment) along one spline segment. */
+/** Stamps exact linear cross-section road/trail grading (core + continuous curb/shoulder + embankment). */
 export const stampRoadProfileSegment = (
   a: readonly [number, number, number],
   b: readonly [number, number, number],
   segIdx: number,
   ctx: RoadStampContext,
 ): void => {
-  const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
-  const steps = Math.max(1, Math.ceil(segLen / (ctx.cellSize * 0.45)));
-  for (let s = 0; s <= steps; s += 1) {
-    const t = s / steps;
-    stampBandDisk(
-      a[0] + (b[0] - a[0]) * t,
-      a[1] + (b[1] - a[1]) * t,
-      a[2] + (b[2] - a[2]) * t,
-      segIdx,
-      ctx,
-    );
+  const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
+  const len2 = vx * vx + vz * vz;
+  const diagPad = segmentDiagonalPad(vx, vz, ctx.cellSize);
+  const totalW =
+    ctx.profile.coreHalfWidth +
+    Math.max(ctx.profile.curbWidth, ctx.profile.vergeWidth) +
+    ctx.profile.embankmentWidth +
+    diagPad;
+  const half = ctx.size * 0.5;
+  const maxG = ctx.gridSize - 1;
+  const minX = Math.max(0, Math.floor((Math.min(a[0], b[0]) - totalW + half) / ctx.cellSize));
+  const maxX = Math.min(maxG, Math.ceil((Math.max(a[0], b[0]) + totalW + half) / ctx.cellSize));
+  const minZ = Math.max(0, Math.floor((Math.min(a[2], b[2]) - totalW + half) / ctx.cellSize));
+  const maxZ = Math.min(maxG, Math.ceil((Math.max(a[2], b[2]) + totalW + half) / ctx.cellSize));
+  for (let nz = minZ; nz <= maxZ; nz += 1) {
+    const wz = gridWorldCoord(nz, ctx.gridSize, ctx.size);
+    const rowBase = nz * ctx.gridSize;
+    for (let nx = minX; nx <= maxX; nx += 1) {
+      const wx = gridWorldCoord(nx, ctx.gridSize, ctx.size);
+      const t = len2 > 1e-8 ? clamp01(((wx - a[0]) * vx + (wz - a[2]) * vz) / len2) : 0;
+      const dist = Math.hypot(wx - (a[0] + vx * t), wz - (a[2] + vz * t));
+      if (dist > totalW) continue;
+      stampBandCell(rowBase + nx, wx, wz, dist, a[1] + (b[1] - a[1]) * t, segIdx, diagPad, ctx);
+    }
   }
 };

@@ -1,6 +1,7 @@
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCompiledBridge,
+  WorldCompiledCave,
   WorldCompiledRoad,
   WorldCompiledSettlement,
   WorldZ3BlockColumn,
@@ -10,15 +11,21 @@ import type {
   WorldZ3VoxelStep,
 } from './contract';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
+import { collectRoadSlopeBlocks } from './roadSlabs';
 
 interface CivilBlocksInput {
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly bridges: readonly WorldCompiledBridge[];
   readonly roads: readonly WorldCompiledRoad[];
+  readonly caves?: readonly WorldCompiledCave[];
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
   readonly roadMask: Float32Array;
+  readonly roadSurface: Uint8Array;
   readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly seaLevel: number;
+  readonly cavePortalMask?: Uint8Array;
   readonly gridSize: number;
   readonly size: number;
   readonly chunkSize: number;
@@ -26,7 +33,7 @@ interface CivilBlocksInput {
 
 const cardinalDegFromVec = (dx: number, dz: number): 0 | 90 | 180 | 270 => {
   if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 90 : 270;
-  return dz >= 0 ? 0 : 180;
+  return dz >= 0 ? 180 : 0;
 };
 
 const cardinalFacingFromVec = (dx: number, dz: number): CardinalFacing => {
@@ -342,6 +349,8 @@ export const compileWorldCivilBlocks = (
   for (const b of input.bridges) {
     if (b.blocks?.length) civilBlocks.push(...b.blocks);
   }
+  const occupiedCols = new Set<string>(civilBlocks.map((b) => `${b.x},${b.z}`));
+  collectRoadSlopeBlocks(input, occupiedCols, stairs, roadShoulders, civilBlocks);
   return {
     civilBlocks,
     z3Civil: { foundations, terraceWalls, stairs, roadShoulders },
