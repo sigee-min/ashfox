@@ -139,6 +139,7 @@ const collectDeclaredExportState = (program, checker, baseRoot, publicExports) =
 const isDeclarationIdentifier = (node) => {
   const p = node.parent;
   if (!p) return false;
+  if (ts.isPropertyAccessExpression(p) || ts.isQualifiedName(p)) return false;
   if (ts.isImportClause(p) || ts.isImportSpecifier(p) || ts.isNamespaceImport(p)) return true;
   if (ts.isExportSpecifier(p)) return true;
   if (ts.isImportEqualsDeclaration(p) && p.name === node) return true;

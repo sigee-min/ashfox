@@ -337,6 +337,98 @@ try {
     ['packages/pkg/src/stale.d.ts', 'packages/pkg/src/unusedAmbient.d.ts'],
     'orphanDeclarationFiles must catch stale/unconsumed .d.ts while preserving types, paired, and live ambient .d.ts',
   );
+
+  // Regression 1: pure `export *` barrel traversed by live named import stays reachable while dead sibling stays flagged
+  const starBarrelRoot = path.join(fixture, 'star-barrel');
+  fs.mkdirSync(path.join(starBarrelRoot, 'src'), { recursive: true });
+  fs.writeFileSync(
+    path.join(starBarrelRoot, 'src/index.ts'),
+    "import { x } from './barrel';\nexport const api = x;\n",
+  );
+  fs.writeFileSync(
+    path.join(starBarrelRoot, 'src/barrel.ts'),
+    "export * from './value';\nexport * from './deadSibling';\n",
+  );
+  fs.writeFileSync(
+    path.join(starBarrelRoot, 'src/value.ts'),
+    'export const x = 1;\nexport const unusedInValue = 2;\n',
+  );
+  fs.writeFileSync(
+    path.join(starBarrelRoot, 'src/deadSibling.ts'),
+    'export const deadSibling = 3;\n',
+  );
+  assert.deepStrictEqual(
+    unreachableModules({
+      root: path.join(starBarrelRoot, 'src'),
+      entries: ['index.ts'],
+      options: {},
+    }),
+    [path.join(starBarrelRoot, 'src/deadSibling.ts').replace(/\\/g, '/')],
+    'pure export * barrel must stay reachable while unconsumed export * sibling remains unreachable',
+  );
+  const starBarrelProgram = ts.createProgram(
+    [
+      path.join(starBarrelRoot, 'src/index.ts'),
+      path.join(starBarrelRoot, 'src/barrel.ts'),
+      path.join(starBarrelRoot, 'src/value.ts'),
+      path.join(starBarrelRoot, 'src/deadSibling.ts'),
+    ],
+    {
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      target: ts.ScriptTarget.ES2022,
+      noLib: true,
+    },
+  );
+  assert.deepStrictEqual(
+    analyzeProgramUnusedExports({
+      program: starBarrelProgram,
+      entryFiles: new Set(['src/index.ts']),
+      baseRoot: starBarrelRoot,
+    }).map((f) => [f.file, f.symbol, f.kind]),
+    [
+      ['src/value.ts', 'unusedInValue', 'unused'],
+      ['src/deadSibling.ts', 'deadSibling', 'unused'],
+      ['src/barrel.ts', 'unusedInValue', 'unused'],
+      ['src/barrel.ts', 'deadSibling', 'unused'],
+    ],
+  );
+
+  // Regression 2: namespace member access `import * as value from './value'; value.x`
+  const nsRoot = path.join(fixture, 'ns-member');
+  fs.mkdirSync(path.join(nsRoot, 'src'), { recursive: true });
+  fs.writeFileSync(
+    path.join(nsRoot, 'src/index.ts'),
+    "import * as value from './value';\nexport const y = value.x;\n",
+  );
+  fs.writeFileSync(path.join(nsRoot, 'src/value.ts'), 'export const x = 1;\nexport const z = 2;\n');
+  assert.deepStrictEqual(
+    unreachableModules({
+      root: path.join(nsRoot, 'src'),
+      entries: ['index.ts'],
+      options: {},
+    }),
+    [],
+    'namespace member access value.x must mark value.ts as reachable',
+  );
+  const nsProgram = ts.createProgram(
+    [path.join(nsRoot, 'src/index.ts'), path.join(nsRoot, 'src/value.ts')],
+    {
+      module: ts.ModuleKind.ESNext,
+      moduleResolution: ts.ModuleResolutionKind.Node10,
+      target: ts.ScriptTarget.ES2022,
+      noLib: true,
+    },
+  );
+  assert.deepStrictEqual(
+    analyzeProgramUnusedExports({
+      program: nsProgram,
+      entryFiles: new Set(['src/index.ts']),
+      baseRoot: nsRoot,
+    }).map((f) => [f.file, f.symbol, f.kind]),
+    [['src/value.ts', 'z', 'unused']],
+    'namespace member access marks x used while keeping unused sibling z flagged',
+  );
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }
