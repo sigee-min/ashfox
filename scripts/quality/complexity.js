@@ -287,6 +287,5 @@ module.exports = Object.freeze({
   complexityViolations,
   exceedances,
   functionMetrics,
-  runComplexityVisitor,
   tightenedBaseline,
 });

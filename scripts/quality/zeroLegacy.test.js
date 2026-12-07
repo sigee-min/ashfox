@@ -1,0 +1,139 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  RETIRED_FILES,
+  duplicateUtilityViolations,
+  retiredFileViolations,
+  retiredTokenViolations,
+  zeroLegacyViolations,
+} = require('./zeroLegacy');
+
+const writeFile = (root, relPath, content) => {
+  const target = path.join(root, relPath);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, content);
+};
+
+const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-'));
+
+try {
+  // 1. Clean production fixture + negative assertions in tests must pass
+  writeFile(
+    fixture,
+    'packages/engine-core/src/math/rng.ts',
+    'export const createMulberry32 = (seed: number) => () => seed;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/world.ts',
+    "import { clamp01, fnv1a32 } from '@ashfox/internal-contracts';\nexport const v = clamp01(fnv1a32('a'));\n",
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/tests/world.test.ts',
+    "assert.ok(!doc.extensionsUsed?.includes('MSFT_lod'));\nassert.equal(cs.includes('SetPropertyBlock'), false);\n",
+  );
+  writeFile(
+    fixture,
+    'library/sdk/three/v185/worldPost.ts',
+    'export function createAshfoxWorldPost() { return {}; }\n',
+  );
+  writeFile(
+    fixture,
+    'library/sdk/unity/v6/AshfoxRuntime.cs',
+    'public sealed class AshfoxRuntime {}\n',
+  );
+  writeFile(fixture, 'packages/render-core/src/worldLoader.ts', 'export const load = () => 1;\n');
+  writeFile(fixture, 'scripts/landing/viewer/scene.js', 'export const initScene = () => {};\n');
+
+  assert.deepStrictEqual(
+    zeroLegacyViolations(fixture),
+    [],
+    'clean fixture with canonical SSOT imports and test negative assertions must pass',
+  );
+
+  // 2. Retired file resurrection must fail
+  writeFile(fixture, 'packages/render-core/src/msftLod.ts', 'export const old = 1;\n');
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(fixture, 'scripts/landing/viewer/lod.js', 'export const old = 1;\n');
+  assert.deepStrictEqual(
+    retiredFileViolations(fixture).map((v) => v.file),
+    [
+      'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
+      'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
+      'packages/render-core/src/msftLod.ts',
+      'scripts/landing/viewer/lod.js',
+    ],
+  );
+  assert.ok(RETIRED_FILES.length >= 26, 'retired file registry covers all deleted legacy modules');
+
+  // 3. Retired legacy tokens in production source must fail
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/bad.ts',
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\n",
+  );
+  writeFile(
+    fixture,
+    'library/sdk/three/v185/worldPost.ts',
+    'export const post = new EffectComposer(renderer);\n',
+  );
+  writeFile(
+    fixture,
+    'packages/render-core/src/worldLoader.ts',
+    'const pass = new UnrealBloomPass();\n',
+  );
+  writeFile(
+    fixture,
+    'library/sdk/unity/v6/AshfoxRuntime.cs',
+    'renderer.SetPropertyBlock(mpb);\nrenderer.GetPropertyBlock(mpb);\n',
+  );
+  const tokenFindings = retiredTokenViolations(fixture).map((v) => `${v.file}:${v.token}`);
+  assert.deepStrictEqual(tokenFindings, [
+    'library/sdk/three/v185/worldPost.ts:EffectComposer',
+    'library/sdk/unity/v6/AshfoxRuntime.cs:SetPropertyBlock',
+    'library/sdk/unity/v6/AshfoxRuntime.cs:GetPropertyBlock',
+    'packages/engine-core/src/export/bad.ts:MSFT_lod',
+    'packages/engine-core/src/export/bad.ts:KHR_materials_ior',
+    'packages/engine-core/src/export/bad.ts:grass_lip',
+    'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
+  ]);
+
+  // 4. Duplicate clamp01 / fnv1a32 / mulberry32 declarations in engine-core/src must fail
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/dup.ts',
+    [
+      'const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);',
+      'function fnv1a32(s: string) { return s.length; }',
+      'export const mulberry32 = (seed: number) => () => seed;',
+    ].join('\n'),
+  );
+  assert.deepStrictEqual(
+    duplicateUtilityViolations(fixture).map((v) => `${v.file}:${v.line}:${v.name}`),
+    [
+      'packages/engine-core/src/export/dup.ts:1:clamp01',
+      'packages/engine-core/src/export/dup.ts:2:fnv1a32',
+      'packages/engine-core/src/export/dup.ts:3:mulberry32',
+    ],
+  );
+  assert.ok(zeroLegacyViolations(fixture).length > 0);
+} finally {
+  fs.rmSync(fixture, { recursive: true, force: true });
+}
+
+console.log('ashfox zero-legacy fixture tests ok');

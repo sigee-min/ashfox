@@ -208,5 +208,4 @@ module.exports = Object.freeze({
   extractAshfoxBlocks,
   loadStdFilesFromDisk,
   verifyBlocks,
-  walkMarkdownFiles,
 });

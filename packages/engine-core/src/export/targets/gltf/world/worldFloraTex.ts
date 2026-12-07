@@ -1,3 +1,4 @@
+import { clamp01 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -141,8 +142,6 @@ const bleedCellRgb = (rgba: Uint8Array, size: number): void => {
     }
   }
 };
-
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 type Pt2 = readonly [number, number];
 

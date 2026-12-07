@@ -167,5 +167,4 @@ module.exports = {
   applyRenderedThumbnails,
   attachWorldStructures,
   buildEntryRecord,
-  withVersion,
 };

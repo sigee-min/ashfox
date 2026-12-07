@@ -111,6 +111,5 @@ const serveStaticFile = (
 };
 
 module.exports = Object.freeze({
-  resolveContainedStaticFile,
   serveStaticFile,
 });

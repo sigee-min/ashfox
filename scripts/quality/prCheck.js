@@ -222,14 +222,10 @@ const main = () => {
 if (require.main === module) main();
 
 module.exports = Object.freeze({
-  BOT_BRANCH_PATTERN,
-  CHECKLIST_SECTIONS,
-  RELEASE_BRANCH_PATTERN,
   REQUIRED_SECTIONS,
   branchNameViolations,
   parseCliArgs,
   parseSections,
   prBodyViolations,
   pullRequestViolations,
-  stripHtmlComments,
 });

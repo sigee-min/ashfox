@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { walk } from './fs.mjs';
 
-export const retiredAuthoredContractTerms = [
+const retiredAuthoredContractTerms = [
   /\bminecraft-model\b/iu,
   /\bIntent Program\b/u,
   /\bintent-program(?:-v1)?\b/u,
@@ -40,7 +40,7 @@ export const retiredAuthoredContractTerms = [
   /\b(?:let ashfox|ashfox) derive (?:ids|pivots|uvs|texture pixels)\b/iu,
 ];
 
-export const retiredAuthoredStatementSyntax = [
+const retiredAuthoredStatementSyntax = [
   /(^|\n)[ \t]*use\s*\{/u,
   /(^|\n)[ \t]*usage\s*=/u,
   // `pattern blotch` owns texel scale; reject only the retired static form.
@@ -76,7 +76,7 @@ export const retiredAuthoredStatementSyntax = [
   /(^|\n)[ \t]*(?:annotate|assert)\b/iu,
 ];
 
-export const retiredCaptureModeTerms = [
+const retiredCaptureModeTerms = [
   /\b(?:createResultPng|createAnimatedGif|renderAnimatedGif|resultCaptureFile)\b/u,
   /\bkind\s*[:=]\s*['"](?:result|animation|history)['"]/iu,
   /\b(?:result|animation|history)[ _-]+capture\b/iu,

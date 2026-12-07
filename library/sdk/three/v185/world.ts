@@ -48,7 +48,7 @@ import {
 } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
 
-export function createWorldHandle(
+function createWorldHandle(
   manifest: AshfoxWorldManifest,
   worldBaseUrl: string | undefined,
   templates: AshfoxTemplateCache,

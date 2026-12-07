@@ -32,7 +32,7 @@ const WORLD_MAX_CONCURRENT_DECODES = 4;
 const WORLD_FRAME_COMMIT_BUDGET_MS = 2.5;
 const WORLD_MAX_CHUNKS_PER_FRAME = 2;
 
-export interface LoadedChunkRecord {
+interface LoadedChunkRecord {
   readonly handle: AshfoxWorldChunkHandle;
   readonly template: AshfoxTemplate;
   readonly url: string;

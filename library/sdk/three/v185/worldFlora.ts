@@ -632,55 +632,6 @@ function canDeduplicateMat(mat: THREE.Material | null | undefined): mat is THREE
   return mat.name !== 'world_water' && mat.name !== 'world_water_cascade';
 }
 
-function isExteriorHorizonTri(
-  pos: THREE.BufferAttribute,
-  norm: THREE.BufferAttribute | undefined,
-  matrix: THREE.Matrix4,
-  a: number,
-  b: number,
-  c: number,
-  half: number,
-): boolean {
-  const e = matrix.elements;
-  const wx = (i: number) =>
-    pos.getX(i) * e[0]! + pos.getY(i) * e[4]! + pos.getZ(i) * e[8]! + e[12]!;
-  const wz = (i: number) =>
-    pos.getX(i) * e[2]! + pos.getY(i) * e[6]! + pos.getZ(i) * e[10]! + e[14]!;
-  const [ax, az, bx, bz, cx, cz] = [wx(a), wz(a), wx(b), wz(b), wx(c), wz(c)];
-  if (
-    Math.max(Math.abs(ax), Math.abs(az), Math.abs(bx), Math.abs(bz), Math.abs(cx), Math.abs(cz)) >
-    half + 1e-3
-  ) {
-    return true;
-  }
-  if (!norm) return false;
-  const tx = (ax + bx + cx) / 3;
-  const tz = (az + bz + cz) / 3;
-  const onPerimeter =
-    Math.abs(Math.abs(tx) - half) < 1e-2 || Math.abs(Math.abs(tz) - half) < 1e-2;
-  return onPerimeter && norm.getX(a) * tx + norm.getZ(a) * tz < -1e-3;
-}
-
-export function stripInteriorHorizonOverlap(root: THREE.Object3D, half: number): void {
-  root.updateMatrixWorld(true);
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const geo = mesh.geometry;
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
-    const idx = geo.getIndex();
-    if (!pos || !idx) return;
-    const norm = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
-    const kept: number[] = [];
-    for (let i = 0; i < idx.count; i += 3) {
-      const [a, b, c] = [idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)];
-      if (isExteriorHorizonTri(pos, norm, mesh.matrixWorld, a, b, c, half)) kept.push(a, b, c);
-    }
-    if (kept.length === 0) mesh.visible = false;
-    else if (kept.length !== idx.count) geo.setIndex(kept);
-  });
-}
-
 /** Deduplicates named chunk materials across `worldRoot` and disposes superseded duplicates + textures. */
 export function deduplicateWorldMaterials(
   partRoot: THREE.Object3D,

@@ -15,14 +15,14 @@ export interface AshfoxWorldPostOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
 }
 
-export interface AshfoxWaterPostRegistry {
+interface AshfoxWaterPostRegistry {
   readonly meshes: Set<THREE.Mesh>;
   readonly mats: Set<THREE.ShaderMaterial>;
 }
 
 const WATER_COMPOSITE_LAYER = ASHFOX_WATER_COMPOSITE_LAYER;
 
-export function buildWorldGradeFragmentShader(
+function buildWorldGradeFragmentShader(
   waterTuning: AshfoxWaterTuningSpec = SDK_DEFAULT_WATER_TUNING,
 ): string {
   return `${buildGradeTuningHeader(waterTuning)}${worldGradeFragRaw}`;

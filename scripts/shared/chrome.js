@@ -74,7 +74,6 @@ const chromeLaunchArgs = ({
 ];
 
 module.exports = Object.freeze({
-  LINUX_GL_ARGS,
   chromeLaunchArgs,
   findChromeExecutable,
 });

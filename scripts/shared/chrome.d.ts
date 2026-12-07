@@ -1,5 +1,3 @@
-export declare const LINUX_GL_ARGS: readonly string[];
-
 export interface ChromeLaunchOptions {
   readonly profile: string;
   readonly width: number;
