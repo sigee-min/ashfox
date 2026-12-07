@@ -1,5 +1,5 @@
 import type { CardinalFacing } from '../../project/structure/contract';
-import { isPointOnBridgeDeck } from './bridgeDeck';
+import { bridgeDeckHeightAt, findBridgeDeckAt, isPointOnBridgeDeck } from './bridgeDeck';
 import type {
   WorldCompiledBridge,
   WorldCompiledCave,
@@ -56,6 +56,9 @@ const NEIGHBOR_8_STEPS: readonly (readonly [number, number])[] = [
   [-1, 1],
   [-1, -1],
 ];
+
+const sampleColY = (input: RoadSlabsInput, wx: number, wz: number): number =>
+  sampleVoxelColumnElevation(input.heights, input.gridSize, input.size, input.chunkSize, wx, wz);
 
 const colKey = (ix: number, iz: number): string => `${ix},${iz}`;
 
@@ -156,18 +159,10 @@ const tryAddRoadCol = (
   const gIdx = nearestGridIdx(input, wx, wz);
   const maskVal = input.roadMask[gIdx]!;
   if (maskVal < 0.52 || isColumnBlocked(input, ix, iz, occupiedCols)) return;
-  const colY = sampleVoxelColumnElevation(
-    input.heights,
-    input.gridSize,
-    input.size,
-    input.chunkSize,
-    wx,
-    wz,
-  );
   roadCols.set(key, {
     ix,
     iz,
-    colY,
+    colY: sampleColY(input, wx, wz),
     tile: resolveRoadSlopeTile(input.roadSurface[gIdx]!, maskVal),
     ownerId,
   });
@@ -199,13 +194,32 @@ const collectPolylineRoadCols = (
   }
 };
 
+const markCenterlineCells = (
+  points: readonly (readonly [number, number, number])[],
+  polylineCols: Set<string>,
+): void => {
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) * 2));
+    for (let s = 0; s <= steps; s += 1) {
+      const t = s / steps;
+      polylineCols.add(
+        colKey(Math.floor(a[0] + (b[0] - a[0]) * t), Math.floor(a[2] + (b[2] - a[2]) * t)),
+      );
+    }
+  }
+};
+
 const collectAllRoadCols = (
   input: RoadSlabsInput,
   occupiedCols: ReadonlySet<string>,
-): Map<string, RoadColInfo> => {
+): { readonly roadCols: Map<string, RoadColInfo>; readonly polylineCols: Set<string> } => {
   const roadCols = new Map<string, RoadColInfo>();
+  const polylineCols = new Set<string>();
   for (const road of input.roads) {
     if (road.routeKind === 'ferry') continue;
+    markCenterlineCells(road.points, polylineCols);
     collectPolylineRoadCols(
       road.points,
       road.width * 0.5 + 1.4,
@@ -217,11 +231,12 @@ const collectAllRoadCols = (
   }
   for (const s of input.settlements) {
     for (const lane of s.village?.lanes ?? []) {
+      markCenterlineCells(lane.points, polylineCols);
       const reach = lane.width * 0.5 + (lane.sidewalkWidthM ?? 0) + 1.3;
       collectPolylineRoadCols(lane.points, reach, lane.id, input, occupiedCols, roadCols);
     }
   }
-  return roadCols;
+  return { roadCols, polylineCols };
 };
 
 const uphillFacingDeg = (dx: number, dz: number): 0 | 90 | 180 | 270 => {
@@ -243,37 +258,39 @@ const hasUphillContinuation = (
   return false;
 };
 
+interface SlopeEmitCtx {
+  readonly input: RoadSlabsInput;
+  readonly roadCols: ReadonlyMap<string, RoadColInfo>;
+  readonly polylineCols: ReadonlySet<string>;
+  readonly occupiedCols: ReadonlySet<string>;
+  readonly curbSeen: Set<string>;
+  readonly stairs: WorldZ3VoxelStep[];
+  readonly roadShoulders: WorldZ3BlockColumn[];
+  readonly blocks: WorldZ3VoxelBlock[];
+}
+
 const emitFlankingRetainingCurbs = (
   col: RoadColInfo,
   facing: 0 | 90 | 180 | 270,
-  input: RoadSlabsInput,
-  roadCols: ReadonlyMap<string, RoadColInfo>,
-  occupiedCols: ReadonlySet<string>,
-  curbSeen: Set<string>,
-  roadShoulders: WorldZ3BlockColumn[],
-  blocks: WorldZ3VoxelBlock[],
+  ctx: SlopeEmitCtx,
 ): void => {
   const [px, pz] = facing === 90 || facing === 270 ? [0, 1] : [1, 0];
   for (const side of [-1, 1] as const) {
     const [sx, sz] = [col.ix + px * side, col.iz + pz * side];
     const sKey = colKey(sx, sz);
-    if (roadCols.has(sKey) || curbSeen.has(sKey) || isColumnBlocked(input, sx, sz, occupiedCols)) {
+    if (
+      ctx.roadCols.has(sKey) ||
+      ctx.curbSeen.has(sKey) ||
+      isColumnBlocked(ctx.input, sx, sz, ctx.occupiedCols)
+    ) {
       continue;
     }
-    const sideY = sampleVoxelColumnElevation(
-      input.heights,
-      input.gridSize,
-      input.size,
-      input.chunkSize,
-      sx + 0.5,
-      sz + 0.5,
-    );
+    const sideY = sampleColY(ctx.input, sx + 0.5, sz + 0.5);
     const isCut = sideY >= col.colY + 2;
-    const isDownhill = sideY <= col.colY;
-    if (!isCut && !isDownhill) continue;
-    curbSeen.add(sKey);
+    if (!isCut && sideY > col.colY) continue;
+    ctx.curbSeen.add(sKey);
     const [minY, maxY] = isCut ? [col.colY, sideY - 1] : [Math.max(sideY, col.colY - 3), col.colY];
-    roadShoulders.push({
+    ctx.roadShoulders.push({
       x: sx,
       z: sz,
       minY,
@@ -282,7 +299,7 @@ const emitFlankingRetainingCurbs = (
       ownerId: col.ownerId,
     });
     for (let y = minY; y <= maxY; y += 1) {
-      blocks.push({
+      ctx.blocks.push({
         x: sx,
         y,
         z: sz,
@@ -333,50 +350,42 @@ const planTopY = (col: RoadColInfo, plan: SlopePlan): number => {
 const neighborWalkTopY = (
   ix: number,
   iz: number,
-  input: RoadSlabsInput,
-  roadCols: ReadonlyMap<string, RoadColInfo>,
+  ctx: SlopeEmitCtx,
   plans: ReadonlyMap<string, SlopePlan>,
 ): number | undefined => {
   const key = colKey(ix, iz);
-  const nb = roadCols.get(key);
+  const nb = ctx.roadCols.get(key);
   if (nb) return planTopY(nb, plans.get(key)!);
   const [wx, wz] = [ix + 0.5, iz + 0.5];
-  if (input.roadMask[nearestGridIdx(input, wx, wz)]! < 0.35) return undefined;
-  return sampleVoxelColumnElevation(
-    input.heights,
-    input.gridSize,
-    input.size,
-    input.chunkSize,
-    wx,
-    wz,
-  );
+  if (!ctx.polylineCols.has(key) && ctx.input.roadMask[nearestGridIdx(ctx.input, wx, wz)]! < 0.35) {
+    return undefined;
+  }
+  const deck = findBridgeDeckAt(ctx.input.bridges, wx, wz);
+  if (deck) return bridgeDeckHeightAt(deck, wx, wz);
+  const tun = ctx.input.caves?.length ? sampleRoadTunnelFloorAt(ctx.input.caves, wx, wz) : null;
+  return tun ?? sampleColY(ctx.input, wx, wz);
 };
 
 const minRoadNeighborTopY = (
   col: RoadColInfo,
-  input: RoadSlabsInput,
-  roadCols: ReadonlyMap<string, RoadColInfo>,
+  ctx: SlopeEmitCtx,
   plans: ReadonlyMap<string, SlopePlan>,
 ): number => {
   let minNb = Infinity;
   for (const [dx, dz] of NEIGHBOR_8_STEPS) {
-    const ny = neighborWalkTopY(col.ix + dx, col.iz + dz, input, roadCols, plans);
+    const ny = neighborWalkTopY(col.ix + dx, col.iz + dz, ctx, plans);
     if (ny !== undefined && ny < minNb) minNb = ny;
   }
   return minNb;
 };
 
-const demoteUnsafeSlopePlans = (
-  input: RoadSlabsInput,
-  roadCols: ReadonlyMap<string, RoadColInfo>,
-  plans: Map<string, SlopePlan>,
-): void => {
+const demoteUnsafeSlopePlans = (ctx: SlopeEmitCtx, plans: Map<string, SlopePlan>): void => {
   for (let pass = 0; pass < 6; pass += 1) {
     let changed = false;
-    for (const [key, col] of roadCols) {
+    for (const [key, col] of ctx.roadCols) {
       const plan = plans.get(key)!;
       if (plan.kind === 'flat') continue;
-      const minNb = minRoadNeighborTopY(col, input, roadCols, plans);
+      const minNb = minRoadNeighborTopY(col, ctx, plans);
       if (planTopY(col, plan) - minNb <= 1.0 + 1e-4) continue;
       plan.kind = plan.kind === 'stair' && col.colY + 0.5 - minNb <= 1.0 + 1e-4 ? 'slab' : 'flat';
       changed = true;
@@ -385,20 +394,10 @@ const demoteUnsafeSlopePlans = (
   }
 };
 
-const emitPlannedSlopeCol = (
-  col: RoadColInfo,
-  slope: SlopePlan,
-  input: RoadSlabsInput,
-  roadCols: ReadonlyMap<string, RoadColInfo>,
-  occupiedCols: ReadonlySet<string>,
-  curbSeen: Set<string>,
-  stairs: WorldZ3VoxelStep[],
-  roadShoulders: WorldZ3BlockColumn[],
-  blocks: WorldZ3VoxelBlock[],
-): void => {
+const emitPlannedSlopeCol = (col: RoadColInfo, slope: SlopePlan, ctx: SlopeEmitCtx): void => {
   if (slope.kind === 'flat') return;
   if (slope.kind === 'slab') {
-    blocks.push({
+    ctx.blocks.push({
       x: col.ix,
       y: col.colY,
       z: col.iz,
@@ -412,14 +411,14 @@ const emitPlannedSlopeCol = (
     return;
   }
   const facing = uphillFacingDeg(slope.upDx, slope.upDz);
-  stairs.push({
+  ctx.stairs.push({
     x: col.ix,
     y: col.colY,
     z: col.iz,
     facing: degToCardinal(facing),
     ownerId: col.ownerId,
   });
-  blocks.push({
+  ctx.blocks.push({
     x: col.ix,
     y: col.colY,
     z: col.iz,
@@ -430,16 +429,7 @@ const emitPlannedSlopeCol = (
     kind: 'staircase',
     ownerId: col.ownerId,
   });
-  emitFlankingRetainingCurbs(
-    col,
-    facing,
-    input,
-    roadCols,
-    occupiedCols,
-    curbSeen,
-    roadShoulders,
-    blocks,
-  );
+  emitFlankingRetainingCurbs(col, facing, ctx);
 };
 
 /**
@@ -453,26 +443,23 @@ export const collectRoadSlopeBlocks = (
   roadShoulders: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  const roadCols = collectAllRoadCols(input, occupiedCols);
+  const { roadCols, polylineCols } = collectAllRoadCols(input, occupiedCols);
   if (roadCols.size === 0) return;
+  const ctx: SlopeEmitCtx = {
+    input,
+    roadCols,
+    polylineCols,
+    occupiedCols,
+    curbSeen: new Set<string>(),
+    stairs,
+    roadShoulders,
+    blocks,
+  };
   const plans = new Map<string, SlopePlan>();
   for (const [key, col] of roadCols) {
     const s = classifyRoadColSlope(col, roadCols);
     plans.set(key, { kind: s.kind, upDx: s.upDx, upDz: s.upDz });
   }
-  demoteUnsafeSlopePlans(input, roadCols, plans);
-  const curbSeen = new Set<string>();
-  for (const [key, col] of roadCols) {
-    emitPlannedSlopeCol(
-      col,
-      plans.get(key)!,
-      input,
-      roadCols,
-      occupiedCols,
-      curbSeen,
-      stairs,
-      roadShoulders,
-      blocks,
-    );
-  }
+  demoteUnsafeSlopePlans(ctx, plans);
+  for (const [key, col] of roadCols) emitPlannedSlopeCol(col, plans.get(key)!, ctx);
 };
