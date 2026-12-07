@@ -12,4 +12,7 @@ model drum_mallet {
   connect holder.mount -> mallet.grip;
   anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -7.5u); kind = tip; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "drum_mallet"; kind = onehand_melee; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

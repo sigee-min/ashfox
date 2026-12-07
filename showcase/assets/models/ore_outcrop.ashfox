@@ -85,4 +85,7 @@ model ore_outcrop {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = rock.RockSkeleton;
   use rock.OreOutcrop(vein_scale = 1.0) as outcrop { skeleton = rock.RockRig; skin = mineral_vein; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

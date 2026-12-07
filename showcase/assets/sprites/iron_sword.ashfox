@@ -4,7 +4,6 @@ sprite iron_sword {
 
   profile = item;
   canvas = (128px, 128px);
-  palette {}
 
   blade blade_body {
     from = (42px, 86px);

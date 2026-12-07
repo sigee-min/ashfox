@@ -10,7 +10,7 @@ module wing {
     chart feather_b box { coverage = opaque; }
     chart feather_c box { coverage = opaque; }
     chart tip box { coverage = opaque; }
-    chart plume flat { coverage = binary; }
+    chart plume flat { coverage = opaque; }
     material = double;
   }
 

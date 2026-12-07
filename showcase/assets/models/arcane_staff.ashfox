@@ -62,4 +62,7 @@ model arcane_staff {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-1.2u, 0u, -3.0u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -18.5u); projectile_id = "ashfox:arcane_orb"; speed = 28.0; sfx = "ashfox:arcane_cast"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "arcane_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

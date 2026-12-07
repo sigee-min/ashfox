@@ -32,4 +32,7 @@ model town_signpost {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = town.TownPropSkeleton;
   use town.Signpost(height_scale = 1.0) as main { skeleton = town.TownPropRig; skin = road_sign; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

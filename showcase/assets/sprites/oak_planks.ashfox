@@ -4,7 +4,6 @@ sprite oak_planks {
 
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
   fill timber_base {
     material = wood.oak_timber;
     pattern plank { height = 16px; joint = 1px; seed = 23; mortar_material = wood.oak_joint; }

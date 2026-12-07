@@ -6,7 +6,7 @@ model sky_harpy {
   import "std/model/anatomy/tail" as tail_kit;
   import "std/model/anatomy/limb" as limb;
   import "std/model/face/eagle" as eagle;
-  import "std/model/motion/locomotion" as loco;
+  import "std/model/motion/winged" as winged_anim;
   import "std/core/hook/world" as world_hook;
   import "std/core/hook/combat" as combat_hook;
 
@@ -73,7 +73,7 @@ model sky_harpy {
       chart feather_b box { fill = ivory; roughness = 0.80; grain = soft; pattern border { paint = slate; width = 1px; edges = top; } }
       chart feather_c box { fill = slate; roughness = 0.78; grain = soft; }
       chart tip box { fill = dark; roughness = 0.68; grain = none; pattern border { paint = ivory; width = 1px; edges = top; } }
-      chart plume flat { coverage = 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111; fill = ivory; roughness = 0.80; grain = soft; }
+      chart plume flat { fill = ivory; roughness = 0.80; grain = soft; }
       tone painterly;
     }
   }
@@ -179,7 +179,7 @@ model sky_harpy {
 
   settings { density = 16; forward = north; profile = creature; }
   skeleton = winged.WingedSkeleton;
-  motions = [idle, loco.wing_glide, wing_flap];
+  motions = [idle, winged_anim.wing_glide, wing_flap];
   use HarpyBody as harpy { skeleton = winged.WingedRig; skin = harpy_skin; face_surf = eagle.eagle_fierce; }
   use head_kit.EagleHead as eagle_head { skin = head_skin; }
   use wing.FeatheredWingLeft as wl { skin = wing_skin; }
@@ -196,4 +196,7 @@ model sky_harpy {
 
   anchor harpy_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "sky_harpy"; }
   cue wing_gust : combat_hook.HitboxArc { clip = wing_flap; at = 0.2s..0.5s; arc_deg = 140deg; reach = 22u; damage = 14; damage_type = blunt; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

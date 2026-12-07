@@ -4,7 +4,6 @@ sprite arcane_ingot {
 
   profile = item;
   canvas = (128px, 128px);
-  palette {}
 
   polygon crystal_spire_l {
     points = [(28px, 54px), (44px, 18px), (60px, 48px), (48px, 74px)];

@@ -23,4 +23,7 @@ model hand_bomb {
   connect holder.mount -> bomb.grip;
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -2.5u); projectile_id = "ashfox:powder_bomb"; speed = 20.0; sfx = "ashfox:mortar_thump"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "hand_bomb"; kind = throwable; hands = 1; motion_set = "onehand_melee"; socket = "off_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

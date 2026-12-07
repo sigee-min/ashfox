@@ -47,4 +47,7 @@ model raider_shield {
   use RaiderShieldBody as main { skeleton = wpn.GripPropRig; skin = shield_skin; }
   anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (-2.5u, 0u, 0u); kind = tip; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "raider_shield"; kind = shield; hands = 1; motion_set = "shield"; socket = "off_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

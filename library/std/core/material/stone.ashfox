@@ -15,39 +15,4 @@ module stone {
     normal_strength: ratio = 0.48;
     edge_wear: ratio = 0.25;
   }
-
-  export surface contract StoneSurface {
-    chart block box { coverage = opaque; }
-    chart trim box { coverage = opaque; }
-    material = opaque;
-  }
-
-  export surface dressed_stone: StoneSurface {
-    material opaque {
-      roughness = 0.82;
-      metallic = 0.0;
-      roughness_variation = 0.12;
-      normal_strength = 0.48;
-      edge_wear = 0.25;
-    }
-    texture atlas {
-      density = 2;
-      background = void; background_alpha = 255;
-      palette {
-        void = #282b30;
-        stone = (#3d4047, #686d78, #989ea8);
-        trim = (#4c5059, #7d838f, #adb3bf);
-      }
-      chart block box {
-        fill = stone;
-        grain = clustered;
-        pattern blotch { paint = trim; scale = (2px, 2px, 2px); density = 0.3; phase = 0; }
-        pattern ao { strength = 0.48; radius = 0.8u; }
-      }
-      chart trim box {
-        fill = trim;
-        pattern border { paint = stone; width = 1px; }
-      }
-    }
-  }
 }

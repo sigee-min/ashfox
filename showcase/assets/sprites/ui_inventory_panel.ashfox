@@ -5,7 +5,6 @@ sprite ui_inventory_panel {
   profile = ui_9slice;
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
-  palette {}
 
   round_rect frame_outer {
     x = 4px;

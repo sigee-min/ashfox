@@ -70,4 +70,7 @@ model knight_sword {
   skeleton = wpn.WeaponSkeleton;
   use AltarStand as stand { skeleton = wpn.WeaponRig; skin = altar_stand; }
   use wpn.Broadsword as sword { skeleton = wpn.WeaponRig; skin = knight_steel; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

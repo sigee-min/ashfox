@@ -9,7 +9,7 @@ model spore_shroom {
     chart toe box { coverage = opaque; }
     chart collar box { coverage = opaque; }
     chart stem box { coverage = opaque; }
-    chart frill flat { coverage = binary; }
+    chart frill flat { coverage = opaque; }
     chart cap box { coverage = opaque; }
     chart dome box { coverage = opaque; }
     chart spot_f box { coverage = opaque; }
@@ -31,7 +31,7 @@ model spore_shroom {
       chart toe box { fill = cream_dark; roughness = 0.86; grain = soft; }
       chart collar box { fill = cream; roughness = 0.84; grain = soft; pattern border { paint = cream_dark; width = 1px; edges = bottom; } }
       chart stem box { fill = cream; roughness = 0.84; grain = soft; pattern gradient { to = cream_dark; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.4; radius = 0.7u; } face north { stamp shroom_face { at = (4px, 4px); protect = true; } } }
-      chart frill flat { coverage = 111111111111111111111111111111111111; fill = cream_dark; roughness = 0.86; grain = soft; pattern border { paint = cream; width = 1px; edges = all; } }
+      chart frill flat { fill = cream_dark; roughness = 0.86; grain = soft; pattern border { paint = cream; width = 1px; edges = all; } }
       chart cap box { fill = cap_red; roughness = 0.72; grain = clustered; pattern gradient { to = cap_deep; axis = y; space = local; soft = 0.25; } pattern border { paint = spot_pale; width = 1px; edges = bottom; } }
       chart dome box { fill = cap_red; roughness = 0.72; grain = clustered; pattern gradient { to = cap_deep; axis = y; space = local; soft = 0.25; } }
       chart spot_f box { fill = spot_pale; roughness = 0.78; grain = none; pattern border { paint = cream_dark; width = 1px; edges = all; } }
@@ -76,4 +76,7 @@ model spore_shroom {
   motions = [idle, cute.hop_bounce, cute.squish_hit, cute.poof_die];
   use ShroomBody as shroom { skeleton = mushroom.MushroomRig; skin = shroom_skin; }
   anchor shroom_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "spore_shroom"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

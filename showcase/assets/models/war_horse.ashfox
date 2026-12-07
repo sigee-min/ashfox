@@ -3,7 +3,6 @@ model war_horse{
 import "std/model/rig/quadruped" as quad;
 import "std/model/anatomy/quadruped_body" as body;
 import "std/model/motion/idle" as idle_kit;
-import "std/model/motion/locomotion" as loco;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
 skeleton HorseSkeleton implements quad.QuadrupedRig{
@@ -82,8 +81,8 @@ skeleton=HorseSkeleton;
 motions=[
 idle_kit.quad_idle,
 quad_anim.quad_walk,
-loco.quad_trot,
-loco.quad_run,
+quad_anim.quad_trot,
+quad_anim.quad_run,
 quad_anim.quad_gallop,
 quad_anim.quad_rest,
 quad_anim.quad_hit_flinch,
@@ -142,4 +141,7 @@ skin=war_saddle_skin;
 }
 connect horse.saddle_mount -> saddle.mount;
 anchor horse_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=10.0;tag="war_horse";}
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

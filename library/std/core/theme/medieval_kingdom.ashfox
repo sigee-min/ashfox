@@ -1,39 +1,6 @@
 ashfox 1
 // Cross-domain world theme art bible: medieval kingdom (warm timber, dressed limestone, forged iron, amber hearth)
 module medieval_kingdom {
-  export design ThemePalette {
-    primary: color = #7c828c;
-    secondary: color = #7a5438;
-    accent: color = #cfa042;
-    wood_shadow: color = #4a3222;
-    wood_base: color = #7a5438;
-    wood_light: color = #a67853;
-    stone_shadow: color = #484c54;
-    stone_base: color = #7c828c;
-    stone_light: color = #adb3bd;
-    metal_shadow: color = #3b3f47;
-    metal_base: color = #636b78;
-    metal_light: color = #959ead;
-  }
-
-  export design ThemePbr {
-    wood_roughness: ratio = 0.68;
-    wood_metallic: ratio = 0.0;
-    stone_roughness: ratio = 0.82;
-    stone_metallic: ratio = 0.0;
-    metal_roughness: ratio = 0.34;
-    metal_metallic: ratio = 0.88;
-    accent_roughness: ratio = 0.28;
-    accent_metallic: ratio = 0.90;
-  }
-
-  export design ThemeVfx {
-    core: color = #fff1b8;
-    mid: color = #eb7a28;
-    outer: color = #9e2d1b;
-    smoke: color = #3a2b29;
-  }
-
   export design ThemeArch {
     roof_style: string = "gable";
     trim_profile: string = "medieval";

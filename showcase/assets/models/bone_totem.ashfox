@@ -13,4 +13,7 @@ model bone_totem {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-1.2u, -0.8u, -3.5u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (5.2u, -4u, -9.6u); projectile_id = "ashfox:spirit_hex"; speed = 18.0; spread_deg = 2deg; gravity = 0.0; sfx = "ashfox:arcane_cast"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "bone_totem"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

@@ -2,7 +2,6 @@ ashfox 1
 model red_fox{
 import "std/model/rig/quadruped" as quad;
 import "std/model/motion/idle" as idle_kit;
-import "std/model/motion/locomotion" as loco;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
 import "fox_fur/fur" as fur;
@@ -121,7 +120,10 @@ expression face{at 0s=neutral;at 1.88s..2.00s=blink;}
 }
 settings{density=16;forward=north;profile=creature;}
 skeleton=quad.QuadrupedSkeleton;
-motions=[idle_kit.quad_idle,quad_anim.quad_walk,loco.quad_trot,quad_anim.quad_gallop,quad_anim.quad_bite,tail_wag];
+motions=[idle_kit.quad_idle,quad_anim.quad_walk,quad_anim.quad_trot,quad_anim.quad_gallop,quad_anim.quad_bite,tail_wag];
 use RedFoxBody as fox{skeleton=quad.QuadrupedRig;skin=clean_fox_fur;}
 anchor woodland_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=8.0;tag="red_fox";}
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

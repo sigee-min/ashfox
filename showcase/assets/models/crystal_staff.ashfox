@@ -49,4 +49,7 @@ model crystal_staff {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-0.8u, 0u, -3.5u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -16.5u); projectile_id = "ashfox:sun_bolt"; speed = 26.0; sfx = "ashfox:storm"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "crystal_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

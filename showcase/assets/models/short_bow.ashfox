@@ -36,4 +36,7 @@ model short_bow {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, 2.5u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -4u); projectile_id = "ashfox:oak_arrow"; speed = 34.0; sfx = "ashfox:bow_twang"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "short_bow"; kind = bow; hands = 2; motion_set = "bow"; socket = "off_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

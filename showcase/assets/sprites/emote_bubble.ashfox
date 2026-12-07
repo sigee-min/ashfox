@@ -4,7 +4,6 @@ sprite emote_bubble {
 
   profile = icon;
   canvas = (128px, 128px);
-  palette {}
 
   round_rect frame_outer {
     x = 16px;

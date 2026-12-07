@@ -84,4 +84,7 @@ model gelatin_slime {
   motions = [idle, bounce_hop];
   use SlimeBody as gelatin { skeleton = slime.SlimeRig; skin = slime_skin; face_surf = slime_face.slime_cute; }
   anchor slime_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "gelatin_slime"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

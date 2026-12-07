@@ -19,4 +19,7 @@ model goblin_raider {
   cue blade_arc : combat_hook.HitboxArc { clip = slash; at = 0.2s..0.45s; reach = 18u; damage = 16; damage_type = slash; }
   anchor loot_drop : loot_hook.ItemDrop { bone = pelvis; item_id = "ashfox:iron_sword"; chance = 0.25; }
   meta ai_profile : combat_hook.CombatStateMeta { aggro_range = 16.0; leash_range = 36.0; attack_cooldown = 1.4s; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

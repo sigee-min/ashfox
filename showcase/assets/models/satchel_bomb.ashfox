@@ -38,4 +38,7 @@ model satchel_bomb {
   use SatchelBombBody as main { skeleton = wpn.GripPropRig; skin = bomb_skin; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 3u, -2u); projectile_id = "ashfox:pipe_bomb"; speed = 22.0; sfx = "ashfox:storm"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "satchel_bomb"; kind = throwable; hands = 1; motion_set = "onehand_melee"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

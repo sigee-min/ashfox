@@ -24,4 +24,7 @@ model siege_brazier {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = siege.SiegePropSkeleton;
   use siege.Brazier(bowl_scale = 1.0) as main { skeleton = siege.SiegePropRig; skin = brazier_skin; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

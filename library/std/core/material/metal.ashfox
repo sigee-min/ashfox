@@ -15,41 +15,4 @@ module metal {
     normal_strength: ratio = 0.35;
     edge_wear: ratio = 0.35;
   }
-
-  export surface contract MetalSurface {
-    chart plate box { coverage = opaque; }
-    chart rivet box { coverage = opaque; }
-    material = double;
-  }
-
-  export surface forged_iron: MetalSurface {
-    material double {
-      roughness = 0.34;
-      metallic = 0.88;
-      roughness_variation = 0.10;
-      normal_strength = 0.35;
-      edge_wear = 0.35;
-    }
-    texture atlas {
-      density = 2;
-      background = void; background_alpha = 255;
-      palette {
-        void = #2a3038;
-        iron = (#3b424a, #727e8a, #b0bcc7);
-        rivet = (#4d555e, #8a95a1, #c7d1db);
-      }
-      chart plate box {
-        fill = iron;
-        grain = brushed;
-        pattern gradient { to = rivet; axis = y; space = local; soft = 0.2; }
-        pattern ao { strength = 0.45; radius = 0.8u; }
-      }
-      chart rivet box {
-        fill = rivet;
-        normal_strength = 0.45;
-        edge_wear = 0.40;
-        pattern border { paint = iron; width = 1px; }
-      }
-    }
-  }
 }

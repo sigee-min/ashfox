@@ -179,4 +179,7 @@ model goblin_sapper {
   use SapperBody as sapper { skeleton = biped.BipedRig; skin = sapper_skin; face_surf = goblin_face.goblin_fierce; }
   use head_kit.GoblinHead as gob_head { skin = head_skin; }
   connect sapper.head_mount -> gob_head.mount;
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

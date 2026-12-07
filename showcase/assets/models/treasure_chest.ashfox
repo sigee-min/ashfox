@@ -98,4 +98,7 @@ model treasure_chest {
 
   anchor chest_loot : loot_hook.LootChest { bone = root; table = "ashfox:dungeon/rare"; tier = rare; min_rolls = 2; max_rolls = 5; facing = north; }
   meta drop_meta : loot_hook.DropTableMeta { table_id = "ashfox:dungeon/rare"; luck_bonus = 0.35; unique_once = false; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

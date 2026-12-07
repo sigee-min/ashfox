@@ -116,7 +116,7 @@ const anatomyCases: readonly [
 for (const [spec, sock, surf, comp, boxes, flats] of anatomyCases) {
   const chartBlocks = [
     ...boxes.map((c) => `chart ${c} box { fill = tone; }`),
-    ...flats.map((c) => `chart ${c} flat { fill = tone; coverage = ${'1'.repeat(8 * 20)}; }`),
+    ...flats.map((c) => `chart ${c} flat { fill = tone; }`),
   ].join(' ');
   assertOk(
     spec,

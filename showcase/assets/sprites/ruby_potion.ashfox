@@ -4,7 +4,6 @@ sprite ruby_potion {
 
   profile = item;
   canvas = (128px, 128px);
-  palette {}
 
   capsule cork {
     from = (64px, 15px);

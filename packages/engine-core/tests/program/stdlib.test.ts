@@ -129,13 +129,7 @@ const assertOk = (spec: string, entryName: string, entryPath: string, source: st
 
 // 3. Compile all remaining core stdlib modules across all domains.
 const corePaletteCases: readonly [string, string, string, string, string][] = [
-  [
-    'std/core/palette/medieval',
-    'CastleStone',
-    'limestone_shadow',
-    'limestone_base',
-    'limestone_light',
-  ],
+  ['std/core/palette/medieval', 'GuildTimber', 'oak_shadow', 'oak_base', 'oak_light'],
   ['std/core/palette/element', 'FlamePalette', 'flame_edge', 'flame_mid', 'ember_core'],
   ['std/core/palette/nature', 'WoodlandFoliage', 'canopy_shadow', 'canopy_base', 'canopy_light'],
 ];
@@ -148,26 +142,31 @@ for (const [spec, designName, cShadow, cBase, cLight] of corePaletteCases) {
   );
 }
 
-const coreMaterialCases: readonly [string, string, string, string, string][] = [
-  ['std/core/material/metal', 'MetalSurface', 'forged_iron', 'plate', 'rivet'],
-  ['std/core/material/wood', 'WoodSurface', 'oak_timber', 'plank', 'bark'],
-  ['std/core/material/stone', 'StoneSurface', 'dressed_stone', 'block', 'trim'],
-  ['std/core/material/fabric', 'FabricSurface', 'woven_cloth', 'cloth', 'hem'],
+const coreMaterialParamCases: readonly [string, string, string, string, string][] = [
+  ['std/core/material/metal', 'MetalParams', 'iron_shadow', 'iron_base', 'iron_light'],
+  ['std/core/material/stone', 'StoneParams', 'cobble_shadow', 'cobble_base', 'cobble_light'],
+  ['std/core/material/fabric', 'FabricParams', 'linen_shadow', 'linen_base', 'linen_light'],
 ];
-for (const [spec, surfContract, surfName, c1, c2] of coreMaterialCases) {
+for (const [spec, paramsName, cShadow, cBase, cLight] of coreMaterialParamCases) {
   assertOk(
     spec,
     'mat_test',
     'models/mat_test.ashfox',
-    `ashfox 1\nmodel mat_test {\n  import "${spec}" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  component C { requires rig s: R; requires surface u: mat.${surfContract}; bind bone root to s.root; geometry { bone root { cube a { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.${c1}; } cube b { origin = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = u.${c2}; } } } }\n  use C as main { s = R; u = mat.${surfName}; }\n}`,
+    `ashfox 1\nmodel mat_test {\n  import "${spec}" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  surface contract SC { chart box_part box { coverage = opaque; } material = opaque; }\n  surface surf: SC { material opaque { roughness = mat.${paramsName}.roughness; normal_strength = mat.${paramsName}.normal_strength; edge_wear = mat.${paramsName}.edge_wear; } texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282828; tint = (mat.${paramsName}.${cShadow}, mat.${paramsName}.${cBase}, mat.${paramsName}.${cLight}); } chart box_part box { fill = tint; } } }\n  component C { requires rig s: R; requires surface u: SC; bind bone root to s.root; geometry { bone root { cube b { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.box_part; } } } }\n  use C as main { s = R; u = surf; }\n}`,
   );
 }
+assertOk(
+  'std/core/material/wood',
+  'mat_test',
+  'models/mat_test.ashfox',
+  `ashfox 1\nmodel mat_test {\n  import "std/core/material/wood" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  component C { requires rig s: R; requires surface u: mat.WoodSurface; bind bone root to s.root; geometry { bone root { cube a { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.plank; } cube b { origin = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = u.bark; } } } }\n  use C as main { s = R; u = mat.oak_timber; }\n}`,
+);
 
 for (const [spec, hookLine] of [
   ['world', 'anchor p : h.SpawnPoint { at = (2b, 1b, 2b); kind = npc; }'],
   ['combat', 'anchor p : h.ProjectileMuzzle { at = (2b, 1b, 2b); projectile_id = "arrow"; }'],
   ['loot', 'anchor p : h.LootChest { at = (2b, 1b, 2b); table = "dungeon/basic"; }'],
-  ['director', 'anchor p : h.RescueBeacon { at = (2b, 1b, 2b); beacon_id = "extract"; }'],
+  ['director', 'anchor p : h.PanicEventTrigger { at = (2b, 1b, 2b); event_id = "raid"; }'],
 ] as const) {
   assertOk(
     `std/core/hook/${spec}`,
