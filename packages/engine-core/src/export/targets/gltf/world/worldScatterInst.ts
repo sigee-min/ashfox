@@ -1,24 +1,14 @@
 import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import { buildProceduralPropLod1Bundle, buildProceduralPropLod2Bundle } from './worldPropLod2';
-import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
-import { compilePropPrimitive, instanceScale, type ScatterMatFactories } from './worldScatter';
+import type { PropGeometry } from './worldPropVoxels';
+import { compilePropPrimitive, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 
 const COALESCE_VERT_BUDGET = 10_000;
 const MIN_GPU_INSTANCE_COUNT = 4;
 
-type PropPart = PropGeometry & { readonly uv1?: readonly number[] };
-type PropBundleView = {
-  readonly trunk: PropPart;
-  readonly leafBlocks: PropPart | null;
-};
-
-const bundleVertCount = (b: PropBundleView): number =>
-  (b.trunk.positions.length + (b.leafBlocks?.positions.length ?? 0)) / 3;
-
-/** Splits dense repeated species (>=4 instances, >10k total verts) into GPU-instanced batches. */
+/** Splits dense repeated custom props (>=4 instances, >10k total verts) into GPU-instanced batches. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
 ): {
@@ -34,7 +24,7 @@ export const partitionScatterByCost = (
   const instancedGroups: [string, InstancedWorldProp[]][] = [];
   const coalesced: InstancedWorldProp[] = [];
   for (const [asset, group] of byAsset) {
-    const verts = bundleVertCount(resolvePropBundle(asset));
+    const verts = resolvePropBundle(asset).trunk.positions.length / 3;
     if (group.length >= MIN_GPU_INSTANCE_COUNT && verts * group.length > COALESCE_VERT_BUDGET) {
       instancedGroups.push([asset, group]);
     } else {
@@ -44,15 +34,11 @@ export const partitionScatterByCost = (
   return { instancedGroups, coalesced };
 };
 
-const buildGroupAttributes = (
-  group: readonly InstancedWorldProp[],
-  species: string,
-  writer: GltfBinaryWriter,
-) => {
+const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: GltfBinaryWriter) => {
   const [tr, ro, sc]: [number[], number[], number[]] = [[], [], []];
   for (const inst of group) {
     const rq = quaternionFromEuler([0, (inst.rotationY * 180) / Math.PI, 0]);
-    const [sx, sy, sz] = instanceScale(inst, species);
+    const [sx, sy, sz] = instanceScale(inst);
     tr.push(inst.position[0], inst.position[1], inst.position[2]);
     ro.push(rq[0], rq[1], rq[2], rq[3]);
     sc.push(sx, sy, sz);
@@ -67,113 +53,32 @@ const buildGroupAttributes = (
 const emitInstancedRoleNode = (
   name: string,
   meshName: string,
-  part: PropPart,
-  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
+  part: PropGeometry,
+  attributes: {
+    readonly TRANSLATION: number;
+    readonly ROTATION: number;
+    readonly SCALE: number;
+  },
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
   materialIdx: number,
-  role: 'scatter_solid' | 'leaf_shell',
   castShadow: boolean,
 ): number => {
-  const prim = compilePropPrimitive(writer, part, materialIdx, part.uv1);
+  const prim = compilePropPrimitive(writer, part, materialIdx);
   const meshIdx =
     meshes.push({
       name: meshName,
       primitives: [prim],
-      extras: { ashfoxRole: role, ashfoxCastShadow: castShadow },
+      extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
     }) - 1;
   return (
     nodes.push({
       name,
       mesh: meshIdx,
       extensions: { EXT_mesh_gpu_instancing: { attributes } },
-      extras: { ashfoxRole: role, ashfoxCastShadow: castShadow },
+      extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
     }) - 1
-  );
-};
-
-const emitInstancedBundle = (
-  name: string,
-  meshName: string,
-  bundle: PropBundleView,
-  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  targetChildren: number[],
-  materialIdx: number,
-  mats: ScatterMatFactories,
-  castShadow: boolean,
-): number => {
-  targetChildren.push(
-    emitInstancedRoleNode(
-      name,
-      meshName,
-      bundle.trunk,
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      materialIdx,
-      'scatter_solid',
-      castShadow,
-    ),
-  );
-  if (!bundle.leafBlocks || !mats.leafBlock) return 1;
-  targetChildren.push(
-    emitInstancedRoleNode(
-      `${name}_leaves`,
-      `${meshName}_leaves`,
-      bundle.leafBlocks,
-      attributes,
-      writer,
-      meshes,
-      nodes,
-      mats.leafBlock(),
-      'leaf_shell',
-      false,
-    ),
-  );
-  return 2;
-};
-
-const emitInstancedLod12 = (
-  asset: string,
-  _bundle: PropBundleView,
-  attributes: { readonly TRANSLATION: number; readonly ROTATION: number; readonly SCALE: number },
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  nodes: GltfNode[],
-  tierChildren: readonly [number[], number[], number[]],
-  materialIdx: number,
-  mats: ScatterMatFactories,
-): void => {
-  emitInstancedBundle(
-    `inst_${asset}_LOD1`,
-    `scatter_${asset}_LOD1`,
-    buildProceduralPropLod1Bundle(asset),
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    tierChildren[1],
-    materialIdx,
-    mats,
-    true,
-  );
-  emitInstancedBundle(
-    `inst_${asset}_LOD2`,
-    `scatter_${asset}_LOD2`,
-    buildProceduralPropLod2Bundle(asset),
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    tierChildren[2],
-    materialIdx,
-    mats,
-    false,
   );
 };
 
@@ -186,33 +91,24 @@ export const emitGpuInstancedGroup = (
   nodes: GltfNode[],
   tierChildren: readonly [number[], number[], number[]],
   materialIdx: number,
-  mats: ScatterMatFactories,
 ): number => {
-  const bundle = resolvePropBundle(asset);
-  const attributes = buildGroupAttributes(group, classifyPropAsset(asset).species, writer);
-  const lod0Draws = emitInstancedBundle(
-    `inst_${asset}`,
-    `scatter_${asset}`,
-    bundle,
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    tierChildren[0],
-    materialIdx,
-    mats,
-    true,
-  );
-  emitInstancedLod12(
-    asset,
-    bundle,
-    attributes,
-    writer,
-    meshes,
-    nodes,
-    tierChildren,
-    materialIdx,
-    mats,
-  );
-  return lod0Draws;
+  const { trunk } = resolvePropBundle(asset);
+  const attributes = buildGroupAttributes(group, writer);
+  for (const tier of [0, 1, 2] as const) {
+    const suffix = tier === 0 ? '' : `_LOD${tier}`;
+    tierChildren[tier].push(
+      emitInstancedRoleNode(
+        `inst_${asset}${suffix}`,
+        `scatter_${asset}${suffix}`,
+        trunk,
+        attributes,
+        writer,
+        meshes,
+        nodes,
+        materialIdx,
+        tier < 2,
+      ),
+    );
+  }
+  return 1;
 };

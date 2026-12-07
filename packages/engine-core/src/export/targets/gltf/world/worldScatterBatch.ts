@@ -3,7 +3,7 @@ import type {
   WorldCompiledSettlement,
   WorldScatterInstance,
 } from '../../../../compiler/world/contract';
-import { buildProceduralPropBundle } from './worldPropVoxels';
+import { buildProceduralPropBundle, type PropGeometryBundle } from './worldPropVoxels';
 
 export type InstancedWorldProp = Pick<
   WorldScatterInstance,
@@ -39,8 +39,6 @@ export const villagePropsToInstancedProps = (
   return out;
 };
 
-/** Resolves trunk and optional leaf-block crown for a procedural prop asset. */
-export const resolvePropBundle = (asset: string) => {
-  const b = buildProceduralPropBundle(asset);
-  return { trunk: b.trunk, leafBlocks: b.leafBlocks };
-};
+/** Resolves solid voxel geometry for a village or custom POI prop asset. */
+export const resolvePropBundle = (asset: string): PropGeometryBundle =>
+  buildProceduralPropBundle(asset);

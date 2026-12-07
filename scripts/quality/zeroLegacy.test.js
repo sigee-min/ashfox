@@ -90,12 +90,47 @@ try {
   );
   writeFile(
     fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldLeafMesh.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldShootTex.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldPropTrees.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldPropLod2.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
     'packages/engine-core/src/compiler/world/village/synthesis.ts',
     'export const old = 1;\n',
   );
   writeFile(
     fixture,
     'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/textures/procedural/shootAtlas.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/textures/procedural/shootDilation.ts',
     'export const old = 1;\n',
   );
   writeFile(fixture, 'scripts/landing/viewer/lod.js', 'export const old = 1;\n');
@@ -110,8 +145,15 @@ try {
       'packages/engine-core/src/export/targets/gltf/world/worldFloraPaint.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldFloraGround.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldFloraTall.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldLeafMesh.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldShootTex.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldPropTrees.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldPropLod2.ts',
       'packages/engine-core/src/compiler/world/village/synthesis.ts',
       'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
+      'packages/engine-core/src/textures/procedural/shootAtlas.ts',
+      'packages/engine-core/src/textures/procedural/shootDilation.ts',
       'packages/render-core/src/msftLod.ts',
       'scripts/landing/viewer/lod.js',
       'library/std/structure/interior/tavern.ashfox',
@@ -119,13 +161,13 @@ try {
       'library/std/structure/furnish/seating.ashfox',
     ],
   );
-  assert.ok(RETIRED_FILES.length >= 35, 'retired file registry covers all deleted legacy modules');
+  assert.ok(RETIRED_FILES.length >= 42, 'retired file registry covers all deleted legacy modules');
 
   // 3. Retired legacy tokens in production source, .ashfox, docs/, and skills/ashfox/ must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\nconst wsC = ['world_foliage_mask', 'leaf_core', 'baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'pbrChannel', 'atlasMode', 'LEGACY_MARKER', 'STRUCTURE_SHELL_MESH_RE'];\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\nconst wsC = ['world_foliage_mask', 'leaf_core', 'baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'pbrChannel', 'atlasMode', 'LEGACY_MARKER', 'STRUCTURE_SHELL_MESH_RE', 'emitTaperedBranch', 'emitArchingShoot', 'emitDualWoundShootQuad', 'emitCrossedBoughFans', 'buildSpeciesFoliageMeshes', 'buildShootAtlasPngs', 'shootQuadrantUvRect', 'CHUNK_SHOOT_TEXTURE_INDICES', 'shoot_base', 'shoot_mr', 'shoot_normal'];\n",
   );
   writeFile(
     fixture,
@@ -202,6 +244,17 @@ try {
     'packages/engine-core/src/export/bad.ts:atlasMode',
     'packages/engine-core/src/export/bad.ts:LEGACY_MARKER',
     'packages/engine-core/src/export/bad.ts:STRUCTURE_SHELL_MESH_RE',
+    'packages/engine-core/src/export/bad.ts:emitTaperedBranch',
+    'packages/engine-core/src/export/bad.ts:emitArchingShoot',
+    'packages/engine-core/src/export/bad.ts:emitDualWoundShootQuad',
+    'packages/engine-core/src/export/bad.ts:emitCrossedBoughFans',
+    'packages/engine-core/src/export/bad.ts:buildSpeciesFoliageMeshes',
+    'packages/engine-core/src/export/bad.ts:buildShootAtlasPngs',
+    'packages/engine-core/src/export/bad.ts:shootQuadrantUvRect',
+    'packages/engine-core/src/export/bad.ts:CHUNK_SHOOT_TEXTURE_INDICES',
+    'packages/engine-core/src/export/bad.ts:shoot_base',
+    'packages/engine-core/src/export/bad.ts:shoot_mr',
+    'packages/engine-core/src/export/bad.ts:shoot_normal',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
     'showcase/assets/structures/bad.ashfox:TavernBar',
     'showcase/assets/structures/bad.ashfox:HearthDining',

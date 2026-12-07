@@ -62,13 +62,16 @@ world perf_village {
 }`;
 
 const unit = parseWorldSource(VILLAGE_SRC, 'perf_village.ashfox');
-const prod = compileTestWorld(unit, { tavern: [14, 16, 12], timber_house: [10, 14, 10] });
+const prod = compileTestWorld(unit, {
+  tavern: [14, 16, 12],
+  timber_house: [10, 14, 10],
+});
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 assert.equal(audit.passed, true, `world audit failed: ${JSON.stringify(audit.hardGates)}`);
 
 let coalescedScatterMeshes = 0;
-let gpuInstancedCount = 0;
+let leafShellCount = 0;
 let floraInLod0 = 0;
 for (const chunk of bundle.chunks) {
   const doc = readGlbJson(chunk.glbBytes);
@@ -102,7 +105,7 @@ for (const chunk of bundle.chunks) {
     }
   }
   for (const n of nodes) {
-    if (n.extensions?.EXT_mesh_gpu_instancing) gpuInstancedCount += 1;
+    if (n.name?.endsWith('_leaves')) leafShellCount += 1;
   }
   for (const idx of nodes[0]?.children ?? []) {
     if (nodeIsFlora(nodes[idx]!)) floraInLod0 += 1;
@@ -121,11 +124,14 @@ assert.ok(
   coalescedScatterMeshes > 0,
   'sparse/village scatter coalesces into <=3 primitives per LOD tier',
 );
-assert.ok(gpuInstancedCount > 0, 'dense repeated tree forests keep EXT_mesh_gpu_instancing');
+assert.ok(leafShellCount > 0, 'terrain-fused forests emit voxel leaf_shell meshes across LODs');
 assert.ok(floraInLod0 > 0, 'LOD0 must contain ground flora');
 
 // 3. InstancedMesh bounding box/sphere spans all instance transforms in prepareAshfoxScene & Three SDK
-const buildInstancedGroup = (): { root: THREE.Group; inst: THREE.InstancedMesh } => {
+const buildInstancedGroup = (): {
+  root: THREE.Group;
+  inst: THREE.InstancedMesh;
+} => {
   const root = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
   const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, 3);

@@ -70,6 +70,8 @@ const ROWS: Readonly<Record<string, Row>> = {
   birch_planks: ['wood', 'plank', 'wood'],
   cherry_planks: ['wood', 'plank', 'wood'],
   oak_log_side: ['wood', 'plank', 'wood'],
+  birch_log_side: ['wood', 'plank', 'wood'],
+  palm_log_side: ['wood', 'plank', 'wood'],
   spruce_log_side: ['wood', 'plank', 'wood'],
   dark_oak_log_side: ['wood', 'plank', 'wood'],
   oak_log_top: ['wood', 'plank', 'wood'],

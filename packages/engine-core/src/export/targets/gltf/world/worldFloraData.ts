@@ -8,6 +8,7 @@ import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/worl
 import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { worldBlockHash } from './worldBlockHash';
 import type { FloraCellId } from './worldFloraTex';
+import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 
 export type FloraForm = 'cross' | 'double' | 'flowerbed';
 
@@ -37,7 +38,14 @@ const doubleSp = (
   upperCell: FloraCellId,
   weight: number,
   tintByGround = true,
-): FloraSpecies => ({ cell, upperCell, form: 'double', weight, sway: true, tintByGround });
+): FloraSpecies => ({
+  cell,
+  upperCell,
+  form: 'double',
+  weight,
+  sway: true,
+  tintByGround,
+});
 
 const bedSp = (cell: FloraCellId, weight: number, tintByGround = true): FloraSpecies => ({
   cell,
@@ -363,23 +371,8 @@ export const collectChunkTreeCenters = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-  spanM: number,
-): readonly (readonly [number, number])[] => {
-  const pad = 6;
-  const out: [number, number][] = [];
-  for (const s of product.scatters) {
-    const [x, , z] = s.position;
-    if (
-      x >= originX - pad &&
-      x <= originX + spanM + pad &&
-      z >= originZ - pad &&
-      z <= originZ + spanM + pad
-    ) {
-      out.push([x, z]);
-    }
-  }
-  return out;
-};
+  _spanM: number,
+): readonly (readonly [number, number])[] => getChunkTreeCentersIndexed(product, originX, originZ);
 
 export const isUnderCanopyShade = (
   wx: number,

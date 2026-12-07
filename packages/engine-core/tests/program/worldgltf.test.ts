@@ -50,6 +50,7 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   });
   const doc = parseGlbJson(chunk.glbBytes) as {
     images: { name?: string; uri?: string; bufferView?: number }[];
+    materials: { name?: string }[];
     samplers: {
       magFilter: number;
       minFilter: number;
@@ -57,10 +58,14 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
       wrapT: number;
     }[];
   };
-  const n = bundle.textures.length;
+  const hasScatter = doc.materials.some((m) => m.name === 'world_scatter');
+  const expectedUris = bundle.textures
+    .map((t) => t.path.replace(/^chunks\//u, ''))
+    .filter((uri) => hasScatter || uri !== 'textures/terrain_normal.png');
+  const n = expectedUris.length;
   assert.deepEqual(
     doc.images.slice(0, n).map((i) => [i.uri, i.bufferView]),
-    bundle.textures.map((t) => [t.path.replace(/^chunks\//u, ''), undefined]),
+    expectedUris.map((uri) => [uri, undefined]),
   );
   const extra = doc.images.slice(n);
   assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
@@ -68,7 +73,7 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
     { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
-    { magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 },
     ...(extra.length > 0 ? [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] : []),
   ]);
   const codes = rep.issues.messages.map((m) => m.code);
@@ -395,22 +400,18 @@ world odd_extent {
     meshes: { name?: string; primitives: { attributes: { NORMAL?: number } }[] }[];
     nodes: { name?: string; children?: number[] }[];
   };
-  const lod0Scatter = chunkJson.meshes.find(
-    (m) =>
-      m.name?.endsWith('_lod0_scatter') ||
-      (Boolean(m.name?.startsWith('scatter_')) &&
-        !m.name?.endsWith('_LOD1') &&
-        !m.name?.endsWith('_LOD2')),
+  const lod0Leaves = chunkJson.meshes.find((m) => m.name?.endsWith('_lod0_leaves'));
+  assert.ok(lod0Leaves, 'chunk emits bounded LOD0 voxel leaf-block mesh for pine trees');
+  assert.equal(lod0Leaves.primitives.length, 1, 'leaf blocks coalesce into 1 draw call');
+  const leafNode = chunkJson.nodes.some((n) => Boolean(n.name?.endsWith('_LOD0_leaves')));
+  assert.ok(leafNode, 'LOD0 voxel leaf-block node present');
+  assert.equal(
+    chunkJson.meshes.some(
+      (m) => m.name?.endsWith('_lod0_scatter') || Boolean(m.name?.startsWith('scatter_')),
+    ),
+    false,
+    'block-stamped pine trees must not emit legacy scatter meshes',
   );
-  assert.ok(lod0Scatter, 'chunk emits bounded LOD0 scatter mesh');
-  assert.ok(
-    lod0Scatter.primitives.length >= 1 && lod0Scatter.primitives.length <= 3,
-    `scatter primitives=${lod0Scatter.primitives.length} (expected <=3)`,
-  );
-  const scatterNode = chunkJson.nodes.some(
-    (n) => Boolean(n.name?.endsWith('_LOD0_scatter')) || Boolean(n.name?.startsWith('inst_')),
-  );
-  assert.ok(scatterNode, 'LOD0 scatter or instanced node present');
 
   const flatMeta = buildWorldGltfBundle(
     quickWorld(

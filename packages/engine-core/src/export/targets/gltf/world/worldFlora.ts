@@ -93,7 +93,11 @@ const hasSteepOrWetNeighbor = (
   lx: number,
   lz: number,
   h: number,
-): { readonly steep: boolean; readonly nearWater: boolean; readonly edgeClamp: boolean } => {
+): {
+  readonly steep: boolean;
+  readonly nearWater: boolean;
+  readonly edgeClamp: boolean;
+} => {
   let steep = false;
   let nearWater = false;
   let edgeClamp = false;
@@ -190,7 +194,7 @@ const canEmitFloraColumn = (
   if (
     isWetColumn(h, scratch.waterTops[cellIdx]!) ||
     h <= hf.seaLevel ||
-    (scratch.flags[cellIdx]! & 1) !== 0 ||
+    (scratch.flags[cellIdx]! & 9) !== 0 ||
     !isAllowedHostTile(biome, scratch.tiles[cellIdx]!)
   ) {
     return false;
@@ -320,7 +324,9 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   alphaMode: 'MASK',
   alphaCutoff: 0.5,
   doubleSided: true,
-  extras: { ashfoxFlora: { windSway: true, swayAmplitude: 0.09, swayFrequency: 1.45 } },
+  extras: {
+    ashfoxFlora: { windSway: true, swayAmplitude: 0.09, swayFrequency: 1.45 },
+  },
 });
 
 /** Compiles one LOD0 ground flora mesh primitive with linear vertex colors and tip-sway `TEXCOORD_1`. */

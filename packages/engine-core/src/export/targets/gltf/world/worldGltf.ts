@@ -22,6 +22,7 @@ import {
   villagePropsToInstancedProps,
   type InstancedWorldProp,
 } from './worldScatter';
+import { getExactChunkScatters, isBlockStampedAsset } from './worldTreeIndex';
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -57,14 +58,12 @@ export interface WorldGltfBundle {
 const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunkSize: number) => {
   const inBox = (x: number, z: number) =>
     x >= x0 && x < x0 + chunkSize && z >= z0 && z < z0 + chunkSize;
-  const scatters = product.scatters.filter((s) => inBox(s.position[0], s.position[2]));
+  const scatters = getExactChunkScatters(product, x0, z0);
   const pois = poiToInstancedProps(product.pois.filter((p) => inBox(p.position[0], p.position[2])));
   const villageProps = villagePropsToInstancedProps(product.settlements, inBox);
-  return {
-    scatters,
-    pois,
-    allProps: [...scatters, ...pois, ...villageProps] as InstancedWorldProp[],
-  };
+  const allProps = [...scatters, ...pois, ...villageProps] as InstancedWorldProp[];
+  const customProps = allProps.filter((p) => !isBlockStampedAsset(p.asset));
+  return { scatters, pois, allProps, customProps };
 };
 
 const formatWorldChunkArtifact = (
@@ -164,7 +163,7 @@ export const buildWorldChunkArtifact = (
     originZ,
     hBin.min,
     hBin.max,
-    props.allProps,
+    props.customProps,
     scratch,
     settings,
   );

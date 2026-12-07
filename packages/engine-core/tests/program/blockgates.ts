@@ -15,6 +15,7 @@ import {
   TERRAIN_SURFACE_STRATA,
   resolveColumnSurface,
 } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { mm, triangleRect, vec, weldKey, type BlockMesh, type FaceRect } from './blockglb';
 
 const POS_EPS = 1e-4;
@@ -164,7 +165,25 @@ const VALID_SIDE_ALBEDOS = new Set<number>([
   atlasTileIndex('grass_top'),
   atlasTileIndex('moss'),
   resolveAnyTileLayer('stone_brick'),
+  resolveAnyTileLayer('arch_moss_brick'),
+  resolveAnyTileLayer('arch_oak_log'),
+  resolveAnyTileLayer('arch_birch_log'),
+  resolveAnyTileLayer('arch_palm_log'),
+  resolveAnyTileLayer('arch_timber_frame'),
 ]);
+
+const collectStampedFootprintCols = (product: WorldProduct): Set<string> => {
+  const cols = new Set<string>((product.civilBlocks ?? []).map((b) => `${b.x},${b.z}`));
+  for (const s of product.scatters) {
+    if (!isBlockStampedAsset(s.asset)) continue;
+    const cx = Math.floor(s.position[0]);
+    const cz = Math.floor(s.position[2]);
+    for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dz = -2; dz <= 2; dz += 1) cols.add(`${cx + dx},${cz + dz}`);
+    }
+  }
+  return cols;
+};
 
 /** G1: 2D greedy-meshed `Texture2DArray` mapping counts for one LOD0 terrain primitive. */
 export const blockMapping = (
@@ -176,7 +195,7 @@ export const blockMapping = (
   const { quads, unpaired } = pairQuads(mesh);
   const nonQuads = Math.ceil(unpaired / 2);
   let [nonGridFaces, uvOffSlot, tileMismatchCells, sideTileMismatch] = [0, 0, 0, 0];
-  const civilCols = new Set<string>((product.civilBlocks ?? []).map((b) => `${b.x},${b.z}`));
+  const stampedCols = collectStampedFootprintCols(product);
   const topHeights = new Map<string, number>();
   const faces = quads.map((pair) => {
     const corners = quadCorners(mesh, pair);
@@ -214,7 +233,7 @@ export const blockMapping = (
       if (!isLowerTop && gridAligned && isInt(rect.max[1])) {
         for (let x = x0; x < Math.round(rect.max[0]); x += 1) {
           for (let z = z0; z < Math.round(rect.max[2]); z += 1) {
-            if (civilCols.has(`${x},${z}`)) continue;
+            if (stampedCols.has(`${x},${z}`)) continue;
             const colH = lodColumnHeight(product.heightfield, x + 0.5, z + 0.5, 1);
             if (Math.abs(rect.max[1] - colH) > 0.5) continue;
             const expected = blockTileAt(product, x + 0.5, z + 0.5, Math.round(rect.max[1]) - 1);

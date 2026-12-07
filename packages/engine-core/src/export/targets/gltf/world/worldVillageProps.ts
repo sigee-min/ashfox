@@ -1,6 +1,6 @@
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { PropSurfaceRole } from './worldAtlasPbr';
-import { voxelKey } from './worldPropTrees';
+import { voxelKey } from './worldPropGrid';
 
 interface VillagePropCell {
   readonly role: PropSurfaceRole;

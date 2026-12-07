@@ -1,0 +1,336 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import * as THREE from 'three';
+import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import {
+  atlasTileIndex,
+  resolveAnyTileLayer,
+} from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  buildChunkVoxelVolume,
+  getLayerWorld,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
+import { stampWorldTreeBlocks } from '../../src/export/targets/gltf/world/worldTreeBlocks';
+import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
+import { parseWorldSource } from '../../src/project/world';
+import { compileWorldBundleParallel } from '../../../asset-build/src/node/worldChunkPool';
+import { disposeGlbTree } from '../../../render-core/src/glbLoad';
+import { compileTestWorld } from '../support/world';
+
+const sha256 = (data: Uint8Array | string): string =>
+  crypto.createHash('sha256').update(data).digest('hex');
+
+const parseGlbJson = (glb: Uint8Array) => {
+  const dv = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const len = dv.getUint32(12, true);
+  return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as {
+    nodes: {
+      name?: string;
+      extras?: { ashfoxRole?: string; ashfoxTier?: number };
+    }[];
+    meshes: { name?: string }[];
+    materials: { name?: string }[];
+    images: { uri?: string }[];
+  };
+};
+
+// 1. Verify strict Z^3 integer block-center snapping, cardinal 90° rotation, and scale === 1.
+const SNAP_SRC = `ashfox 1
+world z3_snap_probe {
+  terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
+  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter birches { asset = birch_tree; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter rocks { asset = granite_boulder; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter logs { asset = fallen_log; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+}`;
+
+const snapProd = compileTestWorld(parseWorldSource(SNAP_SRC, 'z3_snap_probe.ashfox'));
+assert.ok(snapProd.scatters.length >= 20, 'expected >= 20 snapped scatter placements');
+const rotSeen = new Set<number>();
+for (const sc of snapProd.scatters) {
+  const [x, y, z] = sc.position;
+  assert.equal(x - Math.floor(x), 0.5, `x=${x} must snap to block center`);
+  assert.equal(z - Math.floor(z), 0.5, `z=${z} must snap to block center`);
+  assert.equal(Number.isInteger(y), true, `y=${y} must be integer ground elevation`);
+  assert.equal(sc.scale, 1, `${sc.asset} must lock scale = 1`);
+  const step = Math.round(sc.rotationY / (Math.PI * 0.5));
+  assert.ok(
+    Math.abs(sc.rotationY - step * Math.PI * 0.5) < 1e-6 && step >= 0 && step < 4,
+    `rotationY=${sc.rotationY} must be cardinal 90 deg`,
+  );
+  rotSeen.add(step);
+}
+assert.equal(rotSeen.size, 4, 'all 4 cardinal rotations (0, 90, 180, 270 deg) observed');
+
+// 2. K=4 (2x2) multi-chunk boundary-straddling test (128x128, chunkSize=64, borders at x=0, z=0).
+const BASE_2X2_SRC = `ashfox 1
+world z3_boundary_2x2 {
+  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
+}`;
+
+const base2x2 = compileTestWorld(parseWorldSource(BASE_2X2_SRC, 'z3_boundary_2x2.ashfox'));
+const groundAt = (wx: number, wz: number): number =>
+  sampleVoxelColumnElevation(
+    base2x2.heightfield.heights,
+    base2x2.heightfield.gridSize,
+    base2x2.heightfield.size,
+    base2x2.heightfield.chunkSize,
+    wx,
+    wz,
+  );
+const oak0Y = groundAt(-0.5, -24.5);
+const pine90Y = groundAt(0.5, -12.5);
+const birch180Y = groundAt(-20.5, -0.5);
+const boundaryScatters: readonly WorldScatterInstance[] = [
+  // Straddling X=0 seam (between c_0_0 & c_1_0) across all 4 cardinal rotations:
+  {
+    scatterName: 'oak0',
+    asset: 'oak_tree',
+    position: [-0.5, oak0Y, -24.5],
+    rotationY: 0,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  {
+    scatterName: 'pine90',
+    asset: 'pine_tree',
+    position: [0.5, pine90Y, -12.5],
+    rotationY: Math.PI * 0.5,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  // Straddling Z=0 seam (between c_0_0 & c_0_1):
+  {
+    scatterName: 'birch180',
+    asset: 'birch_tree',
+    position: [-20.5, birch180Y, -0.5],
+    rotationY: Math.PI,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  {
+    scatterName: 'oak270',
+    asset: 'oak_tree',
+    position: [20.5, groundAt(20.5, 0.5), 0.5],
+    rotationY: Math.PI * 1.5,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  // Straddling (0, 0) 4-chunk corner:
+  {
+    scatterName: 'corner_oak',
+    asset: 'oak_tree',
+    position: [-0.5, groundAt(-0.5, -0.5), -0.5],
+    rotationY: 0,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  // Boundary-straddling rock & fallen log:
+  {
+    scatterName: 'seam_rock',
+    asset: 'granite_boulder',
+    position: [-0.5, groundAt(-0.5, 20.5), 20.5],
+    rotationY: Math.PI * 0.5,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+  {
+    scatterName: 'seam_log',
+    asset: 'fallen_log',
+    position: [0.5, groundAt(0.5, 30.5), 30.5],
+    rotationY: 0,
+    scale: 1,
+    biome: 'temperate_grass',
+  },
+];
+const boundaryProd: WorldProduct = { ...base2x2, scatters: boundaryScatters };
+
+// Verify terrain root fusion (dirt under trunk), cross-chunk stamping, and canopy sky attenuation.
+const buildStampedVol = (ox: number, oz: number) => {
+  const scratch = ensureChunkColumnScratch(null, 66 * 66);
+  fillChunkColumnScratch(boundaryProd, ox, oz, 1, 64, scratch);
+  const vol = buildChunkVoxelVolume(boundaryProd, scratch, ox, oz, 64, 1);
+  const lv = stampWorldTreeBlocks(vol, boundaryProd, scratch);
+  propagateVolumeSkyLight(vol, boundaryProd);
+  attenuateSkyLightUnderLeaves(vol, lv);
+  return { vol, lv };
+};
+
+const DIRT = atlasTileIndex('dirt');
+const OAK_LOG = resolveAnyTileLayer('arch_oak_log');
+const SPRUCE_LOG = resolveAnyTileLayer('arch_timber_frame');
+const BIRCH_LOG = resolveAnyTileLayer('arch_birch_log');
+
+const c00 = buildStampedVol(-64, -64);
+const c10 = buildStampedVol(0, -64);
+const c01 = buildStampedVol(-64, 0);
+const c11 = buildStampedVol(0, 0);
+
+// Dirt under every trunk column + solid species log blocks stamped directly into ChunkVoxelVolume.
+assert.equal(
+  getLayerWorld(c00.vol, -1, oak0Y - 1, -25),
+  DIRT,
+  'oak0 ground block converted to dirt',
+);
+assert.equal(getLayerWorld(c00.vol, -1, oak0Y, -25), OAK_LOG, 'oak0 trunk fused into c_0_0');
+assert.equal(
+  getLayerWorld(c10.vol, 0, pine90Y - 1, -13),
+  DIRT,
+  'pine90 ground block converted to dirt',
+);
+assert.equal(getLayerWorld(c10.vol, 0, pine90Y, -13), SPRUCE_LOG, 'pine90 trunk fused into c_1_0');
+assert.equal(
+  getLayerWorld(c00.vol, -21, birch180Y - 1, -1),
+  DIRT,
+  'birch180 ground block converted to dirt',
+);
+assert.equal(
+  getLayerWorld(c00.vol, -21, birch180Y, -1),
+  BIRCH_LOG,
+  'birch180 trunk fused into c_0_0',
+);
+
+// Cross-chunk leaf & branch continuity: trees straddling x=0 & z=0 stamp leaf blocks into ALL 4 chunks!
+assert.ok(c00.lv.count > 40, 'c_0_0 receives boundary oak/birch/corner leaves');
+assert.ok(c10.lv.count > 40, 'c_1_0 receives boundary oak/pine/corner leaves across x=0');
+assert.ok(c01.lv.count > 20, 'c_0_1 receives boundary birch/corner leaves across z=0');
+assert.ok(c11.lv.count > 20, 'c_1_1 receives boundary oak/corner leaves across x=0,z=0');
+
+// Canopy skylight attenuation: ground under oak0 canopy is darker than open sunlit meadow at (-40, -40).
+const skyAt = (v: typeof c00.vol, wx: number, wy: number, wz: number): number => {
+  const px = wx - v.originX + 1;
+  const pz = wz - v.originZ + 1;
+  const ly = wy - v.minY;
+  return v.skyLight[(pz * v.stride + px) * v.height + ly]!;
+};
+const openSky = skyAt(c00.vol, -40, groundAt(-39.5, -39.5), -40);
+const shadeSky = skyAt(c00.vol, -2, groundAt(-1.5, -24.5), -25);
+assert.ok(
+  shadeSky < openSky - 20,
+  `canopy shade (${shadeSky}) must darken vs open sky (${openSky})`,
+);
+
+// 3. Full K=4 bundle + parallel cold vs warm determinism + 0 world_scatter/shoot_* leftovers + disposal.
+const runAsyncChecks = async (): Promise<void> => {
+  const serial = buildWorldGltfBundle(boundaryProd);
+  const coldParallel = await compileWorldBundleParallel(boundaryProd, {
+    maxWorkers: 2,
+  });
+  const warmParallel = await compileWorldBundleParallel(boundaryProd, {
+    maxWorkers: 2,
+  });
+
+  assert.equal(serial.chunks.length, 4);
+  assert.equal(
+    coldParallel.manifestJson,
+    serial.manifestJson,
+    'cold parallel manifest matches serial',
+  );
+  assert.equal(
+    warmParallel.manifestJson,
+    serial.manifestJson,
+    'warm parallel manifest matches serial',
+  );
+  const manifest = JSON.parse(serial.manifestJson) as {
+    textureFiles: string[];
+  };
+  assert.ok(manifest.textureFiles.includes('chunks/textures/leaf_base.png'));
+  assert.equal(
+    manifest.textureFiles.some((f) => f.includes('shoot')),
+    false,
+    'zero shoot_* entries in .world.json textureFiles',
+  );
+
+  for (let i = 0; i < 4; i += 1) {
+    const sHash = sha256(serial.chunks[i]!.glbBytes);
+    assert.equal(
+      sha256(coldParallel.chunks[i]!.glbBytes),
+      sHash,
+      `chunk ${i} cold parallel parity`,
+    );
+    assert.equal(
+      sha256(warmParallel.chunks[i]!.glbBytes),
+      sHash,
+      `chunk ${i} warm parallel parity`,
+    );
+    const doc = parseGlbJson(serial.chunks[i]!.glbBytes);
+    assert.equal(
+      doc.materials.some((m) => m.name === 'world_scatter'),
+      false,
+      `chunk ${i} must have 0 world_scatter materials`,
+    );
+    assert.equal(
+      doc.images.some((im) => im.uri?.includes('shoot')),
+      false,
+      `chunk ${i} must have 0 shoot_* image URIs`,
+    );
+    assert.ok(
+      doc.materials.some((m) => m.name === 'world_leaf_block'),
+      `chunk ${i} must emit world_leaf_block material`,
+    );
+    const leafTiers = new Set(
+      doc.nodes
+        .filter((n) => n.extras?.ashfoxRole === 'leaf_shell')
+        .map((n) => n.extras?.ashfoxTier),
+    );
+    assert.ok(
+      leafTiers.has(0) && leafTiers.has(1),
+      `chunk ${i} must emit LOD0 and LOD1 leaf blocks`,
+    );
+  }
+
+  // 4. Leak-free disposeGlbTree verification on Three scene containing terrain + world_leaf_block.
+  const root = new THREE.Group();
+  let [geoDisposed, matDisposed, texDisposed] = [0, 0, 0];
+  const makeTracked = (name: string) => {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const origGeo = geo.dispose.bind(geo);
+    geo.dispose = () => {
+      geoDisposed += 1;
+      origGeo();
+    };
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const origTex = tex.dispose.bind(tex);
+    tex.dispose = () => {
+      texDisposed += 1;
+      origTex();
+    };
+    const mat = new THREE.MeshStandardMaterial({ name, map: tex });
+    const origMat = mat.dispose.bind(mat);
+    mat.dispose = () => {
+      matDisposed += 1;
+      origMat();
+    };
+    return new THREE.Mesh(geo, mat);
+  };
+  root.add(makeTracked('world_voxel_terrain_pbr'), makeTracked('world_leaf_block'));
+  disposeGlbTree(root);
+  assert.equal(geoDisposed, 2, 'all geometries disposed');
+  assert.equal(matDisposed, 2, 'all materials disposed');
+  assert.equal(texDisposed, 2, 'all textures disposed');
+
+  console.log(
+    'worldz3trees: K=4 multi-chunk Z3 trees, root fusion, parallel determinism, and disposal verified',
+  );
+};
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = runAsyncChecks();
+if (Array.isArray(bucket)) bucket.push(pending);
+else {
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

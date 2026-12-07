@@ -14,6 +14,7 @@ model berry_thicket {
       palette {
         void = #264722;
         stem_bark = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        bark_grooves = (#21150d, #332216, #4a3322);
         twig = #332216;
         shrub_deep = (#132911, #264722, #38632d);
         shrub_low = (#213d1e, natpal.WoodlandFoliage.canopy_base, #578f43);
@@ -22,15 +23,9 @@ model berry_thicket {
         berry_lit = (#3b0510, #8a1026, #c41d3b);
         berry_glint = #f04664;
       }
-      stamp leaf_vein {
-        pixels = "....ll....ll..../...l........l.../................/......t..t....../.......tt......./.......tt......./......t..t....../.......tt......./.......tt......./.......tt.......";
+      stamp leaf_pore_tips {
+        pixels = "..ll....ll....../......ll....ll../..ll............/..........ll..../....ll........../........ll....ll/..ll....ll....../................";
         l = leaf_tip;
-        t = twig;
-      }
-      stamp crown_tips {
-        pixels = "....ll..ll..../..ll......ll../............../......tt....../......tt......";
-        l = leaf_tip;
-        t = twig;
       }
       stamp berry_cluster {
         pixels = "..bb..bb../.bgb..bgb./..bb..bb../....tt..../..bbt.bb../.bgbtbgb../..bbt.bb../....tt....";
@@ -40,31 +35,31 @@ model berry_thicket {
       }
       chart stem box {
         fill = stem_bark; roughness = 0.88; grain = wood;
-        pattern stripe { paint = shrub_deep; axis = x; period = 4px; width = 1px; }
+        pattern stripe { paint = bark_grooves; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.45; radius = 0.7u; }
       }
       chart leaf_low flat {
-        coverage = 0000011001100000000111111111100000111111111111000111111111111110111111111111111101111111111111100011111111111100000111111111100001111111111111101111111111111111011111111111111000111111111111000001111111111000000011111111000000000111111000000000000110000000;
-        fill = shrub_deep; roughness = 0.89; grain = soft;
-        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.25; phase = 1; }
-        stamp leaf_vein { at = (0px, 3px); protect = true; }
+        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
+        fill = shrub_deep; roughness = 0.88; grain = soft;
+        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.28; phase = 1; }
+        stamp leaf_pore_tips { at = (0px, 2px); protect = true; }
       }
       chart leaf_mid flat {
-        coverage = 0000011001100000000111111111100000111111111111000111111111111110111111111111111101111111111111100011111111111100000111111111100001111111111111101111111111111111011111111111111000111111111111000001111111111000000011111111000000000111111000000000000110000000;
+        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
         fill = shrub_low; roughness = 0.86; grain = soft;
-        pattern blotch { paint = shrub_top; scale = (4px, 4px, 4px); density = 0.25; phase = 3; }
-        stamp leaf_vein { at = (0px, 3px); protect = true; }
+        pattern blotch { paint = shrub_top; scale = (4px, 4px, 4px); density = 0.28; phase = 3; }
+        stamp leaf_pore_tips { at = (0px, 4px); protect = true; }
       }
       chart leaf_top flat {
-        coverage = 0000111011100000011111111100011111111111101111111111111101111111111110001111111111000111111111111011111111111111011111111111100011111111110000011111111000000011111100000000011110000000000011000000;
-        fill = shrub_top; roughness = 0.83; grain = soft;
-        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.22; phase = 2; }
-        stamp crown_tips { at = (0px, 2px); protect = true; }
+        coverage = 1110111101111011111101111011110101111101111101111110111110111110111110111101111101111101111101111101111101111011111101111101111111111011111011110111110111110110111011110111111111111011110111110111110111110111110111110111101111110111101111101110111110111101;
+        fill = shrub_top; roughness = 0.84; grain = soft;
+        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.24; phase = 2; }
+        stamp leaf_pore_tips { at = (0px, 1px); protect = true; }
       }
       chart berry flat {
-        coverage = 000110011000001111111100011111111110001111111100011111111110001111111100011111111110001111111100000111111000000011110000000001100000000001100000;
-        fill = shrub_low; roughness = 0.72; grain = soft;
-        stamp berry_cluster { at = (1px, 2px); protect = true; }
+        coverage = 0000000000000000001110000011100000111000001110000000000000000000000001110000000000000111000011100011000000001110001100000000000000000000001110000000000000111000000011100000000000001110001100000000000000110000001110000000000000111000000000000000000000000000;
+        fill = berry_lit; roughness = 0.72; grain = soft;
+        stamp berry_cluster { at = (2px, 1px); protect = true; }
       }
       grain soft { seed = 9106; }
       tone painterly;
