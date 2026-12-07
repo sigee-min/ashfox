@@ -155,9 +155,17 @@ lod0Group.userData.ashfoxTier = 0;
 const lod1Group = new THREE.Group();
 lod1Group.name = 'tavern_LOD1';
 lod1Group.userData.ashfoxTier = 1;
+const nestedScatterLod1 = new THREE.Group();
+nestedScatterLod1.name = 'inst_pine_LOD1';
+nestedScatterLod1.userData.ashfoxTier = 1;
+lod1Group.add(nestedScatterLod1);
 const lod2Group = new THREE.Group();
 lod2Group.name = 'tavern_LOD2';
 lod2Group.userData.ashfoxTier = 2;
+const nestedScatterLod2 = new THREE.Group();
+nestedScatterLod2.name = 'inst_pine_LOD2';
+nestedScatterLod2.userData.ashfoxTier = 2;
+lod2Group.add(nestedScatterLod2);
 const namedLod1 = new THREE.Group();
 namedLod1.name = 'bush_LOD1';
 const namedLod2 = new THREE.Group();
@@ -169,6 +177,16 @@ prepareAshfoxScene(lodSceneRoot);
 assert.equal(lod0Group.visible, true, 'LOD0 tier must remain visible after prepareAshfoxTemplate');
 assert.equal(lod1Group.visible, false, 'LOD1 tier must be hidden after prepareAshfoxTemplate');
 assert.equal(lod2Group.visible, false, 'LOD2 tier must be hidden after prepareAshfoxTemplate');
+assert.equal(
+  nestedScatterLod1.visible,
+  true,
+  'nested LOD1 scatter child must stay visible so activating parent LOD1 renders it',
+);
+assert.equal(
+  nestedScatterLod2.visible,
+  true,
+  'nested LOD2 scatter child must stay visible so activating parent LOD2 renders it',
+);
 assert.equal(
   namedLod1.visible,
   false,

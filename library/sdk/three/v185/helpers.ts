@@ -302,11 +302,10 @@ export function visitTierRoots(
   }
 }
 
-/** Sets initial LOD0 visibility across `ashfoxTier`, `ashfoxLod`, and `*_LOD[0-2]` subtrees. */
+/** Sets initial LOD0 visibility on outermost `ashfoxTier`, `ashfoxLod`, and `*_LOD[0-2]` tier roots. */
 export function applyWorldInitialLod0(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const tier = resolveAshfoxLodTier(obj);
-    if (tier !== null) obj.visible = tier === 0;
+  visitTierRoots(root, (obj, tier) => {
+    obj.visible = tier === 0;
   });
 }
 
