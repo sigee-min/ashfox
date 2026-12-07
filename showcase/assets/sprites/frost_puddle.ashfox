@@ -4,7 +4,6 @@ sprite frost_puddle {
 
   profile = decal;
   canvas = (128px, 128px);
-  palette {}
 
   ellipse puddle_base {
     cx = 64px;

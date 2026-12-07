@@ -13,4 +13,7 @@ model gnarled_staff {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (-0.6u, 0u, -3.3u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (2.8u, 0u, -17u); projectile_id = "ashfox:arcane_bolt"; speed = 24.0; spread_deg = 2deg; gravity = 0.0; sfx = "ashfox:magic_cast"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "gnarled_staff"; kind = staff; hands = 2; motion_set = "staff"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

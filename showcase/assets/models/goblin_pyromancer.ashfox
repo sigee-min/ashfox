@@ -49,4 +49,7 @@ model goblin_pyromancer {
   use kit.GoblinBody as body { skeleton = biped.BipedRig; skin = skins.pyro_skin; }
 
   meta caster_ai : combat_hook.CombatStateMeta { aggro_range = 22.0; leash_range = 42.0; attack_cooldown = 1.8s; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

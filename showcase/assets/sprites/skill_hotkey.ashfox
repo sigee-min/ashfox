@@ -4,7 +4,6 @@ sprite skill_hotkey {
 
   profile = icon;
   canvas = (128px, 128px);
-  palette {}
 
   chamfer_box slot_outer {
     x = 12px;

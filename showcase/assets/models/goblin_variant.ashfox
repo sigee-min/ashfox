@@ -22,4 +22,7 @@ model goblin {
     body_scale = 1.2;
     chosen_skin = skins.frost_skin;
   }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

@@ -180,4 +180,7 @@ connect body.head_wear -> hood.mount;
 hitzone head{bone=head;shape=box;multiplier=2.5;tag=headshot;}
 hitzone chest{bone=chest;shape=capsule;multiplier=1.0;tag=body;}
 cue slash_arc:combat_hook.HitboxArc{clip=heavy_slash;at=0.48s..0.64s;reach=20u;damage=28;damage_type=slash;}
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

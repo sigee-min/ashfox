@@ -5,7 +5,6 @@ sprite crit_callout {
 
   profile = icon;
   canvas = (128px, 128px);
-  palette {}
 
   star crest_backing {
     cx = 64px;

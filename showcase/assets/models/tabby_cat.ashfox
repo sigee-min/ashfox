@@ -3,7 +3,6 @@ model tabby_cat {
   import "std/model/rig/quadruped" as quad;
   import "std/model/anatomy/quadruped_body" as body;
   import "std/model/motion/idle" as idle_kit;
-  import "std/model/motion/locomotion" as loco;
   import "std/model/motion/quadruped" as quad_anim;
   import "std/core/hook/world" as world_hook;
 
@@ -12,8 +11,8 @@ model tabby_cat {
   motions = [
     idle_kit.quad_idle,
     quad_anim.quad_walk,
-    loco.quad_trot,
-    loco.quad_run,
+    quad_anim.quad_trot,
+    quad_anim.quad_run,
     quad_anim.quad_gallop,
     quad_anim.quad_sniff,
     quad_anim.quad_sit,
@@ -61,4 +60,7 @@ model tabby_cat {
   }
 
   anchor cat_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 6.0; tag = "tabby_cat"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

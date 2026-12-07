@@ -97,4 +97,7 @@ model wall_lantern {
   use WallLantern as lantern { skeleton = prop.LanternRig; frame = forged_frame; glow = amber_core; }
 
   volume light_aura : world_hook.AmbientZone { bone = body; from = (-24u, -16u, -24u); to = (24u, 24u, 24u); cue_id = "fire_loop"; reverb = hall; blend_radius = 4.0; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

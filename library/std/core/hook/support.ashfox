@@ -18,14 +18,4 @@ module support {
     field requires_alive : bool = true;
     field vfx : string = "";
   }
-
-  // Timeline marker for a one-shot buff/heal burst landing on a clip (e.g. a heal cast release).
-  export schema SupportPulse : cue {
-    field effect_id : string;
-    field affects : enum(allies, enemies, all, self) = allies;
-    field stat : enum(move_speed, attack_speed, damage, armor, heal, regen, morale) = heal;
-    field magnitude : float(-10..500) = 20;
-    field radius : float(0..64) = 6.0;
-    field duration : second = 0s;
-  }
 }

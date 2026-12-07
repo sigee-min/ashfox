@@ -4,7 +4,6 @@ sprite sun_crest_coin {
 
   profile = item;
   canvas = (128px, 128px);
-  palette {}
 
   circle coin_rim {
     cx = 64px;

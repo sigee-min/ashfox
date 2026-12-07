@@ -322,67 +322,92 @@ const testZeroOverheadAndActiveNormalGltf = async (): Promise<void> => {
 };
 
 const testStdMaterialImportsAndStructure = async (): Promise<void> => {
-  const stdCases = [
+  const stdParamCases = [
     {
       mod: 'metal',
       imp: 'std/core/material/metal',
-      contract: 'MetalSurface',
-      surf: 'forged_iron',
-      charts: ['plate', 'rivet'],
+      params: 'MetalParams',
+      ramp: ['iron_shadow', 'iron_base', 'iron_light'],
     },
     {
       mod: 'stone',
       imp: 'std/core/material/stone',
-      contract: 'StoneSurface',
-      surf: 'dressed_stone',
-      charts: ['block', 'trim'],
-    },
-    {
-      mod: 'wood',
-      imp: 'std/core/material/wood',
-      contract: 'WoodSurface',
-      surf: 'oak_timber',
-      charts: ['plank', 'bark'],
+      params: 'StoneParams',
+      ramp: ['cobble_shadow', 'cobble_base', 'cobble_light'],
     },
     {
       mod: 'fabric',
       imp: 'std/core/material/fabric',
-      contract: 'FabricSurface',
-      surf: 'woven_cloth',
-      charts: ['cloth', 'hem'],
+      params: 'FabricParams',
+      ramp: ['linen_shadow', 'linen_base', 'linen_light'],
     },
   ] as const;
-  for (const c of stdCases) {
+  for (const c of stdParamCases) {
     const stdSrc = `ashfox 1
 model main {
   import "${c.imp}" as ${c.mod};
   rig contract R { joint root { parent = none; role = root; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  surface contract SC { chart a box { coverage = opaque; } material = opaque; }
+  surface surf: SC {
+    material opaque {
+      roughness = ${c.mod}.${c.params}.roughness;
+      normal_strength = ${c.mod}.${c.params}.normal_strength;
+      edge_wear = ${c.mod}.${c.params}.edge_wear;
+    }
+    texture atlas {
+      density = 2; background = void; background_alpha = 255;
+      palette { void = #282828; tone = (${c.mod}.${c.params}.${c.ramp[0]}, ${c.mod}.${c.params}.${c.ramp[1]}, ${c.mod}.${c.params}.${c.ramp[2]}); }
+      chart a box { fill = tone; grain = brushed; pattern ao { strength = 0.4; radius = 0.7u; } }
+    }
+  }
   component Body {
     requires rig skeleton: R;
-    requires surface skin: ${c.mod}.${c.contract};
+    requires surface skin: SC;
     bind bone root to skeleton.root;
-    geometry {
-      bone root {
-        cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.${c.charts[0]}; }
-        cube b2 { origin = (3u, 0u, -2u); size = (2u, 2u, 2u); surface = skin.${c.charts[1]}; }
-      }
-    }
+    geometry { bone root { cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.a; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = S;
-  use Body as body { skeleton = R; skin = ${c.mod}.${c.surf}; }
+  use Body as body { skeleton = R; skin = surf; }
 }`;
     const res = compileOne(stdSrc);
     assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
     if (res.ok && res.products[0]?.kind === 'model') {
       const tex = Object.values(res.products[0].model.textures)[0]!;
-      assert.ok(tex.pbr?.normal, `std ${c.mod}.${c.surf} carries calibrated normal map`);
+      assert.ok(tex.pbr?.normal, `std ${c.mod}.${c.params} carries calibrated normal map`);
       assert.ok(
         tex.pbr?.metallicRoughness,
-        `std ${c.mod}.${c.surf} carries calibrated edge_wear MR+AO`,
+        `std ${c.mod}.${c.params} carries calibrated edge_wear MR+AO`,
       );
     }
+  }
+  const woodSrc = `ashfox 1
+model main {
+  import "std/core/material/wood" as wood;
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  component Body {
+    requires rig skeleton: R;
+    requires surface skin: wood.WoodSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube b1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plank; }
+        cube b2 { origin = (3u, 0u, -2u); size = (2u, 2u, 2u); surface = skin.bark; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = S;
+  use Body as body { skeleton = R; skin = wood.oak_timber; }
+}`;
+  const woodRes = compileOne(woodSrc);
+  assert.equal(woodRes.ok, true, woodRes.ok ? '' : JSON.stringify(woodRes.diagnostics));
+  if (woodRes.ok && woodRes.products[0]?.kind === 'model') {
+    const tex = Object.values(woodRes.products[0].model.textures)[0]!;
+    assert.ok(tex.pbr?.normal, 'std wood.oak_timber carries calibrated normal map');
+    assert.ok(tex.pbr?.metallicRoughness, 'std wood.oak_timber carries calibrated edge_wear MR+AO');
   }
 
   // Structure GLB with tile normals + TANGENT

@@ -27,11 +27,4 @@ module world {
     field reverb : enum(none, hall, cavern, outdoor) = outdoor;
     field blend_radius : float(0..32) = 6.0;
   }
-
-  export schema PatrolRoute : meta {
-    field route_id : string;
-    field speed : float(0..12) = 1.8;
-    field pause : second = 2s;
-    field loop : bool = true;
-  }
 }

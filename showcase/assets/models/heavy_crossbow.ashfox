@@ -13,4 +13,7 @@ model heavy_crossbow {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0.75u, -6.0u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 3.5u, -23u); projectile_id = "ashfox:crossbow_bolt"; speed = 46.0; spread_deg = 1deg; gravity = 4.0; sfx = "ashfox:crossbow_shot"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "heavy_crossbow"; kind = crossbow; hands = 2; motion_set = "crossbow"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

@@ -1,11 +1,5 @@
 ashfox 1
 module slime {
-  export design SlimeFaceDesign {
-    slot_width: unit = 6u;
-    slot_height: unit = 4u;
-    skull_eye_ratio: ratio = 0.48;
-  }
-
   export surface contract SlimeFaceSurface {
     chart neutral flat { coverage = binary; }
     chart blink flat { coverage = binary; }

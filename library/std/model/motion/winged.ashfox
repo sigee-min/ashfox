@@ -1,0 +1,20 @@
+ashfox 1
+module winged {
+  import "std/model/rig/winged" as winged;
+
+  export motion wing_glide for winged.WingedRig {
+    duration = 2s;
+    fps = 24;
+    loop = loop;
+    track left_wing.rotation {
+      key 0s = (0deg, 0deg, -18deg) catmullrom;
+      key 1s = (0deg, 0deg, 24deg) catmullrom;
+      key 2s = (0deg, 0deg, -18deg) catmullrom;
+    }
+    track right_wing.rotation {
+      key 0s = (0deg, 0deg, 18deg) catmullrom;
+      key 1s = (0deg, 0deg, -24deg) catmullrom;
+      key 2s = (0deg, 0deg, 18deg) catmullrom;
+    }
+  }
+}

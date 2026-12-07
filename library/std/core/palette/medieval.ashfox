@@ -1,16 +1,5 @@
 ashfox 1
 module medieval {
-  export design CastleStone {
-    limestone_shadow: color = #484c54;
-    limestone_base: color = #7c828c;
-    limestone_light: color = #adb3bd;
-    slate_shadow: color = #2d323b;
-    slate_base: color = #4d5563;
-    slate_light: color = #757f91;
-    mortar_base: color = #9da097;
-    moss_accent: color = #4f7343;
-  }
-
   export design GuildTimber {
     oak_shadow: color = #4a3222;
     oak_base: color = #7a5438;

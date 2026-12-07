@@ -52,4 +52,7 @@ model iron_maul {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, -5.5u); hand = offhand; }
   anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (0u, 0u, -24u); kind = tip; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "iron_maul"; kind = twohand_melee; hands = 2; motion_set = "twohand_melee"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

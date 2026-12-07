@@ -13,4 +13,7 @@ model hand_mortar {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 1.5u, -5.0u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 7.5u, -13.375u); projectile_id = "ashfox:mortar_bomb"; speed = 18.0; spread_deg = 4deg; gravity = 22.0; sfx = "ashfox:mortar_thump"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "hand_mortar"; kind = crossbow; hands = 2; motion_set = "crossbow"; socket = "main_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

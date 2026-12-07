@@ -1,7 +1,7 @@
 ashfox 1
 module mount_motion {
 import "./mount_rig.ashfox" as mq;
-// Mounted-quadruped motions derived from the std quadruped clips (std/model/motion/{idle,locomotion,quadruped})
+// Mounted-quadruped motions derived from the std quadruped clips (std/model/motion/{idle,quadruped})
 // plus a rider layer on rider_pelvis/rider_chest/rider_head/rider_arm_*. Step cues use "footsteps", strikes "claw_hit".
 export motion mounted_idle for mq.MountedQuadrupedRig {
     duration = 2.4s; fps = 24; loop = loop; rest_relative = true;

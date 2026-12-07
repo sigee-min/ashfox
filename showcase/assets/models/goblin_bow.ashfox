@@ -13,4 +13,7 @@ model goblin_bow {
   anchor offhand_grip : combat_hook.WeaponGripAnchor { bone = root; at = (0u, 0u, 2.75u); hand = offhand; }
   anchor muzzle : combat_hook.ProjectileMuzzle { bone = root; at = (0u, 0u, -4u); projectile_id = "ashfox:goblin_arrow"; speed = 34.0; spread_deg = 4deg; gravity = 9.8; sfx = "ashfox:bow_release"; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "goblin_bow"; kind = bow; hands = 2; motion_set = "bow"; socket = "off_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

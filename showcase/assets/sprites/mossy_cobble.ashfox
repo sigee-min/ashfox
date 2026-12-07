@@ -4,7 +4,6 @@ sprite mossy_cobble {
 
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
 
   fill cobble_base {
     material = st.cobblestone;

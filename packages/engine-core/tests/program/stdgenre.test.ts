@@ -77,44 +77,96 @@ model quad_mot {
   import "std/model/rig/quadruped" as quad;
   import "std/model/anatomy/quadruped_body" as body;
   import "std/model/motion/idle" as idle_kit;
-  import "std/model/motion/locomotion" as loco;
   import "std/model/motion/quadruped" as qm;
   settings { density = 16; forward = north; profile = creature; }
   skeleton = quad.QuadrupedSkeleton;
-  motions = [idle_kit.quad_idle, loco.quad_trot, loco.quad_run, qm.quad_walk, qm.quad_gallop, qm.quad_sniff, qm.quad_sit, qm.quad_rest, qm.quad_pounce, qm.quad_bite, qm.quad_hit_flinch, qm.quad_death];
+  motions = [idle_kit.quad_idle, qm.quad_trot, qm.quad_run, qm.quad_walk, qm.quad_gallop, qm.quad_sniff, qm.quad_sit, qm.quad_rest, qm.quad_pounce, qm.quad_bite, qm.quad_hit_flinch, qm.quad_death];
   use body.CanineBody as main { skeleton = quad.QuadrupedRig; skin = body.wolf_coat; }
+}`,
+);
+assertOk(
+  'std/model/motion/winged',
+  'wing_mot',
+  'models/wing_mot.ashfox',
+  `ashfox 1
+model wing_mot {
+  import "std/model/rig/winged" as winged;
+  import "std/model/motion/winged" as wm;
+  settings { density = 16; forward = north; profile = creature; }
+  skeleton = winged.WingedSkeleton;
+  motions = [wm.wing_glide];
+  surface contract BodySurf { chart b box { coverage = opaque; } material = opaque; }
+  surface skin: BodySurf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b box { fill = tone; } } }
+  component Body {
+    requires rig s: winged.WingedRig; requires surface u: BodySurf;
+    bind bone root to s.root; bind bone torso to s.torso; bind bone head to s.head; bind bone left_wing to s.left_wing; bind bone left_wing_tip to s.left_wing_tip; bind bone right_wing to s.right_wing; bind bone right_wing_tip to s.right_wing_tip; bind bone tail to s.tail; bind bone left_leg to s.left_leg; bind bone right_leg to s.right_leg;
+    geometry { bone root { cube r { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone torso { cube t { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone head { cube h { origin = (-1u, 13u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone left_wing { cube lw { origin = (-5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone left_wing_tip { cube lwt { origin = (-8u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone right_wing { cube rw { origin = (2u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone right_wing_tip { cube rwt { origin = (5u, 10u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } bone tail { cube tl { origin = (-1u, 8u, 2u); size = (2u, 2u, 2u); surface = u.b; } } bone left_leg { cube ll { origin = (-2u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone right_leg { cube rl { origin = (0u, 4u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
+  }
+  use Body as main { s = winged.WingedRig; u = skin; }
+}`,
+);
+
+assertOk(
+  'std/model/armor/helm#HelmSurface',
+  'helm_c',
+  'models/helm_c.ashfox',
+  `ashfox 1
+model helm_c {
+  import "std/model/armor/helm" as h;
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = h.HelmSkeleton;
+  surface skin: h.HelmSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['dome', 'rim', 'crest', 'cheek', 'neck', 'visor'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  component H {
+    requires rig s: h.HelmRig; requires surface u: h.HelmSurface;
+    bind bone root to s.root; bind bone visor to s.visor;
+    geometry { bone root { cube d { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); surface = u.dome; } cube r { origin = (-4u, 0u, -4u); size = (8u, 1u, 8u); surface = u.rim; } cube c { origin = (-1u, 6u, -3u); size = (2u, 2u, 6u); surface = u.crest; } cube k { origin = (-4u, 0u, -2u); size = (1u, 3u, 4u); surface = u.cheek; } cube n { origin = (-3u, 0u, 3u); size = (6u, 3u, 1u); surface = u.neck; } bone visor { cube v { origin = (-3u, 2u, -5u); size = (6u, 2u, 1u); surface = u.visor; } } } }
+  }
+  use H as main { s = h.HelmRig; u = skin; }
+}`,
+);
+assertOk(
+  'std/model/armor/cuirass#CuirassSurface',
+  'cuir_c',
+  'models/cuir_c.ashfox',
+  `ashfox 1
+model cuir_c {
+  import "std/model/armor/cuirass" as cu;
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } socket chest_armor: cu.ChestArmorSocket { joint = root; capacity = one; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = S;
+  surface skin: cu.CuirassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['breastplate', 'trim', 'strap', 'pauldron', 'rim'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  component C {
+    requires rig s: R; requires surface u: cu.CuirassSurface;
+    bind bone root to s.root;
+    geometry { bone root { cube b { origin = (-4u, 0u, -3u); size = (8u, 8u, 6u); surface = u.breastplate; } cube t { origin = (-3u, 8u, -2u); size = (6u, 1u, 4u); surface = u.trim; } cube st { origin = (-4u, 0u, -3u); size = (8u, 1u, 6u); surface = u.strap; } cube p { origin = (-6u, 6u, -2u); size = (2u, 2u, 4u); surface = u.pauldron; } cube rm { origin = (4u, 6u, -2u); size = (2u, 2u, 4u); surface = u.rim; } } }
+  }
+  use C as main { s = R; u = skin; }
+}`,
+);
+assertOk(
+  'std/model/armor/shield#ShieldSurface',
+  'sh_c',
+  'models/sh_c.ashfox',
+  `ashfox 1
+model sh_c {
+  import "std/model/armor/shield" as sh;
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = S;
+  surface skin: sh.ShieldSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${['face', 'tip', 'rim', 'boss', 'grip'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} } }
+  component C {
+    requires rig s: R; requires surface u: sh.ShieldSurface;
+    bind bone root to s.root;
+    geometry { bone root { cube f { origin = (-4u, 2u, -1u); size = (8u, 8u, 2u); surface = u.face; } cube tp { origin = (-3u, 0u, -1u); size = (6u, 2u, 2u); surface = u.tip; } cube rm { origin = (-5u, 2u, -1u); size = (1u, 8u, 2u); surface = u.rim; } cube bs { origin = (-1u, 5u, -2u); size = (2u, 2u, 1u); surface = u.boss; } cube gp { origin = (-1u, 4u, 1u); size = (2u, 4u, 1u); surface = u.grip; } } }
+  }
+  use C as main { s = R; u = skin; }
 }`,
 );
 
 const boxKitCases: readonly [string, string, string, string, string, string, readonly string[]][] =
   [
-    [
-      'std/model/armor/helm',
-      'HelmRig',
-      'HelmSkeleton',
-      'HelmSurface',
-      'PlateHelm',
-      'double',
-      ['dome', 'rim', 'crest', 'cheek', 'neck', 'visor'],
-    ],
-    [
-      'std/model/armor/cuirass',
-      'CuirassRig',
-      'CuirassSkeleton',
-      'CuirassSurface',
-      'PlateCuirass',
-      'double',
-      ['breastplate', 'trim', 'strap', 'pauldron', 'rim'],
-    ],
-    [
-      'std/model/armor/shield',
-      'ShieldRig',
-      'ShieldSkeleton',
-      'ShieldSurface',
-      'KiteShield',
-      'double',
-      ['face', 'tip', 'rim', 'boss', 'grip'],
-    ],
     [
       'std/model/nature/rock',
       'RockRig',

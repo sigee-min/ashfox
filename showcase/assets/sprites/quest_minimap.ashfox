@@ -5,7 +5,6 @@ sprite quest_minimap {
 
   profile = icon;
   canvas = (128px, 128px);
-  palette {}
 
   circle bezel_outer {
     cx = 64px;

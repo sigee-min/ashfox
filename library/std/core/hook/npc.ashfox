@@ -24,18 +24,4 @@ module npc {
     field buyback : bool = true;
     field facing : enum(north, south, east, west) = south;
   }
-
-  export schema QuestGiverZone : volume {
-    field quest_id : string;
-    field trigger_mode : enum(interact, proximity, auto_accept) = interact;
-    field min_level : int(1..100) = 1;
-    field repeatable : bool = false;
-  }
-
-  export schema NpcScheduleMeta : meta {
-    field schedule_id : string;
-    field active_window : enum(always, day, night, dusk) = always;
-    field wander_radius : float(0..64) = 6.0;
-    field walk_speed : float(0.2..12) = 1.6;
-  }
 }

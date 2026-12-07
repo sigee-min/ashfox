@@ -5,7 +5,6 @@ sprite meadow_canopy {
 
   profile = tile;
   canvas = (64px, 64px);
-  palette {}
 
   fill canopy_base {
     material = fol.deep_fern;

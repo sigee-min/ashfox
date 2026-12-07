@@ -142,4 +142,7 @@ model abyssal_colossus {
   connect colossus.back_pylon -> pylons.mount;
   anchor boss_spawn : world_hook.SpawnPoint { bone = root; kind = creature; radius = 8.0; tag = "abyssal_colossus"; }
   cue slam_arc : combat_hook.HitboxArc { clip = colossus_slam; at = 0.55s..0.8s; arc_deg = 160deg; reach = 30u; damage = 42; damage_type = arcane; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

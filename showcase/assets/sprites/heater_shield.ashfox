@@ -4,7 +4,6 @@ sprite heater_shield {
 
   profile = item;
   canvas = (128px, 128px);
-  palette {}
 
   badge shield_rim {
     variant = shield;

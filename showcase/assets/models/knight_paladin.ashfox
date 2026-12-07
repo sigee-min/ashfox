@@ -178,4 +178,7 @@ model knight_paladin {
   connect body.chest_armor->chest_plate.mount;connect body.back_cape->cloak.mount;
   connect body.paul_l->paul_l.mount;connect body.paul_r->paul_r.mount;connect body.boot_l->boot_l.mount;connect body.boot_r->boot_r.mount;
   meta paladin_ai:combat_hook.CombatStateMeta{aggro_range=20.0;leash_range=44.0;attack_cooldown=1.6s;}
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

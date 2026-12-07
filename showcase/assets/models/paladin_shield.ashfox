@@ -55,4 +55,7 @@ model paladin_shield {
   use PaladinShieldBody as main { skeleton = wpn.GripPropRig; skin = shield_skin; gem = gem_skin; }
   anchor tip : combat_hook.WeaponTipAnchor { bone = root; at = (-3.8u, 1u, 0u); kind = tip; }
   meta weapon : combat_hook.WeaponMeta { weapon_id = "paladin_shield"; kind = shield; hands = 1; motion_set = "shield"; socket = "off_hand"; }
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }

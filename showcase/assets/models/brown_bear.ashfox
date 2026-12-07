@@ -3,7 +3,6 @@ model brown_bear{
 import "std/model/rig/quadruped" as quad;
 import "std/model/anatomy/quadruped_body" as body;
 import "std/model/motion/idle" as idle_kit;
-import "std/model/motion/locomotion" as loco;
 import "std/model/motion/quadruped" as quad_anim;
 import "std/core/hook/world" as world_hook;
 settings{density=16;forward=north;profile=creature;}
@@ -11,8 +10,8 @@ skeleton=quad.QuadrupedSkeleton;
 motions=[
 idle_kit.quad_idle,
 quad_anim.quad_walk,
-loco.quad_trot,
-loco.quad_run,
+quad_anim.quad_trot,
+quad_anim.quad_run,
 quad_anim.quad_gallop,
 quad_anim.quad_sit,
 quad_anim.quad_rest,
@@ -69,4 +68,7 @@ skeleton=quad.QuadrupedRig;
 skin=grizzly_coat;
 }
 anchor bear_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=10.0;tag="brown_bear";}
+
+  preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
 }
