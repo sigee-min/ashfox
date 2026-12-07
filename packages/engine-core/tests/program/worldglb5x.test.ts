@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-import { FLORA_CELL_IDS, floraCellQuad } from '../../src/export/targets/gltf/world/worldFloraTex';
+import { BLOOM_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraBlooms';
+import { FOLIAGE_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraPixels';
+import {
+  FLORA_ATLAS_PX,
+  FLORA_CELL_IDS,
+  FLORA_SPRITE_GRID,
+  FLORA_UPSCALE,
+  floraCellUvRect,
+} from '../../src/export/targets/gltf/world/worldFloraTex';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   RING_METRES_PER_BLOCK_M,
@@ -275,10 +283,14 @@ const verifyBuriedFootprintCulling = (baseProduct: WorldProduct): void => {
   assert.ok(cellarHits > 0, 'building with basement excavation must NOT cull terrain');
 };
 
+const allSprites = { ...FOLIAGE_PIXEL_SPRITES, ...BLOOM_PIXEL_SPRITES };
+const expectedCellUv = (FLORA_SPRITE_GRID * FLORA_UPSCALE) / FLORA_ATLAS_PX;
 for (const id of FLORA_CELL_IDS) {
-  const quad = floraCellQuad(id);
-  assert.equal(quad.length, 4, `${id} must be 4-vertex quad`);
-  assert.ok(quad[2][0] - quad[3][0] >= 0.45, `${id} upper silhouette width preserved`);
+  const sprite = allSprites[id];
+  assert.equal(sprite.rows.length, FLORA_SPRITE_GRID, `${id} has 16 rows`);
+  const [u0, v0, u1, v1] = floraCellUvRect(id);
+  assert.ok(Math.abs(u1 - u0 - expectedCellUv) < 0.002, `${id} uniform U cell span`);
+  assert.ok(Math.abs(v1 - v0 - expectedCellUv) < 0.002, `${id} uniform V cell span`);
 }
 const flatProduct = compileTestWorld(parseWorldSource(FLAT_PLATEAU_WORLD, 'canyon_flat.ashfox'));
 verifyChunkCanonicalLayout();

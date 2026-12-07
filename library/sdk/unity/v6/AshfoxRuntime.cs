@@ -692,8 +692,8 @@ namespace Ashfox.Runtime
                             else { dst.SetFloat("_IsOpaque", 0f); if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff")); else dst.SetFloat("_Cutoff", 0.5f); }
                         }
                         else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
-                        dst.SetFloat("_FloraAmp", isGround ? 0.14f : 0.10f);
-                        dst.SetFloat("_FloraFreq", isGround ? 1.6f : 1.15f);
+                        dst.SetFloat("_FloraAmp", isGround ? 0.09f : 0.10f);
+                        dst.SetFloat("_FloraFreq", isGround ? 1.45f : 1.15f);
                         _sharedChunkMaterials[floraKey] = dst;
                     }
                     r.sharedMaterial = dst;

@@ -182,8 +182,8 @@ function readFloraSwayConfig(mat: THREE.Material): {
   const scatterOrLeaf = mat.name === 'world_leaf_block' || mat.name === 'world_scatter';
   return {
     windSway: Boolean(cfg?.windSway),
-    amp: typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : scatterOrLeaf || mat.name !== 'world_flora_mask' ? 0.1 : 0.14,
-    freq: typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : scatterOrLeaf ? 1.15 : 1.6,
+    amp: typeof cfg?.swayAmplitude === 'number' ? cfg.swayAmplitude : scatterOrLeaf || mat.name !== 'world_flora_mask' ? 0.1 : 0.09,
+    freq: typeof cfg?.swayFrequency === 'number' ? cfg.swayFrequency : scatterOrLeaf ? 1.15 : 1.45,
   };
 }
 

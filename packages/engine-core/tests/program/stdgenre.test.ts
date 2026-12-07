@@ -3,10 +3,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   compileDirectoryWorkspace,
+  compiledModelToProjectDocument,
+  compileModelGlbBytes,
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
 } from '../../src';
+import { decodePrimitive, parseGlb } from './blockglb';
 
 const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
 
@@ -162,19 +165,19 @@ for (const [spec, rig, skel, surf, comp, mat, charts] of boxKitCases) {
   );
 }
 
-assertOk(
+const grassRes = assertOk(
   'std/model/nature/foliage#GrassTuft',
   'fol_test',
   'models/fol_test.ashfox',
   `ashfox 1\nmodel fol_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.GrassSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart blade flat { fill = tone; } } }\n  use fol.GrassTuft as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-assertOk(
+const fernRes = assertOk(
   'std/model/nature/foliage#FernCluster',
   'fern_test',
   'models/fern_test.ashfox',
   `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond flat { fill = tone; } } }\n  use fol.FernCluster as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
-assertOk(
+const reedRes = assertOk(
   'std/model/nature/foliage#Reeds',
   'reed_test',
   'models/reed_test.ashfox',
@@ -230,3 +233,87 @@ for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
     `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart crown_low box { fill = tone; } chart crown_mid box { fill = tone; } chart crown_top box { fill = tone; } } }\n  use fol.${treeComp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
   );
 }
+
+const assertOrthogonalCrossGlb = async (
+  label: string,
+  compiled: ReturnType<typeof assertOk>,
+  exactTriCount?: number,
+): Promise<void> => {
+  assert.equal(compiled.ok, true);
+  if (!compiled.ok) return;
+  const prod = compiled.products.find((p) => p.kind === 'model');
+  assert.ok(prod && prod.kind === 'model');
+  const glb = await compileModelGlbBytes(compiledModelToProjectDocument(prod.model));
+  const { doc, bin } = parseGlb(glb);
+  const diagNormals: [number, number, number][] = [];
+  let totalTris = 0;
+  for (let mi = 0; mi < doc.meshes.length; mi += 1) {
+    const node = doc.nodes.find((n) => n.mesh === mi) ?? { mesh: mi };
+    for (let pi = 0; pi < doc.meshes[mi]!.primitives.length; pi += 1) {
+      const m = decodePrimitive(doc, bin, node, pi);
+      for (let t = 0; t < m.indices.length; t += 3) {
+        totalTris += 1;
+        const [a, b, c] = [m.indices[t]! * 3, m.indices[t + 1]! * 3, m.indices[t + 2]! * 3];
+        const e1 = [
+          m.positions[b]! - m.positions[a]!,
+          m.positions[b + 1]! - m.positions[a + 1]!,
+          m.positions[b + 2]! - m.positions[a + 2]!,
+        ];
+        const e2 = [
+          m.positions[c]! - m.positions[a]!,
+          m.positions[c + 1]! - m.positions[a + 1]!,
+          m.positions[c + 2]! - m.positions[a + 2]!,
+        ];
+        const nx = e1[1]! * e2[2]! - e1[2]! * e2[1]!;
+        const ny = e1[2]! * e2[0]! - e1[0]! * e2[2]!;
+        const nz = e1[0]! * e2[1]! - e1[1]! * e2[0]!;
+        const len = Math.hypot(nx, ny, nz);
+        if (len < 1e-6) continue;
+        const [ux, uy, uz] = [nx / len, ny / len, nz / len];
+        if (Math.abs(uy) < 1e-3 && Math.abs(Math.abs(ux) - Math.SQRT1_2) < 0.05) {
+          diagNormals.push([ux, uy, uz]);
+        }
+      }
+    }
+  }
+  if (exactTriCount !== undefined) {
+    assert.equal(totalTris, exactTriCount, `${label} must export ${exactTriCount} cross triangles`);
+  }
+  const uniqueAxes: [number, number, number][] = [];
+  for (const n of diagNormals) {
+    if (!uniqueAxes.some((u) => Math.abs(u[0] * n[0] + u[1] * n[1] + u[2] * n[2]) > 0.99)) {
+      uniqueAxes.push(n);
+    }
+  }
+  assert.equal(
+    uniqueAxes.length,
+    2,
+    `${label} exported GLB planes must form 2 distinct non-coincident cards (got ${uniqueAxes.length})`,
+  );
+  const dot = Math.abs(
+    uniqueAxes[0]![0] * uniqueAxes[1]![0] +
+      uniqueAxes[0]![1] * uniqueAxes[1]![1] +
+      uniqueAxes[0]![2] * uniqueAxes[1]![2],
+  );
+  assert.ok(dot < 0.02, `${label} exported GLB cards must be ~90° orthogonal (|dot|=${dot})`);
+};
+
+const verifyFoliageCrossGlbs = async (): Promise<void> => {
+  await assertOrthogonalCrossGlb('GrassTuft', grassRes, 4);
+  await assertOrthogonalCrossGlb('FernCluster', fernRes, 4);
+  await assertOrthogonalCrossGlb('Reeds', reedRes);
+  assert.ok(
+    fs.statSync(path.join(STD_DIR, 'model', 'nature', 'foliage.ashfox')).size <= 20000,
+    'foliage.ashfox stays <= 20,000 bytes',
+  );
+};
+
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+const pending = verifyFoliageCrossGlbs();
+if (Array.isArray(bucket)) bucket.push(pending);
+else
+  pending.catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });

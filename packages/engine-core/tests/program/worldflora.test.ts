@@ -8,9 +8,13 @@ import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
+import { BLOOM_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraBlooms';
+import { FOLIAGE_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraPixels';
 import {
+  FLORA_ATLAS_PX,
   FLORA_CELL_IDS,
-  floraCellQuad,
+  FLORA_SPRITE_GRID,
+  FLORA_UPSCALE,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 import {
@@ -147,53 +151,68 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.equal(aoImg.rgba[(aoImg.width - 1) * 4], 255);
 
   const floraImg = decodePngRgba(floraTex.bytes);
-  assert.equal(floraImg.width, 2048);
-  assert.equal(floraImg.height, 2048);
+  assert.equal(floraImg.width, FLORA_ATLAS_PX);
+  assert.equal(floraImg.height, FLORA_ATLAS_PX);
+  assert.equal(floraImg.width, 512);
   let opaqueCount = 0;
   let bledBorderCount = 0;
   for (let i = 0; i < floraImg.rgba.length; i += 4) {
     const a = floraImg.rgba[i + 3]!;
+    assert.ok(a === 0 || a === 255, `pixel-art flora atlas must have zero anti-aliasing (a=${a})`);
     if (a === 255) opaqueCount += 1;
-    else if (
-      a === 0 &&
-      (floraImg.rgba[i]! > 0 || floraImg.rgba[i + 1]! > 0 || floraImg.rgba[i + 2]! > 0)
-    ) {
+    else if (floraImg.rgba[i]! > 0 || floraImg.rgba[i + 1]! > 0 || floraImg.rgba[i + 2]! > 0) {
       bledBorderCount += 1;
     }
   }
   assert.ok(
     opaqueCount > 2000 && bledBorderCount > 500,
-    'flora atlas has crisp cutouts with color-bled borders',
+    'flora atlas has crisp 16x16 cutouts with color-bled gutters',
   );
 
-  // Verify every 4-vertex quad preserves 100% of upper silhouette width inside [0, 1]^2.
-  for (const id of FLORA_CELL_IDS) {
-    const quad = floraCellQuad(id);
-    assert.equal(quad.length, 4, `${id} must be 4-vertex quad (got ${quad.length})`);
-    for (const [lu, lv] of quad) {
-      assert.ok(lu >= 0 && lu <= 1 && lv >= 0 && lv <= 1, `${id} quad out of [0,1]^2`);
-    }
-    const botW = quad[1][0] - quad[0][0];
-    const topW = quad[2][0] - quad[3][0];
-    const heightUv = quad[0][1] - quad[2][1];
-    assert.ok(Math.abs(topW - botW) < 1e-6, `${id} preserves full upper silhouette width`);
-    assert.ok(
-      topW >= 0.45 && heightUv >= 0.35,
-      `${id} quad bounds=${topW.toFixed(3)}x${heightUv.toFixed(3)}`,
+  // Verify retired sprites are absent and every cell is an exact 16x16 grid with uniform 1:1 UV span.
+  for (const retired of [
+    'fallen_log',
+    'mossy_boulder',
+    'wildflower_warm',
+    'wildflower_cool',
+    'tall_lupine',
+  ]) {
+    assert.equal(
+      (FLORA_CELL_IDS as readonly string[]).includes(retired),
+      false,
+      `retired flora cell ${retired} must stay absent`,
     );
+  }
+  const allSprites = { ...FOLIAGE_PIXEL_SPRITES, ...BLOOM_PIXEL_SPRITES };
+  const expectedUvSpan = (FLORA_SPRITE_GRID * FLORA_UPSCALE) / FLORA_ATLAS_PX;
+  for (const id of FLORA_CELL_IDS) {
+    const sprite = allSprites[id];
+    assert.equal(sprite.rows.length, FLORA_SPRITE_GRID, `${id} has 16 rows`);
+    for (const row of sprite.rows) {
+      assert.equal(row.length, FLORA_SPRITE_GRID, `${id} row length is 16`);
+    }
+    if (!id.startsWith('flowerbed_')) {
+      const bottomRow = sprite.rows[FLORA_SPRITE_GRID - 1]!;
+      assert.ok(
+        [...bottomRow].some((ch) => Boolean(sprite.palette[ch])),
+        `${id} must be grounded on bottom row 15`,
+      );
+    }
+    const [u0, v0, u1, v1] = floraCellUvRect(id);
+    assert.ok(Math.abs(u1 - u0 - expectedUvSpan) < 0.002, `${id} uniform U span`);
+    assert.ok(Math.abs(v1 - v0 - expectedUvSpan) < 0.002, `${id} uniform V span`);
   }
 };
 
 const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void => {
   const hf = product.heightfield;
-  const [ru0, rv0, ru1, rv1] = floraCellUvRect('cattail_reeds');
+  const [ru0, rv0, ru1, rv1] = floraCellUvRect('cattail_reeds_upper');
   let floraCount = 0;
   let yardFloraCount = 0;
   let reedHits = 0;
-  let lowStratumHits = 0;
-  let midStratumHits = 0;
-  let tallStratumHits = 0;
-  let multiTuftCells = 0;
+  let singleCrossQuads = 0;
+  let doubleStackQuads = 0;
+  let flowerbedQuads = 0;
   let minTerrainUv1 = 1;
   let maxTerrainUv1 = 0;
   const seamMap = new Map<string, number>();
@@ -268,6 +287,12 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     assert.equal(floraMat.alphaCutoff, 0.5);
     assert.equal(floraMat.doubleSided, true);
     assert.equal(floraMat.extras?.ashfoxFlora?.windSway, true);
+    const floraTexRef = doc.textures[floraMat.pbrMetallicRoughness!.baseColorTexture!.index]!;
+    assert.equal(
+      doc.samplers[floraTexRef.sampler!]?.magFilter,
+      9728,
+      'flora atlas sampler uses NEAREST magFilter',
+    );
     assert.ok(floraPrim.attributes.COLOR_0 !== undefined, 'flora carries linear COLOR_0 tint');
 
     const fMesh = decodePrimitive(
@@ -283,21 +308,45 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     const fUv = fMesh.uvs;
     const fUv1 = fMesh.uv1;
     const stepM = worldLod0ColumnGrid(hf).step;
-    const cellTuftPhases = new Map<string, Set<number>>();
+    const cellQuadCounts = new Map<string, number>();
     for (let i = 0; i < fPos.length / 3; i += 4) {
-      const cardH = Math.floor(fUv1[i * 2]!) / 64;
-      if (cardH > 0) {
-        if (cardH < 0.7) lowStratumHits += 1;
-        else if (cardH < 1.3) midStratumHits += 1;
-        else tallStratumHits += 1;
-        const cKey = `${Math.floor(fPos[i * 3]!)}:${Math.floor(fPos[i * 3 + 2]!)}`;
-        const set = cellTuftPhases.get(cKey) ?? new Set<number>();
-        set.add(fUv1[i * 2]!);
-        cellTuftPhases.set(cKey, set);
+      const cx = (fPos[i * 3]! + fPos[(i + 1) * 3]! + fPos[(i + 2) * 3]! + fPos[(i + 3) * 3]!) / 4;
+      const cz =
+        (fPos[i * 3 + 2]! +
+          fPos[(i + 1) * 3 + 2]! +
+          fPos[(i + 2) * 3 + 2]! +
+          fPos[(i + 3) * 3 + 2]!) /
+        4;
+      const cKey = `${Math.floor(cx)}:${Math.floor(cz)}`;
+      cellQuadCounts.set(cKey, (cellQuadCounts.get(cKey) ?? 0) + 1);
+      const ySpan =
+        Math.max(
+          fPos[i * 3 + 1]!,
+          fPos[(i + 1) * 3 + 1]!,
+          fPos[(i + 2) * 3 + 1]!,
+          fPos[(i + 3) * 3 + 1]!,
+        ) -
+        Math.min(
+          fPos[i * 3 + 1]!,
+          fPos[(i + 1) * 3 + 1]!,
+          fPos[(i + 2) * 3 + 1]!,
+          fPos[(i + 3) * 3 + 1]!,
+        );
+      if (ySpan < 0.05) {
+        flowerbedQuads += 1;
+        assert.equal(fUv1[i * 2 + 1], 0, 'flowerbed quad has tVert = 0');
+      } else {
+        assert.ok(Math.abs(ySpan - stepM) < 0.03, `upright 1:1 quad height=${ySpan}`);
+        const cardH = Math.floor(fUv1[i * 2]!) / 64;
+        if (cardH > 1.5) doubleStackQuads += 1;
+        else singleCrossQuads += 1;
       }
     }
-    for (const set of cellTuftPhases.values()) {
-      if (set.size >= 2) multiTuftCells += 1;
+    for (const [cKey, qCount] of cellQuadCounts) {
+      assert.ok(
+        qCount === 1 || qCount === 2 || qCount === 4,
+        `1 block = max 1 plant at ${cKey} (got ${qCount} quads)`,
+      );
     }
     for (let i = 0; i < fPos.length / 3; i += 1) {
       const [wx, wy, wz] = [fPos[i * 3]!, fPos[i * 3 + 1]!, fPos[i * 3 + 2]!];
@@ -342,13 +391,12 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
   }
 
   assert.ok(floraCount > 100, `expected ground flora vertices, got ${floraCount}`);
-  assert.ok(yardFloraCount > 0, 'expected unpaved village_yard flora tufts');
-  assert.ok(reedHits > 0, 'expected riverbank cattail reeds near water');
+  assert.ok(yardFloraCount > 0, 'expected unpaved village_yard flora plants');
+  assert.ok(reedHits > 0, 'expected riverbank cattail reeds upper half near water');
   assert.ok(
-    lowStratumHits > 0 && midStratumHits > 0 && tallStratumHits > 0,
-    `expected multi-height strata (low=${lowStratumHits}, mid=${midStratumHits}, tall=${tallStratumHits})`,
+    singleCrossQuads > 0 && doubleStackQuads > 0 && flowerbedQuads > 0,
+    `expected cross/double/flowerbed forms (cross=${singleCrossQuads}, double=${doubleStackQuads}, bed=${flowerbedQuads})`,
   );
-  assert.ok(multiTuftCells > 20, `expected multi-tuft clumped cells, got ${multiTuftCells}`);
   assert.ok(
     minTerrainUv1 < 0.85 && maxTerrainUv1 > 0.95,
     `expected AO variation (${minTerrainUv1}..${maxTerrainUv1})`,

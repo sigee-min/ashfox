@@ -169,7 +169,7 @@ const propCls = (
 ): PropClass => ({ species, variant, colors: [base, tip], berries });
 
 const PROP_CLASS_RULES: readonly (readonly [RegExp, (lower: string) => PropClass])[] = [
-  [/fallen_log|dead_log|mossy_log/, () => propCls('log', 'log', OAK_BARK, ROCK_MOSS)],
+  [/(?:fallen|dead|mossy)_log/, () => propCls('log', 'log', OAK_BARK, ROCK_MOSS)],
   [
     /rock|boulder|stone|outcrop/,
     (lower) =>

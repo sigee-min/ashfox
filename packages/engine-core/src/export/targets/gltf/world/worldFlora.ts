@@ -13,7 +13,7 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { atlasSlotAlbedoSrgb, atlasTileIndex } from './worldAtlas';
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
-import { emitFloraTufts, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
+import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
 import {
   SHORELINE_PROFILE,
   VILLAGE_YARD_PROFILE,
@@ -146,9 +146,9 @@ const resolveColumnProfile = (
   nearWater: boolean,
   treeCenters: readonly (readonly [number, number])[],
 ) => {
-  const patchMeadow = patchFbm2d(wx, wz, 11, seed + 1901);
-  const patchClump = patchFbm2d(wx - 23, wz + 41, 4.5, seed + 5507);
-  const patchFlower = patchFbm2d(wx + 37, wz - 19, 10, seed + 3313);
+  const patchMeadow = patchFbm2d(wx, wz, 14, seed + 1901);
+  const patchClump = patchFbm2d(wx - 23, wz + 41, 6, seed + 5507);
+  const patchFlower = patchFbm2d(wx + 37, wz - 19, 13, seed + 3313);
   const isYard = lu === 'village_yard';
   const profile = isYard
     ? VILLAGE_YARD_PROFILE
@@ -243,9 +243,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
   );
   if (!profile) return;
   const [sr, sg, sb] = atlasSlotAlbedoSrgb(scratch.slots[cellIdx]!);
-  const hf = ctx.product.heightfield;
-  const gIdx = columnGridIndex(hf, wx, wz) * 3;
-  emitFloraTufts(ctx.dst, {
+  emitFloraPlant(ctx.dst, {
     wx,
     h,
     wz,
@@ -254,7 +252,6 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     profile,
     floraDensity: ctx.floraDensity,
     terrainLin: toLinear(srgb(sr / 255, sg / 255, sb / 255)),
-    groundNorm: [hf.normals[gIdx]!, hf.normals[gIdx + 1]!, hf.normals[gIdx + 2]!],
     patchLush: patchMeadow,
     patchClump,
     isYard,
@@ -263,9 +260,9 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
 };
 
 /**
- * Generates full-silhouette 4v alpha-cutout ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
- * Strictly excludes buildings, door approaches, roads, plazas, bridges, sheer cliffs (`>=4m`), and water;
- * emits multi-strata clumped drifts with asymmetric crossed cards, ground-normal lighting, and root AO grounding.
+ * Generates uniform 1/16m-scale 16x16 pixel-art ground flora for one LOD0 chunk (`null` when empty or `floraDensity <= 0`).
+ * Emits at most one plant per voxel column: upright 45°/135° X-Cross plants, 2-block double-plant vertical stacks,
+ * or flat horizontal ground flowerbed overlays.
  */
 export const buildChunkFloraMesh = (
   product: WorldProduct,
@@ -312,7 +309,7 @@ export const buildChunkFloraMesh = (
   };
 };
 
-/** Dedicated alpha-cutout flora material (`world_flora_mask`) with wind-sway metadata. */
+/** Dedicated alpha-cutout flora material (`world_flora_mask`) with restrained wind-sway metadata. */
 export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   name: 'world_flora_mask',
   pbrMetallicRoughness: {
@@ -323,7 +320,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
   alphaMode: 'MASK',
   alphaCutoff: 0.5,
   doubleSided: true,
-  extras: { ashfoxFlora: { windSway: true, swayAmplitude: 0.14, swayFrequency: 1.6 } },
+  extras: { ashfoxFlora: { windSway: true, swayAmplitude: 0.09, swayFrequency: 1.45 } },
 });
 
 /** Compiles one LOD0 ground flora mesh primitive with linear vertex colors and tip-sway `TEXCOORD_1`. */
