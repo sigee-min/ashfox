@@ -36,6 +36,19 @@ const sourceRoot = path.join(siteRoot, 'src');
 const publicRoot = path.join(siteRoot, 'public');
 const outputRoot = path.join(siteRoot, 'dist');
 const siteOrigin = 'https://ashfox.io';
+const DOCS_DELIVERY_FILES = [
+  'ashfox-cli.tgz',
+  'starter.zip',
+  'showcase.zip',
+  'items.zip',
+  'game-assets.zip',
+  'resource-pack.zip',
+  'web-game.zip',
+];
+
+const hasCompletePrebuiltDocs = (root) =>
+  process.env.ASHFOX_USE_PREBUILT_DOCS === '1' &&
+  DOCS_DELIVERY_FILES.every((file) => existsSync(path.join(root, 'dist', 'docs-delivery', file)));
 
 const ensureCliBuilt = () => {
   const cliPath = path.join(repoRoot, 'apps', 'cli', 'dist', 'ashfox.cjs');
@@ -100,9 +113,7 @@ const main = async () => {
   ]);
 
   const config = { siteOrigin, stable: stableRelease.readStable(repoRoot) };
-  const usePrebuiltDocs =
-    process.env.ASHFOX_USE_PREBUILT_LANDING === '1' &&
-    existsSync(path.join(repoRoot, 'dist', 'docs-delivery', 'showcase.zip'));
+  const usePrebuiltDocs = hasCompletePrebuiltDocs(repoRoot);
   const [, , , assets, documents, agentRaw] = await Promise.all([
     runNodeScript('scripts/docs/translations.mjs', ['--check']),
     usePrebuiltDocs ? Promise.resolve() : runNodeScript('scripts/docs/build.js'),
