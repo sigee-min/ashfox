@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CdpFrameBuffer } from '../../src/observe/cdpFrames';
 
 const main = (): void => {
@@ -38,6 +40,16 @@ const main = (): void => {
   assert.deepEqual(buffer.push(Buffer.from('a'.repeat(500), 'utf8')), []);
   assert.equal(buffer.push(Buffer.from('b'.repeat(600), 'utf8')), null);
   assert.deepEqual(buffer.push(Buffer.from('{"id":6}\0', 'utf8')), ['{"id":6}']);
+
+  // Headless Chrome observer CSP must permit blob: in connect-src so Three.js GLTFLoader
+  // ImageBitmapLoader can fetch embedded GLB bufferView PNG textures.
+  const chromeSrc = fs.readFileSync(path.join(__dirname, '../../src/observe/chrome.ts'), 'utf8');
+  const connectSrc = /connect-src\s+([^;"']+)/.exec(chromeSrc);
+  assert.ok(connectSrc, 'chrome.ts must declare a connect-src CSP directive');
+  assert.ok(
+    /\bblob:/.test(connectSrc[1]!),
+    `chrome.ts connect-src must allow blob: for embedded GLB textures, got: ${connectSrc[1]}`,
+  );
 
   console.log('CDP frame buffer handles split, multi-frame, UTF-8, and overflow chunks');
 };

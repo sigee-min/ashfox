@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyWorldInitialLod0 } from './helpers';
 import { ASHFOX_VFX_BLEND_MODES } from './tuning';
 
 const THREE_BLENDING_BY_NAME: Readonly<Record<'AdditiveBlending' | 'NormalBlending', THREE.Blending>> =
@@ -44,9 +45,10 @@ function applyAshfoxMaterials(root: THREE.Object3D): void {
   });
 }
 
-/** One-time template preparation shared by every clone: material flags, InstancedMesh bounds, and skinned VFX culling. */
+/** One-time template preparation shared by every clone: material flags, initial LOD0 visibility, InstancedMesh bounds, and skinned VFX culling. */
 export function prepareAshfoxTemplate(root: THREE.Object3D): void {
   applyAshfoxMaterials(root);
+  applyWorldInitialLod0(root);
   root.traverse((obj) => {
     if ((obj as THREE.InstancedMesh).isInstancedMesh) {
       const inst = obj as THREE.InstancedMesh;

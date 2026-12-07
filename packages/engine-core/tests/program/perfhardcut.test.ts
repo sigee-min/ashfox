@@ -147,6 +147,40 @@ assert.ok(
 prepInst.geometry.dispose();
 (prepInst.material as THREE.Material).dispose();
 
+// 3b. prepareAshfoxTemplate defaults LOD0 visible and hides LOD1/LOD2 on multi-tier scenes.
+const lodSceneRoot = new THREE.Group();
+const lod0Group = new THREE.Group();
+lod0Group.name = 'tavern_LOD0';
+lod0Group.userData.ashfoxTier = 0;
+const lod1Group = new THREE.Group();
+lod1Group.name = 'tavern_LOD1';
+lod1Group.userData.ashfoxTier = 1;
+const lod2Group = new THREE.Group();
+lod2Group.name = 'tavern_LOD2';
+lod2Group.userData.ashfoxTier = 2;
+const namedLod1 = new THREE.Group();
+namedLod1.name = 'bush_LOD1';
+const namedLod2 = new THREE.Group();
+namedLod2.name = 'bush_LOD2';
+const anchorNode = new THREE.Group();
+anchorNode.name = 'anchor_door';
+lodSceneRoot.add(lod0Group, lod1Group, lod2Group, namedLod1, namedLod2, anchorNode);
+prepareAshfoxScene(lodSceneRoot);
+assert.equal(lod0Group.visible, true, 'LOD0 tier must remain visible after prepareAshfoxTemplate');
+assert.equal(lod1Group.visible, false, 'LOD1 tier must be hidden after prepareAshfoxTemplate');
+assert.equal(lod2Group.visible, false, 'LOD2 tier must be hidden after prepareAshfoxTemplate');
+assert.equal(
+  namedLod1.visible,
+  false,
+  'name-based LOD1 must be hidden after prepareAshfoxTemplate',
+);
+assert.equal(
+  namedLod2.visible,
+  false,
+  'name-based LOD2 must be hidden after prepareAshfoxTemplate',
+);
+assert.equal(anchorNode.visible, true, 'non-tier siblings stay visible');
+
 // 4. Generated Three SDK: loadWorld priority, <= 4 decodes, batched rAF commit, initTexture, findPath MinHeap
 interface LoadedSdkModule {
   createAshfoxRuntime(opts: {
