@@ -1,5 +1,7 @@
 ashfox 1
-// Looping sickly-green frenzy aura worn by goblins buffed by a shaman (hostile buff): jagged spiked rune ring counter-spinning fast, murky fel flames licking up the body, toxic haze, shard sparks whipping the other way. Silhouette contract: jagged + spinning + murky (contrast heal_pulse: smooth + rising + bright).
+// Looping sickly-green frenzy aura worn by goblins buffed by a shaman (hostile buff): jagged spiked rune ring
+// counter-spinning fast, murky fel flames licking up the body, toxic haze, shard sparks whipping the other
+// way. Silhouette contract: jagged + spinning + murky (contrast heal_pulse: smooth + rising + bright).
 vfx shaman_frenzy {
   import "std/vfx/magic/buff_aura" as buff;
   import "std/vfx/ambient/embers" as emb;

@@ -28,7 +28,17 @@ module goblin_shaman_skins {
       stamp spirit_trance { pixels="oo....oo/.oo..oo./.gg..gg."; o=ochre; g=glow; }
       stamp spirit_howl { pixels="o......o/.gg..gg./..pppp../..p..p.."; o=ochre; g=glow; p=pit; }
       stamp hand_sigil { pixels="w.w/.w./w.w"; w=bone; }
-      chart torso box { fill=robe; roughness=0.88; grain=cloth; pattern gradient { to=robe_dark; axis=y; space=local; soft=0.3; } pattern stripe { paint=ochre; axis=x; period=5px; width=1px; } pattern ao { strength=0.5; radius=0.9u; } face north { stamp hand_sigil { at=(3px,3px); protect=true; } } }
+      chart torso box  {
+        fill=robe;
+        roughness=0.88;
+        grain=cloth;
+        pattern gradient  { to=robe_dark; axis=y; space=local; soft=0.3; }
+        pattern stripe  { paint=ochre; axis=x; period=5px; width=1px; }
+        pattern ao  { strength=0.5; radius=0.9u; }
+        face north  {
+          stamp hand_sigil  { at=(3px,3px); protect=true; }
+        }
+      }
       chart pelvis box { fill=robe_dark; roughness=0.86; grain=cloth; pattern border { paint=ochre; width=1px; edges=bottom; } pattern ao { strength=0.4; radius=0.6u; } }
       chart head box { fill=ash; roughness=0.78; grain=soft; pattern gradient { to=ash_dark; axis=y; space=local; soft=0.22; } pattern ao { strength=0.45; radius=0.8u; } }
       chart snout box { fill=ash; roughness=0.78; grain=soft; pattern gradient { to=ochre; axis=z; space=local; soft=0.35; } }
@@ -44,7 +54,14 @@ module goblin_shaman_skins {
       chart boot box { fill=robe_dark; roughness=0.86; grain=clustered; pattern stripe { paint=rope; axis=x; period=3px; width=1px; } }
       chart belt box { fill=rope; roughness=0.82; grain=clustered; pattern stripe { paint=ochre; axis=x; period=4px; width=1px; } }
       chart buckle box { fill=bone; roughness=0.46; grain=none; pattern gradient { to=ochre; axis=y; space=local; soft=0.4; } }
-      chart loincloth flat { coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111010011110110010000100000010; fill=robe; roughness=0.92; grain=cloth; pattern border { paint=ochre; width=1px; edges=top; } pattern gradient { to=robe_dark; axis=y; space=local; soft=0.35; } }
+      chart loincloth flat  {
+        coverage=111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111010011110110010000100000010;
+        fill=robe;
+        roughness=0.92;
+        grain=cloth;
+        pattern border  { paint=ochre; width=1px; edges=top; }
+        pattern gradient  { to=robe_dark; axis=y; space=local; soft=0.35; }
+      }
       chart pauldron box { fill=rope; roughness=0.84; grain=clustered; pattern stripe { paint=robe_dark; axis=y; period=3px; width=1px; } pattern border { paint=bone; width=1px; edges=bottom; } pattern ao { strength=0.3; radius=0.5u; } }
       chart face_neutral flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=ash; stamp spirit_eyes { at=(2px,2px); protect=true; } }
       chart face_blink flat { coverage=000000000000000000000000011110011110001110011100000000000000000000000000000000000000000000000000; fill=ash; stamp spirit_trance { at=(2px,2px); protect=true; } }

@@ -42,14 +42,14 @@ const SCIFI_DNA: StyleDna = {
 
 const testParametricPropsAndAutoJoin = (): void => {
   const kinds: readonly InteriorPropKind[] = [
-    'tables',
+    'table',
     'l_counter',
-    'sofas',
+    'sofa',
     'shelving',
-    'terminals',
+    'terminal',
     'dining_set',
     'low_table',
-    'cushions',
+    'cushion',
     'fireplace',
     'barrel_rack',
     'display_case',
@@ -66,14 +66,14 @@ const testParametricPropsAndAutoJoin = (): void => {
     assert.ok(res.boxes.length > 0, `expected boxes for ${kind}`);
   }
   const singleSofa = compileInteriorProps(
-    [{ id: 's1', kind: 'sofas', at: [2, 1, 2], size: [1, 1], facing: 'north' }],
+    [{ id: 's1', kind: 'sofa', at: [2, 1, 2], size: [1, 1], facing: 'north' }],
     ZEN_DNA,
     11,
   );
   const joinedSofas = compileInteriorProps(
     [
-      { id: 's1', kind: 'sofas', at: [2, 1, 2], size: [1, 1], facing: 'north' },
-      { id: 's2', kind: 'sofas', at: [3, 1, 2], size: [1, 1], facing: 'north' },
+      { id: 's1', kind: 'sofa', at: [2, 1, 2], size: [1, 1], facing: 'north' },
+      { id: 's2', kind: 'sofa', at: [3, 1, 2], size: [1, 1], facing: 'north' },
     ],
     ZEN_DNA,
     11,
@@ -86,7 +86,7 @@ const testParametricPropsAndAutoJoin = (): void => {
     [
       {
         id: 't1',
-        kind: 'tables',
+        kind: 'table',
         at: [2, 1, 2],
         size: [1, 1],
         facing: 'north',
@@ -99,14 +99,14 @@ const testParametricPropsAndAutoJoin = (): void => {
     [
       {
         id: 't1',
-        kind: 'tables',
+        kind: 'table',
         at: [2, 1, 2],
         size: [1, 1],
         facing: 'north',
       },
       {
         id: 't2',
-        kind: 'tables',
+        kind: 'table',
         at: [3, 1, 2],
         size: [1, 1],
         facing: 'north',

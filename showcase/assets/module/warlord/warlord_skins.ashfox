@@ -33,7 +33,13 @@ module warlord_skins {
       stamp war_paint { pixels = "p.p.p/p.p.p/.p.p./.p.p."; p = paint; }
       chart hips box { fill = leather; roughness = 0.78; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
       chart belt box { fill = leather; roughness = 0.72; grain = clustered; pattern border { paint = gold; width = 1px; edges = all; } }
-      chart loin flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110110110110101101101111011011010110110110; fill = crimson; roughness = 0.86; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } }
+      chart loin flat  {
+        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110110110110101101101111011011010110110110;
+        fill = crimson;
+        roughness = 0.86;
+        grain = cloth;
+        pattern border  { paint = gold; width = 1px; edges = top; }
+      }
       chart buckle_skull box { fill = bone_tone; roughness = 0.6; grain = soft; pattern ao { strength = 0.35; radius = 0.5u; } face north { stamp skull_face { at = (0px, 1px); protect = true; } } }
       chart trophy box { fill = bone_tone; roughness = 0.6; grain = soft; pattern ao { strength = 0.35; radius = 0.5u; } face north { stamp small_skull { at = (0px, 1px); protect = true; } } }
       chart belly box { fill = hide; roughness = 0.8; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.4; } face north { stamp scar { at = (8px, 2px); protect = true; } } }
@@ -82,7 +88,17 @@ module warlord_skins {
       }
       stamp chest_sigil { pixels = "g......g/.g.gg.g./..gkkg../.gkggkg./..g..g../.g....g."; g = gold; k = paint; }
       stamp rivet_row { pixels = "r..r..r"; r = gold; }
-      chart tasset box { fill = black_iron; roughness = 0.5; metallic = 0.5; grain = brushed; pattern stripe { paint = rust; axis = y; period = 3px; width = 1px; } pattern border { paint = crimson; width = 1px; edges = all; } face north { stamp rivet_row { at = (2px, 1px); protect = true; } } }
+      chart tasset box  {
+        fill = black_iron;
+        roughness = 0.5;
+        metallic = 0.5;
+        grain = brushed;
+        pattern stripe  { paint = rust; axis = y; period = 3px; width = 1px; }
+        pattern border  { paint = crimson; width = 1px; edges = all; }
+        face north  {
+          stamp rivet_row  { at = (2px, 1px); protect = true; }
+        }
+      }
       chart breastplate box { fill = iron; roughness = 0.44; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } face north { stamp chest_sigil { at = (12px, 5px); protect = true; } } }
       chart gorget box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = top; } }
       chart helm box { fill = iron; roughness = 0.44; metallic = 0.45; grain = brushed; pattern border { paint = gold; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.5u; } }
@@ -170,7 +186,14 @@ module warlord_skins {
       stamp claw_sigil { pixels = "s.....s.....s/s.....s.....s/.s....s....s./.s....s....s./..s...s...s../...s..s..s.../....sssss..../...sssssss.../..sssssssss../..ss.sss.ss../..sssssssss../...sssssss.../....s.s.s..../....s.s.s...."; s = sigil; }
       chart pole box { fill = wood; roughness = 0.8; grain = wood; pattern stripe { paint = black_iron; axis = y; period = 12px; width = 2px; } }
       chart crossbar box { fill = wood; roughness = 0.8; grain = wood; pattern border { paint = black_iron; width = 1px; edges = sides; } }
-      chart cloth flat { coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111100111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111100001111111111111111111110000001111111111111111111000000001111111111110111100000000001111011111101100000000000000110111111000000000000000000001110110000000000000000000011001100000000000000000000110; fill = crimson; roughness = 0.88; grain = cloth; pattern border { paint = gold; width = 1px; edges = top; } stamp claw_sigil { at = (6px, 6px); protect = true; } }
+      chart cloth flat  {
+        coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111111111100111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111100001111111111111111111110000001111111111111111111000000001111111111110111100000000001111011111101100000000000000110111111000000000000000000001110110000000000000000000011001100000000000000000000110;
+        fill = crimson;
+        roughness = 0.88;
+        grain = cloth;
+        pattern border  { paint = gold; width = 1px; edges = top; }
+        stamp claw_sigil  { at = (6px, 6px); protect = true; }
+      }
       chart finial box { fill = black_iron; roughness = 0.4; metallic = 0.45; grain = brushed; }
       chart collar box { fill = gold; roughness = 0.3; metallic = 0.85; grain = brushed; }
       chart trophy box { fill = bone_tone; roughness = 0.6; grain = soft; face north { stamp skull_face { at = (0px, 1px); protect = true; } } }

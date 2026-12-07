@@ -63,16 +63,6 @@ module reload {
     gain { env = ad; attack = 0ms; peak = 0.84; curve = exp; }
   }
 
-  export seq mag_out {
-    start = 0ms;
-    step latch { voice = mag_eject; at = 0ms; duration = 260ms; vary_gain = 92%..108%; }
-  }
-
-  export seq mag_in {
-    start = 0ms;
-    step seat { voice = mag_insert; at = 0ms; duration = 320ms; vary_gain = 92%..108%; }
-  }
-
   export seq bolt_rack {
     start = 0ms;
     step rack { voice = bolt_rack; at = 0ms; duration = 380ms; vary_gain = 92%..108%; }

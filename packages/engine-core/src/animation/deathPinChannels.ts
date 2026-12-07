@@ -20,9 +20,6 @@ export type DecimateQuatFn = (
   stepBounds: readonly number[],
 ) => readonly BakedKey[];
 
-export const fallbackQuatDecimate: DecimateQuatFn = (samples) =>
-  samples.map((s) => ({ time: s.time, value: s.val, interpolation: 'linear' as const }));
-
 const sortedExistingKeys = (ch: TransformChannel | undefined): readonly TransformKeyframe[] =>
   ch ? [...ch.keys].sort((a, b) => a.timeSeconds - b.timeSeconds) : [];
 

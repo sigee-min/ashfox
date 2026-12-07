@@ -6,8 +6,12 @@ const { getSourceAst } = require('./astCache');
 
 const SCRIPT_AND_SITE_ROOTS = ['apps/site/src', 'apps/site/scripts', 'scripts'];
 const SOURCE_ROOTS = ['packages', 'apps', 'scripts'];
+const ASHFOX_SOURCE_ROOTS = ['library', 'showcase'];
 const VIEWER_PRIVILEGE_ROOTS = ['scripts/landing/viewer', 'apps/site'];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
+const ASHFOX_EXTENSION = /\.ashfox$/u;
+const MAX_ASHFOX_LINE_LENGTH = 300;
+const PURE_COVERAGE_BITMASK_LINE = /^\s*coverage\s*=\s*[01]+;\s*$/u;
 const SKIP_DIRS = new Set(['dist', 'node_modules']);
 const DISABLE_DIRECTIVE = new RegExp(`\\beslint-${'disable'}(?:-next-line|-line)?\\b`);
 const VIEWER_PRIVILEGE_PATTERN =
@@ -31,7 +35,7 @@ const INLINE_SDK_SHADER_PATTERN =
   /\b(?:gl_FragColor|gl_Position|shader_type|HLSLPROGRAM|CGPROGRAM|void\s+main\s*\(|ALBEDO\s*=|SV_Target)\b/u;
 const INLINE_SDK_ARRAY_MIN_LINES = 15;
 
-const walkCodeFiles = (root, repoRoot) => {
+const walkFilesByPattern = (root, repoRoot, pattern) => {
   const results = [];
   if (!fs.existsSync(root)) return results;
   const visit = (directory) => {
@@ -42,7 +46,7 @@ const walkCodeFiles = (root, repoRoot) => {
       if (SKIP_DIRS.has(entry.name)) continue;
       const target = path.join(directory, entry.name);
       if (entry.isDirectory()) visit(target);
-      else if (entry.isFile() && CODE_EXTENSIONS.test(entry.name)) results.push(target);
+      else if (entry.isFile() && pattern.test(entry.name)) results.push(target);
     }
   };
   visit(root);
@@ -51,6 +55,8 @@ const walkCodeFiles = (root, repoRoot) => {
     rel: path.relative(repoRoot, file).replace(/\\/g, '/'),
   }));
 };
+
+const walkCodeFiles = (root, repoRoot) => walkFilesByPattern(root, repoRoot, CODE_EXTENSIONS);
 
 const listFilesFromCtx = (repoRoot, relRoot, ctx) =>
   ctx ? ctx.codeFiles(relRoot) : walkCodeFiles(path.join(repoRoot, relRoot), repoRoot);
@@ -203,7 +209,28 @@ const inlineSdkStringViolations = (files, sources, repoRoot) => {
   return violations;
 };
 
+const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH) => {
+  const violations = [];
+  for (const relRoot of ASHFOX_SOURCE_ROOTS) {
+    for (const { abs, rel } of walkFilesByPattern(
+      path.join(repoRoot, relRoot),
+      repoRoot,
+      ASHFOX_EXTENSION,
+    )) {
+      const lines = fs.readFileSync(abs, 'utf8').split('\n');
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (line.length > maxLength && !PURE_COVERAGE_BITMASK_LINE.test(line)) {
+          violations.push({ file: rel, line: i + 1, length: line.length, maxLength });
+        }
+      }
+    }
+  }
+  return violations;
+};
+
 module.exports = {
+  ashfoxLineLengthViolations,
   disableDirectiveViolations,
   inlineSdkStringViolations,
   rawGlbMagicViolations,

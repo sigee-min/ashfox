@@ -55,12 +55,57 @@ module troll_skins {
       stamp moss_drip { pixels = "mmmmmmmmmmmmmm/m.mm.mmm.mm.m./m..m..m...m..m/...m......m..."; m = moss; }
       chart hips box { fill = leather; roughness = 0.84; grain = clustered; pattern gradient { to = hide_dark; axis = y; space = local; soft = 0.3; } pattern border { paint = bone_tone; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 1u; } }
       chart belt box { fill = leather; roughness = 0.8; grain = clustered; pattern stripe { paint = bone_tone; axis = x; period = 6px; width = 1px; } pattern border { paint = hide_dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } }
-      chart loincloth flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111011111011111101110110110110111011010101001100100110010000010001000001000000; fill = leather; roughness = 0.86; grain = cloth; pattern gradient { to = hide_dark; axis = v; space = local; soft = 0.3; } pattern border { paint = bone_tone; width = 1px; edges = top; } }
+      chart loincloth flat  {
+        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111011111011111101110110110110111011010101001100100110010000010001000001000000;
+        fill = leather;
+        roughness = 0.86;
+        grain = cloth;
+        pattern gradient  { to = hide_dark; axis = v; space = local; soft = 0.3; }
+        pattern border  { paint = bone_tone; width = 1px; edges = top; }
+      }
       chart gut box { fill = belly; roughness = 0.8; grain = soft; pattern gradient { from = hide; to = belly; axis = y; space = model; soft = 0.35; } pattern stripe { paint = hide; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.36; radius = 1u; } }
-      chart torso box { fill = hide_lit; roughness = 0.82; grain = soft; pattern gradient { from = hide; to = hide_lit; axis = y; space = model; soft = 0.35; } pattern blotch { paint = hide; scale = (10px, 10px, 10px); density = 0.2; phase = 3; } pattern ao { strength = 0.4; radius = 1u; } face north { stamp scar_slash { at = (8px, 6px); protect = true; } } }
-      chart hump box { fill = hide_dark; roughness = 0.84; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = local; soft = 0.35; } pattern blotch { paint = moss; scale = (8px, 8px, 8px); density = 0.18; phase = 7; } pattern ao { strength = 0.4; radius = 1u; } }
-      chart moss box { fill = moss; roughness = 0.95; grain = soft; pattern gradient { from = moss; to = lichen; axis = y; space = local; soft = 0.4; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } face east { stamp moss_drip { at = (0px, 0px); protect = true; } } face west { stamp moss_drip { at = (0px, 0px); protect = true; } } pattern ao { strength = 0.3; radius = 1u; } }
-      chart moss_back box { fill = moss; roughness = 0.95; grain = soft; pattern gradient { from = moss; to = lichen; axis = y; space = local; soft = 0.4; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern blotch { paint = hide_dark; scale = (4px, 4px, 4px); density = 0.12; phase = 4; } pattern ao { strength = 0.3; radius = 1u; } }
+      chart torso box  {
+        fill = hide_lit;
+        roughness = 0.82;
+        grain = soft;
+        pattern gradient  { from = hide; to = hide_lit; axis = y; space = model; soft = 0.35; }
+        pattern blotch  { paint = hide; scale = (10px, 10px, 10px); density = 0.2; phase = 3; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+        face north  {
+          stamp scar_slash  { at = (8px, 6px); protect = true; }
+        }
+      }
+      chart hump box  {
+        fill = hide_dark;
+        roughness = 0.84;
+        grain = soft;
+        pattern gradient  { from = hide_dark; to = hide; axis = y; space = local; soft = 0.35; }
+        pattern blotch  { paint = moss; scale = (8px, 8px, 8px); density = 0.18; phase = 7; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+      }
+      chart moss box  {
+        fill = moss;
+        roughness = 0.95;
+        grain = soft;
+        pattern gradient  { from = moss; to = lichen; axis = y; space = local; soft = 0.4; }
+        pattern border  { paint = hide_dark; width = 1px; edges = bottom; }
+        face east  {
+          stamp moss_drip  { at = (0px, 0px); protect = true; }
+        }
+        face west  {
+          stamp moss_drip  { at = (0px, 0px); protect = true; }
+        }
+        pattern ao  { strength = 0.3; radius = 1u; }
+      }
+      chart moss_back box  {
+        fill = moss;
+        roughness = 0.95;
+        grain = soft;
+        pattern gradient  { from = moss; to = lichen; axis = y; space = local; soft = 0.4; }
+        pattern border  { paint = hide_dark; width = 1px; edges = bottom; }
+        pattern blotch  { paint = hide_dark; scale = (4px, 4px, 4px); density = 0.12; phase = 4; }
+        pattern ao  { strength = 0.3; radius = 1u; }
+      }
       chart moss_cap box { fill = moss; roughness = 0.95; grain = soft; pattern gradient { from = hide_dark; to = moss; axis = y; space = local; soft = 0.4; } pattern border { paint = hide_dark; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 1u; } }
       chart neck box { fill = hide; roughness = 0.84; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.45; radius = 1u; } }
       chart skull box { fill = hide_lit; roughness = 0.8; grain = soft; pattern gradient { from = hide; to = hide_lit; axis = y; space = local; soft = 0.3; } pattern blotch { paint = hide; scale = (8px, 8px, 8px); density = 0.14; phase = 5; } pattern ao { strength = 0.36; radius = 1u; } }
@@ -69,17 +114,59 @@ module troll_skins {
       chart jaw box { fill = hide; roughness = 0.8; grain = soft; pattern gradient { from = hide_dark; to = hide_lit; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.4; radius = 1u; } face north { stamp teeth_row { at = (2px, 0px); protect = true; } } }
       chart tusk box { fill = tooth; roughness = 0.45; grain = none; pattern gradient { from = bone_tone; to = tooth; axis = y; space = local; soft = 0.3; } }
       chart ear box { fill = hide; roughness = 0.82; grain = soft; pattern border { paint = scar; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
-      chart hair flat { coverage = 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111101101110111101010110111010110101011010101011000101001010100100000100100010010000010000001000000000000000000000; fill = moss; roughness = 0.95; grain = soft; pattern gradient { from = moss; to = hide_dark; axis = v; space = local; soft = 0.3; } }
-      chart shoulder box { fill = hide; roughness = 0.82; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = model; soft = 0.35; } pattern blotch { paint = hide_dark; scale = (8px, 8px, 8px); density = 0.2; phase = 2; } pattern ao { strength = 0.45; radius = 1u; } }
+      chart hair flat  {
+        coverage = 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111101101110111101010110111010110101011010101011000101001010100100000100100010010000010000001000000000000000000000;
+        fill = moss;
+        roughness = 0.95;
+        grain = soft;
+        pattern gradient  { from = moss; to = hide_dark; axis = v; space = local; soft = 0.3; }
+      }
+      chart shoulder box  {
+        fill = hide;
+        roughness = 0.82;
+        grain = soft;
+        pattern gradient  { from = hide_dark; to = hide; axis = y; space = model; soft = 0.35; }
+        pattern blotch  { paint = hide_dark; scale = (8px, 8px, 8px); density = 0.2; phase = 2; }
+        pattern ao  { strength = 0.45; radius = 1u; }
+      }
       chart upper_arm box { fill = hide_dark; roughness = 0.82; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.4; radius = 1u; } }
-      chart forearm box { fill = hide_dark; roughness = 0.82; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = local; soft = 0.35; } pattern blotch { paint = moss; scale = (8px, 8px, 8px); density = 0.12; phase = 9; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart forearm box  {
+        fill = hide_dark;
+        roughness = 0.82;
+        grain = soft;
+        pattern gradient  { from = hide_dark; to = hide; axis = y; space = local; soft = 0.35; }
+        pattern blotch  { paint = moss; scale = (8px, 8px, 8px); density = 0.12; phase = 9; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+      }
       chart wrap box { fill = leather; roughness = 0.84; grain = cloth; pattern stripe { paint = hide_dark; axis = y; period = 3px; width = 1px; } pattern border { paint = bone_tone; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 1u; } }
       chart fist box { fill = hide_dark; roughness = 0.8; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.45; radius = 1u; } face north { stamp knuckle_scar { at = (8px, 6px); protect = true; } } }
       chart knuckle box { fill = claw_tone; roughness = 0.6; grain = none; pattern edge { width = 1px; mode = highlight; } }
-      chart bracer box { fill = bark; roughness = 0.86; grain = wood; pattern gradient { from = bark; to = bone_tone; axis = y; space = local; soft = 0.35; } pattern stripe { paint = claw_tone; axis = x; period = 5px; width = 1px; } pattern border { paint = bone_tone; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 1u; } }
+      chart bracer box  {
+        fill = bark;
+        roughness = 0.86;
+        grain = wood;
+        pattern gradient  { from = bark; to = bone_tone; axis = y; space = local; soft = 0.35; }
+        pattern stripe  { paint = claw_tone; axis = x; period = 5px; width = 1px; }
+        pattern border  { paint = bone_tone; width = 1px; edges = top; }
+        pattern ao  { strength = 0.35; radius = 1u; }
+      }
       chart bracer_spike box { fill = bone_tone; roughness = 0.55; grain = none; pattern gradient { from = claw_tone; to = tooth; axis = y; space = local; soft = 0.3; } }
-      chart bark_flap flat { coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111101111111001110110011101100011001001100100000100000100; fill = bark; roughness = 0.9; grain = wood; pattern gradient { from = bark; to = hide_dark; axis = v; space = local; soft = 0.3; } pattern border { paint = bone_tone; width = 1px; edges = top; } }
-      chart thigh box { fill = hide; roughness = 0.82; grain = soft; pattern gradient { from = hide_dark; to = hide; axis = y; space = model; soft = 0.35; } pattern blotch { paint = hide_dark; scale = (8px, 8px, 8px); density = 0.16; phase = 4; } pattern ao { strength = 0.45; radius = 1u; } }
+      chart bark_flap flat  {
+        coverage = 11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111101111111001110110011101100011001001100100000100000100;
+        fill = bark;
+        roughness = 0.9;
+        grain = wood;
+        pattern gradient  { from = bark; to = hide_dark; axis = v; space = local; soft = 0.3; }
+        pattern border  { paint = bone_tone; width = 1px; edges = top; }
+      }
+      chart thigh box  {
+        fill = hide;
+        roughness = 0.82;
+        grain = soft;
+        pattern gradient  { from = hide_dark; to = hide; axis = y; space = model; soft = 0.35; }
+        pattern blotch  { paint = hide_dark; scale = (8px, 8px, 8px); density = 0.16; phase = 4; }
+        pattern ao  { strength = 0.45; radius = 1u; }
+      }
       chart shin box { fill = hide_dark; roughness = 0.84; grain = soft; pattern gradient { to = hide; axis = y; space = local; soft = 0.3; } pattern border { paint = moss; width = 2px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
       chart foot box { fill = hide_dark; roughness = 0.86; grain = soft; pattern gradient { to = hide; axis = y; space = local; soft = 0.3; } pattern border { paint = claw_tone; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } }
       chart claw box { fill = claw_tone; roughness = 0.55; grain = none; pattern gradient { to = bone_tone; axis = z; space = local; soft = 0.3; } }

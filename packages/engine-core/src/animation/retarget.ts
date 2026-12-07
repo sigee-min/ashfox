@@ -45,7 +45,7 @@ const boneVecLen = (
   return Math.hypot(p[0], p[1], p[2]);
 };
 
-/** Compute proportion ratios of a BipedRig skeleton relative to StandardBipedSkeleton. */
+/** Compute proportion ratios of a BipedRig skeleton relative to BipedSkeleton. */
 const computeBipedProportions = (
   bones: readonly BoneNode[],
   semanticToId: ReadonlyMap<string, string>,
@@ -148,7 +148,7 @@ const retargetChannel = (
 
 /**
  * Compile-time proportion-aware retargeting for canonical `BipedRig` clips.
- * Identity on `StandardBipedSkeleton`/`BipedSkeleton` (`*Scale === 1`).
+ * Identity on `BipedSkeleton` (`*Scale === 1`).
  */
 export const retargetHumanoidClip = (
   clip: AnimationClip,

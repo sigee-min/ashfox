@@ -56,17 +56,6 @@ const collectFacadeRefs = (op: Extract<StructureOp, { op: 'facade' }>, keys: Set
   }
 };
 
-const collectFurnishRefs = (
-  op: Extract<StructureOp, { op: 'furnish' }>,
-  keys: Set<string>,
-  imports: Set<string>,
-): void => {
-  for (const it of op.items) {
-    if (it.kind === 'hang') keys.add(it.block);
-    else if (it.prefab.includes('.')) imports.add(it.prefab.split('.')[0]!);
-  }
-};
-
 const collectWeatheringRefs = (
   op: Extract<StructureOp, { op: 'weathering' }>,
   keys: Set<string>,
@@ -96,7 +85,6 @@ const collectOpStaticRefs = (op: StructureOp, keys: Set<string>, imports: Set<st
   if (op.op === 'repeat' || op.op === 'mirror' || op.op === 'floor') {
     for (const child of op.ops) collectOpStaticRefs(child, keys, imports);
   } else if (op.op === 'facade') collectFacadeRefs(op, keys);
-  else if (op.op === 'furnish') collectFurnishRefs(op, keys, imports);
   else if (op.op === 'weathering') collectWeatheringRefs(op, keys);
   else collectSimpleOpRefs(op, keys, imports);
 };

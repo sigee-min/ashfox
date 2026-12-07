@@ -7,7 +7,6 @@ import type { Quat, SkinBonePoints } from './contract';
 import {
   assembleModifiedDeathClip,
   collectClipTimes,
-  fallbackQuatDecimate,
   type DecimateQuatFn,
   type DecimateVec3Fn,
 } from './deathPinChannels';
@@ -367,7 +366,7 @@ export const pinDeathAnimationsToGround = (
   geomNodes: readonly SceneNode[],
   animations: Readonly<Record<string, AnimationClip>>,
   decimateVec3Fn: DecimateVec3Fn,
-  decimateQuatFn: DecimateQuatFn = fallbackQuatDecimate,
+  decimateQuatFn: DecimateQuatFn,
 ): Readonly<Record<string, AnimationClip>> => {
   const entries = Object.entries(animations);
   if (!entries.some(([, c]) => isDeathCollapseClip(c.name, c.loop))) return animations;

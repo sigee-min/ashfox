@@ -32,7 +32,13 @@ model abyssal_colossus {
       chart waist box { fill = obsidian; roughness = 0.72; grain = clustered; pattern ao { strength = 0.4; radius = 0.8u; } }
       chart thigh box { fill = obsidian; roughness = 0.72; grain = clustered; pattern gradient { to = basalt; axis = y; space = local; soft = 0.25; } }
       chart tail box { fill = obsidian; roughness = 0.72; grain = clustered; pattern border { paint = amethyst; width = 1px; edges = all; } }
-      chart banner flat { coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111001111100; fill = obsidian; roughness = 0.82; grain = cloth; pattern border { paint = amethyst; width = 1px; edges = all; } }
+      chart banner flat  {
+        coverage = 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111001111100;
+        fill = obsidian;
+        roughness = 0.82;
+        grain = cloth;
+        pattern border  { paint = amethyst; width = 1px; edges = all; }
+      }
       chart head box { fill = basalt; roughness = 0.44; metallic = 0.28; grain = brushed; face north { stamp rune_eye { at = (4px, 4px); protect = true; } } }
       chart forearm box { fill = obsidian; roughness = 0.68; grain = clustered; pattern border { paint = basalt; width = 1px; edges = top; } }
       chart subarm box { fill = obsidian; roughness = 0.68; grain = clustered; pattern border { paint = amethyst; width = 1px; edges = bottom; } }
@@ -101,13 +107,23 @@ model abyssal_colossus {
   component CoreCrystal {
     requires socket mount: boss.CoreSocket; requires surface skin: crystal.CrystalSurface;
     bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry { bone root { taper crystal_heart { origin = (-3u, -3u, -2u); size = (6u, 6u, 4u); top_scale = (0.5, 0.5); axis = z; surface = skin.core; } taper shard_l { origin = (-6u, -2u, -1u); size = (3u, 4u, 3u); top_scale = (0.4, 0.4); axis = y; pivot = (-3u, 0u, 0u); rotation = (0deg, 0deg, 24deg); mirror_x = shard_r; surface = skin.facet; } } }
+    geometry  {
+      bone root  {
+        taper crystal_heart  { origin = (-3u, -3u, -2u); size = (6u, 6u, 4u); top_scale = (0.5, 0.5); axis = z; surface = skin.core; }
+        taper shard_l  { origin = (-6u, -2u, -1u); size = (3u, 4u, 3u); top_scale = (0.4, 0.4); axis = y; pivot = (-3u, 0u, 0u); rotation = (0deg, 0deg, 24deg); mirror_x = shard_r; surface = skin.facet; }
+      }
+    }
   }
 
   component BackCrystalCluster {
     requires socket mount: boss.BackPylonSocket; requires surface skin: crystal.CrystalSurface;
     bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry { bone root { taper spire_l { origin = (-6u, 0u, -1u); size = (3u, 10u, 3u); top_scale = (0.25, 0.25); axis = y; pivot = (-4u, 0u, 0u); rotation = (18deg, 0deg, 18deg); mirror_x = spire_r; surface = skin.facet; } taper spire_mid { origin = (-2u, 0u, -1u); size = (4u, 12u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 0u, 0u); rotation = (14deg, 0deg, 0deg); surface = skin.core; } } }
+    geometry  {
+      bone root  {
+        taper spire_l  { origin = (-6u, 0u, -1u); size = (3u, 10u, 3u); top_scale = (0.25, 0.25); axis = y; pivot = (-4u, 0u, 0u); rotation = (18deg, 0deg, 18deg); mirror_x = spire_r; surface = skin.facet; }
+        taper spire_mid  { origin = (-2u, 0u, -1u); size = (4u, 12u, 4u); top_scale = (0.2, 0.2); axis = y; pivot = (0u, 0u, 0u); rotation = (14deg, 0deg, 0deg); surface = skin.core; }
+      }
+    }
   }
 
   motion idle for boss.BossMultiRig {

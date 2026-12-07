@@ -18,6 +18,23 @@ const LIGHT_DIRS: readonly [number, number, number][] = [
   [0, 0, -1],
 ];
 
+const seedInteriorLightHooks = (grid: StructureGrid, dist: Uint8Array, queue: number[]): void => {
+  const [w, h, d] = grid.size;
+  for (const interior of grid.interiors ?? []) {
+    for (const hook of interior.playable_meta.hooks) {
+      if (hook.kind !== 'toggle_light') continue;
+      const x = Math.min(w - 1, Math.max(0, Math.floor(hook.position[0])));
+      const y = Math.min(h - 1, Math.max(0, Math.floor(hook.position[1])));
+      const z = Math.min(d - 1, Math.max(0, Math.floor(hook.position[2])));
+      const idx = (y * d + z) * w + x;
+      if (dist[idx] === 255) {
+        dist[idx] = 0;
+        queue.push(idx);
+      }
+    }
+  }
+};
+
 const seedLightSources = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -34,6 +51,7 @@ const seedLightSources = (
       queue.push(i);
     }
   }
+  seedInteriorLightHooks(grid, dist, queue);
   return queue;
 };
 

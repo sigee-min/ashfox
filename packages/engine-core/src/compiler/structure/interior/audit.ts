@@ -140,7 +140,7 @@ const computeClearPathStats = (
 };
 
 const NON_OVERHEAD_TAGS =
-  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,volume_platform,volume_step,volume_sunken,partition_door,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
+  'floor,carpet,rug,drapery,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,pendant,chandelier,volume_platform,volume_step,volume_sunken,partition_door,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
     ',',
   );
 

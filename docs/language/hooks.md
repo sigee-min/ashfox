@@ -84,30 +84,22 @@ structure shrine_outpost {
     glass = "minecraft:glass_pane";
     sill = "minecraft:spruce_slab[type=top]";
     shutter = "minecraft:oak_trapdoor[facing=south,half=bottom,open=true]";
-    lantern = "minecraft:lantern[hanging=true]";
     porch_lamp = "minecraft:lantern[hanging=false]";
-    bed_h = "minecraft:red_bed[facing=north,part=head]";
-    bed_f = "minecraft:red_bed[facing=north,part=foot]";
-    chest = "minecraft:chest[facing=north]";
-    bookshelf = "minecraft:bookshelf";
-    table = "minecraft:crafting_table";
-  }
-
-  prefab BedNook {
-    set { at = (0b, 0b, 0b); block = bed_h; }
-    set { at = (1b, 0b, 0b); block = chest; }
-    set { at = (0b, 0b, 1b); block = bed_f; }
-  }
-
-  prefab StudyNook {
-    set { at = (0b, 0b, 0b); block = bookshelf; }
-    set { at = (1b, 0b, 0b); block = table; }
   }
 
   floor ground {
     y = 0b;
     height = 4b;
-    room cell { from = (1b, 1b); size = (7b, 6b); kind = outpost; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce; }
+    room cell {
+      from = (1b, 1b); size = (7b, 6b); kind = outpost; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+        bedroom_suite bunk { on = nw; }
+        study_nook desk { on = se; }
+        pendant cell_lamp { on = center; drop = 0.75; }
+      }
+    }
     facade cell.south {
       door {
         at = center; width = 1b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
@@ -124,12 +116,6 @@ structure shrine_outpost {
     on = cell; style = gable; axis = z; overhang = 1b; pitch = standard;
     stair = stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true;
     chimney { room = cell; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = chimney_brick; cap = true; }
-  }
-
-  furnish cell {
-    place_anchor { prefab = BedNook; on = nw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = StudyNook; on = se; offset = (0b, 0b); rotate = 0; }
-    hang { block = lantern; at = ceiling_center; drop = 1b; }
   }
 
   weathering {

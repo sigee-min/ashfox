@@ -35,6 +35,7 @@ export const failAst = createDomainFail('structure.syntax', 'structure', (detail
 export interface AttrEntry {
   readonly value: unknown;
   readonly span: SourceSpan;
+  readonly unit?: AshfoxUnit;
 }
 
 const SCALAR_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block']);
@@ -134,9 +135,31 @@ const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
   return exprToScalar(expr, file);
 };
 
+const readUnitNumber = (
+  expr: AshfoxExpr,
+): { readonly value: number; readonly unit: AshfoxUnit } | null => {
+  if (expr.kind === 'number' && expr.unit === 'unit') {
+    return { value: ashfoxNumberRatio(expr), unit: 'unit' };
+  }
+  if (expr.kind === 'unary' && expr.operand.kind === 'number' && expr.operand.unit === 'unit') {
+    const mag = ashfoxNumberRatio(expr.operand);
+    return { value: expr.operator === '-' ? -mag : mag, unit: 'unit' };
+  }
+  return null;
+};
+
+const directNumberUnit = (expr: AshfoxExpr): AshfoxUnit | undefined => {
+  if (expr.kind === 'number') return expr.unit;
+  if (expr.kind === 'unary' && expr.operand.kind === 'number') return expr.operand.unit;
+  return undefined;
+};
+
 export const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
   assertSimpleAssign(stmt, file, failAst);
-  return { value: exprToAttrValue(stmt.value, file), span: stmt.span };
+  const unitNum = readUnitNumber(stmt.value);
+  if (unitNum) return { value: unitNum.value, span: stmt.span, unit: unitNum.unit };
+  const unit = directNumberUnit(stmt.value);
+  return { value: exprToAttrValue(stmt.value, file), span: stmt.span, ...(unit ? { unit } : {}) };
 };
 
 export const readBlockAssigns = (block: AshfoxBlock, file: string): Record<string, AttrEntry> => {
@@ -194,6 +217,9 @@ export const asScalar = (
   entry: AttrEntry | undefined,
   name: string,
 ): StructureScalarExpr => {
+  if (entry?.unit === 'unit') {
+    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
+  }
   const val = entry?.value;
   return (typeof val === 'number' && Number.isFinite(val)) ||
     (typeof val === 'string' && val.length > 0)
@@ -284,6 +310,9 @@ export const asInt = (
   entry: AttrEntry | undefined,
   name: string,
 ): number => {
+  if (entry?.unit === 'unit') {
+    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
+  }
   const val = entry?.value;
   return typeof val === 'number' && Number.isSafeInteger(val)
     ? val
@@ -296,10 +325,37 @@ export const asNum = (
   entry: AttrEntry | undefined,
   name: string,
 ): number => {
+  if (entry?.unit === 'unit') {
+    return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
+  }
   const val = entry?.value;
   return typeof val === 'number' && Number.isFinite(val)
     ? val
     : failAst(file, entry?.span ?? span, `${name} = <number>`, String(val));
+};
+
+export const asSubvoxel16 = (
+  file: string,
+  span: SourceSpan,
+  entry: AttrEntry | undefined,
+  name: string,
+): number => {
+  if (!entry || typeof entry.value !== 'number' || !Number.isFinite(entry.value)) {
+    return failAst(
+      file,
+      entry?.span ?? span,
+      `${name} = <number>b or <number>u`,
+      String(entry?.value),
+    );
+  }
+  if (entry.unit === 'block') return Math.round(entry.value * 16);
+  if (entry.unit === 'unit') return Math.round(entry.value);
+  return failAst(
+    file,
+    entry.span,
+    `${name} with explicit unit b or u (e.g. 0.25b or 4u)`,
+    String(entry.value),
+  );
 };
 
 export const asFacing = (

@@ -123,14 +123,94 @@ module rock {
         cube fissure_vein { origin = (-2u * vein_scale, 3.8u * vein_scale, -2.2u * vein_scale); size = (5u, 3u, 4u); surface = skin.seam; }
         cube seam_spur_w { origin = (-6.2u * vein_scale, 3.4u * vein_scale, -2.8u * vein_scale); size = (5u, 3u, 4u); surface = skin.seam; }
 
-        cylinder crystal_main_shaft { origin = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale); radius = 1.8u; radius_top = 1.35u; height = 7u; sides = 6; axis = y; pivot = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale); rotation = (-16deg, -18deg, 16deg); surface = skin.ore; }
-        cylinder crystal_main_tip { origin = (-1u * vein_scale, 12.4u * vein_scale, -0.4u * vein_scale); radius = 1.35u; radius_top = 0u; height = 2.8u; sides = 6; axis = y; pivot = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale); rotation = (-16deg, -18deg, 16deg); surface = skin.ore_tip; }
-        cylinder crystal_east_shaft { origin = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale); radius = 1.3u; radius_top = 0.95u; height = 5u; sides = 6; axis = y; pivot = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale); rotation = (-14deg, -28deg, -26deg); surface = skin.ore_sub; }
-        cylinder crystal_east_tip { origin = (2.2u * vein_scale, 9.8u * vein_scale, -1u * vein_scale); radius = 0.95u; radius_top = 0u; height = 2.2u; sides = 6; axis = y; pivot = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale); rotation = (-14deg, -28deg, -26deg); surface = skin.ore_sub_tip; }
-        cylinder crystal_front_shaft { origin = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale); radius = 1.3u; radius_top = 0.95u; height = 5u; sides = 6; axis = y; pivot = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale); rotation = (-32deg, 16deg, 14deg); surface = skin.ore_sub; }
-        cylinder crystal_front_tip { origin = (-1.8u * vein_scale, 9.4u * vein_scale, -2.4u * vein_scale); radius = 0.95u; radius_top = 0u; height = 2.2u; sides = 6; axis = y; pivot = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale); rotation = (-32deg, 16deg, 14deg); surface = skin.ore_sub_tip; }
-        cylinder crystal_west_shaft { origin = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale); radius = 1.3u; radius_top = 0.95u; height = 5u; sides = 6; axis = y; pivot = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale); rotation = (-16deg, -12deg, 26deg); surface = skin.ore_sub; }
-        cylinder crystal_west_tip { origin = (-3.2u * vein_scale, 9.8u * vein_scale, -0.6u * vein_scale); radius = 0.95u; radius_top = 0u; height = 2.2u; sides = 6; axis = y; pivot = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale); rotation = (-16deg, -12deg, 26deg); surface = skin.ore_sub_tip; }
+        cylinder crystal_main_shaft  {
+          origin = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale);
+          radius = 1.8u;
+          radius_top = 1.35u;
+          height = 7u;
+          sides = 6;
+          axis = y;
+          pivot = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale);
+          rotation = (-16deg, -18deg, 16deg);
+          surface = skin.ore;
+        }
+        cylinder crystal_main_tip  {
+          origin = (-1u * vein_scale, 12.4u * vein_scale, -0.4u * vein_scale);
+          radius = 1.35u;
+          radius_top = 0u;
+          height = 2.8u;
+          sides = 6;
+          axis = y;
+          pivot = (-1u * vein_scale, 5.4u * vein_scale, -0.4u * vein_scale);
+          rotation = (-16deg, -18deg, 16deg);
+          surface = skin.ore_tip;
+        }
+        cylinder crystal_east_shaft  {
+          origin = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale);
+          radius = 1.3u;
+          radius_top = 0.95u;
+          height = 5u;
+          sides = 6;
+          axis = y;
+          pivot = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale);
+          rotation = (-14deg, -28deg, -26deg);
+          surface = skin.ore_sub;
+        }
+        cylinder crystal_east_tip  {
+          origin = (2.2u * vein_scale, 9.8u * vein_scale, -1u * vein_scale);
+          radius = 0.95u;
+          radius_top = 0u;
+          height = 2.2u;
+          sides = 6;
+          axis = y;
+          pivot = (2.2u * vein_scale, 4.8u * vein_scale, -1u * vein_scale);
+          rotation = (-14deg, -28deg, -26deg);
+          surface = skin.ore_sub_tip;
+        }
+        cylinder crystal_front_shaft  {
+          origin = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale);
+          radius = 1.3u;
+          radius_top = 0.95u;
+          height = 5u;
+          sides = 6;
+          axis = y;
+          pivot = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale);
+          rotation = (-32deg, 16deg, 14deg);
+          surface = skin.ore_sub;
+        }
+        cylinder crystal_front_tip  {
+          origin = (-1.8u * vein_scale, 9.4u * vein_scale, -2.4u * vein_scale);
+          radius = 0.95u;
+          radius_top = 0u;
+          height = 2.2u;
+          sides = 6;
+          axis = y;
+          pivot = (-1.8u * vein_scale, 4.4u * vein_scale, -2.4u * vein_scale);
+          rotation = (-32deg, 16deg, 14deg);
+          surface = skin.ore_sub_tip;
+        }
+        cylinder crystal_west_shaft  {
+          origin = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale);
+          radius = 1.3u;
+          radius_top = 0.95u;
+          height = 5u;
+          sides = 6;
+          axis = y;
+          pivot = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale);
+          rotation = (-16deg, -12deg, 26deg);
+          surface = skin.ore_sub;
+        }
+        cylinder crystal_west_tip  {
+          origin = (-3.2u * vein_scale, 9.8u * vein_scale, -0.6u * vein_scale);
+          radius = 0.95u;
+          radius_top = 0u;
+          height = 2.2u;
+          sides = 6;
+          axis = y;
+          pivot = (-3.2u * vein_scale, 4.8u * vein_scale, -0.6u * vein_scale);
+          rotation = (-16deg, -12deg, 26deg);
+          surface = skin.ore_sub_tip;
+        }
       }
     }
   }

@@ -42,11 +42,57 @@ model treasure_chest {
       stamp keyhole { pixels = ".dd./dddd/.dd."; d = void; }
 
       chart base box { fill = iron; roughness = 0.34; metallic = 0.86; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart wall box { fill = oak; roughness = 0.72; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.25; } pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face south { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
-      chart wall_side box { fill = oak; roughness = 0.72; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.25; } pattern stripe { paint = spruce; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } face east { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
+      chart wall box  {
+        fill = oak;
+        roughness = 0.72;
+        grain = wood;
+        pattern gradient  { to = spruce; axis = y; space = model; soft = 0.25; }
+        pattern stripe  { paint = spruce; axis = y; period = 5px; width = 1px; }
+        pattern ao  { strength = 0.4; radius = 0.7u; }
+        face south  {
+          fill = velvet;
+          pattern border  { paint = velvet_trim; width = 1px; edges = all; }
+          pattern ao  { strength = 0.6; radius = 0.8u; }
+        }
+      }
+      chart wall_side box  {
+        fill = oak;
+        roughness = 0.72;
+        grain = wood;
+        pattern gradient  { to = spruce; axis = y; space = model; soft = 0.25; }
+        pattern stripe  { paint = spruce; axis = y; period = 5px; width = 1px; }
+        pattern ao  { strength = 0.4; radius = 0.7u; }
+        face east  {
+          fill = velvet;
+          pattern border  { paint = velvet_trim; width = 1px; edges = all; }
+          pattern ao  { strength = 0.6; radius = 0.8u; }
+        }
+      }
       chart lid box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart lid_rim box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.6u; } face south { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
-      chart lid_rim_side box { fill = oak; roughness = 0.70; grain = wood; pattern stripe { paint = spruce; axis = z; period = 5px; width = 1px; } pattern ao { strength = 0.4; radius = 0.6u; } face east { fill = velvet; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.6; radius = 0.8u; } } }
+      chart lid_rim box  {
+        fill = oak;
+        roughness = 0.70;
+        grain = wood;
+        pattern stripe  { paint = spruce; axis = z; period = 5px; width = 1px; }
+        pattern ao  { strength = 0.4; radius = 0.6u; }
+        face south  {
+          fill = velvet;
+          pattern border  { paint = velvet_trim; width = 1px; edges = all; }
+          pattern ao  { strength = 0.6; radius = 0.8u; }
+        }
+      }
+      chart lid_rim_side box  {
+        fill = oak;
+        roughness = 0.70;
+        grain = wood;
+        pattern stripe  { paint = spruce; axis = z; period = 5px; width = 1px; }
+        pattern ao  { strength = 0.4; radius = 0.6u; }
+        face east  {
+          fill = velvet;
+          pattern border  { paint = velvet_trim; width = 1px; edges = all; }
+          pattern ao  { strength = 0.6; radius = 0.8u; }
+        }
+      }
       chart interior box { fill = velvet; roughness = 0.85; grain = soft; pattern border { paint = velvet_trim; width = 1px; edges = all; } pattern ao { strength = 0.65; radius = 0.9u; } }
       chart lid_crown box { fill = oak; roughness = 0.68; grain = wood; pattern border { paint = spruce; width = 1px; edges = all; } }
       chart lid_ridge box { fill = oak; roughness = 0.68; grain = wood; pattern border { paint = brass; width = 1px; edges = all; } }

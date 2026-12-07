@@ -93,7 +93,6 @@ const vfxRecipes: readonly [string, string, string][] = [
   ['std/vfx/element/fire', 'EmberSolar', 'FlameBurst'],
   ['std/vfx/ambient/embers', 'HearthEmbers', 'HearthEmbersLoop'],
   ['std/vfx/ambient/aura', 'HealingMist', 'HealingAura'],
-  ['std/vfx/weapon/tracer', 'TracerGold', 'BulletTracer'],
   ['std/vfx/magic/heal_beam', 'VitalGreen', 'HealBeam'],
   ['std/vfx/magic/poison_cloud', 'VenomMist', 'PoisonCloud'],
   ['std/vfx/magic/summon_circle', 'EldritchViolet', 'SummonCircle'],
@@ -197,30 +196,6 @@ for (const [
     'collar clasp mantle drape hem',
     '',
   ],
-  [
-    'std/model/weapon/bow',
-    'biped',
-    'BipedSkeleton',
-    'BipedRig',
-    'HandGrip',
-    'ShortBowSurface',
-    'ShortBow',
-    'grip',
-    'grip riser limb tip string shaft fletch head',
-    '',
-  ],
-  [
-    'std/model/weapon/staff',
-    'biped',
-    'BipedSkeleton',
-    'BipedRig',
-    'HandGrip',
-    'MageStaffSurface',
-    'MageStaff',
-    'grip',
-    'shaft wrap ferrule cradle orb ring',
-    '',
-  ],
 ] as const) {
   const flats = flatCharts.split(' ').filter(Boolean);
   const fills = [
@@ -319,17 +294,6 @@ assertOk(
   'bow_rig_test',
   'models/bow_rig_test.ashfox',
   `ashfox 1\nmodel bow_rig_test {\n  import "std/model/weapon/bow" as bow;\n  import "std/model/motion/archery" as archery;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = bow.BowSkeleton;\n  motions = [archery.bow_flex_draw, archery.bow_flex_release];\n  surface skin: bow.ShortBowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${bowCharts} } }\n  use bow.BowBody as main { skeleton = bow.BowRig; skin = skin; }\n}`,
-);
-
-const xbowCharts = 'stock buttstock grip prod stirrup string rail bolt'
-  .split(' ')
-  .map((c) => `chart ${c} box { fill = tone; }`)
-  .join(' ');
-assertOk(
-  'std/model/motion/archery#crossbow',
-  'xbow_rig_test',
-  'models/xbow_rig_test.ashfox',
-  `ashfox 1\nmodel xbow_rig_test {\n  import "std/model/weapon/bow" as bow;\n  import "std/model/motion/archery" as archery;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = bow.CrossbowSkeleton;\n  motions = [archery.crossbow_flex_fire];\n  surface skin: bow.CrossbowSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } ${xbowCharts} } }\n  use bow.CrossbowBody as main { skeleton = bow.CrossbowRig; skin = skin; }\n}`,
 );
 
 console.log('genre stdlib UI/decal/VFX/audio compilation ok');

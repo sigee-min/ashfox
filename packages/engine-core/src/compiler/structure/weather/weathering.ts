@@ -64,7 +64,6 @@ export interface EvalState {
     roomCount: number;
     facadeCount: number;
     stairCount: number;
-    furnishCount: number;
     weatheringCount: number;
     rawSetCount: number;
   };
@@ -127,7 +126,6 @@ export const createEvalState = (
       roomCount: 0,
       facadeCount: 0,
       stairCount: 0,
-      furnishCount: 0,
       weatheringCount: 0,
       rawSetCount: 0,
     },

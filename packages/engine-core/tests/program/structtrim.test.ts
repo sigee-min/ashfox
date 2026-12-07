@@ -122,14 +122,13 @@ structure ${id} {
     stair = "minecraft:deepslate_tile_stairs";
     ridge = "minecraft:deepslate_tile_slab[type=bottom]";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
-    lamp = "minecraft:lantern[hanging=true]";
   }
   floor f0 {
     y = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (11b, 9b); kind = living;
       plinth = frame; floor = floor; wall = wall; frame = frame; ceiling = frame;
-      interior { dna { arch = ${arch}; } }
+      interior { dna { arch = ${arch}; } pendant room_lamp { on = center; drop = 0.75; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
@@ -146,7 +145,6 @@ structure ${id} {
     gable = wall;
   }
   ${blockedDoor ? 'box { from = (6b, 1b, 11b); to = (8b, 4b, 12b); block = frame; }' : ''}
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
 }`;
 
 const emittedTrimTileKeys = (product: ReturnType<typeof compileOne>): ReadonlySet<string> => {

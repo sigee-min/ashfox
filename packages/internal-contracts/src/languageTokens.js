@@ -81,7 +81,6 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'room',
   'facade',
   'roof',
-  'furnish',
   'weathering',
   'interior',
   'box',

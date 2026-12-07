@@ -143,13 +143,10 @@ export type InteriorVolumeSpec =
 
 export type InteriorPropKind =
   | 'table'
-  | 'tables'
   | 'l_counter'
   | 'sofa'
-  | 'sofas'
   | 'shelving'
   | 'terminal'
-  | 'terminals'
   | 'console_terminal'
   | 'dining_set'
   | 'hearth_lounge'
@@ -158,7 +155,6 @@ export type InteriorPropKind =
   | 'bedroom_suite'
   | 'low_table'
   | 'cushion'
-  | 'cushions'
   | 'chair'
   | 'swivel_chair'
   | 'stool'
@@ -173,6 +169,8 @@ export type InteriorPropKind =
   | 'counter'
   | 'wall_shelf'
   | 'rug'
+  | 'pendant'
+  | 'chandelier'
   | 'custom_prop';
 export type MountSurface = 'floor' | 'wall' | 'ceiling' | 'counter_top' | 'alcove';
 
@@ -191,6 +189,7 @@ export interface InteriorPropSpec {
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
+  readonly drop_b?: number;
   readonly asset_alias?: string;
 }
 

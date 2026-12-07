@@ -104,7 +104,6 @@ structure ${id} {
     floor = "minecraft:smooth_stone";
     glass = "minecraft:glass";
     door = "${door}";
-    lamp = "minecraft:sea_lantern";
   }
   floor f0 {
     y = 0b; height = 5b;
@@ -113,13 +112,13 @@ structure ${id} {
       plinth = wall; floor = floor; wall = wall; ceiling = wall;
       interior {
         dna { arch = ${arch}; }
+        pendant room_lamp { on = center; drop = 0.75; }
         ${extraArch}
       }
     }
     facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade bay.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
   }
-  furnish bay { hang { block = lamp; at = ceiling_center; drop = 1b; } }
 }`;
 
 const testDnaTrimEmissionInCompiledStructures = (): void => {
@@ -214,14 +213,13 @@ structure ${id} {
     ${omitStair ? '' : 'stair = "minecraft:polished_deepslate_stairs";'}
     door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
     glass = "minecraft:glass_pane";
-    lamp = "minecraft:sea_lantern";
   }
   floor f0 {
     y = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (9b, 9b); kind = lab;
       plinth = rib; floor = deck; wall = wall; frame = rib; ceiling = rib;
-      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } }
+      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } pendant room_lamp { on = center; drop = 0.75; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
@@ -236,7 +234,6 @@ structure ${id} {
     ridge = ridge;
     gable = wall;
   }
-  furnish hall { hang { block = lamp; at = ceiling_center; drop = 1b; } }
 }`;
 
 const validateGlb = async (product: ReturnType<typeof compileOne>, name: string): Promise<void> => {

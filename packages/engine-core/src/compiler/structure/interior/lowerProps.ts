@@ -31,7 +31,7 @@ export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   center: 'south',
 };
 
-const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting', 'chandelier', 'pendant']);
+const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting']);
 
 const optFields = <T extends object>(entries: readonly [string, unknown][]): Partial<T> => {
   const out: Record<string, unknown> = {};
@@ -80,16 +80,19 @@ export const convertPropAst = (
   zone?: ZoneFootprint,
   groupId?: string,
 ): InteriorPropSpec | null => {
-  if ((ast.kind === 'chandelier' || ast.kind === 'pendant') && !ast.asset_alias) return null;
-  const kind: InteriorPropKind = CUSTOM_PROP_AST_KINDS.has(ast.kind)
-    ? 'custom_prop'
-    : (ast.kind as InteriorPropKind);
+  const isCeilingLight = ast.kind === 'chandelier' || ast.kind === 'pendant';
+  const kind: InteriorPropKind =
+    CUSTOM_PROP_AST_KINDS.has(ast.kind) || (isCeilingLight && Boolean(ast.asset_alias))
+      ? 'custom_prop'
+      : (ast.kind as InteriorPropKind);
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
   const facingExplicit = ast.facing_explicit ?? ast.facing !== undefined;
   const mountOn = inferMountSurface(ast);
-  const floorY = mountOn === 'ceiling' ? room.to[1] - (ast.drop ?? 1.5) : yB;
+  const defaultDrop = ast.kind === 'chandelier' ? 1.0 : 0.75;
+  const dropB = ast.drop ?? defaultDrop;
+  const floorY = mountOn === 'ceiling' ? room.to[1] - dropB : yB;
   return {
     id: ast.id,
     kind,
@@ -106,6 +109,7 @@ export const convertPropAst = (
       ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
       ['organic_jitter', ast.organic_jitter],
+      ['drop_b', mountOn === 'ceiling' ? dropB : undefined],
       ['asset_alias', ast.asset_alias],
     ]),
   };

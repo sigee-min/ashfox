@@ -1,0 +1,100 @@
+ashfox 1
+module mount_combat {
+  import "./mount_rig.ashfox" as mq;
+  // Mounted-quadruped hit, death, and javelin throw clips with a rider layer.
+
+  export motion mounted_hit for mq.MountedQuadrupedRig {
+    duration = 0.6s; fps = 30; loop = once; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) snap; key 0.14s = (0.4u, 0.25u, 1.4u) smooth; key 0.6s = (0u, 0u, 0u) smooth; }
+    track spine.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (12deg, 14deg, -10deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track chest.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (14deg, -12deg, 8deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.16s = (18deg, -18deg, 10deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.16s = (16deg, -16deg, 12deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track front_left_upper.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (22deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track front_left_lower.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (-38deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track front_right_upper.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (22deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track front_right_lower.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (-38deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track back_left_thigh.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (24deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track back_left_hock.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (-28deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track back_right_thigh.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (24deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track back_right_hock.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (-28deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    secondary chain tail_chain { stiffness = 16; damping = 0.34; gravity = 0.18; }
+    track rider_pelvis.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (6deg, 0deg, -8deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track rider_chest.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (16deg, 8deg, 10deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track rider_head.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.16s = (14deg, -10deg, 8deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track rider_arm_r.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (14deg, 0deg, 0deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+    track rider_arm_l.rotation { key 0s = (0deg, 0deg, 0deg) snap; key 0.14s = (30deg, 0deg, -26deg) smooth; key 0.6s = (0deg, 0deg, 0deg) smooth; }
+  }
+
+  export motion mounted_death for mq.MountedQuadrupedRig {
+    duration = 1.0s; fps = 30; loop = hold_on_last_frame; rest_relative = true;
+    track pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 0.16s = (0u, 0.1u, 0u) smooth; key 0.45s = (0u, -2.6u, 0.35u) smooth; key 0.76s = (0u, -9.4u, 0.8u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.2s = (4deg, -2deg, 0deg) smooth; key 0.45s = (8deg, -2deg, 2deg) smooth; key 0.76s = (10deg, -2deg, 2deg) smooth; }
+    track spine.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.74s = (-12deg, 2deg, -3deg) smooth; }
+    track neck.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.78s = (-28deg, 6deg, 4deg) smooth; }
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.78s = (14deg, 4deg, 6deg) smooth; }
+    track jaw.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.78s = (-14deg, 0deg, 0deg) smooth; }
+    track front_left_upper.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.35s = (64deg, 0deg, -14deg) smooth; key 0.74s = (86deg, 0deg, -16deg) smooth; }
+    track front_left_lower.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-22deg, 0deg, 0deg) smooth; key 0.35s = (-10deg, 0deg, 0deg) smooth; key 0.74s = (-18deg, 0deg, 0deg) smooth; }
+    track front_left_paw.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-18deg, 0deg, 0deg) smooth; key 0.35s = (-20deg, 0deg, 0deg) smooth; key 0.74s = (12deg, 0deg, 0deg) smooth; }
+    track front_right_upper.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.35s = (64deg, 0deg, 14deg) smooth; key 0.74s = (86deg, 0deg, 16deg) smooth; }
+    track front_right_lower.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-22deg, 0deg, 0deg) smooth; key 0.35s = (-10deg, 0deg, 0deg) smooth; key 0.74s = (-18deg, 0deg, 0deg) smooth; }
+    track front_right_paw.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-18deg, 0deg, 0deg) smooth; key 0.35s = (-20deg, 0deg, 0deg) smooth; key 0.74s = (12deg, 0deg, 0deg) smooth; }
+    track back_left_thigh.rotation {
+      key 0s = (0deg, 0deg, 0deg) smooth;
+      key 0.35s = (48deg, -4deg, -10deg) smooth;
+      key 0.52s = (78deg, -8deg, -11deg) smooth;
+      key 0.64s = (114deg, -11deg, -7deg) smooth;
+      key 0.72s = (142deg, -16deg, -11deg) smooth;
+      key 0.76s = (148deg, -16deg, -11deg) smooth;
+      key 0.78s = (148deg, -16deg, -11deg) smooth;
+    }
+    track back_left_hock.rotation {
+      key 0s = (0deg, 0deg, 0deg) smooth;
+      key 0.16s = (-24deg, 0deg, 0deg) smooth;
+      key 0.35s = (-14deg, 0deg, 0deg) smooth;
+      key 0.55s = (-24deg, 0deg, -10deg) smooth;
+      key 0.71s = (-30deg, 0deg, -50deg) smooth;
+      key 0.78s = (-36deg, 0deg, -53deg) smooth;
+    }
+    track back_left_paw.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-18deg, 0deg, 0deg) smooth; key 0.35s = (-20deg, 0deg, 0deg) smooth; key 0.74s = (8deg, 0deg, 0deg) smooth; }
+    track back_right_thigh.rotation {
+      key 0s = (0deg, 0deg, 0deg) smooth;
+      key 0.35s = (48deg, 4deg, 10deg) smooth;
+      key 0.52s = (78deg, 8deg, 12deg) smooth;
+      key 0.64s = (106deg, 8deg, 11deg) smooth;
+      key 0.78s = (112deg, 8deg, 11deg) smooth;
+    }
+    track back_right_hock.rotation {
+      key 0s = (0deg, 0deg, 0deg) smooth;
+      key 0.16s = (-24deg, 0deg, 0deg) smooth;
+      key 0.35s = (-14deg, 0deg, 0deg) smooth;
+      key 0.55s = (-24deg, 0deg, 10deg) smooth;
+      key 0.78s = (-34deg, 0deg, 22deg) smooth;
+    }
+    track back_right_paw.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.16s = (-18deg, 0deg, 0deg) smooth; key 0.35s = (-20deg, 0deg, 0deg) smooth; key 0.74s = (8deg, 0deg, 0deg) smooth; }
+    secondary chain tail_chain { stiffness = 12; damping = 0.42; gravity = 0.24; }
+    track rider_pelvis.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (8deg, 0deg, 4deg) smooth; key 0.74s = (14deg, 4deg, 8deg) smooth; key 1.0s = (14deg, 4deg, 8deg) smooth; }
+    track rider_pelvis.position { key 0s = (0u, 0u, 0u) smooth; key 0.3s = (0u, 0.2u, 0u) smooth; key 0.74s = (0.4u, 0.2u, -0.4u) smooth; key 1.0s = (0.4u, 0.2u, -0.4u) smooth; }
+    track rider_chest.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (14deg, 0deg, 2deg) smooth; key 0.74s = (26deg, 6deg, 8deg) smooth; key 1.0s = (28deg, 6deg, 10deg) smooth; }
+    track rider_head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (-12deg, 0deg, 0deg) smooth; key 0.8s = (16deg, 10deg, -6deg) smooth; key 1.0s = (18deg, 12deg, -8deg) smooth; }
+    track rider_arm_r.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (24deg, 0deg, 24deg) smooth; key 0.8s = (32deg, 0deg, 48deg) smooth; key 1.0s = (34deg, 0deg, 52deg) smooth; }
+    track rider_arm_l.rotation {
+      key 0s = (0deg, 0deg, 0deg) smooth;
+      key 0.3s = (24deg, 0deg, -44deg) smooth;
+      key 0.52s = (30deg, 0deg, -76deg) smooth;
+      key 0.74s = (34deg, 0deg, -86deg) smooth;
+      key 1.0s = (34deg, 0deg, -86deg) smooth;
+    }
+  }
+
+  export motion mounted_throw for mq.MountedQuadrupedRig {
+    duration = 0.9s; fps = 30; loop = once; rest_relative = true;
+    track rider_chest.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (8deg, 24deg, 0deg) smooth; key 0.46s = (-18deg, -16deg, 0deg) snap; key 0.9s = (0deg, 0deg, 0deg) smooth; }
+    track rider_head.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (-4deg, -10deg, 0deg) smooth; key 0.46s = (8deg, 8deg, 0deg) snap; key 0.9s = (0deg, 0deg, 0deg) smooth; }
+    track rider_arm_r.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (150deg, 0deg, 10deg) smooth; key 0.46s = (40deg, 0deg, 0deg) snap; key 0.9s = (0deg, 0deg, 0deg) smooth; }
+    track rider_arm_l.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (-10deg, 0deg, -20deg) smooth; key 0.46s = (30deg, 0deg, -10deg) snap; key 0.9s = (0deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (0deg, 0deg, 0deg) smooth; key 0.3s = (6deg, 0deg, 0deg) smooth; key 0.9s = (0deg, 0deg, 0deg) smooth; }
+    cue 0.44s event "javelin_release" at rider_hand_r;
+  }
+}

@@ -26,7 +26,6 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
       stone = "minecraft:stone_bricks";
       stair = "minecraft:oak_stairs";
       rail = "minecraft:oak_fence";
-      lantern = "minecraft:lantern[hanging=true]";
       door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
     }
     floor g {
@@ -38,6 +37,7 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
           architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
           wall_line { on = west; cabinet { size = (2, 1); } shelving { size = (2, 1); } }
           centerpiece { on = south; dining_set feast { size = (2, 1); seats = 2; } story tavern_meal { on = feast; } }
+          pendant room_lamp { on = center; drop = 0.75; }
         }
       }
       facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -48,7 +48,6 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
       room loft { from = (1b, 1b); size = (11b, 11b); kind = bedroom; floor = oak; wall = stone; ceiling = oak; }
     }
     staircase { in_room = hall; style = u_turn; at = (7b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; rail = rail; headroom = 3b; }
-    furnish hall { hang { block = lantern; at = ceiling_center; drop = 1b; } }
   }`;
   const prod = compileInline(src);
   const hall = prod.grid.interiors!.find((r) => r.room_id === 'hall')!;

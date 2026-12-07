@@ -1,5 +1,5 @@
 import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
-import { isValidMinecraftState, withBlockProperties } from '../../../project/structure/state';
+import { isValidMinecraftState } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
   StructureGrid,
@@ -12,7 +12,6 @@ import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase } from './staircase';
 import { assertCatalogBlock } from '../tiles/blockCheck';
-import { describeBlockState } from '../tiles/blocks';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { failEval, pickWeightedState, type EvalState } from '../weather/weathering';
 
@@ -292,7 +291,6 @@ export const finalizeEvaluatedGrid = (
     readonly roomCount: number;
     readonly facadeCount: number;
     readonly stairCount: number;
-    readonly furnishCount: number;
     readonly weatheringCount: number;
     readonly rawSetCount: number;
   },
@@ -319,34 +317,6 @@ export const finalizeEvaluatedGrid = (
   semanticStats: Object.freeze({ ...stats }),
   ...(interiors && interiors.length > 0 ? { interiors } : {}),
 });
-
-export const runHangItem = (
-  ownerPath: string,
-  room: StructureRoomMeta,
-  block: string,
-  at: CardinalFacing | 'ceiling_center',
-  drop: number,
-  put: (pos: IntVec3, state: string, alias: string | null) => void,
-  resolve: (
-    key: string,
-    owner: string,
-    pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
-): void => {
-  const cx = Math.floor((room.from[0] + room.to[0]) / 2);
-  const cz = Math.floor((room.from[2] + room.to[2]) / 2);
-  const hx = at === 'west' ? room.from[0] + 1 : at === 'east' ? room.to[0] - 1 : cx;
-  const hz = at === 'north' ? room.from[2] + 1 : at === 'south' ? room.to[2] - 1 : cz;
-  const ceilY = room.to[1] - 1;
-  for (let k = 0; k < drop - 1; k += 1) put([hx, ceilY - k, hz], 'minecraft:chain', null);
-  const pos: IntVec3 = [hx, ceilY - (drop - 1), hz];
-  const res = resolve(block, ownerPath, pos);
-  const finalState =
-    describeBlockState(res.state).shape === 'lantern'
-      ? withBlockProperties(res.state, { hanging: 'true' })
-      : res.state;
-  put(pos, finalState, res.assetAlias);
-};
 
 const stateIndex = (state: EvalState, blockState: string): number => {
   const existing = state.stateToIdx.get(blockState);

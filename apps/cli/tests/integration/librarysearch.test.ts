@@ -131,7 +131,7 @@ for (const desc of descriptors) {
 // contract is covered above; recall runs in-process through the same search the CLI calls.
 const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['cozy RPG potion', ['sprite/item/potion']],
-  ['iron chandelier lantern post lighting', ['structure/furnish/lighting']],
+  ['quadruped feline anatomy body', ['model/anatomy/feline_body']],
   ['cozy chibi character rig', ['model/rig/biped']],
   ['RPG NPC quest merchant', ['core/hook/npc']],
   ['loot chest drop sparkle', ['core/hook/loot', 'vfx/rpg/drop_sparkle', 'model/prop/container']],
@@ -153,7 +153,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['medieval castle stone palette', ['core/palette/medieval']],
   ['archery bow draw release', ['model/motion/archery', 'model/weapon/bow']],
   ['world theme art bible', ['core/theme/medieval_kingdom']],
-  ['wooden barrel stack storage', ['structure/furnish/storage']],
+  ['equine horse quadruped anatomy body', ['model/anatomy/equine_body']],
   ['dungeon portcullis gate trap', ['structure/dungeon/trap_gate']],
   ['stone archway gothic door portal', ['structure/arch/medieval']],
   ['footstep stone cobble walk foley', ['sound/foley/footstep']],

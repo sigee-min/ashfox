@@ -171,7 +171,12 @@ expression face{at 0s=neutral;at 1.40s..1.52s=blink;}
 }
 settings{density=16;forward=north;profile=creature;}
 skeleton=biped.BipedSkeleton;
-motions=[ranger_idle,loco.biped_idle,loco.biped_walk,loco.biped_sprint,loco.biped_crouch_walk,combat.heavy_slash,bow_anim.biped_bow_idle,bow_anim.biped_bow_draw,bow_anim.biped_bow_aim_hold,bow_anim.biped_bow_release,loco.biped_dodge_roll,life.biped_hit_light,life.biped_hit_heavy,life.biped_death_front,life.biped_death_back];
+motions = [
+  ranger_idle, loco.biped_idle, loco.biped_walk, loco.biped_sprint, loco.biped_crouch_walk,
+  combat.heavy_slash, bow_anim.biped_bow_idle, bow_anim.biped_bow_draw, bow_anim.biped_bow_aim_hold,
+  bow_anim.biped_bow_release, loco.biped_dodge_roll, life.biped_hit_light, life.biped_hit_heavy,
+  life.biped_death_front, life.biped_death_back
+];
 use body_kit.HumanBody(build_width=1.0,leg_ratio=1.0,head_scale=1.0)as body{skeleton=biped.BipedRig;skin=ranger_body_skin;face_surf=ranger_face_skin;}
 use cape.ClothCape as cloak{skin=cloak_skin;}
 use RangerHood as hood{skin=hood_skin;}

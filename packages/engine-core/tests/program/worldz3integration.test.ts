@@ -88,7 +88,6 @@ const buildTestHouseRef = (): WorldStructureRef => {
       roomCount: 1,
       facadeCount: 4,
       stairCount: 0,
-      furnishCount: 1,
       weatheringCount: 0,
       rawSetCount: 0,
     },

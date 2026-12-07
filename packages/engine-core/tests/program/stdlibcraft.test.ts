@@ -128,16 +128,16 @@ for (const [spec, sock, surf, comp, boxes, flats] of anatomyCases) {
 
 const EQUINE_COAT_DEF = `surface bay_coat: body.EquineCoatSurface { material = double; texture atlas { density = 2; background = v; background_alpha = 0; palette { v = #000000; c = (#753d24,#a85835,#db895e); d = (#4a2517,#693822,#8f5033); m = (#2e2624,#423734,#5c4e4a); h = (#222024,#36333a,#4d4952); n = (#3d302d,#594642,#78605b); k = #24201f; e = #7d4925; w = #f7f4ed; } stamp en { pixels = "kkk/kwb/kbb/kkk"; k = k; w = w; b = e; } stamp eb { pixels = ".../.../.../kkk"; k = k; } stamp ea { pixels = "kkk/wwk/bbb/kkk"; k = k; w = w; b = e; } chart pelvis box { fill = c; } chart spine box { fill = c; } chart chest box { fill = c; } chart accent box { fill = m; } chart neck box { fill = c; } chart head box { fill = c; } chart muzzle box { fill = n; } chart nose box { fill = n; } chart ear box { fill = c; } chart limb_upper box { fill = c; } chart thigh box { fill = c; } chart limb_lower box { fill = d; } chart hoof box { fill = h; roughness = 0.38; metallic = 0.08; } chart tail_base box { fill = m; } chart tail_mid box { fill = m; } chart tail_tip box { fill = m; } chart tuft flat { coverage = 111000111110111111111111011110001100; fill = m; } chart face_neutral flat { coverage = 000000000000000011100000000011100000000011100000000011100000000000000000; fill = c; stamp en { at = (4px, 1px); protect = true; } } chart face_blink flat { coverage = 000000000000000000000000000000000000000000000000000011100000000000000000; fill = c; stamp eb { at = (4px, 1px); protect = true; } } chart face_alert flat { coverage = 000000000000000011100000000011100000000011100000000011100000000000000000; fill = c; stamp ea { at = (4px, 1px); protect = true; } } grain soft { seed = 4117; } tone painterly; } }`;
 
-for (const [comp, isEquine] of [
-  ['CanineBody', false],
-  ['FelineBody', false],
-  ['EquineBody', true],
-  ['HeavyQuadBody', false],
+for (const [mod, comp, isEquine] of [
+  ['std/model/anatomy/quadruped_body', 'CanineBody', false],
+  ['std/model/anatomy/feline_body', 'FelineBody', false],
+  ['std/model/anatomy/equine_body', 'EquineBody', true],
+  ['std/model/anatomy/heavy_quad_body', 'HeavyQuadBody', false],
 ] as const) {
   assertOk(
-    `std/model/anatomy/quadruped_body#${comp}`,
+    `${mod}#${comp}`,
     'qb',
     'models/qb.ashfox',
-    `ashfox 1\nmodel qb {\n  import "std/model/rig/quadruped" as quad;\n  import "std/model/anatomy/quadruped_body" as body;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = quad.QuadrupedSkeleton;\n  ${isEquine ? EQUINE_COAT_DEF : ''}\n  use body.${comp} as part { skeleton = quad.QuadrupedRig; skin = ${isEquine ? 'bay_coat' : 'body.wolf_coat'}; }\n}`,
+    `ashfox 1\nmodel qb {\n  import "std/model/rig/quadruped" as quad;\n  import "std/model/anatomy/quadruped_body" as body;\n  import "${mod}" as partmod;\n  settings { density = 16; forward = north; profile = creature; }\n  skeleton = quad.QuadrupedSkeleton;\n  ${isEquine ? EQUINE_COAT_DEF : ''}\n  use partmod.${comp} as part { skeleton = quad.QuadrupedRig; skin = ${isEquine ? 'bay_coat' : 'body.wolf_coat'}; }\n}`,
   );
 }

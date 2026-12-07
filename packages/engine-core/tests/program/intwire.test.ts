@@ -52,9 +52,9 @@ structure test_hall {
         platform stage {
           on = north;
           size = (5, 2);
-          height = 0.25;
+          height = 0.25b;
           step_facing = south;
-          chair { kind = dining_set; seats = 2; }
+          chair stage_seat {}
         }
         mezzanine loft {
           on = west;
@@ -64,7 +64,7 @@ structure test_hall {
           shelving { size = (2, 1); }
         }
         alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
-        partition divider { style = colonnade; axis = x; at = 8; span_from = 2; span_to = 12; doorway_at = 7; doorway_width = 2; }
+        partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
         wall_line {
           on = east;
           barrel_rack { size = (2, 1); }
@@ -76,7 +76,7 @@ structure test_hall {
           story tavern_meal { on = hero_table; }
         }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
-        drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
+        drapery banner { on = ceiling_span; color = "#c8963e"; }
         lighting { contact_ao_strength = 0.5; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.5; shaft_length = 6.0; }
       }
@@ -238,7 +238,7 @@ structure dedup_sunken {
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; }
-        sunken pit { from = (4, 4); size = (2, 2); height = -0.25; }
+        sunken pit { from = (4, 4); size = (2, 2); height = -0.25b; }
         centerpiece { on = center; low_table tbl_a { size = (1, 1); } low_table tbl_b { size = (1, 1); } }
       }
     }
@@ -334,11 +334,11 @@ structure placed_host {
   prefab wing { floor f { y = 0b; height = 7b;
     room r { from = (1b, 1b); size = (8b, 8b); kind = living; floor = oak; wall = stone; ceiling = oak; interior {
       dna { arch = rustic; organic = 0; }
-      platform dais { from = (2, 2); size = (3, 2); height = 0.25; } platform dais_def { height = 0.25; }
+      platform dais { from = (2, 2); size = (3, 2); height = 0.25b; } platform dais_def { height = 4u; }
       alcove alc_def { kind = display; } partition p_mid { style = screen; axis = x; } mezzanine loft { on = north; depth = 2; y_offset = 4; railing = timber; }
       low_table lt_def { at = (2, 1, 2); facing = east; } chair c_ctr { on = center; }
       wall_line { on = south; table wl_t {} chair wl_c {} } wall_line { on = [north, east]; table desk {} story tea_ceremony { on = desk; } }
-      drapery diag_c { kind = chains; from = (32, 64, 32); to = (96, 80, 96); }
+      drapery chains { from = (32, 64, 32); to = (96, 80, 96); }
     } }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
   } }
@@ -412,7 +412,7 @@ structure yaw_col {
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        dining_set t_rot { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = 90; seat_count = 2; }
+        dining_set t_rot { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = 90; seats = 2; }
         cabinet cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
         chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
         mount m_east { asset = oak; at = (1, 1, 6); size = (3, 1); facing = east; }

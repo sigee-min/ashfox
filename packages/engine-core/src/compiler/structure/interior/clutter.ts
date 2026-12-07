@@ -59,7 +59,6 @@ const terminalRegions: RegionBuilder = (w16) => {
 
 const SURFACE_REGION_MAP: Partial<Record<InteriorPropKind, RegionBuilder>> = {
   table: fullTop,
-  tables: fullTop,
   dining_set: fullTop,
   low_table: fullTop,
   counter: (w16) => [{ x0: 1.5, x1: w16 - 1.5, z0: 1.5, z1: 14.5, allowEmissive: true }],
@@ -74,7 +73,6 @@ const SURFACE_REGION_MAP: Partial<Record<InteriorPropKind, RegionBuilder>> = {
   cabinet: (w16) => [{ x0: 1.5, x1: w16 - 1.5, z0: 2.5, z1: 14.0, allowEmissive: true }],
   fireplace: (w16) => [{ x0: 1.2, x1: w16 - 1.2, z0: 2.0, z1: 5.6, allowEmissive: false }],
   terminal: terminalRegions,
-  terminals: terminalRegions,
   console_terminal: terminalRegions,
 };
 

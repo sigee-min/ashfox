@@ -21,8 +21,26 @@ module wolf_skins {
       }
       stamp scar_x { pixels = "s...s/.s.s./..s../.s.s./s...s"; s = scar; }
       stamp claw_marks { pixels = "s.s.s/s.s.s/s.s.s/.s.s."; s = scar; }
-      chart haunch box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; } pattern border { paint = rim; width = 1px; edges = top; } pattern blotch { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.12; phase = 3; } pattern ao { strength = 0.4; radius = 1u; } }
-      chart barrel box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; } pattern border { paint = rim; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 1u; } face west { stamp claw_marks { at = (6px, 4px); protect = true; } } }
+      chart haunch box  {
+        fill = fur;
+        roughness = 0.88;
+        grain = clustered;
+        pattern gradient  { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; }
+        pattern border  { paint = rim; width = 1px; edges = top; }
+        pattern blotch  { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.12; phase = 3; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+      }
+      chart barrel box  {
+        fill = fur;
+        roughness = 0.88;
+        grain = clustered;
+        pattern gradient  { from = fur_dark; to = fur; axis = y; space = model; soft = 0.3; }
+        pattern border  { paint = rim; width = 1px; edges = top; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+        face west  {
+          stamp claw_marks  { at = (6px, 4px); protect = true; }
+        }
+      }
       chart belly box { fill = pale; roughness = 0.9; grain = soft; pattern ao { strength = 0.3; radius = 0.5u; } }
       chart chest box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = pale; to = fur; axis = y; space = model; soft = 0.4; } pattern ao { strength = 0.4; radius = 1u; } }
       chart mane box { fill = pale; roughness = 0.92; grain = clustered; pattern gradient { from = fur; to = pale; axis = y; space = local; soft = 0.4; } pattern stripe { paint = rim; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 1u; } }
@@ -43,7 +61,14 @@ module wolf_skins {
       chart shank box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = fur_dark; to = fur; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart paw box { fill = fur_dark; roughness = 0.88; grain = soft; pattern gradient { from = nose_k; to = fur_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
       chart claws box { fill = nose_k; roughness = 0.5; grain = none; pattern stripe { paint = bone; axis = x; period = 3px; width = 1px; } }
-      chart thigh box { fill = fur; roughness = 0.88; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = model; soft = 0.4; } pattern blotch { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.1; phase = 9; } pattern ao { strength = 0.4; radius = 1u; } }
+      chart thigh box  {
+        fill = fur;
+        roughness = 0.88;
+        grain = clustered;
+        pattern gradient  { from = fur_dark; to = rim; axis = y; space = model; soft = 0.4; }
+        pattern blotch  { paint = fur_dark; scale = (6px, 6px, 6px); density = 0.1; phase = 9; }
+        pattern ao  { strength = 0.4; radius = 1u; }
+      }
       chart tail_base box { fill = fur; roughness = 0.9; grain = soft; pattern gradient { from = rim; to = fur_dark; axis = z; space = local; soft = 0.35; } }
       chart tail_mid box { fill = fur; roughness = 0.92; grain = clustered; pattern gradient { from = fur_dark; to = rim; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 1u; } }
       chart tail_tip box { fill = pale; roughness = 0.92; grain = soft; pattern gradient { from = fur_dark; to = pale; axis = z; space = local; soft = 0.35; } }
@@ -110,7 +135,14 @@ module wolf_skins {
       chart javelin box { fill = wood; roughness = 0.84; grain = wood; pattern stripe { paint = bone; axis = y; period = 6px; width = 1px; } }
       chart javelin_tip box { fill = iron; roughness = 0.32; metallic = 0.82; grain = brushed; pattern gradient { from = rust; to = iron; axis = y; space = local; soft = 0.3; } }
       chart pennant flat { coverage = 111111111111111111111111111100111111100011111111101111111111; fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } }
-      chart flag flat { coverage = 111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111110011101111100011001110000010001100; fill = red; roughness = 0.86; grain = cloth; pattern border { paint = bone; width = 1px; edges = top; } stamp skull_mark { at = (4px, 3px); protect = true; } }
+      chart flag flat  {
+        coverage = 111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111110011101111100011001110000010001100;
+        fill = red;
+        roughness = 0.86;
+        grain = cloth;
+        pattern border  { paint = bone; width = 1px; edges = top; }
+        stamp skull_mark  { at = (4px, 3px); protect = true; }
+      }
       grain clustered { seed = 7712; } tone painterly;
     }
   }

@@ -110,10 +110,75 @@ module goblin_shaman_kit {
   // Frenzy war-dance buff: crouch, leap with the totem shaken overhead, stomp twice.
   export motion frenzy for biped.BipedRig {
     duration=1.8s; fps=30; loop=once; rest_relative=true;
-    pose hunch { pelvis.position=(0u,-1.6u,0.4u); spine.rotation=(-16deg,0,0); chest.rotation=(-12deg,0,-0deg); head.rotation=(16deg,0,0); right_arm.rotation=(30deg,0,14deg); right_forearm.rotation=(50deg,0,0); right_hand.rotation=(20deg,0,0); left_arm.rotation=(20deg,0,-30deg); left_forearm.rotation=(50deg,0,0); left_leg.rotation=(30deg,0,-8deg); left_shin.rotation=(-50deg,0,0); left_foot.rotation=(20deg,0,0); right_leg.rotation=(30deg,0,8deg); right_shin.rotation=(-50deg,0,0); right_foot.rotation=(20deg,0,0); }
-    pose skyward { pelvis.position=(0u,1.2u,0u); spine.rotation=(8deg,-6deg,0); chest.rotation=(10deg,-8deg,0); head.rotation=(-20deg,0,0); right_arm.rotation=(160deg,0,18deg); right_forearm.rotation=(10deg,0,0); right_hand.rotation=(-76deg,0,0); left_arm.rotation=(150deg,0,30deg); left_forearm.rotation=(20deg,0,0); left_hand.rotation=(0,0,-20deg); left_leg.rotation=(-10deg,0,-6deg); left_shin.rotation=(-30deg,0,0); left_foot.rotation=(24deg,0,0); right_leg.rotation=(24deg,0,6deg); right_shin.rotation=(-60deg,0,0); right_foot.rotation=(30deg,0,0); }
-    pose stomp_l { pelvis.position=(-0.6u,-1u,0u); spine.rotation=(-8deg,10deg,6deg); chest.rotation=(-6deg,14deg,6deg); head.rotation=(8deg,-12deg,-6deg); right_arm.rotation=(128deg,0,16deg); right_forearm.rotation=(30deg,0,0); right_hand.rotation=(-60deg,0,0); left_arm.rotation=(60deg,0,-50deg); left_forearm.rotation=(40deg,0,0); left_leg.rotation=(40deg,0,-10deg); left_shin.rotation=(-40deg,0,0); left_foot.rotation=(0,0,0); right_leg.rotation=(4deg,0,8deg); right_shin.rotation=(-20deg,0,0); right_foot.rotation=(16deg,0,0); }
-    pose stomp_r { pelvis.position=(0.6u,-1u,0u); spine.rotation=(-8deg,-10deg,-6deg); chest.rotation=(-6deg,-14deg,-6deg); head.rotation=(8deg,12deg,6deg); right_arm.rotation=(138deg,0,20deg); right_forearm.rotation=(24deg,0,0); right_hand.rotation=(-66deg,0,0); left_arm.rotation=(70deg,0,-40deg); left_forearm.rotation=(50deg,0,0); left_leg.rotation=(4deg,0,-8deg); left_shin.rotation=(-20deg,0,0); left_foot.rotation=(16deg,0,0); right_leg.rotation=(40deg,0,10deg); right_shin.rotation=(-40deg,0,0); right_foot.rotation=(0,0,0); }
+    pose hunch  {
+      pelvis.position=(0u,-1.6u,0.4u);
+      spine.rotation=(-16deg,0,0);
+      chest.rotation=(-12deg,0,-0deg);
+      head.rotation=(16deg,0,0);
+      right_arm.rotation=(30deg,0,14deg);
+      right_forearm.rotation=(50deg,0,0);
+      right_hand.rotation=(20deg,0,0);
+      left_arm.rotation=(20deg,0,-30deg);
+      left_forearm.rotation=(50deg,0,0);
+      left_leg.rotation=(30deg,0,-8deg);
+      left_shin.rotation=(-50deg,0,0);
+      left_foot.rotation=(20deg,0,0);
+      right_leg.rotation=(30deg,0,8deg);
+      right_shin.rotation=(-50deg,0,0);
+      right_foot.rotation=(20deg,0,0);
+    }
+    pose skyward  {
+      pelvis.position=(0u,1.2u,0u);
+      spine.rotation=(8deg,-6deg,0);
+      chest.rotation=(10deg,-8deg,0);
+      head.rotation=(-20deg,0,0);
+      right_arm.rotation=(160deg,0,18deg);
+      right_forearm.rotation=(10deg,0,0);
+      right_hand.rotation=(-76deg,0,0);
+      left_arm.rotation=(150deg,0,30deg);
+      left_forearm.rotation=(20deg,0,0);
+      left_hand.rotation=(0,0,-20deg);
+      left_leg.rotation=(-10deg,0,-6deg);
+      left_shin.rotation=(-30deg,0,0);
+      left_foot.rotation=(24deg,0,0);
+      right_leg.rotation=(24deg,0,6deg);
+      right_shin.rotation=(-60deg,0,0);
+      right_foot.rotation=(30deg,0,0);
+    }
+    pose stomp_l  {
+      pelvis.position=(-0.6u,-1u,0u);
+      spine.rotation=(-8deg,10deg,6deg);
+      chest.rotation=(-6deg,14deg,6deg);
+      head.rotation=(8deg,-12deg,-6deg);
+      right_arm.rotation=(128deg,0,16deg);
+      right_forearm.rotation=(30deg,0,0);
+      right_hand.rotation=(-60deg,0,0);
+      left_arm.rotation=(60deg,0,-50deg);
+      left_forearm.rotation=(40deg,0,0);
+      left_leg.rotation=(40deg,0,-10deg);
+      left_shin.rotation=(-40deg,0,0);
+      left_foot.rotation=(0,0,0);
+      right_leg.rotation=(4deg,0,8deg);
+      right_shin.rotation=(-20deg,0,0);
+      right_foot.rotation=(16deg,0,0);
+    }
+    pose stomp_r  {
+      pelvis.position=(0.6u,-1u,0u);
+      spine.rotation=(-8deg,-10deg,-6deg);
+      chest.rotation=(-6deg,-14deg,-6deg);
+      head.rotation=(8deg,12deg,6deg);
+      right_arm.rotation=(138deg,0,20deg);
+      right_forearm.rotation=(24deg,0,0);
+      right_hand.rotation=(-66deg,0,0);
+      left_arm.rotation=(70deg,0,-40deg);
+      left_forearm.rotation=(50deg,0,0);
+      left_leg.rotation=(4deg,0,-8deg);
+      left_shin.rotation=(-20deg,0,0);
+      left_foot.rotation=(16deg,0,0);
+      right_leg.rotation=(40deg,0,10deg);
+      right_shin.rotation=(-40deg,0,0);
+      right_foot.rotation=(0,0,0);
+    }
     at 0s pose hunch smooth;
     at 0.3s pose hunch anticipate(0.3);
     at 0.55s pose skyward ease_out;
@@ -153,8 +218,39 @@ module goblin_shaman_kit {
   // Totem smack melee: overhead wind-up, chop the skull down to just above the ground in front (dust puff), recover.
   export motion staff_smack for biped.BipedRig {
     duration=0.9s; fps=30; loop=once; rest_relative=true;
-    pose windup { pelvis.position=(0u,-0.6u,0.6u); spine.rotation=(10deg,-12deg,-6deg); chest.rotation=(12deg,-16deg,-6deg); head.rotation=(-6deg,10deg,6deg); right_arm.rotation=(140deg,0,24deg); right_forearm.rotation=(20deg,0,0); right_hand.rotation=(-22deg,0,0); left_arm.rotation=(30deg,0,-30deg); left_forearm.rotation=(40deg,0,0); left_leg.rotation=(-6deg,0,-6deg); left_shin.rotation=(-12deg,0,-0deg); right_leg.rotation=(16deg,0,6deg); right_shin.rotation=(-24deg,0,0); right_foot.rotation=(8deg,0,0); }
-    pose chop { pelvis.position=(0u,-1.4u,-1u); spine.rotation=(-18deg,10deg,0); chest.rotation=(-20deg,14deg,0); head.rotation=(10deg,-10deg,0); right_arm.rotation=(69.6deg,1.7deg,-13.8deg); right_forearm.rotation=(12.5deg,0,0); right_hand.rotation=(-80.63deg,-26.88deg,2.35deg); left_arm.rotation=(-10deg,0,-24deg); left_forearm.rotation=(30deg,0,0); left_leg.rotation=(32deg,0,-6deg); left_shin.rotation=(-40deg,0,0); left_foot.rotation=(10deg,0,0); right_leg.rotation=(-18deg,0,6deg); right_shin.rotation=(-14deg,0,0); right_foot.rotation=(22deg,0,0); }
+    pose windup  {
+      pelvis.position=(0u,-0.6u,0.6u);
+      spine.rotation=(10deg,-12deg,-6deg);
+      chest.rotation=(12deg,-16deg,-6deg);
+      head.rotation=(-6deg,10deg,6deg);
+      right_arm.rotation=(140deg,0,24deg);
+      right_forearm.rotation=(20deg,0,0);
+      right_hand.rotation=(-22deg,0,0);
+      left_arm.rotation=(30deg,0,-30deg);
+      left_forearm.rotation=(40deg,0,0);
+      left_leg.rotation=(-6deg,0,-6deg);
+      left_shin.rotation=(-12deg,0,-0deg);
+      right_leg.rotation=(16deg,0,6deg);
+      right_shin.rotation=(-24deg,0,0);
+      right_foot.rotation=(8deg,0,0);
+    }
+    pose chop  {
+      pelvis.position=(0u,-1.4u,-1u);
+      spine.rotation=(-18deg,10deg,0);
+      chest.rotation=(-20deg,14deg,0);
+      head.rotation=(10deg,-10deg,0);
+      right_arm.rotation=(69.6deg,1.7deg,-13.8deg);
+      right_forearm.rotation=(12.5deg,0,0);
+      right_hand.rotation=(-80.63deg,-26.88deg,2.35deg);
+      left_arm.rotation=(-10deg,0,-24deg);
+      left_forearm.rotation=(30deg,0,0);
+      left_leg.rotation=(32deg,0,-6deg);
+      left_shin.rotation=(-40deg,0,0);
+      left_foot.rotation=(10deg,0,0);
+      right_leg.rotation=(-18deg,0,6deg);
+      right_shin.rotation=(-14deg,0,0);
+      right_foot.rotation=(22deg,0,0);
+    }
     at 0s pose windup smooth;
     at 0.28s pose windup anticipate(0.25);
     at 0.42s pose chop snap;

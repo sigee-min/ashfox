@@ -2,6 +2,7 @@ ashfox 1
 model tabby_cat {
   import "std/model/rig/quadruped" as quad;
   import "std/model/anatomy/quadruped_body" as body;
+  import "std/model/anatomy/feline_body" as feline;
   import "std/model/motion/idle" as idle_kit;
   import "std/model/motion/quadruped" as quad_anim;
   import "std/core/hook/world" as world_hook;
@@ -54,7 +55,7 @@ model tabby_cat {
     }
   }
 
-  use body.FelineBody(body_scale = 0.96, ear_height = 1.08, tail_curl = 1.0) as cat {
+  use feline.FelineBody(body_scale = 0.96, ear_height = 1.08, tail_curl = 1.0) as cat {
     skeleton = quad.QuadrupedRig;
     skin = tabby_coat;
   }

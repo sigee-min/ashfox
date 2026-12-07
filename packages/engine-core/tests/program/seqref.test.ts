@@ -49,7 +49,7 @@ const diagnostics = (result: ReturnType<typeof compile>) =>
   result.ok ? '' : result.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n');
 
 // A std exported seq is referenced by name and compiles with its own steps.
-const ok = compile(sound('import "std/sound/weapon/reload" as kit;', 'seq play = kit.mag_out;'));
+const ok = compile(sound('import "std/sound/weapon/reload" as kit;', 'seq play = kit.bolt_rack;'));
 assert.equal(ok.ok, true, diagnostics(ok));
 
 // Unknown sequence names fail closed.
@@ -58,7 +58,7 @@ assert.equal(unknown.ok, false);
 assert.match(diagnostics(unknown), /nope/u);
 
 // The reference must be `alias.seq_id`.
-const bare = compile(sound('import "std/sound/weapon/reload" as kit;', 'seq play = mag_out;'));
+const bare = compile(sound('import "std/sound/weapon/reload" as kit;', 'seq play = bolt_rack;'));
 assert.equal(bare.ok, false);
 assert.match(diagnostics(bare), /sound\.seq-reference/u);
 
@@ -66,7 +66,7 @@ assert.match(diagnostics(bare), /sound\.seq-reference/u);
 assert.throws(
   () =>
     parseSoundUnit(
-      'ashfox 1\nmodule kit {\n  import "std/sound/weapon/reload" as r;\n  export seq relay = r.mag_out;\n}',
+      'ashfox 1\nmodule kit {\n  import "std/sound/weapon/reload" as r;\n  export seq relay = r.bolt_rack;\n}',
     ),
   /export seq requires a body/u,
 );

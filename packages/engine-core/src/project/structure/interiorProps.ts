@@ -49,13 +49,10 @@ const ANCHORS = new Set<string>([
 
 export const PROP_KINDS = new Set<string>([
   'table',
-  'tables',
   'l_counter',
   'sofa',
-  'sofas',
   'shelving',
   'terminal',
-  'terminals',
   'console_terminal',
   'dining_set',
   'hearth_lounge',
@@ -64,7 +61,6 @@ export const PROP_KINDS = new Set<string>([
   'bedroom_suite',
   'low_table',
   'cushion',
-  'cushions',
   'chair',
   'swivel_chair',
   'stool',
@@ -87,21 +83,17 @@ export const PROP_KINDS = new Set<string>([
 ]);
 
 const PROP_ALLOWED_KEYS = new Set([
-  'kind',
   'at',
   'size',
   'length',
   'facing',
   'style',
-  'style_override',
   'seats',
-  'seat_count',
   'auto_join',
   'rotation_deg',
   'organic_jitter',
   'mount_on',
   'asset',
-  'asset_alias',
   'variant',
   'drop',
   'color',
@@ -217,9 +209,8 @@ const readPropGeometryAttrs = (
   if (attrs.length)
     out.length = readBoundedInt(file, span, attrs.length, 'length', MAX_STRUCTURE_DIM);
   if (attrs.facing) out.facing = asFacing(file, span, attrs.facing);
-  const seatsEntry = attrs.seat_count ?? attrs.seats;
-  if (seatsEntry && typeof seatsEntry.value === 'number') {
-    out.seat_count = readBoundedInt(file, span, seatsEntry, 'seats', MAX_STRUCTURE_DIM * 2);
+  if (attrs.seats && typeof attrs.seats.value === 'number') {
+    out.seat_count = readBoundedInt(file, span, attrs.seats, 'seats', MAX_STRUCTURE_DIM * 2);
   }
   if (attrs.auto_join) out.auto_join = asBool(file, span, attrs.auto_join, 'auto_join');
   if (attrs.rotation_deg) out.rotation_deg = asNum(file, span, attrs.rotation_deg, 'rotation_deg');
@@ -243,12 +234,12 @@ const readPropMetaAttrs = (
     color?: string;
     on?: InteriorAnchor;
   } = {};
-  const styleRaw = asOptStr(file, span, attrs.style_override ?? attrs.style, 'style');
+  const styleRaw = asOptStr(file, span, attrs.style, 'style');
   if (styleRaw) {
     if (!ARCHES.has(styleRaw)) failAst(file, span, 'style_dna arch', styleRaw);
     out.style_override = styleRaw as InteriorArchKind;
   }
-  const assetAlias = asOptStr(file, span, attrs.asset_alias ?? attrs.asset, 'asset');
+  const assetAlias = asOptStr(file, span, attrs.asset, 'asset');
   if (assetAlias) out.asset_alias = assetAlias;
   if (attrs.mount_on) out.mount_on = asStr(file, span, attrs.mount_on, 'mount_on');
   if (attrs.variant) out.variant = asStr(file, span, attrs.variant, 'variant');
@@ -268,10 +259,9 @@ export const parsePropFromParts = (
   seq: { count: number },
 ): InteriorPropAst => {
   assertAllowedAttrs(file, span, attrs, PROP_ALLOWED_KEYS);
-  const resolvedKind = kind === 'prop' ? asStr(file, span, attrs.kind, 'kind') : kind;
   return {
-    id: nextId(seq, resolvedKind, name),
-    kind: resolvedKind,
+    id: nextId(seq, kind, name),
+    kind,
     ...readPropGeometryAttrs(attrs, file, span),
     ...readPropMetaAttrs(attrs, file, span),
   };

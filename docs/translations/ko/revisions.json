@@ -25,11 +25,11 @@
   "guides/workspace.md": "ed908ac5bddad3383cb1ec1c83e5df28b84dffd87821b2a7cd90033f0d22eff1",
   "language/README.md": "1e69d639f6e324e6c1d3fa45ed2dc9be6043fd45e6179b32e364e3d2a785d95e",
   "language/components.md": "d574929e602683e2c6d65f28f20bbd539510327e65ddff752acc1b2ee078056d",
-  "language/hooks.md": "0c74f37a3250fe1fd221ce3a892cfdec2eccd0cc77c516fee9915d5220779141",
+  "language/hooks.md": "f1b2dfd69267441ceaadb30afdfb5652c30326ef27d463b98a117fec9f733c9f",
   "language/model.md": "ad748716400a1383d71cb500dd562b6b92be6eee9d59663793b4c0706402dab2",
   "language/sounds.md": "6f957ce428d21750f937a0a306bd4fde4f006b37a6195da658bb836ad6b84e8e",
   "language/sprites.md": "f74224f474615889be2a2652178bf406bee22de4abc373a6e17f1731e3ddd619",
-  "language/structures.md": "73bc8a6f8fcef6737bb8433ed65bb3cc18a8c43713f3075e8469a89d0f5fae14",
+  "language/structures.md": "4830295059ef6a8f51d8b34adaac92975586705514a208918a2caae284ccb416",
   "language/textures.md": "20d27a2cde75c214fcf155a0b817719d1a7f90649a439918ad949821768c2591",
   "language/values.md": "4ce0d980e4517572300bc336c26c877ae0786aa310d10b786cbcaf6d7b0316bb",
   "language/vfx.md": "5aad131edbf2284f535c9eeaa9f97249d19a37b4964f2c928477ef65df621358"

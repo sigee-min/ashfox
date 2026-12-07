@@ -30,29 +30,24 @@ const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
   return area <= 24 ? 'small_chamber' : 'stone_hall';
 };
 
-const SEAT_KINDS = new Set(
-  'chair,swivel_chair,stool,cushion,cushions,sofa,sofas,dining_set'.split(','),
-);
+const SEAT_KINDS = new Set('chair,swivel_chair,stool,cushion,sofa,dining_set'.split(','));
 const STATION_KINDS = new Set(
-  'terminal,terminals,console_terminal,fireplace,counter,l_counter,holo_screen,table,low_table,barrel_rack,bed,nightstand'.split(
+  'terminal,console_terminal,fireplace,counter,l_counter,holo_screen,table,low_table,barrel_rack,bed,nightstand'.split(
     ',',
   ),
 );
 const SLIDE_PARTITIONS = new Set('sliding_shoji,fusuma,glass_wall'.split(','));
-const TECH_KINDS = new Set('terminal,terminals,console_terminal,holo_screen'.split(','));
+const TECH_KINDS = new Set('terminal,console_terminal,holo_screen'.split(','));
 
 const SEAT_HEIGHT_16: Readonly<Partial<Record<string, number>>> = {
   cushion: 4,
-  cushions: 4,
   stool: 11,
   swivel_chair: 9,
 };
 
 const emitSitHooks = (prop: InteriorPropSpec, hooks: PlayableInteriorHook[]): void => {
   if (!SEAT_KINDS.has(prop.kind)) return;
-  const count =
-    prop.seat_count ??
-    (prop.kind === 'dining_set' ? 4 : prop.kind === 'sofa' || prop.kind === 'sofas' ? 2 : 1);
+  const count = prop.seat_count ?? (prop.kind === 'dining_set' ? 4 : prop.kind === 'sofa' ? 2 : 1);
   const seatY = SEAT_HEIGHT_16[prop.kind] ?? 8;
   const tangent = TANGENT_VEC[prop.facing];
   for (let i = 0; i < count; i += 1) {

@@ -77,8 +77,19 @@ model goblin_war_totem {
       stamp rune { pixels = "p.p/.p./p.p"; p = paint; }
 
       chart cairn box { fill = rock; roughness = 0.92; grain = clustered; pattern blotch { paint = moss; scale = (3px, 3px, 3px); density = 0.25; phase = 4; } pattern ao { strength = 0.5; radius = 0.8u; } }
-      chart pole box { fill = log; roughness = 0.86; grain = wood; pattern stripe { paint = char; axis = y; period = 7px; width = 1px; } pattern gradient { from = char; to = log; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.45; radius = 0.8u; } face north { stamp rune { at = (3px, 2px); protect = true; } stamp rune { at = (3px, 60px); protect = true; } } }
-      chart mask box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } pattern border { paint = char; width = 1px; edges = all; } face north { stamp warstripe { at = (4px, 3px); protect = true; } stamp fangs { at = (4px, 12px); protect = true; } } }
+      chart pole box {
+        fill = log; roughness = 0.86; grain = wood;
+        pattern stripe { paint = char; axis = y; period = 7px; width = 1px; }
+        pattern gradient { from = char; to = log; axis = y; space = model; soft = 0.35; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+        face north { stamp rune { at = (3px, 2px); protect = true; } stamp rune { at = (3px, 60px); protect = true; } }
+      }
+      chart mask box {
+        fill = goblin; roughness = 0.8; grain = wood;
+        pattern gradient { to = moss; axis = y; space = local; soft = 0.3; }
+        pattern border { paint = char; width = 1px; edges = all; }
+        face north { stamp warstripe { at = (4px, 3px); protect = true; } stamp fangs { at = (4px, 12px); protect = true; } }
+      }
       chart brow box { fill = moss; roughness = 0.82; grain = wood; pattern border { paint = char; width = 1px; edges = bottom; } }
       chart nose box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } }
       chart ear box { fill = goblin; roughness = 0.8; grain = wood; pattern gradient { from = moss; to = goblin; axis = x; space = local; soft = 0.3; } pattern border { paint = paint; width = 1px; edges = top; } }

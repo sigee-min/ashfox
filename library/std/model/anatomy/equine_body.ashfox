@@ -1,0 +1,142 @@
+ashfox 1
+module equine_body {
+  import "std/model/rig/quadruped" as q;
+  import "std/model/anatomy/quadruped_body" as coat;
+
+  export component EquineBody(param leg_ext: unit = 0u, param neck_lift: ratio = 1, param mane_fullness: ratio = 1) {
+    requires rig skeleton: q.QuadrupedRig;
+    requires surface skin: coat.EquineCoatSurface;
+    provides socket saddle_mount: q.SaddleMount capacity = one;
+    bind bone root to skeleton.root;
+    bind bone pelvis to skeleton.pelvis;
+    bind bone spine to skeleton.spine;
+    bind bone chest to skeleton.chest;
+    bind bone neck to skeleton.neck;
+    bind bone head to skeleton.head;
+    bind bone jaw to skeleton.jaw;
+    bind bone ear_l to skeleton.ear_l;
+    bind bone ear_r to skeleton.ear_r;
+    bind bone tail_base to skeleton.tail_base;
+    bind bone tail_mid to skeleton.tail_mid;
+    bind bone tail_tip to skeleton.tail_tip;
+    bind bone front_left_upper to skeleton.front_left_upper;
+    bind bone front_left_lower to skeleton.front_left_lower;
+    bind bone front_left_paw to skeleton.front_left_paw;
+    bind bone front_right_upper to skeleton.front_right_upper;
+    bind bone front_right_lower to skeleton.front_right_lower;
+    bind bone front_right_paw to skeleton.front_right_paw;
+    bind bone back_left_thigh to skeleton.back_left_thigh;
+    bind bone back_left_hock to skeleton.back_left_hock;
+    bind bone back_left_paw to skeleton.back_left_paw;
+    bind bone back_right_thigh to skeleton.back_right_thigh;
+    bind bone back_right_hock to skeleton.back_right_hock;
+    bind bone back_right_paw to skeleton.back_right_paw;
+    bind socket saddle_mount to bone spine {
+      frame { origin = (0u, 5u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    geometry {
+      bone root {
+        bone pelvis {
+          cube pelvis_block { origin = (-5.5u, 6.4u+leg_ext, 4u); size = (11u, 10u, 7u); surface = skin.pelvis; }
+          bone spine {
+            cube spine_block { origin = (-5.5u, 6.4u+leg_ext, -4u); size = (11u, 10u, 8u); surface = skin.spine; }
+            bone chest {
+              cube chest_block { origin = (-5.5u, 6.4u+leg_ext, -11u); size = (11u, 10u, 7u); surface = skin.chest; }
+              bone neck {
+                cube neck_block {
+                  origin = (-2u, 14.2u+leg_ext, -13.5u);
+                  size = (4u, 12u, 7u);
+                  pivot = (0u, 15.5u+leg_ext, -9.5u);
+                  rotation = (-20deg*neck_lift, 0deg, 0deg);
+                  surface = skin.neck;
+                }
+                cube neck_block_2 {
+                  origin = (-1u, 15.2u+leg_ext, -7.2u);
+                  size = (2u, 11u, 2u);
+                  pivot = (0u, 15.5u+leg_ext, -9.5u);
+                  rotation = (-20deg*neck_lift+mane_fullness*1.5deg-1.5deg, 0deg, 0deg);
+                  surface = skin.accent;
+                }
+                bone head {
+                  cube head_block { origin = (-2.5u, 22u+leg_ext, -17.5u); size = (5u, 5u, 7u); surface = skin.head; }
+                  plane cheek_tuft_l { origin = (-1.5u, 24.4u+leg_ext, -17.54u); size = (3u, 3u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.tuft; }
+                  expression_slot face { size = (6u, 3u); placement = lateral_pair; neutral = skin.face_neutral; blink = skin.face_blink; alert = skin.face_alert; }
+                  cube snout { origin = (-2u, 22.8u+leg_ext, -22.5u); size = (4u, 2u, 5u); surface = skin.muzzle; }
+                  cube nose_tip { origin = (-2u, 23.2u+leg_ext, -23.3u); size = (4u, 2u, 1u); surface = skin.nose; }
+                  bone jaw {
+                    cube lower_jaw { origin = (-2u, 20.9u+leg_ext, -22u); size = (4u, 2u, 5u); surface = skin.muzzle; }
+                  }
+                  bone ear_l {
+                    cube left_ear {
+                      origin = (-2.5u, 26.8u+leg_ext, -12.2u);
+                      size = (2u, 3u, 1u);
+                      pivot = (-1.5u, 27u+leg_ext, -11.7u);
+                      rotation = (-6deg, 0deg, -8deg);
+                      surface = skin.ear;
+                    }
+                  }
+                  bone ear_r {
+                    cube right_ear { origin = (0.5u, 26.8u+leg_ext, -12.2u); size = (2u, 3u, 1u); pivot = (1.5u, 27u+leg_ext, -11.7u); rotation = (-6deg, 0deg, 8deg); surface = skin.ear; }
+                  }
+                }
+              }
+              bone front_left_upper {
+                cube front_left_upper_seg {
+                  origin = (-5.2u, 3.2u+leg_ext, -9.8u);
+                  size = (3u, 4u, 3u);
+                  pivot = (-3.7u, 7.2u+leg_ext, -8.3u);
+                  rotation = (4deg, 0deg, 0deg);
+                  surface = skin.limb_upper;
+                }
+                bone front_left_lower {
+                  cube front_left_lower_seg { origin = (-4.7u, 1u, -9.4u); size = (2u, 3u+leg_ext, 2u); surface = skin.limb_lower; }
+                  bone front_left_paw {
+                    cube front_left_paw_seg { origin = (-5.2u, 0u, -10.2u); size = (3u, 2u, 3u); surface = skin.hoof; }
+                  }
+                }
+              }
+              bone front_right_upper {
+                cube front_right_upper_seg { origin = (2.2u, 3.2u+leg_ext, -9.8u); size = (3u, 4u, 3u); pivot = (3.7u, 7.2u+leg_ext, -8.3u); rotation = (4deg, 0deg, 0deg); surface = skin.limb_upper; }
+                bone front_right_lower {
+                  cube front_right_lower_seg { origin = (2.7u, 1u, -9.4u); size = (2u, 3u+leg_ext, 2u); surface = skin.limb_lower; }
+                  bone front_right_paw {
+                    cube front_right_paw_seg { origin = (2.2u, 0u, -10.2u); size = (3u, 2u, 3u); surface = skin.hoof; }
+                  }
+                }
+              }
+            }
+          }
+          bone tail_base {
+            cube tail_base_seg { origin = (-1u, 13.8u+leg_ext, 10.6u); size = (2u, 2u, 4u); pivot = (0u, 14.8u+leg_ext, 11u); rotation = (38deg, 0deg, 0deg); surface = skin.tail_base; }
+            bone tail_mid {
+              cube tail_mid_seg { origin = (-1.5u, 8.6u+leg_ext, 13.5u); size = (3u, 6u, 3u); pivot = (0u, 14.2u+leg_ext, 14.5u); rotation = (-12deg, 0deg, 0deg); surface = skin.tail_mid; }
+              bone tail_tip {
+                cube tail_tip_seg { origin = (-1u, 3.8u+leg_ext, 14.6u); size = (2u, 5u, 2u); pivot = (0u, 8.8u+leg_ext, 15.6u); rotation = (-6deg, 0deg, 0deg); surface = skin.tail_tip; }
+              }
+            }
+          }
+          bone back_left_thigh {
+            cube back_left_thigh_seg { origin = (-5.6u, 0.1u+leg_ext, 7.2u); size = (3u, 7u, 3u); pivot = (-4.1u, 6.6u+leg_ext, 8.7u); rotation = (5deg, 0deg, 0deg); surface = skin.thigh; }
+            bone back_left_hock {
+              cube back_left_hock_seg { origin = (-5.4u, 1.7u, 6.8u); size = (3u, 4u, 3u); pivot = (-3.9u, 5.1u, 8.3u); rotation = (-9deg, 0deg, 0deg); surface = skin.limb_upper; }
+              cube back_left_hock_seg_2 { origin = (-4.8u, 1u, 7u); size = (2u, 3u+leg_ext, 2u); pivot = (-3.8u, 1.5u, 8u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
+              bone back_left_paw {
+                cube back_left_paw_seg { origin = (-5.2u, 0u, 6.4u); size = (3u, 2u, 3u); surface = skin.hoof; }
+              }
+            }
+          }
+          bone back_right_thigh {
+            cube back_right_thigh_seg { origin = (2.6u, 0.1u+leg_ext, 7.2u); size = (3u, 7u, 3u); pivot = (4.1u, 6.6u+leg_ext, 8.7u); rotation = (5deg, 0deg, 0deg); surface = skin.thigh; }
+            bone back_right_hock {
+              cube back_right_hock_seg { origin = (2.4u, 1.7u, 6.8u); size = (3u, 4u, 3u); pivot = (3.9u, 5.1u, 8.3u); rotation = (-9deg, 0deg, 0deg); surface = skin.limb_upper; }
+              cube back_right_hock_seg_2 { origin = (2.8u, 1u, 7u); size = (2u, 3u+leg_ext, 2u); pivot = (3.8u, 1.5u, 8u); rotation = (10deg, 0deg, 0deg); surface = skin.limb_lower; }
+              bone back_right_paw {
+                cube back_right_paw_seg { origin = (2.2u, 0u, 6.4u); size = (3u, 2u, 3u); surface = skin.hoof; }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

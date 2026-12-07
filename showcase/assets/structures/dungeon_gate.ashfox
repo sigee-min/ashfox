@@ -31,7 +31,6 @@ structure dungeon_gate {
     sill = "minecraft:deepslate_brick_slab[type=top]";
     bars = "minecraft:iron_bars";
     door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
-    soul_lantern = "minecraft:soul_lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
     torch = "minecraft:torch";
   }
@@ -45,7 +44,7 @@ structure dungeon_gate {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
         platform boss_dais {
-          on = north; size = (4, 2); height = 0.25; step_facing = south;
+          on = north; size = (4, 2); height = 0.25b; step_facing = south;
           display_case relic_altar { size = (2, 1); }
           story alchemy_brew { on = relic_altar; }
         }
@@ -54,7 +53,8 @@ structure dungeon_gate {
           cabinet { size = (2, 1); }
           shelving { size = (2, 1); }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        chandelier gate_light { on = center; drop = 1; }
+        drapery chains { on = ceiling_span; }
       }
     }
     room trap_vestibule {
@@ -63,7 +63,7 @@ structure dungeon_gate {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
         platform guard_dais {
-          on = west; size = (1, 3); height = 0.25; step_facing = east;
+          on = west; size = (1, 3); height = 0.25b; step_facing = east;
           alcove guard_niche { kind = display; wall = west; width = 1; height = 2; }
         }
         corner {
@@ -75,7 +75,8 @@ structure dungeon_gate {
           on = se;
           cabinet { size = (1, 1); }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        pendant vestibule_light { on = center; drop = 0.75; }
+        drapery chains { on = ceiling_span; }
       }
     }
     facade trap_vestibule.south {
@@ -102,7 +103,7 @@ structure dungeon_gate {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
         platform watch_dais {
-          on = north; size = (3, 2); height = 0.25; step_facing = south;
+          on = north; size = (3, 2); height = 0.25b; step_facing = south;
           display_case watch_relic { size = (2, 1); }
           story alchemy_brew { on = watch_relic; }
         }
@@ -115,7 +116,8 @@ structure dungeon_gate {
           table war_table { size = (2, 1); }
           chair { on = south; }
         }
-        drapery chains { kind = chains; on = ceiling_span; }
+        pendant watch_light { on = center; drop = 0.75; }
+        drapery chains { on = ceiling_span; }
       }
     }
     facade watch_slits {
@@ -129,17 +131,8 @@ structure dungeon_gate {
   roof { on = upper_watch; style = spire; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = deepslate; under_eave = true; battlement = true; }
   roof { on = trap_vestibule; style = flat_parapet; axis = z; overhang = 0b; trim = chiseled; ridge = ridge; gable = deepslate; battlement = true; }
 
-  furnish gate_hall {
-    place_anchor { prefab = trap.PressureTrapPad; on = south; offset = (0b, 0b); rotate = 0; }
-    hang { block = soul_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish trap_vestibule {
-    place_anchor { prefab = cham.TorchSconce; on = east; offset = (0b, 0b); rotate = 0; }
-    hang { block = soul_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish upper_watch {
-    hang { block = soul_lantern; at = ceiling_center; drop = 1b; }
-  }
+  place trap.PressureTrapPad { at = (5b, 0b, 6b); rotate = 0; }
+  place cham.TorchSconce { at = (10b, 1b, 12b); rotate = 0; }
 
   weathering {
     ground_moss { height = 2b; target = stone_brick; into = moss_stone; rate = 35%; }

@@ -1,7 +1,6 @@
 ashfox 1
 structure tavern {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/furnish/lighting" as light;
   import "std/core/hook/world" as world;
   import "std/core/hook/loot" as loot;
   import "../models/wall_lantern.ashfox" as custom_lantern;
@@ -41,8 +40,13 @@ structure tavern {
     shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
     door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
     chimney_brick = "minecraft:deepslate_bricks";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab TavernLanternPost {
+    set { at = (0b, 0b, 0b); block = stone_brick; }
+    box { from = (0b, 1b, 0b); to = (0b, 2b, 0b); block = fence; }
+    set { at = (0b, 3b, 0b); block = lantern; }
   }
 
   floor ground {
@@ -54,7 +58,7 @@ structure tavern {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         platform bar_stage {
-          on = nw; size = (4, 3); height = 0.25; step_facing = south;
+          on = nw; size = (4, 3); height = 0.25b; step_facing = south;
           tavern_bar bar_counter { length = 4; seats = 2; }
         }
         alcove hearth_niche { kind = fireplace; wall = north; at = 7; width = 3; height = 3; }
@@ -72,8 +76,9 @@ structure tavern {
           on = se;
           barrel_rack { size = (2, 1); }
         }
+        chandelier taproom_light { on = center; drop = 1; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
-        drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
+        drapery banner { on = ceiling_span; color = "#c8963e"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 5.5; }
       }
     }
@@ -83,7 +88,7 @@ structure tavern {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         platform snug_dais {
-          on = west; size = (1, 2); height = 0.25; step_facing = east;
+          on = west; size = (1, 2); height = 0.25b; step_facing = east;
           alcove snug_niche { kind = display; wall = west; width = 1; height = 2; }
         }
         alcove snug_hearth_niche { kind = display; wall = north; width = 1; height = 2; }
@@ -93,6 +98,7 @@ structure tavern {
           chair { on = west; }
           story tavern_meal { on = snug_table; }
         }
+        pendant snug_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 4.0; }
       }
@@ -138,7 +144,8 @@ structure tavern {
           story tavern_meal { on = inn_table; }
         }
         study_nook hall_desk { on = se; }
-        drapery banner { kind = banner; on = ceiling_span; color = "#8b2d2d"; }
+        pendant inn_hall_light { on = center; drop = 0.75; }
+        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
@@ -150,6 +157,7 @@ structure tavern {
         alcove alcove_1 { kind = display; wall = north; width = 2; height = 2; }
         bedroom_suite inn_bed { on = north; }
         study_nook suite_desk { on = se; }
+        pendant inn_suite_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#7c2d2d"; }
         sun_shaft { enabled = true; sun_dir = (-0.42, -0.72, -0.55); intensity = 0.45; shaft_length = 4.5; }
       }
@@ -173,11 +181,6 @@ structure tavern {
     dormer { wall = east; offset = 0b; width = 3b; height = 3b; window = glass; }
   }
 
-  furnish taproom { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish snug { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish inn_hall { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish inn_suite { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-
   weathering {
     ground_moss { height = 2b; target = stone_brick; into = moss_stone; rate = 35%; }
     corner_quoin { target = plaster; corners = stone_brick; }
@@ -187,7 +190,7 @@ structure tavern {
   box { from = (16b, 0b, 12b); to = (18b, 0b, 14b); block = stone_brick; }
   box { from = (1b, 0b, 10b); to = (3b, 0b, 13b); block = stone_brick; }
   place arch.CobbleWell { at = (16b, 1b, 12b); rotate = 0; }
-  place light.LanternPost { at = (2b, 1b, 12b); rotate = 0; }
+  place TavernLanternPost { at = (2b, 1b, 12b); rotate = 0; }
 
   anchor tavern_entry : std.entry { at = (8b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
   anchor east_lane : std.road { at = (18b, 0b, 8b); facing = east; pool = "ashfox:streets"; target = "road_join"; }

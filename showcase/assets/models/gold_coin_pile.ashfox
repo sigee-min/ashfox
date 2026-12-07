@@ -37,11 +37,85 @@ model gold_coin_pile {
       stamp minted { pixels = ".ee./elle/elle/.ee."; e = edge; l = glint; }
       stamp minted_tilt { pixels = "eee./elle/.eee"; e = edge; l = glint; }
 
-      chart heap_a box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 2; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 7; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted_tilt { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted { at = (16px, 2px); protect = true; } stamp minted_tilt { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } stamp minted { at = (20px, 9px); protect = true; } stamp minted_tilt { at = (24px, 17px); protect = true; } stamp minted { at = (8px, 20px); protect = true; } stamp minted { at = (17px, 22px); protect = true; } } }
-      chart heap_b box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 3; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 8; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted_tilt { at = (16px, 2px); protect = true; } stamp minted { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } } }
-      chart heap_c box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 4; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 9; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } stamp minted_tilt { at = (9px, 6px); protect = true; } stamp minted { at = (5px, 12px); protect = true; } stamp minted_tilt { at = (13px, 14px); protect = true; } } }
-      chart heap_d box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 5; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 10; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted_tilt { at = (2px, 3px); protect = true; } stamp minted { at = (9px, 6px); protect = true; } stamp minted { at = (16px, 2px); protect = true; } stamp minted_tilt { at = (5px, 12px); protect = true; } stamp minted { at = (13px, 14px); protect = true; } } }
-      chart heap_e box { fill = gold; roughness = 0.3; metallic = 0.92; grain = clustered; pattern blotch { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 6; } pattern blotch { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 11; } pattern ao { strength = 0.3; radius = 0.5u; } face up { stamp minted { at = (2px, 3px); protect = true; } } }
+      chart heap_a box  {
+        fill = gold;
+        roughness = 0.3;
+        metallic = 0.92;
+        grain = clustered;
+        pattern blotch  { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 2; }
+        pattern blotch  { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 7; }
+        pattern ao  { strength = 0.3; radius = 0.5u; }
+        face up  {
+          stamp minted_tilt  { at = (2px, 3px); protect = true; }
+          stamp minted  { at = (9px, 6px); protect = true; }
+          stamp minted  { at = (16px, 2px); protect = true; }
+          stamp minted_tilt  { at = (5px, 12px); protect = true; }
+          stamp minted  { at = (13px, 14px); protect = true; }
+          stamp minted  { at = (20px, 9px); protect = true; }
+          stamp minted_tilt  { at = (24px, 17px); protect = true; }
+          stamp minted  { at = (8px, 20px); protect = true; }
+          stamp minted  { at = (17px, 22px); protect = true; }
+        }
+      }
+      chart heap_b box  {
+        fill = gold;
+        roughness = 0.3;
+        metallic = 0.92;
+        grain = clustered;
+        pattern blotch  { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 3; }
+        pattern blotch  { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 8; }
+        pattern ao  { strength = 0.3; radius = 0.5u; }
+        face up  {
+          stamp minted  { at = (2px, 3px); protect = true; }
+          stamp minted  { at = (9px, 6px); protect = true; }
+          stamp minted_tilt  { at = (16px, 2px); protect = true; }
+          stamp minted  { at = (5px, 12px); protect = true; }
+          stamp minted  { at = (13px, 14px); protect = true; }
+        }
+      }
+      chart heap_c box  {
+        fill = gold;
+        roughness = 0.3;
+        metallic = 0.92;
+        grain = clustered;
+        pattern blotch  { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 4; }
+        pattern blotch  { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 9; }
+        pattern ao  { strength = 0.3; radius = 0.5u; }
+        face up  {
+          stamp minted  { at = (2px, 3px); protect = true; }
+          stamp minted_tilt  { at = (9px, 6px); protect = true; }
+          stamp minted  { at = (5px, 12px); protect = true; }
+          stamp minted_tilt  { at = (13px, 14px); protect = true; }
+        }
+      }
+      chart heap_d box  {
+        fill = gold;
+        roughness = 0.3;
+        metallic = 0.92;
+        grain = clustered;
+        pattern blotch  { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 5; }
+        pattern blotch  { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 10; }
+        pattern ao  { strength = 0.3; radius = 0.5u; }
+        face up  {
+          stamp minted_tilt  { at = (2px, 3px); protect = true; }
+          stamp minted  { at = (9px, 6px); protect = true; }
+          stamp minted  { at = (16px, 2px); protect = true; }
+          stamp minted_tilt  { at = (5px, 12px); protect = true; }
+          stamp minted  { at = (13px, 14px); protect = true; }
+        }
+      }
+      chart heap_e box  {
+        fill = gold;
+        roughness = 0.3;
+        metallic = 0.92;
+        grain = clustered;
+        pattern blotch  { paint = edge; scale = (1px, 1px, 1px); density = 0.16; phase = 6; }
+        pattern blotch  { paint = glint; scale = (2px, 2px, 2px); density = 0.08; phase = 11; }
+        pattern ao  { strength = 0.3; radius = 0.5u; }
+        face up  {
+          stamp minted  { at = (2px, 3px); protect = true; }
+        }
+      }
       chart stack_tall box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }
       chart stack_mid box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }
       chart stack_low box { fill = gold; roughness = 0.34; metallic = 0.65; grain = brushed; pattern stripe { paint = edge; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.25; radius = 0.5u; } }

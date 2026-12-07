@@ -53,7 +53,30 @@ tone painterly;
 component RedFoxBody{
 requires rig skeleton:quad.QuadrupedRig;
 requires surface skin:fur.FoxFur;
-bind bone R to skeleton.root;bind bone P to skeleton.pelvis;bind bone S to skeleton.spine;bind bone C to skeleton.chest;bind bone N to skeleton.neck;bind bone H to skeleton.head;bind bone J to skeleton.jaw;bind bone E to skeleton.ear_l;bind bone Q to skeleton.ear_r;bind bone T to skeleton.tail_base;bind bone M to skeleton.tail_mid;bind bone B to skeleton.tail_tip;bind bone F to skeleton.front_left_upper;bind bone L to skeleton.front_left_lower;bind bone W to skeleton.front_left_paw;bind bone G to skeleton.front_right_upper;bind bone K to skeleton.front_right_lower;bind bone V to skeleton.front_right_paw;bind bone U to skeleton.back_left_thigh;bind bone X to skeleton.back_left_hock;bind bone Y to skeleton.back_left_paw;bind bone D to skeleton.back_right_thigh;bind bone Z to skeleton.back_right_hock;bind bone I to skeleton.back_right_paw;
+bind bone R to skeleton.root;
+bind bone P to skeleton.pelvis;
+bind bone S to skeleton.spine;
+bind bone C to skeleton.chest;
+bind bone N to skeleton.neck;
+bind bone H to skeleton.head;
+bind bone J to skeleton.jaw;
+bind bone E to skeleton.ear_l;
+bind bone Q to skeleton.ear_r;
+bind bone T to skeleton.tail_base;
+bind bone M to skeleton.tail_mid;
+bind bone B to skeleton.tail_tip;
+bind bone F to skeleton.front_left_upper;
+bind bone L to skeleton.front_left_lower;
+bind bone W to skeleton.front_left_paw;
+bind bone G to skeleton.front_right_upper;
+bind bone K to skeleton.front_right_lower;
+bind bone V to skeleton.front_right_paw;
+bind bone U to skeleton.back_left_thigh;
+bind bone X to skeleton.back_left_hock;
+bind bone Y to skeleton.back_left_paw;
+bind bone D to skeleton.back_right_thigh;
+bind bone Z to skeleton.back_right_hock;
+bind bone I to skeleton.back_right_paw;
 geometry{
 bone R{
 bone P{
@@ -71,8 +94,16 @@ cube muzzle{origin=(-2u,13.0u,-17u);size=(4u,2u,4u);surface=skin.muzzle;}
 cube nose{origin=(-1u,14.3u,-17.8u);size=(2u,1u,2u);surface=skin.nose;}
 plane cheek_l{origin=(-4.04u,12.8u,-12.4u);size=(3u,3u);u_axis=(0u,0u,1u);v_axis=(0u,1u,0u);rotation=(0deg,-6deg,0deg);mirror_x=cheek_r;surface=skin.cheek_tuft;}
 bone J{cube jaw{origin=(-2u,12.0u,-16.8u);size=(4u,2u,4u);surface=skin.muzzle;}}
-bone E{taper ear_bl{origin=(-3.6u,18.8u,-10.2u);size=(2u,2u,2u);top_scale=(0.96,0.96);axis=y;pivot=(-2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_base;}taper ear_tl{origin=(-3.6u,20.6u,-9.5u);size=(2u,2u,1u);top_scale=(0.92,0.92);axis=y;pivot=(-2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_tip;}cube ear_il{origin=(-3.1u,19.0u,-10.35u);size=(1u,2u,1u);pivot=(-2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,-10deg);surface=skin.ear_inner;}}
-bone Q{taper ear_br{origin=(1.6u,18.8u,-10.2u);size=(2u,2u,2u);top_scale=(0.96,0.96);axis=y;pivot=(2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_base;}taper ear_tr{origin=(1.6u,20.6u,-9.5u);size=(2u,2u,1u);top_scale=(0.92,0.92);axis=y;pivot=(2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_tip;}cube ear_ir{origin=(2.1u,19.0u,-10.35u);size=(1u,2u,1u);pivot=(2.6u,19.0u,-9.2u);rotation=(-4deg,0deg,10deg);surface=skin.ear_inner;}}
+bone E {
+  taper ear_bl { origin=(-3.6u,18.8u,-10.2u); size=(2u,2u,2u); top_scale=(0.96,0.96); axis=y; pivot=(-2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,-10deg); surface=skin.ear_base; }
+  taper ear_tl { origin=(-3.6u,20.6u,-9.5u); size=(2u,2u,1u); top_scale=(0.92,0.92); axis=y; pivot=(-2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,-10deg); surface=skin.ear_tip; }
+  cube ear_il { origin=(-3.1u,19.0u,-10.35u); size=(1u,2u,1u); pivot=(-2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,-10deg); surface=skin.ear_inner; }
+}
+bone Q {
+  taper ear_br { origin=(1.6u,18.8u,-10.2u); size=(2u,2u,2u); top_scale=(0.96,0.96); axis=y; pivot=(2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,10deg); surface=skin.ear_base; }
+  taper ear_tr { origin=(1.6u,20.6u,-9.5u); size=(2u,2u,1u); top_scale=(0.92,0.92); axis=y; pivot=(2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,10deg); surface=skin.ear_tip; }
+  cube ear_ir { origin=(2.1u,19.0u,-10.35u); size=(1u,2u,1u); pivot=(2.6u,19.0u,-9.2u); rotation=(-4deg,0deg,10deg); surface=skin.ear_inner; }
+}
 }
 }
 bone F{
@@ -98,11 +129,23 @@ cube ttf{origin=(-1u,13.4u,22.8u);size=(2u,2u,3u);pivot=(0u,14.4u,23u);rotation=
 }
 bone U{
 taper bl_u{origin=(-3.9u,4.6u,4.2u);size=(3u,5u,3u);top_scale=(0.98,0.98);axis=y;pivot=(-2.4u,9.2u,5.7u);rotation=(6deg,0deg,0deg);surface=skin.back_leg;}
-bone X{cube bl_s{origin=(-3.5u,3.0u,5.1u);size=(2u,3u,2u);pivot=(-2.5u,4.5u,6.1u);rotation=(-10deg,0deg,0deg);surface=skin.back_shin;}taper bl_h{origin=(-3.5u,1.5u,4.6u);size=(2u,3u,2u);top_scale=(0.98,0.98);axis=y;pivot=(-2.5u,1.6u,5.6u);rotation=(10deg,0deg,0deg);surface=skin.back_hock;}bone Y{cube bl_p{origin=(-3.5u,0u,3.5u);size=(2u,2u,3u);surface=skin.back_paw;}}}
+bone X {
+  cube bl_s { origin=(-3.5u,3.0u,5.1u); size=(2u,3u,2u); pivot=(-2.5u,4.5u,6.1u); rotation=(-10deg,0deg,0deg); surface=skin.back_shin; }
+  taper bl_h { origin=(-3.5u,1.5u,4.6u); size=(2u,3u,2u); top_scale=(0.98,0.98); axis=y; pivot=(-2.5u,1.6u,5.6u); rotation=(10deg,0deg,0deg); surface=skin.back_hock; }
+  bone Y {
+    cube bl_p { origin=(-3.5u,0u,3.5u); size=(2u,2u,3u); surface=skin.back_paw; }
+  }
+}
 }
 bone D{
 taper br_u{origin=(0.9u,4.6u,4.2u);size=(3u,5u,3u);top_scale=(0.98,0.98);axis=y;pivot=(2.4u,9.2u,5.7u);rotation=(6deg,0deg,0deg);surface=skin.back_leg;}
-bone Z{cube br_s{origin=(1.5u,3.0u,5.1u);size=(2u,3u,2u);pivot=(2.5u,4.5u,6.1u);rotation=(-10deg,0deg,0deg);surface=skin.back_shin;}taper br_h{origin=(1.5u,1.5u,4.6u);size=(2u,3u,2u);top_scale=(0.98,0.98);axis=y;pivot=(2.5u,1.6u,5.6u);rotation=(10deg,0deg,0deg);surface=skin.back_hock;}bone I{cube br_p{origin=(1.5u,0u,3.5u);size=(2u,2u,3u);surface=skin.back_paw;}}}
+bone Z {
+  cube br_s { origin=(1.5u,3.0u,5.1u); size=(2u,3u,2u); pivot=(2.5u,4.5u,6.1u); rotation=(-10deg,0deg,0deg); surface=skin.back_shin; }
+  taper br_h { origin=(1.5u,1.5u,4.6u); size=(2u,3u,2u); top_scale=(0.98,0.98); axis=y; pivot=(2.5u,1.6u,5.6u); rotation=(10deg,0deg,0deg); surface=skin.back_hock; }
+  bone I {
+    cube br_p { origin=(1.5u,0u,3.5u); size=(2u,2u,3u); surface=skin.back_paw; }
+  }
+}
 }
 }
 }

@@ -115,7 +115,7 @@ world frostspire_basin {
   }
   zone frost_sanctum {
     kind = safe_haven;
-    radius = 28;
+    bounds = ((-28, -28), (28, 28));
   }
 }`;
 

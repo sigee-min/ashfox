@@ -36,7 +36,6 @@ structure timber_house {
     shutter = "minecraft:spruce_trapdoor[facing=south,half=bottom,open=true]";
     door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
     chimney_brick = "minecraft:bricks";
-    hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
   }
 
@@ -50,6 +49,7 @@ structure timber_house {
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         hearth_lounge kitchen_hearth { on = nw; }
         study_nook ledger_desk { on = sw; }
+        pendant kitchen_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
@@ -79,6 +79,7 @@ structure timber_house {
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
         bedroom_suite master_suite { on = ne; }
         study_nook chamber_desk { on = se; }
+        pendant chamber_light { on = center; drop = 0.75; }
         drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
@@ -108,9 +109,6 @@ structure timber_house {
     box { from = ((1 + i * 10)b, 11b, 5b); to = ((1 + i * 10)b, 12b, 6b); block = glass; }
     box { from = ((1 + i * 10)b, 13b, 5b); to = ((1 + i * 10)b, 13b, 6b); block = beam_z; }
   }
-
-  furnish kitchen { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish chamber { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 30%; }

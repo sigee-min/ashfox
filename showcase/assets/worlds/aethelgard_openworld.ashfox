@@ -199,7 +199,7 @@ world aethelgard_openworld {
     kind = wild;
     bounds = ((0, -32), (24, -6));
     danger = 2;
-    patrol_routes = [(20, -19), (20, -14), (17, -14)];
+    patrol_routes = [[(20, -19), (20, -14), (17, -14)]];
     encounter {
       cooldown = 40;
       max_active = 4;

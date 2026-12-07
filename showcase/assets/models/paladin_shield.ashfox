@@ -12,7 +12,18 @@ model paladin_shield {
       density = 2; atlas = (128px, 128px); background = void; background_alpha = 255;
       palette { void = #252b36; steel = (#6c7685, #9aa6b8, #d4dfeb); gold = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light); royal = (#264275, #3b68b2, #7aa4e6); }
       stamp shield_cross { pixels = "..gg../.gggg./..gg../..gg../..gg.."; g = gold; }
-      chart face box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.5u; } face west { stamp shield_cross { at = (2px, 3px); protect = true; } } }
+      chart face box  {
+        fill = royal;
+        roughness = 0.42;
+        metallic = 0.35;
+        grain = soft;
+        pattern gradient  { to = steel; axis = y; space = model; soft = 0.35; }
+        pattern border  { paint = gold; width = 1px; edges = all; }
+        pattern ao  { strength = 0.35; radius = 0.5u; }
+        face west  {
+          stamp shield_cross  { at = (2px, 3px); protect = true; }
+        }
+      }
       chart tip box { fill = royal; roughness = 0.42; metallic = 0.35; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }
       chart rim box { fill = steel; roughness = 0.26; metallic = 0.88; grain = brushed; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.4u; } }
       chart boss box { fill = gold; roughness = 0.22; metallic = 0.92; grain = none; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.4u; } }

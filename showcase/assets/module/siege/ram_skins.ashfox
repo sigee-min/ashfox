@@ -43,19 +43,47 @@ module ram_skins {
    chart axle box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart cross box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = x; period = 7px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
    chart pole box { fill = spruce; roughness = 0.7; grain = wood; pattern stripe { paint = hemp; axis = z; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
-   chart post box { fill = oak; roughness = 0.74; grain = wood; pattern border { paint = hide_dark; width = 1px; edges = top; } pattern gradient { to = spruce; axis = y; space = model; soft = 0.3; } pattern stripe { paint = spruce; axis = y; period = 9px; width = 1px; } pattern ao { strength = 0.45; radius = 0.8u; } }
+   chart post box  {
+     fill = oak;
+     roughness = 0.74;
+     grain = wood;
+     pattern border  { paint = hide_dark; width = 1px; edges = top; }
+     pattern gradient  { to = spruce; axis = y; space = model; soft = 0.3; }
+     pattern stripe  { paint = spruce; axis = y; period = 9px; width = 1px; }
+     pattern ao  { strength = 0.45; radius = 0.8u; }
+   }
    chart brace box { fill = spruce; roughness = 0.76; grain = wood; pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
    chart top_beam box { fill = oak; roughness = 0.74; grain = wood; pattern stripe { paint = spruce; axis = z; period = 7px; width = 1px; } pattern ao { strength = 0.45; radius = 0.7u; } }
    chart top_cross box { fill = oak; roughness = 0.74; grain = wood; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.7u; } }
    chart ridge box { fill = spruce; roughness = 0.74; grain = wood; pattern stripe { paint = hemp; axis = z; period = 8px; width = 2px; } pattern ao { strength = 0.3; radius = 0.5u; } }
-   chart skirt box { fill = hide; roughness = 0.88; grain = clustered; pattern border { paint = hide_dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } face west { stamp lacing { at = (30px, 1px); protect = true; } } face east { stamp lacing { at = (30px, 1px); protect = true; } } }
+   chart skirt box  {
+     fill = hide;
+     roughness = 0.88;
+     grain = clustered;
+     pattern border  { paint = hide_dark; width = 1px; edges = all; }
+     pattern ao  { strength = 0.35; radius = 0.6u; }
+     face west  {
+       stamp lacing  { at = (30px, 1px); protect = true; }
+     }
+     face east  {
+       stamp lacing  { at = (30px, 1px); protect = true; }
+     }
+   }
    chart log box { fill = oak; roughness = 0.72; grain = wood; pattern blotch { paint = hide_dark; scale = (3px, 2px, 4px); density = 0.12; phase = 6; } pattern stripe { paint = spruce; axis = z; period = 6px; width = 1px; } pattern ao { strength = 0.4; radius = 0.7u; } }
    chart band box { fill = iron; roughness = 0.36; metallic = 0.84; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart shackle box { fill = iron; roughness = 0.4; metallic = 0.8; grain = brushed; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart cap box { fill = iron; roughness = 0.38; metallic = 0.82; grain = brushed; pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart rope box { fill = hemp; roughness = 0.9; grain = cloth; pattern stripe { paint = hide_dark; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart grip box { fill = hemp; roughness = 0.88; grain = cloth; pattern stripe { paint = spruce; axis = z; period = 3px; width = 1px; } pattern ao { strength = 0.3; radius = 0.5u; } }
-   chart roof box { fill = hide; roughness = 0.9; grain = clustered; pattern blotch { paint = hide_dark; scale = (6px, 4px, 6px); density = 0.22; phase = 3; } pattern stripe { paint = stitch; axis = z; period = 12px; width = 2px; } pattern gradient { to = hide_dark; axis = y; space = model; soft = 0.35; } pattern ao { strength = 0.35; radius = 0.8u; } }
+   chart roof box  {
+     fill = hide;
+     roughness = 0.9;
+     grain = clustered;
+     pattern blotch  { paint = hide_dark; scale = (6px, 4px, 6px); density = 0.22; phase = 3; }
+     pattern stripe  { paint = stitch; axis = z; period = 12px; width = 2px; }
+     pattern gradient  { to = hide_dark; axis = y; space = model; soft = 0.35; }
+     pattern ao  { strength = 0.35; radius = 0.8u; }
+   }
    chart link_a box { fill = iron; roughness = 0.46; metallic = 0.5; grain = brushed; pattern blotch { paint = rust; scale = (1px, 1px, 1px); density = 0.25; phase = 2; } pattern border { paint = rust; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart link_b box { fill = iron; roughness = 0.46; metallic = 0.5; grain = brushed; pattern blotch { paint = rust; scale = (1px, 1px, 1px); density = 0.25; phase = 4; } pattern border { paint = rust; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.5u; } }
    chart head box { fill = iron; roughness = 0.34; metallic = 0.84; grain = brushed; pattern gradient { to = rust; axis = z; space = model; soft = 0.5; } pattern border { paint = brass; width = 1px; edges = all; } pattern ao { strength = 0.3; radius = 0.6u; } }
