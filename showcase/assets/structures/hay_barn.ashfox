@@ -107,7 +107,7 @@ structure hay_barn {
     }
   }
 
-  roof { from = (1b, 6b, 1b); to = (14b, 16b, 9b); style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = boards; under_eave = true; }
+  roof { on = all; style = gable; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = boards; under_eave = true; }
 
   // Timber-framed hayloft loading bays & hoist beams on both barn gable ends.
   for i in 0..2 {

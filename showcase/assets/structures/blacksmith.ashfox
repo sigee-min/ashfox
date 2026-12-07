@@ -141,7 +141,7 @@ structure blacksmith {
   staircase { in_room = shop; style = u_turn; at = (13b, 5b); y_from = 0b; y_to = 5b; facing = south; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
 
   roof {
-    from = (0b, 5b, 0b); to = (8b, 13b, 12b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cobble; under_eave = true;
+    on = smithy; style = gable; axis = x; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = cobble; under_eave = true;
     chimney { room = smithy; corner = nw; offset = (0b, 0b); width = 2b; rise = 3b; block = chimney_brick; cap = true; }
   }
   roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true; }
