@@ -3,6 +3,7 @@
 const {
   AGENT_CAPABILITIES,
   AGENT_DECISION_EVIDENCE,
+  ANTI_ILLUSION_GATES,
   COMMIT_TYPES,
   ENGINEERING_ENFORCERS,
   ENGINEERING_PRINCIPLE_IDS,
@@ -150,11 +151,17 @@ const validateEngineeringTesting = (value) => {
     'engineering.testing',
     MANIFEST_KEYS.engineeringTesting,
   );
+  assertExactTextArray(
+    testing.antiIllusionGates,
+    ANTI_ILLUSION_GATES,
+    'engineering.testing.antiIllusionGates',
+  );
   assertExactValue(
     testing.behaviorChangeRequiresRegression,
     true,
     'engineering.testing.behaviorChangeRequiresRegression',
   );
+  assertExactValue(testing.multiPartitionMinimum, 2, 'engineering.testing.multiPartitionMinimum');
   assertExactTextArray(
     testing.statefulPaths,
     STATEFUL_TEST_PATHS,

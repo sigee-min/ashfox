@@ -1,6 +1,6 @@
 # Codebase map
 
-This document maps ownership and dependency boundaries across Ashfox; repository rules remain in [development-manifest.json](../../config/development-manifest.json).
+This document maps ownership and dependency boundaries across Ashfox; repository rules remain in [development-manifest.json](../../config/development-manifest.json) (including `engineering.principles` rules `hard-cut-replacement`, `ssot-elevation-no-smuggling`, and `type-sealed-encapsulation`, plus `engineering.testing.antiIllusionGates` with `multiPartitionMinimum: 2`).
 
 Ashfox assets are authored as native `.ashfox` files. They compile independently,
 including their explicit relative imports and virtual `std/...` imports backed by

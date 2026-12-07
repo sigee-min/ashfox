@@ -14,6 +14,7 @@ const {
   copyManifest,
   exactPrefixValues,
   expectInvalid,
+  expectParseAndSchemaInvalid,
   expectSchemaInvalid,
   rawManifest,
   repoRoot,
@@ -100,6 +101,9 @@ assert.ok(Object.isFrozen(manifest.productExperience.projectFile));
 assert.ok(Object.isFrozen(manifest.productExperience.humanCapabilities));
 assert.ok(Object.isFrozen(manifest.engineering.principles));
 assert.ok(Object.isFrozen(manifest.engineering.principles[0].enforcedBy));
+assert.equal(manifest.engineering.principles.length, 13);
+assert.equal(manifest.engineering.testing.multiPartitionMinimum, 2);
+assert.ok(Object.isFrozen(manifest.engineering.testing.antiIllusionGates));
 assert.ok(Object.isFrozen(manifest.workflow.commits.types));
 assert.ok(Object.isFrozen(manifest.versioning.product.synchronizedFiles));
 assert.ok(Object.isFrozen(manifest.versioning.assetWorkspace));
@@ -148,8 +152,16 @@ assert.deepEqual(
   rawManifest.productExperience.agentDecision.requiredEvidence,
 );
 assert.deepEqual(
+  exactPrefixValues(schema.$defs.engineeringTesting.properties.antiIllusionGates),
+  rawManifest.engineering.testing.antiIllusionGates,
+);
+assert.deepEqual(
   exactPrefixValues(schema.$defs.engineeringTesting.properties.statefulPaths),
   rawManifest.engineering.testing.statefulPaths,
+);
+assert.deepEqual(
+  schema.$defs.engineeringPrinciple.properties.id.enum,
+  rawManifest.engineering.principles.map((principle) => principle.id),
 );
 assert.deepEqual(
   schema.$defs.forbiddenSourcePattern.properties.id.enum,
@@ -264,6 +276,26 @@ expectInvalid(unsortedPrinciples, 'engineering.principles[0].id');
 const unknownEngineeringEnforcer = copyManifest();
 unknownEngineeringEnforcer.engineering.principles[0].enforcedBy = ['unknown'];
 expectInvalid(unknownEngineeringEnforcer, 'engineering.principles[0].enforcedBy[0]');
+
+const lowPartitionMin = copyManifest();
+lowPartitionMin.engineering.testing.multiPartitionMinimum = 1;
+expectParseAndSchemaInvalid(lowPartitionMin, 'engineering.testing.multiPartitionMinimum', 'K<2');
+
+const droppedAntiIllusionGate = copyManifest();
+droppedAntiIllusionGate.engineering.testing.antiIllusionGates.pop();
+expectParseAndSchemaInvalid(
+  droppedAntiIllusionGate,
+  'engineering.testing.antiIllusionGates',
+  'dropped anti-illusion gate',
+);
+
+const reorderedAntiIllusionGates = copyManifest();
+reorderedAntiIllusionGates.engineering.testing.antiIllusionGates.reverse();
+expectParseAndSchemaInvalid(
+  reorderedAntiIllusionGates,
+  'engineering.testing.antiIllusionGates',
+  'reordered anti-illusion gates',
+);
 
 const forbiddenException = copyManifest();
 forbiddenException.engineering.exceptions.push({

@@ -53,7 +53,9 @@ const MANIFEST_KEYS = Object.freeze({
   ]),
   engineeringPrinciple: frozen(['id', 'rule', 'enforcedBy']),
   engineeringTesting: frozen([
+    'antiIllusionGates',
     'behaviorChangeRequiresRegression',
+    'multiPartitionMinimum',
     'statefulPaths',
     'userVisibleChangeRequiresDocs',
   ]),
@@ -170,6 +172,7 @@ const ENGINEERING_PRINCIPLE_IDS = frozen([
   'atomic-mutation',
   'closed-contracts',
   'deterministic-output',
+  'hard-cut-replacement',
   'interface-first',
   'no-derived-write-path',
   'owner-scoped-files',
@@ -177,6 +180,15 @@ const ENGINEERING_PRINCIPLE_IDS = frozen([
   'pure-core-io-adapters',
   'single-authority',
   'source-owned-diagnostics',
+  'ssot-elevation-no-smuggling',
+  'type-sealed-encapsulation',
+]);
+const ANTI_ILLUSION_GATES = frozen([
+  'multi-partition-k-ge-2',
+  'boundary-and-rotation-coverage',
+  'cold-cache-and-binary-roundtrip',
+  'resource-disposal-and-budget-scale',
+  'compile-time-type-sealing',
 ]);
 const ENGINEERING_ENFORCERS = frozen([
   'quality:architecture',
@@ -240,6 +252,7 @@ const isRepositoryPath = (value) =>
 module.exports = {
   AGENT_CAPABILITIES,
   AGENT_DECISION_EVIDENCE,
+  ANTI_ILLUSION_GATES,
   COMMIT_TYPES,
   DevelopmentManifestError,
   DEVELOPMENT_MANIFEST_FILENAME,

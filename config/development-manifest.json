@@ -83,6 +83,16 @@
         ]
       },
       {
+        "id": "hard-cut-replacement",
+        "rule": "Delete superseded types, optional fields, mode flags, and legacy entrypoints in the same change and migrate every secondary consumer (LOD, horizon, lighting, colliders, navigation, cache, CLI, SDKs, docs) atomically; never layer parallel old and new authorities.",
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "review",
+          "typecheck"
+        ]
+      },
+      {
         "id": "interface-first",
         "rule": "Expose narrow immutable contracts and keep mutable drafts private to implementations.",
         "enforcedBy": [
@@ -135,10 +145,37 @@
         "enforcedBy": [
           "tests"
         ]
+      },
+      {
+        "id": "ssot-elevation-no-smuggling",
+        "rule": "Elevate shared capabilities and contracts to canonical SSOT owners before consuming them across packages or domains; forbid domain-local duplicate implementations, magic-string or node-name or userData key smuggling, and avoidable linear full-tree or full-collection scans.",
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "review",
+          "typecheck"
+        ]
+      },
+      {
+        "id": "type-sealed-encapsulation",
+        "rule": "Make invalid states and legacy or raw-mutation bypasses unrepresentable at compile time via closed non-optional contracts and minimal public package barrels; post-hoc token blacklists are secondary backstops, never substitutes for type sealing.",
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "typecheck"
+        ]
       }
     ],
     "testing": {
+      "antiIllusionGates": [
+        "multi-partition-k-ge-2",
+        "boundary-and-rotation-coverage",
+        "cold-cache-and-binary-roundtrip",
+        "resource-disposal-and-budget-scale",
+        "compile-time-type-sealing"
+      ],
       "behaviorChangeRequiresRegression": true,
+      "multiPartitionMinimum": 2,
       "statefulPaths": [
         "success",
         "cancellation",
@@ -386,6 +423,9 @@
       "apps/worker/package.json",
       "docs/guides/workbench-api.md",
       "examples",
+      "library/std/structure/furnish/seating.ashfox",
+      "library/std/structure/interior/tavern.ashfox",
+      "library/std/structure/interior/workshop.ashfox",
       "packages/asset-build/src/archive.ts",
       "packages/asset-build/src/compile.ts",
       "packages/asset-build/src/contract.ts",
@@ -399,7 +439,37 @@
       "packages/backend-blockbench/package.json",
       "packages/backend-core/package.json",
       "packages/backend-engine/package.json",
+      "packages/engine-core/src/compiler/structure/interior/compoundChild.ts",
+      "packages/engine-core/src/compiler/structure/ops/compound.ts",
+      "packages/engine-core/src/compiler/world/village/synthesis.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldArchMesh.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldBridge.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldBridgeArch.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldBridgePart.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldFeatures.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldFloraGround.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldFloraPaint.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldFloraTall.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldOverhangs.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPlinth.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropShell.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropSprigs.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldSettleMesh.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldSubMesh.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldSubProps.ts",
       "packages/engine-core/src/projectFile/workspace",
+      "packages/engine-core/src/textures/procedural/leafTile.ts",
+      "packages/engine-core/src/textures/procedural/worldAtlasLip.ts",
+      "packages/render-core/src/msftLod.ts",
+      "packages/render-core/src/sceneMaterials.ts",
+      "packages/render-core/src/structureRender.ts",
+      "packages/render-core/src/vfxRender.ts",
+      "packages/render-core/src/webglSoftware.ts",
+      "packages/render-core/src/worldAtmo.ts",
+      "packages/render-core/src/worldPost.ts",
+      "packages/render-core/src/worldWater.ts",
+      "packages/render-core/src/worldWaterPom.ts",
       "scripts/agent-browser",
       "scripts/audio",
       "scripts/blockbench",
@@ -410,6 +480,10 @@
       "scripts/corpus",
       "scripts/export-examples.js",
       "scripts/items",
+      "scripts/landing/viewer/cache.js",
+      "scripts/landing/viewer/lod.js",
+      "scripts/landing/viewer/msftLod.js",
+      "scripts/landing/viewer/sharedTextures.js",
       "scripts/quality/coverage.js",
       "scripts/readme.js",
       "scripts/serve-public.js",
