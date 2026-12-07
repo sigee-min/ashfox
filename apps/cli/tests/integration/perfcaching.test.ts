@@ -8,6 +8,7 @@ import { performance } from 'node:perf_hooks';
 import {
   checkNodeSnapshot,
   compileNodeBundle,
+  narrowSnapshotToEntries,
   readSnapshot,
   type CompiledBundle,
 } from '@ashfox/asset-build';
@@ -15,7 +16,18 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const TOOLCHAIN = 'ashfox-perfcaching-test:1';
-const WORKSPACES = ['showcase'] as const;
+const CACHE_PROBE_EXPORTS = new Set([
+  'red_fox',
+  'goblin_raider',
+  'iron_sword',
+  'ruby_potion',
+  'oak_planks',
+  'claw_hit',
+  'sword_slash',
+  'footsteps',
+  'fire_loop',
+  'griffin_call',
+]);
 
 const assertBundlesIdentical = (
   label: string,
@@ -38,12 +50,38 @@ const assertBundlesIdentical = (
   }
 };
 
-const copyWorkspace = (name: string, dest: string): string => {
-  fs.cpSync(path.join(REPO_ROOT, name), dest, {
-    recursive: true,
-    filter: (source) => !source.split(path.sep).some((p) => p === 'dist' || p === '.ashfox-cache'),
+const copyShowcaseProbe = (dest: string): string => {
+  // Exercise the cache with real models, sprites, audio and a pack on every cold build.
+  const source = path.join(REPO_ROOT, 'showcase');
+  const configPath = path.join(dest, '.ashfoxworkspace');
+  const snapshot = readSnapshot(path.join(source, '.ashfoxworkspace'));
+  const { config } = snapshot;
+  const exports = config.exports.filter((target) => CACHE_PROBE_EXPORTS.has(target.name));
+  assert.equal(exports.length, CACHE_PROBE_EXPORTS.size);
+  const entryPaths = exports.map(({ entry }) => {
+    const pkg = config.packages.find((candidate) => candidate.name === entry.packageName)!;
+    const file = pkg.manifest.entries.find((candidate) => candidate.name === entry.entryName)!;
+    return path.posix.join(pkg.root, file.path);
   });
-  return path.join(dest, '.ashfoxworkspace');
+  const probe = narrowSnapshotToEntries(snapshot, entryPaths);
+  assert.ok(probe);
+  const packs = (config.packs ?? []).flatMap((pack) =>
+    pack.format === 'game_assets' && pack.name === 'voxel_game'
+      ? [
+          {
+            ...pack,
+            assets: pack.assets.filter((asset) => CACHE_PROBE_EXPORTS.has(asset.source)),
+          },
+        ]
+      : [],
+  );
+  for (const file of probe.files) {
+    const target = path.join(dest, file.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, file.source);
+  }
+  fs.writeFileSync(configPath, JSON.stringify({ ...probe.config, exports, packs }));
+  return configPath;
 };
 
 const copyCachedWorkspace = (srcDir: string, dest: string): string => {
@@ -74,45 +112,45 @@ const runCli = (args: readonly string[], env?: NodeJS.ProcessEnv) => {
 };
 
 interface BenchRow {
-  readonly workspace: string;
   readonly singleColdMs: number;
   readonly parallelColdMs: number;
   readonly warmMs: number;
   readonly warmCheckMs: number;
 }
 
-const verifyWorkspaceDeterminismAndBench = async (
-  name: string,
-  tempRoot: string,
-): Promise<BenchRow> => {
-  const wsDir = path.join(tempRoot, name);
-  const cfgPath = copyWorkspace(name, wsDir);
+const verifyWorkspaceDeterminismAndBench = async (tempRoot: string): Promise<BenchRow> => {
+  const wsDir = path.join(tempRoot, 'showcase');
+  const cfgPath = copyShowcaseProbe(wsDir);
   const snap = readSnapshot(cfgPath);
 
   // Single-thread cold via compileNodeBundle (ASHFOX_JOBS=1, noCache)
   process.env.ASHFOX_JOBS = '1';
   const tSingle = performance.now();
-  const singleBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, { noCache: true });
+  const singleBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
+    noCache: true,
+  });
   const singleColdMs = performance.now() - tSingle;
   delete process.env.ASHFOX_JOBS;
   assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
 
   // Parallel cold (noCache)
   const tParallel = performance.now();
-  const parallelBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, { noCache: true });
+  const parallelBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
+    noCache: true,
+  });
   const parallelColdMs = performance.now() - tParallel;
   assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
-  assertBundlesIdentical(`${name} parallel vs single`, singleBundle, parallelBundle);
+  assertBundlesIdentical(`parallel vs single`, singleBundle, parallelBundle);
 
   // Populate cache, then measure warm rebuild & warm check
   const populated = await compileNodeBundle(snap, TOOLCHAIN);
   assert.ok(fs.existsSync(path.join(wsDir, '.ashfox-cache')));
-  assertBundlesIdentical(`${name} cache populate`, singleBundle, populated);
+  assertBundlesIdentical(`cache populate`, singleBundle, populated);
 
   const tWarm = performance.now();
   const warmBundle = await compileNodeBundle(snap, TOOLCHAIN);
   const warmMs = performance.now() - tWarm;
-  assertBundlesIdentical(`${name} warm vs single`, singleBundle, warmBundle);
+  assertBundlesIdentical(`warm vs single`, singleBundle, warmBundle);
 
   await checkNodeSnapshot(snap);
   let warmCheckMs = Infinity;
@@ -125,17 +163,16 @@ const verifyWorkspaceDeterminismAndBench = async (
   assert.equal(warmCheck.sourceHash, singleBundle.receipt.sourceHash);
   assert.ok(
     warmCheckMs < Math.max(150, singleColdMs * 0.25),
-    `${name} warm check ${warmCheckMs.toFixed(1)}ms exceeded budget`,
+    `warm check ${warmCheckMs.toFixed(1)}ms exceeded budget`,
   );
 
-  return { workspace: name, singleColdMs, parallelColdMs, warmMs, warmCheckMs };
+  return { singleColdMs, parallelColdMs, warmMs, warmCheckMs };
 };
 
 const verifySingleFileEditIncremental = async (
   tempRoot: string,
   cachedShowcaseDir: string,
 ): Promise<void> => {
-  // 1. Sprite incremental edit (showcase: iron_sword.ashfox) -> must be < 200ms and bit-identical
   const itemsDir = path.join(tempRoot, 'edit-items');
   const itemsCfg = copyCachedWorkspace(cachedShowcaseDir, itemsDir);
   const swordPath = path.join(itemsDir, 'assets/sprites/iron_sword.ashfox');
@@ -153,14 +190,12 @@ const verifySingleFileEditIncremental = async (
   });
   const freshItemsMs = performance.now() - tFreshItems;
   assertBundlesIdentical('showcase sprite 1-file incremental edit', freshItems, incItems);
-  // Showcase iron_sword edit skips 112 other cached assets across the 113-asset showcase and rebuilds voxel_game & showcase_pack ZIPs.
   assert.ok(itemsEditMs < 1800, `items 1-file edit ${itemsEditMs.toFixed(1)}ms exceeded 1800ms`);
   assert.ok(
     itemsEditMs < freshItemsMs * 0.5,
     `items incremental ${itemsEditMs.toFixed(1)}ms was not faster than cold ${freshItemsMs.toFixed(1)}ms`,
   );
 
-  // 2. Sound incremental edit (showcase: claw_hit.ashfox) -> must be fast and bit-identical
   const soundsDir = path.join(tempRoot, 'edit-sounds');
   const soundsCfg = copyCachedWorkspace(cachedShowcaseDir, soundsDir);
   const clawPath = path.join(soundsDir, 'assets/sounds/claw_hit.ashfox');
@@ -178,14 +213,12 @@ const verifySingleFileEditIncremental = async (
   });
   const freshSoundsMs = performance.now() - tFreshSounds;
   assertBundlesIdentical('showcase sound 1-file incremental edit', freshSounds, incSounds);
-  // Showcase claw_hit recompiles 2 OGG Vorbis variants + rebuilds voxel_game & showcase_pack ZIPs.
   assert.ok(soundsEditMs < 3000, `sounds 1-file edit ${soundsEditMs.toFixed(1)}ms exceeded 3000ms`);
   assert.ok(
     soundsEditMs < freshSoundsMs * 0.5,
     `sounds incremental ${soundsEditMs.toFixed(1)}ms was not faster than cold ${freshSoundsMs.toFixed(1)}ms`,
   );
 
-  // 3. Creature incremental edit (showcase: red_fox.ashfox) -> bit-identical lineage & GLB
   const creaturesDir = path.join(tempRoot, 'edit-creatures');
   const creaturesCfg = copyCachedWorkspace(cachedShowcaseDir, creaturesDir);
   const foxPath = path.join(creaturesDir, 'assets/models/red_fox.ashfox');
@@ -197,7 +230,6 @@ const verifySingleFileEditIncremental = async (
   });
   assertBundlesIdentical('showcase creature 1-file incremental edit', freshCreatures, incCreatures);
 
-  // 4. Compiler fingerprint invalidation
   const bumped = await compileNodeBundle(editedItemsSnap, TOOLCHAIN, undefined, {
     compilerInvalidator: 'bump-v2',
   });
@@ -209,12 +241,16 @@ const verifySingleFileEditIncremental = async (
 
 const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
   const dir = path.join(tempRoot, 'cli-verify');
-  const cfg = copyWorkspace('showcase', dir);
+  const cfg = copyShowcaseProbe(dir);
 
-  const singleCli = runCli(['build', cfg, '--no-cache', '--json'], { ASHFOX_JOBS: '1' });
+  const singleCli = runCli(['build', cfg, '--no-cache', '--json'], {
+    ASHFOX_JOBS: '1',
+  });
   assert.equal(fs.existsSync(path.join(dir, '.ashfox-cache')), false, '--no-cache must skip cache');
 
-  const envNoCacheCli = runCli(['build', cfg, '--json'], { ASHFOX_NO_CACHE: '1' });
+  const envNoCacheCli = runCli(['build', cfg, '--json'], {
+    ASHFOX_NO_CACHE: '1',
+  });
   assert.equal(
     fs.existsSync(path.join(dir, '.ashfox-cache')),
     false,
@@ -347,7 +383,9 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
       .replaceAll('"shared_modules/', '"shared/'),
   );
   const snap = readSnapshot(cfgPath);
-  const nodeCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, { noCache: true });
+  const nodeCold = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
+    noCache: true,
+  });
 
   // Warm populate, then verify settings override, dependency edit, and deletion invalidation.
   const warmPop = await compileNodeBundle(snap, TOOLCHAIN);
@@ -365,7 +403,9 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
   fs.writeFileSync(furPath, fs.readFileSync(furPath, 'utf8') + '\n// dep edit\n');
   const depSnap = readSnapshot(cfgPath);
   const depWarm = await compileNodeBundle(depSnap, TOOLCHAIN);
-  const depCold = await compileNodeBundle(depSnap, TOOLCHAIN, undefined, { noCache: true });
+  const depCold = await compileNodeBundle(depSnap, TOOLCHAIN, undefined, {
+    noCache: true,
+  });
   assertBundlesIdentical('dependency module edit invalidation', depCold, depWarm);
 
   const foxPath = path.join(dir, 'assets/models/red_fox.ashfox');
@@ -417,24 +457,15 @@ const verifySplitSharedStdProbe = async (tempRoot: string): Promise<void> => {
 const main = async (): Promise<void> => {
   const tempRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-perfcache-'));
   try {
-    const rows: BenchRow[] = [];
-    for (const name of WORKSPACES) {
-      rows.push(await verifyWorkspaceDeterminismAndBench(name, tempRoot));
-    }
+    const { singleColdMs, parallelColdMs, warmMs, warmCheckMs } =
+      await verifyWorkspaceDeterminismAndBench(tempRoot);
     const cachedShowcaseDir = path.join(tempRoot, 'showcase');
     await verifySingleFileEditIncremental(tempRoot, cachedShowcaseDir);
     verifyCliFlagsAndDeterminism(tempRoot);
     await verifySpriteTargetCache(tempRoot, cachedShowcaseDir);
     await verifySplitSharedStdProbe(tempRoot);
     process.stdout.write(
-      'Benchmark (Single Cold / Parallel Cold / Warm Build / Warm Check ms):\n' +
-        rows
-          .map(
-            (r) =>
-              `  ${r.workspace.padEnd(16)} single=${r.singleColdMs.toFixed(1)}ms parallel=${r.parallelColdMs.toFixed(1)}ms warmBuild=${r.warmMs.toFixed(1)}ms warmCheck=${r.warmCheckMs.toFixed(1)}ms`,
-          )
-          .join('\n') +
-        '\n',
+      `Cache probe (ms): single=${singleColdMs.toFixed(1)} parallel=${parallelColdMs.toFixed(1)} warmBuild=${warmMs.toFixed(1)} warmCheck=${warmCheckMs.toFixed(1)}\n`,
     );
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
