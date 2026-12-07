@@ -1,11 +1,15 @@
 import { rebuildMotionClips } from './hud.js';
 
-const waitForViewer = async () => {
-  for (let i = 0; i < 60; i += 1) {
-    if (window.ashfoxViewer) return window.ashfoxViewer;
-    await new Promise((resolve) => window.setTimeout(resolve, 50));
-  }
-  return null;
+const waitForViewer = () => {
+  if (window.ashfoxViewer) return Promise.resolve(window.ashfoxViewer);
+  if (window.ashfoxViewerReady) return window.ashfoxViewerReady;
+  return new Promise((resolve) => {
+    window.addEventListener(
+      'ashfox:viewer-ready',
+      (event) => resolve(event.detail ?? window.ashfoxViewer),
+      { once: true },
+    );
+  });
 };
 
 const setStageLoading = (els, visible, progress = 0) => {
@@ -34,7 +38,7 @@ const prepareStage3dEntry = (els, state, hud, syncHud, getActiveEntry, entry) =>
   if (!els.stage3d || !els.host3d) return 0;
   els.stage3d.hidden = false;
   const seq = ++state.loadSeq;
-  const clips = entry.meta?.clips?.length ? entry.meta.clips : entry.motions || [];
+  const clips = Array.isArray(entry.meta?.clips) ? entry.meta.clips : [];
   hud.activeClip = clips[0] || '';
   hud.activeLod = 'auto';
   if (entry.domain === 'world') hud.grid = false;
@@ -125,8 +129,7 @@ export const createStage3dController = (els, hud, syncHud, getActiveEntry) => {
 
   const stop = () => {
     state.loadSeq += 1;
-    if (state.controller?.stop) state.controller.stop();
-    else state.controller?.setPlaying?.(false);
+    state.controller?.stop();
   };
 
   return { state, stop, load: (entry) => loadStage3dEntry(ctx, entry) };

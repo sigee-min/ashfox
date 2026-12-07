@@ -79,14 +79,18 @@ export const createMotionController = (reducedQuery) => {
     return activeClip;
   };
 
-  const attach = (root, animations) => {
+  const attach = (root, animations, previewClip = undefined) => {
     dispose();
     expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
     clips = Array.isArray(animations) ? animations : [];
     playing = clips.length > 0 && !reducedQuery.matches;
     if (!clips.length) return;
-    const preferred = clips.find((c) => c.name === 'wing_display')?.name || clips[0].name;
+    const requested =
+      typeof previewClip === 'string' && previewClip.length > 0
+        ? previewClip
+        : root?.userData?.ashfoxPreviewClip;
+    const preferred = (requested && clips.find((c) => c.name === requested)?.name) || clips[0].name;
     select(preferred, !reducedQuery.matches, true);
   };
 

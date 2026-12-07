@@ -33,19 +33,7 @@
 
 `export mask name { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
 
-```ashfox
-ashfox 1
-sprite slab {
-  export material slate { ramp { mode = auto; base = #6a7078; preset = stone; } }
-  profile = tile;
-  canvas = (64px, 64px);
-  fill base {
-    material = slate;
-    pattern voronoi { cells = 5; jitter = 0.6; edge_width = 1px; seed = 7; edge_material = slate; }
-    grain clustered { amount = 1; seed = 3; }
-  }
-}
-```
+{{source-code:0}}
 
 스프라이트 `module` 안의 `export tile`은 `canvas`(기본 `64×64`), 단일 값 `roughness`, `metallic`, `normal_strength`를 받습니다. 월드 블록 지형 텍스처는 월드 아틀라스에서 `128×128` PBR(`BaseColor`, `Normal`, `ORM`, `Height`)로 수학적 합성됩니다.
 
@@ -65,8 +53,8 @@ sprite slab {
 
 `badge.ashfox`로 저장하세요:
 
-{{source-code:0}}
-
 {{source-code:1}}
+
+{{source-code:2}}
 
 추가 재질과 타일·아이템 예제는 `showcase/assets/sprites/`(`iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`)와 내장 `"std/sprite/..."` 모듈(`ashfox library std list sprite`), 여러 개를 묶어 출력하려면 [워크스페이스 설정](../guides/workspace.md)을 참고하세요.

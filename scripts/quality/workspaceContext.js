@@ -3,35 +3,24 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
 const { readDevelopmentManifest } = require('./manifest');
 const { textCompare } = require('./manifest/contract');
 const { getSourceAst } = require('./astCache');
-const {
-  dependencyGraph: buildDependencyGraph,
-  sourceFiles: walkTsFiles,
-} = require('./moduleGraph');
+const { dependencyGraph: buildDependencyGraph } = require('./moduleGraph');
 
-const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
-const SKIP_DIRS = new Set(['dist', 'node_modules']);
+const CODE_EXTENSIONS = Object.freeze(['.js', '.mjs', '.cjs', '.ts', '.tsx']);
+const SKIP_DIRS = Object.freeze(['dist', 'node_modules']);
 
 const walkCodeRoot = (root, repoRoot) => {
-  const results = [];
-  if (!fs.existsSync(root)) return results;
-  const visit = (directory) => {
-    const entries = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .sort((a, b) => textCompare(a.name, b.name));
-    for (const entry of entries) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      const target = path.join(directory, entry.name);
-      if (entry.isDirectory()) visit(target);
-      else if (entry.isFile() && CODE_EXTENSIONS.test(entry.name)) {
-        results.push({ abs: target, rel: path.relative(repoRoot, target).replace(/\\/g, '/') });
-      }
-    }
-  };
-  visit(root);
-  return results;
+  if (!fs.existsSync(root)) return [];
+  return collectDirectoryFiles(root, {
+    extensions: CODE_EXTENSIONS,
+    ignoredDirs: SKIP_DIRS,
+  }).map((entry) => ({
+    abs: entry.fullPath,
+    rel: path.relative(repoRoot, entry.fullPath).replace(/\\/g, '/'),
+  }));
 };
 
 /**
@@ -104,19 +93,19 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     return pkgWorkspacesCache;
   };
 
-  const sourceFiles = () => {
-    if (!sourceFilesCache) sourceFilesCache = workspaceSourceRoots().flatMap(walkTsFiles);
+  const listSourceFiles = () => {
+    if (!sourceFilesCache) sourceFilesCache = collectTypeScriptFiles(workspaceSourceRoots());
     return sourceFilesCache;
   };
 
-  const sourcesMap = (files = sourceFiles()) =>
+  const sourcesMap = (files = listSourceFiles()) =>
     new Map(files.map((file) => [file, readSource(file)]));
 
   const ast = (file, source = readSource(file)) => getSourceAst(file, source);
 
   const dependencyGraph = (options = compilerConfig().options) => {
     if (!graphCache.has(options)) {
-      const files = sourceFiles();
+      const files = listSourceFiles();
       graphCache.set(options, buildDependencyGraph(files, sourcesMap(files), options));
     }
     return graphCache.get(options);
@@ -157,7 +146,7 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
     readSource,
     repoRoot,
     runVisitors,
-    sourceFiles,
+    sourceFiles: listSourceFiles,
     sourcesMap,
     workspaceSourceRoots,
   };

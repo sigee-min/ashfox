@@ -1,6 +1,6 @@
 # 아이템 스프라이트와 타일 만들기
 
-스프라이트 원본은 아이템, 심리스 타일, 아이콘, UI 9-슬라이스 패널(`ui_9slice`), 크로스헤어(`crosshair`), HUD 바(`hud_bar`), 소프트 알파 데칼(`decal`)용 정사각형 PNG(`16×16`, `32×32`, 또는 `64×64`)를 생성하며, CPU 품질 오딧과 4분할 `preview inspect { sheet = inspect; }` 시트를 제공합니다.
+스프라이트 원본은 아이템, 심리스 타일, 아이콘, UI 9-슬라이스 패널(`ui_9slice`), 크로스헤어(`crosshair`), HUD 바(`hud_bar`), 소프트 알파 데칼(`decal`)용 정사각형 PNG(`64×64`, `128×128`, 또는 `256×256`, 기본 `128×128`)를 4×4 슈퍼샘플링 해석적 SDF와 OKLCH 재질 셰이더로 생성하며, CPU 품질 오딧과 4분할 `preview inspect { sheet = inspect; }` 시트를 제공합니다.
 
 ## 완전한 스프라이트 빌드하기
 
@@ -14,7 +14,7 @@
 
 ## OKLCH 램프, 도형, 패턴, 아웃라인
 
-- **직접 도형과 `part`**: `rect`, `ellipse`, `capsule`, `polygon`, `line` 도형 블록이나 재사용 `part` 마스크를 겹쳐 형태를 만들고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암과 `specular`를 적용합니다.
+- **직접 SDF 도형과 `part`**: 4×4 슈퍼샘플링 `rect`(선택 `radius` 또는 `chamfer`), `ellipse`, `circle`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge` 도형 블록이나 재사용 합성 `part` 마스크로 실루엣을 구성하고 `flat`, `round`, `bevel`, `cylinder`, `facet` 명암과 물리 기반 `model` 셰이더(`metal`, `blade`, `glass`, `gem`, `emboss`, `gold`, `ui_9slice`)를 적용합니다.
 - **OKLCH 램프**: `ramp { mode = auto; base = #...; preset = ...; }`는 10개 프리셋(`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`)으로 하이라이트는 따뜻하게, 그림자는 차갑게 색조가 이동하는 5단 램프를 만듭니다.
 - **`sel_out` & `inner_rim`**: `outline` 레이어가 검은 테두리 대신 주변 색조와 밝기를 따르는 셀 아웃라인과 좌상단 내측 림 하이라이트를 그려줍니다.
 - **심리스 타일 (`profile = tile`)**: `fill`·`pattern` 레이어(`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`)는 캔버스 경계를 토로이달 래핑하여 이음새 없이 타일링됩니다.

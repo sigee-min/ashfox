@@ -1,3 +1,5 @@
+import { computeWaveformBars } from '@ashfox/internal-contracts';
+
 const formatClock = (seconds) => {
   const safe = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   const mins = Math.floor(safe / 60);
@@ -52,20 +54,22 @@ const drawWaveform = (els, state) => {
   ctx.clearRect(0, 0, width, height);
 
   const peaks = variantPeaks(state.activeEntry, state.variant);
-  if (!peaks.length) return;
-  const maxPeak = Math.max(...peaks, 0.01);
+  const bars = computeWaveformBars(peaks, {
+    width,
+    height,
+    paddingY: 12,
+    minBarHeight: 4,
+    barWidthRatio: 0.62,
+    minBarWidth: 2,
+    minCeiling: 0.01,
+  });
+  if (!bars.length) return;
   const progress = currentProgress(audio, state.activeEntry);
-  const barSlot = width / peaks.length;
-  const barW = Math.max(2, barSlot * 0.62);
-  const midY = height / 2;
 
-  for (let i = 0; i < peaks.length; i += 1) {
-    const ratio = i / peaks.length;
-    const barH = Math.max(4, (peaks[i] / maxPeak) * (height - 24));
-    const x = i * barSlot + (barSlot - barW) * 0.5;
-    ctx.fillStyle = ratio <= progress ? '#e69a43' : 'rgba(208, 214, 224, 0.26)';
+  for (const bar of bars) {
+    ctx.fillStyle = bar.ratio <= progress ? '#e69a43' : 'rgba(208, 214, 224, 0.26)';
     ctx.beginPath();
-    ctx.roundRect(x, midY - barH / 2, barW, barH, Math.min(2, barW / 2));
+    ctx.roundRect(bar.x, bar.y, bar.width, bar.height, Math.min(2, bar.width / 2));
     ctx.fill();
   }
 

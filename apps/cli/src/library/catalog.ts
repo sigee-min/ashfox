@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure } from '@ashfox/asset-build';
+import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
   inspectNativeSource,
@@ -15,8 +16,6 @@ import {
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
 import { toModuleSummary, type LibraryModuleSummary } from './format';
-
-const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 interface LibraryCatalogUsedBy {
   readonly workspace: string;

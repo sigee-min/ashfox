@@ -1,3 +1,4 @@
+import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadDepth, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 import { WATER_FLUSH_OFFSET } from './worldColumns';
@@ -18,11 +19,6 @@ interface MarineField {
 }
 
 const marineFieldCache = new WeakMap<WorldProduct, MarineField | null>();
-
-const smoothstep = (e0: number, e1: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-};
 
 const edtPass1D = (
   f: Float32Array,

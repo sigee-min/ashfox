@@ -82,11 +82,6 @@ const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
     for (const card of cards) {
       const img = card.querySelector('img');
       check(img, `Card ${card.dataset.galleryCard} (${label}) missing <img>`);
-      const src = img.getAttribute('src') || '';
-      check(
-        src.startsWith('/media/catalog/'),
-        `Card ${card.dataset.galleryCard} (${label}) invalid img src: ${src}`,
-      );
       if (requireThumbSrc) {
         const thumbSrc = img.dataset.thumbSrc || '';
         check(
@@ -95,9 +90,19 @@ const checkGalleryThumbnails = async ({ w, q, qa, until, check }) => {
         );
       }
       await until(
-        () => img.complete && img.naturalWidth > 0,
+        () => Boolean(img.getAttribute('src')) && img.complete && img.naturalWidth > 0,
         `Card ${card.dataset.galleryCard} (${label}) thumbnail image failed to load`,
-        100,
+        150,
+      );
+      const src = img.getAttribute('src') || '';
+      check(
+        requireThumbSrc
+          ? (src.startsWith('/media/catalog/') ||
+              src.startsWith('blob:') ||
+              src.startsWith('data:image/png')) &&
+              !/\.svg(?:\?|$)/iu.test(src)
+          : src.startsWith('/media/catalog/'),
+        `Card ${card.dataset.galleryCard} (${label}) invalid img src: ${src}`,
       );
     }
   };

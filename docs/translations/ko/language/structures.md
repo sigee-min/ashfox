@@ -1,16 +1,15 @@
 # 구조물(Structure) 문법
 
-구조물은 `.ashfox` 원본으로 매개변수형 건축물, 가구가 배치된 실내, 다중 건물 복합 단지를 정의합니다.
-하나의 `structure` 또는 `compound` 원본으로 Minecraft Java Edition 구조물 템플릿(`.nbt`, `/place template`용), 알베도 색조·하늘 가시도·복셀 AO만 `COLOR_0`에 담고(빛은 굽지 않으며 컴파일된 광원 정보로 엔진이 조명) 커스텀 `.ashfox` 소품을 인스턴싱한 `1 block = 1.0m` GLB 메시, 그리고 게임 엔진과 `game_assets` 팩에서 소비하는 `.structure.json`(`PlayableStructureMeta`) 런타임 메타데이터를 함께 생성합니다.
+구조물은 `.ashfox` 원본으로 매개변수형 건축물과 가구가 배치된 실내를 정의합니다.
+하나의 `structure` 원본으로 Minecraft Java Edition 구조물 템플릿(`.nbt`, `/place template`용), 알베도 색조·하늘 가시도·복셀 AO만 `COLOR_0`에 담고(빛은 굽지 않으며 컴파일된 광원 정보로 엔진이 조명) 커스텀 `.ashfox` 소품을 인스턴싱한 `1 block = 1.0m` GLB 메시, 그리고 게임 엔진과 `game_assets` 팩에서 소비하는 `.structure.json`(`PlayableStructureMeta`) 런타임 메타데이터를 함께 생성합니다.
 
 ## 단위와 헤더
 
-공용 `ashfox 1` 헤더 아래 진입점 `structure`, 복합 단지 `compound`, 또는 재사용 `module`을 선언합니다.
+공용 `ashfox 1` 헤더 아래 진입점 `structure` 또는 재사용 `module`을 선언합니다.
 
 | 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                          |
 | -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
-| `compound id { … }`  | 다중 건물 배치 진입점              | `structure`와 동일하며 하위 `structure` 진입점을 import해 `compound_place`로 배치                                                                                                                                  |
 | `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
@@ -33,7 +32,7 @@
 
 ## 시맨틱 레이아웃과 건축 연산
 
-`prefab Name { … }`(모듈에서는 `export prefab Name { … }`)와 `structure` / `compound` 최상위에서 `{ key = value; }` 블록으로 건축을 구성합니다.
+`prefab Name { … }`(모듈에서는 `export prefab Name { … }`)와 `structure` 최상위에서 `{ key = value; }` 블록으로 건축을 구성합니다.
 
 | 연산                                                                                                                                                     | 동작                                                                                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -46,7 +45,6 @@
 | `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용             |
 | `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                            |
 | `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                          |
-| `compound_place alias { at = (x, y, z); rotate = 0\|90\|180\|270; }`                                                                                     | `compound` 단위 안에 import한 하위 `structure` 배치                                                                           |
 | `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                        |
 | `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                            |
 

@@ -69,11 +69,7 @@ const posterThumbAttrs = (entry) => {
     entry.peakTimeSec !== undefined
       ? ` data-thumb-peak="${escapeHtml(String(entry.peakTimeSec))}"`
       : '';
-  const vista =
-    entry.domain === 'world' && entry.meta?.vista
-      ? ` data-thumb-vista="${escapeHtml(JSON.stringify(entry.meta.vista))}"`
-      : '';
-  return ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peak}${vista}`;
+  return ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peak}`;
 };
 
 const renderOutput = (ctx, item, entry) => {
@@ -97,8 +93,11 @@ const renderOutput = (ctx, item, entry) => {
           <button type="button" aria-pressed="false" data-stage-section="interior">${t('stageInterior')}</button>
         </div>`
     : '';
+  const posterSrcAttr = entry.thumbHref
+    ? ` src="${escapeHtml(entry.thumbHref)}"`
+    : ' data-thumb-pending="true"';
   return `<div class="stage-3d" ${attrs}${item.domain === 'world' ? structuresAttr(entry) : ''}>
-        <img class="stage-poster" src="${escapeHtml(entry.thumbHref)}" alt="${escapeHtml(entry.name?.en || entry.id)}" decoding="async"${posterThumbAttrs(entry)}>
+        <img class="stage-poster"${posterSrcAttr} alt="${escapeHtml(entry.name?.en || entry.id)}" decoding="async"${posterThumbAttrs(entry)}>
         <div class="scene-loading" aria-hidden="true">
           <span class="scene-spinner"></span>
           <span class="scene-progress" data-scene-progress></span>

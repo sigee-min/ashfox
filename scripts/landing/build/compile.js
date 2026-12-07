@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { escapeHtml } = require('@ashfox/internal-contracts');
 const { ASSET_CATALOG } = require('../catalog.js');
 const {
   collectExportDirectories,
@@ -66,10 +65,6 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       (manifest.settlements || []).flatMap((s) => (s.placements || []).map((p) => p.structure)),
     ),
   ].sort();
-  const vista =
-    manifest.vista || manifest.edge
-      ? { edge: manifest.edge || 'ocean', ...(manifest.vista || {}) }
-      : null;
   return {
     bytes: manifestBytes,
     extraFiles,
@@ -82,7 +77,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       chunks: (manifest.chunks || []).length,
       worldSize: manifest.size,
       byteLength: totalGlbBytes + manifestBytes.byteLength,
-      ...(vista ? { vista } : {}),
+      ...(manifest.edge ? { edge: manifest.edge } : {}),
     },
   };
 };
@@ -169,66 +164,8 @@ const compileAllAssets = async (root, temp) => {
   return compiled;
 };
 
-const SPECIMEN_PALETTES = Object.freeze({
-  model: { accent: '#e69a43', badge: 'MODEL' },
-  structure: { accent: '#62b6cb', badge: 'STRUCTURE' },
-  vfx: { accent: '#d96b98', badge: 'VFX' },
-  world: { accent: '#7bc47f', badge: 'WORLD' },
-});
-
-const specimenShape = (domain, accent) => {
-  if (domain === 'structure') {
-    return (
-      `<polygon points="240,78 330,126 240,174 150,126" fill="${accent}" fill-opacity="0.18" stroke="${accent}" stroke-width="2.5"/>` +
-      `<polygon points="150,126 240,174 240,262 150,214" fill="#18222e" stroke="${accent}" stroke-width="2"/>` +
-      `<polygon points="330,126 240,174 240,262 330,214" fill="#121a24" stroke="${accent}" stroke-width="2"/>`
-    );
-  }
-  if (domain === 'vfx') {
-    return (
-      `<circle cx="240" cy="170" r="68" fill="${accent}" fill-opacity="0.14" stroke="${accent}" stroke-width="2"/>` +
-      `<polygon points="240,86 266,144 328,170 266,196 240,254 214,196 152,170 214,144" fill="${accent}" fill-opacity="0.28" stroke="${accent}" stroke-width="2.2"/>`
-    );
-  }
-  if (domain === 'world') {
-    return (
-      `<polygon points="240,86 346,162 240,238 134,162" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-width="2.5"/>` +
-      `<polyline points="170,180 214,132 252,164 282,124 316,180" fill="none" stroke="${accent}" stroke-width="3" stroke-linejoin="round"/>`
-    );
-  }
-  return (
-    `<polygon points="240,82 316,126 240,170 164,126" fill="${accent}" fill-opacity="0.24" stroke="${accent}" stroke-width="2.5"/>` +
-    `<polygon points="164,126 240,170 240,258 164,214" fill="${accent}" fill-opacity="0.1" stroke="${accent}" stroke-width="2"/>` +
-    `<polygon points="316,126 240,170 240,258 316,214" fill="${accent}" fill-opacity="0.18" stroke="${accent}" stroke-width="2"/>`
-  );
-};
-
-const writeSpecimenCardSvg = (outDir, entry, domain, meta) => {
-  const palette = SPECIMEN_PALETTES[domain] || SPECIMEN_PALETTES.model;
-  const title = escapeHtml(entry.name?.en || entry.id);
-  const tris = Number(meta?.triangles || 0).toLocaleString('en-US');
-  const svg =
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360">` +
-    `<rect width="480" height="360" fill="#10161e"/>` +
-    `<rect x="16" y="16" width="448" height="328" rx="14" fill="#151d28" stroke="#263445" stroke-width="1.5"/>` +
-    `<g opacity="0.22" stroke="#304256" stroke-width="1">` +
-    `<line x1="40" y1="274" x2="440" y2="274"/><line x1="90" y1="64" x2="90" y2="290"/><line x1="390" y1="64" x2="390" y2="290"/>` +
-    `</g>` +
-    specimenShape(domain, palette.accent) +
-    `<text x="36" y="50" fill="${palette.accent}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" letter-spacing="1.4">${palette.badge}</text>` +
-    `<text x="240" y="302" text-anchor="middle" fill="#eef3f8" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">${title}</text>` +
-    `<text x="240" y="324" text-anchor="middle" fill="#8ea1b5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">${tris} tris</text>` +
-    `</svg>\n`;
-  const thumbOut = path.join(outDir, 'thumbs');
-  fs.mkdirSync(thumbOut, { recursive: true });
-  const bytes = Buffer.from(svg, 'utf8');
-  fs.writeFileSync(path.join(thumbOut, `${catalogFileStem(entry.id)}.svg`), bytes);
-  return bytes;
-};
-
 module.exports = {
   GLB_DOMAINS,
   catalogFileStem,
   compileAllAssets,
-  writeSpecimenCardSvg,
 };

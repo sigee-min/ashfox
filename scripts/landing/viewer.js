@@ -322,7 +322,7 @@ const mountScene = async (host, src, options = {}) => {
   return (await controller.load(src, options)) ? controller : null;
 };
 
-window.ashfoxViewer = {
+const viewerApi = {
   getExpressionVariantScales: () => mounts.active?.getExpressionVariantScales() ?? [],
   mount: mounts.mount,
   mountBackdrop: mountWorldBackdrop,
@@ -330,5 +330,10 @@ window.ashfoxViewer = {
   observeThumbnails: (root) => thumbCtrl.observe(root),
   renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };
+window.ashfoxViewer = viewerApi;
+window.ashfoxViewerReady = Promise.resolve(viewerApi);
+if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+  window.dispatchEvent(new CustomEvent('ashfox:viewer-ready', { detail: viewerApi }));
+}
 
 thumbCtrl.observe(document);

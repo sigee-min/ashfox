@@ -92,17 +92,6 @@ export const createStudioStage = (scene, renderer, host) => {
     setStudioLights(!outdoor);
     if (outdoor) {
       // The world atmosphere owns sky, fog and environment light.
-    } else if (cfg.background === null && activeDomain === 'world') {
-      const stages = activeModelRoot?.userData?.worldMeta?.worldState?.timeStages;
-      const day = stages?.find((s) => s.stage === 'day') || stages?.[1];
-      const worldBg = day?.skyColor || '#78a2cb';
-      const worldFog = day?.fogColor || '#a8c2da';
-      const radius = activeBounds
-        ? Math.max(1, activeBounds.getSize(new THREE.Vector3()).length() * 0.5)
-        : 180;
-      scene.background = new THREE.Color(worldBg);
-      renderer.setClearColor(worldBg, 1);
-      scene.fog = new THREE.Fog(worldFog, radius * 1.15, radius * 3.6);
     } else if (cfg.background === null) {
       scene.background = null;
       scene.fog = null;

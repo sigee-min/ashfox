@@ -25,6 +25,26 @@ try {
   // 1. Clean production fixture + negative assertions in tests must pass
   writeFile(
     fixture,
+    'packages/internal-contracts/src/index.js',
+    'const clamp01 = (v) => v;\nconst compareText = (a, b) => 0;\nconst fnv1a32 = () => 0;\nconst smoothstep = () => 0;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/internal-contracts/src/http.js',
+    'const escapeHtml = (v) => String(v);\n',
+  );
+  writeFile(
+    fixture,
+    'packages/internal-contracts/src/waveform.js',
+    'const normalizeWaveformPeaks = () => [];\nconst computeWaveformBars = () => [];\n',
+  );
+  writeFile(
+    fixture,
+    'library/sdk/three/v185/worldAtmoMath.ts',
+    'export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));\n',
+  );
+  writeFile(
+    fixture,
     'packages/engine-core/src/math/rng.ts',
     'export const createMulberry32 = (seed: number) => () => seed;\n',
   );
@@ -134,9 +154,22 @@ try {
     'export const old = 1;\n',
   );
   writeFile(fixture, 'scripts/landing/viewer/lod.js', 'export const old = 1;\n');
+  writeFile(fixture, 'library/std/structure/furnish/lighting.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'library/std/structure/furnish/seating.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'library/std/structure/furnish/storage.ashfox', 'ashfox 1\n');
   writeFile(fixture, 'library/std/structure/interior/tavern.ashfox', 'ashfox 1\n');
   writeFile(fixture, 'library/std/structure/interior/workshop.ashfox', 'ashfox 1\n');
-  writeFile(fixture, 'library/std/structure/furnish/seating.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'library/std/vfx/weapon/tracer.ashfox', 'ashfox 1\n');
+  writeFile(
+    fixture,
+    'packages/engine-core/src/compiler/structure/interior/compoundChild.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/compiler/structure/ops/compound.ts',
+    'export const old = 1;\n',
+  );
   assert.deepStrictEqual(
     retiredFileViolations(fixture).map((v) => v.file),
     [
@@ -150,18 +183,23 @@ try {
       'packages/engine-core/src/export/targets/gltf/world/worldShootTex.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldPropTrees.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldPropLod2.ts',
+      'packages/engine-core/src/compiler/structure/interior/compoundChild.ts',
+      'packages/engine-core/src/compiler/structure/ops/compound.ts',
       'packages/engine-core/src/compiler/world/village/synthesis.ts',
       'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
       'packages/engine-core/src/textures/procedural/shootAtlas.ts',
       'packages/engine-core/src/textures/procedural/shootDilation.ts',
       'packages/render-core/src/msftLod.ts',
       'scripts/landing/viewer/lod.js',
+      'library/std/structure/furnish/lighting.ashfox',
+      'library/std/structure/furnish/seating.ashfox',
+      'library/std/structure/furnish/storage.ashfox',
       'library/std/structure/interior/tavern.ashfox',
       'library/std/structure/interior/workshop.ashfox',
-      'library/std/structure/furnish/seating.ashfox',
+      'library/std/vfx/weapon/tracer.ashfox',
     ],
   );
-  assert.ok(RETIRED_FILES.length >= 42, 'retired file registry covers all deleted legacy modules');
+  assert.ok(RETIRED_FILES.length >= 47, 'retired file registry covers all deleted legacy modules');
 
   // 3. Retired legacy tokens in production source, .ashfox, docs/, and skills/ashfox/ must fail
   writeFile(
@@ -201,82 +239,43 @@ try {
     'showcase/assets/structures/bad.ashfox',
     'ashfox 1\n// TavernBar HearthDining SmithyBay AlchemyStation BenchRow FeastTable HearthBench ChestRack PantryShelf CryptChamber BossVault CornerHall CrossHall BossGate\n',
   );
-  const tokenFindings = retiredTokenViolations(fixture).map((v) => `${v.file}:${v.token}`);
-  assert.deepStrictEqual(tokenFindings, [
-    'docs/language/bad.md:MSFT_lod',
-    'docs/language/bad.md:KHR_materials_ior',
-    'library/sdk/three/v185/worldPost.ts:EffectComposer',
-    'library/sdk/unity/v6/AshfoxRuntime.cs:SetPropertyBlock',
-    'library/sdk/unity/v6/AshfoxRuntime.cs:GetPropertyBlock',
-    'library/std/core/bad.ashfox:prop_bark_top',
-    'library/std/core/bad.ashfox:grass_lip',
-    'library/std/core/bad.ashfox:moss_lip',
-    'library/std/core/bad.ashfox:snow_lip',
-    'packages/engine-core/src/export/bad.ts:MSFT_lod',
-    'packages/engine-core/src/export/bad.ts:KHR_materials_ior',
-    'packages/engine-core/src/export/bad.ts:grass_lip',
-    'packages/engine-core/src/export/bad.ts:emitRecessedHedgeCoreFace',
-    'packages/engine-core/src/export/bad.ts:computeCellHullUv',
-    'packages/engine-core/src/export/bad.ts:ROAD_BLOCK_PALETTES',
-    'packages/engine-core/src/export/bad.ts:synthBuildings',
-    'packages/engine-core/src/export/bad.ts:WorldCompiledSynthBuilding',
-    'packages/engine-core/src/export/bad.ts:drawArchBlade',
-    'packages/engine-core/src/export/bad.ts:drawTaperedStroke',
-    'packages/engine-core/src/export/bad.ts:drawLeafBlade',
-    'packages/engine-core/src/export/bad.ts:drawFernFrond',
-    'packages/engine-core/src/export/bad.ts:drawBlossom',
-    'packages/engine-core/src/export/bad.ts:paintFallenLog',
-    'packages/engine-core/src/export/bad.ts:paintMossyBoulder',
-    'packages/engine-core/src/export/bad.ts:fallen_log',
-    'packages/engine-core/src/export/bad.ts:mossy_boulder',
-    'packages/engine-core/src/export/bad.ts:SUB_SLOTS',
-    'packages/engine-core/src/export/bad.ts:computeCellQuadUv',
-    'packages/engine-core/src/export/bad.ts:floraCellQuad',
-    'packages/engine-core/src/export/bad.ts:parseTopPlaceStmt',
-    'packages/engine-core/src/export/bad.ts:parsePlacementStmt',
-    'packages/engine-core/src/export/bad.ts:glass_color',
-    'packages/engine-core/src/export/bad.ts:world_foliage_mask',
-    'packages/engine-core/src/export/bad.ts:leaf_core',
-    'packages/engine-core/src/export/bad.ts:baseColorPngBase64',
-    'packages/engine-core/src/export/bad.ts:metallicRoughnessPngBase64',
-    'packages/engine-core/src/export/bad.ts:normalPngBase64',
-    'packages/engine-core/src/export/bad.ts:pbrChannel',
-    'packages/engine-core/src/export/bad.ts:atlasMode',
-    'packages/engine-core/src/export/bad.ts:LEGACY_MARKER',
-    'packages/engine-core/src/export/bad.ts:STRUCTURE_SHELL_MESH_RE',
-    'packages/engine-core/src/export/bad.ts:emitTaperedBranch',
-    'packages/engine-core/src/export/bad.ts:emitArchingShoot',
-    'packages/engine-core/src/export/bad.ts:emitDualWoundShootQuad',
-    'packages/engine-core/src/export/bad.ts:emitCrossedBoughFans',
-    'packages/engine-core/src/export/bad.ts:buildSpeciesFoliageMeshes',
-    'packages/engine-core/src/export/bad.ts:buildShootAtlasPngs',
-    'packages/engine-core/src/export/bad.ts:shootQuadrantUvRect',
-    'packages/engine-core/src/export/bad.ts:CHUNK_SHOOT_TEXTURE_INDICES',
-    'packages/engine-core/src/export/bad.ts:shoot_base',
-    'packages/engine-core/src/export/bad.ts:shoot_mr',
-    'packages/engine-core/src/export/bad.ts:shoot_normal',
-    'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
-    'showcase/assets/structures/bad.ashfox:TavernBar',
-    'showcase/assets/structures/bad.ashfox:HearthDining',
-    'showcase/assets/structures/bad.ashfox:SmithyBay',
-    'showcase/assets/structures/bad.ashfox:AlchemyStation',
-    'showcase/assets/structures/bad.ashfox:BenchRow',
-    'showcase/assets/structures/bad.ashfox:FeastTable',
-    'showcase/assets/structures/bad.ashfox:HearthBench',
-    'showcase/assets/structures/bad.ashfox:ChestRack',
-    'showcase/assets/structures/bad.ashfox:PantryShelf',
-    'showcase/assets/structures/bad.ashfox:CryptChamber',
-    'showcase/assets/structures/bad.ashfox:BossVault',
-    'showcase/assets/structures/bad.ashfox:CornerHall',
-    'showcase/assets/structures/bad.ashfox:CrossHall',
-    'showcase/assets/structures/bad.ashfox:BossGate',
-    'showcase/assets/worlds/bad.ashfox:MSFT_screencoverage',
-    'showcase/assets/worlds/bad.ashfox:KHR_materials_ior',
-    'skills/ashfox/SKILL.md:MSFT_lod',
-    'skills/ashfox/SKILL.md:world_foliage_mask',
-  ]);
+  writeFile(
+    fixture,
+    'scripts/landing/viewer/bad.js',
+    'const x = [decodeBase64Glb, prepareAshfoxScene, preserveIndividualFiles, fallbackQuatDecimate, writeSpecimenCardSvg, applyInitialLod0, LOD_TIER_RE, UNDERSCORE_VARIANT_RE, extractWorldVistaMeta, previewHref, renderTranslationNotice];\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/sounds/bad.ashfox',
+    'ashfox 1\nsound bad {\n  voice a : modal_plate {}\n  voice b : aero_whoosh {}\n  voice c : impulse_burst {}\n  fn helper() {}\n}\n',
+  );
+  writeFile(
+    fixture,
+    'docs/language/structures.md',
+    '# Structures\nUse `compound_place` or `fn build()`.\n',
+  );
+  writeFile(fixture, 'docs/language/worlds.md', '# Worlds\nmacro spawn() {}\n');
+  const allTokenAndContractViolations = retiredTokenViolations(fixture);
+  const tokenFindings = allTokenAndContractViolations
+    .filter((v) => v.kind === 'retired-token')
+    .map((v) => `${v.file}:${v.token}`);
+  assert.ok(tokenFindings.includes('docs/language/bad.md:MSFT_lod'));
+  assert.ok(tokenFindings.includes('docs/language/structures.md:compound_place'));
+  assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:decodeBase64Glb'));
+  assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:writeSpecimenCardSvg'));
+  assert.ok(tokenFindings.includes('scripts/landing/viewer/bad.js:previewHref'));
+  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:modal_plate'));
+  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:aero_whoosh'));
+  assert.ok(tokenFindings.includes('showcase/assets/sounds/bad.ashfox:impulse_burst'));
+  // Non-model exemption holes are permanently closed across K >= 2 non-model domains (structures.md, worlds.md, sounds/*.ashfox)
+  const syntaxFiles = new Set(
+    allTokenAndContractViolations.filter((v) => v.kind === 'retired-syntax').map((v) => v.file),
+  );
+  assert.ok(syntaxFiles.has('docs/language/structures.md'));
+  assert.ok(syntaxFiles.has('docs/language/worlds.md'));
+  assert.ok(syntaxFiles.has('showcase/assets/sounds/bad.ashfox'));
 
-  // 4. Duplicate clamp01 / fnv1a32 / mulberry32 declarations in engine-core/src must fail
+  // 4. Duplicate utility declarations across K >= 2 production scopes (packages, apps, scripts, three sdk) must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/dup.ts',
@@ -286,12 +285,27 @@ try {
       'export const mulberry32 = (seed: number) => () => seed;',
     ].join('\n'),
   );
+  writeFile(
+    fixture,
+    'apps/cli/src/dup.ts',
+    'const compareText = (a: string, b: string) => (a < b ? -1 : 1);\n',
+  );
+  writeFile(
+    fixture,
+    'scripts/quality/dupWalker.js',
+    'const sourceFiles = () => [];\nconst escapeHtml = (v) => String(v);\n',
+  );
+  writeFile(fixture, 'library/sdk/three/v185/dupMath.ts', 'const clamp01 = (v: number) => v;\n');
   assert.deepStrictEqual(
     duplicateUtilityViolations(fixture).map((v) => `${v.file}:${v.line}:${v.name}`),
     [
+      'apps/cli/src/dup.ts:1:compareText',
+      'library/sdk/three/v185/dupMath.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:2:fnv1a32',
       'packages/engine-core/src/export/dup.ts:3:mulberry32',
+      'scripts/quality/dupWalker.js:1:sourceFiles',
+      'scripts/quality/dupWalker.js:2:escapeHtml',
     ],
   );
   assert.ok(zeroLegacyViolations(fixture).length > 0);

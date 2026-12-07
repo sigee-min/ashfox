@@ -1,23 +1,6 @@
-const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
-const { compareText } = require('../shared');
-
-const sourceFiles = (root) => {
-  const files = [];
-  const visit = (directory) => {
-    const entries = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .sort((left, right) => compareText(left.name, right.name));
-    for (const entry of entries) {
-      const value = path.join(directory, entry.name);
-      if (entry.isDirectory()) visit(value);
-      else if (/\.tsx?$/.test(value)) files.push(value);
-    }
-  };
-  visit(root);
-  return files;
-};
+const { collectTypeScriptFiles } = require('../shared');
 
 const importSpecifiers = (source) => {
   const values = [];
@@ -63,5 +46,5 @@ const dependencyGraph = (files, sources, compilerOptions = {}) => {
 module.exports = {
   dependencyGraph,
   importSpecifiers,
-  sourceFiles,
+  sourceFiles: collectTypeScriptFiles,
 };

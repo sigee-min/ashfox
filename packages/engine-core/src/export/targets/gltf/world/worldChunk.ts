@@ -216,28 +216,6 @@ const manifestNetworkFields = (product: WorldProduct) => ({
   ),
 });
 
-const readPreviewNumber = (
-  props: Readonly<Record<string, unknown>>,
-  key: string,
-): number | undefined => {
-  const value = props[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-};
-
-const extractWorldVistaMeta = (product: WorldProduct) => {
-  const preview = product.source.previews.find((p) => p.name === 'vista');
-  if (!preview) return undefined;
-  const azimuth = readPreviewNumber(preview.properties, 'azimuth');
-  const elevation = readPreviewNumber(preview.properties, 'elevation');
-  const zoom = readPreviewNumber(preview.properties, 'zoom');
-  return {
-    edge: product.source.terrain.edge,
-    ...(azimuth !== undefined ? { azimuth } : {}),
-    ...(elevation !== undefined ? { elevation } : {}),
-    ...(zoom !== undefined ? { zoom } : {}),
-  };
-};
-
 /** Serializes the deterministic `schemaVersion: 2` `.world.json` world manifest. */
 export const buildWorldManifestJson = (
   product: WorldProduct,
@@ -247,7 +225,6 @@ export const buildWorldManifestJson = (
 ): string => {
   const hf = product.heightfield;
   const atmo = product.source.atmosphere;
-  const vista = extractWorldVistaMeta(product);
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
   return canonicalJsonString({
@@ -255,7 +232,6 @@ export const buildWorldManifestJson = (
     id: product.id,
     streaming: product.source.terrain.streaming,
     edge: product.source.terrain.edge,
-    ...(vista ? { vista } : {}),
     playableBounds,
     cameraSpawn,
     size: hf.size,

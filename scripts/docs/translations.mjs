@@ -58,11 +58,20 @@ for (const locale of registry.locales.filter((locale) => locale.code !== registr
       throw new Error(`Unregistered/missing translation or revision: ${locale.code}/${source}`);
     }
   }
+  const missing = sources.filter((source) => !revisions[source]);
   const stale = sources.filter(
     (source) => revisions[source] && revisions[source] !== digest(source),
   );
+  if (missing.length > 0 || stale.length > 0) {
+    const details = [
+      ...missing.map((source) => `MISSING ${locale.code}/${source}`),
+      ...stale.map((source) => `STALE ${locale.code}/${source}`),
+    ];
+    throw new Error(
+      `Fail-closed locale docs check failed for ${locale.code}:\n${details.join('\n')}`,
+    );
+  }
   console.log(
-    `${locale.code}: ${Object.keys(revisions).length}/${sources.length} translated, ${stale.length} stale, ${sources.length - Object.keys(revisions).length} English fallbacks`,
+    `${locale.code}: ${Object.keys(revisions).length}/${sources.length} translated (0 stale, 0 missing)`,
   );
-  for (const source of stale) console.log(`UPDATE ${locale.code}/${source}`);
 }

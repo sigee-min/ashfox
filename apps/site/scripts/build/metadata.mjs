@@ -97,7 +97,7 @@ export const writeSiteControlFiles = async ({
       [
         ...locales.map((locale) => `${locale.prefix}/`),
         ...locales.map((locale) => `${locale.prefix}/assets/`),
-        ...documents.filter((document) => !document.fallback).map((document) => document.route),
+        ...documents.map((document) => document.route),
       ],
       siteOrigin,
     ),

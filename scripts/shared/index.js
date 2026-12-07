@@ -55,9 +55,30 @@ const collectDirectoryFiles = (
   return entries;
 };
 
+/** Collects deterministic TypeScript source paths across one or more root directories. */
+const collectTypeScriptFiles = (
+  roots,
+  { includeDeclarations = true, ignoredDirs = ['dist', 'node_modules'] } = {},
+) => {
+  const list = Array.isArray(roots) ? roots : [roots];
+  const files = [];
+  for (const rootDir of list) {
+    if (!fs.existsSync(rootDir)) continue;
+    for (const entry of collectDirectoryFiles(rootDir, {
+      extensions: ['.ts', '.tsx'],
+      ignoredDirs,
+    })) {
+      if (!includeDeclarations && entry.fullPath.endsWith('.d.ts')) continue;
+      files.push(entry.fullPath);
+    }
+  }
+  return files;
+};
+
 module.exports = Object.freeze({
   ASHFOX_GENERATED_DIRS,
   collectDirectoryFiles,
+  collectTypeScriptFiles,
   compareText,
   readJson,
   sha256,
