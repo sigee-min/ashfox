@@ -166,5 +166,52 @@ rejectsDir(
   'vfx.palette',
   /missing/,
 );
+// Local `export design` palette with no imports resolves cleanly; non-palette design / unknown ref fail closed.
+const localDesignVfx = compileDirectoryVfx(
+  new Map([
+    [
+      'vfx/local_design.ashfox',
+      {
+        path: 'vfx/local_design.ashfox',
+        source: `ashfox 1
+vfx local_design {
+  export design Hot {
+    core: color = #fff7d6;
+    mid: color = #ff8a24;
+    edge: color = #b8250e;
+    smoke: color = #3d2824;
+  }
+  duration = 0.6s; fps = 30; loop = once; palette = Hot;
+  element arc : slash_arc { at = 0.05s..0.4s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  element halo : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+}`,
+      },
+    ],
+  ]),
+  'vfx/local_design.ashfox',
+);
+assert.equal(localDesignVfx.recipe.palette.core, '#fff7d6');
+assert.equal(localDesignVfx.recipe.palette.smoke, '#3d2824');
+assert.throws(
+  () =>
+    compileDirectoryVfx(
+      new Map([
+        [
+          'vfx/bad_design_pal.ashfox',
+          {
+            path: 'vfx/bad_design_pal.ashfox',
+            source: `ashfox 1
+vfx bad_design_pal {
+  export design NotPal { x: number = 1; }
+  duration = 0.6s; fps = 30; loop = once; palette = NotPal;
+  element arc : slash_arc { at = 0.05s..0.4s; radius = 6u..14u; }
+}`,
+          },
+        ],
+      ]),
+      'vfx/bad_design_pal.ashfox',
+    ),
+  (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
+);
 
 console.log('vfx key schema tests ok');

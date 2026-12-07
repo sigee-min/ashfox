@@ -377,10 +377,11 @@ export const buildVfxRecipe = (
   emitters,
 });
 
-const needsDirectoryGraph = (acc: CollectedVfx): boolean =>
+const needsDirectoryGraph = (acc: CollectedVfx, paletteRef: string | null): boolean =>
   acc.imports.length > 0 ||
   acc.uses.length > 0 ||
   Object.keys(acc.paletteBlocks).length > 0 ||
+  (paletteRef !== null && Object.hasOwn(acc.designs, paletteRef)) ||
   acc.entryElements.some((el) => el.typeRef?.includes('.') ?? false) ||
   acc.entryEmitters.some((em) => em.typeRef?.includes('.') ?? false);
 
@@ -397,7 +398,7 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
   const env: VfxParamEnv = new Map(Object.entries(acc.params));
   const paletteRef = acc.props.has('palette') ? asName(acc.props.get('palette')!, file, env) : null;
   let recipe: VfxRecipe | null = null;
-  if (top.kind === 'vfx' && !needsDirectoryGraph(acc)) {
+  if (top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef)) {
     const elements = acc.entryElements.map((el) => readVfxElement(el, file, env));
     const emitters = acc.entryEmitters.map((em) => readVfxEmitter(em, file, env));
     const palette = resolveVfxPalette(paletteRef, acc.props, acc.palettes, file);
