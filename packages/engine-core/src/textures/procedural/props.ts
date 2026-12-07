@@ -1,7 +1,6 @@
 import { clamp, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { srgbChannelToLinear } from '../colorSpace';
 import type { LinearTriple, TexelSample } from './contract';
-import { sampleBotanicalLeafTile } from './leafTile';
 import { periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 
 const neutral = (
@@ -51,17 +50,21 @@ export const samplePropBarkPale = (u: number, v: number): TexelSample => {
   );
 };
 
-export const samplePropLeafBroad = (u: number, v: number, size = 128): TexelSample =>
-  sampleBotanicalLeafTile('broad', u, v, size);
-
-export const samplePropLeafBirch = (u: number, v: number, size = 128): TexelSample =>
-  sampleBotanicalLeafTile('birch', u, v, size);
-
-export const samplePropLeafNeedle = (u: number, v: number, size = 128): TexelSample =>
-  sampleBotanicalLeafTile('needle', u, v, size);
-
-export const samplePropLeafFrond = (u: number, v: number, size = 128): TexelSample =>
-  sampleBotanicalLeafTile('frond', u, v, size);
+/** Dense periodic opaque foliage tile for voxel planters and structure leaf blocks. */
+export const samplePropLeafBroad = (u: number, v: number): TexelSample => {
+  const cluster = periodicVoronoi2(u, v, 8, 8, 0.85, 2411);
+  const fine = periodicVoronoi2(u + 0.13, v + 0.09, 14, 14, 0.8, 2447);
+  const vein = warpedFbm2(u, v, 10, 10, 0.09, 3, 2473);
+  const leafA = smoothstep(0.03, 0.2, cluster.edge) * (0.68 + cluster.cellHash * 0.32);
+  const leafB = smoothstep(0.03, 0.22, fine.edge) * (0.62 + fine.cellHash * 0.38);
+  const canopy = clamp(Math.max(leafA, leafB * 0.9) * 0.78 + vein * 0.22, 0, 1);
+  return neutral(
+    lerp(0.52, 0.97, canopy),
+    clamp(0.14 + canopy * 0.82, 0.1, 0.96),
+    clamp(0.76 - canopy * 0.24, 0.44, 0.78),
+    'prop_leaf_broad',
+  );
+};
 
 export const samplePropMossRock = (u: number, v: number): TexelSample => {
   const rock = periodicVoronoi2(u, v, 4, 4, 0.82, 2609);

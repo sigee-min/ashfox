@@ -3,7 +3,11 @@ import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { worldBlockHash } from './worldBlockHash';
-import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
+import {
+  CHUNK_ATLAS_TEXTURE_INDICES,
+  CHUNK_SHOOT_TEXTURE_INDICES,
+  type ChunkAtlasTextureIndices,
+} from './worldChunk';
 import { classifyPropAsset, type PropGeometry } from './worldPropVoxels';
 import {
   poiToInstancedProps,
@@ -172,9 +176,9 @@ export const buildScatterMaterial = (
   },
 });
 
-/** Single-sided alpha-cutout outer voxel leaf-block shell material (`world_leaf_block`), non-shadow-casting. */
+/** Single-sided alpha-cutout 512px botanical shoot canopy material (`world_leaf_block`), non-shadow-casting. */
 export const buildTreeLeafBlockMaterial = (
-  atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
+  atlas: ChunkAtlasTextureIndices = CHUNK_SHOOT_TEXTURE_INDICES,
 ): GltfMaterial => ({
   name: 'world_leaf_block',
   pbrMetallicRoughness: {

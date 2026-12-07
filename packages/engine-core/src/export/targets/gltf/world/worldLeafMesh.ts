@@ -1,20 +1,11 @@
-import { clamp, lerp } from '@ashfox/internal-contracts';
+import { lerp } from '@ashfox/internal-contracts';
 import { createMulberry32 } from '../../../../math/rng';
-import { add3, normalize3, scale3 } from '../../../../math/vec3';
+import { normalize3 } from '../../../../math/vec3';
 import { srgb, toLinear } from '../../../../textures/colorSpace';
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
-import { propRoleUvRect } from './worldAtlas';
-import { TERRAIN_TILE_PX } from './worldAtlasSpec';
+import { emitArchingShoot, emitCrossedBoughFans, emitTaperedBranch } from './worldLeafDetail';
 import {
-  emitArchingShoot,
-  emitCrossedBoughFans,
-  emitInnerShadowCore,
-  emitTaperedBranch,
-} from './worldLeafDetail';
-import {
-  PROP_TEXELS_PER_METER,
   buildPropSwaySpec,
-  crownSwayWeight,
   type CrownSwaySpec,
   type PropFoliageGeometry,
   type PropMeshDraft,
@@ -31,16 +22,14 @@ import {
 export type { FoliageLodTier };
 
 const PINE_BARK_LIN = toLinear(srgb(0.36, 0.21, 0.14));
-const PINE_CORE_LIN = toLinear(srgb(0.09, 0.24, 0.16));
-const BOXWOOD_CORE_LIN = toLinear(srgb(0.11, 0.27, 0.1));
+const PINE_ARM_LIN = toLinear(srgb(0.24, 0.14, 0.09));
+// Near-white species-harmonized vertex tints (shoot_base.png carries true species albedo).
+const PINE_SHOOT_LIN = toLinear(srgb(0.92, 1.0, 0.96));
+const BOXWOOD_SHOOT_LIN = toLinear(srgb(0.92, 1.0, 0.9));
 
-// Compensates for terrain_base luminance normalization so tex * COLOR_0 matches species palettes.
-const PINE_SHOOT_LIN = toLinear(srgb(0.47, 0.69, 0.56));
-const BOXWOOD_SHOOT_LIN = toLinear(srgb(0.32, 0.58, 0.24));
+const GOLDEN_ANGLE = 2.3999632;
 
-const UV_SCALE_PER_M = PROP_TEXELS_PER_METER / TERRAIN_TILE_PX;
-
-const emitConiferTrunkAndCore = (
+const emitConiferTrunkAndArms = (
   trunkDraft: PropMeshDraft,
   sway: CrownSwaySpec,
   lod: FoliageLodTier,
@@ -60,7 +49,7 @@ const emitConiferTrunkAndCore = (
   emitTaperedBranch(
     trunkDraft,
     [0, 0.7, 0],
-    [0, lod === 0 ? 10.6 : 9.4, 0],
+    [0, lod === 0 ? 10.6 : 9.8, 0],
     0.32,
     0.045,
     sides,
@@ -68,25 +57,28 @@ const emitConiferTrunkAndCore = (
     PINE_BARK_LIN,
     sway,
   );
-  const cores: readonly (readonly [number, number, number])[] =
-    lod === 0
-      ? [
-          [3.6, 0.28, 1.05],
-          [6.1, 0.22, 1.0],
-          [8.3, 0.14, 0.8],
-        ]
-      : [[5.2, 0.42, 1.8]];
-  for (const [cy, rx, ry] of cores) {
-    emitInnerShadowCore(
-      trunkDraft,
-      [0, cy, 0],
-      rx,
-      ry,
-      rx,
-      'prop_leaf_needle',
-      PINE_CORE_LIN,
-      sway,
-    );
+  if (lod !== 0) return;
+  const armTiers: readonly (readonly [number, number, number])[] = [
+    [2.3, 1.35, 5],
+    [4.4, 1.1, 4],
+    [6.6, 0.78, 4],
+  ];
+  for (let ti = 0; ti < armTiers.length; ti += 1) {
+    const [ay, armLen, count] = armTiers[ti]!;
+    for (let k = 0; k < count; k += 1) {
+      const a = ti * GOLDEN_ANGLE + (k / count) * Math.PI * 2;
+      emitTaperedBranch(
+        trunkDraft,
+        [0, ay, 0],
+        [Math.cos(a) * armLen, ay - 0.32, Math.sin(a) * armLen],
+        0.075,
+        0.024,
+        4,
+        'prop_bark',
+        PINE_ARM_LIN,
+        sway,
+      );
+    }
   }
 };
 
@@ -94,6 +86,7 @@ const emitWhorlBough = (
   leafDraft: PropMeshDraft,
   w: number,
   k: number,
+  perWhorl: number,
   t: number,
   wy: number,
   boughLen: number,
@@ -102,11 +95,11 @@ const emitWhorlBough = (
   sway: CrownSwaySpec,
   rng: () => number,
 ): void => {
-  const inset = lod0 ? 0.16 : 0.32;
-  const a = w * 2.39996 + (k / 3) * Math.PI * 2 + (rng() - 0.5) * 0.14;
-  const pitch = lerp(lod0 ? -0.44 : -0.28, lod0 ? -0.18 : 0.15, t) + (rng() - 0.5) * 0.06;
+  const inset = lod0 ? 0.14 : 0.22;
+  const a = w * GOLDEN_ANGLE + (k / perWhorl) * Math.PI * 2 + (rng() - 0.5) * 0.16;
+  const pitch = lerp(lod0 ? -0.34 : -0.26, lod0 ? -0.06 : 0.04, t) + (rng() - 0.5) * 0.06;
   const sign = (k + w) % 2 === 0 ? 1 : -1;
-  const roll = sign * (lod0 ? 0.36 : 0.56) + (rng() - 0.5) * 0.2;
+  const roll = sign * (lod0 ? 0.24 : 0.34) + (rng() - 0.5) * 0.16;
   emitArchingShoot(
     leafDraft,
     {
@@ -115,15 +108,16 @@ const emitWhorlBough = (
       len: boughLen,
       width: boughWid,
       rollAngle: roll,
-      vFoldRad: 0.36,
-      droopM: lerp(0.32, 0.1, t),
-      crownCenter: [0, wy - 0.3, 0],
-      role: 'prop_leaf_needle',
+      vFoldRad: 0.34,
+      droopM: lerp(0.56, 0.16, t),
+      tipLiftM: lod0 ? lerp(0.26, 0.08, t) : 0,
+      crownCenter: [0, wy - 0.25, 0],
+      species: 'conifer',
       tint: PINE_SHOOT_LIN,
-      baseAo: 0.42,
+      baseAo: 0.44,
     },
     sway,
-    true,
+    !lod0,
   );
 };
 
@@ -137,11 +131,41 @@ const emitConiferWhorl = (
 ): void => {
   const lod0 = lod === 0;
   const t = w / Math.max(1, whorls - 1);
-  const wy = lerp(lod0 ? 2.05 : 2.5, lod0 ? 9.75 : 8.1, t);
-  const boughLen = lerp(lod0 ? 2.9 : 3.4, lod0 ? 0.95 : 1.8, Math.pow(t, 0.82));
-  const boughWid = lerp(lod0 ? 2.85 : 4.2, lod0 ? 1.2 : 2.2, Math.pow(t, 0.78));
-  for (let k = 0; k < 3; k += 1) {
-    emitWhorlBough(leafDraft, w, k, t, wy, boughLen, boughWid, lod0, sway, rng);
+  const wy = lerp(lod0 ? 2.1 : 2.3, lod0 ? 9.65 : 9.2, t);
+  const boughLen = lerp(lod0 ? 2.95 : 3.15, lod0 ? 0.95 : 1.25, Math.pow(t, 0.84));
+  const boughWid = lerp(lod0 ? 2.15 : 2.75, lod0 ? 0.98 : 1.35, Math.pow(t, 0.78));
+  const perWhorl = lod0 ? (w < 3 ? 8 : w < 6 ? 7 : 6) : w < 3 ? 5 : 4;
+  for (let k = 0; k < perWhorl; k += 1) {
+    emitWhorlBough(leafDraft, w, k, perWhorl, t, wy, boughLen, boughWid, lod0, sway, rng);
+  }
+};
+
+const emitConiferSpire = (
+  leafDraft: PropMeshDraft,
+  sway: CrownSwaySpec,
+  lod: FoliageLodTier,
+): void => {
+  const count = lod === 0 ? 4 : 2;
+  for (let s = 0; s < count; s += 1) {
+    const a = (s / count) * Math.PI * 2 + 0.35;
+    emitArchingShoot(
+      leafDraft,
+      {
+        anchor: [0, 9.35, 0],
+        dir: normalize3([Math.cos(a) * 0.22, 1, Math.sin(a) * 0.22], 1e-4, [0, 1, 0]),
+        len: 1.85,
+        width: 1.05,
+        rollAngle: a * 0.5,
+        vFoldRad: 0.34,
+        droopM: 0.04,
+        crownCenter: [0, 9.2, 0],
+        species: 'conifer',
+        tint: PINE_SHOOT_LIN,
+        baseAo: 0.62,
+      },
+      sway,
+      true,
+    );
   }
 };
 
@@ -156,7 +180,7 @@ export const buildConiferAssembly = (
     emitTaperedBranch(
       trunkDraft,
       [0, 0, 0],
-      [0, 8.8, 0],
+      [0, 9.0, 0],
       0.36,
       0.06,
       4,
@@ -166,125 +190,96 @@ export const buildConiferAssembly = (
     );
     emitCrossedBoughFans(
       leafDraft,
-      [0, 6.2, 0],
-      2.55,
-      4.6,
-      'prop_leaf_needle',
+      [0, 6.4, 0],
+      2.65,
+      4.5,
+      'conifer',
       PINE_SHOOT_LIN,
       sway,
       0.12,
-      5,
+      6,
     );
     return;
   }
-  emitConiferTrunkAndCore(trunkDraft, sway, lod);
-  const whorls = lod === 0 ? 10 : 3;
+  emitConiferTrunkAndArms(trunkDraft, sway, lod);
+  const whorls = lod === 0 ? 8 : 5;
   for (let w = 0; w < whorls; w += 1) emitConiferWhorl(leafDraft, w, whorls, sway, rng, lod);
-  if (lod !== 0) return;
-  for (const s of [0, 1]) {
-    const a = s * Math.PI * 0.5;
-    emitArchingShoot(
-      leafDraft,
-      {
-        anchor: [0, 9.4, 0],
-        dir: [Math.cos(a) * 0.14, 1, Math.sin(a) * 0.14],
-        len: 1.7,
-        width: 1.05,
-        rollAngle: a,
-        vFoldRad: 0.36,
-        droopM: 0,
-        crownCenter: [0, 9.2, 0],
-        role: 'prop_leaf_needle',
-        tint: PINE_SHOOT_LIN,
-        baseAo: 0.65,
-      },
+  emitConiferSpire(leafDraft, sway, lod);
+};
+
+const emitHedgeWoodyCore = (
+  trunkDraft: PropMeshDraft,
+  sway: CrownSwaySpec,
+  lod0: boolean,
+): void => {
+  for (const bx of [-1, 0, 1]) {
+    emitTaperedBranch(
+      trunkDraft,
+      [bx, 0, 0],
+      [bx, 0.46, 0],
+      0.09,
+      0.045,
+      4,
+      'prop_bark',
+      OAK_BARK_LIN,
       sway,
-      true,
+    );
+    if (!lod0) continue;
+    emitTaperedBranch(
+      trunkDraft,
+      [bx, 0.24, 0],
+      [bx + 0.22, 0.58, 0.16],
+      0.045,
+      0.02,
+      4,
+      'prop_bark',
+      OAK_BARK_LIN,
+      sway,
+    );
+    emitTaperedBranch(
+      trunkDraft,
+      [bx, 0.26, 0],
+      [bx - 0.2, 0.56, -0.16],
+      0.045,
+      0.02,
+      4,
+      'prop_bark',
+      OAK_BARK_LIN,
+      sway,
     );
   }
 };
 
-const emitRecessedHedgeCoreFace = (
-  draft: PropMeshDraft,
-  bc: Vec3,
-  d: Vec3,
-  uA: Vec3,
-  vA: Vec3,
-  sway: CrownSwaySpec,
-): void => {
-  const c = add3(bc, scale3(d, 0.32));
-  const half = 0.34;
-  const p0 = add3(add3(c, scale3(uA, -half)), scale3(vA, -half));
-  const p1 = add3(add3(c, scale3(uA, half)), scale3(vA, -half));
-  const p2 = add3(add3(c, scale3(uA, half)), scale3(vA, half));
-  const p3 = add3(add3(c, scale3(uA, -half)), scale3(vA, half));
-  const [u0, v0, u1, v1] = propRoleUvRect('prop_leaf_frond');
-  const [du, dv] = [u1 - u0, v1 - v0];
-  const span = clamp(half * 2 * UV_SCALE_PER_M, 0.1, 0.85);
-  const base = draft.positions.length / 3;
-  const pts: readonly [Vec3, number, number][] = [
-    [p0, 0.07, 0.07],
-    [p1, 0.07 + span, 0.07],
-    [p2, 0.07 + span, 0.07 + span],
-    [p3, 0.07, 0.07 + span],
-  ];
-  for (const [pt, lu, lv] of pts) {
-    draft.positions.push(pt[0], pt[1], pt[2]);
-    draft.normals.push(d[0], d[1], d[2]);
-    draft.uvs.push(u0 + du * lu, v0 + dv * lv);
-    if (draft.uv1) draft.uv1.push(sway.packedUv1X, crownSwayWeight(pt[0], pt[1], pt[2], sway));
-    draft.colors.corner(BOXWOOD_CORE_LIN, 0.72);
-  }
-  draft.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-};
+const HEDGE_SIDE_ROWS = [
+  { anchorY: 0.34, pitch: 0.08, rollSign: 0.38, lenLod0: 0.66, droopM: 0.1 },
+  { anchorY: 0.52, pitch: 0.42, rollSign: -0.38, lenLod0: 0.58, droopM: 0.04 },
+] as const;
 
-const emitHedgeFaceShoots = (
+const emitHedgeSideSprays = (
   leafDraft: PropMeshDraft,
-  bc: Vec3,
-  d: Vec3,
-  uA: Vec3,
-  vA: Vec3,
+  bx: number,
+  center: Vec3,
   sway: CrownSwaySpec,
   rng: () => number,
-  lod: FoliageLodTier,
+  lod0: boolean,
 ): void => {
-  const isTop = d[1] > 0.5;
-  const offsets: readonly (readonly [number, number])[] =
-    lod === 0
-      ? [
-          [-0.24, -0.18],
-          [0.24, -0.18],
-          [0.0, 0.16],
-        ]
-      : [[0, 0]];
-  for (let i = 0; i < offsets.length; i += 1) {
-    const [uOff, vOff] = offsets[i]!;
-    const baseDepth = isTop ? 0.22 : 0.1;
-    const anchor = add3(add3(add3(bc, scale3(d, baseDepth)), scale3(uA, uOff)), scale3(vA, vOff));
-    const yTilt = vOff < 0 ? 0.12 : 0.72;
-    const dir = isTop
-      ? normalize3(add3(add3(d, scale3(uA, uOff * 0.7)), scale3(vA, vOff * 0.7)), 1e-4, d)
-      : normalize3(
-          [
-            d[0] * 0.65 + uA[0] * uOff * 0.45 + (rng() - 0.5) * 0.16,
-            yTilt,
-            d[2] * 0.65 + uA[2] * uOff * 0.45 + (rng() - 0.5) * 0.16,
-          ],
-          1e-4,
-          d,
-        );
+  const sideCount = lod0 ? 8 : 4;
+  const width = lod0 ? 0.86 : 1.05;
+  for (let k = 0; k < sideCount; k += 1) {
+    const a = (k / sideCount) * Math.PI * 2 + bx * 0.65 + (rng() - 0.5) * 0.25;
+    const row = HEDGE_SIDE_ROWS[k & 1]!;
     emitArchingShoot(
       leafDraft,
       {
-        anchor,
-        dir,
-        len: isTop ? 0.34 : 0.54,
-        width: lod === 0 ? 0.92 : 1.15,
-        rollAngle: (rng() - 0.5) * 0.45,
-        vFoldRad: 0.32,
-        droopM: 0.03,
-        crownCenter: bc,
-        role: 'prop_leaf_frond',
+        anchor: [bx + Math.cos(a) * 0.06, row.anchorY, Math.sin(a) * 0.06],
+        dir: normalize3([Math.cos(a), row.pitch, Math.sin(a)], 1e-4, [0, 1, 0]),
+        len: lod0 ? row.lenLod0 : 0.72,
+        width,
+        rollAngle: row.rollSign + (rng() - 0.5) * 0.26,
+        vFoldRad: 0.34,
+        droopM: row.droopM,
+        crownCenter: center,
+        species: 'boxwood',
         tint: BOXWOOD_SHOOT_LIN,
         baseAo: 0.74,
       },
@@ -294,33 +289,49 @@ const emitHedgeFaceShoots = (
   }
 };
 
-const HEDGE_FACES: readonly (readonly [Vec3, Vec3, Vec3])[] = [
-  [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ],
-  [
-    [-1, 0, 0],
-    [0, 1, 0],
-    [0, 0, -1],
-  ],
-  [
-    [0, 1, 0],
-    [1, 0, 0],
-    [0, 0, -1],
-  ],
-  [
-    [0, 0, 1],
-    [1, 0, 0],
-    [0, 1, 0],
-  ],
-  [
-    [0, 0, -1],
-    [-1, 0, 0],
-    [0, 1, 0],
-  ],
-];
+const emitHedgeTopSprays = (
+  leafDraft: PropMeshDraft,
+  bx: number,
+  center: Vec3,
+  sway: CrownSwaySpec,
+  rng: () => number,
+  lod0: boolean,
+): void => {
+  const topCount = lod0 ? 4 : 2;
+  for (let k = 0; k < topCount; k += 1) {
+    const a = (k / topCount) * Math.PI * 2 + 0.4 + bx * 0.5;
+    emitArchingShoot(
+      leafDraft,
+      {
+        anchor: [bx + Math.cos(a) * 0.14, 0.56, Math.sin(a) * 0.14],
+        dir: normalize3([Math.cos(a) * 0.55, 0.85, Math.sin(a) * 0.55], 1e-4, [0, 1, 0]),
+        len: lod0 ? 0.5 : 0.56,
+        width: lod0 ? 0.84 : 1.0,
+        rollAngle: (rng() - 0.5) * 0.5,
+        vFoldRad: 0.32,
+        droopM: 0.03,
+        crownCenter: center,
+        species: 'boxwood',
+        tint: BOXWOOD_SHOOT_LIN,
+        baseAo: 0.76,
+      },
+      sway,
+      true,
+    );
+  }
+};
+
+const emitHedgeSegmentSprays = (
+  leafDraft: PropMeshDraft,
+  bx: number,
+  sway: CrownSwaySpec,
+  rng: () => number,
+  lod0: boolean,
+): void => {
+  const center: Vec3 = [bx, 0.52, 0];
+  emitHedgeSideSprays(leafDraft, bx, center, sway, rng, lod0);
+  emitHedgeTopSprays(leafDraft, bx, center, sway, rng, lod0);
+};
 
 export const buildHedgeAssembly = (
   trunkDraft: PropMeshDraft,
@@ -329,48 +340,22 @@ export const buildHedgeAssembly = (
   rng: () => number,
   lod: FoliageLodTier,
 ): void => {
-  for (const bx of [-1, 0, 1]) {
-    emitTaperedBranch(
-      trunkDraft,
-      [bx, 0, 0],
-      [bx, 0.24, 0],
-      0.1,
-      0.07,
-      4,
-      'prop_bark',
-      OAK_BARK_LIN,
-      sway,
-    );
-  }
+  emitHedgeWoodyCore(trunkDraft, sway, lod === 0);
   if (lod === 2) {
     emitCrossedBoughFans(
       leafDraft,
-      [0, 0.5, 0],
-      1.48,
-      0.5,
-      'prop_leaf_frond',
+      [0, 0.52, 0],
+      1.52,
+      0.52,
+      'boxwood',
       BOXWOOD_SHOOT_LIN,
       sway,
-      0.96,
-      5,
+      0.94,
+      6,
     );
     return;
   }
-  const blocks: readonly Vec3[] = [
-    [-1, 0, 0],
-    [0, 0, 0],
-    [1, 0, 0],
-  ];
-  const occ = new Set(blocks.map(([x, y, z]) => `${x},${y},${z}`));
-  for (const [bx, by, bz] of blocks) {
-    const bc: Vec3 = [bx, by + 0.5, bz];
-    for (const [d, uA, vA] of HEDGE_FACES) {
-      if (occ.has(`${bx + d[0]},${by + d[1]},${bz + d[2]}`)) continue;
-      emitRecessedHedgeCoreFace(trunkDraft, bc, d, uA, vA, sway);
-      if (lod === 1 && d[0] !== 0) continue;
-      emitHedgeFaceShoots(leafDraft, bc, d, uA, vA, sway, rng, lod);
-    }
-  }
+  for (const bx of [-1, 0, 1]) emitHedgeSegmentSprays(leafDraft, bx, sway, rng, lod === 0);
 };
 
 const FOLIAGE_SWAY_BOUNDS: Readonly<Record<FoliageVariant, readonly [number, number, number]>> = {
@@ -391,7 +376,7 @@ const createSwayDraft = (): PropMeshDraft => ({
   colors: createVertexColorWriter(4),
 });
 
-/** Builds branch-radiating grounded trunk/core (`world_scatter`) and 3D V-shoot shell (`world_leaf_block`). */
+/** Builds branch-radiating grounded trunk/limbs (`world_scatter`) and 3D V-shoot shell (`world_leaf_block`). */
 export const buildSpeciesFoliageMeshes = (
   variant: FoliageVariant,
   berries: boolean,

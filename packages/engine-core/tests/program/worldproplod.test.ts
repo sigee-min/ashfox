@@ -12,6 +12,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldPropLod2';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldScatter';
+import { CHUNK_SHOOT_TEXTURE_INDICES } from '../../src/export/targets/gltf/world/worldChunk';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import {
   buildSpeciesGrid,
@@ -44,10 +45,21 @@ assert.equal('buildCrownBotanicalShell' in worldPropTrees, false);
 assert.equal('meshLeafCrownShell' in worldLeafMesh, false);
 assert.equal('emitGreedyConvexEdgeStrips' in worldLeafDetail, false);
 assert.equal('emitInteriorLatticeQuads' in worldLeafDetail, false);
+assert.equal('emitRecessedHedgeCoreFace' in worldLeafMesh, false);
 assert.equal('buildTreeFoliageMaterial' in worldScatter, false);
 
-// 2. Single-sided world_leaf_block material contract (castShadow=false, doubleSided=false).
-assert.equal(buildTreeLeafBlockMaterial().doubleSided, false);
+// 2. Single-sided world_leaf_block material contract bound directly to dedicated 512px shoot atlas.
+const leafMat = buildTreeLeafBlockMaterial();
+assert.equal(leafMat.doubleSided, false);
+assert.equal(
+  leafMat.pbrMetallicRoughness?.baseColorTexture?.index,
+  CHUNK_SHOOT_TEXTURE_INDICES.baseColor,
+);
+assert.equal(
+  leafMat.pbrMetallicRoughness?.metallicRoughnessTexture?.index,
+  CHUNK_SHOOT_TEXTURE_INDICES.metallicRoughness,
+);
+assert.equal(leafMat.normalTexture?.index, CHUNK_SHOOT_TEXTURE_INDICES.normal);
 
 const yRange = (pos: readonly number[]): readonly [number, number] => {
   let [minY, maxY] = [Infinity, -Infinity];
@@ -90,8 +102,8 @@ for (const asset of [
     b1.leafBlocks.indices.length / 3,
     b2.leafBlocks.indices.length / 3,
   ];
-  assert.ok(t0 >= 180 && t0 <= 270, `${asset} LOD0 leaf tris ${t0} outside [180, 270]`);
-  assert.ok(t1 >= 52 && t1 <= 76, `${asset} LOD1 leaf tris ${t1} outside [52, 76]`);
+  assert.ok(t0 >= 180 && t0 <= 1100, `${asset} LOD0 leaf tris ${t0} outside [180, 1100]`);
+  assert.ok(t1 >= 80 && t1 <= 260, `${asset} LOD1 leaf tris ${t1} outside [80, 260]`);
   assert.ok(t2 >= 16 && t2 <= 24, `${asset} LOD2 leaf tris ${t2} outside [16, 24]`);
   assert.ok(t0 > t1 && t1 > t2, `${asset} expected LOD0 (${t0}) > LOD1 (${t1}) > LOD2 (${t2})`);
 
@@ -199,6 +211,30 @@ for (let qIdx = 0; qIdx < SHOOT_SPECIES_ORDER.length; qIdx += 1) {
   const cov = opaque / (SHOOT_QUADRANT_SIZE * SHOOT_QUADRANT_SIZE);
   assert.ok(cov >= 0.3 && cov <= 0.94, `${sp} shoot coverage ${(cov * 100).toFixed(1)}%`);
   assert.ok(normRelief >= 0.08, `${sp} shoot normal relief ${normRelief.toFixed(3)} >= 0.08`);
+  let [bledPx, mip1Survive, mip1Total] = [0, 0, 0];
+  for (let y = 0; y < SHOOT_QUADRANT_SIZE; y += 2) {
+    for (let x = 0; x < SHOOT_QUADRANT_SIZE; x += 2) {
+      let aSum = 0;
+      for (const [dx, dy] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ] as const) {
+        const off = ((qy + y + dy) * SHOOT_ATLAS_SIZE + (qx + x + dx)) * 4;
+        const a = shootAtlas.baseRgba[off + 3]!;
+        aSum += a;
+        if (a < 128 && shootAtlas.baseRgba[off + 1]! >= 32) bledPx += 1;
+      }
+      if (aSum / 4 >= 128) mip1Survive += 1;
+      mip1Total += 1;
+    }
+  }
+  assert.ok(bledPx > 2000, `${sp} transparent pixels must carry dilated non-black RGB`);
+  assert.ok(
+    mip1Survive / mip1Total >= cov * 0.92,
+    `${sp} mip1 alpha coverage ${((mip1Survive / mip1Total) * 100).toFixed(1)}% must retain >=92% of mip0 ${(cov * 100).toFixed(1)}%`,
+  );
   quadStats[sp] = { rMean: rSum / opaque, gMean: gSum / opaque, bMean: bSum / opaque, cov };
 }
 assert.ok(quadStats.birch.rMean > quadStats.oak.rMean + 20, 'birch golden-lime brighter than oak');
