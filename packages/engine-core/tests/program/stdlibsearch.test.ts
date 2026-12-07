@@ -25,7 +25,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 143);
+assert.equal(virtualLibs.size, 140);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);
@@ -135,11 +135,11 @@ const archeryHits = searchVirtualLibraries(virtualLibs, 'archery', {
 });
 assert.equal(archeryHits[0]?.id, 'model/motion/archery');
 
-const structureHits = searchVirtualLibraries(virtualLibs, 'tavern', {
+const structureHits = searchVirtualLibraries(virtualLibs, 'archway', {
   domain: 'structure',
   kind: 'prefab',
 });
-assert.equal(structureHits[0]?.id, 'structure/interior/tavern');
+assert.equal(structureHits[0]?.id, 'structure/arch/medieval');
 
 // 5. Structured match payload assertions (exports, params, matchedExports, matchedKeywords, namespace).
 const footstepHit = searchVirtualLibraries(virtualLibs, 'stone_tap', { limit: 1 })[0];

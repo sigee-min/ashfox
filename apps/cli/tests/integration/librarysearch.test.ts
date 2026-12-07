@@ -71,10 +71,10 @@ assert.equal(withNs.result!.kind, 'rig');
 assert.equal(withNs.result!.limit, 3);
 assert.equal(withNs.result!.matches[0]?.module, 'model/rig/biped');
 
-const withoutNs = searchJson(['search', 'TavernBar', '--limit', '5']);
+const withoutNs = searchJson(['search', 'PortcullisGate', '--limit', '5']);
 assert.equal(withoutNs.result!.namespace, null);
-assert.equal(withoutNs.result!.matches[0]?.module, 'structure/interior/tavern');
-assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('TavernBar'));
+assert.equal(withoutNs.result!.matches[0]?.module, 'structure/dungeon/trap_gate');
+assert.ok(withoutNs.result!.matches[0]!.matchedExports.includes('PortcullisGate'));
 
 for (const foliageExport of ['OakTree', 'BirchTree', 'PineTree', 'Bush', 'Hedge']) {
   const folRes = searchJson(['search', foliageExport, '--limit', '3']);
@@ -108,10 +108,10 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all 143 library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all 140 library/std/ modules are retrievable via targeted search queries.
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.equal(descriptors.length, 143, `Expected 143 std modules, found ${descriptors.length}`);
+assert.equal(descriptors.length, 140, `Expected 140 std modules, found ${descriptors.length}`);
 
 for (const desc of descriptors) {
   const byId = searchVirtualLibraries(bundled, desc.id, { limit: 3 });
@@ -131,7 +131,7 @@ for (const desc of descriptors) {
 // contract is covered above; recall runs in-process through the same search the CLI calls.
 const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['cozy RPG potion', ['sprite/item/potion']],
-  ['cozy tavern interior hearth', ['structure/interior/tavern']],
+  ['iron chandelier lantern post lighting', ['structure/furnish/lighting']],
   ['cozy chibi character rig', ['model/rig/biped']],
   ['RPG NPC quest merchant', ['core/hook/npc']],
   ['loot chest drop sparkle', ['core/hook/loot', 'vfx/rpg/drop_sparkle', 'model/prop/container']],
@@ -153,7 +153,7 @@ const AGENT_PROMPTS: readonly (readonly [string, readonly string[]])[] = [
   ['medieval castle stone palette', ['core/palette/medieval']],
   ['archery bow draw release', ['model/motion/archery', 'model/weapon/bow']],
   ['world theme art bible', ['core/theme/medieval_kingdom']],
-  ['blacksmith forge anvil interior', ['structure/interior/workshop']],
+  ['wooden barrel stack storage', ['structure/furnish/storage']],
   ['dungeon portcullis gate trap', ['structure/dungeon/trap_gate']],
   ['stone archway gothic door portal', ['structure/arch/medieval']],
   ['footstep stone cobble walk foley', ['sound/foley/footstep']],
@@ -173,5 +173,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: 143/143 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: 140/140 stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );

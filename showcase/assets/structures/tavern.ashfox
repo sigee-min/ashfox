@@ -1,8 +1,6 @@
 ashfox 1
 structure tavern {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/interior/tavern" as tavern_kit;
-  import "std/structure/furnish/seating" as seat;
   import "std/structure/furnish/lighting" as light;
   import "std/core/hook/world" as world;
   import "std/core/hook/loot" as loot;
@@ -79,7 +77,26 @@ structure tavern {
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 5.5; }
       }
     }
-    room snug { from = (8b, 9b); size = (8b, 4b); kind = living; plinth = stone_brick; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank; }
+    room snug {
+      from = (8b, 9b); size = (8b, 4b); kind = living; plinth = stone_brick; floor = oak_floor; wall = plaster; frame = timber; ceiling = spruce_plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        platform snug_dais {
+          on = west; size = (1, 2); height = 0.25; step_facing = east;
+          alcove snug_niche { kind = display; wall = west; width = 1; height = 2; }
+        }
+        alcove snug_hearth_niche { kind = display; wall = north; width = 1; height = 2; }
+        centerpiece {
+          on = east;
+          table snug_table { size = (2, 1); }
+          chair { on = west; }
+          story tavern_meal { on = snug_table; }
+        }
+        drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 4.0; }
+      }
+    }
     facade taproom.south {
       door {
         at = 2b; width = 2b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
@@ -157,14 +174,8 @@ structure tavern {
   }
 
   furnish taproom { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish snug {
-    place_anchor { prefab = seat.HearthBench; on = se; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish inn_hall {
-    place_anchor { prefab = tavern_kit.TavernBar; on = nw; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
+  furnish snug { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish inn_hall { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
   furnish inn_suite { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {

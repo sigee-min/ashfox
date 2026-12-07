@@ -82,7 +82,7 @@ const collectShowcaseStdImports = (): Set<string> => {
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.equal(stdModules.size, 143, `Expected 143 std/ modules, got ${stdModules.size}`);
+assert.equal(stdModules.size, 140, `Expected 140 std/ modules, got ${stdModules.size}`);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

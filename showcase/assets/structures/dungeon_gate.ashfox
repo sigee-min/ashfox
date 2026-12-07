@@ -59,6 +59,24 @@ structure dungeon_gate {
     }
     room trap_vestibule {
       from = (3b, 9b); size = (7b, 5b); kind = hallway; plinth = deepslate; floor = floor_tile; wall = stone_brick; frame = deepslate; ceiling = deepslate;
+      interior {
+        dna { arch = gothic; mood = arcane_dusk; }
+        architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = vault; }
+        platform guard_dais {
+          on = west; size = (1, 3); height = 0.25; step_facing = east;
+          alcove guard_niche { kind = display; wall = west; width = 1; height = 2; }
+        }
+        corner {
+          on = ne;
+          display_case ward_relic { size = (1, 1); }
+          story alchemy_brew { on = ward_relic; }
+        }
+        corner {
+          on = se;
+          cabinet { size = (1, 1); }
+        }
+        drapery chains { kind = chains; on = ceiling_span; }
+      }
     }
     facade trap_vestibule.south {
       door {

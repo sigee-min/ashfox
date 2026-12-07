@@ -49,14 +49,17 @@ const RETIRED_FILES = Object.freeze([
   ...['msftLod.js', 'lod.js', 'cache.js', 'sharedTextures.js'].map(
     (name) => `scripts/landing/viewer/${name}`,
   ),
+  'library/std/structure/interior/tavern.ashfox',
+  'library/std/structure/interior/workshop.ashfox',
+  'library/std/structure/furnish/seating.ashfox',
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE =
-  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color)\b/g;
+  /\b(?:MSFT_lod|MSFT_screencoverage|KHR_materials_ior|fastSoftware|ASHFOX_NO_POM|LIP_INDICES|isLipLayer|prop_bark_top|prop_leaf_birch|prop_leaf_needle|prop_leaf_frond|emitRecessedHedgeCoreFace|grass_lip|moss_lip|snow_lip|computeCellHullUv|computeCellQuadUv|floraCellQuad|ROAD_BLOCK_PALETTES|synthBuildings|WorldCompiledSynthBuilding|WorldSynthArchetype|drawArchBlade|drawTaperedStroke|drawLeafBlade|drawFernFrond|drawBlossom|paintFallenLog|paintMossyBoulder|fallen_log|mossy_boulder|SUB_SLOTS|parseTopPlaceStmt|parsePlacementStmt|glass_color|TavernBar|HearthDining|SmithyBay|AlchemyStation|BenchRow|FeastTable|HearthBench|ChestRack|PantryShelf|CryptChamber|BossVault|CornerHall|CrossHall|BossGate)\b/g;
 const THREE_POST_LEGACY_RE = /\b(?:EffectComposer|GTAOPass|UnrealBloomPass)\b/g;
 const UNITY_PROPBLOCK_RE = /\b(?:SetPropertyBlock|GetPropertyBlock)\b/g;
 
-const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd)$/u;
+const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd|ashfox)$/u;
 const DUPLICATE_UTILITY_NAMES = new Set(['clamp01', 'fnv1a32', 'mulberry32']);
 
 const normalizePath = (value) => value.replace(/\\/g, '/');
@@ -78,7 +81,7 @@ const productionSourceFiles = (repoRoot) => {
       if (fs.existsSync(path.join(repoRoot, srcRel))) roots.push(srcRel);
     }
   }
-  roots.push('library/sdk', 'scripts/landing');
+  roots.push('library/sdk', 'library/std', 'showcase/assets', 'scripts/landing');
   const files = [];
   for (const relRoot of roots) {
     const absRoot = path.join(repoRoot, relRoot);

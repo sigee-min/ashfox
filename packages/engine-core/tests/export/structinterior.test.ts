@@ -267,7 +267,17 @@ structure cozy_hall {
 
 const testShowcaseInteriorsInGlb = async (): Promise<void> => {
   const compiled = compileShowcaseCoreCached();
-  for (const name of ['tavern', 'blacksmith']) {
+  for (const name of [
+    'tavern',
+    'blacksmith',
+    'stone_chapel',
+    'watchtower',
+    'thatch_cottage',
+    'timber_house',
+    'hay_barn',
+    'dungeon_gate',
+    'mercenary_camp',
+  ]) {
     const entry = compiled.products.find(
       (p) => p.kind === 'structure' && p.entry.entryName === name,
     );

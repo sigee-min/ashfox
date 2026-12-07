@@ -15,9 +15,7 @@ module trap_gate {
     iron_bars = "minecraft:iron_bars";
     plate = "minecraft:stone_pressure_plate";
     heavy_plate = "minecraft:heavy_weighted_pressure_plate";
-    soul_lantern = "minecraft:soul_lantern[hanging=false]";
     torch = "minecraft:torch";
-    gold_trim = "minecraft:gold_block";
   }
 
   export prefab PortcullisGate {
@@ -34,16 +32,5 @@ module trap_gate {
     box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = chiseled; }
     set { at = (1b, 1b, 1b); block = plate; }
     set { at = (0b, 1b, 1b); block = heavy_plate; }
-  }
-
-  export prefab BossGate {
-    box { from = (0b, 0b, 0b); to = (1b, 4b, 1b); block = deepslate; }
-    box { from = (5b, 0b, 0b); to = (6b, 4b, 1b); block = deepslate; }
-    box { from = (0b, 4b, 0b); to = (6b, 4b, 1b); block = chiseled; }
-    set { at = (1b, 3b, 0b); block = gold_trim; }
-    set { at = (5b, 3b, 0b); block = gold_trim; }
-    box { from = (2b, 2b, 0b); to = (4b, 3b, 0b); block = iron_bars; }
-    set { at = (0b, 2b, 1b); block = soul_lantern; }
-    set { at = (6b, 2b, 1b); block = soul_lantern; }
   }
 }

@@ -221,19 +221,19 @@ const grassRes = assertOk(
   'std/model/nature/foliage#GrassTuft',
   'fol_test',
   'models/fol_test.ashfox',
-  `ashfox 1\nmodel fol_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.GrassSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart blade flat { fill = tone; } } }\n  use fol.GrassTuft as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel fol_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.GrassSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart blade flat { fill = tone; } } }\n  use fol.GrassTuft as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 const fernRes = assertOk(
   'std/model/nature/foliage#FernCluster',
   'fern_test',
   'models/fern_test.ashfox',
-  `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond flat { fill = tone; } } }\n  use fol.FernCluster as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel fern_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.FernSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart frond flat { fill = tone; } } }\n  use fol.FernCluster as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 const reedRes = assertOk(
   'std/model/nature/foliage#Reeds',
   'reed_test',
   'models/reed_test.ashfox',
-  `ashfox 1\nmodel reed_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ReedSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stalk box { fill = tone; } chart cattail box { fill = tone; } chart blade flat { fill = tone; } } }\n  use fol.Reeds as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel reed_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ReedSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stalk box { fill = tone; } chart cattail box { fill = tone; } chart blade flat { fill = tone; } } }\n  use fol.Reeds as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertOk(
   'std/model/nature/foliage#FallenLog',
@@ -257,32 +257,32 @@ assertNoFloating(
   'std/model/nature/foliage#BerryBush',
   'bush_test',
   'models/bush_test.ashfox',
-  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart mound_main box { fill = tone; } chart mound_mid box { fill = tone; } chart mound_low box { fill = tone; } chart berry box { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.BushSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_mid flat { fill = tone; } chart leaf_top flat { fill = tone; } chart berry flat { fill = tone; } } }\n  use fol.BerryBush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Bush',
   'plain_bush_test',
   'models/plain_bush_test.ashfox',
-  `ashfox 1\nmodel plain_bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ShrubSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart mound_main box { fill = tone; } chart mound_mid box { fill = tone; } chart mound_low box { fill = tone; } } }\n  use fol.Bush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel plain_bush_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.ShrubSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_mid flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Bush as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Hedge',
   'hedge_test',
   'models/hedge_test.ashfox',
-  `ashfox 1\nmodel hedge_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart hedge_block box { fill = tone; } } }\n  use fol.Hedge as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel hedge_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Hedge as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 assertNoFloating(
   'std/model/nature/foliage#Hedge(1.5)',
   'hedge_scaled_test',
   'models/hedge_scaled_test.ashfox',
-  `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart hedge_block box { fill = tone; } } }\n  use fol.Hedge(hedge_scale = 1.5) as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+  `ashfox 1\nmodel hedge_scaled_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.HedgeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart stem box { fill = tone; } chart leaf_low flat { fill = tone; } chart leaf_top flat { fill = tone; } } }\n  use fol.Hedge(hedge_scale = 1.5) as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
 );
 for (const treeComp of ['OakTree', 'BirchTree', 'PineTree'] as const) {
   assertNoFloating(
     `std/model/nature/foliage#${treeComp}`,
     `${treeComp.toLowerCase()}_test`,
     `models/${treeComp.toLowerCase()}_test.ashfox`,
-    `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = cutout; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart crown_low box { fill = tone; } chart crown_mid box { fill = tone; } chart crown_top box { fill = tone; } } }\n  use fol.${treeComp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
+    `ashfox 1\nmodel ${treeComp.toLowerCase()}_test {\n  import "std/model/motion/nature" as nat;\n  import "std/model/nature/foliage" as fol;\n  settings { density = 16; forward = north; profile = prop; }\n  skeleton = nat.FoliageSkeleton;\n  motions = [nat.wind_sway];\n  surface skin: fol.TreeSurface { material = double; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart bark box { fill = tone; } chart crown_low flat { fill = tone; } chart crown_mid flat { fill = tone; } chart crown_top flat { fill = tone; } } }\n  use fol.${treeComp} as main { skeleton = nat.FoliageRig; skin = skin; }\n}`,
   );
 }
 
@@ -350,10 +350,81 @@ const assertOrthogonalCrossGlb = async (
   assert.ok(dot < 0.02, `${label} exported GLB cards must be ~90° orthogonal (|dot|=${dot})`);
 };
 
+const assertTwoSidedMaskedPlanes = async (
+  label: string,
+  compiled: ReturnType<typeof assertOk>,
+): Promise<void> => {
+  assert.equal(compiled.ok, true);
+  if (!compiled.ok) return;
+  const prod = compiled.products.find((p) => p.kind === 'model');
+  assert.ok(prod && prod.kind === 'model');
+  const planes = Object.values(prod.model.scene.nodes).filter((n) => n.kind === 'plane');
+  assert.ok(planes.length > 0, `${label} must emit plane nodes`);
+  for (const plane of planes) {
+    assert.equal(plane.sidedness, 'double', `${label} plane ${plane.id} must be double-sided`);
+    assert.equal(plane.faces.front.enabled, true);
+    assert.equal(plane.faces.back.enabled, true);
+  }
+  const glb = await compileModelGlbBytes(compiledModelToProjectDocument(prod.model));
+  const { doc, bin } = parseGlb(glb);
+  const mats = (doc as { materials?: { alphaMode?: string; doubleSided?: boolean }[] }).materials;
+  assert.ok(
+    mats?.some((m) => m.alphaMode === 'MASK'),
+    `${label} exported GLB must preserve alphaMode: 'MASK' for foliage planes`,
+  );
+  const normals: [number, number, number][] = [];
+  for (let mi = 0; mi < doc.meshes.length; mi += 1) {
+    const node = doc.nodes.find((n) => n.mesh === mi) ?? { mesh: mi };
+    for (let pi = 0; pi < doc.meshes[mi]!.primitives.length; pi += 1) {
+      const m = decodePrimitive(doc, bin, node, pi);
+      for (let t = 0; t < m.indices.length; t += 3) {
+        const [a, b, c] = [m.indices[t]! * 3, m.indices[t + 1]! * 3, m.indices[t + 2]! * 3];
+        const e1 = [
+          m.positions[b]! - m.positions[a]!,
+          m.positions[b + 1]! - m.positions[a + 1]!,
+          m.positions[b + 2]! - m.positions[a + 2]!,
+        ];
+        const e2 = [
+          m.positions[c]! - m.positions[a]!,
+          m.positions[c + 1]! - m.positions[a + 1]!,
+          m.positions[c + 2]! - m.positions[a + 2]!,
+        ];
+        const nx = e1[1]! * e2[2]! - e1[2]! * e2[1]!;
+        const ny = e1[2]! * e2[0]! - e1[0]! * e2[2]!;
+        const nz = e1[0]! * e2[1]! - e1[1]! * e2[0]!;
+        const len = Math.hypot(nx, ny, nz);
+        if (len > 1e-6) normals.push([nx / len, ny / len, nz / len]);
+      }
+    }
+  }
+  const hasOppositeNormalPair = normals.some((n) =>
+    normals.some((o) => n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < -0.99),
+  );
+  assert.ok(
+    hasOppositeNormalPair,
+    `${label} exported GLB must emit opposing front/back triangles for two-sided foliage visibility`,
+  );
+};
+
 const verifyFoliageCrossGlbs = async (): Promise<void> => {
-  await assertOrthogonalCrossGlb('GrassTuft', grassRes, 4);
-  await assertOrthogonalCrossGlb('FernCluster', fernRes, 4);
+  await assertOrthogonalCrossGlb('GrassTuft', grassRes, 8);
+  await assertOrthogonalCrossGlb('FernCluster', fernRes, 8);
   await assertOrthogonalCrossGlb('Reeds', reedRes);
+  await assertTwoSidedMaskedPlanes('GrassTuft', grassRes);
+  const berrySrc = fs.readFileSync(
+    path.join(
+      path.resolve(__dirname, '../../../..'),
+      'showcase/assets/models/berry_thicket.ashfox',
+    ),
+    'utf8',
+  );
+  const berryRes = assertOk(
+    'showcase/assets/models/berry_thicket',
+    'berry_thicket',
+    'models/berry_thicket.ashfox',
+    berrySrc,
+  );
+  await assertTwoSidedMaskedPlanes('berry_thicket', berryRes);
   assert.ok(
     fs.statSync(path.join(STD_DIR, 'model', 'nature', 'foliage.ashfox')).size <= 20000,
     'foliage.ashfox stays <= 20,000 bytes',

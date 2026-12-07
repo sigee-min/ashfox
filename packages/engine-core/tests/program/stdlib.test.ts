@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 143, `Expected 143 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 140, `Expected 140 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 143);
+assert.equal(listVirtualLibraries(virtualLibs).length, 140);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 27);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
@@ -388,11 +388,8 @@ for (const [spec, voice, amb] of soundCases) {
 const structureCases: readonly [string, string][] = [
   ['std/structure/arch/medieval', 'StoneArchway'],
   ['std/structure/dungeon/corridor', 'StraightHall'],
-  ['std/structure/dungeon/chamber', 'CryptChamber'],
+  ['std/structure/dungeon/chamber', 'TorchSconce'],
   ['std/structure/dungeon/trap_gate', 'PortcullisGate'],
-  ['std/structure/interior/tavern', 'TavernBar'],
-  ['std/structure/interior/workshop', 'SmithyBay'],
-  ['std/structure/furnish/seating', 'FeastTable'],
   ['std/structure/furnish/storage', 'BarrelStack'],
   ['std/structure/furnish/lighting', 'LanternPost'],
 ];
