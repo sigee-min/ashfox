@@ -73,7 +73,7 @@ const attachViewerPayload = (
       structure: {
         id: s.id,
         size: s.grid.size,
-        glb: Buffer.from(buildStructureGlbBytes(s, { includeLods: false })).toString('base64'),
+        glb: buildStructureGlbBytes(s, { includeLods: false }),
         playableMeta: s.playableMeta,
         floors: s.grid.floors,
         rooms: s.grid.rooms,
@@ -94,7 +94,7 @@ const attachViewerPayload = (
     return {
       ...base,
       vfx: {
-        glb: Buffer.from(emitVfxGlb(vfx)).toString('base64'),
+        glb: emitVfxGlb(vfx),
         durationSeconds: vfx.durationSeconds,
         loop: vfx.loop,
         flipbookManifest: vfx.flipbookManifest,

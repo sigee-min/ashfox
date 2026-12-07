@@ -297,9 +297,7 @@ const validatePlaneNode = (
   path: string,
   context: ContractContext,
 ): void => {
-  if (hasOwn(record, 'basis')) {
-    validatePlaneBasis(record.basis, `${path}.basis`, context);
-  }
+  validatePlaneBasis(record.basis, `${path}.basis`, context);
   expectNumericTuple(record.size, 2, `${path}.size`, context);
   expectLiteral(record.sidedness, ['front', 'double'], `${path}.sidedness`, context);
   expectString(record.coverageId, `${path}.coverageId`, context);

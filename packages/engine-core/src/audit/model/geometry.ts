@@ -99,9 +99,7 @@ const cubeLocalPoint = (node: CubeNode, point: Vec3): Vec3 => {
 };
 
 const planeLocalPoint = (node: PlaneNode, u: number, v: number, n: number): Vec3 => {
-  const ux = node.basis?.uAxis ?? [1, 0, 0];
-  const vx = node.basis?.vAxis ?? [0, 1, 0];
-  const nx = node.basis?.normal ?? [0, 0, 1];
+  const { uAxis: ux, vAxis: vx, normal: nx } = node.basis;
   const p = node.transform.pivot;
   return [
     ux[0] * (u - p[0]) + vx[0] * (v - p[1]) + nx[0] * (n - p[2]),

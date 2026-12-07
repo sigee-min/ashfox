@@ -14,7 +14,7 @@ import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } fro
 import {
   applyAshfoxLoop,
   isAshfoxLoopClip,
-  prepareAshfoxTemplate as prepareAshfoxScene,
+  prepareAshfoxTemplate,
 } from '../../../library/sdk/three/v185/glbPrepare';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 
@@ -139,7 +139,7 @@ export const compileRenderModelGlb = async (
 
 /**
  * Compiles `document` through canonical `.glb` (`compileModelGlbBytes` -> `GLTFLoader` ->
- * `prepareAshfoxScene`), applies optional debug overlays, and drives clips via `THREE.AnimationMixer`.
+ * `prepareAshfoxTemplate`), applies optional debug overlays, and drives clips via `THREE.AnimationMixer`.
  */
 export const loadModelGlbScene = async (
   document: ProjectDocument,
@@ -151,7 +151,7 @@ export const loadModelGlbScene = async (
     preservePartNodes: options.preservePartNodes,
   });
   const gltf = await parseGlbBytes(glbBytes);
-  prepareAshfoxScene(gltf.scene);
+  prepareAshfoxTemplate(gltf.scene);
   const voxelScale = options.voxelScale !== false;
   const root = new THREE.Group();
   root.name = 'ashfoxGlbModelRoot';

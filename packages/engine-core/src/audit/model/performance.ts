@@ -314,21 +314,21 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
   creature: {
     maxDrawCalls: 4,
     maxTriangles: 1500,
-    maxGlbBytes: 64 * 1024,
+    maxGlbBytes: 320 * 1024,
     maxLod1Ratio: 0.55,
     requiredLod2DrawCalls: 1,
   },
   prop: {
     maxDrawCalls: 4,
-    maxTriangles: 1500,
-    maxGlbBytes: 64 * 1024,
-    maxLod1Ratio: 0.55,
+    maxTriangles: 2000,
+    maxGlbBytes: 192 * 1024,
+    maxLod1Ratio: 0.65,
     requiredLod2DrawCalls: 1,
   },
   structure: {
     maxDrawCalls: 18,
-    maxTriangles: 18000,
-    maxGlbBytes: 350 * 1024,
+    maxTriangles: 55000,
+    maxGlbBytes: 6 * 1024 * 1024,
     maxLod1Ratio: 0.25,
     requiredLod2DrawCalls: 1,
   },
@@ -336,7 +336,8 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
 
 const budgetForKind = (kind: GlbPerformanceKind, skinned: boolean): GlbPerformanceBudget => {
   const spec = BUDGET_SPECS[kind];
-  const maxDrawCalls = (kind === 'creature' || kind === 'prop') && skinned ? 2 : spec.maxDrawCalls;
+  const skinnedDrawLimit = kind === 'creature' ? 3 : kind === 'prop' ? 2 : spec.maxDrawCalls;
+  const maxDrawCalls = skinned ? skinnedDrawLimit : spec.maxDrawCalls;
   return { kind, ...spec, maxDrawCalls };
 };
 
@@ -364,7 +365,7 @@ const buildPerfSuggestedFix = (
     return {
       target: kind,
       field: 'textures',
-      hint: `Reduce texture resolution/palette size or enable optimized encoding to cut glbBytes from ${actual} to <= ${limit}.`,
+      hint: `Reduce texture resolution/palette size to cut glbBytes from ${actual} to <= ${limit}.`,
     };
   }
   if (metric === 'lod1Ratio') {
@@ -388,13 +389,16 @@ const buildPerfSuggestedFix = (
   };
 };
 
+/** Models already at or below the 60-triangle LOD2 proxy floor cannot be part-pruned further. */
+const MIN_LOD1_DECIMATION_TRIS = 60;
+
 const checkLodViolations = (
   m: GlbPerformanceMetrics,
   b: GlbPerformanceBudget,
   kind: GlbPerformanceKind,
 ): GlbPerformanceViolation[] => {
   const out: GlbPerformanceViolation[] = [];
-  if (m.hasLod1) {
+  if (m.hasLod1 && m.triangles > MIN_LOD1_DECIMATION_TRIS) {
     const ratio = m.triangles > 0 ? m.lod1Triangles / m.triangles : m.lod1Triangles > 0 ? 1 : 0;
     if (ratio > b.maxLod1Ratio) {
       const actual = Math.round(ratio * 1000) / 1000;

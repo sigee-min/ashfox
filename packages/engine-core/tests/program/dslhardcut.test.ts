@@ -126,7 +126,7 @@ const modelBlockOutputs = parseAssetSource(
   `ashfox 1
 model marker {
   outputs {
-    glb encoding = optimized;
+    glb;
     java_block namespace = "demo" path = "props/marker";
   }
   settings { density = 16; forward = north; profile = prop; }
@@ -142,9 +142,19 @@ const validatedModelBlock = validateAssetDeclarations(
   'marker.ashfox',
 );
 assert.deepEqual(validatedModelBlock.outputs, [
-  { format: 'glb', encoding: 'optimized' },
+  { format: 'glb' },
   { format: 'java_block', namespace: 'demo', modelPath: 'props/marker' },
 ]);
+assert.throws(
+  () =>
+    validateAssetDeclarations(
+      'model',
+      [{ format: 'glb', attributes: { encoding: 'optimized' } }],
+      [],
+      'marker.ashfox',
+    ),
+  /Unknown output attribute "encoding"/u,
+);
 
 const modelListOutputs = parseAssetSource(
   `ashfox 1
@@ -165,10 +175,9 @@ assert.deepEqual(
   parseWorldSource(wrapWorld('outputs = [glb];'), 'w.ashfox').outputs.map((o) => o.format),
   ['glb'],
 );
-assert.deepEqual(
-  parseWorldSource(wrapWorld('outputs { glb encoding = optimized; }'), 'w.ashfox').outputs,
-  [{ format: 'glb', attributes: { encoding: 'optimized' } }],
-);
+assert.deepEqual(parseWorldSource(wrapWorld('outputs { glb; }'), 'w.ashfox').outputs, [
+  { format: 'glb', attributes: {} },
+]);
 
 const spriteOut = parseSpriteSource(
   `ashfox 1

@@ -256,7 +256,7 @@ export const compileMergedModelGltf = (
   let skinned = allPrimitives.filter((p) => p.jointId !== null);
   let statics = allPrimitives.filter((p) => p.jointId === null);
   const rootBoneId =
-    opts.optimized && skinned.length > 0 && statics.length > 0
+    skinned.length > 0 && statics.length > 0
       ? findStaticRootBoneId(doc, nodes, nodeIdx, animated)
       : null;
   if (rootBoneId !== null) {

@@ -64,10 +64,11 @@ const javaBundle = (document: ProjectDocument, options: Record<string, unknown> 
       }),
     /exportAdapter\.parent/u,
   );
-  // Block items get both the legacy item model and the 1.21.4+ item definition.
-  assert.deepEqual(jsonFile(bundle, 'assets/minecraft/models/item/stone.json'), {
-    parent: 'minecraft:block/stone',
-  });
+  // Block items emit only the canonical 1.21.11 item definition (no legacy models/item duplicate).
+  assert.equal(
+    bundle.files.some((f) => f.path === 'assets/minecraft/models/item/stone.json'),
+    false,
+  );
   assert.deepEqual(jsonFile(bundle, 'assets/minecraft/items/stone.json'), {
     model: { type: 'minecraft:model', model: 'minecraft:block/stone' },
   });

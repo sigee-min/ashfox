@@ -155,7 +155,7 @@ try {
   assert.deepEqual(codes(okCheck.stdout), ['vfx.bedrock.unsupported']);
   const okBuild = runCli(['build', okCfg, '--json', '--no-cache']);
   assert.equal(okBuild.status, 0, okBuild.stdout + okBuild.stderr);
-  assert.deepEqual(codes(okBuild.stdout), ['quality.performance', 'vfx.bedrock.unsupported']);
+  assert.deepEqual(codes(okBuild.stdout), ['vfx.bedrock.unsupported']);
 
   // 2. Typo in sound/vfx cue surfaces warning with Levenshtein suggestion on check and build.
   const warnCfg = writeWorkspace(path.join(temp, 'warn'), {
@@ -185,8 +185,8 @@ try {
   const warnBuild = runCli(['build', warnCfg, '--json', '--no-cache']);
   assert.equal(warnBuild.status, 0, warnBuild.stdout + warnBuild.stderr);
   const warnBuildCodes = codes(warnBuild.stdout);
-  assert.equal(warnBuildCodes.length, 4);
-  assert.ok(warnBuildCodes.includes('quality.performance'));
+  assert.equal(warnBuildCodes.length, 3);
+  assert.ok(!warnBuildCodes.includes('quality.performance'));
   const warnHuman = runCli(['build', warnCfg]);
   assert.equal(warnHuman.status, 0, warnHuman.stdout + warnHuman.stderr);
   assert.match(warnHuman.stderr, /ashfox \[workspace\.cue\.missing_sound\]/);

@@ -2,14 +2,6 @@ import * as THREE from 'three';
 
 const EXPRESSION_VARIANT_TAG = 'expression-variant';
 const EXPRESSION_KEY_PREFIX = 'expression:';
-const GROUP_MARKERS = new Set([
-  'variant_group',
-  'expression',
-  'expression_slot',
-  'expression-variant',
-]);
-const UNDERSCORE_VARIANT_RE =
-  /(?:^|_)(?:variant_group|expression)_([a-z0-9-]+?)(?:_(?:left|right))?$/iu;
 
 /** Resolved glTF expression-variant target tracked for canonical clip-switch reset. */
 interface GltfExpressionVariantTarget {
@@ -25,61 +17,28 @@ interface AshfoxNodeUserData {
   readonly name?: unknown;
 }
 
-const rawObjectName = (object: THREE.Object3D, userData: AshfoxNodeUserData): string => {
-  if (typeof userData.ashfoxId === 'string' && userData.ashfoxId.length > 0) {
-    return userData.ashfoxId;
-  }
-  if (typeof userData.name === 'string' && userData.name.length > 0) {
-    return userData.name;
-  }
-  return object.name || '';
-};
-
-const variantFromPathSegments = (rawName: string): string | null => {
-  const segments = rawName.split(/[/:|]+/).filter(Boolean);
-  let markerIdx = -1;
-  for (let i = 0; i < segments.length; i += 1) {
-    if (GROUP_MARKERS.has(segments[i]!.toLowerCase())) markerIdx = i;
-  }
-  if (markerIdx < 0 || markerIdx >= segments.length - 1) return null;
-  const last = segments[segments.length - 1]!;
-  const hasSideSuffix = (last === 'left' || last === 'right') && segments.length - 2 > markerIdx;
-  return (hasSideSuffix ? segments[segments.length - 2]! : last).toLowerCase();
-};
-
-const variantFromTagOrName = (tags: readonly unknown[], rawName: string): string | null => {
+const variantFromTags = (tags: readonly unknown[]): string | null => {
   for (const tag of tags) {
     if (typeof tag === 'string' && tag.startsWith(EXPRESSION_KEY_PREFIX)) {
       return tag.slice(EXPRESSION_KEY_PREFIX.length).toLowerCase();
     }
   }
-  const segments = rawName.split(/[/:|]+/).filter(Boolean);
-  const last = segments[segments.length - 1];
-  if (!last) return null;
-  const hasSideSuffix = (last === 'left' || last === 'right') && segments.length >= 2;
-  return (hasSideSuffix ? segments[segments.length - 2]! : last).toLowerCase();
+  return null;
 };
 
-/** Identify whether a Three.js glTF object represents an `expression-variant` node. */
+/** Identify whether a Three.js glTF object represents an `expression-variant` node via `ashfoxTags`. */
 export const resolveGltfExpressionVariant = (
   object: THREE.Object3D,
 ): { readonly isNeutral: boolean } | null => {
   const userData = (object.userData ?? {}) as AshfoxNodeUserData;
-  const rawName = rawObjectName(object, userData);
-  if (Array.isArray(userData.ashfoxTags) && userData.ashfoxTags.includes(EXPRESSION_VARIANT_TAG)) {
-    const variant = variantFromTagOrName(userData.ashfoxTags, rawName);
-    return { isNeutral: variant === 'neutral' };
+  if (
+    !Array.isArray(userData.ashfoxTags) ||
+    !userData.ashfoxTags.includes(EXPRESSION_VARIANT_TAG)
+  ) {
+    return null;
   }
-  if (!rawName) return null;
-  const pathVariant = variantFromPathSegments(rawName);
-  if (pathVariant !== null) {
-    return { isNeutral: pathVariant === 'neutral' };
-  }
-  const match = UNDERSCORE_VARIANT_RE.exec(rawName);
-  if (match?.[1]) {
-    return { isNeutral: match[1].toLowerCase() === 'neutral' };
-  }
-  return null;
+  const variant = variantFromTags(userData.ashfoxTags);
+  return variant === null ? null : { isNeutral: variant === 'neutral' };
 };
 
 const collectMatchNames = (object: THREE.Object3D, userData: AshfoxNodeUserData): string[] => {

@@ -43,14 +43,6 @@ const createAshfoxGltfLoader = (): GLTFLoader => {
   return registerSharedTextures(loader);
 };
 
-/** Decodes a base64 `.glb` payload into raw bytes in either browser or Node runtimes. */
-export const decodeBase64Glb = (base64: string): Uint8Array => {
-  const bin = atob(base64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-};
-
 /** Parses raw `.glb` bytes through `GLTFLoader` + `MeshoptDecoder`. */
 export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
   const g = globalThis as { self?: typeof globalThis };

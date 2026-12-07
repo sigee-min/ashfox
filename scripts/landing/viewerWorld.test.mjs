@@ -436,7 +436,10 @@ try {
           loadGlb: async () => {
             const g = new THREE.Group();
             [0, 1, 2].forEach((t) => {
-              const tier = Object.assign(new THREE.Group(), { name: `c_0_0_LOD${t}` });
+              const tier = Object.assign(new THREE.Group(), {
+                name: `c_0_0_LOD${t}`,
+                userData: { ashfoxTier: t },
+              });
               tier.add(mk(`c_0_0_lod${t}`, new THREE.PlaneGeometry(4, 4), terrainMats[t]));
               g.add(tier);
             });

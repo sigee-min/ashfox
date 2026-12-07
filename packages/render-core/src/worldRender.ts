@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { prepareAshfoxTemplate as prepareAshfoxScene } from '../../../library/sdk/three/v185/glbPrepare';
+import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
 import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers';
 import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo';
 import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost';
@@ -23,7 +23,7 @@ const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THR
     loader.load(
       url,
       (gltf) => {
-        prepareAshfoxScene(gltf.scene);
+        prepareAshfoxTemplate(gltf.scene);
         resolve({ scene: gltf.scene });
       },
       undefined,

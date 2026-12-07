@@ -199,21 +199,16 @@ export const compileGltfTextures = (
     gltfTextures: [] as GltfTexture[],
   };
   const usage = collectNodeTextureUsage(document);
-  const packed = options.packMegaAtlas
-    ? packModelMegaAtlases(
-        document,
-        textures,
-        usage,
-        writer,
-        options.resolvedTextures,
-        acc,
-        materialByTextureId,
-        singleSidedMaterialByTextureId,
-      )
-    : {
-        packedTextureIds: new Set<string>(),
-        uvRectByTextureId: new Map<string, MegaAtlasRect>(),
-      };
+  const packed = packModelMegaAtlases(
+    document,
+    textures,
+    usage,
+    writer,
+    options.resolvedTextures,
+    acc,
+    materialByTextureId,
+    singleSidedMaterialByTextureId,
+  );
   textures.forEach((texture) => {
     if (packed.packedTextureIds.has(texture.id)) return;
     compileSingleGltfTexture(

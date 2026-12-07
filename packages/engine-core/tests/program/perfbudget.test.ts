@@ -205,8 +205,22 @@ const testPerformanceInspectionAndBudgets = (): void => {
   );
   assert.ok(m.estimatedVramBytes >= Math.round(32 * 32 * 4 * 1.33));
   assert.equal(evaluateGlbPerformance(okCreature, 'creature').passed, true);
+  assert.equal(
+    evaluateGlbPerformance(
+      buildSyntheticGlb({ lod0Tris: 200, lod0Prims: 3, skinned: true }),
+      'creature',
+    ).passed,
+    true,
+  );
+  assert.equal(
+    evaluateGlbPerformance(
+      buildSyntheticGlb({ lod0Tris: 200, lod0Prims: 3, skinned: true }),
+      'prop',
+    ).passed,
+    false,
+  );
   const drawFail = evaluateGlbPerformance(
-    buildSyntheticGlb({ lod0Tris: 200, lod0Prims: 3, skinned: true }),
+    buildSyntheticGlb({ lod0Tris: 200, lod0Prims: 4, skinned: true }),
     'creature',
   );
   assert.equal(drawFail.passed, false);
@@ -218,7 +232,7 @@ const testPerformanceInspectionAndBudgets = (): void => {
       lod0Prims: 1,
       lod1Tris: 1000,
       lod2Prims: 2,
-      padBytes: 66 * 1024,
+      padBytes: 325 * 1024,
     }),
     'creature',
   );

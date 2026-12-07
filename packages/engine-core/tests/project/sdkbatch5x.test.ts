@@ -33,11 +33,39 @@ assert.match(cs, /0\.42f,\s*0\.16f,\s*0\.0f/);
 assert.match(cs, /AddComponent<LODGroup>\(\)/);
 assert.match(cs, /lg\.SetLODs\(lods\)/);
 assert.match(cs, /lg\.RecalculateBounds\(\)/);
-assert.match(cs, /_LOD2[\s\S]*ShadowCastingMode\.Off/);
-assert.match(cs, /world_horizon[\s\S]*ShadowCastingMode\.Off/);
-assert.match(cs, /_interior_props[\s\S]*ShadowCastingMode\.Off/);
-assert.match(cs, /world_flora[\s\S]*ShadowCastingMode\.Off/);
+assert.match(cs, /IsUnderLodTier\([\s\S]*2\)[\s\S]*ShadowCastingMode\.Off/);
+assert.match(cs, /IsUnderRole\([\s\S]*"horizon"\)[\s\S]*ShadowCastingMode\.Off/);
+assert.match(cs, /IsUnderRole\([\s\S]*"interior_props"\)[\s\S]*ShadowCastingMode\.Off/);
+assert.match(cs, /world_flora_mask[\s\S]*ShadowCastingMode\.Off/);
 assert.match(cs, /world_leaf_block[\s\S]*ShadowCastingMode\.Off/);
+assert.equal(
+  cs.includes('IsUnderNamedSuffix'),
+  false,
+  'Unity must not guess via IsUnderNamedSuffix',
+);
+assert.equal(
+  cs.includes('StartsWith("world_flora")'),
+  false,
+  'Unity must use exact canonical flora material names',
+);
+assert.equal(
+  gd.includes('begins_with("world_flora")'),
+  false,
+  'Godot must use exact canonical flora material names',
+);
+assert.match(cs, /ashfoxTier/);
+assert.match(cs, /ashfoxRole/);
+assert.match(cs, /ashfoxCastShadow/);
+assert.match(cs, /AttachNodeMetaFromGlb\(GameObject root, byte\[\] glb\)/);
+assert.match(cs, /AttachNodeMetaFromGltfJson\(GameObject root, string json\)/);
+assert.match(cs, /AddComponent<AshfoxNodeMeta>\(\)/);
+assert.match(cs, /public static int AttachGlbNodeMeta\(GameObject root, byte\[\] glb\)/);
+assert.match(cs, /RegisterChunk\([^)]*byte\[\] glb = null\)/);
+assert.match(cs, /ConfigureStaticHierarchy\(GameObject root, byte\[\] glb = null\)/);
+assert.match(cs, /StampNodeMeta\(horizonGo\.transform, "horizon"\)/);
+assert.match(gd, /ashfoxTier/);
+assert.match(gd, /ashfoxRole/);
+assert.match(gd, /ashfoxCastShadow/);
 assert.match(cs, /InteriorCullDistanceM\s*=\s*64f/);
 assert.match(cs, /FloraCullDistanceM\s*=\s*132f/);
 assert.match(cs, /!IsGroundFloraRenderer\(/);

@@ -340,12 +340,17 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
     );
   };
   const baseLod0 = parsed.nodes.find((n) => n.name === 'red_fox_LOD0')!;
+  const baseLod1 = parsed.nodes.find((n) => n.name === 'red_fox_LOD1')!;
   assert.ok(countMeshesInSubtree(lod0) >= 1, 'LOD0 emits merged skinned+static geometry');
   assert.ok(
     countPositions(hybridDocJson, lod0) > countPositions(parsed, baseLod0),
     'LOD0 includes static_pedestal vertices',
   );
-  assert.ok(countMeshesInSubtree(lod1) >= 2, 'LOD1 should include both skinned and static meshes');
+  assert.ok(countMeshesInSubtree(lod1) >= 1, 'LOD1 emits merged skinned+static geometry');
+  assert.ok(
+    countPositions(hybridDocJson, lod1) > countPositions(parsed, baseLod1),
+    'LOD1 includes static_pedestal vertices',
+  );
 };
 
 const testSelectCubesCursor = (): void => {

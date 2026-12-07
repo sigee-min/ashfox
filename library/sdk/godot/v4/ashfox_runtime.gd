@@ -914,24 +914,16 @@ class AshfoxWorldHandle:
 		return null
 
 	static func _is_under_interior_props(n: Node, stop: Node) -> bool:
-		var cur := n
-		while cur != null and cur != stop:
-			if cur.name.ends_with("_interior_props"):
-				return true
-			cur = cur.get_parent()
-		return false
+		return AshfoxWorldBatch.is_under_role(n, stop, "interior_props")
 
 	static func _is_horizon_or_lod2(mi: MeshInstance3D) -> bool:
-		if mi.name.contains("_LOD2") or mi.name.contains("world_horizon"):
-			return true
-		var p := mi.get_parent()
-		return p != null and p.name.contains("_LOD2")
+		return AshfoxWorldBatch.is_under_lod_tier(mi, null, 2) or AshfoxWorldBatch.is_under_role(mi, null, "horizon") or AshfoxWorldBatch.has_no_shadow_extra(mi)
 
 	static func _canonical_mat_key(mi: MeshInstance3D, mat: Material) -> String:
 		var mname: String = mat.resource_name if mat != null and not mat.resource_name.is_empty() else ""
 		if mname.is_empty():
 			return ""
-		var lod12: bool = mi.name.contains("_LOD1") or mi.name.contains("_LOD2")
+		var lod12: bool = AshfoxWorldBatch.is_under_lod_tier(mi, null, 1) or AshfoxWorldBatch.is_under_lod_tier(mi, null, 2)
 		return mname + ("|lod12" if lod12 else "|lod0")
 
 	func _ensure_water_grid() -> void:
@@ -943,10 +935,7 @@ class AshfoxWorldHandle:
 		_water_grid_y.fill(NAN)
 
 	static func _is_lod12_water(mi: MeshInstance3D) -> bool:
-		if mi.name.contains("_LOD1") or mi.name.contains("_LOD2"):
-			return true
-		var p := mi.get_parent()
-		return p != null and (p.name.contains("_LOD1") or p.name.contains("_LOD2"))
+		return AshfoxWorldBatch.is_under_lod_tier(mi, null, 1) or AshfoxWorldBatch.is_under_lod_tier(mi, null, 2)
 
 	static func _point_in_tri_2d(px: float, pz: float, a: Vector3, b: Vector3, c: Vector3) -> bool:
 		var d0: float = (px - b.x) * (a.z - b.z) - (a.x - b.x) * (pz - b.z)
@@ -1101,9 +1090,10 @@ class AshfoxWorldHandle:
 					_water_meshes.append(mi)
 					_stamp_water_mesh(mi)
 				else:
+					var role: String = AshfoxWorldBatch.node_role(cur)
 					var surf_count: int = maxi(1, _surface_count(mi))
-					var is_ground_flora := cur.name.ends_with("_flora")
-					var is_leaf_block := false
+					var is_ground_flora := role == "flora_ground"
+					var is_leaf_block := role == "leaf_shell"
 					var has_shadow_surf := false
 					var any_micro := false
 					var any_flora := false
@@ -1118,16 +1108,17 @@ class AshfoxWorldHandle:
 									base_mat = shared
 							else:
 								_shared_chunk_mats[ckey] = base_mat
-						var is_ground_s := cur.name.ends_with("_flora") or (base_mat != null and base_mat.resource_name.begins_with("world_flora_mask"))
-						var is_leaf_s := base_mat != null and base_mat.resource_name.begins_with("world_leaf_block")
-						var is_scatter_s := base_mat != null and base_mat.resource_name.begins_with("world_scatter")
+						var mat_name: String = base_mat.resource_name if base_mat != null else ""
+						var is_ground_s := role == "flora_ground" or mat_name == "world_flora_mask"
+						var is_leaf_s := role == "leaf_shell" or mat_name == "world_leaf_block"
+						var is_scatter_s := mat_name == "world_scatter"
 						if is_ground_s:
 							is_ground_flora = true
 						if is_leaf_s:
 							is_leaf_block = true
 						if not is_ground_s and not is_leaf_s:
 							has_shadow_surf = true
-						var is_prop := cur.name.ends_with("_flora") == false and (cur.name.begins_with("scatter_") or cur.name.begins_with("inst_") or cur.name.begins_with("village_"))
+						var is_prop := role == "scatter_solid" or role == "leaf_shell" or role == "structure_shell" or is_scatter_s
 						if is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M:
 							any_micro = true
 						if base_mat is ShaderMaterial:
@@ -1146,7 +1137,7 @@ class AshfoxWorldHandle:
 									if not skey.begins_with("|"):
 										_shared_chunk_mats[skey] = sm
 							_track_flora_mat(_surface_mat(mi, s))
-						elif is_ground_s or is_leaf_s or (base_mat != null and base_mat.resource_name.begins_with("world_flora")):
+						elif is_ground_s or is_leaf_s:
 							any_flora = true
 							var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
 							if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
@@ -1387,11 +1378,11 @@ class AshfoxWorldHandle:
 	static func _is_water_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
 			return false
-		if node.name.ends_with("_water"):
+		if AshfoxWorldBatch.is_under_role(node, null, "water"):
 			return true
 		var mi := node as MeshInstance3D
 		var mat := mi.get_active_material(0)
-		return mat != null and mat.resource_name.begins_with("world_water")
+		return mat != null and (mat.resource_name == "world_water" or mat.resource_name == "world_water_cascade")
 
 	func _apply_water_material_cached(mat: Material) -> void:
 		if mat == null:
@@ -1443,12 +1434,13 @@ class AshfoxWorldHandle:
 		return mi.mesh.surface_get_material(s) if mi.mesh != null else null
 
 	static func _is_flora_mat(mat: Material) -> bool:
-		return mat != null and (mat.resource_name.begins_with("world_flora_mask") or mat.resource_name.begins_with("world_leaf_block") or mat.resource_name.begins_with("world_scatter"))
+		return mat != null and (mat.resource_name == "world_flora_mask" or mat.resource_name == "world_leaf_block" or mat.resource_name == "world_scatter")
 
 	static func _is_flora_mesh(node: Node) -> bool:
 		if not (node is MeshInstance3D):
 			return false
-		if node.name.ends_with("_flora"):
+		var role: String = AshfoxWorldBatch.node_role(node)
+		if role == "flora_ground" or role == "leaf_shell":
 			return true
 		var mi := node as MeshInstance3D
 		for s in range(_surface_count(mi)):

@@ -1,6 +1,5 @@
 import { cross3 } from '../../math/vec3';
-import { canonicalMinecraftRotation } from '../../model';
-import type { CubeFace, PlaneFaceDirection, PlaneNode, Vec2, Vec3 } from '../../model';
+import type { CubeFace, PlaneFaceDirection, PlaneNode, Vec2 } from '../../model';
 
 interface MinecraftPlaneLowering {
   readonly origin: [number, number, number];
@@ -44,7 +43,7 @@ export const canonicalPlaneTextureUvTransform = (
   if (!face.enabled || face.uv === undefined) return undefined;
   const width = face.uv[2] - face.uv[0];
   const height = face.uv[3] - face.uv[1];
-  const orientation = plane.basis?.orientation;
+  const orientation = plane.basis.orientation;
   const rotation = (((face.rotation ?? 0) + (orientation === 'rotate-90' ? 90 : 0)) % 360) as
     0 | 90 | 180 | 270;
   return Object.freeze({
@@ -98,7 +97,6 @@ export const canonicalPlaneTextureUvCorners = (
  * frame.  The table is deliberately exhaustive: geometry orientation must
  * never be inferred from a UV transform or from the first matching axis. */
 const canonicalPlaneRotation = (plane: PlaneNode): [number, number, number] => {
-  if (plane.basis === undefined) return [...plane.transform.rotation];
   const { normal, uAxis, vAxis } = plane.basis;
   const validAxis = (axis: readonly number[]): boolean =>
     axis.length === 3 &&
@@ -157,26 +155,6 @@ const addScaled = (
 
 /** Lower a canonical chart to one Bedrock zero-depth element. */
 export const lowerCanonicalPlane = (plane: PlaneNode): MinecraftPlaneLowering => {
-  if (plane.basis === undefined) {
-    const from = plane.transform.position;
-    const to: Vec3 = [from[0] + plane.size[0], from[1] + plane.size[1], from[2]];
-    const rotation = plane.transform.rotation;
-    const hasRotation = rotation.some((value) => Math.abs(value) > 0.000001);
-    return Object.freeze({
-      origin: [negate(to[0]), from[1], from[2]] as [number, number, number],
-      size: [plane.size[0], plane.size[1], 0] as [number, number, number],
-      ...(hasRotation
-        ? {
-            pivot: [
-              negate(plane.transform.pivot[0] + plane.transform.position[0]),
-              plane.transform.pivot[1] + plane.transform.position[1],
-              plane.transform.pivot[2] + plane.transform.position[2],
-            ] as [number, number, number],
-            rotation: canonicalMinecraftRotation(rotation),
-          }
-        : {}),
-    });
-  }
   const { basis } = plane;
   const chartOrigin = addScaled(
     addScaled(

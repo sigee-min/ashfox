@@ -24,7 +24,7 @@ try {
         import * as THREE from 'three';
         export { THREE };
         export {
-          prepareAshfoxScene,
+          prepareAshfoxTemplate as renderCorePrepareTemplate,
           isAshfoxLoopClip,
           applyAshfoxLoop,
         } from ${src('packages/render-core/src/index.ts')};
@@ -97,7 +97,7 @@ try {
   {
     const preview = fixture();
     const shipped = fixture();
-    P.prepareAshfoxScene(preview);
+    P.renderCorePrepareTemplate(preview);
     SDK.prepareAshfoxTemplate(shipped);
     const state = snapshot(preview);
     assert.deepEqual(state, snapshot(shipped), 'preview and SDK material state differ');

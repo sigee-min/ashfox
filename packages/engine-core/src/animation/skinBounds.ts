@@ -68,9 +68,7 @@ const cubeLocalCorners = (node: CubeNode): readonly Vec3[] => {
 };
 
 const planeLocalCorners = (node: PlaneNode): readonly Vec3[] => {
-  const u = node.basis?.uAxis ?? [1, 0, 0];
-  const v = node.basis?.vAxis ?? [0, 1, 0];
-  const n = node.basis?.normal ?? [0, 0, 1];
+  const { uAxis: u, vAxis: v, normal: n } = node.basis;
   const p = node.transform.pivot;
   const pts: Vec3[] = [];
   for (const x of [0, node.size[0]])
@@ -93,7 +91,7 @@ const nodeLocalVertices = (node: SceneNode): readonly Vec3[] => {
 };
 
 const nodeGeometryRotation = (node: SceneNode): Vec3 =>
-  node.kind === 'plane' && node.basis !== undefined ? [0, 0, 0] : node.transform.rotation;
+  node.kind === 'plane' ? [0, 0, 0] : node.transform.rotation;
 
 const toRestWorld = (localPt: Vec3, chain: readonly SceneNode[]): Vec3 => {
   let pt = localPt;

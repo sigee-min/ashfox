@@ -189,10 +189,7 @@ try {
   );
   const blockItem = (name: string) => JSON.parse(String(Buffer.from(files[name]!).toString()));
   assert.equal(blockItem('assets/minecraft/items/stone.json').model.model, 'minecraft:block/stone');
-  assert.equal(
-    blockItem('assets/minecraft/models/item/stone.json').parent,
-    'minecraft:block/stone',
-  );
+  assert.equal(files['assets/minecraft/models/item/stone.json'], undefined);
   const stoneModel = blockItem('assets/minecraft/models/block/stone.json');
   assert.equal(stoneModel.parent, 'minecraft:block/block');
   assert.equal(

@@ -3,9 +3,11 @@ import {
   computeRenderedSceneBounds,
   framePerspectiveOptically,
 } from '../../../library/sdk/three/v185/bounds.ts';
-import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers.ts';
+import {
+  applyWorldInitialLod0,
+  computeWorldFrustumPlanes,
+} from '../../../library/sdk/three/v185/helpers.ts';
 import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
-import { applyInitialLod0 } from '../../../library/sdk/three/v185/worldFlora.ts';
 import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
 import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount.ts';
 import {
@@ -126,7 +128,7 @@ const renderGlbAsset = async (ctx, spec, asDataUrl) => {
   let mixer = null;
   try {
     studioScene.add(gltf.scene);
-    applyInitialLod0(gltf.scene);
+    applyWorldInitialLod0(gltf.scene);
     mixer = applyClipPose(gltf.scene, gltf.animations, spec.domain, spec.peakTimeSec);
     const box = computeRenderedSceneBounds(gltf.scene);
     fitDirectionalShadowBounds(studioScene, box);

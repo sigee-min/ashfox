@@ -70,7 +70,6 @@ const run = async (): Promise<void> => {
   assert.doesNotMatch(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
   assert.match(arrPatched.fragmentShader, /textureLod\(uAshfoxTerrainOrmhArr/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
-  const hzOnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_hz_only' });
   const arrAtlas = new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1);
   arrAtlas.needsUpdate = true;
   const arrMeta = {
@@ -79,12 +78,18 @@ const run = async (): Promise<void> => {
     tilePx: 1,
     layerCount: 1,
   };
+  const hzOnlyMat = new THREE.MeshStandardMaterial({
+    name: 'world_terrain_hz_only',
+    map: arrAtlas,
+  });
+  hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
   const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });
   lod1OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   lod2OnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const hzNode = new THREE.Group();
   hzNode.name = 'world_horizon';
+  hzNode.userData.ashfoxRole = 'horizon';
   hzNode.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), hzOnlyMat));
   const lod1Node = new THREE.Group();
   lod1Node.name = 'c_0_0_LOD1';

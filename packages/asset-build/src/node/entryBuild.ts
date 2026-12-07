@@ -78,7 +78,6 @@ export const toTargetSpecs = (
       name: target.name,
       format: target.format,
       directory: target.directory,
-      ...('encoding' in target && target.encoding ? { encoding: target.encoding } : {}),
       ...('namespace' in target && target.namespace ? { namespace: target.namespace } : {}),
       ...('modelPath' in target && target.modelPath ? { modelPath: target.modelPath } : {}),
       ...(target.format === 'java_block' ? javaBlockModelOptions(target) : {}),

@@ -77,13 +77,12 @@ const runChecks = async (): Promise<void> => {
   assert.ok(prod?.kind === 'structure');
   const { structure } = prod;
   const glbBytes = buildStructureGlbBytes(structure, { includeLods: false });
-  const glbBase64 = Buffer.from(glbBytes).toString('base64');
 
   const handle = await buildStructureScene(
     {
       id: structure.id,
       size: structure.grid.size,
-      glb: glbBase64,
+      glb: glbBytes,
       playableMeta: structure.playableMeta,
       floors: structure.grid.floors,
       rooms: structure.grid.rooms,
@@ -110,7 +109,7 @@ const runChecks = async (): Promise<void> => {
       {
         id: structure.id,
         size: structure.grid.size,
-        glb: glbBase64,
+        glb: glbBytes,
         playableMeta: structure.playableMeta,
         floors: structure.grid.floors,
         rooms: structure.grid.rooms,
@@ -191,7 +190,7 @@ const runChecks = async (): Promise<void> => {
     {
       id: structure.id,
       size: structure.grid.size,
-      glb: Buffer.from(customGlb).toString('base64'),
+      glb: customGlb,
       playableMeta: structure.playableMeta,
       floors: structure.grid.floors,
       rooms: structure.grid.rooms,
@@ -238,7 +237,7 @@ const runChecks = async (): Promise<void> => {
     {
       id: structure.id,
       size: structure.grid.size,
-      glb: Buffer.from(lodGlbBytes).toString('base64'),
+      glb: lodGlbBytes,
       playableMeta: structure.playableMeta,
       floors: structure.grid.floors,
       rooms: structure.grid.rooms,

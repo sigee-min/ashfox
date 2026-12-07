@@ -75,9 +75,9 @@ export const expressionSlotPlacement = (node: SceneNode): ExpressionPlacement =>
 interface PlacementFrame {
   readonly suffix: '' | '/left' | '/right';
   readonly pos: Vec3;
-  readonly uAxis?: Vec3;
-  readonly vAxis?: Vec3;
-  readonly normal?: Vec3;
+  readonly uAxis: Vec3;
+  readonly vAxis: Vec3;
+  readonly normal: Vec3;
   readonly rotationYawDeg?: number;
   readonly placementTag?: ExpressionPlacement;
 }
@@ -193,6 +193,9 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
   const rightN = normalize3([fwd[0] + right[0], 0, fwd[2] + right[2]], 1e-8, [0, 0, 1]);
   const leftU = horizontalUAxis(leftN);
   const rightU = horizontalUAxis(rightN);
+  const uAxis: Vec3 = [1, 0, 0];
+  const vAxis: Vec3 = [0, 1, 0];
+  const normal: Vec3 = [0, 0, 1];
   const leftCorner = composeXzPoint(right, centerR - offsetR, fwd, fwdFront, y);
   const rightCorner = composeXzPoint(right, centerR + offsetR, fwd, fwdFront, y);
   return [
@@ -203,6 +206,9 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
         spec.position,
         leftN,
       ),
+      uAxis,
+      vAxis,
+      normal,
       rotationYawDeg: cornerYawDegrees(leftN),
       placementTag: 'corner_wrap',
     },
@@ -213,6 +219,9 @@ const buildCornerWrapFrames = (spec: ExpressionSlotPlaneSpec): readonly Placemen
         spec.position,
         rightN,
       ),
+      uAxis,
+      vAxis,
+      normal,
       rotationYawDeg: cornerYawDegrees(rightN),
       placementTag: 'corner_wrap',
     },
@@ -234,15 +243,12 @@ const buildVariantPlaneNode = (
     ...(frame.placementTag ? [`${EXPRESSION_PLACEMENT_TAG_PREFIX}${frame.placementTag}`] : []),
   ];
   const rotY = cleanZero(spec.rotation[1] + (frame.rotationYawDeg ?? 0));
-  const basis =
-    frame.normal && frame.uAxis && frame.vAxis
-      ? freeze({
-          normal: frame.normal,
-          uAxis: frame.uAxis,
-          vAxis: frame.vAxis,
-          orientation: 'normal' as const,
-        })
-      : undefined;
+  const basis = freeze({
+    normal: frame.normal,
+    uAxis: frame.uAxis,
+    vAxis: frame.vAxis,
+    orientation: 'normal' as const,
+  });
   return freeze({
     id,
     kind: 'plane' as const,
@@ -257,7 +263,7 @@ const buildVariantPlaneNode = (
     visible: spec.visible,
     tags: freeze(tags),
     size: freeze([...spec.size] as Vec2),
-    ...(basis !== undefined ? { basis } : {}),
+    basis,
     sidedness: 'front' as const,
     coverageId: item.coverageId,
     faces: freeze({

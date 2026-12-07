@@ -9,6 +9,10 @@ interface ParsedChunkGltf {
   readonly nodes?: readonly {
     readonly name?: string;
     readonly mesh?: number;
+    readonly extras?: {
+      readonly ashfoxRole?: string;
+      readonly ashfoxTier?: number;
+    };
   }[];
   readonly meshes?: readonly {
     readonly primitives?: readonly {
@@ -43,17 +47,12 @@ const countUnquantized = (gltf: ParsedChunkGltf): number => {
   return bad;
 };
 
-const inspectChunkTerrainDraws = (gltf: ParsedChunkGltf, prefix: string): number => {
+const inspectChunkTerrainDraws = (gltf: ParsedChunkGltf): number => {
   let maxDraws = 0;
   const meshes = gltf.meshes ?? [];
   for (const node of gltf.nodes ?? []) {
-    if (node.mesh === undefined || !node.name) continue;
-    const isTerrainLod =
-      node.name.startsWith(prefix) &&
-      /_LOD[0-2]$/i.test(node.name) &&
-      !node.name.includes('_water') &&
-      !node.name.includes('_flora');
-    if (isTerrainLod) maxDraws = Math.max(maxDraws, meshes[node.mesh]?.primitives?.length ?? 0);
+    if (node.mesh === undefined || node.extras?.ashfoxRole !== 'terrain') continue;
+    maxDraws = Math.max(maxDraws, meshes[node.mesh]?.primitives?.length ?? 0);
   }
   return maxDraws;
 };
@@ -94,7 +93,7 @@ export const checkWorldQuantAndDraws = (bundle: WorldGltfBundle | undefined) => 
   }
   for (const c of bundle.chunks) {
     const gltf = inspectGlbQuantAndMeshopt(c.glbPath, c.glbBytes, bad);
-    const draws = inspectChunkTerrainDraws(gltf, `c_${c.cx}_${c.cz}_`);
+    const draws = inspectChunkTerrainDraws(gltf);
     maxTerrainDrawCallsPerLod = Math.max(maxTerrainDrawCallsPerLod, draws);
     if (draws > 1) bad.push(`${c.glbPath}:terrain_draws_${draws}`);
   }
@@ -137,9 +136,6 @@ export const checkWorldByteColliderBudget = (bundle: WorldGltfBundle | undefined
       bad.push(`${c.glbPath}:colliders`);
     }
   }
-  for (const t of bundle.textures) {
-    if (/(?:height|macro).*\.png$/i.test(t.path)) bad.push(`${t.path}:legacy_tex`);
-  }
   const passed = bad.length === 0;
   return {
     maxChunkGlbBytes,
@@ -147,8 +143,8 @@ export const checkWorldByteColliderBudget = (bundle: WorldGltfBundle | undefined
       id: 'chunk_byte_collider_budget' as const,
       passed,
       message: passed
-        ? `All chunks within <= ${chunkLimitBytes} bytes (peak ${maxChunkGlbBytes}) and <= ${MAX_CHUNK_BOX_COLLIDERS} box colliders, zero legacy textures.`
-        : `Byte/collider/texture budget exceeded: ${bad.join(', ')}.`,
+        ? `All chunks within <= ${chunkLimitBytes} bytes (peak ${maxChunkGlbBytes}) and <= ${MAX_CHUNK_BOX_COLLIDERS} box colliders.`
+        : `Byte/collider budget exceeded: ${bad.join(', ')}.`,
       targets: bad,
     },
   };

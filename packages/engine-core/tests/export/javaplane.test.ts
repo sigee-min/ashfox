@@ -13,7 +13,12 @@ const face = {
   uv: [0, 0, 4, 2] as [number, number, number, number],
   rotation: 0 as const,
 };
-const plane = (basis?: { normal: Vec3; uAxis: Vec3; vAxis: Vec3 }): PlaneNode => ({
+const DEFAULT_BASIS = {
+  normal: [0, 0, 1] as Vec3,
+  uAxis: [1, 0, 0] as Vec3,
+  vAxis: [0, 1, 0] as Vec3,
+};
+const plane = (basis: { normal: Vec3; uAxis: Vec3; vAxis: Vec3 } = DEFAULT_BASIS): PlaneNode => ({
   id: 'p',
   kind: 'plane',
   name: 'p',
@@ -23,15 +28,15 @@ const plane = (basis?: { normal: Vec3; uAxis: Vec3; vAxis: Vec3 }): PlaneNode =>
   visible: true,
   sidedness: 'double',
   coverageId: 'c',
-  ...(basis ? { basis: { ...basis, orientation: 'normal' as const } } : {}),
+  basis: { ...basis, orientation: 'normal' as const },
   faces: { front: face, back: face },
 });
 
-// Legacy basis-less chart: unchanged XY south rectangle.
-const legacy = plane();
-assert.deepEqual(javaPlaneBox(legacy).from, [2, 3, 5]);
-assert.deepEqual(javaPlaneBox(legacy).to, [6, 5, 5]);
-assert.deepEqual(lowerJavaPlaneFace(legacy, javaPlaneBox(legacy), 'front'), {
+// Canonical +X/+Y facing +Z basis lowers to an XY south rectangle.
+const frontFacing = plane();
+assert.deepEqual(javaPlaneBox(frontFacing).from, [2, 3, 5]);
+assert.deepEqual(javaPlaneBox(frontFacing).to, [6, 5, 5]);
+assert.deepEqual(lowerJavaPlaneFace(frontFacing, javaPlaneBox(frontFacing), 'front'), {
   direction: 'south',
   uv: [0, 0, 4, 2],
   rotation: 0,

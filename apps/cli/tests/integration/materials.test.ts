@@ -43,6 +43,7 @@ const buildMaterialFixtureDoc = (
           parentId: node.parentId,
           coverageId: 'cutout',
           size: [4, 4],
+          basis: { uAxis: [1, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, 1], orientation: 'normal' },
           transform: node.transform,
           visible: node.visible,
           sidedness: 'double',

@@ -185,11 +185,19 @@ const readRawPrimitiveStreams = (
   return { rawPos, rawNorm, rawUvs, rawUv1, rawDepth, rawCascade, rawColor, rawIndices, rawTan };
 };
 
-const isWaterMesh = (mesh: GltfMesh): boolean =>
-  Boolean(mesh.name?.endsWith('_water')) ||
-  mesh.primitives.some(
-    (p) => p.attributes._WATER_DEPTH !== undefined || p.attributes._WATER_CASCADE !== undefined,
-  );
+const isWaterMesh = (doc: GltfDocument, mesh: GltfMesh): boolean =>
+  mesh.extras?.ashfoxRole === 'water' ||
+  mesh.primitives.some((p) => {
+    if (p.attributes._WATER_DEPTH !== undefined || p.attributes._WATER_CASCADE !== undefined) {
+      return true;
+    }
+    const mat = p.material !== undefined ? doc.materials?.[p.material] : undefined;
+    return (
+      mat?.name === 'world_water' ||
+      mat?.name === 'world_water_cascade' ||
+      mat?.extras?.ashfoxWater !== undefined
+    );
+  });
 
 const writeExtraStreamAccessors = (
   writer: MutableQuantizeState['writer'],
@@ -275,7 +283,7 @@ const collectMeshBounds = (doc: GltfDocument, binary: Uint8Array): Map<number, P
     if (mesh.primitives.some((p) => primitiveNeedsQuantization(p, accessors))) {
       meshBounds.set(
         idx,
-        isWaterMesh(mesh)
+        isWaterMesh(doc, mesh)
           ? computeCanonicalWaterBounds(doc, binary, mesh)
           : computeMeshPositionBounds(doc, binary, mesh),
       );
@@ -392,7 +400,7 @@ const remapQuantizedMeshesAndNodes = (
   const meshes = (doc.meshes ?? []).map((mesh, idx) => {
     const bounds = meshBounds.get(idx);
     if (!bounds) return mesh;
-    const keepFloatPos = isWaterMesh(mesh);
+    const keepFloatPos = isWaterMesh(doc, mesh);
     return {
       ...mesh,
       primitives: mesh.primitives.map((p) =>

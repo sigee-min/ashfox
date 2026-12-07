@@ -426,7 +426,7 @@ namespace Ashfox.Runtime
             Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc); Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
             Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc); Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ); Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
         }
-        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null)
+        public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null)
         {
             if (_disposed) { if (chunkGo != null) UnityEngine.Object.Destroy(chunkGo); return; }
             UnloadChunk(cx, cz);
@@ -437,6 +437,7 @@ namespace Ashfox.Runtime
             var meta = FindChunkMeta(cx, cz);
             if (chunkGo != null)
             {
+                if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(chunkGo, glb);
                 chunkGo.transform.SetParent(Root.transform, false);
                 IndexAndShareScopeRenderers(chunkGo, waterOut, floraOut);
                 AshfoxWorldBatch.AttachLodGroups(chunkGo, meta?.lodDistances);
@@ -511,17 +512,16 @@ namespace Ashfox.Runtime
         }
         private static string CanonicalMaterialKey(Renderer r, Material mat)
         {
-            string baseName = mat.name.Replace(" (Instance)", "");
-            bool lod12 = r.gameObject.name.Contains("_LOD1", StringComparison.Ordinal) || r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal);
+            string baseName = AshfoxWorldBatch.NormalizeMaterialName(mat.name);
+            bool lod12 = AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 1) || AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 2);
             return lod12 ? baseName + "|lod12" : baseName + "|lod0";
         }
         private static bool IsUnderInteriorProps(Transform t, Transform stop) =>
-            AshfoxWorldBatch.IsUnderNamedSuffix(t, stop, "_interior_props");
+            AshfoxWorldBatch.IsUnderRole(t, stop, "interior_props");
         private static bool IsHorizonOrLod2(Renderer r, Transform stop = null) =>
-            AshfoxWorldBatch.IsUnderNamedSuffix(r.transform, stop, "_LOD2") ||
-            r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal) ||
-            r.gameObject.name.Contains("world_horizon", StringComparison.Ordinal) ||
-            (r.transform.parent != null && r.transform.parent.name.Contains("_LOD2", StringComparison.Ordinal));
+            AshfoxWorldBatch.IsUnderLodTier(r.transform, stop, 2) ||
+            AshfoxWorldBatch.IsUnderRole(r.transform, stop, "horizon") ||
+            AshfoxWorldBatch.HasNoShadowMeta(r.transform, stop);
         private void EnsureWaterGrid()
         {
             if (_waterGridY != null) return;
@@ -530,9 +530,8 @@ namespace Ashfox.Runtime
             for (int i = 0; i < _waterGridY.Length; i++) _waterGridY[i] = float.NaN;
         }
         private static bool IsLod12Water(Renderer r) =>
-            r.gameObject.name.Contains("_LOD1", StringComparison.Ordinal) ||
-            r.gameObject.name.Contains("_LOD2", StringComparison.Ordinal) ||
-            (r.transform.parent != null && (r.transform.parent.name.Contains("_LOD1", StringComparison.Ordinal) || r.transform.parent.name.Contains("_LOD2", StringComparison.Ordinal)));
+            AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 1) ||
+            AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 2);
         private void MarkWaterCell(int gx, int gz, float y)
         {
             if (gx < 0 || gx >= _waterGridW || gz < 0 || gz >= _waterGridW) return;
@@ -655,8 +654,10 @@ namespace Ashfox.Runtime
                     StampWaterMeshToGrid(r);
                     continue;
                 }
-                bool isGround = r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal));
-                bool isProp = r.gameObject.name.StartsWith("scatter_", StringComparison.Ordinal) || r.gameObject.name.StartsWith("inst_", StringComparison.Ordinal) || r.gameObject.name.StartsWith("village_", StringComparison.Ordinal);
+                string role = AshfoxWorldBatch.ReadAshfoxRole(r.transform);
+                string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
+                bool isGround = role == "flora_ground" || matName == "world_flora_mask";
+                bool isProp = role == "scatter_solid" || role == "leaf_shell" || role == "structure_shell" || matName == "world_scatter";
                 var mf = r.GetComponent<MeshFilter>();
                 bool isMicro = isProp && ((mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.extents.magnitude : r.bounds.extents.magnitude) < AshfoxReflMicroPropRadiusM);
                 if (isGround || isMicro) r.gameObject.layer = AshfoxReflDetailLayer;
@@ -666,8 +667,8 @@ namespace Ashfox.Runtime
                 }
                 if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, null, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
                 if (!IsFloraRenderer(r)) continue;
-                bool isLeafBlock = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal);
-                bool isScatter = r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal);
+                bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";
+                bool isScatter = matName == "world_scatter";
                 if (!IsUnderInteriorProps(r.transform, scope.transform) && !IsHorizonOrLod2(r, scope.transform))
                     r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
@@ -703,18 +704,19 @@ namespace Ashfox.Runtime
                 if (r.sharedMaterial != null && _floraMatSet.Add(r.sharedMaterial)) _floraMaterials.Add(r.sharedMaterial);
             }
         }
-        public void ConfigureStaticHierarchy(GameObject root)
+        public void ConfigureStaticHierarchy(GameObject root, byte[] glb = null)
         {
             if (_disposed || root == null) return;
+            if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);
             IndexAndShareScopeRenderers(root, null, null);
             AshfoxWorldBatch.AttachLodGroups(root);
             AshfoxWorldBatch.CollectInteriorProps(root, _interiorPropNodes);
         }
-        public void RegisterStructure(GameObject structureGo, string structureId = null)
+        public void RegisterStructure(GameObject structureGo, string structureId = null, byte[] glb = null)
         {
             if (_disposed || structureGo == null) return;
             if (!string.IsNullOrEmpty(structureId)) AshfoxWorldBatch.ShareTemplateMeshes(structureGo, _sharedStructureMeshes, structureId);
-            ConfigureStaticHierarchy(structureGo);
+            ConfigureStaticHierarchy(structureGo, glb);
         }
         public List<GameObject> RegisterSettlementStructures(IReadOnlyDictionary<string, GameObject> structurePrefabs, Transform parent = null)
         {
@@ -738,7 +740,7 @@ namespace Ashfox.Runtime
                 go.transform.rotation = Quaternion.Euler(0f, -p.facingDeg, 0f);
                 foreach (var tr in prefab.GetComponentsInChildren<Transform>(true))
                 {
-                    if (tr == null || !tr.name.EndsWith("_interior_props", StringComparison.Ordinal)) continue;
+                    if (tr == null || AshfoxWorldBatch.ReadAshfoxRole(tr) != "interior_props") continue;
                     var copy = UnityEngine.Object.Instantiate(tr.gameObject, go.transform, false);
                     copy.name = tr.name;
                 }
@@ -749,14 +751,16 @@ namespace Ashfox.Runtime
             if (_hasColliderFocus) UpdateInteriorPropCulling(_colliderFocus);
             return spawned;
         }
-        public void RegisterHorizon(GameObject horizonGo)
+        public void RegisterHorizon(GameObject horizonGo, byte[] glb = null)
         {
             if (_disposed || horizonGo == null) return;
+            if (glb != null) AshfoxWorldBatch.AttachNodeMetaFromGlb(horizonGo, glb);
+            AshfoxWorldBatch.StampNodeMeta(horizonGo.transform, "horizon");
             horizonGo.transform.SetParent(Root.transform, false);
             foreach (var r in horizonGo.GetComponentsInChildren<Renderer>(true))
                 if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
-        private static bool IsWaterRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_water", StringComparison.Ordinal) || (r.sharedMaterial != null && r.sharedMaterial.name.StartsWith("world_water", StringComparison.Ordinal)));
+        private static bool IsWaterRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "water") || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name)));
         private void ApplyWaterMaterialCached(Material mat)
         {
             if (mat == null) return;
@@ -785,7 +789,7 @@ namespace Ashfox.Runtime
                 if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
             }
         }
-        private static bool IsFloraRenderer(Renderer r) => r != null && (r.gameObject.name.EndsWith("_flora", StringComparison.Ordinal) || (r.sharedMaterial != null && (r.sharedMaterial.name.StartsWith("world_flora_mask", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_leaf_block", StringComparison.Ordinal) || r.sharedMaterial.name.StartsWith("world_scatter", StringComparison.Ordinal))));
+        private static bool IsFloraRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
         public void UpdateFlora(float dt)
         {
             if (_disposed || dt <= 0f) return;
@@ -1563,6 +1567,10 @@ namespace Ashfox.Runtime
             foreach (var pool in _vfxPools.Values) while (pool.Count > 0) { var go = pool.Dequeue(); if (go != null) Destroy(go); }
             _vfxPools.Clear(); _vfxPrefabs.Clear(); _vfxSpecs.Clear();
         }
+
+        public static int AttachGlbNodeMeta(GameObject root, byte[] glb) => AshfoxWorldBatch.AttachNodeMetaFromGlb(root, glb);
+
+        public static int AttachGltfNodeMeta(GameObject root, string gltfJson) => AshfoxWorldBatch.AttachNodeMetaFromGltfJson(root, gltfJson);
 
         public void RegisterModelGlb(string assetId, byte[] glb) => _clipMeta[assetId] = LoadClipMetaFromGlb(glb);
 

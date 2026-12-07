@@ -12,7 +12,7 @@ import { worldToLattice } from './lattice';
 const FACE_ROTATIONS = [0, 90, 180, 270] as const;
 
 type PlaneFace = PlaneNode['faces'][PlaneFaceDirection];
-type PlaneBasis = NonNullable<PlaneNode['basis']>;
+type PlaneBasis = PlaneNode['basis'];
 type SurfaceDensity = ProjectDocument['settings']['surfacePixelDensity'];
 
 const faceIssue = (plane: PlaneNode, path: string, message: string): InvariantFinding => ({
@@ -32,14 +32,18 @@ const isLatticeSpan = (size: number, density: SurfaceDensity): boolean => {
   }
 };
 
-const isSignedAxis = (value: readonly number[]): boolean =>
+const isSignedAxisVector = (value: readonly number[]): boolean =>
   value.length === 3 &&
-  value.filter((entry) => Math.abs(entry) === 1).length === 1 &&
-  value.filter((entry) => entry === 0).length === 2;
+  value.filter((entry) => entry !== 0).length === 1 &&
+  value.every((entry) => entry === -1 || entry === 0 || entry === 1);
 
-const isValidBasis = (basis: PlaneBasis): boolean =>
-  [basis.normal, basis.uAxis, basis.vAxis].every(isSignedAxis) &&
-  JSON.stringify(cross3(basis.uAxis, basis.vAxis)) === JSON.stringify(basis.normal);
+const isValidBasis = (basis: PlaneBasis): boolean => {
+  if (![basis.normal, basis.uAxis, basis.vAxis].every(isSignedAxisVector)) return false;
+  const cross = cross3(basis.uAxis, basis.vAxis);
+  return (
+    cross[0] === basis.normal[0] && cross[1] === basis.normal[1] && cross[2] === basis.normal[2]
+  );
+};
 
 const validatePlaneShape = (
   plane: PlaneNode,
@@ -76,12 +80,12 @@ const validatePlaneShape = (
       entityIds: [plane.id],
     });
   }
-  if (plane.basis !== undefined && !isValidBasis(plane.basis)) {
+  if (!plane.basis || !isValidBasis(plane.basis)) {
     add(
       faceIssue(
         plane,
         `${path}.basis`,
-        'Plane basis must be three signed axes with u×v equal to normal.',
+        'Plane basis must be a signed right-handed axis frame with u×v equal to normal.',
       ),
     );
   }
