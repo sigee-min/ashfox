@@ -29,9 +29,9 @@ const run = async (exe, args, cwd, options = {}) => {
     });
     return stdout;
   } catch (error) {
-    const sig = error?.signal ? `signal=${error.signal} ` : '';
-    const msg = `${sig}${error?.stderr || ''}${String(error?.stdout || '').slice(0, 1000)}`;
-    assert.fail(msg || error?.message || `command failed: ${exe} ${args.join(' ')}`);
+    const meta = `code=${error?.code ?? ''} signal=${error?.signal ?? ''} killed=${Boolean(error?.killed)}`;
+    const out = `${error?.stderr || ''}${String(error?.stdout || '').slice(0, 1000)}`;
+    assert.fail(out ? `${meta} ${out}` : `${meta} ${error?.message || `command failed: ${exe}`}`);
   }
 };
 
@@ -129,7 +129,10 @@ const main = async () => {
           '--json',
         ],
         starter,
-        { env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '1' } },
+        {
+          env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '1' },
+          timeout: 600000,
+        },
       ),
       run(process.execPath, ['build.mjs'], webGameDir, {
         env: {
