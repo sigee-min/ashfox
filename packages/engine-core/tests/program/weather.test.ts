@@ -136,12 +136,13 @@ const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(STD_LIBS.has('std/structure/dungeon/chamber'));
   assert.ok(STD_LIBS.has('std/structure/dungeon/trap_gate'));
   assert.ok(STD_LIBS.has('std/structure/arch/medieval'));
-  assert.ok(STD_LIBS.has('std/structure/interior/tavern'));
+  assert.ok(STD_LIBS.has('std/structure/furnish/lighting'));
+  assert.ok(STD_LIBS.has('std/structure/furnish/storage'));
 
   const medievalSrc = `ashfox 1
 structure citadel_gate {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/interior/tavern" as int_kit;
+  import "std/structure/furnish/lighting" as light_kit;
   import "std/core/hook/world" as world_hook;
   density = 2; seed = 55; size = (11b, 7b, 11b);
   palette {
@@ -153,14 +154,24 @@ structure citadel_gate {
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (1b, 1b); size = (9b, 9b); kind = tavern; plinth = floor; floor = floor; wall = wall; frame = beam; ceiling = wall; }
+    room hall {
+      from = (1b, 1b); size = (9b, 9b); kind = tavern; plinth = floor; floor = floor; wall = wall; frame = beam; ceiling = wall;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        wall_line {
+          on = north;
+          cabinet { size = (2, 1); }
+        }
+      }
+    }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
   furnish hall {
-    place_anchor { prefab = int_kit.TavernBar; on = north; offset = (0b, 0b); rotate = 0; }
     hang { block = lamp; at = ceiling_center; drop = 1b; }
   }
   place arch.StoneArchway { at = (0b, 0b, 0b); rotate = 0; }
+  place light_kit.LanternPost { at = (10b, 0b, 10b); rotate = 0; }
   anchor gate_portal : world_hook.PortalGate { room = hall; at = (4b, 1b, 8b); facing = south; target_world = "overworld"; destination = "courtyard"; }
 }`;
   const res = compileDirectoryWorkspace(

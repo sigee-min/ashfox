@@ -14,15 +14,27 @@ model berry_thicket {
       palette {
         void = #264722;
         stem_bark = (wood.WoodParams.spruce_shadow, wood.WoodParams.spruce_base, wood.WoodParams.spruce_light);
+        twig = #332216;
         shrub_deep = (#132911, #264722, #38632d);
         shrub_low = (#213d1e, natpal.WoodlandFoliage.canopy_base, #578f43);
         shrub_top = (#3c6e30, #5d9946, #83bd62);
-        berry_dark = (#1e381b, #31592b, #477a3c);
-        berry_lit = (#3b0510, #750d20, #a81832);
-        berry_glint = #c92a46;
+        leaf_tip = #78b858;
+        berry_lit = (#3b0510, #8a1026, #c41d3b);
+        berry_glint = #f04664;
+      }
+      stamp leaf_vein {
+        pixels = "....ll....ll..../...l........l.../................/......t..t....../.......tt......./.......tt......./......t..t....../.......tt......./.......tt......./.......tt.......";
+        l = leaf_tip;
+        t = twig;
+      }
+      stamp crown_tips {
+        pixels = "....ll..ll..../..ll......ll../............../......tt....../......tt......";
+        l = leaf_tip;
+        t = twig;
       }
       stamp berry_cluster {
-        pixels = ".bb./bgbb/.bb./....";
+        pixels = "..bb..bb../.bgb..bgb./..bb..bb../....tt..../..bbt.bb../.bgbtbgb../..bbt.bb../....tt....";
+        t = twig;
         b = berry_lit;
         g = berry_glint;
       }
@@ -31,29 +43,28 @@ model berry_thicket {
         pattern stripe { paint = shrub_deep; axis = x; period = 4px; width = 1px; }
         pattern ao { strength = 0.45; radius = 0.7u; }
       }
-      chart mound_main box {
-        fill = shrub_low; roughness = 0.87; grain = soft;
-        pattern blotch { paint = shrub_top; scale = (3px, 3px, 3px); density = 0.26; phase = 2; }
-        pattern ao { strength = 0.36; radius = 0.8u; }
+      chart leaf_low flat {
+        coverage = 0000011001100000000111111111100000111111111111000111111111111110111111111111111101111111111111100011111111111100000111111111100001111111111111101111111111111111011111111111111000111111111111000001111111111000000011111111000000000111111000000000000110000000;
+        fill = shrub_deep; roughness = 0.89; grain = soft;
+        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.25; phase = 1; }
+        stamp leaf_vein { at = (0px, 3px); protect = true; }
       }
-      chart mound_mid box {
-        fill = shrub_low; roughness = 0.89; grain = soft;
-        pattern blotch { paint = shrub_deep; scale = (3px, 3px, 3px); density = 0.24; phase = 4; }
-        pattern ao { strength = 0.42; radius = 0.9u; }
+      chart leaf_mid flat {
+        coverage = 0000011001100000000111111111100000111111111111000111111111111110111111111111111101111111111111100011111111111100000111111111100001111111111111101111111111111111011111111111111000111111111111000001111111111000000011111111000000000111111000000000000110000000;
+        fill = shrub_low; roughness = 0.86; grain = soft;
+        pattern blotch { paint = shrub_top; scale = (4px, 4px, 4px); density = 0.25; phase = 3; }
+        stamp leaf_vein { at = (0px, 3px); protect = true; }
       }
-      chart mound_low box {
-        fill = shrub_deep; roughness = 0.90; grain = soft;
-        pattern blotch { paint = shrub_low; scale = (2px, 2px, 2px); density = 0.24; phase = 1; }
-        pattern ao { strength = 0.45; radius = 0.9u; }
+      chart leaf_top flat {
+        coverage = 0000111011100000011111111100011111111111101111111111111101111111111110001111111111000111111111111011111111111111011111111111100011111111110000011111111000000011111100000000011110000000000011000000;
+        fill = shrub_top; roughness = 0.83; grain = soft;
+        pattern blotch { paint = shrub_low; scale = (4px, 4px, 4px); density = 0.22; phase = 2; }
+        stamp crown_tips { at = (0px, 2px); protect = true; }
       }
-      chart berry box {
-        fill = berry_dark; roughness = 0.72; metallic = 0.0; grain = soft;
-        pattern border { paint = shrub_deep; width = 1px; edges = bottom; }
-        face north { stamp berry_cluster { at = (0px, 0px); protect = true; } }
-        face east { stamp berry_cluster { at = (0px, 0px); protect = true; } }
-        face south { stamp berry_cluster { at = (0px, 0px); protect = true; } }
-        face west { stamp berry_cluster { at = (0px, 0px); protect = true; } }
-        face up { stamp berry_cluster { at = (0px, 0px); protect = true; } }
+      chart berry flat {
+        coverage = 000110011000001111111100011111111110001111111100011111111110001111111100011111111110001111111100000111111000000011110000000001100000000001100000;
+        fill = shrub_low; roughness = 0.72; grain = soft;
+        stamp berry_cluster { at = (1px, 2px); protect = true; }
       }
       grain soft { seed = 9106; }
       tone painterly;

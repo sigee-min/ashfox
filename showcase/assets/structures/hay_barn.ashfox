@@ -2,7 +2,6 @@ ashfox 1
 // Big timber hay barn: plank walls on a stone sill, wide cart doors, and a tall shingle gable.
 structure hay_barn {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/furnish/storage" as store;
   import "../models/wall_lantern.ashfox" as custom_lantern;
 
   density = 2;
@@ -14,6 +13,7 @@ structure hay_barn {
 
   preview exterior { sheet = exterior; }
   preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
 
   palette {
     sill_stone = mix("minecraft:cobblestone" * 70%, "minecraft:mossy_cobblestone" * 30%);
@@ -120,10 +120,7 @@ structure hay_barn {
   box { from = (0b, 12b, 5b); to = (1b, 12b, 5b); block = beam; }
   box { from = (14b, 12b, 5b); to = (15b, 12b, 5b); block = beam; }
 
-  furnish threshing_floor {
-    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
+  furnish threshing_floor { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
   furnish stall { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {

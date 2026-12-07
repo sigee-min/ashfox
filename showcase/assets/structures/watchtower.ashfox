@@ -1,8 +1,6 @@
 ashfox 1
 // Square fieldstone watchtower: three storeys, timber hoarding level, and a crenellated hip cap.
 structure watchtower {
-  import "std/structure/furnish/storage" as store;
-  import "std/structure/furnish/lighting" as light;
   import "../models/wall_lantern.ashfox" as custom_lantern;
 
   density = 2;
@@ -14,6 +12,7 @@ structure watchtower {
 
   preview exterior { sheet = exterior; }
   preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
 
   palette {
     rubble = mix("minecraft:cobblestone" * 80%, "minecraft:mossy_cobblestone" * 20%);
@@ -34,31 +33,6 @@ structure watchtower {
     door = "minecraft:spruce_door[facing=north,half=lower,hinge=left,open=false]";
     hang_lantern = "minecraft:lantern[hanging=true]";
     lantern = asset(custom_lantern, "minecraft:lantern[hanging=false]");
-    bunk_foot = "minecraft:red_bed[facing=east,part=foot]";
-    bunk_head = "minecraft:red_bed[facing=east,part=head]";
-    rug = "minecraft:red_carpet";
-    map_table = "minecraft:cartography_table";
-    fletch = "minecraft:fletching_table";
-    anvil = "minecraft:anvil";
-  }
-
-  // Guard furniture kits reused across the three storeys.
-  prefab GuardBunk {
-    set { at = (0b, 0b, 0b); block = bunk_foot; }
-    set { at = (1b, 0b, 0b); block = bunk_head; }
-  }
-
-  prefab WeaponBench {
-    set { at = (0b, 0b, 0b); block = anvil; }
-    set { at = (1b, 0b, 0b); block = fletch; }
-  }
-
-  prefab MapDesk {
-    set { at = (0b, 0b, 0b); block = map_table; }
-  }
-
-  prefab WatchRug {
-    box { from = (0b, 0b, 0b); to = (1b, 0b, 1b); block = rug; }
   }
 
   floor ground {
@@ -66,6 +40,25 @@ structure watchtower {
     height = 5b;
     room guard_post {
       from = (2b, 2b); size = (7b, 7b); kind = guardroom; plinth = quoin; floor = plank; wall = rubble; frame = quoin; ceiling = plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
+        platform guard_step {
+          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          alcove guard_niche { kind = display; wall = north; width = 1; height = 2; }
+        }
+        corner {
+          on = nw;
+          cabinet { size = (1, 1); }
+        }
+        corner {
+          on = ne;
+          table guard_desk { size = (1, 1); }
+          story tavern_meal { on = guard_desk; }
+        }
+        drapery banner { kind = banner; on = ceiling_span; color = "#8b2d2d"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.0; }
+      }
     }
     facade guard_post.south {
       door {
@@ -84,6 +77,26 @@ structure watchtower {
     height = 5b;
     room armory {
       from = (2b, 2b); size = (7b, 7b); kind = guardroom; floor = plank; wall = rubble; frame = quoin; ceiling = plank;
+      interior {
+        dna { arch = industrial; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = brick_dado; ceiling = beamed; }
+        platform armory_dais {
+          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          alcove rack_niche { kind = display; wall = north; width = 1; height = 2; }
+        }
+        alcove shield_niche { kind = display; wall = south; width = 1; height = 2; }
+        corner {
+          on = nw;
+          table arms_bench { size = (1, 1); }
+          story hearth_prep { on = arms_bench; }
+        }
+        corner {
+          on = se;
+          barrel_rack { size = (1, 1); }
+        }
+        drapery chains { kind = chains; on = ceiling_span; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.0; }
+      }
     }
     facade armory_slits {
       on = [armory.south, armory.east, armory.west, armory.north];
@@ -100,6 +113,25 @@ structure watchtower {
     jetty_w = 1b;
     room lookout {
       from = (2b, 2b); size = (7b, 7b); kind = lookout; floor = plank; wall = plaster; frame = timber; ceiling = plank;
+      interior {
+        dna { arch = rustic; mood = warm_hearth; }
+        architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
+        platform lookout_dais {
+          on = north; size = (3, 1); height = 0.25; step_facing = south;
+          alcove watch_niche { kind = display; wall = north; width = 1; height = 2; }
+        }
+        corner {
+          on = nw;
+          cabinet { size = (1, 1); }
+        }
+        corner {
+          on = ne;
+          table map_desk { size = (1, 1); }
+          story scholar_study { on = map_desk; }
+        }
+        drapery banner { kind = banner; on = ceiling_span; color = "#c8963e"; }
+        sun_shaft { enabled = true; sun_dir = (-0.35, -0.72, 0.58); intensity = 0.48; shaft_length = 4.5; }
+      }
     }
     facade lookout_openings {
       on = [lookout.south, lookout.east, lookout.west, lookout.north];
@@ -111,24 +143,9 @@ structure watchtower {
 
   roof { on = lookout; style = pyramid; axis = x; overhang = 1b; pitch = steep; stair = roof_stair; trim = trim_stair; ridge = ridge; gable = plaster; under_eave = true; }
 
-  furnish guard_post {
-    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = GuardBunk; on = ne; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = WatchRug; on = sw; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish armory {
-    place_anchor { prefab = WeaponBench; on = nw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = store.ChestRack; on = sw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = GuardBunk; on = se; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish lookout {
-    place_anchor { prefab = light.BrazierStand; on = nw; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = WatchRug; on = se; offset = (0b, 0b); rotate = 0; }
-    place_anchor { prefab = MapDesk; on = ne; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
+  furnish guard_post { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish armory { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish lookout { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 3b; target = rubble; into = moss_rubble; rate = 40%; }

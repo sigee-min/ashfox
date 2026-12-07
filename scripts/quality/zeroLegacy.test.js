@@ -95,6 +95,9 @@ try {
     'export const old = 1;\n',
   );
   writeFile(fixture, 'scripts/landing/viewer/lod.js', 'export const old = 1;\n');
+  writeFile(fixture, 'library/std/structure/interior/tavern.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'library/std/structure/interior/workshop.ashfox', 'ashfox 1\n');
+  writeFile(fixture, 'library/std/structure/furnish/seating.ashfox', 'ashfox 1\n');
   assert.deepStrictEqual(
     retiredFileViolations(fixture).map((v) => v.file),
     [
@@ -107,9 +110,12 @@ try {
       'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',
       'packages/render-core/src/msftLod.ts',
       'scripts/landing/viewer/lod.js',
+      'library/std/structure/interior/tavern.ashfox',
+      'library/std/structure/interior/workshop.ashfox',
+      'library/std/structure/furnish/seating.ashfox',
     ],
   );
-  assert.ok(RETIRED_FILES.length >= 32, 'retired file registry covers all deleted legacy modules');
+  assert.ok(RETIRED_FILES.length >= 35, 'retired file registry covers all deleted legacy modules');
 
   // 3. Retired legacy tokens in production source must fail
   writeFile(
@@ -131,6 +137,11 @@ try {
     fixture,
     'library/sdk/unity/v6/AshfoxRuntime.cs',
     'renderer.SetPropertyBlock(mpb);\nrenderer.GetPropertyBlock(mpb);\n',
+  );
+  writeFile(
+    fixture,
+    'showcase/assets/structures/bad.ashfox',
+    'ashfox 1\n// TavernBar HearthDining SmithyBay AlchemyStation BenchRow FeastTable HearthBench ChestRack PantryShelf CryptChamber BossVault CornerHall CrossHall BossGate\n',
   );
   const tokenFindings = retiredTokenViolations(fixture).map((v) => `${v.file}:${v.token}`);
   assert.deepStrictEqual(tokenFindings, [
@@ -161,6 +172,20 @@ try {
     'packages/engine-core/src/export/bad.ts:parsePlacementStmt',
     'packages/engine-core/src/export/bad.ts:glass_color',
     'packages/render-core/src/worldLoader.ts:UnrealBloomPass',
+    'showcase/assets/structures/bad.ashfox:TavernBar',
+    'showcase/assets/structures/bad.ashfox:HearthDining',
+    'showcase/assets/structures/bad.ashfox:SmithyBay',
+    'showcase/assets/structures/bad.ashfox:AlchemyStation',
+    'showcase/assets/structures/bad.ashfox:BenchRow',
+    'showcase/assets/structures/bad.ashfox:FeastTable',
+    'showcase/assets/structures/bad.ashfox:HearthBench',
+    'showcase/assets/structures/bad.ashfox:ChestRack',
+    'showcase/assets/structures/bad.ashfox:PantryShelf',
+    'showcase/assets/structures/bad.ashfox:CryptChamber',
+    'showcase/assets/structures/bad.ashfox:BossVault',
+    'showcase/assets/structures/bad.ashfox:CornerHall',
+    'showcase/assets/structures/bad.ashfox:CrossHall',
+    'showcase/assets/structures/bad.ashfox:BossGate',
   ]);
 
   // 4. Duplicate clamp01 / fnv1a32 / mulberry32 declarations in engine-core/src must fail

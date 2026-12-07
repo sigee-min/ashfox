@@ -1,8 +1,6 @@
 ashfox 1
 structure blacksmith {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/interior/workshop" as work_kit;
-  import "std/structure/furnish/storage" as store;
   import "std/core/hook/world" as world;
   import "std/core/hook/loot" as loot;
   import "../models/wall_lantern.ashfox" as custom_lantern;
@@ -77,12 +75,19 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
+        alcove shop_niche { kind = display; wall = north; width = 2; height = 2; }
+        corner {
+          on = nw;
+          cabinet { size = (1, 1); }
+        }
         centerpiece {
           on = sw;
           table counter_bench { size = (2, 1); }
           chair { on = east; }
           story hearth_prep { on = counter_bench; }
         }
+        drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
     facade smithy.east { arch { at = center; width = 2b; height = 3b; frame = timber; lintel = beam; } }
@@ -150,14 +155,8 @@ structure blacksmith {
   }
 
   furnish smithy { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish shop {
-    place_anchor { prefab = work_kit.SmithyBay; on = nw; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
-  furnish loft {
-    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
-    hang { block = hang_lantern; at = ceiling_center; drop = 1b; }
-  }
+  furnish shop { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
+  furnish loft { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 35%; }

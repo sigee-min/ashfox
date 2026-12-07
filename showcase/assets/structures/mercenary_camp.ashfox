@@ -4,7 +4,6 @@ ashfox 1
 structure mercenary_camp {
   import "std/structure/furnish/lighting" as light;
   import "std/structure/furnish/storage" as store;
-  import "std/structure/furnish/seating" as seat;
   import "std/core/hook/world" as world;
   import "std/core/hook/npc" as npc;
   import "std/core/hook/loot" as loot;
@@ -161,9 +160,7 @@ structure mercenary_camp {
 
   furnish command_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
   furnish barracks_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish supply_tent {
-    place_anchor { prefab = store.ChestRack; on = ne; offset = (0b, 0b); rotate = 0; }
-  }
+  furnish supply_tent { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   // Ridge-tent skirts: canvas eaves continue the roof pitch down to 2 blocks above the ground,
   // finished with a mercenary-red valance on the lowest course.
@@ -226,7 +223,7 @@ structure mercenary_camp {
   box { from = (16b, 1b, 13b); to = (18b, 1b, 13b); block = log_bench; }
   box { from = (16b, 1b, 21b); to = (18b, 1b, 21b); block = log_bench; }
   box { from = (21b, 1b, 16b); to = (21b, 1b, 18b); block = log_bench_z; }
-  place seat.BenchRow { at = (12b, 1b, 15b); rotate = 90; }
+  box { from = (12b, 1b, 15b); to = (12b, 1b, 17b); block = log_bench_z; }
 
   // Supplies, hay and barrels by the tents.
   place store.BarrelStack { at = (24b, 1b, 10b); rotate = 0; }

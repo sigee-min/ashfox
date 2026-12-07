@@ -2,7 +2,6 @@ ashfox 1
 // Two-storey half-timbered townhouse: cobble plinth, jettied upper floor, dark tile gable.
 structure timber_house {
   import "std/structure/arch/medieval" as arch;
-  import "std/structure/furnish/storage" as store;
   import "../models/wall_lantern.ashfox" as custom_lantern;
 
   density = 2;
@@ -111,9 +110,7 @@ structure timber_house {
   }
 
   furnish kitchen { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
-  furnish chamber {
-    place_anchor { prefab = store.ChestRack; on = nw; offset = (0b, 0b); rotate = 0; }
-  }
+  furnish chamber { hang { block = hang_lantern; at = ceiling_center; drop = 1b; } }
 
   weathering {
     ground_moss { height = 2b; target = cobble; into = moss_cobble; rate = 30%; }
