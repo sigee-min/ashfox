@@ -118,10 +118,6 @@ const isBlockedBySingleSettlement = (
       return true;
     }
   }
-  for (const b of s.village?.synthBuildings ?? []) {
-    const box = { position: b.position, facingDeg: b.facingDeg, footprint: b.footprint };
-    if (isPointInPlacement(box, wx, wz, 0.55)) return true;
-  }
   return false;
 };
 
