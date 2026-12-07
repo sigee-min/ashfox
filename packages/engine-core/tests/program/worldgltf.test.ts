@@ -171,7 +171,7 @@ world frostspire_basin {
     profile = karst_cavern;
   }
   poi waystone_west {
-    asset = rune_pillar;
+    asset = town_signpost;
     at = (-36, 38);
     facing = east;
     scale = 1.2;

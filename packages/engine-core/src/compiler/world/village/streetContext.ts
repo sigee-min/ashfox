@@ -16,7 +16,6 @@ import {
   snapCardinalDeg,
   snapCardinalDir,
   type GateAnchor,
-  type StreetBlock,
   type StreetEdge,
   type StreetNode,
   type VillageTerrainEnv,
@@ -143,6 +142,23 @@ export const resolveVistaTarget = (
   return best;
 };
 
+/** Cardinal heading that runs level with the slope under a settlement; 0 on flat ground. */
+export const resolveContourAxisRad = (
+  env: VillageTerrainEnv,
+  center: Xz,
+  radius: number,
+): number => {
+  const d = Math.max(10, radius * 0.5);
+  const gx =
+    sampleBaseHeight(env, center[0] + d, center[1]) -
+    sampleBaseHeight(env, center[0] - d, center[1]);
+  const gz =
+    sampleBaseHeight(env, center[0], center[1] + d) -
+    sampleBaseHeight(env, center[0], center[1] - d);
+  if (Math.hypot(gx, gz) <= 0.4) return 0;
+  return (snapCardinalDeg((Math.atan2(-gz, gx) * 180) / Math.PI) * Math.PI) / 180;
+};
+
 /** Computes the cardinal street axis heading (radians, exact multiple of pi/2). */
 export const resolveVistaAxisRad = (
   env: VillageTerrainEnv,
@@ -150,20 +166,11 @@ export const resolveVistaAxisRad = (
   incoming: readonly IncomingRoadRef[],
   vistaTarget: Xz | undefined,
 ): number => {
-  let rawRad = 0;
-  if (vistaTarget) rawRad = Math.atan2(vistaTarget[0] - center[0], vistaTarget[1] - center[1]);
-  else if (incoming.length > 0) rawRad = Math.atan2(incoming[0]!.dir[0], incoming[0]!.dir[1]);
-  else {
-    const d = 10;
-    const gx =
-      sampleBaseHeight(env, center[0] + d, center[1]) -
-      sampleBaseHeight(env, center[0] - d, center[1]);
-    const gz =
-      sampleBaseHeight(env, center[0], center[1] + d) -
-      sampleBaseHeight(env, center[0], center[1] - d);
-    if (Math.hypot(gx, gz) > 0.4) rawRad = Math.atan2(-gz, gx);
-  }
-  return (snapCardinalDeg((rawRad * 180) / Math.PI) * Math.PI) / 180;
+  const toward: Xz | undefined = vistaTarget
+    ? [vistaTarget[0] - center[0], vistaTarget[1] - center[1]]
+    : incoming[0]?.dir;
+  if (!toward) return resolveContourAxisRad(env, center, 20);
+  return (snapCardinalDeg((Math.atan2(toward[0], toward[1]) * 180) / Math.PI) * Math.PI) / 180;
 };
 
 /** Clamps a 2D world point inside terrain margins snapped strictly to integer Z² blocks. */
@@ -173,33 +180,6 @@ export const clampPt = (env: VillageTerrainEnv, p: Xz, margin = 4): Xz => {
     Math.round(Math.max(-lim, Math.min(lim, p[0]))),
     Math.round(Math.max(-lim, Math.min(lim, p[1]))),
   ];
-};
-
-/** Clips segment `from -> to` before any river/water cell so rural/cross lanes stay on dry banks. */
-export const clipDrySegmentEnd = (
-  env: VillageTerrainEnv,
-  from: Xz,
-  to: Xz,
-  minLen = 5.5,
-): Xz | null => {
-  const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
-  const steps = Math.max(2, Math.ceil(dist / 0.8));
-  let lastDry: Xz | null = null;
-  for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
-    const pt: Xz = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
-    if (!isPointDryAndInBounds(env, pt[0], pt[1], 3)) break;
-    lastDry = pt;
-  }
-  if (!lastDry) return null;
-  const trimDist = Math.max(0, Math.hypot(lastDry[0] - from[0], lastDry[1] - from[1]) - 1.5);
-  if (trimDist < minLen || dist < 1e-4) return null;
-  const scale = trimDist / dist;
-  return clampPt(
-    env,
-    [from[0] + (to[0] - from[0]) * scale, from[1] + (to[1] - from[1]) * scale],
-    4,
-  );
 };
 
 const checkWaterPair = (
@@ -279,7 +259,10 @@ export const buildPerimeterAndGates = (
   incoming: readonly IncomingRoadRef[],
   env: VillageTerrainEnv,
   baseElev?: number,
-): { readonly perimeter: readonly Xz[]; readonly gates: readonly GateAnchor[] } => {
+): {
+  readonly perimeter: readonly Xz[];
+  readonly gates: readonly GateAnchor[];
+} => {
   const r = Math.max(10, Math.round(urbanR));
   const perimeter: Xz[] = [
     clampPt(env, [center[0] - r, center[1] - r], 5),
@@ -313,34 +296,17 @@ export const buildPerimeterAndGates = (
   return { perimeter, gates };
 };
 
-const pickOrthogonalElbow = (env: VillageTerrainEnv, a: Xz, b: Xz): Xz | undefined => {
-  if (Math.abs(a[0] - b[0]) < 0.5 || Math.abs(a[1] - b[1]) < 0.5) return undefined;
-  const c1: Xz = [Math.round(b[0]), Math.round(a[1])];
-  const c2: Xz = [Math.round(a[0]), Math.round(b[1])];
-  return isPointDryAndInBounds(env, c1[0], c1[1], 2) ? c1 : c2;
-};
-
-const subdividePolyline = (
-  env: VillageTerrainEnv,
-  a: Xz,
-  b: Xz,
-  stepM: number,
-  elbow?: Xz,
-): readonly Xz[] => {
-  const ia: Xz = [Math.round(a[0]), Math.round(a[1])];
-  const ib: Xz = [Math.round(b[0]), Math.round(b[1])];
-  const mid = elbow
-    ? ([Math.round(elbow[0]), Math.round(elbow[1])] as const)
-    : pickOrthogonalElbow(env, ia, ib);
-  const verts = mid ? [ia, mid, ib] : [ia, ib];
-  const out: Xz[] = [];
+/** Walks a vertex path at `stepM` on the integer Z² grid, dropping repeated cells. */
+const subdividePath = (verts: readonly Xz[], stepM: number): readonly Xz[] => {
+  const out: Xz[] = [[Math.round(verts[0]![0]), Math.round(verts[0]![1])]];
   for (let s = 1; s < verts.length; s += 1) {
-    const p = verts[s - 1]!;
-    const q = verts[s]!;
+    const [p, q] = [verts[s - 1]!, verts[s]!];
     const segs = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / stepM));
-    for (let i = s === 1 ? 0 : 1; i <= segs; i += 1) {
+    for (let i = 1; i <= segs; i += 1) {
       const t = i / segs;
-      out.push([Math.round(p[0] + (q[0] - p[0]) * t), Math.round(p[1] + (q[1] - p[1]) * t)]);
+      const pt: Xz = [Math.round(p[0] + (q[0] - p[0]) * t), Math.round(p[1] + (q[1] - p[1]) * t)];
+      const last = out[out.length - 1]!;
+      if (pt[0] !== last[0] || pt[1] !== last[1]) out.push(pt);
     }
   }
   return out;
@@ -354,18 +320,15 @@ export const makeStreetEdge = (
   toId: string,
   rank: StreetEdge['rank'],
   width: number,
-  a: Xz,
-  b: Xz,
+  path: readonly Xz[],
   surface: number,
   opts?: {
     readonly allowStepped?: boolean;
-    readonly sidewalkWidthM?: number;
-    readonly curbHeightM?: number;
-    readonly elbow?: Xz;
     readonly startElev?: number;
     readonly endElev?: number;
   },
 ): StreetEdge => {
+  const [a, b] = [path[0]!, path[path.length - 1]!];
   const len = Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
   const elevA = opts?.startElev ?? sampleBaseHeight(env, a[0], a[1]);
   const elevB = opts?.endElev ?? sampleBaseHeight(env, b[0], b[1]);
@@ -378,7 +341,7 @@ export const makeStreetEdge = (
     toId,
     rank: stepped && rank !== 'avenue' ? 'stepped_alley' : rank,
     width,
-    points: subdividePolyline(env, a, b, Math.max(1, Math.round(env.cellSize)), opts?.elbow),
+    points: subdividePath(path, Math.max(1, Math.round(env.cellSize))),
     surface,
     isStepped: stepped,
   };
@@ -390,59 +353,18 @@ export interface ExplicitBuildingDisc {
   readonly r: number;
 }
 
-/** Constructs a polygon block enclosed by streets if its centroid lies on dry ground. */
-export const makeBlock = (
-  env: VillageTerrainEnv,
-  id: string,
-  kind: StreetBlock['kind'],
-  polygon: readonly Xz[],
-  frontageEdges: readonly (readonly [Xz, Xz])[],
-  plazaCenter: Xz,
-  plazaRadius: number,
-  waterEdges: readonly (readonly [Xz, Xz])[],
-  outsideGate: boolean,
-  nearAvenue: boolean,
-  baseElev: number,
-): StreetBlock | null => {
-  const n = Math.max(1, polygon.length);
-  const center: Xz = [
-    Math.round(polygon.reduce((s, p) => s + p[0], 0) / n),
-    Math.round(polygon.reduce((s, p) => s + p[1], 0) / n),
-  ];
-  if (!isPointDryAndInBounds(env, center[0], center[1], 3)) return null;
-  const elev = Math.round(sampleBaseHeight(env, center[0], center[1]));
-  const nearWater = waterEdges.some(
-    ([a, b]) => Math.hypot(center[0] - (a[0] + b[0]) * 0.5, center[1] - (a[1] + b[1]) * 0.5) <= 22,
-  );
-  return {
-    id,
-    kind,
-    polygon,
-    frontageEdges,
-    center,
-    elevation: elev,
-    nearWater,
-    nearPlaza:
-      Math.hypot(center[0] - plazaCenter[0], center[1] - plazaCenter[1]) <= plazaRadius + 16,
-    nearAvenue,
-    outsideGate,
-    prominence: elev - baseElev,
-    districtRole: outsideGate ? 'outskirts_farmland' : 'artisan_residential',
-  };
-};
-
 /** Constructs a quantized-elevation street node. */
 export const makeNode = (
-  env: VillageTerrainEnv,
   id: string,
   pos: Xz,
+  elevation: number,
   kind: StreetNode['kind'],
 ): StreetNode => {
   const ipos: Xz = [Math.round(pos[0]), Math.round(pos[1])];
   return {
     id,
     pos: ipos,
-    elevation: Math.round(sampleBaseHeight(env, ipos[0], ipos[1])),
+    elevation: Math.round(elevation),
     kind,
   };
 };

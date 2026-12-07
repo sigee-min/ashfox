@@ -11,6 +11,12 @@ world thornhold_basin {
   import "../structures/watchtower.ashfox" as watchtower;
   import "../structures/mercenary_camp.ashfox" as mercenary_camp;
   import "../structures/dungeon_gate.ashfox" as dungeon_gate;
+  import "../structures/narrow_cottage.ashfox" as narrow_cottage;
+  import "../structures/loft_cottage.ashfox" as loft_cottage;
+  import "../structures/brick_row_house.ashfox" as brick_row_house;
+  import "../structures/slate_row_house.ashfox" as slate_row_house;
+  import "../structures/artisan_shop.ashfox" as artisan_shop;
+  import "../structures/homestead.ashfox" as homestead;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 148; elevation = 16; zoom = 0.96; width = 960; height = 600; }
@@ -100,6 +106,12 @@ world thornhold_basin {
       timber_house as lane_house;
       thatch_cottage as village_cottage;
       hay_barn as tithe_barn;
+      artisan_shop as chandler_shop;
+      brick_row_house as mason_row;
+      slate_row_house as weaver_row;
+      narrow_cottage as widow_cottage;
+      loft_cottage as cooper_cottage;
+      homestead as ridge_homestead;
       watchtower as gate_tower_west { offset = (-23, 0, 34); facing = 0deg; }
       watchtower as gate_tower_east { offset = (23, 0, 34); facing = 0deg; }
     }

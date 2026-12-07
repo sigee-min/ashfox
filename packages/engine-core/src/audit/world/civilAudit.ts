@@ -17,14 +17,9 @@ interface CivilAuditGateResult {
   readonly targets: readonly string[];
 }
 
-const MEDIEVAL_ONLY_PROPS = new Set([
-  'cart',
-  'barrel',
-  'well',
-  'hay_bale',
-  'torch_post',
-  'wooden_bench',
-]);
+/** A fountain and street trees suit any era; everything else in a modern town is `modern_*`. */
+const suitsModernEra = (p: { readonly asset: string; readonly kind: string }): boolean =>
+  p.asset.startsWith('modern_') || p.kind === 'fountain' || p.kind === 'tree';
 
 const MAX_1M_STEP_DELTA = 1.05;
 
@@ -179,7 +174,7 @@ const checkFloodedCivilSurfaces = (product: WorldProduct): CivilAuditGateResult 
 const checkModernEraVillage = (s: WorldCompiledSettlement, bad: string[]): void => {
   const v = s.village!;
   if ((v.farmPlots?.length ?? 0) > 0) bad.push(`${s.name}:farmPlots`);
-  if (v.props.some((p) => MEDIEVAL_ONLY_PROPS.has(p.asset))) bad.push(`${s.name}:medieval_props`);
+  if (!v.props.every(suitsModernEra)) bad.push(`${s.name}:medieval_props`);
 };
 
 const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {

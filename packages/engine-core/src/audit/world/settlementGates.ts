@@ -7,13 +7,15 @@ import {
   auditZeroParcelOverlap,
   type SettlementGateAuditResult,
 } from '../../compiler/world/village';
+import { collectVillageLifeGates, type VillageLifeGateId } from './villageLife';
 
 export type SettlementAuditGateId =
   | 'street_frontage_alignment'
   | 'zero_parcel_overlap'
   | 'gatehouse_road_continuity'
   | 'retaining_wall_step_walkability'
-  | 'skyline_hierarchy';
+  | 'skyline_hierarchy'
+  | VillageLifeGateId;
 
 interface SettlementAuditGateResult {
   readonly id: SettlementAuditGateId;
@@ -68,4 +70,5 @@ export const collectSettlementHardGates = (
     'Settlement vertical massing maintains rising skyline pyramid hierarchy.',
     'Skyline hierarchy issue(s)',
   ),
+  ...collectVillageLifeGates(product),
 ];

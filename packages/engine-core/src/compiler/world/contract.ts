@@ -13,6 +13,7 @@ import type {
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../project/world/contract';
+import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type {
@@ -158,6 +159,8 @@ export interface WorldCompiledPoi {
 export interface WorldStructureRef {
   readonly id: string;
   readonly size: readonly [number, number, number];
+  /** Declared building role; an undeclared structure is placed only where authored. */
+  readonly role?: StructureRole;
   readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
   readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
   readonly grid?: StructureGrid;
@@ -182,6 +185,7 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
   readonly structure: string;
+  readonly role?: StructureRole;
   readonly alias: string;
   /** Structure-local `[width, depth]` before applying `facingDeg`. */
   readonly footprint: readonly [number, number];
@@ -237,17 +241,11 @@ export interface WorldVillageExclusionMask {
 }
 
 export type WorldParcelKind =
-  | 'urban_row'
-  | 'civic_lot'
-  | 'citadel_lot'
-  | 'harbor_lot'
-  | 'rural_homestead'
-  | 'farmland_plot'
-  | 'courtyard';
+  'urban_row' | 'civic_lot' | 'citadel_lot' | 'harbor_lot' | 'rural_homestead' | 'farmland_plot';
 
 export interface WorldCompiledParcel {
   readonly id: string;
-  readonly blockId: string;
+  readonly streetId: string;
   readonly boundary: readonly (readonly [number, number])[];
   readonly center: readonly [number, number];
   readonly frontageEdge: readonly [readonly [number, number], readonly [number, number]];
@@ -257,7 +255,6 @@ export interface WorldCompiledParcel {
   readonly elevation: number;
   readonly districtRole: WorldDistrictRole;
   readonly parcelKind: WorldParcelKind;
-  readonly tierHint: number;
   readonly occupiedBy?: string;
 }
 
@@ -372,6 +369,30 @@ export interface WorldInfrastructureCollider {
   readonly yawDeg: number;
 }
 
+/** Why a lot stayed empty or an auto-placed building was refused a site. */
+export type WorldSiteRejection =
+  | 'outside_radius'
+  | 'terrain'
+  | 'plaza'
+  | 'street'
+  | 'building'
+  | 'lot'
+  | 'anchor'
+  | 'road_corridor'
+  | 'settlement_keepout';
+
+/** Requested against placed counts, so a lot or prop that failed to fit is never silent. */
+export interface WorldVillagePlacementReport {
+  readonly authoredRadius: number;
+  /** Imported structures whose declared role lets them repeat as infill. */
+  readonly infillCandidates: number;
+  readonly vacantLots: readonly {
+    readonly id: string;
+    readonly reason: WorldSiteRejection;
+  }[];
+  readonly props: Readonly<Record<string, { readonly requested: number; readonly placed: number }>>;
+}
+
 interface WorldCompiledVillage {
   readonly regime?: CivilRegime;
   readonly plan: WorldVillagePlan;
@@ -396,6 +417,7 @@ interface WorldCompiledVillage {
   readonly quays?: readonly WorldCompiledQuay[];
   readonly farmPlots?: readonly WorldCompiledFarmPlot[];
   readonly colliders?: readonly WorldInfrastructureCollider[];
+  readonly placementReport?: WorldVillagePlacementReport;
 }
 
 export interface WorldCompiledSettlement {

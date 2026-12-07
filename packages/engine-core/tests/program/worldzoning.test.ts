@@ -16,6 +16,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFlora';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
+import type { StructureRole } from '../../src/project/structure/contract';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
@@ -30,6 +31,29 @@ const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number
   hay_barn: [16, 18, 12],
   watchtower: [11, 25, 11],
   mercenary_camp: [28, 12, 24],
+  narrow_cottage: [8, 11, 9],
+  loft_cottage: [8, 15, 10],
+  brick_row_house: [7, 15, 10],
+  slate_row_house: [6, 19, 10],
+  artisan_shop: [8, 15, 10],
+  homestead: [8, 11, 9],
+};
+const SHOWCASE_ROLES: Readonly<Record<string, StructureRole>> = {
+  tavern: 'inn',
+  blacksmith: 'forge',
+  timber_house: 'dwelling',
+  thatch_cottage: 'dwelling',
+  stone_chapel: 'chapel',
+  hay_barn: 'barn',
+  watchtower: 'watchtower',
+  dungeon_gate: 'gate',
+  mercenary_camp: 'camp',
+  narrow_cottage: 'dwelling',
+  loft_cottage: 'dwelling',
+  brick_row_house: 'row_house',
+  slate_row_house: 'row_house',
+  artisan_shop: 'shop',
+  homestead: 'farmhouse',
 };
 
 const assertZoningClean = (prod: WorldProduct, label: string): void => {
@@ -84,7 +108,7 @@ for (const file of [
   'thornhold_basin.ashfox',
 ]) {
   const unit = parseWorldSource(fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'), file);
-  const prod = compileTestWorld(unit, SHOWCASE_STRUCTS);
+  const prod = compileTestWorld(unit, SHOWCASE_STRUCTS, SHOWCASE_ROLES);
   assertZoningClean(prod, file);
   const { step, n } = worldLod0ColumnGrid(prod.heightfield);
   const scratch = ensureChunkColumnScratch(null, n * n);

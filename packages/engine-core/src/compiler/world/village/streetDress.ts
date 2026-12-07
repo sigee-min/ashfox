@@ -1,0 +1,182 @@
+import type { WorldVillageDressing } from '../../../project/world/contract';
+import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import type { WorldPropAsset } from './propCatalog';
+import { propSpecOf } from './propCatalog';
+import { placeProp, placeTree, type DressingCtx, type PropPose } from './propSite';
+
+const isModern = (ctx: DressingCtx): boolean => ctx.village.regime === 'modern_urban';
+
+const towardDeg = (from: Xz, to: Xz): number =>
+  ((Math.atan2(to[0] - from[0], to[1] - from[1]) * 180) / Math.PI + 360) % 360;
+
+const ringPoint = (ctx: DressingCtx, angle: number, radius: number): Xz => [
+  ctx.village.plazaCenter[0] + Math.sin(angle) * radius,
+  ctx.village.plazaCenter[1] + Math.cos(angle) * radius,
+];
+
+const RING_NUDGES = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6] as const;
+
+/** Poses around a ring slot, all looking at the centerpiece. */
+const ringPoses = (
+  ctx: DressingCtx,
+  slot: number,
+  slots: number,
+  radii: readonly number[],
+): readonly PropPose[] => {
+  const base = (ctx.village.mainAxisDeg * Math.PI) / 180 + Math.PI / 4;
+  return radii.flatMap((r) =>
+    RING_NUDGES.map((n) => {
+      const at = ringPoint(ctx, base + (slot / slots) * Math.PI * 2 + n, r);
+      return { at, facingDeg: towardDeg(at, ctx.village.plazaCenter) };
+    }),
+  );
+};
+
+type SingleCenter = Exclude<PlannedVillage['center'], 'none'>;
+const CENTERPIECE: Readonly<Record<SingleCenter, WorldPropAsset>> = {
+  well: 'village_well',
+  fountain: 'village_fountain',
+  hearth: 'village_hearth',
+  market_square: 'market_stall',
+};
+const MODERN_CENTERPIECE: Readonly<Record<SingleCenter, WorldPropAsset>> = {
+  well: 'village_fountain',
+  fountain: 'village_fountain',
+  hearth: 'village_fountain',
+  market_square: 'modern_planter',
+};
+
+/** The plaza's single centerpiece; civil blocks pave under it but never build a second one. */
+export const placeCenterpiece = (ctx: DressingCtx): void => {
+  const { center, plazaCenter, mainAxisDeg } = ctx.village;
+  if (center === 'none') return;
+  if (center === 'market_square' && !isModern(ctx)) {
+    for (const side of [-1, 1] as const) {
+      const rad = ((mainAxisDeg + 90 * side) * Math.PI) / 180;
+      const at: Xz = [plazaCenter[0] + Math.sin(rad) * 3.6, plazaCenter[1] + Math.cos(rad) * 3.6];
+      placeProp(
+        ctx,
+        { id: `center_stall_${side > 0 ? 1 : 2}`, asset: 'market_stall', zone: 'center' },
+        [{ at, facingDeg: towardDeg(at, plazaCenter) }],
+      );
+    }
+    return;
+  }
+  const asset = (isModern(ctx) ? MODERN_CENTERPIECE : CENTERPIECE)[center];
+  placeProp(ctx, { id: `center_${propSpecOf(asset).kind}`, asset, zone: 'center' }, [
+    { at: plazaCenter, facingDeg: mainAxisDeg },
+  ]);
+};
+
+const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 2, medium: 3, high: 4 };
+
+/** Lamps, seats, stalls and one shade tree around the green. */
+export const dressPlaza = (ctx: DressingCtx): void => {
+  const { dressing, plazaRadius: r, parcels } = ctx.village;
+  const lamps = PLAZA_LAMPS[dressing];
+  const lamp: WorldPropAsset = isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
+  for (let i = 0; i < lamps; i += 1) {
+    placeProp(
+      ctx,
+      { id: `lantern_plaza_${i + 1}`, asset: lamp, zone: 'paved' },
+      ringPoses(ctx, i, lamps, [r + 0.6, r - 0.4]),
+    );
+  }
+  if (dressing === 'low') return;
+  const seats = dressing === 'high' ? 4 : 2;
+  for (let i = 0; i < seats; i += 1) {
+    placeProp(
+      ctx,
+      {
+        id: `bench_plaza_${i + 1}`,
+        asset: isModern(ctx) ? 'modern_bench' : 'village_bench',
+        zone: 'paved',
+      },
+      ringPoses(ctx, i + 0.25, seats, [r - 0.9, r - 1.6]),
+    );
+  }
+  if (isModern(ctx)) return;
+  const crown = ringPoses(ctx, 0.5, 4, [r - 1, r, r + 1]).map((p) => p.at);
+  const rest = [1.5, 2.5, 3.5].flatMap((s) =>
+    ringPoses(ctx, s, 4, [r - 1, r, r + 1]).map((p) => p.at),
+  );
+  placeTree(ctx, 'tree_plaza', 'oak_tree', 'paved', [...crown, ...rest]);
+  if (!parcels.some((p) => p.districtRole === 'market_ward')) return;
+  const stalls = dressing === 'high' ? 2 : 1;
+  for (let i = 0; i < stalls; i += 1) {
+    placeProp(
+      ctx,
+      { id: `market_stall_${i + 1}`, asset: 'market_stall', zone: 'paved' },
+      [0, 1, 2, 3].flatMap((k) =>
+        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
+      ),
+    );
+  }
+};
+
+/** Signpost and lamp where each road comes in. */
+export const dressGates = (ctx: DressingCtx): void => {
+  const { streetGraph, dressing, plazaCenter } = ctx.village;
+  streetGraph.gates.forEach((gate, i) => {
+    const [dx, dz] = gate.dir;
+    const beside = (side: 1 | -1): readonly PropPose[] =>
+      [2, 4, 6, 0].flatMap((inset) =>
+        [1, 1.8, 2.6].map((clear) => {
+          const off = (gate.roadWidth * 0.5 + clear) * side;
+          const at: Xz = [gate.pos[0] - dx * inset - dz * off, gate.pos[1] - dz * inset + dx * off];
+          return { at, facingDeg: towardDeg(plazaCenter, gate.pos) };
+        }),
+      );
+    placeProp(
+      ctx,
+      { id: `signpost_${i + 1}`, asset: isModern(ctx) ? 'modern_bollard' : 'town_signpost' },
+      [...beside(1), ...beside(-1)],
+    );
+    if (dressing !== 'high') return;
+    placeProp(
+      ctx,
+      {
+        id: `lantern_gate_${i + 1}`,
+        asset: isModern(ctx) ? 'modern_streetlight' : 'village_lantern',
+      },
+      [...beside(-1), ...beside(1)],
+    );
+  });
+};
+
+const LAMP_REACH_M = 11;
+
+const isLit = (ctx: DressingCtx, at: Xz): boolean =>
+  ctx.props.some(
+    (p) =>
+      p.emitsLight === true &&
+      Math.hypot(p.position[0] - at[0], p.position[2] - at[1]) < LAMP_REACH_M,
+  );
+
+const streetEnds = (edge: StreetEdge): readonly Xz[] => [
+  edge.points[0]!,
+  edge.points[edge.points.length - 1]!,
+];
+
+/** Lights the corners where streets meet or end, unless a door or plaza lamp already does. */
+export const lightJunctions = (ctx: DressingCtx): void => {
+  const { dressing, streetGraph } = ctx.village;
+  if (dressing === 'low') return;
+  const asset: WorldPropAsset = isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
+  let seq = 0;
+  for (const edge of streetGraph.edges) {
+    for (const at of streetEnds(edge)) {
+      if (isLit(ctx, at)) continue;
+      const turn = hash2d(at[0], at[1], 571) * Math.PI;
+      const poses = [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2].flatMap((r) =>
+        Array.from({ length: 12 }, (_, i): PropPose => {
+          const ang = turn + (i / 12) * Math.PI * 2;
+          const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
+          return { at: spot, facingDeg: towardDeg(spot, at) };
+        }),
+      );
+      seq += 1;
+      placeProp(ctx, { id: `lantern_street_${seq}`, asset }, poses);
+    }
+  }
+};

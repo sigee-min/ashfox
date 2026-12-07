@@ -1,6 +1,5 @@
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
-  WorldDistrictRole,
   WorldSettlementPalette,
   WorldSettlementTier,
   WorldVillageCenter,
@@ -21,6 +20,7 @@ import type {
   WorldStreetRank,
   WorldStructureCatalog,
   WorldStructureRef,
+  WorldVillagePlacementReport,
 } from '../contract';
 import { distToPlacementBox, placementCorners } from '../footprint';
 import { sampleGridBilinear } from '../noise';
@@ -63,21 +63,6 @@ export interface StreetEdge {
   readonly isStepped: boolean;
 }
 
-export interface StreetBlock {
-  readonly id: string;
-  readonly kind: 'urban_block' | 'ribbon_strip' | 'outer_farm';
-  readonly polygon: readonly Xz[];
-  readonly frontageEdges: readonly (readonly [Xz, Xz])[];
-  readonly center: Xz;
-  readonly elevation: number;
-  readonly nearWater: boolean;
-  readonly nearPlaza: boolean;
-  readonly nearAvenue: boolean;
-  readonly outsideGate: boolean;
-  readonly prominence: number;
-  readonly districtRole: WorldDistrictRole;
-}
-
 export interface GateAnchor {
   readonly id: string;
   readonly roadName: string;
@@ -90,7 +75,6 @@ export interface GateAnchor {
 export interface StreetGraphPlan {
   readonly nodes: readonly StreetNode[];
   readonly edges: readonly StreetEdge[];
-  readonly blocks: readonly StreetBlock[];
   readonly perimeter: readonly Xz[];
   readonly gates: readonly GateAnchor[];
   readonly vistaAxisDeg: number;
@@ -103,6 +87,11 @@ export interface PlannedPlacementEntry {
   readonly doorThreshold: Xz;
   readonly span: SourceSpan;
   readonly parcelId?: string;
+}
+
+export interface GameplayAnchor {
+  readonly at: Xz;
+  readonly radius: number;
 }
 
 export interface PlannedVillage {
@@ -132,9 +121,14 @@ export interface PlannedVillage {
   readonly quays: readonly WorldCompiledQuay[];
   readonly farmPlots: readonly WorldCompiledFarmPlot[];
   readonly colliders: readonly WorldInfrastructureCollider[];
-  readonly incomingDirections: readonly Xz[];
+  readonly authoredRadius: number;
+  readonly placement: Pick<WorldVillagePlacementReport, 'infillCandidates' | 'vacantLots'>;
+  /** POIs, cave mouths and landmarks that buildings and props leave standing in the open. */
+  readonly anchors: readonly GameplayAnchor[];
   readonly explicitElevation?: number;
   readonly blendWidth: number;
+  /** Ground past the radius graded back to natural terrain, so roads can leave the pad. */
+  readonly gradeWidth: number;
   readonly structures?: WorldStructureCatalog;
 }
 

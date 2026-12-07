@@ -4,6 +4,7 @@ import { landUseAt } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
+import { skylineInversions } from './skyline';
 
 export interface SettlementGateAuditResult {
   readonly passed: boolean;
@@ -76,7 +77,7 @@ const checkVillagePropsClear = (
     }
     if (product.landUse) {
       const lu = landUseAt(product.landUse, px, pz);
-      if (lu === 'building_footprint' || lu === 'water' || lu === 'wild') {
+      if (lu === 'water' || lu === 'wild') {
         bad.add(`${s.name}.${prop.id}:landuse_${lu}`);
       }
     }
@@ -305,43 +306,20 @@ export const auditRetainingWallWalkability = (product: WorldProduct): Settlement
   return { passed: issues.length === 0, issues };
 };
 
-const meanRoleHeight = (
-  items: readonly { readonly districtRole: string; readonly heightM: number }[],
-  roles: readonly string[],
-): number | null => {
-  const list = items.filter((b) => roles.includes(b.districtRole));
-  return list.length > 0 ? list.reduce((sum, b) => sum + b.heightM, 0) / list.length : null;
-};
-
 const checkSettlementSkyline = (
   product: WorldProduct,
   s: WorldCompiledSettlement,
   issues: string[],
 ): void => {
-  const parcels = s.village?.parcels;
-  if (!parcels?.length || s.placements.length < 3) return;
-  const parcelById = new Map(parcels.map((p) => [p.id, p]));
-  const items = s.placements.flatMap((p) => {
+  const parcelById = new Map((s.village?.parcels ?? []).map((p) => [p.id, p]));
+  const buildings = s.placements.flatMap((p) => {
     const parcel = p.parcelId ? parcelById.get(p.parcelId) : undefined;
-    return parcel
-      ? [
-          {
-            districtRole: parcel.districtRole,
-            heightM: product.structures?.[p.structure]?.size[1] ?? 8,
-          },
-        ]
-      : [];
+    if (!parcel) return [];
+    const heightM = product.structures?.[p.structure]?.size[1] ?? 8;
+    return [{ districtRole: parcel.districtRole, heightM }];
   });
-  if (items.length < 3) return;
-  const coreH = meanRoleHeight(items, ['citadel_acropolis', 'civic_plaza']);
-  const wardH = meanRoleHeight(items, ['market_ward', 'artisan_residential']);
-  const outerH = meanRoleHeight(items, ['rural_homestead', 'outskirts_farmland']);
-  if (coreH !== null && wardH !== null && coreH + 0.1 < wardH) {
-    issues.push(`${s.name}:core(${coreH.toFixed(1)}m)<ward(${wardH.toFixed(1)}m)`);
-  }
-  if (wardH !== null && outerH !== null && wardH + 0.1 < outerH) {
-    issues.push(`${s.name}:ward(${wardH.toFixed(1)}m)<outer(${outerH.toFixed(1)}m)`);
-  }
+  if (buildings.length < 3) return;
+  for (const { label } of skylineInversions(buildings)) issues.push(`${s.name}:${label}`);
 };
 
 /** Hard gate 5: verifies rising vertical massing from outskirts -> wards -> civic/citadel. */

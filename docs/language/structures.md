@@ -11,7 +11,7 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `role`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
@@ -20,6 +20,10 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 - `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21).
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
+
+### Structure role
+
+`role` tells worlds what a building is for. It is optional and takes one of `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate` or `camp`. Settlements use it to choose the building's district, lot and yard, and to decide whether it may repeat as [infill](worlds.md#settlement-layout). A structure without a role is never repeated.
 
 ## Palette, material mixes, and custom models
 

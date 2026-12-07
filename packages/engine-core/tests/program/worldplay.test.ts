@@ -84,7 +84,7 @@ world eldermere {
     profile = timbered_mine;
   }
   poi east_brazier {
-    asset = iron_brazier;
+    asset = village_hearth;
     at = (12, 24);
     facing = north;
   }

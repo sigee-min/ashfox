@@ -91,7 +91,7 @@ const lodNodes: GltfNode[] = [];
 const tierChildren: [number[], number[], number[]] = [[], [], []];
 const testInstances = [
   {
-    asset: 'village_well',
+    asset: 'village_well' as const,
     position: [0, 0, 0] as const,
     rotationY: 0,
     scale: 1,

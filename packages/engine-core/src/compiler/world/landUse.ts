@@ -67,7 +67,8 @@ interface LandUseBuildInputs {
   readonly bounds?: WorldXzBounds;
 }
 
-const distToPolyline2d = (
+/** Plan distance in metres from `(px, pz)` to a lane or road centreline. */
+export const distToPolyline2d = (
   px: number,
   pz: number,
   pts: readonly (readonly [number, number, number])[],

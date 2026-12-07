@@ -12,6 +12,7 @@ import {
   type WorldStructureRef,
 } from '../../../../compiler/world/contract';
 import { placementWorldPoint } from '../../../../compiler/world/footprint';
+import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { classifyPropAsset } from './worldPropShapes';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
@@ -151,11 +152,31 @@ const collectBridgeBoxes = (
   }
 };
 
-const collectPropTrunkBoxes = (
+const pushSolidProp = (
+  { position: [x, y, z], rotationY, scale }: ColliderPropInstance,
+  { half, solidM }: ReturnType<typeof propSpecOf>,
+  out: WorldBoxCollider[],
+): void => {
+  if (solidM === undefined) return;
+  const [c, s] = [Math.abs(Math.cos(rotationY)), Math.abs(Math.sin(rotationY))];
+  const ex = (half[0] * c + half[1] * s) * scale;
+  const ez = (half[0] * s + half[1] * c) * scale;
+  out.push({
+    kind: 'structure',
+    min: [round2(x - ex), y, round2(z - ez)],
+    max: [round2(x + ex), round2(y + solidM * scale), round2(z + ez)],
+  });
+};
+
+const collectPropBoxes = (
   props: readonly ColliderPropInstance[],
   out: WorldBoxCollider[],
 ): void => {
   for (const prop of props) {
+    if (isWorldPropAsset(prop.asset)) {
+      pushSolidProp(prop, propSpecOf(prop.asset), out);
+      continue;
+    }
     const sp = classifyPropAsset(prop.asset).species;
     const [bx, by, bz] = [
       Math.floor(prop.position[0]),
@@ -329,6 +350,6 @@ export const buildChunkBoxColliders = (
   collectStructureBoxes(product, originX, originZ, spanM, raw);
   collectBridgeBoxes(product, originX, originZ, spanM, raw);
   collectCaveColliderBoxes(product, originX, originZ, spanM, raw);
-  collectPropTrunkBoxes(props, raw);
+  collectPropBoxes(props, raw);
   return packWorldBoxes(raw);
 };

@@ -81,7 +81,10 @@ const plannedToPreliminarySettlement = (
 
 const collectSpanItems = (
   planned: ReadonlyMap<string, PlannedVillage>,
-): { readonly placement: WorldCompiledPlacement; readonly span: SourceSpan }[] => {
+): {
+  readonly placement: WorldCompiledPlacement;
+  readonly span: SourceSpan;
+}[] => {
   const items: { placement: WorldCompiledPlacement; span: SourceSpan }[] = [];
   for (const pv of planned.values()) {
     for (const e of pv.entries) items.push({ placement: e.placement, span: e.span });
@@ -169,7 +172,7 @@ export const finalizeCivilSettlements = (
     if (!plan || !s.village) return s;
     reassertVillagePlazaSurface(plan, s.village.lanes, env, roads);
     const staircases = reseatStaircases(s.village.staircases, env);
-    const { props, exclusionMasks } = compileVillageDressing(
+    const { props, exclusionMasks, report } = compileVillageDressing(
       plan,
       env,
       s.village.lanes,
@@ -180,7 +183,17 @@ export const finalizeCivilSettlements = (
     return {
       ...s,
       gates: buildGatePortals(plan, env),
-      village: { ...s.village, ...(staircases ? { staircases } : {}), props, exclusionMasks },
+      village: {
+        ...s.village,
+        ...(staircases ? { staircases } : {}),
+        props,
+        exclusionMasks,
+        placementReport: {
+          authoredRadius: plan.authoredRadius,
+          ...plan.placement,
+          props: report,
+        },
+      },
     };
   });
 

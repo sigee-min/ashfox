@@ -1,12 +1,13 @@
 import type { WorldSourceUnit } from '../../../project/world/contract';
+import { isPointInPlacement } from '../footprint';
 import { gridWorldCoord } from '../noise';
 import {
   clampAboveNeighborWater,
-  distToSegment2d,
   isWetCell,
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
+import { streetLevels, type StreetLevel } from './plazaGrade';
 import { CIVIL_REGIME_PROFILES } from './regime';
 
 interface HarmonicPatch {
@@ -40,25 +41,31 @@ const isProtectedFeaturePoint = (
   return false;
 };
 
-const sampleStreetTarget = (village: PlannedVillage, wx: number, wz: number): number | null => {
-  const nodeMap = new Map(village.streetGraph.nodes.map((n) => [n.id, n]));
-  for (const edge of village.streetGraph.edges) {
-    const n0 = nodeMap.get(edge.fromId);
-    const n1 = nodeMap.get(edge.toId);
-    if (!n0 || !n1) continue;
-    const d = distToSegment2d([wx, wz], n0.pos, n1.pos);
-    if (d > edge.width * 0.5) continue;
-    const vx = n1.pos[0] - n0.pos[0];
-    const vz = n1.pos[1] - n0.pos[1];
-    const len2 = vx * vx + vz * vz;
-    const t =
-      len2 > 1e-6
-        ? Math.max(0, Math.min(1, ((wx - n0.pos[0]) * vx + (wz - n0.pos[1]) * vz) / len2))
-        : 0;
-    return n0.elevation + (n1.elevation - n0.elevation) * t;
+/** Level of the nearest street whose paving covers the spot. */
+const sampleStreetTarget = (
+  streets: readonly StreetLevel[],
+  wx: number,
+  wz: number,
+): number | null => {
+  let [bestD, bestY]: [number, number | null] = [Infinity, null];
+  for (const s of streets) {
+    const d = Math.hypot(wx - s.at[0], wz - s.at[1]);
+    if (d > s.halfWidth || d >= bestD) continue;
+    [bestD, bestY] = [d, s.y];
   }
-  return null;
+  return bestY;
 };
+
+/** Fields stay the level beds the terrace pass cut for them. */
+const isFieldCell = (village: PlannedVillage, wx: number, wz: number): boolean =>
+  village.farmPlots.some((f) =>
+    isPointInPlacement(
+      { position: [f.center[0], 0, f.center[1]], facingDeg: f.facingDeg, footprint: f.size },
+      wx,
+      wz,
+      1,
+    ),
+  );
 
 const seedHarmonicCell = (
   patch: HarmonicPatch,
@@ -68,6 +75,7 @@ const seedHarmonicCell = (
   gz: number,
   village: PlannedVillage,
   env: VillageTerrainEnv,
+  streets: readonly StreetLevel[],
   source: WorldSourceUnit | undefined,
 ): void => {
   const pIdx = lz * patch.w + lx;
@@ -75,11 +83,12 @@ const seedHarmonicCell = (
   const wx = gridWorldCoord(gx, env.gridSize, env.size);
   const wz = gridWorldCoord(gz, env.gridSize, env.size);
   const dist = Math.hypot(wx - village.plazaCenter[0], wz - village.plazaCenter[1]);
-  const outer = village.radius + village.blendWidth;
+  const outer = village.radius + village.gradeWidth;
   if (
     isWetCell(env, gIdx) ||
     env.lockedPads[gIdx] ||
     dist > outer ||
+    isFieldCell(village, wx, wz) ||
     isProtectedFeaturePoint(source, wx, wz)
   ) {
     patch.dirichlet[pIdx] = 1;
@@ -92,7 +101,7 @@ const seedHarmonicCell = (
     patch.field[pIdx] = clampAboveNeighborWater(env, gIdx, village.plazaElevation);
     return;
   }
-  const stY = sampleStreetTarget(village, wx, wz);
+  const stY = sampleStreetTarget(streets, wx, wz);
   if (stY !== null) {
     patch.dirichlet[pIdx] = 1;
     patch.field[pIdx] = clampAboveNeighborWater(env, gIdx, Math.round(stY));
@@ -207,9 +216,12 @@ export const solveHarmonicSettlementMembrane = (
     fixed: new Uint8Array(w * h),
     field: new Float32Array(w * h),
   };
+  const nodes = new Map(village.streetGraph.nodes.map((n) => [n.id, n]));
+  const streets = village.streetGraph.edges.flatMap((e) => streetLevels(e, nodes));
   for (let lz = 0; lz < h; lz += 1) {
+    const gz = bounds.minZ + lz;
     for (let lx = 0; lx < w; lx += 1) {
-      seedHarmonicCell(patch, lx, lz, bounds.minX + lx, bounds.minZ + lz, village, env, source);
+      seedHarmonicCell(patch, lx, lz, bounds.minX + lx, gz, village, env, streets, source);
     }
   }
   commitHarmonicField(patch, village, env);

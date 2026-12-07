@@ -1,17 +1,18 @@
 import type { GltfBinaryWriter } from '../mesh/binary';
+import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
 import type { PropGeometry } from './worldPropVoxels';
 import {
-  poiToInstancedProps,
+  collectStandingProps,
+  isInstancedWorldProp,
   resolvePropBundle,
-  villagePropsToInstancedProps,
   type InstancedWorldProp,
 } from './worldScatterBatch';
 
-export { poiToInstancedProps, villagePropsToInstancedProps, type InstancedWorldProp };
+export { collectStandingProps, isInstancedWorldProp, type InstancedWorldProp };
 
 const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
 
@@ -54,13 +55,11 @@ const expandPositions = (
   }
 };
 
-const localBoxCache = new Map<string, LocalBox>();
-const MAX_LOCAL_BOX_CACHE = 512;
+const localBoxCache = new Map<WorldPropAsset, LocalBox>();
 
-const computeLocalPropBox = (asset: string): LocalBox => {
+const computeLocalPropBox = (asset: WorldPropAsset): LocalBox => {
   const cached = localBoxCache.get(asset);
   if (cached) return cached;
-  if (localBoxCache.size >= MAX_LOCAL_BOX_CACHE) localBoxCache.clear();
   const bundle = resolvePropBundle(asset);
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];

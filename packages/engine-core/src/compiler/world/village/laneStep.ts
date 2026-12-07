@@ -49,7 +49,10 @@ const bfsFixedBounds = (
   inSet: ReadonlySet<number>,
   fixed: ReadonlyMap<number, number>,
   gridSize: number,
-): { readonly minF: Map<number, number>; readonly maxF: Map<number, number> } => {
+): {
+  readonly minF: Map<number, number>;
+  readonly maxF: Map<number, number>;
+} => {
   const minF = new Map<number, number>();
   const maxF = new Map<number, number>();
   const queue: number[] = [];

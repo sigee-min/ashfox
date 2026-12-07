@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { voxelKey } from '../../src/export/targets/gltf/world/worldPropShapes';
+import { voxelKey } from '../../src/export/targets/gltf/world/worldPropGrid';
 import {
   meshVoxelGrid,
   type PropGeometry,

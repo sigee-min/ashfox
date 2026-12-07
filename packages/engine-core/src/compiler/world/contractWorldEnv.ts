@@ -226,7 +226,6 @@ export type WorldZ3AssemblyKind =
   | 'quay'
   | 'plaza'
   | 'gatehouse'
-  | 'well'
   | 'road_shoulder'
   | 'road_slope';
 

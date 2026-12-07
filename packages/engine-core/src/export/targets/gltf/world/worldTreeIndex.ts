@@ -1,4 +1,5 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
+import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { classifyPropAsset, type PropVariant } from './worldPropShapes';
 
 const TREE_CHUNK_MARGIN_M = 8;
@@ -27,13 +28,8 @@ const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 const isBlockStampedVariant = (variant: PropVariant): boolean => variant !== 'marker';
 
 /** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
-export const isBlockStampedAsset = (asset: string): boolean => {
-  const lower = asset.toLowerCase();
-  if (lower.startsWith('village_') || lower.startsWith('modern_') || lower === 'market_stall') {
-    return lower === 'village_hedge';
-  }
-  return isBlockStampedVariant(classifyPropAsset(asset).variant);
-};
+export const isBlockStampedAsset = (asset: string): boolean =>
+  !isWorldPropAsset(asset) && isBlockStampedVariant(classifyPropAsset(asset).variant);
 
 const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 => {
   const s = ((Math.round(rotationY / (Math.PI * 0.5)) % 4) + 4) % 4;

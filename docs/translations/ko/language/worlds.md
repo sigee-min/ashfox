@@ -9,7 +9,7 @@
 | `terrain { ... }` | `size`, `chunk_size`, `streaming`, `sea_level`, `ocean_floor`, `seed`, `edge = landlocked \| ocean`(어느 `region`이든 `basin`/`alpine_valley`/`canyon`을 쓰면 기본 `landlocked`, 아니면 `ocean`), `erosion { hydraulic; thermal; }`, `hydrology { rivers; lakes; }` |
 | `atmosphere { ... }` | `preset = golden_hour \| clear_day \| overcast \| twilight`, `sun_elevation`, `sun_azimuth`, `fog_color`, `fog_density`, 선택 `clouds { altitude; coverage; }`, 선택 `valley_mist { altitude; density; }` |
 | `region <name> { ... }` | `landform = continent \| island \| archipelago \| basin \| alpine_valley \| canyon \| caldera \| ridged_spire`, `at = (x, z)`, `radius`, `elevation`, `climate = tundra \| temperate \| arid \| tropical \| volcanic`, `blend`, 선택 `[0, 1]` 조절값: `coastal_plain` (`0.45`), `coast_warp` (`0.30`), `ruggedness` (`0.50`) |
-| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `tier = hamlet \| village \| town \| walled_city \| metropolis`, `fortified = true \| false`, `palette = timber_stone \| masonry_slate \| stucco_tile \| concrete_glass \| modular_alloy`, `districts = [...]`, `infill = true \| false`, `vista_target`, `plan = plaza_ring \| crossroads \| main_street \| hillside`, `center = well \| fountain \| hearth \| market_square \| none`, `dressing = low \| medium \| high`(`AshfoxSettings.world.village`로 재정의 가능), `flatten { blend; elevation?; }`, `buildings { <import> [as <alias>] [{ at \| offset; facing; }]; ... }` |
+| `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `tier = hamlet \| village \| town \| walled_city \| metropolis`, `fortified = true \| false`, `palette = timber_stone \| masonry_slate \| stucco_tile \| concrete_glass \| modular_alloy`, `districts = [...]`, `infill = true \| false`, `vista_target`, `plan = plaza_ring \| crossroads \| main_street \| hillside \| grid \| citadel`, `center = well \| fountain \| hearth \| market_square \| none`, `dressing = low \| medium \| high`(`AshfoxSettings.world.village`로 재정의 가능), `flatten { blend; elevation?; }`, `buildings { <import> [as <alias>] [{ at \| offset; facing; }]; ... }` |
 | `road <name> { ... }` | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand` |
 | `route <name> { ... }` | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface` |
 | `bridge <name> { ... }` | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber` |
@@ -24,6 +24,29 @@
 빌드 예산은 파싱 시점에 `world.syntax`로 검증되는 닫힌 범위입니다: `terrain size`는 `64u`..`2048u`(지평선은 축당 최대 128컬럼 유지), 하이트필드는 축당 최대 1025샘플(`size / chunk_size * chunk_quads + 1`), LOD0 지형은 축당 최대 1024컬럼(`chunk_size`가 64 이하이면 1 m 컬럼 메시 생성), 모든 작성 고도(`sea_level`, `ocean_floor`, region·world·settlement·landmark `elevation`)는 `[-512, 512]` 범위 안이어야 합니다.
 
 월드의 `import` 문은 상대 구조물 원본(`import "../structures/tavern.ashfox" as tavern;`)을 지정하고 정착지 `buildings { ... }`가 소비합니다. 비-상대 경로, 해석 불가, 크기 없는 구조물, 미사용 import, 또는 import를 가리키지 않는 건물 항목은 `world.import`로 실패합니다. 배치 풋프린트는 가져온 구조물이 선언한 `size`(`facing`으로 회전한 가로×깊이)이며 별도로 작성하지 않습니다. 겹치는 배치는 `world.layout`으로 실패합니다. 선언적 정착지는 장르 중립적인 `Street Graph -> Blocks -> Parcels` 도시·농촌 솔버로 컴파일되어 티어(`hamlet`..`metropolis`), 다중 구역(`citadel_acropolis`, `civic_plaza`, `market_ward`, `artisan_residential`, `harbor_quay`, `rural_homestead`, `outskirts_farmland`), 계단식 석조 옹벽과 보행 가능한 `stepped_alley` 돌계단, 망루와 도로 관통 성문이 있는 연속 성벽, 항구 부두·선착장, 석조 기단과 그리디 `Box` 콜라이더를 갖춘 복셀 베이크 구조물 대지, 스카이라인 피라미드 매싱, 출입구-도로 내비게이션 연결을 지원합니다. 모든 작성 좌표는 지형 정사각형 `[-size/2, size/2)` 안에 있어야 하며 벗어나면 `world.bounds`로 실패합니다. 모든 런타임 SDK의 존 `rollEncounter` 헬퍼는 동일한 xorshift32 난수 롤을 공유합니다.
+
+정착지 배치는 회전한 풋프린트를 월드 복셀 격자에 맞추므로, 홀수와 짝수 크기 모두 외벽과 장착된 실내가 같은 위치를 공유합니다. 청크 메타데이터는 배치된 건축물의 정확한 그리디 병합 콜라이더 박스를 모두 담습니다. 장착된 구조물의 플레이 메타데이터는 실내 소품 충돌을 유지합니다. 마을 건물에는 작성된 출입구로 걸어 들어갑니다. 포털은 던전과 그 밖의 분리된 공간을 연결할 때 씁니다. 청크 성능 감사는 GLB 바이트 예산을 강제하고, 청크 메타데이터는 전체 박스 배열과 개수를 보고합니다.
+
+### 정착지 배치
+
+`plan`은 길의 형태를, `tier`는 규모와 밀도만 정하므로 모든 plan을 모든 tier에서 쓸 수 있습니다. 길은 지형을 따라 휘고 광장에서 만납니다.
+
+- **반경.** `radius`는 컴파일러가 배치하는 모든 건물이 모서리까지 지켜야 하는 한계입니다. 빈 자리가 없는 요청 건물은 건물 이름과 막힌 이유를 담은 `world.layout` 오류로 실패합니다. `radius`를 키우거나, 건물을 줄이거나, `at`/`offset`을 직접 지정하세요. 직접 지정한 위치는 그대로 유지됩니다.
+- **요청 건물.** 여관, 예배당, 회관 같은 랜드마크는 광장을 바라보는 자리에, 주택은 길을 따라 놓입니다. 대지는 건물과 마당 크기에 맞춰 나뉩니다.
+- **채움 건물.** 남은 길가는 월드가 가져온 구조물로 채웁니다. `dwelling`, `row_house`, `farmhouse`, `shop` [역할](structures.md#structure-role)만 반복되며, 랜드마크는 `buildings`에 적은 만큼만 세워집니다. 다양한 마을을 원하면 주택을 여러 종류 가져오세요. `infill = false`는 적은 건물만 남깁니다.
+- **소품.** 역할마다 마당이 다릅니다. 대장간에는 석탄과 모루, 여관에는 통과 수레, 오두막에는 텃밭과 장작더미가 놓입니다. 농지에는 작물, 과수, 목초지가 실제로 그려집니다. `palette = timber_stone`은 마당에 울타리를, 나머지 팔레트는 담장을 두릅니다.
+
+`poi`와 `scatter`의 `asset`은 컴파일러가 그릴 수 있어야 합니다. 나무·바위 등 산포 에셋, `village_*` 소품, 그리고 `wall_lantern`, `town_signpost`, `war_banner`, `alarm_bell`, `goblin_war_totem`, `market_stall`을 쓸 수 있습니다. 이들은 같은 이름의 쇼케이스 모델이 아니라 청크에 구워지는 복셀 버전입니다. 알 수 없는 에셋은 그려지지 않으며 감사에 실패합니다.
+
+`ashfox check`는 지형·보행 게이트와 함께 다음 정착지 게이트를 검사합니다.
+
+| 게이트 | 통과 조건 |
+| --- | --- |
+| `lot_occupancy` | 건축 가능한 대지의 70% 이상에 건물이 있음 |
+| `unique_landmarks` | 랜드마크가 채움 건물로 반복되지 않음 |
+| `authored_radius` | 컴파일러가 배치한 모든 건물이 `radius` 안에 있음 |
+| `settlement_dressing` | 광장 중심물이 하나이고, 빈 농지가 없으며, 여섯 번 이상 요청된 소품 종류가 하나도 놓이지 않는 일이 없음 |
+| `drawn_prop_assets` | 모든 소품과 POI 에셋에 그려지는 형상이 있음 |
 
 ## 스트리밍 출력
 

@@ -374,8 +374,7 @@ const assertExhaustiveStrata = (): void => {
     false,
     'prop_bark_top must not exist in PROP_SURFACE_ROLES',
   );
-  const oakTrunk = buildProceduralPropBundle('oak_tree').trunk;
-  assert.ok(oakTrunk.positions.length > 0);
+  assert.ok(buildProceduralPropBundle('village_bench').trunk.positions.length > 0);
   const matExtras = (
     buildTerrainPbrMaterial(1).extras as {
       ashfoxTerrainArray: { cols: number; rows: number; tilePx: number; layerCount: number };

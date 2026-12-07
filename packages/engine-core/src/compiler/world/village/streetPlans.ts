@@ -1,465 +1,142 @@
 import type { CivilRegime } from '../contract';
+import { isPointInPlacement } from '../footprint';
 import {
-  gridCellIndex,
-  isPointDryAndInBounds,
-  sampleBaseHeight,
+  hash2d,
   type GateAnchor,
-  type StreetBlock,
+  type PlannedPlacementEntry,
   type StreetEdge,
   type StreetNode,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
 import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
-import {
-  clampPt,
-  clipDrySegmentEnd,
-  makeBlock,
-  makeNode,
-  makeStreetEdge,
-  type ExplicitBuildingDisc,
-} from './streetContext';
+import { streetLevels } from './plazaGrade';
+import { makeNode, makeStreetEdge, type ExplicitBuildingDisc } from './streetContext';
 import { findGateDetourElbow } from './streetDetour';
+import { isSegmentDry, traceStreet, type StreetBasis } from './streetTrace';
 
-interface PlanGraphCtx {
+export interface StreetPlanCtx {
   readonly env: VillageTerrainEnv;
   readonly center: Xz;
   readonly plazaRadius: number;
-  readonly waterEdges: readonly (readonly [Xz, Xz])[];
   readonly baseElev: number;
   readonly regime: CivilRegime;
+  readonly gradeAt: (at: Xz) => number;
+  /** Reach of the built streets: the authored radius less a verge. */
+  readonly reach: number;
+  readonly basis: StreetBasis;
+  readonly blockers: readonly ExplicitBuildingDisc[];
+  /** Buildings already standing; side streets laid later bend around them. */
+  readonly entries: readonly PlannedPlacementEntry[];
   readonly nodes: StreetNode[];
   readonly edges: StreetEdge[];
-  readonly blocks: StreetBlock[];
 }
 
-const makeGridNode = (
-  ctx: PlanGraphCtx,
-  id: string,
-  fx: number,
-  fz: number,
-  rx: number,
-  rz: number,
-  u: number,
-  v: number,
-): StreetNode =>
-  makeNode(
-    ctx.env,
-    id,
-    clampPt(ctx.env, [ctx.center[0] + fx * u + rx * v, ctx.center[1] + fz * u + rz * v], 4),
-    u === 0 && v === 0 ? 'plaza' : 'junction',
-  );
+const AVENUE_W = 4.2;
+const LANE_W = 3;
+/** Two facing rows of houses with yards fit between streets this far apart. */
+const STREET_SPACING_M = 24;
 
-const pushGridRoad = (
-  ctx: PlanGraphCtx,
+/** Lane half width plus a doorstep, so a lane can slip between two lots. */
+const STREET_CLEAR_M = 2.8;
+
+const isGroundTaken =
+  (ctx: StreetPlanCtx, blockers: readonly ExplicitBuildingDisc[] = ctx.blockers) =>
+  ([x, z]: Xz): boolean =>
+    blockers.some((b) => Math.hypot(x - b.x, z - b.z) < b.r + 2) ||
+    ctx.entries.some((e) => isPointInPlacement(e.placement, x, z, STREET_CLEAR_M));
+
+const sameDir = (a: Xz, b: Xz): boolean => a[0] === b[0] && a[1] === b[1];
+const flip = (d: Xz): Xz => [-d[0], -d[1]];
+
+export const avenueSurface = (ctx: StreetPlanCtx): number =>
+  surfaceIndexOf(CIVIL_REGIME_PROFILES[ctx.regime].avenueSurface);
+export const laneSurface = (ctx: StreetPlanCtx): number =>
+  surfaceIndexOf(CIVIL_REGIME_PROFILES[ctx.regime].streetSurface);
+
+/** Seeded bow of a street leaving `at` toward `dir`: which way it bends and how far. */
+const bowOf = (ctx: StreetPlanCtx, at: Xz, dir: Xz, length: number): number => {
+  if (ctx.regime === 'modern_urban') return 0;
+  const h = hash2d(at[0] + dir[0] * 7, at[1] + dir[1] * 7, 811);
+  const size = Math.min(6, length * (0.08 + h * 0.08));
+  return hash2d(at[0] - dir[1] * 5, at[1] + dir[0] * 5, 977) < 0.5 ? -size : size;
+};
+
+const JOIN_M = 2.5;
+
+/** Level a new street meets at `at`: the street it branches from, else the settlement's grade. */
+const junctionLevel = (ctx: StreetPlanCtx, at: Xz): number => {
+  const nodes = new Map(ctx.nodes.map((n) => [n.id, n]));
+  let [best, level] = [JOIN_M, ctx.gradeAt(at)];
+  for (const s of ctx.edges.flatMap((e) => streetLevels(e, nodes))) {
+    const d = Math.hypot(s.at[0] - at[0], s.at[1] - at[1]);
+    if (d < best) [best, level] = [d, s.y];
+  }
+  return level;
+};
+
+export const addJunction = (ctx: StreetPlanCtx, id: string, pos: Xz): StreetNode => {
+  const node = makeNode(id, pos, junctionLevel(ctx, pos), 'junction');
+  ctx.nodes.push(node);
+  return node;
+};
+
+const pushStreet = (
+  ctx: StreetPlanCtx,
   id: string,
-  a: StreetNode,
-  b: StreetNode,
-  isArterial: boolean,
-  surf: number,
-  sidewalkW: number,
-  curbH: number,
+  path: readonly Xz[],
+  rank: StreetEdge['rank'],
+  width: number,
+  surface: number,
 ): void => {
+  const fromPlaza = path[0]![0] === ctx.center[0] && path[0]![1] === ctx.center[1];
+  const start = fromPlaza ? ctx.nodes[0]! : addJunction(ctx, `${id}_start`, path[0]!);
+  const end = addJunction(ctx, `${id}_end`, path[path.length - 1]!);
   ctx.edges.push(
-    makeStreetEdge(
-      ctx.env,
-      id,
-      a.id,
-      b.id,
-      isArterial ? 'avenue' : 'secondary',
-      isArterial ? 6.0 : 4.5,
-      a.pos,
-      b.pos,
-      surf,
-      {
-        allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
-        sidewalkWidthM: sidewalkW,
-        curbHeightM: curbH,
-      },
-    ),
-  );
-};
-
-export const isSegmentDry = (env: VillageTerrainEnv, a: Xz, b: Xz): boolean => {
-  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
-  for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
-    const x = a[0] + (b[0] - a[0]) * t;
-    const z = a[1] + (b[1] - a[1]) * t;
-    if (!isPointDryAndInBounds(env, x, z, 3)) return false;
-    if (env.riverMask[gridCellIndex(env, x, z)]! >= 0.15) return false;
-  }
-  return true;
-};
-
-const addGridBlockCell = (
-  ctx: PlanGraphCtx,
-  gx: number,
-  gz: number,
-  c00: StreetNode,
-  c10: StreetNode,
-  c11: StreetNode,
-  c01: StreetNode,
-  isCenterAdjacent: boolean,
-): void => {
-  const blk = makeBlock(
-    ctx.env,
-    `blk_grid_${gx}_${gz}`,
-    'urban_block',
-    [c00.pos, c10.pos, c11.pos, c01.pos],
-    [
-      [c00.pos, c10.pos],
-      [c10.pos, c11.pos],
-      [c11.pos, c01.pos],
-      [c01.pos, c00.pos],
-    ],
-    ctx.center,
-    ctx.plazaRadius,
-    ctx.waterEdges,
-    false,
-    isCenterAdjacent,
-    ctx.baseElev,
-  );
-  if (blk) ctx.blocks.push(blk);
-};
-
-const connectGridCell = (
-  ctx: PlanGraphCtx,
-  grid: readonly (readonly StreetNode[])[],
-  ui: number,
-  vi: number,
-  midIdx: number,
-  aveSurf: number,
-  surf: number,
-  sidewalkW: number,
-  curbH: number,
-): void => {
-  const a = grid[ui]![vi]!;
-  if (!isPointDryAndInBounds(ctx.env, a.pos[0], a.pos[1], 3)) return;
-  const n = grid.length;
-  if (ui + 1 < n && isSegmentDry(ctx.env, a.pos, grid[ui + 1]![vi]!.pos)) {
-    pushGridRoad(
-      ctx,
-      `g_u_${ui}_${vi}`,
-      a,
-      grid[ui + 1]![vi]!,
-      vi === midIdx,
-      vi === midIdx ? aveSurf : surf,
-      sidewalkW,
-      curbH,
-    );
-  }
-  if (vi + 1 < n && isSegmentDry(ctx.env, a.pos, grid[ui]![vi + 1]!.pos)) {
-    pushGridRoad(
-      ctx,
-      `g_v_${ui}_${vi}`,
-      a,
-      grid[ui]![vi + 1]!,
-      ui === midIdx,
-      ui === midIdx ? aveSurf : surf,
-      sidewalkW,
-      curbH,
-    );
-  }
-  if (ui + 1 < n && vi + 1 < n) {
-    addGridBlockCell(
-      ctx,
-      ui,
-      vi,
-      a,
-      grid[ui + 1]![vi]!,
-      grid[ui + 1]![vi + 1]!,
-      grid[ui]![vi + 1]!,
-      ui === midIdx || ui + 1 === midIdx || vi === midIdx || vi + 1 === midIdx,
-    );
-  }
-};
-
-/** Generates an orthogonal arterial + secondary street grid with enclosed rectangular urban blocks. */
-export const addGridCityBlocks = (ctx: PlanGraphCtx, urbanR: number, axisRad: number): void => {
-  const prof = CIVIL_REGIME_PROFILES[ctx.regime];
-  const surf = surfaceIndexOf(prof.streetSurface);
-  const aveSurf = surfaceIndexOf(prof.avenueSurface);
-  const sidewalkW = ctx.regime === 'modern_urban' ? 1.5 : 0;
-  const curbH = prof.curbHeightM;
-  const [fx, fz] = [Math.round(Math.sin(axisRad)), Math.round(Math.cos(axisRad))];
-  const [rx, rz] = [Math.round(Math.cos(axisRad)), Math.round(-Math.sin(axisRad))];
-  const span = Math.max(24, Math.round(urbanR * 0.9));
-  const midOff = Math.round(span * 0.42);
-  const coords = span >= 46 ? [-span, -midOff, 0, midOff, span] : [-span, 0, span];
-  const midIdx = Math.floor(coords.length / 2);
-  const grid: StreetNode[][] = coords.map((u, ui) =>
-    coords.map((v, vi) => {
-      if (ui === midIdx && vi === midIdx) return ctx.nodes[0]!;
-      const node = makeGridNode(ctx, `grid_${ui}_${vi}`, fx, fz, rx, rz, u, v);
-      ctx.nodes.push(node);
-      return node;
+    makeStreetEdge(ctx.env, id, start.id, end.id, rank, width, path, surface, {
+      startElev: start.elevation,
+      endElev: end.elevation,
+      allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
     }),
   );
-  for (let ui = 0; ui < coords.length; ui += 1) {
-    for (let vi = 0; vi < coords.length; vi += 1) {
-      connectGridCell(ctx, grid, ui, vi, midIdx, aveSurf, surf, sidewalkW, curbH);
-    }
-  }
 };
 
-const elevateCitadelNode = (node: StreetNode, deltaY: number): StreetNode => ({
-  ...node,
-  elevation: node.elevation + deltaY,
-});
-
-const SQUARE_RING_DIRS: readonly (readonly [number, number])[] = [
-  [0, 1],
-  [1, 1],
-  [1, 0],
-  [1, -1],
-  [0, -1],
-  [-1, -1],
-  [-1, 0],
-  [-1, 1],
-];
-
-const pushCitadelRing = (
-  ctx: PlanGraphCtx,
-  tag: string,
-  radius: number,
-  _sectors: number,
-  _axisRad: number,
-  elevDelta: number,
-  kind: StreetNode['kind'],
-): StreetNode[] => {
-  const r = Math.round(radius);
-  return SQUARE_RING_DIRS.map(([dx, dz], i) => {
-    const pos = clampPt(ctx.env, [ctx.center[0] + dx * r, ctx.center[1] + dz * r], 4);
-    const node = elevateCitadelNode(makeNode(ctx.env, `${tag}_${i}`, pos, kind), elevDelta);
-    ctx.nodes.push(node);
-    return node;
-  });
-};
-
-const addCitadelSectorBlocks = (
-  ctx: PlanGraphCtx,
-  i: number,
-  j: number,
-  stride: number,
-  keepRing: readonly StreetNode[],
-  baileyRing: readonly StreetNode[],
-  outerRing: readonly StreetNode[],
-): void => {
-  const innerBlk = makeBlock(
-    ctx.env,
-    `blk_cit_in_${i}`,
-    'urban_block',
-    [keepRing[i]!.pos, keepRing[j]!.pos, baileyRing[j]!.pos, baileyRing[i]!.pos],
-    [[baileyRing[j]!.pos, baileyRing[i]!.pos]],
-    ctx.center,
-    ctx.plazaRadius,
-    ctx.waterEdges,
-    false,
-    true,
-    ctx.baseElev,
+const gatePath = (ctx: StreetPlanCtx, gate: GateAnchor, bend: boolean): readonly Xz[] | null => {
+  const length = Math.hypot(gate.pos[0] - ctx.center[0], gate.pos[1] - ctx.center[1]);
+  const onAxis = gate.pos[0] === ctx.center[0] || gate.pos[1] === ctx.center[1];
+  const blockers = ctx.blockers.filter(
+    (b) =>
+      Math.hypot(ctx.center[0] - b.x, ctx.center[1] - b.z) > b.r + 2 &&
+      Math.hypot(gate.pos[0] - b.x, gate.pos[1] - b.z) > b.r + 2,
   );
-  if (innerBlk) ctx.blocks.push({ ...innerBlk, elevation: ctx.baseElev + 5, prominence: 8 });
-  const outerBlk = makeBlock(
-    ctx.env,
-    `blk_cit_out_${i}`,
-    'urban_block',
-    [baileyRing[i]!.pos, baileyRing[j]!.pos, outerRing[j]!.pos, outerRing[i]!.pos],
-    [
-      [baileyRing[i]!.pos, baileyRing[j]!.pos],
-      [outerRing[j]!.pos, outerRing[i]!.pos],
-    ],
-    ctx.center,
-    ctx.plazaRadius,
-    ctx.waterEdges,
-    false,
-    i % stride === 0,
-    ctx.baseElev,
-  );
-  if (outerBlk) ctx.blocks.push({ ...outerBlk, elevation: ctx.baseElev + 2, prominence: 3 });
+  const traced = onAxis
+    ? traceStreet({
+        env: ctx.env,
+        gradeAt: ctx.gradeAt,
+        from: ctx.center,
+        dir: gate.dir,
+        length,
+        bow: bend ? bowOf(ctx, ctx.center, gate.dir, length) : 0,
+        isTaken: isGroundTaken(ctx, blockers),
+        fixedEnd: true,
+      })
+    : null;
+  if (traced) return traced;
+  const elbow = findGateDetourElbow(ctx.blockers, ctx.center, gate.pos);
+  const path = elbow ? [ctx.center, elbow, gate.pos] : [ctx.center, gate.pos];
+  const dry = path.every((p, i) => i === 0 || isSegmentDry(ctx.env, path[i - 1]!, p));
+  return dry || !gate.roadName.startsWith('main_') ? path : null;
 };
 
-const addCitadelSector = (
-  ctx: PlanGraphCtx,
-  i: number,
-  sectors: number,
-  stride: number,
-  stoneSurf: number,
-  keepRing: readonly StreetNode[],
-  baileyRing: readonly StreetNode[],
-  outerRing: readonly StreetNode[],
-): void => {
-  const j = (i + 1) % sectors;
-  const addEdge = (
-    id: string,
-    a: StreetNode,
-    b: StreetNode,
-    rank: 'ring' | 'avenue',
-    w: number,
-    stepped: boolean,
-  ) => {
-    if (rank === 'ring' && !isSegmentDry(ctx.env, a.pos, b.pos)) return;
-    ctx.edges.push(
-      makeStreetEdge(ctx.env, id, a.id, b.id, rank, w, a.pos, b.pos, stoneSurf, {
-        allowStepped: stepped,
-        startElev: a.elevation,
-        endElev: b.elevation,
-      }),
-    );
-  };
-  addEdge(`cit_k_${i}`, keepRing[i]!, keepRing[j]!, 'ring', 3.6, false);
-  addEdge(`cit_b_${i}`, baileyRing[i]!, baileyRing[j]!, 'ring', 4.0, false);
-  addEdge(`cit_o_${i}`, outerRing[i]!, outerRing[j]!, 'ring', 4.0, false);
-  if (i % stride === 0) {
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `cit_ramp_a_${i}`,
-        'plaza',
-        keepRing[i]!.id,
-        'avenue',
-        4.5,
-        ctx.center,
-        keepRing[i]!.pos,
-        stoneSurf,
-        { allowStepped: true, startElev: ctx.baseElev, endElev: keepRing[i]!.elevation },
-      ),
-    );
-    addEdge(`cit_ramp_b_${i}`, keepRing[i]!, baileyRing[i]!, 'avenue', 4.5, true);
-    addEdge(`cit_ramp_c_${i}`, baileyRing[i]!, outerRing[i]!, 'avenue', 4.5, true);
-  }
-  addCitadelSectorBlocks(ctx, i, j, stride, keepRing, baileyRing, outerRing);
-};
-
-/** Generates concentric defensive citadel wards: elevated keep/acropolis (+6m), inner bailey (+3m), outer ward. */
-export const addCitadelWardBlocks = (
-  ctx: PlanGraphCtx,
-  urbanR: number,
-  axisRad: number,
-  gates: readonly GateAnchor[],
-): void => {
-  const stoneSurf = surfaceIndexOf('stone');
-  const sectors = 8;
-  const rKeep = Math.max(Math.round(ctx.plazaRadius) + 4, Math.round(urbanR * 0.3));
-  const rBailey = Math.max(rKeep + 14, Math.round(urbanR * 0.62));
-  const rOuter = Math.max(rBailey + 14, Math.round(urbanR * 0.92));
-  const keepRing = pushCitadelRing(ctx, 'cit_keep', rKeep, sectors, axisRad, 6, 'acropolis');
-  const baileyRing = pushCitadelRing(ctx, 'cit_bailey', rBailey, sectors, axisRad, 3, 'junction');
-  const outerRing = pushCitadelRing(ctx, 'cit_outer', rOuter, sectors, axisRad, 0, 'junction');
-  const stride = 2;
-  for (let i = 0; i < sectors; i += 1) {
-    addCitadelSector(ctx, i, sectors, stride, stoneSurf, keepRing, baileyRing, outerRing);
-  }
-  for (const g of gates) {
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `cit_gate_${g.id}`,
-        'plaza',
-        g.id,
-        'avenue',
-        Math.max(4.5, g.roadWidth),
-        ctx.center,
-        g.pos,
-        stoneSurf,
-        { allowStepped: true, startElev: ctx.baseElev, endElev: g.y },
-      ),
-    );
-  }
-};
-
-const pushOutskirtGateWing = (
-  ctx: PlanGraphCtx,
-  gate: GateAnchor,
-  idx: number,
-  side: -1 | 1,
-  outerPt: Xz,
-  dx: number,
-  dz: number,
-  rx: number,
-  rz: number,
-): void => {
-  const s0 = clampPt(
-    ctx.env,
-    [gate.pos[0] + dx * 4 + rx * side * 3.5, gate.pos[1] + dz * 4 + rz * side * 3.5],
-    4,
-  );
-  const s1 = clampPt(ctx.env, [outerPt[0] + rx * side * 3.5, outerPt[1] + rz * side * 3.5], 4);
-  const o0 = clampPt(ctx.env, [s0[0] + rx * side * 22, s0[1] + rz * side * 22], 4);
-  const o1 = clampPt(ctx.env, [s1[0] + rx * side * 22, s1[1] + rz * side * 22], 4);
-  const blk = makeBlock(
-    ctx.env,
-    `blk_farm_${idx}_${side > 0 ? 'r' : 'l'}`,
-    'outer_farm',
-    [s0, s1, o1, o0],
-    [[s0, s1]],
-    ctx.center,
-    ctx.plazaRadius,
-    ctx.waterEdges,
-    true,
-    false,
-    ctx.baseElev,
-  );
-  if (blk) ctx.blocks.push(blk);
-};
-
-/** Appends rural farm lane ribbons and outer agricultural plots beyond settlement gates. */
-export const addOutskirtsFarmlandBlocks = (
-  ctx: PlanGraphCtx,
-  urbanR: number,
-  gates: readonly GateAnchor[],
-): void => {
-  const dirtSurf = surfaceIndexOf('dirt');
-  gates.forEach((gate, idx) => {
-    if (!gate.roadName.startsWith('main_') && gates.some((g) => g.roadName.startsWith('main_')))
-      return;
-    const [dx, dz] = gate.dir;
-    const [rx, rz] = [-dz, dx];
-    const rawOuter = clampPt(
-      ctx.env,
-      [ctx.center[0] + dx * (urbanR + 24), ctx.center[1] + dz * (urbanR + 24)],
-      5,
-    );
-    const outerPt = clipDrySegmentEnd(ctx.env, gate.pos, rawOuter);
-    if (!outerPt || Math.abs(sampleBaseHeight(ctx.env, outerPt[0], outerPt[1]) - gate.y) > 4)
-      return;
-    const outId = `farm_end_${idx}`;
-    ctx.nodes.push(makeNode(ctx.env, outId, outerPt, 'rural'));
-    ctx.edges.push(
-      makeStreetEdge(
-        ctx.env,
-        `farm_lane_${idx}`,
-        gate.id,
-        outId,
-        'secondary',
-        3.0,
-        gate.pos,
-        outerPt,
-        dirtSurf,
-      ),
-    );
-    for (const side of [-1, 1] as const)
-      pushOutskirtGateWing(ctx, gate, idx, side, outerPt, dx, dz, rx, rz);
-  });
-};
-
-/** Connects the central plaza to each settlement gate portal along an avenue, routing around explicit buildings. */
+/** Connects the plaza to each gate along an avenue that bends with the ground. */
 export const addGateAvenues = (
-  ctx: PlanGraphCtx,
-  plan: string,
-  allowMainStairs: boolean,
-  aveSurf: number,
+  ctx: StreetPlanCtx,
   gates: readonly GateAnchor[],
-  placeBoxes: readonly ExplicitBuildingDisc[],
+  bend: boolean,
 ): void => {
   for (const gate of gates) {
-    ctx.nodes.push({ id: gate.id, pos: gate.pos, elevation: gate.y, kind: 'gate' });
-    if (plan === 'citadel') continue;
-    const elbow = findGateDetourElbow(placeBoxes, ctx.center, gate.pos);
-    const segDry = elbow
-      ? isSegmentDry(ctx.env, ctx.center, elbow) && isSegmentDry(ctx.env, elbow, gate.pos)
-      : isSegmentDry(ctx.env, ctx.center, gate.pos);
-    if (!segDry && gate.roadName.startsWith('main_')) continue;
+    const path = gatePath(ctx, gate, bend);
+    if (!path) continue;
     ctx.edges.push(
       makeStreetEdge(
         ctx.env,
@@ -468,16 +145,204 @@ export const addGateAvenues = (
         gate.id,
         'avenue',
         Math.max(4.5, gate.roadWidth),
-        ctx.center,
-        gate.pos,
-        aveSurf,
+        path,
+        avenueSurface(ctx),
         {
-          allowStepped: allowMainStairs,
+          allowStepped: CIVIL_REGIME_PROFILES[ctx.regime].allowStaircasesOnMainStreets,
           startElev: ctx.baseElev,
           endElev: gate.y,
-          ...(elbow ? { elbow } : {}),
         },
       ),
     );
+  }
+};
+
+/** Runs a main street out of the plaza unless a gate avenue already leaves that way. */
+const addPlazaArm = (ctx: StreetPlanCtx, gates: readonly GateAnchor[], dir: Xz): void => {
+  const gate = gates.find((g) => sameDir(g.dir, dir));
+  if (gate && ctx.edges.some((e) => e.toId === gate.id)) return;
+  const length = ctx.reach;
+  const path = traceStreet({
+    env: ctx.env,
+    gradeAt: ctx.gradeAt,
+    from: ctx.center,
+    dir,
+    length,
+    bow: bowOf(ctx, ctx.center, dir, length),
+    isTaken: isGroundTaken(ctx),
+    fixedEnd: false,
+  });
+  if (!path) return;
+  const id = `arm_${dir[0]}_${dir[1]}`;
+  pushStreet(ctx, id, path, 'avenue', AVENUE_W, avenueSurface(ctx));
+};
+
+const chordLength = (ctx: StreetPlanCtx, from: Xz, dir: Xz): number => {
+  let len = 0;
+  while (
+    Math.hypot(
+      from[0] + dir[0] * (len + 1) - ctx.center[0],
+      from[1] + dir[1] * (len + 1) - ctx.center[1],
+    ) <= ctx.reach
+  ) {
+    len += 1;
+  }
+  return len;
+};
+
+const tryBranch = (
+  ctx: StreetPlanCtx,
+  trunk: StreetEdge,
+  at: Xz,
+  dir: Xz,
+  rank: StreetEdge['rank'],
+): boolean => {
+  const length = chordLength(ctx, at, dir) - 2;
+  if (length < 14) return false;
+  const path = traceStreet({
+    env: ctx.env,
+    gradeAt: ctx.gradeAt,
+    from: at,
+    dir,
+    length,
+    bow: bowOf(ctx, at, dir, length),
+    isTaken: isGroundTaken(ctx),
+    fixedEnd: false,
+    avoid: ctx.edges.filter((e) => e !== trunk),
+    avoidM: STREET_SPACING_M * 0.55,
+  });
+  if (!path) return false;
+  const end = path[path.length - 1]!;
+  if (Math.hypot(end[0] - at[0], end[1] - at[1]) < 14) return false;
+  pushStreet(
+    ctx,
+    `lane_${trunk.id}_${at[0]}_${at[1]}_${dir[0]}_${dir[1]}`,
+    path,
+    rank,
+    LANE_W,
+    laneSurface(ctx),
+  );
+  return true;
+};
+
+/** Side lanes open wherever the buildings already standing leave a gap. */
+const SLOT_STEP_M = 3;
+
+const junctionSlots = (
+  ctx: StreetPlanCtx,
+): readonly {
+  readonly trunk: StreetEdge;
+  readonly at: Xz;
+  readonly dir: Xz;
+  readonly s: number;
+}[] =>
+  ctx.edges.flatMap((trunk) => {
+    const [a, b] = [trunk.points[0]!, trunk.points[trunk.points.length - 1]!];
+    const alongX = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+    const dirs: readonly Xz[] = alongX
+      ? [
+          [0, 1],
+          [0, -1],
+        ]
+      : [
+          [1, 0],
+          [-1, 0],
+        ];
+    const first = ctx.plazaRadius + 6;
+    const out: { trunk: StreetEdge; at: Xz; dir: Xz; s: number }[] = [];
+    for (let s = first; s < ctx.reach - 6; s += SLOT_STEP_M) {
+      const at = trunk.points.find(
+        (p) => Math.hypot(p[0] - ctx.center[0], p[1] - ctx.center[1]) >= s,
+      );
+      if (at) dirs.forEach((dir) => out.push({ trunk, at, dir, s }));
+    }
+    return out;
+  });
+
+/** Adds side lanes off the main streets, nearest the plaza first, up to the tier's density. */
+export const addBranchLanes = (ctx: StreetPlanCtx, limit: number): void => {
+  const order = (s: { readonly at: Xz; readonly dir: Xz }) =>
+    hash2d(s.at[0] + s.dir[0] * 3, s.at[1] + s.dir[1] * 3, 433);
+  let added = 0;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const slots = [...junctionSlots(ctx)].sort((a, b) => a.s - b.s || order(a) - order(b));
+    for (const slot of slots) {
+      if (added >= limit) return;
+      if (tryBranch(ctx, slot.trunk, slot.at, slot.dir, 'secondary')) added += 1;
+    }
+  }
+};
+
+/** One street through the plaza, houses strung along both sides. */
+export const addMainStreet = (ctx: StreetPlanCtx, gates: readonly GateAnchor[]): void => {
+  addPlazaArm(ctx, gates, ctx.basis.forward);
+  addPlazaArm(ctx, gates, flip(ctx.basis.forward));
+};
+
+/** Two main streets crossing at the plaza. */
+export const addCrossroads = (ctx: StreetPlanCtx, gates: readonly GateAnchor[]): void => {
+  addMainStreet(ctx, gates);
+  addPlazaArm(ctx, gates, ctx.basis.right);
+  addPlazaArm(ctx, gates, flip(ctx.basis.right));
+};
+
+export const RING_SIDES = 24;
+
+/** Point at `ang` on a square loop with rounded corners, `radius` out along each axis. */
+export const roundedSquarePoint = (center: Xz, radius: number, ang: number): Xz => {
+  const [c, s] = [Math.cos(ang), Math.sin(ang)];
+  const r = radius / (c ** 4 + s ** 4) ** 0.25;
+  return [center[0] + c * r, center[1] + s * r];
+};
+
+/** Rounded-square loop: long fronts stay near cardinal while the corners and radius wander. */
+const ringPoint = (ctx: StreetPlanCtx, radius: number, i: number): Xz => {
+  const ang = (i / RING_SIDES) * Math.PI * 2;
+  const wander = Math.sin(ang * 2 + hash2d(ctx.center[0], ctx.center[1], 59) * 6) * 0.06;
+  return roundedSquarePoint(ctx.center, radius * (1 + wander), ang);
+};
+
+/** Widest a rounded-square loop can be before its corners leave the settlement. */
+export const RING_CORNER = 2 ** 0.25;
+
+/** Ties the plaza's streets together with a loop; each quarter swings out past what stands there. */
+export const addRing = (ctx: StreetPlanCtx): void => {
+  const side = RING_SIDES / 4;
+  const isTaken = isGroundTaken(ctx);
+  for (let q = 0; q < 4; q += 1) {
+    const widest = ctx.reach / RING_CORNER / 1.06;
+    for (let r = Math.min(widest, ctx.reach * 0.6); r <= widest + 1e-6; r += 1) {
+      const path = Array.from({ length: side + 1 }, (_, k) => ringPoint(ctx, r, q * side + k));
+      const clear = path.every(
+        (p, i) => !isTaken(p) && (i === 0 || isSegmentDry(ctx.env, path[i - 1]!, p)),
+      );
+      if (!clear) continue;
+      pushStreet(ctx, `ring_${q}`, path, 'ring', 3.4, laneSurface(ctx));
+      break;
+    }
+  }
+};
+
+/** Terrace streets following the contour above and below the plaza, joined by stepped alleys. */
+export const addTerraceStreets = (ctx: StreetPlanCtx): void => {
+  for (const side of [-1, 1] as const) {
+    const climb: Xz = [ctx.basis.right[0] * side, ctx.basis.right[1] * side];
+    const path = traceStreet({
+      env: ctx.env,
+      gradeAt: ctx.gradeAt,
+      from: ctx.center,
+      dir: climb,
+      length: Math.min(ctx.plazaRadius + STREET_SPACING_M * 0.75, ctx.reach * 0.75),
+      bow: 2 * side,
+      isTaken: isGroundTaken(ctx),
+      fixedEnd: false,
+    });
+    if (!path) continue;
+    const alley = `alley_${side > 0 ? 'up' : 'down'}`;
+    pushStreet(ctx, alley, path, 'secondary', LANE_W, laneSurface(ctx));
+    const trunk = ctx.edges[ctx.edges.length - 1]!;
+    const at = trunk.points[trunk.points.length - 1]!;
+    tryBranch(ctx, trunk, at, ctx.basis.forward, 'secondary');
+    tryBranch(ctx, trunk, at, flip(ctx.basis.forward), 'secondary');
   }
 };

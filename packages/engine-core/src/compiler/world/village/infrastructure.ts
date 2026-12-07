@@ -38,7 +38,7 @@ const buildParcelRetainingWalls = (
 ): WorldCompiledRetainingWall[] => {
   const walls: WorldCompiledRetainingWall[] = [];
   for (const parcel of parcels) {
-    if (parcel.parcelKind === 'courtyard' || parcel.parcelKind === 'farmland_plot') continue;
+    if (parcel.parcelKind === 'farmland_plot') continue;
     const pts = parcel.boundary;
     for (let i = 0; i < pts.length; i += 1) {
       const a = pts[i]!;
@@ -334,7 +334,10 @@ const buildFortification = (
     const dz = g.pos[1] - center[1];
     const len = Math.max(1e-4, Math.hypot(dx, dz));
     const dir: Xz = [dx / len, dz / len];
-    return { ...g, pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos) };
+    return {
+      ...g,
+      pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos),
+    };
   });
   const { wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
   const towers = [...baseTowers];

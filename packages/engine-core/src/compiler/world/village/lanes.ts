@@ -247,6 +247,7 @@ const buildDoorWaypoints = (
   target: Xz,
   door: Xz,
   entry: PlannedVillage['entries'][number],
+  entries: PlannedVillage['entries'],
 ): readonly Xz[] => {
   const itarget: Xz = [Math.round(target[0]), Math.round(target[1])];
   const idoor: Xz = [Math.round(door[0]), Math.round(door[1])];
@@ -273,10 +274,10 @@ const buildDoorWaypoints = (
   if (last[0] !== doorOut[0] && last[1] !== doorOut[1]) {
     const elbowA: Xz = [doorOut[0], last[1]];
     const elbowB: Xz = [last[0], doorOut[1]];
-    const clearA =
-      !lineIntersectsBox(last, elbowA, entry.placement) &&
-      !lineIntersectsBox(elbowA, doorOut, entry.placement);
-    waypoints.push(clearA ? elbowA : elbowB);
+    const hits = (elbow: Xz, boxes: PlannedVillage['entries']) =>
+      segmentHitsAnyBuilding(last, elbow, boxes) || segmentHitsAnyBuilding(elbow, doorOut, boxes);
+    const cost = (elbow: Xz) => Number(hits(elbow, [entry])) * 2 + Number(hits(elbow, entries));
+    waypoints.push(cost(elbowA) <= cost(elbowB) ? elbowA : elbowB);
   }
   if (Math.hypot(doorOut[0] - last[0], doorOut[1] - last[1]) >= 1) waypoints.push(doorOut);
   waypoints.push(idoor);
@@ -310,7 +311,7 @@ const buildDoorConnectorLane = (
   const doorIdx = gridCellIndex(env, door[0], door[1]);
   if (!env.lockedPads[doorIdx] && !isWetCell(env, doorIdx))
     env.heights[doorIdx] = entry.placement.padElevation;
-  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry));
+  const rawMid = sampleDoorLaneMidPoints(buildDoorWaypoints(target, door, entry, village.entries));
   const detoured = detourGraphEdgesAroundEntries(
     env,
     [

@@ -1,3 +1,4 @@
+import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMesh, GltfNode } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
@@ -5,23 +6,23 @@ import type { PropGeometry } from './worldPropVoxels';
 import { compilePropPrimitive, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 
-const COALESCE_VERT_BUDGET = 10_000;
+const COALESCE_VERT_BUDGET = 5_000;
 const MIN_GPU_INSTANCE_COUNT = 4;
 
-/** Splits dense repeated custom props (>=4 instances, >10k total verts) into GPU-instanced batches. */
+/** Splits dense repeated custom props (>=4 instances, >5k total verts) into GPU-instanced batches. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
 ): {
-  readonly instancedGroups: readonly (readonly [string, readonly InstancedWorldProp[]])[];
+  readonly instancedGroups: readonly (readonly [WorldPropAsset, readonly InstancedWorldProp[]])[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
-  const byAsset = new Map<string, InstancedWorldProp[]>();
+  const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
   for (const inst of instances) {
     const list = byAsset.get(inst.asset);
     if (list) list.push(inst);
     else byAsset.set(inst.asset, [inst]);
   }
-  const instancedGroups: [string, InstancedWorldProp[]][] = [];
+  const instancedGroups: [WorldPropAsset, InstancedWorldProp[]][] = [];
   const coalesced: InstancedWorldProp[] = [];
   for (const [asset, group] of byAsset) {
     const verts = resolvePropBundle(asset).trunk.positions.length / 3;
@@ -84,7 +85,7 @@ const emitInstancedRoleNode = (
 
 /** Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes into their respective chunk tier lists. */
 export const emitGpuInstancedGroup = (
-  asset: string,
+  asset: WorldPropAsset,
   group: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],

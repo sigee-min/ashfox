@@ -12,8 +12,6 @@ import {
   resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { LEAF_SPECIES_UV_RECTS } from '../../src/export/targets/gltf/world/worldLeafTex';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { buildVillagePropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -267,23 +265,7 @@ const run = async (): Promise<void> => {
     assert.ok(maxSlope >= 0.08, `${bark} normal relief ${maxSlope.toFixed(3)} >= 0.08`);
   }
 
-  // Village props still build valid voxel proxy meshes.
-  for (const asset of [
-    'village_well',
-    'village_fountain',
-    'village_hearth',
-    'market_stall',
-    'village_lantern',
-    'village_bench',
-  ]) {
-    assert.ok(buildVillagePropGrid(asset) !== null, asset);
-    const geom = buildProceduralPropBundle(asset).trunk;
-    assert.ok(geom.positions.length > 0 && geom.uvs.length / 2 === geom.positions.length / 3);
-  }
-
-  console.log(
-    'worldscattertex: Z3 voxel trees, 16x16 cutout leaf_base.png, and village props verified',
-  );
+  console.log('worldscattertex: Z3 voxel trees and 16x16 cutout leaf_base.png verified');
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

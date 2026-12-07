@@ -220,38 +220,9 @@ const collectStaircases = (
   for (const st of s.village?.staircases ?? []) emitSingleStaircase(st, stairs, blocks);
 };
 
-const emitPlazaCenter = (
-  s: WorldCompiledSettlement,
-  v: NonNullable<WorldCompiledSettlement['village']>,
-  blocks: WorldZ3VoxelBlock[],
-): void => {
-  if (v.center === 'none') return;
-  const [px, py, pz] = [
-    Math.round(v.plazaCenter[0]),
-    Math.round(v.plazaElevation),
-    Math.round(v.plazaCenter[1]),
-  ];
-  for (let dz = -1; dz <= 1; dz += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) {
-      const shape = dx === 0 && dz === 0 ? 'slab' : 'wall';
-      blocks.push({
-        x: px + dx,
-        y: py,
-        z: pz + dz,
-        shape,
-        tile: 'stone_brick',
-        facing: 0,
-        kind: 'well',
-        ownerId: `${s.name}:center`,
-      });
-    }
-  }
-};
-
-const collectPlazaAndFort = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[]): void => {
+const collectFortWalls = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[]): void => {
   const v = s.village;
   if (!v) return;
-  emitPlazaCenter(s, v, blocks);
   for (const w of v.fortification?.wallSegments ?? []) {
     const minY = Math.floor(w.baseY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
@@ -331,7 +302,7 @@ export const compileWorldCivilBlocks = (
   for (const s of input.settlements) {
     collectTerraceWallsAndQuays(s, terraceWalls, civilBlocks);
     collectStaircases(s, stairs, civilBlocks);
-    collectPlazaAndFort(s, civilBlocks);
+    collectFortWalls(s, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);
   for (const b of input.bridges) {

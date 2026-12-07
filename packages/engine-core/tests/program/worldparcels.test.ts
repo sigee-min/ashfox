@@ -42,6 +42,7 @@ const WALLED_CITY_WORLD = `ashfox 1
 world walled_city {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/stone_chapel.ashfox" as stone_chapel;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -78,6 +79,7 @@ world walled_city {
     buildings {
       stone_chapel as abbey;
       tavern as crown_inn;
+      thatch_cottage as ward_house;
     }
   }
   settlement river_hamlet {
@@ -107,7 +109,11 @@ world walled_city {
 }`;
 
 const unit = parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox');
-const prod = compileTestWorld(unit, { tavern: [14, 16, 12], stone_chapel: [12, 16, 14] });
+const prod = compileTestWorld(
+  unit,
+  { tavern: [14, 16, 12], stone_chapel: [12, 16, 14], thatch_cottage: [7, 11, 8] },
+  { tavern: 'inn', stone_chapel: 'chapel', thatch_cottage: 'row_house' },
+);
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 
@@ -119,13 +125,14 @@ const hamlet = prod.settlements.find((s) => s.name === 'river_hamlet')!.village!
 
 assert.equal(city.tier, 'walled_city');
 assert.equal(city.fortified, true);
+const cityLots = city.parcels ?? [];
 assert.ok(
-  (city.parcels?.length ?? 0) >= 16,
-  `expected >= 16 parcels in city, got ${city.parcels?.length}`,
+  citySettlement.placements.length >= 8,
+  `expected real Structure placements lining the city streets, got ${citySettlement.placements.length}`,
 );
 assert.ok(
-  citySettlement.placements.length >= 4,
-  `expected real Structure placements filling city parcels, got ${citySettlement.placements.length}`,
+  cityLots.filter((lot) => lot.occupiedBy).length >= cityLots.length * 0.7,
+  'city lots are cut for the buildings standing on them',
 );
 assert.equal(
   'synthBuildings' in city,
@@ -220,7 +227,15 @@ structure tower_block {
 );
 const metroProd = compileWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {
   structures: new Map([
-    ['tower_block', { id: 'tower_block', size: towerStruct.grid.size, grid: towerStruct.grid }],
+    [
+      'tower_block',
+      {
+        id: 'tower_block',
+        role: 'row_house',
+        size: towerStruct.grid.size,
+        grid: towerStruct.grid,
+      },
+    ],
   ]),
   file: 'metro.ashfox',
 });

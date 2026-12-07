@@ -143,25 +143,25 @@ const isBacktrackPoint = (gate: Xz, sCenter: Xz, pt: Xz, other: Xz): boolean => 
   return (pt[0] - gate[0]) * (other[0] - pt[0]) + (pt[1] - gate[1]) * (other[1] - pt[1]) < 0;
 };
 
+/** Drops authored points inside an end settlement that would turn the road back past its gate. */
 const pruneEndpointBacktracks = (
   out: Xz[],
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
 ): void => {
+  const through = refs.filter((r) => r.kind === 'point').length;
   const s0 = refs[0]?.kind === 'anchor' ? settlements.get(refs[0].name) : undefined;
-  if (
-    s0 &&
-    out.length >= 3 &&
-    refs[1]?.kind === 'point' &&
-    isBacktrackPoint(out[0]!, s0.at, out[1]!, out[2]!)
-  ) {
+  for (let k = 0; s0 && k < through && out.length >= 3; k += 1) {
+    if (refs[k + 1]?.kind !== 'point' || !isBacktrackPoint(out[0]!, s0.at, out[1]!, out[2]!)) break;
     out.splice(1, 1);
   }
   const last = refs.length - 1;
   const s1 = refs[last]?.kind === 'anchor' ? settlements.get(refs[last].name) : undefined;
-  if (s1 && out.length >= 3 && refs[last - 1]?.kind === 'point') {
+  for (let k = 0; s1 && k < through && out.length >= 3; k += 1) {
     const n = out.length;
-    if (isBacktrackPoint(out[n - 1]!, s1.at, out[n - 2]!, out[n - 3]!)) out.splice(n - 2, 1);
+    if (refs[last - 1 - k]?.kind !== 'point') break;
+    if (!isBacktrackPoint(out[n - 1]!, s1.at, out[n - 2]!, out[n - 3]!)) break;
+    out.splice(n - 2, 1);
   }
 };
 

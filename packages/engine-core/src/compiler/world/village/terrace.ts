@@ -8,12 +8,7 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { solveHarmonicSettlementMembrane } from './harmonic';
-
-const quinticFade = (edge0: number, edge1: number, x: number): number => {
-  if (edge0 === edge1) return x >= edge1 ? 1 : 0;
-  const u = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return u * u * u * (u * (u * 6 - 15) + 10);
-};
+import { plazaGradeWeight, quinticFade } from './plazaGrade';
 
 interface TerraceBounds {
   readonly minX: number;
@@ -64,7 +59,7 @@ const villageTerraceBounds = (
   env: VillageTerrainEnv,
   outerPad: number,
 ): TerraceBounds => {
-  const reachR = village.radius + village.blendWidth + 4;
+  const reachR = village.radius + village.gradeWidth + 4;
   let minX = village.plazaCenter[0] - Math.max(village.plazaRadius + outerPad, reachR);
   let maxX = village.plazaCenter[0] + Math.max(village.plazaRadius + outerPad, reachR);
   let minZ = village.plazaCenter[1] - Math.max(village.plazaRadius + outerPad, reachR);
@@ -79,7 +74,12 @@ const villageTerraceBounds = (
   const half = env.size * 0.5;
   const toGrid = (w: number) =>
     Math.max(0, Math.min(env.gridSize - 1, Math.round((w + half) / env.cellSize)));
-  return { minX: toGrid(minX), maxX: toGrid(maxX), minZ: toGrid(minZ), maxZ: toGrid(maxZ) };
+  return {
+    minX: toGrid(minX),
+    maxX: toGrid(maxX),
+    minZ: toGrid(minZ),
+    maxZ: toGrid(maxZ),
+  };
 };
 
 const lockedBuildingElevation = (
@@ -89,6 +89,9 @@ const lockedBuildingElevation = (
   wz: number,
   apron: number,
 ): number | null => {
+  for (let i = 0; i < entryCount / 2; i += 1) {
+    if (distToPlacementBox(boxes[i]!, wx, wz) <= 0) return boxes[i]!.padElevation;
+  }
   for (let i = 0; i < entryCount; i += 1) {
     const b = boxes[i]!;
     if (distToPlacementBox(b, wx, wz) <= apron) return b.padElevation;
@@ -125,20 +128,10 @@ const blendContourHeight = (
     hSum += w * b.padElevation;
     maxW = Math.max(maxW, w);
   }
-  const pDist = Math.hypot(wx - village.plazaCenter[0], wz - village.plazaCenter[1]);
-  const pioneer = village.explicitElevation !== undefined || village.radius >= 28;
-  const pCore = pioneer
-    ? Math.max(4.0, village.radius * 0.78)
-    : Math.max(3.0, village.plazaRadius * 0.65);
-  const pOuter = pioneer
-    ? pCore + Math.max(village.blendWidth, village.radius - pCore + 4)
-    : pCore + village.blendWidth * 0.75;
-  if (pDist < pOuter) {
-    const pw = pDist <= pCore ? 1 : quinticFade(pOuter, pCore, pDist);
-    wSum += pw;
-    hSum += pw * village.plazaElevation;
-    maxW = Math.max(maxW, pw);
-  }
+  const plazaW = plazaGradeWeight(village, [wx, wz]);
+  wSum += plazaW;
+  hSum += plazaW * village.plazaElevation;
+  maxW = Math.max(maxW, plazaW);
   if (maxW <= 1e-4 || wSum <= 1e-4) return null;
   return Math.round(baseH * (1 - maxW) + (hSum / wSum) * maxW);
 };

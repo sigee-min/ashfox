@@ -23,10 +23,11 @@ world rural_hamlet {
 const TOWN_SRC = `ashfox 1
 world medieval_town {
   import "../structures/tavern.ashfox" as tavern;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 43; hydrology { rivers = 1; lakes = false; } }
   region valley { landform = continent; at = (0, 0); radius = 116; elevation = 52; climate = temperate; blend = 24; }
   region north_spire { landform = ridged_spire; at = (0, -76); radius = 44; elevation = 92; climate = temperate; blend = 18; }
-  settlement aldwick { at = (-36, 22); tier = town; plan = plaza_ring; palette = stucco_tile; buildings { tavern as market_inn; } }
+  settlement aldwick { at = (-36, 22); tier = town; plan = plaza_ring; palette = stucco_tile; buildings { tavern as market_inn; thatch_cottage as first_house; } }
   settlement south_post { at = (48, 34); radius = 14; }
   road market_road { from = aldwick; to = south_post; width = 5; max_slope = 0.25; surface = cobble; }
   bridge river_arch { on = market_road; at = (8, 28); span = 12; width = 5; style = arch; }
@@ -56,10 +57,10 @@ world metro_grid {
   bridge metro_viaduct { on = central_ave; at = (14, 15); span = 16; width = 8; style = girder; }
 }`;
 
-const MEDIEVAL_PROPS = new Set(['cart', 'barrel', 'well', 'hay_bale', 'torch_post']);
+const HOUSE_ROLES = { thatch_cottage: 'dwelling', timber_house: 'row_house' } as const;
 
 const compileAndAudit = (src: string, name: string) => {
-  const prod = compileTestWorld(parseWorldSource(src, name));
+  const prod = compileTestWorld(parseWorldSource(src, name), {}, HOUSE_ROLES);
   const audit = evaluateWorldAudit(prod);
   const failed = audit.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, `${name} failed hard gates: ${JSON.stringify(failed)}`);
@@ -92,6 +93,8 @@ const testMedievalTown = (): void => {
     false,
     'infill structure does not build on occupied parcel',
   );
+  const laneIds = (s.village?.lanes ?? []).map((l) => l.id);
+  assert.equal(new Set(laneIds).size, laneIds.length, 'lanes off one junction keep their own ids');
   const b = prod.bridges.find((br) => br.name === 'river_arch')!;
   assert.equal(b.style, 'arch');
 };
@@ -123,7 +126,8 @@ const testModernUrban = (): void => {
     'modern grid lanes have curbs',
   );
   for (const prop of v.props) {
-    assert.equal(MEDIEVAL_PROPS.has(prop.kind), false, `unexpected medieval prop: ${prop.kind}`);
+    const modern = prop.asset.startsWith('modern_') || /^(fountain|tree)$/.test(prop.kind);
+    assert.ok(modern, `unexpected medieval prop: ${prop.asset}`);
   }
   const viaduct = prod.bridges.find((b) => b.name === 'metro_viaduct')!;
   assert.equal(viaduct.style, 'girder');
@@ -145,7 +149,7 @@ world flood_bridge_probe {
   settlement east_hamlet { at = (64, 4); tier = hamlet; radius = 22; }
   road main_way { from = west_hamlet; to = east_hamlet; width = 5; max_slope = 0.25; surface = cobble; }
   bridge off_axis_arch { on = main_way; at = (0, 16); span = 14; width = 5; style = arch; }
-  poi stone_post { asset = rune_pillar; at = (-22, 2); facing = north; }
+  poi stone_post { asset = town_signpost; at = (-22, 2); facing = north; }
 }`;
   const prod = compileAndAudit(src, 'flood_bridge_probe.ashfox');
   const br = prod.bridges.find((b) => b.name === 'off_axis_arch')!;

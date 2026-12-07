@@ -14,5 +14,7 @@ export {
   finalizeCivilSettlements,
   finalizeVillageColumns,
 } from './orchestrate';
+export { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';
+export { buildingRoleProfile } from './roles';
 export { sealSettlementLaneSteps } from './padSeal';
 export { resolveCivilRegime, CIVIL_REGIME_PROFILES } from './regime';

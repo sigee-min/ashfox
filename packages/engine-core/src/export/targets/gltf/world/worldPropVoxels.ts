@@ -1,7 +1,7 @@
 /**
  * Deterministic greedy voxel prop mesher for non-terrain custom village/POI props.
  */
-import { createMulberry32 } from '../../../../math/rng';
+import type { WorldPropAsset } from '../../../../compiler/world/village';
 import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
 import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
@@ -11,21 +11,17 @@ import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
   PROP_TEXELS_PER_METER,
   VOXEL_FACES,
-  type FaceSpec,
-  type PropMeshDraft,
-} from './worldPropGrid';
-import {
-  buildMarkerGrid,
-  classifyPropAsset,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
-  hashString,
   voxelKey,
+  type FaceSpec,
   type PropCell,
+  type PropMeshDraft,
   type VoxelGrid,
-} from './worldPropShapes';
-import { buildVillagePropGrid } from './worldVillageProps';
+} from './worldPropGrid';
+import { classifyPropAsset } from './worldPropShapes';
+import { buildWorldPropGrid } from './worldVillageProps';
 
 export { classifyPropAsset, PROP_TEXELS_PER_METER };
 
@@ -320,16 +316,13 @@ const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
 export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
   finishPropDraft(buildVoxelMeshDraft(grid));
 
-const MAX_PROP_CACHE = 512;
-const bundleCache = new Map<string, PropGeometryBundle>();
+const bundleCache = new Map<WorldPropAsset, PropGeometryBundle>();
 
-/** Builds (and memoises) voxel prop geometry for village dressing and custom POI markers. */
-export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
+/** Builds (and memoises) the voxel geometry of a catalog prop. */
+export const buildProceduralPropBundle = (asset: WorldPropAsset): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
-  if (bundleCache.size >= MAX_PROP_CACHE) bundleCache.clear();
-  const grid = buildVillagePropGrid(asset) ?? buildMarkerGrid(createMulberry32(hashString(asset)));
-  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(grid) };
+  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(buildWorldPropGrid(asset)) };
   bundleCache.set(asset, bundle);
   return bundle;
 };
