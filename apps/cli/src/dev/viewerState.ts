@@ -25,7 +25,7 @@ const computeAuditScore = (prepared: ReturnType<typeof prepare>): number | null 
   }
   if (product?.kind === 'structure') return Number(product.structure.audit.score.toFixed(2));
   if (product?.kind === 'world') return Number(product.audit.score.toFixed(2));
-  if (prepared.sprite) return Number(prepared.sprite.audit.score.toFixed(2));
+  if (prepared.sprite?.audit) return Number(prepared.sprite.audit.score.toFixed(2));
   if (product?.kind === 'sound' && product.sounds.length > 0) {
     return Number(evaluateSoundQuality(product.sounds).score.toFixed(2));
   }
@@ -94,7 +94,7 @@ const attachViewerPayload = (
 
 /** Compiles one narrowed single-entry snapshot into its viewer payload (runs in a worker). */
 export const buildDevView = (input: string, snapshot: Snapshot): DevView => {
-  const prepared = prepare(snapshot);
+  const prepared = prepare(snapshot, { spriteAudit: true });
   const product = prepared.product;
   const inspectRefs = collectInspectRefs(snapshot.files, {
     document: prepared.document,

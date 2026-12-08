@@ -201,6 +201,8 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
   const summary = asset.products ? { sourceHash: asset.revision, products: asset.products } : {};
   if (asset.document) return inspectDocument(asset, asset.document, summary);
   if (asset.sprite) {
+    if (!asset.sprite.audit)
+      throw new BuildFailure('observe.audit', 'Sprite audit was not prepared', 2);
     return {
       ...summary,
       kind: 'sprite',

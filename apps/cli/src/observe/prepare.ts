@@ -23,7 +23,7 @@ import {
   joinPackagePath,
   mergeVirtualLibraryFiles,
 } from '@ashfox/engine-core';
-import type { Prepared, SourceInput } from './contract';
+import type { Prepared, PrepareOptions, SourceInput } from './contract';
 
 const resolveInputFile = (file: string): string => {
   const requested = path.resolve(file);
@@ -168,11 +168,20 @@ export const sealObservation = (input: SourceInput): Snapshot => {
   return readObservationFileSnapshot(resolved);
 };
 
+const needsSpriteAudit = (
+  declarations: Prepared['declarations'],
+  options?: PrepareOptions,
+): boolean =>
+  options?.spriteAudit === true ||
+  (options?.previewView !== undefined &&
+    declarations.previews.find((p) => p.name === options.previewView)?.sheet === 'inspect');
+
 const prepareSprite = (
   compiled: ReturnType<typeof checkSnapshot>,
   product: Extract<ReturnType<typeof checkSnapshot>['products'][number], { kind: 'sprite' }>,
   products: Prepared['products'],
   files: Prepared['files'],
+  includeAudit: boolean,
 ): Prepared => ({
   kind: 'sprite',
   revision: compiled.sourceHash,
@@ -183,11 +192,15 @@ const prepareSprite = (
     profile: product.sprite.profile,
     png: product.sprite.png,
     rgba: product.sprite.raster.rgba.copy(),
-    audit: evaluateSpriteQuality({
-      profile: product.sprite.profile,
-      raster: product.sprite.raster,
-      telemetry: product.sprite.telemetry,
-    }),
+    ...(includeAudit
+      ? {
+          audit: evaluateSpriteQuality({
+            profile: product.sprite.profile,
+            raster: product.sprite.raster,
+            telemetry: product.sprite.telemetry,
+          }),
+        }
+      : {}),
     receipt: product.sprite.receipt,
     evidence: product.sprite.evidence,
     stages: {
@@ -202,14 +215,21 @@ const entryId = (entry: { readonly packageName: string; readonly entryName: stri
   `${entry.packageName}/${entry.entryName}`;
 
 /** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
-export const prepare = (snapshot: Snapshot): Prepared => {
+export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared => {
   const compiled = checkSnapshot(snapshot),
     product = compiled.products[0],
     products = compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry }));
   if (!product) throw new BuildFailure('observe.entry', 'The snapshot declares no entry', 2);
   if (new Set(compiled.products.map((p) => entryId(p.entry))).size > 1)
     throw new BuildFailure('observe.entry', 'Observation snapshots must declare one entry', 2);
-  if (product.kind === 'sprite') return prepareSprite(compiled, product, products, snapshot.files);
+  if (product.kind === 'sprite')
+    return prepareSprite(
+      compiled,
+      product,
+      products,
+      snapshot.files,
+      needsSpriteAudit(product.declarations, options),
+    );
   if (product.kind === 'structure')
     return {
       kind: 'structure',

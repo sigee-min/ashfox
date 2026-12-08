@@ -363,6 +363,7 @@ export const renderMedia = async (
   assertRenderOptions(asset, v, gif);
   if (v.sheet === 'inspect' && asset.sprite) {
     const s = asset.sprite;
+    if (!s.audit) throw new BuildFailure('observe.audit', 'Sprite audit was not prepared', 2);
     const raster: CanonicalTextureRaster = {
       width: s.receipt.width,
       height: s.receipt.height,
