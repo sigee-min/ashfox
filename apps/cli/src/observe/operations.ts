@@ -43,11 +43,14 @@ const resolveTexture = (document: NonNullable<Prepared['document']>, selector: s
   return Buffer.from(encodeCanonicalPng(rasterizeTexture(document, texture))).toString('base64');
 };
 
-const binPeak = (bytes: Buffer, channels: number, start: number, end: number): number => {
+const WAV_PCM_HEADER_BYTES = 44;
+
+const binPeak = (view: DataView, channels: number, start: number, end: number): number => {
   let peak = 0;
   for (let i = start; i < end; i++) {
     for (let ch = 0; ch < channels; ch++) {
-      peak = Math.max(peak, Math.abs(bytes.readInt16LE(44 + (i * channels + ch) * 2) / 32768));
+      const sample = view.getInt16(WAV_PCM_HEADER_BYTES + (i * channels + ch) * 2, true);
+      peak = Math.max(peak, Math.abs(sample / 32768));
     }
   }
   return peak;
@@ -65,14 +68,18 @@ const selectSound = (asset: Prepared, variant?: string) => {
 
 /** Peak-per-bin waveform of a 16-bit PCM sound; the one waveform authority for capture and dev. */
 export const soundWaveBins = (
-  sound: { readonly wav: Uint8Array; readonly frames: number; readonly channels: number },
+  sound: {
+    readonly wav: Uint8Array;
+    readonly frames: number;
+    readonly channels: number;
+  },
   bins: number,
 ): number[] => {
-  const bytes = Buffer.from(sound.wav);
+  const view = new DataView(sound.wav.buffer, sound.wav.byteOffset, sound.wav.byteLength);
   return Array.from({ length: bins }, (_, x) => {
     const start = Math.floor((x * sound.frames) / bins);
     const end = Math.floor(((x + 1) * sound.frames) / bins);
-    return binPeak(bytes, sound.channels, start, end);
+    return binPeak(view, sound.channels, start, end);
   });
 };
 
