@@ -13,6 +13,7 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
+import { readRegularFileBounded } from './boundedRead';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
@@ -84,16 +85,28 @@ interface StdWalkState {
   bytes: number;
 }
 
+const isSymlinkError = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'ELOOP';
+
 const recordStdFile = (state: StdWalkState, relative: string): void => {
   if (!relative.endsWith('.ashfox')) return;
   const logicalPath = `library/std/${relative}`;
   const spec = virtualLibrarySpecifierFromPath(logicalPath);
   if (!spec) return;
-  const source = canonicalSourceNewlines(
-    fs.readFileSync(contained(state.baseDir, relative), 'utf8'),
-  );
+  if (state.entries.length >= MAX_STD_FILES) {
+    throw new BuildFailure('source.budget', logicalPath);
+  }
+  const remainingBytes = MAX_STD_BYTES - state.bytes;
+  const file = readRegularFileBounded(contained(state.baseDir, relative), remainingBytes);
+  if (file.status === 'over-budget') throw new BuildFailure('source.budget', logicalPath);
+  if (file.status === 'not-file') throw new BuildFailure('source.file', logicalPath);
+  if (file.status === 'open-error') {
+    if (isSymlinkError(file.error)) throw new BuildFailure('source.symlink', logicalPath);
+    throw file.error;
+  }
+  const source = canonicalSourceNewlines(file.bytes.toString('utf8'));
   state.bytes += Buffer.byteLength(source);
-  if (state.entries.length >= MAX_STD_FILES || state.bytes > MAX_STD_BYTES) {
+  if (state.bytes > MAX_STD_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
   state.entries.push([spec, source]);
