@@ -295,16 +295,16 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   hooks: HooksDocument | undefined,
   options: AppendHooksGltfOptions,
 ): T => {
-  const nodes = document.nodes.map((n) => ({
-    ...n,
-    ...(n.children ? { children: [...n.children] } : {}),
-  }));
-  const boneMap = buildBoneIndexMap(nodes);
+  const boneMap = buildBoneIndexMap(document.nodes);
   const hasRigSockets = (options.rigSockets?.length ?? 0) > 0;
   const hasRigContract = Boolean(options.rigContract);
   if (!hasGlbHookItems(hooks) && !hasRigSockets && !hasRigContract && !isHumanoidRig(boneMap)) {
     return document;
   }
+  const nodes = document.nodes.map((n) => ({
+    ...n,
+    ...(n.children ? { children: [...n.children] } : {}),
+  }));
   const scenes = document.scenes.map((s) => ({ ...s, nodes: [...s.nodes] }));
   const worldMats = computeWorldMatrices(nodes, scenes[0]?.nodes ?? []);
   const offset = options.offset ?? [0, 0, 0];
