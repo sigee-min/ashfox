@@ -13,6 +13,7 @@ import {
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '@ashfox/render-core';
 import { AshfoxEquipError } from '../../../../library/sdk/three/v185/armor';
 import { collectAnchors } from '../../../../library/sdk/three/v185/helpers';
+import { collectMemoryDependencies, sealObservation } from '../../src/observe/prepare';
 import { readInput } from '../../src/observe/read';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -205,6 +206,56 @@ const assertWorldAligned = (a: THREE.Object3D, b: THREE.Object3D, label: string)
   assert.ok(Math.abs(qa.dot(qb)) > 0.9999, `${label}: quat mismatch`);
 };
 
+const patchGlbSceneArmorExtras = (glb: Uint8Array, armorValue: unknown): Uint8Array => {
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const jsonLen = view.getUint32(12, true);
+  const jsonText = new TextDecoder().decode(glb.subarray(20, 20 + jsonLen));
+  const doc = JSON.parse(jsonText) as {
+    scenes: { extras?: { ashfox?: Record<string, unknown> } }[];
+  };
+  doc.scenes[0]!.extras = {
+    ...(doc.scenes[0]!.extras ?? {}),
+    ashfox: { ...(doc.scenes[0]!.extras?.ashfox ?? {}), armor: armorValue },
+  };
+  const encoded = new TextEncoder().encode(JSON.stringify(doc));
+  const paddedLen = (encoded.length + 3) & ~3;
+  const binTail = glb.subarray(20 + jsonLen);
+  const out = new Uint8Array(20 + paddedLen + binTail.length);
+  const outView = new DataView(out.buffer);
+  out.set(glb.subarray(0, 12), 0);
+  outView.setUint32(8, out.length, true);
+  outView.setUint32(12, paddedLen, true);
+  outView.setUint32(16, 0x4e4f534a, true);
+  out.set(encoded, 20);
+  out.fill(0x20, 20 + encoded.length, 20 + paddedLen);
+  out.set(binTail, 20 + paddedLen);
+  return out;
+};
+
+const PLAIN_WEAPON_SRC = `ashfox 1
+model plain_weapon {
+  settings { density = 16; forward = north; profile = prop; }
+  rig contract W { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton WS implements W { bind root { parent_origin = (0u, 0u, 0u); } }
+  skeleton = WS;
+  surface contract S { chart blade box { coverage = opaque; } material = opaque; }
+  surface iron: S {
+    material = opaque;
+    texture atlas {
+      density = 1; background = bg; background_alpha = 255;
+      palette { bg = #181a1f; base = (#8d96a6, #a7b1c2, #c2ccdd); }
+      chart blade box { fill = base; roughness = 0.4; metallic = 0.9; grain = soft; }
+    }
+  }
+  component Blade {
+    requires rig s: W;
+    requires surface k: S;
+    bind bone root to s.root;
+    geometry { bone root { cube b { origin = (-1u, 0u, -1u); size = (2u, 10u, 2u); surface = k.blade; } } }
+  }
+  use Blade as blade { s = W; k = iron; }
+}`;
+
 const main = async (): Promise<void> => {
   const biped = await compileModelFixture('guard_host', BIPED_HOST_SRC);
   const quad = await compileModelFixture('horse_host', QUADRUPED_HOST_SRC);
@@ -281,8 +332,66 @@ const main = async (): Promise<void> => {
       }),
     (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.unknown-socket',
   );
+  // Malformed GLB extras.ashfox.armor must be rejected fail-closed; plain weapon still mounts.
+  const malformedHelmGlb = patchGlbSceneArmorExtras(helm.glbBytes, {
+    rig: '',
+    slot: 'armor_head',
+    clearanceU: 0.5,
+  });
+  await assert.rejects(
+    () =>
+      loadModelGlbScene(biped.document, {
+        glbMeta: biped.glbMeta,
+        equipment: { armor_head: { kind: 'glb', bytes: malformedHelmGlb } },
+      }),
+    (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.malformed-armor',
+  );
+  const plainWeapon = await compileModelFixture('plain_weapon', PLAIN_WEAPON_SRC);
+  const weaponHandle = await loadModelGlbScene(biped.document, {
+    glbMeta: biped.glbMeta,
+    equipment: { main_hand: { kind: 'glb', bytes: plainWeapon.glbBytes } },
+  });
+  assert.equal(collectAnchors(weaponHandle.gltfRoot).main_hand!.children.length, 1);
+  weaponHandle.dispose();
 
-  // 4. CLI input contract & --equip argument validation.
+  // 4. Memory source reachability across host + equipped roots (no bypass for unrelated files).
+  const sharedModSrc = `ashfox 1\nmodule shared_pal { export design shared { pad: length = 1u; } }\n`;
+  const helmWithDepSrc = makeArmorPieceSrc('plate_helm', 'BipedRig', 'armor_head').replace(
+    'import "std/model/armor/slots" as armor_slots;',
+    'import "std/model/armor/slots" as armor_slots;\n  import "./shared_pal.ashfox" as shared_pal;',
+  );
+  const memFiles = { 'plate_helm.ashfox': helmWithDepSrc, 'shared_pal.ashfox': sharedModSrc };
+  sealObservation({
+    source: BIPED_HOST_SRC,
+    name: 'guard_host.ashfox',
+    files: memFiles,
+    equipment: { armor_head: 'plate_helm.ashfox' },
+  });
+  assert.deepEqual(Object.keys(collectMemoryDependencies(memFiles, 'plate_helm.ashfox')), [
+    'shared_pal.ashfox',
+  ]);
+  assert.throws(
+    () =>
+      sealObservation({
+        source: BIPED_HOST_SRC,
+        name: 'guard_host.ashfox',
+        files: { ...memFiles, 'unrelated.ashfox': sharedModSrc },
+        equipment: { armor_head: 'plate_helm.ashfox' },
+      }),
+    /Memory sources must all be reachable/,
+  );
+  assert.throws(
+    () =>
+      sealObservation({
+        source: BIPED_HOST_SRC,
+        name: 'guard_host.ashfox',
+        files: { 'unrelated.ashfox': sharedModSrc },
+        equipment: {},
+      }),
+    /Memory sources must all be reachable/,
+  );
+
+  // 5. CLI input contract & --equip argument validation.
   const parsed = readInput({
     file: 'knight.ashfox',
     equipment: { armor_head: 'helm.ashfox', armor_chest: 'cuirass.glb' },

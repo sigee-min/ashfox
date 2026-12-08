@@ -3,7 +3,7 @@ import { BuildFailure } from '@ashfox/asset-build';
 import { vfxExportWarnings } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import { type SourceInput } from './contract';
-import { resolveRenderEquipment } from './equipment';
+import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
 import { inspect } from './inspect';
 import { renderMedia } from './operations';
 import { readInput } from './read';
@@ -213,9 +213,11 @@ export const runMediaCommand = async (
   signal: AbortSignal,
 ): Promise<void> => {
   const parsed = parseArgs(args, 'render');
-  const input = await loadSourceInput(parsed);
+  const rawInput = await loadSourceInput(parsed);
+  const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
+  const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
   const asset = await prepareWorker(executable, input, signal, { previewView: parsed.view });
-  const equipment = await resolveRenderEquipment(input, parsed.equipment, executable, signal);
+  const equipment = await resolveRenderEquipment(input, executable, signal);
   const renderer = new ChromeRenderer();
   try {
     const media = await renderMedia(

@@ -18,7 +18,6 @@ import {
   encodeCanonicalPng,
   evaluateSpriteQuality,
   inspectNativeSource,
-  isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   joinPackagePath,
   mergeVirtualLibraryFiles,
@@ -37,6 +36,60 @@ const isSafeMemoryPath = (value: string): boolean =>
   !value.includes('..') &&
   !value.includes('\\');
 
+const traceMemoryStandalone = (
+  memory: Readonly<Record<string, string>>,
+  entryName: string,
+): { readonly snapshot: Snapshot; readonly visited: ReadonlySet<string> } => {
+  const root = path.resolve('/ashfox-memory', 'assets');
+  const visited = new Set<string>();
+  const snapshot = readStandalone(path.join(root, entryName), (file, limit) => {
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    const source = memory[relative];
+    if (typeof source !== 'string' || Buffer.byteLength(source) > limit) {
+      throw new BuildFailure(
+        'observe.source',
+        'Missing or oversized memory source: ' + relative,
+        2,
+      );
+    }
+    visited.add(relative);
+    return source;
+  });
+  return { snapshot, visited };
+};
+
+/** Returns only the memory dependency files reachable from `entryKey` (excluding `entryKey`). */
+export const collectMemoryDependencies = (
+  files: Readonly<Record<string, string>>,
+  entryKey: string,
+): Readonly<Record<string, string>> => {
+  if (!isSafeMemoryPath(entryKey)) {
+    throw new BuildFailure('observe.path', entryKey, 2);
+  }
+  const { visited } = traceMemoryStandalone(files, entryKey);
+  const deps: Record<string, string> = {};
+  for (const key of visited) {
+    if (key !== entryKey && Object.prototype.hasOwnProperty.call(files, key)) {
+      deps[key] = files[key]!;
+    }
+  }
+  return deps;
+};
+
+const addEquipmentMemoryReachable = (
+  memory: Readonly<Record<string, string>>,
+  files: Readonly<Record<string, string>>,
+  equipment: Readonly<Record<string, string>> | undefined,
+  reachable: Set<string>,
+): void => {
+  for (const target of Object.values(equipment ?? {})) {
+    const memKey = target.replace(/^\.\//, '');
+    if (!Object.prototype.hasOwnProperty.call(files, memKey)) continue;
+    if (!isSafeMemoryPath(memKey)) throw new BuildFailure('observe.path', memKey, 2);
+    for (const key of traceMemoryStandalone(memory, memKey).visited) reachable.add(key);
+  }
+};
+
 const sealMemorySnapshot = (input: SourceInput): Snapshot => {
   const name = input.name ?? 'main.ashfox';
   if (!isSafeMemoryPath(name)) {
@@ -49,24 +102,12 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
     if (key.includes('..') || key.includes('\\') || path.isAbsolute(key))
       throw new BuildFailure('observe.path', key, 2);
   const memory = { ...files, [name]: input.source! };
-  const root = path.resolve('/ashfox-memory', 'assets');
-  const snapshot = readStandalone(path.join(root, name), (file, limit) => {
-    const relative = path.relative(root, file).split(path.sep).join('/');
-    const source = memory[relative];
-    if (typeof source !== 'string' || Buffer.byteLength(source) > limit)
-      throw new BuildFailure(
-        'observe.source',
-        'Missing or oversized memory source: ' + relative,
-        2,
-      );
-    return source;
-  });
-  if (
-    !input.equipment &&
-    snapshot.files.filter((f) => !isStdLibraryLogicalPath(f.path)).length !==
-      Object.keys(memory).length
-  )
+  const { snapshot, visited } = traceMemoryStandalone(memory, name);
+  const reachable = new Set(visited);
+  addEquipmentMemoryReachable(memory, files, input.equipment, reachable);
+  if (reachable.size !== Object.keys(memory).length) {
     throw new BuildFailure('observe.source', 'Memory sources must all be reachable', 2);
+  }
   return snapshot;
 };
 

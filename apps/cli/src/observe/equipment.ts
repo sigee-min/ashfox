@@ -9,13 +9,13 @@ import {
 import { compileModelGlbBytes, joinPackagePath } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
 import type { SourceInput } from './contract';
-import { prepare } from './prepare';
+import { collectMemoryDependencies, prepare } from './prepare';
 import { prepareWorker } from './worker';
 
 const normalizeMemKey = (target: string): string => target.replace(/^\.\//, '');
 
 /** Merges `--input-json` `equipment` and CLI `--equip` bindings, rejecting duplicate slots. */
-const mergeEquipmentSpecs = (
+export const mergeEquipmentSpecs = (
   inputEquipment: Readonly<Record<string, string>> | undefined,
   cliEquipment: Readonly<Record<string, string>> | undefined,
 ): Readonly<Record<string, string>> | undefined => {
@@ -71,10 +71,10 @@ const compileEquipmentMemory = async (
   if (typeof source !== 'string') {
     throw new BuildFailure('observe.equipment', `Equipment source not found: ${targetKey}`, 2);
   }
-  const rest = Object.fromEntries(Object.entries(files).filter(([k]) => k !== targetKey));
+  const deps = collectMemoryDependencies(files, targetKey);
   const prepared = await prepareWorker(
     executable,
-    { source, name: targetKey, files: rest, equipment: { _nested: targetKey } },
+    { source, name: targetKey, ...(Object.keys(deps).length > 0 ? { files: deps } : {}) },
     signal,
   );
   return compilePreparedEquipment(prepared, targetKey);
@@ -140,15 +140,13 @@ const resolveSingleEquipment = async (
 /** Resolves declarative equipment bindings into canonical compiled GLB payloads for observation. */
 export const resolveRenderEquipment = async (
   input: SourceInput,
-  cliEquipment: Readonly<Record<string, string>> | undefined,
   executable: string,
   signal: AbortSignal,
 ): Promise<Readonly<Record<string, ModelEquipmentInput>> | undefined> => {
-  const merged = mergeEquipmentSpecs(input.equipment, cliEquipment);
-  if (!merged) return undefined;
+  if (!input.equipment || Object.keys(input.equipment).length === 0) return undefined;
   const baseDir = input.file ? path.dirname(path.resolve(input.file)) : process.cwd();
   const out: Record<string, ModelEquipmentInput> = {};
-  for (const [slot, target] of Object.entries(merged).sort(([a], [b]) =>
+  for (const [slot, target] of Object.entries(input.equipment).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )) {
     out[slot] = await resolveSingleEquipment(target, input, baseDir, executable, signal);

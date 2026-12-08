@@ -24,7 +24,6 @@ import {
 import type {
   AshfoxActor,
   AshfoxActorLifecycleState,
-  AshfoxArmorMeta,
   AshfoxCueCallback,
   AshfoxCueEvent,
   AshfoxCueRecord,
@@ -61,7 +60,6 @@ export function createActorInstance(
   let lod = buildLodGroup(root);
   let anchors = collectAnchors(root, hooks);
   let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
-  const armorMeta: AshfoxArmorMeta | undefined = readAshfoxArmorMeta(root, asset.armor);
   let mixer = new THREE.AnimationMixer(root);
   const listeners = new Map<string, Set<AshfoxCueCallback>>();
   const equipped = new Map<string, AshfoxActor>();
@@ -192,7 +190,9 @@ export function createActorInstance(
     get rig() {
       return hostRig;
     },
-    armor: armorMeta,
+    get armor() {
+      return readAshfoxArmorMeta(root, asset.armor);
+    },
     hooks,
     colliders,
     get lod() {
@@ -288,7 +288,7 @@ export function createActorInstance(
           anchors,
           hostRig,
           socket,
-          readAshfoxArmorMeta(child.root, child.armor),
+          readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
         );
         commitEquippedChild(socket, targetMount, child);
       } catch (err) {
@@ -303,6 +303,7 @@ export function createActorInstance(
       assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
       for (const [socket] of entries) resolveSocketMount(anchors, socket);
       const staged: { socket: string; child: AshfoxActor | null }[] = [];
+      let committed: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[];
       try {
         for (const [socket, assetId] of entries) {
           if (assetId === null) {
@@ -316,16 +317,29 @@ export function createActorInstance(
             anchors,
             hostRig,
             socket,
-            readAshfoxArmorMeta(child.root, child.armor),
+            readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
           );
         }
+        assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
+        committed = staged.map(({ socket, child }) => ({
+          socket,
+          mount: child
+            ? validateEquipBinding(
+                anchors,
+                hostRig,
+                socket,
+                readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
+              )
+            : resolveSocketMount(anchors, socket),
+          child,
+        }));
       } catch (err) {
         for (const item of staged) item.child?.dispose();
         throw err;
       }
       const result: Record<string, AshfoxActor | null> = {};
-      for (const { socket, child } of staged) {
-        commitEquippedChild(socket, resolveSocketMount(anchors, socket), child);
+      for (const { socket, mount, child } of committed) {
+        commitEquippedChild(socket, mount, child);
         result[socket] = child;
       }
       applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);

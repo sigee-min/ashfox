@@ -6,6 +6,7 @@ type AshfoxEquipErrorCode =
   | 'equip.rig-mismatch'
   | 'equip.slot-mismatch'
   | 'equip.missing-host-rig'
+  | 'equip.malformed-armor'
   | 'equip.disposed';
 
 interface AshfoxEquipErrorDetails {
@@ -50,30 +51,52 @@ export function readAshfoxRigMeta(
   return fallback;
 }
 
+function parseArmorMetaRecord(
+  raw: unknown,
+  socket: string,
+  source: string,
+): AshfoxArmorMeta {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new AshfoxEquipError(
+      'equip.malformed-armor',
+      `Malformed ${source} metadata on socket "${socket}": expected an object with rig, slot, and finite clearanceU.`,
+      { socket },
+    );
+  }
+  const rec = raw as { rig?: unknown; slot?: unknown; clearanceU?: unknown; setId?: unknown };
+  const validRig = typeof rec.rig === 'string' && rec.rig.length > 0;
+  const validSlot = typeof rec.slot === 'string' && rec.slot.length > 0;
+  const validClearance = typeof rec.clearanceU === 'number' && Number.isFinite(rec.clearanceU);
+  const validSetId =
+    rec.setId === undefined || (typeof rec.setId === 'string' && rec.setId.length > 0);
+  if (!validRig || !validSlot || !validClearance || !validSetId) {
+    throw new AshfoxEquipError(
+      'equip.malformed-armor',
+      `Malformed ${source} metadata on socket "${socket}": rig and slot must be nonempty strings and clearanceU must be finite.`,
+      { socket },
+    );
+  }
+  return {
+    rig: rec.rig as string,
+    slot: rec.slot as string,
+    clearanceU: rec.clearanceU as number,
+    ...(rec.setId !== undefined ? { setId: rec.setId as string } : {}),
+  };
+}
+
 export function readAshfoxArmorMeta(
   root: THREE.Object3D,
   fallback?: AshfoxArmorMeta,
+  socket = '',
 ): AshfoxArmorMeta | undefined {
-  const raw = (root.userData as { ashfox?: { armor?: unknown } } | undefined)?.ashfox?.armor;
-  if (raw && typeof raw === 'object') {
-    const rec = raw as { rig?: unknown; slot?: unknown; clearanceU?: unknown; setId?: unknown };
-    if (
-      typeof rec.rig === 'string' &&
-      rec.rig.length > 0 &&
-      typeof rec.slot === 'string' &&
-      rec.slot.length > 0 &&
-      typeof rec.clearanceU === 'number' &&
-      Number.isFinite(rec.clearanceU)
-    ) {
-      return {
-        rig: rec.rig,
-        slot: rec.slot,
-        clearanceU: rec.clearanceU,
-        ...(typeof rec.setId === 'string' && rec.setId.length > 0 ? { setId: rec.setId } : {}),
-      };
-    }
+  const ashfox = (root.userData as { ashfox?: unknown } | undefined)?.ashfox;
+  if (ashfox && typeof ashfox === 'object' && Object.prototype.hasOwnProperty.call(ashfox, 'armor')) {
+    const raw = (ashfox as { armor?: unknown }).armor;
+    if (raw !== undefined) return parseArmorMetaRecord(raw, socket, 'userData.ashfox.armor');
   }
-  return fallback;
+  return fallback !== undefined
+    ? parseArmorMetaRecord(fallback, socket, 'manifest armor')
+    : undefined;
 }
 
 export function isArmorEquippedEntry(

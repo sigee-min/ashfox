@@ -193,7 +193,12 @@ const mountModelEquipment = async (
       const mount = hostAnchors[slot]!;
       const anchors = collectAnchors(pieceGltf.scene);
       staged.push({ mount, scene: pieceGltf.scene, anchors });
-      validateEquipBinding(hostAnchors, hostRig, slot, readAshfoxArmorMeta(pieceGltf.scene));
+      validateEquipBinding(
+        hostAnchors,
+        hostRig,
+        slot,
+        readAshfoxArmorMeta(pieceGltf.scene, undefined, slot),
+      );
     }
   } catch (err) {
     for (const item of staged) disposeGlbTree(item.scene);
