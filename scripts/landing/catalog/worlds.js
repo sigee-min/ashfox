@@ -46,6 +46,18 @@ const WORLD_ENTRIES = [
     },
     tags: ['world', 'basin', 'settlement', 'pass', 'siege', 'landlocked'],
   },
+  {
+    id: 'metro_crossing',
+    genre: 'modern',
+    category: 'city',
+    featured: true,
+    name: { en: 'Metro Crossing', ko: '메트로 크로싱' },
+    summary: {
+      en: '384m streamed contemporary city grid featuring a stepped concrete-and-glass skyline, neon back-alleys, commuters, curbside parked cars, and animated arterial traffic.',
+      ko: '단계형 콘크리트·유리 스카이라인, 네온 뒷골목, 통근자, 도로변 주차 차량과 간선도로 교통이 어우러진 384m 현대 도시 오픈월드.',
+    },
+    tags: ['world', 'modern', 'city', 'grid', 'neon', 'vehicles', 'commuters', 'streaming'],
+  },
 ];
 
 module.exports = { WORLD_ENTRIES };

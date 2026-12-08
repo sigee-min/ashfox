@@ -436,12 +436,47 @@ const dressUrbanAlleyWalls = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1
   );
 };
 
+const PARKED_CYCLE: readonly WorldPropAsset[] = [
+  'parked_sedan',
+  'delivery_scooter',
+  'parked_van',
+  'parked_sedan',
+];
+
+/** Places curbside parked sedans, vans, and delivery scooters clear of crosswalks and driveways. */
+const dressCurbsideVehicles = (
+  ctx: DressingCtx,
+  intersections: readonly UrbanIntersection[],
+): void => {
+  if (ctx.village.dressing === 'low') return;
+  const stepM = ctx.village.dressing === 'high' ? 11.5 : 14.5;
+  let seq = 0;
+  for (const lane of ctx.lanes) {
+    if (lane.targetAlias !== undefined || lane.width < 3.4) continue;
+    const samples = sampleLanePoints(lane, stepM);
+    for (let idx = 0; idx < samples.length; idx += 1) {
+      const sample = samples[idx]!;
+      if (nearIntersection(sample.at[0], sample.at[1], intersections, 4.8)) continue;
+      const asset = PARKED_CYCLE[(seq + idx) % PARKED_CYCLE.length]!;
+      const halfAcross = propSpecOf(asset).half[0];
+      const side: 1 | -1 = (idx & 1) === 0 ? 1 : -1;
+      seq += 1;
+      placeProp(
+        ctx,
+        { id: `${asset}_${seq}`, asset, zone: 'paved', optional: true },
+        curbPoses(sample, lane.width, halfAcross, side, true),
+      );
+    }
+  }
+};
+
 /** Deterministic, collision-checked street, frontage, and back-alley dressing for `modern_urban`. */
 export const dressModernUrban = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
   const intersections = collectUrbanIntersections(ctx.village);
   dressUrbanIntersections(ctx, intersections);
   dressArterialBoulevards(ctx, intersections);
   dressSecondaryAndAlleys(ctx, intersections);
+  dressCurbsideVehicles(ctx, intersections);
   for (const yard of yards) {
     const [x, , z] = yard.entry.placement.position;
     const flip: 1 | -1 = hash2d(x, z, 701) < 0.5 ? 1 : -1;

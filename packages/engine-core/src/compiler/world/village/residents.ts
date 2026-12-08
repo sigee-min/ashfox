@@ -42,6 +42,9 @@ const PURSUITS: Readonly<Record<string, Pursuit>> = {
   market_stall: { activity: 'browse', dwellS: 15, sides: ['front', 'left', 'right'] },
   bench: { activity: 'sit', dwellS: 30, sides: ['front'], outward: true },
   notice_board: { activity: 'read_notices', dwellS: 10, sides: ['front'] },
+  bus_shelter: { activity: 'watch', dwellS: 16, sides: ['front'] },
+  vending_machine: { activity: 'browse', dwellS: 10, sides: ['front'] },
+  cafe_table_set: { activity: 'browse', dwellS: 18, sides: ALL_SIDES },
   anvil: { activity: 'smith', dwellS: 40, sides: ALL_SIDES },
   coal_pile: CHORE,
   trough: CHORE,
@@ -59,6 +62,7 @@ const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
   shopkeeper: ['crates', 'barrels'],
   innkeeper: ['barrels', 'trough'],
   guard: [],
+  commuter: [],
 };
 
 const seatContact = ({ position: [x, y, z], scale }: WorldVillageProp) =>
@@ -249,6 +253,54 @@ const homesOf = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] 
   return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESIDENTS);
 };
 
+const commuterLoops = (
+  walk: VillageWalk,
+  life: SettlementLife,
+  doors: readonly LifeSpot[],
+  home: LifeSpot,
+  turn: number,
+): readonly WorldLifeLoop[] => {
+  const stopA = life.public(['bus_shelter', 'vending_machine', 'fountain'], turn);
+  const stopB = life.public(['cafe_table_set', 'bench', 'vending_machine'], turn + 1);
+  const peer = doors.length > 1 ? [doors[(turn + 1) % doors.length]!] : [];
+  const morning = [...stopA, ...peer];
+  const midday = [...stopA, ...stopB, ...peer];
+  const evening = [...stopB, ...stopA];
+  const loops = [
+    traceLoop(walk, ['dawn'], home, morning),
+    traceLoop(walk, ['noon'], home, midday),
+    traceLoop(walk, ['golden_hour'], home, evening),
+  ];
+  if (turn % 2 === 0) loops.push(traceLoop(walk, ['night'], home, [...stopB, ...peer]));
+  return loops.filter(isNotNull);
+};
+
+const planModernCommuters = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+): readonly WorldResident[] => {
+  const candidates = s.placements
+    .map((p) => ({ p, home: doorSpot(life, walk, p) }))
+    .filter((entry): entry is { p: WorldCompiledPlacement; home: LifeSpot } => entry.home !== null)
+    .slice(0, MAX_RESIDENTS);
+  const doorSpots = candidates.map((c) => c.home);
+  return candidates.flatMap(({ p, home }, turn) => {
+    const loops = commuterLoops(walk, life, doorSpots, home, turn);
+    return loops.length === 0
+      ? []
+      : [
+          {
+            id: `resident_${s.name}_${p.alias}`,
+            settlement: s.name,
+            home: p.alias,
+            trade: 'commuter' as const,
+            loops,
+          },
+        ];
+  });
+};
+
 /** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
 export const planResidents = (
   s: WorldCompiledSettlement,
@@ -257,6 +309,7 @@ export const planResidents = (
   const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
   if (!s.village || doors.length === 0) return [];
   const life = new SettlementLife(walk, s.village.props, doors);
+  if (s.regime === 'modern_urban') return planModernCommuters(s, walk, life);
   const inn = s.placements.find((p) => p.role === 'inn');
   const tavern = inn ? doorSpot(life, walk, inn) : null;
   const person = (

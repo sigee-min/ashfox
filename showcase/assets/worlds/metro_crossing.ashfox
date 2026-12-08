@@ -1,0 +1,187 @@
+ashfox 1
+// Contemporary metropolitan crossing: a dense concrete-and-glass urban grid with stepped
+// mid-rise/tower skyline, central transit plaza, commercial avenues, back-alley shophouses,
+// commuters, parked curbside vehicles, and animated arterial traffic.
+world metro_crossing {
+  import "../structures/modern_office_tower.ashfox" as modern_office_tower;
+  import "../structures/modern_transit_hub.ashfox" as modern_transit_hub;
+  import "../structures/modern_midrise_mixed.ashfox" as modern_midrise_mixed;
+  import "../structures/modern_corner_cafe.ashfox" as modern_corner_cafe;
+  import "../structures/modern_alley_shophouse.ashfox" as modern_alley_shophouse;
+  outputs = [glb];
+
+  preview day_avenue {
+    camera = perspective;
+    stage = noon;
+    position = (-42, 10.8, 1.5);
+    target = (14, 15.5, 0);
+    fov = 64;
+    width = 960;
+    height = 600;
+  }
+  preview back_alley {
+    camera = perspective;
+    stage = golden_hour;
+    position = (23, 10.5, -23);
+    target = (23, 12.5, 16);
+    fov = 66;
+    width = 960;
+    height = 600;
+  }
+  preview night_neon {
+    camera = perspective;
+    stage = night;
+    position = (-1.5, 10.8, 42);
+    target = (0, 15.5, -12);
+    fov = 64;
+    width = 960;
+    height = 600;
+  }
+  preview overview { camera = top; width = 512; height = 512; }
+
+  terrain {
+    size = 384u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -18;
+    edge = landlocked;
+    seed = 8842;
+    erosion { hydraulic = 0.36; thermal = 0.42; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+
+  atmosphere {
+    preset = clear_day;
+    sun_elevation = 38deg;
+    sun_azimuth = 212deg;
+    fog_color = #c6d8ea;
+    fog_density = 0.0014;
+    clouds { altitude = 220; coverage = 0.34; }
+    valley_mist { altitude = 12; density = 0.16; }
+  }
+
+  region metro_plain {
+    landform = continent;
+    at = (0, 0);
+    radius = 152;
+    elevation = 24;
+    climate = temperate;
+    blend = 28;
+    coastal_plain = 0.92;
+    ruggedness = 0.08;
+  }
+
+  region north_hills {
+    landform = alpine_valley;
+    at = (0, -148);
+    radius = 112;
+    elevation = 96;
+    climate = temperate;
+    blend = 26;
+    ruggedness = 0.45;
+  }
+
+  region east_ridge {
+    landform = continent;
+    at = (146, 36);
+    radius = 104;
+    elevation = 74;
+    climate = temperate;
+    blend = 24;
+    ruggedness = 0.38;
+  }
+
+  region west_downs {
+    landform = continent;
+    at = (-144, 52);
+    radius = 102;
+    elevation = 64;
+    climate = temperate;
+    blend = 24;
+    ruggedness = 0.34;
+  }
+
+  settlement central_crossing {
+    at = (0, 0);
+    radius = 56;
+    safe_zone = 62;
+    flatten { blend = 20; elevation = 8; }
+    tier = metropolis;
+    palette = concrete_glass;
+    plan = grid;
+    center = fountain;
+    dressing = high;
+    districts = [citadel_acropolis, civic_plaza, market_ward, artisan_residential];
+    buildings {
+      modern_transit_hub as central_station;
+      modern_office_tower as apex_tower;
+      modern_office_tower as meridian_tower;
+      modern_midrise_mixed as north_midrise;
+      modern_midrise_mixed as south_midrise;
+      modern_midrise_mixed as east_midrise;
+      modern_midrise_mixed as west_midrise;
+      modern_corner_cafe as crossing_cafe;
+      modern_corner_cafe as plaza_bistro;
+      modern_corner_cafe as avenue_roastery;
+      modern_alley_shophouse as lantern_shophouse;
+      modern_alley_shophouse as neon_ramen_shop;
+      modern_alley_shophouse as arcade_shophouse;
+      modern_alley_shophouse as vinyl_shophouse;
+    }
+  }
+
+  road north_expressway {
+    from = central_crossing;
+    through = [(0, -76)];
+    to = (0, -96);
+    width = 8;
+    max_slope = 0.34;
+    surface = asphalt;
+  }
+
+  road south_boulevard {
+    from = central_crossing;
+    through = [(0, 76)];
+    to = (0, 96);
+    width = 8;
+    max_slope = 0.34;
+    surface = asphalt;
+  }
+
+  road east_arterial {
+    from = central_crossing;
+    through = [(76, 0)];
+    to = (96, 0);
+    width = 7;
+    max_slope = 0.34;
+    surface = asphalt;
+  }
+
+  road west_arterial {
+    from = central_crossing;
+    through = [(-76, 0)];
+    to = (-96, 0);
+    width = 7;
+    max_slope = 0.34;
+    surface = asphalt;
+  }
+
+  scatter park_oaks {
+    asset = oak_tree;
+    biome = [temperate_grass, temperate_forest];
+    density = 0.24;
+    min_spacing = 9;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 16; count = 5; spacing = 5.5; }
+  }
+
+  scatter ridge_pines {
+    asset = pine_tree;
+    biome = [temperate_forest, alpine_rock];
+    density = 0.42;
+    min_spacing = 7.5;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 18; count = 6; spacing = 5; }
+  }
+}

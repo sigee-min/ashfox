@@ -159,12 +159,13 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
     }
     return modelMediaPayload(asset);
   }
-  if (asset.sprite)
-    return {
-      png: Buffer.from(
-        v.stage === 'final' ? asset.sprite.png : asset.sprite.stages[v.stage],
-      ).toString('base64'),
-    };
+  if (asset.sprite) {
+    const png =
+      v.stage === 'silhouette' || v.stage === 'shade' || v.stage === 'grain'
+        ? asset.sprite.stages[v.stage]
+        : asset.sprite.png;
+    return { png: Buffer.from(png).toString('base64') };
+  }
   if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
   if (asset.product?.kind === 'vfx') {
     const { vfx } = asset.product;
@@ -218,6 +219,8 @@ const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> 
   left: 270,
 };
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
+const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
+const WORLD_STAGES = new Set<ViewOptions['stage']>(['dawn', 'noon', 'golden_hour', 'night']);
 
 const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
   if (gif)
@@ -242,6 +245,18 @@ const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
     );
   if (v.fps !== DEFAULT_VIEW.fps || v.duration !== undefined)
     throw new BuildFailure('observe.option', 'world preview does not support fps or duration', 2);
+  if (v.stage !== 'final' && !WORLD_STAGES.has(v.stage))
+    throw new BuildFailure(
+      'observe.option',
+      `world preview does not support stage = "${v.stage}"`,
+      2,
+    );
+  if ((v.position !== undefined) !== (v.target !== undefined))
+    throw new BuildFailure(
+      'observe.option',
+      'world preview position and target must be specified together',
+      2,
+    );
   if (
     v.camera !== 'top' &&
     v.camera !== 'perspective' &&
@@ -264,6 +279,23 @@ const assertSheetOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void
     throw new BuildFailure('observe.option', 'sheet requires still render, not gif', 2);
 };
 
+const assertStageAndFramingOptions = (asset: Prepared, v: ViewOptions): void => {
+  if (asset.kind === 'sprite' && !SPRITE_STAGES.has(v.stage)) {
+    throw new BuildFailure(
+      'observe.option',
+      `sprite preview does not support stage = "${v.stage}"`,
+      2,
+    );
+  }
+  if (asset.kind !== 'sprite' && asset.kind !== 'world' && v.stage !== 'final') {
+    throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
+  }
+  const hasWorldCam = v.position !== undefined || v.target !== undefined || v.fov !== undefined;
+  if (asset.kind !== 'world' && hasWorldCam) {
+    throw new BuildFailure('observe.option', 'position, target, and fov require a world source', 2);
+  }
+};
+
 const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
   if (asset.kind !== 'model' && asset.kind !== 'structure') {
     assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
@@ -274,8 +306,7 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
   if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
   if (asset.kind !== 'model' && asset.equipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
-  if (asset.kind !== 'sprite' && v.stage !== 'final')
-    throw new BuildFailure('observe.option', 'stage requires a sprite source', 2);
+  assertStageAndFramingOptions(asset, v);
   if (asset.kind !== 'sound' && v.variant !== undefined)
     throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
 };
@@ -329,12 +360,15 @@ const renderWorldWebglMedia = async (
   signal: AbortSignal,
 ): Promise<Media> => {
   const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
-  const { camPos, lookAt } = resolveWorldCameraFraming(world, {
-    azimuth: v.azimuth ?? presetAzimuth,
-    elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
-    zoom: v.zoom,
-    transparent: v.background === 'transparent',
-  });
+  const { camPos, lookAt } =
+    v.position && v.target
+      ? { camPos: v.position, lookAt: v.target }
+      : resolveWorldCameraFraming(world, {
+          azimuth: v.azimuth ?? presetAzimuth,
+          elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
+          zoom: v.zoom,
+          transparent: v.background === 'transparent',
+        });
   const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
   try {
     return await captureChromeMedia(
@@ -345,6 +379,8 @@ const renderWorldWebglMedia = async (
           structures: server.structures,
           camPos,
           lookAt,
+          ...(v.fov !== undefined ? { fovDeg: v.fov } : {}),
+          ...(v.stage !== 'final' ? { stage: v.stage } : {}),
           transparent: v.background === 'transparent',
         },
       },

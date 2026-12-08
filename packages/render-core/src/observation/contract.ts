@@ -17,9 +17,13 @@ export interface ViewOptions {
   readonly skeleton: boolean;
   readonly textures: boolean;
   readonly scale: number;
-  readonly stage: 'final' | 'silhouette' | 'shade' | 'grain';
+  readonly stage:
+    'final' | 'silhouette' | 'shade' | 'grain' | 'dawn' | 'noon' | 'golden_hour' | 'night';
   readonly variant?: string;
   readonly texture?: string;
+  readonly position?: readonly [number, number, number];
+  readonly target?: readonly [number, number, number];
+  readonly fov?: number;
   readonly mode: 'motion' | 'turntable' | 'build';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }

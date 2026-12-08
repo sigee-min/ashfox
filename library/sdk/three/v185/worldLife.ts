@@ -9,6 +9,7 @@ import {
   type LifeGroundPoint,
   type LifeVector,
 } from './worldLifeCast';
+import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
 
 type LifeLevels = Readonly<Record<string, number>>;
 
@@ -42,6 +43,7 @@ export interface AshfoxWorldLifeMeta {
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];
   readonly flocks: readonly AshfoxWorldBirdFlock[];
+  readonly vehicles?: readonly AshfoxWorldVehicleLoop[];
 }
 
 export interface AshfoxWorldLifeOptions {
@@ -359,7 +361,11 @@ export function createWorldLifeController(
     ...(life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops)),
   ];
   const cast = proxies && agents.length > 0 ? new LifeCast(agents) : undefined;
-  for (const mesh of [...drifting, ...(cast?.meshes ?? [])]) group.add(mesh);
+  const vehicles =
+    proxies && life?.vehicles?.length ? new LifeVehicles(life.vehicles) : undefined;
+  for (const mesh of [...drifting, ...(cast?.meshes ?? []), ...(vehicles?.meshes ?? [])]) {
+    group.add(mesh);
+  }
   root.add(group);
   const frame: LifeFrame = { dt: 0, stage: '', snap: true };
   let isDisposed = false;
@@ -378,6 +384,7 @@ export function createWorldLifeController(
       for (let i = 0; i < agents.length; i += 1) agents[i]!.step(frame);
       const lanternLevel = timeStage === 'night' ? 1 : timeStage === 'golden_hour' ? 0.65 : 0;
       cast?.draw(uniforms.time.value, viewer, viewRadius, lanternLevel);
+      vehicles?.draw(step, timeStage, viewer, viewRadius, lanternLevel);
       frame.snap = false;
     },
     dispose() {
@@ -388,6 +395,7 @@ export function createWorldLifeController(
         (mesh.material as THREE.ShaderMaterial).dispose();
       }
       cast?.dispose();
+      vehicles?.dispose();
       group.removeFromParent();
       group.clear();
     },

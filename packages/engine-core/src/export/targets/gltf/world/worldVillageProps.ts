@@ -36,8 +36,11 @@ import {
   buildAlleyPipes,
   buildBusShelter,
   buildCafeTableSet,
+  buildDeliveryScooter,
   buildNeonSignHorizontal,
   buildNeonSignVertical,
+  buildParkedSedan,
+  buildParkedVan,
   buildShopAwning,
   buildStreetTreeGrate,
   buildTrafficSignal,
@@ -220,6 +223,9 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   ac_outdoor_unit: buildAcOutdoorUnit,
   alley_pipes: buildAlleyPipes,
   alley_dumpster: buildAlleyDumpster,
+  parked_sedan: buildParkedSedan,
+  parked_van: buildParkedVan,
+  delivery_scooter: buildDeliveryScooter,
 };
 
 /** The voxel grid of a catalog prop; every catalog entry has exactly one. */

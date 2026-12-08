@@ -52,6 +52,7 @@ const THREE_MODULE_ORDER: readonly string[] = [
   'worldSubQuery.ts',
   'worldStream.ts',
   'worldLifeCast.ts',
+  'worldVehicles.ts',
   'worldLife.ts',
   'world.ts',
   'runtime.ts',

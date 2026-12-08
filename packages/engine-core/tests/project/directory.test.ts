@@ -24,12 +24,12 @@ const countEntries = (pkgName: string): number =>
   config.packages.find((p) => p.name === pkgName)?.manifest.entries.length ?? 0;
 assert.equal(
   config.packages.reduce((sum, p) => sum + p.manifest.entries.length, 0),
-  186,
+  187,
 );
 assert.equal(countEntries('models'), 92);
 assert.equal(countEntries('sprites'), 14);
 assert.equal(countEntries('sounds'), 30);
-assert.equal(countEntries('worlds'), 3);
+assert.equal(countEntries('worlds'), 4);
 
 const stdLibs = loadStdLibsCached();
 assert.ok(stdLibs.size > 0 && files.length > 0);
