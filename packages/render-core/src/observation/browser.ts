@@ -2,7 +2,7 @@ import type { ProjectDocument } from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
-import { loadModelGlbScene } from '../glbModel';
+import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
 import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
@@ -19,6 +19,8 @@ import { captureModelFlipbook, captureVfxMedia } from './vfxSheet';
 
 interface Payload {
   readonly document?: ProjectDocument;
+  readonly glbMeta?: ModelGlbMetaOptions;
+  readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
   readonly structure?: StructureObservationPayload;
   readonly vfx?: VfxObservationPayload;
   readonly world?: WorldObservationPayload;
@@ -165,6 +167,7 @@ const renderSheetTile = async (
   surface: ReturnType<typeof createCaptureSurface>,
   tileCanvas: ReturnType<typeof createCanvas2d>,
   spec: SheetTileSpec,
+  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<void> => {
   const tv: ViewOptions = {
     ...v,
@@ -181,6 +184,8 @@ const renderSheetTile = async (
     showSkeleton: tv.skeleton,
     showTextures: tv.textures,
     showWireframe: tv.wireframe,
+    glbMeta: loaded.glbMeta,
+    equipment,
   });
   surface.scene.add(modelHandle.root);
   try {
@@ -206,6 +211,7 @@ const captureSheet = async (
   model: ProjectDocument,
   v: ViewOptions,
   clip: ProjectDocument['animations'][string] | undefined,
+  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
   const tileW = Math.max(16, Math.floor(v.width / 2));
   const tileH = Math.max(16, Math.floor(v.height / 2));
@@ -230,7 +236,7 @@ const captureSheet = async (
         ? SHEET_TILES[v.sheet]
         : SHEET_TILES.turnaround;
     for (const [idx, spec] of sheetTiles.entries()) {
-      await renderSheetTile(model, v, clip, surface, tileCanvas, spec);
+      await renderSheetTile(model, v, clip, surface, tileCanvas, spec, equipment);
       const dx = (idx % 2) * tileW;
       const dy = Math.floor(idx / 2) * tileH;
       sheetCanvas.context.drawImage(tileCanvas.canvas, dx, dy);
@@ -264,11 +270,13 @@ const captureModelMedia = async (
   model: NonNullable<typeof loaded.document>,
   v: ViewOptions,
   replay: boolean,
+  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
   if (replay && v.mode === 'build') return captureBuildReplay(model, v);
   const clip = resolveValidatedClip(model, v, replay);
-  if (!replay && v.sheet === 'flipbook') return captureModelFlipbook(model, v, clip);
-  if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip);
+  if (!replay && v.sheet === 'flipbook')
+    return captureModelFlipbook(model, v, clip, equipment, loaded.glbMeta);
+  if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip, equipment);
   const plan = replay
     ? planReplayFrames(v.duration ?? clip?.durationSeconds ?? 3, v.fps)
     : STILL_FRAME_PLAN;
@@ -278,6 +286,8 @@ const captureModelMedia = async (
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
+    glbMeta: loaded.glbMeta,
+    equipment,
   });
   const surface = createCaptureSurface({
     width: v.width,
@@ -312,5 +322,5 @@ export const capture = async (
     return renderWorldObservation(loaded.world, v.width, v.height);
   }
   if (!loaded.document) return captureNonModelAsset(v, replay);
-  return captureModelMedia(loaded.document, v, replay);
+  return captureModelMedia(loaded.document, v, replay, loaded.equipment);
 };

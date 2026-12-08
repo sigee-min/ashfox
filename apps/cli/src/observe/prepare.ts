@@ -62,8 +62,9 @@ const sealMemorySnapshot = (input: SourceInput): Snapshot => {
     return source;
   });
   if (
+    !input.equipment &&
     snapshot.files.filter((f) => !isStdLibraryLogicalPath(f.path)).length !==
-    Object.keys(memory).length
+      Object.keys(memory).length
   )
     throw new BuildFailure('observe.source', 'Memory sources must all be reachable', 2);
   return snapshot;

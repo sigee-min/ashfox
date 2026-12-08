@@ -16,22 +16,28 @@ const text = (value: unknown, name: string): string => {
   return value;
 };
 
+const readStringMap = (
+  value: unknown,
+  label: string,
+): Readonly<Record<string, string>> | undefined => {
+  if (value === undefined) return undefined;
+  if (!isClosedContractRecord(value))
+    throw new BuildFailure('observe.contract', `${label} must map keys to nonempty strings`, 2);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, content]) => [text(key, label), text(content, key)]),
+  );
+};
+
 export const readInput = (value: unknown): SourceInput => {
-  const v = record(value, ['file', 'source', 'name', 'files']);
+  const v = record(value, ['file', 'source', 'name', 'files', 'equipment']);
+  const equipment = readStringMap(v.equipment, 'equipment');
   if (v.file !== undefined) {
-    if (Object.keys(v).length !== 1)
+    if (v.source !== undefined || v.name !== undefined || v.files !== undefined)
       throw new BuildFailure('observe.contract', 'file cannot be mixed with memory source', 2);
-    return { file: text(v.file, 'file') };
+    return { file: text(v.file, 'file'), ...(equipment ? { equipment } : {}) };
   }
-  const source = text(v.source, 'source'),
-    name = v.name === undefined ? 'main.ashfox' : text(v.name, 'name');
-  let files: Record<string, string> | undefined;
-  if (v.files !== undefined) {
-    if (!isClosedContractRecord(v.files))
-      throw new BuildFailure('observe.contract', 'files must map paths to source strings', 2);
-    files = Object.fromEntries(
-      Object.entries(v.files).map(([key, content]) => [key, text(content, key)]),
-    );
-  }
-  return { source, name, files };
+  const source = text(v.source, 'source');
+  const name = v.name === undefined ? 'main.ashfox' : text(v.name, 'name');
+  const files = readStringMap(v.files, 'files');
+  return { source, name, files, ...(equipment ? { equipment } : {}) };
 };

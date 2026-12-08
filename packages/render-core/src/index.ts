@@ -1,4 +1,9 @@
-export { compileRenderModelGlb, loadModelGlbScene } from './glbModel';
+export {
+  compileRenderModelGlb,
+  loadModelGlbScene,
+  type ModelEquipmentInput,
+  type ModelGlbMetaOptions,
+} from './glbModel';
 export { buildStructureScene } from './glbStruct';
 export { loadVfxGlbScene } from './glbVfx';
 export { mountDevViewer } from './devViewer';

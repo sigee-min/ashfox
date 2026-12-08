@@ -89,7 +89,11 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     return { asset, base, url: resolveRelUrl(asset.model, base) };
   };
 
-  const spawn = async (id: string, spawnOpts?: AshfoxSpawnOptions): Promise<AshfoxActor> => {
+  const spawnActor = async (
+    id: string,
+    spawnOpts: AshfoxSpawnOptions | undefined,
+    attach: boolean,
+  ): Promise<AshfoxActor> => {
     const { asset, base, url } = await findModel(id);
     const instance = await templates.instantiate(url);
     try {
@@ -97,13 +101,15 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         instance.template.hooks ??
         (asset.hooks ? await loadHooks(resolveRelUrl(asset.hooks, base)) : undefined);
       if (disposed) throw new Error('Ashfox runtime disposed');
-      applySpawnTransform(instance.root, spawnOpts);
-      (spawnOpts?.parent ?? opts.scene).add(instance.root);
+      if (attach) {
+        applySpawnTransform(instance.root, spawnOpts);
+        (spawnOpts?.parent ?? opts.scene).add(instance.root);
+      }
       const actor = createActorInstance(id, instance, asset, hooks, {
         services,
         getManifest,
         baseUrl: base,
-        spawnChild: spawn,
+        spawnChild: (assetId) => spawnActor(assetId, undefined, false),
         onDispose: () => actors.delete(actor),
       });
       actors.add(actor);
@@ -113,6 +119,9 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       throw err;
     }
   };
+
+  const spawn = (id: string, spawnOpts?: AshfoxSpawnOptions): Promise<AshfoxActor> =>
+    spawnActor(id, spawnOpts, true);
 
   const spawnInstanced = async (
     id: string,

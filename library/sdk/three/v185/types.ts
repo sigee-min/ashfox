@@ -307,6 +307,8 @@ export interface AshfoxActor {
   readonly id: string;
   readonly root: THREE.Object3D;
   readonly anchors: Readonly<Record<string, THREE.Object3D>>;
+  readonly rig?: AshfoxRigMeta;
+  readonly armor?: AshfoxArmorMeta;
   readonly colliders?: AshfoxColliderSet;
   readonly hooks?: AshfoxHooksDoc;
   readonly lod?: THREE.LOD;
@@ -317,6 +319,12 @@ export interface AshfoxActor {
   getHitZone(collider: unknown): AshfoxHitZone | undefined;
   setDamageState(state: AshfoxDamageStateKind): Promise<void>;
   equip(socket: string, assetId: string | null): Promise<AshfoxActor | null>;
+  equipArmorSet(
+    pieces: Readonly<Record<string, string | null>>,
+  ): Promise<Readonly<Record<string, AshfoxActor | null>>>;
+  unequip(socket: string): void;
+  unequipAllArmor(): void;
+  getEquippedArmor(): Readonly<Record<string, string>>;
   play(
     clipName: string,
     opts?: { readonly loop?: boolean; readonly timeScale?: number },

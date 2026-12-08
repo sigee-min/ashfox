@@ -3,6 +3,7 @@ import { BuildFailure } from '@ashfox/asset-build';
 import { vfxExportWarnings } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import { type SourceInput } from './contract';
+import { resolveRenderEquipment } from './equipment';
 import { inspect } from './inspect';
 import { renderMedia } from './operations';
 import { readInput } from './read';
@@ -69,6 +70,7 @@ interface ParsedCommon {
   readonly view: string;
   readonly stdin: boolean;
   readonly inputJson: boolean;
+  readonly equipment?: Readonly<Record<string, string>>;
 }
 
 interface ParseState {
@@ -80,11 +82,26 @@ interface ParseState {
   stdin: boolean;
   inputJson: boolean;
   jsonFlag: boolean;
+  equipment?: Record<string, string>;
 }
 
 const setOnce = <T>(current: T | undefined, value: T, flag: string): T => {
   if (current !== undefined) throw new BuildFailure('observe.arguments', 'Duplicate ' + flag, 2);
   return value;
+};
+
+const addEquipSpec = (state: ParseState, raw: string): void => {
+  const eq = raw.indexOf('=');
+  const slot = eq > 0 ? raw.slice(0, eq).trim() : '';
+  const target = eq > 0 ? raw.slice(eq + 1).trim() : '';
+  if (!slot || !target) {
+    throw new BuildFailure('observe.arguments', 'Expected --equip <slot>=<path-or-id>', 2);
+  }
+  state.equipment ??= {};
+  if (Object.prototype.hasOwnProperty.call(state.equipment, slot)) {
+    throw new BuildFailure('observe.arguments', `Duplicate --equip slot: ${slot}`, 2);
+  }
+  state.equipment[slot] = target;
 };
 
 const applyValueToken = (
@@ -99,6 +116,7 @@ const applyValueToken = (
   if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');
   else if (mode === 'render' && arg === '--output')
     state.output = setOnce(state.output, nextArg, '--output');
+  else if (mode === 'render' && arg === '--equip') addEquipSpec(state, nextArg);
   else if (mode === 'render' && arg === '--view') {
     if (state.hasView) throw new BuildFailure('observe.arguments', 'Duplicate --view', 2);
     state.hasView = true;
@@ -197,9 +215,15 @@ export const runMediaCommand = async (
   const parsed = parseArgs(args, 'render');
   const input = await loadSourceInput(parsed);
   const asset = await prepareWorker(executable, input, signal, { previewView: parsed.view });
+  const equipment = await resolveRenderEquipment(input, parsed.equipment, executable, signal);
   const renderer = new ChromeRenderer();
   try {
-    const media = await renderMedia(asset, parsed.view, renderer, signal);
+    const media = await renderMedia(
+      equipment ? { ...asset, equipment } : asset,
+      parsed.view,
+      renderer,
+      signal,
+    );
     if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
     if (!parsed.output && process.stdout.isTTY)
       throw new BuildFailure(

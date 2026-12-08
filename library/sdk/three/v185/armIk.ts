@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { alignEquipNodeToMount } from './armor';
 import type { AshfoxActor } from './types';
 
 export function indexActorBones(root: THREE.Object3D): Record<string, THREE.Object3D> {
@@ -21,19 +22,7 @@ export function indexActorBones(root: THREE.Object3D): Record<string, THREE.Obje
 }
 
 export function alignWeaponGripToMount(child: AshfoxActor): void {
-  const grip = child.anchors.grip;
-  if (!grip) return;
-  child.root.updateMatrixWorld(true);
-  const invRoot = new THREE.Matrix4().copy(child.root.matrixWorld).invert();
-  const rel = new THREE.Matrix4().multiplyMatrices(invRoot, grip.matrixWorld);
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scl = new THREE.Vector3();
-  rel.decompose(pos, quat, scl);
-  const invQ = quat.clone().invert();
-  child.root.quaternion.copy(invQ);
-  child.root.position.copy(pos.negate().applyQuaternion(invQ));
-  child.root.updateMatrixWorld(true);
+  alignEquipNodeToMount(child.root, child.anchors);
 }
 
 function solveTwoBoneArmIkThree(

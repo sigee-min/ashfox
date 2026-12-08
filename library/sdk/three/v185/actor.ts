@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { alignWeaponGripToMount, applyEquippedOffhandIk, indexActorBones } from './armIk';
+import {
+  AshfoxEquipError,
+  alignEquipNodeToMount,
+  isArmorEquippedEntry,
+  readAshfoxArmorMeta,
+  readAshfoxRigMeta,
+  validateEquipBinding,
+} from './armor';
 import type { AshfoxInstance } from './assets';
 import { applyAshfoxLoop, isAshfoxLoopClip } from './glbPrepare';
 import {
@@ -16,6 +24,7 @@ import {
 import type {
   AshfoxActor,
   AshfoxActorLifecycleState,
+  AshfoxArmorMeta,
   AshfoxCueCallback,
   AshfoxCueEvent,
   AshfoxCueRecord,
@@ -24,7 +33,7 @@ import type {
   AshfoxHooksDoc,
   AshfoxManifest,
   AshfoxManifestAsset,
-  AshfoxSpawnOptions,
+  AshfoxRigMeta,
 } from './types';
 import type { AshfoxServices } from './vfx';
 
@@ -35,7 +44,7 @@ interface AshfoxActorContext {
   readonly services: AshfoxServices;
   readonly getManifest: () => Promise<AshfoxManifest>;
   readonly baseUrl: string | undefined;
-  readonly spawnChild: (assetId: string, spawnOpts: AshfoxSpawnOptions) => Promise<AshfoxActor>;
+  readonly spawnChild: (assetId: string) => Promise<AshfoxActor>;
   readonly onDispose: () => void;
 }
 
@@ -51,6 +60,8 @@ export function createActorInstance(
   const soundOwner = {};
   let lod = buildLodGroup(root);
   let anchors = collectAnchors(root, hooks);
+  let hostRig: AshfoxRigMeta | undefined = readAshfoxRigMeta(root, asset.rig);
+  const armorMeta: AshfoxArmorMeta | undefined = readAshfoxArmorMeta(root, asset.armor);
   let mixer = new THREE.AnimationMixer(root);
   const listeners = new Map<string, Set<AshfoxCueCallback>>();
   const equipped = new Map<string, AshfoxActor>();
@@ -138,11 +149,50 @@ export function createActorInstance(
     holdPosedLod(lod, true);
   };
 
+  const assertNotDisposed = (socket: string): void => {
+    if (actorDisposed) {
+      throw new AshfoxEquipError('equip.disposed', `Cannot equip onto disposed actor "${id}".`, {
+        socket,
+        hostRig: hostRig?.contract,
+      });
+    }
+  };
+
+  const commitEquippedChild = (
+    socket: string,
+    mount: THREE.Object3D,
+    child: AshfoxActor | null,
+  ): void => {
+    const prev = equipped.get(socket);
+    if (prev) {
+      prev.dispose();
+      equipped.delete(socket);
+    }
+    if (!child) return;
+    mount.add(child.root);
+    alignWeaponGripToMount(child);
+    equipped.set(socket, child);
+  };
+
+  const unequipSocket = (socket: string): void => {
+    const prev = equipped.get(socket);
+    if (!prev) return;
+    prev.dispose();
+    equipped.delete(socket);
+    applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+  };
+
   const colliders = hooks?.colliders ?? asset.colliders;
   const actor: AshfoxActor = {
     id,
     root,
-    anchors,
+    get anchors() {
+      return anchors;
+    },
+    get rig() {
+      return hostRig;
+    },
+    armor: armorMeta,
     hooks,
     colliders,
     get lod() {
@@ -183,13 +233,13 @@ export function createActorInstance(
           services.templates.release(next.template);
           return;
         }
-        const keepSockets = new Set(Object.keys(anchors).filter((k) => equipped.has(k)));
-        const saved = [...equipped.entries()].map(([s, ch]) => [s, ch.root] as const);
-        for (const [, chRoot] of saved) chRoot.removeFromParent();
+        const saved = [...equipped.entries()];
+        for (const [, ch] of saved) ch.root.removeFromParent();
         for (const ch of [...root.children]) root.remove(ch);
         for (const ch of [...next.root.children]) root.add(ch);
         services.templates.release(activeTemplate);
         activeTemplate = next.template;
+        hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
         mixer.stopAllAction();
         activeClips = activeTemplate.animations;
         mixer = new THREE.AnimationMixer(root);
@@ -201,9 +251,17 @@ export function createActorInstance(
           lifecycle === 'dying' || lifecycle === 'dead' || (activeClip !== null && !isLoop),
         );
         anchors = collectAnchors(root, hooks);
-        for (const [s, chRoot] of saved) {
-          if (keepSockets.has(s)) resolveSocketMount(anchors, s).add(chRoot);
+        for (const [s, ch] of saved) {
+          const survivingMount = anchors[s];
+          if (survivingMount) {
+            survivingMount.add(ch.root);
+            alignEquipNodeToMount(ch.root, ch.anchors);
+          } else {
+            ch.dispose();
+            equipped.delete(s);
+          }
         }
+        if (equipped.size > 0) applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
       }
       if (nextState !== 'intact') {
         if (targetMeta?.breakVfx) void services.spawnVfx(targetMeta.breakVfx, root, soundOwner);
@@ -217,21 +275,82 @@ export function createActorInstance(
       });
     },
     async equip(socket, assetId) {
-      const prev = equipped.get(socket);
-      if (prev) {
-        prev.dispose();
-        equipped.delete(socket);
-      }
+      assertNotDisposed(socket);
+      resolveSocketMount(anchors, socket);
       if (assetId === null) {
-        applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+        unequipSocket(socket);
         return null;
       }
-      const mount = resolveSocketMount(anchors, socket);
-      const child = await spawnChild(assetId, { parent: mount });
-      alignWeaponGripToMount(child);
-      equipped.set(socket, child);
+      const child = await spawnChild(assetId);
+      try {
+        assertNotDisposed(socket);
+        const targetMount = validateEquipBinding(
+          anchors,
+          hostRig,
+          socket,
+          readAshfoxArmorMeta(child.root, child.armor),
+        );
+        commitEquippedChild(socket, targetMount, child);
+      } catch (err) {
+        child.dispose();
+        throw err;
+      }
       applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
       return child;
+    },
+    async equipArmorSet(pieces) {
+      const entries = Object.entries(pieces);
+      assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
+      for (const [socket] of entries) resolveSocketMount(anchors, socket);
+      const staged: { socket: string; child: AshfoxActor | null }[] = [];
+      try {
+        for (const [socket, assetId] of entries) {
+          if (assetId === null) {
+            staged.push({ socket, child: null });
+            continue;
+          }
+          const child = await spawnChild(assetId);
+          staged.push({ socket, child });
+          assertNotDisposed(socket);
+          validateEquipBinding(
+            anchors,
+            hostRig,
+            socket,
+            readAshfoxArmorMeta(child.root, child.armor),
+          );
+        }
+      } catch (err) {
+        for (const item of staged) item.child?.dispose();
+        throw err;
+      }
+      const result: Record<string, AshfoxActor | null> = {};
+      for (const { socket, child } of staged) {
+        commitEquippedChild(socket, resolveSocketMount(anchors, socket), child);
+        result[socket] = child;
+      }
+      applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+      return result;
+    },
+    unequip(socket) {
+      unequipSocket(socket);
+    },
+    unequipAllArmor() {
+      let removed = false;
+      for (const [socket, child] of [...equipped.entries()]) {
+        if (!isArmorEquippedEntry(socket, child.root, child.armor)) continue;
+        child.dispose();
+        equipped.delete(socket);
+        removed = true;
+      }
+      if (removed) applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+    },
+    getEquippedArmor() {
+      const out: Record<string, string> = {};
+      for (const socket of [...equipped.keys()].sort()) {
+        const child = equipped.get(socket)!;
+        if (isArmorEquippedEntry(socket, child.root, child.armor)) out[socket] = child.id;
+      }
+      return out;
     },
     play(clipName, playOpts) {
       if (lifecycle !== 'alive') return null;
