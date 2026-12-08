@@ -15,7 +15,7 @@ export interface AshfoxWorldPostOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
 }
 
-export interface ResolvedStageBloom {
+interface ResolvedStageBloom {
   readonly bloomStrength: number;
   readonly bloomThreshold: number;
 }

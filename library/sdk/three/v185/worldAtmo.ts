@@ -83,7 +83,7 @@ interface CsmThrottleState {
   readonly savedTarget: THREE.Vector3;
 }
 
-export interface ResolvedAerialProfile {
+interface ResolvedAerialProfile {
   readonly aerialNearMeters: number;
   readonly aerialMidMeters: number;
   readonly fogDensityScale: number;

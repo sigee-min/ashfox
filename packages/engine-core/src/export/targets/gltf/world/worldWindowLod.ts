@@ -116,7 +116,7 @@ interface FacadeWindow {
 const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>();
 
 /** Computes the canonical window tone for one exterior facade opening. */
-export const computeOpeningWindowTone = (
+const computeOpeningWindowTone = (
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
   opening: StructureGrid['openings'][number],
