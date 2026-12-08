@@ -21,10 +21,10 @@ import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
-  MAX_STRUCTURE_DIM,
-  MAX_STRUCTURE_VOLUME,
+  STRUCTURE_BOUNDS_EXPECTED,
   STRUCTURE_ROLES,
   StructureInputError,
+  computeValidatedStructureVolume,
   type IntVec3,
   type StructureDensity,
   type StructureImport,
@@ -170,26 +170,11 @@ const readSizeVec3 = (expr: AshfoxExpr, file: string): IntVec3 => {
     number,
     number,
   ];
-  if (
-    !Number.isSafeInteger(w) ||
-    !Number.isSafeInteger(h) ||
-    !Number.isSafeInteger(d) ||
-    w < 1 ||
-    h < 1 ||
-    d < 1 ||
-    w > MAX_STRUCTURE_DIM ||
-    h > MAX_STRUCTURE_DIM ||
-    d > MAX_STRUCTURE_DIM ||
-    w * h * d > MAX_STRUCTURE_VOLUME
-  ) {
-    failAst(
-      file,
-      expr.span,
-      `size within 1..${MAX_STRUCTURE_DIM} and volume <= ${MAX_STRUCTURE_VOLUME}`,
-      `(${w}, ${h}, ${d})`,
-    );
+  const size: IntVec3 = [w, h, d];
+  if (computeValidatedStructureVolume(size) === null) {
+    failAst(file, expr.span, STRUCTURE_BOUNDS_EXPECTED, `(${w}, ${h}, ${d})`);
   }
-  return [w, h, d];
+  return size;
 };
 
 const readStructureRole = (expr: AshfoxExpr, file: string): StructureRole => {
