@@ -34,6 +34,23 @@ const isHighWard = (z: DistrictZoning, at: Xz, dist: number): boolean => {
   return sampleBaseHeight(z.env, at[0], at[1]) - z.plazaElevation >= HIGH_GROUND_M;
 };
 
+/** Stepped urban skyline zoning: plaza anchor -> arterial/core high-rise -> alley commercial -> mid-rise fabric. */
+const modernUrbanDistricts = (
+  z: DistrictZoning,
+  dist: number,
+  onPlaza: boolean,
+  rank: StreetEdge['rank'],
+): readonly WorldDistrictRole[] => {
+  if (onPlaza) return ['civic_plaza', 'citadel_acropolis', 'market_ward', 'artisan_residential'];
+  if (rank === 'avenue' || dist <= z.radius * 0.45) {
+    return ['citadel_acropolis', 'market_ward', 'civic_plaza', 'artisan_residential'];
+  }
+  if (rank === 'alley' || rank === 'stepped_alley') {
+    return ['market_ward', 'artisan_residential', 'civic_plaza'];
+  }
+  return ['artisan_residential', 'market_ward', 'citadel_acropolis'];
+};
+
 /** Districts a spot qualifies for, most specific first, before the authored list filters them. */
 const candidateDistricts = (
   z: DistrictZoning,
@@ -43,13 +60,7 @@ const candidateDistricts = (
   const dist = Math.hypot(at[0] - z.center[0], at[1] - z.center[1]);
   const onPlaza = dist <= z.plazaRadius + 14;
   const busy = rank === 'avenue' || dist <= z.radius * 0.5;
-  if (z.regime === 'modern_urban') {
-    return [
-      ...(onPlaza ? (['civic_plaza'] as const) : []),
-      ...(rank === 'avenue' ? (['market_ward'] as const) : []),
-      'artisan_residential',
-    ];
-  }
+  if (z.regime === 'modern_urban') return modernUrbanDistricts(z, dist, onPlaza, rank);
   const rural = z.tier === 'hamlet' || z.tier === 'village' || dist >= z.radius * 0.7;
   return [
     ...(isNearWater(z, at) ? (['harbor_quay'] as const) : []),

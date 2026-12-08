@@ -1,0 +1,165 @@
+ashfox 1
+// Modern 2-story corner cafe with glazed ground-floor storefront, warm interior, and rooftop HVAC.
+structure modern_corner_cafe {
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 3101;
+  size = (11b, 14b, 10b);
+  role = inn;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    panel = "minecraft:light_gray_concrete";
+    brick = "minecraft:bricks";
+    frame = "minecraft:black_concrete";
+    floor_ground = "minecraft:polished_andesite";
+    floor_upper = "minecraft:birch_planks";
+    ceiling = "minecraft:white_concrete";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    stair = "minecraft:smooth_quartz_stairs";
+    rail = "minecraft:iron_bars";
+    wall_cap = "minecraft:stone_brick_wall";
+    lamp = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab CafeSconce {
+    set { at = (0b, 0b, 0b); block = rail; }
+    set { at = (0b, 1b, 0b); block = lamp; }
+  }
+
+  floor ground {
+    y = 0b;
+    height = 4b;
+    room cafe_floor {
+      from = (1b, 1b);
+      size = (9b, 8b);
+      kind = shop;
+      plinth = plinth;
+      floor = floor_ground;
+      wall = panel;
+      frame = frame;
+      ceiling = ceiling;
+      interior {
+        dna { arch = modern; mood = warm_hearth; }
+        architecture {
+          floor_pattern = herringbone;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#ffd599";
+        }
+        alcove cafe_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove cafe_niche_w { kind = display; wall = west; width = 2; height = 2; }
+        l_counter espresso_bar { on = nw; size = (4, 2); }
+        centerpiece {
+          on = center;
+          table cafe_table_a { size = (2, 1); }
+          chair { on = south; }
+          story tavern_meal { on = cafe_table_a; }
+        }
+        pendant cafe_pendant { on = center; drop = 0.75; }
+        drapery curtains { on = windows; tieback = true; color = "#c8a882"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade cafe_floor.south {
+      door { at = 1b; width = 2b; height = 2b; block = door; hinge = left; frame = frame; lintel = frame; }
+      window { at = 4b; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = frame; lintel = frame; }
+    }
+    facade cafe_floor.east {
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = frame; lintel = frame; }
+    }
+    facade cafe_floor.north {
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  floor upper {
+    y = 4b;
+    height = 4b;
+    room studio {
+      from = (1b, 1b);
+      size = (9b, 8b);
+      kind = command;
+      floor = floor_upper;
+      wall = brick;
+      frame = frame;
+      ceiling = ceiling;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = tech_ribbed;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#fff1d0";
+        }
+        alcove studio_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove studio_shelf_niche { kind = display; wall = west; width = 2; height = 2; }
+        study_nook studio_desk { on = nw; }
+        centerpiece {
+          on = center;
+          sofa lounge_sofa { on = south; }
+          low_table lounge_table { on = center; }
+          story tavern_meal { on = lounge_table; }
+        }
+        wall_shelf studio_shelf { on = north; size = (1, 1); }
+        pendant studio_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
+        drapery banner { on = ceiling_span; color = "#98aec2"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade studio.south {
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade studio.east {
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade studio.west {
+      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  staircase {
+    in_room = cafe_floor;
+    style = u_turn;
+    at = (6b, 3b);
+    y_from = 0b;
+    y_to = 4b;
+    facing = west;
+    width = 1b;
+    stair = stair;
+    landing = floor_upper;
+    rail = rail;
+    headroom = 3b;
+  }
+
+  roof {
+    on = studio;
+    style = flat_parapet;
+    axis = x;
+    overhang = 0b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  set { at = (1b, 0b, 9b); block = wall_cap; }
+  place CafeSconce { at = (4b, 2b, 9b); rotate = 0; }
+  place CafeSconce { at = (8b, 2b, 9b); rotate = 0; }
+  place CafeSconce { at = (10b, 2b, 5b); rotate = 90; }
+
+  anchor cafe_entry : std.entry { at = (2b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

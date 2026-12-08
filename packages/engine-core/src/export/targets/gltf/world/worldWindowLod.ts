@@ -6,10 +6,96 @@ import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';
+import type { GltfMaterial } from '../contract';
 import { emitChunkArchFace, faceForNormal } from './worldArchTrims';
 import { WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
-import type { TerrainMeshBuffers } from './worldBuffer';
+import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
+
+export type WorldWindowTone = 'amber' | 'cool' | 'warm' | 'cyan' | 'unlit';
+export type ModernWindowTone = Exclude<WorldWindowTone, 'amber'>;
+export type WindowToneBufferMap = Partial<Record<ModernWindowTone, TerrainMeshBuffers>>;
+
+export const MODERN_WINDOW_TONES: readonly ModernWindowTone[] = ['cool', 'warm', 'cyan', 'unlit'];
+
+const WINDOW_TONE_EMISSIVE: Readonly<Record<WorldWindowTone, readonly [number, number, number]>> = {
+  amber: [1, 0.37, 0.09],
+  cool: [0.69, 0.86, 1],
+  warm: [1, 0.67, 0.32],
+  cyan: [0.33, 0.9, 1],
+  unlit: [0, 0, 0],
+};
+
+/** Window response is independently scheduled by the Three world lighting controller. */
+export const buildWorldWindowMaterial = (
+  near: boolean,
+  night: number,
+  tone: WorldWindowTone = 'amber',
+): GltfMaterial => {
+  const strength = near ? 0.17 : 0.85;
+  const emissive = WINDOW_TONE_EMISSIVE[tone];
+  const baseName = near ? 'world_window_glass' : 'world_window_distant';
+  const isUnlit = tone === 'unlit';
+  return {
+    name: tone === 'amber' ? baseName : `${baseName}_${tone}`,
+    pbrMetallicRoughness: {
+      baseColorFactor: near
+        ? isUnlit
+          ? [0.16, 0.2, 0.24, 0.42]
+          : [0.59, 0.76, 0.79, 0.29]
+        : isUnlit
+          ? [0.02, 0.025, 0.032, 1]
+          : [0.033, 0.043, 0.052, 1],
+      metallicFactor: near ? 0.03 : 0.32,
+      roughnessFactor: near ? 0.22 : 0.31,
+    },
+    ...(near ? { alphaMode: 'BLEND', doubleSided: true } : {}),
+    emissiveFactor: isUnlit
+      ? [0, 0, 0]
+      : [
+          emissive[0] * strength * night,
+          emissive[1] * strength * night,
+          emissive[2] * strength * night,
+        ],
+    ...(isUnlit
+      ? {}
+      : { extras: { ashfoxWindowGlow: emissive.map((channel) => channel * strength) } }),
+  };
+};
+
+/**
+ * Deterministic per-room/per-cell window occupancy for `modern_urban` structures:
+ * ~35% unlit, plus cool office fluorescent, warm residential/cafe, and soft cyan storefront tones.
+ */
+export const classifyModernWindowTone = (
+  worldX: number,
+  worldY: number,
+  worldZ: number,
+  groundFloor = false,
+): ModernWindowTone => {
+  const cx = Math.floor(worldX / 3);
+  const cy = Math.floor(worldY / 3);
+  const cz = Math.floor(worldZ / 3);
+  let h = (Math.imul(cx, 374761393) + Math.imul(cy, 668265263) + Math.imul(cz, 2147483647)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  const bucket = ((h ^ (h >>> 16)) >>> 0) % 100;
+  if (bucket < 35) return 'unlit';
+  if (groundFloor) return bucket < 68 ? 'cyan' : 'warm';
+  if (bucket < 72) return 'cool';
+  return bucket < 94 ? 'warm' : 'cyan';
+};
+
+export const getWindowToneBuffer = (
+  map: WindowToneBufferMap,
+  tone: ModernWindowTone,
+): TerrainMeshBuffers => {
+  let buf = map[tone];
+  if (!buf) {
+    buf = createTerrainMeshBuffers();
+    map[tone] = buf;
+  }
+  return buf;
+};
 
 const OUT: Readonly<Record<CardinalFacing, Vec3>> = {
   north: [0, 0, -1],
@@ -24,6 +110,8 @@ interface FacadeWindow {
   readonly axis: 0 | 2;
   readonly sign: number;
   readonly face: CubeFaceDirection;
+  readonly modernUrban: boolean;
+  readonly groundFloor: boolean;
 }
 
 const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>();
@@ -32,6 +120,7 @@ function indexPlacementWindows(
   index: WorldSpatialBins<FacadeWindow>,
   placement: WorldCompiledPlacement,
   grid: StructureGrid,
+  modernUrban: boolean,
 ): void {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
@@ -50,7 +139,7 @@ function indexPlacementWindows(
     const max: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
     index.add(
       { minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] },
-      { min, max, axis, sign, face },
+      { min, max, axis, sign, face, modernUrban, groundFloor: opening.from[1] <= 4 },
     );
   }
 }
@@ -60,21 +149,23 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   if (cached) return cached;
   const index = new WorldSpatialBins<FacadeWindow>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
+    const modernUrban = settlement.regime === 'modern_urban';
     for (const placement of settlement.placements) {
       const grid = product.structures?.[placement.structure]?.grid;
       if (!grid) continue;
-      indexPlacementWindows(index, placement, grid);
+      indexPlacementWindows(index, placement, grid, modernUrban);
     }
   }
   FACADE_WINDOWS.set(product, index);
   return index;
 }
 
-/** Projects simple amber panels onto the containing coarse voxel's outer face. */
+/** Projects window glow panels onto the containing coarse voxel's outer face. */
 export function emitDistantWindows(
   product: WorldProduct,
   vol: ChunkVoxelVolume,
   windows: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ): void {
   const { originX, originZ, n, stepM } = vol;
   const bounds = {
@@ -98,6 +189,18 @@ export function emitDistantWindows(
     const low: [number, number, number] = [min[0] + 0.1, min[1] + 0.12, min[2] + 0.1];
     const high: [number, number, number] = [max[0] - 0.1, max[1] - 0.12, max[2] - 0.1];
     low[axis] = high[axis] = plane;
-    emitChunkArchFace(windows, WORLD_WINDOW_GLOW_LAYER, low, high, face, bounds);
+    const target =
+      window.modernUrban && windowTones
+        ? getWindowToneBuffer(
+            windowTones,
+            classifyModernWindowTone(
+              (min[0] + max[0]) * 0.5,
+              (min[1] + max[1]) * 0.5,
+              (min[2] + max[2]) * 0.5,
+              window.groundFloor,
+            ),
+          )
+        : windows;
+    emitChunkArchFace(target, WORLD_WINDOW_GLOW_LAYER, low, high, face, bounds);
   }
 }

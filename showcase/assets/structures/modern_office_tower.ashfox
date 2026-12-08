@@ -1,0 +1,263 @@
+ashfox 1
+// 10-story stepped curtain-wall office tower with double-height lobby arcade, mechanical penthouse, and spire.
+structure modern_office_tower {
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 3104;
+  size = (12b, 46b, 12b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    spandrel = "minecraft:light_gray_concrete";
+    bright = "minecraft:white_concrete";
+    mullion = "minecraft:black_concrete";
+    floor_lobby = "minecraft:polished_andesite";
+    floor_office = "minecraft:smooth_stone";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    stair = "minecraft:smooth_quartz_stairs";
+    spire = "minecraft:iron_bars";
+    wall_cap = "minecraft:stone_brick_wall";
+    beacon = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab LobbySconce {
+    set { at = (0b, 0b, 0b); block = spire; }
+    set { at = (0b, 1b, 0b); block = beacon; }
+  }
+
+  floor lobby_level {
+    y = 0b;
+    height = 6b;
+    room lobby {
+      from = (1b, 1b);
+      size = (10b, 10b);
+      kind = hall;
+      plinth = plinth;
+      floor = floor_lobby;
+      wall = plinth;
+      frame = mullion;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        counter reception_desk { on = north; size = (3, 1); }
+        pendant lobby_light { on = center; drop = 1.0; }
+      }
+    }
+    facade lobby.south {
+      arcade { at = center; width = 4b; height = 4b; frame = mullion; lintel = mullion; }
+    }
+    facade lobby.east {
+      arcade { at = center; width = 4b; height = 4b; frame = mullion; lintel = mullion; }
+    }
+    facade lobby.west {
+      door { at = 4b; width = 2b; height = 2b; block = door; hinge = left; frame = mullion; lintel = mullion; }
+    }
+    facade lobby.north {
+      window { at = center; width = 6b; height = 4b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_2 {
+    y = 6b;
+    height = 4b;
+    room suite_2 {
+      from = (1b, 1b);
+      size = (10b, 10b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#d8eeff"; }
+        study_nook desk_2a { on = nw; }
+        pendant light_2 { on = center; drop = 0.5; }
+      }
+    }
+    facade suite_2_faces {
+      on = [suite_2.south, suite_2.north, suite_2.east, suite_2.west];
+      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_3 {
+    y = 10b;
+    height = 4b;
+    room suite_3 {
+      from = (1b, 1b);
+      size = (10b, 10b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_3_faces {
+      on = [suite_3.south, suite_3.north, suite_3.east, suite_3.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_4 {
+    y = 14b;
+    height = 4b;
+    room suite_4 {
+      from = (1b, 1b);
+      size = (10b, 10b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_4_faces {
+      on = [suite_4.south, suite_4.north, suite_4.east, suite_4.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_5 {
+    y = 18b;
+    height = 4b;
+    room suite_5 {
+      from = (1b, 1b);
+      size = (10b, 10b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_5_faces {
+      on = [suite_5.south, suite_5.north, suite_5.east, suite_5.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_6 {
+    y = 22b;
+    height = 4b;
+    room suite_6 {
+      from = (2b, 2b);
+      size = (8b, 8b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_6_faces {
+      on = [suite_6.south, suite_6.north, suite_6.east, suite_6.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_7 {
+    y = 26b;
+    height = 4b;
+    room suite_7 {
+      from = (2b, 2b);
+      size = (8b, 8b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_7_faces {
+      on = [suite_7.south, suite_7.north, suite_7.east, suite_7.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor office_8 {
+    y = 30b;
+    height = 4b;
+    room suite_8 {
+      from = (2b, 2b);
+      size = (8b, 8b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+    }
+    facade suite_8_faces {
+      on = [suite_8.south, suite_8.north, suite_8.east, suite_8.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  floor penthouse_mech {
+    y = 34b;
+    height = 4b;
+    room penthouse {
+      from = (2b, 2b);
+      size = (8b, 8b);
+      kind = hall;
+      floor = floor_office;
+      wall = plinth;
+      frame = mullion;
+      ceiling = plinth;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#9cf3ff"; }
+        pendant mech_light { on = center; drop = 0.5; }
+      }
+    }
+    facade penthouse_faces {
+      on = [penthouse.south, penthouse.north];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; }
+    }
+  }
+
+  staircase { in_room = lobby; style = u_turn; at = (6b, 4b); y_from = 0b; y_to = 6b; facing = west; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_2; style = u_turn; at = (5b, 6b); y_from = 6b; y_to = 10b; facing = east; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_3; style = u_turn; at = (6b, 4b); y_from = 10b; y_to = 14b; facing = west; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_4; style = u_turn; at = (5b, 6b); y_from = 14b; y_to = 18b; facing = east; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_5; style = u_turn; at = (6b, 4b); y_from = 18b; y_to = 22b; facing = west; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_6; style = u_turn; at = (5b, 6b); y_from = 22b; y_to = 26b; facing = east; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_7; style = u_turn; at = (6b, 4b); y_from = 26b; y_to = 30b; facing = west; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+  staircase { in_room = suite_8; style = u_turn; at = (5b, 6b); y_from = 30b; y_to = 34b; facing = east; width = 1b; stair = stair; landing = floor_office; rail = spire; headroom = 3b; }
+
+  roof {
+    on = penthouse;
+    style = flat_parapet;
+    axis = x;
+    overhang = 0b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  // Rooftop communications spire & aviation beacon.
+  box { from = (5b, 39b, 5b); to = (6b, 39b, 6b); block = plinth; }
+  box { from = (5b, 40b, 5b); to = (5b, 44b, 5b); block = spire; }
+  set { at = (5b, 45b, 5b); block = beacon; }
+
+  set { at = (2b, 0b, 11b); block = wall_cap; }
+  place LobbySconce { at = (2b, 2b, 11b); rotate = 0; }
+  place LobbySconce { at = (9b, 2b, 11b); rotate = 0; }
+  place LobbySconce { at = (11b, 2b, 9b); rotate = 90; }
+
+  anchor tower_entry : std.entry { at = (6b, 1b, 11b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

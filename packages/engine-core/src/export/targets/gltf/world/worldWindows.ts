@@ -5,6 +5,11 @@ import { emitChunkArchFace } from './worldArchTrims';
 import { resolveAnyTileLayer, WORLD_GLASS_LAYER } from './worldAtlas';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
+import {
+  classifyModernWindowTone,
+  getWindowToneBuffer,
+  type WindowToneBufferMap,
+} from './worldWindowLod';
 
 const TIMBER_FRAME_LAYER = resolveAnyTileLayer('timber_trim');
 const ANODIZED_FRAME_LAYER = resolveAnyTileLayer('arch_anodized_metal');
@@ -39,6 +44,7 @@ const emitPane = (
   pane: SubVoxelEntry,
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ): void => {
   const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
   const alongX = paneRunsAlongX(vol, pane);
@@ -50,7 +56,18 @@ const emitPane = (
   const bounds = { minX: x, maxX: x + 1, minZ: z, maxZ: z + 1 };
   const front = alongX ? 'south' : 'east';
   const back = alongX ? 'north' : 'west';
-  emitChunkArchFace(windows, WORLD_GLASS_LAYER, point(0, 0, 0.5), point(1, 1, 0.5), front, bounds);
+  const glassTarget =
+    frameLayer === ANODIZED_FRAME_LAYER && windowTones
+      ? getWindowToneBuffer(windowTones, classifyModernWindowTone(x, y, z, false))
+      : windows;
+  emitChunkArchFace(
+    glassTarget,
+    WORLD_GLASS_LAYER,
+    point(0, 0, 0.5),
+    point(1, 1, 0.5),
+    front,
+    bounds,
+  );
   for (const [u0, v0, u1, v1] of [
     [0, 0, BAR_HALF, 1],
     [1 - BAR_HALF, 0, 1, 1],
@@ -70,10 +87,11 @@ export const emitWorldGlass = (
   vol: ChunkVoxelVolume,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  windowTones?: WindowToneBufferMap,
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
-    if (voxel.layer === WORLD_GLASS_LAYER) emitPane(vol, voxel, terrain, windows);
+    if (voxel.layer === WORLD_GLASS_LAYER) emitPane(vol, voxel, terrain, windows, windowTones);
     else opaque.push(voxel);
   }
   return { ...vol, subVoxels: opaque };

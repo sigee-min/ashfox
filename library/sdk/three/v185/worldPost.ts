@@ -15,6 +15,44 @@ export interface AshfoxWorldPostOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
 }
 
+export interface ResolvedStageBloom {
+  readonly bloomStrength: number;
+  readonly bloomThreshold: number;
+}
+
+/**
+ * Resolves single-pass bloom threshold and strength for the active diurnal stage.
+ * Daytime concrete keeps the default high threshold/low strength; night stages gain
+ * controlled halation for high-emissive neon signs and lit shopfronts.
+ */
+export function resolvePostBloomForStage(
+  spec: Pick<typeof SDK_DEFAULT_GRADE_SPEC, 'bloomStrength' | 'bloomThreshold'>,
+  stage?: string,
+  urban = false,
+): ResolvedStageBloom {
+  if (stage === 'night') {
+    return urban
+      ? {
+          bloomStrength: Math.max(spec.bloomStrength, 0.34),
+          bloomThreshold: Math.min(spec.bloomThreshold, 0.82),
+        }
+      : {
+          bloomStrength: Math.max(spec.bloomStrength, 0.22),
+          bloomThreshold: Math.min(spec.bloomThreshold, 0.96),
+        };
+  }
+  if (stage === 'golden_hour' && urban) {
+    return {
+      bloomStrength: Math.max(spec.bloomStrength, 0.2),
+      bloomThreshold: Math.min(spec.bloomThreshold, 1.05),
+    };
+  }
+  return {
+    bloomStrength: spec.bloomStrength,
+    bloomThreshold: spec.bloomThreshold,
+  };
+}
+
 interface AshfoxWaterPostRegistry {
   readonly meshes: Set<THREE.Mesh>;
   readonly mats: Set<THREE.ShaderMaterial>;
@@ -303,7 +341,16 @@ export function createAshfoxWorldPost(
       __ashfoxUnderwater?: number;
       __ashfoxUnderwaterTime?: number;
       __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry;
+      __ashfoxStage?: string;
+      __ashfoxAtmosphereProfile?: 'modern_urban';
     };
+    const stageBloom = resolvePostBloomForStage(
+      spec,
+      ud.__ashfoxStage,
+      ud.__ashfoxAtmosphereProfile === 'modern_urban',
+    );
+    gradeMat.uniforms.uBloomStrength!.value = stageBloom.bloomStrength;
+    gradeMat.uniforms.uBloomThreshold!.value = stageBloom.bloomThreshold;
     if (ud.__ashfoxBeforeRender) {
       for (const fn of ud.__ashfoxBeforeRender) fn(renderer, scene, camera);
     }

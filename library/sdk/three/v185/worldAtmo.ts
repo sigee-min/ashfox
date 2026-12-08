@@ -83,6 +83,43 @@ interface CsmThrottleState {
   readonly savedTarget: THREE.Vector3;
 }
 
+export interface ResolvedAerialProfile {
+  readonly aerialNearMeters: number;
+  readonly aerialMidMeters: number;
+  readonly fogDensityScale: number;
+}
+
+/**
+ * Resolves aerial scatter ranges for a time stage and atmosphere profile.
+ * Urban worlds pull aerial near/mid scatter closer so distant coarse LOD1/LOD2 towers
+ * soften cleanly into daytime sky-haze and nighttime deep-indigo city-glow.
+ */
+export function resolveAerialPerspectiveProfile(
+  tuning: AshfoxAtmoTuningSpec,
+  stage: string,
+  profile?: 'modern_urban',
+): ResolvedAerialProfile {
+  if (profile !== 'modern_urban') {
+    return {
+      aerialNearMeters: tuning.aerialNearMeters,
+      aerialMidMeters: tuning.aerialMidMeters,
+      fogDensityScale: 1,
+    };
+  }
+  if (stage === 'night') {
+    return {
+      aerialNearMeters: Math.min(tuning.aerialNearMeters, 20),
+      aerialMidMeters: Math.min(tuning.aerialMidMeters, 115),
+      fogDensityScale: 1.18,
+    };
+  }
+  return {
+    aerialNearMeters: Math.min(tuning.aerialNearMeters, 26),
+    aerialMidMeters: Math.min(tuning.aerialMidMeters, 145),
+    fogDensityScale: 1.08,
+  };
+}
+
 function createAerialUniforms(t: AshfoxAtmoTuningSpec): AshfoxAerialUniforms {
   return {
     uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
@@ -511,8 +548,22 @@ export function createAshfoxWorldAtmosphere(
       csmState.hasPos = false;
     }
     if (sunLight) ensureUnshadowedSun();
-    const density = computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult);
+    const metaProfile = (
+      worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined
+    )?.worldMeta?.worldState?.atmosphereProfile;
+    const aerialProf = resolveAerialPerspectiveProfile(tuning, resolved.stage, metaProfile);
+    aerial.uAerialNear.value = aerialProf.aerialNearMeters;
+    aerial.uAerialMid.value = aerialProf.aerialMidMeters;
+    const density =
+      computeWorldFogDensity(worldSize, resolved.fogDensity, weatherMult) *
+      aerialProf.fogDensityScale;
     aerial.uAerialFogDensity.value = density;
+    const sceneUd = scene.userData as {
+      __ashfoxStage?: string;
+      __ashfoxAtmosphereProfile?: 'modern_urban';
+    };
+    sceneUd.__ashfoxStage = resolved.stage;
+    sceneUd.__ashfoxAtmosphereProfile = metaProfile;
     if (fog) {
       fog.color.copy(u.uHaze!.value as THREE.Color);
       fog.density = density;
