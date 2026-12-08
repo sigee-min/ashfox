@@ -77,7 +77,7 @@ const setupSceneLighting = (
   };
 };
 
-/** Disposes the currently committed scene's highlight, content, lighting, and playback state. */
+/** Disposes the currently committed scene's highlight, content, lighting, inspect, and playback state. */
 export const disposeActiveScene = (ctx: ViewerContext): void => {
   clearSelectionHighlight(ctx);
   ctx.disposeActive();
@@ -87,6 +87,8 @@ export const disposeActiveScene = (ctx: ViewerContext): void => {
   ctx.tick = null;
   ctx.dom.playback.replaceChildren();
   ctx.selectable = [];
+  ctx.activeRefs = [];
+  renderInspectSelection(ctx.dom, null);
 };
 
 const commitScene = (
@@ -94,18 +96,21 @@ const commitScene = (
   scene: THREE.Scene,
   disposeLighting: () => void,
   disposeActive: () => void,
+  inspectRefs: readonly DevInspectRef[],
 ): void => {
   disposeActiveScene(ctx);
   ctx.activeScene = scene;
   ctx.disposeSceneLighting = disposeLighting;
   ctx.disposeActive = disposeActive;
+  ctx.activeRefs = inspectRefs;
+  renderInspectSelection(ctx.dom, inspectRefs[0] ?? null);
 };
 
 /** Mount a 2D sprite/world PNG or the playable sound variants in the overlay container. */
 export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
   const scene = new THREE.Scene();
   const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
-  commitScene(ctx, scene, disposeLighting, () => {});
+  commitScene(ctx, scene, disposeLighting, () => {}, state.inspectRefs);
   ctx.dom.preview2d.style.display = 'flex';
   ctx.dom.preview2d.replaceChildren();
   if (state.png) {
@@ -127,6 +132,7 @@ export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void 
 export const mountVfxContent = async (
   ctx: ViewerContext,
   vfx: VfxObservationPayload,
+  inspectRefs: readonly DevInspectRef[],
   token: number,
   loaders: SceneMountLoaders = DEFAULT_SCENE_LOADERS,
 ): Promise<void> => {
@@ -142,7 +148,7 @@ export const mountVfxContent = async (
   group.root.traverse((o) => {
     if (o instanceof THREE.Mesh) selectable.push(o);
   });
-  commitScene(ctx, scene, disposeLighting, () => group.dispose());
+  commitScene(ctx, scene, disposeLighting, () => group.dispose(), inspectRefs);
   ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = selectable;
   attachVfxPlayback(ctx, vfx, group);
@@ -154,6 +160,7 @@ export const mountVfxContent = async (
 export const mountModelContent = async (
   ctx: ViewerContext,
   doc: ProjectDocument,
+  inspectRefs: readonly DevInspectRef[],
   token: number,
   loaders: SceneMountLoaders = DEFAULT_SCENE_LOADERS,
 ): Promise<void> => {
@@ -174,10 +181,16 @@ export const mountModelContent = async (
   fitDirectionalShadowBounds(scene, bounds);
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
   scene.add(groundShadow.object, model.root);
-  commitScene(ctx, scene, disposeLighting, () => {
-    groundShadow.dispose();
-    model.dispose();
-  });
+  commitScene(
+    ctx,
+    scene,
+    disposeLighting,
+    () => {
+      groundShadow.dispose();
+      model.dispose();
+    },
+    inspectRefs,
+  );
   ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = [...model.selectable];
   mountClipPlayback(ctx, doc, model);
@@ -206,10 +219,16 @@ export const mountStructureContent = async (
     if (o instanceof THREE.Mesh) selectable.push(o);
   });
   const disposeProxies = addStructurePickBoxes(inspectRefs, selectable, scene);
-  commitScene(ctx, scene, disposeLighting, () => {
-    disposeProxies();
-    handle.dispose();
-  });
+  commitScene(
+    ctx,
+    scene,
+    disposeLighting,
+    () => {
+      disposeProxies();
+      handle.dispose();
+    },
+    inspectRefs,
+  );
   ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = selectable;
   frameOrbitToRoot(handle.root, ctx.orbit);

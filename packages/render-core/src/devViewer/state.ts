@@ -1,5 +1,5 @@
 import type { DevViewerState, ViewerContext } from './contract';
-import { renderDiagnostics, renderEntrySelect, renderInspectSelection } from './dom';
+import { renderDiagnostics, renderEntrySelect } from './dom';
 import {
   disposeActiveScene,
   isCurrentLoad,
@@ -43,13 +43,12 @@ const applyViewerState = async (
   ctx.dom.auditEl.textContent = `Audit: ${state.auditScore !== null ? `${state.auditScore}${delta}` : '-'}`;
   renderEntrySelect(ctx.dom, state.products, state.selected);
   renderDiagnostics(ctx.dom, state.diagnostics);
-  ctx.activeRefs = state.inspectRefs;
-  renderInspectSelection(ctx.dom, state.inspectRefs[0] ?? null);
   if (!state.ok) return;
-  if (state.document) return mountModelContent(ctx, state.document, token, loaders);
+  if (state.document)
+    return mountModelContent(ctx, state.document, state.inspectRefs, token, loaders);
   if (state.structure)
     return mountStructureContent(ctx, state.structure, state.inspectRefs, token, loaders);
-  if (state.vfx) return mountVfxContent(ctx, state.vfx, token, loaders);
+  if (state.vfx) return mountVfxContent(ctx, state.vfx, state.inspectRefs, token, loaders);
   mount2dContent(ctx, state);
 };
 

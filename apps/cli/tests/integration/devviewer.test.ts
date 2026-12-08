@@ -6,6 +6,7 @@ import {
   disposeDevViewer,
 } from '../../../../packages/render-core/src/devViewer/state';
 import type {
+  DevInspectRef,
   DevViewerState,
   ViewerContext,
   ViewerDom,
@@ -23,16 +24,9 @@ import type {
 } from '../../../../packages/render-core/src/glbVfx';
 import { addViewportLighting } from '../../../../packages/render-core/src/viewportEnvironment';
 
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  readonly resolve: (value: T) => void;
-}
-
-const defer = <T>(): Deferred<T> => {
+const defer = <T>() => {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
+  const promise = new Promise<T>((r) => void (resolve = r));
   return { promise, resolve };
 };
 
@@ -46,7 +40,12 @@ interface StubElement {
   replaceChildren: (...items: StubElement[]) => void;
   appendChild: (item: StubElement) => StubElement;
   append: (...items: StubElement[]) => void;
-  getBoundingClientRect: () => { left: number; top: number; width: number; height: number };
+  getBoundingClientRect: () => {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
 }
 
 const makeStubEl = (): StubElement => {
@@ -57,16 +56,9 @@ const makeStubEl = (): StubElement => {
     clientWidth: 400,
     clientHeight: 400,
     children: [],
-    replaceChildren(...items) {
-      el.children = [...items];
-    },
-    appendChild(item) {
-      el.children.push(item);
-      return item;
-    },
-    append(...items) {
-      el.children.push(...items);
-    },
+    replaceChildren: (...items) => void (el.children = [...items]),
+    appendChild: (item) => (el.children.push(item), item),
+    append: (...items) => void el.children.push(...items),
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }),
   };
   return el;
@@ -100,7 +92,12 @@ const createStubContext = (): ViewerContext => {
     renderer,
     environmentTarget: new THREE.WebGLRenderTarget(2, 2),
     camera,
-    orbit: { theta: 0, phi: Math.PI / 2, radius: 10, target: new THREE.Vector3() },
+    orbit: {
+      theta: 0,
+      phi: Math.PI / 2,
+      radius: 10,
+      target: new THREE.Vector3(),
+    },
     activeRefs: [],
     selectable: [],
     highlight: null,
@@ -133,19 +130,19 @@ const attachTrackedShadows = (scene: THREE.Scene): { map: number; mapPass: numbe
   const counts = { map: 0, mapPass: 0 };
   const map = new THREE.WebGLRenderTarget(2, 2);
   const mapPass = new THREE.WebGLRenderTarget(2, 2);
-  map.addEventListener('dispose', () => {
-    counts.map += 1;
-  });
-  mapPass.addEventListener('dispose', () => {
-    counts.mapPass += 1;
-  });
+  map.addEventListener('dispose', () => void (counts.map += 1));
+  mapPass.addEventListener('dispose', () => void (counts.mapPass += 1));
   key.shadow.map = map;
   key.shadow.mapPass = mapPass;
   return counts;
 };
 
 const STUB_DOC = { animations: {} } as unknown as ProjectDocument;
-const STUB_VFX = { glb: '', durationSeconds: 1, loop: 'loop' } as unknown as VfxObservationPayload;
+const STUB_VFX = {
+  glb: '',
+  durationSeconds: 1,
+  loop: 'loop',
+} as unknown as VfxObservationPayload;
 const STUB_STRUCT = {} as unknown as StructureObservationPayload;
 
 const namedGroup = (name: string): THREE.Group => {
@@ -163,18 +160,29 @@ const makeModelHandle = (root: THREE.Group, dispose: () => void): GlbModelHandle
   poseAt: () => {},
   dispose,
 });
-
 const makeVfxHandle = (
   root: THREE.Group,
   poseAt: () => void,
   dispose: () => void,
 ): VfxGlbHandle => ({ root, clips: [], poseAt, dispose });
-
 const makeStructHandle = (root: THREE.Group, dispose: () => void): StructureSceneHandle => ({
   root,
   bounds: new THREE.Box3(),
   dispose,
 });
+const makeRef = (id: string, symbol: string, kind: string): DevInspectRef => ({
+  id,
+  symbol,
+  kind,
+  file: `demo/${id}.ashfox`,
+  line: 1,
+  column: 1,
+  sourceRef: `demo/${id}.ashfox:1:1`,
+});
+const assertInspect = (ctx: ViewerContext, ref: DevInspectRef, note: string): void => {
+  assert.deepEqual(ctx.activeRefs, [ref], note);
+  assert.match(ctx.dom.inspectEl.textContent, new RegExp(ref.symbol), note);
+};
 
 const applyState = (
   ctx: ViewerContext,
@@ -233,14 +241,10 @@ const testBoxHelperDisposal = async (): Promise<void> => {
   const trackHighlight = (): { geom: number; mat: number } => {
     assert.ok(ctx.highlight instanceof THREE.BoxHelper, 'selection creates BoxHelper');
     const counts = { geom: 0, mat: 0 };
-    ctx.highlight.geometry.addEventListener('dispose', () => {
-      counts.geom += 1;
-    });
+    ctx.highlight.geometry.addEventListener('dispose', () => void (counts.geom += 1));
     const mat = ctx.highlight.material;
     assert.ok(!Array.isArray(mat));
-    mat.addEventListener('dispose', () => {
-      counts.mat += 1;
-    });
+    mat.addEventListener('dispose', () => void (counts.mat += 1));
     return counts;
   };
 
@@ -325,14 +329,14 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
 
   const modelPromise = applyState(
     ctx,
-    baseState({ revision: 4, kind: 'model', entry: 'demo/model', document: STUB_DOC }),
+    baseState({ revision: 4, kind: 'model', document: STUB_DOC }),
     loaders,
   );
   // Let rev 4 enter `loaders.loadModel` before rev 5 supersedes it.
   await Promise.resolve();
   const vfxPromise = applyState(
     ctx,
-    baseState({ revision: 5, kind: 'vfx', entry: 'demo/vfx', vfx: STUB_VFX }),
+    baseState({ revision: 5, kind: 'vfx', vfx: STUB_VFX }),
     loaders,
   );
 
@@ -365,7 +369,7 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
   const staleStructRoot = namedGroup('staleStruct');
   const structPromise = applyState(
     ctx,
-    baseState({ revision: 6, kind: 'structure', entry: 'demo/struct', structure: STUB_STRUCT }),
+    baseState({ revision: 6, kind: 'structure', structure: STUB_STRUCT }),
     loaders,
   );
   // Let rev 6 enter `loaders.buildStructure` before viewer teardown.
@@ -382,32 +386,36 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
 
 const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<void> => {
   const ctx = createStubContext();
-  let committedVfxDisposed = 0;
-  let committedVfxTickCalls = 0;
-  let staleModelDisposed = 0;
-  let nextStructDisposed = 0;
+  const counts = { vfxDisposed: 0, vfxTicks: 0, staleDisposed: 0, nextDisposed: 0 };
   const committedVfxRoot = namedGroup('committedVfx');
   const staleModelRoot = namedGroup('staleReplacementModel');
   const nextStructRoot = namedGroup('nextStruct');
-
   const deferredReplacement = defer<GlbModelHandle>();
   const loaders: SceneMountLoaders = {
     loadVfx: async () =>
       makeVfxHandle(
         committedVfxRoot,
-        () => void (committedVfxTickCalls += 1),
-        () => void (committedVfxDisposed += 1),
+        () => void (counts.vfxTicks += 1),
+        () => void (counts.vfxDisposed += 1),
       ),
     loadModel: () => deferredReplacement.promise,
     buildStructure: async () =>
-      makeStructHandle(nextStructRoot, () => void (nextStructDisposed += 1)),
+      makeStructHandle(nextStructRoot, () => void (counts.nextDisposed += 1)),
   };
 
+  const committedRef = makeRef('vfx', 'sparkEmitter', 'vfx');
+  const replacementRef = makeRef('model', 'stalePart', 'part');
+  const nextStructRef = makeRef('struct', 'greatHall', 'room');
   const states: (DevViewerState | null)[] = [
-    baseState({ revision: 1, kind: 'vfx', entry: 'demo/vfx', vfx: STUB_VFX }),
-    baseState({ revision: 2, kind: 'model', entry: 'demo/model', document: STUB_DOC }),
+    baseState({ revision: 1, kind: 'vfx', vfx: STUB_VFX, inspectRefs: [committedRef] }),
+    baseState({ revision: 2, kind: 'model', document: STUB_DOC, inspectRefs: [replacementRef] }),
     null, // Superseding SSE refresh whose `/api/state` returns non-OK.
-    baseState({ revision: 4, kind: 'structure', entry: 'demo/struct', structure: STUB_STRUCT }),
+    baseState({
+      revision: 4,
+      kind: 'structure',
+      structure: STUB_STRUCT,
+      inspectRefs: [nextStructRef],
+    }),
   ];
   let fetchIndex = 0;
   const refresh = createDevViewerRefresher(ctx, {
@@ -426,44 +434,51 @@ const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<v
   const committedShadows = attachTrackedShadows(committedScene);
   assert.equal(ctx.activeScene.getObjectByName('committedVfx'), committedVfxRoot);
   assert.ok(committedTick, 'committed VFX installed tick callback');
+  assertInspect(ctx, committedRef, 'committed inspect refs installed');
 
-  // 2. Start a deferred replacement load; committed scene stays active while loading.
+  // 2. Start a deferred replacement load; committed scene and inspect refs stay active while loading.
   const replacementPromise = refresh();
   await Promise.resolve();
-  assert.equal(committedVfxDisposed, 0, 'committed scene not disposed while replacement loads');
+  assert.equal(counts.vfxDisposed, 0, 'committed scene not disposed while replacement loads');
   assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'committed lighting stays active');
   assert.equal(ctx.activeScene, committedScene, 'committed scene remains mounted while loading');
+  assertInspect(ctx, committedRef, 'committed inspect refs preserved while loading');
 
   // 3. Superseding refresh returns no state (non-OK `/api/state`), invalidating the replacement.
   await refresh();
   deferredReplacement.resolve(
-    makeModelHandle(staleModelRoot, () => void (staleModelDisposed += 1)),
+    makeModelHandle(staleModelRoot, () => void (counts.staleDisposed += 1)),
   );
   await replacementPromise;
 
-  assert.equal(staleModelDisposed, 1, 'stale replacement discarded and disposed on resolve');
-  assert.equal(committedVfxDisposed, 0, 'last committed scene remains undisposed');
+  assert.equal(counts.staleDisposed, 1, 'stale replacement discarded and disposed on resolve');
+  assert.equal(counts.vfxDisposed, 0, 'last committed scene remains undisposed');
   assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'last committed shadows undisposed');
   assert.equal(ctx.activeScene, committedScene, 'last committed scene remains active');
   assert.equal(ctx.activeScene.getObjectByName('committedVfx'), committedVfxRoot);
   assert.equal(ctx.activeScene.getObjectByName('staleReplacementModel'), undefined);
   assert.equal(ctx.disposeActive, committedDisposer, 'last committed disposer preserved');
   assert.equal(ctx.tick, committedTick, 'last committed tick preserved');
-  const ticksBefore = committedVfxTickCalls;
+  assertInspect(ctx, committedRef, 'committed inspect refs survive failed refresh');
+  assert.doesNotMatch(ctx.dom.inspectEl.textContent, /stalePart/, 'replacement ref never leaked');
+  const ticksBefore = counts.vfxTicks;
   ctx.tick?.(0.5);
-  assert.equal(committedVfxTickCalls, ticksBefore + 1, 'committed scene still ticks');
+  assert.equal(counts.vfxTicks, ticksBefore + 1, 'committed scene still ticks');
 
   // 4. Subsequent valid update swaps cleanly and disposes the previous committed scene.
   await refresh();
-  assert.equal(committedVfxDisposed, 1, 'previous committed scene disposed on valid swap');
+  assert.equal(counts.vfxDisposed, 1, 'previous committed scene disposed on valid swap');
   assert.deepEqual(committedShadows, { map: 1, mapPass: 1 }, 'previous shadows disposed on swap');
-  assert.equal(nextStructDisposed, 0, 'new committed scene active');
+  assert.equal(counts.nextDisposed, 0, 'new committed scene active');
   assert.notEqual(ctx.activeScene, committedScene, 'active scene swapped to new generation');
   assert.equal(ctx.activeScene.getObjectByName('nextStruct'), nextStructRoot);
   assert.equal(ctx.activeScene.getObjectByName('committedVfx'), undefined);
+  assertInspect(ctx, nextStructRef, 'inspect refs updated on successful swap');
 
   disposeDevViewer(ctx);
-  assert.equal(nextStructDisposed, 1, 'new committed scene disposed on viewer teardown');
+  assert.equal(counts.nextDisposed, 1, 'new committed scene disposed on viewer teardown');
+  assert.deepEqual(ctx.activeRefs, [], 'inspect refs cleared on viewer teardown');
+  assert.equal(ctx.dom.inspectEl.textContent, 'Click a part, room, or anchor to inspect.');
   ctx.environmentTarget.dispose();
 };
 
