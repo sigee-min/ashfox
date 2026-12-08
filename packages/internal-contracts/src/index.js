@@ -151,7 +151,7 @@ const isUniqueContractTextArray = (value) =>
     return true;
   })();
 
-const utf8ContractByteLength = (value) => {
+const countUtf8Bytes = (value, maxBytes = Number.POSITIVE_INFINITY) => {
   let bytes = 0;
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
@@ -170,9 +170,15 @@ const utf8ContractByteLength = (value) => {
     } else {
       bytes += 3;
     }
+    if (bytes > maxBytes) return bytes;
   }
   return bytes;
 };
+
+const utf8ContractByteLength = (value) => countUtf8Bytes(value);
+
+const exceedsUtf8ByteLimit = (value, maxBytes) =>
+  value.length > maxBytes || countUtf8Bytes(value, maxBytes) > maxBytes;
 
 const DEFAULT_AUDIT_THRESHOLD = 75;
 
@@ -365,6 +371,7 @@ module.exports = {
   evalDesignBuiltinCall,
   evalDesignExpr,
   evalDesignMember,
+  exceedsUtf8ByteLimit,
   EXPORT_BUNDLE_SCHEMA_VERSION,
   findDocsTopic,
   FNV1A_OFFSET,
