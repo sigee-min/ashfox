@@ -6,7 +6,7 @@ import {
 
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { deepFreeze } from '../../immutable';
-import { createProjectDocument } from '../../project/create';
+import { compiledModelToProjectDocument } from '../../project/create';
 import { validateProjectDocument } from '../../validation/project/validate';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
 import { errorDiagnostic, sourceRefAt, type SourceRef } from '../../project/workspace/diagnostic';
@@ -85,7 +85,7 @@ const rootSourceRef = (
 };
 
 const documentValidationDiagnostics = (
-  document: ReturnType<typeof createProjectDocument>,
+  document: ProjectDocument,
   workspace: AuthoredAssetWorkspace,
   packageName: string,
   path: string,
@@ -101,33 +101,6 @@ const documentValidationDiagnostics = (
         root,
       ),
     );
-};
-
-const buildCompiledDocument = (
-  identity: AssetProjectIdentitySeed,
-  model: Extract<ReturnType<typeof compileAssetWorkspaceEntry>, { ok: true }>['model'],
-): ReturnType<typeof createProjectDocument> => {
-  const document = createProjectDocument({
-    id: identity.id,
-    name: model.name,
-    revision: identity.revision,
-    createdAt: identity.createdAt,
-  });
-  document.updatedAt = identity.updatedAt ?? identity.createdAt;
-  document.settings.textureResolution = {
-    width: model.textureResolution[0],
-    height: model.textureResolution[1],
-  };
-  document.settings.forward = model.forward;
-  document.settings.surfacePixelDensity = (model.textureDensity / 16) as 1 | 2 | 4 | 8;
-  if (model.crowd === true) {
-    document.settings.crowd = true;
-    document.settings.crowdFps = model.crowdFps ?? 30;
-  }
-  document.scene = model.scene;
-  document.textures = model.textures;
-  document.animations = model.animations;
-  return document;
 };
 
 const snapshotIdentitySeed = (
@@ -188,7 +161,11 @@ export const openAssetProject = (input: OpenAssetProjectInput): OpenAssetProject
     if (!opened.ok) return deepFreeze({ ok: false as const, diagnostics: opened.diagnostics });
     const compiled = compileAssetWorkspaceEntry(opened.value, input.entry);
     if (!compiled.ok) return deepFreeze({ ok: false as const, diagnostics: compiled.diagnostics });
-    const document = buildCompiledDocument(identity, compiled.model);
+    const document = compiledModelToProjectDocument(compiled.model, {
+      ...identity,
+      sealBones: false,
+      copyTextures: false,
+    });
     const validationDiagnostics = documentValidationDiagnostics(
       document,
       opened.value,

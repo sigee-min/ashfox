@@ -16,8 +16,9 @@ assert.equal(crowd.document.settings.crowdFps, 24);
 // A mutable copy bypasses the sealed authority and must re-derive the same crowd document.
 const mutable = { ...structuredClone(crowd), build: { ...crowd.build } };
 const snapshot = snapshotAssetProject(mutable);
-assert.equal(snapshot.document.settings.crowd, true);
-assert.equal(snapshot.document.settings.crowdFps, 24);
+const sealedSnapshot = snapshotAssetProject(crowd);
+assert.notEqual(snapshot.document, crowd.document);
+assert.deepEqual(snapshot, sealedSnapshot);
 
 mutable.document.settings.crowdFps = 12;
 assert.throws(

@@ -1,33 +1,55 @@
 import assert from 'node:assert/strict';
 
-import { openAssetProject } from '../../src';
+import {
+  compileAssetWorkspaceEntry,
+  compiledModelToProjectDocument,
+  openAssetProject,
+} from '../../src';
+import { boneTransformMatchesCanonicalFrame } from '../../src/model/scene';
 import { validAssetWorkspace } from '../program/asset/fixture';
 
 const entry = Object.freeze({ packageName: 'wolf', entryName: 'wolf' });
 const identity = {
   id: 'project:command',
   revision: 'revision:1',
-  createdAt: '2026-01-01T00:00:00.000Z',
+  createdAt: '2026-01-01T08:09:10.123Z',
 };
-const opened = openAssetProject({
-  workspace: validAssetWorkspace(),
-  entry,
-  identity,
-});
-assert.equal(opened.ok, true, opened.ok ? '' : opened.diagnostics[0]?.message);
-if (!opened.ok) throw new Error('valid project fixture did not open');
+const workspace = validAssetWorkspace();
+const compiled = compileAssetWorkspaceEntry(workspace, entry);
+assert.ok(compiled.ok, compiled.ok ? '' : compiled.diagnostics[0]?.message);
 
-assert.equal(opened.project.entry.packageName, 'wolf');
+const explicitUpdate = { ...identity, updatedAt: '2026-01-02T12:34:56.789Z' };
+for (const seed of [identity, explicitUpdate]) {
+  const opened = openAssetProject({ workspace, entry, identity: seed });
+  assert.ok(opened.ok, opened.ok ? '' : opened.diagnostics[0]?.message);
+  const { project } = opened;
+  const { document } = project;
+  const updatedAt = 'updatedAt' in seed ? seed.updatedAt : seed.createdAt;
+  assert.deepEqual(project.entry, entry);
+  assert.deepEqual(project.build, compiled.build);
+  assert.equal(project.id, seed.id);
+  assert.equal(project.revision, seed.revision);
+  assert.equal(project.createdAt, seed.createdAt);
+  assert.equal(project.updatedAt, updatedAt);
+  assert.equal(document.id, seed.id);
+  assert.equal(document.revision, seed.revision);
+  assert.equal(document.createdAt, seed.createdAt);
+  assert.equal(document.updatedAt, updatedAt);
+  assert.deepEqual(
+    document,
+    compiledModelToProjectDocument(compiled.model, { ...seed, sealBones: false }),
+  );
 
-const reopened = openAssetProject({
-  workspace: validAssetWorkspace(),
-  entry,
-  identity,
-});
-assert.equal(reopened.ok, true);
-if (reopened.ok) {
-  assert.equal(reopened.project.build.workspaceHash, opened.project.build.workspaceHash);
-  assert.equal(reopened.project.build.buildKey, opened.project.build.buildKey);
+  assert.ok(Object.isFrozen(opened));
+  assert.ok(Object.isFrozen(project));
+  assert.ok(Object.isFrozen(document));
+  assert.ok(Object.isFrozen(document.settings.textureResolution));
+  assert.ok(Object.isFrozen(document.scene.nodes));
+  assert.ok(Object.isFrozen(document.textures));
+  assert.ok(Object.isFrozen(document.animations));
+  const bone = Object.values(document.scene.nodes).find((node) => node.kind === 'bone');
+  assert.ok(bone && bone.kind === 'bone' && boneTransformMatchesCanonicalFrame(bone));
+  assert.ok(Object.isFrozen(bone.canonicalFrame?.origin));
 }
 
 const invalidWorkspace = {
