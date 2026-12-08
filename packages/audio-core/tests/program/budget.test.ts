@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { exceedsUtf8ByteLimit, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import { parseSoundSource, soundRecipeBudget } from '../../src';
 import type { SoundRecipe } from '../../src/contract';
 import { readRecipe } from '../../src/read';
@@ -18,6 +19,79 @@ for (const [key, value] of [
 ] as const)
   assert.throws(() => readRecipe({ ...base, [key]: value }));
 assert.throws(() => parseSoundSource(native(base) + ' '.repeat(262144)), /256 KiB/);
+
+const MAX_SOUND_SOURCE_BYTES = 262144;
+const referenceEncoder = new TextEncoder();
+const exactUtf8Samples = [
+  '',
+  'ascii-only',
+  'caf\u00e9',
+  '\u0080\u07ff',
+  '\u0800\u3042\uffff',
+  '\u{1f3b5}\u{1d11e}',
+  '\ud800',
+  '\udfff',
+  '\ud800a',
+  '\ud800\u{1f3b5}',
+  'a\u00e9\u3042\u{1f3b5}\ud800\udfff',
+];
+for (const sample of exactUtf8Samples) {
+  const expected = referenceEncoder.encode(sample).length;
+  assert.equal(utf8ContractByteLength(sample), expected);
+  assert.equal(exceedsUtf8ByteLimit(sample, expected), false);
+  if (expected > 0) assert.equal(exceedsUtf8ByteLimit(sample, expected - 1), true);
+}
+
+const baseSource = native(base);
+const buildCommentedSource = (unit: string, unitBytes: number, targetBytes: number): string => {
+  const prefix = `${baseSource}\n// `;
+  const prefixBytes = referenceEncoder.encode(prefix).length;
+  const remaining = targetBytes - prefixBytes;
+  assert.ok(remaining >= unitBytes, 'fixture prefix must leave room for payload');
+  const count = Math.floor(remaining / unitBytes);
+  const pad = remaining - count * unitBytes;
+  const source = prefix + unit.repeat(count) + ' '.repeat(pad);
+  assert.equal(referenceEncoder.encode(source).length, targetBytes);
+  return source;
+};
+
+const boundaryCases: ReadonlyArray<readonly [string, string, number]> = [
+  ['ascii', ' ', 1],
+  ['2-byte', '\u00e9', 2],
+  ['3-byte', '\u3042', 3],
+  ['4-byte-surrogate-pair', '\u{1f3b5}', 4],
+  ['lone-high-surrogate', '\ud800', 3],
+  ['lone-low-surrogate', '\udfff', 3],
+];
+
+const boundaryFixtures = boundaryCases.map(([label, unit, unitBytes]) => ({
+  label,
+  exact: buildCommentedSource(unit, unitBytes, MAX_SOUND_SOURCE_BYTES),
+  overByOne: buildCommentedSource(unit, unitBytes, MAX_SOUND_SOURCE_BYTES + 1),
+}));
+const fastPathOversized = `${baseSource}${' '.repeat(MAX_SOUND_SOURCE_BYTES + 1)}`;
+assert.ok(fastPathOversized.length > MAX_SOUND_SOURCE_BYTES);
+
+const originalEncode = TextEncoder.prototype.encode;
+TextEncoder.prototype.encode = function encodeGuard(): never {
+  throw new Error('unexpected TextEncoder.prototype.encode call');
+};
+try {
+  assert.throws(
+    () => parseSoundSource(fastPathOversized, 'huge.ashfox'),
+    /^Error: huge\.ashfox: sound source exceeds 256 KiB$/,
+  );
+  for (const entry of boundaryFixtures) {
+    if (entry.label !== 'ascii') assert.ok(entry.overByOne.length <= MAX_SOUND_SOURCE_BYTES);
+    assert.equal(parseSoundSource(entry.exact, `${entry.label}.ashfox`).id, base.id);
+    assert.throws(
+      () => parseSoundSource(entry.overByOne, `${entry.label}.ashfox`),
+      new RegExp(`^Error: ${entry.label}\\.ashfox: sound source exceeds 256 KiB$`),
+    );
+  }
+} finally {
+  TextEncoder.prototype.encode = originalEncode;
+}
 assert.throws(() => parseSoundSource('ashfox 1sound x {}'), /whitespace/);
 assert.throws(
   () => readRecipe({ ...base, variants: [base.variants[0], base.variants[0]] }),

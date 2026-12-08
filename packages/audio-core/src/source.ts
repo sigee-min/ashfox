@@ -1,4 +1,4 @@
-import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { exceedsUtf8ByteLimit } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
 import { soundDidYouMean } from './validate';
@@ -346,8 +346,11 @@ const parseUnitStatement = (
   else parseSoundBodyStmt(cursor, first, keyOffset, draft);
 };
 
+const MAX_SOUND_SOURCE_BYTES = 262144;
+
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
-  if (encodeUtf8(source).length > 262144) throw new Error(`${file}: sound source exceeds 256 KiB`);
+  if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
+    throw new Error(`${file}: sound source exceeds 256 KiB`);
   const cursor = new SoundCursor(source, file);
   for (const tok of ['ashfox', '1']) {
     cursor.take(tok);
