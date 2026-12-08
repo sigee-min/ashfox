@@ -56,7 +56,6 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
           blocks: [],
           clearance: {
             min_headroom_b: 4,
-            floating_block_count: 0,
             blocked_opening_count: 0,
             passed: true,
           },

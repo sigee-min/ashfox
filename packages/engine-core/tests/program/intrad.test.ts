@@ -27,7 +27,7 @@ import {
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solveRoom } from '../support/interior';
+import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
 const box = (
   id: string,
@@ -257,7 +257,14 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const sunShafts = generateInteriorSunShafts(room);
   const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
   const circulation = snapshotOf(room, ir.boxes);
-  const passInput: InteriorAuditInput = { room, ir, circulation, sunShafts, playableMeta };
+  const passInput: InteriorAuditInput = {
+    room,
+    ir,
+    circulation,
+    solids: solidsOf(room),
+    sunShafts,
+    playableMeta,
+  };
   const passReport = evaluateInteriorAudit(passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));
@@ -289,14 +296,13 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     blocks: [],
     clearance: {
       min_headroom_b: 1,
-      floating_block_count: 2,
       blocked_opening_count: 1,
       passed: false,
     },
   };
   const failNbtReport = evaluateInteriorAudit({ ...passInput, nbt: badNbt });
   assert.ok(!failNbtReport.passed && failNbtReport.score <= 45);
-  for (const id of ['vanilla_headroom', 'no_floating_blocks', 'unblocked_openings']) {
+  for (const id of ['vanilla_headroom', 'unblocked_openings']) {
     assert.equal(failNbtReport.hard_gates.find((g) => g.id === id)!.passed, false);
   }
 
@@ -337,7 +343,6 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   };
   const okClr = {
     min_headroom_b: 2,
-    floating_block_count: 0,
     blocked_opening_count: 0,
     passed: true,
   };

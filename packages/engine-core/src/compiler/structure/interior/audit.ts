@@ -1,3 +1,4 @@
+import type { CellSolids } from '../meta/blockPhysics';
 import {
   DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
@@ -32,12 +33,15 @@ import { evaluateInteriorSemanticGates } from './facingAudit';
 import { evaluateRoomActivities } from './roomActivities';
 import { checkFinishAppropriateness } from './roomProfile';
 import type { CirculationSnapshot } from './solverPath';
+import { countFloatingBoxes } from './support';
 
 export interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
   /** Final walkability of `ir.boxes`, as validated by the layout solver. */
   readonly circulation: CirculationSnapshot;
+  /** Final solid block geometry of the structure, after every room's carves. */
+  readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
   readonly nbt?: VanillaNbtLoweringIR;
@@ -128,67 +132,6 @@ const computeMinHeadroom = (
     minHeadroom = Math.min(minHeadroom, cellHeadroom(cell, overhead, ceilingY));
   }
   return round4(Math.max(0, minHeadroom));
-};
-
-const EXEMPT_TAGS = [
-  'floor',
-  'wall',
-  'wall_sconce',
-  'wall_frame',
-  'wall_shelf',
-  'corner_post',
-  'ceiling',
-  'truss',
-  'beam',
-  'molding',
-  'drape',
-  'curtain',
-  'noren',
-  'banner',
-  'cable',
-  'pipe',
-  'pendant',
-  'chandelier',
-  'pot_rack',
-  'spice_shelf',
-  'tool_rack',
-  'shelf',
-  'sconce',
-  'alcove_display',
-  'alcove_shrine',
-  'alcove_altar',
-  'alcove_tokonoma',
-] as const;
-
-const isSupportedExempt = (box: SubVoxelBoxIR): boolean => {
-  if (box.layer === 'translucent') return true;
-  const tag = (box.semantic_tag ?? '').toLowerCase();
-  return EXEMPT_TAGS.some((t) => tag.includes(t));
-};
-
-const boxesTouchOrSupport = (upper: SubVoxelBoxIR, lower: SubVoxelBoxIR): boolean => {
-  if (upper.id === lower.id) return false;
-  const eps = 1.5;
-  const overlapX =
-    upper.to_16[0] >= lower.from_16[0] - eps && upper.from_16[0] <= lower.to_16[0] + eps;
-  const overlapZ =
-    upper.to_16[2] >= lower.from_16[2] - eps && upper.from_16[2] <= lower.to_16[2] + eps;
-  return (
-    overlapX &&
-    overlapZ &&
-    upper.from_16[1] <= lower.to_16[1] + eps &&
-    upper.to_16[1] >= lower.from_16[1] - eps
-  );
-};
-
-const countFloatingBoxes = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): number => {
-  const floor16 = (room.bounds_from[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
-  let floating = 0;
-  for (const box of ir.boxes) {
-    if (isSupportedExempt(box) || box.from_16[1] <= floor16 + 2) continue;
-    if (!ir.boxes.some((other) => boxesTouchOrSupport(box, other))) floating += 1;
-  }
-  return floating;
 };
 
 const openingBlockedByBox = (op: InteriorOpeningSpan, box: SubVoxelBoxIR): boolean => {
@@ -403,7 +346,7 @@ const buildSubmetrics = (
 
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, circulation, sunShafts, playableMeta, nbt } = input;
+  const { room, ir, circulation, solids, sunShafts, playableMeta, nbt } = input;
   const clearStats = computeClearPathStats(room, circulation);
   const irHeadroom = computeMinHeadroom(room, ir.boxes, circulation.clear_path_cells);
   const area = Math.max(
@@ -429,7 +372,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     organic_calibration_delta: computeOrganicDelta(room),
     clear_path_ratio: clearStats.ratio,
     min_headroom_b: nbt ? Math.min(nbt.clearance.min_headroom_b, irHeadroom) : irHeadroom,
-    floating_block_count: nbt ? nbt.clearance.floating_block_count : countFloatingBoxes(room, ir),
+    floating_block_count: countFloatingBoxes(room, ir, solids),
     blocked_opening_count: nbt
       ? nbt.clearance.blocked_opening_count
       : countBlockedOpenings(room, ir),

@@ -28,6 +28,7 @@ import { solveInteriorLayout } from '../../src/compiler/structure/interior/solve
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { computeStaircaseGeometry } from '../../src/compiler/structure/ops/staircase';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
+import { solidsOf } from '../support/interior';
 
 const RUSTIC: StyleDna = {
   arch: 'rustic',
@@ -356,6 +357,7 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
       corbel_blocked_cells: [],
     },
     circulation: solved.circulation,
+    solids: solidsOf(kitchen),
     sunShafts: [],
     playableMeta: {
       schema_version: 1,

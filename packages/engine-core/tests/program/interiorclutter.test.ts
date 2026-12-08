@@ -16,7 +16,7 @@ import {
 } from '../../src/compiler/structure/interior/props';
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
-import { shellOf, snapshotOf, solveRoom } from '../support/interior';
+import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
 const makeRoom = (
   style_dna: StyleDna,
@@ -78,6 +78,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
     room: solved.resolved_room,
     ir,
     circulation: solved.circulation,
+    solids: solidsOf(solved.resolved_room),
     sunShafts,
     playableMeta: meta,
   });
@@ -407,6 +408,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       ],
     },
     circulation: snapshotOf(shellRoom, ir.boxes),
+    solids: solidsOf(shellRoom),
     sunShafts: [],
     playableMeta: emitPlayableInteriorMeta(shellRoom, ir, []),
   });
