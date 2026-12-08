@@ -94,7 +94,8 @@ structure tavern {
           on = west; size = (1, 2); height = 0.25b; step_facing = east;
           alcove snug_niche { kind = display; wall = west; width = 1; height = 2; }
         }
-        alcove snug_hearth_niche { kind = display; wall = north; width = 1; height = 2; }
+        alcove snug_hearth_niche { kind = fireplace; wall = north; width = 1; height = 2; }
+        wall_shelf snug_shelf { on = north; size = (1, 1); }
         centerpiece {
           on = east;
           table snug_table { size = (2, 1); }

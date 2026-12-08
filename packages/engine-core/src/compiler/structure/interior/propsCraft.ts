@@ -1,5 +1,67 @@
 import type { CraftPropKind } from './contract';
-import { toBoxes, type LocalBoxDraft, type StyleMaterials } from './propsGeo';
+import { toBoxes, type BoxRow, type LocalBoxDraft, type StyleMaterials } from './propsGeo';
+
+const fireplaceMantelRows = (w16: number, mat: StyleMaterials): BoxRow[] => [
+  ['corbel_l', 0.4, 19.5, 2.2, 3.8, 22.0, 4.2, mat.trim],
+  ['corbel_r', w16 - 3.8, 19.5, 2.2, w16 - 0.4, 22.0, 4.2, mat.trim],
+  ['kettle_arm', 4.0, 17.5, 6.8, w16 * 0.5 + 0.8, 18.3, 7.6, mat.metal],
+  ['kettle_body', w16 * 0.5 - 2.0, 12.2, 5.4, w16 * 0.5 + 2.0, 15.8, 9.4, mat.metal],
+  ['mantle', 0, 22, 1.6, w16, 25, 16, mat.wood],
+  ['mantle_trim', 0.5, 21.4, 2.2, w16 - 0.5, 22, 3.2, mat.metal],
+  ['mantle_cand_l', 1.4, 25.0, 2.6, 2.8, 27.4, 4.0, 'gold_block'],
+  ['mantle_fl_l', 1.7, 27.4, 2.9, 2.5, 28.5, 3.7, 'hearth_ember', 'emissive', mat.emberCoreColor],
+  ['mantle_cand_r', w16 - 2.8, 25.0, 2.6, w16 - 1.4, 27.4, 4.0, 'gold_block'],
+  [
+    'mantle_fl_r',
+    w16 - 2.5,
+    27.4,
+    2.9,
+    w16 - 1.7,
+    28.5,
+    3.7,
+    'hearth_ember',
+    'emissive',
+    mat.emberCoreColor,
+  ],
+  ['hood', 1.8, 25, 6.0, w16 - 1.8, 30.5, 16, mat.stone],
+  ['hood_upper', 3.4, 30.5, 7.8, w16 - 3.4, 36.0, 16, 'deepslate_bricks'],
+  ['hood_crown', 2.6, 36.0, 7.0, w16 - 2.6, 37.8, 16, mat.stone],
+];
+
+export const buildFireplaceBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] => {
+  const [st, mt, dw] = [mat.stone, mat.metal, mat.darkWood];
+  return toBoxes([
+    ['hearth', 0, 0, 0, w16, 2.2, 16, st],
+    ['hearth_lip', 1.2, 2.2, 1.0, w16 - 1.2, 3.2, 15.0, st],
+    ['kerb_l', 0.4, 2.2, 0.8, 2.0, 3.6, 4.2, st],
+    ['kerb_r', w16 - 2.0, 2.2, 0.8, w16 - 0.4, 3.6, 4.2, st],
+    ['jamb_l', 0, 3.2, 4, 4, 22, 16, st],
+    ['jamb_r', w16 - 4, 3.2, 4, w16, 22, 16, st],
+    ['fireback', 4, 3.2, 12.2, w16 - 4, 22, 16, dw],
+    ['fireback_rib', 5, 6.0, 11.5, w16 - 5, 19.0, 12.2, st],
+    ['andiron_l', 4.6, 3.2, 5.0, 5.6, 5.4, 10.8, mt],
+    ['andiron_r', w16 - 5.6, 3.2, 5.0, w16 - 4.6, 5.4, 10.8, mt],
+    ['grate_rail', 4.6, 4.4, 5.4, w16 - 4.6, 5.0, 6.0, mt],
+    ['grate_back', 4.6, 4.4, 9.6, w16 - 4.6, 5.0, 10.2, mt],
+    ['log_a', 5.2, 4.8, 6.4, w16 - 5.2, 6.4, 8.2, dw],
+    ['log_b', 6.0, 5.2, 8.0, w16 - 6.0, 6.8, 9.8, dw],
+    ['embers', 5.2, 3.2, 6.0, w16 - 5.2, 5.0, 11.6, 'hearth_ember', 'emissive', mat.emberColor],
+    ['flame', 6.4, 6.4, 7.2, w16 - 6.4, 11.6, 10.4, 'hearth_ember', 'emissive', mat.emberColor],
+    [
+      'flame_core',
+      7.4,
+      7.0,
+      7.8,
+      w16 - 7.4,
+      10.0,
+      9.8,
+      'hearth_ember',
+      'emissive',
+      mat.emberCoreColor,
+    ],
+    ...fireplaceMantelRows(w16, mat),
+  ]);
+};
 
 export const buildCookingStoveBoxes = (
   w16: number,
@@ -30,7 +92,9 @@ export const buildCookingStoveBoxes = (
     ['kettle_body', 4.2, 15.2, 4.6, 9.2, 19.4, 9.6, mt],
     ['kettle_lid', 4.8, 19.4, 5.2, 8.6, 20.4, 9.0, 'copper_block'],
     ['pan_base', w16 - 8.2, 15.2, 5.2, w16 - 4.0, 16.8, 9.4, 'copper_block'],
-    ['flue_hood', 2.0, 23.0, 6.0, w16 - 2.0, 30.0, 15.6, st],
+    ['herb_hang', 1.4, 18.2, 9.2, 3.4, 22.6, 11.2, 'leaves'],
+    ['flue_hood', 2.0, 23.0, 6.0, w16 - 2.0, 29.0, 15.6, st],
+    ['flue_chimney', 3.6, 29.0, 8.2, w16 - 3.6, 36.0, 15.6, 'deepslate_bricks'],
   ]);
 };
 
@@ -135,6 +199,8 @@ export const buildToolRackBoxes = (w16: number, mat: StyleMaterials): readonly L
     ['hammer_h', 6.4, 6.5, 13.4, 7.6, 16.5, 14.4, mat.wood],
     ['hammer_hd', 5.4, 15.2, 12.8, 8.6, 17.4, 14.6, mat.metal],
     ['poker', 10.6, 4.8, 13.4, 11.8, 17.6, 14.4, mat.metal],
+    ['sword_blade', 12.4, 6.0, 13.2, 13.4, 16.6, 14.2, 'iron_block'],
+    ['sword_guard', 11.4, 15.6, 13.0, 14.4, 16.4, 14.4, 'gold_block'],
     ['horseshoe', w16 - 4.0, 10.6, 13.2, w16 - 1.6, 13.2, 14.4, mat.metal],
   ]);
 
@@ -162,6 +228,7 @@ export const buildAnvilBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =
     ['anvil_face', 2.2, 12.2, 4.2, 12.8, 15.0, 11.8, mat.metal],
     ['anvil_horn', 12.8, 12.8, 6.2, 15.6, 14.8, 9.8, mat.metal],
     ['hammer', 4.6, 15.0, 5.8, 9.2, 16.2, 7.2, mat.wood],
+    ['hot_ingot', 8.8, 15.0, 8.2, 12.0, 16.0, 10.0, 'hearth_ember', 'emissive', mat.emberColor],
   ]);
 
 export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>

@@ -24,13 +24,12 @@ import {
   type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
-import { buildCraftPropBoxes, isCraftPropKind } from './propsCraft';
+import { buildCraftPropBoxes, buildFireplaceBoxes, isCraftPropKind } from './propsCraft';
 import {
   buildBedBoxes,
   buildCeilingLightBoxes,
   buildChairBoxes,
   buildCushionBoxes,
-  buildFireplaceBoxes,
   buildNightstandBoxes,
   buildRugBoxes,
   buildShelvingBoxes,
@@ -167,7 +166,7 @@ const PROP_DRAFT_BUILDERS: Readonly<
   low_table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style),
   counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style),
   l_counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style),
-  sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
+  sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style),
   chair: (c) => buildChairBoxes(c.mat, false),
   swivel_chair: (c) => buildChairBoxes(c.mat, true),
   stool: (c) => buildStoolBoxes(c.mat),

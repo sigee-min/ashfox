@@ -82,7 +82,7 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove shop_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove shop_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
         corner {
           on = nw;
           cabinet { size = (1, 1); }

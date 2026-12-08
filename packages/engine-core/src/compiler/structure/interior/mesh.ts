@@ -18,7 +18,7 @@ import {
 } from './meshOcclusion';
 import type { CompiledInteriorRoom } from './types';
 import { linearTintFromHex } from '../../../textures/colorSpace';
-import { bakeSubVoxelContactAo } from './contactAo';
+import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
 import { DIRS6 } from '../gridQuery';
 import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
@@ -128,6 +128,7 @@ const buildFaceBuffers = (
   dir: CubeFaceDirection,
   f: number,
   ao24: Float32Array,
+  warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
   sin: number,
@@ -151,9 +152,10 @@ const buildFaceBuffers = (
     pos12[k + 1] = ry / U;
     pos12[k + 2] = rz / U - hd;
     const ao = ao24[f * 4 + c]!;
-    col12[k] = ao * tr;
-    col12[k + 1] = ao * tg;
-    col12[k + 2] = ao * tb;
+    const w = warm24 ? warm24[f * 4 + c]! : 0;
+    col12[k] = clamp01((ao + w * 0.72) * tr);
+    col12[k + 1] = clamp01((ao + w * 0.44) * tg);
+    col12[k + 2] = clamp01((ao + w * 0.14) * tb);
   }
   return { pos12, col12, rnx, rny, rnz };
 };
@@ -209,6 +211,7 @@ const emitFaceQuad = (
   box: SubVoxelBoxIR,
   f: number,
   ao24: Float32Array,
+  warm24: Float32Array | undefined,
   tint: readonly [number, number, number] | null,
   cos: number,
   sin: number,
@@ -227,7 +230,19 @@ const emitFaceQuad = (
     for (const [a0, a1, tileA] of uSegs) {
       if (!isRotated && isSubQuadOccluded(ctx, box, dir, clampedToY, a0, a1, b0, b1)) continue;
       if (!faceBuf) {
-        faceBuf = buildFaceBuffers(box, dir, f, ao24, tint, cos, sin, ctx.hw, ctx.hd, clampedToY);
+        faceBuf = buildFaceBuffers(
+          box,
+          dir,
+          f,
+          ao24,
+          warm24,
+          tint,
+          cos,
+          sin,
+          ctx.hw,
+          ctx.hd,
+          clampedToY,
+        );
       }
       const [s0, s1, uL, uR] = tileSpanU(a0, a1, tileA, proj);
       emitSubQuad(batch, faceBuf.pos12, faceBuf.col12, faceBuf.rnx, faceBuf.rny, faceBuf.rnz, [
@@ -248,6 +263,7 @@ const emitBoxQuads = (
   batch: BatchDraft,
   box: SubVoxelBoxIR,
   ao24: Float32Array,
+  warm24: Float32Array | undefined,
   ctx: RoomMeshCtx,
 ): void => {
   if (box.from_16[1] / U >= ctx.maxY) return;
@@ -260,7 +276,7 @@ const emitBoxQuads = (
   for (let f = 0; f < 6; f += 1) {
     if ((skipMask & (1 << f)) !== 0) continue;
     if (f === 5 && isRotated && isRotatedDownOccluded(ctx.occ, box, ctx.floorY)) continue;
-    emitFaceQuad(batch, box, f, ao24, tint, cos, sin, clampedToY, isRotated, ctx);
+    emitFaceQuad(batch, box, f, ao24, warm24, tint, cos, sin, clampedToY, isRotated, ctx);
   }
 };
 
@@ -310,6 +326,7 @@ export const emitInteriorBakedMeshes = (
   const extraInstances: StructurePropInstance[] = [];
   for (const room of interiors) {
     const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength, lighting);
+    const warmLight = bakeSubVoxelWarmLight(room.ir);
     const partitions = room.ir.boxes.filter(
       (b) =>
         b.layer === 'opaque' &&
@@ -330,7 +347,7 @@ export const emitInteriorBakedMeshes = (
       const layer = box.layer as StructureBakedBatch['layer'];
       const tileId =
         layer === 'translucent' && box.tile_id === 'glass' ? 'stained_glass' : box.tile_id;
-      emitBoxQuads(batches.get(layer, tileId), box, ao, roomCtx);
+      emitBoxQuads(batches.get(layer, tileId), box, ao, warmLight.get(box.id), roomCtx);
     }
     emitRoomMounts(room, customModels, hw, hd, maxY, extraInstances);
   }
