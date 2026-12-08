@@ -43,7 +43,8 @@ export const verifyPcm = (bytes: Uint8Array, frames: number, channels: 1 | 2 = 1
   decodeCheckedPcm16(bytes, frames, channels);
 };
 
-export const pcmStatistics = (bytes: Uint8Array, frames: number, channels: 1 | 2 = 1) => {
+/** Validate the WAV and its declared dimensions before measuring the decoded samples. */
+export const measureVerifiedPcm = (bytes: Uint8Array, frames: number, channels: 1 | 2) => {
   const decoded = decodeCheckedPcm16(bytes, frames, channels);
   return measure(decoded.pcm, decoded.channels);
 };
