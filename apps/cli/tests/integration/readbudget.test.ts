@@ -64,20 +64,96 @@ const makeStdSource = (byteLength: number): string => {
   return header + 'x'.repeat(byteLength - header.length);
 };
 
-const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
-  const original = Buffer.allocUnsafe;
+const makeCrlfStdSource = (rawByteLength: number, crlfCount: number): string => {
+  const prefix = `ashfox 1\r\n${'//\r\n'.repeat(crlfCount - 1)}// `;
+  assert.ok(crlfCount >= 1 && rawByteLength >= prefix.length);
+  return prefix + 'x'.repeat(rawByteLength - prefix.length);
+};
+
+interface PeakAllocMeasurement<T> {
+  readonly result: T;
+  readonly peakLiveBytes: number;
+}
+
+const measurePeakLiveBufferAlloc = <T>(fn: () => T): PeakAllocMeasurement<T> => {
+  const origAllocUnsafe = Buffer.allocUnsafe;
+  const origAlloc = Buffer.alloc;
+  const origConcat = Buffer.concat;
+  const origArrayBuffer = globalThis.ArrayBuffer;
+  const origResize = Reflect.get(origArrayBuffer.prototype, 'resize') as
+    ((this: ArrayBuffer, newLen: number) => void) | undefined;
+  const tracked = new Map<ArrayBuffer, number>();
+  let liveBytes = 0;
+  let peakLiveBytes = 0;
+  const recordDelta = (delta: number): void => {
+    liveBytes += delta;
+    if (liveBytes > peakLiveBytes) peakLiveBytes = liveBytes;
+  };
   Reflect.set(Buffer, 'allocUnsafe', (size: number) => {
-    assert.ok(
-      size <= maxAllowedBytes,
-      `Buffer.allocUnsafe(${size}) exceeded read budget ${maxAllowedBytes}`,
-    );
-    return original(size);
+    recordDelta(size);
+    return origAllocUnsafe(size);
   });
-  try {
-    return fn();
-  } finally {
-    Reflect.set(Buffer, 'allocUnsafe', original);
+  Reflect.set(
+    Buffer,
+    'alloc',
+    (size: number, fill?: string | Uint8Array | number, enc?: BufferEncoding) => {
+      recordDelta(size);
+      return origAlloc(size, fill, enc);
+    },
+  );
+  Reflect.set(Buffer, 'concat', (list: readonly Uint8Array[], totalLength?: number) => {
+    const length = totalLength ?? list.reduce((sum, item) => sum + item.byteLength, 0);
+    recordDelta(length);
+    return origConcat(list, totalLength);
+  });
+  Reflect.set(
+    globalThis,
+    'ArrayBuffer',
+    new Proxy(origArrayBuffer, {
+      construct(target, args, newTarget) {
+        const ab = Reflect.construct(
+          target,
+          args,
+          newTarget === globalThis.ArrayBuffer ? target : newTarget,
+        ) as ArrayBuffer;
+        tracked.set(ab, ab.byteLength);
+        recordDelta(ab.byteLength);
+        return ab;
+      },
+    }),
+  );
+  if (origResize) {
+    Reflect.set(
+      origArrayBuffer.prototype,
+      'resize',
+      function resizeTracked(this: ArrayBuffer, newLen: number) {
+        origResize.call(this, newLen);
+        const prev = tracked.get(this);
+        if (prev !== undefined) {
+          tracked.set(this, newLen);
+          recordDelta(newLen - prev);
+        }
+      },
+    );
   }
+  try {
+    return { result: fn(), peakLiveBytes };
+  } finally {
+    Reflect.set(Buffer, 'allocUnsafe', origAllocUnsafe);
+    Reflect.set(Buffer, 'alloc', origAlloc);
+    Reflect.set(Buffer, 'concat', origConcat);
+    Reflect.set(globalThis, 'ArrayBuffer', origArrayBuffer);
+    if (origResize) Reflect.set(origArrayBuffer.prototype, 'resize', origResize);
+  }
+};
+
+const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
+  const { result, peakLiveBytes } = measurePeakLiveBufferAlloc(fn);
+  assert.ok(
+    peakLiveBytes <= maxAllowedBytes,
+    `peak live buffer allocation ${peakLiveBytes} exceeded read budget ${maxAllowedBytes}`,
+  );
+  return result;
 };
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-read-budget-'));
@@ -115,6 +191,47 @@ try {
     withReportedFstatSize(63, () => readRegularFileBounded(exactFile, 63)),
   );
   assert.equal(grownPastExact.status, 'over-budget');
+
+  // Growth-path peak live buffer allocation across multiple 64 KiB chunks and near-limit growth.
+  const multiChunkLimit = 256 * 1024;
+  const multiChunkData = Buffer.alloc(multiChunkLimit);
+  for (let i = 0; i < multiChunkLimit; i++) multiChunkData[i] = (i * 31) & 0xff;
+  const multiChunkFile = path.join(temp, 'grown-256k.bin');
+  fs.writeFileSync(multiChunkFile, multiChunkData);
+
+  const multiChunkRead = measurePeakLiveBufferAlloc(() =>
+    withReportedFstatSize(32, () => readRegularFileBounded(multiChunkFile, multiChunkLimit)),
+  );
+  assert.equal(multiChunkRead.result.status, 'ok');
+  assert.equal(Buffer.compare(multiChunkRead.result.bytes, multiChunkData), 0);
+  assert.ok(multiChunkRead.peakLiveBytes > 0, 'growth tracker observed buffer allocation');
+  assert.ok(
+    multiChunkRead.peakLiveBytes <= multiChunkLimit,
+    `growth peak live allocation ${multiChunkRead.peakLiveBytes} exceeded ${multiChunkLimit}`,
+  );
+
+  const nearLimitRead = measurePeakLiveBufferAlloc(() =>
+    withReportedFstatSize(multiChunkLimit - 1, () =>
+      readRegularFileBounded(multiChunkFile, multiChunkLimit),
+    ),
+  );
+  assert.equal(nearLimitRead.result.status, 'ok');
+  assert.equal(Buffer.compare(nearLimitRead.result.bytes, multiChunkData), 0);
+  assert.ok(
+    nearLimitRead.peakLiveBytes <= multiChunkLimit,
+    `near-limit growth peak live allocation ${nearLimitRead.peakLiveBytes} exceeded ${multiChunkLimit}`,
+  );
+
+  const multiChunkOverFile = path.join(temp, 'grown-256k-plus1.bin');
+  fs.writeFileSync(multiChunkOverFile, Buffer.concat([multiChunkData, Buffer.from([0x7f])]));
+  const multiChunkOver = measurePeakLiveBufferAlloc(() =>
+    withReportedFstatSize(32, () => readRegularFileBounded(multiChunkOverFile, multiChunkLimit)),
+  );
+  assert.equal(multiChunkOver.result.status, 'over-budget');
+  assert.ok(
+    multiChunkOver.peakLiveBytes <= multiChunkLimit,
+    `over-budget growth peak live allocation ${multiChunkOver.peakLiveBytes} exceeded ${multiChunkLimit}`,
+  );
 
   // 2. Disk cache: exact boundary hit and 1-byte over-budget miss for JSON and binary entries.
   const cacheDir = path.join(temp, 'cache');
@@ -217,6 +334,31 @@ try {
   );
   assertBudgetFailure(
     () => withReportedFstatSize(64, () => resolveEffectiveStdLibraries(new Map(), [stdAggWs])),
+    'library/std/test/b.ashfox',
+  );
+
+  // Two-file CRLF boundary: raw total exceeds MAX_STD_BYTES while normalized LF total fits.
+  const stdCrlfWs = path.join(temp, 'std-crlf');
+  fs.mkdirSync(path.join(stdCrlfWs, 'library/std/test'), { recursive: true });
+  const crlfA = makeCrlfStdSource(MAX_STD_BYTES / 2, 64);
+  const crlfBExact = makeCrlfStdSource(MAX_STD_BYTES / 2, 64);
+  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/a.ashfox'), crlfA, 'utf8');
+  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/b.ashfox'), crlfBExact, 'utf8');
+  const crlfExact = resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]);
+  assert.equal(crlfExact.size, 2);
+  assert.equal(crlfExact.get('std/test/a'), crlfA.replaceAll('\r\n', '\n'));
+  assert.equal(crlfExact.get('std/test/b'), crlfBExact.replaceAll('\r\n', '\n'));
+
+  const crlfBOver = makeCrlfStdSource(MAX_STD_BYTES / 2 + 1, 64);
+  assert.ok(
+    Buffer.byteLength(crlfA.replaceAll('\r\n', '\n')) +
+      Buffer.byteLength(crlfBOver.replaceAll('\r\n', '\n')) <
+      MAX_STD_BYTES,
+    'normalized LF total fits under MAX_STD_BYTES',
+  );
+  fs.writeFileSync(path.join(stdCrlfWs, 'library/std/test/b.ashfox'), crlfBOver, 'utf8');
+  assertBudgetFailure(
+    () => resolveEffectiveStdLibraries(new Map(), [stdCrlfWs]),
     'library/std/test/b.ashfox',
   );
 

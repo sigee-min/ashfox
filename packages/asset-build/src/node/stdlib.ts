@@ -82,7 +82,8 @@ const findRepoLibraryRoot = (): string | null => {
 interface StdWalkState {
   readonly baseDir: string;
   readonly entries: Array<readonly [string, string]>;
-  bytes: number;
+  rawBytes: number;
+  normalizedBytes: number;
 }
 
 const isSymlinkError = (error: unknown): boolean =>
@@ -96,17 +97,21 @@ const recordStdFile = (state: StdWalkState, relative: string): void => {
   if (state.entries.length >= MAX_STD_FILES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
-  const remainingBytes = MAX_STD_BYTES - state.bytes;
-  const file = readRegularFileBounded(contained(state.baseDir, relative), remainingBytes);
+  const remainingRawBytes = MAX_STD_BYTES - state.rawBytes;
+  const file = readRegularFileBounded(contained(state.baseDir, relative), remainingRawBytes);
   if (file.status === 'over-budget') throw new BuildFailure('source.budget', logicalPath);
   if (file.status === 'not-file') throw new BuildFailure('source.file', logicalPath);
   if (file.status === 'open-error') {
     if (isSymlinkError(file.error)) throw new BuildFailure('source.symlink', logicalPath);
     throw file.error;
   }
+  state.rawBytes += file.bytes.byteLength;
+  if (state.rawBytes > MAX_STD_BYTES) {
+    throw new BuildFailure('source.budget', logicalPath);
+  }
   const source = canonicalSourceNewlines(file.bytes.toString('utf8'));
-  state.bytes += Buffer.byteLength(source);
-  if (state.bytes > MAX_STD_BYTES) {
+  state.normalizedBytes += Buffer.byteLength(source);
+  if (state.normalizedBytes > MAX_STD_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
   state.entries.push([spec, source]);
@@ -130,7 +135,7 @@ const readStdDirectoryMap = (stdDir: string): ReadonlyMap<string, string> => {
   if (!fs.existsSync(stdDir)) return new Map();
   noLinks(stdDir);
   if (!fs.statSync(stdDir).isDirectory()) return new Map();
-  const state: StdWalkState = { baseDir: stdDir, entries: [], bytes: 0 };
+  const state: StdWalkState = { baseDir: stdDir, entries: [], rawBytes: 0, normalizedBytes: 0 };
   walkStdDir(state, '');
   state.entries.sort((a, b) => compareText(a[0], b[0]));
   return new Map(state.entries);

@@ -3,6 +3,10 @@ import * as fs from 'node:fs';
 const PROBE_BYTE = Buffer.allocUnsafe(1);
 const GROWTH_CHUNK_BYTES = 64 * 1024;
 
+interface ResizableArrayBuffer extends ArrayBuffer {
+  resize(newByteLength: number): void;
+}
+
 type BoundedReadResult =
   | { readonly status: 'ok'; readonly bytes: Buffer; readonly mtimeMs: number }
   | { readonly status: 'truncated'; readonly bytes: Buffer; readonly mtimeMs: number }
@@ -10,40 +14,58 @@ type BoundedReadResult =
   | { readonly status: 'not-file' }
   | { readonly status: 'open-error'; readonly error: unknown };
 
-const readExactOrShort = (
-  fd: number,
-  targetSize: number,
-): { readonly bytes: Buffer; readonly read: number } => {
-  const bytes = Buffer.allocUnsafe(targetSize);
+const allocateResizableBuffer = (
+  initialLength: number,
+  maxByteLength: number,
+): ResizableArrayBuffer => {
+  const created: unknown = Reflect.construct(ArrayBuffer, [initialLength, { maxByteLength }]);
+  return created as ResizableArrayBuffer;
+};
+
+const readExactOrShort = (fd: number, bytes: Buffer, targetSize: number): number => {
   let offset = 0;
   while (offset < targetSize) {
     const n = fs.readSync(fd, bytes, offset, targetSize - offset, null);
     if (n <= 0) break;
     offset += n;
   }
-  return { bytes, read: offset };
+  return offset;
 };
 
 const readGrowthWithinLimit = (
   fd: number,
-  initial: Buffer,
+  backing: ResizableArrayBuffer,
+  bytes: Buffer,
+  initialLength: number,
   firstExtraByte: number,
   maxBytes: number,
 ): Buffer | null => {
-  let remaining = maxBytes - initial.byteLength;
-  if (remaining <= 0) return null;
-  const chunks: Buffer[] = [initial, Buffer.from([firstExtraByte])];
-  let total = initial.byteLength + 1;
-  remaining -= 1;
-  while (remaining > 0) {
-    const chunk = Buffer.allocUnsafe(Math.min(remaining, GROWTH_CHUNK_BYTES));
-    const n = fs.readSync(fd, chunk, 0, chunk.byteLength, null);
-    if (n <= 0) return Buffer.concat(chunks, total);
-    chunks.push(n === chunk.byteLength ? chunk : chunk.subarray(0, n));
-    total += n;
-    remaining -= n;
+  if (initialLength >= maxBytes) {
+    backing.resize(0);
+    return null;
   }
-  return fs.readSync(fd, PROBE_BYTE, 0, 1, null) > 0 ? null : Buffer.concat(chunks, total);
+  let capacity = Math.min(maxBytes, initialLength + GROWTH_CHUNK_BYTES);
+  backing.resize(capacity);
+  bytes[initialLength] = firstExtraByte;
+  let total = initialLength + 1;
+  while (total < maxBytes) {
+    if (total === capacity) {
+      capacity = Math.min(maxBytes, capacity + GROWTH_CHUNK_BYTES);
+      backing.resize(capacity);
+    }
+    const n = fs.readSync(fd, bytes, total, capacity - total, null);
+    if (n <= 0) {
+      backing.resize(total);
+      return bytes;
+    }
+    total += n;
+  }
+  if (fs.readSync(fd, PROBE_BYTE, 0, 1, null) > 0) {
+    backing.resize(0);
+    return null;
+  }
+  backing.resize(total);
+  return bytes;
 };
 
 /**
@@ -53,6 +75,7 @@ const readGrowthWithinLimit = (
  */
 export const readRegularFileBounded = (target: string, maxBytes: number): BoundedReadResult => {
   if (!Number.isFinite(maxBytes) || maxBytes < 0) return { status: 'over-budget' };
+  const limit = Math.floor(maxBytes);
   let fd: number;
   try {
     fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -62,15 +85,18 @@ export const readRegularFileBounded = (target: string, maxBytes: number): Bounde
   try {
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return { status: 'not-file' };
-    if (stat.size > maxBytes) return { status: 'over-budget' };
-    const { bytes, read } = readExactOrShort(fd, stat.size);
+    if (stat.size > limit) return { status: 'over-budget' };
+    const backing = allocateResizableBuffer(stat.size, limit);
+    const bytes = Buffer.from(backing);
+    const read = readExactOrShort(fd, bytes, stat.size);
     if (read < stat.size) {
-      return { status: 'truncated', bytes: bytes.subarray(0, read), mtimeMs: stat.mtimeMs };
+      backing.resize(read);
+      return { status: 'truncated', bytes, mtimeMs: stat.mtimeMs };
     }
     if (fs.readSync(fd, PROBE_BYTE, 0, 1, null) <= 0) {
       return { status: 'ok', bytes, mtimeMs: stat.mtimeMs };
     }
-    const grown = readGrowthWithinLimit(fd, bytes, PROBE_BYTE[0]!, maxBytes);
+    const grown = readGrowthWithinLimit(fd, backing, bytes, stat.size, PROBE_BYTE[0]!, limit);
     return grown
       ? { status: 'ok', bytes: grown, mtimeMs: stat.mtimeMs }
       : { status: 'over-budget' };
