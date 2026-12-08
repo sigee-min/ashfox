@@ -50,13 +50,13 @@ jobs:
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
+      - run: npm run build:cli
       - name: Cache docs delivery outputs
         id: docs-delivery-cache
         uses: actions/cache@v6.1.0
         with:
           path: dist/docs-delivery
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('package.json', 'package-lock.json', 'apps/cli/build.js', 'apps/cli/src/**', 'packages/internal-contracts/src/**', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
-      - run: npm run build:cli
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
       - name: Run quality gates in parallel
         shell: bash
         env:

@@ -6,7 +6,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { unzipSync } = require('fflate');
-const { ASHFOX_GENERATED_DIRS } = require('../shared');
+const { ASHFOX_GENERATED_DIRS, sha256 } = require('../shared');
 
 const GENERATED_PATTERN = new RegExp(
   `(^|/)(${ASHFOX_GENERATED_DIRS.filter((d) => d !== '.ashfox-cache')
@@ -118,16 +118,17 @@ const main = async () => {
       assert.ok(fs.existsSync(path.join(webGameDir, required)), `web-game missing ${required}`);
     }
     await install(starter);
+    const packagedCli = path.join(starter, 'node_modules/@ashfox/cli/dist/ashfox.cjs');
+    assert.equal(
+      sha256(fs.readFileSync(packagedCli)),
+      sha256(fs.readFileSync(path.join(root, 'apps/cli/dist/ashfox.cjs'))),
+      'docs delivery must package the current CLI build',
+    );
     const [, checkedShowcaseRaw] = await Promise.all([
       verifyStarterExports(starter),
       run(
         process.execPath,
-        [
-          path.join(starter, 'node_modules/@ashfox/cli/dist/ashfox.cjs'),
-          'check',
-          path.join(showcaseDir, '.ashfoxworkspace'),
-          '--json',
-        ],
+        [packagedCli, 'check', path.join(showcaseDir, '.ashfoxworkspace'), '--json'],
         starter,
         {
           env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '1' },
@@ -137,7 +138,7 @@ const main = async () => {
       run(process.execPath, ['build.mjs'], webGameDir, {
         env: {
           ...process.env,
-          ASHFOX_CLI: path.join(starter, 'node_modules/@ashfox/cli/dist/ashfox.cjs'),
+          ASHFOX_CLI: packagedCli,
         },
       }),
     ]);
