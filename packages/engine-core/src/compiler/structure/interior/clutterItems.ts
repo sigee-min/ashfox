@@ -7,38 +7,96 @@ export interface ClutterItemSpec {
   readonly drafts: readonly LocalBoxDraft[];
 }
 
+export type SurfaceFunction =
+  | 'dining_table'
+  | 'bar_counter'
+  | 'shop_counter'
+  | 'kitchen_prep'
+  | 'smithy_bench'
+  | 'nightstand'
+  | 'desk'
+  | 'shelf_cabinet'
+  | 'mantel'
+  | 'tech_console';
+
 export const CLUTTER_PALETTES = {
   rustic: [
+    'trencher_plate',
+    'tankard',
+    'bread_loaf',
     'ceramic_pitcher',
     'wooden_bowl',
     'candle_stub',
     'stacked_tomes',
     'folded_linen',
     'herb_jar',
+    'ledger_coins',
+    'cutting_board',
+    'smithy_tools',
+    'iron_ingots',
+    'water_jug',
+    'parchment_ink',
+    'spice_jars',
+    'brass_scales',
+    'craft_wares',
   ],
   nordic: [
+    'trencher_plate',
+    'tankard',
+    'bread_loaf',
     'wooden_bowl',
     'folded_linen',
     'candle_stub',
     'ceramic_pitcher',
     'stacked_tomes',
     'herb_jar',
+    'water_jug',
+    'parchment_ink',
   ],
   japanese: ['lacquer_tray', 'ceramic_vase', 'rolled_scroll', 'bonsai_dish', 'paper_lantern'],
   modern: ['minimal_books', 'coffee_carafe', 'desk_planter', 'table_lamp', 'photo_stand'],
   scifi: ['datapad', 'sample_canister', 'holo_puck', 'tool_tray', 'diag_beacon'],
-  gothic: ['brass_candlestick', 'apothecary_vials', 'astrolabe', 'stacked_tomes', 'rolled_scroll'],
-  industrial: ['coiled_gauges', 'tool_tray', 'coffee_carafe', 'candle_stub', 'minimal_books'],
+  gothic: [
+    'brass_candlestick',
+    'apothecary_vials',
+    'astrolabe',
+    'stacked_tomes',
+    'rolled_scroll',
+    'parchment_ink',
+  ],
+  industrial: [
+    'smithy_tools',
+    'iron_ingots',
+    'coiled_gauges',
+    'tool_tray',
+    'tankard',
+    'candle_stub',
+  ],
   desert: [
     'terracotta_amphora',
     'incense_brazier',
     'rolled_scroll',
     'brass_candlestick',
     'wooden_bowl',
+    'spice_jars',
   ],
 } as const satisfies Readonly<Record<StyleDnaArch, readonly string[]>>;
 
 export type ClutterKind = (typeof CLUTTER_PALETTES)[StyleDnaArch][number];
+
+/** Curated clutter pools keyed strictly by surface function (hard-cuts generic style bag). */
+export const SURFACE_FUNCTION_POOLS: Readonly<Record<SurfaceFunction, readonly ClutterKind[]>> = {
+  dining_table: ['trencher_plate', 'tankard', 'bread_loaf', 'candle_stub', 'ceramic_pitcher'],
+  bar_counter: ['ceramic_pitcher', 'tankard', 'ledger_coins', 'candle_stub'],
+  shop_counter: ['brass_scales', 'ledger_coins', 'craft_wares', 'ceramic_pitcher', 'candle_stub'],
+  kitchen_prep: ['cutting_board', 'wooden_bowl', 'herb_jar', 'spice_jars', 'bread_loaf'],
+  smithy_bench: ['smithy_tools', 'iron_ingots', 'tool_tray', 'candle_stub'],
+  nightstand: ['candle_stub', 'stacked_tomes', 'water_jug'],
+  desk: ['parchment_ink', 'stacked_tomes', 'rolled_scroll', 'candle_stub'],
+  shelf_cabinet: ['stacked_tomes', 'herb_jar', 'folded_linen', 'ceramic_pitcher', 'spice_jars'],
+  mantel: ['brass_candlestick', 'ceramic_pitcher', 'herb_jar', 'stacked_tomes'],
+  tech_console: ['datapad', 'holo_puck', 'sample_canister', 'diag_beacon'],
+};
 
 const item = (
   w: number,
@@ -218,7 +276,85 @@ const forgeClutterItem = (kind: ClutterKind, m: StyleMaterials): ClutterItemSpec
   return map[kind] ?? map.incense_brazier!;
 };
 
+const craftClutterItem = (kind: ClutterKind, m: StyleMaterials): ClutterItemSpec | null => {
+  const map: Partial<Record<ClutterKind, ClutterItemSpec>> = {
+    trencher_plate: item(3.6, 3.6, false, [
+      ['trencher', 0.2, 0, 0.2, 3.4, 0.6, 3.4, m.wood],
+      ['food', 0.8, 0.6, 0.8, 2.8, 1.4, 2.8, 'terracotta'],
+      ['knife', 3.0, 0, 0.6, 3.5, 0.4, 3.0, m.metal],
+    ]),
+    tankard: item(2.4, 2.4, false, [
+      ['mug', 0.3, 0, 0.3, 1.9, 2.8, 1.9, m.trim],
+      ['band', 0.25, 0.9, 0.25, 1.95, 1.4, 1.95, m.metal],
+      ['handle', 1.9, 0.7, 0.8, 2.35, 2.2, 1.4, m.metal],
+    ]),
+    bread_loaf: item(3.8, 2.6, false, [
+      ['board', 0.1, 0, 0.1, 3.7, 0.45, 2.5, m.darkWood],
+      ['loaf', 0.5, 0.45, 0.4, 2.7, 1.9, 2.1, 'oak_planks'],
+      ['slice', 2.8, 0.45, 0.5, 3.4, 1.6, 2.0, 'plaster_cream'],
+    ]),
+    ledger_coins: item(4.0, 3.0, false, [
+      ['ledger', 0.1, 0, 0.2, 2.7, 0.8, 2.8, m.darkWood],
+      ['pages', 0.3, 0.8, 0.4, 2.5, 1.0, 2.6, 'plaster_cream'],
+      ['coins_a', 3.0, 0, 0.6, 3.8, 1.2, 1.4, 'gold_block'],
+      ['coins_b', 3.1, 0, 1.7, 3.9, 0.7, 2.5, 'gold_block'],
+    ]),
+    cutting_board: item(4.2, 3.0, false, [
+      ['board', 0.1, 0, 0.1, 4.1, 0.6, 2.9, m.wood],
+      ['cleaver', 2.4, 0.6, 0.5, 3.8, 0.9, 2.2, m.metal],
+      ['herbs', 0.5, 0.6, 0.6, 2.0, 1.5, 2.2, 'leaves'],
+    ]),
+    smithy_tools: item(4.2, 2.8, false, [
+      ['tongs_a', 0.2, 0, 0.4, 3.8, 0.7, 1.1, m.metal],
+      ['hammer_h', 0.4, 0, 1.6, 3.2, 0.6, 2.2, m.darkWood],
+      ['hammer_hd', 2.6, 0, 1.2, 3.9, 1.3, 2.6, m.metal],
+    ]),
+    iron_ingots: item(3.6, 2.8, false, [
+      ['ingot_a', 0.2, 0, 0.2, 3.4, 1.0, 1.3, 'iron_block'],
+      ['ingot_b', 0.2, 0, 1.5, 3.4, 1.0, 2.6, 'iron_block'],
+      ['ingot_c', 0.6, 1.0, 0.8, 3.0, 1.9, 2.0, 'iron_flue'],
+    ]),
+    water_jug: item(2.6, 2.6, false, [
+      ['jug', 0.3, 0, 0.3, 2.3, 2.6, 2.3, 'plaster_cream'],
+      ['lip', 0.7, 2.6, 0.7, 1.9, 3.5, 1.9, 'terracotta'],
+    ]),
+    parchment_ink: item(4.0, 3.0, false, [
+      ['parchment', 0.1, 0, 0.2, 2.8, 0.35, 2.8, 'plaster_cream'],
+      ['inkwell', 3.0, 0, 1.4, 3.9, 1.2, 2.3, m.metal],
+      ['quill', 3.2, 1.2, 1.6, 3.7, 3.2, 2.1, 'plaster_white'],
+    ]),
+    spice_jars: item(3.6, 2.2, false, [
+      ['jar_a', 0.2, 0, 0.3, 1.4, 2.0, 1.5, 'terracotta'],
+      ['jar_b', 1.6, 0, 0.3, 2.6, 1.8, 1.4, 'plaster_cream'],
+      ['jar_c', 2.7, 0, 0.4, 3.5, 2.2, 1.5, 'copper_block'],
+    ]),
+  };
+  return map[kind] ?? null;
+};
+
+const shopClutterItem = (kind: ClutterKind, m: StyleMaterials): ClutterItemSpec | null => {
+  if (kind === 'brass_scales') {
+    return item(4.2, 2.4, false, [
+      ['base', 1.3, 0, 0.5, 2.9, 0.6, 1.9, 'gold_block'],
+      ['pillar', 1.8, 0.6, 0.9, 2.4, 3.6, 1.5, 'gold_block'],
+      ['beam', 0.3, 3.2, 1.0, 3.9, 3.7, 1.4, 'gold_block'],
+      ['pan_l', 0.1, 1.4, 0.5, 1.3, 1.9, 1.9, 'copper_block'],
+      ['pan_r', 2.9, 1.6, 0.5, 4.1, 2.1, 1.9, 'copper_block'],
+    ]);
+  }
+  if (kind === 'craft_wares') {
+    return item(4.0, 2.8, false, [
+      ['bolt', 0.2, 0, 0.3, 2.2, 1.5, 2.5, m.fabric],
+      ['pot_a', 2.5, 0, 0.3, 3.8, 2.6, 1.6, 'terracotta'],
+      ['pot_b', 2.5, 0, 1.8, 3.7, 2.0, 2.7, 'plaster_cream'],
+    ]);
+  }
+  return null;
+};
+
 export const resolveClutterItem = (kind: ClutterKind, mat: StyleMaterials): ClutterItemSpec =>
+  craftClutterItem(kind, mat) ??
+  shopClutterItem(kind, mat) ??
   warmClutterItem(kind, mat) ??
   zenClutterItem(kind, mat) ??
   modernClutterItem(kind, mat) ??

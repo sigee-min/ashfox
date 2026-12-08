@@ -156,6 +156,19 @@ const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFac
   return [x, y, z];
 };
 
+const MICRO_DETAIL_PREFIXES = [
+  'bottle_',
+  'hoop_',
+  'mantle_',
+  'kettle_',
+  'hot_',
+  'spigot',
+  'mid_rail',
+  'handle_',
+] as const;
+const isMicroDetailTag = (tag: string): boolean =>
+  MICRO_DETAIL_PREFIXES.some((p) => tag.startsWith(p));
+
 export const finalizeLocalBoxes = (
   id: string,
   drafts: readonly LocalBoxDraft[],
@@ -191,7 +204,7 @@ export const finalizeLocalBoxes = (
       ...(b.colorTint ? { color_tint: b.colorTint } : {}),
       ...(Math.abs(rotationYDeg) > 0.01 ? { rotation_y_deg: rotationYDeg, pivot_16: pivot } : {}),
       ...(from16[1] === origin16[1] ? { contact_ao: 0.7 } : {}),
-      semantic_tag: `prop:${b.tag}`,
+      semantic_tag: isMicroDetailTag(b.tag) ? `clutter:${b.tag}` : `prop:${b.tag}`,
       ...(zoneId ? { zone_id: zoneId } : {}),
     };
   });
@@ -381,11 +394,27 @@ const sofaSideRows = (side: 'l' | 'r', w16: number, mat: StyleMaterials): BoxRow
   ];
 };
 
+const buildPewBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+  toBoxes([
+    ['cheek_l', 0.4, 0, 2.2, 2.2, 18.2, 15.6, mat.darkWood],
+    ['cheek_r', w16 - 2.2, 0, 2.2, w16 - 0.4, 18.2, 15.6, mat.darkWood],
+    ['finial_l', 0.6, 18.2, 12.8, 2.0, 20.6, 15.2, mat.trim],
+    ['finial_r', w16 - 2.0, 18.2, 12.8, w16 - 0.6, 20.6, 15.2, mat.trim],
+    ['seat_plank', 2.2, 6.8, 3.4, w16 - 2.2, 8.4, 13.8, mat.wood],
+    ['seat_cushion', 2.6, 8.4, 4.0, w16 - 2.6, 9.2, 13.0, mat.fabric],
+    ['back_panel', 2.2, 7.0, 13.8, w16 - 2.2, 16.8, 15.4, mat.darkWood],
+    ['back_rail', 2.0, 16.8, 13.4, w16 - 2.0, 18.2, 15.8, mat.trim],
+    ['kneeler', 2.4, 1.4, 1.0, w16 - 2.4, 2.8, 3.4, mat.wood],
+    ['book_ledge', 2.4, 12.6, 15.4, w16 - 2.4, 13.6, 16.0, mat.wood],
+  ]);
+
 export const buildSofaBoxes = (
   w16: number,
   mat: StyleMaterials,
   joins: JoinEdges,
+  style?: StyleDnaArch,
 ): readonly LocalBoxDraft[] => {
+  if (style === 'gothic') return buildPewBoxes(w16, mat);
   const [x0, x1] = [joins.left ? 0 : 2.5, joins.right ? w16 : w16 - 2.5];
   const mid = (x0 + x1) * 0.5;
   const rows: BoxRow[] = [

@@ -93,7 +93,7 @@ world frostspire_basin {
     profile = karst_cavern;
   }
   poi gate_lantern {
-    asset = lantern_post;
+    asset = village_lantern;
     at = (-42, 42);
     facing = east;
     scale = 1.1;
@@ -388,8 +388,8 @@ const testPoiVoxelGroundingAndClusterSpacing = (): void => {
 world poi_slope {
   terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
   region ridge { landform = continent; at = (14, 0); radius = 30; elevation = 48; climate = temperate; }
-  poi auto_y { asset = lantern_post; at = (0, 0); }
-  poi pinned_y { asset = rune_pillar; at = (2, 42, 2); }
+  poi auto_y { asset = village_lantern; at = (0, 0); }
+  poi pinned_y { asset = town_signpost; at = (2, 42, 2); }
 }`,
       'poi_slope.ashfox',
     ),

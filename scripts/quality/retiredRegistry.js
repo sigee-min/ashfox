@@ -33,6 +33,7 @@ const RETIRED_FILES = Object.freeze([
   ].map((name) => `packages/engine-core/src/export/targets/gltf/world/${name}`),
   'packages/engine-core/src/compiler/structure/interior/compoundChild.ts',
   'packages/engine-core/src/compiler/structure/ops/compound.ts',
+  'packages/engine-core/src/compiler/world/village/perimeter.ts',
   'packages/engine-core/src/compiler/world/village/synthesis.ts',
   'packages/engine-core/src/textures/procedural/leafTile.ts',
   'packages/engine-core/src/textures/procedural/worldAtlasLip.ts',

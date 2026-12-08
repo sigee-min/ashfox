@@ -38,7 +38,12 @@ interface StairEvalContext {
   readonly fail: (code: string, message: string) => never;
 }
 
-const DIR = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] } as const;
+const DIR = {
+  north: [0, -1],
+  south: [0, 1],
+  east: [1, 0],
+  west: [-1, 0],
+} as const;
 const RIGHT_DIR: Record<CardinalFacing, CardinalFacing> = {
   north: 'east',
   east: 'south',
@@ -51,6 +56,7 @@ interface StaircaseGeometry {
   readonly stepCells: readonly IntVec3[];
   readonly entryCells: readonly IntVec3[];
   readonly exitCells: readonly IntVec3[];
+  readonly railCells: readonly IntVec3[];
 }
 
 const isOutsideRoomInterior = (r: StructureRoomMeta, x: number, z: number): boolean =>
@@ -339,36 +345,43 @@ const computeSpiralGeometry = (
   const [dxl, dzl, dl] = SPIRAL_RING[topIdx]!;
   const exitFacing = dl ?? SPIRAL_RING[(topIdx + 1) % SPIRAL_RING.length]![2]!;
   pushRunSpan(exitCells, [cx + dxl, cz + dzl, input.yTo + 1, 0], exitFacing, 1, [1, 2]);
-  return { exitFacing, stepCells, entryCells, exitCells };
+  return { exitFacing, stepCells, entryCells, exitCells, railCells: [] };
 };
 
-export const computeStaircaseGeometry = (
-  input: Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width'>,
+const collectRunRailCells = (
+  out: IntVec3[],
+  seen: Set<string>,
+  blocked: ReadonlySet<string>,
+  [sx, sz, yStart, steps, width]: readonly [number, number, number, number, number],
+  facing: CardinalFacing,
+  innerRail: boolean,
+): void => {
+  const [fx, fz] = DIR[facing];
+  const [rx, rz] = DIR[RIGHT_DIR[facing]];
+  const push = (x: number, y: number, z: number): void => {
+    const key = `${x},${y},${z}`;
+    if (seen.has(key) || blocked.has(key)) return;
+    seen.add(key);
+    out.push([x, y, z]);
+  };
+  for (let i = 0; i < steps; i += 1) {
+    const y = yStart + i;
+    push(sx + fx * i - rx, y, sz + fz * i - rz);
+    push(sx + fx * i - rx, y + 1, sz + fz * i - rz);
+    if (!innerRail) continue;
+    push(sx + fx * i + rx * width, y, sz + fz * i + rz * width);
+    push(sx + fx * i + rx * width, y + 1, sz + fz * i + rz * width);
+  }
+};
+
+const computeTurnedGeometry = (
+  input: Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width' | 'rail'>,
+  rise: number,
+  entryCells: readonly IntVec3[],
 ): StaircaseGeometry => {
-  const rise = input.yTo - input.yFrom;
-  if (input.style === 'spiral') return computeSpiralGeometry(input, rise);
-  const [stepCells, entryCells, exitCells]: [IntVec3[], IntVec3[], IntVec3[]] = [[], [], []];
+  const [stepCells, exitCells, railCells]: [IntVec3[], IntVec3[], IntVec3[]] = [[], [], []];
   const [sx, sz] = input.at;
   const [fx, fz] = DIR[input.facing];
-  pushRunSpan(
-    entryCells,
-    [sx, sz, input.yFrom + 1, 0],
-    OPPOSITE[input.facing],
-    input.width,
-    [1, 2],
-    RIGHT_DIR[input.facing],
-  );
-  if (input.style === 'straight') {
-    pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [0, rise - 1]);
-    pushRunSpan(
-      exitCells,
-      [sx + fx * (rise - 1), sz + fz * (rise - 1), input.yTo + 1, 0],
-      input.facing,
-      input.width,
-      [1, 2],
-    );
-    return { exitFacing: input.facing, stepCells, entryCells, exitCells };
-  }
   const t = computeTurnedLayout(input, rise);
   pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [
     0,
@@ -388,7 +401,83 @@ export const computeStaircaseGeometry = (
   const topOx = t.secondSteps > 0 ? t.s2x + ex * (t.secondSteps - 1) : t.lx;
   const topOz = t.secondSteps > 0 ? t.s2z + ez * (t.secondSteps - 1) : t.lz;
   pushRunSpan(exitCells, [topOx, topOz, input.yTo + 1, 0], t.exitFacing, input.width, [1, 2]);
-  return { exitFacing: t.exitFacing, stepCells, entryCells, exitCells };
+  if (input.rail) {
+    const blocked = new Set(
+      [...stepCells, ...entryCells, ...exitCells].map(([x, y, z]) => `${x},${y},${z}`),
+    );
+    const seen = new Set<string>();
+    collectRunRailCells(
+      railCells,
+      seen,
+      blocked,
+      [sx, sz, input.yFrom + 1, t.firstSteps, input.width],
+      input.facing,
+      !t.uTurn,
+    );
+    collectRunRailCells(
+      railCells,
+      seen,
+      blocked,
+      [t.s2x, t.s2z, t.landY + 1, t.secondSteps, input.width],
+      t.exitFacing,
+      !t.uTurn,
+    );
+  }
+  return {
+    exitFacing: t.exitFacing,
+    stepCells,
+    entryCells,
+    exitCells,
+    railCells,
+  };
+};
+
+export const computeStaircaseGeometry = (
+  input: Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width' | 'rail'>,
+): StaircaseGeometry => {
+  const rise = input.yTo - input.yFrom;
+  if (input.style === 'spiral') return computeSpiralGeometry(input, rise);
+  const [sx, sz] = input.at;
+  const entryCells: IntVec3[] = [];
+  pushRunSpan(
+    entryCells,
+    [sx, sz, input.yFrom + 1, 0],
+    OPPOSITE[input.facing],
+    input.width,
+    [1, 2],
+    RIGHT_DIR[input.facing],
+  );
+  if (input.style !== 'straight') return computeTurnedGeometry(input, rise, entryCells);
+  const [fx, fz] = DIR[input.facing];
+  const [stepCells, exitCells, railCells]: [IntVec3[], IntVec3[], IntVec3[]] = [[], [], []];
+  pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [0, rise - 1]);
+  pushRunSpan(
+    exitCells,
+    [sx + fx * (rise - 1), sz + fz * (rise - 1), input.yTo + 1, 0],
+    input.facing,
+    input.width,
+    [1, 2],
+  );
+  if (input.rail) {
+    const blocked = new Set(
+      [...stepCells, ...entryCells, ...exitCells].map(([x, y, z]) => `${x},${y},${z}`),
+    );
+    collectRunRailCells(
+      railCells,
+      new Set(),
+      blocked,
+      [sx, sz, input.yFrom + 1, rise, input.width],
+      input.facing,
+      true,
+    );
+  }
+  return {
+    exitFacing: input.facing,
+    stepCells,
+    entryCells,
+    exitCells,
+    railCells,
+  };
 };
 
 export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): void => {

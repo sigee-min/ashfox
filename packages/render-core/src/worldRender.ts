@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
 import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers';
 import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo';
+import { createWorldLifeController } from '../../../library/sdk/three/v185/worldLife';
 import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost';
 import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount';
 import { disposeGlbTree } from './glbLoad';
@@ -15,6 +16,7 @@ export interface WorldObservationPayload {
   readonly camPos: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
   readonly fovDeg?: number;
+  readonly stage?: string;
   readonly transparent?: boolean;
 }
 
@@ -55,7 +57,9 @@ const createWorldGlbLoader = (): GLTFLoader => {
   const loader = new GLTFLoader();
   // @types/three re-exports "meshoptimizer/decoder", unresolved under moduleResolution:"Node".
   const decoder = (
-    MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
+    MeshoptModule as {
+      MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0];
+    }
   ).MeshoptDecoder;
   if (decoder) loader.setMeshoptDecoder(decoder);
   loader.setCrossOrigin('anonymous');
@@ -88,6 +92,27 @@ const buildObservationCamera = (
   return camera;
 };
 
+const drawTransparentWorld = (
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  water: ReturnType<typeof mountAshfoxWorldWater>,
+): void => {
+  const sky = scene.getObjectByName('ashfoxWorldSky');
+  if (sky) sky.visible = false;
+  scene.fog = null;
+  water.renderReflection(renderer, scene, camera);
+  renderer.setClearColor(0x000000, 0);
+  camera.layers.enable(2);
+  renderer.render(scene, camera);
+  camera.layers.disable(2);
+};
+
+const disposeObservationWorld = (root: THREE.Object3D): void => {
+  (root.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
+  disposeGlbTree(root);
+};
+
 /**
  * Renders a compiled Ashfox world bundle using the canonical `@ashfox/engine-core`
  * Three.js atmosphere, clouds, Rayleigh/Mie aerial perspective, CSM, Bloom/ACES
@@ -108,6 +133,7 @@ export const renderWorldObservation = async (
   const atmo = createAshfoxWorldAtmosphere(scene, renderer);
   const post = createAshfoxWorldPost(renderer, scene);
   let worldRoot: THREE.Group | null = null;
+  let life: ReturnType<typeof createWorldLifeController> | undefined;
   let water: ReturnType<typeof mountAshfoxWorldWater> | null = null;
 
   try {
@@ -119,32 +145,33 @@ export const renderWorldObservation = async (
     scene.add(worldRoot);
     const camera = buildObservationCamera(worldRoot, payload, width / height);
     atmo.attach(worldRoot, camera);
+    const stage = bundle.manifest.worldState?.timeStages.find(
+      (entry) => entry.stage === payload.stage,
+    );
+    if (stage) atmo.setStage(stage, { bake: true });
     atmo.setEnabled(true);
+    const state = bundle.manifest.worldState;
+    life = createWorldLifeController(worldRoot, state?.life);
+    const wind = { x: state?.weatherPresets[0]?.windSpeed ?? 0, z: 0 };
+    life.update(1, stage?.stage ?? state?.defaultStage ?? '', wind, camera.position);
     atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
-    if (transparent) {
-      const sky = scene.getObjectByName('ashfoxWorldSky');
-      if (sky) sky.visible = false;
-      scene.fog = null;
-      water.renderReflection(renderer, scene, camera);
-      renderer.setClearColor(0x000000, 0);
-      camera.layers.enable(2);
-      renderer.render(scene, camera);
-      camera.layers.disable(2);
-    } else {
+    if (transparent) drawTransparentWorld(renderer, scene, camera, water);
+    else {
       post.setEnabled(true);
       post.render(camera);
     }
-    return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1]! };
+    return {
+      mime: 'image/png',
+      data: canvas.toDataURL('image/png').split(',')[1]!,
+    };
   } finally {
+    life?.dispose();
     water?.dispose();
     post.dispose();
     atmo.dispose();
-    if (worldRoot) {
-      (worldRoot.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
-      disposeGlbTree(worldRoot);
-    }
+    if (worldRoot) disposeObservationWorld(worldRoot);
     renderer.dispose();
   }
 };

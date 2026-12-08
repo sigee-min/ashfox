@@ -21,6 +21,7 @@ import {
   propSpanY,
   resolveZoneRect,
   type OccupiedMap,
+  type ReadonlyOccupiedMap,
   type ZoneFootprint,
 } from './zoneRect';
 
@@ -47,9 +48,9 @@ const canPlacePropAt = (
   z: number,
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
-  doorClear: OccupiedMap,
-  winClear: OccupiedMap,
-  stairCells: OccupiedMap,
+  doorClear: ReadonlyOccupiedMap,
+  winClear: ReadonlyOccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
 ): boolean => {
   if (!propFitsBounds(spec, x, z, bounds)) return false;
   const coords = propFootprintCoords(spec, x, z, bounds);
@@ -104,7 +105,7 @@ const hasChairExternalAccess = (
   selfCells: ReadonlySet<number>,
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
-  stairCells: OccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   span: { readonly y0: number; readonly y1: number },
 ): boolean =>
   DIRS_4.some(([dx, dz]) => {
@@ -125,7 +126,7 @@ const diningAccessPenalty = (
   z: number,
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
-  stairCells: OccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   span: { readonly y0: number; readonly y1: number },
 ): number => {
   if (spec.kind !== 'dining_set') return 0;
@@ -149,7 +150,7 @@ const criticalPenalty = (
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
   reservedFront: FrontMap,
-  stairCells: OccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
   span: { readonly y0: number; readonly y1: number },
 ): number => {
@@ -167,7 +168,7 @@ const candidatePenalty = (
   bounds: ZoneFootprint,
   occupied: OccupiedMap,
   reservedFront: FrontMap,
-  stairCells: OccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
   span: { readonly y0: number; readonly y1: number },
 ): number => {
@@ -185,9 +186,9 @@ const canPlaceGroupAt = (
   dz: number,
   room: InteriorRoomInput,
   occupied: OccupiedMap,
-  doorClear: OccupiedMap,
-  winClear: OccupiedMap,
-  stairCells: OccupiedMap,
+  doorClear: ReadonlyOccupiedMap,
+  winClear: ReadonlyOccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
 ): boolean =>
   members.every((m) =>
     canPlacePropAt(
@@ -207,9 +208,9 @@ const findGroupDelta = (
   room: InteriorRoomInput,
   occupied: OccupiedMap,
   reservedFront: FrontMap,
-  doorClear: OccupiedMap,
-  winClear: OccupiedMap,
-  stairCells: OccupiedMap,
+  doorClear: ReadonlyOccupiedMap,
+  winClear: ReadonlyOccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
 ): readonly [number, number] | undefined => {
   const sumPen = (dx: number, dz: number): number =>
@@ -258,9 +259,9 @@ export const resolveGroupDeltaForSpec = (
   room: InteriorRoomInput,
   occupied: OccupiedMap,
   reservedFront: FrontMap,
-  doorClear: OccupiedMap,
-  winClear: OccupiedMap,
-  stairCells: OccupiedMap,
+  doorClear: ReadonlyOccupiedMap,
+  winClear: ReadonlyOccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
 ): readonly [number, number] | undefined => {
   if (!spec.group_id || spec.kind === 'rug') return undefined;
@@ -289,9 +290,9 @@ export const findCandidatePlacement = (
   room: InteriorRoomInput,
   occupied: OccupiedMap,
   reservedFront: FrontMap,
-  doorClear: OccupiedMap,
-  winClear: OccupiedMap,
-  stairCells: OccupiedMap,
+  doorClear: ReadonlyOccupiedMap,
+  winClear: ReadonlyOccupiedMap,
+  stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
 ): readonly [number, number] => {
   const bounds = resolveZoneRect(room, spec.zone_id);

@@ -8,6 +8,7 @@ structure blacksmith {
   density = 2;
   seed = 303;
   size = (16b, 19b, 15b);
+  role = forge;
   data_version = 3955;
 
   params {
@@ -53,17 +54,23 @@ structure blacksmith {
       from = (1b, 1b); size = (8b, 11b); kind = workshop; plinth = deepslate; floor = stone_brick; wall = cobble; frame = deepslate; ceiling = spruce_plank;
       interior {
         dna { arch = industrial; mood = warm_hearth; }
-        architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = brick_dado; ceiling = open_truss; }
+        architecture { floor_pattern = flagstone; baseboard = stone_plinth; wainscot = none; ceiling = open_truss; }
         alcove forge_hearth { kind = fireplace; wall = north; at = 2; width = 3; height = 3; }
         platform work_dais {
           on = north; size = (4, 2); height = 0.25b; step_facing = south;
+          anvil forge_anvil { size = (1, 1); }
           table anvil_bench { size = (2, 1); }
           story hearth_prep { on = anvil_bench; }
         }
         wall_line {
           on = east;
+          quench_trough quench_tub { size = (2, 1); }
+          tool_rack smith_tools { size = (1, 1); }
           barrel_rack { size = (2, 1); }
-          cabinet { size = (2, 1); }
+        }
+        corner {
+          on = nw;
+          woodpile coal_wood { size = (1, 1); }
         }
         chandelier smithy_light { on = center; drop = 1; }
         drapery chains { on = ceiling_span; }
@@ -75,7 +82,7 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove shop_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove shop_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
         corner {
           on = nw;
           cabinet { size = (1, 1); }
@@ -119,6 +126,8 @@ structure blacksmith {
         alcove loft_niche { kind = display; wall = north; width = 2; height = 2; }
         wall_line {
           on = west;
+          bed smith_bed { size = (1, 2); }
+          wardrobe smith_wardrobe { size = (1, 1); }
           shelving { size = (2, 1); }
         }
         centerpiece {

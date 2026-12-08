@@ -54,6 +54,12 @@ for shared design variables and exact resize relationships.
 | `structure` | `showcase/assets/structures/blacksmith.ashfox`       | Stone-and-timber forge with open hearth, anvil interior, and chimney embers                                                              |
 | `structure` | `showcase/assets/structures/thatch_cottage.ashfox`   | Rural timber-and-thatch cottage with hearth interior and village settlement hooks                                                        |
 | `structure` | `showcase/assets/structures/timber_house.ashfox`     | Two-story timber town house built with `"std/structure/arch/medieval"` and furnished living quarters                                     |
+| `structure` | `showcase/assets/structures/narrow_cottage.ashfox` | One-room cottage, 8 blocks wide, with a straw gable turned to the street |
+| `structure` | `showcase/assets/structures/loft_cottage.ashfox` | Two-storey ochre cottage, 8 blocks wide |
+| `structure` | `showcase/assets/structures/brick_row_house.ashfox` | Party-wall brick town house, 7 blocks wide |
+| `structure` | `showcase/assets/structures/slate_row_house.ashfox` | Tall party-wall house with a slate roof, 6 blocks wide |
+| `structure` | `showcase/assets/structures/artisan_shop.ashfox` | Shop house, 8 blocks wide, with a striped awning over its street counter |
+| `structure` | `showcase/assets/structures/homestead.ashfox` | Single-storey farmhouse, 8 blocks wide, for the village edge |
 | `structure` | `showcase/assets/structures/dungeon_gate.ashfox`     | Modular crypt gatehouse using `"std/structure/dungeon/{corridor,chamber,trap_gate}"` and `TrapPlate` hooks                               |
 
 Standard library kits under `std/model/` also provide `rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, and `nature/{foliage,rock}` — inspect them via `ashfox library std list model`.

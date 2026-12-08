@@ -169,7 +169,7 @@ const runMeshAndHorizonChecks = (): void => {
   assert.ok(ghAttrs.TEXCOORD_0 !== undefined, 'horizon samples the albedo palette by UV');
   assert.ok(ghDoc.materials[0]!.pbrMetallicRoughness.baseColorTexture, 'horizon albedo palette');
   const [gr, gg, gb] = atlasSlotAlbedoSrgb(atlasSlotIndex('grass_top'));
-  assert.ok(gg > gr + 20 && gg > gb + 20, 'grass slot albedo on the horizon palette is green');
+  assert.ok(gg > gr + 5 && gg > gb + 20, 'grass slot albedo on the horizon palette is olive green');
 
   const caveWorld = quickWorld(
     'open_cave',

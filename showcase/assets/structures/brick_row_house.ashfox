@@ -1,0 +1,21 @@
+ashfox 1
+// Party-wall town house in brick and plaster.
+structure brick_row_house {
+  import "std/structure/arch/village" as village;
+  import "../module/village/village_trim.ashfox" as trim;
+
+  density = 2;
+  seed = 2103;
+  size = (7b, 15b, 10b);
+  role = row_house;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  place village.BrickRowHouse { at = (0b, 0b, 0b); rotate = 0; }
+  place trim.DoorLantern { at = (2b, 2b, 9b); rotate = 0; }
+}

@@ -14,6 +14,7 @@ export interface AshfoxTerrainArrayMeta {
   readonly rows: number;
   readonly tilePx: number;
   readonly layerCount: number;
+  readonly uvScale?: number;
   readonly pomDepthM?: number;
   readonly macroScaleM?: readonly [number, number];
 }

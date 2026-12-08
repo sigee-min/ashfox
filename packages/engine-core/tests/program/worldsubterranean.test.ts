@@ -372,13 +372,21 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
             wz: number,
             refY: number,
           ) =>
-            | { floorY: number; ceilingY: number; subterranean: boolean; skyAccess: number }
+            | {
+                floorY: number;
+                ceilingY: number;
+                subterranean: boolean;
+                skyAccess: number;
+              }
             | undefined;
           isWalkableAt: (wx: number, wz: number, refY?: number) => boolean | undefined;
           findPath: (
             a: readonly [number, number] | readonly [number, number, number],
             b: readonly [number, number] | readonly [number, number, number],
-          ) => { found: boolean; waypoints: readonly (readonly [number, number, number])[] };
+          ) => {
+            found: boolean;
+            waypoints: readonly (readonly [number, number, number])[];
+          };
           getActiveSubterraneanLights: () => readonly unknown[];
           dispose: () => void;
         }>;

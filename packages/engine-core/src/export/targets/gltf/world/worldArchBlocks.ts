@@ -1,3 +1,4 @@
+import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import {
   cacheBlockState,
   type CachedBlockState,
@@ -11,14 +12,17 @@ import type {
   WorldCompiledPlacement,
   WorldProduct,
   WorldStructureRef,
+  WorldZ3VoxelBlock,
 } from '../../../../compiler/world/contract';
+import { placementBounds, placementWorldPoint } from '../../../../compiler/world/footprint';
+import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stampFortTowerOrGate, paintVolumeTopBox, type CardinalDeg } from './worldArchFort';
 import {
-  stampFortTowerOrGate,
-  stampHorizonVolumeSkylines,
-  toCardinalDeg,
-  type CardinalDeg,
-} from './worldArchFort';
-import { resolveAnyTileLayer } from './worldAtlas';
+  isArchitectureAtlasLayer,
+  resolveAnyTileLayer,
+  WORLD_GLASS_LAYER,
+  WORLD_WINDOW_GLOW_LAYER,
+} from './worldAtlas';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,
@@ -30,8 +34,6 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
-
-export { stampHorizonVolumeSkylines };
 
 const SUB_SHAPE_SET = new Set<string>([
   'slab',
@@ -58,28 +60,15 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-const rotateGridXz = (
-  gx: number,
-  gz: number,
-  w: number,
-  d: number,
-  steps: number,
-): readonly [number, number] => {
-  if (steps === 1) return [gz, w - 1 - gx];
-  if (steps === 2) return [w - 1 - gx, d - 1 - gz];
-  if (steps === 3) return [d - 1 - gz, gx];
-  return [gx, gz];
-};
-
 const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
   if (desc.shape === 'door') return resolveAnyTileLayer(desc.front || 'arch_door_oak');
   if (desc.shape === 'trapdoor') {
     return resolveAnyTileLayer(desc.top || desc.front || 'arch_shutter_wood');
   }
   if (desc.shape === 'pane') {
-    return resolveAnyTileLayer(desc.glazed ? 'arch_window_glow' : 'arch_iron_bars');
+    return resolveAnyTileLayer(desc.glazed ? 'arch_glass' : 'arch_iron_bars');
   }
-  if (desc.shape === 'lantern' || desc.light) return resolveAnyTileLayer('arch_window_glow');
+  if (desc.shape === 'lantern' || desc.light) return resolveAnyTileLayer(desc.side || 'lantern');
   return resolveAnyTileLayer(desc.side || desc.front || desc.top || 'stone_bricks');
 };
 
@@ -132,19 +121,22 @@ const stampStructureCell = (
     if (!coarse) clearVoxelLocal(vol, cx, ly, cz);
     return;
   }
-  const isFull = st.desc.shape === 'full' || !SUB_SHAPE_SET.has(st.desc.shape);
+  const glaze = st.layer === WORLD_GLASS_LAYER;
+  const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
+  const structureAlreadyStamped =
+    coarse && isArchitectureAtlasLayer(getLayerLocal(vol, cx, ly, cz));
+  if (structureAlreadyStamped && !isFull && !glaze) return;
+  const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
   if (isFull || promoteSubToFull) {
-    if (!isFull && coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
-    setVoxelLocal(vol, cx, ly, cz, st.layer);
+    setVoxelLocal(vol, cx, ly, cz, layer);
     return;
   }
-  if (coarse && getLayerLocal(vol, cx, ly, cz) >= 44) return;
   addSubVoxelLocal(vol, {
     x: cx,
     y: ly,
     z: cz,
-    kind: st.desc.shape as SubVoxelKind,
-    layer: st.layer,
+    kind: glaze ? 'pane' : (st.desc.shape as SubVoxelKind),
+    layer,
     facing: rotateCardinalDeg(st.facing, steps),
     half: st.half,
     connMask: 0,
@@ -155,8 +147,8 @@ const stampStructureLayer = (
   vol: ChunkVoxelVolume,
   grid: NonNullable<WorldStructureRef['grid']>,
   cache: readonly CachedStateLayer[],
-  baseX: number,
-  baseZ: number,
+  p: WorldCompiledPlacement,
+  offset: ReturnType<typeof structureFrameOffset>,
   gy: number,
   ly: number,
   steps: number,
@@ -165,9 +157,9 @@ const stampStructureLayer = (
   const [w, _h, d] = grid.size;
   for (let gz = 0; gz < d; gz += 1) {
     for (let gx = 0; gx < w; gx += 1) {
-      const [rx, rz] = rotateGridXz(gx, gz, w, d, steps);
-      const cx = Math.floor((baseX + rx - vol.originX) / vol.stepM);
-      const cz = Math.floor((baseZ + rz - vol.originZ) / vol.stepM);
+      const [wx, , wz] = placementWorldPoint(p, [offset[0] + gx + 0.5, 0, offset[2] + gz + 0.5]);
+      const cx = Math.floor((wx - 0.5 - vol.originX) / vol.stepM);
+      const cz = Math.floor((wz - 0.5 - vol.originZ) / vol.stepM);
       if (cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) continue;
       stampStructureCell(
         vol,
@@ -191,34 +183,30 @@ const stampStructurePlacement = (
 ): void => {
   const grid = ref.grid;
   if (!grid) return;
-  const [w, h, d] = grid.size;
-  const steps = toCardinalDeg(p.facingDeg) / 90;
-  const rw = (steps & 1) === 1 ? d : w;
-  const rd = (steps & 1) === 1 ? w : d;
-  const baseX = Math.floor(p.position[0] - rw * 0.5);
-  const baseZ = Math.floor(p.position[2] - rd * 0.5);
-  const baseY = Math.round(p.position[1]) + (grid.originY ?? 0);
-  const spanM = vol.n * vol.stepM;
-  const pad = vol.stepM;
+  const [, h] = grid.size;
+  const steps = p.facingDeg / 90;
+  const offset = structureFrameOffset(grid);
+  const baseY = p.position[1] + offset[1];
+  const bounds = placementBounds(p);
+  const region = stampBounds(vol);
   if (
-    baseX + rw <= vol.originX - pad ||
-    baseX >= vol.originX + spanM + pad ||
-    baseZ + rd <= vol.originZ - pad ||
-    baseZ >= vol.originZ + spanM + pad
-  ) {
+    bounds.maxX <= region.minX ||
+    bounds.minX >= region.maxX ||
+    bounds.maxZ <= region.minZ ||
+    bounds.minZ >= region.maxZ
+  )
     return;
-  }
   const cache = getStructureStateCache(ref);
   for (let gy = 0; gy < h; gy += 1) {
     const ly = Math.floor((baseY + gy - vol.minY) / vol.stepY);
     if (ly >= 0 && ly < vol.height)
-      stampStructureLayer(vol, grid, cache, baseX, baseZ, gy, ly, steps, promoteSubToFull);
+      stampStructureLayer(vol, grid, cache, p, offset, gy, ly, steps, promoteSubToFull);
   }
 };
 
 const stampCivilBlocks = (
   vol: ChunkVoxelVolume,
-  product: WorldProduct,
+  blocks: readonly WorldZ3VoxelBlock[],
   promoteSubToFull: boolean,
 ): void => {
   const spanM = vol.n * vol.stepM;
@@ -227,61 +215,146 @@ const stampCivilBlocks = (
   const hiX = vol.originX + spanM + pad;
   const loZ = vol.originZ - pad;
   const hiZ = vol.originZ + spanM + pad;
-  for (const b of product.civilBlocks ?? []) {
+  for (const b of blocks) {
     if (b.x < loX || b.x > hiX || b.z < loZ || b.z > hiZ) continue;
     const layer = resolveAnyTileLayer(b.tile);
     if (b.shape === 'full' || promoteSubToFull) {
-      if (b.shape !== 'full' && getLayerWorld(vol, b.x, b.y, b.z) >= 44) continue;
+      if (b.shape !== 'full' && isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z)))
+        continue;
       setVoxelWorld(vol, b.x, b.y, b.z, layer);
-    } else if (vol.stepM === 1 || getLayerWorld(vol, b.x, b.y, b.z) < 44) {
+    } else if (vol.stepM === 1 || !isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z))) {
       addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }
   }
 };
 
-const stampSettlementArch = (
-  vol: ChunkVoxelVolume,
-  product: WorldProduct,
-  s: WorldProduct['settlements'][number],
-  promoteSubToFull: boolean,
+const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds => ({
+  minX: vol.originX - pad,
+  maxX: vol.originX + vol.n * vol.stepM + pad,
+  minZ: vol.originZ - pad,
+  maxZ: vol.originZ + vol.n * vol.stepM + pad,
+});
+
+type ArchStamp = (vol: ChunkVoxelVolume, promoteSubToFull: boolean) => void;
+
+interface SkylineBox {
+  readonly bounds: WorldXzBounds;
+  readonly topY: number;
+}
+
+interface ArchIndex {
+  readonly civil: WorldSpatialBins<WorldZ3VoxelBlock>;
+  readonly architecture: WorldSpatialBins<ArchStamp>;
+  readonly skylines: WorldSpatialBins<SkylineBox>;
+}
+
+const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
+
+const squareBounds = (x: number, z: number, half: number): WorldXzBounds => ({
+  minX: x - half,
+  maxX: x + half,
+  minZ: z - half,
+  maxZ: z + half,
+});
+
+const indexFort = (
+  index: ArchIndex,
+  [x, z]: readonly [number, number],
+  half: number,
+  baseY: number,
+  topY: number,
+  facingDeg?: number,
 ): void => {
-  const f = s.village?.fortification;
-  for (const t of f?.towers ?? []) {
+  const cx = Math.round(x);
+  const cz = Math.round(z);
+  const bounds = squareBounds(x, z, half);
+  const voxelHalf = Math.max(facingDeg === undefined ? 2 : 3, Math.round(half));
+  index.skylines.add(bounds, { bounds, topY });
+  index.architecture.add(squareBounds(cx, cz, voxelHalf), (vol) =>
     stampFortTowerOrGate(
       vol,
-      Math.round(t.pos[0]),
-      Math.round(t.pos[1]),
-      t.baseY,
-      t.topY,
-      Math.max(2, Math.round(t.radius)),
-      false,
-      0,
-    );
+      cx,
+      cz,
+      baseY,
+      topY,
+      voxelHalf,
+      facingDeg !== undefined,
+      facingDeg ?? 0,
+    ),
+  );
+};
+
+const indexSettlement = (
+  index: ArchIndex,
+  product: WorldProduct,
+  settlement: WorldProduct['settlements'][number],
+): void => {
+  const fort = settlement.village?.fortification;
+  for (const t of fort?.towers ?? []) {
+    indexFort(index, t.pos, t.radius, t.baseY, t.topY);
   }
-  for (const g of f?.gatehouses ?? []) {
-    stampFortTowerOrGate(
-      vol,
-      Math.round(g.pos[0]),
-      Math.round(g.pos[1]),
-      g.baseY,
-      g.topY,
-      Math.max(3, Math.round(g.portalWidth * 0.5)),
-      true,
-      g.facingDeg,
-    );
+  for (const g of fort?.gatehouses ?? []) {
+    indexFort(index, g.pos, g.portalWidth / 2, g.baseY, g.topY, g.facingDeg);
   }
-  for (const p of s.placements) {
+  for (const p of settlement.placements) {
     const ref = product.structures?.[p.structure];
-    if (ref) stampStructurePlacement(vol, p, ref, promoteSubToFull);
+    const bounds = placementBounds(p);
+    index.skylines.add(bounds, {
+      bounds,
+      topY: p.position[1] + (ref?.size[1] ?? 10),
+    });
+    if (ref?.grid) {
+      index.architecture.add(bounds, (vol, promote) =>
+        stampStructurePlacement(vol, p, ref, promote),
+      );
+    }
   }
 };
 
-/** Stamps all `civilBlocks`, fortifications, and placed `StructureGrid` shells into `vol`. */
+const getArchIndex = (product: WorldProduct): ArchIndex => {
+  const hit = ARCH_INDEX.get(product);
+  if (hit) return hit;
+  const span = product.heightfield.chunkSize;
+  const index: ArchIndex = {
+    civil: new WorldSpatialBins(span),
+    architecture: new WorldSpatialBins(span),
+    skylines: new WorldSpatialBins(span),
+  };
+  for (const b of product.civilBlocks ?? []) {
+    index.civil.add(squareBounds(b.x, b.z, 0), b);
+  }
+  for (const s of product.settlements) indexSettlement(index, product, s);
+  ARCH_INDEX.set(product, index);
+  return index;
+};
+
+/** Projects the indexed architecture into the horizon's coarse voxel columns. */
+export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
+  const index = getArchIndex(product);
+  for (const b of index.civil.query(stampBounds(vol, vol.stepM * 0.5 + 0.5))) {
+    if (b.kind !== 'bridge' && b.kind !== 'gatehouse') continue;
+    paintVolumeTopBox(
+      vol,
+      squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
+      b.y + 1,
+      resolveAnyTileLayer(b.tile),
+    );
+  }
+  const stoneLayer = resolveAnyTileLayer('arch_stone_brick');
+  for (const { bounds, topY } of index.skylines.query(stampBounds(vol, 0))) {
+    paintVolumeTopBox(vol, bounds, topY, stoneLayer);
+  }
+};
+
+/** Stamps indexed civil blocks, fortifications, and structure shells in their original order. */
 export const stampWorldArchBlocks = (
   vol: ChunkVoxelVolume,
   product: WorldProduct,
   promoteSubToFull = false,
 ): void => {
-  if ((product.civilBlocks?.length ?? 0) > 0) stampCivilBlocks(vol, product, promoteSubToFull);
-  for (const s of product.settlements) stampSettlementArch(vol, product, s, promoteSubToFull);
+  const index = getArchIndex(product);
+  stampCivilBlocks(vol, index.civil.query(stampBounds(vol)), promoteSubToFull);
+  for (const stamp of index.architecture.query(stampBounds(vol, vol.stepM + 1))) {
+    stamp(vol, promoteSubToFull);
+  }
 };

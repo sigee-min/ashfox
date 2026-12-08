@@ -57,7 +57,7 @@ const assertChildKind = (childKind: string, parentKind: string, target: string):
   const valid =
     childKind === 'module' ||
     (parentKind === 'world' && childKind === 'structure') ||
-    (parentKind === 'structure' && childKind === 'model');
+    ((parentKind === 'structure' || parentKind === 'module') && childKind === 'model');
   if (!valid) throw new BuildFailure('source.import', 'Expected module: ' + target);
 };
 

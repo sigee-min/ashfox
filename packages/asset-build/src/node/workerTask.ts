@@ -38,7 +38,7 @@ import {
   runBuildWorldChunkTask,
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
-} from './worldShared';
+} from './worldChunkTask';
 
 export interface TargetExportSpec extends DeliveryTarget {
   readonly directory: string;
@@ -366,10 +366,12 @@ const collectReplyTransfers = (value: WorkerTaskResult): Transferable[] => {
       out.push(buf);
     }
   };
-  add(value.chunk.glbBytes);
-  add(value.chunk.heightBinBytes);
-  add(value.chunk.navBinBytes);
-  if (value.chunk.subBinBytes) add(value.chunk.subBinBytes);
+  for (const chunk of value.chunks) {
+    add(chunk.glbBytes);
+    add(chunk.heightBinBytes);
+    add(chunk.navBinBytes);
+    if (chunk.subBinBytes) add(chunk.subBinBytes);
+  }
   return out;
 };
 

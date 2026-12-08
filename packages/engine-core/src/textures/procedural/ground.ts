@@ -3,21 +3,28 @@ import type { TexelSample } from './contract';
 import { mixRgb, periodicFbm2, periodicVoronoi2, warpedFbm2 } from './noise';
 import { GROUND_PALETTES as P } from './palette';
 
-export const sampleGrassTop = (u: number, v: number): TexelSample => {
-  const macro = periodicFbm2(u, v, 16, 16, 2, 101);
-  const grain = periodicFbm2(u + 0.13, v + 0.29, 32, 32, 2, 137);
-  const cross = periodicFbm2(u - v, v + u, 24, 24, 2, 151);
-  const blades = clamp(macro * 0.35 + grain * 0.4 + cross * 0.25, 0, 1);
-  const tuftMask = smoothstep(0.32, 0.72, blades);
-  let rgb = mixRgb(P.grassDeep, P.grassMid, clamp(0.32 + blades * 0.58, 0, 1));
-  rgb = mixRgb(rgb, P.grassLight, tuftMask * 0.65);
-  const sunlit = smoothstep(0.62, 0.84, grain * 0.65 + cross * 0.35);
-  rgb = mixRgb(rgb, P.grassClover, sunlit * 0.35);
-  rgb = mixRgb(rgb, P.grassDry, smoothstep(0.7, 0.92, cross) * 0.14);
-  const height = clamp(0.3 + blades * 0.56, 0, 1);
-  const roughness = clamp(0.9 - tuftMask * 0.12, 0.75, 0.94);
-  return { rgb, height, roughness, region: 'turf' };
+const sampleTurf = (u: number, v: number, damp: boolean): TexelSample => {
+  const undergrowth = warpedFbm2(u, v, 6, 7, 0.12, 3, damp ? 701 : 101);
+  const bend = (undergrowth - 0.5) * 0.035;
+  const blade = periodicFbm2(u + v + bend, v, 42, 14, 2, 137);
+  const crossBlade = periodicFbm2(u - v, v + u + bend, 34, 19, 2, 151);
+  const thatch = periodicFbm2(u, v, 55, 51, 2, 173);
+  const strokes = Math.max(blade, crossBlade);
+  const leaf = smoothstep(0.48, 0.91, strokes);
+  const tuft = smoothstep(0.23, 0.77, undergrowth);
+  let rgb = mixRgb(damp ? P.mossDeep : P.grassDeep, damp ? P.mossMid : P.grassMid, tuft);
+  rgb = mixRgb(rgb, damp ? P.mossLight : P.grassLight, leaf * 0.64);
+  rgb = mixRgb(rgb, P.grassClover, smoothstep(0.72, 0.96, crossBlade) * 0.18);
+  rgb = mixRgb(rgb, damp ? P.soilDark : P.grassDry, smoothstep(0.65, 0.94, thatch) * 0.26);
+  return {
+    rgb,
+    height: 0.42 + tuft * 0.19 + leaf * 0.19,
+    roughness: 0.92 - leaf * 0.07 - thatch * 0.04,
+    region: damp ? 'moss' : 'turf',
+  };
 };
+
+export const sampleGrassTop = (u: number, v: number): TexelSample => sampleTurf(u, v, false);
 
 export const sampleDirt = (u: number, v: number): TexelSample => {
   const clod = warpedFbm2(u, v, 5, 5, 0.09, 4, 211);
@@ -35,6 +42,19 @@ export const sampleDirt = (u: number, v: number): TexelSample => {
   );
   const roughness = clamp(0.94 - fine * 0.06, 0.84, 0.97);
   return { rgb, height, roughness, region: 'soil' };
+};
+
+export const sampleGrassSide = (u: number, v: number): TexelSample => {
+  const rootLine = 0.18 + periodicFbm2(u, 0, 13, 1, 3, 197) * 0.13;
+  const cover = 1 - smoothstep(rootLine - 0.015, rootLine + 0.025, v);
+  const grass = sampleGrassTop(u, v);
+  const dirt = sampleDirt(u, v);
+  return {
+    rgb: mixRgb(dirt.rgb, grass.rgb, cover),
+    height: dirt.height * (1 - cover) + grass.height * cover,
+    roughness: dirt.roughness * (1 - cover) + grass.roughness * cover,
+    region: cover > 0.5 ? 'turf' : 'soil',
+  };
 };
 
 export const sampleDirtPath = (u: number, v: number): TexelSample => {
@@ -83,16 +103,7 @@ export const sampleTerracotta = (u: number, v: number): TexelSample => {
   return { rgb, height, roughness, region: 'terracotta' };
 };
 
-export const sampleMoss = (u: number, v: number): TexelSample => {
-  const cushion = periodicVoronoi2(u, v, 6, 6, 0.8, 701);
-  const velvet = periodicFbm2(u, v, 16, 16, 3, 739);
-  const mound = smoothstep(0.62, 0.06, cushion.f1);
-  let rgb = mixRgb(P.mossDeep, P.mossMid, clamp(mound * 0.7 + velvet * 0.35, 0, 1));
-  rgb = mixRgb(rgb, P.mossLight, smoothstep(0.45, 0.95, mound) * 0.6);
-  const height = clamp(0.22 + mound * 0.55 + velvet * 0.2, 0, 1);
-  const roughness = clamp(0.93 - mound * 0.07, 0.82, 0.96);
-  return { rgb, height, roughness, region: 'moss' };
-};
+export const sampleMoss = (u: number, v: number): TexelSample => sampleTurf(u, v, true);
 
 export const sampleTundraLichen = (u: number, v: number): TexelSample => {
   const mat = warpedFbm2(u, v, 5, 5, 0.1, 4, 809);

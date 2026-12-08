@@ -1,10 +1,20 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
+import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { classifyPropAsset, type PropVariant } from './worldPropShapes';
 
 const TREE_CHUNK_MARGIN_M = 8;
 
+/** How a broadleaf was grown: left wild, kept for generations on a green, or pruned for fruit. */
+type TreeHabit = 'wild' | 'grand' | 'fruit';
+
+const treeHabitOf = (asset: string): TreeHabit => {
+  if (asset.startsWith('grand_')) return 'grand';
+  return /apple|pear|cherry|plum/.test(asset) ? 'fruit' : 'wild';
+};
+
 export interface BlockPropEntry {
   readonly asset: string;
+  readonly habit: TreeHabit;
   readonly variant: PropVariant;
   readonly berries: boolean;
   readonly isDesertRock: boolean;
@@ -27,13 +37,8 @@ const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 const isBlockStampedVariant = (variant: PropVariant): boolean => variant !== 'marker';
 
 /** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
-export const isBlockStampedAsset = (asset: string): boolean => {
-  const lower = asset.toLowerCase();
-  if (lower.startsWith('village_') || lower.startsWith('modern_') || lower === 'market_stall') {
-    return lower === 'village_hedge';
-  }
-  return isBlockStampedVariant(classifyPropAsset(asset).variant);
-};
+export const isBlockStampedAsset = (asset: string): boolean =>
+  !isWorldPropAsset(asset) && isBlockStampedVariant(classifyPropAsset(asset).variant);
 
 const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 => {
   const s = ((Math.round(rotationY / (Math.PI * 0.5)) % 4) + 4) % 4;
@@ -49,6 +54,7 @@ const toBlockPropEntry = (
   const cls = classifyPropAsset(asset);
   return {
     asset,
+    habit: treeHabitOf(asset),
     variant: cls.variant,
     berries: cls.berries,
     isDesertRock: cls.variant === 'rock' && /sand|desert|canyon/i.test(asset),

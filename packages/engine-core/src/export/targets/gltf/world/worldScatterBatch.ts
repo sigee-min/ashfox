@@ -1,44 +1,59 @@
-import type {
-  WorldCompiledPoi,
-  WorldCompiledSettlement,
-  WorldScatterInstance,
-} from '../../../../compiler/world/contract';
+import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
+import { isWorldPropAsset, type WorldPropAsset } from '../../../../compiler/world/village';
 import { buildProceduralPropBundle, type PropGeometryBundle } from './worldPropVoxels';
+import { isBlockStampedAsset } from './worldTreeIndex';
 
-export type InstancedWorldProp = Pick<
+export type PlacedWorldProp = Pick<
   WorldScatterInstance,
   'asset' | 'position' | 'rotationY' | 'scale'
-> & {
+>;
+
+export interface InstancedWorldProp extends PlacedWorldProp {
+  readonly asset: WorldPropAsset;
   readonly scaleVec?: readonly [number, number, number];
-};
+}
 
-export const poiToInstancedProps = (pois: readonly WorldCompiledPoi[]): InstancedWorldProp[] =>
-  pois.map((p) => ({
-    asset: p.asset,
-    position: p.position,
-    rotationY: (p.facingDeg * Math.PI) / 180,
-    scale: p.scale,
-  }));
+export const isInstancedWorldProp = (prop: PlacedWorldProp): prop is InstancedWorldProp =>
+  isWorldPropAsset(prop.asset);
 
-export const villagePropsToInstancedProps = (
-  settlements: readonly WorldCompiledSettlement[],
+const poseOf = (p: {
+  readonly asset: string;
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
+}): PlacedWorldProp => ({
+  asset: p.asset,
+  position: p.position,
+  rotationY: (p.facingDeg * Math.PI) / 180,
+  scale: p.scale,
+});
+
+/** Every authored POI and settlement prop standing inside a region. */
+export const collectStandingProps = (
+  product: Pick<WorldProduct, 'pois' | 'settlements'>,
   inBox: (x: number, z: number) => boolean,
-): InstancedWorldProp[] => {
-  const out: InstancedWorldProp[] = [];
-  for (const s of settlements) {
-    for (const prop of s.village?.props ?? []) {
-      if (!inBox(prop.position[0], prop.position[2])) continue;
-      out.push({
-        asset: prop.asset,
-        position: prop.position,
-        rotationY: (prop.facingDeg * Math.PI) / 180,
-        scale: prop.scale,
-      });
-    }
-  }
-  return out;
+): { readonly pois: readonly PlacedWorldProp[]; readonly village: readonly PlacedWorldProp[] } => {
+  const inside = (p: { readonly position: readonly [number, number, number] }) =>
+    inBox(p.position[0], p.position[2]);
+  return {
+    pois: product.pois.filter(inside).map(poseOf),
+    village: product.settlements.flatMap((s) =>
+      (s.village?.props ?? []).filter(inside).map(poseOf),
+    ),
+  };
 };
 
-/** Resolves solid voxel geometry for a village or custom POI prop asset. */
-export const resolvePropBundle = (asset: string): PropGeometryBundle =>
+/** Authored assets with neither a block form nor catalog geometry, as `owner:asset`. */
+export const listUndrawnAssets = (
+  product: Pick<WorldProduct, 'pois' | 'source'>,
+): readonly string[] =>
+  [
+    ...product.pois.map((p) => ({ owner: p.name, asset: p.asset })),
+    ...product.source.scatters.map((s) => ({ owner: s.name, asset: s.asset })),
+  ]
+    .filter(({ asset }) => !isWorldPropAsset(asset) && !isBlockStampedAsset(asset))
+    .map(({ owner, asset }) => `${owner}:${asset}`);
+
+/** Solid voxel geometry of a catalog prop. */
+export const resolvePropBundle = (asset: WorldPropAsset): PropGeometryBundle =>
   buildProceduralPropBundle(asset);

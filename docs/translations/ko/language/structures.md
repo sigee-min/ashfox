@@ -9,7 +9,7 @@
 
 | 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                          |
 | -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
+| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `role`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
 | `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
@@ -18,6 +18,10 @@
 - `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21).
 - `params { w = 13; half = floor(w / 2); }`: 스칼라 식과 `(x, z)` / `(x, y, z)` 좌표에서 쓰는 매개변수와 수학 함수(`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`).
 - 좌표 `(x, y, z)`는 `0`부터 시작하는 복셀 격자이며 `+y`가 위쪽, `-z`가 북쪽(`forward = north`)입니다.
+
+### 구조물 역할
+
+`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 

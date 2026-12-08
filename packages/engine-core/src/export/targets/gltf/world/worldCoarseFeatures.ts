@@ -1,0 +1,95 @@
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import { stampHorizonVolumeSkylines, stampWorldArchBlocks } from './worldArchBlocks';
+import { buildChunkVoxelVolume, type ChunkVoxelVolume } from './worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+  type ChunkColumnScratch,
+} from './worldColumns';
+import { downsampleLeafVolume } from './worldLeafBlocks';
+import type { RegionDownsample } from './worldPyramid';
+import {
+  stampHorizonTreeSilhouettes,
+  stampWorldTreeBlocks,
+  type ChunkLeafVolume,
+} from './worldTreeBlocks';
+import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
+
+type CoarseFeatureSampling =
+  | { readonly kind: 'horizon' }
+  | { readonly kind: 'direct' }
+  | { readonly kind: 'fine'; readonly factor: number };
+
+type StagedCoarseFeatures =
+  | { readonly kind: 'horizon'; readonly volume: ChunkVoxelVolume }
+  | {
+      readonly kind: 'chunk';
+      readonly volume: ChunkVoxelVolume;
+      readonly leaves: ChunkLeafVolume;
+    };
+
+const resolveCoarseFeatureSampling = (
+  downsample: RegionDownsample,
+  stepM: number,
+  n: number,
+): CoarseFeatureSampling => {
+  if (downsample.mode === 'min') return { kind: 'horizon' };
+  const factor = Math.max(1, Math.round(stepM / downsample.baseStepM));
+  const exactFactor = Math.abs(stepM - factor * downsample.baseStepM) < 1e-6;
+  // Keep the temporary fine volume bounded while preserving voxel detail at exact ratios.
+  if (exactFactor && factor > 1 && factor <= 4 && n * factor <= 64) {
+    return { kind: 'fine', factor };
+  }
+  return { kind: 'direct' };
+};
+
+/** Samples the canonical features at the chosen resolution before either path emits geometry. */
+export const stageCoarseFeatures = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  originX: number,
+  originZ: number,
+  n: number,
+  stepM: number,
+  downsample: RegionDownsample,
+): StagedCoarseFeatures => {
+  const sampling = resolveCoarseFeatureSampling(downsample, stepM, n);
+  const factor = sampling.kind === 'fine' ? sampling.factor : 1;
+  const sampleCount = n * factor;
+  const sampleStep = sampling.kind === 'fine' ? downsample.baseStepM : stepM;
+  const columns =
+    sampling.kind === 'fine' ? ensureChunkColumnScratch(null, (sampleCount + 2) ** 2) : scratch;
+  if (sampling.kind === 'fine') {
+    fillChunkColumnScratch(product, originX, originZ, sampleStep, sampleCount, columns);
+  }
+  const sampled = buildChunkVoxelVolume(
+    product,
+    columns,
+    originX,
+    originZ,
+    sampleCount,
+    sampleStep,
+    factor,
+    undefined,
+    sampling.kind === 'fine' ? sampleStep : downsample.layerM,
+    sampling.kind === 'horizon',
+  );
+  if (sampling.kind === 'horizon') {
+    stampHorizonVolumeSkylines(sampled, product);
+    stampHorizonTreeSilhouettes(sampled, product);
+    propagateVolumeSkyLight(sampled, product);
+    return { kind: 'horizon', volume: sampled };
+  }
+  stampWorldArchBlocks(sampled, product, sampling.kind === 'direct');
+  const leaves = stampWorldTreeBlocks(sampled, product);
+  if (sampling.kind === 'fine') {
+    const volume = downsampleChunkVolume(sampled, scratch, product, factor);
+    return {
+      kind: 'chunk',
+      volume,
+      leaves: downsampleLeafVolume(leaves, volume, factor),
+    };
+  }
+  propagateVolumeSkyLight(sampled, product);
+  return { kind: 'chunk', volume: sampled, leaves };
+};

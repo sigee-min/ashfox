@@ -161,17 +161,20 @@ const buildWorldStructureRef = (
   readSource: (path: string) => string | undefined,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): WorldStructureRef => {
-  const sub = extractStructureSubterraneanMeta(structure, path);
+  const declared = {
+    id: structure.id,
+    size: structure.size!,
+    ...(structure.role ? { role: structure.role } : {}),
+    ...extractStructureSubterraneanMeta(structure, path),
+  };
   const units = collectStructureUnits(path, structure, readSource);
-  if (!units) return { id: structure.id, size: structure.size!, ...sub };
+  if (!units) return declared;
   const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
   const blockDescriptors = grid.states.map(describeBlockState);
   const doorThresholds = extractDoorThresholds(grid);
   const interiorProps = extractInteriorProps(grid);
   return {
-    id: structure.id,
-    size: structure.size!,
-    ...sub,
+    ...declared,
     grid,
     blockDescriptors,
     ...(doorThresholds.length > 0 ? { doorThresholds } : {}),

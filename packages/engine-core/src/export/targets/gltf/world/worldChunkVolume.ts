@@ -83,7 +83,7 @@ export const setVoxelLocal = (
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
     return;
   }
-  vol.layers[voxelIndex(vol, px, ly, pz)] = (layer & 63) + 1;
+  vol.layers[voxelIndex(vol, px, ly, pz)] = layer + 1;
   const bIdx = bitColOffset(vol, px, pz) + (ly >>> 5);
   vol.opaqueBits[bIdx] = (vol.opaqueBits[bIdx]! | (1 << (ly & 31))) >>> 0;
 };

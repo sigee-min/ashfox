@@ -1,4 +1,4 @@
-import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { resolveAnyTileLayer } from './worldAtlas';
 import {
   clearVoxelWorld,
@@ -9,7 +9,7 @@ import {
 
 export type CardinalDeg = 0 | 90 | 180 | 270;
 
-export const toCardinalDeg = (deg: number): CardinalDeg => {
+const toCardinalDeg = (deg: number): CardinalDeg => {
   const step = ((Math.round(deg / 90) % 4) + 4) % 4;
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
@@ -101,19 +101,16 @@ export const stampFortTowerOrGate = (
   }
 };
 
-const paintVolumeTopBox = (
+export const paintVolumeTopBox = (
   vol: ChunkVoxelVolume,
-  cx: number,
-  cz: number,
-  hw: number,
-  hd: number,
+  bounds: WorldXzBounds,
   topY: number,
   layer: number,
 ): void => {
-  const x0 = Math.max(0, Math.floor((cx - hw - vol.originX) / vol.stepM));
-  const x1 = Math.min(vol.n - 1, Math.floor((cx + hw - vol.originX) / vol.stepM));
-  const z0 = Math.max(0, Math.floor((cz - hd - vol.originZ) / vol.stepM));
-  const z1 = Math.min(vol.n - 1, Math.floor((cz + hd - vol.originZ) / vol.stepM));
+  const x0 = Math.max(0, Math.floor((bounds.minX - vol.originX) / vol.stepM));
+  const x1 = Math.min(vol.n - 1, Math.floor((bounds.maxX - vol.originX) / vol.stepM));
+  const z0 = Math.max(0, Math.floor((bounds.minZ - vol.originZ) / vol.stepM));
+  const z1 = Math.min(vol.n - 1, Math.floor((bounds.maxZ - vol.originZ) / vol.stepM));
   const yHi = Math.min(vol.height - 1, Math.ceil((topY - vol.minY) / vol.stepY) - 1);
   if (x1 < x0 || z1 < z0 || yHi < 0) return;
   for (let czIdx = z0; czIdx <= z1; czIdx += 1) {
@@ -126,51 +123,4 @@ const paintVolumeTopBox = (
       for (let ly = baseTop; ly <= yHi; ly += 1) setVoxelLocal(vol, cxIdx, ly, czIdx, layer);
     }
   }
-};
-
-const rotatedHalfExtents = (
-  fp: readonly [number, number],
-  facingDeg: number,
-): readonly [number, number] => {
-  const rot90 = (toCardinalDeg(facingDeg) / 90) % 2 === 1;
-  return [(rot90 ? fp[1] : fp[0]) * 0.5, (rot90 ? fp[0] : fp[1]) * 0.5];
-};
-
-const stampSettlementHorizonMass = (
-  vol: ChunkVoxelVolume,
-  product: WorldProduct,
-  s: WorldProduct['settlements'][number],
-  stoneLayer: number,
-): void => {
-  for (const p of s.placements) {
-    const h = product.structures?.[p.structure]?.size[1] ?? 10;
-    const [hw, hd] = rotatedHalfExtents(p.footprint, p.facingDeg);
-    paintVolumeTopBox(vol, p.position[0], p.position[2], hw, hd, p.position[1] + h, stoneLayer);
-  }
-  for (const t of s.village?.fortification?.towers ?? []) {
-    paintVolumeTopBox(vol, t.pos[0], t.pos[1], t.radius, t.radius, t.topY, stoneLayer);
-  }
-  for (const g of s.village?.fortification?.gatehouses ?? []) {
-    const half = g.portalWidth * 0.5;
-    paintVolumeTopBox(vol, g.pos[0], g.pos[1], half, half, g.topY, stoneLayer);
-  }
-};
-
-/** Horizon helper: stamps placed structure, bridge, and fortification skylines into coarse `vol`. */
-export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
-  const stoneLayer = resolveAnyTileLayer('arch_stone_brick');
-  for (const b of product.civilBlocks ?? []) {
-    if (b.kind === 'bridge' || b.kind === 'gatehouse') {
-      paintVolumeTopBox(
-        vol,
-        b.x + 0.5,
-        b.z + 0.5,
-        vol.stepM * 0.5,
-        vol.stepM * 0.5,
-        b.y + 1,
-        resolveAnyTileLayer(b.tile),
-      );
-    }
-  }
-  for (const s of product.settlements) stampSettlementHorizonMass(vol, product, s, stoneLayer);
 };

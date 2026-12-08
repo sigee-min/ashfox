@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { registerSharedTextures } from '../../../library/sdk/three/v185/assets';
+import { getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
@@ -94,8 +95,9 @@ const disposeMaterialWithTextures = (mat: THREE.Material): void => {
   mat.dispose();
 };
 
-/** Disposes geometries, materials, instanced GPU buffers, and texture slots across a parsed GLB scene graph. */
+/** Releases world lighting and the GPU resources owned by a scene tree. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
+  getWorldLighting(root)?.dispose();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     mesh.geometry?.dispose();

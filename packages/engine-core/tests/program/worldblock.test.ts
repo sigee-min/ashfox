@@ -81,8 +81,8 @@ const LODS = [0, 1, 2] as const;
  */
 const RECORDED = {
   // Includes Z^3 terrain-fused granite_boulder voxels (zero separate scatter draw call).
-  lodVertices: [127860, 30864, 8440],
-  lodTriangles: [63930, 15432, 4220],
+  lodVertices: [127860, 30860, 8416],
+  lodTriangles: [63930, 15430, 4208],
   g3NonManifoldEdges: 1491,
   g4CoarseSameLodWallOverlapM2: [308, 1056],
 } as const;
@@ -212,7 +212,7 @@ const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly Ch
   }
   // G1 lock: every LOD0 greedy quad maps to an integer grid rect and valid Texture2DArray layer.
   for (const k of Object.keys(g1) as (keyof typeof g1)[]) assert.equal(g1[k], 0, `G1 ${k}`);
-  for (const tile of ['dirt', 'alpine_cliff', 'grass_top'] as const)
+  for (const tile of ['dirt', 'alpine_cliff', 'grass_side'] as const)
     assert.ok(seen.has(`side:${atlasTileIndex(tile)}`), `side ${tile}`);
   // G3 lock: 0 open cracks inside every chunk; greedy merging + closed overhangs permit greedy T-vertices.
   assert.equal(g3.openEdgeM, 0, 'G3 open edge metres');
@@ -374,8 +374,7 @@ const assertExhaustiveStrata = (): void => {
     false,
     'prop_bark_top must not exist in PROP_SURFACE_ROLES',
   );
-  const oakTrunk = buildProceduralPropBundle('oak_tree').trunk;
-  assert.ok(oakTrunk.positions.length > 0);
+  assert.ok(buildProceduralPropBundle('village_bench').trunk.positions.length > 0);
   const matExtras = (
     buildTerrainPbrMaterial(1).extras as {
       ashfoxTerrainArray: { cols: number; rows: number; tilePx: number; layerCount: number };
@@ -411,6 +410,7 @@ const assertGreedyUvTransform = (): void => {
   );
   const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen))) as {
     materials: {
+      extras?: { ashfoxTerrainArray?: { uvScale: number } };
       pbrMetallicRoughness?: {
         baseColorTexture?: { extensions?: { KHR_texture_transform?: unknown } };
       };
@@ -427,8 +427,8 @@ const assertGreedyUvTransform = (): void => {
   assert.equal(terrainMats.length, 1, 'canonical 1/256m terrain material has 0 clones');
   const uvTx = mat.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform as
     { scale?: readonly number[]; offset?: readonly number[] } | undefined;
-  assert.deepEqual(uvTx?.scale, [1 / 256, 1 / 256], 'canonical 1/256m UV scale');
-  assert.equal(uvTx?.offset, undefined, 'zero per-chunk UV offset cloning');
+  assert.deepEqual(uvTx?.scale, [0, 0], 'standard glTF uses a single neutral texel');
+  assert.equal(mat.extras?.ashfoxTerrainArray?.uvScale, 1 / 256, 'canonical array UV scale');
   assert.equal(mat.occlusionTexture?.extensions?.KHR_texture_transform, undefined);
 };
 

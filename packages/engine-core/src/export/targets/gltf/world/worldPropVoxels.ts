@@ -1,7 +1,7 @@
 /**
  * Deterministic greedy voxel prop mesher for non-terrain custom village/POI props.
  */
-import { createMulberry32 } from '../../../../math/rng';
+import type { WorldPropAsset } from '../../../../compiler/world/village';
 import { aoQuadFlip, VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
 import { toLinear, type LinearRgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
@@ -11,21 +11,17 @@ import type { PropSurfaceRole } from './worldAtlasPbr';
 import {
   PROP_TEXELS_PER_METER,
   VOXEL_FACES,
-  type FaceSpec,
-  type PropMeshDraft,
-} from './worldPropGrid';
-import {
-  buildMarkerGrid,
-  classifyPropAsset,
   decodeVoxelX,
   decodeVoxelY,
   decodeVoxelZ,
-  hashString,
   voxelKey,
+  type FaceSpec,
   type PropCell,
+  type PropMeshDraft,
   type VoxelGrid,
-} from './worldPropShapes';
-import { buildVillagePropGrid } from './worldVillageProps';
+} from './worldPropGrid';
+import { classifyPropAsset } from './worldPropShapes';
+import { buildWorldPropGrid } from './worldVillageProps';
 
 export { classifyPropAsset, PROP_TEXELS_PER_METER };
 
@@ -55,6 +51,7 @@ const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArra
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
   grid.cells.has(voxelKey(x, y, z)) ? 1 : 0;
 
+/** Edge occlusion only: a cell touching at a bare corner would split every face beside it. */
 const cornerAo = (
   grid: VoxelGrid,
   x: number,
@@ -63,17 +60,14 @@ const cornerAo = (
   d: readonly [number, number, number],
   c: readonly [number, number, number],
 ): number => {
-  const [a1, a2] = d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
-  const p: [number, number, number] = [x + d[0], y + d[1], z + d[2]];
-  const s1: [number, number, number] = [0, 0, 0];
-  const s2: [number, number, number] = [0, 0, 0];
-  s1[a1] = c[a1] === 1 ? 1 : -1;
-  s2[a2] = c[a2] === 1 ? 1 : -1;
-  return voxelAoLevel(
-    occupied(grid, p[0] + s1[0], p[1] + s1[1], p[2] + s1[2]),
-    occupied(grid, p[0] + s2[0], p[1] + s2[1], p[2] + s2[2]),
-    occupied(grid, p[0] + s1[0] + s2[0], p[1] + s1[1] + s2[1], p[2] + s1[2] + s2[2]),
-  );
+  const [a1, a2]: readonly [0 | 1 | 2, 0 | 1 | 2] =
+    d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
+  const side = (axis: 0 | 1 | 2): 0 | 1 => {
+    const p: [number, number, number] = [x + d[0], y + d[1], z + d[2]];
+    p[axis] += c[axis] === 1 ? 1 : -1;
+    return occupied(grid, p[0], p[1], p[2]);
+  };
+  return voxelAoLevel(side(a1), side(a2), 0);
 };
 
 const modPos = (v: number, m: number): number => ((v % m) + m) % m;
@@ -174,7 +168,13 @@ const emitGreedyQuad = (
 ): void => {
   const base = draft.positions.length / 3;
   const [u0, v0, u1, v1] = propRoleUvRect(start.role);
-  const [du, dv] = [u1 - u0, v1 - v0];
+  // A packed atlas has no gutters. Stay half a texel inside the role tile so
+  // bilinear filtering at the edges never reaches another material.
+  const inset = 0.51 / TERRAIN_TILE_PX;
+  const uvSpanU = (u1 - u0) * (1 - 2 * inset);
+  const uvSpanV = (v1 - v0) * (1 - 2 * inset);
+  const uvOriginU = u0 + (u1 - u0) * inset;
+  const uvOriginV = v0 + (v1 - v0) * inset;
   const frac = Math.min(1, (voxelSizeM * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
   const steps = Math.max(1, Math.floor(1 / frac));
   const su0 = modPos(start.cu, steps) * frac;
@@ -197,7 +197,7 @@ const emitGreedyQuad = (
     const rb = isDirectional
       ? 1 - sv0 - frac * (c[face.vAxis]! * h)
       : sv0 + frac * (c[face.vAxis]! * h);
-    draft.uvs.push(u0 + du * ra, v0 + dv * rb);
+    draft.uvs.push(uvOriginU + uvSpanU * ra, uvOriginV + uvSpanV * rb);
     const rawAo = VOXEL_AO_CURVE[start.ao[i]!]!;
     draft.colors.corner(start.albedo, isLeaf ? 0.65 + 0.35 * rawAo : rawAo);
   }
@@ -320,16 +320,13 @@ const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
 export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
   finishPropDraft(buildVoxelMeshDraft(grid));
 
-const MAX_PROP_CACHE = 512;
-const bundleCache = new Map<string, PropGeometryBundle>();
+const bundleCache = new Map<WorldPropAsset, PropGeometryBundle>();
 
-/** Builds (and memoises) voxel prop geometry for village dressing and custom POI markers. */
-export const buildProceduralPropBundle = (asset: string): PropGeometryBundle => {
+/** Builds (and memoises) the voxel geometry of a catalog prop. */
+export const buildProceduralPropBundle = (asset: WorldPropAsset): PropGeometryBundle => {
   const cached = bundleCache.get(asset);
   if (cached) return cached;
-  if (bundleCache.size >= MAX_PROP_CACHE) bundleCache.clear();
-  const grid = buildVillagePropGrid(asset) ?? buildMarkerGrid(createMulberry32(hashString(asset)));
-  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(grid) };
+  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(buildWorldPropGrid(asset)) };
   bundleCache.set(asset, bundle);
   return bundle;
 };

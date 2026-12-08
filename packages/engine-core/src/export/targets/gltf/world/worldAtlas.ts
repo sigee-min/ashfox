@@ -60,6 +60,7 @@ export const TERRAIN_ATLAS_TILES = [
   'cave_stone_b',
   'cave_stone_c',
   'cave_stone_d',
+  'grass_side',
 ] as const;
 
 export type TerrainAtlasTile = (typeof TERRAIN_ATLAS_TILES)[number];
@@ -114,7 +115,7 @@ type Rgb = readonly [number, number, number];
 // Biome and road albedo tints (linear multipliers) baked into each slot's base colour.
 const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   grass_top: [0.96, 1, 0.94],
-  grass_top_tropical: [0.86, 1, 0.84],
+  grass_top_tropical: [0.94, 1, 0.94],
   moss: [0.9, 0.98, 0.9],
   alpine_rock: [0.98, 0.98, 1],
   terracotta: [1, 0.97, 0.92],
@@ -134,6 +135,9 @@ export const terrainTileModule = (tile: TerrainAtlasTile): TerrainTileModule =>
   TILE_STD_MODULE[tile]!;
 
 export const ATLAS_SLOT_COUNT = ATLAS_SLOTS.length;
+
+export const isArchitectureAtlasLayer = (layer: number): boolean =>
+  layer >= ARCH_SLOT_START && layer < ATLAS_SLOT_COUNT;
 export const TERRAIN_ATLAS_SPEC = terrainAtlasSpec(TERRAIN_TILE_PX, ATLAS_SLOT_COUNT);
 const { tilePx: TILE_PX } = TERRAIN_ATLAS_SPEC;
 const { width: ATLAS_W, height: ATLAS_H } = TERRAIN_ATLAS_SPEC;
@@ -244,7 +248,7 @@ export const atlasTileIndex = (tile: TerrainAtlasTile): number => SLOT_INDEX.get
 export const propRoleSlotIndex = (role: PropSurfaceRole): number =>
   PROP_ROLE_SLOT.get(role) ?? PROP_SLOT_START;
 
-/** Resolves any terrain, prop, or structure tile id onto its canonical `0..63` array layer index. */
+/** Resolves any terrain, prop, or structure tile id onto its canonical array layer index. */
 export const resolveAnyTileLayer = (tileId: string): number => {
   const mapped = STRUCTURE_TO_ATLAS_TILE[tileId] ?? tileId;
   const archIdx = ARCH_ROLE_SLOT.get(mapped as ArchSurfaceRole);
@@ -278,3 +282,7 @@ export const ATLAS_SLOT_ALBEDO: Uint8Array = Uint8Array.from(ATLAS_SLOTS, (e) =>
 /** Mean albedo of an atlas slot as sRGB bytes (averaged in linear light). */
 export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
   getAtlasRaw().albedoSrgb[slotIdx] ?? getAtlasRaw().albedoSrgb[0]!;
+
+/** Glass slots differ by voxel LOD and use dedicated chunk materials. */
+export const WORLD_GLASS_LAYER = resolveAnyTileLayer('arch_glass');
+export const WORLD_WINDOW_GLOW_LAYER = resolveAnyTileLayer('arch_window_glow');

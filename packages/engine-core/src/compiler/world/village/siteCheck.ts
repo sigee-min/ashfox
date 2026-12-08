@@ -1,173 +1,199 @@
+import type { SourceSpan } from '../../../project/source/contract';
+import type { StructureRole } from '../../../project/structure/contract';
+import type { WorldSettlementSpec } from '../../../project/world/contract';
+import { failWorldImport } from '../../../project/world/parseSpec';
 import type {
+  CivilRegime,
   WorldCompiledParcel,
   WorldCompiledPlacement,
+  WorldSiteRejection,
   WorldStructureCatalog,
   WorldStructureRef,
 } from '../contract';
-import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldSettlementSpec } from '../../../project/world/contract';
-import { failWorldImport } from '../../../project/world/parseSpec';
-import { isPointInPlacement, placementsOverlap } from '../footprint';
+import {
+  alignPlacementCenter,
+  distToPlacementBox,
+  isPointInPlacement,
+  placementCorners,
+  placementsOverlap,
+  type PlacementBox,
+} from '../footprint';
 import {
   doorThresholdOf,
   measureSiteTerrain,
-  sampleBaseHeight,
+  snapCardinalDeg,
+  type GameplayAnchor,
   type PlannedPlacementEntry,
   type StreetEdge,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import type { DistrictZoning } from './districts';
+import type { StreetLevel } from './plazaGrade';
+import { requiredWallGap } from './roles';
 
-const ROLE_PREF_RULES: readonly (readonly [
-  RegExp,
-  readonly WorldCompiledParcel['districtRole'][],
-  number,
-  number,
-])[] = [
-  [/chapel|keep|citadel|temple|hall/i, ['citadel_acropolis', 'civic_plaza'], 0, 3],
-  [/tavern|inn|blacksmith|forge|shop|market/i, ['market_ward', 'civic_plaza'], 0, 2],
-  [/barn|mill|farm/i, ['rural_homestead', 'outskirts_farmland'], 0, 4],
-];
+/** Authored road/bridge clearance segment to keep auto-placed buildings off roadways. */
+export interface RoadCorridorSeg {
+  readonly a: Xz;
+  readonly b: Xz;
+  readonly halfClear: number;
+  /** The settlement's own road: houses meet it at the gate avenue, fields keep clear of it. */
+  readonly isOwn: boolean;
+}
 
-export const rolePreference = (structureId: string, parcel: WorldCompiledParcel): number => {
-  for (const [pattern, roles, matchScore, missScore] of ROLE_PREF_RULES) {
-    if (!pattern.test(structureId)) continue;
-    const idx = roles.indexOf(parcel.districtRole);
-    return idx >= 0 ? matchScore + idx : missScore;
-  }
-  return parcel.districtRole === 'artisan_residential' || parcel.districtRole === 'rural_homestead'
-    ? 0
-    : 2;
-};
-
-export const markOverlappingParcels = (
-  entry: PlannedPlacementEntry,
-  alias: string,
-  parcels: WorldCompiledParcel[],
-): void => {
-  for (let i = 0; i < parcels.length; i += 1) {
-    const p = parcels[i]!;
-    if (p.occupiedBy) continue;
-    const box = {
-      position: [p.center[0], 0, p.center[1]] as const,
-      facingDeg: p.streetFacingDeg,
-      footprint: [p.width, p.depth] as const,
-    };
-    if (placementsOverlap(entry.placement, box)) parcels[i] = { ...p, occupiedBy: alias };
-  }
-};
-
-const segHitsPlacementBox = (
-  box: {
-    readonly position: readonly [number, number, number];
-    readonly facingDeg: number;
-    readonly footprint: readonly [number, number];
-  },
-  a: Xz,
-  b: Xz,
-  gap: number,
-): boolean => {
-  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
-  for (let s = 0; s <= steps; s += 1) {
-    const t = s / steps;
-    if (isPointInPlacement(box, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, gap)) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const hitsStreetEdges = (
-  cx: number,
-  cz: number,
-  facingDeg: number,
-  footprint: readonly [number, number],
-  edges: readonly StreetEdge[],
-): boolean => {
-  const box = { position: [cx, 0, cz] as const, facingDeg, footprint };
-  for (const edge of edges) {
-    const gap = edge.width * 0.5 + 0.15;
-    for (let i = 1; i < edge.points.length; i += 1) {
-      if (segHitsPlacementBox(box, edge.points[i - 1]!, edge.points[i]!, gap)) return true;
-    }
-  }
-  return false;
-};
-
-export const isSiteClearOfNeighbors = (
-  cx: number,
-  cz: number,
-  facing: number,
-  footprint: readonly [number, number],
-  entries: readonly PlannedPlacementEntry[],
-  priorPlacements: readonly WorldCompiledPlacement[],
-  edges: readonly StreetEdge[],
-): boolean => {
-  if (hitsStreetEdges(cx, cz, facing, footprint, edges)) return false;
-  const cand = { position: [cx, 0, cz] as const, facingDeg: facing, footprint };
-  const overlaps = (p: WorldCompiledPlacement): boolean =>
-    placementsOverlap(cand, {
-      ...p,
-      footprint: [p.footprint[0] + 3.6, p.footprint[1] + 3.6],
-    });
-  return !entries.some((e) => overlaps(e.placement)) && !priorPlacements.some(overlaps);
-};
-
-export interface SettlementKeepout {
+interface SettlementKeepout {
   readonly at: Xz;
   readonly radius: number;
 }
 
-export const fitsWithoutOverlap = (
+/** Everything a site decision reads, shared by authored, infill and farm placement. */
+export interface SitePlanCtx {
+  readonly spec: WorldSettlementSpec;
+  readonly env: VillageTerrainEnv;
+  readonly regime: CivilRegime;
+  readonly zoning: DistrictZoning;
+  readonly plazaCenter: Xz;
+  readonly plazaRadius: number;
+  readonly plazaElevation: number;
+  /** Level the finished ground will have at a spot before any building stands on it. */
+  readonly gradeAt: (at: Xz) => number;
+  readonly streetLevelsOf: (edge: StreetEdge) => readonly StreetLevel[];
+  readonly edges: readonly StreetEdge[];
+  readonly entries: PlannedPlacementEntry[];
+  readonly parcels: WorldCompiledParcel[];
+  readonly prior: readonly WorldCompiledPlacement[];
+  readonly keepouts: readonly SettlementKeepout[];
+  readonly corridors: readonly RoadCorridorSeg[];
+  readonly anchors: readonly GameplayAnchor[];
+}
+
+export interface SiteBox extends PlacementBox {
+  readonly facingDeg: 0 | 90 | 180 | 270;
+  readonly role?: StructureRole;
+}
+
+const segmentHitsBox = (box: PlacementBox, a: Xz, b: Xz, gap: number): boolean => {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+  for (let s = 0; s <= steps; s += 1) {
+    const t = s / steps;
+    const [x, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    if (isPointInPlacement(box, x, z, gap)) return true;
+  }
+  return false;
+};
+
+export const boxHitsStreet = (
+  box: PlacementBox,
+  edges: readonly StreetEdge[],
+  extra = 0.15,
+): boolean => {
+  const reach = Math.hypot(box.footprint[0], box.footprint[1]) * 0.5;
+  return edges.some((edge) => {
+    const gap = edge.width * 0.5 + extra;
+    return edge.points.some(
+      (p) =>
+        Math.abs(p[0] - box.position[0]) <= reach + gap && isPointInPlacement(box, p[0], p[1], gap),
+    );
+  });
+};
+
+export const boxHitsCorridor = (
+  box: PlacementBox,
+  corridors: readonly RoadCorridorSeg[],
+): boolean => corridors.some((c) => segmentHitsBox(box, c.a, c.b, c.halfClear));
+
+export const parcelBox = (
+  p: Pick<WorldCompiledParcel, 'center' | 'streetFacingDeg' | 'width' | 'depth'>,
+): PlacementBox => ({
+  position: [p.center[0], 0, p.center[1]],
+  facingDeg: p.streetFacingDeg,
+  footprint: [p.width, p.depth],
+});
+
+/** Aligned footprint box a building would occupy at `(cx, cz)`. */
+export const siteBoxAt = (
   env: VillageTerrainEnv,
   cx: number,
   cz: number,
   facing: number,
-  footprint: readonly [number, number],
-  plazaCenter: Xz,
-  plazaRadius: number,
-  entries: readonly PlannedPlacementEntry[],
-  priorPlacements: readonly WorldCompiledPlacement[],
-  edges: readonly StreetEdge[],
-  keepouts: readonly SettlementKeepout[] = [],
-  maxRelief = 9.5,
-): boolean => {
-  const stats = measureSiteTerrain(env, cx, cz, facing, footprint);
-  if (stats.outOfBounds || stats.wet || stats.relief > maxRelief) return false;
-  if (
-    Math.hypot(cx - plazaCenter[0], cz - plazaCenter[1]) <
-    plazaRadius + Math.min(footprint[0], footprint[1]) * 0.4 + 2.0
-  ) {
-    return false;
-  }
-  const halfR = Math.max(footprint[0], footprint[1]) * 0.5 + 2.0;
-  if (keepouts.some((k) => Math.hypot(cx - k.at[0], cz - k.at[1]) < k.radius + halfR)) {
-    return false;
-  }
-  return isSiteClearOfNeighbors(cx, cz, facing, footprint, entries, priorPlacements, edges);
+  req: {
+    readonly footprint: readonly [number, number];
+    readonly role?: StructureRole;
+  },
+): SiteBox => {
+  const facingDeg = snapCardinalDeg(facing);
+  const [x, z] = alignPlacementCenter([cx, cz], req.footprint, facingDeg, -env.size / 2);
+  return {
+    position: [x, 0, z],
+    facingDeg,
+    footprint: req.footprint,
+    ...(req.role ? { role: req.role } : {}),
+  };
 };
 
+const crowdsNeighbor = (site: SiteBox, other: WorldCompiledPlacement): boolean => {
+  const gap = requiredWallGap(site, other);
+  return placementsOverlap(site, {
+    ...other,
+    footprint: [other.footprint[0] + gap * 2, other.footprint[1] + gap * 2],
+  });
+};
+
+const isOutsideRadius = (spec: WorldSettlementSpec, box: PlacementBox): boolean =>
+  placementCorners(box).some(
+    ([x, z]) => Math.hypot(x - spec.at[0], z - spec.at[1]) > spec.radius + 1e-6,
+  );
+
+/**
+ * The one clearance test for auto-placed buildings. The authored radius is a hard bound on the
+ * whole footprint; `null` means the site is free.
+ */
+export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejection | null => {
+  if (isOutsideRadius(ctx.spec, site)) return 'outside_radius';
+  const [cx, cz] = ctx.plazaCenter;
+  if (distToPlacementBox(site, cx, cz) < ctx.plazaRadius + 1.5) return 'plaza';
+  if (
+    ctx.entries.some((e) => crowdsNeighbor(site, e.placement)) ||
+    ctx.prior.some((p) => crowdsNeighbor(site, p))
+  ) {
+    return 'building';
+  }
+  if (ctx.parcels.some((p) => placementsOverlap(site, parcelBox(p)))) return 'lot';
+  if (ctx.anchors.some((a) => distToPlacementBox(site, a.at[0], a.at[1]) < a.radius))
+    return 'anchor';
+  if (boxHitsStreet(site, ctx.edges)) return 'street';
+  if (
+    boxHitsCorridor(
+      site,
+      ctx.corridors.filter((c) => !c.isOwn),
+    )
+  )
+    return 'road_corridor';
+  if (ctx.keepouts.some((k) => distToPlacementBox(site, k.at[0], k.at[1]) < k.radius)) {
+    return 'settlement_keepout';
+  }
+  const [x, , z] = site.position;
+  const ground = measureSiteTerrain(ctx.env, x, z, site.facingDeg, site.footprint);
+  const maxRelief = ctx.spec.flatten.elevation !== undefined ? 14 : 9.5;
+  return ground.outOfBounds || ground.wet || ground.relief > maxRelief ? 'terrain' : null;
+};
+
+/** The street or plaza nearest a spot, and the level its paving will have there. */
 export const nearestStreetElevAndDist = (
+  ctx: SitePlanCtx,
   pt: Xz,
-  edges: readonly StreetEdge[],
-  plazaCenter: Xz,
-  env: VillageTerrainEnv,
 ): { readonly dist: number; readonly elev: number } => {
-  let best = plazaCenter;
-  let bestD = Math.hypot(pt[0] - plazaCenter[0], pt[1] - plazaCenter[1]);
-  for (const edge of edges) {
-    for (const p of edge.points) {
-      const d = Math.hypot(pt[0] - p[0], pt[1] - p[1]);
-      if (d < bestD) {
-        bestD = d;
-        best = p;
-      }
+  let best = {
+    dist: Math.hypot(pt[0] - ctx.plazaCenter[0], pt[1] - ctx.plazaCenter[1]),
+    elev: ctx.plazaElevation,
+  };
+  for (const edge of ctx.edges) {
+    for (const { at, y } of ctx.streetLevelsOf(edge)) {
+      const dist = Math.hypot(pt[0] - at[0], pt[1] - at[1]);
+      if (dist < best.dist) best = { dist, elev: y };
     }
   }
-  return {
-    dist: bestD,
-    elev: Math.round(sampleBaseHeight(env, best[0], best[1])),
-  };
+  return { dist: best.dist, elev: Math.round(best.elev) };
 };
 
 const footprintExtents = (
@@ -192,23 +218,21 @@ const clampYToNeighbor = (
     Math.max(0, Math.abs(cx - p.position[0]) - (rw + ew) * 0.5) +
     Math.max(0, Math.abs(cz - p.position[2]) - (rd + ed) * 0.5);
   if (gap >= 10) return y;
-  const maxDh = Math.max(1, Math.floor(gap / cellSize));
+  // Party walls share one pad; a step would cut the neighbour's floor.
+  const maxDh = Math.floor(gap / cellSize);
   return Math.max(p.padElevation - maxDh, Math.min(p.padElevation + maxDh, y));
 };
 
 export const clampPadYToStreetAndNeighbors = (
+  ctx: SitePlanCtx,
+  site: SiteBox,
   rawY: number,
-  cx: number,
-  cz: number,
-  facing: number,
-  fp: readonly [number, number],
-  edges: readonly StreetEdge[],
-  plazaCenter: Xz,
-  entries: readonly PlannedPlacementEntry[],
-  env: VillageTerrainEnv,
 ): number => {
+  const { env, entries } = ctx;
+  const { facingDeg: facing, footprint: fp } = site;
+  const [cx, , cz] = site.position;
   const door = doorThresholdOf([cx, cz], facing, fp, 1.5);
-  const st = nearestStreetElevAndDist(door, edges, plazaCenter, env);
+  const st = nearestStreetElevAndDist(ctx, door);
   const stDh = Math.max(2, Math.floor(st.dist / env.cellSize) - 2);
   let y = Math.max(st.elev - stDh, Math.min(st.elev + stDh, rawY));
   const [rw, rd] = footprintExtents(facing, fp);
@@ -218,8 +242,18 @@ export const clampPadYToStreetAndNeighbors = (
   return Math.max(env.seaLevel + 2, y);
 };
 
+/** False between neighbours that allow no common level: one of them would lose its floor edge. */
+export const isPadLevelWithNeighbors = (ctx: SitePlanCtx, site: SiteBox, padY: number): boolean => {
+  const [rw, rd] = footprintExtents(site.facingDeg, site.footprint);
+  const [cx, , cz] = site.position;
+  return ctx.entries.every(
+    (e) => clampYToNeighbor(padY, cx, cz, rw, rd, e.placement, ctx.env.cellSize) === padY,
+  );
+};
+
 export interface BuildingRequest {
   readonly structure: string;
+  readonly role?: StructureRole;
   readonly alias: string;
   readonly footprint: readonly [number, number];
   readonly at?: Xz;
@@ -247,6 +281,7 @@ export const collectRequests = (
       ]);
     const req: BuildingRequest = {
       structure: ref.id,
+      ...(ref.role ? { role: ref.role } : {}),
       alias: b.alias,
       footprint: [ref.size[0], ref.size[2]],
       ...(b.at ? { at: b.at } : {}),

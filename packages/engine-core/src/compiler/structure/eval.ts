@@ -64,6 +64,7 @@ const recordStairMeta = (
     yTo,
     facing,
     width: op.width ?? 1,
+    ...(op.rail ? { rail: op.rail } : {}),
   });
   const list = STAIR_METAS.get(state) ?? [];
   list.push({
@@ -77,6 +78,7 @@ const recordStairMeta = (
     stepCells: geom.stepCells,
     entryCells: geom.entryCells,
     exitCells: geom.exitCells,
+    ...(geom.railCells.length > 0 ? { railCells: geom.railCells } : {}),
   });
   STAIR_METAS.set(state, list);
 };
@@ -156,15 +158,15 @@ const validateUpperStairExits = (
 const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
-  breaches: EvalState['intentionalBreaches'],
+  { intentionalBreaches: breaches, chimneyTops }: EvalState,
   originY: number,
 ): EvaluatedStructureResult['grid'] => {
-  if (stairs.length === 0 && breaches.length === 0 && originY === 0) return baseGrid;
   return {
     ...baseGrid,
     ...(originY < 0 ? { originY } : {}),
     ...(stairs.length > 0 ? { stairs } : {}),
     ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
+    ...(chimneyTops.length > 0 ? { chimneyTops } : {}),
   };
 };
 
@@ -228,7 +230,7 @@ const finalizeEvalResult = (
     placements,
     interiors.length > 0 ? interiors : undefined,
   );
-  const grid = attachGridExtras(baseGrid, stairs, state.intentionalBreaches, originY);
+  const grid = attachGridExtras(baseGrid, stairs, state, originY);
   return {
     grid,
     prefabUses: state.prefabUses,

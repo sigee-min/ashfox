@@ -53,6 +53,7 @@ export type TerrainTileModule =
 
 export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
   grass_top: 'earth',
+  grass_side: 'earth',
   dirt: 'earth',
   dirt_path: 'ground',
   beach_sand: 'ground',
@@ -105,7 +106,7 @@ const TILE_FAMILY_MAP: ReadonlyMap<string, readonly string[]> = new Map(
 
 /**
  * Resolves a possibly out-of-tile source pixel to the tile and pixel that continue the surface:
- * family windows step into their neighbours, other tiles wrap.
+ * family windows step into their neighbours and the turf rim meets grass above and soil below.
  */
 export const resolveTileTexel = (
   tile: string,
@@ -113,6 +114,9 @@ export const resolveTileTexel = (
   y: number,
   n: number,
 ): readonly [string, number, number] => {
+  if (tile === 'grass_side' && (y < 0 || y >= n)) {
+    return [y < 0 ? 'grass_top' : 'dirt', mod(x, n), mod(y, n)];
+  }
   const members = TILE_FAMILY_MAP.get(tile);
   if (members) {
     const k = Math.floor(y / n);

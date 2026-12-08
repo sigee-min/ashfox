@@ -18,8 +18,7 @@ import {
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
-import { DIR_BIT, emitTrimBox } from '../../src/compiler/structure/trim/trimEaves';
-import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+import { DIR_BIT, emitStructureTrimBox } from '../../src/compiler/structure/trim/trimEaves';
 import type { StructureGrid, StructureLightingField } from '../../src/compiler/structure/contract';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -333,11 +332,13 @@ const testMultiBlockTrimUvAndNoInternalCaps = (): void => {
   for (const batch of batches.batches.values()) assertBatchUvsOneToOne(batch);
 
   const ctx = makeMeshCtx(house.grid, house.lighting);
-  const emitted = emitTrimBox(
-    { ctx, scratch: makeScratch(), profile: resolveTrimProfile('rustic') },
+  const emitted = emitStructureTrimBox(
+    ctx,
+    makeScratch(),
     [2, 5, 12],
     [2, 5, 13],
     { from: [0, 0, 16], to: [64, 4, 18.5], tileOverride: 'timber_trim' },
+    'timber_trim',
     DIR_BIT.north,
   );
   // 4m run skipping north: 4 south + 4 up + 4 down + 1 east + 1 west = 14 quads (zero internal caps).
@@ -356,11 +357,13 @@ const testSubdividedTrimAoContinuity = (): void => {
   );
   // Sample beside ground corner wall (x=2, y=1, z=12) where neighbors create non-uniform AO across all 6 faces.
   const ctx = makeMeshCtx(house.grid, house.lighting);
-  emitTrimBox(
-    { ctx, scratch: makeScratch(), profile: resolveTrimProfile('rustic') },
+  emitStructureTrimBox(
+    ctx,
+    makeScratch(),
     [2, 1, 12],
     [2, 1, 13],
     { from: [0, 0, 0], to: [32, 32, 32], tileOverride: 'timber_trim' },
+    'timber_trim',
     0,
   );
   const batch = ctx.batches.get('opaque', 'timber_trim');

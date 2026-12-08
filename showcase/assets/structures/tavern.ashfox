@@ -8,6 +8,7 @@ structure tavern {
   density = 2;
   seed = 404;
   size = (19b, 22b, 17b);
+  role = inn;
   data_version = 3955;
 
   params {
@@ -72,9 +73,11 @@ structure tavern {
           dining_set feast_table { size = (2, 1); seats = 4; facing = north; }
           story tavern_meal { on = feast_table; }
         }
-        corner {
-          on = se;
-          barrel_rack { size = (2, 1); }
+        centerpiece {
+          on = center;
+          table common_table { size = (2, 1); }
+          chair { on = south; }
+          story tavern_meal { on = common_table; }
         }
         chandelier taproom_light { on = center; drop = 1; }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
@@ -91,7 +94,8 @@ structure tavern {
           on = west; size = (1, 2); height = 0.25b; step_facing = east;
           alcove snug_niche { kind = display; wall = west; width = 1; height = 2; }
         }
-        alcove snug_hearth_niche { kind = display; wall = north; width = 1; height = 2; }
+        alcove snug_hearth_niche { kind = fireplace; wall = north; width = 1; height = 2; }
+        wall_shelf snug_shelf { on = north; size = (1, 1); }
         centerpiece {
           on = east;
           table snug_table { size = (2, 1); }

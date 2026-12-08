@@ -31,6 +31,7 @@ interface GlbDoc {
   }[];
   readonly materials?: readonly {
     readonly name?: string;
+    readonly extras?: { readonly ashfoxTerrainArray?: { readonly uvScale: number } };
     readonly pbrMetallicRoughness?: {
       readonly baseColorTexture?: {
         readonly extensions?: {
@@ -203,16 +204,14 @@ export const decodePrimitive = (
     attr.TEXCOORD_0 === undefined
       ? new Float64Array(0)
       : readAccessor(doc, bin, attr.TEXCOORD_0, bvCache);
-  const uvTx =
-    prim.material !== undefined
-      ? doc.materials?.[prim.material]?.pbrMetallicRoughness?.baseColorTexture?.extensions
-          ?.KHR_texture_transform
-      : undefined;
-  if (uvTx && uvs.length > 0) {
-    const ox = uvTx.offset?.[0] ?? 0;
-    const oy = uvTx.offset?.[1] ?? 0;
-    const sx = uvTx.scale?.[0] ?? 1;
-    const sy = uvTx.scale?.[1] ?? 1;
+  const material = doc.materials?.[prim.material ?? -1];
+  const arrayScale = material?.extras?.ashfoxTerrainArray?.uvScale;
+  const uvTx = material?.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform;
+  if (arrayScale !== undefined || uvTx) {
+    const ox = arrayScale !== undefined ? 0 : (uvTx?.offset?.[0] ?? 0);
+    const oy = arrayScale !== undefined ? 0 : (uvTx?.offset?.[1] ?? 0);
+    const sx = arrayScale ?? uvTx?.scale?.[0] ?? 1;
+    const sy = arrayScale ?? uvTx?.scale?.[1] ?? 1;
     for (let i = 0; i < uvs.length; i += 2) {
       uvs[i] = uvs[i]! * sx + ox;
       uvs[i + 1] = uvs[i + 1]! * sy + oy;

@@ -7,31 +7,24 @@ import {
   type PlayableInteriorHook,
   type SubVoxelBoxIR,
 } from './contract';
-import { buildCirculationSpine, type CirculationSpine } from './circulation';
+import { buildCirculationSpine } from './circulation';
 import { compileRoomSurfaceClutter } from './clutter';
 import { compileAllDraperies } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
-import { compileInteriorProps, type CustomPropMount } from './props';
+import { compileInteriorProps } from './props';
+import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
+import { deriveHouseholdProfile } from './roomProfile';
 import {
-  addPartitionCells,
-  collectStairCells,
-  isNonWalkObstacle,
+  buildCirculationSnapshot,
   validateClearPath,
-  type ClearPathReport,
+  type CirculationSnapshot,
 } from './solverPath';
 import { findCandidatePlacement, markPlacedProp, resolveGroupDeltaForSpec } from './solverPlace';
+import { generateTranslucentWindowPanes } from './sunShaft';
+import type { CustomPropMount, TranslucentWindowPane } from './types';
 import { compileStoryVignette } from './vignettes';
-import { packCellKey } from '../tiles/voxelKey';
-import {
-  addMezzanineDeckCells,
-  addOccupied,
-  boxCellRange16,
-  collectDoorClearZones,
-  collectWindowZones,
-  resolveZoneRect,
-  type OccupiedMap,
-} from './zoneRect';
+import { addOccupied, resolveZoneRect } from './zoneRect';
 
 interface ResolvedPropPlacement {
   readonly id: string;
@@ -42,45 +35,16 @@ interface ResolvedPropPlacement {
 }
 
 interface SolvedRoomLayout {
+  /** Complete room geometry: shell, sculpted volumes, furniture, drapery, then glazing. */
   readonly boxes: readonly SubVoxelBoxIR[];
+  readonly window_panes: readonly TranslucentWindowPane[];
+  readonly circulation: CirculationSnapshot;
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
-  readonly clearance: ClearPathReport;
+  readonly clearance: ReturnType<typeof validateClearPath>;
   readonly placed_props: readonly ResolvedPropPlacement[];
   readonly resolved_room: InteriorRoomInput;
 }
-
-const addStructuralBoxCells = (box: SubVoxelBoxIR, occupied: OccupiedMap): void => {
-  const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-  const [y0, y1] = [
-    box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK,
-    box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK,
-  ];
-  for (let z = bz0; z <= bz1; z += 1) {
-    for (let x = bx0; x <= bx1; x += 1) addOccupied(occupied, packCellKey(x, z), y0, y1);
-  }
-};
-
-const collectStructuralOccupied = (
-  room: InteriorRoomInput,
-  structuralBoxes: readonly SubVoxelBoxIR[],
-): OccupiedMap => {
-  const occupied: OccupiedMap = new Map();
-  const hasMezzBox = structuralBoxes.some((b) => b.semantic_tag === 'volume_mezzanine');
-  for (const vol of room.volumes) {
-    if (vol.kind === 'partition')
-      addPartitionCells(room, vol, (k, y0, y1) => addOccupied(occupied, k, y0, y1));
-    else if (vol.kind === 'mezzanine' && !hasMezzBox) addMezzanineDeckCells(room, vol, occupied);
-  }
-  for (const box of structuralBoxes) {
-    const tag = box.semantic_tag ?? '';
-    const keepForPlacement = tag === 'volume_mezzanine';
-    if (!keepForPlacement && (isNonWalkObstacle(tag) || box.to_16[1] - box.from_16[1] <= 3.5))
-      continue;
-    addStructuralBoxCells(box, occupied);
-  }
-  return occupied;
-};
 
 const isWallPerimeterProp = (spec: InteriorPropSpec, room: InteriorRoomInput): boolean => {
   if (spec.mount_on === 'wall') return true;
@@ -118,28 +82,20 @@ const orderPropsArchitecturally = (
     .sort((a, b) => a.tier - b.tier || a.idx - b.idx)
     .map((entry) => entry.spec);
 
-const lockSpineIntoOccupied = (occupied: OccupiedMap, spine: CirculationSpine): void => {
-  for (const [k, spans] of spine.lockedMap) {
-    for (const s of spans) addOccupied(occupied, k, s.y0, s.y1);
-  }
-};
-
 const resolvePropSpecs = (
   room: InteriorRoomInput,
-  structuralBoxes: readonly SubVoxelBoxIR[] = [],
+  structure: StructuralOccupancy,
 ): {
   resolvedSpecs: InteriorPropSpec[];
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
 } => {
-  const occupied = collectStructuralOccupied(room, structuralBoxes);
-  const spine = buildCirculationSpine(room, occupied);
-  lockSpineIntoOccupied(occupied, spine);
-  const [reservedFront, doorClear, winClear, stairCells] = [
-    new Map(),
-    collectDoorClearZones(room.openings),
-    collectWindowZones(room.openings),
-    collectStairCells(room),
-  ];
+  const spine = buildCirculationSpine(room, structure);
+  const occupied = cloneOccupied(structure.solids);
+  for (const [k, spans] of spine.lockedMap) {
+    for (const s of spans) addOccupied(occupied, k, s.y0, s.y1);
+  }
+  const reservedFront = new Map();
+  const { doorClear, windowClear: winClear, stairClear: stairCells } = structure;
   const ordered = orderPropsArchitecturally(room.props ?? [], room);
   const groupDelta = new Map<string, readonly [number, number]>();
   const resolvedSpecs: InteriorPropSpec[] = [];
@@ -176,7 +132,12 @@ const resolvePropSpecs = (
     const placedSpec: InteriorPropSpec = { ...spec, at: nextAt };
     markPlacedProp(spec, placedSpec, rx, rz, room, occupied, reservedFront);
     resolvedSpecs.push(placedSpec);
-    placements.push({ id: spec.id, original_at: spec.at, resolved_at: nextAt, nudged });
+    placements.push({
+      id: spec.id,
+      original_at: spec.at,
+      resolved_at: nextAt,
+      nudged,
+    });
   }
   return { resolvedSpecs, placements };
 };
@@ -197,13 +158,59 @@ const resolveStoryForPlacement = (
   };
 };
 
-/** Deterministically resolves prop placements, seats stories, compiles drapery, and validates BFS clear_path. */
+const compileStoriesAndClutter = (
+  room: InteriorRoomInput,
+  facingSpecs: readonly InteriorPropSpec[],
+  placements: readonly Omit<ResolvedPropPlacement, 'surface_y_16'>[],
+  surfaceYMap: ReadonlyMap<string, number>,
+  boxes: SubVoxelBoxIR[],
+  hooks: PlayableInteriorHook[],
+): readonly InteriorStorySpec[] => {
+  const resolvedStories: InteriorStorySpec[] = [];
+  const pMap = new Map(placements.map((p) => [p.id, p]));
+  const area = Math.max(
+    1,
+    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
+  );
+  const household = deriveHouseholdProfile(
+    room.kind,
+    room.room_id,
+    room.style_dna,
+    area,
+    room.seed,
+  );
+  boxes.push(
+    ...compileRoomSurfaceClutter(
+      facingSpecs,
+      surfaceYMap,
+      room.stories ?? [],
+      room.style_dna,
+      room.seed,
+      room.kind,
+    ),
+  );
+  for (const story of room.stories ?? []) {
+    const resolvedStory = resolveStoryForPlacement(story, pMap, surfaceYMap);
+    resolvedStories.push(resolvedStory);
+    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
+    boxes.push(...res.boxes);
+    hooks.push(...res.hooks);
+  }
+  return resolvedStories;
+};
+
+/**
+ * Deterministically resolves prop placements, seats stories, compiles drapery and glazing, then
+ * takes the one circulation snapshot of the finished room geometry.
+ */
 export const solveInteriorLayout = (
   room: InteriorRoomInput,
-  structuralBoxes: readonly SubVoxelBoxIR[] = [],
+  baseStructure: StructuralOccupancy,
+  shellBoxes: readonly SubVoxelBoxIR[],
 ): SolvedRoomLayout => {
-  const { resolvedSpecs, placements } = resolvePropSpecs(room, structuralBoxes);
-  const facingSpecs = solvePropFacings(room, resolvedSpecs, structuralBoxes);
+  const structure = withShellSolids(baseStructure, shellBoxes);
+  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure);
+  const facingSpecs = solvePropFacings(room, resolvedSpecs, structure);
   const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
@@ -211,31 +218,26 @@ export const solveInteriorLayout = (
   }));
   const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
   const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
-  const resolvedStories: InteriorStorySpec[] = [];
-  const pMap = new Map(placements.map((p) => [p.id, p]));
-  for (const story of room.stories ?? []) {
-    const resolvedStory = resolveStoryForPlacement(story, pMap, compiledProps.surface_y_map);
-    resolvedStories.push(resolvedStory);
-    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed);
-    boxes.push(...res.boxes);
-    hooks.push(...res.hooks);
-  }
-  boxes.push(
-    ...compileRoomSurfaceClutter(
-      facingSpecs,
-      compiledProps.surface_y_map,
-      resolvedStories,
-      room.style_dna,
-      room.seed,
-    ),
+  const resolvedStories = compileStoriesAndClutter(
+    room,
+    facingSpecs,
+    placements,
+    compiledProps.surface_y_map,
+    boxes,
+    hooks,
   );
   boxes.push(...compileAllDraperies(room.draperies ?? []));
-  const clearance = validateClearPath(room, [...structuralBoxes, ...boxes], hooks);
+  const window_panes = generateTranslucentWindowPanes(room);
+  boxes.push(...window_panes.map((w) => w.box));
+  const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];
+  const circulation = buildCirculationSnapshot(room, structure, finalBoxes);
   return {
-    boxes,
+    boxes: finalBoxes,
+    window_panes,
     custom_mounts: compiledProps.custom_mounts,
     hooks,
-    clearance,
+    circulation,
+    clearance: validateClearPath(room, circulation, finalBoxes, hooks),
     placed_props,
     resolved_room: { ...room, props: facingSpecs, stories: resolvedStories },
   };

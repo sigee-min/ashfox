@@ -136,7 +136,10 @@ export const isTerrainWalkable = (ctx: WorldWalkContext, wx: number, wz: number)
   return hf.normals[idx * 3 + 1]! >= NAV_MIN_NORMAL_Y;
 };
 
-/** Full walkability (`nav.bin` authority): terrain walkability minus building footprints. */
+/**
+ * Exterior terrain walkability for `nav.bin`. The footprint excludes ground routes
+ * under buildings. Interior movement uses the placement-transformed structure collision geometry.
+ */
 export const isPointWalkable = (ctx: WorldWalkContext, wx: number, wz: number): boolean =>
   !isCellBlockedByBuilding(wx, wz, ctx.settlements) && isTerrainWalkable(ctx, wx, wz);
 

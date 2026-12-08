@@ -72,9 +72,9 @@ world frostspire_basin {
   }
 
   settlement greenvale {
-    at = (-72, 64);
-    radius = 22;
-    safe_zone = 26;
+    at = (-80, 64);
+    radius = 32;
+    safe_zone = 36;
     flatten { blend = 10; elevation = 7; }
     tier = village;
     palette = timber_stone;
@@ -169,7 +169,7 @@ world frostspire_basin {
     kind = lighthouse;
     at = (-10, -52);
     elevation = 56;
-    visibility_from = [(-72, 64), (64, -4)];
+    visibility_from = [(-80, 64), (64, -4)];
   }
 
   zone frostfang_ridge {

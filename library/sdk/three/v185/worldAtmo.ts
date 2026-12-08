@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { getWorldLighting } from './worldLights';
+import { createWorldSunShafts } from './worldSunShafts';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import worldSkyVertRaw from './shaders/worldSky.vert.glsl';
 import worldSkyFragRaw from './shaders/worldSky.frag.glsl';
@@ -112,6 +114,13 @@ function injectAerialShader(
     .replace('#include <fog_fragment>', WORLD_AERIAL_FRAG_BODY);
 }
 
+interface AerialMaterialState {
+  __ashfoxBaseCompile?: THREE.Material['onBeforeCompile'];
+  __ashfoxBaseKey?: THREE.Material['customProgramCacheKey'];
+  __ashfoxAerialBound?: boolean;
+  __ashfoxCsm?: CSM | null;
+}
+
 function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: CSM | null,
@@ -125,14 +134,14 @@ function bindAerialWorldMaterial(
     std.name === 'world_water_cascade'
   )
     return;
-  const ud = std.userData as Record<string, unknown>;
+  const ud = std.userData as AerialMaterialState;
   if (!ud.__ashfoxBaseCompile) {
     ud.__ashfoxBaseCompile = std.onBeforeCompile;
     ud.__ashfoxBaseKey = std.customProgramCacheKey;
   }
   if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm) return;
-  const baseCompile = ud.__ashfoxBaseCompile as THREE.Material['onBeforeCompile'];
-  const baseKey = ud.__ashfoxBaseKey as THREE.Material['customProgramCacheKey'];
+  const baseCompile = ud.__ashfoxBaseCompile;
+  const baseKey = ud.__ashfoxBaseKey;
   if (csm) csm.setupMaterial(std);
   const csmCompile = csm ? std.onBeforeCompile : undefined;
   std.customProgramCacheKey = () =>
@@ -145,6 +154,21 @@ function bindAerialWorldMaterial(
   ud.__ashfoxAerialBound = true;
   ud.__ashfoxCsm = csm;
   std.needsUpdate = true;
+}
+
+function cloneSkyAccessMaterial(source: THREE.MeshStandardMaterial, hasSky: boolean) {
+  const clone = source.clone();
+  const { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm, ...baseData } =
+    source.userData as AerialMaterialState;
+  // Three's clone omits shader callbacks and serializes userData. Keep the terrain
+  // array binding live, then let the atmosphere install fresh callbacks on the variant.
+  clone.userData = baseData;
+  clone.onBeforeCompile = __ashfoxBaseCompile ?? source.onBeforeCompile;
+  clone.customProgramCacheKey = __ashfoxBaseKey ?? source.customProgramCacheKey;
+  clone.defines = { ...source.defines };
+  if (hasSky) clone.defines.ASHFOX_HAS_SKY_ACCESS = 1;
+  else delete clone.defines.ASHFOX_HAS_SKY_ACCESS;
+  return clone;
 }
 
 function resolveSkyAccessMaterials(
@@ -162,11 +186,7 @@ function resolveSkyAccessMaterials(
     if (hasSky && !hadSky && noSkyMats.has(m)) {
       let clone = skyMatClones.get(m);
       if (!clone) {
-        clone = m.clone();
-        (clone as THREE.MeshStandardMaterial).defines = {
-          ...(clone as THREE.MeshStandardMaterial).defines,
-          ASHFOX_HAS_SKY_ACCESS: 1,
-        };
+        clone = cloneSkyAccessMaterial(std, true);
         skyMatClones.set(m, clone);
       }
       replaced = true;
@@ -174,9 +194,7 @@ function resolveSkyAccessMaterials(
     }
     if (hasSky && !hadSky) std.defines = { ...std.defines, ASHFOX_HAS_SKY_ACCESS: 1 };
     else if (!hasSky && hadSky) {
-      const clone = m.clone();
-      if ((clone as THREE.MeshStandardMaterial).defines)
-        delete (clone as THREE.MeshStandardMaterial).defines!.ASHFOX_HAS_SKY_ACCESS;
+      const clone = cloneSkyAccessMaterial(std, false);
       replaced = true;
       noSkyMats.add(clone);
       return clone;
@@ -324,6 +342,8 @@ export function createAshfoxWorldAtmosphere(
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
+  const fillColor = new THREE.Color();
+  const neutralFill = new THREE.Color(0xffffff);
   let csm: CSM | null = null;
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
@@ -335,6 +355,8 @@ export function createAshfoxWorldAtmosphere(
   let savedEnvIntensity = 1;
   let savedBg: THREE.Scene['background'] = null;
   let savedFog: THREE.Scene['fog'] = null;
+  let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
+  let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
   let elapsed = 0;
@@ -472,11 +494,13 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialSunColor.value.copy(sunColor);
     hemi.color
       .copy(u.uZenith!.value as THREE.Color)
-      .lerp(new THREE.Color('#ffffff'), tuning.hemiSkyMixWhite);
+      .lerp(neutralFill, tuning.hemiSkyMixWhite)
+      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * 0.65);
     hemi.groundColor
       .set(tuning.hemiGroundCoolHex)
-      .lerp((u.uHaze!.value as THREE.Color).clone().multiplyScalar(0.55), 0.45);
-    hemi.intensity = sun.hemiIntensity;
+      .lerp(fillColor.copy(aerial.uAerialFog.value).multiplyScalar(0.55), 0.45)
+      .lerp(fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, 0.35), sun.daylight);
+    hemi.intensity = sun.hemiIntensity * (1 + 0.2 * sun.daylight);
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {
@@ -534,6 +558,10 @@ export function createAshfoxWorldAtmosphere(
         root.userData as
           { worldMeta?: { size?: number; worldState?: AshfoxWorldStateMeta } } | undefined
       )?.worldMeta;
+      sunShafts?.dispose();
+      sunShafts = meta?.worldState?.sunShafts?.length
+        ? createWorldSunShafts(root, meta.worldState.sunShafts)
+        : undefined;
       worldSize = typeof meta?.size === 'number' && meta.size > 0 ? meta.size : 0;
       fog = null;
       applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning));
@@ -550,6 +578,8 @@ export function createAshfoxWorldAtmosphere(
       enabled = false;
       applyEnabled();
       attached = false;
+      sunShafts?.dispose();
+      sunShafts = undefined;
       worldRoot = null;
       fog = null;
       envRT?.dispose();
@@ -568,6 +598,8 @@ export function createAshfoxWorldAtmosphere(
       if (!attached || !enabled) return;
       elapsed += delta;
       (skyMat.uniforms.uTime as { value: number }).value = elapsed;
+      if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
+      sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
       sky.position.copy(camera.position);
       ensureCsm(camera);
@@ -575,7 +607,10 @@ export function createAshfoxWorldAtmosphere(
     },
     setStage(plain, opts) {
       if (!attached || !plain) return;
-      applyStage(plain, opts?.weatherMultiplier ?? 1);
+      const weather = opts?.weatherMultiplier ?? 1;
+      shaftWeather = 1 / (weather * weather);
+      applyStage(plain, weather);
+      if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
       if (opts?.bake) {
         bakeEnvironment();
         if (enabled) applyEnabled();
@@ -586,7 +621,10 @@ export function createAshfoxWorldAtmosphere(
       const meta = (
         worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined
       )?.worldMeta;
-      applyStage(resolveWorldAtmoStage(meta?.worldState, undefined, tuning), 1);
+      shaftWeather = 1;
+      const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning);
+      applyStage(stage, 1);
+      if (worldRoot) getWorldLighting(worldRoot)?.setStage(stage.stage);
       bakeEnvironment();
       if (enabled) applyEnabled();
       return true;

@@ -1,0 +1,21 @@
+ashfox 1
+// Artisan's shopfront with living rooms above.
+structure artisan_shop {
+  import "std/structure/arch/village" as village;
+  import "../module/village/village_trim.ashfox" as trim;
+
+  density = 2;
+  seed = 2105;
+  size = (8b, 15b, 10b);
+  role = shop;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  place village.ArtisanShop { at = (0b, 0b, 0b); rotate = 0; }
+  place trim.DoorLantern { at = (2b, 2b, 9b); rotate = 0; }
+}

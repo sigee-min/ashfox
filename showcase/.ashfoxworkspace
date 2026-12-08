@@ -674,6 +674,30 @@
             "path": "thatch_cottage.ashfox"
           },
           {
+            "name": "narrow_cottage",
+            "path": "narrow_cottage.ashfox"
+          },
+          {
+            "name": "loft_cottage",
+            "path": "loft_cottage.ashfox"
+          },
+          {
+            "name": "brick_row_house",
+            "path": "brick_row_house.ashfox"
+          },
+          {
+            "name": "slate_row_house",
+            "path": "slate_row_house.ashfox"
+          },
+          {
+            "name": "artisan_shop",
+            "path": "artisan_shop.ashfox"
+          },
+          {
+            "name": "homestead",
+            "path": "homestead.ashfox"
+          },
+          {
             "name": "stone_chapel",
             "path": "stone_chapel.ashfox"
           },
@@ -691,7 +715,11 @@
           }
         ],
         "modules": [],
-        "dependencies": []
+        "dependencies": [
+          {
+            "name": "village_modules"
+          }
+        ]
       }
     },
     {
@@ -785,6 +813,22 @@
           {
             "subpath": "./hazard",
             "path": "hazard.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "village_modules",
+      "root": "assets/module/village",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./village_trim",
+            "path": "village_trim.ashfox"
           }
         ],
         "dependencies": []
@@ -1288,6 +1332,60 @@
       },
       "format": "glb",
       "directory": "dist/structures/thatch_cottage"
+    },
+    {
+      "name": "narrow_cottage",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "narrow_cottage"
+      },
+      "format": "glb",
+      "directory": "dist/structures/narrow_cottage"
+    },
+    {
+      "name": "loft_cottage",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "loft_cottage"
+      },
+      "format": "glb",
+      "directory": "dist/structures/loft_cottage"
+    },
+    {
+      "name": "brick_row_house",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "brick_row_house"
+      },
+      "format": "glb",
+      "directory": "dist/structures/brick_row_house"
+    },
+    {
+      "name": "slate_row_house",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "slate_row_house"
+      },
+      "format": "glb",
+      "directory": "dist/structures/slate_row_house"
+    },
+    {
+      "name": "artisan_shop",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "artisan_shop"
+      },
+      "format": "glb",
+      "directory": "dist/structures/artisan_shop"
+    },
+    {
+      "name": "homestead",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "homestead"
+      },
+      "format": "glb",
+      "directory": "dist/structures/homestead"
     },
     {
       "name": "stone_chapel",

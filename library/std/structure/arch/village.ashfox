@@ -1,0 +1,386 @@
+ashfox 1
+// Compact village houses, 6 to 8 blocks wide. Place one at the origin of a structure of matching size.
+module village {
+  palette {
+    cobble = mix("minecraft:cobblestone" * 75%, "minecraft:mossy_cobblestone" * 25%);
+    stone_brick = "minecraft:stone_bricks";
+    brick = "minecraft:bricks";
+    daub = "minecraft:calcite";
+    plaster = "minecraft:white_terracotta";
+    ochre = "minecraft:smooth_sandstone";
+    clay = "minecraft:terracotta";
+    oak_post = "minecraft:oak_log[axis=y]";
+    oak_beam = "minecraft:oak_log[axis=x]";
+    spruce_post = "minecraft:spruce_log[axis=y]";
+    spruce_beam = "minecraft:spruce_log[axis=x]";
+    dark_post = "minecraft:dark_oak_log[axis=y]";
+    dark_beam = "minecraft:dark_oak_log[axis=x]";
+    oak_floor = "minecraft:oak_planks";
+    spruce_floor = "minecraft:spruce_planks";
+    thatch_stair = "minecraft:birch_stairs";
+    thatch_ridge = "minecraft:hay_block";
+    slate_stair = "minecraft:deepslate_tile_stairs";
+    slate_ridge = "minecraft:deepslate_tile_slab[type=bottom]";
+    tile_stair = "minecraft:brick_stairs";
+    tile_ridge = "minecraft:stone_brick_slab[type=bottom]";
+    shingle_stair = "minecraft:spruce_stairs";
+    shingle_ridge = "minecraft:spruce_slab[type=bottom]";
+    dark_stair = "minecraft:dark_oak_stairs";
+    oak_stair = "minecraft:oak_stairs";
+    fence = "minecraft:spruce_fence";
+    glass = "minecraft:glass_pane";
+    sill = "minecraft:spruce_slab[type=top]";
+    door = "minecraft:spruce_door[facing=north,half=lower,hinge=right,open=false]";
+    dark_door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+    awning = "minecraft:red_terracotta";
+    awning_light = "minecraft:white_wool";
+    counter = "minecraft:barrel[facing=up,open=false]";
+    firewood = "minecraft:oak_log[axis=z]";
+  }
+
+  // One room under a straw gable turned to the street, chimney at the back left.
+  export prefab NarrowCottage {
+    floor ground {
+      y = 0b; height = 4b;
+      room hearth {
+        from = (1b, 1b); size = (6b, 7b); kind = living; plinth = cobble; floor = spruce_floor; wall = daub; frame = spruce_post; ceiling = spruce_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          hearth_lounge cottage_hearth { on = nw; }
+          corner {
+            on = sw;
+            woodpile cottage_wood { size = (1, 1); }
+          }
+          spice_shelf cottage_spices { on = east; size = (1, 1); }
+          pendant hearth_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
+        }
+      }
+      facade hearth.south {
+        door { at = 0b; width = 1b; height = 2b; block = door; hinge = right; frame = spruce_post; lintel = spruce_beam; }
+        window { at = 2b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = spruce_beam; }
+      }
+      facade hearth_sides {
+        on = [hearth.east, hearth.west, hearth.north];
+        window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = spruce_beam; }
+      }
+    }
+    roof {
+      on = hearth; style = gable; axis = z; overhang = 1b; pitch = standard; stair = thatch_stair; trim = oak_stair; ridge = thatch_ridge; gable = daub; under_eave = true;
+      chimney { room = hearth; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = cobble; cap = true; }
+    }
+    anchor street_entry : std.entry { at = (2b, 1b, 8b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+
+  // Mirror of the narrow cottage with an upper chamber, ochre walls and a shingled gable.
+  export prefab LoftCottage {
+    floor ground {
+      y = 0b; height = 4b;
+      room hearth {
+        from = (1b, 1b); size = (6b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = ochre; frame = oak_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          alcove cottage_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
+          study_nook cottage_desk { on = ne; }
+          corner {
+            on = nw;
+            woodpile loft_wood { size = (1, 1); }
+          }
+          spice_shelf loft_spices { on = east; size = (1, 1); }
+          pendant hearth_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
+        }
+      }
+      facade hearth.south {
+        door { at = 3b; width = 1b; height = 2b; block = dark_door; hinge = left; frame = oak_post; lintel = oak_beam; }
+        window { at = 1b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+      facade hearth_sides {
+        on = [hearth.west, hearth.north];
+        window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+    }
+    floor loft {
+      y = 4b; height = 4b;
+      room chamber {
+        from = (1b, 1b); size = (6b, 8b); kind = bedroom; floor = oak_floor; wall = ochre; frame = oak_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          corner loft_bed_corner {
+            on = ne;
+            bed loft_bed { size = (1, 2); }
+          }
+          wall_line {
+            on = south;
+            cabinet { size = (1, 1); }
+          }
+          corner {
+            on = nw;
+            washstand loft_wash { size = (1, 1); }
+          }
+          pendant loft_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
+        }
+      }
+      facade chamber_sides {
+        on = [chamber.south, chamber.north];
+        window { at = center; width = 2b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+    }
+    staircase { in_room = hearth; style = u_turn; at = (2b, 4b); y_from = 0b; y_to = 4b; facing = north; width = 1b; stair = oak_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+    roof {
+      on = chamber; style = gable; axis = z; overhang = 1b; pitch = standard; stair = shingle_stair; trim = dark_stair; ridge = shingle_ridge; gable = ochre; under_eave = true;
+      chimney { room = chamber; corner = ne; offset = (0b, 0b); width = 1b; rise = 2b; block = brick; cap = true; }
+    }
+    anchor street_entry : std.entry { at = (5b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+
+  // Two storeys between party walls: blank sides, brick below and plaster above.
+  export prefab BrickRowHouse {
+    floor ground {
+      y = 0b; height = 4b;
+      room parlour {
+        from = (0b, 1b); size = (7b, 8b); kind = living; plinth = stone_brick; floor = spruce_floor; wall = brick; frame = dark_post; ceiling = spruce_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove hearthside { kind = fireplace; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          study_nook parlour_table { on = nw; }
+          corner {
+            on = ne;
+            cabinet { size = (1, 1); }
+          }
+          spice_shelf row_spices { on = north; size = (1, 1); }
+          pendant parlour_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
+        }
+      }
+      facade parlour.south {
+        door { at = 0b; width = 1b; height = 2b; block = dark_door; hinge = left; frame = dark_post; lintel = dark_beam; }
+        window { at = 2b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+      facade parlour_sides {
+        on = [parlour.north];
+        window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+    }
+    floor upper {
+      y = 4b; height = 4b;
+      room chamber {
+        from = (0b, 1b); size = (7b, 8b); kind = bedroom; floor = spruce_floor; wall = plaster; frame = dark_post; ceiling = spruce_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          bedroom_suite row_bed { on = nw; }
+          corner {
+            on = se;
+            linen_basket row_linen { size = (1, 1); }
+          }
+          pendant row_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
+        }
+      }
+      facade chamber_sides {
+        on = [chamber.south, chamber.north];
+        window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+    }
+    staircase { in_room = parlour; style = u_turn; at = (4b, 4b); y_from = 0b; y_to = 4b; facing = north; width = 1b; stair = dark_stair; landing = spruce_floor; rail = fence; headroom = 3b; }
+    roof {
+      on = chamber; style = gable; axis = x; overhang = 0b; pitch = standard; stair = tile_stair; trim = dark_stair; ridge = tile_ridge; gable = plaster; under_eave = true;
+      chimney { room = chamber; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = brick; cap = true; }
+    }
+    anchor street_entry : std.entry { at = (1b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+
+  // Mirror-planned narrow neighbour of the brick row house under a steep slate roof.
+  export prefab SlateRowHouse {
+    floor ground {
+      y = 0b; height = 4b;
+      room parlour {
+        from = (0b, 1b); size = (6b, 8b); kind = living; plinth = cobble; floor = oak_floor; wall = plaster; frame = spruce_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          alcove slate_hearth { kind = fireplace; wall = south; at = 0; width = 1; height = 2; }
+          study_nook row_desk { on = ne; }
+          spice_shelf slate_spices { on = east; size = (1, 1); }
+          pendant parlour_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
+        }
+      }
+      facade parlour.south {
+        door { at = 3b; width = 1b; height = 2b; block = door; hinge = right; frame = spruce_post; lintel = spruce_beam; }
+        window { at = 1b; width = 1b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = spruce_beam; }
+      }
+      facade parlour_sides {
+        on = [parlour.north];
+        window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = spruce_beam; }
+      }
+    }
+    floor upper {
+      y = 4b; height = 4b;
+      room chamber {
+        from = (0b, 1b); size = (6b, 8b); kind = bedroom; floor = oak_floor; wall = clay; frame = spruce_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          corner row_bed_corner {
+            on = ne;
+            bed row_bed { size = (1, 2); }
+          }
+          wall_line {
+            on = south;
+            cabinet { size = (1, 1); }
+          }
+          corner {
+            on = nw;
+            washstand slate_wash { size = (1, 1); }
+          }
+          pendant row_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
+        }
+      }
+      facade chamber_sides {
+        on = [chamber.south, chamber.north];
+        window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = spruce_beam; }
+      }
+    }
+    staircase { in_room = parlour; style = u_turn; at = (1b, 4b); y_from = 0b; y_to = 4b; facing = north; width = 1b; stair = shingle_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+    roof {
+      on = chamber; style = gable; axis = x; overhang = 0b; pitch = steep; stair = slate_stair; trim = dark_stair; ridge = slate_ridge; gable = clay; under_eave = true;
+      chimney { room = chamber; corner = ne; offset = (0b, 0b); width = 1b; rise = 2b; block = stone_brick; cap = true; }
+    }
+    // Posts framing the tall clay gables above the party walls.
+    box { from = (0b, 5b, 4b); to = (0b, 14b, 4b); block = spruce_post; }
+    box { from = (5b, 5b, 4b); to = (5b, 14b, 4b); block = spruce_post; }
+    anchor street_entry : std.entry { at = (4b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+
+  // Shopfront with a striped awning and counter; the workshop family sleeps upstairs.
+  export prefab ArtisanShop {
+    floor ground {
+      y = 0b; height = 4b;
+      room shop {
+        from = (0b, 1b); size = (8b, 8b); kind = shop; plinth = stone_brick; floor = oak_floor; wall = plaster; frame = dark_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove shop_hearth { kind = fireplace; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          wall_line {
+            on = east;
+            counter shop_counter { size = (2, 1); }
+            tool_rack shop_tools { size = (1, 1); }
+          }
+          spice_shelf shop_wares { on = north; size = (1, 1); }
+          study_nook shop_desk { on = nw; }
+          pendant shop_light { on = center; drop = 0.75; }
+          drapery banner { on = ceiling_span; color = "#8b2d2d"; }
+          drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
+        }
+      }
+      facade shop.south {
+        door { at = 0b; width = 1b; height = 2b; block = dark_door; hinge = left; frame = dark_post; lintel = dark_beam; }
+        window { at = 3b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+      facade shop_sides {
+        on = [shop.north];
+        window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+    }
+    floor upper {
+      y = 4b; height = 4b;
+      room chamber {
+        from = (0b, 1b); size = (8b, 8b); kind = bedroom; floor = oak_floor; wall = daub; frame = dark_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          bedroom_suite shop_bed { on = nw; }
+          corner {
+            on = se;
+            washstand shop_wash { size = (1, 1); }
+          }
+          pendant shop_lamp { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
+        }
+      }
+      facade chamber_sides {
+        on = [chamber.south, chamber.north];
+        window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = dark_beam; }
+      }
+    }
+    staircase { in_room = shop; style = u_turn; at = (5b, 4b); y_from = 0b; y_to = 4b; facing = north; width = 1b; stair = dark_stair; landing = oak_floor; rail = fence; headroom = 3b; }
+    roof {
+      on = chamber; style = gable; axis = x; overhang = 0b; pitch = standard; stair = dark_stair; trim = oak_stair; ridge = shingle_ridge; gable = daub; under_eave = true;
+      chimney { room = chamber; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = brick; cap = true; }
+    }
+    box { from = (3b, 3b, 9b); to = (3b, 3b, 9b); block = awning; }
+    box { from = (4b, 3b, 9b); to = (4b, 3b, 9b); block = awning_light; }
+    box { from = (5b, 3b, 9b); to = (5b, 3b, 9b); block = awning; }
+    box { from = (6b, 3b, 9b); to = (6b, 3b, 9b); block = awning_light; }
+    set { at = (6b, 0b, 9b); block = counter; }
+    set { at = (5b, 0b, 9b); block = counter; }
+    anchor street_entry : std.entry { at = (1b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+
+  // Low farm cottage with a woodshed leaning on its east wall.
+  export prefab Homestead {
+    floor ground {
+      y = 0b; height = 4b;
+      room hearth {
+        from = (1b, 1b); size = (6b, 7b); kind = living; plinth = stone_brick; floor = oak_floor; wall = cobble; frame = oak_post; ceiling = oak_floor;
+        interior {
+          dna { arch = rustic; mood = warm_hearth; }
+          architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
+          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          hearth_lounge farm_hearth { on = nw; }
+          corner {
+            on = se;
+            grain_sacks farm_sacks { size = (1, 1); }
+          }
+          spice_shelf farm_spices { on = east; size = (1, 1); }
+          pendant farm_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#8b5a2b"; }
+        }
+      }
+      facade hearth.south {
+        door { at = 0b; width = 1b; height = 2b; block = door; hinge = right; frame = oak_post; lintel = oak_beam; }
+        window { at = 2b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+      facade hearth_sides {
+        on = [hearth.west, hearth.north];
+        window { at = center; width = 2b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+    }
+    roof {
+      on = hearth; style = gable; axis = z; overhang = 1b; pitch = standard; stair = shingle_stair; trim = oak_stair; ridge = shingle_ridge; gable = daub; under_eave = true;
+      chimney { room = hearth; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = stone_brick; cap = true; }
+    }
+    box { from = (7b, 0b, 2b); to = (7b, 0b, 6b); block = cobble; }
+    box { from = (7b, 1b, 3b); to = (7b, 2b, 5b); block = firewood; }
+    box { from = (7b, 1b, 2b); to = (7b, 2b, 2b); block = fence; }
+    box { from = (7b, 1b, 6b); to = (7b, 2b, 6b); block = fence; }
+    box { from = (7b, 3b, 2b); to = (7b, 3b, 6b); block = sill; }
+    anchor street_entry : std.entry { at = (2b, 1b, 8b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+  }
+}

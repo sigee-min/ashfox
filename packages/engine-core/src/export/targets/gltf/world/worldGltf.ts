@@ -17,12 +17,8 @@ import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
 import { chunkLodSteps } from './worldBorder';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
-import {
-  poiToInstancedProps,
-  villagePropsToInstancedProps,
-  type InstancedWorldProp,
-} from './worldScatter';
-import { getExactChunkScatters, isBlockStampedAsset } from './worldTreeIndex';
+import { collectStandingProps, isInstancedWorldProp } from './worldScatter';
+import { getExactChunkScatters } from './worldTreeIndex';
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -59,10 +55,9 @@ const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunk
   const inBox = (x: number, z: number) =>
     x >= x0 && x < x0 + chunkSize && z >= z0 && z < z0 + chunkSize;
   const scatters = getExactChunkScatters(product, x0, z0);
-  const pois = poiToInstancedProps(product.pois.filter((p) => inBox(p.position[0], p.position[2])));
-  const villageProps = villagePropsToInstancedProps(product.settlements, inBox);
-  const allProps = [...scatters, ...pois, ...villageProps] as InstancedWorldProp[];
-  const customProps = allProps.filter((p) => !isBlockStampedAsset(p.asset));
+  const { pois, village } = collectStandingProps(product, inBox);
+  const allProps = [...scatters, ...pois, ...village];
+  const customProps = allProps.filter(isInstancedWorldProp);
   return { scatters, pois, allProps, customProps };
 };
 

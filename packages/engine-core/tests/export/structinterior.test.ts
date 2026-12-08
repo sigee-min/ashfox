@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import {
+  buildStructureGlbBytes,
+  compileStructureUnits,
+  compileWorld,
+  parseStructureSource,
+  parseWorldSource,
+} from '../../src';
+import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import {
   describeBlockState,
   isInteriorVoxelDescriptor,
@@ -10,19 +17,8 @@ import {
   getLayerLocal,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
-import type {
-  WorldCompiledParcel,
-  WorldProduct,
-  WorldStructureCatalog,
-  WorldStructureRef,
-} from '../../src/compiler/world/contract';
-import type {
-  PlannedPlacementEntry,
-  StreetEdge,
-  VillageTerrainEnv,
-} from '../../src/compiler/world/village/contract';
-import { infillVillageParcels } from '../../src/compiler/world/village/lots';
-import type { WorldSettlementSpec } from '../../src/project/world/contract';
+import type { WorldStructureRef } from '../../src/compiler/world/contract';
+import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { compileShowcaseCoreCached } from '../support/showcasecache';
 
 const validator = require('gltf-validator') as {
@@ -219,41 +215,44 @@ structure cozy_hall {
   assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:torch')), true);
   assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:red_bed')), true);
   assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:spruce_trapdoor')), false);
-  const vol = makeTestVolume(-16, -16, 32, 0, 12);
-  const fakeWorld = {
-    structures: { cozy_hall: { id: 'cozy_hall', size: base.grid.size, grid: base.grid } },
-    settlements: [
-      {
-        name: 'test_hamlet',
-        at: [0, 0],
-        radius: 16,
-        safeZone: 16,
-        padElevation: 2,
-        placements: [
-          {
-            settlement: 'test_hamlet',
-            structure: 'cozy_hall',
-            alias: 'hall_1',
-            position: [0, 2, 0],
-            facingDeg: 0,
-            footprint: [9, 9],
-            padElevation: 2,
-            maxClearanceDelta: 0,
-          },
-        ],
-      },
-    ],
-  } as unknown as WorldProduct;
-  stampWorldArchBlocks(vol, fakeWorld);
-  // Wall at local (0, 1, 0) -> world (-5, 3, -5) -> chunk local (11, 3, 11) must be stamped
+  const file = 'shell_probe.ashfox';
+  const source = parseWorldSource(
+    `ashfox 1
+world shell_probe {
+  import "./cozy_hall.ashfox" as cozy_hall;
+  terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 17; }
+  region valley { landform = continent; at = (0, 0); radius = 62; elevation = 40; climate = temperate; }
+  settlement test_hamlet {
+    at = (0, 0); radius = 16; center = none; infill = false; dressing = low;
+    buildings { cozy_hall as hall_1 { at = (0, 0); facing = south; } }
+  }
+}`,
+    file,
+  );
+  const world = compileWorld(source, {
+    structures: new Map([['cozy_hall', { id: base.id, size: base.grid.size, grid: base.grid }]]),
+    file,
+  });
+  const placement = world.settlements[0]!.placements[0]!;
+  const vol = makeTestVolume(-16, -16, 32, Math.floor(placement.position[1]), 12);
+  stampWorldArchBlocks(vol, world);
+  const [ox, oy, oz] = structureFrameOffset(base.grid);
+  const layerAt = (x: number, y: number, z: number) => {
+    const [wx, wy, wz] = placementWorldPoint(placement, [x + ox + 0.5, y + oy, z + oz + 0.5]);
+    return getLayerLocal(
+      vol,
+      Math.floor(wx - vol.originX),
+      Math.floor(wy - vol.minY),
+      Math.floor(wz - vol.originZ),
+    );
+  };
   assert.equal(
-    getLayerLocal(vol, 11, 3, 11),
+    layerAt(0, 1, 0),
     resolveAnyTileLayer(describeBlockState('minecraft:stone_bricks').side),
     'shell wall stamped into ChunkVoxelVolume with stone_bricks layer',
   );
-  // Bed at local (2, 1, 2) -> chunk local (13, 3, 13) and torch at (4, 2, 1) -> (15, 4, 12) must be air
-  assert.equal(getLayerLocal(vol, 13, 3, 13), -1, 'bed cleared from ChunkVoxelVolume shell');
-  assert.equal(getLayerLocal(vol, 15, 4, 12), -1, 'torch cleared from ChunkVoxelVolume shell');
+  assert.equal(layerAt(2, 1, 2), -1, 'bed cleared from ChunkVoxelVolume shell');
+  assert.equal(layerAt(4, 2, 1), -1, 'torch cleared from ChunkVoxelVolume shell');
   // Iron door & spruce shutter sub-voxels preserve distinct layers
   const doorSub = vol.subVoxels.find((sv) => sv.kind === 'door');
   const trapSub = vol.subVoxels.find((sv) => sv.kind === 'trapdoor');
@@ -304,106 +303,44 @@ const testShowcaseInteriorsInGlb = async (): Promise<void> => {
   }
 };
 
-const makeFlatVillageEnv = (elevation: number): VillageTerrainEnv => {
-  const gridSize = 65;
-  const count = gridSize * gridSize;
-  const heights = new Float32Array(count).fill(elevation);
-  return {
-    heights,
-    baseHeights: new Float32Array(heights),
-    riverMask: new Float32Array(count),
-    waterLevel: new Float32Array(count).fill(-10),
-    lockedPads: new Uint8Array(count),
-    roadMask: new Float32Array(count),
-    roadSurface: new Uint8Array(count),
-    gridSize,
-    size: 64,
-    cellSize: 1,
-    seaLevel: 0,
-  };
-};
-
-const testInfillCatalogKeyAndSubterraneanShift = (): void => {
+const testInfillCatalogKeyAndBasements = (): void => {
   const ref: WorldStructureRef = {
     id: 'thatch_cottage',
+    role: 'dwelling',
     size: [6, 6, 6],
     subterraneanVolumes: [{ id: 'cellar_0', min: [-2, -4, -2], max: [2, 0, 2] }],
     subterraneanSockets: [{ id: 'cellar_door', position: [0, -3, 2], normal: [0, 0, 1] }],
   };
-  const parcel: WorldCompiledParcel = {
-    id: 'p_alias_0',
-    blockId: 'blk_0',
-    boundary: [
-      [-6, 11],
-      [6, 11],
-      [6, 19],
-      [-6, 19],
-    ],
-    center: [0, 15],
-    frontageEdge: [
-      [-6, 11],
-      [6, 11],
-    ],
-    streetFacingDeg: 180,
-    width: 12,
-    depth: 8,
-    elevation: 12,
-    districtRole: 'artisan_residential',
-    parcelKind: 'urban_row',
-    tierHint: 1,
-  };
-  const spec: WorldSettlementSpec = {
-    name: 'alias_hamlet',
-    at: [0, 0],
-    radius: 30,
-    safeZone: 30,
-    flatten: { blend: 2, elevation: 12 },
-    buildings: [],
-  };
-  const streetEdge: StreetEdge = {
-    id: 'st_0',
-    fromId: 'n0',
-    toId: 'n1',
-    rank: 'secondary',
-    width: 3,
-    points: [
-      [-16, 10],
-      [0, 10],
-      [16, 10],
-    ],
-    surface: 1,
-    isStepped: false,
-  };
-  const entries: PlannedPlacementEntry[] = [];
-  infillVillageParcels({
-    spec,
-    structures: new Map([['custom_cottage_alias', ref]]) as WorldStructureCatalog,
-    parcels: [parcel],
-    entries,
-    plazaCenter: [0, 0],
-    plazaRadius: 6,
-    edges: [streetEdge],
-    perimeter: [],
-    fortified: false,
-    env: makeFlatVillageEnv(10),
-    priorPlacements: [],
-    keepouts: [],
-    corridors: [],
+  const unit = parseWorldSource(
+    `ashfox 1
+world alias_hamlet {
+  import "../structures/thatch_cottage.ashfox" as cottage_alias;
+  terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
+  region vale { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 10; }
+  settlement hamlet { at = (0, 0); radius = 30; safe_zone = 32; tier = hamlet; flatten { blend = 6; elevation = 12; } buildings { cottage_alias as first; } }
+}`,
+    'alias_hamlet.ashfox',
+  );
+  const { settlements, structures } = compileWorld(unit, {
+    structures: new Map([['cottage_alias', ref]]),
+    file: 'alias_hamlet.ashfox',
   });
-  assert.equal(entries.length, 1, 'infill places aliased cottage into parcel');
-  const p = entries[0]!.placement;
-  assert.equal(p.structure, 'custom_cottage_alias', 'preserves catalog import key over ref.id');
-  assert.equal(p.padElevation, 10, 'padElevation clamped from 12 down to street elevation 10');
-  assert.equal(p.position[1], 10, 'placement Y shifted to clamped elevation');
-  assert.equal(p.subterraneanVolumes?.[0]?.minY, 6, 'basement minY shifted by dy = -2');
-  assert.equal(p.subterraneanVolumes?.[0]?.maxY, 10, 'basement maxY shifted by dy = -2');
-  assert.equal(p.subterraneanSockets?.[0]?.position[1], 7, 'socket Y shifted by dy = -2');
+  const infill = settlements[0]!.placements.filter((p) => p.alias.startsWith('lot_'));
+  assert.ok(infill.length > 0, 'a dwelling repeats on vacant lots');
+  for (const p of infill) {
+    assert.equal(p.structure, ref.id, 'infill names the structure, not its import alias');
+    assert.ok(structures?.[p.structure], 'an aliased infill building resolves to its geometry');
+    const y = p.padElevation;
+    assert.equal(p.subterraneanVolumes?.[0]?.minY, y - 4, 'cellar floor follows the settled pad');
+    assert.equal(p.subterraneanVolumes?.[0]?.maxY, y, 'cellar ceiling follows the settled pad');
+    assert.equal(p.subterraneanSockets?.[0]?.position[1], y - 3, 'cellar door follows the pad');
+  }
 };
 
 const main = async (): Promise<void> => {
   await testOrthogonalShellAndLosslessInteriorSplit();
   await testShowcaseInteriorsInGlb();
-  testInfillCatalogKeyAndSubterraneanShift();
+  testInfillCatalogKeyAndBasements();
   console.log('structure lossless interior split tests ok');
 };
 

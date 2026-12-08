@@ -20,7 +20,7 @@ export interface RoomMeshCtx {
   readonly hd: number;
   readonly maxY: number;
   readonly floorY: number;
-  readonly partitions: readonly SubVoxelBoxIR[];
+  readonly faceNeighbors: ReadonlyMap<string, readonly SubVoxelBoxIR[]>;
 }
 
 export const buildInteriorOcclusionCtx = (
@@ -67,50 +67,63 @@ export const isRotatedDownOccluded = (
   return x1 >= x0 && z1 >= z0;
 };
 
-const partitionCoversSubQuad = (
-  other: SubVoxelBoxIR,
-  axis: 0 | 2,
-  uAxis: 0 | 2,
-  posSide: boolean,
-  pos16: number,
-  a0: number,
-  a1: number,
-  b0: number,
-  b1: number,
-): boolean => {
-  const otherFace = posSide ? other.from_16[axis] : other.to_16[axis];
-  if (Math.abs(otherFace - pos16) > FLUSH_EPS) return false;
-  return (
-    other.from_16[uAxis] <= a0 + FLUSH_EPS &&
-    other.to_16[uAxis] >= a1 - FLUSH_EPS &&
-    other.from_16[1] <= b0 + FLUSH_EPS &&
-    other.to_16[1] >= b1 - FLUSH_EPS
-  );
+type Axis = 0 | 1 | 2;
+
+const BOX_FACE: Readonly<Record<CubeFaceDirection, readonly [Axis, Axis, Axis, boolean]>> = {
+  east: [0, 2, 1, true],
+  west: [0, 2, 1, false],
+  up: [1, 0, 2, true],
+  down: [1, 0, 2, false],
+  south: [2, 0, 1, true],
+  north: [2, 0, 1, false],
 };
 
-const isPartitionCoveringSubQuad = (
+const faceKey = (axis: Axis, front: boolean, at: number): string =>
+  `${axis}:${front}:${Math.round(at / FLUSH_EPS)}`;
+
+export const indexOpaqueBoxFaces = (
+  boxes: readonly SubVoxelBoxIR[],
+): ReadonlyMap<string, readonly SubVoxelBoxIR[]> => {
+  const index = new Map<string, SubVoxelBoxIR[]>();
+  for (const box of boxes) {
+    if (box.layer !== 'opaque' || Math.abs(box.rotation_y_deg ?? 0) > 0.01) continue;
+    for (const axis of [0, 1, 2] as const) {
+      indexBoxFace(index, faceKey(axis, true, box.from_16[axis]), box);
+      indexBoxFace(index, faceKey(axis, false, box.to_16[axis]), box);
+    }
+  }
+  return index;
+};
+
+const indexBoxFace = (index: Map<string, SubVoxelBoxIR[]>, key: string, box: SubVoxelBoxIR) => {
+  const boxes = index.get(key);
+  if (boxes) boxes.push(box);
+  else index.set(key, [box]);
+};
+
+const isBoxCoveringSubQuad = (
+  ctx: RoomMeshCtx,
   box: SubVoxelBoxIR,
   dir: CubeFaceDirection,
-  pos16: number,
+  clampedToY: number,
   a0: number,
   a1: number,
   b0: number,
   b1: number,
-  partitions: readonly SubVoxelBoxIR[],
 ): boolean => {
-  if (box.layer !== 'opaque' || partitions.length === 0) return false;
-  const axis: 0 | 2 = dir === 'north' || dir === 'south' ? 2 : 0;
-  const uAxis: 0 | 2 = axis === 2 ? 0 : 2;
-  const posSide = dir === 'south' || dir === 'east';
-  for (const other of partitions) {
-    if (
+  if (box.layer !== 'opaque') return false;
+  const [axis, uAxis, vAxis, front] = BOX_FACE[dir];
+  const at = front ? (axis === 1 ? clampedToY : box.to_16[axis]) : box.from_16[axis];
+  if (front && axis === 1 && at >= ctx.maxY * U) return false;
+  return (ctx.faceNeighbors.get(faceKey(axis, front, at)) ?? []).some(
+    (other) =>
       other !== box &&
-      partitionCoversSubQuad(other, axis, uAxis, posSide, pos16, a0, a1, b0, b1)
-    ) {
-      return true;
-    }
-  }
-  return false;
+      (front ? other.from_16[axis] <= at : other.to_16[axis] >= at) &&
+      other.from_16[uAxis] <= a0 + EPS &&
+      other.to_16[uAxis] >= a1 - EPS &&
+      other.from_16[vAxis] <= b0 + EPS &&
+      other.to_16[vAxis] >= b1 - EPS,
+  );
 };
 
 const isVerticalSubQuadOccluded = (
@@ -148,6 +161,7 @@ export const isSubQuadOccluded = (
   b0: number,
   b1: number,
 ): boolean => {
+  if (isBoxCoveringSubQuad(ctx, box, dir, clampedToY, a0, a1, b0, b1)) return true;
   const midU = (a0 + a1) * 0.5;
   const midV = (b0 + b1) * 0.5;
   if (dir === 'up' || dir === 'down') {
@@ -156,7 +170,6 @@ export const isSubQuadOccluded = (
   const axis = dir === 'north' || dir === 'south' ? 2 : 0;
   const posSide = dir === 'south' || dir === 'east';
   const pos16 = posSide ? box.to_16[axis] : box.from_16[axis];
-  if (isPartitionCoveringSubQuad(box, dir, pos16, a0, a1, b0, b1, ctx.partitions)) return true;
   const snap = Math.round(pos16 / U);
   if (Math.abs(pos16 - snap * U) > FLUSH_EPS) return false;
   const nb = snap + (posSide ? 0 : -1);

@@ -13,6 +13,7 @@ import type {
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../project/world/contract';
+import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type {
@@ -158,6 +159,8 @@ export interface WorldCompiledPoi {
 export interface WorldStructureRef {
   readonly id: string;
   readonly size: readonly [number, number, number];
+  /** Declared building role; an undeclared structure is placed only where authored. */
+  readonly role?: StructureRole;
   readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
   readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
   readonly grid?: StructureGrid;
@@ -170,14 +173,21 @@ export interface WorldStructureRef {
 /** Resolved world structure imports keyed by import alias. */
 export type WorldStructureCatalog = ReadonlyMap<string, WorldStructureRef>;
 
-export interface WorldCompiledPlacement {
+export type WorldPlacementFacing = 0 | 90 | 180 | 270;
+
+export interface WorldPlacementFrame {
+  /** Ground-relative structure frame, with its rotated XZ bounds aligned to voxel edges. */
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: WorldPlacementFacing;
+}
+
+export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
   readonly structure: string;
+  readonly role?: StructureRole;
   readonly alias: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  /** Structure-local `[width, depth]` from the compiled structure size, rotated by `facingDeg`. */
+  /** Structure-local `[width, depth]` before applying `facingDeg`. */
   readonly footprint: readonly [number, number];
   readonly padElevation: number;
   readonly maxClearanceDelta: number;
@@ -231,17 +241,11 @@ export interface WorldVillageExclusionMask {
 }
 
 export type WorldParcelKind =
-  | 'urban_row'
-  | 'civic_lot'
-  | 'citadel_lot'
-  | 'harbor_lot'
-  | 'rural_homestead'
-  | 'farmland_plot'
-  | 'courtyard';
+  'urban_row' | 'civic_lot' | 'citadel_lot' | 'harbor_lot' | 'rural_homestead' | 'farmland_plot';
 
 export interface WorldCompiledParcel {
   readonly id: string;
-  readonly blockId: string;
+  readonly streetId: string;
   readonly boundary: readonly (readonly [number, number])[];
   readonly center: readonly [number, number];
   readonly frontageEdge: readonly [readonly [number, number], readonly [number, number]];
@@ -251,7 +255,6 @@ export interface WorldCompiledParcel {
   readonly elevation: number;
   readonly districtRole: WorldDistrictRole;
   readonly parcelKind: WorldParcelKind;
-  readonly tierHint: number;
   readonly occupiedBy?: string;
 }
 
@@ -332,10 +335,25 @@ export interface WorldCompiledFarmPlot {
   readonly cropKind: 'grain' | 'greens' | 'orchard' | 'pasture';
 }
 
+/** Axis-aligned physics box in world metres, emitted with each intersecting chunk. */
 export interface WorldBoxCollider {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+  readonly kind:
+    | 'structure'
+    | 'overhang'
+    | 'boulder'
+    | 'bridge'
+    | 'trunk'
+    | 'cave_floor'
+    | 'cave_wall'
+    | 'cave_ceiling'
+    | 'portal_arch';
+}
+
+export interface WorldInfrastructureCollider {
   readonly id: string;
   readonly kind:
-    | 'building'
     | 'wall'
     | 'tower'
     | 'gate_pier'
@@ -349,6 +367,30 @@ export interface WorldBoxCollider {
   readonly center: readonly [number, number, number];
   readonly halfExtents: readonly [number, number, number];
   readonly yawDeg: number;
+}
+
+/** Why a lot stayed empty or an auto-placed building was refused a site. */
+export type WorldSiteRejection =
+  | 'outside_radius'
+  | 'terrain'
+  | 'plaza'
+  | 'street'
+  | 'building'
+  | 'lot'
+  | 'anchor'
+  | 'road_corridor'
+  | 'settlement_keepout';
+
+/** Requested against placed counts, so a lot or prop that failed to fit is never silent. */
+export interface WorldVillagePlacementReport {
+  readonly authoredRadius: number;
+  /** Imported structures whose declared role lets them repeat as infill. */
+  readonly infillCandidates: number;
+  readonly vacantLots: readonly {
+    readonly id: string;
+    readonly reason: WorldSiteRejection;
+  }[];
+  readonly props: Readonly<Record<string, { readonly requested: number; readonly placed: number }>>;
 }
 
 interface WorldCompiledVillage {
@@ -374,7 +416,8 @@ interface WorldCompiledVillage {
   readonly fortification?: WorldCompiledFortification;
   readonly quays?: readonly WorldCompiledQuay[];
   readonly farmPlots?: readonly WorldCompiledFarmPlot[];
-  readonly colliders?: readonly WorldBoxCollider[];
+  readonly colliders?: readonly WorldInfrastructureCollider[];
+  readonly placementReport?: WorldVillagePlacementReport;
 }
 
 export interface WorldCompiledSettlement {
@@ -429,7 +472,7 @@ export interface WorldProduct {
   readonly id: string;
   readonly source: WorldSourceUnit;
   readonly heightfield: WorldHeightfield;
-  readonly landUse?: WorldLandUseMask;
+  readonly landUse: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
@@ -445,6 +488,7 @@ export interface WorldProduct {
   readonly worldState: WorldLivingState;
   readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];
+  /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;

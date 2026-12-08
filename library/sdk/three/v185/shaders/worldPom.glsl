@@ -1,7 +1,9 @@
 // @section arr_vert_pars
 uniform vec2 uAshfoxMacroScales;
+uniform float uAshfoxTerrainUvScale;
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
+varying vec2 vAshfoxTerrainUv;
 varying vec2 vAshfoxTerrainUv1;
 varying float vAshfoxMacroVal;
 varying vec3 vAshfoxTView;
@@ -41,6 +43,7 @@ vec3 ashfoxArrWn = objectNormal;
 #endif
 vec3 ashfoxWorldN = normalize( mat3( modelMatrix ) * ashfoxArrWn );
 vAshfoxWorldNormal = ashfoxWorldN;
+vAshfoxTerrainUv = uv * uAshfoxTerrainUvScale;
 #ifdef USE_UV1
   vAshfoxTerrainUv1 = uv1;
 #else
@@ -81,6 +84,7 @@ uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
+varying vec2 vAshfoxTerrainUv;
 varying vec2 vAshfoxTerrainUv1;
 varying float vAshfoxMacroVal;
 varying vec3 vAshfoxTView;
@@ -114,17 +118,10 @@ vec2 ashfoxTerrainPomUv(vec2 baseUv, vec3 tView, float layer, float dist) {
 
 // @section arr_frag_setup
 #include <logdepthbuf_fragment>
-vec2 ashfoxArrBaseUv = vec2(0.0);
-#ifdef USE_MAP
-  ashfoxArrBaseUv = vMapUv;
-#elif defined(USE_NORMALMAP)
-  ashfoxArrBaseUv = vNormalMapUv;
-#elif defined(USE_UV)
-  ashfoxArrBaseUv = vUv;
-#endif
+vec2 ashfoxArrBaseUv = vAshfoxTerrainUv;
 float ashfoxDist = vAshfoxCamDist;
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
-float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, 63.0);
+float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 vec2 ashfoxSampleUv = (uAshfoxPomEnable > 0.5 && ashfoxDist <= uAshfoxPomFadeEnd && uAshfoxHasOrmhArr > 0.5)
   ? ashfoxTerrainPomUv(ashfoxArrBaseUv, vAshfoxTView, ashfoxArrLayer, ashfoxDist)
   : ashfoxArrBaseUv;

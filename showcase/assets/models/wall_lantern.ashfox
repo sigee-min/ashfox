@@ -1,7 +1,6 @@
 ashfox 1
 model wall_lantern {
   import "std/model/prop/lighting" as prop;
-  import "std/core/palette/element" as elem;
   import "std/core/hook/world" as world_hook;
 
   surface contract WallLanternFrame {
@@ -27,10 +26,10 @@ model wall_lantern {
       atlas = (128px, 128px);
       background = void; background_alpha = 255;
       palette {
-        void = #252a32;
-        iron = (#5d6673, #6d7785, #7e8999);
-        iron_dark = (#58616e, #67717f, #768190);
-        iron_top = (#66707e, #75808f, #8692a3);
+        void = #282926;
+        iron = (#65655c, #73746b, #838478);
+        iron_dark = (#5e6056, #6a6b61, #77796e);
+        iron_top = (#68695f, #77796f, #87897d);
         bronze = (#4f3d28, #6e5437, #8c6e4b);
       }
       chart plate box { fill = iron; roughness = 0.48; metallic = 0.74; grain = brushed; face north { pattern border { paint = bronze; width = 1px; edges = all; } } face south { pattern border { paint = bronze; width = 1px; edges = all; } } pattern ao { strength = 0.20; radius = 0.5u; } }
@@ -62,9 +61,9 @@ model wall_lantern {
       render_mode = emissive;
       background = ember; background_alpha = 255;
       palette {
-        ember = elem.FlamePalette.flame_edge;
-        amber = (elem.FlamePalette.flame_edge, elem.FlamePalette.flame_mid, elem.FlamePalette.ember_core);
-        flame = (elem.FlamePalette.flame_mid, elem.FlamePalette.ember_core, #fffbe6);
+        ember = #bb7832;
+        amber = (#bb7832, #e8a650, #ffd58c);
+        flame = (#e8a650, #ffd58c, #fffbe6);
       }
       stamp flame_heart { pixels = ".ff./ffff/ffff/.ff."; f = flame; }
       chart core box {

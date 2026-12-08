@@ -12,6 +12,7 @@ structure mercenary_camp {
   density = 2;
   seed = 2207;
   size = (28b, 12b, 24b);
+  role = camp;
   data_version = 3955;
 
   outputs = [java_structure, glb];
@@ -83,7 +84,7 @@ structure mercenary_camp {
       from = (3b, 3b); size = (7b, 9b); kind = command; plinth = duckboard; floor = duckboard; wall = canvas; frame = pole; ceiling = canvas;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
+        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; }
         platform captain_dais {
           on = ne; size = (2, 3); height = 0.25b; step_facing = west;
         }
@@ -106,23 +107,20 @@ structure mercenary_camp {
       from = (16b, 3b); size = (5b, 7b); kind = barracks; plinth = duckboard; floor = duckboard; wall = stained_canvas; frame = pole; ceiling = canvas;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
-        platform bunk_dais {
-          on = nw; size = (1, 2); height = 0.25b; step_facing = east;
-        }
+        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; }
         alcove arms_niche { kind = display; wall = east; at = 3; width = 2; height = 2; }
-        wall_line {
-          on = north;
-          barrel_rack { size = (2, 1); }
+        corner {
+          on = nw;
+          bed camp_cot { size = (1, 2); }
         }
         corner {
           on = ne;
           shelving { size = (1, 1); }
         }
         centerpiece {
-          on = center;
+          on = south;
           table mess_table { size = (1, 1); }
-          chair { on = west; }
+          chair { on = west; facing = east; }
           story tavern_meal { on = mess_table; }
         }
         pendant barracks_light { on = center; drop = 0.75; }
@@ -133,9 +131,10 @@ structure mercenary_camp {
       from = (3b, 16b); size = (7b, 5b); kind = storage; plinth = duckboard; floor = duckboard; wall = canvas; frame = pole; ceiling = canvas;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = trim; ceiling = open_truss; }
+        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; }
         platform crate_dais {
           on = se; size = (2, 1); height = 0.25b; step_facing = north;
+          grain_sacks camp_rations { size = (1, 1); }
         }
         alcove ledger_niche { kind = display; wall = north; at = 3; width = 2; height = 2; }
         wall_line {

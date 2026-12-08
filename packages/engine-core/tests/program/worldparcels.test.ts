@@ -8,6 +8,7 @@ import { ARCH_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtl
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
+import { WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
 const validator = require('gltf-validator') as {
@@ -38,76 +39,13 @@ const parseGlbJson = (glb: Uint8Array) => {
 };
 
 // 1. Fortified multi-tier hillside walled city + coastal harbor town + rural farming village + sci-fi metropolis palette.
-const WALLED_CITY_WORLD = `ashfox 1
-world walled_city {
-  import "../structures/tavern.ashfox" as tavern;
-  import "../structures/stone_chapel.ashfox" as stone_chapel;
-  terrain {
-    size = 256u;
-    chunk_size = 64u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -20;
-    edge = ocean;
-    seed = 108;
-    erosion { hydraulic = 0.5; thermal = 0.4; }
-    hydrology { rivers = 2; lakes = true; }
-  }
-  region heartland {
-    landform = continent;
-    at = (0, 0);
-    radius = 112;
-    elevation = 62;
-    climate = temperate;
-    blend = 22;
-    coastal_plain = 0.45;
-    ruggedness = 0.65;
-  }
-  settlement high_citadel {
-    at = (-36, 12);
-    radius = 46;
-    safe_zone = 52;
-    tier = walled_city;
-    fortified = true;
-    palette = masonry_slate;
-    plan = plaza_ring;
-    center = fountain;
-    dressing = high;
-    vista_target = spire_beacon;
-    districts = [citadel_acropolis, civic_plaza, market_ward, artisan_residential, outskirts_farmland];
-    buildings {
-      stone_chapel as abbey;
-      tavern as crown_inn;
-    }
-  }
-  settlement river_hamlet {
-    at = (48, -16);
-    radius = 30;
-    safe_zone = 34;
-    tier = village;
-    palette = timber_stone;
-    plan = main_street;
-    center = well;
-    dressing = high;
-    districts = [civic_plaza, rural_homestead, outskirts_farmland];
-  }
-  road royal_way {
-    from = high_citadel;
-    to = river_hamlet;
-    width = 5;
-    max_slope = 0.35;
-    surface = cobble;
-  }
-  landmark spire_beacon {
-    kind = citadel;
-    at = (12, -48);
-    elevation = 96;
-    visibility_from = [(-36, 12)];
-  }
-}`;
 
 const unit = parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox');
-const prod = compileTestWorld(unit, { tavern: [14, 16, 12], stone_chapel: [12, 16, 14] });
+const prod = compileTestWorld(
+  unit,
+  { tavern: [14, 16, 12], stone_chapel: [12, 16, 14], thatch_cottage: [7, 11, 8] },
+  { tavern: 'inn', stone_chapel: 'chapel', thatch_cottage: 'row_house' },
+);
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 
@@ -119,13 +57,14 @@ const hamlet = prod.settlements.find((s) => s.name === 'river_hamlet')!.village!
 
 assert.equal(city.tier, 'walled_city');
 assert.equal(city.fortified, true);
+const cityLots = city.parcels ?? [];
 assert.ok(
-  (city.parcels?.length ?? 0) >= 16,
-  `expected >= 16 parcels in city, got ${city.parcels?.length}`,
+  citySettlement.placements.length >= 8,
+  `expected real Structure placements lining the city streets, got ${citySettlement.placements.length}`,
 );
 assert.ok(
-  citySettlement.placements.length >= 4,
-  `expected real Structure placements filling city parcels, got ${citySettlement.placements.length}`,
+  cityLots.filter((lot) => lot.occupiedBy).length >= cityLots.length * 0.7,
+  'city lots are cut for the buildings standing on them',
 );
 assert.equal(
   'synthBuildings' in city,
@@ -220,7 +159,15 @@ structure tower_block {
 );
 const metroProd = compileWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {
   structures: new Map([
-    ['tower_block', { id: 'tower_block', size: towerStruct.grid.size, grid: towerStruct.grid }],
+    [
+      'tower_block',
+      {
+        id: 'tower_block',
+        role: 'row_house',
+        size: towerStruct.grid.size,
+        grid: towerStruct.grid,
+      },
+    ],
   ]),
   file: 'metro.ashfox',
 });

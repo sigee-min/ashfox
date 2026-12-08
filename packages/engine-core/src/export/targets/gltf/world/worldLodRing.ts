@@ -47,6 +47,7 @@ const expandPositionsBounds = (
 export const measureChunkBoundsFromLods = (
   lods: readonly {
     readonly terrain: { readonly positions: readonly number[] };
+    readonly windows?: { readonly positions: readonly number[] };
     readonly water?: { readonly positions: readonly number[] } | null;
     readonly flora?: { readonly positions: readonly number[] } | null;
     readonly leaves?: { readonly positions: readonly number[] } | null;
@@ -63,6 +64,7 @@ export const measureChunkBoundsFromLods = (
   const max: [number, number, number] = [fallbackMax[0], fallbackMax[1], fallbackMax[2]];
   for (const reg of lods) {
     expandPositionsBounds(reg.terrain.positions, min, max);
+    expandPositionsBounds(reg.windows?.positions, min, max);
     expandPositionsBounds(reg.water?.positions, min, max);
     expandPositionsBounds(reg.flora?.positions, min, max);
     expandPositionsBounds(reg.leaves?.positions, min, max);

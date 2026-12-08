@@ -110,6 +110,100 @@ const buildCurtainPanel = (
   return out;
 };
 
+const buildCurtainHardware = (
+  id: string,
+  alongX: boolean,
+  u0: number,
+  u1: number,
+  fixed: number,
+  yTop: number,
+): SubVoxelBoxIR[] => [
+  axisBox(
+    `${id}:rod`,
+    alongX,
+    u0 - 1.2,
+    u1 + 1.2,
+    yTop - 1.0,
+    yTop - 0.1,
+    fixed - 0.5,
+    fixed + 0.5,
+    'timber_trim',
+    'drapery:curtains',
+  ),
+  axisBox(
+    `${id}:fin_l`,
+    alongX,
+    u0 - 2.0,
+    u0 - 1.2,
+    yTop - 1.3,
+    yTop + 0.2,
+    fixed - 0.8,
+    fixed + 0.8,
+    'iron_flue',
+    'drapery:curtains',
+  ),
+  axisBox(
+    `${id}:fin_r`,
+    alongX,
+    u1 + 1.2,
+    u1 + 2.0,
+    yTop - 1.3,
+    yTop + 0.2,
+    fixed - 0.8,
+    fixed + 0.8,
+    'iron_flue',
+    'drapery:curtains',
+  ),
+];
+
+const buildPanelHardware = (
+  spec: InteriorDraperySpec,
+  p: number,
+  baseU: number,
+  panelW: number,
+  alongX: boolean,
+  fixed: number,
+  yTop: number,
+  drop: number,
+): SubVoxelBoxIR[] => {
+  const out: SubVoxelBoxIR[] = [];
+  for (let rk = 0; rk < 2; rk += 1) {
+    const ru = baseU + (rk === 0 ? 1.0 : panelW - 1.6);
+    out.push(
+      axisBox(
+        `${spec.id}:ring_${p}_${rk}`,
+        alongX,
+        ru,
+        ru + 0.7,
+        yTop - 1.3,
+        yTop + 0.1,
+        fixed - 0.7,
+        fixed + 0.7,
+        'iron_flue',
+        'drapery:curtains',
+      ),
+    );
+  }
+  if (spec.tieback) {
+    const ty = yTop - 1 - drop * 0.62;
+    out.push(
+      axisBox(
+        `${spec.id}:tie_${p}`,
+        alongX,
+        baseU - 0.2,
+        baseU + panelW + 0.2,
+        ty - 0.5,
+        ty + 0.5,
+        fixed - 1.2,
+        fixed + 1.2,
+        'gold_block',
+        'drapery:curtains',
+      ),
+    );
+  }
+  return out;
+};
+
 const buildCurtains = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
   const { alongX, u0, u1, fixed, yTop, yBot, width } = spanAxes(
     spec.from_16,
@@ -118,24 +212,12 @@ const buildCurtains = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
   );
   const drop = Math.max(12, yTop - yBot);
   const tile = spec.tile_id ?? (spec.color ? 'plaster_white' : 'carpet_red');
-  const out: SubVoxelBoxIR[] = [
-    axisBox(
-      `${spec.id}:rod`,
-      alongX,
-      u0 - 1,
-      u1 + 1,
-      yTop - 1,
-      yTop,
-      fixed - 0.5,
-      fixed + 0.5,
-      'iron_flue',
-      'drapery:curtains',
-    ),
-  ];
+  const out = buildCurtainHardware(spec.id, alongX, u0, u1, fixed, yTop);
   const panels = Math.max(1, Math.min(32, Math.floor(spec.split_panels ?? 2)));
   const panelW = Math.max(3, Math.min(8, width / (panels + 1)));
   for (let p = 0; p < panels; p += 1) {
     const baseU = p === 0 ? u0 : u1 - panelW;
+    out.push(...buildPanelHardware(spec, p, baseU, panelW, alongX, fixed, yTop, drop));
     out.push(...buildCurtainPanel(spec, p, baseU, panelW, alongX, fixed, yTop, drop, tile));
   }
   return out;

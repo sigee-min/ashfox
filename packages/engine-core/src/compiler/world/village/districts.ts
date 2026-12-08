@@ -1,115 +1,86 @@
-import type { WorldDistrictRole, WorldSettlementTier } from '../../../project/world/contract';
+import type {
+  WorldDistrictRole,
+  WorldSettlementTier,
+  WorldVillagePlan,
+} from '../../../project/world/contract';
 import type { CivilRegime } from '../contract';
-import type { StreetBlock, StreetGraphPlan } from './contract';
-import { DISTRICT_ZONING_PROFILES, SETTLEMENT_TIER_PROFILES } from './profiles';
-import { CIVIL_REGIME_PROFILES } from './regime';
+import { sampleBaseHeight, type StreetEdge, type VillageTerrainEnv, type Xz } from './contract';
 
-const hasDistrict = (
-  allowed: readonly WorldDistrictRole[] | undefined,
-  role: WorldDistrictRole,
-): boolean => !allowed || allowed.includes(role);
+const SHORE_WARD_M = 16;
+const HIGH_GROUND_M = 4;
 
-const isCitadelCandidate = (
-  block: StreetBlock,
-  highestProminence: number,
-  tier: WorldSettlementTier,
-  allowed: readonly WorldDistrictRole[] | undefined,
-): boolean =>
-  tier !== 'hamlet' &&
-  tier !== 'village' &&
-  block.kind === 'urban_block' &&
-  block.prominence >= highestProminence - 1.5 &&
-  hasDistrict(allowed, 'citadel_acropolis');
+export interface DistrictZoning {
+  readonly env: VillageTerrainEnv;
+  readonly center: Xz;
+  readonly plazaRadius: number;
+  readonly plazaElevation: number;
+  readonly radius: number;
+  readonly tier: WorldSettlementTier;
+  readonly plan: WorldVillagePlan;
+  readonly regime: CivilRegime;
+  readonly waterEdges: readonly (readonly [Xz, Xz])[];
+  readonly allowed?: readonly WorldDistrictRole[];
+}
 
-const pickModernDistrict = (
-  block: StreetBlock,
-  allowed: readonly WorldDistrictRole[] | undefined,
-  civicFallbackId: string | undefined,
+const isNearWater = (z: DistrictZoning, at: Xz): boolean =>
+  z.waterEdges.some(
+    ([a, b]) =>
+      Math.hypot(at[0] - (a[0] + b[0]) * 0.5, at[1] - (a[1] + b[1]) * 0.5) <= SHORE_WARD_M,
+  );
+
+const isHighWard = (z: DistrictZoning, at: Xz, dist: number): boolean => {
+  if (z.plan === 'citadel') return dist <= z.radius * 0.55;
+  if (z.tier === 'hamlet' || z.tier === 'village') return false;
+  return sampleBaseHeight(z.env, at[0], at[1]) - z.plazaElevation >= HIGH_GROUND_M;
+};
+
+/** Districts a spot qualifies for, most specific first, before the authored list filters them. */
+const candidateDistricts = (
+  z: DistrictZoning,
+  at: Xz,
+  rank: StreetEdge['rank'],
+): readonly WorldDistrictRole[] => {
+  const dist = Math.hypot(at[0] - z.center[0], at[1] - z.center[1]);
+  const onPlaza = dist <= z.plazaRadius + 14;
+  const busy = rank === 'avenue' || dist <= z.radius * 0.5;
+  if (z.regime === 'modern_urban') {
+    return [
+      ...(onPlaza ? (['civic_plaza'] as const) : []),
+      ...(rank === 'avenue' ? (['market_ward'] as const) : []),
+      'artisan_residential',
+    ];
+  }
+  const rural = z.tier === 'hamlet' || z.tier === 'village' || dist >= z.radius * 0.7;
+  return [
+    ...(isNearWater(z, at) ? (['harbor_quay'] as const) : []),
+    ...(z.plan === 'citadel' && isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
+    ...(onPlaza ? (['civic_plaza'] as const) : []),
+    ...(isHighWard(z, at, dist) ? (['citadel_acropolis'] as const) : []),
+    ...(busy && !rural ? (['market_ward'] as const) : []),
+    ...(rural ? (['rural_homestead'] as const) : []),
+    'artisan_residential',
+  ];
+};
+
+const FALLBACK_DISTRICTS: readonly WorldDistrictRole[] = [
+  'artisan_residential',
+  'rural_homestead',
+  'market_ward',
+  'civic_plaza',
+  'harbor_quay',
+  'citadel_acropolis',
+];
+
+/** Zones one street-side spot from its place in the settlement and the authored district list. */
+export const districtAt = (
+  z: DistrictZoning,
+  at: Xz,
+  rank: StreetEdge['rank'],
 ): WorldDistrictRole => {
-  if ((block.id === civicFallbackId || block.nearPlaza) && hasDistrict(allowed, 'civic_plaza')) {
-    return 'civic_plaza';
-  }
-  if (block.nearAvenue && hasDistrict(allowed, 'market_ward')) return 'market_ward';
-  return hasDistrict(allowed, 'artisan_residential') ? 'artisan_residential' : 'market_ward';
-};
-
-const pickUrbanBlockDistrict = (
-  block: StreetBlock,
-  highestProminence: number,
-  tier: WorldSettlementTier,
-  regime: CivilRegime,
-  allowed: readonly WorldDistrictRole[] | undefined,
-  civicFallbackId: string | undefined,
-): WorldDistrictRole => {
-  if (regime === 'modern_urban') return pickModernDistrict(block, allowed, civicFallbackId);
-  if (block.outsideGate) {
-    return hasDistrict(allowed, 'outskirts_farmland') ? 'outskirts_farmland' : 'rural_homestead';
-  }
-  if (block.nearWater && hasDistrict(allowed, 'harbor_quay')) return 'harbor_quay';
-  if (isCitadelCandidate(block, highestProminence, tier, allowed)) return 'citadel_acropolis';
-  if (
-    block.kind === 'urban_block' &&
-    block.id === civicFallbackId &&
-    hasDistrict(allowed, 'civic_plaza')
-  ) {
-    return 'civic_plaza';
-  }
-  if (block.nearAvenue && hasDistrict(allowed, 'market_ward')) return 'market_ward';
-  const isRural = tier === 'hamlet' || (tier === 'village' && block.kind !== 'urban_block');
-  const fallback = isRural ? 'rural_homestead' : 'artisan_residential';
-  return hasDistrict(allowed, fallback) ? fallback : 'market_ward';
-};
-
-const computeBlockFloorHint = (
-  role: WorldDistrictRole,
-  tier: WorldSettlementTier,
-  regime: CivilRegime,
-  prominence: number,
-  maxProminence: number,
-): number => {
-  const regimeMax = CIVIL_REGIME_PROFILES[regime].maxFloors;
-  if (regime === 'modern_urban') {
-    if (role === 'civic_plaza' || role === 'citadel_acropolis') return Math.min(regimeMax, 14);
-    if (role === 'market_ward') return Math.min(regimeMax, 8);
-    return Math.min(regimeMax, 5);
-  }
-  const tierMax = Math.min(regimeMax, SETTLEMENT_TIER_PROFILES[tier].maxFloors);
-  const prof = DISTRICT_ZONING_PROFILES[role];
-  const rel = maxProminence > 0.5 ? Math.max(0, prominence / maxProminence) : 0.4;
-  const raw = Math.round(prof.minFloors + (prof.maxFloors - prof.minFloors) * rel);
-  return Math.max(1, Math.min(tierMax, raw));
-};
-
-/** Assigns declarative multi-district roles and rising skyline floor hints across street blocks. */
-export const assignDistrictZoning = (
-  graph: StreetGraphPlan,
-  tier: WorldSettlementTier,
-  regime: CivilRegime,
-  allowed?: readonly WorldDistrictRole[],
-): {
-  readonly blocks: readonly StreetBlock[];
-  readonly floorHints: ReadonlyMap<string, number>;
-} => {
-  const urbanBlocks = graph.blocks.filter((b) => !b.outsideGate && b.kind === 'urban_block');
-  const maxProminence = urbanBlocks.reduce((m, b) => Math.max(m, b.prominence), -Infinity);
-  const hasCivic =
-    (regime === 'modern_urban' || (tier !== 'hamlet' && tier !== 'village')) &&
-    hasDistrict(allowed, 'civic_plaza');
-  const civicBlockId = hasCivic
-    ? (urbanBlocks.find((b) => b.nearPlaza && !isCitadelCandidate(b, maxProminence, tier, allowed))
-        ?.id ??
-      urbanBlocks.find((b) => !isCitadelCandidate(b, maxProminence, tier, allowed) && b.nearAvenue)
-        ?.id ??
-      urbanBlocks.find((b) => !isCitadelCandidate(b, maxProminence, tier, allowed))?.id)
-    : undefined;
-  const floorHints = new Map<string, number>();
-  const zoned = graph.blocks.map((block) => {
-    const role = pickUrbanBlockDistrict(block, maxProminence, tier, regime, allowed, civicBlockId);
-    floorHints.set(
-      block.id,
-      computeBlockFloorHint(role, tier, regime, block.prominence, maxProminence),
-    );
-    return { ...block, districtRole: role };
-  });
-  return { blocks: zoned, floorHints };
+  const allowed = (d: WorldDistrictRole) => !z.allowed || z.allowed.includes(d);
+  return (
+    candidateDistricts(z, at, rank).find(allowed) ??
+    FALLBACK_DISTRICTS.find(allowed) ??
+    'artisan_residential'
+  );
 };

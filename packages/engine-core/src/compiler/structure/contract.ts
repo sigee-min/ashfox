@@ -106,6 +106,7 @@ export interface StructureStairMeta {
   readonly stepCells: readonly IntVec3[];
   readonly entryCells: readonly IntVec3[];
   readonly exitCells: readonly IntVec3[];
+  readonly railCells?: readonly IntVec3[];
 }
 
 export interface StructureSemanticStats {
@@ -139,6 +140,8 @@ export interface StructureGrid {
   readonly roofCount: number;
   readonly dormerCount: number;
   readonly chimneyCount: number;
+  /** Highest full block of each chimney stack, at one cell of it. */
+  readonly chimneyTops?: readonly IntVec3[];
   readonly semanticStats: StructureSemanticStats;
   readonly stairs?: readonly StructureStairMeta[];
   readonly intentionalBreaches?: readonly IntVec3[];

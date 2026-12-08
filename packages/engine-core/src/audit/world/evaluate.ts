@@ -13,7 +13,7 @@ import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf'
 import type { WorldScatterSpec } from '../../project/world/contract';
 import {
   checkTerrainWatertightness,
-  checkWorldByteColliderBudget,
+  checkWorldChunkByteBudget,
   checkWorldQuantAndDraws,
 } from './chunkPerf';
 import { collectCivilAuditGates, type CivilAuditGateId } from './civilAudit';
@@ -28,7 +28,7 @@ type WorldAuditGateId =
   | 'chunk_draw_budget'
   | 'chunk_vertex_budget'
   | 'chunk_quantization_meshopt'
-  | 'chunk_byte_collider_budget'
+  | 'chunk_byte_budget'
   | 'terrain_watertightness'
   | 'relief_contrast'
   | 'slope_material_contrast'
@@ -434,7 +434,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const budget = checkChunkDrawBudget(bundle);
   const vertexBudget = checkChunkVertexBudget(bundle);
   const quantDraws = checkWorldQuantAndDraws(bundle);
-  const byteBudget = checkWorldByteColliderBudget(bundle);
+  const byteBudget = checkWorldChunkByteBudget(bundle);
   const relief = checkReliefContrast(product);
   const los = checkLandmarkSightlines(product);
   const zoneSafe = checkZoneSafety(product);

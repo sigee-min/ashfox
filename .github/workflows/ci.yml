@@ -26,44 +26,10 @@ jobs:
       - id: detect
         shell: bash
         run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "sound=true" >> "$GITHUB_OUTPUT"
-            echo "products=true" >> "$GITHUB_OUTPUT"
-            echo "site=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base_sha="${{ github.event.pull_request.base.sha }}"
-          if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
-            echo "sound=true" >> "$GITHUB_OUTPUT"
-            echo "products=true" >> "$GITHUB_OUTPUT"
-            echo "site=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          sound=false products=false site=false
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            case "$file" in
-              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|.github/actions/*|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|library/std/sound/*|showcase/assets/sounds/*|scripts/release/sound*|packages/engine-core/src/compiler/directory/sound.ts|packages/engine-core/src/project/sound/*)
-                sound=true; products=true ;;
-              packages/engine-core/*|library/*|showcase/*|scripts/quality/products*|scripts/quality/gltfGate*)
-                products=true ;;
-              apps/cli/*)
-                sound=true; products=true ;;
-              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/nightly.yml|apps/site/*|docs/*)
-                ;;
-              *)
-                sound=true; products=true ;;
-            esac
-            case "$file" in
-              apps/site/*|docs/*|scripts/landing/*|scripts/public/*|assets/brand/*|.github/workflows/ci.yml|.github/actions/*|package.json|package-lock.json)
-                site=true ;;
-            esac
-          done <<< "$files"
-          echo "Detected quality flags: sound=$sound products=$products site=$site"
-          echo "sound=$sound" >> "$GITHUB_OUTPUT"
-          echo "products=$products" >> "$GITHUB_OUTPUT"
-          echo "site=$site" >> "$GITHUB_OUTPUT"
+          node scripts/quality/classifyCiChanges.mjs \
+            --event "${{ github.event_name }}" \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --github-output "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -75,18 +41,22 @@ jobs:
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-
-      - name: Cache site build outputs
-        id: site-cache
+      - name: Cache landing build outputs
+        id: landing-cache
         if: steps.detect.outputs.site == 'true'
         uses: actions/cache@v6.1.0
         with:
-          path: |
-            dist/landing
-            dist/docs-delivery
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**') }}
+          path: dist/landing
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-site-dist-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
       - run: npm run build:cli
+      - name: Cache docs delivery outputs
+        id: docs-delivery-cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: dist/docs-delivery
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
       - name: Run quality gates in parallel
         shell: bash
         env:
@@ -105,10 +75,14 @@ jobs:
           pids+=($!)
           npm run test:skill &
           pids+=($!)
-          (node scripts/docs/build.js && node scripts/docs/test.js) &
+          if [ "${{ steps.docs-delivery-cache.outputs.cache-hit }}" = "true" ]; then
+            node scripts/docs/test.js &
+          else
+            (node scripts/docs/build.js && node scripts/docs/test.js) &
+          fi
           pids+=($!)
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            (node scripts/quality/prCheck.test.js && node scripts/quality/prCheck.js) &
+            node scripts/quality/prCheck.js &
             pids+=($!)
           fi
           if [ "${{ steps.detect.outputs.sound }}" = "true" ]; then
@@ -128,7 +102,8 @@ jobs:
         if: steps.detect.outputs.site == 'true'
         env:
           ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.site-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+          ASHFOX_USE_PREBUILT_DOCS: '1'
         run: npm --workspace @ashfox/site run build
       - name: Run site checks in parallel
         if: steps.detect.outputs.site == 'true'
@@ -169,37 +144,10 @@ jobs:
       - id: detect
         shell: bash
         run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-            echo "cli=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          base_sha="${{ github.event.pull_request.base.sha }}"
-          if ! files=$(git diff --name-only --no-renames "${base_sha}...HEAD" 2>/dev/null) || [ -z "$files" ]; then
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-            echo "cli=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          engine=false cli=false
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            case "$file" in
-              package.json|package-lock.json|tsconfig.json|tsconfig.*.json|config/*|.github/workflows/ci.yml|.github/actions/*|packages/internal-contracts/*|packages/audio-core/*|packages/asset-build/*|packages/engine-core/*|library/*|showcase/*|scripts/tests/*|scripts/quality/*)
-                engine=true; cli=true ;;
-              apps/cli/*|packages/render-core/*|scripts/release/*|skills/*)
-                cli=true ;;
-              scripts/*)
-                engine=true; cli=true ;;
-              README.md|LICENSE|CHANGELOG.md|AGENTS.md|.gitignore|.agents/*|.github/CONTRIBUTING.md|.github/PULL_REQUEST_TEMPLATE.md|.github/workflows/nightly.yml|apps/site/*|assets/*|docs/*)
-                ;;
-              *)
-                engine=true; cli=true ;;
-            esac
-          done <<< "$files"
-          echo "Detected test flags: engine=$engine cli=$cli"
-          echo "engine=$engine" >> "$GITHUB_OUTPUT"
-          echo "cli=$cli" >> "$GITHUB_OUTPUT"
+          node scripts/quality/classifyCiChanges.mjs \
+            --event "${{ github.event_name }}" \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --github-output "$GITHUB_OUTPUT"
       - name: Skip unaffected track
         if: steps.detect.outputs.engine != 'true' && steps.detect.outputs.cli != 'true'
         run: echo "Unaffected by PR diff - skipped"

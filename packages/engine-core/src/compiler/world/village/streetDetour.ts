@@ -9,6 +9,7 @@ import {
   type Xz,
 } from './contract';
 import type { ExplicitBuildingDisc } from './streetContext';
+import { isSegmentDry } from './streetTrace';
 
 const segHitsPlacement = (a: Xz, b: Xz, entry: PlannedPlacementEntry, margin: number): boolean => {
   const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.8));
@@ -28,8 +29,13 @@ const segHitsPlacement = (a: Xz, b: Xz, entry: PlannedPlacementEntry, margin: nu
   return false;
 };
 
+/** Walks a path onto the integer grid the voxel steps are graded on, dropping repeated cells. */
 const samplePoly = (pts: readonly Xz[], stepM: number): readonly Xz[] => {
-  const out: Xz[] = [pts[0]!];
+  const out: Xz[] = [[Math.round(pts[0]![0]), Math.round(pts[0]![1])]];
+  const push = (x: number, z: number): void => {
+    const last = out[out.length - 1]!;
+    if (x !== last[0] || z !== last[1]) out.push([x, z]);
+  };
   for (let i = 1; i < pts.length; i += 1) {
     const a = out[out.length - 1]!;
     const b = pts[i]!;
@@ -37,7 +43,7 @@ const samplePoly = (pts: readonly Xz[], stepM: number): readonly Xz[] => {
     const steps = Math.max(1, Math.ceil(dist / stepM));
     for (let k = 1; k <= steps; k += 1) {
       const t = k / steps;
-      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      push(Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t));
     }
   }
   return out;
@@ -78,7 +84,7 @@ const scoreRingPaths = (
     [a, c1, b],
     [a, c1, c2, b],
   ] as const) {
-    if (path.some((p) => !isPointDryAndInBounds(env, p[0], p[1], 1))) continue;
+    if (path.some((p, i) => i > 0 && !isSegmentDry(env, path[i - 1]!, p))) continue;
     const sc = pathCost(path, all);
     if (sc < bestScore) {
       bestScore = sc;

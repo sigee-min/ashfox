@@ -141,6 +141,40 @@ const stampLeafDisc = (
   }
 };
 
+/** A round, low crown with ripe fruit showing through it. */
+const stampFruitLeaves = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  e: BlockPropEntry,
+  trunkH: number,
+  seed: number,
+): void => {
+  const y = e.groundY + trunkH;
+  stampLeafDisc(vol, lv, e.bx, y - 1, e.bz, 1, 'oak', e.groundY, seed, false);
+  stampLeafDisc(vol, lv, e.bx, y, e.bz, 1, 'oak', e.groundY, seed, false, 1);
+  const ripe = worldBlockHash(e.bx, e.groundY, e.bz, seed + 211);
+  CARDINALS.forEach(([dx, dz], i) => {
+    if (((ripe >>> i) & 1) === 0) return;
+    setLeafWorld(vol, lv, e.bx + dx, y - 1 + (i & 1), e.bz + dz, 'berry', e.groundY);
+  });
+};
+
+/** The broad lower storey only an old tree on a green grows into. */
+const stampGrandTier = (
+  vol: ChunkVoxelVolume,
+  lv: ChunkLeafVolume,
+  e: BlockPropEntry,
+  trunkH: number,
+  seed: number,
+): void => {
+  const y = e.groundY + trunkH;
+  stampLeafDisc(vol, lv, e.bx, y - 2, e.bz, 4, 'oak', e.groundY, seed + 223, true, 5);
+  stampLeafDisc(vol, lv, e.bx, y - 1, e.bz, 4, 'oak', e.groundY, seed + 227, true, 5);
+  stampLeafDisc(vol, lv, e.bx, y, e.bz, 3, 'oak', e.groundY, seed + 229, true, 4);
+  stampLeafDisc(vol, lv, e.bx, y + 1, e.bz, 2, 'oak', e.groundY, seed + 233, false, 3);
+  stampLeafDisc(vol, lv, e.bx, y + 2, e.bz, 1, 'oak', e.groundY, seed + 239, false, 1);
+};
+
 export const stampOakLeaves = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
@@ -148,6 +182,8 @@ export const stampOakLeaves = (
   plan: OakPlan,
   seed: number,
 ): void => {
+  if (e.habit === 'fruit') return stampFruitLeaves(vol, lv, e, plan.trunkH, seed);
+  if (e.habit === 'grand') stampGrandTier(vol, lv, e, plan.trunkH, seed);
   const topY = e.groundY + plan.trunkH;
   stampLeafDisc(vol, lv, e.bx, topY - 2, e.bz, 2, 'oak', e.groundY, seed, true);
   stampLeafDisc(vol, lv, e.bx, topY - 1, e.bz, 2, 'oak', e.groundY, seed + 17, true);

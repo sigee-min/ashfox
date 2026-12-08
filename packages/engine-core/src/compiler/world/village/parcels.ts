@@ -1,159 +1,167 @@
-import type { CivilRegime, WorldCompiledParcel, WorldParcelKind } from '../contract';
-import { placementsOverlap } from '../footprint';
+import type { WorldCompiledParcel } from '../contract';
+import { placementCorners, placementsOverlap } from '../footprint';
 import {
   clampAboveNeighborWater,
-  distToSegment2d,
-  facingToward,
   gridCellIndex,
-  hash2d,
   measureSiteTerrain,
-  sampleBaseHeight,
-  snapCardinalDir,
-  type StreetBlock,
   type StreetEdge,
-  type StreetGraphPlan,
-  type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { DISTRICT_ZONING_PROFILES } from './profiles';
+import { districtAt } from './districts';
+import { DISTRICT_PARCEL_KIND } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
+import { buildingRoleProfile } from './roles';
+import {
+  boxHitsStreet,
+  nearestStreetElevAndDist,
+  parcelBox,
+  siteBoxAt,
+  type BuildingRequest,
+  type SiteBox,
+  type SitePlanCtx,
+} from './siteCheck';
 
-interface ParcelBox {
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly footprint: readonly [number, number];
+/** A building site on one side of a street, squared to the nearest cardinal direction. */
+export interface FrontageStation {
+  readonly edge: StreetEdge;
+  readonly side: -1 | 1;
+  readonly at: Xz;
+  readonly tangent: Xz;
+  /** Cardinal direction from the street into the lots. */
+  readonly inward: Xz;
 }
 
-const toBox = (
-  p: Pick<WorldCompiledParcel, 'center' | 'streetFacingDeg' | 'width' | 'depth'>,
-): ParcelBox => ({
-  position: [p.center[0], 0, p.center[1]],
-  facingDeg: p.streetFacingDeg,
-  footprint: [p.width, p.depth],
-});
+const TANGENT_SPAN = 4;
+/** Past this slant a cardinal front would show its corner to the street. */
+const MAX_SLANT = 0.7;
 
-const hitsAnyStreet = (
-  cx: number,
-  cz: number,
-  facingDeg: number,
-  hw: number,
-  hd: number,
-  edges: readonly StreetEdge[],
-): boolean => {
-  const corners = parcelBoundary(cx, cz, facingDeg, hw * 2, hd * 2);
-  for (const edge of edges) {
-    const minGap = edge.width * 0.5 + 0.25;
-    for (let i = 1; i < edge.points.length; i += 1) {
-      const a = edge.points[i - 1]!;
-      const b = edge.points[i]!;
-      if (distToSegment2d([cx, cz], a, b) < minGap + Math.min(hw, hd) * 0.2) return true;
-      for (const c of corners) {
-        if (distToSegment2d(c, a, b) < minGap) return true;
-      }
+const stationAt = (edge: StreetEdge, i: number, side: -1 | 1): FrontageStation | null => {
+  const a = edge.points[Math.max(0, i - TANGENT_SPAN)]!;
+  const b = edge.points[Math.min(edge.points.length - 1, i + TANGENT_SPAN)]!;
+  const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+  const [major, minor] = [
+    Math.max(Math.abs(dx), Math.abs(dz)),
+    Math.min(Math.abs(dx), Math.abs(dz)),
+  ];
+  if (major < 1 || minor / major > MAX_SLANT) return null;
+  const tangent: Xz = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
+  return {
+    edge,
+    side,
+    at: edge.points[i]!,
+    tangent,
+    inward: [tangent[1] * side, -tangent[0] * side],
+  };
+};
+
+/** Every usable frontage station along one side of a street, in walking order. */
+export const frontageStations = (edge: StreetEdge, side: -1 | 1): readonly FrontageStation[] =>
+  edge.points.flatMap((_, i) => {
+    const st = stationAt(edge, i, side);
+    return st ? [st] : [];
+  });
+
+export const facingOf = (inward: Xz): number =>
+  ((Math.atan2(-inward[0], -inward[1]) * 180) / Math.PI + 360) % 360;
+
+/** Front walls step back this far at most to clear a bend before the site is refused. */
+export const FRONT_JOGS = [0, 1, 2, 3] as const;
+
+/** Squares a building up to a street station at its role's setback. */
+export const siteOnFrontage = (
+  ctx: SitePlanCtx,
+  st: FrontageStation,
+  req: BuildingRequest,
+  jog: number,
+): SiteBox => {
+  const off =
+    st.edge.width * 0.5 + 1 + buildingRoleProfile(req.role).setbackM + jog + req.footprint[1] * 0.5;
+  return siteBoxAt(
+    ctx.env,
+    st.at[0] + st.inward[0] * off,
+    st.at[1] + st.inward[1] * off,
+    req.facingDeg ?? facingOf(st.inward),
+    req,
+  );
+};
+
+/** Lot outline in the building's frame: side yards, back yard, and a one-metre forecourt. */
+const lotShape = (site: SiteBox, sideM: number, backM: number) => {
+  const rad = (site.facingDeg * Math.PI) / 180;
+  const [fx, fz] = [Math.round(Math.sin(rad)), Math.round(Math.cos(rad))];
+  const front = 1;
+  const shift = (front - backM) * 0.5;
+  return {
+    center: [site.position[0] + fx * shift, site.position[2] + fz * shift] as Xz,
+    streetFacingDeg: site.facingDeg,
+    width: site.footprint[0] + sideM * 2,
+    depth: site.footprint[1] + backM + front,
+  };
+};
+
+type LotShape = ReturnType<typeof lotShape>;
+
+/** Largest yard the neighbours and streets leave room for; the footprint alone always fits. */
+const fitLotShape = (ctx: SitePlanCtx, site: SiteBox): LotShape => {
+  const prof = buildingRoleProfile(site.role);
+  const isFree = (shape: LotShape): boolean => {
+    const box = parcelBox(shape);
+    return (
+      !ctx.parcels.some((p) => placementsOverlap(box, parcelBox(p))) &&
+      !boxHitsStreet(box, ctx.edges, 0)
+    );
+  };
+  for (const sideM of [prof.sideYardM, Math.min(1, prof.sideYardM), 0]) {
+    for (const backM of [prof.backYardM, 3, 2, 1, 0]) {
+      if (backM > prof.backYardM) continue;
+      const shape = lotShape(site, sideM, backM);
+      if (isFree(shape)) return shape;
     }
   }
-  return false;
+  return {
+    center: [site.position[0], site.position[2]],
+    streetFacingDeg: site.facingDeg,
+    width: site.footprint[0],
+    depth: site.footprint[1],
+  };
 };
 
-const isParcelValid = (
-  env: VillageTerrainEnv,
-  cx: number,
-  cz: number,
-  width: number,
-  depth: number,
-  facingDeg: number,
-  plazaCenter: Xz,
-  plazaRadius: number,
-  edges: readonly StreetEdge[],
-  accepted: readonly WorldCompiledParcel[],
-  maxRelief: number,
-): boolean => {
-  const box = toBox({ center: [cx, cz], streetFacingDeg: facingDeg, width, depth });
-  const stats = measureSiteTerrain(env, cx, cz, facingDeg, [width, depth]);
-  if (stats.outOfBounds || stats.wet || stats.relief > maxRelief) return false;
-  const distPlaza = Math.hypot(cx - plazaCenter[0], cz - plazaCenter[1]);
-  if (distPlaza < plazaRadius + depth * 0.5 + 1.5) return false;
-  if (hitsAnyStreet(cx, cz, facingDeg, width * 0.5, depth * 0.5, edges)) return false;
-  return !accepted.some((other) => placementsOverlap(box, toBox(other)));
-};
-
-const parcelBoundary = (
-  cx: number,
-  cz: number,
-  facingDeg: number,
-  width: number,
-  depth: number,
-): readonly Xz[] => {
-  const rad = (facingDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  const [hw, hd] = [width * 0.5, depth * 0.5];
-  const corners: readonly Xz[] = [
-    [-hw, -hd],
-    [hw, -hd],
-    [hw, hd],
-    [-hw, hd],
-  ];
-  return corners.map(([lx, lz]) => [cx + c * lx + s * lz, cz - s * lx + c * lz] as const);
-};
-
-const inwardNormalToward = (a: Xz, b: Xz, target: Xz): Xz => {
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  const len = Math.max(1e-6, Math.hypot(dx, dz));
-  const [nx, nz] = [-dz / len, dx / len];
-  const mid: Xz = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-  const dot = (target[0] - mid[0]) * nx + (target[1] - mid[1]) * nz;
-  return dot >= 0 ? [nx, nz] : [-nx, -nz];
-};
-
-interface FrontageEdgeContext {
-  readonly env: VillageTerrainEnv;
-  readonly block: StreetBlock;
-  readonly edgeIdx: number;
-  readonly origin: Xz;
-  readonly tangent: Xz;
-  readonly inward: Xz;
-  readonly actualW: number;
-  readonly streetFacingDeg: number;
-  readonly depthRange: readonly [number, number];
-  readonly plazaCenter: Xz;
-  readonly plazaRadius: number;
-  readonly plazaElevation: number;
-  readonly regime: CivilRegime;
-  readonly streetEdges: readonly StreetEdge[];
-  readonly floorHint: number;
-  readonly explicitElevation: number | undefined;
-}
-
-const resolveParcelElevation = (
-  ctx: FrontageEdgeContext,
-  cx: number,
-  cz: number,
-  f0: Xz,
-  f1: Xz,
-  rawMeanH: number,
+const lotElevation = (
+  ctx: SitePlanCtx,
+  shape: LotShape,
+  front: Xz,
+  district: WorldCompiledParcel['districtRole'],
 ): number => {
+  const [cx, cz] = shape.center;
   const idx = gridCellIndex(ctx.env, cx, cz);
-  if (ctx.explicitElevation !== undefined) {
-    return clampAboveNeighborWater(ctx.env, idx, Math.round(ctx.explicitElevation));
+  const explicit = ctx.spec.flatten.elevation;
+  if (explicit !== undefined) {
+    return clampAboveNeighborWater(ctx.env, idx, Math.round(explicit));
   }
+  const ground = measureSiteTerrain(ctx.env, cx, cz, shape.streetFacingDeg, [
+    shape.width,
+    shape.depth,
+  ]);
+  const rise = Math.round(ground.meanH) - ctx.plazaElevation;
   if (ctx.regime === 'castle_citadel') {
     const step =
-      ctx.block.districtRole === 'citadel_acropolis'
+      district === 'citadel_acropolis'
         ? 8
-        : ctx.block.districtRole === 'civic_plaza'
+        : district === 'civic_plaza'
           ? 4
-          : Math.max(0, Math.min(4, Math.round(ctx.block.prominence)));
+          : Math.max(0, Math.min(4, rise));
     return clampAboveNeighborWater(ctx.env, idx, ctx.plazaElevation + step);
   }
-  const frontElev = Math.round(
-    sampleBaseHeight(ctx.env, (f0[0] + f1[0]) * 0.5, (f0[1] + f1[1]) * 0.5),
+  const frontElev = nearestStreetElevAndDist(ctx, front).elev;
+  const tilted = Math.max(
+    frontElev - 2,
+    Math.min(frontElev + 2, Math.round(Math.max(ctx.env.seaLevel + 2, ctx.gradeAt(shape.center)))),
   );
-  const rawElev = Math.round(Math.max(ctx.env.seaLevel + 2, rawMeanH));
-  const tilted = Math.max(frontElev - 2, Math.min(frontElev + 2, rawElev));
   const distPlaza = Math.hypot(cx - ctx.plazaCenter[0], cz - ctx.plazaCenter[1]);
-  const maxSlope = CIVIL_REGIME_PROFILES[ctx.regime].maxGradeSlope;
-  const maxDelta = Math.max(1, Math.round(distPlaza * maxSlope));
+  const maxDelta = Math.max(
+    1,
+    Math.round(distPlaza * CIVIL_REGIME_PROFILES[ctx.regime].maxGradeSlope),
+  );
   const bounded = Math.max(
     ctx.plazaElevation - maxDelta,
     Math.min(ctx.plazaElevation + maxDelta, tilted),
@@ -161,218 +169,31 @@ const resolveParcelElevation = (
   return clampAboveNeighborWater(ctx.env, idx, Math.max(ctx.env.seaLevel + 2, bounded));
 };
 
-const pushFrontageSlot = (
-  ctx: FrontageEdgeContext,
-  slotIdx: number,
-  along: number,
-  accepted: WorldCompiledParcel[],
-): void => {
-  const [ax, az] = ctx.origin;
-  const [tx, tz] = ctx.tangent;
-  const [inx, inz] = ctx.inward;
-  const hVal = hash2d(ax + tx * along, az + tz * along, slotIdx + ctx.edgeIdx * 13);
-  const depth = Math.max(
-    4,
-    Math.round(ctx.depthRange[0] + (ctx.depthRange[1] - ctx.depthRange[0]) * hVal),
-  );
-  const cx = Math.round(ax + tx * along + inx * (3 + depth * 0.5));
-  const cz = Math.round(az + tz * along + inz * (3 + depth * 0.5));
-  const maxRelief =
-    ctx.block.kind === 'outer_farm' ? 10.5 : ctx.regime === 'castle_citadel' ? 28.0 : 14.5;
-  if (
-    !isParcelValid(
-      ctx.env,
-      cx,
-      cz,
-      ctx.actualW,
-      depth,
-      ctx.streetFacingDeg,
-      ctx.plazaCenter,
-      ctx.plazaRadius,
-      ctx.streetEdges,
-      accepted,
-      maxRelief,
-    )
-  )
-    return;
-  const stats = measureSiteTerrain(ctx.env, cx, cz, ctx.streetFacingDeg, [ctx.actualW, depth]);
-  const f0: Xz = [
-    Math.round(ax + tx * (along - ctx.actualW * 0.5)),
-    Math.round(az + tz * (along - ctx.actualW * 0.5)),
+/** Cuts the lot for one chosen building: its footprint plus the yards its role keeps. */
+export const cutLot = (
+  ctx: SitePlanCtx,
+  site: SiteBox,
+  id: string,
+  street: Pick<StreetEdge, 'id' | 'rank'>,
+  occupiedBy?: string,
+): WorldCompiledParcel => {
+  const shape = fitLotShape(ctx, site);
+  const boundary = placementCorners(parcelBox(shape));
+  const frontageEdge = [boundary[3]!, boundary[2]!] as const;
+  const front: Xz = [
+    (frontageEdge[0][0] + frontageEdge[1][0]) * 0.5,
+    (frontageEdge[0][1] + frontageEdge[1][1]) * 0.5,
   ];
-  const f1: Xz = [
-    Math.round(ax + tx * (along + ctx.actualW * 0.5)),
-    Math.round(az + tz * (along + ctx.actualW * 0.5)),
-  ];
-  const elev = resolveParcelElevation(ctx, cx, cz, f0, f1, stats.meanH);
-  accepted.push({
-    id: `${ctx.block.id}_e${ctx.edgeIdx}_p${slotIdx}`,
-    blockId: ctx.block.id,
-    boundary: parcelBoundary(cx, cz, ctx.streetFacingDeg, ctx.actualW, depth),
-    center: [cx, cz],
-    frontageEdge: [f0, f1],
-    streetFacingDeg: ctx.streetFacingDeg,
-    width: Math.round(ctx.actualW),
-    depth,
-    elevation: elev,
-    districtRole: ctx.block.districtRole,
-    parcelKind: DISTRICT_ZONING_PROFILES[ctx.block.districtRole].parcelKind,
-    tierHint: ctx.floorHint,
-  });
-};
-
-const resolveEdgeInset = (block: StreetBlock, edgeIdx: number, len: number): number => {
-  if (block.id.startsWith('blk_cit_')) return len > 33 ? 6.5 : 5.5;
-  if (block.kind === 'urban_block' && (edgeIdx === 1 || len > 33)) return len > 33 ? 13.2 : 8.2;
-  return 2.1;
-};
-
-const resolveDepthCap = (
-  block: StreetBlock,
-  len: number,
-  depthRange: readonly [number, number],
-): number => {
-  if (block.id.startsWith('blk_cit_')) return 6;
-  if (block.kind === 'urban_block') return len > 33 ? 7 : 8;
-  return depthRange[1];
-};
-
-const resolveFrontageSlotMetrics = (block: StreetBlock, edgeIdx: number, len: number) => {
-  const prof = DISTRICT_ZONING_PROFILES[block.districtRole];
-  const [minW, maxW] = prof.frontageRange;
-  const usable = Math.max(0, len - resolveEdgeInset(block, edgeIdx, len) * 2);
-  if (usable < minW) return null;
-  const partyGap = Math.max(1, Math.round(prof.partyGap));
-  const count = Math.max(1, Math.floor(usable / ((minW * 2 + maxW) / 3 + partyGap)));
-  const actualW = Math.max(
-    4,
-    Math.floor(Math.min(maxW, Math.max(minW, usable / count - partyGap))),
-  );
-  const marginStart = (len - count * (actualW + partyGap) + partyGap) * 0.5;
-  const depthCap = resolveDepthCap(block, len, prof.depthRange);
-  const depthRange: readonly [number, number] = [
-    Math.min(prof.depthRange[0], depthCap),
-    Math.min(prof.depthRange[1], depthCap),
-  ];
-  return { count, actualW, partyGap, marginStart, depthRange };
-};
-
-const subdivideFrontageEdge = (
-  env: VillageTerrainEnv,
-  block: StreetBlock,
-  edge: readonly [Xz, Xz],
-  edgeIdx: number,
-  plazaCenter: Xz,
-  plazaRadius: number,
-  plazaElevation: number,
-  regime: CivilRegime,
-  streetEdges: readonly StreetEdge[],
-  floorHint: number,
-  explicitElevation: number | undefined,
-  accepted: WorldCompiledParcel[],
-): void => {
-  const [a, b] = edge;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 6) return;
-  const metrics = resolveFrontageSlotMetrics(block, edgeIdx, len);
-  if (!metrics) return;
-  const rawInward = inwardNormalToward(a, b, block.center);
-  const inward = snapCardinalDir(rawInward[0], rawInward[1]);
-  const tangent = snapCardinalDir(b[0] - a[0], b[1] - a[1]);
-  const ctx: FrontageEdgeContext = {
-    env,
-    block,
-    edgeIdx,
-    origin: a,
-    tangent,
-    inward,
-    actualW: metrics.actualW,
-    streetFacingDeg: facingToward([0, 0], [-inward[0], -inward[1]]),
-    depthRange: metrics.depthRange,
-    plazaCenter,
-    plazaRadius,
-    plazaElevation,
-    regime,
-    streetEdges,
-    floorHint,
-    explicitElevation,
+  const districtRole = districtAt(ctx.zoning, shape.center, street.rank);
+  return {
+    ...shape,
+    id,
+    streetId: street.id,
+    boundary,
+    frontageEdge,
+    elevation: lotElevation(ctx, shape, front, districtRole),
+    districtRole,
+    parcelKind: DISTRICT_PARCEL_KIND[districtRole],
+    ...(occupiedBy ? { occupiedBy } : {}),
   };
-  for (let i = 0; i < metrics.count; i += 1) {
-    pushFrontageSlot(
-      ctx,
-      i,
-      metrics.marginStart + i * (metrics.actualW + metrics.partyGap) + metrics.actualW * 0.5,
-      accepted,
-    );
-  }
-};
-
-const tryAppendCourtyard = (
-  env: VillageTerrainEnv,
-  block: StreetBlock,
-  plazaCenter: Xz,
-  plazaRadius: number,
-  streetEdges: readonly StreetEdge[],
-  accepted: WorldCompiledParcel[],
-): void => {
-  if (block.kind !== 'urban_block') return;
-  const [cx, cz] = [Math.round(block.center[0]), Math.round(block.center[1])];
-  const [w, d] = [7, 7];
-  if (!isParcelValid(env, cx, cz, w, d, 0, plazaCenter, plazaRadius, streetEdges, accepted, 7)) {
-    return;
-  }
-  const kind: WorldParcelKind = 'courtyard';
-  accepted.push({
-    id: `${block.id}_courtyard`,
-    blockId: block.id,
-    boundary: parcelBoundary(cx, cz, 0, w, d),
-    center: [cx, cz],
-    frontageEdge: [
-      [cx - w * 0.5, cz + d * 0.5],
-      [cx + w * 0.5, cz + d * 0.5],
-    ],
-    streetFacingDeg: 0,
-    width: w,
-    depth: d,
-    elevation: block.elevation,
-    districtRole: block.districtRole,
-    parcelKind: kind,
-    tierHint: 0,
-  });
-};
-
-/** Subdivides zoned street blocks & ribbon strips into oriented non-overlapping parcels. */
-export const solveBlockParcels = (
-  env: VillageTerrainEnv,
-  graph: StreetGraphPlan,
-  blocks: readonly StreetBlock[],
-  floorHints: ReadonlyMap<string, number>,
-  plazaCenter: Xz,
-  plazaRadius: number,
-  plazaElevation: number,
-  regime: CivilRegime,
-  explicitElevation?: number,
-): readonly WorldCompiledParcel[] => {
-  const accepted: WorldCompiledParcel[] = [];
-  for (const block of blocks) {
-    const hint = floorHints.get(block.id) ?? 2;
-    block.frontageEdges.forEach((edge, eIdx) =>
-      subdivideFrontageEdge(
-        env,
-        block,
-        edge,
-        eIdx,
-        plazaCenter,
-        plazaRadius,
-        plazaElevation,
-        regime,
-        graph.edges,
-        hint,
-        explicitElevation,
-        accepted,
-      ),
-    );
-    tryAppendCourtyard(env, block, plazaCenter, plazaRadius, graph.edges, accepted);
-  }
-  return accepted;
 };

@@ -8,6 +8,7 @@ import {
   type InteriorOpeningSpan,
   type InteriorPropSpec,
   type InteriorRoomInput,
+  type InteriorRoomPalette,
   type InteriorStairSpan,
   type InteriorStoryKind,
   type InteriorStorySpec,
@@ -25,7 +26,9 @@ import { resolveInteriorArchitecture } from './shell';
 interface LoweredInteriorContext {
   readonly roomInput: InteriorRoomInput;
   readonly contactAoStrength?: number;
-  readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & { readonly enabled?: boolean };
+  readonly sunShaftConfig: Partial<InteriorSunShaftConfig> & {
+    readonly enabled?: boolean;
+  };
 }
 
 const DEFAULT_TRUSS_BY_ARCH: Readonly<Record<StyleDna['arch'], TrussStyle>> = {
@@ -49,20 +52,32 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
   ...(op.stainedGlassColor ? { stained_glass_color: op.stainedGlassColor } : {}),
 });
 
-const lowerArchitecture = (dna: StyleDna, op: InteriorRoomOp): InteriorArchitectureSpec => {
+const lowerArchitecture = (
+  dna: StyleDna,
+  op: InteriorRoomOp,
+  room: StructureRoomMeta,
+  roomPalette?: InteriorRoomPalette,
+): InteriorArchitectureSpec => {
   const a = op.architecture;
-  return resolveInteriorArchitecture(dna, {
-    ...(a?.floor_pattern
-      ? { floor_pattern: a.floor_pattern as InteriorArchitectureSpec['floor_pattern'] }
-      : {}),
-    ...(a?.baseboard ? { baseboard: a.baseboard as InteriorArchitectureSpec['baseboard'] } : {}),
-    ...(a?.wainscot ? { wainscot: a.wainscot as InteriorArchitectureSpec['wainscot'] } : {}),
-    ...(a?.molding ? { molding: a.molding as InteriorArchitectureSpec['molding'] } : {}),
-    ...(a?.ceiling ? { ceiling: a.ceiling as CeilingStyle } : {}),
-    ...(a?.trim_tile ? { trim_tile: a.trim_tile } : {}),
-    ...(a?.accent_color ? { accent_color: a.accent_color } : {}),
-    ...(a?.strip_light_color ? { strip_light_color: a.strip_light_color } : {}),
-  });
+  const area = Math.max(1, (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1));
+  return resolveInteriorArchitecture(
+    dna,
+    {
+      ...(a?.floor_pattern
+        ? {
+            floor_pattern: a.floor_pattern as InteriorArchitectureSpec['floor_pattern'],
+          }
+        : {}),
+      ...(a?.baseboard ? { baseboard: a.baseboard as InteriorArchitectureSpec['baseboard'] } : {}),
+      ...(a?.wainscot ? { wainscot: a.wainscot as InteriorArchitectureSpec['wainscot'] } : {}),
+      ...(a?.molding ? { molding: a.molding as InteriorArchitectureSpec['molding'] } : {}),
+      ...(a?.ceiling ? { ceiling: a.ceiling as CeilingStyle } : {}),
+      ...(a?.trim_tile ? { trim_tile: a.trim_tile } : {}),
+      ...(a?.accent_color ? { accent_color: a.accent_color } : {}),
+      ...(a?.strip_light_color ? { strip_light_color: a.strip_light_color } : {}),
+    },
+    { roomKind: room.kind, roomName: room.name, roomPalette, area },
+  );
 };
 
 const extractShaftConfig = (op: InteriorRoomOp) => {
@@ -142,9 +157,10 @@ export const lowerInteriorAstToInput = (
   roomOpenings: readonly StructureOpeningMeta[],
   seed: number,
   roomStairs: readonly InteriorStairSpan[] = [],
+  roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const dna = parseClosedStyleDna(op.dna ?? { arch: 'rustic' });
-  const architecture = lowerArchitecture(dna, op);
+  const architecture = lowerArchitecture(dna, op, room, roomPalette);
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];
   const props: InteriorPropSpec[] = [];
@@ -168,6 +184,7 @@ export const lowerInteriorAstToInput = (
       kind: room.kind,
       style_dna: dna,
       architecture,
+      ...(roomPalette ? { room_palette: roomPalette } : {}),
       bounds_from: room.from,
       bounds_to: room.to,
       openings,

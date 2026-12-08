@@ -1,27 +1,31 @@
+import type { WorldProduct } from '@ashfox/engine-core';
 import * as THREE from 'three';
 import { resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
   deduplicateWorldMaterials,
   initPartTextures,
 } from '../../../library/sdk/three/v185/worldFlora';
+import { getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
+import type { AshfoxWorldNightLight } from '../../../library/sdk/three/v185/worldTypes';
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 
 const INTERIOR_PROP_CULL_M = 64;
 
-export interface SettlementPlacement {
-  readonly structure: string;
-  readonly alias?: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg?: number;
-}
+export type SettlementPlacement = Pick<
+  WorldProduct['settlements'][number]['placements'][number],
+  'structure' | 'settlement' | 'alias' | 'position' | 'facingDeg'
+>;
 
-interface SettlementLoadOptions {
+export interface SettlementLoadOptions {
   readonly signal?: AbortSignal;
   readonly structures?: Readonly<Record<string, string>>;
   readonly renderer?: THREE.WebGLRenderer;
   readonly loadGlb: (
     url: string,
-    opts?: { readonly signal?: AbortSignal; readonly onProgress?: (p: number) => void },
+    opts?: {
+      readonly signal?: AbortSignal;
+      readonly onProgress?: (p: number) => void;
+    },
   ) => Promise<{ readonly scene: THREE.Object3D }>;
 }
 
@@ -41,22 +45,26 @@ const isInteriorPropsGroup = (obj: THREE.Object3D): boolean => {
   return ud?.ashfoxRole === 'interior_props';
 };
 
-const markMeshNoShadow = (mesh: THREE.Mesh): void => {
-  mesh.castShadow = false;
-  (mesh.userData as { __ashfoxNoCastShadow?: boolean }).__ashfoxNoCastShadow = true;
-};
-
 const addInteriorGroup = (obj: THREE.Object3D, list: InteriorPropRef[]): void => {
-  const grpUd = obj.userData as { cullDistanceM?: number; castShadowInWorld?: boolean };
-  const noShadow = grpUd.castShadowInWorld !== true;
+  const grpUd = obj.userData as {
+    cullDistanceM?: number;
+    ashfoxCastShadow?: boolean;
+  };
+  grpUd.ashfoxCastShadow = true;
   const rawDist =
     typeof grpUd.cullDistanceM === 'number' ? grpUd.cullDistanceM : INTERIOR_PROP_CULL_M;
   const dist = rawDist > 0 ? Math.min(INTERIOR_PROP_CULL_M, rawDist) : INTERIOR_PROP_CULL_M;
-  list.push({ obj, pos: obj.getWorldPosition(new THREE.Vector3()), cullDistSq: dist * dist });
-  if (!noShadow) return;
+  list.push({
+    obj,
+    pos: obj.getWorldPosition(new THREE.Vector3()),
+    cullDistSq: dist * dist,
+  });
   obj.traverse((sub) => {
     const mesh = sub as THREE.Mesh;
-    if (mesh.isMesh) markMeshNoShadow(mesh);
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.ashfoxCastShadow = true;
   });
 };
 
@@ -79,6 +87,67 @@ const loadPlayableMeta = async (glbUrl: string, signal?: AbortSignal): Promise<u
   return res.ok ? res.json() : null;
 };
 
+type MountedFixture = Pick<
+  AshfoxWorldNightLight,
+  'id' | 'position' | 'color' | 'intensity' | 'radius'
+> & {
+  readonly kind: string;
+};
+
+const isMountedFixture = (value: unknown): value is MountedFixture => {
+  if (typeof value !== 'object' || value === null) return false;
+  const fixture: Partial<Record<keyof MountedFixture, unknown>> = value;
+  return (
+    typeof fixture.id === 'string' &&
+    typeof fixture.kind === 'string' &&
+    typeof fixture.color === 'string' &&
+    /^#[0-9a-f]{6}$/i.test(fixture.color) &&
+    typeof fixture.intensity === 'number' &&
+    Number.isFinite(fixture.intensity) &&
+    typeof fixture.radius === 'number' &&
+    Number.isFinite(fixture.radius) &&
+    Array.isArray(fixture.position) &&
+    fixture.position.length === 3 &&
+    fixture.position.every(
+      (component: unknown) => typeof component === 'number' && Number.isFinite(component),
+    )
+  );
+};
+
+const registerMountedFixtures = (
+  holder: THREE.Group,
+  placement: SettlementPlacement,
+  playable: unknown,
+  root: THREE.Group,
+): void => {
+  const lighting = getWorldLighting(root);
+  if (
+    !lighting ||
+    typeof playable !== 'object' ||
+    playable === null ||
+    !('lights' in playable) ||
+    !Array.isArray(playable.lights)
+  )
+    return;
+  holder.updateMatrix();
+  const lights: AshfoxWorldNightLight[] = playable.lights
+    .filter(isMountedFixture)
+    .map((fixture) => {
+      const point = new THREE.Vector3(...fixture.position).applyMatrix4(holder.matrix);
+      const hearth = fixture.kind === 'hearth';
+      return {
+        id: `${placement.settlement}/${placement.alias}/${fixture.id}`,
+        sourceKind: 'building',
+        position: [point.x, point.y, point.z],
+        color: fixture.color,
+        intensity: fixture.intensity,
+        radius: fixture.radius,
+        ...(hearth ? { shadow: true, flicker: 0.1 } : {}),
+      };
+    });
+  lighting.addInteriorLights(lights);
+};
+
 const cloneInteriorOnlyNode = (
   tplRoot: THREE.Object3D,
   placement: SettlementPlacement,
@@ -96,11 +165,14 @@ const cloneInteriorOnlyNode = (
   collectTopInterior(tplRoot);
   if (interiorNodes.length === 0 && !playable) return null;
   const holder = new THREE.Group();
-  holder.name = `structure_${placement.alias ?? placement.structure}`;
+  holder.name = `structure_${placement.alias}`;
   holder.position.set(placement.position[0], placement.position[1], placement.position[2]);
-  holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg ?? 0);
+  holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg);
   holder.userData.placement = placement.alias;
-  if (playable) holder.userData.playable = playable;
+  if (playable) {
+    holder.userData.playable = playable;
+    registerMountedFixtures(holder, placement, playable, root);
+  }
   for (const node of interiorNodes) holder.add(node.clone(true));
   if (interiorNodes.length > 0) registerStructureInteriorProps(holder, root);
   return holder;

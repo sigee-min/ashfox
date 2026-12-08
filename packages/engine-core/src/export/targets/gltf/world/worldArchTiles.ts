@@ -26,6 +26,14 @@ export const ARCH_SURFACE_ROLES = [
   'arch_oak_log',
   'arch_birch_log',
   'arch_palm_log',
+  'arch_chiseled_stone',
+  'arch_dark_oak_log',
+  'arch_timber_trim',
+  'arch_terracotta',
+  'arch_iron',
+  'arch_glass',
+  'arch_lantern',
+  'arch_soul_lantern',
 ] as const;
 
 export type ArchSurfaceRole = (typeof ARCH_SURFACE_ROLES)[number];
@@ -54,13 +62,21 @@ const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
   arch_oak_log: 'oak_log_side',
   arch_birch_log: 'birch_log_side',
   arch_palm_log: 'palm_log_side',
+  arch_chiseled_stone: 'chiseled_stone_bricks',
+  arch_dark_oak_log: 'dark_oak_log_side',
+  arch_timber_trim: 'timber_trim',
+  arch_terracotta: 'terracotta',
+  arch_iron: 'iron_block',
+  arch_glass: 'glass',
+  arch_lantern: 'lantern',
+  arch_soul_lantern: 'soul_lantern',
 };
 
 /** Maps any structure/civil tile identifier onto a canonical world/arch atlas tile name. */
 export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   stone_brick: 'arch_stone_brick',
   stone_bricks: 'arch_stone_brick',
-  chiseled_stone_bricks: 'arch_stone_brick',
+  chiseled_stone_bricks: 'arch_chiseled_stone',
   mossy_stone_bricks: 'arch_moss_brick',
   mossy_cobblestone: 'arch_moss_brick',
   cobblestone: 'arch_cobblestone',
@@ -77,9 +93,9 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   oak_log_top: 'arch_oak_log',
   birch_log_side: 'arch_birch_log',
   palm_log_side: 'arch_palm_log',
-  dark_oak_log_side: 'arch_timber_frame',
-  dark_oak_log_top: 'arch_timber_frame',
-  timber_trim: 'arch_timber_frame',
+  dark_oak_log_side: 'arch_dark_oak_log',
+  dark_oak_log_top: 'arch_dark_oak_log',
+  timber_trim: 'arch_timber_trim',
   spruce_timber: 'arch_timber_frame',
   oak_planks: 'arch_oak_planks',
   birch_planks: 'arch_oak_planks',
@@ -87,7 +103,7 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   dark_oak_planks: 'arch_dark_oak_planks',
   slate_shingles: 'arch_roof_slate',
   red_terracotta: 'arch_roof_clay',
-  terracotta: 'arch_roof_clay',
+  terracotta: 'arch_terracotta',
   hay_side: 'arch_roof_thatch',
   bricks: 'arch_chimney_brick',
   red_nether_bricks: 'arch_chimney_brick',
@@ -102,18 +118,18 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   spruce_door: 'arch_shutter_wood',
   spruce_trapdoor: 'arch_shutter_wood',
   window_glow: 'arch_window_glow',
-  glass: 'arch_window_glow',
-  stained_glass: 'arch_window_glow',
-  lantern: 'arch_window_glow',
-  soul_lantern: 'arch_window_glow',
-  glowstone: 'arch_window_glow',
-  torch: 'arch_window_glow',
+  glass: 'arch_glass',
+  stained_glass: 'arch_glass',
+  lantern: 'arch_lantern',
+  soul_lantern: 'arch_soul_lantern',
+  glowstone: 'arch_roof_clay',
+  torch: 'arch_timber_trim',
   iron_bars: 'arch_iron_bars',
   iron_door: 'arch_iron_bars',
-  iron_block: 'arch_iron_bars',
-  iron_flue: 'arch_iron_bars',
-  anvil: 'arch_iron_bars',
-  gold_block: 'arch_window_glow',
+  iron_block: 'arch_iron',
+  iron_flue: 'arch_iron',
+  anvil: 'arch_iron',
+  gold_block: 'arch_roof_clay',
   copper_block: 'arch_roof_clay',
   exposed_copper: 'arch_moss_brick',
   weathered_copper: 'arch_moss_brick',
@@ -128,7 +144,7 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   gravel: 'riverbed_pebble',
   sand: 'beach_sand',
   grass_top: 'grass_top',
-  grass_side: 'grass_top',
+  grass_side: 'grass_side',
   leaves: 'prop_leaf_broad',
 };
 
@@ -143,7 +159,7 @@ interface ArchTileSurface {
   readonly authored: { readonly height: boolean; readonly roughness: boolean };
 }
 
-/** Synthesizes a periodic 6-face architectural PBR surface for the unified 64-layer array. */
+/** Synthesizes a periodic 6-face architectural PBR surface for the unified terrain array. */
 export const synthesizeArchTileSurface = (
   role: ArchSurfaceRole,
   size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
@@ -162,7 +178,7 @@ export const synthesizeArchTileSurface = (
       height[i] = 0.2;
       roughness[i] = 0.62;
     }
-    rgba[i * 4 + 3] = 255;
+    rgba[i * 4 + 3] = role === 'arch_glass' ? raw.rgba[i * 4 + 3]! : 255;
   }
   const spec = STRUCTURE_TILE_SPECS[specId]!;
   return {

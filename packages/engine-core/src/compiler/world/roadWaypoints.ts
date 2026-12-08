@@ -1,8 +1,8 @@
 import type { SourceSpan } from '../../project/source/contract';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldLayout } from '../../project/world/parseSpec';
-import type { WorldCompiledPlacement, WorldCompiledSettlement, WorldGatePortal } from './contract';
-import { isPointInPlacement } from './footprint';
+import type { WorldCompiledSettlement, WorldGatePortal } from './contract';
+import { isPointInPlacement, type PlacementBox } from './footprint';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
 import { worldGridIndex } from './walkability';
 
@@ -53,7 +53,11 @@ const findLegForPoint = (pts2d: readonly Xz[], waypoints: readonly Xz[], target:
 export const insertMissedBridgeWaypoints = (
   pts2d: readonly Xz[],
   waypoints: readonly Xz[],
-  bridges: readonly { readonly x: number; readonly z: number; readonly width: number }[],
+  bridges: readonly {
+    readonly x: number;
+    readonly z: number;
+    readonly width: number;
+  }[],
 ): Xz[] | null => {
   const out = [...waypoints];
   let changed = false;
@@ -139,25 +143,25 @@ const isBacktrackPoint = (gate: Xz, sCenter: Xz, pt: Xz, other: Xz): boolean => 
   return (pt[0] - gate[0]) * (other[0] - pt[0]) + (pt[1] - gate[1]) * (other[1] - pt[1]) < 0;
 };
 
+/** Drops authored points inside an end settlement that would turn the road back past its gate. */
 const pruneEndpointBacktracks = (
   out: Xz[],
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
 ): void => {
+  const through = refs.filter((r) => r.kind === 'point').length;
   const s0 = refs[0]?.kind === 'anchor' ? settlements.get(refs[0].name) : undefined;
-  if (
-    s0 &&
-    out.length >= 3 &&
-    refs[1]?.kind === 'point' &&
-    isBacktrackPoint(out[0]!, s0.at, out[1]!, out[2]!)
-  ) {
+  for (let k = 0; s0 && k < through && out.length >= 3; k += 1) {
+    if (refs[k + 1]?.kind !== 'point' || !isBacktrackPoint(out[0]!, s0.at, out[1]!, out[2]!)) break;
     out.splice(1, 1);
   }
   const last = refs.length - 1;
   const s1 = refs[last]?.kind === 'anchor' ? settlements.get(refs[last].name) : undefined;
-  if (s1 && out.length >= 3 && refs[last - 1]?.kind === 'point') {
+  for (let k = 0; s1 && k < through && out.length >= 3; k += 1) {
     const n = out.length;
-    if (isBacktrackPoint(out[n - 1]!, s1.at, out[n - 2]!, out[n - 3]!)) out.splice(n - 2, 1);
+    if (refs[last - 1 - k]?.kind !== 'point') break;
+    if (!isBacktrackPoint(out[n - 1]!, s1.at, out[n - 2]!, out[n - 3]!)) break;
+    out.splice(n - 2, 1);
   }
 };
 
@@ -215,7 +219,7 @@ export const assertWaypointsClearOfBuildings = (
 
 const markPlacementCells = (
   out: Uint8Array,
-  p: WorldCompiledPlacement,
+  p: PlacementBox,
   gridSize: number,
   size: number,
   margin: number,
@@ -242,14 +246,9 @@ const markFortCells = (
     markPlacementCells(
       out,
       {
-        settlement: s.name,
-        structure: 'tower',
-        alias: t.id,
         position: [t.pos[0], t.baseY, t.pos[1]],
         facingDeg: 0,
         footprint: [t.radius * 2, t.radius * 2],
-        padElevation: t.baseY,
-        maxClearanceDelta: 0,
       },
       gridSize,
       size,
@@ -263,14 +262,9 @@ const markFortCells = (
     markPlacementCells(
       out,
       {
-        settlement: s.name,
-        structure: 'wall',
-        alias: w.id,
         position: [(w.start[0] + w.end[0]) * 0.5, w.baseY, (w.start[1] + w.end[1]) * 0.5],
         facingDeg: yaw,
         footprint: [w.thickness, len],
-        padElevation: w.baseY,
-        maxClearanceDelta: 0,
       },
       gridSize,
       size,

@@ -14,9 +14,15 @@ import type {
   GltfNode,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
+import {
+  ATLAS_SLOT_COUNT,
+  ATLAS_TILE_UV_RECTS,
+  TERRAIN_ATLAS_SPEC,
+  atlasTileIndex,
+  buildTerrainPbrAtlas,
+} from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
-import type { WorldBoxCollider } from './worldColliders';
+import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
@@ -50,6 +56,7 @@ export interface WorldChunkMeta {
   readonly landmarkCount: number;
   readonly subBinPath?: string;
   readonly subSpanCount?: number;
+  readonly boxColliderCount: number;
   readonly boxColliders?: readonly WorldBoxCollider[];
 }
 
@@ -109,6 +116,19 @@ export const encodeChunkHeightBin = (
   return { bytes, min, max };
 };
 
+const chunkSettlementNames = (product: WorldProduct, originX: number, originZ: number) => {
+  const { chunkSize } = product.heightfield;
+  return product.settlements
+    .filter(
+      (s) =>
+        s.at[0] >= originX - s.radius &&
+        s.at[0] <= originX + chunkSize + s.radius &&
+        s.at[1] >= originZ - s.radius &&
+        s.at[1] <= originZ + chunkSize + s.radius,
+    )
+    .map((s) => s.name);
+};
+
 /** Collects deterministic metadata for one terrain chunk artifact. */
 export const collectChunkMeta = (
   product: WorldProduct,
@@ -123,21 +143,12 @@ export const collectChunkMeta = (
   scatterCount: number,
   poiCount: number,
   navRes: number,
-  boxColliders?: readonly WorldBoxCollider[],
+  colliders: readonly WorldBoxCollider[],
   subBin?: { readonly path: string; readonly spanCount: number },
 ): WorldChunkMeta => {
   const hf = product.heightfield;
   const inChunk = (x: number, z: number) =>
     x >= originX && x < originX + hf.chunkSize && z >= originZ && z < originZ + hf.chunkSize;
-  const settlements = product.settlements
-    .filter(
-      (s) =>
-        s.at[0] >= originX - s.radius &&
-        s.at[0] <= originX + hf.chunkSize + s.radius &&
-        s.at[1] >= originZ - s.radius &&
-        s.at[1] <= originZ + hf.chunkSize + s.radius,
-    )
-    .map((s) => s.name);
   const zoneIds = product.zones
     .filter(
       (z) =>
@@ -160,14 +171,15 @@ export const collectChunkMeta = (
     drawCallsLod0,
     scatterCount,
     poiCount,
-    settlements,
+    settlements: chunkSettlementNames(product, originX, originZ),
     bridgeCount: product.bridges.filter((b) => inChunk(b.position[0], b.position[2])).length,
     caveCount: product.caves.filter((c) => inChunk(c.entrance[0], c.entrance[2])).length,
     navRes,
     zoneIds,
     landmarkCount: product.landmarks.filter((lm) => inChunk(lm.position[0], lm.position[2])).length,
     ...(subBin ? { subBinPath: subBin.path, subSpanCount: subBin.spanCount } : {}),
-    ...(boxColliders && boxColliders.length > 0 ? { boxColliders } : {}),
+    boxColliderCount: colliders.length,
+    ...(colliders.length > 0 ? { boxColliders: colliders } : {}),
   };
 };
 
@@ -313,6 +325,21 @@ export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
 export const TERRAIN_UV_UNIT_SCALE = 256;
 const TERRAIN_UV_TRANSFORM_SCALE = 1 / TERRAIN_UV_UNIT_SCALE;
 
+// A plain glTF viewer samples one neutral texel. The SDK arrays use the original UV
+// attribute, without the glTF base map transform.
+const fallbackRect = atlasTileIndex('alpine_rock') * 4;
+const TERRAIN_FALLBACK_TRANSFORM: NonNullable<
+  GltfMaterial['pbrMetallicRoughness']['baseColorTexture']
+>['extensions'] = {
+  KHR_texture_transform: {
+    scale: [0, 0],
+    offset: [
+      (ATLAS_TILE_UV_RECTS[fallbackRect]! + ATLAS_TILE_UV_RECTS[fallbackRect + 2]!) / 2,
+      (ATLAS_TILE_UV_RECTS[fallbackRect + 1]! + ATLAS_TILE_UV_RECTS[fallbackRect + 3]!) / 2,
+    ],
+  },
+};
+
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + canonical `1/256m` UV transform). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
@@ -324,19 +351,11 @@ export const buildTerrainPbrMaterial = (
   pbrMetallicRoughness: {
     baseColorTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor,
-      extensions: {
-        KHR_texture_transform: {
-          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
-        },
-      },
+      extensions: TERRAIN_FALLBACK_TRANSFORM,
     },
     metallicRoughnessTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
-      extensions: {
-        KHR_texture_transform: {
-          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
-        },
-      },
+      extensions: TERRAIN_FALLBACK_TRANSFORM,
     },
     metallicFactor: 1,
     roughnessFactor: 1,
@@ -400,6 +419,27 @@ export const buildChunkMaterials = (
   return { materials, waterMatIdx, cascadeMatIdx, water };
 };
 
+/** Window response is independently scheduled by the Three world lighting controller. */
+export const buildWorldWindowMaterial = (near: boolean, night: number): GltfMaterial => {
+  const strength = near ? 0.17 : 0.85;
+  const emissive = [1, 0.37, 0.09] as const;
+  return {
+    name: near ? 'world_window_glass' : 'world_window_distant',
+    pbrMetallicRoughness: {
+      baseColorFactor: near ? [0.59, 0.76, 0.79, 0.29] : [0.033, 0.043, 0.052, 1],
+      metallicFactor: near ? 0.03 : 0.32,
+      roughnessFactor: near ? 0.22 : 0.31,
+    },
+    ...(near ? { alphaMode: 'BLEND', doubleSided: true } : {}),
+    emissiveFactor: [
+      emissive[0] * strength * night,
+      emissive[1] * strength * night,
+      emissive[2] * strength * night,
+    ],
+    extras: { ashfoxWindowGlow: emissive.map((channel) => channel * strength) },
+  };
+};
+
 /** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
 export const buildChunkGltfDoc = (
   cx: number,
@@ -423,7 +463,9 @@ export const buildChunkGltfDoc = (
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,
-    extensionsRequired: ['KHR_mesh_quantization'],
+    extensionsRequired: opts.usesTextureTransform
+      ? ['KHR_mesh_quantization', 'KHR_texture_transform']
+      : ['KHR_mesh_quantization'],
     scene: 0,
     scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
     nodes,

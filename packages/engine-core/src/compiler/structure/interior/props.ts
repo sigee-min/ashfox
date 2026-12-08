@@ -24,12 +24,12 @@ import {
   type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
+import { buildCraftPropBoxes, buildFireplaceBoxes, isCraftPropKind } from './propsCraft';
 import {
   buildBedBoxes,
   buildCeilingLightBoxes,
   buildChairBoxes,
   buildCushionBoxes,
-  buildFireplaceBoxes,
   buildNightstandBoxes,
   buildRugBoxes,
   buildShelvingBoxes,
@@ -37,16 +37,7 @@ import {
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
-
-export interface CustomPropMount {
-  readonly id: string;
-  readonly asset_alias: string;
-  readonly at_16: Vec3;
-  readonly mount_on: MountSurface;
-  readonly facing: CardinalFacing;
-  readonly rotation_y_deg: number;
-  readonly zone_id?: string;
-}
+import type { CustomPropMount } from './types';
 
 interface PropCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
@@ -63,7 +54,7 @@ interface CompiledPropsBundle {
 }
 
 const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
-  'table:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,console_terminal:12,fireplace:25,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,rug:0.75,holo_screen:3,pendant:12,chandelier:16,custom_prop:8'
+  'table:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,console_terminal:12,fireplace:25,cooking_stove:15.2,pot_rack:14,washstand:12.6,loom:26.6,woodpile:9.4,grain_sacks:10.2,linen_basket:10.2,spice_shelf:6.6,tool_rack:18.4,quench_trough:11.2,anvil:15,bench:8.6,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,rug:0.75,holo_screen:3,pendant:12,chandelier:16,custom_prop:8'
     .split(',')
     .map((row) => {
       const [k, v] = row.split(':');
@@ -75,13 +66,18 @@ export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurfa
   mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
 
 const SEAT_KINDS: ReadonlySet<string> = new Set(
-  'chair,swivel_chair,stool,sofa,cushion,dining_set'.split(','),
+  'chair,swivel_chair,stool,sofa,cushion,dining_set,bench'.split(','),
 );
 const STATION_KINDS: ReadonlySet<string> = new Set(
-  'table,low_table,counter,l_counter,terminal,console_terminal,dining_set,bed,nightstand'.split(
+  'table,low_table,counter,l_counter,terminal,console_terminal,dining_set,bed,nightstand,cooking_stove,washstand,loom,anvil,quench_trough'.split(
     ',',
   ),
 );
+const CASUAL_FLOOR_JITTER_KINDS = new Set('woodpile,grain_sacks,linen_basket,bench'.split(','));
+const SEMANTIC_TAG_PROP_KINDS = new Set(
+  'rug,pendant,chandelier,pot_rack,spice_shelf,tool_rack'.split(','),
+);
+const MOVABLE_SEAT_KINDS = new Set('chair,swivel_chair,stool,cushion'.split(','));
 
 const JOIN_GROUPS: Partial<Record<InteriorPropKind, string>> = {
   table: 'table',
@@ -112,17 +108,20 @@ export const computeOrganicTransform = (
   organic: number,
   explicitDeg?: number,
   isMovableSeat = false,
+  isCasualFloorProp = false,
 ): OrganicTransform => {
   const level = clamp01(organic);
   if (explicitDeg !== undefined) {
     return { rotation_y_deg: explicitDeg, offset_x_16: 0, offset_z_16: 0 };
   }
-  if (level <= 0 || !isMovableSeat) {
+  if (level <= 0 || (!isMovableSeat && !isCasualFloorProp)) {
     return { rotation_y_deg: 0, offset_x_16: 0, offset_z_16: 0 };
   }
-  const yaw = Math.round(signedSeed(seed, `${id}:yaw`) * 16 * level * 10) / 10;
-  const ox = Math.round(signedSeed(seed, `${id}:ox`) * 2 * level * 10) / 10;
-  const oz = Math.round(signedSeed(seed, `${id}:oz`) * 2 * level * 10) / 10;
+  const ampYaw = isMovableSeat ? 16 : 8;
+  const ampOff = isMovableSeat ? 2 : 1.1;
+  const yaw = Math.round(signedSeed(seed, `${id}:yaw`) * ampYaw * level * 10) / 10;
+  const ox = Math.round(signedSeed(seed, `${id}:ox`) * ampOff * level * 10) / 10;
+  const oz = Math.round(signedSeed(seed, `${id}:oz`) * ampOff * level * 10) / 10;
   return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
 };
 
@@ -160,14 +159,14 @@ interface DraftCtx {
 }
 
 const PROP_DRAFT_BUILDERS: Readonly<
-  Record<InteriorPropKind, (c: DraftCtx) => readonly LocalBoxDraft[]>
+  Partial<Record<InteriorPropKind, (c: DraftCtx) => readonly LocalBoxDraft[]>>
 > = {
   table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
   dining_set: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
   low_table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style),
   counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style),
   l_counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style),
-  sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
+  sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style),
   chair: (c) => buildChairBoxes(c.mat, false),
   swivel_chair: (c) => buildChairBoxes(c.mat, true),
   stool: (c) => buildStoolBoxes(c.mat),
@@ -203,7 +202,17 @@ const draftsForSimpleKind = (
   style: StyleDna['furn'],
   seed: number,
 ): readonly LocalBoxDraft[] =>
-  PROP_DRAFT_BUILDERS[spec.kind]({ spec, w16, d16, mat, joins, style, seed });
+  isCraftPropKind(spec.kind)
+    ? buildCraftPropBoxes(spec.kind, w16, mat)
+    : PROP_DRAFT_BUILDERS[spec.kind]!({
+        spec,
+        w16,
+        d16,
+        mat,
+        joins,
+        style,
+        seed,
+      });
 
 const buildOrganicDetailBoxes = (
   spec: InteriorPropSpec,
@@ -307,7 +316,7 @@ const emitLitPropHooks = (
     });
     return;
   }
-  const isFire = spec.kind === 'fireplace';
+  const isFire = spec.kind === 'fireplace' || spec.kind === 'cooking_stove';
   if (
     !isFire &&
     spec.kind !== 'terminal' &&
@@ -415,18 +424,21 @@ export const compileInteriorProp = (
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
   const [wB, dB] = spec.size ?? [1, 1];
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
-  const isMovableSeat =
-    spec.kind === 'chair' ||
-    spec.kind === 'swivel_chair' ||
-    spec.kind === 'stool' ||
-    spec.kind === 'cushion';
-  const tr = computeOrganicTransform(seed, spec.id, organic, spec.rotation_deg, isMovableSeat);
+  const tr = computeOrganicTransform(
+    seed,
+    spec.id,
+    organic,
+    spec.rotation_deg,
+    MOVABLE_SEAT_KINDS.has(spec.kind),
+    CASUAL_FLOOR_JITTER_KINDS.has(spec.kind),
+  );
   const origin16: Vec3 = [
     spec.at[0] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_x_16,
     spec.at[1] * SUBVOXEL_UNITS_PER_BLOCK,
     spec.at[2] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_z_16,
   ];
   const drafts = draftsForSimpleKind(spec, w16, d16, mat, joins, arch, seed);
+  const tagAll = SEMANTIC_TAG_PROP_KINDS.has(spec.kind);
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
@@ -439,11 +451,7 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, origin16, w16, mat, organic, seed),
-  ].map((b) =>
-    spec.kind === 'rug' || spec.kind === 'pendant' || spec.kind === 'chandelier'
-      ? { ...b, semantic_tag: spec.kind }
-      : b,
-  );
+  ].map((b) => (tagAll ? { ...b, semantic_tag: spec.kind } : b));
   const [fw, fd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const hooks = [
     ...collectPropHooks(spec, [spec.at[0] + fw / 2, spec.at[1], spec.at[2] + fd / 2], mat),

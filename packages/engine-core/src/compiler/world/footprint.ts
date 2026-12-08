@@ -1,11 +1,66 @@
-import type { WorldCompiledPlacement } from './contract';
+import type { WorldXzBounds } from './spatialBins';
+import type { WorldCompiledPlacement, WorldPlacementFacing } from './contract';
 
-type PlacementBox = Pick<WorldCompiledPlacement, 'position' | 'facingDeg' | 'footprint'>;
+export type PlacementBox = Pick<WorldCompiledPlacement, 'position' | 'footprint'> & {
+  readonly facingDeg: number;
+};
 type Xz = readonly [number, number];
 
-const yawOf = (p: PlacementBox): readonly [number, number] => {
+const CARDINAL_YAW: Readonly<Record<WorldPlacementFacing, Xz>> = {
+  0: [1, 0],
+  90: [0, 1],
+  180: [-1, 0],
+  270: [0, -1],
+};
+
+const yawOf = (p: { readonly facingDeg: number }): Xz => {
+  const cardinal = CARDINAL_YAW[p.facingDeg as WorldPlacementFacing];
+  if (cardinal) return cardinal;
   const rad = (p.facingDeg * Math.PI) / 180;
   return [Math.cos(rad), Math.sin(rad)];
+};
+
+const rotatedHalfSize = (p: PlacementBox): Xz => {
+  const [c, s] = yawOf(p);
+  const [w, d] = p.footprint;
+  return [(Math.abs(c) * w + Math.abs(s) * d) / 2, (Math.abs(s) * w + Math.abs(c) * d) / 2];
+};
+
+/** Seal the centered mount at the voxel origin selected by the placement compiler. */
+export const alignPlacementCenter = (
+  center: Xz,
+  footprint: PlacementBox['footprint'],
+  facingDeg: WorldPlacementFacing,
+  gridOrigin: number,
+): Xz => {
+  const swap = facingDeg === 90 || facingDeg === 270;
+  const hw = footprint[swap ? 1 : 0] / 2;
+  const hd = footprint[swap ? 0 : 1] / 2;
+  const align = (value: number, half: number) =>
+    gridOrigin + Math.floor(Math.round(value) - half - gridOrigin) + half;
+  return [align(center[0], hw), align(center[1], hd)];
+};
+
+export const placementBounds = (p: PlacementBox): WorldXzBounds => {
+  const [x, , z] = p.position;
+  const [hw, hd] = rotatedHalfSize(p);
+  return { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
+};
+
+export const placementWorldDirection = (
+  p: Pick<PlacementBox, 'facingDeg'>,
+  [x, y, z]: WorldCompiledPlacement['position'],
+): WorldCompiledPlacement['position'] => {
+  const [c, s] = yawOf(p);
+  return [c * x + s * z, y, -s * x + c * z];
+};
+
+export const placementWorldPoint = (
+  p: Pick<PlacementBox, 'position' | 'facingDeg'>,
+  point: WorldCompiledPlacement['position'],
+): WorldCompiledPlacement['position'] => {
+  const [x, y, z] = placementWorldDirection(p, point);
+  return [p.position[0] + x, p.position[1] + y, p.position[2] + z];
 };
 
 /**
@@ -46,7 +101,6 @@ export const distToPlacementBox = (p: PlacementBox, wx: number, wz: number): num
 
 /** World-space corners of the oriented footprint. */
 export const placementCorners = (p: PlacementBox): readonly Xz[] => {
-  const [c, s] = yawOf(p);
   const hw = p.footprint[0] * 0.5;
   const hd = p.footprint[1] * 0.5;
   return (
@@ -56,7 +110,10 @@ export const placementCorners = (p: PlacementBox): readonly Xz[] => {
       [hw, hd],
       [-hw, hd],
     ] as const
-  ).map(([lx, lz]) => [p.position[0] + c * lx + s * lz, p.position[2] - s * lx + c * lz] as const);
+  ).map(([lx, lz]) => {
+    const [x, , z] = placementWorldPoint(p, [lx, 0, lz]);
+    return [x, z];
+  });
 };
 
 const projectRange = (corners: readonly Xz[], axis: Xz): readonly [number, number] => {

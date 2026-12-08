@@ -1,0 +1,11 @@
+ashfox 1
+// Street-front trim shared by the compact village houses.
+module village_trim {
+  import "../../models/wall_lantern.ashfox" as custom_lantern;
+
+  palette { lantern = asset(custom_lantern, "minecraft:lantern[hanging=true]"); }
+
+  export prefab DoorLantern {
+    set { at = (0b, 0b, 0b); block = lantern; }
+  }
+}

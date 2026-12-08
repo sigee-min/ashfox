@@ -16,6 +16,7 @@ import {
   compileTerrainTileSurfaces,
   propRoleSlotIndex,
   propRoleUvRect,
+  resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   ARCH_SURFACE_ROLES,
@@ -135,7 +136,7 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const dec = decodePngBytesRgba(scaled.baseColorPng)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
-assert.deepEqual([SPEC.width, SPEC.height], [1024, 1024]);
+assert.deepEqual([SPEC.width, SPEC.height], [1024, 2048]);
 
 const decoded = (png: Uint8Array): DecodedPngRgba => {
   const img = decodePngBytesRgba(png);
@@ -162,6 +163,26 @@ const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Arra
   }
   return out;
 };
+for (const tile of [
+  'grass_top',
+  'cobble_road',
+  'dirt_path',
+  'alpine_cliff',
+  'stone_bricks',
+  'plaster_cream',
+  'arch_roof_clay',
+  'slate_shingles',
+  'hay_side',
+  'oak_planks',
+  'spruce_log_side',
+]) {
+  const pixels = innerTile(images.base, resolveAnyTileLayer(tile));
+  const reds = pixels.filter((_, i) => i % 4 === 0);
+  const mean = reds.reduce((sum, channel) => sum + channel, 0) / reds.length;
+  const variance = reds.reduce((sum, channel) => sum + (channel - mean) ** 2, 0) / reds.length;
+  assert.ok(variance > 4, `${tile} exported albedo variance: ${variance}`);
+}
+
 const ALBEDO_SLOT_COUNT = TERRAIN_ATLAS_TILES.length + 1;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);
@@ -171,8 +192,8 @@ assert.equal(
   ATLAS_SLOT_COUNT,
 );
 assert.ok(
-  ATLAS_SLOT_COUNT <= 64,
-  `atlas slot count ${ATLAS_SLOT_COUNT} must stay <= 64 (1024x1024 8x8 sheet)`,
+  ATLAS_SLOT_COUNT < 127,
+  `atlas slot count ${ATLAS_SLOT_COUNT} must fit in the greedy face key`,
 );
 
 for (const role of PROP_SURFACE_ROLES) {
@@ -294,6 +315,20 @@ for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
   const sd = Math.sqrt(luma.reduce((a, b) => a + (b - mean) ** 2, 0) / luma.length);
   assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
 }
+
+for (const tile of ['grass_top', 'moss', 'grass_top_tropical']) {
+  const rgba = innerTile(images.base, resolveAnyTileLayer(tile));
+  let greens = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    greens += rgba[i + 1]!;
+    assert.ok(rgba[i + 1]! - rgba[i]! < 55, `${tile} keeps natural olive chroma`);
+  }
+  assert.ok(greens / (rgba.length / 4) > 70, `${tile} retains sunlit turf detail`);
+}
+const grassSide = sampleDecodedTile('grass_side', 0.5, 0.08);
+const grassRoots = sampleDecodedTile('grass_side', 0.5, 0.8);
+assert.ok(grassSide[1] > grassSide[0], 'grass crowns sit above the ground transition');
+assert.ok(grassRoots[0] > grassRoots[1], 'exposed soil occupies the lower side face');
 
 // Continuous 4-window rock/cliff/basalt/cave families wrap seamlessly across both horizontal & vertical window joins.
 for (const family of Object.values(TERRAIN_TILE_FAMILIES)) {

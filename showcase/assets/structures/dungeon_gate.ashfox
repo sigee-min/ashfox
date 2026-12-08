@@ -10,6 +10,7 @@ structure dungeon_gate {
   density = 2;
   seed = 707;
   size = (18b, 18b, 18b);
+  role = gate;
   data_version = 3955;
 
   outputs = [java_structure, glb];

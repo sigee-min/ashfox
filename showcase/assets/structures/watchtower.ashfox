@@ -6,6 +6,7 @@ structure watchtower {
   density = 2;
   seed = 1511;
   size = (11b, 25b, 11b);
+  role = watchtower;
   data_version = 3955;
 
   outputs = [java_structure, glb];
@@ -93,6 +94,10 @@ structure watchtower {
         corner {
           on = se;
           barrel_rack { size = (1, 1); }
+        }
+        corner {
+          on = ne;
+          tool_rack arms_rack { size = (1, 1); }
         }
         pendant armory_light { on = center; drop = 0.75; }
         drapery chains { on = ceiling_span; }

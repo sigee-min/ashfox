@@ -268,6 +268,33 @@ const sampleSkyVisibility = (
   return SKY_OCCLUSION_FLOOR + (1 - SKY_OCCLUSION_FLOOR) * open;
 };
 
+/** Trilinear sky-visibility sample in block coordinates, shared by shell and sub-voxel interiors. */
+export const sampleSkyVisibilitySmooth = (
+  lighting: StructureLightingField,
+  x: number,
+  y: number,
+  z: number,
+): number => {
+  const gx = x - 0.5;
+  const gy = y - 0.5;
+  const gz = z - 0.5;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const z0 = Math.floor(gz);
+  const fx = gx - x0;
+  const fy = gy - y0;
+  const fz = gz - z0;
+  const s = (dx: number, dy: number, dz: number) =>
+    sampleSkyVisibility(lighting, x0 + dx, y0 + dy, z0 + dz);
+  const c00 = s(0, 0, 0) * (1 - fx) + s(1, 0, 0) * fx;
+  const c10 = s(0, 1, 0) * (1 - fx) + s(1, 1, 0) * fx;
+  const c01 = s(0, 0, 1) * (1 - fx) + s(1, 0, 1) * fx;
+  const c11 = s(0, 1, 1) * (1 - fx) + s(1, 1, 1) * fx;
+  const c0 = c00 * (1 - fy) + c10 * fy;
+  const c1 = c01 * (1 - fy) + c11 * fy;
+  return c0 * (1 - fz) + c1 * fz;
+};
+
 interface FaceShadeInfo {
   readonly aoCode: number;
   readonly flip: boolean;

@@ -41,6 +41,12 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 | `structure` | `showcase/assets/structures/blacksmith.ashfox`     | 개방형 화로 아치, 모루 실내, 굴뚝 불티를 갖춘 대장간                                                          |
 | `structure` | `showcase/assets/structures/thatch_cottage.ashfox` | 벽난로 실내와 마을 정착지 훅을 갖춘 목조·초가 오두막                                                          |
 | `structure` | `showcase/assets/structures/timber_house.ashfox`   | `"std/structure/arch/medieval"`과 가구 배치가 적용된 2층 목조 가옥                                            |
+| `structure` | `showcase/assets/structures/narrow_cottage.ashfox` | 길 쪽으로 박공을 낸 폭 8블록의 단칸 초가집 |
+| `structure` | `showcase/assets/structures/loft_cottage.ashfox` | 폭 8블록의 황토색 2층 오두막 |
+| `structure` | `showcase/assets/structures/brick_row_house.ashfox` | 옆집과 벽을 맞대는 폭 7블록의 벽돌 주택 |
+| `structure` | `showcase/assets/structures/slate_row_house.ashfox` | 슬레이트 지붕을 얹은 폭 6블록의 높은 연립주택 |
+| `structure` | `showcase/assets/structures/artisan_shop.ashfox` | 길가 판매대 위에 줄무늬 차양을 단 폭 8블록의 상점 주택 |
+| `structure` | `showcase/assets/structures/homestead.ashfox` | 마을 가장자리에 어울리는 폭 8블록의 단층 농가 |
 | `structure` | `showcase/assets/structures/dungeon_gate.ashfox`   | `"std/structure/dungeon/{corridor,chamber,trap_gate}"`와 `TrapPlate` 훅을 갖춘 모듈형 던전 관문               |
 
 `std/model/` 아래 표준 키트(`rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, `nature/{foliage,rock}`)도 함께 제공되며 `ashfox library std list model`로 전체를 조회할 수 있습니다.

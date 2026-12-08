@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { compileWorldBundleParallel, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
-import { compileWorld, parseWorldSource, type WorldGltfBundle } from '@ashfox/engine-core';
+import {
+  compileStructureUnits,
+  compileWorld,
+  parseStructureSource,
+  parseWorldSource,
+  type WorldGltfBundle,
+} from '@ashfox/engine-core';
+import {
+  packWorldBuffer,
+  unpackWorldFromBuffer,
+} from '../../../../packages/asset-build/src/node/worldShared';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto
@@ -10,20 +20,52 @@ const sha256 = (data: Uint8Array | string): string =>
     .update(typeof data === 'string' ? Buffer.from(data, 'utf8') : data)
     .digest('hex');
 
-const structureSource = (id: string, w: number, d: number): string =>
-  `ashfox 1\nstructure ${id} {\n  size = (${w}b, 4b, ${d}b);\n  data_version = 3955;\n` +
-  '  palette { stone = "minecraft:stone_bricks"; }\n' +
-  `  box { from = (0b, 0b, 0b); to = (${w - 1}b, 0b, ${d - 1}b); block = stone; }\n}\n`;
+const structureSource = (id: string, w: number, d: number, stone: string): string =>
+  `ashfox 1
+structure ${id} {
+  size = (${w}b, 5b, ${d}b);
+  data_version = 3955;
+  palette {
+    stone = "minecraft:${stone}";
+    timber = "minecraft:spruce_log";
+    glass = "minecraft:glass_pane";
+  }
+  floor ground {
+    y = 0b; height = 4b;
+    room main {
+      from = (1b, 1b); size = (${w - 2}b, ${d - 2}b); kind = living;
+      floor = stone; wall = stone; frame = timber; ceiling = timber;
+      interior { pendant diffuse { on = center; drop = 0.75; } }
+    }
+    facade main.south {
+      window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = stone; }
+    }
+  }
+}
+`;
 
 const STRUCTURES = [
-  { name: 'tavern', source: structureSource('tavern', 9, 7) },
-  { name: 'blacksmith', source: structureSource('blacksmith', 7, 6) },
+  { name: 'tavern', source: structureSource('tavern', 9, 7, 'stone_bricks') },
+  {
+    name: 'blacksmith',
+    source: structureSource('blacksmith', 7, 6, 'deepslate_bricks'),
+  },
 ];
 
-const MULTI_CHUNK_STRUCTURES = new Map([
-  ['tavern', { id: 'tavern', size: [9, 4, 7] as const }],
-  ['blacksmith', { id: 'blacksmith', size: [7, 4, 6] as const }],
-]);
+const structuresForWorld = () =>
+  new Map(
+    STRUCTURES.map(({ name, source }) => {
+      const path = `${name}.ashfox`;
+      const parsed = parseStructureSource(source, path);
+      const { grid } = compileStructureUnits(
+        path,
+        new Map([[path, parsed]]),
+        {},
+        (_, spec) => spec,
+      );
+      return [name, { id: name, size: grid.size, grid }];
+    }),
+  );
 
 const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
@@ -157,6 +199,7 @@ const assertBundlesBitIdentical = (
       `${label}: ${a.heightBinPath} sha256`,
     );
     assert.equal(sha256(b.navBinBytes), sha256(a.navBinBytes), `${label}: ${a.navBinPath} sha256`);
+    assert.deepEqual(b.subBinBytes, a.subBinBytes, `${label}: ${a.subBinPath} bytes`);
     assert.equal(sha256(b.metaJson), sha256(a.metaJson), `${label}: ${a.metaPath} sha256`);
   }
 };
@@ -184,7 +227,10 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: STRUCTURES.map((s) => ({ name: s.name, path: `${s.name}.ashfox` })),
+          entries: STRUCTURES.map((s) => ({
+            name: s.name,
+            path: `${s.name}.ashfox`,
+          })),
           modules: [],
           dependencies: [],
         },
@@ -209,23 +255,93 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
     config: JSON.parse(configuration) as Snapshot['config'],
     files: [
       { path: `assets/worlds/${name}.ashfox`, source },
-      ...STRUCTURES.map((s) => ({ path: `assets/structures/${s.name}.ashfox`, source: s.source })),
+      ...STRUCTURES.map((s) => ({
+        path: `assets/structures/${s.name}.ashfox`,
+        source: s.source,
+      })),
     ],
     hash: '',
   };
 };
 
+const withOffsetVoxels = (product: ReturnType<typeof compileWorld>): typeof product => ({
+  ...product,
+  structures: Object.fromEntries(
+    Object.entries(product.structures ?? {}).map(([key, ref]) => {
+      assert.ok(ref.grid);
+      const voxels = new Int32Array(ref.grid.voxels.length + 3).subarray(3);
+      voxels.set(ref.grid.voxels);
+      return [key, { ...ref, grid: { ...ref.grid, voxels } }];
+    }),
+  ),
+});
+
 const runTests = async (): Promise<void> => {
   const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'), {
-    structures: MULTI_CHUNK_STRUCTURES,
+    structures: structuresForWorld(),
     file: 'parallel_vale.ashfox',
   });
   assert.equal(product.heightfield.chunksPerAxis, 4);
 
-  const singleBundle = await compileWorldBundleParallel(product, { singleThreaded: true });
-  const sabBundle = await compileWorldBundleParallel(product, { useSharedArrayBuffer: true });
-  const transferBundle = await compileWorldBundleParallel(product, { useSharedArrayBuffer: false });
+  // A deliberate mask override distinguishes transport from recomputation.
+  const mask = product.landUse;
+  const cells = new Uint8Array(mask.cells.length + 7).subarray(7);
+  cells.fill(5);
+  const sealed = withOffsetVoxels({ ...product, landUse: { ...mask, cells } });
+  for (const shared of [true, false]) {
+    const { buffer, layout } = packWorldBuffer(sealed, shared);
+    const received =
+      buffer instanceof ArrayBuffer
+        ? structuredClone(buffer, { transfer: [buffer] })
+        : structuredClone(buffer);
+    const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
+    assert.deepEqual(restored.landUse, sealed.landUse);
+    assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
+    const structures = Object.entries(restored.structures ?? {});
+    assert.equal(structures.length, 2);
+    for (const [key, { grid }] of structures) {
+      assert.ok(grid);
+      assert.deepEqual(grid, sealed.structures?.[key]?.grid);
+      assert.equal(grid.voxels.buffer, received, 'voxels are a view over the packed bytes');
+      assert.equal(grid.voxels.byteOffset % Int32Array.BYTES_PER_ELEMENT, 0);
+    }
+  }
 
+  const normalBundle = await compileWorldBundleParallel(product, {
+    singleThreaded: true,
+  });
+  const singleBundle = await compileWorldBundleParallel(sealed, {
+    singleThreaded: true,
+  });
+  assert.ok(
+    normalBundle.chunks.some(
+      (chunk, i) => sha256(chunk.glbBytes) !== sha256(singleBundle.chunks[i]!.glbBytes),
+    ),
+    'flora must observe the supplied mask',
+  );
+  const sabBundle = await compileWorldBundleParallel(sealed, {
+    useSharedArrayBuffer: true,
+    maxWorkers: 2,
+  });
+  const transferBundle = await compileWorldBundleParallel(sealed, {
+    useSharedArrayBuffer: false,
+    maxWorkers: 2,
+  });
+
+  assert.ok(product.worldState.interiorLights?.length);
+  const chunkJson = (bytes: Uint8Array): string => {
+    const header = Buffer.from(bytes);
+    return header.toString('utf8', 20, 20 + header.readUInt32LE(12));
+  };
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('ashfoxTrimCount')),
+  );
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_glass')),
+  );
+  assert.ok(
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_distant')),
+  );
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 
@@ -233,8 +349,12 @@ const runTests = async (): Promise<void> => {
     structures: new Map(),
     file: 'tiny_isle.ashfox',
   });
-  const smallSingle = await compileWorldBundleParallel(smallProduct, { singleThreaded: true });
-  const smallAuto = await compileWorldBundleParallel(smallProduct, { useSharedArrayBuffer: true });
+  const smallSingle = await compileWorldBundleParallel(smallProduct, {
+    singleThreaded: true,
+  });
+  const smallAuto = await compileWorldBundleParallel(smallProduct, {
+    useSharedArrayBuffer: true,
+  });
   assertBundlesBitIdentical(smallSingle, smallAuto, '1-chunk fallback');
 
   const snapshot = makeWorldSnapshot('parallel_vale', MULTI_CHUNK_WORLD);

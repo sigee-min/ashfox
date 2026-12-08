@@ -4,7 +4,10 @@ import {
   resolveSettings,
   type AshfoxSettingsOverride,
 } from '../../../../settings';
-import { stampHorizonVolumeSkylines, stampWorldArchBlocks } from './worldArchBlocks';
+import { emitChunkArchTrims } from './worldArchTrims';
+import { emitDistantWindows } from './worldWindowLod';
+import { emitWorldGlass } from './worldWindows';
+import { stampWorldArchBlocks } from './worldArchBlocks';
 import {
   createTerrainMeshBuffers,
   type GreedyMeshBuffers,
@@ -21,20 +24,22 @@ import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 import { emitBitboardGreedyMesh } from './worldGreedyMesh';
 import {
   attenuateSkyLightUnderLeaves,
-  downsampleLeafVolume,
   emitLeafBlockMesh,
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
-import { stampHorizonTreeSilhouettes, stampWorldTreeBlocks } from './worldTreeBlocks';
+import { stampWorldTreeBlocks } from './worldTreeBlocks';
 import { stampVolumeTerrainDetails } from './worldVolDetail';
-import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
+import { stageCoarseFeatures } from './worldCoarseFeatures';
+import { propagateVolumeSkyLight } from './worldVolPyramid';
 import { emitWaterSurfaceFromArrays } from './worldWater';
 
 export interface VoxelRegionMesh {
   /** Single 2D-greedy-meshed opaque pure-voxel mesh (`1` draw call): terrain, caves, bridges, walls, buildings, tree trunks & branches. */
   readonly terrain: TerrainMeshBuffers;
+  readonly windows: TerrainMeshBuffers;
+  readonly trimCount: number;
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
   readonly leaves: LeafBlockMeshBuffer | null;
@@ -76,55 +81,15 @@ const emitLodVolumeMesh = (
   stepM: number,
   downsample: RegionDownsample,
   terrain: TerrainMeshBuffers,
+  windows: TerrainMeshBuffers,
 ): LeafBlockMeshBuffer | null => {
-  const factor = Math.max(1, Math.round(stepM / downsample.baseStepM));
-  const exactFactor = Math.abs(stepM - factor * downsample.baseStepM) < 1e-6;
-  if (downsample.mode !== 'min' && exactFactor && factor > 1 && factor <= 4 && n * factor <= 64) {
-    const n0 = n * factor;
-    const scratch0 = ensureChunkColumnScratch(null, (n0 + 2) * (n0 + 2));
-    fillChunkColumnScratch(product, originX, originZ, downsample.baseStepM, n0, scratch0);
-    const vol0 = buildChunkVoxelVolume(
-      product,
-      scratch0,
-      originX,
-      originZ,
-      n0,
-      downsample.baseStepM,
-      factor,
-    );
-    stampWorldArchBlocks(vol0, product);
-    const leaf0 = stampWorldTreeBlocks(vol0, product);
-    const vol = downsampleChunkVolume(vol0, scratch, product, factor);
-    const leafCoarse = downsampleLeafVolume(leaf0, vol, factor);
-    attenuateSkyLightUnderLeaves(vol, leafCoarse);
-    emitBitboardGreedyMesh(vol, product, terrain, 8, false);
-    return emitLeafBlockMesh(vol, leafCoarse, product.source.terrain.seed);
-  }
-  const vol = buildChunkVoxelVolume(
-    product,
-    scratch,
-    originX,
-    originZ,
-    n,
-    stepM,
-    1,
-    undefined,
-    downsample.layerM,
-    downsample.mode === 'min',
-  );
-  if (downsample.mode === 'min') {
-    stampHorizonVolumeSkylines(vol, product);
-    stampHorizonTreeSilhouettes(vol, product);
-    propagateVolumeSkyLight(vol, product);
-    emitBitboardGreedyMesh(vol, product, terrain, 8, false);
-    return null;
-  }
-  stampWorldArchBlocks(vol, product, true);
-  const leafVol = stampWorldTreeBlocks(vol, product);
-  propagateVolumeSkyLight(vol, product);
-  attenuateSkyLightUnderLeaves(vol, leafVol);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, false);
-  return emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed);
+  const staged = stageCoarseFeatures(product, scratch, originX, originZ, n, stepM, downsample);
+  const { volume } = staged;
+  if (staged.kind === 'chunk') attenuateSkyLightUnderLeaves(volume, staged.leaves);
+  emitBitboardGreedyMesh(volume, product, terrain, 8, false);
+  if (staged.kind === 'horizon') return null;
+  emitDistantWindows(product, volume, windows);
+  return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
 };
 
 const emitFineVolumeMesh = (
@@ -135,8 +100,10 @@ const emitFineVolumeMesh = (
   n: number,
   actualStep: number,
   terrain: TerrainMeshBuffers,
+  windows: TerrainMeshBuffers,
 ): {
   readonly overhangColliders: readonly OverhangColliderBox[];
+  readonly trimCount: number;
   readonly leaves: LeafBlockMeshBuffer | null;
 } => {
   const vol = buildChunkVoxelVolume(
@@ -156,9 +123,16 @@ const emitFineVolumeMesh = (
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true);
-  emitChunkSubVoxels(vol, product, terrain);
+  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows), product, terrain);
+  const trimCount = emitChunkArchTrims(product, terrain, windows, {
+    minX: originX,
+    maxX: originX + n * actualStep,
+    minZ: originZ,
+    maxZ: originZ + n * actualStep,
+  });
   return {
     overhangColliders: vol.overhangColliders,
+    trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed),
   };
 };
@@ -178,24 +152,24 @@ export const buildVoxelRegionMesh = (
   const scratch = fillRegionScratch(product, originX, originZ, actualStep, n, options);
   const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
-  let overhangColliders: readonly OverhangColliderBox[] = [];
-  let leaves: LeafBlockMeshBuffer | null = null;
-  if (downsample) {
-    leaves = emitLodVolumeMesh(
-      product,
-      scratch,
-      originX,
-      originZ,
-      n,
-      actualStep,
-      downsample,
-      terrain,
-    );
-  } else {
-    const fine = emitFineVolumeMesh(product, scratch, originX, originZ, n, actualStep, terrain);
-    overhangColliders = fine.overhangColliders;
-    leaves = fine.leaves;
-  }
+  const windows = createTerrainMeshBuffers();
+  const fineOrCoarse = downsample
+    ? {
+        leaves: emitLodVolumeMesh(
+          product,
+          scratch,
+          originX,
+          originZ,
+          n,
+          actualStep,
+          downsample,
+          terrain,
+          windows,
+        ),
+        overhangColliders: [],
+        trimCount: 0,
+      }
+    : emitFineVolumeMesh(product, scratch, originX, originZ, n, actualStep, terrain, windows);
   const water = emitWaterSurfaceFromArrays(
     product,
     scratch.heights,
@@ -219,5 +193,5 @@ export const buildVoxelRegionMesh = (
         n,
         resolved.world.floraDensity,
       );
-  return { terrain, water, flora, leaves, overhangColliders };
+  return { terrain, windows, ...fineOrCoarse, water, flora };
 };

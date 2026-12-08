@@ -141,7 +141,11 @@ const appendVillageLaneChain = (
             graph,
           )
         ) {
-          graph.nodes.push({ id: entryId, kind: 'junction', position: entryPt });
+          graph.nodes.push({
+            id: entryId,
+            kind: 'junction',
+            position: entryPt,
+          });
           cur = { id: entryId, position: entryPt };
           streetAnchors.push(cur);
           startIdx = 1;

@@ -7,6 +7,7 @@ structure stone_chapel {
   density = 2;
   seed = 1409;
   size = (18b, 34b, 11b);
+  role = chapel;
   data_version = 3955;
 
   outputs = [java_structure, glb];
@@ -60,6 +61,7 @@ structure stone_chapel {
           sofa south_pew { size = (3, 1); }
         }
         chandelier nave_light { on = center; drop = 1.5; }
+        drapery curtains { on = windows; tieback = true; color = "#7c2d2d"; }
         drapery banner { on = ceiling_span; color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (-0.42, -0.72, 0.55); intensity = 0.55; shaft_length = 6.5; }
       }

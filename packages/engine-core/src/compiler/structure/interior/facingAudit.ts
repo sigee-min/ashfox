@@ -1,5 +1,5 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { InteriorPropSpec, InteriorRoomInput, InteriorSubVoxelIR } from './contract';
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import {
   FACING_DIR,
   FOCAL_PROP_KINDS,
@@ -8,7 +8,6 @@ import {
   STATION_ACCESS_KINDS,
   WALL_BACKED_KINDS,
   backCellsOfRect,
-  buildInteriorEnv,
   effectivePropFacing,
   findFocalAlongRay,
   findPropAtCell,
@@ -19,6 +18,7 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
+import type { CirculationSnapshot } from './solverPath';
 import { packCellKey } from '../tiles/voxelKey';
 import { DIRS_4, diningChairPoses, openingInwardCell } from './zoneRect';
 
@@ -41,20 +41,8 @@ export const SEMANTIC_INTERIOR_GATE_IDS = [
 interface AuditCtx {
   readonly env: InteriorEnv;
   readonly props: readonly InteriorPropSpec[];
-  readonly clearSet: ReadonlySet<number>;
+  readonly reachable: ReadonlySet<number>;
 }
-
-const buildAuditCtx = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): AuditCtx => {
-  const nonPropBoxes = ir.boxes.filter((b) => {
-    const tag = b.semantic_tag ?? '';
-    return !tag.startsWith('prop:') && !tag.startsWith('story:') && !tag.startsWith('clutter:');
-  });
-  return {
-    env: buildInteriorEnv(room, nonPropBoxes),
-    props: room.props ?? [],
-    clearSet: new Set(ir.clear_path_cells.map(([x, , z]) => packCellKey(x, z))),
-  };
-};
 
 const isWalkableForAudit = (
   ctx: AuditCtx,
@@ -65,7 +53,7 @@ const isWalkableForAudit = (
   zoneId?: string,
 ): boolean => {
   if (isWallOrPartitionCell(ctx.env, x, z, y, zoneId)) return false;
-  if (y <= ctx.env.floorY + 0.8) return ctx.clearSet.has(packCellKey(x, z));
+  if (y <= ctx.env.bounds.floorY + 0.8) return ctx.reachable.has(packCellKey(x, z));
   return !findPropAtCell(x, z, y, selfId, ctx.props);
 };
 
@@ -229,10 +217,12 @@ const stationHasAccess = (ctx: AuditCtx, p: InteriorPropSpec): boolean => {
 
 const collectBlockedDoors = (ctx: AuditCtx): readonly string[] =>
   ctx.env.room.openings
-    .filter((op) => (op.kind === 'door' || op.kind === 'arch') && op.from[1] <= ctx.env.floorY + 1)
+    .filter(
+      (op) => (op.kind === 'door' || op.kind === 'arch') && op.from[1] <= ctx.env.bounds.floorY + 1,
+    )
     .filter((op) => {
       const [ix, , iz] = openingInwardCell(op);
-      return !ctx.clearSet.has(packCellKey(ix, iz));
+      return !ctx.reachable.has(packCellKey(ix, iz));
     })
     .map((op) => op.id);
 
@@ -319,9 +309,14 @@ const checkSeatAlignment = (ctx: AuditCtx): SemanticAuditGateResult => {
 /** Evaluates semantic facing, wall-backing, entry/station clearance, and seat alignment hard gates. */
 export const evaluateInteriorSemanticGates = (
   room: InteriorRoomInput,
-  ir: InteriorSubVoxelIR,
+  snapshot: CirculationSnapshot,
 ): readonly SemanticAuditGateResult[] => {
-  const ctx = buildAuditCtx(room, ir);
+  const { bounds, partitionCells, reachable } = snapshot;
+  const ctx: AuditCtx = {
+    env: { room, bounds, partitionCells },
+    props: room.props ?? [],
+    reachable,
+  };
   return [
     checkChairFacingWall(ctx),
     checkBackwardsWallFurniture(ctx),

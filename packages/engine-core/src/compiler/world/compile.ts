@@ -167,7 +167,11 @@ const createVillageEnv = (
   hydro: ReturnType<typeof compileHydrology>,
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
-): { env: VillageTerrainEnv; roadMask: Float32Array; roadSurface: Uint8Array } => {
+): {
+  env: VillageTerrainEnv;
+  roadMask: Float32Array;
+  roadSurface: Uint8Array;
+} => {
   const { gridSize, cellSize, heights } = macro;
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
@@ -197,13 +201,8 @@ const compileSettlementAndRoadPass = (
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights } = macro;
-  const { env, roadMask, roadSurface } = createVillageEnv(
-    source,
-    macro,
-    hydro,
-    floodFloor,
-    lockedPads,
-  );
+  const terrain = createVillageEnv(source, macro, hydro, floodFloor, lockedPads);
+  const { env, roadMask, roadSurface } = terrain;
   const defaultDressing = inputs.settings
     ? resolveSettings(inputs.settings).world.village.dressing
     : DEFAULT_ASHFOX_SETTINGS.world.village.dressing;
@@ -241,7 +240,7 @@ const compileSettlementAndRoadPass = (
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { settlements, roadMask, roadSurface, roadNet, cavePass, baseHeights: env.baseHeights };
+  return { ...terrain, settlements, roadNet, cavePass, baseHeights: env.baseHeights };
 };
 
 const runHydrologyStage = (
@@ -309,6 +308,7 @@ const compileTerrainLayout = (
   );
   const civil = compileWorldCivilBlocks({
     settlements: feat.settlements,
+    structures: inputs.structures,
     bridges: feat.bridges,
     roads: feat.roads,
     caves: feat.caves,
@@ -341,7 +341,8 @@ const serializeWorldStructures = (
   if (catalog.size === 0) return undefined;
   const out: Record<string, WorldStructureRef> = {};
   for (const key of [...catalog.keys()].sort()) {
-    out[key] = catalog.get(key)!;
+    const ref = catalog.get(key)!;
+    out[ref.id] = ref;
   }
   return out;
 };
@@ -352,11 +353,7 @@ interface WorldCompileInputs {
   readonly settings?: AshfoxSettingsOverride;
 }
 
-/** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
-export const compileWorld = (
-  source: WorldSourceUnit,
-  inputs: WorldCompileInputs = { structures: new Map(), file: `${source.id}.ashfox` },
-): WorldProduct => {
+const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
   const highRelief = source.regions.some((r) => r.elevation >= 76);
   const macro = generateMacroTerrain(source);
   const sediment = applyTerrainErosion(
@@ -368,6 +365,18 @@ export const compileWorld = (
     highRelief,
   );
   const compiled = compileTerrainLayout(source, macro, sediment, inputs, highRelief);
+  return { macro, compiled };
+};
+
+/** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
+export const compileWorld = (
+  source: WorldSourceUnit,
+  inputs: WorldCompileInputs = {
+    structures: new Map(),
+    file: `${source.id}.ashfox`,
+  },
+): WorldProduct => {
+  const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
     source,
     macro,
@@ -408,6 +417,13 @@ export const compileWorld = (
       compiled.feat.pois,
       compiled.feat.landmarks,
       compiled.feat.caves,
+      structures,
+      {
+        heightfield: play.heightfield,
+        settlements: compiled.settlements,
+        bridges: compiled.feat.bridges,
+        civilBlocks: compiled.civil.civilBlocks,
+      },
     ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,

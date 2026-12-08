@@ -6,6 +6,7 @@ import type {
   InteriorRoomInput,
   InteriorSubVoxelIR,
 } from '../../src/compiler/structure/interior/contract';
+import { snapshotOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -131,22 +132,14 @@ const testInteriorCirculationHardGates = (): void => {
     layer: 'opaque' as const,
     semantic_tag: `prop:${id}`,
   });
-  const makeIr = (boxes: InteriorSubVoxelIR['boxes']): InteriorSubVoxelIR => ({
-    room_id: 'r1',
-    units_per_block: 16,
-    boxes,
-    clear_path_cells: [],
-    corbel_blocked_cells: [],
-  });
-  const blockedEntry = evaluateInteriorCirculationGates(
-    baseRoom,
-    makeIr([blkBox('b1', 3, 1, 3), blkBox('b2', 2, 1, 3)]),
-  );
+  const gatesFor = (room: InteriorRoomInput, boxes: InteriorSubVoxelIR['boxes']) =>
+    evaluateInteriorCirculationGates(room, snapshotOf(room, boxes));
+  const blockedEntry = gatesFor(baseRoom, [blkBox('b1', 3, 1, 3), blkBox('b2', 2, 1, 3)]);
   assert.equal(blockedEntry.find((g) => g.id === 'stair_entry_blocked')?.passed, false);
 
-  const sealed = evaluateInteriorCirculationGates(
+  const sealed = gatesFor(
     baseRoom,
-    makeIr(Array.from({ length: 9 }, (_, i) => blkBox(`w_${i}`, i + 1, 1, 5))),
+    Array.from({ length: 9 }, (_, i) => blkBox(`w_${i}`, i + 1, 1, 5)),
   );
   assert.equal(sealed.find((g) => g.id === 'door_to_stair_disconnected')?.passed, false);
 
@@ -164,13 +157,10 @@ const testInteriorCirculationHardGates = (): void => {
       },
     ],
   };
-  const blockedExit = evaluateInteriorCirculationGates(
-    openExitRoom,
-    makeIr([blkBox('bx', 8, 6, 3)]),
-  );
+  const blockedExit = gatesFor(openExitRoom, [blkBox('bx', 8, 6, 3)]);
   assert.equal(blockedExit.find((g) => g.id === 'stair_exit_blocked')?.passed, false);
 
-  const clearPass = evaluateInteriorCirculationGates(baseRoom, makeIr([]));
+  const clearPass = gatesFor(baseRoom, []);
   assert.equal(
     clearPass.every((g) => g.passed),
     true,

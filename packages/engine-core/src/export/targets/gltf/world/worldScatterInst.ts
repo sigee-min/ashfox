@@ -1,27 +1,27 @@
-import type { GltfMesh, GltfNode } from '../contract';
+import type { WorldPropAsset } from '../../../../compiler/world/village';
+import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import type { PropGeometry } from './worldPropVoxels';
 import { compilePropPrimitive, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 
-const COALESCE_VERT_BUDGET = 10_000;
-const MIN_GPU_INSTANCE_COUNT = 4;
+const COALESCE_VERT_BUDGET = 1_200;
+const MIN_GPU_INSTANCE_COUNT = 3;
 
-/** Splits dense repeated custom props (>=4 instances, >10k total verts) into GPU-instanced batches. */
+/** Splits dense repeated custom props (at least three instances and more than 1,200 total vertices) into GPU-instanced batches. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
 ): {
-  readonly instancedGroups: readonly (readonly [string, readonly InstancedWorldProp[]])[];
+  readonly instancedGroups: readonly (readonly [WorldPropAsset, readonly InstancedWorldProp[]])[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
-  const byAsset = new Map<string, InstancedWorldProp[]>();
+  const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
   for (const inst of instances) {
     const list = byAsset.get(inst.asset);
     if (list) list.push(inst);
     else byAsset.set(inst.asset, [inst]);
   }
-  const instancedGroups: [string, InstancedWorldProp[]][] = [];
+  const instancedGroups: [WorldPropAsset, InstancedWorldProp[]][] = [];
   const coalesced: InstancedWorldProp[] = [];
   for (const [asset, group] of byAsset) {
     const verts = resolvePropBundle(asset).trunk.positions.length / 3;
@@ -53,23 +53,20 @@ const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: Gltf
 const emitInstancedRoleNode = (
   name: string,
   meshName: string,
-  part: PropGeometry,
+  primitive: GltfPrimitive,
   attributes: {
     readonly TRANSLATION: number;
     readonly ROTATION: number;
     readonly SCALE: number;
   },
-  writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
-  materialIdx: number,
   castShadow: boolean,
 ): number => {
-  const prim = compilePropPrimitive(writer, part, materialIdx);
   const meshIdx =
     meshes.push({
       name: meshName,
-      primitives: [prim],
+      primitives: [primitive],
       extras: { ashfoxRole: 'scatter_solid', ashfoxCastShadow: castShadow },
     }) - 1;
   return (
@@ -84,7 +81,7 @@ const emitInstancedRoleNode = (
 
 /** Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes into their respective chunk tier lists. */
 export const emitGpuInstancedGroup = (
-  asset: string,
+  asset: WorldPropAsset,
   group: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
@@ -94,18 +91,17 @@ export const emitGpuInstancedGroup = (
 ): number => {
   const { trunk } = resolvePropBundle(asset);
   const attributes = buildGroupAttributes(group, writer);
+  const primitive = compilePropPrimitive(writer, trunk, materialIdx);
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(
       emitInstancedRoleNode(
         `inst_${asset}${suffix}`,
         `scatter_${asset}${suffix}`,
-        trunk,
+        primitive,
         attributes,
-        writer,
         meshes,
         nodes,
-        materialIdx,
         tier < 2,
       ),
     );

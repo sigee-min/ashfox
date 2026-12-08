@@ -1,363 +1,209 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { SourceSpan } from '../../../project/source/contract';
-import type { WorldSettlementSpec } from '../../../project/world/contract';
 import type {
-  CivilRegime,
-  WorldBoxCollider,
-  WorldCompiledFarmPlot,
-  WorldCompiledFortification,
-  WorldCompiledParcel,
-  WorldCompiledPlacement,
-  WorldCompiledRetainingWall,
+  WorldSiteRejection,
   WorldStructureCatalog,
   WorldStructureRef,
+  WorldVillagePlacementReport,
 } from '../contract';
+import { placementsOverlap } from '../footprint';
+import { doorThresholdOf, hash2d, measureSiteTerrain, type StreetEdge, type Xz } from './contract';
+import { districtAt } from './districts';
 import {
-  distToSegment2d,
-  hash2d,
-  snapCardinalDeg,
-  type PlannedPlacementEntry,
-  type StreetEdge,
-  type VillageTerrainEnv,
-  type Xz,
-} from './contract';
-import { tryParcelAtOffset } from './planRequests';
-import { CIVIL_REGIME_PROFILES } from './regime';
+  FRONT_JOGS,
+  cutLot,
+  frontageStations,
+  siteOnFrontage,
+  type FrontageStation,
+} from './parcels';
+import { settledPadY, settleOnLot } from './planRequests';
+import { SETTLEMENT_TIER_PROFILES } from './profiles';
+import { buildingRoleProfile, districtPenalty } from './roles';
+import { keepsSkyline, type SkylineBuilding } from './skyline';
 import {
-  markOverlappingParcels,
+  isPadLevelWithNeighbors,
   nearestStreetElevAndDist,
-  rolePreference,
+  siteRejection,
   type BuildingRequest,
-  type SettlementKeepout,
+  type SiteBox,
+  type SitePlanCtx,
 } from './siteCheck';
 
-/** Authored road/bridge clearance segment to keep infill lots off roadways. */
-export interface RoadCorridorSeg {
-  readonly a: Xz;
-  readonly b: Xz;
-  readonly halfClear: number;
-}
-
-const DEFAULT_INFILL_SPAN: SourceSpan = {
+const NO_SPAN: SourceSpan = {
   start: { offset: 0, line: 1, column: 1 },
   end: { offset: 0, line: 1, column: 1 },
 };
 
-const NON_INFILL_STRUCTURE_RE = /gate|watchtower|tower|camp|fort|wall|ruin/i;
+/** Buildings whose declared role lets them repeat; landmarks and undeclared ones never do. */
+const collectInfillPool = (structures: WorldStructureCatalog): readonly WorldStructureRef[] => {
+  const byId = new Map<string, WorldStructureRef>();
+  for (const ref of structures.values()) {
+    if (ref.role && buildingRoleProfile(ref.role).infill) byId.set(ref.id, ref);
+  }
+  return [...byId.values()].sort((a, b) => compareText(a.id, b.id));
+};
 
-interface InfillCandidate {
-  readonly key: string;
-  readonly ref: WorldStructureRef;
+const PROBE_STREET = { id: 'probe', rank: 'secondary' } as const;
+const NEIGHBOR_M = 9;
+
+/** True when the same design already stands next door, behind, or across the street. */
+const repeatsNeighbor = (ctx: SitePlanCtx, site: SiteBox, id: string): boolean => {
+  const zone = {
+    ...site,
+    footprint: [site.footprint[0] + NEIGHBOR_M * 2, site.footprint[1] + NEIGHBOR_M * 2] as const,
+  };
+  return ctx.entries.some(
+    (e) => e.placement.structure === id && placementsOverlap(zone, e.placement),
+  );
+};
+
+interface InfillRun {
+  readonly ctx: SitePlanCtx;
+  readonly pool: readonly WorldStructureRef[];
+  readonly used: Map<string, number>;
+  readonly span: SourceSpan;
+  readonly heights: ReadonlyMap<string, number>;
+  readonly vacant: { id: string; reason: WorldSiteRejection }[];
+  placed: number;
 }
 
-const collectInfillPool = (structures: WorldStructureCatalog): readonly InfillCandidate[] => {
-  const sorted = [...structures.entries()].sort((a, b) => compareText(a[0], b[0]));
-  const seenIds = new Set<string>();
-  const all: InfillCandidate[] = [];
-  for (const [key, ref] of sorted) {
-    if (seenIds.has(ref.id)) continue;
-    seenIds.add(ref.id);
-    all.push({ key, ref });
-  }
-  const buildings = all.filter((c) => !NON_INFILL_STRUCTURE_RE.test(c.ref.id));
-  return buildings.length > 0 ? buildings : all;
+/** Chooses the mix before the ground is cut: zoning first, then the least used, then the seed. */
+const rankMix = (run: InfillRun, st: FrontageStation): readonly WorldStructureRef[] => {
+  const at: Xz = [st.at[0] + st.inward[0] * 8, st.at[1] + st.inward[1] * 8];
+  const district = districtAt(run.ctx.zoning, at, st.edge.rank);
+  const score = (ref: WorldStructureRef, i: number): number =>
+    districtPenalty(ref.role, district) * 2 +
+    (run.used.get(ref.id) ?? 0) * 0.7 +
+    hash2d(at[0], at[1], 103 + i * 17) * 1.4;
+  return run.pool
+    .map((ref, i) => ({ ref, score: score(ref, i) }))
+    .sort((a, b) => a.score - b.score)
+    .map((c) => c.ref);
 };
 
-const rankPoolForParcel = (
-  pool: readonly InfillCandidate[],
-  parcel: WorldCompiledParcel,
-  h: number,
-): readonly InfillCandidate[] => {
-  const scored = pool.map((candidate) => ({
-    candidate,
-    pref: Math.min(rolePreference(candidate.key, parcel), rolePreference(candidate.ref.id, parcel)),
-  }));
-  const bestPref = Math.min(...scored.map((s) => s.pref));
-  const primary = scored.filter((s) => s.pref <= bestPref + 1).map((s) => s.candidate);
-  const rest = scored.filter((s) => s.pref > bestPref + 1).map((s) => s.candidate);
-  const rot = primary.length > 0 ? Math.floor(h * 97) % primary.length : 0;
-  return [...primary.slice(rot), ...primary.slice(0, rot), ...rest];
+const MAX_INFILL_RELIEF_M = 5;
+/** Steepest climb from the plaza that the streets can still step up at one metre a block. */
+const MAX_CLIMB = 0.3;
+
+/** On natural ground a house needs a gentle site and a door within a step of the street. */
+const isPadReachable = (ctx: SitePlanCtx, site: SiteBox): boolean => {
+  if (ctx.spec.flatten.elevation !== undefined) return true;
+  const [x, , z] = site.position;
+  const ground = measureSiteTerrain(ctx.env, x, z, site.facingDeg, site.footprint);
+  if (ground.relief > MAX_INFILL_RELIEF_M) return false;
+  const lot = cutLot(ctx, site, 'probe', PROBE_STREET);
+  const padY = settledPadY(ctx, site, lot);
+  if (!isPadLevelWithNeighbors(ctx, site, padY)) return false;
+  const climb = 2 + Math.hypot(x - ctx.plazaCenter[0], z - ctx.plazaCenter[1]) * MAX_CLIMB;
+  if (Math.abs(padY - ctx.plazaElevation) > climb) return false;
+  const door = doorThresholdOf([x, z], site.facingDeg, site.footprint, 1.5);
+  const street = nearestStreetElevAndDist(ctx, door);
+  return Math.abs(padY - street.elev) <= Math.max(1, Math.floor(street.dist) - 1);
 };
 
-const isClearOfCorridorsAndPerimeter = (
-  cx: number,
-  cz: number,
-  footprint: readonly [number, number],
-  corridors: readonly RoadCorridorSeg[],
-  perimeter: readonly Xz[],
-  fortified: boolean,
+const standingSkyline = ({ ctx, heights }: InfillRun): readonly SkylineBuilding[] => {
+  const lots = new Map(ctx.parcels.map((p) => [p.id, p]));
+  return ctx.entries.flatMap((e) => {
+    const lot = e.parcelId ? lots.get(e.parcelId) : undefined;
+    const heightM = heights.get(e.placement.structure);
+    return lot && heightM ? [{ districtRole: lot.districtRole, heightM }] : [];
+  });
+};
+
+/** A house suits its site when no twin stands by and the skyline still rises to the centre. */
+const suitsNeighborhood = (
+  run: InfillRun,
+  site: SiteBox,
+  ref: WorldStructureRef,
+  street: StreetEdge,
 ): boolean => {
-  const rad = Math.max(footprint[0], footprint[1]) * 0.5 + 1.5;
-  for (const c of corridors) {
-    if (distToSegment2d([cx, cz], c.a, c.b) < c.halfClear + rad) return false;
-  }
-  if (!fortified || perimeter.length < 3) return true;
-  for (let i = 0; i < perimeter.length; i += 1) {
-    const a = perimeter[i]!;
-    const b = perimeter[(i + 1) % perimeter.length]!;
-    if (distToSegment2d([cx, cz], a, b) < rad + 2.5) return false;
-  }
-  return true;
+  if (run.pool.length > 1 && repeatsNeighbor(run.ctx, site, ref.id)) return false;
+  const { districtRole } = cutLot(run.ctx, site, 'probe', street);
+  return keepsSkyline(standingSkyline(run), { districtRole, heightM: ref.size[1] });
 };
 
-interface ParcelInfillInput {
-  readonly spec: WorldSettlementSpec;
-  readonly structures: WorldStructureCatalog;
-  readonly parcels: WorldCompiledParcel[];
-  readonly entries: PlannedPlacementEntry[];
-  readonly plazaCenter: Xz;
-  readonly plazaRadius: number;
-  readonly edges: readonly StreetEdge[];
-  readonly perimeter: readonly Xz[];
-  readonly fortified: boolean;
-  readonly env: VillageTerrainEnv;
-  readonly priorPlacements: readonly WorldCompiledPlacement[];
-  readonly keepouts: readonly SettlementKeepout[];
-  readonly corridors: readonly RoadCorridorSeg[];
-}
+/** Reasons that leave a cuttable lot standing empty rather than no lot at all. */
+const LEAVES_VACANT: ReadonlySet<WorldSiteRejection> = new Set([
+  'road_corridor',
+  'settlement_keepout',
+]);
 
-const shiftPlacementElevation = (
-  placement: WorldCompiledPlacement,
-  clampedY: number,
-): WorldCompiledPlacement => {
-  const dy = clampedY - placement.padElevation;
-  if (dy === 0) return placement;
-  const [cx, py, cz] = placement.position;
-  return {
-    ...placement,
-    padElevation: clampedY,
-    position: [cx, py + dy, cz] as const,
-    ...(placement.subterraneanVolumes
-      ? {
-          subterraneanVolumes: placement.subterraneanVolumes.map((v) => ({
-            ...v,
-            minY: v.minY + dy,
-            maxY: v.maxY + dy,
-          })),
-        }
-      : {}),
-    ...(placement.subterraneanSockets
-      ? {
-          subterraneanSockets: placement.subterraneanSockets.map((s) => ({
-            ...s,
-            position: [s.position[0], s.position[1] + dy, s.position[2]] as const,
-          })),
-        }
-      : {}),
-  };
-};
-
-const adjustInfillElevation = (
-  input: ParcelInfillInput,
-  hit: PlannedPlacementEntry,
-): PlannedPlacementEntry | null => {
-  const [cx, , cz] = hit.placement.position;
-  if (
-    !isClearOfCorridorsAndPerimeter(
-      cx,
-      cz,
-      hit.placement.footprint,
-      input.corridors,
-      input.perimeter,
-      input.fortified,
-    )
-  ) {
-    return null;
-  }
-  const st = nearestStreetElevAndDist(hit.doorThreshold, input.edges, input.plazaCenter, input.env);
-  const maxStepDh = Math.max(0, Math.floor(st.dist / input.env.cellSize) - 1);
-  const clampedY = Math.max(
-    st.elev - maxStepDh,
-    Math.min(st.elev + maxStepDh, hit.placement.padElevation),
-  );
-  if (clampedY === hit.placement.padElevation) return hit;
-  if (Math.abs(clampedY - hit.placement.padElevation) > 2 || clampedY < input.env.seaLevel + 2) {
-    return null;
-  }
-  return { ...hit, placement: shiftPlacementElevation(hit.placement, clampedY) };
-};
-
-const tryPlaceInfillRef = (
-  input: ParcelInfillInput,
-  parcel: WorldCompiledParcel,
-  candidate: InfillCandidate,
-  span: SourceSpan,
-): PlannedPlacementEntry | null => {
+const tryCandidate = (
+  run: InfillRun,
+  st: FrontageStation,
+  ref: WorldStructureRef,
+): 'placed' | 'vacant' | 'none' => {
+  const { ctx } = run;
   const req: BuildingRequest = {
-    structure: candidate.key,
-    alias: `lot_${parcel.id}`,
-    footprint: [candidate.ref.size[0], candidate.ref.size[2]],
-    span,
-    structureRef: candidate.ref,
+    structure: ref.id,
+    ...(ref.role ? { role: ref.role } : {}),
+    alias: `lot_${ctx.parcels.length + 1}`,
+    footprint: [ref.size[0], ref.size[2]],
+    span: run.span,
+    structureRef: ref,
   };
-  const offsets = req.footprint[0] > parcel.width - 0.5 ? [0, 3, -3, 5, -5] : [0];
-  for (const off of offsets) {
-    const hit = tryParcelAtOffset(
-      input.spec,
-      req,
-      parcel,
-      off,
-      input.plazaCenter,
-      input.plazaRadius,
-      input.entries,
-      input.priorPlacements,
-      input.edges,
-      input.env,
-      input.keepouts,
-    );
-    const adjusted = hit ? adjustInfillElevation(input, hit) : null;
-    if (adjusted) return adjusted;
-  }
-  return null;
-};
-
-const fillSingleParcel = (
-  input: ParcelInfillInput,
-  pool: readonly InfillCandidate[],
-  span: SourceSpan,
-  idx: number,
-): void => {
-  const parcel = input.parcels[idx]!;
-  if (parcel.occupiedBy || parcel.parcelKind === 'courtyard') return;
-  const h = hash2d(parcel.center[0], parcel.center[1], 103);
-  if (parcel.parcelKind === 'farmland_plot' && h > 0.25) return;
-  if (input.fortified && parcel.districtRole === 'outskirts_farmland') return;
-  for (const candidate of rankPoolForParcel(pool, parcel, h)) {
-    const hit = tryPlaceInfillRef(input, parcel, candidate, span);
-    if (!hit) continue;
-    input.parcels[idx] = { ...parcel, occupiedBy: hit.placement.alias };
-    markOverlappingParcels(hit, hit.placement.alias, input.parcels);
-    input.entries.push(hit);
-    return;
-  }
-};
-
-/** Fills unoccupied village parcels with real compiled `Structure` assets (with full interiors). */
-export const infillVillageParcels = (input: ParcelInfillInput): void => {
-  const pool = collectInfillPool(input.structures);
-  if (pool.length === 0) return;
-  const span = input.spec.buildings[0]?.span ?? DEFAULT_INFILL_SPAN;
-  for (let i = 0; i < input.parcels.length; i += 1) fillSingleParcel(input, pool, span, i);
-};
-
-const buildFarmPlot = (parcel: WorldCompiledParcel): WorldCompiledFarmPlot | null => {
-  if (parcel.parcelKind !== 'farmland_plot' && parcel.parcelKind !== 'rural_homestead') return null;
-  const h = hash2d(parcel.center[0], parcel.center[1], 313);
-  const crops = ['grain', 'greens', 'orchard'] as const;
-  const cropKind = crops[Math.floor(h * 3) % 3]!;
-  const facing = snapCardinalDeg(parcel.streetFacingDeg);
-  const rad = (facing * Math.PI) / 180;
-  const shift = parcel.parcelKind === 'rural_homestead' ? -parcel.depth * 0.24 : 0;
-  const cx = Math.round(parcel.center[0] - Math.sin(rad) * shift);
-  const cz = Math.round(parcel.center[1] - Math.cos(rad) * shift);
-  const w = Math.max(6, Math.round(parcel.width - 4));
-  const d = Math.max(
-    6,
-    Math.round(parcel.parcelKind === 'rural_homestead' ? parcel.depth * 0.42 : parcel.depth - 4),
-  );
-  return {
-    id: `farm_${parcel.id}`,
-    parcelId: parcel.id,
-    center: [cx, cz],
-    facingDeg: facing,
-    size: [w, d],
-    elevation: Math.round(parcel.elevation),
-    cropKind,
-  };
-};
-
-const segCollider = (
-  id: string,
-  kind: WorldBoxCollider['kind'],
-  a: Xz,
-  b: Xz,
-  botY: number,
-  topY: number,
-  thickness: number,
-): WorldBoxCollider => {
-  const dx = b[0] - a[0];
-  const dz = b[1] - a[1];
-  const len = Math.max(0.5, Math.hypot(dx, dz));
-  const yawDeg = ((Math.atan2(dx, dz) * 180) / Math.PI + 360) % 360;
-  const halfH = Math.max(0.5, (topY - botY) * 0.5);
-  return {
-    id,
-    kind,
-    center: [(a[0] + b[0]) * 0.5, botY + halfH, (a[1] + b[1]) * 0.5],
-    halfExtents: [thickness * 0.5, halfH, len * 0.5],
-    yawDeg,
-  };
-};
-
-const appendFortColliders = (fort: WorldCompiledFortification, out: WorldBoxCollider[]): void => {
-  for (const ws of fort.wallSegments) {
-    out.push(
-      segCollider(`col_${ws.id}`, 'wall', ws.start, ws.end, ws.baseY, ws.topY, ws.thickness),
-    );
-  }
-  for (const t of fort.towers) {
-    const halfH = Math.max(1, (t.topY - t.baseY) * 0.5);
-    out.push({
-      id: `col_${t.id}`,
-      kind: 'tower',
-      center: [t.pos[0], t.baseY + halfH, t.pos[1]],
-      halfExtents: [t.radius, halfH, t.radius],
-      yawDeg: 0,
-    });
-  }
-  for (const g of fort.gatehouses) {
-    out.push({
-      id: `col_${g.id}_lintel`,
-      kind: 'gate_lintel',
-      center: [g.pos[0], g.baseY + 8.0, g.pos[1]],
-      halfExtents: [g.portalWidth * 0.5 + 1.0, 2.5, 2.2],
-      yawDeg: g.facingDeg,
-    });
-  }
-};
-
-const buildLotColliders = (
-  entries: readonly PlannedPlacementEntry[],
-  walls: readonly WorldCompiledRetainingWall[],
-  fort: WorldCompiledFortification | undefined,
-): readonly WorldBoxCollider[] => {
-  const out: WorldBoxCollider[] = [];
-  for (const e of entries) {
-    const p = e.placement;
-    out.push({
-      id: `col_place_${p.alias}`,
-      kind: 'building',
-      center: [p.position[0], p.padElevation + 4, p.position[2]],
-      halfExtents: [p.footprint[0] * 0.5, 4, p.footprint[1] * 0.5],
-      yawDeg: p.facingDeg,
-    });
-  }
-  for (const w of walls) {
-    out.push(
-      segCollider(`col_${w.id}`, 'retaining_wall', w.start, w.end, w.bottomY, w.topY, w.thickness),
-    );
-  }
-  if (fort) appendFortColliders(fort, out);
-  return out;
-};
-
-/** Emits farmland plots and box colliders for placed settlement structures and infrastructure. */
-export const compileSettlementLots = (
-  regime: CivilRegime,
-  parcels: readonly WorldCompiledParcel[],
-  entries: readonly PlannedPlacementEntry[],
-  retainingWalls: readonly WorldCompiledRetainingWall[],
-  fort: WorldCompiledFortification | undefined,
-): {
-  readonly farmPlots: readonly WorldCompiledFarmPlot[];
-  readonly colliders: readonly WorldBoxCollider[];
-} => {
-  const farmPlots: WorldCompiledFarmPlot[] = [];
-  if (CIVIL_REGIME_PROFILES[regime].hasFarmland) {
-    for (const parcel of parcels) {
-      const farm = buildFarmPlot(parcel);
-      if (farm) farmPlots.push(farm);
+  for (const jog of FRONT_JOGS) {
+    const site = siteOnFrontage(ctx, st, req, jog);
+    const why = siteRejection(ctx, site);
+    if (why === 'street') continue;
+    if (why === null) {
+      if (!isPadReachable(ctx, site)) return 'none';
+      if (!suitsNeighborhood(run, site, ref, st.edge)) return 'none';
+      settleOnLot(ctx, req, site, st.edge);
+      run.used.set(ref.id, (run.used.get(ref.id) ?? 0) + 1);
+      run.placed += 1;
+      return 'placed';
     }
+    if (!LEAVES_VACANT.has(why)) return 'none';
+    ctx.parcels.push(cutLot(ctx, site, req.alias, st.edge));
+    run.vacant.push({ id: req.alias, reason: why });
+    return 'vacant';
   }
-  return { farmPlots, colliders: buildLotColliders(entries, retainingWalls, fort) };
+  return 'none';
+};
+
+const fillStreetSide = (run: InfillRun, edge: StreetEdge, side: -1 | 1, limit: number): void => {
+  const gapM = SETTLEMENT_TIER_PROFILES[run.ctx.zoning.tier].lotGapM;
+  let resume = 0;
+  frontageStations(edge, side).forEach((st, i) => {
+    if (i < resume || run.placed >= limit) return;
+    for (const ref of rankMix(run, st)) {
+      const outcome = tryCandidate(run, st, ref);
+      if (outcome === 'none') continue;
+      resume = i + Math.floor(ref.size[0] * 0.5) + gapM + 1;
+      return;
+    }
+  });
+};
+
+const RANK_ORDER: readonly StreetEdge['rank'][] = ['avenue', 'ring', 'secondary'];
+
+/**
+ * Walks every street side and houses it from the catalog: the building is picked first and its
+ * lot is cut to that footprint and yard, so no lot is ever the wrong size for the mix.
+ */
+export const infillStreetFronts = (
+  ctx: SitePlanCtx,
+  structures: WorldStructureCatalog,
+): Pick<WorldVillagePlacementReport, 'infillCandidates' | 'vacantLots'> => {
+  const pool = collectInfillPool(structures);
+  const run: InfillRun = {
+    ctx,
+    pool,
+    used: new Map(),
+    heights: new Map([...structures.values()].map((ref) => [ref.id, ref.size[1]])),
+    span: ctx.spec.buildings[0]?.span ?? NO_SPAN,
+    vacant: [],
+    placed: 0,
+  };
+  for (const e of ctx.entries) {
+    run.used.set(e.placement.structure, (run.used.get(e.placement.structure) ?? 0) + 1);
+  }
+  const order = (e: StreetEdge) => (RANK_ORDER.indexOf(e.rank) + 4) % 4;
+  const streets = [...ctx.edges].sort((a, b) => order(a) - order(b) || compareText(a.id, b.id));
+  const limit = pool.length > 0 ? SETTLEMENT_TIER_PROFILES[ctx.zoning.tier].maxInfill : 0;
+  for (const edge of streets) {
+    for (const side of [-1, 1] as const) fillStreetSide(run, edge, side, limit);
+  }
+  return { infillCandidates: pool.length, vacantLots: run.vacant };
 };

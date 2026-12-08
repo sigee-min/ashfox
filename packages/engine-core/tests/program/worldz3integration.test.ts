@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileWorld } from '../../src/compiler/world';
+import { placementBounds } from '../../src/compiler/world/footprint';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -125,13 +126,14 @@ const prod = compileWorld(unit, {
   structures: new Map([['house_voxel_test', houseRef]]),
 });
 
-// 2. 100% of WorldCompiledPlacement positions are exact integers and facingDeg % 90 === 0.
+// 2. Every rotated footprint starts on a voxel edge with cardinal facing.
 const placements = prod.settlements.flatMap((s) => s.placements);
 assert.ok(placements.length >= 1, 'must compile placed building');
 for (const p of placements) {
-  assert.ok(Number.isInteger(p.position[0]), `placement x integer: ${p.position[0]}`);
+  const { minX, minZ } = placementBounds(p);
+  assert.ok(Number.isInteger(minX), `footprint minX integer: ${minX}`);
   assert.ok(Number.isInteger(p.position[1]), `placement y integer: ${p.position[1]}`);
-  assert.ok(Number.isInteger(p.position[2]), `placement z integer: ${p.position[2]}`);
+  assert.ok(Number.isInteger(minZ), `footprint minZ integer: ${minZ}`);
   assert.equal(((p.facingDeg % 90) + 90) % 90, 0, `facing cardinal: ${p.facingDeg}`);
 }
 
@@ -166,14 +168,7 @@ for (const ch of bundle.chunks) {
       }
     }
     if (lod === 0) {
-      // Check decoded UVs on every quantized GLB quad match `world_voxel_terrain_pbr`'s `1/256m` transform.
-      const baseTx =
-        opaqueVoxelMats[0]?.pbrMetallicRoughness?.baseColorTexture?.extensions
-          ?.KHR_texture_transform;
-      assert.ok(
-        baseTx && Math.abs((baseTx.scale?.[0] ?? 0) - 1 / 256) < 1e-9,
-        'canonical 1/256 KHR_texture_transform',
-      );
+      assert.equal(opaqueVoxelMats[0]?.extras?.ashfoxTerrainArray?.uvScale, 1 / 256);
       for (let t = 0; t + 5 < mesh.indices.length; t += 6) {
         const vs = [
           mesh.indices[t]!,
@@ -213,8 +208,11 @@ for (const ch of bundle.chunks) {
         const spanX = maxX - minX;
         const spanY = maxY - minY;
         const spanZ = maxZ - minZ;
-        const wSpan = spanY < 1e-3 ? spanX : Math.max(spanX, spanZ);
-        const hSpan = spanY < 1e-3 ? spanZ : spanY;
+        const layer = Math.round(mesh.uv1[vs[0]! * 2 + 1]! * 255);
+        const fit =
+          layer === resolveAnyTileLayer('lantern') || layer === resolveAnyTileLayer('soul_lantern');
+        const wSpan = fit ? 1 : spanY < 1e-3 ? spanX : Math.max(spanX, spanZ);
+        const hSpan = fit ? 1 : spanY < 1e-3 ? spanZ : spanY;
         assert.ok(
           Math.abs(maxU - minU - wSpan) < 5e-3,
           `decoded GLB U span: du=${maxU - minU} w=${wSpan}`,

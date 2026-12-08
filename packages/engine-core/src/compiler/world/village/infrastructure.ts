@@ -4,7 +4,6 @@ import type {
   WorldCompiledParcel,
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
-  WorldCompiledStaircase,
 } from '../contract';
 import {
   distToSegment2d,
@@ -13,13 +12,11 @@ import {
   sampleBaseHeight,
   snapCardinalDir,
   type GateAnchor,
-  type StreetEdge,
   type PlannedPlacementEntry,
   type StreetGraphPlan,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
-import { CIVIL_REGIME_PROFILES } from './regime';
 
 const clampWallPt = (env: VillageTerrainEnv, p: Xz): Xz => {
   const lim = Math.floor(env.size * 0.5 - 4);
@@ -38,7 +35,7 @@ const buildParcelRetainingWalls = (
 ): WorldCompiledRetainingWall[] => {
   const walls: WorldCompiledRetainingWall[] = [];
   for (const parcel of parcels) {
-    if (parcel.parcelKind === 'courtyard' || parcel.parcelKind === 'farmland_plot') continue;
+    if (parcel.parcelKind === 'farmland_plot') continue;
     const pts = parcel.boundary;
     for (let i = 0; i < pts.length; i += 1) {
       const a = pts[i]!;
@@ -64,44 +61,6 @@ const buildParcelRetainingWalls = (
     }
   }
   return walls;
-};
-
-const emitStairSeg = (
-  edge: StreetEdge,
-  idx: number,
-  env: VillageTerrainEnv,
-  stairs: WorldCompiledStaircase[],
-): void => {
-  const a: Xz = [Math.round(edge.points[idx - 1]![0]), Math.round(edge.points[idx - 1]![1])];
-  const b: Xz = [Math.round(edge.points[idx]![0]), Math.round(edge.points[idx]![1])];
-  if (a[0] !== b[0] && a[1] !== b[1]) return;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 1 || len > 8) return;
-  const ha = Math.round(sampleBaseHeight(env, a[0], a[1]));
-  const hb = Math.round(sampleBaseHeight(env, b[0], b[1]));
-  const drop = Math.abs(hb - ha);
-  if (drop < 1 || drop / len < 0.25) return;
-  stairs.push({
-    id: `stair_${edge.id}_${idx}`,
-    start: [a[0], ha, a[1]],
-    end: [b[0], hb, b[1]],
-    width: Math.max(2, Math.round(edge.width)),
-    stepCount: Math.max(drop * 2, Math.round(len)),
-  });
-};
-
-const buildStaircases = (
-  env: VillageTerrainEnv,
-  edges: readonly StreetEdge[],
-  allowMainStairs: boolean,
-): WorldCompiledStaircase[] => {
-  const stairs: WorldCompiledStaircase[] = [];
-  for (const edge of edges) {
-    if (!edge.isStepped || edge.points.length < 2) continue;
-    if (!allowMainStairs && edge.rank !== 'alley' && edge.rank !== 'stepped_alley') continue;
-    for (let i = 1; i < edge.points.length; i += 1) emitStairSeg(edge, i, env, stairs);
-  }
-  return stairs;
 };
 
 const expandPerimeterOutsideParcels = (
@@ -334,7 +293,10 @@ const buildFortification = (
     const dz = g.pos[1] - center[1];
     const len = Math.max(1e-4, Math.hypot(dx, dz));
     const dir: Xz = [dx / len, dz / len];
-    return { ...g, pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos) };
+    return {
+      ...g,
+      pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos),
+    };
   });
   const { wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
   const towers = [...baseTowers];
@@ -368,7 +330,7 @@ const buildQuays = (
     };
   });
 
-/** Compiles stepped masonry retaining walls, stone staircases, defensive curtain walls/gatehouses, and harbor quays. */
+/** Compiles stepped masonry retaining walls, defensive curtain walls/gatehouses, and harbor quays. */
 export const compileSettlementInfrastructure = (
   env: VillageTerrainEnv,
   center: Xz,
@@ -380,23 +342,16 @@ export const compileSettlementInfrastructure = (
   entries: readonly PlannedPlacementEntry[] = [],
 ): {
   readonly retainingWalls: readonly WorldCompiledRetainingWall[];
-  readonly staircases: readonly WorldCompiledStaircase[];
   readonly fortification?: WorldCompiledFortification;
   readonly quays: readonly WorldCompiledQuay[];
 } => {
   const retainingWalls = buildParcelRetainingWalls(env, parcels);
-  const staircases = buildStaircases(
-    env,
-    graph.edges,
-    CIVIL_REGIME_PROFILES[regime].allowStaircasesOnMainStreets,
-  );
   const quays = buildQuays(env, center, graph.waterEdgePoints, plazaElev);
   const fortification = fortified
     ? buildFortification(env, center, graph, parcels, entries, regime)
     : undefined;
   return {
     retainingWalls,
-    staircases,
     ...(fortification ? { fortification } : {}),
     quays,
   };

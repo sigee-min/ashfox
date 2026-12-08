@@ -1,9 +1,4 @@
-import {
-  buildWorldChunkArtifact,
-  type AshfoxSettingsOverride,
-  type WorldChunkArtifact,
-  type WorldProduct,
-} from '@ashfox/engine-core';
+import type { WorldProduct } from '@ashfox/engine-core';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {
@@ -11,7 +6,7 @@ interface BufferSliceSpec {
   readonly length: number;
 }
 
-interface WorldSharedLayout {
+export interface WorldSharedLayout {
   readonly heights: BufferSliceSpec;
   readonly normals: BufferSliceSpec;
   readonly temperature: BufferSliceSpec;
@@ -25,37 +20,24 @@ interface WorldSharedLayout {
   readonly waterLevel: BufferSliceSpec;
   readonly cavePortalMask: BufferSliceSpec;
   readonly skylight: BufferSliceSpec;
+  readonly landUse: BufferSliceSpec;
   readonly metaOffset: number;
   readonly metaLength: number;
-}
-
-export interface BuildWorldChunkInput {
-  readonly kind: 'build-world-chunk';
-  readonly worldKey: string;
-  readonly buffer: SharedArrayBuffer | ArrayBuffer;
-  readonly layout: WorldSharedLayout;
-  readonly cx: number;
-  readonly cz: number;
-  readonly settings?: AshfoxSettingsOverride;
-}
-
-export interface BuildWorldChunkOutput {
-  readonly kind: 'build-world-chunk';
-  readonly chunk: WorldChunkArtifact;
 }
 
 type SerializedGrid = Omit<
   NonNullable<WorldProduct['structures']>[string]['grid'] & object,
   'voxels'
 > & {
-  readonly voxels: readonly number[];
+  readonly voxels: BufferSliceSpec;
 };
 
 type SerializedStructureRef = Omit<NonNullable<WorldProduct['structures']>[string], 'grid'> & {
   readonly grid?: SerializedGrid;
 };
 
-type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures'> & {
+type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUse'> & {
+  readonly landUse: Omit<WorldProduct['landUse'], 'cells'>;
   readonly heightfield: Pick<
     WorldProduct['heightfield'],
     | 'size'
@@ -72,14 +54,21 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures'> & {
   readonly structures?: Readonly<Record<string, SerializedStructureRef>>;
 };
 
+type WorldTypedSlice = Float32Array | Uint8Array | Int32Array;
+type AllocateSlice = (array: WorldTypedSlice) => BufferSliceSpec;
+
 const serializeStructures = (
   structures: WorldProduct['structures'],
+  alloc: AllocateSlice,
 ): Readonly<Record<string, SerializedStructureRef>> | undefined => {
   if (!structures) return undefined;
   const out: Record<string, SerializedStructureRef> = {};
   for (const [key, ref] of Object.entries(structures)) {
     if (ref.grid) {
-      out[key] = { ...ref, grid: { ...ref.grid, voxels: Array.from(ref.grid.voxels) } };
+      out[key] = {
+        ...ref,
+        grid: { ...ref.grid, voxels: alloc(ref.grid.voxels) },
+      };
     } else {
       const { grid: _unused, ...rest } = ref;
       out[key] = rest;
@@ -89,13 +78,18 @@ const serializeStructures = (
 };
 
 const restoreStructures = (
+  buffer: SharedArrayBuffer | ArrayBuffer,
   structures: Readonly<Record<string, SerializedStructureRef>> | undefined,
 ): WorldProduct['structures'] => {
   if (!structures) return undefined;
   const out: Record<string, NonNullable<WorldProduct['structures']>[string]> = {};
   for (const [key, ref] of Object.entries(structures)) {
     if (ref.grid) {
-      out[key] = { ...ref, grid: { ...ref.grid, voxels: new Int32Array(ref.grid.voxels) } };
+      const { offset, length } = ref.grid.voxels;
+      out[key] = {
+        ...ref,
+        grid: { ...ref.grid, voxels: new Int32Array(buffer, offset, length) },
+      };
     } else {
       const { grid: _unused, ...rest } = ref;
       out[key] = rest;
@@ -108,9 +102,11 @@ const utf8Decoder = new TextDecoder();
 let cachedWorldKey = '';
 let cachedWorldProduct: WorldProduct | null = null;
 
-const serializeWorldMeta = (product: WorldProduct): Uint8Array => {
+const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8Array => {
   const hf = product.heightfield;
+  const { cells: _cells, ...landUse } = product.landUse;
   const meta: WorldScalarMeta = {
+    landUse,
     kind: product.kind,
     id: product.id,
     source: product.source,
@@ -141,30 +137,47 @@ const serializeWorldMeta = (product: WorldProduct): Uint8Array => {
     worldState: product.worldState,
     navGraph: product.navGraph,
     climateOrder: product.climateOrder,
-    ...(product.structures ? { structures: serializeStructures(product.structures) } : {}),
+    ...(product.structures ? { structures: serializeStructures(product.structures, alloc) } : {}),
     ...(product.civilBlocks ? { civilBlocks: product.civilBlocks } : {}),
     ...(product.z3Civil ? { z3Civil: product.z3Civil } : {}),
   };
   return encodeUtf8(JSON.stringify(meta));
 };
 
-const copyTypedSlice = (dst: Uint8Array, offset: number, src: Float32Array | Uint8Array): void => {
-  dst.set(new Uint8Array(src.buffer, src.byteOffset, src.byteLength), offset);
+const createSliceAllocator = () => {
+  const slices: {
+    readonly offset: number;
+    readonly source: WorldTypedSlice;
+  }[] = [];
+  let cursor = 0;
+  const alloc: AllocateSlice = (source) => {
+    const offset = align4(cursor);
+    cursor = offset + source.byteLength;
+    slices.push({ offset, source });
+    return { offset, length: source.length };
+  };
+  return {
+    alloc,
+    alignedEnd: () => align4(cursor),
+    copyInto: (dst: Uint8Array) => {
+      for (const { offset, source } of slices) {
+        dst.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
+      }
+    },
+  };
 };
 
-/** Packs all read-only world heightfield buffers and metadata into one 4-byte-aligned shared or transferable buffer. */
+/** Packs the world field and structure slices and scalar metadata in one aligned buffer. */
 export const packWorldBuffer = (
   product: WorldProduct,
   useShared: boolean,
-): { readonly buffer: SharedArrayBuffer | ArrayBuffer; readonly layout: WorldSharedLayout } => {
+): {
+  readonly buffer: SharedArrayBuffer | ArrayBuffer;
+  readonly layout: WorldSharedLayout;
+} => {
   const hf = product.heightfield;
-  const metaBytes = serializeWorldMeta(product);
-  let cursor = 0;
-  const alloc = (arr: Float32Array | Uint8Array): BufferSliceSpec => {
-    const offset = align4(cursor);
-    cursor = offset + arr.byteLength;
-    return { offset, length: arr.length };
-  };
+  const { alloc, alignedEnd, copyInto } = createSliceAllocator();
+  const metaBytes = serializeWorldMeta(product, alloc);
   const layout: WorldSharedLayout = {
     heights: alloc(hf.heights),
     normals: alloc(hf.normals),
@@ -179,25 +192,14 @@ export const packWorldBuffer = (
     waterLevel: alloc(hf.waterLevel),
     cavePortalMask: alloc(hf.cavePortalMask),
     skylight: alloc(hf.skylight),
-    metaOffset: align4(cursor),
+    landUse: alloc(product.landUse.cells),
+    metaOffset: alignedEnd(),
     metaLength: metaBytes.byteLength,
   };
   const totalBytes = layout.metaOffset + layout.metaLength;
   const buffer = useShared ? new SharedArrayBuffer(totalBytes) : new ArrayBuffer(totalBytes);
   const dst = new Uint8Array(buffer);
-  copyTypedSlice(dst, layout.heights.offset, hf.heights);
-  copyTypedSlice(dst, layout.normals.offset, hf.normals);
-  copyTypedSlice(dst, layout.temperature.offset, hf.temperature);
-  copyTypedSlice(dst, layout.moisture.offset, hf.moisture);
-  copyTypedSlice(dst, layout.climates.offset, hf.climates);
-  copyTypedSlice(dst, layout.biomes.offset, hf.biomes);
-  copyTypedSlice(dst, layout.splatmap.offset, hf.splatmap);
-  copyTypedSlice(dst, layout.roadMask.offset, hf.roadMask);
-  copyTypedSlice(dst, layout.roadSurface.offset, hf.roadSurface);
-  copyTypedSlice(dst, layout.riverMask.offset, hf.riverMask);
-  copyTypedSlice(dst, layout.waterLevel.offset, hf.waterLevel);
-  copyTypedSlice(dst, layout.cavePortalMask.offset, hf.cavePortalMask);
-  copyTypedSlice(dst, layout.skylight.offset, hf.skylight);
+  copyInto(dst);
   dst.set(metaBytes, layout.metaOffset);
   return { buffer, layout };
 };
@@ -211,7 +213,7 @@ const viewUint8 = (buffer: SharedArrayBuffer | ArrayBuffer, spec: BufferSliceSpe
   new Uint8Array(buffer, spec.offset, spec.length);
 
 /** Reconstructs a zero-copy `WorldProduct` over a `SharedArrayBuffer` or transferred `ArrayBuffer`. */
-const unpackWorldFromBuffer = (
+export const unpackWorldFromBuffer = (
   worldKey: string,
   buffer: SharedArrayBuffer | ArrayBuffer,
   layout: WorldSharedLayout,
@@ -220,9 +222,10 @@ const unpackWorldFromBuffer = (
   const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
   const meta = JSON.parse(metaJson) as WorldScalarMeta;
   const { structures: rawStructures, ...restMeta } = meta;
-  const structures = restoreStructures(rawStructures);
+  const structures = restoreStructures(buffer, rawStructures);
   const product: WorldProduct = {
     ...restMeta,
+    landUse: { ...meta.landUse, cells: viewUint8(buffer, layout.landUse) },
     ...(structures ? { structures } : {}),
     heightfield: {
       ...meta.heightfield,
@@ -244,13 +247,4 @@ const unpackWorldFromBuffer = (
   cachedWorldKey = worldKey;
   cachedWorldProduct = product;
   return product;
-};
-
-/** Executes a single chunk compilation task in a worker using zero-copy shared views. */
-export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldChunkOutput => {
-  const product = unpackWorldFromBuffer(task.worldKey, task.buffer, task.layout);
-  return {
-    kind: 'build-world-chunk',
-    chunk: buildWorldChunkArtifact(product, task.cx, task.cz, undefined, task.settings),
-  };
 };

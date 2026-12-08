@@ -1,0 +1,146 @@
+import type { WorldCompiledSettlement } from '../contract';
+import {
+  distToPlacementBox,
+  isPointInPlacement,
+  placementBounds,
+  placementLocalOffset,
+  type PlacementBox,
+} from '../footprint';
+import { hash2d, type Xz } from './contract';
+import {
+  WORLD_LIFE_STAGES,
+  type WorldAnimal,
+  type WorldLifeLoop,
+  type WorldLifeStage,
+} from './lifeTypes';
+import { traceLoop, type LifeSpot } from './lifeLoop';
+import { buildingRoleProfile } from './roles';
+import type { VillageWalk } from './walkGrid';
+
+/** Ground one herd or brood keeps to. */
+interface AnimalYard {
+  readonly id: string;
+  readonly box: PlacementBox;
+  readonly species: WorldAnimal['species'];
+  readonly count: number;
+  readonly accepts: (x: number, z: number) => boolean;
+}
+
+const DAYLIGHT: readonly WorldLifeStage[] = ['dawn', 'noon', 'golden_hour'];
+const CHICKENS = 4;
+const HEN_RANGE_M = 5;
+/** Cottage gardens that keep hens too. */
+const HEN_SHARE = 0.35;
+const FORAGE_SPOTS = 4;
+/** Cells a yard needs before anything living fits in it. */
+const MIN_YARD_CELLS = 8;
+
+/** Hens scratch behind and beside their own house, never in a neighbour's yard. */
+const henYards = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
+  s.placements.flatMap((p): readonly AnimalYard[] => {
+    const kit = buildingRoleProfile(p.role).yard;
+    const [x, , z] = p.position;
+    const keepsHens = kit === 'farm' || (kit === 'cottage' && hash2d(x, z, 719) < HEN_SHARE);
+    if (!keepsHens) return [];
+    const isOwnGround = (cx: number, cz: number): boolean => {
+      const d = distToPlacementBox(p, cx, cz);
+      return (
+        placementLocalOffset(p, cx, cz)[1] < p.footprint[1] * 0.5 &&
+        s.placements.every((q) => q === p || distToPlacementBox(q, cx, cz) >= d)
+      );
+    };
+    const footprint: Xz = [p.footprint[0] + HEN_RANGE_M * 2, p.footprint[1] + HEN_RANGE_M * 2];
+    return [
+      {
+        id: p.alias,
+        box: { ...p, footprint },
+        species: 'chicken',
+        count: CHICKENS,
+        accepts: isOwnGround,
+      },
+    ];
+  });
+
+const pastures = (s: WorldCompiledSettlement): readonly AnimalYard[] =>
+  (s.village?.farmPlots ?? [])
+    .filter((f) => f.cropKind === 'pasture')
+    .map((f) => {
+      const isCattle = hash2d(f.center[0], f.center[1], 743) < 0.4;
+      return {
+        id: f.id,
+        box: {
+          position: [f.center[0], 0, f.center[1]],
+          facingDeg: f.facingDeg,
+          footprint: f.size,
+        },
+        species: isCattle ? 'cow' : 'sheep',
+        count: isCattle ? 2 : 4,
+        accepts: () => true,
+      };
+    });
+
+/** Connected open cells of a yard, largest patch first in reading order. */
+const yardGround = (walk: VillageWalk, yard: AnimalYard): readonly number[] => {
+  const b = placementBounds(yard.box);
+  const cells: number[] = [];
+  for (let z = Math.floor(b.minZ) + 0.5; z < b.maxZ; z += 1) {
+    for (let x = Math.floor(b.minX) + 0.5; x < b.maxX; x += 1) {
+      const cell = walk.cellAt(x, z);
+      if (!walk.isOpen(cell) || walk.isPaved(cell) || !isPointInPlacement(yard.box, x, z, -0.5))
+        continue;
+      if (yard.accepts(x, z)) cells.push(cell);
+    }
+  }
+  const inYard = new Set(cells);
+  let best: readonly number[] = [];
+  while (inYard.size > best.length) {
+    const seed = inYard.values().next().value!;
+    const field = walk.fieldTo(seed, (c) => inYard.has(c));
+    const patch = [...inYard].filter((c) => field.reaches(c));
+    for (const c of patch) inYard.delete(c);
+    if (patch.length > best.length) best = patch;
+  }
+  return best;
+};
+
+const wander = (
+  walk: VillageWalk,
+  yard: AnimalYard,
+  ground: readonly number[],
+  nth: number,
+): WorldLifeLoop | null => {
+  const within = new Set(ground);
+  const [x, , z] = yard.box.position;
+  const spot = (k: number): LifeSpot => {
+    const roll = hash2d(x + k * 3.1, z - nth * 7.7, 733);
+    const cell = ground[Math.floor(roll * ground.length) % ground.length]!;
+    return {
+      cell,
+      activity: 'forage',
+      facingDeg: Math.floor(hash2d(x - k, z + nth, 739) * 360) % 360,
+      dwellS: Math.round((yard.species === 'chicken' ? 3 : 9) * (1 + roll)),
+      field: walk.fieldTo(cell, (c) => within.has(c)),
+    };
+  };
+  const [home, ...rest] = Array.from({ length: FORAGE_SPOTS }, (_, k) => spot(k));
+  const stages = yard.species === 'chicken' ? DAYLIGHT : WORLD_LIFE_STAGES;
+  return traceLoop(walk, stages, home!, rest);
+};
+
+/** Hens behind farmhouses and some cottages, sheep or cattle on every pasture. */
+export const planAnimals = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+): readonly WorldAnimal[] => {
+  if (s.regime === 'modern_urban') return [];
+  return [...henYards(s), ...pastures(s)].flatMap((yard) => {
+    const ground = yardGround(walk, yard);
+    if (ground.length < MIN_YARD_CELLS) return [];
+    return Array.from({ length: yard.count }, (_, i): readonly WorldAnimal[] => {
+      const loop = wander(walk, yard, ground, i);
+      if (!loop) return [];
+      const id = `${yard.species}_${s.name}_${yard.id}_${i + 1}`;
+      return [{ id, settlement: s.name, yard: yard.id, species: yard.species, loops: [loop] }];
+    }).flat();
+  });
+};

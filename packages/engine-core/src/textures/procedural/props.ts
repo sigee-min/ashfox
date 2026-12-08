@@ -127,15 +127,10 @@ export const samplePropThatch = (u: number, v: number): TexelSample => {
 };
 
 export const samplePropCloth = (u: number, v: number): TexelSample => {
-  const fold = Math.sin(u * 2 * Math.PI * 2) * 0.5 + 0.5;
-  const weave = Math.sin(u * 32 * Math.PI * 2) * Math.sin(v * 32 * Math.PI * 2) * 0.5 + 0.5;
-  const val = fold * 0.55 + weave * 0.45;
-  return neutral(
-    lerp(0.62, 0.98, val),
-    clamp(0.28 + val * 0.58, 0.2, 0.92),
-    clamp(0.92 - weave * 0.08, 0.8, 0.94),
-    'prop_cloth',
-  );
+  const fold = periodicFbm2(u, v, 5, 2, 3, 2971);
+  const thread = periodicFbm2(u + v, v, 36, 19, 2, 2999);
+  const val = fold * 0.86 + thread * 0.14;
+  return neutral(lerp(0.73, 0.94, val), 0.34 + val * 0.35, 0.94 - thread * 0.04, 'prop_cloth');
 };
 
 export const samplePropMetal = (u: number, v: number): TexelSample => {

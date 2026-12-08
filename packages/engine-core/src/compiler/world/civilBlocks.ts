@@ -4,17 +4,21 @@ import type {
   WorldCompiledCave,
   WorldCompiledRoad,
   WorldCompiledSettlement,
+  WorldStructureCatalog,
   WorldZ3BlockColumn,
   WorldZ3CivilBlocks,
   WorldZ3TileRole,
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
+import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { collectRoadSlopeBlocks } from './roadSlabs';
+import { missingDoorSteps } from './village/facade';
 
 interface CivilBlocksInput {
   readonly settlements: readonly WorldCompiledSettlement[];
+  readonly structures?: WorldStructureCatalog;
   readonly bridges: readonly WorldCompiledBridge[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly caves?: readonly WorldCompiledCave[];
@@ -31,10 +35,7 @@ interface CivilBlocksInput {
   readonly chunkSize: number;
 }
 
-const cardinalDegFromVec = (dx: number, dz: number): 0 | 90 | 180 | 270 => {
-  if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 90 : 270;
-  return dz >= 0 ? 180 : 0;
-};
+const FACING_DEG = { north: 0, east: 90, south: 180, west: 270 } as const;
 
 const cardinalFacingFromVec = (dx: number, dz: number): CardinalFacing => {
   if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 'east' : 'west';
@@ -160,98 +161,106 @@ const collectTerraceWallsAndQuays = (
   }
 };
 
-const emitSingleStaircase = (
+type ColumnLevel = (x: number, z: number) => number;
+
+/** One candidate tread per paved column with exactly one step up in the climbing direction. */
+const staircaseTreads = (
   st: NonNullable<NonNullable<WorldCompiledSettlement['village']>['staircases']>[number],
+  colY: ColumnLevel,
+): readonly WorldZ3VoxelStep[] => {
+  const [dx, dz] = [st.end[0] - st.start[0], st.end[2] - st.start[2]];
+  const up = st.end[1] >= st.start[1];
+  const [fx, fz] = [Math.sign(up ? dx : -dx), Math.sign(up ? dz : -dz)];
+  const [cx, cz] = up ? [st.start[0], st.start[2]] : [st.end[0], st.end[2]];
+  const facing = cardinalFacingFromVec(fx, fz);
+  const halfW = Math.floor(Math.max(1, Math.round(st.width)) * 0.5);
+  return Array.from({ length: halfW * 2 + 1 }, (_, i) => {
+    const [x, z] = [cx + Math.abs(fz) * (i - halfW), cz + Math.abs(fx) * (i - halfW)];
+    return {
+      x,
+      y: colY(x, z),
+      z,
+      facing,
+      ownerId: st.id,
+      rise: colY(x + fx, z + fz) - colY(x, z),
+    };
+  })
+    .filter((t) => t.rise === 1)
+    .map(({ rise: _rise, ...tread }) => tread);
+};
+
+const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((z) => [x, z] as const));
+
+/** A tread over lower ground needs a tread there too, or its raised edge is too tall to climb. */
+const isTreadReachable = (
+  t: WorldZ3VoxelStep,
+  laid: ReadonlyMap<string, WorldZ3VoxelStep>,
+  colY: ColumnLevel,
+): boolean =>
+  AROUND.every(([x, z]) => colY(t.x + x, t.z + z) >= t.y || laid.has(`${t.x + x},${t.z + z}`));
+
+const pushTread = (
+  t: WorldZ3VoxelStep,
+  tile: WorldZ3TileRole,
   stairs: WorldZ3VoxelStep[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  const [dx, dz] = [st.end[0] - st.start[0], st.end[2] - st.start[2]];
-  const up = st.end[1] >= st.start[1];
-  const [fx, fz] = [up ? dx : -dx, up ? dz : -dz];
-  const facing = cardinalFacingFromVec(fx, fz);
-  const deg = cardinalDegFromVec(fx, fz);
-  const [px, pz] = Math.abs(dx) >= Math.abs(dz) ? [0, 1] : [1, 0];
-  const halfW = Math.floor(Math.max(1, Math.round(st.width)) * 0.5);
-  const cells = rasterizeSegmentCells(st.start[0], st.start[2], st.end[0], st.end[2]);
-  cells.forEach(([cx, cz], idx) => {
-    const t = cells.length > 1 ? idx / (cells.length - 1) : 0;
-    const snapped = Math.round((st.start[1] + (st.end[1] - st.start[1]) * t) * 2) / 2;
-    const halfStep = Math.abs(snapped - Math.floor(snapped) - 0.5) < 0.05;
-    const iy = Math.floor(snapped);
-    for (let a = -halfW; a <= halfW; a += 1) {
-      const [wx, wz] = [cx + px * a, cz + pz * a];
-      stairs.push({
-        x: wx,
-        y: iy,
-        z: wz,
-        facing,
-        ...(halfStep ? { halfStep: true } : {}),
-        ownerId: st.id,
-      });
-      blocks.push({
-        x: wx,
-        y: iy,
-        z: wz,
-        shape: halfStep ? 'slab' : 'stair',
-        tile: 'cobble_road',
-        facing: deg,
-        kind: 'staircase',
-        ownerId: st.id,
-      });
-      blocks.push({
-        x: wx,
-        y: iy - 1,
-        z: wz,
-        shape: 'full',
-        tile: 'stone_brick',
-        facing: 0,
-        kind: 'staircase',
-        ownerId: st.id,
-      });
-    }
-  });
+  const cell = {
+    x: t.x,
+    z: t.z,
+    kind: 'staircase',
+    ...(t.ownerId ? { ownerId: t.ownerId } : {}),
+  } as const;
+  stairs.push(t);
+  blocks.push(
+    { ...cell, y: t.y, shape: 'stair', tile, facing: FACING_DEG[t.facing] },
+    { ...cell, y: t.y - 1, shape: 'full', tile: 'stone_brick', facing: 0 },
+  );
 };
 
 const collectStaircases = (
   s: WorldCompiledSettlement,
+  input: CivilBlocksInput,
   stairs: WorldZ3VoxelStep[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  for (const st of s.village?.staircases ?? []) emitSingleStaircase(st, stairs, blocks);
+  const colY: ColumnLevel = (x, z) =>
+    sampleVoxelColumnElevation(input.heights, input.gridSize, input.size, input.chunkSize, x, z);
+  const laid = new Map<string, WorldZ3VoxelStep>();
+  const treads = (s.village?.staircases ?? []).flatMap((st) => staircaseTreads(st, colY));
+  for (const t of [...treads].sort((a, b) => a.y - b.y)) {
+    const key = `${t.x},${t.z}`;
+    if (laid.has(key) || !isTreadReachable(t, laid, colY)) continue;
+    laid.set(key, t);
+    pushTread(t, 'cobble_road', stairs, blocks);
+  }
 };
 
-const emitPlazaCenter = (
+/** A stone step under every street door whose sill stands a block above its pad. */
+const collectDoorSteps = (
   s: WorldCompiledSettlement,
-  v: NonNullable<WorldCompiledSettlement['village']>,
+  input: CivilBlocksInput,
+  stairs: WorldZ3VoxelStep[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  if (v.center === 'none') return;
-  const [px, py, pz] = [
-    Math.round(v.plazaCenter[0]),
-    Math.round(v.plazaElevation),
-    Math.round(v.plazaCenter[1]),
-  ];
-  for (let dz = -1; dz <= 1; dz += 1) {
-    for (let dx = -1; dx <= 1; dx += 1) {
-      const shape = dx === 0 && dz === 0 ? 'slab' : 'wall';
-      blocks.push({
-        x: px + dx,
-        y: py,
-        z: pz + dz,
-        shape,
-        tile: 'stone_brick',
-        facing: 0,
-        kind: 'well',
-        ownerId: `${s.name}:center`,
-      });
+  const refs = new Map([...(input.structures?.values() ?? [])].map((ref) => [ref.id, ref]));
+  for (const p of s.placements) {
+    const ref = refs.get(p.structure);
+    if (!ref) continue;
+    const [inX, , inZ] = placementWorldDirection(p, [0, 0, -1]);
+    const facing = cardinalFacingFromVec(Math.round(inX), Math.round(inZ));
+    for (const [lx, lz] of missingDoorSteps(ref)) {
+      const [wx, wy, wz] = placementWorldPoint(p, [lx, 0, lz]);
+      const [x, y, z] = [Math.floor(wx), Math.round(wy), Math.floor(wz)];
+      const ownerId = `${s.name}.${p.alias}`;
+      pushTread({ x, y, z, facing, ownerId }, 'bridge_arch', stairs, blocks);
     }
   }
 };
 
-const collectPlazaAndFort = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[]): void => {
+const collectFortWalls = (s: WorldCompiledSettlement, blocks: WorldZ3VoxelBlock[]): void => {
   const v = s.village;
   if (!v) return;
-  emitPlazaCenter(s, v, blocks);
   for (const w of v.fortification?.wallSegments ?? []) {
     const minY = Math.floor(w.baseY);
     const maxY = Math.max(minY, Math.ceil(w.topY) - 1);
@@ -330,8 +339,9 @@ export const compileWorldCivilBlocks = (
   collectFoundations(input, foundations, civilBlocks);
   for (const s of input.settlements) {
     collectTerraceWallsAndQuays(s, terraceWalls, civilBlocks);
-    collectStaircases(s, stairs, civilBlocks);
-    collectPlazaAndFort(s, civilBlocks);
+    collectStaircases(s, input, stairs, civilBlocks);
+    collectDoorSteps(s, input, stairs, civilBlocks);
+    collectFortWalls(s, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);
   for (const b of input.bridges) {

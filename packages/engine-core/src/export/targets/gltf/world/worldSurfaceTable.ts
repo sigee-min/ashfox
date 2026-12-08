@@ -168,6 +168,7 @@ const strata = (
 /** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry (top 1m block has 6 identical faces). */
 export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceStrata>> = {
   grass_top: strata('grass_top', 'dirt'),
+  grass_side: strata('grass_side', 'dirt'),
   moss: strata('moss', 'dirt'),
   snow_top: strata('snow_top', 'dirt'),
   alpine_rock: strata('alpine_rock', 'alpine_cliff'),

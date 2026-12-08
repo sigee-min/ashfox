@@ -10,164 +10,24 @@ import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodStat
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
-import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
-import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
-import type { TerrainMeshBuffers } from './worldBuffer';
 import {
   CHUNK_ATLAS_TEXTURE_INDICES,
-  TERRAIN_UV_UNIT_SCALE,
   buildChunkGltfDoc,
   buildChunkMaterials,
+  buildWorldWindowMaterial,
   chunkTextureSlotLayout,
 } from './worldChunk';
+import { hasValidUv1, pushChunkLodMesh, type ChunkLodMeshes } from './worldChunkSurface';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
-import { buildFloraMaterial, compileFloraPrimitive } from './worldFlora';
-import { buildTreeLeafBlockMaterial, compileLeafBlocksPrimitive } from './worldLeafBlocks';
+import { buildFloraMaterial } from './worldFlora';
+import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
 import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
 import { buildScatterMaterial, expandScatterBounds, type InstancedWorldProp } from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
-import { compileWaterPrimitives, hasWaterCascadeGeometry } from './worldWaterLook';
-
-const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
-  Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
-
-const buildChunkTerrainPrims = (
-  writer: GltfBinaryWriter,
-  reg: VoxelRegionMesh,
-  terrainMatIdx: number,
-  includeUv1: boolean,
-  bounds: ReturnType<typeof computePositionsBounds>,
-) => {
-  const hasSubSky = Boolean(
-    reg.terrain.skyAccess &&
-    reg.terrain.skyAccess.length === reg.terrain.positions.length / 3 &&
-    reg.terrain.skyAccess.some((v) => v < 0.999),
-  );
-  const scaledUvs = reg.terrain.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
-  return [
-    compileQuantizedGltfPrimitive(
-      writer,
-      reg.terrain.positions,
-      reg.terrain.normals,
-      scaledUvs,
-      reg.terrain.indices,
-      bounds,
-      () => terrainMatIdx,
-      undefined,
-      () => false,
-      includeUv1 ? reg.terrain.uv1 : undefined,
-      hasSubSky ? reg.terrain.skyAccess : undefined,
-    ),
-  ];
-};
-
-interface ChunkLodMeshes {
-  readonly tier: 0 | 1 | 2;
-  readonly terrain: number;
-  readonly water: number;
-  readonly flora: number;
-  readonly leaves: number;
-  readonly bounds: ReturnType<typeof computePositionsBounds>;
-}
-
-const pushChunkAuxMeshes = (
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  name: string,
-  reg: VoxelRegionMesh,
-  bounds: ReturnType<typeof computePositionsBounds>,
-  waterMatIdx: number,
-  cascadeMatIdx: number,
-  floraMatIdx: number,
-  leafMatIdx: number,
-): {
-  readonly water: number;
-  readonly flora: number;
-  readonly leaves: number;
-} => {
-  const water =
-    reg.water && waterMatIdx >= 0
-      ? meshes.push({
-          name: `${name}_water`,
-          primitives: compileWaterPrimitives(writer, reg.water, waterMatIdx, cascadeMatIdx),
-          extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
-        }) - 1
-      : -1;
-  const flora =
-    reg.flora && floraMatIdx >= 0
-      ? meshes.push({
-          name: `${name}_flora`,
-          primitives: [
-            compileFloraPrimitive(
-              writer,
-              {
-                ...reg.flora,
-                positions: normalizePositionsWithBounds(reg.flora.positions, bounds),
-              },
-              floraMatIdx,
-            ),
-          ],
-          extras: { ashfoxRole: 'flora_ground', ashfoxCastShadow: false },
-        }) - 1
-      : -1;
-  const leaves =
-    reg.leaves && leafMatIdx >= 0
-      ? meshes.push({
-          name: `${name}_leaves`,
-          primitives: [compileLeafBlocksPrimitive(writer, reg.leaves, bounds, leafMatIdx)],
-          extras: { ashfoxRole: 'leaf_shell', ashfoxCastShadow: false },
-        }) - 1
-      : -1;
-  return { water, flora, leaves };
-};
-
-const pushChunkLodMesh = (
-  writer: GltfBinaryWriter,
-  meshes: GltfMesh[],
-  name: string,
-  tier: 0 | 1 | 2,
-  reg: VoxelRegionMesh,
-  terrainMatIdx: number,
-  includeUv1: boolean,
-  waterMatIdx: number,
-  cascadeMatIdx: number,
-  floraMatIdx: number,
-  leafMatIdx: number,
-): ChunkLodMeshes => {
-  const rawBounds = computePositionsBounds([
-    reg.terrain.positions,
-    ...(reg.water ? [reg.water.positions] : []),
-    ...(reg.flora ? [reg.flora.positions] : []),
-    ...(reg.leaves ? [reg.leaves.positions] : []),
-  ]);
-  const xzHalf = Math.max(rawBounds.halfExtent[0], rawBounds.halfExtent[2]);
-  const bounds = {
-    center: rawBounds.center,
-    halfExtent: [xzHalf, rawBounds.halfExtent[1], xzHalf] as const,
-  };
-  const prims = buildChunkTerrainPrims(writer, reg, terrainMatIdx, includeUv1, bounds);
-  const terrain =
-    meshes.push({
-      name,
-      primitives: prims,
-      extras: { ashfoxRole: 'terrain', ashfoxCastShadow: tier < 2 },
-    }) - 1;
-  const aux = pushChunkAuxMeshes(
-    writer,
-    meshes,
-    name,
-    reg,
-    bounds,
-    waterMatIdx,
-    cascadeMatIdx,
-    floraMatIdx,
-    leafMatIdx,
-  );
-  return { tier, terrain, ...aux, bounds };
-};
+import { hasWaterCascadeGeometry } from './worldWaterLook';
 
 const FLORA_CULL_DISTANCE_M = 132;
 
@@ -185,6 +45,15 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
     },
   };
   const kids: number[] = [];
+  if (lod.windows >= 0) {
+    kids.push(
+      nodes.push({
+        name: `${name}_windows`,
+        mesh: lod.windows,
+        extras: { ashfoxCastShadow: false },
+      }) - 1,
+    );
+  }
   if (lod.water >= 0) {
     kids.push(
       nodes.push({
@@ -199,7 +68,11 @@ const pushLodNode = (nodes: GltfNode[], name: string, lod: ChunkLodMeshes): Gltf
       nodes.push({
         name: `${name}_leaves`,
         mesh: lod.leaves,
-        extras: { ashfoxTier: lod.tier, ashfoxRole: 'leaf_shell', ashfoxCastShadow: false },
+        extras: {
+          ashfoxTier: lod.tier,
+          ashfoxRole: 'leaf_shell',
+          ashfoxCastShadow: false,
+        },
       }) - 1,
     );
   }
@@ -296,6 +169,7 @@ const buildLodMeshes = (
   hasFlora: boolean,
   hasLeaves: boolean,
   hasProps: boolean,
+  night: number,
 ) => {
   const { materials, waterMatIdx, cascadeMatIdx } = slots;
   const texSlots = chunkTextureSlotLayout(hasProps);
@@ -305,6 +179,13 @@ const buildLodMeshes = (
     ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
     : -1;
   const meshes: GltfMesh[] = [];
+  const nearWindows = lods[0].windows.indices.length
+    ? materials.push(buildWorldWindowMaterial(true, night)) - 1
+    : -1;
+  const farWindows =
+    lods[1].windows.indices.length || lods[2].windows.indices.length
+      ? materials.push(buildWorldWindowMaterial(false, night)) - 1
+      : -1;
   const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes => {
     const useUv1 = hasValidUv1(reg.terrain);
     return pushChunkLodMesh(
@@ -313,7 +194,7 @@ const buildLodMeshes = (
       `${name}_lod${lod}`,
       lod,
       reg,
-      0,
+      reg.windows.indices.length ? (lod === 0 ? nearWindows : farWindows) : -1,
       useUv1,
       waterMatIdx,
       cascadeMatIdx,
@@ -331,6 +212,7 @@ const buildLodMeshes = (
 
 const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodMeshes): number =>
   meshes[lod0Mesh.terrain]!.primitives.length +
+  (lod0Mesh.windows >= 0 ? 1 : 0) +
   (lod0Mesh.water >= 0 ? meshes[lod0Mesh.water]!.primitives.length : 0) +
   (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
   (lod0Mesh.leaves >= 0 ? meshes[lod0Mesh.leaves]!.primitives.length : 0);
@@ -406,11 +288,14 @@ const encodeChunkGlbBytes = (
   lods: ReturnType<typeof buildChunkLods>,
   sphere: readonly [number, number, number, number],
   props: readonly InstancedWorldProp[],
+  night: number,
   waterSettings?: AshfoxWaterSettings,
   aoStrength?: number,
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
-  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const writer = new GltfBinaryWriter({
+    deferVertexCache: isMeshoptEncoderReady(),
+  });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
   const slots = buildChunkMaterials(
     writer,
@@ -428,6 +313,7 @@ const encodeChunkGlbBytes = (
     Boolean(lods.lod0.flora),
     lodArr.some((r) => Boolean(r.leaves)),
     hasProps,
+    night,
   );
   const { nodes, usesInstancing, drawCallsLod0 } = assembleChunkNodes(
     name,
@@ -477,6 +363,11 @@ export const buildSingleChunkGlb = (
     lods,
     sphere,
     props,
+    product.worldState?.defaultStage === 'night'
+      ? 1
+      : product.worldState?.defaultStage === 'golden_hour'
+        ? 0.45
+        : 0,
     resolved.water,
     resolved.world.aoStrength,
   );

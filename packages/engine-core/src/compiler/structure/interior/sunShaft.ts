@@ -9,8 +9,8 @@ import {
   type InteriorSunShaftConfig,
   type InteriorSunShaftQuad,
   type StyleDnaMood,
-  type SubVoxelBoxIR,
 } from './contract';
+import type { TranslucentWindowPane } from './types';
 
 type ShaftTuple = readonly [Vec3, number, number];
 const SHAFT_MOODS: Readonly<Record<StyleDnaMood, ShaftTuple>> = {
@@ -34,15 +34,6 @@ const TANGENT_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
   east: [0, 0, 1],
   west: [0, 0, 1],
 };
-
-interface TranslucentWindowPane {
-  readonly id: string;
-  readonly opening_id: string;
-  readonly double_sided: true;
-  readonly alpha: number;
-  readonly color: string;
-  readonly box: SubVoxelBoxIR;
-}
 
 const normalize = (v: Vec3): Vec3 => normalize3(v, 1e-6, [0, -1, 0]);
 
