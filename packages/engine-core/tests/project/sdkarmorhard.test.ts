@@ -11,6 +11,7 @@ interface TestActor {
   readonly id: string;
   readonly root: THREE.Object3D;
   readonly anchors: Readonly<Record<string, THREE.Object3D>>;
+  readonly lifecycleState: string;
   equip(socket: string, assetId: string | null): Promise<TestActor | null>;
   equipArmorSet(
     pieces: Readonly<Record<string, string | null>>,
@@ -52,6 +53,12 @@ const MANIFEST: SdkManifestInput = {
       armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5 },
     },
     {
+      id: 'armor.gold_helm',
+      kind: 'model',
+      model: 'armor/gold_helm.glb',
+      armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5 },
+    },
+    {
       id: 'armor.iron_cuirass',
       kind: 'model',
       model: 'armor/iron_cuirass.glb',
@@ -88,6 +95,34 @@ const loadSdk = () => {
   );
   return mod.exports as {
     createAshfoxRuntime: (opts: Record<string, unknown>) => TestRuntime;
+    createActorInstance: (
+      id: string,
+      instance: {
+        template: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
+        root: THREE.Object3D;
+      },
+      asset: SdkManifestInput['assets'][number],
+      hooks: undefined,
+      ctx: {
+        services: {
+          templates: {
+            instantiate: (url: string) => Promise<{
+              template: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
+              root: THREE.Object3D;
+            }>;
+            release: (template: unknown) => void;
+          };
+          spawnVfx: () => Promise<null>;
+          playSound: () => Promise<null>;
+          retireSounds: () => void;
+          retireVfx: () => void;
+        };
+        getManifest: () => Promise<SdkManifestInput>;
+        baseUrl: undefined;
+        spawnChild: (assetId: string) => Promise<TestActor>;
+        onDispose: () => void;
+      },
+    ) => TestActor;
     AshfoxEquipError: new (...args: unknown[]) => Error & { code: string; socket: string };
   };
 };
@@ -121,14 +156,16 @@ const buildPiece = (userData: Record<string, unknown>, onDispose?: () => void) =
   return { scene, animations: [] };
 };
 
+const makeDeferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
 const main = async (): Promise<void> => {
-  const { createAshfoxRuntime, AshfoxEquipError } = loadSdk();
-  let cuirassGate: (() => void) | undefined;
-  let cuirassReached: (() => void) | undefined;
-  const cuirassStarted = new Promise<void>((r) => (cuirassReached = r));
-  const cuirassPaused = new Promise<void>((r) => (cuirassGate = r));
-  let gauntletDisposes = 0;
-  let cuirassDisposes = 0;
+  const { createAshfoxRuntime, createActorInstance, AshfoxEquipError } = loadSdk();
+  let cuirassStarted = makeDeferred();
+  let cuirassPaused = makeDeferred();
 
   const loader = {
     loadAsync: async (url: string) => {
@@ -138,18 +175,20 @@ const main = async (): Promise<void> => {
         return buildPiece({
           ashfox: { armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5 } },
         });
+      if (url === 'armor/gold_helm.glb')
+        return buildPiece({
+          ashfox: { armor: { rig: 'BipedRig', slot: 'armor_head', clearanceU: 0.5 } },
+        });
       if (url === 'armor/iron_gauntlet_l.glb')
-        return buildPiece(
-          { ashfox: { armor: { rig: 'BipedRig', slot: 'armor_hand_l', clearanceU: 0.4 } } },
-          () => (gauntletDisposes += 1),
-        );
+        return buildPiece({
+          ashfox: { armor: { rig: 'BipedRig', slot: 'armor_hand_l', clearanceU: 0.4 } },
+        });
       if (url === 'armor/iron_cuirass.glb') {
-        cuirassReached?.();
-        await cuirassPaused;
-        return buildPiece(
-          { ashfox: { armor: { rig: 'BipedRig', slot: 'armor_chest', clearanceU: 0.5 } } },
-          () => (cuirassDisposes += 1),
-        );
+        cuirassStarted.resolve();
+        await cuirassPaused.promise;
+        return buildPiece({
+          ashfox: { armor: { rig: 'BipedRig', slot: 'armor_chest', clearanceU: 0.5 } },
+        });
       }
       if (url === 'armor/bad_null.glb') return buildPiece({ ashfox: { armor: null } });
       if (url === 'armor/bad_string.glb') return buildPiece({ ashfox: { armor: 'invalid' } });
@@ -167,16 +206,18 @@ const main = async (): Promise<void> => {
 
   const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: MANIFEST, loader });
   const guard = await runtime.spawn('biped.guard');
-  await guard.equip('armor_head', 'armor.iron_helm');
+  const origHelm = (await guard.equip('armor_head', 'armor.iron_helm'))!;
 
-  // 1. Paused equipArmorSet + concurrent setDamageState template swap must roll back atomically.
+  // 1. Valid replacement FIRST (armor_head), disappearing socket LATER (armor_hand_l),
+  //    paused load LAST (armor_chest) while setDamageState swaps templates mid-flight.
   const setPromise = guard.equipArmorSet({
+    armor_head: 'armor.gold_helm',
     armor_hand_l: 'armor.iron_gauntlet_l',
     armor_chest: 'armor.iron_cuirass',
   });
-  await cuirassStarted;
+  await cuirassStarted.promise;
   await guard.setDamageState('damaged');
-  cuirassGate?.();
+  cuirassPaused.resolve();
 
   await assert.rejects(
     () => setPromise,
@@ -185,14 +226,81 @@ const main = async (): Promise<void> => {
       e.code === 'equip.unknown-socket' &&
       e.socket === 'armor_hand_l',
   );
+  // Assert BEFORE any teardown: original helm on first slot stays mounted & undisposed.
   assert.deepEqual(guard.getEquippedArmor(), { armor_head: 'armor.iron_helm' });
-  assert.equal(
-    guard.anchors.armor_chest!.children.length,
-    0,
-    'armor_chest must not partially commit',
-  );
+  assert.equal(origHelm.lifecycleState, 'alive', 'original helm must remain undisposed');
+  assert.equal(guard.anchors.armor_head!.children.length, 1);
+  assert.equal(guard.anchors.armor_head!.children[0], origHelm.root);
+  assert.equal(guard.anchors.armor_chest!.children.length, 0);
 
-  // 2. Malformed userData.ashfox.armor metadata must be rejected fail-closed without manifest fallback.
+  // 2. Direct staged-actor disposal check BEFORE teardown on the same ordering.
+  const stagedChildren: TestActor[] = [];
+  const pause2 = makeDeferred();
+  const started2 = makeDeferred();
+  const intactTpl = buildGuard(true);
+  const damagedTpl = buildGuard(false);
+  const guard2 = createActorInstance(
+    'biped.guard',
+    { template: intactTpl, root: intactTpl.scene },
+    MANIFEST.assets[0]!,
+    undefined,
+    {
+      services: {
+        templates: {
+          instantiate: async () => ({ template: damagedTpl, root: damagedTpl.scene }),
+          release: () => undefined,
+        },
+        spawnVfx: async () => null,
+        playSound: async () => null,
+        retireSounds: () => undefined,
+        retireVfx: () => undefined,
+      },
+      getManifest: async () => MANIFEST,
+      baseUrl: undefined,
+      spawnChild: async (assetId) => {
+        if (assetId === 'armor.iron_cuirass') {
+          started2.resolve();
+          await pause2.promise;
+        }
+        const child = await runtime.spawn(assetId);
+        child.root.removeFromParent();
+        if (assetId !== 'armor.iron_helm') stagedChildren.push(child);
+        return child;
+      },
+      onDispose: () => undefined,
+    },
+  );
+  const origHelm2 = (await guard2.equip('armor_head', 'armor.iron_helm'))!;
+  const setPromise2 = guard2.equipArmorSet({
+    armor_head: 'armor.gold_helm',
+    armor_hand_l: 'armor.iron_gauntlet_l',
+    armor_chest: 'armor.iron_cuirass',
+  });
+  await started2.promise;
+  await guard2.setDamageState('damaged');
+  pause2.resolve();
+
+  await assert.rejects(
+    () => setPromise2,
+    (e: unknown) =>
+      e instanceof AshfoxEquipError &&
+      e.code === 'equip.unknown-socket' &&
+      e.socket === 'armor_hand_l',
+  );
+  assert.equal(origHelm2.lifecycleState, 'alive', 'first-slot original actor stays alive');
+  assert.equal(guard2.anchors.armor_head!.children[0], origHelm2.root);
+  assert.equal(stagedChildren.length, 3, 'all 3 staged actors were created');
+  for (const staged of stagedChildren) {
+    assert.equal(
+      staged.lifecycleState,
+      'disposed',
+      `staged actor ${staged.id} must be disposed before teardown`,
+    );
+    assert.equal(staged.root.parent, null);
+  }
+  guard2.dispose();
+
+  // 3. Malformed userData.ashfox.armor metadata must be rejected fail-closed without manifest fallback.
   for (const badId of [
     'armor.bad_null',
     'armor.bad_string',
@@ -218,8 +326,6 @@ const main = async (): Promise<void> => {
   guard.dispose();
   runtime.dispose();
   assert.equal(runtime.getStats().templates, 0);
-  assert.equal(gauntletDisposes, 1, 'staged gauntlet template reclaimed after rollback');
-  assert.equal(cuirassDisposes, 1, 'staged cuirass template reclaimed after rollback');
 
   console.log('sdkarmorhard: concurrent setDamageState rollback and malformed armor rejection ok');
 };
