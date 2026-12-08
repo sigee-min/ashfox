@@ -68,8 +68,23 @@ const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
 const seatContact = ({ position: [x, y, z], scale }: WorldVillageProp) =>
   [x, y + (BENCH_SEAT.layer + 1) * BENCH_SEAT.voxelM * scale, z] as const;
 
+/** The connected streets most front doors open onto. */
+const largestNeighbourhood = (walk: VillageWalk, doors: readonly number[]): ReadonlySet<number> => {
+  let best: ReadonlySet<number> = new Set();
+  let count = 0;
+  let rest = doors;
+  while (rest.length > count) {
+    const patch = walk.patchFrom(rest[0]!);
+    const others = rest.filter((d) => !patch.has(d));
+    const n = rest.length - others.length;
+    if (n > count) [best, count] = [patch, n];
+    rest = others;
+  }
+  return best;
+};
+
 class SettlementLife {
-  private readonly hub: LifeSpot['field'];
+  private readonly hub: ReadonlySet<number>;
   private readonly spots = new Map<string, readonly LifeSpot[]>();
 
   constructor(
@@ -77,25 +92,11 @@ class SettlementLife {
     private readonly props: readonly WorldVillageProp[],
     doors: readonly number[],
   ) {
-    this.hub = this.largestNeighbourhood(doors);
+    this.hub = largestNeighbourhood(walk, doors);
   }
 
-  /** The connected streets most front doors open onto. */
-  private largestNeighbourhood(doors: readonly number[]): LifeSpot['field'] {
-    let best = this.walk.fieldTo(doors[0]!);
-    let count = doors.filter((d) => best.reaches(d)).length;
-    for (const door of doors) {
-      if (count * 2 >= doors.length) break;
-      const field = this.walk.fieldTo(door);
-      const n = doors.filter((d) => field.reaches(d)).length;
-      if (n > count) [best, count] = [field, n];
-    }
-    return best;
-  }
-
-  spotAt(cell: number, look: Omit<LifeSpot, 'cell' | 'field'>): LifeSpot | null {
-    if (!this.walk.isOpen(cell) || !this.hub.reaches(cell)) return null;
-    return { cell, ...look, field: this.walk.fieldTo(cell) };
+  spotAt(cell: number, look: Omit<LifeSpot, 'cell'>): LifeSpot | null {
+    return this.hub.has(cell) ? { cell, ...look } : null;
   }
 
   private spotsOf(prop: WorldVillageProp): readonly LifeSpot[] {
