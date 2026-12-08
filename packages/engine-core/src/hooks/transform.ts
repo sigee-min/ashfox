@@ -27,31 +27,29 @@ const IDENTITY_TRANSFORM: AffineTransform = Object.freeze({
   cols: Object.freeze([v3(1, 0, 0), v3(0, 1, 0), v3(0, 0, 1)] as const),
 });
 
-const FACING_NORMALS: Readonly<Record<HookFacing, Vec3>> = Object.freeze({
-  north: v3(0, 0, -1),
-  south: v3(0, 0, 1),
-  east: v3(1, 0, 0),
-  west: v3(-1, 0, 0),
-  up: v3(0, 1, 0),
-  down: v3(0, -1, 0),
+const FACING_DIRECTIONS: Readonly<
+  Record<HookFacing, { readonly normal: Vec3; readonly yaw: number }>
+> = Object.freeze({
+  north: { normal: v3(0, 0, -1), yaw: 180 },
+  south: { normal: v3(0, 0, 1), yaw: 0 },
+  east: { normal: v3(1, 0, 0), yaw: 90 },
+  west: { normal: v3(-1, 0, 0), yaw: -90 },
+  up: { normal: v3(0, 1, 0), yaw: 0 },
+  down: { normal: v3(0, -1, 0), yaw: 0 },
 });
 
-const FACING_YAW: Readonly<Record<HookFacing, number>> = Object.freeze({
-  south: 0,
-  west: -90,
-  north: 180,
-  east: 90,
-  up: 0,
-  down: 0,
-});
+export const HOOK_FACING_NAMES = Object.freeze(Object.keys(FACING_DIRECTIONS));
+
+export const isHookFacing = (name: string): name is HookFacing =>
+  Object.hasOwn(FACING_DIRECTIONS, name);
 
 const HOOK_CLEAN = { epsilon: 1e-10, scale: 1e9, freeze: true } as const;
 
 /** Convert a cardinal/vertical facing keyword to its unit normal vector. */
-export const facingToNormal = (facing: HookFacing): Vec3 => FACING_NORMALS[facing];
+export const facingToNormal = (facing: HookFacing): Vec3 => FACING_DIRECTIONS[facing].normal;
 
 /** Convert a facing keyword to its default Y-axis yaw rotation in degrees. */
-export const facingToYawDegrees = (facing: HookFacing): number => FACING_YAW[facing];
+export const facingToYawDegrees = (facing: HookFacing): number => FACING_DIRECTIONS[facing].yaw;
 
 const mulMatVec = (cols: readonly [Vec3, Vec3, Vec3], v: Vec3): Vec3 => [
   cols[0][0] * v[0] + cols[1][0] * v[1] + cols[2][0] * v[2],

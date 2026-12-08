@@ -143,6 +143,64 @@ const tavernVal2 = validateHooksUnit(parsedTavern.unit, {
 });
 assert.equal(JSON.stringify(tavernVal.document), JSON.stringify(tavernVal2.document));
 
+const facingCases = [
+  { name: 'down', normal: [0, -1, 0], yaw: 0 },
+  { name: 'east', normal: [1, 0, 0], yaw: 90 },
+  { name: 'north', normal: [0, 0, -1], yaw: 180 },
+  { name: 'south', normal: [0, 0, 1], yaw: 0 },
+  { name: 'up', normal: [0, 1, 0], yaw: 0 },
+  { name: 'west', normal: [-1, 0, 0], yaw: -90 },
+];
+const compileFacing = (attribute: 'facing' | 'normal') => {
+  const anchors = facingCases.map(
+    ({ name }) => `anchor ${name}_anchor : std.entry { at = (0, 0, 0); ${attribute} = ${name}; }`,
+  );
+  const parsed = parseHooksSource(
+    `ashfox 1\nstructure facing_test {\n${anchors.join('\n')}\n}`,
+    'facing.ashfox',
+  );
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const result = validateHooksUnit(parsed.unit);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  return result.document;
+};
+const facingDocument = compileFacing('facing');
+const normalDocument = compileFacing('normal');
+assert.deepEqual(
+  facingDocument.anchors.map(({ id, normal, rotation }) => ({ id, normal, rotation })),
+  facingCases.map(({ name, normal, yaw }) => ({
+    id: `${name}_anchor`,
+    normal,
+    rotation: [0, yaw, 0],
+  })),
+);
+assert.equal(JSON.stringify(normalDocument), JSON.stringify(facingDocument));
+assert.equal(JSON.stringify(compileFacing('normal')), JSON.stringify(normalDocument));
+
+for (const { attribute, name, message, hint } of [
+  {
+    attribute: 'facing',
+    name: 'nort',
+    message: 'Invalid facing. Did you mean "north"?',
+    hint: "Hint: run 'ashfox docs hooks'",
+  },
+  { attribute: 'normal', name: 'nort', message: 'Expected 2D or 3D vector.' },
+  { attribute: 'normal', name: 'constructor', message: 'Expected 2D or 3D vector.' },
+]) {
+  const line = `  anchor test : std.entry { at = (0, 0, 0); ${attribute} = ${name}; }`;
+  const header = 'ashfox 1\nstructure facing_test {\n';
+  const invalid = parseHooksSource(`${header}${line}\n}`, 'facing.ashfox');
+  assert.equal(invalid.ok, false);
+  const diagnostic = invalid.diagnostics[0];
+  assert.equal(diagnostic?.code, 'hooks.syntax');
+  assert.equal(diagnostic?.message, message);
+  assert.equal(diagnostic?.hint, hint);
+  assert.equal(diagnostic?.token, name);
+  assert.equal(diagnostic?.line, 3);
+  assert.equal(diagnostic?.span.start.offset, header.length + line.indexOf(name));
+  assert.equal(diagnostic?.span.end.offset, header.length + line.indexOf(name) + name.length);
+}
+
 // Cue range (`..`), meta, 2D sprite hooks, and top-level export schema.
 const goblinAndSound = `ashfox 1
 export schema custom.Tag : anchor | meta {
