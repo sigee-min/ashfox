@@ -85,7 +85,7 @@ export declare const hasExactContractKeys: (value: object, keys: ReadonlySet<str
 export declare const isCanonicalIsoDate: (value: unknown) => value is string;
 export declare const isNonEmptyContractText: (value: unknown) => value is string;
 export declare const isUniqueContractTextArray: (value: unknown) => value is readonly string[];
-export declare const utf8ContractByteLength: (value: string) => number;
+export declare const utf8ContractByteLength: (value: string, maxBytes?: number) => number;
 export declare const exceedsUtf8ByteLimit: (value: string, maxBytes: number) => boolean;
 export declare const damerauLevenshtein: (left: string, right: string) => number;
 export declare const toSnakeCaseTrap: (raw: string) => string | null;
