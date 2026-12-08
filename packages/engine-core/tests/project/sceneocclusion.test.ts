@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import type { CubeNode, ProjectDocument, SceneNode, TextureAsset, Vec3 } from '../../src/model';
+import type { AxisCubeNode, ProjectDocument, SceneNode, TextureAsset, Vec3 } from '../../src/model';
 import { createProjectDocument } from '../../src/project/create';
 import { findFullyOccludedCubes } from '../../src/sceneOcclusion';
 import { validateProjectDocument } from '../../src/validation/project/validate';
@@ -10,19 +10,19 @@ const transform = {
   rotation: [0, 0, 0],
   scale: [1, 1, 1],
   pivot: [0, 0, 0],
-} satisfies CubeNode['transform'];
+} satisfies AxisCubeNode['transform'];
 
 const cube = (
   id: string,
   from: Vec3,
   to: Vec3,
-  { transparent = false, ...overrides }: Partial<CubeNode> & { transparent?: boolean } = {},
-): CubeNode => {
+  { transparent = false, ...overrides }: Partial<AxisCubeNode> & { transparent?: boolean } = {},
+): AxisCubeNode => {
   const face = {
     enabled: true,
     textureId: transparent ? 'clear' : 'solid',
     uv: [0, 0, 4, 4],
-  } satisfies CubeNode['faces']['up'];
+  } satisfies AxisCubeNode['faces']['up'];
   return {
     id,
     name: id,
@@ -63,7 +63,7 @@ const texture = (id: string, backgroundAlpha: 0 | 255): TextureAsset => ({
   raster: { background: '#6c7685', backgroundAlpha, canvasDetails: [] },
 });
 
-const documentOf = (cubes: readonly CubeNode[]): ProjectDocument => {
+const documentOf = (cubes: readonly AxisCubeNode[]): ProjectDocument => {
   const nodes = [bone('shell'), bone('other'), bone('hidden', false), ...cubes];
   return {
     ...createProjectDocument({
@@ -147,7 +147,7 @@ assert.deepEqual(
 );
 
 const EPSILON = 0.000001;
-const boundsOf = (node: CubeNode) => {
+const boundsOf = (node: AxisCubeNode) => {
   const min = node.bounds.from.map(
     (value, axis) => value + node.transform.position[axis]! - node.inflate,
   );
@@ -159,7 +159,7 @@ const boundsOf = (node: CubeNode) => {
 };
 
 // Pairwise oracle for the identity-transform, visible cubes in the generated fixture.
-const pairwise = (cubes: readonly CubeNode[]) => {
+const pairwise = (cubes: readonly AxisCubeNode[]) => {
   const entries = cubes.map(boundsOf);
   const byId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return entries
