@@ -20,7 +20,7 @@ type SyntheticPngOptions = {
   readonly height: number;
   readonly bitDepth: number;
   readonly colorType: number;
-  readonly idat: Uint8Array;
+  readonly idat: Uint8Array | readonly Uint8Array[];
   readonly plte?: Uint8Array;
   readonly trns?: Uint8Array;
   readonly interlace?: number;
@@ -38,7 +38,9 @@ const buildPng = (opts: SyntheticPngOptions): Uint8Array => {
   const parts: Uint8Array[] = [sig, makeChunk('IHDR', ihdr)];
   if (opts.plte) parts.push(makeChunk('PLTE', opts.plte));
   if (opts.trns) parts.push(makeChunk('tRNS', opts.trns));
-  parts.push(makeChunk('IDAT', opts.idat), makeChunk('IEND', new Uint8Array(0)));
+  const idatChunks = opts.idat instanceof Uint8Array ? [opts.idat] : opts.idat;
+  for (const chunk of idatChunks) parts.push(makeChunk('IDAT', chunk));
+  parts.push(makeChunk('IEND', new Uint8Array(0)));
   const total = parts.reduce((sum, p) => sum + p.length, 0);
   const out = new Uint8Array(total);
   let pos = 0;
@@ -365,4 +367,131 @@ for (const bitDepth of [1, 2, 4, 8] as const) {
       `pixel mismatch at bitDepth=${bitDepth} pixel=${i}`,
     );
   }
+}
+
+// 8. Multi-IDAT streaming roundtrip and pre-inflation compressed/chunk/peak budget enforcement
+{
+  // 8a. Valid multi-IDAT roundtrip across uneven chunks and an empty IDAT chunk
+  const width = 9;
+  const height = 4;
+  const raw = new Uint8Array((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * (width * 4 + 1);
+    raw[rowOff] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const p = rowOff + 1 + x * 4;
+      raw[p] = (x * 23 + y * 11) & 0xff;
+      raw[p + 1] = (x * 41 + y * 17) & 0xff;
+      raw[p + 2] = (x * 59 + y * 29) & 0xff;
+      raw[p + 3] = 200 + ((x + y) % 55);
+    }
+  }
+  const zlib = new Uint8Array(deflateSync(raw));
+  const multiIdatPng = buildPng({
+    width,
+    height,
+    bitDepth: 8,
+    colorType: 6,
+    idat: [
+      zlib.subarray(0, 1),
+      new Uint8Array(0),
+      zlib.subarray(1, 5),
+      zlib.subarray(5, Math.floor(zlib.length / 2)),
+      zlib.subarray(Math.floor(zlib.length / 2)),
+    ],
+  });
+  const decodedMulti = decodePngBytesRgba(multiIdatPng);
+  assert.ok(decodedMulti !== null, 'expected valid multi-IDAT PNG to decode');
+  assert.equal(decodedMulti.width, width);
+  assert.equal(decodedMulti.height, height);
+  for (let y = 0; y < height; y += 1) {
+    const srcStart = y * (width * 4 + 1) + 1;
+    const dstStart = y * width * 4;
+    assert.deepEqual(
+      [...decodedMulti.rgba.subarray(dstStart, dstStart + width * 4)],
+      [...raw.subarray(srcStart, srcStart + width * 4)],
+    );
+  }
+
+  // 8b. Multi-IDAT chunk-count ceiling on a small 1x1 image (16,384 allowed vs 16,385 rejected)
+  const smallZlib = new Uint8Array(deflateSync(new Uint8Array([0, 10, 20, 30, 255])));
+  const emptyChunk = new Uint8Array(0);
+  const atChunkLimit = [smallZlib, ...Array.from({ length: 16_383 }, () => emptyChunk)];
+  const decodedChunkLimit = decodePngBytesRgba(
+    buildPng({
+      width: 1,
+      height: 1,
+      bitDepth: 8,
+      colorType: 6,
+      idat: atChunkLimit,
+    }),
+  );
+  assert.ok(decodedChunkLimit !== null);
+  assert.deepEqual([...decodedChunkLimit.rgba], [10, 20, 30, 255]);
+  assert.equal(
+    decodePngBytesRgba(
+      buildPng({
+        width: 1,
+        height: 1,
+        bitDepth: 8,
+        colorType: 6,
+        idat: [...atChunkLimit, emptyChunk],
+      }),
+    ),
+    null,
+  );
+
+  // 8c. Multi-IDAT compressed byte ceiling on a small 1x1 image (64 MiB allowed vs 64 MiB + 1 rejected)
+  const maxIdatBytes = 64 * 1024 * 1024;
+  const padAtLimit = new Uint8Array(maxIdatBytes - smallZlib.length);
+  const decodedCompressedLimit = decodePngBytesRgba(
+    buildPng({
+      width: 1,
+      height: 1,
+      bitDepth: 8,
+      colorType: 6,
+      idat: [smallZlib, padAtLimit],
+    }),
+  );
+  assert.ok(decodedCompressedLimit !== null);
+  assert.deepEqual([...decodedCompressedLimit.rgba], [10, 20, 30, 255]);
+  assert.equal(
+    decodePngBytesRgba(
+      buildPng({
+        width: 1,
+        height: 1,
+        bitDepth: 8,
+        colorType: 6,
+        idat: [smallZlib, padAtLimit, new Uint8Array(1)],
+      }),
+    ),
+    null,
+  );
+
+  // 8d. Multi-IDAT compressed input + inflater growth overlap enforced against maxPeakBytes (144 MiB)
+  const rgba4kZlib = new Uint8Array(deflateSync(new Uint8Array((4096 * 4 + 1) * 4096)));
+  const withinPeakPad = new Uint8Array(15 * 1024 * 1024);
+  const decodedWithinPeak = decodePngBytesRgba(
+    buildPng({
+      width: 4096,
+      height: 4096,
+      bitDepth: 8,
+      colorType: 6,
+      idat: [rgba4kZlib, withinPeakPad],
+    }),
+  );
+  assert.ok(decodedWithinPeak !== null);
+  assert.equal(decodedWithinPeak.rgba.byteLength, MAX_PIXELS * 4);
+  assert.equal(
+    decodePngBytesRgba(
+      buildPng({
+        width: 4096,
+        height: 4096,
+        bitDepth: 8,
+        colorType: 6,
+        idat: [rgba4kZlib, withinPeakPad, new Uint8Array(1024 * 1024)],
+      }),
+    ),
+    null,
+  );
 }

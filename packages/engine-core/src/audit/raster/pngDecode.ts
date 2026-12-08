@@ -13,8 +13,9 @@ interface HuffTable {
 }
 
 interface BitReader {
-  readonly data: Uint8Array;
-  pos: number;
+  readonly parts: readonly Uint8Array[];
+  partIdx: number;
+  partPos: number;
   bitBuf: number;
   bitCount: number;
 }
@@ -60,10 +61,19 @@ const FIXED_LIT = (() => {
 
 const FIXED_DIST = buildHuff(new Uint8Array(32).fill(5));
 
+const readByte = (r: BitReader): number => {
+  while (r.partIdx < r.parts.length) {
+    const part = r.parts[r.partIdx]!;
+    if (r.partPos < part.length) return part[r.partPos++]!;
+    r.partIdx += 1;
+    r.partPos = 0;
+  }
+  throw new Error('Unexpected end of DEFLATE stream.');
+};
+
 const readBit = (r: BitReader): number => {
   if (r.bitCount === 0) {
-    if (r.pos >= r.data.length) throw new Error('Unexpected end of DEFLATE stream.');
-    r.bitBuf = r.data[r.pos++]!;
+    r.bitBuf = readByte(r);
     r.bitCount = 8;
   }
   const bit = r.bitBuf & 1;
@@ -171,26 +181,21 @@ const inflateHuffmanBlock = (
 const inflateStoredBlock = (r: BitReader, out: InflateOut): void => {
   r.bitBuf = 0;
   r.bitCount = 0;
-  if (r.pos + 4 > r.data.length) throw new Error('Truncated DEFLATE stored block header.');
-  const len = r.data[r.pos]! | (r.data[r.pos + 1]! << 8);
-  const nlen = r.data[r.pos + 2]! | (r.data[r.pos + 3]! << 8);
+  const len = readByte(r) | (readByte(r) << 8);
+  const nlen = readByte(r) | (readByte(r) << 8);
   if ((len ^ nlen) !== 0xffff) throw new Error('Corrupted DEFLATE stored block length.');
-  r.pos += 4;
-  if (r.pos + len > r.data.length) throw new Error('Truncated DEFLATE stored block payload.');
-  if (out.len + len > out.maxBytes) {
-    throw new Error('DEFLATE stream exceeds expected image size.');
-  }
-  for (let i = 0; i < len; i += 1) appendByte(out, r.data[r.pos++]!);
+  if (out.len + len > out.maxBytes) throw new Error('DEFLATE stream exceeds expected image size.');
+  for (let i = 0; i < len; i += 1) appendByte(out, readByte(r));
 };
 
-const inflateZlib = (zlib: Uint8Array, maxBytes: number): Uint8Array => {
-  if (zlib.length < 6) throw new Error('Truncated zlib stream.');
-  const reader: BitReader = { data: zlib, pos: 2, bitBuf: 0, bitCount: 0 };
-  const out: InflateOut = {
-    data: new Uint8Array(Math.min(1024, Math.max(1, maxBytes))),
-    len: 0,
-    maxBytes,
-  };
+const inflateZlib = (parsed: ParsedPngChunks, maxBytes: number): Uint8Array => {
+  if (parsed.idatBytes < 6) throw new Error('Truncated zlib stream.');
+  const { idatParts: parts } = parsed;
+  const reader: BitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0 };
+  readByte(reader);
+  readByte(reader);
+  const data = new Uint8Array(Math.min(1024, Math.max(1, maxBytes)));
+  const out: InflateOut = { data, len: 0, maxBytes };
   let final = 0;
   while (final === 0) {
     final = readBit(reader);
@@ -243,6 +248,18 @@ const unfilterRow = (
 const isStandardIhdr = (payload: Uint8Array): boolean =>
   payload[10] === 0 && payload[11] === 0 && payload[12] === 0;
 
+/**
+ * Canonical memory budget enforced before zlib inflation or pixel allocation:
+ * 4096x4096 pixels, 64 MiB RGBA8, 16,384 IDAT chunks, 64 MiB compressed IDAT, 144 MiB peak.
+ */
+const PNG_DECODE_BUDGET = {
+  maxPixels: 4096 * 4096,
+  maxRgbaBytes: 4096 * 4096 * 4,
+  maxIdatChunks: 16_384,
+  maxIdatBytes: 64 * 1024 * 1024,
+  maxPeakBytes: 144 * 1024 * 1024,
+} as const;
+
 type ParsedPngChunks = {
   readonly width: number;
   readonly height: number;
@@ -251,10 +268,28 @@ type ParsedPngChunks = {
   readonly plte: Uint8Array | null;
   readonly trns: Uint8Array | null;
   readonly idatParts: readonly Uint8Array[];
+  readonly idatBytes: number;
 };
 
+const appendIdatChunk = (
+  parts: Uint8Array[],
+  total: number,
+  payload: Uint8Array,
+): number | null => {
+  const next = total + payload.length;
+  if (parts.length >= PNG_DECODE_BUDGET.maxIdatChunks || next > PNG_DECODE_BUDGET.maxIdatBytes)
+    return null;
+  parts.push(payload);
+  return next;
+};
+
+const hasPngHeader = (bytes: Uint8Array): boolean =>
+  bytes.length >= 33 && bytes[0] === 137 && bytes[1] === 80;
+
+const isIhdrChunk = (kind: string, len: number): boolean => kind === 'IHDR' && len === 13;
+
 const parsePngChunks = (bytes: Uint8Array): ParsedPngChunks | null => {
-  if (bytes.length < 33 || bytes[0] !== 137 || bytes[1] !== 80) return null;
+  if (!hasPngHeader(bytes)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let width = 0;
   let height = 0;
@@ -264,9 +299,10 @@ const parsePngChunks = (bytes: Uint8Array): ParsedPngChunks | null => {
   let plte: Uint8Array | null = null;
   let trns: Uint8Array | null = null;
   const idatParts: Uint8Array[] = [];
-  let offset = 8;
-  while (offset + 12 <= bytes.length) {
+  let idatBytes = 0;
+  for (let offset = 8; offset + 12 <= bytes.length;) {
     const len = view.getUint32(offset);
+    if (len > bytes.length - offset - 12) return null;
     const kind = String.fromCharCode(
       bytes[offset + 4]!,
       bytes[offset + 5]!,
@@ -274,7 +310,8 @@ const parsePngChunks = (bytes: Uint8Array): ParsedPngChunks | null => {
       bytes[offset + 7]!,
     );
     const payload = bytes.subarray(offset + 8, offset + 8 + len);
-    if (kind === 'IHDR' && len === 13) {
+    if (kind === 'IEND') break;
+    if (isIhdrChunk(kind, len)) {
       width = view.getUint32(offset + 8);
       height = view.getUint32(offset + 12);
       bitDepth = payload[8]!;
@@ -282,25 +319,17 @@ const parsePngChunks = (bytes: Uint8Array): ParsedPngChunks | null => {
       validIhdr = isStandardIhdr(payload);
     } else if (kind === 'PLTE') plte = payload;
     else if (kind === 'tRNS') trns = payload;
-    else if (kind === 'IDAT') idatParts.push(payload);
-    else if (kind === 'IEND') break;
+    else if (kind === 'IDAT') {
+      const next = appendIdatChunk(idatParts, idatBytes, payload);
+      if (next === null) return null;
+      idatBytes = next;
+    }
     offset += 12 + len;
   }
-  if (!validIhdr) return null;
-  return { width, height, colorType, bitDepth, plte, trns, idatParts };
+  return validIhdr
+    ? { width, height, colorType, bitDepth, plte, trns, idatParts, idatBytes }
+    : null;
 };
-
-/**
- * Canonical memory budget for PNG decoding enforced before zlib inflation or pixel allocation:
- * - maxPixels: 4096 * 4096 (16,777,216 pixels, aligned with texture/atlas ceilings)
- * - maxRgbaBytes: 64 MiB final RGBA8 output buffer
- * - maxPeakBytes: 144 MiB combined simultaneous live buffers (inflated scanlines + scratch rows + RGBA)
- */
-const PNG_DECODE_BUDGET = {
-  maxPixels: 4096 * 4096,
-  maxRgbaBytes: 4096 * 4096 * 4,
-  maxPeakBytes: 144 * 1024 * 1024,
-} as const;
 
 type PngDecodePlan = {
   readonly rowBytes: number;
@@ -326,30 +355,41 @@ const scanlineLayout = (
   return null;
 };
 
-const scratchRowBytes = (colorType: number, height: number, rowBytes: number): number => {
-  if (colorType === 6) return 0;
-  return height > 1 ? rowBytes * 2 : rowBytes;
+const scratchRowBytes = (colorType: number, height: number, rowBytes: number): number =>
+  colorType === 6 ? 0 : height > 1 ? rowBytes * 2 : rowBytes;
+
+const inflateGrowthPeakBytes = (expectedBytes: number): number => {
+  let cap = Math.min(1024, Math.max(1, expectedBytes));
+  let prevCap = 0;
+  while (cap < expectedBytes) {
+    prevCap = cap;
+    cap = Math.min(expectedBytes, cap * 2);
+  }
+  return prevCap + cap;
 };
 
 const planPngDecode = (parsed: ParsedPngChunks): PngDecodePlan | null => {
-  const { width, height, colorType, bitDepth, plte } = parsed;
+  const { width, height, colorType, bitDepth, plte, idatBytes } = parsed;
   if (width <= 0 || height <= 0 || (colorType === 3 && plte === null)) return null;
   const layout = scanlineLayout(colorType, bitDepth, width);
   if (layout === null) return null;
   const pixels = width * height;
-  if (!Number.isSafeInteger(pixels) || pixels <= 0 || pixels > PNG_DECODE_BUDGET.maxPixels) {
+  if (!Number.isSafeInteger(pixels) || pixels <= 0 || pixels > PNG_DECODE_BUDGET.maxPixels)
     return null;
-  }
   const rgbaBytes = pixels * 4;
   const expectedBytes = (layout.rowBytes + 1) * height;
-  const peakBytes = expectedBytes + rgbaBytes + scratchRowBytes(colorType, height, layout.rowBytes);
-  const withinBudget =
-    Number.isSafeInteger(expectedBytes) &&
-    expectedBytes > 0 &&
-    Number.isSafeInteger(peakBytes) &&
-    rgbaBytes <= PNG_DECODE_BUDGET.maxRgbaBytes &&
-    peakBytes <= PNG_DECODE_BUDGET.maxPeakBytes;
-  if (!withinBudget) return null;
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0) return null;
+  const peakBytes = Math.max(
+    idatBytes + inflateGrowthPeakBytes(expectedBytes),
+    idatBytes + expectedBytes + rgbaBytes + scratchRowBytes(colorType, height, layout.rowBytes),
+  );
+  if (
+    !Number.isSafeInteger(peakBytes) ||
+    rgbaBytes > PNG_DECODE_BUDGET.maxRgbaBytes ||
+    peakBytes > PNG_DECODE_BUDGET.maxPeakBytes
+  ) {
+    return null;
+  }
   return { rowBytes: layout.rowBytes, bpp: layout.bpp, expectedBytes, rgbaBytes };
 };
 
@@ -418,26 +458,9 @@ const decodeExpandedScanlines = (
     const rgbaBase = y * parsed.width * 4;
     if (parsed.colorType === 2) expandRgbRowToRgba(currRow, rgba, rgbaBase, parsed);
     else expandIndexedRowToRgba(currRow, rgba, rgbaBase, parsed);
-    if (prevRow) {
-      const next = prevRow;
-      prevRow = currRow;
-      currRow = next;
-    }
+    if (prevRow) [prevRow, currRow] = [currRow, prevRow];
   }
   return rgba;
-};
-
-const concatIdatParts = (parts: readonly Uint8Array[]): Uint8Array => {
-  if (parts.length === 1) return parts[0]!;
-  let totalLen = 0;
-  for (const part of parts) totalLen += part.length;
-  const idat = new Uint8Array(totalLen);
-  let pos = 0;
-  for (const part of parts) {
-    idat.set(part, pos);
-    pos += part.length;
-  }
-  return idat;
 };
 
 /** Decode raw PNG bytes into RGBA8 pixels, or null if malformed/unsupported. */
@@ -447,7 +470,7 @@ export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => 
     if (!parsed || parsed.idatParts.length === 0) return null;
     const plan = planPngDecode(parsed);
     if (plan === null) return null;
-    const raw = inflateZlib(concatIdatParts(parsed.idatParts), plan.expectedBytes);
+    const raw = inflateZlib(parsed, plan.expectedBytes);
     if (raw.length < plan.expectedBytes) return null;
     const rgba =
       parsed.colorType === 6
