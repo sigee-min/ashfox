@@ -7,9 +7,21 @@ import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { InteriorRoomOp } from './interiorDef';
 
 export const MAX_STRUCTURE_DIM = 96;
-export const MAX_STRUCTURE_VOLUME = 131_072;
+const MAX_STRUCTURE_VOLUME = 131_072;
 export const MAX_STRUCTURE_OPS = 16_384;
 export const DEFAULT_DATA_VERSION = 3955;
+
+export const STRUCTURE_BOUNDS_EXPECTED = `size within 1..${MAX_STRUCTURE_DIM} and volume <= ${MAX_STRUCTURE_VOLUME}`;
+
+const isValidStructureDim = (n: number): boolean =>
+  Number.isSafeInteger(n) && n >= 1 && n <= MAX_STRUCTURE_DIM;
+
+export const computeValidatedStructureVolume = (size: IntVec3): number | null => {
+  const [w, h, d] = size;
+  if (!isValidStructureDim(w) || !isValidStructureDim(h) || !isValidStructureDim(d)) return null;
+  const volume = w * h * d;
+  return Number.isSafeInteger(volume) && volume <= MAX_STRUCTURE_VOLUME ? volume : null;
+};
 
 /** Declared civic role of a building, the one authority settlements plan placement from. */
 export const STRUCTURE_ROLES = [

@@ -1,5 +1,7 @@
 import {
+  STRUCTURE_BOUNDS_EXPECTED,
   StructureInputError,
+  computeValidatedStructureVolume,
   type BlockRotation,
   type IntVec3,
   type MirrorAxis,
@@ -79,6 +81,34 @@ export const failEval = (file: string, code: string, message: string): never => 
   });
 };
 
+const resolveValidatedGridBounds = (
+  rootPath: string,
+  rawSize: IntVec3,
+  originY: number,
+): { readonly size: IntVec3; readonly volume: number } => {
+  if (!Number.isSafeInteger(originY) || originY > 0) {
+    throw new StructureInputError({
+      code: 'structure.size',
+      file: rootPath,
+      pointer: 'build',
+      expected: STRUCTURE_BOUNDS_EXPECTED,
+      actual: `invalid subterranean originY ${originY}`,
+    });
+  }
+  const size: IntVec3 = originY < 0 ? [rawSize[0], rawSize[1] - originY, rawSize[2]] : rawSize;
+  const volume = computeValidatedStructureVolume(size);
+  if (volume === null) {
+    throw new StructureInputError({
+      code: 'structure.size',
+      file: rootPath,
+      pointer: 'build',
+      expected: STRUCTURE_BOUNDS_EXPECTED,
+      actual: `(${size[0]}, ${size[1]}, ${size[2]}) with originY ${originY}`,
+    });
+  }
+  return { size, volume };
+};
+
 export const createEvalState = (
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
@@ -87,9 +117,7 @@ export const createEvalState = (
   originY = 0,
 ): EvalState => {
   const root = units.get(rootPath)!;
-  const rawSize = root.size!;
-  const size: IntVec3 = originY < 0 ? [rawSize[0], rawSize[1] - originY, rawSize[2]] : rawSize;
-  const volume = size[0] * size[1] * size[2];
+  const { size, volume } = resolveValidatedGridBounds(rootPath, root.size!, originY);
   return {
     rootPath,
     units,
