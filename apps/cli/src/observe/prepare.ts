@@ -16,6 +16,7 @@ import {
   SourceFailureError,
   workspaceFailures,
   encodeCanonicalPng,
+  evaluateSpriteQuality,
   inspectNativeSource,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
@@ -182,9 +183,13 @@ const prepareSprite = (
     profile: product.sprite.profile,
     png: product.sprite.png,
     rgba: product.sprite.raster.rgba.copy(),
+    audit: evaluateSpriteQuality({
+      profile: product.sprite.profile,
+      raster: product.sprite.raster,
+      telemetry: product.sprite.telemetry,
+    }),
     receipt: product.sprite.receipt,
     evidence: product.sprite.evidence,
-    telemetry: product.sprite.telemetry,
     stages: {
       silhouette: encodeCanonicalPng(product.sprite.stages.silhouette),
       shade: encodeCanonicalPng(product.sprite.stages.shade),

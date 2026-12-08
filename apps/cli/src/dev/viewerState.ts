@@ -6,7 +6,6 @@ import {
   collectInspectRefs,
   emitVfxGlb,
   evaluateAssetQuality,
-  evaluateSpriteQuality,
 } from '@ashfox/engine-core';
 import type { DevViewerState } from '@ashfox/render-core';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
@@ -26,24 +25,7 @@ const computeAuditScore = (prepared: ReturnType<typeof prepare>): number | null 
   }
   if (product?.kind === 'structure') return Number(product.structure.audit.score.toFixed(2));
   if (product?.kind === 'world') return Number(product.audit.score.toFixed(2));
-  if (prepared.sprite) {
-    const s = prepared.sprite;
-    const report = evaluateSpriteQuality({
-      profile: s.profile,
-      raster: {
-        width: s.receipt.width,
-        height: s.receipt.height,
-        rgba: {
-          length: s.rgba.length,
-          at: (i: number) => s.rgba[i],
-          copy: () => new Uint8Array(s.rgba),
-          [Symbol.iterator]: () => s.rgba[Symbol.iterator](),
-        },
-      },
-      telemetry: s.telemetry,
-    });
-    return Number(report.score.toFixed(2));
-  }
+  if (prepared.sprite) return Number(prepared.sprite.audit.score.toFixed(2));
   if (product?.kind === 'sound' && product.sounds.length > 0) {
     return Number(evaluateSoundQuality(product.sounds).score.toFixed(2));
   }

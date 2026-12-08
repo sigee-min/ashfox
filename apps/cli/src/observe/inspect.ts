@@ -8,10 +8,8 @@ import {
   encodeCanonicalPng,
   evaluateAssetQuality,
   evaluateGlbPerformance,
-  evaluateSpriteQuality,
   rasterizeTexture,
   type AuditReport,
-  type CanonicalTextureRaster,
 } from '@ashfox/engine-core';
 import type { Prepared } from './contract';
 
@@ -150,17 +148,6 @@ const inspectDocument = async (
   ...buildStructureInspectFields(asset),
 });
 
-export const toSpriteRaster = (s: NonNullable<Prepared['sprite']>): CanonicalTextureRaster => ({
-  width: s.receipt.width,
-  height: s.receipt.height,
-  rgba: {
-    length: s.rgba.length,
-    at: (i: number) => s.rgba[i],
-    copy: () => new Uint8Array(s.rgba),
-    [Symbol.iterator]: () => s.rgba[Symbol.iterator](),
-  },
-});
-
 const inspectCompiledProduct = (
   asset: Prepared,
   summary: Record<string, unknown>,
@@ -214,11 +201,6 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
   const summary = asset.products ? { sourceHash: asset.revision, products: asset.products } : {};
   if (asset.document) return inspectDocument(asset, asset.document, summary);
   if (asset.sprite) {
-    const audit = evaluateSpriteQuality({
-      profile: asset.sprite.profile,
-      raster: toSpriteRaster(asset.sprite),
-      telemetry: asset.sprite.telemetry,
-    });
     return {
       ...summary,
       kind: 'sprite',
@@ -226,7 +208,7 @@ export const inspect = async (asset: Prepared): Promise<unknown> => {
       declarations: asset.declarations,
       receipt: asset.sprite.receipt,
       evidence: asset.sprite.evidence,
-      audit,
+      audit: asset.sprite.audit,
     };
   }
   if (asset.product) return inspectCompiledProduct(asset, summary, asset.product);
