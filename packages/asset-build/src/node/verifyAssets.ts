@@ -1,6 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
-import { pcmStatistics, verifyPcm } from '../bundle/audio';
+import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { AssetMetadata, CatalogAsset, FileRecord } from '../bundle/contract';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
@@ -86,8 +86,7 @@ const verifySoundCoverage = (
     const file = wavByVariant.get(variant.id);
     if (!file) return fail('Missing sound WAV');
     const pcm = readCachedBytes(contained(directory, file.path), cache);
-    verifyPcm(pcm, variant.frames, variant.channels);
-    const stats = pcmStatistics(pcm, variant.frames, variant.channels);
+    const stats = measureVerifiedPcm(pcm, variant.frames, variant.channels);
     for (const key of ['peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta'] as const) {
       if (stats[key] !== variant[key]) fail('Audio statistics do not match PCM');
     }
