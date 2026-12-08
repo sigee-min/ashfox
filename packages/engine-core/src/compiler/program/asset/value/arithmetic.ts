@@ -1,6 +1,7 @@
 import { freeze } from '../../../../immutable';
 import type { ProgramBinaryOperator } from '../../../../project/program/syntax/contract';
 import {
+  assetExactDivisor,
   assetExactNumber,
   AssetValueNumericLimitError,
   isAssetExactNumberInput,
@@ -73,6 +74,31 @@ const normalize = (
   }
 };
 
+type ExactFraction = Pick<AssetExactNumber, 'numerator' | 'denominator'>;
+
+/** Multiplies after cancelling cross factors, so only the reduced result spends the budget. */
+export const assetExactProduct = (
+  left: ExactFraction,
+  right: ExactFraction,
+  unit: AssetExactNumber['unit'],
+): ExactResult => {
+  const outer = assetExactDivisor(left.numerator, right.denominator);
+  const inner = assetExactDivisor(right.numerator, left.denominator);
+  return normalize(
+    (left.numerator / outer) * (right.numerator / inner),
+    (left.denominator / inner) * (right.denominator / outer),
+    unit,
+  );
+};
+
+/** Divides by a nonzero exact value through the reduced product. */
+export const assetExactQuotient = (
+  left: ExactFraction,
+  right: ExactFraction,
+  unit: AssetExactNumber['unit'],
+): ExactResult =>
+  assetExactProduct(left, { numerator: right.denominator, denominator: right.numerator }, unit);
+
 /** Rejects a normalized plain result that is not an exact integer. */
 const integralPlain = (result: ExactResult, message: string): ExactResult => {
   if (!result.ok) return result;
@@ -111,12 +137,10 @@ const product: ExactOperation = (_operator, left, right) => {
       'asset.value.invalid-operator',
       'Multiplication may have at most one dimensional operand.',
     );
-  const normalized = normalize(
-    left.numerator * right.numerator,
-    left.denominator * right.denominator,
-    productUnit(left.unit, right.unit),
+  return integralPlain(
+    assetExactProduct(left, right, productUnit(left.unit, right.unit)),
+    PLAIN_INTEGER_MESSAGE,
   );
-  return integralPlain(normalized, PLAIN_INTEGER_MESSAGE);
 };
 
 const quotientUnit = (
@@ -136,12 +160,10 @@ const quotient: ExactOperation = (_operator, left, right) => {
       'asset.value.unit-mismatch',
       'Division requires a plain divisor or matching units.',
     );
-  const normalized = normalize(
-    left.numerator * right.denominator,
-    left.denominator * right.numerator,
-    quotientUnit(left.unit, right.unit),
+  return integralPlain(
+    assetExactQuotient(left, right, quotientUnit(left.unit, right.unit)),
+    'A plain division result must be an exact integer.',
   );
-  return integralPlain(normalized, 'A plain division result must be an exact integer.');
 };
 
 const remainder: ExactOperation = (_operator, left, right) => {

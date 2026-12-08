@@ -8,7 +8,7 @@ import {
   type AssetValue,
   type AssetVectorValue,
 } from './contract';
-import type { AssetOperationResult } from './arithmetic';
+import { assetExactProduct, type AssetOperationResult } from './arithmetic';
 
 type DesignCall = 'texels' | 'mirror_x' | 'mirror_y' | 'mirror_z' | 'box_origin';
 
@@ -37,15 +37,12 @@ const evaluateTexels = (args: readonly AssetValue[]): AssetOperationResult<Asset
   }
   const point = args[0] as AssetNumberValue;
   const second = args[1] as AssetNumberValue;
-  const value = assetExactNumber(
-    point.value.numerator * second.value.numerator,
-    point.value.denominator,
-    'texel',
-  );
-  if (value.denominator !== 1n) {
+  const texels = assetExactProduct(point.value, second.value, 'texel');
+  if (!texels.ok) return texels;
+  if (texels.value.denominator !== 1n) {
     return fail('texels conversion must land exactly on the pixel grid.');
   }
-  return Object.freeze({ ok: true, value: assetNumberValue(value) });
+  return Object.freeze({ ok: true, value: assetNumberValue(texels.value) });
 };
 
 const boxOriginAxis = (
