@@ -9,6 +9,9 @@ import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from '.
 import { solidBlockForStair } from '../tiles/stairSolid';
 import { isStairOrSlab } from './blockShape';
 
+export const pitchStepY = (pitch: RoofOpInput['pitch'], level: number): number =>
+  pitch === 'shallow' ? Math.floor(level / 2) : pitch === 'steep' ? level * 2 : level;
+
 const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'west',
   west: 'south',
@@ -360,9 +363,6 @@ export const emitUnderEaves = (
   }
 };
 
-const rakeStepY = (pitch: RoofOpInput['pitch'], lvl: number): number =>
-  pitch === 'shallow' ? Math.floor(lvl / 2) : pitch === 'steep' ? lvl * 2 : lvl;
-
 const emitRakeSlice = (
   u: number,
   minY: number,
@@ -376,7 +376,7 @@ const emitRakeSlice = (
   soffitPut: VoxelSetter,
 ): void => {
   for (let level = 1; level < half; level += 1) {
-    const y = minY + rakeStepY(op.pitch, level);
+    const y = minY + pitchStepY(op.pitch, level);
     if (y > maxY) break;
     if (
       emitRakeColumnPair(
