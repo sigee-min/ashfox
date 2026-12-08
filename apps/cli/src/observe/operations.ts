@@ -128,13 +128,29 @@ const structurePayload = (
   };
 };
 
+const modelMediaPayload = (asset: Prepared): unknown => {
+  const glbMeta =
+    asset.product?.kind === 'model'
+      ? {
+          hooks: asset.product.hooks,
+          rigContract: asset.product.telemetry?.rigContract,
+          rigSockets: asset.product.telemetry?.rigSockets,
+        }
+      : undefined;
+  return {
+    document: asset.document,
+    ...(glbMeta ? { glbMeta } : {}),
+    ...(asset.equipment ? { equipment: asset.equipment } : {}),
+  };
+};
+
 const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
   if (asset.document) {
     if (v.texture) return { png: resolveTexture(asset.document, v.texture) };
     if (asset.product?.kind === 'structure') {
       return structurePayload(asset.product.structure, v);
     }
-    return { document: asset.document };
+    return modelMediaPayload(asset);
   }
   if (asset.sprite)
     return {
@@ -249,6 +265,8 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
   assertSheetOptions(asset, v, gif);
   if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
+  if (asset.kind !== 'model' && asset.equipment)
+    throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
   if (asset.kind !== 'sprite' && v.stage !== 'final')
     throw new BuildFailure('observe.option', 'stage requires a sprite source', 2);
   if (asset.kind !== 'sound' && v.variant !== undefined)

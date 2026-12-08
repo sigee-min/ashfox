@@ -3,7 +3,12 @@ import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core'
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { planReplayFrames, replayClipTime, STILL_FRAME_PLAN } from '../capture/replayTiming';
-import { loadModelGlbScene, type GlbModelHandle } from '../glbModel';
+import {
+  loadModelGlbScene,
+  type GlbModelHandle,
+  type ModelEquipmentInput,
+  type ModelGlbMetaOptions,
+} from '../glbModel';
 import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { ViewOptions } from './contract';
 import {
@@ -214,6 +219,8 @@ export const captureModelFlipbook = async (
   model: ProjectDocument,
   v: ViewOptions,
   clip: ProjectDocument['animations'][string] | undefined,
+  equipment?: Readonly<Record<string, ModelEquipmentInput>>,
+  glbMeta?: ModelGlbMetaOptions,
 ): Promise<{ mime: string; data: string }> => {
   const tileW = Math.max(16, Math.floor(v.width / 4));
   const tileH = Math.max(16, Math.floor(v.height / 4));
@@ -224,6 +231,8 @@ export const captureModelFlipbook = async (
     showSkeleton: v.skeleton,
     showTextures: v.textures,
     showWireframe: v.wireframe,
+    glbMeta,
+    equipment,
   });
   const surface = createCaptureSurface({
     width: tileW,

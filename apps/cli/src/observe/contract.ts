@@ -8,11 +8,13 @@ import type {
   SpriteProduct,
   evaluateSpriteQuality,
 } from '@ashfox/engine-core';
+import type { ModelEquipmentInput } from '@ashfox/render-core';
 export interface SourceInput {
   readonly file?: string;
   readonly source?: string;
   readonly name?: string;
   readonly files?: Readonly<Record<string, string>>;
+  readonly equipment?: Readonly<Record<string, string>>;
 }
 export interface PrepareOptions {
   readonly spriteAudit?: boolean;
@@ -30,6 +32,7 @@ export interface Prepared {
   readonly product?: DirectoryProduct;
   readonly project?: AssetProject;
   readonly document?: ProjectDocument;
+  readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
   readonly sprite?: {
     readonly profile: SpriteProfile;
     readonly png: Uint8Array;

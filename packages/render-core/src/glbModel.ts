@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { compileModelGlbBytes, type ProjectDocument, type TextureAsset } from '@ashfox/engine-core';
+import {
+  compileModelGlbBytes,
+  type CompileModelGlbOptions,
+  type ProjectDocument,
+  type TextureAsset,
+} from '@ashfox/engine-core';
 
 type TexturePbrMaterial = NonNullable<TextureAsset['pbr']>;
 type TexturePbrMapRaster = NonNullable<TexturePbrMaterial['baseColor']>;
@@ -12,13 +17,33 @@ import {
 } from './expressionPose';
 import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } from './glbLoad';
 import {
+  alignEquipNodeToMount,
+  readAshfoxArmorMeta,
+  readAshfoxRigMeta,
+  validateEquipBinding,
+} from '../../../library/sdk/three/v185/armor';
+import {
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
 } from '../../../library/sdk/three/v185/glbPrepare';
+import { collectAnchors, resolveSocketMount } from '../../../library/sdk/three/v185/helpers';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 
 const VOXEL_UNITS_PER_METER = 16;
+
+export type ModelEquipmentInput =
+  | { readonly kind: 'glb'; readonly bytes: Uint8Array }
+  | {
+      readonly kind: 'document';
+      readonly document: ProjectDocument;
+      readonly glbMeta?: Pick<CompileModelGlbOptions, 'hooks' | 'rigContract' | 'rigSockets'>;
+    };
+
+export type ModelGlbMetaOptions = Pick<
+  CompileModelGlbOptions,
+  'hooks' | 'rigContract' | 'rigSockets'
+>;
 
 interface LoadModelGlbOptions {
   readonly showSkeleton?: boolean;
@@ -27,6 +52,8 @@ interface LoadModelGlbOptions {
   readonly untexturedColor?: string;
   readonly preservePartNodes?: boolean;
   readonly voxelScale?: boolean;
+  readonly glbMeta?: ModelGlbMetaOptions;
+  readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
 }
 
 export interface GlbModelHandle {
@@ -137,9 +164,69 @@ export const compileRenderModelGlb = async (
     preservePartNodes: options.preservePartNodes,
   });
 
+const loadEquipmentGlbBytes = async (input: ModelEquipmentInput): Promise<Uint8Array> =>
+  input.kind === 'glb'
+    ? reviveTransportBytes(input.bytes)
+    : compileModelGlbBytes(reviveTransportDocument(input.document), {
+        includeLods: false,
+        ...input.glbMeta,
+      });
+
+const mountModelEquipment = async (
+  hostScene: THREE.Object3D,
+  equipment: Readonly<Record<string, ModelEquipmentInput>>,
+): Promise<void> => {
+  const entries = Object.entries(equipment).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (entries.length === 0) return;
+  const hostAnchors = collectAnchors(hostScene);
+  const hostRig = readAshfoxRigMeta(hostScene);
+  for (const [slot] of entries) resolveSocketMount(hostAnchors, slot);
+  const staged: {
+    readonly mount: THREE.Object3D;
+    readonly scene: THREE.Object3D;
+    readonly anchors: Record<string, THREE.Object3D>;
+  }[] = [];
+  try {
+    for (const [slot, source] of entries) {
+      const pieceGltf = await parseGlbBytes(await loadEquipmentGlbBytes(source));
+      prepareAshfoxTemplate(pieceGltf.scene);
+      const mount = hostAnchors[slot]!;
+      const anchors = collectAnchors(pieceGltf.scene);
+      staged.push({ mount, scene: pieceGltf.scene, anchors });
+      validateEquipBinding(
+        hostAnchors,
+        hostRig,
+        slot,
+        readAshfoxArmorMeta(pieceGltf.scene, undefined, slot),
+      );
+    }
+  } catch (err) {
+    for (const item of staged) disposeGlbTree(item.scene);
+    throw err;
+  }
+  for (const item of staged) {
+    item.mount.add(item.scene);
+    alignEquipNodeToMount(item.scene, item.anchors);
+  }
+};
+
+const mountEquipmentOrDispose = async (
+  scene: THREE.Object3D,
+  equipment: Readonly<Record<string, ModelEquipmentInput>> | undefined,
+): Promise<void> => {
+  if (!equipment) return;
+  try {
+    await mountModelEquipment(scene, equipment);
+  } catch (err) {
+    disposeGlbTree(scene);
+    throw err;
+  }
+};
+
 /**
  * Compiles `document` through canonical `.glb` (`compileModelGlbBytes` -> `GLTFLoader` ->
- * `prepareAshfoxTemplate`), applies optional debug overlays, and drives clips via `THREE.AnimationMixer`.
+ * `prepareAshfoxTemplate`), mounts optional equipment fail-closed via the shared Three.js SDK
+ * armor validator/aligner, applies optional debug overlays, and drives clips via `THREE.AnimationMixer`.
  */
 export const loadModelGlbScene = async (
   document: ProjectDocument,
@@ -149,6 +236,7 @@ export const loadModelGlbScene = async (
   const glbBytes = await compileModelGlbBytes(resolvedDoc, {
     includeLods: false,
     preservePartNodes: options.preservePartNodes,
+    ...options.glbMeta,
   });
   const gltf = await parseGlbBytes(glbBytes);
   prepareAshfoxTemplate(gltf.scene);
@@ -157,10 +245,11 @@ export const loadModelGlbScene = async (
   root.name = 'ashfoxGlbModelRoot';
   if (voxelScale) gltf.scene.scale.setScalar(VOXEL_UNITS_PER_METER);
   root.add(gltf.scene);
-
   const rests = captureNodeRests(gltf.scene);
   const variants = collectGltfExpressionVariants(gltf.scene);
   resetGltfExpressionVariants(variants);
+  await mountEquipmentOrDispose(gltf.scene, options.equipment);
+
   const overlay = decorateAshfoxSceneOverlay(gltf.scene, {
     document: resolvedDoc,
     showSkeleton: options.showSkeleton,

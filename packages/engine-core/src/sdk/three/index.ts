@@ -27,6 +27,7 @@ const THREE_MODULE_ORDER: readonly string[] = [
   'shaderHeaders.ts',
   'worldAtmoMath.ts',
   'worldWaterMath.ts',
+  'armor.ts',
   'helpers.ts',
   'glbPrepare.ts',
   'armIk.ts',

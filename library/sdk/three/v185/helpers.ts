@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AshfoxEquipError } from './armor';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from './tuning';
 import type {
   AshfoxCameraTarget,
@@ -149,7 +150,11 @@ export function resolveSocketMount(
 ): THREE.Object3D {
   const mount = anchors[socket];
   if (!mount) {
-    throw new Error(`Unknown socket "${socket}": the rig declares no anchor or socket with that id.`);
+    throw new AshfoxEquipError(
+      'equip.unknown-socket',
+      `Unknown socket "${socket}": the rig declares no anchor or socket with that id.`,
+      { socket },
+    );
   }
   return mount;
 }

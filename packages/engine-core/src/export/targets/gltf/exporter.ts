@@ -1,4 +1,6 @@
+import type { HooksDocument } from '../../../hooks/contract';
 import type { ProjectDocument } from '../../../model';
+import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { Sha256Digest } from '../../../project/workspace/contract';
 import { adaptProjectForExport, type ExportAdaptedDocument } from '../../adapter';
@@ -136,10 +138,18 @@ const PREVIEW_BUILD_IDENTITY: AssetBuildIdentity = Object.freeze({
   productHash: ZERO_SHA256,
 });
 
+export interface CompileModelGlbOptions {
+  readonly includeLods?: boolean;
+  readonly preservePartNodes?: boolean;
+  readonly hooks?: HooksDocument;
+  readonly rigContract?: string;
+  readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
+}
+
 /** Compiles a concrete `ProjectDocument` into canonical GLB bytes for observation/preview. */
 export const compileModelGlbBytes = async (
   document: ProjectDocument,
-  options: { readonly includeLods?: boolean; readonly preservePartNodes?: boolean } = {},
+  options: CompileModelGlbOptions = {},
 ): Promise<Uint8Array> => {
   const adapted = adaptProjectForExport(document, {
     target: 'glb',
@@ -149,6 +159,9 @@ export const compileModelGlbBytes = async (
   const bundle = await exportGltfResolved(adapted, PREVIEW_BUILD_IDENTITY, {
     includeLods: options.includeLods ?? false,
     preservePartNodes: options.preservePartNodes,
+    hooks: options.hooks,
+    rigContract: options.rigContract,
+    rigSockets: options.rigSockets,
     resolveBlob: async (ref) => {
       const tex = texturesByKey.get(ref.key);
       if (!tex?.raster) return null;

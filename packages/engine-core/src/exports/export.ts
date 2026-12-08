@@ -11,7 +11,7 @@ export {
   requiredJavaResourcePackFormat,
 } from '../export/compatibility';
 export { exportProductionProjectResolved } from '../export/pipeline/production';
-export { compileModelGlbBytes } from '../export/targets/gltf/exporter';
+export { compileModelGlbBytes, type CompileModelGlbOptions } from '../export/targets/gltf/exporter';
 export {
   compileProjectBundleResolved,
   verifyExportBundleForProject,
