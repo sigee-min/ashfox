@@ -712,6 +712,26 @@
           {
             "name": "mercenary_camp",
             "path": "mercenary_camp.ashfox"
+          },
+          {
+            "name": "modern_corner_cafe",
+            "path": "modern_corner_cafe.ashfox"
+          },
+          {
+            "name": "modern_alley_shophouse",
+            "path": "modern_alley_shophouse.ashfox"
+          },
+          {
+            "name": "modern_midrise_mixed",
+            "path": "modern_midrise_mixed.ashfox"
+          },
+          {
+            "name": "modern_office_tower",
+            "path": "modern_office_tower.ashfox"
+          },
+          {
+            "name": "modern_transit_hub",
+            "path": "modern_transit_hub.ashfox"
           }
         ],
         "modules": [],
@@ -1413,6 +1433,51 @@
       },
       "format": "glb",
       "directory": "dist/structures/hay_barn"
+    },
+    {
+      "name": "modern_corner_cafe",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_corner_cafe"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_corner_cafe"
+    },
+    {
+      "name": "modern_alley_shophouse",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_alley_shophouse"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_alley_shophouse"
+    },
+    {
+      "name": "modern_midrise_mixed",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_midrise_mixed"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_midrise_mixed"
+    },
+    {
+      "name": "modern_office_tower",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_office_tower"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_office_tower"
+    },
+    {
+      "name": "modern_transit_hub",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "modern_transit_hub"
+      },
+      "format": "glb",
+      "directory": "dist/structures/modern_transit_hub"
     },
     {
       "name": "knight_paladin",

@@ -131,8 +131,12 @@ export const siteBoxAt = (
   };
 };
 
-const crowdsNeighbor = (site: SiteBox, other: WorldCompiledPlacement): boolean => {
-  const gap = requiredWallGap(site, other);
+const crowdsNeighbor = (
+  site: SiteBox,
+  other: WorldCompiledPlacement,
+  regime: SitePlanCtx['zoning']['regime'],
+): boolean => {
+  const gap = requiredWallGap(site, other, regime);
   return placementsOverlap(site, {
     ...other,
     footprint: [other.footprint[0] + gap * 2, other.footprint[1] + gap * 2],
@@ -153,8 +157,8 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
   const [cx, cz] = ctx.plazaCenter;
   if (distToPlacementBox(site, cx, cz) < ctx.plazaRadius + 1.5) return 'plaza';
   if (
-    ctx.entries.some((e) => crowdsNeighbor(site, e.placement)) ||
-    ctx.prior.some((p) => crowdsNeighbor(site, p))
+    ctx.entries.some((e) => crowdsNeighbor(site, e.placement, ctx.zoning.regime)) ||
+    ctx.prior.some((p) => crowdsNeighbor(site, p, ctx.zoning.regime))
   ) {
     return 'building';
   }

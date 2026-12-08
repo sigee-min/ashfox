@@ -58,6 +58,10 @@ export interface WorldLivingState {
   readonly sunShafts?: readonly WorldSunShaft[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
+  /** Atmospheric perspective profile; omitted for rural/medieval worlds. */
+  readonly atmosphereProfile?: 'modern_urban';
+  /** Default active dynamic point-light budget; omitted for default 8-light rural/medieval worlds. */
+  readonly maxPointLights?: number;
   /** Smoke, sounds, residents and animals of the settlements; absent in an empty world. */
   readonly life?: WorldLifeState;
 }

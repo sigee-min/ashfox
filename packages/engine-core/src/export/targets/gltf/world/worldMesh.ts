@@ -5,7 +5,12 @@ import {
   type AshfoxSettingsOverride,
 } from '../../../../settings';
 import { emitChunkArchTrims } from './worldArchTrims';
-import { emitDistantWindows } from './worldWindowLod';
+import {
+  classifyModernWindowTone,
+  emitDistantWindows,
+  getWindowToneBuffer,
+  type WindowToneBufferMap,
+} from './worldWindowLod';
 import { emitWorldGlass } from './worldWindows';
 import { stampWorldArchBlocks } from './worldArchBlocks';
 import {
@@ -39,6 +44,7 @@ export interface VoxelRegionMesh {
   /** Single 2D-greedy-meshed opaque pure-voxel mesh (`1` draw call): terrain, caves, bridges, walls, buildings, tree trunks & branches. */
   readonly terrain: TerrainMeshBuffers;
   readonly windows: TerrainMeshBuffers;
+  readonly windowTones?: Readonly<WindowToneBufferMap>;
   readonly trimCount: number;
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
@@ -82,15 +88,35 @@ const emitLodVolumeMesh = (
   downsample: RegionDownsample,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  windowTones: WindowToneBufferMap,
 ): LeafBlockMeshBuffer | null => {
   const staged = stageCoarseFeatures(product, scratch, originX, originZ, n, stepM, downsample);
   const { volume } = staged;
   if (staged.kind === 'chunk') attenuateSkyLightUnderLeaves(volume, staged.leaves);
   emitBitboardGreedyMesh(volume, product, terrain, 8, false);
   if (staged.kind === 'horizon') return null;
-  emitDistantWindows(product, volume, windows);
+  emitDistantWindows(product, volume, windows, windowTones);
   return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
 };
+
+const makeTrimGlassResolver =
+  (windows: TerrainMeshBuffers, windowTones: WindowToneBufferMap) =>
+  (
+    low: readonly [number, number, number],
+    high: readonly [number, number, number],
+    modernUrban: boolean,
+  ): TerrainMeshBuffers =>
+    modernUrban
+      ? getWindowToneBuffer(
+          windowTones,
+          classifyModernWindowTone(
+            (low[0] + high[0]) * 0.5,
+            (low[1] + high[1]) * 0.5,
+            (low[2] + high[2]) * 0.5,
+            true,
+          ),
+        )
+      : windows;
 
 const emitFineVolumeMesh = (
   product: WorldProduct,
@@ -101,6 +127,7 @@ const emitFineVolumeMesh = (
   actualStep: number,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  windowTones: WindowToneBufferMap,
 ): {
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly trimCount: number;
@@ -124,19 +151,66 @@ const emitFineVolumeMesh = (
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true);
-  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows), product, terrain);
-  const trimCount = emitChunkArchTrims(product, terrain, windows, {
-    minX: originX,
-    maxX: originX + n * actualStep,
-    minZ: originZ,
-    maxZ: originZ + n * actualStep,
-  });
+  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, windowTones), product, terrain);
+  const trimCount = emitChunkArchTrims(
+    product,
+    terrain,
+    windows,
+    {
+      minX: originX,
+      maxX: originX + n * actualStep,
+      minZ: originZ,
+      maxZ: originZ + n * actualStep,
+    },
+    makeTrimGlassResolver(windows, windowTones),
+  );
   return {
     overhangColliders: vol.overhangColliders,
     trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed),
   };
 };
+
+const emitRegionVolume = (
+  product: WorldProduct,
+  scratch: ChunkColumnScratch,
+  originX: number,
+  originZ: number,
+  n: number,
+  actualStep: number,
+  downsample: RegionDownsample | undefined,
+  terrain: TerrainMeshBuffers,
+  windows: TerrainMeshBuffers,
+  windowTones: WindowToneBufferMap,
+) =>
+  downsample
+    ? {
+        leaves: emitLodVolumeMesh(
+          product,
+          scratch,
+          originX,
+          originZ,
+          n,
+          actualStep,
+          downsample,
+          terrain,
+          windows,
+          windowTones,
+        ),
+        overhangColliders: [] as readonly OverhangColliderBox[],
+        trimCount: 0,
+      }
+    : emitFineVolumeMesh(
+        product,
+        scratch,
+        originX,
+        originZ,
+        n,
+        actualStep,
+        terrain,
+        windows,
+        windowTones,
+      );
 
 /** Builds one 3D bitboard greedy-meshed pure-voxel region's terrain/arch/tree mesh, leaf blocks, water, flora, and colliders. */
 export const buildVoxelRegionMesh = (
@@ -154,23 +228,19 @@ export const buildVoxelRegionMesh = (
   const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
   const windows = createTerrainMeshBuffers();
-  const fineOrCoarse = downsample
-    ? {
-        leaves: emitLodVolumeMesh(
-          product,
-          scratch,
-          originX,
-          originZ,
-          n,
-          actualStep,
-          downsample,
-          terrain,
-          windows,
-        ),
-        overhangColliders: [],
-        trimCount: 0,
-      }
-    : emitFineVolumeMesh(product, scratch, originX, originZ, n, actualStep, terrain, windows);
+  const windowTones: WindowToneBufferMap = {};
+  const fineOrCoarse = emitRegionVolume(
+    product,
+    scratch,
+    originX,
+    originZ,
+    n,
+    actualStep,
+    downsample,
+    terrain,
+    windows,
+    windowTones,
+  );
   const water = emitWaterSurfaceFromArrays(
     product,
     scratch.heights,
@@ -194,5 +264,6 @@ export const buildVoxelRegionMesh = (
         n,
         resolved.world.floraDensity,
       );
-  return { terrain, windows, ...fineOrCoarse, water, flora };
+  const hasTones = Object.values(windowTones).some((b) => b && b.indices.length > 0);
+  return { terrain, windows, ...(hasTones ? { windowTones } : {}), ...fineOrCoarse, water, flora };
 };

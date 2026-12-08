@@ -72,7 +72,7 @@ const rankMix = (run: InfillRun, st: FrontageStation): readonly WorldStructureRe
   const at: Xz = [st.at[0] + st.inward[0] * 8, st.at[1] + st.inward[1] * 8];
   const district = districtAt(run.ctx.zoning, at, st.edge.rank);
   const score = (ref: WorldStructureRef, i: number): number =>
-    districtPenalty(ref.role, district) * 2 +
+    districtPenalty(ref.role, district, run.ctx.zoning.regime) * 2 +
     (run.used.get(ref.id) ?? 0) * 0.7 +
     hash2d(at[0], at[1], 103 + i * 17) * 1.4;
   return run.pool

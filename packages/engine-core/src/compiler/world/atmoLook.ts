@@ -134,23 +134,68 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
 ];
 
 /**
+ * Urban atmospheric perspective overrides: crisp daytime sky-haze and deep-indigo
+ * city-glow night horizon so distant coarse LOD towers soften cleanly into aerial scatter.
+ */
+const URBAN_STAGE_OVERRIDES: Readonly<
+  Partial<
+    Record<
+      TimeStage,
+      Pick<
+        WorldTimeStageSpec,
+        'skyColor' | 'horizonColor' | 'fogColor' | 'fogDensity' | 'ambientRgb'
+      >
+    >
+  >
+> = {
+  noon: {
+    skyColor: '#4c84cc',
+    horizonColor: '#c4daf0',
+    fogColor: '#bed3e8',
+    fogDensity: 0.0022,
+    ambientRgb: [0.88, 0.91, 0.96],
+  },
+  night: {
+    skyColor: '#0e1428',
+    horizonColor: '#262f59',
+    fogColor: '#1d2547',
+    fogDensity: 0.0034,
+    ambientRgb: [0.26, 0.31, 0.5],
+  },
+};
+
+/**
  * Derives the runtime time stages from the authored atmosphere: the preset's anchor stage
  * carries the authored sun, fog and preset look; the other canonical stages keep their
  * elevation and look, rotated by the authored sun azimuth and scaled by the authored fog
  * density relative to the canonical anchor stage.
  */
-export const deriveTimeStages = (atmo: WorldAtmosphereSpec): readonly WorldTimeStageSpec[] => {
+export const deriveTimeStages = (
+  atmo: WorldAtmosphereSpec,
+  urban = false,
+): readonly WorldTimeStageSpec[] => {
   const anchorStage = WORLD_LIGHT_PRESETS[atmo.preset].anchorStage;
   const anchor = CANONICAL_STAGES.find((s) => s.stage === anchorStage)!;
   const azDelta = atmo.sunAzimuthDeg - anchor.sunAzimuthDeg;
   const fogScale = atmo.fogDensity / anchor.fogDensity;
-  return CANONICAL_STAGES.map((s) =>
-    s.stage === anchorStage
-      ? presetStage(s.stage, atmo)
-      : {
-          ...s,
-          sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
-          fogDensity: roundDensity(s.fogDensity * fogScale),
-        },
-  );
+  return CANONICAL_STAGES.map((s) => {
+    const base =
+      s.stage === anchorStage
+        ? presetStage(s.stage, atmo)
+        : {
+            ...s,
+            sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
+            fogDensity: roundDensity(s.fogDensity * fogScale),
+          };
+    const urbanLook = urban ? URBAN_STAGE_OVERRIDES[s.stage] : undefined;
+    if (!urbanLook) return base;
+    return {
+      ...base,
+      skyColor: urbanLook.skyColor,
+      horizonColor: urbanLook.horizonColor,
+      fogColor: urbanLook.fogColor,
+      fogDensity: Math.max(base.fogDensity, urbanLook.fogDensity),
+      ambientRgb: urbanLook.ambientRgb,
+    };
+  });
 };

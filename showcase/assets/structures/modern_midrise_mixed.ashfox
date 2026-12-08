@@ -1,0 +1,246 @@
+ashfox 1
+// 5-story mixed-use mid-rise with ground retail podium, precast concrete panels, and recessed balconies.
+structure modern_midrise_mixed {
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 3103;
+  size = (11b, 24b, 11b);
+  role = row_house;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    panel = "minecraft:light_gray_concrete";
+    bright = "minecraft:white_concrete";
+    frame = "minecraft:black_concrete";
+    floor_retail = "minecraft:polished_andesite";
+    floor_apt = "minecraft:birch_planks";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    stair = "minecraft:smooth_quartz_stairs";
+    rail = "minecraft:iron_bars";
+    wall_cap = "minecraft:stone_brick_wall";
+    lamp = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab PodiumLight {
+    set { at = (0b, 0b, 0b); block = plinth; }
+    set { at = (0b, 1b, 0b); block = rail; }
+    set { at = (0b, 2b, 0b); block = lamp; }
+  }
+
+  floor podium {
+    y = 0b;
+    height = 4b;
+    room retail {
+      from = (0b, 1b);
+      size = (11b, 9b);
+      kind = shop;
+      plinth = plinth;
+      floor = floor_retail;
+      wall = plinth;
+      frame = frame;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#9cf3ff";
+        }
+        alcove retail_niche { kind = display; wall = east; width = 2; height = 2; }
+        l_counter checkout_desk { on = nw; size = (3, 2); }
+        pendant retail_light { on = center; drop = 0.5; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade retail.south {
+      arcade { at = 1b; width = 3b; height = 2b; frame = frame; lintel = frame; }
+      window { at = 5b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = frame; lintel = frame; }
+    }
+    facade retail.north {
+      door { at = 4b; width = 1b; height = 2b; block = door; hinge = left; frame = frame; lintel = frame; }
+    }
+  }
+
+  floor res_2 {
+    y = 4b;
+    height = 4b;
+    room apt_2 {
+      from = (0b, 1b);
+      size = (11b, 9b);
+      kind = hall;
+      floor = floor_apt;
+      wall = panel;
+      frame = frame;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = warm_hearth; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#ffd599";
+        }
+        alcove apt2_niche { kind = display; wall = east; width = 2; height = 2; }
+        alcove apt2_west_niche { kind = display; wall = west; width = 2; height = 2; }
+        sofa apt2_sofa { on = nw; }
+        pendant apt2_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade apt_2.south {
+      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade apt_2.north {
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  floor res_3 {
+    y = 8b;
+    height = 4b;
+    room apt_3 {
+      from = (0b, 1b);
+      size = (11b, 9b);
+      kind = command;
+      floor = floor_apt;
+      wall = bright;
+      frame = frame;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        alcove apt3_niche { kind = display; wall = west; width = 2; height = 2; }
+        study_nook apt3_desk { on = ne; }
+        pendant apt3_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#98aec2"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade apt_3.south {
+      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade apt_3.north {
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  floor res_4 {
+    y = 12b;
+    height = 4b;
+    room apt_4 {
+      from = (0b, 1b);
+      size = (11b, 9b);
+      kind = bedroom;
+      floor = floor_apt;
+      wall = panel;
+      frame = frame;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = warm_hearth; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#ffd599";
+        }
+        alcove apt4_niche { kind = display; wall = east; width = 2; height = 2; }
+        bed apt4_bed { on = nw; }
+        cabinet apt4_closet { on = north; size = (1, 1); }
+        pendant apt4_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade apt_4.south {
+      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade apt_4.north {
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  floor res_5 {
+    y = 16b;
+    height = 4b;
+    room apt_5 {
+      from = (0b, 1b);
+      size = (11b, 9b);
+      kind = command;
+      floor = floor_apt;
+      wall = bright;
+      frame = frame;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        alcove apt5_niche { kind = display; wall = east; width = 2; height = 2; }
+        alcove apt5_west_niche { kind = display; wall = west; width = 2; height = 2; }
+        study_nook apt5_desk { on = nw; }
+        sofa apt5_sofa { on = ne; }
+        pendant apt5_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#98aec2"; }
+        drapery banner { on = ceiling_span; color = "#98aec2"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade apt_5.south {
+      window { symmetric = 1b; width = 3b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade apt_5.north {
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  staircase { in_room = retail; style = u_turn; at = (7b, 4b); y_from = 0b; y_to = 4b; facing = west; width = 1b; stair = stair; landing = floor_apt; rail = rail; headroom = 3b; }
+  staircase { in_room = apt_2; style = u_turn; at = (3b, 5b); y_from = 4b; y_to = 8b; facing = east; width = 1b; stair = stair; landing = floor_apt; rail = rail; headroom = 3b; }
+  staircase { in_room = apt_3; style = u_turn; at = (7b, 4b); y_from = 8b; y_to = 12b; facing = west; width = 1b; stair = stair; landing = floor_apt; rail = rail; headroom = 3b; }
+  staircase { in_room = apt_4; style = u_turn; at = (3b, 5b); y_from = 12b; y_to = 16b; facing = east; width = 1b; stair = stair; landing = floor_apt; rail = rail; headroom = 3b; }
+
+  roof {
+    on = apt_5;
+    style = flat_parapet;
+    axis = x;
+    overhang = 0b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  set { at = (9b, 0b, 10b); block = wall_cap; }
+  place PodiumLight { at = (4b, 0b, 10b); rotate = 0; }
+  place PodiumLight { at = (9b, 0b, 10b); rotate = 0; }
+  place PodiumLight { at = (1b, 0b, 10b); rotate = 0; }
+
+  anchor midrise_entry : std.entry { at = (2b, 1b, 10b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

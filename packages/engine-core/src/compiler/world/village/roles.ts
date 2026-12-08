@@ -1,5 +1,6 @@
 import type { WorldDistrictRole } from '../../../project/world/contract';
 import type { StructureRole } from '../../../project/structure/contract';
+import type { CivilRegime } from '../contract';
 
 /** Yard dressing set a role asks for; `none` leaves the ground around it clear. */
 export type YardKit = 'cottage' | 'shopfront' | 'forge' | 'inn' | 'farm' | 'civic' | 'none';
@@ -128,15 +129,76 @@ const UNDECLARED: BuildingRoleProfile = {
   yard: 'cottage',
 };
 
-export const buildingRoleProfile = (role: StructureRole | undefined): BuildingRoleProfile =>
-  role ? BUILDING_ROLE_PROFILES[role] : UNDECLARED;
+/** Modern urban overrides for stepped skyline composition and tight party-wall blocks. */
+const MODERN_URBAN_ROLE_OVERRIDES: Readonly<Partial<Record<StructureRole, BuildingRoleProfile>>> = {
+  hall: {
+    districts: ['citadel_acropolis', 'civic_plaza', 'market_ward'],
+    infill: false,
+    plazaRank: 0,
+    partyWall: false,
+    sideYardM: 1,
+    backYardM: 1,
+    setbackM: 0,
+    yard: 'civic',
+  },
+  keep: {
+    districts: ['citadel_acropolis', 'civic_plaza', 'market_ward'],
+    infill: false,
+    plazaRank: 1,
+    partyWall: false,
+    sideYardM: 1,
+    backYardM: 1,
+    setbackM: 0,
+    yard: 'civic',
+  },
+  row_house: {
+    districts: ['artisan_residential', 'market_ward', 'citadel_acropolis', 'civic_plaza'],
+    infill: true,
+    partyWall: true,
+    sideYardM: 0,
+    backYardM: 2,
+    setbackM: 0,
+    yard: 'none',
+  },
+  shop: {
+    districts: ['market_ward', 'civic_plaza', 'artisan_residential'],
+    infill: true,
+    partyWall: true,
+    sideYardM: 0,
+    backYardM: 2,
+    setbackM: 0,
+    yard: 'shopfront',
+  },
+  inn: {
+    districts: ['market_ward', 'civic_plaza', 'artisan_residential'],
+    infill: false,
+    plazaRank: 2,
+    partyWall: true,
+    sideYardM: 0,
+    backYardM: 2,
+    setbackM: 0,
+    yard: 'shopfront',
+  },
+};
+
+export const buildingRoleProfile = (
+  role: StructureRole | undefined,
+  regime?: CivilRegime,
+): BuildingRoleProfile => {
+  if (!role) return UNDECLARED;
+  if (regime === 'modern_urban') {
+    return MODERN_URBAN_ROLE_OVERRIDES[role] ?? BUILDING_ROLE_PROFILES[role];
+  }
+  return BUILDING_ROLE_PROFILES[role];
+};
 
 /** Zoning penalty of a role in a district: its place in the preference list, or past the end. */
 export const districtPenalty = (
   role: StructureRole | undefined,
   district: WorldDistrictRole,
+  regime?: CivilRegime,
 ): number => {
-  const { districts } = buildingRoleProfile(role);
+  const { districts } = buildingRoleProfile(role, regime);
   const idx = districts.indexOf(district);
   return idx >= 0 ? idx : districts.length + 1;
 };
@@ -145,8 +207,9 @@ export const districtPenalty = (
 export const requiredWallGap = (
   a: { readonly role?: StructureRole; readonly facingDeg: number },
   b: { readonly role?: StructureRole; readonly facingDeg: number },
+  regime?: CivilRegime,
 ): number => {
-  const [pa, pb] = [buildingRoleProfile(a.role), buildingRoleProfile(b.role)];
+  const [pa, pb] = [buildingRoleProfile(a.role, regime), buildingRoleProfile(b.role, regime)];
   if (pa.partyWall && pb.partyWall && a.facingDeg === b.facingDeg) return 0;
   return Math.max(1, pa.sideYardM, pb.sideYardM);
 };
