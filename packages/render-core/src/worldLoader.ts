@@ -12,6 +12,7 @@ import type { AshfoxWorldStateMeta } from '../../../library/sdk/three/v185/world
 import { bindHorizonTiles } from '../../../library/sdk/three/v185/worldQuery';
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 import { loadWorldHeightBins, requireWorldManifestSize, runWithConcurrency } from './worldBins';
+import { attachDynamicChunkStreamer, chunkDistSqXZ, type ChunkStreamEntry } from './worldStreamer';
 import {
   placeSettlementStructures,
   type SettlementLoadOptions,
@@ -63,6 +64,7 @@ interface LoadWorldOptions extends SettlementLoadOptions {
   readonly focus?: THREE.Vector3;
   readonly viewRadius?: number;
   readonly onPartialMount?: (root: THREE.Group) => void;
+  readonly now?: () => number;
 }
 
 interface LoadedWorldBundle {
@@ -76,20 +78,6 @@ type InitialManifestParts = Pick<LoadedWorldBundle, 'heightBins'> & {
   readonly structures: THREE.Group;
 };
 
-interface ChunkStreamEntry {
-  readonly key: string;
-  readonly name: string;
-  readonly url: string;
-  readonly cx: number;
-  readonly cz: number;
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-  state: 'unloaded' | 'loading' | 'loaded';
-  scene?: THREE.Object3D;
-}
-
 interface CameraBasis2D {
   readonly x: number;
   readonly z: number;
@@ -97,12 +85,6 @@ interface CameraBasis2D {
   readonly fwdZ: number;
   readonly hasFwd: boolean;
 }
-
-const chunkDistSqXZ = (c: ChunkStreamEntry, x: number, z: number): number => {
-  const dx = Math.max(c.minX - x, 0, x - c.maxX);
-  const dz = Math.max(c.minZ - z, 0, z - c.maxZ);
-  return dx * dx + dz * dz;
-};
 
 const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): ChunkStreamEntry[] => {
   const worldSize = requireWorldManifestSize(manifest.size);
@@ -318,85 +300,6 @@ const bindWorldHorizonTiles = (root: THREE.Group, manifest: WorldManifestDoc) =>
   return bindHorizonTiles(hz, { size, chunkSize } as Parameters<typeof bindHorizonTiles>[1]);
 };
 
-interface QueuedChunkDecode {
-  readonly entry: ChunkStreamEntry;
-  readonly onMounted?: (s: THREE.Object3D) => void;
-}
-
-const decodeQueuedChunk = (
-  next: QueuedChunkDecode,
-  root: THREE.Group,
-  floraUniforms: Set<{ value: number }>,
-  opts: LoadWorldOptions,
-  activeKeys: Set<string>,
-  refreshHorizon: () => void,
-  onDone: () => void,
-): void => {
-  void opts
-    .loadGlb(next.entry.url, { signal: opts.signal })
-    .then((gltf) => {
-      if (opts.signal?.aborted) return;
-      commitSinglePart(
-        { name: next.entry.name, scene: gltf.scene },
-        root,
-        floraUniforms,
-        opts.renderer,
-      );
-      (
-        root.userData as {
-          __ashfoxWaterMountChunk?: (c: THREE.Object3D) => void;
-        }
-      ).__ashfoxWaterMountChunk?.(gltf.scene);
-      next.entry.scene = gltf.scene;
-      next.entry.state = 'loaded';
-      activeKeys.add(next.entry.key);
-      refreshHorizon();
-      next.onMounted?.(gltf.scene);
-    })
-    .catch(() => {
-      if (next.entry.state === 'loading') next.entry.state = 'unloaded';
-    })
-    .finally(onDone);
-};
-
-const attachDynamicChunkStreamer = (
-  root: THREE.Group,
-  entries: readonly ChunkStreamEntry[],
-  viewRadius: number,
-  floraUniforms: Set<{ value: number }>,
-  opts: LoadWorldOptions,
-  activeKeys: Set<string>,
-  refreshHorizon: () => void,
-): void => {
-  const rSq = viewRadius * viewRadius;
-  let activeDecodes = 0;
-  const queue: QueuedChunkDecode[] = [];
-  const pump = (): void => {
-    while (activeDecodes < MAX_CONCURRENT_DECODES && queue.length > 0 && !opts.signal?.aborted) {
-      const next = queue.shift()!;
-      activeDecodes += 1;
-      decodeQueuedChunk(next, root, floraUniforms, opts, activeKeys, refreshHorizon, () => {
-        activeDecodes = Math.max(0, activeDecodes - 1);
-        pump();
-      });
-    }
-  };
-  root.userData.__ashfoxChunkStreamer = {
-    viewRadius,
-    activeKeys,
-    requestInRadius(cameraPos: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void) {
-      if (opts.signal?.aborted) return;
-      for (const entry of entries) {
-        if (entry.state === 'unloaded' && chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) <= rSq) {
-          entry.state = 'loading';
-          queue.push({ entry, onMounted });
-        }
-      }
-      pump();
-    },
-  };
-};
-
 const loadBasePart =
   (opts: LoadWorldOptions, reportPart: (i: number, v: number) => void) =>
   async ({ name, url }: { readonly name: string; readonly url: string }, i: number) => {
@@ -453,15 +356,17 @@ const loadWorldManifestParts = async (
   await commitPartsWithBudget(chunkParts, root, floraUniforms, opts, activeKeys);
   const refreshHorizon = () => horizonTiles?.refresh(activeKeys);
   refreshHorizon();
-  attachDynamicChunkStreamer(
+  attachDynamicChunkStreamer({
     root,
-    chunkEntries,
+    entries: chunkEntries,
     viewRadius,
-    floraUniforms,
-    opts,
     activeKeys,
+    signal: opts.signal,
+    now: opts.now,
+    loadGlb: opts.loadGlb,
+    commitPart: (part) => commitSinglePart(part, root, floraUniforms, opts.renderer),
     refreshHorizon,
-  );
+  });
   return { heightBins, structures };
 };
 

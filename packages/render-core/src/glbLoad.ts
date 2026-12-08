@@ -95,9 +95,13 @@ const disposeMaterialWithTextures = (mat: THREE.Material): void => {
   mat.dispose();
 };
 
-/** Releases world lighting and the GPU resources owned by a scene tree. */
+/** Releases world lighting, chunk streamer state, and GPU resources owned by a scene tree. */
 export const disposeGlbTree = (root: THREE.Object3D): void => {
   getWorldLighting(root)?.dispose();
+  const streamer = (
+    root.userData as { __ashfoxChunkStreamer?: { readonly dispose?: () => void } } | undefined
+  )?.__ashfoxChunkStreamer;
+  streamer?.dispose?.();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     mesh.geometry?.dispose();

@@ -108,6 +108,14 @@ export const resizeViewport = (ctx: ViewerContext): void => {
   updateCameraView(ctx);
 };
 
+/** Removes and disposes any active selection bounding-box helper from the scene. */
+export const clearSelectionHighlight = (ctx: ViewerContext): void => {
+  if (!ctx.highlight) return;
+  ctx.highlight.removeFromParent();
+  ctx.highlight.dispose();
+  ctx.highlight = null;
+};
+
 /** Raycast pointer coordinates against selectable objects and highlight the hit bounding box. */
 export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: number): void => {
   const rect = ctx.renderer.domElement.getBoundingClientRect();
@@ -118,10 +126,17 @@ export const pickAtPointer = (ctx: ViewerContext, clientX: number, clientY: numb
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(ndc, ctx.camera);
   const hits = raycaster.intersectObjects(ctx.selectable, true);
-  if (hits.length === 0) return;
+  if (hits.length === 0) {
+    if (ctx.highlight) {
+      clearSelectionHighlight(ctx);
+      renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
+      ctx.renderer.render(ctx.activeScene, ctx.camera);
+    }
+    return;
+  }
   const hit = hits[0]!;
   renderInspectSelection(ctx.dom, matchInspectRef(hit, ctx.activeRefs));
-  if (ctx.highlight) ctx.activeScene.remove(ctx.highlight);
+  clearSelectionHighlight(ctx);
   ctx.highlight = new THREE.BoxHelper(hit.object, '#ffaa33');
   ctx.activeScene.add(ctx.highlight);
   ctx.renderer.render(ctx.activeScene, ctx.camera);

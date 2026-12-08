@@ -88,6 +88,10 @@ export interface ViewerContext {
   highlight: THREE.BoxHelper | null;
   activeScene: THREE.Scene;
   disposeActive: () => void;
+  disposeSceneLighting: () => void;
+  /** Monotonic generation token for in-flight async viewer loads; incremented on every load and teardown. */
+  loadToken: number;
+  disposed: boolean;
   /** Per-frame timeline callback for authored motion (clips, VFX); null for static content. */
   tick: ((seconds: number) => void) | null;
 }

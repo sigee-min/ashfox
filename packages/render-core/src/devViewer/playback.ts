@@ -1,7 +1,7 @@
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { resolveBuildReviewClip } from '../capture/buildReviewClip';
 import type { GlbModelHandle } from '../glbModel';
-import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
+import type { VfxGlbHandle, VfxObservationPayload } from '../glbVfx';
 import type { DevSoundPreview, ViewerContext } from './contract';
 import { el, renderWaveCanvas } from './dom';
 
@@ -52,17 +52,16 @@ export const mountClipPlayback = (
   };
 };
 
-/** Mounts a canonical VFX `.glb` scene and plays it via `THREE.AnimationMixer`. */
-export const mountVfxPlayback = async (
+/** Attaches a loaded VFX `.glb` handle's timeline callback to `ctx.tick`. */
+export const attachVfxPlayback = (
   ctx: ViewerContext,
   vfx: VfxObservationPayload,
-): Promise<VfxGlbHandle> => {
-  const handle = await loadVfxGlbScene(vfx.glb);
+  handle: VfxGlbHandle,
+): void => {
   handle.poseAt(0);
   const origin = performance.now() / 1000;
   ctx.tick = (seconds) =>
     handle.poseAt(timelineSeconds(seconds - origin, vfx.durationSeconds, vfx.loop === 'loop'));
-  return handle;
 };
 
 /** Renders each sound variant as its capture waveform plus a playable WAV element. */
