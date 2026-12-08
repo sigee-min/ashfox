@@ -6,6 +6,7 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import type { CompiledInteriorRoom } from '../../src/compiler/structure/interior/types';
+import { gridCellSolids } from '../../src/compiler/structure/meta/blockPhysics';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -26,7 +27,7 @@ const roomSource = (id: string, x: number, items: string): string => `
     facade ${id}.south { door { at = center; width = 1b; height = 2b; block = door; } }`;
 
 /** Compiles two adjacent rooms through the production path, which always lowers NBT. */
-const compileRooms = (left: string, right = ''): StructureProduct => {
+const compileRooms = (left: string, right = '', facade = ''): StructureProduct => {
   const src = `ashfox 1
 structure hall {
   size = (25b, 9b, 13b);
@@ -34,7 +35,7 @@ structure hall {
     oak = "minecraft:oak_planks";
     door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
   }
-  floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} }
+  floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;
   const unit = parseStructureSource(src, 'hall.ashfox');
   return compileStructureUnits('hall.ashfox', new Map([['hall.ashfox', unit]]), {}, (_o, p) => p);
@@ -110,6 +111,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       room: room.input,
       ir,
       circulation: snapshotOf(room.input, ir.boxes),
+      solids: gridCellSolids(product.grid),
       sunShafts: room.sun_shafts,
       playableMeta: room.playable_meta,
       nbt,
@@ -132,6 +134,21 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
     semantic_tag: 'prop:post',
   };
   assert.equal(floatingGate(auditWith([lamp, post]).audit), true, 'a floor post carries the lamp');
+
+  const corner: SubVoxelBoxIR = { ...lamp, from_16: [112, 52, 90], to_16: [116, 58, 94] };
+  const diagonal = (deg: number): SubVoxelBoxIR => ({
+    ...post,
+    from_16: [85, 16, 102],
+    to_16: [121, 60, 104],
+    pivot_16: [103, 16, 103],
+    rotation_y_deg: deg,
+  });
+  assert.equal(floatingGate(auditWith([corner, diagonal(-45)]).audit), true);
+  assert.equal(
+    floatingGate(auditWith([corner, diagonal(45)]).audit),
+    false,
+    'overlapping rotated bounds without footprint contact carry nothing',
+  );
 };
 
 const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
@@ -161,7 +178,52 @@ const testSupportedAndExemptFixturesPass = (): void => {
   }
 };
 
+/** Floating box count of the left room, after checking that the gate agrees with it. */
+const floatingOf = (product: StructureProduct, label: string): number => {
+  const { audit } = roomOf(product, 'left');
+  const count = audit.metrics.floating_block_count;
+  assert.equal(floatingGate(audit), count === 0, label);
+  return count;
+};
+
+const testRecessedFloorDoesNotCarryNominalHeight = (): void => {
+  const table = 'table tbl { at = (6, 1, 6); facing = north; }';
+  const pit = (from: string): string =>
+    `sunken pit { from = ${from}; size = (5, 5); height = -0.5b; } ${table}`;
+  const hovering = compileRooms(pit('(4, 4)'));
+  const parts = partsOf(roomOf(hovering, 'left'), 'tbl').length;
+  assert.ok(parts > 0);
+  assert.equal(floatingOf(hovering, 'table above the pit floor'), parts);
+  assert.equal(floatingOf(compileRooms(table), 'table on the flat floor'), 0);
+  assert.equal(floatingOf(compileRooms(pit('(7, 7)')), 'table beside the pit'), 0);
+};
+
+const testWallOpeningDoesNotCarryAShelf = (): void => {
+  const arch = 'facade left.north { arch { at = center; width = 5b; height = 4b; } }';
+  const shelf = (x: number): string => `wall_shelf s { at = (${x}, 4, 2); facing = south; }`;
+  assert.ok(floatingOf(compileRooms(shelf(6), '', arch), 'shelf in the open arch') > 0);
+  assert.equal(floatingOf(compileRooms(shelf(6)), 'shelf on the solid wall'), 0);
+  assert.equal(floatingOf(compileRooms(shelf(3), '', arch), 'shelf beside the arch'), 0);
+};
+
+const testYawMovesTheContactFootprint = (): void => {
+  const table = (deg: number): string =>
+    `table tbl { at = (5, 2, 2); size = (1, 2); facing = north; rotation_deg = ${deg}; }`;
+  for (const [deg, touches] of [
+    [0, true],
+    [90, false],
+    [180, true],
+    [270, false],
+  ] as const) {
+    const floating = floatingOf(compileRooms(table(deg)), `wall table at ${deg}`);
+    assert.equal(floating === 0, touches, `wall table at ${deg}: ${floating} floating`);
+  }
+};
+
 testRaisedPropFailsWithItsGlbGeometry();
+testRecessedFloorDoesNotCarryNominalHeight();
+testWallOpeningDoesNotCarryAShelf();
+testYawMovesTheContactFootprint();
 testPrunedNbtCellDoesNotClearTheGate();
 testPartNamesAndGlassDoNotExemptFurniture();
 testSupportedAndExemptFixturesPass();

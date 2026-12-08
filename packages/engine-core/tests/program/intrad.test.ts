@@ -27,7 +27,7 @@ import {
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solveRoom } from '../support/interior';
+import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
 const box = (
   id: string,
@@ -257,7 +257,14 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const sunShafts = generateInteriorSunShafts(room);
   const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
   const circulation = snapshotOf(room, ir.boxes);
-  const passInput: InteriorAuditInput = { room, ir, circulation, sunShafts, playableMeta };
+  const passInput: InteriorAuditInput = {
+    room,
+    ir,
+    circulation,
+    solids: solidsOf(room),
+    sunShafts,
+    playableMeta,
+  };
   const passReport = evaluateInteriorAudit(passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));

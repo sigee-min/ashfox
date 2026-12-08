@@ -12,7 +12,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { clearPathOf, snapshotOf } from '../support/interior';
+import { clearPathOf, snapshotOf, solidsOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -58,7 +58,14 @@ const makeRoomAndAudit = (
     clear_path_cells: clr.clear_path_cells,
     walkable_ratio: clr.walkable_ratio,
   };
-  return evaluateInteriorAudit({ room, ir, circulation, sunShafts: [], playableMeta: meta });
+  return evaluateInteriorAudit({
+    room,
+    ir,
+    circulation,
+    solids: solidsOf(room),
+    sunShafts: [],
+    playableMeta: meta,
+  });
 };
 
 const gate = (rep: ReturnType<typeof evaluateInteriorAudit>, id: string) =>

@@ -8,11 +8,12 @@ import {
   type StructureStairMeta,
 } from '../contract';
 import { voxelAt } from '../gridQuery';
+import { gridCellSolids } from '../meta/blockPhysics';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
 import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
 import type { EvalState, FrameTransform } from '../weather/weathering';
-import { evaluateInteriorAudit } from './audit';
+import { evaluateInteriorAudit, type InteriorAuditInput } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
@@ -367,6 +368,12 @@ const sampleRoomPalette = (state: EvalState, room: StructureRoomMeta): InteriorR
   };
 };
 
+/** A compiled room whose audit waits until every room has carved the shared voxel grid. */
+interface InteriorRoomDraft {
+  readonly compiled: Omit<CompiledInteriorRoom, 'audit'>;
+  readonly auditInput: Omit<InteriorAuditInput, 'solids'>;
+}
+
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
@@ -375,7 +382,7 @@ const compileSingleInterior = (
   roomOpenings: readonly StructureOpeningMeta[],
   rooms: readonly StructureRoomMeta[],
   roomStairs: readonly InteriorStairSpan[],
-): CompiledInteriorRoom => {
+): InteriorRoomDraft => {
   const roomPalette = sampleRoomPalette(state, room);
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
@@ -399,15 +406,15 @@ const compileSingleInterior = (
       : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
   const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
   const playableMeta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
-  const audit = evaluateInteriorAudit({
+  const auditInput = {
     room: solved.resolved_room,
     ir,
     circulation: solved.circulation,
     sunShafts,
     playableMeta,
     nbt: nbtLowering,
-  });
-  return {
+  };
+  const compiled = {
     room_id: ctx.roomInput.room_id,
     input: ctx.roomInput,
     ir,
@@ -419,15 +426,15 @@ const compileSingleInterior = (
     window_panes: solved.window_panes,
     nbt_lowering: nbtLowering,
     playable_meta: playableMeta,
-    audit,
     custom_mounts: resolveMountAliases(state, ownerPath, solved.custom_mounts),
   };
+  return { compiled, auditInput };
 };
 
 const disambiguateRoomLights = (
-  compiled: CompiledInteriorRoom,
+  compiled: InteriorRoomDraft['compiled'],
   occ: number,
-): CompiledInteriorRoom => {
+): InteriorRoomDraft['compiled'] => {
   if (occ === 0) return compiled;
   const oldPrefix = `${compiled.room_id}:`;
   const newPrefix = `${compiled.room_id}_${occ}:`;
@@ -461,7 +468,7 @@ export const compileEvaluatedInteriors = (
 ): readonly CompiledInteriorRoom[] => {
   const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
   const roomCounts = new Map<string, number>();
-  const out: CompiledInteriorRoom[] = [];
+  const drafts: InteriorRoomDraft[] = [];
   for (const { ownerPath, op, frame } of specs) {
     const fixtures = fixturesByRoom.get(op.room);
     if (!fixtures) {
@@ -469,7 +476,7 @@ export const compileEvaluatedInteriors = (
     }
     const { room } = fixtures;
     const transformedOp = frame ? transformInteriorOpByFrame(op, frame, room) : op;
-    const compiled = compileSingleInterior(
+    const { compiled, auditInput } = compileSingleInterior(
       state,
       ownerPath,
       transformedOp,
@@ -480,7 +487,11 @@ export const compileEvaluatedInteriors = (
     );
     const occ = roomCounts.get(compiled.room_id) ?? 0;
     roomCounts.set(compiled.room_id, occ + 1);
-    out.push(disambiguateRoomLights(compiled, occ));
+    drafts.push({ compiled: disambiguateRoomLights(compiled, occ), auditInput });
   }
-  return out;
+  const solids = gridCellSolids(state);
+  return drafts.map(({ compiled, auditInput }) => ({
+    ...compiled,
+    audit: evaluateInteriorAudit({ ...auditInput, solids }),
+  }));
 };

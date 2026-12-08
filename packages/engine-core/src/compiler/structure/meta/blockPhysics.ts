@@ -2,20 +2,21 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
 import type { StructureGrid } from '../contract';
+import { voxelAt } from '../gridQuery';
 import { connectsShape, ironBarsBoxes, shapeBoxSpecs } from '../mesh/shapes';
-import type { BlockDescriptor } from '../tiles/blocks';
+import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
 
 /**
  * Structure physics authority: collider geometry, stand cells and step rises all derive from
  * the block catalog (`passable`, `climbable`, `standable`) and the mesher's per-shape boxes.
- * Colliders, navigation and the circulation audit read only this module.
+ * Colliders, navigation, the circulation audit and the interior support audit read only this module.
  */
 
 /** Tallest rise a walking body may take without jumping, in blocks. */
 export const MAX_STEP_HEIGHT = 0.5;
 
-/** Local collision box in 1/16 block units; y may exceed 16 (fence and wall posts). */
-interface CollisionBox16 {
+/** Cell-local box in 1/16 block units; collider y may exceed 16 (fence and wall posts). */
+interface LocalBox16 {
   readonly from: Vec3;
   readonly to: Vec3;
 }
@@ -27,7 +28,7 @@ export interface PhysicsState {
 
 /** Fence and wall colliders stand 1.5 blocks tall so a body cannot step or jump over them. */
 const BARRIER_HEIGHT_16 = 24;
-const FULL_BOX: readonly CollisionBox16[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
+const FULL_BOX: readonly LocalBox16[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
 /** Furniture-like shapes collide as one bounding box of their visible parts. */
 const BOUNDED_SHAPES = new Set<BlockDescriptor['shape']>([
   'bed',
@@ -45,7 +46,7 @@ export const physicsStates = (states: readonly string[]): readonly PhysicsState[
     return { parsed, facing: f === 'south' || f === 'east' || f === 'west' ? f : 'north' };
   });
 
-const boundsOf = (boxes: readonly CollisionBox16[]): readonly CollisionBox16[] => {
+const boundsOf = (boxes: readonly LocalBox16[]): readonly LocalBox16[] => {
   if (boxes.length <= 1) return boxes;
   const from: [number, number, number] = [16, 16, 16];
   const to: [number, number, number] = [0, 0, 0];
@@ -58,11 +59,11 @@ const boundsOf = (boxes: readonly CollisionBox16[]): readonly CollisionBox16[] =
   return [{ from, to }];
 };
 
-const raiseBarrier = (boxes: readonly CollisionBox16[]): readonly CollisionBox16[] => {
+const raiseBarrier = (boxes: readonly LocalBox16[]): readonly LocalBox16[] => {
   const seen = new Set<string>();
-  const out: CollisionBox16[] = [];
+  const out: LocalBox16[] = [];
   for (const b of boxes) {
-    const box: CollisionBox16 = {
+    const box: LocalBox16 = {
       from: [b.from[0], 0, b.from[2]],
       to: [b.to[0], BARRIER_HEIGHT_16, b.to[2]],
     };
@@ -74,21 +75,30 @@ const raiseBarrier = (boxes: readonly CollisionBox16[]): readonly CollisionBox16
   return out;
 };
 
-const strip = (boxes: readonly CollisionBox16[]): readonly CollisionBox16[] =>
+const strip = (boxes: readonly LocalBox16[]): readonly LocalBox16[] =>
   boxes.map((b) => ({ from: b.from, to: b.to }));
+
+/** Visible solid boxes of one block; passable blocks have none. */
+const blockSolidBoxes = (
+  desc: BlockDescriptor,
+  state: PhysicsState,
+  conns: readonly boolean[],
+): readonly LocalBox16[] => {
+  if (desc.passable || desc.shape === 'air') return [];
+  if (desc.shape === 'full') return FULL_BOX;
+  if (desc.shape === 'pane') return strip(ironBarsBoxes(state.parsed.properties, conns));
+  return strip(shapeBoxSpecs(desc, state.parsed, state.facing, conns));
+};
 
 /** Collision boxes of one block, from its shape and state; passable blocks have none. */
 export const blockCollisionBoxes = (
   desc: BlockDescriptor,
   state: PhysicsState,
   conns: readonly boolean[],
-): readonly CollisionBox16[] => {
-  if (desc.passable || desc.shape === 'air') return [];
-  if (desc.shape === 'full') return FULL_BOX;
-  if (desc.shape === 'pane') return strip(ironBarsBoxes(state.parsed.properties, conns));
-  const specs = strip(shapeBoxSpecs(desc, state.parsed, state.facing, conns));
-  if (desc.shape === 'fence' || desc.shape === 'wall') return raiseBarrier(specs);
-  return BOUNDED_SHAPES.has(desc.shape) ? boundsOf(specs) : specs;
+): readonly LocalBox16[] => {
+  const solids = blockSolidBoxes(desc, state, conns);
+  if (desc.shape === 'fence' || desc.shape === 'wall') return raiseBarrier(solids);
+  return BOUNDED_SHAPES.has(desc.shape) ? boundsOf(solids) : solids;
 };
 
 const NEIGHBOR_XZ: readonly (readonly [number, number])[] = [
@@ -98,8 +108,10 @@ const NEIGHBOR_XZ: readonly (readonly [number, number])[] = [
   [-1, 0],
 ];
 
+type VoxelGrid = Pick<StructureGrid, 'size' | 'voxels'>;
+
 const descAt = (
-  grid: StructureGrid,
+  grid: VoxelGrid,
   descriptors: readonly BlockDescriptor[],
   x: number,
   y: number,
@@ -111,6 +123,16 @@ const descAt = (
   return v > 0 ? descriptors[v] : undefined;
 };
 
+const cellConnections = (
+  grid: VoxelGrid,
+  descriptors: readonly BlockDescriptor[],
+  shape: BlockDescriptor['shape'],
+  x: number,
+  y: number,
+  z: number,
+): readonly boolean[] =>
+  NEIGHBOR_XZ.map(([dx, dz]) => connectsShape(descAt(grid, descriptors, x + dx, y, z + dz), shape));
+
 /** Collision boxes of the block in one grid cell, with fence/wall/pane arms resolved. */
 export const cellCollisionBoxes = (
   grid: StructureGrid,
@@ -119,15 +141,31 @@ export const cellCollisionBoxes = (
   x: number,
   y: number,
   z: number,
-): readonly CollisionBox16[] => {
+): readonly LocalBox16[] => {
   const [w, , d] = grid.size;
   const v = grid.voxels[(y * d + z) * w + x]!;
   if (v <= 0) return [];
   const desc = descriptors[v]!;
-  const conns = NEIGHBOR_XZ.map(([dx, dz]) =>
-    connectsShape(descAt(grid, descriptors, x + dx, y, z + dz), desc.shape),
-  );
+  const conns = cellConnections(grid, descriptors, desc.shape, x, y, z);
   return blockCollisionBoxes(desc, states[v]!, conns);
+};
+
+/** Reads the visible solid boxes of a grid cell; empty, passable and outside cells have none. */
+export type CellSolids = (x: number, y: number, z: number) => readonly LocalBox16[];
+
+/** Binds a solid-geometry query to a voxel grid whose block states are final. */
+export const gridCellSolids = (
+  grid: VoxelGrid & { readonly states: readonly string[] },
+): CellSolids => {
+  const descriptors = grid.states.map(describeBlockState);
+  const states = physicsStates(grid.states);
+  return (x, y, z) => {
+    const v = voxelAt(grid, x, y, z);
+    if (v <= 0) return [];
+    const desc = descriptors[v]!;
+    const conns = cellConnections(grid, descriptors, desc.shape, x, y, z);
+    return blockSolidBoxes(desc, states[v]!, conns);
+  };
 };
 
 const isBodyClear = (
@@ -159,7 +197,7 @@ export const isStandCell = (
 };
 
 /** Surface top (1/16 units) of each 4x4 column of a block's collision boxes. */
-const columnTops = (boxes: readonly CollisionBox16[]): readonly number[] => {
+const columnTops = (boxes: readonly LocalBox16[]): readonly number[] => {
   const tops = new Array<number>(16).fill(0);
   for (let j = 0; j < 4; j += 1) {
     for (let i = 0; i < 4; i += 1) {
@@ -186,7 +224,7 @@ const edgeColumns = (dx: number, dz: number): readonly number[] => {
 };
 
 const edgeHeight = (
-  boxes: readonly CollisionBox16[],
+  boxes: readonly LocalBox16[],
   dx: number,
   dz: number,
   pick: 'min' | 'max',

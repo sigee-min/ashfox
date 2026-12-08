@@ -1,3 +1,4 @@
+import type { CellSolids } from '../meta/blockPhysics';
 import {
   DEFAULT_AUDIT_THRESHOLD,
   auditSubmetric,
@@ -39,6 +40,8 @@ export interface InteriorAuditInput {
   readonly ir: InteriorSubVoxelIR;
   /** Final walkability of `ir.boxes`, as validated by the layout solver. */
   readonly circulation: CirculationSnapshot;
+  /** Final solid block geometry of the structure, after every room's carves. */
+  readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
   readonly nbt?: VanillaNbtLoweringIR;
@@ -343,7 +346,7 @@ const buildSubmetrics = (
 
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, circulation, sunShafts, playableMeta, nbt } = input;
+  const { room, ir, circulation, solids, sunShafts, playableMeta, nbt } = input;
   const clearStats = computeClearPathStats(room, circulation);
   const irHeadroom = computeMinHeadroom(room, ir.boxes, circulation.clear_path_cells);
   const area = Math.max(
@@ -369,7 +372,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     organic_calibration_delta: computeOrganicDelta(room),
     clear_path_ratio: clearStats.ratio,
     min_headroom_b: nbt ? Math.min(nbt.clearance.min_headroom_b, irHeadroom) : irHeadroom,
-    floating_block_count: countFloatingBoxes(room, ir),
+    floating_block_count: countFloatingBoxes(room, ir, solids),
     blocked_opening_count: nbt
       ? nbt.clearance.blocked_opening_count
       : countBlockedOpenings(room, ir),
