@@ -21,6 +21,7 @@ import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { buildingRoleProfile, districtPenalty } from './roles';
 import { keepsSkyline, type SkylineBuilding } from './skyline';
 import {
+  isPadLevelWithNeighbors,
   nearestStreetElevAndDist,
   siteRejection,
   type BuildingRequest,
@@ -92,6 +93,7 @@ const isPadReachable = (ctx: SitePlanCtx, site: SiteBox): boolean => {
   if (ground.relief > MAX_INFILL_RELIEF_M) return false;
   const lot = cutLot(ctx, site, 'probe', PROBE_STREET);
   const padY = settledPadY(ctx, site, lot);
+  if (!isPadLevelWithNeighbors(ctx, site, padY)) return false;
   const climb = 2 + Math.hypot(x - ctx.plazaCenter[0], z - ctx.plazaCenter[1]) * MAX_CLIMB;
   if (Math.abs(padY - ctx.plazaElevation) > climb) return false;
   const door = doorThresholdOf([x, z], site.facingDeg, site.footprint, 1.5);

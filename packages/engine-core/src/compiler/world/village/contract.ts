@@ -9,14 +9,12 @@ import type {
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
   CivilRegime,
-  WorldInfrastructureCollider,
   WorldCompiledFarmPlot,
   WorldCompiledFortification,
   WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
-  WorldCompiledStaircase,
   WorldStreetRank,
   WorldStructureCatalog,
   WorldStructureRef,
@@ -116,11 +114,9 @@ export interface PlannedVillage {
   readonly parcels: readonly WorldCompiledParcel[];
   readonly entries: readonly PlannedPlacementEntry[];
   readonly retainingWalls: readonly WorldCompiledRetainingWall[];
-  readonly staircases: readonly WorldCompiledStaircase[];
   readonly fortification?: WorldCompiledFortification;
   readonly quays: readonly WorldCompiledQuay[];
   readonly farmPlots: readonly WorldCompiledFarmPlot[];
-  readonly colliders: readonly WorldInfrastructureCollider[];
   readonly authoredRadius: number;
   readonly placement: Pick<WorldVillagePlacementReport, 'infillCandidates' | 'vacantLots'>;
   /** POIs, cave mouths and landmarks that buildings and props leave standing in the open. */

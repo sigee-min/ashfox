@@ -1,10 +1,15 @@
 import { clampAboveNeighborWater, type VillageTerrainEnv } from './contract';
 
-const CARDINAL_DIRS = [
+/** Diagonals count: a lane that turns steps from one voxel column straight to the one beyond. */
+const STEP_DIRS = [
   [-1, 0],
   [1, 0],
   [0, -1],
   [0, 1],
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
 ] as const;
 
 const isLockedOrWet = (
@@ -30,7 +35,7 @@ const visitBoundNeighbors = (
   const gz = (idx - gx) / gridSize;
   const lo = minF.get(idx)! - 1;
   const hi = maxF.get(idx)! + 1;
-  for (const [dx, dz] of CARDINAL_DIRS) {
+  for (const [dx, dz] of STEP_DIRS) {
     const [nx, nz] = [gx + dx, gz + dz];
     if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
     const nIdx = nz * gridSize + nx;
@@ -86,7 +91,7 @@ const visitLipschitzNeighbors = (
   const gx = idx % gridSize;
   const gz = (idx - gx) / gridSize;
   const limit = upper ? vals.get(idx)! + 1 : vals.get(idx)! - 1;
-  for (const [dx, dz] of CARDINAL_DIRS) {
+  for (const [dx, dz] of STEP_DIRS) {
     const [nx, nz] = [gx + dx, gz + dz];
     if (nx < 0 || nz < 0 || nx >= gridSize || nz >= gridSize) continue;
     const nIdx = nz * gridSize + nx;
