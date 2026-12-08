@@ -323,6 +323,25 @@ const checkSharedImages = async (
     assert.ok(actual.stats.hasMrAtlas && actual.stats.hasNormalAtlas);
     assert.deepEqual(actual, expected);
     await validateAll([...actual.files, ...actual.sharedTextures]);
+
+    decode.mock.resetCalls();
+    const tiled = makePng(16, 16, () => [10, 20, 30, 255]);
+    const tiling = { basePng: tiled, mrPng: tiled, normalPng: tiled, uvs: uvs.map((v) => v * 2) };
+    const rejectedPng = makePng(8, 8, () => [20, 30, 40, 128]);
+    const mixedProps = props.map((mats) => [
+      tiling,
+      { ...mats[0]!, normalPng: rejectedPng },
+      ...mats,
+      { ...mats[0]!, basePng: rejectedPng },
+    ]);
+    const mixed = packList(mixedProps.map((mats) => makeGlb(mats, false, true)));
+    assert.equal(
+      decode.mock.callCount(),
+      8,
+      'skip tiling images and decode shared rejected images once',
+    );
+    assert.deepEqual(mixed.sharedTextures, expected.sharedTextures);
+    await validateAll([...mixed.files, ...mixed.sharedTextures]);
   } finally {
     decoderExport.mock.restore();
   }
