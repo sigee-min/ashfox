@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { SupportTracker } from '../../src/compiler/structure/weather/support';
+import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
 import { DIR_OFFSETS6 } from '../../src/compiler/structure/gridQuery';
 import {
@@ -209,8 +210,29 @@ const testDenseCandidatesNearVolumeLimit = (): void => {
   assert.ok(isGroundedWithout(size, walls.voxels, none));
 };
 
+/** Building a tracker reads every voxel once, so doing it on top of the rule scan breaks the cap. */
+const testRulesWithoutConnectivityChecksSkipTracker = (): void => {
+  const size: IntVec3 = [64, 32, 64];
+  const seed = 7;
+
+  const solid = fillGrid(size, () => BRICK);
+  const walls = weather(size, solid, [BREACH], seed, limitReads(1));
+  assert.equal(walls.removed, 0);
+  assert.deepEqual(walls.voxels, solid, 'a wall without exposed anchors stays untouched');
+
+  // Panes exist only where the roll replaces them with a shard instead of testing a removal.
+  const onlyShards: CellFill = (x, y, z) =>
+    x === 0 && y >= 1 && y <= size[1] - 2 && seededNoise(seed + 73, x, y, z) >= 0.7 ? GLASS : BRICK;
+  const panes = fillGrid(size, onlyShards);
+  const shard: WeatheringRule = { ...SHATTER, shard: 'minecraft:gray_stained_glass' };
+  const shards = weather(size, panes, [shard], seed, limitReads(1));
+  assert.equal(shards.removed, 0);
+  assert.ok(panes.includes(GLASS) && !shards.voxels.includes(GLASS), 'every pane becomes a shard');
+};
+
 testTrackerMatchesFloodFill();
 testEmptyAndFloatingGrids();
 testRuleOutputMatchesFloodFillDigests();
 testDenseCandidatesNearVolumeLimit();
+testRulesWithoutConnectivityChecksSkipTracker();
 console.log('weathering support connectivity tests ok');
