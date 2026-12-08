@@ -234,7 +234,6 @@ export interface WorldVillageProp {
   readonly stretchX?: number;
   readonly riseY?: number;
   readonly emitsLight?: boolean;
-  readonly emissiveColor?: string;
 }
 
 export interface WorldVillageExclusionMask {

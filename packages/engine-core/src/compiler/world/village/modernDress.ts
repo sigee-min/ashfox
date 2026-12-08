@@ -7,7 +7,6 @@ import { placeProp, tryMountProp, type DressingCtx, type PropPose } from './prop
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { anchorPoses, yardPoint, type BuildingYard } from './yardAnchors';
 
-const NEON_COLORS = ['#22e5ff', '#ff38c8', '#ffaa22'] as const;
 const ARTERIAL_CYCLE: readonly WorldPropAsset[] = [
   'modern_streetlight',
   'street_tree_grate',
@@ -321,12 +320,7 @@ const dressSecondaryAndAlleys = (
   }
 };
 
-const mountUrbanStorefrontSigns = (
-  ctx: DressingCtx,
-  yard: BuildingYard,
-  flip: 1 | -1,
-  colorIdx: number,
-): void => {
+const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
   const { placement: p, structureRef } = yard.entry;
   const alias = p.alias;
   const awningHalfD = propSpecOf('shop_awning').half[1];
@@ -346,12 +340,10 @@ const mountUrbanStorefrontSigns = (
       id: `neon_vert_${alias}`,
       asset: 'neon_sign_vertical',
       levelY: p.padElevation,
-      emissiveColor: NEON_COLORS[colorIdx % NEON_COLORS.length],
     },
     { at: neonVertAt, facingDeg: p.facingDeg },
   );
   const horizHalf = propSpecOf('neon_sign_horizontal').half;
-  const horizColor = NEON_COLORS[(colorIdx + 1) % NEON_COLORS.length];
   const horizCandidates: readonly { readonly x: number; readonly dy: number }[] = [
     { x: -flip * Math.max(0.5, yard.wall.x * 0.35), dy: 0.7 },
     { x: yard.doorX, dy: 0.7 },
@@ -365,7 +357,6 @@ const mountUrbanStorefrontSigns = (
           id: `neon_horiz_${alias}`,
           asset: 'neon_sign_horizontal',
           levelY: p.padElevation + cand.dy,
-          emissiveColor: horizColor,
         },
         { at: yardPoint(yard, cand.x, yard.wall.z + horizHalf[1]), facingDeg: p.facingDeg },
       )
@@ -375,13 +366,8 @@ const mountUrbanStorefrontSigns = (
   }
 };
 
-const dressUrbanFrontage = (
-  ctx: DressingCtx,
-  yard: BuildingYard,
-  flip: 1 | -1,
-  colorIdx: number,
-): void => {
-  mountUrbanStorefrontSigns(ctx, yard, flip, colorIdx);
+const dressUrbanFrontage = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
+  mountUrbanStorefrontSigns(ctx, yard, flip);
   if (ctx.village.dressing === 'low') return;
   const { placement: p } = yard.entry;
   const opp: 1 | -1 = flip === 1 ? -1 : 1;
@@ -456,10 +442,10 @@ export const dressModernUrban = (ctx: DressingCtx, yards: readonly BuildingYard[
   dressUrbanIntersections(ctx, intersections);
   dressArterialBoulevards(ctx, intersections);
   dressSecondaryAndAlleys(ctx, intersections);
-  yards.forEach((yard, idx) => {
+  for (const yard of yards) {
     const [x, , z] = yard.entry.placement.position;
     const flip: 1 | -1 = hash2d(x, z, 701) < 0.5 ? 1 : -1;
-    dressUrbanFrontage(ctx, yard, flip, idx);
+    dressUrbanFrontage(ctx, yard, flip);
     dressUrbanAlleyWalls(ctx, yard, flip);
-  });
+  }
 };

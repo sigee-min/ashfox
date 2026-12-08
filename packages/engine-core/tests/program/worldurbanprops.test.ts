@@ -15,6 +15,7 @@ import {
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/village/regime';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/worldState';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
@@ -196,7 +197,10 @@ const run = async (): Promise<void> => {
   for (const asset of EMISSIVE_PHASE2_PROPS) {
     const spec = propSpecOf(asset);
     assert.equal(spec.emitsLight, true, `${asset} has emitsLight=true`);
-    assert.match(spec.emissiveColor ?? '', /^#[0-9a-f]{6}$/i, `${asset} has hex emissiveColor`);
+    const profile = resolveUrbanNightLightProfile(asset, spec.kind, [0, 0, 0], asset);
+    assert.ok(profile, `${asset} resolves an urban night light profile`);
+    assert.match(profile.color, /^#[0-9a-f]{6}$/i, `${asset} has hex night light color`);
+    assert.equal(profile.flicker, 0, `${asset} night light stays steady`);
   }
   for (const asset of HANGING_PHASE2_PROPS) {
     assert.equal(propSpecOf(asset).hangs, true, `${asset} has hangs=true`);
@@ -253,11 +257,15 @@ const run = async (): Promise<void> => {
     );
   }
 
-  // Night lights include emissive neon/vending props with non-default hex colors.
+  // Night lights include emissive neon/vending props with canonical urban neon hex colors.
   const neonLights = (prodA.worldState?.nightLights ?? []).filter((l) =>
-    ['#22e5ff', '#ff38c8', '#ffaa22', '#8cf0ff'].includes(l.color),
+    ['#2ef2ff', '#ff4fd8', '#ffae33'].includes(l.color),
   );
   assert.ok(neonLights.length > 0, 'emissive urban props emit colored night lights');
+  assert.ok(
+    neonLights.every((l) => l.flicker === 0),
+    'emissive urban prop night lights stay steady',
+  );
 
   // 4. Zero props overlap crosswalks, road travel lanes, building footprints, or door clearances.
   const { heightfield: hf } = prodA;

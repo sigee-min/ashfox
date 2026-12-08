@@ -3,8 +3,6 @@ interface PropSpec {
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */
   readonly half: readonly [number, number];
   readonly emitsLight?: true;
-  /** Optional default hex emissive color metadata for night point lights. */
-  readonly emissiveColor?: string;
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
@@ -23,13 +21,7 @@ const spec = (
   halfDepth: number,
   extra: Pick<
     PropSpec,
-    | 'emitsLight'
-    | 'emissiveColor'
-    | 'solidM'
-    | 'hangs'
-    | 'mountHeightM'
-    | 'underfoot'
-    | 'modernUrban'
+    'emitsLight' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
   > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
@@ -102,12 +94,7 @@ export const WORLD_PROP_CATALOG = {
   traffic_signal: spec('traffic_signal', 0.4, 0.85, { ...MODERN, solidM: 4.0 }),
   bus_shelter: spec('bus_shelter', 1.45, 0.65, { ...MODERN, solidM: 2.5 }),
   street_tree_grate: spec('street_tree_grate', 0.7, 0.7, { ...MODERN, solidM: 3.0 }),
-  vending_machine: spec('vending_machine', 0.55, 0.4, {
-    ...LIT,
-    ...MODERN,
-    emissiveColor: '#8cf0ff',
-    solidM: 1.9,
-  }),
+  vending_machine: spec('vending_machine', 0.55, 0.4, { ...LIT, ...MODERN, solidM: 1.9 }),
   urban_trash_bin: spec('urban_trash_bin', 0.32, 0.32, { ...MODERN, solidM: 1.0 }),
   cafe_table_set: spec('cafe_table_set', 0.85, 0.85, { ...MODERN, solidM: 2.2 }),
   utility_pole: spec('utility_pole', 0.8, 0.25, { ...MODERN, solidM: 5.4 }),
@@ -124,14 +111,12 @@ export const WORLD_PROP_CATALOG = {
   neon_sign_vertical: spec('neon_sign', 0.2, 0.45, {
     ...LIT,
     ...MODERN,
-    emissiveColor: '#22e5ff',
     hangs: true,
     mountHeightM: [2.64, 4.51],
   }),
   neon_sign_horizontal: spec('neon_sign', 0.95, 0.25, {
     ...LIT,
     ...MODERN,
-    emissiveColor: '#ff38c8',
     hangs: true,
     mountHeightM: [2.86, 3.63],
   }),

@@ -41,8 +41,6 @@ interface PropRequest {
   readonly joins?: true;
   /** Stands right against a wall, on any ground the building's own blocks leave open. */
   readonly flush?: true;
-  /** Optional override hex emissive color for illuminated modern urban props. */
-  readonly emissiveColor?: string;
 }
 
 interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional'> {
@@ -372,8 +370,7 @@ export const placeProp = (
   req: PropRequest,
   poses: readonly PropPose[],
 ): PropPose | null => {
-  const { kind, half, emitsLight, emissiveColor } = propSpecOf(req.asset);
-  const color = req.emissiveColor ?? emissiveColor;
+  const { kind, half, emitsLight } = propSpecOf(req.asset);
   for (const pose of poses) {
     const box: PlacementBox = {
       position: [round(pose.at[0]), 0, round(pose.at[1])],
@@ -391,7 +388,6 @@ export const placeProp = (
         asset: req.asset,
         facingDeg: box.facingDeg,
         ...(emitsLight ? { emitsLight } : {}),
-        ...(emitsLight && color ? { emissiveColor: color } : {}),
       },
       box,
     );
@@ -402,7 +398,7 @@ export const placeProp = (
   return null;
 };
 
-type MountRequest = Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
+type MountRequest = Pick<PropRequest, 'id' | 'asset' | 'levelY'> &
   Pick<WorldVillageProp, 'stretchX' | 'riseY'>;
 
 /** Checks full footprint and height-aware doorway/masonry clearance before mounting a hanging prop. */
@@ -432,8 +428,7 @@ export const mountProp = (
   req: MountRequest,
   { at, facingDeg }: PropPose,
 ): void => {
-  const { kind, emitsLight, emissiveColor } = propSpecOf(req.asset);
-  const color = req.emissiveColor ?? emissiveColor;
+  const { kind, emitsLight } = propSpecOf(req.asset);
   ctx.props.push({
     id: req.id,
     kind,
@@ -444,7 +439,6 @@ export const mountProp = (
     ...(req.stretchX ? { stretchX: req.stretchX } : {}),
     ...(req.riseY ? { riseY: req.riseY } : {}),
     ...(emitsLight ? { emitsLight } : {}),
-    ...(emitsLight && color ? { emissiveColor: color } : {}),
   });
   count(ctx, kind, true);
 };
