@@ -256,19 +256,30 @@ const solidBoxBoundsFromProps = (
   return transformedCornerBounds(from, to, transform.position, transform.rotation, transform.pivot);
 };
 
-const resolveParentSolidBounds = (
-  parentId: string,
-  shiftedRecords: readonly GeometryRecord[],
-  parentFor: (record: GeometryRecord) => string | null,
-  context: Context,
-): ParentSolidBounds | undefined => {
-  const solids = shiftedRecords.filter(
-    (r) =>
-      (r.node.kind === 'cube' || r.node.kind === 'taper' || r.node.kind === 'wedge') &&
-      parentFor(r) === parentId,
-  );
-  const preferred = solids.find((r) => /(?:^|\/)(?:skull|head)$/i.test(r.node.id)) ?? solids[0];
-  return preferred ? (solidBoxBoundsFromProps(preferred.node, context) ?? undefined) : undefined;
+interface ParentSolid {
+  readonly node: InstantiatedGeometryNode;
+  readonly preferred: boolean;
+  bounds: ParentSolidBounds | null;
+}
+
+const indexParentSolids = (
+  records: readonly GeometryRecord[],
+  state: LayoutState,
+): ReadonlyMap<string, ParentSolid> => {
+  const solids = new Map<string, ParentSolid>();
+  for (const rawRecord of records) {
+    if (rawRecord.node.kind === 'face') continue;
+    const record = shiftRecord(rawRecord, state) ?? rawRecord;
+    const { node } = record;
+    if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
+    const parentId = state.parentFor(record);
+    if (parentId === null) continue;
+    const current = solids.get(parentId);
+    if (current?.preferred) continue;
+    const preferred = /(?:^|\/)(?:skull|head)$/i.test(node.id);
+    if (!current || preferred) solids.set(parentId, { node, preferred, bounds: null });
+  }
+  return solids;
 };
 
 /** Socket-owned geometry is component-local; translate its bind layout once. */
@@ -293,16 +304,17 @@ export const createGeometryLayout = (
     cache: new Map<string, Layout | null>(),
     active: new Set<string>(),
   };
-  let shiftedCache: readonly GeometryRecord[] | null = null;
+  let parentSolids: ReadonlyMap<string, ParentSolid> | undefined;
   return {
     shifted: (record: GeometryRecord): GeometryRecord | null => shiftRecord(record, state),
     connectionFrame: (connection: InstantiatedSocketConnection): AssetExactFrame | null =>
       resolveConnectionFrame(connection, state),
     parentSolidBounds: (parentId: string): ParentSolidBounds | undefined => {
-      shiftedCache ??= records
-        .filter((r) => r.node.kind !== 'face')
-        .map((r) => shiftRecord(r, state) ?? r);
-      return resolveParentSolidBounds(parentId, shiftedCache, parentFor, context);
+      parentSolids ??= indexParentSolids(records, state);
+      const solid = parentSolids.get(parentId);
+      if (!solid) return undefined;
+      // Keep failed reads uncached so each lookup reports the same source diagnostics as before.
+      return (solid.bounds ??= solidBoxBoundsFromProps(solid.node, context)) ?? undefined;
     },
   };
 };
