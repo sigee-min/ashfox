@@ -289,14 +289,13 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     blocks: [],
     clearance: {
       min_headroom_b: 1,
-      floating_block_count: 2,
       blocked_opening_count: 1,
       passed: false,
     },
   };
   const failNbtReport = evaluateInteriorAudit({ ...passInput, nbt: badNbt });
   assert.ok(!failNbtReport.passed && failNbtReport.score <= 45);
-  for (const id of ['vanilla_headroom', 'no_floating_blocks', 'unblocked_openings']) {
+  for (const id of ['vanilla_headroom', 'unblocked_openings']) {
     assert.equal(failNbtReport.hard_gates.find((g) => g.id === id)!.passed, false);
   }
 
@@ -337,7 +336,6 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   };
   const okClr = {
     min_headroom_b: 2,
-    floating_block_count: 0,
     blocked_opening_count: 0,
     passed: true,
   };

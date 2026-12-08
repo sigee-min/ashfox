@@ -270,7 +270,6 @@ const testVanillaNbtLoweringInvariants = (): void => {
       lowered.data_version === VANILLA_NBT_DATA_VERSION &&
         lowered.clearance.passed &&
         lowered.clearance.min_headroom_b >= 2 &&
-        lowered.clearance.floating_block_count === 0 &&
         lowered.clearance.blocked_opening_count === 0,
     );
   }

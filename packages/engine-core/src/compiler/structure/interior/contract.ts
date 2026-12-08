@@ -321,7 +321,6 @@ export interface VanillaNbtBlockCell {
 
 interface VanillaNbtClearanceReport {
   readonly min_headroom_b: number;
-  readonly floating_block_count: number;
   readonly blocked_opening_count: number;
   readonly passed: boolean;
 }

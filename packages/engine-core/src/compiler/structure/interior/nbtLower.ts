@@ -237,7 +237,6 @@ export const lowerInteriorToVanillaNbt = (
     blocks: collectLoweredBlocks(ctx),
     clearance: {
       min_headroom_b,
-      floating_block_count: 0,
       blocked_opening_count,
       passed: min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS && blocked_opening_count === 0,
     },

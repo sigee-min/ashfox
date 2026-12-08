@@ -257,6 +257,18 @@ export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number
   return positions;
 };
 
+/** Decodes every primitive POSITION of every mesh in a GLB in world coordinates. */
+export const readGlbWorldPositions = (glb: Uint8Array): number[] => {
+  const { json, bin } = parseGlb(glb);
+  return (json.meshes ?? []).flatMap((mesh, meshIdx) =>
+    mesh.primitives.flatMap((prim) => {
+      const positions = readAccessor(json, bin, prim.attributes.POSITION!);
+      applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
+      return positions;
+    }),
+  );
+};
+
 export interface GlbWaterVertex {
   readonly x: number;
   readonly y: number;
