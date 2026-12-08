@@ -1,6 +1,7 @@
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import { isInsideAnyRoom, voxelAt } from '../gridQuery';
+import { SupportTracker } from './support';
 import {
   findExteriorOutward,
   hasAdjacentSolid,
@@ -8,7 +9,6 @@ import {
   isCustomTagged,
   isNearOpening,
   isProtectedAir,
-  isSingleComponentWithout,
   matchesOptionalTarget,
   replaceWithPreservedProps,
   scanCells,
@@ -20,6 +20,50 @@ type ExtraWeatheringRule = Extract<
   WeatheringRule,
   { kind: 'rust_streak' | 'wall_breach' | 'shattered_glass' | 'vine_overgrowth' }
 >;
+type WallBreachRule = Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>;
+type ShatteredGlassRule = Extract<ExtraWeatheringRule, { kind: 'shattered_glass' }>;
+
+type CanRemove = (cells: ReadonlySet<number>) => boolean;
+
+const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
+  (y * d + z) * w + x;
+
+/**
+ * Visits removal steps in order, sharing one support tracker between their connectivity checks. The
+ * tracker is built by the first check, from the grid and steps left at that point, so a rule that
+ * never checks connectivity never pays for it. `footprintOf` lists every cell a step could remove,
+ * whichever way it resolves.
+ */
+const runRemovalSteps = (
+  ctx: WeatheringContext,
+  steps: readonly IntVec3[],
+  footprintOf: (at: IntVec3) => readonly number[],
+  visit: (tracked: WeatheringContext, at: IntVec3, canRemove: CanRemove) => void,
+): void => {
+  let support: SupportTracker | null = null;
+  let firstTracked = 0;
+  const tracked: WeatheringContext = {
+    ...ctx,
+    put: (x, y, z, state, assetAlias) => {
+      ctx.put(x, y, z, state, assetAlias);
+      support?.sync(cellIndex(ctx.size, x, y, z));
+    },
+  };
+  steps.forEach((at, step) => {
+    visit(tracked, at, (cells) => {
+      if (!support) {
+        support = new SupportTracker(ctx, steps.slice(step).map(footprintOf));
+        firstTracked = step;
+      }
+      return support.canRemove(step - firstTracked, cells);
+    });
+    support?.settle(step - firstTracked);
+  });
+};
+
+/** Rubble can fill an empty `y = 1` cell before its turn, so those cells stay eligible. */
+const mayHoldRubble = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
+  y === 1 && voxelAt(ctx, x, y, z) <= 0;
 
 const RUSTABLE_TOKENS =
   'iron_block,copper,concrete,smooth_stone,deepslate,stone_bricks,bricks,terracotta,quartz,andesite'.split(
@@ -149,6 +193,41 @@ const placeBreachRubble = (
   }
 };
 
+const breachPatchCells = (
+  ctx: WeatheringContext,
+  x: number,
+  y: number,
+  z: number,
+  spanX: boolean,
+  rule: WallBreachRule,
+): readonly IntVec3[] => {
+  const bw = 1 + Math.floor(seededNoise(ctx.seed + 67, x, y, z) * rule.maxWidth);
+  const bh = 1 + Math.floor(seededNoise(ctx.seed + 71, x, y, z) * rule.height);
+  const cells: IntVec3[] = [];
+  for (let dy = 0; dy < bh; dy += 1) {
+    for (let du = 0; du < bw; du += 1) {
+      cells.push(spanX ? [x + du, y + dy, z] : [x, y + dy, z + du]);
+    }
+  }
+  return cells;
+};
+
+/** Union of both patch orientations; a patch that leaves the grid is never carved. */
+const breachFootprint = (
+  ctx: WeatheringContext,
+  [x, y, z]: IntVec3,
+  rule: WallBreachRule,
+): readonly number[] => {
+  const [w, h, d] = ctx.size;
+  const footprint = new Set<number>();
+  for (const spanX of [true, false]) {
+    const cells = breachPatchCells(ctx, x, y, z, spanX, rule);
+    if (cells.some(([cx, cy, cz]) => cx >= w || cy >= h || cz >= d)) continue;
+    for (const [cx, cy, cz] of cells) footprint.add(cellIndex(ctx.size, cx, cy, cz));
+  }
+  return [...footprint];
+};
+
 const tryCarveBreachPatch = (
   ctx: WeatheringContext,
   x: number,
@@ -156,59 +235,51 @@ const tryCarveBreachPatch = (
   z: number,
   targetState: string | null,
   rubbleKey: string,
-  rule: Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>,
-): boolean => {
+  rule: WallBreachRule,
+  canRemove: CanRemove,
+): void => {
   const outDir = findExteriorOutward(ctx, x, y, z);
-  if (!outDir) return false;
-  const [w, , d] = ctx.size;
-  const spanX = outDir[0] === 0;
-  const bw = 1 + Math.floor(seededNoise(ctx.seed + 67, x, y, z) * rule.maxWidth);
-  const bh = 1 + Math.floor(seededNoise(ctx.seed + 71, x, y, z) * rule.height);
-  const cells: IntVec3[] = [];
-  const indices = new Set<number>();
-  for (let dy = 0; dy < bh; dy += 1) {
-    for (let du = 0; du < bw; du += 1) {
-      const cx = spanX ? x + du : x;
-      const cz = spanX ? z : z + du;
-      const cy = y + dy;
-      if (!canBreachCell(ctx, cx, cy, cz, targetState)) return false;
-      cells.push([cx, cy, cz]);
-      indices.add((cy * d + cz) * w + cx);
-    }
-  }
-  if (!isSingleComponentWithout(ctx, indices)) return false;
+  if (!outDir) return;
+  const cells = breachPatchCells(ctx, x, y, z, outDir[0] === 0, rule);
+  if (!cells.every(([cx, cy, cz]) => canBreachCell(ctx, cx, cy, cz, targetState))) return;
+  if (!canRemove(new Set(cells.map(([cx, cy, cz]) => cellIndex(ctx.size, cx, cy, cz))))) return;
   for (const [cx, cy, cz] of cells) {
     ctx.put(cx, cy, cz, 'minecraft:air', null);
     ctx.recordBreach?.(cx, cy, cz);
   }
   placeBreachRubble(ctx, x, z, outDir, rubbleKey);
-  return true;
 };
 
-const stepSingleBreach = (
+const applyWallBreach = (ctx: WeatheringContext, rule: WallBreachRule): void => {
+  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
+  const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
+  ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
+  const steps: IntVec3[] = [];
+  scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
+    if (seededNoise(ctx.seed + 61, x, y, z) >= rule.rate * 0.35) return;
+    if (!mayHoldRubble(ctx, x, y, z) && !canBreachCell(ctx, x, y, z, targetState)) return;
+    steps.push([x, y, z]);
+  });
+  const footprintOf = (at: IntVec3): readonly number[] => breachFootprint(ctx, at, rule);
+  runRemovalSteps(ctx, steps, footprintOf, (tracked, [x, y, z], canRemove) => {
+    if (!canBreachCell(tracked, x, y, z, targetState)) return;
+    tryCarveBreachPatch(tracked, x, y, z, targetState, rubbleKey, rule, canRemove);
+  });
+};
+
+const shatterRoll = (ctx: WeatheringContext, x: number, y: number, z: number): number =>
+  seededNoise(ctx.seed + 73, x, y, z);
+
+const canShatterCell = (
   ctx: WeatheringContext,
   x: number,
   y: number,
   z: number,
   targetState: string | null,
-  rubbleKey: string,
-  rule: Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>,
-): void => {
-  if (!canBreachCell(ctx, x, y, z, targetState)) return;
-  if (seededNoise(ctx.seed + 61, x, y, z) >= rule.rate * 0.35) return;
-  tryCarveBreachPatch(ctx, x, y, z, targetState, rubbleKey, rule);
-};
-
-const applyWallBreach = (
-  ctx: WeatheringContext,
-  rule: Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>,
-): void => {
-  const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
-  const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
-  ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
-  scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) =>
-    stepSingleBreach(ctx, x, y, z, targetState, rubbleKey, rule),
-  );
+): boolean => {
+  const v = voxelAt(ctx, x, y, z);
+  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return false;
+  return matchesOptionalTarget(ctx.states[v]!, targetState, isGlassName);
 };
 
 const stepShatterCell = (
@@ -216,17 +287,11 @@ const stepShatterCell = (
   x: number,
   y: number,
   z: number,
-  targetState: string | null,
-  rule: Extract<ExtraWeatheringRule, { kind: 'shattered_glass' }>,
+  rule: ShatteredGlassRule,
+  canRemove: CanRemove,
 ): void => {
-  const [w, , d] = ctx.size;
-  const v = voxelAt(ctx, x, y, z);
-  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
-  if (!matchesOptionalTarget(ctx.states[v]!, targetState, isGlassName)) return;
-  const roll = seededNoise(ctx.seed + 73, x, y, z);
-  if (roll >= rule.rate) return;
-  const idx = (y * d + z) * w + x;
-  if (roll < rule.rate * 0.7 && isSingleComponentWithout(ctx, new Set([idx]))) {
+  const breaks = shatterRoll(ctx, x, y, z) < rule.rate * 0.7;
+  if (breaks && canRemove(new Set([cellIndex(ctx.size, x, y, z)]))) {
     ctx.put(x, y, z, 'minecraft:air', null);
     ctx.recordBreach?.(x, y, z);
     const outDir = findExteriorOutward(ctx, x, y, z);
@@ -234,20 +299,26 @@ const stepShatterCell = (
     return;
   }
   if (rule.shard) {
+    const current = ctx.states[voxelAt(ctx, x, y, z)]!;
     const res = ctx.resolve(rule.shard, ctx.ownerPath, [x, y, z]);
-    ctx.put(x, y, z, replaceWithPreservedProps(ctx.states[v]!, res.state), res.assetAlias);
+    ctx.put(x, y, z, replaceWithPreservedProps(current, res.state), res.assetAlias);
   }
 };
 
-const applyShatteredGlass = (
-  ctx: WeatheringContext,
-  rule: Extract<ExtraWeatheringRule, { kind: 'shattered_glass' }>,
-): void => {
+const applyShatteredGlass = (ctx: WeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
-  scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) =>
-    stepShatterCell(ctx, x, y, z, targetState, rule),
-  );
+  const steps: IntVec3[] = [];
+  scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
+    if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
+    if (!mayHoldRubble(ctx, x, y, z) && !canShatterCell(ctx, x, y, z, targetState)) return;
+    steps.push([x, y, z]);
+  });
+  const footprintOf = ([x, y, z]: IntVec3): readonly number[] => [cellIndex(ctx.size, x, y, z)];
+  runRemovalSteps(ctx, steps, footprintOf, (tracked, [x, y, z], canRemove) => {
+    if (!canShatterCell(tracked, x, y, z, targetState)) return;
+    stepShatterCell(tracked, x, y, z, rule, canRemove);
+  });
 };
 
 const growVineStrand = (

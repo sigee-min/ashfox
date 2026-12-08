@@ -129,51 +129,6 @@ export const findExteriorOutward = (
   return null;
 };
 
-const pushValidNeighbors = (
-  ctx: WeatheringContext,
-  cur: number,
-  visited: Uint8Array,
-  queue: number[],
-  removedIndices: ReadonlySet<number>,
-): void => {
-  const [w, h, d] = ctx.size;
-  const cx = cur % w;
-  const cz = Math.floor(cur / w) % d;
-  const cy = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of DIR_OFFSETS6) {
-    const [nx, ny, nz] = [cx + dx, cy + dy, cz + dz];
-    if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
-    const next = (ny * d + nz) * w + nx;
-    if (visited[next] === 0 && ctx.voxels[next]! > 0 && !removedIndices.has(next)) {
-      visited[next] = 1;
-      queue.push(next);
-    }
-  }
-};
-
-export const isSingleComponentWithout = (
-  ctx: WeatheringContext,
-  removedIndices: ReadonlySet<number>,
-): boolean => {
-  const [w, h, d] = ctx.size;
-  const total = w * h * d;
-  const visited = new Uint8Array(total);
-  const queue: number[] = [];
-  let solidCount = 0;
-  for (let i = 0; i < total; i += 1) {
-    if (ctx.voxels[i]! <= 0 || removedIndices.has(i)) continue;
-    solidCount += 1;
-    if (Math.floor(i / (w * d)) === 0) {
-      visited[i] = 1;
-      queue.push(i);
-    }
-  }
-  for (let head = 0; head < queue.length; head += 1) {
-    pushValidNeighbors(ctx, queue[head]!, visited, queue, removedIndices);
-  }
-  return solidCount > 0 && queue.length === solidCount;
-};
-
 const scanPlane = (
   w: number,
   d: number,
