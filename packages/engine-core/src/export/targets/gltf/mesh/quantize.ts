@@ -344,6 +344,18 @@ const attachChildQuantizedMesh = (
   node.children = [leafIdx, ...node.children!];
 };
 
+const UNIT_BOUNDS: PositionBounds = { center: [0, 0, 0], halfExtent: [1, 1, 1] };
+
+/** Instanced meshes small enough to be written quantized still hang under a scaled chunk node. */
+const nodePositionBounds = (
+  node: GltfNode,
+  meshBounds: ReadonlyMap<number, PositionBounds>,
+): PositionBounds | undefined => {
+  if (node.mesh === undefined) return undefined;
+  const isInstanced = node.extensions?.EXT_mesh_gpu_instancing !== undefined;
+  return meshBounds.get(node.mesh) ?? (isInstanced ? UNIT_BOUNDS : undefined);
+};
+
 const remapQuantizedNode = (
   idx: number,
   nodes: GltfNode[],
@@ -354,7 +366,7 @@ const remapQuantizedNode = (
   writer: GltfBinaryWriter,
 ): void => {
   const node = nodes[idx]!;
-  const bounds = node.mesh !== undefined ? meshBounds.get(node.mesh) : undefined;
+  const bounds = nodePositionBounds(node, meshBounds);
   if (!bounds) return;
   if (canSplitParentQuantizedMesh(node)) {
     attachChildQuantizedMesh(nodes, node, bounds);
@@ -434,7 +446,11 @@ const remapQuantizedMeshesAndNodes = (
 export const quantizeGltfDocument = (compiled: CompiledGltf): CompiledGltf => {
   const { document: doc, binary } = compiled;
   const meshBounds = collectMeshBounds(doc, binary);
-  if (meshBounds.size === 0) return compiled;
+  const nodesWithChildren = doc.nodes ?? [];
+  const hasNestedInstances = nodesWithChildren.some((node) =>
+    node.children?.some((child) => nodesWithChildren[child]?.extensions?.EXT_mesh_gpu_instancing),
+  );
+  if (meshBounds.size === 0 && !hasNestedInstances) return compiled;
 
   const { writer, st, baseViewCount } = buildQuantizedDocState(doc, binary);
   const { meshes, nodes } = remapQuantizedMeshesAndNodes(doc, binary, meshBounds, st, writer);

@@ -11,7 +11,6 @@ import {
   STONE_SURFACE,
   borderSurfaceOf,
   isPlazaCobble,
-  laneSurfaceOf,
   plazaSurface,
 } from './paving';
 import {
@@ -416,22 +415,19 @@ const stampLaneCurbSegment = (
 
 /** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
 export const bakeLaneCurbBorders = (
-  village: PlannedVillage,
+  village: Pick<PlannedVillage, 'regime' | 'entries'>,
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
+  if (village.regime !== 'modern_urban') return;
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
   const isSpine = !lane.targetAlias;
-  if (village.regime === 'modern_urban' && isSpine) {
+  if (isSpine) {
     bakeModernUrbanCurbBorders(lane, env, buildingsMask);
     return;
   }
-  const curbSurface =
-    village.regime === 'modern_urban'
-      ? URBAN_ROAD_SURFACE_CODES.sidewalkPaver
-      : borderSurfaceOf(laneSurfaceOf(village, lane));
   for (let i = 1; i < lane.points.length; i += 1) {
     stampLaneCurbSegment(
       lane.points[i - 1]!,
@@ -441,7 +437,7 @@ export const bakeLaneCurbBorders = (
       env,
       buildingsMask,
       sidewalkW,
-      curbSurface,
+      URBAN_ROAD_SURFACE_CODES.sidewalkPaver,
     );
   }
 };

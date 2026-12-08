@@ -230,6 +230,8 @@ export interface WorldVillageProp {
   readonly position: readonly [number, number, number];
   readonly facingDeg: number;
   readonly scale: number;
+  /** Extra length along the prop's own X: how far an overhead line is drawn to reach both walls. */
+  readonly stretchX?: number;
   readonly emitsLight?: boolean;
 }
 

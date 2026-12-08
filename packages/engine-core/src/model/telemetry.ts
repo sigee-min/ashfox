@@ -31,7 +31,7 @@ interface AnchorAuthoringTelemetry {
   readonly offset: readonly [number, number, number];
 }
 
-interface RigSocketAuthoringTelemetry {
+export interface RigSocketAuthoringTelemetry {
   readonly id: string;
   readonly contract: string;
   readonly jointId: string;
@@ -54,6 +54,7 @@ interface WeaponMetaTelemetry {
 
 export interface AssetAuthoringTelemetry {
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
+  readonly rigContract?: string;
   readonly sockets?: readonly SocketAuthoringTelemetry[];
   readonly anchors?: readonly AnchorAuthoringTelemetry[];
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];

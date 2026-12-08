@@ -18,6 +18,8 @@ export {
   type ArmorSlotId,
   type ArmorValidationIssue,
   type BipedArmorSlotId,
+  type ModelArmorMeta,
+  type ModelRigMeta,
   type QuadrupedArmorSlotId,
 } from './armor/contract';
 export {

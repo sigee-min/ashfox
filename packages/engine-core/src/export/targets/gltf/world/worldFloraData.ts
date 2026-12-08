@@ -78,6 +78,19 @@ export const VILLAGE_YARD_PROFILE: BiomeFloraProfile = {
   ],
 };
 
+/** Weeds and wildflowers crowding the edge of a street, where feet and wheels leave them alone. */
+export const STREET_VERGE_PROFILE: BiomeFloraProfile = {
+  density: 0.62,
+  species: [
+    crossSp('short_grass', 42, true),
+    crossSp('tall_grass', 18, true),
+    bedSp('flowerbed_clover', 16, true),
+    crossSp('dandelion', 10, false),
+    crossSp('oxeye_daisy', 8, false),
+    crossSp('cornflower', 6, false),
+  ],
+};
+
 const TEMPERATE_GRASS_PROFILE: BiomeFloraProfile = {
   density: 0.34,
   species: [
@@ -293,7 +306,8 @@ const addSettlementExclusions = (
     );
   }
   for (const m of s.village?.exclusionMasks ?? []) {
-    if (m.kind !== 'garden' && m.kind !== 'parcel') {
+    // Streets and the square are already kept clear cell by cell, by land use and road mask.
+    if (m.kind === 'wall' || m.kind === 'farm') {
       add(m.center[0], m.center[1], m.halfSize[0] + 0.5, m.halfSize[1] + 0.5, m.rotationDeg);
     }
   }
@@ -388,7 +402,7 @@ export const allowedFloraLandUse = (
 ): WorldLandUse | null => {
   const center = landUseAt(landUse, wx, wz);
   if (isFloraHardExcludedLandUse(center)) return null;
-  const r = 0.8 * stepM;
+  const r = 0.45 * stepM;
   for (let oz = -1; oz <= 1; oz += 1) {
     for (let ox = -1; ox <= 1; ox += 1) {
       if (ox === 0 && oz === 0) continue;

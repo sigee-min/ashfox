@@ -139,12 +139,11 @@ export const buildYardWall = (): VoxelGrid =>
   ]);
 
 export const buildGate = (): VoxelGrid =>
-  voxels(0.1, [
-    box(MAT.paleWood, [-6, 2, 0], [6, 3, 0]),
-    box(MAT.paleWood, [-6, 8, 0], [6, 9, 0]),
-    row(5, (i) => box(MAT.wood, [-6 + i * 3, 1, 0], [-6 + i * 3, 10, 0])),
-    post(13),
-    box(MAT.iron, [5, 6, 0]),
+  voxels(0.15, [
+    box(MAT.paleWood, [-3, 2, 0], [3, 2, 0]),
+    box(MAT.paleWood, [-3, 5, 0], [3, 5, 0]),
+    row(4, (i) => box(MAT.wood, [-3 + i * 2, 1, 0], [-3 + i * 2, 6, 0])),
+    pair(MAT.darkWood, [4, 0, 0], [4, 8, 0]),
   ]);
 
 const CROP_VOXEL_M = 2 / 11;

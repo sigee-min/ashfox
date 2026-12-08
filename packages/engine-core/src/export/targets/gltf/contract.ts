@@ -1,4 +1,5 @@
 import type { HooksDocument } from '../../../hooks/contract';
+import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue } from '../../../model';
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
@@ -137,6 +138,8 @@ interface GltfNodeExtras {
     readonly hooks?: HooksDocument;
     readonly hitzone?: Readonly<Record<string, unknown>>;
     readonly weapon?: Readonly<Record<string, unknown>>;
+    readonly rig?: ModelRigMeta;
+    readonly armor?: ModelArmorMeta;
   };
 }
 
@@ -259,7 +262,16 @@ export interface GltfDocument {
   extensionsUsed?: GltfExtensionName[];
   extensionsRequired?: GltfExtensionName[];
   scene: 0;
-  scenes: Array<{ name?: string; nodes: number[] }>;
+  scenes: Array<{
+    name?: string;
+    nodes: number[];
+    extras?: {
+      readonly ashfox?: {
+        readonly rig?: ModelRigMeta;
+        readonly armor?: ModelArmorMeta;
+      };
+    };
+  }>;
   nodes: GltfNode[];
   buffers?: GltfBuffer[];
   bufferViews?: GltfBufferView[];
@@ -275,6 +287,8 @@ export interface GltfDocument {
     readonly ashfox?: {
       readonly hooks?: HooksDocument;
       readonly weapon?: Readonly<Record<string, unknown>>;
+      readonly rig?: ModelRigMeta;
+      readonly armor?: ModelArmorMeta;
     };
   };
 }

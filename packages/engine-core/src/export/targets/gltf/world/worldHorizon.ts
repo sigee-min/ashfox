@@ -12,6 +12,7 @@ import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
+import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
@@ -88,6 +89,11 @@ class HorizonPalette {
 
   constructor() {
     for (let s = 0; s < ATLAS_SLOT_COUNT; s += 1) this.colors.push(atlasSlotAlbedoSrgb(s));
+  }
+
+  addColor(rgb: Rgb): number {
+    this.colors.push(rgb);
+    return this.colors.length - 1;
   }
 
   get width(): number {
@@ -310,6 +316,7 @@ const buildHorizonGltfDoc = (
 export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const palette = new HorizonPalette();
   const mesh = buildHorizonMesh(product);
+  applyHorizonMountainTones(product, mesh, palette);
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);

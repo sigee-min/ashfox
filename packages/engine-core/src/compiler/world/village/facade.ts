@@ -1,29 +1,10 @@
 import type { StructureOpeningMeta } from '../../structure/contract';
-import { voxelAt } from '../../structure/gridQuery';
 import { structureFrameOffset } from '../../structure/meta/frame';
-import { describeBlockState } from '../../structure/tiles/blocks';
 import type { WorldStructureRef } from '../contract';
 import type { Xz } from './contract';
+import { groundLayer, isMasonry, isOpenVoxel } from './shell';
 
 type Grid = NonNullable<WorldStructureRef['grid']>;
-
-/** First grid layer standing on the ground; basements lie below it. */
-const groundLayer = (grid: Grid): number => -(grid.originY ?? 0);
-
-const isOpen = (grid: Grid, x: number, y: number, z: number): boolean => voxelAt(grid, x, y, z) < 1;
-
-const isMasonry = (
-  ref: WorldStructureRef,
-  grid: Grid,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const state = voxelAt(grid, x, y, z);
-  if (state < 1) return false;
-  const block = ref.blockDescriptors?.[state] ?? describeBlockState(grid.states[state]!);
-  return block.solidOpaque;
-};
 
 const streetDoors = (grid: Grid): readonly StructureOpeningMeta[] =>
   grid.openings.filter(
@@ -45,7 +26,7 @@ export const missingDoorSteps = (ref: WorldStructureRef): readonly Xz[] => {
   return streetDoors(grid).flatMap((door) => {
     const z = door.to[2] + 1;
     return spanOf(door.from[0], door.to[0])
-      .filter((x) => isOpen(grid, x, y, z) && isOpen(grid, x, y + 1, z))
+      .filter((x) => isOpenVoxel(grid, x, y, z) && isOpenVoxel(grid, x, y + 1, z))
       .map((x): Xz => [x + 0.5 + ox, z + 0.5 + oz]);
   });
 };
@@ -55,7 +36,7 @@ const BRACKET_LAYER = 3;
 
 /** Depth of the wall a passer-by sees at one column: the first block back from the street. */
 const streetFace = (grid: Grid, x: number, y: number): number => {
-  for (let z = grid.size[2] - 1; z >= 0; z -= 1) if (!isOpen(grid, x, y, z)) return z;
+  for (let z = grid.size[2] - 1; z >= 0; z -= 1) if (!isOpenVoxel(grid, x, y, z)) return z;
   return -1;
 };
 

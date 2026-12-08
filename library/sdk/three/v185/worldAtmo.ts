@@ -381,6 +381,8 @@ export function createAshfoxWorldAtmosphere(
   const sunColor = new THREE.Color('#fff5e4');
   const fillColor = new THREE.Color();
   const neutralFill = new THREE.Color(0xffffff);
+  const nightSkyFill = new THREE.Color('#7492cc');
+  const nightBounceFill = new THREE.Color('#9c7448');
   let csm: CSM | null = null;
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
@@ -398,6 +400,7 @@ export function createAshfoxWorldAtmosphere(
   let worldSize = 0;
   let elapsed = 0;
   let sunIntensity = tuning.sunDayIntensity;
+  let nightness = 0;
   const csmState: CsmThrottleState = {
     frame: 0,
     hasPos: false,
@@ -516,7 +519,9 @@ export function createAshfoxWorldAtmosphere(
     sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
     lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
     sunColor.set(sun.sunHex);
-    sunIntensity = sun.sunIntensity;
+    nightness = 1 - sun.daylight;
+    sunIntensity = sun.sunIntensity + 0.62 * nightness;
+    if (nightness > 0.01) sunColor.lerp(nightSkyFill, nightness * 0.25);
     const u = skyMat.uniforms;
     (u.uZenith!.value as THREE.Color).set(resolved.skyColor).multiplyScalar(0.94);
     (u.uHorizon!.value as THREE.Color).set(resolved.horizonColor);
@@ -532,12 +537,14 @@ export function createAshfoxWorldAtmosphere(
     hemi.color
       .copy(u.uZenith!.value as THREE.Color)
       .lerp(neutralFill, tuning.hemiSkyMixWhite)
-      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * 0.65);
+      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * 0.65)
+      .lerp(nightSkyFill, nightness * 0.72);
     hemi.groundColor
       .set(tuning.hemiGroundCoolHex)
       .lerp(fillColor.copy(aerial.uAerialFog.value).multiplyScalar(0.55), 0.45)
-      .lerp(fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, 0.35), sun.daylight);
-    hemi.intensity = sun.hemiIntensity * (1 + 0.2 * sun.daylight);
+      .lerp(fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, 0.35), sun.daylight)
+      .lerp(nightBounceFill, nightness * 0.78);
+    hemi.intensity = sun.hemiIntensity * (1 + 0.2 * sun.daylight + 2.35 * nightness);
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {
@@ -585,7 +592,7 @@ export function createAshfoxWorldAtmosphere(
       }
       if (envRT) {
         scene.environment = envRT.texture;
-        scene.environmentIntensity = tuning.sceneEnvIntensity;
+        scene.environmentIntensity = tuning.sceneEnvIntensity * (1 + 0.4 * nightness);
       }
       scene.background = null;
       scene.fog = fog;

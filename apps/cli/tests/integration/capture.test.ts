@@ -132,6 +132,7 @@ const testWorldTextures = async (): Promise<void> => {
             setup(bundle) {
               bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
                 const audit = path.join(__dirname, 'support/worldatlasaudit.ts');
+                const lifeShadow = path.join(__dirname, 'support/worldlifeshadow.ts');
                 const source = fs.readFileSync(file, 'utf8');
                 const insertion = 'atmo.update(camera, 0);';
                 assert.ok(source.includes(insertion));
@@ -139,6 +140,7 @@ const testWorldTextures = async (): Promise<void> => {
                   loader: 'ts',
                   contents:
                     `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
+                    `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
                     source.replace(insertion, `${insertion} auditWorldAtlas(worldRoot);`),
                 };
               });
@@ -148,16 +150,17 @@ const testWorldTextures = async (): Promise<void> => {
       })
     ).outputFiles![0]!.text;
     await browser.start();
+    await browser.evaluate('WorldTextureTest.auditLifeShadow()');
     const views = [
       {
-        camPos: [4.5, 41.75, -21.5],
-        lookAt: [0, 42.7, -37],
+        camPos: [-34, 41.8, -25.5],
+        lookAt: [-10, 42.2, -25],
         stage: 'noon',
-        fovDeg: 62,
+        fovDeg: 72,
         patches: [
-          ['cobble road', 100, 575, 80, 35, 0.9],
-          ['stone brick wall', 235, 200, 65, 24, 1.3],
-          ['timber post', 850, 150, 45, 60, 1.0],
+          ['cobble road', 520, 600, 110, 40, 0.9],
+          ['stone brick wall', 30, 230, 50, 60, 1.3],
+          ['timber post', 110, 230, 80, 120, 1.0],
         ],
       },
       {
@@ -166,9 +169,9 @@ const testWorldTextures = async (): Promise<void> => {
         stage: 'noon',
         fovDeg: 72,
         patches: [
-          ['grass', 440, 600, 95, 35, 0.6],
+          ['grass', 780, 560, 80, 35, 0.6],
           ['barn infill', 560, 325, 50, 36, 0.4],
-          ['roof', 410, 80, 45, 50, 1.5],
+          ['roof', 665, 130, 50, 60, 1.5],
         ],
       },
       {

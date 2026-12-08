@@ -24,7 +24,16 @@ interface WindowMaterial {
 }
 
 const LIGHT_BIN_METRES = 24;
+const POINT_LIGHT_DECAY = 1.35;
+const OUTDOOR_RADIUS_SCALE = 1.65;
+const INTERIOR_RADIUS_SCALE = 1.25;
+const OUTDOOR_INTENSITY_SCALE = 0.84;
+const INTERIOR_INTENSITY_SCALE = 0.85;
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
+
+function effectiveLightRadius(source: ScheduledLight): number {
+  return source.data.radius * (source.outdoor ? OUTDOOR_RADIUS_SCALE : INTERIOR_RADIUS_SCALE);
+}
 
 function windowNightLevel(stage: string): number {
   return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.45 : 0;
@@ -55,7 +64,7 @@ function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     const bin = bins.get(key);
     if (bin) bin.push(source);
     else bins.set(key, [source]);
-    maxRadius = Math.max(maxRadius, data.radius);
+    maxRadius = Math.max(maxRadius, effectiveLightRadius(source));
   };
   for (const light of state?.nightLights ?? []) insert(light, true);
   for (const light of state?.interiorLights ?? []) insert(light, false);
@@ -98,7 +107,7 @@ function selectNearbyLights(
         if (source.outdoor && outdoorLevel <= 0) continue;
         const [x, y, z] = source.data.position;
         const distance = Math.hypot(position.x - x, position.y - y, position.z - z);
-        if (distance < source.data.radius) candidates.push({ source, distance });
+        if (distance < effectiveLightRadius(source)) candidates.push({ source, distance });
       }
     }
   }
@@ -107,7 +116,7 @@ function selectNearbyLights(
 }
 
 function createPointSlot(root: THREE.Group): PointSlot {
-  const light = new THREE.PointLight(0xffffff, 0, 0, 2);
+  const light = new THREE.PointLight(0xffffff, 0, 0, POINT_LIGHT_DECAY);
   light.visible = false;
   light.shadow.mapSize.set(256, 256);
   light.shadow.camera.near = 0.1;
@@ -120,11 +129,12 @@ function createPointSlot(root: THREE.Group): PointSlot {
 function setPointSource(slot: PointSlot, source: ScheduledLight) {
   const { light } = slot;
   const { data } = source;
+  const radius = effectiveLightRadius(source);
   slot.source = source;
   light.position.set(...data.position);
   light.color.set(data.color);
-  light.distance = data.radius;
-  light.shadow.camera.far = Math.max(0.2, data.radius);
+  light.distance = radius;
+  light.shadow.camera.far = Math.max(0.2, radius);
   light.shadow.camera.updateProjectionMatrix();
 }
 
@@ -138,10 +148,9 @@ function updatePointSlot(
   const source = slot.source;
   if (!source) return;
   const { data } = source;
+  const radius = effectiveLightRadius(source);
   const fade =
-    distance === undefined
-      ? 0
-      : 1 - THREE.MathUtils.smoothstep(distance, data.radius * 0.6, data.radius);
+    distance === undefined ? 0 : 1 - THREE.MathUtils.smoothstep(distance, radius * 0.62, radius);
   const target = fade * (source.outdoor ? outdoorLevel : 1);
   slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
@@ -150,7 +159,8 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  slot.light.intensity = data.intensity * slot.power * flicker;
+  const gain = source.outdoor ? OUTDOOR_INTENSITY_SCALE : INTERIOR_INTENSITY_SCALE;
+  slot.light.intensity = data.intensity * gain * slot.power * flicker;
   slot.light.visible = Boolean(slot.source);
 }
 

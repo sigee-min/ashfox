@@ -1,8 +1,9 @@
-import type {
-  CrowdBatMetadata,
-  ModelColliderSet,
-  ModelDamageStateMeta,
-  SdkManifestAsset,
+import {
+  readGlbAshfoxMeta,
+  type CrowdBatMetadata,
+  type ModelColliderSet,
+  type ModelDamageStateMeta,
+  type SdkManifestAsset,
 } from '@ashfox/engine-core';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type CatalogAsset } from '../bundle/contract';
@@ -137,6 +138,16 @@ const projectWorldSdkAsset = (
   };
 };
 
+const readCatalogGlbMeta = (
+  source: CatalogAsset,
+  sourceFiles: IndexedCatalogAssetFiles,
+  readBytes: (path: string) => Uint8Array | undefined,
+): { readonly rig?: SdkManifestAsset['rig']; readonly armor?: SdkManifestAsset['armor'] } => {
+  if (source.kind !== 'model' || !sourceFiles.glbPath) return {};
+  const glbBytes = readBytes(sourceFiles.glbPath);
+  return glbBytes ? readGlbAshfoxMeta(glbBytes) : {};
+};
+
 /** Single canonical CatalogAsset -> RuntimeManifestAsset projector shared by game packs and runtime SDKs. */
 export const projectCatalogRuntimeAsset = (
   bindingId: string,
@@ -161,6 +172,7 @@ export const projectCatalogRuntimeAsset = (
     resolve.readBytes,
     resolve.emitAssetPath,
   );
+  const glbMeta = readCatalogGlbMeta(source, sourceFiles, resolve.readBytes);
   const clips = 'clips' in source.metadata ? source.metadata.clips : undefined;
   return {
     id: bindingId,
@@ -172,6 +184,7 @@ export const projectCatalogRuntimeAsset = (
     ...(clips ? { clips } : {}),
     ...(hooksMeta.colliders !== undefined ? { colliders: hooksMeta.colliders } : {}),
     ...(hooksMeta.damageState !== undefined ? { damageState: hooksMeta.damageState } : {}),
+    ...glbMeta,
     ...(crowd ? { crowd } : {}),
   };
 };

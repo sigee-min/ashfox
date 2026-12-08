@@ -429,8 +429,9 @@ export const reassertVillagePlazaSurface = (
 ): void => {
   const roadCoreLock = buildRoadCoreLock(roads, env);
   const mask = buildVillageFootprintMask(village, env);
+  const authoredRoadway = village.regime === 'modern_urban' ? undefined : keepRoadway(env);
   bakePlazaSurface(village, env, mask, roadCoreLock);
-  const roadway = keepRoadway(env);
+  const roadway = authoredRoadway ?? keepRoadway(env);
   for (const lane of lanes) {
     const entry = lane.targetAlias
       ? village.entries.find((e) => e.placement.alias === lane.targetAlias)
@@ -453,6 +454,7 @@ export const reassertVillagePlazaSurface = (
   stampModernUrbanRoadMarkings(village, lanes, env, mask);
   for (const lane of lanes) bakeLaneCurbBorders(village, lane, env, mask);
   for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.regime);
+  authoredRoadway?.restore(roadCoreLock);
 };
 
 /** Bakes hierarchical street graph edges & short door connections directly onto terrain buffers. */
