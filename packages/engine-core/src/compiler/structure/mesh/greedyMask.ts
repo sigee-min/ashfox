@@ -135,46 +135,6 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   };
 };
 
-export const greedySpan = (
-  keys: Int32Array,
-  meta: Uint32Array,
-  uLen: number,
-  vLen: number,
-  u0: number,
-  v0: number,
-  key: number,
-  cellMeta: number,
-): number => {
-  const row0 = v0 * uLen + u0;
-  let mw = 1;
-  while (u0 + mw < uLen && meta[row0 + mw] === cellMeta && keys[row0 + mw] === key) {
-    mw += 1;
-  }
-  let mh = 1;
-  outer: while (v0 + mh < vLen) {
-    const rowBase = (v0 + mh) * uLen + u0;
-    for (let k = 0; k < mw; k += 1) {
-      if (meta[rowBase + k] !== cellMeta || keys[rowBase + k] !== key) break outer;
-    }
-    mh += 1;
-  }
-  return (mw << 16) | mh;
-};
-
-export const clearSpanMeta = (
-  meta: Uint32Array,
-  uLen: number,
-  u: number,
-  v: number,
-  mw: number,
-  mh: number,
-): void => {
-  for (let dy = 0; dy < mh; dy += 1) {
-    const start = (v + dy) * uLen + u;
-    meta.fill(0, start, start + mw);
-  }
-};
-
 export const maskTintKey = (qt: number): number =>
   ((qt >> 16) << 6) | (((qt >> 10) & 3) << 4) | (((qt >> 6) & 3) << 2) | ((qt >> 2) & 3);
 

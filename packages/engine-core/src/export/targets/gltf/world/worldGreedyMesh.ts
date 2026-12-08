@@ -1,3 +1,4 @@
+import { consumeGreedyRectangle } from '../../../../math/greedyRectangle';
 import { resolveAnyTileLayer, WORLD_GLASS_LAYER, WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
@@ -212,34 +213,6 @@ const emitFaceSliceQuad = (
   );
 };
 
-const rowMatchesKey = (mask: Int32Array, rowOff: number, w: number, key: number): boolean => {
-  for (let k = 0; k < w; k += 1) {
-    if (mask[rowOff + k] !== key) return false;
-  }
-  return true;
-};
-
-const greedyMergeAt = (
-  mask: Int32Array,
-  uLen: number,
-  vLen: number,
-  u: number,
-  v: number,
-  maxRun: number,
-  key: number,
-): readonly [number, number] => {
-  const idx = v * uLen + u;
-  let w = 1;
-  while (u + w < uLen && w < maxRun && mask[idx + w] === key) w += 1;
-  let h = 1;
-  while (v + h < vLen && h < maxRun && rowMatchesKey(mask, (v + h) * uLen + u, w, key)) h += 1;
-  for (let dv = 0; dv < h; dv += 1) {
-    const rowOff = (v + dv) * uLen + u;
-    for (let du = 0; du < w; du += 1) mask[rowOff + du] = 0;
-  }
-  return [w, h];
-};
-
 const greedyMergeSlice2D = (
   mask: Int32Array,
   uLen: number,
@@ -249,12 +222,21 @@ const greedyMergeSlice2D = (
 ): void => {
   for (let v = 0; v < vLen; v += 1) {
     for (let u = 0; u < uLen;) {
-      const key = mask[v * uLen + u]!;
+      const start = v * uLen + u;
+      const key = mask[start]!;
       if (key === 0) {
         u += 1;
         continue;
       }
-      const [w, h] = greedyMergeAt(mask, uLen, vLen, u, v, maxRun, key);
+      const span = consumeGreedyRectangle(
+        mask,
+        uLen,
+        start,
+        Math.min(uLen - u, maxRun),
+        Math.min(vLen - v, maxRun),
+      );
+      const w = span >>> 16;
+      const h = span & 0xffff;
       emit(u, v, w, h, key);
       u += w;
     }

@@ -1,3 +1,4 @@
+import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import type { TextureAsset } from '../../../model/texture';
 import type { CubeFaceDirection } from '../../../model/scene';
@@ -22,11 +23,9 @@ import {
 import type { StructureBakedMesh, StructureGrid, StructureLightingField } from '../contract';
 import {
   buildTileTable,
-  clearSpanMeta,
   copySpanColors,
   emitBoxSpecFaces,
   ensureSliceScratch,
-  greedySpan,
   maskTintKey,
   samePerpNeighbors,
   sliceRowStart,
@@ -206,20 +205,19 @@ const emitMergedSliceQuads = (
       const cellIdx = rowBase + u;
       const m = meta[cellIdx]!;
       if (m === 0) continue;
-      const key = keys[cellIdx]!;
       const tileIdx = m >>> 1;
       const flip = (m & 1) === 1;
-      const packedSpan = greedySpan(keys, meta, uLen, vLen, u, v, key, m);
+      const packedSpan = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
       const mw = packedSpan >>> 16;
       const mh = packedSpan & 0xffff;
       copySpanColors(slice.colors, cellIdx, g.scratch.colors);
-      clearSpanMeta(meta, uLen, u, v, mw, mh);
       writeSliceBounds(dims.axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
       const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
       writeUv(g.scratch.uvs, 0, 0, mw, mh);
       const batch = batchForTile(g, tileIdx);
       recordRepeatingKey(g, tileIdx, mw, mh);
       pushQuad(batch, dir, g.scratch.from, g.scratch.to, g.scratch.uvs, g.scratch.colors, flip);
+      u += mw - 1;
       merged += 1;
     }
   }

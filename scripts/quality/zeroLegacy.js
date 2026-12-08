@@ -42,6 +42,7 @@ const DUPLICATE_UTILITY_OWNERS = Object.freeze({
     'library/sdk/three/v185/worldCloudLut.ts',
   ]),
   compareText: new Set(['packages/internal-contracts/src/index.js']),
+  consumeGreedyRectangle: new Set(['packages/engine-core/src/math/greedyRectangle.ts']),
   computeWaveformBars: new Set(['packages/internal-contracts/src/waveform.js']),
   escapeHtml: new Set(['packages/internal-contracts/src/http.js']),
   fnv1a32: new Set(['packages/internal-contracts/src/index.js']),
