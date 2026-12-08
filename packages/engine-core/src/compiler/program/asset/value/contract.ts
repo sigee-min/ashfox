@@ -290,6 +290,18 @@ export interface AssetCanonicalNumberBoundary {
   readonly integral: boolean;
 }
 
+/** Positive greatest common divisor; two zeros share the neutral divisor `1n`. */
+export const assetExactDivisor = (first: bigint, second: bigint): bigint => {
+  let left = first < 0n ? -first : first;
+  let right = second < 0n ? -second : second;
+  while (right !== 0n) {
+    const remainder = left % right;
+    left = right;
+    right = remainder;
+  }
+  return left === 0n ? 1n : left;
+};
+
 /** Construct a normalized, immutable exact number. */
 export const assetExactNumber = (
   numerator: bigint,
@@ -312,14 +324,7 @@ export const assetExactNumber = (
       denominator: 1n,
       unit,
     });
-  let left = signedNumerator < 0n ? -signedNumerator : signedNumerator;
-  let right = positiveDenominator;
-  while (right !== 0n) {
-    const remainder = left % right;
-    left = right;
-    right = remainder;
-  }
-  const divisor = left === 0n ? 1n : left;
+  const divisor = assetExactDivisor(signedNumerator, positiveDenominator);
   return Object.freeze({
     numerator: signedNumerator / divisor,
     denominator: positiveDenominator / divisor,

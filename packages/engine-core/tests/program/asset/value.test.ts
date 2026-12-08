@@ -354,3 +354,58 @@ const vector = (first: bigint, second: bigint, third: bigint): ProgramExpr =>
   );
   assert.deepEqual(diffVal, { kind: 'boolean', type: 'bool', value: false });
 }
+
+// Reducible cross-products stay within budget for typing and evaluation, for both signs.
+{
+  const ones = BigInt('1'.repeat(150));
+  const scale = 10n ** 150n;
+  const evaluated = (expression: ProgramExpr): AssetValue =>
+    expectValue(
+      evaluateAssetExpression(
+        expectValue(compileAssetExpression(expression, new Map())),
+        new Map(),
+      ),
+    );
+  for (const unit of ['unit', 'texel', 'degree', 'second'] as const) {
+    for (const factor of [1n, -1n, 3n, 0n]) {
+      const expression = binary('/', number(ones * factor, scale, unit), number(ones, scale, unit));
+      assert.equal(expectValue(compileAssetExpression(expression, new Map())).type, 'integer');
+      assert.deepEqual(
+        evaluated(expression),
+        assetNumberValue(assetExactNumber(factor, 1n, 'plain')),
+      );
+    }
+  }
+  assert.deepEqual(
+    evaluated(binary('/', number(ones, scale, 'unit'), number(-ones, scale, 'unit'))),
+    assetNumberValue(assetExactNumber(-1n, 1n, 'plain')),
+  );
+  assert.deepEqual(
+    evaluated(binary('*', number(ones, scale, 'unit'), number(scale, ones, 'ratio'))),
+    assetNumberValue(assetExactNumber(1n, 1n, 'unit')),
+  );
+  const large = 1n << 300n;
+  assert.deepEqual(
+    evaluated(call('texels', [number(large, 3n ** 180n, 'unit'), number(3n ** 180n * 2n)])),
+    assetNumberValue(assetExactNumber(large * 2n, 1n, 'texel')),
+  );
+}
+
+// The reduced quotient, not its operands, owns the budget boundary and its diagnostic.
+{
+  const divide = (numerator: bigint, denominator: bigint) => {
+    const expression = Object.freeze({
+      ...binary('/', number(numerator, 1n, 'unit'), number(1n, denominator, 'unit')),
+      span: span(7),
+    });
+    return compileAssetExpression(expression, new Map());
+  };
+  assert.equal(expectValue(divide(1n << 300n, 1n << 211n)).type, 'integer');
+  for (const result of [divide(1n << 300n, 1n << 212n), divide(-(1n << 300n), 1n << 300n)]) {
+    assert.ok(!result.ok);
+    assert.deepEqual(
+      result.diagnostics.map((item) => [item.code, item.span]),
+      [['asset.value.rational-limit', span(7)]],
+    );
+  }
+}

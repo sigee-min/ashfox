@@ -3,12 +3,12 @@ import type {
   ProgramBinaryOperator,
   ProgramExpr,
 } from '../../../../project/program/syntax/contract';
-import {
-  assetExactNumber,
-  type AssetExpressionScalarType,
-  type AssetExpressionType,
-  type AssetTypedExpression,
-  type AssetValueDiagnostic,
+import { assetExactQuotient } from './arithmetic';
+import type {
+  AssetExpressionScalarType,
+  AssetExpressionType,
+  AssetTypedExpression,
+  AssetValueDiagnostic,
 } from './contract';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
 import {
@@ -187,12 +187,12 @@ const typedScalarDivision = (
     );
     return null;
   }
-  const exact = assetExactNumber(
-    leftNumber.numerator * rightNumber.denominator,
-    leftNumber.denominator * rightNumber.numerator,
-    'plain',
-  );
-  if (exact.denominator !== 1n) {
+  const exact = assetExactQuotient(leftNumber, rightNumber, 'plain');
+  if (!exact.ok) {
+    diagnostics.push(diagnostic(exact.code, exact.message, expression.span));
+    return null;
+  }
+  if (exact.value.denominator !== 1n) {
     diagnostics.push(
       diagnostic(
         'asset.value.invalid-type',
