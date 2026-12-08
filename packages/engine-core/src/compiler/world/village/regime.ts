@@ -84,6 +84,8 @@ export const URBAN_ROAD_SURFACE_CODES = {
   stormDrainGrate: 11,
   manholeCover: 12,
   treeGrate: 13,
+  asphaltLaneDashedX: 14,
+  asphaltCrosswalkX: 15,
 } as const;
 
 /** Derives the single canonical `CivilRegime` from `(tier, plan, palette, fortified)`. */

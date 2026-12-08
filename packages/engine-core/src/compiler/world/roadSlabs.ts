@@ -71,7 +71,7 @@ const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number =
   return gz * input.gridSize + gx;
 };
 
-const ASPHALT_SLOPE_SURFACES = new Set([5, 7, 8, 12]);
+const ASPHALT_SLOPE_SURFACES = new Set([5, 7, 8, 12, 14, 15]);
 const CONCRETE_SLOPE_SURFACES = new Set([6, 9, 10, 11, 13]);
 
 const resolveRoadSlopeTile = (surfaceIdx: number, maskVal: number): WorldZ3TileRole => {

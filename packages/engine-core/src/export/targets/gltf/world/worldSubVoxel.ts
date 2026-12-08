@@ -1,3 +1,4 @@
+import { CIVIL_REGIME_PROFILES } from '../../../../compiler/world/village/regime';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
@@ -409,6 +410,15 @@ const emitSimpleSubVoxel = (
   if (sv.kind === 'trapdoor') {
     const ty = sv.half === 'top' ? y0 + 0.8125 : y0;
     pushBoxMeters(buf, x0, ty, z0, x0 + 1, ty + 0.1875, z0 + 1, sv.layer, ao, sky);
+    return;
+  }
+  if (sv.kind === 'curb') {
+    const h = CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
+    pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + h, z0 + 1, sv.layer, ao, sky);
+    return;
+  }
+  if (sv.kind === 'drain') {
+    pushBoxMeters(buf, x0, y0, z0, x0 + 1, y0 + 0.94, z0 + 1, sv.layer, ao, sky);
     return;
   }
   if (sv.kind === 'carpet')

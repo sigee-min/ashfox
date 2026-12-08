@@ -21,7 +21,7 @@ import {
   type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
-import { STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
+import { ARCH_ROLE_EMISSIVE, STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
 import {
   applyCliffWeatheringStreaks,
   encodeTerrainAtlasPngs,
@@ -300,3 +300,19 @@ export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
 /** Glass slots differ by voxel LOD and use dedicated chunk materials. */
 export const WORLD_GLASS_LAYER = resolveAnyTileLayer('arch_glass');
 export const WORLD_WINDOW_GLOW_LAYER = resolveAnyTileLayer('arch_window_glow');
+
+export interface AtlasEmissiveLayer {
+  readonly layer: number;
+  readonly role: ArchSurfaceRole;
+  readonly rgb: readonly [number, number, number];
+  readonly intensity: number;
+}
+
+/** Emissive atlas layers exported into the world terrain array material contract. */
+export const ATLAS_EMISSIVE_LAYERS: readonly AtlasEmissiveLayer[] = ARCH_SURFACE_ROLES.flatMap(
+  (role) => {
+    const spec = ARCH_ROLE_EMISSIVE[role];
+    if (!spec) return [];
+    return [{ layer: resolveAnyTileLayer(role), role, rgb: spec.rgb, intensity: spec.intensity }];
+  },
+);

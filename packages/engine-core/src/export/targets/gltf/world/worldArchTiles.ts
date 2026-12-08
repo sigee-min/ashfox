@@ -172,6 +172,18 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   leaves: 'prop_leaf_broad',
 };
 
+export interface ArchEmissiveSpec {
+  readonly rgb: readonly [number, number, number];
+  readonly intensity: number;
+}
+
+/** Emissive channel contract for self-lit architectural atlas roles (neon signage). */
+export const ARCH_ROLE_EMISSIVE: Readonly<Partial<Record<ArchSurfaceRole, ArchEmissiveSpec>>> = {
+  arch_neon_cyan: { rgb: [0.3, 0.91, 1.0], intensity: 2.2 },
+  arch_neon_magenta: { rgb: [1.0, 0.3, 0.84], intensity: 2.2 },
+  arch_neon_amber: { rgb: [1.0, 0.67, 0.22], intensity: 2.0 },
+};
+
 interface ArchTileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
@@ -179,6 +191,7 @@ interface ArchTileSurface {
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: number;
+  readonly emissive?: ArchEmissiveSpec;
   readonly regions: readonly string[];
   readonly authored: { readonly height: boolean; readonly roughness: boolean };
 }
@@ -205,6 +218,7 @@ export const synthesizeArchTileSurface = (
     rgba[i * 4 + 3] = role === 'arch_glass' ? raw.rgba[i * 4 + 3]! : 255;
   }
   const spec = STRUCTURE_TILE_SPECS[specId]!;
+  const emissive = ARCH_ROLE_EMISSIVE[role];
   return {
     size,
     rgba,
@@ -212,6 +226,7 @@ export const synthesizeArchTileSurface = (
     ao: raw.ao,
     roughness,
     metallic: spec.metallic,
+    ...(emissive ? { emissive } : {}),
     regions: new Array<string>(count).fill(role),
     authored: { height: true, roughness: true },
   };

@@ -193,6 +193,10 @@ const stampUrbanLaneCenter = (
   for (let i = 1; i < lane.points.length; i += 1) {
     const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
     const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const dashedCode =
+      Math.abs(b[0] - a[0]) > Math.abs(b[2] - a[2])
+        ? URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX
+        : URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed;
     const steps = Math.max(1, Math.ceil(segLen / 0.5));
     for (let s = 0; s <= steps; s += 1) {
       const t = s / steps;
@@ -202,9 +206,7 @@ const stampUrbanLaneCenter = (
       const idx = gridCellIndex(env, wx, wz);
       if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
       env.roadSurface[idx] =
-        Math.floor(dist) % 14 === 7
-          ? URBAN_ROAD_SURFACE_CODES.manholeCover
-          : URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed;
+        Math.floor(dist) % 14 === 7 ? URBAN_ROAD_SURFACE_CODES.manholeCover : dashedCode;
     }
     arcLen += segLen;
   }
@@ -219,6 +221,10 @@ const stampCrosswalkBranch = (
 ): void => {
   const [ux, uz] = dir;
   const [px, pz] = [-uz, ux];
+  const crosswalkCode =
+    Math.abs(ux) > Math.abs(uz)
+      ? URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX
+      : URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk;
   const halfW = Math.max(1.2, edge.width * 0.5 - 0.35);
   for (let along = ix.boxHalf; along <= ix.boxHalf + 2.2; along += 0.5) {
     for (let across = -halfW; across <= halfW; across += 0.5) {
@@ -226,7 +232,7 @@ const stampCrosswalkBranch = (
       const wz = ix.node.pos[1] + uz * along + pz * across;
       const idx = gridCellIndex(env, wx, wz);
       if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-      env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk;
+      env.roadSurface[idx] = crosswalkCode;
     }
   }
 };

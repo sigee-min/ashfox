@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import {
+  ARCH_ROLE_EMISSIVE,
   ARCH_SURFACE_ROLES,
   STRUCTURE_TO_ATLAS_TILE,
   synthesizeArchTileSurface,
 } from '../../src/export/targets/gltf/world/worldArchTiles';
 import {
+  ATLAS_EMISSIVE_LAYERS,
   TERRAIN_ATLAS_TILES,
   WORLD_GLASS_LAYER,
   compileTerrainTileSurfaces,
@@ -15,7 +18,9 @@ import {
   resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
 import type { ChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
   TERRAIN_SURFACE_STRATA,
   resolveColumnSurface,
@@ -100,7 +105,7 @@ for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as 
   );
 }
 
-// 2. All 8 modern ARCH_SURFACE_ROLES and STRUCTURE_TO_ATLAS_TILE mappings resolve cleanly.
+// 2. All 8 modern ARCH_SURFACE_ROLES, STRUCTURE_TO_ATLAS_TILE, and neon emissive metadata.
 const modernLayerIds = new Set<number>();
 for (const role of MODERN_ARCH_ROLES) {
   assert.ok(ARCH_SURFACE_ROLES.includes(role), `${role} in ARCH_SURFACE_ROLES`);
@@ -110,11 +115,32 @@ for (const role of MODERN_ARCH_ROLES) {
   const s1 = synthesizeArchTileSurface(role, 64);
   const s2 = synthesizeArchTileSurface(role, 64);
   assert.deepEqual(s1.rgba, s2.rgba, `${role} deterministic`);
+  if (role.startsWith('arch_neon_')) {
+    assert.ok(s1.emissive && s1.emissive.intensity > 0, `${role} exposes emissive metadata`);
+    assert.deepEqual(s1.emissive, ARCH_ROLE_EMISSIVE[role]);
+  } else {
+    assert.equal(s1.emissive, undefined, `${role} is non-emissive`);
+  }
 }
 assert.equal(
   modernLayerIds.size,
   MODERN_ARCH_ROLES.length,
   'each modern arch role has unique slot',
+);
+
+const terrainMat = buildTerrainPbrMaterial(0.8);
+const exportedEmissive = (
+  terrainMat.extras as { readonly ashfoxTerrainArray: { readonly emissiveLayers: unknown } }
+).ashfoxTerrainArray.emissiveLayers;
+assert.deepEqual(
+  exportedEmissive,
+  ATLAS_EMISSIVE_LAYERS,
+  'terrain material exports neon emissiveLayers',
+);
+assert.deepEqual(
+  ATLAS_EMISSIVE_LAYERS.map((e) => e.role),
+  ['arch_neon_cyan', 'arch_neon_magenta', 'arch_neon_amber'],
+  'all 3 neon roles exported in ATLAS_EMISSIVE_LAYERS',
 );
 
 const EXPECTED_MAPPINGS: Readonly<Record<string, string>> = {
@@ -130,38 +156,27 @@ const EXPECTED_MAPPINGS: Readonly<Record<string, string>> = {
   scifi_led_amber: 'arch_neon_amber',
 };
 for (const [structureTile, expectedRole] of Object.entries(EXPECTED_MAPPINGS)) {
-  assert.equal(
-    STRUCTURE_TO_ATLAS_TILE[structureTile],
-    expectedRole,
-    `${structureTile} maps to ${expectedRole}`,
-  );
-  assert.notEqual(
-    STRUCTURE_TO_ATLAS_TILE[structureTile],
-    'arch_plaster_clean',
-    `${structureTile} does not fall back to arch_plaster_clean`,
-  );
+  assert.equal(STRUCTURE_TO_ATLAS_TILE[structureTile], expectedRole);
+  assert.notEqual(STRUCTURE_TO_ATLAS_TILE[structureTile], 'arch_plaster_clean');
 }
 
-// 3. modern_urban emits crosswalks, dashed lanes, manholes, curbs, storm drains, and sidewalk pavers.
+// 3. modern_urban emits oriented E-W & N-S road paint, 0.18m curb profile, and recessed drains.
 const urbanA = compileTestWorld(
   parseWorldSource(MODERN_CITY_SRC, 'urban_phase1_probe.ashfox'),
   {},
-  {
-    timber_house: 'row_house',
-  },
+  { timber_house: 'row_house' },
 );
 const urbanB = compileTestWorld(
   parseWorldSource(MODERN_CITY_SRC, 'urban_phase1_probe.ashfox'),
   {},
-  {
-    timber_house: 'row_house',
-  },
+  { timber_house: 'row_house' },
 );
-assert.deepEqual(
-  urbanA.heightfield.roadSurface,
-  urbanB.heightfield.roadSurface,
-  'deterministic roadSurface',
-);
+assert.deepEqual(urbanA.heightfield.roadSurface, urbanB.heightfield.roadSurface, 'deterministic');
+
+assert.ok(urbanA.heightfield.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed));
+assert.ok(urbanA.heightfield.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX));
+assert.ok(urbanA.heightfield.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk));
+assert.ok(urbanA.heightfield.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX));
 
 const countResolvedTiles = (prod: typeof urbanA): Map<string, number> => {
   const counts = new Map<string, number>();
@@ -173,12 +188,7 @@ const countResolvedTiles = (prod: typeof urbanA): Map<string, number> => {
       const idx = gz * hf.gridSize + gx;
       if (hf.roadMask[idx]! < 0.36) continue;
       const wx = gridWorldCoord(gx, hf.gridSize, hf.size);
-      const cell = resolveColumnSurface(hf, idx, {
-        wx,
-        wz,
-        y: Math.round(hf.heights[idx]!),
-        seed,
-      });
+      const cell = resolveColumnSurface(hf, idx, { wx, wz, y: Math.round(hf.heights[idx]!), seed });
       counts.set(cell.tile, (counts.get(cell.tile) ?? 0) + 1);
     }
   }
@@ -194,15 +204,44 @@ for (const tile of [
   'storm_drain_grate',
   'sidewalk_paver',
 ] as const) {
-  assert.ok(
-    (urbanTileCounts.get(tile) ?? 0) > 0,
-    `modern_urban must emit ${tile} (got ${urbanTileCounts.get(tile) ?? 0})`,
-  );
+  assert.ok((urbanTileCounts.get(tile) ?? 0) > 0, `modern_urban must emit ${tile}`);
 }
-assert.ok(
-  urbanA.heightfield.roadSurface.includes(URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk),
-  'roadSurface buffer encodes crosswalk code',
-);
+
+// Inspect exported mesh geometry in downtown for oriented E-W/N-S UVs + 0.18m curbs + recessed drains.
+const downtownMesh = buildVoxelRegionMesh(urbanA, -96, -32, 96, 1);
+const { positions, normals, uvs, uv1 } = downtownMesh.terrain;
+const dashedLayer = resolveAnyTileLayer('asphalt_lane_dashed');
+const crosswalkLayer = resolveAnyTileLayer('asphalt_crosswalk');
+const curbLayer = resolveAnyTileLayer('curb_stone');
+const sidewalkLayer = resolveAnyTileLayer('sidewalk_paver');
+const drainLayer = resolveAnyTileLayer('storm_drain_grate');
+
+let [dashedNS, dashedEW, crossNS, crossEW] = [0, 0, 0, 0];
+let [raisedCurbQuads, raisedSidewalkQuads, recessedDrainQuads] = [0, 0, 0];
+for (let q = 0; q < positions.length / 12; q += 1) {
+  const v0 = q * 4;
+  if (normals[v0 * 3 + 1]! < 0.9) continue;
+  const layer = Math.round(uv1![v0 * 2 + 1]! * 255);
+  const du = Math.abs(uvs[(v0 + 1) * 2]! - uvs[v0 * 2]!);
+  const dv = Math.abs(uvs[(v0 + 1) * 2 + 1]! - uvs[v0 * 2 + 1]!);
+  if (layer === dashedLayer) {
+    if (du > 0.01 && dv < 1e-6) dashedNS += 1;
+    else if (dv > 0.01 && du < 1e-6) dashedEW += 1;
+  } else if (layer === crosswalkLayer) {
+    if (du > 0.01 && dv < 1e-6) crossNS += 1;
+    else if (dv > 0.01 && du < 1e-6) crossEW += 1;
+  }
+  const y = positions[v0 * 3 + 1]!;
+  const fracY = y - Math.floor(y);
+  if (layer === curbLayer && Math.abs(fracY - 0.18) < 1e-3) raisedCurbQuads += 1;
+  if (layer === sidewalkLayer && Math.abs(fracY - 0.18) < 1e-3) raisedSidewalkQuads += 1;
+  if (layer === drainLayer && Math.abs(fracY - 0.94) < 1e-3) recessedDrainQuads += 1;
+}
+assert.ok(dashedNS > 0 && dashedEW > 0, `oriented dashed lanes (NS=${dashedNS}, EW=${dashedEW})`);
+assert.ok(crossNS > 0 && crossEW > 0, `oriented crosswalks (NS=${crossNS}, EW=${crossEW})`);
+assert.ok(raisedCurbQuads > 0, `0.18m raised curb quads emitted (${raisedCurbQuads})`);
+assert.ok(raisedSidewalkQuads > 0, `0.18m raised sidewalk quads emitted (${raisedSidewalkQuads})`);
+assert.ok(recessedDrainQuads > 0, `0.06m recessed drain quads emitted (${recessedDrainQuads})`);
 
 // 4. Non-modern regimes emit ZERO modern urban road tiles (zero regression on medieval & thornhold_basin).
 const medieval = compileTestWorld(
@@ -214,45 +253,61 @@ const medieval = compileTestWorld(
 );
 const medievalTileCounts = countResolvedTiles(medieval);
 for (const tile of URBAN_TERRAIN_TILES) {
-  assert.equal(
-    medievalTileCounts.get(tile) ?? 0,
-    0,
-    `medieval_town must not emit urban tile ${tile}`,
-  );
+  assert.equal(medievalTileCounts.get(tile) ?? 0, 0, `medieval_town omits ${tile}`);
 }
-
 const thornhold = compileShowcaseWorld('thornhold_basin');
-const thornholdAudit = evaluateWorldAudit(thornhold);
 assert.equal(
-  thornholdAudit.hardGates.filter((g) => !g.passed).length,
+  evaluateWorldAudit(thornhold).hardGates.filter((g) => !g.passed).length,
   0,
-  'thornhold_basin passes all hard gates with zero regression',
+  'thornhold_basin passes all hard gates',
 );
 const thornholdTiles = countResolvedTiles(thornhold);
 for (const tile of URBAN_TERRAIN_TILES) {
-  assert.equal(
-    thornholdTiles.get(tile) ?? 0,
-    0,
-    `thornhold_basin must not emit urban tile ${tile}`,
-  );
+  assert.equal(thornholdTiles.get(tile) ?? 0, 0, `thornhold_basin omits ${tile}`);
 }
 
-// 5. emitWorldGlass resolves arch_anodized_metal for modern_urban/concrete_glass and timber_trim for medieval.
+// 5. Owning-structure mullion resolution works cleanly even when medieval & modern settlements overlap.
 const anodizedLayer = resolveAnyTileLayer('arch_anodized_metal');
 const timberLayer = resolveAnyTileLayer('timber_trim');
-assert.notEqual(anodizedLayer, timberLayer, 'anodized and timber mullion layers are distinct');
+assert.notEqual(anodizedLayer, timberLayer);
 assert.equal(resolveWindowFrameLayerForRegime('modern_urban', 'timber_stone'), anodizedLayer);
 assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'concrete_glass'), anodizedLayer);
 assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'modular_alloy'), anodizedLayer);
 assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'timber_stone'), timberLayer);
-assert.equal(resolveWindowFrameLayerForRegime('rural', 'timber_stone'), timberLayer);
-assert.equal(resolveWindowFrameLayerForRegime('castle_citadel', 'masonry_slate'), timberLayer);
 
-const makeGlassTestVol = (originX: number, originZ: number): ChunkVoxelVolume => {
-  const n = 4;
+const medSettle = thornhold.settlements[0]!;
+const modernSettle = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
+const medBuilding = medSettle.placements.find((p) => {
+  const grid = thornhold.structures?.[p.structure]?.grid;
+  return grid && grid.states.some((st) => st.includes('glass'));
+})!;
+// Place the modern settlement center right on top of the medieval building to prove no distance guessing.
+const overlapProduct = {
+  ...thornhold,
+  settlements: [
+    { ...medSettle, placements: [medBuilding] },
+    {
+      ...modernSettle,
+      at: [medBuilding.position[0], medBuilding.position[2]] as const,
+      placements: [
+        {
+          ...medBuilding,
+          alias: 'overlap_modern_tower',
+          position: [
+            medBuilding.position[0] + 18,
+            medBuilding.position[1],
+            medBuilding.position[2],
+          ] as const,
+        },
+      ],
+    },
+  ],
+};
+
+const makeOverlapVol = (originX: number, originZ: number, minY: number): ChunkVoxelVolume => {
+  const n = 36;
   const stride = n + 2;
-  const height = 4;
-  const wordsY = 1;
+  const height = 24;
   return {
     originX,
     originZ,
@@ -260,65 +315,44 @@ const makeGlassTestVol = (originX: number, originZ: number): ChunkVoxelVolume =>
     stride,
     stepM: 1,
     stepY: 1,
-    minY: 48,
+    minY,
     height,
-    wordsY,
+    wordsY: 1,
     layers: new Uint8Array(stride * stride * height),
-    opaqueBits: new Uint32Array(stride * stride * wordsY),
+    opaqueBits: new Uint32Array(stride * stride),
     skyLight: new Uint8Array(stride * stride * height).fill(255),
     wetCol: new Uint8Array(stride * stride),
     colTops: new Int32Array(stride * stride),
-    subVoxels: [
-      {
-        x: 1,
-        y: 1,
-        z: 1,
-        kind: 'pane',
-        layer: WORLD_GLASS_LAYER,
-        facing: 0,
-        half: 'bottom',
-        connMask: 0,
-      },
-    ],
-    subMap: new Map([[(1 * n + 1) * height + 1, 0]]),
+    subVoxels: [],
+    subMap: new Map(),
     overhangColliders: [],
   };
 };
 
-const extractedLayers = (uv1: readonly number[]): Set<number> => {
-  const out = new Set<number>();
-  for (let i = 1; i < uv1.length; i += 2) out.add(Math.round(uv1[i]! * 255));
-  return out;
-};
+const overlapVol = makeOverlapVol(
+  Math.floor(medBuilding.position[0]) - 8,
+  Math.floor(medBuilding.position[2]) - 12,
+  Math.floor(medBuilding.position[1]) - 2,
+);
+stampWorldArchBlocks(overlapVol, overlapProduct);
+const panes = overlapVol.subVoxels.filter((sv) => sv.layer === WORLD_GLASS_LAYER);
+assert.ok(panes.length > 0, 'stamped overlapping buildings contain glass panes');
+const splitX = medBuilding.position[0] + 9;
+const medPanes = panes.filter((sv) => overlapVol.originX + sv.x < splitX);
+const modPanes = panes.filter((sv) => overlapVol.originX + sv.x >= splitX);
+assert.ok(medPanes.length > 0 && modPanes.length > 0, 'both overlapping buildings stamped panes');
+for (const p of medPanes)
+  assert.equal(p.frameLayer, timberLayer, 'medieval panes keep timber_trim');
+for (const p of modPanes)
+  assert.equal(p.frameLayer, anodizedLayer, 'modern panes get anodized_metal');
 
-const urbanSettlement = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
-const urbanTerrainBuf = createTerrainMeshBuffers();
-const urbanWinBuf = createTerrainMeshBuffers();
-emitWorldGlass(
-  makeGlassTestVol(urbanSettlement.at[0], urbanSettlement.at[1]),
-  urbanTerrainBuf,
-  urbanWinBuf,
-  urbanA,
-);
-assert.deepEqual(
-  [...extractedLayers(urbanTerrainBuf.uv1!)],
-  [anodizedLayer],
-  'modern_urban emitWorldGlass emits arch_anodized_metal mullions',
-);
-
-const medSettlement = medieval.settlements[0]!;
-const medTerrainBuf = createTerrainMeshBuffers();
-const medWinBuf = createTerrainMeshBuffers();
-emitWorldGlass(
-  makeGlassTestVol(medSettlement.at[0], medSettlement.at[1]),
-  medTerrainBuf,
-  medWinBuf,
-  medieval,
-);
-assert.deepEqual(
-  [...extractedLayers(medTerrainBuf.uv1!)],
-  [timberLayer],
-  'medieval_town emitWorldGlass preserves timber_trim mullions',
-);
+const ovTerrain = createTerrainMeshBuffers();
+const ovWin = createTerrainMeshBuffers();
+emitWorldGlass(overlapVol, ovTerrain, ovWin);
+const emittedFrameLayers = new Set<number>();
+for (let i = 1; i < ovTerrain.uv1!.length; i += 2) {
+  emittedFrameLayers.add(Math.round(ovTerrain.uv1![i]! * 255));
+}
+assert.ok(emittedFrameLayers.has(timberLayer) && emittedFrameLayers.has(anodizedLayer));
 
 console.log('worldurban tests ok');

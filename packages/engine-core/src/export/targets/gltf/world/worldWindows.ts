@@ -1,4 +1,4 @@
-import type { CivilRegime, WorldProduct } from '../../../../compiler/world/contract';
+import type { CivilRegime } from '../../../../compiler/world/contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { WorldSettlementPalette } from '../../../../project/world/contract';
 import { emitChunkArchFace } from './worldArchTrims';
@@ -11,7 +11,7 @@ const ANODIZED_FRAME_LAYER = resolveAnyTileLayer('arch_anodized_metal');
 const GLASS_INSET = 1 / 16;
 const BAR_HALF = 1 / 32;
 
-/** Resolves window mullion frame layer from settlement regime and palette. */
+/** Resolves window mullion frame layer from the owning settlement regime and palette. */
 export const resolveWindowFrameLayerForRegime = (
   regime?: CivilRegime,
   palette?: WorldSettlementPalette,
@@ -19,25 +19,6 @@ export const resolveWindowFrameLayerForRegime = (
   regime === 'modern_urban' || palette === 'concrete_glass' || palette === 'modular_alloy'
     ? ANODIZED_FRAME_LAYER
     : TIMBER_FRAME_LAYER;
-
-/** Resolves window mullion frame layer for a world-space pane position. */
-export const resolveWindowFrameLayer = (
-  product: WorldProduct | undefined,
-  wx: number,
-  wz: number,
-): number => {
-  if (!product || product.settlements.length === 0) return TIMBER_FRAME_LAYER;
-  let bestDist = Infinity;
-  let bestLayer = TIMBER_FRAME_LAYER;
-  for (const s of product.settlements) {
-    const dist = Math.hypot(wx - s.at[0], wz - s.at[1]);
-    if (dist <= s.radius + 16 && dist < bestDist) {
-      bestDist = dist;
-      bestLayer = resolveWindowFrameLayerForRegime(s.regime, s.village?.palette);
-    }
-  }
-  return bestLayer;
-};
 
 const paneRunsAlongX = (vol: ChunkVoxelVolume, pane: SubVoxelEntry): boolean => {
   const { x, y, z } = pane;
@@ -58,8 +39,8 @@ const emitPane = (
   pane: SubVoxelEntry,
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
-  frameLayer: number,
 ): void => {
+  const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
   const alongX = paneRunsAlongX(vol, pane);
   const x = vol.originX + pane.x * vol.stepM;
   const y = vol.minY + pane.y * vol.stepY;
@@ -89,17 +70,11 @@ export const emitWorldGlass = (
   vol: ChunkVoxelVolume,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
-  product?: WorldProduct,
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
-    if (voxel.layer === WORLD_GLASS_LAYER) {
-      const wx = vol.originX + (voxel.x + 0.5) * vol.stepM;
-      const wz = vol.originZ + (voxel.z + 0.5) * vol.stepM;
-      emitPane(vol, voxel, terrain, windows, resolveWindowFrameLayer(product, wx, wz));
-    } else {
-      opaque.push(voxel);
-    }
+    if (voxel.layer === WORLD_GLASS_LAYER) emitPane(vol, voxel, terrain, windows);
+    else opaque.push(voxel);
   }
   return { ...vol, subVoxels: opaque };
 };

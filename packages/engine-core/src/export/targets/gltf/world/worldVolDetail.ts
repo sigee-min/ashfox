@@ -2,6 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { resolveAnyTileLayer } from './worldAtlas';
 import { worldBlockHash } from './worldBlockHash';
 import {
+  addSubVoxelLocal,
   addSubVoxelWorld,
   getLayerLocal,
   setVoxelLocal,
@@ -111,4 +112,43 @@ export const stampVolumeTerrainDetails = (
     resolveAnyTileLayer('arch_window_glow'),
   ];
   for (const cave of product.caves) stampSingleCave(vol, cave, moss, lantern);
+};
+
+const CURB_LAYER = resolveAnyTileLayer('curb_stone');
+const SIDEWALK_LAYER = resolveAnyTileLayer('sidewalk_paver');
+const DRAIN_LAYER = resolveAnyTileLayer('storm_drain_grate');
+
+const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
+  ly >= 0 &&
+  ly < vol.height &&
+  getLayerLocal(vol, cx, ly, cz) < 0 &&
+  !vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
+
+const URBAN_CURB_TILES = new Set([CURB_LAYER, SIDEWALK_LAYER, DRAIN_LAYER]);
+
+const stampUrbanCurbCell = (vol: ChunkVoxelVolume, cx: number, cz: number, tile: number): void => {
+  if (!URBAN_CURB_TILES.has(tile) || isWetAt(vol, cx, cz)) return;
+  const aboveLy = colTopAt(vol, cx, cz) - vol.minY;
+  if (!isEmptyAt(vol, cx, aboveLy, cz)) return;
+  const isDrain = tile === DRAIN_LAYER;
+  addSubVoxelLocal(vol, {
+    x: cx,
+    y: isDrain ? aboveLy - 1 : aboveLy,
+    z: cz,
+    kind: isDrain ? 'drain' : 'curb',
+    layer: tile,
+    facing: 0,
+    half: 'bottom',
+    connMask: 0,
+  });
+};
+
+/** Stamps 0.18 m raised urban curb/sidewalk caps and recessed gutter storm-drain grates at LOD0. */
+export const stampUrbanCurbProfile = (vol: ChunkVoxelVolume, scratch: ChunkColumnScratch): void => {
+  if (vol.stepM !== 1) return;
+  for (let cz = 0; cz < vol.n; cz += 1) {
+    for (let cx = 0; cx < vol.n; cx += 1) {
+      stampUrbanCurbCell(vol, cx, cz, scratch.tiles[cz * vol.n + cx]!);
+    }
+  }
 };

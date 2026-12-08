@@ -15,6 +15,7 @@ import type {
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import {
+  ATLAS_EMISSIVE_LAYERS,
   ATLAS_SLOT_COUNT,
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_SPEC,
@@ -380,6 +381,7 @@ export const buildTerrainPbrMaterial = (
       pomDepthM: TILE_NORMAL_DEPTH_M,
       macroScaleM: [24, 96],
       normalUri: 'textures/terrain_normal.png',
+      emissiveLayers: ATLAS_EMISSIVE_LAYERS,
     },
   },
 });
