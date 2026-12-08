@@ -5,6 +5,9 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileWorld } from '../../src/compiler/world';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
+import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { boxHitsStreet } from '../../src/compiler/world/village/siteCheck';
+import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { isWalkableLink } from '../../src/compiler/world/walkability';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
@@ -47,6 +50,70 @@ ${body}
 }`;
 
 const SINGLE_IMPORT = 'import "../structures/tavern.ashfox" as tavern;';
+
+// A road between 16 m terrain samples still occupies the space between its stored points.
+{
+  const gridSize = 9;
+  const cells = gridSize ** 2;
+  const env: VillageTerrainEnv = {
+    gridSize,
+    size: 128,
+    cellSize: 16,
+    seaLevel: 0,
+    heights: new Float32Array(cells),
+    baseHeights: new Float32Array(cells),
+    riverMask: new Float32Array(cells),
+    waterLevel: new Float32Array(cells),
+    lockedPads: new Uint8Array(cells),
+    roadMask: new Float32Array(cells),
+    roadSurface: new Uint8Array(cells),
+  };
+  const street = makeStreetEdge(
+    env,
+    'side',
+    'west',
+    'east',
+    'alley',
+    3,
+    [
+      [-16, 0],
+      [16, 0],
+    ],
+    0,
+  );
+  assert.deepEqual(street.points, [
+    [-16, 0],
+    [0, 0],
+    [16, 0],
+  ]);
+  for (const x of [-8, 8]) {
+    const site = { position: [x, 0, 0], facingDeg: 0, footprint: [1, 1] } as const;
+    assert.ok(street.points.every(([px, pz]) => !isPointInPlacement(site, px, pz, 1.65)));
+    assert.equal(boxHitsStreet(site, [street]), true, 'reject a site between street samples');
+    assert.equal(boxHitsStreet({ ...site, position: [x, 0, 2.1] }, [street]), true);
+    assert.equal(boxHitsStreet({ ...site, position: [x, 0, 2.2] }, [street]), false);
+  }
+  const diagonal = makeStreetEdge(
+    env,
+    'diagonal',
+    'west',
+    'east',
+    'alley',
+    3,
+    [
+      [0, 0],
+      [11, 11],
+    ],
+    0,
+  );
+  const rotatedSite = { position: [8, 0, 2], facingDeg: 90, footprint: [1, 2] } as const;
+  assert.equal(
+    boxHitsStreet(rotatedSite, [diagonal]),
+    false,
+    'keep clear sites inside segment bounds',
+  );
+  assert.equal(boxHitsStreet({ ...rotatedSite, position: [8, 0, 8] }, [diagonal]), true);
+}
 
 // 1. Closed DSL validation & settings defaults.
 assert.equal(DEFAULT_ASHFOX_SETTINGS.world.village.dressing, 'medium');
