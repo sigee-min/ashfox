@@ -188,6 +188,23 @@ export const STD_SFX_SCHEMA = stdSchema(
   ],
 );
 
+export const STD_ARMOR_PIECE_META_SCHEMA = stdSchema(
+  'ArmorPieceMeta',
+  ['meta'],
+  [
+    field('rig', { kind: 'string' }, false),
+    field('slot', { kind: 'string' }, false),
+    Object.freeze({
+      name: 'clearance_u',
+      type: { kind: 'float' as const },
+      unit: 'unit' as const,
+      optional: false,
+      span: STD_SPAN,
+    }),
+    field('set_id', { kind: 'string' }, true),
+  ],
+);
+
 export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
   STD_ENTRY_SCHEMA,
   STD_ROAD_SCHEMA,
@@ -197,6 +214,7 @@ export const STD_SCHEMAS: readonly HookSchemaDecl[] = Object.freeze([
   STD_DOOR_HINGE_SCHEMA,
   STD_HITBOX_SCHEMA,
   STD_SFX_SCHEMA,
+  STD_ARMOR_PIECE_META_SCHEMA,
 ]);
 
 export const STD_SCHEMA_MAP: ReadonlyMap<string, HookSchemaDecl> = new Map(

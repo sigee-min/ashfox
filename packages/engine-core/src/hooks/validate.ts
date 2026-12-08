@@ -19,6 +19,11 @@ import {
   type HookVolumeDecl,
   type HookZoneDecl,
 } from './contract';
+import {
+  isArmorPieceMetaSchema,
+  validateArmorClearance,
+  validateArmorSlotForCanonicalRig,
+} from './armor/contract';
 import { buildObbFromBox, facingToNormal, facingToYawDegrees, obbToAabb } from './transform';
 import {
   checkParentValid,
@@ -241,6 +246,26 @@ const compileCue = (ctx: ValidationContext, c: HookCueDecl, seenIds: Set<string>
   });
 };
 
+const validateArmorPieceMetaHook = (
+  ctx: ValidationContext,
+  m: HookMetaDecl,
+  props: Readonly<Record<string, unknown>>,
+): void => {
+  const rig = typeof props.rig === 'string' ? props.rig : undefined;
+  const slot = typeof props.slot === 'string' ? props.slot : undefined;
+  const clearanceU = typeof props.clearance_u === 'number' ? props.clearance_u : undefined;
+  if (rig !== undefined && slot !== undefined) {
+    const slotIssue = validateArmorSlotForCanonicalRig(rig, slot);
+    if (slotIssue) pushDiag(ctx, slotIssue.code, slotIssue.message, m.span, slot);
+  }
+  if (clearanceU !== undefined) {
+    const clearanceIssue = validateArmorClearance(clearanceU);
+    if (clearanceIssue) {
+      pushDiag(ctx, clearanceIssue.code, clearanceIssue.message, m.span, String(clearanceU));
+    }
+  }
+};
+
 const compileMeta = (
   ctx: ValidationContext,
   m: HookMetaDecl,
@@ -248,6 +273,9 @@ const compileMeta = (
 ): CompiledMeta => {
   checkUniqueId(ctx, seenIds, m.id, m.span);
   const compiled = compilePropsAgainstSchema(ctx, m.schema, 'meta', m.props, m.span);
+  if (isArmorPieceMetaSchema(compiled.canonicalSchema)) {
+    validateArmorPieceMetaHook(ctx, m, compiled.props);
+  }
   return Object.freeze({
     id: m.id,
     schema: compiled.canonicalSchema,

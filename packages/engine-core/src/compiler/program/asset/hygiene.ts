@@ -8,6 +8,7 @@ import type {
   WorkspaceCompilationFile,
 } from '../../../project/workspace/closure';
 import type { AssetSymbolId, TypedAssetHir } from './contract';
+import { checkArmorContracts } from './armorValidation';
 import { collectDeclRefs, collectFileAliasRefs } from './hygieneWalk';
 
 const diagnostic = (
@@ -259,5 +260,6 @@ export const checkAssetHygiene = (
   checkUnusedImports(closure, importsByFile, out);
   checkUnusedDeclarations(closure, reachable, out);
   checkModularity(closure, hir, out);
+  checkArmorContracts(closure, hir, out);
   return out;
 };

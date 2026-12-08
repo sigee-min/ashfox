@@ -190,7 +190,7 @@ assert.equal(legacyHeader.ok, false);
 assert.equal(legacyHeader.diagnostics[0]?.code, 'hooks.legacy-header-forbidden');
 
 // Standard library schemas.
-assert.equal(STD_SCHEMAS.length, 8);
+assert.equal(STD_SCHEMAS.length, 9);
 for (const id of [
   'std.entry',
   'std.road',
@@ -200,6 +200,7 @@ for (const id of [
   'std.door_hinge',
   'std.hitbox',
   'std.sfx',
+  'std.ArmorPieceMeta',
 ]) {
   assert.ok(getStdSchema(id), `Missing std schema ${id}`);
 }

@@ -5,6 +5,7 @@ import {
   extractSourceImports,
   isVirtualLibrarySpecifier,
   readDirectoryWorkspace,
+  virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
 
@@ -74,15 +75,28 @@ const collectWorkspaceStdImports = (root: string, coveredStd: Set<string>): void
   }
 };
 
-// Every std/ module is covered by showcase/ workspace imports.
+// Every std/ module is covered by showcase/ workspace imports (including transitive std/ imports).
 const collectShowcaseStdImports = (): Set<string> => {
   const coveredStd = new Set<string>();
   for (const root of showcaseWorkspaceRoots()) collectWorkspaceStdImports(root, coveredStd);
+  const stdQueue = [...coveredStd];
+  while (stdQueue.length > 0) {
+    const spec = stdQueue.pop()!;
+    const full = path.join(REPO_ROOT, virtualLibraryLogicalPath(spec));
+    if (!fs.existsSync(full)) continue;
+    const source = fs.readFileSync(full, 'utf8');
+    for (const nextSpec of extractSourceImports(source)) {
+      if (isVirtualLibrarySpecifier(nextSpec) && !coveredStd.has(nextSpec)) {
+        coveredStd.add(nextSpec);
+        stdQueue.push(nextSpec);
+      }
+    }
+  }
   return coveredStd;
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.equal(stdModules.size, 141, `Expected 141 std/ modules, got ${stdModules.size}`);
+assert.equal(stdModules.size, 142, `Expected 142 std/ modules, got ${stdModules.size}`);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

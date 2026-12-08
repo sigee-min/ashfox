@@ -1,5 +1,7 @@
 ashfox 1
 module biped {
+  import "std/model/armor/slots" as armor;
+
   export socket contract HandGrip {
   }
 
@@ -59,6 +61,76 @@ module biped {
       joint = head;
       capacity = one;
       frame { origin = (0u, 7u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_head: armor.ArmorSlot {
+      joint = head;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_chest: armor.ArmorSlot {
+      joint = chest;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_shoulder_l: armor.ArmorSlot {
+      joint = left_arm;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_shoulder_r: armor.ArmorSlot {
+      joint = right_arm;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_arm_l: armor.ArmorSlot {
+      joint = left_forearm;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_arm_r: armor.ArmorSlot {
+      joint = right_forearm;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_hand_l: armor.ArmorSlot {
+      joint = left_hand;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_hand_r: armor.ArmorSlot {
+      joint = right_hand;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_waist: armor.ArmorSlot {
+      joint = pelvis;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_back: armor.ArmorSlot {
+      joint = chest;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_l: armor.ArmorSlot {
+      joint = left_leg;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_r: armor.ArmorSlot {
+      joint = right_leg;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_foot_l: armor.ArmorSlot {
+      joint = left_foot;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_foot_r: armor.ArmorSlot {
+      joint = right_foot;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
     }
   }
 

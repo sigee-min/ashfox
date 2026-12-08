@@ -1,4 +1,5 @@
 import { freeze } from '../../../immutable';
+import { isArmorSlotName } from '../../../hooks/armor/contract';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   AssetAssemblyDecl,
@@ -228,6 +229,36 @@ const resolveSourceSocket = (
   return { sourceInstance, sourcePort, sourceType };
 };
 
+const validateConnectionSourceType = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  span: SourceSpan,
+  from: readonly string[],
+  rig: TypedRigContract,
+  sourceType: AssetSymbolId | undefined,
+  targetPort: Port,
+): boolean => {
+  if (from[0] === 'skeleton' && rig.sockets[from[1]!] === undefined && isArmorSlotName(from[1]!)) {
+    context.issue(
+      state.path,
+      span,
+      'armor.unsupported-slot',
+      `Armor slot "${from[1]!}" is not declared on rig contract "${rig.symbol.name}".`,
+    );
+    return false;
+  }
+  if (sourceType === undefined || sourceType.key !== targetPort.type.key) {
+    context.issue(
+      state.path,
+      span,
+      'asset.socket-mismatch',
+      'Connected socket contracts must match nominally and have explicit endpoints.',
+    );
+    return false;
+  }
+  return true;
+};
+
 const addConnection = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -242,15 +273,8 @@ const addConnection = (
   const typed = connection(context, state, item.span, from, to, targetPort);
   if (typed === null) return;
   const { sourceInstance, sourcePort, sourceType } = resolveSourceSocket(from, instances, rig);
-  if (sourceType === undefined || sourceType.key !== targetPort!.type.key) {
-    context.issue(
-      state.path,
-      item.span,
-      'asset.socket-mismatch',
-      'Connected socket contracts must match nominally and have explicit endpoints.',
-    );
+  if (!validateConnectionSourceType(context, state, item.span, from, rig, sourceType, targetPort!))
     return;
-  }
   const key = to.join('.');
   if (acc.requiredConnected.has(key)) {
     context.issue(
