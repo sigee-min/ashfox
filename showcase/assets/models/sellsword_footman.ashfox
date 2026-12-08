@@ -196,4 +196,6 @@ model sellsword_footman {
   preview front { clip = "idle"; time = 0.1; azimuth = 0; elevation = 5; width = 640; height = 640; }
   preview bash_gif { kind = gif; clip = "shield_bash"; duration = 0.75; fps = 12; azimuth = 40; elevation = 10; width = 480; height = 480; }
   preview slash_gif { kind = gif; clip = "slash"; duration = 0.7; fps = 12; azimuth = 40; elevation = 10; width = 480; height = 480; }
+  preview walk_flipbook { sheet = flipbook; clip = "biped_walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+  preview attack_flipbook { sheet = flipbook; clip = "slash"; azimuth = 40; elevation = 10; width = 512; height = 512; }
 }

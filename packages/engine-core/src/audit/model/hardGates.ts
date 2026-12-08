@@ -212,12 +212,13 @@ const findCreatureBasePlate = (
   return null;
 };
 
-const isGripMountedProp = (
+const isSocketMountedProp = (
   profile: AssetQualityProfile,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): boolean => {
   if (profile !== 'prop') return false;
   return Boolean(
+    rawTelemetry?.rigContract === 'ArmorPieceRig' ||
     rawTelemetry?.anchors?.some((a) => a.id === 'grip') ||
     rawTelemetry?.rigSockets?.some((s) => s.id === 'grip' || s.contract === 'HandGrip'),
   );
@@ -230,11 +231,11 @@ const groundContactGate = (
   restWorld: ReadonlyMap<string, PosedTransform>,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateResult => {
-  if (isGripMountedProp(profile, rawTelemetry)) {
+  if (isSocketMountedProp(profile, rawTelemetry)) {
     return {
       id: 'ground_contact',
       passed: true,
-      message: 'Grip-mounted equipment prop centered at hand grip frame.',
+      message: 'Socket-mounted equipment prop centered at attachment mount frame.',
       targets: [],
       fix: '',
     };

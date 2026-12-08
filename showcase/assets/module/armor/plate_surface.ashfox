@@ -1,0 +1,173 @@
+ashfox 1
+module plate_surface {
+  import "std/core/material/metal" as metal;
+
+  export surface contract ArmorSurface4 {
+    chart plate_a box { coverage = opaque; }
+    chart plate_b box { coverage = opaque; }
+    chart trim box { coverage = opaque; }
+    chart accent box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface contract ArmorSurface5 {
+    chart plate_a box { coverage = opaque; }
+    chart plate_b box { coverage = opaque; }
+    chart plate_c box { coverage = opaque; }
+    chart trim box { coverage = opaque; }
+    chart accent box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface knight_steel_4: ArmorSurface4 {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #1e232b;
+        steel = (#586473, #8695a6, #c6d3e3);
+        brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        crimson = (#5a1d24, #872b35, #b2434f);
+      }
+      chart plate_a box {
+        fill = steel; roughness = 0.26; metallic = 0.88; roughness_variation = 0.08; grain = brushed; edge_wear = 0.32;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.34; radius = 0.6u; }
+      }
+      chart plate_b box {
+        fill = steel; roughness = 0.28; metallic = 0.86; roughness_variation = 0.08; grain = brushed; edge_wear = 0.30;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart trim box {
+        fill = brass; roughness = 0.24; metallic = 0.90; grain = none;
+        pattern border { paint = steel; width = 1px; edges = all; }
+      }
+      chart accent box {
+        fill = crimson; roughness = 0.72; metallic = 0.12; grain = soft;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+      }
+      grain soft { seed = 9100; }
+      tone painterly;
+    }
+  }
+
+  export surface knight_steel_5: ArmorSurface5 {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (256px, 256px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #1e232b;
+        steel = (#586473, #8695a6, #c6d3e3);
+        brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        crimson = (#5a1d24, #872b35, #b2434f);
+      }
+      chart plate_a box {
+        fill = steel; roughness = 0.26; metallic = 0.88; roughness_variation = 0.08; grain = brushed; edge_wear = 0.32;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.34; radius = 0.6u; }
+      }
+      chart plate_b box {
+        fill = steel; roughness = 0.28; metallic = 0.86; roughness_variation = 0.08; grain = brushed; edge_wear = 0.30;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart plate_c box {
+        fill = steel; roughness = 0.27; metallic = 0.87; roughness_variation = 0.07; grain = brushed; edge_wear = 0.28;
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart trim box {
+        fill = brass; roughness = 0.24; metallic = 0.90; grain = none;
+        pattern border { paint = steel; width = 1px; edges = all; }
+      }
+      chart accent box {
+        fill = crimson; roughness = 0.72; metallic = 0.12; grain = soft;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+      }
+      grain soft { seed = 9101; }
+      tone painterly;
+    }
+  }
+
+  export surface barding_steel_4: ArmorSurface4 {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (128px, 128px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #1e232b;
+        steel = (#525f70, #7f90a3, #becde0);
+        brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        cobalt = (#1f3354, #2f4d7d, #486fa8);
+      }
+      chart plate_a box {
+        fill = steel; roughness = 0.28; metallic = 0.86; roughness_variation = 0.08; grain = brushed; edge_wear = 0.30;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.34; radius = 0.6u; }
+      }
+      chart plate_b box {
+        fill = steel; roughness = 0.29; metallic = 0.85; roughness_variation = 0.08; grain = brushed; edge_wear = 0.28;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart trim box {
+        fill = brass; roughness = 0.24; metallic = 0.90; grain = none;
+        pattern border { paint = steel; width = 1px; edges = all; }
+      }
+      chart accent box {
+        fill = cobalt; roughness = 0.74; metallic = 0.10; grain = soft;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+      }
+      grain soft { seed = 9200; }
+      tone painterly;
+    }
+  }
+
+  export surface barding_steel_5: ArmorSurface5 {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      atlas = (256px, 256px);
+      background = void;
+      background_alpha = 255;
+      palette {
+        void = #1e232b;
+        steel = (#525f70, #7f90a3, #becde0);
+        brass = (metal.MetalParams.gold_shadow, metal.MetalParams.gold_base, metal.MetalParams.gold_light);
+        cobalt = (#1f3354, #2f4d7d, #486fa8);
+      }
+      chart plate_a box {
+        fill = steel; roughness = 0.28; metallic = 0.86; roughness_variation = 0.08; grain = brushed; edge_wear = 0.30;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.34; radius = 0.6u; }
+      }
+      chart plate_b box {
+        fill = steel; roughness = 0.29; metallic = 0.85; roughness_variation = 0.08; grain = brushed; edge_wear = 0.28;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart plate_c box {
+        fill = steel; roughness = 0.27; metallic = 0.86; roughness_variation = 0.07; grain = brushed; edge_wear = 0.28;
+        pattern ao { strength = 0.32; radius = 0.6u; }
+      }
+      chart trim box {
+        fill = brass; roughness = 0.24; metallic = 0.90; grain = none;
+        pattern border { paint = steel; width = 1px; edges = all; }
+      }
+      chart accent box {
+        fill = cobalt; roughness = 0.74; metallic = 0.10; grain = soft;
+        pattern border { paint = brass; width = 1px; edges = bottom; }
+      }
+      grain soft { seed = 9201; }
+      tone painterly;
+    }
+  }
+}

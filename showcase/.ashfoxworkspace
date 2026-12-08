@@ -289,6 +289,94 @@
           {
             "name": "war_troll",
             "path": "war_troll.ashfox"
+          },
+          {
+            "name": "knight_plate_cuirass",
+            "path": "armor/knight_plate_cuirass.ashfox"
+          },
+          {
+            "name": "knight_plate_gauntlet_l",
+            "path": "armor/knight_plate_gauntlet_l.ashfox"
+          },
+          {
+            "name": "knight_plate_gauntlet_r",
+            "path": "armor/knight_plate_gauntlet_r.ashfox"
+          },
+          {
+            "name": "knight_plate_greave_l",
+            "path": "armor/knight_plate_greave_l.ashfox"
+          },
+          {
+            "name": "knight_plate_greave_r",
+            "path": "armor/knight_plate_greave_r.ashfox"
+          },
+          {
+            "name": "knight_plate_helm",
+            "path": "armor/knight_plate_helm.ashfox"
+          },
+          {
+            "name": "knight_plate_pauldron_l",
+            "path": "armor/knight_plate_pauldron_l.ashfox"
+          },
+          {
+            "name": "knight_plate_pauldron_r",
+            "path": "armor/knight_plate_pauldron_r.ashfox"
+          },
+          {
+            "name": "knight_plate_sabaton_l",
+            "path": "armor/knight_plate_sabaton_l.ashfox"
+          },
+          {
+            "name": "knight_plate_sabaton_r",
+            "path": "armor/knight_plate_sabaton_r.ashfox"
+          },
+          {
+            "name": "knight_plate_tassets",
+            "path": "armor/knight_plate_tassets.ashfox"
+          },
+          {
+            "name": "knight_plate_vambrace_l",
+            "path": "armor/knight_plate_vambrace_l.ashfox"
+          },
+          {
+            "name": "knight_plate_vambrace_r",
+            "path": "armor/knight_plate_vambrace_r.ashfox"
+          },
+          {
+            "name": "war_barding_chanfron",
+            "path": "armor/war_barding_chanfron.ashfox"
+          },
+          {
+            "name": "war_barding_crinet",
+            "path": "armor/war_barding_crinet.ashfox"
+          },
+          {
+            "name": "war_barding_flanchard",
+            "path": "armor/war_barding_flanchard.ashfox"
+          },
+          {
+            "name": "war_barding_leg_bl",
+            "path": "armor/war_barding_leg_bl.ashfox"
+          },
+          {
+            "name": "war_barding_leg_br",
+            "path": "armor/war_barding_leg_br.ashfox"
+          },
+          {
+            "name": "war_barding_leg_fl",
+            "path": "armor/war_barding_leg_fl.ashfox"
+          },
+          {
+            "name": "war_barding_leg_fr",
+            "path": "armor/war_barding_leg_fr.ashfox"
+          },
+          {
+            "name": "war_barding_peytral",
+            "path": "armor/war_barding_peytral.ashfox"
+          },
+          {
+            "name": "war_barding_saddle",
+            "path": "armor/war_barding_saddle.ashfox"
           }
         ],
         "modules": [],
@@ -322,6 +410,9 @@
           },
           {
             "name": "merc_ranged_modules"
+          },
+          {
+            "name": "armor_modules"
           }
         ]
       }
@@ -1087,6 +1178,22 @@
           }
         ],
         "modules": [],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "armor_modules",
+      "root": "assets/module/armor",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./plate_surface",
+            "path": "plate_surface.ashfox"
+          }
+        ],
         "dependencies": []
       }
     }
@@ -2432,6 +2539,204 @@
       },
       "format": "glb",
       "directory": "dist/models/war_troll"
+    },
+    {
+      "name": "knight_plate_cuirass",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_cuirass"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_cuirass"
+    },
+    {
+      "name": "knight_plate_gauntlet_l",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_gauntlet_l"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_gauntlet_l"
+    },
+    {
+      "name": "knight_plate_gauntlet_r",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_gauntlet_r"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_gauntlet_r"
+    },
+    {
+      "name": "knight_plate_greave_l",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_greave_l"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_greave_l"
+    },
+    {
+      "name": "knight_plate_greave_r",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_greave_r"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_greave_r"
+    },
+    {
+      "name": "knight_plate_helm",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_helm"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_helm"
+    },
+    {
+      "name": "knight_plate_pauldron_l",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_pauldron_l"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_pauldron_l"
+    },
+    {
+      "name": "knight_plate_pauldron_r",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_pauldron_r"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_pauldron_r"
+    },
+    {
+      "name": "knight_plate_sabaton_l",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_sabaton_l"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_sabaton_l"
+    },
+    {
+      "name": "knight_plate_sabaton_r",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_sabaton_r"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_sabaton_r"
+    },
+    {
+      "name": "knight_plate_tassets",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_tassets"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_tassets"
+    },
+    {
+      "name": "knight_plate_vambrace_l",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_vambrace_l"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_vambrace_l"
+    },
+    {
+      "name": "knight_plate_vambrace_r",
+      "entry": {
+        "packageName": "models",
+        "entryName": "knight_plate_vambrace_r"
+      },
+      "format": "glb",
+      "directory": "dist/models/knight_plate_vambrace_r"
+    },
+    {
+      "name": "war_barding_chanfron",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_chanfron"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_chanfron"
+    },
+    {
+      "name": "war_barding_crinet",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_crinet"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_crinet"
+    },
+    {
+      "name": "war_barding_flanchard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_flanchard"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_flanchard"
+    },
+    {
+      "name": "war_barding_leg_bl",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_leg_bl"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_leg_bl"
+    },
+    {
+      "name": "war_barding_leg_br",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_leg_br"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_leg_br"
+    },
+    {
+      "name": "war_barding_leg_fl",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_leg_fl"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_leg_fl"
+    },
+    {
+      "name": "war_barding_leg_fr",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_leg_fr"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_leg_fr"
+    },
+    {
+      "name": "war_barding_peytral",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_peytral"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_peytral"
+    },
+    {
+      "name": "war_barding_saddle",
+      "entry": {
+        "packageName": "models",
+        "entryName": "war_barding_saddle"
+      },
+      "format": "glb",
+      "directory": "dist/models/war_barding_saddle"
     },
     {
       "name": "bell_toll",

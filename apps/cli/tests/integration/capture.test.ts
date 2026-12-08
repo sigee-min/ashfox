@@ -9,6 +9,7 @@ import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
+import { testFlagshipArmorCapture } from './support/armorcapture';
 
 const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
   readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
@@ -46,7 +47,11 @@ const runAsync = (
     const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
     child.on('close', (status) => {
       clearTimeout(timer);
-      resolve({ status, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
+      resolve({
+        status,
+        stdout: Buffer.concat(out),
+        stderr: Buffer.concat(err),
+      });
     });
     child.stdin.end(options.input);
   });
@@ -114,7 +119,9 @@ const testWorldTextures = async (): Promise<void> => {
     prepared.files,
   );
   const browser = new ChromeRenderer();
-  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const globals = globalThis as typeof globalThis & {
+    ASHFOX_OBSERVER_BUNDLE?: string;
+  };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   try {
     globals.ASHFOX_OBSERVER_BUNDLE = (
@@ -192,7 +199,11 @@ const testWorldTextures = async (): Promise<void> => {
       patches: readonly TexturePatch[];
     }[];
     for (const { patches, ...view } of views) {
-      const payload = { ...view, manifestUrl: server.manifestUrl, structures: server.structures };
+      const payload = {
+        ...view,
+        manifestUrl: server.manifestUrl,
+        structures: server.structures,
+      };
       const frame = await browser.evaluate(
         `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, 1152, 720)`,
       );
@@ -317,7 +328,10 @@ async function main() {
 
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
   await testWorldTextures();
-  console.log('CDP smoke, world texture detail, CLI validation flags, and cancellation passed');
+  await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
+  console.log(
+    'CDP smoke, world texture detail, flagship armor capture, CLI validation flags, and cancellation passed',
+  );
 }
 
 main()

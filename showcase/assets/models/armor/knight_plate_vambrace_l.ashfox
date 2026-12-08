@@ -1,0 +1,36 @@
+ashfox 1
+model knight_plate_vambrace_l {
+  import "std/model/armor/slots" as armor_slots;
+  import "armor_modules/plate_surface" as plate_mat;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = armor_slots.ArmorPieceSkeleton;
+
+  component Piece {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: plate_mat.ArmorSurface4;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube cannon_outer { origin = (-3.5u, -3.2u, -2.8u); size = (1u, 5u, 5u); surface = k.plate_a; }
+        cube cannon_inner { origin = (1.7u, -3.2u, -2.8u); size = (1u, 5u, 5u); surface = k.plate_a; }
+        cube cannon_front { origin = (-3.2u, -3.2u, -2.9u); size = (5u, 5u, 1u); surface = k.plate_b; }
+        cube cannon_back { origin = (-3.2u, -3.2u, 2.2u); size = (5u, 5u, 1u); surface = k.plate_b; }
+        cube couter_wing { origin = (-4.0u, 0.6u, -1.6u); size = (1u, 2u, 3u); pivot = (-3.5u, 1.6u, -0.1u); rotation = (0deg, 0deg, 15deg); surface = k.trim; }
+        cube wrist_band { origin = (-3.4u, -4.1u, -2.8u); size = (6u, 1u, 5u); surface = k.accent; }
+      }
+    }
+  }
+
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.knight_steel_4; }
+
+  meta piece : std.ArmorPieceMeta {
+    rig = "BipedRig";
+    slot = "armor_arm_l";
+    clearance_u = 0.4;
+    set_id = "knight_plate";
+  }
+
+  preview default { azimuth = 35; elevation = 14; width = 512; height = 512; }
+  preview turnaround { sheet = turnaround; width = 768; height = 768; }
+}
