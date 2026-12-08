@@ -2,15 +2,19 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { failureMessage, type Snapshot } from '@ashfox/asset-build';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
+import type { PrepareOptions } from './observe/contract';
 import { prepare } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
   parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
 };
 
-const runObserveWorker = (observe: Parameters<typeof prepare>[0]): void => {
+const runObserveWorker = (
+  observe: Parameters<typeof prepare>[0],
+  options?: PrepareOptions,
+): void => {
   try {
-    parentPort!.postMessage({ ok: true, value: prepare(observe) });
+    parentPort!.postMessage({ ok: true, value: prepare(observe, options) });
   } catch (error) {
     postWorkerFailure(error, 'observe.compile', 1);
   }
@@ -37,7 +41,7 @@ export const isPoolWorker = (): boolean =>
 export const executeWorker = async (_signal: AbortSignal): Promise<void> => {
   await waitForMeshoptEncoder();
   if (workerData.observe) {
-    runObserveWorker(workerData.observe);
+    runObserveWorker(workerData.observe, workerData.observeOptions);
     return;
   }
   if (workerData.devView) {

@@ -6,12 +6,17 @@ import type {
   DirectoryFile,
   SpriteProfile,
   SpriteProduct,
+  evaluateSpriteQuality,
 } from '@ashfox/engine-core';
 export interface SourceInput {
   readonly file?: string;
   readonly source?: string;
   readonly name?: string;
   readonly files?: Readonly<Record<string, string>>;
+}
+export interface PrepareOptions {
+  readonly spriteAudit?: boolean;
+  readonly previewView?: string;
 }
 export interface Prepared {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
@@ -29,10 +34,10 @@ export interface Prepared {
     readonly profile: SpriteProfile;
     readonly png: Uint8Array;
     readonly rgba: Uint8Array;
+    readonly audit?: ReturnType<typeof evaluateSpriteQuality>;
     readonly stages: Readonly<Record<'silhouette' | 'shade' | 'grain', Uint8Array>>;
     readonly receipt: SpriteProduct['receipt'];
     readonly evidence: SpriteProduct['evidence'];
-    readonly telemetry: SpriteProduct['telemetry'];
   };
 }
 export interface Media {
