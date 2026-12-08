@@ -40,7 +40,13 @@ const readSource = (file: string): string | undefined => {
 };
 
 interface ChunkLightingHeader {
-  readonly meshes: readonly { readonly extras?: { readonly ashfoxTrimCount?: number } }[];
+  readonly accessors: readonly { readonly componentType: number; readonly normalized?: boolean }[];
+  readonly meshes: readonly {
+    readonly extras?: { readonly ashfoxTrimCount?: number; readonly ashfoxRole?: string };
+    readonly primitives: readonly {
+      readonly attributes: { readonly TEXCOORD_0?: number; readonly TEXCOORD_1?: number };
+    }[];
+  }[];
   readonly materials: readonly {
     readonly name?: string;
     readonly alphaMode?: string;
@@ -63,7 +69,16 @@ const testShowcaseChunkLighting = (product: WorldProduct): void => {
       const doc = JSON.parse(
         bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
       ) as ChunkLightingHeader;
-      for (const mesh of doc.meshes) trims += mesh.extras?.ashfoxTrimCount ?? 0;
+      for (const mesh of doc.meshes) {
+        trims += mesh.extras?.ashfoxTrimCount ?? 0;
+        if (mesh.extras?.ashfoxRole !== 'terrain') continue;
+        for (const { attributes } of mesh.primitives) {
+          const uv = doc.accessors[attributes.TEXCOORD_0!];
+          assert.equal(uv?.componentType, 5123, label);
+          assert.ok(!uv.normalized, `${label}: terrain UVs must use the 1/256 fixed-point scale`);
+          assert.ok(doc.accessors[attributes.TEXCOORD_1!]?.normalized, label);
+        }
+      }
       for (const material of doc.materials) {
         if (material.name === 'world_window_glass') {
           assert.equal(material.alphaMode, 'BLEND', label);
@@ -216,34 +231,41 @@ const testThreeLightBudget = (): void => {
 const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   const scene = new THREE.Scene();
   const world = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial();
-  material.customProgramCacheKey = () => 'terrain-array';
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.terrainArray = { value: 1 };
-  };
+  const pixels = Uint8Array.of(20, 40, 60, 255, 80, 100, 120, 255);
+  const atlas = new THREE.DataTexture(pixels, 2, 1);
+  const material = new THREE.MeshStandardMaterial({ map: atlas });
+  material.userData.ashfoxTerrainArray = { cols: 2, tilePx: 1, layerCount: 2 };
   const exposed = new THREE.Mesh(new THREE.BoxGeometry(), material);
   const sheltered = new THREE.Mesh(new THREE.BoxGeometry(), material);
   sheltered.geometry.setAttribute('_sky_access', new THREE.Float32BufferAttribute([0], 1));
   world.add(...(skyFirst ? [sheltered, exposed] : [exposed, sheltered]));
   const atmo = createAshfoxWorldAtmosphere(scene);
+  let arrayTexture: THREE.DataArrayTexture | undefined;
   try {
     atmo.attach(world);
     assert.notEqual(exposed.material, sheltered.material);
     assert.equal(exposed.material.defines?.ASHFOX_HAS_SKY_ACCESS, undefined);
     assert.equal(sheltered.material.defines?.ASHFOX_HAS_SKY_ACCESS, 1);
     for (const mesh of [exposed, sheltered]) {
-      assert.match(mesh.material.customProgramCacheKey(), /terrain-array/);
+      assert.match(mesh.material.customProgramCacheKey(), /terrainArr/);
       const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
         THREE.Material['onBeforeCompile']
       >[0];
       mesh.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-      assert.deepEqual(shader.uniforms, {
-        ...shader.uniforms,
-        terrainArray: { value: 1 },
-      });
+      const bound = shader.uniforms.uAshfoxTerrainBaseArr?.value;
+      assert.ok(bound instanceof THREE.DataArrayTexture);
+      arrayTexture ??= bound;
+      assert.equal(bound, arrayTexture);
+      assert.equal(bound.colorSpace, THREE.SRGBColorSpace);
+      assert.equal(bound.wrapS, THREE.RepeatWrapping);
+      assert.equal(bound.wrapT, THREE.RepeatWrapping);
+      assert.equal(bound.image.depth, 2);
+      assert.deepEqual(bound.image.data, pixels);
     }
   } finally {
     atmo.dispose();
+    arrayTexture?.dispose();
+    atlas.dispose();
     exposed.material.dispose();
     exposed.geometry.dispose();
     sheltered.material.dispose();

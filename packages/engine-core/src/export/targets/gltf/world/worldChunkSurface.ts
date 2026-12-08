@@ -33,7 +33,10 @@ const buildChunkTerrainPrims = (
       scaledUvs,
       reg.terrain.indices,
       bounds,
-      () => terrainMatIdx,
+      (transform) => {
+        if (transform) throw new Error('Chunk terrain UVs exceed the fixed-point encoding range');
+        return terrainMatIdx;
+      },
       undefined,
       () => false,
       includeUv1 ? reg.terrain.uv1 : undefined,

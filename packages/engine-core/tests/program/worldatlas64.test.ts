@@ -16,6 +16,7 @@ import {
   compileTerrainTileSurfaces,
   propRoleSlotIndex,
   propRoleUvRect,
+  resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   ARCH_SURFACE_ROLES,
@@ -162,6 +163,26 @@ const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Arra
   }
   return out;
 };
+for (const tile of [
+  'grass_top',
+  'cobble_road',
+  'dirt_path',
+  'alpine_cliff',
+  'stone_bricks',
+  'plaster_cream',
+  'arch_roof_clay',
+  'slate_shingles',
+  'hay_side',
+  'oak_planks',
+  'spruce_log_side',
+]) {
+  const pixels = innerTile(images.base, resolveAnyTileLayer(tile));
+  const reds = pixels.filter((_, i) => i % 4 === 0);
+  const mean = reds.reduce((sum, channel) => sum + channel, 0) / reds.length;
+  const variance = reds.reduce((sum, channel) => sum + (channel - mean) ** 2, 0) / reds.length;
+  assert.ok(variance > 4, `${tile} exported albedo variance: ${variance}`);
+}
+
 const ALBEDO_SLOT_COUNT = TERRAIN_ATLAS_TILES.length + 1;
 for (let albedo = 0; albedo < ALBEDO_SLOT_COUNT; albedo += 1) {
   assert.equal(ATLAS_SLOT_ALBEDO[albedo], albedo, `slot ${albedo} is its own albedo slot`);

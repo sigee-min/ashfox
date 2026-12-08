@@ -4,7 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { decodePngBytesRgba } from '@ashfox/engine-core';
+import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { buildSync, type BuildOptions } from 'esbuild';
+import { ChromeRenderer } from '../../src/observe/chrome';
+import { prepare, sealObservation } from '../../src/observe/prepare';
+import { startWorldAssetServer } from '../../src/observe/worldServer';
+
+const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
+  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+};
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -63,6 +71,115 @@ const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
     if (Math.max(r, g, b) - Math.min(r, g, b) >= minChroma) chromatic += 1;
   }
   return chromatic;
+};
+
+type TexturePatch = readonly [
+  label: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  minDelta: number,
+];
+
+const verifyTexturePatches = (frame: unknown, patches: readonly TexturePatch[]): void => {
+  assert.ok(
+    frame && typeof frame === 'object' && 'data' in frame && typeof frame.data === 'string',
+  );
+  const image = decodePngBytesRgba(Buffer.from(frame.data, 'base64'));
+  assert.ok(image);
+  for (const [label, x, y, width, height, minDelta] of patches) {
+    let delta = 0;
+    for (let row = y; row < y + height; row += 1) {
+      for (let col = x; col < x + width - 1; col += 1) {
+        const offset = (row * image.width + col) * 4;
+        for (let channel = 0; channel < 3; channel += 1) {
+          delta += Math.abs(image.rgba[offset + channel]! - image.rgba[offset + channel + 4]!);
+        }
+      }
+    }
+    const meanDelta = delta / ((width - 1) * height * 3);
+    assert.ok(meanDelta > minDelta, `${label} lost texture detail (mean pixel delta ${meanDelta})`);
+  }
+};
+
+const testWorldTextures = async (): Promise<void> => {
+  const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
+  const prepared = prepare(sealObservation({ file: source }));
+  assert.equal(prepared.product?.kind, 'world');
+  await waitForMeshoptEncoder();
+  const server = await startWorldAssetServer(
+    prepared.product.world,
+    prepared.product.sourcePath,
+    prepared.files,
+  );
+  const browser = new ChromeRenderer();
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  try {
+    globals.ASHFOX_OBSERVER_BUNDLE = buildSync({
+      entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
+      bundle: true,
+      platform: 'browser',
+      format: 'iife',
+      globalName: 'WorldTextureTest',
+      loader: SDK_TEXT_LOADERS,
+      write: false,
+    }).outputFiles[0]!.text;
+    await browser.start();
+    const views = [
+      {
+        camPos: [4.5, 41.75, -21.5],
+        lookAt: [0, 42.7, -37],
+        stage: 'noon',
+        fovDeg: 62,
+        patches: [
+          ['cobble road', 100, 575, 80, 35, 0.9],
+          ['stone brick wall', 235, 200, 65, 24, 1.3],
+          ['timber post', 850, 150, 45, 60, 1.0],
+        ],
+      },
+      {
+        camPos: [9, 41.8, -72],
+        lookAt: [17, 43, -53],
+        stage: 'noon',
+        fovDeg: 72,
+        patches: [
+          ['grass', 440, 600, 95, 35, 0.6],
+          ['barn infill', 560, 325, 50, 36, 0.4],
+          ['roof', 410, 80, 45, 50, 1.5],
+        ],
+      },
+      {
+        camPos: [18.2, 42.65, -24.3],
+        lookAt: [23.9, 41.65, -35],
+        stage: 'golden_hour',
+        fovDeg: 72,
+        patches: [
+          ['tavern pillar', 500, 270, 50, 65, 0.2],
+          ['stair tread', 920, 479, 65, 33, 0.75],
+        ],
+      },
+    ] satisfies readonly {
+      camPos: number[];
+      lookAt: number[];
+      stage: string;
+      fovDeg: number;
+      patches: readonly TexturePatch[];
+    }[];
+    for (const { patches, ...view } of views) {
+      const payload = { ...view, manifestUrl: server.manifestUrl, structures: server.structures };
+      const frame = await browser.evaluate(
+        `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, 1152, 720)`,
+      );
+      verifyTexturePatches(frame, patches);
+    }
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+    await browser.close();
+    await server.close();
+  }
 };
 
 const inlineBoxSource = `ashfox 1
@@ -175,7 +292,8 @@ async function main() {
   assert.notEqual(cancelCode, 0);
 
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
-  console.log('Minimal CDP smoke, CLI validation flags, and cancellation passed');
+  await testWorldTextures();
+  console.log('CDP smoke, world texture detail, CLI validation flags, and cancellation passed');
 }
 
 main()

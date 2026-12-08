@@ -342,6 +342,8 @@ export function createAshfoxWorldAtmosphere(
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
+  const fillColor = new THREE.Color();
+  const neutralFill = new THREE.Color(0xffffff);
   let csm: CSM | null = null;
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
@@ -492,11 +494,13 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialSunColor.value.copy(sunColor);
     hemi.color
       .copy(u.uZenith!.value as THREE.Color)
-      .lerp(new THREE.Color('#ffffff'), tuning.hemiSkyMixWhite);
+      .lerp(neutralFill, tuning.hemiSkyMixWhite)
+      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * 0.65);
     hemi.groundColor
       .set(tuning.hemiGroundCoolHex)
-      .lerp((u.uHaze!.value as THREE.Color).clone().multiplyScalar(0.55), 0.45);
-    hemi.intensity = sun.hemiIntensity;
+      .lerp(fillColor.copy(aerial.uAerialFog.value).multiplyScalar(0.55), 0.45)
+      .lerp(fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, 0.35), sun.daylight);
+    hemi.intensity = sun.hemiIntensity * (1 + 0.2 * sun.daylight);
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {

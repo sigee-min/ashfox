@@ -15,6 +15,7 @@ export interface WorldObservationPayload {
   readonly camPos: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
   readonly fovDeg?: number;
+  readonly stage?: string;
   readonly transparent?: boolean;
 }
 
@@ -119,6 +120,10 @@ export const renderWorldObservation = async (
     scene.add(worldRoot);
     const camera = buildObservationCamera(worldRoot, payload, width / height);
     atmo.attach(worldRoot, camera);
+    const stage = bundle.manifest.worldState?.timeStages.find(
+      (entry) => entry.stage === payload.stage,
+    );
+    if (stage) atmo.setStage(stage, { bake: true });
     atmo.setEnabled(true);
     atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);

@@ -165,12 +165,14 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
   return index;
 };
 
-const faceUv = (corners: readonly number[], dir: CubeFaceDirection): number[] => {
+const faceUv = (corners: readonly number[], low: Vec3, dir: CubeFaceDirection): number[] => {
   const a = dir === 'east' || dir === 'west' ? 2 : 0;
   const b = dir === 'up' || dir === 'down' ? 2 : 1;
   const uv: number[] = [];
-  const anchorU = Math.floor(corners[a]!);
-  const anchorV = Math.floor(corners[b]!);
+  // A face winding can start at its high corner. Integer rebasing from the low
+  // bound preserves the repeat phase and keeps the chunk UV stream unsigned.
+  const anchorU = Math.floor(low[a]);
+  const anchorV = Math.floor(low[b]);
   for (let i = 0; i < 12; i += 3) uv.push(corners[i + a]! - anchorU, corners[i + b]! - anchorV);
   return uv;
 };
@@ -200,7 +202,7 @@ export const emitChunkArchFace = (
     a[axis] = b[axis] = plane;
   }
   const corners = FACE_CORNER_TABLE[dir].map((bit, i) => (bit ? b : a)[i % 3]!);
-  pushTerrainQuad(buf, corners, normal, faceUv(corners, dir), aoQuadUv1(1, 1, 1, 1, tile));
+  pushTerrainQuad(buf, corners, normal, faceUv(corners, a, dir), aoQuadUv1(1, 1, 1, 1, tile));
   return true;
 };
 
