@@ -322,7 +322,7 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
     0,
     useInstancing,
   );
-  return { writer, meshes };
+  return { writer, meshes, nodes };
 };
 
 const testParkedSedanColorVariationInExport = (): void => {
@@ -333,7 +333,7 @@ const testParkedSedanColorVariationInExport = (): void => {
       (TAXI_YELLOW_COLOR & 0xff) / 255,
     ),
   );
-  const sedans: InstancedWorldProp[] = Array.from({ length: 16 }, (_, idx) => ({
+  const sedans: InstancedWorldProp[] = Array.from({ length: 48 }, (_, idx) => ({
     asset: 'parked_sedan' as const,
     position: [-50 + idx * 7.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
     rotationY: idx % 2 === 0 ? 0 : Math.PI,
@@ -365,6 +365,23 @@ const testParkedSedanColorVariationInExport = (): void => {
       hasLinearColor(allRgb, expectedTaxiLinear),
       `exported parked sedans (instancing=${useInstancing}) must include taxi-yellow body vertex color`,
     );
+    if (useInstancing) {
+      const taxiInstancedGroup = allA.nodes.find((node) => {
+        const instExt = node.extensions?.EXT_mesh_gpu_instancing;
+        if (!instExt || node.mesh === undefined) return false;
+        const count = allA.writer.state.accessors[instExt.attributes.TRANSLATION]?.count ?? 0;
+        if (count < 3) return false;
+        const mesh = allA.meshes[node.mesh];
+        return (
+          mesh !== undefined &&
+          hasLinearColor(readVertexLinearRgb(allA.writer, [mesh]), expectedTaxiLinear)
+        );
+      });
+      assert.ok(
+        taxiInstancedGroup,
+        'instanced parked sedan export must emit a GPU-instanced group (count >= 3) with taxi-yellow COLOR_0',
+      );
+    }
   }
 };
 
