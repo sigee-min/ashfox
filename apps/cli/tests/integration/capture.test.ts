@@ -132,6 +132,7 @@ const testWorldTextures = async (): Promise<void> => {
             setup(bundle) {
               bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
                 const audit = path.join(__dirname, 'support/worldatlasaudit.ts');
+                const lifeShadow = path.join(__dirname, 'support/worldlifeshadow.ts');
                 const source = fs.readFileSync(file, 'utf8');
                 const insertion = 'atmo.update(camera, 0);';
                 assert.ok(source.includes(insertion));
@@ -139,6 +140,7 @@ const testWorldTextures = async (): Promise<void> => {
                   loader: 'ts',
                   contents:
                     `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
+                    `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
                     source.replace(insertion, `${insertion} auditWorldAtlas(worldRoot);`),
                 };
               });
@@ -148,6 +150,7 @@ const testWorldTextures = async (): Promise<void> => {
       })
     ).outputFiles![0]!.text;
     await browser.start();
+    await browser.evaluate('WorldTextureTest.auditLifeShadow()');
     const views = [
       {
         camPos: [-34, 41.8, -25.5],
