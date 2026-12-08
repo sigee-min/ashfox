@@ -15,7 +15,13 @@ import { hangStreetLines } from './overhead';
 import { buildVillageFootprintMask } from './padSeal';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { DressingCtx } from './propSite';
-import { dressGates, dressPlaza, lightJunctions, placeCenterpiece } from './streetDress';
+import {
+  dressGates,
+  dressModernUrban,
+  dressPlaza,
+  lightJunctions,
+  placeCenterpiece,
+} from './streetDress';
 import { wearStreets } from './streetWear';
 import { groundWalls } from './wallBase';
 import { doorwayBox, type BuildingYard } from './yardAnchors';
@@ -137,7 +143,9 @@ export const compileVillageDressing = (
     placeCenterpiece(ctx);
     dressPlaza(ctx);
     dressGates(ctx);
-    if (village.regime !== 'modern_urban') {
+    if (village.regime === 'modern_urban') {
+      dressModernUrban(ctx, yards);
+    } else {
       dressYards(ctx, yards);
       dressFields(ctx);
     }

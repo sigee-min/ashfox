@@ -23,6 +23,7 @@ import {
   type Xz,
 } from './contract';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { isUnbuiltGround } from './shell';
 
 /** Where a prop may stand: `ground` keeps off paving, `paved` may use the plaza, `center` owns it. */
@@ -45,6 +46,8 @@ interface PropRequest {
   readonly joins?: true;
   /** Stands right against a wall, on any ground the building's own blocks leave open. */
   readonly flush?: true;
+  /** Optional override hex emissive color for illuminated modern urban props. */
+  readonly emissiveColor?: string;
 }
 
 interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional'> {
@@ -139,22 +142,57 @@ const hitsMasonry = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boole
   );
 };
 
+const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
+const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
+  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
+  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
+  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
+  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
+  URBAN_ROAD_SURFACE_CODES.manholeCover,
+]);
+
+const isUrbanRoadwayCell = (env: VillageTerrainEnv, [x, z]: Xz): boolean => {
+  const idx = gridCellIndex(env, x, z);
+  const surface = env.roadSurface[idx]!;
+  return (
+    URBAN_TRAVEL_SURFACES.has(surface) ||
+    (surface === ASPHALT_SURFACE && env.roadMask[idx]! >= 0.88)
+  );
+};
+
+const boxEdgeMidpoints = (corners: readonly Xz[]): readonly Xz[] =>
+  corners.map((c, i) => {
+    const n = corners[(i + 1) % corners.length]!;
+    return [(c[0] + n[0]) * 0.5, (c[1] + n[1]) * 0.5] as const;
+  });
+
+const isPointSuitable = (
+  ctx: DressingCtx,
+  p: Xz,
+  zone: PropZone,
+  levelY: number,
+  checkUrban: boolean,
+): boolean => {
+  if (!isPointDryAndInBounds(ctx.env, p[0], p[1], 2) || isSpotWet(ctx.env, p[0], p[1])) {
+    return false;
+  }
+  if (Math.abs(groundY(ctx.env, p) - levelY) > MAX_PROP_STEP_M) return false;
+  const use = landUseAt(ctx.landUse, p[0], p[1]);
+  if (use === 'water' || use === 'wild') return false;
+  if (zone === 'center') return true;
+  if (checkUrban && isUrbanRoadwayCell(ctx.env, p)) return false;
+  return !isOnPath(ctx, p) && (zone === 'paved' || use !== 'village_plaza');
+};
+
 const isGroundSuitable = (
   ctx: DressingCtx,
   pts: readonly Xz[],
   zone: PropZone,
   levelY: number,
-): boolean =>
-  pts.every((p) => {
-    if (!isPointDryAndInBounds(ctx.env, p[0], p[1], 2) || isSpotWet(ctx.env, p[0], p[1])) {
-      return false;
-    }
-    if (Math.abs(groundY(ctx.env, p) - levelY) > MAX_PROP_STEP_M) return false;
-    const use = landUseAt(ctx.landUse, p[0], p[1]);
-    if (use === 'water' || use === 'wild') return false;
-    if (zone === 'center') return true;
-    return !isOnPath(ctx, p) && (zone === 'paved' || use !== 'village_plaza');
-  });
+): boolean => {
+  const checkUrban = ctx.village.regime === 'modern_urban' && zone !== 'center';
+  return pts.every((p) => isPointSuitable(ctx, p, zone, levelY, checkUrban));
+};
 
 /** The one clearance test for everything a settlement is dressed with. */
 const isSiteClear = (
@@ -166,11 +204,16 @@ const isSiteClear = (
   flush = false,
 ): boolean => {
   const at: Xz = [box.position[0], box.position[2]];
+  const corners = placementCorners(box);
+  const pts =
+    ctx.village.regime === 'modern_urban'
+      ? [at, ...corners, ...boxEdgeMidpoints(corners)]
+      : [at, ...corners];
   return (
     !ctx.keepClear.some((k) => placementsOverlap(box, k)) &&
     !ctx.boxes.some((b) => placementsOverlap(grow(box, gapM), b)) &&
     !hitsMasonry(ctx, box, flush) &&
-    isGroundSuitable(ctx, [at, ...placementCorners(box)], zone, levelY)
+    isGroundSuitable(ctx, pts, zone, levelY)
   );
 };
 
@@ -203,7 +246,8 @@ export const placeProp = (
   req: PropRequest,
   poses: readonly PropPose[],
 ): PropPose | null => {
-  const { kind, half, emitsLight } = propSpecOf(req.asset);
+  const { kind, half, emitsLight, emissiveColor } = propSpecOf(req.asset);
+  const color = req.emissiveColor ?? emissiveColor;
   for (const pose of poses) {
     const box: PlacementBox = {
       position: [round(pose.at[0]), 0, round(pose.at[1])],
@@ -221,6 +265,7 @@ export const placeProp = (
         asset: req.asset,
         facingDeg: box.facingDeg,
         ...(emitsLight ? { emitsLight } : {}),
+        ...(emitsLight && color ? { emissiveColor: color } : {}),
       },
       box,
     );
@@ -234,10 +279,12 @@ export const placeProp = (
 /** Fixes a prop to a wall point; it hangs clear of the ground, so nothing has to make way. */
 export const mountProp = (
   ctx: DressingCtx,
-  req: Pick<PropRequest, 'id' | 'asset' | 'levelY'> & Pick<WorldVillageProp, 'stretchX'>,
+  req: Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
+    Pick<WorldVillageProp, 'stretchX'>,
   { at, facingDeg }: PropPose,
 ): void => {
-  const { kind, emitsLight } = propSpecOf(req.asset);
+  const { kind, emitsLight, emissiveColor } = propSpecOf(req.asset);
+  const color = req.emissiveColor ?? emissiveColor;
   ctx.props.push({
     id: req.id,
     kind,
@@ -247,6 +294,7 @@ export const mountProp = (
     scale: 1,
     ...(req.stretchX ? { stretchX: req.stretchX } : {}),
     ...(emitsLight ? { emitsLight } : {}),
+    ...(emitsLight && color ? { emissiveColor: color } : {}),
   });
   count(ctx, kind, true);
 };

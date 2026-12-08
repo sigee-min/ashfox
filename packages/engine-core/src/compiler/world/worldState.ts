@@ -68,7 +68,7 @@ const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLi
         round2(prop.position[1] + 2.2),
         round2(prop.position[2]),
       ],
-      color: isHearth ? '#ff9d47' : '#ffd28a',
+      color: prop.emissiveColor ?? (isHearth ? '#ff9d47' : '#ffd28a'),
       radius: isHearth ? 16 : 11,
       intensity: isHearth ? 62 : 38,
       shadow: true,

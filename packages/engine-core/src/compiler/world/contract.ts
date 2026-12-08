@@ -233,6 +233,7 @@ export interface WorldVillageProp {
   /** Extra length along the prop's own X: how far an overhead line is drawn to reach both walls. */
   readonly stretchX?: number;
   readonly emitsLight?: boolean;
+  readonly emissiveColor?: string;
 }
 
 export interface WorldVillageExclusionMask {
