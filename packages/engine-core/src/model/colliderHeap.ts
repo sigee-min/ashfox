@@ -24,8 +24,28 @@ interface MergeState {
   readonly groups: string[];
   readonly alive: Uint8Array;
   readonly ver: Int32Array;
+  readonly prev: Int32Array;
+  readonly next: Int32Array;
   readonly groupIds: Map<string, number[]>;
 }
+
+interface MergeContext {
+  readonly state: MergeState;
+  readonly heap: MinPairHeap;
+  readonly pad: number;
+  readonly maxWaste: number;
+  mergesSinceCompact: number;
+}
+
+const MAX_HEAP_ENTRIES = 65_536;
+const MAX_SCAN_WORK = 32_768;
+const COMPACT_MERGE_INTERVAL = 256;
+
+const compareClusterOrder = (boxes: readonly BoxBounds[], ia: number, ib: number): number => {
+  const a = boxes[ia]!;
+  const b = boxes[ib]!;
+  return a.min[0] - b.min[0] || a.min[1] - b.min[1] || a.min[2] - b.min[2] || ia - ib;
+};
 
 const aabbVol = (b: BoxBounds): number =>
   Math.max(1e-6, b.max[0] - b.min[0]) *
@@ -115,14 +135,45 @@ const appendHeapRaw = (
   h.vb.push(vb);
 };
 
-const pushHeap = (
-  h: MinPairHeap,
+const compactHeap = (h: MinPairHeap, state: MergeState): void => {
+  let dst = 0;
+  for (let i = 0; i < h.w.length; i += 1) {
+    const a = h.a[i]!;
+    const b = h.b[i]!;
+    if (!state.alive[a] || !state.alive[b]) continue;
+    if (state.ver[a] !== h.va[i] || state.ver[b] !== h.vb[i]) continue;
+    if (dst !== i) {
+      h.w[dst] = h.w[i]!;
+      h.a[dst] = a;
+      h.b[dst] = b;
+      h.va[dst] = h.va[i]!;
+      h.vb[dst] = h.vb[i]!;
+    }
+    dst += 1;
+  }
+  h.w.length = dst;
+  h.a.length = dst;
+  h.b.length = dst;
+  h.va.length = dst;
+  h.vb.length = dst;
+  for (let i = (dst >> 1) - 1; i >= 0; i -= 1) siftDown(h, i);
+};
+
+const pushHeapBounded = (
+  ctx: MergeContext,
   w: number,
   a: number,
   b: number,
   va: number,
   vb: number,
 ): void => {
+  const { heap: h, state } = ctx;
+  if (h.w.length >= MAX_HEAP_ENTRIES) {
+    if (ctx.mergesSinceCompact < COMPACT_MERGE_INTERVAL) return;
+    compactHeap(h, state);
+    ctx.mergesSinceCompact = 0;
+    if (h.w.length >= MAX_HEAP_ENTRIES) return;
+  }
   appendHeapRaw(h, w, a, b, va, vb);
   siftUp(h, h.w.length - 1);
 };
@@ -140,19 +191,34 @@ const popHeap = (h: MinPairHeap): { a: number; b: number; va: number; vb: number
   return top;
 };
 
-const seedGroupPairs = (
-  h: MinPairHeap,
-  ids: number[],
-  state: MergeState,
-  pad: number,
-  maxWaste: number,
-): void => {
-  ids.sort((ia, ib) => state.boxes[ia]!.min[0] - state.boxes[ib]!.min[0]);
+const linkGroup = (ids: readonly number[], state: MergeState): void => {
+  for (let p = 0; p < ids.length; p += 1) {
+    const id = ids[p]!;
+    state.prev[id] = p > 0 ? ids[p - 1]! : -1;
+    state.next[id] = p + 1 < ids.length ? ids[p + 1]! : -1;
+  }
+};
+
+const unlinkCluster = (state: MergeState, id: number): void => {
+  const p = state.prev[id]!;
+  const nx = state.next[id]!;
+  if (p >= 0) state.next[p] = nx;
+  if (nx >= 0) state.prev[nx] = p;
+  state.prev[id] = -1;
+  state.next[id] = -1;
+};
+
+const seedGroupPairs = (ctx: MergeContext, ids: number[], maxScan: number): void => {
+  const { state, heap: h, pad, maxWaste } = ctx;
+  ids.sort((ia, ib) => compareClusterOrder(state.boxes, ia, ib));
+  linkGroup(ids, state);
   for (let p = 0; p < ids.length; p += 1) {
     const ia = ids[p]!;
     const a = state.boxes[ia]!;
     const limitX = a.max[0] + pad;
-    for (let q = p + 1; q < ids.length; q += 1) {
+    const end = Math.min(ids.length, p + 1 + maxScan);
+    for (let q = p + 1; q < end; q += 1) {
+      if (h.w.length >= MAX_HEAP_ENTRIES) return;
       const ib = ids[q]!;
       const b = state.boxes[ib]!;
       if (b.min[0] > limitX) break;
@@ -162,45 +228,43 @@ const seedGroupPairs = (
   }
 };
 
-const seedAllGroups = (h: MinPairHeap, state: MergeState, pad: number, maxWaste: number): void => {
-  for (const ids of state.groupIds.values()) {
-    seedGroupPairs(h, ids, state, pad, maxWaste);
+const seedAllGroups = (ctx: MergeContext, totalCount: number): void => {
+  const maxScan = Math.max(1, Math.floor(MAX_SCAN_WORK / Math.max(1, totalCount)));
+  for (const ids of ctx.state.groupIds.values()) {
+    seedGroupPairs(ctx, ids, maxScan);
   }
+  const h = ctx.heap;
   for (let i = (h.w.length >> 1) - 1; i >= 0; i -= 1) siftDown(h, i);
 };
 
+const scanNeighbors = (ctx: MergeContext, a: number, dir: Int32Array, limit: number): void => {
+  const { state, pad, maxWaste } = ctx;
+  const boxA = state.boxes[a]!;
+  const volA = state.vols[a]!;
+  const va = state.ver[a]!;
+  for (let k = dir[a]!, steps = 0; k >= 0 && steps < limit; k = dir[k]!, steps += 1) {
+    const w = pairMergeWaste(boxA, state.boxes[k]!, volA, state.vols[k]!, pad, maxWaste);
+    if (w >= 0) pushHeapBounded(ctx, w, a, k, va, state.ver[k]!);
+  }
+};
+
 const commitClusterMerge = (
+  ctx: MergeContext,
   a: number,
   b: number,
   mergedBox: BoxBounds,
-  state: MergeState,
-  h: MinPairHeap,
-  pad: number,
-  maxWaste: number,
+  aliveCount: number,
 ): void => {
+  const { state } = ctx;
   state.boxes[a] = mergedBox;
   state.vols[a] = aabbVol(mergedBox);
   state.alive[b] = 0;
   state.ver[a] = (state.ver[a] ?? 0) + 1;
-  const ids = state.groupIds.get(state.groups[a]!)!;
-  const pos = ids.indexOf(b);
-  if (pos >= 0) {
-    ids[pos] = ids[ids.length - 1]!;
-    ids.pop();
-  }
-  const va = state.ver[a]!;
-  for (const k of ids) {
-    if (k === a) continue;
-    const w = pairMergeWaste(
-      mergedBox,
-      state.boxes[k]!,
-      state.vols[a]!,
-      state.vols[k]!,
-      pad,
-      maxWaste,
-    );
-    if (w >= 0) pushHeap(h, w, a, k, va, state.ver[k]!);
-  }
+  unlinkCluster(state, b);
+  ctx.mergesSinceCompact += 1;
+  const limit = Math.max(2, Math.floor(MAX_SCAN_WORK / Math.max(1, aliveCount)));
+  scanNeighbors(ctx, a, state.prev, limit);
+  scanNeighbors(ctx, a, state.next, limit);
 };
 
 const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
@@ -210,6 +274,8 @@ const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
   const groups = work.map((c) => c.boneGroup);
   const alive = new Uint8Array(n).fill(1);
   const ver = new Int32Array(n);
+  const prev = new Int32Array(n).fill(-1);
+  const next = new Int32Array(n).fill(-1);
   const groupIds = new Map<string, number[]>();
   for (let i = 0; i < n; i += 1) {
     const g = groups[i]!;
@@ -217,7 +283,7 @@ const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
     if (list) list.push(i);
     else groupIds.set(g, [i]);
   }
-  return { boxes, vols, groups, alive, ver, groupIds };
+  return { boxes, vols, groups, alive, ver, prev, next, groupIds };
 };
 
 export const runGreedyMergePass = (
@@ -231,19 +297,20 @@ export const runGreedyMergePass = (
 ): GreedyCluster[] => {
   if (work.length <= targetLimit) return [...work];
   const state = buildMergeState(work);
-  const h: MinPairHeap = { w: [], a: [], b: [], va: [], vb: [] };
-  const aliveRef = { count: work.length };
-  seedAllGroups(h, state, pad, maxWaste);
-  while (aliveRef.count > targetLimit && h.w.length > 0) {
-    const top = popHeap(h);
+  const heap: MinPairHeap = { w: [], a: [], b: [], va: [], vb: [] };
+  const ctx: MergeContext = { state, heap, pad, maxWaste, mergesSinceCompact: 0 };
+  let aliveCount = work.length;
+  seedAllGroups(ctx, work.length);
+  while (aliveCount > targetLimit && heap.w.length > 0) {
+    const top = popHeap(heap);
     if (!state.alive[top.a] || !state.alive[top.b]) continue;
     if (state.ver[top.a] !== top.va || state.ver[top.b] !== top.vb) continue;
     const boxA = state.boxes[top.a]!;
     const boxB = state.boxes[top.b]!;
     const merged = unionTwo(boxA, boxB);
     if (probes.length > 0 && sealsProbe(merged, boxA, boxB, probes)) continue;
-    commitClusterMerge(top.a, top.b, merged, state, h, pad, maxWaste);
-    aliveRef.count -= 1;
+    aliveCount -= 1;
+    commitClusterMerge(ctx, top.a, top.b, merged, aliveCount);
   }
   const out: GreedyCluster[] = [];
   for (let i = 0; i < work.length; i += 1) {
