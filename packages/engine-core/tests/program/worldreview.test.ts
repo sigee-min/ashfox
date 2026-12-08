@@ -7,6 +7,7 @@ import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/s
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
 
+const worldPath = 'review_fixture.ashfox';
 const structurePath = 'hall.ashfox';
 const structure = compileStructureUnits(
   structurePath,
@@ -52,9 +53,10 @@ world review_fixture {
     buildings { hall as house { facing = south; } }
   }
 }`,
-    'review_fixture.ashfox',
+    worldPath,
   ),
   {
+    file: worldPath,
     structures: new Map([
       ['hall', { id: 'hall', grid: structure.grid, size: structure.grid.size }],
     ]),
@@ -62,7 +64,7 @@ world review_fixture {
 );
 const settlement = world.settlements[0]!;
 const placement = settlement.placements[0]!;
-const lot = settlement.village?.parcels.find((parcel) => parcel.occupiedBy === placement.alias);
+const lot = settlement.village?.parcels?.find((parcel) => parcel.occupiedBy === placement.alias);
 assert.ok(lot);
 assert.deepEqual(
   [placement.position[0], placement.position[2]],
