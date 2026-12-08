@@ -238,10 +238,7 @@ const createPipeSampler = (
   // Small-signal jet gain at the breath operating point: the jet feeds the bore -(fb + g z^-J).
   const jetBias = bowPressure * 0.42;
   const jetGain =
-    Number(process.env.JK ?? 1) *
-    0.34 *
-    0.85 *
-    (2.4 * (1 - Math.tanh(2.4 * jetBias) ** 2) - 0.36 * jetBias * jetBias);
+    0.34 * 0.85 * (2.4 * (1 - Math.tanh(2.4 * jetBias) ** 2) - 0.36 * jetBias * jetBias);
   const jetFrames = (hz: number): number => Math.max(2, (rate / (2 * hz)) * 0.45);
   const loopDelay = tunedDelay({ lowpass: lpAlpha }, rate, true, (w) => {
     const jw = w * jetFrames((w * rate) / (2 * Math.PI));
