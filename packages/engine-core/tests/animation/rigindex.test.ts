@@ -1,0 +1,308 @@
+import assert from 'node:assert/strict';
+import type { Quat, RigJoint } from '../../src/animation/contract';
+import {
+  IDENTITY_QUAT,
+  quatAngleDeg,
+  quatFromEulerXyzDeg,
+  rotateVec3ByQuat,
+} from '../../src/animation/quat';
+import { buildRigJointIndex, computeWorldTransforms } from '../../src/animation/rigIndex';
+import type { Vec3 } from '../../src/model/identity';
+
+type LocalPoseEntry = { readonly position: Vec3; readonly rotation: Quat };
+type LocalPose = Readonly<Record<string, LocalPoseEntry>>;
+type Mat4 = readonly number[];
+
+const makeJoint = (id: string, parentId: string | null): RigJoint => ({
+  id,
+  parentId,
+  role: 'root',
+  channels: ['position', 'rotation'],
+  restPosition: [0, 0, 0],
+  restRotation: IDENTITY_QUAT,
+  restScale: [1, 1, 1],
+});
+
+/** Independent 4x4 column-major matrix from position + unit quaternion. */
+const mat4FromPosQuat = (p: Vec3, q: Quat): Mat4 => {
+  const [x, y, z, w] = q;
+  const xx = x * x;
+  const yy = y * y;
+  const zz = z * z;
+  const xy = x * y;
+  const xz = x * z;
+  const yz = y * z;
+  const wx = w * x;
+  const wy = w * y;
+  const wz = w * z;
+  return [
+    1 - 2 * (yy + zz),
+    2 * (xy + wz),
+    2 * (xz - wy),
+    0,
+    2 * (xy - wz),
+    1 - 2 * (xx + zz),
+    2 * (yz + wx),
+    0,
+    2 * (xz + wy),
+    2 * (yz - wx),
+    1 - 2 * (xx + yy),
+    0,
+    p[0],
+    p[1],
+    p[2],
+    1,
+  ];
+};
+
+const mulMat4 = (a: Mat4, b: Mat4): Mat4 => {
+  const out = new Array<number>(16).fill(0);
+  for (let col = 0; col < 4; col += 1) {
+    for (let row = 0; row < 4; row += 1) {
+      out[col * 4 + row] =
+        a[0 * 4 + row]! * b[col * 4 + 0]! +
+        a[1 * 4 + row]! * b[col * 4 + 1]! +
+        a[2 * 4 + row]! * b[col * 4 + 2]! +
+        a[3 * 4 + row]! * b[col * 4 + 3]!;
+    }
+  }
+  return out;
+};
+
+const referenceWorldMatrices = (
+  joints: readonly RigJoint[],
+  pose: LocalPose,
+): Map<string, Mat4> => {
+  const byId = new Map<string, RigJoint>();
+  for (const j of joints) if (!byId.has(j.id)) byId.set(j.id, j);
+  const memo = new Map<string, Mat4>();
+  const resolve = (id: string, visiting: Set<string>): Mat4 | null => {
+    const hit = memo.get(id);
+    if (hit) return hit;
+    if (visiting.has(id)) return null;
+    const joint = byId.get(id);
+    const local = pose[id];
+    if (!joint || !local) return null;
+    const localM = mat4FromPosQuat(local.position, local.rotation);
+    if (!joint.parentId) {
+      memo.set(id, localM);
+      return localM;
+    }
+    visiting.add(id);
+    const parentM = resolve(joint.parentId, visiting);
+    visiting.delete(id);
+    const worldM = parentM ? mulMat4(parentM, localM) : localM;
+    memo.set(id, worldM);
+    return worldM;
+  };
+  for (const j of joints) resolve(j.id, new Set());
+  return memo;
+};
+
+const assertMatchesMatrixReference = (
+  joints: readonly RigJoint[],
+  pose: LocalPose,
+  label: string,
+): void => {
+  const index = buildRigJointIndex(joints);
+  const actual = computeWorldTransforms(index, pose);
+  const expected = referenceWorldMatrices(joints, pose);
+  assert.equal(actual.size, expected.size, `${label}: world transform count mismatch`);
+  for (const [id, m] of expected.entries()) {
+    const got = actual.get(id);
+    assert.ok(got, `${label}: missing joint ${id}`);
+    assert.ok(Math.abs(got.pos[0] - m[12]!) < 1e-5, `${label}:${id} pos.x`);
+    assert.ok(Math.abs(got.pos[1] - m[13]!) < 1e-5, `${label}:${id} pos.y`);
+    assert.ok(Math.abs(got.pos[2] - m[14]!) < 1e-5, `${label}:${id} pos.z`);
+    const probe: Vec3 = [1, 2, -3];
+    const rotated = rotateVec3ByQuat(probe, got.quat);
+    const matRotated: Vec3 = [
+      m[0]! * probe[0] + m[4]! * probe[1] + m[8]! * probe[2],
+      m[1]! * probe[0] + m[5]! * probe[1] + m[9]! * probe[2],
+      m[2]! * probe[0] + m[6]! * probe[1] + m[10]! * probe[2],
+    ];
+    assert.ok(Math.abs(rotated[0] - matRotated[0]) < 1e-5, `${label}:${id} rot.x`);
+    assert.ok(Math.abs(rotated[1] - matRotated[1]) < 1e-5, `${label}:${id} rot.y`);
+    assert.ok(Math.abs(rotated[2] - matRotated[2]) < 1e-5, `${label}:${id} rot.z`);
+  }
+};
+
+// 1. Flat rig with multiple roots and 90/180/270 degree rotations.
+{
+  const joints = [
+    makeJoint('r0', null),
+    makeJoint('r90', null),
+    makeJoint('r180', null),
+    makeJoint('r270', null),
+  ];
+  const pose: LocalPose = {
+    r0: { position: [1, 2, 3], rotation: IDENTITY_QUAT },
+    r90: { position: [-2, 0.5, 4], rotation: quatFromEulerXyzDeg([0, 90, 0]) },
+    r180: {
+      position: [0, -3, 1.5],
+      rotation: quatFromEulerXyzDeg([0, 180, 0]),
+    },
+    r270: { position: [5, 1, -2], rotation: quatFromEulerXyzDeg([0, 270, 0]) },
+  };
+  assertMatchesMatrixReference(joints, pose, 'flat-rig');
+}
+
+// 2. Deep chain in reverse order (child listed before parent).
+{
+  const depth = 24;
+  const joints: RigJoint[] = [];
+  const pose: Record<string, LocalPoseEntry> = {};
+  for (let i = depth - 1; i >= 0; i -= 1) {
+    const id = `chain_${i}`;
+    joints.push(makeJoint(id, i === 0 ? null : `chain_${i - 1}`));
+    pose[id] = {
+      position: [0.15 * ((i % 3) - 1), 0.4, 0.1 * ((i % 2) - 0.5)],
+      rotation: quatFromEulerXyzDeg([i * 7 - 20, i * 11, i * 5 - 10]),
+    };
+  }
+  assertMatchesMatrixReference(joints, pose, 'deep-reverse-chain');
+}
+
+// 3. Branching multi-limb rig (K >= 2 branches) with children listed before parents.
+{
+  const joints = [
+    makeJoint('left_foot', 'left_knee'),
+    makeJoint('right_foot', 'right_knee'),
+    makeJoint('left_knee', 'left_hip'),
+    makeJoint('right_knee', 'right_hip'),
+    makeJoint('head', 'spine'),
+    makeJoint('left_hip', 'pelvis'),
+    makeJoint('right_hip', 'pelvis'),
+    makeJoint('spine', 'pelvis'),
+    makeJoint('pelvis', 'root'),
+    makeJoint('root', null),
+  ];
+  const pose: LocalPose = {
+    root: { position: [1, 0, -2], rotation: quatFromEulerXyzDeg([0, 90, 0]) },
+    pelvis: {
+      position: [0, 1, 0],
+      rotation: quatFromEulerXyzDeg([10, -15, 5]),
+    },
+    spine: {
+      position: [0, 0.6, 0],
+      rotation: quatFromEulerXyzDeg([-12, 20, 0]),
+    },
+    head: {
+      position: [0, 0.4, 0.05],
+      rotation: quatFromEulerXyzDeg([15, -30, 8]),
+    },
+    left_hip: {
+      position: [-0.2, -0.1, 0],
+      rotation: quatFromEulerXyzDeg([35, 0, 10]),
+    },
+    left_knee: {
+      position: [0, -0.5, 0],
+      rotation: quatFromEulerXyzDeg([-45, 0, 0]),
+    },
+    left_foot: {
+      position: [0, -0.5, 0.1],
+      rotation: quatFromEulerXyzDeg([10, 0, 0]),
+    },
+    right_hip: {
+      position: [0.2, -0.1, 0],
+      rotation: quatFromEulerXyzDeg([-25, 0, -10]),
+    },
+    right_knee: {
+      position: [0, -0.5, 0],
+      rotation: quatFromEulerXyzDeg([-30, 0, 0]),
+    },
+    right_foot: {
+      position: [0, -0.5, 0.1],
+      rotation: quatFromEulerXyzDeg([5, 0, 0]),
+    },
+  };
+  assertMatchesMatrixReference(joints, pose, 'branching-rig');
+  const index = buildRigJointIndex(joints);
+  assert.equal(index.childrenByParent.get('pelvis')?.length, 3);
+  assert.equal(index.childrenByParent.get('left_knee')?.[0]?.id, 'left_foot');
+}
+
+// 4. Edge cases: missing parent, missing pose entry, cycles, self-cycle, duplicate id.
+{
+  const joints = [
+    makeJoint('orphan', 'does_not_exist'),
+    makeJoint('missing_pose_parent', null),
+    makeJoint('child_of_missing_pose', 'missing_pose_parent'),
+    makeJoint('cyc_a', 'cyc_b'),
+    makeJoint('cyc_b', 'cyc_a'),
+    makeJoint('cyc_tail', 'cyc_a'),
+    makeJoint('self_cyc', 'self_cyc'),
+    makeJoint('dup', null),
+    makeJoint('dup', 'orphan'),
+  ];
+  const pose: LocalPose = {
+    orphan: { position: [1, 2, 3], rotation: quatFromEulerXyzDeg([0, 90, 0]) },
+    child_of_missing_pose: {
+      position: [4, 5, 6],
+      rotation: quatFromEulerXyzDeg([0, 0, 90]),
+    },
+    cyc_a: { position: [1, 0, 0], rotation: quatFromEulerXyzDeg([0, 90, 0]) },
+    cyc_b: { position: [0, 2, 0], rotation: quatFromEulerXyzDeg([90, 0, 0]) },
+    cyc_tail: {
+      position: [0, 0, 3],
+      rotation: quatFromEulerXyzDeg([0, 0, 45]),
+    },
+    self_cyc: {
+      position: [2, 3, 4],
+      rotation: quatFromEulerXyzDeg([0, 180, 0]),
+    },
+    dup: { position: [7, 8, 9], rotation: IDENTITY_QUAT },
+  };
+  assertMatchesMatrixReference(joints, pose, 'edge-cases');
+
+  const index = buildRigJointIndex(joints);
+  const world = computeWorldTransforms(index, pose);
+  assert.equal(world.has('does_not_exist'), false);
+  assert.equal(world.has('missing_pose_parent'), false);
+  assert.deepEqual(world.get('dup')?.pos, [7, 8, 9]);
+  assert.ok(quatAngleDeg(world.get('self_cyc')!.quat, pose['self_cyc']!.rotation) < 1e-4);
+}
+
+// 5. Deterministic O(N) scaling & index reuse across frames (no O(N^2) scans).
+{
+  const measurePoseReads = (jointCount: number, frameCount: number): number => {
+    const joints: RigJoint[] = [];
+    const basePose: Record<string, LocalPoseEntry> = {};
+    for (let i = 0; i < jointCount; i += 1) {
+      const parentId = i % 25 === 0 ? null : `j_${i - 1}`;
+      const id = `j_${i}`;
+      joints.push(makeJoint(id, parentId));
+      basePose[id] = {
+        position: [0, 0.25, 0],
+        rotation: quatFromEulerXyzDeg([0, (i * 13) % 360, 0]),
+      };
+    }
+    const index = buildRigJointIndex(joints);
+    assert.equal(index.order.length, jointCount);
+    assert.equal(index.byId.size, jointCount);
+
+    let reads = 0;
+    const countingPose = new Proxy(basePose, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string') reads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    for (let f = 0; f < frameCount; f += 1) {
+      const world = computeWorldTransforms(index, countingPose);
+      assert.equal(world.size, jointCount);
+    }
+    return reads;
+  };
+
+  const frames = 5;
+  const smallReads = measurePoseReads(200, frames);
+  const largeReads = measurePoseReads(2000, frames);
+  assert.equal(smallReads, 200 * frames, 'expected exactly 1 pose lookup per joint per frame');
+  assert.equal(largeReads, 2000 * frames, 'expected exactly 1 pose lookup per joint per frame');
+  assert.equal(
+    largeReads / smallReads,
+    10,
+    'expected exact linear O(N) scaling across 10x rig size',
+  );
+}

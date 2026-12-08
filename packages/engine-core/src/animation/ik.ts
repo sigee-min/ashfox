@@ -9,6 +9,7 @@ import {
   rotateVec3ByQuat,
   slerpQuat,
 } from './quat';
+import { computeWorldTransforms, type RigJointIndex } from './rigIndex';
 
 const EPS = 1e-6;
 
@@ -218,50 +219,17 @@ interface IkSampledFrame {
   >;
 }
 
-export const computeWorldTransforms = (
-  joints: readonly RigJoint[],
-  localPose: Readonly<Record<string, { readonly position: Vec3; readonly rotation: Quat }>>,
-): Map<string, { readonly pos: Vec3; readonly quat: Quat }> => {
-  const world = new Map<string, { readonly pos: Vec3; readonly quat: Quat }>();
-  const resolve = (
-    id: string,
-    visiting: Set<string>,
-  ): { readonly pos: Vec3; readonly quat: Quat } => {
-    const cached = world.get(id);
-    if (cached) return cached;
-    if (visiting.has(id)) return { pos: [0, 0, 0], quat: IDENTITY_QUAT };
-    const joint = joints.find((j) => j.id === id);
-    const local = localPose[id];
-    if (!joint || !local) return { pos: [0, 0, 0], quat: IDENTITY_QUAT };
-    if (!joint.parentId) {
-      const val = { pos: local.position, quat: local.rotation };
-      world.set(id, val);
-      return val;
-    }
-    visiting.add(id);
-    const parent = resolve(joint.parentId, visiting);
-    visiting.delete(id);
-    const val = {
-      pos: add3(parent.pos, rotateVec3ByQuat(local.position, parent.quat)),
-      quat: mulQuat(parent.quat, local.rotation),
-    };
-    world.set(id, val);
-    return val;
-  };
-  for (const j of joints) resolve(j.id, new Set());
-  return world;
-};
-
 const buildIkSamples = (
   frames: readonly IkSampledFrame[],
   clip: ClipSpec,
+  rigIndex: RigJointIndex,
   geo: ResolvedLimbGeo,
   limb: IkLimbSpec,
   targets: readonly { readonly time: number; readonly offset: Vec3 }[] | undefined,
 ) =>
   frames.map((frame, i) => {
     const upperJoint = geo.upperJoint;
-    const world = computeWorldTransforms(clip.rig.joints, frame.pose);
+    const world = computeWorldTransforms(rigIndex, frame.pose);
     const hipPos = world.get(upperJoint.id)?.pos ?? [0, geo.upperLen + geo.lowerLen, 0];
     const authoredFoot = world.get(geo.endJoint.id)?.pos ?? hipPos;
     const parentWorldQuat = upperJoint.parentId
@@ -317,23 +285,31 @@ const writeIkFrame = (
 };
 
 /** The limb's end joint: its declared end effector, else the lower joint's only child. */
-const resolveEndJoint = (clip: ClipSpec, limb: IkLimbSpec): RigJoint | undefined => {
-  if (limb.endEffectorId) return clip.rig.joints.find((j) => j.id === limb.endEffectorId);
-  const children = clip.rig.joints.filter((j) => j.parentId === limb.chain[1]);
-  return children.length === 1 ? children[0] : undefined;
+const resolveEndJoint = (rigIndex: RigJointIndex, limb: IkLimbSpec): RigJoint | undefined => {
+  if (limb.endEffectorId) return rigIndex.byId.get(limb.endEffectorId);
+  const children = rigIndex.childrenByParent.get(limb.chain[1]);
+  return children?.length === 1 ? children[0] : undefined;
 };
 
-const resolveLimbAxes = (clip: ClipSpec, limb: IkLimbSpec) => {
-  const upperJoint = clip.rig.joints.find((j) => j.id === limb.chain[0]);
-  const lowerJoint = clip.rig.joints.find((j) => j.id === limb.chain[1]);
-  const endJoint = resolveEndJoint(clip, limb);
+const resolveLimbAxes = (rigIndex: RigJointIndex, limb: IkLimbSpec) => {
+  const upperJoint = rigIndex.byId.get(limb.chain[0]);
+  const lowerJoint = rigIndex.byId.get(limb.chain[1]);
+  const endJoint = resolveEndJoint(rigIndex, limb);
   if (!upperJoint || !lowerJoint || !endJoint) return null;
   if (length3(lowerJoint.restPosition) <= EPS || length3(endJoint.restPosition) <= EPS) return null;
   const upperLen = length3(lowerJoint.restPosition);
   const lowerLen = length3(endJoint.restPosition);
   const localUpperAxis = normalize3(lowerJoint.restPosition);
   const localLowerAxis = normalize3(endJoint.restPosition);
-  return { upperJoint, lowerJoint, endJoint, upperLen, lowerLen, localUpperAxis, localLowerAxis };
+  return {
+    upperJoint,
+    lowerJoint,
+    endJoint,
+    upperLen,
+    lowerLen,
+    localUpperAxis,
+    localLowerAxis,
+  };
 };
 
 type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbAxes>>;
@@ -346,7 +322,10 @@ const blendFrameRotations = (
 ): void => {
   ids.forEach((id, k) => {
     const solved = frame.pose[id]!.rotation;
-    frame.pose[id] = { ...frame.pose[id]!, rotation: slerpQuat(authored[k]!, solved, weight) };
+    frame.pose[id] = {
+      ...frame.pose[id]!,
+      rotation: slerpQuat(authored[k]!, solved, weight),
+    };
   });
 };
 
@@ -365,12 +344,13 @@ export const applyIkLimbPass = (
   gaitTargets: Readonly<
     Record<string, readonly { readonly time: number; readonly offset: Vec3 }[]>
   >,
+  rigIndex: RigJointIndex,
 ): void => {
-  const geo = resolveLimbAxes(clip, limb);
+  const geo = resolveLimbAxes(rigIndex, limb);
   if (!geo) return;
   const targets = gaitTargets[limb.id];
   const windows = limb.footLockWindows ?? gaitContacts[limb.id] ?? [];
-  const samples = buildIkSamples(frames, clip, geo, limb, targets);
+  const samples = buildIkSamples(frames, clip, rigIndex, geo, limb, targets);
   const groundY = limb.ground ?? 0;
   const solved = solveFootLock({
     samples,

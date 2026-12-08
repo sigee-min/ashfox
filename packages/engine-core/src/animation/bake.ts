@@ -13,9 +13,10 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
-import { applyIkLimbPass, computeWorldTransforms } from './ik';
+import { applyIkLimbPass } from './ik';
 import { evaluateLayerStack, prepareLayerEvaluator, type EvaluatedJointTransform } from './layers';
 import { IDENTITY_QUAT, mulQuat, quatAngleDeg, slerpQuat } from './quat';
+import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { SPRING_SUBSTEP_HZ, solveSecondaryChain, type SecondaryJointInput } from './spring';
 
 const DEFAULT_ANGLE_TOL_DEG = 0.15;
@@ -41,19 +42,24 @@ interface SampledFrame {
   readonly pose: Record<string, EvaluatedJointTransform>;
 }
 
-const applySecondaryPass = (frames: SampledFrame[], clip: ClipSpec, spec: SecondarySpec): void => {
+const applySecondaryPass = (
+  frames: SampledFrame[],
+  clip: ClipSpec,
+  spec: SecondarySpec,
+  rigIndex: RigJointIndex,
+): void => {
   const chainJointIds =
     spec.targetKind === 'chain'
       ? (clip.rig.chains?.find((c) => c.id === spec.targetId)?.joints ?? [])
       : [spec.targetId];
   const joints = chainJointIds
-    .map((id) => clip.rig.joints.find((j) => j.id === id))
+    .map((id) => rigIndex.byId.get(id))
     .filter((j): j is RigJoint => j !== undefined);
   if (joints.length === 0) return;
 
   const rootJoint = joints[0]!;
   const parentSamples = frames.map((frame) => {
-    const world = computeWorldTransforms(clip.rig.joints, frame.pose);
+    const world = computeWorldTransforms(rigIndex, frame.pose);
     const parentWorld = rootJoint.parentId ? world.get(rootJoint.parentId) : undefined;
     return {
       time: frame.time,
@@ -82,7 +88,10 @@ const applySecondaryPass = (frames: SampledFrame[], clip: ClipSpec, spec: Second
       const k = ch.keys[Math.min(ch.keys.length - 1, i)];
       if (!k) continue;
       const q = k.value as Quat;
-      frames[i]!.pose[ch.jointId] = { ...frames[i]!.pose[ch.jointId]!, rotation: q };
+      frames[i]!.pose[ch.jointId] = {
+        ...frames[i]!.pose[ch.jointId]!,
+        rotation: q,
+      };
     }
   }
 };
@@ -106,7 +115,10 @@ const nearestMarkIndex = (
 const splitSpanIndices = (
   times: readonly number[],
   stepMarks: readonly number[],
-): { readonly splits: readonly number[]; readonly stepIdxSet: ReadonlySet<number> } => {
+): {
+  readonly splits: readonly number[];
+  readonly stepIdxSet: ReadonlySet<number>;
+} => {
   const indices = new Set<number>([0, times.length - 1]);
   const stepIdxSet = new Set<number>();
   for (const mark of stepMarks) {
@@ -347,11 +359,19 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
   const evaluator = prepareLayerEvaluator(clip);
   const frames = sampleBaseFrames(clip, evaluator, totalSteps);
 
+  const rigIndex = buildRigJointIndex(clip.rig.joints);
   for (const limb of clip.rig.ikLimbs ?? []) {
-    applyIkLimbPass(frames, clip, limb, evaluator.gaitContacts, evaluator.gaitFootTargets);
+    applyIkLimbPass(
+      frames,
+      clip,
+      limb,
+      evaluator.gaitContacts,
+      evaluator.gaitFootTargets,
+      rigIndex,
+    );
   }
   for (const sec of clip.secondaries ?? []) {
-    applySecondaryPass(frames, clip, sec);
+    applySecondaryPass(frames, clip, sec, rigIndex);
   }
   applyCombatPass(frames, clip);
 
