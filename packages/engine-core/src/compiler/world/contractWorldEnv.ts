@@ -220,6 +220,8 @@ export type WorldZ3BlockShape = 'full' | 'stair' | 'slab' | 'wall' | 'fence' | '
 export type WorldZ3TileRole =
   | 'cobble_road'
   | 'stone_brick'
+  | 'mossy_stone_bricks'
+  | 'moss'
   | 'bridge_arch'
   | 'bridge_timber'
   | 'spruce_timber'

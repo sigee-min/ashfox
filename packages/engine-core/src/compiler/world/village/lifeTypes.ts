@@ -76,6 +76,8 @@ export interface WorldLifeStop {
   readonly activity: WorldLifeActivity;
   readonly facingDeg: number;
   readonly dwellS: number;
+  /** World-space contact point on the bench seat, separate from the walkable stop. */
+  readonly seat?: Vec3;
 }
 
 /** A closed walk: the last point is the first one again, and every step between is walkable. */

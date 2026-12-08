@@ -2,9 +2,11 @@ import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCompiledBridge,
   WorldCompiledCave,
+  WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
   WorldStructureCatalog,
+  WorldStructureRef,
   WorldZ3BlockColumn,
   WorldZ3CivilBlocks,
   WorldZ3TileRole,
@@ -12,9 +14,11 @@ import type {
   WorldZ3VoxelStep,
 } from './contract';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
-import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
+import { fbm2d, gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { collectRoadSlopeBlocks } from './roadSlabs';
+import { hash2d } from './village/contract';
 import { missingDoorSteps } from './village/facade';
+import { isUnbuiltGround } from './village/shell';
 
 interface CivilBlocksInput {
   readonly settlements: readonly WorldCompiledSettlement[];
@@ -57,12 +61,35 @@ const pushColBlocks = (
   }
 };
 
+type TopTile = (x: number, z: number) => WorldZ3TileRole;
+
+const plainTop: TopTile = () => 'stone_brick';
+
+/** Paving left open round a medieval house: mossy where its walls keep it damp, worn further out. */
+const wornApron = (
+  placement: WorldCompiledPlacement,
+  structureRef: WorldStructureRef | undefined,
+): TopTile => {
+  const isOpen = (x: number, z: number): boolean =>
+    isUnbuiltGround({ placement, ...(structureRef ? { structureRef } : {}) }, [x + 0.5, z + 0.5]);
+  return (x, z) => {
+    if (!isOpen(x, z)) return 'stone_brick';
+    const patch = fbm2d(x * 0.27, z * 0.27, 6211, 2);
+    const grain = hash2d(x, z, 6217);
+    const damp = !isOpen(x + 1, z) || !isOpen(x - 1, z) || !isOpen(x, z + 1) || !isOpen(x, z - 1);
+    if (damp && patch > 0) return grain < 0.2 ? 'moss' : 'mossy_stone_bricks';
+    if (patch < -0.2) return 'dirt_path';
+    return grain < 0.15 ? 'stone_brick' : 'cobble_road';
+  };
+};
+
 const emitBoxFoundation = (
   ownerId: string,
   pos: readonly [number, number, number],
   facingDeg: number,
   footprint: readonly [number, number],
   padY: number,
+  topTile: TopTile,
   input: CivilBlocksInput,
   foundations: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
@@ -90,7 +117,8 @@ const emitBoxFoundation = (
       );
       const minY = Math.min(topY, rawY, curY);
       foundations.push({ x: ix, z: iz, minY, maxY: topY, kind: 'foundation', ownerId });
-      pushColBlocks(blocks, ix, iz, minY, topY, 'stone_brick', 'foundation', ownerId);
+      pushColBlocks(blocks, ix, iz, minY, topY - 1, 'stone_brick', 'foundation', ownerId);
+      pushColBlocks(blocks, ix, iz, topY, topY, topTile(ix, iz), 'foundation', ownerId);
     }
   }
 };
@@ -101,6 +129,7 @@ const collectFoundations = (
   blocks: WorldZ3VoxelBlock[],
 ): void => {
   for (const s of input.settlements) {
+    const isWorn = s.village !== undefined && s.village.regime !== 'modern_urban';
     for (const p of s.placements) {
       emitBoxFoundation(
         `${s.name}.${p.alias}`,
@@ -108,6 +137,7 @@ const collectFoundations = (
         p.facingDeg,
         p.footprint,
         p.padElevation,
+        isWorn ? wornApron(p, input.structures?.get(p.structure)) : plainTop,
         input,
         foundations,
         blocks,

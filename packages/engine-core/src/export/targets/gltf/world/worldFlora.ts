@@ -15,6 +15,7 @@ import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldCo
 import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
 import {
   SHORELINE_PROFILE,
+  STREET_VERGE_PROFILE,
   VILLAGE_YARD_PROFILE,
   allowedFloraLandUse,
   collectChunkExclusions,
@@ -147,6 +148,7 @@ const resolveColumnProfile = (
   seed: number,
   lu: WorldLandUse,
   nearWater: boolean,
+  nearStreet: boolean,
   treeCenters: readonly (readonly [number, number])[],
 ) => {
   const patchMeadow = patchFbm2d(wx, wz, 14, seed + 1901);
@@ -154,7 +156,9 @@ const resolveColumnProfile = (
   const patchFlower = patchFbm2d(wx + 37, wz - 19, 13, seed + 3313);
   const isYard = lu === 'village_yard';
   const profile = isYard
-    ? VILLAGE_YARD_PROFILE
+    ? nearStreet
+      ? STREET_VERGE_PROFILE
+      : VILLAGE_YARD_PROFILE
     : nearWater
       ? SHORELINE_PROFILE
       : selectEcologicalDrift(
@@ -242,6 +246,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     scratch.seed,
     lu,
     nearWater,
+    edgeClamp,
     ctx.treeCenters,
   );
   if (!profile) return;

@@ -8,11 +8,22 @@ import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch'
 const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
 
-/** Splits dense repeated custom props (at least three instances and more than 1,200 total vertices) into GPU-instanced batches. */
+/** Each instanced group costs a draw, so a chunk only spends them where they save the most. */
+const MAX_INSTANCED_GROUPS = 10;
+
+type AssetGroup = readonly [WorldPropAsset, readonly InstancedWorldProp[]];
+
+const vertsOf = (asset: WorldPropAsset): number =>
+  resolvePropBundle(asset).trunk.positions.length / 3;
+
+/** Vertices a chunk stores less by drawing a group from one shared mesh. */
+const vertsSaved = ([asset, group]: AssetGroup): number => vertsOf(asset) * (group.length - 1);
+
+/** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
 ): {
-  readonly instancedGroups: readonly (readonly [WorldPropAsset, readonly InstancedWorldProp[]])[];
+  readonly instancedGroups: readonly AssetGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
   const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
@@ -21,17 +32,16 @@ export const partitionScatterByCost = (
     if (list) list.push(inst);
     else byAsset.set(inst.asset, [inst]);
   }
-  const instancedGroups: [WorldPropAsset, InstancedWorldProp[]][] = [];
-  const coalesced: InstancedWorldProp[] = [];
-  for (const [asset, group] of byAsset) {
-    const verts = resolvePropBundle(asset).trunk.positions.length / 3;
-    if (group.length >= MIN_GPU_INSTANCE_COUNT && verts * group.length > COALESCE_VERT_BUDGET) {
-      instancedGroups.push([asset, group]);
-    } else {
-      for (const inst of group) coalesced.push(inst);
-    }
-  }
-  return { instancedGroups, coalesced };
+  const instancedGroups = [...byAsset]
+    .filter(
+      ([asset, group]) =>
+        group.length >= MIN_GPU_INSTANCE_COUNT &&
+        vertsOf(asset) * group.length > COALESCE_VERT_BUDGET,
+    )
+    .sort((a, b) => vertsSaved(b) - vertsSaved(a) || (a[0] < b[0] ? -1 : 1))
+    .slice(0, MAX_INSTANCED_GROUPS);
+  const drawn = new Set(instancedGroups.map(([asset]) => asset));
+  return { instancedGroups, coalesced: instances.filter((i) => !drawn.has(i.asset)) };
 };
 
 const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: GltfBinaryWriter) => {

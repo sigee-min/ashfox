@@ -1,6 +1,22 @@
 import type { WorldPropAsset } from '../../../../compiler/world/village';
+import { BENCH_SEAT } from '../../../../compiler/world/village/propCatalog';
 import type { VoxelGrid } from './worldPropGrid';
 import { MAT, box, pair, voxels, type PropMaterial } from './worldPropKit';
+import {
+  buildBarrelStack,
+  buildEaveLantern,
+  buildFlowerTrough,
+  buildGrainSacks,
+  buildKerbStone,
+  buildLaundrySpan,
+  buildLongBunting,
+  buildShortBunting,
+  buildSplitFirewood,
+  buildStonePlanter,
+  buildWallIvy,
+  buildWallMoss,
+  buildWallWeeds,
+} from './worldAlleyProps';
 import {
   buildBakeryStall,
   buildClothStall,
@@ -90,8 +106,8 @@ const buildLantern = (): VoxelGrid =>
   ]);
 
 const buildBench = (seat: PropMaterial, frame: PropMaterial): VoxelGrid =>
-  voxels(0.1, [
-    box(seat, [-6, 4, -2], [6, 4, 2]),
+  voxels(BENCH_SEAT.voxelM, [
+    box(seat, [-6, BENCH_SEAT.layer, -2], [6, BENCH_SEAT.layer, 2]),
     pair(frame, [5, 0, -2], [5, 3, 1]),
     pair(frame, [5, 5, -3], [5, 8, -3]),
     box(seat, [-6, 7, -3], [6, 9, -3]),
@@ -152,6 +168,19 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   laundry_line: buildLaundryLine,
   wheelbarrow: buildWheelbarrow,
   hitching_rail: buildHitchingRail,
+  barrel_stack: buildBarrelStack,
+  grain_sacks: buildGrainSacks,
+  split_firewood: buildSplitFirewood,
+  stone_planter: buildStonePlanter,
+  flower_trough: buildFlowerTrough,
+  wall_ivy: buildWallIvy,
+  wall_moss: buildWallMoss,
+  wall_weeds: buildWallWeeds,
+  kerb_stone: buildKerbStone,
+  eave_lantern: buildEaveLantern,
+  bunting_short: buildShortBunting,
+  bunting_long: buildLongBunting,
+  laundry_span: buildLaundrySpan,
   village_fence: buildFence,
   village_wall: buildYardWall,
   village_gate: buildGate,

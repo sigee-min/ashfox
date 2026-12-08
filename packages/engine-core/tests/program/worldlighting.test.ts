@@ -221,6 +221,8 @@ const testThreeLightBudget = (): void => {
   lighting.update(camera, 1);
   assert.equal(points().length, 1);
   assert.ok(points()[0]!.intensity > 30);
+  assert.ok(points()[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
+  assert.ok(points()[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
   assert.equal(window.material.emissive.r, 0.85);
   assert.equal(material.emissive.r, 0, 'shared template state stays independent');
   lighting.dispose();

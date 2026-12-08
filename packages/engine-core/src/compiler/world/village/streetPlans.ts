@@ -32,7 +32,9 @@ export interface StreetPlanCtx {
   readonly edges: StreetEdge[];
 }
 
-const AVENUE_W = 4.2;
+const AVENUE_W = 4.5;
+/** Widest a medieval main street runs between its houses, whatever road it carries on from. */
+const MAX_MAIN_STREET_W = 5;
 const LANE_W = 3;
 /** Two facing rows of houses with yards fit between streets this far apart. */
 const STREET_SPACING_M = 24;
@@ -128,6 +130,11 @@ const gatePath = (ctx: StreetPlanCtx, gate: GateAnchor, bend: boolean): readonly
   return dry || !gate.roadName.startsWith('main_') ? path : null;
 };
 
+const mainStreetWidth = (ctx: StreetPlanCtx, gate: GateAnchor): number => {
+  const width = Math.max(AVENUE_W, gate.roadWidth);
+  return ctx.regime === 'modern_urban' ? width : Math.min(MAX_MAIN_STREET_W, width);
+};
+
 /** Connects the plaza to each gate along an avenue that bends with the ground. */
 export const addGateAvenues = (
   ctx: StreetPlanCtx,
@@ -144,7 +151,7 @@ export const addGateAvenues = (
         'plaza',
         gate.id,
         'avenue',
-        Math.max(4.5, gate.roadWidth),
+        mainStreetWidth(ctx, gate),
         path,
         avenueSurface(ctx),
         {

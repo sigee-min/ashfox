@@ -10,8 +10,14 @@ import { buildWorldLandUseMask } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
 import { dressFields } from './fieldDress';
+import { isKerbSeated, layKerbs } from './kerbs';
+import { hangStreetLines } from './overhead';
+import { buildVillageFootprintMask } from './padSeal';
+import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { DressingCtx } from './propSite';
 import { dressGates, dressPlaza, lightJunctions, placeCenterpiece } from './streetDress';
+import { wearStreets } from './streetWear';
+import { groundWalls } from './wallBase';
 import { doorwayBox, type BuildingYard } from './yardAnchors';
 import { dressYards, villageYards } from './yardKits';
 
@@ -103,6 +109,15 @@ const createDressingContext = (
   };
 };
 
+/** Wears the paving in, then clutters its walls, frames it with kerbs and hangs lines over it. */
+const finishStreets = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
+  const { village, env, lanes, roads } = ctx;
+  wearStreets(village, lanes, roads, ctx.props, env, buildVillageFootprintMask(village, env));
+  groundWalls(ctx, yards);
+  layKerbs(ctx);
+  hangStreetLines(ctx);
+};
+
 /** Places terrain-seated village dressing and reports what was asked for against what fitted. */
 export const compileVillageDressing = (
   village: PlannedVillage,
@@ -127,6 +142,7 @@ export const compileVillageDressing = (
       dressFields(ctx);
     }
     lightJunctions(ctx);
+    if (village.regime !== 'modern_urban') finishStreets(ctx, yards);
   }
   return {
     props: ctx.props,
@@ -135,29 +151,32 @@ export const compileVillageDressing = (
   };
 };
 
-/** Re-seats village props on exact quantized voxel column heights. */
+/** Re-seats village props on exact quantized voxel column heights, less any kerb left on a step. */
 export const reseatVillageProps = (
   settlements: readonly WorldCompiledSettlement[],
   heights: Float32Array,
   gridSize: number,
   size: number,
   chunkSize: number,
-): readonly WorldCompiledSettlement[] =>
-  settlements.map((s) => {
+): readonly WorldCompiledSettlement[] => {
+  const levelAt = (x: number, z: number): number =>
+    sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
+  return settlements.map((s) => {
     if (!s.village) return s;
-    const props = s.village.props.map((prop) => {
-      const y = sampleVoxelColumnElevation(
-        heights,
-        gridSize,
-        size,
-        chunkSize,
-        prop.position[0],
-        prop.position[2],
+    const props = s.village.props
+      .filter((p) => p.kind !== 'kerb' || isKerbSeated(p, levelAt))
+      .map((p) =>
+        isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs
+          ? p
+          : {
+              ...p,
+              position: [
+                p.position[0],
+                levelAt(p.position[0], p.position[2]),
+                p.position[2],
+              ] as const,
+            },
       );
-      return {
-        ...prop,
-        position: [prop.position[0], y, prop.position[2]] as const,
-      };
-    });
     return { ...s, village: { ...s.village, props } };
   });
+};
