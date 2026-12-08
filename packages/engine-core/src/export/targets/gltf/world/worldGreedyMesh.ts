@@ -106,7 +106,9 @@ const packFaceMergeKey = (
   const q1 = quantAoStep(c1, aoSteps);
   const q2 = quantAoStep(c2, aoSteps);
   const q3 = quantAoStep(c3, aoSteps);
-  return (layer + 1) | (q0 << 7) | (q1 << 10) | (q2 << 13) | (q3 << 16);
+  const rot90 =
+    faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
+  return (layer + 1) | (q0 << 7) | (q1 << 10) | (q2 << 13) | (q3 << 16) | (rot90 << 19);
 };
 
 const quadCornersForFace = (
@@ -201,7 +203,13 @@ const emitFaceSliceQuad = (
   const hm = h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
   const faceLayer = terrainFaceLayer(layer, faceIdx);
-  const uv = faceLayer === GRASS_SIDE ? [0, hm, wm, hm, wm, 0, 0, 0] : [0, 0, wm, 0, wm, hm, 0, hm];
+  const rot90 = faceIdx === 0 && ((key >>> 19) & 1) === 1;
+  const uv =
+    faceLayer === GRASS_SIDE
+      ? [0, hm, wm, hm, wm, 0, 0, 0]
+      : rot90
+        ? [0, 0, 0, wm, hm, wm, hm, 0]
+        : [0, 0, wm, 0, wm, hm, 0, hm];
   pushTerrainQuad(
     buf,
     corners,

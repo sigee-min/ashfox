@@ -38,12 +38,15 @@ export {
 } from '../../../../library/sdk/three/v185/worldAtmoMath';
 export {
   ASHFOX_POM_ENABLE_UNIFORM,
+  MAX_ASHFOX_EMISSIVE_LAYERS,
   applyObliqueClipToProjArray,
   computeReflectedCameraPose,
   computeUnderwaterBlend,
+  packTerrainEmissiveUniforms,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
+  type AshfoxTerrainEmissiveLayer,
   type PlanarReflPose,
 } from '../../../../library/sdk/three/v185/worldWaterMath';
 

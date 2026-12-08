@@ -21,7 +21,7 @@ import {
   type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
-import { STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
+import { ARCH_ROLE_EMISSIVE, STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
 import {
   applyCliffWeatheringStreaks,
   encodeTerrainAtlasPngs,
@@ -41,7 +41,14 @@ export const TERRAIN_ATLAS_TILES = [
   'beach_sand',
   'cobble_road',
   'asphalt_road',
+  'asphalt_lane_dashed',
+  'asphalt_crosswalk',
   'concrete_slab',
+  'sidewalk_paver',
+  'curb_stone',
+  'storm_drain_grate',
+  'manhole_cover',
+  'tree_grate',
   'riverbed_pebble',
   'tundra_lichen',
   'volcanic_ash',
@@ -125,7 +132,14 @@ const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   riverbed_pebble: [0.96, 0.98, 1],
   cobble_road: [0.98, 0.97, 0.95],
   asphalt_road: [0.96, 0.97, 1],
+  asphalt_lane_dashed: [0.96, 0.97, 1],
+  asphalt_crosswalk: [0.97, 0.98, 1],
   concrete_slab: [0.98, 0.98, 0.98],
+  sidewalk_paver: [0.98, 0.98, 0.98],
+  curb_stone: [0.98, 0.98, 0.99],
+  storm_drain_grate: [0.96, 0.97, 1],
+  manhole_cover: [0.96, 0.97, 1],
+  tree_grate: [0.97, 0.97, 0.98],
   dirt: [0.97, 0.95, 0.92],
   dirt_path: [1, 0.98, 0.94],
 };
@@ -286,3 +300,19 @@ export const atlasSlotAlbedoSrgb = (slotIdx: number): Rgb =>
 /** Glass slots differ by voxel LOD and use dedicated chunk materials. */
 export const WORLD_GLASS_LAYER = resolveAnyTileLayer('arch_glass');
 export const WORLD_WINDOW_GLOW_LAYER = resolveAnyTileLayer('arch_window_glow');
+
+export interface AtlasEmissiveLayer {
+  readonly layer: number;
+  readonly role: ArchSurfaceRole;
+  readonly rgb: readonly [number, number, number];
+  readonly intensity: number;
+}
+
+/** Emissive atlas layers exported into the world terrain array material contract. */
+export const ATLAS_EMISSIVE_LAYERS: readonly AtlasEmissiveLayer[] = ARCH_SURFACE_ROLES.flatMap(
+  (role) => {
+    const spec = ARCH_ROLE_EMISSIVE[role];
+    if (!spec) return [];
+    return [{ layer: resolveAnyTileLayer(role), role, rgb: spec.rgb, intensity: spec.intensity }];
+  },
+);

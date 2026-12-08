@@ -183,7 +183,7 @@ export const runAssetCheck = async (
 ): Promise<{ readonly value: unknown; readonly warnings: readonly unknown[] }> => {
   const parsed = parseArgs(args, 'check');
   const input = await loadSourceInput(parsed);
-  const asset = await prepareWorker(executable, input, signal);
+  const asset = await prepareWorker(executable, input, signal, { spriteAudit: true });
   // Same warning authority as `ashfox build` and workspace check.
   const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
   return { value: await inspect(asset), warnings };
@@ -196,7 +196,7 @@ export const runMediaCommand = async (
 ): Promise<void> => {
   const parsed = parseArgs(args, 'render');
   const input = await loadSourceInput(parsed);
-  const asset = await prepareWorker(executable, input, signal);
+  const asset = await prepareWorker(executable, input, signal, { previewView: parsed.view });
   const renderer = new ChromeRenderer();
   try {
     const media = await renderMedia(asset, parsed.view, renderer, signal);

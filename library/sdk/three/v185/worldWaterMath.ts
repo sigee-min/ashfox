@@ -9,6 +9,13 @@ export interface PlanarReflPose {
   readonly up: readonly [number, number, number];
 }
 
+export interface AshfoxTerrainEmissiveLayer {
+  readonly layer: number;
+  readonly role: string;
+  readonly rgb: readonly [number, number, number];
+  readonly intensity: number;
+}
+
 export interface AshfoxTerrainArrayMeta {
   readonly cols: number;
   readonly rows: number;
@@ -17,6 +24,32 @@ export interface AshfoxTerrainArrayMeta {
   readonly uvScale?: number;
   readonly pomDepthM?: number;
   readonly macroScaleM?: readonly [number, number];
+  readonly emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[];
+}
+
+export const MAX_ASHFOX_EMISSIVE_LAYERS = 8;
+
+export interface PackedTerrainEmissiveUniforms {
+  readonly count: number;
+  readonly layers: Float32Array;
+  readonly colors: Float32Array;
+}
+
+/** Packs exported terrain-array emissive layer metadata into fixed-size shader uniform arrays. */
+export function packTerrainEmissiveUniforms(
+  emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[],
+): PackedTerrainEmissiveUniforms {
+  const layers = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS).fill(-1);
+  const colors = new Float32Array(MAX_ASHFOX_EMISSIVE_LAYERS * 3);
+  const count = Math.min(MAX_ASHFOX_EMISSIVE_LAYERS, emissiveLayers?.length ?? 0);
+  for (let i = 0; i < count; i += 1) {
+    const entry = emissiveLayers![i]!;
+    layers[i] = entry.layer;
+    colors[i * 3] = entry.rgb[0] * entry.intensity;
+    colors[i * 3 + 1] = entry.rgb[1] * entry.intensity;
+    colors[i * 3 + 2] = entry.rgb[2] * entry.intensity;
+  }
+  return { count, layers, colors };
 }
 
 export interface AshfoxWaterHeightBins {
@@ -65,6 +98,7 @@ const THREE_TERRAIN_ARRAY_METAL_FRAG = POM_SECTIONS.arr_metal_frag!;
 const THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG = POM_SECTIONS.arr_norm_begin_frag!;
 const THREE_TERRAIN_ARRAY_NORM_FRAG = POM_SECTIONS.arr_norm_frag!;
 const THREE_TERRAIN_ARRAY_AO_FRAG = POM_SECTIONS.arr_ao_frag!;
+const THREE_TERRAIN_ARRAY_EMISSIVE_FRAG = POM_SECTIONS.arr_emissive_frag!;
 
 export const WATER_GRID_CELL_M = 4;
 export const WATER_GRID_MAX_DIM = 256;
@@ -141,7 +175,8 @@ export function patchThreeTerrainArrayShaderSource(
       .replace('#include <metalnessmap_fragment>', THREE_TERRAIN_ARRAY_METAL_FRAG)
       .replace('#include <normal_fragment_begin>', THREE_TERRAIN_ARRAY_NORM_BEGIN_FRAG)
       .replace('#include <normal_fragment_maps>', THREE_TERRAIN_ARRAY_NORM_FRAG)
-      .replace('#include <aomap_fragment>', THREE_TERRAIN_ARRAY_AO_FRAG),
+      .replace('#include <aomap_fragment>', THREE_TERRAIN_ARRAY_AO_FRAG)
+      .replace('#include <emissivemap_fragment>', THREE_TERRAIN_ARRAY_EMISSIVE_FRAG),
   };
 }
 

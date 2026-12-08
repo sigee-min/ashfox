@@ -104,11 +104,15 @@ interface RoadCrossSectionProfile {
   readonly coreTile: TerrainAtlasTile;
   readonly edgeMin: number;
   readonly edgeTile: TerrainAtlasTile;
+  readonly topRot90?: boolean;
 }
 
 /**
  * Deterministic architectural road cross-section profiles keyed by encoded `roadSurface`:
- * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`.
+ * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`,
+ * `7 = asphalt_lane_dashed`, `8 = asphalt_crosswalk`, `9 = sidewalk_paver`, `10 = curb_stone`,
+ * `11 = storm_drain_grate`, `12 = manhole_cover`, `13 = tree_grate`,
+ * `14 = asphalt_lane_dashed (E-W)`, `15 = asphalt_crosswalk (E-W)`.
  * Classifies each road column strictly by cross-section band (`roadMaskVal`) with zero random noise.
  */
 const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
@@ -119,6 +123,27 @@ const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
   { coreMin: 0.6, coreTile: 'beach_sand', edgeMin: 0.36, edgeTile: 'dirt_path' },
   { coreMin: 0.72, coreTile: 'asphalt_road', edgeMin: 0.42, edgeTile: 'concrete_slab' },
   { coreMin: 0.42, coreTile: 'concrete_slab', edgeMin: 0.42, edgeTile: 'concrete_slab' },
+  { coreMin: 0.72, coreTile: 'asphalt_lane_dashed', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.72, coreTile: 'asphalt_crosswalk', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.42, coreTile: 'sidewalk_paver', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
+  { coreMin: 0.42, coreTile: 'curb_stone', edgeMin: 0.36, edgeTile: 'curb_stone' },
+  { coreMin: 0.42, coreTile: 'storm_drain_grate', edgeMin: 0.36, edgeTile: 'curb_stone' },
+  { coreMin: 0.72, coreTile: 'manhole_cover', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.42, coreTile: 'tree_grate', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
+  {
+    coreMin: 0.72,
+    coreTile: 'asphalt_lane_dashed',
+    edgeMin: 0.42,
+    edgeTile: 'asphalt_road',
+    topRot90: true,
+  },
+  {
+    coreMin: 0.72,
+    coreTile: 'asphalt_crosswalk',
+    edgeMin: 0.42,
+    edgeTile: 'asphalt_road',
+    topRot90: true,
+  },
 ];
 
 const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
@@ -126,10 +151,12 @@ const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
 const classifyRoadCrossSection = (
   roadMaskVal: number,
   roadSurfaceIdx: number,
-): TerrainAtlasTile | null => {
+): { readonly tile: TerrainAtlasTile; readonly topRot90: boolean } | null => {
   const profile = ROAD_CROSS_SECTIONS[roadSurfaceIdx] ?? ROAD_CROSS_SECTIONS[0]!;
-  if (roadMaskVal >= profile.coreMin) return profile.coreTile;
-  if (roadMaskVal >= profile.edgeMin) return profile.edgeTile;
+  if (roadMaskVal >= profile.coreMin) {
+    return { tile: profile.coreTile, topRot90: profile.topRot90 === true };
+  }
+  if (roadMaskVal >= profile.edgeMin) return { tile: profile.edgeTile, topRot90: false };
   return null;
 };
 
@@ -147,6 +174,8 @@ interface CellSurfaceResult {
   /** Atlas slot the cell renders: its tile, or a variant carrying the biome's albedo. */
   readonly slotIdx: number;
   readonly isRoad: boolean;
+  /** True when the top-face texture UV should rotate 90° (E-W oriented road paint). */
+  readonly topRot90?: boolean;
 }
 
 /** Vertical strata layers beneath a column's top tile: 1 m cap, mid-depth transition, and deep bedrock. */
@@ -177,7 +206,14 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   beach_sand: strata('beach_sand', 'beach_sand'),
   cobble_road: strata('cobble_road', 'alpine_cliff'),
   asphalt_road: strata('asphalt_road', 'alpine_cliff'),
+  asphalt_lane_dashed: strata('asphalt_lane_dashed', 'alpine_cliff'),
+  asphalt_crosswalk: strata('asphalt_crosswalk', 'alpine_cliff'),
   concrete_slab: strata('concrete_slab', 'alpine_cliff'),
+  sidewalk_paver: strata('sidewalk_paver', 'alpine_cliff'),
+  curb_stone: strata('curb_stone', 'alpine_cliff'),
+  storm_drain_grate: strata('storm_drain_grate', 'alpine_cliff'),
+  manhole_cover: strata('manhole_cover', 'alpine_cliff'),
+  tree_grate: strata('tree_grate', 'alpine_cliff'),
   riverbed_pebble: strata('riverbed_pebble', 'alpine_cliff'),
   tundra_lichen: strata('tundra_lichen', 'dirt'),
   volcanic_ash: strata('volcanic_ash', 'dark_basalt', 'dark_basalt'),
@@ -198,9 +234,15 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   cave_stone_d: strata('cave_stone_d', 'cave_stone'),
 };
 
-const tileResult = (tile: TerrainAtlasTile, isRoad = false): CellSurfaceResult => {
+const tileResult = (
+  tile: TerrainAtlasTile,
+  isRoad = false,
+  topRot90 = false,
+): CellSurfaceResult => {
   const tileIdx = atlasTileIndex(tile);
-  return { tile, tileIdx, slotIdx: tileIdx, isRoad };
+  return topRot90
+    ? { tile, tileIdx, slotIdx: tileIdx, isRoad, topRot90 }
+    : { tile, tileIdx, slotIdx: tileIdx, isRoad };
 };
 
 const MOUNTAIN_SURFACE_BIOMES = new Set<WorldBiomeId>([
@@ -331,8 +373,8 @@ export const resolveTerrainOrRoadCell = (
   _block?: SurfaceBlock,
 ): CellSurfaceResult => {
   if (roadMaskVal >= ROAD_CROSS_SECTION_MIN_MASK) {
-    const tile = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
-    if (tile) return tileResult(tile, true);
+    const classified = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
+    if (classified) return tileResult(classified.tile, true, classified.topRot90);
   }
   const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;
   return {

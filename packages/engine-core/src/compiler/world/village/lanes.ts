@@ -19,7 +19,13 @@ import {
   gradeLaneOneBlockSteps,
 } from './curbing';
 import { buildVillageFootprintMask, sealPlacementPads } from './padSeal';
-import { keepRoadway, laneSurfaceOf, repavePlaza, repaveStreetOrder } from './paving';
+import {
+  keepRoadway,
+  laneSurfaceOf,
+  repavePlaza,
+  repaveStreetOrder,
+  stampModernUrbanRoadMarkings,
+} from './paving';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
 
 const resolveLockedStripElevs = (
@@ -423,8 +429,9 @@ export const reassertVillagePlazaSurface = (
 ): void => {
   const roadCoreLock = buildRoadCoreLock(roads, env);
   const mask = buildVillageFootprintMask(village, env);
-  const roadway = keepRoadway(env);
+  const authoredRoadway = village.regime === 'modern_urban' ? undefined : keepRoadway(env);
   bakePlazaSurface(village, env, mask, roadCoreLock);
+  const roadway = authoredRoadway ?? keepRoadway(env);
   for (const lane of lanes) {
     const entry = lane.targetAlias
       ? village.entries.find((e) => e.placement.alias === lane.targetAlias)
@@ -444,9 +451,10 @@ export const reassertVillagePlazaSurface = (
   repaveStreetOrder(village, lanes, env, mask);
   roadway.restore();
   repavePlaza(village, env, mask);
+  stampModernUrbanRoadMarkings(village, lanes, env, mask);
   for (const lane of lanes) bakeLaneCurbBorders(village, lane, env, mask);
-  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask);
-  if (village.regime !== 'modern_urban') roadway.restore(roadCoreLock);
+  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.regime);
+  authoredRoadway?.restore(roadCoreLock);
 };
 
 /** Bakes hierarchical street graph edges & short door connections directly onto terrain buffers. */

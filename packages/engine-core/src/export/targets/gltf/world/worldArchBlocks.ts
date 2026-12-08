@@ -34,6 +34,7 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
+import { resolveWindowFrameLayerForRegime } from './worldWindows';
 
 const SUB_SHAPE_SET = new Set<string>([
   'slab',
@@ -105,6 +106,27 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
   return out;
 };
 
+const makeStructureSubVoxel = (
+  cx: number,
+  ly: number,
+  cz: number,
+  st: CachedStateLayer,
+  layer: number,
+  glaze: boolean,
+  steps: number,
+  frameLayer?: number,
+) => ({
+  x: cx,
+  y: ly,
+  z: cz,
+  kind: glaze ? ('pane' as const) : (st.desc.shape as SubVoxelKind),
+  layer,
+  facing: rotateCardinalDeg(st.facing, steps),
+  half: st.half,
+  connMask: 0,
+  ...(glaze && frameLayer !== undefined ? { frameLayer } : {}),
+});
+
 const stampStructureCell = (
   vol: ChunkVoxelVolume,
   v: number,
@@ -114,6 +136,7 @@ const stampStructureCell = (
   cz: number,
   steps: number,
   promoteSubToFull: boolean,
+  frameLayer?: number,
 ): void => {
   const coarse = vol.stepM > 1 || vol.stepY > 1;
   const st = v > 0 ? cache[v] : undefined;
@@ -131,16 +154,7 @@ const stampStructureCell = (
     setVoxelLocal(vol, cx, ly, cz, layer);
     return;
   }
-  addSubVoxelLocal(vol, {
-    x: cx,
-    y: ly,
-    z: cz,
-    kind: glaze ? 'pane' : (st.desc.shape as SubVoxelKind),
-    layer,
-    facing: rotateCardinalDeg(st.facing, steps),
-    half: st.half,
-    connMask: 0,
-  });
+  addSubVoxelLocal(vol, makeStructureSubVoxel(cx, ly, cz, st, layer, glaze, steps, frameLayer));
 };
 
 const stampStructureLayer = (
@@ -153,6 +167,7 @@ const stampStructureLayer = (
   ly: number,
   steps: number,
   promoteSubToFull: boolean,
+  frameLayer?: number,
 ): void => {
   const [w, _h, d] = grid.size;
   for (let gz = 0; gz < d; gz += 1) {
@@ -170,6 +185,7 @@ const stampStructureLayer = (
         cz,
         steps,
         promoteSubToFull,
+        frameLayer,
       );
     }
   }
@@ -180,6 +196,7 @@ const stampStructurePlacement = (
   p: WorldCompiledPlacement,
   ref: WorldStructureRef,
   promoteSubToFull: boolean,
+  frameLayer?: number,
 ): void => {
   const grid = ref.grid;
   if (!grid) return;
@@ -200,7 +217,7 @@ const stampStructurePlacement = (
   for (let gy = 0; gy < h; gy += 1) {
     const ly = Math.floor((baseY + gy - vol.minY) / vol.stepY);
     if (ly >= 0 && ly < vol.height)
-      stampStructureLayer(vol, grid, cache, p, offset, gy, ly, steps, promoteSubToFull);
+      stampStructureLayer(vol, grid, cache, p, offset, gy, ly, steps, promoteSubToFull, frameLayer);
   }
 };
 
@@ -296,6 +313,10 @@ const indexSettlement = (
   for (const g of fort?.gatehouses ?? []) {
     indexFort(index, g.pos, g.portalWidth / 2, g.baseY, g.topY, g.facingDeg);
   }
+  const frameLayer = resolveWindowFrameLayerForRegime(
+    settlement.regime,
+    settlement.village?.palette,
+  );
   for (const p of settlement.placements) {
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
@@ -305,7 +326,7 @@ const indexSettlement = (
     });
     if (ref?.grid) {
       index.architecture.add(bounds, (vol, promote) =>
-        stampStructurePlacement(vol, p, ref, promote),
+        stampStructurePlacement(vol, p, ref, promote, frameLayer),
       );
     }
   }

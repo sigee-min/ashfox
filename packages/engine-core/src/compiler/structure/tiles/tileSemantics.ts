@@ -49,6 +49,7 @@ const ROWS: Readonly<Record<string, Row>> = {
   weathered_stone: ['stone', 'brick', 'stone'],
   tuff: ['stone', 'none', 'stone'],
   bricks: ['stone', 'brick', 'stone'],
+  urban_brick: ['stone', 'brick', 'stone'],
   red_nether_bricks: ['stone', 'brick', 'stone'],
   purpur: ['stone', 'brick', 'stone'],
   terracotta: ['plaster', 'none', 'stone'],
@@ -129,6 +130,7 @@ const ROWS: Readonly<Record<string, Row>> = {
   lantern: ['emissive_glass', 'none', 'metal'],
   soul_lantern: ['emissive_glass', 'none', 'metal'],
   scifi_led_cyan: ['emissive_glass', 'none', 'metal'],
+  scifi_led_magenta: ['emissive_glass', 'none', 'metal'],
   scifi_led_amber: ['emissive_glass', 'none', 'metal'],
 };
 

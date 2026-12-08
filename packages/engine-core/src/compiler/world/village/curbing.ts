@@ -1,7 +1,9 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { WorldCompiledLane, WorldCompiledRoad } from '../contract';
+import type { CivilRegime, WorldCompiledLane, WorldCompiledRoad } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { enforceVoxelStepAlongLane } from './padSeal';
+import { URBAN_ROAD_SURFACE_CODES } from './regime';
+import { bakeModernUrbanCurbBorders } from './urbanCurb';
 import {
   COBBLE_SURFACE,
   GRAVEL_SURFACE,
@@ -9,7 +11,6 @@ import {
   STONE_SURFACE,
   borderSurfaceOf,
   isPlazaCobble,
-  laneSurfaceOf,
   plazaSurface,
 } from './paving';
 import {
@@ -89,8 +90,16 @@ const resolveForecourtSample = (
   depthStart: number,
   depthEnd: number,
   halfLat: number,
+  regime?: CivilRegime,
 ): { readonly maskVal: number; readonly surface: number } => {
   const inCore = d <= depthEnd && Math.abs(l) <= halfLat;
+  if (regime === 'modern_urban') {
+    if (inCore) return { maskVal: 0.88, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
+    if (Math.abs(l) <= halfLat + 0.35) {
+      return { maskVal: 0.48, surface: URBAN_ROAD_SURFACE_CODES.curbStone };
+    }
+    return { maskVal: 0.24, surface: URBAN_ROAD_SURFACE_CODES.sidewalkPaver };
+  }
   if (inCore && d <= depthStart + 1.6) return { maskVal: 0.94, surface: STONE_SURFACE };
   if (inCore) return { maskVal: 0.82, surface: COBBLE_SURFACE };
   if (Math.abs(l) <= halfLat + 0.35) return { maskVal: 0.42, surface: COBBLE_SURFACE };
@@ -102,6 +111,7 @@ export const bakeEntryForecourt = (
   entry: PlannedVillage['entries'][number],
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
+  regime?: CivilRegime,
 ): void => {
   const p = entry.placement;
   const rad = (p.facingDeg * Math.PI) / 180;
@@ -113,7 +123,14 @@ export const bakeEntryForecourt = (
   const step = Math.max(0.5, env.cellSize * 0.5);
   for (let d = depthStart; d <= depthEnd + 0.75; d += step) {
     for (let l = -halfLat - 0.75; l <= halfLat + 0.75; l += step) {
-      const { maskVal, surface } = resolveForecourtSample(d, l, depthStart, depthEnd, halfLat);
+      const { maskVal, surface } = resolveForecourtSample(
+        d,
+        l,
+        depthStart,
+        depthEnd,
+        halfLat,
+        regime,
+      );
       stampForecourtCell(
         env,
         buildingsMask,
@@ -404,10 +421,13 @@ export const bakeLaneCurbBorders = (
   buildingsMask: Uint8Array,
 ): void => {
   if (village.regime !== 'modern_urban') return;
-  const curbSurface = borderSurfaceOf(laneSurfaceOf(village, lane));
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
   const isSpine = !lane.targetAlias;
+  if (isSpine) {
+    bakeModernUrbanCurbBorders(lane, env, buildingsMask);
+    return;
+  }
   for (let i = 1; i < lane.points.length; i += 1) {
     stampLaneCurbSegment(
       lane.points[i - 1]!,
@@ -417,7 +437,7 @@ export const bakeLaneCurbBorders = (
       env,
       buildingsMask,
       sidewalkW,
-      curbSurface,
+      URBAN_ROAD_SURFACE_CODES.sidewalkPaver,
     );
   }
 };
