@@ -1,6 +1,27 @@
 export * from './contract';
 export { parseHooksSource, type HookParseOptions } from './parse';
 export {
+  ARMOR_MIN_CLEARANCE_U,
+  ARMOR_PIECE_META_SCHEMA_ID,
+  ARMOR_PIECE_RIG_NAME,
+  ARMOR_RIG_SLOTS,
+  BIPED_ARMOR_SLOTS,
+  QUADRUPED_ARMOR_SLOTS,
+  getArmorSlotsForRig,
+  isArmorPieceMetaSchema,
+  isArmorRigContract,
+  isArmorSlotForRig,
+  isArmorSlotName,
+  validateArmorClearance,
+  validateArmorSlotForCanonicalRig,
+  type ArmorRigContractName,
+  type ArmorSlotId,
+  type ArmorValidationIssue,
+  type BipedArmorSlotId,
+  type QuadrupedArmorSlotId,
+} from './armor/contract';
+export {
+  STD_ARMOR_PIECE_META_SCHEMA,
   STD_COURTYARD_SCHEMA,
   STD_DOOR_HINGE_SCHEMA,
   STD_ENTRY_SCHEMA,

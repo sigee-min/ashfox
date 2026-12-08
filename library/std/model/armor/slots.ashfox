@@ -1,0 +1,14 @@
+ashfox 1
+module slots {
+  export socket contract ArmorSlot {
+  }
+
+  export rig contract ArmorPieceRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    anchor mount { joint = root; offset = (0u, 0u, 0u); }
+  }
+
+  export skeleton ArmorPieceSkeleton implements ArmorPieceRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+}

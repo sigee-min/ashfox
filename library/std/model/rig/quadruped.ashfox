@@ -1,5 +1,7 @@
 ashfox 1
 module quadruped {
+  import "std/model/armor/slots" as armor;
+
   export socket contract SaddleMount {
   }
 
@@ -33,6 +35,51 @@ module quadruped {
     anchor nose { joint = head; offset = (0u, 0u, -6u); }
     anchor tail_end { joint = tail_tip; offset = (0u, 0u, 5u); }
     socket saddle: SaddleMount { joint = spine; capacity = one; }
+    socket armor_head: armor.ArmorSlot {
+      joint = head;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_neck: armor.ArmorSlot {
+      joint = neck;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_chest: armor.ArmorSlot {
+      joint = chest;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_torso: armor.ArmorSlot {
+      joint = spine;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_saddle: armor.ArmorSlot {
+      joint = spine;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_fl: armor.ArmorSlot {
+      joint = front_left_upper;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_fr: armor.ArmorSlot {
+      joint = front_right_upper;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_bl: armor.ArmorSlot {
+      joint = back_left_thigh;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
+    socket armor_leg_br: armor.ArmorSlot {
+      joint = back_right_thigh;
+      capacity = one;
+      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    }
   }
 
   export skeleton QuadrupedSkeleton implements QuadrupedRig {
