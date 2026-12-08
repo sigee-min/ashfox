@@ -49,6 +49,7 @@ import {
   sampleStoneBricks,
   sampleStonePlain,
   sampleTuff,
+  sampleUrbanBrick,
   sampleWeatheredStone,
 } from './structureStone';
 import {
@@ -126,6 +127,7 @@ const RAW_SPECS: Readonly<Record<string, SpecTuple>> = {
   polished_andesite: spec(samplePolishedAndesite, 0, 0.85, 0.8),
   weathered_stone: spec(sampleWeatheredStone, 0, 1.1, 1.1),
   bricks: spec(sampleBricks, 0, 1.05, 1.1),
+  urban_brick: spec(sampleUrbanBrick, 0, 1.0, 1.05),
   red_nether_bricks: spec(sampleRedNetherBricks, 0, 1.05, 1.05),
   purpur: spec(samplePurpur, 0, 0.95, 0.9),
   terracotta: spec(sampleTerracotta, 0, 0.7, 0.6),
@@ -206,6 +208,7 @@ const RAW_SPECS: Readonly<Record<string, SpecTuple>> = {
   lantern: spec(sampleLantern(false), 0.3, 0.75, 0.6, true),
   soul_lantern: spec(sampleLantern(true), 0.3, 0.75, 0.6, true),
   scifi_led_cyan: spec(sampleEmissivePanel('#4ce8ff', '#2c323b', true), 0.2, 0.5, 0.3, true),
+  scifi_led_magenta: spec(sampleEmissivePanel('#ff4cd6', '#2c323b', true), 0.2, 0.5, 0.3, true),
   scifi_led_amber: spec(sampleEmissivePanel('#ffaa38', '#2c323b', true), 0.2, 0.5, 0.3, true),
 };
 

@@ -170,23 +170,35 @@ export const sampleCaveStone =
     return { rgb, height, roughness, region: 'cave' };
   };
 
-/** Seamless 1x1 toroidal asphalt carriageway with fine mineral aggregate micro-relief. */
+/** Seamless 1x1 toroidal asphalt carriageway with weathered wear patches, mineral aggregate, and micro-relief. */
 export const sampleAsphaltRoad = (u: number, v: number): TexelSample => {
-  const macro = periodicFbm2(u, v, 4, 4, 2, 2003);
-  const grit = periodicVoronoi2(u, v, 14, 14, 0.85, 2029);
+  const macro = warpedFbm2(u, v, 3, 3, 0.08, 3, 2003);
+  const wear = periodicFbm2(u + 0.23, v + 0.41, 6, 6, 2, 2017);
+  const grit = periodicVoronoi2(u, v, 16, 16, 0.86, 2029);
   const speck = periodicFbm2(u, v, 28, 28, 2, 2053);
-  const agg = smoothstep(0.62, 0.9, speck) * (grit.cellHash > 0.45 ? 1 : 0);
-  let rgb = mixRgb(S.asphaltDark, S.asphaltMid, smoothstep(0.25, 0.78, macro));
-  rgb = mixRgb(rgb, S.asphaltAgg, agg * 0.48);
-  const height = clamp(0.32 + macro * 0.18 + grit.f1 * 0.14 + agg * 0.22, 0, 1);
-  const roughness = clamp(0.84 - agg * 0.12 - macro * 0.06, 0.64, 0.9);
+  const crack = periodicVoronoi2(u + 0.13, v + 0.29, 4, 4, 0.9, 2081);
+  const hairline = (1 - smoothstep(0.014, 0.042, crack.edge)) * (crack.cellHash > 0.58 ? 0.14 : 0);
+  const agg = smoothstep(0.58, 0.88, speck) * (grit.cellHash > 0.42 ? 1 : 0);
+  let rgb = mixRgb(S.asphaltDark, S.asphaltMid, smoothstep(0.2, 0.78, macro));
+  rgb = mixRgb(rgb, S.asphaltWear, smoothstep(0.45, 0.85, wear) * 0.42);
+  rgb = mixRgb(rgb, S.asphaltAgg, agg * 0.54);
+  rgb = scaleRgb(rgb, 1 - hairline * 0.55);
+  const height = clamp(
+    0.3 + macro * 0.16 + wear * 0.08 + grit.f1 * 0.14 + agg * 0.22 - hairline * 0.8,
+    0,
+    1,
+  );
+  const roughness = clamp(0.86 - agg * 0.12 - wear * 0.08 + hairline * 0.08, 0.62, 0.92);
   return { rgb, height, roughness, region: 'asphalt' };
 };
 
-/** Seamless 1x1 toroidal poured architectural concrete slab with periodic expansion joints. */
+/** Seamless 1x1 toroidal poured architectural concrete slab with mineral mottling, pores, and expansion joints. */
 export const sampleConcreteSlab = (u: number, v: number): TexelSample => {
-  const trowel = periodicFbm2(u, v, 6, 6, 3, 2111);
-  const grain = periodicFbm2(u, v, 20, 20, 2, 2137);
+  const trowel = warpedFbm2(u, v, 4, 4, 0.06, 3, 2111);
+  const mottle = periodicFbm2(u + 0.31, v + 0.17, 7, 7, 2, 2129);
+  const grain = periodicFbm2(u, v, 22, 22, 2, 2137);
+  const pore = periodicVoronoi2(u, v, 14, 14, 0.88, 2153);
+  const pitDip = (1 - smoothstep(0.04, 0.18, pore.f1)) * (pore.cellHash > 0.72 ? 0.1 : 0);
   const cellU = fract(u * 2 + 0.35 + (trowel - 0.5) * 0.025);
   const cellV = fract(v * 2 + 0.35 + (grain - 0.5) * 0.025);
   const seam = smoothstep(
@@ -194,10 +206,11 @@ export const sampleConcreteSlab = (u: number, v: number): TexelSample => {
     0.075,
     Math.min(Math.min(cellU, 1 - cellU), Math.min(cellV, 1 - cellV)),
   );
-  const slab = mixRgb(S.concreteShadow, S.concreteMid, smoothstep(0.22, 0.78, trowel));
-  const toned = mixRgb(slab, S.concreteLight, smoothstep(0.55, 0.92, grain) * 0.42);
-  const rgb = mixRgb(toned, S.concreteSeam, (1 - seam) * 0.3);
-  const height = clamp(0.52 - (1 - seam) * 0.16 + trowel * 0.18 + grain * 0.12, 0, 1);
-  const roughness = clamp(0.82 - seam * 0.08 - grain * 0.06, 0.62, 0.88);
+  let slab = mixRgb(S.concreteShadow, S.concreteMid, smoothstep(0.2, 0.78, trowel));
+  slab = mixRgb(slab, S.concreteWarm, smoothstep(0.42, 0.84, mottle) * 0.32);
+  const toned = mixRgb(slab, S.concreteLight, smoothstep(0.55, 0.92, grain) * 0.44);
+  const rgb = mixRgb(toned, S.concreteSeam, (1 - seam) * 0.36 + pitDip * 0.45);
+  const height = clamp(0.5 - (1 - seam) * 0.18 + trowel * 0.18 + grain * 0.12 - pitDip, 0, 1);
+  const roughness = clamp(0.84 - seam * 0.08 - grain * 0.06 + pitDip * 0.1, 0.62, 0.9);
   return { rgb, height, roughness, region: 'concrete' };
 };

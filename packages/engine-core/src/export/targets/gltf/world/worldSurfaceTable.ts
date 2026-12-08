@@ -108,7 +108,9 @@ interface RoadCrossSectionProfile {
 
 /**
  * Deterministic architectural road cross-section profiles keyed by encoded `roadSurface`:
- * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`.
+ * `0 = cobble`, `1 = dirt`, `2 = stone`, `3 = gravel`, `4 = sand`, `5 = asphalt`, `6 = concrete`,
+ * `7 = asphalt_lane_dashed`, `8 = asphalt_crosswalk`, `9 = sidewalk_paver`, `10 = curb_stone`,
+ * `11 = storm_drain_grate`, `12 = manhole_cover`, `13 = tree_grate`.
  * Classifies each road column strictly by cross-section band (`roadMaskVal`) with zero random noise.
  */
 const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
@@ -119,6 +121,13 @@ const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
   { coreMin: 0.6, coreTile: 'beach_sand', edgeMin: 0.36, edgeTile: 'dirt_path' },
   { coreMin: 0.72, coreTile: 'asphalt_road', edgeMin: 0.42, edgeTile: 'concrete_slab' },
   { coreMin: 0.42, coreTile: 'concrete_slab', edgeMin: 0.42, edgeTile: 'concrete_slab' },
+  { coreMin: 0.72, coreTile: 'asphalt_lane_dashed', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.72, coreTile: 'asphalt_crosswalk', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.42, coreTile: 'sidewalk_paver', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
+  { coreMin: 0.42, coreTile: 'curb_stone', edgeMin: 0.36, edgeTile: 'curb_stone' },
+  { coreMin: 0.42, coreTile: 'storm_drain_grate', edgeMin: 0.36, edgeTile: 'curb_stone' },
+  { coreMin: 0.72, coreTile: 'manhole_cover', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.42, coreTile: 'tree_grate', edgeMin: 0.36, edgeTile: 'sidewalk_paver' },
 ];
 
 const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
@@ -177,7 +186,14 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   beach_sand: strata('beach_sand', 'beach_sand'),
   cobble_road: strata('cobble_road', 'alpine_cliff'),
   asphalt_road: strata('asphalt_road', 'alpine_cliff'),
+  asphalt_lane_dashed: strata('asphalt_lane_dashed', 'alpine_cliff'),
+  asphalt_crosswalk: strata('asphalt_crosswalk', 'alpine_cliff'),
   concrete_slab: strata('concrete_slab', 'alpine_cliff'),
+  sidewalk_paver: strata('sidewalk_paver', 'alpine_cliff'),
+  curb_stone: strata('curb_stone', 'alpine_cliff'),
+  storm_drain_grate: strata('storm_drain_grate', 'alpine_cliff'),
+  manhole_cover: strata('manhole_cover', 'alpine_cliff'),
+  tree_grate: strata('tree_grate', 'alpine_cliff'),
   riverbed_pebble: strata('riverbed_pebble', 'alpine_cliff'),
   tundra_lichen: strata('tundra_lichen', 'dirt'),
   volcanic_ash: strata('volcanic_ash', 'dark_basalt', 'dark_basalt'),

@@ -75,6 +75,17 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
 export const surfaceIndexOf = (surface: WorldRoadSurface): number =>
   Math.max(0, WORLD_ROAD_SURFACES.indexOf(surface));
 
+/** Compiled road surface indices beyond authored `WORLD_ROAD_SURFACES` (0..6). */
+export const URBAN_ROAD_SURFACE_CODES = {
+  asphaltLaneDashed: 7,
+  asphaltCrosswalk: 8,
+  sidewalkPaver: 9,
+  curbStone: 10,
+  stormDrainGrate: 11,
+  manholeCover: 12,
+  treeGrate: 13,
+} as const;
+
 /** Derives the single canonical `CivilRegime` from `(tier, plan, palette, fortified)`. */
 export const resolveCivilRegime = (input: {
   readonly tier: WorldSettlementTier;
