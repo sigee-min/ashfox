@@ -10,6 +10,122 @@ import {
   parseGlbContainer,
   rasterizeTexture,
 } from '../../src';
+import {
+  evaluateModelHitZones,
+  type CompiledHitZone,
+  type ModelHitZone,
+  type VisiblePartBox,
+} from '../../src/model/hitzone';
+import type { Vec3 } from '../../src/model/identity';
+import { IDENTITY_TRANSFORM, type SceneNode } from '../../src/model/scene';
+
+const sceneNode = (
+  id: string,
+  kind: 'bone' | 'locator',
+  parentId: string | null,
+  pivot: Vec3 = [0, 0, 0],
+): SceneNode => ({
+  id,
+  kind,
+  name: id,
+  parentId,
+  visible: true,
+  transform: { ...IDENTITY_TRANSFORM, pivot },
+});
+
+const hitzone = (id: string, bone: string, shape: CompiledHitZone['shape']): CompiledHitZone => ({
+  id,
+  bone,
+  shape,
+  multiplier: 1,
+  tag: 'body',
+});
+
+// Independent bone hierarchies exercise both direct/descendant encounter orders.
+{
+  const partitionCount = 64;
+  const nodes: Record<string, SceneNode> = {};
+  const hitzones: CompiledHitZone[] = [];
+  const partBoxes: VisiblePartBox[] = [];
+  const expected: ModelHitZone[] = [];
+  for (let i = 0; i < partitionCount; i += 1) {
+    const x = i * 10;
+    const root = (nodes[`root${i}`] = sceneNode(`root${i}`, 'bone', null));
+    const direct = (nodes[`direct${i}`] = sceneNode(`direct${i}`, 'bone', root.id, [0, 2, 0]));
+    const locator = (nodes[`locator${i}`] = sceneNode(`locator${i}`, 'locator', direct.id));
+    const child = (nodes[`child${i}`] = sceneNode(`child${i}`, 'bone', direct.id));
+    const near: VisiblePartBox[] = [
+      {
+        node: sceneNode(`near${i}a`, 'locator', locator.id),
+        box: { min: [x, 1, -1], max: [x + 1, 2, 0] },
+      },
+      {
+        node: sceneNode(`near${i}b`, 'locator', locator.id),
+        box: { min: [x + 1, 2, 0], max: [x + 2, 3, 1] },
+      },
+    ];
+    const far: VisiblePartBox = {
+      node: sceneNode(`far${i}`, 'locator', child.id),
+      box: { min: [x + 4, -2, -3], max: [x + 6, 6, 3] },
+    };
+    partBoxes.push(...(i % 2 === 0 ? [far, ...near] : [...near, far]));
+    const box = hitzone(`box${i}`, direct.id, 'box');
+    const capsule = hitzone(`capsule${i}`, root.id, 'capsule');
+    const sphere = hitzone(`sphere${i}`, direct.id, 'sphere');
+    hitzones.push(capsule, box, sphere);
+    expected.push(
+      { ...capsule, center: [x + 3, 2, 0], localCenter: [x + 3, 2, 0], radius: 3, height: 8 },
+      {
+        ...box,
+        center: [x + 1, 2, 0],
+        localCenter: [x + 1, 1, 0],
+        min: [x, 1, -1],
+        max: [x + 2, 3, 1],
+        size: [2, 2, 2],
+      },
+      { ...sphere, center: [x + 1, 2, 0], localCenter: [x + 1, 1, 0], radius: 1 },
+    );
+  }
+  let nodeReads = 0;
+  const trackedNodes = new Proxy(nodes, {
+    get(target, key, receiver) {
+      nodeReads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assert.deepEqual(evaluateModelHitZones(hitzones, trackedNodes, partBoxes, 0.5), expected);
+  assert.equal(nodeReads, partBoxes.length * 3 + hitzones.length);
+  assert.deepEqual(evaluateModelHitZones(hitzones, nodes, [...partBoxes].reverse(), 0.5), expected);
+}
+
+// Only descendant fallback stops after 128 ancestors.
+for (const locatorCount of [126, 127, 128]) {
+  const root = sceneNode('root', 'bone', null);
+  const direct = sceneNode('direct', 'bone', root.id);
+  const nodes: Record<string, SceneNode> = { root, direct };
+  let parent = direct;
+  for (let i = 0; i < locatorCount; i += 1) {
+    const id = `locator${i}`;
+    parent = nodes[id] = sceneNode(id, 'locator', parent.id);
+  }
+  const part: VisiblePartBox = {
+    node: sceneNode('part', 'locator', parent.id),
+    box: { min: [1, 2, 3], max: [3, 4, 5] },
+  };
+  const zones = [hitzone('direct', direct.id, 'box'), hitzone('fallback', root.id, 'box')];
+  assert.deepEqual(
+    evaluateModelHitZones(zones, nodes, [part], 1).map((zone) => [zone.min, zone.max]),
+    [
+      [part.box.min, part.box.max],
+      locatorCount === 126
+        ? [part.box.min, part.box.max]
+        : [
+            [-0.1, -0.1, -0.1],
+            [0.1, 0.1, 0.1],
+          ],
+    ],
+  );
+}
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
