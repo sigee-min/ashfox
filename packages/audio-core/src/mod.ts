@@ -122,16 +122,17 @@ export const createPitchDrift = (rate: number, spec: VoiceDriftSpec): PitchDrift
   };
 };
 
-/** Computes a normalized `[0, 1]` peak/RMS sidechain follower envelope from a trigger buffer. */
+/** Computes a normalized peak/RMS envelope over a target range relative to the trigger start. */
 export const computeDuckEnvelope = (
   triggerBuffer: Float64Array,
   channels: 1 | 2,
   rate: number,
   releaseMs: number,
+  start: number,
+  end: number,
 ): Float64Array => {
-  const frames = Math.floor(triggerBuffer.length / channels);
-  const envelope = new Float64Array(frames);
-  if (frames === 0) return envelope;
+  const frames = triggerBuffer.length / channels;
+  const envelope = new Float64Array(end - start);
   const att = Math.exp(-1 / (0.0015 * rate));
   const rel = Math.exp(-1 / ((Math.max(1, releaseMs) / 1000) * rate));
   let env = 0;
@@ -144,15 +145,21 @@ export const computeDuckEnvelope = (
     const level = 0.6 * peak + 0.4 * rms;
     const coeff = level > env ? att : rel;
     env = coeff * env + (1 - coeff) * level;
-    envelope[i] = env;
-    if (env > peakEnv) peakEnv = env;
+    if (i >= start && i < end) envelope[i - start] = env;
+    peakEnv = Math.max(peakEnv, env);
   }
   if (peakEnv <= 1e-6) {
     envelope.fill(0);
     return envelope;
   }
+  // Advance the exact release recurrence through any gap before the target.
+  for (let i = frames; i < start; i++) env *= rel;
+  for (let i = Math.max(frames, start); i < end; i++) {
+    env *= rel;
+    envelope[i - start] = env;
+  }
   const invRef = 1 / Math.max(0.35, peakEnv);
-  for (let i = 0; i < frames; i += 1) {
+  for (let i = 0; i < envelope.length; i += 1) {
     envelope[i] = clamp(envelope[i]! * invRef, 0, 1);
   }
   return envelope;
