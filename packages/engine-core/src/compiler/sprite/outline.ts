@@ -171,7 +171,7 @@ const computeRimCell = (rgba: Float32Array, w: number, x: number, y: number): Ri
   return { idx: i, r: rgb.r, g: rgb.g, b: rgb.b, a: 0.72 * alpha };
 };
 
-const applySmoothInnerRim = (canvas: Canvas, owner: SpritePixelEvidence): void => {
+const applySmoothInnerRim = (canvas: Canvas, owner: SpritePixelEvidence | null): void => {
   const { rgba, width: w, height: h } = canvas;
   const rimBuf: RimCell[] = [];
   for (let y = 1; y < h - 1; y += 1) {
@@ -181,11 +181,9 @@ const applySmoothInnerRim = (canvas: Canvas, owner: SpritePixelEvidence): void =
     }
   }
   for (const cell of rimBuf) {
-    canvas.hasRimHighlight = true;
-    if (canvas.stage === 'final') {
-      blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
-      canvas.evidence[cell.idx] = owner;
-    }
+    if (canvas.telemetry) canvas.telemetry.hasRimHighlight = true;
+    blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
+    if (canvas.evidence) canvas.evidence[cell.idx] = owner;
   }
 };
 
@@ -208,7 +206,7 @@ const outlineColorAt = (
 const blendOutlineCell = (
   canvas: Canvas,
   layer: OutlineLayer,
-  owner: SpritePixelEvidence,
+  owner: SpritePixelEvidence | null,
   x: number,
   y: number,
   d: number,
@@ -221,18 +219,22 @@ const blendOutlineCell = (
   const subD = d - (rgba[i * 4 + 3]! / 255) * 0.45;
   const cov = Math.max(0, Math.min(1, thickness + 0.35 - subD));
   if (cov <= 0.01) return;
-  canvas.outlinePixels += 1;
+  if (canvas.telemetry) canvas.telemetry.outlinePixels += 1;
   const [or, og, ob] =
     canvas.stage === 'silhouette' ? SILHOUETTE_RGB : outlineColorAt(rgba, w, layer, x, y, srcIdx);
   blendPixelUnder(rgba, i, or, og, ob, cov);
-  if (canvas.evidence[i] === null) canvas.evidence[i] = owner;
+  if (canvas.evidence) {
+    if (canvas.evidence[i] === null) canvas.evidence[i] = owner;
+  } else if (canvas.baseTones && canvas.baseTones[i] === -2) {
+    canvas.baseTones[i] = -1;
+  }
 };
 
 /** Applies subpixel-smooth Euclidean outer outline and optional top-left inner rim catchlight. */
 export const applySmoothOutline = (
   canvas: Canvas,
   layer: OutlineLayer,
-  owner: SpritePixelEvidence,
+  owner: SpritePixelEvidence | null,
 ): void => {
   const { rgba, width: w, height: h } = canvas;
   const { dist, nearest } = computeOuterDistanceField(rgba, w, h);
@@ -244,5 +246,5 @@ export const applySmoothOutline = (
       blendOutlineCell(canvas, layer, owner, x, y, dist[i]!, nearest[i]!, thickness);
     }
   }
-  if (layer.inner_rim) applySmoothInnerRim(canvas, owner);
+  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner);
 };
