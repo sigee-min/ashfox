@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { compileWorld, type WorldProduct } from '../../src/compiler/world';
+import {
+  ensureChunkColumnScratch,
+  lodColumnHeight,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { stageCoarseFeatures } from '../../src/export/targets/gltf/world/worldCoarseFeatures';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  fillDownsampledColumnScratch,
+  type RegionDownsample,
+} from '../../src/export/targets/gltf/world/worldPyramid';
+import { parseWorldSource } from '../../src/project/world';
+import { chunkTerrainMesh } from './blockglb';
+import { borderFaces, seamHoles, type ChunkBorder } from './blockseam';
+
+const world = compileWorld(
+  parseWorldSource(
+    `ashfox 1
+world coarse_seam {
+  terrain { size = 128u; chunk_size = 64u; seed = 9; }
+  region isle { landform = island; at = (0, 0); radius = 60; elevation = 24; climate = temperate; }
+}`,
+    'coarse_seam.ashfox',
+  ),
+);
+
+const bridgeZ = -24;
+const bridgeY =
+  Math.max(
+    ...[-3, -2, -1, 0, 1, 2].map((x) =>
+      lodColumnHeight(world.heightfield, x + 0.5, bridgeZ + 0.5, 1),
+    ),
+  ) + 1;
+const product: WorldProduct = {
+  ...world,
+  civilBlocks: [-3, -2, -1, 0, 1, 2].map((x) => ({
+    x,
+    z: bridgeZ,
+    y: bridgeY,
+    tile: 'stone_brick',
+    shape: 'slab',
+    facing: 0,
+    kind: 'bridge',
+  })),
+};
+
+const signature = (mesh: ReturnType<typeof buildVoxelRegionMesh>) =>
+  createHash('sha256').update(JSON.stringify(mesh)).digest('hex');
+
+const assertLodRegion = (requestedStep: number, mode: RegionDownsample['mode']): void => {
+  const n = Math.round(64 / requestedStep);
+  const step = 64 / n;
+  const downsample: RegionDownsample = { baseStepM: 1, layerM: requestedStep, mode };
+  for (const x of [-64, 0]) {
+    const z = -64;
+    const columns = ensureChunkColumnScratch(null, (n + 2) ** 2);
+    fillDownsampledColumnScratch(product, x, z, step, n, downsample, columns);
+    const staged = stageCoarseFeatures(product, columns, x, z, n, step, downsample);
+    const expectedKind = mode === 'min' ? 'horizon' : 'chunk';
+    assert.equal(staged.kind, expectedKind);
+    const plain = stageCoarseFeatures(world, columns, x, z, n, step, downsample).volume;
+    assert.equal(staged.volume.n, n);
+    assert.equal(staged.volume.originX + n * staged.volume.stepM, x + 64);
+    assert.ok(
+      staged.volume.layers.some((layer, i) => layer !== plain.layers[i]),
+      `civil bridge survives ${requestedStep}m ${mode} at both sides of the seam`,
+    );
+    assert.ok(
+      staged.volume.skyLight.every((light) => light >= 56) &&
+        staged.volume.skyLight.some((light) => light > 56),
+      'coarse lighting is propagated across interior and boundary columns',
+    );
+  }
+
+  const buildPair = (owner: WorldProduct) =>
+    [-64, 0].map((x) =>
+      signature(buildVoxelRegionMesh(owner, x, -64, 64, requestedStep, { downsample })),
+    );
+  const cold = { ...product };
+  const bytes = buildPair(cold);
+  assert.deepEqual(buildPair(cold), bytes, 'warm feature indexes preserve mesh buffers');
+  assert.deepEqual(buildPair({ ...product }), bytes, 'fresh feature indexes preserve mesh buffers');
+  assert.notDeepEqual(buildPair(world), bytes);
+};
+
+// Exact pooling at LOD1 and LOD2, direct stamping at a fractional fitted step, and the horizon.
+assertLodRegion(2, 'ceilMax');
+assertLodRegion(4, 'ceilMax');
+assertLodRegion(5, 'ceilMax');
+assertLodRegion(8, 'min');
+
+const chunkBytes = (owner: WorldProduct) =>
+  [0, 1].map((x) => buildWorldChunkArtifact(owner, x, 0).glbBytes);
+const cold = { ...product };
+const coldGlbs = chunkBytes(cold);
+assert.deepEqual(chunkBytes(cold), coldGlbs, 'warm indexes preserve adjacent chunk GLBs');
+assert.deepEqual(
+  chunkBytes({ ...product }),
+  coldGlbs,
+  'fresh indexes preserve adjacent chunk GLBs',
+);
+
+const border: ChunkBorder = { axis: 0, plane: 0, lo: -64, hi: 0 };
+const lods = [0, 1, 2] as const;
+const [west, east] = coldGlbs;
+const left = lods.map((lod) => borderFaces(chunkTerrainMesh(west!, 0, 0, lod), border));
+const right = lods.map((lod) => borderFaces(chunkTerrainMesh(east!, 1, 0, lod), border));
+for (const lod of lods) {
+  assert.equal(seamHoles(left[lod]!, right[lod]!, border).holeM, 0, `LOD${lod} seam`);
+}

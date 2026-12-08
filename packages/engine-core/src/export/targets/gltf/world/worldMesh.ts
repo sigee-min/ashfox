@@ -7,7 +7,7 @@ import {
 import { emitChunkArchTrims } from './worldArchTrims';
 import { emitDistantWindows } from './worldWindowLod';
 import { emitWorldGlass } from './worldWindows';
-import { stampHorizonVolumeSkylines, stampWorldArchBlocks } from './worldArchBlocks';
+import { stampWorldArchBlocks } from './worldArchBlocks';
 import {
   createTerrainMeshBuffers,
   type GreedyMeshBuffers,
@@ -24,15 +24,15 @@ import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 import { emitBitboardGreedyMesh } from './worldGreedyMesh';
 import {
   attenuateSkyLightUnderLeaves,
-  downsampleLeafVolume,
   emitLeafBlockMesh,
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
-import { stampHorizonTreeSilhouettes, stampWorldTreeBlocks } from './worldTreeBlocks';
+import { stampWorldTreeBlocks } from './worldTreeBlocks';
 import { stampVolumeTerrainDetails } from './worldVolDetail';
-import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
+import { stageCoarseFeatures } from './worldCoarseFeatures';
+import { propagateVolumeSkyLight } from './worldVolPyramid';
 import { emitWaterSurfaceFromArrays } from './worldWater';
 
 export interface VoxelRegionMesh {
@@ -72,19 +72,6 @@ const fillRegionScratch = (
   return scratch;
 };
 
-const finishCoarseVolume = (
-  vol: ReturnType<typeof buildChunkVoxelVolume>,
-  product: WorldProduct,
-  leaves: Parameters<typeof attenuateSkyLightUnderLeaves>[1],
-  terrain: TerrainMeshBuffers,
-  windows: TerrainMeshBuffers,
-): LeafBlockMeshBuffer | null => {
-  attenuateSkyLightUnderLeaves(vol, leaves);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, false);
-  emitDistantWindows(product, vol, windows);
-  return emitLeafBlockMesh(vol, leaves, product.source.terrain.seed);
-};
-
 const emitLodVolumeMesh = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -96,50 +83,13 @@ const emitLodVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
 ): LeafBlockMeshBuffer | null => {
-  const factor = Math.max(1, Math.round(stepM / downsample.baseStepM));
-  const exactFactor = Math.abs(stepM - factor * downsample.baseStepM) < 1e-6;
-  if (downsample.mode !== 'min' && exactFactor && factor > 1 && factor <= 4 && n * factor <= 64) {
-    const n0 = n * factor;
-    const scratch0 = ensureChunkColumnScratch(null, (n0 + 2) * (n0 + 2));
-    fillChunkColumnScratch(product, originX, originZ, downsample.baseStepM, n0, scratch0);
-    const vol0 = buildChunkVoxelVolume(
-      product,
-      scratch0,
-      originX,
-      originZ,
-      n0,
-      downsample.baseStepM,
-      factor,
-    );
-    stampWorldArchBlocks(vol0, product);
-    const leaf0 = stampWorldTreeBlocks(vol0, product);
-    const vol = downsampleChunkVolume(vol0, scratch, product, factor);
-    const leafCoarse = downsampleLeafVolume(leaf0, vol, factor);
-    return finishCoarseVolume(vol, product, leafCoarse, terrain, windows);
-  }
-  const vol = buildChunkVoxelVolume(
-    product,
-    scratch,
-    originX,
-    originZ,
-    n,
-    stepM,
-    1,
-    undefined,
-    downsample.layerM,
-    downsample.mode === 'min',
-  );
-  if (downsample.mode === 'min') {
-    stampHorizonVolumeSkylines(vol, product);
-    stampHorizonTreeSilhouettes(vol, product);
-    propagateVolumeSkyLight(vol, product);
-    emitBitboardGreedyMesh(vol, product, terrain, 8, false);
-    return null;
-  }
-  stampWorldArchBlocks(vol, product, true);
-  const leafVol = stampWorldTreeBlocks(vol, product);
-  propagateVolumeSkyLight(vol, product);
-  return finishCoarseVolume(vol, product, leafVol, terrain, windows);
+  const staged = stageCoarseFeatures(product, scratch, originX, originZ, n, stepM, downsample);
+  const { volume } = staged;
+  if (staged.kind === 'chunk') attenuateSkyLightUnderLeaves(volume, staged.leaves);
+  emitBitboardGreedyMesh(volume, product, terrain, 8, false);
+  if (staged.kind === 'horizon') return null;
+  emitDistantWindows(product, volume, windows);
+  return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
 };
 
 const emitFineVolumeMesh = (

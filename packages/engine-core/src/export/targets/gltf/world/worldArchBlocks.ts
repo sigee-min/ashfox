@@ -16,11 +16,7 @@ import type {
 } from '../../../../compiler/world/contract';
 import { placementBounds, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
-import {
-  stampFortTowerOrGate,
-  stampHorizonVolumeSkylines,
-  type CardinalDeg,
-} from './worldArchFort';
+import { stampFortTowerOrGate, paintVolumeTopBox, type CardinalDeg } from './worldArchFort';
 import {
   isArchitectureAtlasLayer,
   resolveAnyTileLayer,
@@ -38,8 +34,6 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
-
-export { stampHorizonVolumeSkylines };
 
 const SUB_SHAPE_SET = new Set<string>([
   'slab',
@@ -243,15 +237,28 @@ const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds => (
 
 type ArchStamp = (vol: ChunkVoxelVolume, promoteSubToFull: boolean) => void;
 
+interface SkylineBox {
+  readonly bounds: WorldXzBounds;
+  readonly topY: number;
+}
+
 interface ArchIndex {
   readonly civil: WorldSpatialBins<WorldZ3VoxelBlock>;
   readonly architecture: WorldSpatialBins<ArchStamp>;
+  readonly skylines: WorldSpatialBins<SkylineBox>;
 }
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
+const squareBounds = (x: number, z: number, half: number): WorldXzBounds => ({
+  minX: x - half,
+  maxX: x + half,
+  minZ: z - half,
+  maxZ: z + half,
+});
+
 const indexFort = (
-  bins: WorldSpatialBins<ArchStamp>,
+  index: ArchIndex,
   [x, z]: readonly [number, number],
   half: number,
   baseY: number,
@@ -260,47 +267,83 @@ const indexFort = (
 ): void => {
   const cx = Math.round(x);
   const cz = Math.round(z);
-  bins.add({ minX: cx - half, maxX: cx + half, minZ: cz - half, maxZ: cz + half }, (vol) =>
-    stampFortTowerOrGate(vol, cx, cz, baseY, topY, half, facingDeg !== undefined, facingDeg ?? 0),
+  const bounds = squareBounds(x, z, half);
+  const voxelHalf = Math.max(facingDeg === undefined ? 2 : 3, Math.round(half));
+  index.skylines.add(bounds, { bounds, topY });
+  index.architecture.add(squareBounds(cx, cz, voxelHalf), (vol) =>
+    stampFortTowerOrGate(
+      vol,
+      cx,
+      cz,
+      baseY,
+      topY,
+      voxelHalf,
+      facingDeg !== undefined,
+      facingDeg ?? 0,
+    ),
   );
+};
+
+const indexSettlement = (
+  index: ArchIndex,
+  product: WorldProduct,
+  settlement: WorldProduct['settlements'][number],
+): void => {
+  const fort = settlement.village?.fortification;
+  for (const t of fort?.towers ?? []) {
+    indexFort(index, t.pos, t.radius, t.baseY, t.topY);
+  }
+  for (const g of fort?.gatehouses ?? []) {
+    indexFort(index, g.pos, g.portalWidth / 2, g.baseY, g.topY, g.facingDeg);
+  }
+  for (const p of settlement.placements) {
+    const ref = product.structures?.[p.structure];
+    const bounds = placementBounds(p);
+    index.skylines.add(bounds, {
+      bounds,
+      topY: p.position[1] + (ref?.size[1] ?? 10),
+    });
+    if (ref?.grid) {
+      index.architecture.add(bounds, (vol, promote) =>
+        stampStructurePlacement(vol, p, ref, promote),
+      );
+    }
+  }
 };
 
 const getArchIndex = (product: WorldProduct): ArchIndex => {
   const hit = ARCH_INDEX.get(product);
   if (hit) return hit;
   const span = product.heightfield.chunkSize;
-  const civil = new WorldSpatialBins<WorldZ3VoxelBlock>(span);
-  const architecture = new WorldSpatialBins<ArchStamp>(span);
+  const index: ArchIndex = {
+    civil: new WorldSpatialBins(span),
+    architecture: new WorldSpatialBins(span),
+    skylines: new WorldSpatialBins(span),
+  };
   for (const b of product.civilBlocks ?? []) {
-    civil.add({ minX: b.x, maxX: b.x, minZ: b.z, maxZ: b.z }, b);
+    index.civil.add(squareBounds(b.x, b.z, 0), b);
   }
-  for (const s of product.settlements) {
-    const fort = s.village?.fortification;
-    for (const t of fort?.towers ?? []) {
-      indexFort(architecture, t.pos, Math.max(2, Math.round(t.radius)), t.baseY, t.topY);
-    }
-    for (const g of fort?.gatehouses ?? []) {
-      indexFort(
-        architecture,
-        g.pos,
-        Math.max(3, Math.round(g.portalWidth / 2)),
-        g.baseY,
-        g.topY,
-        g.facingDeg,
-      );
-    }
-    for (const p of s.placements) {
-      const ref = product.structures?.[p.structure];
-      if (ref?.grid) {
-        architecture.add(placementBounds(p), (vol, promote) =>
-          stampStructurePlacement(vol, p, ref, promote),
-        );
-      }
-    }
-  }
-  const index = { civil, architecture };
+  for (const s of product.settlements) indexSettlement(index, product, s);
   ARCH_INDEX.set(product, index);
   return index;
+};
+
+/** Projects the indexed architecture into the horizon's coarse voxel columns. */
+export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
+  const index = getArchIndex(product);
+  for (const b of index.civil.query(stampBounds(vol, vol.stepM * 0.5 + 0.5))) {
+    if (b.kind !== 'bridge' && b.kind !== 'gatehouse') continue;
+    paintVolumeTopBox(
+      vol,
+      squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
+      b.y + 1,
+      resolveAnyTileLayer(b.tile),
+    );
+  }
+  const stoneLayer = resolveAnyTileLayer('arch_stone_brick');
+  for (const { bounds, topY } of index.skylines.query(stampBounds(vol, 0))) {
+    paintVolumeTopBox(vol, bounds, topY, stoneLayer);
+  }
 };
 
 /** Stamps indexed civil blocks, fortifications, and structure shells in their original order. */
