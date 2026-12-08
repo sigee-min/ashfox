@@ -3,7 +3,7 @@ import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { parseGlb, encodeGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
 import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
-import { inspectPropMaterial, type EligibleMaterial } from './worldInspect';
+import { inspectPropMaterials, type EligibleMaterial } from './worldInspect';
 import {
   rewritePropGlbInPlace,
   type BuiltWorldAtlas,
@@ -340,23 +340,10 @@ const emptyResult = (files: readonly Artifact[]): WorldPropAtlasResult => ({
   },
 });
 
-const inspectEligibleFromProps = (props: readonly PropRewriteTarget[]): EligibleMaterial[] => {
-  const eligible: EligibleMaterial[] = [];
-  props.forEach((prop, propIndex) => {
-    const primsByMat = groupPrimitivesByMaterial(prop.gltf);
-    (prop.gltf.materials ?? []).forEach((mat, matIndex) => {
-      const inspected = inspectPropMaterial(
-        prop,
-        propIndex,
-        matIndex,
-        mat,
-        primsByMat.get(matIndex) ?? [],
-      );
-      if (inspected) eligible.push(inspected);
-    });
-  });
-  return eligible;
-};
+const inspectEligibleFromProps = (props: readonly PropRewriteTarget[]): EligibleMaterial[] =>
+  props.flatMap((prop, propIndex) =>
+    inspectPropMaterials(prop, propIndex, groupPrimitivesByMaterial(prop.gltf)),
+  );
 
 const collectCandidateProps = (
   files: readonly Artifact[],

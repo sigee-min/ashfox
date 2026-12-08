@@ -1,10 +1,13 @@
 'use strict';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { mock } from 'node:test';
 import zlib from 'node:zlib';
 import { packSharedWorldPropAtlas } from '@ashfox/asset-build';
 
 const validator = require('gltf-validator');
+const raster =
+  require('../../../../packages/asset-build/src/packs/game/raster') as typeof import('../../../../packages/asset-build/src/packs/game/raster');
 
 const encodeRawPng = (w: number, h: number, ct: number, raw: Buffer, trns?: Buffer) => {
   const ck = (t: string, d: Buffer) => {
@@ -59,12 +62,14 @@ const makeGlb = (
     sharePrevUv?: boolean;
   }>,
   skinned = false,
+  shareImages = false,
 ): Uint8Array => {
   const chunks: Buffer[] = [];
   let binLen = 0;
   const bufferViews: unknown[] = [];
   const accessors: unknown[] = [];
   const images: unknown[] = [];
+  const imageByPng = new Map<Uint8Array, number>();
   const samplers: unknown[] = [];
   const textures: unknown[] = [];
   const gltfMats: unknown[] = [];
@@ -122,9 +127,12 @@ const makeGlb = (
     const sIdx = mkSamp(f, m.minFilter ?? f);
     const auxS = m.auxFilter ? mkSamp(m.auxFilter) : sIdx;
     const addImgTex = (png: Uint8Array, name: string, samp = sIdx) => {
-      const imgIdx =
-        (images.push({ bufferView: pushSlice(Buffer.from(png)), mimeType: 'image/png', name }),
-        images.length - 1);
+      let imgIdx = imageByPng.get(png);
+      if (imgIdx === undefined) {
+        imgIdx = images.length;
+        images.push({ bufferView: pushSlice(Buffer.from(png)), mimeType: 'image/png', name });
+        if (shareImages) imageByPng.set(png, imgIdx);
+      }
       return (textures.push({ sampler: samp, source: imgIdx, name }), textures.length - 1);
     };
     const baseTex = addImgTex(m.basePng, `base_${i}`);
@@ -288,6 +296,57 @@ const packList = (list: Uint8Array[], maxAtlasSize?: number) =>
     maxAtlasSize ? { maxAtlasSize } : undefined,
   );
 
+const checkSharedImages = async (
+  baseA: Uint8Array,
+  baseB: Uint8Array,
+  mrPng: Uint8Array,
+  normalPng: Uint8Array,
+  uvs: number[],
+) => {
+  const materials = (basePng: Uint8Array, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      basePng,
+      mrPng,
+      normalPng,
+      uvs,
+      filter: i % 2 === 0 ? (9728 as const) : (9729 as const),
+    }));
+  const props = [materials(baseA, 8), materials(baseB, 2)];
+  const expected = packList(props.map((mats) => makeGlb(mats)));
+  const decode = mock.fn(raster.decodePackPng);
+  const decoderExport = mock.getter(raster, 'decodePackPng', () => decode);
+  try {
+    const actual = packList(props.map((mats) => makeGlb(mats, false, true)));
+    assert.equal(decode.mock.callCount(), 6, 'decode three distinct images per GLB');
+    assert.equal(actual.stats.propsPacked, 2);
+    assert.equal(actual.stats.texturesMerged, 4, 'preserve slots for both samplers');
+    assert.ok(actual.stats.hasMrAtlas && actual.stats.hasNormalAtlas);
+    assert.deepEqual(actual, expected);
+    await validateAll([...actual.files, ...actual.sharedTextures]);
+
+    decode.mock.resetCalls();
+    const tiled = makePng(16, 16, () => [10, 20, 30, 255]);
+    const tiling = { basePng: tiled, mrPng: tiled, normalPng: tiled, uvs: uvs.map((v) => v * 2) };
+    const rejectedPng = makePng(8, 8, () => [20, 30, 40, 128]);
+    const mixedProps = props.map((mats) => [
+      tiling,
+      { ...mats[0]!, normalPng: rejectedPng },
+      ...mats,
+      { ...mats[0]!, basePng: rejectedPng },
+    ]);
+    const mixed = packList(mixedProps.map((mats) => makeGlb(mats, false, true)));
+    assert.equal(
+      decode.mock.callCount(),
+      8,
+      'skip tiling images and decode shared rejected images once',
+    );
+    assert.deepEqual(mixed.sharedTextures, expected.sharedTextures);
+    await validateAll([...mixed.files, ...mixed.sharedTextures]);
+  } finally {
+    decoderExport.mock.restore();
+  }
+};
+
 const main = async () => {
   const texA = makePng(16, 16, (x) => [200, x * 10, 40, 255]);
   const texB = makePng(16, 16, (_, y) => [40, 180, y * 10, 255]);
@@ -297,6 +356,8 @@ const main = async () => {
   const transparentPng = makePng(16, 16, () => [255, 0, 0, 128]);
   const unitUvs = [0, 0, 1, 0, 1, 1, 0, 1];
   const tilingUvs = [0, 0, 2, 0, 2, 2, 0, 2];
+
+  await checkSharedImages(texA, texB, mrA, nrmA, unitUvs);
 
   const propA = makeGlb([
     { basePng: texA, mrPng: mrA, normalPng: nrmA, uvs: unitUvs },

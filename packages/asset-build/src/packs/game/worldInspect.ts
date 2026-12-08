@@ -33,18 +33,36 @@ export interface EligibleMaterial {
 
 const UV_EPS = 1e-4;
 
+interface EmbeddedPng {
+  readonly png: DecodedPng;
+  readonly hash: string;
+  readonly opaque: boolean;
+}
+
+interface TextureSource {
+  readonly imageIndex: number;
+  readonly filter: TextureFilter;
+}
+
+interface MaterialCandidate {
+  readonly matIndex: number;
+  readonly pbr: NonNullable<GlbMaterial['pbrMetallicRoughness']>;
+  readonly transform?: GlbTextureTransform;
+  readonly filter: TextureFilter;
+  readonly sources: readonly [base: number, mr: number | undefined, normal: number | undefined];
+}
+
+interface ImageUse {
+  lastMaterial: number;
+  decoded?: EmbeddedPng | null;
+}
+
 const readEmbeddedPng = (
   gltf: GlbJson,
   binChunk: Uint8Array,
-  texIndex: number,
-): {
-  readonly png: DecodedPng;
-  readonly bytes: Uint8Array;
-  readonly sampler?: GlbSampler;
-} | null => {
-  const tex = gltf.textures?.[texIndex];
-  if (!tex || tex.source === undefined) return null;
-  const img = gltf.images?.[tex.source];
+  imageIndex: number,
+): EmbeddedPng | null => {
+  const img = gltf.images?.[imageIndex];
   if (!img || img.bufferView === undefined || img.mimeType !== 'image/png') return null;
   const bv = gltf.bufferViews?.[img.bufferView];
   if (!bv || (bv.buffer ?? 0) !== 0 || bv.extensions?.EXT_meshopt_compression) return null;
@@ -52,11 +70,23 @@ const readEmbeddedPng = (
   const bytes = binChunk.subarray(start, start + bv.byteLength);
   const png = decodePackPng(bytes);
   if (!png) return null;
+  let opaque: boolean | undefined;
   return {
     png,
-    bytes,
-    sampler: tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined,
+    hash: digest(bytes),
+    get opaque() {
+      return (opaque ??= isOpaqueRgba(png.rgba));
+    },
   };
+};
+
+const readTextureSource = (gltf: GlbJson, texIndex: number): TextureSource | null => {
+  const tex = gltf.textures?.[texIndex];
+  if (!tex || tex.source === undefined) return null;
+  const filter = samplerFilter(
+    tex.sampler !== undefined ? gltf.samplers?.[tex.sampler] : undefined,
+  );
+  return filter ? { imageIndex: tex.source, filter } : null;
 };
 
 const sameUvTransform = (a?: GlbTextureTransform, b?: GlbTextureTransform): boolean => {
@@ -117,25 +147,21 @@ const allPrimitivesHaveUnitUvs = (
   return primitives.every((prim) => primitiveHasUnitUvs(gltf, binChunk, prim, ox, oy, sx, sy));
 };
 
-const readAuxMap = (
+const readAuxSource = (
   gltf: GlbJson,
-  binChunk: Uint8Array,
   info: GlbTextureInfo | undefined,
-  baseWidth: number,
-  baseHeight: number,
   baseFilter: TextureFilter,
   baseTransform?: GlbTextureTransform,
-): { readonly png: DecodedPng; readonly hash: string } | null | undefined => {
+): number | null | undefined => {
   if (!info) return undefined;
   if ((info.texCoord ?? 0) !== 0) return null;
   if (!sameUvTransform(baseTransform, info.extensions?.KHR_texture_transform)) return null;
-  const loaded = readEmbeddedPng(gltf, binChunk, info.index);
-  if (!loaded || loaded.png.width !== baseWidth || loaded.png.height !== baseHeight) return null;
-  const filter = samplerFilter(loaded.sampler);
-  if (filter?.magFilter !== baseFilter.magFilter || filter.minFilter !== baseFilter.minFilter) {
-    return null;
-  }
-  return { png: loaded.png, hash: digest(loaded.bytes) };
+  const texture = readTextureSource(gltf, info.index);
+  if (!texture) return null;
+  const { filter, imageIndex } = texture;
+  return filter.magFilter === baseFilter.magFilter && filter.minFilter === baseFilter.minFilter
+    ? imageIndex
+    : null;
 };
 
 const hasUnsupportedMaterialData = (mat: GlbMaterial): boolean =>
@@ -157,17 +183,28 @@ const isSupportedOcclusion = (
   return sameUvTransform(baseTransform, occlusion.extensions?.KHR_texture_transform);
 };
 
-const isEligibleOpaqueMaterial = (mat: GlbMaterial): GlbTextureInfo | null => {
+const readMaterialCandidate = (
+  prop: PropRewriteTarget,
+  matIndex: number,
+  mat: GlbMaterial,
+  primitives: readonly GlbPrimitive[],
+): MaterialCandidate | null => {
   if (hasUnsupportedMaterialData(mat)) return null;
+  const { gltf, binChunk } = prop;
   const pbr = mat.pbrMetallicRoughness;
   const baseInfo = pbr?.baseColorTexture;
-  if (!baseInfo || (baseInfo.texCoord ?? 0) !== 0) return null;
+  if (!pbr || !baseInfo || (baseInfo.texCoord ?? 0) !== 0) return null;
   const transform = baseInfo.extensions?.KHR_texture_transform;
   if (transform?.rotation) return null;
-  if (!isSupportedOcclusion(mat.occlusionTexture, pbr?.metallicRoughnessTexture, transform)) {
+  if (!isSupportedOcclusion(mat.occlusionTexture, pbr.metallicRoughnessTexture, transform))
     return null;
-  }
-  return baseInfo;
+  const base = readTextureSource(gltf, baseInfo.index);
+  if (!base) return null;
+  const mr = readAuxSource(gltf, pbr.metallicRoughnessTexture, base.filter, transform);
+  const normal = readAuxSource(gltf, mat.normalTexture, base.filter, transform);
+  if (mr === null || normal === null) return null;
+  if (!allPrimitivesHaveUnitUvs(gltf, binChunk, primitives, transform)) return null;
+  return { matIndex, pbr, transform, filter: base.filter, sources: [base.imageIndex, mr, normal] };
 };
 
 /** Classifies a prop sampler through the engine filter authority; unknown codes are ineligible. */
@@ -176,14 +213,12 @@ const samplerFilter = (sampler?: GlbSampler): TextureFilter | null =>
 
 const buildEligibleMaterial = (
   propIndex: number,
-  matIndex: number,
-  pbr: NonNullable<GlbMaterial['pbrMetallicRoughness']>,
-  baseLoaded: { readonly png: DecodedPng; readonly bytes: Uint8Array },
-  filter: TextureFilter,
-  mr?: { readonly png: DecodedPng; readonly hash: string },
-  normal?: { readonly png: DecodedPng; readonly hash: string },
-  transform?: GlbTextureTransform,
+  candidate: MaterialCandidate,
+  base: EmbeddedPng,
+  mr?: EmbeddedPng,
+  normal?: EmbeddedPng,
 ): EligibleMaterial => {
+  const { matIndex, pbr, filter, transform } = candidate;
   const hasMr = mr !== undefined;
   const metallicFactor = pbr.metallicFactor ?? 1;
   const roughnessFactor = pbr.roughnessFactor ?? 1;
@@ -192,8 +227,8 @@ const buildEligibleMaterial = (
     propIndex,
     matIndex,
     filter: textureFilterSampling(filter),
-    slotKey: `${filter.magFilter}/${filter.minFilter}:${digest(baseLoaded.bytes)}:${mrKey}:${normal?.hash ?? ''}`,
-    base: baseLoaded.png,
+    slotKey: `${filter.magFilter}/${filter.minFilter}:${base.hash}:${mrKey}:${normal?.hash ?? ''}`,
+    base: base.png,
     ...(mr ? { mr: mr.png } : {}),
     ...(normal ? { normal: normal.png } : {}),
     hasMr,
@@ -204,51 +239,78 @@ const buildEligibleMaterial = (
   };
 };
 
-/** Inspect whether a prop GLB material is opaque, non-tiling, and eligible for shared atlas packing. */
-export const inspectPropMaterial = (
+const readMatchingImage = (
+  readImage: (source: number) => EmbeddedPng | null,
+  source: number | undefined,
+  base: DecodedPng,
+): EmbeddedPng | null | undefined => {
+  if (source === undefined) return undefined;
+  const image = readImage(source);
+  return image?.png.width === base.width && image.png.height === base.height ? image : null;
+};
+
+const decodeMaterialCandidate = (
+  candidate: MaterialCandidate,
+  propIndex: number,
+  readImage: (source: number) => EmbeddedPng | null,
+): EligibleMaterial | null => {
+  const [baseSource, mrSource, normalSource] = candidate.sources;
+  const base = readImage(baseSource);
+  if (!base?.opaque) return null;
+  const mr = readMatchingImage(readImage, mrSource, base.png);
+  if (mr === null) return null;
+  const normal = readMatchingImage(readImage, normalSource, base.png);
+  if (normal === null) return null;
+  return buildEligibleMaterial(propIndex, candidate, base, mr, normal);
+};
+
+const collectMaterialCandidates = (
+  prop: PropRewriteTarget,
+  primitivesByMaterial: ReadonlyMap<number, readonly GlbPrimitive[]>,
+) => {
+  const candidates: MaterialCandidate[] = [];
+  const images = new Map<number, ImageUse>();
+  (prop.gltf.materials ?? []).forEach((mat, matIndex) => {
+    const candidate = readMaterialCandidate(
+      prop,
+      matIndex,
+      mat,
+      primitivesByMaterial.get(matIndex) ?? [],
+    );
+    if (!candidate) return;
+    candidates.push(candidate);
+    for (const source of candidate.sources) {
+      if (source === undefined) continue;
+      const use = images.get(source);
+      if (use) use.lastMaterial = matIndex;
+      else images.set(source, { lastMaterial: matIndex });
+    }
+  });
+  return { candidates, images };
+};
+
+/** Inspect one GLB's opaque, non-tiling materials for shared atlas packing. */
+export const inspectPropMaterials = (
   prop: PropRewriteTarget,
   propIndex: number,
-  matIndex: number,
-  mat: GlbMaterial,
-  primitives: readonly GlbPrimitive[],
-): EligibleMaterial | null => {
-  const baseInfo = isEligibleOpaqueMaterial(mat);
-  if (!baseInfo) return null;
-  const pbr = mat.pbrMetallicRoughness!;
-  const transform = baseInfo.extensions?.KHR_texture_transform;
-  const baseLoaded = readEmbeddedPng(prop.gltf, prop.binChunk, baseInfo.index);
-  if (!baseLoaded || !isOpaqueRgba(baseLoaded.png.rgba)) return null;
-  const { width, height } = baseLoaded.png;
-  const baseFilter = samplerFilter(baseLoaded.sampler);
-  if (!baseFilter) return null;
-  const mr = readAuxMap(
-    prop.gltf,
-    prop.binChunk,
-    pbr.metallicRoughnessTexture,
-    width,
-    height,
-    baseFilter,
-    transform,
-  );
-  const normal = readAuxMap(
-    prop.gltf,
-    prop.binChunk,
-    mat.normalTexture,
-    width,
-    height,
-    baseFilter,
-    transform,
-  );
-  if (mr === null || normal === null) return null;
-  if (!allPrimitivesHaveUnitUvs(prop.gltf, prop.binChunk, primitives, transform)) return null;
-  return buildEligibleMaterial(
-    propIndex,
-    matIndex,
-    pbr,
-    baseLoaded,
-    baseFilter,
-    mr,
-    normal,
-    transform,
-  );
+  primitivesByMaterial: ReadonlyMap<number, readonly GlbPrimitive[]>,
+): EligibleMaterial[] => {
+  const { gltf, binChunk } = prop;
+  const { candidates, images } = collectMaterialCandidates(prop, primitivesByMaterial);
+  const readImage = (source: number) => {
+    const use = images.get(source)!;
+    if (use.decoded === undefined) use.decoded = readEmbeddedPng(gltf, binChunk, source);
+    return use.decoded;
+  };
+  const eligible: EligibleMaterial[] = [];
+  for (const candidate of candidates) {
+    const material = decodeMaterialCandidate(candidate, propIndex, readImage);
+    if (material) eligible.push(material);
+    // Accepted materials own their pixels. Evict even when the final candidate was rejected.
+    for (const source of candidate.sources) {
+      if (source !== undefined && images.get(source)?.lastMaterial === candidate.matIndex)
+        images.delete(source);
+    }
+  }
+  return eligible;
 };
