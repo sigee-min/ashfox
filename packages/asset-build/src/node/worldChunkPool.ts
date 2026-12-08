@@ -12,11 +12,11 @@ import {
 } from '@ashfox/engine-core';
 import { createWorkerPool, getPoolWorkerPath, resolveWorkerCount } from './workerPool';
 import {
-  packWorldBuffer,
   runBuildWorldChunkTask,
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
-} from './worldShared';
+} from './worldChunkTask';
+import { packWorldBuffer } from './worldShared';
 
 interface WorldParallelOptions {
   readonly signal?: AbortSignal;

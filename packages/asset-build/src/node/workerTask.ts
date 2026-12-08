@@ -38,7 +38,7 @@ import {
   runBuildWorldChunkTask,
   type BuildWorldChunkInput,
   type BuildWorldChunkOutput,
-} from './worldShared';
+} from './worldChunkTask';
 
 export interface TargetExportSpec extends DeliveryTarget {
   readonly directory: string;

@@ -1,9 +1,4 @@
-import {
-  buildWorldChunkArtifact,
-  type AshfoxSettingsOverride,
-  type WorldChunkArtifact,
-  type WorldProduct,
-} from '@ashfox/engine-core';
+import type { WorldProduct } from '@ashfox/engine-core';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {
@@ -11,7 +6,7 @@ interface BufferSliceSpec {
   readonly length: number;
 }
 
-interface WorldSharedLayout {
+export interface WorldSharedLayout {
   readonly heights: BufferSliceSpec;
   readonly normals: BufferSliceSpec;
   readonly temperature: BufferSliceSpec;
@@ -28,20 +23,6 @@ interface WorldSharedLayout {
   readonly landUse: BufferSliceSpec;
   readonly metaOffset: number;
   readonly metaLength: number;
-}
-
-export interface BuildWorldChunkInput {
-  readonly kind: 'build-world-chunk';
-  readonly worldKey: string;
-  readonly buffer: SharedArrayBuffer | ArrayBuffer;
-  readonly layout: WorldSharedLayout;
-  readonly coordinates: readonly (readonly [cx: number, cz: number])[];
-  readonly settings?: AshfoxSettingsOverride;
-}
-
-export interface BuildWorldChunkOutput {
-  readonly kind: 'build-world-chunk';
-  readonly chunks: readonly WorldChunkArtifact[];
 }
 
 type SerializedGrid = Omit<
@@ -266,15 +247,4 @@ export const unpackWorldFromBuffer = (
   cachedWorldKey = worldKey;
   cachedWorldProduct = product;
   return product;
-};
-
-/** Compiles the assigned chunks against one zero-copy world view. */
-export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldChunkOutput => {
-  const product = unpackWorldFromBuffer(task.worldKey, task.buffer, task.layout);
-  return {
-    kind: 'build-world-chunk',
-    chunks: task.coordinates.map(([cx, cz]) =>
-      buildWorldChunkArtifact(product, cx, cz, undefined, task.settings),
-    ),
-  };
 };
