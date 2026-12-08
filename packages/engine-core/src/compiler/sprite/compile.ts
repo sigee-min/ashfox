@@ -16,7 +16,7 @@ import {
 } from '../../textures/textureRecipe/raster';
 import type { SpriteBuild, SpriteProduct } from './contract';
 import { buildMaterialRamps } from './ramp';
-import { paintSprite } from './paint';
+import { paintSpriteStages } from './paint';
 import { bleedTransparentRgb, createCanonicalRaster } from './raster';
 
 const normalizeHexColors = (v: unknown): unknown => {
@@ -78,9 +78,9 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const [width, height] = doc.item.canvas;
     const sourceHash = digest(doc);
     const ramps = buildMaterialRamps(doc.materials);
-    const painted = paintSprite(doc, 'final', ramps);
+    const painted = paintSpriteStages(doc, ramps);
     // Shipped texels carry bleed RGB under alpha 0 so filtered edges never darken.
-    const final = { ...painted, raster: bleedTransparentRgb(painted.raster) };
+    const final = { ...painted.final, raster: bleedTransparentRgb(painted.final.raster) };
     const bytes = final.raster.rgba.copy();
     const { positions, colors } = coverage(bytes, width * height);
     if (!positions.length) {
@@ -99,11 +99,7 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
       ...(doc.item.slice ? { nineSlice: doc.item.slice } : {}),
       ...final,
       png,
-      stages: Object.freeze({
-        silhouette: paintSprite(doc, 'silhouette', ramps).raster,
-        shade: paintSprite(doc, 'shade', ramps).raster,
-        grain: paintSprite(doc, 'grain', ramps).raster,
-      }),
+      stages: painted.stages,
       receipt: Object.freeze({
         id: doc.item.id,
         profile: doc.item.profile,

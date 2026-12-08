@@ -14,6 +14,32 @@ export interface RasterizedSdf {
   readonly bounds: readonly [number, number, number, number];
 }
 
+export interface SdfScratchBuffers {
+  readonly width: number;
+  readonly height: number;
+  readonly sdf: Float32Array;
+  readonly coverage: Float32Array;
+  readonly gradX: Float32Array;
+  readonly gradY: Float32Array;
+  spineT: Float32Array | null;
+  spinePerp: Float32Array | null;
+}
+
+/** Allocates reusable full-canvas SDF scratch buffers shared across layers of one compile. */
+export const createSdfScratchBuffers = (width: number, height: number): SdfScratchBuffers => {
+  const total = width * height;
+  return {
+    width,
+    height,
+    sdf: new Float32Array(total),
+    coverage: new Float32Array(total),
+    gradX: new Float32Array(total),
+    gradY: new Float32Array(total),
+    spineT: null,
+    spinePerp: null,
+  };
+};
+
 const pointRangeBounds = (
   pts: readonly (readonly [number, number])[],
   pad: number,
@@ -260,6 +286,36 @@ const recordActiveCoord = (box: number[], x: number, y: number): void => {
   if (y + 1 > box[3]!) box[3] = y + 1;
 };
 
+const acquireSdfBuffers = (
+  total: number,
+  trackSpine: boolean,
+  scratch: SdfScratchBuffers | undefined,
+  retainSdf: boolean,
+) => {
+  if (!scratch) {
+    return {
+      sdf: new Float32Array(total).fill(1e4),
+      coverage: new Float32Array(total),
+      gradX: new Float32Array(total),
+      gradY: new Float32Array(total),
+      spineT: trackSpine ? new Float32Array(total) : null,
+      spinePerp: trackSpine ? new Float32Array(total) : null,
+    };
+  }
+  if (trackSpine) {
+    scratch.spineT = (scratch.spineT ?? new Float32Array(total)).fill(0);
+    scratch.spinePerp = (scratch.spinePerp ?? new Float32Array(total)).fill(0);
+  }
+  return {
+    sdf: retainSdf ? new Float32Array(total).fill(1e4) : scratch.sdf.fill(1e4),
+    coverage: scratch.coverage.fill(0),
+    gradX: scratch.gradX.fill(0),
+    gradY: scratch.gradY.fill(0),
+    spineT: trackSpine ? scratch.spineT : null,
+    spinePerp: trackSpine ? scratch.spinePerp : null,
+  };
+};
+
 /**
  * Evaluates a full analytical SDF layer across its bounding box using 4x4 subpixel
  * supersampling on the boundary band, analytical edge gradients, and boolean clipping.
@@ -273,14 +329,15 @@ export const rasterizeSdfLayer = (
   inset = 0,
   feather = 0,
   trackSpine = false,
+  scratch?: SdfScratchBuffers,
+  retainSdf = false,
 ): RasterizedSdf => {
-  const total = width * height;
-  const sdf = new Float32Array(total).fill(1e4);
-  const coverage = new Float32Array(total);
-  const gradX = new Float32Array(total);
-  const gradY = new Float32Array(total);
-  const spineT = trackSpine ? new Float32Array(total) : null;
-  const spinePerp = trackSpine ? new Float32Array(total) : null;
+  const { sdf, coverage, gradX, gradY, spineT, spinePerp } = acquireSdfBuffers(
+    width * height,
+    trackSpine,
+    scratch,
+    retainSdf,
+  );
   const [x0, y0, x1, y1] = bounds;
   const box = [width, height, 0, 0];
   for (let y = y0; y < y1; y += 1) {
@@ -321,6 +378,8 @@ export const rasterizePartMaskSdf = (
   clipField: Float32Array | null = null,
   inset = 0,
   feather = 0,
+  scratch?: SdfScratchBuffers,
+  retainSdf = false,
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
   const sw = mask.width * scale;
@@ -339,5 +398,8 @@ export const rasterizePartMaskSdf = (
     clipField,
     inset,
     feather,
+    false,
+    scratch,
+    retainSdf,
   );
 };

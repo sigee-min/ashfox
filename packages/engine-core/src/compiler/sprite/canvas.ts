@@ -1,15 +1,12 @@
 import type {
-  SpriteDocument,
   SpriteGrain,
   SpriteLayer,
-  SpriteMask,
   SpritePatternSpec,
   SpriteShade,
 } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
-import type { RampLut } from './ramp';
 import type { RasterizedSdf } from './shapes';
 
 /** Rendering pass executed by the sprite painter. */
@@ -18,29 +15,55 @@ export type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
 /** Flat silhouette RGB color used during the silhouette inspection stage. */
 export const SILHOUETTE_RGB: readonly [number, number, number] = [221, 213, 198];
 
-/** Mutable RGBA buffer, per-layer SDF fields, and telemetry accumulated while painting layers. */
+/** Mutable RGBA buffer and optional evidence/telemetry accumulated while painting one stage. */
 export interface Canvas {
-  readonly doc: SpriteDocument;
   readonly width: number;
   readonly height: number;
-  readonly wrap: boolean;
   readonly stage: Stage;
-  readonly ramps: ReadonlyMap<string, RampLut>;
-  readonly masks: ReadonlyMap<string, SpriteMask>;
   readonly pixelCtx: PixelPaintContext;
   readonly rgba: Float32Array;
-  readonly evidence: (SpritePixelEvidence | null)[];
-  readonly layerSdfs: Map<string, Float32Array>;
+  readonly evidence: (SpritePixelEvidence | null)[] | null;
+  readonly baseTones: Float64Array | null;
+  readonly trackTelemetry: boolean;
   authoredPatternPixels: number;
   outlinePixels: number;
   hasRimHighlight: boolean;
   clipLayerCount: number;
   clipOverflowCount: number;
-  readonly materialsUsed: Set<string>;
+  readonly materialsUsed: Set<string> | null;
 }
 
-/** Writes or clears one pixel in the Float32Array RGBA buffer with Porter-Duff compositing. */
-export const writeRgbaCell = (
+/** Clears one pixel in the Float32Array RGBA buffer and its provenance/base-tone slot. */
+export const clearRgbaCell = (canvas: Canvas, x: number, y: number): void => {
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+  const idx = y * canvas.width + x;
+  const o = idx * 4;
+  canvas.rgba[o] = 0;
+  canvas.rgba[o + 1] = 0;
+  canvas.rgba[o + 2] = 0;
+  canvas.rgba[o + 3] = 0;
+  if (canvas.evidence) canvas.evidence[idx] = null;
+  else if (canvas.baseTones) canvas.baseTones[idx] = -2;
+};
+
+const recordPixelProvenance = (
+  canvas: Canvas,
+  idx: number,
+  alpha01: number,
+  force: boolean,
+  info: SpritePixelEvidence | null,
+  baseTone: number,
+): void => {
+  if (canvas.evidence) {
+    if (force || alpha01 >= 0.25 || canvas.evidence[idx] === null) canvas.evidence[idx] = info;
+    return;
+  }
+  if (canvas.baseTones && (force || alpha01 >= 0.25 || canvas.baseTones[idx] === -2)) {
+    canvas.baseTones[idx] = baseTone;
+  }
+};
+
+const writeRgbaCell = (
   canvas: Canvas,
   x: number,
   y: number,
@@ -49,30 +72,18 @@ export const writeRgbaCell = (
   b: number,
   alpha01: number,
   info: SpritePixelEvidence | null,
+  baseTone: number,
 ): void => {
-  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height || alpha01 <= 0) return;
   const idx = y * canvas.width + x;
-  if (info === null || alpha01 <= 0) {
-    if (info === null) {
-      const o = idx * 4;
-      canvas.rgba[o] = 0;
-      canvas.rgba[o + 1] = 0;
-      canvas.rgba[o + 2] = 0;
-      canvas.rgba[o + 3] = 0;
-      canvas.evidence[idx] = null;
-    }
-    return;
-  }
   if (canvas.stage === 'silhouette') {
     const a = alpha01 >= 0.5 ? 1 : alpha01;
     blendPixelOver(canvas.rgba, idx, SILHOUETTE_RGB[0], SILHOUETTE_RGB[1], SILHOUETTE_RGB[2], a);
-    canvas.evidence[idx] = info;
+    recordPixelProvenance(canvas, idx, alpha01, true, info, baseTone);
     return;
   }
   blendPixelOver(canvas.rgba, idx, r, g, b, alpha01);
-  if (alpha01 >= 0.25 || canvas.evidence[idx] === null) {
-    canvas.evidence[idx] = info;
-  }
+  recordPixelProvenance(canvas, idx, alpha01, false, info, baseTone);
 };
 
 /** Creates base per-pixel provenance metadata for a sprite layer. */
@@ -100,7 +111,7 @@ interface PaintSdfCtx {
   readonly shade: SpriteShade;
   readonly grain: SpriteGrain;
   readonly pattern: SpritePatternSpec | undefined;
-  readonly owner: SpritePixelEvidence;
+  readonly owner: SpritePixelEvidence | null;
   readonly overlayOnly: boolean;
   readonly layerAlpha: number;
   readonly clipOccupied: boolean;
@@ -110,6 +121,13 @@ interface PaintSdfCtx {
   readonly bw: number;
   readonly bh: number;
 }
+
+const readPrevBaseTone = (canvas: Canvas, idx: number): number | null => {
+  if (canvas.evidence) return canvas.evidence[idx]?.baseTone ?? null;
+  if (!canvas.baseTones) return null;
+  const raw = canvas.baseTones[idx]!;
+  return raw >= 0 ? raw : null;
+};
 
 const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
   const { canvas, region, partSpace } = ctx;
@@ -141,13 +159,15 @@ const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
     grain: ctx.grain,
     pattern: ctx.pattern,
     overlayOnly: ctx.overlayOnly,
-    prev: canvas.evidence[idx] ?? null,
+    prevBaseTone: readPrevBaseTone(canvas, idx),
     owner: ctx.owner,
   });
   if (!out) return;
-  if (out.usedPattern) canvas.authoredPatternPixels += 1;
-  canvas.materialsUsed.add(out.material);
-  writeRgbaCell(canvas, x, y, out.r, out.g, out.b, cellAlpha, out.evidence);
+  if (canvas.trackTelemetry) {
+    if (out.usedPattern) canvas.authoredPatternPixels += 1;
+    canvas.materialsUsed?.add(out.material);
+  }
+  writeRgbaCell(canvas, x, y, out.r, out.g, out.b, cellAlpha, out.evidence, out.baseTone);
 };
 
 /** Shades and writes every covered pixel of an analytical RasterizedSdf layer into the canvas. */
@@ -158,7 +178,7 @@ export const paintSdfRegion = (
   shade: SpriteShade,
   grain: SpriteGrain,
   pattern: SpritePatternSpec | undefined,
-  owner: SpritePixelEvidence,
+  owner: SpritePixelEvidence | null,
   overlayOnly = false,
   layerAlpha = 1,
   clipOccupied = false,

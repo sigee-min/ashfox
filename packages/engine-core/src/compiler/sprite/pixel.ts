@@ -10,6 +10,7 @@ export interface PixelPaintContext {
   readonly wrap: boolean;
   readonly shadeOnly: boolean;
   readonly silhouetteRgb: readonly [number, number, number] | null;
+  readonly trackEvidence: boolean;
   readonly ramps: ReadonlyMap<string, RampLut>;
 }
 
@@ -33,17 +34,18 @@ interface ShadedPixelInput {
   readonly grain: SpriteGrain;
   readonly pattern: SpritePatternSpec | undefined;
   readonly overlayOnly: boolean;
-  readonly prev: SpritePixelEvidence | null;
-  readonly owner: SpritePixelEvidence;
+  readonly prevBaseTone: number | null;
+  readonly owner: SpritePixelEvidence | null;
 }
 
 interface ShadedPixelResult {
   readonly r: number;
   readonly g: number;
   readonly b: number;
+  readonly baseTone: number;
   readonly material: string;
   readonly usedPattern: boolean;
-  readonly evidence: SpritePixelEvidence;
+  readonly evidence: SpritePixelEvidence | null;
 }
 
 const evalPixelPattern = (ctx: PixelPaintContext, input: ShadedPixelInput): PatternSample =>
@@ -92,6 +94,23 @@ const resolvePixelRgb = (
   return [r, g, b];
 };
 
+const buildPixelEvidence = (
+  ctx: PixelPaintContext,
+  owner: SpritePixelEvidence | null,
+  material: string,
+  base: number,
+  tone: number,
+): SpritePixelEvidence | null =>
+  ctx.trackEvidence && owner
+    ? {
+        ...owner,
+        material,
+        baseTone: base,
+        grainDelta: tone - base,
+        protected: false,
+      }
+    : null;
+
 /** Resolve continuous OKLab-interpolated RGB color and evidence for one shaded SDF pixel. */
 export const computeShadedPixel = (
   ctx: PixelPaintContext,
@@ -99,13 +118,13 @@ export const computeShadedPixel = (
 ): ShadedPixelResult | null => {
   const pat = evalPixelPattern(ctx, input);
   if (input.overlayOnly && !pat.active) return null;
-  if (input.overlayOnly && input.prev?.baseTone === 0 && input.pattern?.kind !== 'crack') {
+  if (input.overlayOnly && input.prevBaseTone === 0 && input.pattern?.kind !== 'crack') {
     return null;
   }
   const baseLut = ctx.ramps.get(input.materialId)!;
   const patLut = ctx.ramps.get(pat.material) ?? baseLut;
   const shaded = input.overlayOnly
-    ? { tone: input.prev?.baseTone ?? 2, specBoost: 0 }
+    ? { tone: input.prevBaseTone ?? 2, specBoost: 0 }
     : evaluateMaterialShade({
         shade: input.shade,
         x: input.shadeX ?? input.x,
@@ -131,14 +150,9 @@ export const computeShadedPixel = (
     r,
     g,
     b,
+    baseTone: base,
     material: pat.material,
     usedPattern: input.pattern !== undefined && input.pattern.kind !== 'solid',
-    evidence: {
-      ...input.owner,
-      material: pat.material,
-      baseTone: base,
-      grainDelta: tone - base,
-      protected: false,
-    },
+    evidence: buildPixelEvidence(ctx, input.owner, pat.material, base, tone),
   };
 };
