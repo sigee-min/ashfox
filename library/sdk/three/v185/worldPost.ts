@@ -30,18 +30,19 @@ export function resolvePostBloomForStage(
   stage?: string,
   urban = false,
 ): ResolvedStageBloom {
-  if (stage === 'night') {
-    return urban
-      ? {
-          bloomStrength: Math.max(spec.bloomStrength, 0.34),
-          bloomThreshold: Math.min(spec.bloomThreshold, 0.82),
-        }
-      : {
-          bloomStrength: Math.max(spec.bloomStrength, 0.22),
-          bloomThreshold: Math.min(spec.bloomThreshold, 0.96),
-        };
+  if (!urban) {
+    return {
+      bloomStrength: spec.bloomStrength,
+      bloomThreshold: spec.bloomThreshold,
+    };
   }
-  if (stage === 'golden_hour' && urban) {
+  if (stage === 'night') {
+    return {
+      bloomStrength: Math.max(spec.bloomStrength, 0.34),
+      bloomThreshold: Math.min(spec.bloomThreshold, 0.82),
+    };
+  }
+  if (stage === 'golden_hour') {
     return {
       bloomStrength: Math.max(spec.bloomStrength, 0.2),
       bloomThreshold: Math.min(spec.bloomThreshold, 1.05),

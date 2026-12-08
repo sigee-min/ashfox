@@ -110,8 +110,7 @@ interface FacadeWindow {
   readonly axis: 0 | 2;
   readonly sign: number;
   readonly face: CubeFaceDirection;
-  readonly modernUrban: boolean;
-  readonly groundFloor: boolean;
+  readonly tone: WorldWindowTone;
 }
 
 const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>();
@@ -137,9 +136,17 @@ function indexPlacementWindows(
     const face = faceForNormal(normal);
     const min: Vec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
     const max: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+    const tone: WorldWindowTone = modernUrban
+      ? classifyModernWindowTone(
+          (min[0] + max[0]) * 0.5,
+          (min[1] + max[1]) * 0.5,
+          (min[2] + max[2]) * 0.5,
+          opening.from[1] <= 4,
+        )
+      : 'amber';
     index.add(
       { minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] },
-      { min, max, axis, sign, face, modernUrban, groundFloor: opening.from[1] <= 4 },
+      { min, max, axis, sign, face, tone },
     );
   }
 }
@@ -158,6 +165,38 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   }
   FACADE_WINDOWS.set(product, index);
   return index;
+}
+
+/**
+ * Resolves the canonical occupancy & tone of an exterior facade window at world point `(x, y, z)`
+ * from its owning opening so fine LOD0 panes and coarse LOD1/LOD2 panels share one identity.
+ */
+export function resolveWindowToneAt(
+  product: WorldProduct,
+  worldX: number,
+  worldY: number,
+  worldZ: number,
+): WorldWindowTone {
+  const eps = 0.01;
+  const candidates = facadeWindows(product).query({
+    minX: worldX - eps,
+    maxX: worldX + eps,
+    minZ: worldZ - eps,
+    maxZ: worldZ + eps,
+  });
+  for (const w of candidates) {
+    if (
+      worldX >= w.min[0] - eps &&
+      worldX <= w.max[0] + eps &&
+      worldY >= w.min[1] - eps &&
+      worldY <= w.max[1] + eps &&
+      worldZ >= w.min[2] - eps &&
+      worldZ <= w.max[2] + eps
+    ) {
+      return w.tone;
+    }
+  }
+  return 'amber';
 }
 
 /** Projects window glow panels onto the containing coarse voxel's outer face. */
@@ -181,7 +220,7 @@ export function emitDistantWindows(
     maxZ: bounds.maxZ + stepM,
   });
   for (const window of candidates) {
-    const { min, max, axis, sign, face } = window;
+    const { min, max, axis, sign, face, tone } = window;
     const origin = axis === 0 ? originX : originZ;
     const center = (min[axis] + max[axis]) * 0.5;
     const cell = Math.floor((center - origin) / stepM);
@@ -190,17 +229,7 @@ export function emitDistantWindows(
     const high: [number, number, number] = [max[0] - 0.1, max[1] - 0.12, max[2] - 0.1];
     low[axis] = high[axis] = plane;
     const target =
-      window.modernUrban && windowTones
-        ? getWindowToneBuffer(
-            windowTones,
-            classifyModernWindowTone(
-              (min[0] + max[0]) * 0.5,
-              (min[1] + max[1]) * 0.5,
-              (min[2] + max[2]) * 0.5,
-              window.groundFloor,
-            ),
-          )
-        : windows;
+      tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
     emitChunkArchFace(target, WORLD_WINDOW_GLOW_LAYER, low, high, face, bounds);
   }
 }

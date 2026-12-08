@@ -1,4 +1,4 @@
-import type { CivilRegime } from '../../../../compiler/world/contract';
+import type { CivilRegime, WorldProduct } from '../../../../compiler/world/contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { WorldSettlementPalette } from '../../../../project/world/contract';
 import { emitChunkArchFace } from './worldArchTrims';
@@ -6,8 +6,8 @@ import { resolveAnyTileLayer, WORLD_GLASS_LAYER } from './worldAtlas';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 import {
-  classifyModernWindowTone,
   getWindowToneBuffer,
+  resolveWindowToneAt,
   type WindowToneBufferMap,
 } from './worldWindowLod';
 
@@ -44,6 +44,7 @@ const emitPane = (
   pane: SubVoxelEntry,
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  product?: WorldProduct,
   windowTones?: WindowToneBufferMap,
 ): void => {
   const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
@@ -56,10 +57,10 @@ const emitPane = (
   const bounds = { minX: x, maxX: x + 1, minZ: z, maxZ: z + 1 };
   const front = alongX ? 'south' : 'east';
   const back = alongX ? 'north' : 'west';
+  const tone =
+    product && windowTones ? resolveWindowToneAt(product, x + 0.5, y + 0.5, z + 0.5) : 'amber';
   const glassTarget =
-    frameLayer === ANODIZED_FRAME_LAYER && windowTones
-      ? getWindowToneBuffer(windowTones, classifyModernWindowTone(x, y, z, false))
-      : windows;
+    tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
   emitChunkArchFace(
     glassTarget,
     WORLD_GLASS_LAYER,
@@ -87,12 +88,14 @@ export const emitWorldGlass = (
   vol: ChunkVoxelVolume,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
+  product?: WorldProduct,
   windowTones?: WindowToneBufferMap,
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
-    if (voxel.layer === WORLD_GLASS_LAYER) emitPane(vol, voxel, terrain, windows, windowTones);
-    else opaque.push(voxel);
+    if (voxel.layer === WORLD_GLASS_LAYER) {
+      emitPane(vol, voxel, terrain, windows, product, windowTones);
+    } else opaque.push(voxel);
   }
   return { ...vol, subVoxels: opaque };
 };

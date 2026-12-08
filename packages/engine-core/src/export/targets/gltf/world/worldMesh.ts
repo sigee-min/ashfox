@@ -127,7 +127,7 @@ const emitFineVolumeMesh = (
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true);
-  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, windowTones), product, terrain);
+  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, product, windowTones), product, terrain);
   const trimCount = emitChunkArchTrims(product, terrain, windows, {
     minX: originX,
     maxX: originX + n * actualStep,

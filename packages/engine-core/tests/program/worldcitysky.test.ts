@@ -17,7 +17,9 @@ import {
   SDK_DEFAULT_GRADE_SPEC,
 } from '../../../../library/sdk/three/v185/tuning';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
+import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
   buildingRoleProfile,
@@ -33,7 +35,10 @@ import {
   buildWorldWindowMaterial,
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
-import { classifyModernWindowTone } from '../../src/export/targets/gltf/world/worldWindowLod';
+import {
+  classifyModernWindowTone,
+  resolveWindowToneAt,
+} from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
 import { ATMOSPHERE_DEFAULTS } from '../../src/project/world/parseBlocks';
 import { compileTestWorld } from '../support/world';
@@ -232,6 +237,47 @@ world modern_skyline_probe {
     `expected modern multi-tone window materials, got ${windowMatNames.join(', ')}`,
   );
 
+  // Verify single canonical occupancy/tone identity across fine LOD0 panes and coarse LOD1/2 openings.
+  let checkedOpenings = 0;
+  for (const settlement of hydrated.settlements) {
+    for (const placement of settlement.placements) {
+      const grid = hydrated.structures?.[placement.structure]?.grid;
+      if (!grid) continue;
+      const [dx, dy, dz] = structureFrameOffset(grid);
+      const ptAt = (x: number, y: number, z: number) =>
+        placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
+      for (const opening of grid.openings) {
+        if (
+          (opening.kind !== 'window' && opening.kind !== 'bay_window') ||
+          opening.connectsRooms?.length
+        )
+          continue;
+        const [f, t] = [opening.from, opening.to];
+        const a = ptAt(f[0], f[1], f[2]);
+        const b = ptAt(t[0] + 1, t[1] + 1, t[2] + 1);
+        const coarseTone = classifyModernWindowTone(
+          (a[0] + b[0]) * 0.5,
+          (a[1] + b[1]) * 0.5,
+          (a[2] + b[2]) * 0.5,
+          f[1] <= 4,
+        );
+        for (let lx = f[0]; lx <= t[0]; lx += 1) {
+          for (let ly = f[1]; ly <= t[1]; ly += 1) {
+            for (let lz = f[2]; lz <= t[2]; lz += 1) {
+              const p = ptAt(lx + 0.5, ly + 0.5, lz + 0.5);
+              assert.equal(resolveWindowToneAt(hydrated, p[0], p[1], p[2]), coarseTone);
+            }
+          }
+        }
+        checkedOpenings += 1;
+      }
+    }
+  }
+  assert.ok(
+    checkedOpenings >= 20,
+    `expected >= 20 checked multi-pane openings, got ${checkedOpenings}`,
+  );
+
   // 4. Colored non-flickering urban night point lights & maxLights = 16 pool.
   const streetProf = resolveUrbanNightLightProfile(
     'modern_streetlight',
@@ -250,11 +296,18 @@ world modern_skyline_probe {
       [i * 5, 0, i * 3],
       `ns_${i}`,
     );
-    assert.ok(p && p.flicker <= 0.02, 'neon flicker must be minimal');
+    assert.ok(p && p.flicker === 0, 'neon point light must stay completely steady (flicker === 0)');
     neonColors.add(p.color);
   }
   assert.deepEqual([...neonColors].sort(), ['#2ef2ff', '#ff4fd8', '#ffae33']);
 
+  const neonHoriz = resolveUrbanNightLightProfile(
+    'neon_sign_horizontal',
+    'neon_sign_horizontal',
+    [6, 0, 8],
+    'nsh_1',
+  );
+  assert.ok(neonHoriz && neonHoriz.flicker === 0);
   const vendProf = resolveUrbanNightLightProfile(
     'vending_machine',
     'vending_machine',
@@ -262,6 +315,39 @@ world modern_skyline_probe {
     'vm_1',
   );
   assert.ok(vendProf && vendProf.flicker === 0);
+
+  // Verify neon point light intensity stays steady across time ticks in worldLights.
+  const neonOnlyRoot = new THREE.Group();
+  const neonLighting = createWorldLighting(neonOnlyRoot, {
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [
+      {
+        id: 'steady_neon',
+        sourceKind: 'poi',
+        position: [0, 3, 0],
+        color: '#2ef2ff',
+        radius: 12,
+        intensity: 34,
+        flicker: neonHoriz.flicker,
+      },
+    ],
+    atmosphereProfile: 'modern_urban',
+    maxPointLights: 16,
+  });
+  const steadyCam = new THREE.PerspectiveCamera();
+  steadyCam.position.set(0, 3, 2);
+  steadyCam.updateMatrixWorld();
+  neonLighting.update(steadyCam, 0.1);
+  const neonLightObj = neonOnlyRoot
+    .getObjectByName('ashfoxWorldLights')!
+    .children.find((c) => c.visible) as THREE.PointLight;
+  const i0 = neonLightObj.intensity;
+  neonLighting.update(steadyCam, 0.37);
+  assert.equal(neonLightObj.intensity, i0, 'steady neon intensity must not oscillate');
+  neonLighting.update(steadyCam, 0.71);
+  assert.equal(neonLightObj.intensity, i0, 'steady neon intensity must remain constant');
 
   const syntheticLights = Array.from({ length: 18 }, (_, i) => ({
     id: `urban_light_${i}`,
@@ -347,6 +433,21 @@ world modern_skyline_probe {
   assert.ok(
     nightBloomUrban.bloomThreshold < noonBloom.bloomThreshold,
     'night neon bloom threshold lower',
+  );
+  // Nonurban / medieval and explicit custom caller grading settings must stay untouched at night.
+  const customSpec = { bloomStrength: 0.05, bloomThreshold: 1.8 };
+  assert.deepEqual(
+    resolvePostBloomForStage(customSpec, 'night', false),
+    customSpec,
+    'nonurban night must preserve explicit custom caller bloom settings',
+  );
+  assert.deepEqual(
+    resolvePostBloomForStage(SDK_DEFAULT_GRADE_SPEC, 'night', false),
+    {
+      bloomStrength: SDK_DEFAULT_GRADE_SPEC.bloomStrength,
+      bloomThreshold: SDK_DEFAULT_GRADE_SPEC.bloomThreshold,
+    },
+    'nonurban night must preserve default medieval bloom settings',
   );
 
   // Verify compileLivingWorldState directly on a modern settlement with urban props.

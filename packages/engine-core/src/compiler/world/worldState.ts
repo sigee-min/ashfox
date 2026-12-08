@@ -120,7 +120,7 @@ export const resolveUrbanNightLightProfile = (
       radius: 12,
       intensity: 34,
       yOffset: 3.2,
-      flicker: 0.02,
+      flicker: 0,
       shadow: false,
     };
   }
