@@ -10,7 +10,7 @@ import type { Quat } from '../../animation/contract';
 import { add3, mul3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
-import type { SceneNode } from '../../model/scene';
+import { nodeOrigin, type SceneNode } from '../../model/scene';
 import { obbCornersAndBounds, type AuditObb } from './primObb';
 
 export interface PosedTransform {
@@ -114,8 +114,6 @@ export const buildChannelLookup = (
   }
   return map;
 };
-
-const nodeOrigin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
 
 const resolveBoneWorld = (
   id: string,

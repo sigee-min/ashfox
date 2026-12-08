@@ -17,6 +17,7 @@ import {
   cubeGeometryPivot,
   cubeGeometryRotation,
   cubeUnrotatedBounds,
+  nodeOrigin,
   type CubeNode,
   type SceneGraph,
   type SceneNode,
@@ -56,7 +57,6 @@ export interface ModelColliderSet {
 
 const UNIT_SCALE = 1 / 16;
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
-const nodeOrigin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
 
 const isNodeVisible = (
   nodes: Readonly<Record<string, SceneNode>>,
