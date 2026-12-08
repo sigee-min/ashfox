@@ -207,17 +207,17 @@ for (const id of boxCubes) {
   assert.equal((doc.scene.nodes[id] as CubeNode).boxUv, true, `${id} fixture uses box UV`);
   assert.equal((restored.scene.nodes[id] as CubeNode).boxUv, true, `${id} keeps box UV`);
 }
-assert.deepEqual(Object.keys(adapted.deliveryAdaptation?.mirroredCubeUv ?? {}).sort(), boxCubes);
+assert.deepEqual(Object.keys(adapted.deliveryAdaptation?.mirroredCubes ?? {}).sort(), boxCubes);
 assert.throws(
   () =>
     canonicalProjectFromExportAdapter({
       ...adapted,
       deliveryAdaptation: {
         ...adapted.deliveryAdaptation,
-        mirroredCubeUv: { 'host/root/base': { boxUv: 'yes' } } as never,
+        mirroredCubes: { 'host/root/base': { boxUv: 'yes' } } as never,
       },
     }),
-  /mirroredCubeUv/,
+  /mirroredCubes/,
 );
 const pendingBundleChecks = (async () => {
   const resolveBlob = async () => null;

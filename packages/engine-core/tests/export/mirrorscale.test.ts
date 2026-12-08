@@ -11,6 +11,8 @@ import {
   type TransformChannel,
   type Vec3,
 } from '../../src/model';
+import { adaptProjectForExport, canonicalProjectFromExportAdapter } from '../../src/export/adapter';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
 import {
   bakeMirroredBoneFrames,
   unbakeMirroredBoneFrames,
@@ -168,7 +170,7 @@ const rig = chainRig(SIZE);
 const bake = bakeMirroredBoneFrames(rig);
 assert.deepEqual(bake.bakedBoneIds, mirroredIds(SIZE));
 assert.deepEqual(
-  Object.keys(bake.cubeUv),
+  Object.keys(bake.cubes),
   Array.from({ length: SIZE }, (_, i) => `cube_${boneId(i)}`),
 );
 for (let i = 0; i < SIZE; i += 1) {
@@ -187,7 +189,79 @@ for (let i = 0; i < SIZE; i += 1) {
     boneId(i),
   );
 }
-assert.deepEqual(unbakeMirroredBoneFrames(bake.document, bake.bakedBoneIds, bake.cubeUv), rig);
+assert.deepEqual(unbakeMirroredBoneFrames(bake.document, bake.bakedBoneIds, bake.cubes), rig);
+
+// Rounding and overflow: one cube under two nested mirrors, as an actor export sees it.
+const nestedPair = (pivots: readonly [number, number], from: Vec3, to: Vec3): ProjectDocument => {
+  const base = chainRig(2);
+  const nodes: Record<string, SceneNode> = {};
+  pivots.forEach((x, i) => {
+    const bone = chainBone(i);
+    const pivot: Vec3 = [x, 0, 0];
+    nodes[bone.id] = {
+      ...bone,
+      transform: { ...bone.transform, position: [0, 0, 0], pivot },
+      canonicalFrame: { ...bone.canonicalFrame!, origin: [...pivot] },
+    };
+    sealCanonicalBoneFrame(nodes[bone.id] as BoneNode);
+  });
+  const cube = chainCube(1);
+  nodes[cube.id] = {
+    ...cube,
+    transform: { ...cube.transform, rotation: [0, 0, 0], pivot: [0, 0, 0] },
+    bounds: { from, to },
+  };
+  return { ...base, scene: { ...base.scene, roots: [boneId(0)], nodes }, animations: {} };
+};
+const pairCubeId = `cube_${boneId(1)}`;
+const pairBounds = (document: ProjectDocument) =>
+  (document.scene.nodes[pairCubeId] as AxisCubeNode).bounds;
+
+// A flat box just above the validator's minimum span survives the delivery round trip exactly.
+const thin = nestedPair([0.1, 0], [0.9, 0, 0], [0.900001, 1, 0]);
+const actor = { target: 'bedrock', namespace: 'demo', modelPath: 'main' } as const;
+const thinDelivery = adaptProjectForExport(thin, actor);
+const validateActor = (document: typeof thinDelivery) =>
+  validateExportTarget(document, {
+    profileId: 'minecraft.bedrock',
+    errorMessage: 'Bedrock export rejected the rig.',
+  });
+assert.doesNotThrow(() => validateActor(thinDelivery));
+assert.deepEqual(thinDelivery.deliveryAdaptation?.mirroredBoneIds, [boneId(0), boneId(1)]);
+assert.deepEqual(pairBounds(canonicalProjectFromExportAdapter(thinDelivery)), pairBounds(thin));
+
+// The record never hides delivery geometry that changed after the fold.
+const thinCube = thinDelivery.scene.nodes[pairCubeId] as AxisCubeNode;
+const { from: thinFrom, to: thinTo } = thinCube.bounds;
+const collapsedCube: AxisCubeNode = {
+  ...thinCube,
+  bounds: { from: thinFrom, to: [thinFrom[0], thinTo[1], thinTo[2]] },
+};
+const collapsed = {
+  ...thinDelivery,
+  scene: {
+    ...thinDelivery.scene,
+    nodes: { ...thinDelivery.scene.nodes, [pairCubeId]: collapsedCube },
+  },
+};
+assert.throws(() => validateActor(collapsed), /must span at least two axes/);
+
+// The composed shift is -2e308, beyond the number range, while every folded coordinate is finite.
+const huge = nestedPair([5e307, 1.5e308], [1e308, 0, 0], [1.1e308, 1, 0]);
+const hugeBake = bakeMirroredBoneFrames(huge);
+const hugeBounds = pairBounds(hugeBake.document);
+for (const [actual, expected] of [
+  [hugeBounds.from[0], -1e308],
+  [hugeBounds.to[0], -9e307],
+] as const) {
+  assert.ok(Math.abs(actual / expected - 1) < 1e-12, `${actual} folds to ${expected}`);
+}
+const hugeRestored = unbakeMirroredBoneFrames(
+  hugeBake.document,
+  hugeBake.bakedBoneIds,
+  hugeBake.cubes,
+);
+assert.deepEqual(pairBounds(hugeRestored), pairBounds(huge));
 
 // An entity-space channel blocks every bone strictly above its target, and only those.
 const swing = rig.animations['swing']!;
@@ -214,7 +288,7 @@ assert.deepEqual(
 
 // Malformed input terminates with an explicit error.
 assert.throws(
-  () => unbakeMirroredBoneFrames(bake.document, [boneId(0), boneId(0)], bake.cubeUv),
+  () => unbakeMirroredBoneFrames(bake.document, [boneId(0), boneId(0)], bake.cubes),
   /not a folded bone/,
 );
 const cyclic = {
@@ -263,7 +337,7 @@ for (const size of [300, 3000]) {
     bake: countWork(deep, (counted) => void bakeMirroredBoneFrames(counted)),
     unbake: countWork(
       folded.document,
-      (counted) => void unbakeMirroredBoneFrames(counted, folded.bakedBoneIds, folded.cubeUv),
+      (counted) => void unbakeMirroredBoneFrames(counted, folded.bakedBoneIds, folded.cubes),
     ),
   };
   for (const [name, work] of Object.entries(passes)) {
@@ -273,7 +347,7 @@ for (const size of [300, 3000]) {
     assert.equal(work.frameSeals, size - 1 + (size / 3) * 2, `${name} ${size} frame seals`);
   }
   assert.deepEqual(
-    unbakeMirroredBoneFrames(folded.document, folded.bakedBoneIds, folded.cubeUv),
+    unbakeMirroredBoneFrames(folded.document, folded.bakedBoneIds, folded.cubes),
     deep,
   );
 }
