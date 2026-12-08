@@ -4,33 +4,14 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world';
 import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
-import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { parseWorldSource } from '../../src/project/world';
+import { MAX_STEP_M, solidSurface } from '../support/ground';
 import { TOWN_SRC, WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 
 type Xz = readonly [number, number];
 type LevelAt = (x: number, z: number) => number;
 type Settlement = WorldProduct['settlements'][number];
-
-const MAX_STEP_M = 1.05;
-
-/** Top of everything a walker can bump into: terrain, walls, stairs, shoulders and slabs. */
-const solidSurface = (w: WorldProduct): LevelAt => {
-  const tops = new Map<string, number>();
-  for (const b of w.civilBlocks ?? []) {
-    if (b.kind === 'foundation') continue;
-    const low = b.shape === 'stair' || (b.shape === 'slab' && b.half !== 'top');
-    const key = `${b.x},${b.z}`;
-    tops.set(key, Math.max(tops.get(key) ?? -Infinity, b.y + (low ? 0.5 : 1)));
-  }
-  const { heights, gridSize, size, chunkSize } = w.heightfield;
-  return (x, z) =>
-    Math.max(
-      sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z),
-      tops.get(`${Math.floor(x)},${Math.floor(z)}`) ?? -Infinity,
-    );
-};
 
 const laneSamples = (points: readonly (readonly number[])[]): readonly Xz[] =>
   points.flatMap((b, i): readonly Xz[] => {

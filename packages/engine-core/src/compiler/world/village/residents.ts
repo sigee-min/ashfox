@@ -1,0 +1,283 @@
+import type {
+  WorldCompiledPlacement,
+  WorldCompiledSettlement,
+  WorldVillageProp,
+} from '../contract';
+import { hash2d, type Xz } from './contract';
+import type { WorldLifeActivity, WorldLifeLoop, WorldResident, WorldTrade } from './lifeTypes';
+import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
+import { buildingRoleProfile, type YardKit } from './roles';
+import type { VillageWalk } from './walkGrid';
+
+/** Enough people to fill a market street without one behind every window. */
+const MAX_RESIDENTS = 24;
+const DOOR_DWELL_S = 20;
+
+const TRADES: Readonly<Record<YardKit, WorldTrade | null>> = {
+  cottage: 'villager',
+  shopfront: 'shopkeeper',
+  forge: 'smith',
+  inn: 'innkeeper',
+  farm: 'farmer',
+  civic: null,
+  none: null,
+};
+
+interface Pursuit {
+  readonly activity: WorldLifeActivity;
+  readonly dwellS: number;
+  readonly sides: Parameters<typeof cellsBeside>[2];
+  /** Seated people look the way the seat does; everyone else looks at what they are doing. */
+  readonly outward?: true;
+}
+
+const ALL_SIDES = ['front', 'left', 'right', 'back'] as const;
+const CHORE: Pursuit = { activity: 'chores', dwellS: 14, sides: ALL_SIDES };
+
+/** What a villager does at each kind of prop. */
+const PURSUITS: Readonly<Record<string, Pursuit>> = {
+  well: { activity: 'draw_water', dwellS: 12, sides: ALL_SIDES },
+  fountain: { activity: 'draw_water', dwellS: 12, sides: ALL_SIDES },
+  market_stall: { activity: 'browse', dwellS: 15, sides: ['front', 'left', 'right'] },
+  bench: { activity: 'sit', dwellS: 30, sides: ['front'], outward: true },
+  notice_board: { activity: 'read_notices', dwellS: 10, sides: ['front'] },
+  anvil: { activity: 'smith', dwellS: 40, sides: ALL_SIDES },
+  coal_pile: CHORE,
+  trough: CHORE,
+  woodpile: CHORE,
+  garden: CHORE,
+  laundry: CHORE,
+  crates: CHORE,
+  barrels: CHORE,
+  hay: CHORE,
+};
+const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
+  villager: ['garden', 'laundry', 'woodpile'],
+  farmer: ['hay', 'garden', 'woodpile'],
+  smith: ['anvil', 'coal_pile', 'trough'],
+  shopkeeper: ['crates', 'barrels'],
+  innkeeper: ['barrels', 'trough'],
+  guard: [],
+};
+
+class SettlementLife {
+  private readonly hub: LifeSpot['field'];
+  private readonly spots = new Map<string, readonly LifeSpot[]>();
+
+  constructor(
+    private readonly walk: VillageWalk,
+    private readonly props: readonly WorldVillageProp[],
+    doors: readonly number[],
+  ) {
+    this.hub = this.largestNeighbourhood(doors);
+  }
+
+  /** The connected streets most front doors open onto. */
+  private largestNeighbourhood(doors: readonly number[]): LifeSpot['field'] {
+    let best = this.walk.fieldTo(doors[0]!);
+    let count = doors.filter((d) => best.reaches(d)).length;
+    for (const door of doors) {
+      if (count * 2 >= doors.length) break;
+      const field = this.walk.fieldTo(door);
+      const n = doors.filter((d) => field.reaches(d)).length;
+      if (n > count) [best, count] = [field, n];
+    }
+    return best;
+  }
+
+  spotAt(cell: number, look: Omit<LifeSpot, 'cell' | 'field'>): LifeSpot | null {
+    if (!this.walk.isOpen(cell) || !this.hub.reaches(cell)) return null;
+    return { cell, ...look, field: this.walk.fieldTo(cell) };
+  }
+
+  private spotsOf(prop: WorldVillageProp): readonly LifeSpot[] {
+    const known = this.spots.get(prop.id);
+    if (known) return known;
+    const pursuit = PURSUITS[prop.kind];
+    const made = !pursuit
+      ? []
+      : cellsBeside(this.walk, prop, pursuit.sides).flatMap((cell) => {
+          const [x, , z] = this.walk.pointOf(cell);
+          const facingDeg = pursuit.outward
+            ? Math.round(prop.facingDeg)
+            : headingDeg([x, z], [prop.position[0], prop.position[2]]);
+          const { activity, dwellS } = pursuit;
+          return this.spotAt(cell, { activity, dwellS, facingDeg }) ?? [];
+        });
+    this.spots.set(prop.id, made);
+    return made;
+  }
+
+  /** The `turn`-th place in the village to pursue something, so neighbours spread out. */
+  public(kinds: readonly string[], turn: number): readonly LifeSpot[] {
+    const props = this.props.filter((p) => kinds.includes(p.kind));
+    const all = props.map((p) => this.spotsOf(p)).filter((s) => s.length > 0);
+    if (all.length === 0) return [];
+    const at = all[turn % all.length]!;
+    return [at[Math.floor(turn / all.length) % at.length]!];
+  }
+
+  /** Work waiting in one building's own yard. */
+  own(alias: string, kinds: readonly string[]): readonly LifeSpot[] {
+    return kinds.flatMap((kind) => {
+      const prop = this.props.find((p) => p.id.startsWith(`${kind}_${alias}_`));
+      return prop ? this.spotsOf(prop).slice(0, 1) : [];
+    });
+  }
+}
+
+const doorCell = (walk: VillageWalk, p: WorldCompiledPlacement): number =>
+  p.doorThreshold ? walk.cellAt(p.doorThreshold[0], p.doorThreshold[1]) : -1;
+
+const doorSpot = (
+  life: SettlementLife,
+  walk: VillageWalk,
+  p: WorldCompiledPlacement,
+): LifeSpot | null => {
+  const cell = doorCell(walk, p);
+  if (cell < 0) return null;
+  const facingDeg = (p.facingDeg + 180) % 360;
+  return life.spotAt(cell, { activity: 'door', dwellS: DOOR_DWELL_S, facingDeg });
+};
+
+const isNotNull = <T>(v: T | null): v is T => v !== null;
+
+const fieldSpots = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+  turn: number,
+): readonly LifeSpot[] => {
+  const plots = s.village?.farmPlots ?? [];
+  const plot = plots[turn % Math.max(1, plots.length)];
+  if (!plot) return [];
+  const reach = Math.max(1, Math.min(plot.size[0], plot.size[1]) * 0.25);
+  return [
+    [reach, 0],
+    [0, reach],
+    [-reach, -reach],
+  ]
+    .map(([dx, dz]) =>
+      life.spotAt(walk.cellAt(plot.center[0] + dx!, plot.center[1] + dz!), {
+        activity: 'tend_field',
+        dwellS: 25,
+        facingDeg: Math.round(plot.facingDeg),
+      }),
+    )
+    .filter(isNotNull);
+};
+
+interface Household {
+  readonly home: LifeSpot;
+  readonly alias: string;
+  readonly trade: WorldTrade;
+  readonly turn: number;
+}
+
+/** Morning chores and water, a day's work with errands, then an evening out; nights are indoors. */
+const dailyLoops = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+  tavern: LifeSpot | null,
+  { home, alias, trade, turn }: Household,
+): readonly WorldLifeLoop[] => {
+  const work = life.own(alias, YARD_WORK[trade]);
+  const fields = trade === 'farmer' ? fieldSpots(s, walk, life, turn) : [];
+  const water = life.public(['well', 'fountain'], turn);
+  const errands = life.public(turn % 3 === 2 ? ['notice_board'] : ['market_stall'], turn);
+  const rest = life.public(['bench'], turn);
+  const evening = tavern && trade !== 'innkeeper' && turn % 3 !== 1 ? [tavern, ...rest] : rest;
+  return [
+    traceLoop(walk, ['dawn'], home, [...water, ...work.slice(0, 1)]),
+    traceLoop(walk, ['noon'], home, [...work, ...fields, ...errands, ...rest.slice(turn % 2)]),
+    traceLoop(walk, ['golden_hour'], home, [...work.slice(0, 1), ...evening]),
+  ].filter(isNotNull);
+};
+
+const WATCH_POSTS = 4;
+
+/** Gates and street ends in order around the village, so a patrol circles it. */
+const watchRound = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+  life: SettlementLife,
+): readonly LifeSpot[] => {
+  const [cx, cz] = s.village!.plazaCenter;
+  const ends = s
+    .village!.lanes.filter((l) => !l.targetAlias && l.points.length > 0)
+    .flatMap((l): readonly Xz[] =>
+      [l.points[0]!, l.points[l.points.length - 1]!].map(([x, , z]) => [x, z]),
+    );
+  const angle = ([x, z]: Xz): number => Math.atan2(z - cz, x - cx);
+  const far = ([x, z]: Xz): number => Math.hypot(x - cx, z - cz);
+  const posts: Xz[] = [];
+  for (const p of [...ends].sort((a, b) => far(b) - far(a) || angle(a) - angle(b))) {
+    if (posts.length >= WATCH_POSTS || far(p) < s.village!.plazaRadius) break;
+    if (posts.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 12)) continue;
+    posts.push(p);
+  }
+  return posts
+    .sort((a, b) => angle(a) - angle(b))
+    .map((p) =>
+      life.spotAt(walk.cellAt(p[0], p[1]), {
+        activity: 'watch',
+        dwellS: 12,
+        facingDeg: headingDeg([cx, cz], p),
+      }),
+    )
+    .filter(isNotNull);
+};
+
+const GUARD_POSTS: ReadonlySet<string> = new Set(['watchtower', 'keep', 'gate']);
+
+const homesOf = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] => {
+  const homes = s.placements.filter(
+    (p) => p.role !== 'barn' && p.role !== 'mill' && TRADES[buildingRoleProfile(p.role).yard],
+  );
+  // Trades first; beyond the limit, chance picks which cottages stay quiet.
+  const rank = (p: WorldCompiledPlacement): number =>
+    (p.role === 'dwelling' || p.role === 'row_house' ? 1 : 0) +
+    hash2d(p.position[0], p.position[2], 701) * 0.9;
+  return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESIDENTS);
+};
+
+/** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
+export const planResidents = (
+  s: WorldCompiledSettlement,
+  walk: VillageWalk,
+): readonly WorldResident[] => {
+  const doors = s.placements.map((p) => doorCell(walk, p)).filter((c) => walk.isOpen(c));
+  if (!s.village || doors.length === 0) return [];
+  const life = new SettlementLife(walk, s.village.props, doors);
+  const inn = s.placements.find((p) => p.role === 'inn');
+  const tavern = inn ? doorSpot(life, walk, inn) : null;
+  const person = (
+    p: WorldCompiledPlacement,
+    trade: WorldTrade,
+    loops: readonly WorldLifeLoop[],
+  ): readonly WorldResident[] =>
+    loops.length === 0
+      ? []
+      : [{ id: `resident_${s.name}_${p.alias}`, settlement: s.name, home: p.alias, trade, loops }];
+  const folk = homesOf(s).flatMap((p, turn) => {
+    const home = doorSpot(life, walk, p);
+    if (!home) return [];
+    const trade = TRADES[buildingRoleProfile(p.role).yard]!;
+    return person(
+      p,
+      trade,
+      dailyLoops(s, walk, life, tavern, { home, alias: p.alias, trade, turn }),
+    );
+  });
+  const posts = s.placements.filter((p) => p.role && GUARD_POSTS.has(p.role));
+  const guards = posts.slice(0, 2).flatMap((p, i) => {
+    const home = doorSpot(life, walk, p);
+    if (!home) return [];
+    const round = watchRound(s, walk, life);
+    const rounds = i === 0 ? round : [...round].reverse();
+    const loop = traceLoop(walk, ['dawn', 'noon', 'golden_hour', 'night'], home, rounds);
+    return person(p, 'guard', loop ? [loop] : []);
+  });
+  return [...folk, ...guards];
+};

@@ -418,6 +418,12 @@ export const compileWorld = (
       compiled.feat.landmarks,
       compiled.feat.caves,
       structures,
+      {
+        heightfield: play.heightfield,
+        settlements: compiled.settlements,
+        bridges: compiled.feat.bridges,
+        civilBlocks: compiled.civil.civilBlocks,
+      },
     ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,

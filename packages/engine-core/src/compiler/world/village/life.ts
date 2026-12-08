@@ -1,0 +1,66 @@
+import { round2 } from '@ashfox/internal-contracts';
+import type { WorldCompiledSettlement } from '../contract';
+import type { WorldWalkContext } from '../walkability';
+import { planAnimals } from './fauna';
+import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
+import { planResidents } from './residents';
+import { collectSmoke, type LitBuilding } from './smoke';
+import { collectSoundZones } from './soundscape';
+import { createVillageWalk } from './walkGrid';
+
+const FLOCK_CLEARANCE_M = 6;
+
+/** Birds wheel around the tallest roof, well above it. */
+const birdsOver = (
+  s: WorldCompiledSettlement,
+  buildings: readonly LitBuilding[],
+): readonly WorldBirdFlock[] => {
+  const roofOf = ({ placement: p, grid }: LitBuilding): number =>
+    p.padElevation + grid.size[1] + (grid.originY ?? 0);
+  const tallest = buildings.reduce<LitBuilding | null>(
+    (a, b) => (a && roofOf(a) >= roofOf(b) ? a : b),
+    null,
+  );
+  if (!tallest) return [];
+  const [x, , z] = tallest.placement.position;
+  return [
+    {
+      id: `flock_${s.name}`,
+      settlement: s.name,
+      center: [round2(x), round2(roofOf(tallest) + FLOCK_CLEARANCE_M), round2(z)],
+      radius: round2(Math.min(26, Math.max(10, s.radius * 0.4))),
+      count: Math.min(14, 5 + Math.floor(buildings.length / 2)),
+      stages: ['dawn', 'noon', 'golden_hour'],
+    },
+  ];
+};
+
+/**
+ * Everything that moves, smokes or sounds in the compiled settlements. Each entry is anchored to a
+ * building, prop or field that exists, so a village without a fire has no smoke.
+ */
+export const compileWorldLife = (
+  walkCtx: WorldWalkContext,
+  buildingsOf: (s: WorldCompiledSettlement) => readonly LitBuilding[],
+): WorldLifeState | undefined => {
+  const parts = walkCtx.settlements.map((s) => {
+    const buildings = buildingsOf(s);
+    const walk = createVillageWalk(walkCtx, s);
+    const animals = planAnimals(s, walk);
+    return {
+      smoke: collectSmoke(s, buildings),
+      soundZones: collectSoundZones(s, buildings, animals),
+      residents: planResidents(s, walk),
+      animals,
+      flocks: birdsOver(s, buildings),
+    };
+  });
+  if (parts.length === 0) return undefined;
+  return {
+    smoke: parts.flatMap((p) => p.smoke),
+    soundZones: parts.flatMap((p) => p.soundZones),
+    residents: parts.flatMap((p) => p.residents),
+    animals: parts.flatMap((p) => p.animals),
+    flocks: parts.flatMap((p) => p.flocks),
+  };
+};

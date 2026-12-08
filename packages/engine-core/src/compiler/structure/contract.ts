@@ -140,6 +140,8 @@ export interface StructureGrid {
   readonly roofCount: number;
   readonly dormerCount: number;
   readonly chimneyCount: number;
+  /** Highest full block of each chimney stack, at one cell of it. */
+  readonly chimneyTops?: readonly IntVec3[];
   readonly semanticStats: StructureSemanticStats;
   readonly stairs?: readonly StructureStairMeta[];
   readonly intentionalBreaches?: readonly IntVec3[];
