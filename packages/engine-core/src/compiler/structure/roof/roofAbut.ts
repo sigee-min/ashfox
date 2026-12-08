@@ -1,6 +1,6 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
 import { withStairFacing } from '../ops/octagon';
+import { isStairOrSlab } from './blockShape';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 import { resolveSolidRoofBacking } from './roofValley';
 
@@ -8,11 +8,6 @@ export interface AbuttingGableEnds {
   readonly abutMin: boolean;
   readonly abutMax: boolean;
 }
-
-const isStairOrSlab = (state: string): boolean => {
-  const name = parseBlockState(state).name;
-  return name.endsWith('_stairs') || name.endsWith('_slab');
-};
 
 /** Detects whether either gable end abuts an existing higher or same-base roof. */
 export const detectAbuttingGableEnds = (

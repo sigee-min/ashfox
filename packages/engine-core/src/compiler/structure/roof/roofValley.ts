@@ -7,6 +7,7 @@ import {
 import { withStairFacing } from '../ops/octagon';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
 import { solidBlockForStair } from '../tiles/stairSolid';
+import { isStairOrSlab } from './blockShape';
 
 const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'west',
@@ -32,11 +33,6 @@ const CARDINAL_OFFSETS: readonly [number, number][] = [
 const readFacing = (props: Readonly<Record<string, string>>): CardinalFacing => {
   const f = props.facing;
   return f === 'south' || f === 'east' || f === 'west' ? f : 'north';
-};
-
-const isStairOrSlab = (state: string): boolean => {
-  const name = parseBlockState(state).name;
-  return name.endsWith('_stairs') || name.endsWith('_slab');
 };
 
 const isBottomRoofBlock = (state: string): boolean => {
