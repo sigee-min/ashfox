@@ -24,6 +24,7 @@ import type {
   WorldWaypointRef,
   WorldZoneSpec,
 } from './contract';
+import { WORLD_MAX_REGIONS } from './limits';
 import {
   ATMOSPHERE_DEFAULTS,
   parseAtmosphereBlock,
@@ -102,7 +103,15 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     if (draft.atmosphere) failWorld(draft.file, stmt.span, 'single atmosphere block', 'duplicate');
     draft.atmosphere = parseAtmosphereBlock(stmt, draft.file);
   },
-  region: (stmt, draft) =>
+  region: (stmt, draft) => {
+    if (draft.regions.length >= WORLD_MAX_REGIONS) {
+      failWorld(
+        draft.file,
+        stmt.span,
+        `at most ${WORLD_MAX_REGIONS} region blocks per world`,
+        `region block ${draft.regions.length + 1}`,
+      );
+    }
     addUniqueItem(
       draft.regions,
       draft.names.regions,
@@ -110,7 +119,8 @@ const NAMED_BLOCK_HANDLERS: Readonly<
       'region',
       draft.file,
       stmt.span,
-    ),
+    );
+  },
   settlement: (stmt, draft) =>
     addUniqueItem(
       draft.settlements,

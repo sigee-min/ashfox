@@ -26,6 +26,14 @@ export const WORLD_TERRAIN_SIZE_MAX = WORLD_HORIZON_MAX_COLUMNS * worldHorizonSt
 export const WORLD_GRID_MAX_SAMPLES = 1025;
 
 /**
+ * Authored `region` blocks per world. Field generation evaluates every region at every heightfield
+ * sample, so this bounds that work to `WORLD_GRID_MAX_SAMPLES ** 2 * WORLD_MAX_REGIONS` landform
+ * and climate evaluations. Measured at the full grid: 16 overlapping fully warped archipelagos, the
+ * costliest landform, compile in about 32 s of CPU time, well inside the 300 s build timeout.
+ */
+export const WORLD_MAX_REGIONS = 16;
+
+/**
  * Bound for every authored world height (elevations, sea level, ocean floor, landmarks).
  * Riser geometry grows with height, so the bound also caps riser quads per column.
  */
