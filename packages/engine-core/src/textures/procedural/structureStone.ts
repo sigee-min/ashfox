@@ -150,6 +150,19 @@ export const sampleBricks: StructureTileFn = (u, v, seed) =>
     baseSeed: 4703,
   });
 
+export const sampleUrbanBrick: StructureTileFn = (u, v, seed) =>
+  sampleMasonryCourse(u, v, seed, {
+    dark: hex('#63352c'),
+    mid: hex('#784237'),
+    light: hex('#8c5043'),
+    mortar: hex('#575552'),
+    courses: 6,
+    cols: 3,
+    mortarWidth: 0.044,
+    roughBase: 0.86,
+    baseSeed: 4729,
+  });
+
 export const sampleRedNetherBricks: StructureTileFn = (u, v, seed) =>
   sampleMasonryCourse(u, v, seed, {
     dark: hex('#461315'),

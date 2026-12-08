@@ -39,6 +39,15 @@ import {
   sampleRiverbedPebble,
   sampleVolcanicAsh,
 } from './stone';
+import {
+  sampleAsphaltCrosswalk,
+  sampleAsphaltLaneDashed,
+  sampleCurbStone,
+  sampleManholeCover,
+  sampleSidewalkPaver,
+  sampleStormDrainGrate,
+  sampleTreeGrate,
+} from './urban';
 
 export type { ProceduralSurface };
 
@@ -62,7 +71,34 @@ const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   alpine_rock: { sample: sampleAlpineRock, metallic: 0, region: 'rock', aoStrength: 1.0 },
   cobble_road: { sample: sampleCobbleRoad, metallic: 0, region: 'cobble', aoStrength: 1.1 },
   asphalt_road: { sample: sampleAsphaltRoad, metallic: 0, region: 'asphalt', aoStrength: 0.75 },
+  asphalt_lane_dashed: {
+    sample: sampleAsphaltLaneDashed,
+    metallic: 0,
+    region: 'asphalt_lane',
+    aoStrength: 0.75,
+  },
+  asphalt_crosswalk: {
+    sample: sampleAsphaltCrosswalk,
+    metallic: 0,
+    region: 'asphalt_crosswalk',
+    aoStrength: 0.75,
+  },
   concrete_slab: { sample: sampleConcreteSlab, metallic: 0, region: 'concrete', aoStrength: 0.8 },
+  sidewalk_paver: {
+    sample: sampleSidewalkPaver,
+    metallic: 0,
+    region: 'sidewalk',
+    aoStrength: 0.85,
+  },
+  curb_stone: { sample: sampleCurbStone, metallic: 0, region: 'curb', aoStrength: 0.9 },
+  storm_drain_grate: {
+    sample: sampleStormDrainGrate,
+    metallic: 0.55,
+    region: 'storm_drain',
+    aoStrength: 1.0,
+  },
+  manhole_cover: { sample: sampleManholeCover, metallic: 0.6, region: 'manhole', aoStrength: 1.0 },
+  tree_grate: { sample: sampleTreeGrate, metallic: 0.45, region: 'tree_grate', aoStrength: 0.95 },
   bridge_arch: { sample: sampleBridgeArch, metallic: 0, region: 'masonry', aoStrength: 1.05 },
   riverbed_pebble: {
     sample: sampleRiverbedPebble,

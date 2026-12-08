@@ -1,12 +1,24 @@
+import type { CivilRegime } from '../../../../compiler/world/contract';
 import type { Vec3 } from '../../../../model/identity';
+import type { WorldSettlementPalette } from '../../../../project/world/contract';
 import { emitChunkArchFace } from './worldArchTrims';
 import { resolveAnyTileLayer, WORLD_GLASS_LAYER } from './worldAtlas';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 
-const FRAME_LAYER = resolveAnyTileLayer('timber_trim');
+const TIMBER_FRAME_LAYER = resolveAnyTileLayer('timber_trim');
+const ANODIZED_FRAME_LAYER = resolveAnyTileLayer('arch_anodized_metal');
 const GLASS_INSET = 1 / 16;
 const BAR_HALF = 1 / 32;
+
+/** Resolves window mullion frame layer from the owning settlement regime and palette. */
+export const resolveWindowFrameLayerForRegime = (
+  regime?: CivilRegime,
+  palette?: WorldSettlementPalette,
+): number =>
+  regime === 'modern_urban' || palette === 'concrete_glass' || palette === 'modular_alloy'
+    ? ANODIZED_FRAME_LAYER
+    : TIMBER_FRAME_LAYER;
 
 const paneRunsAlongX = (vol: ChunkVoxelVolume, pane: SubVoxelEntry): boolean => {
   const { x, y, z } = pane;
@@ -28,6 +40,7 @@ const emitPane = (
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
 ): void => {
+  const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
   const alongX = paneRunsAlongX(vol, pane);
   const x = vol.originX + pane.x * vol.stepM;
   const y = vol.minY + pane.y * vol.stepY;
@@ -47,8 +60,8 @@ const emitPane = (
   ]) {
     const low = point(u0!, v0!, 0.5 - GLASS_INSET);
     const high = point(u1!, v1!, 0.5 + GLASS_INSET);
-    emitChunkArchFace(opaque, FRAME_LAYER, low, high, front, bounds);
-    emitChunkArchFace(opaque, FRAME_LAYER, low, high, back, bounds);
+    emitChunkArchFace(opaque, frameLayer, low, high, front, bounds);
+    emitChunkArchFace(opaque, frameLayer, low, high, back, bounds);
   }
 };
 

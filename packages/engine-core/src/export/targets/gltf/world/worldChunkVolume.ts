@@ -27,7 +27,9 @@ export type SubVoxelKind =
   | 'trapdoor'
   | 'lantern'
   | 'carpet'
-  | 'vine';
+  | 'vine'
+  | 'curb'
+  | 'drain';
 
 export interface SubVoxelEntry {
   readonly x: number;
@@ -38,6 +40,7 @@ export interface SubVoxelEntry {
   readonly facing: 0 | 90 | 180 | 270;
   readonly half: 'bottom' | 'top';
   readonly connMask: number;
+  readonly frameLayer?: number;
 }
 
 export interface ChunkVoxelVolume {
@@ -55,6 +58,7 @@ export interface ChunkVoxelVolume {
   readonly skyLight: Uint8Array;
   readonly wetCol: Uint8Array;
   readonly colTops: Int32Array;
+  readonly topRot90?: Uint8Array;
   readonly subVoxels: SubVoxelEntry[];
   readonly subMap: Map<number, number>;
   readonly overhangColliders: OverhangColliderBox[];
@@ -236,6 +240,7 @@ const createEmptyVolume = (
     skyLight: new Uint8Array(cells),
     wetCol: new Uint8Array(stride * stride),
     colTops: new Int32Array(stride * stride),
+    topRot90: new Uint8Array(stride * stride),
     subVoxels: [],
     subMap: new Map<number, number>(),
     overhangColliders: [],
@@ -432,6 +437,7 @@ const stampColumn = (
   const pIdx = (cz + 1) * vol.stride + (cx + 1);
   vol.colTops[pIdx] = colTop;
   vol.wetCol[pIdx] = isWetColumn(scratch.heights[cIdx]!, scratch.waterTops[cIdx]!) ? 1 : 0;
+  if (vol.topRot90) vol.topRot90[pIdx] = isHalo ? 0 : (scratch.flags[cIdx]! & 16) !== 0 ? 1 : 0;
   const [cxW, czW] = [wx + 0.5 * vol.stepM, wz + 0.5 * vol.stepM];
   if (!isHalo && hasBuildings && isBuriedInsideBuildingFootprint(product, cxW, czW, colTop)) {
     return;

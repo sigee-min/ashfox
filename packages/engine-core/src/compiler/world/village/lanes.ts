@@ -19,7 +19,13 @@ import {
   gradeLaneOneBlockSteps,
 } from './curbing';
 import { buildVillageFootprintMask, sealPlacementPads } from './padSeal';
-import { keepRoadway, laneSurfaceOf, repavePlaza, repaveStreetOrder } from './paving';
+import {
+  keepRoadway,
+  laneSurfaceOf,
+  repavePlaza,
+  repaveStreetOrder,
+  stampModernUrbanRoadMarkings,
+} from './paving';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
 
 const resolveLockedStripElevs = (
@@ -444,8 +450,9 @@ export const reassertVillagePlazaSurface = (
   repaveStreetOrder(village, lanes, env, mask);
   roadway.restore();
   repavePlaza(village, env, mask);
+  stampModernUrbanRoadMarkings(village, lanes, env, mask);
   for (const lane of lanes) bakeLaneCurbBorders(village, lane, env, mask);
-  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask);
+  for (const entry of village.entries) bakeEntryForecourt(entry, env, mask, village.regime);
 };
 
 /** Bakes hierarchical street graph edges & short door connections directly onto terrain buffers. */

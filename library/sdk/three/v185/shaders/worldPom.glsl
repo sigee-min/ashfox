@@ -82,6 +82,9 @@ uniform float uAshfoxPomEnable;
 uniform float uAshfoxPomScale;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
+uniform int uAshfoxEmissiveCount;
+uniform float uAshfoxEmissiveLayers[8];
+uniform vec3 uAshfoxEmissiveColors[8];
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
 varying vec2 vAshfoxTerrainUv;
@@ -167,4 +170,14 @@ vec3 nonPerturbedNormal = normal;
 #include <aomap_fragment>
 if (uAshfoxHasOrmhArr > 0.5) {
   reflectedLight.indirectDiffuse *= mix(1.0, ashfoxOrmh.r, 0.55);
+}
+
+// @section arr_emissive_frag
+#include <emissivemap_fragment>
+for (int i = 0; i < 8; i++) {
+  if (i >= uAshfoxEmissiveCount) break;
+  if (abs(ashfoxArrLayer - uAshfoxEmissiveLayers[i]) < 0.25) {
+    totalEmissiveRadiance += uAshfoxEmissiveColors[i] * diffuseColor.rgb;
+    break;
+  }
 }

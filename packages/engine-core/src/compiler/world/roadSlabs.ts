@@ -71,13 +71,18 @@ const nearestGridIdx = (input: RoadSlabsInput, wx: number, wz: number): number =
   return gz * input.gridSize + gx;
 };
 
+const ASPHALT_SLOPE_SURFACES = new Set([5, 7, 8, 12, 14, 15]);
+const CONCRETE_SLOPE_SURFACES = new Set([6, 9, 10, 11, 13]);
+
 const resolveRoadSlopeTile = (surfaceIdx: number, maskVal: number): WorldZ3TileRole => {
   if (surfaceIdx === 1) return maskVal >= 0.6 ? 'dirt_path' : 'dirt';
   if (surfaceIdx === 2) return 'bridge_arch';
   if (surfaceIdx === 3) return maskVal >= 0.6 ? 'riverbed_pebble' : 'dirt_path';
   if (surfaceIdx === 4) return maskVal >= 0.6 ? 'beach_sand' : 'dirt_path';
-  if (surfaceIdx === 5) return maskVal >= 0.72 ? 'asphalt_road' : 'concrete_slab';
-  if (surfaceIdx === 6) return 'concrete_slab';
+  if (ASPHALT_SLOPE_SURFACES.has(surfaceIdx)) {
+    return maskVal >= 0.72 ? 'asphalt_road' : 'concrete_slab';
+  }
+  if (CONCRETE_SLOPE_SURFACES.has(surfaceIdx)) return 'concrete_slab';
   return maskVal >= 0.52 ? 'cobble_road' : 'bridge_arch';
 };
 

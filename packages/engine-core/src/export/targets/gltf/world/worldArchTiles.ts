@@ -34,6 +34,14 @@ export const ARCH_SURFACE_ROLES = [
   'arch_glass',
   'arch_lantern',
   'arch_soul_lantern',
+  'arch_concrete_raw',
+  'arch_concrete_panel',
+  'arch_anodized_metal',
+  'arch_corrugated_steel',
+  'arch_brick_urban',
+  'arch_neon_cyan',
+  'arch_neon_magenta',
+  'arch_neon_amber',
 ] as const;
 
 export type ArchSurfaceRole = (typeof ARCH_SURFACE_ROLES)[number];
@@ -70,6 +78,14 @@ const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
   arch_glass: 'glass',
   arch_lantern: 'lantern',
   arch_soul_lantern: 'soul_lantern',
+  arch_concrete_raw: 'gray_concrete',
+  arch_concrete_panel: 'light_gray_concrete',
+  arch_anodized_metal: 'anodized_metal',
+  arch_corrugated_steel: 'corrugated_steel',
+  arch_brick_urban: 'urban_brick',
+  arch_neon_cyan: 'scifi_led_cyan',
+  arch_neon_magenta: 'scifi_led_magenta',
+  arch_neon_amber: 'scifi_led_amber',
 };
 
 /** Maps any structure/civil tile identifier onto a canonical world/arch atlas tile name. */
@@ -83,8 +99,8 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   deepslate_bricks: 'arch_deepslate_brick',
   deepslate_tiles: 'arch_deepslate_tile',
   plaster_white: 'arch_plaster_clean',
-  white_concrete: 'arch_plaster_clean',
-  light_gray_concrete: 'arch_plaster_clean',
+  white_concrete: 'arch_concrete_panel',
+  light_gray_concrete: 'arch_concrete_panel',
   smooth_quartz: 'arch_plaster_clean',
   plaster_cream: 'arch_plaster_warm',
   spruce_log_side: 'arch_timber_frame',
@@ -106,13 +122,21 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   terracotta: 'arch_terracotta',
   hay_side: 'arch_roof_thatch',
   bricks: 'arch_chimney_brick',
+  urban_brick: 'arch_brick_urban',
   red_nether_bricks: 'arch_chimney_brick',
   polished_andesite: 'arch_flagstone',
   stone: 'arch_flagstone',
   smooth_stone: 'arch_flagstone',
-  gray_concrete: 'arch_flagstone',
-  black_concrete: 'dark_basalt',
+  gray_concrete: 'arch_concrete_raw',
+  black_concrete: 'arch_concrete_raw',
   cyan_concrete: 'arch_flagstone',
+  anodized_mullion: 'arch_anodized_metal',
+  anodized_metal: 'arch_anodized_metal',
+  brushed_metal: 'arch_anodized_metal',
+  corrugated_steel: 'arch_corrugated_steel',
+  scifi_led_cyan: 'arch_neon_cyan',
+  scifi_led_magenta: 'arch_neon_magenta',
+  scifi_led_amber: 'arch_neon_amber',
   oak_door: 'arch_door_oak',
   oak_trapdoor: 'arch_door_oak',
   spruce_door: 'arch_shutter_wood',
@@ -148,6 +172,18 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   leaves: 'prop_leaf_broad',
 };
 
+export interface ArchEmissiveSpec {
+  readonly rgb: readonly [number, number, number];
+  readonly intensity: number;
+}
+
+/** Emissive channel contract for self-lit architectural atlas roles (neon signage). */
+export const ARCH_ROLE_EMISSIVE: Readonly<Partial<Record<ArchSurfaceRole, ArchEmissiveSpec>>> = {
+  arch_neon_cyan: { rgb: [0.3, 0.91, 1.0], intensity: 2.2 },
+  arch_neon_magenta: { rgb: [1.0, 0.3, 0.84], intensity: 2.2 },
+  arch_neon_amber: { rgb: [1.0, 0.67, 0.22], intensity: 2.0 },
+};
+
 interface ArchTileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
@@ -155,6 +191,7 @@ interface ArchTileSurface {
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: number;
+  readonly emissive?: ArchEmissiveSpec;
   readonly regions: readonly string[];
   readonly authored: { readonly height: boolean; readonly roughness: boolean };
 }
@@ -181,6 +218,7 @@ export const synthesizeArchTileSurface = (
     rgba[i * 4 + 3] = role === 'arch_glass' ? raw.rgba[i * 4 + 3]! : 255;
   }
   const spec = STRUCTURE_TILE_SPECS[specId]!;
+  const emissive = ARCH_ROLE_EMISSIVE[role];
   return {
     size,
     rgba,
@@ -188,6 +226,7 @@ export const synthesizeArchTileSurface = (
     ao: raw.ao,
     roughness,
     metallic: spec.metallic,
+    ...(emissive ? { emissive } : {}),
     regions: new Array<string>(count).fill(role),
     authored: { height: true, roughness: true },
   };

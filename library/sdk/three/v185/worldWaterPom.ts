@@ -5,9 +5,12 @@ import {
 } from './tuning';
 import {
   ASHFOX_POM_ENABLE_UNIFORM,
+  MAX_ASHFOX_EMISSIVE_LAYERS,
+  packTerrainEmissiveUniforms,
   patchThreeTerrainArrayShaderSource,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
+  type AshfoxTerrainEmissiveLayer,
 } from './worldWaterMath';
 
 interface AshfoxTerrainArrayBundle {
@@ -16,6 +19,7 @@ interface AshfoxTerrainArrayBundle {
   readonly normal: THREE.DataArrayTexture | null;
   readonly uvScale: number;
   readonly macroScales: readonly [number, number];
+  readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
 }
 
 interface BindWorldPomOptions {
@@ -160,6 +164,7 @@ export function resolveAshfoxTerrainArray(
     normal,
     uvScale: meta.uvScale ?? std.map.repeat.x,
     macroScales: [ms?.[0] ?? 24, ms?.[1] ?? 96],
+    emissiveLayers: meta.emissiveLayers ?? [],
   };
 }
 
@@ -168,6 +173,7 @@ export function injectAshfoxTerrainArrayShader(
   bundle: AshfoxTerrainArrayBundle,
   waterTuning: AshfoxWaterTuningSpec = SDK_DEFAULT_WATER_TUNING,
 ): void {
+  const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
   Object.assign(shader.uniforms, {
     uAshfoxTerrainBaseArr: { value: bundle.base },
     uAshfoxTerrainOrmhArr: { value: bundle.ormh ?? bundle.base },
@@ -180,6 +186,19 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
     uAshfoxMacroScales: { value: new THREE.Vector2(bundle.macroScales[0], bundle.macroScales[1]) },
+    uAshfoxEmissiveCount: { value: packedEmissive.count },
+    uAshfoxEmissiveLayers: { value: Array.from(packedEmissive.layers) },
+    uAshfoxEmissiveColors: {
+      value: Array.from(
+        { length: MAX_ASHFOX_EMISSIVE_LAYERS },
+        (_, i) =>
+          new THREE.Vector3(
+            packedEmissive.colors[i * 3]!,
+            packedEmissive.colors[i * 3 + 1]!,
+            packedEmissive.colors[i * 3 + 2]!,
+          ),
+      ),
+    },
   });
   const patched = patchThreeTerrainArrayShaderSource(
     shader.vertexShader,

@@ -30,7 +30,7 @@ import {
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
 import { stampWorldTreeBlocks } from './worldTreeBlocks';
-import { stampVolumeTerrainDetails } from './worldVolDetail';
+import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { stageCoarseFeatures } from './worldCoarseFeatures';
 import { propagateVolumeSkyLight } from './worldVolPyramid';
 import { emitWaterSurfaceFromArrays } from './worldWater';
@@ -119,6 +119,7 @@ const emitFineVolumeMesh = (
   );
   stampVolumeTerrainDetails(vol, product, scratch);
   stampWorldArchBlocks(vol, product);
+  stampUrbanCurbProfile(vol, scratch);
   const leafVol = stampWorldTreeBlocks(vol, product, scratch);
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);

@@ -89,12 +89,31 @@ export const STONE_PALETTES = {
   timberLight: hexToLinear('#8e6545'),
   timberSeam: hexToLinear('#462e1d'),
 
-  asphaltDark: hexToLinear('#2c3036'),
-  asphaltMid: hexToLinear('#383d44'),
-  asphaltAgg: hexToLinear('#555b64'),
+  asphaltDark: hexToLinear('#2c3037'),
+  asphaltMid: hexToLinear('#3a3f47'),
+  asphaltWear: hexToLinear('#484e57'),
+  asphaltAgg: hexToLinear('#5c636d'),
+  asphaltPaint: hexToLinear('#7c7a72'),
+  asphaltPaintWorn: hexToLinear('#696862'),
 
-  concreteShadow: hexToLinear('#8d9094'),
-  concreteMid: hexToLinear('#a4a7aa'),
-  concreteLight: hexToLinear('#b6b9bc'),
-  concreteSeam: hexToLinear('#707377'),
+  concreteShadow: hexToLinear('#878b90'),
+  concreteMid: hexToLinear('#9fa3a7'),
+  concreteWarm: hexToLinear('#aba89f'),
+  concreteLight: hexToLinear('#b7babd'),
+  concreteSeam: hexToLinear('#6d7176'),
+
+  paverDark: hexToLinear('#7f8388'),
+  paverMid: hexToLinear('#95999e'),
+  paverLight: hexToLinear('#a8acb0'),
+  paverJoint: hexToLinear('#5f6368'),
+
+  curbShadow: hexToLinear('#7a7e84'),
+  curbMid: hexToLinear('#969aa0'),
+  curbLight: hexToLinear('#b0b4ba'),
+  curbJoint: hexToLinear('#5b5f65'),
+
+  ironDark: hexToLinear('#2c3037'),
+  ironMid: hexToLinear('#424750'),
+  ironLight: hexToLinear('#59606b'),
+  pitSoil: hexToLinear('#3d3228'),
 } as const satisfies Record<string, LinearTriple>;
