@@ -104,11 +104,12 @@ const mergeLayerGeometry = (
     normals.pushArray(src.normals);
     colors.pushArray(src.colors);
     const rect = rects.get(src.texId);
+    if (!rect) throw new Error(`Missing structure atlas rectangle for ${src.texId}`);
     uvs.ensure(src.uvs.length);
     for (let i = 0; i < src.uvs.length; i += 2) {
       const u = src.uvs[i]!;
       const v = src.uvs[i + 1]!;
-      uvs.push2(rect ? rect.u0 + u * rect.uSpan : u, rect ? rect.v0 + v * rect.vSpan : v);
+      uvs.push2(rect.u0 + u * rect.uSpan, rect.v0 + v * rect.vSpan);
     }
     indices.pushOffset(src.indices, base);
   }
@@ -134,14 +135,16 @@ const unpackedSourceBatches = (
       out.push(src.rawBatch);
       continue;
     }
-    if (!src.prop?.texture) continue;
-    nextTextures[src.prop.texture.id] =
-      src.prop.masked && src.prop.texture.renderSides !== 'double'
-        ? { ...src.prop.texture, renderSides: 'double' }
-        : src.prop.texture;
+    const texture = src.prop?.texture;
+    if (texture) {
+      nextTextures[texture.id] =
+        src.prop?.masked && texture.renderSides !== 'double'
+          ? { ...texture, renderSides: 'double' }
+          : texture;
+    }
     out.push({
       layer,
-      textureId: src.prop.texture.id,
+      textureId: src.texId,
       positions: Array.from(src.positions),
       normals: Array.from(src.normals),
       uvs: Array.from(src.uvs),
@@ -225,15 +228,20 @@ const packSingleLayer = (
     return layerBatches;
   }
   const sources = collectLayerSources(layerBatches, layerProps, textures);
-  return packSourcesWithFallback(
-    layer,
-    sources,
-    atlasId,
-    doubleSided,
-    { count: 0 },
-    nextTextures,
-    preEncoded,
-  );
+  const packable = sources.filter((source) => source.slice);
+  const standalone = sources.filter((source) => !source.slice);
+  return [
+    ...packSourcesWithFallback(
+      layer,
+      packable,
+      atlasId,
+      doubleSided,
+      { count: 0 },
+      nextTextures,
+      preEncoded,
+    ),
+    ...unpackedSourceBatches(layer, standalone, nextTextures),
+  ];
 };
 
 /** Collapse per-layer structure batches and unique static props into single packed layer atlases. */

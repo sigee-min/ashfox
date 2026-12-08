@@ -60,6 +60,7 @@ export const TERRAIN_ATLAS_TILES = [
   'cave_stone_b',
   'cave_stone_c',
   'cave_stone_d',
+  'grass_side',
 ] as const;
 
 export type TerrainAtlasTile = (typeof TERRAIN_ATLAS_TILES)[number];
@@ -114,7 +115,7 @@ type Rgb = readonly [number, number, number];
 // Biome and road albedo tints (linear multipliers) baked into each slot's base colour.
 const SLOT_ALBEDO_TINTS: Readonly<Partial<Record<TerrainAtlasSlot, Rgb>>> = {
   grass_top: [0.96, 1, 0.94],
-  grass_top_tropical: [0.86, 1, 0.84],
+  grass_top_tropical: [0.94, 1, 0.94],
   moss: [0.9, 0.98, 0.9],
   alpine_rock: [0.98, 0.98, 1],
   terracotta: [1, 0.97, 0.92],

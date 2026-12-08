@@ -3,11 +3,11 @@ import { hexToLinear } from '../colorSpace';
 
 /** Vibrant natural block-world meadow, soil, snow, and sand palettes. */
 export const GROUND_PALETTES = {
-  grassDeep: hexToLinear('#3f782c'),
-  grassMid: hexToLinear('#4f8f36'),
-  grassLight: hexToLinear('#61a342'),
-  grassClover: hexToLinear('#70b24c'),
-  grassDry: hexToLinear('#68a040'),
+  grassDeep: hexToLinear('#536039'),
+  grassMid: hexToLinear('#697746'),
+  grassLight: hexToLinear('#869657'),
+  grassClover: hexToLinear('#829059'),
+  grassDry: hexToLinear('#918052'),
 
   soilDark: hexToLinear('#5d412d'),
   soilMid: hexToLinear('#725138'),
@@ -29,9 +29,9 @@ export const GROUND_PALETTES = {
   terraOchre: hexToLinear('#be7c51'),
   terraPale: hexToLinear('#cb9065'),
 
-  mossDeep: hexToLinear('#376c2a'),
-  mossMid: hexToLinear('#478234'),
-  mossLight: hexToLinear('#5a9642'),
+  mossDeep: hexToLinear('#505d37'),
+  mossMid: hexToLinear('#637144'),
+  mossLight: hexToLinear('#7b8b52'),
 
   lichenDark: hexToLinear('#5f6749'),
   lichenMid: hexToLinear('#747c5b'),

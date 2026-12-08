@@ -406,6 +406,30 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
     'Oversized structure prop layers must preserve all baked prop triangles',
   );
 
+  const { texture: _unused, ...untextured } = makeTriProp(bigPropTexA, 2);
+  const small = {
+    ...cloneTex('small', 16, 16, 0.5, 0, png16),
+    pbr: {
+      roughness: 0.5,
+      metallic: 0,
+      baseColor: { width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(255) },
+    },
+  };
+  const mixedAtlas = collapseStructureBatches(
+    [],
+    {},
+    [makeTriProp(small, 0), untextured],
+    'mixed_struct',
+  );
+  assert.deepEqual(
+    mixedAtlas.batches.map((batch) => [batch.textureId, batch.indices.length]),
+    [
+      ['mixed_struct_opaque', 3],
+      ['', 3],
+    ],
+    'untextured triangles must never receive the packed sheet',
+  );
+
   // Emissive masked prop plane must preserve both alphaMode: 'MASK' and emissiveTexture in structure GLB
   const emPlaneTex = {
     ...cloneTex('em_plane', 16, 16, 0.88, 0, png16),

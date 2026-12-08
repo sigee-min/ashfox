@@ -3,6 +3,13 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
 import { aoQuadUv1 } from './worldTerrainAo';
+import { resolveAnyTileLayer } from './worldAtlas';
+
+const LANTERN_LAYERS = new Set([
+  resolveAnyTileLayer('lantern'),
+  resolveAnyTileLayer('soul_lantern'),
+]);
+const FULL_FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
 
 const pushBoxMeters = (
   buf: TerrainMeshBuffers,
@@ -36,8 +43,10 @@ const pushBoxMeters = (
     [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX, 1],
     [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX, 2],
   ];
+  const fitTile = LANTERN_LAYERS.has(layer);
   for (const [c, n, uv, bit] of faces) {
-    if ((skipMask & bit) === 0) pushTerrainQuad(buf, c, n, uv, uv1, false, sa);
+    if ((skipMask & bit) === 0)
+      pushTerrainQuad(buf, c, n, fitTile ? FULL_FACE_UVS : uv, uv1, false, sa);
   }
 };
 

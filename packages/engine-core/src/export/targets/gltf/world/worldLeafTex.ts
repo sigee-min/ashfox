@@ -1,4 +1,5 @@
 import { createLazyValue } from '../../../../lazy';
+import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import {
   LEAF_ATLAS_COLS,
   LEAF_ATLAS_H,
@@ -87,10 +88,10 @@ export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNorma
     source,
     name,
   }));
-  // 0: terrain PBR (trilinear repeat), 1: ground flora (nearest mag + mip), 2: AO LUT (linear clamp),
+  // 0: packed terrain/prop sheets (bilinear within a tile, no cross-tile mips), 1: ground flora (nearest mag + mip), 2: AO LUT (linear clamp),
   // 3: 16x16 pixel-art cutout leaf block sheet (strict NEAREST/NEAREST clamp for razor-sharp pores).
   const samplers: GltfSampler[] = [
-    { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
+    { ...resolvePackedAtlasFilter('linear'), wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 },

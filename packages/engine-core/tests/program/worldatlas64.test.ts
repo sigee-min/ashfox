@@ -316,6 +316,20 @@ for (const tile of ['grass_top', 'dirt', 'dirt_path']) {
   assert.ok(sd / mean < 0.16, `${tile} luma CV ${(sd / mean).toFixed(3)} must stay < 0.16`);
 }
 
+for (const tile of ['grass_top', 'moss', 'grass_top_tropical']) {
+  const rgba = innerTile(images.base, resolveAnyTileLayer(tile));
+  let greens = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    greens += rgba[i + 1]!;
+    assert.ok(rgba[i + 1]! - rgba[i]! < 55, `${tile} keeps natural olive chroma`);
+  }
+  assert.ok(greens / (rgba.length / 4) > 70, `${tile} retains sunlit turf detail`);
+}
+const grassSide = sampleDecodedTile('grass_side', 0.5, 0.08);
+const grassRoots = sampleDecodedTile('grass_side', 0.5, 0.8);
+assert.ok(grassSide[1] > grassSide[0], 'grass crowns sit above the ground transition');
+assert.ok(grassRoots[0] > grassRoots[1], 'exposed soil occupies the lower side face');
+
 // Continuous 4-window rock/cliff/basalt/cave families wrap seamlessly across both horizontal & vertical window joins.
 for (const family of Object.values(TERRAIN_TILE_FAMILIES)) {
   for (let w = 0; w < 4; w += 1) {

@@ -5,6 +5,7 @@ import {
   sampleDirt,
   sampleDirtPath,
   sampleGrassTop,
+  sampleGrassSide,
   sampleMoss,
   sampleSnowTop,
   sampleTerracotta,
@@ -49,6 +50,7 @@ interface ProceduralSpec {
 }
 
 const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
+  grass_side: { sample: sampleGrassSide, metallic: 0, region: 'turf', aoStrength: 0.7 },
   grass_top: { sample: sampleGrassTop, metallic: 0, region: 'turf', aoStrength: 0.7 },
   dirt: { sample: sampleDirt, metallic: 0, region: 'soil', aoStrength: 0.85 },
   dirt_path: { sample: sampleDirtPath, metallic: 0, region: 'path', aoStrength: 0.85 },

@@ -14,7 +14,13 @@ import type {
   GltfNode,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { ATLAS_SLOT_COUNT, TERRAIN_ATLAS_SPEC, buildTerrainPbrAtlas } from './worldAtlas';
+import {
+  ATLAS_SLOT_COUNT,
+  ATLAS_TILE_UV_RECTS,
+  TERRAIN_ATLAS_SPEC,
+  atlasTileIndex,
+  buildTerrainPbrAtlas,
+} from './worldAtlas';
 import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { buildFloraAtlasPng } from './worldFloraTex';
@@ -319,6 +325,21 @@ export const chunkTextureSlotLayout = (includeNormal: boolean) => ({
 export const TERRAIN_UV_UNIT_SCALE = 256;
 const TERRAIN_UV_TRANSFORM_SCALE = 1 / TERRAIN_UV_UNIT_SCALE;
 
+// A plain glTF viewer samples one neutral texel. The SDK arrays use the original UV
+// attribute, without the glTF base map transform.
+const fallbackRect = atlasTileIndex('alpine_rock') * 4;
+const TERRAIN_FALLBACK_TRANSFORM: NonNullable<
+  GltfMaterial['pbrMetallicRoughness']['baseColorTexture']
+>['extensions'] = {
+  KHR_texture_transform: {
+    scale: [0, 0],
+    offset: [
+      (ATLAS_TILE_UV_RECTS[fallbackRect]! + ATLAS_TILE_UV_RECTS[fallbackRect + 2]!) / 2,
+      (ATLAS_TILE_UV_RECTS[fallbackRect + 1]! + ATLAS_TILE_UV_RECTS[fallbackRect + 3]!) / 2,
+    ],
+  },
+};
+
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + canonical `1/256m` UV transform). */
 export const buildTerrainPbrMaterial = (
   aoStrength: number,
@@ -330,19 +351,11 @@ export const buildTerrainPbrMaterial = (
   pbrMetallicRoughness: {
     baseColorTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor,
-      extensions: {
-        KHR_texture_transform: {
-          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
-        },
-      },
+      extensions: TERRAIN_FALLBACK_TRANSFORM,
     },
     metallicRoughnessTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
-      extensions: {
-        KHR_texture_transform: {
-          scale: [TERRAIN_UV_TRANSFORM_SCALE, TERRAIN_UV_TRANSFORM_SCALE],
-        },
-      },
+      extensions: TERRAIN_FALLBACK_TRANSFORM,
     },
     metallicFactor: 1,
     roughnessFactor: 1,
@@ -450,7 +463,9 @@ export const buildChunkGltfDoc = (
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
     extensionsUsed: used,
-    extensionsRequired: ['KHR_mesh_quantization'],
+    extensionsRequired: opts.usesTextureTransform
+      ? ['KHR_mesh_quantization', 'KHR_texture_transform']
+      : ['KHR_mesh_quantization'],
     scene: 0,
     scenes: [{ name: `c_${cx}_${cz}`, nodes: [0] }],
     nodes,

@@ -14,6 +14,7 @@ interface AshfoxTerrainArrayBundle {
   readonly base: THREE.DataArrayTexture;
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
+  readonly uvScale: number;
   readonly macroScales: readonly [number, number];
 }
 
@@ -157,6 +158,7 @@ export function resolveAshfoxTerrainArray(
     base,
     ormh,
     normal,
+    uvScale: meta.uvScale ?? std.map.repeat.x,
     macroScales: [ms?.[0] ?? 24, ms?.[1] ?? 96],
   };
 }
@@ -176,6 +178,7 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxPomScale: { value: waterTuning.pomHeightScale },
     uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
     uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
+    uAshfoxTerrainUvScale: { value: bundle.uvScale },
     uAshfoxMacroScales: { value: new THREE.Vector2(bundle.macroScales[0], bundle.macroScales[1]) },
   });
   const patched = patchThreeTerrainArrayShaderSource(

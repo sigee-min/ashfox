@@ -73,7 +73,7 @@ const isSlotInterior = (spec: TerrainAtlasSpec, sx: number, sy: number): boolean
   sx < spec.gutterPx + spec.tilePx &&
   sy < spec.gutterPx + spec.tilePx;
 
-// Writes one atlas slot (tile interior plus continuing half-tile gutter with optional tint).
+// Writes one packed atlas tile with its optional albedo tint.
 const writeTileSlot = (
   spec: TerrainAtlasSpec,
   slotIdx: number,

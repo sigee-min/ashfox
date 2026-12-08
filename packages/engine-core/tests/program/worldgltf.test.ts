@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import type { GltfMaterial } from '../../src/export/targets/gltf/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -38,11 +39,6 @@ const parseGlbJson = (glb: Uint8Array) => {
 
 type Bundle = ReturnType<typeof buildWorldGltfBundle>;
 
-/**
- * Validates a chunk GLB with the shared atlas it references: no embedded atlas copy (only the
- * chunk's own macro texture is embedded, sampled clamped), mip-blended point sampling, and no
- * NPOT notice once the validator has loaded the external images.
- */
 const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) => {
   const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
   const rep = await validator.validateBytes(chunk.glbBytes, {
@@ -50,7 +46,8 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   });
   const doc = parseGlbJson(chunk.glbBytes) as {
     images: { name?: string; uri?: string; bufferView?: number }[];
-    materials: { name?: string }[];
+    materials: GltfMaterial[];
+    extensionsRequired: string[];
     samplers: {
       magFilter: number;
       minFilter: number;
@@ -58,6 +55,17 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
       wrapT: number;
     }[];
   };
+  assert.ok(doc.extensionsRequired.includes('KHR_texture_transform'));
+  const terrain = doc.materials.find((material) => material.extras?.ashfoxTerrainArray);
+  assert.ok(terrain);
+  for (const texture of [
+    terrain.pbrMetallicRoughness.baseColorTexture,
+    terrain.pbrMetallicRoughness.metallicRoughnessTexture,
+  ]) {
+    const transform = texture?.extensions?.KHR_texture_transform;
+    assert.deepEqual(transform?.scale, [0, 0], 'ordinary glTF viewers must not draw the sheet');
+    assert.ok(transform?.offset?.every((value) => value > 0 && value < 1));
+  }
   const hasScatter = doc.materials.some((m) => m.name === 'world_scatter');
   const expectedUris = bundle.textures
     .map((t) => t.path.replace(/^chunks\//u, ''))
@@ -70,7 +78,7 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   const extra = doc.images.slice(n);
   assert.ok(extra.every((i) => i.name === 'water_ripple_normal' && i.bufferView !== undefined));
   assert.deepEqual(doc.samplers, [
-    { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 },
+    { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 },

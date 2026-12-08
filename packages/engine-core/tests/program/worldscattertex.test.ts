@@ -8,6 +8,7 @@ import {
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_SPEC,
   buildTerrainPbrAtlas,
+  isArchitectureAtlasLayer,
   propRoleSlotIndex,
   resolveAnyTileLayer,
 } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -249,7 +250,7 @@ const run = async (): Promise<void> => {
   const normImg = decodePngBytesRgba(atlas.normalPng)!;
   for (const bark of ['arch_oak_log', 'arch_birch_log', 'arch_palm_log', 'arch_timber_frame']) {
     const slot = resolveAnyTileLayer(bark);
-    assert.ok(slot >= 41 && slot < 64, `${bark} slot ${slot} in [41, 63]`);
+    assert.ok(isArchitectureAtlasLayer(slot), `${bark} slot ${slot} is architectural`);
     const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * baseImg.width);
     const y0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4 + 1]! * baseImg.height);
     let maxSlope = 0;

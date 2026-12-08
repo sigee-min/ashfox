@@ -168,14 +168,7 @@ for (const ch of bundle.chunks) {
       }
     }
     if (lod === 0) {
-      // Check decoded UVs on every quantized GLB quad match `world_voxel_terrain_pbr`'s `1/256m` transform.
-      const baseTx =
-        opaqueVoxelMats[0]?.pbrMetallicRoughness?.baseColorTexture?.extensions
-          ?.KHR_texture_transform;
-      assert.ok(
-        baseTx && Math.abs((baseTx.scale?.[0] ?? 0) - 1 / 256) < 1e-9,
-        'canonical 1/256 KHR_texture_transform',
-      );
+      assert.equal(opaqueVoxelMats[0]?.extras?.ashfoxTerrainArray?.uvScale, 1 / 256);
       for (let t = 0; t + 5 < mesh.indices.length; t += 6) {
         const vs = [
           mesh.indices[t]!,
@@ -215,8 +208,11 @@ for (const ch of bundle.chunks) {
         const spanX = maxX - minX;
         const spanY = maxY - minY;
         const spanZ = maxZ - minZ;
-        const wSpan = spanY < 1e-3 ? spanX : Math.max(spanX, spanZ);
-        const hSpan = spanY < 1e-3 ? spanZ : spanY;
+        const layer = Math.round(mesh.uv1[vs[0]! * 2 + 1]! * 255);
+        const fit =
+          layer === resolveAnyTileLayer('lantern') || layer === resolveAnyTileLayer('soul_lantern');
+        const wSpan = fit ? 1 : spanY < 1e-3 ? spanX : Math.max(spanX, spanZ);
+        const hSpan = fit ? 1 : spanY < 1e-3 ? spanZ : spanY;
         assert.ok(
           Math.abs(maxU - minU - wSpan) < 5e-3,
           `decoded GLB U span: du=${maxU - minU} w=${wSpan}`,

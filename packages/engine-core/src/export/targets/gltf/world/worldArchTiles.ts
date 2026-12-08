@@ -32,6 +32,8 @@ export const ARCH_SURFACE_ROLES = [
   'arch_terracotta',
   'arch_iron',
   'arch_glass',
+  'arch_lantern',
+  'arch_soul_lantern',
 ] as const;
 
 export type ArchSurfaceRole = (typeof ARCH_SURFACE_ROLES)[number];
@@ -66,6 +68,8 @@ const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
   arch_terracotta: 'terracotta',
   arch_iron: 'iron_block',
   arch_glass: 'glass',
+  arch_lantern: 'lantern',
+  arch_soul_lantern: 'soul_lantern',
 };
 
 /** Maps any structure/civil tile identifier onto a canonical world/arch atlas tile name. */
@@ -116,8 +120,8 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   window_glow: 'arch_window_glow',
   glass: 'arch_glass',
   stained_glass: 'arch_glass',
-  lantern: 'arch_chimney_brick',
-  soul_lantern: 'arch_iron',
+  lantern: 'arch_lantern',
+  soul_lantern: 'arch_soul_lantern',
   glowstone: 'arch_roof_clay',
   torch: 'arch_timber_trim',
   iron_bars: 'arch_iron_bars',
@@ -140,7 +144,7 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   gravel: 'riverbed_pebble',
   sand: 'beach_sand',
   grass_top: 'grass_top',
-  grass_side: 'grass_top',
+  grass_side: 'grass_side',
   leaves: 'prop_leaf_broad',
 };
 

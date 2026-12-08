@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { buildSync, type BuildOptions } from 'esbuild';
+import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
@@ -117,15 +117,36 @@ const testWorldTextures = async (): Promise<void> => {
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   try {
-    globals.ASHFOX_OBSERVER_BUNDLE = buildSync({
-      entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
-      bundle: true,
-      platform: 'browser',
-      format: 'iife',
-      globalName: 'WorldTextureTest',
-      loader: SDK_TEXT_LOADERS,
-      write: false,
-    }).outputFiles[0]!.text;
+    globals.ASHFOX_OBSERVER_BUNDLE = (
+      await build({
+        entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
+        bundle: true,
+        platform: 'browser',
+        format: 'iife',
+        globalName: 'WorldTextureTest',
+        loader: SDK_TEXT_LOADERS,
+        write: false,
+        plugins: [
+          {
+            name: 'world-atlas-audit',
+            setup(bundle) {
+              bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
+                const audit = path.join(__dirname, 'support/worldatlasaudit.ts');
+                const source = fs.readFileSync(file, 'utf8');
+                const insertion = 'atmo.update(camera, 0);';
+                assert.ok(source.includes(insertion));
+                return {
+                  loader: 'ts',
+                  contents:
+                    `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
+                    source.replace(insertion, `${insertion} auditWorldAtlas(worldRoot);`),
+                };
+              });
+            },
+          },
+        ],
+      })
+    ).outputFiles![0]!.text;
     await browser.start();
     const views = [
       {

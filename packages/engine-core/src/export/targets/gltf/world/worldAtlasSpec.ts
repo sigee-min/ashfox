@@ -1,11 +1,7 @@
 /**
- * Terrain atlas layout. The tile pixel size is the only input: slot size, wrapped gutter and the
- * power-of-two sheet all derive from it, so switching block materials to 16 or 32 px changes one
- * constant and no layout code.
- *
- * Each tile sits centred in a slot twice its size; the half-tile gutter on every side repeats the
- * periodic tile. Slots start on multiples of their own power-of-two size, so a box-filtered mip at
- * any level up to the slot size averages texels of one slot only: no colour crosses slots.
+ * The terrain atlas stores one tile per slot. World shaders upload those slots as
+ * independent texture-array layers, so mipmaps cannot mix neighboring materials.
+ * Props that sample the packed sheet use inset UVs and a single-level sampler.
  */
 
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';

@@ -170,7 +170,13 @@ const emitGreedyQuad = (
 ): void => {
   const base = draft.positions.length / 3;
   const [u0, v0, u1, v1] = propRoleUvRect(start.role);
-  const [du, dv] = [u1 - u0, v1 - v0];
+  // A packed atlas has no gutters. Stay half a texel inside the role tile so
+  // bilinear filtering at the edges never reaches another material.
+  const inset = 0.51 / TERRAIN_TILE_PX;
+  const uvSpanU = (u1 - u0) * (1 - 2 * inset);
+  const uvSpanV = (v1 - v0) * (1 - 2 * inset);
+  const uvOriginU = u0 + (u1 - u0) * inset;
+  const uvOriginV = v0 + (v1 - v0) * inset;
   const frac = Math.min(1, (voxelSizeM * PROP_TEXELS_PER_METER) / TERRAIN_TILE_PX);
   const steps = Math.max(1, Math.floor(1 / frac));
   const su0 = modPos(start.cu, steps) * frac;
@@ -193,7 +199,7 @@ const emitGreedyQuad = (
     const rb = isDirectional
       ? 1 - sv0 - frac * (c[face.vAxis]! * h)
       : sv0 + frac * (c[face.vAxis]! * h);
-    draft.uvs.push(u0 + du * ra, v0 + dv * rb);
+    draft.uvs.push(uvOriginU + uvSpanU * ra, uvOriginV + uvSpanV * rb);
     const rawAo = VOXEL_AO_CURVE[start.ao[i]!]!;
     draft.colors.corner(start.albedo, isLeaf ? 0.65 + 0.35 * rawAo : rawAo);
   }
