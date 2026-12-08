@@ -309,6 +309,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   const worldMats = computeWorldMatrices(nodes, scenes[0]?.nodes ?? []);
   const offset = options.offset ?? [0, 0, 0];
   appendExplicitHookNodes(nodes, scenes, boneMap, worldMats, hooks, options.unitScale, offset);
+  const existingHookAnchorIds = new Set((hooks?.anchors ?? []).map((a) => a.id));
   const socketAnchors =
     options.rigSockets !== undefined
       ? collectRigSocketAnchors(
@@ -319,6 +320,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
           options.rigSockets,
           options.unitScale,
           offset,
+          existingHookAnchorIds,
         )
       : collectAutoHumanoidAnchors(nodes, scenes, boneMap, worldMats, options.unitScale, offset);
   const armor = resolveArmorExtras(hooks);

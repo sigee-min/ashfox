@@ -97,6 +97,49 @@ assert.equal(
   1,
   'matching declared socket must be reused without duplication',
 );
+assert.equal(
+  reused.extras?.ashfox?.hooks?.anchors.filter((a) => a.id === 'armor_crest').length,
+  1,
+  'matching declared socket must not duplicate hook entry',
+);
+assert.deepEqual(reused.scenes[0]?.extras?.ashfox?.rig, {
+  contract: 'BossMultiRig',
+  slots: ['armor_crest'],
+});
+
+// 2b. Pre-existing matching socket node in input GLB with no supplied hooks document is reused
+//     and still recorded in canonical hooks + extras.ashfox.rig.slots with zero duplicates.
+const prePopulatedDoc: GltfDocument = {
+  ...makeRotatedRigDoc(),
+  nodes: [
+    ...makeRotatedRigDoc().nodes.map((n, i) => (i === 1 ? { ...n, children: [3] } : n)),
+    { ...crestNode },
+  ],
+};
+const reusedNoHooks = appendHooksToGltfDocument(prePopulatedDoc, undefined, {
+  unitScale: 1 / 16,
+  rigContract: 'BossMultiRig',
+  rigSockets: [rotatedSocket],
+});
+assert.equal(
+  reusedNoHooks.nodes.filter((n) => n.name === 'anchor_armor_crest').length,
+  1,
+  'pre-existing matching socket node must be reused without duplicating GLB node',
+);
+const reusedAnchors = reusedNoHooks.extras?.ashfox?.hooks?.anchors ?? [];
+assert.equal(
+  reusedAnchors.filter((a) => a.id === 'armor_crest').length,
+  1,
+  'pre-existing matching socket node must be recorded once in hooks.anchors',
+);
+assert.deepEqual(reusedNoHooks.scenes[0]?.extras?.ashfox?.rig, {
+  contract: 'BossMultiRig',
+  slots: ['armor_crest'],
+});
+assert.deepEqual(reusedNoHooks.extras?.ashfox?.rig, {
+  contract: 'BossMultiRig',
+  slots: ['armor_crest'],
+});
 
 // 3. Conflicting explicit anchor colliding with a declared socket name fails closed across schema, parent, and pose.
 const conflictCases: readonly { readonly label: string; readonly anchor: typeof hookAnchor }[] = [

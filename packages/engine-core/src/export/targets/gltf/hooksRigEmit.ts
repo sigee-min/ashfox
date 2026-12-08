@@ -341,6 +341,44 @@ const buildRigSocketEmptyNode = (
   };
 };
 
+const buildSocketAnchorRecord = (
+  socket: RigSocketAuthoringTelemetry,
+  built: BuiltRigSocket,
+): CompiledAnchor => ({
+  id: socket.id,
+  schema: 'rig.socket',
+  position: built.worldPosUnits,
+  normal: [0, 1, 0],
+  rotation: built.worldRotDeg,
+  space: '3d',
+  parent: { kind: 'bone', id: socket.jointId },
+  bone: socket.jointId,
+  props: { contract: socket.contract },
+});
+
+const attachOrValidateSocketNode = (
+  nodes: GltfNode[],
+  scenes: GltfDocument['scenes'],
+  existingByName: Map<string, number>,
+  boneIdx: number,
+  socket: RigSocketAuthoringTelemetry,
+  expectedNode: GltfNode,
+): void => {
+  const anchorName = `anchor_${socket.id}`;
+  const existingIdx = existingByName.get(anchorName);
+  if (existingIdx !== undefined) {
+    if (!isMatchingDeclaredSocket(nodes, boneIdx, existingIdx, socket, expectedNode)) {
+      throw new Error(
+        `Hook anchor "${anchorName}" conflicts with declared rig socket "${socket.id}" on bone "${socket.jointId}".`,
+      );
+    }
+    return;
+  }
+  const childIdx = nodes.push(expectedNode) - 1;
+  attachNodeChild(nodes, scenes, boneIdx, childIdx);
+  existingByName.set(anchorName, childIdx);
+};
+
 export const collectRigSocketAnchors = (
   nodes: GltfNode[],
   scenes: GltfDocument['scenes'],
@@ -349,6 +387,7 @@ export const collectRigSocketAnchors = (
   rigSockets: readonly RigSocketAuthoringTelemetry[],
   unitScale: number,
   offset: readonly [number, number, number],
+  existingHookAnchorIds: ReadonlySet<string>,
 ): readonly CompiledAnchor[] => {
   const existingByName = new Map<string, number>();
   nodes.forEach((n, idx) => {
@@ -359,28 +398,8 @@ export const collectRigSocketAnchors = (
     const boneIdx = boneMap.get(socket.jointId);
     if (boneIdx === undefined) continue;
     const built = buildRigSocketEmptyNode(socket, worldMats[boneIdx], unitScale, offset);
-    const anchorName = `anchor_${socket.id}`;
-    const existingIdx = existingByName.get(anchorName);
-    if (existingIdx !== undefined) {
-      if (isMatchingDeclaredSocket(nodes, boneIdx, existingIdx, socket, built.node)) continue;
-      throw new Error(
-        `Hook anchor "${anchorName}" conflicts with declared rig socket "${socket.id}" on bone "${socket.jointId}".`,
-      );
-    }
-    const childIdx = nodes.push(built.node) - 1;
-    attachNodeChild(nodes, scenes, boneIdx, childIdx);
-    existingByName.set(anchorName, childIdx);
-    added.push({
-      id: socket.id,
-      schema: 'rig.socket',
-      position: built.worldPosUnits,
-      normal: [0, 1, 0],
-      rotation: built.worldRotDeg,
-      space: '3d',
-      parent: { kind: 'bone', id: socket.jointId },
-      bone: socket.jointId,
-      props: { contract: socket.contract },
-    });
+    attachOrValidateSocketNode(nodes, scenes, existingByName, boneIdx, socket, built.node);
+    if (!existingHookAnchorIds.has(socket.id)) added.push(buildSocketAnchorRecord(socket, built));
   }
   return added;
 };
