@@ -57,7 +57,7 @@ const expandPositions = (
 
 const localBoxCache = new Map<WorldPropAsset, LocalBox>();
 
-const computeLocalPropBox = (asset: WorldPropAsset): LocalBox => {
+export const computeLocalPropBox = (asset: WorldPropAsset): LocalBox => {
   const cached = localBoxCache.get(asset);
   if (cached) return cached;
   const bundle = resolvePropBundle(asset);
@@ -89,8 +89,9 @@ const expandSingleInstanceBounds = (
       max[2] = Math.max(max[2], wz);
     }
   }
-  min[1] = Math.min(min[1], ty + box[1] * sy);
-  max[1] = Math.max(max[1], ty + box[4] * sy);
+  const halfRise = Math.abs(inst.riseY ?? 0) * 0.5;
+  min[1] = Math.min(min[1], ty + box[1] * sy - halfRise);
+  max[1] = Math.max(max[1], ty + box[4] * sy + halfRise);
 };
 
 /** Expands axis-aligned bounds to include all custom village/POI prop meshes. */

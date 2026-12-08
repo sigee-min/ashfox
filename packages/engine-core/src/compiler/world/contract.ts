@@ -230,8 +230,9 @@ export interface WorldVillageProp {
   readonly position: readonly [number, number, number];
   readonly facingDeg: number;
   readonly scale: number;
-  /** Extra length along the prop's own X: how far an overhead line is drawn to reach both walls. */
+  /** Overhead span X stretch and `-X` to `+X` elevation delta (`riseY`). */
   readonly stretchX?: number;
+  readonly riseY?: number;
   readonly emitsLight?: boolean;
   readonly emissiveColor?: string;
 }

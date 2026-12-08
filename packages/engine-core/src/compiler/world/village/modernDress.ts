@@ -58,18 +58,21 @@ export const mountUtilityWireSpan = (
   b: AcceptedPole,
   id: string,
 ): boolean => {
-  if (Math.abs(a.y - b.y) > MAX_WIRE_STEP_Y_M) return false;
+  const dy = b.y - a.y;
+  if (Math.abs(dy) > MAX_WIRE_STEP_Y_M) return false;
   const [dx, dz] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
   const span = Math.hypot(dx, dz);
   if (span < MIN_WIRE_SPAN_M || span > MAX_WIRE_SPAN_M) return false;
   const baseSpan = propSpecOf('utility_wire').half[0] * 2;
+  const riseY = Math.abs(dy) > 1e-4 ? Math.round(dy * 1000) / 1000 : undefined;
   return tryMountProp(
     ctx,
     {
       id,
       asset: 'utility_wire',
-      levelY: Math.min(a.y, b.y),
+      levelY: (a.y + b.y) * 0.5,
       stretchX: Math.round((span / baseSpan) * 1000) / 1000,
+      ...(riseY !== undefined ? { riseY } : {}),
       overheadSpan: true,
     },
     {

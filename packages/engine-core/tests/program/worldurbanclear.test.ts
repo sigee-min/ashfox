@@ -18,8 +18,15 @@ import {
   type DressingCtx,
 } from '../../src/compiler/world/village/propSite';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildUtilityPole } from '../../src/export/targets/gltf/world/worldModernProps';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import {
+  collectStandingProps,
+  isInstancedWorldProp,
+} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 
 const SIZE = 64;
 const CELL_SIZE = 0.5;
@@ -364,7 +371,7 @@ const run = (): void => {
     assert.ok(hasSkippedSpan, 'covered a skipped-candidate long span (>= 11m)');
     assert.ok(hasSideSwitchSpan, 'covered a side-switched diagonal cross-alley span');
 
-    // Also verify mountUtilityWireSpan rejects out-of-range spans cleanly.
+    // Also verify mountUtilityWireSpan rejects out-of-range spans and steep steps cleanly.
     assert.equal(
       mountUtilityWireSpan(
         ctx,
@@ -375,6 +382,107 @@ const run = (): void => {
       false,
       'wire span beyond MAX_WIRE_SPAN_M is rejected',
     );
+    assert.equal(
+      mountUtilityWireSpan(
+        ctx,
+        { at: [0, 0], y: GROUND_Y },
+        { at: [8, 0], y: GROUND_Y + 1.5 },
+        'wire_too_steep',
+      ),
+      false,
+      'wire span with elevation delta beyond MAX_WIRE_STEP_Y_M is rejected',
+    );
+  }
+
+  // 8. Uneven-terrain regression: emitted wire mesh endpoints match BOTH pole insulator mount heights.
+  {
+    const slopedLane: WorldCompiledLane = {
+      id: 'sloped_alley',
+      rank: 'alley',
+      width: 3,
+      points: [
+        [-18, GROUND_Y, 0],
+        [18, GROUND_Y, 0],
+      ],
+    };
+    const slopedCtx = makeCtx({ lanes: [slopedLane] });
+    for (let gz = 0; gz < GRID_SIZE; gz += 1) {
+      for (let gx = 0; gx < GRID_SIZE; gx += 1) {
+        const h = GROUND_Y + 0.15 * (-SIZE / 2 + gx * CELL_SIZE);
+        slopedCtx.env.heights[gz * GRID_SIZE + gx] = slopedCtx.env.baseHeights[
+          gz * GRID_SIZE + gx
+        ] = h;
+      }
+    }
+    dressModernUrban(slopedCtx, []);
+
+    const poles = slopedCtx.props.filter((p) => p.asset === 'utility_pole');
+    const wires = slopedCtx.props.filter((p) => p.asset === 'utility_wire');
+    assert.ok(poles.length >= 4 && wires.length === poles.length - 1, 'sloped alley spans poles');
+
+    const { village: placedWires } = collectStandingProps(
+      {
+        pois: [],
+        settlements: [
+          {
+            ...slopedCtx.village,
+            padElevation: GROUND_Y,
+            placements: [],
+            village: {
+              ...slopedCtx.village,
+              lanes: [],
+              plinths: [],
+              props: wires,
+              exclusionMasks: [],
+            },
+          },
+        ],
+      },
+      () => true,
+    );
+    const writer = new GltfBinaryWriter();
+    const meshes: GltfMesh[] = [];
+    const nodes: GltfNode[] = [{ name: 't0' }, { name: 't1' }, { name: 't2' }];
+    const res = appendCoalescedChunkScatter(
+      placedWires.filter(isInstancedWorldProp),
+      'sloped_chunk',
+      writer,
+      meshes,
+      nodes,
+      [0, 1, 2],
+      0,
+      true,
+    );
+    assert.equal(res.usesInstancing, false, 'sloped wires must coalesce rather than GPU-instance');
+    const acc = writer.state.accessors[meshes[0]!.primitives[0]!.attributes.POSITION!]!;
+    const bv = writer.state.bufferViews[acc.bufferView!]!;
+    const bytes = writer.toUint8Array();
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const [stride, base] = [bv.byteStride ?? 12, (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0)];
+    const verts = Array.from({ length: acc.count }, (_, v): [number, number, number] => {
+      const o = base + v * stride;
+      return [view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true)];
+    });
+
+    const [INS_LO, INS_HI] = [41 * 0.12, 42 * 0.12];
+    for (let i = 0; i < wires.length; i += 1) {
+      const [a, b] = [poles[i]!, poles[i + 1]!];
+      assert.ok(Math.abs(b.position[1] - a.position[1]) > 0.3, 'poles sit at distinct elevations');
+      for (const pole of [a, b]) {
+        const ys = verts
+          .filter(
+            (v) =>
+              Math.abs(v[0] - pole.position[0]) <= 0.15 && Math.abs(v[2] - pole.position[2]) <= 0.7,
+          )
+          .map((v) => v[1]);
+        assert.ok(ys.length > 0, `wire ${i} emits vertices at pole ${pole.id}`);
+        assert.ok(
+          Math.abs(Math.min(...ys) - (pole.position[1] + INS_LO)) <= 0.03 &&
+            Math.abs(Math.max(...ys) - (pole.position[1] + INS_HI)) <= 0.03,
+          `wire ${i} end Y [${Math.min(...ys).toFixed(3)}, ${Math.max(...ys).toFixed(3)}] matches pole ${pole.id} insulator`,
+        );
+      }
+    }
   }
 };
 

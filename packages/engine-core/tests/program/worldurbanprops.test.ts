@@ -319,25 +319,34 @@ const run = async (): Promise<void> => {
       }
     }
 
-    // Every emitted utility_wire span connects two actual accepted utility_pole positions.
+    // Every emitted utility_wire span connects two actual accepted utility_pole positions in 3D.
     const poles = village.props.filter((p) => p.asset === 'utility_pole');
     const wires = village.props.filter((p) => p.asset === 'utility_wire');
     const wireBaseHalf = propSpecOf('utility_wire').half[0];
     for (const wire of wires) {
       const halfSpan = wireBaseHalf * (wire.stretchX ?? 1);
+      const halfRise = (wire.riseY ?? 0) * 0.5;
       const rad = (wire.facingDeg * Math.PI) / 180;
       const [dx, dz] = [Math.cos(rad) * halfSpan, -Math.sin(rad) * halfSpan];
       const ends = [
-        [wire.position[0] - dx, wire.position[2] - dz],
-        [wire.position[0] + dx, wire.position[2] + dz],
+        [wire.position[0] - dx, wire.position[1] - halfRise, wire.position[2] - dz],
+        [wire.position[0] + dx, wire.position[1] + halfRise, wire.position[2] + dz],
       ] as const;
-      for (const [ex, ez] of ends) {
-        const nearest = Math.min(
-          ...poles.map((p) => Math.hypot(p.position[0] - ex, p.position[2] - ez)),
+      for (const [ex, ey, ez] of ends) {
+        const nearest = poles.reduce(
+          (best, p) => {
+            const d = Math.hypot(p.position[0] - ex, p.position[2] - ez);
+            return d < best.d ? { d, p } : best;
+          },
+          { d: Infinity, p: poles[0]! },
         );
         assert.ok(
-          nearest <= 0.15,
-          `${s.name}:${wire.id} end (${ex.toFixed(2)}, ${ez.toFixed(2)}) must attach to an accepted utility_pole (nearest=${nearest.toFixed(2)}m)`,
+          nearest.d <= 0.15,
+          `${s.name}:${wire.id} end (${ex.toFixed(2)}, ${ez.toFixed(2)}) must attach to an accepted utility_pole (nearest=${nearest.d.toFixed(2)}m)`,
+        );
+        assert.ok(
+          Math.abs(ey - nearest.p.position[1]) <= 0.02,
+          `${s.name}:${wire.id} end Y=${ey.toFixed(3)} must match pole ${nearest.p.id} Y=${nearest.p.position[1].toFixed(3)}`,
         );
       }
     }

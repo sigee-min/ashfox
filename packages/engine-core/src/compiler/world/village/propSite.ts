@@ -294,11 +294,17 @@ const hitsKeepClearAtHeight = (ctx: DressingCtx, box: PlacementBox, minY: number
     return minY < floorY + DOORWAY_CLEAR_M;
   });
 
+const propHeightSpan = (p: WorldVillageProp, spec: ReturnType<typeof propSpecOf>): Xz => {
+  if (!spec.hangs) return [p.position[1], p.position[1] + (spec.solidM ?? 1.8)];
+  const halfRise = Math.abs(p.riseY ?? 0) * 0.5;
+  const [lo, hi] = spec.mountHeightM ?? [DOORWAY_CLEAR_M, 4.5];
+  return [p.position[1] - halfRise + lo, p.position[1] + halfRise + hi];
+};
+
 const hitsExistingPropAtHeight = (
   ctx: DressingCtx,
   box: PlacementBox,
-  minY: number,
-  maxY: number,
+  [minY, maxY]: Xz,
   overheadSpan: boolean,
 ): boolean => {
   const expanded = grow(box, PROP_GAP_M);
@@ -306,43 +312,35 @@ const hitsExistingPropAtHeight = (
     if (!isWorldPropAsset(p.asset)) return false;
     if (overheadSpan && (p.asset === 'utility_pole' || p.asset === 'utility_wire')) return false;
     const spec = propSpecOf(p.asset);
-    const [pMinY, pMaxY] = spec.hangs
-      ? [
-          p.position[1] + (spec.mountHeightM?.[0] ?? DOORWAY_CLEAR_M),
-          p.position[1] + (spec.mountHeightM?.[1] ?? 4.5),
-        ]
-      : [p.position[1], p.position[1] + (spec.solidM ?? 1.8)];
+    const [pMinY, pMaxY] = propHeightSpan(p, spec);
     if (pMaxY <= minY || maxY <= pMinY) return false;
-    const pBox: PlacementBox = {
+    const footprint: Xz = [spec.half[0] * 2 * (p.stretchX ?? 1), spec.half[1] * 2];
+    return placementsOverlap(expanded, {
       position: [p.position[0], 0, p.position[2]],
       facingDeg: p.facingDeg,
-      footprint: [spec.half[0] * 2 * (p.stretchX ?? 1), spec.half[1] * 2],
-    };
-    return placementsOverlap(expanded, pBox);
+      footprint,
+    });
   });
 };
 
 const isMountSiteClear = (
   ctx: DressingCtx,
   box: PlacementBox,
-  levelY: number,
-  mountHeightM: readonly [number, number],
+  [minY, maxY]: Xz,
   overheadSpan: boolean,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
-  const minY = levelY + mountHeightM[0];
-  const maxY = levelY + mountHeightM[1];
   if (!overheadSpan) {
     const cells = intersectingCells(ctx.env, box);
-    if (cells.length === 0) return false;
+    if (cells.length === 0 || boxHitsPath(ctx, box, false)) return false;
     if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCellIdx(ctx.env, c.idx))) {
       return false;
     }
-    if (boxHitsPath(ctx, box, false)) return false;
   }
-  if (hitsKeepClearAtHeight(ctx, box, minY)) return false;
-  if (hitsMountedMasonry(ctx, box, minY, maxY)) return false;
-  return !hitsExistingPropAtHeight(ctx, box, minY, maxY, overheadSpan);
+  if (hitsKeepClearAtHeight(ctx, box, minY) || hitsMountedMasonry(ctx, box, minY, maxY)) {
+    return false;
+  }
+  return !hitsExistingPropAtHeight(ctx, box, [minY, maxY], overheadSpan);
 };
 
 const count = (ctx: DressingCtx, kind: string, placed: boolean): void => {
@@ -404,11 +402,13 @@ export const placeProp = (
   return null;
 };
 
+type MountRequest = Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
+  Pick<WorldVillageProp, 'stretchX' | 'riseY'>;
+
 /** Checks full footprint and height-aware doorway/masonry clearance before mounting a hanging prop. */
 export const tryMountProp = (
   ctx: DressingCtx,
-  req: Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
-    Pick<WorldVillageProp, 'stretchX'> & { readonly overheadSpan?: true },
+  req: MountRequest & { readonly overheadSpan?: true },
   pose: PropPose,
 ): boolean => {
   const spec = propSpecOf(req.asset);
@@ -418,9 +418,10 @@ export const tryMountProp = (
     facingDeg: ((pose.facingDeg % 360) + 360) % 360,
     footprint: [spec.half[0] * 2 * (req.stretchX ?? 1), spec.half[1] * 2],
   };
-  if (!isMountSiteClear(ctx, box, levelY, spec.mountHeightM ?? [0, 0], req.overheadSpan === true)) {
-    return false;
-  }
+  const [lo, hi] = spec.mountHeightM ?? [0, 0];
+  const halfRise = Math.abs(req.riseY ?? 0) * 0.5;
+  const spanY: Xz = [levelY - halfRise + lo, levelY + halfRise + hi];
+  if (!isMountSiteClear(ctx, box, spanY, req.overheadSpan === true)) return false;
   mountProp(ctx, { ...req, levelY }, pose);
   return true;
 };
@@ -428,8 +429,7 @@ export const tryMountProp = (
 /** Fixes a prop to a wall point; it hangs clear of the ground, so nothing has to make way. */
 export const mountProp = (
   ctx: DressingCtx,
-  req: Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
-    Pick<WorldVillageProp, 'stretchX'>,
+  req: MountRequest,
   { at, facingDeg }: PropPose,
 ): void => {
   const { kind, emitsLight, emissiveColor } = propSpecOf(req.asset);
@@ -442,6 +442,7 @@ export const mountProp = (
     facingDeg: ((facingDeg % 360) + 360) % 360,
     scale: 1,
     ...(req.stretchX ? { stretchX: req.stretchX } : {}),
+    ...(req.riseY ? { riseY: req.riseY } : {}),
     ...(emitsLight ? { emitsLight } : {}),
     ...(emitsLight && color ? { emissiveColor: color } : {}),
   });
