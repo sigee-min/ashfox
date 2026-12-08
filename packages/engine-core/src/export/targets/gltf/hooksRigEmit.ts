@@ -189,12 +189,105 @@ export const collectAutoHumanoidAnchors = (
   return added;
 };
 
+const vec3Close = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  eps = 1e-5,
+): boolean =>
+  Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps && Math.abs(a[2] - b[2]) <= eps;
+
+const quatClose = (
+  a: readonly [number, number, number, number],
+  b: readonly [number, number, number, number],
+  eps = 1e-5,
+): boolean => {
+  const same =
+    Math.abs(a[0] - b[0]) <= eps &&
+    Math.abs(a[1] - b[1]) <= eps &&
+    Math.abs(a[2] - b[2]) <= eps &&
+    Math.abs(a[3] - b[3]) <= eps;
+  const neg =
+    Math.abs(a[0] + b[0]) <= eps &&
+    Math.abs(a[1] + b[1]) <= eps &&
+    Math.abs(a[2] + b[2]) <= eps &&
+    Math.abs(a[3] + b[3]) <= eps;
+  return same || neg;
+};
+
+const isMatchingDeclaredSocket = (
+  nodes: readonly GltfNode[],
+  boneIdx: number,
+  existingIdx: number,
+  socket: RigSocketAuthoringTelemetry,
+  expectedNode: GltfNode,
+): boolean => {
+  if (!nodes[boneIdx]?.children?.includes(existingIdx)) return false;
+  const existing = nodes[existingIdx];
+  const hook = existing?.extras?.ashfox?.hook as
+    | {
+        readonly kind?: unknown;
+        readonly id?: unknown;
+        readonly schema?: unknown;
+        readonly bone?: unknown;
+        readonly props?: Readonly<Record<string, unknown>>;
+      }
+    | undefined;
+  const metaMatches =
+    hook?.kind === 'anchor' &&
+    hook.id === socket.id &&
+    hook.schema === 'rig.socket' &&
+    hook.bone === socket.jointId &&
+    hook.props?.contract === socket.contract;
+  if (!metaMatches) return false;
+  return (
+    vec3Close(existing?.translation ?? [0, 0, 0], expectedNode.translation ?? [0, 0, 0]) &&
+    quatClose(existing?.rotation ?? [0, 0, 0, 1], expectedNode.rotation ?? [0, 0, 0, 1])
+  );
+};
+
+interface BuiltRigSocket {
+  readonly node: GltfNode;
+  readonly worldPosUnits: readonly [number, number, number];
+  readonly worldRotDeg: readonly [number, number, number];
+}
+
+const extractWorldPoseFromMat = (
+  worldMat: Mat4 | undefined,
+  fallbackOrigin: readonly [number, number, number],
+  fallbackRotDeg: readonly [number, number, number],
+  unitScale: number,
+  offset: readonly [number, number, number],
+): {
+  readonly worldPosUnits: readonly [number, number, number];
+  readonly worldRotDeg: readonly [number, number, number];
+} => {
+  if (!worldMat) {
+    return {
+      worldPosUnits: [fallbackOrigin[0], fallbackOrigin[1], fallbackOrigin[2]],
+      worldRotDeg: fallbackRotDeg,
+    };
+  }
+  const inv = unitScale > 0 ? 1 / unitScale : 1;
+  return {
+    worldPosUnits: [
+      (worldMat[12]! - offset[0]) * inv,
+      (worldMat[13]! - offset[1]) * inv,
+      (worldMat[14]! - offset[2]) * inv,
+    ],
+    worldRotDeg: extractEulerDegrees([
+      [worldMat[0]!, worldMat[1]!, worldMat[2]!],
+      [worldMat[4]!, worldMat[5]!, worldMat[6]!],
+      [worldMat[8]!, worldMat[9]!, worldMat[10]!],
+    ]),
+  };
+};
+
 const buildRigSocketEmptyNode = (
   socket: RigSocketAuthoringTelemetry,
   boneWorldMat: Mat4 | undefined,
   unitScale: number,
   offset: readonly [number, number, number],
-): { readonly node: GltfNode; readonly worldRotDeg: readonly [number, number, number] } => {
+): BuiltRigSocket => {
   const localPos: [number, number, number] = [
     socket.origin[0] * unitScale,
     socket.origin[1] * unitScale,
@@ -217,9 +310,17 @@ const buildRigSocketEmptyNode = (
         boneWorldMat,
       )
     : localPoseUnderBone(localPos, localQuat, offset, undefined);
+  const { worldPosUnits, worldRotDeg } = extractWorldPoseFromMat(
+    worldMat,
+    socket.origin,
+    localRotDeg,
+    unitScale,
+    offset,
+  );
   const hasPos = pose.translation.some((v) => Math.abs(v) > 1e-6);
   return {
-    worldRotDeg: localRotDeg,
+    worldPosUnits,
+    worldRotDeg,
     node: {
       name: `anchor_${socket.id}`,
       ...(hasPos ? { translation: pose.translation } : {}),
@@ -249,19 +350,30 @@ export const collectRigSocketAnchors = (
   unitScale: number,
   offset: readonly [number, number, number],
 ): readonly CompiledAnchor[] => {
-  const existing = new Set(nodes.map((n) => n.name).filter((n): n is string => Boolean(n)));
+  const existingByName = new Map<string, number>();
+  nodes.forEach((n, idx) => {
+    if (n.name && !existingByName.has(n.name)) existingByName.set(n.name, idx);
+  });
   const added: CompiledAnchor[] = [];
   for (const socket of rigSockets) {
-    if (existing.has(`anchor_${socket.id}`)) continue;
     const boneIdx = boneMap.get(socket.jointId);
     if (boneIdx === undefined) continue;
     const built = buildRigSocketEmptyNode(socket, worldMats[boneIdx], unitScale, offset);
-    attachNodeChild(nodes, scenes, boneIdx, nodes.push(built.node) - 1);
-    existing.add(`anchor_${socket.id}`);
+    const anchorName = `anchor_${socket.id}`;
+    const existingIdx = existingByName.get(anchorName);
+    if (existingIdx !== undefined) {
+      if (isMatchingDeclaredSocket(nodes, boneIdx, existingIdx, socket, built.node)) continue;
+      throw new Error(
+        `Hook anchor "${anchorName}" conflicts with declared rig socket "${socket.id}" on bone "${socket.jointId}".`,
+      );
+    }
+    const childIdx = nodes.push(built.node) - 1;
+    attachNodeChild(nodes, scenes, boneIdx, childIdx);
+    existingByName.set(anchorName, childIdx);
     added.push({
       id: socket.id,
       schema: 'rig.socket',
-      position: computeAutoAnchorPos(worldMats[boneIdx], socket.origin, unitScale, offset),
+      position: built.worldPosUnits,
       normal: [0, 1, 0],
       rotation: built.worldRotDeg,
       space: '3d',
@@ -333,12 +445,10 @@ export const resolveArmorExtras = (
 
 export const resolveRigExtras = (
   rigContract: string | undefined,
-  rigSockets: readonly RigSocketAuthoringTelemetry[] | undefined,
   finalHooks: HooksDocument | undefined,
 ): ModelRigMeta | undefined => {
   if (!rigContract) return undefined;
   const slotSet = new Set<string>();
-  for (const s of rigSockets ?? []) slotSet.add(s.id);
   for (const a of finalHooks?.anchors ?? []) {
     if (a.schema === 'rig.socket') slotSet.add(a.id);
   }

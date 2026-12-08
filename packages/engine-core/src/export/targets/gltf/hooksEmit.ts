@@ -333,7 +333,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   );
   const finalHooks = mergeFinalHooks(hooks, [...socketAnchors, ...mountAnchors]);
   const weapon = resolveWeaponExtras(finalHooks, nodes);
-  const rig = resolveRigExtras(options.rigContract, options.rigSockets, finalHooks);
+  const rig = resolveRigExtras(options.rigContract, finalHooks);
   const rootExtras: RootAshfoxExtras = { hooks: finalHooks, weapon, rig, armor };
   attachSceneAshfoxExtras(scenes, rig, armor);
   attachRootHooksExtras(nodes, scenes, rootExtras);
