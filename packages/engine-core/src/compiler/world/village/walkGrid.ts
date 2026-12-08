@@ -70,11 +70,12 @@ const extentOf = (s: WorldCompiledSettlement, worldSize: number): Extent => {
   }
   for (const l of s.village?.lanes ?? []) for (const [x, , z] of l.points) add([x, z]);
   for (const p of s.village?.props ?? []) add([p.position[0], p.position[2]]);
-  const half = worldSize * 0.5;
+  // Use whole metre cells on the same lattice as civil blocks, even at fractional world edges.
+  const edge = Math.floor(worldSize * 0.5);
   const lo = (v: readonly number[]): number =>
-    Math.max(-half, Math.floor(v.reduce((a, b) => Math.min(a, b)) - MARGIN_M));
+    Math.max(-edge, Math.floor(v.reduce((a, b) => Math.min(a, b)) - MARGIN_M));
   const hi = (v: readonly number[]): number =>
-    Math.min(half, Math.ceil(v.reduce((a, b) => Math.max(a, b)) + MARGIN_M));
+    Math.min(edge, Math.ceil(v.reduce((a, b) => Math.max(a, b)) + MARGIN_M));
   const [x0, z0] = [lo(xs), lo(zs)];
   return { x0, z0, w: hi(xs) - x0, d: hi(zs) - z0 };
 };

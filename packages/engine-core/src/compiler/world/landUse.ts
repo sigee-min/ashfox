@@ -257,17 +257,26 @@ const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, num
 export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask => {
   const cells = new Uint8Array(inp.gridSize * inp.gridSize);
   const bins = new WorldSpatialBins<BoundedSettlement>(32);
+  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp);
+  const worldAt = (cell: number) => gridWorldCoord(cell, inp.gridSize, inp.size);
+  const [minX, maxX, minZ, maxZ] = [worldAt(gx0), worldAt(gx1), worldAt(gz0), worldAt(gz1)];
   for (const settlement of inp.settlements) {
-    const bounds = settlementAabb(settlement);
+    const aabb = settlementAabb(settlement);
+    const bounds = {
+      minX: Math.max(minX, aabb.minX),
+      maxX: Math.min(maxX, aabb.maxX),
+      minZ: Math.max(minZ, aabb.minZ),
+      maxZ: Math.min(maxZ, aabb.maxZ),
+    };
+    if (bounds.minX > bounds.maxX || bounds.minZ > bounds.maxZ) continue;
     bins.add(bounds, { settlement, bounds });
   }
-  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp);
   for (let gz = gz0; gz <= gz1; gz += 1) {
-    const wz = gridWorldCoord(gz, inp.gridSize, inp.size);
+    const wz = worldAt(gz);
     const row = gz * inp.gridSize;
     for (let gx = gx0; gx <= gx1; gx += 1) {
       const idx = row + gx;
-      const wx = gridWorldCoord(gx, inp.gridSize, inp.size);
+      const wx = worldAt(gx);
       cells[idx] = classifyCell(wx, wz, idx, inp, bins);
     }
   }

@@ -1,4 +1,3 @@
-import { alignPlacementCenter } from '../footprint';
 import { buildPlacementBasements, buildPlacementSubSockets } from './planBasements';
 import type { WorldCompiledParcel, WorldSiteRejection, WorldStructureCatalog } from '../contract';
 import { failWorldBounds, failWorldLayout } from '../../../project/world/parseSpec';
@@ -9,7 +8,6 @@ import {
   snapCardinalDeg,
   type PlannedPlacementEntry,
   type StreetEdge,
-  type VillageTerrainEnv,
   type Xz,
 } from './contract';
 import { FRONT_JOGS, cutLot, facingOf, frontageStations, siteOnFrontage } from './parcels';
@@ -26,27 +24,26 @@ import {
 } from './siteCheck';
 
 const makePlacementEntry = (
-  env: VillageTerrainEnv,
   settlementName: string,
   req: BuildingRequest,
-  cx: number,
-  cz: number,
+  site: SiteBox,
   yOffset: number,
-  facingDeg: number,
   padElevation: number,
   parcelId?: string,
 ): PlannedPlacementEntry => {
-  const cardinalDeg = snapCardinalDeg(facingDeg);
-  const [rx, rz] = alignPlacementCenter([cx, cz], req.footprint, cardinalDeg, -env.size / 2);
+  const {
+    position: [x, , z],
+    facingDeg,
+  } = site;
   const padY = Math.round(padElevation);
   const intYOffset = Math.round(yOffset);
   const frame = {
-    position: [rx, padY + intYOffset, rz] as const,
-    facingDeg: cardinalDeg,
+    position: [x, padY + intYOffset, z] as const,
+    facingDeg,
   };
   const subVols = buildPlacementBasements(req.alias, req.footprint, req.structureRef, frame, padY);
   const subSocks = buildPlacementSubSockets(req.alias, req.structureRef, frame);
-  const door = doorThresholdOf([rx, rz], cardinalDeg, req.footprint, 1.5, req.structureRef);
+  const door = doorThresholdOf([x, z], facingDeg, req.footprint, 1.5, req.structureRef);
   return {
     placement: {
       settlement: settlementName,
@@ -89,13 +86,10 @@ export const settleOnLot = (
 ): PlannedPlacementEntry => {
   const lot = cutLot(ctx, site, req.alias, street, req.alias);
   const entry = makePlacementEntry(
-    ctx.env,
     ctx.spec.name,
     req,
-    site.position[0],
-    site.position[2],
+    site,
     0,
-    site.facingDeg,
     settledPadY(ctx, site, lot),
     lot.id,
   );
@@ -260,8 +254,15 @@ const placeAuthoredRequest = (ctx: SitePlanCtx, req: BuildingRequest, file: stri
   const { spec, env } = ctx;
   const cx = Math.round(req.at ? req.at[0] : spec.at[0] + (req.offset?.[0] ?? 0));
   const cz = Math.round(req.at ? req.at[1] : spec.at[1] + (req.offset?.[2] ?? 0));
-  const facing = snapCardinalDeg(req.facingDeg ?? facingToward([cx, cz], ctx.plazaCenter));
-  const ground = measureSiteTerrain(env, cx, cz, facing, req.footprint);
+  const facing = req.facingDeg ?? facingToward([cx, cz], ctx.plazaCenter);
+  const authoredSite = siteBoxAt(env, cx, cz, facing, req);
+  const ground = measureSiteTerrain(
+    env,
+    authoredSite.position[0],
+    authoredSite.position[2],
+    authoredSite.facingDeg,
+    authoredSite.footprint,
+  );
   if (ground.outOfBounds) {
     failWorldBounds(
       file,
@@ -270,22 +271,17 @@ const placeAuthoredRequest = (ctx: SitePlanCtx, req: BuildingRequest, file: stri
       `(${cx}, ${cz})`,
     );
   }
-  const site = ground.wet
-    ? relocateFromWater(ctx, req, [cx, cz], file)
-    : siteBoxAt(env, cx, cz, facing, req);
+  const site = ground.wet ? relocateFromWater(ctx, req, [cx, cz], file) : authoredSite;
   const [x, , z] = site.position;
   const meanH = ground.wet
     ? measureSiteTerrain(env, x, z, site.facingDeg, req.footprint).meanH
     : ground.meanH;
   ctx.entries.push(
     makePlacementEntry(
-      env,
       spec.name,
       req,
-      ground.wet ? x : cx,
-      ground.wet ? z : cz,
+      site,
       req.offset?.[1] ?? 0,
-      site.facingDeg,
       Math.round(spec.flatten.elevation ?? Math.max(env.seaLevel + 2, meanH)),
     ),
   );

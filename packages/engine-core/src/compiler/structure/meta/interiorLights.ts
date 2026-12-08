@@ -2,19 +2,16 @@ import type { PlayableLight, StructureGrid } from '../contract';
 import { structureFrameOffset } from './frame';
 
 const KEY = {
-  color: '#ff9e52',
   intensity: 68,
   radius: 13,
   kind: 'hearth',
 } as const;
 const FILL = {
-  color: '#ffbf86',
   intensity: 32,
   radius: 9,
   kind: 'lantern',
 } as const;
 const ACCENT = {
-  color: '#ffc480',
   intensity: 10,
   radius: 5,
   kind: 'emissive_prop',
@@ -44,6 +41,7 @@ export const collectInteriorLights = (
         id: hook.light_id,
         position: [hook.position[0] + dx, hook.position[1] + dy, hook.position[2] + dz],
         ...profileFor(fixture, kinds.get(fixture)),
+        color: hook.color,
       });
     }
   }

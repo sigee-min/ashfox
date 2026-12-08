@@ -145,12 +145,13 @@ const testCompiledLights = (product: WorldProduct): void => {
   const grid = product.structures?.tavern?.grid;
   assert.ok(grid?.interiors?.length);
   const room = grid.interiors[0]!;
+  const authoredColors = ['#e36f42', '#74adee', '#eee0b9'] as const;
   const hooks: PlayableInteriorHook[] = ['hearth', 'pendant', 'candle'].map((fixture, n) => ({
     kind: 'toggle_light',
     id: fixture,
     light_id: `${room.room_id}:${fixture}`,
     position: [n + 1, 4, 2],
-    color: '#ffffff',
+    color: authoredColors[n]!,
     default_on: true,
   }));
   const [key, fill, accent] = collectInteriorLights(
@@ -162,7 +163,7 @@ const testCompiledLights = (product: WorldProduct): void => {
   );
   assert.ok(key!.radius > fill!.radius && fill!.radius > accent!.radius);
   assert.ok(key!.intensity > fill!.intensity && fill!.intensity > accent!.intensity);
-  assert.equal(new Set([key!.color, fill!.color, accent!.color]).size, 3);
+  assert.deepEqual([key!.color, fill!.color, accent!.color], authoredColors);
   const compiled = collectInteriorLights(grid, []);
   assert.ok(
     compiled.some((light) => light.intensity === fill!.intensity),
