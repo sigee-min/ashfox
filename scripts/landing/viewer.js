@@ -10,6 +10,7 @@ import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
 import { createThumbnailController } from './viewer/thumbs.js';
 import { createViewportHost } from './viewer/viewportHost.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
+import { createWorldLifeController } from '../../library/sdk/three/v185/worldLife.ts';
 import { mountAshfoxWorldWater } from '../../library/sdk/three/v185/worldWaterMount.ts';
 
 const isWorldManifestUrl = (url) =>
@@ -40,6 +41,9 @@ const createStudioController = (host, initialOptions = {}) => {
   let abortCtrl = null;
   let lastTimelineEmit = 0;
   let worldWater = null;
+  let worldLife = null;
+  let worldTime = '';
+  let worldWind = { x: 0, z: 0 };
   let renderedFrames = 0;
   let ibl = null;
   let stage = null;
@@ -80,6 +84,7 @@ const createStudioController = (host, initialOptions = {}) => {
       studioControls.update(delta);
       const cam = studioControls.camera;
       if (worldWater) worldWater.update(animDelta, stage.getWaterEnv?.());
+      worldLife?.update(animDelta, worldTime, worldWind, cam.position);
       currentModel?.userData?.updateFlora?.(animDelta);
       stage.update(cam, animDelta);
       if (lod.update(cam.position)) emitState();
@@ -138,6 +143,8 @@ const createStudioController = (host, initialOptions = {}) => {
   };
 
   const clearCurrentModel = () => {
+    worldLife?.dispose();
+    worldLife = null;
     worldWater?.dispose();
     worldWater = null;
     motion.dispose();
@@ -215,6 +222,12 @@ const createStudioController = (host, initialOptions = {}) => {
       vp.setLocalClipping(domain === 'structure');
       if (domain === 'structure') section.attach(currentModel, bounds);
       worldWater = domain === 'world' ? mountAshfoxWorldWater(currentModel) : null;
+      const worldState = gltf.manifest?.worldState;
+      if (worldState?.life) {
+        worldTime = worldState.defaultStage;
+        worldWind = { x: worldState.weatherPresets[0]?.windSpeed ?? 0, z: 0 };
+        worldLife = createWorldLifeController(currentModel, worldState.life);
+      }
       lod.attachModel(currentModel, bounds);
       motion.attach(currentModel, gltf.animations);
 

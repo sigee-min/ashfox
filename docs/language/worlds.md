@@ -66,6 +66,8 @@ The `<name>.world.json` manifest is the contract runtimes stream from:
 | `worldState.life.soundZones` | What a forge, tavern, chapel, plaza, farmyard or whole settlement sounds like: `position`, full volume inside `innerRadius`, silence beyond `radius`, the acoustic `space`, and `layers` of a `cue`, `gain` and time-stage `levels`. A layer with `everyS` plays now and then; any other layer loops. The world names the cues, and the game supplies the sounds. |
 | `worldState.life.residents`, `animals` | Closed walking `loops` for each time stage, starting at the resident's own door or inside the animal's own yard. Every step clears walls, fences and furniture. `stops[].at` indexes `points` and adds an `activity`, `facingDeg` and `dwellS`. A resident with no loop for a stage is indoors. |
 | `worldState.life.flocks` | Birds circling above the tallest roof: `center`, `radius`, `count`, `stages`. |
+
+The Three.js SDK animates smoke, birds, and resident and animal proxies when a world has life metadata. Call the world handle’s `update(dt, camera)` each frame and `dispose()` when unloading it. Weather wind uses the positive world X axis. The web preview animates life at the world’s default time stage.
 | `chunks[].lodDistances` | The chunk's `[LOD0, LOD1, LOD2]` switch distances in metres, the same values the chunk GLB declares in its LOD metadata. Measure them from the camera to the chunk bounds (`boundsMin`/`boundsMax`), not to the chunk centre, so the chunk under the camera stays at LOD0 for any `chunk_size`. |
 
 

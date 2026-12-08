@@ -154,6 +154,18 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
     assert.ok(e.levels.dawn > e.levels.noon && e.levels.night > e.levels.noon);
   }
   assert.ok(chimneys >= 8, `${chimneys} chimneys smoke`);
+  for (const structure of ['artisan_shop', 'slate_row_house']) {
+    const placements = settlementOf(w, 'thornhold').placements.filter(
+      (placement) => placement.structure === structure,
+    );
+    assert.ok(placements.length > 0, `Thornhold places ${structure}`);
+    for (const placement of placements) {
+      assert.ok(
+        smoke.some((e) => e.settlement === 'thornhold' && e.building === placement.alias),
+        `${placement.alias} vents its hearth through its chimney`,
+      );
+    }
+  }
   const cold = settlementOf(w, 'thornhold').placements.filter(
     (p) => !smoke.some((e) => e.building === p.alias),
   );

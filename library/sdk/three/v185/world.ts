@@ -14,6 +14,7 @@ import {
   registerWaterPostEntries,
   unregisterWaterPostEntries,
 } from './worldFlora';
+import { createWorldLifeController } from './worldLife';
 import { createWorldLighting } from './worldLights';
 import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
@@ -88,6 +89,7 @@ function createWorldHandle(
     root.add(canopy);
   }
   parent.add(root);
+  const life = createWorldLifeController(root, manifest.worldState?.life);
   const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
   bindWorldRootPom(root, root);
 
@@ -167,6 +169,10 @@ function createWorldHandle(
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
+  const windVec = {
+    x: manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0,
+    z: 0,
+  };
   let disposed = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
   let post: AshfoxWorldPost | undefined;
@@ -200,7 +206,10 @@ function createWorldHandle(
         st &&
         (activeTime !== manifest.worldState?.defaultStage || (weather?.fogMultiplier ?? 1) !== 1)
       ) {
-        atmosphere.setStage(st, { weatherMultiplier: weather?.fogMultiplier ?? 1, bake: true });
+        atmosphere.setStage(st, {
+          weatherMultiplier: weather?.fogMultiplier ?? 1,
+          bake: true,
+        });
       }
     }
     if (renderer && !post && worldOpts?.enablePost !== false) {
@@ -322,6 +331,7 @@ function createWorldHandle(
       const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeWeather = preset;
+      windVec.x = hit.windSpeed;
       applyAtmo();
       return hit;
     },
@@ -344,6 +354,7 @@ function createWorldHandle(
     },
     update(dt, camera) {
       if (disposed) return;
+      life.update(dt, activeTime, windVec, camera?.position);
       updateWater(dt);
       const uwClarity =
         exportedWaterCfg?.underwaterClarity ?? SDK_DEFAULT_WATER_SETTINGS.underwaterClarity;
@@ -408,6 +419,7 @@ function createWorldHandle(
       disposed = true;
       streamer.dispose();
       lighting.dispose();
+      life.dispose();
       const hooks = (scene.userData as { __ashfoxBeforeRender?: Array<unknown> })
         .__ashfoxBeforeRender;
       if (hooks) {

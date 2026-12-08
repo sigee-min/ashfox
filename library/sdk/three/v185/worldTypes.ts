@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
+import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
 
 export interface AshfoxExportedWaterConfig {
@@ -98,6 +99,7 @@ export interface AshfoxWorldSunShaft {
 }
 
 export interface AshfoxWorldStateMeta {
+  readonly life?: AshfoxWorldLifeMeta;
   readonly defaultStage: string;
   readonly timeStages: readonly AshfoxWorldTimeStage[];
   readonly weatherPresets: readonly AshfoxWorldWeatherPreset[];

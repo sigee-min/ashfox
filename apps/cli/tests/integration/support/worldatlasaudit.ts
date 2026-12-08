@@ -99,9 +99,23 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
   let packedMeshes = 0;
   let horizon = false;
   let interiors = false;
+  const lifeMeshes = new Set<string>();
   root.traverse((node) => {
     if (node.userData.ashfoxRole === 'interior_props') interiors = true;
     if (!(node instanceof THREE.Mesh)) return;
+    if (node.parent?.name === 'ashfoxWorldLife') {
+      lifeMeshes.add(node.name);
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (
+          (material instanceof THREE.MeshLambertMaterial && material.map) ||
+          (material instanceof THREE.ShaderMaterial &&
+            Object.values(material.uniforms).some(({ value }) => value instanceof THREE.Texture))
+        ) {
+          throw new Error(`${node.name} unexpectedly samples a texture`);
+        }
+      }
+    }
     if (node.userData.ashfoxRole === 'horizon' || node.material.name === 'world_horizon') {
       horizon = true;
     }
@@ -123,6 +137,14 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
       }
     }
   });
+  for (const name of ['ashfoxWorldSmoke', 'ashfoxWorldBirds', 'ashfoxWorldLife_person']) {
+    if (!lifeMeshes.has(name)) {
+      throw new Error(`Thornhold is missing its ${name} life mesh`);
+    }
+  }
+  if (!['chicken', 'sheep', 'cow'].some((kind) => lifeMeshes.has(`ashfoxWorldLife_${kind}`))) {
+    throw new Error('Thornhold is missing its animal life meshes');
+  }
   if (![0, 1, 2].every((tier) => tiers.has(tier)) || !packedMeshes || !horizon || !interiors) {
     throw new Error(
       `Incomplete Thornhold atlas audit (tiers ${[...tiers]}, packed ${packedMeshes}, horizon ${horizon}, interiors ${interiors})`,

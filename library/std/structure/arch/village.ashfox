@@ -282,7 +282,7 @@ module village {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove shop_hearth { kind = fireplace; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           wall_line {
             on = east;

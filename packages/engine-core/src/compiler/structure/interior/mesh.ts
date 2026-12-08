@@ -12,6 +12,7 @@ import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import {
   buildInteriorOcclusionCtx,
+  indexOpaqueBoxFaces,
   isRotatedDownOccluded,
   isSubQuadOccluded,
   type RoomMeshCtx,
@@ -327,19 +328,13 @@ export const emitInteriorBakedMeshes = (
   for (const room of interiors) {
     const contactAo = bakeSubVoxelContactAo(room.ir, room.contact_ao_strength, lighting);
     const warmLight = bakeSubVoxelWarmLight(room.ir);
-    const partitions = room.ir.boxes.filter(
-      (b) =>
-        b.layer === 'opaque' &&
-        (b.semantic_tag ?? '').startsWith('partition_') &&
-        Math.abs(b.rotation_y_deg ?? 0) <= 0.01,
-    );
     const roomCtx: RoomMeshCtx = {
       occ,
       hw,
       hd,
       maxY,
       floorY: (room.input.bounds_from[1] + 1) * U,
-      partitions,
+      faceNeighbors: indexOpaqueBoxFaces(room.ir.boxes),
     };
     for (const box of room.ir.boxes) {
       const ao = contactAo.get(box.id);
