@@ -119,24 +119,54 @@ const collectDuplicates = (
   return { diagnostics, groups };
 };
 
-const isSchemaUsed = (owner: FileFacts, s: SchemaRec, facts: readonly FileFacts[]): boolean => {
-  if (owner.localRefs.has(s.name)) return true;
-  const qual = s.ns ? `${s.ns}.${s.name}` : s.name;
-  return (
-    owner.qualRefs.has(qual) ||
-    facts.some(
-      (c) =>
-        c.qualRefs.has(qual) ||
-        c.imports.some((i) => i.resolved === owner.file && c.qualRefs.has(`${i.alias}.${s.name}`)),
-    )
-  );
+/** Workspace-wide schema references, built once so each schema-use query is a constant-time lookup. */
+interface SchemaUseIndex {
+  readonly qualified: ReadonlySet<string>;
+  readonly importedByModule: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const groupRefsByAlias = (
+  qualRefs: ReadonlySet<string>,
+): ReadonlyMap<string, readonly string[]> => {
+  const byAlias = new Map<string, string[]>();
+  for (const ref of qualRefs) {
+    const dot = ref.indexOf('.');
+    const alias = ref.slice(0, dot);
+    const names = byAlias.get(alias) ?? [];
+    names.push(ref.slice(dot + 1));
+    byAlias.set(alias, names);
+  }
+  return byAlias;
 };
+
+const indexSchemaUses = (facts: readonly FileFacts[]): SchemaUseIndex => {
+  const qualified = new Set<string>();
+  const importedByModule = new Map<string, Set<string>>();
+  for (const f of facts) {
+    for (const ref of f.qualRefs) qualified.add(ref);
+    const refsByAlias = groupRefsByAlias(f.qualRefs);
+    for (const i of f.imports) {
+      const names = refsByAlias.get(i.alias);
+      if (!names) continue;
+      const used = importedByModule.get(i.resolved) ?? new Set<string>();
+      for (const name of names) used.add(name);
+      importedByModule.set(i.resolved, used);
+    }
+  }
+  return { qualified, importedByModule };
+};
+
+const schemaQualifiedName = (s: SchemaRec): string => (s.ns ? `${s.ns}.${s.name}` : s.name);
+
+const isSchemaUsed = (owner: FileFacts, s: SchemaRec, uses: SchemaUseIndex): boolean =>
+  owner.localRefs.has(s.name) ||
+  uses.qualified.has(schemaQualifiedName(s)) ||
+  (uses.importedByModule.get(owner.file)?.has(s.name) ?? false);
 
 const fileHygiene = (
   f: FileFacts,
-  facts: readonly FileFacts[],
+  uses: SchemaUseIndex | null,
   sev: 'error' | 'warning',
-  checkUnused: boolean,
 ): readonly HookDiagnostic[] => {
   const out: HookDiagnostic[] = [];
   const isStdLib = isStdLibraryLogicalPath(f.file);
@@ -152,8 +182,8 @@ const fileHygiene = (
           s.span,
         ),
       );
-    } else if (checkUnused && !isStdLib && !isSchemaUsed(f, s, facts)) {
-      const q = s.ns ? `${s.ns}.${s.name}` : s.name;
+    } else if (uses && !isStdLib && !isSchemaUsed(f, s, uses)) {
+      const q = schemaQualifiedName(s);
       out.push(
         hookGuardDiag(
           sev,
@@ -201,9 +231,8 @@ export const checkWorkspaceModularity = (
   const checkSchemas =
     !(options?.ignoreUnreferencedModuleExportsWhenNoEntries ?? false) ||
     facts.some((f) => f.unitKind !== 'module');
-  const hygiene = facts.flatMap((f) =>
-    fileHygiene(f, facts, options?.unusedSeverity ?? 'warning', checkSchemas),
-  );
+  const uses = checkSchemas ? indexSchemaUses(facts) : null;
+  const hygiene = facts.flatMap((f) => fileHygiene(f, uses, options?.unusedSeverity ?? 'warning'));
   const diagnostics = Object.freeze([...dup.diagnostics, ...hygiene].sort(cmpDiag));
   const errorCount = diagnostics.filter((d) => d.severity === 'error').length;
   return Object.freeze({
