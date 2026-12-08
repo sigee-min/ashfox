@@ -5,6 +5,7 @@ import {
   resolveCrossModuleSoundDesigns,
   resolveParamValue,
   soundRecipeBudget,
+  SoundError,
   type SoundBudget,
   type SoundImportDecl,
   type SoundNamedDecl,
@@ -104,22 +105,24 @@ const mergeImportParams = (
   return { ...target.params, ...imp.params };
 };
 
-const resolveNamedDecl = (
-  state: SoundGraphState,
-  ownerPath: string,
-  refName: string,
-  declKind: 'voice' | 'sequence',
-  ownerParams: SoundSourceUnit['params'],
-  ownerScopeKey = 'local',
-  ownerAlias?: string,
-): {
+interface ResolvedSoundDecl {
   readonly owner: string;
   readonly scopeKey: string;
   readonly id: string;
   readonly alias?: string;
   readonly value: Readonly<Record<string, unknown>>;
   readonly params: SoundSourceUnit['params'];
-} => {
+}
+
+const resolveNamedDecl = (
+  state: SoundGraphState,
+  ownerPath: string,
+  { name: refName, path: refPath }: { readonly name: string; readonly path: string },
+  declKind: 'voice' | 'sequence',
+  ownerParams: SoundSourceUnit['params'],
+  ownerScopeKey = 'local',
+  ownerAlias?: string,
+): ResolvedSoundDecl => {
   const unit = state.units.get(ownerPath)!;
   if (!refName.includes('.')) {
     const list = declKind === 'voice' ? unit.voices : unit.sequences;
@@ -137,7 +140,10 @@ const resolveNamedDecl = (
       params: ownerParams,
     };
   }
-  const [alias, id] = refName.split('.');
+  const [alias, id, extra] = refName.split('.', 3);
+  if (extra !== undefined) {
+    unit.report(new SoundError(refPath, `Expected a local name or alias.name, got "${refName}"`));
+  }
   const imp = unit.imports.find((i) => i.alias === alias);
   if (!imp || !id) {
     throw new Error(`${ownerPath}: sound.unknown-import: Unknown import ref "${refName}"`);
@@ -169,15 +175,15 @@ const resolveVoiceRef = (
   state: SoundGraphState,
   ownerPath: string,
   rawRef: unknown,
+  refPath: string,
   ownerParams: SoundSourceUnit['params'],
   ownerScopeKey = 'local',
   ownerAlias?: string,
 ): string => {
-  const refName = isRefValue(rawRef) ? rawRef.$ref : String(rawRef);
   const decl = resolveNamedDecl(
     state,
     ownerPath,
-    refName,
+    { name: isRefValue(rawRef) ? rawRef.$ref : String(rawRef), path: refPath },
     'voice',
     ownerParams,
     ownerScopeKey,
@@ -201,7 +207,15 @@ const resolveVoiceRef = (
   }) as Record<string, unknown>;
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
     const duck = { ...(resolved.duck as Record<string, unknown>) };
-    duck.by = resolveVoiceRef(state, decl.owner, duck.by, decl.params, decl.scopeKey, decl.alias);
+    duck.by = resolveVoiceRef(
+      state,
+      decl.owner,
+      duck.by,
+      `voice.${decl.id}.duck.by`,
+      decl.params,
+      decl.scopeKey,
+      decl.alias,
+    );
     resolved.duck = duck;
   }
   Object.assign(placeholder, resolved, { id: assignedId });
@@ -213,16 +227,23 @@ const resolveSequenceSteps = (
   ownerPath: string,
   seqVal: Record<string, unknown>,
   ownerParams: SoundSourceUnit['params'],
+  sourceId: string,
 ): Record<string, unknown> => {
   const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
   const resolvedSeq = resolveParamValue(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
   if (!Array.isArray(resolvedSeq.steps)) return resolvedSeq;
-  const steps = resolvedSeq.steps.map((rawStep) => {
+  const steps = resolvedSeq.steps.map((rawStep, index) => {
     if (!rawStep || typeof rawStep !== 'object' || Array.isArray(rawStep)) return rawStep;
     const step = { ...(rawStep as Record<string, unknown>) };
-    step.voice = resolveVoiceRef(state, ownerPath, step.voice, ownerParams);
+    step.voice = resolveVoiceRef(
+      state,
+      ownerPath,
+      step.voice,
+      `sequence.${sourceId}.steps[${index}].voice`,
+      ownerParams,
+    );
     return step;
   });
   return { ...resolvedSeq, steps };
@@ -252,6 +273,7 @@ const resolveDesignRefsInSound = (
   if (Array.isArray(val))
     return val.map((item) => resolveDesignRefsInSound(state, ownerPath, item));
   if (val && typeof val === 'object') {
+    if (isRefValue(val)) return val;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {
       out[k] = resolveDesignRefsInSound(state, ownerPath, v);
@@ -272,10 +294,23 @@ const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => 
         state.entryPath,
         { ...seq.value, id: seq.id },
         root.params,
+        seq.id,
       );
     }
-    const decl = resolveNamedDecl(state, state.entryPath, ref, 'sequence', root.params);
-    return resolveSequenceSteps(state, decl.owner, { ...decl.value, id: seq.id }, decl.params);
+    const decl = resolveNamedDecl(
+      state,
+      state.entryPath,
+      { name: ref, path: `sequence.${seq.id}` },
+      'sequence',
+      root.params,
+    );
+    return resolveSequenceSteps(
+      state,
+      decl.owner,
+      { ...decl.value, id: seq.id },
+      decl.params,
+      decl.id,
+    );
   });
   const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
     string,
