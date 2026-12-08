@@ -421,26 +421,7 @@ export const buildChunkMaterials = (
   return { materials, waterMatIdx, cascadeMatIdx, water };
 };
 
-/** Window response is independently scheduled by the Three world lighting controller. */
-export const buildWorldWindowMaterial = (near: boolean, night: number): GltfMaterial => {
-  const strength = near ? 0.17 : 0.85;
-  const emissive = [1, 0.37, 0.09] as const;
-  return {
-    name: near ? 'world_window_glass' : 'world_window_distant',
-    pbrMetallicRoughness: {
-      baseColorFactor: near ? [0.59, 0.76, 0.79, 0.29] : [0.033, 0.043, 0.052, 1],
-      metallicFactor: near ? 0.03 : 0.32,
-      roughnessFactor: near ? 0.22 : 0.31,
-    },
-    ...(near ? { alphaMode: 'BLEND', doubleSided: true } : {}),
-    emissiveFactor: [
-      emissive[0] * strength * night,
-      emissive[1] * strength * night,
-      emissive[2] * strength * night,
-    ],
-    extras: { ashfoxWindowGlow: emissive.map((channel) => channel * strength) },
-  };
-};
+export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';
 
 /** Assembles a complete `GltfDocument` header for a terrain chunk GLB. */
 export const buildChunkGltfDoc = (

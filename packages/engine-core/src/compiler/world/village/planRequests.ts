@@ -119,7 +119,7 @@ const facesRequest = (req: BuildingRequest, inward: Xz): boolean =>
 
 /** Sites around the plaza rim with the front door looking onto it. */
 const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandidate[] => {
-  if (buildingRoleProfile(req.role).plazaRank === undefined) return [];
+  if (buildingRoleProfile(req.role, ctx.zoning.regime).plazaRank === undefined) return [];
   const off = ctx.plazaRadius + 2 + req.footprint[1] * 0.5;
   return CARDINALS.filter((inward) => facesRequest(req, inward)).flatMap((inward) => {
     const tangent: Xz = [inward[1], -inward[0]];
@@ -152,7 +152,11 @@ const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandida
             const site = siteOnFrontage(ctx, st, req, jog);
             const at: Xz = [site.position[0], site.position[2]];
             const dist = Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]);
-            const penalty = districtPenalty(req.role, districtAt(ctx.zoning, at, edge.rank));
+            const penalty = districtPenalty(
+              req.role,
+              districtAt(ctx.zoning, at, edge.rank),
+              ctx.zoning.regime,
+            );
             return {
               site,
               street: edge,
@@ -312,7 +316,8 @@ export const placeRequestedBuildings = (
 ): UnplacedRequest | null => {
   const { explicit, auto } = collectRequests(ctx.spec, structures, file);
   for (const req of explicit) placeAuthoredRequest(ctx, req, file);
-  const rank = (r: BuildingRequest) => buildingRoleProfile(r.role).plazaRank ?? 9;
+  const rank = (r: BuildingRequest) =>
+    buildingRoleProfile(r.role, ctx.zoning.regime).plazaRank ?? 9;
   const area = (r: BuildingRequest) => r.footprint[0] * r.footprint[1];
   const sorted = [...auto].sort((a, b) => rank(a) - rank(b) || area(b) - area(a));
   const placeAll = (list: readonly BuildingRequest[]): UnplacedRequest | null => {

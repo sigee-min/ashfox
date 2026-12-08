@@ -75,7 +75,11 @@ export const siteOnFrontage = (
   jog: number,
 ): SiteBox => {
   const off =
-    st.edge.width * 0.5 + 1 + buildingRoleProfile(req.role).setbackM + jog + req.footprint[1] * 0.5;
+    st.edge.width * 0.5 +
+    1 +
+    buildingRoleProfile(req.role, ctx.zoning.regime).setbackM +
+    jog +
+    req.footprint[1] * 0.5;
   return siteBoxAt(
     ctx.env,
     st.at[0] + st.inward[0] * off,
@@ -103,7 +107,7 @@ type LotShape = ReturnType<typeof lotShape>;
 
 /** Largest yard the neighbours and streets leave room for; the footprint alone always fits. */
 const fitLotShape = (ctx: SitePlanCtx, site: SiteBox): LotShape => {
-  const prof = buildingRoleProfile(site.role);
+  const prof = buildingRoleProfile(site.role, ctx.zoning.regime);
   const isFree = (shape: LotShape): boolean => {
     const box = parcelBox(shape);
     return (

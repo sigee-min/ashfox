@@ -5,7 +5,7 @@ import {
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
-import type { GltfMesh, GltfNode } from '../contract';
+import type { GltfMaterial, GltfMesh, GltfNode } from '../contract';
 import { buildLodDocumentMetadata, DEFAULT_LOD_HYSTERESIS } from '../lod/lodState';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
@@ -19,7 +19,13 @@ import {
   buildWorldWindowMaterial,
   chunkTextureSlotLayout,
 } from './worldChunk';
-import { hasValidUv1, pushChunkLodMesh, type ChunkLodMeshes } from './worldChunkSurface';
+import {
+  hasValidUv1,
+  pushChunkLodMesh,
+  type ChunkLodMeshes,
+  type WindowToneMaterialIndices,
+} from './worldChunkSurface';
+import { MODERN_WINDOW_TONES } from './worldWindowLod';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
@@ -161,6 +167,23 @@ const buildChunkLods = (
   };
 };
 
+const allocateToneMaterials = (
+  materials: GltfMaterial[],
+  regs: readonly VoxelRegionMesh[],
+  near: boolean,
+  night: number,
+): WindowToneMaterialIndices | undefined => {
+  const out: Partial<Record<(typeof MODERN_WINDOW_TONES)[number], number>> = {};
+  let any = false;
+  for (const tone of MODERN_WINDOW_TONES) {
+    if (regs.some((r) => (r.windowTones?.[tone]?.indices.length ?? 0) > 0)) {
+      out[tone] = materials.push(buildWorldWindowMaterial(near, night, tone)) - 1;
+      any = true;
+    }
+  }
+  return any ? out : undefined;
+};
+
 const buildLodMeshes = (
   writer: GltfBinaryWriter,
   name: string,
@@ -186,6 +209,8 @@ const buildLodMeshes = (
     lods[1].windows.indices.length || lods[2].windows.indices.length
       ? materials.push(buildWorldWindowMaterial(false, night)) - 1
       : -1;
+  const nearToneMats = allocateToneMaterials(materials, [lods[0]], true, night);
+  const farToneMats = allocateToneMaterials(materials, [lods[1], lods[2]], false, night);
   const push = (lod: 0 | 1 | 2, reg: VoxelRegionMesh): ChunkLodMeshes => {
     const useUv1 = hasValidUv1(reg.terrain);
     return pushChunkLodMesh(
@@ -200,6 +225,7 @@ const buildLodMeshes = (
       cascadeMatIdx,
       floraMatIdx,
       leafMatIdx,
+      lod === 0 ? nearToneMats : farToneMats,
     );
   };
   return {

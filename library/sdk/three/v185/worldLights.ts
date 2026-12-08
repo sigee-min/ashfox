@@ -185,7 +185,9 @@ export function createWorldLighting(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
-  const requested = options?.maxLights ?? 8;
+  const defaultMax =
+    state?.maxPointLights ?? (state?.atmosphereProfile === 'modern_urban' ? 16 : 8);
+  const requested = options?.maxLights ?? defaultMax;
   const count = Number.isFinite(requested) ? Math.max(0, Math.min(32, Math.floor(requested))) : 8;
   const shadows = Math.min(
     count,

@@ -1,13 +1,14 @@
-import type { GltfMesh } from '../contract';
+import type { GltfMesh, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
-import { TERRAIN_UV_UNIT_SCALE } from './worldChunk';
+import { TERRAIN_UV_UNIT_SCALE, type WorldWindowTone } from './worldChunk';
 import { compileFloraPrimitive } from './worldFlora';
 import { compileLeafBlocksPrimitive } from './worldLeafBlocks';
 import type { VoxelRegionMesh } from './worldMesh';
 import { compileWaterPrimitives } from './worldWaterLook';
+import { MODERN_WINDOW_TONES } from './worldWindowLod';
 
 export const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
   Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
@@ -106,30 +107,50 @@ const pushChunkAuxMeshes = (
   return { water, flora, leaves };
 };
 
+export type WindowToneMaterialIndices = Readonly<Partial<Record<WorldWindowTone, number>>>;
+
 const pushChunkWindowMesh = (
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   name: string,
-  window: TerrainMeshBuffers,
+  reg: VoxelRegionMesh,
   bounds: ReturnType<typeof computePositionsBounds>,
   windowMatIdx: number,
+  toneMats?: WindowToneMaterialIndices,
 ): number => {
-  return windowMatIdx < 0
-    ? -1
-    : meshes.push({
-        name: `${name}_windows`,
-        primitives: [
-          compileQuantizedGltfPrimitive(
-            writer,
-            window.positions,
-            window.normals,
-            undefined,
-            window.indices,
-            bounds,
-            () => windowMatIdx,
-          ),
-        ],
-      }) - 1;
+  const prims: GltfPrimitive[] = [];
+  if (windowMatIdx >= 0 && reg.windows.indices.length > 0) {
+    prims.push(
+      compileQuantizedGltfPrimitive(
+        writer,
+        reg.windows.positions,
+        reg.windows.normals,
+        undefined,
+        reg.windows.indices,
+        bounds,
+        () => windowMatIdx,
+      ),
+    );
+  }
+  if (reg.windowTones && toneMats) {
+    for (const tone of MODERN_WINDOW_TONES) {
+      const buf = reg.windowTones[tone];
+      const matIdx = toneMats[tone];
+      if (!buf || !buf.indices.length || matIdx === undefined || matIdx < 0) continue;
+      prims.push(
+        compileQuantizedGltfPrimitive(
+          writer,
+          buf.positions,
+          buf.normals,
+          undefined,
+          buf.indices,
+          bounds,
+          () => matIdx,
+        ),
+      );
+    }
+  }
+  return prims.length === 0 ? -1 : meshes.push({ name: `${name}_windows`, primitives: prims }) - 1;
 };
 
 export const pushChunkLodMesh = (
@@ -144,10 +165,18 @@ export const pushChunkLodMesh = (
   cascadeMatIdx: number,
   floraMatIdx: number,
   leafMatIdx: number,
+  toneMats?: WindowToneMaterialIndices,
 ): ChunkLodMeshes => {
+  const tonePositions = reg.windowTones
+    ? MODERN_WINDOW_TONES.flatMap((t) => {
+        const b = reg.windowTones?.[t];
+        return b && b.positions.length > 0 ? [b.positions] : [];
+      })
+    : [];
   const rawBounds = computePositionsBounds([
     reg.terrain.positions,
     reg.windows.positions,
+    ...tonePositions,
     ...(reg.water ? [reg.water.positions] : []),
     ...(reg.flora ? [reg.flora.positions] : []),
     ...(reg.leaves ? [reg.leaves.positions] : []),
@@ -179,6 +208,6 @@ export const pushChunkLodMesh = (
     floraMatIdx,
     leafMatIdx,
   );
-  const windows = pushChunkWindowMesh(writer, meshes, name, reg.windows, bounds, windowMatIdx);
+  const windows = pushChunkWindowMesh(writer, meshes, name, reg, bounds, windowMatIdx, toneMats);
   return { tier, terrain, windows, ...aux, bounds };
 };

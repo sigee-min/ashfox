@@ -203,6 +203,33 @@ const validateModelCrowd = (
   for (const clip of Object.values(c.clips as Record<string, unknown>)) validateCrowdClip(clip);
 };
 
+const validateModelRig = (raw: unknown): void => {
+  const rig = record(raw, ['contract', 'slots']);
+  if (typeof rig.contract !== 'string' || !rig.contract || !Array.isArray(rig.slots)) {
+    fail('Invalid rig metadata');
+  }
+  const seen = new Set<string>();
+  for (const slot of rig.slots as unknown[]) {
+    if (typeof slot !== 'string' || !slot || seen.has(slot)) {
+      fail('Invalid rig slot');
+    } else {
+      seen.add(slot);
+    }
+  }
+};
+
+const validateModelArmor = (raw: unknown): void => {
+  if (!isClosedContractRecord(raw)) return fail('Invalid armor metadata');
+  const keys = ['rig', 'slot', 'clearanceU'];
+  if ('setId' in raw) keys.push('setId');
+  const armor = record(raw, keys);
+  if (typeof armor.rig !== 'string' || !armor.rig || typeof armor.slot !== 'string' || !armor.slot)
+    fail('Invalid armor rig or slot');
+  if (!finite(armor.clearanceU, true)) fail('Invalid armor clearanceU');
+  if ('setId' in armor && (typeof armor.setId !== 'string' || !armor.setId))
+    fail('Invalid armor setId');
+};
+
 const validateModelAsset = (
   a: Record<string, unknown>,
   reference: (path: unknown, extension: string) => void,
@@ -218,6 +245,8 @@ const validateModelAsset = (
   }
   if ('colliders' in a) validateModelColliders(a.colliders);
   if ('damageState' in a) validateDamageState(a.damageState);
+  if ('rig' in a) validateModelRig(a.rig);
+  if ('armor' in a) validateModelArmor(a.armor);
   if ('crowd' in a) validateModelCrowd(a.crowd, reference);
 };
 
@@ -330,7 +359,7 @@ const fieldsForAssetKind = (raw: Readonly<Record<string, unknown>>): readonly st
   if (kind === 'model')
     return [
       ...['model', 'coordinateSystem', 'unitsPerMeter', 'clips', 'requiredExtensions'],
-      ...present(['colliders', 'damageState', 'crowd']),
+      ...present(['colliders', 'damageState', 'rig', 'armor', 'crowd']),
     ];
   if (kind === 'structure')
     return [

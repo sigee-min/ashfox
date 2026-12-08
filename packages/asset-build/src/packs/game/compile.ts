@@ -1,5 +1,9 @@
 import { isStreamedVariant, readGameAssetManifest } from './read';
-import { readGlbRequiredExtensions, type GameAssetPack } from '@ashfox/engine-core';
+import {
+  readGlbAshfoxMeta,
+  readGlbRequiredExtensions,
+  type GameAssetPack,
+} from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -140,6 +144,7 @@ const compileModelGameAsset = (
     (catalogPath, targetName) =>
       catalogPath ? add(targetName, builder.bytes(catalogPath)) : undefined,
   );
+  const { rig, armor } = readGlbAshfoxMeta(data);
   return {
     id: bindingId,
     kind: 'model',
@@ -150,6 +155,8 @@ const compileModelGameAsset = (
     clips,
     ...(colliders ? { colliders } : {}),
     ...(damageState ? { damageState } : {}),
+    ...(rig ? { rig } : {}),
+    ...(armor ? { armor } : {}),
     ...(crowd ? { crowd } : {}),
   };
 };

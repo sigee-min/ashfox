@@ -107,6 +107,8 @@ export interface AshfoxWorldStateMeta {
   readonly sunShafts?: readonly AshfoxWorldSunShaft[];
   readonly nightLights: readonly AshfoxWorldNightLight[];
   readonly subterraneanLights?: readonly AshfoxWorldNightLight[];
+  readonly atmosphereProfile?: 'modern_urban';
+  readonly maxPointLights?: number;
 }
 
 export interface AshfoxWorldBoxCollider {

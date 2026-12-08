@@ -48,6 +48,7 @@ interface WorldBoxTrim {
   readonly faces: readonly CubeFaceDirection[];
   readonly layer: number;
   readonly glass: boolean;
+  readonly modernUrban: boolean;
 }
 
 type WorldTrim = WorldBoxTrim | OrientedTrim;
@@ -132,6 +133,7 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
   if (cached) return cached;
   const index = new WorldSpatialBins<WorldTrim>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
+    const modernUrban = settlement.regime === 'modern_urban';
     for (const placement of settlement.placements) {
       const ref = product.structures?.[placement.structure];
       if (!ref) continue;
@@ -156,6 +158,7 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             faces: directions.filter((_, bit) => (trim.skip & (1 << bit)) === 0),
             layer: resolveAnyTileLayer(trim.tile),
             glass: trim.tile === 'window_glow',
+            modernUrban,
           },
         );
       }
@@ -231,6 +234,7 @@ export const emitChunkArchTrims = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   bounds: WorldXzBounds,
+  resolveGlassTarget?: (low: Vec3, high: Vec3, modernUrban: boolean) => TerrainMeshBuffers,
 ): number => {
   let count = 0;
   for (const trim of indexWorldTrims(product).query(bounds)) {
@@ -238,7 +242,9 @@ export const emitChunkArchTrims = (
       count += Number(emitOrientedTrim(terrain, trim, bounds));
       continue;
     }
-    const target = trim.glass ? windows : terrain;
+    const target = trim.glass
+      ? (resolveGlassTarget?.(trim.low, trim.high, trim.modernUrban) ?? windows)
+      : terrain;
     for (const dir of trim.faces) {
       count += Number(emitChunkArchFace(target, trim.layer, trim.low, trim.high, dir, bounds));
     }

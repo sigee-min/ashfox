@@ -1,15 +1,33 @@
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
+import {
+  ARMOR_PIECE_RIG_NAME,
+  type ModelArmorMeta,
+  type ModelRigMeta,
+} from '../../../hooks/armor/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import type { ModelHitZone } from '../../../model/hitzone';
-import type { GltfDocument, GltfNode } from './contract';
+import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import { isIdentityRotation } from '../../../math/vec3';
-import { quatFromMat4 } from '../../../animation/quat';
-import { identityMat4, invertAffineMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
+import type { GltfDocument, GltfNode } from './contract';
+import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform';
 import { quaternionFromEuler } from './spatial';
+import {
+  attachNodeChild,
+  collectAutoHumanoidAnchors,
+  collectRigSocketAnchors,
+  ensureArmorMountAnchor,
+  isHumanoidRig,
+  localPoseUnderBone,
+  resolveArmorExtras,
+  resolveRigExtras,
+  type BoneLocalPose,
+} from './hooksRigEmit';
 
 interface AppendHooksGltfOptions {
   readonly unitScale: number;
   readonly offset?: readonly [number, number, number];
+  readonly rigContract?: string;
+  readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }
 
 const buildBoneIndexMap = (nodes: readonly GltfNode[]): ReadonlyMap<string, number> => {
@@ -44,38 +62,6 @@ const computeWorldMatrices = (nodes: readonly GltfNode[], roots: readonly number
     for (const child of node.children ?? []) stack.push({ idx: child, parent: mat });
   }
   return world;
-};
-
-interface BoneLocalPose {
-  readonly translation: [number, number, number];
-  readonly rotation?: [number, number, number, number];
-}
-
-/**
- * The one bone-local pose rule for hook nodes (anchors and hitzones): a model-space
- * meter pose is re-expressed as `inverse(boneWorld) * world`. Without a bone the pose
- * is placed at the scene root with the export offset.
- */
-const localPoseUnderBone = (
-  worldPos: readonly [number, number, number],
-  worldRot: [number, number, number, number] | undefined,
-  offset: readonly [number, number, number],
-  boneWorldMat: Mat4 | undefined,
-): BoneLocalPose => {
-  if (!boneWorldMat) {
-    return {
-      translation: [worldPos[0] + offset[0], worldPos[1] + offset[1], worldPos[2] + offset[2]],
-      ...(worldRot ? { rotation: worldRot } : {}),
-    };
-  }
-  const worldMat = trsMat4(worldPos, worldRot ?? [0, 0, 0, 1], [1, 1, 1]);
-  const localMat = multiplyMat4(invertAffineMat4(boneWorldMat), worldMat);
-  const quat = quatFromMat4(localMat);
-  const hasRot = Math.abs(quat[0]) + Math.abs(quat[1]) + Math.abs(quat[2]) > 1e-6;
-  return {
-    translation: [localMat[12]!, localMat[13]!, localMat[14]!],
-    ...(hasRot ? { rotation: [quat[0], quat[1], quat[2], quat[3]] } : {}),
-  };
 };
 
 const localPoseForAnchor = (
@@ -119,6 +105,7 @@ const createAnchorEmptyNode = (
           kind: 'anchor',
           id: anchor.id,
           schema: anchor.schema,
+          ...(anchor.bone ? { bone: anchor.bone } : {}),
           normal: anchor.normal,
           ...(anchor.mcBlock ? { mcBlock: anchor.mcBlock } : {}),
           props: anchor.props,
@@ -126,26 +113,6 @@ const createAnchorEmptyNode = (
       },
     },
   };
-};
-
-const attachNodeChild = (
-  nodes: GltfNode[],
-  scenes: GltfDocument['scenes'],
-  parentIdx: number | undefined,
-  childIdx: number,
-): void => {
-  if (parentIdx !== undefined && nodes[parentIdx]) {
-    const parent = nodes[parentIdx]!;
-    nodes[parentIdx] = { ...parent, children: [...(parent.children ?? []), childIdx] };
-    return;
-  }
-  const primaryRoot = scenes[0]?.nodes[0];
-  if (primaryRoot !== undefined && nodes[primaryRoot]) {
-    const root = nodes[primaryRoot]!;
-    nodes[primaryRoot] = { ...root, children: [...(root.children ?? []), childIdx] };
-    return;
-  }
-  if (scenes[0]) scenes[0] = { ...scenes[0], nodes: [...scenes[0].nodes, childIdx] };
 };
 
 const resolveWeaponExtras = (
@@ -164,12 +131,40 @@ const resolveWeaponExtras = (
   };
 };
 
+interface RootAshfoxExtras {
+  readonly hooks?: HooksDocument;
+  readonly weapon?: Readonly<Record<string, unknown>>;
+  readonly rig?: ModelRigMeta;
+  readonly armor?: ModelArmorMeta;
+}
+
+const attachSceneAshfoxExtras = (
+  scenes: GltfDocument['scenes'],
+  rig: ModelRigMeta | undefined,
+  armor: ModelArmorMeta | undefined,
+): void => {
+  if (!rig && !armor) return;
+  const scene = scenes[0];
+  if (!scene) return;
+  scenes[0] = {
+    ...scene,
+    extras: {
+      ...(scene.extras ?? {}),
+      ashfox: {
+        ...(scene.extras?.ashfox ?? {}),
+        ...(rig ? { rig } : {}),
+        ...(armor ? { armor } : {}),
+      },
+    },
+  };
+};
+
 const attachRootHooksExtras = (
   nodes: GltfNode[],
   scenes: GltfDocument['scenes'],
-  hooks: HooksDocument,
-  weapon: Readonly<Record<string, unknown>> | undefined,
+  extra: RootAshfoxExtras,
 ): void => {
+  if (!extra.hooks && !extra.rig && !extra.armor) return;
   const rootIdx = scenes[0]?.nodes[0];
   const rootNode = rootIdx !== undefined ? nodes[rootIdx] : undefined;
   if (!rootNode || rootIdx === undefined) return;
@@ -179,8 +174,10 @@ const attachRootHooksExtras = (
       ...(rootNode.extras ?? {}),
       ashfox: {
         ...(rootNode.extras?.ashfox ?? {}),
-        hooks,
-        ...(weapon ? { weapon } : {}),
+        ...(extra.hooks ? { hooks: extra.hooks } : {}),
+        ...(extra.weapon ? { weapon: extra.weapon } : {}),
+        ...(extra.rig ? { rig: extra.rig } : {}),
+        ...(extra.armor ? { armor: extra.armor } : {}),
       },
     },
   };
@@ -232,129 +229,6 @@ const hasGlbHookItems = (hooks: HooksDocument | undefined): hooks is HooksDocume
       hooks.damageState !== undefined),
   );
 
-interface AutoHumanoidSocketSpec {
-  readonly id: string;
-  readonly contract: string;
-  readonly bones: readonly string[];
-  readonly offsets: Readonly<Record<string, readonly [number, number, number]>>;
-}
-
-const AUTO_HUMANOID_SOCKETS: readonly AutoHumanoidSocketSpec[] = [
-  {
-    id: 'main_hand',
-    contract: 'HandGrip',
-    bones: ['weapon', 'right_hand'],
-    offsets: { weapon: [0, 0, 0], right_hand: [0, -1.5, -1] },
-  },
-  {
-    id: 'off_hand',
-    contract: 'HandGrip',
-    bones: ['left_hand'],
-    offsets: { left_hand: [0, -1.5, -1] },
-  },
-  {
-    id: 'back_mount',
-    contract: 'CapeMount',
-    bones: ['chest'],
-    offsets: { chest: [0, 5.5, 2.2] },
-  },
-  {
-    id: 'head_mount',
-    contract: 'HeadMount',
-    bones: ['head'],
-    offsets: { head: [0, 7, 0] },
-  },
-];
-
-const isHumanoidRig = (boneMap: ReadonlyMap<string, number>): boolean =>
-  boneMap.has('right_hand') &&
-  boneMap.has('left_hand') &&
-  boneMap.has('chest') &&
-  boneMap.has('head');
-
-const buildAutoSocketEmptyNode = (
-  spec: AutoHumanoidSocketSpec,
-  boneName: string,
-  unitScale: number,
-): GltfNode => {
-  const local = spec.offsets[boneName] ?? [0, 0, 0];
-  const translation: [number, number, number] = [
-    local[0] * unitScale,
-    local[1] * unitScale,
-    local[2] * unitScale,
-  ];
-  const hasPos = translation.some((v) => Math.abs(v) > 1e-6);
-  return {
-    name: `anchor_${spec.id}`,
-    ...(hasPos ? { translation } : {}),
-    extras: {
-      ashfox: {
-        hook: {
-          kind: 'anchor',
-          id: spec.id,
-          schema: 'rig.socket',
-          normal: [0, 1, 0],
-          props: { contract: spec.contract },
-        },
-      },
-    },
-  };
-};
-
-const computeAutoAnchorPos = (
-  mat: Mat4 | undefined,
-  local: readonly [number, number, number],
-  unitScale: number,
-  offset: readonly [number, number, number],
-): readonly [number, number, number] => {
-  if (!mat) return local;
-  const inv = unitScale > 0 ? 1 / unitScale : 1;
-  return [
-    (mat[12]! - offset[0]) * inv + local[0],
-    (mat[13]! - offset[1]) * inv + local[1],
-    (mat[14]! - offset[2]) * inv + local[2],
-  ];
-};
-
-const collectAutoHumanoidAnchors = (
-  nodes: GltfNode[],
-  scenes: GltfDocument['scenes'],
-  boneMap: ReadonlyMap<string, number>,
-  worldMats: readonly Mat4[],
-  unitScale: number,
-  offset: readonly [number, number, number],
-): readonly CompiledAnchor[] => {
-  if (!isHumanoidRig(boneMap)) return [];
-  const existing = new Set(nodes.map((n) => n.name).filter((n): n is string => Boolean(n)));
-  const added: CompiledAnchor[] = [];
-  for (const spec of AUTO_HUMANOID_SOCKETS) {
-    if (existing.has(`anchor_${spec.id}`)) continue;
-    const boneName = spec.bones.find((b) => boneMap.has(b));
-    if (!boneName) continue;
-    const boneIdx = boneMap.get(boneName)!;
-    attachNodeChild(
-      nodes,
-      scenes,
-      boneIdx,
-      nodes.push(buildAutoSocketEmptyNode(spec, boneName, unitScale)) - 1,
-    );
-    existing.add(`anchor_${spec.id}`);
-    const local = spec.offsets[boneName] ?? [0, 0, 0];
-    added.push({
-      id: spec.id,
-      schema: 'rig.socket',
-      position: computeAutoAnchorPos(worldMats[boneIdx], local, unitScale, offset),
-      normal: [0, 1, 0],
-      rotation: [0, 0, 0],
-      space: '3d',
-      parent: { kind: 'bone', id: boneName },
-      bone: boneName,
-      props: { contract: spec.contract },
-    });
-  }
-  return added;
-};
-
 const mergeFinalHooks = (
   hooks: HooksDocument | undefined,
   autoAnchors: readonly CompiledAnchor[],
@@ -396,24 +270,25 @@ const appendExplicitHookNodes = (
 
 const mergeAshfoxHooksExtras = <T extends GltfDocument>(
   document: T,
-  finalHooks: HooksDocument | undefined,
-  weapon: ReturnType<typeof resolveWeaponExtras>,
+  extra: RootAshfoxExtras,
 ): T['extras'] => {
-  if (!finalHooks) return document.extras;
+  if (!extra.hooks && !extra.rig && !extra.armor) return document.extras;
   return {
     ...(document.extras ?? {}),
     ashfox: {
       ...(document.extras?.ashfox ?? {}),
-      hooks: finalHooks,
-      ...(weapon ? { weapon } : {}),
+      ...(extra.hooks ? { hooks: extra.hooks } : {}),
+      ...(extra.weapon ? { weapon: extra.weapon } : {}),
+      ...(extra.rig ? { rig: extra.rig } : {}),
+      ...(extra.armor ? { armor: extra.armor } : {}),
     },
   };
 };
 
 /**
- * Append `anchor_<id>` Empty Nodes and canonical `extras.ashfox.hooks` to a glTF document.
- * Auto-emits humanoid equipment sockets (`anchor_main_hand`, `anchor_off_hand`,
- * `anchor_back_mount`, `anchor_head_mount`) when missing on humanoid rigs.
+ * Append `anchor_<id>` Empty Nodes and canonical `extras.ashfox` metadata to a glTF document.
+ * Emits all compiled `rigSockets` as bone-parented empty nodes, falling back to
+ * `AUTO_HUMANOID_SOCKETS` only when `rigSockets` is absent.
  */
 export const appendHooksToGltfDocument = <T extends GltfDocument>(
   document: T,
@@ -425,21 +300,49 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
     ...(n.children ? { children: [...n.children] } : {}),
   }));
   const boneMap = buildBoneIndexMap(nodes);
-  if (!hasGlbHookItems(hooks) && !isHumanoidRig(boneMap)) return document;
+  const hasRigSockets = (options.rigSockets?.length ?? 0) > 0;
+  const hasRigContract = Boolean(options.rigContract);
+  if (!hasGlbHookItems(hooks) && !hasRigSockets && !hasRigContract && !isHumanoidRig(boneMap)) {
+    return document;
+  }
   const scenes = document.scenes.map((s) => ({ ...s, nodes: [...s.nodes] }));
   const worldMats = computeWorldMatrices(nodes, scenes[0]?.nodes ?? []);
   const offset = options.offset ?? [0, 0, 0];
   appendExplicitHookNodes(nodes, scenes, boneMap, worldMats, hooks, options.unitScale, offset);
-  const finalHooks = mergeFinalHooks(
-    hooks,
-    collectAutoHumanoidAnchors(nodes, scenes, boneMap, worldMats, options.unitScale, offset),
+  const existingHookAnchorIds = new Set((hooks?.anchors ?? []).map((a) => a.id));
+  const socketAnchors =
+    options.rigSockets !== undefined
+      ? collectRigSocketAnchors(
+          nodes,
+          scenes,
+          boneMap,
+          worldMats,
+          options.rigSockets,
+          options.unitScale,
+          offset,
+          existingHookAnchorIds,
+        )
+      : collectAutoHumanoidAnchors(nodes, scenes, boneMap, worldMats, options.unitScale, offset);
+  const armor = resolveArmorExtras(hooks);
+  const mountAnchors = ensureArmorMountAnchor(
+    nodes,
+    scenes,
+    boneMap,
+    worldMats,
+    options.unitScale,
+    offset,
+    armor !== undefined || options.rigContract === ARMOR_PIECE_RIG_NAME,
   );
+  const finalHooks = mergeFinalHooks(hooks, [...socketAnchors, ...mountAnchors]);
   const weapon = resolveWeaponExtras(finalHooks, nodes);
-  if (finalHooks) attachRootHooksExtras(nodes, scenes, finalHooks, weapon);
+  const rig = resolveRigExtras(options.rigContract, finalHooks);
+  const rootExtras: RootAshfoxExtras = { hooks: finalHooks, weapon, rig, armor };
+  attachSceneAshfoxExtras(scenes, rig, armor);
+  attachRootHooksExtras(nodes, scenes, rootExtras);
   return {
     ...document,
     scenes,
     nodes,
-    extras: mergeAshfoxHooksExtras(document, finalHooks, weapon),
+    extras: mergeAshfoxHooksExtras(document, rootExtras),
   };
 };

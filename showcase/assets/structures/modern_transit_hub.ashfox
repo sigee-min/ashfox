@@ -1,0 +1,159 @@
+ashfox 1
+// Wide cantilevered glass-and-steel civic transit pavilion anchoring the central city plaza.
+structure modern_transit_hub {
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 3105;
+  size = (18b, 14b, 14b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    panel = "minecraft:light_gray_concrete";
+    bright = "minecraft:white_concrete";
+    steel = "minecraft:black_concrete";
+    floor_concourse = "minecraft:polished_andesite";
+    floor_gallery = "minecraft:smooth_stone";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=east,half=lower,hinge=left,open=false]";
+    stair = "minecraft:smooth_quartz_stairs";
+    rail = "minecraft:iron_bars";
+    wall_cap = "minecraft:stone_brick_wall";
+    lamp = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab TransitBollard {
+    set { at = (0b, 0b, 0b); block = wall_cap; }
+    set { at = (0b, 1b, 0b); block = rail; }
+    set { at = (0b, 2b, 0b); block = lamp; }
+  }
+
+  floor concourse_level {
+    y = 0b;
+    height = 5b;
+    room concourse {
+      from = (2b, 2b);
+      size = (14b, 10b);
+      kind = hall;
+      plinth = plinth;
+      floor = floor_concourse;
+      wall = panel;
+      frame = steel;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#9cf3ff";
+        }
+        l_counter ticket_counter { on = nw; size = (4, 2); }
+        centerpiece {
+          on = east;
+          bench waiting_bench_a { on = south; }
+          bench waiting_bench_b { on = north; }
+        }
+        pendant concourse_light { on = center; drop = 0.75; }
+      }
+    }
+    facade concourse.south {
+      arcade { at = center; width = 6b; height = 4b; frame = steel; lintel = steel; }
+    }
+    facade concourse.north {
+      arcade { at = center; width = 6b; height = 4b; frame = steel; lintel = steel; }
+    }
+    facade concourse.east {
+      window { at = center; width = 6b; height = 3b; y_offset = 1b; glass = glass; frame = steel; lintel = steel; }
+    }
+    facade concourse.west {
+      door { at = 4b; width = 2b; height = 2b; block = door; hinge = left; frame = steel; lintel = steel; }
+    }
+  }
+
+  floor upper_gallery {
+    y = 5b;
+    height = 4b;
+    room gallery {
+      from = (2b, 2b);
+      size = (14b, 10b);
+      kind = hall;
+      floor = floor_gallery;
+      wall = panel;
+      frame = steel;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        alcove gallery_niche { kind = display; wall = north; width = 2; height = 2; }
+        centerpiece {
+          on = center;
+          dining_set transit_lounge { size = (2, 1); seats = 4; facing = north; }
+        }
+        wall_line {
+          on = west;
+          shelving { size = (2, 1); }
+          shelving { size = (2, 1); }
+        }
+        pendant gallery_light { on = center; drop = 0.5; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade gallery_long {
+      on = [gallery.south, gallery.north];
+      window { symmetric = 2b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = steel; lintel = steel; }
+    }
+    facade gallery_short {
+      on = [gallery.east, gallery.west];
+      window { at = center; width = 6b; height = 2b; y_offset = 1b; glass = glass; frame = steel; lintel = steel; }
+    }
+  }
+
+  staircase {
+    in_room = concourse;
+    style = u_turn;
+    at = (10b, 5b);
+    y_from = 0b;
+    y_to = 5b;
+    facing = west;
+    width = 1b;
+    stair = stair;
+    landing = floor_gallery;
+    rail = rail;
+    headroom = 3b;
+  }
+
+  roof {
+    on = gallery;
+    style = cantilever;
+    axis = x;
+    overhang = 2b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  place TransitBollard { at = (4b, 0b, 12b); rotate = 0; }
+  place TransitBollard { at = (13b, 0b, 12b); rotate = 0; }
+  place TransitBollard { at = (4b, 0b, 1b); rotate = 0; }
+  place TransitBollard { at = (13b, 0b, 1b); rotate = 0; }
+
+  anchor transit_entry : std.entry { at = (9b, 1b, 12b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

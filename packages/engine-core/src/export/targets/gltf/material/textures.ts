@@ -1,5 +1,6 @@
 import type { HooksDocument } from '../../../../hooks/contract';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
+import type { RigSocketAuthoringTelemetry } from '../../../../model/telemetry';
 import {
   BlobResolutionError,
   ExportMaterializationRequiredError,
@@ -14,6 +15,8 @@ export interface GltfResolvedExportOptions {
   readonly includeLods?: boolean;
   readonly preservePartNodes?: boolean;
   readonly hooks?: HooksDocument;
+  readonly rigContract?: string;
+  readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }
 
 const BUILTIN_UINT8_ARRAY_PROTOTYPE = Uint8Array.prototype;

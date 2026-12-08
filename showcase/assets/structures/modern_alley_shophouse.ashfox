@@ -1,0 +1,146 @@
+ashfox 1
+// Narrow 2-story party-wall back-alley shophouse with recessed entry, warm bar glow, and rear service door.
+structure modern_alley_shophouse {
+  import "../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 3102;
+  size = (8b, 13b, 10b);
+  role = shop;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+  preview interior { sheet = interior; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    panel = "minecraft:light_gray_concrete";
+    frame = "minecraft:black_concrete";
+    floor_ground = "minecraft:polished_andesite";
+    floor_upper = "minecraft:spruce_planks";
+    ceiling = "minecraft:white_concrete";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    rear_door = "minecraft:iron_door[facing=south,half=lower,hinge=right,open=false]";
+    stair = "minecraft:smooth_quartz_stairs";
+    rail = "minecraft:iron_bars";
+    wall_cap = "minecraft:stone_brick_wall";
+    lamp = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab AlleySignBracket {
+    box { from = (0b, 0b, 0b); to = (0b, 1b, 0b); block = rail; }
+    set { at = (0b, 2b, 0b); block = lamp; }
+  }
+
+  floor ground {
+    y = 0b;
+    height = 4b;
+    room alley_bar {
+      from = (0b, 1b);
+      size = (8b, 8b);
+      kind = shop;
+      plinth = plinth;
+      floor = floor_ground;
+      wall = plinth;
+      frame = frame;
+      ceiling = ceiling;
+      interior {
+        dna { arch = modern; mood = warm_hearth; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = slatted;
+          strip_light_color = "#ffae33";
+        }
+        alcove bar_niche { kind = display; wall = east; width = 2; height = 2; }
+        alcove bar_niche_n { kind = display; wall = north; width = 1; height = 2; }
+        l_counter ramen_bar { on = west; size = (2, 2); }
+        wall_shelf bar_shelf { on = north; size = (1, 1); }
+        pendant bar_light { on = center; drop = 0.75; }
+        drapery curtains { on = windows; tieback = true; color = "#c85a3a"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade alley_bar.south {
+      door { at = 1b; width = 1b; height = 2b; block = door; hinge = left; frame = frame; lintel = frame; }
+      window { at = 3b; width = 3b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade alley_bar.north {
+      door { at = 5b; width = 1b; height = 2b; block = rear_door; hinge = right; frame = frame; lintel = frame; }
+    }
+  }
+
+  floor upper {
+    y = 4b;
+    height = 4b;
+    room loft_flat {
+      from = (0b, 1b);
+      size = (8b, 8b);
+      kind = bedroom;
+      floor = floor_upper;
+      wall = panel;
+      frame = frame;
+      ceiling = ceiling;
+      interior {
+        dna { arch = modern; mood = warm_hearth; }
+        architecture {
+          floor_pattern = plank;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#ffd599";
+        }
+        alcove loft_niche { kind = display; wall = east; width = 2; height = 2; }
+        bed flat_bed { on = nw; }
+        cabinet flat_closet { on = south; size = (1, 1); }
+        pendant flat_light { on = center; drop = 0.5; }
+        drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
+        sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
+      }
+    }
+    facade loft_flat.south {
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; frame = frame; lintel = frame; }
+    }
+    facade loft_flat.north {
+      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = frame; }
+    }
+  }
+
+  staircase {
+    in_room = alley_bar;
+    style = u_turn;
+    at = (4b, 3b);
+    y_from = 0b;
+    y_to = 4b;
+    facing = west;
+    width = 1b;
+    stair = stair;
+    landing = floor_upper;
+    rail = rail;
+    headroom = 3b;
+  }
+
+  roof {
+    on = loft_flat;
+    style = flat_parapet;
+    axis = z;
+    overhang = 0b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  set { at = (6b, 0b, 9b); block = wall_cap; }
+  place AlleySignBracket { at = (6b, 2b, 9b); rotate = 0; }
+  place AlleySignBracket { at = (6b, 4b, 9b); rotate = 0; }
+  place AlleySignBracket { at = (1b, 2b, 9b); rotate = 0; }
+
+  anchor shophouse_entry : std.entry { at = (1b, 1b, 9b); facing = south; pool = "ashfox:streets"; target = "road_join"; }
+}

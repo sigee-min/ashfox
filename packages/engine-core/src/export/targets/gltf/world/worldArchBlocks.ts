@@ -35,6 +35,7 @@ import {
   type SubVoxelKind,
 } from './worldChunkVolume';
 import { resolveWindowFrameLayerForRegime } from './worldWindows';
+import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 
 const SUB_SHAPE_SET = new Set<string>([
   'slab',
@@ -115,6 +116,7 @@ const makeStructureSubVoxel = (
   glaze: boolean,
   steps: number,
   frameLayer?: number,
+  windowTone?: WorldWindowTone,
 ) => ({
   x: cx,
   y: ly,
@@ -125,6 +127,7 @@ const makeStructureSubVoxel = (
   half: st.half,
   connMask: 0,
   ...(glaze && frameLayer !== undefined ? { frameLayer } : {}),
+  ...(glaze && windowTone !== undefined ? { windowTone } : {}),
 });
 
 const stampStructureCell = (
@@ -137,6 +140,7 @@ const stampStructureCell = (
   steps: number,
   promoteSubToFull: boolean,
   frameLayer?: number,
+  windowTone?: WorldWindowTone,
 ): void => {
   const coarse = vol.stepM > 1 || vol.stepY > 1;
   const st = v > 0 ? cache[v] : undefined;
@@ -154,7 +158,10 @@ const stampStructureCell = (
     setVoxelLocal(vol, cx, ly, cz, layer);
     return;
   }
-  addSubVoxelLocal(vol, makeStructureSubVoxel(cx, ly, cz, st, layer, glaze, steps, frameLayer));
+  addSubVoxelLocal(
+    vol,
+    makeStructureSubVoxel(cx, ly, cz, st, layer, glaze, steps, frameLayer, windowTone),
+  );
 };
 
 const stampStructureLayer = (
@@ -168,6 +175,7 @@ const stampStructureLayer = (
   steps: number,
   promoteSubToFull: boolean,
   frameLayer?: number,
+  toneMap?: ReadonlyMap<number, WorldWindowTone>,
 ): void => {
   const [w, _h, d] = grid.size;
   for (let gz = 0; gz < d; gz += 1) {
@@ -176,9 +184,10 @@ const stampStructureLayer = (
       const cx = Math.floor((wx - 0.5 - vol.originX) / vol.stepM);
       const cz = Math.floor((wz - 0.5 - vol.originZ) / vol.stepM);
       if (cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) continue;
+      const idx = (gy * d + gz) * w + gx;
       stampStructureCell(
         vol,
-        grid.voxels[(gy * d + gz) * w + gx]!,
+        grid.voxels[idx]!,
         cache,
         cx,
         ly,
@@ -186,6 +195,7 @@ const stampStructureLayer = (
         steps,
         promoteSubToFull,
         frameLayer,
+        toneMap?.get(idx),
       );
     }
   }
@@ -197,6 +207,7 @@ const stampStructurePlacement = (
   ref: WorldStructureRef,
   promoteSubToFull: boolean,
   frameLayer?: number,
+  toneMap?: ReadonlyMap<number, WorldWindowTone>,
 ): void => {
   const grid = ref.grid;
   if (!grid) return;
@@ -217,7 +228,19 @@ const stampStructurePlacement = (
   for (let gy = 0; gy < h; gy += 1) {
     const ly = Math.floor((baseY + gy - vol.minY) / vol.stepY);
     if (ly >= 0 && ly < vol.height)
-      stampStructureLayer(vol, grid, cache, p, offset, gy, ly, steps, promoteSubToFull, frameLayer);
+      stampStructureLayer(
+        vol,
+        grid,
+        cache,
+        p,
+        offset,
+        gy,
+        ly,
+        steps,
+        promoteSubToFull,
+        frameLayer,
+        toneMap,
+      );
   }
 };
 
@@ -317,6 +340,7 @@ const indexSettlement = (
     settlement.regime,
     settlement.village?.palette,
   );
+  const modernUrban = settlement.regime === 'modern_urban';
   for (const p of settlement.placements) {
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
@@ -325,8 +349,9 @@ const indexSettlement = (
       topY: p.position[1] + (ref?.size[1] ?? 10),
     });
     if (ref?.grid) {
+      const toneMap = buildPlacementWindowToneGrid(p, ref.grid, modernUrban);
       index.architecture.add(bounds, (vol, promote) =>
-        stampStructurePlacement(vol, p, ref, promote, frameLayer),
+        stampStructurePlacement(vol, p, ref, promote, frameLayer, toneMap),
       );
     }
   }
