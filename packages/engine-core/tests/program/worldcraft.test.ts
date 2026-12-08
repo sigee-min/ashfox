@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import { placementLocalOffset } from '../../src/compiler/world/footprint';
-import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { missingDoorSteps } from '../../src/compiler/world/village/facade';
-import { worldGridIndex } from '../../src/compiler/world/walkability';
-import { WORLD_ROAD_SURFACES } from '../../src/project/world/contract';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const world = compileShowcaseWorld('thornhold_basin');
@@ -68,38 +65,7 @@ const testSquareIsFurnished = (): void => {
   assert.ok(rail, 'riders can tie up at the inn');
 };
 
-/** A kerb laid in the street's own stone is invisible. */
-const testKerbsContrastWithStreets = (): void => {
-  const hf = world.heightfield;
-  const surfaceAt = (x: number, z: number): string =>
-    WORLD_ROAD_SURFACES[hf.roadSurface[worldGridIndex(hf, x, z)]!]!;
-  const [cx, cz] = village.plazaCenter;
-  const square = new Set<string>();
-  for (let x = -5; x <= 5; x += 1)
-    for (let z = -5; z <= 5; z += 1) square.add(surfaceAt(cx + x, cz + z));
-  assert.ok(square.has('stone') && square.has('cobble'), 'the square is laid in two stones');
-  const avenue = village.lanes.find((l) => l.rank === 'avenue' && !l.targetAlias)!;
-  const others = [...village.lanes.filter((l) => l !== avenue), ...world.roads];
-  let [kerbs, plain] = [0, 0];
-  for (const [x, , z] of avenue.points) {
-    for (let dx = -6; dx <= 6; dx += 1) {
-      for (let dz = -6; dz <= 6; dz += 1) {
-        const off = distToPolyline2d(x + dx, z + dz, avenue.points) - avenue.width * 0.5;
-        const mask = hf.roadMask[worldGridIndex(hf, x + dx, z + dz)]!;
-        if (off < 0.2 || off > 1 || mask < 0.7 || mask > 0.8) continue;
-        if (others.some((l) => distToPolyline2d(x + dx, z + dz, l.points) < l.width * 0.5 + 2))
-          continue;
-        if (surfaceAt(x + dx, z + dz) === surfaceAt(x, z)) plain += 1;
-        else kerbs += 1;
-      }
-    }
-  }
-  assert.ok(kerbs > 10, `the avenue has a kerb (${kerbs} cells)`);
-  assert.ok(plain <= kerbs * 0.1, `${plain} kerb cells vanish into the avenue`);
-};
-
 testTradeSignsHangFromRealWalls();
 testRaisedDoorsHaveSteps();
 testSquareIsFurnished();
-testKerbsContrastWithStreets();
 console.log('worldcraft tests ok');

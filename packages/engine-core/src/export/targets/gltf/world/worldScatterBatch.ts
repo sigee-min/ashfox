@@ -6,12 +6,11 @@ import { isBlockStampedAsset } from './worldTreeIndex';
 export type PlacedWorldProp = Pick<
   WorldScatterInstance,
   'asset' | 'position' | 'rotationY' | 'scale'
->;
+> & { readonly scaleVec?: readonly [number, number, number] };
 
-export interface InstancedWorldProp extends PlacedWorldProp {
+export type InstancedWorldProp = PlacedWorldProp & {
   readonly asset: WorldPropAsset;
-  readonly scaleVec?: readonly [number, number, number];
-}
+};
 
 export const isInstancedWorldProp = (prop: PlacedWorldProp): prop is InstancedWorldProp =>
   isWorldPropAsset(prop.asset);
@@ -21,18 +20,23 @@ const poseOf = (p: {
   readonly position: readonly [number, number, number];
   readonly facingDeg: number;
   readonly scale: number;
+  readonly stretchX?: number;
 }): PlacedWorldProp => ({
   asset: p.asset,
   position: p.position,
   rotationY: (p.facingDeg * Math.PI) / 180,
   scale: p.scale,
+  ...(p.stretchX ? { scaleVec: [p.scale * p.stretchX, p.scale, p.scale] as const } : {}),
 });
 
 /** Every authored POI and settlement prop standing inside a region. */
 export const collectStandingProps = (
   product: Pick<WorldProduct, 'pois' | 'settlements'>,
   inBox: (x: number, z: number) => boolean,
-): { readonly pois: readonly PlacedWorldProp[]; readonly village: readonly PlacedWorldProp[] } => {
+): {
+  readonly pois: readonly PlacedWorldProp[];
+  readonly village: readonly PlacedWorldProp[];
+} => {
   const inside = (p: { readonly position: readonly [number, number, number] }) =>
     inBox(p.position[0], p.position[2]);
   return {

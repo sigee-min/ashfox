@@ -6,6 +6,7 @@ import type {
 import { hash2d, type Xz } from './contract';
 import type { WorldLifeActivity, WorldLifeLoop, WorldResident, WorldTrade } from './lifeTypes';
 import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
+import { BENCH_SEAT } from './propCatalog';
 import { buildingRoleProfile, type YardKit } from './roles';
 import type { VillageWalk } from './walkGrid';
 
@@ -60,6 +61,9 @@ const YARD_WORK: Readonly<Record<WorldTrade, readonly string[]>> = {
   guard: [],
 };
 
+const seatContact = ({ position: [x, y, z], scale }: WorldVillageProp) =>
+  [x, y + (BENCH_SEAT.layer + 1) * BENCH_SEAT.voxelM * scale, z] as const;
+
 class SettlementLife {
   private readonly hub: LifeSpot['field'];
   private readonly spots = new Map<string, readonly LifeSpot[]>();
@@ -102,7 +106,10 @@ class SettlementLife {
             ? Math.round(prop.facingDeg)
             : headingDeg([x, z], [prop.position[0], prop.position[2]]);
           const { activity, dwellS } = pursuit;
-          return this.spotAt(cell, { activity, dwellS, facingDeg }) ?? [];
+          const seat = activity === 'sit' ? seatContact(prop) : undefined;
+          return (
+            this.spotAt(cell, { activity, dwellS, facingDeg, ...(seat ? { seat } : {}) }) ?? []
+          );
         });
     this.spots.set(prop.id, made);
     return made;

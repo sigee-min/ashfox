@@ -129,10 +129,10 @@ export const buildTraderSign = (): VoxelGrid =>
 
 /** Three clay pots of kitchen herbs. */
 export const buildHerbPots = (): VoxelGrid =>
-  voxels(0.1, [
+  voxels(0.18, [
     row(3, (i) => [
-      box(CLAY, [-4 + i * 3, 0, -1], [-3 + i * 3, 1 + (i % 2), 0]),
-      box([MAT.leaf, HEATHER, MAT.paleLeaf][i]!, [-4 + i * 3, 2 + (i % 2), -1], [-3 + i * 3, 4, 0]),
+      box(CLAY, [-2 + i * 2, 0, 0]),
+      box([MAT.leaf, HEATHER, MAT.paleLeaf][i]!, [-2 + i * 2, 1, 0], [-2 + i * 2, 1 + (i % 2), 0]),
     ]),
   ]);
 

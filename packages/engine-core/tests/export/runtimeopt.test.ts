@@ -14,6 +14,7 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { quantizeGltfDocument } from '../../src/export/targets/gltf/mesh/quantize';
+import { readAccessorValues } from '../../src/export/targets/gltf/mesh/quantizeTransform';
 import { readMeshWorldPositions, windingDecoderReady } from '../support/winding';
 
 interface ValidatorReport {
@@ -291,7 +292,59 @@ const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
   assert.ok(Math.abs(childPos[6]! - 3500) < 0.25 && Math.abs(childPos[8]! - 3500) < 0.25);
 };
 
-// 5. Every showcase preset stays validator-clean (0 errors, 0 warnings).
+// 5. Instanced props small enough to be written quantized still undo their chunk node's scale.
+const assertInstancedChildKeepsItsPlace = (terrainSize: number): void => {
+  const writer = new GltfBinaryWriter();
+  const prim = (size: number) =>
+    compileGltfPrimitive(
+      writer,
+      [0, 0, 0, size, 0, 0, size, size, 0],
+      [0, 0, 1, 0, 0, 1, 0, 0, 1],
+      [0, 0, 1, 0, 1, 1],
+      undefined,
+      0,
+      [0, 1, 2],
+    );
+  const [chunk, small] = [prim(terrainSize), prim(0.5)];
+  const attributes = {
+    TRANSLATION: writer.addFloatAccessor([-12, 40, -28], 3, false),
+    SCALE: writer.addFloatAccessor([1, 1, 1], 3, false),
+  };
+  assert.equal(writer.state.accessors[small.attributes.POSITION]!.componentType, 5122);
+  const { document, binary } = quantizeGltfDocument({
+    document: {
+      asset: { version: '2.0', generator: 'test' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'chunk', children: [1, 2], translation: [-32, 28, -32], scale: [32, 36, 32] },
+        { name: 'bench', mesh: 1, extensions: { EXT_mesh_gpu_instancing: { attributes } } },
+        { name: 'terrain', mesh: 0 },
+      ],
+      meshes: [
+        { name: 'terrain', primitives: [chunk] },
+        { name: 'bench', primitives: [small] },
+      ],
+      buffers: [{ byteLength: writer.byteLength }],
+      bufferViews: writer.state.bufferViews,
+      accessors: writer.state.accessors,
+    },
+    binary: writer.toUint8Array(),
+  });
+  const nodes = document.nodes!;
+  const inst = nodes[1]!.extensions!.EXT_mesh_gpu_instancing!.attributes;
+  const at = readAccessorValues(document, binary, inst.TRANSLATION);
+  const size = readAccessorValues(document, binary, inst.SCALE!);
+  const [t, s] = [nodes[0]!.translation!, nodes[0]!.scale!];
+  [-12, 40, -28].forEach((want, i) => {
+    assert.ok(Math.abs(at[i]! * s[i]! + t[i]! - want) < 1e-3, 'instance stays where it was put');
+    assert.ok(Math.abs(size[i]! * s[i]! - 1) < 1e-3, 'instance keeps its size');
+  });
+};
+assertInstancedChildKeepsItsPlace(100);
+assertInstancedChildKeepsItsPlace(0.5);
+
+// 6. Every showcase preset stays validator-clean (0 errors, 0 warnings).
 const pending = (async () => {
   await assertParentChildQuantizeHierarchy();
   for (const [name, recipe] of Object.entries(SHOWCASE_VFX)) {

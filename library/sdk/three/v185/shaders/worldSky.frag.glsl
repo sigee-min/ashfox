@@ -40,8 +40,14 @@ void main() {
     float c1 = smoothstep(thr1, thr1 + 0.12, shape1);
     float selfShadow = smoothstep(-0.14, 0.14, lut1.g - shape1);
     float underShade = smoothstep(0.36, 0.78, shape1);
-    vec3 cloudTop = mix(vec3(1.0, 0.99, 0.97), uSunColor * 1.06, ASHFOX_CLOUD_WARM_TOP_MIX) * (1.0 + pow(sd, 4.0) * 0.35);
-    vec3 cloudShade = mix(vec3(0.44, 0.54, 0.70), uZenith, 0.46) * 0.82;
+    float skyLum = clamp(dot(uHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.5, 0.0, 1.0);
+    float cloudDay = smoothstep(0.08, 0.55, skyLum);
+    vec3 dayCloudTop = mix(vec3(1.0, 0.99, 0.97), uSunColor * 1.06, ASHFOX_CLOUD_WARM_TOP_MIX) * (1.0 + pow(sd, 4.0) * 0.35);
+    vec3 nightCloudTop = mix(uHorizon * 1.45, uZenith * 1.85, 0.45);
+    vec3 cloudTop = mix(nightCloudTop, dayCloudTop, cloudDay);
+    vec3 dayCloudShade = mix(vec3(0.44, 0.54, 0.70), uZenith, 0.46) * 0.82;
+    vec3 nightCloudShade = uZenith * 0.95;
+    vec3 cloudShade = mix(nightCloudShade, dayCloudShade, cloudDay);
     vec3 col1 = mix(cloudTop, cloudShade, clamp(selfShadow * 0.66 + underShade * 0.34, 0.0, 0.84));
 
     float shape2 = lut2.b * 0.65 + lut2.a * 0.35;

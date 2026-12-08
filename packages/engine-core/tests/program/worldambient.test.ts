@@ -27,13 +27,13 @@ const lifeOf = (w: WorldProduct): WorldLifeState => {
 };
 const settlementOf = (w: WorldProduct, name: string) => w.settlements.find((s) => s.name === name)!;
 
-/** Furniture with some height to it; people step through open gates and crops. */
+/** Furniture with some height to it; people step through open gates and crops, and over kerbs. */
 const obstaclesOf = (s: WorldProduct['settlements'][number]) => [
   ...s.placements,
   ...(s.village?.props ?? []).flatMap((p) => {
     if (!isWorldPropAsset(p.asset) || p.kind === 'gate' || p.kind === 'crop') return [];
-    const { half, hangs } = propSpecOf(p.asset);
-    return hangs ? [] : [{ ...p, footprint: [half[0] * 2, half[1] * 2] as const }];
+    const { half, hangs, underfoot } = propSpecOf(p.asset);
+    return hangs || underfoot ? [] : [{ ...p, footprint: [half[0] * 2, half[1] * 2] as const }];
   }),
 ];
 

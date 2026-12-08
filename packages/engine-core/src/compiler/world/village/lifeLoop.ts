@@ -11,6 +11,7 @@ export interface LifeSpot {
   readonly activity: WorldLifeActivity;
   readonly facingDeg: number;
   readonly dwellS: number;
+  readonly seat?: Vec3;
   readonly field: WalkField;
 }
 
@@ -82,8 +83,8 @@ export const traceLoop = (
     if (!spot && before && after && isPassedStraight(before, p, after)) return;
     points.push(p);
     if (!spot) return;
-    const { activity, facingDeg, dwellS } = spot;
-    stops.push({ at: points.length - 1, activity, facingDeg, dwellS });
+    const { activity, facingDeg, dwellS, seat } = spot;
+    stops.push({ at: points.length - 1, activity, facingDeg, dwellS, ...(seat ? { seat } : {}) });
   });
   return { stages, points, stops };
 };
