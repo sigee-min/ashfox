@@ -105,7 +105,10 @@ export const mountWorldBackdrop = async (host, src, options = {}) => {
       renderer: vp.renderer,
       loadGlb: loadGlbFromCache,
     });
-    if (disposed) return null;
+    if (disposed) {
+      disposeGlbTree(bundle.scene);
+      return null;
+    }
     root = bundle.scene;
     scene.add(root);
   } catch (error) {

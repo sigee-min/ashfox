@@ -153,9 +153,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       deps.floraClones,
       deps.floraSunDirUniform,
     );
+    // Atmosphere must patch the final window materials after the lighting controller clones them.
+    deps.bindWindowMaterials(chunkRoot);
     initPartTextures(chunkRoot, deps.getRenderer(), root);
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
-    deps.bindWindowMaterials(chunkRoot);
     const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
     const subData = decodeAshfoxSubSpans(task.subBytes);
     if (heightField) {

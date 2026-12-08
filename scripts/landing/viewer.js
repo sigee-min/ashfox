@@ -200,7 +200,10 @@ const createStudioController = (host, initialOptions = {}) => {
             loadGlb: loadGlbFromCache,
           })
         : await loadGlbFromCache(src, { onProgress, signal: abortCtrl.signal });
-      if (disposed || seq !== loadSeq) return null;
+      if (disposed || seq !== loadSeq) {
+        stage.disposeModel(gltf.scene);
+        return null;
+      }
       clearCurrentModel();
       currentModel = gltf.scene;
       scene.add(currentModel);
