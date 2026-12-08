@@ -12,8 +12,10 @@ import type {
 } from '../contract';
 import {
   alignPlacementCenter,
+  distSegmentToPlacementBox,
   distToPlacementBox,
   isPointInPlacement,
+  placementBounds,
   placementCorners,
   placementsOverlap,
   type PlacementBox,
@@ -87,13 +89,23 @@ export const boxHitsStreet = (
   edges: readonly StreetEdge[],
   extra = 0.15,
 ): boolean => {
-  const reach = Math.hypot(box.footprint[0], box.footprint[1]) * 0.5;
   return edges.some((edge) => {
     const gap = edge.width * 0.5 + extra;
-    return edge.points.some(
-      (p) =>
-        Math.abs(p[0] - box.position[0]) <= reach + gap && isPointInPlacement(box, p[0], p[1], gap),
-    );
+    const clearanceBox: PlacementBox = {
+      ...box,
+      footprint: [box.footprint[0] + 2 * gap, box.footprint[1] + 2 * gap],
+    };
+    const { minX, maxX, minZ, maxZ } = placementBounds(clearanceBox);
+    return edge.points.some((b, i) => {
+      const a = edge.points[i - 1] ?? b;
+      return (
+        Math.max(a[0], b[0]) >= minX &&
+        Math.min(a[0], b[0]) <= maxX &&
+        Math.max(a[1], b[1]) >= minZ &&
+        Math.min(a[1], b[1]) <= maxZ &&
+        distSegmentToPlacementBox(clearanceBox, a, b) === 0
+      );
+    });
   });
 };
 
