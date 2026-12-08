@@ -1,4 +1,5 @@
 import { align4, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import type { ModelArmorMeta, ModelRigMeta } from '../../../../hooks/armor/contract';
 import type { GltfDocument } from '../contract';
 import { canonicalJsonString } from '../../../../canonicalJson';
 
@@ -78,19 +79,39 @@ export const encodeGlbContainer = (gltf: unknown, binary: Uint8Array): Uint8Arra
   return result;
 };
 
-/** Reads `extensionsRequired` from a GLB container's JSON chunk without copying BIN data. */
-export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] => {
-  if (bytes.byteLength < 20) return [];
+const readGlbJsonChunk = (bytes: Uint8Array): Record<string, unknown> | null => {
+  if (bytes.byteLength < 20) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== GLB_MAGIC || view.getUint32(16, true) !== JSON_CHUNK_TYPE) {
-    return [];
+    return null;
   }
   const jsonLength = view.getUint32(12, true);
-  if (20 + jsonLength > bytes.byteLength) return [];
-  const gltf = JSON.parse(decodeUtf8(bytes.subarray(20, 20 + jsonLength))) as {
-    extensionsRequired?: readonly string[];
+  if (20 + jsonLength > bytes.byteLength) return null;
+  return JSON.parse(decodeUtf8(bytes.subarray(20, 20 + jsonLength))) as Record<string, unknown>;
+};
+
+/** Reads `extensionsRequired` from a GLB container's JSON chunk without copying BIN data. */
+export const readGlbRequiredExtensions = (bytes: Uint8Array): readonly string[] => {
+  const gltf = readGlbJsonChunk(bytes) as { extensionsRequired?: readonly string[] } | null;
+  return gltf?.extensionsRequired ?? [];
+};
+
+export interface GlbAshfoxMeta {
+  readonly rig?: ModelRigMeta;
+  readonly armor?: ModelArmorMeta;
+}
+
+/** Reads `extras.ashfox.{rig, armor}` from a GLB container's JSON chunk without copying BIN data. */
+export const readGlbAshfoxMeta = (bytes: Uint8Array): GlbAshfoxMeta => {
+  const gltf = readGlbJsonChunk(bytes) as {
+    extras?: { readonly ashfox?: { readonly rig?: ModelRigMeta; readonly armor?: ModelArmorMeta } };
+  } | null;
+  const ashfox = gltf?.extras?.ashfox;
+  if (!ashfox) return {};
+  return {
+    ...(ashfox.rig ? { rig: ashfox.rig } : {}),
+    ...(ashfox.armor ? { armor: ashfox.armor } : {}),
   };
-  return gltf.extensionsRequired ?? [];
 };
 
 export const buildGlb = (document: GltfDocument, binary: Uint8Array): Uint8Array =>

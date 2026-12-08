@@ -128,6 +128,18 @@ export interface AshfoxCrowdMeta {
   readonly clips: Readonly<Record<string, AshfoxCrowdClipMeta>>;
 }
 
+export interface AshfoxRigMeta {
+  readonly contract: string;
+  readonly slots: readonly string[];
+}
+
+export interface AshfoxArmorMeta {
+  readonly rig: string;
+  readonly slot: string;
+  readonly clearanceU: number;
+  readonly setId?: string;
+}
+
 export interface AshfoxManifestAsset {
   readonly id: string;
   readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world';
@@ -143,6 +155,8 @@ export interface AshfoxManifestAsset {
   readonly variants?: readonly AshfoxSoundVariant[];
   readonly colliders?: AshfoxColliderSet;
   readonly damageState?: AshfoxDamageStateMeta;
+  readonly rig?: AshfoxRigMeta;
+  readonly armor?: AshfoxArmorMeta;
   readonly crowd?: AshfoxCrowdMeta;
   readonly width?: number;
   readonly height?: number;

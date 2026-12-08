@@ -1,4 +1,5 @@
 import type { HookSchemaDecl } from '../hooks/contract';
+import type { ModelArmorMeta, ModelRigMeta } from '../hooks/armor/contract';
 import type { ModelDamageStateMeta } from '../model/hitzone';
 
 export const SDK_TARGETS = ['three', 'unity', 'godot'] as const;
@@ -112,6 +113,8 @@ export interface SdkManifestAsset {
   readonly variants?: readonly SdkManifestSoundVariant[];
   readonly colliders?: unknown;
   readonly damageState?: ModelDamageStateMeta;
+  readonly rig?: ModelRigMeta;
+  readonly armor?: ModelArmorMeta;
   readonly crowd?: SdkManifestCrowd;
   readonly width?: number;
   readonly height?: number;

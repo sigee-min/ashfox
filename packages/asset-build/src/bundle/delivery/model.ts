@@ -69,7 +69,17 @@ const compileModelArtifacts = async (
   const document = opened.project.document;
   const textures = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
   const gltfOptions =
-    target.format === 'glb' && hasHooksContent(product.hooks) ? { hooks: product.hooks } : {};
+    target.format === 'glb'
+      ? {
+          ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
+          ...(product.telemetry?.rigContract !== undefined
+            ? { rigContract: product.telemetry.rigContract }
+            : {}),
+          ...(product.telemetry?.rigSockets !== undefined
+            ? { rigSockets: product.telemetry.rigSockets }
+            : {}),
+        }
+      : {};
   const bundle = await exportProductionProjectResolved(
     opened.project,
     modelAdapterForTarget(target),

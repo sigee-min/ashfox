@@ -1,5 +1,11 @@
 import type { SoundProduct } from '@ashfox/audio-core';
-import type { CrowdBatClipMeta, ModelColliderSet, ModelDamageStateMeta } from '@ashfox/engine-core';
+import type {
+  CrowdBatClipMeta,
+  ModelArmorMeta,
+  ModelColliderSet,
+  ModelDamageStateMeta,
+  ModelRigMeta,
+} from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 /** Sound variants at or above this duration stream from storage instead of preloading. */
 export const STREAM_MIN_SECONDS = 6;
@@ -18,6 +24,8 @@ export type RuntimeAsset = RuntimeAssetBase &
         clips: readonly Readonly<{ name: string; durationSeconds: number }>[];
         colliders?: ModelColliderSet;
         damageState?: ModelDamageStateMeta;
+        rig?: ModelRigMeta;
+        armor?: ModelArmorMeta;
         crowd?: Readonly<{
           texture: string;
           meta: string;
