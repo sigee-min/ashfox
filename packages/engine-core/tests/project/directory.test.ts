@@ -24,9 +24,9 @@ const countEntries = (pkgName: string): number =>
   config.packages.find((p) => p.name === pkgName)?.manifest.entries.length ?? 0;
 assert.equal(
   config.packages.reduce((sum, p) => sum + p.manifest.entries.length, 0),
-  164,
+  186,
 );
-assert.equal(countEntries('models'), 70);
+assert.equal(countEntries('models'), 92);
 assert.equal(countEntries('sprites'), 14);
 assert.equal(countEntries('sounds'), 30);
 assert.equal(countEntries('worlds'), 3);

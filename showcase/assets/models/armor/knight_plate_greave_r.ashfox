@@ -1,0 +1,35 @@
+ashfox 1
+model knight_plate_greave_r {
+  import "std/model/armor/slots" as armor_slots;
+  import "armor_modules/plate_surface" as plate_mat;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = armor_slots.ArmorPieceSkeleton;
+
+  component Piece {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: plate_mat.ArmorSurface4;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube cuisse_front { origin = (-2.4u, -5.8u, -3.0u); size = (5u, 6u, 1u); surface = k.plate_a; }
+        cube cuisse_back { origin = (-2.1u, -5.8u, 3.0u); size = (5u, 6u, 1u); surface = k.plate_a; }
+        cube cuisse_outer { origin = (2.1u, -5.8u, -2.1u); size = (1u, 6u, 5u); surface = k.plate_b; }
+        cube poleyn { origin = (-2.5u, -6.4u, -3.3u); size = (5u, 2u, 1u); pivot = (0.0u, -5.4u, -2.8u); rotation = (-12deg, 0deg, 0deg); surface = k.trim; }
+        cube strap_band { origin = (-2.1u, 0.25u, -2.6u); size = (5u, 1u, 5u); surface = k.accent; }
+      }
+    }
+  }
+
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.knight_steel_4; }
+
+  meta piece : std.ArmorPieceMeta {
+    rig = "BipedRig";
+    slot = "armor_leg_r";
+    clearance_u = 0.4;
+    set_id = "knight_plate";
+  }
+
+  preview default { azimuth = 35; elevation = 14; width = 512; height = 512; }
+  preview turnaround { sheet = turnaround; width = 768; height = 768; }
+}

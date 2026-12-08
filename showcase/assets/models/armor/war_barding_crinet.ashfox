@@ -1,0 +1,34 @@
+ashfox 1
+model war_barding_crinet {
+  import "std/model/armor/slots" as armor_slots;
+  import "armor_modules/plate_surface" as plate_mat;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = armor_slots.ArmorPieceSkeleton;
+
+  component Piece {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: plate_mat.ArmorSurface4;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube neck_lame_upper { origin = (-2.8u, 5.2u, -4.6u); size = (6u, 4u, 8u); pivot = (0u, 0.5u, 0u); rotation = (-20deg, 0deg, 0deg); surface = k.plate_a; }
+        cube neck_lame_lower { origin = (-3.0u, 0.4u, -4.7u); size = (6u, 5u, 8u); pivot = (0u, 0.5u, 0u); rotation = (-20deg, 0deg, 0deg); surface = k.plate_b; }
+        cube mane_crest { origin = (-1.5u, 1.2u, 3.4u); size = (3u, 9u, 1u); pivot = (0u, 0.5u, 0u); rotation = (-20deg, 0deg, 0deg); surface = k.trim; }
+        cube throat_drape { origin = (-2.6u, 1.4u, -5.1u); size = (5u, 6u, 1u); pivot = (0u, 0.5u, 0u); rotation = (-20deg, 0deg, 0deg); surface = k.accent; }
+      }
+    }
+  }
+
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+
+  meta piece : std.ArmorPieceMeta {
+    rig = "QuadrupedRig";
+    slot = "armor_neck";
+    clearance_u = 0.45;
+    set_id = "war_barding";
+  }
+
+  preview default { azimuth = 35; elevation = 14; width = 512; height = 512; }
+  preview turnaround { sheet = turnaround; width = 768; height = 768; }
+}

@@ -9,6 +9,7 @@ import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
+import { testFlagshipArmorCapture } from './support/armorcapture';
 
 const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
   readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
@@ -24,13 +25,18 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-capture-test-'));
 
 interface RunResult {
   status: number | null;
+  signal: NodeJS.Signals | null;
+  timedOut: boolean;
+  error?: string;
   stdout: Buffer;
   stderr: Buffer;
 }
 
+const DEFAULT_RENDER_TIMEOUT_MS = 180000;
+
 const runAsync = (
   args: string[],
-  options: { input?: string; env?: NodeJS.ProcessEnv } = {},
+  options: { input?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number } = {},
 ): Promise<RunResult> =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args], {
@@ -40,13 +46,25 @@ const runAsync = (
     });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
+    let timedOut = false;
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
     child.on('error', reject);
-    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
-    child.on('close', (status) => {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.on('close', (status, signal) => {
       clearTimeout(timer);
-      resolve({ status, stdout: Buffer.concat(out), stderr: Buffer.concat(err) });
+      resolve({
+        status,
+        signal,
+        timedOut,
+        error: timedOut ? `timed out after ${timeoutMs}ms` : undefined,
+        stdout: Buffer.concat(out),
+        stderr: Buffer.concat(err),
+      });
     });
     child.stdin.end(options.input);
   });
@@ -114,7 +132,9 @@ const testWorldTextures = async (): Promise<void> => {
     prepared.files,
   );
   const browser = new ChromeRenderer();
-  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const globals = globalThis as typeof globalThis & {
+    ASHFOX_OBSERVER_BUNDLE?: string;
+  };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   try {
     globals.ASHFOX_OBSERVER_BUNDLE = (
@@ -192,7 +212,11 @@ const testWorldTextures = async (): Promise<void> => {
       patches: readonly TexturePatch[];
     }[];
     for (const { patches, ...view } of views) {
-      const payload = { ...view, manifestUrl: server.manifestUrl, structures: server.structures };
+      const payload = {
+        ...view,
+        manifestUrl: server.manifestUrl,
+        structures: server.structures,
+      };
       const frame = await browser.evaluate(
         `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, 1152, 720)`,
       );
@@ -317,7 +341,10 @@ async function main() {
 
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
   await testWorldTextures();
-  console.log('CDP smoke, world texture detail, CLI validation flags, and cancellation passed');
+  await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
+  console.log(
+    'CDP smoke, world texture detail, flagship armor capture, CLI validation flags, and cancellation passed',
+  );
 }
 
 main()

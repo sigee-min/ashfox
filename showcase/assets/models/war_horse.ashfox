@@ -145,4 +145,6 @@ anchor horse_spawn:world_hook.SpawnPoint{bone=root;kind=creature;radius=10.0;tag
 
   preview default { azimuth = 35; elevation = 14; width = 720; height = 720; }
   preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+  preview walk_flipbook { sheet = flipbook; clip = "quad_walk"; azimuth = 45; elevation = 12; width = 512; height = 512; }
+  preview gallop_flipbook { sheet = flipbook; clip = "quad_gallop"; azimuth = 45; elevation = 12; width = 512; height = 512; }
 }

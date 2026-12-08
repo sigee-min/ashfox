@@ -1,0 +1,34 @@
+ashfox 1
+model war_barding_flanchard {
+  import "std/model/armor/slots" as armor_slots;
+  import "armor_modules/plate_surface" as plate_mat;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = armor_slots.ArmorPieceSkeleton;
+
+  component Piece {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: plate_mat.ArmorSurface4;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube flank_l { origin = (-6.5u, -4.3u, -4.4u); size = (1u, 9u, 9u); mirror_x = flank_r; surface = k.plate_a; }
+        cube crupper_guard { origin = (-5.8u, -3.6u, 4.4u); size = (12u, 7u, 1u); surface = k.plate_b; }
+        cube flank_trim_l { origin = (-6.7u, -5.4u, -4.6u); size = (1u, 1u, 9u); pivot = (-6.2u, -4.9u, -0.1u); rotation = (0deg, 0deg, 10deg); mirror_x = flank_trim_r; surface = k.trim; }
+        cube belly_band { origin = (-6.2u, -5.5u, -2.0u); size = (12u, 1u, 4u); surface = k.accent; }
+      }
+    }
+  }
+
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+
+  meta piece : std.ArmorPieceMeta {
+    rig = "QuadrupedRig";
+    slot = "armor_torso";
+    clearance_u = 0.5;
+    set_id = "war_barding";
+  }
+
+  preview default { azimuth = 35; elevation = 14; width = 512; height = 512; }
+  preview turnaround { sheet = turnaround; width = 768; height = 768; }
+}

@@ -1,0 +1,34 @@
+ashfox 1
+model war_barding_saddle {
+  import "std/model/armor/slots" as armor_slots;
+  import "armor_modules/plate_surface" as plate_mat;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = armor_slots.ArmorPieceSkeleton;
+
+  component Piece {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: plate_mat.ArmorSurface4;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube seat_base { origin = (-6.1u, 5.9u, -4.6u); size = (12u, 1u, 9u); surface = k.accent; }
+        taper pommel { origin = (-4.8u, 6.8u, -4.8u); size = (10u, 3u, 2u); top_scale = (0.78, 0.85); axis = y; surface = k.plate_a; }
+        taper cantle { origin = (-5.0u, 6.8u, 3.2u); size = (10u, 3u, 2u); top_scale = (0.82, 0.85); axis = y; surface = k.plate_b; }
+        cube pommel_trim { origin = (-4.2u, 9.4u, -4.9u); size = (8u, 1u, 2u); surface = k.trim; }
+      }
+    }
+  }
+
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+
+  meta piece : std.ArmorPieceMeta {
+    rig = "QuadrupedRig";
+    slot = "armor_saddle";
+    clearance_u = 0.5;
+    set_id = "war_barding";
+  }
+
+  preview default { azimuth = 35; elevation = 14; width = 512; height = 512; }
+  preview turnaround { sheet = turnaround; width = 768; height = 768; }
+}
