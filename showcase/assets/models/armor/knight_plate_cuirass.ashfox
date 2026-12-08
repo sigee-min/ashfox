@@ -12,8 +12,8 @@ model knight_plate_cuirass {
     bind bone root to s.root;
     geometry {
       bone root {
-        cube breastplate { origin = (-4.6u, 0.6u, -3.4u); size = (9u, 6u, 1u); surface = k.plate_a; }
-        cube backplate { origin = (-4.6u, 0.6u, 2.4u); size = (9u, 6u, 1u); surface = k.plate_a; }
+        cube breastplate { origin = (-4.6u, 0.6u, -3.8u); size = (9u, 6u, 1u); surface = k.plate_a; }
+        cube backplate { origin = (-4.6u, 0.6u, 2.8u); size = (9u, 6u, 1u); surface = k.plate_a; }
         cube side_l { origin = (-4.8u, 0.8u, -2.6u); size = (1u, 6u, 5u); mirror_x = side_r; surface = k.plate_b; }
         cube gorget { origin = (-3.6u, 6.4u, -2.6u); size = (7u, 1u, 5u); surface = k.trim; }
         wedge chest_ridge { origin = (-1.2u, 1.4u, -4.0u); size = (2u, 5u, 1u); slope = north; surface = k.accent; }

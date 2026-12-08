@@ -12,9 +12,9 @@ model knight_plate_sabaton_r {
     bind bone root to s.root;
     geometry {
       bone root {
-        cube foot_shell { origin = (-2.4u, -1.1u, -3.0u); size = (5u, 3u, 5u); surface = k.plate_a; }
+        cube foot_shell { origin = (-2.9u, -1.1u, -3.0u); size = (6u, 3u, 5u); surface = k.plate_a; }
         wedge toe_cap { origin = (-2.3u, -1.1u, -4.4u); size = (5u, 2u, 2u); slope = north; surface = k.plate_b; }
-        cube ankle_collar { origin = (-2.5u, 1.3u, -2.6u); size = (5u, 1u, 5u); surface = k.trim; }
+        cube ankle_collar { origin = (-2.9u, 1.3u, -2.6u); size = (6u, 1u, 5u); surface = k.trim; }
         cube spur_guard { origin = (-1.4u, -0.6u, 1.9u); size = (3u, 1u, 1u); surface = k.accent; }
       }
     }

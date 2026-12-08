@@ -13,7 +13,7 @@ model knight_plate_helm {
     geometry {
       bone root {
         taper dome { origin = (-4.5u, 4.5u, -4.5u); size = (9u, 4u, 9u); top_scale = (0.84, 0.84); axis = y; surface = k.plate_a; }
-        cube brow_band { origin = (-4.8u, 3.8u, -4.8u); size = (10u, 1u, 10u); surface = k.trim; }
+        cube brow_band { origin = (-4.8u, 3.6u, -4.8u); size = (10u, 1u, 10u); surface = k.trim; }
         cube visor { origin = (-4.6u, 0.2u, -5.2u); size = (9u, 4u, 1u); surface = k.plate_b; }
         cube cheek_l { origin = (-5.0u, -1.2u, -4.5u); size = (1u, 5u, 8u); mirror_x = cheek_r; surface = k.plate_c; }
         cube neck_guard { origin = (-4.6u, 0.2u, 3.6u); size = (9u, 4u, 1u); surface = k.plate_b; }
