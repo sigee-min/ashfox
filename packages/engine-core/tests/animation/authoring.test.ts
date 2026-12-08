@@ -152,7 +152,7 @@ if (cued.ok) {
     const file = bundle.files.find((f) => f.kind === 'json' && f.path.endsWith('.animation.json'));
     assert.ok(file && file.kind === 'json', 'bedrock animation file');
     const anim = Object.values(
-      (file.data as { animations: Record<string, Record<string, unknown>> }).animations,
+      (JSON.parse(file.text) as { animations: Record<string, Record<string, unknown>> }).animations,
     )[0]!;
     assert.deepEqual(anim.sound_effects, { '0.25': [{ effect: 'step' }, { effect: 'cloth' }] });
     assert.deepEqual(anim.particle_effects, { '0.5': { effect: 'dust' } });

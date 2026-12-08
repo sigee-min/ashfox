@@ -93,7 +93,7 @@ const assertStructureBitExact = async (
     if (fa.kind === 'binary' && fb.kind === 'binary') {
       assertTypedEqual(fa.data, fb.data, `${id}.${fa.path}`);
     } else if (fa.kind === 'json' && fb.kind === 'json') {
-      assert.equal(canonicalJsonString(fa.data), canonicalJsonString(fb.data), `${id}.${fa.path}`);
+      assert.equal(fa.text, fb.text, `${id}.${fa.path}`);
     }
   }
 };

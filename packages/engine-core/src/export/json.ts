@@ -7,14 +7,11 @@ export const createCompactJsonExportFile = (
   path: string,
   data: JsonValue | object,
   contentType: JsonExportFile['contentType'] = 'application/json',
-): JsonExportFile => {
-  const jsonData = data as JsonValue;
-  return {
+): JsonExportFile =>
+  Object.freeze({
     kind: 'json',
     role,
     path,
     contentType,
-    data: jsonData,
-    text: canonicalJsonString(jsonData),
-  };
-};
+    text: canonicalJsonString(data),
+  });

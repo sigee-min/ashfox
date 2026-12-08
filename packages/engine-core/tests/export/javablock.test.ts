@@ -12,7 +12,7 @@ const project = exportProject();
 const jsonFile = (bundle: ReturnType<typeof exportMinecraftJavaBlock>, path: string): any => {
   const file = bundle.files.find((candidate) => candidate.path === path);
   assert.ok(file && file.kind === 'json', `missing ${path}`);
-  return file.data;
+  return JSON.parse(file.text);
 };
 
 const javaBundle = (document: ProjectDocument, options: Record<string, unknown> = {}) =>

@@ -182,7 +182,7 @@ const pending = (async () => {
       );
       assert.ok(file?.kind === 'json', `${entry.name} ${target} animation JSON`);
       const animations = (
-        file.data as {
+        JSON.parse(file.text) as {
           animations: Record<string, { bones: Record<string, { rotation?: unknown }> }>;
         }
       ).animations;
