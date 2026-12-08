@@ -5,11 +5,13 @@ import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
 } from '../../../../library/sdk/three/v185/worldLife';
+import { TAXI_YELLOW_COLOR } from '../../src/compiler/world/village';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
+import { srgb, toLinear } from '../../src/textures/colorSpace';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
@@ -254,10 +256,13 @@ const testOpenTrackEndpointReset = (): void => {
   life.dispose();
 };
 
-const readColorRgbKeys = (writer: GltfBinaryWriter, meshes: readonly GltfMesh[]): Set<string> => {
+const readVertexLinearRgb = (
+  writer: GltfBinaryWriter,
+  meshes: readonly GltfMesh[],
+): readonly (readonly [number, number, number])[] => {
   const bytes = writer.toUint8Array();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const colors = new Set<string>();
+  const out: [number, number, number][] = [];
   const seenAccessors = new Set<number>();
   for (const mesh of meshes) {
     for (const prim of mesh.primitives) {
@@ -270,22 +275,38 @@ const readColorRgbKeys = (writer: GltfBinaryWriter, meshes: readonly GltfMesh[])
       const stride = bv.byteStride ?? compSize * 4;
       const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
       const readCh = (off: number): number => {
-        if (acc.componentType === 5126) return Math.round(view.getFloat32(off, true) * 255);
-        if (acc.componentType === 5123)
-          return Math.round((view.getUint16(off, true) / 65535) * 255);
-        return view.getUint8(off);
+        if (acc.componentType === 5126) return view.getFloat32(off, true);
+        if (acc.componentType === 5123) return view.getUint16(off, true) / 65535;
+        return view.getUint8(off) / 255;
       };
       for (let v = 0; v < acc.count; v += 1) {
         const at = base + v * stride;
-        const r = readCh(at);
-        const g = readCh(at + compSize);
-        const b = readCh(at + compSize * 2);
-        colors.add(`${r >> 2},${g >> 2},${b >> 2}`);
+        out.push([readCh(at), readCh(at + compSize), readCh(at + compSize * 2)]);
       }
     }
   }
-  return colors;
+  return out;
 };
+
+const toColorRgbKeys = (rgbList: readonly (readonly [number, number, number])[]): Set<string> => {
+  const keys = new Set<string>();
+  for (const [r, g, b] of rgbList) {
+    keys.add(`${Math.round(r * 255) >> 2},${Math.round(g * 255) >> 2},${Math.round(b * 255) >> 2}`);
+  }
+  return keys;
+};
+
+const hasLinearColor = (
+  rgbList: readonly (readonly [number, number, number])[],
+  target: readonly [number, number, number],
+  eps = 0.015,
+): boolean =>
+  rgbList.some(
+    ([r, g, b]) =>
+      Math.abs(r - target[0]) <= eps &&
+      Math.abs(g - target[1]) <= eps &&
+      Math.abs(b - target[2]) <= eps,
+  );
 
 const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = true) => {
   const writer = new GltfBinaryWriter();
@@ -305,14 +326,27 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
 };
 
 const testParkedSedanColorVariationInExport = (): void => {
-  const sedans: InstancedWorldProp[] = Array.from({ length: 8 }, (_, idx) => ({
+  const expectedTaxiLinear = toLinear(
+    srgb(
+      ((TAXI_YELLOW_COLOR >> 16) & 0xff) / 255,
+      ((TAXI_YELLOW_COLOR >> 8) & 0xff) / 255,
+      (TAXI_YELLOW_COLOR & 0xff) / 255,
+    ),
+  );
+  const sedans: InstancedWorldProp[] = Array.from({ length: 16 }, (_, idx) => ({
     asset: 'parked_sedan' as const,
-    position: [-35 + idx * 11.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
+    position: [-50 + idx * 7.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
     rotationY: idx % 2 === 0 ? 0 : Math.PI,
     scale: 1,
   }));
-  const single = exportSedans([sedans[0]!], false);
-  const singleColors = readColorRgbKeys(single.writer, single.meshes);
+  const nonTaxi = sedans.find((s) => {
+    const res = exportSedans([s], false);
+    return !hasLinearColor(readVertexLinearRgb(res.writer, res.meshes), expectedTaxiLinear);
+  });
+  assert.ok(nonTaxi, 'parked sedan set must include a non-taxi variant');
+  const single = exportSedans([nonTaxi], false);
+  const singleRgb = readVertexLinearRgb(single.writer, single.meshes);
+  const singleColors = toColorRgbKeys(singleRgb);
   for (const useInstancing of [false, true]) {
     const allA = exportSedans(sedans, useInstancing);
     const allB = exportSedans(sedans, useInstancing);
@@ -321,10 +355,15 @@ const testParkedSedanColorVariationInExport = (): void => {
       0,
       `parked sedan export (instancing=${useInstancing}) must be deterministic`,
     );
-    const allColors = readColorRgbKeys(allA.writer, allA.meshes);
+    const allRgb = readVertexLinearRgb(allA.writer, allA.meshes);
+    const allColors = toColorRgbKeys(allRgb);
     assert.ok(
       allColors.size > singleColors.size,
       `exported parked sedans (instancing=${useInstancing}) must include >1 body color (single=${singleColors.size}, all=${allColors.size})`,
+    );
+    assert.ok(
+      hasLinearColor(allRgb, expectedTaxiLinear),
+      `exported parked sedans (instancing=${useInstancing}) must include taxi-yellow body vertex color`,
     );
   }
 };

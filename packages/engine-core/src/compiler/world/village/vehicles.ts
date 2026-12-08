@@ -3,12 +3,14 @@ import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
+export const TAXI_YELLOW_COLOR = 0xe6b422;
+
 const URBAN_VEHICLE_COLORS: readonly number[] = [
   0xc4cad2, // silver
   0x2c4260, // navy
   0xe4e6e8, // white
   0x383e46, // charcoal
-  0xe6b422, // taxi yellow
+  TAXI_YELLOW_COLOR, // taxi yellow
   0x8f2d2c, // crimson
 ];
 
@@ -45,7 +47,7 @@ const buildVehicleLoop = (
 ): WorldVehicleLoop => {
   const kind = VEHICLE_KINDS[seq % VEHICLE_KINDS.length]!;
   const color =
-    kind === 'taxi' ? 0xe6b422 : URBAN_VEHICLE_COLORS[seq % URBAN_VEHICLE_COLORS.length]!;
+    kind === 'taxi' ? TAXI_YELLOW_COLOR : URBAN_VEHICLE_COLORS[seq % URBAN_VEHICLE_COLORS.length]!;
   const speedMps = kind === 'van' ? 5.2 : 6.4 + (seq % 3) * 0.55;
   return {
     id: `vehicle_${settlement}_${seq}`,

@@ -1,3 +1,4 @@
+import { TAXI_YELLOW_COLOR } from '../../../../compiler/world/village';
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { VoxelGrid } from './worldPropGrid';
 import { MAT, box, pair, row, voxels, type PropBox, type PropMaterial } from './worldPropKit';
@@ -231,6 +232,9 @@ export const buildAlleyDumpster = (): VoxelGrid =>
     box(DARK_STEEL, [-5, 11, -4], [5, 11, 1]),
   ]);
 
+const srgbFromInt = (hex: number): SrgbRgb =>
+  srgb(((hex >> 16) & 0xff) / 255, ((hex >> 8) & 0xff) / 255, (hex & 0xff) / 255);
+
 const SEDAN_BODY_PALETTE: readonly PropMaterial[] = [
   tinted(MAT.steel, srgb(0.68, 0.72, 0.78)),
   tinted(MAT.steel, srgb(0.22, 0.29, 0.42)),
@@ -238,6 +242,7 @@ const SEDAN_BODY_PALETTE: readonly PropMaterial[] = [
   tinted(MAT.steel, srgb(0.86, 0.87, 0.89)),
   tinted(MAT.steel, srgb(0.24, 0.26, 0.3)),
   tinted(MAT.steel, srgb(0.2, 0.38, 0.34)),
+  tinted(MAT.steel, srgbFromInt(TAXI_YELLOW_COLOR)),
 ];
 const VAN_WHITE = tinted(MAT.steel, srgb(0.88, 0.89, 0.9));
 const SCOOTER_RED = tinted(MAT.steel, srgb(0.76, 0.2, 0.2));
