@@ -128,8 +128,11 @@ const matchesConnectedComponent = (
   instanceId: string,
   component: TypedComponent,
 ): boolean => {
-  if (meta.fileKey === rootKey) {
-    return meta.target === instanceId || meta.target === component.symbol.name;
+  if (
+    meta.fileKey === rootKey &&
+    (meta.target === instanceId || meta.target === component.symbol.name)
+  ) {
+    return true;
   }
   if (meta.fileKey === component.symbol.modulePath) {
     return meta.target === undefined || meta.target === component.symbol.name;

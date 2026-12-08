@@ -389,6 +389,17 @@ const localSlotMismatch = compileWithStd('local_equipped.ashfox', [
 assert.equal(localSlotMismatch.ok, false);
 assert.ok(diagCodes(localSlotMismatch).includes('armor.unsupported-slot'));
 
+// Same-file local component with untargeted root ArmorPieceMeta enforces slot parity on connect.
+const localUntargetedWrongSlot = localInstanceHost('BipedRig', 'armor_chest', 'armor_head').replace(
+  'target = chest_inst; ',
+  '',
+);
+const localUntargetedRes = compileWithStd('local_equipped.ashfox', [
+  { path: 'local_equipped.ashfox', source: localUntargetedWrongSlot },
+]);
+assert.equal(localUntargetedRes.ok, false);
+assert.ok(diagCodes(localUntargetedRes).includes('armor.unsupported-slot'));
+
 // 7. Standalone hooks unit validation enforces closed schema + armor rules.
 const hooksClosed = validateHooksUnit(
   parseHooksSource(
