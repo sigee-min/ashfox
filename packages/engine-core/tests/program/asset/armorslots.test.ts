@@ -321,6 +321,74 @@ const mismatchBipedOnQuad = compileWithStd('equipped.ashfox', [
 assert.equal(mismatchBipedOnQuad.ok, false);
 assert.ok(diagCodes(mismatchBipedOnQuad).includes('armor.rig-mismatch'));
 
+// Same-rig, wrong-slot connection (armor_chest piece connected to skeleton.armor_head).
+const wrongSlotSameRigBiped = compileWithStd('equipped.ashfox', [
+  { path: 'plate_piece.ashfox', source: armorModule('BipedRig', 'armor_chest') },
+  { path: 'equipped.ashfox', source: equippedHost('biped', 'armor_head') },
+]);
+assert.equal(wrongSlotSameRigBiped.ok, false);
+assert.ok(diagCodes(wrongSlotSameRigBiped).includes('armor.unsupported-slot'));
+
+const wrongSlotSameRigQuad = compileWithStd('equipped.ashfox', [
+  { path: 'plate_piece.ashfox', source: armorModule('QuadrupedRig', 'armor_saddle') },
+  { path: 'equipped.ashfox', source: equippedHost('quadruped', 'armor_chest') },
+]);
+assert.equal(wrongSlotSameRigQuad.ok, false);
+assert.ok(diagCodes(wrongSlotSameRigQuad).includes('armor.unsupported-slot'));
+
+// Same-file local component with instance-targeted ArmorPieceMeta enforces rig and slot parity.
+const localInstanceHost = (metaRig: string, metaSlot: string, connectSlot: string) => `ashfox 1
+model local_equipped {
+  import "std/model/rig/biped" as biped;
+  import "std/model/armor/slots" as armor_slots;
+  ${SURFACE_DEF}
+  component Body {
+    requires rig skeleton: biped.BipedRig;
+    requires surface skin: PieceSurface;
+    bind bone root to skeleton.root;
+    geometry { bone root { cube torso { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+  }
+  component LocalPlate {
+    requires socket mount: armor_slots.ArmorSlot;
+    requires surface skin: PieceSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry { bone root { cube shell { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.plate; } } }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = biped.BipedSkeleton;
+  use Body as body { skeleton = biped.BipedRig; skin = plate_skin; }
+  use LocalPlate as chest_inst { skin = plate_skin; }
+  connect skeleton.${connectSlot} -> chest_inst.mount;
+  meta inst_armor : std.ArmorPieceMeta { target = chest_inst; rig = "${metaRig}"; slot = "${metaSlot}"; clearance_u = 0.5; }
+}
+`;
+
+const localValid = compileWithStd('local_equipped.ashfox', [
+  {
+    path: 'local_equipped.ashfox',
+    source: localInstanceHost('BipedRig', 'armor_chest', 'armor_chest'),
+  },
+]);
+assert.equal(localValid.ok, true, JSON.stringify(localValid.ok ? [] : localValid.diagnostics));
+
+const localRigMismatch = compileWithStd('local_equipped.ashfox', [
+  {
+    path: 'local_equipped.ashfox',
+    source: localInstanceHost('QuadrupedRig', 'armor_chest', 'armor_chest'),
+  },
+]);
+assert.equal(localRigMismatch.ok, false);
+assert.ok(diagCodes(localRigMismatch).includes('armor.rig-mismatch'));
+
+const localSlotMismatch = compileWithStd('local_equipped.ashfox', [
+  {
+    path: 'local_equipped.ashfox',
+    source: localInstanceHost('BipedRig', 'armor_chest', 'armor_head'),
+  },
+]);
+assert.equal(localSlotMismatch.ok, false);
+assert.ok(diagCodes(localSlotMismatch).includes('armor.unsupported-slot'));
+
 // 7. Standalone hooks unit validation enforces closed schema + armor rules.
 const hooksClosed = validateHooksUnit(
   parseHooksSource(

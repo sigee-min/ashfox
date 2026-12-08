@@ -128,19 +128,20 @@ const matchesConnectedComponent = (
   instanceId: string,
   component: TypedComponent,
 ): boolean => {
+  if (meta.fileKey === rootKey) {
+    return meta.target === instanceId || meta.target === component.symbol.name;
+  }
   if (meta.fileKey === component.symbol.modulePath) {
     return meta.target === undefined || meta.target === component.symbol.name;
   }
-  return (
-    meta.fileKey === rootKey &&
-    (meta.target === instanceId || meta.target === component.symbol.name)
-  );
+  return false;
 };
 
-const reportComponentRigMismatches = (
+const reportComponentArmorMismatches = (
   rootKey: string,
   rootPath: string,
   instanceId: string,
+  fromPort: string,
   span: SourceSpan,
   component: TypedComponent,
   hostRigName: string,
@@ -148,16 +149,27 @@ const reportComponentRigMismatches = (
   out: AssetDiagnostic[],
 ): void => {
   for (const meta of metas) {
-    if (meta.rig === undefined || meta.rig === hostRigName) continue;
     if (!matchesConnectedComponent(meta, rootKey, instanceId, component)) continue;
-    out.push(
-      armorDiagnostic(
-        rootPath,
-        span,
-        'armor.rig-mismatch',
-        `Armor component "${component.symbol.name}" targets rig "${meta.rig}" but host model uses rig "${hostRigName}".`,
-      ),
-    );
+    if (meta.rig !== undefined && meta.rig !== hostRigName) {
+      out.push(
+        armorDiagnostic(
+          rootPath,
+          span,
+          'armor.rig-mismatch',
+          `Armor component "${component.symbol.name}" targets rig "${meta.rig}" but host model uses rig "${hostRigName}".`,
+        ),
+      );
+    }
+    if (meta.slot !== undefined && meta.slot !== fromPort) {
+      out.push(
+        armorDiagnostic(
+          rootPath,
+          span,
+          'armor.unsupported-slot',
+          `Armor component "${component.symbol.name}" targets slot "${meta.slot}" but is connected to socket "${fromPort}".`,
+        ),
+      );
+    }
   }
 };
 
@@ -177,10 +189,11 @@ const checkAssemblyConnections = (
     const use = useByInstance.get(conn.toInstance);
     const component = use === undefined ? undefined : hir.components[use.component.key];
     if (component === undefined) continue;
-    reportComponentRigMismatches(
+    reportComponentArmorMismatches(
       rootKey,
       rootPath,
       conn.toInstance,
+      conn.fromPort,
       conn.span,
       component,
       hostRigName,
