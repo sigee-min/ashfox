@@ -229,4 +229,5 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
 };
 
 /** The voxel grid of a catalog prop; every catalog entry has exactly one. */
-export const buildWorldPropGrid = (asset: WorldPropAsset): VoxelGrid => PROP_BUILDERS[asset]();
+export const buildWorldPropGrid = (asset: WorldPropAsset, variant = 0): VoxelGrid =>
+  asset === 'parked_sedan' ? buildParkedSedan(variant) : PROP_BUILDERS[asset]();

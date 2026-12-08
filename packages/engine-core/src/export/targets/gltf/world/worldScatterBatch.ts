@@ -1,6 +1,7 @@
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../../compiler/world/village';
 import { buildProceduralPropBundle, type PropGeometryBundle } from './worldPropVoxels';
+import { parkedSedanVariant } from './worldModernProps';
 import { isBlockStampedAsset } from './worldTreeIndex';
 
 export type PlacedWorldProp = Pick<
@@ -63,6 +64,10 @@ export const listUndrawnAssets = (
     .filter(({ asset }) => !isWorldPropAsset(asset) && !isBlockStampedAsset(asset))
     .map(({ owner, asset }) => `${owner}:${asset}`);
 
+/** Deterministic geometry variant for a placed world prop (e.g. parked sedan paint). */
+export const resolvePropVariant = (inst: Pick<InstancedWorldProp, 'asset' | 'position'>): number =>
+  inst.asset === 'parked_sedan' ? parkedSedanVariant(inst.position[0], inst.position[2]) : 0;
+
 /** Solid voxel geometry of a catalog prop. */
-export const resolvePropBundle = (asset: WorldPropAsset): PropGeometryBundle =>
-  buildProceduralPropBundle(asset);
+export const resolvePropBundle = (asset: WorldPropAsset, variant = 0): PropGeometryBundle =>
+  buildProceduralPropBundle(asset, variant);

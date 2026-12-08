@@ -152,25 +152,62 @@ function createVehicleMaterial(): VehicleMaterialState {
 
 interface VehicleTrack {
   readonly loop: AshfoxWorldVehicleLoop;
+  readonly points: readonly LifeVector[];
   readonly cumLen: readonly number[];
   readonly totalLen: number;
+  readonly cycleLen: number;
+  readonly fadeLen: number;
+  readonly closed: boolean;
   dist: number;
 }
 
+const OPEN_RESET_PAD_MIN_M = 6;
+const OPEN_FADE_MAX_M = 3;
+
+function buildTrackPoints(loop: AshfoxWorldVehicleLoop): readonly LifeVector[] {
+  if (!loop.closed || loop.points.length < 2) return loop.points;
+  const first = loop.points[0]!;
+  const last = loop.points[loop.points.length - 1]!;
+  const gap = Math.hypot(
+    last[0] - first[0],
+    last[1] - first[1],
+    last[2] - first[2],
+  );
+  return gap > 1e-4 ? [...loop.points, first] : loop.points;
+}
+
 function createVehicleTrack(loop: AshfoxWorldVehicleLoop): VehicleTrack {
+  const closed = Boolean(loop.closed);
+  const points = buildTrackPoints(loop);
   const cumLen = [0];
   let totalLen = 0;
-  for (let i = 1; i < loop.points.length; i += 1) {
-    const [a, b] = [loop.points[i - 1]!, loop.points[i]!];
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1]!, points[i]!];
     totalLen += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     cumLen.push(totalLen);
   }
+  const safeTotal = Math.max(0.01, totalLen);
+  const resetPad = closed
+    ? 0
+    : Math.max(OPEN_RESET_PAD_MIN_M, loop.speedMps * 1.0);
   return {
     loop,
+    points,
     cumLen,
-    totalLen: Math.max(0.01, totalLen),
-    dist: lifeHash(loop.id, 2) * Math.max(0.01, totalLen),
+    totalLen: safeTotal,
+    cycleLen: safeTotal + resetPad,
+    fadeLen: closed ? 0 : Math.min(OPEN_FADE_MAX_M, safeTotal * 0.15),
+    closed,
+    dist: lifeHash(loop.id, 2) * safeTotal,
   };
+}
+
+function openTrackScale(tr: VehicleTrack): number {
+  if (tr.closed) return 1;
+  if (tr.dist >= tr.totalLen) return 0;
+  if (tr.fadeLen <= 1e-5) return 1;
+  const edge = Math.min(tr.dist, tr.totalLen - tr.dist);
+  return Math.min(1, Math.max(0, edge / tr.fadeLen));
 }
 
 class VehicleFleet {
@@ -214,14 +251,15 @@ class VehicleFleet {
     for (let i = 0; i < this.tracks.length; i += 1) {
       const tr = this.tracks[i]!;
       const active = tr.loop.stages.includes(timeStage);
-      tr.dist = (tr.dist + dt * tr.loop.speedMps) % tr.totalLen;
+      tr.dist = (tr.dist + dt * tr.loop.speedMps) % tr.cycleLen;
+      const sampleDist = Math.min(tr.dist, tr.totalLen);
       let seg = 0;
-      while (seg < tr.cumLen.length - 2 && tr.cumLen[seg + 1]! < tr.dist)
+      while (seg < tr.cumLen.length - 2 && tr.cumLen[seg + 1]! < sampleDist)
         seg += 1;
-      const a = tr.loop.points[seg]!;
-      const b = tr.loop.points[seg + 1]!;
+      const a = tr.points[seg]!;
+      const b = tr.points[seg + 1]!;
       const segSpan = Math.max(1e-5, tr.cumLen[seg + 1]! - tr.cumLen[seg]!);
-      const t = (tr.dist - tr.cumLen[seg]!) / segSpan;
+      const t = (sampleDist - tr.cumLen[seg]!) / segSpan;
       this.pos.set(
         a[0] + (b[0] - a[0]) * t,
         a[1] + (b[1] - a[1]) * t,
@@ -230,7 +268,7 @@ class VehicleFleet {
       const isNear =
         !viewer ||
         (this.pos.x - viewer.x) ** 2 + (this.pos.z - viewer.z) ** 2 <= reach2;
-      const s = active && isNear ? 1 : 0;
+      const s = active && isNear ? openTrackScale(tr) : 0;
       if (s > 0) anyVisible = true;
       this.euler.set(0, Math.atan2(b[0] - a[0], b[2] - a[2]), 0);
       this.turn.setFromEuler(this.euler);

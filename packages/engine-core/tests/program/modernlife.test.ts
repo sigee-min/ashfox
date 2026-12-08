@@ -5,6 +5,10 @@ import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
 } from '../../../../library/sdk/three/v185/worldLife';
+import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
+import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
+import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
+import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { compileShowcaseWorld } from '../support/showworld';
 
@@ -172,7 +176,162 @@ const testMetroCrossingCompilation = (): void => {
   );
 };
 
+const decomposeInstance = (
+  mesh: THREE.InstancedMesh,
+): { readonly pos: THREE.Vector3; readonly scale: number } => {
+  const m = new THREE.Matrix4();
+  mesh.getMatrixAt(0, m);
+  const e = m.elements;
+  return {
+    pos: new THREE.Vector3().setFromMatrixPosition(m),
+    scale: Math.hypot(e[0]!, e[1]!, e[2]!),
+  };
+};
+
+const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
+  smoke: [],
+  residents: [],
+  animals: [],
+  flocks: [],
+  vehicles: [
+    {
+      id: 'open_lane_1',
+      kind: 'sedan',
+      color: 0xc4cad2,
+      speedMps: 10,
+      points: [
+        [-15, 24, 2],
+        [15, 24, 2],
+      ],
+      closed: false,
+      stages: ['noon'],
+    },
+    {
+      id: 'closed_loop_1',
+      kind: 'taxi',
+      color: 0xe6b422,
+      speedMps: 10,
+      points: [
+        [-10, 24, -10],
+        [10, 24, -10],
+        [10, 24, 10],
+        [-10, 24, 10],
+      ],
+      closed: true,
+      stages: ['noon'],
+    },
+  ],
+};
+
+const testOpenTrackEndpointReset = (): void => {
+  const viewer = { x: 0, z: 2 };
+  const root = new THREE.Group();
+  const life = createWorldLifeController(root, OPEN_AND_CLOSED_LIFE);
+  const openMesh = life.group.getObjectByName('ashfoxWorldVehicles_sedan') as THREE.InstancedMesh;
+  const closedMesh = life.group.getObjectByName('ashfoxWorldVehicles_taxi') as THREE.InstancedMesh;
+  let prevOpen: THREE.Vector3 | undefined;
+  let prevClosed: THREE.Vector3 | undefined;
+  let phase = 0; // 0 = before reset, 1 = saw visible, 2 = saw hidden, 3 = visible after reset
+  const dt = 0.2;
+  const maxStep = 10 * dt + 0.05;
+  for (let step = 0; step < 30; step += 1) {
+    life.update(dt, 'noon', undefined, viewer);
+    const open = decomposeInstance(openMesh);
+    if (open.scale > 0) {
+      if (prevOpen) assert.ok(open.pos.distanceTo(prevOpen) <= maxStep, 'open track jumped');
+      prevOpen = open.pos;
+      phase = phase === 0 ? 1 : phase === 2 ? 3 : phase;
+    } else {
+      prevOpen = undefined;
+      if (phase === 1) phase = 2;
+    }
+    const closed = decomposeInstance(closedMesh);
+    assert.equal(closed.scale, 1, 'closed-track vehicle stays continuously visible');
+    if (prevClosed) assert.ok(closed.pos.distanceTo(prevClosed) <= maxStep, 'closed track jumped');
+    prevClosed = closed.pos;
+  }
+  assert.equal(phase, 3, 'open track must hide endpoint reset and resume cleanly');
+  life.dispose();
+};
+
+const readColorRgbKeys = (writer: GltfBinaryWriter, meshes: readonly GltfMesh[]): Set<string> => {
+  const bytes = writer.toUint8Array();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const colors = new Set<string>();
+  const seenAccessors = new Set<number>();
+  for (const mesh of meshes) {
+    for (const prim of mesh.primitives) {
+      const idx = prim.attributes.COLOR_0;
+      if (idx === undefined || seenAccessors.has(idx)) continue;
+      seenAccessors.add(idx);
+      const acc = writer.state.accessors[idx]!;
+      const bv = writer.state.bufferViews[acc.bufferView!]!;
+      const compSize = acc.componentType === 5126 ? 4 : acc.componentType === 5123 ? 2 : 1;
+      const stride = bv.byteStride ?? compSize * 4;
+      const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+      const readCh = (off: number): number => {
+        if (acc.componentType === 5126) return Math.round(view.getFloat32(off, true) * 255);
+        if (acc.componentType === 5123)
+          return Math.round((view.getUint16(off, true) / 65535) * 255);
+        return view.getUint8(off);
+      };
+      for (let v = 0; v < acc.count; v += 1) {
+        const at = base + v * stride;
+        const r = readCh(at);
+        const g = readCh(at + compSize);
+        const b = readCh(at + compSize * 2);
+        colors.add(`${r >> 2},${g >> 2},${b >> 2}`);
+      }
+    }
+  }
+  return colors;
+};
+
+const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = true) => {
+  const writer = new GltfBinaryWriter();
+  const meshes: GltfMesh[] = [];
+  const nodes: GltfNode[] = [{ name: 't0' }, { name: 't1' }, { name: 't2' }];
+  appendCoalescedChunkScatter(
+    sedans,
+    'metro_sedan_test',
+    writer,
+    meshes,
+    nodes,
+    [0, 1, 2],
+    0,
+    useInstancing,
+  );
+  return { writer, meshes };
+};
+
+const testParkedSedanColorVariationInExport = (): void => {
+  const sedans: InstancedWorldProp[] = Array.from({ length: 8 }, (_, idx) => ({
+    asset: 'parked_sedan' as const,
+    position: [-35 + idx * 11.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
+    rotationY: idx % 2 === 0 ? 0 : Math.PI,
+    scale: 1,
+  }));
+  const single = exportSedans([sedans[0]!], false);
+  const singleColors = readColorRgbKeys(single.writer, single.meshes);
+  for (const useInstancing of [false, true]) {
+    const allA = exportSedans(sedans, useInstancing);
+    const allB = exportSedans(sedans, useInstancing);
+    assert.equal(
+      Buffer.compare(allA.writer.toUint8Array(), allB.writer.toUint8Array()),
+      0,
+      `parked sedan export (instancing=${useInstancing}) must be deterministic`,
+    );
+    const allColors = readColorRgbKeys(allA.writer, allA.meshes);
+    assert.ok(
+      allColors.size > singleColors.size,
+      `exported parked sedans (instancing=${useInstancing}) must include >1 body color (single=${singleColors.size}, all=${allColors.size})`,
+    );
+  }
+};
+
 testVehicleAnimationAndHeadlights();
+testOpenTrackEndpointReset();
 testWorldPreviewStageValidation();
 testMetroCrossingCompilation();
+testParkedSedanColorVariationInExport();
 console.log('modern living city commuters, vehicles, and world preview stage tests passed');

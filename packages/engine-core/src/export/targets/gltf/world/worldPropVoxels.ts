@@ -320,13 +320,17 @@ const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
 export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
   finishPropDraft(buildVoxelMeshDraft(grid));
 
-const bundleCache = new Map<WorldPropAsset, PropGeometryBundle>();
+const bundleCache = new Map<string, PropGeometryBundle>();
 
 /** Builds (and memoises) the voxel geometry of a catalog prop. */
-export const buildProceduralPropBundle = (asset: WorldPropAsset): PropGeometryBundle => {
-  const cached = bundleCache.get(asset);
+export const buildProceduralPropBundle = (
+  asset: WorldPropAsset,
+  variant = 0,
+): PropGeometryBundle => {
+  const key = variant === 0 ? asset : `${asset}#${variant}`;
+  const cached = bundleCache.get(key);
   if (cached) return cached;
-  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(buildWorldPropGrid(asset)) };
-  bundleCache.set(asset, bundle);
+  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(buildWorldPropGrid(asset, variant)) };
+  bundleCache.set(key, bundle);
   return bundle;
 };

@@ -139,8 +139,11 @@ const main = async () => {
   const { subset, snapshot: slicedSnap } = determinismSubsetSnapshot(fullSnap);
   assert.equal(subset, true);
   assert.deepEqual(
-    slicedSnap.config.packages.find((p) => p.name === 'worlds').manifest.entries.map((e) => e.name),
-    ['thornhold_basin'],
+    slicedSnap.config.packages
+      .find((p) => p.name === 'worlds')
+      .manifest.entries.map((e) => e.name)
+      .sort(),
+    ['metro_crossing', 'thornhold_basin'],
   );
   assert.deepEqual(
     slicedSnap.config.packages.find((p) => p.name === 'sounds').manifest.entries.map((e) => e.name),

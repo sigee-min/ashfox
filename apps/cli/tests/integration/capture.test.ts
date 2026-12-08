@@ -7,7 +7,6 @@ import { spawn } from 'node:child_process';
 import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../src/observe/chrome';
-import { renderWorldTopMedia } from '../../src/observe/operations';
 import { prepare, sealObservation } from '../../src/observe/prepare';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
 import { testFlagshipArmorCapture } from './support/armorcapture';
@@ -249,103 +248,34 @@ const measureFrame = (bytes: Buffer): { readonly meanLum: number; readonly neonP
 
 const testMetroCrossingCaptures = async (): Promise<void> => {
   const source = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
-  const prepared = prepare(sealObservation({ file: source }));
-  assert.equal(prepared.product?.kind, 'world');
-  const { world } = prepared.product;
-  const settlement = world.settlements.find((s) => s.name === 'central_crossing');
-  assert.equal(settlement?.regime, 'modern_urban');
-  assert.ok(
-    world.worldState?.life?.residents.some((r) => r.trade === 'commuter'),
-    'metro_crossing must compile modern_urban commuters',
-  );
-  assert.ok(
-    (world.worldState?.life?.vehicles?.length ?? 0) > 0,
-    'metro_crossing must compile animated arterial lane vehicles',
-  );
-  assert.ok(
-    settlement?.village?.props.some((p) => p.kind === 'parked_vehicle'),
-    'metro_crossing must place curbside parked vehicles',
-  );
-  const byName = new Map(prepared.declarations.previews.map((p) => [p.name, p]));
-  const overviewSpec = byName.get('overview');
-  assert.ok(overviewSpec, 'overview preview must be declared');
-  const overviewPng = Buffer.from(
-    renderWorldTopMedia(world, {
-      width: overviewSpec.width ?? 512,
-      height: overviewSpec.height ?? 512,
-      camera: 'top',
-      zoom: 1,
-      environment: 'studio',
-      background: 'environment',
-      time: 0,
-      fps: 10,
-      wireframe: false,
-      skeleton: false,
-      textures: true,
-      scale: 1,
-      stage: 'final',
-      mode: 'motion',
-    }),
-  );
-  png(overviewPng, overviewSpec.width ?? 512, overviewSpec.height ?? 512);
-  await waitForMeshoptEncoder();
-  const server = await startWorldAssetServer(world, prepared.product.sourcePath, prepared.files);
-  const browser = new ChromeRenderer();
-  const globals = globalThis as typeof globalThis & {
-    ASHFOX_OBSERVER_BUNDLE?: string;
+  const views = [
+    { name: 'overview', width: 512, height: 512 },
+    { name: 'day_avenue', width: 960, height: 600 },
+    { name: 'back_alley', width: 960, height: 600 },
+    { name: 'night_neon', width: 960, height: 600 },
+  ] as const;
+  const metrics = new Map<string, { readonly meanLum: number; readonly neonPx: number }>();
+  const runView = async (view: (typeof views)[number]) => {
+    const result = await runAsync(['render', source, '--view', view.name], {
+      timeoutMs: 180_000,
+    });
+    assert.equal(result.status, 0, `${view.name} CLI render failed: ${result.stderr.toString()}`);
+    assert.equal(result.stderr.length, 0, `${view.name} CLI render emitted stderr`);
+    png(result.stdout, view.width, view.height);
+    metrics.set(view.name, measureFrame(result.stdout));
   };
-  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  try {
-    globals.ASHFOX_OBSERVER_BUNDLE = (
-      await build({
-        entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
-        bundle: true,
-        platform: 'browser',
-        format: 'iife',
-        globalName: 'MetroCaptureTest',
-        loader: SDK_TEXT_LOADERS,
-        write: false,
-      })
-    ).outputFiles![0]!.text;
-    await browser.start();
-    const metrics = new Map<string, { readonly meanLum: number; readonly neonPx: number }>();
-    for (const viewName of ['day_avenue', 'back_alley', 'night_neon'] as const) {
-      const spec = byName.get(viewName);
-      assert.ok(
-        spec?.position && spec.target && spec.stage,
-        `${viewName} preview must declare stage and camera`,
-      );
-      const payload = {
-        manifestUrl: server.manifestUrl,
-        structures: server.structures,
-        camPos: spec.position,
-        lookAt: spec.target,
-        fovDeg: spec.fov ?? 64,
-        stage: spec.stage,
-      };
-      const frame = (await browser.evaluate(
-        `MetroCaptureTest.renderWorldObservation(${JSON.stringify(payload)}, ${spec.width ?? 960}, ${spec.height ?? 600})`,
-      )) as { readonly data: string };
-      const bytes = Buffer.from(frame.data, 'base64');
-      png(bytes, spec.width ?? 960, spec.height ?? 600);
-      metrics.set(viewName, measureFrame(bytes));
-    }
-    const day = metrics.get('day_avenue')!;
-    const night = metrics.get('night_neon')!;
-    assert.ok(
-      night.meanLum < day.meanLum * 0.72,
-      `night_neon luminance (${night.meanLum.toFixed(1)}) must be darker than day_avenue (${day.meanLum.toFixed(1)})`,
-    );
-    assert.ok(
-      night.neonPx > 120,
-      `night_neon must contain saturated emissive neon/headlight pixels (got ${night.neonPx})`,
-    );
-  } finally {
-    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
-    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await browser.close();
-    await server.close();
-  }
+  await Promise.all([runView(views[0]), runView(views[1])]);
+  await Promise.all([runView(views[2]), runView(views[3])]);
+  const day = metrics.get('day_avenue')!;
+  const night = metrics.get('night_neon')!;
+  assert.ok(
+    night.meanLum < day.meanLum * 0.72,
+    `night_neon luminance (${night.meanLum.toFixed(1)}) must be darker than day_avenue (${day.meanLum.toFixed(1)})`,
+  );
+  assert.ok(
+    night.neonPx > 120,
+    `night_neon must contain saturated emissive neon/headlight pixels (got ${night.neonPx})`,
+  );
 };
 
 const inlineBoxSource = `ashfox 1
