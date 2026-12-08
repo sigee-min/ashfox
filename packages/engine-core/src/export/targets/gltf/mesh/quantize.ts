@@ -446,7 +446,11 @@ const remapQuantizedMeshesAndNodes = (
 export const quantizeGltfDocument = (compiled: CompiledGltf): CompiledGltf => {
   const { document: doc, binary } = compiled;
   const meshBounds = collectMeshBounds(doc, binary);
-  if (meshBounds.size === 0) return compiled;
+  const nodesWithChildren = doc.nodes ?? [];
+  const hasNestedInstances = nodesWithChildren.some((node) =>
+    node.children?.some((child) => nodesWithChildren[child]?.extensions?.EXT_mesh_gpu_instancing),
+  );
+  if (meshBounds.size === 0 && !hasNestedInstances) return compiled;
 
   const { writer, st, baseViewCount } = buildQuantizedDocState(doc, binary);
   const { meshes, nodes } = remapQuantizedMeshesAndNodes(doc, binary, meshBounds, st, writer);

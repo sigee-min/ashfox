@@ -293,7 +293,7 @@ const assertParentChildQuantizeHierarchy = async (): Promise<void> => {
 };
 
 // 5. Instanced props small enough to be written quantized still undo their chunk node's scale.
-const assertInstancedChildKeepsItsPlace = (): void => {
+const assertInstancedChildKeepsItsPlace = (terrainSize: number): void => {
   const writer = new GltfBinaryWriter();
   const prim = (size: number) =>
     compileGltfPrimitive(
@@ -305,7 +305,7 @@ const assertInstancedChildKeepsItsPlace = (): void => {
       0,
       [0, 1, 2],
     );
-  const [chunk, small] = [prim(100), prim(0.5)];
+  const [chunk, small] = [prim(terrainSize), prim(0.5)];
   const attributes = {
     TRANSLATION: writer.addFloatAccessor([-12, 40, -28], 3, false),
     SCALE: writer.addFloatAccessor([1, 1, 1], 3, false),
@@ -341,7 +341,8 @@ const assertInstancedChildKeepsItsPlace = (): void => {
     assert.ok(Math.abs(size[i]! * s[i]! - 1) < 1e-3, 'instance keeps its size');
   });
 };
-assertInstancedChildKeepsItsPlace();
+assertInstancedChildKeepsItsPlace(100);
+assertInstancedChildKeepsItsPlace(0.5);
 
 // 6. Every showcase preset stays validator-clean (0 errors, 0 warnings).
 const pending = (async () => {

@@ -231,6 +231,62 @@ const testCompiledVillageMoves = (): void => {
   life.dispose();
 };
 
+const testSeatedShadowsUseTheRenderedPose = (): void => {
+  const seat = [4, 10.5, 6] as const;
+  const approach = [4, 10, 8] as const;
+  const life = createWorldLifeController(new THREE.Group(), {
+    smoke: [],
+    animals: [],
+    flocks: [],
+    residents: [
+      {
+        id: 'bench_guard',
+        trade: 'guard',
+        loops: [
+          {
+            stages: ['noon', 'night'],
+            points: [[4, 10, 9], approach, [4, 10, 9]],
+            stops: [{ at: 1, activity: 'sit', facingDeg: 0, dwellS: 300, seat }],
+          },
+        ],
+      },
+    ],
+  });
+  const body = meshOf(life.group, 'ashfoxWorldLife_person');
+  assert.ok(body instanceof THREE.InstancedMesh);
+  assert.ok(body.customDepthMaterial && body.customDistanceMaterial);
+  assert.ok(body.material instanceof THREE.Material);
+  run(life, 3, 'noon');
+  const matrix = new THREE.Matrix4();
+  body.getMatrixAt(0, matrix);
+  const stride = body.geometry.getAttribute('aStride');
+  assert.deepEqual(life.agents[0]?.position.toArray(), approach);
+  assert.ok(stride.getZ(0) > 0.999);
+  assert.ok(
+    new THREE.Vector3()
+      .setFromMatrixPosition(matrix)
+      .add(new THREE.Vector3(0, 0.42, 0))
+      .distanceTo(new THREE.Vector3(...seat)) < 0.01,
+    'the posed hip reaches the actual bench',
+  );
+  assert.equal(stride.getW(0), 0, 'daytime lantern hidden');
+  life.update(0.1, 'night');
+  assert.equal(stride.getW(0), 1, 'night lantern visible');
+  for (const [material, source] of [
+    [body.material, THREE.ShaderLib.lambert],
+    [body.customDepthMaterial, THREE.ShaderLib.depth],
+    [body.customDistanceMaterial, THREE.ShaderLib.distance],
+  ] as const) {
+    const shader = { ...source } as Parameters<THREE.Material['onBeforeCompile']>[0];
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    assert.match(shader.vertexShader, /lifeMask = step\(0.5, aStride.w\)/);
+    assert.match(shader.vertexShader, /transformed.yz = lifeTurn/);
+    assert.match(shader.vertexShader, /transformed \*= lifeMask/);
+  }
+  life.dispose();
+};
+
+testSeatedShadowsUseTheRenderedPose();
 testSmokeFollowsHourAndWind();
 testResidentKeepsTheirDay();
 testChangeOfRouteIsNeverSeen();

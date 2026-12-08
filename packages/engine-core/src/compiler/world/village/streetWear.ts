@@ -16,10 +16,15 @@ const DIRT_SURFACE = surfaceIndexOf('dirt');
 const TURF = -1;
 
 type Course = 'avenue' | 'lane' | 'path';
+type WearVillage = Pick<
+  PlannedVillage,
+  'at' | 'radius' | 'center' | 'plazaCenter' | 'plazaRadius' | 'regime'
+>;
 
 /** Where a cell lies across the widest street that covers or borders it. */
 interface StreetBand {
   readonly course: Course;
+  readonly authored: boolean;
   /** Metres from the centre line, and from the paving's edge (negative on the street). */
   readonly centerM: number;
   readonly edgeM: number;
@@ -27,6 +32,7 @@ interface StreetBand {
 
 type Street = Pick<WorldCompiledLane, 'width' | 'points'> & {
   readonly course: Course;
+  readonly authored: boolean;
 };
 
 /** Border course beyond the paving that verge, gutter spill and weeds share. */
@@ -47,12 +53,12 @@ const STREET_CORE = 0.9;
 const CORRIDOR_HALF_M = 1.1;
 
 const streetsOf = (
-  village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
   roads: readonly WorldCompiledRoad[],
 ): readonly Street[] => [
   ...lanes.map((l): Street => ({
     width: l.width,
+    authored: false,
     points: l.points,
     course: l.targetAlias ? 'path' : l.rank === 'avenue' ? 'avenue' : 'lane',
   })),
@@ -61,14 +67,16 @@ const streetsOf = (
     .map((r): Street => ({
       width: r.width,
       course: 'avenue',
-      points: r.points.filter(
-        ([x, , z]) => Math.hypot(x - village.at[0], z - village.at[1]) <= village.radius + 8,
-      ),
+      authored: true,
+      points: r.points,
     })),
 ];
 
+const authoredCore = (band: StreetBand): boolean => band.authored && band.edgeM <= 0;
+
 const outranks = (a: StreetBand, b: StreetBand | undefined): boolean => {
   if (!b) return true;
+  if (authoredCore(a) !== authoredCore(b)) return authoredCore(a);
   if (a.edgeM <= 0 !== b.edgeM <= 0) return a.edgeM <= 0;
   const rank = COURSE_RANK[a.course] - COURSE_RANK[b.course];
   return a.edgeM <= 0 && rank !== 0 ? rank > 0 : a.edgeM < b.edgeM;
@@ -88,10 +96,20 @@ const surveySegment = (
   b: Xz,
   env: VillageTerrainEnv,
   bands: Map<number, StreetBand>,
+  village: WearVillage,
 ): void => {
   const reach = street.width * 0.5 + FADE_M;
-  const [x0, x1] = gridRange(env, Math.min(a[0], b[0]) - reach, Math.max(a[0], b[0]) + reach);
-  const [z0, z1] = gridRange(env, Math.min(a[1], b[1]) - reach, Math.max(a[1], b[1]) + reach);
+  const [[cx, cz], radius] = [village.at, street.authored ? village.radius + 8 : Infinity];
+  const [x0, x1] = gridRange(
+    env,
+    Math.max(cx - radius, Math.min(a[0], b[0]) - reach),
+    Math.min(cx + radius, Math.max(a[0], b[0]) + reach),
+  );
+  const [z0, z1] = gridRange(
+    env,
+    Math.max(cz - radius, Math.min(a[1], b[1]) - reach),
+    Math.min(cz + radius, Math.max(a[1], b[1]) + reach),
+  );
   for (let gz = z0; gz <= z1; gz += 1) {
     for (let gx = x0; gx <= x1; gx += 1) {
       const at: Xz = [
@@ -99,9 +117,11 @@ const surveySegment = (
         gridWorldCoord(gz, env.gridSize, env.size),
       ];
       const centerM = distToSegment2d(at, a, b);
-      if (centerM > reach) continue;
+      if (centerM > reach || (street.authored && Math.hypot(at[0] - cx, at[1] - cz) > radius))
+        continue;
       const band = {
         course: street.course,
+        authored: street.authored,
         centerM,
         edgeM: centerM - street.width * 0.5,
       };
@@ -115,12 +135,13 @@ const surveySegment = (
 const surveyStreets = (
   streets: readonly Street[],
   env: VillageTerrainEnv,
+  village: WearVillage,
 ): Map<number, StreetBand> => {
   const bands = new Map<number, StreetBand>();
   for (const s of streets) {
     for (let i = 1; i < s.points.length; i += 1) {
       const [a, b] = [s.points[i - 1]!, s.points[i]!];
-      surveySegment(s, [a[0], a[2]], [b[0], b[2]], env, bands);
+      surveySegment(s, [a[0], a[2]], [b[0], b[2]], env, bands, village);
     }
   }
   return bands;
@@ -240,7 +261,7 @@ const wearSquareCell = (
 };
 
 const wearPlaza = (
-  village: PlannedVillage,
+  village: WearVillage,
   env: VillageTerrainEnv,
   buildings: Uint8Array,
   bands: Map<number, StreetBand>,
@@ -261,9 +282,30 @@ const wearPlaza = (
       if (distM > r || buildings[idx] || isWetCell(env, idx)) continue;
       const band = bands.get(idx);
       bands.delete(idx);
+      if (band?.authored && band.edgeM <= 0) continue;
       wearSquareCell(env, idx, { at, distM, band }, pavedSquareM(village), inBed);
     }
   }
+};
+
+const wearStreetCell = (
+  env: VillageTerrainEnv,
+  buildings: Uint8Array,
+  idx: number,
+  band: StreetBand,
+): void => {
+  const isMargin = band.edgeM > 0.05;
+  if (band.authored && !isMargin) return;
+  if (buildings[idx] || isWetCell(env, idx)) return;
+  if (isMargin && env.roadMask[idx]! >= STREET_CORE) return;
+  if (band.edgeM > MARGIN_M) {
+    if (env.roadMask[idx]! < BARE_MASK) env.roadMask[idx] = Math.min(TURF_MASK, env.roadMask[idx]!);
+    return;
+  }
+  const gx = idx % env.gridSize;
+  const x = gridWorldCoord(gx, env.gridSize, env.size);
+  const z = gridWorldCoord((idx - gx) / env.gridSize, env.gridSize, env.size);
+  lay(env, idx, bandSurface(band, wearAt(x, z)), isMargin ? 0.62 : 0.94);
 };
 
 /**
@@ -272,7 +314,7 @@ const wearPlaza = (
  * change; the graded ground, and a paved middle on every street, stay as they were.
  */
 export const wearStreets = (
-  village: PlannedVillage,
+  village: WearVillage,
   lanes: readonly WorldCompiledLane[],
   roads: readonly WorldCompiledRoad[],
   props: readonly WorldVillageProp[],
@@ -280,20 +322,7 @@ export const wearStreets = (
   buildings: Uint8Array,
 ): void => {
   if (village.regime === 'modern_urban') return;
-  const bands = surveyStreets(streetsOf(village, lanes, roads), env);
+  const bands = surveyStreets(streetsOf(lanes, roads), env, village);
   wearPlaza(village, env, buildings, bands, createBedTest(props));
-  for (const [idx, band] of bands) {
-    const isMargin = band.edgeM > 0.05;
-    if (buildings[idx] || isWetCell(env, idx)) continue;
-    if (isMargin && env.roadMask[idx]! >= STREET_CORE) continue;
-    if (band.edgeM > MARGIN_M) {
-      if (env.roadMask[idx]! < BARE_MASK)
-        env.roadMask[idx] = Math.min(TURF_MASK, env.roadMask[idx]!);
-      continue;
-    }
-    const gx = idx % env.gridSize;
-    const x = gridWorldCoord(gx, env.gridSize, env.size);
-    const z = gridWorldCoord((idx - gx) / env.gridSize, env.gridSize, env.size);
-    lay(env, idx, bandSurface(band, wearAt(x, z)), isMargin ? 0.62 : 0.94);
-  }
+  for (const [idx, band] of bands) wearStreetCell(env, buildings, idx, band);
 };

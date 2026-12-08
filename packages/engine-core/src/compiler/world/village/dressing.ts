@@ -13,6 +13,7 @@ import { dressFields } from './fieldDress';
 import { isKerbSeated, layKerbs } from './kerbs';
 import { hangStreetLines } from './overhead';
 import { buildVillageFootprintMask } from './padSeal';
+import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { DressingCtx } from './propSite';
 import { dressGates, dressPlaza, lightJunctions, placeCenterpiece } from './streetDress';
 import { wearStreets } from './streetWear';
@@ -164,10 +165,18 @@ export const reseatVillageProps = (
     if (!s.village) return s;
     const props = s.village.props
       .filter((p) => p.kind !== 'kerb' || isKerbSeated(p, levelAt))
-      .map((p) => ({
-        ...p,
-        position: [p.position[0], levelAt(p.position[0], p.position[2]), p.position[2]] as const,
-      }));
+      .map((p) =>
+        isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs
+          ? p
+          : {
+              ...p,
+              position: [
+                p.position[0],
+                levelAt(p.position[0], p.position[2]),
+                p.position[2],
+              ] as const,
+            },
+      );
     return { ...s, village: { ...s.village, props } };
   });
 };

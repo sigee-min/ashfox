@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
 
-import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
+import type {
+  WorldCompiledRoad,
+  WorldProduct,
+  WorldVillageProp,
+} from '../../src/compiler/world/contract';
 import { distToPlacementBox, placementWorldPoint } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
+import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
+import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { wearStreets } from '../../src/compiler/world/village/streetWear';
 import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
@@ -176,6 +184,106 @@ const testInstancedGroupsAreCapped = (w: WorldProduct): void => {
   assert.equal(instanced + coalesced.length, placed.length, 'every prop is drawn once');
 };
 
+const testAuthoredHairpin = (): void => {
+  const gridSize = 64;
+  const data = gridSize ** 2;
+  const env: VillageTerrainEnv = {
+    gridSize,
+    size: gridSize,
+    cellSize: 1,
+    seaLevel: 0,
+    heights: new Float32Array(data).fill(10),
+    baseHeights: new Float32Array(data).fill(10),
+    riverMask: new Float32Array(data),
+    waterLevel: new Float32Array(data),
+    lockedPads: new Uint8Array(data),
+    roadMask: new Float32Array(data),
+    roadSurface: new Uint8Array(data),
+  };
+  const road: WorldCompiledRoad = {
+    name: 'hairpin',
+    kind: 'road',
+    surface: 'sand',
+    width: 3,
+    maxSlopeLimit: 0.2,
+    actualMaxSlope: 0,
+    points: [
+      [-6, 10, 0],
+      [-6, 10, 20],
+      [6, 10, 20],
+      [6, 10, 0],
+    ],
+  };
+  const sand = WORLD_ROAD_SURFACES.indexOf('sand');
+  const onRoad = 32 * gridSize + 26;
+  env.roadMask[onRoad] = 1;
+  env.roadSurface[onRoad] = sand;
+  wearStreets(
+    {
+      at: [0, 0],
+      radius: 6,
+      center: 'none',
+      plazaCenter: [0, 0],
+      plazaRadius: 4,
+      regime: 'medieval_town',
+    },
+    [],
+    [road],
+    [],
+    env,
+    new Uint8Array(data),
+  );
+  assert.equal(
+    env.roadMask[32 * gridSize + 32],
+    0,
+    'wear does not pave a chord across the hairpin',
+  );
+  assert.equal(env.roadMask[onRoad], 1);
+  assert.equal(env.roadSurface[onRoad], sand, 'wear preserves authored sand');
+
+  const lane = {
+    id: 'street',
+    rank: 'avenue',
+    width: 4,
+    points: [
+      [-6, 10, 4],
+      [6, 10, 4],
+    ],
+  } as const;
+  const buildings = new Uint8Array(data);
+  const edge = 39 * gridSize + 32;
+  bakeLaneCurbBorders({ regime: 'medieval_town', entries: [] }, lane, env, buildings);
+  assert.equal(env.roadMask[edge], 0, 'an exposed medieval edge has no painted kerb');
+  bakeLaneCurbBorders({ regime: 'modern_urban', entries: [] }, lane, env, buildings);
+  assert.ok(env.roadMask[edge]! > 0, 'modern streets still paint the edge');
+};
+
+const testSuspendedPropsKeepAnchors = (s: Settlement): void => {
+  const village = s.village!;
+  const props = village.props.filter((p) => p.kind === 'eave_lantern' || p.kind === 'bunting');
+  const anchors = props.map((p) => ({
+    ...p,
+    position: [p.position[0], 14, p.position[2]] as const,
+  }));
+  assert.ok(anchors.some((p) => p.kind === 'eave_lantern'));
+  assert.ok(anchors.some((p) => p.kind === 'bunting'));
+  const heights = new Float32Array(192 ** 2).fill(7);
+  const [result] = reseatVillageProps(
+    [{ ...s, village: { ...village, props: anchors } }],
+    heights,
+    192,
+    192,
+    32,
+  );
+  assert.deepEqual(
+    result?.village?.props,
+    anchors,
+    'changed columns leave wall and span elevations intact',
+  );
+};
+
+testAuthoredHairpin();
+
 const VILLAGES = {
   thornhold_basin: ['thornhold'],
   aethelgard_openworld: ['crown_market', 'harbor_keep'],
@@ -191,6 +299,7 @@ for (const [id, names] of Object.entries(VILLAGES)) {
     testNobodyIsBlocked(s);
     testKerbsFrameMainStreets(w, s);
     testLanternsHangUnderEaves(w, s);
+    testSuspendedPropsKeepAnchors(s);
     lines += testLinesAreTiedToWallsOverhead(w, s);
   }
   testInstancedGroupsAreCapped(w);

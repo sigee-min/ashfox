@@ -1,4 +1,5 @@
 import type { WorldPropAsset } from '../../../../compiler/world/village';
+import { BENCH_SEAT } from '../../../../compiler/world/village/propCatalog';
 import type { VoxelGrid } from './worldPropGrid';
 import { MAT, box, pair, voxels, type PropMaterial } from './worldPropKit';
 import {
@@ -105,8 +106,8 @@ const buildLantern = (): VoxelGrid =>
   ]);
 
 const buildBench = (seat: PropMaterial, frame: PropMaterial): VoxelGrid =>
-  voxels(0.1, [
-    box(seat, [-6, 4, -2], [6, 4, 2]),
+  voxels(BENCH_SEAT.voxelM, [
+    box(seat, [-6, BENCH_SEAT.layer, -2], [6, BENCH_SEAT.layer, 2]),
     pair(frame, [5, 0, -2], [5, 3, 1]),
     pair(frame, [5, 5, -3], [5, 8, -3]),
     box(seat, [-6, 7, -3], [6, 9, -3]),

@@ -32,7 +32,7 @@ const PATH_YARDS: ReadonlySet<string> = new Set(['cottage', 'farm']);
 
 /** What a street, or the path from one door, is paved with. */
 export const laneSurfaceOf = (
-  village: PlannedVillage,
+  village: Pick<PlannedVillage, 'regime' | 'entries'>,
   lane: Pick<WorldCompiledLane, 'rank' | 'targetAlias'>,
 ): number => {
   const prof = CIVIL_REGIME_PROFILES[village.regime];
@@ -66,12 +66,16 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
 const ROADWAY_MASK = 0.85;
 
 /** Remembers what is already paved, so village paving laid up to a through road stops at its edge. */
-export const keepRoadway = (env: VillageTerrainEnv): { readonly restore: () => void } => {
+export const keepRoadway = (
+  env: VillageTerrainEnv,
+): { readonly restore: (lock?: Uint8Array) => void } => {
   const [mask, surface] = [env.roadMask.slice(), env.roadSurface.slice()];
   return {
-    restore: () => {
+    restore: (lock) => {
       for (let i = 0; i < mask.length; i += 1) {
-        if (mask[i]! >= ROADWAY_MASK) env.roadSurface[i] = surface[i]!;
+        if (mask[i]! < ROADWAY_MASK || (lock && !lock[i])) continue;
+        env.roadSurface[i] = surface[i]!;
+        if (lock) env.roadMask[i] = mask[i]!;
       }
     },
   };

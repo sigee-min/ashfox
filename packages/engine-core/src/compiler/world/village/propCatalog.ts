@@ -18,6 +18,8 @@ const spec = (
   extra: Pick<PropSpec, 'emitsLight' | 'solidM' | 'hangs' | 'underfoot'> = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
+export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
+
 const LIT = { emitsLight: true } as const;
 const HANGS = { hangs: true } as const;
 const UNDERFOOT = { underfoot: true } as const;

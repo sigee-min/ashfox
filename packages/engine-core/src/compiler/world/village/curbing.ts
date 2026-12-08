@@ -398,11 +398,12 @@ const stampLaneCurbSegment = (
 
 /** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
 export const bakeLaneCurbBorders = (
-  village: PlannedVillage,
+  village: Pick<PlannedVillage, 'regime' | 'entries'>,
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
+  if (village.regime !== 'modern_urban') return;
   const curbSurface = borderSurfaceOf(laneSurfaceOf(village, lane));
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;

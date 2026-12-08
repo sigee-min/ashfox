@@ -70,7 +70,7 @@ The `<name>.world.json` manifest is the contract runtimes stream from:
 
 | `chunks[].lodDistances` | The chunk's `[LOD0, LOD1, LOD2]` switch distances in metres, the same values the chunk GLB declares in its LOD metadata. Measure them from the camera to the chunk bounds (`boundsMin`/`boundsMax`), not to the chunk centre, so the chunk under the camera stays at LOD0 for any `chunk_size`. |
 
-The Three.js SDK animates smoke, birds, and voxel residents and animals when a world has life metadata. Residents wear clothes suited to their roles, sit at bench stops, and can carry lanterns after dark. Call the world handle’s `update(dt, camera)` each frame and `dispose()` when unloading it. Weather wind uses the positive world X axis. The web preview animates life at the world’s default time stage.
+The Three.js SDK animates smoke, birds, and voxel residents and animals when a world has life metadata. Residents wear clothes suited to their roles, sit at bench stops, and can carry lanterns after dark. A sit stop carries a world-space `seat` contact point. Its `at` index still identifies the walkable approach. Call the world handle’s `update(dt, camera)` each frame and `dispose()` when unloading it. Weather wind uses the positive world X axis. The web preview animates life at the world’s default time stage.
 
 Distant alpine cliffs use shaded rock strata, and the Three.js atmosphere blends distant ridges into the sky. At night, the sky takes on an indigo tint and village lanterns illuminate a wider patch of ground and nearby walls.
 

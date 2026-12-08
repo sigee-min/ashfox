@@ -14,6 +14,7 @@ export interface AshfoxWorldLifeLoop {
     readonly activity: string;
     readonly facingDeg: number;
     readonly dwellS: number;
+    readonly seat?: LifeVector;
   }[];
 }
 
@@ -48,6 +49,8 @@ const LIFE_PACE: Readonly<Record<string, number>> = {
 };
 const LIFE_INDOORS = 'door';
 const LIFE_FADE_S = 0.4;
+const PERSON_HIP_Y = 0.72;
+const SIT_DROP_M = 0.3;
 
 interface LifeTrack {
   readonly loop: AshfoxWorldLifeLoop;
@@ -89,6 +92,8 @@ export interface LifeFrame {
 /** One walker. All motion state lives in fields, so stepping it allocates nothing. */
 export class LifeWalker implements AshfoxWorldLifeAgent {
   readonly position = new THREE.Vector3();
+  readonly visualPosition = new THREE.Vector3();
+  private readonly seatOrigin = new THREE.Vector3();
   heading = 0;
   activity = LIFE_INDOORS;
   present = false;
@@ -164,7 +169,10 @@ export class LifeWalker implements AshfoxWorldLifeAgent {
     const ease = snap ? 1 : 1 - Math.exp(-dt * 8);
     this.heading += turn * ease;
     this.stride += ((stop ? 0 : 1) - this.stride) * (snap ? 1 : 1 - Math.exp(-dt * 10));
-    this.sit += ((this.activity === 'sit' ? 1 : 0) - this.sit) * ease;
+    const seat = stop?.activity === 'sit' ? stop.seat : undefined;
+    if (seat) this.seatOrigin.set(seat[0], seat[1] - (PERSON_HIP_Y - SIT_DROP_M), seat[2]);
+    this.sit += ((seat ? 1 : 0) - this.sit) * ease;
+    this.visualPosition.copy(this.position).lerp(this.seatOrigin, this.sit);
   }
 }
 
@@ -193,10 +201,10 @@ const LIFE_LEGS = (x: number, z: number, h: number, w: number, color: number): L
 
 const PERSON_BOXES: readonly LifeBox[] = [
   // Articulated legs + leather boots (pivot at hip y = 0.72)
-  [[0.17, 0.21, 0.24], [0.1, 0.105, 0.02], 0x3a2a1e, 1, 0, 0, 0.72],
-  [[0.17, 0.21, 0.24], [-0.1, 0.105, 0.02], 0x3a2a1e, -1, 0, 0, 0.72],
-  [[0.16, 0.51, 0.18], [0.1, 0.465, 0], 0x4b3d32, 1, 0, 0, 0.72],
-  [[0.16, 0.51, 0.18], [-0.1, 0.465, 0], 0x4b3d32, -1, 0, 0, 0.72],
+  [[0.17, 0.21, 0.24], [0.1, 0.105, 0.02], 0x3a2a1e, 1, 0, 0, PERSON_HIP_Y],
+  [[0.17, 0.21, 0.24], [-0.1, 0.105, 0.02], 0x3a2a1e, -1, 0, 0, PERSON_HIP_Y],
+  [[0.16, 0.51, 0.18], [0.1, 0.465, 0], 0x4b3d32, 1, 0, 0, PERSON_HIP_Y],
+  [[0.16, 0.51, 0.18], [-0.1, 0.465, 0], 0x4b3d32, -1, 0, 0, PERSON_HIP_Y],
   // Layered medieval tunic, skirt hem, linen collar, belt & brass buckle
   [[0.46, 0.18, 0.28], [0, 0.75, 0], 0xdcd6cc, 0, 1, 0],
   [[0.44, 0.44, 0.26], [0, 1.04, 0], 0xffffff, 0, 1, 0],
@@ -374,8 +382,7 @@ const lifeLimbPars = `
   attribute vec4 aOutfit;
   varying float vLifeGlow;
 `;
-const lifeLimbNormal = `
-  #include <beginnormal_vertex>
+const lifePoseMath = `
   float lifeTag = aLimb.w;
   float lifeMask = 1.0;
   if (lifeTag > 0.5) {
@@ -396,15 +403,13 @@ const lifeLimbNormal = `
   float sitAng = lifeSit * (isLeg * -1.42 + isArm * -0.46);
   float lifeSwing = mix(walkAng, sitAng, lifeSit);
   mat2 lifeTurn = mat2(cos(lifeSwing), sin(lifeSwing), -sin(lifeSwing), cos(lifeSwing));
-  objectNormal.yz = lifeTurn * objectNormal.yz;
 `;
 const lifeLimbPosition = `
   #include <begin_vertex>
   transformed.y -= aLimb.y;
   transformed.yz = lifeTurn * transformed.yz;
   transformed.y += aLimb.y;
-  transformed.y -= lifeSit * 0.30;
-  transformed.z -= lifeSit * 0.24;
+  transformed.y -= lifeSit * ${SIT_DROP_M};
   transformed *= lifeMask;
   vLifeGlow = step(2.5, aLimb.z) * lifeMask;
 `;
@@ -429,13 +434,26 @@ function createLifeBodyMaterial(): THREE.MeshLambertMaterial {
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${lifeLimbPars}`)
-      .replace('#include <beginnormal_vertex>', lifeLimbNormal)
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>\n${lifePoseMath}\nobjectNormal.yz = lifeTurn * objectNormal.yz;`,
+      )
       .replace('#include <begin_vertex>', lifeLimbPosition)
       .replace('#include <color_vertex>', lifeDyeColor);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${lifeFragPars}`)
       .replace('#include <emissivemap_fragment>', lifeFragEmissive);
   };
+  return material;
+}
+
+function patchLifeShadowMaterial(material: THREE.Material): THREE.Material {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${lifeLimbPars}`)
+      .replace('#include <begin_vertex>', `${lifePoseMath}\n${lifeLimbPosition}`);
+  };
+  material.customProgramCacheKey = () => 'ashfox-life-shadow-v1';
   return material;
 }
 
@@ -461,7 +479,7 @@ class LifeTroupe {
 
   constructor(
     kind: string,
-    material: THREE.Material,
+    materials: readonly [THREE.Material, THREE.Material, THREE.Material],
     private readonly walkers: readonly LifeWalker[],
   ) {
     this.isPerson = kind === 'person';
@@ -481,7 +499,9 @@ class LifeTroupe {
     this.stride = new THREE.InstancedBufferAttribute(new Float32Array(walkers.length * 4), 4);
     this.stride.setUsage(THREE.DynamicDrawUsage);
     body.setAttribute('aStride', this.stride);
-    this.mesh = new THREE.InstancedMesh(body, material, walkers.length);
+    this.mesh = new THREE.InstancedMesh(body, materials[0], walkers.length);
+    this.mesh.customDepthMaterial = materials[1];
+    this.mesh.customDistanceMaterial = materials[2];
     this.mesh.name = `ashfoxWorldLife_${kind}`;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
@@ -514,7 +534,7 @@ class LifeTroupe {
       this.pose.set(lifeLean(w.activity, beat) * (1 - w.stride), w.heading, 0);
       this.turn.setFromEuler(this.pose);
       this.scale.setScalar(size);
-      this.matrix.compose(w.position, this.turn, this.scale);
+      this.matrix.compose(w.visualPosition, this.turn, this.scale);
       this.mesh.setMatrixAt(i, this.matrix);
       const carriesLantern =
         this.isPerson &&
@@ -539,14 +559,18 @@ class LifeTroupe {
 export class LifeCast {
   readonly meshes: readonly THREE.InstancedMesh[];
   private readonly troupes: readonly LifeTroupe[];
-  private readonly material = createLifeBodyMaterial();
+  private readonly materials = [
+    createLifeBodyMaterial(),
+    patchLifeShadowMaterial(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })),
+    patchLifeShadowMaterial(new THREE.MeshDistanceMaterial()),
+  ] as const;
 
   constructor(walkers: readonly LifeWalker[]) {
     const kindOf = (w: LifeWalker): string => (LIFE_BODIES[w.role] ? w.role : 'person');
     this.troupes = Object.keys(LIFE_BODIES)
       .map((kind) => ({ kind, members: walkers.filter((w) => kindOf(w) === kind) }))
       .filter(({ members }) => members.length > 0)
-      .map(({ kind, members }) => new LifeTroupe(kind, this.material, members));
+      .map(({ kind, members }) => new LifeTroupe(kind, this.materials, members));
     this.meshes = this.troupes.map((t) => t.mesh);
   }
 
@@ -563,6 +587,6 @@ export class LifeCast {
 
   dispose(): void {
     for (const troupe of this.troupes) troupe.dispose();
-    this.material.dispose();
+    for (const material of this.materials) material.dispose();
   }
 }
