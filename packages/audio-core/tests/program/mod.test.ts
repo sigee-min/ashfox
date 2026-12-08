@@ -66,7 +66,7 @@ for (let i = 4800; i < 9600; i++) {
   trigger[i * 2] = 0.8;
   trigger[i * 2 + 1] = 0.8;
 }
-const env = computeDuckEnvelope(trigger, 2, RATE, 80);
+const env = computeDuckEnvelope(trigger, 2, RATE, 80, 0, RATE);
 assert.ok(env[7200]! > 0.7, 'sidechain envelope should peak during trigger');
 assert.ok(env[30000]! < 0.05, 'sidechain envelope should release cleanly');
 

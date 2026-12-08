@@ -4,10 +4,20 @@ import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 import { createVoiceExciter } from './exciter';
 
 type StereoFilter = (lr: Float64Array) => void;
-type BufferFx = (buf: Float64Array, channels: 1 | 2) => void;
+interface BufferFx {
+  readonly tailFrames: number;
+  readonly apply: (buf: Float64Array, channels: 1 | 2, startFrame: number) => void;
+}
 type FxOf<K extends VoiceFxItem['kind']> = Extract<VoiceFxItem, { readonly kind: K }>;
 
 const TAU = Math.PI * 2;
+
+// Repeat the phase update used on the full timeline to preserve its rounding.
+const phaseAtFrame = (frame: number, increment: number, period: number, bias = 0): number => {
+  let phase = 0;
+  for (let i = 0; i < frame; i++) phase = (phase + increment + bias) % period;
+  return phase;
+};
 
 const createBiquad = (c: BiquadCoeffs): ((x: number) => number) => {
   const s = new Float64Array(4); // [x1, x2, y1, y2]
@@ -234,13 +244,12 @@ const createChorusFx = (item: FxOf<'chorus'>, rate: number): BufferFx => {
   const bases = [0.009 * rate, 0.014 * rate, 0.019 * rate];
   const bufLen = Math.ceil(0.03 * rate) + 4;
   const phaseInc = (TAU * clamp(item.rate ?? 0.65, 0.05, 8)) / rate;
-  return (buf, channels) => {
-    if (mix === 0) return;
+  const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const ringL = new Float64Array(bufLen);
     const ringR = new Float64Array(bufLen);
     const frames = buf.length / channels;
-    let writeIdx = 0;
-    let phase = 0;
+    let writeIdx = startFrame % bufLen;
+    let phase = phaseAtFrame(startFrame, phaseInc, TAU);
     for (let i = 0; i < frames; i += 1) {
       const [inL, inR] = readPair(buf, channels, i);
       ringL[writeIdx] = inL;
@@ -257,6 +266,7 @@ const createChorusFx = (item: FxOf<'chorus'>, rate: number): BufferFx => {
       phase = (phase + phaseInc) % TAU;
     }
   };
+  return { tailFrames: Math.ceil(bases[2]! + depthSamp), apply };
 };
 
 const stepAllPassChain = (
@@ -280,12 +290,11 @@ const createPhaserFx = (item: FxOf<'phaser'>, rate: number): BufferFx => {
   const mix = clamp(item.mix, 0, 1);
   const phaseInc = (TAU * clamp(item.rate ?? 0.45, 0.05, 8)) / rate;
   const stages = clamp(Math.round(item.stages ?? 4), 2, 8);
-  return (buf, channels) => {
-    if (mix === 0) return;
+  const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const apL = new Float64Array(stages);
     const apR = new Float64Array(stages);
     const frames = buf.length / channels;
-    let phase = 0;
+    let phase = phaseAtFrame(startFrame, phaseInc, TAU);
     let fbL = 0;
     let fbR = 0;
     for (let i = 0; i < frames; i += 1) {
@@ -296,6 +305,7 @@ const createPhaserFx = (item: FxOf<'phaser'>, rate: number): BufferFx => {
       phase = (phase + phaseInc) % TAU;
     }
   };
+  return { tailFrames: Infinity, apply };
 };
 
 const runDelayLoop = (
@@ -306,11 +316,12 @@ const runDelayLoop = (
   fb: number,
   dampAlpha: number,
   pingPong: boolean,
+  startFrame: number,
 ): void => {
   const lineL = new Float64Array(delaySamp);
   const lineR = new Float64Array(delaySamp);
   const frames = buf.length / channels;
-  let idx = 0;
+  let idx = startFrame % delaySamp;
   let lpL = 0;
   let lpR = 0;
   for (let i = 0; i < frames; i += 1) {
@@ -332,16 +343,22 @@ const createDelayFx = (item: FxOf<'delay'>, rate: number): BufferFx => {
   const fb = clamp(item.feedback ?? 0.35, 0, 0.92);
   const dampAlpha = 1 - Math.exp((-TAU * clamp(item.damping ?? 4800, 300, rate * 0.45)) / rate);
   const pingPong = item.pingPong ?? false;
-  return (buf, channels) => {
-    if (mix > 0) runDelayLoop(buf, channels, mix, delaySamp, fb, dampAlpha, pingPong);
+  return {
+    tailFrames: fb === 0 ? delaySamp : Infinity,
+    apply: (buf, channels, startFrame) =>
+      runDelayLoop(buf, channels, mix, delaySamp, fb, dampAlpha, pingPong, startFrame),
   };
 };
 
+const SHIFT_TAP_OFFSET = 2;
+
 const readShifted = (buf: Float64Array, writeIdx: number, phase: number, win: number): number => {
   const pB = (phase + 0.5) % 1;
+  const delayA = (1 - phase) * win + SHIFT_TAP_OFFSET;
+  const delayB = (1 - pB) * win + SHIFT_TAP_OFFSET;
   return (
-    (0.5 - 0.5 * Math.cos(TAU * phase)) * readLinear(buf, writeIdx, (1 - phase) * win + 2) +
-    (0.5 - 0.5 * Math.cos(TAU * pB)) * readLinear(buf, writeIdx, (1 - pB) * win + 2)
+    (0.5 - 0.5 * Math.cos(TAU * phase)) * readLinear(buf, writeIdx, delayA) +
+    (0.5 - 0.5 * Math.cos(TAU * pB)) * readLinear(buf, writeIdx, delayB)
   );
 };
 
@@ -350,18 +367,22 @@ const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
   const fb = clamp(item.feedback ?? 0.45, 0, 0.85);
   const speed = 2 ** (clamp(item.shiftSemitones ?? 12, -24, 24) / 12);
   const win = Math.max(256, Math.round(0.042 * rate));
+  const tankFramesL = Math.max(16, Math.round(0.065 * rate));
+  const tankFramesR = Math.max(16, Math.round(0.083 * rate));
   const dampAlpha = 1 - Math.exp((-TAU * 6500) / rate);
-  return (buf, channels) => {
-    if (mix === 0) return;
+  const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const shiftL = new Float64Array(win * 4),
       shiftR = new Float64Array(win * 4);
-    const tankL = new Float64Array(Math.max(16, Math.round(0.065 * rate)));
-    const tankR = new Float64Array(Math.max(16, Math.round(0.083 * rate)));
+    const tankL = new Float64Array(tankFramesL);
+    const tankR = new Float64Array(tankFramesR);
     const idx = new Int32Array(3),
       lp = new Float64Array(2);
     const frames = buf.length / channels,
       phaseInc = (speed - 1) / win;
-    let grainPhase = 0;
+    idx[0] = startFrame % shiftL.length;
+    idx[1] = startFrame % tankL.length;
+    idx[2] = startFrame % tankR.length;
+    let grainPhase = phaseAtFrame(startFrame, phaseInc, 1, 1);
     for (let i = 0; i < frames; i += 1) {
       const [inL, inR] = readPair(buf, channels, i);
       const tL = tankL[idx[1]!]!,
@@ -379,6 +400,9 @@ const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
       grainPhase = (grainPhase + phaseInc + 1) % 1;
     }
   };
+  // Without feedback, the oldest interpolated tap traverses just one tank delay.
+  const feedforwardTail = win + SHIFT_TAP_OFFSET + Math.max(tankFramesL, tankFramesR);
+  return { tailFrames: fb === 0 ? feedforwardTail : Infinity, apply };
 };
 
 const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {
@@ -404,7 +428,8 @@ const applyFrameStageToBuffer = (
 
 interface VoiceFxRack {
   readonly applyEqAndDrive: (lr: Float64Array) => void;
-  readonly applyStereoFx: (buf: Float64Array, channels: 1 | 2) => void;
+  readonly tailFrames: number;
+  readonly applyStereoFx: (buf: Float64Array, channels: 1 | 2, startFrame: number) => void;
   readonly applyAll: (buf: Float64Array, channels: 1 | 2) => void;
 }
 
@@ -416,19 +441,22 @@ export const createVoiceFxRack = (
   const eqBands = buildEqChain(voice.eq, rate);
   const driveStage = buildDrive(voice.drive, rate);
   const exciterStage = createVoiceExciter(voice.exciter, rate);
-  const fxChain = (voice.fx ?? []).map((item) => buildFxNode(item, rate));
+  const fxChain = (voice.fx ?? [])
+    .filter((item) => item.mix > 0)
+    .map((item) => buildFxNode(item, rate));
+  const tailFrames = fxChain.reduce((frames, node) => frames + node.tailFrames, 0);
   const applyEqAndDrive = (lr: Float64Array): void => {
     for (let b = 0; b < eqBands.length; b += 1) eqBands[b]!(lr);
     if (driveStage) driveStage(lr);
     if (exciterStage) exciterStage(lr);
   };
-  const applyStereoFx = (buf: Float64Array, channels: 1 | 2): void => {
-    for (let f = 0; f < fxChain.length; f += 1) fxChain[f]!(buf, channels);
+  const applyStereoFx = (buf: Float64Array, channels: 1 | 2, startFrame: number): void => {
+    for (const node of fxChain) node.apply(buf, channels, startFrame);
   };
   const applyAll = (buf: Float64Array, channels: 1 | 2): void => {
     if (eqBands.length > 0 || driveStage !== null || exciterStage !== null)
       applyFrameStageToBuffer(buf, channels, applyEqAndDrive);
-    applyStereoFx(buf, channels);
+    applyStereoFx(buf, channels, 0);
   };
-  return { applyEqAndDrive, applyStereoFx, applyAll };
+  return { applyEqAndDrive, tailFrames, applyStereoFx, applyAll };
 };

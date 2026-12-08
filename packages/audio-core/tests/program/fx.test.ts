@@ -88,7 +88,7 @@ for (const fxItem of [
     buf[i * 2] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / RATE);
     buf[i * 2 + 1] = 0.25 * Math.sin((2 * Math.PI * 440 * i) / RATE);
   }
-  rack.applyStereoFx(buf, 2);
+  rack.applyStereoFx(buf, 2, 0);
   let tailEnergy = 0;
   let sideEnergy = 0;
   for (let i = 2000; i < RATE; i++) {
