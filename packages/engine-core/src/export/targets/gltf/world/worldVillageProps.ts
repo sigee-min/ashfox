@@ -43,6 +43,7 @@ import {
   buildTrafficSignal,
   buildUrbanTrashBin,
   buildUtilityPole,
+  buildUtilityWire,
   buildVendingMachine,
 } from './worldModernProps';
 import {
@@ -212,6 +213,7 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   urban_trash_bin: buildUrbanTrashBin,
   cafe_table_set: buildCafeTableSet,
   utility_pole: buildUtilityPole,
+  utility_wire: buildUtilityWire,
   shop_awning: buildShopAwning,
   neon_sign_vertical: buildNeonSignVertical,
   neon_sign_horizontal: buildNeonSignHorizontal,

@@ -9,6 +9,8 @@ interface PropSpec {
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
   readonly hangs?: true;
+  /** Vertical clearance envelope `[minY, maxY]` in metres above `levelY` for mounted/hanging props. */
+  readonly mountHeightM?: readonly [number, number];
   /** Low enough to step over or grown flat against a wall; it never blocks a walker. */
   readonly underfoot?: true;
   /** True when the prop belongs in `modern_urban` settlements without era contamination. */
@@ -21,7 +23,13 @@ const spec = (
   halfDepth: number,
   extra: Pick<
     PropSpec,
-    'emitsLight' | 'emissiveColor' | 'solidM' | 'hangs' | 'underfoot' | 'modernUrban'
+    | 'emitsLight'
+    | 'emissiveColor'
+    | 'solidM'
+    | 'hangs'
+    | 'mountHeightM'
+    | 'underfoot'
+    | 'modernUrban'
   > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
@@ -102,19 +110,30 @@ export const WORLD_PROP_CATALOG = {
   }),
   urban_trash_bin: spec('urban_trash_bin', 0.32, 0.32, { ...MODERN, solidM: 1.0 }),
   cafe_table_set: spec('cafe_table_set', 0.85, 0.85, { ...MODERN, solidM: 2.2 }),
-  utility_pole: spec('utility_pole', 0.8, 1.55, { ...MODERN, solidM: 5.4 }),
-  shop_awning: spec('shop_awning', 1.15, 0.55, { ...MODERN, hangs: true }),
+  utility_pole: spec('utility_pole', 0.8, 0.25, { ...MODERN, solidM: 5.4 }),
+  utility_wire: spec('utility_wire', 2.94, 0.66, {
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [4.56, 5.04],
+  }),
+  shop_awning: spec('shop_awning', 1.15, 0.55, {
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [2.76, 3.36],
+  }),
   neon_sign_vertical: spec('neon_sign', 0.2, 0.45, {
     ...LIT,
     ...MODERN,
     emissiveColor: '#22e5ff',
     hangs: true,
+    mountHeightM: [2.64, 4.51],
   }),
   neon_sign_horizontal: spec('neon_sign', 0.95, 0.25, {
     ...LIT,
     ...MODERN,
     emissiveColor: '#ff38c8',
     hangs: true,
+    mountHeightM: [2.86, 3.63],
   }),
   ac_outdoor_unit: spec('ac_outdoor_unit', 0.5, 0.3, { ...MODERN, solidM: 1.6 }),
   alley_pipes: spec('alley_pipes', 0.4, 0.22, { ...MODERN, solidM: 2.8 }),

@@ -145,3 +145,82 @@ export const placementsOverlap = (a: PlacementBox, b: PlacementBox): boolean => 
   }
   return true;
 };
+
+const aabbSegmentIntersects = (
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  hw: number,
+  hd: number,
+): boolean => {
+  let tMin = 0;
+  let tMax = 1;
+  for (const [p0, dp, half] of [
+    [ax, bx - ax, hw],
+    [az, bz - az, hd],
+  ] as const) {
+    if (Math.abs(dp) < 1e-9) {
+      if (Math.abs(p0) > half) return false;
+      continue;
+    }
+    const inv = 1 / dp;
+    const t1 = (-half - p0) * inv;
+    const t2 = (half - p0) * inv;
+    tMin = Math.max(tMin, Math.min(t1, t2));
+    tMax = Math.min(tMax, Math.max(t1, t2));
+    if (tMin > tMax) return false;
+  }
+  return true;
+};
+
+const distLocalPointToAabb = (lx: number, lz: number, hw: number, hd: number): number =>
+  Math.hypot(Math.max(0, Math.abs(lx) - hw), Math.max(0, Math.abs(lz) - hd));
+
+const distPointToSeg = (
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number => {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const len2 = vx * vx + vz * vz;
+  const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2)) : 0;
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+};
+
+/** Exact Euclidean distance in metres from 2D segment `[a, b]` to oriented footprint `p` (0 if intersecting). */
+export const distSegmentToPlacementBox = (p: PlacementBox, a: Xz, b: Xz): number => {
+  const [ax, az] = toLocal(p, a[0], a[1]);
+  const [bx, bz] = toLocal(p, b[0], b[1]);
+  const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
+  if (aabbSegmentIntersects(ax, az, bx, bz, hw, hd)) return 0;
+  let best = Math.min(distLocalPointToAabb(ax, az, hw, hd), distLocalPointToAabb(bx, bz, hw, hd));
+  for (const [cx, cz] of [
+    [-hw, -hd],
+    [hw, -hd],
+    [hw, hd],
+    [-hw, hd],
+  ] as const) {
+    best = Math.min(best, distPointToSeg(cx, cz, ax, az, bx, bz));
+  }
+  return best;
+};
+
+/** Exact minimum 2D distance in metres from a 3D polyline (projected to XZ) to oriented footprint `p`. */
+export const distPolylineToPlacementBox = (
+  p: PlacementBox,
+  pts: readonly (readonly [number, number, number])[],
+): number => {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    best = Math.min(best, distSegmentToPlacementBox(p, [a[0], a[2]], [b[0], b[2]]));
+    if (best === 0) return 0;
+  }
+  return best;
+};

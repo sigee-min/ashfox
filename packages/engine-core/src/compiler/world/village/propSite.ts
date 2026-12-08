@@ -6,25 +6,20 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import {
+  distPolylineToPlacementBox,
+  distSegmentToPlacementBox,
   distToPlacementBox,
-  placementCorners,
+  placementBounds,
   placementsOverlap,
   placementWorldPoint,
   type PlacementBox,
 } from '../footprint';
-import { distToPolyline2d, landUseAt } from '../landUse';
+import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
-import {
-  distToSegment2d,
-  gridCellIndex,
-  isPointDryAndInBounds,
-  type PlannedVillage,
-  type VillageTerrainEnv,
-  type Xz,
-} from './contract';
-import { propSpecOf, type WorldPropAsset } from './propCatalog';
+import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
+import { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
-import { isUnbuiltGround } from './shell';
+import { buildingAt, isUnbuiltGround } from './shell';
 
 /** Where a prop may stand: `ground` keeps off paving, `paved` may use the plaza, `center` owns it. */
 type PropZone = 'ground' | 'paved' | 'center';
@@ -75,11 +70,17 @@ const JOINT_GAP_M = -0.09;
 const WALL_GAP_M = 0.22;
 const PATH_GAP_M = 0.1;
 const MAX_PROP_STEP_M = 1;
+const DOORWAY_CLEAR_M = 2.4;
 const CANOPY_M = 3;
 const TREE_SPACING_M = 4;
 
-const isSpotWet = (env: VillageTerrainEnv, wx: number, wz: number): boolean => {
-  const idx = gridCellIndex(env, wx, wz);
+interface GridCellHit {
+  readonly idx: number;
+  readonly cx: number;
+  readonly cz: number;
+}
+
+const isCellWet = (env: VillageTerrainEnv, idx: number): boolean => {
   const ground = Math.round(env.heights[idx]!);
   const base = env.baseHeights[idx]!;
   return (
@@ -93,10 +94,48 @@ const isSpotWet = (env: VillageTerrainEnv, wx: number, wz: number): boolean => {
 export const groundY = (env: VillageTerrainEnv, [x, z]: Xz): number =>
   Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
 
-const isOnPath = (ctx: DressingCtx, [x, z]: Xz): boolean =>
-  ctx.lanes.some((l) => distToPolyline2d(x, z, l.points) < l.width * 0.5 + PATH_GAP_M) ||
+const isBoxInBounds = (env: VillageTerrainEnv, box: PlacementBox, edgeMargin = 2): boolean => {
+  const b = placementBounds(box);
+  const limit = env.size * 0.5 - edgeMargin;
+  return b.minX >= -limit && b.maxX < limit && b.minZ >= -limit && b.maxZ < limit;
+};
+
+/** Exact set of terrain grid cells whose square footprint overlaps oriented `box`. */
+const intersectingCells = (env: VillageTerrainEnv, box: PlacementBox): readonly GridCellHit[] => {
+  const b = placementBounds(box);
+  const half = env.size * 0.5;
+  const cs = env.cellSize;
+  const minGx = Math.max(0, Math.floor((b.minX + half) / cs));
+  const maxGx = Math.min(env.gridSize - 1, Math.ceil((b.maxX + half) / cs));
+  const minGz = Math.max(0, Math.floor((b.minZ + half) / cs));
+  const maxGz = Math.min(env.gridSize - 1, Math.ceil((b.maxZ + half) / cs));
+  const out: GridCellHit[] = [];
+  for (let gz = minGz; gz <= maxGz; gz += 1) {
+    const cz = gz * cs - half;
+    for (let gx = minGx; gx <= maxGx; gx += 1) {
+      const cx = gx * cs - half;
+      if (placementsOverlap(box, { position: [cx, 0, cz], facingDeg: 0, footprint: [cs, cs] })) {
+        out.push({ idx: gz * env.gridSize + gx, cx, cz });
+      }
+    }
+  }
+  return out;
+};
+
+const boxHitsPath = (
+  ctx: DressingCtx,
+  box: PlacementBox,
+  includeDoorApproaches: boolean,
+): boolean =>
+  ctx.lanes.some(
+    (l) =>
+      (includeDoorApproaches || l.targetAlias === undefined) &&
+      distPolylineToPlacementBox(box, l.points) < l.width * 0.5 + PATH_GAP_M,
+  ) ||
   ctx.roads.some(
-    (r) => r.routeKind !== 'ferry' && distToPolyline2d(x, z, r.points) < r.width * 0.5 + PATH_GAP_M,
+    (r) =>
+      r.routeKind !== 'ferry' &&
+      distPolylineToPlacementBox(box, r.points) < r.width * 0.5 + PATH_GAP_M,
   );
 
 const grow = (box: PlacementBox, by: number): PlacementBox => ({
@@ -151,8 +190,7 @@ const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.manholeCover,
 ]);
 
-const isUrbanRoadwayCell = (env: VillageTerrainEnv, [x, z]: Xz): boolean => {
-  const idx = gridCellIndex(env, x, z);
+const isUrbanRoadwayCellIdx = (env: VillageTerrainEnv, idx: number): boolean => {
   const surface = env.roadSurface[idx]!;
   return (
     URBAN_TRAVEL_SURFACES.has(surface) ||
@@ -160,38 +198,34 @@ const isUrbanRoadwayCell = (env: VillageTerrainEnv, [x, z]: Xz): boolean => {
   );
 };
 
-const boxEdgeMidpoints = (corners: readonly Xz[]): readonly Xz[] =>
-  corners.map((c, i) => {
-    const n = corners[(i + 1) % corners.length]!;
-    return [(c[0] + n[0]) * 0.5, (c[1] + n[1]) * 0.5] as const;
-  });
-
-const isPointSuitable = (
+const isCellSuitable = (
   ctx: DressingCtx,
-  p: Xz,
+  cell: GridCellHit,
   zone: PropZone,
   levelY: number,
   checkUrban: boolean,
 ): boolean => {
-  if (!isPointDryAndInBounds(ctx.env, p[0], p[1], 2) || isSpotWet(ctx.env, p[0], p[1])) {
-    return false;
-  }
-  if (Math.abs(groundY(ctx.env, p) - levelY) > MAX_PROP_STEP_M) return false;
-  const use = landUseAt(ctx.landUse, p[0], p[1]);
+  if (isCellWet(ctx.env, cell.idx)) return false;
+  if (Math.abs(Math.round(ctx.env.heights[cell.idx]!) - levelY) > MAX_PROP_STEP_M) return false;
+  const use = landUseAt(ctx.landUse, cell.cx, cell.cz);
   if (use === 'water' || use === 'wild') return false;
   if (zone === 'center') return true;
-  if (checkUrban && isUrbanRoadwayCell(ctx.env, p)) return false;
-  return !isOnPath(ctx, p) && (zone === 'paved' || use !== 'village_plaza');
+  if (checkUrban && isUrbanRoadwayCellIdx(ctx.env, cell.idx)) return false;
+  return zone === 'paved' || use !== 'village_plaza';
 };
 
 const isGroundSuitable = (
   ctx: DressingCtx,
-  pts: readonly Xz[],
+  box: PlacementBox,
   zone: PropZone,
   levelY: number,
 ): boolean => {
+  if (!isBoxInBounds(ctx.env, box, 2)) return false;
+  const cells = intersectingCells(ctx.env, box);
+  if (cells.length === 0) return false;
   const checkUrban = ctx.village.regime === 'modern_urban' && zone !== 'center';
-  return pts.every((p) => isPointSuitable(ctx, p, zone, levelY, checkUrban));
+  if (!cells.every((c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) return false;
+  return zone === 'center' || !boxHitsPath(ctx, box, true);
 };
 
 /** The one clearance test for everything a settlement is dressed with. */
@@ -202,19 +236,113 @@ const isSiteClear = (
   levelY: number,
   gapM = PROP_GAP_M,
   flush = false,
+): boolean =>
+  !ctx.keepClear.some((k) => placementsOverlap(box, k)) &&
+  !ctx.boxes.some((b) => placementsOverlap(grow(box, gapM), b)) &&
+  !hitsMasonry(ctx, box, flush) &&
+  isGroundSuitable(ctx, box, zone, levelY);
+
+const insetSamples = (box: PlacementBox): readonly Xz[] =>
+  groundSamples({
+    ...box,
+    footprint: [Math.max(0.02, box.footprint[0] - 0.06), Math.max(0.02, box.footprint[1] - 0.06)],
+  });
+
+const hitsBuildingAtHeight = (
+  ctx: DressingCtx,
+  box: PlacementBox,
+  minY: number,
+  maxY: number,
 ): boolean => {
-  const at: Xz = [box.position[0], box.position[2]];
-  const corners = placementCorners(box);
-  const pts =
-    ctx.village.regime === 'modern_urban'
-      ? [at, ...corners, ...boxEdgeMidpoints(corners)]
-      : [at, ...corners];
-  return (
-    !ctx.keepClear.some((k) => placementsOverlap(box, k)) &&
-    !ctx.boxes.some((b) => placementsOverlap(grow(box, gapM), b)) &&
-    !hitsMasonry(ctx, box, flush) &&
-    isGroundSuitable(ctx, pts, zone, levelY)
+  const near = ctx.village.entries.filter((e) => placementsOverlap(box, e.placement));
+  if (near.length === 0) return false;
+  const pts = insetSamples(box);
+  const steps = Math.max(1, Math.ceil((maxY - minY) / 0.5));
+  for (let s = 0; s <= steps; s += 1) {
+    const y = minY + ((maxY - minY) * s) / steps;
+    if (pts.some(([x, z]) => near.some((e) => buildingAt(e, x, y, z) !== 'open'))) return true;
+  }
+  return false;
+};
+
+const hitsMountedMasonry = (
+  ctx: DressingCtx,
+  box: PlacementBox,
+  minY: number,
+  maxY: number,
+): boolean => {
+  if (hitsBuildingAtHeight(ctx, box, minY, maxY)) return true;
+  const fort = ctx.village.fortification;
+  if (
+    fort?.towers.some((t) => distToPlacementBox(box, t.pos[0], t.pos[1]) < t.radius + 0.1) ||
+    fort?.wallSegments.some(
+      (w) => distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + 0.1,
+    )
+  ) {
+    return true;
+  }
+  return ctx.village.retainingWalls.some(
+    (w) =>
+      w.topY > minY && distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + 0.1,
   );
+};
+
+const hitsKeepClearAtHeight = (ctx: DressingCtx, box: PlacementBox, minY: number): boolean =>
+  ctx.keepClear.some((k) => {
+    if (!placementsOverlap(box, k)) return false;
+    const floorY = groundY(ctx.env, [k.position[0], k.position[2]]);
+    return minY < floorY + DOORWAY_CLEAR_M;
+  });
+
+const hitsExistingPropAtHeight = (
+  ctx: DressingCtx,
+  box: PlacementBox,
+  minY: number,
+  maxY: number,
+  overheadSpan: boolean,
+): boolean => {
+  const expanded = grow(box, PROP_GAP_M);
+  return ctx.props.some((p) => {
+    if (!isWorldPropAsset(p.asset)) return false;
+    if (overheadSpan && (p.asset === 'utility_pole' || p.asset === 'utility_wire')) return false;
+    const spec = propSpecOf(p.asset);
+    const [pMinY, pMaxY] = spec.hangs
+      ? [
+          p.position[1] + (spec.mountHeightM?.[0] ?? DOORWAY_CLEAR_M),
+          p.position[1] + (spec.mountHeightM?.[1] ?? 4.5),
+        ]
+      : [p.position[1], p.position[1] + (spec.solidM ?? 1.8)];
+    if (pMaxY <= minY || maxY <= pMinY) return false;
+    const pBox: PlacementBox = {
+      position: [p.position[0], 0, p.position[2]],
+      facingDeg: p.facingDeg,
+      footprint: [spec.half[0] * 2 * (p.stretchX ?? 1), spec.half[1] * 2],
+    };
+    return placementsOverlap(expanded, pBox);
+  });
+};
+
+const isMountSiteClear = (
+  ctx: DressingCtx,
+  box: PlacementBox,
+  levelY: number,
+  mountHeightM: readonly [number, number],
+  overheadSpan: boolean,
+): boolean => {
+  if (!isBoxInBounds(ctx.env, box, 2)) return false;
+  const minY = levelY + mountHeightM[0];
+  const maxY = levelY + mountHeightM[1];
+  if (!overheadSpan) {
+    const cells = intersectingCells(ctx.env, box);
+    if (cells.length === 0) return false;
+    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCellIdx(ctx.env, c.idx))) {
+      return false;
+    }
+    if (boxHitsPath(ctx, box, false)) return false;
+  }
+  if (hitsKeepClearAtHeight(ctx, box, minY)) return false;
+  if (hitsMountedMasonry(ctx, box, minY, maxY)) return false;
+  return !hitsExistingPropAtHeight(ctx, box, minY, maxY, overheadSpan);
 };
 
 const count = (ctx: DressingCtx, kind: string, placed: boolean): void => {
@@ -274,6 +402,27 @@ export const placeProp = (
   }
   if (!req.optional) count(ctx, kind, false);
   return null;
+};
+
+/** Checks full footprint and height-aware doorway/masonry clearance before mounting a hanging prop. */
+export const tryMountProp = (
+  ctx: DressingCtx,
+  req: Pick<PropRequest, 'id' | 'asset' | 'levelY' | 'emissiveColor'> &
+    Pick<WorldVillageProp, 'stretchX'> & { readonly overheadSpan?: true },
+  pose: PropPose,
+): boolean => {
+  const spec = propSpecOf(req.asset);
+  const levelY = req.levelY ?? groundY(ctx.env, pose.at);
+  const box: PlacementBox = {
+    position: [round(pose.at[0]), 0, round(pose.at[1])],
+    facingDeg: ((pose.facingDeg % 360) + 360) % 360,
+    footprint: [spec.half[0] * 2 * (req.stretchX ?? 1), spec.half[1] * 2],
+  };
+  if (!isMountSiteClear(ctx, box, levelY, spec.mountHeightM ?? [0, 0], req.overheadSpan === true)) {
+    return false;
+  }
+  mountProp(ctx, { ...req, levelY }, pose);
+  return true;
 };
 
 /** Fixes a prop to a wall point; it hangs clear of the ground, so nothing has to make way. */

@@ -1,10 +1,9 @@
 import type { WorldCompiledLane } from '../contract';
-import { distToPolyline2d } from '../landUse';
-import { gridCellIndex, hash2d, isPointDryAndInBounds, type Xz } from './contract';
+import { gridCellIndex, hash2d, type Xz } from './contract';
 import { signMounts } from './facade';
 import { collectUrbanIntersections, type UrbanIntersection } from './paving';
-import { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';
-import { mountProp, placeProp, type DressingCtx, type PropPose } from './propSite';
+import { propSpecOf, type WorldPropAsset } from './propCatalog';
+import { placeProp, tryMountProp, type DressingCtx, type PropPose } from './propSite';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { anchorPoses, yardPoint, type BuildingYard } from './yardAnchors';
 
@@ -36,20 +35,6 @@ const nearIntersection = (
     (ix) => Math.hypot(wx - ix.node.pos[0], wz - ix.node.pos[1]) <= ix.boxHalf + padM,
   );
 
-const isOnRoadway = (ctx: DressingCtx, [x, z]: Xz): boolean => {
-  const idx = gridCellIndex(ctx.env, x, z);
-  const surf = ctx.env.roadSurface[idx]!;
-  if (
-    CROSSWALK_SURFACES.has(surf) ||
-    (surf === ASPHALT_SURFACE && ctx.env.roadMask[idx]! >= 0.88)
-  ) {
-    return true;
-  }
-  return ctx.lanes.some(
-    (l) => l.targetAlias === undefined && distToPolyline2d(x, z, l.points) < l.width * 0.5 + 0.1,
-  );
-};
-
 const stampTreeGrateSurface = (ctx: DressingCtx, [x, z]: Xz): void => {
   const idx = gridCellIndex(ctx.env, x, z);
   const surf = ctx.env.roadSurface[idx]!;
@@ -57,25 +42,41 @@ const stampTreeGrateSurface = (ctx: DressingCtx, [x, z]: Xz): void => {
   ctx.env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
 };
 
-const mountUrbanProp = (
+const MIN_WIRE_SPAN_M = 2;
+const MAX_WIRE_SPAN_M = 24;
+const MAX_WIRE_STEP_Y_M = 1;
+
+interface AcceptedPole {
+  readonly at: Xz;
+  readonly y: number;
+}
+
+/** Spans an overhead `utility_wire` between two actual accepted neighboring utility poles. */
+export const mountUtilityWireSpan = (
   ctx: DressingCtx,
+  a: AcceptedPole,
+  b: AcceptedPole,
   id: string,
-  asset: WorldPropAsset,
-  levelY: number,
-  pose: PropPose,
-  emissiveColor?: string,
 ): boolean => {
-  if (!isPointDryAndInBounds(ctx.env, pose.at[0], pose.at[1], 2)) return false;
-  if (isOnRoadway(ctx, pose.at)) return false;
-  const crowded = ctx.props.some(
-    (p) =>
-      isWorldPropAsset(p.asset) &&
-      propSpecOf(p.asset).hangs === true &&
-      Math.hypot(p.position[0] - pose.at[0], p.position[2] - pose.at[1]) < 0.9,
+  if (Math.abs(a.y - b.y) > MAX_WIRE_STEP_Y_M) return false;
+  const [dx, dz] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
+  const span = Math.hypot(dx, dz);
+  if (span < MIN_WIRE_SPAN_M || span > MAX_WIRE_SPAN_M) return false;
+  const baseSpan = propSpecOf('utility_wire').half[0] * 2;
+  return tryMountProp(
+    ctx,
+    {
+      id,
+      asset: 'utility_wire',
+      levelY: Math.min(a.y, b.y),
+      stretchX: Math.round((span / baseSpan) * 1000) / 1000,
+      overheadSpan: true,
+    },
+    {
+      at: [(a.at[0] + b.at[0]) * 0.5, (a.at[1] + b.at[1]) * 0.5],
+      facingDeg: (Math.atan2(-dz, dx) * 180) / Math.PI,
+    },
   );
-  if (crowded) return false;
-  mountProp(ctx, { id, asset, levelY, ...(emissiveColor ? { emissiveColor } : {}) }, pose);
-  return true;
 };
 
 const isArterialLane = (lane: WorldCompiledLane): boolean =>
@@ -260,38 +261,60 @@ const dressArterialBoulevards = (
   }
 };
 
-/** Utility pole cadence with overhead wires along secondary streets & back-alleys + bins. */
+interface AlleyCounters {
+  poleSeq: number;
+  wireSeq: number;
+  binSeq: number;
+}
+
+const dressAlleyLane = (
+  ctx: DressingCtx,
+  lane: WorldCompiledLane,
+  intersections: readonly UrbanIntersection[],
+  stepM: number,
+  counters: AlleyCounters,
+): void => {
+  const poleHalf = propSpecOf('utility_pole').half[0];
+  const binHalf = propSpecOf('urban_trash_bin').half[1];
+  const lanePoles: AcceptedPole[] = [];
+  sampleLanePoints(lane, stepM).forEach((sample, idx) => {
+    if (nearIntersection(sample.at[0], sample.at[1], intersections, 2.6)) return;
+    counters.poleSeq += 1;
+    const placed = placeProp(
+      ctx,
+      { id: `utility_pole_${counters.poleSeq}`, asset: 'utility_pole', optional: true },
+      [
+        ...curbPoses(sample, lane.width, poleHalf, 1, true),
+        ...curbPoses(sample, lane.width, poleHalf, -1, true),
+      ],
+    );
+    if (!placed) return;
+    const poleProp = ctx.props[ctx.props.length - 1]!;
+    lanePoles.push({ at: [poleProp.position[0], poleProp.position[2]], y: poleProp.position[1] });
+    if (ctx.village.dressing === 'low' || idx % 2 !== 0) return;
+    counters.binSeq += 1;
+    placeProp(
+      ctx,
+      { id: `urban_trash_bin_alley_${counters.binSeq}`, asset: 'urban_trash_bin', optional: true },
+      curbPoses(sample, lane.width, binHalf, -1),
+    );
+  });
+  for (let i = 1; i < lanePoles.length; i += 1) {
+    counters.wireSeq += 1;
+    mountUtilityWireSpan(ctx, lanePoles[i - 1]!, lanePoles[i]!, `utility_wire_${counters.wireSeq}`);
+  }
+};
+
+/** Utility pole cadence with pole-to-pole overhead wires along secondary streets & back-alleys + bins. */
 const dressSecondaryAndAlleys = (
   ctx: DressingCtx,
   intersections: readonly UrbanIntersection[],
 ): void => {
   const stepM =
     ctx.village.dressing === 'high' ? 6.5 : ctx.village.dressing === 'medium' ? 8.0 : 11.0;
-  let poleSeq = 0;
-  let binSeq = 0;
-  const poleHalf = propSpecOf('utility_pole').half[0];
-  const binHalf = propSpecOf('urban_trash_bin').half[1];
+  const counters: AlleyCounters = { poleSeq: 0, wireSeq: 0, binSeq: 0 };
   for (const lane of ctx.lanes.filter(isSecondaryOrAlley)) {
-    const samples = sampleLanePoints(lane, stepM);
-    samples.forEach((sample, idx) => {
-      if (nearIntersection(sample.at[0], sample.at[1], intersections, 2.6)) return;
-      poleSeq += 1;
-      const placed = placeProp(
-        ctx,
-        { id: `utility_pole_${poleSeq}`, asset: 'utility_pole', optional: true },
-        [
-          ...curbPoses(sample, lane.width, poleHalf, 1, true),
-          ...curbPoses(sample, lane.width, poleHalf, -1, true),
-        ],
-      );
-      if (!placed || ctx.village.dressing === 'low' || idx % 2 !== 0) return;
-      binSeq += 1;
-      placeProp(
-        ctx,
-        { id: `urban_trash_bin_alley_${binSeq}`, asset: 'urban_trash_bin', optional: true },
-        curbPoses(sample, lane.width, binHalf, -1),
-      );
-    });
+    dressAlleyLane(ctx, lane, intersections, stepM, counters);
   }
 };
 
@@ -303,33 +326,50 @@ const mountUrbanStorefrontSigns = (
 ): void => {
   const { placement: p, structureRef } = yard.entry;
   const alias = p.alias;
-  mountUrbanProp(ctx, `shop_awning_${alias}`, 'shop_awning', p.padElevation, {
-    at: yardPoint(yard, yard.doorX, yard.wall.z + 0.55),
-    facingDeg: p.facingDeg,
-  });
+  const awningHalfD = propSpecOf('shop_awning').half[1];
+  tryMountProp(
+    ctx,
+    { id: `shop_awning_${alias}`, asset: 'shop_awning', levelY: p.padElevation },
+    { at: yardPoint(yard, yard.doorX, yard.wall.z + awningHalfD), facingDeg: p.facingDeg },
+  );
+  const vertHalfD = propSpecOf('neon_sign_vertical').half[1];
   const mount = structureRef && signMounts(structureRef)[0];
   const neonVertAt = mount
-    ? yardPoint(yard, mount[0], mount[1] + 0.4)
-    : yardPoint(yard, flip * Math.max(0.8, yard.wall.x - 0.6), yard.wall.z + 0.45);
-  mountUrbanProp(
+    ? yardPoint(yard, mount[0], mount[1] + vertHalfD)
+    : yardPoint(yard, flip * Math.max(0.8, yard.wall.x - 0.6), yard.wall.z + vertHalfD);
+  tryMountProp(
     ctx,
-    `neon_vert_${alias}`,
-    'neon_sign_vertical',
-    p.padElevation,
-    { at: neonVertAt, facingDeg: p.facingDeg },
-    NEON_COLORS[colorIdx % NEON_COLORS.length],
-  );
-  mountUrbanProp(
-    ctx,
-    `neon_horiz_${alias}`,
-    'neon_sign_horizontal',
-    p.padElevation,
     {
-      at: yardPoint(yard, -flip * Math.max(0.5, yard.wall.x * 0.35), yard.wall.z + 0.25),
-      facingDeg: p.facingDeg,
+      id: `neon_vert_${alias}`,
+      asset: 'neon_sign_vertical',
+      levelY: p.padElevation,
+      emissiveColor: NEON_COLORS[colorIdx % NEON_COLORS.length],
     },
-    NEON_COLORS[(colorIdx + 1) % NEON_COLORS.length],
+    { at: neonVertAt, facingDeg: p.facingDeg },
   );
+  const horizHalf = propSpecOf('neon_sign_horizontal').half;
+  const horizColor = NEON_COLORS[(colorIdx + 1) % NEON_COLORS.length];
+  const horizCandidates: readonly { readonly x: number; readonly dy: number }[] = [
+    { x: -flip * Math.max(0.5, yard.wall.x * 0.35), dy: 0.7 },
+    { x: yard.doorX, dy: 0.7 },
+    { x: -flip * Math.max(yard.wall.x - horizHalf[0], 0), dy: 0 },
+  ];
+  for (const cand of horizCandidates) {
+    if (
+      tryMountProp(
+        ctx,
+        {
+          id: `neon_horiz_${alias}`,
+          asset: 'neon_sign_horizontal',
+          levelY: p.padElevation + cand.dy,
+          emissiveColor: horizColor,
+        },
+        { at: yardPoint(yard, cand.x, yard.wall.z + horizHalf[1]), facingDeg: p.facingDeg },
+      )
+    ) {
+      break;
+    }
+  }
 };
 
 const dressUrbanFrontage = (

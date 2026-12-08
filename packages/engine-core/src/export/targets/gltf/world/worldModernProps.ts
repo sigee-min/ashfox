@@ -113,14 +113,7 @@ export const buildCafeTableSet = (): VoxelGrid =>
     box(MAT.crimson, [-2, 19, -2], [2, 19, 2]),
   ]);
 
-const catenaryWire = (x: number): readonly PropBox[] =>
-  row(25, (i) => {
-    const z = i - 12;
-    const sag = Math.round((z * z) / 72);
-    return box(DARK_STEEL, [x, 41 - sag, z]);
-  });
-
-/** Concrete utility pole with steel cross-arm, ceramic insulators, transformer, and catenary wires. */
+/** Concrete utility pole with steel cross-arm, ceramic insulators, and pole-mounted transformer. */
 export const buildUtilityPole = (): VoxelGrid =>
   voxels(0.12, [
     box(MAT.concrete, [-1, 0, -1], [1, 44, 1]),
@@ -131,10 +124,29 @@ export const buildUtilityPole = (): VoxelGrid =>
     box(MAT.linen, [5, 41, 0]),
     box(ANODIZED, [1, 30, -1], [3, 36, 1]),
     box(DARK_STEEL, [2, 37, 0]),
-    catenaryWire(-5),
-    catenaryWire(0),
-    catenaryWire(5),
   ]);
+
+const WIRE_HALF = 24;
+const WIRE_Y = 41;
+const WIRE_SAG_VOXELS = 3;
+
+const wireSagAt = (x: number): number => Math.round(WIRE_SAG_VOXELS * (1 - (x / WIRE_HALF) ** 2));
+
+const wireStrand = (z: number): readonly PropBox[] => {
+  const parts: PropBox[] = [];
+  let from = -WIRE_HALF;
+  for (let x = -WIRE_HALF + 1; x <= WIRE_HALF + 1; x += 1) {
+    if (x <= WIRE_HALF && wireSagAt(x) === wireSagAt(from)) continue;
+    const y = WIRE_Y - wireSagAt(from);
+    parts.push(box(DARK_STEEL, [from, y, z], [x - 1, y, z]));
+    from = x;
+  }
+  return parts;
+};
+
+/** Three-strand overhead catenary wire span stretched pole-to-pole via `stretchX`. */
+export const buildUtilityWire = (): VoxelGrid =>
+  voxels(0.12, [wireStrand(-5), wireStrand(0), wireStrand(5)]);
 
 /** Angled striped fabric canopy mounted along ground-floor shopfront eaves. */
 export const buildShopAwning = (): VoxelGrid =>

@@ -30,6 +30,7 @@ const MODERN_PHASE2_PROPS = [
   'urban_trash_bin',
   'cafe_table_set',
   'utility_pole',
+  'utility_wire',
   'shop_awning',
   'neon_sign_vertical',
   'neon_sign_horizontal',
@@ -45,6 +46,7 @@ const EMISSIVE_PHASE2_PROPS: readonly WorldPropAsset[] = [
 ];
 
 const HANGING_PHASE2_PROPS: readonly WorldPropAsset[] = [
+  'utility_wire',
   'shop_awning',
   'neon_sign_vertical',
   'neon_sign_horizontal',
@@ -233,6 +235,7 @@ const run = async (): Promise<void> => {
     'bus_shelter',
     'urban_trash_bin',
     'utility_pole',
+    'utility_wire',
     'shop_awning',
     'neon_sign_vertical',
     'neon_sign_horizontal',
@@ -312,6 +315,29 @@ const run = async (): Promise<void> => {
           placementsOverlap(box, door),
           false,
           `${s.name}:${prop.id} (${prop.asset}) blocks building doorway`,
+        );
+      }
+    }
+
+    // Every emitted utility_wire span connects two actual accepted utility_pole positions.
+    const poles = village.props.filter((p) => p.asset === 'utility_pole');
+    const wires = village.props.filter((p) => p.asset === 'utility_wire');
+    const wireBaseHalf = propSpecOf('utility_wire').half[0];
+    for (const wire of wires) {
+      const halfSpan = wireBaseHalf * (wire.stretchX ?? 1);
+      const rad = (wire.facingDeg * Math.PI) / 180;
+      const [dx, dz] = [Math.cos(rad) * halfSpan, -Math.sin(rad) * halfSpan];
+      const ends = [
+        [wire.position[0] - dx, wire.position[2] - dz],
+        [wire.position[0] + dx, wire.position[2] + dz],
+      ] as const;
+      for (const [ex, ez] of ends) {
+        const nearest = Math.min(
+          ...poles.map((p) => Math.hypot(p.position[0] - ex, p.position[2] - ez)),
+        );
+        assert.ok(
+          nearest <= 0.15,
+          `${s.name}:${wire.id} end (${ex.toFixed(2)}, ${ez.toFixed(2)}) must attach to an accepted utility_pole (nearest=${nearest.toFixed(2)}m)`,
         );
       }
     }
