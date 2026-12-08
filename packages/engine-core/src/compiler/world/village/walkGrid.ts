@@ -187,7 +187,11 @@ class SettlementWalk implements VillageWalk {
   }
 
   isOpen(cell: number): boolean {
-    return cell >= 0 && this.open[cell] === 1;
+    return cell >= 0 && cell < this.open.length && this.open[cell] === 1;
+  }
+
+  private canUse(cell: number, within?: ReadonlySet<number>): boolean {
+    return this.isOpen(cell) && (!within || within.has(cell));
   }
 
   isPaved(cell: number): boolean {
@@ -232,6 +236,7 @@ class SettlementWalk implements VillageWalk {
   }
 
   patchFrom(seed: number, within?: ReadonlySet<number>): ReadonlySet<number> {
+    if (!this.canUse(seed, within)) return new Set();
     const patch = new Set([seed]);
     // A Set visits members added while it is iterated, so it is its own queue.
     for (const cell of patch) {
@@ -245,6 +250,7 @@ class SettlementWalk implements VillageWalk {
   }
 
   pathTo(from: number, goal: number, within?: ReadonlySet<number>): readonly number[] | null {
+    if (!this.canUse(from, within) || !this.canUse(goal, within)) return null;
     const { dist, next, heap } = this;
     dist.fill(Infinity);
     heap.clear();

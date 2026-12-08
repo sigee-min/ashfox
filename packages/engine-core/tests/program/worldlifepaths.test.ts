@@ -131,6 +131,37 @@ const testSearchesAreIndependent = (world: WorldProduct, s: WorldCompiledSettlem
   assert.deepEqual([...walk.patchFrom(home, new Set([home, far]))], [home]);
 };
 
+/** Closed, out-of-grid, and excluded seeds or endpoints fail closed without leaking a walk. */
+const testInvalidSeedsAndEndpoints = (world: WorldProduct, s: WorldCompiledSettlement): void => {
+  const walk = createVillageWalk(world, s);
+  const home = s.placements
+    .flatMap(({ doorThreshold: d }) => (d ? [walk.cellAt(d[0], d[1])] : []))
+    .find((d) => walk.isOpen(d))!;
+  const far = [...walk.patchFrom(home)].find((c) => c !== home)!;
+  const adjacent = walk.pathTo(home, far)![1]!;
+  const built = s.placements[0]!.position;
+  const closed = walk.cellAt(built[0], built[2]);
+  const sentinel = walk.cellAt(s.at[0] + s.radius + 10_000, s.at[1] + s.radius + 10_000);
+  const pastEnd = 1_000_000;
+  assert.ok(closed >= 0 && !walk.isOpen(closed), 'building interior cell is in-bounds and closed');
+  assert.equal(sentinel, -1, 'out-of-grid coordinates return the -1 sentinel');
+  assert.equal(walk.isOpen(pastEnd), false);
+  assert.deepEqual(walk.pathTo(home, home), [home]);
+  assert.deepEqual(walk.pathTo(home, home, new Set([home])), [home]);
+  assert.deepEqual(walk.pathTo(home, adjacent, new Set([home, adjacent])), [home, adjacent]);
+  for (const invalid of [closed, sentinel, pastEnd]) {
+    assert.equal(walk.patchFrom(invalid).size, 0);
+    assert.equal(walk.patchFrom(invalid, new Set([invalid, home])).size, 0);
+    assert.equal(walk.pathTo(invalid, invalid), null);
+    assert.equal(walk.pathTo(invalid, home), null);
+    assert.equal(walk.pathTo(home, invalid), null);
+  }
+  assert.equal(walk.patchFrom(home, new Set([adjacent])).size, 0);
+  assert.equal(walk.pathTo(home, adjacent, new Set([home])), null);
+  assert.equal(walk.pathTo(home, adjacent, new Set([adjacent])), null);
+  assert.equal(walk.pathTo(home, home, new Set([adjacent])), null);
+};
+
 const city = compileTestWorld(
   parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'),
   {},
@@ -144,5 +175,6 @@ for (const s of crowded) {
   testOnlyChosenWalksAreSearched(city, s);
   testOnlyChosenWalksAreSearched(city, { ...s, regime: 'modern_urban' });
   testSearchesAreIndependent(city, s);
+  testInvalidSeedsAndEndpoints(city, s);
 }
 console.log('worldlifepaths tests ok');
