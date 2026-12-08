@@ -2,7 +2,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../compiler/world/noise';
 import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 
-export type HorizonRgb = readonly [number, number, number];
+type HorizonRgb = readonly [number, number, number];
 
 interface HorizonToneMesh {
   readonly positions: number[];
@@ -11,7 +11,7 @@ interface HorizonToneMesh {
   readonly indices: number[];
 }
 
-export interface HorizonPaletteAppender {
+interface HorizonPaletteAppender {
   addColor(rgb: HorizonRgb): number;
 }
 

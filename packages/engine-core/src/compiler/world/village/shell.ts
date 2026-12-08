@@ -150,7 +150,7 @@ export const wallRuns = (
 };
 
 /** What a building has standing at a world height above one point. */
-export type WallHit = 'open' | 'solid' | 'fragile';
+type WallHit = 'open' | 'solid' | 'fragile';
 
 /** Looks up the block a building has at `(wx, wy, wz)`; ropes may only be tied to `solid` ones. */
 export const buildingAt = (
