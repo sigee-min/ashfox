@@ -374,4 +374,60 @@ const boxContainsPoint = (
   );
 }
 
+// Regression (#426): finite far-away box with small cell count must route to fallback without hanging
+{
+  const farMin = 1e17;
+  const farMax = 1e17 + 16;
+  const farBoxes: GreedyCluster[] = [
+    { boneGroup: '__static__', box: { min: [0, 0, 0], max: [1, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [0.5, 0, 0], max: [1.5, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [10, 0, 0], max: [11, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [farMin, 0, 0], max: [farMax, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [farMin, 0, 0], max: [farMax, 1, 1] } },
+  ];
+  const mergedFarA = runGreedyMergePass(farBoxes, [], 0.02, 1.35, 1, () => false, unionTwo);
+  const mergedFarB = runGreedyMergePass(farBoxes, [], 0.02, 1.35, 1, () => false, unionTwo);
+  assert.equal(
+    mergedFarA.length,
+    3,
+    `Expected 3 merged far-away clusters, got ${mergedFarA.length}`,
+  );
+  assert.deepEqual(mergedFarA[2]!.box, { min: [farMin, 0, 0], max: [farMax, 1, 1] });
+  assert.deepEqual(mergedFarB, mergedFarA, 'Far-away box fallback merge must be deterministic');
+}
+
+// Regression (#426): crowded bucket stays sorted after survivor moves/reindexes so neighbors are found
+{
+  const crowded: GreedyCluster[] = [
+    { boneGroup: '__static__', box: { min: [1.6, 0, 0], max: [1.7, 0.1, 0.1] } },
+    { boneGroup: '__static__', box: { min: [0.15, 0, 0], max: [1.61, 0.1, 0.1] } },
+    { boneGroup: '__static__', box: { min: [-1.26, 0, 0], max: [0.14, 0.05, 0.1] } },
+    { boneGroup: '__static__', box: { min: [-1.26, 0.05, 0], max: [0.14, 0.1, 0.1] } },
+  ];
+  for (let i = 0; i < 40; i += 1) {
+    const x = 0.2 + i * 0.03;
+    crowded.push({
+      boneGroup: '__static__',
+      box: { min: [x, 0.5, 0], max: [x + 0.01, 0.6, 0.1] },
+    });
+  }
+  for (let k = crowded.length; k < 4096; k += 1) {
+    const off = 200 + k * 5;
+    crowded.push({
+      boneGroup: '__static__',
+      box: { min: [off, off, 0], max: [off + 1, off + 1, 1] },
+    });
+  }
+  const mergedCrowded = runGreedyMergePass(crowded, [], 0.02, 1.2, 1, () => false, unionTwo);
+  assert.equal(
+    mergedCrowded.length,
+    4093,
+    `Expected crowded reindexed survivor to merge with compatible neighbor, got ${mergedCrowded.length}`,
+  );
+  assert.deepEqual(mergedCrowded[0]!.box, {
+    min: [-1.26, 0, 0],
+    max: [1.7, 0.1, 0.1],
+  });
+}
+
 console.log('collider optimization regression tests ok');

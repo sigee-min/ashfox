@@ -278,7 +278,7 @@ const commitClusterMerge = (
   state.ver[a] = (state.ver[a] ?? 0) + 1;
   ctx.mergesSinceCompact += 1;
   const grid = state.grids.get(state.groups[a]!)!;
-  reindexCluster(grid, a, oldBoxA, mergedBox);
+  reindexCluster(grid, state.boxes, a, oldBoxA, mergedBox);
   const limit = Math.max(4, Math.floor(MAX_SCAN_WORK / Math.max(1, aliveCount)));
   scanClusterNeighbors(ctx, grid, a, limit, false);
 };
