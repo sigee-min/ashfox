@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as THREE from 'three';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
 import {
   loadModelGlbScene,
   type ModelEquipmentInput,
@@ -12,6 +13,7 @@ import { readAshfoxArmorMeta } from '../../../../../library/sdk/three/v185/armor
 import { collectAnchors } from '../../../../../library/sdk/three/v185/helpers';
 import { resolveRenderEquipment } from '../../../src/observe/equipment';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
+import { assertMountedPoseClearance, verifyFlushClearanceNegative } from './armorclearance';
 
 interface CaptureRunResult {
   readonly status: number | null;
@@ -90,6 +92,68 @@ const writeEquipmentGlbs = (
   return paths;
 };
 
+interface MountedSlotItem {
+  readonly slot: string;
+  readonly hostAnchor: THREE.Object3D;
+  readonly pieceRoot: THREE.Object3D;
+  readonly pieceMount: THREE.Object3D;
+}
+
+const collectMountedPieces = (
+  root: THREE.Object3D,
+  slots: Readonly<Record<string, string>>,
+  expectedRig: string,
+  expectedSetId: string,
+): MountedSlotItem[] => {
+  const hostAnchors = collectAnchors(root);
+  return Object.keys(slots).map((slot) => {
+    const hostAnchor = hostAnchors[slot];
+    assert.ok(hostAnchor, `missing host anchor for ${slot}`);
+    const pieceRoot = hostAnchor.children[0];
+    assert.ok(pieceRoot, `missing equipped armor child on ${slot}`);
+    const pieceMount = collectAnchors(pieceRoot).mount;
+    assert.ok(pieceMount, `missing anchor_mount on ${slot}`);
+    const meta = readAshfoxArmorMeta(pieceRoot, undefined, slot);
+    assert.ok(meta, `missing armor metadata on ${slot}`);
+    assert.equal(meta.rig, expectedRig, `${slot}: rig mismatch`);
+    assert.equal(meta.slot, slot, `${slot}: slot mismatch`);
+    assert.equal(meta.setId, expectedSetId, `${slot}: setId mismatch`);
+    assert.ok(meta.clearanceU >= 0.35, `${slot}: clearance_u ${meta.clearanceU} < 0.35`);
+    return { slot, hostAnchor, pieceRoot, pieceMount };
+  });
+};
+
+const assertRigClipPoses = (
+  handle: Awaited<ReturnType<typeof loadModelGlbScene>>,
+  mounted: readonly MountedSlotItem[],
+  expectedSetId: string,
+  clipName: string,
+): void => {
+  let maxBoneDisplacement = 0;
+  const basePos = new Map<string, THREE.Vector3>();
+  for (const t of [0, 0.25, 0.5]) {
+    handle.poseAt(clipName, t);
+    handle.root.updateMatrixWorld(true);
+    assertMountedPoseClearance(handle.gltfRoot, mounted, 0.35, `${expectedSetId}/${clipName}@${t}`);
+    for (const item of mounted) {
+      assertWorldAligned(
+        item.hostAnchor,
+        item.pieceMount,
+        `${expectedSetId}/${clipName}@${t}/${item.slot}`,
+      );
+      const current = new THREE.Vector3();
+      item.hostAnchor.getWorldPosition(current);
+      const initial = basePos.get(item.slot);
+      if (!initial) basePos.set(item.slot, current);
+      else maxBoneDisplacement = Math.max(maxBoneDisplacement, current.distanceTo(initial));
+    }
+  }
+  assert.ok(
+    maxBoneDisplacement > 1e-3,
+    `${expectedSetId}/${clipName}: driving bones must animate across t=0..0.5`,
+  );
+};
+
 const verifyRigTracking = async (
   hostFile: string,
   slots: Readonly<Record<string, string>>,
@@ -116,47 +180,9 @@ const verifyRigTracking = async (
   };
   const handle = await loadModelGlbScene(prepared.document, { glbMeta, equipment });
   try {
-    const hostAnchors = collectAnchors(handle.root);
-    const mounted = Object.keys(slots).map((slot) => {
-      const hostAnchor = hostAnchors[slot];
-      assert.ok(hostAnchor, `missing host anchor for ${slot}`);
-      const pieceRoot = hostAnchor.children[0];
-      assert.ok(pieceRoot, `missing equipped armor child on ${slot}`);
-      const pieceMount = collectAnchors(pieceRoot).mount;
-      assert.ok(pieceMount, `missing anchor_mount on ${slot}`);
-      const meta = readAshfoxArmorMeta(pieceRoot, undefined, slot);
-      assert.ok(meta, `missing armor metadata on ${slot}`);
-      assert.equal(meta.rig, expectedRig, `${slot}: rig mismatch`);
-      assert.equal(meta.slot, slot, `${slot}: slot mismatch`);
-      assert.equal(meta.setId, expectedSetId, `${slot}: setId mismatch`);
-      assert.ok(meta.clearanceU >= 0.35, `${slot}: clearance_u ${meta.clearanceU} < 0.35`);
-      assert.ok(meta.clearanceU >= 0.25, `${slot}: clearance_u ${meta.clearanceU} < 0.25`);
-      return { slot, hostAnchor, pieceMount };
-    });
-
+    const mounted = collectMountedPieces(handle.root, slots, expectedRig, expectedSetId);
     for (const clipName of clips) {
-      let maxBoneDisplacement = 0;
-      const basePos = new Map<string, THREE.Vector3>();
-      for (const t of [0, 0.25, 0.5]) {
-        handle.poseAt(clipName, t);
-        handle.root.updateMatrixWorld(true);
-        for (const item of mounted) {
-          assertWorldAligned(
-            item.hostAnchor,
-            item.pieceMount,
-            `${expectedSetId}/${clipName}@${t}/${item.slot}`,
-          );
-          const current = new THREE.Vector3();
-          item.hostAnchor.getWorldPosition(current);
-          const initial = basePos.get(item.slot);
-          if (!initial) basePos.set(item.slot, current);
-          else maxBoneDisplacement = Math.max(maxBoneDisplacement, current.distanceTo(initial));
-        }
-      }
-      assert.ok(
-        maxBoneDisplacement > 1e-3,
-        `${expectedSetId}/${clipName}: driving bones must animate across t=0..0.5`,
-      );
+      assertRigClipPoses(handle, mounted, expectedSetId, clipName);
     }
   } finally {
     handle.dispose();
@@ -180,10 +206,169 @@ const assertRenderPng = (
   );
 };
 
-const assertFailClosed = (result: CaptureRunResult, label: string): void => {
+const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
+  const eq = decodePngBytesRgba(equippedPng);
+  const base = decodePngBytesRgba(basePng);
+  assert.ok(eq && base, 'equipped and baseline PNGs must decode to RGBA');
+  assert.equal(eq.width, base.width, 'equipped and baseline PNG width mismatch');
+  assert.equal(eq.height, base.height, 'equipped and baseline PNG height mismatch');
+  let changed = 0;
+  for (let i = 0; i < eq.rgba.length; i += 4) {
+    const delta = Math.max(
+      Math.abs(eq.rgba[i]! - base.rgba[i]!),
+      Math.abs(eq.rgba[i + 1]! - base.rgba[i + 1]!),
+      Math.abs(eq.rgba[i + 2]! - base.rgba[i + 2]!),
+      Math.abs(eq.rgba[i + 3]! - base.rgba[i + 3]!),
+    );
+    if (delta >= minDelta) changed += 1;
+  }
+  return changed;
+};
+
+interface CaptureViewSpec {
+  readonly view: string;
+  readonly width: number;
+  readonly height: number;
+  readonly minDiffPixels: number;
+  readonly label: string;
+}
+
+const verifyEquippedViews = async (
+  runAsync: RunCli,
+  hostFile: string,
+  equipFlags: readonly string[],
+  views: readonly CaptureViewSpec[],
+  png: AssertPng,
+  countChromaticPixels: CountChroma,
+): Promise<void> => {
+  const [equippedResults, baselineResults] = await Promise.all([
+    Promise.all(views.map((v) => runAsync(['render', hostFile, '--view', v.view, ...equipFlags]))),
+    Promise.all(views.map((v) => runAsync(['render', hostFile, '--view', v.view]))),
+  ]);
+  views.forEach((v, idx) => {
+    const eq = equippedResults[idx]!;
+    const base = baselineResults[idx]!;
+    assertRenderPng(base, v.width, v.height, `${v.label} (unequipped)`, png, countChromaticPixels);
+    assertRenderPng(eq, v.width, v.height, v.label, png, countChromaticPixels);
+    const diff = countDiffPixels(eq.stdout, base.stdout);
+    assert.ok(
+      diff >= v.minDiffPixels,
+      `${v.label} must show armor-dependent pixel diff vs unequipped view (${diff} < ${v.minDiffPixels})`,
+    );
+  });
+};
+
+const parseCaptureError = (stderr: Buffer, label: string): string => {
+  const raw = stderr.toString('utf8').trim();
+  assert.ok(raw.length > 0, `${label} must emit explicit error`);
+  const payload = JSON.parse(raw) as {
+    readonly ok?: unknown;
+    readonly error?: { readonly code?: unknown; readonly message?: unknown };
+  };
+  assert.equal(payload.ok, false, `${label} stderr payload must report ok: false`);
+  assert.equal(
+    payload.error?.code,
+    'capture.render',
+    `${label} must fail in capture.render, got ${String(payload.error?.code)}`,
+  );
+  assert.equal(typeof payload.error?.message, 'string', `${label} must include error message`);
+  const message = payload.error.message as string;
+  if (!message.startsWith('{')) return message;
+  const cdp = JSON.parse(message) as { readonly text?: unknown };
+  return typeof cdp.text === 'string' ? cdp.text : message;
+};
+
+const assertFailClosed = (result: CaptureRunResult, label: string, expectedError: string): void => {
   assert.notEqual(result.status, 0, `${label} must fail closed`);
   assert.equal(result.stdout.length, 0, `${label} must emit no image bytes on error`);
-  assert.ok(result.stderr.toString().trim().length > 0, `${label} must emit explicit error`);
+  const message = parseCaptureError(result.stderr, label);
+  assert.ok(
+    message.includes(expectedError),
+    `${label} expected "${expectedError}", got: ${message}`,
+  );
+};
+
+const KNIGHT_CAPTURE_VIEWS: readonly CaptureViewSpec[] = [
+  {
+    view: 'turnaround',
+    width: 1024,
+    height: 1024,
+    minDiffPixels: 2000,
+    label: 'knight_plate turnaround',
+  },
+  {
+    view: 'walk_flipbook',
+    width: 512,
+    height: 512,
+    minDiffPixels: 500,
+    label: 'knight_plate walk flipbook',
+  },
+  {
+    view: 'attack_flipbook',
+    width: 512,
+    height: 512,
+    minDiffPixels: 500,
+    label: 'knight_plate attack flipbook',
+  },
+];
+
+const BARDING_CAPTURE_VIEWS: readonly CaptureViewSpec[] = [
+  {
+    view: 'turnaround',
+    width: 1024,
+    height: 1024,
+    minDiffPixels: 2000,
+    label: 'war_barding turnaround',
+  },
+  {
+    view: 'walk_flipbook',
+    width: 512,
+    height: 512,
+    minDiffPixels: 500,
+    label: 'war_barding walk flipbook',
+  },
+  {
+    view: 'gallop_flipbook',
+    width: 512,
+    height: 512,
+    minDiffPixels: 500,
+    label: 'war_barding gallop flipbook',
+  },
+];
+
+const verifyCrossRigNegatives = async (runAsync: RunCli): Promise<void> => {
+  const [negSaddleOnHuman, negGauntletOnHorse, negChanfronOnHuman, negHelmOnHorse] =
+    await Promise.all([
+      runAsync(['render', FOOTMAN, '--equip', `armor_saddle=${armorPath('war_barding_saddle')}`]),
+      runAsync([
+        'render',
+        WAR_HORSE,
+        '--equip',
+        `armor_hand_l=${armorPath('knight_plate_gauntlet_l')}`,
+      ]),
+      runAsync(['render', FOOTMAN, '--equip', `armor_head=${armorPath('war_barding_chanfron')}`]),
+      runAsync(['render', WAR_HORSE, '--equip', `armor_head=${armorPath('knight_plate_helm')}`]),
+    ]);
+  assertFailClosed(
+    negSaddleOnHuman,
+    'war_barding_saddle on sellsword_footman',
+    'AshfoxEquipError: Unknown socket "armor_saddle": the rig declares no anchor or socket with that id.',
+  );
+  assertFailClosed(
+    negGauntletOnHorse,
+    'knight_plate_gauntlet_l on war_horse',
+    'AshfoxEquipError: Unknown socket "armor_hand_l": the rig declares no anchor or socket with that id.',
+  );
+  assertFailClosed(
+    negChanfronOnHuman,
+    'war_barding_chanfron on sellsword_footman',
+    'AshfoxEquipError: Armor rig mismatch on socket "armor_head": piece targets "QuadrupedRig", but host rig is "BipedRig".',
+  );
+  assertFailClosed(
+    negHelmOnHorse,
+    'knight_plate_helm on war_horse',
+    'AshfoxEquipError: Armor rig mismatch on socket "armor_head": piece targets "BipedRig", but host rig is "QuadrupedRig".',
+  );
 };
 
 export const testFlagshipArmorCapture = async (
@@ -191,6 +376,7 @@ export const testFlagshipArmorCapture = async (
   png: AssertPng,
   countChromaticPixels: CountChroma,
 ): Promise<void> => {
+  verifyFlushClearanceNegative();
   const glbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-armor-glbs-'));
   try {
     const knightGlbs = await verifyRigTracking(
@@ -209,72 +395,23 @@ export const testFlagshipArmorCapture = async (
       ['quad_walk', 'quad_gallop'],
       glbDir,
     );
-
-    const knightEquip = equipArgs(knightGlbs);
-    const bardingEquip = equipArgs(bardingGlbs);
-
-    const [knightTurnaround, knightWalk, knightAttack] = await Promise.all([
-      runAsync(['render', FOOTMAN, '--view', 'turnaround', ...knightEquip]),
-      runAsync(['render', FOOTMAN, '--view', 'walk_flipbook', ...knightEquip]),
-      runAsync(['render', FOOTMAN, '--view', 'attack_flipbook', ...knightEquip]),
-    ]);
-    assertRenderPng(
-      knightTurnaround,
-      1024,
-      1024,
-      'knight_plate turnaround',
+    await verifyEquippedViews(
+      runAsync,
+      FOOTMAN,
+      equipArgs(knightGlbs),
+      KNIGHT_CAPTURE_VIEWS,
       png,
       countChromaticPixels,
     );
-    assertRenderPng(knightWalk, 512, 512, 'knight_plate walk flipbook', png, countChromaticPixels);
-    assertRenderPng(
-      knightAttack,
-      512,
-      512,
-      'knight_plate attack flipbook',
+    await verifyEquippedViews(
+      runAsync,
+      WAR_HORSE,
+      equipArgs(bardingGlbs),
+      BARDING_CAPTURE_VIEWS,
       png,
       countChromaticPixels,
     );
-
-    const [bardingTurnaround, bardingWalk, bardingGallop] = await Promise.all([
-      runAsync(['render', WAR_HORSE, '--view', 'turnaround', ...bardingEquip]),
-      runAsync(['render', WAR_HORSE, '--view', 'walk_flipbook', ...bardingEquip]),
-      runAsync(['render', WAR_HORSE, '--view', 'gallop_flipbook', ...bardingEquip]),
-    ]);
-    assertRenderPng(
-      bardingTurnaround,
-      1024,
-      1024,
-      'war_barding turnaround',
-      png,
-      countChromaticPixels,
-    );
-    assertRenderPng(bardingWalk, 512, 512, 'war_barding walk flipbook', png, countChromaticPixels);
-    assertRenderPng(
-      bardingGallop,
-      512,
-      512,
-      'war_barding gallop flipbook',
-      png,
-      countChromaticPixels,
-    );
-
-    const [negSaddleOnHuman, negGauntletOnHorse, negChanfronOnHuman, negHelmOnHorse] =
-      await Promise.all([
-        runAsync(['render', FOOTMAN, '--equip', `armor_saddle=${armorPath('war_barding_saddle')}`]),
-        runAsync([
-          'render',
-          WAR_HORSE,
-          '--equip',
-          `armor_hand_l=${armorPath('knight_plate_gauntlet_l')}`,
-        ]),
-        runAsync(['render', FOOTMAN, '--equip', `armor_head=${armorPath('war_barding_chanfron')}`]),
-        runAsync(['render', WAR_HORSE, '--equip', `armor_head=${armorPath('knight_plate_helm')}`]),
-      ]);
-    assertFailClosed(negSaddleOnHuman, 'war_barding_saddle on sellsword_footman');
-    assertFailClosed(negGauntletOnHorse, 'knight_plate_gauntlet_l on war_horse');
-    assertFailClosed(negChanfronOnHuman, 'war_barding_chanfron on sellsword_footman');
-    assertFailClosed(negHelmOnHorse, 'knight_plate_helm on war_horse');
+    await verifyCrossRigNegatives(runAsync);
   } finally {
     fs.rmSync(glbDir, { recursive: true, force: true });
   }
