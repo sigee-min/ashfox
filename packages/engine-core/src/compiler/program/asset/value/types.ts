@@ -1,6 +1,8 @@
 import { freeze } from '../../../../immutable';
 import type { ProgramUnit } from '../../../../project/program/syntax/contract';
 import {
+  ASSET_VECTOR_SHAPES,
+  assetVectorDescriptor,
   type AssetExpressionScalarType,
   type AssetExpressionType,
   type AssetScalarUnit,
@@ -26,29 +28,10 @@ export type AssetTypeInfo =
       readonly type: 'bool' | 'color' | 'string';
     }>;
 
-const vectorEntry = (
-  type: AssetVectorValueType,
-  arity: 2 | 3 | 4,
-  component: AssetVectorComponentType,
-): readonly [AssetVectorValueType, AssetTypeInfo] => [
-  type,
-  freeze({ kind: 'vector', arity, component, type }),
-];
-
-const VECTOR_INFO: ReadonlyMap<AssetVectorValueType, AssetTypeInfo> = new Map([
-  vectorEntry('vec2<unit>', 2, 'unit'),
-  vectorEntry('vec2<ratio>', 2, 'ratio'),
-  vectorEntry('vec2<texel>', 2, 'texel'),
-  vectorEntry('vec3<unit>', 3, 'unit'),
-  vectorEntry('vec3<degree>', 3, 'degree'),
-  vectorEntry('vec3<ratio>', 3, 'ratio'),
-  vectorEntry('texel_rect', 4, 'texel'),
-]);
-
 const describeAssetType = (type: AssetExpressionType): AssetTypeInfo | null => {
   if (type === 'bool' || type === 'color' || type === 'string') return freeze({ kind: type, type });
-  const vector = VECTOR_INFO.get(type as AssetVectorValueType);
-  if (vector !== undefined) return vector;
+  const vector = assetVectorDescriptor(type);
+  if (vector !== null) return vector;
   if (type === 'integer') return freeze({ kind: 'scalar', unit: 'plain', integral: true, type });
   if (type === 'plain') return freeze({ kind: 'scalar', unit: 'plain', integral: false, type });
   const units: readonly ProgramUnit[] = ['unit', 'texel', 'degree', 'second', 'ratio'];
@@ -64,9 +47,9 @@ export const assetVectorType = (
   arity: number,
   component: AssetVectorComponentType,
 ): AssetVectorValueType | null => {
-  for (const [type, info] of VECTOR_INFO) {
-    if (info.kind === 'vector' && info.arity === arity && info.component === component) {
-      return type;
+  for (const shape of ASSET_VECTOR_SHAPES) {
+    if (shape.arity === arity && shape.component === component) {
+      return shape.type;
     }
   }
   return null;
