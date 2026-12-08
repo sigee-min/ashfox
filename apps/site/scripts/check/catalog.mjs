@@ -1,16 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import landingCatalog from '../../../../scripts/landing/catalog.js';
 import { exists, walk } from './fs.mjs';
 
-const EXPECTED_DOMAIN_COUNTS = {
-  model: 70,
-  structure: 15,
-  world: 3,
-  vfx: 24,
-  sprite: 11,
-  tile: 3,
-  sound: 30,
-};
+const { ASSET_CATALOG, CATALOG_DOMAIN_COUNTS } = landingCatalog;
 
 const VALID_STD_DOMAINS = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
 const VERSION_QUERY_PATTERN = /\?v=[a-f0-9]{12}$/;
@@ -115,8 +108,8 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     return;
   }
   const catalogEntries = JSON.parse(await readFile(catalogPath, 'utf8'));
-  if (catalogEntries.length !== 156) {
-    failures.push(`Expected 156 catalog entries, got ${catalogEntries.length}`);
+  if (catalogEntries.length !== ASSET_CATALOG.length) {
+    failures.push(`Expected ${ASSET_CATALOG.length} catalog entries, got ${catalogEntries.length}`);
   }
   const actualDomainCounts = {};
   await Promise.all(
@@ -124,7 +117,7 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
       checkCatalogEntry(entry, outputRoot, actualDomainCounts, failures),
     ),
   );
-  for (const [domain, expectedCount] of Object.entries(EXPECTED_DOMAIN_COUNTS)) {
+  for (const [domain, expectedCount] of Object.entries(CATALOG_DOMAIN_COUNTS)) {
     if ((actualDomainCounts[domain] || 0) !== expectedCount) {
       failures.push(
         `Expected ${expectedCount} ${domain} catalog entries, got ${actualDomainCounts[domain] || 0}`,

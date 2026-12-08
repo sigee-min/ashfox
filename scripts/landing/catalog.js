@@ -21,17 +21,31 @@ const mapSoundEntry = ([id, genre, category, featured, en, ko, enSum, koSum, tag
   tags: ['stereo', 'wav', genre, ...tags],
 });
 
+const MODEL_ENTRIES = [...CORE_MODEL_ENTRIES, ...PROP_MODEL_ENTRIES, ...SELLSWORDS_MODEL_ENTRIES];
+const SOUND_ENTRIES = [...CORE_SOUND_ROWS, ...EFFECT_SOUND_ROWS, ...THORNHOLD_SOUND_ROWS].map(
+  mapSoundEntry,
+);
+
+/** Expected catalog counts per domain, derived from the canonical catalog registry. */
+const CATALOG_DOMAIN_COUNTS = Object.freeze({
+  model: MODEL_ENTRIES.length,
+  structure: STRUCTURE_ENTRIES.length,
+  world: WORLD_ENTRIES.length,
+  vfx: VFX_ENTRIES.length,
+  sprite: SPRITE_ENTRIES.length,
+  tile: TILE_ENTRIES.length,
+  sound: SOUND_ENTRIES.length,
+});
+
 /** Editorial UI metadata only; compiler paths, files, and metadata derive during landing build. */
 const ASSET_CATALOG = [
-  ...CORE_MODEL_ENTRIES,
-  ...PROP_MODEL_ENTRIES,
-  ...SELLSWORDS_MODEL_ENTRIES,
+  ...MODEL_ENTRIES,
   ...STRUCTURE_ENTRIES,
   ...WORLD_ENTRIES,
   ...VFX_ENTRIES,
   ...SPRITE_ENTRIES,
   ...TILE_ENTRIES,
-  ...[...CORE_SOUND_ROWS, ...EFFECT_SOUND_ROWS, ...THORNHOLD_SOUND_ROWS].map(mapSoundEntry),
+  ...SOUND_ENTRIES,
 ];
 
-module.exports = { ASSET_CATALOG };
+module.exports = { ASSET_CATALOG, CATALOG_DOMAIN_COUNTS };
