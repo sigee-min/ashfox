@@ -18,6 +18,7 @@ const ENGINE_TEST_WEIGHTS = {
   'program/structure.test.ts': 17,
   'project/directory.test.ts': 12,
   'program/worldgltf.test.ts': 12,
+  'program/worldregions.test.ts': 12,
   'program/perfhotloop.test.ts': 11,
   'program/lod.test.ts': 8,
   'audit/handgrip.test.ts': 7,
