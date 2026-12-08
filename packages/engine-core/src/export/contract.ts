@@ -1,6 +1,6 @@
 import { EXPORT_BUNDLE_SCHEMA_VERSION as CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION } from '@ashfox/internal-contracts';
 
-import type { BlobRef, JsonValue, ProjectId, Revision } from '../model';
+import type { BlobRef, ProjectId, Revision } from '../model';
 import type { AssetBuildIdentity } from '../project/asset';
 import type { InvariantFinding } from '../validation/contract';
 
@@ -13,12 +13,11 @@ export type ExportFileRole =
   'model' | 'blockstate' | 'geometry' | 'animation' | 'texture' | 'buffer' | 'manifest';
 
 export interface JsonExportFile {
-  kind: 'json';
-  role: ExportFileRole;
-  path: string;
-  contentType: 'application/json' | 'model/gltf+json';
-  data: JsonValue;
-  text: string;
+  readonly kind: 'json';
+  readonly role: ExportFileRole;
+  readonly path: string;
+  readonly contentType: 'application/json' | 'model/gltf+json';
+  readonly text: string;
 }
 
 export interface BlobCopyExportFile {

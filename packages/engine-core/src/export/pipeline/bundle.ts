@@ -1,4 +1,4 @@
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
@@ -7,7 +7,7 @@ import { canonicalJsonString } from '../../canonicalJson';
 import { createCompactJsonExportFile } from '../json';
 import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
-import { sha256ByteDigest } from '../../provenance/digest';
+import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 
@@ -91,14 +91,17 @@ const emittedFileLineage = (file: ExportFile) => {
       sha256: file.source.contentHash,
       byteLength: file.source.byteLength ?? null,
     });
-  const bytes = file.kind === 'binary' ? file.data : encodeUtf8(file.text);
+  const { sha256, byteLength } =
+    file.kind === 'binary'
+      ? { sha256: sha256ByteDigest(file.data), byteLength: file.data.byteLength }
+      : sha256Utf8Summary(file.text);
   return Object.freeze({
     kind: file.kind,
     role: file.role,
     path: file.path,
     contentType: file.contentType,
-    sha256: sha256ByteDigest(bytes),
-    byteLength: bytes.byteLength,
+    sha256,
+    byteLength,
   });
 };
 
@@ -114,12 +117,11 @@ const snapshotExportFile = (file: ExportFile): ExportFile => {
       source: Object.freeze({ ...file.source }),
     });
   return Object.freeze({
-    ...file,
-    data: snapshotExportData(
-      file.data,
-      'export.file.data',
-      'Export JSON file data snapshot failed.',
-    ),
+    kind: file.kind,
+    role: file.role,
+    path: file.path,
+    contentType: file.contentType,
+    text: file.text,
   });
 };
 
@@ -228,15 +230,14 @@ export const createExportBundle = (
   findings: readonly InvariantFinding[],
   content: ExportBundleContent,
 ): ExportBundle => {
-  assertUniqueContentPaths(content.files);
+  const contentFiles = content.files.map(snapshotExportFile);
+  assertUniqueContentPaths(contentFiles);
   const target = Object.isFrozen(content.target)
     ? content.target
     : Object.freeze({ ...content.target });
-  const lineage = buildBundleLineage(document, build, content, target);
-  const lineageFile = snapshotExportFile(
-    createCompactJsonExportFile('manifest', 'ashfox-lineage.json', lineage),
-  );
-  const files = Object.freeze([...content.files.map(snapshotExportFile), lineageFile]);
+  const lineage = buildBundleLineage(document, build, { ...content, files: contentFiles }, target);
+  const lineageFile = createCompactJsonExportFile('manifest', 'ashfox-lineage.json', lineage);
+  const files = Object.freeze([...contentFiles, lineageFile]);
   const bundle: ExportBundle = Object.freeze({
     schemaVersion: EXPORT_BUNDLE_SCHEMA_VERSION,
     projectId: document.id,
@@ -282,8 +283,7 @@ const hasValidLineageManifest = (bundle: ExportBundle): boolean => {
   return (
     manifests.length === 1 &&
     manifests[0]?.kind === 'json' &&
-    manifests[0].text === canonicalJsonString(manifests[0].data) &&
-    JSON.stringify(manifests[0].data) === JSON.stringify(bundle.lineage)
+    manifests[0].text === canonicalJsonString(bundle.lineage)
   );
 };
 
@@ -299,17 +299,17 @@ const contentFileMatchesLineage = (
   ) {
     return false;
   }
-  if (file.kind === 'json' && file.text !== canonicalJsonString(file.data)) {
-    return false;
-  }
   if (file.kind === 'blob-copy') {
     return (
       entry.sha256 === file.source.contentHash &&
       entry.byteLength === (file.source.byteLength ?? null)
     );
   }
-  const bytes = file.kind === 'binary' ? file.data : encodeUtf8(file.text);
-  return entry.sha256 === sha256ByteDigest(bytes) && entry.byteLength === bytes.byteLength;
+  if (file.kind === 'json') {
+    const { sha256, byteLength } = sha256Utf8Summary(file.text);
+    return entry.sha256 === sha256 && entry.byteLength === byteLength;
+  }
+  return entry.sha256 === sha256ByteDigest(file.data) && entry.byteLength === file.data.byteLength;
 };
 
 const hasValidContentFiles = (bundle: ExportBundle): boolean => {

@@ -1,5 +1,3 @@
-import { encodeUtf8 } from '@ashfox/internal-contracts';
-
 const SHA_256_ROUND_CONSTANTS = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -15,14 +13,23 @@ const HEX_CHARS = '0123456789abcdef';
 const SCRATCH_STATE = new Uint32Array(8);
 const SCRATCH_WORDS = new Uint32Array(64);
 const SCRATCH_TAIL = new Uint8Array(128);
+const SCRATCH_UTF8 = new Uint8Array(4096);
+const UTF8_STREAM_ENCODER = new TextEncoder();
+const UTF8_CHUNK_CHARS = 1024;
 
 type Sha256ByteHasher = (bytes: Uint8Array) => string;
+type Sha256TextHasher = (text: string) => { readonly hex: string; readonly byteLength: number };
 
 const fastByteHasher: { fn: Sha256ByteHasher | null } = { fn: null };
+const fastTextHasher: { fn: Sha256TextHasher | null } = { fn: null };
 
 /** Registers a host-provided fast SHA-256 hex digest hook (e.g. Node `node:crypto`). */
-export const registerSha256ByteHasher = (hasher: Sha256ByteHasher): void => {
+export const registerSha256ByteHasher = (
+  hasher: Sha256ByteHasher,
+  textHasher?: Sha256TextHasher,
+): void => {
   fastByteHasher.fn = hasher;
+  fastTextHasher.fn = textHasher ?? null;
 };
 
 const initSha256State = (state: Uint32Array): void => {
@@ -146,4 +153,44 @@ export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
   return formatSha256Hex(SCRATCH_STATE);
 };
 
-export const sha256Digest = (value: string): string => sha256ByteDigest(encodeUtf8(value));
+const nextUtf8ChunkEnd = (value: string, start: number): number => {
+  const end = Math.min(start + UTF8_CHUNK_CHARS, value.length);
+  if (end >= value.length) return end;
+  const code = value.charCodeAt(end - 1);
+  if (code < 0xd800 || code > 0xdbff) return end;
+  const next = value.charCodeAt(end);
+  return next >= 0xdc00 && next <= 0xdfff ? end + 1 : end;
+};
+
+/** Computes SHA-256 and exact UTF-8 byte length of a string using fixed-size scratch buffers. */
+export const sha256Utf8Summary = (
+  value: string,
+): { readonly sha256: string; readonly byteLength: number } => {
+  if (fastTextHasher.fn !== null) {
+    const result = fastTextHasher.fn(value);
+    return { sha256: `sha256:${result.hex}`, byteLength: result.byteLength };
+  }
+  initSha256State(SCRATCH_STATE);
+  let pending = 0;
+  let totalBytes = 0;
+  let offset = 0;
+  while (offset < value.length) {
+    const end = nextUtf8ChunkEnd(value, offset);
+    const { written } = UTF8_STREAM_ENCODER.encodeInto(
+      value.slice(offset, end),
+      SCRATCH_UTF8.subarray(pending),
+    );
+    offset = end;
+    totalBytes += written;
+    const total = pending + written;
+    const complete = total & ~63;
+    if (complete > 0) compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_UTF8, complete);
+    pending = total - complete;
+    if (pending > 0 && complete > 0) SCRATCH_UTF8.copyWithin(0, complete, total);
+  }
+  const paddedLength = buildSha256Tail(SCRATCH_UTF8, 0, pending, totalBytes);
+  compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_TAIL, paddedLength);
+  return { sha256: formatSha256Hex(SCRATCH_STATE), byteLength: totalBytes };
+};
+
+export const sha256Digest = (value: string): string => sha256Utf8Summary(value).sha256;
