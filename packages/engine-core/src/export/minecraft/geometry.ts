@@ -1,5 +1,4 @@
 import { add3 } from '../../math/vec3';
-import { compareText } from '@ashfox/internal-contracts';
 import {
   CUBE_FACE_DIRECTIONS,
   type BoneNode,
@@ -14,8 +13,8 @@ import {
   canonicalMinecraftRotation,
 } from '../../model';
 import { cubeGeometryPivot, cubeGeometryRotation, cubeUnrotatedBounds } from '../../model';
-import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion, type CubeFaceOcclusion } from '../occlusion/cube';
+import { buildVisibleChildIndex, type VisibleChildIndex } from './childIndex';
 import { canonicalPlaneTextureUvTransform, lowerCanonicalPlane } from './plane';
 import { computeMinecraftVisibleBounds } from './visibleBounds';
 
@@ -231,32 +230,16 @@ const factorCubeDefaults = (
   };
 };
 
-const sortedVisibleChildren = <T extends CubeNode | PlaneNode | LocatorNode>(
-  document: ProjectDocument,
-  kind: T['kind'],
-  parentId: string | null,
-  visibleNodeIds: ReadonlySet<string>,
-): T[] =>
-  Object.values(document.scene.nodes)
-    .filter(
-      (node): node is T =>
-        node.kind === kind && visibleNodeIds.has(node.id) && node.parentId === parentId,
-    )
-    .sort((left, right) => compareText(left.id, right.id));
-
 const compileBoneElements = (
-  document: ProjectDocument,
+  index: VisibleChildIndex,
   parentId: string | null,
-  visibleNodeIds: ReadonlySet<string>,
   occlusion: CubeFaceOcclusion,
 ) => {
-  const cubes = sortedVisibleChildren<CubeNode>(document, 'cube', parentId, visibleNodeIds).map(
-    (cube) => compileCube(cube, occlusion),
-  );
-  const planes = sortedVisibleChildren<PlaneNode>(document, 'plane', parentId, visibleNodeIds).map(
-    compilePlane,
-  );
-  return factorCubeDefaults([...cubes, ...planes]);
+  const children = index.childrenOf(parentId);
+  return factorCubeDefaults([
+    ...children.cubes.map((cube) => compileCube(cube, occlusion)),
+    ...children.planes.map(compilePlane),
+  ]);
 };
 
 const compileBoneTransform = (
@@ -283,7 +266,7 @@ const compileBoneTransform = (
 const compileBone = (
   document: ProjectDocument,
   bone: BoneNode,
-  visibleNodeIds: ReadonlySet<string>,
+  index: VisibleChildIndex,
   occlusion: CubeFaceOcclusion,
 ): MinecraftGeometryBone => {
   if (
@@ -293,13 +276,10 @@ const compileBone = (
     throw new RangeError(`Bone ${bone.id} has an invalid canonical frame.`);
   }
   const parent = bone.parentId === null ? undefined : document.scene.nodes[bone.parentId];
-  const factored = compileBoneElements(document, bone.id, visibleNodeIds, occlusion);
-  const locatorEntries = sortedVisibleChildren<LocatorNode>(
-    document,
-    'locator',
-    bone.id,
-    visibleNodeIds,
-  ).map((locator) => [locator.name, compileCompactLocator(locator)] as const);
+  const factored = compileBoneElements(index, bone.id, occlusion);
+  const locatorEntries = index
+    .childrenOf(bone.id)
+    .locators.map((locator) => [locator.name, compileCompactLocator(locator)] as const);
 
   return {
     name: bone.name,
@@ -312,11 +292,10 @@ const compileBone = (
 };
 
 const createLooseBone = (
-  document: ProjectDocument,
-  visibleNodeIds: ReadonlySet<string>,
+  index: VisibleChildIndex,
   occlusion: CubeFaceOcclusion,
 ): MinecraftGeometryBone | null => {
-  const factored = compileBoneElements(document, null, visibleNodeIds, occlusion);
+  const factored = compileBoneElements(index, null, occlusion);
   if (factored.cubes.length === 0) return null;
   return {
     name: 'ashfox_root',
@@ -329,15 +308,12 @@ export const buildMinecraftGeometry = (
   document: ProjectDocument,
   options: MinecraftGeometryCompileOptions,
 ): MinecraftGeometryFile => {
-  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
+  const index = buildVisibleChildIndex(document);
   const occlusion = compileOpaqueCubeFaceOcclusion(document, {
     groupLooseCubes: true,
   });
-  const bones = Object.values(document.scene.nodes)
-    .filter((node): node is BoneNode => node.kind === 'bone' && visibleNodeIds.has(node.id))
-    .sort((left, right) => compareText(left.id, right.id))
-    .map((bone) => compileBone(document, bone, visibleNodeIds, occlusion));
-  const looseBone = createLooseBone(document, visibleNodeIds, occlusion);
+  const bones = index.bones.map((bone) => compileBone(document, bone, index, occlusion));
+  const looseBone = createLooseBone(index, occlusion);
   if (looseBone) bones.unshift(looseBone);
   // An explicit profile override wins; otherwise derive from emitted geometry.
   const visibleBounds = options.visibleBounds ?? computeMinecraftVisibleBounds(bones);
