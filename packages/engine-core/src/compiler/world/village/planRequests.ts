@@ -63,6 +63,7 @@ const makePlacementEntry = (
       ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
     },
     doorThreshold: door,
+    ...(req.structureRef ? { structureRef: req.structureRef } : {}),
     span: req.span,
     ...(parcelId ? { parcelId } : {}),
   };

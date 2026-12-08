@@ -4,17 +4,21 @@ import type {
   WorldCompiledCave,
   WorldCompiledRoad,
   WorldCompiledSettlement,
+  WorldStructureCatalog,
   WorldZ3BlockColumn,
   WorldZ3CivilBlocks,
   WorldZ3TileRole,
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
+import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { gridWorldCoord, sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
 import { collectRoadSlopeBlocks } from './roadSlabs';
+import { missingDoorSteps } from './village/facade';
 
 interface CivilBlocksInput {
   readonly settlements: readonly WorldCompiledSettlement[];
+  readonly structures?: WorldStructureCatalog;
   readonly bridges: readonly WorldCompiledBridge[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly caves?: readonly WorldCompiledCave[];
@@ -195,6 +199,25 @@ const isTreadReachable = (
 ): boolean =>
   AROUND.every(([x, z]) => colY(t.x + x, t.z + z) >= t.y || laid.has(`${t.x + x},${t.z + z}`));
 
+const pushTread = (
+  t: WorldZ3VoxelStep,
+  tile: WorldZ3TileRole,
+  stairs: WorldZ3VoxelStep[],
+  blocks: WorldZ3VoxelBlock[],
+): void => {
+  const cell = {
+    x: t.x,
+    z: t.z,
+    kind: 'staircase',
+    ...(t.ownerId ? { ownerId: t.ownerId } : {}),
+  } as const;
+  stairs.push(t);
+  blocks.push(
+    { ...cell, y: t.y, shape: 'stair', tile, facing: FACING_DEG[t.facing] },
+    { ...cell, y: t.y - 1, shape: 'full', tile: 'stone_brick', facing: 0 },
+  );
+};
+
 const collectStaircases = (
   s: WorldCompiledSettlement,
   input: CivilBlocksInput,
@@ -209,12 +232,29 @@ const collectStaircases = (
     const key = `${t.x},${t.z}`;
     if (laid.has(key) || !isTreadReachable(t, laid, colY)) continue;
     laid.set(key, t);
-    stairs.push(t);
-    const cell = { x: t.x, z: t.z, kind: 'staircase', ownerId: t.ownerId } as const;
-    blocks.push(
-      { ...cell, y: t.y, shape: 'stair', tile: 'cobble_road', facing: FACING_DEG[t.facing] },
-      { ...cell, y: t.y - 1, shape: 'full', tile: 'stone_brick', facing: 0 },
-    );
+    pushTread(t, 'cobble_road', stairs, blocks);
+  }
+};
+
+/** A stone step under every street door whose sill stands a block above its pad. */
+const collectDoorSteps = (
+  s: WorldCompiledSettlement,
+  input: CivilBlocksInput,
+  stairs: WorldZ3VoxelStep[],
+  blocks: WorldZ3VoxelBlock[],
+): void => {
+  const refs = new Map([...(input.structures?.values() ?? [])].map((ref) => [ref.id, ref]));
+  for (const p of s.placements) {
+    const ref = refs.get(p.structure);
+    if (!ref) continue;
+    const [inX, , inZ] = placementWorldDirection(p, [0, 0, -1]);
+    const facing = cardinalFacingFromVec(Math.round(inX), Math.round(inZ));
+    for (const [lx, lz] of missingDoorSteps(ref)) {
+      const [wx, wy, wz] = placementWorldPoint(p, [lx, 0, lz]);
+      const [x, y, z] = [Math.floor(wx), Math.round(wy), Math.floor(wz)];
+      const ownerId = `${s.name}.${p.alias}`;
+      pushTread({ x, y, z, facing, ownerId }, 'bridge_arch', stairs, blocks);
+    }
   }
 };
 
@@ -300,6 +340,7 @@ export const compileWorldCivilBlocks = (
   for (const s of input.settlements) {
     collectTerraceWallsAndQuays(s, terraceWalls, civilBlocks);
     collectStaircases(s, input, stairs, civilBlocks);
+    collectDoorSteps(s, input, stairs, civilBlocks);
     collectFortWalls(s, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);

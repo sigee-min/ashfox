@@ -83,6 +83,8 @@ export interface StreetGraphPlan {
 export interface PlannedPlacementEntry {
   readonly placement: WorldCompiledPlacement;
   readonly doorThreshold: Xz;
+  /** The compiled building, so dressing can be fixed to walls that are really there. */
+  readonly structureRef?: WorldStructureRef;
   readonly span: SourceSpan;
   readonly parcelId?: string;
 }

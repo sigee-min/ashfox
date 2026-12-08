@@ -308,6 +308,7 @@ const compileTerrainLayout = (
   );
   const civil = compileWorldCivilBlocks({
     settlements: feat.settlements,
+    structures: inputs.structures,
     bridges: feat.bridges,
     roads: feat.roads,
     caves: feat.caves,

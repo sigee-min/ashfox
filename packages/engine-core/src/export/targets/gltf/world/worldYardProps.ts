@@ -56,19 +56,20 @@ export const buildGarden = (): VoxelGrid =>
     ]),
   ]);
 
+/** A solid stack under a thatch cap; only the sawn ends facing out are cut log by log. */
 export const buildWoodpile = (): VoxelGrid =>
   voxels(0.12, [
     pair(MAT.darkWood, [7, 0, -2], [7, 7, 1]),
-    row(4, (level) =>
-      row(5, (i) =>
+    box(MAT.log, [-6, 0, -2], [6, 5, 1]),
+    row(3, (level) =>
+      row(4, (i) =>
         box(
-          (i + level) % 3 === 0 ? MAT.paleWood : MAT.log,
-          [-6 + i * 3 - (level % 2), level, -2],
-          [-5 + i * 3 - (level % 2), level, 1 + ((i + level) % 2)],
+          MAT.paleWood,
+          [-6 + i * 3 + (level % 2), level * 2, 1],
+          [-5 + i * 3 + (level % 2), level * 2, 1],
         ),
       ),
     ),
-    box(MAT.log, [-6, 4, -2], [5, 5, 1]),
     box(MAT.thatch, [-7, 8, -2], [7, 8, 2]),
   ]);
 

@@ -3,17 +3,22 @@ import type { WorldCompiledLane, WorldCompiledRoad } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { enforceVoxelStepAlongLane } from './padSeal';
 import {
+  COBBLE_SURFACE,
+  GRAVEL_SURFACE,
+  PLAZA_CORE,
+  STONE_SURFACE,
+  borderSurfaceOf,
+  isPlazaCobble,
+  laneSurfaceOf,
+  plazaSurface,
+} from './paving';
+import {
   clampAboveNeighborWater,
   gridCellIndex,
   isWetCell,
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
-import { CIVIL_REGIME_PROFILES, surfaceIndexOf } from './regime';
-
-const STONE_SURFACE = 2;
-const COBBLE_SURFACE = 0;
-const GRAVEL_SURFACE = 3;
 
 const applyRoadLayer = (
   env: VillageTerrainEnv,
@@ -27,32 +32,28 @@ const applyRoadLayer = (
   }
 };
 
-/** Stamps concentric stone/concrete plaza core, curb border, and yard verge. */
+/** Stamps the plaza: patterned core, a contrasting kerb ring, and a yard verge. */
 const stampPlazaCell = (
   idx: number,
-  dist: number,
+  dx: number,
+  dz: number,
   village: PlannedVillage,
   env: VillageTerrainEnv,
 ): void => {
   if (isWetCell(env, idx)) return;
-  const regProf = CIVIL_REGIME_PROFILES[village.regime];
-  const coreSurf =
-    village.regime === 'modern_urban'
-      ? surfaceIndexOf('concrete')
-      : village.regime === 'rural'
-        ? surfaceIndexOf('gravel')
-        : STONE_SURFACE;
-  const curbSurf = surfaceIndexOf(regProf.curbSurface);
+  const dist = Math.hypot(dx, dz);
+  const coreSurf = plazaSurface(village);
+  const border = borderSurfaceOf(coreSurf);
   const hasCenter = village.center !== 'none';
   const [inner, curb, verge] = hasCenter
-    ? [village.plazaRadius * 0.86, village.plazaRadius + 1.05, village.plazaRadius + 1.85]
+    ? [village.plazaRadius * PLAZA_CORE, village.plazaRadius + 1.05, village.plazaRadius + 1.85]
     : [village.plazaRadius * 0.68, village.plazaRadius + 0.95, village.plazaRadius + 1.65];
   if (dist <= inner) {
-    applyRoadLayer(env, idx, 0.97, coreSurf);
+    applyRoadLayer(env, idx, 0.97, isPlazaCobble(village, dx, dz) ? border : coreSurf);
     return;
   }
   if (dist <= curb) {
-    applyRoadLayer(env, idx, hasCenter ? 0.84 : 0.72, curbSurf);
+    applyRoadLayer(env, idx, hasCenter ? 0.84 : 0.72, border);
     return;
   }
   if (dist <= verge) {
@@ -61,7 +62,7 @@ const stampPlazaCell = (
       env,
       idx,
       0.18 + 0.14 * (1 - t),
-      village.regime === 'modern_urban' ? curbSurf : GRAVEL_SURFACE,
+      village.regime === 'modern_urban' ? border : GRAVEL_SURFACE,
     );
   }
 };
@@ -189,16 +190,16 @@ export const bakePlazaSurface = (
       const idx = gz * env.gridSize + gx;
       if (buildingsMask[idx]) continue;
       const wx = gridWorldCoord(gx, env.gridSize, env.size);
-      const dist = Math.hypot(wx - village.plazaCenter[0], wz - village.plazaCenter[1]);
+      const [dx, dz] = [wx - village.plazaCenter[0], wz - village.plazaCenter[1]];
       if (
-        dist <= flatCore &&
+        Math.hypot(dx, dz) <= flatCore &&
         !isWetCell(env, idx) &&
         !env.lockedPads[idx] &&
         !roadCoreLock?.[idx]
       ) {
         env.heights[idx] = clampAboveNeighborWater(env, idx, village.plazaElevation);
       }
-      stampPlazaCell(idx, dist, village, env);
+      stampPlazaCell(idx, dx, dz, village, env);
     }
   }
 };
@@ -349,15 +350,14 @@ const applyLaneCurbIdx = (
   idx: number,
   isCurb: boolean,
   isSpine: boolean,
-  curbSurfOverride?: number,
+  curbSurface: number,
 ): void => {
   if (buildingsMask[idx] || isWetCell(env, idx)) return;
   const curbMask = isSpine ? 0.78 : 0.72;
   const targetMask = isCurb ? curbMask : 0.24;
   if (env.roadMask[idx]! >= targetMask) return;
   env.roadMask[idx] = targetMask;
-  const curbSurface = curbSurfOverride ?? STONE_SURFACE;
-  env.roadSurface[idx] = isCurb ? curbSurface : (curbSurfOverride ?? GRAVEL_SURFACE);
+  env.roadSurface[idx] = curbSurface;
 };
 
 const stampLaneCurbSegment = (
@@ -368,7 +368,7 @@ const stampLaneCurbSegment = (
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
   sidewalkW: number,
-  curbSurfOverride?: number,
+  curbSurface: number,
 ): void => {
   const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
   const len2 = vx * vx + vz * vz;
@@ -391,18 +391,19 @@ const stampLaneCurbSegment = (
       const t = len2 > 1e-8 ? clamp01(((wx - a[0]) * vx + (wz - a[2]) * vz) / len2) : 0;
       const dist = Math.hypot(wx - (a[0] + vx * t), wz - (a[2] + vz * t));
       if (dist < innerW - 0.12 || dist > outer) continue;
-      applyLaneCurbIdx(env, buildingsMask, row + gx, dist <= curbEnd, isSpine, curbSurfOverride);
+      applyLaneCurbIdx(env, buildingsMask, row + gx, dist <= curbEnd, isSpine, curbSurface);
     }
   }
 };
 
-/** Stamps linear stone/concrete curbing and shoulder verges along village lanes (cardinal & diagonal). */
+/** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
 export const bakeLaneCurbBorders = (
+  village: PlannedVillage,
   lane: WorldCompiledLane,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
-  curbSurfOverride?: number,
 ): void => {
+  const curbSurface = borderSurfaceOf(laneSurfaceOf(village, lane));
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
   const isSpine = !lane.targetAlias;
@@ -415,7 +416,7 @@ export const bakeLaneCurbBorders = (
       env,
       buildingsMask,
       sidewalkW,
-      curbSurfOverride,
+      curbSurface,
     );
   }
 };

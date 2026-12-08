@@ -37,8 +37,16 @@ export interface PropRequest {
   readonly zone?: PropZone;
   /** Ground the prop must stay level with, usually its building's pad. */
   readonly levelY?: number;
+  /** A flourish for roomy yards: a lot too tight for it is not a failed request. */
+  readonly optional?: true;
   /** Boundary panels butt against each other instead of keeping the usual gap. */
   readonly joins?: true;
+}
+
+interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional'> {
+  readonly asset: string;
+  /** Clear metres between the trunk and any roof. */
+  readonly crownM?: number;
 }
 
 export interface DressingCtx {
@@ -187,23 +195,59 @@ export const placeProp = (
     count(ctx, kind, true);
     return pose;
   }
-  count(ctx, kind, false);
+  if (!req.optional) count(ctx, kind, false);
   return null;
 };
 
-/** Plants a tree whose crown clears every roof and neighbouring crown. */
-export const placeTree = (
+/** Fixes a prop to a wall point; it hangs clear of the ground, so nothing has to make way. */
+export const mountProp = (
   ctx: DressingCtx,
-  id: string,
-  asset: string,
-  zone: PropZone,
+  req: Pick<PropRequest, 'id' | 'asset' | 'levelY'>,
+  { at, facingDeg }: PropPose,
+): void => {
+  const { kind } = propSpecOf(req.asset);
+  ctx.props.push({
+    id: req.id,
+    kind,
+    asset: req.asset,
+    position: [round(at[0]), req.levelY ?? groundY(ctx.env, at), round(at[1])],
+    facingDeg: ((facingDeg % 360) + 360) % 360,
+    scale: 1,
+  });
+  count(ctx, kind, true);
+};
+
+interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset'> {
+  /** A hedge runs along this heading; a bush is round. */
+  readonly alongDeg?: number;
+}
+
+/** Plants a bush or hedge length, three blocks across, on the first spot with free ground. */
+export const placePlant = (
+  ctx: DressingCtx,
+  { alongDeg, ...plant }: PlantRequest,
   spots: readonly Xz[],
-): Xz | null => {
+): void => {
+  const facingDeg = alongDeg ?? 0;
+  const footprint: Xz = alongDeg === undefined ? [2.2, 2.2] : [2.8, 1];
+  for (const [sx, sz] of spots) {
+    const [x, z] = [Math.floor(sx) + 0.5, Math.floor(sz) + 0.5];
+    const box: PlacementBox = { position: [x, 0, z], facingDeg, footprint };
+    if (!isSiteClear(ctx, box, 'ground', groundY(ctx.env, [x, z]))) continue;
+    pushProp(ctx, { ...plant, facingDeg }, box);
+    count(ctx, plant.kind, true);
+    return;
+  }
+};
+
+/** Plants a tree whose crown clears every roof and neighbouring crown. */
+export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
+  const { id, asset, zone = 'ground', crownM = CANOPY_M } = req;
   for (const [sx, sz] of spots) {
     const [x, z] = [Math.floor(sx) + 0.5, Math.floor(sz) + 0.5];
     const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [1, 1] };
     const crowded =
-      ctx.village.entries.some((e) => distToPlacementBox(e.placement, x, z) < CANOPY_M) ||
+      ctx.village.entries.some((e) => distToPlacementBox(e.placement, x, z) < crownM) ||
       ctx.props.some(
         (p) =>
           p.kind === 'tree' &&
@@ -214,6 +258,6 @@ export const placeTree = (
     count(ctx, 'tree', true);
     return [x, z];
   }
-  count(ctx, 'tree', false);
+  if (!req.optional) count(ctx, 'tree', false);
   return null;
 };

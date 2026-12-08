@@ -1,0 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import type { WorldProduct } from '../../src/compiler/world/contract';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+const loadSources = (): ReadonlyMap<string, { path: string; source: string }> => {
+  const files = new Map<string, { path: string; source: string }>();
+  const walk = (dir: string, toPath: (rel: string) => string): void => {
+    for (const name of fs.readdirSync(dir, { recursive: true }) as string[]) {
+      if (!name.endsWith('.ashfox')) continue;
+      const logical = toPath(name.replace(/\\/g, '/'));
+      const source = fs.readFileSync(path.join(dir, name), 'utf8');
+      files.set(logical, { path: logical, source });
+    }
+  };
+  walk(path.join(REPO_ROOT, 'showcase/assets'), (rel) => `assets/${rel}`);
+  walk(path.join(REPO_ROOT, 'library/std'), (rel) =>
+    virtualLibraryLogicalPath(`std/${rel.replace(/\.ashfox$/, '')}`),
+  );
+  return files;
+};
+
+let sources: ReturnType<typeof loadSources> | undefined;
+
+/** Compiles a showcase world with its real buildings. */
+export const compileShowcaseWorld = (id: string): WorldProduct => {
+  sources ??= loadSources();
+  return prepareDirectoryWorld(sources, `assets/worlds/${id}.ashfox`).world;
+};

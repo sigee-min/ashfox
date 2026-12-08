@@ -4,8 +4,17 @@ import { classifyPropAsset, type PropVariant } from './worldPropShapes';
 
 const TREE_CHUNK_MARGIN_M = 8;
 
+/** How a broadleaf was grown: left wild, kept for generations on a green, or pruned for fruit. */
+type TreeHabit = 'wild' | 'grand' | 'fruit';
+
+const treeHabitOf = (asset: string): TreeHabit => {
+  if (asset.startsWith('grand_')) return 'grand';
+  return /apple|pear|cherry|plum/.test(asset) ? 'fruit' : 'wild';
+};
+
 export interface BlockPropEntry {
   readonly asset: string;
+  readonly habit: TreeHabit;
   readonly variant: PropVariant;
   readonly berries: boolean;
   readonly isDesertRock: boolean;
@@ -45,6 +54,7 @@ const toBlockPropEntry = (
   const cls = classifyPropAsset(asset);
   return {
     asset,
+    habit: treeHabitOf(asset),
     variant: cls.variant,
     berries: cls.berries,
     isDesertRock: cls.variant === 'rock' && /sand|desert|canyon/i.test(asset),

@@ -5,13 +5,15 @@ interface PropSpec {
   readonly emitsLight?: true;
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
+  /** Fixed to a wall above head height; it needs no ground of its own. */
+  readonly hangs?: true;
 }
 
 const spec = (
   kind: string,
   halfWidth: number,
   halfDepth: number,
-  extra: Pick<PropSpec, 'emitsLight' | 'solidM'> = {},
+  extra: Pick<PropSpec, 'emitsLight' | 'solidM' | 'hangs'> = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
 const LIT = { emitsLight: true } as const;
@@ -26,6 +28,9 @@ export const WORLD_PROP_CATALOG = {
   village_fountain: spec('fountain', 1.3, 1.3, { solidM: 1.2 }),
   village_hearth: spec('hearth', 0.9, 0.9, { ...LIT, solidM: 0.6 }),
   market_stall: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
+  stall_cloth: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
+  stall_bakery: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
+  notice_board: spec('notice_board', 0.9, 0.3, { solidM: 1.8 }),
   village_lantern: spec('lantern', 0.3, 0.3, LIT),
   wall_lantern: spec('yard_lamp', 0.25, 0.25, LIT),
   town_signpost: spec('signpost', 0.75, 0.2),
@@ -43,6 +48,13 @@ export const WORLD_PROP_CATALOG = {
   village_coal: spec('coal_pile', 0.8, 0.6),
   village_anvil: spec('anvil', 0.8, 0.5),
   village_sign: spec('shop_sign', 0.45, 0.2),
+  sign_tavern: spec('shop_sign', 0.15, 0.5, { hangs: true }),
+  sign_forge: spec('shop_sign', 0.15, 0.5, { hangs: true }),
+  sign_shop: spec('shop_sign', 0.15, 0.5, { hangs: true }),
+  herb_pots: spec('herb_pots', 0.4, 0.2),
+  laundry_line: spec('laundry', 1.5, 0.2),
+  wheelbarrow: spec('wheelbarrow', 0.4, 0.75),
+  hitching_rail: spec('hitching_rail', 0.9, 0.2),
   village_fence: spec('fence', 0.75, 0.1),
   village_wall: spec('fence', 0.75, 0.2),
   village_gate: spec('gate', 0.75, 0.12),
