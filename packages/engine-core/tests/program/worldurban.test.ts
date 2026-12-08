@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { injectAshfoxTerrainArrayShader } from '../../../../library/sdk/three/v185/worldWaterPom';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
@@ -29,6 +31,11 @@ import {
   emitWorldGlass,
   resolveWindowFrameLayerForRegime,
 } from '../../src/export/targets/gltf/world/worldWindows';
+import {
+  packTerrainEmissiveUniforms,
+  patchThreeTerrainArrayShaderSource,
+  type AshfoxTerrainEmissiveLayer,
+} from '../../src/exports/worldSdk';
 import { parseWorldSource } from '../../src/project/world';
 import { compileShowcaseWorld } from '../support/showworld';
 import { TOWN_SRC } from '../support/towns';
@@ -130,7 +137,9 @@ assert.equal(
 
 const terrainMat = buildTerrainPbrMaterial(0.8);
 const exportedEmissive = (
-  terrainMat.extras as { readonly ashfoxTerrainArray: { readonly emissiveLayers: unknown } }
+  terrainMat.extras as {
+    readonly ashfoxTerrainArray: { readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[] };
+  }
 ).ashfoxTerrainArray.emissiveLayers;
 assert.deepEqual(
   exportedEmissive,
@@ -142,6 +151,63 @@ assert.deepEqual(
   ['arch_neon_cyan', 'arch_neon_magenta', 'arch_neon_amber'],
   'all 3 neon roles exported in ATLAS_EMISSIVE_LAYERS',
 );
+
+// Verify the Three.js terrain-array shader & uniform binder actually consume all 3 neon roles.
+const packedEmissive = packTerrainEmissiveUniforms(exportedEmissive);
+assert.equal(packedEmissive.count, 3, 'all 3 neon roles packed into shader uniforms');
+for (let i = 0; i < 3; i += 1) {
+  const entry = ATLAS_EMISSIVE_LAYERS[i]!;
+  assert.equal(packedEmissive.layers[i], entry.layer, `${entry.role} uniform layer index`);
+  assert.ok(
+    Math.abs(packedEmissive.colors[i * 3]! - entry.rgb[0] * entry.intensity) < 1e-4 &&
+      Math.abs(packedEmissive.colors[i * 3 + 1]! - entry.rgb[1] * entry.intensity) < 1e-4 &&
+      Math.abs(packedEmissive.colors[i * 3 + 2]! - entry.rgb[2] * entry.intensity) < 1e-4,
+    `${entry.role} uniform pre-multiplied emissive radiance`,
+  );
+}
+assert.equal(packedEmissive.layers[3], -1, 'unused emissive slots stay disabled (-1)');
+
+const dummyArr = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1);
+const fakeShader = {
+  uniforms: {} as Record<string, { value: unknown }>,
+  vertexShader: '#include <common>\n#include <worldpos_vertex>',
+  fragmentShader:
+    '#include <common>\n#include <logdepthbuf_fragment>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n#include <aomap_fragment>\n#include <emissivemap_fragment>',
+};
+injectAshfoxTerrainArrayShader(fakeShader as never, {
+  base: dummyArr,
+  ormh: null,
+  normal: null,
+  uvScale: 1 / 256,
+  macroScales: [24, 96],
+  emissiveLayers: exportedEmissive,
+});
+assert.equal(fakeShader.uniforms.uAshfoxEmissiveCount!.value, 3);
+assert.deepEqual(
+  (fakeShader.uniforms.uAshfoxEmissiveLayers!.value as number[]).slice(0, 3),
+  ATLAS_EMISSIVE_LAYERS.map((e) => e.layer),
+);
+const boundColors = fakeShader.uniforms.uAshfoxEmissiveColors!.value as THREE.Vector3[];
+for (let i = 0; i < 3; i += 1) {
+  const entry = ATLAS_EMISSIVE_LAYERS[i]!;
+  assert.ok(
+    Math.abs(boundColors[i]!.x - entry.rgb[0] * entry.intensity) < 1e-4 &&
+      Math.abs(boundColors[i]!.y - entry.rgb[1] * entry.intensity) < 1e-4 &&
+      Math.abs(boundColors[i]!.z - entry.rgb[2] * entry.intensity) < 1e-4,
+    `${entry.role} injected shader Vector3 radiance`,
+  );
+}
+assert.ok(
+  fakeShader.fragmentShader.includes(
+    'totalEmissiveRadiance += uAshfoxEmissiveColors[i] * diffuseColor.rgb;',
+  ),
+  'terrain-array fragment shader adds neon emissive radiance',
+);
+const patchedTerrain = patchThreeTerrainArrayShaderSource(
+  '#include <common>\n#include <worldpos_vertex>',
+  '#include <common>\n#include <logdepthbuf_fragment>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <normal_fragment_begin>\n#include <normal_fragment_maps>\n#include <aomap_fragment>\n#include <emissivemap_fragment>',
+);
+assert.ok(patchedTerrain.fragmentShader.includes('uAshfoxEmissiveCount'));
 
 const EXPECTED_MAPPINGS: Readonly<Record<string, string>> = {
   light_gray_concrete: 'arch_concrete_panel',
