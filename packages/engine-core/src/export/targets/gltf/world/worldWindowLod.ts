@@ -10,9 +10,9 @@ import type { GltfMaterial } from '../contract';
 import { emitChunkArchFace, faceForNormal } from './worldArchTrims';
 import { WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
 import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
-import type { ChunkVoxelVolume } from './worldChunkVolume';
+import type { ChunkVoxelVolume, WorldWindowTone } from './worldChunkVolume';
 
-export type WorldWindowTone = 'amber' | 'cool' | 'warm' | 'cyan' | 'unlit';
+export type { WorldWindowTone };
 export type ModernWindowTone = Exclude<WorldWindowTone, 'amber'>;
 export type WindowToneBufferMap = Partial<Record<ModernWindowTone, TerrainMeshBuffers>>;
 
@@ -115,6 +115,73 @@ interface FacadeWindow {
 
 const FACADE_WINDOWS = new WeakMap<WorldProduct, WorldSpatialBins<FacadeWindow>>();
 
+/** Computes the canonical window tone for one exterior facade opening. */
+export const computeOpeningWindowTone = (
+  placement: WorldCompiledPlacement,
+  grid: StructureGrid,
+  opening: StructureGrid['openings'][number],
+  modernUrban: boolean,
+): WorldWindowTone => {
+  if (!modernUrban) return 'amber';
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  const a = placementWorldPoint(placement, [
+    opening.from[0] + dx,
+    opening.from[1] + dy,
+    opening.from[2] + dz,
+  ]);
+  const b = placementWorldPoint(placement, [
+    opening.to[0] + 1 + dx,
+    opening.to[1] + 1 + dy,
+    opening.to[2] + 1 + dz,
+  ]);
+  return classifyModernWindowTone(
+    (a[0] + b[0]) * 0.5,
+    (a[1] + b[1]) * 0.5,
+    (a[2] + b[2]) * 0.5,
+    opening.from[1] <= 4,
+  );
+};
+
+const fillOpeningTone = (
+  map: Map<number, WorldWindowTone>,
+  w: number,
+  d: number,
+  opening: StructureGrid['openings'][number],
+  tone: WorldWindowTone,
+): void => {
+  for (let gy = opening.from[1]; gy <= opening.to[1]; gy += 1) {
+    for (let gz = opening.from[2]; gz <= opening.to[2]; gz += 1) {
+      for (let gx = opening.from[0]; gx <= opening.to[0]; gx += 1) {
+        map.set((gy * d + gz) * w + gx, tone);
+      }
+    }
+  }
+};
+
+/**
+ * Builds a local voxel-index -> canonical opening tone map for one placement so fine LOD0
+ * pane stamping carries the exact owning opening tone with zero reverse-query tolerance drift.
+ */
+export const buildPlacementWindowToneGrid = (
+  placement: WorldCompiledPlacement,
+  grid: StructureGrid,
+  modernUrban: boolean,
+): ReadonlyMap<number, WorldWindowTone> | undefined => {
+  if (!modernUrban) return undefined;
+  const [w, , d] = grid.size;
+  const map = new Map<number, WorldWindowTone>();
+  for (const opening of grid.openings) {
+    if (
+      (opening.kind !== 'window' && opening.kind !== 'bay_window') ||
+      opening.connectsRooms?.length
+    ) {
+      continue;
+    }
+    fillOpeningTone(map, w, d, opening, computeOpeningWindowTone(placement, grid, opening, true));
+  }
+  return map.size > 0 ? map : undefined;
+};
+
 function indexPlacementWindows(
   index: WorldSpatialBins<FacadeWindow>,
   placement: WorldCompiledPlacement,
@@ -136,14 +203,7 @@ function indexPlacementWindows(
     const face = faceForNormal(normal);
     const min: Vec3 = [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])];
     const max: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
-    const tone: WorldWindowTone = modernUrban
-      ? classifyModernWindowTone(
-          (min[0] + max[0]) * 0.5,
-          (min[1] + max[1]) * 0.5,
-          (min[2] + max[2]) * 0.5,
-          opening.from[1] <= 4,
-        )
-      : 'amber';
+    const tone = computeOpeningWindowTone(placement, grid, opening, modernUrban);
     index.add(
       { minX: min[0], maxX: max[0], minZ: min[2], maxZ: max[2] },
       { min, max, axis, sign, face, tone },
@@ -165,38 +225,6 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   }
   FACADE_WINDOWS.set(product, index);
   return index;
-}
-
-/**
- * Resolves the canonical occupancy & tone of an exterior facade window at world point `(x, y, z)`
- * from its owning opening so fine LOD0 panes and coarse LOD1/LOD2 panels share one identity.
- */
-export function resolveWindowToneAt(
-  product: WorldProduct,
-  worldX: number,
-  worldY: number,
-  worldZ: number,
-): WorldWindowTone {
-  const eps = 0.01;
-  const candidates = facadeWindows(product).query({
-    minX: worldX - eps,
-    maxX: worldX + eps,
-    minZ: worldZ - eps,
-    maxZ: worldZ + eps,
-  });
-  for (const w of candidates) {
-    if (
-      worldX >= w.min[0] - eps &&
-      worldX <= w.max[0] + eps &&
-      worldY >= w.min[1] - eps &&
-      worldY <= w.max[1] + eps &&
-      worldZ >= w.min[2] - eps &&
-      worldZ <= w.max[2] + eps
-    ) {
-      return w.tone;
-    }
-  }
-  return 'amber';
 }
 
 /** Projects window glow panels onto the containing coarse voxel's outer face. */

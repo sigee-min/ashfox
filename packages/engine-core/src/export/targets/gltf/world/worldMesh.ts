@@ -5,7 +5,12 @@ import {
   type AshfoxSettingsOverride,
 } from '../../../../settings';
 import { emitChunkArchTrims } from './worldArchTrims';
-import { emitDistantWindows, type WindowToneBufferMap } from './worldWindowLod';
+import {
+  classifyModernWindowTone,
+  emitDistantWindows,
+  getWindowToneBuffer,
+  type WindowToneBufferMap,
+} from './worldWindowLod';
 import { emitWorldGlass } from './worldWindows';
 import { stampWorldArchBlocks } from './worldArchBlocks';
 import {
@@ -94,6 +99,25 @@ const emitLodVolumeMesh = (
   return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
 };
 
+const makeTrimGlassResolver =
+  (windows: TerrainMeshBuffers, windowTones: WindowToneBufferMap) =>
+  (
+    low: readonly [number, number, number],
+    high: readonly [number, number, number],
+    modernUrban: boolean,
+  ): TerrainMeshBuffers =>
+    modernUrban
+      ? getWindowToneBuffer(
+          windowTones,
+          classifyModernWindowTone(
+            (low[0] + high[0]) * 0.5,
+            (low[1] + high[1]) * 0.5,
+            (low[2] + high[2]) * 0.5,
+            true,
+          ),
+        )
+      : windows;
+
 const emitFineVolumeMesh = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -127,13 +151,19 @@ const emitFineVolumeMesh = (
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true);
-  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, product, windowTones), product, terrain);
-  const trimCount = emitChunkArchTrims(product, terrain, windows, {
-    minX: originX,
-    maxX: originX + n * actualStep,
-    minZ: originZ,
-    maxZ: originZ + n * actualStep,
-  });
+  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, windowTones), product, terrain);
+  const trimCount = emitChunkArchTrims(
+    product,
+    terrain,
+    windows,
+    {
+      minX: originX,
+      maxX: originX + n * actualStep,
+      minZ: originZ,
+      maxZ: originZ + n * actualStep,
+    },
+    makeTrimGlassResolver(windows, windowTones),
+  );
   return {
     overhangColliders: vol.overhangColliders,
     trimCount,

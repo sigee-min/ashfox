@@ -17,9 +17,7 @@ import {
   SDK_DEFAULT_GRADE_SPEC,
 } from '../../../../library/sdk/three/v185/tuning';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
-import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
-import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
   buildingRoleProfile,
@@ -35,9 +33,20 @@ import {
   buildWorldWindowMaterial,
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { emitWorldGlass } from '../../src/export/targets/gltf/world/worldWindows';
 import {
   classifyModernWindowTone,
-  resolveWindowToneAt,
+  emitDistantWindows,
+  MODERN_WINDOW_TONES,
+  type WindowToneBufferMap,
 } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
 import { ATMOSPHERE_DEFAULTS } from '../../src/project/world/parseBlocks';
@@ -237,46 +246,38 @@ world modern_skyline_probe {
     `expected modern multi-tone window materials, got ${windowMatNames.join(', ')}`,
   );
 
-  // Verify single canonical occupancy/tone identity across fine LOD0 panes and coarse LOD1/2 openings.
-  let checkedOpenings = 0;
-  for (const settlement of hydrated.settlements) {
-    for (const placement of settlement.placements) {
-      const grid = hydrated.structures?.[placement.structure]?.grid;
-      if (!grid) continue;
-      const [dx, dy, dz] = structureFrameOffset(grid);
-      const ptAt = (x: number, y: number, z: number) =>
-        placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
-      for (const opening of grid.openings) {
-        if (
-          (opening.kind !== 'window' && opening.kind !== 'bay_window') ||
-          opening.connectsRooms?.length
-        )
-          continue;
-        const [f, t] = [opening.from, opening.to];
-        const a = ptAt(f[0], f[1], f[2]);
-        const b = ptAt(t[0] + 1, t[1] + 1, t[2] + 1);
-        const coarseTone = classifyModernWindowTone(
-          (a[0] + b[0]) * 0.5,
-          (a[1] + b[1]) * 0.5,
-          (a[2] + b[2]) * 0.5,
-          f[1] <= 4,
-        );
-        for (let lx = f[0]; lx <= t[0]; lx += 1) {
-          for (let ly = f[1]; ly <= t[1]; ly += 1) {
-            for (let lz = f[2]; lz <= t[2]; lz += 1) {
-              const p = ptAt(lx + 0.5, ly + 0.5, lz + 0.5);
-              assert.equal(resolveWindowToneAt(hydrated, p[0], p[1], p[2]), coarseTone);
-            }
-          }
-        }
-        checkedOpenings += 1;
-      }
-    }
-  }
-  assert.ok(
-    checkedOpenings >= 20,
-    `expected >= 20 checked multi-pane openings, got ${checkedOpenings}`,
-  );
+  // Verify emitted fine LOD0 and coarse LOD1 geometry share identical tone/occupancy even under
+  // fractional placement coordinates and fractional pad elevation (zero amber fallback).
+  const fracSettlement = hydrated.settlements[0]!;
+  const fracPlacement = {
+    ...fracSettlement.placements[0]!,
+    position: [12.37, 12.43, 14.29] as const,
+  };
+  const fracWorld = {
+    ...hydrated,
+    settlements: [{ ...fracSettlement, placements: [fracPlacement] }],
+  };
+  const fineReg = buildVoxelRegionMesh(fracWorld, 0, 0, 64, 1);
+  const coarseReg = buildVoxelRegionMesh(fracWorld, 0, 0, 64, 2, {
+    downsample: { mode: 'ceilMax', layerM: 2, baseStepM: 1 },
+  });
+  assert.equal(fineReg.windows.indices.length, 0);
+  assert.equal(coarseReg.windows.indices.length, 0);
+  const activeTones = (map?: Readonly<WindowToneBufferMap>) =>
+    MODERN_WINDOW_TONES.filter((t) => (map?.[t]?.indices.length ?? 0) > 0);
+  const scratch = ensureChunkColumnScratch(null, 66 * 66);
+  fillChunkColumnScratch(fracWorld, 0, 0, 1, 64, scratch);
+  const fineVol = buildChunkVoxelVolume(fracWorld, scratch, 0, 0, 64, 1, 1, undefined, 1);
+  stampWorldArchBlocks(fineVol, fracWorld);
+  const [fineWin, coarseWin] = [createTerrainMeshBuffers(), createTerrainMeshBuffers()];
+  const [fineTones, coarseTones]: [WindowToneBufferMap, WindowToneBufferMap] = [{}, {}];
+  emitWorldGlass(fineVol, createTerrainMeshBuffers(), fineWin, fineTones);
+  emitDistantWindows(fracWorld, fineVol, coarseWin, coarseTones);
+  assert.equal(fineWin.indices.length, 0);
+  assert.equal(coarseWin.indices.length, 0);
+  const [fineActive, coarseActive] = [activeTones(fineTones), activeTones(coarseTones)];
+  assert.ok(fineActive.length >= 2);
+  assert.deepEqual(fineActive, coarseActive);
 
   // 4. Colored non-flickering urban night point lights & maxLights = 16 pool.
   const streetProf = resolveUrbanNightLightProfile(

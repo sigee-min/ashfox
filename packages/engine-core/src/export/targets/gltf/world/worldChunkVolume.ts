@@ -17,6 +17,8 @@ import { isBuriedInsideBuildingFootprint } from './worldSkyLight';
 import type { SolidInterval } from './worldSubCuts';
 import { STRATA_MID_DEPTH } from './worldSurfaceTable';
 
+export type WorldWindowTone = 'amber' | 'cool' | 'warm' | 'cyan' | 'unlit';
+
 export type SubVoxelKind =
   | 'slab'
   | 'stair'
@@ -41,6 +43,7 @@ export interface SubVoxelEntry {
   readonly half: 'bottom' | 'top';
   readonly connMask: number;
   readonly frameLayer?: number;
+  readonly windowTone?: WorldWindowTone;
 }
 
 export interface ChunkVoxelVolume {
