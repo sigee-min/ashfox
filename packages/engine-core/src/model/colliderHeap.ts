@@ -1,9 +1,11 @@
 import type { Vec3 } from './identity';
-
-interface BoxBounds {
-  readonly min: Vec3;
-  readonly max: Vec3;
-}
+import {
+  buildGroupGrid,
+  forEachClusterNeighbor,
+  reindexCluster,
+  type BoxBounds,
+  type SpatialGrid,
+} from './colliderGrid';
 
 export interface GreedyCluster {
   readonly box: BoxBounds;
@@ -24,9 +26,10 @@ interface MergeState {
   readonly groups: string[];
   readonly alive: Uint8Array;
   readonly ver: Int32Array;
-  readonly prev: Int32Array;
-  readonly next: Int32Array;
+  readonly seenMark: Int32Array;
   readonly groupIds: Map<string, number[]>;
+  readonly grids: Map<string, SpatialGrid>;
+  queryStamp: number;
 }
 
 interface MergeContext {
@@ -40,12 +43,6 @@ interface MergeContext {
 const MAX_HEAP_ENTRIES = 65_536;
 const MAX_SCAN_WORK = 32_768;
 const COMPACT_MERGE_INTERVAL = 256;
-
-const compareClusterOrder = (boxes: readonly BoxBounds[], ia: number, ib: number): number => {
-  const a = boxes[ia]!;
-  const b = boxes[ib]!;
-  return a.min[0] - b.min[0] || a.min[1] - b.min[1] || a.min[2] - b.min[2] || ia - ib;
-};
 
 const aabbVol = (b: BoxBounds): number =>
   Math.max(1e-6, b.max[0] - b.min[0]) *
@@ -77,6 +74,16 @@ const pairMergeWaste = (
   return waste <= maxWaste + 1e-6 ? waste : -1;
 };
 
+const isBetterHeapEntry = (h: MinPairHeap, i: number, j: number): boolean => {
+  const wi = h.w[i]!;
+  const wj = h.w[j]!;
+  if (wi !== wj) return wi < wj;
+  const ai = h.a[i]!;
+  const aj = h.a[j]!;
+  if (ai !== aj) return ai < aj;
+  return h.b[i]! < h.b[j]!;
+};
+
 const swapHeap = (h: MinPairHeap, i: number, j: number): void => {
   const tw = h.w[i]!;
   const ta = h.a[i]!;
@@ -99,7 +106,7 @@ const siftUp = (h: MinPairHeap, start: number): void => {
   let i = start;
   while (i > 0) {
     const p = (i - 1) >> 1;
-    if (h.w[i]! >= h.w[p]!) break;
+    if (!isBetterHeapEntry(h, i, p)) break;
     swapHeap(h, i, p);
     i = p;
   }
@@ -112,8 +119,8 @@ const siftDown = (h: MinPairHeap, start: number): void => {
     let min = i;
     const l = i * 2 + 1;
     const r = l + 1;
-    if (l < n && h.w[l]! < h.w[min]!) min = l;
-    if (r < n && h.w[r]! < h.w[min]!) min = r;
+    if (l < n && isBetterHeapEntry(h, l, min)) min = l;
+    if (r < n && isBetterHeapEntry(h, r, min)) min = r;
     if (min === i) break;
     swapHeap(h, i, min);
     i = min;
@@ -128,6 +135,7 @@ const appendHeapRaw = (
   va: number,
   vb: number,
 ): void => {
+  if (h.w.length >= MAX_HEAP_ENTRIES) return;
   h.w.push(w);
   h.a.push(a);
   h.b.push(b);
@@ -191,61 +199,68 @@ const popHeap = (h: MinPairHeap): { a: number; b: number; va: number; vb: number
   return top;
 };
 
-const linkGroup = (ids: readonly number[], state: MergeState): void => {
-  for (let p = 0; p < ids.length; p += 1) {
-    const id = ids[p]!;
-    state.prev[id] = p > 0 ? ids[p - 1]! : -1;
-    state.next[id] = p + 1 < ids.length ? ids[p + 1]! : -1;
-  }
+const tryPushPair = (
+  ctx: MergeContext,
+  a: number,
+  k: number,
+  va: number,
+  rawAppend: boolean,
+): void => {
+  const { state, pad, maxWaste } = ctx;
+  const w = pairMergeWaste(
+    state.boxes[a]!,
+    state.boxes[k]!,
+    state.vols[a]!,
+    state.vols[k]!,
+    pad,
+    maxWaste,
+  );
+  if (w < 0) return;
+  const vk = state.ver[k]!;
+  const lo = a < k ? a : k;
+  const hi = a < k ? k : a;
+  const vlo = a < k ? va : vk;
+  const vhi = a < k ? vk : va;
+  if (rawAppend) appendHeapRaw(ctx.heap, w, lo, hi, vlo, vhi);
+  else pushHeapBounded(ctx, w, lo, hi, vlo, vhi);
 };
 
-const unlinkCluster = (state: MergeState, id: number): void => {
-  const p = state.prev[id]!;
-  const nx = state.next[id]!;
-  if (p >= 0) state.next[p] = nx;
-  if (nx >= 0) state.prev[nx] = p;
-  state.prev[id] = -1;
-  state.next[id] = -1;
-};
-
-const seedGroupPairs = (ctx: MergeContext, ids: number[], maxScan: number): void => {
-  const { state, heap: h, pad, maxWaste } = ctx;
-  ids.sort((ia, ib) => compareClusterOrder(state.boxes, ia, ib));
-  linkGroup(ids, state);
-  for (let p = 0; p < ids.length; p += 1) {
-    const ia = ids[p]!;
-    const a = state.boxes[ia]!;
-    const limitX = a.max[0] + pad;
-    const end = Math.min(ids.length, p + 1 + maxScan);
-    for (let q = p + 1; q < end; q += 1) {
-      if (h.w.length >= MAX_HEAP_ENTRIES) return;
-      const ib = ids[q]!;
-      const b = state.boxes[ib]!;
-      if (b.min[0] > limitX) break;
-      const w = pairMergeWaste(a, b, state.vols[ia]!, state.vols[ib]!, pad, maxWaste);
-      if (w >= 0) appendHeapRaw(h, w, Math.min(ia, ib), Math.max(ia, ib), 0, 0);
-    }
-  }
+const scanClusterNeighbors = (
+  ctx: MergeContext,
+  grid: SpatialGrid,
+  a: number,
+  limit: number,
+  rawAppend: boolean,
+): void => {
+  const { state, pad } = ctx;
+  state.queryStamp += 1;
+  const va = state.ver[a]!;
+  forEachClusterNeighbor(
+    grid,
+    state.boxes,
+    state.alive,
+    state.seenMark,
+    state.queryStamp,
+    a,
+    pad,
+    limit,
+    (k) => tryPushPair(ctx, a, k, va, rawAppend),
+  );
 };
 
 const seedAllGroups = (ctx: MergeContext, totalCount: number): void => {
-  const maxScan = Math.max(1, Math.floor(MAX_SCAN_WORK / Math.max(1, totalCount)));
-  for (const ids of ctx.state.groupIds.values()) {
-    seedGroupPairs(ctx, ids, maxScan);
+  const { state, pad } = ctx;
+  const maxScan = Math.max(2, Math.floor(MAX_SCAN_WORK / Math.max(1, totalCount)));
+  for (const [group, ids] of state.groupIds) {
+    const grid = buildGroupGrid(state.boxes, ids, pad, totalCount);
+    state.grids.set(group, grid);
+    for (const id of ids) {
+      if (ctx.heap.w.length >= MAX_HEAP_ENTRIES) break;
+      scanClusterNeighbors(ctx, grid, id, maxScan, true);
+    }
   }
   const h = ctx.heap;
   for (let i = (h.w.length >> 1) - 1; i >= 0; i -= 1) siftDown(h, i);
-};
-
-const scanNeighbors = (ctx: MergeContext, a: number, dir: Int32Array, limit: number): void => {
-  const { state, pad, maxWaste } = ctx;
-  const boxA = state.boxes[a]!;
-  const volA = state.vols[a]!;
-  const va = state.ver[a]!;
-  for (let k = dir[a]!, steps = 0; k >= 0 && steps < limit; k = dir[k]!, steps += 1) {
-    const w = pairMergeWaste(boxA, state.boxes[k]!, volA, state.vols[k]!, pad, maxWaste);
-    if (w >= 0) pushHeapBounded(ctx, w, a, k, va, state.ver[k]!);
-  }
 };
 
 const commitClusterMerge = (
@@ -256,15 +271,16 @@ const commitClusterMerge = (
   aliveCount: number,
 ): void => {
   const { state } = ctx;
+  const oldBoxA = state.boxes[a]!;
   state.boxes[a] = mergedBox;
   state.vols[a] = aabbVol(mergedBox);
   state.alive[b] = 0;
   state.ver[a] = (state.ver[a] ?? 0) + 1;
-  unlinkCluster(state, b);
   ctx.mergesSinceCompact += 1;
-  const limit = Math.max(2, Math.floor(MAX_SCAN_WORK / Math.max(1, aliveCount)));
-  scanNeighbors(ctx, a, state.prev, limit);
-  scanNeighbors(ctx, a, state.next, limit);
+  const grid = state.grids.get(state.groups[a]!)!;
+  reindexCluster(grid, a, oldBoxA, mergedBox);
+  const limit = Math.max(4, Math.floor(MAX_SCAN_WORK / Math.max(1, aliveCount)));
+  scanClusterNeighbors(ctx, grid, a, limit, false);
 };
 
 const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
@@ -274,8 +290,7 @@ const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
   const groups = work.map((c) => c.boneGroup);
   const alive = new Uint8Array(n).fill(1);
   const ver = new Int32Array(n);
-  const prev = new Int32Array(n).fill(-1);
-  const next = new Int32Array(n).fill(-1);
+  const seenMark = new Int32Array(n);
   const groupIds = new Map<string, number[]>();
   for (let i = 0; i < n; i += 1) {
     const g = groups[i]!;
@@ -283,7 +298,17 @@ const buildMergeState = (work: readonly GreedyCluster[]): MergeState => {
     if (list) list.push(i);
     else groupIds.set(g, [i]);
   }
-  return { boxes, vols, groups, alive, ver, prev, next, groupIds };
+  return {
+    boxes,
+    vols,
+    groups,
+    alive,
+    ver,
+    seenMark,
+    groupIds,
+    grids: new Map(),
+    queryStamp: 0,
+  };
 };
 
 export const runGreedyMergePass = (
@@ -298,7 +323,13 @@ export const runGreedyMergePass = (
   if (work.length <= targetLimit) return [...work];
   const state = buildMergeState(work);
   const heap: MinPairHeap = { w: [], a: [], b: [], va: [], vb: [] };
-  const ctx: MergeContext = { state, heap, pad, maxWaste, mergesSinceCompact: 0 };
+  const ctx: MergeContext = {
+    state,
+    heap,
+    pad,
+    maxWaste,
+    mergesSinceCompact: 0,
+  };
   let aliveCount = work.length;
   seedAllGroups(ctx, work.length);
   while (aliveCount > targetLimit && heap.w.length > 0) {

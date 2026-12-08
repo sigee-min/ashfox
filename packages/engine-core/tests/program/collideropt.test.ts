@@ -234,7 +234,14 @@ const boxContainsPoint = (
 // Scale regression (#414): end-to-end computeModelColliders on 4,096 coincident prop cubes
 {
   const face = { enabled: true, textureId: null };
-  const faces = { north: face, south: face, east: face, west: face, up: face, down: face };
+  const faces = {
+    north: face,
+    south: face,
+    east: face,
+    west: face,
+    up: face,
+    down: face,
+  };
   const nodes: Record<string, SceneNode> = {};
   const roots: string[] = [];
   for (let i = 0; i < 4096; i += 1) {
@@ -275,6 +282,95 @@ const boxContainsPoint = (
   assert.ok(
     elapsedMs < 1500,
     `Expected computeModelColliders(4096) < 1500ms, got ${elapsedMs.toFixed(1)}ms`,
+  );
+}
+
+// Regression (#426): 2,048 isolated Y-lanes with two bridged X-boxes each must merge to 2,048 colliders
+{
+  const lanes: GreedyCluster[] = [];
+  for (let i = 0; i < 2048; i += 1) {
+    const y = i * 3;
+    lanes.push({
+      boneGroup: '__static__',
+      box: { min: [0, y, 0], max: [1, y + 1, 1] },
+    });
+    lanes.push({
+      boneGroup: '__static__',
+      box: { min: [1.01, y, 0], max: [2.01, y + 1, 1] },
+    });
+  }
+  const mergedLanes = runGreedyMergePass(lanes, [], 0.02, 1.35, 1, () => false, unionTwo);
+  assert.equal(
+    mergedLanes.length,
+    2048,
+    `Expected 2,048 isolated Y-lanes to merge into 2,048 colliders, got ${mergedLanes.length}`,
+  );
+  assert.deepEqual(mergedLanes[0]!.box, { min: [0, 0, 0], max: [2.01, 1, 1] });
+  assert.deepEqual(mergedLanes[2047]!.box, {
+    min: [0, 2047 * 3, 0],
+    max: [2.01, 2047 * 3 + 1, 1],
+  });
+}
+
+// Regression (#426): relaxed-pass chain merge reindexes moved survivor bounds before neighbor lookup
+{
+  const relaxed: GreedyCluster[] = [
+    { boneGroup: '__static__', box: { min: [2.07, 0, 0], max: [3.07, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [1.04, 0, 0], max: [2.04, 1, 1] } },
+    { boneGroup: '__static__', box: { min: [0, 0, 0], max: [1, 1, 1] } },
+  ];
+  for (let i = 0; i < 7; i += 1) {
+    const x = 0.1 * (i + 1);
+    const y = 10 * (i + 1);
+    relaxed.push({
+      boneGroup: '__static__',
+      box: { min: [x, y, 0], max: [x + 1, y + 1, 1] },
+    });
+  }
+  relaxed.push({
+    boneGroup: '__static__',
+    box: { min: [1.5, 100, 0], max: [2.5, 101, 1] },
+  });
+  for (let k = relaxed.length; k < 4096; k += 1) {
+    const off = 200 + k * 5;
+    relaxed.push({
+      boneGroup: '__static__',
+      box: { min: [off, off, 0], max: [off + 1, off + 1, 1] },
+    });
+  }
+  const mergedRelaxed = runGreedyMergePass(relaxed, [], 0.05, 2.2, 8, () => false, unionTwo);
+  assert.equal(
+    mergedRelaxed.length,
+    4094,
+    `Expected relaxed-pass chain merge to yield 4,094 colliders, got ${mergedRelaxed.length}`,
+  );
+  assert.deepEqual(mergedRelaxed[0]!.box, {
+    min: [0, 0, 0],
+    max: [3.07, 1, 1],
+  });
+}
+
+// Regression (#426): equal-waste corner ties preserve deterministic Y-gap merge priority
+{
+  const corner: GreedyCluster[] = [
+    {
+      boneGroup: '__static__',
+      box: { min: [0, 0.515, 0], max: [1, 1.015, 0.5] },
+    },
+    { boneGroup: '__static__', box: { min: [0, 0, 0], max: [1, 0.5, 0.5] } },
+    {
+      boneGroup: '__static__',
+      box: { min: [0, 0, 0.515], max: [1, 0.5, 1.015] },
+    },
+  ];
+  const mergedCorner = runGreedyMergePass(corner, [], 0.02, 1.35, 1, () => false, unionTwo);
+  assert.deepEqual(
+    mergedCorner.map((c) => c.box),
+    [
+      { min: [0, 0, 0], max: [1, 1.015, 0.5] },
+      { min: [0, 0, 0.515], max: [1, 0.5, 1.015] },
+    ],
+    'Equal-waste corner must bridge Y gap before Z gap',
   );
 }
 
