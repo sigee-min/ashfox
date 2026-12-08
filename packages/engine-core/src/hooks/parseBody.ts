@@ -21,6 +21,7 @@ import {
   take,
   type ParseState,
 } from './parseHelpers';
+import { facingToNormal, HOOK_FACING_NAMES, isHookFacing } from './transform';
 
 interface HookBodyData {
   parent?: HookParentRef;
@@ -47,7 +48,6 @@ interface HookBodyData {
   end: ProgramToken;
 }
 
-const FACING_KINDS = new Set<string>(['north', 'south', 'east', 'west', 'up', 'down']);
 const ENCLOSURE_KINDS = new Set<string>(['enclosed', 'semi_open', 'open', 'outdoor']);
 const ZONE_SHAPES = new Set<string>(['rect', 'octagon', 'box']);
 
@@ -140,15 +140,6 @@ const asNumber = (val: HookAstValue, state: ParseState, label: string): number =
   return fail(state, 'hooks.syntax', `Expected ${label} number.`, peek(state, -1));
 };
 
-const FACING_NORMALS: Readonly<Record<string, readonly [number, number, number]>> = {
-  north: Object.freeze([0, 0, -1]),
-  south: Object.freeze([0, 0, 1]),
-  east: Object.freeze([1, 0, 0]),
-  west: Object.freeze([-1, 0, 0]),
-  up: Object.freeze([0, 1, 0]),
-  down: Object.freeze([0, -1, 0]),
-};
-
 const toSeconds = (val: Extract<HookAstValue, { kind: 'number' }>): number =>
   val.unit === 'ms' ? val.value / 1000 : val.value;
 
@@ -156,15 +147,15 @@ const BODY_ATTRS: Readonly<
   Record<string, (s: ParseState, b: HookBodyData, v: HookAstValue) => void>
 > = {
   facing: (s, b, v) => {
-    if (v.kind !== 'ref' || !FACING_KINDS.has(v.value)) {
-      const suggestion = v.kind === 'ref' ? formatDidYouMean(v.value, [...FACING_KINDS]) : '';
+    if (v.kind !== 'ref' || !isHookFacing(v.value)) {
+      const suggestion = v.kind === 'ref' ? formatDidYouMean(v.value, HOOK_FACING_NAMES) : '';
       fail(s, 'hooks.syntax', `Invalid facing.${suggestion}`, peek(s, -1), docsHint('hooks'));
-    } else b.facing = v.value as HookFacing;
+    } else b.facing = v.value;
   },
   normal: (s, b, v) => {
-    if (v.kind === 'ref' && FACING_NORMALS[v.value]) {
-      b.normal = FACING_NORMALS[v.value];
-      if (!b.facing) b.facing = v.value as HookFacing;
+    if (v.kind === 'ref' && isHookFacing(v.value)) {
+      b.normal = facingToNormal(v.value);
+      if (!b.facing) b.facing = v.value;
       return;
     }
     requireUnit(v, s, 'normal', ['plain']);
