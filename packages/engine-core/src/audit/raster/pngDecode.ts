@@ -13,8 +13,9 @@ interface HuffTable {
 }
 
 interface BitReader {
-  readonly data: Uint8Array;
-  pos: number;
+  readonly parts: readonly Uint8Array[];
+  partIdx: number;
+  partPos: number;
   bitBuf: number;
   bitCount: number;
 }
@@ -60,10 +61,19 @@ const FIXED_LIT = (() => {
 
 const FIXED_DIST = buildHuff(new Uint8Array(32).fill(5));
 
+const readByte = (r: BitReader): number => {
+  while (r.partIdx < r.parts.length) {
+    const part = r.parts[r.partIdx]!;
+    if (r.partPos < part.length) return part[r.partPos++]!;
+    r.partIdx += 1;
+    r.partPos = 0;
+  }
+  throw new Error('Unexpected end of DEFLATE stream.');
+};
+
 const readBit = (r: BitReader): number => {
   if (r.bitCount === 0) {
-    if (r.pos >= r.data.length) throw new Error('Unexpected end of DEFLATE stream.');
-    r.bitBuf = r.data[r.pos++]!;
+    r.bitBuf = readByte(r);
     r.bitCount = 8;
   }
   const bit = r.bitBuf & 1;
@@ -115,7 +125,10 @@ const readDynamicTables = (r: BitReader): { readonly lit: HuffTable; readonly di
     combined.fill(val, i, Math.min(combined.length, i + repeat));
     i += repeat;
   }
-  return { lit: buildHuff(combined.subarray(0, hlit)), dist: buildHuff(combined.subarray(hlit)) };
+  return {
+    lit: buildHuff(combined.subarray(0, hlit)),
+    dist: buildHuff(combined.subarray(hlit)),
+  };
 };
 
 interface InflateOut {
@@ -168,26 +181,21 @@ const inflateHuffmanBlock = (
 const inflateStoredBlock = (r: BitReader, out: InflateOut): void => {
   r.bitBuf = 0;
   r.bitCount = 0;
-  if (r.pos + 4 > r.data.length) throw new Error('Truncated DEFLATE stored block header.');
-  const len = r.data[r.pos]! | (r.data[r.pos + 1]! << 8);
-  const nlen = r.data[r.pos + 2]! | (r.data[r.pos + 3]! << 8);
+  const len = readByte(r) | (readByte(r) << 8);
+  const nlen = readByte(r) | (readByte(r) << 8);
   if ((len ^ nlen) !== 0xffff) throw new Error('Corrupted DEFLATE stored block length.');
-  r.pos += 4;
-  if (r.pos + len > r.data.length) throw new Error('Truncated DEFLATE stored block payload.');
-  if (out.len + len > out.maxBytes) {
-    throw new Error('DEFLATE stream exceeds expected image size.');
-  }
-  for (let i = 0; i < len; i += 1) appendByte(out, r.data[r.pos++]!);
+  if (out.len + len > out.maxBytes) throw new Error('DEFLATE stream exceeds expected image size.');
+  for (let i = 0; i < len; i += 1) appendByte(out, readByte(r));
 };
 
-const inflateZlib = (zlib: Uint8Array, maxBytes: number): Uint8Array => {
-  if (zlib.length < 6) throw new Error('Truncated zlib stream.');
-  const reader: BitReader = { data: zlib, pos: 2, bitBuf: 0, bitCount: 0 };
-  const out: InflateOut = {
-    data: new Uint8Array(Math.min(1024, Math.max(1, maxBytes))),
-    len: 0,
-    maxBytes,
-  };
+const inflateZlib = (parsed: ParsedPngChunks, maxBytes: number): Uint8Array => {
+  if (parsed.idatBytes < 6) throw new Error('Truncated zlib stream.');
+  const { idatParts: parts } = parsed;
+  const reader: BitReader = { parts, partIdx: 0, partPos: 0, bitBuf: 0, bitCount: 0 };
+  readByte(reader);
+  readByte(reader);
+  const data = new Uint8Array(Math.min(1024, Math.max(1, maxBytes)));
+  const out: InflateOut = { data, len: 0, maxBytes };
   let final = 0;
   while (final === 0) {
     final = readBit(reader);
@@ -219,36 +227,82 @@ const filterPred = (filter: number, a: number, b: number, c: number): number => 
 };
 
 const unfilterRow = (
-  filter: number,
   raw: Uint8Array,
-  inBase: number,
+  rowOffset: number,
+  prev: Uint8Array | null,
+  prevBase: number,
   out: Uint8Array,
   outBase: number,
-  rowBytes: number,
-  bpp: number,
+  plan: PngDecodePlan,
 ): void => {
-  const hasPrev = outBase >= rowBytes;
-  for (let x = 0; x < rowBytes; x += 1) {
-    const a = x >= bpp ? out[outBase + x - bpp]! : 0;
-    const b = hasPrev ? out[outBase - rowBytes + x]! : 0;
-    const c = x >= bpp && hasPrev ? out[outBase - rowBytes + x - bpp]! : 0;
+  const filter = raw[rowOffset]!;
+  const inBase = rowOffset + 1;
+  for (let x = 0; x < plan.rowBytes; x += 1) {
+    const a = x >= plan.bpp ? out[outBase + x - plan.bpp]! : 0;
+    const b = prev ? prev[prevBase + x]! : 0;
+    const c = x >= plan.bpp && prev ? prev[prevBase + x - plan.bpp]! : 0;
     out[outBase + x] = (raw[inBase + x]! + filterPred(filter, a, b, c)) & 0xff;
   }
 };
 
-const parsePngChunks = (bytes: Uint8Array) => {
-  if (bytes.length < 33 || bytes[0] !== 137 || bytes[1] !== 80) return null;
+const isStandardIhdr = (payload: Uint8Array): boolean =>
+  payload[10] === 0 && payload[11] === 0 && payload[12] === 0;
+
+/**
+ * Canonical memory budget enforced before zlib inflation or pixel allocation:
+ * 4096x4096 pixels, 64 MiB RGBA8, 16,384 IDAT chunks, 64 MiB compressed IDAT, 144 MiB peak.
+ */
+const PNG_DECODE_BUDGET = {
+  maxPixels: 4096 * 4096,
+  maxRgbaBytes: 4096 * 4096 * 4,
+  maxIdatChunks: 16_384,
+  maxIdatBytes: 64 * 1024 * 1024,
+  maxPeakBytes: 144 * 1024 * 1024,
+} as const;
+
+type ParsedPngChunks = {
+  readonly width: number;
+  readonly height: number;
+  readonly colorType: number;
+  readonly bitDepth: number;
+  readonly plte: Uint8Array | null;
+  readonly trns: Uint8Array | null;
+  readonly idatParts: readonly Uint8Array[];
+  readonly idatBytes: number;
+};
+
+const appendIdatChunk = (
+  parts: Uint8Array[],
+  total: number,
+  payload: Uint8Array,
+): number | null => {
+  const next = total + payload.length;
+  if (parts.length >= PNG_DECODE_BUDGET.maxIdatChunks || next > PNG_DECODE_BUDGET.maxIdatBytes)
+    return null;
+  parts.push(payload);
+  return next;
+};
+
+const hasPngHeader = (bytes: Uint8Array): boolean =>
+  bytes.length >= 33 && bytes[0] === 137 && bytes[1] === 80;
+
+const isIhdrChunk = (kind: string, len: number): boolean => kind === 'IHDR' && len === 13;
+
+const parsePngChunks = (bytes: Uint8Array): ParsedPngChunks | null => {
+  if (!hasPngHeader(bytes)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let width = 0;
   let height = 0;
   let colorType = 0;
   let bitDepth = 0;
+  let validIhdr = false;
   let plte: Uint8Array | null = null;
   let trns: Uint8Array | null = null;
   const idatParts: Uint8Array[] = [];
-  let offset = 8;
-  while (offset + 12 <= bytes.length) {
+  let idatBytes = 0;
+  for (let offset = 8; offset + 12 <= bytes.length;) {
     const len = view.getUint32(offset);
+    if (len > bytes.length - offset - 12) return null;
     const kind = String.fromCharCode(
       bytes[offset + 4]!,
       bytes[offset + 5]!,
@@ -256,58 +310,36 @@ const parsePngChunks = (bytes: Uint8Array) => {
       bytes[offset + 7]!,
     );
     const payload = bytes.subarray(offset + 8, offset + 8 + len);
-    if (kind === 'IHDR' && len === 13) {
+    if (kind === 'IEND') break;
+    if (isIhdrChunk(kind, len)) {
       width = view.getUint32(offset + 8);
       height = view.getUint32(offset + 12);
       bitDepth = payload[8]!;
       colorType = payload[9]!;
+      validIhdr = isStandardIhdr(payload);
     } else if (kind === 'PLTE') plte = payload;
     else if (kind === 'tRNS') trns = payload;
-    else if (kind === 'IDAT') idatParts.push(payload);
-    else if (kind === 'IEND') break;
+    else if (kind === 'IDAT') {
+      const next = appendIdatChunk(idatParts, idatBytes, payload);
+      if (next === null) return null;
+      idatBytes = next;
+    }
     offset += 12 + len;
   }
-  return { width, height, colorType, bitDepth, plte, trns, idatParts };
+  return validIhdr
+    ? { width, height, colorType, bitDepth, plte, trns, idatParts, idatBytes }
+    : null;
+};
+
+type PngDecodePlan = {
+  readonly rowBytes: number;
+  readonly bpp: number;
+  readonly expectedBytes: number;
+  readonly rgbaBytes: number;
 };
 
 const rgbColorKeyAlpha = (r: number, g: number, b: number, trns: Uint8Array | null): number =>
   trns && trns.byteLength >= 6 && r === trns[1] && g === trns[3] && b === trns[5] ? 0 : 255;
-
-const expandPixelsToRgba = (
-  unfiltered: Uint8Array,
-  width: number,
-  height: number,
-  colorType: number,
-  plte: Uint8Array | null,
-  trns: Uint8Array | null,
-): Uint8Array | null => {
-  const total = width * height;
-  if (colorType === 6) return unfiltered;
-  const rgba = new Uint8Array(total * 4);
-  if (colorType === 2) {
-    for (let i = 0; i < total; i += 1) {
-      const r = unfiltered[i * 3]!;
-      const g = unfiltered[i * 3 + 1]!;
-      const b = unfiltered[i * 3 + 2]!;
-      rgba[i * 4] = r;
-      rgba[i * 4 + 1] = g;
-      rgba[i * 4 + 2] = b;
-      rgba[i * 4 + 3] = rgbColorKeyAlpha(r, g, b, trns);
-    }
-    return rgba;
-  }
-  if (colorType === 3 && plte) {
-    for (let i = 0; i < total; i += 1) {
-      const idx = unfiltered[i]!;
-      rgba[i * 4] = plte[idx * 3] ?? 0;
-      rgba[i * 4 + 1] = plte[idx * 3 + 1] ?? 0;
-      rgba[i * 4 + 2] = plte[idx * 3 + 2] ?? 0;
-      rgba[i * 4 + 3] = trns && idx < trns.length ? trns[idx]! : 255;
-    }
-    return rgba;
-  }
-  return null;
-};
 
 /** Byte layout of one scanline: RGB/RGBA are 8-bit only, indexed is 1/2/4/8-bit. */
 const scanlineLayout = (
@@ -323,75 +355,128 @@ const scanlineLayout = (
   return null;
 };
 
-/** Expands MSB-first packed palette indices into one byte per pixel. */
-const unpackSubByteIndices = (
-  unfiltered: Uint8Array,
-  width: number,
-  height: number,
-  bitDepth: number,
-  rowBytes: number,
-): Uint8Array => {
-  if (bitDepth >= 8) return unfiltered;
-  const indices = new Uint8Array(width * height);
+const scratchRowBytes = (colorType: number, height: number, rowBytes: number): number =>
+  colorType === 6 ? 0 : height > 1 ? rowBytes * 2 : rowBytes;
+
+const inflateGrowthPeakBytes = (expectedBytes: number): number => {
+  let cap = Math.min(1024, Math.max(1, expectedBytes));
+  let prevCap = 0;
+  while (cap < expectedBytes) {
+    prevCap = cap;
+    cap = Math.min(expectedBytes, cap * 2);
+  }
+  return prevCap + cap;
+};
+
+const planPngDecode = (parsed: ParsedPngChunks): PngDecodePlan | null => {
+  const { width, height, colorType, bitDepth, plte, idatBytes } = parsed;
+  if (width <= 0 || height <= 0 || (colorType === 3 && plte === null)) return null;
+  const layout = scanlineLayout(colorType, bitDepth, width);
+  if (layout === null) return null;
+  const pixels = width * height;
+  if (!Number.isSafeInteger(pixels) || pixels <= 0 || pixels > PNG_DECODE_BUDGET.maxPixels)
+    return null;
+  const rgbaBytes = pixels * 4;
+  const expectedBytes = (layout.rowBytes + 1) * height;
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0) return null;
+  const peakBytes = Math.max(
+    idatBytes + inflateGrowthPeakBytes(expectedBytes),
+    idatBytes + expectedBytes + rgbaBytes + scratchRowBytes(colorType, height, layout.rowBytes),
+  );
+  if (
+    !Number.isSafeInteger(peakBytes) ||
+    rgbaBytes > PNG_DECODE_BUDGET.maxRgbaBytes ||
+    peakBytes > PNG_DECODE_BUDGET.maxPeakBytes
+  ) {
+    return null;
+  }
+  return { rowBytes: layout.rowBytes, bpp: layout.bpp, expectedBytes, rgbaBytes };
+};
+
+const expandRgbRowToRgba = (
+  row: Uint8Array,
+  rgba: Uint8Array,
+  rgbaBase: number,
+  parsed: ParsedPngChunks,
+): void => {
+  for (let x = 0; x < parsed.width; x += 1) {
+    const src = x * 3;
+    const dst = rgbaBase + x * 4;
+    const r = row[src]!;
+    const g = row[src + 1]!;
+    const b = row[src + 2]!;
+    rgba[dst] = r;
+    rgba[dst + 1] = g;
+    rgba[dst + 2] = b;
+    rgba[dst + 3] = rgbColorKeyAlpha(r, g, b, parsed.trns);
+  }
+};
+
+const expandIndexedRowToRgba = (
+  row: Uint8Array,
+  rgba: Uint8Array,
+  rgbaBase: number,
+  parsed: ParsedPngChunks,
+): void => {
+  const { width, bitDepth, trns } = parsed;
+  const plte = parsed.plte!;
   const perByte = 8 / bitDepth;
   const mask = (1 << bitDepth) - 1;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const byte = unfiltered[y * rowBytes + Math.floor(x / perByte)]!;
-      indices[y * width + x] = (byte >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
-    }
+  for (let x = 0; x < width; x += 1) {
+    const byte = row[Math.floor(x / perByte)]!;
+    const idx = (byte >>> (8 - bitDepth * ((x % perByte) + 1))) & mask;
+    const dst = rgbaBase + x * 4;
+    const pal = idx * 3;
+    rgba[dst] = plte[pal] ?? 0;
+    rgba[dst + 1] = plte[pal + 1] ?? 0;
+    rgba[dst + 2] = plte[pal + 2] ?? 0;
+    rgba[dst + 3] = trns && idx < trns.length ? trns[idx]! : 255;
   }
-  return indices;
+};
+
+const decodeRgbaScanlines = (raw: Uint8Array, height: number, plan: PngDecodePlan): Uint8Array => {
+  const rgba = new Uint8Array(plan.rgbaBytes);
+  const stride = plan.rowBytes + 1;
+  for (let y = 0; y < height; y += 1) {
+    const prev = y > 0 ? rgba : null;
+    unfilterRow(raw, y * stride, prev, (y - 1) * plan.rowBytes, rgba, y * plan.rowBytes, plan);
+  }
+  return rgba;
+};
+
+const decodeExpandedScanlines = (
+  raw: Uint8Array,
+  parsed: ParsedPngChunks,
+  plan: PngDecodePlan,
+): Uint8Array => {
+  const rgba = new Uint8Array(plan.rgbaBytes);
+  const stride = plan.rowBytes + 1;
+  let currRow = new Uint8Array(plan.rowBytes);
+  let prevRow = parsed.height > 1 ? new Uint8Array(plan.rowBytes) : null;
+  for (let y = 0; y < parsed.height; y += 1) {
+    unfilterRow(raw, y * stride, y > 0 ? prevRow : null, 0, currRow, 0, plan);
+    const rgbaBase = y * parsed.width * 4;
+    if (parsed.colorType === 2) expandRgbRowToRgba(currRow, rgba, rgbaBase, parsed);
+    else expandIndexedRowToRgba(currRow, rgba, rgbaBase, parsed);
+    if (prevRow) [prevRow, currRow] = [currRow, prevRow];
+  }
+  return rgba;
 };
 
 /** Decode raw PNG bytes into RGBA8 pixels, or null if malformed/unsupported. */
 export const decodePngBytesRgba = (bytes: Uint8Array): DecodedPngRgba | null => {
   try {
     const parsed = parsePngChunks(bytes);
-    if (!parsed || parsed.width <= 0 || parsed.height <= 0 || parsed.idatParts.length === 0) {
-      return null;
-    }
-    const layout = scanlineLayout(parsed.colorType, parsed.bitDepth, parsed.width);
-    if (layout === null) return null;
-    const { rowBytes, bpp } = layout;
-    const totalLen = parsed.idatParts.reduce((s, p) => s + p.length, 0);
-    const idat = new Uint8Array(totalLen);
-    let pos = 0;
-    for (const part of parsed.idatParts) {
-      idat.set(part, pos);
-      pos += part.length;
-    }
-    const expectedBytes = (rowBytes + 1) * parsed.height;
-    if (
-      !Number.isSafeInteger(expectedBytes) ||
-      expectedBytes <= 0 ||
-      expectedBytes > 128 * 1024 * 1024
-    ) {
-      return null;
-    }
-    const raw = inflateZlib(idat, expectedBytes);
-    if (raw.length < expectedBytes) return null;
-    const unfiltered = new Uint8Array(rowBytes * parsed.height);
-    for (let y = 0; y < parsed.height; y += 1) {
-      unfilterRow(
-        raw[y * (rowBytes + 1)]!,
-        raw,
-        y * (rowBytes + 1) + 1,
-        unfiltered,
-        y * rowBytes,
-        rowBytes,
-        bpp,
-      );
-    }
-    const rgba = expandPixelsToRgba(
-      unpackSubByteIndices(unfiltered, parsed.width, parsed.height, parsed.bitDepth, rowBytes),
-      parsed.width,
-      parsed.height,
-      parsed.colorType,
-      parsed.plte,
-      parsed.trns,
-    );
-    return rgba ? { width: parsed.width, height: parsed.height, rgba } : null;
+    if (!parsed || parsed.idatParts.length === 0) return null;
+    const plan = planPngDecode(parsed);
+    if (plan === null) return null;
+    const raw = inflateZlib(parsed, plan.expectedBytes);
+    if (raw.length < plan.expectedBytes) return null;
+    const rgba =
+      parsed.colorType === 6
+        ? decodeRgbaScanlines(raw, parsed.height, plan)
+        : decodeExpandedScanlines(raw, parsed, plan);
+    return { width: parsed.width, height: parsed.height, rgba };
   } catch {
     return null;
   }
