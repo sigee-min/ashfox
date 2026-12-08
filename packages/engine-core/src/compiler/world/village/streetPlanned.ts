@@ -39,7 +39,9 @@ const connectGrid = (
   main: boolean,
 ): void => {
   if (!b || !isSegmentDry(ctx.env, a.pos, b.pos)) return;
-  const [rank, width] = main ? (['avenue', 6] as const) : (['secondary', 4.5] as const);
+  const rank = main ? 'avenue' : 'secondary';
+  const [wide, narrow] = ctx.regime === 'modern_urban' ? [6, 4.5] : [5.5, 4];
+  const width = main ? wide : narrow;
   const surface = main ? avenueSurface(ctx) : laneSurface(ctx);
   ctx.edges.push(
     makeStreetEdge(ctx.env, id, a.id, b.id, rank, width, [a.pos, b.pos], surface, {

@@ -91,7 +91,7 @@ const PASSABLE: ReadonlySet<string> = new Set(['gate', 'crop']);
 const obstacleOf = (p: WorldVillageProp): PlacementBox | null => {
   const spec = isWorldPropAsset(p.asset) ? propSpecOf(p.asset) : undefined;
   const half = spec?.half ?? PLANT_HALF[p.kind];
-  if (!half || spec?.hangs || PASSABLE.has(p.kind)) return null;
+  if (!half || spec?.hangs || spec?.underfoot || PASSABLE.has(p.kind)) return null;
   return {
     position: p.position,
     facingDeg: p.facingDeg,

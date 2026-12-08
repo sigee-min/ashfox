@@ -1,10 +1,16 @@
-import type { WorldCompiledSettlement, WorldNavGraph, WorldProduct } from '../contract';
-import { isPointInPlacement, placementCorners, placementsOverlap } from '../footprint';
+import type {
+  WorldCompiledPlacement,
+  WorldCompiledSettlement,
+  WorldNavGraph,
+  WorldProduct,
+} from '../contract';
+import { placementCorners, placementsOverlap } from '../footprint';
 import { landUseAt } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { isUnbuiltGround } from './shell';
 import { skylineInversions } from './skyline';
 
 export interface SettlementGateAuditResult {
@@ -65,6 +71,16 @@ const checkBuildingPlinthAndWater = (
   }
 };
 
+/** Props may stand under eaves and against recessed walls, never in a building's own blocks. */
+const isBuiltOver = (
+  product: WorldProduct,
+  placement: WorldCompiledPlacement,
+  at: readonly [number, number],
+): boolean => {
+  const structureRef = product.structures?.[placement.structure];
+  return !isUnbuiltGround({ placement, ...(structureRef ? { structureRef } : {}) }, at);
+};
+
 const checkVillagePropsClear = (
   product: WorldProduct,
   s: WorldCompiledSettlement,
@@ -74,7 +90,7 @@ const checkVillagePropsClear = (
     if (isWorldPropAsset(prop.asset) && propSpecOf(prop.asset).hangs) continue;
     const [px, , pz] = prop.position;
     if (isPointWet(product, px, pz)) bad.add(`${s.name}.${prop.id}:water`);
-    if (s.placements.some((p) => isPointInPlacement(p, px, pz, 0.2))) {
+    if (s.placements.some((p) => isBuiltOver(product, p, [px, pz]))) {
       bad.add(`${s.name}.${prop.id}:building_overlap`);
     }
     if (product.landUse) {

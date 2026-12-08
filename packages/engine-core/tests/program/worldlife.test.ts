@@ -18,7 +18,15 @@ const propCount = (prod: WorldProduct, settlement: string, kind: string): number
   prod.settlements.find((s) => s.name === settlement)!.village!.props.filter((p) => p.kind === kind)
     .length;
 
-const YARD_KINDS = ['crates', 'bench', 'fence', 'gate', 'garden', 'yard_lamp', 'woodpile'] as const;
+const YARD_KINDS = [
+  'crates',
+  'bench',
+  'fence',
+  'gate',
+  'garden',
+  'eave_lantern',
+  'woodpile',
+] as const;
 
 /** A showcase village is densely housed, dressed by kind, and inside the bounds its author drew. */
 const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): void => {

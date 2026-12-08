@@ -14,6 +14,7 @@ import {
   type YardAnchor,
 } from './yardAnchors';
 import { encloseYard } from './enclosure';
+import { hangEaveLamps } from './overhead';
 
 interface KitItem {
   readonly asset: WorldPropAsset;
@@ -120,12 +121,13 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void
 const MEDIUM_ITEMS = 3;
 const YARD_TREES = ['apple_tree', 'pear_tree', 'birch_tree', 'oak_tree'] as const;
 
-const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void => {
+const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: boolean): void => {
   const p = yard.entry.placement;
   const flip = hash2d(p.position[0], p.position[2], 557) < 0.5 ? -1 : 1;
   const all = YARD_KITS[kit];
   const items = ctx.village.dressing === 'high' ? all : all.slice(0, MEDIUM_ITEMS);
   items.forEach((it, i) => {
+    if (lit && it === DOOR_LAMP) return;
     if (it.share !== undefined && hash2d(p.position[0], p.position[2], 607 + i) >= it.share) return;
     const { kind, half } = propSpecOf(it.asset);
     const poses = it.anchors.flatMap((a) => anchorPoses(yard, a, half, flip));
@@ -172,7 +174,7 @@ export const dressYards = (ctx: DressingCtx, yards: readonly BuildingYard[]): vo
   if (ctx.village.dressing === 'low') return;
   const kitOf = (y: BuildingYard) => buildingRoleProfile(y.entry.placement.role).yard;
   for (const y of yards) hangTradeSign(ctx, y, kitOf(y));
-  for (const y of yards) dressYard(ctx, y, kitOf(y));
+  for (const y of yards) dressYard(ctx, y, kitOf(y), hangEaveLamps(ctx, y));
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) encloseYard(ctx, y);
   for (const y of yards) plantYardTree(ctx, y, kitOf(y));
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) plantYardCorners(ctx, y);

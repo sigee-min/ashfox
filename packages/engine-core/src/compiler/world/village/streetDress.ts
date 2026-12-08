@@ -91,6 +91,32 @@ const plantGreenTree = (ctx: DressingCtx, spots: readonly Xz[]): void => {
   if (!old) placeTree(ctx, { ...req, asset: 'oak_tree' }, spots);
 };
 
+const pitchStalls = (ctx: DressingCtx): void => {
+  const { dressing, plazaRadius: r } = ctx.village;
+  const stalls = dressing === 'high' ? 3 : 1;
+  for (let i = 0; i < stalls; i += 1) {
+    placeProp(
+      ctx,
+      { id: `market_stall_${i + 1}`, asset: STALLS[i % STALLS.length]!, zone: 'paved' },
+      [0, 1, 2, 3].flatMap((k) =>
+        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
+      ),
+    );
+  }
+};
+
+/** Stone planters that break the open square up between its centrepiece and its rim. */
+const plantSquare = (ctx: DressingCtx): void => {
+  const r = ctx.village.plazaRadius;
+  for (let i = 0; i < 4; i += 1) {
+    placeProp(
+      ctx,
+      { id: `planter_plaza_${i + 1}`, asset: 'stone_planter', zone: 'paved', optional: true },
+      ringPoses(ctx, i, 4, [r - 3.2, r - 2.6, r - 2]),
+    );
+  }
+};
+
 /** Lamps, seats, stalls, a notice board and one shade tree around the green. */
 export const dressPlaza = (ctx: DressingCtx): void => {
   const { dressing, plazaRadius: r, parcels } = ctx.village;
@@ -127,17 +153,8 @@ export const dressPlaza = (ctx: DressingCtx): void => {
     { id: 'notice_board', asset: 'notice_board', zone: 'paved' },
     [0.75, 1.75, 2.75, 3.75].flatMap((s) => ringPoses(ctx, s, 4, [r - 0.7, r + 0.3])),
   );
-  if (!parcels.some((p) => p.districtRole === 'market_ward')) return;
-  const stalls = dressing === 'high' ? 3 : 1;
-  for (let i = 0; i < stalls; i += 1) {
-    placeProp(
-      ctx,
-      { id: `market_stall_${i + 1}`, asset: STALLS[i % STALLS.length]!, zone: 'paved' },
-      [0, 1, 2, 3].flatMap((k) =>
-        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
-      ),
-    );
-  }
+  if (parcels.some((p) => p.districtRole === 'market_ward')) pitchStalls(ctx);
+  if (dressing === 'high') plantSquare(ctx);
 };
 
 /** Signpost and lamp where each road comes in. */

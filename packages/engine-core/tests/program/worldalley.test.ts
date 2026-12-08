@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+
+import type { WorldProduct, WorldVillageProp } from '../../src/compiler/world/contract';
+import { distToPlacementBox, placementWorldPoint } from '../../src/compiler/world/footprint';
+import { distToPolyline2d } from '../../src/compiler/world/landUse';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
+import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
+import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
+import { WORLD_ROAD_SURFACES } from '../../src/project/world/contract';
+import { compileShowcaseWorld } from '../support/showworld';
+
+type Settlement = WorldProduct['settlements'][number];
+type Village = NonNullable<Settlement['village']>;
+type Xz = readonly [number, number];
+
+const GROUND_KINDS = ['barrels', 'crates', 'sacks', 'firewood', 'planter', 'herb_pots', 'bench'];
+
+const entriesOf = (w: WorldProduct, s: Settlement) =>
+  s.placements.map((placement) => ({
+    placement,
+    structureRef: w.structures![placement.structure]!,
+  }));
+
+const streetsOf = (v: Village) => v.lanes.filter((l) => !l.targetAlias);
+const isWallProp = (p: WorldVillageProp): boolean => p.id.startsWith('wall_');
+
+/** Points over a prop's ground, a hair inside its edge. */
+const groundOf = (p: WorldVillageProp): readonly Xz[] => {
+  const [w, d] = propSpecOf(p.asset as Parameters<typeof propSpecOf>[0]).half;
+  return [-0.95, -0.5, 0, 0.5, 0.95].flatMap((u) =>
+    [-0.95, 0, 0.95].map((v): Xz => {
+      const at = placementWorldPoint(p, [u * w, 0, v * d]);
+      return [at[0], at[2]];
+    }),
+  );
+};
+
+const testStreetsAreIntimateAndPatched = (w: WorldProduct, s: Settlement): void => {
+  const hf = w.heightfield;
+  const laid = new Map<string, number>();
+  let cells = 0;
+  for (const lane of streetsOf(s.village!)) {
+    const [least, most] = lane.rank === 'avenue' ? [4.5, 5.5] : [3, 4];
+    assert.ok(lane.width >= least && lane.width <= most, `${lane.id} is ${lane.width}m wide`);
+    for (const [x, , z] of lane.points) {
+      const idx = worldGridIndex(hf, x, z);
+      assert.ok(hf.roadMask[idx]! >= 0.36, `${s.name} ${lane.id} keeps a paved middle`);
+      for (const off of [-2, -1, 0, 1, 2]) {
+        const i = worldGridIndex(hf, x + off, z + off);
+        const name = hf.roadMask[i]! < 0.36 ? 'turf' : WORLD_ROAD_SURFACES[hf.roadSurface[i]!]!;
+        laid.set(name, (laid.get(name) ?? 0) + 1);
+        cells += 1;
+      }
+    }
+  }
+  for (const name of ['cobble', 'stone', 'dirt', 'turf']) {
+    const share = (laid.get(name) ?? 0) / cells;
+    assert.ok(share > 0.03 && share < 0.7, `${s.name} streets are ${share * 100}% ${name}`);
+  }
+};
+
+const testWallsAreGroundedWithoutClipping = (w: WorldProduct, s: Settlement): void => {
+  const entries = entriesOf(w, s);
+  const props = s.village!.props;
+  const against = props.filter(isWallProp);
+  assert.ok(against.length >= s.placements.length * 4, `${s.name} grounds its walls`);
+  for (const kind of GROUND_KINDS) {
+    assert.ok(
+      props.some((p) => p.kind === kind),
+      `${s.name} sets out ${kind}`,
+    );
+  }
+  for (const p of against) {
+    for (const at of groundOf(p)) {
+      const hit = entries.find((e) => !isUnbuiltGround(e, at));
+      assert.ok(!hit, `${s.name} ${p.id} clips ${hit?.placement.alias}`);
+    }
+  }
+};
+
+/** Doors and the middle of every street stay open 1.2 m wide. */
+const testNobodyIsBlocked = (s: Settlement): void => {
+  for (const p of s.village!.props) {
+    if (!isWorldPropAsset(p.asset)) continue;
+    const { half, hangs, underfoot } = propSpecOf(p.asset);
+    if (hangs || underfoot || p.kind === 'gate') continue;
+    const box = { ...p, footprint: [half[0] * 2, half[1] * 2] as const };
+    for (const { alias, doorThreshold: door } of s.placements) {
+      const gap = distToPlacementBox(box, door![0], door![1]);
+      assert.ok(gap >= 0.6, `${s.name} ${p.id} stands ${gap}m from the door of ${alias}`);
+    }
+    if (!isWallProp(p)) continue;
+    for (const lane of streetsOf(s.village!)) {
+      const near = Math.min(...groundOf(p).map(([x, z]) => distToPolyline2d(x, z, lane.points)));
+      assert.ok(near >= 0.6, `${s.name} ${p.id} narrows ${lane.id}`);
+    }
+  }
+};
+
+const levelAt = ({ heightfield: hf }: WorldProduct, x: number, z: number): number =>
+  sampleVoxelColumnElevation(hf.heights, hf.gridSize, hf.size, hf.chunkSize, x, z);
+
+const testKerbsFrameMainStreets = (w: WorldProduct, s: Settlement): void => {
+  const v = s.village!;
+  const kerbs = v.props.filter((p) => p.kind === 'kerb');
+  assert.ok(kerbs.length >= 80, `${s.name} has ${kerbs.length} kerbstones`);
+  const avenues = streetsOf(v).filter((l) => l.rank === 'avenue');
+  for (const k of kerbs) {
+    const [x, y, z] = k.position;
+    const offSquare = Math.hypot(x - v.plazaCenter[0], z - v.plazaCenter[1]) - v.plazaRadius;
+    const offStreet = Math.min(
+      ...avenues.map((l) => distToPolyline2d(x, z, l.points) - l.width * 0.5),
+    );
+    assert.ok(offSquare < 1 || Math.abs(offStreet) < 1.6, `${k.id} frames nothing`);
+    for (const p of s.placements) {
+      const door = p.doorThreshold!;
+      assert.ok(Math.hypot(x - door[0], z - door[1]) > 0.6, `${k.id} trips ${p.alias}`);
+    }
+    const [dx, dz] = k.facingDeg === 90 ? [0.5, 0] : [0, 0.5];
+    for (const side of [-1, 1]) {
+      assert.equal(levelAt(w, x + dx * side, z + dz * side), y, `${k.id} lies flat`);
+    }
+  }
+};
+
+const heightsOf = (p: WorldVillageProp): readonly number[] =>
+  resolvePropBundle(p.asset as Parameters<typeof propSpecOf>[0]).trunk.positions.filter(
+    (_, i) => i % 3 === 1,
+  );
+
+const testLinesAreTiedToWallsOverhead = (w: WorldProduct, s: Settlement): number => {
+  const entries = entriesOf(w, s);
+  const lines = s.village!.props.filter((p) => p.kind === 'bunting' || p.kind === 'alley_laundry');
+  for (const p of lines) {
+    const ys = heightsOf(p);
+    assert.ok(Math.min(...ys) >= 3.6 && Math.max(...ys) <= 4.8, `${p.id} hangs clear of heads`);
+    const reach = propSpecOf(p.asset as 'bunting_long').half[0] * p.stretchX!;
+    const held = [-1, 1].map((end) => {
+      const at = placementWorldPoint(p, [end * (reach - 0.02), 0, 0]);
+      return entries.find((e) => buildingAt(e, at[0], p.position[1] + 4.55, at[2]) === 'solid');
+    });
+    assert.ok(held[0] && held[1] && held[0] !== held[1], `${s.name} ${p.id} joins two houses`);
+  }
+  return lines.length;
+};
+
+const testLanternsHangUnderEaves = (w: WorldProduct, s: Settlement): void => {
+  const entries = entriesOf(w, s);
+  const lamps = s.village!.props.filter((p) => p.kind === 'eave_lantern');
+  assert.ok(lamps.length >= s.placements.length * 0.5, `${s.name} hangs ${lamps.length} lanterns`);
+  for (const p of lamps) {
+    assert.ok(p.emitsLight, `${p.id} is lit`);
+    assert.ok(Math.min(...heightsOf(p)) >= 2.6, `${p.id} clears heads`);
+    const wall = placementWorldPoint(p, [0, 0, -0.5]);
+    const y = p.position[1] + 3.2;
+    assert.ok(
+      entries.some((e) => buildingAt(e, wall[0], y, wall[2]) === 'solid'),
+      `${s.name} ${p.id} bracket is let into a wall`,
+    );
+  }
+};
+
+/** Instancing saves bytes but costs draws, so a crowded chunk keeps only its best groups. */
+const testInstancedGroupsAreCapped = (w: WorldProduct): void => {
+  const placed = w.settlements
+    .flatMap((s) => s.village?.props ?? [])
+    .flatMap(({ asset, position }) =>
+      isWorldPropAsset(asset) ? [{ asset, position, rotationY: 0, scale: 1 }] : [],
+    );
+  const { instancedGroups, coalesced } = partitionScatterByCost(placed);
+  assert.equal(instancedGroups.length, 10);
+  const instanced = instancedGroups.reduce((n, [, group]) => n + group.length, 0);
+  assert.equal(instanced + coalesced.length, placed.length, 'every prop is drawn once');
+};
+
+const VILLAGES = {
+  thornhold_basin: ['thornhold'],
+  aethelgard_openworld: ['crown_market', 'harbor_keep'],
+} as const;
+
+let lines = 0;
+for (const [id, names] of Object.entries(VILLAGES)) {
+  const w = compileShowcaseWorld(id);
+  for (const name of names) {
+    const s = w.settlements.find((x) => x.name === name)!;
+    testStreetsAreIntimateAndPatched(w, s);
+    testWallsAreGroundedWithoutClipping(w, s);
+    testNobodyIsBlocked(s);
+    testKerbsFrameMainStreets(w, s);
+    testLanternsHangUnderEaves(w, s);
+    lines += testLinesAreTiedToWallsOverhead(w, s);
+  }
+  testInstancedGroupsAreCapped(w);
+}
+assert.ok(lines >= 10, `${lines} lines hang across the showcase streets`);
+console.log('worldalley tests ok');
