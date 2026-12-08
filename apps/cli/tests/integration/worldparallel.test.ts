@@ -46,7 +46,10 @@ structure ${id} {
 
 const STRUCTURES = [
   { name: 'tavern', source: structureSource('tavern', 9, 7, 'stone_bricks') },
-  { name: 'blacksmith', source: structureSource('blacksmith', 7, 6, 'deepslate_bricks') },
+  {
+    name: 'blacksmith',
+    source: structureSource('blacksmith', 7, 6, 'deepslate_bricks'),
+  },
 ];
 
 const structuresForWorld = () =>
@@ -224,7 +227,10 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: STRUCTURES.map((s) => ({ name: s.name, path: `${s.name}.ashfox` })),
+          entries: STRUCTURES.map((s) => ({
+            name: s.name,
+            path: `${s.name}.ashfox`,
+          })),
           modules: [],
           dependencies: [],
         },
@@ -249,11 +255,26 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
     config: JSON.parse(configuration) as Snapshot['config'],
     files: [
       { path: `assets/worlds/${name}.ashfox`, source },
-      ...STRUCTURES.map((s) => ({ path: `assets/structures/${s.name}.ashfox`, source: s.source })),
+      ...STRUCTURES.map((s) => ({
+        path: `assets/structures/${s.name}.ashfox`,
+        source: s.source,
+      })),
     ],
     hash: '',
   };
 };
+
+const withOffsetVoxels = (product: ReturnType<typeof compileWorld>): typeof product => ({
+  ...product,
+  structures: Object.fromEntries(
+    Object.entries(product.structures ?? {}).map(([key, ref]) => {
+      assert.ok(ref.grid);
+      const voxels = new Int32Array(ref.grid.voxels.length + 3).subarray(3);
+      voxels.set(ref.grid.voxels);
+      return [key, { ...ref, grid: { ...ref.grid, voxels } }];
+    }),
+  ),
+});
 
 const runTests = async (): Promise<void> => {
   const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'), {
@@ -266,7 +287,7 @@ const runTests = async (): Promise<void> => {
   const mask = product.landUse;
   const cells = new Uint8Array(mask.cells.length + 7).subarray(7);
   cells.fill(5);
-  const sealed = { ...product, landUse: { ...mask, cells } };
+  const sealed = withOffsetVoxels({ ...product, landUse: { ...mask, cells } });
   for (const shared of [true, false]) {
     const { buffer, layout } = packWorldBuffer(sealed, shared);
     const received =
@@ -276,6 +297,14 @@ const runTests = async (): Promise<void> => {
     const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
     assert.deepEqual(restored.landUse, sealed.landUse);
     assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
+    const structures = Object.entries(restored.structures ?? {});
+    assert.equal(structures.length, 2);
+    for (const [key, { grid }] of structures) {
+      assert.ok(grid);
+      assert.deepEqual(grid, sealed.structures?.[key]?.grid);
+      assert.equal(grid.voxels.buffer, received, 'voxels are a view over the packed bytes');
+      assert.equal(grid.voxels.byteOffset % Int32Array.BYTES_PER_ELEMENT, 0);
+    }
   }
 
   const normalBundle = await compileWorldBundleParallel(product, {
@@ -320,8 +349,12 @@ const runTests = async (): Promise<void> => {
     structures: new Map(),
     file: 'tiny_isle.ashfox',
   });
-  const smallSingle = await compileWorldBundleParallel(smallProduct, { singleThreaded: true });
-  const smallAuto = await compileWorldBundleParallel(smallProduct, { useSharedArrayBuffer: true });
+  const smallSingle = await compileWorldBundleParallel(smallProduct, {
+    singleThreaded: true,
+  });
+  const smallAuto = await compileWorldBundleParallel(smallProduct, {
+    useSharedArrayBuffer: true,
+  });
   assertBundlesBitIdentical(smallSingle, smallAuto, '1-chunk fallback');
 
   const snapshot = makeWorldSnapshot('parallel_vale', MULTI_CHUNK_WORLD);
