@@ -7,7 +7,7 @@ import { distToPolyline2d } from '../landUse';
 import type { Xz } from './contract';
 
 /** Finished ground level at a spot; every groundwork below is cut to it. */
-export type GroundLevelAt = (x: number, z: number) => number;
+type GroundLevelAt = (x: number, z: number) => number;
 
 /** Lower drops are an ordinary step down; only a taller one needs masonry to hold it. */
 const MIN_WALL_DROP_M = 2;

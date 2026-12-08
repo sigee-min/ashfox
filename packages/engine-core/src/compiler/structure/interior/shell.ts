@@ -116,7 +116,7 @@ export const resolveShellTiles = (
   return [floorA, floorB, trim, wall, plinth, ceiling];
 };
 
-export interface RoomArchitectureContext {
+interface RoomArchitectureContext {
   readonly roomKind?: string;
   readonly roomName?: string;
   readonly roomPalette?: InteriorRoomPalette;

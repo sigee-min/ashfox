@@ -31,7 +31,7 @@ export interface PropPose {
   readonly facingDeg: number;
 }
 
-export interface PropRequest {
+interface PropRequest {
   readonly id: string;
   readonly asset: WorldPropAsset;
   readonly zone?: PropZone;

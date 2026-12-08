@@ -1,4 +1,4 @@
-import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
+import type { SrgbRgb } from '../../../../textures/colorSpace';
 import type { VertexColorWriter } from '../../../../textures/vertexColor';
 import type { PropSurfaceRole } from './worldAtlasPbr';
 
@@ -94,9 +94,6 @@ export const voxelKey = (x: number, y: number, z: number): number => {
 export const decodeVoxelX = (k: number): number => ((k >>> 20) & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
 export const decodeVoxelY = (k: number): number => ((k >>> 10) & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
 export const decodeVoxelZ = (k: number): number => (k & PROP_VOXEL_MASK) - PROP_VOXEL_BIAS;
-
-export const shade = (rgb: SrgbRgb, k: number): SrgbRgb =>
-  srgb(Math.min(1, rgb[0] * k), Math.min(1, rgb[1] * k), Math.min(1, rgb[2] * k));
 
 export const setCell = (
   cells: Map<number, PropCell>,

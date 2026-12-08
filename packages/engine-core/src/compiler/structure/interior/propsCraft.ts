@@ -63,10 +63,7 @@ export const buildFireplaceBoxes = (w16: number, mat: StyleMaterials): readonly 
   ]);
 };
 
-export const buildCookingStoveBoxes = (
-  w16: number,
-  mat: StyleMaterials,
-): readonly LocalBoxDraft[] => {
+const buildCookingStoveBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] => {
   const [st, mt, dw] = [mat.stone, mat.metal, mat.darkWood];
   return toBoxes([
     ['hearth_base', 0.4, 0, 1.0, w16 - 0.4, 3.0, 15.6, st],
@@ -98,7 +95,7 @@ export const buildCookingStoveBoxes = (
   ]);
 };
 
-export const buildPotRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildPotRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['chain_l', 2.4, 6.5, 7.4, 3.4, 14.0, 8.6, mat.metal],
     ['chain_r', w16 - 3.4, 6.5, 7.4, w16 - 2.4, 14.0, 8.6, mat.metal],
@@ -111,7 +108,7 @@ export const buildPotRackBoxes = (w16: number, mat: StyleMaterials): readonly Lo
     ['ladle', w16 - 5.4, 1.8, 7.2, w16 - 4.0, 5.4, 8.6, 'copper_block'],
   ]);
 
-export const buildWashstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildWashstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['leg_fl', 1.6, 0, 2.2, 3.0, 11.4, 3.6, mat.darkWood],
     ['leg_fr', 13.0, 0, 2.2, 14.4, 11.4, 3.6, mat.darkWood],
@@ -127,7 +124,7 @@ export const buildWashstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft
     ['pitcher_neck', 11.4, 16.4, 6.8, 13.0, 17.8, 8.4, 'plaster_cream'],
   ]);
 
-export const buildLoomBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildLoomBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['foot_l', 1.0, 0, 2.0, 3.0, 2.0, 14.0, mat.darkWood],
     ['foot_r', w16 - 3.0, 0, 2.0, w16 - 1.0, 2.0, 14.0, mat.darkWood],
@@ -142,7 +139,7 @@ export const buildLoomBoxes = (w16: number, mat: StyleMaterials): readonly Local
     ['treadle_r', w16 - 6.6, 0.4, 3.4, w16 - 4.6, 1.4, 11.8, mat.wood],
   ]);
 
-export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['cradle_l', 1.2, 0, 2.2, 2.4, 9.6, 13.8, mat.metal],
     ['cradle_r', 13.6, 0, 2.2, 14.8, 9.6, 13.8, mat.metal],
@@ -155,7 +152,7 @@ export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[
     ['kindling', 10.0, 6.6, 4.2, 13.0, 8.2, 11.8, mat.trim],
   ]);
 
-export const buildGrainSacksBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildGrainSacksBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['sack_a_base', 1.4, 0, 2.2, 8.4, 8.2, 9.2, 'plaster_cream'],
     ['sack_a_neck', 3.4, 8.2, 4.2, 6.4, 10.2, 7.2, 'oak_planks'],
@@ -166,7 +163,7 @@ export const buildGrainSacksBoxes = (mat: StyleMaterials): readonly LocalBoxDraf
     ['scoop', 9.4, 0, 2.2, 12.6, 1.8, 4.4, mat.wood],
   ]);
 
-export const buildLinenBasketBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildLinenBasketBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['basket_base', 3.2, 0, 3.2, 12.8, 1.4, 12.8, mat.darkWood],
     ['basket_w', 2.8, 1.4, 2.8, 4.0, 9.4, 13.2, mat.wood],
@@ -179,7 +176,7 @@ export const buildLinenBasketBoxes = (mat: StyleMaterials): readonly LocalBoxDra
     ['cloth_drape', 5.4, 7.2, 12.6, 9.8, 10.6, 14.0, 'plaster_white'],
   ]);
 
-export const buildSpiceShelfBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildSpiceShelfBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['back_board', 0.4, -2.0, 14.8, w16 - 0.4, 9.2, 16.0, mat.darkWood],
     ['plank_lo', 0.4, 0, 10.0, w16 - 0.4, 1.4, 15.4, mat.wood],
@@ -191,7 +188,7 @@ export const buildSpiceShelfBoxes = (w16: number, mat: StyleMaterials): readonly
     ['top_pot', 2.6, 6.6, 11.4, 5.4, 9.6, 14.2, 'copper_block'],
   ]);
 
-export const buildToolRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildToolRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['rail_hi', 0.8, 16.0, 14.4, w16 - 0.8, 18.4, 16.0, mat.darkWood],
     ['rail_lo', 0.8, 8.0, 14.4, w16 - 0.8, 10.2, 16.0, mat.darkWood],
@@ -204,10 +201,7 @@ export const buildToolRackBoxes = (w16: number, mat: StyleMaterials): readonly L
     ['horseshoe', w16 - 4.0, 10.6, 13.2, w16 - 1.6, 13.2, 14.4, mat.metal],
   ]);
 
-export const buildQuenchTroughBoxes = (
-  w16: number,
-  mat: StyleMaterials,
-): readonly LocalBoxDraft[] =>
+const buildQuenchTroughBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['base', 1.0, 0, 2.2, w16 - 1.0, 2.2, 13.8, mat.stone],
     ['wall_n', 1.0, 2.2, 2.2, w16 - 1.0, 11.2, 3.8, mat.darkWood],
@@ -219,7 +213,7 @@ export const buildQuenchTroughBoxes = (
     ['tongs_rest', 3.4, 10.8, 2.6, 5.0, 11.8, 11.6, mat.metal],
   ]);
 
-export const buildAnvilBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildAnvilBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['stump', 3.2, 0, 3.2, 12.8, 7.6, 12.8, mat.darkWood],
     ['stump_hoop', 3.0, 5.2, 3.0, 13.0, 6.4, 13.0, mat.metal],
@@ -231,7 +225,7 @@ export const buildAnvilBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =
     ['hot_ingot', 8.8, 15.0, 8.2, 12.0, 16.0, 10.0, 'hearth_ember', 'emissive', mat.emberColor],
   ]);
 
-export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ['leg_l', 2.0, 0, 4.2, 3.8, 7.0, 11.8, mat.darkWood],
     ['leg_r', w16 - 3.8, 0, 4.2, w16 - 2.0, 7.0, 11.8, mat.darkWood],
@@ -240,7 +234,7 @@ export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly Loca
     ['seat_trim', 0.6, 7.2, 3.0, w16 - 0.6, 8.2, 3.4, mat.trim],
   ]);
 
-export const CRAFT_PROP_KINDS: ReadonlySet<CraftPropKind> = new Set<CraftPropKind>([
+const CRAFT_PROP_KINDS: ReadonlySet<CraftPropKind> = new Set<CraftPropKind>([
   'cooking_stove',
   'pot_rack',
   'washstand',

@@ -1,7 +1,7 @@
 import { round4 } from '@ashfox/internal-contracts';
 import type { InteriorPropKind, InteriorRoomInput } from './contract';
 
-export type RoomActivity =
+type RoomActivity =
   | 'cook'
   | 'prepare'
   | 'store'
@@ -20,7 +20,7 @@ export type RoomActivity =
   | 'seating'
   | 'bookshelf';
 
-export const ROOM_ACTIVITY_CONTRACTS: Readonly<Record<string, readonly RoomActivity[]>> = {
+const ROOM_ACTIVITY_CONTRACTS: Readonly<Record<string, readonly RoomActivity[]>> = {
   kitchen: ['cook', 'prepare', 'store', 'eat'],
   tavern: ['bar_service', 'hearth', 'dining'],
   smithy: ['forge', 'anvil_work', 'quench', 'tool_storage'],
@@ -74,7 +74,7 @@ const PROP_ACTIVITIES: Readonly<Partial<Record<InteriorPropKind, readonly RoomAc
   hearth_lounge: ['hearth', 'seating'],
 };
 
-export interface RoomActivityReport {
+interface RoomActivityReport {
   readonly contractKey: string | null;
   readonly required: readonly RoomActivity[];
   readonly satisfied: readonly RoomActivity[];

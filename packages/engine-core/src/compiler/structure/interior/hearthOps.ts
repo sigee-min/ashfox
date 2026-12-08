@@ -8,7 +8,7 @@ import {
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-export interface HearthVolCtx {
+interface HearthVolCtx {
   readonly room: InteriorRoomInput;
   readonly tile: string;
   readonly boxes: SubVoxelBoxIR[];

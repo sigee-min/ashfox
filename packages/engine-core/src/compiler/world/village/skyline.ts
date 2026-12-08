@@ -14,7 +14,7 @@ const SKYLINE_TIERS: readonly (readonly [string, ReadonlySet<WorldDistrictRole>]
 
 const SLACK_M = 0.1;
 
-export interface SkylineInversion {
+interface SkylineInversion {
   readonly label: string;
   readonly excessM: number;
 }

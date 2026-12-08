@@ -139,7 +139,7 @@ const crowdsNeighbor = (site: SiteBox, other: WorldCompiledPlacement): boolean =
   });
 };
 
-export const isOutsideRadius = (spec: WorldSettlementSpec, box: PlacementBox): boolean =>
+const isOutsideRadius = (spec: WorldSettlementSpec, box: PlacementBox): boolean =>
   placementCorners(box).some(
     ([x, z]) => Math.hypot(x - spec.at[0], z - spec.at[1]) > spec.radius + 1e-6,
   );

@@ -113,10 +113,7 @@ const counterSurfaceFunction = (rk: string): SurfaceFunction => {
 };
 
 /** Classifies a prop surface by its functional role in the room for semantic clutter selection. */
-export const classifySurfaceFunction = (
-  spec: InteriorPropSpec,
-  roomKind: string,
-): SurfaceFunction => {
+const classifySurfaceFunction = (spec: InteriorPropSpec, roomKind: string): SurfaceFunction => {
   const direct = DIRECT_SURFACE_KIND[spec.kind];
   if (direct) return direct;
   const rk = roomKind.toLowerCase();

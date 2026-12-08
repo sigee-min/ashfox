@@ -253,7 +253,7 @@ export const computeStructureLighting = (
 const SKY_OCCLUSION_FLOOR = 0.4;
 
 /** Linear sky-visibility occlusion in [SKY_OCCLUSION_FLOOR, 1]: a scalar, never a colour. */
-export const sampleSkyVisibility = (
+const sampleSkyVisibility = (
   lighting: StructureLightingField,
   x: number,
   y: number,
