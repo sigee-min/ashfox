@@ -9,17 +9,16 @@ import {
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   formatDidYouMean,
-  evaluateSpriteQuality,
   rasterizeTexture,
   renderWorldTopMapPng,
   resolveWorldCameraFraming,
   spriteInspectSheetPng,
+  type CanonicalTextureRaster,
   type DeclaredPreviewSpec,
 } from '@ashfox/engine-core';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
-import { toSpriteRaster } from './inspect';
 import { startWorldAssetServer } from './worldServer';
 
 export const renderCapabilities = {
@@ -363,15 +362,21 @@ export const renderMedia = async (
   const v = buildPreviewView(spec);
   assertRenderOptions(asset, v, gif);
   if (v.sheet === 'inspect' && asset.sprite) {
-    const raster = toSpriteRaster(asset.sprite);
-    const audit = evaluateSpriteQuality({
-      profile: asset.sprite.profile,
-      raster,
-      telemetry: asset.sprite.telemetry,
-    });
+    const s = asset.sprite;
+    if (!s.audit) throw new BuildFailure('observe.audit', 'Sprite audit was not prepared', 2);
+    const raster: CanonicalTextureRaster = {
+      width: s.receipt.width,
+      height: s.receipt.height,
+      rgba: {
+        length: s.rgba.length,
+        at: (i: number) => s.rgba[i],
+        copy: () => new Uint8Array(s.rgba),
+        [Symbol.iterator]: () => s.rgba[Symbol.iterator](),
+      },
+    };
     return {
       mime: 'image/png',
-      bytes: spriteInspectSheetPng({ profile: asset.sprite.profile, raster }, audit),
+      bytes: spriteInspectSheetPng({ profile: s.profile, raster }, s.audit),
     };
   }
   if (v.sheet === 'inspect' && asset.product?.kind === 'sound') {

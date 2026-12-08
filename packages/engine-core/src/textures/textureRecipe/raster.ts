@@ -200,7 +200,7 @@ export const isCanonicalByteView = (bytes: CanonicalRgbaBytes): boolean =>
 export const canonicalRgbaBackingBuffer = (bytes: CanonicalRgbaBytes): Uint8Array | undefined =>
   canonicalByteBuffers.get(bytes);
 
-const immutableRgba = (rgba: Uint8Array): CanonicalRgbaBytes => {
+export const sealCanonicalRgba = (rgba: Uint8Array): CanonicalRgbaBytes => {
   // The caller transfers this freshly allocated buffer and never retains it.
   // Keeping it in the closure avoids a second full-size allocation at peak.
   const bytes = rgba;
@@ -320,7 +320,7 @@ export const createCanonicalTextureRaster = (
   height: number,
   rgba: Uint8Array,
 ): CanonicalTextureRaster =>
-  Object.freeze({ width, height, rgba: immutableRgba(new Uint8Array(rgba)) });
+  Object.freeze({ width, height, rgba: sealCanonicalRgba(new Uint8Array(rgba)) });
 
 /** Materialize a validated explicit composition without a ProjectDocument. */
 export const rasterizeCanonicalTexture = (
@@ -346,7 +346,7 @@ export const rasterizeCanonicalTexture = (
     );
   }
   applyAlphaMasks(rgba, width, composition.alphaMasks);
-  return Object.freeze({ width, height, rgba: immutableRgba(rgba) });
+  return Object.freeze({ width, height, rgba: sealCanonicalRgba(rgba) });
 };
 
 /** Materialize a TextureRaster with WeakMap caching when the descriptor is deeply frozen. */
