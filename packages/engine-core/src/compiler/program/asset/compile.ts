@@ -104,6 +104,7 @@ const collectAuthoringTelemetry = (
     .map((b) => ({ boneId: b.id, semanticJoint: b.semanticJoint, role: b.role }));
   return {
     textures: textureTelemetry,
+    rigContract: ir.rig.name,
     sockets: ir.connections.map((c) => ({
       boneId: c.targetBoneId,
       fromPort: c.fromPort,

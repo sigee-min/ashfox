@@ -52,6 +52,18 @@ export interface ArmorValidationIssue {
   readonly message: string;
 }
 
+export interface ModelRigMeta {
+  readonly contract: string;
+  readonly slots: readonly string[];
+}
+
+export interface ModelArmorMeta {
+  readonly rig: string;
+  readonly slot: string;
+  readonly clearanceU: number;
+  readonly setId?: string;
+}
+
 /** Returns true when `rig` is a built-in canonical rig contract with a closed armor slot table. */
 export const isArmorRigContract = (rig: string): rig is ArmorRigContractName =>
   Object.prototype.hasOwnProperty.call(ARMOR_RIG_SLOTS, rig);

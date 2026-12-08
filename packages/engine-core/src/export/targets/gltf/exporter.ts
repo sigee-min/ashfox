@@ -113,6 +113,8 @@ export const exportGltfResolved = async (
     ...withLod,
     document: appendHooksToGltfDocument(withLod.document, options.hooks, {
       unitScale: GLTF_UNIT_SCALE,
+      ...(options.rigContract !== undefined ? { rigContract: options.rigContract } : {}),
+      ...(options.rigSockets !== undefined ? { rigSockets: options.rigSockets } : {}),
     }),
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);

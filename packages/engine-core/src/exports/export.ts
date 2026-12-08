@@ -29,7 +29,9 @@ export { float16ToFloat32, float32ToFloat16 } from '../export/targets/gltf/anima
 export {
   encodeGlbContainer,
   parseGlbContainer,
+  readGlbAshfoxMeta,
   readGlbRequiredExtensions,
+  type GlbAshfoxMeta,
   type ParsedGlbContainer,
 } from '../export/targets/gltf/mesh/glb';
 export { inspectGlbSummary, type GlbSummary } from '../export/targets/gltf/mesh/glbInspect';
