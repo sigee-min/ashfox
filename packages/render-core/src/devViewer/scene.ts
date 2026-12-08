@@ -14,7 +14,7 @@ import {
 } from '../viewportEnvironment';
 import type { DevInspectRef, DevViewerState, ViewerContext } from './contract';
 import { el, renderInspectSelection } from './dom';
-import { frameOrbitToRoot, resizeViewport } from './orbit';
+import { clearSelectionHighlight, frameOrbitToRoot, resizeViewport } from './orbit';
 import { attachVfxPlayback, mountClipPlayback, mountSoundPreviews } from './playback';
 
 export interface SceneMountLoaders {
@@ -62,7 +62,7 @@ const addStructurePickBoxes = (
 };
 
 /** Configure scene background, IBL environment target, and viewport key/fill/rim lighting. */
-export const setupSceneLighting = (
+const setupSceneLighting = (
   scene: THREE.Scene,
   environmentTarget: THREE.WebGLRenderTarget,
   twilight = false,
@@ -77,8 +77,35 @@ export const setupSceneLighting = (
   };
 };
 
+/** Disposes the currently committed scene's highlight, content, lighting, and playback state. */
+export const disposeActiveScene = (ctx: ViewerContext): void => {
+  clearSelectionHighlight(ctx);
+  ctx.disposeActive();
+  ctx.disposeActive = () => {};
+  ctx.disposeSceneLighting();
+  ctx.disposeSceneLighting = () => {};
+  ctx.tick = null;
+  ctx.dom.playback.replaceChildren();
+  ctx.selectable = [];
+};
+
+const commitScene = (
+  ctx: ViewerContext,
+  scene: THREE.Scene,
+  disposeLighting: () => void,
+  disposeActive: () => void,
+): void => {
+  disposeActiveScene(ctx);
+  ctx.activeScene = scene;
+  ctx.disposeSceneLighting = disposeLighting;
+  ctx.disposeActive = disposeActive;
+};
+
 /** Mount a 2D sprite/world PNG or the playable sound variants in the overlay container. */
 export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
+  const scene = new THREE.Scene();
+  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  commitScene(ctx, scene, disposeLighting, () => {});
   ctx.dom.preview2d.style.display = 'flex';
   ctx.dom.preview2d.replaceChildren();
   if (state.png) {
@@ -93,7 +120,6 @@ export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void 
   } else if (state.sounds) {
     mountSoundPreviews(ctx, state.sounds);
   }
-  ctx.disposeActive = () => {};
   resizeViewport(ctx);
 };
 
@@ -109,13 +135,17 @@ export const mountVfxContent = async (
     group.dispose();
     return;
   }
-  ctx.dom.preview2d.style.display = 'none';
-  attachVfxPlayback(ctx, vfx, group);
-  ctx.activeScene.add(group.root);
+  const scene = new THREE.Scene();
+  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  scene.add(group.root);
+  const selectable: THREE.Object3D[] = [];
   group.root.traverse((o) => {
-    if (o instanceof THREE.Mesh) ctx.selectable.push(o);
+    if (o instanceof THREE.Mesh) selectable.push(o);
   });
-  ctx.disposeActive = () => group.dispose();
+  commitScene(ctx, scene, disposeLighting, () => group.dispose());
+  ctx.dom.preview2d.style.display = 'none';
+  ctx.selectable = selectable;
+  attachVfxPlayback(ctx, vfx, group);
   frameOrbitToRoot(group.root, ctx.orbit);
   resizeViewport(ctx);
 };
@@ -138,17 +168,19 @@ export const mountModelContent = async (
     model.dispose();
     return;
   }
-  ctx.dom.preview2d.style.display = 'none';
+  const scene = new THREE.Scene();
+  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
   const bounds = computeRenderedSceneBounds(model.root);
-  fitDirectionalShadowBounds(ctx.activeScene, bounds);
+  fitDirectionalShadowBounds(scene, bounds);
   const groundShadow = createGroundContactShadow(bounds, { studioStage: true });
-  ctx.activeScene.add(groundShadow.object, model.root);
-  ctx.selectable = [...model.selectable];
-  mountClipPlayback(ctx, doc, model);
-  ctx.disposeActive = () => {
+  scene.add(groundShadow.object, model.root);
+  commitScene(ctx, scene, disposeLighting, () => {
     groundShadow.dispose();
     model.dispose();
-  };
+  });
+  ctx.dom.preview2d.style.display = 'none';
+  ctx.selectable = [...model.selectable];
+  mountClipPlayback(ctx, doc, model);
   frameOrbitToRoot(model.root, ctx.orbit);
   resizeViewport(ctx);
 };
@@ -166,16 +198,20 @@ export const mountStructureContent = async (
     handle.dispose();
     return;
   }
-  ctx.dom.preview2d.style.display = 'none';
-  ctx.activeScene.add(handle.root);
+  const scene = new THREE.Scene();
+  const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
+  scene.add(handle.root);
+  const selectable: THREE.Object3D[] = [];
   handle.root.traverse((o) => {
-    if (o instanceof THREE.Mesh) ctx.selectable.push(o);
+    if (o instanceof THREE.Mesh) selectable.push(o);
   });
-  const disposeProxies = addStructurePickBoxes(inspectRefs, ctx.selectable, ctx.activeScene);
-  ctx.disposeActive = () => {
+  const disposeProxies = addStructurePickBoxes(inspectRefs, selectable, scene);
+  commitScene(ctx, scene, disposeLighting, () => {
     disposeProxies();
     handle.dispose();
-  };
+  });
+  ctx.dom.preview2d.style.display = 'none';
+  ctx.selectable = selectable;
   frameOrbitToRoot(handle.root, ctx.orbit);
   resizeViewport(ctx);
 };

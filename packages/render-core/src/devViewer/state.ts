@@ -1,14 +1,12 @@
-import * as THREE from 'three';
 import type { DevViewerState, ViewerContext } from './contract';
 import { renderDiagnostics, renderEntrySelect, renderInspectSelection } from './dom';
-import { clearSelectionHighlight } from './orbit';
 import {
+  disposeActiveScene,
   isCurrentLoad,
   mount2dContent,
   mountModelContent,
   mountStructureContent,
   mountVfxContent,
-  setupSceneLighting,
   type SceneMountLoaders,
 } from './scene';
 
@@ -25,30 +23,11 @@ const beginLoadGeneration = (ctx: ViewerContext): number => {
   return ctx.loadToken;
 };
 
-const resetActiveScene = (ctx: ViewerContext): void => {
-  clearSelectionHighlight(ctx);
-  ctx.disposeActive();
-  ctx.disposeActive = () => {};
-  ctx.disposeSceneLighting();
-  ctx.disposeSceneLighting = () => {};
-  ctx.tick = null;
-  ctx.dom.playback.replaceChildren();
-  ctx.selectable = [];
-  ctx.activeScene = new THREE.Scene();
-  ctx.disposeSceneLighting = setupSceneLighting(ctx.activeScene, ctx.environmentTarget);
-};
-
 /** Invalidates in-flight loads and disposes all active scene, highlight, and lighting GPU resources. */
 export const disposeDevViewer = (ctx: ViewerContext): void => {
   ctx.disposed = true;
   ctx.loadToken += 1;
-  clearSelectionHighlight(ctx);
-  ctx.disposeActive();
-  ctx.disposeActive = () => {};
-  ctx.disposeSceneLighting();
-  ctx.disposeSceneLighting = () => {};
-  ctx.tick = null;
-  ctx.selectable = [];
+  disposeActiveScene(ctx);
 };
 
 const applyViewerState = async (
@@ -67,7 +46,6 @@ const applyViewerState = async (
   ctx.activeRefs = state.inspectRefs;
   renderInspectSelection(ctx.dom, state.inspectRefs[0] ?? null);
   if (!state.ok) return;
-  resetActiveScene(ctx);
   if (state.document) return mountModelContent(ctx, state.document, token, loaders);
   if (state.structure)
     return mountStructureContent(ctx, state.structure, state.inspectRefs, token, loaders);

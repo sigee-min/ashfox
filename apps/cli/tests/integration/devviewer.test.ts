@@ -144,6 +144,38 @@ const attachTrackedShadows = (scene: THREE.Scene): { map: number; mapPass: numbe
   return counts;
 };
 
+const STUB_DOC = { animations: {} } as unknown as ProjectDocument;
+const STUB_VFX = { glb: '', durationSeconds: 1, loop: 'loop' } as unknown as VfxObservationPayload;
+const STUB_STRUCT = {} as unknown as StructureObservationPayload;
+
+const namedGroup = (name: string): THREE.Group => {
+  const group = new THREE.Group();
+  group.name = name;
+  return group;
+};
+
+const makeModelHandle = (root: THREE.Group, dispose: () => void): GlbModelHandle => ({
+  root,
+  gltfRoot: root,
+  selectable: [],
+  objectsByAshfoxId: new Map(),
+  clips: [],
+  poseAt: () => {},
+  dispose,
+});
+
+const makeVfxHandle = (
+  root: THREE.Group,
+  poseAt: () => void,
+  dispose: () => void,
+): VfxGlbHandle => ({ root, clips: [], poseAt, dispose });
+
+const makeStructHandle = (root: THREE.Group, dispose: () => void): StructureSceneHandle => ({
+  root,
+  bounds: new THREE.Box3(),
+  dispose,
+});
+
 const applyState = (
   ctx: ViewerContext,
   state: DevViewerState,
@@ -288,54 +320,35 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
   let staleModelDisposed = 0;
   let activeVfxDisposed = 0;
   let activeVfxTickCalls = 0;
-  const staleModelRoot = new THREE.Group();
-  staleModelRoot.name = 'staleModel';
-  const activeVfxRoot = new THREE.Group();
-  activeVfxRoot.name = 'activeVfx';
-
-  const stubDoc = { animations: {} } as unknown as ProjectDocument;
-  const stubVfx = { glb: '', durationSeconds: 1, loop: 'loop' } as unknown as VfxObservationPayload;
-  const stubStruct = {} as unknown as StructureObservationPayload;
+  const staleModelRoot = namedGroup('staleModel');
+  const activeVfxRoot = namedGroup('activeVfx');
 
   const modelPromise = applyState(
     ctx,
-    baseState({ revision: 4, kind: 'model', entry: 'demo/model', document: stubDoc }),
+    baseState({ revision: 4, kind: 'model', entry: 'demo/model', document: STUB_DOC }),
     loaders,
   );
   // Let rev 4 enter `loaders.loadModel` before rev 5 supersedes it.
   await Promise.resolve();
   const vfxPromise = applyState(
     ctx,
-    baseState({ revision: 5, kind: 'vfx', entry: 'demo/vfx', vfx: stubVfx }),
+    baseState({ revision: 5, kind: 'vfx', entry: 'demo/vfx', vfx: STUB_VFX }),
     loaders,
   );
 
-  vfxDef.resolve({
-    root: activeVfxRoot,
-    clips: [],
-    poseAt: () => {
-      activeVfxTickCalls += 1;
-    },
-    dispose: () => {
-      activeVfxDisposed += 1;
-    },
-  });
+  vfxDef.resolve(
+    makeVfxHandle(
+      activeVfxRoot,
+      () => void (activeVfxTickCalls += 1),
+      () => void (activeVfxDisposed += 1),
+    ),
+  );
   await vfxPromise;
   const activeDisposer = ctx.disposeActive;
   const activeTick = ctx.tick;
   assert.ok(activeTick, 'active VFX installed tick callback');
 
-  modelDef.resolve({
-    root: staleModelRoot,
-    gltfRoot: staleModelRoot,
-    selectable: [],
-    objectsByAshfoxId: new Map(),
-    clips: [],
-    poseAt: () => {},
-    dispose: () => {
-      staleModelDisposed += 1;
-    },
-  });
+  modelDef.resolve(makeModelHandle(staleModelRoot, () => void (staleModelDisposed += 1)));
   await modelPromise;
 
   assert.equal(staleModelDisposed, 1, 'stale model immediately disposed');
@@ -349,11 +362,10 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
 
   // 3. Stale async structure load resolves after viewer teardown -> immediately disposed.
   let staleStructDisposed = 0;
-  const staleStructRoot = new THREE.Group();
-  staleStructRoot.name = 'staleStruct';
+  const staleStructRoot = namedGroup('staleStruct');
   const structPromise = applyState(
     ctx,
-    baseState({ revision: 6, kind: 'structure', entry: 'demo/struct', structure: stubStruct }),
+    baseState({ revision: 6, kind: 'structure', entry: 'demo/struct', structure: STUB_STRUCT }),
     loaders,
   );
   // Let rev 6 enter `loaders.buildStructure` before viewer teardown.
@@ -361,20 +373,97 @@ const testAsyncLoadGenerationGuards = async (): Promise<void> => {
   disposeDevViewer(ctx);
   assert.equal(activeVfxDisposed, 1, 'previous active VFX disposed on teardown');
 
-  structDef.resolve({
-    root: staleStructRoot,
-    bounds: new THREE.Box3(),
-    dispose: () => {
-      staleStructDisposed += 1;
-    },
-  });
+  structDef.resolve(makeStructHandle(staleStructRoot, () => void (staleStructDisposed += 1)));
   await structPromise;
-  assert.equal(
-    staleStructDisposed,
-    1,
-    'in-flight structure load disposed on post-teardown resolve',
-  );
+  assert.equal(staleStructDisposed, 1, 'in-flight structure load disposed on teardown resolve');
   assert.equal(ctx.activeScene.getObjectByName('staleStruct'), undefined, 'no post-dispose mount');
+  ctx.environmentTarget.dispose();
+};
+
+const testCommittedScenePreservedOnSupersedingEmptyRefresh = async (): Promise<void> => {
+  const ctx = createStubContext();
+  let committedVfxDisposed = 0;
+  let committedVfxTickCalls = 0;
+  let staleModelDisposed = 0;
+  let nextStructDisposed = 0;
+  const committedVfxRoot = namedGroup('committedVfx');
+  const staleModelRoot = namedGroup('staleReplacementModel');
+  const nextStructRoot = namedGroup('nextStruct');
+
+  const deferredReplacement = defer<GlbModelHandle>();
+  const loaders: SceneMountLoaders = {
+    loadVfx: async () =>
+      makeVfxHandle(
+        committedVfxRoot,
+        () => void (committedVfxTickCalls += 1),
+        () => void (committedVfxDisposed += 1),
+      ),
+    loadModel: () => deferredReplacement.promise,
+    buildStructure: async () =>
+      makeStructHandle(nextStructRoot, () => void (nextStructDisposed += 1)),
+  };
+
+  const states: (DevViewerState | null)[] = [
+    baseState({ revision: 1, kind: 'vfx', entry: 'demo/vfx', vfx: STUB_VFX }),
+    baseState({ revision: 2, kind: 'model', entry: 'demo/model', document: STUB_DOC }),
+    null, // Superseding SSE refresh whose `/api/state` returns non-OK.
+    baseState({ revision: 4, kind: 'structure', entry: 'demo/struct', structure: STUB_STRUCT }),
+  ];
+  let fetchIndex = 0;
+  const refresh = createDevViewerRefresher(ctx, {
+    fetchState: async () => states[fetchIndex++] ?? null,
+    resolveEntryIntent: () => null,
+    selectEntry: async () => false,
+    syncEntryParam: () => {},
+    loaders,
+  });
+
+  // 1. Commit an initial active 3D scene.
+  await refresh();
+  const committedScene = ctx.activeScene;
+  const committedDisposer = ctx.disposeActive;
+  const committedTick = ctx.tick;
+  const committedShadows = attachTrackedShadows(committedScene);
+  assert.equal(ctx.activeScene.getObjectByName('committedVfx'), committedVfxRoot);
+  assert.ok(committedTick, 'committed VFX installed tick callback');
+
+  // 2. Start a deferred replacement load; committed scene stays active while loading.
+  const replacementPromise = refresh();
+  await Promise.resolve();
+  assert.equal(committedVfxDisposed, 0, 'committed scene not disposed while replacement loads');
+  assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'committed lighting stays active');
+  assert.equal(ctx.activeScene, committedScene, 'committed scene remains mounted while loading');
+
+  // 3. Superseding refresh returns no state (non-OK `/api/state`), invalidating the replacement.
+  await refresh();
+  deferredReplacement.resolve(
+    makeModelHandle(staleModelRoot, () => void (staleModelDisposed += 1)),
+  );
+  await replacementPromise;
+
+  assert.equal(staleModelDisposed, 1, 'stale replacement discarded and disposed on resolve');
+  assert.equal(committedVfxDisposed, 0, 'last committed scene remains undisposed');
+  assert.deepEqual(committedShadows, { map: 0, mapPass: 0 }, 'last committed shadows undisposed');
+  assert.equal(ctx.activeScene, committedScene, 'last committed scene remains active');
+  assert.equal(ctx.activeScene.getObjectByName('committedVfx'), committedVfxRoot);
+  assert.equal(ctx.activeScene.getObjectByName('staleReplacementModel'), undefined);
+  assert.equal(ctx.disposeActive, committedDisposer, 'last committed disposer preserved');
+  assert.equal(ctx.tick, committedTick, 'last committed tick preserved');
+  const ticksBefore = committedVfxTickCalls;
+  ctx.tick?.(0.5);
+  assert.equal(committedVfxTickCalls, ticksBefore + 1, 'committed scene still ticks');
+
+  // 4. Subsequent valid update swaps cleanly and disposes the previous committed scene.
+  await refresh();
+  assert.equal(committedVfxDisposed, 1, 'previous committed scene disposed on valid swap');
+  assert.deepEqual(committedShadows, { map: 1, mapPass: 1 }, 'previous shadows disposed on swap');
+  assert.equal(nextStructDisposed, 0, 'new committed scene active');
+  assert.notEqual(ctx.activeScene, committedScene, 'active scene swapped to new generation');
+  assert.equal(ctx.activeScene.getObjectByName('nextStruct'), nextStructRoot);
+  assert.equal(ctx.activeScene.getObjectByName('committedVfx'), undefined);
+
+  disposeDevViewer(ctx);
+  assert.equal(nextStructDisposed, 1, 'new committed scene disposed on viewer teardown');
   ctx.environmentTarget.dispose();
 };
 
@@ -382,6 +471,7 @@ const run = async (): Promise<void> => {
   await testShadowMapDisposal();
   await testBoxHelperDisposal();
   await testAsyncLoadGenerationGuards();
+  await testCommittedScenePreservedOnSupersedingEmptyRefresh();
   console.log('devViewer GPU disposal & async load guard tests passed');
 };
 
