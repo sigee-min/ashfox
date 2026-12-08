@@ -6,6 +6,7 @@ import {
   cubeGeometryPivot,
   cubeGeometryRotation,
   cubeUnrotatedBounds,
+  nodeOrigin,
   type BoneNode,
   type CubeNode,
   type PlaneNode,
@@ -20,6 +21,8 @@ import {
   quatFromEulerXyzDeg,
   rotateVec3ByQuat,
 } from './quat';
+
+export { nodeOrigin } from '../model/scene';
 
 const EPS = 1e-6;
 
@@ -47,9 +50,6 @@ export const safeDivVec3 = (v: Vec3, s: Vec3): Vec3 => [
   Math.abs(s[1]) > EPS ? v[1] / s[1] : v[1],
   Math.abs(s[2]) > EPS ? v[2] / s[2] : v[2],
 ];
-
-export const nodeOrigin = (node: SceneNode): Vec3 =>
-  add3(node.transform.pivot, node.transform.position);
 
 const cubeLocalCorners = (node: CubeNode): readonly Vec3[] => {
   const b = cubeUnrotatedBounds(node);
