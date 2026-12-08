@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { type BinaryLike, createHash, Hash } from 'node:crypto';
 
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -27,6 +27,49 @@ const withEncodeGuard = <T>(fn: () => T): T => {
     TextEncoder.prototype.encode = originalEncode;
   }
 };
+
+const withBoundedNodeHashGuard = <T>(
+  maxChunkBytes: number,
+  fn: () => T,
+): { readonly result: T; readonly updateCalls: number; readonly maxBytesSeen: number } => {
+  const originalUpdate = Hash.prototype.update;
+  const invokeBinaryUpdate: (this: Hash, input: NodeJS.ArrayBufferView) => Hash = originalUpdate;
+  let updateCalls = 0;
+  let maxBytesSeen = 0;
+  const guardedUpdate: typeof Hash.prototype.update = function guardedHashUpdate(
+    this: Hash,
+    data: BinaryLike,
+  ): Hash {
+    if (typeof data === 'string') {
+      assert.fail('Unexpected full-string Hash.prototype.update(text, encoding) call');
+    }
+    assert.ok(
+      data.byteLength <= maxChunkBytes,
+      `Expected bounded Hash.update chunk <= ${maxChunkBytes} bytes, got ${data.byteLength}`,
+    );
+    updateCalls += 1;
+    if (data.byteLength > maxBytesSeen) maxBytesSeen = data.byteLength;
+    return invokeBinaryUpdate.call(this, data);
+  };
+  Hash.prototype.update = guardedUpdate;
+  try {
+    return { result: withEncodeGuard(fn), updateCalls, maxBytesSeen };
+  } finally {
+    Hash.prototype.update = originalUpdate;
+  }
+};
+
+const BOUNDARY_SAMPLES = [
+  '',
+  'a'.repeat(63),
+  'a'.repeat(64),
+  'a'.repeat(1024),
+  'a'.repeat(1023) + '\u{1F680}' + 'b'.repeat(100), // 4-byte surrogate pair spanning 1024-char chunk boundary
+  'a'.repeat(1023) + '\uD800' + 'x', // lone high surrogate at chunk boundary
+  'a'.repeat(1023) + '\uD800\uD83D\uDE80', // lone high surrogate immediately before valid surrogate pair at chunk boundary
+  'a'.repeat(1024) + '\uDC00' + 'y', // lone low surrogate right after chunk boundary
+  '용'.repeat(1500) + '\u{1F98A}'.repeat(300), // multi-chunk multi-byte UTF-8
+];
 
 const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): ProjectDocument => {
   const templateCube = Object.values(base.scene.nodes).find(
@@ -192,20 +235,67 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
 
 // 4. Streaming sha256Utf8Summary boundary parity (empty, chunk boundaries, surrogate pairs, lone surrogates).
 {
-  const boundarySamples = [
-    '',
-    'a'.repeat(63),
-    'a'.repeat(64),
-    'a'.repeat(1024),
-    'a'.repeat(1023) + '\u{1F680}' + 'b'.repeat(100), // 4-byte surrogate pair spanning 1024-char chunk boundary
-    'a'.repeat(1023) + '\uD800' + 'x', // lone high surrogate at chunk boundary
-    'a'.repeat(1024) + '\uDC00' + 'y', // lone low surrogate right after chunk boundary
-    '용'.repeat(1500) + '\u{1F98A}'.repeat(300), // multi-chunk multi-byte UTF-8
-  ];
-  for (const sample of boundarySamples) {
+  for (const sample of BOUNDARY_SAMPLES) {
     const actual = withEncodeGuard(() => sha256Utf8Summary(sample));
     const expected = nodeSha256(sample);
     assert.deepEqual(actual, expected, `sha256Utf8Summary mismatch for len=${sample.length}`);
+  }
+}
+
+// 5. Registered Node delivery path: bounded OpenSSL Hash.update chunks, zero full-buffer encode, surrogate parity.
+{
+  require('../../../asset-build/src/node/nodeHash');
+
+  const project = exportProject();
+  const largeDoc = buildLargeJavaDocument(project.document, 180);
+  const adapted = adaptProjectForExport(
+    largeDoc,
+    readExportAdapterInput({
+      target: 'java_block',
+      namespace: 'demo',
+      modelPath: 'bulk_block_node',
+    }),
+  );
+
+  const exportRun = withBoundedNodeHashGuard(4096, () =>
+    exportMinecraftJavaBlock(adapted, project.build),
+  );
+  assert.ok(
+    exportRun.updateCalls > 10,
+    `expected multiple bounded OpenSSL Hash.update chunks, got ${exportRun.updateCalls}`,
+  );
+  assert.ok(
+    exportRun.maxBytesSeen > 0 && exportRun.maxBytesSeen <= 4096,
+    `expected bounded chunk size <= 4096, got ${exportRun.maxBytesSeen}`,
+  );
+
+  const verifyRun = withBoundedNodeHashGuard(4096, () =>
+    verifyExportBundleLineage(exportRun.result),
+  );
+  assert.equal(verifyRun.result, true, 'Node path lineage verification must succeed');
+  assert.ok(verifyRun.updateCalls > 10, 'Node path lineage verification must hash via OpenSSL');
+
+  const lineageByPath = new Map(exportRun.result.lineage.files.map((entry) => [entry.path, entry]));
+  for (const file of exportRun.result.files) {
+    if (file.kind !== 'json' || file.path === 'ashfox-lineage.json') continue;
+    const entry = lineageByPath.get(file.path);
+    assert.ok(entry, `missing Node lineage entry for ${file.path}`);
+    const expected = nodeSha256(file.text);
+    assert.equal(entry.sha256, expected.sha256, `Node ${file.path} sha256 mismatch`);
+    assert.equal(entry.byteLength, expected.byteLength, `Node ${file.path} byteLength mismatch`);
+  }
+
+  for (const sample of BOUNDARY_SAMPLES) {
+    const expected = nodeSha256(sample);
+    const run = withBoundedNodeHashGuard(4096, () => sha256Utf8Summary(sample));
+    assert.deepEqual(
+      run.result,
+      expected,
+      `Node sha256Utf8Summary mismatch for len=${sample.length}`,
+    );
+    if (sample.length > 0) {
+      assert.ok(run.updateCalls >= 1, 'Node sha256Utf8Summary must use OpenSSL Hash.update');
+    }
   }
 }
 

@@ -157,7 +157,9 @@ const nextUtf8ChunkEnd = (value: string, start: number): number => {
   const end = Math.min(start + UTF8_CHUNK_CHARS, value.length);
   if (end >= value.length) return end;
   const code = value.charCodeAt(end - 1);
-  return code >= 0xd800 && code <= 0xdbff ? end + 1 : end;
+  if (code < 0xd800 || code > 0xdbff) return end;
+  const next = value.charCodeAt(end);
+  return next >= 0xdc00 && next <= 0xdfff ? end + 1 : end;
 };
 
 /** Computes SHA-256 and exact UTF-8 byte length of a string using fixed-size scratch buffers. */
