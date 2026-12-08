@@ -3,7 +3,11 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { PropGeometry } from './worldPropVoxels';
 import { compilePropPrimitive, computeLocalPropBox, instanceScale } from './worldScatter';
-import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
+import {
+  resolvePropBundle,
+  resolvePropVariant,
+  type InstancedWorldProp,
+} from './worldScatterBatch';
 import { emitGpuInstancedGroup, partitionScatterByCost } from './worldScatterInst';
 
 interface MergedPartBuffers {
@@ -109,7 +113,7 @@ const compileMergedScatter = (
 ): GltfPrimitive | undefined => {
   const solid = createMergedBuffers();
   for (const inst of instances) {
-    const bundle = resolvePropBundle(inst.asset);
+    const bundle = resolvePropBundle(inst.asset, resolvePropVariant(inst));
     const [sx, sy, sz] = instanceScale(inst);
     appendPartInstance(solid, bundle.trunk, inst, sx, sy, sz);
   }

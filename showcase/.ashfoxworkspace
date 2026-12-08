@@ -1175,6 +1175,10 @@
           {
             "name": "thornhold_basin",
             "path": "thornhold_basin.ashfox"
+          },
+          {
+            "name": "metro_crossing",
+            "path": "metro_crossing.ashfox"
           }
         ],
         "modules": [],
@@ -2224,6 +2228,15 @@
       },
       "format": "glb",
       "directory": "dist/worlds/thornhold_basin"
+    },
+    {
+      "name": "metro_crossing",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "metro_crossing"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/metro_crossing"
     },
     {
       "name": "ranger_sword",

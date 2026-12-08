@@ -157,7 +157,7 @@ const PREFERRED_SUBSET_ENTRIES = Object.freeze({
   sounds: 'storm',
   vfx: 'flame_cleave',
   structures: 'tavern',
-  worlds: 'thornhold_basin',
+  worlds: ['thornhold_basin', 'metro_crossing'],
 });
 
 const joinPkgPath = (root, rel) => {
@@ -165,11 +165,13 @@ const joinPkgPath = (root, rel) => {
   return root ? `${root}/${clean}` : clean;
 };
 
-const pickSubsetSeedEntry = (pkg) => {
+const pickSubsetSeedEntries = (pkg) => {
   const preferred = PREFERRED_SUBSET_ENTRIES[pkg.name];
-  return (
-    (preferred && pkg.manifest.entries.find((e) => e.name === preferred)) || pkg.manifest.entries[0]
-  );
+  const names = Array.isArray(preferred) ? preferred : preferred ? [preferred] : [];
+  const matched = names
+    .map((name) => pkg.manifest.entries.find((e) => e.name === name))
+    .filter(Boolean);
+  return matched.length > 0 ? matched : [pkg.manifest.entries[0]];
 };
 
 const traceSubsetReachable = (config, fileByPath) => {
@@ -186,9 +188,10 @@ const traceSubsetReachable = (config, fileByPath) => {
   };
   for (const pkg of config.packages) {
     if (pkg.manifest.entries.length === 0) continue;
-    const seed = pickSubsetSeedEntry(pkg);
-    keptEntries.add(`${pkg.name}:${seed.name}`);
-    enqueue(joinPkgPath(pkg.root, seed.path));
+    for (const seed of pickSubsetSeedEntries(pkg)) {
+      keptEntries.add(`${pkg.name}:${seed.name}`);
+      enqueue(joinPkgPath(pkg.root, seed.path));
+    }
   }
   while (queue.length > 0) {
     const current = queue.pop();

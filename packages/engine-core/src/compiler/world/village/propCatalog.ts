@@ -123,6 +123,9 @@ export const WORLD_PROP_CATALOG = {
   ac_outdoor_unit: spec('ac_outdoor_unit', 0.5, 0.3, { ...MODERN, solidM: 1.6 }),
   alley_pipes: spec('alley_pipes', 0.4, 0.22, { ...MODERN, solidM: 2.8 }),
   alley_dumpster: spec('alley_dumpster', 0.85, 0.55, { ...MODERN, solidM: 1.3 }),
+  parked_sedan: spec('parked_vehicle', 0.88, 1.85, { ...MODERN, solidM: 1.45 }),
+  parked_van: spec('parked_vehicle', 0.96, 2.1, { ...MODERN, solidM: 2.0 }),
+  delivery_scooter: spec('parked_vehicle', 0.42, 0.85, { ...MODERN, solidM: 1.25 }),
 } as const satisfies Readonly<Record<string, PropSpec>>;
 
 export type WorldPropAsset = keyof typeof WORLD_PROP_CATALOG;

@@ -312,6 +312,7 @@ const LIFE_DYES: Readonly<Record<string, readonly number[]>> = {
   shopkeeper: [0x784468, 0x3b6c70, 0x8a5c3c],
   innkeeper: [0x9c3d32, 0x7e3a34],
   guard: [0x395170, 0x3e4e68],
+  commuter: [0x343a44, 0x2d425a, 0x9c7d5a, 0x4d5e48, 0x78333e, 0xc6c4be, 0x3c587a],
   chicken: [0xece6da, 0xa65f2e, 0x4c3a30],
   cow: [0x5d3d2a, 0x39302c],
 };
@@ -323,6 +324,7 @@ const LIFE_ACCENTS: Readonly<Record<string, readonly number[]>> = {
   shopkeeper: [0x4e3048, 0x2c4e52, 0x8a6e3e],
   innkeeper: [0xe4dccb],
   guard: [0x8c2e28, 0x2e4260],
+  commuter: [0x242830, 0x3a414c, 0x54463c, 0x2a3644, 0x663434],
   chicken: [0xd4ccbe],
   cow: [0xe2d8c8],
 };
@@ -332,6 +334,7 @@ function pickPersonOutfit(w: LifeWalker): readonly [number, number, number, numb
   const r = lifeHash(w.id, 4);
   const p = lifeHash(w.id, 5);
   if (w.role === 'guard') return [4, 4, 8, 1];
+  if (w.role === 'commuter') return [r < 0.28 ? 3 : 0, 0, p < 0.55 ? 7 : 0, 0];
   if (w.role === 'farmer') return [1, r > 0.5 ? 2 : 0, p > 0.45 ? 6 : 8, 0];
   if (w.role === 'smith') return [0, 5, 7, 0];
   if (w.role === 'innkeeper') return [3, 5, 0, 0];
@@ -538,6 +541,7 @@ class LifeTroupe {
       this.mesh.setMatrixAt(i, this.matrix);
       const carriesLantern =
         this.isPerson &&
+        w.role !== 'commuter' &&
         lanternLevel > 0.5 &&
         (w.role === 'guard' || lanternLevel > 0.85 || (i & 1) === 0)
           ? 1

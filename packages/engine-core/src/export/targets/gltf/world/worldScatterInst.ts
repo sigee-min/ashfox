@@ -3,7 +3,11 @@ import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
 import { compilePropPrimitive, instanceScale } from './worldScatter';
-import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
+import {
+  resolvePropBundle,
+  resolvePropVariant,
+  type InstancedWorldProp,
+} from './worldScatterBatch';
 
 const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
@@ -19,6 +23,9 @@ const vertsOf = (asset: WorldPropAsset): number =>
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
 const vertsSaved = ([asset, group]: AssetGroup): number => vertsOf(asset) * (group.length - 1);
 
+const groupKeyOf = (inst: InstancedWorldProp): string =>
+  `${inst.asset}#${resolvePropVariant(inst)}`;
+
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
@@ -26,25 +33,30 @@ export const partitionScatterByCost = (
   readonly instancedGroups: readonly AssetGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
-  const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
+  const byKey = new Map<string, { asset: WorldPropAsset; list: InstancedWorldProp[] }>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const list = byAsset.get(inst.asset);
-    if (list) list.push(inst);
-    else byAsset.set(inst.asset, [inst]);
+    const key = groupKeyOf(inst);
+    const entry = byKey.get(key);
+    if (entry) entry.list.push(inst);
+    else byKey.set(key, { asset: inst.asset, list: [inst] });
   }
-  const instancedGroups = [...byAsset]
+  const ranked = [...byKey]
     .filter(
-      ([asset, group]) =>
-        group.length >= MIN_GPU_INSTANCE_COUNT &&
-        vertsOf(asset) * group.length > COALESCE_VERT_BUDGET,
+      ([, { asset, list }]) =>
+        list.length >= MIN_GPU_INSTANCE_COUNT &&
+        vertsOf(asset) * list.length > COALESCE_VERT_BUDGET,
     )
-    .sort((a, b) => vertsSaved(b) - vertsSaved(a) || (a[0] < b[0] ? -1 : 1))
+    .sort(
+      (a, b) =>
+        vertsSaved([b[1].asset, b[1].list]) - vertsSaved([a[1].asset, a[1].list]) ||
+        (a[0] < b[0] ? -1 : 1),
+    )
     .slice(0, MAX_INSTANCED_GROUPS);
-  const drawn = new Set(instancedGroups.map(([asset]) => asset));
+  const drawn = new Set(ranked.map(([key]) => key));
   return {
-    instancedGroups,
-    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(i.asset)),
+    instancedGroups: ranked.map(([, { asset, list }]) => [asset, list] as const),
+    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(groupKeyOf(i))),
   };
 };
 
@@ -103,15 +115,17 @@ export const emitGpuInstancedGroup = (
   tierChildren: readonly [number[], number[], number[]],
   materialIdx: number,
 ): number => {
-  const { trunk } = resolvePropBundle(asset);
+  const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
+  const { trunk } = resolvePropBundle(asset, variant);
   const attributes = buildGroupAttributes(group, writer);
   const primitive = compilePropPrimitive(writer, trunk, materialIdx);
+  const tag = variant > 0 ? `${asset}_v${variant}` : asset;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(
       emitInstancedRoleNode(
-        `inst_${asset}${suffix}`,
-        `scatter_${asset}${suffix}`,
+        `inst_${tag}${suffix}`,
+        `scatter_${tag}${suffix}`,
         primitive,
         attributes,
         meshes,

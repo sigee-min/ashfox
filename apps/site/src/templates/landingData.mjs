@@ -36,7 +36,11 @@ export const STAGE_LABEL_KEYS = {
  * and shows the window as a diorama under studio lighting.
  */
 export const HERO_WORLD = { id: 'aethelgard_openworld', chunkSpan: 2 };
-export const WINDOWED_WORLDS = [HERO_WORLD, { id: 'thornhold_basin', chunkSpan: 2, diorama: true }];
+export const WINDOWED_WORLDS = [
+  HERO_WORLD,
+  { id: 'thornhold_basin', chunkSpan: 2, diorama: true },
+  { id: 'metro_crossing', chunkSpan: 2, diorama: true },
+];
 
 export const HOW_STEPS = [
   { title: 'howStep1', body: 'howStep1Body', command: 'ashfox library std search biped' },

@@ -31,15 +31,22 @@ export interface DeclaredPreviewSpec {
   readonly textures?: boolean;
   readonly texture?: string;
   readonly scale?: number;
-  readonly stage?: 'final' | 'silhouette' | 'shade' | 'grain';
+  readonly stage?:
+    'final' | 'silhouette' | 'shade' | 'grain' | 'dawn' | 'noon' | 'golden_hour' | 'night';
   readonly variant?: string;
   readonly cutaway?: number;
+  readonly position?: readonly [number, number, number];
+  readonly target?: readonly [number, number, number];
+  readonly fov?: number;
 }
 
 export interface RawDeclaredPreview {
   readonly name: string;
   readonly properties: Readonly<Record<string, unknown>>;
 }
+
+const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
+const WORLD_PREVIEW_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
 
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
@@ -48,7 +55,6 @@ const PREVIEW_ENUMS = {
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
-  stage: ['final', 'silhouette', 'shade', 'grain'],
 } as const;
 
 const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, boolean]>> = {
@@ -57,6 +63,7 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
   azimuth: [-360, 360, false],
   elevation: [-89, 89, false],
   zoom: [0.1, 10, false],
+  fov: [15, 110, false],
   time: [0, 60, false],
   fps: [1, 30, true],
   duration: [0.01, 30, false],
@@ -102,13 +109,21 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'stage',
   'variant',
   'cutaway',
+  'position',
+  'target',
+  'fov',
 ]);
 
 /** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
 export function failDecl(file: string, message: string, span?: SourceSpan): never {
   const location = sourceLocation(file, span);
   throw new SourceFailureError([
-    { code: 'declaration.contract', file, message, ...(location ? { location } : {}) },
+    {
+      code: 'declaration.contract',
+      file,
+      message,
+      ...(location ? { location } : {}),
+    },
   ]);
 }
 
@@ -220,6 +235,45 @@ const isAuxiliaryPreviewAllowed = (kind: DeclaredAssetKind, key: string): boolea
   return false;
 };
 
+const isVec3Value = (val: unknown): val is readonly [number, number, number] =>
+  Array.isArray(val) &&
+  val.length === 3 &&
+  val.every((entry) => typeof entry === 'number' && Number.isFinite(entry));
+
+const validateStageValue = (
+  kind: DeclaredAssetKind,
+  val: unknown,
+  file: string,
+  span?: SourceSpan,
+): string => {
+  if (kind === 'sprite') {
+    if (typeof val !== 'string' || !(SPRITE_PREVIEW_STAGES as readonly string[]).includes(val)) {
+      failDecl(file, `Invalid stage "${String(val)}"`, span);
+    }
+    return val;
+  }
+  if (kind === 'world') {
+    if (typeof val !== 'string' || !(WORLD_PREVIEW_STAGES as readonly string[]).includes(val)) {
+      failDecl(file, `Invalid stage "${String(val)}"`, span);
+    }
+    return val;
+  }
+  failDecl(file, 'stage requires sprite or world asset', span);
+};
+
+const validateWorldCameraKey = (
+  kind: DeclaredAssetKind,
+  key: 'position' | 'target' | 'fov',
+  val: unknown,
+  file: string,
+  span?: SourceSpan,
+): unknown => {
+  if (kind !== 'world') failDecl(file, `${key} requires world asset`, span);
+  if (key === 'fov') return validatePreviewValue(key, val, file, span);
+  if (!isVec3Value(val)) failDecl(file, `Preview field ${key} must be a 3-number tuple`, span);
+  return val;
+};
+
 const validatePreviewField = (
   kind: DeclaredAssetKind,
   key: string,
@@ -236,19 +290,26 @@ const validatePreviewField = (
   }
   if (key === 'cutaway' && kind !== 'structure')
     failDecl(file, 'cutaway requires structure asset', span);
-  if ((key === 'stage' || key === 'scale') && kind !== 'sprite') {
-    failDecl(file, `${key} requires sprite asset`, span);
-  }
+  if (key === 'stage') return validateStageValue(kind, val, file, span);
+  if (key === 'scale' && kind !== 'sprite') failDecl(file, 'scale requires sprite asset', span);
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
-  if (MODEL_STRUCTURE_PREVIEW_KEYS.has(key) && kind !== 'model' && kind !== 'structure') {
-    if (!isAuxiliaryPreviewAllowed(kind, key)) {
-      failDecl(file, `${key} requires model or structure asset`, span);
-    }
+  if (key === 'position' || key === 'target' || key === 'fov') {
+    return validateWorldCameraKey(kind, key, val, file, span);
+  }
+  if (
+    MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&
+    kind !== 'model' &&
+    kind !== 'structure' &&
+    !isAuxiliaryPreviewAllowed(kind, key)
+  ) {
+    failDecl(file, `${key} requires model or structure asset`, span);
   }
   return validatePreviewValue(key, val, file, span);
 };
 
-type MutablePreview = { -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K] };
+type MutablePreview = {
+  -readonly [K in keyof DeclaredPreviewSpec]: DeclaredPreviewSpec[K];
+};
 
 const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 'left', 'right']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
@@ -265,6 +326,9 @@ const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void =>
     failDecl(file, `world preview does not support background = "${out.background}"`);
   if (out.camera !== undefined && !WORLD_SUPPORTED_CAMERAS.has(out.camera)) {
     failDecl(file, `world preview does not support camera = "${out.camera}"`);
+  }
+  if ((out.position !== undefined) !== (out.target !== undefined)) {
+    failDecl(file, 'world preview position and target must be specified together');
   }
 };
 
@@ -301,6 +365,22 @@ export const validateSinglePreview = (
   return Object.freeze(out);
 };
 
+const decodePreviewExpr = (
+  entry: Extract<AshfoxNamedBlock['block']['statements'][number], { readonly kind: 'assign' }>,
+  file: string,
+): unknown => {
+  if (entry.value.kind === 'tuple') {
+    const nums = entry.value.elements.map((el) => ashfoxScalarExprValue(el));
+    if (!nums.every((item) => item.ok && typeof item.value === 'number')) {
+      failDecl(file, `Unexpected tuple expression in preview field "${entry.path}"`);
+    }
+    return nums.map((item) => (item.ok ? item.value : 0));
+  }
+  const decoded = ashfoxScalarExprValue(entry.value);
+  if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
+  return decoded.value;
+};
+
 /** Lowers an `ashfox 1` named `preview` block AST node into a `RawDeclaredPreview`. */
 export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): RawDeclaredPreview => {
   if (stmt.typeRef || stmt.implementsRef || stmt.forRef) {
@@ -315,9 +395,7 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
     if (Object.hasOwn(properties, entry.path)) {
       failDecl(file, `Duplicate preview field "${entry.path}"`);
     }
-    const decoded = ashfoxScalarExprValue(entry.value);
-    if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
-    properties[entry.path] = decoded.value;
+    properties[entry.path] = decodePreviewExpr(entry, file);
     noteSourceSpan(properties, entry.path, file, entry.span);
   }
   return { name: stmt.name ?? 'default', properties };

@@ -230,6 +230,54 @@ const testWorldTextures = async (): Promise<void> => {
   }
 };
 
+const measureFrame = (bytes: Buffer): { readonly meanLum: number; readonly neonPx: number } => {
+  const image = decodePngBytesRgba(bytes);
+  assert.ok(image, 'rendered PNG must decode to RGBA');
+  const { rgba, width, height } = image;
+  let lumSum = 0;
+  let neonPx = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const [r, g, b] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!];
+    lumSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    if (mx >= 140 && mx - mn >= 65) neonPx += 1;
+  }
+  return { meanLum: lumSum / (width * height), neonPx };
+};
+
+const testMetroCrossingCaptures = async (): Promise<void> => {
+  const source = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
+  const views = [
+    { name: 'overview', width: 512, height: 512 },
+    { name: 'day_avenue', width: 960, height: 600 },
+    { name: 'back_alley', width: 960, height: 600 },
+    { name: 'night_neon', width: 960, height: 600 },
+  ] as const;
+  const metrics = new Map<string, { readonly meanLum: number; readonly neonPx: number }>();
+  const runView = async (view: (typeof views)[number]) => {
+    const result = await runAsync(['render', source, '--view', view.name], {
+      timeoutMs: 180_000,
+    });
+    assert.equal(result.status, 0, `${view.name} CLI render failed: ${result.stderr.toString()}`);
+    assert.equal(result.stderr.length, 0, `${view.name} CLI render emitted stderr`);
+    png(result.stdout, view.width, view.height);
+    metrics.set(view.name, measureFrame(result.stdout));
+  };
+  await Promise.all([runView(views[0]), runView(views[1])]);
+  await Promise.all([runView(views[2]), runView(views[3])]);
+  const day = metrics.get('day_avenue')!;
+  const night = metrics.get('night_neon')!;
+  assert.ok(
+    night.meanLum < day.meanLum * 0.72,
+    `night_neon luminance (${night.meanLum.toFixed(1)}) must be darker than day_avenue (${day.meanLum.toFixed(1)})`,
+  );
+  assert.ok(
+    night.neonPx > 120,
+    `night_neon must contain saturated emissive neon/headlight pixels (got ${night.neonPx})`,
+  );
+};
+
 const inlineBoxSource = `ashfox 1
 model box_demo {
   rig contract Rig { joint root { parent = none; role = root; channels = rotation; } }
@@ -342,8 +390,9 @@ async function main() {
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
   await testWorldTextures();
   await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
+  await testMetroCrossingCaptures();
   console.log(
-    'CDP smoke, world texture detail, flagship armor capture, CLI validation flags, and cancellation passed',
+    'CDP smoke, world texture detail, flagship armor capture, metro_crossing captures, CLI validation flags, and cancellation passed',
   );
 }
 

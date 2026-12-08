@@ -1,3 +1,4 @@
+import { TAXI_YELLOW_COLOR } from '../../../../compiler/world/village';
 import { srgb, type SrgbRgb } from '../../../../textures/colorSpace';
 import type { VoxelGrid } from './worldPropGrid';
 import { MAT, box, pair, row, voxels, type PropBox, type PropMaterial } from './worldPropKit';
@@ -229,4 +230,82 @@ export const buildAlleyDumpster = (): VoxelGrid =>
     pair(DARK_STEEL, [6, 4, -2], [6, 5, 1]),
     box(DARK_STEEL, [-6, 10, -4], [6, 10, 4]),
     box(DARK_STEEL, [-5, 11, -4], [5, 11, 1]),
+  ]);
+
+const srgbFromInt = (hex: number): SrgbRgb =>
+  srgb(((hex >> 16) & 0xff) / 255, ((hex >> 8) & 0xff) / 255, (hex & 0xff) / 255);
+
+const SEDAN_BODY_PALETTE: readonly PropMaterial[] = [
+  tinted(MAT.steel, srgb(0.68, 0.72, 0.78)),
+  tinted(MAT.steel, srgb(0.22, 0.29, 0.42)),
+  tinted(MAT.steel, srgb(0.66, 0.2, 0.22)),
+  tinted(MAT.steel, srgb(0.86, 0.87, 0.89)),
+  tinted(MAT.steel, srgb(0.24, 0.26, 0.3)),
+  tinted(MAT.steel, srgb(0.2, 0.38, 0.34)),
+  tinted(MAT.steel, srgbFromInt(TAXI_YELLOW_COLOR)),
+];
+const VAN_WHITE = tinted(MAT.steel, srgb(0.88, 0.89, 0.9));
+const SCOOTER_RED = tinted(MAT.steel, srgb(0.76, 0.2, 0.2));
+const TIRE_RUBBER = tinted(MAT.coal, srgb(0.14, 0.15, 0.17));
+const HEADLIGHT_GLASS = tinted(MAT.steel, srgb(0.92, 0.94, 0.96));
+const TAILLIGHT_RED = tinted(MAT.crimson, srgb(0.72, 0.14, 0.14));
+
+/** Deterministic palette index for a curbside parked sedan at world (x, z). */
+export const parkedSedanVariant = (x: number, z: number): number => {
+  const qx = Math.round(x * 100) | 0;
+  const qz = Math.round(z * 100) | 0;
+  let h = Math.imul(qx ^ 0x9e3779b1, 0x85ebca6b) ^ Math.imul(qz ^ 0xc2b2ae35, 0x27d4eb2d);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) % SEDAN_BODY_PALETTE.length;
+};
+
+/** Parked contemporary urban sedan with recessed wheels, cabin glass, and bumpers. */
+export const buildParkedSedan = (variant = 0): VoxelGrid => {
+  const count = SEDAN_BODY_PALETTE.length;
+  const body = SEDAN_BODY_PALETTE[((variant % count) + count) % count]!;
+  return voxels(0.16, [
+    pair(TIRE_RUBBER, [4, 0, -7], [5, 2, -5]),
+    pair(TIRE_RUBBER, [4, 0, 5], [5, 2, 7]),
+    box(DARK_STEEL, [-4, 1, -10], [4, 1, 10]),
+    box(body, [-5, 2, -10], [5, 5, 10]),
+    box(DARK_STEEL, [-5, 2, 10], [5, 3, 10]),
+    box(DARK_STEEL, [-5, 2, -10], [5, 3, -10]),
+    pair(HEADLIGHT_GLASS, [3, 4, 10], [4, 4, 10]),
+    pair(TAILLIGHT_RED, [3, 4, -10], [4, 4, -10]),
+    box(GLASS_PANEL, [-4, 6, -5], [4, 8, 5]),
+    box(body, [-4, 8, -4], [4, 8, 3]),
+    pair(body, [4, 6, -5], [4, 7, -4]),
+    pair(body, [4, 6, 3], [4, 7, 4]),
+  ]);
+};
+
+/** Parked contemporary delivery/panel van with tall cargo box and cab windshield. */
+export const buildParkedVan = (): VoxelGrid =>
+  voxels(0.16, [
+    pair(TIRE_RUBBER, [5, 0, -8], [5, 2, -6]),
+    pair(TIRE_RUBBER, [5, 0, 6], [5, 2, 8]),
+    box(DARK_STEEL, [-5, 1, -11], [5, 1, 11]),
+    box(VAN_WHITE, [-5, 2, -11], [5, 11, 6]),
+    box(VAN_WHITE, [-5, 2, 6], [5, 6, 11]),
+    box(GLASS_PANEL, [-4, 7, 6], [4, 10, 9]),
+    box(VAN_WHITE, [-5, 11, 6], [5, 11, 9]),
+    box(ANODIZED, [-5, 5, -10], [5, 6, 5]),
+    pair(HEADLIGHT_GLASS, [3, 4, 11], [4, 4, 11]),
+    pair(TAILLIGHT_RED, [3, 4, -11], [4, 5, -11]),
+  ]);
+
+/** Parked urban delivery scooter with rear insulated cargo box and handlebars. */
+export const buildDeliveryScooter = (): VoxelGrid =>
+  voxels(0.11, [
+    box(TIRE_RUBBER, [-1, 0, -6], [1, 3, -4]),
+    box(TIRE_RUBBER, [-1, 0, 4], [1, 3, 6]),
+    box(DARK_STEEL, [-2, 2, -4], [2, 3, 4]),
+    box(SCOOTER_RED, [-2, 3, 2], [2, 7, 5]),
+    box(DARK_STEEL, [-1, 5, -3], [1, 6, 1]),
+    box(ANODIZED, [-3, 8, 4], [3, 9, 4]),
+    box(HEADLIGHT_GLASS, [-1, 8, 5], [1, 9, 5]),
+    box(VAN_WHITE, [-2, 6, -7], [2, 10, -3]),
+    box(SCOOTER_RED, [-2, 10, -7], [2, 10, -3]),
+    box(TAILLIGHT_RED, [-1, 5, -7], [1, 5, -7]),
   ]);

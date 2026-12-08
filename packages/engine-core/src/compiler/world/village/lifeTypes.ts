@@ -87,7 +87,8 @@ export interface WorldLifeLoop {
   readonly stops: readonly WorldLifeStop[];
 }
 
-export type WorldTrade = 'villager' | 'farmer' | 'smith' | 'shopkeeper' | 'innkeeper' | 'guard';
+export type WorldTrade =
+  'villager' | 'farmer' | 'smith' | 'shopkeeper' | 'innkeeper' | 'guard' | 'commuter';
 
 /** Someone who lives behind a real door; outside their loops' stages they are indoors. */
 export interface WorldResident {
@@ -117,10 +118,25 @@ export interface WorldBirdFlock {
   readonly stages: readonly WorldLifeStage[];
 }
 
+export type WorldVehicleKind = 'sedan' | 'taxi' | 'van';
+
+/** A voxel vehicle travelling smoothly along a modern urban arterial lane. */
+export interface WorldVehicleLoop {
+  readonly id: string;
+  readonly settlement: string;
+  readonly kind: WorldVehicleKind;
+  readonly color: number;
+  readonly speedMps: number;
+  readonly points: readonly Vec3[];
+  readonly closed: boolean;
+  readonly stages: readonly WorldLifeStage[];
+}
+
 export interface WorldLifeState {
   readonly smoke: readonly WorldSmokeEmitter[];
   readonly soundZones: readonly WorldSoundZone[];
   readonly residents: readonly WorldResident[];
   readonly animals: readonly WorldAnimal[];
   readonly flocks: readonly WorldBirdFlock[];
+  readonly vehicles?: readonly WorldVehicleLoop[];
 }

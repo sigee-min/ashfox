@@ -6,6 +6,7 @@ import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
 import { collectSmoke, type LitBuilding } from './smoke';
 import { collectSoundZones } from './soundscape';
+import { planVehicles } from './vehicles';
 import { createVillageWalk } from './walkGrid';
 
 const FLOCK_CLEARANCE_M = 6;
@@ -53,14 +54,17 @@ export const compileWorldLife = (
       residents: planResidents(s, walk),
       animals,
       flocks: birdsOver(s, buildings),
+      vehicles: planVehicles(s),
     };
   });
   if (parts.length === 0) return undefined;
+  const vehicles = parts.flatMap((p) => p.vehicles);
   return {
     smoke: parts.flatMap((p) => p.smoke),
     soundZones: parts.flatMap((p) => p.soundZones),
     residents: parts.flatMap((p) => p.residents),
     animals: parts.flatMap((p) => p.animals),
     flocks: parts.flatMap((p) => p.flocks),
+    ...(vehicles.length > 0 ? { vehicles } : {}),
   };
 };
