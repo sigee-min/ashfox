@@ -12,6 +12,7 @@ import {
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
+import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
@@ -21,6 +22,10 @@ const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 
 /** Default size budget for one `.ashfox-cache` directory; least recently used entries go first. */
 const DEFAULT_CACHE_BUDGET_MB = 1024;
+/** Default per-file read limit for one `.ashfox-cache` JSON entry. */
+const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
+/** Default per-file read limit for one `.ashfox-cache` binary entry. */
+const DEFAULT_MAX_CACHE_BINARY_BYTES = 128 * 1024 * 1024;
 
 let memoizedCompilerDigest: string | null = null;
 let tempSequence = 0;
@@ -169,35 +174,22 @@ const markUsedIfStale = (target: string, mtimeMs: number): void => {
 
 const readRegularCacheFile = (
   target: string,
+  maxBytes: number,
 ): { readonly bytes: Buffer; readonly mtimeMs: number } | null => {
-  let fd: number;
-  try {
-    fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-  } catch {
-    return null;
-  }
-  try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return null;
-    const bytes = Buffer.allocUnsafe(stat.size);
-    let offset = 0;
-    while (offset < stat.size) {
-      const n = fs.readSync(fd, bytes, offset, stat.size - offset, null);
-      if (n <= 0) break;
-      offset += n;
-    }
-    return offset === stat.size ? { bytes, mtimeMs: stat.mtimeMs } : null;
-  } finally {
-    fs.closeSync(fd);
-  }
+  const result = readRegularFileBounded(target, maxBytes);
+  return result.status === 'ok' ? { bytes: result.bytes, mtimeMs: result.mtimeMs } : null;
 };
 
 const cacheBudgetBytes = (): number => {
-  const configured = Number(process.env.ASHFOX_CACHE_BUDGET_MB);
+  const raw = process.env.ASHFOX_CACHE_BUDGET_MB;
+  const configured = raw !== undefined && raw.trim() !== '' ? Number(raw) : Number.NaN;
   const megabytes =
     Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_CACHE_BUDGET_MB;
-  return megabytes * 1024 * 1024;
+  return Math.floor(megabytes * 1024 * 1024);
 };
+
+const cacheReadLimitBytes = (perFileLimit: number): number =>
+  Math.min(perFileLimit, cacheBudgetBytes());
 
 /** Bounds the cache directory: evicts least recently used entries until it fits its budget. */
 export const pruneDiskCache = (cache: DiskCacheContext): void => {
@@ -228,7 +220,7 @@ export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'json');
   try {
-    const file = readRegularCacheFile(target);
+    const file = readRegularCacheFile(target, cacheReadLimitBytes(DEFAULT_MAX_CACHE_JSON_BYTES));
     if (!file) return null;
     const value = JSON.parse(file.bytes.toString('utf8')) as T;
     markUsedIfStale(target, file.mtimeMs);
@@ -300,7 +292,7 @@ export const readCacheBinary = <M>(
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
   try {
-    const file = readRegularCacheFile(target);
+    const file = readRegularCacheFile(target, cacheReadLimitBytes(DEFAULT_MAX_CACHE_BINARY_BYTES));
     if (!file) return null;
     const decoded = decodeBinaryEnvelope<M>(file.bytes);
     if (decoded) markUsedIfStale(target, file.mtimeMs);
