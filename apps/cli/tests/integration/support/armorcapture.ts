@@ -17,6 +17,9 @@ import { assertMountedPoseClearance, verifyFlushClearanceNegative } from './armo
 
 interface CaptureRunResult {
   readonly status: number | null;
+  readonly signal?: NodeJS.Signals | null;
+  readonly timedOut?: boolean;
+  readonly error?: string;
   readonly stdout: Buffer;
   readonly stderr: Buffer;
 }
@@ -190,6 +193,16 @@ const verifyRigTracking = async (
   return writeEquipmentGlbs(equipment, outDir, expectedSetId);
 };
 
+const formatRunFailure = (result: CaptureRunResult): string => {
+  const details: string[] = [];
+  if (result.timedOut) details.push('timedOut=true');
+  if (result.signal) details.push(`signal=${result.signal}`);
+  if (result.error) details.push(`error=${result.error}`);
+  const stderr = result.stderr.toString().trim();
+  if (stderr) details.push(`stderr=${stderr}`);
+  return details.join('; ') || 'no stderr output';
+};
+
 const assertRenderPng = (
   result: CaptureRunResult,
   width: number,
@@ -198,7 +211,7 @@ const assertRenderPng = (
   png: AssertPng,
   countChromaticPixels: CountChroma,
 ): void => {
-  assert.equal(result.status, 0, `${label} failed: ${result.stderr.toString()}`);
+  assert.equal(result.status, 0, `${label} failed (${formatRunFailure(result)})`);
   png(result.stdout, width, height);
   assert.ok(
     countChromaticPixels(result.stdout, 30) > 1000,
@@ -241,13 +254,11 @@ const verifyEquippedViews = async (
   png: AssertPng,
   countChromaticPixels: CountChroma,
 ): Promise<void> => {
-  const [equippedResults, baselineResults] = await Promise.all([
-    Promise.all(views.map((v) => runAsync(['render', hostFile, '--view', v.view, ...equipFlags]))),
-    Promise.all(views.map((v) => runAsync(['render', hostFile, '--view', v.view]))),
-  ]);
-  views.forEach((v, idx) => {
-    const eq = equippedResults[idx]!;
-    const base = baselineResults[idx]!;
+  for (const v of views) {
+    const [eq, base] = await Promise.all([
+      runAsync(['render', hostFile, '--view', v.view, ...equipFlags]),
+      runAsync(['render', hostFile, '--view', v.view]),
+    ]);
     assertRenderPng(base, v.width, v.height, `${v.label} (unequipped)`, png, countChromaticPixels);
     assertRenderPng(eq, v.width, v.height, v.label, png, countChromaticPixels);
     const diff = countDiffPixels(eq.stdout, base.stdout);
@@ -255,7 +266,7 @@ const verifyEquippedViews = async (
       diff >= v.minDiffPixels,
       `${v.label} must show armor-dependent pixel diff vs unequipped view (${diff} < ${v.minDiffPixels})`,
     );
-  });
+  }
 };
 
 const parseCaptureError = (stderr: Buffer, label: string): string => {

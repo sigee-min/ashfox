@@ -13,7 +13,7 @@ model knight_plate_gauntlet_r {
     geometry {
       bone root {
         taper cuff { origin = (-2.2u, 1.1u, -2.6u); size = (5u, 2u, 5u); top_scale = (1.06, 1.06); axis = y; surface = k.plate_a; }
-        cube knuckle_guard { origin = (-2.1u, -1.9u, -2.6u); size = (5u, 2u, 5u); surface = k.plate_b; }
+        cube knuckle_guard { origin = (-2.1u, -1.85u, -2.6u); size = (5u, 3u, 5u); surface = k.plate_b; }
         cube knuckle_ridge { origin = (-2.2u, -0.8u, -3.0u); size = (5u, 1u, 1u); surface = k.trim; }
         cube cuff_lining { origin = (-2.0u, 2.0u, -2.4u); size = (5u, 1u, 5u); surface = k.accent; }
       }

@@ -16,7 +16,7 @@ model knight_plate_greave_l {
         cube cuisse_back { origin = (-2.6u, -5.8u, 2.7u); size = (5u, 6u, 1u); surface = k.plate_a; }
         cube cuisse_outer { origin = (-2.9u, -5.8u, -2.4u); size = (1u, 6u, 5u); surface = k.plate_b; }
         cube poleyn { origin = (-2.7u, -6.4u, -3.3u); size = (5u, 2u, 1u); pivot = (-0.2u, -5.4u, -2.8u); rotation = (-12deg, 0deg, 0deg); surface = k.trim; }
-        cube strap_band { origin = (-2.9u, 0.4u, -2.6u); size = (5u, 1u, 5u); surface = k.accent; }
+        cube strap_band { origin = (-2.9u, 0.25u, -2.6u); size = (5u, 1u, 5u); surface = k.accent; }
       }
     }
   }
