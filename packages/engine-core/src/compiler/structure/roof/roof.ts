@@ -3,7 +3,6 @@ import type {
   IntVec3,
   RoofChimneySpec,
   RoofDormerSpec,
-  RoofPitch,
 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import { emitBattlementRing, emitHipPyramid, emitSpireRoof, withStairFacing } from '../ops/octagon';
@@ -15,7 +14,12 @@ import type {
   VoxelCarver,
   VoxelSetter,
 } from './roofTypes';
-import { createValleyRoofSetter, emitGableRakeSoffits, emitUnderEaves } from './roofValley';
+import {
+  createValleyRoofSetter,
+  emitGableRakeSoffits,
+  emitUnderEaves,
+  pitchStepY,
+} from './roofValley';
 import {
   detectAbuttingGableEnds,
   extendAbuttingGables,
@@ -42,9 +46,6 @@ const fillGableSpan = (
     put(x, y, z, r.state, r.assetAlias);
   }
 };
-
-const pitchStepY = (pitch: RoofPitch, level: number): number =>
-  pitch === 'shallow' ? Math.floor(level / 2) : pitch === 'steep' ? level * 2 : level;
 
 const emitGableZCell = (
   op: RoofOpInput,

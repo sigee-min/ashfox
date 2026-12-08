@@ -2,7 +2,7 @@ import type { CardinalFacing, IntVec3 } from '../../../project/structure/contrac
 import { withStairFacing } from '../ops/octagon';
 import { isStairOrSlab } from './blockShape';
 import type { RoofOpInput, RoofVoxelAccess, StateResolver, VoxelSetter } from './roofTypes';
-import { resolveSolidRoofBacking } from './roofValley';
+import { pitchStepY, resolveSolidRoofBacking } from './roofValley';
 
 export interface AbuttingGableEnds {
   readonly abutMin: boolean;
@@ -95,9 +95,6 @@ const extendSlopeSideInward = (
   }
 };
 
-const abutStepY = (pitch: RoofOpInput['pitch'], level: number): number =>
-  pitch === 'shallow' ? Math.floor(level / 2) : pitch === 'steep' ? level * 2 : level;
-
 const extendAbuttingLevel = (
   ctx: AbutExtendCtx,
   level: number,
@@ -159,7 +156,7 @@ const extendOneAbuttingEnd = (
     cells,
   };
   for (let level = 0; level < half; level += 1) {
-    const y = min[1] + abutStepY(op.pitch, level);
+    const y = min[1] + pitchStepY(op.pitch, level);
     if (y > max[1] || extendAbuttingLevel(ctx, level, minV, maxV, y)) break;
   }
 };
