@@ -15,7 +15,6 @@ interface CivilRegimeProfile {
   readonly maxRoadSlope: number;
   readonly streetSurface: WorldRoadSurface;
   readonly avenueSurface: WorldRoadSurface;
-  readonly curbSurface: WorldRoadSurface;
   readonly bridgeStyle: WorldBridgeStyle;
   readonly curbHeightM: number;
   readonly allowStaircasesOnMainStreets: boolean;
@@ -30,7 +29,6 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     maxRoadSlope: 0.18,
     streetSurface: 'dirt',
     avenueSurface: 'gravel',
-    curbSurface: 'gravel',
     bridgeStyle: 'timber',
     curbHeightM: 0,
     allowStaircasesOnMainStreets: true,
@@ -43,7 +41,6 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     maxRoadSlope: 0.18,
     streetSurface: 'cobble',
     avenueSurface: 'stone',
-    curbSurface: 'stone',
     bridgeStyle: 'arch',
     curbHeightM: 0,
     allowStaircasesOnMainStreets: true,
@@ -56,7 +53,6 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     maxRoadSlope: 0.18,
     streetSurface: 'stone',
     avenueSurface: 'stone',
-    curbSurface: 'stone',
     bridgeStyle: 'arch',
     curbHeightM: 0,
     allowStaircasesOnMainStreets: true,
@@ -69,7 +65,6 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     maxRoadSlope: 0.08,
     streetSurface: 'asphalt',
     avenueSurface: 'asphalt',
-    curbSurface: 'concrete',
     bridgeStyle: 'girder',
     curbHeightM: 0.18,
     allowStaircasesOnMainStreets: false,

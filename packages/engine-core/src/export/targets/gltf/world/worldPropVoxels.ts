@@ -51,6 +51,7 @@ const isPropCell = (cell: PropCell | SrgbRgb): cell is PropCell => !Array.isArra
 const occupied = (grid: VoxelGrid, x: number, y: number, z: number): 0 | 1 =>
   grid.cells.has(voxelKey(x, y, z)) ? 1 : 0;
 
+/** Edge occlusion only: a cell touching at a bare corner would split every face beside it. */
 const cornerAo = (
   grid: VoxelGrid,
   x: number,
@@ -59,17 +60,14 @@ const cornerAo = (
   d: readonly [number, number, number],
   c: readonly [number, number, number],
 ): number => {
-  const [a1, a2] = d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
-  const p: [number, number, number] = [x + d[0], y + d[1], z + d[2]];
-  const s1: [number, number, number] = [0, 0, 0];
-  const s2: [number, number, number] = [0, 0, 0];
-  s1[a1] = c[a1] === 1 ? 1 : -1;
-  s2[a2] = c[a2] === 1 ? 1 : -1;
-  return voxelAoLevel(
-    occupied(grid, p[0] + s1[0], p[1] + s1[1], p[2] + s1[2]),
-    occupied(grid, p[0] + s2[0], p[1] + s2[1], p[2] + s2[2]),
-    occupied(grid, p[0] + s1[0] + s2[0], p[1] + s1[1] + s2[1], p[2] + s1[2] + s2[2]),
-  );
+  const [a1, a2]: readonly [0 | 1 | 2, 0 | 1 | 2] =
+    d[0] !== 0 ? [1, 2] : d[1] !== 0 ? [0, 2] : [0, 1];
+  const side = (axis: 0 | 1 | 2): 0 | 1 => {
+    const p: [number, number, number] = [x + d[0], y + d[1], z + d[2]];
+    p[axis] += c[axis] === 1 ? 1 : -1;
+    return occupied(grid, p[0], p[1], p[2]);
+  };
+  return voxelAoLevel(side(a1), side(a2), 0);
 };
 
 const modPos = (v: number, m: number): number => ((v % m) + m) % m;

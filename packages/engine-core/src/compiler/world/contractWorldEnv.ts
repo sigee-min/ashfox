@@ -9,6 +9,7 @@ import type {
   WorldRoadSurface,
   WorldZoneBounds,
 } from '../../project/world/contract';
+import type { WorldLifeState } from './village/lifeTypes';
 
 export interface WorldTimeStageSpec {
   readonly stage: 'dawn' | 'noon' | 'golden_hour' | 'night';
@@ -57,6 +58,8 @@ export interface WorldLivingState {
   readonly sunShafts?: readonly WorldSunShaft[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];
+  /** Smoke, sounds, residents and animals of the settlements; absent in an empty world. */
+  readonly life?: WorldLifeState;
 }
 
 export interface WorldNavNode {

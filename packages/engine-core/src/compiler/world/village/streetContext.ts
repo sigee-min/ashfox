@@ -21,6 +21,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { isSegmentDry } from './streetTrace';
 
 export interface IncomingRoadRef {
   readonly roadName: string;
@@ -232,13 +233,20 @@ export const detectWaterShoreEdges = (
   return edges.slice(0, 18);
 };
 
+/**
+ * The farthest gate the plaza reaches on dry ground. Past a stream the world road takes over and
+ * brings its own bridge; a street has none.
+ */
 const findDryGatePt = (env: VillageTerrainEnv, center: Xz, dir: Xz, urbanR: number): Xz | null => {
   const minR = Math.max(10, Math.round(urbanR * 0.45));
+  let across: Xz | null = null;
   for (let r = Math.round(urbanR); r >= minR; r -= 2) {
     const pt = clampPt(env, [center[0] + dir[0] * r, center[1] + dir[1] * r], 6);
-    if (isPointDryAndInBounds(env, pt[0], pt[1], 3)) return pt;
+    if (!isPointDryAndInBounds(env, pt[0], pt[1], 3)) continue;
+    if (isSegmentDry(env, center, pt)) return pt;
+    across ??= pt;
   }
-  return null;
+  return across;
 };
 
 const computeGateY = (env: VillageTerrainEnv, center: Xz, pos: Xz, baseElev?: number): number => {

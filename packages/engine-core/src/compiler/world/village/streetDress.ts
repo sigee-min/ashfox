@@ -56,7 +56,11 @@ export const placeCenterpiece = (ctx: DressingCtx): void => {
       const at: Xz = [plazaCenter[0] + Math.sin(rad) * 3.6, plazaCenter[1] + Math.cos(rad) * 3.6];
       placeProp(
         ctx,
-        { id: `center_stall_${side > 0 ? 1 : 2}`, asset: 'market_stall', zone: 'center' },
+        {
+          id: `center_stall_${side > 0 ? 1 : 2}`,
+          asset: side > 0 ? 'market_stall' : 'stall_cloth',
+          zone: 'center',
+        },
         [{ at, facingDeg: towardDeg(at, plazaCenter) }],
       );
     }
@@ -70,7 +74,24 @@ export const placeCenterpiece = (ctx: DressingCtx): void => {
 
 const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 2, medium: 3, high: 4 };
 
-/** Lamps, seats, stalls and one shade tree around the green. */
+/** Every trader on the square sells something else. */
+const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
+const GRAND_CROWN_M = 4.5;
+
+/** The old tree the village grew around, or an ordinary oak where the roofs stand too close. */
+const plantGreenTree = (ctx: DressingCtx, spots: readonly Xz[]): void => {
+  const [x, z] = ctx.village.plazaCenter;
+  const grand = hash2d(x, z, 577) < 0.5 ? 'grand_oak_tree' : 'grand_linden_tree';
+  const req = { id: 'tree_plaza', zone: 'paved' } as const;
+  const old = placeTree(
+    ctx,
+    { ...req, asset: grand, crownM: GRAND_CROWN_M, optional: true },
+    spots,
+  );
+  if (!old) placeTree(ctx, { ...req, asset: 'oak_tree' }, spots);
+};
+
+/** Lamps, seats, stalls, a notice board and one shade tree around the green. */
 export const dressPlaza = (ctx: DressingCtx): void => {
   const { dressing, plazaRadius: r, parcels } = ctx.village;
   const lamps = PLAZA_LAMPS[dressing];
@@ -100,13 +121,18 @@ export const dressPlaza = (ctx: DressingCtx): void => {
   const rest = [1.5, 2.5, 3.5].flatMap((s) =>
     ringPoses(ctx, s, 4, [r - 1, r, r + 1]).map((p) => p.at),
   );
-  placeTree(ctx, 'tree_plaza', 'oak_tree', 'paved', [...crown, ...rest]);
+  plantGreenTree(ctx, [...crown, ...rest]);
+  placeProp(
+    ctx,
+    { id: 'notice_board', asset: 'notice_board', zone: 'paved' },
+    [0.75, 1.75, 2.75, 3.75].flatMap((s) => ringPoses(ctx, s, 4, [r - 0.7, r + 0.3])),
+  );
   if (!parcels.some((p) => p.districtRole === 'market_ward')) return;
-  const stalls = dressing === 'high' ? 2 : 1;
+  const stalls = dressing === 'high' ? 3 : 1;
   for (let i = 0; i < stalls; i += 1) {
     placeProp(
       ctx,
-      { id: `market_stall_${i + 1}`, asset: 'market_stall', zone: 'paved' },
+      { id: `market_stall_${i + 1}`, asset: STALLS[i % STALLS.length]!, zone: 'paved' },
       [0, 1, 2, 3].flatMap((k) =>
         ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
       ),

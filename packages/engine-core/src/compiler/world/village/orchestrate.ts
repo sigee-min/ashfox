@@ -16,7 +16,9 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { compileVillageDressing, reseatVillageProps } from './dressing';
+import { fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
+import { buildLotColliders } from './lotColliders';
 import { planVillageLayout } from './plan';
 import { compileVillagePlinths } from './plinth';
 import { applyVillageTerraces } from './terrace';
@@ -71,11 +73,9 @@ const plannedToPreliminarySettlement = (
     exclusionMasks: [],
     parcels: v.parcels,
     retainingWalls: v.retainingWalls,
-    staircases: v.staircases,
     ...(v.fortification ? { fortification: v.fortification } : {}),
     quays: v.quays,
     farmPlots: v.farmPlots,
-    colliders: v.colliders,
   },
 });
 
@@ -136,30 +136,6 @@ export const compileCivilSettlements = (
   return { settlements, planned };
 };
 
-const reseatStaircases = (
-  staircases: NonNullable<WorldCompiledSettlement['village']>['staircases'],
-  env: VillageTerrainEnv,
-) => {
-  if (!staircases?.length) return staircases;
-  return staircases.flatMap((st) => {
-    const h0 = Math.round(
-      sampleGridBilinear(env.heights, env.gridSize, env.size, st.start[0], st.start[2]),
-    );
-    const h1 = Math.round(
-      sampleGridBilinear(env.heights, env.gridSize, env.size, st.end[0], st.end[2]),
-    );
-    return Math.abs(h1 - h0) >= 1
-      ? [
-          {
-            ...st,
-            start: [st.start[0], h0, st.start[2]] as const,
-            end: [st.end[0], h1, st.end[2]] as const,
-          },
-        ]
-      : [];
-  });
-};
-
 /** Re-asserts street/plaza surfaces, updates gate portal Ys, and dresses props after external roads route. */
 export const finalizeCivilSettlements = (
   settlements: readonly WorldCompiledSettlement[],
@@ -171,9 +147,11 @@ export const finalizeCivilSettlements = (
     const plan = planned.get(s.name);
     if (!plan || !s.village) return s;
     reassertVillagePlazaSurface(plan, s.village.lanes, env, roads);
-    const staircases = reseatStaircases(s.village.staircases, env);
+    const levelAt = (x: number, z: number) =>
+      Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
+    const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
     const { props, exclusionMasks, report } = compileVillageDressing(
-      plan,
+      { ...plan, retainingWalls },
       env,
       s.village.lanes,
       s.village.exclusionMasks,
@@ -185,7 +163,6 @@ export const finalizeCivilSettlements = (
       gates: buildGatePortals(plan, env),
       village: {
         ...s.village,
-        ...(staircases ? { staircases } : {}),
         props,
         exclusionMasks,
         placementReport: {
@@ -226,33 +203,27 @@ export const finalizeVillageColumns = (
 ): readonly WorldCompiledSettlement[] => {
   const colY = (x: number, z: number) =>
     sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
-  return reseatVillageProps(settlements, heights, gridSize, size, chunkSize).map((s) =>
-    s.village
-      ? {
-          ...s,
-          village: {
-            ...s.village,
-            lanes: s.village.lanes.map((lane) => ({
-              ...lane,
-              points: lane.points.map((p) => {
-                const [rx, rz] = [Math.round(p[0]), Math.round(p[2])];
-                return [rx, colY(rx, rz), rz] as const;
-              }),
-            })),
-            plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
-            ...(s.village.fortification
-              ? {
-                  fortification: reseatFortification(
-                    s.village.fortification,
-                    heights,
-                    gridSize,
-                    size,
-                    chunkSize,
-                  ),
-                }
-              : {}),
-          },
-        }
-      : s,
-  );
+  return reseatVillageProps(settlements, heights, gridSize, size, chunkSize).map((s) => {
+    if (!s.village) return s;
+    const lanes = s.village.lanes.map((lane) => ({
+      ...lane,
+      points: lane.points.map(([x, , z]) => [x, colY(x, z), z] as const),
+    }));
+    const retainingWalls = fitRetainingWalls(s.village.retainingWalls ?? [], lanes, colY);
+    const fortification = s.village.fortification
+      ? reseatFortification(s.village.fortification, heights, gridSize, size, chunkSize)
+      : undefined;
+    return {
+      ...s,
+      village: {
+        ...s.village,
+        lanes,
+        retainingWalls,
+        staircases: traceStaircases(lanes, colY),
+        plinths: compileVillagePlinths(s.placements, heights, gridSize, size, chunkSize),
+        ...(fortification ? { fortification } : {}),
+        colliders: buildLotColliders(retainingWalls, fortification),
+      },
+    };
+  });
 };

@@ -242,6 +242,15 @@ export const clampPadYToStreetAndNeighbors = (
   return Math.max(env.seaLevel + 2, y);
 };
 
+/** False between neighbours that allow no common level: one of them would lose its floor edge. */
+export const isPadLevelWithNeighbors = (ctx: SitePlanCtx, site: SiteBox, padY: number): boolean => {
+  const [rw, rd] = footprintExtents(site.facingDeg, site.footprint);
+  const [cx, , cz] = site.position;
+  return ctx.entries.every(
+    (e) => clampYToNeighbor(padY, cx, cz, rw, rd, e.placement, ctx.env.cellSize) === padY,
+  );
+};
+
 export interface BuildingRequest {
   readonly structure: string;
   readonly role?: StructureRole;

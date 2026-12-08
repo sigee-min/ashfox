@@ -1,6 +1,6 @@
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import type { WorldCompiledFarmPlot } from '../contract';
-import type { Xz } from './contract';
+import { distToSegment2d, type Xz } from './contract';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { placeProp, type DressingCtx } from './propSite';
 import { yardPoint, type BuildingYard } from './yardAnchors';
@@ -18,9 +18,13 @@ const panelBox = (at: Xz, facingDeg: number): PlacementBox => ({
   footprint: [PANEL_M, 0.8],
 });
 
-/** Neighbours share one boundary instead of doubling it. */
+/** Neighbours share one boundary, and a retaining wall already is one. */
 const isBoundaryShared = (ctx: DressingCtx, at: Xz, facingDeg: number): boolean => {
   const box = panelBox(at, facingDeg);
+  const reach = PANEL_M * 0.5 + 0.3;
+  if (ctx.village.retainingWalls.some((w) => distToSegment2d(at, w.start, w.end) < reach)) {
+    return true;
+  }
   return ctx.boxes.some(
     (b) =>
       b.footprint[0] === PANEL_M &&

@@ -22,11 +22,21 @@ export const alongBasis = (origin: Xz, dir: Xz, side: Xz, u: number, v: number):
   origin[1] + dir[1] * u + side[1] * v,
 ];
 
+/** Clear ground a street keeps beside its centre line, so no voxel under it dips into a stream. */
+const BANK_CLEAR_M = 1.5;
+const BANK_PROBES: readonly Xz[] = [-1, 0, 1].flatMap((x) =>
+  [-1, 0, 1].map((z): Xz => [x * BANK_CLEAR_M, z * BANK_CLEAR_M]),
+);
+
 const isStreetGround = (env: VillageTerrainEnv, x: number, z: number): boolean =>
-  isPointDryAndInBounds(env, x, z, 3) && env.riverMask[gridCellIndex(env, x, z)]! < 0.15;
+  BANK_PROBES.every(
+    ([ox, oz]) =>
+      isPointDryAndInBounds(env, x + ox, z + oz, 1.5) &&
+      env.riverMask[gridCellIndex(env, x + ox, z + oz)]! < 0.15,
+  );
 
 export const isSegmentDry = (env: VillageTerrainEnv, a: Xz, b: Xz): boolean => {
-  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
+  const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])));
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
     if (!isStreetGround(env, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return false;

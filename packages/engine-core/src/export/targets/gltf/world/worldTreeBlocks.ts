@@ -144,15 +144,46 @@ const stampSteppedBranch = (
   return [x, y, z];
 };
 
+/** A low pruned trunk with no limbs of its own; the crown does the work. */
+const stampFruitSolid = (
+  vol: ChunkVoxelVolume,
+  e: BlockPropEntry,
+  hash: number,
+  scratch?: ChunkColumnScratch,
+): OakPlan => {
+  const trunkH = 3 + ((hash >>> 5) & 1);
+  convertSoilAndAnchor(vol, e.bx, e.groundY, e.bz, OAK_LOG_LAYER, scratch);
+  for (let y = 0; y < trunkH; y += 1) {
+    setVoxelWorld(vol, e.bx, e.groundY + y, e.bz, OAK_LOG_LAYER);
+  }
+  return { isBig: false, isAncient: false, trunkH, branchTips: [] };
+};
+
+/** Size class of a broadleaf: chance decides in the wild, the village decides on its green. */
+const oakGrowth = (habit: BlockPropEntry['habit'], hash: number) => {
+  if (habit === 'grand') return { isBig: true, isAncient: true, trunkH: 9, limbs: 4 };
+  return (hash & 7) < 3
+    ? {
+        isBig: true,
+        isAncient: ((hash >>> 3) & 3) === 0,
+        trunkH: 7 + ((hash >>> 5) % 3),
+        limbs: 3 + ((hash >>> 7) % 3),
+      }
+    : {
+        isBig: false,
+        isAncient: false,
+        trunkH: 5 + ((hash >>> 5) & 1),
+        limbs: 1 + ((hash >>> 7) & 1),
+      };
+};
+
 const stampOakSolid = (
   vol: ChunkVoxelVolume,
   e: BlockPropEntry,
   hash: number,
   scratch?: ChunkColumnScratch,
 ): OakPlan => {
-  const isBig = (hash & 7) < 3;
-  const isAncient = isBig && ((hash >>> 3) & 3) === 0;
-  const trunkH = isBig ? 7 + ((hash >>> 5) % 3) : 5 + ((hash >>> 5) & 1);
+  const { isBig, isAncient, trunkH, limbs } = oakGrowth(e.habit, hash);
   const cols: readonly (readonly [number, number])[] = isAncient
     ? [
         [0, 0],
@@ -170,8 +201,7 @@ const stampOakSolid = (
   }
   stampRootButtresses(vol, e.bx, e.groundY, e.bz, OAK_LOG_LAYER, hash, isBig, scratch);
   const tips: [number, number, number][] = [];
-  const bCount = isBig ? 3 + ((hash >>> 7) % 3) : 1 + ((hash >>> 7) & 1);
-  for (let i = 0; i < bCount; i += 1) {
+  for (let i = 0; i < limbs; i += 1) {
     const [dx0, dz0] = CARDINALS[(i + e.rotSteps) & 3]!;
     const by = e.groundY + trunkH - 3 + (i % 2);
     const len = isBig ? 2 + ((hash >>> (14 + i)) & 1) : 1;
@@ -337,8 +367,10 @@ const stampEntrySolid = (
 ): StampedEntryState => {
   const hash = worldBlockHash(entry.bx, entry.groundY, entry.bz, seed + 131);
   switch (entry.variant) {
-    case 'oak':
-      return { entry, oak: stampOakSolid(vol, entry, hash, scratch) };
+    case 'oak': {
+      const stamp = entry.habit === 'fruit' ? stampFruitSolid : stampOakSolid;
+      return { entry, oak: stamp(vol, entry, hash, scratch) };
+    }
     case 'birch':
       return { entry, birchH: stampBirchSolid(vol, entry, hash, scratch) };
     case 'conifer':

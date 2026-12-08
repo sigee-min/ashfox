@@ -34,9 +34,9 @@
 - **반경.** `radius`는 컴파일러가 배치하는 모든 건물이 모서리까지 지켜야 하는 한계입니다. 빈 자리가 없는 요청 건물은 건물 이름과 막힌 이유를 담은 `world.layout` 오류로 실패합니다. `radius`를 키우거나, 건물을 줄이거나, `at`/`offset`을 직접 지정하세요. 직접 지정한 위치는 그대로 유지됩니다.
 - **요청 건물.** 여관, 예배당, 회관 같은 랜드마크는 광장을 바라보는 자리에, 주택은 길을 따라 놓입니다. 대지는 건물과 마당 크기에 맞춰 나뉩니다.
 - **채움 건물.** 남은 길가는 월드가 가져온 구조물로 채웁니다. `dwelling`, `row_house`, `farmhouse`, `shop` [역할](structures.md#structure-role)만 반복되며, 랜드마크는 `buildings`에 적은 만큼만 세워집니다. 다양한 마을을 원하면 주택을 여러 종류 가져오세요. `infill = false`는 적은 건물만 남깁니다.
-- **소품.** 역할마다 마당이 다릅니다. 대장간에는 석탄과 모루, 여관에는 통과 수레, 오두막에는 텃밭과 장작더미가 놓입니다. 농지에는 작물, 과수, 목초지가 실제로 그려집니다. `palette = timber_stone`은 마당에 울타리를, 나머지 팔레트는 담장을 두릅니다.
+- **소품.** 역할마다 마당이 다릅니다. 대장간에는 석탄과 모루, 여관에는 통과 수레, 오두막에는 텃밭과 허브 화분, 빨랫줄이 놓입니다. 여관, 대장간, 상점은 앞벽에 간판을 걸고, 길보다 높은 문에는 돌계단이 생깁니다. 광장에는 서로 다른 노점과 게시판, 오래된 나무가 들어섭니다. 농지에는 작물, 과수, 목초지가 실제로 그려집니다. `palette = timber_stone`은 마당에 울타리를, 나머지 팔레트는 담장을 두릅니다.
 
-`poi`와 `scatter`의 `asset`은 컴파일러가 그릴 수 있어야 합니다. 나무·바위 등 산포 에셋, `village_*` 소품, 그리고 `wall_lantern`, `town_signpost`, `war_banner`, `alarm_bell`, `goblin_war_totem`, `market_stall`을 쓸 수 있습니다. 이들은 같은 이름의 쇼케이스 모델이 아니라 청크에 구워지는 복셀 버전입니다. 알 수 없는 에셋은 그려지지 않으며 감사에 실패합니다.
+`poi`와 `scatter`의 `asset`은 컴파일러가 그릴 수 있어야 합니다. 나무·바위 등 산포 에셋, `village_*` 소품, 그리고 `stall_cloth`, `stall_bakery`, `notice_board`, `sign_tavern`, `sign_forge`, `sign_shop`, `herb_pots`, `laundry_line`, `wheelbarrow`, `hitching_rail`, `wall_lantern`, `town_signpost`, `war_banner`, `alarm_bell`, `goblin_war_totem`, `market_stall`을 쓸 수 있습니다. 이들은 같은 이름의 쇼케이스 모델이 아니라 청크에 구워지는 복셀 버전입니다. 알 수 없는 에셋은 그려지지 않으며 감사에 실패합니다.
 
 `ashfox check`는 지형·보행 게이트와 함께 다음 정착지 게이트를 검사합니다.
 
@@ -58,6 +58,10 @@ Three.js 월드 런타임은 컴파일된 건물 조명과 마을 랜턴의 위�
 | --- | --- |
 | `heightBin` | 모든 `chunks/c_<cx>_<cz>.height.bin`의 디코드 계약: `layout = "column_top_u16"`, `samplesPerAxis`, `spacing`, `decodeMin`, `decodeMax`. 각 파일은 `z`가 바깥쪽인 행 우선 순서로 `samplesPerAxis^2`개의 리틀엔디언 u16 값을 담으며 `chunkOrigin + (i + 0.5) * spacing`의 LOD0 복셀 컬럼 하나에 대응합니다. 값 `v`는 강 침식을 포함한 렌더 컬럼 상단 `decodeMin + v / 65535 * (decodeMax - decodeMin)`으로 디코드되므로 지면 스냅과 물리가 보이는 복셀 계단 위에 정확히 서게 됩니다. 디코드에는 반드시 `heightBin.decodeMin`/`decodeMax`만 사용하세요. 월드·청크의 `heightMin`/`heightMax`는 디코드 범위가 아니라 고도 범위입니다. |
 | `horizonFile` | `world_horizon.glb`는 단일 드로우 콜이며 어떤 지평선 삼각형도 청크 경계를 넘지 않도록 청크 풋프린트 단위로 메시를 생성합니다. 런타임은 스트리밍된 각 청크 풋프린트 안의 지평선 삼각형을 제외하므로 거친 지평선이 로드된 청크 지형 아래에서 그려지지 않습니다. |
+| `worldState.life.smoke` | 불이 타는 굴뚝이나 야외 모닥불마다 하나씩 있는 연기 위치입니다. 연기가 나오는 `position`과 `radius`, `kind = forge \| hearth`, 시간대별 0~1 세기 `levels`를 담습니다. 컴파일된 불이 없는 건물에는 없습니다. |
+| `worldState.life.soundZones` | 대장간, 선술집, 예배당, 광장, 농장 마당, 정착지 전체에서 들리는 소리입니다. `position`, 최대 음량 범위 `innerRadius`, 소리가 사라지는 `radius`, 음향 공간 `space`, 그리고 `cue`·`gain`·시간대별 `levels`로 된 `layers`를 담습니다. `everyS`가 있는 레이어는 가끔 재생되고 나머지는 반복됩니다. 월드는 소리 이름만 정하며 실제 소리는 게임이 제공합니다. |
+| `worldState.life.residents`, `animals` | 시간대별로 출발점에 돌아오는 보행 경로 `loops`입니다. 주민은 자기 집 문 앞에서, 동물은 자기 마당 안에서 출발합니다. 모든 걸음은 벽, 울타리, 소품을 피합니다. `stops[].at`은 `points`의 인덱스이며 `activity`, `facingDeg`, `dwellS`를 더합니다. 해당 시간대 경로가 없는 주민은 실내에 있습니다. |
+| `worldState.life.flocks` | 가장 높은 지붕 위를 도는 새 떼의 `center`, `radius`, `count`, `stages`입니다. |
 | `chunks[].lodDistances` | 청크 GLB의 LOD 메타데이터와 동일한 미터 단위 `[LOD0, LOD1, LOD2]` 전환 거리입니다. 어떤 `chunk_size`에서도 카메라 아래 청크가 LOD0을 유지하도록 청크 중심이 아니라 카메라에서 청크 바운드(`boundsMin`/`boundsMax`)까지 거리로 측정합니다. |
 
 {{source-code:0}}

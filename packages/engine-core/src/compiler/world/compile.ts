@@ -308,6 +308,7 @@ const compileTerrainLayout = (
   );
   const civil = compileWorldCivilBlocks({
     settlements: feat.settlements,
+    structures: inputs.structures,
     bridges: feat.bridges,
     roads: feat.roads,
     caves: feat.caves,
@@ -417,6 +418,12 @@ export const compileWorld = (
       compiled.feat.landmarks,
       compiled.feat.caves,
       structures,
+      {
+        heightfield: play.heightfield,
+        settlements: compiled.settlements,
+        bridges: compiled.feat.bridges,
+        civilBlocks: compiled.civil.civilBlocks,
+      },
     ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,

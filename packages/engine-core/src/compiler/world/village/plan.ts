@@ -26,7 +26,6 @@ import {
 } from './contract';
 import { farmPlotParcel, planFarmPlots } from './farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
-import { buildLotColliders } from './lotColliders';
 import { infillStreetFronts } from './lots';
 import { plazaGradeWeight, streetLevels } from './plazaGrade';
 import {
@@ -139,11 +138,9 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
     parcels: b.parcels,
     entries: b.entries,
     retainingWalls: b.infra.retainingWalls,
-    staircases: b.infra.staircases,
     ...(b.infra.fortification ? { fortification: b.infra.fortification } : {}),
     quays: b.infra.quays,
     farmPlots: b.farmPlots,
-    colliders: buildLotColliders(b.infra.retainingWalls, b.infra.fortification),
     authoredRadius: b.spec.radius,
     placement: b.placement,
     anchors: b.anchors,

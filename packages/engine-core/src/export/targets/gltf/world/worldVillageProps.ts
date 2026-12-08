@@ -1,6 +1,19 @@
 import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { VoxelGrid } from './worldPropGrid';
-import { MAT, box, pair, row, voxels, type PropMaterial } from './worldPropKit';
+import { MAT, box, pair, voxels, type PropMaterial } from './worldPropKit';
+import {
+  buildBakeryStall,
+  buildClothStall,
+  buildForgeSign,
+  buildHerbPots,
+  buildHitchingRail,
+  buildLaundryLine,
+  buildMarketStall,
+  buildNoticeBoard,
+  buildTavernSign,
+  buildTraderSign,
+  buildWheelbarrow,
+} from './worldCraftProps';
 import {
   buildAlarmBell,
   buildTownSignpost,
@@ -66,27 +79,6 @@ const buildHearth = (): VoxelGrid =>
     box(MAT.glow, [0, 4, 0], [0, 5, 0]),
   ]);
 
-const buildMarketStall = (): VoxelGrid =>
-  voxels(0.15, [
-    box(MAT.wood, [-6, 0, 0], [6, 5, 3]),
-    box(MAT.paleWood, [-6, 6, 0], [6, 6, 3]),
-    box(MAT.bloom, [-5, 7, 1], [-3, 7, 2]),
-    box(MAT.leaf, [-1, 7, 1], [1, 7, 2]),
-    box(MAT.straw, [3, 7, 1], [5, 8, 2]),
-    pair(MAT.darkWood, [6, 0, -4], [6, 14, -4]),
-    pair(MAT.darkWood, [6, 7, 3], [6, 12, 3]),
-    row(13, (i) => {
-      const cloth = i % 4 < 2 ? MAT.crimson : MAT.linen;
-      const x = i - 6;
-      return [
-        box(cloth, [x, 15, -4], [x, 15, -2]),
-        box(cloth, [x, 14, -1], [x, 14, 1]),
-        box(cloth, [x, 13, 2], [x, 13, 4]),
-        box(cloth, [x, 12, 4]),
-      ];
-    }),
-  ]);
-
 const buildLantern = (): VoxelGrid =>
   voxels(0.125, [
     box(MAT.darkStone, [-1, 0, -1], [1, 1, 1]),
@@ -133,6 +125,9 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   village_fountain: buildFountain,
   village_hearth: buildHearth,
   market_stall: buildMarketStall,
+  stall_cloth: buildClothStall,
+  stall_bakery: buildBakeryStall,
+  notice_board: buildNoticeBoard,
   village_lantern: buildLantern,
   wall_lantern: buildWallLantern,
   town_signpost: buildTownSignpost,
@@ -150,6 +145,13 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   village_coal: buildCoal,
   village_anvil: buildAnvil,
   village_sign: buildShopSign,
+  sign_tavern: buildTavernSign,
+  sign_forge: buildForgeSign,
+  sign_shop: buildTraderSign,
+  herb_pots: buildHerbPots,
+  laundry_line: buildLaundryLine,
+  wheelbarrow: buildWheelbarrow,
+  hitching_rail: buildHitchingRail,
   village_fence: buildFence,
   village_wall: buildYardWall,
   village_gate: buildGate,

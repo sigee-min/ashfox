@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { measureLotOccupancy } from '../../src/audit/world/villageLife';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   WORLD_PROP_CATALOG,
@@ -12,29 +9,10 @@ import {
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_TIERS, WORLD_VILLAGE_PLANS } from '../../src/project/world/contract';
+import { compileShowcaseWorld } from '../support/showworld';
 import { compileTestWorld } from '../support/world';
-
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const loadSources = (): ReadonlyMap<string, { path: string; source: string }> => {
-  const files = new Map<string, { path: string; source: string }>();
-  const walk = (dir: string, toPath: (rel: string) => string): void => {
-    for (const name of fs.readdirSync(dir, { recursive: true }) as string[]) {
-      if (!name.endsWith('.ashfox')) continue;
-      const logical = toPath(name.replace(/\\/g, '/'));
-      const source = fs.readFileSync(path.join(dir, name), 'utf8');
-      files.set(logical, { path: logical, source });
-    }
-  };
-  walk(path.join(REPO_ROOT, 'showcase/assets'), (rel) => `assets/${rel}`);
-  walk(path.join(REPO_ROOT, 'library/std'), (rel) =>
-    virtualLibraryLogicalPath(`std/${rel.replace(/\.ashfox$/, '')}`),
-  );
-  return files;
-};
 
 const propCount = (prod: WorldProduct, settlement: string, kind: string): number =>
   prod.settlements.find((s) => s.name === settlement)!.village!.props.filter((p) => p.kind === kind)
@@ -66,13 +44,12 @@ const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): 
 };
 
 const testShowcaseVillages = (): void => {
-  const files = loadSources();
   const worlds = {
     thornhold_basin: { thornhold: 15 },
     aethelgard_openworld: { crown_market: 10, harbor_keep: 12 },
   } as const;
   for (const [id, villages] of Object.entries(worlds)) {
-    const prod = prepareDirectoryWorld(files, `assets/worlds/${id}.ashfox`).world;
+    const prod = compileShowcaseWorld(id);
     const { hardGates } = evaluateWorldAudit(prod, buildWorldGltfBundle(prod));
     const failed = hardGates.filter((g) => !g.passed);
     assert.deepEqual(failed, [], `${id} passes every hard gate`);

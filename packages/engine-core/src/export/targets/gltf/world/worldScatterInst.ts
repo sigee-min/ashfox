@@ -5,10 +5,10 @@ import { quaternionFromEuler } from '../spatial';
 import { compilePropPrimitive, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 
-const COALESCE_VERT_BUDGET = 2_000;
+const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
 
-/** Splits dense repeated custom props (at least three instances and more than 2,000 total vertices) into GPU-instanced batches. */
+/** Splits dense repeated custom props (at least three instances and more than 1,200 total vertices) into GPU-instanced batches. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
 ): {

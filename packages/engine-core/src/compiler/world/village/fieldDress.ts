@@ -1,6 +1,7 @@
 import type { WorldCompiledFarmPlot } from '../contract';
 import type { Xz } from './contract';
 import { encloseField } from './enclosure';
+import { plantHedgerow } from './greenery';
 import { propSpecOf } from './propCatalog';
 import { placeProp, placeTree, type DressingCtx } from './propSite';
 
@@ -17,6 +18,7 @@ const gridOffsets = (span: number, pitch: number): readonly number[] => {
 
 const CROP_TILE_M = 2.2;
 const ORCHARD_PITCH_M = 4.2;
+const FRUIT_TREES = ['apple_tree', 'apple_tree', 'pear_tree'] as const;
 
 const sowCrop = (
   ctx: DressingCtx,
@@ -33,11 +35,10 @@ const sowCrop = (
 };
 
 const plantOrchard = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
-  for (const z of gridOffsets(plot.size[1], ORCHARD_PITCH_M)) {
-    for (const x of gridOffsets(plot.size[0], ORCHARD_PITCH_M)) {
-      placeTree(ctx, `orchard_${plot.id}_${x}_${z}`, 'apple_tree', 'ground', [
-        plotPoint(plot, x, z),
-      ]);
+  for (const [row, z] of gridOffsets(plot.size[1], ORCHARD_PITCH_M).entries()) {
+    for (const [col, x] of gridOffsets(plot.size[0], ORCHARD_PITCH_M).entries()) {
+      const asset = FRUIT_TREES[(row + col) % FRUIT_TREES.length]!;
+      placeTree(ctx, { id: `orchard_${plot.id}_${x}_${z}`, asset }, [plotPoint(plot, x, z)]);
     }
   }
 };
@@ -64,6 +65,8 @@ export const dressFields = (ctx: DressingCtx): void => {
     else if (plot.cropKind === 'greens') sowCrop(ctx, plot, 'crop_greens');
     else if (plot.cropKind === 'orchard') plantOrchard(ctx, plot);
     else stockPasture(ctx, plot);
-    if (ctx.village.dressing !== 'low') encloseField(ctx, plot);
+    if (ctx.village.dressing === 'low') continue;
+    encloseField(ctx, plot);
+    plantHedgerow(ctx, plot);
   }
 };
