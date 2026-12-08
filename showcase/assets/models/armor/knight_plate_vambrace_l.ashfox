@@ -13,11 +13,11 @@ model knight_plate_vambrace_l {
     geometry {
       bone root {
         cube cannon_outer { origin = (-3.5u, -3.2u, -2.8u); size = (1u, 5u, 5u); surface = k.plate_a; }
-        cube cannon_inner { origin = (1.7u, -3.2u, -2.8u); size = (1u, 5u, 5u); surface = k.plate_a; }
+        cube cannon_inner { origin = (1.4u, -3.4u, -2.8u); size = (1u, 5u, 5u); surface = k.plate_a; }
         cube cannon_front { origin = (-3.2u, -3.2u, -2.9u); size = (5u, 5u, 1u); surface = k.plate_b; }
         cube cannon_back { origin = (-3.2u, -3.2u, 2.2u); size = (5u, 5u, 1u); surface = k.plate_b; }
         cube couter_wing { origin = (-4.0u, 0.6u, -1.6u); size = (1u, 2u, 3u); pivot = (-3.5u, 1.6u, -0.1u); rotation = (0deg, 0deg, 15deg); surface = k.trim; }
-        cube wrist_band { origin = (-3.4u, -4.1u, -2.8u); size = (6u, 1u, 5u); surface = k.accent; }
+        cube wrist_band { origin = (-3.4u, -4.3u, -3.1u); size = (6u, 1u, 5u); surface = k.accent; }
       }
     }
   }

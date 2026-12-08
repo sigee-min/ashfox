@@ -13,7 +13,7 @@ model war_barding_leg_bl {
     geometry {
       bone root {
         cube thigh_front { origin = (-2.5u, -6.4u, -2.4u); size = (4u, 7u, 1u); surface = k.plate_a; }
-        cube thigh_outer { origin = (-2.7u, -6.4u, -2.0u); size = (1u, 7u, 4u); surface = k.plate_b; }
+        cube thigh_outer { origin = (-3.0u, -6.6u, -2.2u); size = (1u, 7u, 4u); surface = k.plate_b; }
         cube hock_band { origin = (-2.6u, -6.8u, -2.8u); size = (4u, 1u, 1u); pivot = (-0.6u, -6.3u, -2.3u); rotation = (-14deg, 0deg, 0deg); surface = k.trim; }
         cube strap_upper { origin = (-2.5u, 0.5u, -2.2u); size = (4u, 1u, 4u); surface = k.accent; }
       }

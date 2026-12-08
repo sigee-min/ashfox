@@ -13,8 +13,8 @@ model knight_plate_tassets {
     geometry {
       bone root {
         cube fauld_band { origin = (-5.0u, 0.4u, -3.1u); size = (10u, 2u, 6u); surface = k.plate_a; }
-        cube tasset_front_l { origin = (-4.4u, -3.2u, -3.3u); size = (4u, 4u, 1u); pivot = (-2.5u, 0.6u, -2.9u); rotation = (-8deg, 0deg, 0deg); mirror_x = tasset_front_r; surface = k.plate_b; }
-        cube tasset_side_l { origin = (-5.2u, -3.0u, -2.2u); size = (1u, 4u, 4u); pivot = (-4.8u, 0.6u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = tasset_side_r; surface = k.accent; }
+        cube tasset_front_l { origin = (-4.7u, -3.2u, -4.3u); size = (4u, 4u, 1u); pivot = (-2.8u, 0.6u, -3.9u); rotation = (-12deg, 0deg, 0deg); mirror_x = tasset_front_r; surface = k.plate_b; }
+        cube tasset_side_l { origin = (-5.5u, -3.0u, -2.5u); size = (1u, 4u, 4u); pivot = (-5.1u, 0.6u, 0u); rotation = (0deg, 0deg, 8deg); mirror_x = tasset_side_r; surface = k.accent; }
         cube buckle { origin = (-1.2u, 0.8u, -3.5u); size = (2u, 2u, 1u); surface = k.trim; }
       }
     }
