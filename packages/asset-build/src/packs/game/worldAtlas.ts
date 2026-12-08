@@ -3,7 +3,7 @@ import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { parseGlb, encodeGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
 import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
-import { inspectPropMaterial, type EligibleMaterial } from './worldInspect';
+import { createPropMaterialInspector, type EligibleMaterial } from './worldInspect';
 import {
   rewritePropGlbInPlace,
   type BuiltWorldAtlas,
@@ -344,14 +344,9 @@ const inspectEligibleFromProps = (props: readonly PropRewriteTarget[]): Eligible
   const eligible: EligibleMaterial[] = [];
   props.forEach((prop, propIndex) => {
     const primsByMat = groupPrimitivesByMaterial(prop.gltf);
+    const inspectMaterial = createPropMaterialInspector(prop, propIndex);
     (prop.gltf.materials ?? []).forEach((mat, matIndex) => {
-      const inspected = inspectPropMaterial(
-        prop,
-        propIndex,
-        matIndex,
-        mat,
-        primsByMat.get(matIndex) ?? [],
-      );
+      const inspected = inspectMaterial(matIndex, mat, primsByMat.get(matIndex) ?? []);
       if (inspected) eligible.push(inspected);
     });
   });
