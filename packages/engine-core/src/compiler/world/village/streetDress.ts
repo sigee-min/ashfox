@@ -1,8 +1,11 @@
 import type { WorldVillageDressing } from '../../../project/world/contract';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import { dressModernUrban } from './modernDress';
 import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
 import { placeProp, placeTree, type DressingCtx, type PropPose } from './propSite';
+
+export { dressModernUrban };
 
 const isModern = (ctx: DressingCtx): boolean => ctx.village.regime === 'modern_urban';
 
@@ -142,7 +145,17 @@ export const dressPlaza = (ctx: DressingCtx): void => {
       ringPoses(ctx, i + 0.25, seats, [r - 0.9, r - 1.6]),
     );
   }
-  if (isModern(ctx)) return;
+  if (isModern(ctx)) {
+    const planters = dressing === 'high' ? 4 : 2;
+    for (let i = 0; i < planters; i += 1) {
+      placeProp(
+        ctx,
+        { id: `planter_plaza_${i + 1}`, asset: 'modern_planter', zone: 'paved', optional: true },
+        ringPoses(ctx, i + 0.5, planters, [r - 0.8, r + 0.2]),
+      );
+    }
+    return;
+  }
   const crown = ringPoses(ctx, 0.5, 4, [r - 1, r, r + 1]).map((p) => p.at);
   const rest = [1.5, 2.5, 3.5].flatMap((s) =>
     ringPoses(ctx, s, 4, [r - 1, r, r + 1]).map((p) => p.at),

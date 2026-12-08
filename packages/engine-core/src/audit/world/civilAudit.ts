@@ -5,6 +5,7 @@ import type {
 } from '../../compiler/world/contract';
 import { isPointInPlacement } from '../../compiler/world/footprint';
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
+import { isWorldPropAsset, propSpecOf } from '../../compiler/world/village/propCatalog';
 import { isWaterCell, navSurfaceY, worldGridIndex } from '../../compiler/world/walkability';
 
 export type CivilAuditGateId =
@@ -17,9 +18,11 @@ interface CivilAuditGateResult {
   readonly targets: readonly string[];
 }
 
-/** A fountain and street trees suit any era; everything else in a modern town is `modern_*`. */
+/** A fountain, street trees, and `modernUrban` catalog props suit `modern_urban` settlements. */
 const suitsModernEra = (p: { readonly asset: string; readonly kind: string }): boolean =>
-  p.asset.startsWith('modern_') || p.kind === 'fountain' || p.kind === 'tree';
+  p.kind === 'fountain' ||
+  p.kind === 'tree' ||
+  (isWorldPropAsset(p.asset) && propSpecOf(p.asset).modernUrban === true);
 
 const MAX_1M_STEP_DELTA = 1.05;
 

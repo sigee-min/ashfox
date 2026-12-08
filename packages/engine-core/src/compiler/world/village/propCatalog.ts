@@ -7,15 +7,22 @@ interface PropSpec {
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
   readonly hangs?: true;
+  /** Vertical clearance envelope `[minY, maxY]` in metres above `levelY` for mounted/hanging props. */
+  readonly mountHeightM?: readonly [number, number];
   /** Low enough to step over or grown flat against a wall; it never blocks a walker. */
   readonly underfoot?: true;
+  /** True when the prop belongs in `modern_urban` settlements without era contamination. */
+  readonly modernUrban?: true;
 }
 
 const spec = (
   kind: string,
   halfWidth: number,
   halfDepth: number,
-  extra: Pick<PropSpec, 'emitsLight' | 'solidM' | 'hangs' | 'underfoot'> = {},
+  extra: Pick<
+    PropSpec,
+    'emitsLight' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
+  > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
 export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
@@ -23,6 +30,7 @@ export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
 const LIT = { emitsLight: true } as const;
 const HANGS = { hangs: true } as const;
 const UNDERFOOT = { underfoot: true } as const;
+const MODERN = { modernUrban: true } as const;
 
 /**
  * Every world prop the exporter can draw, with the ground it stands on. Ids that match an authored
@@ -31,7 +39,7 @@ const UNDERFOOT = { underfoot: true } as const;
  */
 export const WORLD_PROP_CATALOG = {
   village_well: spec('well', 1.1, 0.9, { solidM: 1.1 }),
-  village_fountain: spec('fountain', 1.3, 1.3, { solidM: 1.2 }),
+  village_fountain: spec('fountain', 1.3, 1.3, { ...MODERN, solidM: 1.2 }),
   village_hearth: spec('hearth', 0.9, 0.9, { ...LIT, solidM: 0.6 }),
   market_stall: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
   stall_cloth: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
@@ -79,10 +87,42 @@ export const WORLD_PROP_CATALOG = {
   village_gate: spec('gate', 0.75, 0.12),
   crop_grain: spec('crop', 1, 1),
   crop_greens: spec('crop', 1, 1),
-  modern_streetlight: spec('lantern', 0.3, 0.3, LIT),
-  modern_bench: spec('bench', 0.7, 0.35),
-  modern_planter: spec('planter', 0.6, 0.6),
-  modern_bollard: spec('bollard', 0.2, 0.2, LIT),
+  modern_streetlight: spec('lantern', 0.3, 0.3, { ...LIT, ...MODERN }),
+  modern_bench: spec('bench', 0.7, 0.35, MODERN),
+  modern_planter: spec('planter', 0.6, 0.6, MODERN),
+  modern_bollard: spec('bollard', 0.2, 0.2, { ...LIT, ...MODERN }),
+  traffic_signal: spec('traffic_signal', 0.4, 0.85, { ...MODERN, solidM: 4.0 }),
+  bus_shelter: spec('bus_shelter', 1.45, 0.65, { ...MODERN, solidM: 2.5 }),
+  street_tree_grate: spec('street_tree_grate', 0.7, 0.7, { ...MODERN, solidM: 3.0 }),
+  vending_machine: spec('vending_machine', 0.55, 0.4, { ...LIT, ...MODERN, solidM: 1.9 }),
+  urban_trash_bin: spec('urban_trash_bin', 0.32, 0.32, { ...MODERN, solidM: 1.0 }),
+  cafe_table_set: spec('cafe_table_set', 0.85, 0.85, { ...MODERN, solidM: 2.2 }),
+  utility_pole: spec('utility_pole', 0.8, 0.25, { ...MODERN, solidM: 5.4 }),
+  utility_wire: spec('utility_wire', 2.94, 0.66, {
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [4.56, 5.04],
+  }),
+  shop_awning: spec('shop_awning', 1.15, 0.55, {
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [2.76, 3.36],
+  }),
+  neon_sign_vertical: spec('neon_sign', 0.2, 0.45, {
+    ...LIT,
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [2.64, 4.51],
+  }),
+  neon_sign_horizontal: spec('neon_sign', 0.95, 0.25, {
+    ...LIT,
+    ...MODERN,
+    hangs: true,
+    mountHeightM: [2.86, 3.63],
+  }),
+  ac_outdoor_unit: spec('ac_outdoor_unit', 0.5, 0.3, { ...MODERN, solidM: 1.6 }),
+  alley_pipes: spec('alley_pipes', 0.4, 0.22, { ...MODERN, solidM: 2.8 }),
+  alley_dumpster: spec('alley_dumpster', 0.85, 0.55, { ...MODERN, solidM: 1.3 }),
 } as const satisfies Readonly<Record<string, PropSpec>>;
 
 export type WorldPropAsset = keyof typeof WORLD_PROP_CATALOG;

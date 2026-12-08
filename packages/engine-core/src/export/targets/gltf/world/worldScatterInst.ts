@@ -28,6 +28,7 @@ export const partitionScatterByCost = (
 } => {
   const byAsset = new Map<WorldPropAsset, InstancedWorldProp[]>();
   for (const inst of instances) {
+    if (inst.riseY) continue;
     const list = byAsset.get(inst.asset);
     if (list) list.push(inst);
     else byAsset.set(inst.asset, [inst]);
@@ -41,7 +42,10 @@ export const partitionScatterByCost = (
     .sort((a, b) => vertsSaved(b) - vertsSaved(a) || (a[0] < b[0] ? -1 : 1))
     .slice(0, MAX_INSTANCED_GROUPS);
   const drawn = new Set(instancedGroups.map(([asset]) => asset));
-  return { instancedGroups, coalesced: instances.filter((i) => !drawn.has(i.asset)) };
+  return {
+    instancedGroups,
+    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(i.asset)),
+  };
 };
 
 const buildGroupAttributes = (group: readonly InstancedWorldProp[], writer: GltfBinaryWriter) => {

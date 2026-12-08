@@ -2,7 +2,7 @@ import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { PropGeometry } from './worldPropVoxels';
-import { compilePropPrimitive, instanceScale } from './worldScatter';
+import { compilePropPrimitive, computeLocalPropBox, instanceScale } from './worldScatter';
 import { resolvePropBundle, type InstancedWorldProp } from './worldScatterBatch';
 import { emitGpuInstancedGroup, partitionScatterByCost } from './worldScatterInst';
 
@@ -38,6 +38,10 @@ const appendPartInstance = (
     1 / Math.max(1e-4, sy),
     1 / Math.max(1e-4, sz),
   ];
+  const box = inst.riseY ? computeLocalPropBox(inst.asset) : undefined;
+  const spanX = box ? (box[3] - box[0]) * sx : 0;
+  const midX = box ? (box[0] + box[3]) * 0.5 * sx : 0;
+  const slopeK = inst.riseY && spanX > 1e-4 ? inst.riseY / spanX : 0;
   const vCount = src.positions.length / 3;
   for (let v = 0; v < vCount; v += 1) {
     const i = v * 3;
@@ -46,9 +50,9 @@ const appendPartInstance = (
       src.positions[i + 1]! * sy,
       src.positions[i + 2]! * sz,
     ];
-    dst.pos.push(tx + lx * c + lz * s, ty + ly, tz - lx * s + lz * c);
+    dst.pos.push(tx + lx * c + lz * s, ty + ly + (lx - midX) * slopeK, tz - lx * s + lz * c);
     const [nx0, ny0, nz0] = [
-      src.normals[i]! * invSx,
+      src.normals[i]! * invSx - src.normals[i + 1]! * slopeK * invSy,
       src.normals[i + 1]! * invSy,
       src.normals[i + 2]! * invSz,
     ];

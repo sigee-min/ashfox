@@ -6,7 +6,10 @@ import { isBlockStampedAsset } from './worldTreeIndex';
 export type PlacedWorldProp = Pick<
   WorldScatterInstance,
   'asset' | 'position' | 'rotationY' | 'scale'
-> & { readonly scaleVec?: readonly [number, number, number] };
+> & {
+  readonly scaleVec?: readonly [number, number, number];
+  readonly riseY?: number;
+};
 
 export type InstancedWorldProp = PlacedWorldProp & {
   readonly asset: WorldPropAsset;
@@ -21,12 +24,14 @@ const poseOf = (p: {
   readonly facingDeg: number;
   readonly scale: number;
   readonly stretchX?: number;
+  readonly riseY?: number;
 }): PlacedWorldProp => ({
   asset: p.asset,
   position: p.position,
   rotationY: (p.facingDeg * Math.PI) / 180,
   scale: p.scale,
   ...(p.stretchX ? { scaleVec: [p.scale * p.stretchX, p.scale, p.scale] as const } : {}),
+  ...(p.riseY ? { riseY: p.riseY } : {}),
 });
 
 /** Every authored POI and settlement prop standing inside a region. */

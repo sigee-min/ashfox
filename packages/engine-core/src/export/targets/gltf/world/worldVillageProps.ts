@@ -31,6 +31,22 @@ import {
   buildWheelbarrow,
 } from './worldCraftProps';
 import {
+  buildAcOutdoorUnit,
+  buildAlleyDumpster,
+  buildAlleyPipes,
+  buildBusShelter,
+  buildCafeTableSet,
+  buildNeonSignHorizontal,
+  buildNeonSignVertical,
+  buildShopAwning,
+  buildStreetTreeGrate,
+  buildTrafficSignal,
+  buildUrbanTrashBin,
+  buildUtilityPole,
+  buildUtilityWire,
+  buildVendingMachine,
+} from './worldModernProps';
+import {
   buildAlarmBell,
   buildTownSignpost,
   buildWallLantern,
@@ -190,6 +206,20 @@ const PROP_BUILDERS: Readonly<Record<WorldPropAsset, () => VoxelGrid>> = {
   modern_bench: () => buildBench(MAT.concrete, MAT.steel),
   modern_planter: buildPlanter,
   modern_bollard: buildBollard,
+  traffic_signal: buildTrafficSignal,
+  bus_shelter: buildBusShelter,
+  street_tree_grate: buildStreetTreeGrate,
+  vending_machine: buildVendingMachine,
+  urban_trash_bin: buildUrbanTrashBin,
+  cafe_table_set: buildCafeTableSet,
+  utility_pole: buildUtilityPole,
+  utility_wire: buildUtilityWire,
+  shop_awning: buildShopAwning,
+  neon_sign_vertical: buildNeonSignVertical,
+  neon_sign_horizontal: buildNeonSignHorizontal,
+  ac_outdoor_unit: buildAcOutdoorUnit,
+  alley_pipes: buildAlleyPipes,
+  alley_dumpster: buildAlleyDumpster,
 };
 
 /** The voxel grid of a catalog prop; every catalog entry has exactly one. */

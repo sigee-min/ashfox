@@ -6,6 +6,7 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { parseWorldSource } from '../../src/project/world';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
+import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import { assertWindingMatchesNormals } from '../support/winding';
 import { TOWN_SRC } from '../support/towns';
@@ -114,7 +115,9 @@ const testModernUrban = (): void => {
     'modern grid lanes have curbs',
   );
   for (const prop of v.props) {
-    const modern = prop.asset.startsWith('modern_') || /^(fountain|tree)$/.test(prop.kind);
+    const modern =
+      /^(fountain|tree)$/.test(prop.kind) ||
+      (isWorldPropAsset(prop.asset) && propSpecOf(prop.asset).modernUrban === true);
     assert.ok(modern, `unexpected medieval prop: ${prop.asset}`);
   }
   const viaduct = prod.bridges.find((b) => b.name === 'metro_viaduct')!;

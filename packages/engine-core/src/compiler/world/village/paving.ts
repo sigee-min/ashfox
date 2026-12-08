@@ -131,7 +131,7 @@ export const repavePlaza = (
   }
 };
 
-interface UrbanIntersection {
+export interface UrbanIntersection {
   readonly node: StreetNode;
   readonly boxHalf: number;
   readonly branches: readonly { readonly edge: StreetEdge; readonly dir: Xz }[];
@@ -146,7 +146,9 @@ const edgeOutgoingDir = (edge: StreetEdge, fromStart: boolean): Xz | null => {
   return len > 1e-4 ? [(b[0] - a[0]) / len, (b[1] - a[1]) / len] : null;
 };
 
-const collectUrbanIntersections = (village: PlannedVillage): readonly UrbanIntersection[] => {
+export const collectUrbanIntersections = (
+  village: PlannedVillage,
+): readonly UrbanIntersection[] => {
   const byNode = new Map<string, { edge: StreetEdge; dir: Xz }[]>();
   for (const edge of village.streetGraph.edges) {
     const startDir = edgeOutgoingDir(edge, true);
