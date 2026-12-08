@@ -376,7 +376,8 @@ export function createWorldLifeController(
       const windBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_WIND_BLEND_S);
       easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
       for (let i = 0; i < agents.length; i += 1) agents[i]!.step(frame);
-      cast?.draw(uniforms.time.value, viewer, viewRadius);
+      const lanternLevel = timeStage === 'night' ? 1 : timeStage === 'golden_hour' ? 0.65 : 0;
+      cast?.draw(uniforms.time.value, viewer, viewRadius, lanternLevel);
       frame.snap = false;
     },
     dispose() {

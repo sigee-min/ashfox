@@ -3,17 +3,17 @@ import { structureFrameOffset } from './frame';
 
 const KEY = {
   intensity: 68,
-  radius: 13,
+  radius: 15,
   kind: 'hearth',
 } as const;
 const FILL = {
-  intensity: 32,
-  radius: 9,
+  intensity: 34,
+  radius: 11,
   kind: 'lantern',
 } as const;
 const ACCENT = {
-  intensity: 10,
-  radius: 5,
+  intensity: 12,
+  radius: 6,
   kind: 'emissive_prop',
 } as const;
 

@@ -218,6 +218,16 @@ const testCompiledVillageMoves = (): void => {
   assert.ok(counts.noon! > life.agents.length * 0.6, `noon is busy (${counts.noon})`);
   assert.ok(counts.night! < counts.noon! * 0.3, `night is quiet (${counts.night})`);
   assert.ok(counts.night! > 0, 'the watch is still out');
+  const person = meshOf(life.group, 'ashfoxWorldLife_person') as THREE.InstancedMesh;
+  assert.ok(person.geometry.getAttribute('aOutfit'), 'residents carry per-instance outfit tags');
+  assert.ok(person.geometry.getAttribute('aAccent'), 'residents carry secondary garment accents');
+  const stride = person.geometry.getAttribute('aStride');
+  assert.equal(stride.itemSize, 4, 'stride carries gait, amplitude, sit pose, and night lantern');
+  let nightLanterns = 0;
+  for (let i = 0; i < stride.count; i += 1) {
+    if (stride.getW(i) > 0.5) nightLanterns += 1;
+  }
+  assert.ok(nightLanterns > 0, 'night watch carries glowing handheld lanterns');
   life.dispose();
 };
 
