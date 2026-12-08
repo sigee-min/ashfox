@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import type { Quat, RigJoint } from '../../src/animation/contract';
+import { bakeClip } from '../../src/animation/bake';
+import type { ClipSpec, Quat, RigJoint } from '../../src/animation/contract';
 import {
   IDENTITY_QUAT,
   quatAngleDeg,
@@ -264,45 +265,207 @@ const assertMatchesMatrixReference = (
 }
 
 // 5. Deterministic O(N) scaling & index reuse across frames (no O(N^2) scans).
+interface JointReadCounters {
+  arrayReads: number;
+  idReads: number;
+}
+
+const instrumentJoints = (
+  rawJoints: readonly RigJoint[],
+): {
+  readonly joints: readonly RigJoint[];
+  readonly counters: JointReadCounters;
+} => {
+  const counters: JointReadCounters = { arrayReads: 0, idReads: 0 };
+  const trackedJoints = rawJoints.map(
+    (joint) =>
+      new Proxy(joint, {
+        get(target, prop, receiver) {
+          if (prop === 'id') counters.idReads += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+  );
+  const joints = new Proxy(trackedJoints, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) {
+        counters.arrayReads += 1;
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  return { joints, counters };
+};
+
+const makeJointAt = (id: string, parentId: string | null, restPosition: Vec3): RigJoint => ({
+  ...makeJoint(id, parentId),
+  restPosition,
+});
+
+const buildBakeScalingRig = (jointCount: number): readonly RigJoint[] => {
+  const joints: RigJoint[] = [
+    makeJointAt('pelvis', null, [0, 1, 0]),
+    makeJointAt('thigh_l', 'pelvis', [-0.2, 0, 0]),
+    makeJointAt('shin_l', 'thigh_l', [0, -0.5, 0]),
+    makeJointAt('foot_l', 'shin_l', [0, -0.5, 0]),
+    makeJointAt('tail_0', 'pelvis', [0, 0, 0.3]),
+    makeJointAt('tail_1', 'tail_0', [0, 0, 0.3]),
+  ];
+  for (let i = joints.length; i < jointCount; i += 1) {
+    const parentId = (i - 6) % 20 === 0 ? 'pelvis' : `extra_${i - 1}`;
+    joints.push(makeJointAt(`extra_${i}`, parentId, [0, 0.1, 0]));
+  }
+  return joints;
+};
+
+const makeBakeClipSpec = (joints: readonly RigJoint[], includePasses: boolean): ClipSpec => ({
+  id: 'rig_index_scale',
+  name: 'rig_index_scale',
+  duration: 0.05,
+  fps: 30,
+  loop: 'loop',
+  rig: {
+    joints,
+    chains: [{ id: 'tail', joints: ['tail_0', 'tail_1'] }],
+    ikLimbs: includePasses
+      ? [
+          {
+            id: 'left_leg',
+            chain: ['thigh_l', 'shin_l'],
+            endEffectorId: 'foot_l',
+            pole: [0, 0, -1],
+            ground: 0,
+            footLockWindows: [{ start: 0, end: 0.5 }],
+          },
+        ]
+      : [],
+  },
+  layers: [
+    {
+      id: 'base',
+      mode: 'base',
+      tracks: [
+        {
+          jointId: 'pelvis',
+          property: 'position',
+          keys: [
+            { time: 0, value: [0, 1, 0] },
+            { time: 0.05, value: [0, 1.05, 0] },
+          ],
+        },
+      ],
+    },
+  ],
+  secondaries: includePasses
+    ? [
+        {
+          id: 'tail_sec',
+          targetKind: 'chain',
+          targetId: 'tail',
+          stiffness: 18,
+          damping: 4,
+        },
+      ]
+    : [],
+});
+
+// 5a. Index build + multi-frame computeWorldTransforms: zero per-frame joints array scans.
 {
-  const measurePoseReads = (jointCount: number, frameCount: number): number => {
-    const joints: RigJoint[] = [];
+  const measureWorldTransforms = (jointCount: number, frameCount: number) => {
+    const rawJoints: RigJoint[] = [];
     const basePose: Record<string, LocalPoseEntry> = {};
     for (let i = 0; i < jointCount; i += 1) {
       const parentId = i % 25 === 0 ? null : `j_${i - 1}`;
       const id = `j_${i}`;
-      joints.push(makeJoint(id, parentId));
+      rawJoints.push(makeJoint(id, parentId));
       basePose[id] = {
         position: [0, 0.25, 0],
         rotation: quatFromEulerXyzDeg([0, (i * 13) % 360, 0]),
       };
     }
+    const { joints, counters } = instrumentJoints(rawJoints);
     const index = buildRigJointIndex(joints);
     assert.equal(index.order.length, jointCount);
     assert.equal(index.byId.size, jointCount);
+    const buildArrayReads = counters.arrayReads;
+    const buildIdReads = counters.idReads;
 
-    let reads = 0;
-    const countingPose = new Proxy(basePose, {
-      get(target, prop, receiver) {
-        if (typeof prop === 'string') reads += 1;
-        return Reflect.get(target, prop, receiver);
-      },
-    });
     for (let f = 0; f < frameCount; f += 1) {
-      const world = computeWorldTransforms(index, countingPose);
+      const world = computeWorldTransforms(index, basePose);
       assert.equal(world.size, jointCount);
     }
-    return reads;
+    return {
+      buildArrayReads,
+      buildIdReads,
+      frameArrayReads: counters.arrayReads - buildArrayReads,
+      frameIdReads: counters.idReads - buildIdReads,
+    };
   };
 
   const frames = 5;
-  const smallReads = measurePoseReads(200, frames);
-  const largeReads = measurePoseReads(2000, frames);
-  assert.equal(smallReads, 200 * frames, 'expected exactly 1 pose lookup per joint per frame');
-  assert.equal(largeReads, 2000 * frames, 'expected exactly 1 pose lookup per joint per frame');
+  const small = measureWorldTransforms(200, frames);
+  const large = measureWorldTransforms(2000, frames);
+  assert.equal(small.buildArrayReads, 2 * 200, 'expected 2 linear passes during index build');
+  assert.equal(large.buildArrayReads, 2 * 2000, 'expected 2 linear passes during index build');
   assert.equal(
-    largeReads / smallReads,
+    small.frameArrayReads,
+    0,
+    'expected zero joints array reads during frame transforms',
+  );
+  assert.equal(
+    large.frameArrayReads,
+    0,
+    'expected zero joints array reads during frame transforms',
+  );
+  assert.equal(small.frameIdReads, 2 * 200 * frames, 'expected O(N) joint.id reads per frame');
+  assert.equal(large.frameIdReads, 2 * 2000 * frames, 'expected O(N) joint.id reads per frame');
+  assert.equal(large.buildIdReads / small.buildIdReads, 10, 'expected linear O(N) build id reads');
+  assert.equal(large.frameIdReads / small.frameIdReads, 10, 'expected linear O(N) frame id reads');
+}
+
+// 5b. End-to-end bakeClip with IK + secondary passes: O(N) joint scans across 10x rig size.
+{
+  const measureBake = (jointCount: number, includePasses: boolean) => {
+    const { joints, counters } = instrumentJoints(buildBakeScalingRig(jointCount));
+    const baked = bakeClip(makeBakeClipSpec(joints, includePasses));
+    return {
+      sampledFrames: baked.sampledFrames,
+      arrayReads: counters.arrayReads,
+      idReads: counters.idReads,
+    };
+  };
+
+  const smallBase = measureBake(40, false);
+  const smallFull = measureBake(40, true);
+  const largeBase = measureBake(400, false);
+  const largeFull = measureBake(400, true);
+
+  assert.ok(smallFull.sampledFrames >= 6, 'expected multi-frame bakeClip sampling');
+  assert.equal(
+    smallFull.arrayReads,
+    smallBase.arrayReads,
+    'IK + secondary passes must perform zero joints array scans (N=40)',
+  );
+  assert.equal(
+    largeFull.arrayReads,
+    largeBase.arrayReads,
+    'IK + secondary passes must perform zero joints array scans (N=400)',
+  );
+  assert.equal(
+    largeFull.arrayReads / smallFull.arrayReads,
     10,
-    'expected exact linear O(N) scaling across 10x rig size',
+    'expected exact linear O(N) joints array reads across 10x rig size in bakeClip',
+  );
+  const smallDeltaIds = smallFull.idReads - smallBase.idReads;
+  const largeDeltaIds = largeFull.idReads - largeBase.idReads;
+  assert.ok(
+    smallDeltaIds >= 4 * 40 * smallFull.sampledFrames &&
+      smallDeltaIds <= 5 * 40 * smallFull.sampledFrames,
+    `expected O(N*F) IK+secondary joint.id reads (N=40), got ${smallDeltaIds}`,
+  );
+  assert.ok(
+    largeDeltaIds >= 4 * 400 * largeFull.sampledFrames &&
+      largeDeltaIds <= 5 * 400 * largeFull.sampledFrames,
+    `expected O(N*F) IK+secondary joint.id reads (N=400), got ${largeDeltaIds}`,
   );
 }
