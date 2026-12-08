@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ProgramExpr, ProgramUnit } from '../../../src/project/program/syntax/contract';
 import type { SourceSpan } from '../../../src/project/source/contract';
 import {
+  ASSET_VECTOR_SHAPES,
   assetExactNumber,
   assetNumberValue,
   assetVectorValue,
@@ -14,6 +15,7 @@ import {
   evaluateAssetExpression,
   toAssetCanonicalNumber,
 } from '../../../src/compiler/program/asset/value/evaluate';
+import { assetVectorInfo, assetVectorType } from '../../../src/compiler/program/asset/value/types';
 
 const span = (offset = 0): SourceSpan =>
   Object.freeze({
@@ -72,6 +74,45 @@ const expectValue = <T>(result: AssetValueResult<T>): T => {
   }
   return result.value;
 };
+
+{
+  const cases = [
+    ['vec2<unit>', 2, 'unit'],
+    ['vec2<ratio>', 2, 'ratio'],
+    ['vec2<texel>', 2, 'texel'],
+    ['vec3<unit>', 3, 'unit'],
+    ['vec3<degree>', 3, 'degree'],
+    ['vec3<ratio>', 3, 'ratio'],
+    ['texel_rect', 4, 'texel'],
+  ] as const;
+  assert.equal(ASSET_VECTOR_SHAPES.length, cases.length);
+  assert.ok(Object.isFrozen(ASSET_VECTOR_SHAPES));
+  for (const [type, arity, component] of cases) {
+    const info = assetVectorInfo(type);
+    assert.deepEqual(info, { kind: 'vector', type, arity, component });
+    assert.ok(Object.isFrozen(info));
+    assert.equal(assetVectorType(arity, component), type);
+
+    const values = Array.from({ length: arity }, (_, index) =>
+      assetNumberValue(assetExactNumber(BigInt(index + 1), 1n, component)),
+    );
+    const expected = assetVectorValue(values, type);
+    assert.deepEqual(expected, { kind: 'vector', type, values });
+    const expression: ProgramExpr = {
+      kind: 'vector',
+      values: values.map((value) => number(value.value.numerator, 1n, component)),
+      span: span(),
+    };
+    const typed = expectValue(compileAssetExpression(expression, new Map()));
+    assert.deepEqual(expectValue(evaluateAssetExpression(typed, new Map())), expected);
+    assert.throws(() => assetVectorValue(values.slice(1), type), /invalid shape/);
+    const seconds = assetNumberValue(assetExactNumber(1n, 1n, 'second'));
+    assert.throws(() => assetVectorValue([seconds, ...values.slice(1)], type), /invalid component/);
+  }
+  assert.equal(assetVectorType(4, 'unit'), null);
+  assert.equal(assetVectorInfo('unit'), null);
+  assert.throws(() => assetVectorValue([], 'constructor' as never), /invalid shape/);
+}
 
 const vector = (first: bigint, second: bigint, third: bigint): ProgramExpr =>
   call('vec3', [number(first, 1n, 'unit'), number(second, 1n, 'unit'), number(third, 1n, 'unit')]);

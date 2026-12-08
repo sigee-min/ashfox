@@ -23,16 +23,7 @@ export type AssetVectorComponentType = Extract<
 /** Plain is private expression metadata; it is not a HIR/AssetValue ABI type. */
 export type AssetExpressionScalarType = AssetScalarValueType | 'plain';
 
-export type AssetVectorValueType = Extract<
-  ContractAssetValueType,
-  | 'vec2<unit>'
-  | 'vec2<ratio>'
-  | 'vec3<unit>'
-  | 'vec3<degree>'
-  | 'vec3<ratio>'
-  | 'vec2<texel>'
-  | 'texel_rect'
->;
+export type AssetVectorValueType = (typeof ASSET_VECTOR_SHAPES)[number]['type'];
 
 /** Closed compiler expression types. */
 export type AssetExpressionType = ContractAssetValueType | 'plain';
@@ -111,21 +102,32 @@ export interface AssetVectorValue {
   readonly values: readonly AssetNumberValue[];
 }
 
-interface AssetVectorDescriptor {
-  readonly arity: 2 | 3 | 4;
-  readonly component: AssetVectorComponentType;
-}
+const vectorShape = <
+  Type extends Exclude<ContractAssetValueType, AssetScalarValueType | 'bool' | 'color' | 'string'>,
+>(
+  type: Type,
+  arity: 2 | 3 | 4,
+  component: AssetVectorComponentType,
+) => Object.freeze({ kind: 'vector' as const, arity, component, type });
 
-const assetVectorDescriptor = (type: AssetVectorValueType): AssetVectorDescriptor | null => {
-  if (type === 'vec2<unit>') return Object.freeze({ arity: 2, component: 'unit' });
-  if (type === 'vec2<ratio>') return Object.freeze({ arity: 2, component: 'ratio' });
-  if (type === 'vec2<texel>') return Object.freeze({ arity: 2, component: 'texel' });
-  if (type === 'vec3<unit>') return Object.freeze({ arity: 3, component: 'unit' });
-  if (type === 'vec3<degree>') return Object.freeze({ arity: 3, component: 'degree' });
-  if (type === 'vec3<ratio>') return Object.freeze({ arity: 3, component: 'ratio' });
-  if (type === 'texel_rect') return Object.freeze({ arity: 4, component: 'texel' });
-  return null;
-};
+export const ASSET_VECTOR_SHAPES = Object.freeze([
+  vectorShape('vec2<unit>', 2, 'unit'),
+  vectorShape('vec2<ratio>', 2, 'ratio'),
+  vectorShape('vec2<texel>', 2, 'texel'),
+  vectorShape('vec3<unit>', 3, 'unit'),
+  vectorShape('vec3<degree>', 3, 'degree'),
+  vectorShape('vec3<ratio>', 3, 'ratio'),
+  vectorShape('texel_rect', 4, 'texel'),
+]);
+
+type AssetVectorDescriptor = (typeof ASSET_VECTOR_SHAPES)[number];
+
+const VECTOR_SHAPES_BY_TYPE: ReadonlyMap<AssetExpressionType, AssetVectorDescriptor> = new Map(
+  ASSET_VECTOR_SHAPES.map((shape) => [shape.type, shape]),
+);
+
+export const assetVectorDescriptor = (type: AssetExpressionType): AssetVectorDescriptor | null =>
+  VECTOR_SHAPES_BY_TYPE.get(type) ?? null;
 
 export const isAssetColorLiteral = (value: string): boolean =>
   typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value);
