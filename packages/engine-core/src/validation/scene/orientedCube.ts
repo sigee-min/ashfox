@@ -5,6 +5,23 @@ import { EPSILON } from '../shared/value';
 
 type OrientedCube = Extract<CubeNode, { geometryMode: 'oriented-box' }>;
 
+const MAX_EXACT_CORNER_CHARACTERS = 1024;
+
+const hasBoundedExactCorners = (
+  corners: OrientedCube['orientedBox']['cornerNumerators'],
+): boolean => {
+  if (corners.length !== 8) return false;
+  let remainingCharacters = MAX_EXACT_CORNER_CHARACTERS;
+  for (const corner of corners) {
+    if (corner.length !== 3) return false;
+    for (const entry of corner) {
+      remainingCharacters -= entry.length;
+      if (remainingCharacters < 0 || !/^-?\d+$/.test(entry)) return false;
+    }
+  }
+  return true;
+};
+
 export const validateOrientedCubeAuthority = (
   cube: OrientedCube,
   path: string,
@@ -22,22 +39,12 @@ export const validateOrientedCubeAuthority = (
       entityIds: [cube.id],
     });
   const exact = cube.orientedBox;
-  const serializedCorners = exact.cornerNumerators.map((corner) => corner.join(','));
-  const exactCharacterCount = exact.cornerNumerators.reduce(
-    (sum, corner) => sum + corner.reduce((inner, entry) => inner + entry.length, 0),
-    0,
-  );
-  const cornerDigest = exactCornerDigest(exact.cornerDenominator, exact.cornerNumerators);
   if (
     !Number.isSafeInteger(exact.cornerDenominator) ||
     exact.cornerDenominator <= 0 ||
-    exact.cornerNumerators.length !== 8 ||
-    new Set(serializedCorners).size !== 8 ||
-    exactCharacterCount > 1024 ||
-    exact.cornerNumerators.some(
-      (corner) => corner.length !== 3 || corner.some((entry) => !/^-?\d+$/.test(entry)),
-    ) ||
-    cornerDigest !== exact.cornerDigest
+    !hasBoundedExactCorners(exact.cornerNumerators) ||
+    new Set(exact.cornerNumerators.map((corner) => corner.join(','))).size !== 8 ||
+    exactCornerDigest(exact.cornerDenominator, exact.cornerNumerators) !== exact.cornerDigest
   )
     add({
       code: 'cube.invalid_bounds',
