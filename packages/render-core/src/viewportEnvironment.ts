@@ -173,11 +173,41 @@ interface StudioLightRig {
   readonly rim: THREE.DirectionalLight;
 }
 
+const disposeLightShadow = (obj: THREE.Object3D): void => {
+  if (!(
+    obj instanceof THREE.DirectionalLight ||
+    obj instanceof THREE.PointLight ||
+    obj instanceof THREE.SpotLight
+  )) {
+    return;
+  }
+  obj.shadow.map?.dispose();
+  obj.shadow.map = null;
+  obj.shadow.mapPass?.dispose();
+  obj.shadow.mapPass = null;
+};
+
+/** Disposes all shadow render targets (`shadow.map` and `shadow.mapPass`) under `root`. */
+export const disposeViewportLighting = (root: THREE.Object3D): void => {
+  root.traverse(disposeLightShadow);
+};
+
+const removeExistingStudioLights = (scene: THREE.Scene): void => {
+  const names = new Set<string>(Object.values(STUDIO_LIGHT_NAMES));
+  for (let i = scene.children.length - 1; i >= 0; i -= 1) {
+    const child = scene.children[i]!;
+    if (!names.has(child.name)) continue;
+    disposeLightShadow(child);
+    scene.remove(child);
+  }
+};
+
 /**
  * The single studio rig factory: capture, structure sheets, the dev viewer,
  * the landing viewer and landing thumbnails all light through this rig.
  */
 export const addViewportLighting = (scene: THREE.Scene): StudioLightRig => {
+  removeExistingStudioLights(scene);
   const p = STUDIO_LIGHTING_PROFILE;
   const hemi = new THREE.HemisphereLight();
   hemi.name = STUDIO_LIGHT_NAMES.hemisphere;
