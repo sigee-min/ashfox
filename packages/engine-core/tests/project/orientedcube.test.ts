@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { validateProjectDocument } from '../../src';
 import { exactCornerDigest } from '../../src/exactGeometry';
 import { IDENTITY_TRANSFORM, type CubeNode } from '../../src/model';
+import { createProjectDocument } from '../../src/project/create';
 import type { InvariantFinding } from '../../src/validation/contract';
 import { validateOrientedCubeAuthority } from '../../src/validation/scene/orientedCube';
 
@@ -62,6 +64,37 @@ const digest = exactCornerDigest(cube.orientedBox.cornerDenominator, atLimit);
 assert.deepEqual(findingsFor(atLimit, digest), []);
 assertInvalidCorners(findingsFor(atLimit, ''));
 
+const project = createProjectDocument({
+  id: 'project',
+  name: 'Oriented cube',
+  revision: 'local-0001',
+  createdAt: '2026-01-01T00:00:00.000Z',
+});
+const smallCorners = Array.from({ length: 8 }, (_, index): Corner => [
+  String(index & 1),
+  String((index >> 1) & 1),
+  String(index >> 2),
+]);
+const smallDigest = exactCornerDigest(cube.orientedBox.cornerDenominator, smallCorners);
+const documentWithCorners = (cornerNumerators: readonly (readonly string[])[]) => ({
+  ...project,
+  scene: {
+    roots: [cube.id],
+    nodes: {
+      [cube.id]: {
+        ...cube,
+        orientedBox: { ...cube.orientedBox, cornerNumerators, cornerDigest: smallDigest },
+      },
+    },
+  },
+});
+assert.equal(validateProjectDocument(documentWithCorners(smallCorners)).valid, true);
+
+const missingCorner = smallCorners.slice();
+Reflect.deleteProperty(missingCorner, 2);
+const missingCoordinate = smallCorners.map((corner) => [...corner]);
+Reflect.deleteProperty(missingCoordinate[2], 1);
+
 const originalEncode = TextEncoder.prototype.encode;
 TextEncoder.prototype.encode = () => {
   throw new Error('Invalid exact corners must be rejected before digest encoding');
@@ -70,6 +103,11 @@ try {
   const [x, y, z] = firstCorner;
   assertInvalidCorners(findingsFor([[`0${x}`, y, z], ...otherCorners], digest));
   assertInvalidCorners(findingsFor([['invalid', y, z], ...otherCorners], digest));
+  for (const corners of [missingCorner, missingCoordinate]) {
+    const report = validateProjectDocument(documentWithCorners(corners));
+    assert.equal(report.valid, false);
+    assertInvalidCorners(report.findings);
+  }
 } finally {
   TextEncoder.prototype.encode = originalEncode;
 }
