@@ -95,8 +95,8 @@ const yardGround = (walk: VillageWalk, yard: AnimalYard): readonly number[] => {
   let best: readonly number[] = [];
   while (inYard.size > best.length) {
     const seed = inYard.values().next().value!;
-    const field = walk.fieldTo(seed, (c) => inYard.has(c));
-    const patch = [...inYard].filter((c) => field.reaches(c));
+    const reached = walk.patchFrom(seed, inYard);
+    const patch = [...inYard].filter((c) => reached.has(c));
     for (const c of patch) inYard.delete(c);
     if (patch.length > best.length) best = patch;
   }
@@ -109,7 +109,6 @@ const wander = (
   ground: readonly number[],
   nth: number,
 ): WorldLifeLoop | null => {
-  const within = new Set(ground);
   const [x, , z] = yard.box.position;
   const spot = (k: number): LifeSpot => {
     const roll = hash2d(x + k * 3.1, z - nth * 7.7, 733);
@@ -119,12 +118,11 @@ const wander = (
       activity: 'forage',
       facingDeg: Math.floor(hash2d(x - k, z + nth, 739) * 360) % 360,
       dwellS: Math.round((yard.species === 'chicken' ? 3 : 9) * (1 + roll)),
-      field: walk.fieldTo(cell, (c) => within.has(c)),
     };
   };
   const [home, ...rest] = Array.from({ length: FORAGE_SPOTS }, (_, k) => spot(k));
   const stages = yard.species === 'chicken' ? DAYLIGHT : WORLD_LIFE_STAGES;
-  return traceLoop(walk, stages, home!, rest);
+  return traceLoop(walk, stages, home!, rest, new Set(ground));
 };
 
 /** Hens behind farmhouses and some cottages, sheep or cattle on every pasture. */

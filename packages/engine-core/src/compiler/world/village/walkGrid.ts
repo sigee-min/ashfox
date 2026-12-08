@@ -33,20 +33,16 @@ const NEIGHBOURS: readonly Xz[] = [
   [-1, -1],
 ];
 
-/** Walking distances to one goal over part of a village. */
-export interface WalkField {
-  reaches(cell: number): boolean;
-  /** Cells from `cell` to the goal, both included. */
-  trace(cell: number): readonly number[];
-}
-
 /** One-metre ground cells of a settlement that a villager can stand on and step between. */
 export interface VillageWalk {
   cellAt(x: number, z: number): number;
   pointOf(cell: number): Vec3;
   isOpen(cell: number): boolean;
   isPaved(cell: number): boolean;
-  fieldTo(goal: number, within?: (cell: number) => boolean): WalkField;
+  /** Every cell that can be walked to from `seed`, and so also back, without leaving `within`. */
+  patchFrom(seed: number, within?: ReadonlySet<number>): ReadonlySet<number>;
+  /** Cells of the easiest walk between two cells, both included, or null when there is none. */
+  pathTo(from: number, goal: number, within?: ReadonlySet<number>): readonly number[] | null;
 }
 
 interface Extent {
@@ -160,6 +156,10 @@ class SettlementWalk implements VillageWalk {
   private readonly levels: Float32Array;
   private readonly open: Uint8Array;
   private readonly cost: Float32Array;
+  /** Scratch of the one search in progress: effort to the goal, and the next cell towards it. */
+  private readonly dist: Float64Array;
+  private readonly next: Int32Array;
+  private readonly heap = new MinHeap(256);
 
   constructor(ctx: WorldWalkContext, s: WorldCompiledSettlement) {
     const e = extentOf(s, ctx.heightfield.size);
@@ -167,6 +167,8 @@ class SettlementWalk implements VillageWalk {
     this.solid = stampObstacles(s, e);
     this.levels = surfaceLevels(ctx, e);
     this.open = openCells(ctx, e, this.solid);
+    this.dist = new Float64Array(this.open.length);
+    this.next = new Int32Array(this.open.length);
     const { roadMask } = ctx.heightfield;
     this.cost = Float32Array.from(this.levels, (_, i) => {
       const at = worldGridIndex(ctx.heightfield, e.x0 + (i % e.w), e.z0 + Math.floor(i / e.w));
@@ -185,7 +187,11 @@ class SettlementWalk implements VillageWalk {
   }
 
   isOpen(cell: number): boolean {
-    return cell >= 0 && this.open[cell] === 1;
+    return cell >= 0 && cell < this.open.length && this.open[cell] === 1;
+  }
+
+  private canUse(cell: number, within?: ReadonlySet<number>): boolean {
+    return this.isOpen(cell) && (!within || within.has(cell));
   }
 
   isPaved(cell: number): boolean {
@@ -229,33 +235,53 @@ class SettlementWalk implements VillageWalk {
     return false;
   }
 
-  fieldTo(goal: number, within: (cell: number) => boolean = () => true): WalkField {
-    const { w } = this.e;
-    const dist = new Map<number, number>([[goal, 0]]);
-    const next = new Map<number, number>();
-    const heap = new MinHeap(256);
+  patchFrom(seed: number, within?: ReadonlySet<number>): ReadonlySet<number> {
+    if (!this.canUse(seed, within)) return new Set();
+    const patch = new Set([seed]);
+    // A Set visits members added while it is iterated, so it is its own queue.
+    for (const cell of patch) {
+      for (const [dx, dz] of NEIGHBOURS) {
+        const to = cell + dz * this.e.w + dx;
+        if (patch.has(to) || (within && !within.has(to))) continue;
+        if (this.stepCost(cell, dx, dz) < Infinity) patch.add(to);
+      }
+    }
+    return patch;
+  }
+
+  pathTo(from: number, goal: number, within?: ReadonlySet<number>): readonly number[] | null {
+    if (!this.canUse(from, within) || !this.canUse(goal, within)) return null;
+    const { dist, next, heap } = this;
+    dist.fill(Infinity);
+    heap.clear();
+    dist[goal] = 0;
+    next[goal] = -1;
     heap.push(goal, 0);
     while (heap.size > 0) {
       const cell = heap.popIndex();
-      const here = heap.lastPriority;
-      if (here > dist.get(cell)!) continue;
-      for (const [dx, dz] of NEIGHBOURS) {
-        const to = cell + dz * w + dx;
-        const total = here + this.stepCost(cell, dx, dz);
-        if (!(total < (dist.get(to) ?? Infinity)) || !within(to)) continue;
-        dist.set(to, total);
-        next.set(to, cell);
-        heap.push(to, total);
-      }
+      // Every cell between a popped cell and the goal is settled, so the rest need no search.
+      if (cell === from) return this.traceNext(from);
+      if (heap.lastPriority <= dist[cell]!) this.relax(cell, within);
     }
-    return {
-      reaches: (cell) => dist.has(cell),
-      trace: (cell) => {
-        const path = [cell];
-        for (let c = next.get(cell); c !== undefined; c = next.get(c)) path.push(c);
-        return path;
-      },
-    };
+    return null;
+  }
+
+  private relax(cell: number, within?: ReadonlySet<number>): void {
+    const { dist, next, heap } = this;
+    for (const [dx, dz] of NEIGHBOURS) {
+      const to = cell + dz * this.e.w + dx;
+      const total = dist[cell]! + this.stepCost(cell, dx, dz);
+      if (!(total < dist[to]!) || (within && !within.has(to))) continue;
+      dist[to] = total;
+      next[to] = cell;
+      heap.push(to, total);
+    }
+  }
+
+  private traceNext(from: number): readonly number[] {
+    const path: number[] = [];
+    for (let c = from; c >= 0; c = this.next[c]!) path.push(c);
+    return path;
   }
 }
 

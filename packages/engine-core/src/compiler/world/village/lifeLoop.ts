@@ -3,16 +3,15 @@ import type { WorldVillageProp } from '../contract';
 import type { Xz } from './contract';
 import type { WorldLifeActivity, WorldLifeLoop, WorldLifeStage, WorldLifeStop } from './lifeTypes';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
-import type { VillageWalk, WalkField } from './walkGrid';
+import type { VillageWalk } from './walkGrid';
 
-/** A cell where something is done, with the way there from anywhere it can be reached. */
+/** A cell where something is done. */
 export interface LifeSpot {
   readonly cell: number;
   readonly activity: WorldLifeActivity;
   readonly facingDeg: number;
   readonly dwellS: number;
   readonly seat?: Vec3;
-  readonly field: WalkField;
 }
 
 /** Whole-degree heading from one point to another, 0 along +Z. */
@@ -57,23 +56,28 @@ const isPassedStraight = (a: Vec3, b: Vec3, c: Vec3): boolean =>
 
 /**
  * Walks from `home` through each spot and back along real ground. A spot that cannot be reached is
- * left out; a walk with nowhere to go is no walk.
+ * left out; a walk with nowhere to go is no walk. `within` fences the whole walk in.
  */
 export const traceLoop = (
   walk: VillageWalk,
   stages: readonly WorldLifeStage[],
   home: LifeSpot,
   spots: readonly LifeSpot[],
+  within?: ReadonlySet<number>,
 ): WorldLifeLoop | null => {
-  const reached = spots.filter((s) => s.cell !== home.cell && s.field.reaches(home.cell));
-  if (reached.length === 0) return null;
   const cells: number[] = [home.cell];
   const stopAt = new Map<number, LifeSpot>([[0, home]]);
-  for (const spot of [...reached, home]) {
-    const leg = spot.field.trace(cells[cells.length - 1]!);
+  for (const spot of spots) {
+    if (spot.cell === home.cell) continue;
+    const leg = walk.pathTo(cells[cells.length - 1]!, spot.cell, within);
+    if (!leg) continue;
     cells.push(...leg.slice(1));
-    if (spot !== home) stopAt.set(cells.length - 1, spot);
+    stopAt.set(cells.length - 1, spot);
   }
+  if (cells.length === 1) return null;
+  const back = walk.pathTo(cells[cells.length - 1]!, home.cell, within);
+  if (!back) return null;
+  cells.push(...back.slice(1));
   const path = cells.map((c) => walk.pointOf(c));
   const points: Vec3[] = [];
   const stops: WorldLifeStop[] = [];
