@@ -350,11 +350,15 @@ const createDelayFx = (item: FxOf<'delay'>, rate: number): BufferFx => {
   };
 };
 
+const SHIFT_TAP_OFFSET = 2;
+
 const readShifted = (buf: Float64Array, writeIdx: number, phase: number, win: number): number => {
   const pB = (phase + 0.5) % 1;
+  const delayA = (1 - phase) * win + SHIFT_TAP_OFFSET;
+  const delayB = (1 - pB) * win + SHIFT_TAP_OFFSET;
   return (
-    (0.5 - 0.5 * Math.cos(TAU * phase)) * readLinear(buf, writeIdx, (1 - phase) * win + 2) +
-    (0.5 - 0.5 * Math.cos(TAU * pB)) * readLinear(buf, writeIdx, (1 - pB) * win + 2)
+    (0.5 - 0.5 * Math.cos(TAU * phase)) * readLinear(buf, writeIdx, delayA) +
+    (0.5 - 0.5 * Math.cos(TAU * pB)) * readLinear(buf, writeIdx, delayB)
   );
 };
 
@@ -363,12 +367,14 @@ const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
   const fb = clamp(item.feedback ?? 0.45, 0, 0.85);
   const speed = 2 ** (clamp(item.shiftSemitones ?? 12, -24, 24) / 12);
   const win = Math.max(256, Math.round(0.042 * rate));
+  const tankFramesL = Math.max(16, Math.round(0.065 * rate));
+  const tankFramesR = Math.max(16, Math.round(0.083 * rate));
   const dampAlpha = 1 - Math.exp((-TAU * 6500) / rate);
   const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const shiftL = new Float64Array(win * 4),
       shiftR = new Float64Array(win * 4);
-    const tankL = new Float64Array(Math.max(16, Math.round(0.065 * rate)));
-    const tankR = new Float64Array(Math.max(16, Math.round(0.083 * rate)));
+    const tankL = new Float64Array(tankFramesL);
+    const tankR = new Float64Array(tankFramesR);
     const idx = new Int32Array(3),
       lp = new Float64Array(2);
     const frames = buf.length / channels,
@@ -394,7 +400,9 @@ const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
       grainPhase = (grainPhase + phaseInc + 1) % 1;
     }
   };
-  return { tailFrames: Infinity, apply };
+  // Without feedback, the oldest interpolated tap traverses just one tank delay.
+  const feedforwardTail = win + SHIFT_TAP_OFFSET + Math.max(tankFramesL, tankFramesR);
+  return { tailFrames: fb === 0 ? feedforwardTail : Infinity, apply };
 };
 
 const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {

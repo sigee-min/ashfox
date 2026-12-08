@@ -1,5 +1,5 @@
 import { clamp } from '@ashfox/internal-contracts';
-import type { MasterSpec, SoundRecipe, SoundVariant, SoundVoice } from './contract';
+import type { MasterSpec, SoundRecipe, SoundVariant } from './contract';
 import { evaluate, frame } from './curve';
 import { evaluateGain } from './envelope';
 import { createStereoFilterBank, updateFilterCoeffs, type StereoFilterBank } from './filter';
@@ -199,34 +199,36 @@ const createVoiceSampler = (
 interface VoiceBuffer {
   readonly start: number;
   readonly pcm: Float64Array;
+}
+
+interface VoicePlan {
+  readonly events: readonly Event[];
+  readonly start: number;
+  readonly end: number;
   readonly fx: ReturnType<typeof createVoiceFxRack> | undefined;
 }
 
-const allocateVoiceBuffers = (
-  events: readonly Event[],
-  channels: 1 | 2,
+const planVoiceBuffers = (
+  events: Iterable<Event>,
   rate: number,
   totalFrames: number,
-): ReadonlyMap<string, VoiceBuffer> => {
-  const spans = new Map<string, { start: number; end: number; voice: SoundVoice }>();
-  for (const { voice, start, frames } of events) {
-    const span = spans.get(voice.id);
-    const end = start + frames;
-    if (span) {
-      span.start = Math.min(span.start, start);
-      span.end = Math.max(span.end, end);
-    } else {
-      spans.set(voice.id, { start, end, voice });
-    }
+): ReadonlyMap<string, VoicePlan> => {
+  const groups = new Map<string, Event[]>();
+  for (const event of events) {
+    const group = groups.get(event.voice.id);
+    if (group) group.push(event);
+    else groups.set(event.voice.id, [event]);
   }
-  const buffers = new Map<string, VoiceBuffer>();
-  for (const [id, { start, end, voice }] of spans) {
-    const fx = voice.fx?.length ? createVoiceFxRack(voice, rate) : undefined;
-    // Feedback tails can remain audible through the end of the recipe.
-    const endWithTail = Math.min(totalFrames, end + (fx?.tailFrames ?? 0));
-    buffers.set(id, { start, pcm: new Float64Array((endWithTail - start) * channels), fx });
+  const plans = new Map<string, VoicePlan>();
+  for (const [id, group] of groups) {
+    const { fx } = group[0]!.voice;
+    const rack = fx?.length ? createVoiceFxRack({ fx }, rate) : undefined;
+    const start = Math.min(...group.map((event) => event.start));
+    const dryEnd = Math.max(...group.map((event) => event.start + event.frames));
+    const end = Math.min(totalFrames, dryEnd + (rack?.tailFrames ?? 0));
+    plans.set(id, { start, end, events: group, fx: rack });
   }
-  return buffers;
+  return plans;
 };
 
 const renderEventIntoVoice = (
@@ -262,58 +264,88 @@ const renderEventIntoVoice = (
   }
 };
 
-const orderDuckVoices = (voices: readonly SoundVoice[]): readonly SoundVoice[] => {
-  const byId = new Map(voices.map((v) => [v.id, v]));
-  const visited = new Set<string>();
-  const visiting = new Set<string>();
-  const ordered: SoundVoice[] = [];
-  const visit = (voice: SoundVoice): void => {
-    if (visited.has(voice.id) || visiting.has(voice.id)) return;
-    visiting.add(voice.id);
-    if (voice.duck) {
-      const trigger = byId.get(voice.duck.by);
-      if (trigger) visit(trigger);
-    }
-    visiting.delete(voice.id);
-    visited.add(voice.id);
-    ordered.push(voice);
-  };
-  for (const voice of voices) visit(voice);
-  return ordered;
-};
-
-const applyVoiceFxAndDucking = (
-  voices: readonly SoundVoice[],
-  voiceBuffers: ReadonlyMap<string, VoiceBuffer>,
+const resolveVoiceDucking = (
+  plan: VoicePlan,
+  plans: ReadonlyMap<string, VoicePlan>,
+  renderVoice: (id: string) => VoiceBuffer,
   channels: 1 | 2,
   rate: number,
-): void => {
-  for (const { start, pcm, fx } of voiceBuffers.values()) {
+) => {
+  const duck = plan.events[0]!.voice.duck;
+  if (!duck || duck.amount === 0) return undefined;
+  const triggerPlan = plans.get(duck.by);
+  if (!triggerPlan) return undefined;
+  const start = Math.max(plan.start, triggerPlan.start);
+  if (start >= plan.end) return undefined;
+  const trigger = renderVoice(duck.by);
+  const envelope = computeDuckEnvelope(
+    trigger.pcm,
+    channels,
+    rate,
+    duck.releaseMs,
+    start - trigger.start,
+    plan.end - trigger.start,
+  );
+  return { envelope, offset: (start - plan.start) * channels, amount: duck.amount };
+};
+
+const planVoiceStorage = (plans: ReadonlyMap<string, VoicePlan>, channels: 1 | 2) => {
+  const triggerIds = new Set<string>();
+  let scratchSamples = 0;
+  for (const { start, end, events } of plans.values()) {
+    scratchSamples = Math.max(scratchSamples, (end - start) * channels);
+    const duck = events[0]!.voice.duck;
+    if (duck && duck.amount > 0) triggerIds.add(duck.by);
+  }
+  return { scratchSamples, triggerIds };
+};
+
+const createVoiceRenderer = (
+  plans: ReadonlyMap<string, VoicePlan>,
+  driftSeeds: ReadonlyMap<string, number>,
+  channels: 1 | 2,
+  rate: number,
+  totalFrames: number,
+  loopFrames: number | undefined,
+): ((id: string) => VoiceBuffer) => {
+  const { scratchSamples, triggerIds } = planVoiceStorage(plans, channels);
+  const scratch = new Float64Array(scratchSamples);
+  const cached = new Map<string, VoiceBuffer>();
+  // Cap retained trigger PCM at four output tracks. Uncached triggers can be rendered again.
+  let cacheSamplesLeft = 4 * totalFrames * channels;
+
+  const renderVoice = (id: string): VoiceBuffer => {
+    const saved = cached.get(id);
+    if (saved) return saved;
+    const plan = plans.get(id)!;
+    // Resolve the trigger before taking scratch space for this voice.
+    const duck = resolveVoiceDucking(plan, plans, renderVoice, channels, rate);
+    const { start, end, events, fx } = plan;
+    const samples = (end - start) * channels;
+    const retain = triggerIds.has(id) && samples <= cacheSamplesLeft;
+    const pcm = retain ? new Float64Array(samples) : scratch.subarray(0, samples);
+    if (!retain) pcm.fill(0);
+    const buffer = { start, pcm };
+    for (const event of events) {
+      renderEventIntoVoice(
+        event,
+        rate,
+        channels,
+        totalFrames,
+        loopFrames,
+        buffer,
+        driftSeeds.get(id)!,
+      );
+    }
     fx?.applyStereoFx(pcm, channels, start);
-  }
-  for (const voice of orderDuckVoices(voices)) {
-    if (!voice.duck || voice.duck.amount === 0) continue;
-    const target = voiceBuffers.get(voice.id);
-    const trigger = voiceBuffers.get(voice.duck.by);
-    if (!target || !trigger) continue;
-    const start = Math.max(target.start, trigger.start);
-    const end = target.start + target.pcm.length / channels;
-    if (start >= end) continue;
-    const env = computeDuckEnvelope(
-      trigger.pcm,
-      channels,
-      rate,
-      voice.duck.releaseMs,
-      start - trigger.start,
-      end - trigger.start,
-    );
-    applyDuckEnvelope(
-      target.pcm.subarray((start - target.start) * channels),
-      channels,
-      env,
-      voice.duck.amount,
-    );
-  }
+    if (duck) applyDuckEnvelope(pcm.subarray(duck.offset), channels, duck.envelope, duck.amount);
+    if (retain) {
+      cacheSamplesLeft -= samples;
+      cached.set(id, buffer);
+    }
+    return buffer;
+  };
+  return renderVoice;
 };
 
 const assertFiniteSamples = (pcm: Float64Array): void => {
@@ -333,25 +365,21 @@ export const renderValidatedRecipe = (recipe: SoundRecipe, variantId?: string): 
     recipe.playback.kind === 'loop'
       ? frame(recipe.playback.end) - frame(recipe.playback.start) - frame(recipe.playback.crossfade)
       : undefined;
-  const events = [...schedule(recipe, variant)];
-  const voiceBuffers = allocateVoiceBuffers(events, channels, rate, totalFrames);
+  const plans = planVoiceBuffers(schedule(recipe, variant), rate, totalFrames);
   const driftSeeds = new Map(
     recipe.voices.map((v) => [v.id, resolveDriftSeed(recipe, variant, v)]),
   );
-  for (const event of events) {
-    renderEventIntoVoice(
-      event,
-      rate,
-      channels,
-      totalFrames,
-      loopFrames,
-      voiceBuffers.get(event.voice.id)!,
-      driftSeeds.get(event.voice.id)!,
-    );
-  }
-  applyVoiceFxAndDucking(recipe.voices, voiceBuffers, channels, rate);
+  const renderVoice = createVoiceRenderer(
+    plans,
+    driftSeeds,
+    channels,
+    rate,
+    totalFrames,
+    loopFrames,
+  );
   const result = new Float64Array(totalFrames * channels);
-  for (const { start, pcm } of voiceBuffers.values()) {
+  for (const id of plans.keys()) {
+    const { start, pcm } = renderVoice(id);
     const offset = start * channels;
     for (let i = 0; i < pcm.length; i++) result[offset + i] = result[offset + i]! + pcm[i]!;
   }
