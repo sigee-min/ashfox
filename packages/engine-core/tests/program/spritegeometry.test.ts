@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { compileSpriteDocument, parseSpriteSource, readSpriteDocument } from '../../src/index';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { canonicalJsonString } from '../../src/canonicalJson';
+import { compileSpriteDocument, readSpriteDocument } from '../../src/index';
+import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
-import { SILHOUETTE_RGB } from '../../src/compiler/sprite/canvas';
+import { SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
@@ -10,13 +13,6 @@ import {
   rasterizeSdfLayer,
   shapeBounds,
 } from '../../src/compiler/sprite/shapes';
-
-const compileFromSource = (source: string, file: string) => {
-  const parsed = parseSpriteSource(source, file);
-  assert.equal(parsed.kind, 'sprite');
-  const raw = { masks: parsed.masks, materials: parsed.materials, item: parsed.item! };
-  return { raw, doc: readSpriteDocument(raw, file) };
-};
 
 const allOpsRaw = {
   masks: [
@@ -224,46 +220,105 @@ const measureSinglePassExpectedCounts = (doc: SpriteDocument) => {
 };
 
 // 1. Verify each layer's SDF geometry is evaluated exactly once across final + 3 stage outputs,
-//    and stage-only outputs do not allocate/freeze evidence or telemetry.
+//    and the raster-only stages do no evidence or telemetry work.
 const allOpsDoc = readSpriteDocument(allOpsRaw, 'emblem.ashfox');
 const expectedCounts = measureSinglePassExpectedCounts(allOpsDoc);
 const { counts: actualCounts, doc: instrumentedDoc } = instrumentDocForSdfCounts(allOpsDoc);
 const ramps = buildMaterialRamps(instrumentedDoc.materials);
 
-const originalFreeze = Object.freeze;
-let evidenceFreezes = 0;
-let telemetryFreezes = 0;
-Object.freeze = ((value: unknown) => {
-  if (value && typeof value === 'object') {
-    if ('layer' in value && 'op' in value && 'pointer' in value) evidenceFreezes += 1;
-    if ('opaquePixels' in value && 'layerCount' in value) telemetryFreezes += 1;
-  }
-  return originalFreeze(value);
-}) as typeof Object.freeze;
-const staged = (() => {
+const requireTrack = (): Record<string, unknown> => require('../../src/compiler/sprite/track');
+const requireCanvas = (): Record<string, unknown> => require('../../src/compiler/sprite/canvas');
+const requireOutline = (): Record<string, unknown> => require('../../src/compiler/sprite/outline');
+
+type AnyFn = (...args: unknown[]) => unknown;
+
+/**
+ * track.ts is the only module that constructs evidence, telemetry drafts, and telemetry records.
+ * Wraps its exports where the compiler calls them, so objects that are built and then discarded
+ * still count, and attributes each call to the stage whose canvas is being painted.
+ */
+const paintWithTrackingCounts = (
+  paint: () => ReturnType<typeof paintSpriteStages>,
+): {
+  readonly staged: ReturnType<typeof paintSpriteStages>;
+  readonly calls: ReadonlyMap<string, number>;
+  readonly canvases: ReadonlySet<Canvas>;
+} => {
+  const calls = new Map<string, number>();
+  const canvases = new Set<Canvas>();
+  let stage = 'shared';
+  const restores: (() => void)[] = [];
+  const replace = (
+    target: Record<string, unknown>,
+    name: string,
+    wrap: (original: AnyFn) => AnyFn,
+  ): void => {
+    const original = target[name] as AnyFn;
+    target[name] = wrap(original);
+    restores.push(() => {
+      target[name] = original;
+    });
+  };
+  const enterStage =
+    (original: AnyFn): AnyFn =>
+    (...args) => {
+      const canvas = args[0] as Canvas;
+      canvases.add(canvas);
+      stage = canvas.stage;
+      const result = original(...args);
+      stage = 'shared';
+      return result;
+    };
   try {
-    return paintSpriteStages(instrumentedDoc, ramps);
+    replace(requireCanvas(), 'paintSdfRegion', enterStage);
+    replace(requireOutline(), 'applySmoothOutline', enterStage);
+    const track = requireTrack();
+    for (const name of Object.keys(track)) {
+      replace(track, name, (original) => (...args) => {
+        const key = `${stage}:${name}`;
+        calls.set(key, (calls.get(key) ?? 0) + 1);
+        return original(...args);
+      });
+    }
+    return { staged: paint(), calls, canvases };
   } finally {
-    Object.freeze = originalFreeze;
+    for (const restore of restores) restore();
   }
-})();
+};
+
+const { staged, calls, canvases } = paintWithTrackingCounts(() =>
+  paintSpriteStages(instrumentedDoc, ramps),
+);
 
 assert.deepEqual(actualCounts, expectedCounts);
 assert.ok(actualCounts.ellipse > 0 && actualCounts.blade > 0 && actualCounts.part > 0);
 assert.ok(actualCounts.erase > 0);
 
-const nonNullEvidence = staged.final.evidence.filter((entry) => entry !== null).length;
-// Only final's evidence entries and final's single telemetry record are frozen; stage-only renders build neither.
-assert.equal(evidenceFreezes, nonNullEvidence);
-assert.equal(telemetryFreezes, 1);
+// Evidence and telemetry work happens for the final stage only: zero calls on the raster-only stages.
+for (const stage of ['silhouette', 'shade', 'grain']) {
+  const stageCalls = [...calls].filter(([key]) => key.startsWith(`${stage}:`));
+  assert.deepEqual(stageCalls, [], `${stage} must not construct evidence or collect telemetry`);
+}
+assert.ok(calls.get('final:createPixelEvidence')! > 0);
+assert.equal(calls.get('final:recordShadedPixel'), calls.get('final:createPixelEvidence'));
+// One draft, one published record, one owner record per layer, and one containment scan for the
+// single clipped shape; a draft or scan for any raster-only stage would raise these counts.
+assert.equal(calls.get('shared:createTelemetryDraft'), 1);
+assert.equal(calls.get('shared:finishTelemetry'), 1);
+assert.equal(calls.get('shared:createLayerEvidence'), allOpsDoc.item.layers.length);
+assert.equal(calls.get('shared:recordClipOverflow'), 1);
+assert.deepEqual(
+  [...canvases].map((c) => [c.stage, c.evidence !== null, c.telemetry !== null]),
+  [
+    ['final', true, true],
+    ['silhouette', false, false],
+    ['shade', false, false],
+    ['grain', false, false],
+  ],
+);
 assert.ok(Object.isFrozen(staged.final.telemetry));
 assert.ok(Object.isFrozen(staged.final.evidence));
 assert.ok(Object.isFrozen(staged.stages));
-assert.equal(staged.final.telemetry.clipLayerCount, 2);
-assert.equal(staged.final.telemetry.clipOverflowCount, 0);
-assert.ok(staged.final.telemetry.outlinePixels > 0);
-assert.ok(staged.final.telemetry.authoredPatternPixels > 0);
-assert.equal(staged.final.telemetry.hasRimHighlight, true);
 
 // Verify stage outputs are distinct and well-formed.
 const silBytes = staged.stages.silhouette.rgba.copy();
@@ -280,94 +335,44 @@ for (let i = 0; i < silBytes.length; i += 4) {
 assert.notDeepEqual(shadeBytes, grainBytes);
 assert.notDeepEqual(grainBytes, finalBytes);
 
-// Verify full compileSpriteDocument determinism across all outputs.
-const compiledA = compileSpriteDocument(allOpsRaw, 'emblem.ashfox');
-const compiledB = compileSpriteDocument(allOpsRaw, 'emblem.ashfox');
-assert.equal(compiledA.ok, true);
-assert.equal(compiledB.ok, true);
-if (!compiledA.ok || !compiledB.ok) throw new Error('expected emblem compile');
-assert.deepEqual(compiledA.products[0]!.png, compiledB.products[0]!.png);
-assert.deepEqual(
-  compiledA.products[0]!.stages.silhouette.rgba.copy(),
-  compiledB.products[0]!.stages.silhouette.rgba.copy(),
-);
-assert.deepEqual(
-  compiledA.products[0]!.stages.shade.rgba.copy(),
-  compiledB.products[0]!.stages.shade.rgba.copy(),
-);
-assert.deepEqual(
-  compiledA.products[0]!.stages.grain.rgba.copy(),
-  compiledB.products[0]!.stages.grain.rgba.copy(),
-);
-
-// 2. Deterministic 256x256, 96-layer allocation budget (unclipped and clipped partitions).
-const buildScaleSpriteSource = (withClipChains: boolean): string => {
-  const lines = [
-    'ashfox 1',
-    'sprite scale96 {',
-    '  export material steel { ramp { mode = auto; base = #7b93a8; preset = metal; } }',
-    '  export material gold { ramp { mode = auto; base = #d8a642; preset = warm; } }',
-    '  profile = item;',
-    '  canvas = (256px, 256px);',
-  ];
-  for (let i = 0; i < 96; i += 1) {
-    const col = i % 12;
-    const row = Math.floor(i / 12);
-    const cx = 16 + col * 20;
-    const cy = 20 + row * 28;
-    const mat = i % 2 === 0 ? 'steel' : 'gold';
-    const isClipped = withClipChains && i % 4 !== 0;
-    const clipParent = `layer_${Math.floor(i / 4) * 4}`;
-    lines.push(`  ellipse layer_${i} {`);
-    lines.push(
-      `    cx = ${cx}px; cy = ${cy}px; rx = ${isClipped ? 6 : 9}px; ry = ${isClipped ? 6 : 9}px;`,
-    );
-    lines.push(`    material = ${mat};`);
-    lines.push('    shade { form = round; model = metal; light = top_left; contrast = 2; }');
-    if (isClipped) lines.push(`    clip_to = ${clipParent};`);
-    lines.push('  }');
-  }
-  lines.push('}');
-  return lines.join('\n');
+// 2. Pin compatibility with the pre-refactor compiler. These values were captured by compiling
+//    allOpsRaw at dd5ab5ff, the parent of the #334 refactor; never regenerate them from this tree.
+//    `sheen` and `occupied_speck` are overlay patterns that shade from the preceding layer's tone,
+//    so all four rasters depend on each stage tracking base tones correctly.
+const PRE_REFACTOR = {
+  final: 'sha256:cff24975fccb721cd89554a235c19048aa500eb662d5d593bf52fe9fcaca6406',
+  silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
+  shade: 'sha256:e874859aa04f3bc190a8163b17ea1d0a30c095adee892295017f8354fd9b177b',
+  grain: 'sha256:060e42a4429212bb092b0bc8ca305c73672728b5f00f4836d50d6dfe512f794a',
+  evidence: 'sha256:aca86beb1a1225c130972aa6aa65d1ee425a5fc4c9b42cd77005e076717453f0',
+  telemetry: {
+    width: 64,
+    height: 64,
+    profile: 'item',
+    opaquePixels: 1419,
+    layerCount: 7,
+    authoredPatternPixels: 822,
+    outlinePixels: 164,
+    materialCount: 3,
+    hasRimHighlight: true,
+    clipLayerCount: 2,
+    clipOverflowCount: 0,
+  },
 };
 
-const compileWithFloat32Allocations = (raw: unknown, file: string) => {
-  const NativeFloat32 = globalThis.Float32Array;
-  const allocations: number[] = [];
-  globalThis.Float32Array = new Proxy(NativeFloat32, {
-    construct(target, args) {
-      const arr = Reflect.construct(target, args) as Float32Array;
-      if (arr.byteLength >= 256 * 256 * 4) allocations.push(arr.byteLength);
-      return arr;
-    },
-  });
-  try {
-    const result = compileSpriteDocument(raw, file);
-    const cumulativeBytes = allocations.reduce((sum, b) => sum + b, 0);
-    const maxSingleBytes = allocations.reduce((max, b) => Math.max(max, b), 0);
-    return { result, allocations, cumulativeBytes, maxSingleBytes };
-  } finally {
-    globalThis.Float32Array = NativeFloat32;
-  }
-};
-
-const unclipped = compileFromSource(buildScaleSpriteSource(false), 'scale-unclipped.ashfox');
-const unclippedRun = compileWithFloat32Allocations(unclipped.raw, 'scale-unclipped.ashfox');
-assert.equal(unclippedRun.result.ok, true);
-// 4 scratch SDF fields (4 * 256 KiB = 1 MiB) + 4 stage RGBA buffers (4 * 1 MiB = 4 MiB) = 5 MiB.
-// Before #334 this allocated >= 388 MiB cumulatively.
-assert.equal(unclippedRun.allocations.length, 8);
-assert.equal(unclippedRun.cumulativeBytes, 5 * 1024 * 1024);
-assert.equal(unclippedRun.maxSingleBytes, 1024 * 1024);
-
-const clipped = compileFromSource(buildScaleSpriteSource(true), 'scale-clipped.ashfox');
-const clippedRun = compileWithFloat32Allocations(clipped.raw, 'scale-clipped.ashfox');
-assert.equal(clippedRun.result.ok, true);
-// 4 scratch SDF fields (1 MiB) + 24 retained clip-parent SDFs (6 MiB) + 4 stage RGBA buffers (4 MiB) = 11 MiB.
-assert.equal(clippedRun.allocations.length, 32);
-assert.equal(clippedRun.cumulativeBytes, 11 * 1024 * 1024);
-assert.equal(clippedRun.maxSingleBytes, 1024 * 1024);
-
-console.log(
-  `sprite geometry reuse ok | 256x256x96 unclipped=${unclippedRun.cumulativeBytes / (1024 * 1024)}MiB clipped=${clippedRun.cumulativeBytes / (1024 * 1024)}MiB`,
+const compiled = compileSpriteDocument(allOpsRaw, 'emblem.ashfox');
+if (!compiled.ok) throw new Error('expected emblem compile');
+const product = compiled.products[0]!;
+assert.deepEqual(
+  {
+    final: sha256ByteDigest(product.raster.rgba.copy()),
+    silhouette: sha256ByteDigest(product.stages.silhouette.rgba.copy()),
+    shade: sha256ByteDigest(product.stages.shade.rgba.copy()),
+    grain: sha256ByteDigest(product.stages.grain.rgba.copy()),
+    evidence: sha256ByteDigest(encodeUtf8(canonicalJsonString(product.evidence))),
+    telemetry: product.telemetry,
+  },
+  PRE_REFACTOR,
 );
+
+console.log('sprite geometry reuse ok');

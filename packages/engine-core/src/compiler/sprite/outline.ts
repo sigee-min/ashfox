@@ -181,12 +181,9 @@ const applySmoothInnerRim = (canvas: Canvas, owner: SpritePixelEvidence | null):
     }
   }
   for (const cell of rimBuf) {
-    if (canvas.trackTelemetry) canvas.hasRimHighlight = true;
-    if (canvas.stage === 'final') {
-      blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
-      if (canvas.evidence) canvas.evidence[cell.idx] = owner;
-      else if (canvas.baseTones) canvas.baseTones[cell.idx] = -1;
-    }
+    if (canvas.telemetry) canvas.telemetry.hasRimHighlight = true;
+    blendPixelOver(rgba, cell.idx, cell.r, cell.g, cell.b, cell.a);
+    if (canvas.evidence) canvas.evidence[cell.idx] = owner;
   }
 };
 
@@ -222,7 +219,7 @@ const blendOutlineCell = (
   const subD = d - (rgba[i * 4 + 3]! / 255) * 0.45;
   const cov = Math.max(0, Math.min(1, thickness + 0.35 - subD));
   if (cov <= 0.01) return;
-  if (canvas.trackTelemetry) canvas.outlinePixels += 1;
+  if (canvas.telemetry) canvas.telemetry.outlinePixels += 1;
   const [or, og, ob] =
     canvas.stage === 'silhouette' ? SILHOUETTE_RGB : outlineColorAt(rgba, w, layer, x, y, srcIdx);
   blendPixelUnder(rgba, i, or, og, ob, cov);
@@ -249,7 +246,5 @@ export const applySmoothOutline = (
       blendOutlineCell(canvas, layer, owner, x, y, dist[i]!, nearest[i]!, thickness);
     }
   }
-  if (layer.inner_rim && (canvas.stage === 'final' || canvas.trackTelemetry)) {
-    applySmoothInnerRim(canvas, owner);
-  }
+  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner);
 };

@@ -5,15 +5,8 @@ import type {
   SpriteMask,
 } from '../../project/sprite/contract';
 import { floatRgbaToCanonicalRaster } from './alpha';
-import {
-  baseInfo,
-  clearRgbaCell,
-  paintSdfRegion,
-  SILHOUETTE_RGB,
-  type Canvas,
-  type Stage,
-} from './canvas';
-import type { SpriteAuthoringTelemetry, SpritePixelEvidence } from './contract';
+import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
+import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
 import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
@@ -25,6 +18,12 @@ import {
   type RasterizedSdf,
   type SdfScratchBuffers,
 } from './shapes';
+import {
+  createLayerEvidence,
+  createTelemetryDraft,
+  finishTelemetry,
+  recordClipOverflow,
+} from './track';
 
 interface GeometryState {
   readonly width: number;
@@ -112,7 +111,7 @@ const paintFillOrPatternOnCanvas = (
   clipTo: string | undefined,
   clipOccupied: boolean,
 ): void => {
-  if (canvas.trackTelemetry && clipTo) canvas.clipLayerCount += 1;
+  if (canvas.telemetry && clipTo) canvas.telemetry.clipLayerCount += 1;
   paintSdfRegion(
     canvas,
     region,
@@ -198,24 +197,6 @@ const applyErase = (
   releaseConsumedClip(geo, clipTo, idx);
 };
 
-const verifyClipContainment = (
-  canvas: Canvas,
-  region: RasterizedSdf,
-  clipField: Float32Array | null,
-  inset: number,
-): void => {
-  if (!clipField) return;
-  const [x0, y0, x1, y1] = region.bounds;
-  for (let y = y0; y < y1; y += 1) {
-    for (let x = x0; x < x1; x += 1) {
-      const idx = y * canvas.width + x;
-      if (region.coverage[idx]! > 0.05 && clipField[idx]! + inset > 1.5) {
-        canvas.clipOverflowCount += 1;
-      }
-    }
-  }
-};
-
 const rasterizeShapeOrPart = (
   geo: GeometryState,
   layer: Extract<SpriteLayer, { readonly op: 'shape' | 'part' }>,
@@ -263,9 +244,9 @@ const paintShapeOrPartOnCanvas = (
   clipOccupied: boolean,
   partSpace: { readonly atX: number; readonly atY: number; readonly scale: number } | undefined,
 ): void => {
-  if (canvas.trackTelemetry) {
-    if (layer.clip_to) canvas.clipLayerCount += 1;
-    verifyClipContainment(canvas, region, clipField, inset);
+  if (canvas.telemetry) {
+    if (layer.clip_to) canvas.telemetry.clipLayerCount += 1;
+    if (clipField) recordClipOverflow(canvas.telemetry, region, clipField, inset);
   }
   paintSdfRegion(
     canvas,
@@ -321,7 +302,7 @@ const applyLayerToCanvases = (
   layer: SpriteLayer,
   index: number,
 ): void => {
-  const owner = baseInfo(layer, `/item/layers/${index}`);
+  const owner = createLayerEvidence(layer, `/item/layers/${index}`);
   if (layer.op === 'fill' || layer.op === 'pattern') {
     applyFillOrPattern(geo, canvases, layer, index, owner);
     return;
@@ -359,47 +340,20 @@ const createStageCanvas = (
       wrap,
       shadeOnly: stage === 'shade',
       silhouetteRgb: stage === 'silhouette' ? SILHOUETTE_RGB : null,
-      trackEvidence: fullTracking,
       ramps,
     },
     rgba: new Float32Array(total * 4),
     evidence: fullTracking ? Array(total).fill(null) : null,
     baseTones: !fullTracking && trackBaseTones ? new Float64Array(total).fill(-2) : null,
-    trackTelemetry: fullTracking,
-    authoredPatternPixels: 0,
-    outlinePixels: 0,
-    hasRimHighlight: false,
-    clipLayerCount: 0,
-    clipOverflowCount: 0,
-    materialsUsed: fullTracking ? new Set() : null,
+    telemetry: fullTracking ? createTelemetryDraft() : null,
   };
 };
 
-const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => {
-  const total = canvas.width * canvas.height;
-  let opaquePixels = 0;
-  for (let i = 0; i < total; i += 1) {
-    if (canvas.rgba[i * 4 + 3]! >= 1) opaquePixels += 1;
-  }
-  const telemetry: SpriteAuthoringTelemetry = Object.freeze({
-    width: canvas.width,
-    height: canvas.height,
-    profile: doc.item.profile,
-    opaquePixels,
-    layerCount: doc.item.layers.length,
-    authoredPatternPixels: canvas.authoredPatternPixels,
-    outlinePixels: canvas.outlinePixels,
-    materialCount: canvas.materialsUsed!.size,
-    hasRimHighlight: canvas.hasRimHighlight,
-    clipLayerCount: canvas.clipLayerCount,
-    clipOverflowCount: canvas.clipOverflowCount,
-  });
-  return {
-    raster: floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height),
-    evidence: Object.freeze(canvas.evidence!.map((e) => e && Object.freeze(e))),
-    telemetry,
-  };
-};
+const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => ({
+  raster: floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height),
+  evidence: Object.freeze(canvas.evidence!.map((e) => e && Object.freeze(e))),
+  telemetry: finishTelemetry(canvas.telemetry!, doc, canvas.rgba),
+});
 
 /**
  * Evaluates each layer's stage-independent SDF geometry once and composites it across

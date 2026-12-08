@@ -1,13 +1,9 @@
-import type {
-  SpriteGrain,
-  SpriteLayer,
-  SpritePatternSpec,
-  SpriteShade,
-} from '../../project/sprite/contract';
+import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
 import type { RasterizedSdf } from './shapes';
+import { recordShadedPixel, type TelemetryDraft } from './track';
 
 /** Rendering pass executed by the sprite painter. */
 export type Stage = 'silhouette' | 'shade' | 'grain' | 'final';
@@ -24,13 +20,7 @@ export interface Canvas {
   readonly rgba: Float32Array;
   readonly evidence: (SpritePixelEvidence | null)[] | null;
   readonly baseTones: Float64Array | null;
-  readonly trackTelemetry: boolean;
-  authoredPatternPixels: number;
-  outlinePixels: number;
-  hasRimHighlight: boolean;
-  clipLayerCount: number;
-  clipOverflowCount: number;
-  readonly materialsUsed: Set<string> | null;
+  readonly telemetry: TelemetryDraft | null;
 }
 
 /** Clears one pixel in the Float32Array RGBA buffer and its provenance/base-tone slot. */
@@ -85,18 +75,6 @@ const writeRgbaCell = (
   blendPixelOver(canvas.rgba, idx, r, g, b, alpha01);
   recordPixelProvenance(canvas, idx, alpha01, false, info, baseTone);
 };
-
-/** Creates base per-pixel provenance metadata for a sprite layer. */
-export const baseInfo = (layer: SpriteLayer, pointer: string): SpritePixelEvidence => ({
-  layer: layer.id,
-  op: layer.op,
-  pointer,
-  material: null,
-  baseTone: null,
-  grainDelta: 0,
-  protected: false,
-  patch: null,
-});
 
 interface PartShadeSpace {
   readonly atX: number;
@@ -163,10 +141,7 @@ const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
     owner: ctx.owner,
   });
   if (!out) return;
-  if (canvas.trackTelemetry) {
-    if (out.usedPattern) canvas.authoredPatternPixels += 1;
-    canvas.materialsUsed?.add(out.material);
-  }
+  if (canvas.telemetry) recordShadedPixel(canvas.telemetry, out.material, out.usedPattern);
   writeRgbaCell(canvas, x, y, out.r, out.g, out.b, cellAlpha, out.evidence, out.baseTone);
 };
 

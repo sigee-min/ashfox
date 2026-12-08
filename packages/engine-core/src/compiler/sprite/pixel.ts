@@ -3,6 +3,7 @@ import type { SpritePixelEvidence } from './contract';
 import { evaluatePattern, type PatternSample } from './patterns';
 import { sampleRampLut, type RampLut } from './ramp';
 import { evaluateMaterialShade, finalTone, grainDelta } from './shade';
+import { createPixelEvidence } from './track';
 
 export interface PixelPaintContext {
   readonly width: number;
@@ -10,7 +11,6 @@ export interface PixelPaintContext {
   readonly wrap: boolean;
   readonly shadeOnly: boolean;
   readonly silhouetteRgb: readonly [number, number, number] | null;
-  readonly trackEvidence: boolean;
   readonly ramps: ReadonlyMap<string, RampLut>;
 }
 
@@ -94,22 +94,12 @@ const resolvePixelRgb = (
   return [r, g, b];
 };
 
-const buildPixelEvidence = (
-  ctx: PixelPaintContext,
+const ownedPixelEvidence = (
   owner: SpritePixelEvidence | null,
   material: string,
   base: number,
   tone: number,
-): SpritePixelEvidence | null =>
-  ctx.trackEvidence && owner
-    ? {
-        ...owner,
-        material,
-        baseTone: base,
-        grainDelta: tone - base,
-        protected: false,
-      }
-    : null;
+): SpritePixelEvidence | null => (owner ? createPixelEvidence(owner, material, base, tone) : null);
 
 /** Resolve continuous OKLab-interpolated RGB color and evidence for one shaded SDF pixel. */
 export const computeShadedPixel = (
@@ -153,6 +143,6 @@ export const computeShadedPixel = (
     baseTone: base,
     material: pat.material,
     usedPattern: input.pattern !== undefined && input.pattern.kind !== 'solid',
-    evidence: buildPixelEvidence(ctx, input.owner, pat.material, base, tone),
+    evidence: ownedPixelEvidence(input.owner, pat.material, base, tone),
   };
 };
