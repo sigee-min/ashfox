@@ -10,6 +10,7 @@ import {
   type RailingStyle,
   type SubVoxelBoxIR,
 } from './contract';
+import { emitSculptedAltarAlcove, emitSculptedFireplaceAlcove } from './hearthOps';
 import { resolvePartitionDoorway, resolvePartitionSpan } from './zoneRect';
 
 export interface VolumeZoneSurface {
@@ -217,97 +218,6 @@ const alcoveProjectedSpan = (
   return [inFace - p1, inFace - p0];
 };
 
-const emitFireplaceMantelAndHood = (
-  c: VolCtx,
-  spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
-  u0: number,
-  u1: number,
-  jambTop: number,
-  y1: number,
-  projDepth: number,
-): void => {
-  const tag = `alcove_${spec.alcove_kind}`;
-  const mantelTop = Math.min(y1, jambTop + 3);
-  const [m0, m1] = alcoveProjectedSpan(spec.wall, wallB, 0, projDepth + 1);
-  pushBox(
-    c,
-    `alc_${spec.id}_lt`,
-    axBox(ax, u0 - 1, jambTop, m0, u1 + 1, mantelTop, m1),
-    tag,
-    c.tile,
-  );
-  if (y1 <= mantelTop || u1 - u0 <= 6) return;
-  const [hd0, hd1] = alcoveProjectedSpan(spec.wall, wallB, 0, Math.max(4, projDepth - 2));
-  pushBox(
-    c,
-    `alc_${spec.id}_hd`,
-    axBox(ax, u0 + 2, mantelTop, hd0, u1 - 2, y1, hd1),
-    tag,
-    'deepslate_bricks',
-  );
-};
-
-const emitProjectedFireplace = (
-  c: VolCtx,
-  spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  projDepth: number,
-): void => {
-  const tag = `alcove_${spec.alcove_kind}`;
-  const span = (p0: number, p1: number) => alcoveProjectedSpan(spec.wall, wallB, p0, p1);
-  const jambTop = Math.max(y0 + 6, y1 - 6);
-  const [h0, h1] = span(0, projDepth + 2);
-  const [j0, j1] = span(0, projDepth);
-  const [b0, b1] = span(0, 2);
-  const [e0, e1] = span(2, Math.min(5, projDepth));
-  pushBox(
-    c,
-    `alc_${spec.id}_hb`,
-    axBox(ax, u0 - 2, y0, h0, u1 + 2, y0 + 3, h1),
-    tag,
-    'stone_bricks',
-  );
-  pushBox(
-    c,
-    `alc_${spec.id}_jl`,
-    axBox(ax, u0, y0 + 3, j0, u0 + 5, jambTop, j1),
-    tag,
-    'deepslate_bricks',
-  );
-  pushBox(
-    c,
-    `alc_${spec.id}_jr`,
-    axBox(ax, u1 - 5, y0 + 3, j0, u1, jambTop, j1),
-    tag,
-    'deepslate_bricks',
-  );
-  if (u1 - u0 > 10)
-    pushBox(
-      c,
-      `alc_${spec.id}_bk`,
-      axBox(ax, u0 + 5, y0 + 3, b0, u1 - 5, jambTop, b1),
-      tag,
-      'deepslate_bricks',
-    );
-  if (u1 - u0 > 12 && jambTop > y0 + 5)
-    pushBox(
-      c,
-      `alc_${spec.id}_em`,
-      axBox(ax, u0 + 6, y0 + 3, e0, u1 - 6, y0 + 5, e1),
-      tag,
-      'hearth_ember',
-      'emissive',
-    );
-  emitFireplaceMantelAndHood(c, spec, ax, wallB, u0, u1, jambTop, y1, projDepth);
-};
-
 const emitProjectedNiche = (
   c: VolCtx,
   spec: AlcoveVolumeSpec,
@@ -356,7 +266,12 @@ const emitProjectedAlcove = (
 ): void => {
   if (spec.alcove_kind === 'fireplace') {
     const projDepth = Math.min(10, Math.max(6, spec.depth_16 ?? 8));
-    emitProjectedFireplace(c, spec, ax, wallB, u0, u1, y0, y1, projDepth);
+    emitSculptedFireplaceAlcove(c, spec, ax, wallB, u0, u1, y0, y1, projDepth);
+    return;
+  }
+  if (spec.alcove_kind === 'altar' || spec.alcove_kind === 'shrine') {
+    const projDepth = Math.min(10, Math.max(7, spec.depth_16 ?? 8));
+    emitSculptedAltarAlcove(c, spec, ax, wallB, u0, u1, y0, y1, projDepth);
     return;
   }
   const projDepth = Math.min(8, Math.max(6, spec.depth_16 ?? 6));

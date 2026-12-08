@@ -315,6 +315,34 @@ const placePropFocalDecor = (
   return sconces;
 };
 
+const emitBarnLoftLadder = (
+  wc: WallSpan,
+  u: number,
+  fy: number,
+  cy: number,
+  p: TileTuple,
+  out: SubVoxelBoxIR[],
+): void => {
+  const u0 = u * U;
+  const id = `wld_${wc.wall}_${u}`;
+  const topY = Math.min(cy - 2.0, fy + 64.0);
+  out.push(
+    strip(`${id}_rl`, wc, [u0 + 2.4, u0 + 3.8, fy, topY, 2.2], p[2], 'wall_frame_ladder'),
+    strip(`${id}_rr`, wc, [u0 + 12.2, u0 + 13.6, fy, topY, 2.2], p[2], 'wall_frame_ladder'),
+  );
+  for (let ry = fy + 8; ry < topY - 4; ry += 10) {
+    out.push(
+      strip(
+        `${id}_rg_${ry}`,
+        wc,
+        [u0 + 3.8, u0 + 12.2, ry, ry + 1.4, 2.0, 0.5],
+        p[0],
+        'wall_frame_ladder',
+      ),
+    );
+  }
+};
+
 const emitRoleFixtureAt = (
   wc: WallSpan,
   u: number,
@@ -328,6 +356,10 @@ const emitRoleFixtureAt = (
 ): 'sconce' | 'other' | 'skip' => {
   if (role === 'kitchen') {
     emitKitchenRack(wc, u, fy, p, out);
+    return 'other';
+  }
+  if (role === 'barn' && placedUtil === 0 && wc.wall === 'north') {
+    emitBarnLoftLadder(wc, u, fy, input.bounds_to[1] * U, p, out);
     return 'other';
   }
   if (role === 'smithy' || role === 'barn') {

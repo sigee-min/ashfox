@@ -95,6 +95,10 @@ structure watchtower {
           on = se;
           barrel_rack { size = (1, 1); }
         }
+        corner {
+          on = ne;
+          tool_rack arms_rack { size = (1, 1); }
+        }
         pendant armory_light { on = center; drop = 0.75; }
         drapery chains { on = ceiling_span; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.42; shaft_length = 4.0; }

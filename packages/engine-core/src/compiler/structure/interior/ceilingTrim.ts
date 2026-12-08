@@ -69,19 +69,42 @@ const emitBeamCorbels = (
   stairHeadroomCells: ReadonlySet<number>,
   from: IntVec3,
   to: IntVec3,
+  beamDrop: number,
 ): void => {
   const [uA, uB] = ax ? [from[0] + 1, to[0] - 1] : [from[2] + 1, to[2] - 1];
+  const fy = (from[1] + 1) * U;
+  const kneeY = cy - beamDrop;
   if (!spanOverlapsStair(stairHeadroomCells, ax, uA, b0 + 0.5, b0 + 3.5)) {
     const corbA: BoxBounds6 = ax
-      ? [ix0, cy - 7.5, b0 + 0.5, ix0 + 2, cy - 4.5, b0 + 3.5]
-      : [b0 + 0.5, cy - 7.5, iz0, b0 + 3.5, cy - 4.5, iz0 + 2];
-    out.push(subvoxelBox(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'));
+      ? [ix0, kneeY - 2.6, b0 + 0.6, ix0 + 3.2, kneeY, b0 + 3.4]
+      : [b0 + 0.6, kneeY - 2.6, iz0, b0 + 3.4, kneeY, iz0 + 3.2];
+    const braceA: BoxBounds6 = ax
+      ? [ix0, kneeY - 5.4, b0 + 0.9, ix0 + 1.8, kneeY - 2.6, b0 + 3.1]
+      : [b0 + 0.9, kneeY - 5.4, iz0, b0 + 3.1, kneeY - 2.6, iz0 + 1.8];
+    const pilA: BoxBounds6 = ax
+      ? [ix0, fy + 4.0, b0 + 1.0, ix0 + 1.1, kneeY - 5.4, b0 + 3.0]
+      : [b0 + 1.0, fy + 4.0, iz0, b0 + 3.0, kneeY - 5.4, iz0 + 1.1];
+    out.push(
+      subvoxelBox(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'),
+      subvoxelBox(`cl_kb_a_${u}`, braceA, p[2], 'ceiling_beamed'),
+      subvoxelBox(`cl_pl_a_${u}`, pilA, p[2], 'corner_post_pilaster'),
+    );
   }
   if (!spanOverlapsStair(stairHeadroomCells, ax, uB, b0 + 0.5, b0 + 3.5)) {
     const corbB: BoxBounds6 = ax
-      ? [ix1 - 2, cy - 7.5, b0 + 0.5, ix1, cy - 4.5, b0 + 3.5]
-      : [b0 + 0.5, cy - 7.5, iz1 - 2, b0 + 3.5, cy - 4.5, iz1];
-    out.push(subvoxelBox(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'));
+      ? [ix1 - 3.2, kneeY - 2.6, b0 + 0.6, ix1, kneeY, b0 + 3.4]
+      : [b0 + 0.6, kneeY - 2.6, iz1 - 3.2, b0 + 3.4, kneeY, iz1];
+    const braceB: BoxBounds6 = ax
+      ? [ix1 - 1.8, kneeY - 5.4, b0 + 0.9, ix1, kneeY - 2.6, b0 + 3.1]
+      : [b0 + 0.9, kneeY - 5.4, iz1 - 1.8, b0 + 3.1, kneeY - 2.6, iz1];
+    const pilB: BoxBounds6 = ax
+      ? [ix1 - 1.1, fy + 4.0, b0 + 1.0, ix1, kneeY - 5.4, b0 + 3.0]
+      : [b0 + 1.0, fy + 4.0, iz1 - 1.1, b0 + 3.0, kneeY - 5.4, iz1];
+    out.push(
+      subvoxelBox(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'),
+      subvoxelBox(`cl_kb_b_${u}`, braceB, p[2], 'ceiling_beamed'),
+      subvoxelBox(`cl_pl_b_${u}`, pilB, p[2], 'corner_post_pilaster'),
+    );
   }
 };
 
@@ -185,8 +208,24 @@ const emitBeamedOrCoffered = (
       `ceiling_${style}`,
       stairHeadroomCells,
     );
-    if (tall && style === 'beamed') {
-      emitBeamCorbels(u, b0, ax, rect, p, out, stairHeadroomCells, from, to);
+    // Chamfered lower bevel lip on primary beams
+    pushSegmentedSpan(
+      out,
+      `cl_bf_${u}`,
+      ax,
+      u,
+      s0,
+      s1,
+      b0 + 0.6,
+      b0 + 3.4,
+      cy - beamDrop - 0.7,
+      cy - beamDrop,
+      p[1],
+      `ceiling_${style}`,
+      stairHeadroomCells,
+    );
+    if (style === 'beamed' && cy - (from[1] + 1) * U >= 40) {
+      emitBeamCorbels(u, b0, ax, rect, p, out, stairHeadroomCells, from, to, beamDrop);
     }
   }
   emitCrossBeams(from, to, cy, ax, style, p, stairHeadroomCells, out);

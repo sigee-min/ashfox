@@ -19,6 +19,7 @@ import { moodEmissivePalette } from './propsGeo';
 import { emitCeiling } from './ceilingTrim';
 import type { StructuralOccupancy } from './occupancy';
 import { classifyRoomFinishRole, roleDefaultArchitecture } from './roomProfile';
+import { emitOpeningMillwork, emitStaircaseMillwork } from './openingMill';
 import { emitWallDecor } from './shellDecor';
 import { collectSunkenMask, emitFloorPattern } from './shellFloor';
 import {
@@ -277,6 +278,8 @@ export const buildInteriorShell = (
     ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, wallSkipCells),
     ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, wallSkipCells),
     ...emitCornerPosts(from, to, ops, baseH, arch, p, wallSkipCells),
+    ...emitOpeningMillwork(walls, input, p, wallSkipCells),
+    ...emitStaircaseMillwork(input, p),
     ...emitWallDecor(walls, input, p, wallSkipCells),
     ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, headroomCells),
   ];

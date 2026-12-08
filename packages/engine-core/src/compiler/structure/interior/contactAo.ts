@@ -19,7 +19,7 @@ const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
 const CONTACT_RADIUS_SQ = 20;
 
 const CASTER_TAGS = new Set(
-  'leg,baseboard,plinth,beam,truss,pillar,furniture,chair,table,bed,cabinet,wardrobe,counter,barrel,fireplace,bench,stove,anvil,loom,woodpile,trough,partition,wainscot,corner_post,carcass,frame,jamb,hearth,shelf,cradle,sack,basket'.split(
+  'leg,baseboard,plinth,beam,truss,pillar,pilaster,furniture,chair,table,bed,cabinet,wardrobe,counter,barrel,fireplace,bench,stove,anvil,loom,woodpile,trough,partition,wainscot,corner_post,carcass,frame,jamb,hearth,shelf,cradle,sack,basket,molding_window,molding_door,molding_stair,stair_storage,alcove'.split(
     ',',
   ),
 );
@@ -121,7 +121,7 @@ const sampleOcclusionAtPoint = (
       midOccl = Math.min(0.65, midOccl + c.weight * 0.42 * falloff);
     }
   }
-  return Math.min(1, nearOccl * 0.72 + midOccl * 0.55);
+  return Math.min(1, nearOccl * 0.78 + midOccl * 0.52);
 };
 
 /**
@@ -200,6 +200,88 @@ export const bakeSubVoxelContactAo = (
   const result = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
     result.set(box.id, bakeBoxContactAo(box, casters, aoStrength, lighting));
+  }
+  return result;
+};
+
+interface EmissiveLightSource {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  readonly strength: number;
+}
+
+const LIGHT_RADIUS_SQ = 84 * 84;
+
+const collectEmissiveLights = (ir: InteriorSubVoxelIR): readonly EmissiveLightSource[] => {
+  const out: EmissiveLightSource[] = [];
+  for (const box of ir.boxes) {
+    if (!isEmissiveBox(box)) continue;
+    const isHearth = box.tile_id === 'hearth_ember';
+    out.push({
+      cx: (box.from_16[0] + box.to_16[0]) * 0.5,
+      cy: (box.from_16[1] + box.to_16[1]) * 0.5,
+      cz: (box.from_16[2] + box.to_16[2]) * 0.5,
+      strength: isHearth ? 0.34 : 0.22,
+    });
+  }
+  return out;
+};
+
+const sampleWarmBoostAt = (lights: readonly EmissiveLightSource[], pt: Vec3, nrm: Vec3): number => {
+  let boost = 0;
+  for (const l of lights) {
+    const dx = l.cx - pt[0];
+    const dy = l.cy - pt[1];
+    const dz = l.cz - pt[2];
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= LIGHT_RADIUS_SQ || d2 < 0.01) continue;
+    const invD = 1 / Math.sqrt(d2);
+    const ndl = Math.max(0, (dx * nrm[0] + dy * nrm[1] + dz * nrm[2]) * invD);
+    const atten = 1 / (1 + d2 / 360);
+    boost += l.strength * atten * (0.42 + 0.58 * ndl);
+    if (boost >= 0.42) return 0.42;
+  }
+  return boost;
+};
+
+const bakeBoxWarmLight = (
+  box: SubVoxelBoxIR,
+  lights: readonly EmissiveLightSource[],
+): Float32Array => {
+  const glow = new Float32Array(24);
+  if (isEmissiveBox(box)) return glow;
+  const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
+  for (let f = 0; f < 6; f += 1) {
+    const dir = DIRS6[f]!;
+    const tbl = FACE_CORNER_TABLE[dir];
+    const baseN = FACE_BASIS[dir].normal;
+    const nrm = rotateBoxCorner(baseN[0], baseN[1], baseN[2], [0, 0, 0], cos, sin);
+    for (let c = 0; c < 4; c += 1) {
+      const k = c * 3;
+      const pt = rotateBoxCorner(
+        tbl[k]! ? box.to_16[0] : box.from_16[0],
+        tbl[k + 1]! ? box.to_16[1] : box.from_16[1],
+        tbl[k + 2]! ? box.to_16[2] : box.from_16[2],
+        box.pivot_16,
+        cos,
+        sin,
+      );
+      glow[f * 4 + c] = sampleWarmBoostAt(lights, pt, nrm);
+    }
+  }
+  return glow;
+};
+
+/** Computes per-corner warm directional radiance boost (24 floats per box) from room emissive lights. */
+export const bakeSubVoxelWarmLight = (
+  ir: InteriorSubVoxelIR,
+): ReadonlyMap<string, Float32Array> => {
+  const lights = collectEmissiveLights(ir);
+  const result = new Map<string, Float32Array>();
+  if (lights.length === 0) return result;
+  for (const box of ir.boxes) {
+    result.set(box.id, bakeBoxWarmLight(box, lights));
   }
   return result;
 };

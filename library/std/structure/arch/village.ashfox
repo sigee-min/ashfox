@@ -50,6 +50,11 @@ module village {
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           hearth_lounge cottage_hearth { on = nw; }
+          corner {
+            on = sw;
+            woodpile cottage_wood { size = (1, 1); }
+          }
+          spice_shelf cottage_spices { on = east; size = (1, 1); }
           pendant hearth_light { on = center; drop = 0.75; }
           drapery curtains { on = windows; tieback = true; color = "#b8864b"; }
         }
@@ -81,7 +86,13 @@ module village {
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          alcove cottage_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
           study_nook cottage_desk { on = ne; }
+          corner {
+            on = nw;
+            woodpile loft_wood { size = (1, 1); }
+          }
+          spice_shelf loft_spices { on = east; size = (1, 1); }
           pendant hearth_light { on = center; drop = 0.75; }
           drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         }
@@ -112,7 +123,12 @@ module village {
             on = south;
             cabinet { size = (1, 1); }
           }
+          corner {
+            on = nw;
+            washstand loft_wash { size = (1, 1); }
+          }
           pendant loft_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#6b3a2e"; }
         }
       }
       facade chamber_sides {
@@ -140,6 +156,11 @@ module village {
           alcove hearthside { kind = fireplace; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           study_nook parlour_table { on = nw; }
+          corner {
+            on = ne;
+            cabinet { size = (1, 1); }
+          }
+          spice_shelf row_spices { on = north; size = (1, 1); }
           pendant parlour_light { on = center; drop = 0.75; }
           drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         }
@@ -163,7 +184,12 @@ module village {
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           bedroom_suite row_bed { on = nw; }
+          corner {
+            on = se;
+            linen_basket row_linen { size = (1, 1); }
+          }
           pendant row_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         }
       }
       facade chamber_sides {
@@ -190,8 +216,11 @@ module village {
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          alcove slate_hearth { kind = fireplace; wall = south; at = 0; width = 1; height = 2; }
           study_nook row_desk { on = ne; }
+          spice_shelf slate_spices { on = east; size = (1, 1); }
           pendant parlour_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
         }
       }
       facade parlour.south {
@@ -220,7 +249,12 @@ module village {
             on = south;
             cabinet { size = (1, 1); }
           }
+          corner {
+            on = nw;
+            washstand slate_wash { size = (1, 1); }
+          }
           pendant row_light { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
         }
       }
       facade chamber_sides {
@@ -250,8 +284,16 @@ module village {
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          wall_line {
+            on = east;
+            counter shop_counter { size = (2, 1); }
+            tool_rack shop_tools { size = (1, 1); }
+          }
+          spice_shelf shop_wares { on = north; size = (1, 1); }
           study_nook shop_desk { on = nw; }
           pendant shop_light { on = center; drop = 0.75; }
+          drapery banner { on = ceiling_span; color = "#8b2d2d"; }
+          drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
         }
       }
       facade shop.south {
@@ -273,7 +315,12 @@ module village {
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           bedroom_suite shop_bed { on = nw; }
+          corner {
+            on = se;
+            washstand shop_wash { size = (1, 1); }
+          }
           pendant shop_lamp { on = center; drop = 0.5; }
+          drapery curtains { on = windows; tieback = true; color = "#7c3a2d"; }
         }
       }
       facade chamber_sides {
@@ -307,7 +354,13 @@ module village {
           alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           hearth_lounge farm_hearth { on = nw; }
+          corner {
+            on = se;
+            grain_sacks farm_sacks { size = (1, 1); }
+          }
+          spice_shelf farm_spices { on = east; size = (1, 1); }
           pendant farm_light { on = center; drop = 0.75; }
+          drapery curtains { on = windows; tieback = true; color = "#8b5a2b"; }
         }
       }
       facade hearth.south {

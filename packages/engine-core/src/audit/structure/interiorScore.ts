@@ -165,7 +165,7 @@ const interiorRatios = (
   const needsVertical = grid.floors.length >= 2 || grid.size[1] >= 14;
   const verticalScore = needsVertical ? ramp(circ.verticalConnectors, 1, 6) : 1;
   return {
-    space: 0.55 * ramp(circ.walkableCells, 8, 52) + 0.45 * ramp(circ.avgInteriorHeadroom, 2.0, 3.4),
+    space: 0.55 * ramp(circ.walkableCells, 6, 36) + 0.45 * ramp(circ.avgInteriorHeadroom, 2.0, 3.0),
     circ:
       0.5 * ramp(circ.walkableReachRatio, 0.8, 1.0) +
       0.25 * (circ.accessibleDoorways >= 1 ? 1 : 0) +

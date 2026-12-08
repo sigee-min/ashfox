@@ -106,6 +106,12 @@ const DIRECT_SURFACE_KIND: Partial<Record<InteriorPropKind, SurfaceFunction>> = 
 const DESK_ID_RE = /desk|ledger|war/i;
 const SMITHY_ID_RE = /anvil|bench/i;
 
+const counterSurfaceFunction = (rk: string): SurfaceFunction => {
+  if (rk === 'kitchen') return 'kitchen_prep';
+  if (rk === 'shop') return 'shop_counter';
+  return rk === 'workshop' || rk === 'smithy' ? 'smithy_bench' : 'bar_counter';
+};
+
 /** Classifies a prop surface by its functional role in the room for semantic clutter selection. */
 export const classifySurfaceFunction = (
   spec: InteriorPropSpec,
@@ -114,10 +120,8 @@ export const classifySurfaceFunction = (
   const direct = DIRECT_SURFACE_KIND[spec.kind];
   if (direct) return direct;
   const rk = roomKind.toLowerCase();
-  if (spec.kind === 'counter' || spec.kind === 'l_counter') {
-    if (rk === 'kitchen') return 'kitchen_prep';
-    return rk === 'workshop' || rk === 'smithy' ? 'smithy_bench' : 'bar_counter';
-  }
+  if (spec.kind === 'counter' || spec.kind === 'l_counter') return counterSurfaceFunction(rk);
+  if (rk === 'shop' && (spec.kind === 'table' || spec.kind === 'low_table')) return 'shop_counter';
   if (DESK_ID_RE.test(spec.id) || rk === 'study' || rk === 'command') return 'desk';
   if (rk === 'workshop' || rk === 'smithy' || SMITHY_ID_RE.test(spec.id)) return 'smithy_bench';
   return rk === 'kitchen' || spec.id.toLowerCase().includes('prep')

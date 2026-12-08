@@ -10,6 +10,7 @@ export interface ClutterItemSpec {
 export type SurfaceFunction =
   | 'dining_table'
   | 'bar_counter'
+  | 'shop_counter'
   | 'kitchen_prep'
   | 'smithy_bench'
   | 'nightstand'
@@ -36,6 +37,8 @@ export const CLUTTER_PALETTES = {
     'water_jug',
     'parchment_ink',
     'spice_jars',
+    'brass_scales',
+    'craft_wares',
   ],
   nordic: [
     'trencher_plate',
@@ -85,6 +88,7 @@ export type ClutterKind = (typeof CLUTTER_PALETTES)[StyleDnaArch][number];
 export const SURFACE_FUNCTION_POOLS: Readonly<Record<SurfaceFunction, readonly ClutterKind[]>> = {
   dining_table: ['trencher_plate', 'tankard', 'bread_loaf', 'candle_stub', 'ceramic_pitcher'],
   bar_counter: ['ceramic_pitcher', 'tankard', 'ledger_coins', 'candle_stub'],
+  shop_counter: ['brass_scales', 'ledger_coins', 'craft_wares', 'ceramic_pitcher', 'candle_stub'],
   kitchen_prep: ['cutting_board', 'wooden_bowl', 'herb_jar', 'spice_jars', 'bread_loaf'],
   smithy_bench: ['smithy_tools', 'iron_ingots', 'tool_tray', 'candle_stub'],
   nightstand: ['candle_stub', 'stacked_tomes', 'water_jug'],
@@ -328,8 +332,29 @@ const craftClutterItem = (kind: ClutterKind, m: StyleMaterials): ClutterItemSpec
   return map[kind] ?? null;
 };
 
+const shopClutterItem = (kind: ClutterKind, m: StyleMaterials): ClutterItemSpec | null => {
+  if (kind === 'brass_scales') {
+    return item(4.2, 2.4, false, [
+      ['base', 1.3, 0, 0.5, 2.9, 0.6, 1.9, 'gold_block'],
+      ['pillar', 1.8, 0.6, 0.9, 2.4, 3.6, 1.5, 'gold_block'],
+      ['beam', 0.3, 3.2, 1.0, 3.9, 3.7, 1.4, 'gold_block'],
+      ['pan_l', 0.1, 1.4, 0.5, 1.3, 1.9, 1.9, 'copper_block'],
+      ['pan_r', 2.9, 1.6, 0.5, 4.1, 2.1, 1.9, 'copper_block'],
+    ]);
+  }
+  if (kind === 'craft_wares') {
+    return item(4.0, 2.8, false, [
+      ['bolt', 0.2, 0, 0.3, 2.2, 1.5, 2.5, m.fabric],
+      ['pot_a', 2.5, 0, 0.3, 3.8, 2.6, 1.6, 'terracotta'],
+      ['pot_b', 2.5, 0, 1.8, 3.7, 2.0, 2.7, 'plaster_cream'],
+    ]);
+  }
+  return null;
+};
+
 export const resolveClutterItem = (kind: ClutterKind, mat: StyleMaterials): ClutterItemSpec =>
   craftClutterItem(kind, mat) ??
+  shopClutterItem(kind, mat) ??
   warmClutterItem(kind, mat) ??
   zenClutterItem(kind, mat) ??
   modernClutterItem(kind, mat) ??
