@@ -152,6 +152,7 @@ const isUniqueContractTextArray = (value) =>
   })();
 
 const countUtf8Bytes = (value, maxBytes = Number.POSITIVE_INFINITY) => {
+  if (value.length > maxBytes) return value.length;
   let bytes = 0;
   for (let index = 0; index < value.length; index += 1) {
     const codeUnit = value.charCodeAt(index);
@@ -175,10 +176,10 @@ const countUtf8Bytes = (value, maxBytes = Number.POSITIVE_INFINITY) => {
   return bytes;
 };
 
-const utf8ContractByteLength = (value) => countUtf8Bytes(value);
+const utf8ContractByteLength = (value, maxBytes = Number.POSITIVE_INFINITY) =>
+  countUtf8Bytes(value, maxBytes);
 
-const exceedsUtf8ByteLimit = (value, maxBytes) =>
-  value.length > maxBytes || countUtf8Bytes(value, maxBytes) > maxBytes;
+const exceedsUtf8ByteLimit = (value, maxBytes) => countUtf8Bytes(value, maxBytes) > maxBytes;
 
 const DEFAULT_AUDIT_THRESHOLD = 75;
 

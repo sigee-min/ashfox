@@ -1,4 +1,4 @@
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { directoryPath, isDirectorySource } from '../../project/directory/read';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
@@ -19,10 +19,17 @@ export const sortDirectoryProducts = <
   products: T[],
 ): T[] => products.sort((a, b) => compareText(entryKey(a.entry), entryKey(b.entry)));
 
+const MAX_WORKSPACE_FILES = 512;
+const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
+
 export const assertSourceBudget = (files: readonly DirectoryFile[]): void => {
-  const bytes = files.reduce((n, f) => n + encodeUtf8(f.source).length, 0);
-  if (files.length > 512 || bytes > 8 * 1024 * 1024)
-    throw new Error('Workspace source budget exceeded');
+  if (files.length > MAX_WORKSPACE_FILES) throw new Error('Workspace source budget exceeded');
+  let remaining = MAX_WORKSPACE_SOURCE_BYTES;
+  for (const file of files) {
+    const bytes = utf8ContractByteLength(file.source, remaining);
+    if (bytes > remaining) throw new Error('Workspace source budget exceeded');
+    remaining -= bytes;
+  }
 };
 
 /** Index of the supplied files after proving they match the declared closed source set. */
