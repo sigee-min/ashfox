@@ -118,6 +118,7 @@ type BlobResolutionErrorCode =
   | 'blob.invalid_bytes'
   | 'blob.content_type_mismatch'
   | 'blob.byte_length_mismatch'
+  | 'blob.byte_limit_exceeded'
   | 'blob.content_hash_mismatch';
 
 export class ExportMaterializationRequiredError extends Error {
