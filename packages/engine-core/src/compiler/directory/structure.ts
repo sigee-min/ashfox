@@ -9,6 +9,7 @@ import {
   StructureInputError,
   type StructureSourceUnit,
 } from '../../project/structure';
+import { countNonEmptySourceLines } from '../sourceLines';
 import {
   compileStructureUnits,
   type StructureAuditEvaluator,
@@ -123,8 +124,9 @@ const assertModularStructureEntry = (
   source: string,
   rootUnit: StructureSourceUnit,
 ): void => {
-  const nonEmpty = source.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
-  if (nonEmpty > 140 && rootUnit.imports.length === 0 && rootUnit.prefabs.length >= 3) {
+  if (rootUnit.imports.length > 0 || rootUnit.prefabs.length < 3) return;
+  const nonEmpty = countNonEmptySourceLines(source);
+  if (nonEmpty > 140) {
     throw new StructureInputError({
       code: 'structure.monolithic-entry',
       file: entryPath,

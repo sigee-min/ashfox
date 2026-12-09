@@ -283,6 +283,21 @@ const monolithicRes = compileFiles('main.ashfox', [
 ]);
 assert.ok(diagnosticCodes(monolithicRes).includes('asset.monolithic-entry'));
 
+const longProp = monolithicCreatureMain.replace('profile = creature', 'profile = prop');
+const propLines = longProp.split('\n').filter((line) => line.trim()).length;
+const atLineLimit = `${longProp}\r\n${'// padding\r\n \t\r\n'.repeat(220 - propLines)}`;
+const propAtLineLimit = compileFiles('main.ashfox', [{ path: 'main.ashfox', source: atLineLimit }]);
+assert.ok(
+  propAtLineLimit.ok,
+  propAtLineLimit.ok ? undefined : JSON.stringify(propAtLineLimit.diagnostics),
+);
+const propOverLineLimit = compileFiles('main.ashfox', [
+  { path: 'main.ashfox', source: `${atLineLimit}// one more` },
+]);
+assert.ok(diagnosticCodes(propOverLineLimit).includes('asset.monolithic-entry'));
+assert.equal(propOverLineLimit.ok, false);
+assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-empty lines')));
+
 const mixedModuleRes = compileFiles('main.ashfox', [
   { path: 'mixed.ashfox', source: mixedModule },
   { path: 'main.ashfox', source: mixedEntry },

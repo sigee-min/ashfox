@@ -7,6 +7,7 @@ import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';
+import { countNonEmptySourceLines } from '../sourceLines';
 import { compileSpriteDocument } from '../sprite/compile';
 import type { SpriteProduct } from '../sprite/contract';
 import type { SpriteModuleLookup } from './cache';
@@ -276,10 +277,10 @@ const checkSpriteHygiene = (graph: SpriteGraph): void => {
       );
     }
   }
-  const src = graph.files.get(graph.entry)!.source;
-  const nonEmptyLines = src.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
   const totalDecls = root.masks.length + root.materials.length;
-  if (nonEmptyLines > 120 && root.imports.length === 0 && totalDecls >= 4) {
+  if (root.imports.length > 0 || totalDecls < 4) return;
+  const nonEmptyLines = countNonEmptySourceLines(graph.files.get(graph.entry)!.source);
+  if (nonEmptyLines > 120) {
     throw spriteSyntaxError(
       'sprite.monolithic-entry',
       graph.entry,
