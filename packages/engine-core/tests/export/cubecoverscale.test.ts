@@ -224,6 +224,25 @@ assertScales(
     Array.from({ length: count }, (_, i) => box([0, (i % 32) * 2, (i >> 5) * 2], [1, 1, 1])),
   assertExposed,
 );
+assertScales(
+  'tiny disjoint Y, wide overlapping Z',
+  (count) =>
+    Array.from({ length: count }, (_, i) => {
+      const y = (i % 2 === 0 ? 1 : -1) * (i / 10000);
+      return box([0, y, 0], [1, 0.00005, i + 1]);
+    }),
+  assertExposed,
+);
+assertScales(
+  'tiny disjoint X and Y, wide overlapping Z',
+  (count) =>
+    Array.from({ length: count }, (_, i) => {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const offset = sign * (i / 10000);
+      return box([offset, offset, 0], [0.00005, 0.00005, i + 1]);
+    }),
+  assertExposed,
+);
 
 // Dense siblings that all overlap each other.
 assertScales(
