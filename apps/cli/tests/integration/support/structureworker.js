@@ -1,13 +1,31 @@
 'use strict';
-// Compiles one share of a world's settlement structure GLBs off the main thread.
+// Compiles one round-robin share of a world's imported structure GLBs off the main thread,
+// from the world source alone, so it runs while the main thread compiles the world.
+const path = require('node:path');
 const { parentPort } = require('node:worker_threads');
 require('../../../../../scripts/tests/tsRegister');
 const { compileWorldSettlementStructures } = require('@ashfox/asset-build');
-const { waitForMeshoptEncoder } = require('@ashfox/engine-core');
+const {
+  parseStructureSource,
+  parseWorldSource,
+  waitForMeshoptEncoder,
+} = require('@ashfox/engine-core');
 
-parentPort.once('message', async ({ world, sourcePath, files }) => {
+parentPort.once('message', async ({ sourcePath, files, share, shares }) => {
   try {
     await waitForMeshoptEncoder();
+    const sourceOf = (file) => files.find((f) => f.path === file)?.source;
+    const unit = parseWorldSource(sourceOf(sourcePath), sourcePath);
+    const imports = unit.structureImports.filter((_, i) => i % shares === share);
+    const ids = imports.map((imp) => {
+      const file = path.posix.normalize(path.posix.join(path.posix.dirname(sourcePath), imp.path));
+      return parseStructureSource(sourceOf(file), file).id;
+    });
+    // This share as the settlement structures of a world that places each of them.
+    const world = {
+      source: { ...unit, structureImports: imports },
+      settlements: [{ placements: ids.map((structure) => ({ structure })) }],
+    };
     const glbs = compileWorldSettlementStructures(world, sourcePath, files);
     parentPort.postMessage({ ok: true, glbs: [...glbs] });
   } catch (error) {

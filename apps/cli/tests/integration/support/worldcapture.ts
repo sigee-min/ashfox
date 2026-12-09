@@ -3,12 +3,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { waitForMeshoptEncoder, type WorldProduct } from '@ashfox/engine-core';
+import {
+  joinPackagePath,
+  waitForMeshoptEncoder,
+  type WorldGltfBundle,
+  type WorldProduct,
+} from '@ashfox/engine-core';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
-import { startWorldAssetServer } from '../../../src/observe/worldServer';
 import { startLoopbackServer } from '../../../src/shared/loopback';
 
 const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
@@ -81,55 +85,71 @@ const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
   return result.outputFiles[0]!.text;
 };
 
-const STRUCTURE_WORKERS = Math.max(1, Math.min(3, os.availableParallelism() - 1));
+/**
+ * The one concurrency budget of a world capture group, from os.availableParallelism(). The
+ * main thread compiles the world and its GLB bundle beside at most three structure workers,
+ * and each shot browser keeps two CPUs for SwiftShader.
+ */
+const CAPTURE_CPUS = os.availableParallelism();
+const STRUCTURE_WORKERS = Math.max(1, Math.min(3, CAPTURE_CPUS - 1));
+const SHOT_BROWSERS = Math.max(1, Math.floor(CAPTURE_CPUS / 2));
+
+type Snapshot = ReturnType<typeof sealObservation>;
 
 /**
- * Compiles the world's settlement structure GLBs, dealt round-robin over worker threads,
- * so they build while the main thread builds the world GLB bundle.
+ * Compiles every structure the world imports, dealt round-robin over worker threads, so
+ * they build while the main thread compiles the world itself. A world can place only the
+ * structures it imports.
  */
-const compileStructures = (
+const compileImportedStructures = (
   workers: readonly Worker[],
-  world: WorldProduct,
   sourcePath: string,
-  files: Prepared['files'],
-): Promise<ReadonlyMap<string, Uint8Array>> => {
-  const ids = [
+  files: Snapshot['files'],
+): Promise<ReadonlyMap<string, Uint8Array>> =>
+  Promise.all(
+    workers.map(
+      (worker, share) =>
+        new Promise<[string, Uint8Array][]>((resolve, reject) => {
+          worker.once('error', reject);
+          worker.once('message', (reply: { ok: boolean; glbs?: []; error?: string }) =>
+            reply.ok ? resolve(reply.glbs!) : reject(new Error(reply.error)),
+          );
+          worker.postMessage({ sourcePath, files, share, shares: workers.length });
+        }),
+    ),
+  ).then((parts) => new Map(parts.flat()));
+
+/**
+ * Serves the world GLB bundle the world compile already built, and its placed structure
+ * GLBs, at the paths the CLI world asset server uses. Every placed structure must compile.
+ */
+const serveWorld = async (
+  world: WorldProduct,
+  bundle: WorldGltfBundle,
+  compiled: ReadonlyMap<string, Uint8Array>,
+) => {
+  const placed = [
     ...new Set(world.settlements.flatMap((s) => s.placements.map((p) => p.structure))),
   ].sort();
-  const shares = workers.map(
-    (_, i) => new Set(ids.filter((_, index) => index % workers.length === i)),
+  assert.deepEqual(
+    placed.filter((id) => !compiled.has(id)),
+    [],
+    'every placed structure must compile',
   );
-  const compiled = workers.map(
-    (worker, i) =>
-      new Promise<[string, Uint8Array][]>((resolve, reject) => {
-        worker.once('error', reject);
-        worker.once('message', (reply: { ok: boolean; glbs?: []; error?: string }) =>
-          reply.ok ? resolve(reply.glbs!) : reject(new Error(reply.error)),
-        );
-        const settlements = world.settlements.map((settlement) => ({
-          ...settlement,
-          placements: settlement.placements.filter((p) => shares[i]!.has(p.structure)),
-        }));
-        worker.postMessage({
-          world: { ...world, settlements },
-          sourcePath,
-          files,
-        });
-      }),
-  );
-  return Promise.all(compiled).then((parts) => {
-    const glbs = new Map(parts.flat());
-    assert.deepEqual([...glbs.keys()].sort(), ids, 'every placed structure must compile');
-    return glbs;
-  });
-};
-
-/** Serves structure GLBs the way the CLI world asset server does. */
-const serveStructures = async (glbs: ReadonlyMap<string, Uint8Array>) => {
+  const files = new Map<string, Uint8Array>([
+    [bundle.manifestPath, Buffer.from(bundle.manifestJson, 'utf8')],
+    [bundle.horizonGlbPath, bundle.horizonGlbBytes],
+    ...bundle.textures.map((tex): [string, Uint8Array] => [tex.path, tex.bytes]),
+    ...bundle.chunks.map((chunk): [string, Uint8Array] => [chunk.glbPath, chunk.glbBytes]),
+    ...placed.map((id): [string, Uint8Array] => [`structures/${id}.glb`, compiled.get(id)!]),
+  ]);
+  if (bundle.canopyGlbPath && bundle.canopyGlbBytes) {
+    files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
+  }
   const handle = await startLoopbackServer({
     corsMode: 'opaque',
     onRequest: (_req, res, url, cors) => {
-      const bytes = glbs.get(url.pathname.replace(/^\/structures\/|\.glb$/g, ''));
+      const bytes = files.get(url.pathname.replace(/^\/+/, ''));
       res.writeHead(bytes ? 200 : 404, {
         ...cors,
         Connection: 'close',
@@ -138,20 +158,19 @@ const serveStructures = async (glbs: ReadonlyMap<string, Uint8Array>) => {
       res.end(bytes);
     },
   });
-  const urls = Object.fromEntries(
-    [...glbs.keys()].map((id) => [id, `${handle.baseUrl}/structures/${id}.glb`]),
+  const structures = Object.fromEntries(
+    placed.map((id) => [id, `${handle.baseUrl}/structures/${id}.glb`]),
   );
-  return { urls, close: handle.close };
+  return { manifestUrl: `${handle.baseUrl}/${bundle.manifestPath}`, structures, handle };
 };
 
-/** Renders one shot in its own browser against the shared world and structure servers. */
+/** Renders one shot in a started browser against the shared world and structure servers. */
 const renderShot = async (
   browser: ChromeRenderer,
   { width, height, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
 ): Promise<Buffer> => {
-  await browser.start();
   if (lifeShadow) await browser.evaluate('WorldTextureTest.auditLifeShadow()');
   const payload = { ...view, ...servers };
   const frame = (await browser.evaluate(
@@ -162,9 +181,9 @@ const renderShot = async (
 };
 
 /**
- * Compiles a world once and renders every shot from that one build, each in its own
- * browser so the renders run concurrently. `atlasAudit` runs the Thornhold atlas audit on
- * each frame; `lifeShadow` audits resident shadows first. Returns each frame's PNG bytes.
+ * Compiles a world once and renders every shot from that one build, concurrently in up to
+ * SHOT_BROWSERS browsers. `atlasAudit` runs the Thornhold atlas audit on each frame;
+ * `lifeShadow` audits resident shadows first. Returns each frame's PNG bytes.
  */
 export const captureWorldFrames = async (
   file: string,
@@ -182,26 +201,37 @@ export const captureWorldFrames = async (
   const browsers: ChromeRenderer[] = [];
   const closers: (() => Promise<void>)[] = [];
   try {
-    const prepared = prepare(sealObservation({ file }));
-    assert.equal(prepared.product?.kind, 'world');
-    const { world, sourcePath } = prepared.product;
-    const structures = compileStructures(workers, world, sourcePath, prepared.files);
-    structures.catch(() => undefined);
+    // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
     await waitForMeshoptEncoder();
-    // No source files: the structure GLBs come from the workers instead.
-    const server = await startWorldAssetServer(world, sourcePath, []);
-    closers.push(server.close);
-    const structureServer = await serveStructures(await structures);
-    closers.push(structureServer.close);
+    const snapshot = sealObservation({ file });
+    const pkg = snapshot.config.packages[0]!;
+    const sourcePath = joinPackagePath(pkg.root, pkg.manifest.entries[0]!.path);
+    const structures = compileImportedStructures(workers, sourcePath, snapshot.files);
+    structures.catch(() => undefined);
+    const prepared = prepare(snapshot);
+    assert.equal(prepared.product?.kind, 'world');
+    assert.equal(prepared.product.sourcePath, sourcePath);
+    const { world, bundle } = prepared.product;
+    const served = await serveWorld(world, bundle, await structures);
+    closers.push(served.handle.close);
     globals.ASHFOX_OBSERVER_BUNDLE = await bundled;
-    const servers = { manifestUrl: server.manifestUrl, structures: structureServer.urls };
-    return await Promise.all(
-      shots(prepared).map((shot, i) => {
+    const servers = { manifestUrl: served.manifestUrl, structures: served.structures };
+    const planned = shots(prepared);
+    const frames: Buffer[] = new Array(planned.length);
+    // Shots deal round-robin over at most SHOT_BROWSERS browsers; each renders its own in turn.
+    const lanes = Math.min(SHOT_BROWSERS, planned.length);
+    await Promise.all(
+      Array.from({ length: lanes }, async (_, lane) => {
         const browser = new ChromeRenderer();
         browsers.push(browser);
-        return renderShot(browser, shot, servers, i === 0 && options.lifeShadow === true);
+        await browser.start();
+        for (let i = lane; i < planned.length; i += lanes) {
+          const lifeShadow = i === 0 && options.lifeShadow === true;
+          frames[i] = await renderShot(browser, planned[i]!, servers, lifeShadow);
+        }
       }),
     );
+    return frames;
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
     else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
