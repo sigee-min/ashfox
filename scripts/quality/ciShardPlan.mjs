@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import unitTimings from '../tests/unitTimings.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -94,20 +95,31 @@ const runList = (runner, args) => {
   return JSON.parse(result.stdout);
 };
 
-const verifyRunnerShards = (label, runner, profileArgs, total) => {
+/** Measured-time load per shard from the timing manifest the runners pack with. */
+const projectedLoads = (suite, shards) => {
+  const weight = unitTimings.timingWeight(suite);
+  return shards.map((files) => files.reduce((sum, file) => sum + weight(path.join(ROOT, file)), 0));
+};
+
+const verifyRunnerShards = (label, suite, runner, profileArgs, total) => {
   const all = runList(runner, profileArgs);
   const shards = Array.from({ length: total }, (_, i) =>
     runList(runner, [...profileArgs, '--shard', `${i + 1}/${total}`]),
   );
-  return assertExactPartition(label, all, shards);
+  const files = assertExactPartition(label, all, shards);
+  const loads = projectedLoads(suite, shards);
+  const max = Math.max(...loads);
+  const spread = max > 0 ? Math.round(((max - Math.min(...loads)) / max) * 100) : 0;
+  console.log(`${label}: projected LPT load max ${(max / 1000).toFixed(1)} s, spread ${spread}%`);
+  return files;
 };
 
 /** CI self-check: the runners' own shard selection covers every test file exactly once. */
 const verifyShardCoverage = (captureGroups, plan = SHARD_PLAN) => {
   const engineRunner = path.join(ROOT, 'packages/engine-core/run.js');
   const cliRunner = path.join(ROOT, 'apps/cli/run.js');
-  const engine = verifyRunnerShards('engine-core', engineRunner, [], plan.engine);
-  const cli = verifyRunnerShards('CLI core', cliRunner, ['core'], plan.cli);
+  const engine = verifyRunnerShards('engine-core', 'engine-core', engineRunner, [], plan.engine);
+  const cli = verifyRunnerShards('CLI core', 'cli', cliRunner, ['core'], plan.cli);
   const capture = runList(cliRunner, ['capture']);
   if (capture.length !== 1 || captureGroups.length === 0) {
     throw new Error(`capture: expected one capture file and groups, got ${capture.length} files`);

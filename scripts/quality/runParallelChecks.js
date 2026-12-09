@@ -71,6 +71,11 @@ const GROUPS = Object.freeze({
       cmd: process.execPath,
       args: ['scripts/quality/ciShardPlan.test.mjs'],
     },
+    {
+      name: 'ciTimings:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/ciTimings.test.mjs'],
+    },
     { name: 'zeroLegacy', cmd: process.execPath, args: ['scripts/quality/zeroLegacy.js'] },
     {
       name: 'zeroLegacy:test',
@@ -88,6 +93,10 @@ const GROUPS = Object.freeze({
       cmd: process.execPath,
       args: ['scripts/quality/sdkParityEmitted.test.js'],
     },
+  ],
+  deadcode: [
+    { name: 'deadcode', cmd: process.execPath, args: ['scripts/quality/deadcode.js'] },
+    { name: 'deadcode:test', cmd: process.execPath, args: ['scripts/quality/deadcode.test.js'] },
   ],
   release: [
     { name: 'release:validate', cmd: process.execPath, args: ['scripts/release/validate.js'] },

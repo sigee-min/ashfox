@@ -130,7 +130,7 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
   }
-  if (file.startsWith('scripts/quality/products') || file.startsWith('scripts/quality/gltfGate')) {
+  if (file.startsWith('scripts/quality/product') || file.startsWith('scripts/quality/gltfGate')) {
     return { products: true };
   }
   if (file.startsWith('scripts/quality/')) {
