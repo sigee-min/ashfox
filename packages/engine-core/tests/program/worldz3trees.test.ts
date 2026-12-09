@@ -3,10 +3,8 @@ import crypto from 'node:crypto';
 import * as THREE from 'three';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import {
-  atlasTileIndex,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   buildChunkVoxelVolume,
   clearVoxelLocal,
@@ -18,12 +16,13 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
-import { stampWorldTreeBlocks } from '../../src/export/targets/gltf/world/worldTreeBlocks';
+import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorldBundleParallel } from '../../../asset-build/src/node/worldChunkPool';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
-import { compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
@@ -45,6 +44,9 @@ const parseGlbJson = (glb: Uint8Array) => {
 // 1. Verify strict Z^3 integer block-center snapping, cardinal 90° rotation, and scale === 1.
 const SNAP_SRC = `ashfox 1
 world z3_snap_probe {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
   terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
   scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
@@ -75,6 +77,7 @@ assert.equal(rotSeen.size, 4, 'all 4 cardinal rotations (0, 90, 180, 270 deg) ob
 // 2. K=4 (2x2) multi-chunk boundary-straddling test (128x128, chunkSize=64, borders at x=0, z=0).
 const BASE_2X2_SRC = `ashfox 1
 world z3_boundary_2x2 {
+${ALL_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
 }`;
@@ -161,45 +164,33 @@ const buildStampedVol = (ox: number, oz: number) => {
   const scratch = ensureChunkColumnScratch(null, 66 * 66);
   fillChunkColumnScratch(boundaryProd, ox, oz, 1, 64, scratch);
   const vol = buildChunkVoxelVolume(boundaryProd, scratch, ox, oz, 64, 1);
-  const lv = stampWorldTreeBlocks(vol, boundaryProd, scratch);
+  const lv = stampWorldTrees(vol, boundaryProd, scratch);
   propagateVolumeSkyLight(vol, boundaryProd);
   attenuateSkyLightUnderLeaves(vol, lv);
   return { vol, lv };
 };
-
-const DIRT = atlasTileIndex('dirt');
-const OAK_LOG = resolveAnyTileLayer('arch_oak_log');
-const SPRUCE_LOG = resolveAnyTileLayer('arch_timber_frame');
-const BIRCH_LOG = resolveAnyTileLayer('arch_birch_log');
 
 const c00 = buildStampedVol(-64, -64);
 const c10 = buildStampedVol(0, -64);
 const c01 = buildStampedVol(-64, 0);
 const c11 = buildStampedVol(0, 0);
 
-// Dirt under every trunk column + solid species log blocks stamped directly into ChunkVoxelVolume.
-assert.equal(
-  getLayerWorld(c00.vol, -1, oak0Y - 1, -25),
-  DIRT,
-  'oak0 ground block converted to dirt',
-);
-assert.equal(getLayerWorld(c00.vol, -1, oak0Y, -25), OAK_LOG, 'oak0 trunk fused into c_0_0');
-assert.equal(
-  getLayerWorld(c10.vol, 0, pine90Y - 1, -13),
-  DIRT,
-  'pine90 ground block converted to dirt',
-);
-assert.equal(getLayerWorld(c10.vol, 0, pine90Y, -13), SPRUCE_LOG, 'pine90 trunk fused into c_1_0');
-assert.equal(
-  getLayerWorld(c00.vol, -21, birch180Y - 1, -1),
-  DIRT,
-  'birch180 ground block converted to dirt',
-);
-assert.equal(
-  getLayerWorld(c00.vol, -21, birch180Y, -1),
-  BIRCH_LOG,
-  'birch180 trunk fused into c_0_0',
-);
+// Catalog trunks fuse into ChunkVoxelVolume: the anchor column at each placement's ground block
+// holds catalog bark, and the lowest bark of that column stands on solid ground.
+const CATALOG_BARK = new Set(TREE_BARK_BLOCKS.map((b) => resolveAnyTileLayer(b.side)));
+const trunkChecks = [
+  [c00, 'oak_tree', -1, oak0Y, -25],
+  [c10, 'pine_tree', 0, pine90Y, -13],
+  [c00, 'birch_tree', -21, birch180Y, -1],
+] as const;
+for (const [chunk, asset, wx, wy, wz] of trunkChecks) {
+  assert.ok(planTreeStamp(boundaryProd, asset, wx, wz), `${asset} resolves to a catalog plan`);
+  const got = getLayerWorld(chunk.vol, wx, wy, wz);
+  assert.ok(CATALOG_BARK.has(got), `${asset} anchor holds catalog bark (got ${got})`);
+  let y = wy;
+  while (CATALOG_BARK.has(getLayerWorld(chunk.vol, wx, y - 1, wz))) y -= 1;
+  assert.ok(getLayerWorld(chunk.vol, wx, y - 1, wz) >= 0, `${asset} trunk never floats`);
+}
 
 // Cross-chunk leaf & branch continuity: trees straddling x=0 & z=0 stamp leaf blocks into ALL 4 chunks!
 assert.ok(c00.lv.count > 40, 'c_0_0 receives boundary oak/birch/corner leaves');
@@ -234,11 +225,33 @@ const caveVol = buildChunkVoxelVolume(
   64,
   1,
 );
-const caveLv = stampWorldTreeBlocks(caveVol, boundaryProd);
+const caveLv = stampWorldTrees(caveVol, boundaryProd);
 propagateVolumeSkyLight(caveVol, boundaryProd);
-const caveX = -2;
-const caveZ = -25;
-const surfY = groundAt(-1.5, -24.5);
+// Probe the first column under oak0's canopy that holds leaves but no catalog bark at all.
+const shadedOpenColumn = (): readonly [number, number] => {
+  for (let r = 2; r <= 8; r += 1) {
+    for (const [dx, dz] of [
+      [-r, 0],
+      [r, 0],
+      [0, -r],
+      [0, r],
+    ] as const) {
+      const [wx, wz] = [-1 + dx, -25 + dz];
+      const px = wx - caveVol.originX + 1;
+      const pz = wz - caveVol.originZ + 1;
+      const base = (pz * caveVol.stride + px) * caveVol.height;
+      let [leaf, bark] = [false, false];
+      for (let ly = 0; ly < caveVol.height; ly += 1) {
+        leaf ||= caveLv.cells[base + ly]! > 0;
+        bark ||= CATALOG_BARK.has(caveVol.layers[base + ly]! - 1);
+      }
+      if (leaf && !bark) return [wx, wz];
+    }
+  }
+  throw new Error('oak0 canopy shades no bark-free column');
+};
+const [caveX, caveZ] = shadedOpenColumn();
+const surfY = groundAt(caveX + 0.5, caveZ + 0.5);
 const caveLowY = surfY - 3;
 const caveHighY = surfY - 2;
 clearVoxelLocal(caveVol, caveX - caveVol.originX, caveLowY - caveVol.minY, caveZ - caveVol.originZ);
@@ -275,6 +288,7 @@ assert.equal(
 // P1 regression: nature POIs (e.g. oak_tree, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
 const poiWorldSrc = `ashfox 1
 world z3_nature_poi {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
   poi sacred_oak { asset = oak_tree; at = (8, 8); facing = east; scale = 1; }
@@ -327,12 +341,13 @@ const poiProd: WorldProduct = {
 const poiScratch = ensureChunkColumnScratch(null, 66 * 66);
 fillChunkColumnScratch(poiProd, -32, -32, 1, 64, poiScratch);
 const poiVol = buildChunkVoxelVolume(poiProd, poiScratch, -32, -32, 64, 1);
-const poiLv = stampWorldTreeBlocks(poiVol, poiProd, poiScratch);
+const poiLv = stampWorldTrees(poiVol, poiProd, poiScratch);
 const oakPoi = poiProd.pois.find((p) => p.asset === 'oak_tree')!;
 const oakPoiY = Math.round(oakPoi.position[1]);
-assert.equal(
-  getLayerWorld(poiVol, Math.floor(oakPoi.position[0]), oakPoiY, Math.floor(oakPoi.position[2])),
-  OAK_LOG,
+assert.ok(
+  CATALOG_BARK.has(
+    getLayerWorld(poiVol, Math.floor(oakPoi.position[0]), oakPoiY, Math.floor(oakPoi.position[2])),
+  ),
   'nature POI oak_tree trunk must fuse directly into ChunkVoxelVolume',
 );
 assert.ok(

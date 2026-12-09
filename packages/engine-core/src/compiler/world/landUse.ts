@@ -9,6 +9,7 @@ import type {
 import { isPointInPlacement, placementBounds, type PlacementBox } from './footprint';
 import { gridWorldCoord } from './noise';
 import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import { treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
 const WORLD_LAND_USE_KINDS = [
@@ -39,11 +40,11 @@ const LAND_USE_PRIORITY: Readonly<Record<WorldLandUse, number>> = {
   building_footprint: 5,
 };
 
-const TREE_ASSET_RE =
-  /tree|oak|maple|elm|willow|grove|pine|spruce|fir|conifer|cedar|birch|aspen|palm|dead|snag|withered|charred|burnt/i;
-
-/** Canopy/footprint exclusion radius in metres for scatter assets (`tree >= 3.5m`, `shrub >= 1.5m`). */
-export const scatterPropRadius = (asset: string): number => (TREE_ASSET_RE.test(asset) ? 3.5 : 1.5);
+/**
+ * Canopy/footprint exclusion radius in metres for scatter assets: catalog trees reserve half
+ * their `TreeSpeciesMeta` crown spread, every other prop `1.5m`.
+ */
+export const scatterPropRadius = (asset: string): number => treeCrownRadiusM(asset) ?? 1.5;
 
 export const isVillageOrBuildingLandUse = (lu: WorldLandUse): boolean =>
   lu === 'village_yard' ||

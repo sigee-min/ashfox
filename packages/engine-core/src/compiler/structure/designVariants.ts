@@ -2,6 +2,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { StructureParamValue, StructureSourceUnit } from '../../project/structure/contract';
 import { evaluateScalarExpr } from '../../project/structure/expr';
 import { compileStructureUnits } from './compile';
+import { evaluateStructure } from './eval';
 import { resolveOwnStructureDesigns, resolveStructureUnitDesigns } from './designResolve';
 import type { HooksDocument } from '../../hooks/contract';
 import type { StructureAuditEvaluator, StructureGrid, StructureProduct } from './contract';
@@ -65,6 +66,28 @@ const structureDesignVariantUnit = (
   return { ...unit, params };
 };
 
+/** Root-swapped unit maps, one per own `export design` of the entry, in declaration order. */
+const designVariantUnitMaps = (
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, specifier: string) => string,
+): readonly (readonly [string, ReadonlyMap<string, StructureSourceUnit>])[] => {
+  const root = units.get(rootPath);
+  if (!root) return [];
+  const names = structureDesignNames(root);
+  if (names.length === 0) return [];
+  const resolvedRoot = resolveStructureUnitDesigns(units, relative, new Map()).get(rootPath)!;
+  const designs = resolveOwnStructureDesigns(units, rootPath, relative);
+  return names.map((designName) => {
+    const variantUnits = new Map(units);
+    variantUnits.set(
+      rootPath,
+      structureDesignVariantUnit(rootPath, root, resolvedRoot.params, designs, designName),
+    );
+    return [designName, variantUnits] as const;
+  });
+};
+
 /**
  * Compiles every own `designs` variant of one structure entry (for example all growth stages
  * of a `role = tree` species) into its own deterministic product, keyed by design name.
@@ -78,19 +101,8 @@ export const compileStructureDesignVariants = (
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
 ): ReadonlyMap<string, StructureProduct> => {
-  const root = units.get(rootPath);
   const out = new Map<string, StructureProduct>();
-  if (!root) return out;
-  const names = structureDesignNames(root);
-  if (names.length === 0) return out;
-  const resolvedRoot = resolveStructureUnitDesigns(units, relative, new Map()).get(rootPath)!;
-  const designs = resolveOwnStructureDesigns(units, rootPath, relative);
-  for (const designName of names) {
-    const variantUnits = new Map(units);
-    variantUnits.set(
-      rootPath,
-      structureDesignVariantUnit(rootPath, root, resolvedRoot.params, designs, designName),
-    );
+  for (const [designName, variantUnits] of designVariantUnitMaps(rootPath, units, relative)) {
     out.set(
       designName,
       // No evaluated-grid cache: it is keyed by entry path and would return the base grid.
@@ -107,3 +119,20 @@ export const compileStructureDesignVariants = (
   }
   return out;
 };
+
+/**
+ * Evaluates only the voxel grid of every own `designs` variant (no audit, mesh or hooks),
+ * keyed by design name in declaration order; consumers that stamp the blocks elsewhere (world
+ * tree stamping) need nothing more.
+ */
+export const evaluateStructureDesignGrids = (
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  relative: (owner: string, specifier: string) => string,
+): ReadonlyMap<string, StructureGrid> =>
+  new Map(
+    designVariantUnitMaps(rootPath, units, relative).map(([designName, variantUnits]) => [
+      designName,
+      evaluateStructure(rootPath, variantUnits, relative).grid,
+    ]),
+  );

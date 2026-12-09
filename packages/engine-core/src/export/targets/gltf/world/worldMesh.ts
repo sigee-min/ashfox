@@ -40,7 +40,7 @@ import {
   lazySeamRing,
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
-import { stampWorldTreeBlocks } from './worldTreeBlocks';
+import { stampWorldTrees } from './worldTreeStamp';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { stageCoarseFeatures } from './worldCoarseFeatures';
 import { propagateVolumeSkyLight } from './worldVolPyramid';
@@ -139,7 +139,7 @@ const stampFineVolume = (
   stampVolumeTerrainDetails(vol, product, scratch);
   stampWorldArchBlocks(vol, product);
   stampUrbanCurbProfile(vol, scratch);
-  const leafVol = stampWorldTreeBlocks(vol, product, scratch);
+  const leafVol = stampWorldTrees(vol, product, scratch);
   return { vol, leafVol };
 };
 

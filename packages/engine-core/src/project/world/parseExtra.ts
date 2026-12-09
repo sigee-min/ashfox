@@ -297,5 +297,6 @@ export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpe
     hasExplicitY: at.hasY,
     facingDeg: exprs.has('facing') ? readFacingDeg(exprs.get('facing')!, file) : 0,
     scale: exprs.has('scale') ? readPositiveNum(exprs.get('scale')!, file, 'poi scale') : 1,
+    span: stmt.span,
   };
 };

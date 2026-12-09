@@ -41,6 +41,7 @@ const runJson = (...args: string[]) => {
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
   import "../structures/tavern.ashfox" as tavern;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -181,6 +182,13 @@ const runTests = async (): Promise<void> => {
         '  box { from = (0b, 0b, 0b); to = (8b, 0b, 6b); block = stone; }\n' +
         '  place arch.StoneArchway { at = (1b, 1b, 1b); }\n}\n',
       'utf8',
+    );
+
+    const pinePath = path.join(temp, 'assets/structures/trees/scots_pine.ashfox');
+    fs.mkdirSync(path.dirname(pinePath), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, 'showcase/assets/structures/trees/scots_pine.ashfox'),
+      pinePath,
     );
 
     const checkRes = runJson('check', worldPath, '--json', '--no-cache');

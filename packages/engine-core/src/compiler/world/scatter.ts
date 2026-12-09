@@ -17,7 +17,13 @@ import {
 } from './contract';
 import { distToPlacementBox } from './footprint';
 import { isVillageOrBuildingLandUse, landUseAt, scatterPropRadius } from './landUse';
-import { sampleVoxelColumnElevation } from './noise';
+import { hash2d, sampleVoxelColumnElevation } from './noise';
+import {
+  classifyTreeAsset,
+  isTreeAsset,
+  pickTreePaletteSpecies,
+  type TreeSpeciesId,
+} from './treeCatalog';
 
 const distToPolyline = (
   px: number,
@@ -123,8 +129,24 @@ const hitsCaveOpening = (
   return false;
 };
 
-const BLOCK_STAMPED_ASSET_RE =
-  /(?:fallen|dead|mossy)_log|rock|boulder|stone|outcrop|dead|snag|withered|charred|burnt|pine|spruce|fir|conifer|cedar|palm|hedge|bush|shrub|thicket|berry|birch|aspen|tree|oak|maple|elm|willow|grove/i;
+/** Non-tree natural props fused into chunk voxels; catalog trees resolve via `TreeSpeciesMeta`. */
+const NATURAL_PROP_ASSET_RE =
+  /(?:fallen|dead|mossy)_log|rock|boulder|stone|outcrop|hedge|bush|shrub|thicket|berry/i;
+
+const isBlockStampedScatterAsset = (asset: string): boolean =>
+  isTreeAsset(asset) || NATURAL_PROP_ASSET_RE.test(asset);
+
+/** Seeded biome palette draw for `wild_tree` rules: the placed species id, `null` for none. */
+const resolvePlacedAsset = (
+  ctx: ScatterCtx,
+  sx: number,
+  sz: number,
+  biome: WorldBiomeId,
+): string | null => {
+  if (!ctx.palette) return ctx.rule.asset;
+  const u = hash2d(Math.floor(sx), Math.floor(sz), ctx.source.terrain.seed + ctx.rule.seedOffset);
+  return pickTreePaletteSpecies(biome, ctx.palette, u);
+};
 
 const isAvoided = (ctx: ScatterCtx, wx: number, wz: number, hIdx: number): boolean => {
   // Single-authority hard exclusion: r_crown + 0.75m building clearance + village exclusion + cave portals/skylights.
@@ -199,6 +221,8 @@ interface ScatterCtx {
   readonly rule: WorldScatterSpec;
   readonly propRadius: number;
   readonly blockStamped: boolean;
+  /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
+  readonly palette?: readonly TreeSpeciesId[];
   readonly source: WorldSourceUnit;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
@@ -300,7 +324,8 @@ const tryPlaceCandidate = (
   const hIdx = gz * ctx.gridSize + gx;
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
-  if (isAvoided(ctx, sx, sz, hIdx)) return null;
+  const asset = resolvePlacedAsset(ctx, sx, sz, biome);
+  if (asset === null || isAvoided(ctx, sx, sz, hIdx)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
@@ -320,7 +345,7 @@ const tryPlaceCandidate = (
     ) || 0;
   return {
     scatterName: ctx.rule.name,
-    asset: ctx.rule.asset,
+    asset,
     position: [sx, elevation, sz],
     rotationY: (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5),
     scale,
@@ -386,12 +411,14 @@ export const generateWorldScatter = (
   landUse: WorldLandUseMask,
   caves: readonly WorldCompiledCave[] = [],
   cavePortalMask?: Uint8Array,
+  treeSpecies: readonly TreeSpeciesId[] = [],
 ): readonly WorldScatterInstance[] =>
   source.scatters.flatMap((rule) =>
     scatterSingleRule({
       rule,
       propRadius: scatterPropRadius(rule.asset),
-      blockStamped: BLOCK_STAMPED_ASSET_RE.test(rule.asset),
+      blockStamped: isBlockStampedScatterAsset(rule.asset),
+      ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       source,
       settlements,
       roads,

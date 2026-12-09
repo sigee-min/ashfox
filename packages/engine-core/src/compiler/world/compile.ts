@@ -9,7 +9,6 @@ import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type {
-  WorldCompiledCave,
   WorldCompiledSettlement,
   WorldProduct,
   WorldStructureCatalog,
@@ -32,6 +31,9 @@ import {
   type VillageTerrainEnv,
 } from './village';
 import { compileLivingWorldState } from './worldState';
+import { TREE_SPECIES_IDS } from './treeCatalog';
+import { assertWorldTreeImports } from './treeImports';
+import type { WorldTreeCatalog } from './treeVariant';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -73,12 +75,14 @@ const compileBiomesAndScatter = (
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: ReturnType<typeof compileHydrology>,
   sediment: Float32Array,
-  settlements: readonly WorldCompiledSettlement[],
-  roads: ReturnType<typeof compileRoadNetwork>['roads'],
+  feat: Pick<
+    ReturnType<typeof compileWorldFeatures>,
+    'settlements' | 'roads' | 'caves' | 'cavePortalMask'
+  >,
   roadMask: Float32Array,
-  caves: readonly WorldCompiledCave[],
-  cavePortalMask: Uint8Array,
+  trees: WorldTreeCatalog,
 ) => {
+  const { settlements, roads, caves, cavePortalMask } = feat;
   const bio = compileBiomesAndSplatmap(
     macro.heights,
     macro.temperature,
@@ -116,6 +120,7 @@ const compileBiomesAndScatter = (
     landUse,
     caves,
     cavePortalMask,
+    TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
   );
   return { bio, landUse, scatters };
 };
@@ -301,11 +306,9 @@ const compileTerrainLayout = (
     macro,
     hydro,
     sediment,
-    feat.settlements,
-    feat.roads,
+    feat,
     pass.roadMask,
-    feat.caves,
-    feat.cavePortalMask,
+    inputs.trees ?? {},
   );
   const civil = compileWorldCivilBlocks({
     settlements: feat.settlements,
@@ -348,13 +351,26 @@ const serializeWorldStructures = (
   return out;
 };
 
+/** Imported structure and tree catalogs as product fields (each omitted when empty). */
+const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
+  const structures = serializeWorldStructures(inputs.structures);
+  const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
+  return {
+    structures,
+    catalogs: { ...(structures ? { structures } : {}), ...(trees ? { trees } : {}) },
+  };
+};
+
 interface WorldCompileInputs {
   readonly structures: WorldStructureCatalog;
+  /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
+  readonly trees?: WorldTreeCatalog;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
 }
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
+  assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
   const highRelief = hasHighReliefRegion(source.regions);
   const macro = generateMacroTerrain(source, highRelief);
   const sediment = applyTerrainErosion(
@@ -389,12 +405,12 @@ export const compileWorld = (
     compiled.settlements,
     compiled.civil.civilBlocks,
   );
-  const structures = serializeWorldStructures(inputs.structures);
+  const { structures, catalogs } = serializeWorldCatalogs(inputs);
   return {
     kind: 'world',
     id: source.id,
     source,
-    ...(structures ? { structures } : {}),
+    ...catalogs,
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,

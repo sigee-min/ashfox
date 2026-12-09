@@ -291,6 +291,7 @@ const testUniformTerrainTexelDensityAndScatterQa = (): void => {
   const unit = parseWorldSource(
     `ashfox 1
 world texel_probe {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 16; climate = temperate; blend = 0; }
   scatter pines { asset = pine_tree; biome = any; density = 0.5; min_spacing = 6; avoid = [water]; }

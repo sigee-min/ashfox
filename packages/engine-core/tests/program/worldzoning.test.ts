@@ -153,6 +153,7 @@ for (const file of [
 
 const noAvoidSrc = `ashfox 1
 world zoning_noavoid {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   import "../structures/tavern.ashfox" as tavern;
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.25; }

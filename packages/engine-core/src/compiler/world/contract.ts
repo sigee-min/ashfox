@@ -16,6 +16,7 @@ import type {
 import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
+import type { WorldTreeCatalog } from './treeVariant';
 import type {
   WorldCompiledCave,
   WorldCompiledZone,
@@ -172,7 +173,6 @@ export interface WorldStructureRef {
 
 /** Resolved world structure imports keyed by import alias. */
 export type WorldStructureCatalog = ReadonlyMap<string, WorldStructureRef>;
-
 export type WorldPlacementFacing = 0 | 90 | 180 | 270;
 
 export interface WorldPlacementFrame {
@@ -493,6 +493,7 @@ export interface WorldProduct {
   readonly climateOrder: readonly WorldClimate[];
   /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
+  readonly trees?: WorldTreeCatalog;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;
 }

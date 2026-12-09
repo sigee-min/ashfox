@@ -1,5 +1,10 @@
 import type { SourceSpan } from '../source/contract';
-import type { WorldSourceUnit, WorldStructureImport, WorldWaypointRef } from './contract';
+import {
+  TREE_SPECIES_IDS,
+  type WorldSourceUnit,
+  type WorldStructureImport,
+  type WorldWaypointRef,
+} from './contract';
 import { failWorldBounds, failWorldImport } from './parseSpec';
 
 type Xz = readonly [number, number];
@@ -104,6 +109,8 @@ export const validateWorldBounds = (
   }
 };
 
+const TREE_SPECIES_ALIASES: ReadonlySet<string> = new Set(TREE_SPECIES_IDS);
+
 const collectImportAliases = (
   imports: readonly WorldStructureImport[],
   file: string,
@@ -121,7 +128,9 @@ const collectImportAliases = (
 
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
- * consumed by at least one settlement `buildings` entry; every entry must name an imported alias.
+ * consumed by at least one settlement `buildings` entry, unless its alias names a catalog tree
+ * species (`TREE_SPECIES_IDS`), which world tree stamping consumes; every entry must name an
+ * imported alias.
  */
 export const validateStructureImports = (
   imports: readonly WorldStructureImport[],
@@ -139,7 +148,7 @@ export const validateStructureImports = (
     }
   }
   for (const imp of imports) {
-    if (!used.has(imp.alias)) {
+    if (!used.has(imp.alias) && !TREE_SPECIES_ALIASES.has(imp.alias)) {
       failWorldImport(
         file,
         imp.span,

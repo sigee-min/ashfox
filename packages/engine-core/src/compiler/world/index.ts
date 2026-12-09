@@ -5,4 +5,5 @@ export type {
   WorldStructureInteriorProp,
   WorldStructureRef,
 } from './contract';
+export type { WorldTreeCatalog } from './treeVariant';
 export { compileWorld } from './compile';

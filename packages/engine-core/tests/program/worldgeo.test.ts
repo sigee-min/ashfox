@@ -11,6 +11,7 @@ const sha256 = (data: Uint8Array | string): string =>
 
 const FROSTSPIRE_SOURCE = `ashfox 1
 world frostspire_basin {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "./keep.ashfox" as keep;
   import "./smithy.ashfox" as smithy;
   import "./tower.ashfox" as tower;
@@ -99,7 +100,7 @@ world frostspire_basin {
     scale = 1.1;
   }
   scatter pine_woods {
-    asset = alpine_pine;
+    asset = pine_tree;
     biome = [temperate_forest, temperate_grass, tundra];
     density = 0.14;
     min_spacing = 7;
@@ -161,6 +162,7 @@ world bad_bridge {
         parseWorldSource(
           `ashfox 1
 world bad_biome {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   scatter pines { asset = pine_tree; biome = [${guess}]; density = 0.1; }
 }`,
@@ -253,7 +255,7 @@ const testDeterminismAndInvariants = (): void => {
   assert.ok(a.caves[0]!.walkableCells >= 6);
   assert.equal(a.bridges.length, 1);
   assert.equal(a.pois.length, 1);
-  assert.ok(a.scatters.every((s) => s.asset === 'alpine_pine' || s.asset === 'basalt_boulder'));
+  assert.ok(a.scatters.every((s) => s.asset === 'pine_tree' || s.asset === 'basalt_boulder'));
 
   const audit = evaluateWorldAudit(a);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));
@@ -304,6 +306,7 @@ world steep_route {
     parseWorldSource(
       `ashfox 1
 world sparse_128 {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
   scatter pines { asset = pine_tree; biome = any; density = 0.001; min_spacing = 6; avoid = [water]; }
@@ -315,6 +318,7 @@ world sparse_128 {
     parseWorldSource(
       `ashfox 1
 world dense_128 {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
   scatter pines { asset = pine_tree; biome = any; density = 1; min_spacing = 6; avoid = [water]; }
@@ -413,6 +417,7 @@ world poi_slope {
     parseWorldSource(
       `ashfox 1
 world cluster_seed_spacing {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 128u; chunk_size = 64u; seed = 9; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
   scatter sparse_grove {
@@ -443,6 +448,7 @@ world cluster_seed_spacing {
     parseWorldSource(
       `ashfox 1
 world tiny_cluster_spacing {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 128u; chunk_size = 64u; seed = 11; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
   scatter micro_cluster {
@@ -465,6 +471,7 @@ world tiny_cluster_spacing {
     parseWorldSource(
       `ashfox 1
 world cluster_budget {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter bounded_grove {

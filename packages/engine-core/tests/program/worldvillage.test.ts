@@ -43,6 +43,7 @@ const wrapWorld = (
 ): string =>
   `ashfox 1
 world village_probe {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   ${imports}
   terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { ${hydro} } }
   region slope_hills { landform = continent; at = (0, 0); radius = 92; elevation = 48; climate = temperate; blend = 18; ruggedness = 0.55; }

@@ -1,21 +1,13 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { classifyPropAsset, type PropVariant } from './worldPropShapes';
-
-const TREE_CHUNK_MARGIN_M = 8;
-
-/** How a broadleaf was grown: left wild, kept for generations on a green, or pruned for fruit. */
-type TreeHabit = 'wild' | 'grand' | 'fruit';
-
-const treeHabitOf = (asset: string): TreeHabit => {
-  if (asset.startsWith('grand_')) return 'grand';
-  return /apple|pear|cherry|plum/.test(asset) ? 'fruit' : 'wild';
-};
+import { planTreeStamp, treeChunkMarginM, type TreeStampPlan } from './worldTreePlan';
 
 export interface BlockPropEntry {
   readonly asset: string;
-  readonly habit: TreeHabit;
   readonly variant: PropVariant;
+  /** Resolved catalog stamp of a `tree` entry; `null` for every natural prop. */
+  readonly tree: TreeStampPlan | null;
   readonly berries: boolean;
   readonly isDesertRock: boolean;
   readonly bx: number;
@@ -34,11 +26,9 @@ interface WorldScatterChunkIndex {
 
 const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 
-const isBlockStampedVariant = (variant: PropVariant): boolean => variant !== 'marker';
-
 /** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
 export const isBlockStampedAsset = (asset: string): boolean =>
-  !isWorldPropAsset(asset) && isBlockStampedVariant(classifyPropAsset(asset).variant);
+  !isWorldPropAsset(asset) && classifyPropAsset(asset).variant !== 'marker';
 
 const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 => {
   const s = ((Math.round(rotationY / (Math.PI * 0.5)) % 4) + 4) % 4;
@@ -46,21 +36,25 @@ const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 => {
 };
 
 const toBlockPropEntry = (
+  product: WorldProduct,
   asset: string,
   pos: readonly [number, number, number],
   rotationY: number,
 ): BlockPropEntry | null => {
   if (!isBlockStampedAsset(asset)) return null;
   const cls = classifyPropAsset(asset);
+  const [bx, bz] = [Math.floor(pos[0]), Math.floor(pos[2])];
+  const tree = cls.variant === 'tree' ? planTreeStamp(product, asset, bx, bz) : null;
+  if (cls.variant === 'tree' && !tree) return null;
   return {
     asset,
-    habit: treeHabitOf(asset),
     variant: cls.variant,
+    tree,
     berries: cls.berries,
     isDesertRock: cls.variant === 'rock' && /sand|desert|canyon/i.test(asset),
-    bx: Math.floor(pos[0]),
+    bx,
     groundY: Math.round(pos[1]),
-    bz: Math.floor(pos[2]),
+    bz,
     rotSteps: toRotSteps(rotationY),
   };
 };
@@ -71,119 +65,94 @@ const pushMapList = <T>(map: Map<string, T[]>, key: string, item: T): void => {
   else map.set(key, [item]);
 };
 
-const insertEntryAcrossChunks = (
-  entry: BlockPropEntry,
-  half: number,
-  chunkSize: number,
-  chunksPerAxis: number,
-  byChunkWithMargin: Map<string, BlockPropEntry[]>,
+interface IndexBuild {
+  readonly product: WorldProduct;
+  readonly margin: number;
+  readonly half: number;
+  readonly chunkSize: number;
+  readonly chunksPerAxis: number;
+  readonly byChunkWithMargin: Map<string, BlockPropEntry[]>;
+  readonly treeCentersByChunk: Map<string, (readonly [number, number])[]>;
+}
+
+/** Pushes `item` into every chunk whose XZ square lies within `pad` of `[x0, x1] x [z0, z1]`. */
+const insertAcrossChunks = <T>(
+  b: IndexBuild,
+  map: Map<string, T[]>,
+  item: T,
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
 ): void => {
-  const cx0 = Math.max(0, Math.floor((entry.bx - TREE_CHUNK_MARGIN_M + half) / chunkSize));
-  const cx1 = Math.min(
-    chunksPerAxis - 1,
-    Math.floor((entry.bx + 1 + TREE_CHUNK_MARGIN_M + half) / chunkSize),
-  );
-  const cz0 = Math.max(0, Math.floor((entry.bz - TREE_CHUNK_MARGIN_M + half) / chunkSize));
-  const cz1 = Math.min(
-    chunksPerAxis - 1,
-    Math.floor((entry.bz + 1 + TREE_CHUNK_MARGIN_M + half) / chunkSize),
-  );
-  for (let cz = cz0; cz <= cz1; cz += 1) {
-    for (let cx = cx0; cx <= cx1; cx += 1) {
-      pushMapList(byChunkWithMargin, `${cx}:${cz}`, entry);
-    }
+  const lo = (v: number) => Math.max(0, Math.floor((v + b.half) / b.chunkSize));
+  const hi = (v: number) => Math.min(b.chunksPerAxis - 1, Math.floor((v + b.half) / b.chunkSize));
+  for (let cz = lo(z0); cz <= hi(z1); cz += 1) {
+    for (let cx = lo(x0); cx <= hi(x1); cx += 1) pushMapList(map, `${cx}:${cz}`, item);
   }
 };
 
-const insertTreeCenterAcrossChunks = (
-  wx: number,
-  wz: number,
-  half: number,
-  chunkSize: number,
-  chunksPerAxis: number,
-  centers: Map<string, (readonly [number, number])[]>,
-): void => {
-  const pad = 6;
-  const cx0 = Math.max(0, Math.floor((wx - pad + half) / chunkSize));
-  const cx1 = Math.min(chunksPerAxis - 1, Math.floor((wx + pad + half) / chunkSize));
-  const cz0 = Math.max(0, Math.floor((wz - pad + half) / chunkSize));
-  const cz1 = Math.min(chunksPerAxis - 1, Math.floor((wz + pad + half) / chunkSize));
-  const pt: readonly [number, number] = [wx, wz];
-  for (let cz = cz0; cz <= cz1; cz += 1) {
-    for (let cx = cx0; cx <= cx1; cx += 1) pushMapList(centers, `${cx}:${cz}`, pt);
-  }
-};
+/** Understory shade reach (m) of a block prop centre for ground flora. */
+const TREE_CENTER_PAD_M = 6;
 
 const indexBlockPlacement = (
+  b: IndexBuild,
   asset: string,
   pos: readonly [number, number, number],
   rotationY: number,
-  half: number,
-  chunkSize: number,
-  chunksPerAxis: number,
-  byChunkWithMargin: Map<string, BlockPropEntry[]>,
-  treeCentersByChunk: Map<string, (readonly [number, number])[]>,
 ): void => {
-  const entry = toBlockPropEntry(asset, pos, rotationY);
+  const entry = toBlockPropEntry(b.product, asset, pos, rotationY);
   if (!entry) return;
-  insertEntryAcrossChunks(entry, half, chunkSize, chunksPerAxis, byChunkWithMargin);
-  insertTreeCenterAcrossChunks(pos[0], pos[2], half, chunkSize, chunksPerAxis, treeCentersByChunk);
+  const m = b.margin;
+  insertAcrossChunks(
+    b,
+    b.byChunkWithMargin,
+    entry,
+    entry.bx - m,
+    entry.bx + 1 + m,
+    entry.bz - m,
+    entry.bz + 1 + m,
+  );
+  const [wx, wz] = [pos[0], pos[2]];
+  const pad = TREE_CENTER_PAD_M;
+  const pt: readonly [number, number] = [wx, wz];
+  insertAcrossChunks(b, b.treeCentersByChunk, pt, wx - pad, wx + pad, wz - pad, wz + pad);
 };
 
 const buildWorldScatterIndex = (product: WorldProduct): WorldScatterChunkIndex => {
   const hf = product.heightfield;
   const half = hf.size * 0.5;
   const { chunkSize, chunksPerAxis } = hf;
-  const byChunkWithMargin = new Map<string, BlockPropEntry[]>();
+  const b: IndexBuild = {
+    product,
+    margin: treeChunkMarginM(product),
+    half,
+    chunkSize,
+    chunksPerAxis,
+    byChunkWithMargin: new Map(),
+    treeCentersByChunk: new Map(),
+  };
   const exactScattersByChunk = new Map<string, WorldScatterInstance[]>();
-  const treeCentersByChunk = new Map<string, (readonly [number, number])[]>();
   for (const s of product.scatters) {
     const cx = Math.floor((s.position[0] + half) / chunkSize);
     const cz = Math.floor((s.position[2] + half) / chunkSize);
     pushMapList(exactScattersByChunk, `${cx}:${cz}`, s);
-    indexBlockPlacement(
-      s.asset,
-      s.position,
-      s.rotationY,
-      half,
-      chunkSize,
-      chunksPerAxis,
-      byChunkWithMargin,
-      treeCentersByChunk,
-    );
+    indexBlockPlacement(b, s.asset, s.position, s.rotationY);
   }
   for (const p of product.pois) {
-    indexBlockPlacement(
-      p.asset,
-      p.position,
-      (p.facingDeg * Math.PI) / 180,
-      half,
-      chunkSize,
-      chunksPerAxis,
-      byChunkWithMargin,
-      treeCentersByChunk,
-    );
+    indexBlockPlacement(b, p.asset, p.position, (p.facingDeg * Math.PI) / 180);
   }
   for (const st of product.settlements) {
     for (const vp of st.village?.props ?? []) {
-      indexBlockPlacement(
-        vp.asset,
-        vp.position,
-        (vp.facingDeg * Math.PI) / 180,
-        half,
-        chunkSize,
-        chunksPerAxis,
-        byChunkWithMargin,
-        treeCentersByChunk,
-      );
+      indexBlockPlacement(b, vp.asset, vp.position, (vp.facingDeg * Math.PI) / 180);
     }
   }
   return {
     chunkSize,
     half,
-    byChunkWithMargin,
+    byChunkWithMargin: b.byChunkWithMargin,
     exactScattersByChunk,
-    treeCentersByChunk,
+    treeCentersByChunk: b.treeCentersByChunk,
   };
 };
 
@@ -208,7 +177,7 @@ const EMPTY_BLOCK_PROPS: readonly BlockPropEntry[] = [];
 const EMPTY_SCATTERS: readonly WorldScatterInstance[] = [];
 const EMPTY_CENTERS: readonly (readonly [number, number])[] = [];
 
-/** O(1) lookup of all block-stamped trees/shrubs/boulders/logs overlapping chunk `[ox, oz]` (±8m). */
+/** O(1) lookup of all block-stamped trees/shrubs/boulders/logs reaching chunk `[ox, oz]`. */
 export const getChunkBlockProps = (
   product: WorldProduct,
   originX: number,

@@ -11,6 +11,15 @@ world aethelgard_openworld {
   import "../structures/slate_row_house.ashfox" as slate_row_house;
   import "../structures/artisan_shop.ashfox" as artisan_shop;
   import "../structures/homestead.ashfox" as homestead;
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/norway_spruce.ashfox" as norway_spruce;
+  import "../structures/trees/weeping_willow.ashfox" as weeping_willow;
+  import "../structures/trees/savanna_cypress.ashfox" as savanna_cypress;
+  import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
+  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
+  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 232; elevation = 15; zoom = 0.72; width = 960; height = 600; }
@@ -221,21 +230,55 @@ world aethelgard_openworld {
   }
 
   scatter heartland_oaks {
-    asset = oak_tree;
-    biome = [temperate_forest, temperate_grass];
-    density = 0.58;
-    min_spacing = 5.5;
+    asset = english_oak;
+    biome = [temperate_grass];
+    density = 0.18;
+    min_spacing = 11;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 16; count = 6; spacing = 3.6; }
+    cluster { radius = 18; count = 4; spacing = 8.5; }
+  }
+
+  // Heartland woods palette: oak, birch, pine, spruce and maple by TreeSpeciesMeta biome weights.
+  scatter heartland_woods {
+    asset = wild_tree;
+    biome = [temperate_forest];
+    density = 0.32;
+    min_spacing = 8;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 16; count = 5; spacing = 6.5; }
+  }
+
+  scatter meadow_maples {
+    asset = blossom_maple;
+    biome = [temperate_grass];
+    density = 0.06;
+    min_spacing = 12;
+    avoid = [settlements, roads, routes, water, cliffs];
+  }
+
+  scatter river_willows {
+    asset = weeping_willow;
+    biome = [riverbed, temperate_grass];
+    density = 0.05;
+    min_spacing = 14;
+    avoid = [settlements, roads, routes, cliffs];
   }
 
   scatter highland_pines {
-    asset = pine_tree;
-    biome = [temperate_forest, alpine_rock];
-    density = 0.36;
-    min_spacing = 6.5;
+    asset = wild_tree;
+    biome = [alpine_rock];
+    density = 0.24;
+    min_spacing = 8;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 14; count = 5; spacing = 3.8; }
+    cluster { radius = 14; count = 4; spacing = 6.5; }
+  }
+
+  scatter canyon_cypresses {
+    asset = savanna_cypress;
+    biome = [savanna, desert_sand];
+    density = 0.08;
+    min_spacing = 10;
+    avoid = [settlements, roads, routes, water, cliffs];
   }
 
   scatter canyon_boulders {
