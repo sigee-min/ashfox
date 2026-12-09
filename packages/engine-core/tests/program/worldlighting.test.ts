@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
 import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
 import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
@@ -64,7 +65,10 @@ const testShowcaseChunkLighting = (product: WorldProduct): void => {
     for (let x = 0; x < chunksPerAxis; x += 1) {
       const chunk = buildWorldChunkArtifact(product, x, z);
       const label = `${product.id} ${chunk.glbPath}`;
-      assert.ok(chunk.glbBytes.length < 1_500_000, `${label} bytes: ${chunk.glbBytes.length}`);
+      assert.ok(
+        chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES,
+        `${label} bytes: ${chunk.glbBytes.length}`,
+      );
       const bytes = Buffer.from(chunk.glbBytes);
       const doc = JSON.parse(
         bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
@@ -173,6 +177,11 @@ const testCompiledLights = (product: WorldProduct): void => {
     const id = `${settlement.name}/${placement.alias}/${fixture.id}`;
     const worldLight = product.worldState.interiorLights?.find((light) => light.id === id);
     assert.deepEqual(worldLight?.position, placementWorldPoint(placement, fixture.position));
+    const { min, max } = worldLight!.enclosure!;
+    assert.ok(
+      worldLight!.position.every((v, axis) => v >= min[axis]! - 0.01 && v <= max[axis]! + 0.01),
+      `${id} sits inside the room or shell a viewer must stand in for its reserved slot`,
+    );
   }
   assert.ok(product.worldState.sunShafts?.length);
   assert.ok(product.worldState.nightLights.every((light) => light.sourceKind !== 'building'));
@@ -184,6 +193,7 @@ const testThreeLightBudget = (): void => {
   const fixture = (x: number): AshfoxWorldNightLight => ({
     id: String(x),
     sourceKind: 'building',
+    fixture: 'interior',
     position: [x, 0, 0],
     color: '#ffab54',
     radius: 20,
@@ -191,13 +201,17 @@ const testThreeLightBudget = (): void => {
     shadow: true,
     flicker: 0.07,
   });
-  const lighting = createWorldLighting(root, {
-    defaultStage: 'noon',
-    timeStages: [],
-    weatherPresets: [],
-    interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
-    nightLights: [fixture(51)],
-  });
+  const lighting = createWorldLighting(
+    root,
+    {
+      defaultStage: 'noon',
+      timeStages: [],
+      weatherPresets: [],
+      interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
+      nightLights: [fixture(51)],
+    },
+    { maxLights: 8 },
+  );
   const points = () =>
     root
       .getObjectsByProperty('type', 'PointLight')
@@ -211,7 +225,11 @@ const testThreeLightBudget = (): void => {
   camera.position.x = 50;
   lighting.update(camera, 1);
   lighting.update(camera, 1);
-  assert.equal(points().length, 0, 'outdoor light sleeps during daylight');
+  assert.equal(
+    points().filter((point) => point.position.x === 51).length,
+    0,
+    'outdoor light sleeps during daylight',
+  );
   const material = new THREE.MeshStandardMaterial();
   material.userData.ashfoxWindowGlow = [0.85, 0.3, 0.08];
   const window = new THREE.Mesh(new THREE.BufferGeometry(), material);
@@ -219,10 +237,11 @@ const testThreeLightBudget = (): void => {
   assert.equal(window.material.emissive.r, 0);
   lighting.setStage('night');
   lighting.update(camera, 1);
-  assert.equal(points().length, 1);
-  assert.ok(points()[0]!.intensity > 30);
-  assert.ok(points()[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
-  assert.ok(points()[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
+  const outdoor = points().filter((point) => point.position.x === 51);
+  assert.equal(outdoor.length, 1, 'the outdoor lantern wakes at night');
+  assert.ok(outdoor[0]!.intensity > 30);
+  assert.ok(outdoor[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
+  assert.ok(outdoor[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
   assert.equal(window.material.emissive.r, 0.85);
   assert.equal(material.emissive.r, 0, 'shared template state stays independent');
   lighting.dispose();

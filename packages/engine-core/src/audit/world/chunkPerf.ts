@@ -23,7 +23,7 @@ interface ParsedChunkGltf {
 
 const FLOAT32 = 5126;
 const QUANTIZED_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
-const MAX_CHUNK_GLB_BYTES = 1536 * 1024;
+export const MAX_CHUNK_GLB_BYTES = 1536 * 1024;
 
 const parseGlbJson = (bytes: Uint8Array): ParsedChunkGltf => {
   const parsed = parseGlbContainer<ParsedChunkGltf>(bytes);

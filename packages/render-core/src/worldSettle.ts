@@ -6,7 +6,10 @@ import {
   initPartTextures,
 } from '../../../library/sdk/three/v185/worldFlora';
 import { getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
-import type { AshfoxWorldNightLight } from '../../../library/sdk/three/v185/worldTypes';
+import type {
+  AshfoxWorldLightEnclosure,
+  AshfoxWorldNightLight,
+} from '../../../library/sdk/three/v185/worldTypes';
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
 
 const INTERIOR_PROP_CULL_M = 64;
@@ -114,6 +117,91 @@ const isMountedFixture = (value: unknown): value is MountedFixture => {
   );
 };
 
+type Vec3 = readonly [number, number, number];
+
+/** A box in the structure output frame (`.structure.json` bounds and zones). */
+interface FrameBox {
+  readonly from: Vec3;
+  readonly to: Vec3;
+}
+
+const isVec3 = (value: unknown): value is Vec3 =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  value.every((component: unknown) => typeof component === 'number' && Number.isFinite(component));
+
+const frameBox = (from: unknown, to: unknown): FrameBox | null =>
+  isVec3(from) && isVec3(to) ? { from, to } : null;
+
+const boxHolds = ({ from, to }: FrameBox, [x, y, z]: Vec3): boolean =>
+  x >= Math.min(from[0], to[0]) &&
+  x <= Math.max(from[0], to[0]) &&
+  y >= Math.min(from[1], to[1]) &&
+  y <= Math.max(from[1], to[1]) &&
+  z >= Math.min(from[2], to[2]) &&
+  z <= Math.max(from[2], to[2]);
+
+const boxVolume = ({ from, to }: FrameBox): number =>
+  Math.abs((to[0] - from[0]) * (to[1] - from[1]) * (to[2] - from[2]));
+
+/** A declared zone of a `.structure.json`; any zone not marked `enclosed: false` is enclosed. */
+interface FrameZone {
+  readonly box: FrameBox;
+  readonly enclosed: boolean;
+}
+
+/** Declared zones (smallest first) and the building shell a runtime-mounted fixture may sit in. */
+const fixtureZones = (playable: object): { zones: FrameZone[]; shell: FrameBox | null } => {
+  const meta = playable as {
+    zones?: unknown;
+    bounds?: { min?: unknown; max?: unknown };
+  };
+  const zones = (Array.isArray(meta.zones) ? meta.zones : [])
+    .map((zone: unknown): FrameZone | null => {
+      if (typeof zone !== 'object' || zone === null) return null;
+      const { from, to, enclosed } = zone as {
+        from?: unknown;
+        to?: unknown;
+        enclosed?: unknown;
+      };
+      const box = frameBox(from, to);
+      return box ? { box, enclosed: enclosed !== false } : null;
+    })
+    .filter((zone): zone is FrameZone => zone !== null)
+    .sort((a, b) => boxVolume(a.box) - boxVolume(b.box));
+  return { zones, shell: frameBox(meta.bounds?.min, meta.bounds?.max) };
+};
+
+/**
+ * World box a viewer must stand in for a runtime-mounted fixture's reserved indoor slot — the
+ * runtime twin of the compiler's `lightEnclosure`. The smallest declared zone holding the fixture
+ * decides first: an open zone (a porch) gives no enclosure, so the fixture ranks like any outdoor
+ * light, and an enclosed zone bounds it. Only a fixture in no zone falls back to the building
+ * shell; one outside the shell too, or a meta without bounds, gets no enclosure.
+ */
+const placedEnclosure = (
+  matrix: THREE.Matrix4,
+  local: Vec3,
+  zones: readonly FrameZone[],
+  shell: FrameBox | null,
+): AshfoxWorldLightEnclosure | undefined => {
+  const zone = zones.find(({ box }) => boxHolds(box, local));
+  if (zone && !zone.enclosed) return undefined;
+  const box = zone?.box ?? shell;
+  if (!box || !boxHolds(box, local)) return undefined;
+  const world = new THREE.Box3();
+  for (let corner = 0; corner < 8; corner += 1) {
+    world.expandByPoint(
+      new THREE.Vector3(
+        corner & 1 ? box.to[0] : box.from[0],
+        corner & 2 ? box.to[1] : box.from[1],
+        corner & 4 ? box.to[2] : box.from[2],
+      ).applyMatrix4(matrix),
+    );
+  }
+  return { min: world.min.toArray(), max: world.max.toArray() };
+};
+
 const registerMountedFixtures = (
   holder: THREE.Group,
   placement: SettlementPlacement,
@@ -130,19 +218,23 @@ const registerMountedFixtures = (
   )
     return;
   holder.updateMatrix();
+  const { zones, shell } = fixtureZones(playable);
   const lights: AshfoxWorldNightLight[] = playable.lights
     .filter(isMountedFixture)
     .map((fixture) => {
       const point = new THREE.Vector3(...fixture.position).applyMatrix4(holder.matrix);
       const hearth = fixture.kind === 'hearth';
+      const enclosure = placedEnclosure(holder.matrix, fixture.position, zones, shell);
       return {
         id: `${placement.settlement}/${placement.alias}/${fixture.id}`,
         sourceKind: 'building',
+        fixture: 'interior',
         position: [point.x, point.y, point.z],
         color: fixture.color,
         intensity: fixture.intensity,
         radius: fixture.radius,
         ...(hearth ? { shadow: true, flicker: 0.1 } : {}),
+        ...(enclosure ? { enclosure } : {}),
       };
     });
   lighting.addInteriorLights(lights);

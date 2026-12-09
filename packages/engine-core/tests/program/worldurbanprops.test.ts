@@ -15,7 +15,7 @@ import {
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/village/regime';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
-import { resolveUrbanNightLightProfile } from '../../src/compiler/world/worldState';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';

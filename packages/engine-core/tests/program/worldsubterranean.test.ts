@@ -223,6 +223,13 @@ world sub_river_guard {
     caveLights.some((l) => l.color === '#ff9d47') && caveLights.some((l) => l.color === '#e6f2ff'),
     'mine torch (#ff9d47) and bored_tunnel strip (#e6f2ff) fixtures exported',
   );
+  for (const { id, position, enclosure } of caveLights) {
+    assert.ok(
+      enclosure &&
+        position.every((v, axis) => v >= enclosure.min[axis]! && v <= enclosure.max[axis]!),
+      `${id} encloses the cave stretch it lights`,
+    );
+  }
   const bundle = buildWorldGltfBundle(profProd);
   const subChunk = bundle.chunks.find((c) => c.meta.subBinPath);
   assert.ok(subChunk && subChunk.subBinBytes, 'cave chunks emit sparse .sub.bin sidecars');

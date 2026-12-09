@@ -38,7 +38,7 @@ const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): 
     assert.ok(propCount(prod, name, kind) > 0, `${name} places ${kind}`);
   }
   const lamps = propCount(prod, name, 'lantern');
-  assert.ok(lamps >= 3 && lamps <= 20, `${name} lights corners, not a lamp grid (${lamps})`);
+  assert.ok(lamps >= 4 && lamps <= 64, `${name} lights its plaza and streets (${lamps})`);
   const centers = ['well', 'fountain', 'hearth'].map((k) => propCount(prod, name, k));
   assert.equal(
     centers.reduce((a, b) => a + b, 0),
@@ -71,8 +71,9 @@ const testShowcaseVillages = (): void => {
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
-    const { positions, indices } = buildProceduralPropBundle(asset).trunk;
-    assert.ok(indices.length > 0, `${asset} has geometry`);
+    const { trunk, glow } = buildProceduralPropBundle(asset);
+    assert.ok(trunk.indices.length > 0, `${asset} has geometry`);
+    const positions = [...trunk.positions, ...glow.positions];
     const [halfX, halfZ] = WORLD_PROP_CATALOG[asset].half;
     for (let i = 0; i < positions.length; i += 3) {
       const [x, z] = [Math.abs(positions[i]!), Math.abs(positions[i + 2]!)];

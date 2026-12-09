@@ -9,10 +9,18 @@ import {
   collectStandingProps,
   isInstancedWorldProp,
   resolvePropBundle,
+  resolvePropVariant,
   type InstancedWorldProp,
 } from './worldScatterBatch';
 
 export { collectStandingProps, isInstancedWorldProp, type InstancedWorldProp };
+
+/** Indices of the chunk's opaque `world_scatter` and self-lit `world_scatter_emissive` materials. */
+export interface ScatterMaterialSlots {
+  readonly solid: number;
+  /** `-1` when no prop in the chunk carries glow faces. */
+  readonly emissive: number;
+}
 
 const zeroUv1 = (vertCount: number): Float32Array => new Float32Array(vertCount * 2);
 
@@ -64,6 +72,7 @@ export const computeLocalPropBox = (asset: WorldPropAsset): LocalBox => {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   expandPositions(bundle.trunk.positions, lo, hi);
+  expandPositions(bundle.glow.positions, lo, hi);
   const box: LocalBox = [lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]];
   localBoxCache.set(asset, box);
   return box;
@@ -116,4 +125,33 @@ export const buildScatterMaterial = (
     roughnessFactor: 1,
   },
   normalTexture: { index: atlas.normal, scale: 1 },
+});
+
+/**
+ * Stage-driven emissive gain the SDK applies to `world_scatter_emissive`: lanterns, LED heads
+ * and neon read as lit at night and dusk and fall back to a faint glaze at noon.
+ */
+const SCATTER_LAMP_GLOW = {
+  night: 2.6,
+  golden_hour: 1.35,
+  dawn: 0.45,
+  noon: 0.15,
+} as const;
+
+/** Whether a placed prop carries self-lit `prop_glass_glow` faces. */
+export const hasScatterGlow = (inst: InstancedWorldProp): boolean =>
+  resolvePropBundle(inst.asset, resolvePropVariant(inst)).glow.indices.length > 0;
+
+/**
+ * The self-lit twin of `world_scatter`. It reuses the chunk atlas (the base-colour tile doubles
+ * as the emissive map) and the vertex colours tint it, so no texture is added.
+ */
+export const buildScatterEmissiveMaterial = (
+  atlas: ChunkAtlasTextureIndices = CHUNK_ATLAS_TEXTURE_INDICES,
+): GltfMaterial => ({
+  ...buildScatterMaterial(atlas),
+  name: 'world_scatter_emissive',
+  emissiveTexture: { index: atlas.baseColor },
+  emissiveFactor: [1, 1, 1],
+  extras: { ashfoxLampGlow: { ...SCATTER_LAMP_GLOW } },
 });

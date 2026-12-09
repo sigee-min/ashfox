@@ -20,37 +20,41 @@ interface ResolvedStageBloom {
   readonly bloomThreshold: number;
 }
 
+/** Night and golden-hour bloom floors (strength) and ceilings (threshold) per world family. */
+const STAGE_BLOOM: Readonly<
+  Record<'urban' | 'medieval', Readonly<Record<string, ResolvedStageBloom>>>
+> = {
+  urban: {
+    night: { bloomStrength: 0.34, bloomThreshold: 0.82 },
+    golden_hour: { bloomStrength: 0.2, bloomThreshold: 1.05 },
+  },
+  medieval: {
+    night: { bloomStrength: 0.28, bloomThreshold: 0.9 },
+    golden_hour: { bloomStrength: 0.2, bloomThreshold: 1.05 },
+  },
+};
+
 /**
  * Resolves single-pass bloom threshold and strength for the active diurnal stage.
- * Daytime concrete keeps the default high threshold/low strength; night stages gain
- * controlled halation for high-emissive neon signs and lit shopfronts.
+ * Daytime keeps the grade's high threshold/low strength; night and golden hour gain controlled
+ * halation so lamp heads, hearths, neon signs and lit shopfronts bloom in every world family.
  */
 export function resolvePostBloomForStage(
   spec: Pick<typeof SDK_DEFAULT_GRADE_SPEC, 'bloomStrength' | 'bloomThreshold'>,
   stage?: string,
   urban = false,
 ): ResolvedStageBloom {
-  if (!urban) {
+  const table = STAGE_BLOOM[urban ? 'urban' : 'medieval'];
+  const floor = stage && Object.hasOwn(table, stage) ? table[stage] : undefined;
+  if (!floor) {
     return {
       bloomStrength: spec.bloomStrength,
       bloomThreshold: spec.bloomThreshold,
     };
   }
-  if (stage === 'night') {
-    return {
-      bloomStrength: Math.max(spec.bloomStrength, 0.34),
-      bloomThreshold: Math.min(spec.bloomThreshold, 0.82),
-    };
-  }
-  if (stage === 'golden_hour') {
-    return {
-      bloomStrength: Math.max(spec.bloomStrength, 0.2),
-      bloomThreshold: Math.min(spec.bloomThreshold, 1.05),
-    };
-  }
   return {
-    bloomStrength: spec.bloomStrength,
-    bloomThreshold: spec.bloomThreshold,
+    bloomStrength: Math.max(spec.bloomStrength, floor.bloomStrength),
+    bloomThreshold: Math.min(spec.bloomThreshold, floor.bloomThreshold),
   };
 }
 

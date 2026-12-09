@@ -454,7 +454,7 @@ const run = (): void => {
       meshes,
       nodes,
       [0, 1, 2],
-      0,
+      { solid: 0, emissive: -1 },
       true,
     );
     assert.equal(res.usesInstancing, false, 'sloped wires must coalesce rather than GPU-instance');

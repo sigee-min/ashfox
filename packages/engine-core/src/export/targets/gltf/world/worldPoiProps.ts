@@ -4,14 +4,16 @@ import { MAT, box, pair, row, voxels } from './worldPropKit';
 /** Voxel edge of the authored stand-ins: two model units, so parts keep their modelled sizes. */
 const MODEL_VOXEL_M = 0.125;
 
-/** `wall_lantern`'s bracket and caged lamp, carried on a post so it also stands in the open. */
+/**
+ * `wall_lantern`'s bracket and 3x4x2 caged lamp (centred 1.875 m up), carried on a post so it
+ * also stands in the open. The cage is open below so its light is not shadowed by the fixture.
+ */
 export const buildWallLantern = (): VoxelGrid =>
   voxels(MODEL_VOXEL_M, [
-    box(MAT.darkWood, [0, 0, -1], [0, 16, -1]),
-    box(MAT.iron, [-1, 16, -1], [1, 16, 1]),
-    box(MAT.iron, [0, 17, 0]),
-    box(MAT.iron, [-1, 12, 0], [1, 12, 1]),
-    box(MAT.glow, [-1, 13, 0], [1, 15, 1]),
+    box(MAT.darkWood, [0, 0, -1], [0, 18, -1]),
+    box(MAT.iron, [0, 18, 0], [0, 18, 1]),
+    box(MAT.iron, [-1, 17, 0], [1, 17, 1]),
+    box(MAT.glow, [-1, 13, 0], [1, 16, 1]),
   ]);
 
 /** `town_signpost`: stone plinth, oak mast, two opposed finger boards with crimson tips. */

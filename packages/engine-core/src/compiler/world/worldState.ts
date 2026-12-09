@@ -18,7 +18,13 @@ import type {
   WorldStructureRef,
 } from './contract';
 import type { WorldSunShaft } from './contractWorldEnv';
+import {
+  buildPropGlowLight,
+  buildUrbanNightLight,
+  resolveUrbanNightLightProfile,
+} from './fixtureLights';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
+import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
@@ -56,126 +62,12 @@ const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
   },
 ];
 
-const NEON_COLORS = ['#2ef2ff', '#ff4fd8', '#ffae33'] as const;
-const STREETLIGHT_COLORS = ['#eef4ff', '#ffe6be'] as const;
-
-interface UrbanLightProfile {
-  readonly color: string;
-  readonly radius: number;
-  readonly intensity: number;
-  readonly yOffset: number;
-  readonly flicker: number;
-  readonly shadow: boolean;
-}
-
-const hashUrbanLightKey = (id: string, pos: readonly [number, number, number]): number => {
-  let h =
-    (Math.round(pos[0] * 4) * 374761393 +
-      Math.round(pos[1] * 4) * 668265263 +
-      Math.round(pos[2] * 4) * 2147483647) |
-    0;
-  for (let i = 0; i < id.length; i += 1) {
-    h = (Math.imul(h ^ id.charCodeAt(i), 16777619) | 0) >>> 0;
-  }
-  return h >>> 0;
-};
-
-/** Resolves a deterministic colored urban night point-light profile for modern props/POIs. */
-export const resolveUrbanNightLightProfile = (
-  asset: string,
-  kind: string,
-  pos: readonly [number, number, number],
-  id: string,
-): UrbanLightProfile | null => {
-  const key = asset || kind;
-  const h = hashUrbanLightKey(id, pos);
-  if (key === 'modern_streetlight' || kind === 'modern_streetlight') {
-    return {
-      color: STREETLIGHT_COLORS[h % STREETLIGHT_COLORS.length]!,
-      radius: 14,
-      intensity: 44,
-      yOffset: 4.2,
-      flicker: 0,
-      shadow: true,
-    };
-  }
-  if (key === 'modern_bollard' || kind === 'bollard') {
-    return {
-      color: '#ffe6be',
-      radius: 7,
-      intensity: 18,
-      yOffset: 0.95,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  if (
-    key === 'neon_sign_vertical' ||
-    key === 'neon_sign_horizontal' ||
-    kind === 'neon_sign_vertical' ||
-    kind === 'neon_sign_horizontal'
-  ) {
-    return {
-      color: NEON_COLORS[h % NEON_COLORS.length]!,
-      radius: 12,
-      intensity: 34,
-      yOffset: 3.2,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  if (key === 'vending_machine' || kind === 'vending_machine') {
-    return {
-      color: NEON_COLORS[h % NEON_COLORS.length]!,
-      radius: 9,
-      intensity: 26,
-      yOffset: 1.4,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  return null;
-};
-
-const buildUrbanNightLight = (
-  id: string,
-  pos: readonly [number, number, number],
-  urban: UrbanLightProfile,
-): WorldNightLight => ({
-  id,
-  sourceKind: 'poi',
-  position: [round2(pos[0]), round2(pos[1] + urban.yOffset), round2(pos[2])],
-  color: urban.color,
-  radius: urban.radius,
-  intensity: urban.intensity,
-  ...(urban.shadow ? { shadow: true } : {}),
-  flicker: urban.flicker,
-});
-
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
     if (!prop.emitsLight) continue;
     const id = `light_${s.name}_${prop.id}`;
     const urban = resolveUrbanNightLightProfile(prop.asset, prop.kind, prop.position, prop.id);
-    if (urban) {
-      lights.push(buildUrbanNightLight(id, prop.position, urban));
-      continue;
-    }
-    const isHearth = prop.kind === 'hearth';
-    lights.push({
-      id,
-      sourceKind: 'poi',
-      position: [
-        round2(prop.position[0]),
-        round2(prop.position[1] + 2.2),
-        round2(prop.position[2]),
-      ],
-      color: isHearth ? '#ff9d47' : '#ffd28a',
-      radius: isHearth ? 16 : 11,
-      intensity: isHearth ? 62 : 38,
-      shadow: true,
-      ...(isHearth ? { flicker: 0.08 } : {}),
-    });
+    lights.push(urban ? buildUrbanNightLight(id, prop, urban) : buildPropGlowLight(id, prop));
   }
 };
 
@@ -205,12 +97,13 @@ const appendLandmarkAndPoiLights = (
     if (!emitsLight) continue;
     const urban = resolveUrbanNightLightProfile(poi.asset, poi.asset, poi.position, poi.name);
     if (urban) {
-      lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi.position, urban));
+      lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
       continue;
     }
     lights.push({
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',
+      fixture: 'accent',
       position: [round2(poi.position[0]), round2(poi.position[1] + 2.2), round2(poi.position[2])],
       color: '#ffd28a',
       radius: 10,
@@ -222,6 +115,7 @@ const appendLandmarkAndPoiLights = (
     lights.push({
       id: `light_lm_${lm.name}`,
       sourceKind: 'landmark',
+      fixture: 'beacon',
       position: [round2(lm.position[0]), round2(lm.peakY), round2(lm.position[2])],
       color: '#ffe09c',
       radius: 42,
@@ -251,17 +145,14 @@ const INWARD: Readonly<Record<string, Vec3>> = {
 const appendSunShafts = (
   shafts: WorldSunShaft[],
   placement: WorldCompiledPlacement,
-  grid: NonNullable<WorldStructureRef['grid']>,
+  grid: StructureGrid,
 ): void => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
   for (const room of grid.interiors ?? []) {
     const walls = new Map(room.input.openings.map((opening) => [opening.id, opening.wall]));
-    const a = point(room.input.bounds_from);
-    const [x, y, z] = room.input.bounds_to;
-    const b = point([x + 1, y + 1, z + 1]);
-    const roomMin: Vec3 = [Math.min(a[0], b[0]), a[1] + 1, Math.min(a[2], b[2])];
-    const roomMax: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+    const { min, max: roomMax } = placedBox(placement, roomFrameBox(grid, room));
+    const roomMin: Vec3 = [min[0], min[1] + 1, min[2]];
     for (const shaft of room.sun_shafts) {
       const wall = walls.get(shaft.opening_id);
       if (!wall) continue;
@@ -283,31 +174,34 @@ const localStructureLights = (ref: WorldStructureRef): LitBuilding['lights'] => 
   return computeStructureLighting(ref.grid, blocks).lights;
 };
 
+/** Flame flicker of a structure light by kind; modern urban settlements hold every light steady. */
+const STRUCTURE_LIGHT_FLICKER: Readonly<Record<string, number>> = {
+  hearth: 0.1,
+  torch: 0.045,
+  emissive_prop: 0.045,
+};
+
 const placeStructureLights = (
   prefix: string,
-  placement: WorldCompiledPlacement,
-  descriptors: ReturnType<typeof localStructureLights>,
+  { placement, grid, lights: descriptors }: LitBuilding,
   out: WorldNightLight[],
   modernUrban: boolean,
 ): void => {
   for (const light of descriptors) {
     const key = light.kind === 'hearth';
-    const flicker = modernUrban
-      ? 0
-      : key
-        ? 0.1
-        : light.kind === 'torch' || light.kind === 'emissive_prop'
-          ? 0.045
-          : 0;
+    const enclosure = lightEnclosure(grid, placement, light.position);
+    const flicker = modernUrban ? 0 : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
     out.push({
       id: `${prefix}/${light.id}`,
       sourceKind: 'building',
+      fixture: 'interior',
       position: placementWorldPoint(placement, light.position),
       color: light.color,
       intensity: light.intensity,
       radius: light.radius,
       ...(key ? { shadow: true } : {}),
       ...(flicker ? { flicker } : {}),
+      ...(enclosure ? { enclosure } : {}),
     });
   }
 };
@@ -335,10 +229,10 @@ const collectStructureLighting = (
   const sunShafts: WorldSunShaft[] = [];
   for (const settlement of settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
-    for (const { placement, grid, lights } of buildingsOf(settlement)) {
-      const prefix = `${settlement.name}/${placement.alias}`;
-      placeStructureLights(prefix, placement, lights, interiorLights, modernUrban);
-      appendSunShafts(sunShafts, placement, grid);
+    for (const building of buildingsOf(settlement)) {
+      const prefix = `${settlement.name}/${building.placement.alias}`;
+      placeStructureLights(prefix, building, interiorLights, modernUrban);
+      appendSunShafts(sunShafts, building.placement, building.grid);
     }
   }
   return {
@@ -380,7 +274,7 @@ export const compileLivingWorldState = (
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...collectStructureLighting(settlements, buildingsOf),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
-    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 16 } : {}),
+    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };
 };

@@ -33,8 +33,19 @@ export interface PropGeometry {
   readonly indices: readonly number[];
 }
 
+/** A prop's opaque faces (`trunk`) and its self-lit `prop_glass_glow` faces (`glow`, maybe empty). */
 export interface PropGeometryBundle {
   readonly trunk: PropGeometry;
+  readonly glow: PropGeometry;
+}
+
+/** The surface role whose faces light themselves and draw as `world_scatter_emissive`. */
+const PROP_GLOW_ROLE: PropSurfaceRole = 'prop_glass_glow';
+
+/** Opaque and emissive drafts of one grid; faces route by their cell's role. */
+interface PropMeshDrafts {
+  readonly trunk: PropMeshDraft;
+  readonly glow: PropMeshDraft;
 }
 
 const DIRECTIONAL_ROLES: ReadonlySet<PropSurfaceRole> = new Set<PropSurfaceRole>([
@@ -238,7 +249,7 @@ const markSliceQuad = (
 };
 
 const greedyMergeSlice = (
-  draft: PropMeshDraft,
+  drafts: PropMeshDrafts,
   sliceMap: ReadonlyMap<number, FaceCellEntry>,
   face: FaceSpec,
   slice: number,
@@ -251,6 +262,7 @@ const greedyMergeSlice = (
     if (start.visited) continue;
     const [w, h] = measureSliceSpan(sliceMap, start, steps);
     markSliceQuad(sliceMap, start.cu, start.cv, w, h);
+    const draft = start.role === PROP_GLOW_ROLE ? drafts.glow : drafts.trunk;
     emitGreedyQuad(draft, face, slice, start, w, h, voxelSizeM);
   }
 };
@@ -290,22 +302,24 @@ const sortedVoxelKeys = (grid: VoxelGrid): Uint32Array => {
   return keys;
 };
 
-const buildVoxelMeshDraft = (grid: VoxelGrid): PropMeshDraft => {
-  const draft: PropMeshDraft = {
-    positions: [],
-    normals: [],
-    uvs: [],
-    indices: [],
-    colors: createVertexColorWriter(4),
-  };
+const createMeshDraft = (): PropMeshDraft => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  indices: [],
+  colors: createVertexColorWriter(4),
+});
+
+const buildVoxelMeshDrafts = (grid: VoxelGrid): PropMeshDrafts => {
+  const drafts: PropMeshDrafts = { trunk: createMeshDraft(), glow: createMeshDraft() };
   const keys = sortedVoxelKeys(grid);
   for (const face of VOXEL_FACES) {
     const slices = collectFaceSlices(grid, keys, face);
     for (const slice of [...slices.keys()].sort((a, b) => a - b)) {
-      greedyMergeSlice(draft, slices.get(slice)!, face, slice, grid.size);
+      greedyMergeSlice(drafts, slices.get(slice)!, face, slice, grid.size);
     }
   }
-  return draft;
+  return drafts;
 };
 
 const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
@@ -316,9 +330,14 @@ const finishPropDraft = (draft: PropMeshDraft): PropGeometry => ({
   indices: draft.indices,
 });
 
-/** Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging. */
-export const meshVoxelGrid = (grid: VoxelGrid): PropGeometry =>
-  finishPropDraft(buildVoxelMeshDraft(grid));
+/**
+ * Meshes exposed voxel faces via AO-preserving 2D coplanar greedy quad merging, keeping
+ * `prop_glass_glow` faces apart so they can draw with the emissive scatter material.
+ */
+export const meshVoxelGrid = (grid: VoxelGrid): PropGeometryBundle => {
+  const drafts = buildVoxelMeshDrafts(grid);
+  return { trunk: finishPropDraft(drafts.trunk), glow: finishPropDraft(drafts.glow) };
+};
 
 const bundleCache = new Map<string, PropGeometryBundle>();
 
@@ -330,7 +349,7 @@ export const buildProceduralPropBundle = (
   const key = variant === 0 ? asset : `${asset}#${variant}`;
   const cached = bundleCache.get(key);
   if (cached) return cached;
-  const bundle: PropGeometryBundle = { trunk: meshVoxelGrid(buildWorldPropGrid(asset, variant)) };
+  const bundle = meshVoxelGrid(buildWorldPropGrid(asset, variant));
   bundleCache.set(key, bundle);
   return bundle;
 };

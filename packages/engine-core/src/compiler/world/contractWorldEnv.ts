@@ -30,15 +30,32 @@ export interface WorldWeatherPresetSpec {
   readonly precipIntensity: number;
 }
 
+/**
+ * What a night light is, so a runtime with a limited light pool can rank it: street lamps,
+ * hearths and beacons light the open world; neon signs and small accents add colour; interior
+ * and cave lights matter mostly from inside.
+ */
+export type WorldLightFixture =
+  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
+
+/** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
+export interface WorldLightEnclosure {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
 export interface WorldNightLight {
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
+  readonly fixture: WorldLightFixture;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
   readonly flicker?: number;
   readonly shadow?: boolean;
+  /** Interior and cave lights only: a light pool reserves them for a viewer inside this box. */
+  readonly enclosure?: WorldLightEnclosure;
 }
 
 export interface WorldSunShaft {

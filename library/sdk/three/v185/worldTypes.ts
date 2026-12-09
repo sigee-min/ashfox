@@ -72,15 +72,28 @@ export interface AshfoxWorldWeatherPreset {
   readonly precipIntensity: number;
 }
 
+/** Fixture class the light pool ranks a night light by. */
+export type AshfoxWorldLightFixture =
+  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
+
+/** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
+export interface AshfoxWorldLightEnclosure {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
 export interface AshfoxWorldNightLight {
   readonly id: string;
   readonly sourceKind: string;
+  readonly fixture: AshfoxWorldLightFixture;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
   readonly flicker?: number;
   readonly shadow?: boolean;
+  /** Interior and cave lights only: the pool reserves them for a viewer inside this box. */
+  readonly enclosure?: AshfoxWorldLightEnclosure;
 }
 
 type WorldLightingVector = readonly [number, number, number];

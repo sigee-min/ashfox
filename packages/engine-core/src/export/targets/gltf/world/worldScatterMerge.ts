@@ -2,7 +2,13 @@ import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { PropGeometry } from './worldPropVoxels';
-import { compilePropPrimitive, computeLocalPropBox, instanceScale } from './worldScatter';
+import {
+  compilePropPrimitive,
+  computeLocalPropBox,
+  hasScatterGlow,
+  instanceScale,
+  type ScatterMaterialSlots,
+} from './worldScatter';
 import {
   resolvePropBundle,
   resolvePropVariant,
@@ -106,20 +112,66 @@ const emitSolidScatterNode = (
   );
 };
 
+interface MergedScatter {
+  readonly solid?: GltfPrimitive;
+  readonly glow?: GltfPrimitive;
+}
+
+/**
+ * One opaque draw of the props not GPU-instanced, and one emissive draw of every prop's glow
+ * faces, instanced or not, so lamp heads cost a chunk at most one extra draw.
+ */
 const compileMergedScatter = (
-  instances: readonly InstancedWorldProp[],
+  coalesced: readonly InstancedWorldProp[],
+  all: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
-  scatterMatIdx: number,
-): GltfPrimitive | undefined => {
+  mats: ScatterMaterialSlots,
+): MergedScatter => {
   const solid = createMergedBuffers();
-  for (const inst of instances) {
-    const bundle = resolvePropBundle(inst.asset, resolvePropVariant(inst));
+  const glow = createMergedBuffers();
+  const append = (dst: MergedPartBuffers, inst: InstancedWorldProp, part: 'trunk' | 'glow') => {
     const [sx, sy, sz] = instanceScale(inst);
-    appendPartInstance(solid, bundle.trunk, inst, sx, sy, sz);
+    appendPartInstance(
+      dst,
+      resolvePropBundle(inst.asset, resolvePropVariant(inst))[part],
+      inst,
+      sx,
+      sy,
+      sz,
+    );
+  };
+  for (const inst of coalesced) append(solid, inst, 'trunk');
+  if (mats.emissive >= 0) for (const inst of all) append(glow, inst, 'glow');
+  return {
+    ...(solid.idx.length
+      ? { solid: compilePropPrimitive(writer, toPropGeometry(solid), mats.solid) }
+      : {}),
+    ...(glow.idx.length && mats.emissive >= 0
+      ? { glow: compilePropPrimitive(writer, toPropGeometry(glow), mats.emissive) }
+      : {}),
+  };
+};
+
+/** Tier nodes of the coalesced draws: solid props cast near shadows, glow never shadows its lamp. */
+const emitMergedTier = (
+  merged: MergedScatter,
+  chunkName: string,
+  tier: 0 | 1 | 2,
+  meshes: GltfMesh[],
+  nodes: GltfNode[],
+): readonly number[] => {
+  const out: number[] = [];
+  const base = `${chunkName}_LOD${tier}_scatter`;
+  const mesh = `${chunkName}_lod${tier}_scatter`;
+  if (merged.solid) {
+    out.push(emitSolidScatterNode(base, mesh, merged.solid, meshes, nodes, tier < 2, tier));
   }
-  return solid.idx.length
-    ? compilePropPrimitive(writer, toPropGeometry(solid), scatterMatIdx)
-    : undefined;
+  if (merged.glow) {
+    out.push(
+      emitSolidScatterNode(`${base}_glow`, `${mesh}_glow`, merged.glow, meshes, nodes, false, tier),
+    );
+  }
+  return out;
 };
 
 /** Coalesces custom village/POI props per LOD tier (using GPU instancing for dense repeats). */
@@ -130,47 +182,29 @@ export const appendCoalescedChunkScatter = (
   meshes: GltfMesh[],
   nodes: GltfNode[],
   tierNodes: readonly [number, number, number],
-  scatterMatIdx: number,
+  mats: ScatterMaterialSlots,
   useInstancing = true,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
-  if (instances.length === 0 || scatterMatIdx < 0) return { usesInstancing: false, lod0Draws: 0 };
+  if (instances.length === 0 || mats.solid < 0) return { usesInstancing: false, lod0Draws: 0 };
   const { instancedGroups, coalesced } = useInstancing
-    ? partitionScatterByCost(instances)
+    ? partitionScatterByCost(instances, mats.emissive >= 0 && instances.some(hasScatterGlow))
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
   for (const [asset, group] of instancedGroups) {
-    lod0Draws += emitGpuInstancedGroup(
-      asset,
-      group,
-      writer,
-      meshes,
-      nodes,
-      tierInstChildren,
-      scatterMatIdx,
-    );
+    lod0Draws += emitGpuInstancedGroup(asset, group, writer, meshes, nodes, tierInstChildren, mats);
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
-  const primitive = compileMergedScatter(coalesced, writer, scatterMatIdx);
+  const merged = compileMergedScatter(coalesced, instances, writer, mats);
   for (const tier of [0, 1, 2] as const) {
-    const added = tierInstChildren[tier];
-    if (primitive) {
-      added.push(
-        emitSolidScatterNode(
-          `${chunkName}_LOD${tier}_scatter`,
-          `${chunkName}_lod${tier}_scatter`,
-          primitive,
-          meshes,
-          nodes,
-          tier < 2,
-          tier,
-        ),
-      );
-    }
+    const added = [
+      ...tierInstChildren[tier],
+      ...emitMergedTier(merged, chunkName, tier, meshes, nodes),
+    ];
     if (added.length === 0) continue;
     const parent = nodes[tierNodes[tier]]!;
     parent.children = parent.children ? [...parent.children, ...added] : added;
   }
-  if (primitive) lod0Draws += 1;
+  lod0Draws += (merged.solid ? 1 : 0) + (merged.glow ? 1 : 0);
   return { usesInstancing: instancedGroups.length > 0, lod0Draws };
 };

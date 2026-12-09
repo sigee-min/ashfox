@@ -21,6 +21,7 @@ import {
   dressModernUrban,
   dressPlaza,
   lightJunctions,
+  lightStreets,
   placeCenterpiece,
 } from './streetDress';
 import { wearStreets } from './streetWear';
@@ -149,7 +150,10 @@ export const compileVillageDressing = (
       dressFields(ctx);
     }
     lightJunctions(ctx);
-    if (village.regime !== 'modern_urban') finishStreets(ctx, yards);
+    if (village.regime !== 'modern_urban') {
+      lightStreets(ctx);
+      finishStreets(ctx, yards);
+    }
   }
   return {
     props: ctx.props,

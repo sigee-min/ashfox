@@ -42,6 +42,7 @@ const manifest: AshfoxWorldManifest = {
       {
         id: 'fire',
         sourceKind: 'building',
+        fixture: 'interior',
         position: [0, 1, 0],
         color: '#ffab54',
         radius: 20,

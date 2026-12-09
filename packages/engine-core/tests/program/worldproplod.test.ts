@@ -97,15 +97,10 @@ const testInstances = [
     scale: 1,
   },
 ];
-emitGpuInstancedGroup(
-  'village_well',
-  testInstances,
-  lodWriter,
-  lodMeshes,
-  lodNodes,
-  tierChildren,
-  0,
-);
+emitGpuInstancedGroup('village_well', testInstances, lodWriter, lodMeshes, lodNodes, tierChildren, {
+  solid: 0,
+  emissive: -1,
+});
 assert.equal(tierChildren[0].length, 1);
 assert.equal(tierChildren[1].length, 1);
 assert.equal(tierChildren[2].length, 1);

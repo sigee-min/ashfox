@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
 import {
@@ -373,7 +374,7 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
   const prod = compileShowcaseWorld('thornhold_basin');
   const [cx, cz] = firstSettlementChunk(prod);
   const chunk = buildWorldChunkArtifact(prod, cx, cz);
-  assert.ok(chunk.glbBytes.length <= 1536 * 1024, 'showcase chunk GLB stays within 1536 KB');
+  assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'showcase chunk GLB within budget');
   const exposure = attributeBytes(chunk.glbBytes, '_SKY_EXPOSURE');
   assert.ok(exposure.length > 0, 'a settlement chunk emits _SKY_EXPOSURE on world_terrain');
   const levels = new Set(exposure.flatMap((b) => [...b]));
