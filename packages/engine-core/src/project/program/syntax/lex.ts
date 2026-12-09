@@ -1,5 +1,5 @@
 import { ASHFOX_UNIT_SUFFIXES, createLineTable, spanInLineTable } from '@ashfox/internal-contracts';
-import { sourceLengthDiagnostic } from '../../source/lexer';
+import { sourceLengthDiagnostic, sourceSpan } from '../../source/lexer';
 import { docsHint, formatDidYouMean, suggestUnit } from '../../source/suggest';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 
@@ -357,15 +357,21 @@ export const lexProgramSource = (
   readonly tokens: readonly ProgramToken[];
   readonly diagnostics: readonly SourceDiagnostic[];
 } => {
-  const span = spanFactoryFor(source);
-  const eof = (): ProgramToken => token('eof', '', span, source.length, source.length);
   const lengthIssue = sourceLengthDiagnostic(source);
   if (lengthIssue) {
+    const eof = token(
+      'eof',
+      '',
+      (start, end) => sourceSpan(source, start, end),
+      source.length,
+      source.length,
+    );
     return Object.freeze({
-      tokens: Object.freeze([eof()]),
+      tokens: Object.freeze([eof]),
       diagnostics: Object.freeze([lengthIssue]),
     });
   }
+  const span = spanFactoryFor(source);
   const state: LexState = { source, span, tokens: [], diagnostics: [], index: 0 };
   while (state.index < source.length) {
     const current = source[state.index]!;
@@ -379,7 +385,7 @@ export const lexProgramSource = (
     );
     state.index += 1;
   }
-  state.tokens.push(eof());
+  state.tokens.push(token('eof', '', span, source.length, source.length));
   return Object.freeze({
     tokens: Object.freeze(state.tokens),
     diagnostics: Object.freeze(state.diagnostics),
