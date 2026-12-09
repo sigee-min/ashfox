@@ -1,5 +1,5 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps, assertSimpleAssign } from '../program/syntax/blockLowering';
+import { assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
   WorldRegionSpec,
@@ -38,6 +38,7 @@ import {
   readWaypoint,
   readWaypointList,
   readWorldHeight,
+  recordWorldProp,
 } from './parseSpec';
 
 const REGION_KEYS = new Set([
@@ -127,9 +128,7 @@ const applySettlementStmt = (
   file: string,
 ): void => {
   if (child.kind === 'assign') {
-    assertSimpleAssign(child, file, failWorld);
-    state.exprs.set(child.path, child.value);
-    state.spans.set(child.path, child.span);
+    recordWorldProp(state.exprs, state.spans, child, file);
     return;
   }
   if (child.kind === 'named-block' && child.blockKind === 'flatten') {

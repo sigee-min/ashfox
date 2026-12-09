@@ -82,6 +82,20 @@ interface BlockPropMap {
   readonly spans: Map<string, SourceSpan>;
 }
 
+export const recordWorldProp = (
+  exprs: Map<string, AshfoxExpr>,
+  spans: Map<string, SourceSpan>,
+  stmt: Extract<AshfoxBlock['statements'][number], { kind: 'assign' }>,
+  file: string,
+): void => {
+  assertSimpleAssign(stmt, file, failWorld, 'key = value;');
+  if (exprs.has(stmt.path)) {
+    failWorld(file, stmt.span, `unique property "${stmt.path}"`, stmt.path);
+  }
+  exprs.set(stmt.path, stmt.value);
+  spans.set(stmt.path, stmt.span);
+};
+
 export const collectWorldProps = (
   block: AshfoxBlock,
   file: string,
@@ -93,12 +107,7 @@ export const collectWorldProps = (
     if (stmt.kind !== 'assign') {
       return failWorld(file, stmt.span, 'property assignment', stmt.kind);
     }
-    assertSimpleAssign(stmt, file, failWorld, 'key = value;');
-    if (exprs.has(stmt.path)) {
-      return failWorld(file, stmt.span, `unique property "${stmt.path}"`, stmt.path);
-    }
-    exprs.set(stmt.path, stmt.value);
-    spans.set(stmt.path, stmt.span);
+    recordWorldProp(exprs, spans, stmt, file);
   }
   assertClosedProps(exprs.keys(), allowed, block.span, (k) => spans.get(k)!, file, failWorld);
   return { exprs, spans };
