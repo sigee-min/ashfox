@@ -9,8 +9,10 @@ import {
   type WorkspaceLock,
 } from './contract';
 import { errorMessage, type WorkspaceReadResult } from './diagnostic';
+import { resolveWorkspaceLimits, type WorkspaceLimitsOverride } from './limits';
 import { normalizeLogicalPath } from './path';
 import {
+  contractListBudget,
   exactSchemaRecord,
   findDuplicateName,
   readContractList,
@@ -22,8 +24,26 @@ import {
   readRootPath,
   readSchemaText,
   schemaFail,
+  type PackageManifestBudget,
   type SchemaRecordValue,
 } from './schema';
+
+interface LockReadBudget extends PackageManifestBudget {
+  files: number;
+}
+
+const LOCKED_PACKAGE_KEYS = [
+  'name',
+  'source',
+  'digest',
+  'root',
+  'manifest',
+  'contentHash',
+  'manifestHash',
+  'files',
+  'interfaceHash',
+  'dependencies',
+] as const;
 
 const readLockedFile = (value: unknown): WorkspaceReadResult<LockedFile> => {
   if (!exactSchemaRecord(value, ['path', 'contentHash'])) {
@@ -163,21 +183,11 @@ const checkLockedPackageDuplicates = (
   return undefined;
 };
 
-const readLockedPackage = (value: unknown): WorkspaceReadResult<LockedPackage> => {
-  if (
-    !exactSchemaRecord(value, [
-      'name',
-      'source',
-      'digest',
-      'root',
-      'manifest',
-      'contentHash',
-      'manifestHash',
-      'files',
-      'interfaceHash',
-      'dependencies',
-    ])
-  ) {
+const readLockedPackage = (
+  value: unknown,
+  budget: LockReadBudget,
+): WorkspaceReadResult<LockedPackage> => {
+  if (!exactSchemaRecord(value, LOCKED_PACKAGE_KEYS)) {
     return schemaFail(
       'workspace.contract.lock_package',
       'Locked packages use a closed package identity and embedded-content schema.',
@@ -187,16 +197,23 @@ const readLockedPackage = (value: unknown): WorkspaceReadResult<LockedPackage> =
   if (!name.ok) return name;
   const origin = readLockedPackageOrigin(value);
   if (!origin.ok) return origin;
-  const manifest = readPackageManifest(value.manifest);
+  const manifest = readPackageManifest(value.manifest, budget);
   if (!manifest.ok) return manifest;
   const hashes = readLockedPackageHashes(value);
   if (!hashes.ok) return hashes;
-  const files = readContractList(value.files, 'locked_package.files', readLockedFile);
+  const files = readContractList(
+    value.files,
+    'locked_package.files',
+    readLockedFile,
+    contractListBudget(budget.limits.maxFiles - budget.files, 'files', budget.limits),
+  );
   if (!files.ok) return files;
+  budget.files += files.value.length;
   const dependencies = readContractList(
     value.dependencies,
     'locked_package.dependencies',
     readLockedDependency,
+    contractListBudget(budget.limits.maxDependencies, 'dependencies', budget.limits),
   );
   if (!dependencies.ok) return dependencies;
   const dup = checkLockedPackageDuplicates(files.value, dependencies.value);
@@ -219,7 +236,12 @@ const readLockedPackage = (value: unknown): WorkspaceReadResult<LockedPackage> =
 };
 
 /** Validates and freezes a workspace lock contract. */
-export const readWorkspaceLock = (value: unknown): WorkspaceReadResult<WorkspaceLock> => {
+export const readWorkspaceLock = (
+  value: unknown,
+  limitsOverride?: WorkspaceLimitsOverride,
+): WorkspaceReadResult<WorkspaceLock> => {
+  const resolved = resolveWorkspaceLimits(limitsOverride);
+  if (!resolved.ok) return schemaFail('workspace.budget.invalid', resolved.message);
   if (!exactSchemaRecord(value, ['format', 'version', 'compilerFingerprint', 'packages'])) {
     return schemaFail(
       'workspace.contract.lock',
@@ -233,7 +255,13 @@ export const readWorkspaceLock = (value: unknown): WorkspaceReadResult<Workspace
   if (!lockVersion.ok) return lockVersion;
   const fingerprint = readSchemaText(value.compilerFingerprint, 'lock.compilerFingerprint');
   if (!fingerprint.ok) return fingerprint;
-  const packages = readContractList(value.packages, 'lock.packages', readLockedPackage);
+  const budget: LockReadBudget = { limits: resolved.limits, entries: 0, modules: 0, files: 0 };
+  const packages = readContractList(
+    value.packages,
+    'lock.packages',
+    (item) => readLockedPackage(item, budget),
+    contractListBudget(resolved.limits.maxPackages, 'packages', resolved.limits),
+  );
   if (!packages.ok) return packages;
   const duplicatePackage = findDuplicateName(
     packages.value.map((pkg) => pkg.name),

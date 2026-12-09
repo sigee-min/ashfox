@@ -14,6 +14,7 @@ import {
 } from './diagnostic';
 import {
   resolveWorkspaceLimits,
+  workspaceBudgetRule,
   type WorkspaceLimits,
   type WorkspaceLimitsOverride,
 } from './limits';
@@ -79,14 +80,15 @@ const readWorkspaceFiles = (
   rawFiles: unknown,
   limits: WorkspaceLimits,
 ): WorkspaceReadResult<readonly WorkspaceFile[]> => {
-  if (!isDenseContractArray(rawFiles)) {
+  if (!Array.isArray(rawFiles)) {
     return failure('workspace.contract.array', 'workspace.files must be a dense array.');
   }
   if (rawFiles.length > limits.maxFiles) {
-    return failure(
-      'workspace.budget.files',
-      `Workspace contains more than ${limits.maxFiles} files.`,
-    );
+    const rule = workspaceBudgetRule('files', limits);
+    return failure(rule.code, rule.message);
+  }
+  if (!isDenseContractArray(rawFiles)) {
+    return failure('workspace.contract.array', 'workspace.files must be a dense array.');
   }
   const files: WorkspaceFile[] = [];
   for (const item of rawFiles) {
@@ -114,9 +116,9 @@ export const readAuthoredAssetWorkspace = (
   }
   const files = readWorkspaceFiles(value.files, limits);
   if (!files.ok) return files;
-  const manifest = readWorkspaceManifest(value.manifest);
+  const manifest = readWorkspaceManifest(value.manifest, limits);
   if (!manifest.ok) return manifest;
-  const lock = readWorkspaceLock(value.lock);
+  const lock = readWorkspaceLock(value.lock, limits);
   if (!lock.ok) return lock;
   const candidate: AuthoredAssetWorkspace = Object.freeze({
     files: files.value,

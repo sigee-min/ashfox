@@ -25,6 +25,13 @@ import {
   syntheticSourceRef,
   type WorkspaceReadResult,
 } from './diagnostic';
+import {
+  resolveWorkspaceLimits,
+  workspaceBudgetRule,
+  type WorkspaceBudgetKind,
+  type WorkspaceLimits,
+  type WorkspaceLimitsOverride,
+} from './limits';
 import { assertWellFormedSourceText, normalizePackageRoot, normalizeRelativePath } from './path';
 
 export type SchemaRecordValue = Readonly<Record<string, unknown>>;
@@ -152,11 +159,39 @@ export const readOptionalDigest = (
 ): WorkspaceReadResult<Sha256Digest | null> =>
   value === null ? { ok: true, value: null } : readRequiredDigest(value, field);
 
+interface ContractListBudget {
+  readonly maxLength: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface PackageManifestBudget {
+  readonly limits: WorkspaceLimits;
+  entries: number;
+  modules: number;
+}
+
+export const contractListBudget = (
+  maxLength: number,
+  kind: WorkspaceBudgetKind,
+  limits: WorkspaceLimits,
+): ContractListBudget => ({
+  maxLength,
+  ...workspaceBudgetRule(kind, limits),
+});
+
 export const readContractList = <T>(
   value: unknown,
   field: string,
   reader: (item: unknown) => WorkspaceReadResult<T>,
+  budget: ContractListBudget,
 ): WorkspaceReadResult<T[]> => {
+  if (!Array.isArray(value)) {
+    return schemaFail('workspace.contract.array', `${field} must be a dense array.`);
+  }
+  if (value.length > budget.maxLength) {
+    return schemaFail(budget.code, budget.message);
+  }
   if (!isDenseContractArray(value)) {
     return schemaFail('workspace.contract.array', `${field} must be a dense array.`);
   }
@@ -272,7 +307,10 @@ const checkPackageDuplicates = (
 };
 
 /** Validates and freezes a single package manifest contract. */
-export const readPackageManifest = (value: unknown): WorkspaceReadResult<PackageManifest> => {
+export const readPackageManifest = (
+  value: unknown,
+  budget: PackageManifestBudget,
+): WorkspaceReadResult<PackageManifest> => {
   if (!exactSchemaRecord(value, ['format', 'version', 'entries', 'modules', 'dependencies'])) {
     return schemaFail(
       'workspace.contract.package_manifest',
@@ -288,11 +326,28 @@ export const readPackageManifest = (value: unknown): WorkspaceReadResult<Package
     ASHFOX_PACKAGE_VERSION,
   );
   if (!packageVersion.ok) return packageVersion;
-  const entries = readContractList(value.entries, 'package.entries', readEntry);
+  const entries = readContractList(
+    value.entries,
+    'package.entries',
+    readEntry,
+    contractListBudget(budget.limits.maxEntries - budget.entries, 'entries', budget.limits),
+  );
   if (!entries.ok) return entries;
-  const modules = readContractList(value.modules, 'package.modules', readModule);
+  budget.entries += entries.value.length;
+  const modules = readContractList(
+    value.modules,
+    'package.modules',
+    readModule,
+    contractListBudget(budget.limits.maxModules - budget.modules, 'modules', budget.limits),
+  );
   if (!modules.ok) return modules;
-  const dependencies = readContractList(value.dependencies, 'package.dependencies', readDependency);
+  budget.modules += modules.value.length;
+  const dependencies = readContractList(
+    value.dependencies,
+    'package.dependencies',
+    readDependency,
+    contractListBudget(budget.limits.maxDependencies, 'dependencies', budget.limits),
+  );
   if (!dependencies.ok) return dependencies;
   const dup = checkPackageDuplicates(entries.value, modules.value, dependencies.value);
   if (dup !== undefined) return dup;
@@ -308,7 +363,10 @@ export const readPackageManifest = (value: unknown): WorkspaceReadResult<Package
   };
 };
 
-const readWorkspacePackage = (value: unknown): WorkspaceReadResult<WorkspacePackage> => {
+const readWorkspacePackage = (
+  value: unknown,
+  budget: PackageManifestBudget,
+): WorkspaceReadResult<WorkspacePackage> => {
   if (!exactSchemaRecord(value, ['name', 'root', 'manifest'])) {
     return schemaFail(
       'workspace.contract.package',
@@ -319,7 +377,7 @@ const readWorkspacePackage = (value: unknown): WorkspaceReadResult<WorkspacePack
   if (!name.ok) return name;
   const root = readRootPath(value.root, 'package.root');
   if (!root.ok) return root;
-  const manifest = readPackageManifest(value.manifest);
+  const manifest = readPackageManifest(value.manifest, budget);
   if (!manifest.ok) return manifest;
   return {
     ok: true,
@@ -328,7 +386,12 @@ const readWorkspacePackage = (value: unknown): WorkspaceReadResult<WorkspacePack
 };
 
 /** Validates and freezes a workspace manifest contract. */
-export const readWorkspaceManifest = (value: unknown): WorkspaceReadResult<WorkspaceManifest> => {
+export const readWorkspaceManifest = (
+  value: unknown,
+  limitsOverride?: WorkspaceLimitsOverride,
+): WorkspaceReadResult<WorkspaceManifest> => {
+  const resolved = resolveWorkspaceLimits(limitsOverride);
+  if (!resolved.ok) return schemaFail('workspace.budget.invalid', resolved.message);
   if (!exactSchemaRecord(value, ['format', 'version', 'packages'])) {
     return schemaFail(
       'workspace.contract.manifest',
@@ -344,7 +407,13 @@ export const readWorkspaceManifest = (value: unknown): WorkspaceReadResult<Works
     ASHFOX_WORKSPACE_VERSION,
   );
   if (!workspaceVersion.ok) return workspaceVersion;
-  const packages = readContractList(value.packages, 'workspace.packages', readWorkspacePackage);
+  const budget: PackageManifestBudget = { limits: resolved.limits, entries: 0, modules: 0 };
+  const packages = readContractList(
+    value.packages,
+    'workspace.packages',
+    (item) => readWorkspacePackage(item, budget),
+    contractListBudget(resolved.limits.maxPackages, 'packages', resolved.limits),
+  );
   if (!packages.ok) return packages;
   const duplicatePackage = findDuplicateName(
     packages.value.map((pkg) => pkg.name),

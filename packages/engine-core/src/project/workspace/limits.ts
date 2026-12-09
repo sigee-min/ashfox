@@ -9,6 +9,7 @@ export interface WorkspaceLimits {
   readonly maxPackages: number;
   readonly maxEntries: number;
   readonly maxModules: number;
+  readonly maxDependencies: number;
   readonly maxSourceCodeUnits: number;
   readonly maxSourceBytes: number;
   readonly maxImportEdges: number;
@@ -22,6 +23,7 @@ export const DEFAULT_WORKSPACE_LIMITS: WorkspaceLimits = Object.freeze({
   maxPackages: 64,
   maxEntries: 256,
   maxModules: 512,
+  maxDependencies: 64,
   maxSourceCodeUnits: 4_000_000,
   maxSourceBytes: 4 * 1024 * 1024,
   maxImportEdges: 4096,
@@ -69,5 +71,46 @@ export const resolveWorkspaceLimits = (
     return { ok: true, limits: withWorkspaceLimits(override) };
   } catch (error) {
     return { ok: false, message: errorMessage(error, 'Workspace limits are invalid.') };
+  }
+};
+
+export type WorkspaceBudgetKind = 'packages' | 'entries' | 'modules' | 'files' | 'dependencies';
+
+interface WorkspaceBudgetRule {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** Canonical diagnostic code and message shared by workspace readers and validation. */
+export const workspaceBudgetRule = (
+  kind: WorkspaceBudgetKind,
+  limits: WorkspaceLimits,
+): WorkspaceBudgetRule => {
+  switch (kind) {
+    case 'packages':
+      return {
+        code: 'workspace.budget.packages',
+        message: `Workspace contains more than ${limits.maxPackages} packages.`,
+      };
+    case 'entries':
+      return {
+        code: 'workspace.budget.entries',
+        message: `Workspace contains more than ${limits.maxEntries} entries.`,
+      };
+    case 'modules':
+      return {
+        code: 'workspace.budget.modules',
+        message: `Workspace contains more than ${limits.maxModules} modules.`,
+      };
+    case 'files':
+      return {
+        code: 'workspace.budget.files',
+        message: `Workspace contains more than ${limits.maxFiles} files.`,
+      };
+    case 'dependencies':
+      return {
+        code: 'workspace.budget.dependencies',
+        message: `Package contains more than ${limits.maxDependencies} dependencies.`,
+      };
   }
 };
