@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { isArchitectureAtlasLayer } from './worldAtlas';
 import { borderWallBottom } from './worldBorder';
 import type { OverhangColliderBox } from './worldColliders';
 import {
@@ -65,6 +66,7 @@ export interface ChunkVoxelVolume {
   readonly subVoxels: SubVoxelEntry[];
   readonly subMap: Map<number, number>;
   readonly overhangColliders: OverhangColliderBox[];
+  readonly sharedArchitectureVoxels: Set<number> | null;
 }
 
 interface VolumeYRange {
@@ -84,13 +86,18 @@ export const setVoxelLocal = (
   ly: number,
   cz: number,
   layer: number,
+  architecture = false,
 ): void => {
   const px = cx + 1;
   const pz = cz + 1;
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
     return;
   }
-  vol.layers[voxelIndex(vol, px, ly, pz)] = layer + 1;
+  const idx = voxelIndex(vol, px, ly, pz);
+  vol.layers[idx] = layer + 1;
+  if (architecture && vol.sharedArchitectureVoxels !== null && !isArchitectureAtlasLayer(layer)) {
+    vol.sharedArchitectureVoxels.add(idx);
+  } else vol.sharedArchitectureVoxels?.delete(idx);
   const bIdx = bitColOffset(vol, px, pz) + (ly >>> 5);
   vol.opaqueBits[bIdx] = (vol.opaqueBits[bIdx]! | (1 << (ly & 31))) >>> 0;
 };
@@ -106,7 +113,9 @@ export const clearVoxelLocal = (
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride || ly < 0 || ly >= vol.height) {
     return;
   }
-  vol.layers[voxelIndex(vol, px, ly, pz)] = 0;
+  const idx = voxelIndex(vol, px, ly, pz);
+  vol.layers[idx] = 0;
+  vol.sharedArchitectureVoxels?.delete(idx);
   const bIdx = bitColOffset(vol, px, pz) + (ly >>> 5);
   vol.opaqueBits[bIdx] = (vol.opaqueBits[bIdx]! & ~(1 << (ly & 31))) >>> 0;
 };
@@ -124,7 +133,16 @@ export const setVoxelWorld = (
   wy: number,
   wz: number,
   layer: number,
-): void => setVoxelLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz), layer);
+  architecture = false,
+): void =>
+  setVoxelLocal(
+    vol,
+    worldCellX(vol, wx),
+    worldCellY(vol, wy),
+    worldCellZ(vol, wz),
+    layer,
+    architecture,
+  );
 
 export const clearVoxelWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number): void =>
   clearVoxelLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
@@ -247,6 +265,7 @@ const createEmptyVolume = (
     subVoxels: [],
     subMap: new Map<number, number>(),
     overhangColliders: [],
+    sharedArchitectureVoxels: null,
   };
 };
 

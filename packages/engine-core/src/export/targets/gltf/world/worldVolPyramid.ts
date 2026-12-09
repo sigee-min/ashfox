@@ -136,18 +136,23 @@ const accumulateMacroCol = (
   z: number,
   yCount: number,
   hasSub: boolean,
+  architectureOnly: boolean,
   stats: Int32Array,
 ): void => {
   const base = ((z + 1) * vol0.stride + (x + 1)) * vol0.height + y0;
   const subBase = hasSub ? (z * vol0.n + x) * vol0.height + y0 : 0;
   for (let dy = 0; dy < yCount; dy += 1) {
-    const v = vol0.layers[base + dy]!;
+    const idx = base + dy;
+    const v = vol0.layers[idx]!;
     if (v > 0) {
       const l = v - 1;
-      if (isArchitectureAtlasLayer(l)) {
+      if (
+        isArchitectureAtlasLayer(l) ||
+        (architectureOnly && vol0.sharedArchitectureVoxels?.has(idx))
+      ) {
         stats[0] = stats[0]! + 1;
         stats[1] = l;
-      } else {
+      } else if (!architectureOnly) {
         stats[2] = stats[2]! + 1;
         stats[3] = l;
       }
@@ -164,6 +169,7 @@ const pickMacroLayer = (
   z0: number,
   f: number,
   hasSub: boolean,
+  architectureOnly: boolean,
   stats: Int32Array,
 ): number => {
   stats.fill(0);
@@ -175,7 +181,7 @@ const pickMacroLayer = (
   if (yCount <= 0) return -1;
   for (let z = z0; z < zEnd; z += 1) {
     for (let x = x0; x < xEnd; x += 1) {
-      accumulateMacroCol(vol0, x, y0, z, yCount, hasSub, stats);
+      accumulateMacroCol(vol0, x, y0, z, yCount, hasSub, architectureOnly, stats);
     }
   }
   if (stats[0]! >= Math.max(1, Math.floor(f * 0.5))) return stats[1]!;
@@ -188,16 +194,27 @@ const poolMacroColumn = (
   cx: number,
   cz: number,
   factor: number,
-  layerEnd: number,
+  openingCap: number,
   hasSub: boolean,
   stats: Int32Array,
 ): void => {
   const isBorder = cx === 0 || cx === out.n - 1 || cz === 0 || cz === out.n - 1;
-  for (let ly = 0; ly < layerEnd; ly += 1) {
-    const l = pickMacroLayer(vol0, cx * factor, ly * factor, cz * factor, factor, hasSub, stats);
+  for (let ly = 0; ly < out.height; ly += 1) {
+    if (ly === openingCap) continue;
+    const architectureOnly = ly > openingCap;
+    const l = pickMacroLayer(
+      vol0,
+      cx * factor,
+      ly * factor,
+      cz * factor,
+      factor,
+      hasSub,
+      architectureOnly,
+      stats,
+    );
     if (l >= 0) {
       setVoxelLocal(out, cx, ly, cz, l);
-    } else if (!isBorder) {
+    } else if (!isBorder && !architectureOnly) {
       clearVoxelLocal(out, cx, ly, cz);
     }
   }
@@ -222,12 +239,12 @@ export const downsampleChunkVolume = (
   for (let cz = 0; cz < n; cz += 1) {
     for (let cx = 0; cx < n; cx += 1) {
       const i = cz * n + cx;
-      // Keep the seeded opening cap and the air above it. Pool only the subsurface.
-      const layerEnd =
+      // Keep the seeded cap and admit only architecture above it.
+      const openingCap =
         (scratch.flags[i]! & PORTAL_OR_SKYLIGHT_FLAG) !== 0
-          ? Math.min(out.height, Math.ceil((scratch.heights[i]! - out.minY) / out.stepY) - 1)
+          ? Math.ceil((scratch.heights[i]! - out.minY) / out.stepY) - 1
           : out.height;
-      poolMacroColumn(vol0, out, cx, cz, factor, layerEnd, hasSub, stats);
+      poolMacroColumn(vol0, out, cx, cz, factor, openingCap, hasSub, stats);
     }
   }
   propagateVolumeSkyLight(out, product);

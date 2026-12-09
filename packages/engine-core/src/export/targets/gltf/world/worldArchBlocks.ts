@@ -155,7 +155,7 @@ const stampStructureCell = (
   if (structureAlreadyStamped && !isFull && !glaze) return;
   const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
   if (isFull || promoteSubToFull) {
-    setVoxelLocal(vol, cx, ly, cz, layer);
+    setVoxelLocal(vol, cx, ly, cz, layer, true);
     return;
   }
   addSubVoxelLocal(
@@ -261,7 +261,7 @@ const stampCivilBlocks = (
     if (b.shape === 'full' || promoteSubToFull) {
       if (b.shape !== 'full' && isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z)))
         continue;
-      setVoxelWorld(vol, b.x, b.y, b.z, layer);
+      setVoxelWorld(vol, b.x, b.y, b.z, layer, true);
     } else if (vol.stepM === 1 || !isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z))) {
       addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }

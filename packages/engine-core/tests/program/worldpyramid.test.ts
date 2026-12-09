@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { WORLD_BIOME_IDS, type WorldProduct } from '../../src/compiler/world/contract';
+import {
+  WORLD_BIOME_IDS,
+  type WorldProduct,
+  type WorldZ3VoxelBlock,
+} from '../../src/compiler/world/contract';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import type { TerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
   columnGridIndex,
@@ -69,11 +74,30 @@ const topFacesAt = ({ positions, normals, uv1 }: TerrainMeshBuffers, x: number, 
     if (x <= Math.min(...xs) || x >= Math.max(...xs)) continue;
     if (z <= Math.min(...zs) || z >= Math.max(...zs)) continue;
     faces.push({
-      height: positions[i + 1],
+      height: positions[i + 1]!,
       layer: Math.round(uv1[(i / 3) * 2 + 1]! * 255),
     });
   }
   return faces;
+};
+
+const bridgeSideSpansAt = (
+  { positions, normals, uv1 }: TerrainMeshBuffers,
+  x: number,
+  z: number,
+  layer: number,
+) => {
+  assert.ok(uv1, 'terrain faces carry atlas layers');
+  const spans = [];
+  for (let i = 0; i < positions.length; i += 12) {
+    if (normals[i + 2] !== 1 || positions[i + 2] !== z) continue;
+    if (Math.round(uv1[(i / 3) * 2 + 1]! * 255) !== layer) continue;
+    const xs = [positions[i]!, positions[i + 3]!, positions[i + 6]!, positions[i + 9]!];
+    if (x <= Math.min(...xs) || x >= Math.max(...xs)) continue;
+    const ys = [positions[i + 1]!, positions[i + 4]!, positions[i + 7]!, positions[i + 10]!];
+    spans.push([Math.min(...ys), Math.max(...ys)]);
+  }
+  return spans;
 };
 
 for (const step of [2, 4]) {
@@ -125,5 +149,53 @@ for (const step of [2, 4]) {
         `${step} m opening flag ${openingFlag}, mixed=${mixed}`,
       );
     }
+  }
+}
+
+for (const step of [2, 4]) {
+  const product = makeWorld(step, true);
+  const downsample = { mode: 'ceilMax', layerM: step, baseStepM: 1 } as const;
+  const chunkSize = product.heightfield.chunkSize;
+  const bridgeY = 8;
+  for (const [x, chunkX, shape, tile] of [
+    [-step, -chunkSize, 'full', 'cobble_road'],
+    [0, 0, 'slab', 'bridge_arch'],
+  ] as const) {
+    // The bridge deck shares a coarse cell with the opening, with air between them.
+    const civilBlocks = Array.from({ length: step / 2 }, (_, dx): WorldZ3VoxelBlock => ({
+      x: x + dx,
+      y: bridgeY,
+      z: 0,
+      shape,
+      tile,
+      kind: 'bridge',
+      facing: 0,
+    }));
+    const fine = ensureChunkColumnScratch(null, 1);
+    fillChunkColumnScratch(product, x, 0, 1, 1, fine);
+    const openingHeight = Math.floor(fine.heights[0]! / step) * step;
+    const { terrain } = buildVoxelRegionMesh(
+      { ...product, civilBlocks },
+      chunkX,
+      0,
+      chunkSize,
+      step,
+      { downsample },
+    );
+    const centerX = x + step / 2;
+    const bridgeLayer = resolveAnyTileLayer(tile);
+    assert.deepEqual(
+      topFacesAt(terrain, centerX, step / 2).sort((a, b) => a.height - b.height),
+      [
+        { height: openingHeight, layer: fine.tiles[0] },
+        { height: bridgeY + step, layer: bridgeLayer },
+      ],
+      `${step} m opening cap and ${shape} bridge deck`,
+    );
+    assert.deepEqual(
+      bridgeSideSpansAt(terrain, centerX, step, bridgeLayer),
+      [[bridgeY, bridgeY + step]],
+      `${step} m air gap below the ${shape} bridge deck`,
+    );
   }
 }
