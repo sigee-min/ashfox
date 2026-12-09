@@ -22,7 +22,7 @@ bound; matching spelling alone does not make distinct contracts equal.
 
 | Statement | Meaning |
 | --- | --- |
-| `atlas = (16px, 8px);` | Optional texture dimensions; omit for deterministic auto-packing |
+| `atlas = (16px, 8px);` | Optional texture dimensions in whole texels, from 1 to 4,096 per axis. Omit for deterministic auto-packing. |
 | `density = 2;` | Optional atlas PPU multiplier (`1`, `2`, or `4`; defaults to `1`, `2` recommended for `creature`/`prop`) |
 | `render_mode = emissive;` | Optional surface shading (`default` or `emissive` self-lit glow for lantern cores/eyes/runes) |
 | `background = shade;` | Palette role used outside charts |

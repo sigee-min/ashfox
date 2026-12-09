@@ -5,6 +5,7 @@ import type {
 import type { SourceSpan } from '../../../../project/source/contract';
 import { compareText } from '@ashfox/internal-contracts';
 import type { GrainMode } from '../../../../model/telemetry';
+import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { TypedSurfaceContract } from '../contract';
 import { prepareDraftChart, type DraftChart } from './chartPatterns';
 import type { AssetTextureUsage } from './contract';
@@ -66,7 +67,7 @@ const reportChartOverlaps = (charts: readonly PreparedChart[], report: TextureRe
 
 const pow2AtLeast = (value: number): number => {
   let size = 16;
-  while (size < value && size < 4096) size *= 2;
+  while (size < value && size < TEXTURE_MAX_RESOLUTION) size *= 2;
   return size;
 };
 
@@ -79,7 +80,11 @@ const resolveExplicitOrigins = (
   const maxBottom = Math.max(...drafts.map((d) => d.origin![1] + d.abiHeight), 16);
   const atlas: readonly [number, number] =
     explicitAtlas ?? ([pow2AtLeast(maxRight), pow2AtLeast(maxBottom)] as const);
-  if (maxRight > 4096 || maxBottom > 4096 || atlas[0] * atlas[1] > 4096 * 4096) {
+  if (
+    maxRight > TEXTURE_MAX_RESOLUTION ||
+    maxBottom > TEXTURE_MAX_RESOLUTION ||
+    atlas[0] * atlas[1] > TEXTURE_MAX_RESOLUTION ** 2
+  ) {
     report.report(
       drafts[0]!.originSpan,
       'asset.texture.out-of-bounds',
