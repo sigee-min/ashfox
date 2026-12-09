@@ -10,7 +10,9 @@ import { compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
+import type { SpriteProduct } from '../sprite/contract';
 import type {
+  FloraCellId,
   WorldCompiledSettlement,
   WorldProduct,
   WorldStructureCatalog,
@@ -394,6 +396,7 @@ interface WorldCompileInputs {
   readonly trees?: WorldTreeCatalog;
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
+  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
 }
@@ -463,6 +466,9 @@ export const compileWorld = (
     id: source.id,
     source,
     ...catalogs,
+    ...(inputs.floraSprites && inputs.floraSprites.size > 0
+      ? { floraSprites: inputs.floraSprites }
+      : {}),
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,

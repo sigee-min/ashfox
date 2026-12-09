@@ -1,0 +1,33 @@
+ashfox 1
+sprite lilac_upper {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule stem_l {
+    from = (22px, 64px); to = (24px, 24px);
+    radius = 2.4px; r2 = 1.6px;
+    material = flora.flower_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule stem_r {
+    from = (42px, 64px); to = (40px, 28px);
+    radius = 2.4px; r2 = 1.6px;
+    material = flora.flower_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  ellipse cluster_l {
+    cx = 22px; cy = 32px; rx = 11px; ry = 10px;
+    material = flora.lilac_bloom;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse cluster_r {
+    cx = 42px; cy = 36px; rx = 11px; ry = 10px;
+    material = flora.lilac_bloom;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse cluster_top {
+    cx = 32px; cy = 18px; rx = 12px; ry = 11px;
+    material = flora.lilac_bloom;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

@@ -25,6 +25,8 @@ const RETIRED_FILES = Object.freeze([
     'worldFloraPaint.ts',
     'worldFloraGround.ts',
     'worldFloraTall.ts',
+    'worldFloraPixels.ts',
+    'worldFloraBlooms.ts',
     'worldLeafDetail.ts',
     'worldLeafMesh.ts',
     'worldShootTex.ts',
@@ -84,6 +86,9 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'computeCellHullUv',
   'computeCellQuadUv',
   'floraCellQuad',
+  'BLOOM_PIXEL_SPRITES',
+  'FOLIAGE_PIXEL_SPRITES',
+  'PixelSprite16',
   'ROAD_BLOCK_PALETTES',
   'synthBuildings',
   'WorldCompiledSynthBuilding',
@@ -344,12 +349,20 @@ const scanRetiredContractViolations = (file, source) => {
   const findings = [];
   for (const term of RETIRED_AUTHORED_CONTRACT_TERMS) {
     if (term.test(source)) {
-      findings.push({ kind: 'retired-contract', file, message: 'retired authored contract term' });
+      findings.push({
+        kind: 'retired-contract',
+        file,
+        message: 'retired authored contract term',
+      });
     }
   }
   for (const term of RETIRED_CAPTURE_MODE_TERMS) {
     if (term.test(source)) {
-      findings.push({ kind: 'retired-capture', file, message: 'retired capture mode term' });
+      findings.push({
+        kind: 'retired-capture',
+        file,
+        message: 'retired capture mode term',
+      });
     }
   }
   if (!/\.(?:ashfox|md|html|json)$/u.test(file)) return findings;
