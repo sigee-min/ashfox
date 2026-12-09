@@ -1,10 +1,14 @@
 name: Setup workspace
-description: Configure Node 24 and restore lockfile-keyed node_modules cache
+description: Configure Node 24 and restore the lockfile-keyed node_modules cache read-only
 inputs:
   node-version:
     description: Node.js version
     required: false
     default: '24'
+  save-cache:
+    description: Save node_modules on an exact-key miss; only one job per run sets this, and it saves on push to main only
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -14,9 +18,9 @@ runs:
     - name: Configure Node compile cache
       shell: bash
       run: echo "NODE_COMPILE_CACHE=${RUNNER_TEMP}/v8-compile-cache" >> "$GITHUB_ENV"
-    - name: Cache node_modules
+    - name: Restore node_modules
       id: nm-cache
-      uses: actions/cache@v6.1.0
+      uses: actions/cache/restore@v6.1.0
       with:
         path: |
           node_modules
@@ -27,3 +31,14 @@ runs:
       if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci --prefer-offline --no-audit --no-fund
+    - name: Save node_modules
+      if: >-
+        inputs.save-cache == 'true' && steps.nm-cache.outputs.cache-hit != 'true' &&
+        github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: ${{ steps.nm-cache.outputs.cache-primary-key }}

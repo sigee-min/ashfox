@@ -343,7 +343,20 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
-async function main() {
+// CI runs one capture group per shard through ASHFOX_CAPTURE_GROUP; unset runs every group.
+const CAPTURE_GROUPS = require('./captureGroups.json') as readonly string[];
+
+const selectCaptureGroups = (): ReadonlySet<string> => {
+  const requested = process.env.ASHFOX_CAPTURE_GROUP;
+  if (!requested) return new Set(CAPTURE_GROUPS);
+  if (!CAPTURE_GROUPS.includes(requested)) {
+    const expected = CAPTURE_GROUPS.join('|');
+    throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${requested}"; expected ${expected}`);
+  }
+  return new Set([requested]);
+};
+
+async function testCliRenders() {
   // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
   const retiredCases = [
     ['render', fox, '--camera', 'left'],
@@ -400,7 +413,9 @@ async function main() {
 
   assert.notEqual(noBrowser.status, 0);
   assert.equal(noBrowser.stdout.length, 0);
+}
 
+async function testCliCancellation() {
   // SIGINT abort cleanup check.
   const longRender = spawn(process.execPath, [cli, 'render', '--input-json', '--view', 'v'], {
     cwd: temp,
@@ -415,12 +430,18 @@ async function main() {
   assert.notEqual(cancelCode, 0);
 
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
-  await testWorldTextures();
-  await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
-  await testMetroCrossingCaptures();
-  console.log(
-    'CDP smoke, world texture detail, flagship armor capture, metro_crossing captures, CLI validation flags, and cancellation passed',
-  );
+}
+
+async function main() {
+  const groups = selectCaptureGroups();
+  if (groups.has('cli')) {
+    await testCliRenders();
+    await testCliCancellation();
+    await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
+  }
+  if (groups.has('world')) await testWorldTextures();
+  if (groups.has('metro')) await testMetroCrossingCaptures();
+  console.log(`capture groups passed: ${[...groups].join(', ')}`);
 }
 
 main()

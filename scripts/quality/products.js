@@ -8,8 +8,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../tests/tsRegister');
+const { parseShardSpec } = require('../tests/discovery');
 const { compareText, sha256 } = require('../shared');
-const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = require('./gltfGate');
+const {
+  KNOWN_ISSUES,
+  formatGateReport,
+  gateIssues,
+  listGlbPaths,
+  selectGlbShard,
+  validateGlbArtifacts,
+} = require('./gltfGate');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
@@ -431,25 +439,52 @@ const compareReports = (expected, actual) => {
   return differences;
 };
 
-const main = async () => {
-  register();
-  const build = require('@ashfox/asset-build');
-  const engine = require('@ashfox/engine-core');
-  await engine.waitForMeshoptEncoder();
-  const fullDeterminism =
-    process.argv.includes('--full-determinism') || process.env.ASHFOX_FULL_DETERMINISM === '1';
-  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  const pass1 = await collectAllDomains(build, engine, { noCache: forceNoCache });
-  const gltfRows = await validateGlbArtifacts(pass1.artifacts);
-  const gltfReport = formatGateReport(gateIssues(gltfRows));
-  if (gltfReport.length) {
-    console.error('ashfox product oracle failed: glTF validator gate.');
-    for (const line of gltfReport) console.error(`- ${line}`);
-    process.exitCode = 1;
-    return;
+const ORACLE_USAGE =
+  'Usage: node products.js [--full-determinism] [--glb-shard <index>/<total> | --determinism-only]';
+
+/**
+ * CI shards the oracle: `--glb-shard k/n` validates one GLB partition and skips determinism;
+ * `--determinism-only` runs both passes over every domain without the GLB gate. With no
+ * flag one process runs the whole oracle. The union of all shards equals the full run.
+ */
+const parseOracleArgs = (argv, env) => {
+  const options = {
+    fullDeterminism: env.ASHFOX_FULL_DETERMINISM === '1',
+    glbShard: null,
+    glb: true,
+    determinism: true,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--full-determinism') options.fullDeterminism = true;
+    else if (arg === '--determinism-only') options.glb = false;
+    else if (arg === '--glb-shard') {
+      options.glbShard = parseShardSpec(argv[++i] ?? '');
+      options.determinism = false;
+    } else throw new Error(`${ORACLE_USAGE}; unexpected argument: ${arg}`);
   }
-  const glbCount = listGlbPaths(pass1.artifacts).length;
-  console.log(`ashfox glTF validator gate ok: ${glbCount} GLBs`);
+  if (!options.glb && !options.determinism) {
+    throw new Error(`${ORACLE_USAGE}; --glb-shard and --determinism-only are exclusive`);
+  }
+  return options;
+};
+
+const runGlbGate = async (artifacts, shard) => {
+  const selected = selectGlbShard(listGlbPaths(artifacts), shard);
+  const rows = await validateGlbArtifacts(artifacts, undefined, selected);
+  const known = KNOWN_ISSUES.filter((item) => selected.has(item.path));
+  const report = formatGateReport(gateIssues(rows, known));
+  if (report.length) {
+    console.error('ashfox product oracle failed: glTF validator gate.');
+    for (const line of report) console.error(`- ${line}`);
+    return false;
+  }
+  const scope = shard ? ` (shard ${shard.index}/${shard.total})` : '';
+  console.log(`ashfox glTF validator gate ok: ${selected.size} GLBs${scope}`);
+  return true;
+};
+
+const runDeterminism = async (build, engine, pass1, fullDeterminism) => {
   const pass2 = await collectAllDomains(build, engine, { subset: !fullDeterminism, noCache: true });
   const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
   const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
@@ -469,10 +504,30 @@ const main = async () => {
   if (allDiffs.length) {
     console.error('ashfox product oracle determinism check failed. Differences:');
     for (const difference of allDiffs) console.error(`- ${difference}`);
+    return false;
+  }
+  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  return true;
+};
+
+const main = async () => {
+  const options = parseOracleArgs(process.argv.slice(2), process.env);
+  register();
+  const build = require('@ashfox/asset-build');
+  const engine = require('@ashfox/engine-core');
+  await engine.waitForMeshoptEncoder();
+  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
+  const pass1 = await collectAllDomains(build, engine, { noCache: forceNoCache });
+  if (options.glb && !(await runGlbGate(pass1.artifacts, options.glbShard))) {
     process.exitCode = 1;
     return;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  if (
+    options.determinism &&
+    !(await runDeterminism(build, engine, pass1, options.fullDeterminism))
+  ) {
+    process.exitCode = 1;
+  }
 };
 
 if (require.main === module) {

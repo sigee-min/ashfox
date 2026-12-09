@@ -66,6 +66,11 @@ const GROUPS = Object.freeze({
       cmd: process.execPath,
       args: ['scripts/quality/classifyCiChanges.test.mjs'],
     },
+    {
+      name: 'ciShardPlan:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/ciShardPlan.test.mjs'],
+    },
     { name: 'zeroLegacy', cmd: process.execPath, args: ['scripts/quality/zeroLegacy.js'] },
     {
       name: 'zeroLegacy:test',

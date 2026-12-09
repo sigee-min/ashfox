@@ -23,10 +23,12 @@ for (const file of [
   'tsconfig.build.json',
   'config/development-manifest.json',
   '.github/workflows/ci.yml',
+  '.github/workflows/ci-tests.yml',
   '.github/actions/setup-workspace/action.yml',
   'packages/internal-contracts/src/index.js',
   'scripts/shared/index.js',
   'scripts/quality/classifyCiChanges.mjs',
+  'scripts/quality/ciShardPlan.mjs',
   'unknown-top-level-file.txt',
 ]) {
   assert.deepEqual(

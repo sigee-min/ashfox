@@ -52,9 +52,11 @@ const parseRunnerArgs = (argv) => {
   let shard = process.env.ASHFOX_TEST_SHARD || '';
   let jobs = process.env.ASHFOX_TEST_JOBS || '';
   let filter = '';
+  let list = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--shard') shard = argv[++i] ?? '';
+    if (arg === '--list') list = true;
+    else if (arg === '--shard') shard = argv[++i] ?? '';
     else if (arg.startsWith('--shard=')) shard = arg.slice('--shard='.length);
     else if (arg === '--jobs') jobs = argv[++i] ?? '';
     else if (arg.startsWith('--jobs=')) jobs = arg.slice('--jobs='.length);
@@ -64,6 +66,7 @@ const parseRunnerArgs = (argv) => {
   const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
   return {
     filter: filter || undefined,
+    list,
     shard: shard ? parseShardSpec(shard) : undefined,
     jobs: jobs ? parseJobsValue(jobs) : Math.max(1, Math.min(4, cpuCount)),
   };
@@ -219,6 +222,13 @@ const runParallelPool = (selected, workerCount) =>
     for (const worker of workers) worker.dispatchNext();
   });
 
+// `--list` prints the repository-relative files a shard owns; CI proves shard coverage with it.
+const printTestList = (files) => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const relative = files.map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+  process.stdout.write(`${JSON.stringify(relative)}\n`);
+};
+
 const main = async () => {
   if (process.env.ASHFOX_ENGINE_WORKER === '1') {
     runChildWorker();
@@ -232,6 +242,10 @@ const main = async () => {
     weight: testWeight,
   };
   const selected = selectTests(tests, options);
+  if (options.list) {
+    printTestList(selected);
+    return;
+  }
   assertRegisteredAsync(selected);
   const jobs = Math.min(options.jobs, selected.length);
   if (jobs <= 1) await runInProcess(selected);
