@@ -1,0 +1,216 @@
+ashfox 1
+// Urban street tree: boulevard trees calibrated to 5.16 m streetlights and 13-24 m facades.
+// A broad London plane and a dense plaza linden in linden leaves on oak bark, a narrow golden
+// ginkgo on pale birch bark and a crown-pruned urban oak. Every design keeps a single 1x1 stem
+// through the 3.5 m pedestrian clearance and buries its roots inside a 2x2 tree pit.
+structure urban_street_tree {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 6001;
+  size = (11b, 13b, 11b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `plane_boulevard` design. Exactly one of the linden `lk`, ginkgo `gk`
+  // and oak `ok` flags is 1; the other forms fold into their buried corner pockets that the
+  // closing `void` boxes clear. The bare stem rises to the leader top `ly`; limbs `a`/`b` fork
+  // at `fa` and `c`/`d` at `fb`, both above the clearance, into crown lobes (radius `*_r`,
+  // half height `*_ry`) under the `top` dome. X/Z values are offsets from the stem.
+  params {
+    cx = 5;
+    cz = 5;
+    lk = 1;
+    gk = 0;
+    ok = 0;
+    ly = 10;
+    fa = 5;
+    fb = 7;
+    a_x = 2;
+    a_y = 8;
+    a_z = 0;
+    a_r = 2;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 8;
+    b_z = 1;
+    b_r = 2;
+    b_ry = 2;
+    c_x = 0;
+    c_y = 9;
+    c_z = -2;
+    c_r = 2;
+    c_ry = 2;
+    d_x = 1;
+    d_y = 9;
+    d_z = 1;
+    d_r = 2;
+    d_ry = 1;
+    top_y = 10;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  export design plane_boulevard {}
+
+  export design linden_plaza {
+    lk = 1;
+    gk = 0;
+    ok = 0;
+    ly = 9;
+    fa = 5;
+    fb = 6;
+    a_x = 1;
+    a_y = 7;
+    a_z = 1;
+    a_r = 2;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 10;
+    b_z = -1;
+    b_r = 2;
+    b_ry = 1;
+    c_x = 2;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = -2;
+    d_y = 9;
+    d_z = 1;
+    d_r = 1;
+    d_ry = 1;
+    top_y = 8;
+    top_r = 3;
+    top_ry = 3;
+  }
+
+  export design ginkgo_gold {
+    lk = 0;
+    gk = 1;
+    ok = 0;
+    ly = 11;
+    fa = 5;
+    fb = 8;
+    a_x = 1;
+    a_y = 6;
+    a_z = 0;
+    a_r = 1;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 7;
+    b_z = 1;
+    b_r = 1;
+    b_ry = 2;
+    c_x = 0;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = 1;
+    d_y = 8;
+    d_z = 1;
+    d_r = 1;
+    d_ry = 1;
+    top_y = 10;
+    top_r = 2;
+    top_ry = 2;
+  }
+
+  export design urban_oak_pruned {
+    lk = 0;
+    gk = 0;
+    ok = 1;
+    ly = 7;
+    fa = 4;
+    fb = 5;
+    a_x = 1;
+    a_y = 5;
+    a_z = 1;
+    a_r = 2;
+    a_ry = 1;
+    b_x = -1;
+    b_y = 9;
+    b_z = -1;
+    b_r = 2;
+    b_ry = 1;
+    c_x = 1;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = -1;
+    d_y = 5;
+    d_z = -1;
+    d_r = 2;
+    d_ry = 1;
+    top_y = 7;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  palette {
+    oak_bark = tree.Street.bark;
+    linden = tree.Street.leaves;
+    birch_bark = tree.Birch.bark;
+    ginkgo = tree.Birch.autumn;
+    oak = tree.Oak.leaves;
+    void = "minecraft:air";
+  }
+
+  // Linden & plane: crown lobes, fork limbs, 1x1 stem and pit roots.
+  canopy { center = (1 + lk * (cx + a_x - 1), -1 + lk * (a_y - -1), 1 + lk * (cz + a_z - 1)); radii = (1 + lk * (a_r - 1), 1 + lk * (a_ry - 1), 1 + lk * (a_r - 1)); block = linden; density = 100 - lk * 22; hollow = lk * 70; }
+  canopy { center = (1 + lk * (cx + b_x - 1), -1 + lk * (b_y - -1), 1 + lk * (cz + b_z - 1)); radii = (1 + lk * (b_r - 1), 1 + lk * (b_ry - 1), 1 + lk * (b_r - 1)); block = linden; density = 100 - lk * 22; hollow = lk * 70; }
+  canopy { center = (1 + lk * (cx + c_x - 1), -1 + lk * (c_y - -1), 1 + lk * (cz + c_z - 1)); radii = (1 + lk * (c_r - 1), 1 + lk * (c_ry - 1), 1 + lk * (c_r - 1)); block = linden; density = 100 - lk * 22; hollow = lk * 70; }
+  canopy { center = (1 + lk * (cx + d_x - 1), -1 + lk * (d_y - -1), 1 + lk * (cz + d_z - 1)); radii = (1 + lk * (d_r - 1), 1 + lk * (d_ry - 1), 1 + lk * (d_r - 1)); block = linden; density = 100 - lk * 22; hollow = lk * 70; }
+  canopy { center = (1 + lk * (cx - 1), -1 + lk * (top_y - -1), 1 + lk * (cz - 1)); radii = (1 + lk * (top_r - 1), 1 + lk * (top_ry - 1), 1 + lk * (top_r - 1)); block = linden; density = 100 - lk * 22; hollow = lk * 70; }
+  limb { from = (lk * (cx), -2 + lk * (fa - -2), lk * (cz)); to = (lk * (cx + a_x), -2 + lk * (a_y - -2), lk * (cz + a_z)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (fa - -2), lk * (cz)); to = (lk * (cx + b_x), -2 + lk * (b_y - -2), lk * (cz + b_z)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (fb - -2), lk * (cz)); to = (lk * (cx + c_x), -2 + lk * (c_y - -2), lk * (cz + c_z)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (fb - -2), lk * (cz)); to = (lk * (cx + d_x), -2 + lk * (d_y - -2), lk * (cz + d_z)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (-2 - -2), lk * (cz)); to = (lk * (cx), -2 + lk * (ly - -2), lk * (cz)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (-1 - -2), lk * (cz)); to = (lk * (cx + 1), -2 + lk * (-2 - -2), lk * (cz)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (-1 - -2), lk * (cz)); to = (lk * (cx), -2 + lk * (-2 - -2), lk * (cz + 1)); radius = 0; block = oak_bark; }
+  limb { from = (lk * (cx), -2 + lk * (-1 - -2), lk * (cz)); to = (lk * (cx + 1), -2 + lk * (-2 - -2), lk * (cz + 1)); radius = 0; block = oak_bark; }
+
+  // Ginkgo: crown lobes, fork limbs, 1x1 stem and pit roots.
+  canopy { center = (9 + gk * (cx + a_x - 9), -1 + gk * (a_y - -1), 1 + gk * (cz + a_z - 1)); radii = (1 + gk * (a_r - 1), 1 + gk * (a_ry - 1), 1 + gk * (a_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  canopy { center = (9 + gk * (cx + b_x - 9), -1 + gk * (b_y - -1), 1 + gk * (cz + b_z - 1)); radii = (1 + gk * (b_r - 1), 1 + gk * (b_ry - 1), 1 + gk * (b_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  canopy { center = (9 + gk * (cx + c_x - 9), -1 + gk * (c_y - -1), 1 + gk * (cz + c_z - 1)); radii = (1 + gk * (c_r - 1), 1 + gk * (c_ry - 1), 1 + gk * (c_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  canopy { center = (9 + gk * (cx + d_x - 9), -1 + gk * (d_y - -1), 1 + gk * (cz + d_z - 1)); radii = (1 + gk * (d_r - 1), 1 + gk * (d_ry - 1), 1 + gk * (d_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  canopy { center = (9 + gk * (cx - 9), -1 + gk * (top_y - -1), 1 + gk * (cz - 1)); radii = (1 + gk * (top_r - 1), 1 + gk * (top_ry - 1), 1 + gk * (top_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (fa - -2), gk * (cz)); to = (8 + gk * (cx + a_x - 8), -2 + gk * (a_y - -2), gk * (cz + a_z)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (fa - -2), gk * (cz)); to = (8 + gk * (cx + b_x - 8), -2 + gk * (b_y - -2), gk * (cz + b_z)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (fb - -2), gk * (cz)); to = (8 + gk * (cx + c_x - 8), -2 + gk * (c_y - -2), gk * (cz + c_z)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (fb - -2), gk * (cz)); to = (8 + gk * (cx + d_x - 8), -2 + gk * (d_y - -2), gk * (cz + d_z)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (-2 - -2), gk * (cz)); to = (8 + gk * (cx - 8), -2 + gk * (ly - -2), gk * (cz)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (-1 - -2), gk * (cz)); to = (8 + gk * (cx + 1 - 8), -2 + gk * (-2 - -2), gk * (cz)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (-1 - -2), gk * (cz)); to = (8 + gk * (cx - 8), -2 + gk * (-2 - -2), gk * (cz + 1)); radius = 0; block = birch_bark; }
+  limb { from = (8 + gk * (cx - 8), -2 + gk * (-1 - -2), gk * (cz)); to = (8 + gk * (cx + 1 - 8), -2 + gk * (-2 - -2), gk * (cz + 1)); radius = 0; block = birch_bark; }
+
+  // Pruned oak: crown lobes, fork limbs, 1x1 stem and pit roots.
+  canopy { center = (1 + ok * (cx + a_x - 1), -1 + ok * (a_y - -1), 9 + ok * (cz + a_z - 9)); radii = (1 + ok * (a_r - 1), 1 + ok * (a_ry - 1), 1 + ok * (a_r - 1)); block = oak; density = 100 - ok * 22; hollow = ok * 70; }
+  canopy { center = (1 + ok * (cx + b_x - 1), -1 + ok * (b_y - -1), 9 + ok * (cz + b_z - 9)); radii = (1 + ok * (b_r - 1), 1 + ok * (b_ry - 1), 1 + ok * (b_r - 1)); block = oak; density = 100 - ok * 22; hollow = ok * 70; }
+  canopy { center = (1 + ok * (cx + c_x - 1), -1 + ok * (c_y - -1), 9 + ok * (cz + c_z - 9)); radii = (1 + ok * (c_r - 1), 1 + ok * (c_ry - 1), 1 + ok * (c_r - 1)); block = oak; density = 100 - ok * 22; hollow = ok * 70; }
+  canopy { center = (1 + ok * (cx + d_x - 1), -1 + ok * (d_y - -1), 9 + ok * (cz + d_z - 9)); radii = (1 + ok * (d_r - 1), 1 + ok * (d_ry - 1), 1 + ok * (d_r - 1)); block = oak; density = 100 - ok * 22; hollow = ok * 70; }
+  canopy { center = (1 + ok * (cx - 1), -1 + ok * (top_y - -1), 9 + ok * (cz - 9)); radii = (1 + ok * (top_r - 1), 1 + ok * (top_ry - 1), 1 + ok * (top_r - 1)); block = oak; density = 100 - ok * 22; hollow = ok * 70; }
+  limb { from = (ok * (cx), -2 + ok * (fa - -2), 8 + ok * (cz - 8)); to = (ok * (cx + a_x), -2 + ok * (a_y - -2), 8 + ok * (cz + a_z - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (fa - -2), 8 + ok * (cz - 8)); to = (ok * (cx + b_x), -2 + ok * (b_y - -2), 8 + ok * (cz + b_z - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (fb - -2), 8 + ok * (cz - 8)); to = (ok * (cx + c_x), -2 + ok * (c_y - -2), 8 + ok * (cz + c_z - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (fb - -2), 8 + ok * (cz - 8)); to = (ok * (cx + d_x), -2 + ok * (d_y - -2), 8 + ok * (cz + d_z - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (-2 - -2), 8 + ok * (cz - 8)); to = (ok * (cx), -2 + ok * (ly - -2), 8 + ok * (cz - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (-1 - -2), 8 + ok * (cz - 8)); to = (ok * (cx + 1), -2 + ok * (-2 - -2), 8 + ok * (cz - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (-1 - -2), 8 + ok * (cz - 8)); to = (ok * (cx), -2 + ok * (-2 - -2), 8 + ok * (cz + 1 - 8)); radius = 0; block = oak_bark; }
+  limb { from = (ok * (cx), -2 + ok * (-1 - -2), 8 + ok * (cz - 8)); to = (ok * (cx + 1), -2 + ok * (-2 - -2), 8 + ok * (cz + 1 - 8)); radius = 0; block = oak_bark; }
+
+  // Clear the folded pockets of the absent forms.
+  box { from = (0b, -2b, 0b); to = (2b, 0b, 2b); block = void; }
+  box { from = (8b, -2b, 0b); to = (10b, 0b, 2b); block = void; }
+  box { from = (0b, -2b, 8b); to = (2b, 0b, 10b); block = void; }
+}

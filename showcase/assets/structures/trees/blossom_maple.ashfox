@@ -1,0 +1,178 @@
+ashfox 1
+// Blossom & maple: sculptural park and plaza focal trees. Two flowering cherries (a low,
+// wide-spreading sakura and a tall graceful vase) in cherry bark and pink blossom, and two
+// maples (a layered autumn maple and a rounded park maple) in oak bark and autumn leaves.
+structure blossom_maple {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5801;
+  size = (15b, 12b, 15b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `sakura_wide` design. `sk = 1` grows the cherry (blossom on cherry
+  // bark), `sk = 0` the maple (autumn leaves on oak bark): the other species' ops fold into
+  // the buried corner pocket that the closing `void` box clears. The stem rises to the fork at
+  // `fy` and the leader to `ly`; limbs `a`..`d` leave the fork for their crown lobes. X/Z
+  // values are offsets from the stem.
+  params {
+    cx = 7;
+    cz = 7;
+    sk = 1;
+    fy = 3;
+    ly = 6;
+    a_x = 3;
+    a_y = 5;
+    a_z = 1;
+    a_r = 2;
+    b_x = -3;
+    b_y = 6;
+    b_z = -1;
+    b_r = 2;
+    c_x = 1;
+    c_y = 5;
+    c_z = -3;
+    c_r = 2;
+    d_x = -1;
+    d_y = 6;
+    d_z = 3;
+    d_r = 2;
+    lobe_ry = 2;
+    top_y = 7;
+    top_r = 3;
+    top_ry = 1;
+    mk = 1 - sk;
+  }
+
+  export design sakura_wide {}
+
+  export design sakura_graceful {
+    sk = 1;
+    fy = 5;
+    ly = 9;
+    a_x = 3;
+    a_y = 8;
+    a_z = 1;
+    a_r = 2;
+    b_x = -2;
+    b_y = 8;
+    b_z = 2;
+    b_r = 2;
+    c_x = 0;
+    c_y = 7;
+    c_z = -3;
+    c_r = 2;
+    d_x = -3;
+    d_y = 9;
+    d_z = -2;
+    d_r = 1;
+    lobe_ry = 2;
+    top_y = 10;
+    top_r = 2;
+    top_ry = 1;
+  }
+
+  export design maple_autumn {
+    sk = 0;
+    fy = 3;
+    ly = 8;
+    a_x = 3;
+    a_y = 4;
+    a_z = 0;
+    a_r = 2;
+    b_x = -2;
+    b_y = 6;
+    b_z = 2;
+    b_r = 2;
+    c_x = 1;
+    c_y = 7;
+    c_z = -3;
+    c_r = 2;
+    d_x = -3;
+    d_y = 5;
+    d_z = -2;
+    d_r = 2;
+    lobe_ry = 2;
+    top_y = 9;
+    top_r = 2;
+    top_ry = 1;
+  }
+
+  export design maple_park {
+    sk = 0;
+    fy = 4;
+    ly = 9;
+    a_x = 2;
+    a_y = 7;
+    a_z = 2;
+    a_r = 2;
+    b_x = -2;
+    b_y = 7;
+    b_z = -2;
+    b_r = 2;
+    c_x = 2;
+    c_y = 6;
+    c_z = -2;
+    c_r = 2;
+    d_x = -2;
+    d_y = 6;
+    d_z = 2;
+    d_r = 2;
+    lobe_ry = 2;
+    top_y = 9;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  palette {
+    cherry = tree.Blossom.bark;
+    blossom = tree.Blossom.leaves;
+    oak = tree.Oak.bark;
+    maple = tree.Blossom.autumn;
+    void = "minecraft:air";
+  }
+
+  // Cherry: crown lobes, then fork limbs, stem and buried root flare.
+  canopy { center = (1 + sk * (cx + a_x - 1), -1 + sk * (a_y - -1), 1 + sk * (cz + a_z - 1)); radii = (1 + sk * (a_r - 1), 1 + sk * (lobe_ry - 1), 1 + sk * (a_r - 1)); block = blossom; density = 100 - sk * 22; hollow = sk * 70; }
+  canopy { center = (1 + sk * (cx + b_x - 1), -1 + sk * (b_y - -1), 1 + sk * (cz + b_z - 1)); radii = (1 + sk * (b_r - 1), 1 + sk * (lobe_ry - 1), 1 + sk * (b_r - 1)); block = blossom; density = 100 - sk * 22; hollow = sk * 70; }
+  canopy { center = (1 + sk * (cx + c_x - 1), -1 + sk * (c_y - -1), 1 + sk * (cz + c_z - 1)); radii = (1 + sk * (c_r - 1), 1 + sk * (lobe_ry - 1), 1 + sk * (c_r - 1)); block = blossom; density = 100 - sk * 22; hollow = sk * 70; }
+  canopy { center = (1 + sk * (cx + d_x - 1), -1 + sk * (d_y - -1), 1 + sk * (cz + d_z - 1)); radii = (1 + sk * (d_r - 1), 1 + sk * (lobe_ry - 1), 1 + sk * (d_r - 1)); block = blossom; density = 100 - sk * 22; hollow = sk * 70; }
+  canopy { center = (1 + sk * (cx - 1), -1 + sk * (top_y - -1), 1 + sk * (cz - 1)); radii = (1 + sk * (top_r - 1), 1 + sk * (top_ry - 1), 1 + sk * (top_r - 1)); block = blossom; density = 100 - sk * 20; hollow = sk * 70; }
+  limb { from = (sk * (cx), -2 + sk * (fy - -2), sk * (cz)); to = (sk * (cx + a_x), -2 + sk * (a_y - -2), sk * (cz + a_z)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (fy - -2), sk * (cz)); to = (sk * (cx + b_x), -2 + sk * (b_y - -2), sk * (cz + b_z)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (fy - -2), sk * (cz)); to = (sk * (cx + c_x), -2 + sk * (c_y - -2), sk * (cz + c_z)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (fy - -2), sk * (cz)); to = (sk * (cx + d_x), -2 + sk * (d_y - -2), sk * (cz + d_z)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (-2 - -2), sk * (cz)); to = (sk * (cx), -2 + sk * (ly - -2), sk * (cz)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (1 - -2), sk * (cz)); to = (sk * (cx + 2), -2 + sk * (0 - -2), sk * (cz + 0)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (1 - -2), sk * (cz)); to = (sk * (cx - 2), -2 + sk * (0 - -2), sk * (cz + 1)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (1 - -2), sk * (cz)); to = (sk * (cx + 0), -2 + sk * (0 - -2), sk * (cz - 2)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (0 - -2), sk * (cz)); to = (sk * (cx + 1), -2 + sk * (-2 - -2), sk * (cz + 2)); radius = 0; block = cherry; }
+  limb { from = (sk * (cx), -2 + sk * (0 - -2), sk * (cz)); to = (sk * (cx - 2), -2 + sk * (-2 - -2), sk * (cz - 1)); radius = 0; block = cherry; }
+
+  // Maple: crown lobes, then fork limbs, stem and buried root flare.
+  canopy { center = (1 + mk * (cx + a_x - 1), -1 + mk * (a_y - -1), 1 + mk * (cz + a_z - 1)); radii = (1 + mk * (a_r - 1), 1 + mk * (lobe_ry - 1), 1 + mk * (a_r - 1)); block = maple; density = 100 - mk * 22; hollow = mk * 70; }
+  canopy { center = (1 + mk * (cx + b_x - 1), -1 + mk * (b_y - -1), 1 + mk * (cz + b_z - 1)); radii = (1 + mk * (b_r - 1), 1 + mk * (lobe_ry - 1), 1 + mk * (b_r - 1)); block = maple; density = 100 - mk * 22; hollow = mk * 70; }
+  canopy { center = (1 + mk * (cx + c_x - 1), -1 + mk * (c_y - -1), 1 + mk * (cz + c_z - 1)); radii = (1 + mk * (c_r - 1), 1 + mk * (lobe_ry - 1), 1 + mk * (c_r - 1)); block = maple; density = 100 - mk * 22; hollow = mk * 70; }
+  canopy { center = (1 + mk * (cx + d_x - 1), -1 + mk * (d_y - -1), 1 + mk * (cz + d_z - 1)); radii = (1 + mk * (d_r - 1), 1 + mk * (lobe_ry - 1), 1 + mk * (d_r - 1)); block = maple; density = 100 - mk * 22; hollow = mk * 70; }
+  canopy { center = (1 + mk * (cx - 1), -1 + mk * (top_y - -1), 1 + mk * (cz - 1)); radii = (1 + mk * (top_r - 1), 1 + mk * (top_ry - 1), 1 + mk * (top_r - 1)); block = maple; density = 100 - mk * 20; hollow = mk * 70; }
+  limb { from = (mk * (cx), -2 + mk * (fy - -2), mk * (cz)); to = (mk * (cx + a_x), -2 + mk * (a_y - -2), mk * (cz + a_z)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (fy - -2), mk * (cz)); to = (mk * (cx + b_x), -2 + mk * (b_y - -2), mk * (cz + b_z)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (fy - -2), mk * (cz)); to = (mk * (cx + c_x), -2 + mk * (c_y - -2), mk * (cz + c_z)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (fy - -2), mk * (cz)); to = (mk * (cx + d_x), -2 + mk * (d_y - -2), mk * (cz + d_z)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (-2 - -2), mk * (cz)); to = (mk * (cx), -2 + mk * (ly - -2), mk * (cz)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (1 - -2), mk * (cz)); to = (mk * (cx + 2), -2 + mk * (0 - -2), mk * (cz + 0)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (1 - -2), mk * (cz)); to = (mk * (cx - 2), -2 + mk * (0 - -2), mk * (cz + 1)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (1 - -2), mk * (cz)); to = (mk * (cx + 0), -2 + mk * (0 - -2), mk * (cz - 2)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (0 - -2), mk * (cz)); to = (mk * (cx + 1), -2 + mk * (-2 - -2), mk * (cz + 2)); radius = 0; block = oak; }
+  limb { from = (mk * (cx), -2 + mk * (0 - -2), mk * (cz)); to = (mk * (cx - 2), -2 + mk * (-2 - -2), mk * (cz - 1)); radius = 0; block = oak; }
+
+  // Clear the folded pocket of the absent species.
+  box { from = (0b, -2b, 0b); to = (2b, 0b, 2b); block = void; }
+}
