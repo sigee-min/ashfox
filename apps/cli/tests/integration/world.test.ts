@@ -5,9 +5,9 @@ import path from 'node:path';
 import { runCli, runJson } from './support/clispawn';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
 
-// World CLI docs, check, top renders and invalid previews. Split by case: front/back renders
-// run in worldviews.test.ts, trans/perspective/rear in worldrender.test.ts, builds in
-// worldbuild.test.ts.
+// World CLI docs, check, top renders and invalid previews. Split by case: each perspective
+// view renders in its own file (worldrender, worldrear, worldtrans, worldviews, worldback),
+// builds in worldbuild.test.ts.
 const runTests = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
   try {

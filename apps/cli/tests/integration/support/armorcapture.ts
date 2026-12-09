@@ -181,7 +181,10 @@ const verifyRigTracking = async (
     rigContract: prepared.product.telemetry?.rigContract,
     rigSockets: prepared.product.telemetry?.rigSockets,
   };
-  const handle = await loadModelGlbScene(prepared.document, { glbMeta, equipment });
+  const handle = await loadModelGlbScene(prepared.document, {
+    glbMeta,
+    equipment,
+  });
   try {
     const mounted = collectMountedPieces(handle.root, slots, expectedRig, expectedSetId);
     for (const clipName of clips) {
@@ -382,14 +385,25 @@ const verifyCrossRigNegatives = async (runAsync: RunCli): Promise<void> => {
   );
 };
 
-export const testFlagshipArmorCapture = async (
-  runAsync: RunCli,
-  png: AssertPng,
-  countChromaticPixels: CountChroma,
-): Promise<void> => {
-  verifyFlushClearanceNegative();
+interface ArmorCaptureTools {
+  readonly runAsync: RunCli;
+  readonly png: AssertPng;
+  readonly countChromaticPixels: CountChroma;
+}
+
+const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
   const glbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-armor-glbs-'));
   try {
+    await run(glbDir);
+  } finally {
+    fs.rmSync(glbDir, { recursive: true, force: true });
+  }
+};
+
+/** Capture group `knight`: knight plate on the footman, plus the flush-clearance negative. */
+export const testKnightArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
+  verifyFlushClearanceNegative();
+  await withGlbDir(async (glbDir) => {
     const knightGlbs = await verifyRigTracking(
       FOOTMAN,
       KNIGHT_PLATE_SLOTS,
@@ -398,6 +412,20 @@ export const testFlagshipArmorCapture = async (
       ['biped_walk', 'slash'],
       glbDir,
     );
+    await verifyEquippedViews(
+      tools.runAsync,
+      FOOTMAN,
+      equipArgs(knightGlbs),
+      KNIGHT_CAPTURE_VIEWS,
+      tools.png,
+      tools.countChromaticPixels,
+    );
+  });
+};
+
+/** Capture group `horse`: war barding on the war horse, plus the cross-rig negatives. */
+export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
+  await withGlbDir(async (glbDir) => {
     const bardingGlbs = await verifyRigTracking(
       WAR_HORSE,
       WAR_BARDING_SLOTS,
@@ -407,23 +435,13 @@ export const testFlagshipArmorCapture = async (
       glbDir,
     );
     await verifyEquippedViews(
-      runAsync,
-      FOOTMAN,
-      equipArgs(knightGlbs),
-      KNIGHT_CAPTURE_VIEWS,
-      png,
-      countChromaticPixels,
-    );
-    await verifyEquippedViews(
-      runAsync,
+      tools.runAsync,
       WAR_HORSE,
       equipArgs(bardingGlbs),
       BARDING_CAPTURE_VIEWS,
-      png,
-      countChromaticPixels,
+      tools.png,
+      tools.countChromaticPixels,
     );
-    await verifyCrossRigNegatives(runAsync);
-  } finally {
-    fs.rmSync(glbDir, { recursive: true, force: true });
-  }
+  });
+  await verifyCrossRigNegatives(tools.runAsync);
 };
