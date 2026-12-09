@@ -29,6 +29,7 @@ import {
   parseAshfoxTop,
 } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
+import type { SourceSpan } from '../source/contract';
 import { VfxInputError, type VfxSourceUnit } from './contract';
 import { readVfxEmitter, readVfxPrimitive, VFX_BLENDS, VFX_PRIMITIVES } from './emitters';
 import {
@@ -207,56 +208,77 @@ interface CollectedVfx {
   readonly imports: { path: string; alias: string }[];
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
-  readonly params: Record<string, AshfoxExpr>;
+  readonly params: Map<string, AshfoxExpr>;
   readonly designs: Record<string, Record<string, AshfoxExpr>>;
   readonly designChecks: Record<string, readonly DesignCheck[]>;
-  readonly palettes: Record<string, VfxPalette>;
-  readonly paletteBlocks: Record<string, AshfoxNamedBlock>;
-  readonly elementBlocks: Record<string, AshfoxNamedBlock>;
-  readonly emitterBlocks: Record<string, AshfoxNamedBlock>;
-  readonly recipeBlocks: Record<string, AshfoxNamedBlock>;
+  readonly palettes: Map<string, VfxPalette>;
+  readonly paletteBlocks: Map<string, AshfoxNamedBlock>;
+  readonly elementBlocks: Map<string, AshfoxNamedBlock>;
+  readonly emitterBlocks: Map<string, AshfoxNamedBlock>;
+  readonly recipeBlocks: Map<string, AshfoxNamedBlock>;
   readonly entryElements: AshfoxNamedBlock[];
   readonly entryEmitters: AshfoxNamedBlock[];
   readonly uses: AshfoxBareStmt[];
   readonly props: Map<string, AshfoxExpr>;
 }
 
+const setUniqueEntry = <T>(
+  map: Map<string, T>,
+  key: string,
+  value: T,
+  file: string,
+  span: SourceSpan,
+  expected: string,
+): void => {
+  if (map.has(key)) {
+    failVfx(file, span, expected, key);
+  }
+  map.set(key, value);
+};
+
+const collectVfxPalette = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
+  const name = stmt.name ?? 'custom';
+  if (acc.palettes.has(name) || acc.paletteBlocks.has(name)) {
+    failVfx(file, stmt.span, 'unique palette name', name);
+  }
+  const props = collectBlockAssigns(stmt.block, file, failVfx, true);
+  if (hasPathPaletteColor(props)) {
+    acc.paletteBlocks.set(name, stmt);
+  } else {
+    const pal = readPaletteBlock(stmt, file);
+    acc.palettes.set(pal.name, pal);
+  }
+};
+
+const collectVfxParams = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
+  for (const [k, v] of collectBlockAssigns(stmt.block, file, failVfx, false)) {
+    setUniqueEntry(acc.params, k, v, file, v.span, 'unique key');
+  }
+};
+
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
   if (decl.blockKind === 'design') return;
   if (decl.blockKind === 'palette') {
-    const props = collectBlockAssigns(decl.block, file, failVfx, true);
-    if (hasPathPaletteColor(props)) {
-      acc.paletteBlocks[decl.name ?? 'custom'] = decl;
-    } else {
-      const pal = readPaletteBlock(decl, file);
-      acc.palettes[pal.name] = pal;
-    }
+    collectVfxPalette(decl, file, acc);
     return;
   }
   const id = decl.name ?? failVfx(file, decl.span, `exported ${decl.blockKind} name`, 'anonymous');
-  if (decl.blockKind === 'element') acc.elementBlocks[id] = decl;
-  else if (decl.blockKind === 'emitter') acc.emitterBlocks[id] = decl;
-  else if (decl.blockKind === 'recipe') acc.recipeBlocks[id] = decl;
-  else {
+  if (decl.blockKind === 'element') {
+    setUniqueEntry(acc.elementBlocks, id, decl, file, decl.span, 'unique exported element name');
+  } else if (decl.blockKind === 'emitter') {
+    setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
+  } else if (decl.blockKind === 'recipe') {
+    setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
+  } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
   }
 };
 
 const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
   if (stmt.blockKind === 'preview') acc.previews.push(lowerPreviewFromBlock(stmt, file));
-  else if (stmt.blockKind === 'params') {
-    for (const [k, v] of collectBlockAssigns(stmt.block, file, failVfx, false)) {
-      acc.params[k] = v;
-    }
-  } else if (stmt.blockKind === 'palette') {
-    const props = collectBlockAssigns(stmt.block, file, failVfx, true);
-    if (hasPathPaletteColor(props)) {
-      acc.paletteBlocks[stmt.name ?? 'custom'] = stmt;
-    } else {
-      const pal = readPaletteBlock(stmt, file);
-      acc.palettes[pal.name] = pal;
-    }
-  } else if (stmt.blockKind === 'element') acc.entryElements.push(stmt);
+  else if (stmt.blockKind === 'params') collectVfxParams(stmt, file, acc);
+  else if (stmt.blockKind === 'palette') collectVfxPalette(stmt, file, acc);
+  else if (stmt.blockKind === 'element') acc.entryElements.push(stmt);
   else if (stmt.blockKind === 'emitter') acc.entryEmitters.push(stmt);
   else
     failVfx(file, stmt.span, 'vfx statement', stmt.blockKind, [
@@ -271,8 +293,7 @@ const collectNamedVfxStmt = (stmt: AshfoxNamedBlock, file: string, acc: Collecte
 
 const collectRootAssign = (stmt: AshfoxAssignStmt, file: string, acc: CollectedVfx): void => {
   assertVfxKey(stmt.path, 'root', file, stmt.span);
-  if (acc.props.has(stmt.path)) failVfx(file, stmt.span, 'unique key', stmt.path);
-  acc.props.set(stmt.path, stmt.value);
+  setUniqueEntry(acc.props, stmt.path, stmt.value, file, stmt.span, 'unique key');
 };
 
 const collectVfxStatements = (
@@ -283,14 +304,14 @@ const collectVfxStatements = (
     imports: [],
     outputs: [],
     previews: [],
-    params: {},
+    params: new Map(),
     designs: {},
     designChecks: {},
-    palettes: {},
-    paletteBlocks: {},
-    elementBlocks: {},
-    emitterBlocks: {},
-    recipeBlocks: {},
+    palettes: new Map(),
+    paletteBlocks: new Map(),
+    elementBlocks: new Map(),
+    emitterBlocks: new Map(),
+    recipeBlocks: new Map(),
     entryElements: [],
     entryEmitters: [],
     uses: [],
@@ -321,12 +342,12 @@ const collectVfxStatements = (
 const resolveVfxPalette = (
   paletteRef: string | null,
   props: ReadonlyMap<string, AshfoxExpr>,
-  palettes: Record<string, VfxPalette>,
+  palettes: ReadonlyMap<string, VfxPalette>,
   file: string,
 ): VfxPalette => {
   if (paletteRef !== null) {
     const resolved =
-      palettes[paletteRef] ??
+      palettes.get(paletteRef) ??
       (Object.hasOwn(VFX_PALETTES, paletteRef)
         ? VFX_PALETTES[paletteRef as keyof typeof VFX_PALETTES]
         : undefined);
@@ -342,7 +363,7 @@ const resolveVfxPalette = (
     }
     return resolved;
   }
-  const inline = Object.values(palettes)[0];
+  const inline = palettes.values().next().value;
   if (!inline) {
     throw new VfxInputError({
       code: 'vfx.palette',
@@ -380,7 +401,7 @@ export const buildVfxRecipe = (
 const needsDirectoryGraph = (acc: CollectedVfx, paletteRef: string | null): boolean =>
   acc.imports.length > 0 ||
   acc.uses.length > 0 ||
-  Object.keys(acc.paletteBlocks).length > 0 ||
+  acc.paletteBlocks.size > 0 ||
   (paletteRef !== null && Object.hasOwn(acc.designs, paletteRef)) ||
   acc.entryElements.some((el) => el.typeRef?.includes('.') ?? false) ||
   acc.entryEmitters.some((em) => em.typeRef?.includes('.') ?? false);
@@ -395,7 +416,7 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
     'vfx or module top block',
   );
   const acc = collectVfxStatements(top.block.statements, file);
-  const env: VfxParamEnv = new Map(Object.entries(acc.params));
+  const env: VfxParamEnv = acc.params;
   const paletteRef = acc.props.has('palette') ? asName(acc.props.get('palette')!, file, env) : null;
   let recipe: VfxRecipe | null = null;
   if (top.kind === 'vfx' && !needsDirectoryGraph(acc, paletteRef)) {
@@ -410,14 +431,16 @@ export const parseVfxSource = (source: string, file: string): VfxSourceUnit => {
     imports: acc.imports,
     outputs: acc.outputs,
     previews: acc.previews,
-    params: acc.params,
+    params: Object.fromEntries(acc.params.entries()),
     ...(Object.keys(acc.designs).length > 0 ? { designs: acc.designs } : {}),
     ...(Object.keys(acc.designChecks).length > 0 ? { designChecks: acc.designChecks } : {}),
-    palettes: acc.palettes,
-    ...(Object.keys(acc.paletteBlocks).length > 0 ? { paletteBlocks: acc.paletteBlocks } : {}),
-    elementBlocks: acc.elementBlocks,
-    emitterBlocks: acc.emitterBlocks,
-    recipeBlocks: acc.recipeBlocks,
+    palettes: Object.fromEntries(acc.palettes.entries()),
+    ...(acc.paletteBlocks.size > 0
+      ? { paletteBlocks: Object.fromEntries(acc.paletteBlocks.entries()) }
+      : {}),
+    elementBlocks: Object.fromEntries(acc.elementBlocks.entries()),
+    emitterBlocks: Object.fromEntries(acc.emitterBlocks.entries()),
+    recipeBlocks: Object.fromEntries(acc.recipeBlocks.entries()),
     entryElements: acc.entryElements,
     entryEmitters: acc.entryEmitters,
     uses: acc.uses,

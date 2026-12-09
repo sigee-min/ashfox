@@ -214,4 +214,153 @@ vfx bad_design_pal {
   (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
 );
 
+// Reject duplicate params (single block, across blocks, prototype keys) and duplicate exported names.
+const rejectsVfxDup = (
+  source: string,
+  expected: string,
+  actual: string,
+  expectedLine: number,
+): void => {
+  assert.throws(
+    () => parseVfxSource(source, 'dup_vfx.ashfox'),
+    (err: unknown) =>
+      err instanceof VfxInputError &&
+      err.detail.code === 'vfx.syntax' &&
+      err.detail.expected === expected &&
+      err.detail.actual.split(' ')[0] === actual &&
+      err.detail.span?.start.line === expectedLine,
+    `expected ${expected} (${actual}) on line ${expectedLine}`,
+  );
+};
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_params_one {
+  params {
+    radius = 6u;
+    radius = 8u;
+  }
+}`,
+  'unique key',
+  'radius',
+  5,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_params_multi {
+  params {
+    radius = 6u;
+  }
+  params {
+    radius = 8u;
+  }
+}`,
+  'unique key',
+  'radius',
+  7,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_proto_param {
+  params { constructor = 1; }
+  params { constructor = 2; }
+}`,
+  'unique key',
+  'constructor',
+  4,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_palette {
+  export palette fire { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export palette fire { core = #ffffff; mid = #ff9900; edge = #990000; smoke = #222222; }
+}`,
+  'unique palette name',
+  'fire',
+  4,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_palette_mixed {
+  export palette fire { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export palette fire { core = Theme.core; mid = #ff9900; edge = #990000; smoke = #222222; }
+}`,
+  'unique palette name',
+  'fire',
+  4,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_palette_key {
+  export palette fire {
+    core = Theme.core;
+    core = Theme.mid;
+    mid = #ff9900; edge = #990000; smoke = #222222;
+  }
+}`,
+  'unique key',
+  'core',
+  5,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_element {
+  export element slash : slash_arc { at = 0s..0.4s; radius = 6u..14u; }
+  export element slash : ring { at = 0s..0.4s; radius = 2u..8u; }
+}`,
+  'unique exported element name',
+  'slash',
+  4,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_emitter {
+  export emitter sparks : voxel_burst { count = 8; }
+  export emitter sparks : voxel_burst { count = 16; }
+}`,
+  'unique exported emitter name',
+  'sparks',
+  4,
+);
+
+rejectsVfxDup(
+  `ashfox 1
+module dup_recipe {
+  export recipe burst { duration = 0.5s; }
+  export recipe burst { duration = 0.8s; }
+}`,
+  'unique exported recipe name',
+  'burst',
+  4,
+);
+
+const validUnit = parseVfxSource(
+  `ashfox 1
+module distinct_vfx {
+  params { radius = 6u; constructor = 1; }
+  params { speed = 4; }
+  export palette shared { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
+  export palette frost { core = #ffffff; mid = #88ccff; edge = #2255aa; smoke = #223344; }
+  export element shared : slash_arc { at = 0s..0.4s; radius = 6u..14u; }
+  export element ring_fx : ring { at = 0s..0.4s; radius = 2u..8u; }
+  export emitter shared : voxel_burst { count = 8; }
+  export emitter dust : voxel_burst { count = 12; }
+  export recipe shared { duration = 0.5s; }
+  export recipe secondary { duration = 0.8s; }
+}`,
+  'distinct_vfx.ashfox',
+);
+assert.deepEqual(Object.keys(validUnit.params).sort(), ['constructor', 'radius', 'speed']);
+assert.deepEqual(Object.keys(validUnit.palettes).sort(), ['frost', 'shared']);
+assert.deepEqual(Object.keys(validUnit.elementBlocks).sort(), ['ring_fx', 'shared']);
+assert.deepEqual(Object.keys(validUnit.emitterBlocks).sort(), ['dust', 'shared']);
+assert.deepEqual(Object.keys(validUnit.recipeBlocks).sort(), ['secondary', 'shared']);
+
 console.log('vfx key schema tests ok');
