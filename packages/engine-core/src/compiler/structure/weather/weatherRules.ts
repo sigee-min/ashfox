@@ -1,18 +1,17 @@
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
-import type { StructureRoomMeta } from '../contract';
-import { isInsideAnyRoom, voxelAt } from '../gridQuery';
+import { voxelAt } from '../gridQuery';
 import { SupportTracker } from './support';
 import {
   findExteriorOutward,
   hasAdjacentSolid,
   hasExposedCardinal,
   isCustomTagged,
-  isNearOpening,
   isProtectedAir,
   matchesOptionalTarget,
   replaceWithPreservedProps,
   scanCells,
   seededNoise,
+  type IndexedWeatheringContext,
   type WeatheringContext,
 } from './weatherCtx';
 
@@ -35,14 +34,14 @@ const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =
  * whichever way it resolves.
  */
 const runRemovalSteps = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   steps: readonly IntVec3[],
   footprintOf: (at: IntVec3) => readonly number[],
-  visit: (tracked: WeatheringContext, at: IntVec3, canRemove: CanRemove) => void,
+  visit: (tracked: IndexedWeatheringContext, at: IntVec3, canRemove: CanRemove) => void,
 ): void => {
   let support: SupportTracker | null = null;
   let firstTracked = 0;
-  const tracked: WeatheringContext = {
+  const tracked: IndexedWeatheringContext = {
     ...ctx,
     put: (x, y, z, state, assetAlias) => {
       ctx.put(x, y, z, state, assetAlias);
@@ -138,18 +137,8 @@ const applyRustStreak = (
   }
 };
 
-const roomTouchesProtected = (r: StructureRoomMeta, x: number, y: number, z: number): boolean => {
-  if (x < r.from[0] || x > r.to[0] || z < r.from[2] || z > r.to[2]) return false;
-  if (y <= r.from[1] || y >= r.to[1]) return true;
-  const onX = x === r.from[0] || x === r.to[0];
-  const onZ = z === r.from[2] || z === r.to[2];
-  const nearCornerX = Math.abs(x - r.from[0]) <= 1 || Math.abs(x - r.to[0]) <= 1;
-  const nearCornerZ = Math.abs(z - r.from[2]) <= 1 || Math.abs(z - r.to[2]) <= 1;
-  return (onX && onZ) || (onX && nearCornerZ) || (onZ && nearCornerX);
-};
-
 const canBreachCell = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   x: number,
   y: number,
   z: number,
@@ -159,17 +148,12 @@ const canBreachCell = (
   if (x < 0 || x >= w || y < 1 || y >= h - 1 || z < 0 || z >= d) return false;
   const v = voxelAt(ctx, x, y, z);
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return false;
-  if (
-    isNearOpening(ctx.openings, x, y, z, 1) ||
-    ctx.rooms.some((r) => roomTouchesProtected(r, x, y, z))
-  ) {
-    return false;
-  }
+  if (ctx.exclusions().blocksBreach(x, y, z)) return false;
   return matchesOptionalTarget(ctx.states[v]!, targetState, isBreachableWallName);
 };
 
 const placeBreachRubble = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   bx: number,
   bz: number,
   outDir: readonly [number, number],
@@ -179,7 +163,7 @@ const placeBreachRubble = (
   const rx = bx + outDir[0];
   const rz = bz + outDir[1];
   if (rx < 0 || rx >= w || rz < 0 || rz >= d) return;
-  if (isInsideAnyRoom(ctx.rooms, rx, 1, rz) || isNearOpening(ctx.openings, rx, 1, rz, 1)) return;
+  if (ctx.exclusions().blocksVinesOrRubble(rx, 1, rz)) return;
   if (voxelAt(ctx, rx, 0, rz) <= 0) {
     if (hasAdjacentSolid(ctx, rx, 0, rz) && !isProtectedAir(ctx, rx, 0, rz)) {
       const res = ctx.resolve('minecraft:cobblestone', ctx.ownerPath, [rx, 0, rz]);
@@ -229,7 +213,7 @@ const breachFootprint = (
 };
 
 const tryCarveBreachPatch = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   x: number,
   y: number,
   z: number,
@@ -250,7 +234,7 @@ const tryCarveBreachPatch = (
   placeBreachRubble(ctx, x, z, outDir, rubbleKey);
 };
 
-const applyWallBreach = (ctx: WeatheringContext, rule: WallBreachRule): void => {
+const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
   ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
@@ -283,7 +267,7 @@ const canShatterCell = (
 };
 
 const stepShatterCell = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   x: number,
   y: number,
   z: number,
@@ -305,7 +289,7 @@ const stepShatterCell = (
   }
 };
 
-const applyShatteredGlass = (ctx: WeatheringContext, rule: ShatteredGlassRule): void => {
+const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
   const steps: IntVec3[] = [];
@@ -322,7 +306,7 @@ const applyShatteredGlass = (ctx: WeatheringContext, rule: ShatteredGlassRule): 
 };
 
 const growVineStrand = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   vx: number,
   startY: number,
   vz: number,
@@ -332,7 +316,7 @@ const growVineStrand = (
   for (let dy = 0; dy < maxLen && startY - dy >= 1; dy += 1) {
     const cy = startY - dy;
     if (voxelAt(ctx, vx, cy, vz) > 0 || isProtectedAir(ctx, vx, cy, vz)) break;
-    if (isInsideAnyRoom(ctx.rooms, vx, cy, vz) || isNearOpening(ctx.openings, vx, cy, vz, 1)) break;
+    if (ctx.exclusions().blocksVinesOrRubble(vx, cy, vz)) break;
     if (!hasAdjacentSolid(ctx, vx, cy, vz)) break;
     const res = ctx.resolve(intoKey, ctx.ownerPath, [vx, cy, vz]);
     ctx.put(vx, cy, vz, res.state, res.assetAlias);
@@ -340,7 +324,7 @@ const growVineStrand = (
 };
 
 const stepVineCell = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   x: number,
   y: number,
   z: number,
@@ -359,7 +343,7 @@ const stepVineCell = (
 };
 
 const applyVineOvergrowth = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   rule: Extract<ExtraWeatheringRule, { kind: 'vine_overgrowth' }>,
 ): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
@@ -372,7 +356,7 @@ const applyVineOvergrowth = (
 
 /** Evaluates non-medieval weathering rules (`rust_streak`, `wall_breach`, `shattered_glass`, `vine_overgrowth`). */
 export const applyExtraWeatheringRule = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   rule: ExtraWeatheringRule,
 ): void => {
   if (rule.kind === 'rust_streak') applyRustStreak(ctx, rule);

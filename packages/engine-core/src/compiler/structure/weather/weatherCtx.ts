@@ -1,7 +1,8 @@
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { DIR_OFFSETS6, DIRS4, isInsideAnyRoom, voxelAt } from '../gridQuery';
+import { DIR_OFFSETS6, DIRS4, voxelAt } from '../gridQuery';
+import type { WeatheringExclusions } from './exclusions';
 
 export interface WeatheringContext {
   readonly seed: number;
@@ -22,6 +23,10 @@ export interface WeatheringContext {
   ) => { readonly state: string; readonly assetAlias: string | null };
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly recordBreach?: (x: number, y: number, z: number) => void;
+}
+
+export interface IndexedWeatheringContext extends WeatheringContext {
+  readonly exclusions: () => WeatheringExclusions;
 }
 
 export const seededNoise = (seed: number, x: number, y: number, z: number): number => {
@@ -75,25 +80,6 @@ export const hasAdjacentSolid = (
   return false;
 };
 
-export const isNearOpening = (
-  openings: readonly StructureOpeningMeta[] | undefined,
-  x: number,
-  y: number,
-  z: number,
-  pad = 1,
-): boolean => {
-  if (!openings) return false;
-  return openings.some(
-    (o) =>
-      x >= o.from[0] - pad &&
-      x <= o.to[0] + pad &&
-      y >= o.from[1] - pad &&
-      y <= o.to[1] + pad &&
-      z >= o.from[2] - pad &&
-      z <= o.to[2] + pad,
-  );
-};
-
 export const matchesOptionalTarget = (
   actualState: string,
   targetState: string | null,
@@ -114,7 +100,7 @@ export const replaceWithPreservedProps = (actualState: string, intoState: string
 };
 
 export const findExteriorOutward = (
-  ctx: WeatheringContext,
+  ctx: IndexedWeatheringContext,
   x: number,
   y: number,
   z: number,
@@ -122,7 +108,7 @@ export const findExteriorOutward = (
   for (const [dx, dz] of DIRS4) {
     const nx = x + dx;
     const nz = z + dz;
-    if (voxelAt(ctx, nx, y, nz) <= 0 && !isInsideAnyRoom(ctx.rooms, nx, y, nz)) {
+    if (voxelAt(ctx, nx, y, nz) <= 0 && !ctx.exclusions().isRoomInterior(nx, y, nz)) {
       return [dx, dz];
     }
   }
