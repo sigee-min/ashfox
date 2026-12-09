@@ -392,6 +392,7 @@ const makeOverlapVol = (originX: number, originZ: number, minY: number): ChunkVo
     subVoxels: [],
     subMap: new Map(),
     overhangColliders: [],
+    sharedArchitectureVoxels: null,
   };
 };
 

@@ -91,6 +91,7 @@ const makeTestVolume = (
     subVoxels: [],
     subMap: new Map(),
     overhangColliders: [],
+    sharedArchitectureVoxels: null,
   };
 };
 

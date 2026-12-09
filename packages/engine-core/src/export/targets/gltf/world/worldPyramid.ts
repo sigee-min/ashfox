@@ -1,6 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   ensureChunkColumnScratch,
+  PORTAL_OR_SKYLIGHT_FLAG,
+  ROAD_CELL_FLAG,
   sampleVoxelColumnWater,
   writeColumnSample,
   type ChunkColumnScratch,
@@ -13,8 +15,10 @@ import {
  *   multiple of `layerM`, so a coarse top is never below the LOD0 top anywhere under it.
  * - `min` (horizon): a cell shows the lowest LOD0 block it overlaps, so the horizon never pokes
  *   above the streamed terrain.
- * The cell's tile is the tile of the chosen (highest or lowest) blocks: the most frequent atlas
- * slot among them, then the lowest slot index.
+ * For `ceilMax`, a portal or skylight instead rounds its lowest opening column down and draws its
+ * material from opening columns at that height. Without an opening, roads use their highest road
+ * columns for material selection. Otherwise the chosen height determines the candidates.
+ * Within the candidate set, the most frequent atlas slot wins, then the lowest slot index.
  */
 export interface RegionDownsample {
   readonly mode: 'ceilMax' | 'min';
@@ -115,22 +119,17 @@ const forEachColumn = (base: BaseSamples, range: CellRange, visit: (i: number) =
   }
 };
 
-/**
- * Among the columns of `range` whose height is `best`, the one whose slot is the most frequent
- * there, then the lowest slot index.
- */
-const ROAD_CELL_FLAG = 2;
-
+/** Picks the dominant slot among columns at `best` that match any required flag bit. */
 const pickTileColumn = (
   base: BaseSamples,
   range: CellRange,
   best: number,
-  roadOnly: boolean,
+  requiredFlags: number,
 ): number => {
   const src = base.scratch;
   const chosen: number[] = [];
   forEachColumn(base, range, (i) => {
-    if (roadOnly && (src.flags[i]! & ROAD_CELL_FLAG) === 0) return;
+    if (requiredFlags !== 0 && (src.flags[i]! & requiredFlags) === 0) return;
     if (src.heights[i] !== best) return;
     chosen.push(i);
     slotCounts[src.slots[i]!] = slotCounts[src.slots[i]!]! + 1;
@@ -143,8 +142,6 @@ const pickTileColumn = (
   for (const i of chosen) slotCounts[src.slots[i]!] = 0;
   return pick;
 };
-
-const PORTAL_OR_SKYLIGHT_FLAG = 1 | 4;
 
 const pickDominantWetWaterLevel = (wetLevels: readonly number[]): number => {
   if (wetLevels.length === 0) return -1e6;
@@ -217,7 +214,8 @@ const reduceCell = (
   const preserveOpen = ds.mode === 'ceilMax' && !Number.isNaN(openBest);
   const preserveRoad = ds.mode === 'ceilMax' && !Number.isNaN(roadBest);
   const refH = preserveOpen ? openBest : preserveRoad ? roadBest : best;
-  const pick = pickTileColumn(base, range, refH, preserveRoad || preserveOpen);
+  const materialFlags = preserveOpen ? PORTAL_OR_SKYLIGHT_FLAG : preserveRoad ? ROAD_CELL_FLAG : 0;
+  const pick = pickTileColumn(base, range, refH, materialFlags);
   const h = resolveCellHeight(ds, best, openBest, preserveOpen);
   out.heights[cellIdx] = h;
   out.biomes[cellIdx] = src.biomes[pick]!;

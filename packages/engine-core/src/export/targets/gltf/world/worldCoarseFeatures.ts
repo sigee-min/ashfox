@@ -62,7 +62,7 @@ export const stageCoarseFeatures = (
   if (sampling.kind === 'fine') {
     fillChunkColumnScratch(product, originX, originZ, sampleStep, sampleCount, columns);
   }
-  const sampled = buildChunkVoxelVolume(
+  const sampledTerrain = buildChunkVoxelVolume(
     product,
     columns,
     originX,
@@ -74,6 +74,11 @@ export const stageCoarseFeatures = (
     sampling.kind === 'fine' ? sampleStep : downsample.layerM,
     sampling.kind === 'horizon',
   );
+  // Fine pooling needs provenance for architecture that uses terrain atlas layers.
+  const sampled =
+    sampling.kind === 'fine'
+      ? { ...sampledTerrain, sharedArchitectureVoxels: new Set<number>() }
+      : sampledTerrain;
   if (sampling.kind === 'horizon') {
     stampHorizonVolumeSkylines(sampled, product);
     stampHorizonTreeSilhouettes(sampled, product);
