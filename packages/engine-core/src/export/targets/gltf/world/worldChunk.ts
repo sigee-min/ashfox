@@ -1,5 +1,6 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import type { FloraCellId, WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { FloraCellId } from '../../../../compiler/world/flora/contract';
 import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {

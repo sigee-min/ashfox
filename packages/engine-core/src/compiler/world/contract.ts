@@ -14,9 +14,9 @@ import type {
   WorldVillagePlan,
 } from '../../project/world/contract';
 import type { StructureRole } from '../../project/structure/contract';
-import type { SpriteProduct } from '../sprite/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
+import type { WorldFloraProduct } from './flora/contract';
 import type {
   WorldCompiledCave,
   WorldCompiledZone,
@@ -471,34 +471,7 @@ export interface WorldCompiledLandmark {
   readonly sightlines: readonly WorldSightlineCheck[];
 }
 
-export const FLORA_CELL_IDS = [
-  'short_grass',
-  'tall_grass',
-  'double_tall_grass_lower',
-  'double_tall_grass_upper',
-  'fern',
-  'large_fern_lower',
-  'large_fern_upper',
-  'arid_scrub',
-  'alpine_sedge',
-  'cattail_reeds_lower',
-  'cattail_reeds_upper',
-  'poppy',
-  'dandelion',
-  'cornflower',
-  'oxeye_daisy',
-  'allium',
-  'lilac_lower',
-  'lilac_upper',
-  'flowerbed_clover',
-  'flowerbed_petals',
-  'red_mushroom',
-  'brown_mushroom',
-] as const;
-
-export type FloraCellId = (typeof FLORA_CELL_IDS)[number];
-
-export interface WorldProduct {
+export interface WorldProduct extends WorldFloraProduct {
   readonly kind: 'world';
   readonly id: string;
   readonly source: WorldSourceUnit;
@@ -521,8 +494,6 @@ export interface WorldProduct {
   readonly climateOrder: readonly WorldClimate[];
   /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
-  /** Optional compiled 64x64 native `.ashfox` ground flora sprites keyed by `FloraCellId`. */
-  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;
 }
