@@ -1,0 +1,147 @@
+ashfox 1
+// Savanna & cypress: arid and coastal silhouettes. A flat-topped umbrella acacia and a
+// twin-stemmed savanna acacia in dark bark, a narrow Mediterranean column cypress in pine bark
+// and a leaning harbor palm with drooping fronds.
+structure savanna_cypress {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5901;
+  size = (17b, 17b, 17b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `umbrella_acacia` design. Exactly one of the acacia `ak`, cypress `ck` and
+  // palm `pk` flags is 1: each form sits in a `repeat` whose count is its flag, so the absent forms
+  // emit no cells at all (no air). Acacia stem 1 bends at `s1my` to its pad `p1`; stem 2 leaves it
+  // at `s2_from` (from the ground when 0) for pad `p2`; a side limb carries pad `p3`. The cypress
+  // column of radius `cy_r` spans `cy_ry` around `cy_mid` under a spire at `cy_top`. The palm trunk
+  // curves through `hm*` to its head `h*`, with fronds reaching `fr` and drooping `fd` below it.
+  // X/Z values are offsets from the root.
+  params {
+    cx = 8;
+    cz = 8;
+    ak = 1;
+    ck = 0;
+    pk = 0;
+    s1x = 1;
+    s1y = 10;
+    s1z = 0;
+    s1my = 5;
+    s2_from = 5;
+    s2x = -4;
+    s2y = 10;
+    s2z = 2;
+    p3x = 2;
+    p3y = 6;
+    p3z = -4;
+    p1r = 4;
+    p2r = 3;
+    p3r = 3;
+    cy_top = 14;
+    cy_mid = 8;
+    cy_ry = 6;
+    cy_r = 2;
+    hx = 3;
+    hy = 13;
+    hz = 1;
+    hmx = 1;
+    hmy = 7;
+    hmz = 0;
+    fr = 4;
+    fd = 2;
+    head_x = cx + hx;
+    head_z = cz + hz;
+  }
+
+  export design umbrella_acacia {}
+
+  export design savanna_twin {
+    s1x = 3;
+    s1y = 12;
+    s1z = 1;
+    s1my = 4;
+    s2_from = 0;
+    s2x = -4;
+    s2y = 9;
+    s2z = -2;
+    p3x = 4;
+    p3y = 7;
+    p3z = -2;
+    p1r = 4;
+    p2r = 3;
+    p3r = 2;
+  }
+
+  export design columnar_cypress {
+    ak = 0;
+    ck = 1;
+  }
+
+  export design harbor_palm {
+    ak = 0;
+    pk = 1;
+  }
+
+  palette {
+    acacia_bark = tree.Savanna.bark;
+    acacia = tree.Savanna.leaves;
+    cypress_bark = tree.Pine.bark;
+    cypress = tree.Savanna.tall;
+    palm_bark = tree.Accent.palm_bark;
+    palm = tree.Accent.palm;
+  }
+
+  // Acacia: flat umbrella pads, stems, pad limbs and root flare.
+  repeat { axis = y; count = ak;
+    canopy { center = (cx + s1x, s1y + 1, cz + s1z); radii = (p1r, 2, p1r); block = acacia; density = 85; hollow = 50; }
+    canopy { center = (cx + s2x, s2y + 1, cz + s2z); radii = (p2r, 2, p2r); block = acacia; density = 85; hollow = 50; }
+    canopy { center = (cx + p3x, p3y + 1, cz + p3z); radii = (p3r, 2, p3r); block = acacia; density = 85; hollow = 50; }
+    limb { from = (cx, -2, cz); to = (cx + s1x, s1y, cz + s1z); mid = (cx, s1my, cz); radius = 0; block = acacia_bark; }
+    limb { from = (cx, s2_from, cz); to = (cx + s2x, s2y, cz + s2z); radius = 0; block = acacia_bark; }
+    limb { from = (cx, s1my, cz); to = (cx + p3x, p3y, cz + p3z); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s1x, s1y, cz + s1z); to = (cx + s1x + 3, s1y + 1, cz + s1z + 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s1x, s1y, cz + s1z); to = (cx + s1x - 2, s1y + 1, cz + s1z + 3); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s2x, s2y, cz + s2z); to = (cx + s2x - 2, s2y + 1, cz + s2z - 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = acacia_bark; }
+  }
+
+  // Cypress: dense narrow column, spire, straight stem and root flare.
+  repeat { axis = y; count = ck;
+    canopy { center = (cx, cy_mid, cz); radii = (cy_r, cy_ry, cy_r); block = cypress; density = 88; hollow = 55; }
+    canopy { center = (cx, cy_top, cz); radii = (1, 2, 1); block = cypress; density = 90; hollow = 0; }
+    limb { from = (cx, -2, cz); to = (cx, cy_top, cz); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = cypress_bark; }
+  }
+
+  // Palm: crown head, drooping fronds, curved trunk and root bulb.
+  repeat { axis = y; count = pk;
+    canopy { center = (head_x, hy, head_z); radii = (3, 2, 3); block = palm; density = 80; hollow = 75; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + fr, hy - fd, head_z); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x - fr, hy - fd, head_z + 1); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + 1, hy - fd, head_z + fr); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x - 1, hy - fd, head_z - fr); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + fr - 1, hy - fd, head_z + fr - 1); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + 1 - fr, hy - fd, head_z + 1 - fr); radius = 0; block = palm; }
+    limb { from = (cx, -2, cz); to = (head_x, hy, head_z); mid = (cx + hmx, hmy, cz + hmz); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = palm_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = palm_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = palm_bark; }
+  }
+}

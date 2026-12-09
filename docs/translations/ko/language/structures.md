@@ -32,7 +32,7 @@
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
-쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리가 각 수종의 디자인 이름과 실제 높이, 수관 폭, 줄기 단면, 수관 하부 여유 높이 범위의 유일한 기준입니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다.
+쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리가 각 수종의 디자인 이름과 실제 높이, 수관 폭, 줄기 단면, 수관 하부 여유 높이 범위의 유일한 기준입니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피와 잎 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다. `count`가 `1`이면 선택한 형태의 연산을 한 번 실행합니다. `0`이면 그 형태의 연산을 모두 건너뛰므로 내보낸 `.nbt`에 해당 형태의 블록이 기록되지 않습니다. 가로수는 3.5m 보행자 통과 높이 아래에 1x1 줄기만 두고 뿌리는 2x2 가로수 구덩이 안에 묻습니다.
 
 ```text
 structure oak_sapling {
@@ -77,6 +77,7 @@ structure oak_sapling {
 | `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                                                                            |
 | `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                                                                          |
 | `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                                                                             |
+| `repeat { axis = y; count = n; [step = 1;] … }`                                                                                                          | 내부 연산을 `step` 블록 간격으로 `count`번 반복. `count`는 `0..64` 범위의 리터럴 또는 파라미터 식이며 `0`이면 아무것도 쓰지 않으므로 0/1 디자인 플래그로 공기 블록 없이 형태 전체를 끌 수 있습니다                                  |
 | `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | 가늘어지는 정수 줄기·가지·뿌리 구간(`radius 0..12`). 선택한 `mid` 점을 반드시 지나는 곡선이며 모든 점은 그리드 안에 있어야 하고, `axis`가 없는 수피 원목은 구간 방향을 따릅니다 |
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                 |
 

@@ -218,7 +218,8 @@ export type StructureOp =
   | Readonly<{
       op: 'repeat';
       axis: RepeatAxis;
-      count: number;
+      /** Literal or param expression in `0..64`; `0` emits nothing (per-design gating). */
+      count: StructureScalarExpr;
       step: number;
       ops: readonly StructureOp[];
     }>

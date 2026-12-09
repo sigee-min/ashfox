@@ -33,8 +33,9 @@ module palette {
   }
 
   export design Orchard {
-    bark: string = "minecraft:dark_oak_log";
-    leaves: string = "minecraft:berry_leaves";
+    bark: string = "minecraft:oak_log";
+    leaves: string = "minecraft:oak_leaves";
+    fruit: string = "minecraft:berry_leaves";
   }
 
   export design Blossom {

@@ -1,0 +1,217 @@
+ashfox 1
+// Urban street tree: boulevard trees calibrated to 5.16 m streetlights and 13-24 m facades.
+// A broad London plane and a dense plaza linden in linden leaves on oak bark, a narrow golden
+// ginkgo on pale birch bark and a crown-pruned urban oak. Every design keeps a single 1x1 stem
+// through the 3.5 m pedestrian clearance and buries its roots inside a 2x2 tree pit.
+structure urban_street_tree {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 6001;
+  size = (11b, 13b, 11b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `plane_boulevard` design. Exactly one of the linden `lk`, ginkgo `gk` and
+  // oak `ok` flags is 1: each form sits in a `repeat` whose count is its flag, so the absent forms
+  // emit no cells at all (no air) and a placed template keeps the pavement around its pit. The bare
+  // stem rises to the leader top `ly`; limbs `a`/`b` fork at `fa` and `c`/`d` at `fb`, both above
+  // the clearance, into crown lobes (radius `*_r`, half height `*_ry`) under the `top` dome. X/Z
+  // values are offsets from the stem.
+  params {
+    cx = 5;
+    cz = 5;
+    lk = 1;
+    gk = 0;
+    ok = 0;
+    ly = 10;
+    fa = 5;
+    fb = 7;
+    a_x = 2;
+    a_y = 8;
+    a_z = 0;
+    a_r = 2;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 8;
+    b_z = 1;
+    b_r = 2;
+    b_ry = 2;
+    c_x = 0;
+    c_y = 9;
+    c_z = -2;
+    c_r = 2;
+    c_ry = 2;
+    d_x = 1;
+    d_y = 9;
+    d_z = 1;
+    d_r = 2;
+    d_ry = 1;
+    top_y = 10;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  export design plane_boulevard {}
+
+  export design linden_plaza {
+    lk = 1;
+    gk = 0;
+    ok = 0;
+    ly = 9;
+    fa = 5;
+    fb = 6;
+    a_x = 1;
+    a_y = 7;
+    a_z = 1;
+    a_r = 2;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 10;
+    b_z = -1;
+    b_r = 2;
+    b_ry = 1;
+    c_x = 2;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = -2;
+    d_y = 9;
+    d_z = 1;
+    d_r = 1;
+    d_ry = 1;
+    top_y = 8;
+    top_r = 3;
+    top_ry = 3;
+  }
+
+  export design ginkgo_gold {
+    lk = 0;
+    gk = 1;
+    ok = 0;
+    ly = 11;
+    fa = 5;
+    fb = 8;
+    a_x = 1;
+    a_y = 6;
+    a_z = 0;
+    a_r = 1;
+    a_ry = 2;
+    b_x = -1;
+    b_y = 7;
+    b_z = 1;
+    b_r = 1;
+    b_ry = 2;
+    c_x = 0;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = 1;
+    d_y = 8;
+    d_z = 1;
+    d_r = 1;
+    d_ry = 1;
+    top_y = 10;
+    top_r = 2;
+    top_ry = 2;
+  }
+
+  export design urban_oak_pruned {
+    lk = 0;
+    gk = 0;
+    ok = 1;
+    ly = 7;
+    fa = 4;
+    fb = 5;
+    a_x = 1;
+    a_y = 5;
+    a_z = 1;
+    a_r = 2;
+    a_ry = 1;
+    b_x = -1;
+    b_y = 9;
+    b_z = -1;
+    b_r = 2;
+    b_ry = 1;
+    c_x = 1;
+    c_y = 9;
+    c_z = -1;
+    c_r = 1;
+    c_ry = 1;
+    d_x = -1;
+    d_y = 5;
+    d_z = -1;
+    d_r = 2;
+    d_ry = 1;
+    top_y = 7;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  palette {
+    oak_bark = tree.Street.bark;
+    linden = tree.Street.leaves;
+    birch_bark = tree.Birch.bark;
+    ginkgo = tree.Birch.autumn;
+    oak = tree.Oak.leaves;
+  }
+
+  // Linden & plane: crown lobes, fork limbs, 1x1 stem and pit roots.
+  repeat { axis = y; count = lk;
+    canopy { center = (cx + a_x, a_y, cz + a_z); radii = (a_r, a_ry, a_r); block = linden; density = 78; hollow = 70; }
+    canopy { center = (cx + b_x, b_y, cz + b_z); radii = (b_r, b_ry, b_r); block = linden; density = 78; hollow = 70; }
+    canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, c_ry, c_r); block = linden; density = 78; hollow = 70; }
+    canopy { center = (cx + d_x, d_y, cz + d_z); radii = (d_r, d_ry, d_r); block = linden; density = 78; hollow = 70; }
+    canopy { center = (cx, top_y, cz); radii = (top_r, top_ry, top_r); block = linden; density = 78; hollow = 70; }
+    limb { from = (cx, fa, cz); to = (cx + a_x, a_y, cz + a_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fa, cz); to = (cx + b_x, b_y, cz + b_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fb, cz); to = (cx + c_x, c_y, cz + c_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fb, cz); to = (cx + d_x, d_y, cz + d_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, -2, cz); to = (cx, ly, cz); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx, -2, cz + 1); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz + 1); radius = 0; block = oak_bark; }
+  }
+
+  // Ginkgo: crown lobes, fork limbs, 1x1 stem and pit roots.
+  repeat { axis = y; count = gk;
+    canopy { center = (cx + a_x, a_y, cz + a_z); radii = (a_r, a_ry, a_r); block = ginkgo; density = 78; hollow = 40; }
+    canopy { center = (cx + b_x, b_y, cz + b_z); radii = (b_r, b_ry, b_r); block = ginkgo; density = 78; hollow = 40; }
+    canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, c_ry, c_r); block = ginkgo; density = 78; hollow = 40; }
+    canopy { center = (cx + d_x, d_y, cz + d_z); radii = (d_r, d_ry, d_r); block = ginkgo; density = 78; hollow = 40; }
+    canopy { center = (cx, top_y, cz); radii = (top_r, top_ry, top_r); block = ginkgo; density = 78; hollow = 40; }
+    limb { from = (cx, fa, cz); to = (cx + a_x, a_y, cz + a_z); radius = 0; block = birch_bark; }
+    limb { from = (cx, fa, cz); to = (cx + b_x, b_y, cz + b_z); radius = 0; block = birch_bark; }
+    limb { from = (cx, fb, cz); to = (cx + c_x, c_y, cz + c_z); radius = 0; block = birch_bark; }
+    limb { from = (cx, fb, cz); to = (cx + d_x, d_y, cz + d_z); radius = 0; block = birch_bark; }
+    limb { from = (cx, -2, cz); to = (cx, ly, cz); radius = 0; block = birch_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz); radius = 0; block = birch_bark; }
+    limb { from = (cx, -1, cz); to = (cx, -2, cz + 1); radius = 0; block = birch_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz + 1); radius = 0; block = birch_bark; }
+  }
+
+  // Pruned oak: crown lobes, fork limbs, 1x1 stem and pit roots.
+  repeat { axis = y; count = ok;
+    canopy { center = (cx + a_x, a_y, cz + a_z); radii = (a_r, a_ry, a_r); block = oak; density = 78; hollow = 70; }
+    canopy { center = (cx + b_x, b_y, cz + b_z); radii = (b_r, b_ry, b_r); block = oak; density = 78; hollow = 70; }
+    canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, c_ry, c_r); block = oak; density = 78; hollow = 70; }
+    canopy { center = (cx + d_x, d_y, cz + d_z); radii = (d_r, d_ry, d_r); block = oak; density = 78; hollow = 70; }
+    canopy { center = (cx, top_y, cz); radii = (top_r, top_ry, top_r); block = oak; density = 78; hollow = 70; }
+    limb { from = (cx, fa, cz); to = (cx + a_x, a_y, cz + a_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fa, cz); to = (cx + b_x, b_y, cz + b_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fb, cz); to = (cx + c_x, c_y, cz + c_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, fb, cz); to = (cx + d_x, d_y, cz + d_z); radius = 0; block = oak_bark; }
+    limb { from = (cx, -2, cz); to = (cx, ly, cz); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx, -2, cz + 1); radius = 0; block = oak_bark; }
+    limb { from = (cx, -1, cz); to = (cx + 1, -2, cz + 1); radius = 0; block = oak_bark; }
+  }
+}

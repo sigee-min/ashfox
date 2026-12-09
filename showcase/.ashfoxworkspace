@@ -886,6 +886,22 @@
           {
             "name": "alpine_snag",
             "path": "trees/alpine_snag.ashfox"
+          },
+          {
+            "name": "orchard_tree",
+            "path": "trees/orchard_tree.ashfox"
+          },
+          {
+            "name": "blossom_maple",
+            "path": "trees/blossom_maple.ashfox"
+          },
+          {
+            "name": "savanna_cypress",
+            "path": "trees/savanna_cypress.ashfox"
+          },
+          {
+            "name": "urban_street_tree",
+            "path": "trees/urban_street_tree.ashfox"
           }
         ],
         "modules": [],
@@ -2292,6 +2308,78 @@
       },
       "format": "java_structure",
       "directory": "dist/structures/alpine_snag_nbt"
+    },
+    {
+      "name": "orchard_tree",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "orchard_tree"
+      },
+      "format": "glb",
+      "directory": "dist/structures/orchard_tree"
+    },
+    {
+      "name": "orchard_tree_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "orchard_tree"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/orchard_tree_nbt"
+    },
+    {
+      "name": "blossom_maple",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "blossom_maple"
+      },
+      "format": "glb",
+      "directory": "dist/structures/blossom_maple"
+    },
+    {
+      "name": "blossom_maple_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "blossom_maple"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/blossom_maple_nbt"
+    },
+    {
+      "name": "savanna_cypress",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "savanna_cypress"
+      },
+      "format": "glb",
+      "directory": "dist/structures/savanna_cypress"
+    },
+    {
+      "name": "savanna_cypress_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "savanna_cypress"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/savanna_cypress_nbt"
+    },
+    {
+      "name": "urban_street_tree",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "urban_street_tree"
+      },
+      "format": "glb",
+      "directory": "dist/structures/urban_street_tree"
+    },
+    {
+      "name": "urban_street_tree_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "urban_street_tree"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/urban_street_tree_nbt"
     },
     {
       "name": "heal_pulse",
