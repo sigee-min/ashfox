@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
 import { encodeCanonicalPng, rasterizeTexture } from '../../src';
+import * as exportAnalysis from '../../src/animation/capability/exportAnalysis';
+import * as projectCapability from '../../src/animation/capability/project';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import type { AnimationExportTarget } from '../../src/animation/capability/types';
 import { createExportAdaptationReceipt } from '../../src/export/adaptations/receipt';
@@ -267,7 +269,75 @@ const run = async (): Promise<void> => {
           }
         : null;
     };
-    const first = await compileProjectBundleResolved(project, adapter, { resolveBlob });
+    const clipCount = Object.keys(project.document.animations).length;
+    const origAnalyzeProject = projectCapability.analyzeProjectAnimationCapabilities;
+    const origAnalyzeExport = exportAnalysis.analyzeAnimationExport;
+    const origAnalyzeAdaptations = exportAnalysis.analyzeAnimationExportAdaptations;
+    let projectCapabilityCalls = 0;
+    let exportAnalysisCalls = 0;
+    let exportAdaptationCalls = 0;
+
+    let first;
+    try {
+      (
+        projectCapability as {
+          analyzeProjectAnimationCapabilities: typeof origAnalyzeProject;
+        }
+      ).analyzeProjectAnimationCapabilities = (...args) => {
+        projectCapabilityCalls += 1;
+        return origAnalyzeProject(...args);
+      };
+      (
+        exportAnalysis as {
+          analyzeAnimationExport: typeof origAnalyzeExport;
+        }
+      ).analyzeAnimationExport = (...args) => {
+        exportAnalysisCalls += 1;
+        return origAnalyzeExport(...args);
+      };
+      (
+        exportAnalysis as {
+          analyzeAnimationExportAdaptations: typeof origAnalyzeAdaptations;
+        }
+      ).analyzeAnimationExportAdaptations = (...args) => {
+        exportAdaptationCalls += 1;
+        return origAnalyzeAdaptations(...args);
+      };
+      first = await compileProjectBundleResolved(project, adapter, { resolveBlob });
+    } finally {
+      (
+        projectCapability as {
+          analyzeProjectAnimationCapabilities: typeof origAnalyzeProject;
+        }
+      ).analyzeProjectAnimationCapabilities = origAnalyzeProject;
+      (
+        exportAnalysis as {
+          analyzeAnimationExport: typeof origAnalyzeExport;
+        }
+      ).analyzeAnimationExport = origAnalyzeExport;
+      (
+        exportAnalysis as {
+          analyzeAnimationExportAdaptations: typeof origAnalyzeAdaptations;
+        }
+      ).analyzeAnimationExportAdaptations = origAnalyzeAdaptations;
+    }
+
+    assert.equal(
+      projectCapabilityCalls,
+      1,
+      `${profileId} compileProjectBundleResolved must analyze project animation capabilities once.`,
+    );
+    assert.equal(
+      exportAnalysisCalls,
+      clipCount,
+      `${profileId} compileProjectBundleResolved must analyze clip export issues once per clip.`,
+    );
+    assert.equal(
+      exportAdaptationCalls,
+      clipCount,
+      `${profileId} compileProjectBundleResolved must analyze clip export adaptations once per clip.`,
+    );
+
     const second = await compileProjectBundleResolved(project, adapter, { resolveBlob });
 
     assert.equal(Object.isFrozen(first.adaptations), true);

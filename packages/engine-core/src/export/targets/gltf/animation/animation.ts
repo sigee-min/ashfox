@@ -9,7 +9,6 @@ import {
   sampleComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
-import { assertProjectAnimationsExportable } from '../../../../animation/capability/project';
 import { assertValidatedExportTargetDocument } from '../../../pipeline/validate';
 import { GltfBinaryWriter } from '../mesh/binary';
 import { isRestStatic } from './animDecimate';
@@ -377,7 +376,6 @@ export const compileGltfAnimations = (
   options: GltfAnimationCompileOptions,
 ): GltfAnimation[] => {
   assertValidatedExportTargetDocument(document as ExportAdaptedDocument, ['glb']);
-  assertProjectAnimationsExportable(document, 'gltf.2');
   const context: ClipContext = {
     options,
     caches: { times: new Map(), outputs: new Map() },
