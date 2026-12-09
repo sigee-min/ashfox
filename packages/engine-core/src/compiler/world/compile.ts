@@ -12,13 +12,13 @@ import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
 import type { SpriteProduct } from '../sprite/contract';
 import type {
-  FloraCellId,
   WorldCompiledSettlement,
   WorldProduct,
   WorldStructureCatalog,
   WorldStructureRef,
   WorldZ3VoxelBlock,
 } from './contract';
+import type { FloraCellId } from './flora/contract';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
