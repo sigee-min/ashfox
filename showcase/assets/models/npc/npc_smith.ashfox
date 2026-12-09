@@ -1,0 +1,85 @@
+ashfox 1
+// Smith townsfolk (medieval crowd): sooty shirt with rolled sleeves, heavy riveted leather bib
+// apron, scorched work gloves and a close black crop. Baked for BAT crowds at 15 fps.
+model npc_smith {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+
+  surface npc_smith_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#4e3022, #6f4631, #93644a); skin_deep = (#3a2218, #4e3022, #6a4430); hair = (#141010, #241c18, #3a2e26);
+        shirt = (#3c3a38, #5a5754, #7c7874); shirt_deep = (#282624, #3c3a38, #55524e); trouser = (#2c2a2e, #423f44, #5e5a62);
+        boot = (#24170f, #3e2818, #5c3e26); leather = (#3f2518, #69402a, #95633f); soot = (#1a1816, #2c2926, #45403b);
+      }
+      chart pelvis box { fill = trouser; roughness = 0.88; grain = cloth; pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart belt box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = soot; width = 1px; edges = top; } }
+      chart waist box { fill = shirt; roughness = 0.86; grain = cloth; pattern gradient { to = shirt_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart chest box { fill = shirt; roughness = 0.86; grain = cloth; pattern gradient { to = shirt_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.38; radius = 0.8u; } }
+      chart chest_detail box { fill = shirt_deep; roughness = 0.86; grain = cloth; pattern border { paint = soot; width = 1px; edges = all; } }
+      chart shoulder box { fill = shirt; roughness = 0.86; grain = cloth; pattern border { paint = shirt_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = shirt; roughness = 0.86; grain = cloth; pattern stripe { paint = shirt_deep; axis = x; period = 2px; width = 1px; } pattern border { paint = shirt_deep; width = 1px; edges = bottom; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = soot; axis = y; space = local; soft = 0.5; } }
+      chart hand box { fill = soot; roughness = 0.74; grain = clustered; pattern gradient { to = soot; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = soot; roughness = 0.74; grain = clustered; }
+      chart thigh box { fill = trouser; roughness = 0.88; grain = cloth; pattern stripe { paint = soot; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = trouser; roughness = 0.88; grain = cloth; pattern gradient { to = soot; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = soot; width = 1px; edges = all; } }
+      chart boot box { fill = boot; roughness = 0.74; grain = clustered; pattern gradient { to = soot; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = soot; roughness = 0.74; grain = clustered; pattern border { paint = soot; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_smith_garment_skin: gear.SmithApronSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        hide = (#4a2a18, #744426, #9c6238); hide_deep = (#2e1a0f, #4a2a18, #6a3e22); scorch = (#1e1410, #33231a, #4a3426);
+        iron = (#6a7078, #9aa1aa, #cfd5dc);
+      }
+      chart bib box { fill = hide; roughness = 0.74; grain = clustered; pattern gradient { to = hide_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.34; radius = 0.6u; } }
+      chart bib_edge box { fill = hide_deep; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = all; } }
+      chart skirt box { fill = hide; roughness = 0.74; grain = clustered; pattern gradient { to = hide_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.34; radius = 0.6u; } }
+      chart skirt_hem box { fill = hide_deep; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = all; } }
+      chart neck_strap_l box { fill = hide_deep; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = all; } }
+      chart waist_tie box { fill = hide_deep; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = all; } }
+      chart tie_bow box { fill = hide_deep; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = all; } }
+      chart rivet_l box { fill = iron; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart tool_pocket box { fill = hide; roughness = 0.74; grain = clustered; pattern border { paint = scorch; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, npc.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_smith_body_skin; face_surf = heads.deep_face; }
+  use gear.CroppedHair as hair { skin = heads.black_crop; }
+  use gear.SmithApron as garment { skin = npc_smith_garment_skin; }
+  connect body.head_wear -> hair.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.smith.greet"; speaker_name = "Smith"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

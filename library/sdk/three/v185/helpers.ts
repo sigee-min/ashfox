@@ -35,6 +35,27 @@ export function resolveWorldPos(target: AshfoxCameraTarget, out: THREE.Vector3):
   return target === out ? out : out.copy(target as THREE.Vector3);
 }
 
+/** Material userData the world atmosphere writes when it binds aerial haze (worldAtmo.ts). */
+export interface AshfoxAerialMaterialState {
+  __ashfoxBaseCompile?: THREE.Material['onBeforeCompile'];
+  __ashfoxBaseKey?: THREE.Material['customProgramCacheKey'];
+  __ashfoxAerialBound?: boolean;
+  __ashfoxCsm?: unknown;
+}
+
+/** Splits atmosphere binding state from a material's own userData so clones rebind cleanly. */
+export function splitAerialMaterialState(userData: Record<string, unknown>): {
+  readonly state: AshfoxAerialMaterialState;
+  readonly baseData: Record<string, unknown>;
+} {
+  const { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm, ...baseData } =
+    userData as AshfoxAerialMaterialState & Record<string, unknown>;
+  return {
+    state: { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm },
+    baseData,
+  };
+}
+
 export interface AshfoxLodMeta {
   readonly distances?: readonly number[];
   readonly sphere?: readonly [number, number, number, number];

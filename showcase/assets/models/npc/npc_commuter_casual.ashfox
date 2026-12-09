@@ -1,0 +1,102 @@
+ashfox 1
+// Commuter variant 1 (modern crowd): olive canvas jacket over a grey hoodie, jeans, white
+// sneakers, two-strap backpack and a ball cap. Baked for BAT crowds at 15 fps.
+model npc_commuter_casual {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+  import "npc/commuter_motion" as commute;
+
+  surface npc_commuter_casual_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#8a5d3f, #b4835e, #d6a982); skin_deep = (#6e4a32, #8a5d3f, #a8784f); hair = (#2e2018, #4a3426, #6a4c38);
+        jacket = (#3e4a2c, #586a3e, #788c56); jacket_deep = (#2a3220, #3e4a2c, #586a3e); hoodie = (#6a6c70, #8e9196, #b4b7bc);
+        denim = (#22324e, #33496e, #4a6494); denim_deep = (#18233a, #22324e, #33496e); sneaker = (#a8abb0, #d2d5d8, #f0f2f4);
+        gum = (#7a5a34, #9c7646, #bc965e);
+      }
+      chart pelvis box { fill = denim; roughness = 0.84; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = jacket_deep; roughness = 0.88; grain = cloth; pattern border { paint = denim_deep; width = 1px; edges = top; } }
+      chart waist box { fill = jacket; roughness = 0.88; grain = cloth; pattern gradient { to = jacket_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = jacket_deep; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = jacket; roughness = 0.88; grain = cloth; pattern gradient { to = jacket_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.34; radius = 0.8u; } }
+      chart chest_detail box { fill = hoodie; roughness = 0.86; grain = cloth; pattern border { paint = jacket_deep; width = 1px; edges = all; } }
+      chart shoulder box { fill = jacket; roughness = 0.88; grain = cloth; pattern border { paint = jacket_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = jacket; roughness = 0.88; grain = cloth; pattern stripe { paint = jacket_deep; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = jacket; roughness = 0.88; grain = cloth; pattern border { paint = jacket_deep; width = 1px; edges = bottom; } }
+      chart hand box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = skin; roughness = 0.76; grain = soft; }
+      chart thigh box { fill = denim; roughness = 0.84; grain = cloth; pattern stripe { paint = denim_deep; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = denim; roughness = 0.84; grain = cloth; pattern gradient { to = denim_deep; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = sneaker; roughness = 0.74; grain = clustered; pattern border { paint = gum; width = 1px; edges = all; } }
+      chart boot box { fill = sneaker; roughness = 0.90; grain = soft; pattern gradient { to = hoodie; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = gum; roughness = 0.90; grain = soft; pattern border { paint = gum; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_commuter_casual_cap_skin: gear.HatSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        cap = (#6a1e22, #922c30, #b84448); cap_deep = (#481416, #6a1e22, #922c30); white = (#b8bcc0, #dcdfe2, #f4f6f8);
+        hair = (#2e2018, #4a3426, #6a4c38); hair_deep = (#1e140e, #2e2018, #4a3426);
+      }
+      chart crown box { fill = cap; roughness = 0.88; grain = cloth; pattern gradient { to = cap_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart brim box { fill = cap_deep; roughness = 0.88; grain = cloth; pattern border { paint = white; width = 1px; edges = bottom; } }
+      chart band box { fill = white; roughness = 0.88; grain = cloth; }
+      chart nape box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.26; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_commuter_casual_garment_skin: gear.CasualBackpackSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        nylon = (#2a2e36, #3e444f, #58606e); nylon_deep = (#1c1f25, #2a2e36, #3e444f); hoodie = (#6a6c70, #8e9196, #b4b7bc);
+        web = (#1a1c20, #2a2d32, #40444a); clip = (#3a3e44, #5a6068, #808892); pack = (#7a3a1c, #a4522a, #c8703e);
+      }
+      chart hood box { fill = hoodie; roughness = 0.86; grain = cloth; pattern gradient { to = nylon_deep; axis = y; space = local; soft = 0.5; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart zip_collar box { fill = hoodie; roughness = 0.86; grain = cloth; pattern gradient { to = nylon_deep; axis = y; space = local; soft = 0.5; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart backpack box { fill = pack; roughness = 0.88; grain = cloth; pattern gradient { to = nylon_deep; axis = y; space = local; soft = 0.5; } pattern border { paint = nylon_deep; width = 1px; edges = all; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart pack_pocket box { fill = nylon; roughness = 0.88; grain = cloth; pattern gradient { to = nylon_deep; axis = y; space = local; soft = 0.3; } }
+      chart strap_l box { fill = web; roughness = 0.88; grain = cloth; pattern stripe { paint = nylon; axis = y; period = 2px; width = 1px; } }
+      chart strap_top_l box { fill = web; roughness = 0.88; grain = cloth; pattern stripe { paint = nylon; axis = y; period = 2px; width = 1px; } }
+      chart clip_l box { fill = clip; roughness = 0.90; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, commute.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_commuter_casual_body_skin; face_surf = heads.olive_face; }
+  use gear.BallCap as cap { skin = npc_commuter_casual_cap_skin; }
+  use gear.CasualBackpack as garment { skin = npc_commuter_casual_garment_skin; }
+  connect body.head_wear -> cap.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.commuter_casual.greet"; speaker_name = "Commuter"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

@@ -377,6 +377,38 @@
           {
             "name": "war_barding_saddle",
             "path": "armor/war_barding_saddle.ashfox"
+          },
+          {
+            "name": "npc_villager",
+            "path": "npc/npc_villager.ashfox"
+          },
+          {
+            "name": "npc_farmer",
+            "path": "npc/npc_farmer.ashfox"
+          },
+          {
+            "name": "npc_smith",
+            "path": "npc/npc_smith.ashfox"
+          },
+          {
+            "name": "npc_merchant",
+            "path": "npc/npc_merchant.ashfox"
+          },
+          {
+            "name": "npc_guard",
+            "path": "npc/npc_guard.ashfox"
+          },
+          {
+            "name": "npc_commuter_suit",
+            "path": "npc/npc_commuter_suit.ashfox"
+          },
+          {
+            "name": "npc_commuter_casual",
+            "path": "npc/npc_commuter_casual.ashfox"
+          },
+          {
+            "name": "npc_commuter_coat",
+            "path": "npc/npc_commuter_coat.ashfox"
           }
         ],
         "modules": [],
@@ -413,6 +445,9 @@
           },
           {
             "name": "armor_modules"
+          },
+          {
+            "name": "npc"
           }
         ]
       }
@@ -1196,6 +1231,34 @@
           {
             "subpath": "./plate_surface",
             "path": "plate_surface.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "npc",
+      "root": "assets/module/npc",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./npc_gear",
+            "path": "npc_gear.ashfox"
+          },
+          {
+            "subpath": "./npc_heads",
+            "path": "npc_heads.ashfox"
+          },
+          {
+            "subpath": "./npc_motion",
+            "path": "npc_motion.ashfox"
+          },
+          {
+            "subpath": "./commuter_motion",
+            "path": "commuter_motion.ashfox"
           }
         ],
         "dependencies": []
@@ -2876,6 +2939,78 @@
       },
       "format": "wav",
       "directory": "dist/sounds/war_drums"
+    },
+    {
+      "name": "npc_villager",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_villager"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_villager"
+    },
+    {
+      "name": "npc_farmer",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_farmer"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_farmer"
+    },
+    {
+      "name": "npc_smith",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_smith"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_smith"
+    },
+    {
+      "name": "npc_merchant",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_merchant"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_merchant"
+    },
+    {
+      "name": "npc_guard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_guard"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_guard"
+    },
+    {
+      "name": "npc_commuter_suit",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_suit"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_suit"
+    },
+    {
+      "name": "npc_commuter_casual",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_casual"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_casual"
+    },
+    {
+      "name": "npc_commuter_coat",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_coat"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_coat"
     }
   ],
   "packs": [

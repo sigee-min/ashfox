@@ -29,6 +29,7 @@ import type {
 import { syncWorldFloraSunDir } from './worldFlora';
 import { createAshfoxCloudLutTexture } from './worldCloudLut';
 import { bindWorldRootPom } from './worldWaterPom';
+import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
 
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
@@ -151,10 +152,7 @@ function injectAerialShader(
     .replace('#include <fog_fragment>', WORLD_AERIAL_FRAG_BODY);
 }
 
-interface AerialMaterialState {
-  __ashfoxBaseCompile?: THREE.Material['onBeforeCompile'];
-  __ashfoxBaseKey?: THREE.Material['customProgramCacheKey'];
-  __ashfoxAerialBound?: boolean;
+interface AerialMaterialState extends AshfoxAerialMaterialState {
   __ashfoxCsm?: CSM | null;
 }
 
@@ -195,13 +193,12 @@ function bindAerialWorldMaterial(
 
 function cloneSkyAccessMaterial(source: THREE.MeshStandardMaterial, hasSky: boolean) {
   const clone = source.clone();
-  const { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm, ...baseData } =
-    source.userData as AerialMaterialState;
+  const { state, baseData } = splitAerialMaterialState(source.userData);
   // Three's clone omits shader callbacks and serializes userData. Keep the terrain
   // array binding live, then let the atmosphere install fresh callbacks on the variant.
   clone.userData = baseData;
-  clone.onBeforeCompile = __ashfoxBaseCompile ?? source.onBeforeCompile;
-  clone.customProgramCacheKey = __ashfoxBaseKey ?? source.customProgramCacheKey;
+  clone.onBeforeCompile = state.__ashfoxBaseCompile ?? source.onBeforeCompile;
+  clone.customProgramCacheKey = state.__ashfoxBaseKey ?? source.customProgramCacheKey;
   clone.defines = { ...source.defines };
   if (hasSky) clone.defines.ASHFOX_HAS_SKY_ACCESS = 1;
   else delete clone.defines.ASHFOX_HAS_SKY_ACCESS;

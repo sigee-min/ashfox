@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
+import { splitAerialMaterialState } from './helpers';
 import type {
   AshfoxCrowdClipMeta,
   AshfoxCrowdHandle,
@@ -8,31 +9,111 @@ import type {
   AshfoxCrowdOptions,
 } from './types';
 
+const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v4';
+const CROWD_RIGID_KEY = 'ashfox-crowd-rigid-v1';
+// Per-channel tint floor: instances shift subtly below the authored albedo and never brighten it.
+const CROWD_TINT_MIN = 0.72;
+
+type CompileHook = THREE.Material['onBeforeCompile'];
+type CacheKeyHook = THREE.Material['customProgramCacheKey'];
+
+interface CrowdSkinBinding {
+  readonly batTex: THREE.DataTexture;
+  readonly timeRef: { value: number };
+  readonly normScale: THREE.Vector3;
+}
+
+function injectCrowdSkin(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  binding: CrowdSkinBinding,
+): void {
+  shader.uniforms.uBatTex = { value: binding.batTex };
+  shader.uniforms.uBatTime = binding.timeRef;
+  shader.uniforms.uBatNormalScale = { value: binding.normScale };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${crowdSkinGlsl}`)
+    .replace(
+      '#include <beginnormal_vertex>',
+      '#include <beginnormal_vertex>\nobjectNormal = ashfoxSkinNormal(objectNormal);\n#ifdef USE_TANGENT\nobjectTangent = ashfoxSkinTangent(objectTangent);\n#endif',
+    )
+    .replace('#include <begin_vertex>', 'vec3 transformed = ashfoxSkinPos(position);');
+}
+
+function authoredHook<T>(hook: T | undefined, prototypeHook: T): T | undefined {
+  return hook && hook !== prototypeHook ? hook : undefined;
+}
+
+// World atmosphere state must not survive a crowd clone: prepareRoot() rebinds fresh aerial
+// callbacks on top of the crowd hooks once it reaches the instanced meshes.
+function cloneWithoutAerialState(srcMat: THREE.Material): THREE.Material {
+  const original = srcMat.userData;
+  const { baseData } = splitAerialMaterialState(original);
+  // Three's clone serializes userData, so detach the atmosphere state (it can hold a CSM) first.
+  srcMat.userData = baseData;
+  try {
+    const mat = srcMat.clone();
+    mat.userData = { ...baseData, ashfoxCrowdBat: true };
+    return mat;
+  } finally {
+    srcMat.userData = original;
+  }
+}
+
 function patchCrowdMaterial(
   srcMat: THREE.Material,
-  batTex: THREE.DataTexture,
-  timeRef: { value: number },
-  normScale: THREE.Vector3,
+  binding: CrowdSkinBinding,
   hasSkin: boolean,
 ): THREE.Material {
-  const mat = srcMat.clone();
-  mat.userData = { ...mat.userData, ashfoxCrowdBat: true };
-  mat.customProgramCacheKey = () => (hasSkin ? 'ashfox-crowd-bat-v4' : 'ashfox-crowd-rigid-v1');
-  if (!hasSkin) return mat;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uBatTex = { value: batTex };
-    shader.uniforms.uBatTime = timeRef;
-    shader.uniforms.uBatNormalScale = { value: normScale };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${crowdSkinGlsl}`)
-      .replace(
-        '#include <beginnormal_vertex>',
-        '#include <beginnormal_vertex>\nobjectNormal = ashfoxSkinNormal(objectNormal);\n#ifdef USE_TANGENT\nobjectTangent = ashfoxSkinTangent(objectTangent);\n#endif',
-      )
-      .replace('#include <begin_vertex>', 'vec3 transformed = ashfoxSkinPos(position);');
+  const proto = THREE.Material.prototype;
+  const { state: aerial } = splitAerialMaterialState(srcMat.userData);
+  // Chain the authored hooks, never a world aerial binding (prepareRoot reapplies that on top).
+  const baseCompile = authoredHook<CompileHook>(
+    aerial.__ashfoxAerialBound ? aerial.__ashfoxBaseCompile : srcMat.onBeforeCompile,
+    proto.onBeforeCompile,
+  );
+  const baseKey = authoredHook<CacheKeyHook>(
+    aerial.__ashfoxAerialBound ? aerial.__ashfoxBaseKey : srcMat.customProgramCacheKey,
+    proto.customProgramCacheKey,
+  );
+  const mat = cloneWithoutAerialState(srcMat);
+  const crowdKey = hasSkin ? CROWD_SKIN_KEY : CROWD_RIGID_KEY;
+  mat.customProgramCacheKey = () => (baseKey ? `${baseKey.call(mat)}|${crowdKey}` : crowdKey);
+  if (!hasSkin) {
+    if (baseCompile) mat.onBeforeCompile = baseCompile;
+    return mat;
+  }
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (baseCompile) baseCompile.call(mat, shader, renderer);
+    injectCrowdSkin(shader, binding);
   };
   return mat;
 }
+
+// BAT-skinned shadow casters: the default depth/distance programs only know three's bone
+// skinning, so without these the shadows would freeze in the bind pose.
+function createCrowdShadowMaterials(
+  surface: THREE.Material,
+  binding: CrowdSkinBinding,
+): readonly [THREE.MeshDepthMaterial, THREE.MeshDistanceMaterial] {
+  const textured = surface as Partial<Pick<THREE.MeshStandardMaterial, 'map' | 'alphaMap'>>;
+  const depth = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+  });
+  const distance = new THREE.MeshDistanceMaterial();
+  for (const mat of [depth, distance]) {
+    mat.map = textured.map ?? null;
+    mat.alphaMap = textured.alphaMap ?? null;
+    mat.alphaTest = surface.alphaTest;
+    mat.side = surface.side;
+    mat.userData = { ashfoxCrowdBat: true };
+    mat.customProgramCacheKey = () => `${CROWD_SKIN_KEY}|shadow`;
+    mat.onBeforeCompile = (shader) => injectCrowdSkin(shader, binding);
+  }
+  return [depth, distance];
+}
+
+// Cut-out face decals keep their authored colour so expressions and skin never tint.
+const isTintable = (surface: THREE.Material): boolean => !(surface.alphaTest > 0);
 
 export function createCrowdGroup(
   id: string,
@@ -59,7 +140,8 @@ export function createCrowdGroup(
   batTex.flipY = false;
   batTex.needsUpdate = true;
   const clipNames = Object.keys(crowd.clips).sort();
-  const fallbackName = opts?.defaultClip && crowd.clips[opts.defaultClip] ? opts.defaultClip : clipNames[0];
+  const fallbackName =
+    opts?.defaultClip && crowd.clips[opts.defaultClip] ? opts.defaultClip : clipNames[0];
   const defaultClip = fallbackName ? crowd.clips[fallbackName] : undefined;
   const clipData = new Float32Array(capacity * 4);
   const stateData = new Float32Array(capacity * 4);
@@ -71,12 +153,17 @@ export function createCrowdGroup(
   root.name = `${id}_crowd`;
   const meshes: THREE.InstancedMesh[] = [];
   const offsets: THREE.Matrix4[] = [];
+  const tinted: THREE.InstancedBufferAttribute[] = [];
   const ownedGeoms: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
-  const timeRef = { value: 0 };
-  const normScale = crowd.normalScale
-    ? new THREE.Vector3(crowd.normalScale[0], crowd.normalScale[1], crowd.normalScale[2])
-    : new THREE.Vector3(1, 1, 1);
+  const binding: CrowdSkinBinding = {
+    batTex,
+    timeRef: { value: 0 },
+    normScale: crowd.normalScale
+      ? new THREE.Vector3(crowd.normalScale[0], crowd.normalScale[1], crowd.normalScale[2])
+      : new THREE.Vector3(1, 1, 1),
+  };
+  const timeRef = binding.timeRef;
   template.scene.updateMatrixWorld(true);
   const toRoot = template.scene.matrixWorld.clone().invert();
   template.scene.traverse((obj) => {
@@ -87,15 +174,34 @@ export function createCrowdGroup(
     geom.setAttribute('aBatState', stateAttr);
     ownedGeoms.push(geom);
     const hasSkin = Boolean(geom.attributes.skinIndex && geom.attributes.skinWeight);
-    const mat = Array.isArray(mesh.material)
-      ? mesh.material.map((m) => patchCrowdMaterial(m, batTex, timeRef, normScale, hasSkin))
-      : patchCrowdMaterial(mesh.material, batTex, timeRef, normScale, hasSkin);
-    if (Array.isArray(mat)) ownedMats.push(...mat);
-    else ownedMats.push(mat);
-    const inst = new THREE.InstancedMesh(geom, mat, capacity);
+    const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const patched = sources.map((m) => patchCrowdMaterial(m, binding, hasSkin));
+    ownedMats.push(...patched);
+    const inst = new THREE.InstancedMesh(
+      geom,
+      Array.isArray(mesh.material) ? patched : patched[0]!,
+      capacity,
+    );
     inst.name = `${mesh.name || id}_crowd_instances`;
     inst.frustumCulled = false;
     inst.count = capacity;
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    const surface = sources[0]!;
+    if (hasSkin) {
+      const [depth, distance] = createCrowdShadowMaterials(surface, binding);
+      inst.customDepthMaterial = depth;
+      inst.customDistanceMaterial = distance;
+      ownedMats.push(depth, distance);
+    }
+    if (isTintable(surface)) {
+      inst.instanceColor = new THREE.InstancedBufferAttribute(
+        new Float32Array(capacity * 3).fill(1),
+        3,
+      );
+      inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      tinted.push(inst.instanceColor);
+    }
     meshes.push(inst);
     offsets.push(toRoot.clone().multiply(mesh.matrixWorld));
     root.add(inst);
@@ -103,6 +209,8 @@ export function createCrowdGroup(
   let activeCount = capacity;
   let dirtyMatrix = false;
   let dirtyAnim = false;
+  let dirtyColor = false;
+  let disposed = false;
   const writeClip = (
     index: number,
     clip: AshfoxCrowdClipMeta,
@@ -128,6 +236,8 @@ export function createCrowdGroup(
     }
     dirtyMatrix = true;
   };
+  const tintChannel = (v: number): number =>
+    Number.isFinite(v) ? Math.min(1, Math.max(CROWD_TINT_MIN, v)) : 1;
   const identity = new THREE.Matrix4();
   for (let i = 0; i < capacity; i += 1) {
     setMatrix(i, identity);
@@ -145,6 +255,10 @@ export function createCrowdGroup(
       clipAttr.needsUpdate = true;
       stateAttr.needsUpdate = true;
       dirtyAnim = false;
+    }
+    if (dirtyColor) {
+      for (const attr of tinted) attr.needsUpdate = true;
+      dirtyColor = false;
     }
   };
   commit();
@@ -182,22 +296,45 @@ export function createCrowdGroup(
       );
       return true;
     },
+    setInstanceColor(index, r, g, b) {
+      if (index < 0 || index >= capacity || tinted.length === 0) return;
+      const off = index * 3;
+      const tr = tintChannel(r);
+      const tg = tintChannel(g);
+      const tb = tintChannel(b);
+      for (const attr of tinted) {
+        const arr = attr.array as Float32Array;
+        arr[off] = tr;
+        arr[off + 1] = tg;
+        arr[off + 2] = tb;
+      }
+      dirtyColor = true;
+    },
     setCount(nextCount) {
       activeCount = Math.max(0, Math.min(capacity, Math.floor(nextCount)));
       for (const m of meshes) m.count = activeCount;
     },
     update(dt) {
       if (dt > 0) timeRef.value += dt;
-      if (dirtyMatrix || dirtyAnim) commit();
+      if (dirtyMatrix || dirtyAnim || dirtyColor) commit();
     },
     commit,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       root.removeFromParent();
-      for (const m of meshes) m.dispose();
+      for (const m of meshes) {
+        m.customDepthMaterial = undefined;
+        m.customDistanceMaterial = undefined;
+        m.dispose();
+      }
       for (const g of ownedGeoms) g.dispose();
       for (const m of ownedMats) m.dispose();
       batTex.dispose();
       meshes.length = 0;
+      tinted.length = 0;
+      ownedGeoms.length = 0;
+      ownedMats.length = 0;
     },
   };
 }
