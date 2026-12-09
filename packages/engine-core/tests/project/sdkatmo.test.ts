@@ -55,7 +55,7 @@ const run = async (): Promise<void> => {
       );
     }
     assert.match(skySrc, /cumulus/, `${name} sky shader implements multi-layer cumulus clouds`);
-    assert.match(skySrc, /hgPhase|hg_phase/, `${name} sky shader implements Mie HG phase`);
+    assert.match(skySrc, /ashfoxHgPhase\(/, `${name} sky shader implements Mie HG phase`);
   }
 
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);

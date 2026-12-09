@@ -2,7 +2,6 @@
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "pending": {
     "three": {
-      "atmo": ["cloudShadeMix"],
       "water": [
         "ior",
         "ripplePx",
@@ -62,7 +61,6 @@
     "godot": {
       "atmo": [
         "skyRadius",
-        "cloudShadeMix",
         "csmCascades",
         "csmLightFar",
         "csmLightMargin",
@@ -141,7 +139,6 @@
     "unity": {
       "atmo": [
         "skyRadius",
-        "cloudShadeMix",
         "csmLightFar",
         "csmLightMargin",
         "csmShadowMapSize",

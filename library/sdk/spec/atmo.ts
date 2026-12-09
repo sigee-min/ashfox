@@ -89,7 +89,7 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   cloudSpeedX: 0.011,
   cloudSpeedZ: 0.004,
   cloudWarmTopMix: 0.22,
-  cloudShadeMix: 0.56,
+  cloudShadeMix: 0.46,
   cloudHorizonFadeMin: 0.012,
   cloudHorizonFadeMax: 0.1,
   cloudDensityOpacity: 0.96,

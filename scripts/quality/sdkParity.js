@@ -68,6 +68,21 @@ const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/index.ts';
 const MARKER_PROBE = '@ashfox:generated-';
 const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
 
+/**
+ * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array
+ * adoption): removing a marker pair fails the gate instead of silently dropping
+ * the file from byte-parity enforcement.
+ */
+const REQUIRED_SHADER_BLOCKS = Object.freeze({
+  'library/sdk/three/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
+  'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
+  'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
+  'library/sdk/three/v185/shaders/worldPom.glsl': ['terrainPom'],
+  'library/sdk/three/v185/shaders/worldAerial.glsl': ['aerial'],
+  'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
+  'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
+});
+
 const loadTs = (file) => require(path.join(REPO_ROOT, file));
 
 const loadSpecContract = () => {
@@ -154,6 +169,23 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
     }
   }
   return { errors, written, blockFiles };
+};
+
+const checkRequiredBlocks = (root, required) => {
+  const errors = [];
+  for (const [rel, modules] of Object.entries(required)) {
+    const file = path.join(root, rel);
+    if (!fs.existsSync(file)) {
+      errors.push(`${rel}: required shader-core target is missing`);
+      continue;
+    }
+    const text = fs.readFileSync(file, 'utf8');
+    for (const module of modules) {
+      const start = new RegExp(`^\\s*// @ashfox:generated-start ${module}\\s*$`, 'm');
+      if (!start.test(text)) errors.push(`${rel}: required generated '${module}' block is missing`);
+    }
+  }
+  return errors;
 };
 
 const engineSources = (root, engine, read) => {
@@ -403,6 +435,10 @@ const runSdkParity = (options = {}) => {
     write: options.write === true,
     emitter,
   });
+  const required = checkRequiredBlocks(
+    root,
+    options.requiredBlocks ?? (root === REPO_ROOT ? REQUIRED_SHADER_BLOCKS : {}),
+  );
   const read = createSourceReader();
   const spec = checkSpecContract({
     root,
@@ -411,7 +447,7 @@ const runSdkParity = (options = {}) => {
     read,
   });
   return {
-    errors: [...blocks.errors, ...spec.errors],
+    errors: [...blocks.errors, ...required, ...spec.errors],
     written: blocks.written,
     blockFiles: blocks.blockFiles,
     pending: spec.pending,

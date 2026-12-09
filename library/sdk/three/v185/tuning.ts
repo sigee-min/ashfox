@@ -18,6 +18,7 @@ export interface AshfoxAtmoTuningSpec {
   readonly cloudSpeedX: number;
   readonly cloudSpeedZ: number;
   readonly cloudWarmTopMix: number;
+  readonly cloudShadeMix: number;
   readonly cloudHorizonFadeMin: number;
   readonly cloudHorizonFadeMax: number;
   readonly cloudDensityOpacity: number;
@@ -140,6 +141,7 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   cloudSpeedX: 0.011,
   cloudSpeedZ: 0.004,
   cloudWarmTopMix: 0.22,
+  cloudShadeMix: 0.46,
   cloudHorizonFadeMin: 0.012,
   cloudHorizonFadeMax: 0.1,
   cloudDensityOpacity: 0.96,
