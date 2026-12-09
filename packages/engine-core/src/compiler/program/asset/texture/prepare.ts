@@ -6,6 +6,7 @@ import type {
   ProgramTextureStampDecl,
 } from '../../../../project/program/syntax/contract';
 import { docsHint, formatDidYouMean } from '../../../../project/source/suggest';
+import { TEXTURE_MAX_RESOLUTION } from '../../../../textures/limits';
 import type { TypedSurfaceContract } from '../contract';
 import { prepareCharts, type PreparedChart } from './chart';
 import type { AssetTextureUsage } from './contract';
@@ -20,8 +21,6 @@ import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './p
 import type { TextureStamp } from './raster';
 import { prepareStamps } from './stamps';
 import { propertyIssue, type TextureReporter } from './report';
-
-const MAX_PIXELS = 4096 * 4096;
 
 const ALLOWED_TOP_STATEMENTS = new Set([
   'property',
@@ -148,12 +147,13 @@ const readAtlasDimensions = (
     atlasValue === null ||
     atlasValue[0]! <= 0 ||
     atlasValue[1]! <= 0 ||
-    atlasValue[0]! * atlasValue[1]! > MAX_PIXELS
+    atlasValue[0]! > TEXTURE_MAX_RESOLUTION ||
+    atlasValue[1]! > TEXTURE_MAX_RESOLUTION
   ) {
     report.report(
       atlas.value.span,
       'asset.texture.invalid-atlas',
-      'Texture atlas dimensions must be positive texels within bounds.',
+      `Texture atlas width and height must each be from 1 to ${TEXTURE_MAX_RESOLUTION} texels.`,
     );
     return null;
   }
