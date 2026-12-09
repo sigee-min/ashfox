@@ -3,7 +3,7 @@ import type { LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfBinaryWriter } from './binary';
 import type { GltfAccessor, GltfBufferView, GltfDocument, GltfPrimitive } from '../contract';
 import { computeOrthogonalTangents } from './tangent';
-import { optimizeVertexCache, remapVertexAttribute } from './vertexCache';
+import { optimizeVertexCache, remapVertexAttribute, vertexFetchRemap } from './vertexCache';
 import {
   encodeQuantizedUvs,
   normalizePositionsWithBounds,
@@ -35,6 +35,30 @@ const remapOptional = (
     ? undefined
     : remapVertexAttribute(values, values.length / vertexCount, remap);
 
+const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
+  streams.waterDepth !== undefined ||
+  streams.waterCascade !== undefined ||
+  streams.skyAccess !== undefined;
+
+const remapStreams = (
+  streams: PrimitiveStreams,
+  vertexCount: number,
+  remap: Uint32Array,
+  indices: Uint32Array,
+): PrimitiveStreams => ({
+  positions: remapVertexAttribute(streams.positions, 3, remap),
+  normals: remapVertexAttribute(streams.normals, 3, remap),
+  uvs: remapOptional(streams.uvs, vertexCount, remap),
+  uv1: remapOptional(streams.uv1, vertexCount, remap),
+  waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
+  waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
+  skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
+  joints: remapOptional(streams.joints, vertexCount, remap),
+  colors: remapOptional(streams.colors, vertexCount, remap),
+  tangents: remapOptional(streams.tangents, vertexCount, remap),
+  indices,
+});
+
 /**
  * Orders every emitted triangle list for the post-transform vertex cache and vertex
  * fetch. Portable output (and any stream the library reorder in `meshopt.ts` skips) relies
@@ -44,21 +68,25 @@ const remapOptional = (
 const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   const vertexCount = streams.positions.length / 3;
   const order = optimizeVertexCache(streams.indices, vertexCount);
-  const remap = order.remap;
-  if (remap === null) return { ...streams, indices: order.indices };
-  return {
-    positions: remapVertexAttribute(streams.positions, 3, remap),
-    normals: remapVertexAttribute(streams.normals, 3, remap),
-    uvs: remapOptional(streams.uvs, vertexCount, remap),
-    uv1: remapOptional(streams.uv1, vertexCount, remap),
-    waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
-    waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
-    skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
-    joints: remapOptional(streams.joints, vertexCount, remap),
-    colors: remapOptional(streams.colors, vertexCount, remap),
-    tangents: remapOptional(streams.tangents, vertexCount, remap),
-    indices: order.indices,
-  };
+  if (order.remap === null) return { ...streams, indices: order.indices };
+  return remapStreams(streams, vertexCount, order.remap, order.indices);
+};
+
+/**
+ * Canonicalizes vertex numbering to first-use order without changing triangle order.
+ * Used when welding reused the input streams and no downstream reorder (Tipsify or
+ * Meshopt) will establish a deterministic vertex order.
+ */
+const firstUseOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
+  const vertexCount = streams.positions.length / 3;
+  if (vertexCount === 0 || streams.indices.length === 0) return streams;
+  const remap = vertexFetchRemap(streams.indices, vertexCount);
+  if (remap === null) return streams;
+  const indices = new Uint32Array(streams.indices.length);
+  for (let i = 0; i < streams.indices.length; i += 1) {
+    indices[i] = remap[streams.indices[i]!]!;
+  }
+  return remapStreams(streams, vertexCount, remap, indices);
 };
 
 const preparePrimitiveStreams = (
@@ -82,7 +110,7 @@ const preparePrimitiveStreams = (
         })
       : null;
   const resolved =
-    welded && welded.indices.length > 0
+    welded && welded.indices.length > 0 && welded.positions !== streams.positions
       ? {
           positions: welded.positions,
           normals: welded.normals,
@@ -97,7 +125,16 @@ const preparePrimitiveStreams = (
           indices: welded.indices,
         }
       : streams;
-  return deferVertexCache ? resolved : cacheOrderedStreams(resolved);
+  const reusedInput =
+    welded !== null && welded.indices.length > 0 && welded.positions === streams.positions;
+  if (!deferVertexCache) {
+    return reusedInput && resolved.indices.length < 6
+      ? firstUseOrderedStreams(resolved)
+      : cacheOrderedStreams(resolved);
+  }
+  return reusedInput && hasSeparateAttributeViews(resolved)
+    ? firstUseOrderedStreams(resolved)
+    : resolved;
 };
 
 /** A `COLOR_0` attribute entry; only this module names the attribute. */

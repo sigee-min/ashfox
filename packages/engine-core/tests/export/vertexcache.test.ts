@@ -151,6 +151,61 @@ assert.deepEqual(
   emitted,
 );
 
+// Deferred-cache primitives with separate attribute buffer views (_WATER_DEPTH,
+// _WATER_CASCADE, _SKY_ACCESS) are skipped by Meshopt reorder, so equivalent vertex
+// numberings must still emit byte-identical binaries in first-use vertex order.
+const assertDeferredSeparateViewByteParity = (
+  extra: 'waterDepth' | 'waterCascade' | 'skyAccess',
+): void => {
+  const posA = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
+  const posB = new Float64Array([0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0]);
+  const nrm = new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const uvsA = new Float64Array([0, 0, 1, 0, 0, 1, 1, 1]);
+  const uvsB = new Float64Array([0, 0, 0, 1, 1, 0, 1, 1]);
+  const idxA = new Uint16Array([0, 1, 2, 2, 1, 3]);
+  const idxB = new Uint16Array([0, 2, 1, 1, 2, 3]);
+  const scalarA = new Float64Array([0.1, 0.2, 0.3, 0.4]);
+  const scalarB = new Float64Array([0.1, 0.3, 0.2, 0.4]);
+  const vec3A = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]);
+  const vec3B = new Float64Array([1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0]);
+  const compile = (pos: Float64Array, uvs: Float64Array, idx: Uint16Array, swapped: boolean) => {
+    const w = new GltfBinaryWriter({ deferVertexCache: true });
+    const prim = compileGltfPrimitive(
+      w,
+      pos,
+      nrm,
+      uvs,
+      undefined,
+      0,
+      idx,
+      undefined,
+      undefined,
+      undefined,
+      extra === 'waterDepth' ? (swapped ? scalarB : scalarA) : undefined,
+      extra === 'waterCascade' ? (swapped ? vec3B : vec3A) : undefined,
+      extra === 'skyAccess' ? (swapped ? scalarB : scalarA) : undefined,
+    );
+    return { bytes: w.toUint8Array(), prim, writer: w };
+  };
+  const a = compile(posA, uvsA, idxA, false);
+  const b = compile(posB, uvsB, idxB, true);
+  assert.deepEqual(
+    b.bytes,
+    a.bytes,
+    `deferred-cache ${extra} primitive must emit identical bytes for equivalent vertex numberings`,
+  );
+  const idxAcc = b.writer.state.accessors[b.prim.indices!]!;
+  const idxView = b.writer.state.bufferViews[idxAcc.bufferView]!;
+  const idxDv = new DataView(b.bytes.buffer, idxView.byteOffset ?? 0);
+  assert.deepEqual(
+    Array.from({ length: idxAcc.count }, (_, i) => idxDv.getUint16(i * 2, true)),
+    [0, 1, 2, 2, 1, 3],
+  );
+};
+assertDeferredSeparateViewByteParity('waterDepth');
+assertDeferredSeparateViewByteParity('waterCascade');
+assertDeferredSeparateViewByteParity('skyAccess');
+
 // Weight quantization: largest remainder, exact 255 sums, deterministic ties.
 const sum = (bytes: readonly number[]) => bytes.reduce((s, b) => s + b, 0);
 assert.deepEqual(quantizeWeightBytes([1, 0, 0, 0]), [255, 0, 0, 0]);
