@@ -227,16 +227,8 @@ const validateAxisBounds = (value: unknown, path: string, context: ContractConte
 const validateOrientedRotation = (value: unknown, path: string, context: ContractContext): void => {
   const rotation = closedRecord(value, path, ['axis', 'angle22_5Units'], [], context);
   if (!rotation) return;
-  if (!['x', 'y', 'z'].includes(String(rotation.axis))) {
-    reject(context, `${path}.axis`, 'Oriented axis must be x, y, or z.');
-  }
-  if (![-2, -1, 1, 2].includes(Number(rotation.angle22_5Units))) {
-    reject(
-      context,
-      `${path}.angle22_5Units`,
-      'Oriented rotation must be a supported 22.5-degree tick.',
-    );
-  }
+  expectLiteral(rotation.axis, ['x', 'y', 'z'], `${path}.axis`, context);
+  expectLiteral(rotation.angle22_5Units, [-2, -1, 1, 2], `${path}.angle22_5Units`, context);
 };
 
 const isExactCorner = (corner: unknown): boolean =>
