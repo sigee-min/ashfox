@@ -71,10 +71,13 @@ jobs:
       # Straggler rule (#516): any unit over 120 s fails this shard and so its tests (k) gate.
       - name: Enforce test unit budget
         run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings/${{ matrix.slot }}.json"
+      # Uploads even when the budget step fails, so an over-budget shard still reports every
+      # unit's duration; a shard whose tests failed before writing timings only warns.
       - name: Upload unit timings
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: timings-${{ matrix.slot }}
           path: ${{ runner.temp }}/ashfox-timings/${{ matrix.slot }}.json
-          if-no-files-found: error
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14

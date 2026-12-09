@@ -352,6 +352,8 @@ jobs:
             dist/landing
             dist/docs-delivery
           if-no-files-found: error
+          # Site checks read dotfile sources such as showcase/.ashfoxworkspace from this tree.
+          include-hidden-files: true
           retention-days: 1
       - name: Save landing build outputs
         if: steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
