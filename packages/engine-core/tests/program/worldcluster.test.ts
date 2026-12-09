@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const makeClusterSource = (clusterBody: string, minSpacing = 36, seed = 17): string =>
+  `ashfox 1
+world cluster_bounds {
+  terrain { size = 192u; chunk_size = 64u; seed = ${seed}; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 192; elevation = 12; climate = temperate; blend = 0; }
+  scatter grove {
+    asset = oak_tree;
+    biome = any;
+    density = 0.4;
+    min_spacing = ${minSpacing};
+    avoid = [];
+    cluster { ${clusterBody} }
+  }
+}`;
+
+const expectClusterSyntaxError = (clusterBody: string): void => {
+  assert.throws(
+    () => parseWorldSource(makeClusterSource(clusterBody), 'bad_cluster.ashfox'),
+    (error: unknown) =>
+      error instanceof WorldInputError &&
+      error.detail.code === 'world.syntax' &&
+      /cluster\.spacing <= cluster\.radius/.test(error.detail.expected),
+    `expected cluster spacing/radius diagnostic for: ${clusterBody}`,
+  );
+};
+
+const assertClusterBounds = (
+  scatters: readonly { readonly position: readonly [number, number, number] }[],
+  minSeedSpacing: number,
+  clusterSpacing: number,
+  clusterRadius: number,
+): { readonly seeds: number; readonly members: number } => {
+  let currentSeed: readonly [number, number, number] | null = null;
+  let seeds = 0;
+  let members = 0;
+  for (let i = 0; i < scatters.length; i += 1) {
+    const pos = scatters[i]!.position;
+    const distToCurrent = currentSeed
+      ? Math.hypot(pos[0] - currentSeed[0], pos[2] - currentSeed[2])
+      : Infinity;
+    if (distToCurrent < minSeedSpacing - 1e-6) {
+      assert.ok(
+        distToCurrent >= clusterSpacing - 1e-6 && distToCurrent <= clusterRadius + 1e-6,
+        `cluster member distance ${distToCurrent}m outside [${clusterSpacing}, ${clusterRadius}]`,
+      );
+      members += 1;
+    } else {
+      for (let j = 0; j < i; j += 1) {
+        const prev = scatters[j]!.position;
+        const d = Math.hypot(pos[0] - prev[0], pos[2] - prev[2]);
+        assert.ok(d >= minSeedSpacing - 1e-6, `seed spacing violated: ${d}m < ${minSeedSpacing}m`);
+      }
+      currentSeed = pos;
+      seeds += 1;
+    }
+  }
+  for (let i = 0; i < scatters.length; i += 1) {
+    for (let j = i + 1; j < scatters.length; j += 1) {
+      const a = scatters[i]!.position;
+      const b = scatters[j]!.position;
+      const d = Math.hypot(a[0] - b[0], a[2] - b[2]);
+      assert.ok(d >= clusterSpacing - 1e-6, `cluster spacing violated: ${d}m < ${clusterSpacing}m`);
+    }
+  }
+  return { seeds, members };
+};
+
+// Authoring boundary: reject impossible cluster spacing > radius (explicit and default combinations).
+expectClusterSyntaxError('radius = 2; count = 5; spacing = 5;');
+expectClusterSyntaxError('radius = 2; count = 4;');
+expectClusterSyntaxError('spacing = 20; count = 4;');
+
+// Valid interval [spacing, radius] across multi-chunk terrain (3x3 chunks).
+const validSource = makeClusterSource('radius = 12; count = 6; spacing = 5;', 36, 17);
+const firstRun = compileTestWorld(parseWorldSource(validSource, 'valid_cluster.ashfox'));
+const secondRun = compileTestWorld(parseWorldSource(validSource, 'valid_cluster.ashfox'));
+assert.deepEqual(firstRun.scatters, secondRun.scatters);
+const validStats = assertClusterBounds(firstRun.scatters, 36, 5, 12);
+assert.ok(validStats.seeds >= 2, `expected >= 2 cluster seeds, got ${validStats.seeds}`);
+assert.ok(validStats.members >= 4, `expected >= 4 cluster members, got ${validStats.members}`);
+
+// Boundary case: spacing == radius must be accepted and stay on the exact ring.
+const exactRingSource = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23);
+const ringFirst = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
+const ringSecond = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
+assert.deepEqual(ringFirst.scatters, ringSecond.scatters);
+const ringStats = assertClusterBounds(ringFirst.scatters, 30, 5, 5);
+assert.ok(ringStats.seeds >= 2, `expected >= 2 ring seeds, got ${ringStats.seeds}`);
+assert.ok(ringStats.members >= 1, `expected >= 1 ring member, got ${ringStats.members}`);

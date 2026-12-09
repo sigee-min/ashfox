@@ -55,7 +55,7 @@ export const parseClusterBlock = (
   file: string,
 ): WorldScatterClusterSpec | undefined => {
   if (!block) return undefined;
-  const { exprs } = collectWorldProps(block, file, CLUSTER_KEYS);
+  const { exprs, spans } = collectWorldProps(block, file, CLUSTER_KEYS);
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'cluster.radius')
     : 16;
@@ -65,6 +65,14 @@ export const parseClusterBlock = (
   const spacing = exprs.has('spacing')
     ? readPositiveNum(exprs.get('spacing')!, file, 'cluster.spacing')
     : 5;
+  if (spacing > radius) {
+    return failWorld(
+      file,
+      spans.get('spacing') ?? spans.get('radius') ?? block.span,
+      `cluster.spacing <= cluster.radius (${radius})`,
+      String(spacing),
+    );
+  }
   return { radius, count, spacing };
 };
 
