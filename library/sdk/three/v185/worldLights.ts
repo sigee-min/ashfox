@@ -88,7 +88,7 @@ function isVec3(value: unknown): boolean {
  * older compiler can lack `fixture` (or name one this runtime does not know) and would otherwise
  * rank on a NaN score. Recompile the world to regenerate its lights.
  */
-export function assertWorldLight(light: AshfoxWorldNightLight, field: string): void {
+function assertWorldLight(light: AshfoxWorldNightLight, field: string): void {
   const raw = light as unknown as Record<string, unknown>;
   const name = `World light "${String(raw.id)}" in worldState.${field}`;
   const fixture = raw.fixture;

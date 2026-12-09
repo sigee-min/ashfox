@@ -24,10 +24,8 @@ import {
   districtPenalty,
   requiredWallGap,
 } from '../../src/compiler/world/village/roles';
-import {
-  compileLivingWorldState,
-  resolveUrbanNightLightProfile,
-} from '../../src/compiler/world/worldState';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
+import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import {
   buildWorldTerrainTextures,
   buildWorldWindowMaterial,

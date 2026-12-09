@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { resolveUrbanNightLightProfile } from '../../src/compiler/world/worldState';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { WORLD_PROP_CATALOG } from '../../src/compiler/world/village/propCatalog';
 import type { PropGeometry } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';

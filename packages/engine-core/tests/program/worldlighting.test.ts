@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
 import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
 import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
@@ -64,7 +65,10 @@ const testShowcaseChunkLighting = (product: WorldProduct): void => {
     for (let x = 0; x < chunksPerAxis; x += 1) {
       const chunk = buildWorldChunkArtifact(product, x, z);
       const label = `${product.id} ${chunk.glbPath}`;
-      assert.ok(chunk.glbBytes.length < 1_500_000, `${label} bytes: ${chunk.glbBytes.length}`);
+      assert.ok(
+        chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES,
+        `${label} bytes: ${chunk.glbBytes.length}`,
+      );
       const bytes = Buffer.from(chunk.glbBytes);
       const doc = JSON.parse(
         bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),

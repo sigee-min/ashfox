@@ -16,10 +16,15 @@ import type {
   WorldWeatherPresetSpec,
   WorldCompiledPlacement,
   WorldStructureRef,
-  WorldVillageProp,
 } from './contract';
-import type { WorldLightEnclosure, WorldLightFixture, WorldSunShaft } from './contractWorldEnv';
+import type { WorldSunShaft } from './contractWorldEnv';
+import {
+  buildPropGlowLight,
+  buildUrbanNightLight,
+  resolveUrbanNightLightProfile,
+} from './fixtureLights';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
+import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './lightEnclosure';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
@@ -56,184 +61,6 @@ const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
     precipIntensity: 0.6,
   },
 ];
-
-const NEON_COLORS = ['#2ef2ff', '#ff4fd8', '#ffae33'] as const;
-const STREETLIGHT_COLORS = ['#eef4ff', '#ffe6be'] as const;
-
-/** A lit fixture's light, anchored at its lamp head in the prop's own (unscaled) frame. */
-interface UrbanLightProfile {
-  readonly color: string;
-  readonly radius: number;
-  readonly intensity: number;
-  /** Lamp-head height above the prop's base. */
-  readonly yOffset: number;
-  /** Lamp-head reach along the prop's facing (its local `+Z`), for cantilevered heads. */
-  readonly reachM: number;
-  readonly fixture: WorldLightFixture;
-  readonly flicker: number;
-  readonly shadow: boolean;
-}
-
-const hashUrbanLightKey = (id: string, pos: readonly [number, number, number]): number => {
-  let h =
-    (Math.round(pos[0] * 4) * 374761393 +
-      Math.round(pos[1] * 4) * 668265263 +
-      Math.round(pos[2] * 4) * 2147483647) |
-    0;
-  for (let i = 0; i < id.length; i += 1) {
-    h = (Math.imul(h ^ id.charCodeAt(i), 16777619) | 0) >>> 0;
-  }
-  return h >>> 0;
-};
-
-/** A fixture's light; `colors` holds one fixed colour or a palette picked per placement. */
-type FixtureLightSpec = Omit<UrbanLightProfile, 'color'> & { readonly colors: readonly string[] };
-
-const ACCENT = { reachM: 0, flicker: 0, shadow: false } as const;
-
-/**
- * Lit catalog fixtures by asset. Lamp heights and reaches match the head geometry authored in
- * `worldVillageProps`/`worldPoiProps`, so each light sits in its lamp, never above the fixture.
- */
-const FIXTURE_LIGHT_SPECS: Readonly<Record<string, FixtureLightSpec>> = {
-  village_lantern: {
-    colors: ['#ffd28a'],
-    radius: 15,
-    intensity: 52,
-    yOffset: 3.1,
-    reachM: 0.375,
-    fixture: 'street_lamp',
-    flicker: 0,
-    shadow: true,
-  },
-  wall_lantern: {
-    colors: ['#ffd28a'],
-    radius: 11,
-    intensity: 38,
-    yOffset: 1.875,
-    reachM: 0.0625,
-    fixture: 'door_lantern',
-    flicker: 0,
-    shadow: true,
-  },
-  // Arterials carry a streetlight every 4.8 m, so each keeps a modest output: brighter heads
-  // at that density wash facades out and leave the night street brighter than the day one.
-  modern_streetlight: {
-    colors: STREETLIGHT_COLORS,
-    radius: 14,
-    intensity: 44,
-    yOffset: 4.8,
-    reachM: 0.42,
-    fixture: 'street_lamp',
-    flicker: 0,
-    shadow: true,
-  },
-  modern_bollard: {
-    ...ACCENT,
-    colors: ['#ffe6be'],
-    radius: 7,
-    intensity: 18,
-    yOffset: 0.95,
-    fixture: 'accent',
-  },
-  neon_sign_vertical: {
-    ...ACCENT,
-    colors: NEON_COLORS,
-    radius: 12,
-    intensity: 34,
-    yOffset: 3.2,
-    fixture: 'neon',
-  },
-  vending_machine: {
-    ...ACCENT,
-    colors: NEON_COLORS,
-    radius: 9,
-    intensity: 26,
-    yOffset: 1.4,
-    fixture: 'accent',
-  },
-};
-
-/** Prop kinds that name a fixture asset other than their own. */
-const FIXTURE_KIND_ASSET: Readonly<Record<string, string>> = {
-  bollard: 'modern_bollard',
-  neon_sign_horizontal: 'neon_sign_vertical',
-};
-
-const fixtureSpecOf = (key: string): FixtureLightSpec | undefined =>
-  Object.hasOwn(FIXTURE_LIGHT_SPECS, key)
-    ? FIXTURE_LIGHT_SPECS[key]
-    : Object.hasOwn(FIXTURE_KIND_ASSET, key)
-      ? FIXTURE_LIGHT_SPECS[FIXTURE_KIND_ASSET[key]!]
-      : undefined;
-
-/**
- * Resolves the deterministic night point light of a lit catalog fixture: lanterns and
- * streetlights at their lamp heads, plus colored modern bollards, neon and vending glow.
- */
-export const resolveUrbanNightLightProfile = (
-  asset: string,
-  kind: string,
-  pos: readonly [number, number, number],
-  id: string,
-): UrbanLightProfile | null => {
-  const spec = fixtureSpecOf(asset || kind) ?? fixtureSpecOf(kind);
-  if (!spec) return null;
-  const { colors, ...light } = spec;
-  const color =
-    colors.length === 1 ? colors[0]! : colors[hashUrbanLightKey(id, pos) % colors.length]!;
-  return { ...light, color };
-};
-
-interface FixturePose {
-  readonly position: readonly [number, number, number];
-  readonly facingDeg: number;
-  readonly scale: number;
-}
-
-const buildUrbanNightLight = (
-  id: string,
-  pose: FixturePose,
-  urban: UrbanLightProfile,
-): WorldNightLight => {
-  const [x, y, z] = pose.position;
-  const yaw = (pose.facingDeg * Math.PI) / 180;
-  const reach = urban.reachM * pose.scale;
-  return {
-    id,
-    sourceKind: 'poi',
-    fixture: urban.fixture,
-    position: [
-      round2(x + Math.sin(yaw) * reach),
-      round2(y + urban.yOffset * pose.scale),
-      round2(z + Math.cos(yaw) * reach),
-    ],
-    color: urban.color,
-    radius: urban.radius,
-    intensity: urban.intensity,
-    ...(urban.shadow ? { shadow: true } : {}),
-    flicker: urban.flicker,
-  };
-};
-
-/**
- * The light of a lit settlement prop without a fixture profile: a hearth, or an eave lantern
- * that the light pool ranks with door lanterns, below the street lamps.
- */
-const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
-  const isHearth = prop.kind === 'hearth';
-  return {
-    id,
-    sourceKind: 'poi',
-    fixture: isHearth ? 'hearth' : 'door_lantern',
-    position: [round2(prop.position[0]), round2(prop.position[1] + 2.2), round2(prop.position[2])],
-    color: isHearth ? '#ff9d47' : '#ffd28a',
-    radius: isHearth ? 16 : 11,
-    intensity: isHearth ? 62 : 38,
-    shadow: true,
-    ...(isHearth ? { flicker: 0.08 } : {}),
-  };
-};
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
@@ -315,72 +142,6 @@ const INWARD: Readonly<Record<string, Vec3>> = {
   west: [1, 0, 0],
 };
 
-type StructureGrid = NonNullable<WorldStructureRef['grid']>;
-type InteriorRoom = NonNullable<StructureGrid['interiors']>[number];
-
-/** A box in the structure output frame, from its low corner to its high one. */
-interface FrameBox {
-  readonly from: Vec3;
-  readonly to: Vec3;
-}
-
-const roomFrameBox = (grid: StructureGrid, room: InteriorRoom): FrameBox => {
-  const [dx, dy, dz] = structureFrameOffset(grid);
-  const [ax, ay, az] = room.input.bounds_from;
-  const [bx, by, bz] = room.input.bounds_to;
-  return { from: [ax + dx, ay + dy, az + dz], to: [bx + 1 + dx, by + 1 + dy, bz + 1 + dz] };
-};
-
-const shellFrameBox = (grid: StructureGrid): FrameBox => {
-  const [dx, dy, dz] = structureFrameOffset(grid);
-  return { from: [dx, dy, dz], to: [grid.size[0] + dx, grid.size[1] + dy, grid.size[2] + dz] };
-};
-
-const placedBox = (placement: WorldCompiledPlacement, { from, to }: FrameBox) => {
-  const a = placementWorldPoint(placement, from);
-  const b = placementWorldPoint(placement, to);
-  return {
-    min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])] as Vec3,
-    max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])] as Vec3,
-  };
-};
-
-const zoneFrameBox = (grid: StructureGrid, zone: StructureGrid['rooms'][number]): FrameBox => {
-  const [dx, dy, dz] = structureFrameOffset(grid);
-  return {
-    from: [zone.from[0] + dx, zone.from[1] + dy, zone.from[2] + dz],
-    to: [zone.to[0] + 1 + dx, zone.to[1] + 1 + dy, zone.to[2] + 1 + dz],
-  };
-};
-
-const frameBoxVolume = ({ from, to }: FrameBox): number =>
-  (to[0] - from[0]) * (to[1] - from[1]) * (to[2] - from[2]);
-
-/**
- * The box a viewer must stand in for a fixture's reserved indoor slot. The smallest declared zone
- * holding the fixture decides first: an open zone (a porch) leaves it with no enclosure, so it
- * ranks like any outdoor light, and an enclosed zone bounds it. Only a fixture in no zone falls
- * back to the whole building shell.
- */
-const lightEnclosure = (
-  grid: StructureGrid,
-  placement: WorldCompiledPlacement,
-  [x, y, z]: Vec3,
-): WorldLightEnclosure | undefined => {
-  const inside = ({ from, to }: FrameBox) =>
-    x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2];
-  const zone = grid.rooms
-    .map((room) => ({ enclosed: room.enclosed, box: zoneFrameBox(grid, room) }))
-    .filter(({ box }) => inside(box))
-    .sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box))[0];
-  if (zone && !zone.enclosed) return undefined;
-  const { min, max } = placedBox(placement, zone?.box ?? shellFrameBox(grid));
-  return {
-    min: [round2(min[0]), round2(min[1]), round2(min[2])],
-    max: [round2(max[0]), round2(max[1]), round2(max[2])],
-  };
-};
-
 const appendSunShafts = (
   shafts: WorldSunShaft[],
   placement: WorldCompiledPlacement,
@@ -413,6 +174,13 @@ const localStructureLights = (ref: WorldStructureRef): LitBuilding['lights'] => 
   return computeStructureLighting(ref.grid, blocks).lights;
 };
 
+/** Flame flicker of a structure light by kind; modern urban settlements hold every light steady. */
+const STRUCTURE_LIGHT_FLICKER: Readonly<Record<string, number>> = {
+  hearth: 0.1,
+  torch: 0.045,
+  emissive_prop: 0.045,
+};
+
 const placeStructureLights = (
   prefix: string,
   { placement, grid, lights: descriptors }: LitBuilding,
@@ -422,13 +190,7 @@ const placeStructureLights = (
   for (const light of descriptors) {
     const key = light.kind === 'hearth';
     const enclosure = lightEnclosure(grid, placement, light.position);
-    const flicker = modernUrban
-      ? 0
-      : key
-        ? 0.1
-        : light.kind === 'torch' || light.kind === 'emissive_prop'
-          ? 0.045
-          : 0;
+    const flicker = modernUrban ? 0 : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
     out.push({
       id: `${prefix}/${light.id}`,
       sourceKind: 'building',
