@@ -229,7 +229,7 @@ export const assertSimpleAssign = (
   }
 };
 
-/** Collects assignment expressions from a block, optionally skipping nested named blocks. */
+/** Collects unique assignment expressions from a block, optionally skipping nested named blocks. */
 export const collectBlockAssigns = (
   block: AshfoxBlock,
   file: string,
@@ -239,6 +239,9 @@ export const collectBlockAssigns = (
   const map = new Map<string, AshfoxExpr>();
   for (const stmt of block.statements) {
     if (stmt.kind === 'assign') {
+      if (map.has(stmt.path)) {
+        fail(file, stmt.span, 'unique key', stmt.path);
+      }
       map.set(stmt.path, stmt.value);
     } else if (allowNamedBlocks && stmt.kind === 'named-block') {
       continue;
