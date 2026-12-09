@@ -126,7 +126,7 @@ structure savanna_cypress {
   limb { from = (14 + ck * (cx - 14), -2 + ck * (0 - -2), ck * (cz)); to = (14 + ck * (cx - 2 - 14), -2 + ck * (-2 - -2), ck * (cz - 1)); radius = 0; block = cypress_bark; }
 
   // Palm: crown head, drooping fronds, curved trunk and root bulb.
-  canopy { center = (1 + pk * (head_x - 1), -1 + pk * (hy - -1), 15 + pk * (head_z - 15)); radii = (1 + pk * (2 - 1), 1 + pk * (2 - 1), 1 + pk * (2 - 1)); block = palm; density = 100 - pk * 20; hollow = pk * 75; }
+  canopy { center = (1 + pk * (head_x - 1), -1 + pk * (hy - -1), 15 + pk * (head_z - 15)); radii = (1 + pk * (3 - 1), 1 + pk * (2 - 1), 1 + pk * (3 - 1)); block = palm; density = 100 - pk * 20; hollow = pk * 75; }
   limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + fr), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 0 - 14)); radius = 0; block = palm; }
   limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 0 - fr), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 1 - 14)); radius = 0; block = palm; }
   limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 1), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + fr - 14)); radius = 0; block = palm; }

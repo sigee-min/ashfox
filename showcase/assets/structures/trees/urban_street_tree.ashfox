@@ -180,11 +180,11 @@ structure urban_street_tree {
   limb { from = (lk * (cx), -2 + lk * (-1 - -2), lk * (cz)); to = (lk * (cx + 1), -2 + lk * (-2 - -2), lk * (cz + 1)); radius = 0; block = oak_bark; }
 
   // Ginkgo: crown lobes, fork limbs, 1x1 stem and pit roots.
-  canopy { center = (9 + gk * (cx + a_x - 9), -1 + gk * (a_y - -1), 1 + gk * (cz + a_z - 1)); radii = (1 + gk * (a_r - 1), 1 + gk * (a_ry - 1), 1 + gk * (a_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
-  canopy { center = (9 + gk * (cx + b_x - 9), -1 + gk * (b_y - -1), 1 + gk * (cz + b_z - 1)); radii = (1 + gk * (b_r - 1), 1 + gk * (b_ry - 1), 1 + gk * (b_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
-  canopy { center = (9 + gk * (cx + c_x - 9), -1 + gk * (c_y - -1), 1 + gk * (cz + c_z - 1)); radii = (1 + gk * (c_r - 1), 1 + gk * (c_ry - 1), 1 + gk * (c_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
-  canopy { center = (9 + gk * (cx + d_x - 9), -1 + gk * (d_y - -1), 1 + gk * (cz + d_z - 1)); radii = (1 + gk * (d_r - 1), 1 + gk * (d_ry - 1), 1 + gk * (d_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
-  canopy { center = (9 + gk * (cx - 9), -1 + gk * (top_y - -1), 1 + gk * (cz - 1)); radii = (1 + gk * (top_r - 1), 1 + gk * (top_ry - 1), 1 + gk * (top_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 70; }
+  canopy { center = (9 + gk * (cx + a_x - 9), -1 + gk * (a_y - -1), 1 + gk * (cz + a_z - 1)); radii = (1 + gk * (a_r - 1), 1 + gk * (a_ry - 1), 1 + gk * (a_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 40; }
+  canopy { center = (9 + gk * (cx + b_x - 9), -1 + gk * (b_y - -1), 1 + gk * (cz + b_z - 1)); radii = (1 + gk * (b_r - 1), 1 + gk * (b_ry - 1), 1 + gk * (b_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 40; }
+  canopy { center = (9 + gk * (cx + c_x - 9), -1 + gk * (c_y - -1), 1 + gk * (cz + c_z - 1)); radii = (1 + gk * (c_r - 1), 1 + gk * (c_ry - 1), 1 + gk * (c_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 40; }
+  canopy { center = (9 + gk * (cx + d_x - 9), -1 + gk * (d_y - -1), 1 + gk * (cz + d_z - 1)); radii = (1 + gk * (d_r - 1), 1 + gk * (d_ry - 1), 1 + gk * (d_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 40; }
+  canopy { center = (9 + gk * (cx - 9), -1 + gk * (top_y - -1), 1 + gk * (cz - 1)); radii = (1 + gk * (top_r - 1), 1 + gk * (top_ry - 1), 1 + gk * (top_r - 1)); block = ginkgo; density = 100 - gk * 22; hollow = gk * 40; }
   limb { from = (8 + gk * (cx - 8), -2 + gk * (fa - -2), gk * (cz)); to = (8 + gk * (cx + a_x - 8), -2 + gk * (a_y - -2), gk * (cz + a_z)); radius = 0; block = birch_bark; }
   limb { from = (8 + gk * (cx - 8), -2 + gk * (fa - -2), gk * (cz)); to = (8 + gk * (cx + b_x - 8), -2 + gk * (b_y - -2), gk * (cz + b_z)); radius = 0; block = birch_bark; }
   limb { from = (8 + gk * (cx - 8), -2 + gk * (fb - -2), gk * (cz)); to = (8 + gk * (cx + c_x - 8), -2 + gk * (c_y - -2), gk * (cz + c_z)); radius = 0; block = birch_bark; }

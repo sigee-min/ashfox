@@ -7,6 +7,7 @@ import {
   exportStructureGltfResolved,
   type StructureProduct,
 } from '../../src/index';
+import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
 import {
@@ -82,6 +83,15 @@ const BREAST_HEIGHT = 3;
 const LEAF_BARK_RATIO = [0.8, 8] as const;
 const MIN_CROWN_OPENNESS = 0.08;
 const MIN_VARIANT_DISTANCE = 0.3;
+/** Canonical `tree` performance kind LOD1/LOD0 triangle ratio of an exported GLB. */
+const TREE_MAX_LOD1_RATIO = 0.6;
+/** Species whose every delivered design (not only the base params) meets the tree LOD1 ratio. */
+const LOD1_GATED_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
+  'orchard_tree',
+  'blossom_maple',
+  'savanna_cypress',
+  'urban_street_tree',
+]);
 /** Species whose designs switch bark/leaf forms; folded forms must leave no bark behind. */
 const FORM_SWITCHING_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
   'blossom_maple',
@@ -427,6 +437,29 @@ const main = async (): Promise<void> => {
     assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
     assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
   }
+  // Measure each delivered design's exported GLB against the canonical tree LOD1 budget.
+  const ratios: string[] = [];
+  for (const id of TREE_SPECIES_IDS.filter((s) => LOD1_GATED_SPECIES.has(s))) {
+    for (const v of meta(id).variants) {
+      const label = `${id}.${v}`;
+      const bundle = await exportStructureGltfResolved(
+        builds.get(id)!.variants[v]!,
+        label,
+        testStructureSource(label),
+      );
+      const glb = bundle.files.find((f) => f.path === `${label}.glb`);
+      assert.ok(glb?.kind === 'binary', `${label} exports a GLB`);
+      const perf = evaluateGlbPerformance(glb.data, 'tree');
+      assert.equal(perf.budget.maxLod1Ratio, TREE_MAX_LOD1_RATIO, `${label} canonical tree budget`);
+      const { hasLod1, lod1Triangles, triangles } = perf.metrics;
+      assert.ok(hasLod1 && triangles > 0, `${label} exports LOD0 and LOD1`);
+      const ratio = lod1Triangles / triangles;
+      ratios.push(`${label}=${ratio.toFixed(3)}`);
+      assert.ok(ratio <= TREE_MAX_LOD1_RATIO, `${label} LOD1 ratio ${ratio.toFixed(3)}`);
+    }
+  }
+  assert.equal(ratios.length, 15, 'every orchard, warm-biome and urban design is gated');
+  console.log(`treecatalog: exported LOD1 ratios ${ratios.join(' ')}`);
   console.log('treecatalog: TreeSpeciesMeta SSOT and 38 species variants verified');
 };
 

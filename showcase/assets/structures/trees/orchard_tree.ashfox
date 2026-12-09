@@ -21,7 +21,8 @@ structure orchard_tree {
   // Base params are the `apple_full` design. The stem rises to the fork at `fy` and the leader
   // to `ly`. Scaffold limbs `a`..`c` leave the fork for their crown lobes (radius `*_r`, half
   // height `*_ry`); `top` caps the leader. Fruit clusters `f`/`g` hang in the crown. X/Z values
-  // are offsets from the stem.
+  // are offsets from the stem. Lobes fill at `leaf_d` percent around a `leaf_h` percent hollow:
+  // the small pear and plum crowns fill solid so their LOD1 shell keeps the tree LOD1 ratio.
   params {
     cx = 5;
     cz = 5;
@@ -51,6 +52,8 @@ structure orchard_tree {
     g_x = -2;
     g_y = 4;
     g_z = 2;
+    leaf_d = 78;
+    leaf_h = 70;
   }
 
   export design apple_full {}
@@ -82,6 +85,8 @@ structure orchard_tree {
     g_x = -1;
     g_y = 5;
     g_z = 1;
+    leaf_d = 100;
+    leaf_h = 0;
   }
 
   export design plum_compact {
@@ -111,6 +116,8 @@ structure orchard_tree {
     g_x = -2;
     g_y = 3;
     g_z = -1;
+    leaf_d = 100;
+    leaf_h = 0;
   }
 
   palette {
@@ -120,10 +127,10 @@ structure orchard_tree {
   }
 
   // Crown lobes and fruit clusters.
-  canopy { center = (cx + a_x, a_y, cz + a_z); radii = (a_r, a_ry, a_r); block = leaves; density = 78; hollow = 70; }
-  canopy { center = (cx + b_x, b_y, cz + b_z); radii = (b_r, b_ry, b_r); block = leaves; density = 78; hollow = 70; }
-  canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, c_ry, c_r); block = leaves; density = 78; hollow = 70; }
-  canopy { center = (cx, top_y, cz); radii = (top_r, top_ry, top_r); block = leaves; density = 78; hollow = 70; }
+  canopy { center = (cx + a_x, a_y, cz + a_z); radii = (a_r, a_ry, a_r); block = leaves; density = leaf_d; hollow = leaf_h; }
+  canopy { center = (cx + b_x, b_y, cz + b_z); radii = (b_r, b_ry, b_r); block = leaves; density = leaf_d; hollow = leaf_h; }
+  canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, c_ry, c_r); block = leaves; density = leaf_d; hollow = leaf_h; }
+  canopy { center = (cx, top_y, cz); radii = (top_r, top_ry, top_r); block = leaves; density = leaf_d; hollow = leaf_h; }
   canopy { center = (cx + f_x, f_y, cz + f_z); radii = (1, 1, 1); block = fruit; density = 55; hollow = 0; }
   canopy { center = (cx + g_x, g_y, cz + g_z); radii = (1, 1, 1); block = fruit; density = 55; hollow = 0; }
 
