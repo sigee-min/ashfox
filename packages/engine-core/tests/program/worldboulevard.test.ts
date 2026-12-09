@@ -275,8 +275,8 @@ const testCrossSectionStampingVariants = (): void => {
       frontage_setback = 1.0;
     `);
     const prod = compileWorld(parseWorldSource(src, 'variant.ashfox'));
-    assert.equal(prod.boulevards?.length, 1);
-    const sec = prod.boulevards![0]!;
+    assert.equal(prod.boulevards.length, 1);
+    const sec = prod.boulevards[0]!;
     assert.equal(sec.carriageways.length, v.lanes);
     assert.equal(sec.median.width, v.medianW);
     assert.equal(sec.sidewalks[0].width, v.swW);
@@ -308,6 +308,48 @@ const testCrossSectionStampingVariants = (): void => {
   }
 };
 
+const testMultipleBoulevardsAcrossAxes = (): void => {
+  const body = (from: string, to: string): string => `
+      from = ${from};
+      to = ${to};
+      lanes = 6;
+      median = planted;
+      median_width = 3.0;
+      sidewalk_width = 5.5;
+      crossings = [60];
+  `;
+  const src = makeWorldSource(
+    `${body('(-100, -80)', '(20, -80)')}
+  }
+  boulevard reversed_ave {
+${body('(70, 100)', '(70, -40)')}`,
+  );
+  const compileOnce = () => compileWorld(parseWorldSource(src, 'multi.ashfox'));
+  const prod = compileOnce();
+  assert.deepEqual(
+    prod.boulevards.map((b) => b.name),
+    ['main_ave', 'reversed_ave'],
+  );
+  assert.equal(
+    JSON.stringify(prod.boulevards),
+    JSON.stringify(compileOnce().boulevards),
+    'multi-boulevard compile must be deterministic',
+  );
+  const medHalf = 1.5;
+  const hf = prod.heightfield;
+  assert.equal(sampleSurfaceAt(hf, -10, -80), URBAN_ROAD_SURFACE_CODES.medianPlanted);
+  assert.equal(sampleSurfaceAt(hf, 70, 0), URBAN_ROAD_SURFACE_CODES.medianPlanted);
+  assert.equal(
+    sampleSurfaceAt(hf, -10, -80 + medHalf + 3.25),
+    URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
+  );
+  assert.equal(
+    sampleSurfaceAt(hf, 70 - (medHalf + 3.25), 0),
+    URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
+  );
+  for (const sec of prod.boulevards) assertNoSlotOverlaps(sec, 9.0);
+};
+
 const testCbdShowcaseWorld = (): void => {
   const filePath = path.join(REPO_ROOT, 'showcase', 'assets', 'worlds', 'cbd_boulevard.ashfox');
   const unit = parseWorldSource(fs.readFileSync(filePath, 'utf8'), filePath);
@@ -315,8 +357,8 @@ const testCbdShowcaseWorld = (): void => {
   assert.ok(previewNames.includes('boulevard_day_axis'), 'missing boulevard_day_axis preview');
   assert.ok(previewNames.includes('sidewalk_eye'), 'missing sidewalk_eye preview');
   const prod = compileWorld(unit, { structures: new Map(), file: filePath });
-  assert.equal(prod.boulevards?.length, 1);
-  const sec = prod.boulevards![0]!;
+  assert.equal(prod.boulevards.length, 1);
+  const sec = prod.boulevards[0]!;
   assert.ok(sec.length >= 640, `expected >= 640m boulevard, got ${sec.length}`);
   assert.equal(sec.laneCount, 8);
   assertNoSlotOverlaps(sec, 9.0);
@@ -334,5 +376,6 @@ const testCbdShowcaseWorld = (): void => {
 testGrammarValidation();
 testPlannerDeterminismAndSlopes();
 testCrossSectionStampingVariants();
+testMultipleBoulevardsAcrossAxes();
 testCbdShowcaseWorld();
 console.log('world boulevard tests ok');

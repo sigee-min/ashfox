@@ -474,7 +474,7 @@ export interface WorldProduct {
   readonly landmarks: readonly WorldCompiledLandmark[];
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
-  readonly boulevards?: readonly BoulevardSection[];
+  readonly boulevards: readonly BoulevardSection[];
   readonly scatters: readonly WorldScatterInstance[];
   readonly zones: readonly WorldCompiledZone[];
   readonly worldState: WorldLivingState;

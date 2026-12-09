@@ -480,7 +480,7 @@ export const compileWorld = (
     landmarks: compiled.feat.landmarks,
     settlements: compiled.settlements,
     roads: compiled.feat.roads,
-    ...(compiled.boulevards.length > 0 ? { boulevards: compiled.boulevards } : {}),
+    boulevards: compiled.boulevards,
     scatters: compiled.scatters,
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,

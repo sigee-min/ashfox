@@ -132,6 +132,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     landmarks: product.landmarks,
     settlements: product.settlements,
     roads: product.roads,
+    boulevards: product.boulevards,
     scatters: product.scatters,
     zones: product.zones,
     worldState: product.worldState,
