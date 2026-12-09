@@ -17,7 +17,8 @@ import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
 import { chunkLodSteps } from './worldBorder';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
-import { collectStandingProps, isInstancedWorldProp } from './worldScatter';
+import { isInstancedWorldProp } from './worldScatter';
+import { chunkStandingProps } from './worldStandingProps';
 import { getExactChunkScatters } from './worldTreeIndex';
 
 export interface WorldChunkArtifact {
@@ -51,11 +52,15 @@ export interface WorldGltfBundle {
   readonly manifestJson: string;
 }
 
-const chunkPropsInBounds = (product: WorldProduct, x0: number, z0: number, chunkSize: number) => {
-  const inBox = (x: number, z: number) =>
-    x >= x0 && x < x0 + chunkSize && z >= z0 && z < z0 + chunkSize;
+const collectChunkProps = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  x0: number,
+  z0: number,
+) => {
   const scatters = getExactChunkScatters(product, x0, z0);
-  const { pois, village } = collectStandingProps(product, inBox);
+  const { pois, village } = chunkStandingProps(product, cx, cz);
   const allProps = [...scatters, ...pois, ...village];
   const customProps = allProps.filter(isInstancedWorldProp);
   return { scatters, pois, allProps, customProps };
@@ -93,7 +98,7 @@ const buildSubMetaArtifact = (
   originX: number,
   originZ: number,
   built: ReturnType<typeof buildSingleChunkGlb>,
-  props: ReturnType<typeof chunkPropsInBounds>,
+  props: ReturnType<typeof collectChunkProps>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
 ): WorldChunkArtifact => {
@@ -149,7 +154,7 @@ export const buildWorldChunkArtifact = (
   ];
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
-  const props = chunkPropsInBounds(product, originX, originZ, hf.chunkSize);
+  const props = collectChunkProps(product, cx, cz, originX, originZ);
   const built = buildSingleChunkGlb(
     product,
     cx,

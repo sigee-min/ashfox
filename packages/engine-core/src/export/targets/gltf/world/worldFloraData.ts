@@ -5,7 +5,6 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/world/landUse';
-import { placementLocalOffset } from '../../../../compiler/world/footprint';
 import { worldBlockHash } from './worldBlockHash';
 import type { FloraCellId } from './worldFloraTex';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
@@ -259,101 +258,6 @@ export const selectEcologicalDrift = (
   if (biome === 'temperate_forest' && patchMeadow < 0.24) return undefined;
   if (biome === 'temperate_forest' && patchMeadow < 0.34) return CLOVER_TURF_DRIFT;
   return FLORA_PALETTE[biome];
-};
-
-export interface ExclusionBox {
-  readonly cx: number;
-  readonly cz: number;
-  readonly halfW: number;
-  readonly halfD: number;
-  readonly facingDeg: number;
-}
-
-const pushBoxInRange = (
-  boxes: ExclusionBox[],
-  originX: number,
-  originZ: number,
-  spanM: number,
-  cx: number,
-  cz: number,
-  halfW: number,
-  halfD: number,
-  facingDeg: number,
-): void => {
-  const r = Math.hypot(halfW, halfD) + 1.5;
-  if (
-    cx + r < originX ||
-    cx - r > originX + spanM ||
-    cz + r < originZ ||
-    cz - r > originZ + spanM
-  ) {
-    return;
-  }
-  boxes.push({ cx, cz, halfW, halfD, facingDeg });
-};
-
-const addSettlementExclusions = (
-  s: WorldProduct['settlements'][number],
-  add: (cx: number, cz: number, hw: number, hd: number, deg: number) => void,
-): void => {
-  for (const p of s.village?.plinths ?? []) {
-    add(
-      p.center[0],
-      p.center[1],
-      p.footprint[0] * 0.5 + 0.8,
-      p.footprint[1] * 0.5 + 0.8,
-      p.facingDeg,
-    );
-  }
-  for (const m of s.village?.exclusionMasks ?? []) {
-    // Streets and the square are already kept clear cell by cell, by land use and road mask.
-    if (m.kind === 'wall' || m.kind === 'farm') {
-      add(m.center[0], m.center[1], m.halfSize[0] + 0.5, m.halfSize[1] + 0.5, m.rotationDeg);
-    }
-  }
-  for (const pl of s.placements) {
-    add(
-      pl.position[0],
-      pl.position[2],
-      pl.footprint[0] * 0.5 + 0.6,
-      pl.footprint[1] * 0.5 + 0.6,
-      pl.facingDeg,
-    );
-    if (pl.doorThreshold) add(pl.doorThreshold[0], pl.doorThreshold[1], 1.5, 1.5, pl.facingDeg);
-  }
-};
-
-export const collectChunkExclusions = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-  spanM: number,
-): readonly ExclusionBox[] => {
-  const boxes: ExclusionBox[] = [];
-  const add = (cx: number, cz: number, hw: number, hd: number, deg: number) =>
-    pushBoxInRange(boxes, originX, originZ, spanM, cx, cz, hw, hd, deg);
-  for (const b of product.bridges) {
-    const deg = (Math.atan2(b.direction[0], b.direction[1]) * 180) / Math.PI;
-    add(b.position[0], b.position[2], b.width * 0.5 + 1, b.span * 0.5 + 1, deg);
-  }
-  for (const s of product.settlements) addSettlementExclusions(s, add);
-  return boxes;
-};
-
-export const insideAnyBox = (x: number, z: number, boxes: readonly ExclusionBox[]): boolean => {
-  for (const box of boxes) {
-    const [lx, lz] = placementLocalOffset(
-      {
-        position: [box.cx, 0, box.cz],
-        facingDeg: box.facingDeg,
-        footprint: [box.halfW * 2, box.halfD * 2],
-      },
-      x,
-      z,
-    );
-    if (Math.abs(lx) <= box.halfW && Math.abs(lz) <= box.halfD) return true;
-  }
-  return false;
 };
 
 export const pickSpecies = (species: readonly FloraSpecies[], u: number): FloraSpecies => {
