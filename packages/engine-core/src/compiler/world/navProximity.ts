@@ -1,7 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledCave, WorldHeightfield, WorldNavEdge, WorldNavNode } from './contract';
 import { sampleVoxelColumnElevation } from './noise';
-import { WorldSpatialBins } from './spatialBins';
+import { WorldReachTieredBins, WorldSpatialBins } from './spatialBins';
 import { isWalkableLink, type WorldWalkContext } from './walkability';
 
 const NAV_PROXIMITY_LIMIT_M = 48;
@@ -21,21 +21,12 @@ const isSameCave = (a: WorldNavNode, b: WorldNavNode): boolean =>
 
 const buildPortalBins = (
   caves: readonly WorldCompiledCave[],
-): WorldSpatialBins<CavePortal> | undefined => {
-  let bins: WorldSpatialBins<CavePortal> | undefined;
+): WorldReachTieredBins<CavePortal> | undefined => {
+  let bins: WorldReachTieredBins<CavePortal> | undefined;
   for (const c of caves) {
     for (const p of c.portals) {
-      bins ??= new WorldSpatialBins<CavePortal>(PORTAL_BIN_SPAN_M);
-      const reach = p.radius + 2.5 + NAV_PROXIMITY_EPS_M;
-      bins.add(
-        {
-          minX: p.position[0] - reach,
-          maxX: p.position[0] + reach,
-          minZ: p.position[2] - reach,
-          maxZ: p.position[2] + reach,
-        },
-        p,
-      );
+      bins ??= new WorldReachTieredBins<CavePortal>(PORTAL_BIN_SPAN_M);
+      bins.add(p.position[0], p.position[2], p.radius + 2.5, p);
     }
   }
   return bins;
@@ -47,7 +38,7 @@ const createAccessibilityChecker = (
   nodeCount: number,
 ): ((entry: IndexedNavNode) => boolean) => {
   const cache = new Int8Array(nodeCount);
-  let portalBins: WorldSpatialBins<CavePortal> | undefined;
+  let portalBins: WorldReachTieredBins<CavePortal> | undefined;
   let portalBinsBuilt = false;
 
   return (entry: IndexedNavNode): boolean => {
@@ -60,18 +51,16 @@ const createAccessibilityChecker = (
       portalBins = buildPortalBins(caves);
       portalBinsBuilt = true;
     }
-    const candidates = portalBins?.at(n.position[0], n.position[2]);
-    if (candidates) {
-      for (const item of candidates) {
-        const p = item.value;
-        if (
-          Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <=
-          p.radius + 2.5
-        ) {
-          cache[entry.index] = 1;
-          return true;
-        }
-      }
+    const nearPortal = portalBins?.someNear(
+      n.position[0],
+      n.position[2],
+      NAV_PROXIMITY_EPS_M,
+      (p) =>
+        Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <= p.radius + 2.5,
+    );
+    if (nearPortal) {
+      cache[entry.index] = 1;
+      return true;
     }
     const surfaceY = sampleVoxelColumnElevation(
       hf.heights,

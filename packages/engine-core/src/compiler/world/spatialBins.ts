@@ -58,6 +58,23 @@ export class WorldSpatialBins<T> {
     });
   }
 
+  /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */
+  findFirst(bounds: WorldXzBounds, accept: (value: T) => boolean): T | undefined {
+    let best: BinEntry<T> | undefined;
+    this.visit(bounds, (x, z) => {
+      const bin = this.rows.get(z)?.get(x);
+      if (!bin) return;
+      for (const entry of bin) {
+        if (best && entry.order >= best.order) return;
+        if (accept(entry.value)) {
+          best = entry;
+          return;
+        }
+      }
+    });
+    return best?.value;
+  }
+
   query(bounds: WorldXzBounds): readonly T[] {
     const entries = new Set<BinEntry<T>>();
     this.visit(bounds, (x, z) => {
@@ -67,5 +84,56 @@ export class WorldSpatialBins<T> {
         ?.forEach((entry) => entries.add(entry));
     });
     return [...entries].sort((a, b) => a.order - b.order).map((entry) => entry.value);
+  }
+}
+
+/**
+ * Point entries tiered by reach. Each entry lands in exactly one bin of the smallest power-of-two
+ * span (at least `minSpan`) covering its reach, so insertion cost never scales with reach area and
+ * narrow entries keep fine bins even when a very wide entry exists elsewhere.
+ */
+export class WorldReachTieredBins<T> {
+  private readonly tiers = new Map<number, WorldSpatialBins<T>>();
+  private spans: readonly number[] = [];
+
+  constructor(private readonly minSpan: number) {}
+
+  spanFor(reach: number): number {
+    if (!(reach > this.minSpan)) return this.minSpan;
+    let span = 2 ** Math.ceil(Math.log2(reach));
+    if (span < reach) span *= 2;
+    return span;
+  }
+
+  add(x: number, z: number, reach: number, value: T): void {
+    const span = this.spanFor(reach);
+    let bins = this.tiers.get(span);
+    if (!bins) {
+      bins = new WorldSpatialBins<T>(span);
+      this.tiers.set(span, bins);
+      this.spans = [...this.tiers.keys()].sort((a, b) => a - b);
+    }
+    bins.addPoint(x, z, value);
+  }
+
+  /** Ascending tier spans whose entries may reach at least as far as `reach`. */
+  spansFrom(reach: number): readonly number[] {
+    const floor = this.spanFor(reach);
+    return this.spans.filter((span) => span >= floor);
+  }
+
+  /** Entries of one tier whose points fall in `bounds`, in insertion order. */
+  queryTier(span: number, bounds: WorldXzBounds): readonly T[] {
+    return this.tiers.get(span)?.query(bounds) ?? [];
+  }
+
+  /** True when `accept` admits an entry within its tier span of (x, z); visits at most 4x4 bins per tier. */
+  someNear(x: number, z: number, pad: number, accept: (value: T) => boolean): boolean {
+    for (const span of this.spans) {
+      for (const value of this.tiers.get(span)!.queryRadius(x, z, span + pad)) {
+        if (accept(value)) return true;
+      }
+    }
+    return false;
   }
 }

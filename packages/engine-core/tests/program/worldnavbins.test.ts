@@ -10,7 +10,7 @@ import type {
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import { lockJunctionPlateaus } from '../../src/compiler/world/roadJunctions';
 import type { Xz } from '../../src/compiler/world/roadWaypoints';
-import { WorldSpatialBins } from '../../src/compiler/world/spatialBins';
+import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 
 interface TestRoadPath {
@@ -505,6 +505,115 @@ const testDistantCavePortalsAvoidCrossCavePortalScans = (): void => {
   }
 };
 
+type BinVisit = (bounds: WorldXzBounds, visitBin: (x: number, z: number) => void) => void;
+
+/** Counts every bin touched by WorldSpatialBins inserts, queries and lookups (index work). */
+const measureBinWork = (run: () => void): number => {
+  const proto = WorldSpatialBins.prototype as unknown as { visit: BinVisit };
+  let bins = 0;
+  const original = proto.visit;
+  const visitSpy = mock.method(
+    proto,
+    'visit',
+    function (
+      this: { span: number },
+      bounds: WorldXzBounds,
+      visitBin: (x: number, z: number) => void,
+    ) {
+      const xs = Math.floor(bounds.maxX / this.span) - Math.floor(bounds.minX / this.span) + 1;
+      const zs = Math.floor(bounds.maxZ / this.span) - Math.floor(bounds.minZ / this.span) + 1;
+      bins += xs * zs;
+      original.call(this, bounds, visitBin);
+    },
+  );
+  try {
+    run();
+  } finally {
+    visitSpy.mock.restore();
+  }
+  return bins;
+};
+
+const graded = (paths: readonly TestRoadPath[]): number =>
+  paths.reduce((n, p) => n + Math.max(0, Math.ceil((p.pts2d.length - 4) / 2)), 0);
+
+const testWideAcceptedRoutesBoundIndexWork = (): void => {
+  const gridSize = 65;
+  const size = 8192;
+  const cellSize = size / (gridSize - 1);
+  const count = gridSize * gridSize;
+  const runFor = (wide: number): { work: number; samples: number } => {
+    const paths: readonly TestRoadPath[] = [
+      { pts2d: makeLine(-1500, 0, 1500, 0, 601), width: wide, grade: true },
+      { pts2d: makeLine(0, -1500, 0, 1500, 601), width: wide, grade: true },
+      // Narrow far-off crossing pair on a grid node keeps fine bins next to the wide tier.
+      { pts2d: makeLine(3022, 3072, 3122, 3072, 101), width: 4, grade: true },
+      { pts2d: makeLine(3072, 3022, 3072, 3122, 101), width: 4, grade: true },
+    ];
+    const expected = referenceJunctionCenters(paths);
+    assert.ok(expected.some((jt) => jt.rad === wide) && expected.some((jt) => jt.rad === 4));
+    const lockedPads = new Uint8Array(count);
+    const work = measureBinWork(() =>
+      lockJunctionPlateaus(
+        paths,
+        new Float32Array(count).fill(10),
+        new Float32Array(count).fill(-1e6),
+        new Float32Array(count),
+        undefined,
+        lockedPads,
+        gridSize,
+        size,
+        cellSize,
+        0,
+      ),
+    );
+    for (const jt of expected) {
+      const idx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
+      assert.equal(lockedPads[idx], 1, `width ${wide} junction at (${jt.x}, ${jt.z}) locked`);
+    }
+    return { work, samples: graded(paths) };
+  };
+
+  const w600 = runFor(600);
+  const w2400 = runFor(2400);
+  // Fixed 8m bins expanded by 0.85 * width covered ~16k bins per 600m sample (~260k at 2400m).
+  assert.ok(
+    w600.work < 40 * w600.samples,
+    `600m route index work stays per-sample bounded (got ${w600.work} bins for ${w600.samples} samples)`,
+  );
+  assert.ok(
+    w2400.work <= w600.work * 1.25,
+    `index work does not scale with route area (600m: ${w600.work}, 2400m: ${w2400.work})`,
+  );
+};
+
+const testWidePortalsBoundIndexWork = (): void => {
+  const hf = makeFlatHeightfield(4096, 129);
+  const wide = makeCave(
+    'vast',
+    [
+      [0, -40, 0],
+      [600, -40, 0],
+    ],
+    [[0, -40, 0]],
+  );
+  const caves: readonly WorldCompiledCave[] = [
+    { ...wide, portals: wide.portals.map((p) => ({ ...p, radius: 600 })) },
+  ];
+  const settlements = [makeSettlement('rim', 0, 40)];
+  let graph: ReturnType<typeof compileNavGraph> | undefined;
+  const work = measureBinWork(() => {
+    graph = compileNavGraph(hf, settlements, [], [], caves, [], []);
+  });
+  const proximity = graph!.edges.filter((e) => e.kind === 'trail');
+  assert.deepEqual(
+    proximity.map((e) => e.to),
+    ['cave:vast:in'],
+    'deep cave node inside a 600m portal reach stays surface-accessible',
+  );
+  assert.ok(work < 64, `600m portal index work stays bounded (got ${work} bins)`);
+};
+
 testJunctionBoundaryAndOrder();
 testSparseSeparatedRoutesAvoidPairWork();
 testNavProximityBoundaryFiltersAndOrder();
@@ -512,4 +621,6 @@ testSparseDistantNavNodesScaleLocally();
 testMixedWidthSparseRoutesBoundNarrowWork();
 testOverlappingRoutesPreserveLegacyOrderAndBoundWork();
 testDistantCavePortalsAvoidCrossCavePortalScans();
+testWideAcceptedRoutesBoundIndexWork();
+testWidePortalsBoundIndexWork();
 console.log('world nav spatial bins tests ok');
