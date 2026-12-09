@@ -72,6 +72,7 @@ const testAcceptedSampleOrder = (): void => {
     tunnel.segments.flatMap((segment, index) => (segment.breakBefore ? [index] : [])),
     [7],
   );
+  assert.deepEqual(compile(source), compile(source));
 };
 
 const verticalPath = (x: number, spans: number, tail?: number): string => {
