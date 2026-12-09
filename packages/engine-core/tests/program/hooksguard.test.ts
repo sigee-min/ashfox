@@ -88,7 +88,11 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
         name: 'event',
         type: { kind: 'bool' },
         optional: false,
-        defaultValue: { kind: 'bool', value: true, span: span('modules/game_world.ashfox', 14) },
+        defaultValue: {
+          kind: 'bool',
+          value: true,
+          span: span('modules/game_world.ashfox', 14),
+        },
         span: span('modules/game_world.ashfox', 14),
       },
     ],
@@ -114,11 +118,11 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   assert.match(csContent, /namespace Ashfox\.Hooks/);
   assert.match(csContent, /public enum GameWorldLootSpawnTier/);
   assert.match(csContent, /Common = 0,\s+Rare = 1,\s+Epic = 2/);
-  assert.match(csContent, /\[Range\(0\.0f, 1\.0f\)\]/);
+  assert.match(csContent, /\[global::UnityEngine\.Range\(0\.0f, 1\.0f\)\]/);
   assert.match(csContent, /public float chance = 0\.65f;/);
   assert.match(csContent, /public string prefab = null;/);
-  assert.match(csContent, /\[Range\(1, 10\)\]/);
-  assert.match(csContent, /public Vector3\? offset = null;/);
+  assert.match(csContent, /\[global::UnityEngine\.Range\(1, 10\)\]/);
+  assert.match(csContent, /public global::UnityEngine\.Vector3\? offset = null;/);
   assert.match(csContent, /public bool @event = true;/);
 
   // Godot GDScript assertions: enum, @export_range, Variant optional.
@@ -136,7 +140,9 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
     { ...BR_SCHEMAS[1]!, fields: [...BR_SCHEMAS[1]!.fields].reverse() },
     { ...BR_SCHEMAS[0]!, fields: [...BR_SCHEMAS[0]!.fields].reverse() },
   ];
-  const allReversed = generateAllRuntimeSdks(undefined, { hookSchemas: reversedSchemas });
+  const allReversed = generateAllRuntimeSdks(undefined, {
+    hookSchemas: reversedSchemas,
+  });
   assert.equal(allReversed.three[0]!.content, tsContent);
   assert.equal(
     allReversed.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content,

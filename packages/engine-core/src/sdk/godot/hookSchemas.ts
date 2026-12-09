@@ -90,7 +90,7 @@ export const emitGodotHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
 ): readonly string[] => {
-  const prepared = prepareHookSchemas(schemas, options);
+  const prepared = prepareHookSchemas('godot', schemas, options);
   if (prepared.length === 0) return [];
   const rootClass = options?.namespace ? toPascalCase(options.namespace) : 'AshfoxHooks';
   const lines = ['', `class ${rootClass}:`];

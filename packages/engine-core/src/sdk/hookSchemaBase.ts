@@ -6,6 +6,7 @@ import type {
   HookTargetKind,
 } from '../hooks/contract';
 import { SourceInputError } from '../project/source/failure';
+import type { SdkTarget } from './contract';
 
 export interface HookSchemaEmitOptions {
   readonly namespace?: string;
@@ -22,7 +23,12 @@ export interface PreparedHookSchema {
 export const PRIM_TYPES: Readonly<
   Record<
     string,
-    { readonly ts: string; readonly cs: string; readonly gd: string; readonly gdDef: string }
+    {
+      readonly ts: string;
+      readonly cs: string;
+      readonly gd: string;
+      readonly gdDef: string;
+    }
   >
 > = {
   string: { ts: 'string', cs: 'string', gd: 'String', gdDef: '""' },
@@ -30,8 +36,18 @@ export const PRIM_TYPES: Readonly<
   int: { ts: 'number', cs: 'int', gd: 'int', gdDef: '0' },
   float: { ts: 'number', cs: 'float', gd: 'float', gdDef: '0.0' },
   bool: { ts: 'boolean', cs: 'bool', gd: 'bool', gdDef: 'false' },
-  vec2: { ts: 'AshfoxVec2', cs: 'Vector2', gd: 'Vector2', gdDef: 'Vector2.ZERO' },
-  vec3: { ts: 'AshfoxVec3', cs: 'Vector3', gd: 'Vector3', gdDef: 'Vector3.ZERO' },
+  vec2: {
+    ts: 'AshfoxVec2',
+    cs: 'global::UnityEngine.Vector2',
+    gd: 'Vector2',
+    gdDef: 'Vector2.ZERO',
+  },
+  vec3: {
+    ts: 'AshfoxVec3',
+    cs: 'global::UnityEngine.Vector3',
+    gd: 'Vector3',
+    gdDef: 'Vector3.ZERO',
+  },
 };
 
 const CS_KEYWORDS = new Set(
@@ -52,15 +68,6 @@ const GD_KEYWORDS = new Set(
     'true var while yield'
   ).split(' '),
 );
-
-const THREE_RESERVED_TYPES = new Set([
-  'AshfoxHookTarget',
-  'AshfoxVec2',
-  'AshfoxVec3',
-  'AshfoxAssetRef',
-  'AshfoxHookSchemaMap',
-  'AshfoxHookSchemaId',
-]);
 
 const GD_RESERVED_MEMBERS = new Set(['SCHEMA_ID', 'TARGETS']);
 
@@ -137,58 +144,60 @@ const collisionError = (
   });
 };
 
-const validateUnionMembers = (schemaId: string, field: HookSchemaField): void => {
+const validateEnumMembers = (
+  schemaId: string,
+  field: HookSchemaField,
+  formatMember: (raw: string) => string,
+): void => {
   if (field.type.kind !== 'union') return;
-  const pascalSeen = new Map<string, string>();
-  const screamingSeen = new Map<string, string>();
+  const seen = new Map<string, string>();
   const pointer = `${schemaId}.${field.name}`;
   const hint = 'Rename one of the enum literals so their normalized member identifiers differ.';
   for (const value of field.type.values) {
-    const pascal = toEnumMemberPascal(value);
-    const prevPascal = pascalSeen.get(pascal);
-    if (prevPascal !== undefined) {
+    const member = formatMember(value);
+    const prev = seen.get(member);
+    if (prev !== undefined) {
       collisionError(
         field.span,
         pointer,
         'unique generated enum member names',
-        `"${value}" normalizing to "${pascal}" which collides with "${prevPascal}"`,
+        `"${value}" normalizing to "${member}" which collides with "${prev}"`,
         hint,
       );
     }
-    const screaming = toScreamingSnake(value);
-    const prevScreaming = screamingSeen.get(screaming);
-    if (prevScreaming !== undefined) {
-      collisionError(
-        field.span,
-        pointer,
-        'unique generated enum member names',
-        `"${value}" normalizing to "${screaming}" which collides with "${prevScreaming}"`,
-        hint,
-      );
-    }
-    pascalSeen.set(pascal, value);
-    screamingSeen.set(screaming, value);
+    seen.set(member, value);
   }
 };
 
-const validateSchemaFieldNames = (
+const validateCommonFieldNames = (
   schema: HookSchemaDecl,
   fields: readonly HookSchemaField[],
-): Map<string, string> => {
+): void => {
   const rawSeen = new Set<string>();
-  const gdSeen = new Map<string, string>();
   for (const field of fields) {
-    const pointer = `${schema.id}.${field.name}`;
     if (rawSeen.has(field.name)) {
       collisionError(
         field.span,
-        pointer,
+        `${schema.id}.${field.name}`,
         `a unique field name within schema "${schema.id}"`,
         `duplicate field "${field.name}"`,
         'Rename one of the duplicate fields.',
       );
     }
-    if (safeCsField(field.name) === 'SchemaId') {
+    rawSeen.add(field.name);
+  }
+};
+
+const validateUnitySchema = (
+  schema: HookSchemaDecl,
+  typeName: string,
+  fields: readonly HookSchemaField[],
+  namespaceTypes: Map<string, string>,
+): void => {
+  const csFields = new Set<string>();
+  for (const field of fields) {
+    const pointer = `${schema.id}.${field.name}`;
+    if (field.name === 'SchemaId') {
       collisionError(
         field.span,
         pointer,
@@ -197,6 +206,49 @@ const validateSchemaFieldNames = (
         'Rename the field so it does not collide with generated schema metadata.',
       );
     }
+    if (field.name === typeName) {
+      collisionError(
+        field.span,
+        pointer,
+        `a field name distinct from enclosing Unity class "${typeName}"`,
+        `"${field.name}" which collides with enclosing class "${typeName}" (CS0542)`,
+        'Rename the field or schema so the field name does not match its enclosing class.',
+      );
+    }
+    csFields.add(field.name);
+  }
+  for (const field of fields) {
+    if (field.type.kind !== 'union') continue;
+    const pointer = `${schema.id}.${field.name}`;
+    const enumFull = `${typeName}${toPascalCase(field.name)}`;
+    const prevNamespace = namespaceTypes.get(enumFull);
+    if (prevNamespace !== undefined) {
+      collisionError(
+        field.span,
+        pointer,
+        'a unique generated hook enum type name',
+        `"${enumFull}" which collides with ${prevNamespace}`,
+        'Rename the schema or union field so their generated PascalCase type names differ.',
+      );
+    }
+    if (csFields.has(enumFull)) {
+      collisionError(
+        field.span,
+        pointer,
+        `a generated union enum type name distinct from schema fields in "${schema.id}"`,
+        `"${enumFull}" which collides with field "${enumFull}"`,
+        'Rename the union field or colliding field so their generated identifiers differ.',
+      );
+    }
+    namespaceTypes.set(enumFull, `union field "${schema.id}.${field.name}"`);
+    validateEnumMembers(schema.id, field, toEnumMemberPascal);
+  }
+};
+
+const validateGodotSchema = (schema: HookSchemaDecl, fields: readonly HookSchemaField[]): void => {
+  const gdSeen = new Map<string, string>();
+  for (const field of fields) {
+    const pointer = `${schema.id}.${field.name}`;
     const gdName = safeGdField(field.name);
     if (GD_RESERVED_MEMBERS.has(gdName)) {
       collisionError(
@@ -217,19 +269,8 @@ const validateSchemaFieldNames = (
         'Rename one of the fields so their escaped target identifiers differ.',
       );
     }
-    rawSeen.add(field.name);
     gdSeen.set(gdName, field.name);
   }
-  return gdSeen;
-};
-
-const validateSchemaUnionTypes = (
-  schema: HookSchemaDecl,
-  typeName: string,
-  fields: readonly HookSchemaField[],
-  gdFields: ReadonlyMap<string, string>,
-  namespaceTypes: Map<string, string>,
-): void => {
   const schemaEnums = new Map<string, string>();
   for (const field of fields) {
     if (field.type.kind !== 'union') continue;
@@ -245,7 +286,7 @@ const validateSchemaUnionTypes = (
         'Rename one of the union fields so their PascalCase enum names differ.',
       );
     }
-    const collidingField = gdFields.get(enumShort);
+    const collidingField = gdSeen.get(enumShort);
     if (collidingField !== undefined) {
       collisionError(
         field.span,
@@ -256,43 +297,45 @@ const validateSchemaUnionTypes = (
       );
     }
     schemaEnums.set(enumShort, field.name);
-    const enumFull = `${typeName}${enumShort}`;
-    const prevNamespace = namespaceTypes.get(enumFull);
-    if (prevNamespace !== undefined) {
-      collisionError(
-        field.span,
-        pointer,
-        'a unique generated hook enum type name',
-        `"${enumFull}" which collides with ${prevNamespace}`,
-        'Rename the schema or union field so their generated PascalCase type names differ.',
-      );
-    }
-    namespaceTypes.set(enumFull, `union field "${schema.id}.${field.name}"`);
-    validateUnionMembers(schema.id, field);
+    validateEnumMembers(schema.id, field, toScreamingSnake);
   }
 };
 
 /**
  * Canonical SSOT validator and planner for hook schema SDK generation across Three.js, Unity,
- * and Godot. Rejects colliding schema types, union enum types, enum members, and field names
- * with a source-owned diagnostic before any target emits code.
+ * and Godot. Validates only the identifiers actually emitted by `target` and rejects collisions
+ * with a source-owned diagnostic before any code is emitted.
  */
 export const prepareHookSchemas = (
+  target: SdkTarget,
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
+  reservedTypes?: ReadonlySet<string>,
 ): readonly PreparedHookSchema[] => {
   const ordered = sortedSchemas(schemas);
   const namespaceTypes = new Map<string, string>();
-  const resolved: { readonly schema: HookSchemaDecl; readonly typeName: string }[] = [];
+  const resolved: {
+    readonly schema: HookSchemaDecl;
+    readonly typeName: string;
+  }[] = [];
   for (const schema of ordered) {
     const typeName = schemaTypeName(schema, options);
-    if (THREE_RESERVED_TYPES.has(typeName)) {
+    if (reservedTypes?.has(typeName)) {
       collisionError(
         schema.span,
         schema.id,
         'a generated hook schema type name not reserved by the SDK runtime',
         `"${typeName}" which collides with built-in SDK type "${typeName}"`,
         'Rename the schema so its PascalCase type name does not match a built-in SDK type.',
+      );
+    }
+    if (target === 'unity' && typeName === 'SchemaId') {
+      collisionError(
+        schema.span,
+        schema.id,
+        'a generated Unity schema class name distinct from generated constant "SchemaId"',
+        `"${typeName}" which collides with generated constant "SchemaId" (CS0542)`,
+        'Rename the schema or namespace so its PascalCase class name is not "SchemaId".',
       );
     }
     const prevOwner = namespaceTypes.get(typeName);
@@ -310,8 +353,9 @@ export const prepareHookSchemas = (
   }
   return resolved.map(({ schema, typeName }) => {
     const fields = sortedFields(schema.fields);
-    const gdFields = validateSchemaFieldNames(schema, fields);
-    validateSchemaUnionTypes(schema, typeName, fields, gdFields, namespaceTypes);
+    validateCommonFieldNames(schema, fields);
+    if (target === 'unity') validateUnitySchema(schema, typeName, fields, namespaceTypes);
+    else if (target === 'godot') validateGodotSchema(schema, fields);
     return { schema, typeName, fields };
   });
 };

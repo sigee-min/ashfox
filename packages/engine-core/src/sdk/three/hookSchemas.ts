@@ -57,12 +57,26 @@ const emitTsSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonl
   return lines;
 };
 
+const THREE_HOOK_RESERVED_TYPES: ReadonlySet<string> = new Set([
+  'AshfoxHookTarget',
+  'AshfoxVec2',
+  'AshfoxVec3',
+  'AshfoxAssetRef',
+  'AshfoxHookSchemaMap',
+  'AshfoxHookSchemaId',
+]);
+
 /** Emit typed TypeScript interfaces, `AshfoxHookSchemaMap`, and runtime `getHooks` for Three.js SDK. */
 export const emitThreeHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
+  reservedRuntimeTypes?: ReadonlySet<string>,
 ): string => {
-  const prepared = prepareHookSchemas(schemas, options);
+  const reservedTypes =
+    reservedRuntimeTypes && reservedRuntimeTypes.size > 0
+      ? new Set([...THREE_HOOK_RESERVED_TYPES, ...reservedRuntimeTypes])
+      : THREE_HOOK_RESERVED_TYPES;
+  const prepared = prepareHookSchemas('three', schemas, options, reservedTypes);
   const lines: string[] = [
     "export type AshfoxHookTarget = 'anchor' | 'volume' | 'cue' | 'meta';",
     'export type AshfoxVec2 = readonly [number, number];',

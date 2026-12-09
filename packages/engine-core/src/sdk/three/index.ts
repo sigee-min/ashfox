@@ -93,6 +93,43 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
   return out.join('\n').trim();
 };
 
+const TS_TOP_LEVEL_TYPE_RE =
+  /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:type|interface|class|enum)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/;
+const TS_IMPORT_NS_RE = /^import\s+\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/;
+const TS_IMPORT_NAMED_RE = /^import\s+(?:type\s+)?\{([^}]+)\}/;
+
+const addNamedImportBindings = (specList: string, declared: Set<string>): void => {
+  for (const spec of specList.split(',')) {
+    const cleaned = spec.trim().replace(/^type\s+/, '');
+    if (cleaned.length === 0) continue;
+    const parts = cleaned.split(/\s+as\s+/);
+    declared.add(parts[parts.length - 1]!.trim());
+  }
+};
+
+const collectTsDeclaredTypeFromLine = (line: string, declared: Set<string>): void => {
+  const typeMatch = TS_TOP_LEVEL_TYPE_RE.exec(line);
+  if (typeMatch) {
+    declared.add(typeMatch[1]!);
+    return;
+  }
+  const nsMatch = TS_IMPORT_NS_RE.exec(line);
+  if (nsMatch) {
+    declared.add(nsMatch[1]!);
+    return;
+  }
+  const namedMatch = TS_IMPORT_NAMED_RE.exec(line);
+  if (namedMatch) addNamedImportBindings(namedMatch[1]!, declared);
+};
+
+const collectTsDeclaredTypes = (sources: readonly string[]): ReadonlySet<string> => {
+  const declared = new Set<string>();
+  for (const source of sources) {
+    for (const line of source.split('\n')) collectTsDeclaredTypeFromLine(line, declared);
+  }
+  return declared;
+};
+
 const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('three', options?.major);
   const manifestBanner = options?.manifest
@@ -100,12 +137,15 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
         options.manifest.assets.map((a) => a.id),
       )} as const;\n`
     : '';
-  const hookSchemaSection = emitThreeHookSchemas(options?.hookSchemas ?? [], {
-    ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
-  });
   const tuningBlock = buildThreeTuningSection(readSdkLibraryFile('three', major, 'tuning.ts'));
   const bodyModules = THREE_MODULE_ORDER.map((file) =>
     stripImportsAndInlineShaders(readSdkLibraryFile('three', major, file), major),
+  );
+  const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, tuningBlock, ...bodyModules]);
+  const hookSchemaSection = emitThreeHookSchemas(
+    options?.hookSchemas ?? [],
+    { ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}) },
+    runtimeReservedTypes,
   );
   const content =
     [THREE_HEADER, hookSchemaSection, manifestBanner + tuningBlock, ...bodyModules].join('\n\n') +

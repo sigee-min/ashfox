@@ -50,14 +50,24 @@ const csRangeAttr = (
     type.kind === 'int'
       ? (n: number): string => String(Math.trunc(n))
       : (n: number, role: string): string =>
-          csFloat(n, { schemaId, fieldName: field.name, role, span: field.span });
+          csFloat(n, {
+            schemaId,
+            fieldName: field.name,
+            role,
+            span: field.span,
+          });
   if (type.min !== undefined && type.max !== undefined) {
-    return `[Range(${fmt(type.min, 'min bound')}, ${fmt(type.max, 'max bound')})]`;
+    return `[global::UnityEngine.Range(${fmt(type.min, 'min bound')}, ${fmt(type.max, 'max bound')})]`;
   }
-  if (type.min !== undefined) return `[Min(${fmt(type.min, 'min bound')})]`;
+  if (type.min !== undefined) return `[global::UnityEngine.Min(${fmt(type.min, 'min bound')})]`;
   if (type.max !== undefined) {
     if (type.kind === 'float') {
-      csFloat(type.max, { schemaId, fieldName: field.name, role: 'max bound', span: field.span });
+      csFloat(type.max, {
+        schemaId,
+        fieldName: field.name,
+        role: 'max bound',
+        span: field.span,
+      });
     }
     return `/// <remarks>Max value: ${type.max}</remarks>`;
   }
@@ -76,15 +86,20 @@ const csAstDefault = (
       : `"${escapeDouble(value.value)}"`;
   }
   const defaultFloat = (n: number): string =>
-    csFloat(n, { schemaId, fieldName: field.name, role: 'default value', span: value.span });
+    csFloat(n, {
+      schemaId,
+      fieldName: field.name,
+      role: 'default value',
+      span: value.span,
+    });
   if (value.kind === 'number') {
     return field.type.kind === 'int' ? String(Math.trunc(value.value)) : defaultFloat(value.value);
   }
   if (value.kind === 'bool') return value.value ? 'true' : 'false';
   if (value.kind === 'vec2') {
-    return `new Vector2(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])})`;
+    return `new global::UnityEngine.Vector2(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])})`;
   }
-  return `new Vector3(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])}, ${defaultFloat(value.value[2])})`;
+  return `new global::UnityEngine.Vector3(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])}, ${defaultFloat(value.value[2])})`;
 };
 
 const csDefaultLiteral = (
@@ -138,7 +153,7 @@ const emitCsSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonl
   const targets = sortedTargets(schema.targets).join(', ');
   lines.push(
     `    /// <summary>Schema ${schema.id} (targets: ${targets || 'any'})</summary>`,
-    '    [Serializable]',
+    '    [global::System.Serializable]',
     `    public sealed class ${typeName}`,
     '    {',
     `        public const string SchemaId = "${escapeDouble(schema.id)}";`,
@@ -153,7 +168,7 @@ export const emitUnityHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
 ): readonly string[] => {
-  const prepared = prepareHookSchemas(schemas, options);
+  const prepared = prepareHookSchemas('unity', schemas, options);
   if (prepared.length === 0) return [];
   const ns = options?.namespace ?? 'Ashfox.Hooks';
   const lines = ['', `namespace ${ns}`, '{'];
