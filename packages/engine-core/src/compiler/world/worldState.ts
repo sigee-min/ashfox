@@ -345,16 +345,36 @@ const placedBox = (placement: WorldCompiledPlacement, { from, to }: FrameBox) =>
   };
 };
 
-/** The declared room holding a fixture, or the whole building shell when it sits in none. */
+const zoneFrameBox = (grid: StructureGrid, zone: StructureGrid['rooms'][number]): FrameBox => {
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  return {
+    from: [zone.from[0] + dx, zone.from[1] + dy, zone.from[2] + dz],
+    to: [zone.to[0] + 1 + dx, zone.to[1] + 1 + dy, zone.to[2] + 1 + dz],
+  };
+};
+
+const frameBoxVolume = ({ from, to }: FrameBox): number =>
+  (to[0] - from[0]) * (to[1] - from[1]) * (to[2] - from[2]);
+
+/**
+ * The box a viewer must stand in for a fixture's reserved indoor slot. The smallest declared zone
+ * holding the fixture decides first: an open zone (a porch) leaves it with no enclosure, so it
+ * ranks like any outdoor light, and an enclosed zone bounds it. Only a fixture in no zone falls
+ * back to the whole building shell.
+ */
 const lightEnclosure = (
   grid: StructureGrid,
   placement: WorldCompiledPlacement,
   [x, y, z]: Vec3,
-): WorldLightEnclosure => {
+): WorldLightEnclosure | undefined => {
   const inside = ({ from, to }: FrameBox) =>
     x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2];
-  const rooms = (grid.interiors ?? []).map((room) => roomFrameBox(grid, room));
-  const { min, max } = placedBox(placement, rooms.find(inside) ?? shellFrameBox(grid));
+  const zone = grid.rooms
+    .map((room) => ({ enclosed: room.enclosed, box: zoneFrameBox(grid, room) }))
+    .filter(({ box }) => inside(box))
+    .sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box))[0];
+  if (zone && !zone.enclosed) return undefined;
+  const { min, max } = placedBox(placement, zone?.box ?? shellFrameBox(grid));
   return {
     min: [round2(min[0]), round2(min[1]), round2(min[2])],
     max: [round2(max[0]), round2(max[1]), round2(max[2])],
@@ -401,6 +421,7 @@ const placeStructureLights = (
 ): void => {
   for (const light of descriptors) {
     const key = light.kind === 'hearth';
+    const enclosure = lightEnclosure(grid, placement, light.position);
     const flicker = modernUrban
       ? 0
       : key
@@ -418,7 +439,7 @@ const placeStructureLights = (
       radius: light.radius,
       ...(key ? { shadow: true } : {}),
       ...(flicker ? { flicker } : {}),
-      enclosure: lightEnclosure(grid, placement, light.position),
+      ...(enclosure ? { enclosure } : {}),
     });
   }
 };

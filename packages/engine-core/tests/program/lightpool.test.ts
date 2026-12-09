@@ -308,10 +308,12 @@ const testLampGlowBinding = (): void => {
  * A structure placed at runtime with no compiled counterpart: its `.structure.json` fixture gets
  * the enclosing room (rotated with the placement) as its enclosure, so at `maxLights: 1` a camera
  * in that room keeps the fixture and a camera on the street, still within its reach, keeps the
- * street lamp ahead. A malformed fixture in the same meta is skipped, not mounted.
+ * street lamp ahead. A malformed fixture in the same meta is skipped, not mounted. The smallest
+ * zone holding a fixture decides before the shell: an open porch leaves it outdoor, so a camera
+ * on the porch keeps the visible street lamp, and only a fixture in no zone inherits the shell.
  */
 const testRuntimeMountedEnclosure = async (): Promise<void> => {
-  const meta = {
+  const shopMeta = {
     schemaVersion: 1,
     bounds: { min: [-4, 0, -2], max: [4, 5, 2] },
     zones: [
@@ -338,13 +340,15 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
     ],
   };
   const realFetch = globalThis.fetch;
+  let meta: object = shopMeta;
   globalThis.fetch = (async () => ({
     ok: true,
     json: async () => meta,
   })) as unknown as typeof fetch;
   // Across the street 3 m ahead of the shop's front wall (z = 4).
   const street = light('street', 'street_lamp', [11, 3.1, 7]);
-  const mount = async (at: readonly [number, number, number]) => {
+  const mount = async (at: readonly [number, number, number], source: object = shopMeta) => {
+    meta = source;
     const root = new THREE.Group();
     const lighting = createWorldLighting(
       root,
@@ -372,7 +376,7 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
       root,
     );
     const holder = group.children[0]!;
-    const fixtures = (holder.userData.playable as typeof meta).lights;
+    const fixtures = (holder.userData.playable as typeof shopMeta).lights;
     assert.equal(fixtures.length, 2, 'meta reaches the mount unchanged');
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(...at);
@@ -390,6 +394,13 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
     // On the pavement 2 m out from the back wall, the fixture 6 m ahead still reaches the camera,
     // but the street lamp keeps the only slot.
     assert.deepEqual(await mount([11, 1.7, -6]), ['11,3.1,7'], 'outdoor camera keeps the lamp');
+    // An explicit open zone wins over the shell around it: on the porch the street lamp ahead
+    // keeps the slot, ranked as usual, though the fixture behind reaches the camera.
+    const porchMeta = { ...shopMeta, zones: [shopMeta.zones[0]] };
+    assert.deepEqual(await mount([11, 1.7, 3], porchMeta), ['11,3.1,7'], 'open porch is outdoor');
+    // A fixture in no declared zone inherits the shell, so the indoor camera keeps it.
+    const unzonedMeta = { ...shopMeta, zones: [] };
+    assert.deepEqual(await mount([11, 1.7, 3], unzonedMeta), ['10,2.5,0'], 'shell fallback');
   } finally {
     globalThis.fetch = realFetch;
   }

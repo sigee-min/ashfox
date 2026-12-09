@@ -144,40 +144,50 @@ const boxHolds = ({ from, to }: FrameBox, [x, y, z]: Vec3): boolean =>
 const boxVolume = ({ from, to }: FrameBox): number =>
   Math.abs((to[0] - from[0]) * (to[1] - from[1]) * (to[2] - from[2]));
 
-/** Enclosed rooms and the building shell a runtime-mounted fixture may sit in, smallest first. */
-const fixtureRooms = (playable: object): { rooms: FrameBox[]; shell: FrameBox | null } => {
+/** A declared zone of a `.structure.json`; any zone not marked `enclosed: false` is enclosed. */
+interface FrameZone {
+  readonly box: FrameBox;
+  readonly enclosed: boolean;
+}
+
+/** Declared zones (smallest first) and the building shell a runtime-mounted fixture may sit in. */
+const fixtureZones = (playable: object): { zones: FrameZone[]; shell: FrameBox | null } => {
   const meta = playable as {
     zones?: unknown;
     bounds?: { min?: unknown; max?: unknown };
   };
-  const rooms = (Array.isArray(meta.zones) ? meta.zones : [])
-    .map((zone: unknown) => {
+  const zones = (Array.isArray(meta.zones) ? meta.zones : [])
+    .map((zone: unknown): FrameZone | null => {
       if (typeof zone !== 'object' || zone === null) return null;
       const { from, to, enclosed } = zone as {
         from?: unknown;
         to?: unknown;
         enclosed?: unknown;
       };
-      return enclosed === false ? null : frameBox(from, to);
+      const box = frameBox(from, to);
+      return box ? { box, enclosed: enclosed !== false } : null;
     })
-    .filter((box): box is FrameBox => box !== null)
-    .sort((a, b) => boxVolume(a) - boxVolume(b));
-  return { rooms, shell: frameBox(meta.bounds?.min, meta.bounds?.max) };
+    .filter((zone): zone is FrameZone => zone !== null)
+    .sort((a, b) => boxVolume(a.box) - boxVolume(b.box));
+  return { zones, shell: frameBox(meta.bounds?.min, meta.bounds?.max) };
 };
 
 /**
- * World box of the declared room holding a fixture, else the building shell, so the light pool
- * reserves the fixture's slot only for a camera actually inside — the runtime twin of the
- * compiler's `lightEnclosure`. A fixture outside every box, or a meta without bounds, gets no
- * enclosure and ranks like any other light.
+ * World box a viewer must stand in for a runtime-mounted fixture's reserved indoor slot — the
+ * runtime twin of the compiler's `lightEnclosure`. The smallest declared zone holding the fixture
+ * decides first: an open zone (a porch) gives no enclosure, so the fixture ranks like any outdoor
+ * light, and an enclosed zone bounds it. Only a fixture in no zone falls back to the building
+ * shell; one outside the shell too, or a meta without bounds, gets no enclosure.
  */
 const placedEnclosure = (
   matrix: THREE.Matrix4,
   local: Vec3,
-  rooms: readonly FrameBox[],
+  zones: readonly FrameZone[],
   shell: FrameBox | null,
 ): AshfoxWorldLightEnclosure | undefined => {
-  const box = rooms.find((room) => boxHolds(room, local)) ?? shell;
+  const zone = zones.find(({ box }) => boxHolds(box, local));
+  if (zone && !zone.enclosed) return undefined;
+  const box = zone?.box ?? shell;
   if (!box || !boxHolds(box, local)) return undefined;
   const world = new THREE.Box3();
   for (let corner = 0; corner < 8; corner += 1) {
@@ -208,13 +218,13 @@ const registerMountedFixtures = (
   )
     return;
   holder.updateMatrix();
-  const { rooms, shell } = fixtureRooms(playable);
+  const { zones, shell } = fixtureZones(playable);
   const lights: AshfoxWorldNightLight[] = playable.lights
     .filter(isMountedFixture)
     .map((fixture) => {
       const point = new THREE.Vector3(...fixture.position).applyMatrix4(holder.matrix);
       const hearth = fixture.kind === 'hearth';
-      const enclosure = placedEnclosure(holder.matrix, fixture.position, rooms, shell);
+      const enclosure = placedEnclosure(holder.matrix, fixture.position, zones, shell);
       return {
         id: `${placement.settlement}/${placement.alias}/${fixture.id}`,
         sourceKind: 'building',
