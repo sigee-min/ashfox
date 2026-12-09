@@ -5,9 +5,9 @@ import path from 'node:path';
 import { runCli, runJson } from './support/clispawn';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
 
-// World CLI docs, check, top renders and invalid previews. Split by case: each perspective
-// view renders in its own file (worldrender, worldrear, worldtrans, worldviews, worldback),
-// builds in worldbuild.test.ts.
+// World CLI docs, check, the top_wide render and invalid previews. Split by case: the
+// default top render (worldtop) and each perspective view render in their own files
+// (worldrender, worldrear, worldtrans, worldviews, worldback), builds in worldbuild.test.ts.
 const runTests = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
   try {
@@ -23,11 +23,6 @@ const runTests = async (): Promise<void> => {
     assert.equal(checkRes.result.stats.chunks, 4);
     assert.equal(checkRes.result.audit.passed, true);
 
-    // Renders run one at a time: the test pool owns parallelism, so no unit fans out its own.
-    const topPng = path.join(temp, 'top.png');
-    const r1 = runCli('render', worldPath, '--output', topPng);
-    assert.equal(r1.status, 0, r1.stdout + r1.stderr);
-    assert.ok(isPngBytes(fs.readFileSync(topPng)));
     const widePng = path.join(temp, 'top-wide.png');
     const wide = runCli('render', worldPath, '--view', 'top_wide', '--output', widePng);
     assert.equal(wide.status, 0, wide.stdout + wide.stderr);
