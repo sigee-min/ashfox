@@ -81,4 +81,35 @@ const makeFixture = () => {
   assert.ok(thrownErrors.includes(uniformError('godot')));
 }
 
+// Every uniform binding is present in standalone shader sources and only the
+// generator entrypoint is missing: the gate fails explicitly, naming the
+// generator source, instead of passing on the remaining bindings.
+{
+  const entrypointError =
+    'packages/engine-core/src/sdk/index.ts: SDK generator source is missing generateRuntimeSdk';
+  const fixtureWithBindings = () => {
+    const root = makeFixture();
+    const declaration = 'uniform float uAshfoxRainIntensity;\nvoid f() {}\n';
+    writeFile(root, 'packages/engine-core/src/sdk/three/wetness.glsl', declaration);
+    writeFile(root, 'packages/engine-core/src/sdk/godot/wetness.gdshader', declaration);
+    writeFile(root, 'packages/engine-core/src/sdk/unity/wetness.hlsl', declaration);
+    return root;
+  };
+  // Control: with the entrypoint present the bindings alone satisfy the contract.
+  const present = fixtureWithBindings();
+  writeFile(
+    present,
+    'packages/engine-core/src/sdk/index.ts',
+    'export const generateRuntimeSdk = (_target: string) => [];\n',
+  );
+  assert.deepEqual(runSdkParity({ root: present, contract }).errors, []);
+  // Entrypoint file absent.
+  const absentFile = fixtureWithBindings();
+  assert.deepEqual(runSdkParity({ root: absentFile, contract }).errors, [entrypointError]);
+  // Entrypoint file present but generateRuntimeSdk export absent.
+  const absentExport = fixtureWithBindings();
+  writeFile(absentExport, 'packages/engine-core/src/sdk/index.ts', 'export const other = 1;\n');
+  assert.deepEqual(runSdkParity({ root: absentExport, contract }).errors, [entrypointError]);
+}
+
 process.stdout.write('sdkParityEmitted tests passed\n');

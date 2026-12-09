@@ -271,19 +271,27 @@ const declarationPatterns = (id) => [
  * Comment-free shader text each engine's normal generator entrypoint actually
  * emits: only output files with a shader extension count, so declarations are
  * proven by the real output sink rather than inferred from generator source.
- * A root without the entrypoint emits nothing (fail closed); a generator that
- * throws is reported as an error and also emits nothing.
+ * A root without the entrypoint file or its `generateRuntimeSdk` export is
+ * reported as an error naming the generator source and emits nothing (fail
+ * closed); a generator that throws is reported as an error and also emits
+ * nothing.
  */
 const emittedShaderSources = (root) => {
   const entry = path.join(root, GENERATOR_ENTRYPOINT);
   const emitted = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
-  if (!fs.existsSync(entry)) return { emitted, errors: [] };
+  if (!fs.existsSync(entry)) {
+    return {
+      emitted,
+      errors: [`${GENERATOR_ENTRYPOINT}: SDK generator source is missing generateRuntimeSdk`],
+    };
+  }
   const errors = [];
   let generateRuntimeSdk;
   try {
     require('../tests/tsRegister').register();
     ({ generateRuntimeSdk } = require(entry));
-    if (typeof generateRuntimeSdk !== 'function') throw new Error('missing generateRuntimeSdk');
+    if (typeof generateRuntimeSdk !== 'function')
+      throw new Error('SDK generator source is missing generateRuntimeSdk');
   } catch (error) {
     return { emitted, errors: [`${GENERATOR_ENTRYPOINT}: ${error.message}`] };
   }

@@ -43,6 +43,11 @@ const makeFixture = () => {
     'utf8',
   );
   writeFile(root, 'library/sdk/shader-core/noise.core.glsl', kernel);
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/index.ts',
+    'export const generateRuntimeSdk = (_target: string) => [];\n',
+  );
   for (const engine of ['three', 'godot', 'unity']) {
     writeFile(root, `packages/engine-core/src/sdk/${engine}/tuning.ts`, ATMO_GENERATOR);
     writeFile(root, `library/sdk/${engine}/runtime.txt`, 'ignored');
