@@ -10,6 +10,7 @@ import {
   type WeatheringRule,
 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
+import { createLazyValue } from '../../../lazy';
 import {
   formatBlockState,
   mirrorBlockState,
@@ -23,7 +24,8 @@ import type {
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
-import { seededNoise, type WeatheringContext } from './weatherCtx';
+import { buildWeatheringExclusions } from './exclusions';
+import { seededNoise, type IndexedWeatheringContext, type WeatheringContext } from './weatherCtx';
 import { applyExtraWeatheringRule } from './weatherRules';
 
 export interface EvalState {
@@ -293,11 +295,15 @@ export const applyWeatheringRules = (
   ctx: WeatheringContext,
   rules: readonly WeatheringRule[],
 ): void => {
+  const indexed: IndexedWeatheringContext = {
+    ...ctx,
+    exclusions: createLazyValue(() => buildWeatheringExclusions(ctx.size, ctx.rooms, ctx.openings)),
+  };
   for (const rule of rules) {
     if (rule.kind === 'ground_moss') applyGroundMoss(ctx, rule);
     else if (rule.kind === 'corner_quoin') applyCornerQuoin(ctx, rule);
     else if (rule.kind === 'chimney_soot') applyChimneySoot(ctx, rule);
-    else applyExtraWeatheringRule(ctx, rule);
+    else applyExtraWeatheringRule(indexed, rule);
   }
 };
 
