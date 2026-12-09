@@ -341,19 +341,18 @@ const synthesizeAtlasNormal = (
   renderMode: 'default' | 'emissive',
 ): TexturePbrMapRaster | undefined => {
   const regions: NormalRegionBounds[] = [];
-  const heights = new Float32Array(width * height).fill(0.5);
-  let active = false;
+  let heights: Float32Array | undefined;
   for (const entry of entries) {
-    const lumaTable = buildRoleLumaTable(entry.grid);
-    const baseLuma = lumaTable[entry.baseRoleId * 5 + 2] ?? 0.5;
+    let lumaTable: Float32Array | undefined;
     for (let i = 0; i < entry.regions.length; i += 1) {
       const region = entry.regions[i]!;
       const grain = entry.regionGrainModes[i] ?? 'none';
       const strength = resolveRegionNormalStrength(entry, grain, renderMode);
-      if (strength > 0) {
-        active = true;
-        fillRegionHeights(heights, width, entry, region, grain, baseLuma, lumaTable);
-      }
+      if (strength <= 0) continue;
+      heights ??= new Float32Array(width * height).fill(0.5);
+      lumaTable ??= buildRoleLumaTable(entry.grid);
+      const baseLuma = lumaTable[entry.baseRoleId * 5 + 2] ?? 0.5;
+      fillRegionHeights(heights, width, entry, region, grain, baseLuma, lumaTable);
       regions.push({
         x: entry.origin[0] + region.x,
         y: entry.origin[1] + region.y,
@@ -363,7 +362,7 @@ const synthesizeAtlasNormal = (
       });
     }
   }
-  return active ? synthesizeNormalMapRgba(width, height, heights, regions) : undefined;
+  return heights ? synthesizeNormalMapRgba(width, height, heights, regions) : undefined;
 };
 
 const synthesizeMetallicRoughness = (
