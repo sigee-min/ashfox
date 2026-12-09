@@ -8,7 +8,8 @@ import {
 } from './support/showcaseslice';
 
 // Split from structure.test.ts by package: every showcase check slice that is neither the
-// structures slice (structure.test.ts) nor a world (showcaseworld<k>.test.ts), in one check.
+// structures slice (structcheck<k>.test.ts) nor a world (showcaseworld<k>.test.ts), in one
+// check.
 // It also proves the slices partition the showcase, so every entry is checked exactly once.
 const main = (): void => {
   const slices = showcaseCheckSlices();

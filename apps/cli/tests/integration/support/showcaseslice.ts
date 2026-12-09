@@ -101,9 +101,15 @@ const importTarget = (config: ShowcaseConfig, root: string, from: string, spec: 
 
 /**
  * Copies the showcase to `destDir`, keeping the seed entries, every source they import and
- * the exports and pack assets of the kept entries. Returns the sliced workspace config path.
+ * the exports and pack assets of the kept entries. With `seedsOnly`, imported entries that
+ * are not seeds become plain modules, so only the seeds are products of the slice. Returns
+ * the sliced workspace config path.
  */
-export const materializeShowcaseSlice = (destDir: string, seeds: readonly EntryKey[]): string => {
+export const materializeShowcaseSlice = (
+  destDir: string,
+  seeds: readonly EntryKey[],
+  seedsOnly = false,
+): string => {
   fs.cpSync(SHOWCASE, destDir, {
     recursive: true,
     filter: (p) => !p.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
@@ -135,9 +141,18 @@ export const materializeShowcaseSlice = (destDir: string, seeds: readonly EntryK
   prune(path.join(destDir, 'assets'));
   const keptEntries = new Set<EntryKey>();
   for (const pkg of config.packages) {
-    pkg.manifest.entries = pkg.manifest.entries.filter((e) => kept.has(fileOf(pkg, e)));
-    pkg.manifest.modules = pkg.manifest.modules.filter((m) => kept.has(fileOf(pkg, m)));
-    for (const e of pkg.manifest.entries) keptEntries.add(entryKey(pkg, e));
+    const files = pkg.manifest.entries.filter((e) => kept.has(fileOf(pkg, e)));
+    const entries = seedsOnly ? files.filter((e) => seeds.includes(entryKey(pkg, e))) : files;
+    // A demoted entry stays a declared source, so its importers still compile against it.
+    const demoted = files
+      .filter((e) => !entries.includes(e))
+      .map((e) => ({ subpath: `./slice-${e.name}`, path: e.path }));
+    pkg.manifest.entries = entries;
+    pkg.manifest.modules = [
+      ...pkg.manifest.modules.filter((m) => kept.has(fileOf(pkg, m))),
+      ...demoted,
+    ];
+    for (const e of entries) keptEntries.add(entryKey(pkg, e));
   }
   config.exports = config.exports.filter((e) =>
     keptEntries.has(`${e.entry.packageName}/${e.entry.entryName}`),
@@ -158,18 +173,21 @@ export interface CheckedProduct {
 }
 
 /**
- * Runs `ashfox check --no-cache` over one sliced showcase workspace holding `seeds` and
- * asserts every audited product passes as excellent. Returns the checked products.
+ * Runs `ashfox check --no-cache` over one sliced showcase workspace whose only entries are
+ * `seeds` and asserts every audited product passes as excellent. Imported entries compile as
+ * modules here; their own audits run in the slice that seeds them, so each entry is checked
+ * once. Returns the checked products.
  */
 export const checkShowcaseSlice = (
   destDir: string,
   seeds: readonly EntryKey[],
 ): readonly CheckedProduct[] => {
-  const json = runJson('check', '--json', '--no-cache', materializeShowcaseSlice(destDir, seeds));
+  const cfgPath = materializeShowcaseSlice(destDir, seeds, true);
+  const json = runJson('check', '--json', '--no-cache', cfgPath);
   assert.equal(json.ok, true);
   const products = json.result.products as CheckedProduct[];
   // Every seed stays a declared entry, so a passing check compiled each of them.
-  assert.ok(products.length >= seeds.length, `${products.length} products for ${seeds.length}`);
+  assert.equal(products.length, seeds.length, `${products.length} products for ${seeds.length}`);
   for (const prod of products) {
     if (prod.audit) {
       assert.equal(prod.audit.passed, true, prod.entry.entryName);
@@ -193,6 +211,24 @@ export const checkShowcaseWorlds = (index: number, total: number): void => {
     console.log(
       `ashfox showcase worlds ${index}/${total} ok (${part.map((w) => w.id).join(', ')})`,
     );
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Checks round-robin part `index` of `total` of the showcase structures slice, split from
+ * structure.test.ts, which keeps the slice-size and standalone structure checks.
+ */
+export const checkShowcaseStructures = (index: number, total: number): void => {
+  const slice = showcaseCheckSlices().find((s) => s.id === 'structures');
+  assert.ok(slice, 'showcase structures slice');
+  const part = roundRobinPart(slice.seeds, index, total);
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structcheck-'));
+  try {
+    const products = checkShowcaseSlice(path.join(temp, 'showcase'), part);
+    assert.equal(products.filter((p) => p.kind === 'structure').length, part.length);
+    console.log(`ashfox showcase structures ${index}/${total} ok (${part.length} entries)`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

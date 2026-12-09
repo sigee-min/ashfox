@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
+import { runCli } from './clispawn';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 
@@ -169,5 +171,25 @@ export const verifyWorldServerStructures = async (worldPath: string): Promise<vo
     assert.equal(glb.toString('utf8', 0, 4), 'glTF');
   } finally {
     await server.close();
+  }
+};
+
+/**
+ * Renders one greenvale preview `view` through the CLI and asserts a PNG of its declared
+ * size. Each world render test file renders a single view, so it stays one bounded unit.
+ */
+export const checkGreenvaleRender = (view: string, width: number, height: number): void => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), `ashfox-greenvale-${view}-`));
+  try {
+    const worldPath = writeGreenvaleWorkspace(temp);
+    const out = path.join(temp, `${view}.png`);
+    const res = runCli('render', worldPath, '--view', view, '--output', out);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    const png = fs.readFileSync(out);
+    assert.ok(isPngBytes(png), `${view} renders a PNG`);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], view);
+    console.log(`world ${view} render cli test ok`);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 };
