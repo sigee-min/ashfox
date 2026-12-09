@@ -39,7 +39,8 @@ module gameplay_rules {
 ### Supported Field Types
 
 - Primitives: `string`, `bool`, `number`, `int`, `int(min..max)`, `float`, `float(min..max)`, `asset`
-- Dimensioned numbers: `unit` / `u`, `block` / `b`, `pixel` / `px`, `deg` (`deg(min..max)`), `second` / `s` / `ms`
+- Dimensioned numbers: `unit` / `u`, `block` / `b`, `pixel` / `px`, `deg` (`deg(min..max)`), `second` / `ms` (`second(0s..1s)`), `hz` / `khz`
+- Unit conversion: `s`/`ms` and `hz`/`khz` literals are interchangeable. Assignments, defaults, and range bounds are converted to the field's declared unit before validation and output, so `250ms` in a `second` field compiles to `0.25`; plain numbers are already in the declared unit.
 - Vectors: `vec2`, `vec3`
 - Enumerations: `enum(value_a, value_b, ...)` (bare identifiers at use sites, not quoted strings)
 - Optional fields: append `?` after the field name (e.g. `field prefab? : asset;`)

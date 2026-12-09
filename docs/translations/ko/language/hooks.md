@@ -39,7 +39,8 @@ module gameplay_rules {
 ### 지원되는 필드 타입
 
 - 기본 타입: `string`, `bool`, `number`, `int`, `int(min..max)`, `float`, `float(min..max)`, `asset`
-- 단위 숫자: `unit` / `u`, `block` / `b`, `pixel` / `px`, `deg` (`deg(min..max)`), `second` / `s` / `ms`
+- 단위 숫자: `unit` / `u`, `block` / `b`, `pixel` / `px`, `deg` (`deg(min..max)`), `second` / `ms` (`second(0s..1s)`), `hz` / `khz`
+- 단위 변환: `s`/`ms`와 `hz`/`khz` 리터럴은 서로 바꿔 쓸 수 있습니다. 할당값, 기본값, 범위 경계는 검증과 출력 전에 필드에 선언된 단위로 변환되므로 `second` 필드의 `250ms`는 `0.25`로 컴파일됩니다. 단위 없는 숫자는 이미 선언된 단위로 간주합니다.
 - 벡터: `vec2`, `vec3`
 - 열거형: `enum(value_a, value_b, ...)` (사용 시 따옴표 없는 식별자 사용)
 - 선택 필드: 필드 이름 뒤에 `?` 추가 (예: `field prefab? : asset;`)
