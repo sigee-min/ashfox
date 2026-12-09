@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import {
   ASHFOX_LANGUAGE_KEYWORDS,
   ASHFOX_TOP_KINDS,
@@ -73,37 +72,51 @@ for (const [start, end] of [
   [14, 9],
   [-3, 4],
   [2.2, 22.8],
+  [Number.NaN, 22],
+  [22, Number.NaN],
+  [Number.NaN, Number.NaN],
   [multiLine.length, multiLine.length],
 ] as const) {
   assert.deepEqual(sourceSpan(multiLine, start, end), spanInLineTable(table, start, end));
 }
+const threeLines = 'a\nb\nc';
+const threeLinesTable = createLineTable(threeLines);
+for (const [start, end] of [
+  [Number.NaN, 5],
+  [5, Number.NaN],
+  [Number.NaN, Number.NaN],
+] as const) {
+  assert.deepEqual(
+    sourceSpan(threeLines, start, end),
+    spanInLineTable(threeLinesTable, start, end),
+  );
+}
+const nanStartSpan = sourceSpan(threeLines, Number.NaN, 5);
+assert.equal(nanStartSpan.start.line, 1);
+assert.ok(Number.isNaN(nanStartSpan.start.offset));
+assert.ok(Number.isNaN(nanStartSpan.start.column));
+assert.deepEqual(nanStartSpan.end, { offset: 5, line: 3, column: 2 });
 
 // 2b. Over-limit newline-heavy sources reject before building a LineTable, with exact spans.
-const requireCjs = createRequire(__filename);
-const contractsCjs: { createLineTable: typeof createLineTable } = requireCjs(
-  '@ashfox/internal-contracts',
-);
+// Observe LineTable freezing directly so both package-export calls (lexProgramSource) and
+// module-local createLineTable calls inside sourceSpanFromLineTable are counted.
+const isLineTableRecord = (value: unknown): boolean => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as { readonly length?: unknown; readonly starts?: unknown };
+  return typeof record.length === 'number' && Array.isArray(record.starts);
+};
+
 const countLineTableBuilds = <T>(run: () => T): { readonly value: T; readonly builds: number } => {
   let builds = 0;
-  const original = contractsCjs.createLineTable;
-  Object.defineProperty(contractsCjs, 'createLineTable', {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value: (source: string) => {
-      builds += 1;
-      return original(source);
-    },
-  });
+  const originalFreeze = Object.freeze;
+  Object.freeze = ((value: unknown) => {
+    if (isLineTableRecord(value)) builds += 1;
+    return originalFreeze(value);
+  }) as typeof Object.freeze;
   try {
     return { value: run(), builds };
   } finally {
-    Object.defineProperty(contractsCjs, 'createLineTable', {
-      configurable: true,
-      enumerable: true,
-      writable: true,
-      value: original,
-    });
+    Object.freeze = originalFreeze;
   }
 };
 

@@ -34,8 +34,10 @@ const freezePosition = (offset, line, lineStart, bounded, length) =>
     column: bounded - lineStart + 1 + Math.max(0, offset - length),
   });
 
+const INITIAL_LINE_CURSOR = Object.freeze({ line: 1, lineStart: 0 });
+
 const advanceLineCursor = (source, fromOffset, targetOffset, line, lineStart) => {
-  if (targetOffset <= fromOffset) return { line, lineStart };
+  if (!(targetOffset > fromOffset)) return { line, lineStart };
   let nextLine = line;
   let nextLineStart = lineStart;
   let pos = source.indexOf('\n', fromOffset);
@@ -66,19 +68,37 @@ const sourceSpanFromLineTable = (source, start, end) => {
   const length = source.length;
   const boundedStart = clampOffset(start, length);
   const boundedEnd = clampOffset(end, length);
-  if (boundedStart <= boundedEnd) {
-    const first = advanceLineCursor(source, 0, boundedStart, 1, 0);
-    const second = advanceLineCursor(source, boundedStart, boundedEnd, first.line, first.lineStart);
-    return Object.freeze({
-      start: freezePosition(start, first.line, first.lineStart, boundedStart, length),
-      end: freezePosition(end, second.line, second.lineStart, boundedEnd, length),
-    });
+  const startIsNaN = Number.isNaN(boundedStart);
+  const endIsNaN = Number.isNaN(boundedEnd);
+  let startCursor;
+  let endCursor;
+  if (startIsNaN || endIsNaN) {
+    startCursor = startIsNaN
+      ? INITIAL_LINE_CURSOR
+      : advanceLineCursor(source, 0, boundedStart, 1, 0);
+    endCursor = endIsNaN ? INITIAL_LINE_CURSOR : advanceLineCursor(source, 0, boundedEnd, 1, 0);
+  } else if (boundedStart <= boundedEnd) {
+    startCursor = advanceLineCursor(source, 0, boundedStart, 1, 0);
+    endCursor = advanceLineCursor(
+      source,
+      boundedStart,
+      boundedEnd,
+      startCursor.line,
+      startCursor.lineStart,
+    );
+  } else {
+    endCursor = advanceLineCursor(source, 0, boundedEnd, 1, 0);
+    startCursor = advanceLineCursor(
+      source,
+      boundedEnd,
+      boundedStart,
+      endCursor.line,
+      endCursor.lineStart,
+    );
   }
-  const first = advanceLineCursor(source, 0, boundedEnd, 1, 0);
-  const second = advanceLineCursor(source, boundedEnd, boundedStart, first.line, first.lineStart);
   return Object.freeze({
-    start: freezePosition(start, second.line, second.lineStart, boundedStart, length),
-    end: freezePosition(end, first.line, first.lineStart, boundedEnd, length),
+    start: freezePosition(start, startCursor.line, startCursor.lineStart, boundedStart, length),
+    end: freezePosition(end, endCursor.line, endCursor.lineStart, boundedEnd, length),
   });
 };
 
