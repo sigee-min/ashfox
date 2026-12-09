@@ -12,7 +12,11 @@ import {
   syntheticSourceRef,
   type WorkspaceDiagnostic,
 } from './diagnostic';
-import { resolveWorkspaceLimits, type WorkspaceLimitsOverride } from './limits';
+import {
+  resolveWorkspaceLimits,
+  workspaceBudgetRule,
+  type WorkspaceLimitsOverride,
+} from './limits';
 import { assertUniqueLogicalPaths, assertWellFormedSourceText, sourceByteLength } from './path';
 import {
   addValidationDiagnostic,
@@ -154,31 +158,40 @@ const checkPackageBudgets = (
   const { limits } = state;
   const entries = packageViews.reduce((sum, pkg) => sum + pkg.manifest.entries.length, 0);
   const modules = packageViews.reduce((sum, pkg) => sum + pkg.manifest.modules.length, 0);
+  const dependenciesExceeded = packageViews.some(
+    (pkg) => pkg.manifest.dependencies.length > limits.maxDependencies,
+  );
+  const packagesRule = workspaceBudgetRule('packages', limits);
+  const entriesRule = workspaceBudgetRule('entries', limits);
+  const modulesRule = workspaceBudgetRule('modules', limits);
+  const filesRule = workspaceBudgetRule('files', limits);
+  const dependenciesRule = workspaceBudgetRule('dependencies', limits);
   return (
     enforceValidationRule(
       state,
       packageViews.length > limits.maxPackages,
-      'workspace.budget.packages',
-      `Workspace contains more than ${limits.maxPackages} packages.`,
+      packagesRule.code,
+      packagesRule.message,
     ) &&
     enforceValidationRule(
       state,
       entries > limits.maxEntries,
-      'workspace.budget.entries',
-      `Workspace contains more than ${limits.maxEntries} entries.`,
+      entriesRule.code,
+      entriesRule.message,
     ) &&
     enforceValidationRule(
       state,
       modules > limits.maxModules,
-      'workspace.budget.modules',
-      `Workspace contains more than ${limits.maxModules} modules.`,
+      modulesRule.code,
+      modulesRule.message,
     ) &&
     enforceValidationRule(
       state,
-      filesCount > limits.maxFiles,
-      'workspace.budget.files',
-      `Workspace contains more than ${limits.maxFiles} files.`,
-    )
+      dependenciesExceeded,
+      dependenciesRule.code,
+      dependenciesRule.message,
+    ) &&
+    enforceValidationRule(state, filesCount > limits.maxFiles, filesRule.code, filesRule.message)
   );
 };
 

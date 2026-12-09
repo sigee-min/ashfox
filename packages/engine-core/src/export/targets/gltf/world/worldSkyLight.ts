@@ -87,6 +87,15 @@ export const isBuriedInsideBuildingFootprint = (
   return false;
 };
 
+/** Vertical and horizontal padding of the cave mask around each segment's vault. */
+const CAVE_MASK_CEILING_PAD = 0.35;
+const CAVE_MASK_RADIUS_PAD = 1.2;
+
+type CaveSegment = WorldProduct['caves'][number]['segments'][number];
+
+const segmentCoversColumn = (s: CaveSegment, wx: number, wz: number): boolean =>
+  Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + CAVE_MASK_RADIUS_PAD;
+
 const isPointInsideCave = (
   cave: WorldProduct['caves'][number],
   wx: number,
@@ -94,9 +103,43 @@ const isPointInsideCave = (
   wz: number,
 ): boolean =>
   cave.segments.some(
-    (s) =>
-      wy <= s.ceilingY + 0.35 && Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + 1.2,
+    (s) => wy <= s.ceilingY + CAVE_MASK_CEILING_PAD && segmentCoversColumn(s, wx, wz),
   );
+
+/** Cave segments whose mask can reach the XZ box `[minX, maxX] x [minZ, maxZ]`. */
+export const collectCaveMaskSegments = (
+  caves: WorldProduct['caves'],
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): readonly CaveSegment[] => {
+  const out: CaveSegment[] = [];
+  for (const c of caves) {
+    for (const s of c.segments) {
+      const r = s.radius + CAVE_MASK_RADIUS_PAD;
+      const [x, , z] = s.center;
+      if (x + r >= minX && x - r <= maxX && z + r >= minZ && z - r <= maxZ) out.push(s);
+    }
+  }
+  return out;
+};
+
+/**
+ * Highest world Y covered by the cave mask (the subterranean test behind `_SKY_ACCESS`) in the
+ * column `(wx, wz)`, or `-Infinity` when no segment covers it.
+ */
+export const caveMaskCeilingAt = (
+  segments: readonly CaveSegment[],
+  wx: number,
+  wz: number,
+): number => {
+  let top = -Infinity;
+  for (const s of segments) {
+    if (segmentCoversColumn(s, wx, wz)) top = Math.max(top, s.ceilingY + CAVE_MASK_CEILING_PAD);
+  }
+  return top;
+};
 
 const minCaveOpeningDist = (
   caves: WorldProduct['caves'],

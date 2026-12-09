@@ -1,0 +1,337 @@
+ashfox 1
+// Townsfolk wardrobe kit for HumanBody NPCs: socket-mounted hair, hats and torso garments.
+// Head pieces bind to head_wear (skull crown at the origin); garments bind to back_cape
+// (mount sits 2.2u behind the neck base, chest front at z = -4.2u). Each piece declares its own
+// surface contract with one chart per primitive size; archetypes paint their own palettes.
+module npc_gear {
+  import "std/model/rig/biped" as biped;
+
+  export surface contract CroppedHairSurface {
+    chart crown box { coverage = opaque; }
+    chart fringe box { coverage = opaque; }
+    chart nape box { coverage = opaque; }
+    chart side_l box { coverage = opaque; }
+    material = double;
+  }
+
+  // Short crop with a fringe, side panels and nape; style comes from the palette.
+  export component CroppedHair {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: CroppedHairSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube crown { origin = (-4.5u, -0.7u, -4.5u); size = (9u, 1u, 9u); surface = skin.crown; }
+        cube fringe { origin = (-4.5u, -2u, -4.6u); size = (9u, 1u, 1u); pivot = (0u, -1.5u, -4.1u); rotation = (-6deg, 0deg, 0deg); surface = skin.fringe; }
+        cube nape { origin = (-4.5u, -6.4u, 3.5u); size = (9u, 6u, 1u); surface = skin.nape; }
+        cube side_l { origin = (-4.6u, -3.4u, -2.5u); size = (1u, 3u, 6u); mirror_x = side_r; surface = skin.side_l; }
+      }
+    }
+  }
+
+  export surface contract HatSurface {
+    chart crown box { coverage = opaque; }
+    chart brim box { coverage = opaque; }
+    chart band box { coverage = opaque; }
+    chart nape box { coverage = opaque; }
+    material = double;
+  }
+
+  // Wide-brimmed woven straw hat over a tied crown band.
+  export component StrawHat {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: HatSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        taper brim { origin = (-7.5u, -1.8u, -7.5u); size = (15u, 1u, 15u); top_scale = (0.64, 0.64); axis = y; surface = skin.brim; }
+        taper crown { origin = (-4.5u, -1u, -4.5u); size = (9u, 4u, 9u); top_scale = (0.76, 0.76); axis = y; surface = skin.crown; }
+        cube band { origin = (-5u, -0.9u, -5u); size = (10u, 1u, 10u); surface = skin.band; }
+        cube nape { origin = (-4.5u, -6.4u, 3.5u); size = (9u, 5u, 1u); surface = skin.nape; }
+      }
+    }
+  }
+
+  // Merchant's soft slouched cap with a turned-up front flap and a felt band.
+  export component MerchantCap {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: HatSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube band { origin = (-4.5u, -1.6u, -4.5u); size = (9u, 2u, 9u); surface = skin.band; }
+        cube crown { origin = (-5u, -0.1u, -5u); size = (10u, 2u, 10u); pivot = (0u, 0u, 0u); rotation = (-4deg, 0deg, -9deg); surface = skin.crown; }
+        cube flap { origin = (-3u, -1.8u, -5.4u); size = (6u, 2u, 1u); pivot = (0u, -1.8u, -4.9u); rotation = (14deg, 0deg, 0deg); surface = skin.brim; }
+        cube nape { origin = (-4.5u, -6.4u, 3.5u); size = (9u, 5u, 1u); surface = skin.nape; }
+      }
+    }
+  }
+
+  // Modern six-panel ball cap: domed crown, forward peak, top button.
+  export component BallCap {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: HatSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        taper crown { origin = (-4.5u, -1.6u, -4.5u); size = (9u, 3u, 9u); top_scale = (0.8, 0.8); axis = y; surface = skin.crown; }
+        cube peak { origin = (-3u, -1.8u, -8.4u); size = (6u, 1u, 4u); pivot = (0u, -1.3u, -4.4u); rotation = (-6deg, 0deg, 0deg); surface = skin.brim; }
+        cube button { origin = (-0.5u, 1u, -0.5u); size = (1u, 1u, 1u); surface = skin.band; }
+        cube nape { origin = (-4.5u, -6.4u, 3.5u); size = (9u, 5u, 1u); surface = skin.nape; }
+      }
+    }
+  }
+
+  // Tweed flat cap sloping to a short stitched peak.
+  export component FlatCap {
+    requires socket mount: biped.HeadMount;
+    requires surface skin: HatSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube crown { origin = (-4.5u, -1.2u, -5.2u); size = (9u, 2u, 10u); pivot = (0u, -1.2u, 0u); rotation = (-7deg, 0deg, 0deg); surface = skin.crown; }
+        cube peak { origin = (-3.5u, -1.8u, -7u); size = (7u, 1u, 2u); surface = skin.brim; }
+        cube band { origin = (-5u, -1.7u, -5u); size = (10u, 1u, 10u); surface = skin.band; }
+        cube nape { origin = (-4.5u, -6.4u, 3.5u); size = (9u, 5u, 1u); surface = skin.nape; }
+      }
+    }
+  }
+
+  export surface contract VillagerShawlSurface {
+    chart shawl_back box { coverage = opaque; }
+    chart shawl_cap_l box { coverage = opaque; }
+    chart shawl_front_l box { coverage = opaque; }
+    chart shawl_hem box { coverage = opaque; }
+    chart satchel_strap box { coverage = opaque; }
+    chart satchel_buckle box { coverage = opaque; }
+    chart satchel box { coverage = opaque; }
+    material = double;
+  }
+
+  // Villager: wool shawl over the shoulders with a crossbody satchel.
+  export component VillagerShawl {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: VillagerShawlSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube shawl_back { origin = (-4.5u, -4.6u, -0.4u); size = (9u, 5u, 1u); pivot = (0u, 0.6u, 0u); rotation = (-5deg, 0deg, 0deg); surface = skin.shawl_back; }
+        cube shawl_cap_l { origin = (-7u, -0.4u, -4.9u); size = (4u, 1u, 5u); pivot = (-5u, 0.1u, -2.4u); rotation = (0deg, 0deg, 12deg); mirror_x = shawl_cap_r; surface = skin.shawl_cap_l; }
+        cube shawl_front_l { origin = (-4.4u, -5.2u, -6u); size = (3u, 5u, 1u); pivot = (-2.9u, 0.2u, -5.5u); rotation = (0deg, 0deg, -14deg); mirror_x = shawl_front_r; surface = skin.shawl_front_l; }
+        cube shawl_hem { origin = (-4.5u, -5.4u, -0.5u); size = (9u, 1u, 1u); pivot = (0u, 0.6u, 0u); rotation = (-5deg, 0deg, 0deg); surface = skin.shawl_hem; }
+        cube satchel_strap { origin = (-0.5u, -12u, -6.2u); size = (1u, 13u, 1u); pivot = (0u, -5.5u, -5.7u); rotation = (0deg, 0deg, 34deg); surface = skin.satchel_strap; }
+        cube satchel_buckle { origin = (2.4u, -10.8u, -6.5u); size = (1u, 1u, 1u); surface = skin.satchel_buckle; }
+        cube satchel { origin = (1u, -13.4u, -0.4u); size = (3u, 4u, 2u); surface = skin.satchel; }
+      }
+    }
+  }
+
+  export surface contract FieldSmockSurface {
+    chart collar box { coverage = opaque; }
+    chart smock_front box { coverage = opaque; }
+    chart smock_back box { coverage = opaque; }
+    chart rope_belt box { coverage = opaque; }
+    chart rope_knot box { coverage = opaque; }
+    chart cord box { coverage = opaque; }
+    chart seed_bag box { coverage = opaque; }
+    material = double;
+  }
+
+  // Farmer: belted field smock skirt with a seed bag on a shoulder cord.
+  export component FieldSmock {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: FieldSmockSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube collar { origin = (-3.5u, -1.4u, -5.4u); size = (7u, 2u, 6u); surface = skin.collar; }
+        cube smock_front { origin = (-4.5u, -14.6u, -5.6u); size = (9u, 5u, 1u); pivot = (0u, -9.4u, -5.1u); rotation = (8deg, 0deg, 0deg); surface = skin.smock_front; }
+        cube smock_back { origin = (-4.5u, -14.6u, 0.1u); size = (9u, 5u, 1u); pivot = (0u, -9.4u, 0.6u); rotation = (-8deg, 0deg, 0deg); surface = skin.smock_back; }
+        cube rope_belt { origin = (-5u, -10.2u, -5.2u); size = (10u, 1u, 6u); surface = skin.rope_belt; }
+        cube rope_knot { origin = (-2.6u, -11.6u, -5.6u); size = (1u, 2u, 1u); surface = skin.rope_knot; }
+        cube cord { origin = (-0.5u, -11u, -6.2u); size = (1u, 12u, 1u); pivot = (0u, -5.2u, -5.7u); rotation = (0deg, 0deg, -32deg); surface = skin.cord; }
+        cube seed_bag { origin = (-4u, -13.2u, -0.2u); size = (3u, 4u, 2u); surface = skin.seed_bag; }
+      }
+    }
+  }
+
+  export surface contract SmithApronSurface {
+    chart bib box { coverage = opaque; }
+    chart bib_edge box { coverage = opaque; }
+    chart skirt box { coverage = opaque; }
+    chart skirt_hem box { coverage = opaque; }
+    chart neck_strap_l box { coverage = opaque; }
+    chart waist_tie box { coverage = opaque; }
+    chart tie_bow box { coverage = opaque; }
+    chart rivet_l box { coverage = opaque; }
+    chart tool_pocket box { coverage = opaque; }
+    material = double;
+  }
+
+  // Smith: heavy leather bib apron, neck straps, back tie, riveted tool pocket.
+  export component SmithApron {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: SmithApronSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube bib { origin = (-3.5u, -6.4u, -6u); size = (7u, 5u, 1u); surface = skin.bib; }
+        cube bib_edge { origin = (-3.5u, -1.6u, -6.2u); size = (7u, 1u, 1u); surface = skin.bib_edge; }
+        cube skirt { origin = (-4u, -17.2u, -6u); size = (8u, 11u, 1u); pivot = (0u, -6.3u, -5.5u); rotation = (6deg, 0deg, 0deg); surface = skin.skirt; }
+        cube skirt_hem { origin = (-4.5u, -17.6u, -6.2u); size = (9u, 1u, 1u); pivot = (0u, -6.3u, -5.5u); rotation = (6deg, 0deg, 0deg); surface = skin.skirt_hem; }
+        cube neck_strap_l { origin = (-3u, -1u, -5.6u); size = (1u, 1u, 6u); mirror_x = neck_strap_r; surface = skin.neck_strap_l; }
+        cube waist_tie { origin = (-5u, -9.8u, -5.4u); size = (10u, 1u, 6u); surface = skin.waist_tie; }
+        cube tie_bow { origin = (-1.5u, -10.4u, 0.4u); size = (3u, 1u, 1u); surface = skin.tie_bow; }
+        cube rivet_l { origin = (-3.2u, -6.2u, -6.4u); size = (1u, 1u, 1u); mirror_x = rivet_r; surface = skin.rivet_l; }
+        cube tool_pocket { origin = (-2u, -13u, -6.4u); size = (4u, 3u, 1u); pivot = (0u, -6.3u, -5.5u); rotation = (6deg, 0deg, 0deg); surface = skin.tool_pocket; }
+      }
+    }
+  }
+
+  export surface contract MerchantVestSurface {
+    chart vest_front_l box { coverage = opaque; }
+    chart vest_back box { coverage = opaque; }
+    chart lapel_l box { coverage = opaque; }
+    chart vest_hem box { coverage = opaque; }
+    chart button_top box { coverage = opaque; }
+    chart button_low box { coverage = opaque; }
+    chart purse_cord box { coverage = opaque; }
+    chart purse box { coverage = opaque; }
+    material = double;
+  }
+
+  // Merchant / innkeeper: layered brocade vest, buttoned placket, purse on a cord.
+  export component MerchantVest {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: MerchantVestSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube vest_front_l { origin = (-4.5u, -8.6u, -6u); size = (4u, 8u, 1u); pivot = (-2.5u, -4.6u, -5.5u); rotation = (0deg, 0deg, 4deg); mirror_x = vest_front_r; surface = skin.vest_front_l; }
+        cube vest_back { origin = (-4.5u, -8.6u, -0.4u); size = (9u, 8u, 1u); surface = skin.vest_back; }
+        cube lapel_l { origin = (-2.9u, -3.8u, -6.4u); size = (1u, 4u, 1u); pivot = (-2.4u, -1.8u, -5.9u); rotation = (0deg, 0deg, -16deg); mirror_x = lapel_r; surface = skin.lapel_l; }
+        cube vest_hem { origin = (-4.5u, -9.6u, -6.2u); size = (9u, 1u, 7u); surface = skin.vest_hem; }
+        cube button_top { origin = (-0.5u, -4.8u, -6.4u); size = (1u, 1u, 1u); surface = skin.button_top; }
+        cube button_low { origin = (-0.5u, -7.4u, -6.4u); size = (1u, 1u, 1u); surface = skin.button_low; }
+        cube purse_cord { origin = (2.5u, -11u, -5.6u); size = (1u, 2u, 1u); surface = skin.purse_cord; }
+        cube purse { origin = (2u, -12.6u, -6u); size = (2u, 2u, 2u); surface = skin.purse; }
+      }
+    }
+  }
+
+  export surface contract GuardTabardSurface {
+    chart tabard_front box { coverage = opaque; }
+    chart tabard_back box { coverage = opaque; }
+    chart shoulder_l box { coverage = opaque; }
+    chart tabard_hem box { coverage = opaque; }
+    chart sword_belt box { coverage = opaque; }
+    chart belt_buckle box { coverage = opaque; }
+    chart belt_pouch box { coverage = opaque; }
+    material = double;
+  }
+
+  // Town guard: quartered tabard over the mail, sword belt and belt pouch.
+  export component GuardTabard {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: GuardTabardSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube tabard_front { origin = (-3.5u, -15.6u, -6.2u); size = (7u, 15u, 1u); pivot = (0u, -9u, -5.7u); rotation = (3deg, 0deg, 0deg); surface = skin.tabard_front; }
+        cube tabard_back { origin = (-3.5u, -15.6u, 0.2u); size = (7u, 15u, 1u); pivot = (0u, -9u, 0.7u); rotation = (-3deg, 0deg, 0deg); surface = skin.tabard_back; }
+        cube shoulder_l { origin = (-3.5u, 0u, -5.6u); size = (2u, 1u, 6u); mirror_x = shoulder_r; surface = skin.shoulder_l; }
+        cube tabard_hem { origin = (-3.5u, -16.2u, -6.3u); size = (7u, 1u, 1u); pivot = (0u, -9u, -5.7u); rotation = (3deg, 0deg, 0deg); surface = skin.tabard_hem; }
+        cube sword_belt { origin = (-5u, -10.4u, -6.6u); size = (10u, 1u, 7u); surface = skin.sword_belt; }
+        cube belt_buckle { origin = (-1u, -11u, -7u); size = (2u, 2u, 1u); surface = skin.belt_buckle; }
+        cube belt_pouch { origin = (-5.2u, -12.6u, -0.8u); size = (2u, 3u, 2u); surface = skin.belt_pouch; }
+      }
+    }
+  }
+
+  export surface contract SuitBlazerSurface {
+    chart blazer_skirt_l box { coverage = opaque; }
+    chart blazer_tail box { coverage = opaque; }
+    chart pad_l box { coverage = opaque; }
+    chart lapel_l box { coverage = opaque; }
+    chart tie box { coverage = opaque; }
+    chart button box { coverage = opaque; }
+    chart pocket_square box { coverage = opaque; }
+    material = double;
+  }
+
+  // Office commuter: tailored blazer skirts and shoulders, lapels, tie, pocket square.
+  export component SuitBlazer {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: SuitBlazerSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube blazer_skirt_l { origin = (-4.5u, -12.6u, -5.9u); size = (4u, 5u, 1u); pivot = (-2.5u, -7.8u, -5.4u); rotation = (6deg, 0deg, 3deg); mirror_x = blazer_skirt_r; surface = skin.blazer_skirt_l; }
+        cube blazer_tail { origin = (-4.5u, -12.6u, 0.4u); size = (9u, 5u, 1u); pivot = (0u, -7.8u, 0.9u); rotation = (-5deg, 0deg, 0deg); surface = skin.blazer_tail; }
+        cube pad_l { origin = (-7u, -0.5u, -4.7u); size = (4u, 1u, 5u); pivot = (-5u, 0u, -2.2u); rotation = (0deg, 0deg, 8deg); mirror_x = pad_r; surface = skin.pad_l; }
+        cube lapel_l { origin = (-3u, -5.4u, -6.1u); size = (1u, 6u, 1u); pivot = (-2.5u, -2.4u, -5.6u); rotation = (0deg, 0deg, -18deg); mirror_x = lapel_r; surface = skin.lapel_l; }
+        cube tie { origin = (-0.5u, -7.6u, -6u); size = (1u, 7u, 1u); surface = skin.tie; }
+        cube button { origin = (-0.5u, -8.8u, -6.1u); size = (1u, 1u, 1u); surface = skin.button; }
+        cube pocket_square { origin = (-3.8u, -3.8u, -6.2u); size = (2u, 1u, 1u); surface = skin.pocket_square; }
+      }
+    }
+  }
+
+  export surface contract CasualBackpackSurface {
+    chart hood box { coverage = opaque; }
+    chart zip_collar box { coverage = opaque; }
+    chart backpack box { coverage = opaque; }
+    chart pack_pocket box { coverage = opaque; }
+    chart strap_l box { coverage = opaque; }
+    chart strap_top_l box { coverage = opaque; }
+    chart clip_l box { coverage = opaque; }
+    material = double;
+  }
+
+  // Casual commuter: zip jacket collar, bunched hood, two-strap backpack.
+  export component CasualBackpack {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: CasualBackpackSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube hood { origin = (-3.5u, -1.8u, -0.8u); size = (7u, 3u, 2u); pivot = (0u, -0.3u, 0.2u); rotation = (-12deg, 0deg, 0deg); surface = skin.hood; }
+        cube zip_collar { origin = (-3.5u, -1.4u, -5.4u); size = (7u, 2u, 6u); surface = skin.zip_collar; }
+        cube backpack { origin = (-3.5u, -9.2u, 0.2u); size = (7u, 8u, 3u); surface = skin.backpack; }
+        cube pack_pocket { origin = (-2.5u, -8.6u, 3u); size = (5u, 3u, 1u); surface = skin.pack_pocket; }
+        cube strap_l { origin = (-4u, -8u, -5.2u); size = (1u, 8u, 1u); mirror_x = strap_r; surface = skin.strap_l; }
+        cube strap_top_l { origin = (-4u, -0.4u, -5.2u); size = (1u, 1u, 6u); mirror_x = strap_top_r; surface = skin.strap_top_l; }
+        cube clip_l { origin = (-4.1u, -5.4u, -5.6u); size = (1u, 1u, 1u); mirror_x = clip_r; surface = skin.clip_l; }
+      }
+    }
+  }
+
+  export surface contract TrenchcoatSurface {
+    chart coat_front_l box { coverage = opaque; }
+    chart coat_back box { coverage = opaque; }
+    chart storm_collar box { coverage = opaque; }
+    chart coat_belt box { coverage = opaque; }
+    chart belt_buckle box { coverage = opaque; }
+    chart scarf_wrap box { coverage = opaque; }
+    chart scarf_tail box { coverage = opaque; }
+    material = double;
+  }
+
+  // Coat commuter: knee-length belted trench, storm collar, knit scarf wrap.
+  export component Trenchcoat {
+    requires socket mount: biped.CapeMount;
+    requires surface skin: TrenchcoatSurface;
+    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    geometry {
+      bone root {
+        cube coat_front_l { origin = (-4.6u, -17.6u, -6u); size = (4u, 10u, 1u); pivot = (-2.5u, -7.8u, -5.5u); rotation = (7deg, 0deg, 4deg); mirror_x = coat_front_r; surface = skin.coat_front_l; }
+        cube coat_back { origin = (-4.5u, -17.6u, 0.4u); size = (9u, 10u, 1u); pivot = (0u, -7.8u, 0.9u); rotation = (-7deg, 0deg, 0deg); surface = skin.coat_back; }
+        cube storm_collar { origin = (-4u, -1.6u, -5.6u); size = (8u, 2u, 7u); surface = skin.storm_collar; }
+        cube coat_belt { origin = (-5u, -9.8u, -6.2u); size = (10u, 1u, 7u); surface = skin.coat_belt; }
+        cube belt_buckle { origin = (-1u, -10u, -6.5u); size = (2u, 1u, 1u); surface = skin.belt_buckle; }
+        cube scarf_wrap { origin = (-3u, 0.2u, -5u); size = (6u, 2u, 5u); surface = skin.scarf_wrap; }
+        cube scarf_tail { origin = (0.5u, -6u, -6.4u); size = (2u, 6u, 1u); pivot = (1.5u, -0.2u, -5.9u); rotation = (4deg, 0deg, 6deg); surface = skin.scarf_tail; }
+      }
+    }
+  }
+}

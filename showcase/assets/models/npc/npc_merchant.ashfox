@@ -1,0 +1,102 @@
+ashfox 1
+// Merchant / innkeeper townsfolk (medieval crowd): wine doublet sleeves under a layered teal
+// brocade vest, coin purse, felt merchant cap. Baked for BAT crowds at 15 fps.
+model npc_merchant {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+
+  surface npc_merchant_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#a8775c, #d3a080, #efc4a4); skin_deep = (#8a5a42, #a8775c, #c99474); hair = (#6a5a48, #8c7a64, #b0a088);
+        doublet = (#4a1e26, #6e2c38, #944454); doublet_deep = (#30131a, #4a1e26, #682a36); cream = (#a49a82, #ccc2a6, #ece2c6);
+        hose = (#2e2638, #463a52, #605070); leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
+        brass = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      chart pelvis box { fill = hose; roughness = 0.90; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart waist box { fill = doublet; roughness = 0.90; grain = cloth; pattern gradient { to = doublet_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = cream; roughness = 0.86; grain = cloth; pattern gradient { to = doublet; axis = y; space = local; soft = 0.6; } pattern ao { strength = 0.34; radius = 0.8u; } }
+      chart chest_detail box { fill = cream; roughness = 0.86; grain = cloth; pattern stripe { paint = cream; axis = y; period = 2px; width = 1px; } pattern border { paint = doublet_deep; width = 1px; edges = all; } }
+      chart shoulder box { fill = doublet; roughness = 0.90; grain = cloth; pattern border { paint = doublet_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = doublet; roughness = 0.90; grain = cloth; pattern stripe { paint = doublet_deep; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = doublet; roughness = 0.90; grain = cloth; pattern border { paint = cream; width = 1px; edges = bottom; } }
+      chart hand box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = skin; roughness = 0.76; grain = soft; }
+      chart thigh box { fill = hose; roughness = 0.90; grain = cloth; pattern stripe { paint = hose; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = hose; roughness = 0.90; grain = cloth; pattern gradient { to = hose; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart boot box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_merchant_cap_skin: gear.HatSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        felt = (#1e3e40, #2e5a5c, #44797a); felt_deep = (#122a2c, #1e3e40, #2e5a5c); brass = (#7d5c2c, #b38c48, #e3c47c);
+        hair = (#6a5a48, #8c7a64, #b0a088); hair_deep = (#4a3e30, #6a5a48, #8c7a64);
+      }
+      chart crown box { fill = felt; roughness = 0.88; grain = soft; pattern gradient { to = felt_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart brim box { fill = felt_deep; roughness = 0.88; grain = soft; pattern border { paint = brass; width = 1px; edges = top; } }
+      chart band box { fill = brass; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart nape box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.26; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_merchant_garment_skin: gear.MerchantVestSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        teal = (#1f4446, #2f6264, #48868a); teal_deep = (#132c2e, #1f4446, #2f6264); gold = (#7a5e26, #a8843c, #d4b064);
+        leather = (#3f2518, #69402a, #95633f); brass = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      chart vest_front_l box { fill = teal; roughness = 0.86; grain = cloth; pattern gradient { to = teal_deep; axis = y; space = local; soft = 0.3; } pattern stripe { paint = gold; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart vest_back box { fill = teal; roughness = 0.86; grain = cloth; pattern gradient { to = teal_deep; axis = y; space = local; soft = 0.3; } pattern stripe { paint = gold; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart lapel_l box { fill = gold; roughness = 0.86; grain = cloth; pattern border { paint = teal_deep; width = 1px; edges = all; } }
+      chart vest_hem box { fill = gold; roughness = 0.86; grain = cloth; pattern border { paint = teal_deep; width = 1px; edges = all; } }
+      chart button_top box { fill = brass; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart button_low box { fill = brass; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart purse_cord box { fill = leather; roughness = 0.74; grain = clustered; }
+      chart purse box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = gold; width = 1px; edges = top; } pattern ao { strength = 0.26; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, npc.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_merchant_body_skin; face_surf = heads.fair_face; }
+  use gear.MerchantCap as cap { skin = npc_merchant_cap_skin; }
+  use gear.MerchantVest as garment { skin = npc_merchant_garment_skin; }
+  connect body.head_wear -> cap.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.shopkeeper.greet"; speaker_name = "Merchant"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

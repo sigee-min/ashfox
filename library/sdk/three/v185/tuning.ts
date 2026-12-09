@@ -18,6 +18,7 @@ export interface AshfoxAtmoTuningSpec {
   readonly cloudSpeedX: number;
   readonly cloudSpeedZ: number;
   readonly cloudWarmTopMix: number;
+  readonly cloudShadeMix: number;
   readonly cloudHorizonFadeMin: number;
   readonly cloudHorizonFadeMax: number;
   readonly cloudDensityOpacity: number;
@@ -61,6 +62,15 @@ export interface AshfoxAtmoTuningSpec {
   readonly fallbackSunAzimuthDeg: number;
   readonly fallbackSunElevationDeg: number;
 }
+
+/**
+ * Caller-facing atmosphere tuning shape. `cloudShadeMix` joined the spec in #356,
+ * so tuning objects authored before it stay valid; `normalizeAshfoxAtmoTuning`
+ * fills the canonical default once at the input boundary.
+ */
+export type AshfoxAtmoTuningInput = Omit<AshfoxAtmoTuningSpec, 'cloudShadeMix'> & {
+  readonly cloudShadeMix?: number;
+};
 
 export interface AshfoxWaterTuningSpec {
   readonly defaultFlowSpeed: number;
@@ -140,6 +150,7 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   cloudSpeedX: 0.011,
   cloudSpeedZ: 0.004,
   cloudWarmTopMix: 0.22,
+  cloudShadeMix: 0.46,
   cloudHorizonFadeMin: 0.012,
   cloudHorizonFadeMax: 0.1,
   cloudDensityOpacity: 0.96,

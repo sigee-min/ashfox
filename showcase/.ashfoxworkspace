@@ -377,6 +377,38 @@
           {
             "name": "war_barding_saddle",
             "path": "armor/war_barding_saddle.ashfox"
+          },
+          {
+            "name": "npc_villager",
+            "path": "npc/npc_villager.ashfox"
+          },
+          {
+            "name": "npc_farmer",
+            "path": "npc/npc_farmer.ashfox"
+          },
+          {
+            "name": "npc_smith",
+            "path": "npc/npc_smith.ashfox"
+          },
+          {
+            "name": "npc_merchant",
+            "path": "npc/npc_merchant.ashfox"
+          },
+          {
+            "name": "npc_guard",
+            "path": "npc/npc_guard.ashfox"
+          },
+          {
+            "name": "npc_commuter_suit",
+            "path": "npc/npc_commuter_suit.ashfox"
+          },
+          {
+            "name": "npc_commuter_casual",
+            "path": "npc/npc_commuter_casual.ashfox"
+          },
+          {
+            "name": "npc_commuter_coat",
+            "path": "npc/npc_commuter_coat.ashfox"
           }
         ],
         "modules": [],
@@ -413,6 +445,9 @@
           },
           {
             "name": "armor_modules"
+          },
+          {
+            "name": "npc"
           }
         ]
       }
@@ -823,6 +858,34 @@
           {
             "name": "modern_transit_hub",
             "path": "modern_transit_hub.ashfox"
+          },
+          {
+            "name": "oak_sapling",
+            "path": "oak_sapling.ashfox"
+          },
+          {
+            "name": "english_oak",
+            "path": "trees/english_oak.ashfox"
+          },
+          {
+            "name": "norway_spruce",
+            "path": "trees/norway_spruce.ashfox"
+          },
+          {
+            "name": "scots_pine",
+            "path": "trees/scots_pine.ashfox"
+          },
+          {
+            "name": "silver_birch",
+            "path": "trees/silver_birch.ashfox"
+          },
+          {
+            "name": "weeping_willow",
+            "path": "trees/weeping_willow.ashfox"
+          },
+          {
+            "name": "alpine_snag",
+            "path": "trees/alpine_snag.ashfox"
           }
         ],
         "modules": [],
@@ -1196,6 +1259,34 @@
           {
             "subpath": "./plate_surface",
             "path": "plate_surface.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
+      "name": "npc",
+      "root": "assets/module/npc",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./npc_gear",
+            "path": "npc_gear.ashfox"
+          },
+          {
+            "subpath": "./npc_heads",
+            "path": "npc_heads.ashfox"
+          },
+          {
+            "subpath": "./npc_motion",
+            "path": "npc_motion.ashfox"
+          },
+          {
+            "subpath": "./commuter_motion",
+            "path": "commuter_motion.ashfox"
           }
         ],
         "dependencies": []
@@ -2086,6 +2177,123 @@
       "directory": "dist/structures/mercenary_camp"
     },
     {
+      "name": "oak_sapling",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "oak_sapling"
+      },
+      "format": "glb",
+      "directory": "dist/structures/oak_sapling"
+    },
+    {
+      "name": "english_oak",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "english_oak"
+      },
+      "format": "glb",
+      "directory": "dist/structures/english_oak"
+    },
+    {
+      "name": "english_oak_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "english_oak"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/english_oak_nbt"
+    },
+    {
+      "name": "norway_spruce",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "norway_spruce"
+      },
+      "format": "glb",
+      "directory": "dist/structures/norway_spruce"
+    },
+    {
+      "name": "norway_spruce_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "norway_spruce"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/norway_spruce_nbt"
+    },
+    {
+      "name": "scots_pine",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scots_pine"
+      },
+      "format": "glb",
+      "directory": "dist/structures/scots_pine"
+    },
+    {
+      "name": "scots_pine_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scots_pine"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/scots_pine_nbt"
+    },
+    {
+      "name": "silver_birch",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "silver_birch"
+      },
+      "format": "glb",
+      "directory": "dist/structures/silver_birch"
+    },
+    {
+      "name": "silver_birch_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "silver_birch"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/silver_birch_nbt"
+    },
+    {
+      "name": "weeping_willow",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "weeping_willow"
+      },
+      "format": "glb",
+      "directory": "dist/structures/weeping_willow"
+    },
+    {
+      "name": "weeping_willow_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "weeping_willow"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/weeping_willow_nbt"
+    },
+    {
+      "name": "alpine_snag",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "alpine_snag"
+      },
+      "format": "glb",
+      "directory": "dist/structures/alpine_snag"
+    },
+    {
+      "name": "alpine_snag_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "alpine_snag"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/alpine_snag_nbt"
+    },
+    {
       "name": "heal_pulse",
       "entry": {
         "packageName": "vfx",
@@ -2876,6 +3084,78 @@
       },
       "format": "wav",
       "directory": "dist/sounds/war_drums"
+    },
+    {
+      "name": "npc_villager",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_villager"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_villager"
+    },
+    {
+      "name": "npc_farmer",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_farmer"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_farmer"
+    },
+    {
+      "name": "npc_smith",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_smith"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_smith"
+    },
+    {
+      "name": "npc_merchant",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_merchant"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_merchant"
+    },
+    {
+      "name": "npc_guard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_guard"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_guard"
+    },
+    {
+      "name": "npc_commuter_suit",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_suit"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_suit"
+    },
+    {
+      "name": "npc_commuter_casual",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_casual"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_casual"
+    },
+    {
+      "name": "npc_commuter_coat",
+      "entry": {
+        "packageName": "models",
+        "entryName": "npc_commuter_coat"
+      },
+      "format": "glb",
+      "directory": "dist/models/npc_commuter_coat"
     }
   ],
   "packs": [

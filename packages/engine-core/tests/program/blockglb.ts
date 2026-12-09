@@ -138,7 +138,7 @@ const resolveBufferViewData = (
   return res;
 };
 
-const readAccessor = (
+export const readAccessor = (
   doc: GlbDoc,
   bin: DataView,
   idx: number,

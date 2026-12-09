@@ -7,21 +7,46 @@
 
 공용 `ashfox 1` 헤더 아래 진입점 `structure` 또는 재사용 `module`을 선언합니다.
 
-| 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                          |
-| -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `role`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
-| `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
+| 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                                   |
+| -------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
+| `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                             |
 
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
 - `seed = 101;`: `mix(...)` 팔레트, 풍화, 표면 입자에 쓰이는 결정론적 PRNG 시드.
 - `size = (9b, 13b, 9b);`: 정수 복셀 크기(`1b..96b`, 전체 부피 `<= 131072`).
-- `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21).
+- `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21). 구조물마다 한 번만 선언할 수 있습니다.
+- `origin_y = -2;`: 지면 아래 그리드 바닥을 정하는 정수 `-96b..0b`. 작성 좌표 `y = origin_y`가 그리드 바닥이 되므로 묻힌 뿌리와 지하실은 `y = 0` 아래에 놓입니다(음수 `y` 층은 바닥을 더 낮춥니다).
 - `params { w = 13; half = floor(w / 2); }`: 스칼라 식과 `(x, z)` / `(x, y, z)` 좌표에서 쓰는 매개변수와 수학 함수(`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`).
 - 좌표 `(x, y, z)`는 `0`부터 시작하는 복셀 격자이며 `+y`가 위쪽, `-z`가 북쪽(`forward = north`)입니다.
 
 ### 구조물 역할
 
-`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+
+### 나무 구조물
+
+`role = tree`는 순수 복셀 블록 구조물 나무입니다. 나무는 건물 프로필 대신 `tree` 감사 프로필을 쓰므로 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(`origin_y`로 뿌리를 아래에 묻어도 작성 좌표 지면 `y = 0`에 닿는 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`(수종 수피 원목, 수종 잎, `minecraft:vine`만 허용), `tree_connected`(복셀의 `>= 95%`가 작성 좌표 `y = 0`에 닿은 수피와 연결)입니다. `architecture` 축은 나무 해부 구조(수관 부피, 뿌리 퍼짐, 키)를, `craft` 축은 수관 실루엣과 수종 다양성을 채점합니다.
+
+수종 수피 원목은 `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log`, `deadwood_log`입니다. 컷아웃 잎은 모든 잎 수종(`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`)의 `minecraft:<species>_leaves`와 `spruce_leaves`입니다. 잎은 월드 `leaf_base.png` 아틀라스와 같은 16x16 픽셀을 쓰므로 단독 나무 GLB가 월드 안 잎과 일치합니다. 기본 Java `.nbt` 출력은 Ashfox 전용 수종을 가장 가까운 바닐라 블록으로 기록하며(예: `willow_log`는 `minecraft:mangrove_log`, `palm_leaves`는 `minecraft:jungle_leaves`) 블록 상태 속성은 유지합니다.
+
+구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
+
+쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리가 각 수종의 디자인 이름과 실제 높이, 수관 폭, 줄기 단면, 수관 하부 여유 높이 범위의 유일한 기준입니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다.
+
+```text
+structure oak_sapling {
+  import "std/structure/tree/anatomy" as anatomy;
+  import "std/structure/tree/palette" as tree;
+  role = tree; origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
+  params { trunk_h = 7; crown_r = 4; crown_y = trunk_h + 1; }
+  export design young { trunk_h: int = 5; crown_r: int = 3; }
+  palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
+  limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
+  place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
+  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
+}
+```
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 
@@ -30,6 +55,7 @@
 {{source-code:0}}
 
 - 모든 블록 상태는 `namespace:block_id[key=value,...]` 형식을 따릅니다. 솔버가 모서리 계단(`inner_left|inner_right|outer_left|outer_right`)과 울타리·담장·유리판 연결(`north|east|south|west`)을 자동 계산하며 `std.entry`, `std.road`, `std.wall_join` `anchor` 커넥터를 `.nbt` `minecraft:jigsaw` 블록 엔티티로 기록합니다.
+- `key = alias.Design.field;`는 가져온 `export design` 문자열 필드에서 블록 상태를 가져옵니다(예: `"std/structure/tree/palette"`).
 - `mix("block" * weight, ...)`는 복셀마다 결정론적 시드 기반 표면 변주를 선택합니다(소수 비율 또는 `%` 지원).
 - `asset(alias, "fallback")`은 GLB·`render` 미리보기에서는 import한 커스텀 `.ashfox` 모델(`model Name { … }`)을 인스턴싱 배치하고 `.nbt`에서는 지정한 Minecraft 폴백 상태로 기록합니다.
 - 블록 이름은 닫힌 구조물 블록 카탈로그에 있어야 합니다. 그 밖의 이름은 `mix` 항목과 `asset` 폴백을 포함해 모두 `structure.unknown-block` 진단과 가장 가까운 이름 제안으로 실패하며, Ashfox는 대체 블록을 추측하지 않습니다.
@@ -38,21 +64,25 @@
 
 `prefab Name { … }`(모듈에서는 `export prefab Name { … }`)와 `structure` 최상위에서 `{ key = value; }` 블록으로 건축을 구성합니다.
 
-| 연산                                                                                                                                                     | 동작                                                                                                                          |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | 한 층(`height >= 3b`) 단위로 방과 파사드 범위 지정 및 선택적 목재 `jetty` 돌출(`0b..2b`)                                      |
-| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | 시맨틱 방 선언(`living`, `tavern`, `bedroom` 또는 사용자 정의 역할 식별자)                                                    |
-| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치                                                          |
-| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성                                                                   |
-| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성 |
-| `interior { dna { … } architecture { … } … }`                                                                                                            | 장르별 5겹 실내 외피, 볼륨 분할, 소품·천장 조명(`pendant`/`chandelier`)·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 `sun_shaft` 힌트 |
-| `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용             |
-| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                            |
-| `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                          |
-| `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                        |
-| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                            |
+| 연산                                                                                                                                                     | 동작                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | 한 층(`height >= 3b`) 단위로 방과 파사드 범위 지정 및 선택적 목재 `jetty` 돌출(`0b..2b`)                                                                                        |
+| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | 시맨틱 방 선언(`living`, `tavern`, `bedroom` 또는 사용자 정의 역할 식별자)                                                                                                      |
+| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치                                                                                                            |
+| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성                                                                                                                     |
+| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성                                                   |
+| `interior { dna { … } architecture { … } … }`                                                                                                            | 장르별 5겹 실내 외피, 볼륨 분할, 소품·천장 조명(`pendant`/`chandelier`)·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 `sun_shaft` 힌트                                             |
+| `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용                                                               |
+| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                                                                              |
+| `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                                                                            |
+| `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                                                                          |
+| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                                                                             |
+| `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | 가늘어지는 정수 줄기·가지·뿌리 구간(`radius 0..12`). 선택한 `mid` 점을 반드시 지나는 곡선이며 모든 점은 그리드 안에 있어야 하고, `axis`가 없는 수피 원목은 구간 방향을 따릅니다 |
+| `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                 |
 
 ## 실내 건축, 소품 및 조명
+
+각 `interior`에서 `dna`, `architecture`, `lighting`, `sun_shaft` 블록은 종류별로 한 번만 선언할 수 있습니다. 볼륨, 그룹, 소품, 드레이퍼리, 스토리는 여러 번 선언할 수 있습니다.
 
 `room` 블록 내부에 `interior { … }`를 중첩하면 계단/반블록 편법 없이 `1/16` 서브복셀 정밀도의 장르별 실내가 컴파일됩니다.
 
@@ -76,4 +106,4 @@ npx --no-install ashfox render --view cutaway showcase/assets/structures/tavern.
 npx --no-install ashfox build showcase/.ashfoxworkspace --json
 ```
 
-내장 `"std/structure/..."` 건축(`medieval`) 및 모듈형 던전(`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` 및 `TrapPlate` 훅) 모듈은 `ashfox library std list structure`로 조회할 수 있습니다. 단독 `ashfox build`는 선언된 `outputs = [...];`(또는 `outputs { ... }`)를 따르며 기본값으로 같은 `.ashfox` 원본에서 `.nbt`(`java_structure`)와 `1 block = 1.0m` `.glb`, 그리고 `.structure.json`(`PlayableStructureMeta` 충돌체·시맨틱 구역·조명·소켓·상호작용 요소)을 함께 생성합니다. GLB 빌드는 은면·트림 스트립 컬링, 서브복셀 아틀라스 배칭, 반복 커스텀 소품 GPU 인스턴싱(`EXT_mesh_gpu_instancing`), 3단계 시맨틱 LOD(`_LOD0`, 삼각형 `<= 25%` 단순 외피 `_LOD1`, 단일 드로우 정점 컬러 원거리 헐 `_LOD2` 및 `extras.ashfoxTier`/`extras.ashfoxLod`)를 적용하며 구조물은 `<= 18` 드로우 콜 / `<= 18,000` 삼각형 / `<= 350 KB`(`compound`는 `<= 28` / `<= 45,000` / `<= 1.1 MB`) 예산 내에서 출력됩니다. 모든 구조물은 6개 하드 게이트(`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`)와 4개 축 100점 감사(`architecture`, `facade`, `interior`, `craft`, `>= 75` 통과, `>= 85` 우수)를 만족해야 합니다. `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, `preview interior { sheet = interior; }`를 선언해 외관 입면·층별 수평 단면·실내 눈높이 시점을 점검할 수 있으며, 미사용 팔레트 키·import·비공개 프리팹은 컴파일 단계에서 차단됩니다.
+내장 `"std/structure/..."` 건축(`medieval`), 나무(`tree/palette` 수종 수피·잎 디자인, `tree/anatomy` 참나무 수피 `RootFlare`, `ButtressFlare`, `Bough`, `Twig` 프리팹) 및 모듈형 던전(`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` 및 `TrapPlate` 훅) 모듈은 `ashfox library std list structure`로 조회할 수 있습니다. 단독 `ashfox build`는 선언된 `outputs = [...];`(또는 `outputs { ... }`)를 따르며 기본값으로 같은 `.ashfox` 원본에서 `.nbt`(`java_structure`)와 `1 block = 1.0m` `.glb`, 그리고 `.structure.json`(`PlayableStructureMeta` 충돌체·시맨틱 구역·조명·소켓·상호작용 요소)을 함께 생성합니다. GLB 빌드는 은면·트림 스트립 컬링, 서브복셀 아틀라스 배칭, 반복 커스텀 소품 GPU 인스턴싱(`EXT_mesh_gpu_instancing`), 3단계 시맨틱 LOD(`_LOD0`, 삼각형 `<= 25%`(`role = tree` 컷아웃 수관은 `<= 60%`) 단순 외피 `_LOD1`, 단일 드로우 정점 컬러 원거리 헐 `_LOD2` 및 `extras.ashfoxTier`/`extras.ashfoxLod`)를 적용하며 구조물은 `<= 18` 드로우 콜 / `<= 18,000` 삼각형 / `<= 350 KB`(`compound`는 `<= 28` / `<= 45,000` / `<= 1.1 MB`) 예산 내에서 출력됩니다. 나무가 아닌 모든 구조물은 6개 하드 게이트(`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`)와 4개 축 100점 감사(`architecture`, `facade`, `interior`, `craft`, `>= 75` 통과, `>= 85` 우수)를 만족해야 합니다. `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, `preview interior { sheet = interior; }`를 선언해 외관 입면·층별 수평 단면·실내 눈높이 시점을 점검할 수 있으며, 미사용 팔레트 키·import·비공개 프리팹은 컴파일 단계에서 차단됩니다.

@@ -1,5 +1,6 @@
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import {
+  compileStructureDesignVariants as compileStructureDesignVariantsWithAudit,
   compileStructureUnits as compileStructureUnitsWithAudit,
   type StructureProduct,
 } from '../compiler/structure';
@@ -31,6 +32,7 @@ export {
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,
+  structurePerformanceKind,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
 } from '../audit/model/performance';
@@ -47,6 +49,12 @@ export {
   type StructureSourceUnit,
 } from '../project/structure';
 export { evaluateStructureQuality } from '../audit/structure/evaluate';
+export {
+  TREE_SPECIES_IDS,
+  TREE_SPECIES_META,
+  type TreeSpeciesId,
+  type TreeSpeciesMeta,
+} from '../compiler/world/treeCatalog';
 export type { StructureAuditReport } from '../compiler/structure/contract';
 export {
   buildStructureBakedMesh,
@@ -66,6 +74,20 @@ export const compileStructureUnits = (
   relative: (owner: string, specifier: string) => string,
 ): StructureProduct =>
   compileStructureUnitsWithAudit(rootPath, units, customModels, relative, evaluateStructureQuality);
+/** Compiles every own `designs` variant of a structure entry into its own audited product. */
+export const compileStructureDesignVariants = (
+  rootPath: string,
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  customModels: Readonly<Record<string, CompiledModel>>,
+  relative: (owner: string, specifier: string) => string,
+): ReadonlyMap<string, StructureProduct> =>
+  compileStructureDesignVariantsWithAudit(
+    rootPath,
+    units,
+    customModels,
+    relative,
+    evaluateStructureQuality,
+  );
 export {
   DEFAULT_VFX_BUDGET,
   VFX_UNIT_SCALE,

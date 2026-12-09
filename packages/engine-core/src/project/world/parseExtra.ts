@@ -1,5 +1,5 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps, assertSimpleAssign } from '../program/syntax/blockLowering';
+import { assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
   WorldBridgeSpec,
@@ -28,6 +28,7 @@ import {
   readPositiveNum,
   readPositiveVec3,
   readVec2,
+  recordWorldProp,
 } from './parseSpec';
 
 const CLUSTER_KEYS = new Set(['radius', 'count', 'spacing']);
@@ -54,7 +55,7 @@ export const parseClusterBlock = (
   file: string,
 ): WorldScatterClusterSpec | undefined => {
   if (!block) return undefined;
-  const { exprs } = collectWorldProps(block, file, CLUSTER_KEYS);
+  const { exprs, spans } = collectWorldProps(block, file, CLUSTER_KEYS);
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'cluster.radius')
     : 16;
@@ -64,6 +65,14 @@ export const parseClusterBlock = (
   const spacing = exprs.has('spacing')
     ? readPositiveNum(exprs.get('spacing')!, file, 'cluster.spacing')
     : 5;
+  if (spacing > radius) {
+    return failWorld(
+      file,
+      spans.get('spacing') ?? spans.get('radius') ?? block.span,
+      `cluster.spacing <= cluster.radius (${radius})`,
+      String(spacing),
+    );
+  }
   return { radius, count, spacing };
 };
 
@@ -98,9 +107,7 @@ export const splitBlockSubBlocks = (
   const subs = new Map<string, AshfoxBlock>();
   for (const child of block.statements) {
     if (child.kind === 'assign') {
-      assertSimpleAssign(child, file, failWorld);
-      exprs.set(child.path, child.value);
-      spans.set(child.path, child.span);
+      recordWorldProp(exprs, spans, child, file);
     } else if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
       if (subs.has(child.blockKind)) {
         failWorld(file, child.span, `single ${child.blockKind} block`, 'duplicate');
@@ -188,9 +195,7 @@ const splitCaveBody = (block: AshfoxBlock, file: string) => {
   const branches: WorldCaveBranchSpec[] = [];
   for (const child of block.statements) {
     if (child.kind === 'assign') {
-      assertSimpleAssign(child, file, failWorld);
-      exprs.set(child.path, child.value);
-      spans.set(child.path, child.span);
+      recordWorldProp(exprs, spans, child, file);
     } else if (child.kind === 'named-block' && child.blockKind === 'chamber') {
       chambers.push(parseCaveChamber(child, file));
     } else if (child.kind === 'named-block' && child.blockKind === 'branch') {

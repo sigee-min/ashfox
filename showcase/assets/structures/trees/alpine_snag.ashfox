@@ -1,0 +1,161 @@
+ashfox 1
+// Alpine snag stand: a weathered European larch in gold autumn needles, a lightning-split
+// snag with splintered spikes and broken stubs, and a leaning bare deadwood trunk.
+structure alpine_snag {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5603;
+  size = (13b, 16b, 13b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `larch_gold` design. The trunk runs through its bend to
+  // `(ax, ay, az)`; spike `b` starts at `(bsx, bsy, bsz)`; bare limbs `p`..`s` leave the stem
+  // axis at `k_sy`. Larch tiers `lk` sit on the trunk; `leafy = 0` folds them into the buried
+  // root collar, which the deadwood overwrites, so the snags stay all-deadwood.
+  params {
+    cx = 6;
+    cz = 6;
+    leafy = 1;
+    ax = 0;
+    ay = 14;
+    az = 0;
+    mx = 0;
+    my = 7;
+    mz = 1;
+    tip_r = 0;
+    bsx = 0;
+    bsy = 11;
+    bsz = 0;
+    bx = 2;
+    by = 13;
+    bz = -1;
+    p_sy = 5;
+    p_x = 3;
+    p_y = 5;
+    p_z = 1;
+    q_sy = 7;
+    q_x = -3;
+    q_y = 6;
+    q_z = -1;
+    r_sy = 9;
+    r_x = 1;
+    r_y = 8;
+    r_z = 3;
+    s_sy = 10;
+    s_x = -1;
+    s_y = 10;
+    s_z = -3;
+    l1_y = 5;
+    l1_r = 3;
+    l2_y = 8;
+    l2_r = 3;
+    l3_y = 11;
+    l3_r = 2;
+    l4_y = 13;
+    l4_r = 1;
+    l_ry = 2;
+  }
+
+  export design larch_gold {}
+
+  export design lightning_snag {
+    leafy = 0;
+    ax = 0;
+    ay = 9;
+    az = 0;
+    mx = 1;
+    my = 5;
+    mz = 0;
+    tip_r = 1;
+    bsx = 1;
+    bsy = 8;
+    bsz = 0;
+    bx = 1;
+    by = 12;
+    bz = -1;
+    p_sy = 4;
+    p_x = 3;
+    p_y = 6;
+    p_z = 0;
+    q_sy = 6;
+    q_x = -2;
+    q_y = 6;
+    q_z = 1;
+    r_sy = 7;
+    r_x = 0;
+    r_y = 8;
+    r_z = -3;
+    s_sy = 9;
+    s_x = -1;
+    s_y = 11;
+    s_z = 0;
+  }
+
+  export design leaning_deadwood {
+    leafy = 0;
+    ax = 4;
+    ay = 9;
+    az = 1;
+    mx = 1;
+    my = 4;
+    mz = 0;
+    tip_r = 0;
+    bsx = 2;
+    bsy = 6;
+    bsz = 0;
+    bx = 0;
+    by = 9;
+    bz = -2;
+    p_sy = 4;
+    p_x = -2;
+    p_y = 6;
+    p_z = 2;
+    q_sy = 6;
+    q_x = 5;
+    q_y = 6;
+    q_z = -2;
+    r_sy = 7;
+    r_x = 3;
+    r_y = 9;
+    r_z = 3;
+    s_sy = 8;
+    s_x = 4;
+    s_y = 8;
+    s_z = -1;
+  }
+
+  palette {
+    bark = tree.Snag.bark;
+    larch = tree.Accent.larch;
+  }
+
+  // Sparse gold larch tiers.
+  canopy { center = (cx + leafy * ax, -1 + leafy * (l1_y + 1), cz); radii = (1 + leafy * (l1_r - 1), 1 + leafy * (l_ry - 1), 1 + leafy * (l1_r - 1)); block = larch; density = 1 + leafy * 69; hollow = leafy * 40; }
+  canopy { center = (cx + leafy * ax, -1 + leafy * (l2_y + 1), cz); radii = (1 + leafy * (l2_r - 1), 1 + leafy * (l_ry - 1), 1 + leafy * (l2_r - 1)); block = larch; density = 1 + leafy * 69; hollow = leafy * 40; }
+  canopy { center = (cx + leafy * ax, -1 + leafy * (l3_y + 1), cz); radii = (1 + leafy * (l3_r - 1), 1 + leafy * (l_ry - 1), 1 + leafy * (l3_r - 1)); block = larch; density = 1 + leafy * 69; hollow = leafy * 40; }
+  canopy { center = (cx + leafy * ax, -1 + leafy * (l4_y + 1), cz); radii = (1 + leafy * (l4_r - 1), 1 + leafy * (l_ry - 1), 1 + leafy * (l4_r - 1)); block = larch; density = 1 + leafy * 69; hollow = leafy * 40; }
+
+  // Weathered trunk, splintered spike and buried root collar.
+  limb { from = (cx, -2b, cz); to = (cx + ax, ay, cz + az); mid = (cx + mx, my, cz + mz); radius = 1; end_radius = tip_r; block = bark; }
+  limb { from = (cx + bsx, bsy, cz + bsz); to = (cx + bx, by, cz + bz); radius = 0; block = bark; }
+  limb { from = (cx, -2b, cz); to = (cx, 1b, cz); radius = 1; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx + 3, -2b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx - 2, -2b, cz + 2); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 1, 0b, cz + 3); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx - 3, 0b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 2, 0b, cz - 3); radius = 0; block = bark; }
+
+  // Bare limbs.
+  limb { from = (cx + mx, p_sy, cz + mz); to = (cx + p_x, p_y, cz + p_z); radius = 0; block = bark; }
+  limb { from = (cx + mx, q_sy, cz + mz); to = (cx + q_x, q_y, cz + q_z); radius = 0; block = bark; }
+  limb { from = (cx + mx, r_sy, cz + mz); to = (cx + r_x, r_y, cz + r_z); radius = 0; block = bark; }
+  limb { from = (cx + mx, s_sy, cz + mz); to = (cx + s_x, s_y, cz + s_z); radius = 0; block = bark; }
+}

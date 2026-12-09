@@ -39,7 +39,7 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 142, `Expected 142 stdlib modules, got ${virtualLibs.size}`);
+assert.equal(virtualLibs.size, 144, `Expected 144 stdlib modules, got ${virtualLibs.size}`);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +63,7 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 142);
+assert.equal(listVirtualLibraries(virtualLibs).length, 144);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 26);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
@@ -394,6 +394,21 @@ for (const [spec, prefab] of structureCases) {
     'st',
     'structures/st.ashfox',
     `ashfox 1\nstructure st {\n  import "${spec}" as kit;\n  density = 1; seed = 101; size = (8b, 6b, 8b);\n  palette { floor = "minecraft:stone"; }\n  box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = floor; }\n  place kit.${prefab} { at = (1b, 1b, 1b); rotate = 0; }\n}`,
+  );
+}
+
+const treeCases: readonly [string, string][] = [
+  ['RootFlare', 'Oak'],
+  ['ButtressFlare', 'Willow'],
+  ['Bough', 'Pine'],
+  ['Twig', 'Blossom'],
+];
+for (const [prefab, species] of treeCases) {
+  assertOk(
+    'std/structure/tree/anatomy',
+    'st',
+    'structures/st.ashfox',
+    `ashfox 1\nstructure st {\n  import "std/structure/tree/anatomy" as kit;\n  import "std/structure/tree/palette" as pal;\n  role = tree; density = 1; seed = 11; size = (11b, 12b, 11b);\n  palette { bark = pal.${species}.bark; leaves = pal.${species}.leaves; }\n  limb { from = (5b, 0b, 5b); to = (5b, 7b, 5b); radius = 1; end_radius = 0; block = bark; }\n  place kit.${prefab} { at = (5b, 1b, 5b); rotate = 90; }\n  canopy { center = (5b, 8b, 5b); radii = (4, 3, 4); block = leaves; }\n}`,
   );
 }
 

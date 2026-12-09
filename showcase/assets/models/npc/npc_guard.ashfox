@@ -1,0 +1,104 @@
+ashfox 1
+// Town guard (medieval crowd): quilted gambeson and mail sleeves under a quartered civic tabard,
+// sword belt and kettle helm. Baked for BAT crowds at 15 fps.
+model npc_guard {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+  import "std/model/armor/helm" as helm;
+  import "merc_melee/merc_gear" as merc;
+
+  surface npc_guard_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#8a5d3f, #b4835e, #d6a982); skin_deep = (#6e4a32, #8a5d3f, #a8784f); hair = (#2e2018, #4a3426, #6a4c38);
+        mail = (#5b6169, #858d96, #b6bec7); mail_dark = (#4a5058, #687079, #8c959e); gambeson = (#6a5e48, #8e8064, #b2a484);
+        hose = (#26324a, #36466a, #4c5e8a); leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
+      }
+      chart pelvis box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail_dark; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = top; } }
+      chart waist box { fill = gambeson; roughness = 0.86; grain = cloth; pattern stripe { paint = gambeson; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = gambeson; roughness = 0.86; grain = cloth; pattern stripe { paint = gambeson; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.36; radius = 0.8u; } }
+      chart chest_detail box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart shoulder box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail_dark; axis = x; period = 2px; width = 1px; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail_dark; axis = x; period = 2px; width = 1px; } pattern border { paint = gambeson; width = 1px; edges = bottom; } }
+      chart forearm box { fill = leather; roughness = 0.74; grain = clustered; pattern stripe { paint = leather_dark; axis = y; period = 3px; width = 1px; } }
+      chart hand box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern gradient { to = leather_dark; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = leather_dark; roughness = 0.74; grain = clustered; }
+      chart thigh box { fill = hose; roughness = 0.90; grain = cloth; pattern stripe { paint = hose; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = hose; roughness = 0.90; grain = cloth; pattern gradient { to = hose; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart boot box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_guard_helm_skin: helm.HelmSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        steel = (#4a5058, #737b85, #aab2bc); rust = (#4e2b19, #7c4626, #a86a3e); mail = (#5b6169, #858d96, #b6bec7);
+        mail_dark = (#4a5058, #687079, #8c959e); leather = (#3f2518, #69402a, #95633f);
+      }
+      chart dome box { fill = steel; roughness = 0.40; metallic = 0.8; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.6u; } }
+      chart rim box { fill = steel; roughness = 0.40; metallic = 0.8; grain = brushed; pattern border { paint = rust; width = 1px; edges = bottom; } }
+      chart crest box { fill = steel; roughness = 0.40; metallic = 0.8; grain = brushed; pattern border { paint = mail; width = 1px; edges = top; } }
+      chart cheek box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail_dark; axis = y; period = 2px; width = 1px; } }
+      chart neck box { fill = mail; roughness = 0.46; metallic = 0.62; grain = clustered; pattern stripe { paint = mail_dark; axis = y; period = 2px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart visor box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = rust; width = 1px; edges = all; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_guard_garment_skin: gear.GuardTabardSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        civic = (#1e3260, #2c4a86, #4268ae); civic_deep = (#14223f, #1e3260, #2c4a86); saffron = (#8a6a1c, #bc922c, #e2bc54);
+        leather = (#3f2518, #69402a, #95633f); brass = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      chart tabard_front box { fill = civic; roughness = 0.90; grain = cloth; pattern gradient { to = civic_deep; axis = y; space = local; soft = 0.3; } pattern stripe { paint = saffron; axis = y; period = 8px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart tabard_back box { fill = civic; roughness = 0.90; grain = cloth; pattern gradient { to = civic_deep; axis = y; space = local; soft = 0.3; } pattern stripe { paint = saffron; axis = y; period = 8px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart shoulder_l box { fill = civic; roughness = 0.90; grain = cloth; pattern gradient { to = civic_deep; axis = y; space = local; soft = 0.3; } pattern stripe { paint = saffron; axis = y; period = 8px; width = 1px; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart tabard_hem box { fill = saffron; roughness = 0.90; grain = cloth; pattern border { paint = civic_deep; width = 1px; edges = all; } }
+      chart sword_belt box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = civic_deep; width = 1px; edges = all; } }
+      chart belt_buckle box { fill = brass; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart belt_pouch box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.26; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, npc.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_guard_body_skin; face_surf = heads.olive_face; }
+  use merc.KettleHelm as helm { skin = npc_guard_helm_skin; }
+  use gear.GuardTabard as garment { skin = npc_guard_garment_skin; }
+  connect body.head_wear -> helm.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.guard.greet"; speaker_name = "Town Guard"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

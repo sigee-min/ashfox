@@ -1,8 +1,4 @@
-import {
-  hasExactContractKeys,
-  isClosedContractRecord,
-  isDenseContractArray,
-} from '@ashfox/internal-contracts';
+import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import { type AuthoredAssetWorkspace, type WorkspaceFile } from './contract';
 import {
@@ -19,7 +15,7 @@ import {
 } from './limits';
 import { assertWellFormedSourceText, normalizeLogicalPath } from './path';
 import { readWorkspaceLock } from './lockSchema';
-import { readWorkspaceManifest } from './schema';
+import { contractListBudget, readContractList, readWorkspaceManifest } from './schema';
 import { validateWorkspaceContents } from './validation';
 
 type RecordValue = Readonly<Record<string, unknown>>;
@@ -79,21 +75,14 @@ const readWorkspaceFiles = (
   rawFiles: unknown,
   limits: WorkspaceLimits,
 ): WorkspaceReadResult<readonly WorkspaceFile[]> => {
-  if (!isDenseContractArray(rawFiles)) {
-    return failure('workspace.contract.array', 'workspace.files must be a dense array.');
-  }
-  if (rawFiles.length > limits.maxFiles) {
-    return failure(
-      'workspace.budget.files',
-      `Workspace contains more than ${limits.maxFiles} files.`,
-    );
-  }
-  const files: WorkspaceFile[] = [];
-  for (const item of rawFiles) {
-    const file = readWorkspaceFile(item, limits.maxPathCodeUnits);
-    if (!file.ok) return file;
-    files.push(file.value);
-  }
+  const parsed = readContractList(
+    rawFiles,
+    'workspace.files',
+    (item) => readWorkspaceFile(item, limits.maxPathCodeUnits),
+    contractListBudget(limits.maxFiles, 'files', limits),
+  );
+  if (!parsed.ok) return parsed;
+  const files = parsed.value;
   files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   return { ok: true, value: Object.freeze(files) };
 };
@@ -114,9 +103,9 @@ export const readAuthoredAssetWorkspace = (
   }
   const files = readWorkspaceFiles(value.files, limits);
   if (!files.ok) return files;
-  const manifest = readWorkspaceManifest(value.manifest);
+  const manifest = readWorkspaceManifest(value.manifest, limits);
   if (!manifest.ok) return manifest;
-  const lock = readWorkspaceLock(value.lock);
+  const lock = readWorkspaceLock(value.lock, limits);
   if (!lock.ok) return lock;
   const candidate: AuthoredAssetWorkspace = Object.freeze({
     files: files.value,

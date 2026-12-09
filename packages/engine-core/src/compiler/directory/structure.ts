@@ -11,6 +11,7 @@ import {
 } from '../../project/structure';
 import { countNonEmptySourceLines } from '../sourceLines';
 import {
+  compileStructureDesignVariants,
   compileStructureUnits,
   type StructureAuditEvaluator,
   type StructureProduct,
@@ -137,50 +138,73 @@ const assertModularStructureEntry = (
   }
 };
 
+interface DirectoryStructureResult {
+  readonly structure: StructureProduct;
+  /** Own `export design` variants keyed by design name (declaration order); empty without designs. */
+  readonly variants: Readonly<Record<string, StructureProduct>>;
+  readonly rootUnit: StructureSourceUnit;
+  readonly structurePaths: readonly string[];
+  readonly customPaths: readonly string[];
+}
+
+const createStructureGraphState = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  entryPath: string,
+  cache?: DirectoryWorkspaceCache,
+): StructureGraphState => ({
+  filesByPath,
+  entryPath,
+  units: new Map(),
+  parsedUnitCache: cache?.structureUnits ?? new Map(),
+  topKinds: cache?.topKinds ?? new Map(),
+  assetUnits: cache?.assetUnits ?? new Map(),
+  visiting: new Set(),
+  customModels: {},
+  modelCache: cache?.customModels ?? new Map(),
+  customModelPaths: new Set(),
+});
+
 export const compileDirectoryStructure = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   evaluateAudit: StructureAuditEvaluator,
   cache?: DirectoryWorkspaceCache,
-): {
-  readonly structure: StructureProduct;
-  readonly rootUnit: StructureSourceUnit;
-  readonly structurePaths: readonly string[];
-  readonly customPaths: readonly string[];
-} => {
+): DirectoryStructureResult => {
   const evaluatedGrids: Map<string, EvaluatedStructureResult> | undefined = cache?.evaluatedGrids;
-  const state: StructureGraphState = {
-    filesByPath,
-    entryPath,
-    units: new Map(),
-    parsedUnitCache: cache?.structureUnits ?? new Map(),
-    topKinds: cache?.topKinds ?? new Map(),
-    assetUnits: cache?.assetUnits ?? new Map(),
-    visiting: new Set(),
-    customModels: {},
-    modelCache: cache?.customModels ?? new Map(),
-    customModelPaths: new Set(),
-  };
+  const state = createStructureGraphState(filesByPath, entryPath, cache);
   visitStructureUnit(state, entryPath);
   const rootUnit = state.units.get(entryPath)!;
   assertModularStructureEntry(entryPath, filesByPath.get(entryPath)!.source, rootUnit);
   let hookPaths: readonly string[] = [];
+  const resolveHooks = (grid: StructureGrid): HooksDocument =>
+    resolveDirectoryStructureHooks(entryPath, filesByPath, grid, (paths) => {
+      hookPaths = paths;
+    });
+  const { units, customModels } = state;
   const structure = compileStructureUnits(
     entryPath,
-    state.units,
-    state.customModels,
+    units,
+    customModels,
     relativePath,
     evaluateAudit,
     evaluatedGrids,
-    (grid) =>
-      resolveDirectoryStructureHooks(entryPath, filesByPath, grid, (paths) => {
-        hookPaths = paths;
-      }),
+    resolveHooks,
     cache?.tileTextures,
+  );
+  const variants = Object.fromEntries(
+    compileStructureDesignVariants(
+      entryPath,
+      units,
+      customModels,
+      relativePath,
+      evaluateAudit,
+      resolveHooks,
+    ),
   );
   const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));
   return {
     structure,
+    variants,
     rootUnit,
     structurePaths: [...new Set([...state.units.keys(), ...hookSet])],
     customPaths: [...state.customModelPaths],

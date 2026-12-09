@@ -9,6 +9,7 @@ import {
   evaluateAssetQuality,
   evaluateGlbPerformance,
   rasterizeTexture,
+  structurePerformanceKind,
   type AuditReport,
 } from '@ashfox/engine-core';
 import type { Prepared } from './contract';
@@ -65,7 +66,11 @@ const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
 
 const inspectStructurePerformance = (
   structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
-) => evaluateGlbPerformance(buildStructureGlbBytes(structure), 'structure');
+) =>
+  evaluateGlbPerformance(
+    buildStructureGlbBytes(structure),
+    structurePerformanceKind(structure.grid.auditProfile),
+  );
 
 const buildModelInspectFields = async (
   asset: Prepared,

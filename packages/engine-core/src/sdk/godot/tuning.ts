@@ -35,6 +35,7 @@ export const buildGodotSkyDefines = (): string =>
     ['ASHFOX_SKY_CLOUD_SPEED_X', f(A.cloudSpeedX)],
     ['ASHFOX_SKY_CLOUD_SPEED_Z', f(A.cloudSpeedZ)],
     ['ASHFOX_SKY_CLOUD_WARM_TOP_MIX', f(A.cloudWarmTopMix)],
+    ['ASHFOX_SKY_CLOUD_SHADE_MIX', f(A.cloudShadeMix)],
     ['ASHFOX_SKY_CLOUD_LAYER2_SCALE', f(A.cloudLayer2Scale)],
     ['ASHFOX_SKY_CLOUD_SPEED_X2', f(A.cloudSpeedX * 1.45)],
     ['ASHFOX_SKY_CLOUD_SPEED_Z2', f(A.cloudSpeedZ * 0.8)],

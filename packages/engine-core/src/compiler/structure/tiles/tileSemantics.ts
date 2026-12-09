@@ -7,6 +7,7 @@ import {
   synthesizeProceduralStructureTile,
 } from '../../../textures/procedural/structure';
 import type { PlayableCollider } from '../contract';
+import { TREE_LEAF_BLOCKS } from './treeBlocks';
 
 type StructureMaterialClass =
   | 'metal'
@@ -33,6 +34,8 @@ interface TileSemantics {
 }
 
 type Row = readonly [StructureMaterialClass, NormalPatternKind, SurfaceMaterial];
+
+const LEAF_SEMANTICS: Row = ['stone', 'none', 'foliage'];
 
 const ROWS: Readonly<Record<string, Row>> = {
   stone: ['stone', 'none', 'stone'],
@@ -75,6 +78,10 @@ const ROWS: Readonly<Record<string, Row>> = {
   palm_log_side: ['wood', 'plank', 'wood'],
   spruce_log_side: ['wood', 'plank', 'wood'],
   dark_oak_log_side: ['wood', 'plank', 'wood'],
+  pine_bark_side: ['wood', 'plank', 'wood'],
+  willow_bark_side: ['wood', 'plank', 'wood'],
+  cherry_bark_side: ['wood', 'plank', 'wood'],
+  deadwood_bark_side: ['wood', 'plank', 'wood'],
   oak_log_top: ['wood', 'plank', 'wood'],
   spruce_log_top: ['wood', 'plank', 'wood'],
   dark_oak_log_top: ['wood', 'plank', 'wood'],
@@ -106,6 +113,7 @@ const ROWS: Readonly<Record<string, Row>> = {
   grass_side: ['stone', 'none', 'foliage'],
   hay_side: ['stone', 'none', 'foliage'],
   leaves: ['stone', 'none', 'foliage'],
+  ...Object.fromEntries(TREE_LEAF_BLOCKS.map((b) => [b.tile, LEAF_SEMANTICS])),
   iron_block: ['brushed_metal', 'seam', 'metal'],
   gold_block: ['brushed_metal', 'seam', 'metal'],
   iron_door: ['brushed_metal', 'seam', 'metal'],

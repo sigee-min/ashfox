@@ -1,0 +1,169 @@
+ashfox 1
+// Silver birch (Betula pendula): slender single-block white stems, a small buried root plate,
+// light upswept branches and narrow oval cutout crowns open enough to see the sky through.
+structure silver_birch {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5407;
+  size = (13b, 16b, 13b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `slender` design. Stem `a` rises from the root through its bend to
+  // `(ax, ay, az)`; limb `b` starts at `(bsx, bsy, bsz)` (from the ground as a second stem in
+  // `twin_stem`); twigs `p`/`q` leave the stem bend. X/Z values are offsets from the root.
+  params {
+    cx = 6;
+    cz = 6;
+    ax = 0;
+    ay = 12;
+    az = 0;
+    mx = 0;
+    my = 7;
+    mz = 1;
+    bsx = 0;
+    bsy = 8;
+    bsz = 0;
+    bx = -1;
+    by = 12;
+    bz = 1;
+    bmx = -1;
+    bmy = 10;
+    bmz = 1;
+    px = 1;
+    py = 10;
+    pz = -1;
+    qx = -1;
+    qy = 9;
+    qz = -2;
+    a_r = 2;
+    a_ry = 3;
+    b_r = 1;
+    p_r = 2;
+    q_r = 1;
+    lobe_ry = 2;
+  }
+
+  export design slender {}
+
+  export design twin_stem {
+    ax = -1;
+    ay = 12;
+    az = 0;
+    mx = -1;
+    my = 6;
+    mz = 0;
+    bsx = 1;
+    bsy = -1;
+    bsz = 0;
+    bx = 2;
+    by = 11;
+    bz = 1;
+    bmx = 2;
+    bmy = 5;
+    bmz = 0;
+    px = -2;
+    py = 9;
+    pz = 1;
+    qx = 2;
+    qy = 8;
+    qz = -1;
+    a_r = 2;
+    a_ry = 3;
+    b_r = 2;
+    p_r = 1;
+    q_r = 1;
+    lobe_ry = 2;
+  }
+
+  export design leaning {
+    ax = 3;
+    ay = 11;
+    az = 1;
+    mx = 1;
+    my = 5;
+    mz = 0;
+    bsx = 2;
+    bsy = 8;
+    bsz = 0;
+    bx = 1;
+    by = 11;
+    bz = -2;
+    bmx = 1;
+    bmy = 10;
+    bmz = -1;
+    px = 3;
+    py = 8;
+    pz = 2;
+    qx = 3;
+    qy = 9;
+    qz = -2;
+    a_r = 2;
+    a_ry = 2;
+    b_r = 2;
+    p_r = 1;
+    q_r = 2;
+    lobe_ry = 2;
+  }
+
+  export design grove_tall {
+    ax = 0;
+    ay = 12;
+    az = -1;
+    mx = 1;
+    my = 8;
+    mz = 0;
+    bsx = 1;
+    bsy = 9;
+    bsz = 0;
+    bx = 1;
+    by = 11;
+    bz = 1;
+    bmx = 2;
+    bmy = 10;
+    bmz = 0;
+    px = -1;
+    py = 12;
+    pz = 1;
+    qx = 0;
+    qy = 11;
+    qz = -2;
+    a_r = 2;
+    a_ry = 3;
+    b_r = 2;
+    p_r = 1;
+    q_r = 1;
+    lobe_ry = 2;
+  }
+
+  palette {
+    bark = tree.Birch.bark;
+    leaves = tree.Birch.leaves;
+  }
+
+  // Narrow oval crown lobes.
+  canopy { center = (cx + ax, ay, cz + az); radii = (a_r, a_ry, a_r); block = leaves; density = 74; hollow = 70; }
+  canopy { center = (cx + bx, by, cz + bz); radii = (b_r, a_ry, b_r); block = leaves; density = 74; hollow = 70; }
+  canopy { center = (cx + px, py, cz + pz); radii = (p_r, lobe_ry, p_r); block = leaves; density = 72; hollow = 55; }
+  canopy { center = (cx + qx, qy, cz + qz); radii = (q_r, lobe_ry, q_r); block = leaves; density = 72; hollow = 55; }
+
+  // Stem, root plate and shallow surface flare.
+  limb { from = (cx, -2b, cz); to = (cx + ax, ay + 1, cz + az); mid = (cx + mx, my, cz + mz); radius = 0; block = bark; }
+  limb { from = (cx, 0b, cz); to = (cx + 2, -2b, cz + 1); radius = 0; block = bark; }
+  limb { from = (cx, 0b, cz); to = (cx - 2, -2b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 0b, cz); to = (cx + 1, -1b, cz - 2); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx - 2, 0b, cz + 1); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx + 1, 0b, cz + 2); radius = 0; block = bark; }
+
+  // Second stem or upper limb, and upswept twigs.
+  limb { from = (cx + bsx, bsy, cz + bsz); to = (cx + bx, by + 1, cz + bz); mid = (cx + bmx, bmy, cz + bmz); radius = 0; block = bark; }
+  limb { from = (cx + mx, my, cz + mz); to = (cx + px, py, cz + pz); radius = 0; block = bark; }
+  limb { from = (cx + mx, my, cz + mz); to = (cx + qx, qy, cz + qz); radius = 0; block = bark; }
+}

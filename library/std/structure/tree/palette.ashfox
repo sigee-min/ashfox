@@ -1,0 +1,64 @@
+ashfox 1
+module palette {
+  export design Oak {
+    bark: string = "minecraft:oak_log";
+    leaves: string = "minecraft:oak_leaves";
+    heartwood: string = "minecraft:dark_oak_log";
+  }
+
+  export design Spruce {
+    bark: string = "minecraft:spruce_log";
+    leaves: string = "minecraft:conifer_leaves";
+    snow: string = "minecraft:spruce_snow_leaves";
+  }
+
+  export design Pine {
+    bark: string = "minecraft:pine_log";
+    leaves: string = "minecraft:conifer_leaves";
+  }
+
+  export design Birch {
+    bark: string = "minecraft:birch_log";
+    leaves: string = "minecraft:birch_leaves";
+    autumn: string = "minecraft:ginkgo_gold_leaves";
+  }
+
+  export design Willow {
+    bark: string = "minecraft:willow_log";
+    leaves: string = "minecraft:willow_leaves";
+  }
+
+  export design Snag {
+    bark: string = "minecraft:deadwood_log";
+  }
+
+  export design Orchard {
+    bark: string = "minecraft:dark_oak_log";
+    leaves: string = "minecraft:berry_leaves";
+  }
+
+  export design Blossom {
+    bark: string = "minecraft:cherry_log";
+    leaves: string = "minecraft:sakura_leaves";
+    autumn: string = "minecraft:maple_autumn_leaves";
+  }
+
+  export design Savanna {
+    bark: string = "minecraft:dark_oak_log";
+    leaves: string = "minecraft:acacia_leaves";
+    tall: string = "minecraft:cypress_leaves";
+  }
+
+  export design Street {
+    bark: string = "minecraft:oak_log";
+    leaves: string = "minecraft:linden_urban_leaves";
+  }
+
+  export design Accent {
+    larch: string = "minecraft:larch_gold_leaves";
+    moss: string = "minecraft:moss_vine_leaves";
+    palm_bark: string = "minecraft:palm_log";
+    palm: string = "minecraft:palm_leaves";
+    shrub: string = "minecraft:shrub_leaves";
+  }
+}

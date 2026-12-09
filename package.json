@@ -26,6 +26,7 @@
     "test:cli:capture": "npm --workspace @ashfox/cli run test:capture",
     "test:site": "node scripts/docs/build.js && ASHFOX_USE_PREBUILT_DOCS=1 npm --workspace @ashfox/site run test && node scripts/docs/test.js",
     "test:skill": "node scripts/skill/test.js",
+    "check:sdk-parity": "node scripts/quality/sdkParity.js",
     "quality:check": "node scripts/quality/runParallelChecks.js quality",
     "quality:pr": "node scripts/quality/prCheck.js",
     "quality:products": "node scripts/quality/products.test.js && node scripts/quality/products.js",

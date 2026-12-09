@@ -1,3 +1,4 @@
+import { LEAF_STRUCTURE_SAMPLERS } from './leafStructureTiles';
 import type { StructureTileFn } from './structureBase';
 import {
   sampleAnodizedMetal,
@@ -72,6 +73,7 @@ import {
   sampleBirchLogSide,
   sampleBirchPlanks,
   sampleBookshelf,
+  sampleCherryBarkSide,
   sampleCherryPlanks,
   sampleChest,
   sampleCraftingSide,
@@ -79,6 +81,7 @@ import {
   sampleDarkOakLogSide,
   sampleDarkOakLogTop,
   sampleDarkOakPlanks,
+  sampleDeadwoodBarkSide,
   sampleLadder,
   sampleOakDoor,
   sampleOakLogSide,
@@ -86,12 +89,14 @@ import {
   sampleOakPlanks,
   sampleOakTrapdoor,
   samplePalmLogSide,
+  samplePineBarkSide,
   sampleSpruceDoor,
   sampleSpruceLogSide,
   sampleSpruceLogTop,
   sampleSprucePlanks,
   sampleSpruceTrapdoor,
   sampleTimberTrim,
+  sampleWillowBarkSide,
 } from './structureWood';
 
 interface StructureTileSpec {
@@ -153,6 +158,10 @@ const RAW_SPECS: Readonly<Record<string, SpecTuple>> = {
   palm_log_side: spec(samplePalmLogSide, 0, 1.05, 1.1),
   spruce_log_side: spec(sampleSpruceLogSide, 0, 1.1, 1.15),
   dark_oak_log_side: spec(sampleDarkOakLogSide, 0, 1.1, 1.15),
+  pine_bark_side: spec(samplePineBarkSide, 0, 1.1, 1.15),
+  willow_bark_side: spec(sampleWillowBarkSide, 0, 1.15, 1.2),
+  cherry_bark_side: spec(sampleCherryBarkSide, 0, 1.0, 1.0),
+  deadwood_bark_side: spec(sampleDeadwoodBarkSide, 0, 1.1, 1.15),
   oak_log_top: spec(sampleOakLogTop, 0, 0.95, 0.9, true),
   spruce_log_top: spec(sampleSpruceLogTop, 0, 0.95, 0.9, true),
   dark_oak_log_top: spec(sampleDarkOakLogTop, 0, 0.95, 0.9, true),
@@ -210,6 +219,12 @@ const RAW_SPECS: Readonly<Record<string, SpecTuple>> = {
   scifi_led_cyan: spec(sampleEmissivePanel('#4ce8ff', '#2c323b', true), 0.2, 0.5, 0.3, true),
   scifi_led_magenta: spec(sampleEmissivePanel('#ff4cd6', '#2c323b', true), 0.2, 0.5, 0.3, true),
   scifi_led_amber: spec(sampleEmissivePanel('#ffaa38', '#2c323b', true), 0.2, 0.5, 0.3, true),
+  ...Object.fromEntries(
+    Object.entries(LEAF_STRUCTURE_SAMPLERS).map(([id, sample]) => [
+      id,
+      spec(sample, 0, 0.6, 0.4, true),
+    ]),
+  ),
 };
 
 export const STRUCTURE_TILE_SPECS: Readonly<Record<string, StructureTileSpec>> = Object.fromEntries(

@@ -1,4 +1,5 @@
 import { FNV1A_OFFSET, nextPow2 } from '@ashfox/internal-contracts';
+import { quantizeUnitByte } from './unitByte';
 
 export interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
@@ -8,6 +9,7 @@ export interface WeldMeshInput {
   readonly waterDepth?: ArrayLike<number>;
   readonly waterCascade?: ArrayLike<number>;
   readonly skyAccess?: ArrayLike<number>;
+  readonly skyExposure?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -28,6 +30,7 @@ interface WeldedMeshResult {
   readonly waterDepth?: ArrayLike<number>;
   readonly waterCascade?: ArrayLike<number>;
   readonly skyAccess?: ArrayLike<number>;
+  readonly skyExposure?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -122,6 +125,7 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
     [input.waterDepth, n, 'WeldMeshInput waterDepth must match SCALAR vertex count.'],
     [input.waterCascade, n * 3, 'WeldMeshInput waterCascade must match VEC3 vertex count.'],
     [input.skyAccess, n, 'WeldMeshInput skyAccess must match SCALAR vertex count.'],
+    [input.skyExposure, n, 'WeldMeshInput skyExposure must match SCALAR vertex count.'],
     [input.tangents, n * 4, 'WeldMeshInput tangents must match VEC4 vertex count.'],
     [input.weights, n * 4, 'WeldMeshInput weights must match VEC4 vertex count.'],
   ];
@@ -144,7 +148,8 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   if (input.uv1) h = hashSlice(h, input.uv1, v * 2, 2);
   if (input.waterDepth) h = hashFloat(h, input.waterDepth[v]!);
   if (input.waterCascade) h = hashSlice(h, input.waterCascade, v * 3, 3);
-  if (input.skyAccess) h = hashFloat(h, input.skyAccess[v]!);
+  if (input.skyAccess) h = mixWord(h, quantizeUnitByte(input.skyAccess[v]!));
+  if (input.skyExposure) h = mixWord(h, quantizeUnitByte(input.skyExposure[v]!));
   if (input.colors && layout.colorStride > 0) {
     h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
@@ -196,6 +201,10 @@ const optionalSliceEq = (
   stride: number,
 ): boolean => !arr || sliceEq(arr, a * stride, b * stride, stride);
 
+/** Unit-byte streams compare at their encoded `0..255` level, matching the glTF accessor. */
+const unitByteEq = (arr: ArrayLike<number> | undefined, a: number, b: number): boolean =>
+  !arr || quantizeUnitByte(arr[a]!) === quantizeUnitByte(arr[b]!);
+
 const verticesEqual = (
   input: WeldMeshInput,
   layout: AttributeLayout,
@@ -208,7 +217,8 @@ const verticesEqual = (
   optionalSliceEq(input.uv1, a, b, 2) &&
   optionalSliceEq(input.waterDepth, a, b, 1) &&
   optionalSliceEq(input.waterCascade, a, b, 3) &&
-  optionalSliceEq(input.skyAccess, a, b, 1) &&
+  unitByteEq(input.skyAccess, a, b) &&
+  unitByteEq(input.skyExposure, a, b) &&
   (layout.colorStride === 0 || optionalSliceEq(input.colors, a, b, layout.colorStride)) &&
   tangentAndSkinEqual(input, layout, a, b);
 
@@ -377,6 +387,7 @@ const buildUnchangedResult = (
   ...(input.waterDepth ? { waterDepth: input.waterDepth } : {}),
   ...(input.waterCascade ? { waterCascade: input.waterCascade } : {}),
   ...(input.skyAccess ? { skyAccess: input.skyAccess } : {}),
+  ...(input.skyExposure ? { skyExposure: input.skyExposure } : {}),
   ...(input.colors && layout.colorStride > 0 ? { colors: input.colors } : {}),
   ...(input.tangents ? { tangents: input.tangents } : {}),
   ...(input.joints && layout.jointStride > 0 ? { joints: input.joints } : {}),
@@ -414,6 +425,9 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
       : {}),
     ...(input.skyAccess
       ? { skyAccess: copyStridedFloat64(input.skyAccess, order, outVerts, 1) }
+      : {}),
+    ...(input.skyExposure
+      ? { skyExposure: copyStridedFloat64(input.skyExposure, order, outVerts, 1) }
       : {}),
     ...(input.colors && layout.colorStride > 0
       ? {

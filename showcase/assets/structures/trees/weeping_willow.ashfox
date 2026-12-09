@@ -1,0 +1,173 @@
+ashfox 1
+// Weeping willow (Salix babylonica): a short buttressed bole splitting into arching boughs
+// under a broad low dome whose rim curtains hang toward the bank, with mossy hanging lobes.
+structure weeping_willow {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5501;
+  size = (19b, 14b, 19b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `weeping_wide` design. Boughs `a`/`b` leave the fork at `th`; bough
+  // `c` starts at `(c_sx, c_sy, c_sz)` (low on the bole as a split stem in `gnarled_bank`).
+  // The dome sits at `(d_x, d_y, d_z)`; `droop` sets its curtain length.
+  params {
+    cx = 9;
+    cz = 9;
+    th = 5;
+    lean_x = 0;
+    lean_z = 0;
+    bend_x = 0;
+    bend_z = 0;
+    a_x = 5;
+    a_y = 8;
+    a_z = 1;
+    a_mx = 2;
+    a_my = 9;
+    a_mz = 0;
+    a_r = 2;
+    b_x = -4;
+    b_y = 8;
+    b_z = -3;
+    b_mx = -2;
+    b_my = 9;
+    b_mz = -1;
+    b_r = 2;
+    c_sx = 0;
+    c_sy = 5;
+    c_sz = 0;
+    c_x = -1;
+    c_y = 8;
+    c_z = 5;
+    c_mx = 0;
+    c_my = 9;
+    c_mz = 2;
+    c_r = 2;
+    d_x = 0;
+    d_y = 9;
+    d_z = 0;
+    d_rx = 6;
+    d_ry = 3;
+    d_rz = 6;
+    droop = 5;
+    lobe_droop = 4;
+    tx = cx + lean_x;
+    tz = cz + lean_z;
+  }
+
+  export design weeping_wide {}
+
+  export design river_arch {
+    th = 5;
+    lean_x = 3;
+    lean_z = 0;
+    bend_x = 1;
+    bend_z = 0;
+    a_x = 4;
+    a_y = 7;
+    a_z = 0;
+    a_mx = 2;
+    a_my = 9;
+    a_mz = 0;
+    a_r = 2;
+    b_x = -3;
+    b_y = 9;
+    b_z = -3;
+    b_mx = -1;
+    b_my = 9;
+    b_mz = -1;
+    b_r = 2;
+    c_sx = 1;
+    c_sy = 4;
+    c_sz = 0;
+    c_x = 1;
+    c_y = 8;
+    c_z = 4;
+    c_mx = 1;
+    c_my = 9;
+    c_mz = 2;
+    c_r = 2;
+    d_x = 2;
+    d_y = 9;
+    d_z = 0;
+    d_rx = 6;
+    d_ry = 3;
+    d_rz = 5;
+    droop = 5;
+    lobe_droop = 4;
+  }
+
+  export design gnarled_bank {
+    th = 5;
+    lean_x = 1;
+    lean_z = -1;
+    bend_x = -1;
+    bend_z = 0;
+    a_x = 4;
+    a_y = 7;
+    a_z = -2;
+    a_mx = 3;
+    a_my = 5;
+    a_mz = -1;
+    a_r = 2;
+    b_x = -1;
+    b_y = 9;
+    b_z = -4;
+    b_mx = 0;
+    b_my = 7;
+    b_mz = -2;
+    b_r = 2;
+    c_sx = 0;
+    c_sy = 4;
+    c_sz = 0;
+    c_x = -4;
+    c_y = 7;
+    c_z = 3;
+    c_mx = -2;
+    c_my = 6;
+    c_mz = 1;
+    c_r = 2;
+    d_x = -1;
+    d_y = 8;
+    d_z = 0;
+    d_rx = 5;
+    d_ry = 3;
+    d_rz = 6;
+    droop = 4;
+    lobe_droop = 3;
+  }
+
+  palette {
+    bark = tree.Willow.bark;
+    leaves = tree.Willow.leaves;
+    moss = tree.Accent.moss;
+  }
+
+  // Weeping dome and hanging lobes at the bough tips.
+  canopy { center = (cx + d_x, d_y, cz + d_z); radii = (d_rx, d_ry, d_rz); block = leaves; density = 72; hollow = 80; droop = droop; }
+  canopy { center = (tx + a_x, a_y, tz + a_z); radii = (a_r, 2, a_r); block = moss; density = 64; hollow = 30; droop = lobe_droop; }
+  canopy { center = (tx + b_x, b_y, tz + b_z); radii = (b_r, 2, b_r); block = leaves; density = 70; hollow = 30; droop = lobe_droop; }
+  canopy { center = (cx + c_x, c_y, cz + c_z); radii = (c_r, 2, c_r); block = moss; density = 64; hollow = 30; droop = lobe_droop; }
+
+  // Buttressed bole with root anchors.
+  limb { from = (cx, -2b, cz); to = (tx, th, tz); mid = (cx + bend_x, 2b, cz + bend_z); radius = 1; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx + 3, -2b, cz + 2); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx - 3, -2b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 3, 0b, cz - 1); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx - 3, 0b, cz + 1); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx, 0b, cz + 3); radius = 0; block = bark; }
+
+  // Arching boughs: up through the elbow, then out and down to the hanging lobes.
+  limb { from = (tx, th, tz); to = (tx + a_x, a_y + 1, tz + a_z); mid = (tx + a_mx, a_my, tz + a_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (tx, th, tz); to = (tx + b_x, b_y + 1, tz + b_z); mid = (tx + b_mx, b_my, tz + b_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx + c_sx, c_sy, cz + c_sz); to = (cx + c_x, c_y + 1, cz + c_z); mid = (cx + c_mx, c_my, cz + c_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (tx, th, tz); to = (cx + d_x, d_y + 1, cz + d_z); radius = 1; end_radius = 0; block = bark; }
+}

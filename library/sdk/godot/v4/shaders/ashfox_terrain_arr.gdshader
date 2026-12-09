@@ -63,16 +63,56 @@ float ashfox_compute_sub_sky_access(vec3 wp) {
 	return clamp(exp(-min_d / 11.0), 0.03, 1.0);
 }
 
-float ashfox_cell_hash(vec2 c) {
-	return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453123);
+// @ashfox:generated-start terrainPom
+// Generated from library/sdk/shader-core/terrainPom.core.glsl (gdshader); do not edit.
+// Terrain macro variation: vertex-hoisted 24m/96m value noise shared by every terrain-array path.
+float ashfoxCellHash(vec2 c) {
+  return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
-float ashfox_smooth_noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 fr = fract(p);
-	vec2 u = fr * fr * (3.0 - 2.0 * fr);
-	return mix(mix(ashfox_cell_hash(i), ashfox_cell_hash(i + vec2(1.0, 0.0)), u.x), mix(ashfox_cell_hash(i + vec2(0.0, 1.0)), ashfox_cell_hash(i + vec2(1.0, 1.0)), u.x), u.y);
+float ashfoxSmoothNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = ashfoxCellHash(i);
+  float b = ashfoxCellHash(i + vec2(1.0, 0.0));
+  float c = ashfoxCellHash(i + vec2(0.0, 1.0));
+  float d = ashfoxCellHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
+
+float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
+  float m24 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
+  float m96 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
+  return clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+}
+// @ashfox:generated-end terrainPom
+
+// @ashfox:generated-start aerial
+// Generated from library/sdk/shader-core/aerial.core.glsl (gdshader); do not edit.
+// Aerial perspective. Sky access is cave-only: it darkens aerial haze, never gates rain.
+float ashfoxAerialMiePhase(float sunDot) {
+  float m2 = sunDot * sunDot;
+  float m4 = m2 * m2;
+  float m8 = m4 * m4;
+  return m4 * 0.42 + m8 * m8 * m8 * 0.38;
+}
+
+float ashfoxAerialSubMix(float skyAccess, float cameraSubterranean) {
+  return clamp(max(1.0 - skyAccess, cameraSubterranean * 0.85), 0.0, 1.0);
+}
+
+vec3 ashfoxAerialSubShadow(vec3 scatter, float subMix) {
+  return mix(scatter, vec3(0.0024, 0.0034, 0.0056), subMix);
+}
+
+// Terrain-array mid/far scatter palette (Godot 4, Unity 6) with the sun Mie lobe.
+vec3 ashfoxAerialTerrainScatter(vec3 zenith, vec3 horizon, vec3 fogColor, vec3 sunColor, float sunDot, float farMix) {
+  vec3 midSteel = mix(zenith * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
+  vec3 farHaze = mix(mix(vec3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
+  return mix(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+}
+// @ashfox:generated-end aerial
 
 void vertex() {
 	UV *= uv_scale;
@@ -100,9 +140,7 @@ void vertex() {
 	v_view_t = normalize((VIEW_MATRIX * vec4(voxel_t, 0.0)).xyz);
 	v_view_b = normalize((VIEW_MATRIX * vec4(voxel_b, 0.0)).xyz);
 
-	float m24 = ashfox_smooth_noise(world_pos.xz / max(macro_scales.x, 1.0) + world_pos.y * 0.015) * 2.0 - 1.0;
-	float m96 = ashfox_smooth_noise(world_pos.xz / max(macro_scales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
-	vAshfoxMacroVal = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+	vAshfoxMacroVal = ashfoxMacroValue(world_pos, macro_scales);
 
 	float sky_access = ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
@@ -111,18 +149,10 @@ void vertex() {
 	float far_mix = smoothstep(210.0, 860.0, dist);
 	float fog_den = max(fog_density, 0.0);
 	float rayleigh_t = clamp(1.0 - exp(-max(dist - 36.0, 0.0) * fog_den * 1.15), 0.0, 0.88) * fg_clear * 0.88;
-	vec3 mid_steel = mix(sky_color * 1.12, mix(vec3(0.46, 0.62, 0.82), horizon_color, 0.28), 0.54);
-	vec3 far_haze = mix(mix(vec3(0.58, 0.74, 0.92), horizon_color, 0.65), fog_color, 0.42);
-	vec3 scatter_col = mix(mid_steel, far_haze, far_mix);
-	float m = max(dot(-wv, normalize(sun_dir)), 0.0);
-	float m2 = m * m;
-	float m4 = m2 * m2;
-	float m8 = m4 * m4;
-	float m24 = m8 * m8 * m8;
-	scatter_col += sun_color * (m4 * 0.42 + m24 * 0.38) * 0.28 * far_mix;
-	vec3 sub_shadow = vec3(0.0024, 0.0034, 0.0056);
-	float sub_mix = clamp(max(1.0 - sky_access, camera_subterranean_factor * 0.85), 0.0, 1.0);
-	scatter_col = mix(scatter_col, sub_shadow, sub_mix);
+	float sun_dot = max(dot(-wv, normalize(sun_dir)), 0.0);
+	vec3 scatter_col = ashfoxAerialTerrainScatter(sky_color, horizon_color, fog_color, sun_color, sun_dot, far_mix);
+	float sub_mix = ashfoxAerialSubMix(sky_access, camera_subterranean_factor);
+	scatter_col = ashfoxAerialSubShadow(scatter_col, sub_mix);
 	float fog_d = dist * fog_den;
 	float exp_fog = 1.0 - exp(-(fog_d * fog_d));
 	float sub_fog = sub_mix * smoothstep(8.0, 52.0, dist);

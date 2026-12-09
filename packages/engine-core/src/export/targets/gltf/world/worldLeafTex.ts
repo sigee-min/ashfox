@@ -21,7 +21,7 @@ const getLeafAtlasPng = createLazyValue<Uint8Array>(() => {
   return encodeCanonicalPng(createCanonicalTextureRaster(atlas.width, atlas.height, atlas.rgba));
 });
 
-/** Cached 64x32 (4x2 of 16x16) pixel-art cutout leaf block atlas PNG (`chunks/textures/leaf_base.png`). */
+/** Cached 64x64 (4x4 of 16x16) pixel-art cutout leaf block atlas PNG (`chunks/textures/leaf_base.png`). */
 export const buildLeafAtlasPng = (): Uint8Array => getLeafAtlasPng();
 
 const UV_EPS_U = 0.05 / LEAF_ATLAS_W;

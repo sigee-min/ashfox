@@ -11,19 +11,44 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                               |
 | -------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `role`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
 - `size = (9b, 13b, 9b);`: integer voxel dimensions (`1b..96b`, total volume `<= 131072`).
-- `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21).
+- `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21). Declare it at most once per structure.
+- `origin_y = -2;`: integer `-96b..0b` grid floor below ground. Author `y = origin_y` maps to the grid floor, so buried roots and basements sit under `y = 0` (floors with a negative `y` lower it further).
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
 
 ### Structure role
 
-`role` tells worlds what a building is for. It is optional and takes one of `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate` or `camp`. Settlements use it to choose the building's district, lot and yard, and to decide whether it may repeat as [infill](worlds.md#settlement-layout). A structure without a role is never repeated.
+`role` tells worlds what a building is for. It is optional and takes one of `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp` or `tree`. Settlements use it to choose the building's district, lot and yard, and to decide whether it may repeat as [infill](worlds.md#settlement-layout). A structure without a role is never repeated.
+
+### Tree structures
+
+`role = tree` marks a pure-voxel block-structure tree. Trees use the `tree` audit profile instead of the building profile: blank wall and gable, enclosure, interior, watertightness and facade checks never run. Its hard gates are `visible_geometry`, `tree_grounded` (bark at the authored ground plane `y = 0`, even when `origin_y` buries roots below it), `tree_trunk_mass`, `tree_canopy` (only an all-`deadwood_log` snag may be leafless), `tree_species_states` (only species bark logs, species leaves and `minecraft:vine`) and `tree_connected` (`>= 95%` of voxels connect to the bark touching authored `y = 0`). The `architecture` pillar scores tree anatomy (crown mass, root flare, stature) and `craft` scores canopy silhouette and species variety.
+
+Species bark logs are `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_log`, `palm_log`, `pine_log`, `willow_log`, `cherry_log` and `deadwood_log`. Cutout leaves are `minecraft:<species>_leaves` for every leaf species (`oak`, `birch`, `conifer`, `palm`, `shrub`, `berry`, `willow`, `sakura`, `maple_autumn`, `spruce_snow`, `larch_gold`, `linden_urban`, `cypress`, `acacia`, `moss_vine`, `ginkgo_gold`) plus `spruce_leaves`. Leaves sample the same 16x16 pixels as the world `leaf_base.png` atlas, so a standalone tree GLB matches in-world foliage. Default Java `.nbt` output writes the closest vanilla block for Ashfox-only species (for example `willow_log` as `minecraft:mangrove_log`, `palm_leaves` as `minecraft:jungle_leaves`) and keeps block state properties.
+
+Every own `export design` of a structure is a variant: its fields (including imported `alias.Design.field` values) override params of the same name, and derived params are recomputed in order. Workspace compilation exposes each design (for example `young` and `mature` growth stages) as its own deterministic structure product under `variants.<design>`.
+
+The showcase tree catalog authors one structure per species at `assets/structures/<structureRef>.ashfox` (for example `trees/english_oak`, with designs such as `mature`, `spreading` and `grand_oak`). The engine `TreeSpeciesMeta` registry is the only authority for each species' design names and its real-world height, crown spread, trunk section and canopy clearance bounds. Because designs only override params, a design that drops a canopy (for example a bare snag in a species with a leafy design) folds it into a one-voxel crown inside the buried root collar and lets a later trunk `limb` overwrite it, so the tree stays leafless.
+
+```text
+structure oak_sapling {
+  import "std/structure/tree/anatomy" as anatomy;
+  import "std/structure/tree/palette" as tree;
+  role = tree; origin_y = -2; density = 1; seed = 4127; size = (15b, 15b, 15b);
+  params { trunk_h = 7; crown_r = 4; crown_y = trunk_h + 1; }
+  export design young { trunk_h: int = 5; crown_r: int = 3; }
+  palette { bark = tree.Oak.bark; leaves = tree.Oak.leaves; }
+  limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
+  place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
+  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
+}
+```
 
 ## Palette, material mixes, and custom models
 
@@ -38,6 +63,7 @@ palette {
 ```
 
 - Every state uses `namespace:block_id[key=value,...]` syntax. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
+- `key = alias.Design.field;` takes a block state from an imported `export design` string field (for example `"std/structure/tree/palette"`).
 - `mix("block" * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
 - `asset(alias, "fallback")` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.
 - Block names must be in the closed structure block catalog. Any other name, including every `mix` option and `asset` fallback, fails with `structure.unknown-block` and a nearest-name suggestion; Ashfox never guesses a substitute block.
@@ -59,8 +85,12 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `zone id [: std.courtyard] { … }`                                                                                                                        | Record semantic circulation or courtyard enclosure regions                                                                                                                  |
 | `for i in start..end { … }`                                                                                                                              | Deterministic compile-time loop unrolling (`<= 128` iterations, depth `<= 3`) with `${i}` interpolation and `(expr)b` integer math                                          |
 | `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | Low-level voxel, repeat/mirror, and prefab placement ops                                                                                                                    |
+| `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | Tapered integer trunk/bough/root segment (`radius 0..12`), curved through an optional `mid` point that the limb always passes through; every point must lie inside the grid; bark logs without `axis` follow the segment                              |
+| `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                |
 
 ## Interior architecture, props, and lighting
+
+Each `interior` accepts at most one block of each kind: `dna`, `architecture`, `lighting`, and `sun_shaft`. Volumes, groups, props, drapery, and stories can repeat.
 
 Nest `interior { … }` directly inside a `room` block to compose genre-coherent interiors in `1/16` sub-voxel space without stair/slab furniture hacks:
 
@@ -197,4 +227,4 @@ npx --no-install ashfox render --view cutaway showcase/assets/structures/tavern.
 npx --no-install ashfox build showcase/.ashfoxworkspace --json
 ```
 
-Built-in `"std/structure/..."` architecture (`medieval`) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.
+Built-in `"std/structure/..."` architecture (`medieval`), tree (`tree/palette` species bark/leaf designs, `tree/anatomy` oak-bark `RootFlare`, `ButtressFlare`, `Bough` and `Twig` prefabs) and modular dungeon (`dungeon/corridor`, `dungeon/chamber`, `dungeon/trap_gate` with `TrapPlate` hook) modules are available via `ashfox library std list structure`. Standalone `ashfox build` honors declared `outputs = [...];` (or `outputs { ... }`) and defaults to producing `.nbt` (`java_structure`) plus `1 block = 1.0m` `.glb` and `.structure.json` (`PlayableStructureMeta` colliders, semantic zones, lights, sockets, and interactables) from the same `.ashfox` source. GLB builds apply hidden-face and trim strip culling, sub-voxel atlas batching, GPU instancing (`EXT_mesh_gpu_instancing`) for repeated custom props, and 3-tier semantic LOD (`_LOD0`, `_LOD1` simplified envelope `<= 25%` tris, `<= 60%` for `role = tree` cutout crowns, `_LOD2` single-draw vertex-color horizon hull with `extras.ashfoxTier` and `extras.ashfoxLod`). Structures target `<= 18` draw calls / `<= 18,000` tris / `<= 350 KB` (`<= 28` draw calls / `<= 45,000` tris / `<= 1.1 MB` for `compound`). Every non-tree structure must pass six hard gates (`visible_geometry`, `ground_contact`, `structural_continuity`, `playable_circulation`, `weatherproof_enclosure`, `valid_minecraft_ids`) and score `>= 75/100` (`>= 85` `excellent`) across four pillars (`architecture`, `facade`, `interior`, `craft`). Declare `preview exterior { sheet = exterior; }`, `preview cutaway { sheet = cutaway; }`, or `preview interior { sheet = interior; }` to inspect architectural elevations, per-floor horizontal cuts, and room-centered eye-level views. Unused palette keys, unused imports, or unused private prefabs are rejected at compile time.
