@@ -19,7 +19,7 @@ import { distToPlacementBox } from './footprint';
 import { isVillageOrBuildingLandUse, landUseAt, scatterPropRadius } from './landUse';
 import { hash2d, sampleVoxelColumnElevation } from './noise';
 import {
-  TREE_PALETTE_ASSET,
+  classifyTreeAsset,
   isTreeAsset,
   pickTreePaletteSpecies,
   type TreeSpeciesId,
@@ -418,7 +418,7 @@ export const generateWorldScatter = (
       rule,
       propRadius: scatterPropRadius(rule.asset),
       blockStamped: isBlockStampedScatterAsset(rule.asset),
-      ...(rule.asset === TREE_PALETTE_ASSET ? { palette: treeSpecies } : {}),
+      ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       source,
       settlements,
       roads,

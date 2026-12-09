@@ -256,9 +256,30 @@ const bareAssetId = (asset: string): string => asset.slice(asset.lastIndexOf('/'
 export const resolveTreeAsset = (asset: string): TreeAssetRef | null =>
   TREE_ASSET_REFS.get(bareAssetId(asset)) ?? null;
 
+/** How world tree stamping reads one asset id (any `pkg/` prefix stripped). */
+type TreeAssetClass =
+  | { readonly kind: 'species'; readonly ref: TreeAssetRef }
+  | { readonly kind: 'palette' }
+  | { readonly kind: 'unknown_tree'; readonly id: string }
+  | { readonly kind: 'none' };
+
+/**
+ * The one tree asset classifier: a catalog species id or alias, the `wild_tree` biome palette,
+ * any other `*_tree` id (never stampable), or a non-tree asset.
+ */
+export const classifyTreeAsset = (asset: string): TreeAssetClass => {
+  const id = bareAssetId(asset);
+  const ref = TREE_ASSET_REFS.get(id);
+  if (ref) return { kind: 'species', ref };
+  if (id === TREE_PALETTE_ASSET) return { kind: 'palette' };
+  return id.endsWith('_tree') ? { kind: 'unknown_tree', id } : { kind: 'none' };
+};
+
 /** True for every asset world tree stamping owns: species ids, aliases and the biome palette. */
-export const isTreeAsset = (asset: string): boolean =>
-  resolveTreeAsset(asset) !== null || bareAssetId(asset) === TREE_PALETTE_ASSET;
+export const isTreeAsset = (asset: string): boolean => {
+  const { kind } = classifyTreeAsset(asset);
+  return kind === 'species' || kind === 'palette';
+};
 
 /**
  * Deterministic biome palette pick: draws one of `available` species weighted by its
@@ -290,5 +311,5 @@ const PALETTE_CROWN_RADIUS_M =
 export const treeCrownRadiusM = (asset: string): number | null => {
   const ref = resolveTreeAsset(asset);
   if (ref) return TREE_SPECIES_META[ref.speciesId].maxSpreadM / 2;
-  return bareAssetId(asset) === TREE_PALETTE_ASSET ? PALETTE_CROWN_RADIUS_M : null;
+  return classifyTreeAsset(asset).kind === 'palette' ? PALETTE_CROWN_RADIUS_M : null;
 };

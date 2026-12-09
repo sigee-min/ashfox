@@ -9,71 +9,101 @@ import {
   TREE_PALETTE_ASSET,
   TREE_SPECIES_IDS,
   TREE_SPECIES_META,
-  resolveTreeAsset,
+  classifyTreeAsset,
   type TreeSpeciesId,
 } from './treeCatalog';
 import type { WorldTreeCatalog } from './treeVariant';
 
-/** An authored `scatter` / `poi` asset reference the tree import check reads. */
+/** One authored tree asset reference: a `scatter` rule (with its biomes) or a `poi`. */
 interface TreeAssetUse {
   readonly kind: 'scatter' | 'poi';
   readonly name: string;
   readonly asset: string;
   readonly biomes: readonly WorldScatterBiome[];
-  readonly span: SourceSpan;
 }
+
+/** The `world.import` expected / actual / candidates triple of an unstampable tree use. */
+interface TreeUseDiagnostic {
+  readonly expected: string;
+  readonly actual: string;
+  readonly candidates?: readonly string[];
+}
+
+/**
+ * Either the imported species a tree use can stamp, or the diagnostic explaining why it can
+ * stamp none; `null` for a non-tree asset.
+ */
+type TreeUseResolution =
+  | { readonly species: readonly TreeSpeciesId[] }
+  | { readonly diagnostic: TreeUseDiagnostic }
+  | null;
 
 const importHint = (id: TreeSpeciesId): string =>
   `add import "../structures/${TREE_SPECIES_META[id].structureRef}.ashfox" as ${id}`;
 
-const bareAssetId = (asset: string): string => asset.slice(asset.lastIndexOf('/') + 1);
-
-const paletteGrows = (
+const paletteSpecies = (
   biomes: readonly WorldScatterBiome[],
   available: readonly TreeSpeciesId[],
-): boolean => {
+): readonly TreeSpeciesId[] => {
   const listed = biomes.includes('any') ? WORLD_BIOME_IDS : biomes;
-  return available.some((id) =>
+  return available.filter((id) =>
     listed.some((biome) => biome !== 'any' && (TREE_SPECIES_META[id].biomeWeights[biome] ?? 0) > 0),
   );
 };
 
-const checkTreeAssetUse = (
+/**
+ * The one tree use resolver: a species id or alias resolves to its species only when imported;
+ * the `wild_tree` palette (scatter only) to the imported species growing in its biomes; any
+ * other `*_tree` id never resolves.
+ */
+const resolveTreeUse = (
   use: TreeAssetUse,
+  available: readonly TreeSpeciesId[],
+): TreeUseResolution => {
+  const where = `${use.kind} ${use.name} asset ${use.asset}`;
+  const cls = classifyTreeAsset(use.asset);
+  if (cls.kind === 'none') return null;
+  if (cls.kind === 'species') {
+    const id = cls.ref.speciesId;
+    if (available.includes(id)) return { species: [id] };
+    return {
+      diagnostic: {
+        expected: `${where} to resolve through an imported tree species (${importHint(id)})`,
+        actual: `${id} not imported`,
+      },
+    };
+  }
+  if (cls.kind === 'palette') {
+    const species = use.kind === 'scatter' ? paletteSpecies(use.biomes, available) : [];
+    if (species.length > 0) return { species };
+    return {
+      diagnostic: {
+        expected: `${where} to draw from imported tree species growing in ${use.biomes.join(', ')}`,
+        actual:
+          available.length > 0 ? `imported ${available.join(', ')}` : 'no tree species imported',
+        candidates: TREE_SPECIES_IDS,
+      },
+    };
+  }
+  return {
+    diagnostic: {
+      expected: `${where} to name a catalog tree species, a species asset alias or ${TREE_PALETTE_ASSET}`,
+      actual: `unknown tree asset ${cls.id}`,
+      candidates: [...TREE_SPECIES_IDS, TREE_PALETTE_ASSET],
+    },
+  };
+};
+
+const assertTreeUse = (
+  use: TreeAssetUse,
+  span: SourceSpan,
   available: readonly TreeSpeciesId[],
   file: string,
 ): void => {
-  const where = `${use.kind} ${use.name} asset ${use.asset}`;
-  const ref = resolveTreeAsset(use.asset);
-  if (ref) {
-    if (available.includes(ref.speciesId)) return;
-    failWorldImport(
-      file,
-      use.span,
-      `${where} to resolve through an imported tree species (${importHint(ref.speciesId)})`,
-      `${ref.speciesId} not imported`,
-    );
-  }
-  const bare = bareAssetId(use.asset);
-  if (bare === TREE_PALETTE_ASSET) {
-    if (use.kind === 'scatter' && paletteGrows(use.biomes, available)) return;
-    failWorldImport(
-      file,
-      use.span,
-      `${where} to draw from imported tree species growing in ${use.biomes.join(', ')}`,
-      available.length > 0 ? `imported ${available.join(', ')}` : 'no tree species imported',
-      [...TREE_SPECIES_IDS],
-    );
-  }
-  if (bare.endsWith('_tree')) {
-    failWorldImport(
-      file,
-      use.span,
-      `${where} to name a catalog tree species, a species asset alias or ${TREE_PALETTE_ASSET}`,
-      `unknown tree asset ${bare}`,
-      [...TREE_SPECIES_IDS, TREE_PALETTE_ASSET],
-    );
-  }
+  const resolved = resolveTreeUse(use, available);
+  if (!resolved || !('diagnostic' in resolved)) return;
+  const { expected, actual, candidates } = resolved.diagnostic;
+  failWorldImport(file, span, expected, actual, candidates ? [...candidates] : undefined);
 };
 
 /**
@@ -88,9 +118,9 @@ export const assertWorldTreeImports = (
 ): void => {
   const available = TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined);
   for (const s of source.scatters) {
-    checkTreeAssetUse({ kind: 'scatter', ...s }, available, file);
+    assertTreeUse({ kind: 'scatter', ...s }, s.span, available, file);
   }
   for (const p of source.pois) {
-    checkTreeAssetUse({ kind: 'poi', ...p, biomes: [] }, available, file);
+    assertTreeUse({ kind: 'poi', ...p, biomes: [] }, p.span, available, file);
   }
 };
