@@ -11,6 +11,7 @@ import type {
   WorldVillageSpec,
 } from './contract';
 import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
+import { WORLD_SETTLEMENT_RADIUS_MAX } from './limits';
 import { parseBuildingsBlock } from './parseVillage';
 import {
   collectWorldProps,
@@ -171,6 +172,19 @@ const TIER_DEFAULT_RADIUS: Readonly<Record<WorldSettlementTier, number>> = {
   metropolis: 92,
 };
 
+const readSettlementRadius = (expr: AshfoxExpr, file: string): number => {
+  const radius = readPositiveNum(expr, file, 'settlement radius');
+  if (radius > WORLD_SETTLEMENT_RADIUS_MAX) {
+    return failWorld(
+      file,
+      expr.span,
+      `settlement radius <= ${WORLD_SETTLEMENT_RADIUS_MAX}`,
+      String(radius),
+    );
+  }
+  return radius;
+};
+
 const parseSettlementVillage = (
   exprs: ReadonlyMap<string, AshfoxExpr>,
   hasBuildingsBlock: boolean,
@@ -220,8 +234,8 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
   const tierRadius = TIER_DEFAULT_RADIUS[village?.tier ?? 'hamlet'];
   const defaultRadius = village ? Math.max(tierRadius, 16 + buildings.length * 3) : 48;
   const radius = exprs.has('radius')
-    ? readPositiveNum(exprs.get('radius')!, file, 'settlement radius')
-    : defaultRadius;
+    ? readSettlementRadius(exprs.get('radius')!, file)
+    : Math.min(defaultRadius, WORLD_SETTLEMENT_RADIUS_MAX);
   const flatProps = flattenBlock
     ? collectWorldProps(flattenBlock, file, FLATTEN_KEYS).exprs
     : new Map<string, AshfoxExpr>();

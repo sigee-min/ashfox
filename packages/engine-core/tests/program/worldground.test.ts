@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import type { VillageTerrainEnv, Xz } from '../../src/compiler/world/village/contract';
+import { openGroundPoints } from '../../src/compiler/world/village/groundSearch';
+import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
+import type { SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_SETTLEMENT_RADIUS_MAX } from '../../src/project/world/limits';
+import { testWorldStructures } from '../support/world';
+
+const file = 'ground.ashfox';
+const world = (radius: number, x: number) => `ashfox 1
+world probe {
+  import "../hut.ashfox" as hut;
+  terrain { size = 64u; }
+  settlement hamlet {
+    at = (${x}, 0);
+    radius = ${radius}u;
+    buildings { hut as home { facing = east; } }
+  }
+}`;
+
+assert.throws(
+  () => parseWorldSource(world(WORLD_SETTLEMENT_RADIUS_MAX + 1, 0), file),
+  (error: unknown) =>
+    error instanceof WorldInputError &&
+    error.detail.code === 'world.syntax' &&
+    error.detail.expected === `settlement radius <= ${WORLD_SETTLEMENT_RADIUS_MAX}` &&
+    error.diagnostics[0]?.location?.line === 7,
+);
+
+// The bounded row merge preserves the previous stable sort, including exact score ties.
+const at: Xz = [25.4, -2.2];
+const plaza: Xz = [22, 2];
+const reference: Xz[] = [];
+for (let z = -22; z <= 18; z += 1) {
+  for (let x = 5; x <= 32; x += 1) reference.push([x, z]);
+}
+const score = ([x, z]: Xz) => Math.hypot(x - plaza[0], z - plaza[1]);
+reference.sort((a, b) => score(a) - score(b));
+assert.deepEqual([...openGroundPoints(at, 20.5, plaza, 64)], reference);
+
+const planOnFlatGround = (radius: number, x: number) => {
+  const source = parseWorldSource(world(radius, x), file);
+  const spec = source.settlements[0]!;
+  const size = source.terrain.size;
+  const gridSize = size + 1;
+  const count = gridSize ** 2;
+  const heights = new Float32Array(count).fill(20);
+  const env: VillageTerrainEnv = {
+    size,
+    gridSize,
+    cellSize: 1,
+    seaLevel: 0,
+    heights,
+    baseHeights: heights,
+    riverMask: new Float32Array(count),
+    waterLevel: new Float32Array(count),
+    roadMask: new Float32Array(count),
+    roadSurface: new Uint8Array(count),
+    lockedPads: new Uint8Array(count),
+  };
+  const center: Xz = [x, 0];
+  const ctx: SitePlanCtx = {
+    spec,
+    env,
+    regime: 'rural',
+    plazaCenter: center,
+    plazaRadius: 5,
+    plazaElevation: 20,
+    zoning: {
+      env,
+      center,
+      plazaRadius: 5,
+      plazaElevation: 20,
+      radius,
+      tier: 'hamlet',
+      plan: 'crossroads',
+      regime: 'rural',
+      waterEdges: [],
+    },
+    gradeAt: () => 20,
+    streetLevelsOf: () => [],
+    edges: [],
+    entries: [],
+    parcels: [],
+    prior: [],
+    keepouts: [],
+    corridors: [],
+    anchors: [],
+  };
+  const catalog = testWorldStructures(source, { hut: [4, 5, 2] }, { hut: 'dwelling' });
+  assert.equal(
+    placeRequestedBuildings(ctx, catalog, file, 'last', () => {}),
+    null,
+  );
+  assert.equal(ctx.parcels[0]?.streetId, 'green');
+  return ctx.entries[0]?.placement.position;
+};
+
+// With neither plaza nor frontage sites, the largest allowed radius still picks the same
+// nearest valid open-ground site as a bounded request, on either side of the terrain.
+for (const x of [-27, 27]) {
+  const nearest = [x - Math.sign(x) * 8, 20, 0];
+  assert.deepEqual(planOnFlatGround(20, x), nearest);
+  assert.deepEqual(planOnFlatGround(WORLD_SETTLEMENT_RADIUS_MAX, x), nearest);
+}
