@@ -99,6 +99,39 @@ export const sampleDarkOakLogSide = sampleLogSide(
   5479,
 );
 
+/** Scots pine: deep cinnamon-orange plated bark. */
+export const samplePineBarkSide = sampleLogSide(
+  hex('#4a2614'),
+  hex('#7a3f20'),
+  hex('#a35a30'),
+  5519,
+);
+/** Weeping willow: grey-brown, deeply furrowed ridged bark. */
+export const sampleWillowBarkSide = sampleLogSide(
+  hex('#2e2820'),
+  hex('#4c4334'),
+  hex('#6a604c'),
+  5527,
+);
+/** Silver-grey bleached alpine snag deadwood with weathered checking. */
+export const sampleDeadwoodBarkSide = sampleLogSide(
+  hex('#5a5650'),
+  hex('#8a857c'),
+  hex('#b4aea2'),
+  5531,
+);
+
+/** Glossy red-brown cherry bark with horizontal lenticel bands. */
+export const sampleCherryBarkSide: StructureTileFn = (u, v, seed) => {
+  const sOff = (seed % 37) * 0.017;
+  const streak = periodicFbm2(u + sOff, v, 4, 16, 2, 5539);
+  const band = Math.sin((v * 10 + streak * 0.6) * Math.PI * 2) * 0.5 + 0.5;
+  const lenticel = smoothstep(0.78, 0.96, band) * smoothstep(0.35, 0.6, streak);
+  const base = mixRgb(hex('#4a1f18'), hex('#6e3226'), clamp01(0.4 + streak * 0.6));
+  const rgb = mixRgb(base, hex('#9a6a52'), lenticel);
+  return texel(rgb, clamp01(0.3 + streak * 0.4 - lenticel * 0.2), lerp(0.62, 0.86, lenticel));
+};
+
 /** Chalk-white birch bark with dark horizontal lenticels and papery peel lines. */
 export const sampleBirchLogSide: StructureTileFn = (u, v, seed) => {
   const sOff = (seed % 37) * 0.019;

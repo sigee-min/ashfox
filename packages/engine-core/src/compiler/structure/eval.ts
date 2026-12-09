@@ -19,6 +19,7 @@ import { isOctagonOutside, isOctagonPerimeter } from './ops/octagon';
 import { ARCH_OP_HANDLERS } from './ops/opsArch';
 import { computeStaircaseGeometry } from './ops/staircase';
 import { TRANSFORM_OP_HANDLERS } from './ops/opsTransform';
+import { TREE_OP_HANDLERS } from './ops/opsTree';
 import { VOXEL_OP_HANDLERS } from './ops/opsVoxel';
 import { resolveOpeningConnections, resolveRoomEnclosure, solveBlockConnections } from './solver';
 import { resolveStructureUnitDesigns } from './designResolve';
@@ -37,6 +38,7 @@ const STRUCTURE_OP_HANDLERS: Readonly<Record<StructureOp['op'], StructureOpHandl
     ...VOXEL_OP_HANDLERS,
     ...ARCH_OP_HANDLERS,
     ...TRANSFORM_OP_HANDLERS,
+    ...TREE_OP_HANDLERS,
   });
 
 const recordStairMeta = (
@@ -160,10 +162,12 @@ const attachGridExtras = (
   stairs: readonly StructureStairMeta[],
   { intentionalBreaches: breaches, chimneyTops }: EvalState,
   originY: number,
+  root: StructureSourceUnit,
 ): EvaluatedStructureResult['grid'] => {
   return {
     ...baseGrid,
     ...(originY < 0 ? { originY } : {}),
+    ...(root.role === 'tree' ? { auditProfile: 'tree' as const } : {}),
     ...(stairs.length > 0 ? { stairs } : {}),
     ...(breaches.length > 0 ? { intentionalBreaches: breaches } : {}),
     ...(chimneyTops.length > 0 ? { chimneyTops } : {}),
@@ -171,7 +175,7 @@ const attachGridExtras = (
 };
 
 const scanMinOriginY = (root: StructureSourceUnit, rootPath: string): number => {
-  let minY = 0;
+  let minY = root.originY ?? 0;
   for (const op of root.ops) {
     if (op.op === 'floor') {
       const y = evaluateScalarInt(op.y, root.params, rootPath);
@@ -230,7 +234,7 @@ const finalizeEvalResult = (
     placements,
     interiors.length > 0 ? interiors : undefined,
   );
-  const grid = attachGridExtras(baseGrid, stairs, state, originY);
+  const grid = attachGridExtras(baseGrid, stairs, state, originY, root);
   return {
     grid,
     prefabUses: state.prefabUses,

@@ -858,6 +858,10 @@
           {
             "name": "modern_transit_hub",
             "path": "modern_transit_hub.ashfox"
+          },
+          {
+            "name": "oak_sapling",
+            "path": "oak_sapling.ashfox"
           }
         ],
         "modules": [],

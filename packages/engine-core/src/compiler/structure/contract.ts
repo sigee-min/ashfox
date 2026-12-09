@@ -125,6 +125,8 @@ export interface StructureGrid {
   readonly size: IntVec3;
   /** Signed ground-relative Y origin (`< 0` when structure includes subterranean basement floors). */
   readonly originY?: number;
+  /** Audit profile selected by the structure role (`tree` skips building-only checks). */
+  readonly auditProfile?: StructureAuditProfile;
   /** Distinct canonical block states; index 0 is always "minecraft:air". */
   readonly states: readonly string[];
   /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
@@ -279,9 +281,12 @@ export interface StructureAuditMetrics {
   readonly semanticRatio: number;
 }
 
+/** Non-default structure audit profiles; absent means the building `structure` profile. */
+export type StructureAuditProfile = 'tree';
+
 export interface StructureAuditReport {
   readonly schemaVersion: 1;
-  readonly profile: 'structure';
+  readonly profile: 'structure' | StructureAuditProfile;
   readonly threshold: number;
   readonly passed: boolean;
   readonly score: number;

@@ -21,6 +21,7 @@ import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import {
   DEFAULT_DATA_VERSION,
   DEFAULT_STRUCTURE_DENSITY,
+  MAX_STRUCTURE_DIM,
   STRUCTURE_BOUNDS_EXPECTED,
   STRUCTURE_ROLES,
   StructureInputError,
@@ -33,6 +34,7 @@ import {
   type StructureParamValue,
   type StructurePrefab,
   type StructureRole,
+  type StructureScalarExpr,
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
@@ -48,6 +50,7 @@ interface StructureDraft {
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   readonly params: Record<string, StructureParamValue>;
+  readonly paramSources: Record<string, StructureScalarExpr>;
   readonly designs: Record<string, Record<string, StructureParamValue>>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly designChecks: Record<string, readonly DesignCheck[]>;
@@ -59,6 +62,7 @@ interface StructureDraft {
   seed: number | null;
   size: IntVec3 | null;
   role: StructureRole | null;
+  originY: number | null;
   dataVersion: number;
 }
 
@@ -126,6 +130,15 @@ const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry 
   return failAst(file, expr.span, 'minecraft state, mix(...), or asset(...)', expr.kind);
 };
 
+/** `alias.Design.field` over an imported alias; palettes resolve it to a block state later. */
+const isDesignRef = (
+  expr: AshfoxExpr,
+  draft: StructureDraft,
+): expr is Extract<AshfoxExpr, { kind: 'path' }> =>
+  expr.kind === 'path' &&
+  expr.value.split('.').length === 3 &&
+  draft.aliases.has(expr.value.split('.')[0]!);
+
 const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
   for (const stmt of block.statements) {
     if (stmt.kind !== 'assign')
@@ -134,7 +147,9 @@ const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (stmt.path in draft.palette) {
       return failAst(draft.file, stmt.span, `unique palette key ${stmt.path}`, stmt.path);
     }
-    draft.palette[stmt.path] = readPaletteExpr(stmt.value, draft.file);
+    draft.palette[stmt.path] = isDesignRef(stmt.value, draft)
+      ? { kind: 'block', state: stmt.value.value }
+      : readPaletteExpr(stmt.value, draft.file);
   }
 };
 
@@ -149,13 +164,12 @@ const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
     if (
       stmt.value.kind === 'string' ||
       stmt.value.kind === 'boolean' ||
-      (stmt.value.kind === 'path' &&
-        stmt.value.value.split('.').length === 3 &&
-        draft.aliases.has(stmt.value.value.split('.')[0]!))
+      isDesignRef(stmt.value, draft)
     ) {
       draft.params[stmt.path] = stmt.value.value;
     } else {
       const scalar = exprToScalar(stmt.value, draft.file);
+      draft.paramSources[stmt.path] = scalar;
       draft.params[stmt.path] = evaluateScalarExpr(scalar, draft.params, draft.file, 'params');
     }
   }
@@ -209,6 +223,15 @@ const SCALAR_HANDLERS: Readonly<
     if (draft.role !== null) failAst(draft.file, stmt.span, 'single role', stmt.path);
     draft.role = readStructureRole(stmt.value, draft.file);
   },
+  origin_y: (stmt, draft) => {
+    if (draft.kind !== 'structure') failAst(draft.file, stmt.span, 'origin_y on a structure', '');
+    if (draft.originY !== null) failAst(draft.file, stmt.span, 'single origin_y', stmt.path);
+    const val = exprToNumber(stmt.value, draft.file);
+    if (!Number.isSafeInteger(val) || val > 0 || val < -MAX_STRUCTURE_DIM) {
+      failAst(draft.file, stmt.span, `integer origin_y in -${MAX_STRUCTURE_DIM}b..0b`, String(val));
+    }
+    draft.originY = val;
+  },
   data_version: (stmt, draft) => {
     const val = exprToNumber(stmt.value, draft.file);
     if (!Number.isSafeInteger(val)) failAst(draft.file, stmt.span, 'integer data_version', '');
@@ -222,7 +245,7 @@ const readScalarAssign = (stmt: AshfoxAssignStmt, draft: StructureDraft): void =
     failAst(
       draft.file,
       stmt.span,
-      'size, density, seed, role, data_version, or outputs',
+      'size, density, seed, role, origin_y, data_version, or outputs',
       stmt.path,
       [...Object.keys(SCALAR_HANDLERS), 'outputs'],
     );
@@ -336,6 +359,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   outputs: [],
   previews: [],
   params: {},
+  paramSources: {},
   designs: {},
   rawDesigns: {},
   designChecks: {},
@@ -347,6 +371,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   seed: null,
   size: null,
   role: null,
+  originY: null,
   dataVersion: DEFAULT_DATA_VERSION,
 });
 
@@ -383,6 +408,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     outputs: draft.outputs,
     previews: draft.previews,
     params: draft.params,
+    ...(Object.keys(draft.paramSources).length > 0 ? { paramSources: draft.paramSources } : {}),
     ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     ...(Object.keys(draft.rawDesigns).length > 0 ? { rawDesigns: draft.rawDesigns } : {}),
     ...(Object.keys(draft.designChecks).length > 0 ? { designChecks: draft.designChecks } : {}),
@@ -390,6 +416,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     seed: draft.seed ?? 1,
     size: draft.size,
     ...(draft.role !== null ? { role: draft.role } : {}),
+    ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
     dataVersion: draft.dataVersion,
     palette: draft.palette,
     prefabs: draft.prefabs,

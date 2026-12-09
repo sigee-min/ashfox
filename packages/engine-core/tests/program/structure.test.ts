@@ -334,7 +334,8 @@ const testCanonicalWorkspaceShowcases = (): void => {
     assert.deepEqual(weak, [], product.entry.entryName);
     assert.ok(product.structure.bakedMesh.batches.length > 0);
     assert.ok(product.structure.playableMeta.colliders.length > 0);
-    assert.ok(product.structure.playableMeta.zones.length > 0);
+    const isTree = product.structure.audit.profile === 'tree';
+    assert.ok(isTree || product.structure.playableMeta.zones.length > 0);
   }
   const byName = new Map(structs.map((p) => [p.entry.entryName, p] as const));
   for (const k of ['tavern', 'blacksmith', 'timber_house']) {

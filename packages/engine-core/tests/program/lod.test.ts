@@ -77,7 +77,12 @@ const testStructureThreeTierLod = async (): Promise<void> => {
     const t2 = triCountOf(lod2.batches);
 
     assert.equal(lod1.trimCount, 0, `${product.entry.entryName} LOD1 must omit trims`);
-    assert.ok(t1 > 0 && t1 <= t0 * 0.25, `${product.entry.entryName} LOD1 ${t1}/${t0} > 25%`);
+    // Organic tree crowns cannot greedy-merge like flat walls; their LOD1 budget is foliage-aware.
+    const lod1Budget = s.grid.auditProfile === 'tree' ? 0.6 : 0.25;
+    assert.ok(
+      t1 > 0 && t1 <= t0 * lod1Budget,
+      `${product.entry.entryName} LOD1 ${t1}/${t0} > ${lod1Budget * 100}%`,
+    );
     assert.equal(lod2.batches.length, 1, `${product.entry.entryName} LOD2 must merge to 1 batch`);
     assert.equal(lod2.batches[0]!.layer, 'opaque');
     assert.equal(lod2.batches[0]!.textureId, '');

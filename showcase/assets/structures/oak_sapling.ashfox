@@ -1,0 +1,36 @@
+ashfox 1
+// Young English oak: buried root flare, tapered bough, hollow cutout crown, two growth designs.
+structure oak_sapling {
+  import "std/structure/tree/anatomy" as anatomy;
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 4127;
+  size = (15b, 15b, 15b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  params {
+    trunk_h = 7;
+    crown_r = 4;
+    crown_y = trunk_h + 1;
+  }
+
+  export design young { trunk_h: int = 5; crown_r: int = 3; }
+  export design mature { trunk_h: int = 7; crown_r: int = 4; }
+
+  palette {
+    bark = tree.Oak.bark;
+    leaves = tree.Oak.leaves;
+  }
+
+  limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
+  place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
+  place anatomy.Bough { at = (7b, 3b, 7b); rotate = 90; }
+  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
+}

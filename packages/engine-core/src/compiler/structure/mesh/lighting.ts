@@ -2,6 +2,7 @@ import type { CompiledModel } from '../../../model/compiled';
 import type { CubeFaceDirection } from '../../../model/scene';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { BlockDescriptor } from '../tiles/blocks';
+import { isFoliageTile } from '../tiles/treeBlocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
@@ -147,7 +148,7 @@ const seedSkyColumn = (ctx: SkyCtx, x: number, z: number): void => {
     const idx = (y * d + z) * w + x;
     const v = ctx.grid.voxels[idx]!;
     if (v > 0 && ctx.grid.customTags[idx] === null && ctx.descs[v]!.solidOpaque) break;
-    if (v > 0 && ctx.descs[v]!.top === 'leaves') light = Math.max(64, light - 56);
+    if (v > 0 && isFoliageTile(ctx.descs[v]!.top)) light = Math.max(64, light - 56);
     ctx.sky[idx] = light;
     enqueueRing(ctx.ring, idx);
   }

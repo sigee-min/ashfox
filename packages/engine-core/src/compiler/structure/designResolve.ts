@@ -2,9 +2,15 @@ import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
 import type {
   StructureOp,
+  StructurePaletteEntry,
   StructureParamValue,
   StructureSourceUnit,
 } from '../../project/structure/contract';
+import {
+  formatBlockState,
+  isValidMinecraftState,
+  parseBlockState,
+} from '../../project/structure/state';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
 import { failEval } from './weather/weathering';
 
@@ -109,6 +115,32 @@ const resolveValue = (
   return out;
 };
 
+/** Palette design references must land on a valid block state (canonicalised). */
+const resolvePaletteDesigns = (
+  unit: StructureSourceUnit,
+  ownerPath: string,
+  designs: DesignMap,
+  usedImports: Map<string, Set<string>>,
+): StructureSourceUnit['palette'] => {
+  const out: Record<string, StructurePaletteEntry> = {};
+  for (const [key, entry] of Object.entries(unit.palette)) {
+    if (entry.kind !== 'block' || isValidMinecraftState(entry.state)) {
+      out[key] = entry;
+      continue;
+    }
+    const value = lookupDesignStr(entry.state, ownerPath, designs, usedImports);
+    if (typeof value !== 'string' || !isValidMinecraftState(value)) {
+      return failEval(
+        ownerPath,
+        'structure.syntax',
+        `palette "${key}" design reference "${entry.state}" is not a minecraft block state`,
+      );
+    }
+    out[key] = { kind: 'block', state: formatBlockState(parseBlockState(value)) };
+  }
+  return out;
+};
+
 const validateResolvedOps = (ops: readonly StructureOp[], ownerPath: string): void => {
   for (const op of ops) {
     if (op.op === 'roof' && !ROOF_STYLES.has(op.style)) {
@@ -130,6 +162,7 @@ export const resolveStructureUnitDesigns = (
   const next = new Map<string, StructureSourceUnit>();
   for (const [filePath, unit] of units) {
     const designs = buildUnitDesigns(filePath, units, loweredDesigns, relative);
+    const palette = resolvePaletteDesigns(unit, filePath, designs, usedImports);
     if (designs.size === 0) {
       validateResolvedOps(unit.ops, filePath);
       for (const prefab of unit.prefabs) validateResolvedOps(prefab.ops, filePath);
@@ -147,7 +180,7 @@ export const resolveStructureUnitDesigns = (
       validateResolvedOps(prefabOps, filePath);
       return { ...prefab, ops: prefabOps };
     });
-    next.set(filePath, { ...unit, params, ops, prefabs });
+    next.set(filePath, { ...unit, params, palette, ops, prefabs });
   }
   return next;
 };

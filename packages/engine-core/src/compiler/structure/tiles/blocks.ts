@@ -2,6 +2,7 @@ import { parseBlockState } from '../../../project/structure/state';
 import type { PlayableInteractable } from '../contract';
 import { derivePhysicsFlags, type BlockPhysicsFlags } from './passability';
 import { tileSemantics, type SurfaceMaterial } from './tileSemantics';
+import { TREE_BARK_BLOCKS, TREE_LEAF_BLOCKS } from './treeBlocks';
 
 export type BlockShapeKind =
   | 'air'
@@ -174,15 +175,6 @@ const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:spruce_planks': full('spruce_planks'),
   'minecraft:dark_oak_planks': full('dark_oak_planks'),
   'minecraft:birch_planks': full('birch_planks'),
-  'minecraft:oak_log': full('oak_log_top', 'oak_log_side', undefined, undefined, LOG),
-  'minecraft:spruce_log': full('spruce_log_top', 'spruce_log_side', undefined, undefined, LOG),
-  'minecraft:dark_oak_log': full(
-    'dark_oak_log_top',
-    'dark_oak_log_side',
-    undefined,
-    undefined,
-    LOG,
-  ),
   'minecraft:stripped_oak_log': full('oak_log_top', 'oak_planks', undefined, undefined, LOG),
   'minecraft:stripped_spruce_log': full(
     'spruce_log_top',
@@ -386,14 +378,6 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:green_carpet': shapeBlock('carpet', 'carpet_moss', FURNITURE),
   'minecraft:dirt': full('dirt'),
   'minecraft:grass_block': full('grass_top', 'grass_side', 'dirt'),
-  'minecraft:oak_leaves': full('leaves', 'leaves', 'leaves', 'leaves', {
-    layer: 'cutout',
-    solidOpaque: false,
-  }),
-  'minecraft:spruce_leaves': full('leaves', 'leaves', 'leaves', 'leaves', {
-    layer: 'cutout',
-    solidOpaque: false,
-  }),
   'minecraft:hay_block': full('hay_side', undefined, undefined, undefined, { pillar: true }),
 };
 
@@ -431,6 +415,14 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:red_banner': shapeBlock('chain', 'carpet_red', { passable: true }),
 };
 
+const LEAF: BlockExtra = { layer: 'cutout', solidOpaque: false };
+
+/** Species bark logs (opaque pillars) and `leaf_base.png` species cutout leaves. */
+const TREE_CATALOG: Readonly<Record<string, BlockDescriptor>> = Object.fromEntries([
+  ...TREE_BARK_BLOCKS.map((b) => [b.name, full(b.top, b.side, undefined, undefined, LOG)]),
+  ...TREE_LEAF_BLOCKS.map((b) => [b.name, full(b.tile, b.tile, b.tile, b.tile, LEAF)]),
+]);
+
 const AIR = 'minecraft:air';
 /** Air has no surface: its tiles are never sampled (every consumer skips palette index 0). */
 const AIR_DESCRIPTOR: BlockDescriptor = shapeBlock('air', 'stone');
@@ -441,6 +433,7 @@ const ALL_BLOCKS: ReadonlyMap<string, BlockDescriptor> = new Map(
     ...STONE_CATALOG,
     ...INTERIOR_CATALOG,
     ...EXTENDED_CATALOG,
+    ...TREE_CATALOG,
   }),
 );
 

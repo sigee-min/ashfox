@@ -34,6 +34,7 @@ import {
   evaluateInteriorPillar,
 } from './interiorScore';
 import { buildPaletteMeta, type PaletteStateMeta } from './paletteMeta';
+import { evaluateTreeStructureQuality } from './tree';
 import { analyzeRoofWatertightness, type WatertightResult } from './watertight';
 
 interface MaterialCounts {
@@ -368,13 +369,17 @@ const evaluatePillars = (
   return { pillars, raw, deductions };
 };
 
-/** Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total). */
+/**
+ * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); `role = tree`
+ * grids dispatch to the tree profile, which skips every building-only check.
+ */
 export const evaluateStructureQuality = (
   grid: StructureGrid,
   prefabUses: number,
   lighting?: StructureLightingField,
   mesh?: StructureBakedMesh,
 ): StructureAuditReport => {
+  if (grid.auditProfile === 'tree') return evaluateTreeStructureQuality(grid, prefabUses, mesh);
   const paletteMeta = buildPaletteMeta(grid.states);
   const conn = analyzeConnectivity(grid);
   const enc = analyzeEnclosure(grid, paletteMeta);

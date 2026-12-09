@@ -9,6 +9,7 @@ import type { InteriorRoomOp } from './interiorDef';
 import { parseFacadeOp, parseWeatheringOp } from './feature';
 import { parseRoofOp, parseStaircaseOp } from './featureInterior';
 import { parseInteriorOp } from './interior';
+import { parseCanopyOp, parseLimbOp } from './treeOps';
 import {
   asFacing,
   asInt,
@@ -268,6 +269,8 @@ export const STRUCTURE_OP_KINDS = new Set([
   'facade',
   'staircase',
   'weathering',
+  'limb',
+  'canopy',
   ...HOOK_PASS_KINDS,
   'floor',
   'repeat',
@@ -286,6 +289,8 @@ export const parseSingleOp = (stmt: AshfoxNamedBlock, file: string, depth: numbe
     facade: parseFacadeOp,
     staircase: parseStaircaseOp,
     weathering: parseWeatheringOp,
+    limb: parseLimbOp,
+    canopy: parseCanopyOp,
   };
   if (kw in leaf) return leaf[kw]!(stmt, file);
   if (kw === 'room') return parseRoomOp(stmt, file, depth);

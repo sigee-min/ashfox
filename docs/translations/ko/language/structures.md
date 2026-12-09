@@ -9,7 +9,7 @@
 
 | 단위                 | 역할                               | 허용 선언                                                                                                                                                                                                          |
 | -------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `role`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
+| `structure id { … }` | 빌드 가능한 건축물 진입점          | `import`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, 복셀 연산 |
 | `module id { … }`    | 공용 프리팹·스키마·가구 라이브러리 | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                    |
 
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
@@ -21,7 +21,11 @@
 
 ### 구조물 역할
 
-`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+
+### 나무 구조물
+
+`role = tree`는 순수 복셀 블록 구조물 나무입니다. 건물 감사 대신 `tree` 감사 프로필을 쓰며 빈 벽·박공, 외피, 실내, 방수, 파사드 검사는 실행하지 않습니다. 하드 게이트는 `visible_geometry`, `tree_grounded`(그리드 바닥의 수피), `tree_trunk_mass`, `tree_canopy`(`deadwood_log`만 쓴 고사목만 잎 없이 허용), `tree_species_states`, `tree_connected`입니다. `origin_y = -2;`로 뿌리를 지면 아래에 묻고, `limb`(가늘어지는 정수 줄기·가지)와 `canopy`(빈 칸만 채우는 시드 기반 잎 덩어리, `density`·`hollow`·`droop`)로 나무를 만듭니다. 구조물 자체의 각 `export design`은 같은 이름의 params를 덮어쓰는 변형으로 각각 결정적으로 컴파일됩니다. 잎 블록 `minecraft:<species>_leaves`는 월드 `leaf_base.png`와 같은 16x16 픽셀을 씁니다.
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 
