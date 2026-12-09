@@ -229,7 +229,54 @@ const run = async (): Promise<void> => {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
   origEnv.dispose();
+  verifyLegacyAtmoTuningInput(mod.exports);
   await verifyDisableAtmosphereOpt(mod.exports);
+};
+
+/**
+ * Pre-#356 callers pass atmosphere tuning without `cloudShadeMix`; the sky shader
+ * header must fall back to the canonical spec default instead of emitting
+ * `#define ASHFOX_CLOUD_SHADE_MIX undefined`, while explicit overrides win.
+ */
+const verifyLegacyAtmoTuningInput = (exportsObj: Record<string, unknown>): void => {
+  const createAtmo = exportsObj.createAshfoxWorldAtmosphere as (
+    scene: THREE.Scene,
+    renderer?: Record<string, unknown>,
+    options?: { tuning?: Record<string, unknown> },
+  ) => { dispose(): void };
+  const buildHeader = exportsObj.buildSkyTuningHeader as (t: Record<string, unknown>) => string;
+  const normalize = exportsObj.normalizeAshfoxAtmoTuning as (
+    t?: Record<string, unknown>,
+  ) => Record<string, unknown>;
+  const { cloudShadeMix: canonical, ...legacy } = SDK_DEFAULT_ATMO_TUNING;
+  assert.equal(canonical, 0.46);
+  assert.equal(WORLD_ATMO_TUNING.cloudShadeMix, canonical);
+  assert.equal('cloudShadeMix' in legacy, false);
+
+  const skyFragOf = (tuning: Record<string, unknown>): string => {
+    const scene = new THREE.Scene();
+    const atmo = createAtmo(scene, undefined, { tuning });
+    const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh | undefined;
+    const frag = (sky?.material as THREE.ShaderMaterial | undefined)?.fragmentShader ?? '';
+    atmo.dispose();
+    return frag;
+  };
+  const shadeDefine = /^#define ASHFOX_CLOUD_SHADE_MIX (.+)$/m;
+
+  const legacyFrag = skyFragOf(legacy);
+  assert.equal(legacyFrag.match(shadeDefine)?.[1], formatShaderFloat(canonical));
+  assert.doesNotMatch(legacyFrag, /#define \w+ (undefined|NaN)\b/);
+  assert.equal(buildHeader(legacy).match(shadeDefine)?.[1], formatShaderFloat(canonical));
+  assert.equal(normalize(legacy).cloudShadeMix, canonical);
+  assert.equal(legacy.cloudCoverage, normalize(legacy).cloudCoverage);
+  assert.equal(normalize().cloudShadeMix, canonical);
+
+  const override = { ...legacy, cloudShadeMix: 0.31 };
+  assert.equal(skyFragOf(override).match(shadeDefine)?.[1], '0.31');
+  assert.equal(buildHeader(override).match(shadeDefine)?.[1], '0.31');
+  assert.equal(normalize(override), override, 'explicit tuning is passed through unchanged');
+  const zero = { ...legacy, cloudShadeMix: 0 };
+  assert.equal(buildHeader(zero).match(shadeDefine)?.[1], '0.0');
 };
 
 const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): Promise<void> => {

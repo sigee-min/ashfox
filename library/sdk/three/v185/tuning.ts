@@ -63,6 +63,15 @@ export interface AshfoxAtmoTuningSpec {
   readonly fallbackSunElevationDeg: number;
 }
 
+/**
+ * Caller-facing atmosphere tuning shape. `cloudShadeMix` joined the spec in #356,
+ * so tuning objects authored before it stay valid; `normalizeAshfoxAtmoTuning`
+ * fills the canonical default once at the input boundary.
+ */
+export type AshfoxAtmoTuningInput = Omit<AshfoxAtmoTuningSpec, 'cloudShadeMix'> & {
+  readonly cloudShadeMix?: number;
+};
+
 export interface AshfoxWaterTuningSpec {
   readonly defaultFlowSpeed: number;
   readonly defaultClarity: number;
