@@ -19,6 +19,9 @@ export const WORLD_TERRAIN_SIZE_MIN = 64;
 /** Largest `terrain size` whose horizon stays within `WORLD_HORIZON_MAX_COLUMNS` per axis. */
 export const WORLD_TERRAIN_SIZE_MAX = WORLD_HORIZON_MAX_COLUMNS * worldHorizonStep(Infinity);
 
+/** Settlement planning reach in metres. Its one-metre site lattice is clipped to the terrain. */
+export const WORLD_SETTLEMENT_RADIUS_MAX = WORLD_TERRAIN_SIZE_MAX;
+
 /**
  * Heightfield samples per axis (`chunksPerAxis * chunk_quads + 1`). Every compile pass keeps
  * several per-sample arrays; 1025 per axis builds well inside the worker budget, 2049 does not.

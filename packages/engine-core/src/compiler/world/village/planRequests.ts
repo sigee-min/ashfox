@@ -13,6 +13,7 @@ import {
 import { FRONT_JOGS, cutLot, facingOf, frontageStations, siteOnFrontage } from './parcels';
 import { buildingRoleProfile, districtPenalty } from './roles';
 import { districtAt } from './districts';
+import { openGroundPoints } from './groundSearch';
 import {
   clampPadYToStreetAndNeighbors,
   collectRequests,
@@ -101,6 +102,9 @@ export const settleOnLot = (
 interface SiteCandidate {
   readonly site: SiteBox;
   readonly street: Pick<StreetEdge, 'id' | 'rank'>;
+}
+
+interface ScoredSiteCandidate extends SiteCandidate {
   readonly score: number;
 }
 
@@ -118,12 +122,12 @@ const facesRequest = (req: BuildingRequest, inward: Xz): boolean =>
   snapCardinalDeg(req.facingDeg) === snapCardinalDeg(facingOf(inward));
 
 /** Sites around the plaza rim with the front door looking onto it. */
-const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandidate[] => {
+const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] => {
   if (buildingRoleProfile(req.role, ctx.zoning.regime).plazaRank === undefined) return [];
   const off = ctx.plazaRadius + 2 + req.footprint[1] * 0.5;
   return CARDINALS.filter((inward) => facesRequest(req, inward)).flatMap((inward) => {
     const tangent: Xz = [inward[1], -inward[0]];
-    const out: SiteCandidate[] = [];
+    const out: ScoredSiteCandidate[] = [];
     for (let lat = -16; lat <= 16; lat += 1) {
       const site = siteBoxAt(
         ctx.env,
@@ -142,7 +146,7 @@ const plazaCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandidate[
   });
 };
 
-const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandidate[] =>
+const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): ScoredSiteCandidate[] =>
   ctx.edges.flatMap((edge) =>
     ([-1, 1] as const).flatMap((side) =>
       frontageStations(edge, side)
@@ -168,22 +172,18 @@ const frontageCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandida
   );
 
 /** Open ground anywhere inside the radius, for a building no street front has room for. */
-const openGroundCandidates = (ctx: SitePlanCtx, req: BuildingRequest): SiteCandidate[] => {
-  const out: SiteCandidate[] = [];
-  const reach = Math.floor(ctx.spec.radius);
-  for (let dz = -reach; dz <= reach; dz += 1) {
-    for (let dx = -reach; dx <= reach; dx += 1) {
-      const at: Xz = [Math.round(ctx.spec.at[0]) + dx, Math.round(ctx.spec.at[1]) + dz];
-      const facing = req.facingDeg ?? facingToward(at, ctx.plazaCenter);
-      out.push({
-        site: siteBoxAt(ctx.env, at[0], at[1], facing, req),
-        street: OPEN_GROUND,
-        score: Math.hypot(at[0] - ctx.plazaCenter[0], at[1] - ctx.plazaCenter[1]),
-      });
-    }
+function* openGroundCandidates(ctx: SitePlanCtx, req: BuildingRequest): Generator<SiteCandidate> {
+  for (const at of openGroundPoints(ctx.spec.at, ctx.spec.radius, ctx.plazaCenter, ctx.env.size)) {
+    const facing = req.facingDeg ?? facingToward(at, ctx.plazaCenter);
+    yield { site: siteBoxAt(ctx.env, at[0], at[1], facing, req), street: OPEN_GROUND };
   }
-  return out;
-};
+}
+
+function* rankedCandidates(ctx: SitePlanCtx, req: BuildingRequest): Generator<SiteCandidate> {
+  yield* plazaCandidates(ctx, req).sort((a, b) => a.score - b.score);
+  yield* frontageCandidates(ctx, req).sort((a, b) => a.score - b.score);
+  yield* openGroundCandidates(ctx, req);
+}
 
 const describeRejections = (tally: ReadonlyMap<WorldSiteRejection, number>): string =>
   [...tally]
@@ -200,16 +200,13 @@ export interface UnplacedRequest {
 
 const placeAutoRequest = (ctx: SitePlanCtx, req: BuildingRequest): UnplacedRequest | null => {
   const tally = new Map<WorldSiteRejection, number>();
-  for (const list of [plazaCandidates, frontageCandidates, openGroundCandidates]) {
-    const ranked = list(ctx, req).sort((a, b) => a.score - b.score);
-    for (const cand of ranked) {
-      const why = siteRejection(ctx, cand.site);
-      if (why === null) {
-        settleOnLot(ctx, req, cand.site, cand.street);
-        return null;
-      }
-      tally.set(why, (tally.get(why) ?? 0) + 1);
+  for (const cand of rankedCandidates(ctx, req)) {
+    const why = siteRejection(ctx, cand.site);
+    if (why === null) {
+      settleOnLot(ctx, req, cand.site, cand.street);
+      return null;
     }
+    tally.set(why, (tally.get(why) ?? 0) + 1);
   }
   return { req, tally };
 };
