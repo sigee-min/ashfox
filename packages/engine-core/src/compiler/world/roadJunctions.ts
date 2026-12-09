@@ -71,6 +71,31 @@ const groupQueryBounds = (group: readonly Xz[], pad: number): WorldXzBounds => {
   return { minX: minX - pad, maxX: maxX + pad, minZ: minZ - pad, maxZ: maxZ + pad };
 };
 
+const collectGroupPartners = (
+  partners: Map<number, Set<number>>,
+  index: WorldReachTieredBins<JunctionSample>,
+  span: number,
+  group: readonly Xz[],
+  pathIndex: number,
+  width: number,
+): void => {
+  const bounds = groupQueryBounds(group, span + SPATIAL_QUERY_EPS_M);
+  for (const pb of index.queryTier(span, bounds)) {
+    if (pb.pathIndex === pathIndex) continue;
+    const lo = Math.min(pathIndex, pb.pathIndex);
+    const hi = Math.max(pathIndex, pb.pathIndex);
+    let set = partners.get(lo);
+    if (set?.has(hi)) continue;
+    const hitDist = junctionReach(Math.max(width, pb.width));
+    if (!group.some((pa) => Math.hypot(pa[0] - pb.x, pa[1] - pb.z) <= hitDist)) continue;
+    if (!set) {
+      set = new Set();
+      partners.set(lo, set);
+    }
+    set.add(hi);
+  }
+};
+
 /**
  * Finds unordered path pairs with any sample pair within max(width) * 0.85. A pair is discovered
  * from its narrower (or equal) tier side: that path queries every tier at least as wide as its
@@ -86,21 +111,7 @@ const collectPartnerPaths = (
     if (!isGradedRoad(path)) continue;
     for (const span of index.spansFrom(junctionReach(path.width))) {
       for (const group of groupSamplesByBin(path, span).values()) {
-        const bounds = groupQueryBounds(group, span + SPATIAL_QUERY_EPS_M);
-        for (const pb of index.queryTier(span, bounds)) {
-          if (pb.pathIndex === i) continue;
-          const lo = Math.min(i, pb.pathIndex);
-          const hi = Math.max(i, pb.pathIndex);
-          let set = partners.get(lo);
-          if (set?.has(hi)) continue;
-          const hitDist = junctionReach(Math.max(path.width, pb.width));
-          if (!group.some((pa) => Math.hypot(pa[0] - pb.x, pa[1] - pb.z) <= hitDist)) continue;
-          if (!set) {
-            set = new Set();
-            partners.set(lo, set);
-          }
-          set.add(hi);
-        }
+        collectGroupPartners(partners, index, span, group, i, path.width);
       }
     }
   }
