@@ -40,14 +40,18 @@ const cellHash = (seed: number, x: number, y: number, z: number, salt: number): 
 const chebyshev = (a: IntVec3, b: IntVec3): number =>
   Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2]));
 
-/** Integer quadratic Bezier point `i / n` through control `m` (linear when `m` is absent). */
+/**
+ * Integer point `i / n` on the quadratic Bezier that interpolates `m` at `t = 1/2` (control
+ * `2m - (p0 + p1) / 2`), linear when `m` is absent. With even `n` the midpoint step is exact.
+ */
 const pathPoint = (p0: IntVec3, p1: IntVec3, m: IntVec3 | null, i: number, n: number): IntVec3 => {
   if (!m) {
     const lin = (k: 0 | 1 | 2): number => p0[k] + idivRound(i * (p1[k] - p0[k]), n);
     return [lin(0), lin(1), lin(2)];
   }
-  const [a, b, c] = [(n - i) * (n - i), 2 * i * (n - i), i * i];
-  const quad = (k: 0 | 1 | 2): number => idivRound(a * p0[k] + b * m[k] + c * p1[k], n * n);
+  const b = i * (n - i);
+  const [a, c] = [(n - i) * (n - i) - b, i * i - b];
+  const quad = (k: 0 | 1 | 2): number => idivRound(a * p0[k] + 4 * b * m[k] + c * p1[k], n * n);
   return [quad(0), quad(1), quad(2)];
 };
 
@@ -93,10 +97,28 @@ const limbBlockState = (state: string, from: IntVec3, to: IntVec3): string => {
   return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, axis } });
 };
 
+/**
+ * Fails before any path or cell allocation unless every authored limb point is a safe integer
+ * that lands inside the grid, which bounds the rasterized span by the grid extent.
+ */
+const assertLimbPointsInBounds = (ctx: StructureOpContext, points: readonly IntVec3[]): void => {
+  const [w, h, d] = ctx.state.size;
+  for (const local of points) {
+    if (!local.every(Number.isSafeInteger)) {
+      ctx.fail('structure.out-of-bounds', `limb point (${local.join(', ')}) is not a safe integer`);
+    }
+    const [x, y, z] = applyFrame(local, ctx.frame);
+    if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) {
+      ctx.fail('structure.out-of-bounds', `limb point (${x}, ${y}, ${z}) outside grid`);
+    }
+  }
+};
+
 const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
   const from = ctx.evalVec3(op.from);
   const to = ctx.evalVec3(op.to);
   const mid = op.mid ? ctx.evalVec3(op.mid) : null;
+  assertLimbPointsInBounds(ctx, mid ? [from, mid, to] : [from, to]);
   const r0 = readRadius(ctx, ctx.evalScalar(op.radius), 'limb radius', MAX_LIMB_RADIUS);
   const r1 =
     op.endRadius !== undefined

@@ -1,6 +1,8 @@
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
 import { synthesizeProceduralStructureTile } from '../../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../../textures/procedural/structureSpecs';
+import { LEAF_SPECIES_IDS } from '../../../../textures/procedural/leafBlockAtlas';
+import { leafStructureTileId } from '../../../../textures/procedural/leafStructureTiles';
 
 export const ARCH_SURFACE_ROLES = [
   'arch_stone_brick',
@@ -182,6 +184,10 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   grass_top: 'grass_top',
   grass_side: 'grass_side',
   leaves: 'prop_leaf_broad',
+  // Species cutout leaf tiles (`leaf_<species>`) stay foliage when stamped into world chunks.
+  ...Object.fromEntries(
+    LEAF_SPECIES_IDS.map((species) => [leafStructureTileId(species), 'prop_leaf_broad']),
+  ),
 };
 
 export interface ArchEmissiveSpec {

@@ -7,8 +7,12 @@ import {
 } from '../../src/export/targets/gltf/world/worldArchTiles';
 import {
   ATLAS_SLOT_COUNT,
+  propRoleSlotIndex,
+  resolveAnyTileLayer,
   TERRAIN_ATLAS_SPEC,
 } from '../../src/export/targets/gltf/world/worldAtlas';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
 import { buildChunkMediaArrays } from '../../src/export/targets/gltf/world/worldLeafTex';
 
 const NEW_BARK = [
@@ -59,6 +63,21 @@ for (const side of [
 // 3. Every TreeSpeciesMeta bark layer is a real terrain array role.
 for (const id of TREE_SPECIES_IDS) {
   assert.ok(ARCH_SURFACE_ROLES.includes(TREE_SPECIES_META[id].barkLayer), `${id} bark layer`);
+}
+
+// 4. World structure placement keeps every species leaf (incl. existing oak/spruce placements)
+// on the foliage layer instead of falling through to the stone-brick architecture slot.
+const foliageLayer = propRoleSlotIndex('prop_leaf_broad');
+assert.equal(resolveAnyTileLayer('leaves'), foliageLayer);
+for (const name of [
+  'minecraft:oak_leaves[persistent=true]',
+  'minecraft:spruce_leaves',
+  ...TREE_LEAF_BLOCKS.map((b) => b.name),
+]) {
+  const desc = describeBlockState(name);
+  const layer = resolveAnyTileLayer(desc.side || desc.front || desc.top || 'stone_bricks');
+  assert.equal(layer, foliageLayer, `${name} stamps as foliage`);
+  assert.notEqual(layer, resolveAnyTileLayer('arch_stone_brick'), `${name} is not stone brick`);
 }
 
 console.log('barkroles: 4 species bark tiles packed into terrain_base with 0 extra draw calls');

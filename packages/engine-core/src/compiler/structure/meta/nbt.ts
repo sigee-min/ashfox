@@ -4,6 +4,7 @@ import { crc32 } from '../../../math/crc32';
 import { parseBlockState } from '../../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from '../contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';
+import { javaTreeBlockName } from '../tiles/treeBlocks';
 import { packVoxelKey } from '../tiles/voxelKey';
 
 const TAG_END = 0;
@@ -95,7 +96,7 @@ const writePalette = (w: NbtWriter, states: readonly string[]): void => {
   for (const state of states) {
     const parsed = parseBlockState(state);
     w.named(TAG_STRING, 'Name');
-    w.str(parsed.name);
+    w.str(javaTreeBlockName(parsed.name));
     const propKeys = Object.keys(parsed.properties).sort(compareText);
     if (propKeys.length > 0) {
       w.named(TAG_COMPOUND, 'Properties');

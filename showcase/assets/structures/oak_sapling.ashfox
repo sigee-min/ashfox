@@ -32,5 +32,5 @@ structure oak_sapling {
   limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }
   place anatomy.RootFlare { at = (7b, -2b, 7b); rotate = 0; }
   place anatomy.Bough { at = (7b, 3b, 7b); rotate = 90; }
-  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }
+  canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 95; hollow = 40; }
 }

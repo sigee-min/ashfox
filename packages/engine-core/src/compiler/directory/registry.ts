@@ -56,6 +56,8 @@ export type DirectoryProduct = EntryProductBase &
     | {
         readonly kind: 'structure';
         readonly structure: StructureProduct;
+        /** Compiled own `export design` variants keyed by stable design name (declaration order). */
+        readonly variants: Readonly<Record<string, StructureProduct>>;
         /** Content identity of the structure's own source closure (entry, imports, hooks, custom models). */
         readonly closureHash: Sha256Digest;
       }
@@ -257,6 +259,7 @@ const compileStructureDomain = (
       entry: selector,
       sourcePath,
       structure: result.structure,
+      variants: result.variants,
       closureHash,
       declarations,
     }),

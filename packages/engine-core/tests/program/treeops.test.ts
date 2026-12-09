@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
+  compileDirectoryWorkspace,
   compileStructureDesignVariants,
   compileStructureUnits,
+  decodeStructureNbt,
   decodePngBytesRgba,
   exportStructureGltfResolved,
   parseStructureSource,
@@ -203,6 +205,146 @@ assert.throws(
     ),
   /density/,
 );
+
+// 9. Design variants resolve imported design fields (in params and designs) before overriding.
+const RULES = './rules';
+const rulesSrc = `ashfox 1
+module rules {
+  export design Tree { height: int = 6; radius: int = 3; }
+}`;
+const importedSrc = TREE_SRC.replace(
+  'structure oak_test {',
+  `structure oak_test {\n  import "${RULES}" as rules;`,
+)
+  .replace(
+    'params { trunk_h = 8; crown_r = 4; crown_y = trunk_h + 1; }',
+    'params { trunk_h = rules.Tree.height; crown_r = 4; crown_y = crown_r + 5; }',
+  )
+  .replace(
+    'export design young { trunk_h: int = 5; crown_r: int = 3; }',
+    'export design young { trunk_h: int = 5; crown_r: int = rules.Tree.radius; }',
+  )
+  .replace(
+    'export design mature { trunk_h: int = 9; crown_r: int = 5; }',
+    'export design same { crown_r: int = 4; }',
+  );
+const importedUnits = new Map([
+  [FILE, parseStructureSource(importedSrc, FILE)],
+  [RULES, parseStructureSource(rulesSrc, RULES)],
+]);
+const importedBase = compileStructureUnits(FILE, importedUnits, {}, relPosix);
+const importedVariants = compileStructureDesignVariants(FILE, importedUnits, {}, relPosix);
+assert.deepEqual([...importedVariants.keys()], ['young', 'same']);
+assert.equal(
+  voxelDigest(importedVariants.get('same')!),
+  voxelDigest(importedBase),
+  'a design restating the base params compiles exactly like the base entry',
+);
+const importedYoung = importedVariants.get('young')!;
+assert.ok(leafCount(importedYoung) < leafCount(importedBase), 'imported crown_r = 3 applies');
+assert.equal(stateAt(importedYoung, 7, 7, 7), 'minecraft:oak_log[axis=y]', 'trunk_h = 5 applies');
+assert.ok(!stateAt(importedYoung, 7, 8, 7).startsWith('minecraft:oak_log'), 'trunk stops');
+
+// 10. Limb coordinates are bounded before rasterization: a huge span fails promptly.
+const hugeStart = Date.now();
+assert.throws(
+  () =>
+    compile(
+      treeSource(
+        `limb { from = (7b, -2b, 7b); to = (7b, 900000000b, 7b); mid = (900000000b, 5b, 7b); radius = 0; block = bark; }`,
+      ),
+    ),
+  /out-of-bounds|outside grid/,
+);
+assert.ok(Date.now() - hugeStart < 2000, 'out-of-bounds limb rejects before path allocation');
+
+// 11. Curved limbs pass through the authored midpoint, deterministically.
+const ARC =
+  'limb { from = (2b, 2b, 5b); to = (8b, 2b, 5b); mid = (5b, 8b, 5b); radius = 0; block = bark; }';
+const arc = compile(treeSource(ARC, undefined, BARK));
+assert.ok(
+  stateAt(arc, 5, 10, 5).startsWith('minecraft:oak_log'),
+  'authored midpoint (5, 8, 5) is occupied (origin_y = -2)',
+);
+assert.ok(stateAt(arc, 2, 4, 5).startsWith('minecraft:oak_log'));
+assert.ok(stateAt(arc, 8, 4, 5).startsWith('minecraft:oak_log'));
+assert.equal(voxelDigest(compile(treeSource(ARC, undefined, BARK))), voxelDigest(arc));
+
+// 12. Ground contact is the authored y = 0 plane, not the buried grid floor.
+const buried = compile(
+  treeSource(
+    `limb { from = (7b, -12b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }\n  ${CROWN}`,
+    'role = tree; origin_y = -12;',
+  ),
+);
+assert.equal(buried.audit.passed, true, JSON.stringify(buried.audit.hardGates));
+assert.equal(gateOf(buried, 'tree_grounded').passed, true, 'buried roots cross authored y = 0');
+const underground = compile(
+  treeSource(
+    'limb { from = (7b, -12b, 7b); to = (7b, -5b, 7b); radius = 1; block = bark; }\n  ' +
+      'canopy { center = (7b, -3b, 7b); radii = (3, 2, 3); block = leaves; }',
+    'role = tree; origin_y = -12;',
+  ),
+);
+assert.equal(underground.audit.passed, false);
+assert.equal(gateOf(underground, 'tree_grounded').passed, false, 'underground-only tree fails');
+assert.equal(gateOf(underground, 'tree_connected').passed, false);
+
+// 13. Default Java NBT maps Ashfox-only species states onto vanilla registry ids.
+const willow = compile(
+  treeSource(
+    `${TRUNK}\n  ${CROWN}`,
+    undefined,
+    'bark = "minecraft:willow_log"; leaves = "minecraft:willow_leaves";',
+  ),
+);
+const nbtNames = decodeStructureNbt(willow.nbt).palette.map((e) => e.Name);
+assert.ok(nbtNames.includes('minecraft:mangrove_log'), nbtNames.join());
+assert.ok(nbtNames.includes('minecraft:mangrove_leaves'), nbtNames.join());
+assert.ok(!nbtNames.some((n) => n.includes('willow')), 'no Ashfox-only ids in Java NBT');
+const willowLog = decodeStructureNbt(willow.nbt).palette.find(
+  (e) => e.Name === 'minecraft:mangrove_log',
+);
+assert.equal(willowLog?.Properties?.axis, 'y', 'block state properties survive the mapping');
+assert.ok(willow.grid.states.includes('minecraft:willow_log[axis=y]'), 'grid keeps the species');
+
+// 14. Workspace compilation exposes design variants under stable design keys.
+const workspaceConfig = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'tree-variants',
+  packages: [
+    {
+      name: 'trees',
+      root: 'assets/structures',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        dependencies: [],
+        entries: [{ name: 'oak_test', path: 'oak_test.ashfox' }],
+        modules: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'build' },
+  exports: [],
+});
+const workspace = compileDirectoryWorkspace(workspaceConfig, [
+  { path: 'assets/structures/oak_test.ashfox', source: TREE_SRC },
+]);
+assert.ok(workspace.ok, JSON.stringify(workspace));
+const treeProduct = workspace.ok ? workspace.products.find((x) => x.kind === 'structure') : null;
+assert.ok(treeProduct?.kind === 'structure');
+assert.deepEqual(Object.keys(treeProduct.variants), ['young', 'mature']);
+assert.equal(voxelDigest(treeProduct.variants.young!), voxelDigest(young));
+assert.equal(voxelDigest(treeProduct.variants.mature!), voxelDigest(mature));
+assert.notEqual(
+  voxelDigest(treeProduct.variants.young!),
+  voxelDigest(treeProduct.variants.mature!),
+);
+assert.equal(voxelDigest(treeProduct.structure), voxelDigest(product), 'base product unchanged');
 
 // 8. Standalone cutout tree GLB: 0 validator issues, leaf pixels from leafBlockAtlas, stable bytes.
 const exportGlb = async (p: StructureProduct): Promise<Uint8Array> => {

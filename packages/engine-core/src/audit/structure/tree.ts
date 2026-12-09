@@ -62,12 +62,16 @@ const isSolid = (grid: StructureGrid, x: number, y: number, z: number): boolean 
   return grid.voxels[(y * d + z) * w + x]! > 0;
 };
 
-/** Voxels 26-connected to any grounded (`y = 0`) bark voxel. */
+/** Grid row of the authored ground plane (authored `y = 0`); `origin_y` buries rows below it. */
+const groundRow = (grid: StructureGrid): number => -(grid.originY ?? 0);
+
+/** Voxels 26-connected to any ground-contact (authored `y = 0`) bark voxel. */
 const countGroundConnected = (grid: StructureGrid, classes: readonly StateClass[]): number => {
   const [w, , d] = grid.size;
   const seen = new Uint8Array(grid.voxels.length);
   const queue: number[] = [];
-  for (let i = 0; i < w * d; i += 1) {
+  const base = groundRow(grid) * w * d;
+  for (let i = base; i < base + w * d; i += 1) {
     if (classes[grid.voxels[i]!] === 'bark') {
       seen[i] = 1;
       queue.push(i);
@@ -114,7 +118,7 @@ const tallyVoxel = (
   counts.top = Math.max(counts.top, y);
   if (cls === 'bark') {
     counts.bark += 1;
-    if (y === 0) counts.groundBark += 1;
+    if (y === groundRow(grid)) counts.groundBark += 1;
   } else if (cls === 'leaf') {
     counts.leaves += 1;
     if (isExposed(grid, x, y, z)) counts.exposedLeaves += 1;
@@ -166,9 +170,9 @@ const buildTreeGates = (grid: StructureGrid, c: TreeCensus): readonly StructureA
     gate(
       'tree_grounded',
       (grid.originY ?? 0) <= 0 && c.groundBark > 0,
-      `${c.groundBark} bark voxel(s) touch the grid floor (y = 0).`,
+      `${c.groundBark} bark voxel(s) touch the ground plane (authored y = 0).`,
       c.groundBark > 0 ? [] : ['y=0'],
-      'Start the trunk or root flare at the grid floor (use origin_y for buried roots).',
+      'Carry the trunk through authored y = 0 (use origin_y for buried roots below it).',
     ),
     gate(
       'tree_trunk_mass',

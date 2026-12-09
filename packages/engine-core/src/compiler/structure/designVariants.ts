@@ -2,7 +2,9 @@ import type { CompiledModel } from '../../model/compiled';
 import type { StructureParamValue, StructureSourceUnit } from '../../project/structure/contract';
 import { evaluateScalarExpr } from '../../project/structure/expr';
 import { compileStructureUnits } from './compile';
-import type { StructureAuditEvaluator, StructureProduct } from './contract';
+import { resolveOwnStructureDesigns, resolveStructureUnitDesigns } from './designResolve';
+import type { HooksDocument } from '../../hooks/contract';
+import type { StructureAuditEvaluator, StructureGrid, StructureProduct } from './contract';
 import { failEval } from './weather/weathering';
 
 /** Own `export design` names of a structure entry, in declaration order. */
@@ -30,30 +32,35 @@ const assertOverride = (
 
 /**
  * One structure entry re-parameterised by its own `export design` record: matching `params`
- * take the design values and every derived scalar param is re-evaluated in declaration order,
- * so a design variant compiles exactly like a hand-edited copy of the params block.
+ * take the canonical typed design values and every derived scalar param is re-evaluated in
+ * declaration order, so a design variant compiles exactly like a hand-edited copy of the params
+ * block. Untouched design-reference params stay raw so compilation still records their imports.
  */
 const structureDesignVariantUnit = (
   rootPath: string,
   unit: StructureSourceUnit,
+  resolvedParams: Readonly<Record<string, StructureParamValue>>,
+  designs: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>,
   designName: string,
 ): StructureSourceUnit => {
   const design =
-    unit.designs?.[designName] ??
-    failEval(rootPath, 'structure.syntax', `unknown design "${designName}"`);
+    designs[designName] ?? failEval(rootPath, 'structure.syntax', `unknown design "${designName}"`);
   for (const [field, value] of Object.entries(design)) {
-    assertOverride(rootPath, designName, field, unit.params[field], value);
+    assertOverride(rootPath, designName, field, resolvedParams[field], value);
   }
+  const typed: Record<string, StructureParamValue> = {};
   const params: Record<string, StructureParamValue> = {};
-  for (const [name, base] of Object.entries(unit.params)) {
+  for (const name of Object.keys(unit.params)) {
     const override = design[name];
     const source = unit.paramSources?.[name];
-    params[name] =
-      override !== undefined
-        ? override
-        : source !== undefined
-          ? evaluateScalarExpr(source, params, rootPath, 'params')
-          : base;
+    if (override !== undefined) {
+      typed[name] = params[name] = override;
+    } else if (source !== undefined) {
+      typed[name] = params[name] = evaluateScalarExpr(source, typed, rootPath, 'params');
+    } else {
+      typed[name] = resolvedParams[name]!;
+      params[name] = unit.params[name]!;
+    }
   }
   return { ...unit, params };
 };
@@ -69,16 +76,33 @@ export const compileStructureDesignVariants = (
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
+  resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
 ): ReadonlyMap<string, StructureProduct> => {
   const root = units.get(rootPath);
   const out = new Map<string, StructureProduct>();
   if (!root) return out;
-  for (const designName of structureDesignNames(root)) {
+  const names = structureDesignNames(root);
+  if (names.length === 0) return out;
+  const resolvedRoot = resolveStructureUnitDesigns(units, relative, new Map()).get(rootPath)!;
+  const designs = resolveOwnStructureDesigns(units, rootPath, relative);
+  for (const designName of names) {
     const variantUnits = new Map(units);
-    variantUnits.set(rootPath, structureDesignVariantUnit(rootPath, root, designName));
+    variantUnits.set(
+      rootPath,
+      structureDesignVariantUnit(rootPath, root, resolvedRoot.params, designs, designName),
+    );
     out.set(
       designName,
-      compileStructureUnits(rootPath, variantUnits, customModels, relative, evaluateAudit),
+      // No evaluated-grid cache: it is keyed by entry path and would return the base grid.
+      compileStructureUnits(
+        rootPath,
+        variantUnits,
+        customModels,
+        relative,
+        evaluateAudit,
+        undefined,
+        resolveHooks,
+      ),
     );
   }
   return out;

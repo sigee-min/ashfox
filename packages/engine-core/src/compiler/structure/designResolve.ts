@@ -152,6 +152,19 @@ const validateResolvedOps = (ops: readonly StructureOp[], ownerPath: string): vo
   }
 };
 
+/**
+ * Canonical typed `export design` records of one unit (imported `alias.Design.field` references
+ * lowered to scalars), as the design graph resolver sees them during compilation.
+ */
+export const resolveOwnStructureDesigns = (
+  units: ReadonlyMap<string, StructureSourceUnit>,
+  ownerPath: string,
+  relative: (owner: string, spec: string) => string,
+): Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>> =>
+  lowerCrossStructureDesigns(units, relative, new Map()).get(ownerPath) ??
+  units.get(ownerPath)?.designs ??
+  {};
+
 /** Resolves `alias.Design.field` references inside structure units and records used imports. */
 export const resolveStructureUnitDesigns = (
   units: ReadonlyMap<string, StructureSourceUnit>,

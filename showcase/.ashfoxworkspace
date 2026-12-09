@@ -2153,6 +2153,15 @@
       "directory": "dist/structures/mercenary_camp"
     },
     {
+      "name": "oak_sapling",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "oak_sapling"
+      },
+      "format": "glb",
+      "directory": "dist/structures/oak_sapling"
+    },
+    {
       "name": "heal_pulse",
       "entry": {
         "packageName": "vfx",
