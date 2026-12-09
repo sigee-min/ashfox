@@ -1,5 +1,5 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps, assertSimpleAssign } from '../program/syntax/blockLowering';
+import { assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import type {
   WorldAtmospherePreset,
@@ -22,6 +22,7 @@ import {
   readPositiveNum,
   readTerrainEdge,
   readWorldHeight,
+  recordWorldProp,
 } from './parseSpec';
 import { assertTerrainMeshBudget, assertTerrainSize } from './terrainBudget';
 
@@ -152,20 +153,6 @@ export const parseAtmosphereBlock = (stmt: AshfoxNamedBlock, file: string): Worl
   };
 };
 
-const recordTerrainAssign = (
-  exprs: Map<string, AshfoxExpr>,
-  spans: Map<string, SourceSpan>,
-  stmt: Extract<AshfoxBlock['statements'][number], { kind: 'assign' }>,
-  file: string,
-): void => {
-  assertSimpleAssign(stmt, file, failWorld);
-  if (exprs.has(stmt.path)) {
-    failWorld(file, stmt.span, `unique property "${stmt.path}"`, stmt.path);
-  }
-  exprs.set(stmt.path, stmt.value);
-  spans.set(stmt.path, stmt.span);
-};
-
 const splitTerrainSubBlocks = (stmt: AshfoxNamedBlock, file: string) => {
   const exprs = new Map<string, AshfoxExpr>();
   const spans = new Map<string, SourceSpan>();
@@ -173,7 +160,7 @@ const splitTerrainSubBlocks = (stmt: AshfoxNamedBlock, file: string) => {
   let hydrologyBlock: AshfoxBlock | null = null;
   for (const child of stmt.block.statements) {
     if (child.kind === 'assign') {
-      recordTerrainAssign(exprs, spans, child, file);
+      recordWorldProp(exprs, spans, child, file);
     } else if (child.kind === 'named-block' && child.blockKind === 'erosion') {
       if (erosionBlock) failWorld(file, child.span, 'single erosion block', 'duplicate');
       erosionBlock = child.block;

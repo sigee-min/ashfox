@@ -1,9 +1,5 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import {
-  assertClosedChoice,
-  assertClosedProps,
-  assertSimpleAssign,
-} from '../program/syntax/blockLowering';
+import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
   WORLD_ENCOUNTER_TIMES,
@@ -26,6 +22,7 @@ import {
   readPositiveNum,
   readWorldHeight,
   readVec2,
+  recordWorldProp,
 } from './parseSpec';
 
 const LANDMARK_KEYS = new Set(['kind', 'at', 'elevation', 'visibility_from']);
@@ -118,9 +115,7 @@ const parseEncounterBlock = (block: AshfoxBlock, file: string): WorldEncounterSp
   const entries: WorldEncounterEntrySpec[] = [];
   for (const child of block.statements) {
     if (child.kind === 'assign') {
-      assertSimpleAssign(child, file, failWorld);
-      exprs.set(child.path, child.value);
-      spans.set(child.path, child.span);
+      recordWorldProp(exprs, spans, child, file);
     } else if (child.kind === 'named-block' && child.blockKind === 'entry') {
       entries.push(parseEncounterEntry(child, file));
     } else {
