@@ -348,22 +348,3 @@ export const emitInteriorBakedMeshes = (
   }
   return extraInstances;
 };
-
-/** Returns true when a voxel glass_pane cell is already covered by a translucent window pane. */
-export const isCoveredByTranslucentWindow = (
-  grid: StructureGrid,
-  x: number,
-  y: number,
-  z: number,
-): boolean =>
-  (grid.interiors ?? []).some((room) =>
-    room.window_panes.some(
-      (pane) =>
-        x >= Math.floor(pane.box.from_16[0] / U) &&
-        x <= Math.floor((pane.box.to_16[0] - 0.01) / U) &&
-        y >= Math.floor(pane.box.from_16[1] / U) &&
-        y <= Math.floor((pane.box.to_16[1] - 0.01) / U) &&
-        z >= Math.floor(pane.box.from_16[2] / U) &&
-        z <= Math.floor((pane.box.to_16[2] - 0.01) / U),
-    ),
-  );
