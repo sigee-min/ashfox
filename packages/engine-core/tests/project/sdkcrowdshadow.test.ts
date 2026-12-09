@@ -224,4 +224,127 @@ for (const label of [
   assert.equal(disposed.get(label), 1, `${label} disposed once`);
 }
 assert.equal(sourceDisposed, 0, 'template materials stay alive for other crowds');
+
+// 7. Hooks without an explicit cache key keep three's implicit source-text key, so two
+// distinct authored hooks never share one compiled crowd program.
+const hookA = new THREE.MeshStandardMaterial({ name: 'npc_hook_a' });
+hookA.onBeforeCompile = (shader) => {
+  shader.vertexShader = `// hook a\n${shader.vertexShader}`;
+};
+const hookB = new THREE.MeshStandardMaterial({ name: 'npc_hook_b' });
+hookB.onBeforeCompile = (shader) => {
+  shader.vertexShader = `// hook b\n${shader.vertexShader}`;
+};
+const hookTemplate = new THREE.Group();
+hookTemplate.add(skinnedBox(hookA, 'a'), skinnedBox(hookB, 'b'));
+const hookRoot = new THREE.Group();
+scene.add(hookRoot);
+const hookCrowd = createCrowdGroup(
+  'npc_hooks',
+  { scene: hookTemplate, animations: [] },
+  CROWD,
+  new Uint16Array(CROWD.width * CROWD.height * 4),
+  2,
+  hookRoot,
+);
+const [hookMatA, hookMatB] = hookCrowd.meshes.map((m) => m.material as THREE.Material);
+assert.notEqual(hookMatA!.customProgramCacheKey(), hookMatB!.customProgramCacheKey());
+assert.ok(hookMatA!.customProgramCacheKey().startsWith(hookA.customProgramCacheKey()));
+atmo.prepareRoot(hookRoot);
+assert.notEqual(
+  hookMatA!.customProgramCacheKey(),
+  hookMatB!.customProgramCacheKey(),
+  'aerial binding keeps the authored keys distinct',
+);
+hookCrowd.dispose();
+
+// 8. Mixed-material meshes: tint and shadow inputs are isolated per material group in
+// either slot order, and distinct cut-out textures get independent shadow casters.
+const decalA = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+const decalB = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+const mixedBody = new THREE.MeshStandardMaterial({ name: 'mixed_body' });
+const mixedEyes = new THREE.MeshStandardMaterial({ name: 'eyes', alphaTest: 0.5, map: decalA });
+const mixedMouth = new THREE.MeshStandardMaterial({ name: 'mouth', alphaTest: 0.3, map: decalB });
+const mixedMesh = (mats: THREE.Material[]): THREE.SkinnedMesh => {
+  const mesh = skinnedBox(mats[0]!, 'mixed');
+  mesh.material = mats;
+  return mesh;
+};
+for (const order of [
+  [mixedBody, mixedEyes, mixedMouth],
+  [mixedMouth, mixedEyes, mixedBody],
+]) {
+  const mixedTemplate = new THREE.Group();
+  mixedTemplate.add(mixedMesh(order));
+  const mixedRoot = new THREE.Group();
+  scene.add(mixedRoot);
+  const mixed = createCrowdGroup(
+    'npc_mixed',
+    { scene: mixedTemplate, animations: [] },
+    CROWD,
+    new Uint16Array(CROWD.width * CROWD.height * 4),
+    4,
+    mixedRoot,
+  );
+  assert.equal(mixed.meshes.length, 3, 'one instanced mesh per distinct shadow input');
+  const visibleOf = (inst: THREE.InstancedMesh): THREE.Material[] =>
+    (inst.material as THREE.Material[]).filter((m) => m.visible);
+  const byName = new Map(mixed.meshes.map((m) => [visibleOf(m)[0]!.name, m]));
+  const geom = mixed.meshes[0]!.geometry;
+  for (const inst of mixed.meshes) {
+    assert.equal(inst.geometry, geom, 'split meshes share one geometry');
+    assert.equal(visibleOf(inst).length, 1);
+  }
+  assert.ok(byName.get('mixed_body')!.instanceColor, 'opaque body stays tintable');
+  assert.equal(byName.get('eyes')!.instanceColor, null, 'cut-out decal never tints');
+  assert.equal(byName.get('mouth')!.instanceColor, null);
+  const casters = new Set<THREE.Material>();
+  for (const [name, map, cutoff] of [
+    ['eyes', decalA, 0.5],
+    ['mouth', decalB, 0.3],
+  ] as const) {
+    const inst = byName.get(name)!;
+    for (const caster of [inst.customDepthMaterial!, inst.customDistanceMaterial!]) {
+      const textured = caster as THREE.MeshDepthMaterial;
+      assert.equal(textured.map, map);
+      assert.equal(textured.alphaTest, cutoff);
+      casters.add(caster);
+    }
+  }
+  assert.equal(casters.size, 4, 'depth and distance casters are independent per cut-out input');
+  mixed.setInstanceColor(1, 0.8, 0.8, 0.8);
+  assert.equal(Math.round(byName.get('mixed_body')!.instanceColor!.array[3]! * 100), 80);
+  mixed.dispose();
+  for (const inst of mixed.meshes) assert.equal(inst.parent, null);
+}
+
+// 9. Disposing crowd materials releases their CSM registration while the atmosphere stays
+// attached, so repeated prepare/compile/dispose cycles never accumulate shader entries.
+type CsmShaders = { shaders: Map<unknown, unknown> };
+let csmShaders: Map<unknown, unknown> | undefined;
+let baseline = -1;
+for (let cycle = 0; cycle < 4; cycle += 1) {
+  const cycleRoot = new THREE.Group();
+  scene.add(cycleRoot);
+  const cycleCrowd = createCrowdGroup(
+    'npc_cycle',
+    { scene: template, animations: [] },
+    CROWD,
+    new Uint16Array(CROWD.width * CROWD.height * 4),
+    2,
+    cycleRoot,
+  );
+  atmo.prepareRoot(cycleRoot);
+  const cycleMat = cycleCrowd.meshes[0]!.material as THREE.Material;
+  const bound = cycleMat.userData.__ashfoxCsm as CsmShaders | undefined;
+  assert.ok(bound, 'attached atmosphere registers crowd materials with its CSM');
+  csmShaders ??= bound.shaders;
+  assert.equal(bound.shaders, csmShaders);
+  compileWith(cycleMat);
+  assert.ok(csmShaders.has(cycleMat));
+  if (baseline < 0) baseline = csmShaders.size;
+  assert.equal(csmShaders.size, baseline, 'CSM entries stay bounded across cycles');
+  cycleCrowd.dispose();
+  assert.equal(csmShaders.has(cycleMat), false, 'disposed crowd materials leave the CSM');
+}
 atmo.detach();

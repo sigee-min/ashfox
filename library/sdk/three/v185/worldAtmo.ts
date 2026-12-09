@@ -156,6 +156,13 @@ interface AerialMaterialState extends AshfoxAerialMaterialState {
   __ashfoxCsm?: CSM | null;
 }
 
+// CSM.setupMaterial() keeps a strong map entry (material + compiled uniforms) until the CSM
+// itself is disposed; drop it when the material goes away so disposed crowds never accumulate.
+function releaseAerialCsm(event: { target: THREE.Material }): void {
+  const mat = event.target;
+  (mat.userData as AerialMaterialState).__ashfoxCsm?.shaders.delete(mat);
+}
+
 function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: CSM | null,
@@ -177,7 +184,10 @@ function bindAerialWorldMaterial(
   if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm) return;
   const baseCompile = ud.__ashfoxBaseCompile;
   const baseKey = ud.__ashfoxBaseKey;
-  if (csm) csm.setupMaterial(std);
+  if (csm) {
+    csm.setupMaterial(std);
+    std.addEventListener('dispose', releaseAerialCsm);
+  }
   const csmCompile = csm ? std.onBeforeCompile : undefined;
   std.customProgramCacheKey = () =>
     `${baseKey ? baseKey.call(std) : ''}|${csm ? 'csm' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}|aerial`;

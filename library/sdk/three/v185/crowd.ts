@@ -77,7 +77,12 @@ function patchCrowdMaterial(
   );
   const mat = cloneWithoutAerialState(srcMat);
   const crowdKey = hasSkin ? CROWD_SKIN_KEY : CROWD_RIGID_KEY;
-  mat.customProgramCacheKey = () => (baseKey ? `${baseKey.call(mat)}|${crowdKey}` : crowdKey);
+  // Three's default key is the compile hook's source text; capture it before wrapping so
+  // distinct authored hooks never share one compiled program.
+  const implicitKey = !baseKey && baseCompile ? `${baseCompile.toString()}|${crowdKey}` : crowdKey;
+  mat.customProgramCacheKey = baseKey
+    ? () => `${baseKey.call(mat)}|${crowdKey}`
+    : () => implicitKey;
   if (!hasSkin) {
     if (baseCompile) mat.onBeforeCompile = baseCompile;
     return mat;
@@ -113,7 +118,28 @@ function createCrowdShadowMaterials(
 }
 
 // Cut-out face decals keep their authored colour so expressions and skin never tint.
-const isTintable = (surface: THREE.Material): boolean => !(surface.alphaTest > 0);
+const isCutout = (surface: THREE.Material): boolean => surface.alphaTest > 0;
+
+// Three r185 shares one custom shadow material across every group of a mesh and only
+// re-uploads its uniforms on a material change, so groups whose cut-out inputs differ
+// (and tint eligibility, which is per object) need their own instanced mesh.
+function shadowInputKey(surface: THREE.Material): string {
+  if (!isCutout(surface)) return 'opaque';
+  const t = surface as Partial<Pick<THREE.MeshStandardMaterial, 'map' | 'alphaMap'>>;
+  return `cutout|${t.map?.uuid ?? ''}|${t.alphaMap?.uuid ?? ''}|${surface.alphaTest}`;
+}
+
+// Partition material slots into groups that may share one instanced mesh and shadow caster.
+function partitionSlots(sources: readonly THREE.Material[]): number[][] {
+  const byKey = new Map<string, number[]>();
+  sources.forEach((m, slot) => {
+    const key = shadowInputKey(m);
+    const slots = byKey.get(key);
+    if (slots) slots.push(slot);
+    else byKey.set(key, [slot]);
+  });
+  return [...byKey.values()];
+}
 
 export function createCrowdGroup(
   id: string,
@@ -156,6 +182,7 @@ export function createCrowdGroup(
   const tinted: THREE.InstancedBufferAttribute[] = [];
   const ownedGeoms: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
+  let hiddenSlot: THREE.MeshBasicMaterial | undefined;
   const binding: CrowdSkinBinding = {
     batTex,
     timeRef: { value: 0 },
@@ -177,34 +204,48 @@ export function createCrowdGroup(
     const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const patched = sources.map((m) => patchCrowdMaterial(m, binding, hasSkin));
     ownedMats.push(...patched);
-    const inst = new THREE.InstancedMesh(
-      geom,
-      Array.isArray(mesh.material) ? patched : patched[0]!,
-      capacity,
-    );
-    inst.name = `${mesh.name || id}_crowd_instances`;
-    inst.frustumCulled = false;
-    inst.count = capacity;
-    inst.castShadow = true;
-    inst.receiveShadow = true;
-    const surface = sources[0]!;
-    if (hasSkin) {
-      const [depth, distance] = createCrowdShadowMaterials(surface, binding);
-      inst.customDepthMaterial = depth;
-      inst.customDistanceMaterial = distance;
-      ownedMats.push(depth, distance);
-    }
-    if (isTintable(surface)) {
-      inst.instanceColor = new THREE.InstancedBufferAttribute(
-        new Float32Array(capacity * 3).fill(1),
-        3,
-      );
-      inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
-      tinted.push(inst.instanceColor);
-    }
-    meshes.push(inst);
-    offsets.push(toRoot.clone().multiply(mesh.matrixWorld));
-    root.add(inst);
+    const partitions = Array.isArray(mesh.material) ? partitionSlots(sources) : [[0]];
+    const offset = toRoot.clone().multiply(mesh.matrixWorld);
+    partitions.forEach((slots, part) => {
+      let material: THREE.Material | THREE.Material[] = patched[0]!;
+      if (Array.isArray(mesh.material)) {
+        if (partitions.length === 1) material = patched;
+        else {
+          if (!hiddenSlot) {
+            hiddenSlot = new THREE.MeshBasicMaterial({ visible: false });
+            hiddenSlot.userData = { ashfoxCrowdBat: true };
+            ownedMats.push(hiddenSlot);
+          }
+          const hidden = hiddenSlot;
+          material = patched.map((m, slot) => (slots.includes(slot) ? m : hidden));
+        }
+      }
+      const surface = sources[slots[0]!]!;
+      const inst = new THREE.InstancedMesh(geom, material, capacity);
+      const baseName = `${mesh.name || id}_crowd_instances`;
+      inst.name = part === 0 ? baseName : `${baseName}_${part}`;
+      inst.frustumCulled = false;
+      inst.count = capacity;
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      if (hasSkin) {
+        const [depth, distance] = createCrowdShadowMaterials(surface, binding);
+        inst.customDepthMaterial = depth;
+        inst.customDistanceMaterial = distance;
+        ownedMats.push(depth, distance);
+      }
+      if (!isCutout(surface)) {
+        inst.instanceColor = new THREE.InstancedBufferAttribute(
+          new Float32Array(capacity * 3).fill(1),
+          3,
+        );
+        inst.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        tinted.push(inst.instanceColor);
+      }
+      meshes.push(inst);
+      offsets.push(offset);
+      root.add(inst);
+    });
   });
   let activeCount = capacity;
   let dirtyMatrix = false;
