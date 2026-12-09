@@ -29,7 +29,10 @@ const CS_KEYWORDS = new Set(
 );
 
 const safeCsField = (name: string): string => (CS_KEYWORDS.has(name) ? `@${name}` : name);
-const csFloat = (value: number): string => (Number.isInteger(value) ? `${value}.0f` : `${value}f`);
+const csFloat = (value: number): string => {
+  const text = String(value);
+  return text.includes('.') || /[eE]/.test(text) ? `${text}f` : `${text}.0f`;
+};
 
 const csRangeAttr = (type: HookFieldType): string | null => {
   if (type.kind !== 'int' && type.kind !== 'float') return null;

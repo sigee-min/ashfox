@@ -170,21 +170,27 @@ const splitNumberUnit = (
   raw: string,
   negative: boolean,
   token: ProgramToken,
-): { readonly value: number; readonly unit: HookNumberUnit } => {
+): { readonly value: number; readonly raw: string; readonly unit: HookNumberUnit } => {
   const match = /^(\d+(?:\.\d+)?)([A-Za-z%]*)$/.exec(raw);
   if (!match) return fail(state, 'hooks.syntax', `Invalid number "${raw}".`, token);
-  const num = (negative ? -1 : 1) * Number(match[1]);
+  const digits = match[1]!;
+  const num = (negative ? -1 : 1) * Number(digits);
   const suffix = match[2] ?? '';
   const unit = NUMBER_UNIT_MAP[suffix];
   if (!unit) {
     return fail(state, 'hooks.syntax', `Unsupported unit "${suffix}" on number "${raw}".`, token);
   }
-  return { value: num === 0 ? 0 : num, unit };
+  return { value: num === 0 ? 0 : num, raw: negative ? `-${digits}` : digits, unit };
 };
 
 const readNumberValue = (
   state: ParseState,
-): { readonly value: number; readonly unit: HookNumberUnit; readonly token: ProgramToken } => {
+): {
+  readonly value: number;
+  readonly raw: string;
+  readonly unit: HookNumberUnit;
+  readonly token: ProgramToken;
+} => {
   let negative = false;
   const start = peek(state);
   if (start.value === '-' || start.value === '+') negative = take(state).value === '-';
@@ -196,6 +202,7 @@ const readNumberValue = (
   const parsed = splitNumberUnit(state, numTok.value, negative, numTok);
   return {
     value: parsed.value,
+    raw: parsed.raw,
     unit: parsed.unit,
     token: { ...numTok, span: { start: start.span.start, end: numTok.span.end } },
   };
@@ -258,6 +265,7 @@ export const readAstValue = (state: ParseState): HookAstValue => {
     return Object.freeze({
       kind: 'number',
       value: num.value,
+      raw: num.raw,
       unit: num.unit,
       span: toHookSpan(state.file, num.token.span),
     });
@@ -295,25 +303,51 @@ const readEnumType = (state: ParseState): HookFieldType => {
 /** Read a range bound in the field's declared unit. */
 const readRangeBound = (state: ParseState, unit: HookNumberUnit | undefined): number => {
   const bound = readNumberValue(state);
-  if (!unit) return bound.value;
-  return (
-    convertHookNumber(bound.value, bound.unit, unit) ??
-    fail(
+  const value = unit ? convertHookNumber(bound.raw, bound.unit, unit) : bound.value;
+  if (value === undefined) {
+    return fail(
       state,
       'hooks.invalid-unit',
       `Range bound uses unit "${bound.unit}"; expected ${unit}.`,
       bound.token,
       docsHint('hooks'),
-    )
-  );
+    );
+  }
+  if (!Number.isFinite(value)) {
+    return fail(
+      state,
+      'hooks.out-of-range',
+      `Range bound "${bound.token.value}" overflows a finite number${unit ? ` in ${unit}` : ''}.`,
+      bound.token,
+      docsHint('hooks'),
+    );
+  }
+  return value;
 };
 
 /** Read a default in the field's declared unit; validation rejects incompatible units. */
 const readFieldDefault = (state: ParseState, unit: HookNumberUnit | undefined): HookAstValue => {
   const authored = readAstValue(state);
-  if (!unit || authored.kind !== 'number') return authored;
-  const value = convertHookNumber(authored.value, authored.unit, unit);
-  return value === undefined ? authored : Object.freeze({ ...authored, value, unit });
+  if (authored.kind !== 'number') return authored;
+  const value = unit
+    ? convertHookNumber(authored.raw ?? authored.value, authored.unit, unit)
+    : authored.value;
+  if (value === undefined) return authored;
+  if (!Number.isFinite(value)) {
+    const token = {
+      ...peek(state, -1),
+      span: { start: authored.span.start, end: authored.span.end },
+    };
+    return fail(
+      state,
+      'hooks.out-of-range',
+      `Field default "${token.value}" overflows a finite number${unit ? ` in ${unit}` : ''}.`,
+      token,
+      docsHint('hooks'),
+    );
+  }
+  if (!unit) return authored;
+  return Object.freeze({ kind: 'number', value, unit, span: authored.span });
 };
 
 const readFieldType = (

@@ -94,7 +94,61 @@ assert.equal(badBound.ok, false);
 assert.equal(badBound.diagnostics[0]!.code, 'hooks.invalid-unit');
 assert.equal(badBound.diagnostics[0]!.token, '5hz');
 
-// 4. Conversion handles magnitudes whose decimal form already carries an exponent.
+// 4. Precision-sensitive decimal literals round once in the declared unit (assignments, defaults, bounds).
+for (const literal of ['1.0000000000000001s', '1000.0000000000001ms'] as const) {
+  const assigned = compileField('ms(1000.0000000000001ms..1001ms)', undefined, literal);
+  assert.deepEqual(assigned.codes, [], `ms bound accepts ${literal}`);
+  assert.deepEqual(assigned.values, [1000.0000000000001, 1000.0000000000001]);
+  const defaulted = compileField('ms(1000.0000000000001ms..1001ms)', literal);
+  assert.deepEqual(defaulted.codes, [], `ms bound default accepts ${literal}`);
+  assert.deepEqual(defaulted.values, [1000.0000000000001, 1000.0000000000001]);
+}
+for (const literal of ['1.0000000000000001s', '1000.0000000000001ms'] as const) {
+  assert.deepEqual(
+    compileField('ms(1.0000000000000001s..1.001s)', undefined, literal).codes,
+    [],
+    `converted ms bound accepts ${literal}`,
+  );
+}
+for (const literal of ['1s', '1000ms'] as const) {
+  assert.deepEqual(
+    compileField('ms(1.0000000000000001s..1.001s)', undefined, literal).codes,
+    ['hooks.out-of-range'],
+    `converted ms bound rejects ${literal}`,
+  );
+  assert.deepEqual(
+    compileField('ms(1000.0000000000001ms..1001ms)', literal).codes,
+    ['hooks.out-of-range'],
+    `ms bound default rejects ${literal}`,
+  );
+}
+
+// 5. Non-finite normalized bounds, defaults, and assignments are rejected before schema emission.
+const overflowSeconds = `1${'0'.repeat(306)}s`;
+const overflowUpperBound = parseField(`ms(0ms..${overflowSeconds})`);
+assert.equal(overflowUpperBound.ok, false);
+assert.equal(overflowUpperBound.diagnostics[0]!.code, 'hooks.out-of-range');
+const overflowLowerBound = parseField(`ms(-${overflowSeconds}..0ms)`);
+assert.equal(overflowLowerBound.ok, false);
+assert.equal(overflowLowerBound.diagnostics[0]!.code, 'hooks.out-of-range');
+const overflowDefault = parseField('ms', overflowSeconds);
+assert.equal(overflowDefault.ok, false);
+assert.equal(overflowDefault.diagnostics[0]!.code, 'hooks.out-of-range');
+const overflowAssigned = compileField('ms', undefined, overflowSeconds);
+assert.deepEqual(overflowAssigned.codes, ['hooks.invalid-property-type']);
+assert.deepEqual(overflowAssigned.values, [undefined, undefined]);
+
+// 6. Unity SDK emits valid C# float literals when scaling moves bounds or defaults into exponent form.
+const exponentSeconds = `1${'0'.repeat(18)}s`;
+const exponentSchema = compileField(`ms(0ms..${exponentSeconds})`, exponentSeconds);
+assert.deepEqual(exponentSchema.codes, []);
+const unityCs = emitUnityHookSchemas(exponentSchema.schemas).join('\n');
+assert.ok(unityCs.includes('[Range(0.0f, 1e+21f)]'), unityCs);
+assert.ok(unityCs.includes('= 1e+21f;'), unityCs);
+assert.ok(!unityCs.includes('1e+21.0f'), unityCs);
+
+// 7. Conversion handles raw decimal strings and magnitudes whose decimal form already carries an exponent.
+assert.equal(convertHookNumber('1.0000000000000001', 'second', 'ms'), 1000.0000000000001);
 assert.equal(convertHookNumber(1e-7, 'ms', 'second'), 1e-10);
 assert.equal(convertHookNumber(1e21, 'second', 'ms'), 1e24);
 assert.equal(convertHookNumber(1, 'block', 'unit'), undefined);

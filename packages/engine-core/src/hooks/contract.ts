@@ -60,7 +60,13 @@ export type HookCompiledValue = string | number | boolean | Vec2 | Vec3;
 
 export type HookAstValue =
   | Readonly<{ kind: 'string'; value: string; span: HookSourceSpan }>
-  | Readonly<{ kind: 'number'; value: number; unit: HookNumberUnit; span: HookSourceSpan }>
+  | Readonly<{
+      kind: 'number';
+      value: number;
+      unit: HookNumberUnit;
+      raw?: string;
+      span: HookSourceSpan;
+    }>
   | Readonly<{ kind: 'bool'; value: boolean; span: HookSourceSpan }>
   | Readonly<{ kind: 'vec2'; value: Vec2; unit: HookNumberUnit; span: HookSourceSpan }>
   | Readonly<{ kind: 'vec3'; value: Vec3; unit: HookNumberUnit; span: HookSourceSpan }>

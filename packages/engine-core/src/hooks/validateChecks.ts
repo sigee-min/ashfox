@@ -181,7 +181,9 @@ const resolveNumberValue = (
   type: Extract<HookFieldType, { kind: 'int' | 'float' }>,
   val: Extract<HookAstValue, { kind: 'number' }>,
 ): number | undefined => {
-  const value = field.unit ? convertHookNumber(val.value, val.unit, field.unit) : val.value;
+  const value = field.unit
+    ? convertHookNumber(val.raw ?? val.value, val.unit, field.unit)
+    : val.value;
   if (value === undefined) {
     const suggested = suggestUnit(val.unit, [field.unit!, ...ASHFOX_UNITS]);
     const didYouMean = suggested ? ` Did you mean "${suggested}"?` : '';

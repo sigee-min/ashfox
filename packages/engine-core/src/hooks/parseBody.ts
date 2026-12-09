@@ -142,7 +142,7 @@ const asNumber = (val: HookAstValue, state: ParseState, label: string): number =
 };
 
 const toSeconds = (val: Extract<HookAstValue, { kind: 'number' }>): number =>
-  convertHookNumber(val.value, val.unit, 'second') ?? val.value;
+  convertHookNumber(val.raw ?? val.value, val.unit, 'second') ?? val.value;
 
 const BODY_ATTRS: Readonly<
   Record<string, (s: ParseState, b: HookBodyData, v: HookAstValue) => void>

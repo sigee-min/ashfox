@@ -13,19 +13,24 @@ const UNIT_SCALES: Readonly<Partial<Record<HookNumberUnit, UnitScale>>> = {
   khz: { dimension: 'frequency', exponent: 3 },
 };
 
-/** Shift in decimal so `1.001s` and `1001ms` land on the same double; `1.001 * 1000` does not. */
-const shiftDecimal = (value: number, exponent: number): number => {
-  const [mantissa, power = '0'] = String(value).split('e');
-  return Number(`${mantissa}e${Number(power) + exponent}`);
+/** Shift in decimal before rounding so `1.0000000000000001s` and `1000.0000000000001ms` match. */
+const shiftDecimal = (value: number | string, exponent: number): number => {
+  if (typeof value === 'number' && !Number.isFinite(value)) return value;
+  const [mantissa, power = '0'] = String(value).split(/e/i);
+  const scaled = Number(`${mantissa}e${Number(power) + exponent}`);
+  return scaled === 0 ? 0 : scaled;
 };
 
 /** Express a literal in `target`; plain literals adopt it, incompatible units yield `undefined`. */
 export const convertHookNumber = (
-  value: number,
+  value: number | string,
   unit: HookNumberUnit,
   target: HookNumberUnit,
 ): number | undefined => {
-  if (unit === 'plain' || unit === target) return value;
+  if (unit === 'plain' || unit === target) {
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return parsed === 0 ? 0 : parsed;
+  }
   const from = UNIT_SCALES[unit];
   const to = UNIT_SCALES[target];
   if (!from || !to || from.dimension !== to.dimension) return undefined;
