@@ -9,9 +9,15 @@ const { runSdkParity } = require('./sdkParity');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 const contract = {
-  atmo: { kind: 'key', symbols: ['skyRadius', 'cloudCoverage'] },
-  wetness: { kind: 'uniform', symbols: ['uAshfoxRainIntensity'] },
+  atmo: {
+    kind: 'key',
+    source: 'WORLD_ATMO_TUNING',
+    symbols: ['skyRadius', 'cloudCoverage'],
+  },
+  wetnessUniforms: { kind: 'uniform', symbols: ['uAshfoxRainIntensity'] },
 };
+
+const ATMO_GENERATOR = 'const A = WORLD_ATMO_TUNING;\nA.skyRadius; A.cloudCoverage;\n';
 
 const writeFile = (root, rel, text) => {
   const file = path.join(root, rel);
@@ -34,11 +40,7 @@ const makeFixture = () => {
   );
   writeFile(root, 'library/sdk/shader-core/noise.core.glsl', kernel);
   for (const engine of ['three', 'godot', 'unity']) {
-    writeFile(
-      root,
-      `packages/engine-core/src/sdk/${engine}/tuning.ts`,
-      'A.skyRadius; A.cloudCoverage;\n',
-    );
+    writeFile(root, `packages/engine-core/src/sdk/${engine}/tuning.ts`, ATMO_GENERATOR);
     writeFile(root, `library/sdk/${engine}/runtime.txt`, 'ignored');
   }
   writeFile(root, 'library/sdk/three/v1/uniforms.ts', "const u = 'uAshfoxRainIntensity';\n");
@@ -112,14 +114,31 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   assert.match(errors, /requires an earlier 'noise' block/);
   assert.match(errors, /missing its end marker/);
   assert.match(errors, /unknown generated module 'bogus'/);
+
+  // Delimiters whose module names were deleted still fail instead of hiding stale text.
+  for (const host of [
+    'pre\n  // @ashfox:generated-start\n  stale\n  // @ashfox:generated-end\npost\n',
+    'pre\n// @ashfox:generated-start   \nstale\n// @ashfox:generated-end noise\n',
+    '// @ashfox:generated-start noise\nstale\n// @ashfox:generated-end\n',
+    '// @ashfox:generated-startnoise\nstale\n// @ashfox:generated-endnoise\n',
+  ]) {
+    writeFile(root, shaderFiles.three, host);
+    const nameless = run(root).errors.filter((error) => error.includes('world.glsl'));
+    assert.equal(nameless.length, 1, host);
+    assert.match(nameless[0], /generated delimiter .* is missing its module name/);
+  }
 }
 
 // 4. Spec contract parity: missing symbols fail unless staged; stale staging fails.
 {
   const root = makeFixture();
-  writeFile(root, 'packages/engine-core/src/sdk/godot/tuning.ts', 'A.skyRadius;\n');
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/godot/tuning.ts',
+    'const A = WORLD_ATMO_TUNING;\nA.skyRadius;\n',
+  );
   assert.deepEqual(run(root).errors, [
-    "godot: spec atmo key 'cloudCoverage' is missing from the SDK and not staged",
+    "godot: spec atmo key 'cloudCoverage' is not bound by the SDK and not staged",
   ]);
   const adoption = { pending: { godot: { atmo: ['cloudCoverage'] } } };
   writeFile(root, 'library/sdk/spec/adoption.json', JSON.stringify(adoption));
@@ -141,20 +160,114 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   writeFile(
     root,
     'packages/engine-core/src/sdk/unity/tuning.ts',
-    'A.skyRadiusMax; A.cloudCoverage;\n',
+    'const A = WORLD_ATMO_TUNING;\nA.skyRadiusMax; A.cloudCoverage;\n',
   );
   assert.deepEqual(run(root).errors, [
-    "unity: spec atmo key 'skyRadius' is missing from the SDK and not staged",
+    "unity: spec atmo key 'skyRadius' is not bound by the SDK and not staged",
   ]);
 }
 
-// 6. The real repository is in sync and fast.
+// 6. Comments, unrelated identifiers, library-only names and uniform prefixes never
+//    count as adoption; only generator bindings and exact uniform bindings do.
 {
-  const started = process.hrtime.bigint();
+  const root = makeFixture();
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/three/tuning.ts',
+    [
+      'const A = WORLD_ATMO_TUNING;',
+      'A.skyRadius; // A.cloudCoverage',
+      '/* WORLD_ATMO_TUNING.cloudCoverage */',
+      'crowd.cloudCoverage; const s = `// ${A.skyRadius}`;',
+      "const re = /['`]/; const cloudCoverage = 1;",
+      '',
+    ].join('\n'),
+  );
+  writeFile(root, 'library/sdk/three/v1/runtime.ts', 'meta.cloudCoverage = A.cloudCoverage;\n');
+  writeFile(
+    root,
+    'library/sdk/three/v1/uniforms.ts',
+    "// 'uAshfoxRainIntensity'\nconst u = 'uAshfoxRainIntensityDebug';\n",
+  );
+  writeFile(
+    root,
+    'library/sdk/three/v1/world.glsl',
+    '// uniform float uAshfoxRainIntensity;\nuniform float uAshfoxRainIntensityDebug;\n',
+  );
+  assert.deepEqual(run(root).errors, [
+    "three: spec atmo key 'cloudCoverage' is not bound by the SDK and not staged",
+    "three: spec wetnessUniforms uniform 'uAshfoxRainIntensity' is not bound by the SDK and not staged",
+  ]);
+
+  // Generator aliases, direct constant access, template projection and every
+  // uniform binding form are recognised.
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/three/tuning.ts',
+    'const build = (atmo: Spec = WORLD_ATMO_TUNING) => atmo.skyRadius;\n' +
+      'const t = pickKnownKeys(WORLD_ATMO_TUNING, SDK_DEFAULT_ATMO);\n',
+  );
+  writeFile(
+    root,
+    'library/sdk/three/v1/runtime.ts',
+    'export const SDK_DEFAULT_ATMO: Spec = {\n  nested: { skyRadius: 1 },\n  cloudCoverage: 0.5,\n};\n',
+  );
+  writeFile(root, 'library/sdk/three/v1/uniforms.ts', '');
+  writeFile(root, 'library/sdk/three/v1/world.glsl', 'uniform highp float uAshfoxRainIntensity;\n');
+  writeFile(root, 'library/sdk/godot/v1/rain.gd', '# "uAshfoxRainIntensity"\n');
+  writeFile(
+    root,
+    'library/sdk/godot/v1/world.gdshader',
+    'uniform float uAshfoxRainIntensity : hint_range(0, 1);\n',
+  );
+  writeFile(root, 'library/sdk/unity/v1/Rain.cs', '');
+  writeFile(root, 'library/sdk/unity/v1/World.hlsl', 'float uAshfoxRainIntensity;\n');
+  assert.deepEqual(run(root).errors, []);
+  writeFile(root, 'library/sdk/unity/v1/World.hlsl', '');
+  writeFile(root, 'library/sdk/unity/v1/Rain.ts', 'const u = { uAshfoxRainIntensity: 0 };\n');
+  assert.deepEqual(run(root).errors, []);
+}
+
+// 7. The canonical contract covers wetness tuning keys: an unstaged key fails.
+{
+  const root = makeFixture();
+  const errors = runSdkParity({ root }).errors;
+  for (const key of ['skyExposureDryCutoff', 'puddleThreshold'])
+    assert.ok(
+      errors.includes(`godot: spec wetness key '${key}' is not bound by the SDK and not staged`),
+      key,
+    );
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/godot/tuning.ts',
+    'const W = WETNESS_TUNING;\nW.puddleThreshold;\n',
+  );
+  const bound = runSdkParity({ root }).errors;
+  assert.ok(!bound.some((error) => error.startsWith("godot: spec wetness key 'puddleThreshold'")));
+}
+
+// 8. The real repository is in sync. Performance regression is checked by a
+//    deterministic work budget (every engine source is scanned exactly once)
+//    rather than wall-clock time, so CPU contention cannot fail the suite.
+{
+  const SCANNED = /\.(ts|glsl|gd|gdshader|gdshaderinc|cs|shader|hlsl|cginc)$/;
+  const countFiles = (dir) =>
+    fs.existsSync(dir)
+      ? fs
+          .readdirSync(dir, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && SCANNED.test(entry.name)).length
+      : 0;
+  const expectedReads = ['three', 'godot', 'unity'].reduce(
+    (sum, engine) =>
+      sum +
+      countFiles(path.join(REPO_ROOT, 'packages/engine-core/src/sdk', engine)) +
+      countFiles(path.join(REPO_ROOT, 'library/sdk', engine)),
+    0,
+  );
   const result = runSdkParity();
-  const ms = Number(process.hrtime.bigint() - started) / 1e6;
   assert.deepEqual(result.errors, []);
-  assert.ok(ms < 200, `sdk-parity took ${ms}ms`);
+  assert.ok(expectedReads > 0);
+  assert.equal(result.sourceReads, expectedReads);
 }
 
 process.stdout.write('sdkParity tests passed\n');

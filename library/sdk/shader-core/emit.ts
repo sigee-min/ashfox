@@ -119,9 +119,21 @@ export const emitShaderCore = (
   return [header, ...normalizeLines(translate(source))].join('\n');
 };
 
+/**
+ * Returns the module named by a `marker` delimiter line, or null when the line
+ * is not that delimiter. The delimiter is recognised before its module is
+ * parsed, so a delimiter whose name was deleted or glued on fails loudly
+ * instead of silently leaving stale generated text in place.
+ */
 const markerModule = (line: string, marker: string): string | null => {
   const trimmed = line.trim();
-  return trimmed.startsWith(marker) ? trimmed.slice(marker.length).trim() : null;
+  const keyword = marker.trimEnd();
+  if (!trimmed.startsWith(keyword)) return null;
+  const rest = trimmed.slice(keyword.length);
+  const name = rest.trim();
+  if (name === '' || !/^\s/.test(rest))
+    throw new Error(`shader-core: generated delimiter '${trimmed}' is missing its module name`);
+  return name;
 };
 
 const openBlock = (line: string, seen: ReadonlySet<ShaderCoreModule>): ShaderCoreModule => {

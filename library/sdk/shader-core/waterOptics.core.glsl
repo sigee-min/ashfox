@@ -13,10 +13,16 @@ float ashfoxGgxToksvigSpec(vec3 n, vec3 v, vec3 l, float roughness, float viewDi
   float fade = saturate(viewDistMeters / max(toksvigDistGain.x, 0.001));
   float rough = saturate(roughness + toksvigDistGain.y * fade);
   float a = max(rough * rough, 0.002);
-  vec3 h = normalize(v + l);
-  float nh = saturate(dot(n, h));
-  float nl = saturate(dot(n, l));
-  float nv = max(saturate(dot(n, v)), 0.0001);
+  float nl = dot(n, l);
+  float nv = dot(n, v);
+  vec3 hv = v + l;
+  float hh = dot(hv, hv);
+  if (nl <= 0.0 || nv <= 0.0 || hh <= 0.000001) {
+    return 0.0;
+  }
+  float nh = saturate(dot(n, hv) / sqrt(hh));
+  nl = min(nl, 1.0);
+  nv = max(min(nv, 1.0), 0.0001);
   float a2 = a * a;
   float d = nh * nh * (a2 - 1.0) + 1.0;
   float k = a * 0.5;

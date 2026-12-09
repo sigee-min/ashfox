@@ -55,8 +55,66 @@ const toUnit = (value: unknown, fallback: number): number => {
   return Math.min(1, Math.max(0, value));
 };
 
-const approach = (current: number, target: number, dt: number, timeSec: number): number =>
-  target + (current - target) * Math.exp(-dt / timeSec);
+/** Largest internal sub-step; caps partition error far below perceptible levels. */
+const WETNESS_SUBSTEP_SEC = 0.25;
+/** Sub-step ceiling so pathological `dt` stays bounded; the integrator stays stable beyond it. */
+const WETNESS_MAX_SUBSTEPS = 2048;
+
+/**
+ * Exact solution of `y' = (g(t) - y) / timeSec` over `dt` when the target `g`
+ * moves linearly from `g0` to `g1`; reduces to plain exponential decay when
+ * the target is constant.
+ */
+const approachMoving = (
+  y0: number,
+  g0: number,
+  g1: number,
+  dt: number,
+  timeSec: number,
+): number => {
+  const decay = Math.exp(-dt / timeSec);
+  const lag = ((g1 - g0) * timeSec * (1 - decay)) / dt;
+  return g1 + (y0 - g0) * decay - lag;
+};
+
+/** Advances `y` toward a linearly moving target with separate rise and fall time constants. */
+const approachAsymmetric = (
+  y0: number,
+  g0: number,
+  g1: number,
+  dt: number,
+  riseSec: number,
+  fallSec: number,
+): number => approachMoving(y0, g0, g1, dt, (g0 + g1) / 2 > y0 ? riseSec : fallSec);
+
+const puddleTargetFor = (wetness: number): number => {
+  const t = WETNESS_TUNING;
+  return (Math.max(0, wetness - t.puddleThreshold) / (1 - t.puddleThreshold)) * t.puddleMaxCoverage;
+};
+
+/**
+ * Advances puddle coverage while surface wetness moves linearly from `w0` to
+ * `w1`, splitting the interval where wetness crosses the puddle threshold so
+ * the piecewise-linear puddle target is integrated exactly on each side.
+ */
+const advancePuddles = (p0: number, w0: number, w1: number, dt: number): number => {
+  const t = WETNESS_TUNING;
+  const advance = (p: number, wa: number, wb: number, h: number): number =>
+    h > 0
+      ? approachAsymmetric(
+          p,
+          puddleTargetFor(wa),
+          puddleTargetFor(wb),
+          h,
+          t.puddleFillSec,
+          t.puddleDrainSec,
+        )
+      : p;
+  const crosses = (w0 - t.puddleThreshold) * (w1 - t.puddleThreshold) < 0;
+  if (!crosses) return advance(p0, w0, w1, dt);
+  const split = (dt * (t.puddleThreshold - w0)) / (w1 - w0);
+  return advance(advance(p0, w0, t.puddleThreshold, split), t.puddleThreshold, w1, dt - split);
+};
 
 /** Clamps a partial wetness state onto `base`, rejecting non-finite scalars and unknown tiers. */
 export const normalizeWetnessState = (
@@ -76,7 +134,11 @@ export const normalizeWetnessState = (
 /**
  * Advances the wetness state by `dt` seconds toward `targetRainIntensity`.
  *
- * Pure and frame-rate independent: surfaces wet quickly and dry slowly, while
+ * Pure and frame-rate independent: rain ramps in closed form, and surface
+ * wetness and puddle coverage integrate their moving targets over the whole
+ * interval (fixed-size internal sub-steps, exact for linearly moving targets,
+ * split at puddle-threshold crossings), so one long step and many short steps
+ * over the same elapsed time agree. Surfaces wet quickly and dry slowly, while
  * puddles only fill once wetness exceeds the puddle threshold and lag behind it.
  */
 export const stepWetnessState = (
@@ -87,17 +149,31 @@ export const stepWetnessState = (
   const current = normalizeWetnessState(state);
   if (!Number.isFinite(dt) || dt <= 0) return current;
   const t = WETNESS_TUNING;
-  const rain = approach(current.rainIntensity, toUnit(targetRainIntensity, 0), dt, t.rainRampSec);
-  const wetTarget = Math.min(1, rain / t.wetSaturationRain);
-  const wetTime = wetTarget > current.surfaceWetness ? t.wettingSec : t.dryingSec;
-  const wetness = approach(current.surfaceWetness, wetTarget, dt, wetTime);
-  const pooled = Math.max(0, (wetness - t.puddleThreshold) / (1 - t.puddleThreshold));
-  const puddleTarget = pooled * t.puddleMaxCoverage;
-  const puddleTime = puddleTarget > current.puddleCoverage ? t.puddleFillSec : t.puddleDrainSec;
+  const targetRain = toUnit(targetRainIntensity, 0);
+  const rainAt = (elapsed: number): number =>
+    targetRain + (current.rainIntensity - targetRain) * Math.exp(-elapsed / t.rainRampSec);
+  const wetTargetAt = (elapsed: number): number =>
+    Math.min(1, rainAt(elapsed) / t.wetSaturationRain);
+  const steps = Math.min(WETNESS_MAX_SUBSTEPS, Math.max(1, Math.ceil(dt / WETNESS_SUBSTEP_SEC)));
+  const h = dt / steps;
+  let wetness = current.surfaceWetness;
+  let puddles = current.puddleCoverage;
+  for (let i = 0; i < steps; i += 1) {
+    const w0 = wetness;
+    wetness = approachAsymmetric(
+      w0,
+      wetTargetAt(i * h),
+      wetTargetAt((i + 1) * h),
+      h,
+      t.wettingSec,
+      t.dryingSec,
+    );
+    puddles = advancePuddles(puddles, w0, wetness, h);
+  }
   return Object.freeze({
-    rainIntensity: rain,
-    surfaceWetness: wetness,
-    puddleCoverage: approach(current.puddleCoverage, puddleTarget, dt, puddleTime),
+    rainIntensity: rainAt(dt),
+    surfaceWetness: Math.min(1, Math.max(0, wetness)),
+    puddleCoverage: Math.min(1, Math.max(0, puddles)),
     reflectionTier: current.reflectionTier,
   });
 };

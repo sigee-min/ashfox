@@ -2,12 +2,12 @@
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "pending": {
     "three": {
-      "atmo": [
-        "cloudShadeMix"
-      ],
+      "atmo": ["cloudShadeMix"],
       "water": [
         "ior",
         "ripplePx",
+        "normalScale",
+        "roughness",
         "baseColor",
         "baseAlphaFallback",
         "shoreFoamMaxDepth",
@@ -34,6 +34,24 @@
         "toksvigRoughnessGain"
       ],
       "wetness": [
+        "porosityDarkening",
+        "roughnessDrop",
+        "minWetRoughness",
+        "normalFlatten",
+        "wetSaturationRain",
+        "puddleThreshold",
+        "puddleMaxCoverage",
+        "rainRampSec",
+        "wettingSec",
+        "dryingSec",
+        "puddleFillSec",
+        "puddleDrainSec",
+        "rippleFrequency",
+        "rippleSpeed",
+        "verticalSheenGain",
+        "skyExposureDryCutoff"
+      ],
+      "wetnessUniforms": [
         "uAshfoxRainIntensity",
         "uAshfoxSurfaceWetness",
         "uAshfoxPuddleCoverage",
@@ -74,6 +92,8 @@
         "ior",
         "uvMetres",
         "ripplePx",
+        "normalScale",
+        "roughness",
         "baseColor",
         "baseAlphaFallback",
         "shoreFoamMaxDepth",
@@ -93,6 +113,24 @@
         "planarClipBiasM"
       ],
       "wetness": [
+        "porosityDarkening",
+        "roughnessDrop",
+        "minWetRoughness",
+        "normalFlatten",
+        "wetSaturationRain",
+        "puddleThreshold",
+        "puddleMaxCoverage",
+        "rainRampSec",
+        "wettingSec",
+        "dryingSec",
+        "puddleFillSec",
+        "puddleDrainSec",
+        "rippleFrequency",
+        "rippleSpeed",
+        "verticalSheenGain",
+        "skyExposureDryCutoff"
+      ],
+      "wetnessUniforms": [
         "uAshfoxRainIntensity",
         "uAshfoxSurfaceWetness",
         "uAshfoxPuddleCoverage",
@@ -128,6 +166,7 @@
         "ior",
         "uvMetres",
         "ripplePx",
+        "normalScale",
         "roughness",
         "baseColor",
         "baseAlphaFallback",
@@ -148,6 +187,24 @@
         "pomFadeStartM"
       ],
       "wetness": [
+        "porosityDarkening",
+        "roughnessDrop",
+        "minWetRoughness",
+        "normalFlatten",
+        "wetSaturationRain",
+        "puddleThreshold",
+        "puddleMaxCoverage",
+        "rainRampSec",
+        "wettingSec",
+        "dryingSec",
+        "puddleFillSec",
+        "puddleDrainSec",
+        "rippleFrequency",
+        "rippleSpeed",
+        "verticalSheenGain",
+        "skyExposureDryCutoff"
+      ],
+      "wetnessUniforms": [
         "uAshfoxRainIntensity",
         "uAshfoxSurfaceWetness",
         "uAshfoxPuddleCoverage",

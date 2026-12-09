@@ -93,6 +93,44 @@ assert.ok(
 const coarse = simulate(soaked, 0, 40, 2);
 const fine = simulate(soaked, 0, 40, 0.25);
 assert.ok(Math.abs(coarse.surfaceWetness - fine.surfaceWetness) < 0.02);
+// Timestep partition independence through moving targets and threshold crossings:
+// one long step, 60 Hz frames and irregular frames over the same elapsed time agree.
+const partitions = (seconds: number): readonly (readonly number[])[] => [
+  [seconds],
+  Array.from({ length: Math.round(seconds * 60) }, () => 1 / 60),
+  Array.from({ length: Math.round(seconds * 2) }, () => 0.5),
+  [seconds * 0.23, 0.01, seconds * 0.5, seconds * 0.27 - 0.01],
+];
+const runPartition = (state: AshfoxWetnessState, rain: number, steps: readonly number[]) =>
+  steps.reduce((next, dt) => stepWetnessState(next, rain, dt), state);
+const partitionCases: readonly [string, AshfoxWetnessState, number, number][] = [
+  ['dry to full rain', DEFAULT_WETNESS_STATE, 1, 30],
+  ['drizzle below saturation', DEFAULT_WETNESS_STATE, 0.3, 120],
+  ['soaked drying across the threshold', soaked, 0, 120],
+  ['partial wetness re-wetting', dried, 0.7, 45],
+];
+for (const [label, start, rain, seconds] of partitionCases) {
+  const results = partitions(seconds).map((steps) => runPartition(start, rain, steps));
+  const [reference] = results;
+  for (const result of results) {
+    for (const key of ['rainIntensity', 'surfaceWetness', 'puddleCoverage'] as const) {
+      assert.ok(
+        Math.abs(result[key] - reference[key]) < 5e-4,
+        `${label}: ${key} ${result[key]} vs ${reference[key]}`,
+      );
+    }
+  }
+}
+{
+  // A single 30 s step from dry to full rain matches 60 Hz frames, including puddles
+  // that only start filling once wetness crosses the threshold mid-step.
+  const single = stepWetnessState(DEFAULT_WETNESS_STATE, 1, 30);
+  const frames = runPartition(DEFAULT_WETNESS_STATE, 1, partitions(30)[1]);
+  assert.ok(single.surfaceWetness > WETNESS_TUNING.puddleThreshold);
+  assert.ok(single.puddleCoverage > 0 && single.puddleCoverage < 0.1);
+  assert.ok(Math.abs(single.puddleCoverage - frames.puddleCoverage) < 1e-4);
+  assert.ok(Math.abs(single.surfaceWetness - frames.surfaceWetness) < 1e-4);
+}
 assert.deepEqual(stepWetnessState(early, 0.6, 0.5), stepWetnessState(early, 0.6, 0.5));
 assert.ok(Object.isFrozen(stepWetnessState(early, 0.6, 0.5)));
 
@@ -109,7 +147,9 @@ assert.deepEqual(normalized, {
   puddleCoverage: 0,
   reflectionTier: 'ssr',
 });
-const invalidTier = { reflectionTier: 'raytraced' } as unknown as Partial<AshfoxWetnessState>;
+const invalidTier = {
+  reflectionTier: 'raytraced',
+} as unknown as Partial<AshfoxWetnessState>;
 assert.equal(normalizeWetnessState(invalidTier, normalized).reflectionTier, 'ssr');
 assert.deepEqual(
   Object.values(WETNESS_UNIFORMS).filter((n) => !n.startsWith('uAshfox')),
