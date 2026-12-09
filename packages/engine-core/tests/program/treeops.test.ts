@@ -8,6 +8,7 @@ import {
   decodePngBytesRgba,
   exportStructureGltfResolved,
   parseStructureSource,
+  StructureInputError,
   type StructureProduct,
   type StructureSourceUnit,
 } from '../../src/index';
@@ -364,14 +365,14 @@ const glbImages = (glb: Uint8Array) => {
 
 // `repeat` counts take param expressions down to 0: a 0/1 design flag gates a whole form, and
 // the gated-off form neither writes cells (no air in the Java template) nor trips palette hygiene.
-const gatedSource = (gate = 'sk') => `ashfox 1
+const gatedSource = (gate = 'sk', extraPalette = '') => `ashfox 1
 structure gated_test {
   role = tree; origin_y = -2; seed = 7; density = 1;
   size = (9b, 10b, 9b);
   params { sk = 1; mk = 1 - sk; }
   export design oak_form {}
   export design birch_form { sk = 0; }
-  palette { oak = "minecraft:oak_log"; oak_leaf = "minecraft:oak_leaves"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves"; }
+  palette { oak = "minecraft:oak_log"; oak_leaf = "minecraft:oak_leaves"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves";${extraPalette} }
   repeat { axis = y; count = ${gate};
     limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
     canopy { center = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
@@ -404,15 +405,68 @@ for (const [design, kept, gone] of [
   assert.ok(nbt.blocks.every((b) => nbt.palette[b.state]!.Name !== 'minecraft:air'));
   assert.equal(nbt.blocks.length, [...p.grid.voxels].filter((v) => v > 0).length);
 }
-assert.throws(
-  () => parseStructureSource(gatedSource('65'), gatedFile),
-  /count 0\.\.64/,
-  'literal repeat counts stay within 0..64',
+// A zero count is a deterministic no-op: recompiling the gated-off design is byte-identical.
+const regated = compileStructureDesignVariants(
+  gatedFile,
+  unitsOf(gatedSource(), gatedFile),
+  {},
+  relPosix,
 );
+for (const design of ['oak_form', 'birch_form']) {
+  assert.deepEqual(regated.get(design)!.nbt, gated.get(design)!.nbt, `${design} is deterministic`);
+}
+const repeatErr = (source: string, kind: 'parse' | 'eval', expected: RegExp, what: string) =>
+  assert.throws(
+    () =>
+      kind === 'parse'
+        ? parseStructureSource(source, gatedFile)
+        : compileStructureUnits(gatedFile, unitsOf(source, gatedFile), {}, relPosix),
+    (e: unknown) =>
+      e instanceof StructureInputError &&
+      e.detail.file === gatedFile &&
+      expected.test(`${e.detail.expected} ${e.detail.actual}`),
+    what,
+  );
+// Literal counts 0 and 64 are the inclusive bounds; 65, -1 and 1.5 fail at parse time.
+for (const literal of ['0', '64']) {
+  assert.doesNotThrow(() => parseStructureSource(gatedSource(literal), gatedFile), literal);
+}
+for (const literal of ['65', '-1', '1.5']) {
+  repeatErr(
+    gatedSource(literal),
+    'parse',
+    new RegExp(`count 0\\.\\.64.*${literal.replace('.', '\\.')}/`),
+    `literal repeat count ${literal} is rejected`,
+  );
+}
+// Param counts are range-checked at evaluation; the error names the structure and the expression.
+for (const [expr, got] of [
+  ['mk - 1', '-1'],
+  ['sk + 64', '65'],
+] as const) {
+  repeatErr(
+    gatedSource(expr),
+    'eval',
+    new RegExp(
+      `repeat count = \\(?${expr.replace('+', '\\+')}\\)? must be an integer in 0\\.\\.64, got ${got}`,
+    ),
+    `param repeat count ${expr} is range-checked`,
+  );
+}
+// Gating only exempts keys the skipped ops reference; a never-referenced key still fails.
 assert.throws(
-  () => compileStructureUnits(gatedFile, unitsOf(gatedSource('mk - 1'), gatedFile), {}, relPosix),
-  /repeat count must be an integer in 0\.\.64/,
-  'param repeat counts are range-checked at evaluation',
+  () =>
+    compileStructureUnits(
+      gatedFile,
+      unitsOf(gatedSource('sk', ' stray = "minecraft:stone";'), gatedFile),
+      {},
+      relPosix,
+    ),
+  (e: unknown) =>
+    e instanceof StructureInputError &&
+    e.detail.code === 'structure.unused-palette' &&
+    /"stray"/.test(String(e.detail.actual)),
+  'never-referenced palette keys still fail hygiene',
 );
 
 const main = async (): Promise<void> => {

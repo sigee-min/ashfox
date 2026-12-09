@@ -12,7 +12,10 @@ const handleRepeatOp = (
 ): void => {
   const count = ctx.evalScalar(op.count);
   if (!Number.isInteger(count) || count < 0 || count > 64) {
-    ctx.fail('structure.syntax', `repeat count must be an integer in 0..64, got ${count}`);
+    ctx.fail(
+      'structure.syntax',
+      `repeat count = ${String(op.count)} must be an integer in 0..64, got ${count}`,
+    );
   }
   if (count === 0) {
     markSkippedOpRefs(ctx.state, ctx.ownerPath, op.ops);
