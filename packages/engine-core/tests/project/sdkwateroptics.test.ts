@@ -254,7 +254,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
   // Hard cut: no framebuffer multiply/add passes, destination weight or scalar straight alpha.
-  assert.doesNotMatch(unity, /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Off/);
+  assert.doesNotMatch(unity, /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Back/);
   assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.doesNotMatch(unity, /\bsurfaceAlpha\b|\bcascadeSheetAlpha\b/);
   assert.match(unity, /float effNdotV = lerp\(dot\(N, V\), max\(dot\(N, V\), 0\.42\), isVert\);/);
@@ -325,8 +325,9 @@ for (const [rel, dialect] of WATER_SHADERS) {
     const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => m[0]);
     assert.equal(passes.length, 1, 'one forward pass');
     const pass = passes[0]!;
-    for (const state of ['Blend Off', 'ZWrite On', 'Cull Back'])
+    for (const state of ['Blend Off', 'ZWrite On', 'Cull Off'])
       assert.match(pass, new RegExp(state));
+    assert.doesNotMatch(pass, /Cull (Back|Front)/, 'underwater camera sees the upward water quad');
     return {
       urp: /"RenderPipeline"="UniversalPipeline"/.test(sub),
       lightMode: /"LightMode"="(\w+)"/.exec(pass)?.[1],

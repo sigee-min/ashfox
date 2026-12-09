@@ -630,7 +630,7 @@ Shader "Ashfox/WorldWater"
             Tags { "LightMode"="UniversalForward" }
             Blend Off
             ZWrite On
-            Cull Back
+            Cull Off
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment fragUrp
@@ -650,7 +650,7 @@ Shader "Ashfox/WorldWater"
             Name "AshfoxWater"
             Blend Off
             ZWrite On
-            Cull Back
+            Cull Off
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment fragBuiltin
