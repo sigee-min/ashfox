@@ -17,7 +17,7 @@ import {
 import { isBuriedInsideBuildingFootprint } from './worldSkyLight';
 import type { SolidInterval } from './worldSubCuts';
 import { STRATA_MID_DEPTH } from './worldSurfaceTable';
-import { noteSubVoxelShelter } from './worldShelter';
+import { noteHaloSubVoxel } from './worldShelter';
 
 export type WorldWindowTone = 'amber' | 'cool' | 'warm' | 'cyan' | 'unlit';
 
@@ -66,7 +66,8 @@ export interface ChunkVoxelVolume {
   readonly topRot90?: Uint8Array;
   readonly subVoxels: SubVoxelEntry[];
   readonly subMap: Map<number, number>;
-  readonly shelterRoofs: Int32Array;
+  /** Final sub-voxel kind per padded halo cell; core occupancy lives in `subMap`. */
+  readonly haloSubKinds: Map<number, SubVoxelKind>;
   readonly overhangColliders: OverhangColliderBox[];
   readonly sharedArchitectureVoxels: Set<number> | null;
 }
@@ -167,9 +168,12 @@ export const getLayerWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz:
   getLayerLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
 
 export const addSubVoxelLocal = (vol: ChunkVoxelVolume, entry: SubVoxelEntry): void => {
-  noteSubVoxelShelter(vol, entry);
   const inCore = entry.x >= 0 && entry.x < vol.n && entry.z >= 0 && entry.z < vol.n;
-  if (!inCore || entry.y < 0 || entry.y >= vol.height) return;
+  if (!inCore) {
+    noteHaloSubVoxel(vol, entry);
+    return;
+  }
+  if (entry.y < 0 || entry.y >= vol.height) return;
   clearVoxelLocal(vol, entry.x, entry.y, entry.z);
   const key = (entry.z * vol.n + entry.x) * vol.height + entry.y;
   const prev = vol.subMap.get(key);
@@ -259,7 +263,7 @@ const createEmptyVolume = (
     topRot90: new Uint8Array(stride * stride),
     subVoxels: [],
     subMap: new Map<number, number>(),
-    shelterRoofs: new Int32Array(stride * stride).fill(-1),
+    haloSubKinds: new Map<number, SubVoxelKind>(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
   };

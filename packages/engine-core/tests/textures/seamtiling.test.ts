@@ -152,7 +152,14 @@ for (let wx = 0; wx < 5; wx += 1) {
   for (let wy = 5; wy < 8; wy += 1) setVoxelLocal(wallVol, wx, wy, 4, brickLayer);
 }
 const plinthBuf = createTerrainMeshBuffers();
-emitBitboardGreedyMesh(wallVol, wallWorld, plinthBuf, 8, true, bakeSkyExposureField(wallVol));
+emitBitboardGreedyMesh(
+  wallVol,
+  wallWorld,
+  plinthBuf,
+  8,
+  true,
+  bakeSkyExposureField(wallVol, wallWorld),
+);
 assert.ok(plinthBuf.uvs.length >= 16, 'greedy voxel wall emits quads');
 let exactMeterCount = 0;
 for (let q = 0; q < plinthBuf.uvs.length / 8; q += 1) {

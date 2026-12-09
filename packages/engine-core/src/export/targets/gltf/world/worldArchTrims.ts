@@ -13,6 +13,7 @@ import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import { resolveAnyTileLayer } from './worldAtlas';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
+import type { FaceExposureSampler } from './worldSkyExposure';
 import { aoQuadUv1 } from './worldTerrainAo';
 
 type DraftVec = [number, number, number];
@@ -180,6 +181,19 @@ const faceUv = (corners: readonly number[], low: Vec3, dir: CubeFaceDirection): 
   return uv;
 };
 
+const quadCenter = (corners: ArrayLike<number>): [number, number, number] => [
+  (corners[0]! + corners[3]! + corners[6]! + corners[9]!) * 0.25,
+  (corners[1]! + corners[4]! + corners[7]! + corners[10]!) * 0.25,
+  (corners[2]! + corners[5]! + corners[8]! + corners[11]!) * 0.25,
+];
+
+/** Baked `_SKY_EXPOSURE` of a quad, or open sky when no exposure field is supplied. */
+const quadExposure = (
+  exposure: FaceExposureSampler | undefined,
+  corners: ArrayLike<number>,
+  normal: readonly [number, number, number],
+): number => (exposure ? exposure(quadCenter(corners), normal) : 1);
+
 /** Clips an axis-aligned face to the chunk with half-open ownership for coplanar faces. */
 export const emitChunkArchFace = (
   buf: TerrainMeshBuffers,
@@ -188,6 +202,7 @@ export const emitChunkArchFace = (
   high: Vec3,
   dir: CubeFaceDirection,
   bounds: WorldXzBounds,
+  exposure?: FaceExposureSampler,
 ): boolean => {
   const normal = FACE_BASIS[dir].normal;
   const reversed = FACE_BASIS[REVERSED_FACE[dir]].normal;
@@ -205,7 +220,9 @@ export const emitChunkArchFace = (
     a[axis] = b[axis] = plane;
   }
   const corners = FACE_CORNER_TABLE[dir].map((bit, i) => (bit ? b : a)[i % 3]!);
-  pushTerrainQuad(buf, corners, normal, faceUv(corners, a, dir), aoQuadUv1(1, 1, 1, 1, tile));
+  const uv1 = aoQuadUv1(1, 1, 1, 1, tile);
+  const wet = quadExposure(exposure, corners, normal);
+  pushTerrainQuad(buf, corners, normal, faceUv(corners, a, dir), uv1, false, undefined, wet);
   return true;
 };
 
@@ -213,40 +230,43 @@ const emitOrientedTrim = (
   terrain: TerrainMeshBuffers,
   trim: OrientedTrim,
   bounds: WorldXzBounds,
+  exposure?: FaceExposureSampler,
 ): boolean => {
   const { v0, v1, v2, v3, normal, uvs } = trim.quad;
   const x = (v0[0] + v2[0]) * 0.5;
   const z = (v0[2] + v2[2]) * 0.5;
   if (x < bounds.minX || x >= bounds.maxX || z < bounds.minZ || z >= bounds.maxZ) return false;
-  pushTerrainQuad(
-    terrain,
-    [...v0, ...v1, ...v2, ...v3],
-    normal,
-    uvs,
-    aoQuadUv1(1, 1, 1, 1, resolveAnyTileLayer(trim.tile)),
-  );
+  const corners = [...v0, ...v1, ...v2, ...v3];
+  const uv1 = aoQuadUv1(1, 1, 1, 1, resolveAnyTileLayer(trim.tile));
+  const wet = quadExposure(exposure, corners, normal);
+  pushTerrainQuad(terrain, corners, normal, uvs, uv1, false, undefined, wet);
   return true;
 };
 
-/** Emits compact trim faces into the owning LOD0 chunk, including crossing trim at chunk seams. */
+/**
+ * Emits compact trim faces into the owning LOD0 chunk, including crossing trim at chunk seams.
+ * Opaque trim carries the chunk's baked `_SKY_EXPOSURE` when `exposure` is supplied.
+ */
 export const emitChunkArchTrims = (
   product: WorldProduct,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   bounds: WorldXzBounds,
   resolveGlassTarget?: (low: Vec3, high: Vec3, modernUrban: boolean) => TerrainMeshBuffers,
+  exposure?: FaceExposureSampler,
 ): number => {
   let count = 0;
   for (const trim of indexWorldTrims(product).query(bounds)) {
     if (trim.kind === 'oriented') {
-      count += Number(emitOrientedTrim(terrain, trim, bounds));
+      count += Number(emitOrientedTrim(terrain, trim, bounds, exposure));
       continue;
     }
     const target = trim.glass
       ? (resolveGlassTarget?.(trim.low, trim.high, trim.modernUrban) ?? windows)
       : terrain;
+    const wet = trim.glass ? undefined : exposure;
     for (const dir of trim.faces) {
-      count += Number(emitChunkArchFace(target, trim.layer, trim.low, trim.high, dir, bounds));
+      count += Number(emitChunkArchFace(target, trim.layer, trim.low, trim.high, dir, bounds, wet));
     }
   }
   return count;

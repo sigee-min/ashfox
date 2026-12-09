@@ -90,7 +90,7 @@ const makeTestVolume = (
     colTops: new Int32Array(stride * stride),
     subVoxels: [],
     subMap: new Map(),
-    shelterRoofs: new Int32Array(stride * stride).fill(-1),
+    haloSubKinds: new Map(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
   };

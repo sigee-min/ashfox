@@ -1,23 +1,38 @@
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import { bakeShelterRoofs } from './worldShelter';
+import { caveMaskCeilingAt, collectCaveMaskSegments } from './worldSkyLight';
 
 /**
  * Above-ground sky exposure (rain/dry mask) baked from the finalized chunk volume.
  *
  * A cell is exposed when no solid voxel (leaves are not in `layers`) and no sheltering
- * sub-voxel (`worldShelter.ts`, halo included) sits anywhere above it in its column. Sheltered cells are bone dry unless they sit
- * one voxel inside an open eave or doorway, where they receive a fixed damp level; two or more
- * voxels indoors stay strictly dry. Levels are 3-bit (`0..SKY_EXPOSURE_MAX`) so they pack into
- * the greedy merge key and never merge dry interior faces with wet outdoor faces.
+ * sub-voxel (`worldShelter.ts`, halo included) sits anywhere above it in its column, and it is
+ * outside the cave mask. Sheltered cells are bone dry unless they sit one voxel inside an open
+ * eave or doorway, where they receive a fixed damp level; two or more voxels indoors and every
+ * cave cell stay strictly dry. Levels are 3-bit (`0..SKY_EXPOSURE_MAX`) so they pack into the
+ * greedy merge key and never merge dry interior faces with wet outdoor faces.
  */
 export const SKY_EXPOSURE_MAX = 7;
 /** One voxel inside an eave/portal: `2 / 7 ≈ 0.29`. */
 export const SKY_EXPOSURE_EAVE = 2;
 
-/** Highest sheltering `ly` per padded `(pz * stride + px)` column, `-1` for open sky. */
+/** Volume and field of a wider build whose core covers the columns beyond this chunk's halo. */
+export interface SkyExposureSeamRing {
+  readonly vol: ChunkVoxelVolume;
+  readonly field: SkyExposureField;
+  /** Added to a chunk-local column to address the same column in `vol`. */
+  readonly offset: number;
+}
+
+/** Per padded `(pz * stride + px)` column: roof height and cave-mask top, `-1` when absent. */
 export interface SkyExposureField {
   readonly stride: number;
   readonly height: number;
   readonly roofs: Int32Array;
+  readonly caveTops: Int32Array | null;
+  /** Lazily resolves real neighbor occupancy for eave lookups beyond the halo. */
+  readonly seamRing?: () => SkyExposureSeamRing;
 }
 
 const columnRoof = (vol: ChunkVoxelVolume, col: number): number => {
@@ -28,22 +43,81 @@ const columnRoof = (vol: ChunkVoxelVolume, col: number): number => {
   return -1;
 };
 
-/** Bakes column roof heights after terrain, architecture, curbs, and trees are stamped. */
-export const bakeSkyExposureField = (vol: ChunkVoxelVolume): SkyExposureField => {
-  const roofs = new Int32Array(vol.stride * vol.stride);
-  for (let col = 0; col < roofs.length; col += 1) {
-    roofs[col] = Math.max(columnRoof(vol, col), vol.shelterRoofs[col]!);
+const bakeCaveTops = (vol: ChunkVoxelVolume, product: WorldProduct): Int32Array | null => {
+  if (product.caves.length === 0) return null;
+  const x0 = vol.originX - vol.stepM;
+  const z0 = vol.originZ - vol.stepM;
+  const span = vol.stride * vol.stepM;
+  const segments = collectCaveMaskSegments(product.caves, x0, x0 + span, z0, z0 + span);
+  if (segments.length === 0) return null;
+  const tops = new Int32Array(vol.stride * vol.stride);
+  for (let pz = 0; pz < vol.stride; pz += 1) {
+    for (let px = 0; px < vol.stride; px += 1) {
+      const ceiling = caveMaskCeilingAt(
+        segments,
+        x0 + (px + 0.5) * vol.stepM,
+        z0 + (pz + 0.5) * vol.stepM,
+      );
+      // A cell is masked when its center `minY + (ly + 0.5) * stepY` lies at or below the ceiling.
+      const top = Math.floor((ceiling - vol.minY) / vol.stepY - 0.5);
+      tops[pz * vol.stride + px] = Number.isFinite(top) ? Math.min(top, vol.height - 1) : -1;
+    }
   }
-  return { stride: vol.stride, height: vol.height, roofs };
+  return tops;
 };
 
-const clampPad = (field: SkyExposureField, p: number): number =>
-  Math.max(0, Math.min(field.stride - 1, p));
+/**
+ * Bakes column roof heights and the cave mask after terrain, architecture, curbs, and trees are
+ * stamped, from the final solid and sub-voxel occupancy.
+ */
+export const bakeSkyExposureField = (
+  vol: ChunkVoxelVolume,
+  product: WorldProduct,
+  seamRing?: () => SkyExposureSeamRing,
+): SkyExposureField => {
+  const roofs = bakeShelterRoofs(vol);
+  for (let col = 0; col < roofs.length; col += 1) {
+    roofs[col] = Math.max(columnRoof(vol, col), roofs[col]!);
+  }
+  const caveTops = bakeCaveTops(vol, product);
+  return { stride: vol.stride, height: vol.height, roofs, caveTops, ...(seamRing && { seamRing }) };
+};
 
-const cellExposed = (field: SkyExposureField, px: number, ly: number, pz: number): boolean => {
+/** Memoizes a seam ring builder so at most one wider volume is built per chunk. */
+export const lazySeamRing = (build: () => SkyExposureSeamRing): (() => SkyExposureSeamRing) => {
+  let ring: SkyExposureSeamRing | undefined;
+  return () => (ring ??= build());
+};
+
+const inPadded = (field: SkyExposureField, cx: number, cz: number): boolean =>
+  cx >= -1 && cx < field.stride - 1 && cz >= -1 && cz < field.stride - 1;
+
+const isCaved = (field: SkyExposureField, cx: number, ly: number, cz: number): boolean =>
+  field.caveTops !== null && ly <= field.caveTops[(cz + 1) * field.stride + cx + 1]!;
+
+/** Open sky above `(cx, ly, cz)` within the padded area: nothing roofs it and it is not cave. */
+const cellOpen = (field: SkyExposureField, cx: number, ly: number, cz: number): boolean => {
   if (ly >= field.height) return true;
   if (ly < 0) return false;
-  return ly > field.roofs[clampPad(field, pz) * field.stride + clampPad(field, px)]!;
+  return ly > field.roofs[(cz + 1) * field.stride + cx + 1]! && !isCaved(field, cx, ly, cz);
+};
+
+/** Air at `(cx, ly, cz)` that sees the sky, read from the seam ring beyond the halo. */
+const neighborOpenAir = (
+  vol: ChunkVoxelVolume,
+  field: SkyExposureField,
+  cx: number,
+  ly: number,
+  cz: number,
+): boolean => {
+  if (inPadded(field, cx, cz)) {
+    return getLayerLocal(vol, cx, ly, cz) < 0 && cellOpen(field, cx, ly, cz);
+  }
+  const ring = field.seamRing?.();
+  if (!ring) return false;
+  const [rx, rz] = [cx + ring.offset, cz + ring.offset];
+  if (!inPadded(ring.field, rx, rz)) return false;
+  return getLayerLocal(ring.vol, rx, ly, rz) < 0 && cellOpen(ring.field, rx, ly, rz);
 };
 
 const EAVE_NEIGHBORS: readonly (readonly [number, number])[] = [
@@ -52,11 +126,12 @@ const EAVE_NEIGHBORS: readonly (readonly [number, number])[] = [
   [0, 1],
   [0, -1],
 ];
+const NEAR_THEN_FAR = [true, false] as const;
 
 /**
  * Exposure level of the air cell `(ax, ay, az)` (chunk-local, halo at `-1` / `n`) that a face
  * looks into: `SKY_EXPOSURE_MAX` under open sky, `SKY_EXPOSURE_EAVE` one voxel inside an open
- * horizontal neighbor that sees the sky, otherwise `0`.
+ * horizontal neighbor that sees the sky, otherwise `0`. Cave cells are always `0`.
  */
 export const airCellSkyExposure = (
   vol: ChunkVoxelVolume,
@@ -65,11 +140,50 @@ export const airCellSkyExposure = (
   ay: number,
   az: number,
 ): number => {
-  if (cellExposed(field, ax + 1, ay, az + 1)) return SKY_EXPOSURE_MAX;
-  for (const [dx, dz] of EAVE_NEIGHBORS) {
-    const [nx, nz] = [ax + dx, az + dz];
-    if (getLayerLocal(vol, nx, ay, nz) < 0 && cellExposed(field, nx + 1, ay, nz + 1))
-      return SKY_EXPOSURE_EAVE;
+  if (!inPadded(field, ax, az)) return 0;
+  if (cellOpen(field, ax, ay, az)) return SKY_EXPOSURE_MAX;
+  if (ay < 0 || isCaved(field, ax, ay, az)) return 0;
+  // In-halo neighbors first: the seam ring is built only when no nearer neighbor is open.
+  for (const nearPass of NEAR_THEN_FAR) {
+    for (const [dx, dz] of EAVE_NEIGHBORS) {
+      const [nx, nz] = [ax + dx, az + dz];
+      if (inPadded(field, nx, nz) !== nearPass) continue;
+      if (neighborOpenAir(vol, field, nx, ay, nz)) return SKY_EXPOSURE_EAVE;
+    }
   }
   return 0;
 };
+
+/** Exposure in `[0, 1]` of the air a face looks into, from its center and outward normal. */
+export type FaceExposureSampler = (
+  center: readonly [number, number, number],
+  normal: readonly [number, number, number],
+) => number;
+
+/** Exposure in `[0, 1]` of the air cell holding the world point `(wx, wy, wz)`. */
+const pointSkyExposure = (
+  vol: ChunkVoxelVolume,
+  field: SkyExposureField,
+  wx: number,
+  wy: number,
+  wz: number,
+): number =>
+  airCellSkyExposure(
+    vol,
+    field,
+    Math.floor((wx - vol.originX) / vol.stepM),
+    Math.floor((wy - vol.minY) / vol.stepY),
+    Math.floor((wz - vol.originZ) / vol.stepM),
+  ) / SKY_EXPOSURE_MAX;
+
+/** Samples the air half a voxel off a face center, the cell that face looks into. */
+export const faceSkyExposureSampler =
+  (vol: ChunkVoxelVolume, field: SkyExposureField): FaceExposureSampler =>
+  (center, normal) =>
+    pointSkyExposure(
+      vol,
+      field,
+      center[0] + normal[0] * 0.5 * vol.stepM,
+      center[1] + normal[1] * 0.5 * vol.stepY,
+      center[2] + normal[2] * 0.5 * vol.stepM,
+    );

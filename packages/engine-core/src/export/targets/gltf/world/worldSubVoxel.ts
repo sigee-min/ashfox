@@ -2,8 +2,14 @@ import { CIVIL_REGIME_PROFILES } from '../../../../compiler/world/village/regime
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
-import { computePointSkyAccess } from './worldSkyLight';
-import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
+import { SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
+import {
+  sameExposure,
+  subSkyAndAo,
+  subVoxelExposure,
+  type SubVoxelSky,
+  type SubVoxelSkyContext,
+} from './worldSubVoxelSky';
 import { aoQuadUv1 } from './worldTerrainAo';
 import { resolveAnyTileLayer } from './worldAtlas';
 
@@ -12,21 +18,6 @@ const LANTERN_LAYERS = new Set([
   resolveAnyTileLayer('soul_lantern'),
 ]);
 const FULL_FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
-
-interface SubVoxelSkyContext {
-  readonly product: WorldProduct;
-  readonly field: SkyExposureField;
-}
-
-/** Cave sky access (`_SKY_ACCESS`) and above-ground rain exposure (`_SKY_EXPOSURE`). */
-interface SubVoxelSky {
-  readonly access: number;
-  readonly exposure: number;
-}
-
-/** A sub-voxel is as wet as the air directly above it (a roof slab is wet, an indoor stair dry). */
-const subVoxelExposure = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry) =>
-  airCellSkyExposure(vol, ctx.field, sv.x, sv.y + 1, sv.z);
 
 const pushBoxMeters = (
   buf: TerrainMeshBuffers,
@@ -61,31 +52,21 @@ const pushBoxMeters = (
     [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX, 2],
   ];
   const fitTile = LANTERN_LAYERS.has(layer);
+  const up = sky.exposure.up / SKY_EXPOSURE_MAX;
+  const down = sky.exposure.down / SKY_EXPOSURE_MAX;
   for (const [c, n, uv, bit] of faces) {
     if ((skipMask & bit) === 0)
-      pushTerrainQuad(buf, c, n, fitTile ? FULL_FACE_UVS : uv, uv1, false, sa, sky.exposure);
+      pushTerrainQuad(
+        buf,
+        c,
+        n,
+        fitTile ? FULL_FACE_UVS : uv,
+        uv1,
+        false,
+        sa,
+        n[1] < 0 ? down : up,
+      );
   }
-};
-
-const subSkyAndAo = (
-  vol: ChunkVoxelVolume,
-  ctx: SubVoxelSkyContext,
-  sv: SubVoxelEntry,
-): readonly [number, SubVoxelSky] => {
-  const { product } = ctx;
-  const sIdx = (sv.z + 1) * vol.stride + (sv.x + 1);
-  const v = vol.skyLight[sIdx * vol.height + sv.y] ?? 255;
-  const ao = 0.65 + (v / 255) * 0.35;
-  const sky =
-    product.caves.length > 0
-      ? computePointSkyAccess(
-          product,
-          vol.originX + (sv.x + 0.5) * vol.stepM,
-          vol.minY + (sv.y + 0.5) * vol.stepY,
-          vol.originZ + (sv.z + 0.5) * vol.stepM,
-        )
-      : 1;
-  return [ao, { access: sky, exposure: subVoxelExposure(vol, ctx, sv) / SKY_EXPOSURE_MAX }];
 };
 
 const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
@@ -94,9 +75,11 @@ const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
   (sv.z === vol.n - 1 && getLayerLocal(vol, sv.x, sv.y, vol.n) >= 0 ? 4 : 0) |
   (sv.z === 0 && getLayerLocal(vol, sv.x, sv.y, -1) >= 0 ? 8 : 0);
 
-/** Slab skip-face bits `0..3` plus exposure bits `4..6`, so dry and wet slabs never merge. */
-const slabMergeMask = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry) =>
-  slabSolidMask(vol, sv) | (subVoxelExposure(vol, ctx, sv) << 4);
+/** Slab skip-face bits `0..3` plus top `4..6` and underside `7..9` exposure, so dry and wet never merge. */
+const slabMergeMask = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry) => {
+  const { up, down } = subVoxelExposure(vol, ctx, sv);
+  return slabSolidMask(vol, sv) | (up << 4) | (down << 7);
+};
 
 const slabRowMatches = (
   vol: ChunkVoxelVolume,
@@ -262,7 +245,7 @@ const stairMergeLen = (
       nb.layer !== s.layer ||
       nb.facing !== s.facing ||
       nb.half !== s.half ||
-      subVoxelExposure(vol, ctx, nb) !== exposure
+      !sameExposure(subVoxelExposure(vol, ctx, nb), exposure)
     )
       break;
     visited.add(nk);

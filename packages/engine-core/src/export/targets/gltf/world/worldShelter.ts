@@ -1,24 +1,47 @@
 /** Sub-voxel kinds that roof a cell (thin verticals, floor coverings, and lights do not). */
 const SHELTER_SUB_VOXELS: ReadonlySet<string> = new Set(['slab', 'stair', 'trapdoor', 'wall']);
 
-interface ShelterColumns {
+interface ShelterEntry {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly kind: string;
+}
+
+interface ShelterVolume {
   readonly stride: number;
   readonly height: number;
-  /** Highest sheltering sub-voxel `ly` per padded `(pz * stride + px)` column, `-1` if none. */
-  readonly shelterRoofs: Int32Array;
+  readonly subVoxels: readonly ShelterEntry[];
+  /** Final sub-voxel kind per padded halo cell `(pz * stride + px) * height + ly`. */
+  readonly haloSubKinds: ReadonlyMap<number, string>;
 }
 
 /**
- * Records a sheltering sub-voxel's column roof, including halo cells whose geometry the
- * neighbor chunk owns, so sky exposure at chunk borders matches the neighbor's core.
+ * Records the final sub-voxel kind of a halo cell, whose geometry the neighbor chunk owns.
+ * A later entry replaces an earlier one at the same cell, matching core `subMap` occupancy,
+ * so sky exposure at chunk borders matches the neighbor's core.
  */
-export const noteSubVoxelShelter = (
-  vol: ShelterColumns,
-  entry: { readonly x: number; readonly y: number; readonly z: number; readonly kind: string },
+export const noteHaloSubVoxel = <K extends string>(
+  vol: { readonly stride: number; readonly height: number; readonly haloSubKinds: Map<number, K> },
+  entry: ShelterEntry & { readonly kind: K },
 ): void => {
-  if (!SHELTER_SUB_VOXELS.has(entry.kind) || entry.y < 0 || entry.y >= vol.height) return;
   const [px, pz] = [entry.x + 1, entry.z + 1];
   if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride) return;
-  const col = pz * vol.stride + px;
-  if (entry.y > vol.shelterRoofs[col]!) vol.shelterRoofs[col] = entry.y;
+  if (entry.y < 0 || entry.y >= vol.height) return;
+  vol.haloSubKinds.set((pz * vol.stride + px) * vol.height + entry.y, entry.kind);
+};
+
+/** Highest sheltering sub-voxel `ly` per padded column from final occupancy, `-1` if none. */
+export const bakeShelterRoofs = (vol: ShelterVolume): Int32Array => {
+  const roofs = new Int32Array(vol.stride * vol.stride).fill(-1);
+  const raise = (col: number, ly: number): void => {
+    if (ly > roofs[col]!) roofs[col] = ly;
+  };
+  for (const sv of vol.subVoxels) {
+    if (SHELTER_SUB_VOXELS.has(sv.kind)) raise((sv.z + 1) * vol.stride + sv.x + 1, sv.y);
+  }
+  for (const [idx, kind] of vol.haloSubKinds) {
+    if (SHELTER_SUB_VOXELS.has(kind)) raise(Math.floor(idx / vol.height), idx % vol.height);
+  }
+  return roofs;
 };

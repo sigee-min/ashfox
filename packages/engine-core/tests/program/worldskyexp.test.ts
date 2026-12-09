@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  resolveAnyTileLayer,
+  WORLD_GLASS_LAYER,
+} from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   createTerrainMeshBuffers,
   type TerrainMeshBuffers,
@@ -18,8 +21,13 @@ import {
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
+import { emitChunkArchFace } from '../../src/export/targets/gltf/world/worldArchTrims';
+import { emitWorldGlass } from '../../src/export/targets/gltf/world/worldWindows';
 import {
+  airCellSkyExposure,
   bakeSkyExposureField,
+  faceSkyExposureSampler,
+  lazySeamRing,
   SKY_EXPOSURE_EAVE,
   SKY_EXPOSURE_MAX,
   type SkyExposureField,
@@ -63,18 +71,20 @@ const underRoof = (x: number, z: number): boolean =>
 const isWall = (x: number, z: number): boolean =>
   insideWalls(x, z) && (x === WALL.x0 || x === WALL.x1 || z === WALL.z0 || z === WALL.z1);
 
+const FIXTURE_RANGE = { minY: 0, maxY: 24 } as const;
+
 /** Stamps flat ground, a walled house with a north doorway, and a roof whose x ∈ {-1, 0} strip is stairs. */
-const buildHouseChunk = (originX: number): ChunkVoxelVolume => {
-  const scratch = ensureChunkColumnScratch(null, (N + 2) * (N + 2));
-  const vol = buildChunkVoxelVolume(world, scratch, originX, -2, N, 1, 1);
+const buildHouseChunk = (originX: number, originZ = -2, n = N): ChunkVoxelVolume => {
+  const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
+  const vol = buildChunkVoxelVolume(world, scratch, originX, originZ, n, 1, 1, FIXTURE_RANGE);
   assert.ok(vol.height > ROOF + 2, 'fixture volume is tall enough for the roof');
-  for (let pz = -1; pz <= N; pz += 1) {
-    for (let px = -1; px <= N; px += 1) {
+  for (let pz = -1; pz <= n; pz += 1) {
+    for (let px = -1; px <= n; px += 1) {
       for (let ly = 0; ly < vol.height; ly += 1) {
         if (ly <= GROUND) setVoxelLocal(vol, px, ly, pz, STONE);
         else clearVoxelLocal(vol, px, ly, pz);
       }
-      const [x, z] = [originX + px, -2 + pz];
+      const [x, z] = [originX + px, originZ + pz];
       for (let ly = GROUND + 1; ly < ROOF && isWall(x, z); ly += 1) {
         const doorway = z === WALL.z0 && x === DOOR_X && ly <= GROUND + 2;
         if (!doorway) setVoxelLocal(vol, px, ly, pz, STONE, true);
@@ -89,7 +99,7 @@ const buildHouseChunk = (originX: number): ChunkVoxelVolume => {
     }
   }
   addSubVoxelLocal(vol, {
-    ...{ x: -3 - originX, y: GROUND + 1, z: 7 + 2, kind: 'slab', layer: STONE, facing: 0 },
+    ...{ x: -3 - originX, y: GROUND + 1, z: 7 - originZ, kind: 'slab', layer: STONE, facing: 0 },
     ...{ half: 'bottom', connMask: 0 },
   });
   return vol;
@@ -105,6 +115,16 @@ interface FloorQuad {
   readonly level: number;
   readonly cells: readonly (readonly [number, number])[];
 }
+
+/** Rounded `_SKY_EXPOSURE` levels of every quad whose normal matches `normal`. */
+const quadLevels = (buf: TerrainMeshBuffers, normal: readonly number[]): number[] => {
+  const out: number[] = [];
+  for (let q = 0; q < buf.positions.length / 12; q += 1) {
+    if (normal.some((v, i) => buf.normals[q * 12 + i] !== v)) continue;
+    out.push(Math.round(buf.skyExposure![q * 4]! * SKY_EXPOSURE_MAX));
+  }
+  return out;
+};
 
 const floorQuads = (buf: TerrainMeshBuffers, floorY: number): FloorQuad[] => {
   const out: FloorQuad[] = [];
@@ -151,6 +171,16 @@ const assertHouseExposure = (vol: ChunkVoxelVolume, field: SkyExposureField): vo
   emitChunkSubVoxels(vol, world, subs, field);
   const subLevels = new Set(subs.skyExposure!.map((v) => Math.round(v * SKY_EXPOSURE_MAX)));
   assert.ok(subLevels.has(SKY_EXPOSURE_MAX), 'roof stairs under open sky are wet');
+  const roof = createTerrainMeshBuffers();
+  // Stairs over a wall rest on it: their hidden underside reuses the top level.
+  const stairs = vol.subVoxels.filter(
+    (sv) => sv.kind === 'stair' && !isWall(vol.originX + sv.x, vol.originZ + sv.z),
+  );
+  emitChunkSubVoxels({ ...vol, subVoxels: stairs }, world, roof, field);
+  assert.deepEqual(new Set(quadLevels(roof, [0, 1, 0])), new Set([SKY_EXPOSURE_MAX]));
+  const ceilings = new Set(quadLevels(roof, [0, -1, 0]));
+  assert.ok(!ceilings.has(SKY_EXPOSURE_MAX), 'roof stair undersides are never wet');
+  assert.ok(ceilings.has(0), 'roof stair ceilings over the interior are bone dry');
   if (vol.originX < 0) assert.ok(subLevels.has(0), 'an indoor slab is bone dry');
   assert.ok(
     subs.skyAccess!.every((v) => v === 1),
@@ -161,8 +191,8 @@ const assertHouseExposure = (vol: ChunkVoxelVolume, field: SkyExposureField): vo
 const testHouseAcrossTwoChunks = (): void => {
   const a = buildHouseChunk(-N);
   const b = buildHouseChunk(0);
-  const fa = bakeSkyExposureField(a);
-  const fb = bakeSkyExposureField(b);
+  const fa = bakeSkyExposureField(a, world);
+  const fb = bakeSkyExposureField(b, world);
   for (let pz = 0; pz < fa.stride; pz += 1) {
     assert.equal(
       fa.roofs[pz * fa.stride + (N + 1)],
@@ -173,6 +203,127 @@ const testHouseAcrossTwoChunks = (): void => {
   }
   assertHouseExposure(a, fa);
   assertHouseExposure(b, fb);
+};
+
+const addSub = (
+  vol: ChunkVoxelVolume,
+  x: number,
+  y: number,
+  z: number,
+  kind: 'slab' | 'fence' | 'pane',
+  half: 'bottom' | 'top' = 'bottom',
+): void =>
+  addSubVoxelLocal(vol, {
+    ...{ x: x - vol.originX, y, z: z - vol.originZ, kind, facing: 0 },
+    layer: kind === 'pane' ? WORLD_GLASS_LAYER : STONE,
+    ...{ half, connMask: 0 },
+  });
+
+/** A top-half slab bridge deck in open sky: wet on top, dry (damp at its rim) underneath. */
+const testDeckFacesSplitTopAndUnderside = (): void => {
+  const vol = buildHouseChunk(0);
+  for (let x = 8; x <= 12; x += 1) {
+    for (let z = 4; z <= 8; z += 1) addSub(vol, x, GROUND + 3, z, 'slab', 'top');
+  }
+  const field = bakeSkyExposureField(vol, world);
+  const deck = { ...vol, subVoxels: vol.subVoxels.filter((sv) => sv.half === 'top') };
+  const subs = createTerrainMeshBuffers();
+  emitChunkSubVoxels(deck, world, subs, field);
+  const top = quadLevels(subs, [0, 1, 0]);
+  assert.ok(top.length > 0 && top.every((v) => v === SKY_EXPOSURE_MAX), 'deck top is wet');
+  const under = new Set(quadLevels(subs, [0, -1, 0]));
+  assert.deepEqual(under, new Set([0, SKY_EXPOSURE_EAVE]), 'deck underside: dry core, damp rim');
+};
+
+/** A cave-masked column under open sky stays dry; the adjacent open ground stays wet. */
+const testCaveMaskBeforeKeyPacking = (): void => {
+  const cx = 10;
+  const cz = 8;
+  const cave = {
+    openings: [],
+    chambers: [],
+    portals: [],
+    segments: [{ center: [cx, GROUND + 2, cz], radius: 0.8, floorY: GROUND, ceilingY: GROUND + 2 }],
+  };
+  const caveWorld = { ...world, caves: [cave] } as unknown as WorldProduct;
+  const vol = buildHouseChunk(0);
+  const field = bakeSkyExposureField(vol, caveWorld);
+  const masked = (x: number, z: number) => Math.hypot(x + 0.5 - cx, z + 0.5 - cz) <= 0.8 + 1.2;
+  const buf = createTerrainMeshBuffers();
+  emitBitboardGreedyMesh(vol, caveWorld, buf, 8, true, field);
+  let [dry, wet] = [0, 0];
+  for (const q of floorQuads(buf, vol.minY + (GROUND + 1) * vol.stepY)) {
+    for (const [x, z] of q.cells) {
+      if (underRoof(x, z)) continue;
+      assert.equal(q.level, masked(x, z) ? 0 : SKY_EXPOSURE_MAX, `cave mask at (${x}, ${z})`);
+      if (masked(x, z)) dry += 1;
+      else wet += 1;
+    }
+  }
+  assert.ok(dry > 0 && wet > 0, 'the fixture covers both cave and open floor');
+  const [lx, lz] = [cx - vol.originX, cz - vol.originZ];
+  const beside = airCellSkyExposure(vol, field, lx + 3, GROUND + 1, lz);
+  assert.equal(beside, SKY_EXPOSURE_MAX, 'outdoor air beside the opening stays wet');
+  assert.equal(airCellSkyExposure(vol, field, lx, GROUND + 1, lz), 0, 'cave air under a shaft');
+};
+
+/**
+ * The west wall `x = -5` is chunk B's first core column, its overhang `x = -6` is B's halo, and
+ * open sky at `x = -7` lies beyond it: both chunks must agree that the overhang air is damp.
+ */
+const testLateralEaveAtSeam = (): void => {
+  const b = buildHouseChunk(WALL.x0);
+  const a = buildHouseChunk(WALL.x0 - N);
+  const ring = lazySeamRing(() => {
+    const wide = buildHouseChunk(WALL.x0 - 2, -4, N + 4);
+    return { vol: wide, field: bakeSkyExposureField(wide, world), offset: 2 };
+  });
+  const fb = bakeSkyExposureField(b, world, ring);
+  const fa = bakeSkyExposureField(a, world);
+  for (let z = WALL.z0; z <= WALL.z1; z += 1) {
+    for (let ly = GROUND + 1; ly < ROOF; ly += 1) {
+      const fromB = airCellSkyExposure(b, fb, -1, ly, z + 2);
+      assert.equal(fromB, airCellSkyExposure(a, fa, N - 1, ly, z + 2), `seam (${z}, ${ly})`);
+      assert.equal(fromB, SKY_EXPOSURE_EAVE, 'overhang air beside open sky is damp');
+    }
+  }
+  const buf = createTerrainMeshBuffers();
+  emitBitboardGreedyMesh(b, world, buf, 8, true, fb);
+  const west = quadLevels(buf, [-1, 0, 0]);
+  assert.ok(west.includes(SKY_EXPOSURE_EAVE), 'the west wall face under the eave is damp');
+};
+
+/** Replacing a sheltering slab with a fence drops its roof, in the core and in the halo. */
+const testFinalOccupancyDropsStaleShelter = (): void => {
+  const vol = buildHouseChunk(0);
+  for (const z of [6, -3]) {
+    addSub(vol, 10, GROUND + 2, z, 'slab');
+    addSub(vol, 10, GROUND + 2, z, 'fence');
+  }
+  addSub(vol, 12, GROUND + 2, -3, 'slab');
+  const field = bakeSkyExposureField(vol, world);
+  const col = (x: number, z: number) => (z - vol.originZ + 1) * field.stride + x - vol.originX + 1;
+  assert.equal(field.roofs[col(10, 6)], GROUND, 'core: a replaced slab no longer roofs its column');
+  assert.equal(field.roofs[col(10, -3)], GROUND, 'halo: a replaced slab no longer roofs');
+  assert.equal(field.roofs[col(12, -3)], GROUND + 2, 'halo: a final slab still roofs');
+};
+
+/** Opaque trim and window mullions carry the exposure of the air they face. */
+const testTrimAndMullionExposure = (): void => {
+  const vol = buildHouseChunk(0);
+  addSub(vol, 0, GROUND + 2, WALL.z0, 'pane');
+  const exposure = faceSkyExposureSampler(vol, bakeSkyExposureField(vol, world));
+  const terrain = createTerrainMeshBuffers();
+  emitWorldGlass(vol, terrain, createTerrainMeshBuffers(), undefined, exposure);
+  assert.deepEqual(new Set(quadLevels(terrain, [0, 0, 1])), new Set([0]), 'indoor mullions dry');
+  const outward = new Set(quadLevels(terrain, [0, 0, -1]));
+  assert.deepEqual(outward, new Set([SKY_EXPOSURE_EAVE]), 'mullions under the eave are damp');
+  const trims = createTerrainMeshBuffers();
+  const bounds = { minX: 0, maxX: N, minZ: -2, maxZ: N - 2 };
+  const y = vol.minY + (GROUND + 1) * vol.stepY;
+  emitChunkArchFace(trims, STONE, [1, y, 5], [2, y + 0.25, 6], 'up', bounds, exposure);
+  emitChunkArchFace(trims, STONE, [10, y, 5], [11, y + 0.25, 6], 'up', bounds, exposure);
+  assert.deepEqual(quadLevels(trims, [0, 1, 0]), [0, SKY_EXPOSURE_MAX], 'sheltered vs open trim');
 };
 
 const testWeldUsesEncodedBytes = (): void => {
@@ -250,6 +401,11 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
 };
 
 testHouseAcrossTwoChunks();
+testDeckFacesSplitTopAndUnderside();
+testCaveMaskBeforeKeyPacking();
+testLateralEaveAtSeam();
+testFinalOccupancyDropsStaleShelter();
+testTrimAndMullionExposure();
 testWeldUsesEncodedBytes();
 const pending = testShowcaseChunkGlb().then(() => console.log('world sky exposure tests ok'));
 (
