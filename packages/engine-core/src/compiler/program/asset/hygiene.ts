@@ -1,3 +1,4 @@
+import type { AssetQualityProfile } from '../../../model/compiled';
 import type {
   AssetDeclaration,
   AssetDiagnostic,
@@ -7,6 +8,7 @@ import type {
   WorkspaceCompilationClosure,
   WorkspaceCompilationFile,
 } from '../../../project/workspace/closure';
+import { countNonEmptySourceLines } from '../../sourceLines';
 import type { AssetSymbolId, TypedAssetHir } from './contract';
 import { checkArmorContracts } from './armorValidation';
 import { collectDeclRefs, collectFileAliasRefs } from './hygieneWalk';
@@ -209,6 +211,28 @@ const countConcerns = (decls: readonly AssetDeclaration[]) => {
   return { hasRig, hasSurface, hasComponent, inlineConcerns, primitives };
 };
 
+const checkRootModularity = (
+  file: WorkspaceCompilationFile,
+  info: ReturnType<typeof countConcerns>,
+  profile: AssetQualityProfile | null,
+  out: AssetDiagnostic[],
+): void => {
+  const crowdedCreature =
+    profile === 'creature' && info.hasSurface && info.hasComponent && info.primitives >= 20;
+  if (!crowdedCreature && info.inlineConcerns < 2) return;
+  const nonEmptyLines = countNonEmptySourceLines(file.source);
+  if (nonEmptyLines > 220 || crowdedCreature) {
+    out.push(
+      diagnostic(
+        file.identity.path,
+        file.unit.span,
+        'asset.monolithic-entry',
+        `Asset entry "${file.identity.path}" mixes multiple concerns inline (${nonEmptyLines} non-empty lines, ${info.primitives} primitives). Extract reusable rig, surface, and component declarations into module files and import them.`,
+      ),
+    );
+  }
+};
+
 const checkModularity = (
   closure: WorkspaceCompilationClosure,
   hir: TypedAssetHir,
@@ -219,20 +243,7 @@ const checkModularity = (
   for (const file of closure.files) {
     const info = countConcerns(file.unit.declarations);
     if (file.identity.key === closure.root.identity.key) {
-      const nonEmptyLines = file.source.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
-      const bloated = nonEmptyLines > 220 && info.inlineConcerns >= 2;
-      const crowdedCreature =
-        profile === 'creature' && info.hasSurface && info.hasComponent && info.primitives >= 20;
-      if (bloated || crowdedCreature) {
-        out.push(
-          diagnostic(
-            file.identity.path,
-            file.unit.span,
-            'asset.monolithic-entry',
-            `Asset entry "${file.identity.path}" mixes multiple concerns inline (${nonEmptyLines} non-empty lines, ${info.primitives} primitives). Extract reusable rig, surface, and component declarations into module files and import them.`,
-          ),
-        );
-      }
+      checkRootModularity(file, info, profile, out);
       continue;
     }
     const hasConcreteSurface = file.unit.declarations.some((d) => d.kind === 'surface');
