@@ -18,6 +18,7 @@ import type {
   WorldZ3VoxelBlock,
 } from './contract';
 import type { FloraCellId } from './flora/contract';
+import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
@@ -363,6 +364,11 @@ interface WorldCompileInputs {
   readonly settings?: AshfoxSettingsOverride;
 }
 
+const defaultWorldCompileInputs = (source: WorldSourceUnit): WorldCompileInputs => ({
+  structures: new Map(),
+  file: `${source.id}.ashfox`,
+});
+
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
   const highRelief = hasHighReliefRegion(source.regions);
   const macro = generateMacroTerrain(source, highRelief);
@@ -381,10 +387,7 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (
   source: WorldSourceUnit,
-  inputs: WorldCompileInputs = {
-    structures: new Map(),
-    file: `${source.id}.ashfox`,
-  },
+  inputs: WorldCompileInputs = defaultWorldCompileInputs(source),
 ): WorldProduct => {
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
@@ -404,9 +407,7 @@ export const compileWorld = (
     id: source.id,
     source,
     ...(structures ? { structures } : {}),
-    ...(inputs.floraSprites && inputs.floraSprites.size > 0
-      ? { floraSprites: inputs.floraSprites }
-      : {}),
+    ...compileWorldFloraFields(inputs.floraSprites),
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,
