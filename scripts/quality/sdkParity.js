@@ -69,9 +69,9 @@ const MARKER_PROBE = '@ashfox:generated-';
 const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
 
 /**
- * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array
- * adoption): removing a marker pair fails the gate instead of silently dropping
- * the file from byte-parity enforcement.
+ * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array,
+ * #361 water optics adoption): removing a marker pair fails the gate instead of
+ * silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
@@ -81,6 +81,9 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/v185/shaders/worldAerial.glsl': ['aerial'],
   'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
   'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
+  'library/sdk/three/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],
+  'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
+  'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
 });
 
 const loadTs = (file) => require(path.join(REPO_ROOT, file));

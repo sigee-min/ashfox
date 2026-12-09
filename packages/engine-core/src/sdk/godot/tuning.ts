@@ -47,6 +47,20 @@ export const buildGodotSkyDefines = (): string =>
     ['ASHFOX_SKY_SUN_DISC_INTENSITY', f(A.sunDiscIntensity)],
   ]);
 
+type DefinePair = readonly [string, string];
+
+/** #361 spec water optics (Beer-Lambert, scatter, Fresnel, alpha floor, GGX roughness). */
+const godotWaterOpticsDefines = (): readonly DefinePair[] => [
+  ['ASHFOX_WATER_FRESNEL_MAX', f(T.fresnelMax)],
+  ['ASHFOX_WATER_MIN_ALPHA', f(T.minSurfaceAlpha)],
+  ['ASHFOX_WATER_ROUGHNESS', f(T.roughness)],
+  ['ASHFOX_WATER_EXTINCTION', T.extinctionPerMeter.map(f).join(', ')],
+  ['ASHFOX_WATER_MARINE_EXTINCTION', T.marineExtinctionPerMeter.map(f).join(', ')],
+  ['ASHFOX_WATER_SHALLOW_SCATTER', T.shallowScatter.map(f).join(', ')],
+  ['ASHFOX_WATER_DEEP_SCATTER', T.deepScatter.map(f).join(', ')],
+  ['ASHFOX_WATER_SSS_TINT', T.sssTint.map(f).join(', ')],
+];
+
 export const buildGodotWaterDefines = (): string => {
   const w = DEFAULT_ASHFOX_SETTINGS.water;
   return gdDefineBlock([
@@ -68,6 +82,7 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_WATER_DEFAULT_CAUSTICS', f(T.defaultCausticsStrength)],
     ['ASHFOX_WATER_DEFAULT_GOD_RAYS', f(T.defaultGodRayStrength)],
     ['ASHFOX_WATER_FRESNEL_F0', f(T.fresnelF0)],
+    ...godotWaterOpticsDefines(),
     ['ASHFOX_WATER_PLANAR_VALID_MIN_M', f(T.planarValidMinM)],
     ['ASHFOX_WATER_PLANAR_VALID_MAX_M', f(T.planarValidMaxM)],
     ['ASHFOX_WATER_PLANAR_REFL_DISTORT', f(T.planarReflDistort)],

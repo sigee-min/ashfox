@@ -8,6 +8,7 @@ import {
   type ShaderCoreDialect,
   type ShaderCoreModule,
 } from '../../../../library/sdk/shader-core/emit';
+import { WATER_OPTICAL_PRESETS } from '../../../../library/sdk/spec/water';
 
 const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
 const source = (module: ShaderCoreModule): string =>
@@ -102,7 +103,7 @@ for (const impure of [
 // Water GGX: evaluate the kernel source itself with a minimal interpreter for
 // the pure scalar/vector subset so degenerate directions are proven finite.
 type GlslValue = number | readonly number[];
-const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]): number => {
+const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]): GlslValue => {
   const head = new RegExp(`\\b\\w+\\s+${name}\\s*\\(([^)]*)\\)\\s*\\{`).exec(kernel);
   assert.ok(head, `${name} is declared`);
   let depth = 1;
@@ -119,6 +120,7 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
     return Array.from({ length: n }, (_, i) => op(at(a, i), at(b, i)));
   };
   const num = (v: GlslValue): number => (typeof v === 'number' ? v : Number.NaN);
+  const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   const builtins: Record<string, (...a: GlslValue[]) => GlslValue> = {
     dot: (a, b) => (a as number[]).reduce((sum, x, i) => sum + x * (b as number[])[i], 0),
     sqrt: (a) => zip(a, 0, Math.sqrt),
@@ -127,6 +129,20 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
     min: (a, b) => zip(a, b, Math.min),
     saturate: (a) => zip(a, 0, (x) => Math.min(1, Math.max(0, x))),
     normalize: (a) => zip(a, Math.sqrt(builtins.dot(a, a) as number), (x, l) => x / l),
+    pow: (a, b) => zip(a, b, Math.pow),
+    clamp: (a, lo, hi) => zip(zip(a, lo, Math.max), hi, Math.min),
+    mix: (a, b, t) =>
+      zip(
+        zip(a, t, (x, w) => x * (1 - w)),
+        zip(b, t, (y, w) => y * w),
+        (l, r) => l + r,
+      ),
+    smoothstep: (e0, e1, x) =>
+      zip(x, 0, (v) => {
+        const k = clamp((v - num(e0)) / (num(e1) - num(e0)), 0, 1);
+        return k * k * (3 - 2 * k);
+      }),
+    vec3: (...a) => (a.length === 1 ? [num(a[0]), num(a[0]), num(a[0])] : a.map(num)),
   };
   let pos = 0;
   const peek = () => tokens[pos];
@@ -197,11 +213,11 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
   const cmp = binary(['<=', '>=', '<', '>'], add);
   const and = binary(['&&'], cmp);
   const orExpr: () => GlslValue = binary(['||'], and);
-  const block = (): number | undefined => {
+  const block = (): GlslValue | undefined => {
     while (pos < tokens.length && peek() !== '}') {
       const token = take();
       if (token === 'return') {
-        const value = num(orExpr());
+        const value = orExpr();
         take(';');
         return value;
       }
@@ -220,7 +236,7 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
         take('}');
         continue;
       }
-      const target = /^(float|vec[23])$/.test(token) ? take() : token;
+      const target = /^(float|vec[234])$/.test(token) ? take() : token;
       take('=');
       scope.set(target, orExpr());
       take(';');
@@ -235,7 +251,7 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
   const optics = source('waterOptics');
   assert.doesNotMatch(optics, /normalize\(v \+ l\)/, 'half vector is never normalized unguarded');
   const ggx = (n: number[], v: number[], l: number[], rough = 0.08, dist = 30) =>
-    evaluateKernel(optics, 'ashfoxGgxToksvigSpec', [n, v, l, rough, dist, [60, 0.25]]);
+    evaluateKernel(optics, 'ashfoxGgxToksvigSpec', [n, v, l, rough, dist, [60, 0.25]]) as number;
   const up = [0, 1, 0];
   const norm = (v: number[]) => v.map((x) => x / Math.hypot(...v));
   const grazing = norm([1, 1e-7, 0]);
@@ -259,6 +275,80 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
     const value = ggx(up, dir(i), dir(i + 31), (i % 8) / 8, i * 4);
     assert.ok(Number.isFinite(value) && value >= 0, `sweep ${i}: ${value}`);
   }
+}
+
+// Water optics (#361): Beer-Lambert, sun/sky irradiance, night zeroing, Fresnel and alpha floor.
+{
+  const optics = source('waterOptics');
+  const vec = (value: GlslValue): readonly number[] => value as readonly number[];
+  const scalar = (value: GlslValue): number => value as number;
+  for (const preset of Object.values(WATER_OPTICAL_PRESETS)) {
+    let previous = [1, 1, 1];
+    for (let depth = 0; depth <= 24; depth += 0.5) {
+      const transmit = vec(
+        evaluateKernel(optics, 'ashfoxBeerLambert', [[...preset.extinctionPerMeter], depth]),
+      );
+      transmit.forEach((t, i) => {
+        assert.ok(t <= previous[i]! + 1e-12 && t > 0, `${preset.id} transmit monotonic @${depth}m`);
+      });
+      previous = [...transmit];
+    }
+    assert.ok(previous[0]! < previous[2]!, `${preset.id} red extinguishes before blue`);
+  }
+  const sunColor = [1, 0.96, 0.88];
+  const sssView = [0, -0.6, 0.8];
+  const sssLight = [0, 0.6, -0.8];
+  const sss = (sun: readonly number[]) =>
+    vec(
+      evaluateKernel(optics, 'ashfoxWaterSss', [
+        sssView,
+        sssLight,
+        [...sun],
+        [0.05, 0.085, 0.075],
+        1.2,
+      ]),
+    );
+  for (const sunHeight of [-1, -0.5, -0.2, -0.04]) {
+    const sun = vec(evaluateKernel(optics, 'ashfoxSunIrradiance', [sunColor, sunHeight]));
+    assert.deepEqual([...sun], [0, 0, 0], `night sun irradiance @${sunHeight}`);
+    assert.deepEqual(
+      sss(sun).map((x) => x + 0),
+      [0, 0, 0],
+      `night SSS is exactly zero @${sunHeight}`,
+    );
+  }
+  const noon = vec(evaluateKernel(optics, 'ashfoxSunIrradiance', [sunColor, 0.78]));
+  assert.deepEqual([...noon], sunColor, 'noon sun irradiance is the full sun colour');
+  assert.ok(
+    sss(noon).every((x) => x > 0),
+    'backlit crest scatters under daylight',
+  );
+  const golden = vec(evaluateKernel(optics, 'ashfoxSunIrradiance', [sunColor, 0.08]));
+  assert.ok(golden[0]! > 0 && golden[0]! < 1, 'golden hour irradiance ramps');
+  const sky = [0.3, 0.42, 0.6];
+  const overcast = vec(evaluateKernel(optics, 'ashfoxWaterIrradiance', [sky, [0, 0, 0], 0.5]));
+  assert.deepEqual([...overcast], sky, 'sky ambient alone lights the body when the sun is gone');
+  const fresnel = (cos: number) =>
+    scalar(evaluateKernel(optics, 'ashfoxSchlickFresnel', [cos, 0.02, 0.96]));
+  assert.ok(Math.abs(fresnel(1) - 0.02) < 1e-12, 'normal incidence F0 = 0.02');
+  assert.ok(fresnel(0) >= 0.94 && fresnel(0) <= 0.96, `grazing Fresnel ${fresnel(0)}`);
+  const alpha = (transmit: number[], reflectance: number) =>
+    scalar(evaluateKernel(optics, 'ashfoxWaterSurfaceAlpha', [transmit, reflectance, 0.06]));
+  assert.equal(alpha([1, 1, 1], 0), 0.06, 'clear shallows sit on the 0.06 alpha floor');
+  assert.ok(alpha([0.01, 0.01, 0.01], 0) > 0.9, 'deep water is near opaque');
+  assert.ok(alpha([1, 1, 1], 0.96) > 0.9, 'grazing reflection raises coverage');
+  const body = vec(
+    evaluateKernel(optics, 'ashfoxBeerLambertBody', [
+      [0.4, 0.3, 0.2],
+      [0.1, 0.1, 0.1],
+      [1, 1, 1],
+    ]),
+  );
+  assert.deepEqual(
+    [...body],
+    [0.4, 0.3, 0.2],
+    'zero-depth water shows the refracted bed untouched',
+  );
 }
 
 // 3. Wetness gating: _SKY_EXPOSURE dry gate with early-out, never the cave-only _SKY_ACCESS.

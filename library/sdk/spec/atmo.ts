@@ -119,7 +119,7 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   bloomStrength: 0.14,
   bloomRadius: 0.38,
   bloomThreshold: 1.25,
-  gradeVibrance: 0.18,
+  gradeVibrance: 0.08,
   gradeContrast: 1.08,
   gradeShadowTint: '#d6e4ff',
   gradeHighlightTint: '#fff2de',
