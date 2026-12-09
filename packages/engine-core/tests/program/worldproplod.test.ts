@@ -115,7 +115,7 @@ assert.equal(lodNodes[tierChildren[1][0]!]!.name, 'inst_village_well_LOD1');
 assert.equal(lodNodes[tierChildren[2][0]!]!.name, 'inst_village_well_LOD2');
 assert.equal(lodNodes[tierChildren[2][0]!]!.extras?.ashfoxCastShadow, false);
 
-// 5. Crisp 64x32 (4x2 of 16x16) pixel-art cutout leaf block atlas verification.
+// 5. Crisp 64x64 (4x4 of 16x16, 16 species slots) pixel-art cutout leaf block atlas verification.
 const leafAtlas = buildLeafBlockAtlas();
 assert.equal(leafAtlas.width, LEAF_ATLAS_W);
 assert.equal(leafAtlas.height, LEAF_ATLAS_H);

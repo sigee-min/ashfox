@@ -39,6 +39,7 @@ export const STRUCTURE_ROLES = [
   'watchtower',
   'gate',
   'camp',
+  'tree',
 ] as const;
 export type StructureRole = (typeof STRUCTURE_ROLES)[number];
 
@@ -151,7 +152,34 @@ export type WeatheringRule =
       height: number;
     }>;
 
+/** Tapered integer voxel trunk/bough segment, optionally bent through a quadratic `mid` point. */
+export type StructureLimbOp = Readonly<{
+  op: 'limb';
+  from: ExprVec3;
+  to: ExprVec3;
+  mid?: ExprVec3;
+  radius: StructureScalarExpr;
+  endRadius?: StructureScalarExpr;
+  block: string;
+}>;
+
+/** Seeded organic leaf cluster that only fills air (never overwrites bark or other solids). */
+export type StructureCanopyOp = Readonly<{
+  op: 'canopy';
+  center: ExprVec3;
+  radii: ExprVec3;
+  block: string;
+  /** Percent `1..100` of shell cells kept (surface irregularity). */
+  density?: StructureScalarExpr;
+  /** Percent `0..95` of the inner radius left as negative-space air pockets. */
+  hollow?: StructureScalarExpr;
+  /** Maximum hanging curtain length in blocks below the crown rim (weeping willows). */
+  droop?: StructureScalarExpr;
+}>;
+
 export type StructureOp =
+  | StructureLimbOp
+  | StructureCanopyOp
   | Readonly<{
       op: 'set';
       at: ExprVec3;
@@ -281,6 +309,8 @@ export interface StructureSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly params: Readonly<Record<string, StructureParamValue>>;
+  /** Source expression of every scalar param, re-evaluated in order for `designs` variants. */
+  readonly paramSources?: Readonly<Record<string, StructureScalarExpr>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, StructureParamValue>>>>;
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, AshfoxExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheck[]>>;
@@ -288,6 +318,8 @@ export interface StructureSourceUnit {
   readonly seed: number;
   readonly size: IntVec3 | null;
   readonly role?: StructureRole;
+  /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
+  readonly originY?: number;
   readonly dataVersion: number;
   readonly palette: Readonly<Record<string, StructurePaletteEntry>>;
   readonly prefabs: readonly StructurePrefab[];

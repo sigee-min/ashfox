@@ -251,11 +251,13 @@ const testShowcaseMastercraftFloor = (): void => {
     .readdirSync(dir)
     .filter((f) => f.endsWith('.ashfox'))
     .sort();
-  let sum = 0;
+  let [sum, scored] = [0, 0];
   for (const f of files) {
     const prod = compileStructureUnits(`assets/structures/${f}`, units, {}, rel);
     const failed = prod.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, `${f} failed hard gates: ${failed.map((g) => g.id).join(', ')}`);
+    // The `tree` audit profile has no interior pillar (building-only checks are skipped).
+    if (prod.grid.auditProfile === 'tree') continue;
     const intPillar = prod.audit.pillars.find((p) => p.id === 'interior')!;
     assert.ok(intPillar.score >= 22.5, `${f} interior score ${intPillar.score} < 22.5`);
     for (const r of prod.grid.interiors ?? []) {
@@ -265,9 +267,9 @@ const testShowcaseMastercraftFloor = (): void => {
         `${f}:${r.room_id} activity < 100%`,
       );
     }
-    sum += intPillar.score;
+    [sum, scored] = [sum + intPillar.score, scored + 1];
   }
-  const mean = sum / files.length;
+  const mean = sum / scored;
   assert.ok(mean >= 24.2, `showcase mean interior score ${mean.toFixed(2)} < 24.2`);
 };
 

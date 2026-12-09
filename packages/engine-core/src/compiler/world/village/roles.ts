@@ -120,6 +120,16 @@ const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile
   },
   gate: { ...DEFENCE, districts: ['outskirts_farmland', 'rural_homestead'] },
   camp: { ...DEFENCE, districts: ['outskirts_farmland', 'rural_homestead'] },
+  /** Authored landmark tree: stands only where placed, never zoned as a building lot. */
+  tree: {
+    districts: ['outskirts_farmland', 'rural_homestead', 'civic_plaza'],
+    infill: false,
+    partyWall: false,
+    sideYardM: 1,
+    backYardM: 1,
+    setbackM: 0,
+    yard: 'none',
+  },
 };
 
 const UNDECLARED: BuildingRoleProfile = {

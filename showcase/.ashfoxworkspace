@@ -858,6 +858,10 @@
           {
             "name": "modern_transit_hub",
             "path": "modern_transit_hub.ashfox"
+          },
+          {
+            "name": "oak_sapling",
+            "path": "oak_sapling.ashfox"
           }
         ],
         "modules": [],
@@ -2147,6 +2151,15 @@
       },
       "format": "glb",
       "directory": "dist/structures/mercenary_camp"
+    },
+    {
+      "name": "oak_sapling",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "oak_sapling"
+      },
+      "format": "glb",
+      "directory": "dist/structures/oak_sapling"
     },
     {
       "name": "heal_pulse",

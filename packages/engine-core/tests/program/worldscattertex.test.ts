@@ -233,11 +233,11 @@ const run = async (): Promise<void> => {
   await checkBundle(forestBundle, 'forest', ['c_0_0_lod0_leaves', 'c_0_0_lod1_leaves'], true);
   await checkBundle(villageBundle, 'village', ['c_1_0_lod0_scatter', 'c_1_1_lod0_scatter']);
 
-  // Single 64x32 pixel-art leaf_base.png shipped, zero legacy shoot_* textures.
+  // Single 64x64 pixel-art leaf_base.png shipped, zero legacy shoot_* textures.
   const leafTex = forestBundle.textures.find((t) => t.path === 'chunks/textures/leaf_base.png');
   assert.ok(leafTex, 'missing chunks/textures/leaf_base.png');
   const decLeaf = decodePngBytesRgba(leafTex.bytes);
-  assert.ok(decLeaf && decLeaf.width === 64 && decLeaf.height === 32, 'leaf_base.png is 64x32');
+  assert.ok(decLeaf && decLeaf.width === 64 && decLeaf.height === 64, 'leaf_base.png is 64x64');
   assert.equal(
     forestBundle.textures.some((t) => t.path.includes('shoot')),
     false,

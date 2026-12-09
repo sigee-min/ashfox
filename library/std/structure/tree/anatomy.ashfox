@@ -1,0 +1,31 @@
+ashfox 1
+module anatomy {
+  import "std/structure/tree/palette" as tree;
+
+  // Oak-bark anatomy prefabs; author other species' flares and boughs with `limb` directly.
+  palette {
+    bark = tree.Oak.bark;
+  }
+
+  export prefab RootFlare {
+    limb { from = (0b, 1b, 0b); to = (2b, 0b, 0b); radius = 0; block = bark; }
+    limb { from = (0b, 1b, 0b); to = (-2b, 0b, 0b); radius = 0; block = bark; }
+    limb { from = (0b, 1b, 0b); to = (0b, 0b, 2b); radius = 0; block = bark; }
+    limb { from = (0b, 1b, 0b); to = (0b, 0b, -2b); radius = 0; block = bark; }
+  }
+
+  export prefab ButtressFlare {
+    limb { from = (0b, 2b, 0b); to = (3b, 0b, 1b); radius = 1; end_radius = 0; block = bark; }
+    limb { from = (0b, 2b, 0b); to = (-3b, 0b, -1b); radius = 1; end_radius = 0; block = bark; }
+    limb { from = (0b, 2b, 0b); to = (1b, 0b, -3b); radius = 1; end_radius = 0; block = bark; }
+    limb { from = (0b, 2b, 0b); to = (-1b, 0b, 3b); radius = 1; end_radius = 0; block = bark; }
+  }
+
+  export prefab Bough {
+    limb { from = (0b, 0b, 0b); to = (4b, 3b, 0b); mid = (2b, 2b, 0b); radius = 1; end_radius = 0; block = bark; }
+  }
+
+  export prefab Twig {
+    limb { from = (0b, 0b, 0b); to = (2b, 2b, 0b); radius = 0; block = bark; }
+  }
+}

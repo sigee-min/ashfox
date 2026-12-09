@@ -1,6 +1,8 @@
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
 import { synthesizeProceduralStructureTile } from '../../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../../textures/procedural/structureSpecs';
+import { LEAF_SPECIES_IDS } from '../../../../textures/procedural/leafBlockAtlas';
+import { leafStructureTileId } from '../../../../textures/procedural/leafStructureTiles';
 
 export const ARCH_SURFACE_ROLES = [
   'arch_stone_brick',
@@ -28,6 +30,10 @@ export const ARCH_SURFACE_ROLES = [
   'arch_palm_log',
   'arch_chiseled_stone',
   'arch_dark_oak_log',
+  'arch_pine_bark',
+  'arch_willow_bark',
+  'arch_cherry_bark',
+  'arch_deadwood_bark',
   'arch_timber_trim',
   'arch_terracotta',
   'arch_iron',
@@ -72,6 +78,10 @@ const ARCH_ROLE_SPEC: Readonly<Record<ArchSurfaceRole, string>> = {
   arch_palm_log: 'palm_log_side',
   arch_chiseled_stone: 'chiseled_stone_bricks',
   arch_dark_oak_log: 'dark_oak_log_side',
+  arch_pine_bark: 'pine_bark_side',
+  arch_willow_bark: 'willow_bark_side',
+  arch_cherry_bark: 'cherry_bark_side',
+  arch_deadwood_bark: 'deadwood_bark_side',
   arch_timber_trim: 'timber_trim',
   arch_terracotta: 'terracotta',
   arch_iron: 'iron_block',
@@ -111,6 +121,10 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   palm_log_side: 'arch_palm_log',
   dark_oak_log_side: 'arch_dark_oak_log',
   dark_oak_log_top: 'arch_dark_oak_log',
+  pine_bark_side: 'arch_pine_bark',
+  willow_bark_side: 'arch_willow_bark',
+  cherry_bark_side: 'arch_cherry_bark',
+  deadwood_bark_side: 'arch_deadwood_bark',
   timber_trim: 'arch_timber_trim',
   spruce_timber: 'arch_timber_frame',
   oak_planks: 'arch_oak_planks',
@@ -170,6 +184,10 @@ export const STRUCTURE_TO_ATLAS_TILE: Readonly<Record<string, string>> = {
   grass_top: 'grass_top',
   grass_side: 'grass_side',
   leaves: 'prop_leaf_broad',
+  // Species cutout leaf tiles (`leaf_<species>`) stay foliage when stamped into world chunks.
+  ...Object.fromEntries(
+    LEAF_SPECIES_IDS.map((species) => [leafStructureTileId(species), 'prop_leaf_broad']),
+  ),
 };
 
 export interface ArchEmissiveSpec {

@@ -201,6 +201,16 @@ const STRUCTURE_ENTRIES = [
     '도심 중앙 광장의 중심을 잡는 넓은 캔틸레버 유리·철골 시민 환승 파빌리온입니다.',
     ['city', 'transit', 'plaza'],
   ],
+  [
+    'oak_sapling',
+    'fantasy',
+    false,
+    'Oak Sapling',
+    '어린 참나무',
+    'Young English oak block-structure tree with a buried root flare, tapered bough, and cutout crown.',
+    '묻힌 뿌리 퍼짐과 가늘어지는 가지, 컷아웃 수관을 갖춘 어린 영국 참나무 블록 구조물입니다.',
+    ['tree', 'oak', 'nature'],
+  ],
 ].map(([id, genre, featured, en, ko, enSum, koSum, tags]) => ({
   id,
   genre,

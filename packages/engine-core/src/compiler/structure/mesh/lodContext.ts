@@ -7,6 +7,7 @@ import { computeFaceShade, FACE_BASIS } from './lighting';
 import type { CachedBlockState } from './faceTexture';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { DIRS6 } from '../gridQuery';
+import { isFoliageTile } from '../tiles/treeBlocks';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import { isInsideEnclosedRoom } from '../weather/vertexWeather';
 
@@ -109,6 +110,8 @@ export const isExt = (
   if (nv <= 0 || ctx.grid.customTags[nIdx] !== null) return false;
   const nD = ctx.descs[nv]!;
   if (nD.solidOpaque || (desc.top === 'glass' && nv === own)) return false;
+  // Distant tiers read foliage as a shell: faces between cutout leaf voxels are never seen.
+  if (isFoliageTile(desc.top) && isFoliageTile(nD.top) && nD.shape === 'full') return false;
   return nD.shape !== 'pane' && nD.shape !== 'door';
 };
 
