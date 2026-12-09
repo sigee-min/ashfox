@@ -6,6 +6,7 @@ import type {
 } from '../../../project/structure/contract';
 import { parseBlockState } from '../../../project/structure/state';
 import type { StructureCustomPlacement } from '../contract';
+import type { EvalState } from '../weather/weathering';
 
 export const buildCustomPlacementsFromTags = (
   size: IntVec3,
@@ -87,6 +88,26 @@ const collectOpStaticRefs = (op: StructureOp, keys: Set<string>, imports: Set<st
   } else if (op.op === 'facade') collectFacadeRefs(op, keys);
   else if (op.op === 'weathering') collectWeatheringRefs(op, keys);
   else collectSimpleOpRefs(op, keys, imports);
+};
+
+/**
+ * Records the palette keys and imports of ops a zero-count `repeat` skips, so a per-design gate
+ * that switches a form off never turns that form's palette into an unused-key error.
+ */
+export const markSkippedOpRefs = (
+  state: Pick<EvalState, 'units' | 'rootPath' | 'usedPaletteKeys' | 'usedImports'>,
+  ownerPath: string,
+  ops: readonly StructureOp[],
+): void => {
+  const keys = new Set<string>();
+  const imports = new Set<string>();
+  for (const op of ops) collectOpStaticRefs(op, keys, imports);
+  const ownPalette = state.units.get(ownerPath)?.palette ?? {};
+  for (const key of keys) {
+    const owner = key in ownPalette ? ownerPath : state.rootPath;
+    state.usedPaletteKeys.get(owner)?.add(key);
+  }
+  for (const alias of imports) state.usedImports.get(ownerPath)?.add(alias);
 };
 
 const collectExportedModuleRefs = (

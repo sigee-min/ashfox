@@ -237,10 +237,13 @@ const parseRepeatOrMirror = (stmt: AshfoxNamedBlock, file: string, depth: number
         'y',
         'z',
       ]);
-    const count = asInt(file, stmt.span, attrs.count, 'count');
+    const count = asScalar(file, stmt.span, attrs.count, 'count');
     const step = attrs.step ? asInt(file, stmt.span, attrs.step, 'step') : 1;
-    if (count < 1 || count > 64 || step === 0) {
-      failAst(file, stmt.span, 'count 1..64 and non-zero step', `${count}/${step}`);
+    if (
+      (typeof count === 'number' && (!Number.isInteger(count) || count < 0 || count > 64)) ||
+      step === 0
+    ) {
+      failAst(file, stmt.span, 'count 0..64 and non-zero step', `${count}/${step}`);
     }
     return { op: 'repeat', axis: axis as RepeatAxis, count, step, ops };
   }

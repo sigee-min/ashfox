@@ -17,13 +17,13 @@ structure savanna_cypress {
   preview exterior { sheet = exterior; }
   preview turnaround { sheet = turnaround; }
 
-  // Base params are the `umbrella_acacia` design. Exactly one of the acacia `ak`, cypress `ck`
-  // and palm `pk` flags is 1; the other forms fold into the buried corner pocket that the
-  // closing `void` box clears. Acacia stem 1 bends at `s1my` to its pad `p1`; stem 2 leaves it
-  // at `s2_from` (from the ground when 0) for pad `p2`; a side limb carries pad `p3`. The
-  // cypress column of radius `cy_r` spans `cy_ry` around `cy_mid` under a spire at `cy_top`.
-  // The palm trunk curves through `hm*` to its head `h*`, with fronds reaching `fr` and
-  // drooping `fd` below it. X/Z values are offsets from the root.
+  // Base params are the `umbrella_acacia` design. Exactly one of the acacia `ak`, cypress `ck` and
+  // palm `pk` flags is 1: each form sits in a `repeat` whose count is its flag, so the absent forms
+  // emit no cells at all (no air). Acacia stem 1 bends at `s1my` to its pad `p1`; stem 2 leaves it
+  // at `s2_from` (from the ground when 0) for pad `p2`; a side limb carries pad `p3`. The cypress
+  // column of radius `cy_r` spans `cy_ry` around `cy_mid` under a spire at `cy_top`. The palm trunk
+  // curves through `hm*` to its head `h*`, with fronds reaching `fr` and drooping `fd` below it.
+  // X/Z values are offsets from the root.
   params {
     cx = 8;
     cz = 8;
@@ -96,52 +96,52 @@ structure savanna_cypress {
     cypress = tree.Savanna.tall;
     palm_bark = tree.Accent.palm_bark;
     palm = tree.Accent.palm;
-    void = "minecraft:air";
   }
 
   // Acacia: flat umbrella pads, stems, pad limbs and root flare.
-  canopy { center = (1 + ak * (cx + s1x - 1), -1 + ak * (s1y + 1 - -1), 1 + ak * (cz + s1z - 1)); radii = (1 + ak * (p1r - 1), 1 + ak * (2 - 1), 1 + ak * (p1r - 1)); block = acacia; density = 100 - ak * 15; hollow = ak * 50; }
-  canopy { center = (1 + ak * (cx + s2x - 1), -1 + ak * (s2y + 1 - -1), 1 + ak * (cz + s2z - 1)); radii = (1 + ak * (p2r - 1), 1 + ak * (2 - 1), 1 + ak * (p2r - 1)); block = acacia; density = 100 - ak * 15; hollow = ak * 50; }
-  canopy { center = (1 + ak * (cx + p3x - 1), -1 + ak * (p3y + 1 - -1), 1 + ak * (cz + p3z - 1)); radii = (1 + ak * (p3r - 1), 1 + ak * (2 - 1), 1 + ak * (p3r - 1)); block = acacia; density = 100 - ak * 15; hollow = ak * 50; }
-  limb { from = (ak * (cx), -2 + ak * (-2 - -2), ak * (cz)); to = (ak * (cx + s1x), -2 + ak * (s1y - -2), ak * (cz + s1z)); mid = (ak * (cx), -2 + ak * (s1my - -2), ak * (cz)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (s2_from - -2), ak * (cz)); to = (ak * (cx + s2x), -2 + ak * (s2y - -2), ak * (cz + s2z)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (s1my - -2), ak * (cz)); to = (ak * (cx + p3x), -2 + ak * (p3y - -2), ak * (cz + p3z)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx + s1x), -2 + ak * (s1y - -2), ak * (cz + s1z)); to = (ak * (cx + s1x + 3), -2 + ak * (s1y + 1 - -2), ak * (cz + s1z + 2)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx + s1x), -2 + ak * (s1y - -2), ak * (cz + s1z)); to = (ak * (cx + s1x - 2), -2 + ak * (s1y + 1 - -2), ak * (cz + s1z + 3)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx + s2x), -2 + ak * (s2y - -2), ak * (cz + s2z)); to = (ak * (cx + s2x - 2), -2 + ak * (s2y + 1 - -2), ak * (cz + s2z - 2)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (1 - -2), ak * (cz)); to = (ak * (cx + 2), -2 + ak * (0 - -2), ak * (cz + 0)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (1 - -2), ak * (cz)); to = (ak * (cx - 2), -2 + ak * (0 - -2), ak * (cz + 1)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (1 - -2), ak * (cz)); to = (ak * (cx + 0), -2 + ak * (0 - -2), ak * (cz - 2)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (0 - -2), ak * (cz)); to = (ak * (cx + 1), -2 + ak * (-2 - -2), ak * (cz + 2)); radius = 0; block = acacia_bark; }
-  limb { from = (ak * (cx), -2 + ak * (0 - -2), ak * (cz)); to = (ak * (cx - 2), -2 + ak * (-2 - -2), ak * (cz - 1)); radius = 0; block = acacia_bark; }
+  repeat { axis = y; count = ak;
+    canopy { center = (cx + s1x, s1y + 1, cz + s1z); radii = (p1r, 2, p1r); block = acacia; density = 85; hollow = 50; }
+    canopy { center = (cx + s2x, s2y + 1, cz + s2z); radii = (p2r, 2, p2r); block = acacia; density = 85; hollow = 50; }
+    canopy { center = (cx + p3x, p3y + 1, cz + p3z); radii = (p3r, 2, p3r); block = acacia; density = 85; hollow = 50; }
+    limb { from = (cx, -2, cz); to = (cx + s1x, s1y, cz + s1z); mid = (cx, s1my, cz); radius = 0; block = acacia_bark; }
+    limb { from = (cx, s2_from, cz); to = (cx + s2x, s2y, cz + s2z); radius = 0; block = acacia_bark; }
+    limb { from = (cx, s1my, cz); to = (cx + p3x, p3y, cz + p3z); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s1x, s1y, cz + s1z); to = (cx + s1x + 3, s1y + 1, cz + s1z + 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s1x, s1y, cz + s1z); to = (cx + s1x - 2, s1y + 1, cz + s1z + 3); radius = 0; block = acacia_bark; }
+    limb { from = (cx + s2x, s2y, cz + s2z); to = (cx + s2x - 2, s2y + 1, cz + s2z - 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = acacia_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = acacia_bark; }
+  }
 
   // Cypress: dense narrow column, spire, straight stem and root flare.
-  canopy { center = (15 + ck * (cx - 15), -1 + ck * (cy_mid - -1), 1 + ck * (cz - 1)); radii = (1 + ck * (cy_r - 1), 1 + ck * (cy_ry - 1), 1 + ck * (cy_r - 1)); block = cypress; density = 100 - ck * 12; hollow = ck * 55; }
-  canopy { center = (15 + ck * (cx - 15), -1 + ck * (cy_top - -1), 1 + ck * (cz - 1)); radii = (1 + ck * (1 - 1), 1 + ck * (2 - 1), 1 + ck * (1 - 1)); block = cypress; density = 100 - ck * 10; hollow = ck * 0; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (-2 - -2), ck * (cz)); to = (14 + ck * (cx - 14), -2 + ck * (cy_top - -2), ck * (cz)); radius = 0; block = cypress_bark; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (1 - -2), ck * (cz)); to = (14 + ck * (cx + 2 - 14), -2 + ck * (0 - -2), ck * (cz + 0)); radius = 0; block = cypress_bark; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (1 - -2), ck * (cz)); to = (14 + ck * (cx - 2 - 14), -2 + ck * (0 - -2), ck * (cz + 1)); radius = 0; block = cypress_bark; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (1 - -2), ck * (cz)); to = (14 + ck * (cx + 0 - 14), -2 + ck * (0 - -2), ck * (cz - 2)); radius = 0; block = cypress_bark; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (0 - -2), ck * (cz)); to = (14 + ck * (cx + 1 - 14), -2 + ck * (-2 - -2), ck * (cz + 2)); radius = 0; block = cypress_bark; }
-  limb { from = (14 + ck * (cx - 14), -2 + ck * (0 - -2), ck * (cz)); to = (14 + ck * (cx - 2 - 14), -2 + ck * (-2 - -2), ck * (cz - 1)); radius = 0; block = cypress_bark; }
+  repeat { axis = y; count = ck;
+    canopy { center = (cx, cy_mid, cz); radii = (cy_r, cy_ry, cy_r); block = cypress; density = 88; hollow = 55; }
+    canopy { center = (cx, cy_top, cz); radii = (1, 2, 1); block = cypress; density = 90; hollow = 0; }
+    limb { from = (cx, -2, cz); to = (cx, cy_top, cz); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = cypress_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = cypress_bark; }
+  }
 
   // Palm: crown head, drooping fronds, curved trunk and root bulb.
-  canopy { center = (1 + pk * (head_x - 1), -1 + pk * (hy - -1), 15 + pk * (head_z - 15)); radii = (1 + pk * (3 - 1), 1 + pk * (2 - 1), 1 + pk * (3 - 1)); block = palm; density = 100 - pk * 20; hollow = pk * 75; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + fr), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 0 - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 0 - fr), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 1 - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 1), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + fr - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 0 - 1), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 0 - fr - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + fr - 1), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + fr - 1 - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (head_x), -2 + pk * (hy + 1 - -2), 14 + pk * (head_z - 14)); to = (pk * (head_x + 1 - fr), -2 + pk * (hy - fd - -2), 14 + pk * (head_z + 1 - fr - 14)); radius = 0; block = palm; }
-  limb { from = (pk * (cx), -2 + pk * (-2 - -2), 14 + pk * (cz - 14)); to = (pk * (head_x), -2 + pk * (hy - -2), 14 + pk * (head_z - 14)); mid = (pk * (cx + hmx), -2 + pk * (hmy - -2), 14 + pk * (cz + hmz - 14)); radius = 0; block = palm_bark; }
-  limb { from = (pk * (cx), -2 + pk * (1 - -2), 14 + pk * (cz - 14)); to = (pk * (cx + 2), -2 + pk * (0 - -2), 14 + pk * (cz + 0 - 14)); radius = 0; block = palm_bark; }
-  limb { from = (pk * (cx), -2 + pk * (1 - -2), 14 + pk * (cz - 14)); to = (pk * (cx - 2), -2 + pk * (0 - -2), 14 + pk * (cz + 1 - 14)); radius = 0; block = palm_bark; }
-  limb { from = (pk * (cx), -2 + pk * (1 - -2), 14 + pk * (cz - 14)); to = (pk * (cx + 0), -2 + pk * (0 - -2), 14 + pk * (cz - 2 - 14)); radius = 0; block = palm_bark; }
-  limb { from = (pk * (cx), -2 + pk * (0 - -2), 14 + pk * (cz - 14)); to = (pk * (cx + 1), -2 + pk * (-2 - -2), 14 + pk * (cz + 2 - 14)); radius = 0; block = palm_bark; }
-  limb { from = (pk * (cx), -2 + pk * (0 - -2), 14 + pk * (cz - 14)); to = (pk * (cx - 2), -2 + pk * (-2 - -2), 14 + pk * (cz - 1 - 14)); radius = 0; block = palm_bark; }
-
-  // Clear the folded pocket of the absent forms.
-  box { from = (0b, -2b, 0b); to = (2b, 0b, 2b); block = void; }
-  box { from = (14b, -2b, 0b); to = (16b, 0b, 2b); block = void; }
-  box { from = (0b, -2b, 14b); to = (2b, 0b, 16b); block = void; }
+  repeat { axis = y; count = pk;
+    canopy { center = (head_x, hy, head_z); radii = (3, 2, 3); block = palm; density = 80; hollow = 75; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + fr, hy - fd, head_z); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x - fr, hy - fd, head_z + 1); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + 1, hy - fd, head_z + fr); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x - 1, hy - fd, head_z - fr); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + fr - 1, hy - fd, head_z + fr - 1); radius = 0; block = palm; }
+    limb { from = (head_x, hy + 1, head_z); to = (head_x + 1 - fr, hy - fd, head_z + 1 - fr); radius = 0; block = palm; }
+    limb { from = (cx, -2, cz); to = (head_x, hy, head_z); mid = (cx + hmx, hmy, cz + hmz); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx + 2, 0, cz); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx - 2, 0, cz + 1); radius = 0; block = palm_bark; }
+    limb { from = (cx, 1, cz); to = (cx, 0, cz - 2); radius = 0; block = palm_bark; }
+    limb { from = (cx, 0, cz); to = (cx + 1, -2, cz + 2); radius = 0; block = palm_bark; }
+    limb { from = (cx, 0, cz); to = (cx - 2, -2, cz - 1); radius = 0; block = palm_bark; }
+  }
 }

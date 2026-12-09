@@ -1,5 +1,5 @@
 import type { StructureOp } from '../../../project/structure/contract';
-import { resolveStructurePrefab } from './hygiene';
+import { markSkippedOpRefs, resolveStructurePrefab } from './hygiene';
 import { runWeatherAndSocketOp } from './frameOps';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { composeFrames, failEval, mirrorFrame, stepOffset } from '../weather/weathering';
@@ -10,7 +10,15 @@ const handleRepeatOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'repeat' }>,
 ): void => {
-  for (let i = 0; i < op.count; i += 1) {
+  const count = ctx.evalScalar(op.count);
+  if (!Number.isInteger(count) || count < 0 || count > 64) {
+    ctx.fail('structure.syntax', `repeat count must be an integer in 0..64, got ${count}`);
+  }
+  if (count === 0) {
+    markSkippedOpRefs(ctx.state, ctx.ownerPath, op.ops);
+    return;
+  }
+  for (let i = 0; i < count; i += 1) {
     const sub = composeFrames(ctx.frame, {
       offset: stepOffset(op.axis, i * op.step),
       rotate: 0,

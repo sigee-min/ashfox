@@ -362,6 +362,59 @@ const glbImages = (glb: Uint8Array) => {
   return { json, bin: glb.subarray(binStart) };
 };
 
+// `repeat` counts take param expressions down to 0: a 0/1 design flag gates a whole form, and
+// the gated-off form neither writes cells (no air in the Java template) nor trips palette hygiene.
+const gatedSource = (gate = 'sk') => `ashfox 1
+structure gated_test {
+  role = tree; origin_y = -2; seed = 7; density = 1;
+  size = (9b, 10b, 9b);
+  params { sk = 1; mk = 1 - sk; }
+  export design oak_form {}
+  export design birch_form { sk = 0; }
+  palette { oak = "minecraft:oak_log"; oak_leaf = "minecraft:oak_leaves"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves"; }
+  repeat { axis = y; count = ${gate};
+    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
+    canopy { center = (4b, 6b, 4b); radii = (2, 2, 2); block = oak_leaf; density = 90; }
+  }
+  repeat { axis = y; count = mk;
+    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
+    canopy { center = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; }
+  }
+}`;
+const gatedFile = 'trees/gated_test.ashfox';
+const gated = compileStructureDesignVariants(
+  gatedFile,
+  unitsOf(gatedSource(), gatedFile),
+  {},
+  relPosix,
+);
+for (const [design, kept, gone] of [
+  ['oak_form', 'minecraft:oak', 'minecraft:birch'],
+  ['birch_form', 'minecraft:birch', 'minecraft:oak'],
+] as const) {
+  const p = gated.get(design)!;
+  const placed = new Set([...p.grid.voxels].filter((v) => v > 0).map((v) => p.grid.states[v]!));
+  assert.ok(
+    [...placed].some((st) => st.startsWith(kept)),
+    `${design} grows its own form`,
+  );
+  assert.ok(![...placed].some((st) => st.startsWith(gone)), `${design} emits no gated-off form`);
+  assert.equal([...p.grid.voxels].filter((v) => v === 0).length, 0, `${design} writes no air`);
+  const nbt = decodeStructureNbt(p.nbt);
+  assert.ok(nbt.blocks.every((b) => nbt.palette[b.state]!.Name !== 'minecraft:air'));
+  assert.equal(nbt.blocks.length, [...p.grid.voxels].filter((v) => v > 0).length);
+}
+assert.throws(
+  () => parseStructureSource(gatedSource('65'), gatedFile),
+  /count 0\.\.64/,
+  'literal repeat counts stay within 0..64',
+);
+assert.throws(
+  () => compileStructureUnits(gatedFile, unitsOf(gatedSource('mk - 1'), gatedFile), {}, relPosix),
+  /repeat count must be an integer in 0\.\.64/,
+  'param repeat counts are range-checked at evaluation',
+);
+
 const main = async (): Promise<void> => {
   // The first meshopt-compressed export in a process differs from every later one (cross-process
   // stable); warm the encoder so the double-compile comparison below measures the tree pipeline.

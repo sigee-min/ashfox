@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   compileDirectoryWorkspace,
+  decodeStructureNbt,
   exportStructureGltfResolved,
   type StructureProduct,
 } from '../../src/index';
@@ -92,7 +93,7 @@ const LOD1_GATED_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
   'savanna_cypress',
   'urban_street_tree',
 ]);
-/** Species whose designs switch bark/leaf forms; folded forms must leave no bark behind. */
+/** Species whose designs switch bark/leaf forms; gated-off forms must leave no cell behind. */
 const FORM_SWITCHING_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
   'blossom_maple',
   'savanna_cypress',
@@ -199,6 +200,8 @@ interface TreeShape {
   readonly pitColumns: ReadonlySet<number>;
   /** Voxels in rows `0..clearance` that are not the upright stem. */
   readonly clearanceIntrusions: number;
+  /** Occupied `(x, z)` columns of each row `0..clearance`, ground row first. */
+  readonly clearanceRows: readonly (readonly number[])[];
 }
 
 type Cell = 'air' | 'leaf' | 'bark' | 'stem';
@@ -243,6 +246,7 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
   const barkNames = new Set<string>();
   const pitColumns = new Set<number>();
   let clearanceIntrusions = 0;
+  const clearanceRows: number[][] = Array.from({ length: Math.max(0, clearRow + 1) }, () => []);
   const ext = { top: -1, x0: w, x1: -1, z0: d, z1: -1, lowestLeaf: Infinity };
   const count = { roots: 0, groundBark: 0, leaves: 0, bark: 0, section: 0 };
   for (let y = oy; y < h + oy; y += 1) {
@@ -262,6 +266,7 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
         }
         if (y <= clearRow) pitColumns.add(z * w + x);
         if (y >= 0 && y <= clearRow && c !== 'stem') clearanceIntrusions += 1;
+        if (y >= 0 && y <= clearRow) clearanceRows[y]!.push(z * w + x);
         if (c !== 'leaf' && y === 0) count.groundBark += 1;
         if (c === 'stem' && y === BREAST_HEIGHT) count.section += 1;
         if (y < 3) continue;
@@ -281,6 +286,7 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
     barkNames,
     pitColumns,
     clearanceIntrusions,
+    clearanceRows,
   };
 };
 
@@ -317,12 +323,18 @@ const assertWithin = (label: string, what: string, value: number, min: number, m
   assert.ok(value >= min && value <= max, `${label} ${what} ${value} outside ${min}..${max}`);
 
 /**
- * Street trees stand in a sidewalk tree pit: rows `0..clearance` hold only the single upright
- * stem column, and everything at or below the clearance (buried roots included) fits a 2x2 pit.
+ * Street trees stand in a sidewalk tree pit: every row `0..clearance` holds exactly one upright
+ * stem voxel in the ground stem's `(x, z)` column, and everything at or below the clearance
+ * (buried roots included) fits a 2x2 pit.
  */
 const assertPitFit = (label: string, s: TreeShape, w: number): void => {
   assert.equal(s.clearanceIntrusions, 0, `${label} keeps pedestrian clearance trunk-only`);
   assert.equal(s.groundBark, 1, `${label} meets the pavement as one 1x1 stem`);
+  const [ground] = s.clearanceRows;
+  assert.ok(s.clearanceRows.length >= 4, `${label} checks every 3.5 m clearance row`);
+  for (const [y, row] of s.clearanceRows.entries()) {
+    assert.deepEqual(row, ground, `${label} clearance row ${y} is the ground stem column only`);
+  }
   const xs = [...s.pitColumns].map((k) => k % w);
   const zs = [...s.pitColumns].map((k) => Math.floor(k / w));
   const footprint = Math.max(
@@ -330,6 +342,19 @@ const assertPitFit = (label: string, s: TreeShape, w: number): void => {
     Math.max(...zs) - Math.min(...zs) + 1,
   );
   assert.ok(footprint <= TREE_PIT_BLOCKS, `${label} roots span ${footprint} > 2x2 tree pit`);
+};
+
+/**
+ * Java templates place every listed block, air included: the decoded NBT must list exactly the
+ * placed cells and no air, so gated-off forms leave pavement and terrain untouched.
+ */
+const assertTemplateKeepsWorld = (label: string, p: StructureProduct): void => {
+  const nbt = decodeStructureNbt(p.nbt);
+  const air = nbt.blocks.filter((b) => nbt.palette[b.state]?.Name === 'minecraft:air');
+  assert.equal(air.length, 0, `${label} places ${air.length} explicit air blocks`);
+  assert.equal(p.grid.voxels.filter((v) => v === 0).length, 0, `${label} grid writes no air`);
+  const occupied = p.grid.voxels.filter((v) => v > 0).length;
+  assert.equal(nbt.blocks.length, occupied, `${label} template lists only placed cells`);
 };
 
 const assertCrown = (label: string, s: TreeShape, minClearanceM: number): void => {
@@ -370,6 +395,7 @@ for (const id of TREE_SPECIES_IDS) {
       assert.equal(s.barkNames.size, 1, `${label} bark ${[...s.barkNames].join(', ')}`);
     }
     if (id === 'urban_street_tree') assertPitFit(label, s, product.grid.size[0]);
+    if (FORM_SWITCHING_SPECIES.has(id)) assertTemplateKeepsWorld(label, product);
     else assert.ok(s.groundBark > s.section, `${label} flares its root base at y = 0`);
     assertCrown(label, s, m.minClearanceM);
     shapes.set(label, s);
