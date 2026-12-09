@@ -614,6 +614,78 @@ const testWidePortalsBoundIndexWork = (): void => {
   assert.ok(work < 64, `600m portal index work stays bounded (got ${work} bins)`);
 };
 
+const testExtremeFiniteReachKeepsCandidates = (): void => {
+  const gridSize = 65;
+  const size = 8192;
+  const cellSize = size / (gridSize - 1);
+  const count = gridSize * gridSize;
+  // 0.85 * MAX_VALUE exceeds 2^1023: an uncapped power-of-two tier span overflows to Infinity.
+  const extreme = Number.MAX_VALUE;
+  const paths: readonly TestRoadPath[] = [
+    { pts2d: makeLine(-3000, -3000, -2000, -3000, 101), width: extreme, grade: true },
+    { pts2d: makeLine(2000, 3000, 3000, 3000, 101), width: 4, grade: true },
+    { pts2d: makeLine(0, 2000, 0, 2500, 51), width: extreme, grade: true },
+  ];
+  const expected = referenceJunctionCenters(paths);
+  assert.ok(expected.length > 0 && expected.every((jt) => jt.rad === extreme));
+  const heights = new Float32Array(count).fill(10);
+  const lockedPads = new Uint8Array(count);
+  const work = measureBinWork(() =>
+    lockJunctionPlateaus(
+      paths,
+      heights,
+      new Float32Array(count).fill(-1e6),
+      new Float32Array(count),
+      undefined,
+      lockedPads,
+      gridSize,
+      size,
+      cellSize,
+      0,
+    ),
+  );
+  for (const jt of expected) {
+    const idx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
+    assert.equal(lockedPads[idx], 1, `extreme-width junction at (${jt.x}, ${jt.z}) locked`);
+  }
+  assert.equal(
+    lockedPads.reduce((n, v) => n + v, 0),
+    count,
+    'extreme-width junction disk covers the whole grid',
+  );
+  const samples = graded(paths);
+  assert.ok(
+    Number.isFinite(work) && work < 40 * samples,
+    `extreme-width index work stays bounded (got ${work} bins for ${samples} samples)`,
+  );
+
+  const hf = makeFlatHeightfield(4096, 129);
+  const vast = makeCave(
+    'vast',
+    [
+      [0, -40, 0],
+      [600, -40, 0],
+    ],
+    [[0, -40, 0]],
+  );
+  const caves: readonly WorldCompiledCave[] = [
+    { ...vast, portals: vast.portals.map((p) => ({ ...p, radius: extreme })) },
+  ];
+  let graph: ReturnType<typeof compileNavGraph> | undefined;
+  const portalWork = measureBinWork(() => {
+    graph = compileNavGraph(hf, [makeSettlement('rim', 0, 40)], [], [], caves, [], []);
+  });
+  assert.deepEqual(
+    graph!.edges.filter((e) => e.kind === 'trail').map((e) => e.to),
+    ['cave:vast:in'],
+    'deep cave node inside an extreme finite portal reach stays surface-accessible',
+  );
+  assert.ok(
+    Number.isFinite(portalWork) && portalWork < 64,
+    `extreme portal index work stays bounded (got ${portalWork} bins)`,
+  );
+};
+
 testJunctionBoundaryAndOrder();
 testSparseSeparatedRoutesAvoidPairWork();
 testNavProximityBoundaryFiltersAndOrder();
@@ -623,4 +695,5 @@ testOverlappingRoutesPreserveLegacyOrderAndBoundWork();
 testDistantCavePortalsAvoidCrossCavePortalScans();
 testWideAcceptedRoutesBoundIndexWork();
 testWidePortalsBoundIndexWork();
+testExtremeFiniteReachKeepsCandidates();
 console.log('world nav spatial bins tests ok');
