@@ -21,11 +21,11 @@ import {
   type RoadWater,
   type RoutedEntry,
 } from './roadGradePass';
+import { lockJunctionPlateaus } from './roadJunctions';
 import {
   assertWaypointsClearOfBuildings,
   buildPoiRepulsion,
   insertMissedBridgeWaypoints,
-  lockJunctionPlateaus,
   markBuildingCells,
   resolveRoadWaypoints,
   type Xz,

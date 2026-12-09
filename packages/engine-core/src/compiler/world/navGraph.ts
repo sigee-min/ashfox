@@ -13,7 +13,7 @@ import type {
   WorldProduct,
   WorldZ3VoxelBlock,
 } from './contract';
-import { sampleVoxelColumnElevation } from './noise';
+import { appendProximityEdges } from './navProximity';
 import {
   isPointInOpenWater,
   isPointWalkable,
@@ -355,80 +355,6 @@ const appendRoadAndCaveGraph = (
     nodes.push({ id: `bridge:${b.name}`, kind: 'bridge', position: b.position });
   }
   for (const c of caves) appendCaveChain(c, nodes, edges);
-};
-
-const isSameCave = (a: WorldNavNode, b: WorldNavNode): boolean =>
-  a.kind === 'cave' && b.kind === 'cave' && a.id.split(':')[1] === b.id.split(':')[1];
-
-const isSurfaceAccessibleNode = (
-  hf: WorldHeightfield,
-  caves: readonly WorldCompiledCave[],
-  n: WorldNavNode,
-): boolean => {
-  if (n.kind !== 'cave') return true;
-  for (const c of caves) {
-    for (const p of c.portals) {
-      if (
-        Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <=
-        p.radius + 2.5
-      ) {
-        return true;
-      }
-    }
-  }
-  const surfaceY = sampleVoxelColumnElevation(
-    hf.heights,
-    hf.gridSize,
-    hf.size,
-    hf.chunkSize,
-    n.position[0],
-    n.position[2],
-  );
-  return Math.abs(n.position[1] - surfaceY) <= 2.5;
-};
-
-const tryConnectNavPair = (
-  ctx: WorldWalkContext,
-  caves: readonly WorldCompiledCave[],
-  a: WorldNavNode,
-  b: WorldNavNode,
-  edges: WorldNavEdge[],
-): void => {
-  const hf = ctx.heightfield;
-  if (
-    isSameCave(a, b) ||
-    !isSurfaceAccessibleNode(hf, caves, a) ||
-    !isSurfaceAccessibleNode(hf, caves, b)
-  ) {
-    return;
-  }
-  const dist = Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]);
-  const limit = a.kind === 'bridge' || b.kind === 'bridge' ? 72 : 48;
-  if (
-    dist > limit ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 0.5) ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 1)
-  )
-    return;
-  edges.push({
-    from: a.id,
-    to: b.id,
-    cost: round2(dist),
-    kind: a.kind === 'bridge' || b.kind === 'bridge' ? 'bridge' : 'trail',
-  });
-};
-
-const appendProximityEdges = (
-  ctx: WorldWalkContext,
-  caves: readonly WorldCompiledCave[],
-  nodes: readonly WorldNavNode[],
-  edges: WorldNavEdge[],
-): void => {
-  for (let i = 0; i < nodes.length; i += 1) {
-    for (let j = i + 1; j < nodes.length; j += 1) {
-      tryConnectNavPair(ctx, caves, nodes[i]!, nodes[j]!, edges);
-    }
-  }
 };
 
 /**

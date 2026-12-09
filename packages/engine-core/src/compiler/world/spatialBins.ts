@@ -41,8 +41,21 @@ export class WorldSpatialBins<T> {
     });
   }
 
+  addPoint(x: number, z: number, value: T): void {
+    this.add({ minX: x, maxX: x, minZ: z, maxZ: z }, value);
+  }
+
   at(x: number, z: number): readonly BinEntry<T>[] | undefined {
     return this.rows.get(Math.floor(z / this.span))?.get(Math.floor(x / this.span));
+  }
+
+  queryRadius(x: number, z: number, radius: number): readonly T[] {
+    return this.query({
+      minX: x - radius,
+      maxX: x + radius,
+      minZ: z - radius,
+      maxZ: z + radius,
+    });
   }
 
   query(bounds: WorldXzBounds): readonly T[] {
