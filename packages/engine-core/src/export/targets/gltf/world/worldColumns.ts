@@ -24,6 +24,11 @@ export interface ChunkColumnScratch {
   seed: number;
 }
 
+const PORTAL_CELL_FLAG = 1;
+const SKYLIGHT_CELL_FLAG = 4;
+export const PORTAL_OR_SKYLIGHT_FLAG = PORTAL_CELL_FLAG | SKYLIGHT_CELL_FLAG;
+export const ROAD_CELL_FLAG = 2;
+
 export const ensureChunkColumnScratch = (
   current: ChunkColumnScratch | null,
   cellCount: number,
@@ -281,9 +286,9 @@ const writeSingleColumnScratch = (
   scratch.slots[cellIdx] = slotIdx;
   const mask = hf.cavePortalMask[idx]!;
   scratch.flags[cellIdx] =
-    ((mask & 1) !== 0 ? 1 : 0) |
-    (hf.roadMask[idx]! >= 0.6 ? 2 : 0) |
-    ((mask & 2) !== 0 ? 4 : 0) |
+    ((mask & 1) !== 0 ? PORTAL_CELL_FLAG : 0) |
+    (hf.roadMask[idx]! >= 0.6 ? ROAD_CELL_FLAG : 0) |
+    ((mask & 2) !== 0 ? SKYLIGHT_CELL_FLAG : 0) |
     (topRot90 ? 16 : 0);
   // Cells merge only when they render the same atlas slot: no light or tint is baked per vertex,
   // so the slot (which carries the tile index) is the whole surface identity.

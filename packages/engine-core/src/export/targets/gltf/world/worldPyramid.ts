@@ -1,6 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   ensureChunkColumnScratch,
+  PORTAL_OR_SKYLIGHT_FLAG,
+  ROAD_CELL_FLAG,
   sampleVoxelColumnWater,
   writeColumnSample,
   type ChunkColumnScratch,
@@ -116,9 +118,6 @@ const forEachColumn = (base: BaseSamples, range: CellRange, visit: (i: number) =
     for (let x = x0; x <= x1; x += 1) visit((z - base.gz0) * base.width + (x - base.gx0));
   }
 };
-
-const ROAD_CELL_FLAG = 2;
-const PORTAL_OR_SKYLIGHT_FLAG = 1 | 4;
 
 /** Picks the dominant slot among columns at `best` that match any required flag bit. */
 const pickTileColumn = (

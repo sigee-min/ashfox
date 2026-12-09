@@ -1,13 +1,12 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { isArchitectureAtlasLayer } from './worldAtlas';
-import { columnGridIndex } from './worldColumns';
+import { columnGridIndex, PORTAL_OR_SKYLIGHT_FLAG, type ChunkColumnScratch } from './worldColumns';
 import {
   buildChunkVoxelVolume,
   clearVoxelLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
-import type { ChunkColumnScratch } from './worldColumns';
 
 const HORIZON_DIRS: readonly (readonly [number, number])[] = Array.from({ length: 8 }, (_, k) => [
   Math.cos((k * Math.PI) / 4),
@@ -189,11 +188,12 @@ const poolMacroColumn = (
   cx: number,
   cz: number,
   factor: number,
+  layerEnd: number,
   hasSub: boolean,
   stats: Int32Array,
 ): void => {
   const isBorder = cx === 0 || cx === out.n - 1 || cz === 0 || cz === out.n - 1;
-  for (let ly = 0; ly < out.height; ly += 1) {
+  for (let ly = 0; ly < layerEnd; ly += 1) {
     const l = pickMacroLayer(vol0, cx * factor, ly * factor, cz * factor, factor, hasSub, stats);
     if (l >= 0) {
       setVoxelLocal(out, cx, ly, cz, l);
@@ -220,7 +220,15 @@ export const downsampleChunkVolume = (
   const hasSub = vol0.subMap.size > 0;
   const stats = new Int32Array(4);
   for (let cz = 0; cz < n; cz += 1) {
-    for (let cx = 0; cx < n; cx += 1) poolMacroColumn(vol0, out, cx, cz, factor, hasSub, stats);
+    for (let cx = 0; cx < n; cx += 1) {
+      const i = cz * n + cx;
+      // Keep the seeded opening cap and the air above it. Pool only the subsurface.
+      const layerEnd =
+        (scratch.flags[i]! & PORTAL_OR_SKYLIGHT_FLAG) !== 0
+          ? Math.min(out.height, Math.ceil((scratch.heights[i]! - out.minY) / out.stepY) - 1)
+          : out.height;
+      poolMacroColumn(vol0, out, cx, cz, factor, layerEnd, hasSub, stats);
+    }
   }
   propagateVolumeSkyLight(out, product);
   return out;
