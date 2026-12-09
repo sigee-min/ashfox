@@ -18,9 +18,9 @@ import { clampOverburdenAndWater } from './subExtras';
 import {
   buildCavePortals,
   clampCavePt,
-  compileBranchSegments,
+  createCaveSplinePlanner,
   dockToSocket,
-  sampleCatmullRom3d,
+  planBranchSegments,
 } from './subPortals';
 
 const DEFAULT_CROWN_HEIGHT: Readonly<Record<WorldCaveProfile, number>> = {
@@ -200,14 +200,14 @@ const buildCaveOpenings = (
 const buildMainCaveSegments = (
   spec: WorldCaveSpec,
   crownH: number,
-  ctrls: readonly (readonly [number, number, number])[],
+  samples: Iterable<readonly [number, number, number]>,
   heights: Float32Array,
   gridSize: number,
   size: number,
   portals: readonly WorldCavePortal[],
   openings: readonly WorldCaveOpening[],
 ): WorldCaveSegment[] =>
-  sampleCatmullRom3d(ctrls, 1.0).map((raw) => {
+  Array.from(samples, (raw) => {
     const p = clampCavePt(raw, size);
     const [fl, cl] = clampOverburdenAndWater(
       p[1],
@@ -283,31 +283,23 @@ const compileAllCaveSegments = (
   sockets: readonly WorldSubterraneanSocket[],
   portals: WorldCavePortal[],
   openings: WorldCaveOpening[],
+  planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ): WorldCaveSegment[] => {
+  const sample = planSpline(ctrls, spec.file, spec.span, `cave ${spec.name}`);
+  const branches = spec.branches.map((br) =>
+    planBranchSegments(spec, br, crownH, heights, gridSize, size, sockets, planSpline),
+  );
   const segments = buildMainCaveSegments(
     spec,
     crownH,
-    ctrls,
+    sample(),
     heights,
     gridSize,
     size,
     portals,
     openings,
   );
-  for (const br of spec.branches) {
-    compileBranchSegments(
-      spec,
-      br,
-      crownH,
-      heights,
-      gridSize,
-      size,
-      sockets,
-      portals,
-      openings,
-      segments,
-    );
-  }
+  for (const appendBranch of branches) appendBranch(portals, openings, segments);
   return segments;
 };
 
@@ -319,6 +311,7 @@ const compileSingleCave = (
   size: number,
   cellSize: number,
   sockets: readonly WorldSubterraneanSocket[],
+  planSpline: ReturnType<typeof createCaveSplinePlanner>,
 ): WorldCompiledCave => {
   const crownH = spec.height ?? DEFAULT_CROWN_HEIGHT[spec.profile];
   const entDock = dockToSocket(spec.entrance, spec.hasExplicitY, heights, gridSize, size, sockets);
@@ -349,6 +342,7 @@ const compileSingleCave = (
     sockets,
     portals,
     openings,
+    planSpline,
   );
   carveCaveOpenings(portals, chambers, heights, cavePortalMask, gridSize, size, cellSize);
   return formatCompiledCave(
@@ -377,8 +371,21 @@ export const compileSubterraneanCaves = (
 } => {
   const cavePortalMask = new Uint8Array(gridSize * gridSize);
   const sockets = collectSubSockets(settlements);
+  const planSpline = createCaveSplinePlanner();
+  // Each cave sees the previous aprons. Stage those edits until all caves fit the budget.
+  const stagedHeights = source.caves.length > 1 ? heights.slice() : heights;
   const caves = source.caves.map((spec) =>
-    compileSingleCave(spec, heights, cavePortalMask, gridSize, size, cellSize, sockets),
+    compileSingleCave(
+      spec,
+      stagedHeights,
+      cavePortalMask,
+      gridSize,
+      size,
+      cellSize,
+      sockets,
+      planSpline,
+    ),
   );
+  if (stagedHeights !== heights) heights.set(stagedHeights);
   return { caves, cavePortalMask };
 };

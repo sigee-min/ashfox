@@ -461,6 +461,7 @@ export const readDistrictList = (expr: AshfoxExpr, file: string): readonly World
 export const readCoord2Or3 = (
   expr: AshfoxExpr,
   file: string,
+  readY = readNum,
 ): {
   readonly pos: readonly [number, number, number];
   readonly hasY: boolean;
@@ -478,7 +479,7 @@ export const readCoord2Or3 = (
     return {
       pos: [
         readNum(expr.elements[0]!, file),
-        readNum(expr.elements[1]!, file),
+        readY(expr.elements[1]!, file),
         readNum(expr.elements[2]!, file),
       ],
       hasY: true,

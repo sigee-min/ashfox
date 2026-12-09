@@ -37,10 +37,13 @@ export const WORLD_GRID_MAX_SAMPLES = 1025;
 export const WORLD_MAX_REGIONS = 16;
 
 /**
- * Bound for every authored world height (elevations, sea level, ocean floor, landmarks).
+ * Bound for every authored world height (elevations, sea level, ocean floor, landmarks, caves).
  * Riser geometry grows with height, so the bound also caps riser quads per column.
  */
 export const WORLD_HEIGHT_LIMIT = 512;
+
+/** Total 1m spline samples across a world's cave trunks and branches, including endpoints. */
+export const WORLD_CAVE_MAX_SAMPLES = 16_384;
 
 /** LOD0 chunk column step: one voxel column per this many metres (owned here, used by meshing). */
 export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {

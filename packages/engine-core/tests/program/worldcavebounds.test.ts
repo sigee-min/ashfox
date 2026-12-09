@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
+import { WORLD_CAVE_MAX_SAMPLES, WORLD_HEIGHT_LIMIT } from '../../src/project/world/limits';
+
+const file = 'assets/worlds/cave_bounds.ashfox';
+const size = 128;
+const gridSize = 129;
+const upper = WORLD_HEIGHT_LIMIT;
+const lower = -upper;
+const world = (caves: string): string => `ashfox 1
+world cave_bounds {
+  terrain { size = 128u; chunk_size = 64u; }
+${caves}
+}`;
+
+const compile = (source: string, heights = new Float32Array(gridSize ** 2)) =>
+  compileSubterraneanCaves(parseWorldSource(source, file), heights, gridSize, size, 1);
+
+const testCoordinateBounds = (): void => {
+  const invalid = '1000000';
+  const tooHigh = `(0, ${invalid}, 0)`;
+  const main = 'entrance = (0, 0); path = (4, 0);';
+  const fixtures = [
+    `entrance = ${tooHigh}; path = (4, 0);`,
+    `entrance = (0, 0); exit = ${tooHigh};`,
+    `entrance = (0, 0); path = [(4, 0), ${tooHigh}];`,
+    `${main} chamber room { at = ${tooHigh}; }`,
+    `${main} branch spur { from = ${tooHigh}; path = (4, 0); }`,
+    `${main} branch spur { from = (0, 0); exit = ${tooHigh}; }`,
+    `${main} branch spur { from = (0, 0); path = ${tooHigh}; }`,
+  ];
+  for (const fixture of fixtures) {
+    for (const value of [-(upper + 1), Number(invalid)]) {
+      const source = world(`  cave tunnel { ${fixture.replace(invalid, String(value))} }`);
+      assert.throws(
+        () => parseWorldSource(source, file),
+        (err) => {
+          assert.ok(err instanceof WorldInputError);
+          const [diagnostic] = err.diagnostics;
+          assert.ok(diagnostic);
+          assert.equal(diagnostic.code, 'world.syntax');
+          assert.equal(diagnostic.file, file);
+          const span = diagnostic.location?.span;
+          assert.ok(span);
+          assert.equal(source.slice(span.start.offset, span.end.offset), String(value));
+          return true;
+        },
+      );
+    }
+  }
+};
+
+const testAcceptedSampleOrder = (): void => {
+  const source = world(`
+  cave tunnel {
+    entrance = (0, ${lower}, 0);
+    path = [(2.5, ${lower}, 0), (2.5, ${lower}, 0), (2.5, ${lower}, 2)];
+    chamber hall { at = (0, ${upper}, 0); }
+    branch spur { from = (0, 0); path = (2, 0); exit = (4, 0); }
+  }`);
+  const { caves } = compile(source);
+  const [tunnel] = caves;
+  assert.ok(tunnel);
+  assert.equal(tunnel.entrance[1], lower);
+  assert.equal(tunnel.segments.length, 15);
+  assert.deepEqual(tunnel.segments[3]?.center, [2.5, lower, 0]);
+  assert.deepEqual(tunnel.segments[4]?.center, [2.5, lower, 0]);
+  assert.deepEqual(tunnel.segments[6]?.center, [2.5, lower, 2]);
+  assert.deepEqual(tunnel.portals[1]?.position, [4, -0.5, 0]);
+  assert.deepEqual(
+    tunnel.segments.flatMap((segment, index) => (segment.breakBefore ? [index] : [])),
+    [7],
+  );
+  assert.deepEqual(compile(source), compile(source));
+};
+
+const verticalPath = (x: number, spans: number, tail?: number): string => {
+  const path = Array.from({ length: spans }, (_, i) => `(${x}, ${i % 2 ? lower : upper}, 0)`);
+  if (tail !== undefined) path.push(`(${x}, ${tail}, 0)`);
+  return `[${path.join(', ')}]`;
+};
+
+const first = `entrance = (0, ${lower}, 0); path = ${verticalPath(0, 8)};`;
+const second = (tail: number) => `path = ${verticalPath(8, 7, tail)};`;
+
+const assertBudgetFailure = (action: () => unknown, owner: string, line: number): void => {
+  assert.throws(action, (err) => {
+    assert.ok(err instanceof WorldInputError);
+    const [diagnostic] = err.diagnostics;
+    assert.ok(diagnostic);
+    assert.equal(diagnostic.code, 'world.bounds');
+    assert.equal(diagnostic.file, file);
+    assert.equal(diagnostic.location?.line, line);
+    assert.match(diagnostic.message, new RegExp(String(WORLD_CAVE_MAX_SAMPLES)));
+    assert.ok(diagnostic.message.includes(owner));
+    return true;
+  });
+};
+
+const testWorldSampleBudget = (): void => {
+  const source = (tail: number) =>
+    world(
+      `  cave first { ${first} }\n  cave second { entrance = (8, ${lower}, 0); ${second(tail)} }`,
+    );
+  const heights = new Float32Array(gridSize ** 2);
+  assertBudgetFailure(() => compile(source(lower + 1), heights), 'cave second', 5);
+  assert.ok(heights.every((height) => height === 0));
+
+  const { caves } = compile(source(lower + 2), heights);
+  assert.equal(
+    caves.reduce((sum, cave) => sum + cave.segments.length, 0),
+    WORLD_CAVE_MAX_SAMPLES,
+  );
+  assert.equal(heights[64 * gridSize + 64], lower);
+};
+
+const testBranchSampleBudget = (): void => {
+  const source = world(`  cave tunnel { ${first}
+    branch spur { from = (8, ${lower}, 0); ${second(lower + 1)} }
+  }`);
+  assertBudgetFailure(() => compile(source), 'branch tunnel.spur', 5);
+};
+
+testCoordinateBounds();
+testAcceptedSampleOrder();
+testWorldSampleBudget();
+testBranchSampleBudget();
