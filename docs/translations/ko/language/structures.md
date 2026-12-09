@@ -32,7 +32,7 @@
 
 구조물 자체의 각 `export design`은 변형입니다. 필드(가져온 `alias.Design.field` 값 포함)가 같은 이름의 params를 덮어쓰고 파생 params는 순서대로 다시 계산됩니다. 워크스페이스 컴파일은 각 디자인(예: `young`, `mature` 성장 단계)을 `variants.<design>` 아래 별도의 결정적 구조물 산출물로 제공합니다.
 
-쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리가 각 수종의 디자인 이름과 실제 높이, 수관 폭, 줄기 단면, 수관 하부 여유 높이 범위의 유일한 기준입니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. 디자인마다 수피와 잎 형태가 바뀌는 수종(예: 벚나무와 단풍나무를 담은 `blossom_maple`, 피나무·은행나무·참나무를 담은 `urban_street_tree`)은 각 형태의 연산을 `0`/`1` param으로 켜고 끄며, 없는 형태는 묻힌 모서리 공간으로 접은 뒤 `"minecraft:air"` 팔레트 키를 쓰는 마지막 `box`로 지워서 모든 변형이 한 가지 수피 수종만 갖게 합니다. 가로수는 3.5m 보행자 통과 높이 아래에 1x1 줄기만 두고 뿌리는 2x2 가로수 구덩이 안에 묻습니다.
+쇼케이스 나무 카탈로그는 수종마다 구조물 하나를 `assets/structures/<structureRef>.ashfox`에 작성합니다(예: `mature`, `spreading`, `grand_oak` 디자인을 가진 `trees/english_oak`). 엔진의 `TreeSpeciesMeta` 레지스트리가 각 수종의 디자인 이름과 실제 높이, 수관 폭, 줄기 단면, 수관 하부 여유 높이 범위의 유일한 기준입니다. 디자인은 params만 덮어쓰므로, 수관을 없애는 디자인(예: 잎이 있는 디자인을 가진 수종의 맨 고사목)은 수관을 묻힌 뿌리 목 안의 한 복셀 크기로 접고 뒤따르는 줄기 `limb`가 덮어쓰게 해서 잎 없는 나무로 유지합니다. `blossom_maple`, `savanna_cypress`, `urban_street_tree`처럼 디자인에 따라 수피와 잎 형태가 바뀌는 나무는 각 형태의 연산을 `repeat`으로 묶고 디자인에서 `count`를 정합니다. `count`가 `1`이면 선택한 형태의 연산을 한 번 실행합니다. `0`이면 그 형태의 연산을 모두 건너뛰므로 내보낸 `.nbt`에 해당 형태의 블록이 기록되지 않습니다. 가로수는 3.5m 보행자 통과 높이 아래에 1x1 줄기만 두고 뿌리는 2x2 가로수 구덩이 안에 묻습니다.
 
 ```text
 structure oak_sapling {
