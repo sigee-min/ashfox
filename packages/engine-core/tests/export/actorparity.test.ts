@@ -6,6 +6,8 @@ import { requiredJavaResourcePackFormat } from '../../src/export/compatibility';
 import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { computeMinecraftVisibleBounds } from '../../src/export/minecraft/visibleBounds';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
+import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
 import type { ProjectDocument } from '../../src/model';
 import { exportProject } from './fixture';
 
@@ -54,7 +56,7 @@ model wolf {
   use Body as body { skeleton = R; skin = red; }
 }`;
 
-const document = exportProject(source, 'actor-parity').document;
+const { document, build } = exportProject(source, 'actor-parity');
 const nodes = document.scene.nodes;
 
 // #R2-13: box UV only where it is exact for every target; mirror is baked.
@@ -72,6 +74,25 @@ assert.equal(holed.faces.east.enabled, false);
 
 const adapt = (doc: ProjectDocument) =>
   adaptProjectForExport(doc, { target: 'bedrock', namespace: 'demo', modelPath: 'parity' });
+
+// Clipless Bedrock bundles omit animation, while GeckoLib 5 requires an empty animation file.
+assert.deepEqual(Object.keys(document.animations), []);
+const bedrockBundle = exportMinecraftBedrock(adapt(document), build);
+assert.deepEqual(bedrockBundle.entrypoints, ['models/entity/parity.geo.json']);
+assert.ok(!bedrockBundle.files.some((file) => file.role === 'animation'));
+
+const geckoBundle = exportGeckoLib5(
+  adaptProjectForExport(document, { target: 'geckolib5', namespace: 'demo', modelPath: 'parity' }),
+  build,
+);
+const geckoAnimationPath = 'assets/demo/geckolib/animations/entity/parity.animation.json';
+assert.deepEqual(geckoBundle.entrypoints, [
+  'assets/demo/geckolib/models/entity/parity.geo.json',
+  geckoAnimationPath,
+]);
+const geckoAnimation = geckoBundle.files.find((file) => file.path === geckoAnimationPath);
+assert.ok(geckoAnimation?.kind === 'json' && geckoAnimation.role === 'animation');
+assert.deepEqual(JSON.parse(geckoAnimation.text).animations, {});
 
 // #R2-15: visible bounds always emitted, derived from the exported geometry.
 const validated = validateExportTarget(adapt(document), {
