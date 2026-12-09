@@ -1,15 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {
-  bakeClip,
-  compileDirectoryWorkspace,
-  evaluateMotionQuality,
-  virtualLibrarySpecifierFromPath,
-  type BakedClip,
-  type ClipSpec,
-  type DirectoryFile,
-} from '../../src';
+import { bakeClip, evaluateMotionQuality, type BakedClip, type ClipSpec } from '../../src';
 import type { RigJoint, SkinBonePoints } from '../../src/animation/contract';
 import { decimateQuatSamples, decimateVec3Samples } from '../../src/animation/bake';
 import { pinDeathAnimationsToGround } from '../../src/animation/deathPin';
@@ -20,37 +10,7 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { poseBonesAt, buildChannelLookup, transformObb } from '../../src/audit/model/poseObb';
 import { sampleComposedQuaternionChannel } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
-
-const repoRoot = path.resolve(__dirname, '../../../..');
-
-const loadStdLibs = (
-  dir = path.join(repoRoot, 'library/std'),
-  rel = '',
-  out = new Map<string, string>(),
-): Map<string, string> => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) loadStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-  return out;
-};
-
-const walkShowcase = (dir: string, relRoot = ''): DirectoryFile[] =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (!relRoot && e.name === 'packs') return [];
-    const rel = relRoot ? `${relRoot}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    return e.isDirectory()
-      ? walkShowcase(full, rel)
-      : e.name.endsWith('.ashfox')
-        ? [{ path: rel, source: fs.readFileSync(full, 'utf8') }]
-        : [];
-  });
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const makeQuadJoints = (): readonly RigJoint[] => [
   {
@@ -334,23 +294,18 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
 
 // 4. All 6 showcase quadrupeds pass all hard motion audit gates & bipeds pass death pinning + sprint smoothness.
 {
-  const showcaseDir = path.join(repoRoot, 'showcase');
-  const ws = compileDirectoryWorkspace(
-    fs.readFileSync(path.join(showcaseDir, '.ashfoxworkspace'), 'utf8'),
-    walkShowcase(showcaseDir),
-    loadStdLibs(),
-  );
-  assert.equal(ws.ok, true);
-  if (!ws.ok) throw new Error('unreachable');
-
-  for (const name of [
+  const quadrupeds = [
     'red_fox',
     'fox_scout',
     'timber_wolf',
     'war_horse',
     'brown_bear',
     'tabby_cat',
-  ]) {
+  ];
+  // Only the audited quadrupeds and bipeds compile, through the shared sliced showcase cache.
+  const bipeds = ['adventurer_ranger', 'goblin_raider'];
+  const ws = sliceShowcaseWorkspaceCached({ models: [...quadrupeds, ...bipeds] });
+  for (const name of quadrupeds) {
     const prod = ws.products.find((p) => p.kind === 'model' && p.entry.entryName === name);
     assert.ok(prod && prod.kind === 'model', `missing ${name}`);
     const scene = analyzeSceneGeometry(prod.model.scene, prod.model.textures);
