@@ -1,13 +1,13 @@
-import { buildBoxTree, searchBoxTree, type AxisBox, type BoxTree } from './boxTree';
+import { buildBoxTree, type AxisBox, type BoxTree } from "./boxTree";
 import {
   CUBE_FACE_DIRECTIONS,
   collectAnimatedNodeIds,
   type CubeNode,
   type ProjectDocument,
   type Vec3,
-} from './model';
-import { effectivelyVisibleSceneNodeIds } from './sceneVisibility';
-import { compareText } from '@ashfox/internal-contracts';
+} from "./model";
+import { effectivelyVisibleSceneNodeIds } from "./sceneVisibility";
+import { compareText } from "@ashfox/internal-contracts";
 
 interface FullyOccludedCube {
   innerId: string;
@@ -40,7 +40,7 @@ const isTextureOpaque = (
   if (cached !== undefined) return cached;
   const texture = document.textures[textureId];
   const opaque =
-    texture?.renderMode === 'default' &&
+    texture?.renderMode === "default" &&
     texture.raster !== undefined &&
     texture.raster.backgroundAlpha === 255 &&
     texture.raster.canvasDetails.every((detail) => detail.alpha === 255);
@@ -66,7 +66,7 @@ const toOcclusionEntry = (
   cube: CubeNode,
   textureCache: Map<string, boolean>,
 ): OcclusionEntry | null => {
-  if (cube.geometryMode !== 'axis-box') return null;
+  if (cube.geometryMode !== "axis-box") return null;
   const { position } = cube.transform;
   const { from, to } = cube.bounds;
   const inf = cube.inflate;
@@ -107,28 +107,59 @@ const canOcclude = (outer: OcclusionEntry, inner: OcclusionEntry): boolean =>
   !(outer.volume < inner.volume - EPSILON) &&
   !(Math.abs(outer.volume - inner.volume) <= EPSILON && outer.id >= inner.id);
 
-const bestEnclosingOuter = (
-  inner: OcclusionEntry,
-  tree: BoxTree<OcclusionEntry>,
-  onSearchVisit: (() => void) | undefined,
-): OcclusionEntry | null => {
-  let best: OcclusionEntry | null = null;
-  searchBoxTree(tree, {
-    accepts: (box) => contains(box, inner),
-    visit: (outer) => {
-      if (
-        canOcclude(outer, inner) &&
-        (best === null ||
-          outer.volume < best.volume ||
-          (outer.volume === best.volume && compareText(outer.id, best.id) < 0))
-      ) {
-        best = outer;
-      }
-      return false;
-    },
-    onSearchVisit,
-  });
-  return best;
+/** Total ranking order: smaller volume first, then stable ID order. */
+const ranksBefore = (left: OcclusionEntry, right: OcclusionEntry): boolean =>
+  left.volume < right.volume ||
+  (left.volume === right.volume && compareText(left.id, right.id) < 0);
+
+/** A box tree whose subtrees know their best-ranked entry and whose leaves are rank-sorted. */
+type RankedTree = AxisBox & { readonly lead: OcclusionEntry } & (
+    | { readonly entries: readonly OcclusionEntry[] }
+    | { readonly left: RankedTree; readonly right: RankedTree }
+  );
+
+const rankTree = (tree: BoxTree<OcclusionEntry>): RankedTree => {
+  if ("left" in tree) {
+    const left = rankTree(tree.left);
+    const right = rankTree(tree.right);
+    const lead = ranksBefore(right.lead, left.lead) ? right.lead : left.lead;
+    return { min: tree.min, max: tree.max, lead, left, right };
+  }
+  const entries = [...tree.entries].sort((left, right) =>
+    ranksBefore(left, right) ? -1 : ranksBefore(right, left) ? 1 : 0,
+  );
+  return { min: tree.min, max: tree.max, lead: entries[0]!, entries };
+};
+
+interface EnclosureSearch {
+  readonly inner: OcclusionEntry;
+  readonly onSearchVisit: (() => void) | undefined;
+  best: OcclusionEntry | null;
+}
+
+const canImprove = (
+  search: EnclosureSearch,
+  candidate: OcclusionEntry,
+): boolean => search.best === null || ranksBefore(candidate, search.best);
+
+/** Best-first descent; a subtree whose lead cannot outrank the current best is pruned. */
+const searchEnclosure = (tree: RankedTree, search: EnclosureSearch): void => {
+  search.onSearchVisit?.();
+  if (!canImprove(search, tree.lead) || !contains(tree, search.inner)) return;
+  if ("left" in tree) {
+    const leftFirst = !ranksBefore(tree.right.lead, tree.left.lead);
+    searchEnclosure(leftFirst ? tree.left : tree.right, search);
+    searchEnclosure(leftFirst ? tree.right : tree.left, search);
+    return;
+  }
+  for (const outer of tree.entries) {
+    search.onSearchVisit?.();
+    if (!canImprove(search, outer)) return;
+    if (contains(outer, search.inner) && canOcclude(outer, search.inner)) {
+      search.best = outer;
+      return;
+    }
+  }
 };
 
 const collectOcclusionEntries = (document: ProjectDocument) => {
@@ -140,7 +171,7 @@ const collectOcclusionEntries = (document: ProjectDocument) => {
 
   for (const node of Object.values(document.scene.nodes)) {
     if (
-      node.kind !== 'cube' ||
+      node.kind !== "cube" ||
       !visibleNodeIds.has(node.id) ||
       animatedNodeIds.has(node.id) ||
       !hasIdentityRotationAndScale(node)
@@ -165,16 +196,18 @@ export const findFullyOccludedCubes = (
   onSearchVisit?: () => void,
 ): readonly FullyOccludedCube[] => {
   const { entries, opaqueByParent } = collectOcclusionEntries(document);
-  const trees = new Map<string | null, BoxTree<OcclusionEntry>>();
+  const trees = new Map<string | null, RankedTree>();
   for (const [parentId, occluders] of opaqueByParent) {
-    trees.set(parentId, buildBoxTree(occluders));
+    trees.set(parentId, rankTree(buildBoxTree(occluders)));
   }
   entries.sort((left, right) => compareText(left.id, right.id));
   const result: FullyOccludedCube[] = [];
   for (const inner of entries) {
     const tree = trees.get(inner.parentId);
     if (tree === undefined) continue;
-    const outer = bestEnclosingOuter(inner, tree, onSearchVisit);
+    const search: EnclosureSearch = { inner, onSearchVisit, best: null };
+    searchEnclosure(tree, search);
+    const outer = search.best;
     if (outer !== null) result.push({ innerId: inner.id, outerId: outer.id });
   }
   return result;
