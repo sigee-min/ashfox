@@ -112,14 +112,16 @@ const FIXTURE_LIGHT_SPECS: Readonly<Record<string, FixtureLightSpec>> = {
     intensity: 38,
     yOffset: 1.875,
     reachM: 0.0625,
-    fixture: 'street_lamp',
+    fixture: 'door_lantern',
     flicker: 0,
     shadow: true,
   },
+  // Arterials carry a streetlight every 4.8 m, so each keeps a modest output: brighter heads
+  // at that density wash facades out and leave the night street brighter than the day one.
   modern_streetlight: {
     colors: STREETLIGHT_COLORS,
-    radius: 18,
-    intensity: 62,
+    radius: 14,
+    intensity: 44,
     yOffset: 4.8,
     reachM: 0.42,
     fixture: 'street_lamp',
@@ -214,13 +216,16 @@ const buildUrbanNightLight = (
   };
 };
 
-/** The light of a lit settlement prop without a fixture profile: a hearth or a small lamp. */
+/**
+ * The light of a lit settlement prop without a fixture profile: a hearth, or an eave lantern
+ * that the light pool ranks with door lanterns, below the street lamps.
+ */
 const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
   const isHearth = prop.kind === 'hearth';
   return {
     id,
     sourceKind: 'poi',
-    fixture: isHearth ? 'hearth' : 'street_lamp',
+    fixture: isHearth ? 'hearth' : 'door_lantern',
     position: [round2(prop.position[0]), round2(prop.position[1] + 2.2), round2(prop.position[2])],
     color: isHearth ? '#ff9d47' : '#ffd28a',
     radius: isHearth ? 16 : 11,

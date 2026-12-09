@@ -327,6 +327,7 @@ world modern_skyline_probe {
       {
         id: 'steady_neon',
         sourceKind: 'poi',
+        fixture: 'neon',
         position: [0, 3, 0],
         color: '#2ef2ff',
         radius: 12,
@@ -353,6 +354,7 @@ world modern_skyline_probe {
   const syntheticLights = Array.from({ length: 18 }, (_, i) => ({
     id: `urban_light_${i}`,
     sourceKind: 'poi',
+    fixture: 'accent' as const,
     position: [i * 1.5, 3, 0] as const,
     color: i % 3 === 0 ? '#2ef2ff' : i % 3 === 1 ? '#ff4fd8' : '#eef4ff',
     radius: 40,

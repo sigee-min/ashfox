@@ -53,8 +53,10 @@ const testLampFixtures = (): void => {
   const sp = resolveUrbanNightLightProfile('modern_streetlight', 'lantern', [0, 0, 0], 'b')!;
   assert.deepEqual(
     [sp.yOffset, sp.radius, sp.intensity, sp.shadow, sp.fixture],
-    [4.8, 18, 62, true, 'street_lamp'],
+    [4.8, 14, 44, true, 'street_lamp'],
   );
+  const door = resolveUrbanNightLightProfile('wall_lantern', 'lantern', [0, 0, 0], 'c')!;
+  assert.equal(door.fixture, 'door_lantern', 'door lanterns rank below street lamps');
 
   // Each light sits at its lamp head, never floating above the fixture.
   for (const asset of ['village_lantern', 'wall_lantern'] as const) {

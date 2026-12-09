@@ -5,6 +5,10 @@ import type {
   WorldProduct,
   WorldVillageProp,
 } from '../../src/compiler/world/contract';
+import { createDressingClearance } from '../../src/compiler/world/village/clearance';
+import { curbPoses } from '../../src/compiler/world/village/modernLane';
+import { MIN_LAMP_SPACING_M, spacedLampPoses } from '../../src/compiler/world/village/modernLamps';
+import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 
@@ -172,6 +176,16 @@ const testModernArterials = (prod: WorldProduct): void => {
     `same-kerb pitch 9-10 m (median ${median.toFixed(2)}, ${sortedGaps.map((g) => g.toFixed(1)).join(' ')})`,
   );
   assert.ok(staggered > 0, 'opposite kerbs alternate');
+  const streetlights = (s.village?.props ?? []).filter((p) => p.asset === 'modern_streetlight');
+  const passLamps = streetlights.filter((p) => p.id.includes('_modern_streetlight_'));
+  for (const a of passLamps) {
+    for (const b of streetlights.filter((p) => p !== a)) {
+      assert.ok(
+        xzDist(a.position, b.position) >= MIN_LAMP_SPACING_M,
+        `${a.id} and ${b.id} keep ${MIN_LAMP_SPACING_M} m apart`,
+      );
+    }
+  }
   assert.ok(propsOf(s, 'side_modern_streetlight_').length > 0, 'secondary streets and alleys lit');
   const shelters = propsOf(s, 'bus_shelter_');
   for (const shelter of shelters) {
@@ -181,10 +195,56 @@ const testModernArterials = (prod: WorldProduct): void => {
   }
   const lights = prod.worldState.nightLights.filter((l) => l.id.includes('modern_streetlight_'));
   assert.ok(lights.length >= arterial.length);
-  assert.ok(lights.every((l) => l.radius === 18 && l.intensity === 62 && l.shadow === true));
+  assert.ok(lights.every((l) => l.radius === 14 && l.intensity === 44 && l.shadow === true));
   assert.equal(prod.worldState.maxPointLights, 24);
 };
 
+/**
+ * A kerb whose preferred pose clears an existing streetlight by 4.59 m: had that pose been blocked
+ * by other furniture, `placeProp` would fall back to poses 4.24, 3.84 and 3.44 m from the lamp.
+ */
+const testBlockedKerbFallbackSpacing = (): void => {
+  const { clearance } = createDressingClearance(
+    { entries: [], retainingWalls: [] },
+    [],
+    () => [],
+    [],
+  );
+  const sample = { at: [10, -20] as const, dir: [1, 0] as const, dist: 0, totalLen: 40 };
+  const curb = curbPoses(sample, 6, propSpecOf('modern_streetlight').half[1], 1);
+  const lampAt = [10, curb[0]!.at[1] + 4.59] as const;
+  clearance.recordGround(
+    { position: [lampAt[0], 0, lampAt[1]], facingDeg: 0, footprint: [0.64, 1.36] },
+    {
+      id: 'existing_streetlight',
+      asset: 'modern_streetlight',
+      kind: 'lantern',
+      position: [lampAt[0], 0, lampAt[1]],
+      facingDeg: 0,
+      scale: 1,
+    },
+  );
+  const gap = (at: readonly [number, number]) => Math.hypot(at[0] - lampAt[0], at[1] - lampAt[1]);
+  assert.ok(
+    curb.some((pose) => gap(pose.at) < MIN_LAMP_SPACING_M),
+    'the kerb holds fallbacks inside the spacing',
+  );
+  const spaced = spacedLampPoses({ clearance }, curb);
+  assert.deepEqual(spaced, [curb[0]], 'only the pose that keeps its spacing remains');
+  // Rotated kerbs: the same rule holds whichever way the lane runs.
+  for (const dir of [
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ] as const) {
+    const turned = curbPoses({ ...sample, dir }, 6, 0.68, -1);
+    for (const pose of spacedLampPoses({ clearance }, turned)) {
+      assert.ok(gap(pose.at) >= MIN_LAMP_SPACING_M, 'every remaining fallback keeps its spacing');
+    }
+  }
+};
+
+testBlockedKerbFallbackSpacing();
 const medieval = compileTestWorld(parseWorldSource(MEDIEVAL_SRC, 'lamp_density_probe.ashfox'));
 testMedievalPlazasAndStreets(medieval);
 const modernSrc = parseWorldSource(MODERN_SRC, 'urban_lamp_probe.ashfox');

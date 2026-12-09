@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  AshfoxWorldLightFixture,
   AshfoxWorldLoadOptions,
   AshfoxWorldNightLight,
   AshfoxWorldStateMeta,
@@ -42,15 +43,21 @@ const INTERIOR_RADIUS_SCALE = 1.25;
 const OUTDOOR_INTENSITY_SCALE = 1.15;
 const INTERIOR_INTENSITY_SCALE = 0.85;
 /** Ranking weight per fixture: lamps that light streets win slots over colour and interiors. */
-const FIXTURE_PRIORITY: Readonly<Record<string, number>> = {
+const FIXTURE_PRIORITY: Readonly<Record<AshfoxWorldLightFixture, number>> = {
   street_lamp: 4,
   hearth: 4,
   beacon: 4,
   neon: 2.5,
+  door_lantern: 1,
   accent: 1.5,
   interior: 1,
   cave: 1,
 };
+/**
+ * Pool share held for indoor and cave fixtures whose reach covers the camera, so a viewer inside
+ * keeps the room's own light even when a lamp outside ranks higher (one slot at `maxLights: 1`).
+ */
+const LOCAL_RESERVE_SHARE = 8;
 /** Weight of a light out of view and beyond its own reach, relative to one dead ahead. */
 const OFF_VIEW_WEIGHT = 0.3;
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
@@ -108,11 +115,6 @@ function lightBinKey(x: number, z: number): string {
   return `${x},${z}`;
 }
 
-function fixturePriority(source: ScheduledLight): number {
-  const fixture = source.data.fixture ?? (source.outdoor ? 'accent' : 'interior');
-  return FIXTURE_PRIORITY[fixture] ?? 1;
-}
-
 /** 1 for a light the camera looks at or stands within the reach of, down to `OFF_VIEW_WEIGHT`. */
 function viewWeight(
   source: ScheduledLight,
@@ -131,7 +133,8 @@ function viewWeight(
 /**
  * The lights worth a point-light slot: every light within `LIGHT_ACTIVE_RANGE_M` of the camera,
  * ranked by distance discounted for fixture priority and for being in view, so street lamps
- * down the avenue ahead keep their slots over lights behind the camera or inside buildings.
+ * down the avenue ahead keep their slots over lights behind the camera or inside buildings. The
+ * nearest indoor or cave fixtures that reach the camera keep a reserved share of the pool.
  */
 export function selectNearbyLights(
   lightIndex: ReturnType<typeof binWorldLights>,
@@ -156,13 +159,25 @@ export function selectNearbyLights(
         const [x, y, z] = source.data.position;
         const distance = Math.hypot(position.x - x, position.y - y, position.z - z);
         if (distance >= reach) continue;
-        const weight = fixturePriority(source) * viewWeight(source, position, forward, distance);
+        const weight =
+          FIXTURE_PRIORITY[source.data.fixture] * viewWeight(source, position, forward, distance);
         candidates.push({ source, distance, score: distance / weight });
       }
     }
   }
   candidates.sort((a, b) => a.score - b.score || a.distance - b.distance);
-  return candidates.slice(0, count);
+  const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
+  const picked = new Set(
+    candidates
+      .filter(({ source, distance }) => !source.outdoor && distance <= effectiveLightRadius(source))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, reserve),
+  );
+  for (const candidate of candidates) {
+    if (picked.size >= count) break;
+    picked.add(candidate);
+  }
+  return candidates.filter((candidate) => picked.has(candidate));
 }
 
 function createPointSlot(root: THREE.Group): PointSlot {

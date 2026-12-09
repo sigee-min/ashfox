@@ -138,6 +138,7 @@ const registerMountedFixtures = (
       return {
         id: `${placement.settlement}/${placement.alias}/${fixture.id}`,
         sourceKind: 'building',
+        fixture: 'interior',
         position: [point.x, point.y, point.z],
         color: fixture.color,
         intensity: fixture.intensity,

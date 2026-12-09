@@ -72,11 +72,14 @@ export interface AshfoxWorldWeatherPreset {
   readonly precipIntensity: number;
 }
 
+/** Fixture class the light pool ranks a night light by. */
+export type AshfoxWorldLightFixture =
+  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
+
 export interface AshfoxWorldNightLight {
   readonly id: string;
   readonly sourceKind: string;
-  /** Fixture class the light pool ranks by; products before it read as outdoor/interior accents. */
-  readonly fixture?: string;
+  readonly fixture: AshfoxWorldLightFixture;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;

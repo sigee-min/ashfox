@@ -36,7 +36,7 @@ export interface WorldWeatherPresetSpec {
  * and cave lights matter mostly from inside.
  */
 export type WorldLightFixture =
-  'street_lamp' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
+  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
 
 export interface WorldNightLight {
   readonly id: string;

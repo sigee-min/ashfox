@@ -184,6 +184,7 @@ const testThreeLightBudget = (): void => {
   const fixture = (x: number): AshfoxWorldNightLight => ({
     id: String(x),
     sourceKind: 'building',
+    fixture: 'interior',
     position: [x, 0, 0],
     color: '#ffab54',
     radius: 20,

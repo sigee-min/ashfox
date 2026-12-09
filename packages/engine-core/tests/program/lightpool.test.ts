@@ -7,11 +7,14 @@ import {
   lampGlowLevel,
   selectNearbyLights,
 } from '../../../../library/sdk/three/v185/worldLights';
-import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
+import type {
+  AshfoxWorldLightFixture,
+  AshfoxWorldNightLight,
+} from '../../../../library/sdk/three/v185/worldTypes';
 
 const light = (
   id: string,
-  fixture: string,
+  fixture: AshfoxWorldLightFixture,
   position: readonly [number, number, number],
 ): AshfoxWorldNightLight => ({
   id,
@@ -78,6 +81,83 @@ const testForwardStreetLampsWin = (): void => {
     nightLights: [{ ...AHEAD[0]!, radius: 400, position: [0, 3, LIGHT_ACTIVE_RANGE_M + 1] }],
   });
   assert.equal(selectNearbyLights(far, at, forward, 16, 1).length, 0);
+};
+
+/**
+ * At `maxLights: 1` a viewer inside, 10 m from a room fixture whose reach covers the camera,
+ * keeps that fixture over a street lamp 30 m ahead that cannot light the room.
+ */
+const testIndoorReserve = (): void => {
+  const room = { ...light('room', 'interior', [10, 2, 0]), radius: 9 };
+  const cave = { ...light('cave', 'cave', [0, -5, 8]), radius: 9 };
+  const street = light('street', 'street_lamp', [0, 3.1, 30]);
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0, 1.7, 0);
+  camera.lookAt(0, 1.7, 1);
+  camera.updateMatrixWorld();
+  const lit = (indoor: AshfoxWorldNightLight, kind: 'interiorLights' | 'subterraneanLights') => {
+    const root = new THREE.Group();
+    const lighting = createWorldLighting(
+      root,
+      {
+        defaultStage: 'night',
+        timeStages: [],
+        weatherPresets: [],
+        nightLights: [street],
+        [kind]: [indoor],
+      },
+      { maxLights: 1 },
+    );
+    lighting.update(camera, 0.1);
+    const points = visiblePoints(root).map((p) => p.position.toArray().join(','));
+    lighting.dispose();
+    return points;
+  };
+  assert.deepEqual(lit(room, 'interiorLights'), ['10,2,0'], 'the room keeps the one slot');
+  assert.deepEqual(lit(cave, 'subterraneanLights'), ['0,-5,8'], 'the cave keeps the one slot');
+  // Out of the room's reach, the forward street lamp wins the slot back.
+  const outside = binWorldLights({
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [street],
+    interiorLights: [{ ...room, position: [40, 2, 0] }],
+  });
+  const at = new THREE.Vector3(0, 1.7, 0);
+  const picked = selectNearbyLights(outside, at, new THREE.Vector3(0, 0, 1), 1, 1);
+  assert.deepEqual(
+    picked.map((c) => c.source.data.id),
+    ['street'],
+  );
+};
+
+/** Sixteen door lanterns 15-18 m ahead must not crowd out four street lamps 25-60 m ahead. */
+const testDoorLanternsYield = (): void => {
+  const doors = Array.from({ length: 16 }, (_, i) => ({
+    ...light(`door_${i}`, 'door_lantern', [i % 2 ? 6 : -6, 1.875, 15 + i * 0.2]),
+    radius: 11,
+    intensity: 38,
+  }));
+  const lamps = [25, 37, 48, 60].map((z, i) =>
+    light(`lamp_${i}`, 'street_lamp', [i % 2 ? 4 : -4, 3.1, z]),
+  );
+  const camera = new THREE.PerspectiveCamera();
+  camera.lookAt(0, 0, 1);
+  camera.updateMatrixWorld();
+  const root = new THREE.Group();
+  const lighting = createWorldLighting(root, {
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights: [...doors, ...lamps],
+  });
+  lighting.update(camera, 0.1);
+  const lit = new Set(visiblePoints(root).map((p) => p.position.toArray().join(',')));
+  lighting.dispose();
+  assert.equal(lit.size, 16, 'medieval default pool');
+  for (const lamp of lamps) {
+    assert.ok(lit.has(lamp.position.join(',')), `${lamp.id} keeps its slot over door lanterns`);
+  }
 };
 
 const visiblePoints = (root: THREE.Object3D) =>
@@ -168,5 +248,7 @@ const testLampGlowBinding = (): void => {
 
 testForwardStreetLampsWin();
 testPoolsAndFade();
+testIndoorReserve();
+testDoorLanternsYield();
 testLampGlowBinding();
 console.log('lightpool: frustum/fixture-ranked light pool and lamp glow verified');
