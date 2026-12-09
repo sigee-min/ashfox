@@ -17,6 +17,7 @@ import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
+import { evaluateStructureDesignGrids } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
 import { describeBlockState } from '../structure/tiles/blocks';
 import {
@@ -26,7 +27,11 @@ import {
   type WorldStructureDoorThreshold,
   type WorldStructureInteriorProp,
   type WorldStructureRef,
+  type WorldTreeCatalog,
 } from '../world';
+import type { WorldTreeVariant } from '../world/treeVariant';
+import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
+import { compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
@@ -189,17 +194,64 @@ interface DirectoryWorldPrepared {
   readonly paths: ReadonlySet<string>;
 }
 
+type WorldStructureImport = WorldSourceUnit['structureImports'][number];
+
+const TREE_SPECIES_ALIASES: ReadonlySet<string> = new Set(TREE_SPECIES_IDS);
+
+/**
+ * Compiles one imported `role = tree` species into its world stamping variants. The import
+ * alias and structure id must name the same `TreeSpeciesMeta` species and its own designs must
+ * match the registry's `variants` exactly, so stamping never meets an unregistered species or
+ * design.
+ */
+const resolveTreeImport = (
+  entryPath: string,
+  imp: WorldStructureImport,
+  path: string,
+  structure: StructureSourceUnit,
+  readSource: (path: string) => string | undefined,
+): readonly [TreeSpeciesId, readonly WorldTreeVariant[]] => {
+  const speciesId = TREE_SPECIES_IDS.find((id) => id === imp.alias);
+  if (!speciesId || structure.role !== 'tree' || structure.id !== speciesId) {
+    return failWorldImport(
+      entryPath,
+      imp.span,
+      'role = tree structure whose id and import alias name the same catalog species',
+      `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
+    );
+  }
+  const units = collectStructureUnits(path, structure, readSource);
+  if (!units) return failWorldImport(entryPath, imp.span, 'tree structure imports', imp.path);
+  const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
+  const expected = TREE_SPECIES_META[speciesId].variants;
+  if ([...grids.keys()].join(',') !== expected.join(',')) {
+    return failWorldImport(
+      entryPath,
+      imp.span,
+      `${speciesId} designs ${expected.join(', ')}`,
+      [...grids.keys()].join(', '),
+    );
+  }
+  return [speciesId, [...grids].map(([design, grid]) => compileWorldTreeVariant(design, grid))];
+};
+
 /**
  * Resolves a world's structure imports to their compiled ids, declared sizes, and evaluated
  * `StructureGrid`s, the one authority for settlement footprints and block integration.
+ * `role = tree` species imports compile into the world's tree stamping catalog instead.
  */
 export const resolveWorldStructures = (
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
-): { readonly structures: WorldStructureCatalog; readonly paths: readonly string[] } => {
+): {
+  readonly structures: WorldStructureCatalog;
+  readonly trees: WorldTreeCatalog;
+  readonly paths: readonly string[];
+} => {
   const structures = new Map<string, WorldStructureRef>();
+  const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
   const paths: string[] = [];
   for (const imp of unit.structureImports) {
     let path: string;
@@ -216,13 +268,18 @@ export const resolveWorldStructures = (
     if (structure.kind !== 'structure' || structure.size === null) {
       return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
     }
+    paths.push(path);
+    if (structure.role === 'tree' || TREE_SPECIES_ALIASES.has(imp.alias)) {
+      const [speciesId, variants] = resolveTreeImport(entryPath, imp, path, structure, readSource);
+      trees[speciesId] = variants;
+      continue;
+    }
     structures.set(
       imp.alias,
       buildWorldStructureRef(path, structure, readSource, evaluatedGridCache),
     );
-    paths.push(path);
   }
-  return { structures, paths };
+  return { structures, trees, paths };
 };
 
 const resolveDependencyImportPath = (cur: string, spec: string): string | null => {
@@ -272,6 +329,7 @@ export const prepareDirectoryWorld = (
   ]);
   const world = compileWorld(unit, {
     structures: resolved.structures,
+    trees: resolved.trees,
     file: entryPath,
     ...(settings ? { settings } : {}),
   });

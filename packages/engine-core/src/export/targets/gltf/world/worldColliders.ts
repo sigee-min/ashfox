@@ -15,6 +15,7 @@ import { placementWorldPoint } from '../../../../compiler/world/footprint';
 import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { classifyPropAsset } from './worldPropShapes';
+import { placeTreeOffset, planTreeStamp, type TreeStampPlan } from './worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
@@ -168,7 +169,28 @@ const pushSolidProp = (
   });
 };
 
+/** Upright stem columns of a stamped catalog tree as unit boxes (merged by box packing). */
+const pushTreeTrunk = (
+  plan: TreeStampPlan,
+  bx: number,
+  by: number,
+  bz: number,
+  out: WorldBoxCollider[],
+): void => {
+  const { trunk } = plan.variant;
+  const y0 = by + plan.yEmbed;
+  for (let i = 0; i < trunk.length; i += 3) {
+    const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
+    out.push({
+      kind: 'trunk',
+      min: [bx + dx, y0, bz + dz],
+      max: [bx + dx + 1, y0 + trunk[i + 2]! + 1, bz + dz + 1],
+    });
+  }
+};
+
 const collectPropBoxes = (
+  product: WorldProduct,
   props: readonly ColliderPropInstance[],
   out: WorldBoxCollider[],
 ): void => {
@@ -177,20 +199,14 @@ const collectPropBoxes = (
       pushSolidProp(prop, propSpecOf(prop.asset), out);
       continue;
     }
-    const sp = classifyPropAsset(prop.asset).species;
     const [bx, by, bz] = [
       Math.floor(prop.position[0]),
       Math.round(prop.position[1]),
       Math.floor(prop.position[2]),
     ];
-    if (sp === 'broadleaf' || sp === 'conifer' || sp === 'palm') {
-      const h = sp === 'conifer' ? 8 : 5;
-      out.push({
-        kind: 'trunk',
-        min: [bx, by, bz],
-        max: [bx + 1, by + h, bz + 1],
-      });
-    } else if (sp === 'rock') {
+    const plan = planTreeStamp(product, prop.asset, bx, bz);
+    if (plan) pushTreeTrunk(plan, bx, by, bz, out);
+    else if (classifyPropAsset(prop.asset).species === 'rock') {
       out.push({
         kind: 'boulder',
         min: [bx - 1, by, bz - 1],
@@ -350,6 +366,6 @@ export const buildChunkBoxColliders = (
   collectStructureBoxes(product, originX, originZ, spanM, raw);
   collectBridgeBoxes(product, originX, originZ, spanM, raw);
   collectCaveColliderBoxes(product, originX, originZ, spanM, raw);
-  collectPropBoxes(props, raw);
+  collectPropBoxes(product, props, raw);
   return packWorldBoxes(raw);
 };

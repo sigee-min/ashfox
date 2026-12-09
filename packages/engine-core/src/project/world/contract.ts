@@ -51,6 +51,24 @@ export const WORLD_BIOME_IDS = [
   'riverbed',
 ] as const;
 export type WorldBiomeId = (typeof WORLD_BIOME_IDS)[number];
+
+/**
+ * Closed catalog tree species family ids (`TreeSpeciesMeta` rows in `compiler/world/treeCatalog`).
+ * A world structure import aliased with one of these imports that species for tree stamping.
+ */
+export const TREE_SPECIES_IDS = [
+  'english_oak',
+  'norway_spruce',
+  'scots_pine',
+  'silver_birch',
+  'weeping_willow',
+  'alpine_snag',
+  'orchard_tree',
+  'blossom_maple',
+  'savanna_cypress',
+  'urban_street_tree',
+] as const;
+export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
 export const WORLD_SCATTER_BIOMES = ['any', ...WORLD_BIOME_IDS] as const;
 export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
 

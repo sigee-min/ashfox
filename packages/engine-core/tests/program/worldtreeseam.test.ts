@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  addSubVoxelWorld,
+  buildChunkVoxelVolume,
+  clearVoxelWorld,
+  getLayerWorld,
+  setVoxelWorld,
+  type ChunkVoxelVolume,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import {
+  getLeafLocal,
+  type ChunkLeafVolume,
+} from '../../src/export/targets/gltf/world/worldLeafVolume';
+import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  placeTreeOffset,
+  planTreeStamp,
+  type TreeStampPlan,
+} from '../../src/export/targets/gltf/world/worldTreePlan';
+import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const FLAT_SRC = `ashfox 1
+world tree_seam_probe {
+  terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
+}`;
+const base = compileTestWorld(parseWorldSource(FLAT_SRC, 'tree_seam_probe.ashfox'));
+const groundAt = (wx: number, wz: number): number =>
+  Math.round(
+    sampleVoxelColumnElevation(
+      base.heightfield.heights,
+      base.heightfield.gridSize,
+      base.heightfield.size,
+      base.heightfield.chunkSize,
+      wx,
+      wz,
+    ),
+  );
+
+const treeAt = (asset: string, bx: number, bz: number): WorldScatterInstance => ({
+  scatterName: 'probe',
+  asset,
+  position: [bx + 0.5, groundAt(bx + 0.5, bz + 0.5), bz + 0.5],
+  rotationY: 0,
+  scale: 1,
+  biome: 'temperate_grass',
+});
+
+interface Stamped {
+  readonly vol: ChunkVoxelVolume;
+  readonly lv: ChunkLeafVolume;
+}
+
+const stampChunk = (
+  prod: WorldProduct,
+  ox: number,
+  oz: number,
+  edit?: (vol: ChunkVoxelVolume) => void,
+): Stamped => {
+  const scratch = ensureChunkColumnScratch(null, 66 * 66);
+  fillChunkColumnScratch(prod, ox, oz, 1, 64, scratch);
+  const vol = buildChunkVoxelVolume(prod, scratch, ox, oz, 64, 1);
+  edit?.(vol);
+  return { vol, lv: stampWorldTrees(vol, prod, scratch) };
+};
+
+const leafAt = (s: Stamped, wx: number, wy: number, wz: number): number =>
+  getLeafLocal(s.lv, wx - s.lv.originX, wy - s.lv.minY, wz - s.lv.originZ);
+
+const LEAF_NAMES: ReadonlySet<string> = new Set(TREE_LEAF_BLOCKS.map((b) => b.name));
+
+/** World cells a plan stamps, split into bark and leaf, keyed `x,y,z`. */
+const plannedCells = (plan: TreeStampPlan, e: WorldScatterInstance) => {
+  const [bx, gy, bz] = [Math.floor(e.position[0]), e.position[1], Math.floor(e.position[2])];
+  const bark = new Map<string, readonly [number, number, number]>();
+  const leaf = new Map<string, readonly [number, number, number]>();
+  const { cells, palette } = plan.variant;
+  for (let i = 0; i < cells.length; i += 4) {
+    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
+    const p = [bx + dx, gy + plan.yEmbed + cells[i + 1]!, bz + dz] as const;
+    (LEAF_NAMES.has(palette[cells[i + 3]!]!) ? leaf : bark).set(p.join(','), p);
+  }
+  return { bark, leaf };
+};
+
+const inCore = (s: Stamped, wx: number, wz: number): boolean =>
+  wx >= s.vol.originX && wx < s.vol.originX + 64 && wz >= s.vol.originZ && wz < s.vol.originZ + 64;
+
+// 1. A grand oak on the 4-chunk corner stamps identically from every chunk across all four
+//    rotations x X-mirror: each planned leaf lands exactly once in its owning chunk (or yields to
+//    bark), no chunk holds a leaf the plan does not, and the one-block aprons agree with cores.
+const ORIGINS = [
+  [-64, -64],
+  [0, -64],
+  [-64, 0],
+  [0, 0],
+] as const;
+/** Stamps one tree into all four chunks and proves seamless, plan-exact leaves and aprons. */
+const assertSeamless = (asset: string, bx: number, bz: number, minChunks: number): string => {
+  const plan = planTreeStamp(base, asset, bx, bz)!;
+  const combo = `${plan.rotSteps}:${plan.mirrorX}`;
+  const tree = treeAt(asset, bx, bz);
+  const prod: WorldProduct = { ...base, scatters: [tree] };
+  const chunks = ORIGINS.map(([ox, oz]) => stampChunk(prod, ox, oz));
+  const { bark, leaf } = plannedCells(plan, tree);
+  const reach = new Set<number>();
+  for (const [wx, wy, wz] of leaf.values()) {
+    const owner = chunks.find((c) => inCore(c, wx, wz))!;
+    reach.add(chunks.indexOf(owner));
+    const solid = getLayerWorld(owner.vol, wx, wy, wz) >= 0;
+    assert.equal(leafAt(owner, wx, wy, wz) > 0, !solid, `${combo} leaf ${wx},${wy},${wz}`);
+  }
+  assert.ok(reach.size >= minChunks, `${asset} ${combo} crown straddles ${minChunks} chunks`);
+  const cells = [...leaf.values(), ...bark.values()];
+  for (const c of chunks) {
+    for (const other of chunks) {
+      if (other === c) continue;
+      for (const [wx, wy, wz] of cells) {
+        if (!inCore(other, wx, wz) || inCore(c, wx, wz)) continue;
+        const [px, pz] = [wx - c.vol.originX, wz - c.vol.originZ];
+        if (px < -1 || px > 64 || pz < -1 || pz > 64) continue;
+        assert.equal(leafAt(c, wx, wy, wz), leafAt(other, wx, wy, wz), `${combo} apron leaf`);
+        assert.equal(
+          getLayerWorld(c.vol, wx, wy, wz),
+          getLayerWorld(other.vol, wx, wy, wz),
+          `${combo} apron bark ${wx},${wy},${wz}`,
+        );
+      }
+    }
+    for (let i = 0; i < c.lv.cells.length; i += 1) {
+      if (c.lv.cells[i] === 0) continue;
+      const ly = i % c.lv.height;
+      const col = (i - ly) / c.lv.height;
+      const wx = (col % c.lv.stride) - 1 + c.lv.originX;
+      const wz = Math.floor(col / c.lv.stride) - 1 + c.lv.originZ;
+      assert.ok(leaf.has(`${wx},${ly + c.lv.minY},${wz}`), `${combo} no stray leaf`);
+    }
+  }
+  return combo;
+};
+
+const seenCombos = new Set<string>();
+for (let r = 0; r <= 4 && seenCombos.size < 8; r += 1) {
+  for (let bz = -1 - r; bz <= r && seenCombos.size < 8; bz += 1) {
+    for (let bx = -1 - r; bx <= r && seenCombos.size < 8; bx += 1) {
+      const plan = planTreeStamp(base, 'grand_oak_tree', bx, bz)!;
+      const combo = `${plan.rotSteps}:${plan.mirrorX}`;
+      if (!seenCombos.has(combo)) seenCombos.add(assertSeamless('grand_oak_tree', bx, bz, 4));
+    }
+  }
+}
+assert.equal(seenCombos.size, 8, 'all 4 rotations x X-mirror exercised at the corner');
+
+// A widest-crown willow 8 blocks east of the x = 0 seam still reaches across it: only the
+// crown-wide index margin (`max(8, reach + 2)`) hands it to the western chunks.
+const farWillow = (() => {
+  for (let bz = -60; bz <= -4; bz += 1) {
+    const plan = planTreeStamp(base, 'weeping_willow', 8, bz)!;
+    const leaves = plannedCells(plan, treeAt('weeping_willow', 8, bz)).leaf.values();
+    if ([...leaves].some(([wx]) => wx < 0)) return bz;
+  }
+  throw new Error('no willow plan reaches across the seam');
+})();
+assertSeamless('weeping_willow', 8, farWillow, 2);
+
+// 2. Slope grounding: a 3m drop under half the root flare is filled by grounded root columns,
+//    so no bark voxel at or below the ground plane hangs over air.
+const SLOPE_X = 20;
+const SLOPE_Z = -20;
+const slopeTree = treeAt('oak_tree', SLOPE_X, SLOPE_Z);
+const slopeProd: WorldProduct = { ...base, scatters: [slopeTree] };
+const slopePlan = planTreeStamp(slopeProd, 'oak_tree', SLOPE_X, SLOPE_Z)!;
+const gy = slopeTree.position[1];
+const slope = stampChunk(slopeProd, 0, -64, (vol) => {
+  for (let wz = SLOPE_Z - 9; wz <= SLOPE_Z + 9; wz += 1) {
+    for (let wx = SLOPE_X; wx <= SLOPE_X + 9; wx += 1) {
+      for (let d = 1; d <= 3; d += 1) clearVoxelWorld(vol, wx, gy - d, wz);
+    }
+  }
+});
+const slopeBark = plannedCells(slopePlan, slopeTree).bark;
+let grounded = 0;
+for (const [wx, wy, wz] of slopeBark.values()) {
+  if (wy > gy + slopePlan.yEmbed || getLayerWorld(slope.vol, wx, wy, wz) < 0) continue;
+  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) >= 0, `root ${wx},${wy},${wz} never floats`);
+  if (wx >= SLOPE_X) grounded += 1;
+}
+assert.ok(grounded > 0, 'the root flare crosses the 3m drop');
+
+// 3. No clip: bark never overwrites architecture blocks, leaves never fill architecture or
+//    sub-voxel cells (walls, roofs, curbs, lamps).
+const clipTree = treeAt('oak_tree', -20, 20);
+const clipProd: WorldProduct = { ...base, scatters: [clipTree] };
+const clipPlan = planTreeStamp(clipProd, 'oak_tree', -20, 20)!;
+const clipCells = plannedCells(clipPlan, clipTree);
+const WALL = resolveAnyTileLayer('arch_stone_brick');
+const walls = [...clipCells.bark.values()].filter((_, i) => i % 3 === 0);
+const roofs = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 0);
+const lamps = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 1);
+const clip = stampChunk(clipProd, -64, 0, (vol) => {
+  for (const [x, y, z] of [...walls, ...roofs]) setVoxelWorld(vol, x, y, z, WALL);
+  for (const [x, y, z] of lamps) addSubVoxelWorld(vol, x, y, z, 'lantern', WALL, 0);
+});
+for (const [x, y, z] of [...walls, ...roofs]) {
+  assert.equal(getLayerWorld(clip.vol, x, y, z), WALL, `architecture at ${x},${y},${z} survives`);
+  assert.equal(leafAt(clip, x, y, z), 0, 'no leaf inside architecture');
+}
+for (const [x, y, z] of lamps) assert.equal(leafAt(clip, x, y, z), 0, 'no leaf in a sub-voxel');
+assert.ok(clip.lv.count > 0, 'the rest of the crown still stamps');
+
+// 4. Tree GlbPerformanceKind budget: stamped catalog canopies keep LOD1 <= 0.60 of LOD0 leaves.
+const TREE_MAX_LOD1_RATIO = 0.6;
+const FOREST_SRC = `ashfox 1
+world tree_lod_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
+  region wood { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
+  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 8; avoid = []; }
+}`;
+const forest = compileTestWorld(parseWorldSource(FOREST_SRC, 'tree_lod_probe.ashfox'));
+const lod0 = buildVoxelRegionMesh(forest, -32, -32, 64, 1);
+const lod1 = buildVoxelRegionMesh(forest, -32, -32, 64, 2, {
+  downsample: { mode: 'ceilMax', layerM: 2, baseStepM: 1 },
+});
+const t0 = (lod0.leaves?.indices.length ?? 0) / 3;
+const t1 = (lod1.leaves?.indices.length ?? 0) / 3;
+assert.ok(t0 > 0, 'forest chunk stamps catalog leaves');
+assert.ok(t1 / t0 <= TREE_MAX_LOD1_RATIO, `LOD1/LOD0 leaf ratio ${(t1 / t0).toFixed(3)} <= 0.60`);
+
+// 5. Cold/warm double compile: identical voxel and leaf bytes for the same chunk.
+const digest = (s: Stamped): string =>
+  crypto.createHash('sha256').update(s.vol.layers).update(s.lv.cells).digest('hex');
+const warm = compileTestWorld(parseWorldSource(FOREST_SRC, 'tree_lod_probe.ashfox'));
+assert.equal(digest(stampChunk(forest, -32, -32)), digest(stampChunk(warm, -32, -32)));
+
+console.log(
+  `worldtreeseam: corner seams x8 transforms, slope roots, no-clip, LOD1 ${(t1 / t0).toFixed(3)} verified`,
+);

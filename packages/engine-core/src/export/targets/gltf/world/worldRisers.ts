@@ -113,8 +113,9 @@ export const expandVolumeWorldYRange = (
     range[1] = Math.max(range[1], b.y + 3);
   }
   for (const s of product.settlements) expandSettlementYRange(product, s, range);
-  for (const tree of getChunkBlockProps(product, ox, oz)) {
-    range[0] = Math.min(range[0], tree.groundY - 4);
-    range[1] = Math.max(range[1], tree.groundY + 18);
+  for (const prop of getChunkBlockProps(product, ox, oz)) {
+    // Catalog trees reach their compiled variant top; natural props stay within a few blocks.
+    range[0] = Math.min(range[0], prop.groundY - 4);
+    range[1] = Math.max(range[1], prop.groundY + (prop.tree ? prop.tree.variant.heightM : 4));
   }
 };

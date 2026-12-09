@@ -20,10 +20,9 @@ import {
   type PropMeshDraft,
   type VoxelGrid,
 } from './worldPropGrid';
-import { classifyPropAsset } from './worldPropShapes';
 import { buildWorldPropGrid } from './worldVillageProps';
 
-export { classifyPropAsset, PROP_TEXELS_PER_METER };
+export { PROP_TEXELS_PER_METER };
 
 export interface PropGeometry {
   readonly positions: readonly number[];

@@ -10,9 +10,9 @@ import { downsampleLeafVolume } from './worldLeafBlocks';
 import type { RegionDownsample } from './worldPyramid';
 import {
   stampHorizonTreeSilhouettes,
-  stampWorldTreeBlocks,
+  stampWorldTrees,
   type ChunkLeafVolume,
-} from './worldTreeBlocks';
+} from './worldTreeStamp';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 
 type CoarseFeatureSampling =
@@ -86,7 +86,7 @@ export const stageCoarseFeatures = (
     return { kind: 'horizon', volume: sampled };
   }
   stampWorldArchBlocks(sampled, product, sampling.kind === 'direct');
-  const leaves = stampWorldTreeBlocks(sampled, product);
+  const leaves = stampWorldTrees(sampled, product);
   if (sampling.kind === 'fine') {
     const volume = downsampleChunkVolume(sampled, scratch, product, factor);
     return {

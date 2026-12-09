@@ -17,6 +17,11 @@ world thornhold_basin {
   import "../structures/slate_row_house.ashfox" as slate_row_house;
   import "../structures/artisan_shop.ashfox" as artisan_shop;
   import "../structures/homestead.ashfox" as homestead;
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/norway_spruce.ashfox" as norway_spruce;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
+  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 148; elevation = 16; zoom = 0.96; width = 960; height = 600; }
@@ -250,22 +255,40 @@ world thornhold_basin {
     style = timber;
   }
 
-  scatter rim_pines {
-    asset = pine_tree;
-    biome = [temperate_forest, alpine_rock, tundra];
-    density = 0.62;
-    min_spacing = 6.5;
+  // Rim forest palette: spruce, pine and snags drawn by TreeSpeciesMeta biome weights.
+  scatter rim_forest {
+    asset = wild_tree;
+    biome = [alpine_rock, tundra];
+    density = 0.42;
+    min_spacing = 8;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 16; count = 6; spacing = 4.5; }
+    cluster { radius = 18; count = 5; spacing = 6.5; }
+  }
+
+  scatter rim_spruces {
+    asset = norway_spruce;
+    biome = [temperate_forest, alpine_rock];
+    density = 0.22;
+    min_spacing = 8;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 16; count = 4; spacing = 6.5; }
   }
 
   scatter floor_oaks {
-    asset = oak_tree;
+    asset = english_oak;
     biome = [temperate_forest, temperate_grass];
-    density = 0.22;
+    density = 0.16;
+    min_spacing = 12;
+    avoid = [settlements, roads, routes, water, cliffs];
+    cluster { radius = 18; count = 3; spacing = 9; }
+  }
+
+  scatter floor_pines {
+    asset = scots_pine;
+    biome = [temperate_forest];
+    density = 0.14;
     min_spacing = 9;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 14; count = 4; spacing = 6; }
   }
 
   scatter rim_boulders {

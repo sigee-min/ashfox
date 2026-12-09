@@ -6,7 +6,7 @@ import { compileTestWorld } from '../support/world';
 import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropShapes';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 
@@ -160,9 +160,11 @@ assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edg
 // Scatter proxies: QA and glTF share one classification table.
 const species = (asset: string) => classifyPropAsset(asset).species;
 assert.equal(species('std/wild_bush'), 'shrub');
-assert.equal(species('std/beach_palm'), 'palm');
-assert.equal(species('std/birch_tree'), 'broadleaf');
-assert.equal(species('std/pine_tree'), 'conifer');
+assert.equal(species('std/beach_palm'), 'marker', 'trees resolve only via TreeSpeciesMeta');
+assert.equal(species('std/birch_tree'), 'tree');
+assert.equal(species('std/pine_tree'), 'tree');
+assert.equal(species('english_oak'), 'tree');
+assert.equal(species('wild_tree'), 'tree');
 assert.equal(species('std/granite_boulder'), 'rock');
 assert.equal(species('std/sign_post'), 'marker');
 

@@ -3,6 +3,7 @@ import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
 
 import type { StructureRole } from '../../src/project/structure/contract';
+import { loadTestTreeCatalog } from './trees';
 
 type Size3 = readonly [number, number, number];
 
@@ -23,7 +24,7 @@ export const testWorldStructures = (
     }),
   );
 
-/** Compiles a parsed test world against stub structure imports. */
+/** Compiles a parsed test world against stub structure imports and the showcase tree catalog. */
 export const compileTestWorld = (
   unit: WorldSourceUnit,
   sizes: Readonly<Record<string, Size3>> = {},
@@ -31,5 +32,6 @@ export const compileTestWorld = (
 ): WorldProduct =>
   compileWorld(unit, {
     structures: testWorldStructures(unit, sizes, roles),
+    trees: loadTestTreeCatalog(),
     file: `${unit.id}.ashfox`,
   });

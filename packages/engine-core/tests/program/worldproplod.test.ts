@@ -43,7 +43,7 @@ const speciesAssets = [
   'oak_tree',
   'pine_tree',
   'birch_tree',
-  'palm_tree',
+  'savanna_cypress',
   'berry_shrub',
   'village_hedge',
 ] as const;

@@ -1,4 +1,8 @@
-import type { WorldBiomeId } from '../../project/world/contract';
+import {
+  TREE_SPECIES_IDS,
+  type TreeSpeciesId,
+  type WorldBiomeId,
+} from '../../project/world/contract';
 import type { LeafBlockSpecies } from '../../textures/procedural/leafBlockAtlas';
 
 /**
@@ -8,19 +12,7 @@ import type { LeafBlockSpecies } from '../../textures/procedural/leafBlockAtlas'
  * read these bounds instead of re-declaring them.
  */
 
-export const TREE_SPECIES_IDS = [
-  'english_oak',
-  'norway_spruce',
-  'scots_pine',
-  'silver_birch',
-  'weeping_willow',
-  'alpine_snag',
-  'orchard_tree',
-  'blossom_maple',
-  'savanna_cypress',
-  'urban_street_tree',
-] as const;
-export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
+export { TREE_SPECIES_IDS, type TreeSpeciesId };
 
 /** Unified terrain array bark layer (`terrain_base.png` arch role) a species trunk samples. */
 type TreeBarkLayer =
@@ -67,6 +59,11 @@ export interface TreeSpeciesMeta {
   readonly barkBlock: TreeBarkBlock;
   /** Relative scatter weight per biome in `0..1`; absent biomes never host the species. */
   readonly biomeWeights: Readonly<Partial<Record<WorldBiomeId, number>>>;
+  /**
+   * Village/settlement asset ids that stand for this species, each pinned to one of its
+   * `variants` or `null` for the seeded per-placement variant pick.
+   */
+  readonly assetAliases: Readonly<Record<string, string | null>>;
 }
 
 type SpeciesRow = Omit<TreeSpeciesMeta, 'speciesId' | 'structureRef'>;
@@ -85,6 +82,7 @@ const ROWS = {
     barkLayer: 'arch_oak_log',
     barkBlock: 'minecraft:oak_log',
     biomeWeights: { temperate_forest: 1, temperate_grass: 0.6 },
+    assetAliases: { oak_tree: null, grand_oak_tree: 'grand_oak' },
   },
   norway_spruce: {
     variants: ['tall_spire', 'broad_alpine', 'windswept', 'snow_laden'],
@@ -99,6 +97,7 @@ const ROWS = {
     barkLayer: 'arch_timber_frame',
     barkBlock: 'minecraft:spruce_log',
     biomeWeights: { temperate_forest: 0.6, alpine_rock: 0.8, tundra: 0.3, snow_peak: 0.2 },
+    assetAliases: {},
   },
   scots_pine: {
     variants: ['flat_crown', 'mountain_tall', 'wind_crooked', 'twin_fork'],
@@ -113,6 +112,7 @@ const ROWS = {
     barkLayer: 'arch_pine_bark',
     barkBlock: 'minecraft:pine_log',
     biomeWeights: { temperate_forest: 0.5, alpine_rock: 0.5, tundra: 0.2 },
+    assetAliases: { pine_tree: null },
   },
   silver_birch: {
     variants: ['slender', 'twin_stem', 'leaning', 'grove_tall'],
@@ -127,6 +127,7 @@ const ROWS = {
     barkLayer: 'arch_birch_log',
     barkBlock: 'minecraft:birch_log',
     biomeWeights: { temperate_forest: 0.7, temperate_grass: 0.5, tundra: 0.3 },
+    assetAliases: { birch_tree: null },
   },
   weeping_willow: {
     variants: ['weeping_wide', 'river_arch', 'gnarled_bank'],
@@ -141,6 +142,7 @@ const ROWS = {
     barkLayer: 'arch_willow_bark',
     barkBlock: 'minecraft:willow_log',
     biomeWeights: { riverbed: 1, temperate_grass: 0.4 },
+    assetAliases: {},
   },
   alpine_snag: {
     variants: ['larch_gold', 'lightning_snag', 'leaning_deadwood'],
@@ -155,6 +157,7 @@ const ROWS = {
     barkLayer: 'arch_deadwood_bark',
     barkBlock: 'minecraft:deadwood_log',
     biomeWeights: { alpine_rock: 0.6, snow_peak: 0.4, tundra: 0.3 },
+    assetAliases: {},
   },
   orchard_tree: {
     variants: ['apple_full', 'pear_pyramidal', 'plum_compact'],
@@ -169,6 +172,7 @@ const ROWS = {
     barkLayer: 'arch_oak_log',
     barkBlock: 'minecraft:oak_log',
     biomeWeights: { temperate_grass: 0.8 },
+    assetAliases: { apple_tree: 'apple_full', pear_tree: 'pear_pyramidal' },
   },
   blossom_maple: {
     variants: ['sakura_wide', 'sakura_graceful', 'maple_autumn', 'maple_park'],
@@ -183,6 +187,7 @@ const ROWS = {
     barkLayer: 'arch_cherry_bark',
     barkBlock: 'minecraft:cherry_log',
     biomeWeights: { temperate_grass: 0.5, temperate_forest: 0.3 },
+    assetAliases: {},
   },
   savanna_cypress: {
     variants: ['umbrella_acacia', 'savanna_twin', 'columnar_cypress', 'harbor_palm'],
@@ -197,6 +202,7 @@ const ROWS = {
     barkLayer: 'arch_dark_oak_log',
     barkBlock: 'minecraft:dark_oak_log',
     biomeWeights: { savanna: 1, desert_sand: 0.2 },
+    assetAliases: {},
   },
   urban_street_tree: {
     variants: ['plane_boulevard', 'linden_plaza', 'ginkgo_gold', 'urban_oak_pruned'],
@@ -211,6 +217,7 @@ const ROWS = {
     barkLayer: 'arch_oak_log',
     barkBlock: 'minecraft:oak_log',
     biomeWeights: { temperate_grass: 0.3 },
+    assetAliases: { grand_linden_tree: 'linden_plaza' },
   },
 } as const satisfies Readonly<Record<TreeSpeciesId, SpeciesRow>>;
 
@@ -224,3 +231,64 @@ export const TREE_SPECIES_META: Readonly<Record<TreeSpeciesId, TreeSpeciesMeta>>
     TreeSpeciesMeta
   >,
 );
+
+/** Scatter/POI asset id that draws the world's imported species from a biome palette. */
+export const TREE_PALETTE_ASSET = 'wild_tree';
+
+/** A tree asset resolved to its catalog species and an optional pinned design variant. */
+interface TreeAssetRef {
+  readonly speciesId: TreeSpeciesId;
+  readonly design: string | null;
+}
+
+const TREE_ASSET_REFS: ReadonlyMap<string, TreeAssetRef> = new Map(
+  TREE_SPECIES_IDS.flatMap((speciesId) => [
+    [speciesId, { speciesId, design: null }] as const,
+    ...Object.entries(TREE_SPECIES_META[speciesId].assetAliases).map(
+      ([alias, design]) => [alias, { speciesId, design }] as const,
+    ),
+  ]),
+);
+
+const bareAssetId = (asset: string): string => asset.slice(asset.lastIndexOf('/') + 1);
+
+/** Resolves a species id or `assetAliases` id (any `pkg/` prefix) to its species; else `null`. */
+export const resolveTreeAsset = (asset: string): TreeAssetRef | null =>
+  TREE_ASSET_REFS.get(bareAssetId(asset)) ?? null;
+
+/** True for every asset world tree stamping owns: species ids, aliases and the biome palette. */
+export const isTreeAsset = (asset: string): boolean =>
+  resolveTreeAsset(asset) !== null || bareAssetId(asset) === TREE_PALETTE_ASSET;
+
+/**
+ * Deterministic biome palette pick: draws one of `available` species weighted by its
+ * `biomeWeights[biome]` using the caller's uniform `u` in `[0, 1)`. Returns `null` when no
+ * available species grows in `biome` (an empty palette places no tree).
+ */
+export const pickTreePaletteSpecies = (
+  biome: WorldBiomeId,
+  available: readonly TreeSpeciesId[],
+  u: number,
+): TreeSpeciesId | null => {
+  const weighted = available
+    .map((id) => [id, TREE_SPECIES_META[id].biomeWeights[biome] ?? 0] as const)
+    .filter(([, w]) => w > 0);
+  const total = weighted.reduce((sum, [, w]) => sum + w, 0);
+  if (total <= 0) return null;
+  let acc = Math.min(Math.max(u, 0), 1 - Number.EPSILON) * total;
+  for (const [id, w] of weighted) {
+    if (acc < w) return id;
+    acc -= w;
+  }
+  return weighted[weighted.length - 1]![0];
+};
+
+const PALETTE_CROWN_RADIUS_M =
+  Math.max(...TREE_SPECIES_IDS.map((id) => TREE_SPECIES_META[id].maxSpreadM)) / 2;
+
+/** Crown clearance radius of a tree asset (half its widest catalog spread), else `null`. */
+export const treeCrownRadiusM = (asset: string): number | null => {
+  const ref = resolveTreeAsset(asset);
+  if (ref) return TREE_SPECIES_META[ref.speciesId].maxSpreadM / 2;
+  return bareAssetId(asset) === TREE_PALETTE_ASSET ? PALETTE_CROWN_RADIUS_M : null;
+};

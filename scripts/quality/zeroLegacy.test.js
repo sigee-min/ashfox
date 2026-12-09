@@ -351,6 +351,34 @@ try {
     ],
   );
   assert.ok(zeroLegacyViolations(fixture).length > 0);
+
+  // 5. #344 procedural tree generators stay deleted: files and their stamper symbols both fail.
+  const treeFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-trees-'));
+  try {
+    const worldDir = 'packages/engine-core/src/export/targets/gltf/world';
+    writeFile(treeFixture, `${worldDir}/worldTreeBlocks.ts`, 'export const old = 1;\n');
+    writeFile(treeFixture, `${worldDir}/worldTreeCrowns.ts`, 'export const old = 1;\n');
+    writeFile(
+      treeFixture,
+      `${worldDir}/worldRevived.ts`,
+      'stampOakSolid(); stampConiferLeaves(); stampWorldTreeBlocks(); const m = TREE_CHUNK_MARGIN_M;\n',
+    );
+    assert.deepStrictEqual(
+      retiredFileViolations(treeFixture).map((v) => v.file),
+      [`${worldDir}/worldTreeBlocks.ts`, `${worldDir}/worldTreeCrowns.ts`],
+    );
+    const treeTokens = retiredTokenViolations(treeFixture).map((v) => v.token);
+    for (const token of [
+      'stampOakSolid',
+      'stampConiferLeaves',
+      'stampWorldTreeBlocks',
+      'TREE_CHUNK_MARGIN_M',
+    ]) {
+      assert.ok(treeTokens.includes(token), `retired tree token ${token} is rejected`);
+    }
+  } finally {
+    fs.rmSync(treeFixture, { recursive: true, force: true });
+  }
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }

@@ -10,6 +10,7 @@ import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
+import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
 import { resolveAnyTileLayer } from './worldAtlas';
 import { worldBlockHash } from './worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
@@ -19,7 +20,7 @@ import {
   getLeafLocal,
   leafVoxelIndex,
   type ChunkLeafVolume,
-} from './worldTreeCrowns';
+} from './worldLeafVolume';
 
 export interface LeafBlockMeshBuffer {
   readonly positions: number[];
@@ -115,12 +116,10 @@ const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
 
 const fract01 = (v: number): number => v - Math.floor(v);
 
-const WOOD_LAYERS: ReadonlySet<number> = new Set([
-  resolveAnyTileLayer('arch_oak_log'),
-  resolveAnyTileLayer('arch_birch_log'),
-  resolveAnyTileLayer('arch_palm_log'),
-  resolveAnyTileLayer('arch_timber_frame'),
-]);
+/** Every catalog bark layer: canopy shade passes down through trunks and limbs. */
+const WOOD_LAYERS: ReadonlySet<number> = new Set(
+  TREE_BARK_BLOCKS.map((b) => resolveAnyTileLayer(b.side)),
+);
 
 const attenuateSkyColumn = (
   vol: ChunkVoxelVolume,

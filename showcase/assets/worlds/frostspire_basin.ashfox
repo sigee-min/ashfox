@@ -4,6 +4,12 @@ world frostspire_basin {
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   import "../structures/timber_house.ashfox" as timber_house;
+  import "../structures/trees/norway_spruce.ashfox" as norway_spruce;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 195; elevation = 12; zoom = 0.96; width = 960; height = 600; }
@@ -185,22 +191,40 @@ world frostspire_basin {
     }
   }
 
+  // Alpine palette: spruce (snow-laden included), pine, birch and snags by biome weight.
   scatter alpine_pines {
-    asset = pine_tree;
-    biome = [temperate_forest, temperate_grass, tundra];
-    density = 0.68;
-    min_spacing = 5.5;
+    asset = wild_tree;
+    biome = [tundra, alpine_rock, snow_peak];
+    density = 0.46;
+    min_spacing = 7.5;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 16; count = 7; spacing = 3.5; }
+    cluster { radius = 16; count = 5; spacing = 6; }
   }
 
-  scatter valley_oaks {
-    asset = oak_tree;
+  scatter valley_spruces {
+    asset = norway_spruce;
     biome = [temperate_forest, temperate_grass];
-    density = 0.36;
-    min_spacing = 6.5;
+    density = 0.24;
+    min_spacing = 8;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 14; count = 4; spacing = 4; }
+    cluster { radius = 14; count = 4; spacing = 6.5; }
+  }
+
+  scatter valley_birches {
+    asset = silver_birch;
+    biome = [temperate_forest, temperate_grass];
+    density = 0.2;
+    min_spacing = 7;
+    avoid = [settlements, roads, water, cliffs];
+    cluster { radius = 12; count = 4; spacing = 4.5; }
+  }
+
+  scatter valley_pines {
+    asset = scots_pine;
+    biome = [temperate_forest];
+    density = 0.12;
+    min_spacing = 9;
+    avoid = [settlements, roads, water, cliffs];
   }
 
   scatter highland_boulders {
