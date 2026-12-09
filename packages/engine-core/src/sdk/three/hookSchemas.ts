@@ -7,12 +7,10 @@ import type {
 import {
   PRIM_TYPES,
   escapeSingle,
-  schemaTypeName,
-  sortedFields,
-  sortedSchemas,
+  prepareHookSchemas,
   sortedTargets,
-  uniqueUnionValues,
   type HookSchemaEmitOptions,
+  type PreparedHookSchema,
 } from '../hookSchemaBase';
 
 const formatTsDefault = (value: HookAstValue): string => {
@@ -24,7 +22,7 @@ const formatTsDefault = (value: HookAstValue): string => {
 
 const tsFieldType = (type: HookFieldType): string => {
   if (type.kind !== 'union') return PRIM_TYPES[type.kind]!.ts;
-  const literals = uniqueUnionValues(type.values).map((v) => `'${escapeSingle(v)}'`);
+  const literals = type.values.map((v) => `'${escapeSingle(v)}'`);
   return literals.length > 0 ? literals.join(' | ') : 'never';
 };
 
@@ -44,17 +42,13 @@ const tsFieldMeta = (field: HookSchemaField): string | null => {
   return notes.length > 0 ? `  /** ${notes.join(' ')} */` : null;
 };
 
-const emitTsSchema = (
-  schema: HookSchemaDecl,
-  options?: HookSchemaEmitOptions,
-): readonly string[] => {
-  const typeName = schemaTypeName(schema, options);
+const emitTsSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
   const targets = sortedTargets(schema.targets).join(' | ');
   const lines = [
     `/** Schema \`${schema.id}\` (${targets || 'any'}) */`,
     `export interface ${typeName} {`,
   ];
-  for (const field of sortedFields(schema.fields)) {
+  for (const field of fields) {
     const meta = tsFieldMeta(field);
     if (meta) lines.push(meta);
     lines.push(`  readonly ${field.name}${field.optional ? '?' : ''}: ${tsFieldType(field.type)};`);
@@ -63,22 +57,36 @@ const emitTsSchema = (
   return lines;
 };
 
+const THREE_HOOK_RESERVED_TYPES: ReadonlySet<string> = new Set([
+  'AshfoxHookTarget',
+  'AshfoxVec2',
+  'AshfoxVec3',
+  'AshfoxAssetRef',
+  'AshfoxHookSchemaMap',
+  'AshfoxHookSchemaId',
+]);
+
 /** Emit typed TypeScript interfaces, `AshfoxHookSchemaMap`, and runtime `getHooks` for Three.js SDK. */
 export const emitThreeHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
+  reservedRuntimeTypes?: ReadonlySet<string>,
 ): string => {
-  const ordered = sortedSchemas(schemas);
+  const reservedTypes =
+    reservedRuntimeTypes && reservedRuntimeTypes.size > 0
+      ? new Set([...THREE_HOOK_RESERVED_TYPES, ...reservedRuntimeTypes])
+      : THREE_HOOK_RESERVED_TYPES;
+  const prepared = prepareHookSchemas('three', schemas, options, reservedTypes);
   const lines: string[] = [
     "export type AshfoxHookTarget = 'anchor' | 'volume' | 'cue' | 'meta';",
     'export type AshfoxVec2 = readonly [number, number];',
     'export type AshfoxVec3 = readonly [number, number, number];',
     'export type AshfoxAssetRef = string;',
   ];
-  for (const schema of ordered) lines.push('', ...emitTsSchema(schema, options));
+  for (const entry of prepared) lines.push('', ...emitTsSchema(entry));
   lines.push('', 'export interface AshfoxHookSchemaMap {');
-  for (const schema of ordered) {
-    lines.push(`  readonly '${escapeSingle(schema.id)}': ${schemaTypeName(schema, options)};`);
+  for (const { schema, typeName } of prepared) {
+    lines.push(`  readonly '${escapeSingle(schema.id)}': ${typeName};`);
   }
   lines.push(
     '}',

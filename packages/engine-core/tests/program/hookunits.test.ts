@@ -144,7 +144,7 @@ const exponentSeconds = `1${'0'.repeat(18)}s`;
 const exponentSchema = compileField(`ms(0ms..${exponentSeconds})`, exponentSeconds);
 assert.deepEqual(exponentSchema.codes, []);
 const unityCs = emitUnityHookSchemas(exponentSchema.schemas).join('\n');
-assert.ok(unityCs.includes('[Range(0.0f, 1e+21f)]'), unityCs);
+assert.ok(unityCs.includes('[global::UnityEngine.Range(0.0f, 1e+21f)]'), unityCs);
 assert.ok(unityCs.includes('= 1e+21f;'), unityCs);
 assert.ok(!unityCs.includes('1e+21.0f'), unityCs);
 

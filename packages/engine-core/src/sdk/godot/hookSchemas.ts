@@ -7,30 +7,19 @@ import type {
 import {
   PRIM_TYPES,
   escapeDouble,
-  schemaTypeName,
-  sortedFields,
-  sortedSchemas,
+  prepareHookSchemas,
+  safeGdField,
   sortedTargets,
   toPascalCase,
   toScreamingSnake,
-  uniqueUnionValues,
   type HookSchemaEmitOptions,
+  type PreparedHookSchema,
 } from '../hookSchemaBase';
-
-const GD_KEYWORDS = new Set(
-  (
-    'and as assert await break breakpoint class class_name const continue elif else enum extends ' +
-    'false for func if in is match not null or pass preload return self signal static super ' +
-    'true var while yield'
-  ).split(' '),
-);
-
-const safeGdField = (name: string): string => (GD_KEYWORDS.has(name) ? `${name}_` : name);
 
 const gdImplicitDefault = (field: HookSchemaField, enumType: string): string => {
   if (field.optional) return 'null';
   if (field.type.kind !== 'union') return PRIM_TYPES[field.type.kind]!.gdDef;
-  const first = uniqueUnionValues(field.type.values)[0];
+  const first = field.type.values[0];
   return first !== undefined ? `${enumType}.${toScreamingSnake(first)}` : '0';
 };
 
@@ -64,15 +53,10 @@ const gdRangeLine = (type: HookFieldType): string | null => {
   return type.max !== undefined ? `        # max: ${type.max}` : null;
 };
 
-const emitGdSchema = (
-  schema: HookSchemaDecl,
-  options?: HookSchemaEmitOptions,
-): readonly string[] => {
-  const typeName = schemaTypeName(schema, options);
+const emitGdSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
   const targets = sortedTargets(schema.targets)
     .map((t) => `"${t}"`)
     .join(', ');
-  const fields = sortedFields(schema.fields);
   const lines = [
     `    ## Schema: ${schema.id}`,
     `    class ${typeName}:`,
@@ -81,7 +65,7 @@ const emitGdSchema = (
   ];
   for (const field of fields) {
     if (field.type.kind !== 'union') continue;
-    const members = uniqueUnionValues(field.type.values).map(toScreamingSnake);
+    const members = field.type.values.map(toScreamingSnake);
     lines.push(`        enum ${toPascalCase(field.name)} { ${members.join(', ')} }`);
   }
   for (const field of fields) {
@@ -106,13 +90,13 @@ export const emitGodotHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
 ): readonly string[] => {
-  const ordered = sortedSchemas(schemas);
-  if (ordered.length === 0) return [];
+  const prepared = prepareHookSchemas('godot', schemas, options);
+  if (prepared.length === 0) return [];
   const rootClass = options?.namespace ? toPascalCase(options.namespace) : 'AshfoxHooks';
   const lines = ['', `class ${rootClass}:`];
-  ordered.forEach((schema, idx) => {
-    lines.push(...emitGdSchema(schema, options));
-    if (idx + 1 < ordered.length) lines.push('');
+  prepared.forEach((entry, idx) => {
+    lines.push(...emitGdSchema(entry));
+    if (idx + 1 < prepared.length) lines.push('');
   });
   return lines;
 };

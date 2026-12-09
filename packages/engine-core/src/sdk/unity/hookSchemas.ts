@@ -9,26 +9,14 @@ import { SourceInputError } from '../../project/source/failure';
 import {
   PRIM_TYPES,
   escapeDouble,
-  schemaTypeName,
-  sortedFields,
-  sortedSchemas,
+  prepareHookSchemas,
+  safeCsField,
   sortedTargets,
   toEnumMemberPascal,
   toPascalCase,
-  uniqueUnionValues,
   type HookSchemaEmitOptions,
+  type PreparedHookSchema,
 } from '../hookSchemaBase';
-
-const CS_KEYWORDS = new Set(
-  (
-    'abstract as base bool break byte case catch char checked class const continue decimal ' +
-    'default delegate do double else enum event explicit extern false finally fixed float for ' +
-    'foreach goto if implicit in int interface internal is lock long namespace new null object ' +
-    'operator out override params private protected public readonly ref return sbyte sealed ' +
-    'short sizeof stackalloc static string struct switch this throw true try typeof uint ulong ' +
-    'unchecked unsafe ushort using virtual void volatile while'
-  ).split(' '),
-);
 
 interface UnityFloatContext {
   readonly schemaId: string;
@@ -37,7 +25,6 @@ interface UnityFloatContext {
   readonly span: HookSourceSpan;
 }
 
-const safeCsField = (name: string): string => (CS_KEYWORDS.has(name) ? `@${name}` : name);
 const csFloat = (value: number, context: UnityFloatContext): string => {
   if (!Number.isFinite(Math.fround(value))) {
     throw new SourceInputError({
@@ -63,14 +50,24 @@ const csRangeAttr = (
     type.kind === 'int'
       ? (n: number): string => String(Math.trunc(n))
       : (n: number, role: string): string =>
-          csFloat(n, { schemaId, fieldName: field.name, role, span: field.span });
+          csFloat(n, {
+            schemaId,
+            fieldName: field.name,
+            role,
+            span: field.span,
+          });
   if (type.min !== undefined && type.max !== undefined) {
-    return `[Range(${fmt(type.min, 'min bound')}, ${fmt(type.max, 'max bound')})]`;
+    return `[global::UnityEngine.Range(${fmt(type.min, 'min bound')}, ${fmt(type.max, 'max bound')})]`;
   }
-  if (type.min !== undefined) return `[Min(${fmt(type.min, 'min bound')})]`;
+  if (type.min !== undefined) return `[global::UnityEngine.Min(${fmt(type.min, 'min bound')})]`;
   if (type.max !== undefined) {
     if (type.kind === 'float') {
-      csFloat(type.max, { schemaId, fieldName: field.name, role: 'max bound', span: field.span });
+      csFloat(type.max, {
+        schemaId,
+        fieldName: field.name,
+        role: 'max bound',
+        span: field.span,
+      });
     }
     return `/// <remarks>Max value: ${type.max}</remarks>`;
   }
@@ -89,15 +86,20 @@ const csAstDefault = (
       : `"${escapeDouble(value.value)}"`;
   }
   const defaultFloat = (n: number): string =>
-    csFloat(n, { schemaId, fieldName: field.name, role: 'default value', span: value.span });
+    csFloat(n, {
+      schemaId,
+      fieldName: field.name,
+      role: 'default value',
+      span: value.span,
+    });
   if (value.kind === 'number') {
     return field.type.kind === 'int' ? String(Math.trunc(value.value)) : defaultFloat(value.value);
   }
   if (value.kind === 'bool') return value.value ? 'true' : 'false';
   if (value.kind === 'vec2') {
-    return `new Vector2(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])})`;
+    return `new global::UnityEngine.Vector2(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])})`;
   }
-  return `new Vector3(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])}, ${defaultFloat(value.value[2])})`;
+  return `new global::UnityEngine.Vector3(${defaultFloat(value.value[0])}, ${defaultFloat(value.value[1])}, ${defaultFloat(value.value[2])})`;
 };
 
 const csDefaultLiteral = (
@@ -112,11 +114,10 @@ const csDefaultLiteral = (
 };
 
 const emitCsEnum = (enumType: string, values: readonly string[]): readonly string[] => {
-  const unique = uniqueUnionValues(values);
   const lines = [`    public enum ${enumType}`, '    {'];
-  unique.forEach((value, idx) => {
+  values.forEach((value, idx) => {
     lines.push(
-      `        ${toEnumMemberPascal(value)} = ${idx}${idx + 1 < unique.length ? ',' : ''}`,
+      `        ${toEnumMemberPascal(value)} = ${idx}${idx + 1 < values.length ? ',' : ''}`,
     );
   });
   lines.push('    }');
@@ -142,12 +143,7 @@ const emitCsField = (
   return lines;
 };
 
-const emitCsSchema = (
-  schema: HookSchemaDecl,
-  options?: HookSchemaEmitOptions,
-): readonly string[] => {
-  const typeName = schemaTypeName(schema, options);
-  const fields = sortedFields(schema.fields);
+const emitCsSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
   const lines: string[] = [];
   for (const field of fields) {
     if (field.type.kind === 'union') {
@@ -157,7 +153,7 @@ const emitCsSchema = (
   const targets = sortedTargets(schema.targets).join(', ');
   lines.push(
     `    /// <summary>Schema ${schema.id} (targets: ${targets || 'any'})</summary>`,
-    '    [Serializable]',
+    '    [global::System.Serializable]',
     `    public sealed class ${typeName}`,
     '    {',
     `        public const string SchemaId = "${escapeDouble(schema.id)}";`,
@@ -172,13 +168,13 @@ export const emitUnityHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
 ): readonly string[] => {
-  const ordered = sortedSchemas(schemas);
-  if (ordered.length === 0) return [];
+  const prepared = prepareHookSchemas('unity', schemas, options);
+  if (prepared.length === 0) return [];
   const ns = options?.namespace ?? 'Ashfox.Hooks';
   const lines = ['', `namespace ${ns}`, '{'];
-  ordered.forEach((schema, idx) => {
-    lines.push(...emitCsSchema(schema, options));
-    if (idx + 1 < ordered.length) lines.push('');
+  prepared.forEach((entry, idx) => {
+    lines.push(...emitCsSchema(entry));
+    if (idx + 1 < prepared.length) lines.push('');
   });
   lines.push('}');
   return lines;
