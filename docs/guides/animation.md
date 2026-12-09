@@ -93,6 +93,12 @@ keys exactly with `pre`/`post` values. Minecraft export rejects a rotation
 track that mixes numeric and Molang keys, and a linear rotation segment too
 short to follow within `0.5deg`.
 
+Bedrock and GeckoLib may keep extra keys in large numeric linear tracks. Ashfox
+limits the work spent simplifying each track and keeps the original keys in
+segments it cannot fully check against the interpolation tolerance. When this
+happens, the export uses the original key times for the track to avoid shifting
+the retained samples.
+
 #### Rotation sign convention (right-handed, `forward = north (-Z)`)
 
 Ashfox uses a right-handed coordinate frame with **`+X` right**, **`+Y` up**,
