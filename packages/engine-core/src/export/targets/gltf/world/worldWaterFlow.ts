@@ -1,5 +1,4 @@
-import { clamp01 } from '@ashfox/internal-contracts';
-import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   pushQuadCascade,
   pushQuadDepth,
@@ -8,25 +7,6 @@ import {
 } from './worldBuffer';
 import { isWetColumn } from './worldColumns';
 import type { RiserDir } from './worldRisers';
-
-interface RiverSegment {
-  readonly ax: number;
-  readonly az: number;
-  readonly dx: number;
-  readonly dz: number;
-  readonly lenSq: number;
-  readonly fx: number;
-  readonly fz: number;
-  readonly slope: number;
-  readonly maxR2: number;
-}
-
-export interface WaterFlowSampler {
-  /** Returns `[0, 0]` for still water or downstream XZ flow `(fx, fz)` scaled by slope speed. */
-  sampleAt(wx: number, wz: number): readonly [number, number];
-  /** True when `(wx, wz)` lies inside a river channel (segments or river mask). */
-  isRiverAt(wx: number, wz: number): boolean;
-}
 
 export interface WaterCellSample {
   readonly height: number;
@@ -57,111 +37,6 @@ const QUAD_EDGES = [
   [0, 2],
   [1, 3],
 ] as const;
-
-const flowSpeedFromSlope = (slope: number, isCascade = false): number =>
-  isCascade
-    ? 1.85 + Math.min(0.75, Math.max(0, slope) * 1.4)
-    : 0.95 + Math.min(0.42, Math.max(0, slope) * 1.1);
-
-const collectRiverSegments = (product: WorldProduct): RiverSegment[] => {
-  const segments: RiverSegment[] = [];
-  const minRadius = product.heightfield.cellSize * 2.5;
-  for (const river of product.rivers) {
-    const maxR = Math.max(river.width * 1.35, minRadius);
-    const maxR2 = maxR * maxR;
-    for (let i = 0; i < river.points.length - 1; i += 1) {
-      const [a, b] = [river.points[i]!, river.points[i + 1]!];
-      const [dx, dz] = [b[0] - a[0], b[2] - a[2]];
-      const lenSq = dx * dx + dz * dz;
-      if (lenSq <= 1e-8) continue;
-      const len = Math.sqrt(lenSq);
-      segments.push({
-        ax: a[0],
-        az: a[2],
-        dx,
-        dz,
-        lenSq,
-        fx: dx / len,
-        fz: dz / len,
-        slope: Math.max(0, (a[1] - b[1]) / len),
-        maxR2,
-      });
-    }
-  }
-  return segments;
-};
-
-const gridSlopeAt = (
-  hf: WorldHeightfield,
-  wx: number,
-  wz: number,
-): readonly [number, number, number] => {
-  const half = hf.size * 0.5;
-  const n = hf.gridSize;
-  const ix = Math.max(1, Math.min(n - 2, Math.round((wx + half) / hf.cellSize)));
-  const iz = Math.max(1, Math.min(n - 2, Math.round((wz + half) / hf.cellSize)));
-  const dhx = hf.heights[iz * n + (ix + 1)]! - hf.heights[iz * n + (ix - 1)]!;
-  const dhz = hf.heights[(iz + 1) * n + ix]! - hf.heights[(iz - 1) * n + ix]!;
-  return [dhx, dhz, Math.hypot(dhx, dhz) / (2 * hf.cellSize)];
-};
-
-const sampleSegmentFlow = (
-  segments: readonly RiverSegment[],
-  hf: WorldHeightfield,
-  wx: number,
-  wz: number,
-): readonly [number, number] | null => {
-  let [sumFx, sumFz, sumSlope, wSum] = [0, 0, 0, 0];
-  for (const seg of segments) {
-    const t = clamp01(((wx - seg.ax) * seg.dx + (wz - seg.az) * seg.dz) / seg.lenSq);
-    const d2 = (wx - (seg.ax + seg.dx * t)) ** 2 + (wz - (seg.az + seg.dz * t)) ** 2;
-    if (d2 > seg.maxR2) continue;
-    const w = 1 / (d2 + 0.25);
-    sumFx += seg.fx * w;
-    sumFz += seg.fz * w;
-    sumSlope += seg.slope * w;
-    wSum += w;
-  }
-  if (wSum <= 0) return null;
-  const len = Math.hypot(sumFx, sumFz);
-  if (len <= 1e-6) return null;
-  const [, , localSlope] = gridSlopeAt(hf, wx, wz);
-  const speed = flowSpeedFromSlope(Math.max(sumSlope / wSum, localSlope * 0.75));
-  return [(sumFx / len) * speed, (sumFz / len) * speed];
-};
-
-const isRiverMaskAt = (hf: WorldHeightfield, wx: number, wz: number): boolean => {
-  const half = hf.size * 0.5;
-  const n = hf.gridSize;
-  const ix = Math.max(0, Math.min(n - 1, Math.round((wx + half) / hf.cellSize)));
-  const iz = Math.max(0, Math.min(n - 1, Math.round((wz + half) / hf.cellSize)));
-  return hf.riverMask[iz * n + ix]! >= 0.15;
-};
-
-const sampleMaskGradientFlow = (
-  hf: WorldHeightfield,
-  wx: number,
-  wz: number,
-): readonly [number, number] => {
-  if (!isRiverMaskAt(hf, wx, wz)) return [0, 0];
-  const [dhx, dhz, slope] = gridSlopeAt(hf, wx, wz);
-  const len = Math.hypot(-dhx, -dhz);
-  if (len <= 1e-5) return [0, 0];
-  const speed = flowSpeedFromSlope(slope);
-  return [(-dhx / len) * speed, (-dhz / len) * speed];
-};
-
-/** Builds a fast sampler mapping world `(x, z)` water positions to 2D downstream flow vectors. */
-export const createWaterFlowSampler = (product: WorldProduct): WaterFlowSampler => {
-  const segments = collectRiverSegments(product);
-  const hf = product.heightfield;
-  return {
-    sampleAt: (wx: number, wz: number): readonly [number, number] =>
-      sampleSegmentFlow(segments, hf, wx, wz) ?? sampleMaskGradientFlow(hf, wx, wz),
-    isRiverAt: (wx: number, wz: number): boolean =>
-      isRiverMaskAt(hf, wx, wz) || sampleSegmentFlow(segments, hf, wx, wz) !== null,
-  };
-};
 
 const DIAG_EDGES = [
   [0, 3, 1, 2],
@@ -415,84 +290,4 @@ export const applyBridgeWaterCaps = (
     }
   }
   return out;
-};
-
-const CASCADE_DROP_FOAM_M = 0.6;
-
-const isDropAdjacent = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  x: number,
-  z: number,
-  wl: number,
-): boolean => {
-  for (const [dx, dz] of [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ] as const) {
-    const [nx, nz] = [x + dx, z + dz];
-    if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
-    const ni = nz * n + nx;
-    const nw = waterTops[ni]!;
-    if (isWetColumn(heights[ni]!, nw) && Math.abs(wl - nw) >= CASCADE_DROP_FOAM_M) return true;
-  }
-  return false;
-};
-
-const boostCascadeFlow = (
-  fx: number,
-  fz: number,
-  wx: number,
-  wz: number,
-  waterfalls: WorldProduct['waterfalls'],
-  dropNear: boolean,
-): readonly [number, number] => {
-  const nearFall = waterfalls.some(
-    (wf) =>
-      wf.drop > CASCADE_DROP_FOAM_M &&
-      Math.hypot(wx - wf.bottom[0], wz - wf.bottom[2]) <= wf.width + 1.5,
-  );
-  if (!nearFall && !dropNear) return [fx, fz];
-  const mag = Math.hypot(fx, fz);
-  if (mag <= 1e-4) return [fx, fz];
-  const boost = flowSpeedFromSlope(1.0, true) / mag;
-  return [fx * boost, fz * boost];
-};
-
-/** Populates per-cell flow vectors and river channel flags. */
-export const populateWaterFlowGrid = (
-  heights: Float32Array,
-  waterTops: Float32Array,
-  n: number,
-  originX: number,
-  originZ: number,
-  stepM: number,
-  sampler: WaterFlowSampler,
-  waterfalls: WorldProduct['waterfalls'] = [],
-) => {
-  const count = n * n;
-  const flowX = new Float32Array(count);
-  const flowZ = new Float32Array(count);
-  const isRiver = new Uint8Array(count);
-  for (let z = 0; z < n; z += 1) {
-    const wz = originZ + (z + 0.5) * stepM;
-    const row = z * n;
-    for (let x = 0; x < n; x += 1) {
-      const idx = row + x;
-      const wl = waterTops[idx]!;
-      if (!isWetColumn(heights[idx]!, wl)) continue;
-      const wx = originX + (x + 0.5) * stepM;
-      let [fx, fz] = sampler.sampleAt(wx, wz);
-      const river = sampler.isRiverAt(wx, wz);
-      const nearDrop = river && isDropAdjacent(heights, waterTops, n, x, z, wl);
-      if (river) [fx, fz] = boostCascadeFlow(fx, fz, wx, wz, waterfalls, nearDrop);
-      flowX[idx] = fx;
-      flowZ[idx] = fz;
-      isRiver[idx] = river ? 1 : 0;
-    }
-  }
-  return { flowX, flowZ, isRiver };
 };
