@@ -18,14 +18,12 @@ import {
   STREET_VERGE_PROFILE,
   VILLAGE_YARD_PROFILE,
   allowedFloraLandUse,
-  collectChunkExclusions,
   collectChunkTreeCenters,
-  insideAnyBox,
   isUnderCanopyShade,
   patchFbm2d,
   selectEcologicalDrift,
-  type ExclusionBox,
 } from './worldFloraData';
+import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFloraIndex';
 import { sampleAoColumn } from './worldTerrainAo';
 
 export type { FloraMeshBuffer } from './worldFloraCard';
@@ -179,7 +177,7 @@ interface ChunkFloraCtx {
   readonly originZ: number;
   readonly stepM: number;
   readonly floraDensity: number;
-  readonly exclusions: readonly ExclusionBox[];
+  readonly features: ReturnType<typeof chunkFloraFeatures>;
   readonly landUse: WorldLandUseMask;
   readonly treeCenters: readonly (readonly [number, number])[];
 }
@@ -203,18 +201,13 @@ const canEmitFloraColumn = (
     return false;
   }
   const gIdx = columnGridIndex(hf, wx, wz);
-  const inOpening = ctx.product.caves.some((c) =>
-    c.openings.some(
-      (op) => Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + 1.5,
-    ),
-  );
   return !(
     hf.roadMask[gIdx]! >= 0.12 ||
     hf.waterLevel[gIdx]! > h + 0.02 ||
     (hf.cavePortalMask[gIdx]! & 3) !== 0 ||
-    inOpening ||
+    ctx.features.isNearOpening(wx, wz) ||
     hf.normals[gIdx * 3 + 1]! < 0.35 ||
-    insideAnyBox(wx, wz, ctx.exclusions)
+    insideAnyBox(wx, wz, ctx.features.exclusions)
   );
 };
 
@@ -263,7 +256,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     patchLush: patchMeadow,
     patchClump,
     isYard,
-    edgeClamp: edgeClamp || nearAnyExclusion(wx, wz, stepM, ctx.exclusions),
+    edgeClamp: edgeClamp || nearAnyExclusion(wx, wz, stepM, ctx.features.exclusions),
   });
 };
 
@@ -299,7 +292,7 @@ export const buildChunkFloraMesh = (
     originZ,
     stepM,
     floraDensity,
-    exclusions: collectChunkExclusions(product, originX, originZ, n * stepM),
+    features: chunkFloraFeatures(product, originX, originZ, n * stepM),
     landUse: product.landUse,
     treeCenters: collectChunkTreeCenters(product, originX, originZ, n * stepM),
   };
