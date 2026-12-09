@@ -9,7 +9,10 @@ import {
 } from '../../src/export/targets/gltf/mesh/weld';
 
 const makeUnindexedCube = (): WeldMeshInput => {
-  const faces: readonly { n: [number, number, number]; corners: [number, number, number][] }[] = [
+  const faces: readonly {
+    n: [number, number, number];
+    corners: [number, number, number][];
+  }[] = [
     {
       n: [0, 0, -1],
       corners: [
@@ -281,13 +284,117 @@ const testDegenerateTrianglesAndUint32IndexCompat = (): void => {
   }
   const largeRes = weldIndexedMesh({ positions, normals, indices });
   assert.equal(largeRes.vertexCountAfter, largeVertCount);
+  assert.strictEqual(largeRes.positions, positions);
+  assert.strictEqual(largeRes.normals, normals);
+  assert.strictEqual(largeRes.indices, indices);
   assert.ok(largeRes.indices instanceof Uint32Array, 'Expected Uint32Array above 65535 vertices');
+};
+
+const testUnchangedMeshReusesInputStreams = (): void => {
+  const input: WeldMeshInput = {
+    positions: new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]),
+    normals: new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
+    uvs: new Float64Array([0, 0, 1, 0, 0, 1, 1, 1]),
+    uv1: new Float64Array([0, 0, 0.5, 0, 0, 0.5, 0.5, 0.5]),
+    waterDepth: new Float64Array([0.1, 0.2, 0.3, 0.4]),
+    waterCascade: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]),
+    skyAccess: new Float64Array([0.9, 0.8, 0.7, 0.6]),
+    colors: new Float64Array([1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1]),
+    tangents: new Float64Array([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1]),
+    joints: new Uint32Array([0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0]),
+    weights: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
+    indices: new Uint16Array([0, 2, 1, 1, 2, 3]),
+  };
+  const res = weldIndexedMesh(input);
+  assert.equal(res.vertexCountBefore, 4);
+  assert.equal(res.vertexCountAfter, 4);
+  assert.equal(res.triangleCountBefore, 2);
+  assert.equal(res.triangleCountAfter, 2);
+  assert.equal(res.removedDegenerateTriangles, 0);
+  assert.strictEqual(res.positions, input.positions);
+  assert.strictEqual(res.normals, input.normals);
+  assert.strictEqual(res.uvs, input.uvs);
+  assert.strictEqual(res.uv1, input.uv1);
+  assert.strictEqual(res.waterDepth, input.waterDepth);
+  assert.strictEqual(res.waterCascade, input.waterCascade);
+  assert.strictEqual(res.skyAccess, input.skyAccess);
+  assert.strictEqual(res.colors, input.colors);
+  assert.strictEqual(res.tangents, input.tangents);
+  assert.strictEqual(res.joints, input.joints);
+  assert.strictEqual(res.weights, input.weights);
+  assert.strictEqual(res.indices, input.indices);
+
+  const prim = weldPrimitiveGeometry({
+    ...input,
+    material: 3,
+    sourceNodeId: 'quad',
+  });
+  assert.equal(prim.material, 3);
+  assert.equal(prim.sourceNodeId, 'quad');
+  assert.strictEqual(prim.positions, input.positions);
+  assert.strictEqual(prim.indices, input.indices);
+};
+
+const testUnchangedFastPathBoundaries = (): void => {
+  const quadPos = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
+  const quadNrm = new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const quadUvs = new Float64Array([0, 0, 1, 0, 0, 1, 1, 1]);
+  const quadIdx = new Uint16Array([0, 2, 1, 1, 2, 3]);
+
+  // Unused unique vertex must still compact rather than reuse.
+  const unusedPos = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 5, 5]);
+  const unusedNrm = new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  const unusedIdx = new Uint16Array([0, 1, 2]);
+  const unusedRes = weldIndexedMesh({
+    positions: unusedPos,
+    normals: unusedNrm,
+    indices: unusedIdx,
+  });
+  assert.equal(unusedRes.vertexCountAfter, 3);
+  assert.notStrictEqual(unusedRes.positions, unusedPos);
+  assert.notStrictEqual(unusedRes.indices, unusedIdx);
+
+  // Degenerate triangle on unique vertices must still strip rather than reuse.
+  const degenIdx = new Uint16Array([0, 1, 2, 1, 2, 3, 0, 0, 1]);
+  const degenRes = weldIndexedMesh({
+    positions: quadPos,
+    normals: quadNrm,
+    indices: degenIdx,
+  });
+  assert.equal(degenRes.removedDegenerateTriangles, 1);
+  assert.equal(degenRes.triangleCountAfter, 2);
+  assert.notStrictEqual(degenRes.indices, degenIdx);
+
+  // Out-of-bounds index on unique mesh must still throw.
+  assert.throws(
+    () =>
+      weldIndexedMesh({
+        positions: quadPos,
+        normals: quadNrm,
+        indices: [0, 1, 4],
+      }),
+    /out of vertex bounds/,
+  );
+
+  // End-to-end compileGltfPrimitive with unchanged mesh emits identical vertex/index counts.
+  const writer = new GltfBinaryWriter();
+  const compiled = compileGltfPrimitive(writer, quadPos, quadNrm, quadUvs, undefined, 1, quadIdx);
+  assert.equal(writer.state.accessors[compiled.attributes.POSITION]?.count, 4);
+  assert.equal(writer.state.accessors[compiled.indices!]?.count, 6);
 };
 
 const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
   const cube = makeUnindexedCube();
-  const primA = weldPrimitiveGeometry({ ...cube, material: 2, sourceNodeId: 'body' });
-  const primB = weldPrimitiveGeometry({ ...cube, material: 2, sourceNodeId: 'body' });
+  const primA = weldPrimitiveGeometry({
+    ...cube,
+    material: 2,
+    sourceNodeId: 'body',
+  });
+  const primB = weldPrimitiveGeometry({
+    ...cube,
+    material: 2,
+    sourceNodeId: 'body',
+  });
   assert.equal(primA.material, 2);
   assert.equal(primA.sourceNodeId, 'body');
   assert.deepEqual(primA, primB, 'Welder output must be byte-deterministic');
@@ -330,7 +437,12 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
     }
   }
   const t0 = performance.now();
-  const bench = weldIndexedMesh({ positions: pos, normals: nrm, uvs, indices: idx });
+  const bench = weldIndexedMesh({
+    positions: pos,
+    normals: nrm,
+    uvs,
+    indices: idx,
+  });
   const elapsedMs = performance.now() - t0;
   assert.equal(bench.vertexCountAfter, 24000);
   assert.ok(elapsedMs < 500, `Expected fast hash weld < 500ms, got ${elapsedMs.toFixed(1)}ms`);
@@ -358,7 +470,11 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
     }
   }
   const latT0 = performance.now();
-  const latRes = weldIndexedMesh({ positions: latPos, normals: latNrm, indices: latIdx });
+  const latRes = weldIndexedMesh({
+    positions: latPos,
+    normals: latNrm,
+    indices: latIdx,
+  });
   const latMs = performance.now() - latT0;
   assert.equal(latRes.vertexCountAfter, latticeVerts);
   assert.ok(latMs < 250, `Expected half-unit lattice avalanche < 250ms, got ${latMs.toFixed(1)}ms`);
@@ -367,5 +483,7 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
 testBoxAndVoxelReductionAndBitParity();
 testAttributeDiscriminationAndTangentParity();
 testDegenerateTrianglesAndUint32IndexCompat();
+testUnchangedMeshReusesInputStreams();
+testUnchangedFastPathBoundaries();
 testPrimitiveMetadataDeterminismAndPerformance();
 console.log('ashfox glTF fast hash vertex weld tests ok');

@@ -82,7 +82,7 @@ const preparePrimitiveStreams = (
         })
       : null;
   const resolved =
-    welded && welded.indices.length > 0
+    welded && welded.indices.length > 0 && welded.positions !== streams.positions
       ? {
           positions: welded.positions,
           normals: welded.normals,
