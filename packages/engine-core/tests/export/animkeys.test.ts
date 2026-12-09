@@ -291,7 +291,7 @@ const pendingBundles = (async () => {
     animationFile?.kind === 'json',
     'Bedrock animation JSON (STEP keys no longer rejected)',
   );
-  const animationData: unknown = animationFile.data;
+  const animationData: unknown = JSON.parse(animationFile.text);
   const animations = (
     animationData as {
       animations: Record<string, { bones?: Record<string, { rotation?: McChannel }> }>;

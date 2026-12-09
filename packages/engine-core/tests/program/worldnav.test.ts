@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileWorld } from '../../src/compiler/world';
-import { gradeRoutedPolyline, routePath2d } from '../../src/compiler/world/astar';
+import { routePath2d } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import { encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import {
+  gradeSingleRoutedEntry,
+  type RoadCompileCtx,
+  type RoutedEntry,
+} from '../../src/compiler/world/roadGradePass';
 import {
   isPointInOpenWater,
   navSurfaceY,
@@ -15,6 +21,7 @@ import {
 } from '../../src/compiler/world/walkability';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
+import { WORLD_GRID_MAX_SAMPLES } from '../../src/project/world/limits';
 import { findWorldPath } from '../support/navpath';
 
 const strait = (bridge: string): WorldProduct =>
@@ -106,8 +113,8 @@ const testStandingWaterBeatsRoadMask = (): void => {
     size: 32,
     cellSize: 1,
   };
-  const routed = gradeRoutedPolyline(routePath2d(routeOpts), routeOpts);
-  const closest = Math.min(...routed.points.map((p) => Math.hypot(p[0], p[2])));
+  const routed = routePath2d(routeOpts);
+  const closest = Math.min(...routed.map(([x, z]) => Math.hypot(x, z)));
   assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
 
   const hf = BRIDGED.heightfield;
@@ -207,8 +214,112 @@ const testNavNodesAreGroundedAndValidated = (): void => {
   }
 };
 
+const testSequentialGradingScratch = (): void => {
+  const gridSize = WORLD_GRID_MAX_SAMPLES;
+  const size = gridSize - 1;
+  const count = gridSize ** 2;
+  const file = 'grade_scratch.ashfox';
+  const roadCount = 24;
+  const source = parseWorldSource(
+    `ashfox 1
+world grade_scratch {
+  terrain { size = 1024u; chunk_size = 64u; chunk_quads = 64; sea_level = 0; seed = 1; }
+  region land { landform = continent; at = (0, 0); radius = 500; elevation = 20; climate = temperate; blend = 10; }
+  ${Array.from(
+    { length: roadCount },
+    (_, i) =>
+      `road road_${i} { from = (-8, 0); to = (8, 0); width = ${3 + (i % 3)}; max_slope = 0.5; surface = cobble; }`,
+  ).join('\n')}
+  route ferry_probe { kind = ferry; from = (-8, 0); to = (8, 0); width = 3; max_slope = 0.5; surface = dirt; }
+}`,
+    file,
+  );
+
+  const makeContext = (): RoadCompileCtx => ({
+    source,
+    regions: new Map(),
+    settlements: new Map(),
+    buildings: new Uint8Array(count),
+    tightBuildings: new Uint8Array(count),
+    heights: Float32Array.from(
+      { length: count },
+      (_, i) => 16 + (i % gridSize) / 64 + (Math.floor(i / gridSize) % 17) / 16,
+    ),
+    roadMask: new Float32Array(count),
+    roadSurface: new Uint8Array(count),
+    water: { riverMask: new Float32Array(count), waterLevel: new Float32Array(count).fill(-1e6) },
+    lockedPads: new Uint8Array(count),
+    gridSize,
+    cellSize: 1,
+    file,
+    caveTunnels: [],
+  });
+
+  const routedEntry = (item: RoutedEntry['item'], i: number): RoutedEntry => {
+    const pts2d = Array.from({ length: 17 }, (_, step): readonly [number, number] => {
+      const x = i % 2 ? 8 - step : step - 8;
+      const z = (i % 3) * 32 + (i % 4) + x * ((i % 5) - 2) * 0.25;
+      return [x, z];
+    });
+    return {
+      item,
+      kind: 'kind' in item ? 'route' : 'road',
+      isModern: false,
+      regime: undefined,
+      waypoints: [pts2d[0]!, pts2d.at(-1)!],
+      pts2d,
+      width: item.width,
+      grade: !('kind' in item) || item.kind !== 'ferry',
+    };
+  };
+
+  const measureGrading = (ctx: RoadCompileCtx, entries: readonly RoutedEntry[]) => {
+    let allocations = 0;
+    const trackGridAllocations = <T extends Float32ArrayConstructor | Int32ArrayConstructor>(
+      native: T,
+    ): T =>
+      new Proxy(native, {
+        construct(target, args) {
+          const buffer = Reflect.construct(target, args) as Float32Array | Int32Array;
+          if (buffer.length === count) allocations += 1;
+          return buffer;
+        },
+      });
+    const { Float32Array: nativeFloat, Int32Array: nativeInt } = globalThis;
+    globalThis.Float32Array = trackGridAllocations(nativeFloat);
+    globalThis.Int32Array = trackGridAllocations(nativeInt);
+    try {
+      const bridges: Parameters<typeof gradeSingleRoutedEntry>[2] = [];
+      const roads = entries.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridges));
+      return { allocations, roads };
+    } finally {
+      globalThis.Float32Array = nativeFloat;
+      globalThis.Int32Array = nativeInt;
+    }
+  };
+
+  const ferry = routedEntry(source.routes[0]!, 4);
+
+  const ctx = makeContext();
+  const entries = [...source.roads.map(routedEntry), ferry];
+  const { allocations, roads } = measureGrading(ctx, entries);
+  const hash = createHash('sha256').update(JSON.stringify(roads));
+  for (const buffer of [ctx.heights, ctx.roadMask, ctx.roadSurface]) {
+    hash.update(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
+  }
+  assert.equal(
+    hash.digest('hex'),
+    '02b704929952a2a4edc95b1395cc48748f62a883798a436836f061c7495856a4',
+    'matches sequential grading on the pre-change code',
+  );
+  assert.equal(allocations, 4, 'one set of grading buffers for all routes at the grid limit');
+
+  assert.equal(measureGrading(makeContext(), [ferry]).allocations, 0, 'ferries need no scratch');
+};
+
 testUnbridgedCrossingIsGatedAndSplit();
 testStandingWaterBeatsRoadMask();
 testOneDeckHeightAuthority();
 testNavNodesAreGroundedAndValidated();
+testSequentialGradingScratch();
 console.log('world nav tests ok');

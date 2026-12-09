@@ -6,7 +6,7 @@ import type { MinecraftTextureBinding } from './contract';
 import { type ExportPreset } from '../compatibility';
 import { exportProfileForAdapter } from '../compatibility/profiles';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
-import { bakeMirroredBoneFrames, unbakeMirroredBoneFrames, type FoldedCubeUv } from './mirrorBake';
+import { bakeMirroredBoneFrames, unbakeMirroredBoneFrames, type FoldedCube } from './mirrorBake';
 
 /**
  * Ephemeral delivery configuration.  It is deliberately not part of the
@@ -31,8 +31,8 @@ export interface ExportAdaptedDocument extends Omit<ProjectDocument, 'textures'>
     readonly sceneTranslation?: readonly [number, number, number];
     /** Actor bones whose mirror scale was folded into descendants, top-down. */
     readonly mirroredBoneIds?: readonly string[];
-    /** Authored UV mode of each cube the fold baked into per-face rects. */
-    readonly mirroredCubeUv?: Readonly<Record<string, FoldedCubeUv>>;
+    /** Authored UV mode and exact X bounds of each cube the fold rewrote. */
+    readonly mirroredCubes?: Readonly<Record<string, FoldedCube>>;
   };
 }
 
@@ -68,34 +68,36 @@ const deliveryMirroredBoneIds = (adaptation: unknown): readonly string[] => {
   return ids as readonly string[];
 };
 
-const isFoldedCubeUv = (value: unknown): value is FoldedCubeUv => {
+const isFinitePair = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value.every((v: unknown) => typeof v === 'number' && Number.isFinite(v));
+
+const isFoldedCube = (value: unknown): value is FoldedCube => {
   if (typeof value !== 'object' || value === null) return false;
-  const uv = value as Record<string, unknown>;
-  const offset = uv['uvOffset'];
+  const cube = value as Record<string, unknown>;
   return (
-    typeof uv['boxUv'] === 'boolean' &&
-    typeof uv['mirror'] === 'boolean' &&
-    (offset === undefined ||
-      (Array.isArray(offset) &&
-        offset.length === 2 &&
-        offset.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))))
+    typeof cube['boxUv'] === 'boolean' &&
+    typeof cube['mirror'] === 'boolean' &&
+    (cube['uvOffset'] === undefined || isFinitePair(cube['uvOffset'])) &&
+    isFinitePair(cube['spanX'])
   );
 };
 
-/** Fails closed like the bone list: a malformed cube UV record must not pass as canonical. */
-const deliveryMirroredCubeUv = (adaptation: unknown): Readonly<Record<string, FoldedCubeUv>> => {
+/** Fails closed like the bone list: a malformed cube record must not pass as canonical. */
+const deliveryMirroredCubes = (adaptation: unknown): Readonly<Record<string, FoldedCube>> => {
   if (typeof adaptation !== 'object' || adaptation === null) return {};
-  if (!('mirroredCubeUv' in adaptation)) return {};
-  const record = adaptation.mirroredCubeUv;
+  if (!('mirroredCubes' in adaptation)) return {};
+  const record = adaptation.mirroredCubes;
   if (
     typeof record !== 'object' ||
     record === null ||
     Array.isArray(record) ||
-    !Object.values(record).every(isFoldedCubeUv)
+    !Object.values(record).every(isFoldedCube)
   ) {
-    throw new TypeError('deliveryAdaptation.mirroredCubeUv must map cube ids to UV modes.');
+    throw new TypeError('deliveryAdaptation.mirroredCubes must map cube ids to fold records.');
   }
-  return record as Readonly<Record<string, FoldedCubeUv>>;
+  return record as Readonly<Record<string, FoldedCube>>;
 };
 
 const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): ProjectDocument => {
@@ -124,7 +126,7 @@ const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): Pro
   const unmirrored = unbakeMirroredBoneFrames(
     canonical,
     mirrored,
-    deliveryMirroredCubeUv(_deliveryAdaptation),
+    deliveryMirroredCubes(_deliveryAdaptation),
   );
   return translation
     ? {
@@ -286,7 +288,7 @@ export function adaptProjectForExport(
       textures: adapterTextures(mirror.document, adapter.profile),
       deliveryAdaptation: {
         mirroredBoneIds: mirror.bakedBoneIds,
-        ...(Object.keys(mirror.cubeUv).length > 0 ? { mirroredCubeUv: mirror.cubeUv } : {}),
+        ...(Object.keys(mirror.cubes).length > 0 ? { mirroredCubes: mirror.cubes } : {}),
       },
     };
   }

@@ -146,18 +146,16 @@ export const collectBundleArtifacts = (
   let lineageTemplate: Record<string, unknown> | undefined;
   for (const file of bundle.files) {
     if (file.kind === 'blob-copy') throw new BuildFailure('export.unresolved', file.path);
-    if (
-      extractLineage &&
-      file.path === 'ashfox-lineage.json' &&
-      file.kind === 'json' &&
-      isJsonRecord(file.data)
-    ) {
-      lineageTemplate = file.data;
-      continue;
+    if (extractLineage && file.path === 'ashfox-lineage.json' && file.kind === 'json') {
+      const parsed: unknown = JSON.parse(file.text);
+      if (isJsonRecord(parsed)) {
+        lineageTemplate = parsed;
+        continue;
+      }
     }
     files.push({
       path: file.path,
-      bytes: file.kind === 'binary' ? file.data : encodeUtf8(json(file.data)),
+      bytes: file.kind === 'binary' ? file.data : encodeUtf8(`${file.text}\n`),
     });
   }
   appendHooksArtifact(files, targetName, hooks);
