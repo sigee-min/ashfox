@@ -501,8 +501,10 @@ jobs:
     needs: [review-reset, quality, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # markPullRequestReadyForReview rejects GITHUB_TOKEN holding only
+    # pull-requests: write; it also needs contents: write. Scoped to this job.
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
     steps:
       - name: Signal green head
@@ -519,7 +521,13 @@ jobs:
             exit 0
           fi
           if [ "$(gh api "repos/$REPO/pulls/$PR" --jq '.draft')" = true ]; then
-            gh pr ready "$PR" --repo "$REPO"
+            if ! gh pr ready "$PR" --repo "$REPO"; then
+              if [ "$(gh api "repos/$REPO/pulls/$PR" --jq '.draft')" = true ]; then
+                echo "::error::Could not mark PR #$PR ready for review."
+                exit 1
+              fi
+              echo "PR #$PR was marked ready concurrently."
+            fi
           fi
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
           if ! grep -qx 'ready-for-review' <<<"$labels"; then
