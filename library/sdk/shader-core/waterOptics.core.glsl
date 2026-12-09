@@ -93,15 +93,11 @@ float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
   return surfaceAlpha;
 }
 
-// Destination RGB weight for a separable dst * W + premultiplied composite (two blend passes or a
-// dual-source blend). Without a refracted scene colour the undisplaced framebuffer stands in for the
-// bed, so it is attenuated per channel by Beer-Lambert and the unreflected share exactly once; with
-// one the body already carries the transmitted background and the destination is replaced.
-vec3 ashfoxWaterFramebufferTransmit(vec3 transmit, float reflectance, float hasSceneColor) {
-  if (hasSceneColor > 0.5) {
-    return vec3(0.0);
-  }
-  return transmit * (1.0 - saturate(reflectance));
+// Opaque scene composite for a surface written with blending disabled. The shaded surface (its body
+// already carries the RGB Beer-Lambert transmission of the refracted bed) covers the coverage share
+// of the pixel; the undisplaced scene colour captured after opaques shows through the remainder.
+vec3 ashfoxWaterSceneComposite(vec3 surface, vec3 scene, float coverage) {
+  return mix(scene, surface, saturate(coverage));
 }
 
 float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthMeters) {

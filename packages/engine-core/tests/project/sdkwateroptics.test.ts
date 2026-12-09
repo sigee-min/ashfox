@@ -57,12 +57,12 @@ const KERNEL_CALLS = [
   'ashfoxGgxToksvigSpec',
   'ashfoxValueNoise',
 ];
-// Straight-alpha engines blend coverage; Unity composites `dst * transmit + radiance` in two passes.
+// Straight-alpha engines blend coverage; Unity writes one opaque pass over its captured scene colour.
 const STRAIGHT_ALPHA_CALLS = ['ashfoxWaterSurfaceAlpha', 'ashfoxWaterCompositeAlpha'];
 const ENGINE_KERNEL_CALLS: Record<(typeof WATER_SHADERS)[number][1], readonly string[]> = {
   glsl: STRAIGHT_ALPHA_CALLS,
   gdshader: STRAIGHT_ALPHA_CALLS,
-  hlsl: ['ashfoxWaterFramebufferTransmit'],
+  hlsl: ['ashfoxWaterSceneComposite'],
 };
 
 // 1. Byte-for-byte generated noise + waterOptics blocks and kernel consumption in all three engines.
@@ -246,30 +246,16 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(
     unity,
-    /float3 sceneBed = hasSceneColor > 0\.5 \? tex2D\(_CameraOpaqueTexture, safeRefrUv\)\.rgb : float3\(0\.0, 0\.0, 0\.0\);\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
+    /float3 sceneBed = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(safeRefrUv, sceneSource\) : shallowScatter \* waterIrrad;\s*float3 sceneBehind = hasSceneColor > 0\.5 \? ashfoxWaterSceneSample\(screenUv, sceneSource\) : sceneBed;\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
   );
   assert.match(
     unity,
-    /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, 1\.0, 1\.0\);\s*float3 dstTransmit = ashfoxWaterFramebufferTransmit\(transmit, reflWeight, hasSceneColor\);/,
+    /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, 1\.0, 1\.0\);/,
   );
-  // Every framebuffer-covering layer scales the destination weight with the radiance it replaces.
-  assert.match(
-    unity,
-    /col = lerp\(col, float3\(ASHFOX_FOAM_RGB\), foamCover\);\s*dstTransmit \*= 1\.0 - foamCover;/,
-  );
-  assert.match(
-    unity,
-    /col = lerp\(col, uwFinal, _UnderwaterFactor\);\s*dstTransmit \*= 1\.0 - _UnderwaterFactor;/,
-  );
-  assert.match(
-    unity,
-    /col = lerp\(col, i\.vAshfoxAerial\.rgb, i\.vAshfoxAerial\.a\);\s*dstTransmit \*= 1\.0 - i\.vAshfoxAerial\.a;/,
-  );
-  assert.match(
-    unity,
-    /o\.radiance = col \* alpha;\s*o\.transmit = dstTransmit \* alpha \+ \(1\.0 - alpha\);/,
-  );
-  assert.doesNotMatch(unity, /Blend SrcAlpha OneMinusSrcAlpha/, 'no scalar straight-alpha blend');
+  assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
+  // Hard cut: no framebuffer multiply/add passes, destination weight or scalar straight alpha.
+  assert.doesNotMatch(unity, /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Off/);
+  assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.doesNotMatch(unity, /\bsurfaceAlpha\b|\bcascadeSheetAlpha\b/);
   assert.match(unity, /float effNdotV = lerp\(dot\(N, V\), max\(dot\(N, V\), 0\.42\), isVert\);/);
 
@@ -308,10 +294,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   ] as const) {
     assert.match(apply, new RegExp(`m\\.${setter}\\("${prop}", ${field}\\)`), `${prop} bound`);
   }
-  assert.match(
-    apply,
-    /m\.SetFloat\("_HasOpaqueTex", RenderPipelineFlag\("supportsCameraOpaqueTexture"\)\)/,
-  );
+  assert.match(apply, /m\.SetFloat\("_HasOpaqueTex", WaterSceneColorFlag\(\)\)/);
   assert.match(
     apply,
     /m\.SetFloat\("_HasDepthTex", RenderPipelineFlag\("supportsCameraDepthTexture"\)\)/,
@@ -332,111 +315,153 @@ for (const [rel, dialect] of WATER_SHADERS) {
   }
 }
 
-// 8. Unity final composite (#499): kernel arithmetic through the shipped pass blend states.
+// 8. Unity final composite (#499): one opaque forward pass after opaques over the captured scene.
 {
+  const unityWater = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  const subShaders = unityWater.split(/\n {4}SubShader\n/).slice(1);
+  assert.equal(subShaders.length, 2, 'URP and Built-in SubShaders');
+  const states = subShaders.map((sub) => {
+    assert.match(sub, /"Queue"="Transparent"/, 'drawn after opaques');
+    const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => m[0]);
+    assert.equal(passes.length, 1, 'one forward pass');
+    const pass = passes[0]!;
+    for (const state of ['Blend Off', 'ZWrite On', 'Cull Back'])
+      assert.match(pass, new RegExp(state));
+    return {
+      urp: /"RenderPipeline"="UniversalPipeline"/.test(sub),
+      lightMode: /"LightMode"="(\w+)"/.exec(pass)?.[1],
+      frag: /#pragma fragment (\w+)/.exec(pass)?.[1],
+      grab: /GrabPass \{ "(\w+)" \}\s*Pass/.exec(sub)?.[1],
+      blendOff: /Blend Off/.test(pass),
+      zWrite: /ZWrite On/.test(pass),
+    };
+  });
+  assert.deepEqual(
+    states.map(({ urp, lightMode, frag, grab }) => ({
+      urp,
+      lightMode,
+      frag,
+      grab,
+    })),
+    [
+      {
+        urp: true,
+        lightMode: 'UniversalForward',
+        frag: 'fragUrp',
+        grab: undefined,
+      },
+      {
+        urp: false,
+        lightMode: undefined,
+        frag: 'fragBuiltin',
+        grab: '_AshfoxWaterGrab',
+      },
+    ],
+  );
+  const sourceOf = new Map(
+    [
+      ...unityWater.matchAll(
+        /float4 (\w+)\(v2f i\) : SV_Target \{ return float4\(ashfoxWaterShade\(i, ([^;]+)\), 1\.0\); \}/g,
+      ),
+    ].map((m) => [m[1]!, m[2]!]),
+  );
+  assert.equal(
+    sourceOf.get('fragUrp'),
+    'step(0.5, _HasOpaqueTex)',
+    'URP samples the opaque texture',
+  );
+  assert.equal(sourceOf.get('fragBuiltin'), '2.0', 'Built-in samples the named GrabPass');
+  assert.match(
+    unityWater,
+    /if \(sceneSource > 1\.5\) \{[\s\S]*?tex2Dlod\(_AshfoxWaterGrab, [\s\S]*?\}\s*return tex2Dlod\(_CameraOpaqueTexture, /,
+  );
+
+  // Kernel arithmetic of the shipped composite at 2 m chromatic optical depth.
   const optics = coreSource('waterOptics');
   const vec = (value: GlslValue): readonly number[] => value as readonly number[];
   const close = (actual: readonly number[], expected: readonly number[], label: string) =>
     actual.forEach((x, i) => assert.ok(Math.abs(x - expected[i]!) < 1e-9, `${label}: ${actual}`));
-  const displacedBed = [0.8, 0.5, 0.2];
-  const undisplacedBed = [0.1, 0.9, 0.6];
-  // Nonzero optical depth (2 m) with chromatic extinction.
   const transmit = vec(evaluateKernel(optics, 'ashfoxBeerLambert', [[0.45, 0.09, 0.05], 2]));
   const inScatter = [0.02, 0.05, 0.06];
   const reflSky = [0.5, 0.6, 0.7];
-  // Unity (#499): replay the shipped shader's own passes, in URP draw order (SRPDefaultUnlit then
-  // UniversalForward) and in the fallback SubShader's source order, as `dst = src * S + dst * D`.
-  // Without _CameraOpaqueTexture (_HasOpaqueTex = 0, its default) the undisplaced framebuffer gets
-  // per-channel Beer-Lambert exactly once; with it the displaced bed is refracted into the body.
-  const unityWater = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
-  const layerOf = new Map(
-    [
-      ...unityWater.matchAll(
-        /float4 (\w+)\(v2f i\) : SV_Target \{ return float4\(ashfoxWaterShade\(i\)\.(\w+), 1\.0\); \}/g,
-      ),
-    ].map((m) => [m[1]!, m[2]! as 'radiance' | 'transmit']),
-  );
-  assert.deepEqual([...layerOf.values()].sort(), ['radiance', 'transmit']);
-  const subShaders = unityWater.split(/\n {4}SubShader\n/).slice(1);
-  assert.equal(subShaders.length, 2, 'URP and fallback SubShaders');
-  const lightModeOrder = ['SRPDefaultUnlit', 'UniversalForward'];
-  const factor = (name: string, src: readonly number[]) =>
-    ({ Zero: [0, 0, 0], One: [1, 1, 1], SrcColor: [...src] })[name]!;
-  const pipelines = subShaders.map((sub) => {
-    const urpTagged = /"RenderPipeline"="UniversalPipeline"/.test(sub);
-    const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => {
-      const blend = /Blend (\w+) (\w+), Zero One/.exec(m[0]);
-      const frag = /#pragma fragment (\w+)/.exec(m[0]);
-      const lightMode = /"LightMode"="(\w+)"/.exec(m[0])?.[1];
-      assert.ok(blend && frag && layerOf.has(frag[1]!), 'pass blend state and fragment');
-      assert.equal(lightMode !== undefined, urpTagged, 'only the URP SubShader tags LightMode');
-      return { src: blend[1]!, dst: blend[2]!, layer: layerOf.get(frag[1]!)!, lightMode };
-    });
-    assert.equal(passes.length, 2);
-    return urpTagged
-      ? passes.sort(
-          (a, b) => lightModeOrder.indexOf(a.lightMode!) - lightModeOrder.indexOf(b.lightMode!),
-        )
-      : passes;
-  });
-  const unityPixel = (
-    pipeline: (typeof pipelines)[number],
-    bed: number[],
+  const shade = (
+    bed: readonly number[],
+    behind: readonly number[],
     f: number,
-    hasOpaqueTex: number,
-    fb: readonly number[],
+    coverage: number,
   ) => {
     const body = vec(
-      evaluateKernel(optics, 'ashfoxBeerLambertBody', [
-        hasOpaqueTex > 0.5 ? bed : [0, 0, 0],
-        inScatter,
-        [...transmit],
-      ]),
+      evaluateKernel(optics, 'ashfoxBeerLambertBody', [[...bed], inScatter, [...transmit]]),
     );
-    const layers = {
-      radiance: vec(
-        evaluateKernel(optics, 'ashfoxWaterComposite', [
-          [...body],
-          reflSky,
-          [...transmit],
-          f,
-          1,
-          1,
-        ]),
-      ),
-      transmit: vec(
-        evaluateKernel(optics, 'ashfoxWaterFramebufferTransmit', [[...transmit], f, hasOpaqueTex]),
-      ),
-    };
-    return pipeline.reduce((dst, pass) => {
-      const s = layers[pass.layer];
-      const sf = factor(pass.src, s);
-      const df = factor(pass.dst, s);
-      return dst.map((d, i) => s[i]! * sf[i]! + d * df[i]!);
-    }, fb);
+    const col = vec(
+      evaluateKernel(optics, 'ashfoxWaterComposite', [[...body], reflSky, [...transmit], f, 1, 1]),
+    );
+    return vec(
+      evaluateKernel(optics, 'ashfoxWaterSceneComposite', [[...col], [...behind], coverage]),
+    );
   };
-  for (const pipeline of pipelines) {
-    for (const f of [0, 0.02, 0.4, 0.96]) {
-      const exact = (bed: readonly number[]) =>
-        bed.map(
-          (b, i) =>
-            (b * transmit[i]! + inScatter[i]! * (1 - transmit[i]!)) * (1 - f) + reflSky[i]! * f,
-        );
-      close(
-        unityPixel(pipeline, displacedBed, f, 0, undisplacedBed),
-        exact(undisplacedBed),
-        `Unity no opaque texture F=${f}: RGB Beer-Lambert once over the framebuffer`,
+  const exact = (bed: readonly number[], f: number) =>
+    bed.map(
+      (b, i) => (b * transmit[i]! + inScatter[i]! * (1 - transmit[i]!)) * (1 - f) + reflSky[i]! * f,
+    );
+  const displacedBed = [0.8, 0.5, 0.2];
+  const undisplacedBed = [0.1, 0.9, 0.6];
+  for (const f of [0, 0.02, 0.4, 0.96]) {
+    close(shade(displacedBed, undisplacedBed, f, 1), exact(displacedBed, f), `scene F=${f}`);
+    // Missing scene colour: the opaque lit bed colour composites through the same exact kernel.
+    const litBed = [0.04, 0.12, 0.1];
+    close(shade(litBed, litBed, f, 1), exact(litBed, f), `opaque bed F=${f}`);
+  }
+  const partial = shade(displacedBed, undisplacedBed, 0.4, 0.6);
+  close(
+    partial,
+    exact(displacedBed, 0.4).map((c, i) => c * 0.6 + undisplacedBed[i]! * 0.4),
+    'underwater coverage reveals the undisplaced scene',
+  );
+  const white = shade([1, 1, 1], [1, 1, 1], 0, 1);
+  assert.ok(white[0]! < white[2]! - 0.1, `per-channel extinction, not a scalar: ${white}`);
+
+  // Overlap: nearer and farther water surfaces over one opaque pixel, drawn in either order through
+  // the parsed blend/depth state. The scene is captured before water, so the closest surface wins.
+  const near = { z: 0.3, rgb: shade(displacedBed, undisplacedBed, 0.4, 1) };
+  const far = { z: 0.7, rgb: shade(undisplacedBed, undisplacedBed, 0.02, 1) };
+  for (const state of states) {
+    for (const order of [
+      [near, far],
+      [far, near],
+    ]) {
+      const px = order.reduce(
+        (acc, draw) =>
+          draw.z <= acc.z
+            ? {
+                z: state.zWrite ? draw.z : acc.z,
+                rgb: state.blendOff ? draw.rgb : acc.rgb,
+              }
+            : acc,
+        { z: 1, rgb: undisplacedBed as readonly number[] },
       );
-      close(
-        unityPixel(pipeline, displacedBed, f, 1, undisplacedBed),
-        exact(displacedBed),
-        `Unity opaque texture F=${f}: RGB Beer-Lambert once over the displaced bed`,
-      );
+      close(px.rgb, near.rgb, `${state.frag} closest water surface wins`);
     }
   }
-  const noOpaque = unityPixel(pipelines[0]!, displacedBed, 0, 0, [1, 1, 1]);
-  assert.ok(
-    noOpaque[0]! < noOpaque[2]! - 0.1,
-    `no-opaque framebuffer keeps chromatic extinction: ${noOpaque}`,
+}
+
+// 9. Unity requests the URP camera opaque texture and degrades once, loudly, when it is missing.
+{
+  const cs = readRepo('library/sdk/unity/v6/AshfoxRuntime.cs');
+  const body = (name: string): string => {
+    const start = cs.search(new RegExp(`private (?:static )?\\w+ ${name}\\(\\)`));
+    assert.ok(start > 0, `${name} declared`);
+    return cs.slice(start, cs.indexOf('\n        }\n', start));
+  };
+  const flag = body('WaterSceneColorFlag');
+  assert.match(flag, /currentRenderPipeline == null\) return 1f;/, 'Built-in uses the GrabPass');
+  assert.match(
+    flag,
+    /if \(configured < 0 && !_waterSceneColorWarned\)\s*\{\s*_waterSceneColorWarned = true;\s*Debug\.LogWarning\("Ashfox: water needs the URP camera opaque texture/,
   );
+  assert.equal(flag.match(/Debug\.Log/g)?.length, 1, 'one diagnostic');
+  const require = body('RequireUrpCameraColorTextures');
+  assert.match(require, /GetProperty\("requiresColorTexture"\)/);
+  assert.match(require, /prop\.SetValue\(data, true\);/);
+  assert.match(require, /var cams = new Camera\[count\];\s*count = Camera\.GetAllCameras\(cams\);/);
 }

@@ -26,10 +26,10 @@ Shader "Ashfox/WorldWater"
         _HasDepthTex ("Use Camera Depth", Float) = 0
         _HasOpaqueTex ("Use Camera Opaque Color", Float) = 0
     }
-            // Shared by every pass below. The surface composites as `dst * transmit + radiance`: a
-            // multiplicative pass applies the per-channel Beer-Lambert weight to the framebuffer and an
-            // additive pass adds the premultiplied surface radiance, so RGB transmission is exact even
-            // without _CameraOpaqueTexture (straight alpha could only apply one scalar to every channel).
+            // Shared by both SubShaders. The surface is one opaque forward pass drawn after opaques: it
+            // samples the scene colour captured behind it (URP camera opaque texture or the Built-in named
+            // GrabPass), refracts it through RGB Beer-Lambert once and writes the final colour with blending
+            // disabled and depth written, so the closest water surface wins wherever surfaces overlap.
             HLSLINCLUDE
             #include "UnityCG.cginc"
             // @ashfox:tuning
@@ -38,6 +38,7 @@ Shader "Ashfox/WorldWater"
             sampler2D _ReflectionTex;
             sampler2D _CameraDepthTexture;
             sampler2D _CameraOpaqueTexture;
+            sampler2D _AshfoxWaterGrab;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _RippleMap_ST;
@@ -261,15 +262,11 @@ Shader "Ashfox/WorldWater"
               return surfaceAlpha;
             }
 
-            // Destination RGB weight for a separable dst * W + premultiplied composite (two blend passes or a
-            // dual-source blend). Without a refracted scene colour the undisplaced framebuffer stands in for the
-            // bed, so it is attenuated per channel by Beer-Lambert and the unreflected share exactly once; with
-            // one the body already carries the transmitted background and the destination is replaced.
-            float3 ashfoxWaterFramebufferTransmit(float3 transmit, float reflectance, float hasSceneColor) {
-              if (hasSceneColor > 0.5) {
-                return float3(0.0);
-              }
-              return transmit * (1.0 - saturate(reflectance));
+            // Opaque scene composite for a surface written with blending disabled. The shaded surface (its body
+            // already carries the RGB Beer-Lambert transmission of the refracted bed) covers the coverage share
+            // of the pixel; the undisplaced scene colour captured after opaques shows through the remainder.
+            float3 ashfoxWaterSceneComposite(float3 surface, float3 scene, float coverage) {
+              return lerp(scene, surface, saturate(coverage));
             }
 
             float ashfoxWaterCaustics(float2 worldXZ, float time, float strength, float depthMeters) {
@@ -438,13 +435,23 @@ Shader "Ashfox/WorldWater"
                 return reflCol;
             }
 
-            struct AshfoxWaterLayers
+            // Scene colour captured after opaques: source 2 = Built-in named GrabPass, otherwise the URP
+            // camera opaque texture. Neither has mips, so an explicit LOD keeps the branch gradient-free.
+            float3 ashfoxWaterSceneSample(float2 screenUv, float sceneSource)
             {
-                float3 radiance;
-                float3 transmit;
-            };
+                if (sceneSource > 1.5) {
+                    float2 grabUv = screenUv;
+            #if UNITY_UV_STARTS_AT_TOP
+                    if (_ProjectionParams.x > 0.0) grabUv.y = 1.0 - grabUv.y;
+            #endif
+                    return tex2Dlod(_AshfoxWaterGrab, float4(grabUv, 0.0, 0.0)).rgb;
+                }
+                return tex2Dlod(_CameraOpaqueTexture, float4(screenUv, 0.0, 0.0)).rgb;
+            }
 
-            AshfoxWaterLayers ashfoxWaterShade(v2f i)
+            // sceneSource: 0 = no captured scene colour (opaque bed-colour composite), 1 = URP camera
+            // opaque texture, 2 = Built-in named GrabPass. Returns the final opaque pixel colour.
+            float3 ashfoxWaterShade(v2f i, float sceneSource)
             {
                 float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
                 float3 surfN = normalize(i.worldNormal);
@@ -485,9 +492,9 @@ Shader "Ashfox/WorldWater"
                     safeRefrUv = validRefr ? refrUv : screenUv;
                     depth = max(0.0, (validRefr ? refrSceneZ : sceneZ) - i.screenPos.w);
                 }
-                // URP opaque texture: refract the displaced bed into the body. Without it the undisplaced
-                // framebuffer is the bed, attenuated per channel by the multiplicative pass.
-                float hasSceneColor = step(0.5, _HasOpaqueTex);
+                // Refract the captured scene into the body. Without a capture (URP camera opaque texture
+                // unavailable; the runtime logs it once) the bed is an opaque lit scatter-albedo colour.
+                float hasSceneColor = step(0.5, sceneSource);
 
                 float uwClarity = saturate(_UnderwaterClarity);
                 float marine = saturate(i.marine);
@@ -500,7 +507,8 @@ Shader "Ashfox/WorldWater"
                 float3 shallowScatter = float3(ASHFOX_WATER_SHALLOW_SCATTER_RGB) * _ShallowColor.rgb;
                 float3 deepScatter = float3(ASHFOX_WATER_DEEP_SCATTER_RGB) * _DeepColor.rgb;
                 float3 inScatter = ashfoxWaterInScatter(shallowScatter, deepScatter, waterIrrad, transmit);
-                float3 sceneBed = hasSceneColor > 0.5 ? tex2D(_CameraOpaqueTexture, safeRefrUv).rgb : float3(0.0, 0.0, 0.0);
+                float3 sceneBed = hasSceneColor > 0.5 ? ashfoxWaterSceneSample(safeRefrUv, sceneSource) : shallowScatter * waterIrrad;
+                float3 sceneBehind = hasSceneColor > 0.5 ? ashfoxWaterSceneSample(screenUv, sceneSource) : sceneBed;
                 float3 body = ashfoxBeerLambertBody(sceneBed, inScatter, transmit);
 
                 float flowSpd = length(i.flow);
@@ -538,10 +546,9 @@ Shader "Ashfox/WorldWater"
                 }
 
                 float reflWeight = fresnel * reflAccess;
-                // Premultiplied surface radiance (the body holds no framebuffer term without scene colour) and
-                // the framebuffer's RGB weight; together they apply Beer-Lambert exactly once in either mode.
+                // The body carries the bed's RGB Beer-Lambert transmission, so the surface is opaque and
+                // transmission is applied exactly once; there is no framebuffer term to blend.
                 float3 col = ashfoxWaterComposite(body, reflCol, transmit, reflWeight, 1.0, 1.0);
-                float3 dstTransmit = ashfoxWaterFramebufferTransmit(transmit, reflWeight, hasSceneColor);
 
                 float spec = ashfoxGgxToksvigSpec(NSparkle, V, L, ASHFOX_WATER_ROUGHNESS, dist, float2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
                 col += sunIrrad * spec * fresnel;
@@ -579,7 +586,6 @@ Shader "Ashfox/WorldWater"
                 float fallWisp = saturate(fallFoam * foamScale) * 0.14;
                 float foamCover = saturate(max(surfaceFoam * 0.68, fallWisp));
                 col = lerp(col, float3(ASHFOX_FOAM_RGB), foamCover);
-                dstTransmit *= 1.0 - foamCover;
                 float alpha = 1.0;
 
                 if (_UnderwaterFactor > 0.001) {
@@ -593,11 +599,9 @@ Shader "Ashfox/WorldWater"
                     float3 uwAtten = exp(-dist * float3(ASHFOX_UW_EXT_RGB) * lerp(1.4, 0.6, uwClarity));
                     float3 uwFinal = lerp(float3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);
                     col = lerp(col, uwFinal, _UnderwaterFactor);
-                    dstTransmit *= 1.0 - _UnderwaterFactor;
                     alpha = lerp(alpha, lerp(0.94, 0.52, winMask), _UnderwaterFactor);
                 } else {
                     col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
-                    dstTransmit *= 1.0 - i.vAshfoxAerial.a;
                 }
 
                 float lum = max(dot(col, float3(0.2126, 0.7152, 0.0722)), 0.0001);
@@ -606,44 +610,30 @@ Shader "Ashfox/WorldWater"
                     float sp = ASHFOX_BLOOM_SAFE_MAX_LUM - 0.78;
                     col *= (0.78 + sp * (ex / (ex + sp))) / lum;
                 }
-                AshfoxWaterLayers o;
-                o.radiance = col * alpha;
-                o.transmit = dstTransmit * alpha + (1.0 - alpha);
-                return o;
+                return ashfoxWaterSceneComposite(col, sceneBehind, alpha);
             }
 
-            float4 fragTransmit(v2f i) : SV_Target { return float4(ashfoxWaterShade(i).transmit, 1.0); }
-            float4 fragRadiance(v2f i) : SV_Target { return float4(ashfoxWaterShade(i).radiance, 1.0); }
+            float4 fragUrp(v2f i) : SV_Target { return float4(ashfoxWaterShade(i, step(0.5, _HasOpaqueTex)), 1.0); }
+            float4 fragBuiltin(v2f i) : SV_Target { return float4(ashfoxWaterShade(i, 2.0), 1.0); }
             ENDHLSL
 
-    // URP draws SRPDefaultUnlit before UniversalForward for each renderer, so the framebuffer is
-    // attenuated before the surface radiance is added. The fallback SubShader runs both in order.
+    // One opaque forward pass per SubShader, queued after opaques so the scene colour excludes water.
+    // URP samples the camera opaque texture (the runtime requests it per camera); Built-in captures the
+    // scene once per frame through the named GrabPass before the first water surface draws.
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
-        ZWrite Off
-        Cull Off
 
         Pass
         {
-            Name "AshfoxWaterTransmit"
-            Tags { "LightMode"="SRPDefaultUnlit" }
-            Blend Zero SrcColor, Zero One
-            HLSLPROGRAM
-            #pragma vertex vert
-            #pragma fragment fragTransmit
-            #pragma multi_compile_instancing
-            ENDHLSL
-        }
-
-        Pass
-        {
-            Name "AshfoxWaterRadiance"
+            Name "AshfoxWater"
             Tags { "LightMode"="UniversalForward" }
-            Blend One One, Zero One
+            Blend Off
+            ZWrite On
+            Cull Back
             HLSLPROGRAM
             #pragma vertex vert
-            #pragma fragment fragRadiance
+            #pragma fragment fragUrp
             #pragma multi_compile_instancing
             ENDHLSL
         }
@@ -652,27 +642,18 @@ Shader "Ashfox/WorldWater"
     SubShader
     {
         Tags { "Queue"="Transparent" "RenderType"="Transparent" }
-        ZWrite Off
-        Cull Off
+
+        GrabPass { "_AshfoxWaterGrab" }
 
         Pass
         {
-            Name "AshfoxWaterTransmit"
-            Blend Zero SrcColor, Zero One
+            Name "AshfoxWater"
+            Blend Off
+            ZWrite On
+            Cull Back
             HLSLPROGRAM
             #pragma vertex vert
-            #pragma fragment fragTransmit
-            #pragma multi_compile_instancing
-            ENDHLSL
-        }
-
-        Pass
-        {
-            Name "AshfoxWaterRadiance"
-            Blend One One, Zero One
-            HLSLPROGRAM
-            #pragma vertex vert
-            #pragma fragment fragRadiance
+            #pragma fragment fragBuiltin
             #pragma multi_compile_instancing
             ENDHLSL
         }
