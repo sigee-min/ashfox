@@ -6,6 +6,7 @@ import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
 import {
   WORLD_AERIAL_FRAG_BODY,
   WORLD_AERIAL_VERT_BODY,
+  WORLD_AERIAL_VERT_PARS,
   WORLD_FLORA_FADE_FRAG_BODY,
   WORLD_FLORA_FADE_VERT_BODY,
   WORLD_SKY_FRAGMENT_GLSL,
@@ -35,7 +36,8 @@ const MANIFEST: SdkManifestInput = {
 // 1. Vertex-hoisted Aerial Perspective (`vAshfoxAerial`) across all 3 engines
 {
   assert.match(WORLD_AERIAL_VERT_BODY, /vAshfoxAerial\s*=/);
-  assert.match(WORLD_AERIAL_VERT_BODY, /m8\s*\*\s*m8\s*\*\s*m8/);
+  assert.match(WORLD_AERIAL_VERT_PARS, /m8\s*\*\s*m8\s*\*\s*m8/);
+  assert.match(WORLD_AERIAL_VERT_BODY, /ashfoxAerialMiePhase\(/);
   assert.equal(/\b(?:length|exp|pow)\s*\(/.test(WORLD_AERIAL_FRAG_BODY), false);
   assert.match(
     WORLD_AERIAL_FRAG_BODY,
@@ -267,6 +269,57 @@ const MANIFEST: SdkManifestInput = {
     true,
     'godot runtime applies cached aerial uniforms in stage update and material tracking',
   );
+}
+
+// 7. Sky & terrain-array shader-core adoption (#356): shared math lives only inside generated blocks
+{
+  const outsideBlocks = (src: string): string =>
+    src.replace(/\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g, '');
+  const blocks = (src: string): string[] =>
+    [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
+  const skies = [
+    ['three', 'library/sdk/three/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
+    ['godot', 'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
+    ['unity', 'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
+  ] as const;
+  for (const [name, rel, horizon] of skies) {
+    const src = readRepo(rel);
+    const host = outsideBlocks(src);
+    assert.deepEqual(blocks(src), ['noise', 'sky'], `${name} sky adopts noise + sky blocks`);
+    assert.equal(
+      /hg_?[pP]hase\s*\(|skyLum|cloudDay|cloud_?[tT]op/.test(host.replace(/ashfoxHgPhase/g, '')),
+      false,
+    );
+    assert.equal(
+      /ashfoxFbm2\s*\(|ashfoxValueNoise\s*\(/.test(host),
+      false,
+      `${name} sky keeps 0 fbm calls`,
+    );
+    const call = new RegExp(`ashfoxEvalCloudLayers\\([^;]*\\b${horizon.replace('.', '\\.')},`);
+    assert.match(host, call, `${name} sky darkens night clouds from the horizon luminance`);
+  }
+  const terrains = [
+    ['three', 'library/sdk/three/v185/shaders/worldPom.glsl', ['terrainPom']],
+    ['three-aerial', 'library/sdk/three/v185/shaders/worldAerial.glsl', ['aerial']],
+    ['godot', 'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader', ['terrainPom', 'aerial']],
+    [
+      'unity',
+      'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader',
+      ['terrainPom', 'aerial'],
+    ],
+  ] as const;
+  for (const [name, rel, expected] of terrains) {
+    const src = readRepo(rel);
+    const host = outsideBlocks(src);
+    assert.deepEqual(blocks(src), [...expected], `${name} adopts ${expected.join(' + ')}`);
+    assert.equal(
+      /ashfox_?[cC]ell_?[hH]ash\s*\(|ashfox_?[sS]mooth_?[nN]oise\s*\(|0\.0024, 0\.0034|m4 \* 0\.42/.test(
+        host,
+      ),
+      false,
+      `${name} keeps no duplicated macro-noise or aerial bodies outside markers`,
+    );
+  }
 }
 
 console.log('sdkshader5x: frequency-domain shader law, cloud LUT, and Unity CBuffer verified');

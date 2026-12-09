@@ -37,6 +37,7 @@ export const buildUnitySkyHlslDefines = (): string =>
     ['ASHFOX_CLOUD_SPEED2_X', f(A.cloudSpeedX * 1.45)],
     ['ASHFOX_CLOUD_SPEED2_Z', f(A.cloudSpeedZ * 0.8)],
     ['ASHFOX_CLOUD_WARM_TOP_MIX', f(A.cloudWarmTopMix)],
+    ['ASHFOX_CLOUD_SHADE_MIX', f(A.cloudShadeMix)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MIN', f(A.cloudHorizonFadeMin)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MAX', f(A.cloudHorizonFadeMax)],
     ['ASHFOX_CLOUD_DENSITY_OPACITY', f(A.cloudDensityOpacity)],

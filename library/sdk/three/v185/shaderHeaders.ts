@@ -1,4 +1,20 @@
-import type { AshfoxAtmoTuningSpec, AshfoxWaterTuningSpec } from './tuning';
+import {
+  SDK_DEFAULT_ATMO_TUNING,
+  type AshfoxAtmoTuningInput,
+  type AshfoxAtmoTuningSpec,
+  type AshfoxWaterTuningSpec,
+} from './tuning';
+
+/**
+ * Normalizes caller tuning to the full spec. Legacy objects without
+ * `cloudShadeMix` take the canonical default; explicit values are preserved.
+ */
+export function normalizeAshfoxAtmoTuning(
+  input: AshfoxAtmoTuningInput = SDK_DEFAULT_ATMO_TUNING,
+): AshfoxAtmoTuningSpec {
+  if (typeof input.cloudShadeMix === 'number') return input as AshfoxAtmoTuningSpec;
+  return { ...input, cloudShadeMix: SDK_DEFAULT_ATMO_TUNING.cloudShadeMix };
+}
 
 function fmtFloat(value: number): string {
   return Number.isInteger(value) ? `${value}.0` : String(value);
@@ -12,7 +28,8 @@ function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
 
-export function buildSkyTuningHeader(atmo: AshfoxAtmoTuningSpec): string {
+export function buildSkyTuningHeader(input: AshfoxAtmoTuningInput): string {
+  const atmo = normalizeAshfoxAtmoTuning(input);
   return defineBlock([
     ['ASHFOX_RAYLEIGH_ZENITH_POWER', fmtFloat(atmo.rayleighZenithPower)],
     ['ASHFOX_HORIZON_HAZE_FALLOFF', fmtFloat(atmo.horizonHazeFalloff)],
@@ -30,6 +47,7 @@ export function buildSkyTuningHeader(atmo: AshfoxAtmoTuningSpec): string {
     ['ASHFOX_CLOUD_SPEED2_X', fmtFloat(atmo.cloudSpeedX * 1.45)],
     ['ASHFOX_CLOUD_SPEED2_Z', fmtFloat(atmo.cloudSpeedZ * 0.8)],
     ['ASHFOX_CLOUD_WARM_TOP_MIX', fmtFloat(atmo.cloudWarmTopMix)],
+    ['ASHFOX_CLOUD_SHADE_MIX', fmtFloat(atmo.cloudShadeMix)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MIN', fmtFloat(atmo.cloudHorizonFadeMin)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MAX', fmtFloat(atmo.cloudHorizonFadeMax)],
     ['ASHFOX_CLOUD_DENSITY_OPACITY', fmtFloat(atmo.cloudDensityOpacity)],

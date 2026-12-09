@@ -1,6 +1,6 @@
-// Terrain macro variation helpers shared by POM and non-POM terrain paths.
-float ashfoxCellHash(vec2 cell) {
-  return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+// Terrain macro variation: vertex-hoisted 24m/96m value noise shared by every terrain-array path.
+float ashfoxCellHash(vec2 c) {
+  return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
 float ashfoxSmoothNoise(vec2 p) {
@@ -14,11 +14,8 @@ float ashfoxSmoothNoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-vec3 ashfoxMacroVariation(vec3 albedo, vec2 worldXZ, float strength) {
-  float n = ashfoxSmoothNoise(worldXZ * 0.045) * 0.65 + ashfoxSmoothNoise(worldXZ * 0.17) * 0.35;
-  return albedo * (1.0 + (n - 0.5) * 2.0 * strength);
-}
-
-float ashfoxMacroHeightBias(vec2 worldXZ, float scale) {
-  return ashfoxSmoothNoise(worldXZ * scale) - 0.5;
+float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
+  float m24 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
+  float m96 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
+  return clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
 }

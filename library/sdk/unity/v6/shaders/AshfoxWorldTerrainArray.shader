@@ -74,13 +74,56 @@ Shader "Ashfox/WorldTerrainArray"
                 return clamp(exp(-minD / 11.0), 0.03, 1.0);
             }
 
-            float ashfoxCellHash(float2 c) { return frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453123); }
-            float ashfoxSmoothNoise(float2 p)
-            {
-                float2 i = floor(p); float2 fr = frac(p);
-                float2 u = fr * fr * (3.0 - 2.0 * fr);
-                return lerp(lerp(ashfoxCellHash(i), ashfoxCellHash(i + float2(1.0, 0.0)), u.x), lerp(ashfoxCellHash(i + float2(0.0, 1.0)), ashfoxCellHash(i + float2(1.0, 1.0)), u.x), u.y);
+            // @ashfox:generated-start terrainPom
+            // Generated from library/sdk/shader-core/terrainPom.core.glsl (hlsl); do not edit.
+            // Terrain macro variation: vertex-hoisted 24m/96m value noise shared by every terrain-array path.
+            float ashfoxCellHash(float2 c) {
+              return frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453123);
             }
+
+            float ashfoxSmoothNoise(float2 p) {
+              float2 i = floor(p);
+              float2 f = frac(p);
+              float2 u = f * f * (3.0 - 2.0 * f);
+              float a = ashfoxCellHash(i);
+              float b = ashfoxCellHash(i + float2(1.0, 0.0));
+              float c = ashfoxCellHash(i + float2(0.0, 1.0));
+              float d = ashfoxCellHash(i + float2(1.0, 1.0));
+              return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float ashfoxMacroValue(float3 worldPos, float2 macroScales) {
+              float m24 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
+              float m96 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
+              return clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+            }
+            // @ashfox:generated-end terrainPom
+
+            // @ashfox:generated-start aerial
+            // Generated from library/sdk/shader-core/aerial.core.glsl (hlsl); do not edit.
+            // Aerial perspective. Sky access is cave-only: it darkens aerial haze, never gates rain.
+            float ashfoxAerialMiePhase(float sunDot) {
+              float m2 = sunDot * sunDot;
+              float m4 = m2 * m2;
+              float m8 = m4 * m4;
+              return m4 * 0.42 + m8 * m8 * m8 * 0.38;
+            }
+
+            float ashfoxAerialSubMix(float skyAccess, float cameraSubterranean) {
+              return saturate(max(1.0 - skyAccess, cameraSubterranean * 0.85));
+            }
+
+            float3 ashfoxAerialSubShadow(float3 scatter, float subMix) {
+              return lerp(scatter, float3(0.0024, 0.0034, 0.0056), subMix);
+            }
+
+            // Terrain-array mid/far scatter palette (Godot 4, Unity 6) with the sun Mie lobe.
+            float3 ashfoxAerialTerrainScatter(float3 zenith, float3 horizon, float3 fogColor, float3 sunColor, float sunDot, float farMix) {
+              float3 midSteel = lerp(zenith * 1.12, lerp(float3(0.46, 0.62, 0.82), horizon, 0.28), 0.54);
+              float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), horizon, 0.65), fogColor, 0.42);
+              return lerp(midSteel, farHaze, farMix) + sunColor * ashfoxAerialMiePhase(sunDot) * 0.28 * farMix;
+            }
+            // @ashfox:generated-end aerial
 
             struct appdata
             {
@@ -135,9 +178,7 @@ Shader "Ashfox/WorldTerrainArray"
                 o.camDist = dist;
                 float3 wv = camVec / max(dist, 0.0001);
                 o.tView = float3(dot(wv, wt), dot(wv, wb), max(abs(dot(wv, wn)), 0.25));
-                float m24 = ashfoxSmoothNoise(worldPos.xz / max(_MacroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
-                float m96 = ashfoxSmoothNoise(worldPos.xz / max(_MacroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
-                o.vAshfoxMacroVal = clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+                o.vAshfoxMacroVal = ashfoxMacroValue(worldPos, _MacroScales.xy);
                 float skyAccess = ashfoxComputeSubSkyAccess(worldPos);
                 o.vSkyAccess = skyAccess;
 
@@ -148,19 +189,10 @@ Shader "Ashfox/WorldTerrainArray"
                 float farMix = smoothstep(midM, farM, dist);
                 float fogDen = abs(unity_FogParams.x) * 0.8325546;
                 float rayleighT = clamp(1.0 - exp(-max(dist - nearM, 0.0) * fogDen * 1.15), 0.0, 0.88) * fgClear * 0.88;
-                float3 midSteel = lerp(_AshfoxZenithColor.rgb * 1.12, lerp(float3(0.46, 0.62, 0.82), _AshfoxHorizonColor.rgb, 0.28), 0.54);
-                float3 farHaze = lerp(lerp(float3(0.58, 0.74, 0.92), _AshfoxHorizonColor.rgb, 0.65), unity_FogColor.rgb, 0.42);
-                float3 scatterCol = lerp(midSteel, farHaze, farMix);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                float m = max(dot(-wv, sunDir), 0.0);
-                float m2 = m * m;
-                float m4 = m2 * m2;
-                float m8 = m4 * m4;
-                float m24 = m8 * m8 * m8;
-                scatterCol += float3(1.0, 0.96, 0.88) * (m4 * 0.42 + m24 * 0.38) * 0.28 * farMix;
-                float3 subShadow = float3(0.0024, 0.0034, 0.0056);
-                float subMix = saturate(max(1.0 - skyAccess, _AshfoxCameraSubterranean * 0.85));
-                scatterCol = lerp(scatterCol, subShadow, subMix);
+                float3 scatterCol = ashfoxAerialTerrainScatter(_AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, unity_FogColor.rgb, float3(1.0, 0.96, 0.88), max(dot(-wv, sunDir), 0.0), farMix);
+                float subMix = ashfoxAerialSubMix(skyAccess, _AshfoxCameraSubterranean);
+                scatterCol = ashfoxAerialSubShadow(scatterCol, subMix);
                 float fogFactor = unity_FogParams.x * dist;
                 float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
                 float subFog = subMix * smoothstep(8.0, 52.0, dist);

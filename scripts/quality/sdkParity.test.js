@@ -393,4 +393,19 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   assert.equal(result.sourceReads, expectedReads);
 }
 
+// Required shader-core targets: a missing file or marker pair fails; synced blocks pass.
+{
+  const root = makeFixture();
+  const requiredBlocks = { [shaderFiles.godot]: ['noise'], [shaderFiles.unity]: ['noise'] };
+  writeFile(root, shaderFiles.godot, 'shader_type sky;\n');
+  const missing = run(root, { requiredBlocks }).errors;
+  assert.deepEqual(missing, [
+    `${shaderFiles.godot}: required generated 'noise' block is missing`,
+    `${shaderFiles.unity}: required shader-core target is missing`,
+  ]);
+  for (const rel of Object.keys(requiredBlocks)) writeFile(root, rel, stale);
+  assert.deepEqual(run(root, { requiredBlocks, write: true }).errors, []);
+  assert.deepEqual(run(root, { requiredBlocks }).errors, []);
+}
+
 process.stdout.write('sdkParity tests passed\n');
