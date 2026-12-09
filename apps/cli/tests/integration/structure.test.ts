@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runJson } from './support/clispawn';
+import { checkShowcaseSlice, showcaseCheckSlices } from './support/showcaseslice';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const copyStructureStandaloneFixtures = (destDir: string): string => {
@@ -21,26 +22,13 @@ const copyStructureStandaloneFixtures = (destDir: string): string => {
 };
 
 const testCheckShowcases = (temp: string): void => {
-  const wsJson = runJson(
-    'check',
-    '--json',
-    '--no-cache',
-    path.join(REPO_ROOT, 'showcase/.ashfoxworkspace'),
-  );
-  assert.equal(wsJson.ok, true);
-  const products = wsJson.result.products as {
-    kind: string;
-    entry: { entryName: string };
-    audit: { passed: boolean; score: number; grade: string };
-  }[];
+  // The structures slice of the showcase; other packages and each world check in
+  // showcasecheck.test.ts and showcaseworld<k>.test.ts.
+  const slice = showcaseCheckSlices().find((s) => s.id === 'structures');
+  assert.ok(slice, 'showcase structures slice');
+  const products = checkShowcaseSlice(path.join(temp, 'showcase'), slice.seeds);
   assert.equal(products.filter((p) => p.kind === 'structure').length, 31);
-  for (const prod of products) {
-    if (prod.audit) {
-      assert.equal(prod.audit.passed, true, prod.entry.entryName);
-      assert.ok(prod.audit.score >= 85, `${prod.entry.entryName} scored ${prod.audit.score}`);
-      assert.equal(prod.audit.grade, 'excellent');
-    }
-  }
+  assert.equal(slice.seeds.length, 31);
 
   const standaloneDir = copyStructureStandaloneFixtures(path.join(temp, 'standalone_check'));
   for (const [rel, expectedSize] of [
@@ -59,7 +47,8 @@ const testCheckShowcases = (temp: string): void => {
   }
 };
 
-// Showcase and standalone structure checks; the workspace build runs in structbuild.test.ts.
+// Showcase structures slice and standalone structure checks; the structure build runs in
+// structbuild<k>.test.ts.
 const main = (): void => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-structure-cli-'));
   try {

@@ -14,8 +14,15 @@ const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/
 const TIMEOUT_MS = 900_000;
 const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 // Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
-// fan-out. Files whose subject is the parallel asset-build pool (build, perfcaching,
-// worldparallel) set ASHFOX_JOBS to os.availableParallelism() themselves.
+// fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
+// os.availableParallelism() themselves and each take their own LPT shard slot, so at most
+// one nested pool runs per shard.
+const POOL_SUBJECT_TESTS = new Set([
+  'build.test.ts',
+  'perfcaching.test.ts',
+  'worldparallel.test.ts',
+]);
+const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
 const profiles = {
   default: (file) => path.basename(file) !== 'capture.test.ts',
@@ -254,7 +261,12 @@ const main = async () => {
   const weight = timingWeight('cli');
   const tests = selectTests(
     discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
-    { shard: options.shard, weight, label: `CLI ${options.profile} tests` },
+    {
+      shard: options.shard,
+      weight,
+      exclusive: isPoolSubject,
+      label: `CLI ${options.profile} tests`,
+    },
   );
   if (options.list) {
     // CI proves shard coverage from this repository-relative listing; nothing is built or run.

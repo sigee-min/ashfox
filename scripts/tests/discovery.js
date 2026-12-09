@@ -50,18 +50,32 @@ const resolveShard = (shard) => {
     : parseShardSpec(`${shard.index}/${shard.total}`);
 };
 
-const shardByWeight = (filtered, shard, weight) => {
-  const buckets = Array.from({ length: shard.total }, () => ({ load: 0, files: [] }));
+/**
+ * LPT over measured weights. A file matching `exclusive` takes the least-loaded shard that
+ * holds no other exclusive file, so each exclusive file owns its own slot.
+ */
+const shardByWeight = (filtered, shard, weight, exclusive = () => false) => {
+  const buckets = Array.from({ length: shard.total }, () => ({
+    load: 0,
+    files: [],
+    exclusive: false,
+  }));
   const sorted = [...filtered]
     .map((file) => ({ file, weight: Math.max(1, Number(weight(file)) || 1) }))
     .sort((left, right) => right.weight - left.weight || compareCodeUnits(left.file, right.file));
   for (const item of sorted) {
-    let target = buckets[0];
-    for (let i = 1; i < buckets.length; i += 1) {
-      if (buckets[i].load < target.load) target = buckets[i];
+    const isExclusive = exclusive(item.file);
+    const candidates = isExclusive ? buckets.filter((bucket) => !bucket.exclusive) : buckets;
+    if (candidates.length === 0) {
+      throw new Error(`More exclusive test files than ${shard.total} shards (${item.file}).`);
+    }
+    let target = candidates[0];
+    for (const bucket of candidates) {
+      if (bucket.load < target.load) target = bucket;
     }
     target.load += item.weight;
     target.files.push(item.file);
+    if (isExclusive) target.exclusive = true;
   }
   return buckets[shard.index - 1].files.sort(compareCodeUnits);
 };
@@ -74,7 +88,7 @@ const selectTests = (tests, options = {}) => {
   if (shard) {
     selected =
       typeof options.weight === 'function'
-        ? shardByWeight(filtered, shard, options.weight)
+        ? shardByWeight(filtered, shard, options.weight, options.exclusive)
         : filtered.filter((_, idx) => idx % shard.total === shard.index - 1);
   }
   if (selected.length === 0) {
