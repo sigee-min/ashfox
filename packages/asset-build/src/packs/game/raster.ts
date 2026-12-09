@@ -7,6 +7,8 @@ import {
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 
+export const PACK_ATLAS_MIN_SIZE = 16;
+
 /** Dense RGBA8 pixels decoded by the engine-core PNG reader (the only pack PNG codec). */
 export interface DecodedPng {
   readonly width: number;
@@ -53,7 +55,7 @@ export const packPaddedRects = (
   const layout = packMaxRectsAtlas(items, {
     gutterPx: pad * 2,
     borderMarginPx: pad,
-    minDim: 16,
+    minDim: PACK_ATLAS_MIN_SIZE,
     maxDim,
   });
   if (layout === null) return null;

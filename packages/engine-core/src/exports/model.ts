@@ -64,7 +64,12 @@ export {
   type CanonicalTextureRaster,
 } from '../textures/textureRecipe/raster';
 export { canonicalRgbaDigest, encodeCanonicalPng } from '../textures/textureRecipe/png';
-export { decodePngBase64Rgba, decodePngBytesRgba } from '../audit/raster/pngDecode';
+export {
+  decodePngBase64Rgba,
+  decodePngBytesRgba,
+  readPngBytesDimensions,
+  validatePngBytes,
+} from '../audit/raster/pngDecode';
 export { packMaxRectsAtlas } from '../textures/atlas/maxRects';
 export type { AtlasPlacement } from '../textures/atlas/contract';
 export {
