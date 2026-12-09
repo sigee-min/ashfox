@@ -15,6 +15,7 @@ import {
 } from '../../../../library/sdk/spec';
 import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/v185/worldWater';
 import { SDK_DEFAULT_WATER_TUNING } from '../../../../library/sdk/three/v185/tuning';
+import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 // #361: write-once water optics adopted by Three.js, Godot 4 and Unity 6 water shaders.
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -52,12 +53,17 @@ const KERNEL_CALLS = [
   'ashfoxWaterCaustics',
   'ashfoxWaterSss',
   'ashfoxSchlickFresnel',
-  'ashfoxWaterSurfaceAlpha',
   'ashfoxWaterComposite',
-  'ashfoxWaterCompositeAlpha',
   'ashfoxGgxToksvigSpec',
   'ashfoxValueNoise',
 ];
+// Straight-alpha engines blend coverage; Unity composites `dst * transmit + radiance` in two passes.
+const STRAIGHT_ALPHA_CALLS = ['ashfoxWaterSurfaceAlpha', 'ashfoxWaterCompositeAlpha'];
+const ENGINE_KERNEL_CALLS: Record<(typeof WATER_SHADERS)[number][1], readonly string[]> = {
+  glsl: STRAIGHT_ALPHA_CALLS,
+  gdshader: STRAIGHT_ALPHA_CALLS,
+  hlsl: ['ashfoxWaterFramebufferTransmit'],
+};
 
 // 1. Byte-for-byte generated noise + waterOptics blocks and kernel consumption in all three engines.
 for (const [rel, dialect] of WATER_SHADERS) {
@@ -78,7 +84,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
     '',
   );
-  for (const call of KERNEL_CALLS) {
+  for (const call of [...KERNEL_CALLS, ...ENGINE_KERNEL_CALLS[dialect]]) {
     assert.match(authored, new RegExp(`\\b${call}\\(`), `${rel} consumes ${call}`);
   }
   for (const literal of LEGACY_CYAN_LITERALS) {
@@ -240,13 +246,31 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(
     unity,
-    /body = ashfoxBeerLambertBody\(tex2D\(_CameraOpaqueTexture, safeRefrUv\)\.rgb, inScatter, transmit\);/,
+    /float3 sceneBed = hasSceneColor > 0\.5 \? tex2D\(_CameraOpaqueTexture, safeRefrUv\)\.rgb : float3\(0\.0, 0\.0, 0\.0\);\s*float3 body = ashfoxBeerLambertBody\(sceneBed, inScatter, transmit\);/,
   );
   assert.match(
     unity,
-    /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor\);/,
+    /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, 1\.0, 1\.0\);\s*float3 dstTransmit = ashfoxWaterFramebufferTransmit\(transmit, reflWeight, hasSceneColor\);/,
   );
-  assert.match(unity, /float alpha = ashfoxWaterCompositeAlpha\([^;]*fallMask\), hasSceneColor\);/);
+  // Every framebuffer-covering layer scales the destination weight with the radiance it replaces.
+  assert.match(
+    unity,
+    /col = lerp\(col, float3\(ASHFOX_FOAM_RGB\), foamCover\);\s*dstTransmit \*= 1\.0 - foamCover;/,
+  );
+  assert.match(
+    unity,
+    /col = lerp\(col, uwFinal, _UnderwaterFactor\);\s*dstTransmit \*= 1\.0 - _UnderwaterFactor;/,
+  );
+  assert.match(
+    unity,
+    /col = lerp\(col, i\.vAshfoxAerial\.rgb, i\.vAshfoxAerial\.a\);\s*dstTransmit \*= 1\.0 - i\.vAshfoxAerial\.a;/,
+  );
+  assert.match(
+    unity,
+    /o\.radiance = col \* alpha;\s*o\.transmit = dstTransmit \* alpha \+ \(1\.0 - alpha\);/,
+  );
+  assert.doesNotMatch(unity, /Blend SrcAlpha OneMinusSrcAlpha/, 'no scalar straight-alpha blend');
+  assert.doesNotMatch(unity, /\bsurfaceAlpha\b|\bcascadeSheetAlpha\b/);
   assert.match(unity, /float effNdotV = lerp\(dot\(N, V\), max\(dot\(N, V\), 0\.42\), isVert\);/);
 
   for (const src of [gd, unity]) {
@@ -306,4 +330,113 @@ for (const [rel, dialect] of WATER_SHADERS) {
   for (const prop of ['_SunDir', '_SunColor', '_SkyColor', '_HorizonColor']) {
     assert.match(shader, new RegExp(`float4 ${prop};`), `${prop} is a per-material property`);
   }
+}
+
+// 8. Unity final composite (#499): kernel arithmetic through the shipped pass blend states.
+{
+  const optics = coreSource('waterOptics');
+  const vec = (value: GlslValue): readonly number[] => value as readonly number[];
+  const close = (actual: readonly number[], expected: readonly number[], label: string) =>
+    actual.forEach((x, i) => assert.ok(Math.abs(x - expected[i]!) < 1e-9, `${label}: ${actual}`));
+  const displacedBed = [0.8, 0.5, 0.2];
+  const undisplacedBed = [0.1, 0.9, 0.6];
+  // Nonzero optical depth (2 m) with chromatic extinction.
+  const transmit = vec(evaluateKernel(optics, 'ashfoxBeerLambert', [[0.45, 0.09, 0.05], 2]));
+  const inScatter = [0.02, 0.05, 0.06];
+  const reflSky = [0.5, 0.6, 0.7];
+  // Unity (#499): replay the shipped shader's own passes, in URP draw order (SRPDefaultUnlit then
+  // UniversalForward) and in the fallback SubShader's source order, as `dst = src * S + dst * D`.
+  // Without _CameraOpaqueTexture (_HasOpaqueTex = 0, its default) the undisplaced framebuffer gets
+  // per-channel Beer-Lambert exactly once; with it the displaced bed is refracted into the body.
+  const unityWater = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  const layerOf = new Map(
+    [
+      ...unityWater.matchAll(
+        /float4 (\w+)\(v2f i\) : SV_Target \{ return float4\(ashfoxWaterShade\(i\)\.(\w+), 1\.0\); \}/g,
+      ),
+    ].map((m) => [m[1]!, m[2]! as 'radiance' | 'transmit']),
+  );
+  assert.deepEqual([...layerOf.values()].sort(), ['radiance', 'transmit']);
+  const subShaders = unityWater.split(/\n {4}SubShader\n/).slice(1);
+  assert.equal(subShaders.length, 2, 'URP and fallback SubShaders');
+  const lightModeOrder = ['SRPDefaultUnlit', 'UniversalForward'];
+  const factor = (name: string, src: readonly number[]) =>
+    ({ Zero: [0, 0, 0], One: [1, 1, 1], SrcColor: [...src] })[name]!;
+  const pipelines = subShaders.map((sub) => {
+    const urpTagged = /"RenderPipeline"="UniversalPipeline"/.test(sub);
+    const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => {
+      const blend = /Blend (\w+) (\w+), Zero One/.exec(m[0]);
+      const frag = /#pragma fragment (\w+)/.exec(m[0]);
+      const lightMode = /"LightMode"="(\w+)"/.exec(m[0])?.[1];
+      assert.ok(blend && frag && layerOf.has(frag[1]!), 'pass blend state and fragment');
+      assert.equal(lightMode !== undefined, urpTagged, 'only the URP SubShader tags LightMode');
+      return { src: blend[1]!, dst: blend[2]!, layer: layerOf.get(frag[1]!)!, lightMode };
+    });
+    assert.equal(passes.length, 2);
+    return urpTagged
+      ? passes.sort(
+          (a, b) => lightModeOrder.indexOf(a.lightMode!) - lightModeOrder.indexOf(b.lightMode!),
+        )
+      : passes;
+  });
+  const unityPixel = (
+    pipeline: (typeof pipelines)[number],
+    bed: number[],
+    f: number,
+    hasOpaqueTex: number,
+    fb: readonly number[],
+  ) => {
+    const body = vec(
+      evaluateKernel(optics, 'ashfoxBeerLambertBody', [
+        hasOpaqueTex > 0.5 ? bed : [0, 0, 0],
+        inScatter,
+        [...transmit],
+      ]),
+    );
+    const layers = {
+      radiance: vec(
+        evaluateKernel(optics, 'ashfoxWaterComposite', [
+          [...body],
+          reflSky,
+          [...transmit],
+          f,
+          1,
+          1,
+        ]),
+      ),
+      transmit: vec(
+        evaluateKernel(optics, 'ashfoxWaterFramebufferTransmit', [[...transmit], f, hasOpaqueTex]),
+      ),
+    };
+    return pipeline.reduce((dst, pass) => {
+      const s = layers[pass.layer];
+      const sf = factor(pass.src, s);
+      const df = factor(pass.dst, s);
+      return dst.map((d, i) => s[i]! * sf[i]! + d * df[i]!);
+    }, fb);
+  };
+  for (const pipeline of pipelines) {
+    for (const f of [0, 0.02, 0.4, 0.96]) {
+      const exact = (bed: readonly number[]) =>
+        bed.map(
+          (b, i) =>
+            (b * transmit[i]! + inScatter[i]! * (1 - transmit[i]!)) * (1 - f) + reflSky[i]! * f,
+        );
+      close(
+        unityPixel(pipeline, displacedBed, f, 0, undisplacedBed),
+        exact(undisplacedBed),
+        `Unity no opaque texture F=${f}: RGB Beer-Lambert once over the framebuffer`,
+      );
+      close(
+        unityPixel(pipeline, displacedBed, f, 1, undisplacedBed),
+        exact(displacedBed),
+        `Unity opaque texture F=${f}: RGB Beer-Lambert once over the displaced bed`,
+      );
+    }
+  }
+  const noOpaque = unityPixel(pipelines[0]!, displacedBed, 0, 0, [1, 1, 1]);
+  assert.ok(
+    noOpaque[0]! < noOpaque[2]! - 0.1,
+    `no-opaque framebuffer keeps chromatic extinction: ${noOpaque}`,
+  );
 }
