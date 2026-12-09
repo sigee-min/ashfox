@@ -1,7 +1,7 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
 import type { AuditSuggestedFix } from '../contract';
 
-export type GlbPerformanceKind = 'creature' | 'prop' | 'structure';
+export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'tree';
 
 export interface GlbPerformanceMetrics {
   readonly glbBytes: number;
@@ -330,6 +330,14 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
     maxTriangles: 55000,
     maxGlbBytes: 6 * 1024 * 1024,
     maxLod1Ratio: 0.25,
+    requiredLod2DrawCalls: 1,
+  },
+  // `role = tree` structures: cutout crowns cannot greedy-merge like walls, so LOD1 is foliage-aware.
+  tree: {
+    maxDrawCalls: 18,
+    maxTriangles: 55000,
+    maxGlbBytes: 6 * 1024 * 1024,
+    maxLod1Ratio: 0.6,
     requiredLod2DrawCalls: 1,
   },
 };

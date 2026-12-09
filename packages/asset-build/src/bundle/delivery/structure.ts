@@ -68,5 +68,6 @@ export const structureDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['s
     interactableCount: product.structure.playableMeta.interactables.length,
     ...(performance ? { performance } : {}),
   }),
-  performanceKind: () => 'structure',
+  performanceKind: (product) =>
+    product.structure.grid.auditProfile === 'tree' ? 'tree' : 'structure',
 };
