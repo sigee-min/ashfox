@@ -1,4 +1,5 @@
 import type { SourceSpan } from '../../source/contract';
+import { sourceFailures } from '../../source/failure';
 import { buildAssemblyDecl, createAssemblyState, readAssemblyEntry } from './assembly';
 import { parseMotion } from './motion';
 import { parseComponent } from './component';
@@ -158,9 +159,10 @@ export class Parser extends ParserCursor {
         previews,
       );
     } catch (error) {
-      this.fail(
+      this.failSpan(
         'asset.invalid-declaration',
         error instanceof Error ? error.message : 'Invalid block.',
+        sourceFailures(error)?.[0]?.location?.span ?? this.current().span,
       );
       throw new ParserAbort();
     }
