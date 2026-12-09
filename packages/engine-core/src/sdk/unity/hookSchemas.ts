@@ -9,26 +9,14 @@ import { SourceInputError } from '../../project/source/failure';
 import {
   PRIM_TYPES,
   escapeDouble,
-  schemaTypeName,
-  sortedFields,
-  sortedSchemas,
+  prepareHookSchemas,
+  safeCsField,
   sortedTargets,
   toEnumMemberPascal,
   toPascalCase,
-  uniqueUnionValues,
   type HookSchemaEmitOptions,
+  type PreparedHookSchema,
 } from '../hookSchemaBase';
-
-const CS_KEYWORDS = new Set(
-  (
-    'abstract as base bool break byte case catch char checked class const continue decimal ' +
-    'default delegate do double else enum event explicit extern false finally fixed float for ' +
-    'foreach goto if implicit in int interface internal is lock long namespace new null object ' +
-    'operator out override params private protected public readonly ref return sbyte sealed ' +
-    'short sizeof stackalloc static string struct switch this throw true try typeof uint ulong ' +
-    'unchecked unsafe ushort using virtual void volatile while'
-  ).split(' '),
-);
 
 interface UnityFloatContext {
   readonly schemaId: string;
@@ -37,7 +25,6 @@ interface UnityFloatContext {
   readonly span: HookSourceSpan;
 }
 
-const safeCsField = (name: string): string => (CS_KEYWORDS.has(name) ? `@${name}` : name);
 const csFloat = (value: number, context: UnityFloatContext): string => {
   if (!Number.isFinite(Math.fround(value))) {
     throw new SourceInputError({
@@ -112,11 +99,10 @@ const csDefaultLiteral = (
 };
 
 const emitCsEnum = (enumType: string, values: readonly string[]): readonly string[] => {
-  const unique = uniqueUnionValues(values);
   const lines = [`    public enum ${enumType}`, '    {'];
-  unique.forEach((value, idx) => {
+  values.forEach((value, idx) => {
     lines.push(
-      `        ${toEnumMemberPascal(value)} = ${idx}${idx + 1 < unique.length ? ',' : ''}`,
+      `        ${toEnumMemberPascal(value)} = ${idx}${idx + 1 < values.length ? ',' : ''}`,
     );
   });
   lines.push('    }');
@@ -142,12 +128,7 @@ const emitCsField = (
   return lines;
 };
 
-const emitCsSchema = (
-  schema: HookSchemaDecl,
-  options?: HookSchemaEmitOptions,
-): readonly string[] => {
-  const typeName = schemaTypeName(schema, options);
-  const fields = sortedFields(schema.fields);
+const emitCsSchema = ({ schema, typeName, fields }: PreparedHookSchema): readonly string[] => {
   const lines: string[] = [];
   for (const field of fields) {
     if (field.type.kind === 'union') {
@@ -172,13 +153,13 @@ export const emitUnityHookSchemas = (
   schemas: readonly HookSchemaDecl[],
   options?: HookSchemaEmitOptions,
 ): readonly string[] => {
-  const ordered = sortedSchemas(schemas);
-  if (ordered.length === 0) return [];
+  const prepared = prepareHookSchemas(schemas, options);
+  if (prepared.length === 0) return [];
   const ns = options?.namespace ?? 'Ashfox.Hooks';
   const lines = ['', `namespace ${ns}`, '{'];
-  ordered.forEach((schema, idx) => {
-    lines.push(...emitCsSchema(schema, options));
-    if (idx + 1 < ordered.length) lines.push('');
+  prepared.forEach((entry, idx) => {
+    lines.push(...emitCsSchema(entry));
+    if (idx + 1 < prepared.length) lines.push('');
   });
   lines.push('}');
   return lines;
