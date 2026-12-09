@@ -370,6 +370,40 @@ const pendingGlb = (async () => {
   );
 
   // 3. Fail-closed diagnostics: never silently emit an invalid edge on unsolvable/exhausted inputs.
+  const singletonTimes: number[] = [];
+  const singletonValues: number[] = [];
+  appendZigzag(singletonTimes, singletonValues, 0, 0.25, 1000, 1, 1);
+  const tSingletonA = 512 + 2e-5;
+  const tSingletonB = 512 + 2 ** -14 - 2e-5;
+  singletonTimes.push(tSingletonA, tSingletonB);
+  singletonValues.push(0, 0, 0, 1, 0, 0);
+  appendZigzag(singletonTimes, singletonValues, 513, 0.25, 1000, 1, -1);
+  assert.ok(tSingletonA > Math.fround(tSingletonA) && tSingletonB < Math.fround(tSingletonB));
+  assert.ok(Math.fround(singletonTimes[999]!) < Math.fround(tSingletonA));
+  assert.ok(Math.fround(tSingletonA) < Math.fround(tSingletonB));
+  assert.ok(Math.fround(tSingletonB) < Math.fround(singletonTimes[1002]!));
+  assert.throws(
+    () =>
+      decimateLinearSamples(
+        'position',
+        { times: singletonTimes, values: singletonValues, componentCount: 3 },
+        TRANSLATION_ERROR,
+        { path: 'animations.singleton_round.channels.pos' },
+      ),
+    (err: unknown) => {
+      assert.ok(
+        err instanceof ProjectExportError,
+        'outward-rounded singleton edge must fail closed',
+      );
+      const [finding] = err.findings;
+      assert.ok(finding, 'ProjectExportError must carry a structured finding');
+      assert.equal(finding.code, 'format.unsupported_data');
+      assert.equal(finding.severity, 'error');
+      assert.equal(finding.path, 'animations.singleton_round.channels.pos');
+      return true;
+    },
+  );
+
   const directTimes = [0, 1, 2, 3, 4];
   const unrecoverableRetained = new Uint8Array(directTimes.length);
   const unrecoverable = decimateFallbackSegment(

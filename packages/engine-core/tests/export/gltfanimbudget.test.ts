@@ -202,7 +202,7 @@ for (const count of [2048, 8192]) {
 {
   const rampEnd = 4096;
   const count = 8193;
-  const times = Array.from({ length: count }, (_, i) => i * 0.05);
+  const times = Array.from({ length: count }, (_, i) => i * 0.0625);
   const values: number[] = [];
   for (let i = 0; i < count; i += 1) {
     if (i <= rampEnd) {

@@ -284,12 +284,7 @@ const isValidSegment = (
   const t0 = Math.fround(rawStart);
   const t1 = Math.fround(rawEnd);
   if (!(t1 > t0)) return false;
-  if (end - start <= 1) {
-    const last = samples.times.length - 1;
-    const singletonStart = start === 0 || Math.fround(samples.times[start - 1]!) < t0;
-    const singletonEnd = end === last || Math.fround(samples.times[end + 1]!) > t1;
-    if ((rawStart <= t0 && rawEnd >= t1) || (singletonStart && singletonEnd)) return true;
-  }
+  if (end - start <= 1 && rawStart <= t0 && rawEnd >= t1) return true;
   return property === 'rotation'
     ? isValidQuatSegment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd)
     : isValidVec3Segment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd);
