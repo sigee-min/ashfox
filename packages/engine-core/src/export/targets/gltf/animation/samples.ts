@@ -1,5 +1,9 @@
 import type { TransformChannel } from '../../../../model';
-import { alignQuatSequence, decimateLinearSamples } from './animDecimate';
+import {
+  alignQuatSequence,
+  decimateLinearSamples,
+  type DecimationDiagnosticContext,
+} from './animDecimate';
 
 export interface GltfAnimationSamples {
   times: readonly number[];
@@ -36,6 +40,7 @@ const retainedStepIndices = (samples: GltfAnimationSamples): number[] => {
 export const optimizeGltfAnimationSamples = (
   channel: TransformChannel,
   samples: GltfAnimationSamples,
+  context?: DecimationDiagnosticContext,
 ): GltfAnimationSamples => {
   if (samples.times.length * samples.componentCount !== samples.values.length) {
     throw new Error('glTF animation sample arrays do not have matching sizes.');
@@ -43,7 +48,7 @@ export const optimizeGltfAnimationSamples = (
   const retained =
     samples.interpolation === 'STEP'
       ? retainedStepIndices(samples)
-      : decimateLinearSamples(channel.property, samples);
+      : decimateLinearSamples(channel.property, samples, undefined, context);
   const values = retained.flatMap((index) => sampleValue(samples, index));
   return {
     ...samples,

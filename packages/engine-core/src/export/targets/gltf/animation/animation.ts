@@ -300,12 +300,17 @@ const isPrunableChannel = (prepared: PreparedChannel, context: ClipContext): boo
 
 const appendGltfAnimationChannel = (
   animation: GltfAnimation,
+  clipId: string,
   prepared: PreparedChannel,
   context: ClipContext,
 ): void => {
   const { channel, node } = prepared;
   const { writer } = context.options;
-  const optimized = optimizeGltfAnimationSamples(channel, prepared.samples);
+  const optimized = optimizeGltfAnimationSamples(channel, prepared.samples, {
+    path: `animations.${clipId}.channels.${channel.id}`,
+    clipId,
+    entityId: channel.targetNodeId,
+  });
   const input = resolveCachedAccessor(context.caches.times, writer, optimized.times, 1, true);
   const output = resolveCachedAccessor(
     context.caches.outputs,
@@ -359,7 +364,7 @@ const compileGltfClip = (clip: AnimationClip, context: ClipContext): GltfAnimati
     return entry === null ? [] : [entry];
   });
   for (const entry of emittedChannels(prepared, context)) {
-    appendGltfAnimationChannel(animation, entry, context);
+    appendGltfAnimationChannel(animation, clip.id, entry, context);
   }
   return animation.channels.length > 0 ? animation : null;
 };
