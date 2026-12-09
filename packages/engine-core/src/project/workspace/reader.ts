@@ -1,8 +1,4 @@
-import {
-  hasExactContractKeys,
-  isClosedContractRecord,
-  isDenseContractArray,
-} from '@ashfox/internal-contracts';
+import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import { type AuthoredAssetWorkspace, type WorkspaceFile } from './contract';
 import {
@@ -14,13 +10,12 @@ import {
 } from './diagnostic';
 import {
   resolveWorkspaceLimits,
-  workspaceBudgetRule,
   type WorkspaceLimits,
   type WorkspaceLimitsOverride,
 } from './limits';
 import { assertWellFormedSourceText, normalizeLogicalPath } from './path';
 import { readWorkspaceLock } from './lockSchema';
-import { readWorkspaceManifest } from './schema';
+import { contractListBudget, readContractList, readWorkspaceManifest } from './schema';
 import { validateWorkspaceContents } from './validation';
 
 type RecordValue = Readonly<Record<string, unknown>>;
@@ -80,22 +75,14 @@ const readWorkspaceFiles = (
   rawFiles: unknown,
   limits: WorkspaceLimits,
 ): WorkspaceReadResult<readonly WorkspaceFile[]> => {
-  if (!Array.isArray(rawFiles)) {
-    return failure('workspace.contract.array', 'workspace.files must be a dense array.');
-  }
-  if (rawFiles.length > limits.maxFiles) {
-    const rule = workspaceBudgetRule('files', limits);
-    return failure(rule.code, rule.message);
-  }
-  if (!isDenseContractArray(rawFiles)) {
-    return failure('workspace.contract.array', 'workspace.files must be a dense array.');
-  }
-  const files: WorkspaceFile[] = [];
-  for (const item of rawFiles) {
-    const file = readWorkspaceFile(item, limits.maxPathCodeUnits);
-    if (!file.ok) return file;
-    files.push(file.value);
-  }
+  const parsed = readContractList(
+    rawFiles,
+    'workspace.files',
+    (item) => readWorkspaceFile(item, limits.maxPathCodeUnits),
+    contractListBudget(limits.maxFiles, 'files', limits),
+  );
+  if (!parsed.ok) return parsed;
+  const files = parsed.value;
   files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   return { ok: true, value: Object.freeze(files) };
 };

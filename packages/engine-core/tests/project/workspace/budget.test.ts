@@ -318,6 +318,34 @@ assert.equal(trappedLockDeps.reads(), 0, 'lock dependencies rejected before read
 
 // 7. End-to-end readAuthoredAssetWorkspace rejects oversized default arrays before conversion
 const base = workspaceFixture([{ path: 'dragon/main.ashfox', source: assetSource('main') }]);
+let enumerations = 0;
+const unreadableLength = new Proxy([], {
+  get(target, key, receiver) {
+    if (key === 'length') throw new Error('Array length unavailable');
+    return Reflect.get(target, key, receiver);
+  },
+  ownKeys(target) {
+    enumerations += 1;
+    return Reflect.ownKeys(target);
+  },
+});
+expectBudget(
+  readWorkspaceManifest(rawManifest(unreadableLength)),
+  'workspace.contract.array',
+  'manifest array with unreadable length',
+);
+expectBudget(
+  readWorkspaceLock(rawLock(unreadableLength)),
+  'workspace.contract.array',
+  'lock array with unreadable length',
+);
+expectBudget(
+  readAuthoredAssetWorkspace({ ...base, files: unreadableLength }),
+  'workspace.contract.array',
+  'workspace files with unreadable length',
+);
+assert.equal(enumerations, 0);
+
 const defaultOverEntries = trappedArray(DEFAULT_WORKSPACE_LIMITS.maxEntries + 1);
 const manifestOverEntries: WorkspaceManifest = {
   ...base.manifest,

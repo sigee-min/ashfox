@@ -1,6 +1,6 @@
 import { readResourcePacks } from './packRead';
 import { JAVA_BLOCK_MODEL_OPTION_KEYS, readExportAdapterInput } from '../exportInput';
-import { parseDirectoryJson } from './json';
+import { MAX_DIRECTORY_CONFIG_BYTES, parseDirectoryJson } from './json';
 import {
   ASHFOX_WORKSPACE_FORMAT,
   ASHFOX_WORKSPACE_VERSION,
@@ -173,11 +173,20 @@ const readDirectoryExport = (
 };
 
 const readWorkspacePackages = (rawPackages: unknown): readonly WorkspacePackage[] => {
-  const manifest = readWorkspaceManifest({
-    format: ASHFOX_WORKSPACE_FORMAT,
-    version: ASHFOX_WORKSPACE_VERSION,
-    packages: rawPackages,
-  });
+  // The byte cap bounds declarations before slicing into authored workspaces.
+  const manifest = readWorkspaceManifest(
+    {
+      format: ASHFOX_WORKSPACE_FORMAT,
+      version: ASHFOX_WORKSPACE_VERSION,
+      packages: rawPackages,
+    },
+    {
+      maxPackages: MAX_DIRECTORY_CONFIG_BYTES,
+      maxEntries: MAX_DIRECTORY_CONFIG_BYTES,
+      maxModules: MAX_DIRECTORY_CONFIG_BYTES,
+      maxDependencies: MAX_DIRECTORY_CONFIG_BYTES,
+    },
+  );
   if (!manifest.ok) {
     return failWorkspaceConfig(
       '/packages',

@@ -180,24 +180,37 @@ export const contractListBudget = (
   ...workspaceBudgetRule(kind, limits),
 });
 
+const readArrayLength = (value: unknown): number | undefined => {
+  try {
+    if (!Array.isArray(value)) return undefined;
+    const length: unknown = value.length;
+    return typeof length === 'number' && Number.isSafeInteger(length) && length >= 0
+      ? length
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const readContractList = <T>(
   value: unknown,
   field: string,
   reader: (item: unknown) => WorkspaceReadResult<T>,
   budget: ContractListBudget,
 ): WorkspaceReadResult<T[]> => {
-  if (!Array.isArray(value)) {
+  const length = readArrayLength(value);
+  if (length === undefined) {
     return schemaFail('workspace.contract.array', `${field} must be a dense array.`);
   }
-  if (value.length > budget.maxLength) {
+  if (length > budget.maxLength) {
     return schemaFail(budget.code, budget.message);
   }
-  if (!isDenseContractArray(value)) {
+  if (!isDenseContractArray(value, length)) {
     return schemaFail('workspace.contract.array', `${field} must be a dense array.`);
   }
   const items: T[] = [];
-  for (const item of value) {
-    const parsed = reader(item);
+  for (let index = 0; index < length; index += 1) {
+    const parsed = reader(value[index]);
     if (!parsed.ok) return parsed;
     items.push(parsed.value);
   }
