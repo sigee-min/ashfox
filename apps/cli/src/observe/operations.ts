@@ -1,6 +1,10 @@
 import { renderSoundInspectSheet } from '@ashfox/audio-core';
 import { BuildFailure } from '@ashfox/asset-build';
-import { encodeTransportJson } from '@ashfox/internal-contracts';
+import {
+  encodeTransportJson,
+  hasExactContractKeys,
+  isClosedContractRecord,
+} from '@ashfox/internal-contracts';
 import {
   buildStructureBakedMesh,
   buildStructureGlbBytes,
@@ -21,6 +25,8 @@ import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
 import { startWorldAssetServer } from './worldServer';
 
+const MEDIA_LIMIT_MIB = 32;
+
 export const renderCapabilities = {
   format: 'ashfox-render',
   version: 1,
@@ -31,7 +37,7 @@ export const renderCapabilities = {
     inputBytes: 16 * 1024 * 1024,
     compileSeconds: 120,
     renderSeconds: 120,
-    mediaBytes: 32 * 1024 * 1024,
+    mediaBytes: MEDIA_LIMIT_MIB * 1024 * 1024,
   },
 };
 
@@ -323,6 +329,29 @@ export const renderWorldTopMedia = (
   v: ViewOptions,
 ): Uint8Array => renderWorldTopMapPng(world, v.width, v.height, v.background === 'transparent');
 
+const assertMediaBudget = (bytes: number): void => {
+  if (bytes > renderCapabilities.limits.mediaBytes)
+    throw new BuildFailure('observe.budget', `Media exceeds ${MEDIA_LIMIT_MIB} MiB`, 3);
+};
+
+const CAPTURE_REPLY_KEYS = new Set(['mime', 'data']);
+
+const decodeChromeMedia = (reply: unknown): Media => {
+  if (
+    !isClosedContractRecord(reply) ||
+    !hasExactContractKeys(reply, CAPTURE_REPLY_KEYS) ||
+    typeof reply.mime !== 'string' ||
+    typeof reply.data !== 'string'
+  )
+    throw new BuildFailure('capture.render', 'Malformed renderer media reply', 3);
+
+  // The renderer emits padded base64. Count its decoded bytes without allocating the buffer.
+  assertMediaBudget(Buffer.byteLength(reply.data, 'base64'));
+  const bytes = Buffer.from(reply.data, 'base64');
+  assertMediaBudget(bytes.length);
+  return { mime: reply.mime, bytes };
+};
+
 const captureChromeMedia = async (
   renderer: ChromeRenderer,
   loadPayload: unknown,
@@ -338,14 +367,11 @@ const captureChromeMedia = async (
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
     await renderer.start();
     await renderer.evaluate('AshfoxObserver.load(' + encodeTransportJson(loadPayload) + ')');
-    const reply = (await renderer.evaluate(
+    const reply = await renderer.evaluate(
       'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
-    )) as { mime: string; data: string };
+    );
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    const bytes = Buffer.from(reply.data, 'base64');
-    if (bytes.length > 32 * 1024 * 1024)
-      throw new BuildFailure('observe.budget', 'Media exceeds 32 MiB', 3);
-    return { mime: reply.mime, bytes };
+    return decodeChromeMedia(reply);
   } finally {
     signal.removeEventListener('abort', abort);
   }
