@@ -14,8 +14,14 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
+// The showcase entries these draw-call checks inspect; one slice compiles them once.
+const compileDrawCallShowcase = () =>
+  sliceShowcaseWorkspaceCached({
+    models: ['knight_paladin', 'palisade_wall'],
+    structures: ['tavern', 'blacksmith'],
+  });
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
     issues: { numErrors: number; numWarnings: number; messages: unknown[] };
@@ -32,7 +38,7 @@ const parseGlbJson = (glb: Uint8Array): Record<string, unknown> => {
 };
 
 const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
+  const compiled = compileDrawCallShowcase();
 
   const paladin = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'knight_paladin',
@@ -131,7 +137,7 @@ const testKnightPaladinAndTavernDrawCalls = async (): Promise<void> => {
 };
 
 const testUniqueStaticPropBakesIntoStructureMeshAndLod1 = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
+  const compiled = compileDrawCallShowcase();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
@@ -195,7 +201,7 @@ structure prop_hall {
 };
 
 const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
+  const compiled = compileDrawCallShowcase();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
@@ -270,7 +276,7 @@ const testLod1PreservesDistinctVoxelAtlas = async (): Promise<void> => {
 };
 
 const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
+  const compiled = compileDrawCallShowcase();
   const barrier = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );

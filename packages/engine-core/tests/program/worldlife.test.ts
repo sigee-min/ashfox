@@ -9,8 +9,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { WORLD_SETTLEMENT_TIERS, WORLD_VILLAGE_PLANS } from '../../src/project/world/contract';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
+import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
+import { compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
@@ -26,14 +26,11 @@ const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   }
 };
 
-const FLAT = `terrain { size = 128u; chunk_size = 64u; seed = 9; hydrology { rivers = 0; lakes = false; } }
-  region vale { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 10; }`;
-
 const testUnknownPropIsReportedNotDrawn = (): void => {
   const build = (asset: string) =>
     compileTestWorld(
       parseWorldSource(
-        `ashfox 1\nworld poi_probe { ${FLAT} poi relic { asset = ${asset}; at = (4, 4); } }`,
+        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (4, 4); } }`,
         'poi_probe.ashfox',
       ),
     );
@@ -55,24 +52,8 @@ const testUnknownPropIsReportedNotDrawn = (): void => {
   }
 };
 
-const layoutOf = (tier: string, plan: string): string => {
-  const src = `ashfox 1\nworld plan_probe { ${VILLAGE_TREE_IMPORTS} ${FLAT}
-  settlement v { at = (0, 0); radius = 44; tier = ${tier}; plan = ${plan}; flatten { blend = 8; elevation = 14; } } }`;
-  const village = compileTestWorld(parseWorldSource(src, 'plan_probe.ashfox')).settlements[0]!
-    .village!;
-  assert.equal(village.plan, plan, `${tier} keeps its authored plan`);
-  return JSON.stringify(village.lanes.map((l) => l.points));
-};
-
-const testPlanShapesEveryTier = (): void => {
-  for (const tier of WORLD_SETTLEMENT_TIERS) {
-    const layouts = new Set(WORLD_VILLAGE_PLANS.map((plan) => layoutOf(tier, plan)));
-    assert.equal(layouts.size, WORLD_VILLAGE_PLANS.length, `${tier} draws each plan differently`);
-  }
-};
-
 const testOverfullVillageIsDiagnosed = (): void => {
-  const src = `ashfox 1\nworld full_probe { import "../structures/tavern.ashfox" as tavern; ${FLAT}
+  const src = `ashfox 1\nworld full_probe { import "../structures/tavern.ashfox" as tavern; ${FLAT_TEST_TERRAIN}
   settlement v { at = (0, 0); radius = 16; tier = village; buildings { tavern as inn; } } }`;
   assert.throws(
     () => compileTestWorld(parseWorldSource(src, 'full_probe.ashfox'), { tavern: [19, 22, 17] }),
@@ -83,6 +64,6 @@ const testOverfullVillageIsDiagnosed = (): void => {
 
 testEveryCatalogPropIsDrawnInsideItsFootprint();
 testUnknownPropIsReportedNotDrawn();
-testPlanShapesEveryTier();
+assertTierPlanShapes('settlements');
 testOverfullVillageIsDiagnosed();
 console.log('worldlife tests ok');
