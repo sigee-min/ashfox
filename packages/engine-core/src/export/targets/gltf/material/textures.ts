@@ -28,7 +28,25 @@ const typedArrayTag = Object.getOwnPropertyDescriptor(
 const typedArrayLength = Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTOTYPE, 'length')!.get!;
 const setBytes = BUILTIN_UINT8_ARRAY_PROTOTYPE.set;
 
-const copyExactBytes = (value: unknown): Uint8Array | null => {
+/**
+ * Largest encoded texture: a 4096x4096 RGBA8 raster (64 MiB) whose every byte takes a 9-bit
+ * fixed-Huffman code is 72 MiB; the remainder covers scanline filters and container metadata.
+ */
+const MAX_TEXTURE_BYTES = 80 * 1024 * 1024;
+/** Detached snapshot bytes one GLB export may hold across all of its textures. */
+const MAX_EXPORT_TEXTURE_BYTES = 256 * 1024 * 1024;
+
+/** Mutable allowance shared by every snapshot taken for one export. */
+interface TextureByteBudget {
+  remainingBytes: number;
+}
+
+/**
+ * Reads the intrinsic length of a genuine Uint8Array in constant time. Own string keys are never
+ * enumerated: that costs one key per byte, and the detached snapshot drops any extra field.
+ * Detached buffers report zero length, and no encoded image is empty, so zero is rejected.
+ */
+const exactByteLength = (value: unknown): number | null => {
   if (
     !ArrayBuffer.isView(value) ||
     Object.getPrototypeOf(value) !== BUILTIN_UINT8_ARRAY_PROTOTYPE ||
@@ -38,17 +56,7 @@ const copyExactBytes = (value: unknown): Uint8Array | null => {
     return null;
   }
   const length: number = typedArrayLength.call(value);
-  // Closed-contract anti-spoof: genuine Uint8Array keys are "0".."length-1"; rejects extra own fields.
-  if (Reflect.ownKeys(value).length !== length) return null;
-  const result = new Uint8Array(length);
-  // Genuine Uint8Array indexed elements cannot be holes, accessors or non-byte
-  // values. The intrinsic copy avoids per-byte descriptors and user iterators.
-  try {
-    setBytes.call(result, value as Uint8Array);
-  } catch {
-    return null;
-  }
-  return result;
+  return length === 0 ? null : length;
 };
 
 export const orderedTextures = (document: ProjectDocument): TextureAsset[] =>
@@ -93,11 +101,7 @@ const readResolvedDescriptors = (
   return { bytesDescriptor, typeDescriptor };
 };
 
-const assertResolvedMetadata = (
-  texture: TextureAsset,
-  bytes: Uint8Array,
-  contentType: unknown,
-): string => {
+const requireContentType = (texture: TextureAsset, contentType: unknown): string => {
   if (typeof contentType !== 'string') {
     throw new BlobResolutionError(
       'blob.content_type_mismatch',
@@ -111,17 +115,46 @@ const assertResolvedMetadata = (
       'blob.content_type_mismatch',
       texture.id,
       texture.source,
-      `Resolved texture "${texture.id}" has content type "${String(contentType)}", expected "${texture.source.contentType}".`,
+      `Resolved texture "${texture.id}" has content type "${contentType}", expected "${texture.source.contentType}".`,
     );
   }
-  if (texture.source.byteLength !== undefined && bytes.byteLength !== texture.source.byteLength) {
+  return contentType;
+};
+
+/** Admits a byte length before any snapshot is allocated and charges it to the export budget. */
+const reserveTextureBytes = (
+  texture: TextureAsset,
+  byteLength: number,
+  budget: TextureByteBudget,
+): void => {
+  if (texture.source.byteLength !== undefined && byteLength !== texture.source.byteLength) {
     throw new BlobResolutionError(
       'blob.byte_length_mismatch',
       texture.id,
       texture.source,
-      `Resolved texture "${texture.id}" has ${bytes.byteLength} bytes, expected ${texture.source.byteLength}.`,
+      `Resolved texture "${texture.id}" has ${byteLength} bytes, expected ${texture.source.byteLength}.`,
     );
   }
+  if (byteLength > MAX_TEXTURE_BYTES) {
+    throw new BlobResolutionError(
+      'blob.byte_limit_exceeded',
+      texture.id,
+      texture.source,
+      `Resolved texture "${texture.id}" has ${byteLength} bytes, above the ${MAX_TEXTURE_BYTES}-byte texture limit.`,
+    );
+  }
+  if (byteLength > budget.remainingBytes) {
+    throw new BlobResolutionError(
+      'blob.byte_limit_exceeded',
+      texture.id,
+      texture.source,
+      `Resolved texture "${texture.id}" has ${byteLength} bytes, but only ${budget.remainingBytes} remain in the export texture budget.`,
+    );
+  }
+  budget.remainingBytes -= byteLength;
+};
+
+const assertContentHash = (texture: TextureAsset, bytes: Uint8Array): void => {
   if (
     /^sha256:[0-9a-f]{64}$/u.test(texture.source.contentHash) &&
     sha256ByteDigest(bytes) !== texture.source.contentHash
@@ -133,7 +166,6 @@ const assertResolvedMetadata = (
       `Resolved texture "${texture.id}" does not match its SHA-256 authority.`,
     );
   }
-  return contentType;
 };
 
 const verifiedResolvedBlobs = new WeakMap<ResolvedBlob, string>();
@@ -141,13 +173,36 @@ const verifiedResolvedBlobs = new WeakMap<ResolvedBlob, string>();
 const resolvedAuthorityKey = (texture: TextureAsset): string =>
   `${texture.id}\u0000${texture.source.contentType}\u0000${texture.source.byteLength ?? ''}\u0000${texture.source.contentHash}`;
 
+const copySnapshotBytes = (
+  texture: TextureAsset,
+  source: Uint8Array,
+  byteLength: number,
+  budget: TextureByteBudget,
+): Uint8Array => {
+  const bytes = new Uint8Array(byteLength);
+  try {
+    // The intrinsic copy never consults caller iterators, accessors or species.
+    setBytes.call(bytes, source);
+  } catch {
+    budget.remainingBytes += byteLength;
+    throw new BlobResolutionError(
+      'blob.invalid_bytes',
+      texture.id,
+      texture.source,
+      `Resolved texture "${texture.id}" could not be snapshotted as exact dense bytes.`,
+    );
+  }
+  return bytes;
+};
+
 export const validateResolvedTexture = (
   texture: TextureAsset,
   resolved: ResolvedBlob,
+  budget: TextureByteBudget,
 ): ResolvedBlob => {
   const { bytesDescriptor, typeDescriptor } = readResolvedDescriptors(texture, resolved);
-  const bytes = copyExactBytes(bytesDescriptor.value);
-  if (bytes === null) {
+  const byteLength = exactByteLength(bytesDescriptor.value);
+  if (byteLength === null) {
     throw new BlobResolutionError(
       'blob.invalid_bytes',
       texture.id,
@@ -155,7 +210,10 @@ export const validateResolvedTexture = (
       `Resolved texture "${texture.id}" did not provide exact dense bytes.`,
     );
   }
-  const contentType = assertResolvedMetadata(texture, bytes, typeDescriptor.value);
+  const contentType = requireContentType(texture, typeDescriptor.value);
+  reserveTextureBytes(texture, byteLength, budget);
+  const bytes = copySnapshotBytes(texture, bytesDescriptor.value, byteLength, budget);
+  assertContentHash(texture, bytes);
   const sealed = Object.freeze({ bytes, contentType });
   verifiedResolvedBlobs.set(sealed, resolvedAuthorityKey(texture));
   return sealed;
@@ -177,12 +235,15 @@ export const requireResolvedTexture = (
   ) {
     return resolved;
   }
-  return validateResolvedTexture(texture, resolved);
+  return validateResolvedTexture(texture, resolved, {
+    remainingBytes: MAX_TEXTURE_BYTES,
+  });
 };
 
 const resolveTexture = async (
   texture: TextureAsset,
   resolveBlob: BlobResolver,
+  budget: TextureByteBudget,
 ): Promise<readonly [AssetId, ResolvedBlob]> => {
   let resolved: ResolvedBlob | null;
   try {
@@ -204,15 +265,18 @@ const resolveTexture = async (
       `Texture blob "${texture.source.bucket}/${texture.source.key}" was not found.`,
     );
   }
-  return [texture.id, validateResolvedTexture(texture, resolved)];
+  return [texture.id, validateResolvedTexture(texture, resolved, budget)];
 };
 
 export const resolveGltfTextures = async (
   document: ProjectDocument,
   resolveBlob: BlobResolver,
 ): Promise<ReadonlyMap<AssetId, ResolvedBlob>> => {
+  const budget: TextureByteBudget = {
+    remainingBytes: MAX_EXPORT_TEXTURE_BYTES,
+  };
   const entries = await Promise.all(
-    orderedTextures(document).map((texture) => resolveTexture(texture, resolveBlob)),
+    orderedTextures(document).map((texture) => resolveTexture(texture, resolveBlob, budget)),
   );
   return new Map(entries);
 };

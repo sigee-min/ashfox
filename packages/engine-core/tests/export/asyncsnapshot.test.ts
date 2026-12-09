@@ -149,8 +149,6 @@ const run = async (): Promise<void> => {
       throw new Error('iterator read');
     },
   });
-  const extraBytes = validBytes.slice() as Uint8Array & { extra?: number };
-  extraBytes.extra = 1;
   const fakeHole = Object.create(Uint8Array.prototype) as Record<string, number>;
   Object.defineProperty(fakeHole, '0', { value: validBytes[0], enumerable: true });
   const disguised = new Uint16Array(validBytes);
@@ -167,7 +165,6 @@ const run = async (): Promise<void> => {
   for (const bytes of [
     new ForeignBytes(validBytes),
     symbolBytes,
-    extraBytes,
     fakeHole,
     disguised,
     dataView,
@@ -176,10 +173,14 @@ const run = async (): Promise<void> => {
   ])
     assert.throws(
       () =>
-        validateResolvedTexture(freshTexture, {
-          bytes: bytes as Uint8Array,
-          contentType: freshTexture.source.contentType,
-        }),
+        validateResolvedTexture(
+          freshTexture,
+          {
+            bytes: bytes as Uint8Array,
+            contentType: freshTexture.source.contentType,
+          },
+          { remainingBytes: validBytes.length * 2 },
+        ),
       (error: unknown) =>
         error instanceof BlobResolutionError && error.code === 'blob.invalid_bytes',
     );
@@ -187,10 +188,11 @@ const run = async (): Promise<void> => {
   const offsetBuffer = new Uint8Array(validBytes.length + 16);
   offsetBuffer.set(validBytes, 8);
   const offsetView = offsetBuffer.subarray(8, 8 + validBytes.length);
-  const independent = validateResolvedTexture(freshTexture, {
-    bytes: offsetView,
-    contentType: freshTexture.source.contentType,
-  }).bytes;
+  const independent = validateResolvedTexture(
+    freshTexture,
+    { bytes: offsetView, contentType: freshTexture.source.contentType },
+    { remainingBytes: validBytes.length },
+  ).bytes;
   offsetView.fill(0);
   assert.deepEqual(
     independent,
@@ -208,10 +210,11 @@ const run = async (): Promise<void> => {
   });
   assert.throws(
     () =>
-      validateResolvedTexture(freshTexture, {
-        bytes: validBytes,
-        contentType: hostileType as never,
-      }),
+      validateResolvedTexture(
+        freshTexture,
+        { bytes: validBytes, contentType: hostileType as never },
+        { remainingBytes: validBytes.length },
+      ),
     (error: unknown) =>
       error instanceof BlobResolutionError && error.code === 'blob.content_type_mismatch',
   );
