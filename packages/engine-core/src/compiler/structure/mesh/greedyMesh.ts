@@ -45,7 +45,8 @@ import { connectsShape, emitCulledGridShape, shapeBoxSpecs, type EmitCulledQuadF
 import { DIRS6, voxelAt } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
-import { emitInteriorBakedMeshes, isCoveredByTranslucentWindow } from '../interior/mesh';
+import { emitInteriorBakedMeshes } from '../interior/mesh';
+import { buildWindowCoverage } from '../interior/windowCoverage';
 import { isNearEnclosedRoom } from '../weather/vertexWeather';
 
 const isFaceCulled = (
@@ -70,6 +71,7 @@ const isFaceCulled = (
 interface GreedyState {
   readonly ctx: MeshCtx;
   readonly tiles: TileTable;
+  readonly windowCoverage: ArrayLike<number> | undefined;
   readonly fullBatches: BatchStore;
   readonly repeatingKeys: Set<string>;
   readonly intFullBatches: BatchStore;
@@ -322,11 +324,11 @@ const emitSingleNonFullVoxel = (
       run,
     );
   }
+  if (desc.glazed && g.windowCoverage?.[idx] === 1) return 0;
   conns[0] = connectsNeighbor(ctx, x, y, z - 1, desc.shape);
   conns[1] = connectsNeighbor(ctx, x, y, z + 1, desc.shape);
   conns[2] = connectsNeighbor(ctx, x + 1, y, z, desc.shape);
   conns[3] = connectsNeighbor(ctx, x - 1, y, z, desc.shape);
-  if (desc.glazed && isCoveredByTranslucentWindow(ctx.grid, x, y, z)) return 0;
   const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
   const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
   const targetBatches = interior ? g.intBatches : ctx.batches;
@@ -395,6 +397,7 @@ const initGreedyState = (
   return {
     ctx,
     tiles: buildTileTable(ctx),
+    windowCoverage: buildWindowCoverage(grid, maxY),
     fullBatches: new BatchStore(),
     repeatingKeys: new Set(),
     intFullBatches: new BatchStore(),
