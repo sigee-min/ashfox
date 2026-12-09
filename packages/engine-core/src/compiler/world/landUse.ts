@@ -1,13 +1,12 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCompiledLane,
-  WorldCompiledPlacement,
   WorldCompiledSettlement,
   WorldLandUse,
   WorldLandUseMask,
   WorldVillageExclusionMask,
 } from './contract';
-import { isPointInPlacement, placementLocalOffset } from './footprint';
+import { isPointInPlacement, placementBounds, type PlacementBox } from './footprint';
 import { gridWorldCoord } from './noise';
 import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { isWaterCell } from './walkability';
@@ -28,6 +27,16 @@ const LAND_USE_CODE: Readonly<Record<WorldLandUse, number>> = {
   village_road: 3,
   building_footprint: 4,
   water: 5,
+};
+
+// Mask codes are stable. Overlap precedence is independent of their numeric values.
+const LAND_USE_PRIORITY: Readonly<Record<WorldLandUse, number>> = {
+  wild: 0,
+  village_yard: 1,
+  village_road: 2,
+  village_plaza: 3,
+  water: 4,
+  building_footprint: 5,
 };
 
 const TREE_ASSET_RE =
@@ -67,87 +76,107 @@ interface LandUseBuildInputs {
   readonly bounds?: WorldXzBounds;
 }
 
+type LanePoint = WorldCompiledLane['points'][number];
+
+const distToLaneSegment = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
+  const vx = b[0] - a[0];
+  const vz = b[2] - a[2];
+  const len2 = vx * vx + vz * vz;
+  const t = len2 > 1e-6 ? clamp01(((px - a[0]) * vx + (pz - a[2]) * vz) / len2) : 0;
+  return Math.hypot(px - (a[0] + vx * t), pz - (a[2] + vz * t));
+};
+
 /** Plan distance in metres from `(px, pz)` to a lane or road centreline. */
-export const distToPolyline2d = (
-  px: number,
-  pz: number,
-  pts: readonly (readonly [number, number, number])[],
-): number => {
+export const distToPolyline2d = (px: number, pz: number, pts: readonly LanePoint[]): number => {
   let best = Infinity;
   for (let i = 1; i < pts.length; i += 1) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    const vx = b[0] - a[0];
-    const vz = b[2] - a[2];
-    const len2 = vx * vx + vz * vz;
-    const t = len2 > 1e-6 ? clamp01(((px - a[0]) * vx + (pz - a[2]) * vz) / len2) : 0;
-    best = Math.min(best, Math.hypot(px - (a[0] + vx * t), pz - (a[2] + vz * t)));
+    best = Math.min(best, distToLaneSegment(px, pz, pts[i - 1]!, pts[i]!));
   }
   return best;
 };
 
-const isInExclusionMask = (
-  wx: number,
-  wz: number,
-  m: WorldVillageExclusionMask,
-  margin = 0,
-): boolean => {
-  const [lx, lz] = placementLocalOffset(
-    {
-      position: [m.center[0], 0, m.center[1]],
-      facingDeg: m.rotationDeg,
-      footprint: [m.halfSize[0] * 2, m.halfSize[1] * 2],
-    },
-    wx,
-    wz,
-  );
-  return Math.abs(lx) <= m.halfSize[0] + margin && Math.abs(lz) <= m.halfSize[1] + margin;
+type SettlementLandUse = Exclude<WorldLandUse, 'water' | 'wild'>;
+type ContainsPoint = (x: number, z: number) => boolean;
+type AddGeometry = (
+  kind: SettlementLandUse,
+  bounds: WorldXzBounds,
+  contains: ContainsPoint,
+) => void;
+
+const circleBounds = (x: number, z: number, r: number): WorldXzBounds => ({
+  minX: x - r,
+  maxX: x + r,
+  minZ: z - r,
+  maxZ: z + r,
+});
+
+const addCircle = (
+  add: AddGeometry,
+  kind: SettlementLandUse,
+  [x, z]: readonly [number, number],
+  radius: number,
+): void => {
+  if (radius < 0) return;
+  add(kind, circleBounds(x, z, radius), (wx, wz) => Math.hypot(wx - x, wz - z) <= radius);
 };
 
-const isBuildingFootprint = (wx: number, wz: number, s: WorldCompiledSettlement): boolean => {
-  if (s.placements.some((p) => isPointInPlacement(p, wx, wz, 0.25))) return true;
-  if (
-    s.village?.fortification?.towers.some(
-      (t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius + 0.3,
-    )
-  ) {
-    return true;
+const addBox = (
+  add: AddGeometry,
+  kind: SettlementLandUse,
+  box: PlacementBox,
+  margin: number,
+): void => {
+  const bounds = placementBounds({
+    ...box,
+    footprint: [box.footprint[0] + 2 * margin, box.footprint[1] + 2 * margin],
+  });
+  add(kind, bounds, (wx, wz) => isPointInPlacement(box, wx, wz, margin));
+};
+
+const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
+  position: [mask.center[0], 0, mask.center[1]],
+  facingDeg: mask.rotationDeg,
+  footprint: [mask.halfSize[0] * 2, mask.halfSize[1] * 2],
+});
+
+const addLaneSegments = (add: AddGeometry, lane: WorldCompiledLane): void => {
+  const radius = lane.width * 0.5 + 0.5;
+  if (radius < 0) return;
+  for (let i = 1; i < lane.points.length; i += 1) {
+    const a = lane.points[i - 1]!;
+    const b = lane.points[i]!;
+    add(
+      'village_road',
+      {
+        minX: Math.min(a[0], b[0]) - radius,
+        maxX: Math.max(a[0], b[0]) + radius,
+        minZ: Math.min(a[2], b[2]) - radius,
+        maxZ: Math.max(a[2], b[2]) + radius,
+      },
+      (wx, wz) => distToLaneSegment(wx, wz, a, b) <= radius,
+    );
   }
-  return false;
 };
 
-const isPlazaCell = (wx: number, wz: number, s: WorldCompiledSettlement): boolean =>
-  s.village !== undefined &&
-  Math.hypot(wx - s.village.plazaCenter[0], wz - s.village.plazaCenter[1]) <=
-    s.village.plazaRadius + 1.4;
-
-const isInsideSettlementYard = (wx: number, wz: number, s: WorldCompiledSettlement): boolean => {
-  if (!s.village && s.placements.length === 0) return false;
-  const yardRad = Math.max(s.radius, s.safeZone);
-  if (Math.hypot(wx - s.at[0], wz - s.at[1]) <= yardRad) return true;
-  if (
-    s.village &&
-    Math.hypot(wx - s.village.plazaCenter[0], wz - s.village.plazaCenter[1]) <= s.radius
-  ) {
-    return true;
+const addSettlementGeometry = (add: AddGeometry, settlement: WorldCompiledSettlement): void => {
+  const { village, placements } = settlement;
+  if (village || placements.length > 0) {
+    addCircle(add, 'village_yard', settlement.at, Math.max(settlement.radius, settlement.safeZone));
   }
-  if (s.placements.some((p) => isPointInPlacement(p, wx, wz, 4.5))) return true;
-  return Boolean(s.village?.exclusionMasks.some((m) => isInExclusionMask(wx, wz, m, 0.5)));
+  for (const p of placements) {
+    addBox(add, 'building_footprint', p, 0.25);
+    addBox(add, 'village_yard', p, 4.5);
+    if (p.doorThreshold) addCircle(add, 'village_road', p.doorThreshold, 1.6);
+  }
+  if (!village) return;
+  addCircle(add, 'village_plaza', village.plazaCenter, village.plazaRadius + 1.4);
+  addCircle(add, 'village_yard', village.plazaCenter, settlement.radius);
+  for (const tower of village.fortification?.towers ?? []) {
+    addCircle(add, 'building_footprint', tower.pos, tower.radius + 0.3);
+  }
+  for (const mask of village.exclusionMasks) addBox(add, 'village_yard', maskBox(mask), 0.5);
+  for (const lane of village.lanes) addLaneSegments(add, lane);
 };
-
-const isOnVillageLane = (wx: number, wz: number, lanes: readonly WorldCompiledLane[]): boolean =>
-  lanes.some((l) => distToPolyline2d(wx, wz, l.points) <= l.width * 0.5 + 0.5);
-
-const isDoorApproach = (
-  wx: number,
-  wz: number,
-  placements: readonly WorldCompiledPlacement[],
-): boolean =>
-  placements.some(
-    (p) =>
-      p.doorThreshold !== undefined &&
-      Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) <= 1.6,
-  );
 
 const expandBox = (
   b: { minX: number; maxX: number; minZ: number; maxZ: number },
@@ -189,54 +218,74 @@ const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
   return b;
 };
 
-interface BoundedSettlement {
-  readonly settlement: WorldCompiledSettlement;
+interface BoundedGeometry {
+  readonly kind: SettlementLandUse;
   readonly bounds: WorldXzBounds;
+  readonly contains: ContainsPoint;
 }
 
 const inBounds = (wx: number, wz: number, b: WorldXzBounds): boolean =>
   wx >= b.minX && wx <= b.maxX && wz >= b.minZ && wz <= b.maxZ;
+
+const intersectBounds = (a: WorldXzBounds, b: WorldXzBounds): WorldXzBounds | undefined => {
+  const minX = Math.max(a.minX, b.minX);
+  const maxX = Math.min(a.maxX, b.maxX);
+  const minZ = Math.max(a.minZ, b.minZ);
+  const maxZ = Math.min(a.maxZ, b.maxZ);
+  if (minX <= maxX && minZ <= maxZ) return { minX, maxX, minZ, maxZ };
+  return undefined;
+};
+
+const GEOMETRY_BIN_SIZE_M = 16;
+// Keep inclusive narrow-phase edges despite rounding in transformed feature bounds.
+const FEATURE_BOUNDS_PAD_M = 1e-9;
+
+const indexGeometry = (
+  settlements: readonly WorldCompiledSettlement[],
+  region: WorldXzBounds,
+): WorldSpatialBins<BoundedGeometry> => {
+  const bins = new WorldSpatialBins<BoundedGeometry>(GEOMETRY_BIN_SIZE_M);
+  for (const settlement of settlements) {
+    // The existing settlement envelope also caps yard margins, towers and door approaches.
+    const envelope = intersectBounds(settlementAabb(settlement), region);
+    if (!envelope) continue;
+    addSettlementGeometry((kind, box, contains) => {
+      const bounds = intersectBounds(envelope, {
+        minX: box.minX - FEATURE_BOUNDS_PAD_M,
+        maxX: box.maxX + FEATURE_BOUNDS_PAD_M,
+        minZ: box.minZ - FEATURE_BOUNDS_PAD_M,
+        maxZ: box.maxZ + FEATURE_BOUNDS_PAD_M,
+      });
+      if (bounds) bins.add(bounds, { kind, bounds, contains });
+    }, settlement);
+  }
+  return bins;
+};
 
 const classifyCell = (
   wx: number,
   wz: number,
   idx: number,
   inp: LandUseBuildInputs,
-  bins: WorldSpatialBins<BoundedSettlement>,
+  bins: WorldSpatialBins<BoundedGeometry>,
 ): number => {
   const wet =
     isWaterCell(inp.heights, inp.waterLevel, inp.seaLevel, idx) || inp.riverMask[idx]! >= 0.22;
-  let code = wet ? LAND_USE_CODE.water : LAND_USE_CODE.wild;
+  let landUse: WorldLandUse = wet ? 'water' : 'wild';
   const candidates = bins.at(wx, wz);
-  if (!candidates) return code;
+  if (!candidates) return LAND_USE_CODE[landUse];
   for (const {
-    value: { settlement, bounds },
+    value: { kind, bounds, contains },
   } of candidates) {
-    if (!inBounds(wx, wz, bounds)) continue;
-    if (isBuildingFootprint(wx, wz, settlement)) return LAND_USE_CODE.building_footprint;
-    if (wet || code === LAND_USE_CODE.village_plaza) continue;
-    const next = classifyVillageCell(wx, wz, inp.roadMask[idx]!, settlement);
-    if (next === LAND_USE_CODE.village_plaza || next > code) code = next;
+    if (LAND_USE_PRIORITY[kind] <= LAND_USE_PRIORITY[landUse]) continue;
+    if (!inBounds(wx, wz, bounds) || !contains(wx, wz)) continue;
+    if (kind === 'building_footprint') return LAND_USE_CODE.building_footprint;
+    landUse = kind;
   }
-  return code;
-};
-
-const classifyVillageCell = (
-  wx: number,
-  wz: number,
-  road: number,
-  s: WorldCompiledSettlement,
-): number => {
-  if (isPlazaCell(wx, wz, s)) return LAND_USE_CODE.village_plaza;
-  const yard = isInsideSettlementYard(wx, wz, s);
-  if (
-    (road >= 0.25 && yard) ||
-    isDoorApproach(wx, wz, s.placements) ||
-    (s.village && isOnVillageLane(wx, wz, s.village.lanes))
-  ) {
+  if (landUse === 'village_yard' && inp.roadMask[idx]! >= 0.25) {
     return LAND_USE_CODE.village_road;
   }
-  return yard ? LAND_USE_CODE.village_yard : LAND_USE_CODE.wild;
+  return LAND_USE_CODE[landUse];
 };
 
 const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, number, number] => {
@@ -256,21 +305,10 @@ const gridBoundsRange = (inp: LandUseBuildInputs): readonly [number, number, num
 /** Builds the single-authority per-cell `WorldLandUseMask` for scatter, flora, and village passes. */
 export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask => {
   const cells = new Uint8Array(inp.gridSize * inp.gridSize);
-  const bins = new WorldSpatialBins<BoundedSettlement>(32);
   const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp);
   const worldAt = (cell: number) => gridWorldCoord(cell, inp.gridSize, inp.size);
   const [minX, maxX, minZ, maxZ] = [worldAt(gx0), worldAt(gx1), worldAt(gz0), worldAt(gz1)];
-  for (const settlement of inp.settlements) {
-    const aabb = settlementAabb(settlement);
-    const bounds = {
-      minX: Math.max(minX, aabb.minX),
-      maxX: Math.min(maxX, aabb.maxX),
-      minZ: Math.max(minZ, aabb.minZ),
-      maxZ: Math.min(maxZ, aabb.maxZ),
-    };
-    if (bounds.minX > bounds.maxX || bounds.minZ > bounds.maxZ) continue;
-    bins.add(bounds, { settlement, bounds });
-  }
+  const bins = indexGeometry(inp.settlements, { minX, maxX, minZ, maxZ });
   for (let gz = gz0; gz <= gz1; gz += 1) {
     const wz = worldAt(gz);
     const row = gz * inp.gridSize;
