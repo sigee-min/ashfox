@@ -468,6 +468,58 @@ assert.throws(
     /"stray"/.test(String(e.detail.actual)),
   'never-referenced palette keys still fail hygiene',
 );
+// The same used-reference rule covers local prefabs: one placed only inside a gated-off repeat
+// (and the prefab it places in turn) counts as used, while a prefab nothing places still fails.
+const prefabGatedSource = (extraPrefab = '') => `ashfox 1
+structure gated_test {
+  role = tree; origin_y = -2; seed = 7; density = 1;
+  size = (9b, 10b, 9b);
+  params { sk = 1; mk = 1 - sk; }
+  export design oak_form {}
+  export design birch_form { sk = 0; }
+  palette { oak = "minecraft:oak_log"; birch = "minecraft:birch_log"; birch_leaf = "minecraft:birch_leaves"; }
+  prefab birch_crown { canopy { center = (4b, 5b, 4b); radii = (3, 2, 3); block = birch_leaf; density = 90; } }
+  prefab birch_stem {
+    limb { from = (4b, -2b, 4b); to = (4b, 5b, 4b); radius = 0; block = birch; }
+    place birch_crown { at = (0b, 0b, 0b); rotate = 0; }
+  }${extraPrefab}
+  repeat { axis = y; count = sk;
+    limb { from = (4b, -2b, 4b); to = (4b, 6b, 4b); radius = 0; block = oak; }
+  }
+  repeat { axis = y; count = mk; place birch_stem { at = (0b, 0b, 0b); rotate = 0; } }
+}`;
+const prefabGated = compileStructureDesignVariants(
+  gatedFile,
+  unitsOf(prefabGatedSource(), gatedFile),
+  {},
+  relPosix,
+);
+for (const [design, gone] of [
+  ['oak_form', 'minecraft:birch'],
+  ['birch_form', 'minecraft:oak'],
+] as const) {
+  const p = prefabGated.get(design)!;
+  const placed = [...p.grid.voxels].filter((v) => v > 0).map((v) => p.grid.states[v]!);
+  assert.ok(placed.length > 0, `${design} with a gated prefab compiles and grows`);
+  assert.ok(!placed.some((st) => st.startsWith(gone)), `${design} skips its gated-off prefab`);
+}
+assert.throws(
+  () =>
+    compileStructureUnits(
+      gatedFile,
+      unitsOf(
+        prefabGatedSource('\n  prefab stray_stump { set { at = (4b, 0b, 4b); block = oak; } }'),
+        gatedFile,
+      ),
+      {},
+      relPosix,
+    ),
+  (e: unknown) =>
+    e instanceof StructureInputError &&
+    e.detail.code === 'structure.unused-prefab' &&
+    /"stray_stump"/.test(String(e.detail.actual)),
+  'never-placed prefabs still fail unused-prefab hygiene',
+);
 
 const main = async (): Promise<void> => {
   // The first meshopt-compressed export in a process differs from every later one (cross-process

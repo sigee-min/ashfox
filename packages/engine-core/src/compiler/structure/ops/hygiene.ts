@@ -70,10 +70,16 @@ const collectWeatheringRefs = (
   }
 };
 
-const collectSimpleOpRefs = (op: StructureOp, keys: Set<string>, imports: Set<string>): boolean => {
+const collectSimpleOpRefs = (
+  op: StructureOp,
+  keys: Set<string>,
+  imports: Set<string>,
+  prefabs?: Set<string>,
+): boolean => {
   if (op.op === 'place') {
     const [head, tail] = op.prefab.split('.');
     if (tail) imports.add(head!);
+    else prefabs?.add(head!);
   } else if (op.op === 'roof') addDefined(keys, [op.stair, op.ridge, op.trim, op.gable]);
   else if (op.op === 'room') addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
   else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
@@ -82,26 +88,42 @@ const collectSimpleOpRefs = (op: StructureOp, keys: Set<string>, imports: Set<st
   return true;
 };
 
-const collectOpStaticRefs = (op: StructureOp, keys: Set<string>, imports: Set<string>): void => {
+const collectOpStaticRefs = (
+  op: StructureOp,
+  keys: Set<string>,
+  imports: Set<string>,
+  prefabs?: Set<string>,
+): void => {
   if (op.op === 'repeat' || op.op === 'mirror' || op.op === 'floor') {
-    for (const child of op.ops) collectOpStaticRefs(child, keys, imports);
+    for (const child of op.ops) collectOpStaticRefs(child, keys, imports, prefabs);
   } else if (op.op === 'facade') collectFacadeRefs(op, keys);
   else if (op.op === 'weathering') collectWeatheringRefs(op, keys);
-  else collectSimpleOpRefs(op, keys, imports);
+  else collectSimpleOpRefs(op, keys, imports, prefabs);
 };
 
 /**
- * Records the palette keys and imports of ops a zero-count `repeat` skips, so a per-design gate
- * that switches a form off never turns that form's palette into an unused-key error.
+ * Records the palette keys, imports and local prefabs of ops a zero-count `repeat` skips, so a
+ * per-design gate that switches a form off never turns that form's references into unused-key,
+ * unused-import or unused-prefab errors. Skipped local prefabs count as used, and their own ops
+ * are walked the same way; a prefab nothing references still fails hygiene.
  */
 export const markSkippedOpRefs = (
-  state: Pick<EvalState, 'units' | 'rootPath' | 'usedPaletteKeys' | 'usedImports'>,
+  state: Pick<EvalState, 'units' | 'rootPath' | 'usedPaletteKeys' | 'usedImports' | 'usedPrefabs'>,
   ownerPath: string,
   ops: readonly StructureOp[],
 ): void => {
   const keys = new Set<string>();
   const imports = new Set<string>();
-  for (const op of ops) collectOpStaticRefs(op, keys, imports);
+  const prefabIds = new Set<string>();
+  for (const op of ops) collectOpStaticRefs(op, keys, imports, prefabIds);
+  const localPrefabs = state.units.get(ownerPath)?.prefabs ?? [];
+  // Set iteration visits ids added mid-loop exactly once, so nested and cyclic refs terminate.
+  for (const id of prefabIds) {
+    const prefab = localPrefabs.find((p) => p.id === id);
+    if (!prefab) continue;
+    state.usedPrefabs.get(ownerPath)?.add(id);
+    for (const op of prefab.ops) collectOpStaticRefs(op, keys, imports, prefabIds);
+  }
   const ownPalette = state.units.get(ownerPath)?.palette ?? {};
   for (const key of keys) {
     const owner = key in ownPalette ? ownerPath : state.rootPath;
