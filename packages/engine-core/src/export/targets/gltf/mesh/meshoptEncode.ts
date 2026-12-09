@@ -1,10 +1,10 @@
-import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { MeshoptEncoder } from 'meshoptimizer';
 
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
-import { poolUncompressedBufferViews } from './primitive';
+import { assembleMeshoptLayout, type MeshoptViewPayload } from './meshoptLayout';
 
 type MeshoptMode = 'ATTRIBUTES' | 'TRIANGLES' | 'INDICES';
 
@@ -126,48 +126,25 @@ const layoutForBufferView = (
     : attributeViewLayout(view, accessors, count);
 };
 
-class AlignedByteWriter {
-  private readonly bytes: number[] = [];
-
-  append(source: Uint8Array): number {
-    const offset = align4(this.bytes.length);
-    while (this.bytes.length < offset) this.bytes.push(0);
-    for (const byte of source) this.bytes.push(byte);
-    return offset;
-  }
-
-  toUint8Array(): Uint8Array {
-    return Uint8Array.from(this.bytes);
-  }
-}
-
-const appendUncompressedView = (
-  writer: AlignedByteWriter,
-  view: GltfBufferView,
-  source: Uint8Array,
-): GltfBufferView => ({
-  ...view,
-  buffer: 0,
-  byteOffset: writer.append(source),
-});
-
-const appendCompressedView = (
-  writer: AlignedByteWriter,
+const compressedPayload = (
   view: GltfBufferView,
   encoded: EncodedBufferView,
-): GltfBufferView => {
+): MeshoptViewPayload => {
   const { byteOffset: _omitted, ...rest } = view;
   return {
-    ...rest,
-    buffer: 1,
-    extensions: {
-      EXT_meshopt_compression: {
-        buffer: 0,
-        byteOffset: writer.append(encoded.bytes),
-        byteLength: encoded.bytes.byteLength,
-        byteStride: encoded.layout.stride,
-        count: encoded.layout.count,
-        mode: encoded.layout.mode,
+    bytes: encoded.bytes,
+    view: {
+      ...rest,
+      buffer: 1,
+      extensions: {
+        EXT_meshopt_compression: {
+          buffer: 0,
+          byteOffset: 0,
+          byteLength: encoded.bytes.byteLength,
+          byteStride: encoded.layout.stride,
+          count: encoded.layout.count,
+          mode: encoded.layout.mode,
+        },
       },
     },
   };
@@ -186,24 +163,24 @@ const buildCompressedResult = (
   optimized: CompiledGltf,
   encoded: ReadonlyMap<number, EncodedBufferView>,
 ): CompiledGltf => {
-  const writer = new AlignedByteWriter();
-  const bufferViews = optimized.document.bufferViews!.map((view, index) => {
-    const start = view.byteOffset ?? 0;
-    const source = optimized.binary.subarray(start, start + view.byteLength);
+  const payloads = optimized.document.bufferViews!.map((view, index): MeshoptViewPayload => {
     const compressed = encoded.get(index);
-    return compressed
-      ? appendCompressedView(writer, view, compressed)
-      : appendUncompressedView(writer, view, source);
+    if (compressed) return compressedPayload(view, compressed);
+    const start = view.byteOffset ?? 0;
+    return {
+      view: { ...view, buffer: 0 },
+      bytes: optimized.binary.subarray(start, start + view.byteLength),
+    };
   });
-  const binary = writer.toUint8Array();
-  const physicalBuffer = optimized.document.buffers?.[0];
-  const result: CompiledGltf = {
+  const { document, binary } = assembleMeshoptLayout(optimized.document, payloads);
+  const physicalBuffer = document.buffers?.[0];
+  return {
     ...optimized,
     binary,
     document: {
-      ...optimized.document,
-      extensionsUsed: withExtension(optimized.document.extensionsUsed),
-      extensionsRequired: withExtension(optimized.document.extensionsRequired),
+      ...document,
+      extensionsUsed: withExtension(document.extensionsUsed),
+      extensionsRequired: withExtension(document.extensionsRequired),
       buffers: [
         {
           byteLength: binary.byteLength,
@@ -211,11 +188,8 @@ const buildCompressedResult = (
         },
         { byteLength: optimized.binary.byteLength },
       ],
-      bufferViews,
     },
   };
-  const pooled = poolUncompressedBufferViews(result.document, result.binary);
-  return { ...result, document: pooled.document, binary: pooled.binary };
 };
 
 /** Encodes eligible buffer views with EXT_meshopt_compression when net GLB size shrinks. */
