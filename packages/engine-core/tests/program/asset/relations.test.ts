@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileAssetExpression } from '../../../src/compiler/program/asset/value/compile';
 import { evaluateAssetExpression } from '../../../src/compiler/program/asset/value/evaluate';
+import type { DesignCallName } from '../../../src/compiler/program/asset/value/signatures';
 import type { ProgramExpr } from '../../../src/project/program/syntax/contract';
 import type { AssetValueType } from '../../../src/project/program/asset/contract';
 
@@ -36,6 +37,63 @@ const evaluate = (expression: ProgramExpr, expected: AssetValueType) => {
   return evaluateAssetExpression(typed.value, new Map());
 };
 
+const plainVector = (...values: bigint[]): ProgramExpr =>
+  vector(...values.map((value) => number(value, 'plain')));
+
+const point = plainVector(1n, 2n, 3n);
+const fixtures = {
+  texels: {
+    args: [number(3n, 'unit', 2n), number(4n, 'plain')],
+    expected: [6n],
+    unit: 'texel',
+  },
+  mirror_x: {
+    args: [point, number(5n, 'plain')],
+    expected: [9n, 2n, 3n],
+    unit: 'unit',
+  },
+  mirror_y: {
+    args: [point, number(5n, 'plain')],
+    expected: [1n, 8n, 3n],
+    unit: 'unit',
+  },
+  mirror_z: {
+    args: [point, number(5n, 'plain')],
+    expected: [1n, 2n, 7n],
+    unit: 'unit',
+  },
+  box_origin: {
+    args: [point, plainVector(5n, 6n, 7n), plainVector(1n, 0n, 1n)],
+    expected: [-4n, 2n, -4n],
+    unit: 'unit',
+  },
+} satisfies Record<
+  DesignCallName,
+  { args: ProgramExpr[]; expected: bigint[]; unit: 'unit' | 'texel' }
+>;
+
+for (const [name, { args, expected, unit }] of Object.entries(fixtures)) {
+  const typed = compileAssetExpression(call(name, ...args), new Map());
+  assert(typed.ok, name + ' should infer its result type');
+  const result = evaluateAssetExpression(typed.value, new Map());
+  assert(result.ok, name + ' should evaluate');
+  const values = result.value.kind === 'vector' ? result.value.values : [result.value];
+  assert.deepEqual(
+    values.map((value) => value.value),
+    expected.map((numerator) => ({ numerator, denominator: 1n, unit })),
+    name,
+  );
+  const missing = compileAssetExpression(call(name, ...args.slice(0, -1)), new Map());
+  assert(!missing.ok);
+  assert.equal(missing.diagnostics[0]?.code, 'asset.value.invalid-call');
+}
+
+for (const name of ['constructor', 'toString', '__proto__']) {
+  const result = compileAssetExpression(call(name), new Map());
+  assert(!result.ok);
+  assert.equal(result.diagnostics[0]?.code, 'asset.value.unknown-call');
+}
+
 {
   const result = evaluate(call('texels', number(3n, 'unit', 2n), number(2n, 'plain')), 'texel');
   assert.equal(result.ok, true);
@@ -51,6 +109,14 @@ const evaluate = (expression: ProgramExpr, expected: AssetValueType) => {
   assert.equal(
     compileAssetExpression(
       call('texels', number(2n, 'texel'), number(1n, 'plain')),
+      new Map(),
+      'texel',
+    ).ok,
+    false,
+  );
+  assert.equal(
+    compileAssetExpression(
+      call('texels', number(2n, 'plain'), number(1n, 'plain')),
       new Map(),
       'texel',
     ).ok,

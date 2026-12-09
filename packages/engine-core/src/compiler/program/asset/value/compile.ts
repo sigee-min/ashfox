@@ -13,20 +13,14 @@ import {
   isAssetColorLiteral,
 } from './contract';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
+import { designCallSignature, isDesignCall } from './signatures';
 import { typedBinary } from './typeBinary';
 import { assetScalarInfo, assetVectorInfo, assetVectorType, isAssetExpressionType } from './types';
 import { numberNode, typedCall, typedMember, typedVector } from './typing';
 
 const MAX_EXPRESSION_NODES = 16384;
 
-const CALL_EXPECTATIONS: ReadonlyMap<string, readonly (AssetExpressionType | undefined)[]> =
-  new Map([
-    ['texels', [undefined, undefined]],
-    ['mirror_x', ['vec3<unit>', 'unit']],
-    ['mirror_y', ['vec3<unit>', 'unit']],
-    ['mirror_z', ['vec3<unit>', 'unit']],
-    ['box_origin', ['vec3<unit>', 'vec3<unit>', 'vec3<ratio>']],
-  ]);
+const NO_EXPECTATIONS = Object.freeze([]);
 
 type CompileWork = Readonly<{
   readonly expression: ProgramExpr;
@@ -113,8 +107,10 @@ const expectedCallChildren = (
   expression: Extract<ProgramExpr, { readonly kind: 'call' }>,
   expected: AssetExpressionType | undefined,
 ): readonly (AssetExpressionType | undefined)[] => {
-  const fixed = CALL_EXPECTATIONS.get(expression.name);
-  if (fixed !== undefined) return fixed;
+  if (isDesignCall(expression.name)) {
+    const { contextual, inputs } = designCallSignature(expression.name);
+    return contextual ? inputs : NO_EXPECTATIONS;
+  }
   const arity = expression.name === 'vec2' ? 2 : expression.name === 'vec3' ? 3 : null;
   const childExpected =
     arity === null ? expectedScalar(expected) : expectedComponent(expected, arity);

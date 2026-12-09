@@ -14,25 +14,12 @@ import {
   type AssetValueDiagnostic,
 } from './contract';
 import { diagnostic, fitsExpected, immutableSpan } from './diagnostic';
+import { designCallSignature, isDesignCall, type DesignCallName } from './signatures';
 import { assetScalarInfo, assetVectorComponent, assetVectorInfo, assetVectorType } from './types';
 
 type NumberExpr = Extract<ProgramExpr, { readonly kind: 'number' }>;
 type CallExpr = Extract<ProgramExpr, { readonly kind: 'call' }>;
 type MemberExpr = Extract<ProgramExpr, { readonly kind: 'member' }>;
-type RelationName = 'texels' | 'mirror_x' | 'mirror_y' | 'mirror_z' | 'box_origin';
-
-interface RelationSignature {
-  readonly inputs: readonly AssetExpressionType[];
-  readonly type: AssetExpressionType;
-}
-
-const RELATION_SIGNATURES: ReadonlyMap<RelationName, RelationSignature> = new Map([
-  ['texels', { inputs: ['unit', 'integer'], type: 'texel' }],
-  ['mirror_x', { inputs: ['vec3<unit>', 'unit'], type: 'vec3<unit>' }],
-  ['mirror_y', { inputs: ['vec3<unit>', 'unit'], type: 'vec3<unit>' }],
-  ['mirror_z', { inputs: ['vec3<unit>', 'unit'], type: 'vec3<unit>' }],
-  ['box_origin', { inputs: ['vec3<unit>', 'vec3<unit>', 'vec3<ratio>'], type: 'vec3<unit>' }],
-]);
 
 const NUMERIC_CALLS: ReadonlySet<string> = new Set(['abs', 'min', 'max', 'clamp']);
 
@@ -205,13 +192,12 @@ export const typedVector = (
 
 const typedRelationCall = (
   expression: CallExpr,
-  relation: RelationName,
-  signature: RelationSignature,
+  relation: DesignCallName,
   children: readonly AssetTypedExpression[],
   expected: AssetExpressionType | undefined,
   diagnostics: AssetValueDiagnostic[],
 ): AssetTypedExpression | null => {
-  const { inputs, type } = signature;
+  const { inputs, type } = designCallSignature(relation);
   if (
     children.length !== inputs.length ||
     children.some((child, index) => child.type !== inputs[index])
@@ -334,16 +320,8 @@ export const typedCall = (
   expected: AssetExpressionType | undefined,
   diagnostics: AssetValueDiagnostic[],
 ): AssetTypedExpression | null => {
-  const signature = RELATION_SIGNATURES.get(expression.name as RelationName);
-  if (signature !== undefined) {
-    return typedRelationCall(
-      expression,
-      expression.name as RelationName,
-      signature,
-      children,
-      expected,
-      diagnostics,
-    );
+  if (isDesignCall(expression.name)) {
+    return typedRelationCall(expression, expression.name, children, expected, diagnostics);
   }
   if (expression.name === 'vec2' || expression.name === 'vec3') {
     const arity = expression.name === 'vec2' ? 2 : 3;
