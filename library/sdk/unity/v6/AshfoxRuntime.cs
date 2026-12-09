@@ -253,6 +253,7 @@ namespace Ashfox.Runtime
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
+        private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
         private float _floraTime;
         private bool _hasColliderFocus; private Vector3 _colliderFocus;
         private readonly List<Renderer> _waterRenderers = new List<Renderer>();
@@ -648,7 +649,7 @@ namespace Ashfox.Runtime
                 if (IsWaterRenderer(r))
                 {
                     if (_waterMaterial != null) r.sharedMaterial = _waterMaterial;
-                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) _waterMaterials.Add(r.sharedMaterial);
+                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
                     StampWaterMeshToGrid(r);
@@ -765,6 +766,7 @@ namespace Ashfox.Runtime
         {
             if (mat == null) return;
             if (_waterMatSet.Add(mat)) _waterMaterials.Add(mat);
+            ApplyWaterAtmosphere(mat);
             for (int i = _waterRenderers.Count - 1; i >= 0; i--)
             {
                 var r = _waterRenderers[i];
@@ -946,6 +948,8 @@ namespace Ashfox.Runtime
             if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
             if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
+            _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
+            PushWaterAtmosphere();
             Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
             DynamicGI.UpdateEnvironment();
         }
@@ -973,6 +977,35 @@ namespace Ashfox.Runtime
             if (_reflRt != null) _reflRt.Release();
             _reflRt = new RenderTexture(w, h, 16, RenderTextureFormat.DefaultHDR) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             _reflRt.Create(); return _reflRt;
+        }
+        // URP camera depth/opaque textures drive water refraction and the opaque RGB Beer-Lambert composite.
+        private static float RenderPipelineFlag(string prop)
+        {
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            var pi = rp != null ? rp.GetType().GetProperty(prop) : null;
+            return pi != null && pi.PropertyType == typeof(bool) && (bool)pi.GetValue(rp) ? 1f : 0f;
+        }
+        // Live stage sun and sky for water optics: pushed to every bound water material on each stage change and to materials bound later.
+        private void ApplyWaterAtmosphere(Material m)
+        {
+            if (m == null) return;
+            if (m.HasProperty("_HasDepthTex")) m.SetFloat("_HasDepthTex", RenderPipelineFlag("supportsCameraDepthTexture"));
+            if (m.HasProperty("_HasOpaqueTex")) m.SetFloat("_HasOpaqueTex", RenderPipelineFlag("supportsCameraOpaqueTexture"));
+            if (!_hasWaterAtmosphere) return;
+            if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);
+            if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
+            if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
+            if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
+        }
+        private void PushWaterAtmosphere()
+        {
+            ApplyWaterAtmosphere(_waterMaterial);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                ApplyWaterAtmosphere(m);
+            }
         }
         private void PushWaterFloat(string prop, float val)
         {

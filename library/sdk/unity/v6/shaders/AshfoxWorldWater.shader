@@ -24,6 +24,7 @@ Shader "Ashfox/WorldWater"
         _FogColor ("Fog Color", Color) = (0.81, 0.89, 0.97, 1)
         _FogDensity ("Fog Density", Float) = 0.0012
         _HasDepthTex ("Use Camera Depth", Float) = 0
+        _HasOpaqueTex ("Use Camera Opaque Color", Float) = 0
     }
     SubShader
     {
@@ -44,6 +45,7 @@ Shader "Ashfox/WorldWater"
             sampler2D _RippleMap;
             sampler2D _ReflectionTex;
             sampler2D _CameraDepthTexture;
+            sampler2D _CameraOpaqueTexture;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _RippleMap_ST;
@@ -67,6 +69,7 @@ Shader "Ashfox/WorldWater"
                 float4 _FogColor;
                 float _FogDensity;
                 float _HasDepthTex;
+                float _HasOpaqueTex;
             CBUFFER_END
 
             float _AshfoxWaterTime;
@@ -244,6 +247,26 @@ Shader "Ashfox/WorldWater"
             float ashfoxWaterSurfaceAlpha(float3 transmit, float reflectance, float minAlpha) {
               float opacity = 1.0 - dot(transmit, float3(0.2126, 0.7152, 0.0722));
               return clamp(opacity + saturate(reflectance) * (1.0 - opacity), minAlpha, 0.98);
+            }
+
+            // Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body
+            // already carries the RGB Beer-Lambert transmission of the displaced background, so the surface
+            // is written opaque and the transmission is applied exactly once. Without one, the undisplaced
+            // framebuffer is attenuated by the blend and the body adds only its own in-scatter coverage.
+            float3 ashfoxWaterComposite(float3 body, float3 reflection, float3 transmit, float reflectance, float surfaceAlpha, float hasSceneColor) {
+              float f = saturate(reflectance);
+              if (hasSceneColor > 0.5) {
+                return lerp(body, reflection, f);
+              }
+              float bodyOpacity = 1.0 - dot(transmit, float3(0.2126, 0.7152, 0.0722));
+              return (reflection * f + body * bodyOpacity * (1.0 - f)) / max(surfaceAlpha, 0.001);
+            }
+
+            float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
+              if (hasSceneColor > 0.5) {
+                return 1.0;
+              }
+              return surfaceAlpha;
             }
 
             float ashfoxWaterCaustics(float2 worldXZ, float time, float strength, float depthMeters) {
@@ -441,11 +464,19 @@ Shader "Ashfox/WorldWater"
                 float3 N = normalize(lerp(slopeN, surfN, vertBlend));
                 float3 NSparkle = normalize(lerp(slopeSparkleN, surfN, vertBlend));
 
+                float fallMask = smoothstep(ASHFOX_FALL_VERT_MIN, ASHFOX_FALL_VERT_MAX, isVert);
+                float2 screenUv = i.screenPos.xy / max(i.screenPos.w, 0.0001);
+                float2 refrUv = clamp(screenUv + N.xz * (0.028 * max(_Refraction, 0.0) * lerp(1.0, 0.75, fallMask)), float2(0.002, 0.002), float2(0.998, 0.998));
+                float2 safeRefrUv = screenUv;
                 float depth = 2.0;
                 if (_HasDepthTex > 0.5) {
-                    float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(i.screenPos)));
-                    depth = max(0.0, sceneZ - i.screenPos.w);
+                    float sceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, screenUv));
+                    float refrSceneZ = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, refrUv));
+                    bool validRefr = refrSceneZ >= i.screenPos.w - 0.015;
+                    safeRefrUv = validRefr ? refrUv : screenUv;
+                    depth = max(0.0, (validRefr ? refrSceneZ : sceneZ) - i.screenPos.w);
                 }
+                float hasSceneColor = step(0.5, _HasOpaqueTex);
 
                 float uwClarity = saturate(_UnderwaterClarity);
                 float marine = saturate(i.marine);
@@ -455,10 +486,13 @@ Shader "Ashfox/WorldWater"
                 float3 waterIrrad = ashfoxWaterIrradiance(ambientIrrad, sunIrrad, L.y);
                 float3 extinction = ashfoxWaterExtinction(float3(ASHFOX_WATER_EXTINCTION_RGB), float3(ASHFOX_WATER_MARINE_EXTINCTION_RGB), marine, _Clarity);
                 float3 transmit = ashfoxBeerLambert(extinction, depth);
-                float fallMask = smoothstep(ASHFOX_FALL_VERT_MIN, ASHFOX_FALL_VERT_MAX, isVert);
                 float3 shallowScatter = float3(ASHFOX_WATER_SHALLOW_SCATTER_RGB) * _ShallowColor.rgb;
                 float3 deepScatter = float3(ASHFOX_WATER_DEEP_SCATTER_RGB) * _DeepColor.rgb;
-                float3 body = ashfoxWaterInScatter(shallowScatter, deepScatter, waterIrrad, transmit);
+                float3 inScatter = ashfoxWaterInScatter(shallowScatter, deepScatter, waterIrrad, transmit);
+                float3 body = inScatter;
+                if (hasSceneColor > 0.5) {
+                    body = ashfoxBeerLambertBody(tex2D(_CameraOpaqueTexture, safeRefrUv).rgb, inScatter, transmit);
+                }
 
                 float flowSpd = length(i.flow);
                 float p0 = frac(t * ASHFOX_FLOW_PHASE_RATE);
@@ -480,7 +514,7 @@ Shader "Ashfox/WorldWater"
                 float sssWeight = saturate(i.waveCrest * 0.75 + fallMask * 0.45) * (0.35 + 0.65 * saturate(_Clarity));
                 body += ashfoxWaterSss(V, L, sunIrrad, float3(ASHFOX_WATER_SSS_TINT_RGB), sssWeight);
 
-                float effNdotV = lerp(max(dot(N, V), 0.02), max(max(dot(N, V), 0.02), 0.42), isVert);
+                float effNdotV = lerp(dot(N, V), max(dot(N, V), 0.42), isVert);
                 float fresnel = ashfoxSchlickFresnel(effNdotV, ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
                 float3 reflDir = normalize(reflect(-V, N));
                 float3 skyReflCol = sampleSkyFallback(reflDir, L);
@@ -494,10 +528,9 @@ Shader "Ashfox/WorldWater"
                     reflCol = lerp(skyReflCol, planarCol, saturate(planarValid)) * reflAccess;
                 }
 
-                float bodyAlpha = ashfoxWaterSurfaceAlpha(transmit, 0.0, ASHFOX_WATER_MIN_ALPHA);
                 float reflWeight = fresnel * reflAccess;
                 float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
-                float3 col = (reflCol * reflWeight + body * bodyAlpha * (1.0 - reflWeight)) / max(surfaceAlpha, 0.001);
+                float3 col = ashfoxWaterComposite(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor);
 
                 float spec = ashfoxGgxToksvigSpec(NSparkle, V, L, ASHFOX_WATER_ROUGHNESS, dist, float2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
                 col += sunIrrad * spec * fresnel;
@@ -535,7 +568,7 @@ Shader "Ashfox/WorldWater"
                 float fallWisp = saturate(fallFoam * foamScale) * 0.14;
                 col = lerp(col, float3(ASHFOX_FOAM_RGB), saturate(max(surfaceFoam * 0.68, fallWisp)));
                 float cascadeSheetAlpha = clamp(lerp(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, fallWisp / 0.14), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
-                float alpha = lerp(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask);
+                float alpha = ashfoxWaterCompositeAlpha(lerp(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask), hasSceneColor);
 
                 if (_UnderwaterFactor > 0.001) {
                     float cosThetaI = max(0.0, dot(-V, N));

@@ -155,6 +155,26 @@ float ashfoxWaterSurfaceAlpha(vec3 transmit, float reflectance, float minAlpha) 
   return clamp(opacity + clamp(reflectance, 0.0, 1.0) * (1.0 - opacity), minAlpha, 0.98);
 }
 
+// Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body
+// already carries the RGB Beer-Lambert transmission of the displaced background, so the surface
+// is written opaque and the transmission is applied exactly once. Without one, the undisplaced
+// framebuffer is attenuated by the blend and the body adds only its own in-scatter coverage.
+vec3 ashfoxWaterComposite(vec3 body, vec3 reflection, vec3 transmit, float reflectance, float surfaceAlpha, float hasSceneColor) {
+  float f = clamp(reflectance, 0.0, 1.0);
+  if (hasSceneColor > 0.5) {
+    return mix(body, reflection, f);
+  }
+  float bodyOpacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
+  return (reflection * f + body * bodyOpacity * (1.0 - f)) / max(surfaceAlpha, 0.001);
+}
+
+float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
+  if (hasSceneColor > 0.5) {
+    return 1.0;
+  }
+  return surfaceAlpha;
+}
+
 float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthMeters) {
   vec2 p = worldXZ * 0.35;
   float w1 = sin(p.x * 3.1 + time * 1.3) * cos(p.y * 2.7 - time * 0.9);
@@ -332,7 +352,7 @@ void main() {
   float fresnel = ashfoxSchlickFresnel(dot(N, V), ASHFOX_FRESNEL_F0, ASHFOX_FRESNEL_MAX);
   float reflWeight = fresnel * reflAccess;
   float surfaceAlpha = ashfoxWaterSurfaceAlpha(transmit, reflWeight, ASHFOX_WATER_MIN_ALPHA);
-  vec3 col = mix(body, refl, reflWeight);
+  vec3 col = ashfoxWaterComposite(body, refl, transmit, reflWeight, surfaceAlpha, uHasSceneDepth);
 
   float spec = ashfoxGgxToksvigSpec(N, V, L, ASHFOX_WATER_ROUGHNESS, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
   col += sunIrrad * spec * fresnel;
@@ -366,7 +386,7 @@ void main() {
   float foamMix = clamp(max(surfaceFoam * 0.68, cascadeFoamWeight), 0.0, 0.68);
   col = mix(col, vec3(ASHFOX_FOAM_RGB), foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, cascadeFoamWeight / 0.30), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);
-  float alpha = mix(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask);
+  float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, surfaceFoam * 0.52), cascadeSheetAlpha, fallMask), uHasSceneDepth);
 
   if (uIsUnderwater > 0.001) {
     float cosThetaI = max(0.0, dot(-V, N));

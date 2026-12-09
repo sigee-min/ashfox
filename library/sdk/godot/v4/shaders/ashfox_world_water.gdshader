@@ -6,6 +6,8 @@ uniform sampler2D ripple_map : hint_normal, repeat_enable;
 uniform sampler2D reflection_tex : source_color, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+// screen_texture is always bound: the refracted body carries RGB Beer-Lambert, so composite opaque.
+const float ASHFOX_WATER_HAS_SCENE_COLOR = 1.0;
 uniform float has_planar_refl = 0.0;
 uniform mat4 refl_vp = mat4(1.0);
 uniform float water_plane_y = 0.0;
@@ -189,6 +191,26 @@ vec3 ashfoxWaterSss(vec3 v, vec3 l, vec3 sunIrradiance, vec3 tint, float weight)
 float ashfoxWaterSurfaceAlpha(vec3 transmit, float reflectance, float minAlpha) {
   float opacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
   return clamp(opacity + clamp(reflectance, 0.0, 1.0) * (1.0 - opacity), minAlpha, 0.98);
+}
+
+// Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body
+// already carries the RGB Beer-Lambert transmission of the displaced background, so the surface
+// is written opaque and the transmission is applied exactly once. Without one, the undisplaced
+// framebuffer is attenuated by the blend and the body adds only its own in-scatter coverage.
+vec3 ashfoxWaterComposite(vec3 body, vec3 reflection, vec3 transmit, float reflectance, float surfaceAlpha, float hasSceneColor) {
+  float f = clamp(reflectance, 0.0, 1.0);
+  if (hasSceneColor > 0.5) {
+    return mix(body, reflection, f);
+  }
+  float bodyOpacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
+  return (reflection * f + body * bodyOpacity * (1.0 - f)) / max(surfaceAlpha, 0.001);
+}
+
+float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
+  if (hasSceneColor > 0.5) {
+    return 1.0;
+  }
+  return surfaceAlpha;
 }
 
 float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthMeters) {
@@ -416,7 +438,7 @@ void fragment() {
 	float sss_weight = clamp(v_wave_crest * 0.75 + fall_mask * 0.45, 0.0, 1.2) * (0.35 + 0.65 * clamp(clarity, 0.0, 1.0));
 	body += ashfoxWaterSss(view_dir, l_dir, sun_irrad, vec3(ASHFOX_WATER_SSS_TINT), sss_weight);
 
-	float eff_ndotv = mix(max(dot(n_world, view_dir), 0.02), max(max(dot(n_world, view_dir), 0.02), 0.42), is_vert);
+	float eff_ndotv = mix(dot(n_world, view_dir), max(dot(n_world, view_dir), 0.42), is_vert);
 	float fresnel = ashfoxSchlickFresnel(eff_ndotv, ASHFOX_WATER_FRESNEL_F0, ASHFOX_WATER_FRESNEL_MAX);
 	vec3 refl_dir = normalize(reflect(-view_dir, n_world));
 	vec3 sky_refl_col = sample_sky_fallback(refl_dir, l_dir);
@@ -432,10 +454,9 @@ void fragment() {
 		refl_col *= refl_access;
 	}
 
-	float body_alpha = ashfoxWaterSurfaceAlpha(transmit, 0.0, ASHFOX_WATER_MIN_ALPHA);
 	float refl_weight = fresnel * refl_access;
 	float surface_alpha = ashfoxWaterSurfaceAlpha(transmit, refl_weight, ASHFOX_WATER_MIN_ALPHA);
-	vec3 col = (refl_col * refl_weight + body * body_alpha * (1.0 - refl_weight)) / max(surface_alpha, 0.001);
+	vec3 col = ashfoxWaterComposite(body, refl_col, transmit, refl_weight, surface_alpha, ASHFOX_WATER_HAS_SCENE_COLOR);
 
 	float spec = ashfoxGgxToksvigSpec(n_sparkle, view_dir, l_dir, ASHFOX_WATER_ROUGHNESS, dist, vec2(ASHFOX_WATER_TOKSVIG_DIST_M, ASHFOX_WATER_TOKSVIG_ROUGHNESS_GAIN));
 	col += sun_irrad * spec * fresnel;
@@ -474,7 +495,7 @@ void fragment() {
 	float fall_wisp = clamp(fall_foam * foam_scale, 0.0, 1.0) * 0.14;
 	vec3 final_col = mix(col, vec3(ASHFOX_WATER_FOAM_COLOR), clamp(max(surface_foam * 0.68, fall_wisp), 0.0, 0.68));
 	float cascade_sheet_alpha = clamp(mix(ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX, fall_wisp / 0.14), ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX);
-	float alpha = mix(max(surface_alpha, surface_foam * 0.52), cascade_sheet_alpha, fall_mask);
+	float alpha = ashfoxWaterCompositeAlpha(mix(max(surface_alpha, surface_foam * 0.52), cascade_sheet_alpha, fall_mask), ASHFOX_WATER_HAS_SCENE_COLOR);
 
 	if (underwater_factor > 0.001) {
 		float cos_theta_i = max(0.0, dot(-view_dir, n_world));

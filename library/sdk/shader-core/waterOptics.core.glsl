@@ -73,6 +73,26 @@ float ashfoxWaterSurfaceAlpha(vec3 transmit, float reflectance, float minAlpha) 
   return clamp(opacity + saturate(reflectance) * (1.0 - opacity), minAlpha, 0.98);
 }
 
+// Final straight-alpha water colour. With a refracted scene colour (hasSceneColor = 1) the body
+// already carries the RGB Beer-Lambert transmission of the displaced background, so the surface
+// is written opaque and the transmission is applied exactly once. Without one, the undisplaced
+// framebuffer is attenuated by the blend and the body adds only its own in-scatter coverage.
+vec3 ashfoxWaterComposite(vec3 body, vec3 reflection, vec3 transmit, float reflectance, float surfaceAlpha, float hasSceneColor) {
+  float f = saturate(reflectance);
+  if (hasSceneColor > 0.5) {
+    return mix(body, reflection, f);
+  }
+  float bodyOpacity = 1.0 - dot(transmit, vec3(0.2126, 0.7152, 0.0722));
+  return (reflection * f + body * bodyOpacity * (1.0 - f)) / max(surfaceAlpha, 0.001);
+}
+
+float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
+  if (hasSceneColor > 0.5) {
+    return 1.0;
+  }
+  return surfaceAlpha;
+}
+
 float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthMeters) {
   vec2 p = worldXZ * 0.35;
   float w1 = sin(p.x * 3.1 + time * 1.3) * cos(p.y * 2.7 - time * 0.9);

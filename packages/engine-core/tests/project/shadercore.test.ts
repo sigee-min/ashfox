@@ -349,6 +349,48 @@ const evaluateKernel = (kernel: string, name: string, args: readonly GlslValue[]
     [0.4, 0.3, 0.2],
     'zero-depth water shows the refracted bed untouched',
   );
+
+  // Final composite (#499): straight-alpha blend `src * a + dst * (1 - a)` against the
+  // undisplaced framebuffer must apply RGB Beer-Lambert exactly once and keep refraction.
+  const close = (actual: readonly number[], expected: readonly number[], label: string) =>
+    actual.forEach((x, i) => assert.ok(Math.abs(x - expected[i]!) < 1e-9, `${label}: ${actual}`));
+  const blend = (body: number[], refl: number[], transmit: number[], f: number, scene: number) => {
+    const surface = alpha(transmit, f);
+    const src = vec(
+      evaluateKernel(optics, 'ashfoxWaterComposite', [body, refl, transmit, f, surface, scene]),
+    );
+    const a = scalar(evaluateKernel(optics, 'ashfoxWaterCompositeAlpha', [surface, scene]));
+    return (dst: readonly number[]) => src.map((s, i) => s * a + dst[i]! * (1 - a));
+  };
+  const displacedBed = [0.8, 0.5, 0.2];
+  const undisplacedBed = [0.1, 0.9, 0.6];
+  const transmit = vec(evaluateKernel(optics, 'ashfoxBeerLambert', [[0.45, 0.09, 0.05], 2]));
+  const inScatter = [0.02, 0.05, 0.06];
+  const refracted = [
+    ...vec(
+      evaluateKernel(optics, 'ashfoxBeerLambertBody', [displacedBed, inScatter, [...transmit]]),
+    ),
+  ];
+  const reflSky = [0.5, 0.6, 0.7];
+  for (const f of [0, 0.02, 0.4, 0.96]) {
+    const lit = blend(refracted, reflSky, [...transmit], f, 1)(undisplacedBed);
+    const once = displacedBed.map(
+      (b, i) => (b * transmit[i]! + inScatter[i]! * (1 - transmit[i]!)) * (1 - f) + reflSky[i]! * f,
+    );
+    close(lit, once, `scene colour F=${f}: RGB Beer-Lambert once over the displaced bed`);
+  }
+  assert.ok(transmit[0]! < transmit[2]!, 'probe transmit is chromatic');
+  const lum = (v: readonly number[]) => v[0]! * 0.2126 + v[1]! * 0.7152 + v[2]! * 0.0722;
+  const clearScatter = [0.01, 0.02, 0.03];
+  const clear = vec(evaluateKernel(optics, 'ashfoxBeerLambert', [[0.4, 0.4, 0.4], 0.1]));
+  for (const f of [0.2, 0.96]) {
+    const fb = blend(clearScatter, reflSky, [...clear], f, 0)(undisplacedBed);
+    const expected = undisplacedBed.map(
+      (d, i) =>
+        reflSky[i]! * f + clearScatter[i]! * (1 - lum(clear)) * (1 - f) + d * lum(clear) * (1 - f),
+    );
+    close(fb, expected, `no scene colour F=${f}: reflection is not attenuated twice by coverage`);
+  }
 }
 
 // 3. Wetness gating: _SKY_EXPOSURE dry gate with early-out, never the cave-only _SKY_ACCESS.

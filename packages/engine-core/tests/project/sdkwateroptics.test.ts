@@ -53,6 +53,8 @@ const KERNEL_CALLS = [
   'ashfoxWaterSss',
   'ashfoxSchlickFresnel',
   'ashfoxWaterSurfaceAlpha',
+  'ashfoxWaterComposite',
+  'ashfoxWaterCompositeAlpha',
   'ashfoxGgxToksvigSpec',
   'ashfoxValueNoise',
 ];
@@ -190,4 +192,118 @@ for (const [rel, dialect] of WATER_SHADERS) {
     ),
   );
   assert.match(cs, /_ShallowColor \("Shallow Scatter Tint", Color\) = \(1, 1, 1, 1\)/);
+}
+
+// 6. Final composite call sites (#499): every engine composites through the shared kernel, so the
+// refracted body's RGB Beer-Lambert is written opaque once instead of being re-blended over the
+// undisplaced framebuffer, and Godot/Unity feed raw N.V to the shared Schlick (no grazing floor).
+{
+  const authoredOf = (rel: string) =>
+    readRepo(rel).replace(
+      /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
+      '',
+    );
+  const three = authoredOf('library/sdk/three/v185/shaders/worldWater.frag.glsl');
+  assert.match(
+    three,
+    /body = ashfoxBeerLambertBody\(texture2D\(uSceneColorMap, safeRefrUv\)\.rgb, inScatter, transmit\);/,
+  );
+  assert.match(
+    three,
+    /vec3 col = ashfoxWaterComposite\(body, refl, transmit, reflWeight, surfaceAlpha, uHasSceneDepth\);/,
+  );
+  assert.match(
+    three,
+    /float alpha = ashfoxWaterCompositeAlpha\([^;]*cascadeSheetAlpha, fallMask\), uHasSceneDepth\);/,
+  );
+  assert.doesNotMatch(three, /mix\(body, refl, reflWeight\)/);
+
+  const gd = authoredOf('library/sdk/godot/v4/shaders/ashfox_world_water.gdshader');
+  assert.match(gd, /const float ASHFOX_WATER_HAS_SCENE_COLOR = 1\.0;/);
+  assert.match(gd, /vec3 scene_bg = texture\(screen_texture, safe_refr_uv\)\.rgb;/);
+  assert.match(gd, /vec3 body = ashfoxBeerLambertBody\(scene_bg, in_scatter, transmit\);/);
+  assert.match(
+    gd,
+    /vec3 col = ashfoxWaterComposite\(body, refl_col, transmit, refl_weight, surface_alpha, ASHFOX_WATER_HAS_SCENE_COLOR\);/,
+  );
+  assert.match(
+    gd,
+    /float alpha = ashfoxWaterCompositeAlpha\([^;]*fall_mask\), ASHFOX_WATER_HAS_SCENE_COLOR\);/,
+  );
+  assert.match(
+    gd,
+    /float eff_ndotv = mix\(dot\(n_world, view_dir\), max\(dot\(n_world, view_dir\), 0\.42\), is_vert\);/,
+  );
+
+  const unity = authoredOf('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  assert.match(unity, /_HasOpaqueTex \("Use Camera Opaque Color", Float\) = 0/);
+  assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
+  assert.match(
+    unity,
+    /body = ashfoxBeerLambertBody\(tex2D\(_CameraOpaqueTexture, safeRefrUv\)\.rgb, inScatter, transmit\);/,
+  );
+  assert.match(
+    unity,
+    /float3 col = ashfoxWaterComposite\(body, reflCol, transmit, reflWeight, surfaceAlpha, hasSceneColor\);/,
+  );
+  assert.match(unity, /float alpha = ashfoxWaterCompositeAlpha\([^;]*fallMask\), hasSceneColor\);/);
+  assert.match(unity, /float effNdotV = lerp\(dot\(N, V\), max\(dot\(N, V\), 0\.42\), isVert\);/);
+
+  for (const src of [gd, unity]) {
+    assert.doesNotMatch(src, /, 0\.02\)/, 'no grazing cosine floor before Schlick');
+    assert.doesNotMatch(src, /body_?[aA]lpha/, 'no hand-rolled body coverage composite');
+  }
+}
+
+// 7. Unity binds live stage sun and sky to water materials, including ones already bound.
+{
+  const cs = readRepo('library/sdk/unity/v6/AshfoxRuntime.cs');
+  const method = (name: string): string => {
+    const head = new RegExp(`\\b(?:public|private)[^\\n(]*\\b${name}\\([^)]*\\)\\s*\\{`).exec(cs);
+    assert.ok(head, `${name} declared`);
+    let depth = 1;
+    let end = head.index + head[0].length;
+    for (; depth > 0; end += 1) depth += cs[end] === '{' ? 1 : cs[end] === '}' ? -1 : 0;
+    return cs.slice(head.index, end);
+  };
+  const stage = method('ApplyAtmosphereStage');
+  assert.match(
+    stage,
+    /_waterSunDir = sunDir; _waterSunColor = sunCol \* \(0\.2f \+ 0\.8f \* daylight\); _waterSkyColor = zenith; _waterHorizonColor = horizon;\s*PushWaterAtmosphere\(\);/,
+    'stage changes push sun/sky to water',
+  );
+  const push = method('PushWaterAtmosphere');
+  assert.match(push, /ApplyWaterAtmosphere\(_waterMaterial\);/);
+  assert.match(push, /for \(int i = _waterMaterials\.Count - 1;[\s\S]*ApplyWaterAtmosphere\(m\);/);
+  const apply = method('ApplyWaterAtmosphere');
+  for (const [prop, field, setter] of [
+    ['_SunDir', '_waterSunDir', 'SetVector'],
+    ['_SunColor', '_waterSunColor', 'SetColor'],
+    ['_SkyColor', '_waterSkyColor', 'SetColor'],
+    ['_HorizonColor', '_waterHorizonColor', 'SetColor'],
+  ] as const) {
+    assert.match(apply, new RegExp(`m\\.${setter}\\("${prop}", ${field}\\)`), `${prop} bound`);
+  }
+  assert.match(
+    apply,
+    /m\.SetFloat\("_HasOpaqueTex", RenderPipelineFlag\("supportsCameraOpaqueTexture"\)\)/,
+  );
+  assert.match(
+    apply,
+    /m\.SetFloat\("_HasDepthTex", RenderPipelineFlag\("supportsCameraDepthTexture"\)\)/,
+  );
+  assert.match(
+    method('ApplyWaterMaterialCached'),
+    /_waterMaterials\.Add\(mat\);\s*ApplyWaterAtmosphere\(mat\);/,
+    'late-bound water material receives the current stage',
+  );
+  assert.match(
+    cs,
+    /_waterMatSet\.Add\(r\.sharedMaterial\)\) \{ _waterMaterials\.Add\(r\.sharedMaterial\); ApplyWaterAtmosphere\(r\.sharedMaterial\); \}/,
+    'scene-discovered water materials receive the current stage',
+  );
+  const shader = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  for (const prop of ['_SunDir', '_SunColor', '_SkyColor', '_HorizonColor']) {
+    assert.match(shader, new RegExp(`float4 ${prop};`), `${prop} is a per-material property`);
+  }
 }
