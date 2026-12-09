@@ -1,3 +1,4 @@
+import { buildBoxTree, searchBoxTree, type AxisBox, type BoxTree } from '../../boxTree';
 import {
   CUBE_FACE_DIRECTIONS,
   collectAnimatedNodeIds,
@@ -15,10 +16,8 @@ import { rasterizeTexture, type CanonicalTextureRaster } from '../../textures/te
 
 type Axis = 0 | 1 | 2;
 
-interface CubeBounds {
-  cube: CubeNode;
-  min: [number, number, number];
-  max: [number, number, number];
+interface CubeBounds extends AxisBox {
+  readonly cube: CubeNode;
 }
 
 interface FaceAxes {
@@ -199,116 +198,124 @@ const axisAlignedBounds = (node: CubeNode): CubeBounds | null => {
     : null;
 };
 
-const overlapsInterval = (
-  min: number,
-  max: number,
-  targetMin: number,
-  targetMax: number,
-): boolean => min < targetMax - EPSILON && max > targetMin + EPSILON;
+const overlapsSpan = (bounds: AxisBox, target: AxisBox, axis: Axis): boolean =>
+  bounds.min[axis] < target.max[axis] - EPSILON && bounds.max[axis] > target.min[axis] + EPSILON;
 
-const coversOutwardSide = (bounds: CubeBounds, plane: number, axes: FaceAxes): boolean =>
+const enclosesSpan = (bounds: AxisBox, target: AxisBox, axis: Axis): boolean =>
+  bounds.min[axis] <= target.min[axis] + EPSILON && bounds.max[axis] >= target.max[axis] - EPSILON;
+
+const coversOutwardSide = (bounds: AxisBox, plane: number, axes: FaceAxes): boolean =>
   axes.positive
     ? bounds.min[axes.normal] <= plane + EPSILON && bounds.max[axes.normal] > plane + EPSILON
     : bounds.max[axes.normal] >= plane - EPSILON && bounds.min[axes.normal] < plane - EPSILON;
 
+/** A cover lies over part of the target face and extends past its plane, so
+ * neither the target itself nor a coincident box ever qualifies. */
+const coversFacePart = (bounds: AxisBox, target: AxisBox, axes: FaceAxes): boolean =>
+  coversOutwardSide(bounds, target[axes.positive ? 'max' : 'min'][axes.normal], axes) &&
+  overlapsSpan(bounds, target, axes.first) &&
+  overlapsSpan(bounds, target, axes.second);
+
+/** The midpoint of a corner cell is within EPSILON of its cover, which puts the
+ * cover within 2 * EPSILON of the corner. The slack adds room for rounding. */
+const reachesCorner = (bounds: AxisBox, axis: Axis, corner: number): boolean => {
+  const slack = 4 * EPSILON + 8 * Number.EPSILON * Math.abs(corner);
+  return bounds.min[axis] <= corner + slack && bounds.max[axis] >= corner - slack;
+};
+
 const uniqueSorted = (values: readonly number[]): number[] =>
   [...new Set(values)].sort((left, right) => left - right);
 
-const pointCovered = (
-  first: number,
-  second: number,
-  covers: readonly CubeBounds[],
-  axes: FaceAxes,
-): boolean =>
-  covers.some(
-    (bounds) =>
-      first >= bounds.min[axes.first] - EPSILON &&
-      first <= bounds.max[axes.first] + EPSILON &&
-      second >= bounds.min[axes.second] - EPSILON &&
-      second <= bounds.max[axes.second] + EPSILON,
-  );
-
-const isSingleFullCover = (
-  candidate: CubeBounds,
-  axes: FaceAxes,
-  firstMin: number,
-  firstMax: number,
-  secondMin: number,
-  secondMax: number,
-): boolean =>
-  candidate.min[axes.first] <= firstMin + EPSILON &&
-  candidate.max[axes.first] >= firstMax - EPSILON &&
-  candidate.min[axes.second] <= secondMin + EPSILON &&
-  candidate.max[axes.second] >= secondMax - EPSILON;
-
-const collectFaceCovers = (
-  target: CubeBounds,
-  axes: FaceAxes,
-  siblings: readonly CubeBounds[],
-): { readonly covered: true } | { readonly covered: false; readonly covers: CubeBounds[] } => {
-  const plane = target[axes.positive ? 'max' : 'min'][axes.normal];
-  const [firstMin, firstMax] = [target.min[axes.first], target.max[axes.first]];
-  const [secondMin, secondMax] = [target.min[axes.second], target.max[axes.second]];
-  const covers: CubeBounds[] = [];
-  for (const candidate of siblings) {
-    if (candidate.cube.id === target.cube.id || !coversOutwardSide(candidate, plane, axes)) {
-      continue;
-    }
-    if (
-      !overlapsInterval(candidate.min[axes.first], candidate.max[axes.first], firstMin, firstMax) ||
-      !overlapsInterval(
-        candidate.min[axes.second],
-        candidate.max[axes.second],
-        secondMin,
-        secondMax,
-      )
-    ) {
-      continue;
-    }
-    if (isSingleFullCover(candidate, axes, firstMin, firstMax, secondMin, secondMax)) {
-      return { covered: true };
-    }
-    covers.push(candidate);
-  }
-  return { covered: false, covers };
+/** Midpoints of the cells that the target and cover edges cut along one axis. */
+const cellMidpoints = (target: AxisBox, covers: readonly AxisBox[], axis: Axis): number[] => {
+  const [min, max] = [target.min[axis], target.max[axis]];
+  const edges = uniqueSorted([
+    min,
+    max,
+    ...covers.flatMap((bounds) => [
+      Math.max(min, bounds.min[axis]),
+      Math.min(max, bounds.max[axis]),
+    ]),
+  ]);
+  return edges.slice(1).map((edge, index) => (edges[index]! + edge) / 2);
 };
 
-const faceIsCovered = (
-  target: CubeBounds,
-  direction: CubeFaceDirection,
-  siblings: readonly CubeBounds[],
+/** Walks one strip of cells once; `covers` must ascend by their second-axis minimum. */
+const stripIsCovered = (
+  first: number,
+  seconds: readonly number[],
+  covers: readonly AxisBox[],
+  axes: FaceAxes,
 ): boolean => {
-  const axes = FACE_AXES[direction];
-  const collected = collectFaceCovers(target, axes, siblings);
-  if (collected.covered) return true;
-  const { covers } = collected;
-  if (covers.length === 0) return false;
-  const [firstMin, firstMax] = [target.min[axes.first], target.max[axes.first]];
-  const [secondMin, secondMax] = [target.min[axes.second], target.max[axes.second]];
-  const firstCoordinates = uniqueSorted([
-    firstMin,
-    firstMax,
-    ...covers.flatMap((bounds) => [
-      Math.max(firstMin, bounds.min[axes.first]),
-      Math.min(firstMax, bounds.max[axes.first]),
-    ]),
-  ]);
-  const secondCoordinates = uniqueSorted([
-    secondMin,
-    secondMax,
-    ...covers.flatMap((bounds) => [
-      Math.max(secondMin, bounds.min[axes.second]),
-      Math.min(secondMax, bounds.max[axes.second]),
-    ]),
-  ]);
-  for (let first = 0; first < firstCoordinates.length - 1; first += 1) {
-    for (let second = 0; second < secondCoordinates.length - 1; second += 1) {
-      const firstMiddle = (firstCoordinates[first] + firstCoordinates[first + 1]) / 2;
-      const secondMiddle = (secondCoordinates[second] + secondCoordinates[second + 1]) / 2;
-      if (!pointCovered(firstMiddle, secondMiddle, covers, axes)) return false;
+  const last = seconds.at(-1)!;
+  let next = 0;
+  let reach = -Infinity;
+  for (const second of seconds) {
+    for (; next < covers.length && reach < last; next += 1) {
+      const { min, max } = covers[next]!;
+      if (second < min[axes.second] - EPSILON) break;
+      if (first >= min[axes.first] - EPSILON && first <= max[axes.first] + EPSILON) {
+        reach = Math.max(reach, max[axes.second] + EPSILON);
+      }
     }
+    if (reach >= last) return true;
+    if (second > reach) return false;
   }
   return true;
+};
+
+const coversTileFace = (target: AxisBox, covers: readonly AxisBox[], axes: FaceAxes): boolean => {
+  const ascending = [...covers].sort(
+    (left, right) => left.min[axes.second] - right.min[axes.second],
+  );
+  const seconds = cellMidpoints(target, covers, axes.second);
+  return cellMidpoints(target, covers, axes.first).every((first) =>
+    stripIsCovered(first, seconds, ascending, axes),
+  );
+};
+
+/** Single full covers and exposed corners settle most faces without collecting
+ * covers; only faces whose four corners are all reached need the split-cover test. */
+const faceIsCovered = (
+  target: AxisBox,
+  direction: CubeFaceDirection,
+  tree: BoxTree<CubeBounds>,
+  onSearchVisit: (() => void) | undefined,
+): boolean => {
+  const axes = FACE_AXES[direction];
+  const hasCover = (matches: (bounds: AxisBox) => boolean): boolean =>
+    searchBoxTree(tree, {
+      accepts: (bounds) => coversFacePart(bounds, target, axes) && matches(bounds),
+      visit: () => true,
+      onSearchVisit,
+    });
+  if (
+    hasCover(
+      (bounds) =>
+        enclosesSpan(bounds, target, axes.first) && enclosesSpan(bounds, target, axes.second),
+    )
+  )
+    return true;
+  const cornersReached = [target.min, target.max].every((first) =>
+    [target.min, target.max].every((second) =>
+      hasCover(
+        (bounds) =>
+          reachesCorner(bounds, axes.first, first[axes.first]) &&
+          reachesCorner(bounds, axes.second, second[axes.second]),
+      ),
+    ),
+  );
+  if (!cornersReached) return false;
+  const covers: AxisBox[] = [];
+  searchBoxTree(tree, {
+    accepts: (bounds) => coversFacePart(bounds, target, axes),
+    visit: (bounds) => {
+      covers.push(bounds);
+      return false;
+    },
+    onSearchVisit,
+  });
+  return coversTileFace(target, covers, axes);
 };
 
 export type CubeFaceOcclusion = ReadonlyMap<string, ReadonlySet<CubeFaceDirection>>;
@@ -348,54 +355,33 @@ const collectOcclusionGroups = (
   return groups;
 };
 
-const touchOverlap = (a: CubeBounds, b: CubeBounds, axis: 0 | 1 | 2): boolean =>
-  a.min[axis] <= b.max[axis] + EPSILON && b.min[axis] <= a.max[axis] + EPSILON;
-
-const collectSpatialNeighbors = (sorted: readonly CubeBounds[]): readonly CubeBounds[][] => {
-  const neighbors: CubeBounds[][] = sorted.map(() => []);
-  let active: number[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    const cur = sorted[i]!;
-    const minX = cur.min[0] - EPSILON;
-    active = active.filter((idx) => sorted[idx]!.max[0] >= minX);
-    for (const j of active) {
-      const other = sorted[j]!;
-      if (touchOverlap(cur, other, 1) && touchOverlap(cur, other, 2)) {
-        neighbors[i]!.push(other);
-        neighbors[j]!.push(cur);
-      }
-    }
-    active.push(i);
-  }
-  return neighbors;
-};
-
 const addGroupOcclusions = (
   siblings: readonly CubeBounds[],
   result: Map<string, ReadonlySet<CubeFaceDirection>>,
+  onSearchVisit: (() => void) | undefined,
 ): void => {
   if (siblings.length < 2) return;
-  const sorted = [...siblings].sort((a, b) => a.min[0] - b.min[0]);
-  const neighbors = collectSpatialNeighbors(sorted);
-  for (let i = 0; i < sorted.length; i += 1) {
-    const target = sorted[i]!;
-    const near = neighbors[i]!;
-    if (near.length === 0) continue;
+  const tree = buildBoxTree(siblings);
+  for (const target of siblings) {
     const occluded = new Set(
-      CUBE_FACE_DIRECTIONS.filter((direction) => faceIsCovered(target, direction, near)),
+      CUBE_FACE_DIRECTIONS.filter((direction) =>
+        faceIsCovered(target, direction, tree, onSearchVisit),
+      ),
     );
     if (occluded.size > 0) result.set(target.cube.id, occluded);
   }
 };
 
+/** The optional observer counts visits to both subtree bounds and leaf entries. */
 export const compileOpaqueCubeFaceOcclusion = (
   document: ProjectDocument,
   options: { groupLooseCubes?: boolean } = {},
+  onSearchVisit?: () => void,
 ): CubeFaceOcclusion => {
   const groups = collectOcclusionGroups(document, options.groupLooseCubes);
   const result = new Map<string, ReadonlySet<CubeFaceDirection>>();
   for (const siblings of groups.values()) {
-    addGroupOcclusions(siblings, result);
+    addGroupOcclusions(siblings, result, onSearchVisit);
   }
   return result;
 };
