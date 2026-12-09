@@ -39,7 +39,11 @@
     "agentDecision": {
       "compilationAuthority": "agent",
       "confirmationRequired": false,
-      "requiredEvidence": ["workspace-summary", "native-size-review", "technical-receipt"]
+      "requiredEvidence": [
+        "workspace-summary",
+        "native-size-review",
+        "technical-receipt"
+      ]
     },
     "deliveryAuthority": "human"
   },
@@ -58,67 +62,108 @@
       {
         "id": "atomic-mutation",
         "rule": "Validate the complete closed workspace and every declared entry before committing one atomic state transition.",
-        "enforcedBy": ["tests", "typecheck"]
+        "enforcedBy": [
+          "tests",
+          "typecheck"
+        ]
       },
       {
         "id": "closed-contracts",
         "rule": "Persisted and transport inputs must pass closed readers that reject unknown keys.",
-        "enforcedBy": ["quality:check", "tests"]
+        "enforcedBy": [
+          "quality:check",
+          "tests"
+        ]
       },
       {
         "id": "deterministic-output",
         "rule": "Equivalent accepted input must produce byte-stable ordered output.",
-        "enforcedBy": ["tests"]
+        "enforcedBy": [
+          "tests"
+        ]
       },
       {
         "id": "hard-cut-replacement",
         "rule": "Delete superseded types, optional fields, mode flags, and legacy entrypoints in the same change and migrate every secondary consumer (LOD, horizon, lighting, colliders, navigation, cache, CLI, SDKs, docs) atomically; never layer parallel old and new authorities.",
-        "enforcedBy": ["quality:architecture", "quality:check", "review", "typecheck"]
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "review",
+          "typecheck"
+        ]
       },
       {
         "id": "interface-first",
         "rule": "Expose narrow immutable contracts and keep mutable drafts private to implementations.",
-        "enforcedBy": ["quality:architecture", "typecheck"]
+        "enforcedBy": [
+          "quality:architecture",
+          "typecheck"
+        ]
       },
       {
         "id": "no-derived-write-path",
         "rule": "Derived compiler output must not have an independent authoring path.",
-        "enforcedBy": ["quality:architecture", "tests"]
+        "enforcedBy": [
+          "quality:architecture",
+          "tests"
+        ]
       },
       {
         "id": "owner-scoped-files",
         "rule": "Group related implementations under one owner directory and use short responsibility filenames without repeating the owner prefix.",
-        "enforcedBy": ["quality:architecture", "review"]
+        "enforcedBy": [
+          "quality:architecture",
+          "review"
+        ]
       },
       {
         "id": "preserve-unrelated-work",
         "rule": "Preserve and do not stage, revert, or reformat work outside the active task.",
-        "enforcedBy": ["review"]
+        "enforcedBy": [
+          "review"
+        ]
       },
       {
         "id": "pure-core-io-adapters",
         "rule": "Keep domain and compiler logic host-independent and place I/O behind adapters.",
-        "enforcedBy": ["quality:architecture", "quality:check"]
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check"
+        ]
       },
       {
         "id": "single-authority",
         "rule": "Each decision and state field must have exactly one declared authority.",
-        "enforcedBy": ["quality:architecture", "review"]
+        "enforcedBy": [
+          "quality:architecture",
+          "review"
+        ]
       },
       {
         "id": "source-owned-diagnostics",
         "rule": "Diagnostics must identify the owning source token or canonical path.",
-        "enforcedBy": ["tests"]
+        "enforcedBy": [
+          "tests"
+        ]
       },
       {
         "id": "ssot-elevation-no-smuggling",
         "rule": "Elevate shared capabilities and contracts to canonical SSOT owners before consuming them across packages or domains; forbid domain-local duplicate implementations, magic-string or node-name or userData key smuggling, and avoidable linear full-tree or full-collection scans.",
-        "enforcedBy": ["quality:architecture", "quality:check", "review", "typecheck"]
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "review",
+          "typecheck"
+        ]
       },
       {
         "id": "type-sealed-encapsulation",
         "rule": "Make invalid states and legacy or raw-mutation bypasses unrepresentable at compile time via closed non-optional contracts and minimal public package barrels; post-hoc token blacklists are secondary backstops, never substitutes for type sealing.",
-        "enforcedBy": ["quality:architecture", "quality:check", "typecheck"]
+        "enforcedBy": [
+          "quality:architecture",
+          "quality:check",
+          "typecheck"
+        ]
       }
     ],
     "testing": {
@@ -131,7 +176,13 @@
       ],
       "behaviorChangeRequiresRegression": true,
       "multiPartitionMinimum": 2,
-      "statefulPaths": ["success", "cancellation", "stale-revision", "invalid-input", "exception"],
+      "statefulPaths": [
+        "success",
+        "cancellation",
+        "stale-revision",
+        "invalid-input",
+        "exception"
+      ],
       "userVisibleChangeRequiresDocs": true
     },
     "exceptions": []
@@ -144,14 +195,25 @@
     "commits": {
       "format": "conventional-commits",
       "subject": "imperative",
-      "types": ["chore", "docs", "feat", "fix", "refactor", "test"],
+      "types": [
+        "chore",
+        "docs",
+        "feat",
+        "fix",
+        "refactor",
+        "test"
+      ],
       "atomic": true,
       "breakingChangeRequiresReview": true
     },
     "verification": {
       "duringChange": "focused",
-      "beforeHandoff": ["git diff --check"],
-      "beforePullRequest": ["npm run quality"]
+      "beforeHandoff": [
+        "git diff --check"
+      ],
+      "beforePullRequest": [
+        "npm run quality"
+      ]
     }
   },
   "versioning": {
@@ -159,7 +221,9 @@
       "scheme": "semver",
       "sourceOfTruth": "package.json",
       "automation": "release-please",
-      "synchronizedFiles": [".github/release-please/manifest.json"],
+      "synchronizedFiles": [
+        ".github/release-please/manifest.json"
+      ],
       "changeOwner": "release-pr",
       "verification": "npm run release:validate"
     },
@@ -209,62 +273,99 @@
       "testOwners": [
         {
           "workspace": "apps/cli",
-          "roots": ["integration"]
+          "roots": [
+            "integration"
+          ]
         },
         {
           "workspace": "packages/audio-core",
-          "roots": ["program"]
+          "roots": [
+            "program"
+          ]
         },
         {
           "workspace": "packages/engine-core",
-          "roots": ["animation", "audit", "commands", "export", "program", "project", "textures"]
+          "roots": [
+            "animation",
+            "audit",
+            "commands",
+            "export",
+            "program",
+            "project",
+            "textures"
+          ]
         }
       ]
     },
     "forbiddenSourcePatterns": [
       {
         "id": "as-any",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "as-unknown-as",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "browser-authoring-contract",
-        "scope": ["apps/site/src/"],
+        "scope": [
+          "apps/site/src/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "console-in-src",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "double-assertion",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "engine-core-host-dependency",
-        "scope": ["packages/engine-core/src/"],
+        "scope": [
+          "packages/engine-core/src/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "explicit-any",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "ts-ignore",
-        "scope": ["apps/", "packages/"],
+        "scope": [
+          "apps/",
+          "packages/"
+        ],
         "allowedPaths": []
       },
       {
         "id": "vertex-color-owner",
-        "scope": ["packages/engine-core/src/", "packages/render-core/src/"],
+        "scope": [
+          "packages/engine-core/src/",
+          "packages/render-core/src/"
+        ],
         "allowedPaths": [
           "packages/engine-core/src/export/targets/gltf/mesh/primitive.ts",
           "packages/engine-core/src/textures/colorSpace.ts",
@@ -274,9 +375,14 @@
     ]
   },
   "architecture": {
-    "workspaceSourceScopes": ["apps", "packages"],
+    "workspaceSourceScopes": [
+      "apps",
+      "packages"
+    ],
     "workspacePolicy": {
-      "required": ["apps/site"],
+      "required": [
+        "apps/site"
+      ],
       "forbidden": [
         "apps/audio-study",
         "apps/blockbench-mcp-sidecar",
@@ -403,37 +509,74 @@
     "packageDependencyPolicies": [
       {
         "workspace": "apps/site",
-        "sections": ["dependencies", "devDependencies"],
+        "sections": [
+          "dependencies",
+          "devDependencies"
+        ],
         "mode": "allow-only",
-        "values": ["@ashfox/internal-contracts", "marked"]
+        "values": [
+          "@ashfox/internal-contracts",
+          "marked"
+        ]
       }
     ],
     "sourceImportBoundaries": [
       {
         "source": "apps/site/",
-        "extensions": [".js", ".mjs"],
-        "allowedExternalImports": ["@ashfox/internal-contracts"],
-        "forbiddenExternalPrefixes": ["@ashfox/"],
-        "forbiddenExternalPackageRoots": ["react", "three"],
-        "forbiddenRelativeTargets": ["packages/engine-core/"]
+        "extensions": [
+          ".js",
+          ".mjs"
+        ],
+        "allowedExternalImports": [
+          "@ashfox/internal-contracts"
+        ],
+        "forbiddenExternalPrefixes": [
+          "@ashfox/"
+        ],
+        "forbiddenExternalPackageRoots": [
+          "react",
+          "three"
+        ],
+        "forbiddenRelativeTargets": [
+          "packages/engine-core/"
+        ]
       },
       {
         "source": "library/sdk/three/",
-        "extensions": [".glsl", ".ts"],
-        "allowedExternalImports": ["three"],
-        "forbiddenExternalPrefixes": ["@ashfox/", "node:"],
-        "forbiddenExternalPackageRoots": ["node", "react"],
-        "forbiddenRelativeTargets": ["apps/", "packages/", "scripts/"]
+        "extensions": [
+          ".glsl",
+          ".ts"
+        ],
+        "allowedExternalImports": [
+          "three"
+        ],
+        "forbiddenExternalPrefixes": [
+          "@ashfox/",
+          "node:"
+        ],
+        "forbiddenExternalPackageRoots": [
+          "node",
+          "react"
+        ],
+        "forbiddenRelativeTargets": [
+          "apps/",
+          "packages/",
+          "scripts/"
+        ]
       }
     ],
     "forbiddenDependencies": [
       {
         "source": "packages/asset-build/src/bundle/",
-        "targets": ["packages/asset-build/src/node/"]
+        "targets": [
+          "packages/asset-build/src/node/"
+        ]
       },
       {
         "source": "packages/asset-build/src/packs/",
-        "targets": ["packages/asset-build/src/node/"]
+        "targets": [
+          "packages/asset-build/src/node/"
+        ]
       },
       {
         "source": "packages/asset-build/src/shared/",
@@ -445,7 +588,9 @@
       },
       {
         "source": "packages/engine-core/src/animation/",
-        "targets": ["packages/engine-core/src/export/"]
+        "targets": [
+          "packages/engine-core/src/export/"
+        ]
       },
       {
         "source": "packages/engine-core/src/compiler/",
@@ -458,11 +603,17 @@
       },
       {
         "source": "packages/engine-core/src/hooks/",
-        "targets": ["packages/engine-core/src/compiler/", "packages/engine-core/src/export/"]
+        "targets": [
+          "packages/engine-core/src/compiler/",
+          "packages/engine-core/src/export/"
+        ]
       },
       {
         "source": "packages/engine-core/src/model/",
-        "targets": ["packages/engine-core/src/compiler/", "packages/engine-core/src/export/"]
+        "targets": [
+          "packages/engine-core/src/compiler/",
+          "packages/engine-core/src/export/"
+        ]
       },
       {
         "source": "packages/engine-core/src/project/",
@@ -474,11 +625,15 @@
       },
       {
         "source": "packages/engine-core/src/vfx/",
-        "targets": ["packages/engine-core/src/export/"]
+        "targets": [
+          "packages/engine-core/src/export/"
+        ]
       },
       {
         "source": "packages/render-core/src/",
-        "targets": ["apps/cli/src/"]
+        "targets": [
+          "apps/cli/src/"
+        ]
       }
     ]
   }
