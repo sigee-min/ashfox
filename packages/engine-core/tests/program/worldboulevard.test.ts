@@ -7,6 +7,8 @@ import {
   type BoulevardSection,
   type BoulevardTerrainInput,
 } from '../../src/compiler/world/village/boulevard/plan';
+import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { stampBoulevardPaving } from '../../src/compiler/world/village/paving';
 import {
   CIVIL_REGIME_PROFILES,
   URBAN_ROAD_SURFACE_CODES,
@@ -373,9 +375,120 @@ const testCbdShowcaseWorld = (): void => {
   );
 };
 
+const testCrossing58BothSidesAndAnchorMatch = (): void => {
+  const src = makeWorldSource(`
+    from = (0, -60);
+    to = (0, 60);
+    lanes = 6;
+    lane_width = 3.25;
+    median = planted;
+    median_width = 3.0;
+    sidewalk_width = 5.0;
+    crossings = [58];
+  `);
+  const prod = compileWorld(parseWorldSource(src, 'crossing58.ashfox'));
+  const sec = prod.boulevards[0]!;
+  assert.equal(sec.crossings.length, 1);
+  const signals = sec.furnitureSlots.filter((s) => s.kind === 'signal');
+  const pedSignals = sec.furnitureSlots.filter((s) => s.kind === 'ped_signal');
+  assert.equal(signals.length, 2, 'expected both left and right signal slots at crossings=[58]');
+  assert.equal(
+    pedSignals.length,
+    2,
+    'expected both left and right ped_signal slots at crossings=[58]',
+  );
+  const leftSig = signals.find((s) => s.side === 'left')!;
+  const rightSig = signals.find((s) => s.side === 'right')!;
+  assert.deepEqual(leftSig.position, sec.crossings[0]!.signalAnchors[0]);
+  assert.deepEqual(rightSig.position, sec.crossings[0]!.signalAnchors[1]);
+};
+
+const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
+  const gridSize = 128;
+  const size = 128;
+  const cellSize = 1;
+  const total = gridSize * gridSize;
+  const heights = new Float32Array(total).fill(24);
+  const env: VillageTerrainEnv = {
+    heights,
+    baseHeights: Float32Array.from(heights),
+    riverMask: new Float32Array(total),
+    waterLevel: new Float32Array(total).fill(-10),
+    floodFloor: new Float32Array(total).fill(-10),
+    lockedPads: new Uint8Array(total),
+    roadMask: new Float32Array(total),
+    roadSurface: new Uint8Array(total),
+    gridSize,
+    size,
+    cellSize,
+    seaLevel: 0,
+  };
+  const buildingsMask = new Uint8Array(total);
+  const sec = planBoulevard(
+    {
+      name: 'grade_guard',
+      from: [0, -20],
+      to: [0, 20],
+      lanes: 6,
+      laneWidth: 3.25,
+      median: 'planted',
+      medianWidth: 2.0,
+      sidewalkWidth: 4.0,
+      treePitch: 10.0,
+      crossings: [20],
+      frontageSetback: 1.0,
+      span: {
+        start: { line: 1, column: 1, offset: 0 },
+        end: { line: 1, column: 1, offset: 0 },
+      },
+    },
+    env,
+    501,
+  );
+  // Shift original terrain away from planned roadY (~24) so grading mutations are unmistakable.
+  env.heights.fill(30);
+  const wetIdx = gridCellIndex(env, 3, -5);
+  const bldgIdx = gridCellIndex(env, 3, 0);
+  const lockedIdx = gridCellIndex(env, 3, 5);
+  env.riverMask[wetIdx] = 0.8;
+  env.heights[wetIdx] = 19;
+  buildingsMask[bldgIdx] = 1;
+  env.heights[bldgIdx] = 31;
+  env.lockedPads[lockedIdx] = 1;
+  env.heights[lockedIdx] = 32;
+
+  stampBoulevardPaving(sec, env, buildingsMask);
+
+  assert.equal(env.heights[wetIdx], 19, 'wet cell height must not be mutated');
+  assert.equal(env.lockedPads[wetIdx], 0, 'wet cell must not be locked');
+  assert.equal(env.roadMask[wetIdx], 0, 'wet cell must not be paved');
+
+  assert.equal(env.heights[bldgIdx], 31, 'building footprint height must not be mutated');
+  assert.equal(env.lockedPads[bldgIdx], 0, 'building footprint must not be locked');
+  assert.equal(env.roadMask[bldgIdx], 0, 'building footprint must not be paved');
+
+  assert.equal(env.heights[lockedIdx], 32, 'existing locked pad height must not be mutated');
+  assert.equal(env.roadMask[lockedIdx], 0, 'existing locked pad must not be paved');
+
+  // Longitudinal end-cap blend at both ends (from z=-20 to z=20): smoothly interpolates
+  // from roadY (~24) back to original terrain (30) across the 2m end cap without snapping.
+  const startMidY = env.heights[gridCellIndex(env, 0, -21)]!;
+  const startOuterY = env.heights[gridCellIndex(env, 0, -22)]!;
+  const startBeyondY = env.heights[gridCellIndex(env, 0, -23)]!;
+  const endMidY = env.heights[gridCellIndex(env, 0, 21)]!;
+  const endOuterY = env.heights[gridCellIndex(env, 0, 22)]!;
+  const endBeyondY = env.heights[gridCellIndex(env, 0, 23)]!;
+  assert.ok(startMidY > 24.5 && startMidY < startOuterY && startOuterY <= 30, `expected smooth start cap, got ${startMidY} -> ${startOuterY}`);
+  assert.equal(startBeyondY, 30, 'terrain beyond -2m start cap must remain original');
+  assert.ok(endMidY > 24.5 && endMidY < endOuterY && endOuterY <= 30, `expected smooth end cap, got ${endMidY} -> ${endOuterY}`);
+  assert.equal(endBeyondY, 30, 'terrain beyond length+2m end cap must remain original');
+};
+
 testGrammarValidation();
 testPlannerDeterminismAndSlopes();
 testCrossSectionStampingVariants();
 testMultipleBoulevardsAcrossAxes();
 testCbdShowcaseWorld();
+testCrossing58BothSidesAndAnchorMatch();
+testBoulevardGradingExclusionsAndEndCapBlend();
 console.log('world boulevard tests ok');

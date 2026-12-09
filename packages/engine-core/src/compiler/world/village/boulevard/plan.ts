@@ -52,7 +52,20 @@ const ZEBRA_WIDTH = 4.0;
 const STOP_BAR_OFFSET = 3.5;
 const STOP_BAR_DEPTH = 0.8;
 const CROSSING_CLEAR_HALF = 6.0;
+const SLOT_CLEARANCE_MARGIN = 0.25;
+const SIGNAL_HALF_LENGTH = 0.35;
+const SIGNAL_CLEARANCE_GAP = 0.15;
+const SIGNAL_OFFSET_FROM_CROSSING =
+  CROSSING_CLEAR_HALF + SIGNAL_HALF_LENGTH + SLOT_CLEARANCE_MARGIN + SIGNAL_CLEARANCE_GAP;
 const GRADE_SAMPLE_STEP = 4.0;
+
+const crossingSignalStations = (
+  crossingStation: number,
+  length: number,
+): { readonly left: number; readonly right: number } => ({
+  left: Math.min(length - 1, crossingStation + SIGNAL_OFFSET_FROM_CROSSING),
+  right: Math.max(1, crossingStation - SIGNAL_OFFSET_FROM_CROSSING),
+});
 
 const worldPoint = (
   frame: AxisFrame,
@@ -264,10 +277,9 @@ const buildCrossings = (
         curbOffset,
       ),
     };
-    const leftSigS = Math.min(frame.length - 1, station + CROSSING_CLEAR_HALF + 0.6);
-    const rightSigS = Math.max(1, station - CROSSING_CLEAR_HALF - 0.6);
-    const [lx, lz] = worldPoint(frame, leftSigS, -furnOffset);
-    const [rx, rz] = worldPoint(frame, rightSigS, furnOffset);
+    const sig = crossingSignalStations(station, frame.length);
+    const [lx, lz] = worldPoint(frame, sig.left, -furnOffset);
+    const [rx, rz] = worldPoint(frame, sig.right, furnOffset);
     return {
       station,
       zebraWidth: ZEBRA_WIDTH,
@@ -275,8 +287,8 @@ const buildCrossings = (
       zebraPolygon: stripQuad(frame, z0, z1, -curbOffset, curbOffset),
       stopBars: [leftStopBar, rightStopBar],
       signalAnchors: [
-        [lx, sampleBoulevardGradeY(gradeProfile, leftSigS) + curbY, lz],
-        [rx, sampleBoulevardGradeY(gradeProfile, rightSigS) + curbY, rz],
+        [lx, sampleBoulevardGradeY(gradeProfile, sig.left) + curbY, lz],
+        [rx, sampleBoulevardGradeY(gradeProfile, sig.right) + curbY, rz],
       ],
     };
   });
@@ -320,7 +332,14 @@ const tryPlaceSlot = (
   halfWidth: number,
 ): boolean => {
   if (
-    !isStationClear(side, station, halfLength + 0.25, ctx.frame.length, ctx.crossings, ctx.occupied)
+    !isStationClear(
+      side,
+      station,
+      halfLength + SLOT_CLEARANCE_MARGIN,
+      ctx.frame.length,
+      ctx.crossings,
+      ctx.occupied,
+    )
   ) {
     return false;
   }
@@ -332,8 +351,8 @@ const tryPlaceSlot = (
     CIVIL_REGIME_PROFILES.modern_urban.curbHeightM;
   ctx.occupied.push({
     side,
-    minStation: station - halfLength - 0.25,
-    maxStation: station + halfLength + 0.25,
+    minStation: station - halfLength - SLOT_CLEARANCE_MARGIN,
+    maxStation: station + halfLength + SLOT_CLEARANCE_MARGIN,
   });
   ctx.slots.push({
     id: `${kind}_${side}_${ctx.slots.length}`,
@@ -350,10 +369,11 @@ const tryPlaceSlot = (
 
 const placeCrossingFurniture = (ctx: SlotContext): void => {
   for (const c of ctx.crossings) {
-    tryPlaceSlot(ctx, 'signal', 'right', c.station - CROSSING_CLEAR_HALF - 0.6, 0.35, 0.35);
-    tryPlaceSlot(ctx, 'signal', 'left', c.station + CROSSING_CLEAR_HALF + 0.6, 0.35, 0.35);
-    tryPlaceSlot(ctx, 'ped_signal', 'right', c.station + CROSSING_CLEAR_HALF + 0.6, 0.3, 0.3);
-    tryPlaceSlot(ctx, 'ped_signal', 'left', c.station - CROSSING_CLEAR_HALF - 0.6, 0.3, 0.3);
+    const sig = crossingSignalStations(c.station, ctx.frame.length);
+    tryPlaceSlot(ctx, 'signal', 'right', sig.right, SIGNAL_HALF_LENGTH, 0.35);
+    tryPlaceSlot(ctx, 'signal', 'left', sig.left, SIGNAL_HALF_LENGTH, 0.35);
+    tryPlaceSlot(ctx, 'ped_signal', 'right', sig.left, 0.3, 0.3);
+    tryPlaceSlot(ctx, 'ped_signal', 'left', sig.right, 0.3, 0.3);
     tryPlaceSlot(ctx, 'bollard', 'right', c.station - CROSSING_CLEAR_HALF - 1.8, 0.2, 0.2);
     tryPlaceSlot(ctx, 'bollard', 'left', c.station + CROSSING_CLEAR_HALF + 1.8, 0.2, 0.2);
   }
