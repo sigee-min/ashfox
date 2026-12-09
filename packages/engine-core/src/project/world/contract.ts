@@ -313,6 +313,7 @@ export interface WorldCaveChamberSpec {
 
 export interface WorldCaveBranchSpec {
   readonly id: string;
+  readonly span: SourceSpan;
   readonly from: readonly [number, number, number];
   readonly fromHasY: boolean;
   readonly exit?: readonly [number, number, number];
@@ -324,6 +325,8 @@ export interface WorldCaveBranchSpec {
 
 export interface WorldCaveSpec {
   readonly name: string;
+  readonly file: string;
+  readonly span: SourceSpan;
   readonly profile: WorldCaveProfile;
   readonly entrance: readonly [number, number, number];
   readonly hasExplicitY: boolean;

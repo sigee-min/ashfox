@@ -1,5 +1,8 @@
 import { clamp } from '@ashfox/internal-contracts';
+import type { SourceSpan } from '../../project/source/contract';
 import type { WorldCaveSpec } from '../../project/world/contract';
+import { WORLD_CAVE_MAX_SAMPLES } from '../../project/world/limits';
+import { failWorldBounds } from '../../project/world/parseSpec';
 import type {
   WorldCaveOpening,
   WorldCavePortal,
@@ -21,31 +24,64 @@ const catmullScalar = (p0: number, p1: number, p2: number, p3: number, t: number
   );
 };
 
-/** Evaluates a smooth 3D Catmull-Rom spline through control points every ~1m. */
-export const sampleCatmullRom3d = (
-  controls: readonly (readonly [number, number, number])[],
-  stepM = 1.0,
-): readonly (readonly [number, number, number])[] => {
-  if (controls.length <= 1) return [...controls];
-  const out: (readonly [number, number, number])[] = [];
-  for (let i = 0; i < controls.length - 1; i += 1) {
+type CavePoint = readonly [number, number, number];
+type CaveSpline = () => Iterable<CavePoint>;
+
+function* sampleCaveSpline(
+  controls: readonly CavePoint[],
+  spanSteps: readonly number[],
+): Iterable<CavePoint> {
+  if (controls.length <= 1) {
+    yield* controls;
+    return;
+  }
+  for (let i = 0; i < spanSteps.length; i += 1) {
     const c0 = controls[Math.max(0, i - 1)]!;
     const c1 = controls[i]!;
     const c2 = controls[i + 1]!;
     const c3 = controls[Math.min(controls.length - 1, i + 2)]!;
-    const len = Math.hypot(c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]);
-    const steps = Math.max(1, Math.ceil(len / stepM));
+    const steps = spanSteps[i]!;
     const startK = i === 0 ? 0 : 1;
     for (let k = startK; k <= steps; k += 1) {
       const t = k / steps;
-      out.push([
+      yield [
         catmullScalar(c0[0], c1[0], c2[0], c3[0], t),
         catmullScalar(c0[1], c1[1], c2[1], c3[1], t),
         catmullScalar(c0[2], c1[2], c2[2], c3[2], t),
-      ]);
+      ];
     }
   }
-  return out;
+}
+
+/** Reserve the exact sample count before evaluating a spline at ~1m intervals. */
+export const createCaveSplinePlanner = () => {
+  let remaining = WORLD_CAVE_MAX_SAMPLES;
+  return (
+    controls: readonly CavePoint[],
+    file: string,
+    span: SourceSpan,
+    label: string,
+  ): CaveSpline => {
+    const spanSteps: number[] = [];
+    let count = Math.min(controls.length, 1);
+    for (let i = 1; i < controls.length && count <= remaining; i += 1) {
+      const a = controls[i - 1]!;
+      const b = controls[i]!;
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])));
+      count += steps;
+      spanSteps.push(steps);
+    }
+    if (!(count <= remaining)) {
+      return failWorldBounds(
+        file,
+        span,
+        `at most ${WORLD_CAVE_MAX_SAMPLES} cumulative cave spline samples per world`,
+        `${label} exceeds the remaining sample budget (${remaining})`,
+      );
+    }
+    remaining -= count;
+    return () => sampleCaveSpline(controls, spanSteps);
+  };
 };
 
 export const clampCavePt = (
@@ -146,7 +182,7 @@ const appendBranchSpanSegments = (
   brId: string,
   bRadius: number,
   bHeight: number,
-  sampled: readonly (readonly [number, number, number])[],
+  sampled: Iterable<CavePoint>,
   heights: Float32Array,
   gridSize: number,
   size: number,
@@ -154,8 +190,9 @@ const appendBranchSpanSegments = (
   openings: readonly WorldCaveOpening[],
   segments: WorldCaveSegment[],
 ): void => {
-  for (let i = 0; i < sampled.length; i += 1) {
-    const p = clampCavePt(sampled[i]!, size);
+  let breakBefore = true;
+  for (const raw of sampled) {
+    const p = clampCavePt(raw, size);
     const [fl, cl] = clampOverburdenAndWater(
       p[1],
       p[1] + bHeight,
@@ -174,15 +211,16 @@ const appendBranchSpanSegments = (
       floorY: fl,
       ceilingY: cl,
       profile: spec.profile,
-      breakBefore: i === 0,
+      breakBefore,
       branchId: brId,
       ...(spec.waterLevel !== undefined ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) } : {}),
     });
+    breakBefore = false;
   }
 };
 
-/** Compiles segments and optional exit portal for one subterranean cave branch. */
-export const compileBranchSegments = (
+/** Resolves and reserves one branch before it can emit segments or mutate the portal list. */
+export const planBranchSegments = (
   spec: WorldCaveSpec,
   br: WorldCaveSpec['branches'][number],
   crownH: number,
@@ -190,10 +228,8 @@ export const compileBranchSegments = (
   gridSize: number,
   size: number,
   sockets: readonly WorldSubterraneanSocket[],
-  portals: WorldCavePortal[],
-  openings: WorldCaveOpening[],
-  segments: WorldCaveSegment[],
-): void => {
+  planSpline: ReturnType<typeof createCaveSplinePlanner>,
+) => {
   const fromY = br.fromHasY
     ? br.from[1]
     : sampleGridBilinear(heights, gridSize, size, br.from[0], br.from[2]) - 4.0;
@@ -210,30 +246,36 @@ export const compileBranchSegments = (
     ),
     ...(ex ? [ex.pos] : []),
   ];
-  if (ex) {
-    pushBranchExitPortal(
+  const sample = planSpline(ctrls, spec.file, br.span, `branch ${spec.name}.${br.id}`);
+  return (
+    portals: WorldCavePortal[],
+    openings: WorldCaveOpening[],
+    segments: WorldCaveSegment[],
+  ): void => {
+    if (ex) {
+      pushBranchExitPortal(
+        spec,
+        br,
+        ex,
+        ctrls[ctrls.length - 2] ?? fromPt,
+        bRadius,
+        bHeight,
+        portals,
+        openings,
+      );
+    }
+    appendBranchSpanSegments(
       spec,
-      br,
-      ex,
-      ctrls[ctrls.length - 2] ?? fromPt,
+      br.id,
       bRadius,
       bHeight,
+      sample(),
+      heights,
+      gridSize,
+      size,
       portals,
       openings,
+      segments,
     );
-  }
-  const sampled = sampleCatmullRom3d(ctrls, 1.0);
-  appendBranchSpanSegments(
-    spec,
-    br.id,
-    bRadius,
-    bHeight,
-    sampled,
-    heights,
-    gridSize,
-    size,
-    portals,
-    openings,
-    segments,
-  );
+  };
 };
