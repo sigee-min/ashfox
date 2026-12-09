@@ -20,6 +20,7 @@ export interface SpatialGrid {
   readonly large: number[];
   readonly all: number[];
   readonly inLarge: Uint8Array;
+  allDirty: boolean;
 }
 
 interface ScanState {
@@ -268,6 +269,7 @@ export const buildGroupGrid = (
     large: [],
     all: [...ids],
     inLarge: new Uint8Array(totalCount),
+    allDirty: false,
   };
   for (const id of ids) {
     const r = boxCellRange(boxes[id]!, invCell, 0);
@@ -289,7 +291,7 @@ export const reindexCluster = (
   newBox: BoxBounds,
 ): void => {
   const minMoved = !sameBoxMin(oldBox, newBox);
-  if (minMoved) repositionSorted(boxes, grid.all, id, oldBox, newBox);
+  if (minMoved) grid.allDirty = true;
   if (grid.inLarge[id]) {
     if (minMoved) repositionSorted(boxes, grid.large, id, oldBox, newBox);
     return;
@@ -407,6 +409,12 @@ const scanGridCells = (
   return left;
 };
 
+const syncAllOrder = (grid: SpatialGrid, boxes: readonly BoxBounds[], alive: Uint8Array): void => {
+  compactListOrder(grid.all, alive);
+  grid.all.sort((ia, ib) => compareBoxKey(boxes[ia]!, ia, boxes[ib]!, ib));
+  grid.allDirty = false;
+};
+
 export const forEachClusterNeighbor = (
   grid: SpatialGrid,
   boxes: readonly BoxBounds[],
@@ -425,6 +433,7 @@ export const forEachClusterNeighbor = (
   if (safeRangeCellCount(r) <= MAX_QUERY_CELLS) {
     left = scanGridCells(scan, grid, r, a, left);
   } else {
+    if (grid.allDirty) syncAllOrder(grid, boxes, alive);
     left = scanBucketBounded(scan, grid.all, a, left);
   }
   if (left > 0 && grid.large.length > 0) {
