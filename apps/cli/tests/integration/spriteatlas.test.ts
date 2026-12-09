@@ -370,11 +370,9 @@ sprite coin {
   assert.equal(colManifest.spriteAtlas?.image.path, 'sprites/atlas_1.png');
   assert.equal(colManifest.spriteAtlas?.manifest.path, 'sprites/atlas_1.json');
 
-  // Capacity overflow fallback: oversized PNG (>2048x2048) falls back cleanly to individual delivery
-  const make2048Png = () => {
-    const w = 2048;
-    const h = 2048;
-    const raw = Buffer.alloc((w * 4 + 1) * h);
+  // Each sprite fits the atlas alone. Three exceed its aggregate pixel budget.
+  const edge = 1200;
+  const makeLargePng = (raw: Buffer) => {
     const chunk = (type: string, data: Buffer) => {
       const out = Buffer.alloc(12 + data.length);
       out.writeUInt32BE(data.length, 0);
@@ -384,8 +382,8 @@ sprite coin {
       return out;
     };
     const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(w, 0);
-    ihdr.writeUInt32BE(h, 4);
+    ihdr.writeUInt32BE(edge, 0);
+    ihdr.writeUInt32BE(edge, 4);
     ihdr[8] = 8;
     ihdr[9] = 6;
     return new Uint8Array(
@@ -397,7 +395,29 @@ sprite coin {
       ]),
     );
   };
-  const bigPng = make2048Png();
+  const bigPng = makeLargePng(Buffer.alloc((edge * 4 + 1) * edge));
+  assert.ok(bigPng.byteLength < (edge * edge * 4) / 100);
+  const names = ['big1', 'big2', 'big3'];
+  const largeInputs = names.map((id) => ({ id, png: bigPng }));
+  const OriginalUint8Array = Uint8Array;
+  globalThis.Uint8Array = new Proxy(OriginalUint8Array, {
+    construct(target, args, newTarget) {
+      assert.notEqual(args[0], edge * edge * 4, 'overflow must skip sprite RGBA expansion');
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    assert.throws(() => packGameSpriteAtlas(largeInputs), { code: 'pack.atlas_capacity' });
+  } finally {
+    globalThis.Uint8Array = OriginalUint8Array;
+  }
+  // Two sprites fit the pixel budget but cannot tile the square. A readable header
+  // with short scanlines must still surface a source failure on that fallback path.
+  const shortPng = makeLargePng(Buffer.alloc(1));
+  assert.throws(() => packGameSpriteAtlas([{ id: 'broken', png: shortPng }, largeInputs[0]!]), {
+    code: 'pack.source',
+    message: 'Sprite "broken" PNG is unreadable',
+  });
   const overflowFiles = await compileGamePack(
     {
       name: 'ovf_pack',
@@ -408,35 +428,18 @@ sprite coin {
       unitsPerMeter: 1,
       pixelsPerUnit: 16,
       spriteFilter: 'nearest',
-      assets: [
-        { id: 'ui.big1', source: 'big1', path: 'sprites/ui' },
-        { id: 'ui.big2', source: 'big2', path: 'sprites/ui' },
-      ],
+      assets: names.map((name) => ({ id: `ui.${name}`, source: name, path: 'sprites/ui' })),
     },
-    [
-      {
-        id: 'big1',
-        kind: 'sprite',
-        directory: 'assets/big1',
-        metadata: { width: 2048, height: 2048, profile: 'item' },
-        files: [
-          { path: 'assets/big1/big1.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
-        ],
-      },
-      {
-        id: 'big2',
-        kind: 'sprite',
-        directory: 'assets/big2',
-        metadata: { width: 2048, height: 2048, profile: 'item' },
-        files: [
-          { path: 'assets/big2/big2.png', sha256: '0'.repeat(64), byteLength: bigPng.length },
-        ],
-      },
-    ],
-    [
-      { path: 'assets/big1/big1.png', bytes: bigPng },
-      { path: 'assets/big2/big2.png', bytes: bigPng },
-    ],
+    names.map((name) => ({
+      id: name,
+      kind: 'sprite',
+      directory: `assets/${name}`,
+      metadata: { width: edge, height: edge, profile: 'item' },
+      files: [
+        { path: `assets/${name}/${name}.png`, sha256: '0'.repeat(64), byteLength: bigPng.length },
+      ],
+    })),
+    names.map((name) => ({ path: `assets/${name}/${name}.png`, bytes: bigPng })),
   );
   const ovfManifest = readGameAssetManifest(
     JSON.parse(
@@ -446,6 +449,14 @@ sprite coin {
     ),
   );
   assert.equal(ovfManifest.spriteAtlas, undefined, 'overflow falls back to individual delivery');
+  assert.deepEqual(
+    ovfManifest.assets.map((asset) => asset.id),
+    names.map((name) => `ui.${name}`),
+  );
+  for (const name of names) {
+    const imagePath = `game-assets/sprites/ui/${name}.png`;
+    assert.deepEqual(overflowFiles.find((file) => file.path === imagePath)?.bytes, bigPng);
+  }
 
   console.log(
     `sprite atlas ok: ${inputs.length} sprites packed into 1 ${atlasImg.width}x${atlasImg.height} atlas (HTTP requests ${inputs.length} -> 2, 9-slice preserved, 2px clamped bleed verified)`,

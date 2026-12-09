@@ -1,5 +1,5 @@
-import { blitPaddedRgba } from '@ashfox/engine-core';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { blitPaddedRgba, readPngBytesDimensions, validatePngBytes } from '@ashfox/engine-core';
+import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
 import {
   nineSliceFits,
@@ -10,8 +10,8 @@ import { json } from '../../shared/digest';
 import {
   decodePackPng,
   encodePackPng,
+  PACK_ATLAS_MIN_SIZE,
   packPaddedRects,
-  type DecodedPng,
   type PackedRect,
 } from './raster';
 
@@ -65,7 +65,9 @@ interface SpriteAtlasResult {
 
 interface ResolvedSpriteEntry {
   readonly id: string;
-  readonly decoded: DecodedPng;
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
   readonly nineSlice?: SpriteNineSliceMargins;
 }
 
@@ -83,6 +85,9 @@ const resolveNineSlice = (input: SpriteAtlasInput, width: number, height: number
   return margins;
 };
 
+const unreadableSprite = (id: string) =>
+  new BuildFailure('pack.source', `Sprite "${id}" PNG is unreadable`);
+
 const resolveEntries = (sprites: readonly SpriteAtlasInput[]): ResolvedSpriteEntry[] => {
   const seen = new Set<string>();
   const resolved: ResolvedSpriteEntry[] = [];
@@ -91,16 +96,32 @@ const resolveEntries = (sprites: readonly SpriteAtlasInput[]): ResolvedSpriteEnt
       throw new BuildFailure('pack.collision', `Duplicate or empty sprite id "${input.id}"`);
     }
     seen.add(input.id);
-    const decoded = decodePackPng(input.png);
-    if (!decoded) throw new BuildFailure('pack.source', `Sprite "${input.id}" PNG is unreadable`);
-    const nineSlice = resolveNineSlice(input, decoded.width, decoded.height);
+    const dimensions = readPngBytesDimensions(input.png);
+    if (!dimensions) throw unreadableSprite(input.id);
+    const nineSlice = resolveNineSlice(input, dimensions.width, dimensions.height);
     resolved.push({
       id: input.id,
-      decoded,
+      png: input.png,
+      ...dimensions,
       ...(nineSlice ? { nineSlice } : {}),
     });
   }
-  return resolved.sort((a, b) => compareText(a.id, b.id));
+  return resolved;
+};
+
+const fitsSpritePixelBudget = (
+  entries: readonly ResolvedSpriteEntry[],
+  padding: number,
+  maxSize: number,
+): boolean => {
+  // Bleed texels belong to each sprite's slot. Aggregate area bounds RGBA expansion.
+  const maxPixels = Math.max(PACK_ATLAS_MIN_SIZE, maxSize) ** 2;
+  let pixels = 0;
+  for (const { width, height } of entries) {
+    pixels += (width + 2 * padding) * (height + 2 * padding);
+    if (pixels > maxPixels) return false;
+  }
+  return true;
 };
 
 const renderAtlasFrameMap = (
@@ -115,7 +136,10 @@ const renderAtlasFrameMap = (
   const frameMap: Record<string, SpriteAtlasFrame> = {};
   for (const slot of slots) {
     const entry = byId.get(slot.id)!;
-    const { rgba, width, height } = entry.decoded;
+    // Only the current sprite's decoded pixels are kept alongside the atlas.
+    const decoded = decodePackPng(entry.png);
+    if (!decoded) throw unreadableSprite(entry.id);
+    const { rgba, width, height } = decoded;
     blitPaddedRgba(atlasRgba, atlasWidth, rgba, width, height, slot.x, slot.y, padding, false);
     frameMap[slot.id] = {
       frame: { x: slot.x, y: slot.y, w: slot.width, h: slot.height },
@@ -150,12 +174,14 @@ export const packGameSpriteAtlas = (
     throw new BuildFailure('pack.source', 'Sprite atlas padding must be an integer 0..16');
   }
   const maxSize = options.maxSize ?? 2048;
-  const packed = packPaddedRects(
-    entries.map((e) => ({ id: e.id, width: e.decoded.width, height: e.decoded.height })),
-    padding,
-    maxSize,
-  );
+  const packed = fitsSpritePixelBudget(entries, padding, maxSize)
+    ? packPaddedRects(entries, padding, maxSize)
+    : null;
   if (!packed) {
+    // Validate scanlines even on the individual-image path. Corrupt PNGs are source failures.
+    for (const { id, png } of entries) {
+      if (!validatePngBytes(png)) throw unreadableSprite(id);
+    }
     throw new BuildFailure(
       SPRITE_ATLAS_CAPACITY,
       `Sprites do not fit a ${maxSize}x${maxSize} atlas`,
