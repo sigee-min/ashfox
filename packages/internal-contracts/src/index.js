@@ -76,22 +76,23 @@ const isClosedContractRecord = (value) => {
   }
 };
 
-const isDenseContractArray = (value) => {
-  if (!Array.isArray(value)) return false;
+const isDenseContractArray = (value, expectedLength) => {
   try {
+    if (!Array.isArray(value)) return false;
     if (Object.getPrototypeOf(value) !== Array.prototype) return false;
     if ('toJSON' in value) return false;
-    const keys = Reflect.ownKeys(value);
     const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
     if (
       !lengthDescriptor ||
       !Object.prototype.hasOwnProperty.call(lengthDescriptor, 'value') ||
       !Number.isSafeInteger(lengthDescriptor.value) ||
       lengthDescriptor.value < 0 ||
-      keys.length !== lengthDescriptor.value + 1
+      (expectedLength !== undefined && lengthDescriptor.value !== expectedLength)
     ) {
       return false;
     }
+    const keys = Reflect.ownKeys(value);
+    if (keys.length !== lengthDescriptor.value + 1) return false;
     for (const key of keys) {
       if (typeof key !== 'string') return false;
       const descriptor = Object.getOwnPropertyDescriptor(value, key);

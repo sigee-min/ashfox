@@ -3,9 +3,11 @@ import {
   compileDirectoryWorkspace,
   readDirectoryWorkspace,
   isDirectorySource,
+  sliceWorkspace,
   compileSpriteDocument,
   parseSpriteSource,
 } from '../../src';
+import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
 import {
   loadShowcaseWorkspaceCached,
   loadSlicedShowcaseWorkspace,
@@ -127,7 +129,35 @@ const parityConfig = JSON.stringify({
   ],
 });
 
-const parityCompiled = compileDirectoryWorkspace(parityConfig, [
+const expanded = readDirectoryWorkspace(parityConfig);
+const extraEntries = Array.from({ length: DEFAULT_WORKSPACE_LIMITS.maxEntries }, (_, index) => ({
+  name: `extra_${index}`,
+  path: `extra_${index}.ashfox`,
+}));
+const fullConfig = readDirectoryWorkspace(
+  JSON.stringify({
+    ...expanded,
+    packages: expanded.packages.map((pkg) =>
+      pkg.name === 'items'
+        ? {
+            ...pkg,
+            manifest: { ...pkg.manifest, entries: [...pkg.manifest.entries, ...extraEntries] },
+          }
+        : pkg,
+    ),
+  }),
+);
+assert.equal(fullConfig.packages[0]!.manifest.entries.length, extraEntries.length + 1);
+const appleSlice = sliceWorkspace({
+  config: fullConfig,
+  keepEntryPaths: new Set(['assets/sprites/apple.ashfox']),
+  keepModulePaths: new Set(['assets/module/shared.ashfox']),
+  dropEmptyPackages: true,
+  exports: fullConfig.exports,
+});
+assert.deepEqual(readDirectoryWorkspace(appleSlice.configJson), expanded);
+
+const parityCompiled = compileDirectoryWorkspace(appleSlice.configJson, [
   { path: 'assets/sprites/apple.ashfox', source: appleSource },
   { path: 'assets/module/shared.ashfox', source: sharedSource },
 ]);

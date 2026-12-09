@@ -80,7 +80,10 @@ export declare const rankTopAuditDeductions: <
 export declare const isClosedContractRecord: (
   value: unknown,
 ) => value is Readonly<Record<string, unknown>>;
-export declare const isDenseContractArray: (value: unknown) => value is readonly unknown[];
+export declare const isDenseContractArray: (
+  value: unknown,
+  expectedLength?: number,
+) => value is readonly unknown[];
 export declare const hasExactContractKeys: (value: object, keys: ReadonlySet<string>) => boolean;
 export declare const isCanonicalIsoDate: (value: unknown) => value is string;
 export declare const isNonEmptyContractText: (value: unknown) => value is string;
