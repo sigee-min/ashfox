@@ -13,18 +13,23 @@
  *    assigned from it) in the engine generator, or by a library template the
  *    generator projects the constant onto. A uniform is bound only by a shader
  *    `uniform` or HLSL scalar/vector declaration in a standalone shader source
- *    file, a generator template literal that declares the uniform under a name
- *    interpolated from the spec constant, a host setter call whose name
- *    argument is exactly the uniform, or a Three.js `uniforms` entry. Comments
- *    and host string literals that merely look like declarations never count.
+ *    file, the same declaration in a shader file actually emitted by the
+ *    engine's normal generator entrypoint (`generateRuntimeSdk`), a host
+ *    setter call whose name argument is exactly the uniform, or a Three.js
+ *    `uniforms` entry. Comments, host string literals and generator templates
+ *    that merely look like declarations never count: generator code is never
+ *    read lexically for declarations, so an unused template cannot adopt a
+ *    uniform. When the entrypoint is absent nothing is inferred (fail closed);
+ *    when it throws the gate fails.
  *
- * Zero external dependencies: the TypeScript spec and emitter are loaded with
- * Node's built-in type stripping.
+ * The TypeScript spec and emitter are loaded with Node's built-in type
+ * stripping; the generator entrypoint, whose imports are extensionless, is
+ * loaded through the repository's `scripts/tests/tsRegister` hook.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { IDENT, createSourceReader } = require('./sdkParitySources');
+const { IDENT, createSourceReader, stripComments } = require('./sdkParitySources');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -59,6 +64,7 @@ const SHADER_FILE_EXTENSIONS = new Set([
   '.cginc',
 ]);
 
+const GENERATOR_ENTRYPOINT = 'packages/engine-core/src/sdk/index.ts';
 const MARKER_PROBE = '@ashfox:generated-';
 const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
 
@@ -88,9 +94,6 @@ const loadSpecContract = () => {
       kind: 'uniform',
       source: 'WETNESS_UNIFORMS',
       symbols: Object.values(WETNESS_UNIFORMS),
-      fields: Object.fromEntries(
-        Object.entries(WETNESS_UNIFORMS).map(([field, symbol]) => [symbol, field]),
-      ),
     },
   };
 };
@@ -259,44 +262,53 @@ const matchesFromCode = ({ text, code }, pattern) => {
 const DECLARATION_TYPES = '(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?';
 
 /** Shader declaration patterns for a uniform spelled by the regexp fragment `id`. */
-const declarationPatterns = (id, flags) => [
-  new RegExp(`\\buniform\\s+(?:${IDENT}\\s+)*${id}`, flags),
-  new RegExp(`\\b${DECLARATION_TYPES}\\s+${id}\\s*[;:=]`, flags),
+const declarationPatterns = (id) => [
+  new RegExp(`\\buniform\\s+(?:${IDENT}\\s+)*${id}`),
+  new RegExp(`\\b${DECLARATION_TYPES}\\s+${id}\\s*[;:=]`),
 ];
 
 /**
- * Spec fields of `source` that generator code emits as shader declarations:
- * the declaration keyword sits inside a template literal and the uniform name
- * is an interpolation `${alias.field}` of the spec constant (or an alias of
- * it), so the emitted name flows from the spec rather than a typed string.
+ * Comment-free shader text each engine's normal generator entrypoint actually
+ * emits: only output files with a shader extension count, so declarations are
+ * proven by the real output sink rather than inferred from generator source.
+ * A root without the entrypoint emits nothing (fail closed); a generator that
+ * throws is reported as an error and also emits nothing.
  */
-const generatedUniformFields = ({ generators }, source) => {
-  const fields = new Set();
-  if (!source) return fields;
-  const { text, code } = generators;
-  for (const alias of sourceAliases(code, source)) {
-    const interpolation = `\\$\\{\\s*${escapeRegExp(alias)}\\s*\\.\\s*(${IDENT})\\s*\\}`;
-    for (const pattern of declarationPatterns(interpolation, 'g')) {
-      for (const match of text.matchAll(pattern)) {
-        const keyword = match.index;
-        const field = match.index + match[0].indexOf('${');
-        const inTemplate = code[keyword] !== text[keyword];
-        if (inTemplate && code.startsWith('${', field)) fields.add(match[1]);
-      }
+const emittedShaderSources = (root) => {
+  const entry = path.join(root, GENERATOR_ENTRYPOINT);
+  const emitted = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
+  if (!fs.existsSync(entry)) return { emitted, errors: [] };
+  const errors = [];
+  let generateRuntimeSdk;
+  try {
+    require('../tests/tsRegister').register();
+    ({ generateRuntimeSdk } = require(entry));
+    if (typeof generateRuntimeSdk !== 'function') throw new Error('missing generateRuntimeSdk');
+  } catch (error) {
+    return { emitted, errors: [`${GENERATOR_ENTRYPOINT}: ${error.message}`] };
+  }
+  for (const engine of Object.keys(ENGINES)) {
+    try {
+      emitted[engine] = generateRuntimeSdk(engine)
+        .filter((file) => SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)))
+        .map((file) => stripComments(file.content, path.extname(file.fileName)).text)
+        .join('\n');
+    } catch (error) {
+      errors.push(`${engine}: SDK generator failed: ${error.message}`);
     }
   }
-  return fields;
+  return { emitted, errors };
 };
 
 /**
  * Whether `name` is bound as a uniform: a `uniform` or HLSL constant
- * declaration in a standalone shader source file, a host setter call whose
- * name argument is exactly `name`, or a Three.js `uniforms` entry. Host string
- * literals, including declaration-shaped ones, bare names and object keys that
- * merely spell the name never count; generated declarations are resolved
- * separately by `generatedUniformFields`.
+ * declaration in a standalone shader source file or in generator-emitted
+ * shader output, a host setter call whose name argument is exactly `name`, or
+ * a Three.js `uniforms` entry. Host string literals, including
+ * declaration-shaped ones and generator templates, bare names and object keys
+ * that merely spell the name never count.
  */
-const uniformBound = ({ generators, library }, name) => {
+const uniformBound = ({ generators, library, emitted }, name) => {
   const id = escapeRegExp(name);
   const end = '(?![A-Za-z0-9_$])';
   const declarations = declarationPatterns(`${id}${end}`);
@@ -308,6 +320,7 @@ const uniformBound = ({ generators, library }, name) => {
     new RegExp(`\\buniforms\\s*\\??\\.\\s*${id}${end}`),
     new RegExp(`(?<![A-Za-z0-9_$.])${id}\\s*:\\s*\\{\\s*value\\s*:`),
   ];
+  if (declarations.some((pattern) => pattern.test(emitted))) return true;
   return [generators, library].some(
     (view) =>
       declarations.some((pattern) => pattern.test(view.shader)) ||
@@ -342,17 +355,19 @@ const checkStaleAdoption = (adoption, contract) => {
 
 const checkSpecContract = ({ root, contract, adoption, read }) => {
   const errors = checkStaleAdoption(adoption, contract);
+  const output = emittedShaderSources(root);
+  errors.push(...output.errors);
   let pending = 0;
   for (const engine of Object.keys(ENGINES)) {
-    const sources = engineSources(root, engine, read);
-    for (const [group, { kind, source, symbols, fields = {} }] of Object.entries(contract)) {
+    const sources = {
+      ...engineSources(root, engine, read),
+      emitted: output.emitted[engine],
+    };
+    for (const [group, { kind, source, symbols }] of Object.entries(contract)) {
       const staged = pendingSet(adoption, engine, group);
       const keys = kind === 'key' ? boundTuningKeys(sources, source) : null;
-      const generated = kind === 'uniform' ? generatedUniformFields(sources, source) : null;
       for (const symbol of symbols) {
-        const present = keys
-          ? keys.has(symbol)
-          : generated.has(fields[symbol]) || uniformBound(sources, symbol);
+        const present = keys ? keys.has(symbol) : uniformBound(sources, symbol);
         if (present && staged.has(symbol)) {
           errors.push(
             `${ADOPTION_PATH}: ${engine}.${group} '${symbol}' is adopted; remove it from pending`,

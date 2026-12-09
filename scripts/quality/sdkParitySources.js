@@ -175,4 +175,4 @@ const createSourceReader = () => {
   return reader;
 };
 
-module.exports = Object.freeze({ IDENT, createSourceReader });
+module.exports = Object.freeze({ IDENT, createSourceReader, stripComments });

@@ -18,7 +18,6 @@ const contract = {
     kind: 'uniform',
     source: 'WETNESS_UNIFORMS',
     symbols: ['uAshfoxRainIntensity'],
-    fields: { uAshfoxRainIntensity: 'rainIntensity' },
   },
 };
 
@@ -306,8 +305,9 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   writeFile(root, host, '');
 
   // Declaration-shaped host strings never count, in any host language or
-  // engine directory; only standalone shader sources and generator output
-  // whose uniform name is interpolated from the spec constant do.
+  // engine directory, nor do generator templates read lexically (even ones
+  // interpolating the spec constant); only standalone shader sources do here.
+  // Generator output counts only when actually emitted (sdkParityEmitted.test.js).
   const declarationStrings = [
     [host, 'const shader = `uniform float uAshfoxRainIntensity;`;\n'],
     [host, "const doc = 'uniform float uAshfoxRainIntensity;';\n"],
@@ -319,6 +319,12 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     [generator, 'const s = `uniform float ${OTHER_UNIFORMS.rainIntensity};`;\n'],
     [generator, 'const s = `uniform float ${WETNESS_UNIFORMS.surfaceWetness};`;\n'],
     [generator, 'const s = `${WETNESS_UNIFORMS.rainIntensity}`;\n'],
+    [generator, 'const s = `uniform float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
+    [
+      generator,
+      'const U = WETNESS_UNIFORMS;\nconst s = `\nuniform highp float ${ U.rainIntensity };\n`;\n',
+    ],
+    [generator, 'const s = `float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
   ];
   for (const [file, source] of declarationStrings) {
     writeFile(root, file, source);
@@ -332,12 +338,6 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
       'uniform float uAshfoxRainIntensity : hint_range(0, 1);\n',
     ],
     ['library/sdk/godot/v1/World.hlsl', 'float uAshfoxRainIntensity;\n'],
-    [generator, 'const s = `uniform float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
-    [
-      generator,
-      'const U = WETNESS_UNIFORMS;\nconst s = `\nuniform highp float ${ U.rainIntensity };\n`;\n',
-    ],
-    [generator, 'const s = `float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
   ];
   for (const [file, source] of shaderSources) {
     writeFile(root, file, source);
