@@ -7,6 +7,9 @@ import { isWalkableLink, type WorldWalkContext } from './walkability';
 const NAV_PROXIMITY_LIMIT_M = 48;
 const NAV_BRIDGE_PROXIMITY_LIMIT_M = 72;
 const NAV_PROXIMITY_EPS_M = 1e-6;
+const PORTAL_BIN_SPAN_M = 16;
+
+type CavePortal = WorldCompiledCave['portals'][number];
 
 interface IndexedNavNode {
   readonly index: number;
@@ -16,57 +19,118 @@ interface IndexedNavNode {
 const isSameCave = (a: WorldNavNode, b: WorldNavNode): boolean =>
   a.kind === 'cave' && b.kind === 'cave' && a.id.split(':')[1] === b.id.split(':')[1];
 
-const isSurfaceAccessibleNode = (
-  hf: WorldHeightfield,
+const buildPortalBins = (
   caves: readonly WorldCompiledCave[],
-  n: WorldNavNode,
-): boolean => {
-  if (n.kind !== 'cave') return true;
+): WorldSpatialBins<CavePortal> | undefined => {
+  let bins: WorldSpatialBins<CavePortal> | undefined;
   for (const c of caves) {
     for (const p of c.portals) {
-      if (
-        Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <=
-        p.radius + 2.5
-      ) {
-        return true;
-      }
+      bins ??= new WorldSpatialBins<CavePortal>(PORTAL_BIN_SPAN_M);
+      const reach = p.radius + 2.5 + NAV_PROXIMITY_EPS_M;
+      bins.add(
+        {
+          minX: p.position[0] - reach,
+          maxX: p.position[0] + reach,
+          minZ: p.position[2] - reach,
+          maxZ: p.position[2] + reach,
+        },
+        p,
+      );
     }
   }
-  const surfaceY = sampleVoxelColumnElevation(
-    hf.heights,
-    hf.gridSize,
-    hf.size,
-    hf.chunkSize,
-    n.position[0],
-    n.position[2],
-  );
-  return Math.abs(n.position[1] - surfaceY) <= 2.5;
+  return bins;
+};
+
+const createAccessibilityChecker = (
+  hf: WorldHeightfield,
+  caves: readonly WorldCompiledCave[],
+  nodeCount: number,
+): ((entry: IndexedNavNode) => boolean) => {
+  const cache = new Int8Array(nodeCount);
+  let portalBins: WorldSpatialBins<CavePortal> | undefined;
+  let portalBinsBuilt = false;
+
+  return (entry: IndexedNavNode): boolean => {
+    const n = entry.node;
+    if (n.kind !== 'cave') return true;
+    const cached = cache[entry.index]!;
+    if (cached !== 0) return cached === 1;
+
+    if (!portalBinsBuilt) {
+      portalBins = buildPortalBins(caves);
+      portalBinsBuilt = true;
+    }
+    const candidates = portalBins?.at(n.position[0], n.position[2]);
+    if (candidates) {
+      for (const item of candidates) {
+        const p = item.value;
+        if (
+          Math.hypot(n.position[0] - p.position[0], n.position[2] - p.position[2]) <=
+          p.radius + 2.5
+        ) {
+          cache[entry.index] = 1;
+          return true;
+        }
+      }
+    }
+    const surfaceY = sampleVoxelColumnElevation(
+      hf.heights,
+      hf.gridSize,
+      hf.size,
+      hf.chunkSize,
+      n.position[0],
+      n.position[2],
+    );
+    const accessible = Math.abs(n.position[1] - surfaceY) <= 2.5;
+    cache[entry.index] = accessible ? 1 : -1;
+    return accessible;
+  };
 };
 
 const tryConnectNavPair = (
   ctx: WorldWalkContext,
-  a: WorldNavNode,
-  b: WorldNavNode,
+  a: IndexedNavNode,
+  b: IndexedNavNode,
+  isAccessible: (entry: IndexedNavNode) => boolean,
   edges: WorldNavEdge[],
 ): void => {
-  if (isSameCave(a, b)) return;
-  const dist = Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]);
+  if (isSameCave(a.node, b.node)) return;
+  const dist = Math.hypot(
+    b.node.position[0] - a.node.position[0],
+    b.node.position[2] - a.node.position[2],
+  );
   const limit =
-    a.kind === 'bridge' || b.kind === 'bridge'
+    a.node.kind === 'bridge' || b.node.kind === 'bridge'
       ? NAV_BRIDGE_PROXIMITY_LIMIT_M
       : NAV_PROXIMITY_LIMIT_M;
   if (
     dist > limit ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 0.5) ||
-    !isWalkableLink(ctx, a.position[0], a.position[2], b.position[0], b.position[2], 1)
+    !isAccessible(a) ||
+    !isAccessible(b) ||
+    !isWalkableLink(
+      ctx,
+      a.node.position[0],
+      a.node.position[2],
+      b.node.position[0],
+      b.node.position[2],
+      0.5,
+    ) ||
+    !isWalkableLink(
+      ctx,
+      a.node.position[0],
+      a.node.position[2],
+      b.node.position[0],
+      b.node.position[2],
+      1,
+    )
   ) {
     return;
   }
   edges.push({
-    from: a.id,
-    to: b.id,
+    from: a.node.id,
+    to: b.node.id,
     cost: round2(dist),
-    kind: a.kind === 'bridge' || b.kind === 'bridge' ? 'bridge' : 'trail',
+    kind: a.node.kind === 'bridge' || b.node.kind === 'bridge' ? 'bridge' : 'trail',
   });
 };
 
@@ -77,27 +141,27 @@ export const appendProximityEdges = (
   nodes: readonly WorldNavNode[],
   edges: WorldNavEdge[],
 ): void => {
-  const accessible: IndexedNavNode[] = [];
+  if (nodes.length < 2) return;
   let hasBridge = false;
+  const indexed: IndexedNavNode[] = [];
   for (let i = 0; i < nodes.length; i += 1) {
     const node = nodes[i]!;
-    if (!isSurfaceAccessibleNode(ctx.heightfield, caves, node)) continue;
     if (node.kind === 'bridge') hasBridge = true;
-    accessible.push({ index: i, node });
+    indexed.push({ index: i, node });
   }
-  if (accessible.length < 2) return;
 
   const queryRadius = hasBridge ? NAV_BRIDGE_PROXIMITY_LIMIT_M : NAV_PROXIMITY_LIMIT_M;
   const pad = queryRadius + NAV_PROXIMITY_EPS_M;
   const bins = new WorldSpatialBins<IndexedNavNode>(queryRadius);
-  for (const entry of accessible) {
+  for (const entry of indexed) {
     bins.addPoint(entry.node.position[0], entry.node.position[2], entry);
   }
 
-  for (const a of accessible) {
+  const isAccessible = createAccessibilityChecker(ctx.heightfield, caves, nodes.length);
+  for (const a of indexed) {
     const candidates = bins.queryRadius(a.node.position[0], a.node.position[2], pad);
     for (const b of candidates) {
-      if (b.index > a.index) tryConnectNavPair(ctx, a.node, b.node, edges);
+      if (b.index > a.index) tryConnectNavPair(ctx, a, b, isAccessible, edges);
     }
   }
 };

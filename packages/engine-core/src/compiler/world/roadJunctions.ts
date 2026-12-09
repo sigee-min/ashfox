@@ -30,95 +30,90 @@ const addRoadSamplesToBins = (
   path: RoadPath2d,
   pathIndex: number,
 ): void => {
+  const reach = path.width * 0.85 + SPATIAL_QUERY_EPS_M;
   for (let i = 2; i < path.pts2d.length - 2; i += 2) {
     const pt = path.pts2d[i]!;
-    bins.addPoint(pt[0], pt[1], { pathIndex, width: path.width, x: pt[0], z: pt[1] });
+    bins.add(
+      {
+        minX: pt[0] - reach,
+        maxX: pt[0] + reach,
+        minZ: pt[1] - reach,
+        maxZ: pt[1] + reach,
+      },
+      { pathIndex, width: path.width, x: pt[0], z: pt[1] },
+    );
   }
 };
 
-const collectSampleJunctionHits = (
-  pa: Xz,
-  widthA: number,
-  candidates: readonly JunctionSample[],
-  hitsByOtherPath: Map<number, JunctionPt[]>,
-): void => {
-  let matchedPath = -1;
-  for (const pb of candidates) {
-    if (pb.pathIndex === matchedPath) continue;
-    const rad = Math.max(widthA, pb.width);
-    if (Math.hypot(pa[0] - pb.x, pa[1] - pb.z) > rad * 0.85) continue;
-    matchedPath = pb.pathIndex;
-    const hit: JunctionPt = { x: (pa[0] + pb.x) * 0.5, z: (pa[1] + pb.z) * 0.5, rad };
-    const list = hitsByOtherPath.get(pb.pathIndex);
-    if (list) list.push(hit);
-    else hitsByOtherPath.set(pb.pathIndex, [hit]);
-  }
-};
-
-const collectPathJunctionHits = (
+const collectPartnerPaths = (
   bins: WorldSpatialBins<JunctionSample>,
   path: RoadPath2d,
-  queryPad: number,
-): Map<number, JunctionPt[]> => {
-  const hitsByOtherPath = new Map<number, JunctionPt[]>();
+  pathIndex: number,
+): readonly number[] => {
+  const queryPad = path.width * 0.85 + SPATIAL_QUERY_EPS_M;
+  const partners = new Set<number>();
   for (let ia = 2; ia < path.pts2d.length - 2; ia += 2) {
     const pa = path.pts2d[ia]!;
     const candidates = bins.queryRadius(pa[0], pa[1], queryPad);
-    if (candidates.length > 0) {
-      collectSampleJunctionHits(pa, path.width, candidates, hitsByOtherPath);
+    for (const pb of candidates) {
+      if (pb.pathIndex <= pathIndex || partners.has(pb.pathIndex)) continue;
+      const hitDist = Math.max(path.width, pb.width) * 0.85;
+      if (Math.hypot(pa[0] - pb.x, pa[1] - pb.z) <= hitDist) {
+        partners.add(pb.pathIndex);
+      }
     }
   }
-  return hitsByOtherPath;
+  return [...partners].sort((a, b) => a - b);
 };
 
-const appendUniqueJunctions = (candidates: readonly JunctionPt[], joints: JunctionPt[]): void => {
-  for (const hit of candidates) {
-    if (
-      !joints.some((k) => Math.hypot(k.x - hit.x, k.z - hit.z) < Math.max(8, k.rad + hit.rad + 6))
-    ) {
-      joints.push(hit);
+const appendPairJunctions = (pathA: RoadPath2d, pathB: RoadPath2d, joints: JunctionPt[]): void => {
+  const rad = Math.max(pathA.width, pathB.width);
+  const hitDist = rad * 0.85;
+  const queryPad = hitDist + SPATIAL_QUERY_EPS_M;
+  const bBins = new WorldSpatialBins<Xz>(Math.max(JUNCTION_MIN_BIN_SPAN_M, hitDist));
+  for (let ib = 2; ib < pathB.pts2d.length - 2; ib += 2) {
+    const pb = pathB.pts2d[ib]!;
+    bBins.addPoint(pb[0], pb[1], pb);
+  }
+  for (let ia = 2; ia < pathA.pts2d.length - 2; ia += 2) {
+    const pa = pathA.pts2d[ia]!;
+    const candidates = bBins.queryRadius(pa[0], pa[1], queryPad);
+    for (const pb of candidates) {
+      if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) > hitDist) continue;
+      const hit: JunctionPt = { x: (pa[0] + pb[0]) * 0.5, z: (pa[1] + pb[1]) * 0.5, rad };
+      if (
+        !joints.some((k) => Math.hypot(k.x - hit.x, k.z - hit.z) < Math.max(8, k.rad + rad + 6))
+      ) {
+        joints.push(hit);
+      }
+      break;
     }
   }
-};
-
-const appendOrderedJunctions = (
-  hitsByPath: ReadonlyMap<number, ReadonlyMap<number, readonly JunctionPt[]>>,
-  pathCount: number,
-): readonly JunctionPt[] => {
-  const joints: JunctionPt[] = [];
-  for (let i = 0; i < pathCount; i += 1) {
-    const hits = hitsByPath.get(i);
-    if (!hits) continue;
-    for (const j of [...hits.keys()].sort((a, b) => a - b)) {
-      appendUniqueJunctions(hits.get(j)!, joints);
-    }
-  }
-  return joints;
 };
 
 const collectJunctionPoints = (paths: readonly RoadPath2d[]): readonly JunctionPt[] => {
-  let maxWidth = 0;
   let gradedCount = 0;
   for (const path of paths) {
-    if (!path.grade || path.pts2d.length <= 4) continue;
-    gradedCount += 1;
-    if (path.width > maxWidth) maxWidth = path.width;
+    if (path.grade && path.pts2d.length > 4) gradedCount += 1;
   }
   if (gradedCount < 2) return [];
 
-  const maxHitDist = maxWidth * 0.85;
-  const queryPad = maxHitDist + SPATIAL_QUERY_EPS_M;
-  const bins = new WorldSpatialBins<JunctionSample>(Math.max(JUNCTION_MIN_BIN_SPAN_M, maxHitDist));
-  const hitsByPath = new Map<number, Map<number, JunctionPt[]>>();
+  const bins = new WorldSpatialBins<JunctionSample>(JUNCTION_MIN_BIN_SPAN_M);
+  for (let j = 1; j < paths.length; j += 1) {
+    const path = paths[j]!;
+    if (path.grade && path.pts2d.length > 4) addRoadSamplesToBins(bins, path, j);
+  }
 
-  for (let i = paths.length - 1; i >= 0; i -= 1) {
+  const joints: JunctionPt[] = [];
+  for (let i = 0; i < paths.length - 1; i += 1) {
     const path = paths[i]!;
     if (!path.grade || path.pts2d.length <= 4) continue;
-    const hits = collectPathJunctionHits(bins, path, queryPad);
-    if (hits.size > 0) hitsByPath.set(i, hits);
-    if (i > 0) addRoadSamplesToBins(bins, path, i);
+    const partners = collectPartnerPaths(bins, path, i);
+    for (const j of partners) {
+      appendPairJunctions(path, paths[j]!, joints);
+    }
   }
-  return appendOrderedJunctions(hitsByPath, paths.length);
+  return joints;
 };
 
 const stampPlateauDisk = (

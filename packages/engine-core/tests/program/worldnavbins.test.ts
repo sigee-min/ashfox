@@ -354,15 +354,153 @@ const testSparseDistantNavNodesScaleLocally = (): void => {
     assert.equal(proximity.length, 0, 'distant nodes produce no proximity edges');
     assert.equal(
       querySpy.mock.callCount(),
-      settlements.length + bridges.length,
-      'only surface-accessible nodes query WorldSpatialBins',
+      settlements.length + bridges.length + 2,
+      'all nav nodes query WorldSpatialBins while cave accessibility stays deferred',
     );
-    assert.ok(
-      hypotSpy.mock.callCount() < 10,
-      `sparse nav graph avoids all-pairs checks (got ${hypotSpy.mock.callCount()} hypot calls)`,
+    assert.equal(
+      hypotSpy.mock.callCount(),
+      1,
+      `sparse nav graph avoids all-pairs and deferred cave checks (got ${hypotSpy.mock.callCount()} hypot calls)`,
     );
   } finally {
     querySpy.mock.restore();
+    hypotSpy.mock.restore();
+  }
+};
+
+const testMixedWidthSparseRoutesBoundNarrowWork = (): void => {
+  const gridSize = 65;
+  const size = 1024;
+  const cellSize = size / (gridSize - 1);
+  const count = gridSize * gridSize;
+  const paths: TestRoadPath[] = [
+    // Narrow routes spaced 30m apart: outside 3.4m reach, but inside a wide route's 68m reach
+    ...Array.from({ length: 16 }, (_, i) => {
+      const col = i % 4;
+      const row = Math.floor(i / 4);
+      const x = -200 + col * 30;
+      const z = -200 + row * 60;
+      return { pts2d: makeLine(x, z, x, z + 20, 41), width: 4, grade: true };
+    }),
+    // Distant wide route must not enlarge narrow-to-narrow bin span or query radius
+    { pts2d: makeLine(360, 360, 420, 360, 21), width: 80, grade: true },
+  ];
+
+  const lockedPads = new Uint8Array(count);
+  const hypotSpy = mock.method(Math, 'hypot');
+  try {
+    lockJunctionPlateaus(
+      paths,
+      new Float32Array(count).fill(10),
+      new Float32Array(count).fill(-1e6),
+      new Float32Array(count),
+      undefined,
+      lockedPads,
+      gridSize,
+      size,
+      cellSize,
+      0,
+    );
+    assert.equal(
+      hypotSpy.mock.callCount(),
+      0,
+      'distant wide route causes zero narrow-to-narrow distance checks',
+    );
+    assert.equal(
+      lockedPads.reduce((a, b) => a + b, 0),
+      0,
+    );
+  } finally {
+    hypotSpy.mock.restore();
+  }
+};
+
+const testOverlappingRoutesPreserveLegacyOrderAndBoundWork = (): void => {
+  const gridSize = 129;
+  const size = 256;
+  const cellSize = size / (gridSize - 1);
+  const count = gridSize * gridSize;
+  const paths: readonly TestRoadPath[] = [
+    { pts2d: makeLine(-100, 0, 100, 0, 201), width: 6, grade: true },
+    { pts2d: makeLine(-100, 1, 100, 1, 201), width: 6, grade: true },
+    { pts2d: makeLine(-100, 2, 100, 2, 201), width: 10, grade: true },
+  ];
+
+  const expectedJoints = referenceJunctionCenters(paths);
+  assert.ok(expectedJoints.length > 5 && expectedJoints.length < 25, 'dedupes overlapping hits');
+  assert.ok(
+    expectedJoints.every((jt) => jt.rad === 6),
+    'legacy (0,1) pair wins over (0,2) and (1,2) across the full overlap',
+  );
+
+  const lockedPads = new Uint8Array(count);
+  const hypotSpy = mock.method(Math, 'hypot');
+  try {
+    lockJunctionPlateaus(
+      paths,
+      new Float32Array(count).fill(10),
+      new Float32Array(count).fill(-1e6),
+      new Float32Array(count),
+      undefined,
+      lockedPads,
+      gridSize,
+      size,
+      cellSize,
+      0,
+    );
+    for (const jt of expectedJoints) {
+      const idx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
+      assert.equal(lockedPads[idx], 1, `overlapping junction at (${jt.x}, ${jt.z}) locked`);
+    }
+    const outsideRad6 = worldGridIndex({ gridSize, size, cellSize }, expectedJoints[0]!.x, 9);
+    assert.equal(lockedPads[outsideRad6], 0, 'rad=6 plateau used instead of rad=10');
+    assert.ok(
+      hypotSpy.mock.callCount() < 15000,
+      `overlapping routes stay bounded (got ${hypotSpy.mock.callCount()} hypot calls)`,
+    );
+  } finally {
+    hypotSpy.mock.restore();
+  }
+};
+
+const testDistantCavePortalsAvoidCrossCavePortalScans = (): void => {
+  const hf = makeFlatHeightfield(2048, 129);
+  const caves: WorldCompiledCave[] = [];
+  for (let r = 0; r < 5; r += 1) {
+    for (let c = 0; c < 5; c += 1) {
+      const x = -800 + c * 400;
+      const z = -800 + r * 400;
+      caves.push(
+        makeCave(
+          `cave_${r}_${c}`,
+          [
+            [x, -20, z],
+            [x + 12, -20, z],
+          ],
+          [
+            [x, -20, z],
+            [x + 6, -20, z],
+          ],
+        ),
+      );
+    }
+  }
+  // Place one settlement 20m from cave_0_0's entrance (-800, -800); its exit at (-788, -800) is
+  // 6m from the second portal (-794, -800), outside radius+2.5 = 5.5m, and deep underground (-20).
+  const settlements: readonly WorldCompiledSettlement[] = [makeSettlement('near', -820, -800)];
+
+  const hypotSpy = mock.method(Math, 'hypot');
+  try {
+    const graph = compileNavGraph(hf, settlements, [], [], caves, [], []);
+    const proximity = graph.edges.filter((e) => e.kind === 'trail' || e.kind === 'bridge');
+    assert.deepEqual(proximity, [
+      { from: 'settlement:near', to: 'cave:cave_0_0:in', cost: 20, kind: 'trail' },
+    ]);
+    assert.ok(
+      hypotSpy.mock.callCount() < 40,
+      `distant cave portals avoid O(caves*portals) scans (got ${hypotSpy.mock.callCount()} hypot calls)`,
+    );
+  } finally {
     hypotSpy.mock.restore();
   }
 };
@@ -371,4 +509,7 @@ testJunctionBoundaryAndOrder();
 testSparseSeparatedRoutesAvoidPairWork();
 testNavProximityBoundaryFiltersAndOrder();
 testSparseDistantNavNodesScaleLocally();
+testMixedWidthSparseRoutesBoundNarrowWork();
+testOverlappingRoutesPreserveLegacyOrderAndBoundWork();
+testDistantCavePortalsAvoidCrossCavePortalScans();
 console.log('world nav spatial bins tests ok');
