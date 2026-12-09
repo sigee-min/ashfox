@@ -33,7 +33,7 @@ import {
 import { planBoulevard, type BoulevardSection } from './village/boulevard/plan';
 import type { PlannedVillage } from './village/contract';
 import { buildVillageFootprintMask } from './village/padSeal';
-import { stampBoulevardPaving } from './village/paving';
+import { stampBoulevardPaving } from './village/boulevardPaving';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertWorldTreeImports } from './treeImports';

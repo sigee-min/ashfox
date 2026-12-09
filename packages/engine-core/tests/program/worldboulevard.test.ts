@@ -8,7 +8,7 @@ import {
   type BoulevardTerrainInput,
 } from '../../src/compiler/world/village/boulevard/plan';
 import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { stampBoulevardPaving } from '../../src/compiler/world/village/paving';
+import { stampBoulevardPaving } from '../../src/compiler/world/village/boulevardPaving';
 import {
   CIVIL_REGIME_PROFILES,
   URBAN_ROAD_SURFACE_CODES,
@@ -462,11 +462,9 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   assert.equal(env.heights[wetIdx], 19, 'wet cell height must not be mutated');
   assert.equal(env.lockedPads[wetIdx], 0, 'wet cell must not be locked');
   assert.equal(env.roadMask[wetIdx], 0, 'wet cell must not be paved');
-
   assert.equal(env.heights[bldgIdx], 31, 'building footprint height must not be mutated');
   assert.equal(env.lockedPads[bldgIdx], 0, 'building footprint must not be locked');
   assert.equal(env.roadMask[bldgIdx], 0, 'building footprint must not be paved');
-
   assert.equal(env.heights[lockedIdx], 32, 'existing locked pad height must not be mutated');
   assert.equal(env.roadMask[lockedIdx], 0, 'existing locked pad must not be paved');
 
@@ -478,9 +476,15 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   const endMidY = env.heights[gridCellIndex(env, 0, 21)]!;
   const endOuterY = env.heights[gridCellIndex(env, 0, 22)]!;
   const endBeyondY = env.heights[gridCellIndex(env, 0, 23)]!;
-  assert.ok(startMidY > 24.5 && startMidY < startOuterY && startOuterY <= 30, `expected smooth start cap, got ${startMidY} -> ${startOuterY}`);
+  assert.ok(
+    startMidY > 24.5 && startMidY < startOuterY && startOuterY <= 30,
+    `expected smooth start cap, got ${startMidY} -> ${startOuterY}`,
+  );
   assert.equal(startBeyondY, 30, 'terrain beyond -2m start cap must remain original');
-  assert.ok(endMidY > 24.5 && endMidY < endOuterY && endOuterY <= 30, `expected smooth end cap, got ${endMidY} -> ${endOuterY}`);
+  assert.ok(
+    endMidY > 24.5 && endMidY < endOuterY && endOuterY <= 30,
+    `expected smooth end cap, got ${endMidY} -> ${endOuterY}`,
+  );
   assert.equal(endBeyondY, 30, 'terrain beyond length+2m end cap must remain original');
 };
 
