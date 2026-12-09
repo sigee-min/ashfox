@@ -167,7 +167,13 @@ assert.throws(
 );
 const gltfCompiled = buildGltf(validatedGlb.document);
 assert.doesNotThrow(() =>
-  createGltfBundle(validatedGlb.document, project.build, gltfCompiled, validatedGlb.findings),
+  createGltfBundle(
+    validatedGlb.document,
+    project.build,
+    gltfCompiled,
+    validatedGlb.findings,
+    validatedGlb.animationCapabilities,
+  ),
 );
 assert.throws(
   () =>
@@ -176,6 +182,7 @@ assert.throws(
       project.build,
       gltfCompiled,
       validatedGlb.findings,
+      validatedGlb.animationCapabilities,
     ),
   /sealed validated/u,
 );

@@ -3,7 +3,7 @@ import type { AnimationClip, ProjectDocument } from '../../model';
 import { analyzeAnimationExport, analyzeAnimationExportAdaptations } from './exportAnalysis';
 import { analyzeAnimationPreview } from './preview';
 import type {
-  AnimationExportIssue,
+  AnimationExportAdaptation,
   AnimationExportTarget,
   AnimationPreviewIssue,
   AnimationPreviewIssueCode,
@@ -20,12 +20,11 @@ const NON_TRANSFORM_PREVIEW_ISSUES = new Set<AnimationPreviewIssueCode>([
 const blockingAnimationPreviewIssues = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
+  exportAdaptations: readonly AnimationExportAdaptation[],
 ): readonly AnimationPreviewIssue[] => {
   if (targetId === 'minecraft.java_block') return [];
   const omittedByTarget = new Set<string>(
-    analyzeAnimationExportAdaptations(clip, targetId)
-      .filter((item) => item.disposition === 'omitted')
-      .map((item) => item.code),
+    exportAdaptations.filter((item) => item.disposition === 'omitted').map((item) => item.code),
   );
   return analyzeAnimationPreview(clip).filter(
     (item) => !NON_TRANSFORM_PREVIEW_ISSUES.has(item.code) && !omittedByTarget.has(item.code),
@@ -46,9 +45,9 @@ const analyzeClipAnimationCapability = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
 ): ClipAnimationCapability => {
-  const previewIssues = blockingAnimationPreviewIssues(clip, targetId);
-  const exportIssues = analyzeAnimationExport(clip, targetId);
   const exportAdaptations = analyzeAnimationExportAdaptations(clip, targetId);
+  const previewIssues = blockingAnimationPreviewIssues(clip, targetId, exportAdaptations);
+  const exportIssues = analyzeAnimationExport(clip, targetId);
   return {
     clipId: clip.id,
     previewable: previewIssues.length === 0,
@@ -72,29 +71,4 @@ export const analyzeProjectAnimationCapabilities = (
     exportable: clips.every((clip) => clip.exportable),
     clips,
   };
-};
-
-class AnimationExportCapabilityError extends Error {
-  readonly code = 'animation.export_unsupported' as const;
-
-  constructor(readonly issues: readonly AnimationExportIssue[]) {
-    const first = issues[0];
-    super(
-      first
-        ? `${first.message} (${first.code} at ${first.path})`
-        : 'The animation cannot be exported by the selected target.',
-    );
-    this.name = 'AnimationExportCapabilityError';
-  }
-}
-
-export const assertProjectAnimationsExportable = (
-  document: ProjectDocument,
-  targetId: AnimationExportTarget,
-): void => {
-  const report = analyzeProjectAnimationCapabilities(document, targetId);
-  const issues = report.clips.flatMap((clip) => clip.exportIssues);
-  if (issues.length > 0) {
-    throw new AnimationExportCapabilityError(issues);
-  }
 };

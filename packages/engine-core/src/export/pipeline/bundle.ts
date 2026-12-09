@@ -1,4 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
+import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
@@ -229,6 +230,7 @@ export const createExportBundle = (
   build: AssetBuildIdentity,
   findings: readonly InvariantFinding[],
   content: ExportBundleContent,
+  animationCapabilities: ProjectAnimationCapabilityReport,
 ): ExportBundle => {
   const contentFiles = content.files.map(snapshotExportFile);
   assertUniqueContentPaths(contentFiles);
@@ -249,7 +251,7 @@ export const createExportBundle = (
     lineage,
     findings: snapshotExportData(findings, 'export.findings', 'Export findings snapshot failed.'),
     adaptations: snapshotExportData(
-      createExportAdaptationReceipt(document),
+      createExportAdaptationReceipt(document, animationCapabilities),
       'export.adaptations',
       'Export adaptation snapshot failed.',
     ),

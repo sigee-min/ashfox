@@ -291,26 +291,32 @@ export const exportMinecraftJavaBlock = (
     .sort((left, right) => compareText(left.id, right.id))
     .map((texture) => createTextureCopy(validatedDocument, texture, 'java'));
 
-  return createExportBundle(validatedDocument, build, validation.findings, {
-    target: exportTargetDescriptorForPreset('java_block').target,
-    rootPath: 'resource-pack',
-    entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
-    files: [
-      createCompactJsonExportFile(
-        'manifest',
-        packMetadataPath,
-        buildMinecraftJavaPackMetadata(validatedDocument),
-      ),
-      createCompactJsonExportFile(
-        'blockstate',
-        blockstatePath,
-        buildMinecraftJavaBlockState(validatedDocument),
-      ),
-      createCompactJsonExportFile('model', modelPath, model),
-      createCompactJsonExportFile('manifest', itemDefinitionPath, {
-        model: { type: 'minecraft:model', model: blockModelId },
-      }),
-      ...textureFiles,
-    ],
-  });
+  return createExportBundle(
+    validatedDocument,
+    build,
+    validation.findings,
+    {
+      target: exportTargetDescriptorForPreset('java_block').target,
+      rootPath: 'resource-pack',
+      entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
+      files: [
+        createCompactJsonExportFile(
+          'manifest',
+          packMetadataPath,
+          buildMinecraftJavaPackMetadata(validatedDocument),
+        ),
+        createCompactJsonExportFile(
+          'blockstate',
+          blockstatePath,
+          buildMinecraftJavaBlockState(validatedDocument),
+        ),
+        createCompactJsonExportFile('model', modelPath, model),
+        createCompactJsonExportFile('manifest', itemDefinitionPath, {
+          model: { type: 'minecraft:model', model: blockModelId },
+        }),
+        ...textureFiles,
+      ],
+    },
+    validation.animationCapabilities,
+  );
 };

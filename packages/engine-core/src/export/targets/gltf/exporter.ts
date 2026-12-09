@@ -121,7 +121,14 @@ export const exportGltfResolved = async (
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
   const compiled = await compressGltfWithMeshopt(withHooks);
-  return createGltfBundle(validatedDocument, build, compiled, validation.findings, crowdBat);
+  return createGltfBundle(
+    validatedDocument,
+    build,
+    compiled,
+    validation.findings,
+    validation.animationCapabilities,
+    crowdBat,
+  );
 };
 
 const ZERO_SHA256 =

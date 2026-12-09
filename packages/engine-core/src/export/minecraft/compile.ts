@@ -1,6 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { minecraftCueTracks } from '../../animation/capability/minecraftCues';
-import { assertProjectAnimationsExportable } from '../../animation/capability/project';
 import type { AnimationClip } from '../../model';
 import { assertValidatedExportTargetDocument } from '../pipeline/validate';
 import type { ExportAdaptedDocument } from '../adapter';
@@ -107,7 +106,6 @@ export const buildMinecraftActorAnimation = (
   options: MinecraftAnimationCompileOptions,
 ): MinecraftActorAnimationFile => {
   assertValidatedExportTargetDocument(document, ['bedrock', 'geckolib5']);
-  assertProjectAnimationsExportable(document, document.formatProfile.id);
   const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   const animationNames = minecraftActorAnimationNames(document);
   const animations: Record<string, MinecraftActorAnimation> = {};

@@ -1,12 +1,10 @@
-import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
-import type { ExportAdaptedDocument } from '../adapter';
+import type {
+  AnimationExportAdaptation,
+  ProjectAnimationCapabilityReport,
+} from '../../animation/capability/types';
 import type { ExportAdaptation, ExportAdaptationReceipt } from '../contract';
 
-type CapabilityAdaptation = ReturnType<
-  typeof analyzeProjectAnimationCapabilities
->['clips'][number]['exportAdaptations'][number];
-
-const toExportAdaptation = (adaptation: CapabilityAdaptation): ExportAdaptation => ({
+const toExportAdaptation = (adaptation: AnimationExportAdaptation): ExportAdaptation => ({
   code: adaptation.code,
   path: adaptation.path,
   message: adaptation.message,
@@ -17,12 +15,9 @@ const toExportAdaptation = (adaptation: CapabilityAdaptation): ExportAdaptation 
 });
 
 export const animationExportAdaptations = (
-  document: ExportAdaptedDocument,
+  report: ProjectAnimationCapabilityReport,
 ): ExportAdaptationReceipt => {
-  const adaptations = analyzeProjectAnimationCapabilities(
-    document,
-    document.formatProfile.id,
-  ).clips.flatMap((clip) => clip.exportAdaptations);
+  const adaptations = report.clips.flatMap((clip) => clip.exportAdaptations);
   return {
     omitted: adaptations
       .filter((adaptation) => adaptation.disposition === 'omitted')
