@@ -1,4 +1,4 @@
-import { exportStructureGltfResolved } from '@ashfox/engine-core';
+import { exportStructureGltfResolved, structurePerformanceKind } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import { BuildFailure } from '../contract';
@@ -68,6 +68,5 @@ export const structureDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['s
     interactableCount: product.structure.playableMeta.interactables.length,
     ...(performance ? { performance } : {}),
   }),
-  performanceKind: (product) =>
-    product.structure.grid.auditProfile === 'tree' ? 'tree' : 'structure',
+  performanceKind: (product) => structurePerformanceKind(product.structure.grid.auditProfile),
 };

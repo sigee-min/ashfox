@@ -1,4 +1,5 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
+import type { StructureAuditProfile } from '../../compiler/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 
 export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'tree';
@@ -341,6 +342,11 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
     requiredLod2DrawCalls: 1,
   },
 };
+
+/** Canonical structure audit profile → GLB budget kind, shared by delivery and `inspect`/`check`. */
+export const structurePerformanceKind = (
+  auditProfile: StructureAuditProfile | undefined,
+): GlbPerformanceKind => (auditProfile === 'tree' ? 'tree' : 'structure');
 
 const budgetForKind = (kind: GlbPerformanceKind, skinned: boolean): GlbPerformanceBudget => {
   const spec = BUDGET_SPECS[kind];

@@ -32,6 +32,7 @@ export {
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,
+  structurePerformanceKind,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
 } from '../audit/model/performance';
