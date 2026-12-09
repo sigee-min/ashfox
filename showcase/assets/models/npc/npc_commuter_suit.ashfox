@@ -1,0 +1,84 @@
+ashfox 1
+// Commuter variant 0 (modern crowd): tailored charcoal suit, white shirt, slate tie and pocket
+// square, polished oxfords; works by checking a phone. Baked for BAT crowds at 15 fps.
+model npc_commuter_suit {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+  import "npc/commuter_motion" as commute;
+
+  surface npc_commuter_suit_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#4e3022, #6f4631, #93644a); skin_deep = (#3a2218, #4e3022, #6a4430); hair = (#141010, #241c18, #3a2e26);
+        suit = (#262a32, #3a404a, #545c6a); suit_deep = (#181b21, #262a32, #3a404a); shirt = (#b8bcc4, #dde0e6, #f6f7f9);
+        shoe = (#120d0a, #241a14, #3a2c22); sole_dark = (#0c0a08, #181410, #2a221c);
+      }
+      chart pelvis box { fill = suit; roughness = 0.86; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = shoe; roughness = 0.74; grain = clustered; pattern border { paint = suit_deep; width = 1px; edges = top; } }
+      chart waist box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.34; radius = 0.8u; } }
+      chart chest_detail box { fill = shirt; roughness = 0.86; grain = cloth; pattern border { paint = suit_deep; width = 1px; edges = all; } }
+      chart shoulder box { fill = suit; roughness = 0.86; grain = cloth; pattern border { paint = suit_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = suit; roughness = 0.86; grain = cloth; pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = suit; roughness = 0.86; grain = cloth; pattern border { paint = shirt; width = 1px; edges = bottom; } }
+      chart hand box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = skin; roughness = 0.76; grain = soft; }
+      chart thigh box { fill = suit; roughness = 0.86; grain = cloth; pattern stripe { paint = suit_deep; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = suit; roughness = 0.74; grain = clustered; pattern border { paint = sole_dark; width = 1px; edges = all; } }
+      chart boot box { fill = shoe; roughness = 0.74; grain = clustered; pattern gradient { to = sole_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = sole_dark; roughness = 0.74; grain = clustered; pattern border { paint = sole_dark; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_commuter_suit_garment_skin: gear.SuitBlazerSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        suit = (#262a32, #3a404a, #545c6a); suit_deep = (#181b21, #262a32, #3a404a); satin = (#30343c, #4a505a, #6a7280);
+        tie = (#2a3c5a, #3e5680, #5a76a6); horn = (#1e1814, #33291f, #4a3c2e); square = (#a8acb4, #d4d8de, #f2f4f6);
+      }
+      chart blazer_skirt_l box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart blazer_tail box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart pad_l box { fill = suit; roughness = 0.86; grain = cloth; pattern gradient { to = suit_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart lapel_l box { fill = satin; roughness = 0.86; grain = cloth; pattern border { paint = suit_deep; width = 1px; edges = all; } }
+      chart tie box { fill = tie; roughness = 0.86; grain = cloth; pattern stripe { paint = suit_deep; axis = y; period = 3px; width = 1px; } }
+      chart button box { fill = horn; roughness = 0.74; grain = clustered; }
+      chart pocket_square box { fill = square; roughness = 0.86; grain = cloth; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, commute.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_commuter_suit_body_skin; face_surf = heads.deep_face; }
+  use gear.CroppedHair as hair { skin = heads.black_crop; }
+  use gear.SuitBlazer as garment { skin = npc_commuter_suit_garment_skin; }
+  connect body.head_wear -> hair.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.commuter_suit.greet"; speaker_name = "Commuter"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

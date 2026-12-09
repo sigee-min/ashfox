@@ -1,0 +1,105 @@
+ashfox 1
+// Shared head packs for showcase townsfolk NPCs: HumanFaceSurface pixel-art expressions
+// (neutral/blink/happy/angry/hurt on the 6u x 4u HumanBody face slot) in three skin tones, plus
+// CroppedHair crops reused across archetypes.
+module npc_heads {
+  import "std/model/anatomy/human_body" as body_kit;
+  import "./npc_gear.ashfox" as gear;
+
+  // Fair tone: grey-blue eyes, ash-brown brows.
+  export surface fair_face: body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#a8775c, #d3a080, #efc4a4); brow = #5a4030; lash = #2a1d16; iris = #5d7a8c; lip = #7a3d36; teeth = #e6dfcf; white = #ece5d8; }
+      stamp eyes_neutral { pixels = ".bb....bb./.wi....iw."; b = brow; w = white; i = iris; }
+      stamp eyes_blink { pixels = ".bb....bb./.ll....ll."; b = brow; l = lash; }
+      stamp eyes_angry { pixels = "b........b/.bib..bib."; b = brow; i = iris; }
+      stamp eyes_hurt { pixels = "b.b....b.b/.l......l."; b = brow; l = lash; }
+      stamp mouth_flat { pixels = "mmm"; m = lip; }
+      stamp mouth_smile { pixels = "m...m/.mmm."; m = lip; }
+      stamp mouth_grit { pixels = "mttm/.mm."; m = lip; t = teeth; }
+      stamp mouth_gasp { pixels = ".mm./m..m/.mm."; m = lip; }
+      chart neutral flat { coverage = 000000000000001100001100001100001100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart blink flat { coverage = 000000000000001100001100001100001100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (4px, 6px); protect = true; } }
+      chart happy flat { coverage = 000000000000001100001100001100001100000000000000000000000000000100010000000011100000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { coverage = 000000000000010000000010001110011100000000000000000000000000000011110000000001100000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 5px); protect = true; } }
+      chart hurt flat { coverage = 000000000000010100001010001000000100000000000000000001100000000010010000000001100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
+      tone painterly;
+    }
+  }
+
+  // Olive tone: hazel eyes, dark brows.
+  export surface olive_face: body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#8a5d3f, #b4835e, #d6a982); brow = #2e2018; lash = #1e140e; iris = #6b5a32; lip = #683028; teeth = #e6dfcf; }
+      stamp eyes_neutral { pixels = "bbb....bbb/.ii....ii."; b = brow; i = iris; }
+      stamp eyes_blink { pixels = "bbb....bbb/.l.l..l.l."; b = brow; l = lash; }
+      stamp eyes_angry { pixels = "bb......bb/..bi..ib.."; b = brow; i = iris; }
+      stamp eyes_hurt { pixels = "bb......bb/.l.l..l.l./..l....l.."; b = brow; l = lash; }
+      stamp mouth_flat { pixels = "mmmmm"; m = lip; }
+      stamp mouth_smile { pixels = "m....m/.mmmm."; m = lip; }
+      stamp mouth_grit { pixels = "mtttm"; m = lip; t = teeth; }
+      stamp mouth_gasp { pixels = "mmm/m.m/mmm"; m = lip; }
+      chart neutral flat { coverage = 000000000000011100001110001100001100000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart blink flat { coverage = 000000000000011100001110001010010100000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart happy flat { coverage = 000000000000011100001110001100001100000000000000000000000000000100001000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { coverage = 000000000000011000000110000110011000000000000000000000000000000000000000000111110000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (3px, 6px); protect = true; } }
+      chart hurt flat { coverage = 000000000000011000000110001010010100000100001000000011100000000010100000000011100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (4px, 4px); protect = true; } }
+      tone painterly;
+    }
+  }
+
+  // Deep tone: dark eyes, black brows.
+  export surface deep_face: body_kit.HumanFaceSurface {
+    material = cutout;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; skin = (#4e3022, #6f4631, #93644a); brow = #1a120d; lash = #120b08; iris = #3a2618; lip = #3f1f1a; teeth = #e6dfcf; white = #ece5d8; }
+      stamp eyes_neutral { pixels = "bbbb..bbbb/.wii..iiw."; b = brow; w = white; i = iris; }
+      stamp eyes_blink { pixels = "bbbb..bbbb/.lll..lll."; b = brow; l = lash; }
+      stamp eyes_angry { pixels = "bbb....bbb/..bi..ib.."; b = brow; i = iris; }
+      stamp eyes_hurt { pixels = "b.b....b.b/..l....l.."; b = brow; l = lash; }
+      stamp mouth_flat { pixels = ".mmmm."; m = lip; }
+      stamp mouth_smile { pixels = "m....m/mmmmmm"; m = lip; }
+      stamp mouth_grit { pixels = "mtm"; m = lip; t = teeth; }
+      stamp mouth_gasp { pixels = "mm/mm"; m = lip; }
+      chart neutral flat { coverage = 000000000000011110011110001110011100000000000000000000000000000000000000000011110000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart blink flat { coverage = 000000000000011110011110001110011100000000000000000000000000000000000000000011110000000000000000; fill = skin; stamp eyes_blink { at = (1px, 1px); protect = true; } stamp mouth_flat { at = (3px, 6px); protect = true; } }
+      chart happy flat { coverage = 000000000000011110011110001110011100000000000000000000000000000100001000000111111000000000000000; fill = skin; stamp eyes_neutral { at = (1px, 1px); protect = true; } stamp mouth_smile { at = (3px, 5px); protect = true; } }
+      chart angry flat { coverage = 000000000000011000000110001110011100000000000000000000000000000000000000000011100000000000000000; fill = skin; stamp eyes_angry { at = (1px, 1px); protect = true; } stamp mouth_grit { at = (4px, 6px); protect = true; } }
+      chart hurt flat { coverage = 000000000000010100001010000100001000000000000000000000000000000001100000000001100000000000000000; fill = skin; stamp eyes_hurt { at = (1px, 1px); protect = true; } stamp mouth_gasp { at = (5px, 5px); protect = true; } }
+      tone painterly;
+    }
+  }
+
+  // Chestnut crop with warm sun-faded tips.
+  export surface chestnut_crop: gear.CroppedHairSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; hair = (#4a2c1a, #6e4429, #93603c); hair_deep = (#2f1c10, #4a2c1a, #6e4429); }
+      chart crown box { fill = hair; roughness = 0.80; grain = soft; pattern stripe { paint = hair_deep; axis = x; period = 2px; width = 1px; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart fringe box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.4; } }
+      chart nape box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart side_l box { fill = hair_deep; roughness = 0.82; grain = soft; pattern gradient { to = hair; axis = y; space = local; soft = 0.35; } }
+      tone painterly;
+    }
+  }
+
+  // Close black crop with a cool sheen.
+  export surface black_crop: gear.CroppedHairSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette { void = #000000; hair = (#141010, #241c18, #3a2e26); hair_deep = (#0c0a09, #141010, #241c18); }
+      chart crown box { fill = hair; roughness = 0.80; grain = soft; pattern stripe { paint = hair_deep; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart fringe box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.4; } }
+      chart nape box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart side_l box { fill = hair_deep; roughness = 0.82; grain = soft; pattern gradient { to = hair; axis = y; space = local; soft = 0.35; } }
+      tone painterly;
+    }
+  }
+}

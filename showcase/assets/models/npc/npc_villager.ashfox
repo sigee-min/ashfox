@@ -1,0 +1,86 @@
+ashfox 1
+// Villager townsfolk (medieval crowd): moss wool tunic over a linen shirt, madder shawl,
+// crossbody satchel and a chestnut crop. Baked for BAT crowds at 15 fps.
+model npc_villager {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+
+  surface npc_villager_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#a8775c, #d3a080, #efc4a4); skin_deep = (#8a5a42, #a8775c, #c99474); hair = (#4a2c1a, #6e4429, #93603c);
+        tunic = (#4f5a2e, #6f7d42, #94a35f); tunic_deep = (#38411f, #4f5a2e, #6c7a40); linen = (#8c7f66, #b3a586, #d8cba9);
+        hose = (#4a3626, #6b4f38, #8d6c50); leather = (#3f2518, #69402a, #95633f); leather_dark = (#2a180f, #472a1b, #68412a);
+        brass = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      stamp buckle { pixels = "bbbbb/b.b.b/bbbbb"; b = brass; }
+      stamp lacing { pixels = "l..l/.ll./l..l/.ll./l..l"; l = linen; }
+      chart pelvis box { fill = hose; roughness = 0.90; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = top; } face north { stamp buckle { at = (6px, 0px); protect = true; } } }
+      chart waist box { fill = tunic; roughness = 0.90; grain = cloth; pattern gradient { to = tunic_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = linen; width = 1px; edges = bottom; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = tunic; roughness = 0.90; grain = cloth; pattern gradient { to = tunic_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.36; radius = 0.8u; } face north { stamp lacing { at = (6px, 1px); protect = true; } } }
+      chart chest_detail box { fill = linen; roughness = 0.86; grain = cloth; pattern border { paint = tunic_deep; width = 1px; edges = all; } }
+      chart shoulder box { fill = tunic; roughness = 0.90; grain = cloth; pattern border { paint = tunic_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = linen; roughness = 0.86; grain = cloth; pattern stripe { paint = linen; axis = x; period = 3px; width = 1px; } pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = linen; roughness = 0.86; grain = cloth; pattern border { paint = tunic_deep; width = 1px; edges = bottom; } }
+      chart hand box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = skin; roughness = 0.76; grain = soft; }
+      chart thigh box { fill = hose; roughness = 0.90; grain = cloth; pattern stripe { paint = hose; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = hose; roughness = 0.90; grain = cloth; pattern gradient { to = hose; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = all; } }
+      chart boot box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern gradient { to = leather; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = leather_dark; roughness = 0.74; grain = clustered; pattern border { paint = leather_dark; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_villager_garment_skin: gear.VillagerShawlSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        madder = (#5a2a20, #8a4230, #b4664c); madder_deep = (#3d1b14, #5a2a20, #80402e); wool_cream = (#9c8f72, #c4b691, #e2d6b4);
+        leather = (#3f2518, #69402a, #95633f); brass = (#7d5c2c, #b38c48, #e3c47c);
+      }
+      chart shawl_back box { fill = madder; roughness = 0.90; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart shawl_cap_l box { fill = madder; roughness = 0.90; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart shawl_front_l box { fill = madder; roughness = 0.90; grain = cloth; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart shawl_hem box { fill = wool_cream; roughness = 0.90; grain = cloth; pattern stripe { paint = madder; axis = x; period = 2px; width = 1px; } }
+      chart satchel_strap box { fill = leather; roughness = 0.74; grain = clustered; pattern border { paint = madder_deep; width = 1px; edges = all; } }
+      chart satchel_buckle box { fill = brass; roughness = 0.40; metallic = 0.8; grain = brushed; }
+      chart satchel box { fill = leather; roughness = 0.74; grain = clustered; pattern gradient { to = madder_deep; axis = y; space = local; soft = 0.4; } pattern border { paint = brass; width = 1px; edges = top; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, npc.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_villager_body_skin; face_surf = heads.fair_face; }
+  use gear.CroppedHair as hair { skin = heads.chestnut_crop; }
+  use gear.VillagerShawl as garment { skin = npc_villager_garment_skin; }
+  connect body.head_wear -> hair.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.villager.greet"; speaker_name = "Villager"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}

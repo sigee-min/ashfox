@@ -1,0 +1,26 @@
+ashfox 1
+// Modern commuter "work" beat for HumanBody/BipedRig NPCs: phone held at chest height, head
+// dipped to the screen, thumb taps and a glance up. Pairs with npc_motion idle/walk/sit.
+module commuter_motion {
+  import "std/model/rig/biped" as biped;
+
+  export motion work for biped.BipedRig {
+    duration = 1.2s; fps = 24; loop = loop;
+    track pelvis.position { key 0s = (0u, -0.3u, 0u) smooth; key 0.6s = (0u, -0.45u, 0u) ease_in_out; key 1.2s = (0u, -0.3u, 0u) smooth; }
+    track pelvis.rotation { key 0s = (0deg, -3deg, -2deg) smooth; key 1.2s = (0deg, -3deg, -2deg) smooth; }
+    track spine.rotation { key 0s = (-3deg, 0deg, 0deg) smooth; key 0.6s = (-2deg, 0deg, 0deg) ease_in_out; key 1.2s = (-3deg, 0deg, 0deg) smooth; }
+    track neck.rotation { key 0s = (-10deg, 0deg, 0deg) smooth; key 0.75s = (-10deg, 0deg, 0deg) ease_in_out; key 0.9s = (-2deg, 4deg, 0deg) ease_out; key 1.2s = (-10deg, 0deg, 0deg) smooth; }
+    track head.rotation { key 0s = (-14deg, 2deg, 0deg) smooth; key 0.75s = (-14deg, -2deg, 0deg) ease_in_out; key 0.9s = (-2deg, 6deg, 0deg) ease_out; key 1.2s = (-14deg, 2deg, 0deg) smooth; }
+    track right_arm.rotation { key 0s = (24deg, -10deg, 8deg) smooth; key 0.6s = (26deg, -10deg, 8deg) ease_in_out; key 1.2s = (24deg, -10deg, 8deg) smooth; }
+    track right_forearm.rotation { key 0s = (96deg, 0deg, 0deg) smooth; key 0.6s = (98deg, 0deg, 0deg) ease_in_out; key 1.2s = (96deg, 0deg, 0deg) smooth; }
+    track right_hand.rotation { key 0s = (-12deg, 20deg, 0deg) smooth; key 1.2s = (-12deg, 20deg, 0deg) smooth; }
+    track left_arm.rotation { key 0s = (20deg, 12deg, -6deg) smooth; key 0.6s = (22deg, 12deg, -6deg) ease_in_out; key 1.2s = (20deg, 12deg, -6deg) smooth; }
+    track left_forearm.rotation { key 0s = (88deg, 0deg, 0deg) smooth; key 0.15s = (92deg, 0deg, 0deg) ease_out; key 0.3s = (88deg, 0deg, 0deg) ease_in; key 0.45s = (92deg, 0deg, 0deg) ease_out; key 0.6s = (88deg, 0deg, 0deg) ease_in; key 1.2s = (88deg, 0deg, 0deg) smooth; }
+    track left_hand.rotation { key 0s = (-8deg, -18deg, 0deg) smooth; key 1.2s = (-8deg, -18deg, 0deg) smooth; }
+    track left_leg.rotation { key 0s = (2deg, 0deg, -3deg) smooth; key 1.2s = (2deg, 0deg, -3deg) smooth; }
+    track right_leg.rotation { key 0s = (-4deg, 0deg, 5deg) smooth; key 1.2s = (-4deg, 0deg, 5deg) smooth; }
+    track right_shin.rotation { key 0s = (-8deg, 0deg, 0deg) smooth; key 1.2s = (-8deg, 0deg, 0deg) smooth; }
+    track right_foot.rotation { key 0s = (6deg, 0deg, 0deg) smooth; key 1.2s = (6deg, 0deg, 0deg) smooth; }
+    expression face { at 0s = neutral; at 0.94s..1.03s = blink; at 1.03s = neutral; }
+  }
+}

@@ -279,6 +279,11 @@ export interface AshfoxCrowdHandle {
     scale?: readonly [number, number, number],
   ): void;
   play(index: number, clipName: string, opts?: AshfoxCrowdPlayOptions): boolean;
+  /**
+   * Subtle per-instance tint multiplier (linear RGB, each channel clamped to 0.72..1) applied in
+   * the same draw call; cut-out face decals stay untinted. `(1, 1, 1)` restores the authored look.
+   */
+  setInstanceColor(index: number, r: number, g: number, b: number): void;
   setCount(count: number): void;
   update(dt: number): void;
   commit(): void;

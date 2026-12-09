@@ -1,0 +1,101 @@
+ashfox 1
+// Commuter variant 2 (modern crowd): knee-length belted camel trench with storm collar, plaid
+// knit scarf, tweed flat cap and brown brogues. Baked for BAT crowds at 15 fps.
+model npc_commuter_coat {
+  import "std/model/rig/biped" as biped;
+  import "std/model/anatomy/human_body" as body_kit;
+  import "std/model/motion/humanoid/locomotion" as loco;
+  import "std/core/hook/npc" as npc_hook;
+  import "npc/npc_gear" as gear;
+  import "npc/npc_heads" as heads;
+  import "npc/npc_motion" as npc;
+  import "npc/commuter_motion" as commute;
+
+  surface npc_commuter_coat_body_skin: body_kit.HumanBodySurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        skin = (#a8775c, #d3a080, #efc4a4); skin_deep = (#8a5a42, #a8775c, #c99474); hair = (#8a6a3c, #b08c58, #d4b47c);
+        camel = (#7a5e3a, #a4824f, #c8a670); camel_deep = (#5a4428, #7a5e3a, #a4824f); knit = (#5a5e66, #7c818a, #a0a6b0);
+        trouser = (#24262c, #363940, #4c5058); shoe = (#3a2216, #5a3622, #7c5034); sole_dark = (#1a120c, #2a1e14, #3c2c1e);
+      }
+      chart pelvis box { fill = trouser; roughness = 0.86; grain = cloth; pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart belt box { fill = camel_deep; roughness = 0.88; grain = cloth; pattern border { paint = camel; width = 1px; edges = top; } }
+      chart waist box { fill = camel; roughness = 0.88; grain = cloth; pattern gradient { to = camel_deep; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.32; radius = 0.7u; } }
+      chart chest box { fill = camel; roughness = 0.88; grain = cloth; pattern gradient { to = camel_deep; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.36; radius = 0.8u; } }
+      chart chest_detail box { fill = knit; roughness = 0.90; grain = cloth; pattern stripe { paint = knit; axis = x; period = 2px; width = 1px; } pattern border { paint = camel_deep; width = 1px; edges = all; } }
+      chart shoulder box { fill = camel; roughness = 0.88; grain = cloth; pattern border { paint = camel_deep; width = 1px; edges = bottom; } }
+      chart neck box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.4; } }
+      chart head box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.28; radius = 0.7u; } }
+      chart jaw box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.35; } }
+      chart brow box { fill = hair; roughness = 0.80; grain = soft; }
+      chart ear box { fill = skin; roughness = 0.76; grain = soft; pattern ao { strength = 0.24; radius = 0.4u; } }
+      chart upper_arm box { fill = camel; roughness = 0.88; grain = cloth; pattern ao { strength = 0.28; radius = 0.5u; } }
+      chart forearm box { fill = camel; roughness = 0.88; grain = cloth; pattern border { paint = camel_deep; width = 1px; edges = bottom; } pattern stripe { paint = camel_deep; axis = x; period = 6px; width = 1px; } }
+      chart hand box { fill = skin; roughness = 0.76; grain = soft; pattern gradient { to = skin_deep; axis = y; space = local; soft = 0.3; } }
+      chart thumb box { fill = skin; roughness = 0.76; grain = soft; }
+      chart thigh box { fill = trouser; roughness = 0.86; grain = cloth; pattern stripe { paint = trouser; axis = y; period = 3px; width = 1px; } pattern ao { strength = 0.34; radius = 0.7u; } }
+      chart shin box { fill = trouser; roughness = 0.86; grain = cloth; pattern gradient { to = trouser; axis = y; space = local; soft = 0.3; } }
+      chart boot_cuff box { fill = trouser; roughness = 0.74; grain = clustered; pattern border { paint = sole_dark; width = 1px; edges = all; } }
+      chart boot box { fill = shoe; roughness = 0.74; grain = clustered; pattern gradient { to = sole_dark; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.3; radius = 0.5u; } }
+      chart sole box { fill = sole_dark; roughness = 0.74; grain = clustered; pattern border { paint = sole_dark; width = 1px; edges = bottom; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_commuter_coat_cap_skin: gear.HatSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        tweed = (#4a4640, #6a645c, #8e877c); tweed_deep = (#33302c, #4a4640, #6a645c); rust = (#6a3a22, #8e5030, #b06a44);
+        hair = (#8a6a3c, #b08c58, #d4b47c); hair_deep = (#6a5030, #8a6a3c, #b08c58);
+      }
+      chart crown box { fill = tweed; roughness = 0.90; grain = cloth; pattern stripe { paint = tweed_deep; axis = x; period = 2px; width = 1px; } pattern stripe { paint = rust; axis = y; period = 5px; width = 1px; } pattern ao { strength = 0.28; radius = 0.6u; } }
+      chart brim box { fill = tweed_deep; roughness = 0.90; grain = cloth; pattern border { paint = tweed; width = 1px; edges = all; } }
+      chart band box { fill = tweed_deep; roughness = 0.90; grain = cloth; }
+      chart nape box { fill = hair; roughness = 0.80; grain = soft; pattern gradient { to = hair_deep; axis = y; space = local; soft = 0.35; } pattern ao { strength = 0.26; radius = 0.5u; } }
+      tone painterly;
+    }
+  }
+
+  surface npc_commuter_coat_garment_skin: gear.TrenchcoatSurface {
+    material = double;
+    texture atlas {
+      density = 2; atlas = (128px, 128px); background = void; background_alpha = 0;
+      palette {
+        void = #000000;
+        camel = (#7a5e3a, #a4824f, #c8a670); camel_deep = (#5a4428, #7a5e3a, #a4824f); horn = (#2a1e14, #44321f, #604a30);
+        plaid = (#6a1e24, #902a30, #b44448); plaid_line = (#1e2a3a, #2c3c54, #405474);
+      }
+      chart coat_front_l box { fill = camel; roughness = 0.88; grain = cloth; pattern gradient { to = camel_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = camel_deep; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart coat_back box { fill = camel; roughness = 0.88; grain = cloth; pattern gradient { to = camel_deep; axis = y; space = local; soft = 0.3; } pattern border { paint = camel_deep; width = 1px; edges = bottom; } pattern ao { strength = 0.3; radius = 0.6u; } }
+      chart storm_collar box { fill = camel_deep; roughness = 0.88; grain = cloth; pattern border { paint = camel; width = 1px; edges = all; } }
+      chart coat_belt box { fill = camel_deep; roughness = 0.88; grain = cloth; pattern border { paint = horn; width = 1px; edges = all; } }
+      chart belt_buckle box { fill = horn; roughness = 0.74; grain = clustered; }
+      chart scarf_wrap box { fill = plaid; roughness = 0.90; grain = cloth; pattern stripe { paint = plaid_line; axis = x; period = 3px; width = 1px; } pattern stripe { paint = plaid_line; axis = y; period = 3px; width = 1px; } }
+      chart scarf_tail box { fill = plaid; roughness = 0.90; grain = cloth; pattern stripe { paint = plaid_line; axis = x; period = 3px; width = 1px; } pattern stripe { paint = plaid_line; axis = y; period = 3px; width = 1px; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 15; }
+  skeleton = biped.BipedSkeleton;
+  motions = [npc.idle, npc.walk, npc.sit, commute.work, loco.biped_run];
+
+  use body_kit.HumanBody(build_width = 1.0, leg_ratio = 1.0, head_scale = 1.0) as body { skeleton = biped.BipedRig; skin = npc_commuter_coat_body_skin; face_surf = heads.fair_face; }
+  use gear.FlatCap as cap { skin = npc_commuter_coat_cap_skin; }
+  use gear.Trenchcoat as garment { skin = npc_commuter_coat_garment_skin; }
+  connect body.head_wear -> cap.mount;
+  connect body.back_cape -> garment.mount;
+
+  anchor greeting : npc_hook.DialoguePrompt { bone = head; at = (0u, 10u, 0u); dialogue_id = "town.commuter_coat.greet"; speaker_name = "Commuter"; priority = 10; }
+  preview three_quarter { clip = "idle"; time = 0.4; azimuth = 35; elevation = 12; width = 640; height = 640; }
+  preview turnaround { sheet = turnaround; width = 1024; height = 512; }
+  preview seated { clip = "sit"; time = 0.4; azimuth = 60; elevation = 10; width = 640; height = 640; }
+  preview working { clip = "work"; time = 0.5; azimuth = 40; elevation = 10; width = 640; height = 640; }
+  preview walk_flipbook { sheet = flipbook; clip = "walk"; azimuth = 35; elevation = 12; width = 512; height = 512; }
+}
