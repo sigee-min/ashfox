@@ -254,7 +254,10 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.match(unity, /return ashfoxWaterSceneComposite\(col, sceneBehind, alpha\);/);
   // Hard cut: no framebuffer multiply/add passes, destination weight or scalar straight alpha.
-  assert.doesNotMatch(unity, /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Back/);
+  assert.doesNotMatch(
+    unity,
+    /dstTransmit|FramebufferTransmit|SRPDefaultUnlit|ZWrite Off|Cull Back/,
+  );
   assert.doesNotMatch(unity, /^\s*Blend (?!Off\b)/m, 'water blending is disabled');
   assert.doesNotMatch(unity, /\bsurfaceAlpha\b|\bcascadeSheetAlpha\b/);
   assert.match(unity, /float effNdotV = lerp\(dot\(N, V\), max\(dot\(N, V\), 0\.42\), isVert\);/);
