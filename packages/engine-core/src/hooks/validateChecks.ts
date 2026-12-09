@@ -15,6 +15,7 @@ import type {
   HookValidationOptions,
 } from './contract';
 import { STD_SCHEMAS } from './stdSchemas';
+import { convertHookNumber } from './units';
 
 const ASSET_REF_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 const ASSET_REF_PATH_RE = /^(?:\.\.?\/|[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.ashfox$/;
@@ -62,17 +63,6 @@ export const isValidAssetReference = (raw: string): boolean => {
 export const isValidMcBlockState = (raw: string): boolean => MC_BLOCK_STATE_RE.test(raw);
 export const isValidMcBlockTemplate = (raw: string): boolean => MC_BLOCK_TEMPLATE_RE.test(raw);
 
-const compatibleUnit = (expected: string, actual: string): boolean => {
-  if (actual === 'plain' || actual === expected) return true;
-  if ((expected === 'second' || expected === 'ms') && (actual === 'second' || actual === 'ms')) {
-    return true;
-  }
-  if ((expected === 'hz' || expected === 'khz') && (actual === 'hz' || actual === 'khz')) {
-    return true;
-  }
-  return false;
-};
-
 const checkNumberBounds = (
   ctx: ValidationContext,
   val: number,
@@ -86,7 +76,7 @@ const checkNumberBounds = (
       'hooks.invalid-property-type',
       `Property "${propName}" must be finite.`,
       span,
-      String(val),
+      propName,
     );
     return false;
   }
@@ -96,7 +86,7 @@ const checkNumberBounds = (
       'hooks.invalid-property-type',
       `Property "${propName}" must be an integer.`,
       span,
-      String(val),
+      propName,
     );
     return false;
   }
@@ -106,7 +96,7 @@ const checkNumberBounds = (
       'hooks.out-of-range',
       `Property "${propName}" (${val}) is below ${type.min}.`,
       span,
-      String(val),
+      propName,
     );
     return false;
   }
@@ -116,7 +106,7 @@ const checkNumberBounds = (
       'hooks.out-of-range',
       `Property "${propName}" (${val}) exceeds ${type.max}.`,
       span,
-      String(val),
+      propName,
     );
     return false;
   }
@@ -184,48 +174,46 @@ const checkUnionValue = (
   return true;
 };
 
-const validateFieldValue = (
+/** Validate a numeric literal and return its magnitude in the field's declared unit. */
+const resolveNumberValue = (
   ctx: ValidationContext,
   field: HookSchemaField,
-  val: HookAstValue,
-): boolean => {
-  const { type } = field;
-  if (
-    type.kind === 'string' ||
-    type.kind === 'bool' ||
-    type.kind === 'vec2' ||
-    type.kind === 'vec3'
-  ) {
-    if (val.kind === type.kind) return true;
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${field.name}" must be ${type.kind}.`,
-      val.span,
-      field.name,
-    );
-    return false;
-  }
-  if (type.kind === 'union') return checkUnionValue(ctx, field, type.values, val);
-  if (type.kind === 'asset') return checkAssetValue(ctx, val, field.name);
-  if (val.kind !== 'number') {
-    pushDiag(
-      ctx,
-      'hooks.invalid-property-type',
-      `Property "${field.name}" must be ${type.kind}.`,
-      val.span,
-      field.name,
-    );
-    return false;
-  }
-  if (field.unit && !compatibleUnit(field.unit, val.unit)) {
-    const suggested = suggestUnit(val.unit, [field.unit, ...ASHFOX_UNITS]);
+  type: Extract<HookFieldType, { kind: 'int' | 'float' }>,
+  val: Extract<HookAstValue, { kind: 'number' }>,
+): number | undefined => {
+  const value = field.unit ? convertHookNumber(val.value, val.unit, field.unit) : val.value;
+  if (value === undefined) {
+    const suggested = suggestUnit(val.unit, [field.unit!, ...ASHFOX_UNITS]);
     const didYouMean = suggested ? ` Did you mean "${suggested}"?` : '';
     const msg = `Property "${field.name}" expects unit ${field.unit}, got ${val.unit}.${didYouMean}`;
     pushDiag(ctx, 'hooks.invalid-property-unit', msg, val.span, field.name);
-    return false;
+    return undefined;
   }
-  return checkNumberBounds(ctx, val.value, type, val.span, field.name);
+  return checkNumberBounds(ctx, value, type, val.span, field.name) ? value : undefined;
+};
+
+/** Validate a literal against its field and return the compiled value, or `undefined` if rejected. */
+const resolveFieldValue = (
+  ctx: ValidationContext,
+  field: HookSchemaField,
+  val: HookAstValue,
+): HookCompiledValue | undefined => {
+  const { type } = field;
+  if (type.kind === 'union') {
+    return checkUnionValue(ctx, field, type.values, val) ? val.value : undefined;
+  }
+  if (type.kind === 'asset') return checkAssetValue(ctx, val, field.name) ? val.value : undefined;
+  if (type.kind === 'int' || type.kind === 'float') {
+    if (val.kind === 'number') return resolveNumberValue(ctx, field, type, val);
+  } else if (val.kind === type.kind) return val.value;
+  pushDiag(
+    ctx,
+    'hooks.invalid-property-type',
+    `Property "${field.name}" must be ${type.kind}.`,
+    val.span,
+    field.name,
+  );
+  return undefined;
 };
 
 const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): void => {
@@ -276,7 +264,7 @@ const validateSchemaDecl = (ctx: ValidationContext, schema: HookSchemaDecl): voi
         field.name,
       );
     }
-    if (field.defaultValue !== undefined) validateFieldValue(ctx, field, field.defaultValue);
+    if (field.defaultValue !== undefined) resolveFieldValue(ctx, field, field.defaultValue);
   }
 };
 
@@ -435,7 +423,8 @@ const collectPropAssignments = (
       pushDiag(ctx, 'hooks.unknown-property', msg, prop.span, prop.name);
       continue;
     }
-    if (validateFieldValue(ctx, field, prop.value)) raw[prop.name] = prop.value.value;
+    const value = resolveFieldValue(ctx, field, prop.value);
+    if (value !== undefined) raw[prop.name] = value;
   }
   return assigned;
 };

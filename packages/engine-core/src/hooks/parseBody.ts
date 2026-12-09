@@ -22,6 +22,7 @@ import {
   type ParseState,
 } from './parseHelpers';
 import { facingToNormal, HOOK_FACING_NAMES, isHookFacing } from './transform';
+import { convertHookNumber } from './units';
 
 interface HookBodyData {
   parent?: HookParentRef;
@@ -141,7 +142,7 @@ const asNumber = (val: HookAstValue, state: ParseState, label: string): number =
 };
 
 const toSeconds = (val: Extract<HookAstValue, { kind: 'number' }>): number =>
-  val.unit === 'ms' ? val.value / 1000 : val.value;
+  convertHookNumber(val.value, val.unit, 'second') ?? val.value;
 
 const BODY_ATTRS: Readonly<
   Record<string, (s: ParseState, b: HookBodyData, v: HookAstValue) => void>

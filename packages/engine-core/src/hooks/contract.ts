@@ -71,6 +71,7 @@ export interface HookSchemaField {
   readonly type: HookFieldType;
   readonly optional: boolean;
   readonly unit?: HookNumberUnit;
+  /** Numeric defaults, like `type` bounds, are expressed in `unit` when one is declared. */
   readonly defaultValue?: HookAstValue;
   readonly span: HookSourceSpan;
 }

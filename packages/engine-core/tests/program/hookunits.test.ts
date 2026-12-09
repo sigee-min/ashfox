@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { parseHooksSource, validateHooksUnit } from '../../src/hooks';
+import { convertHookNumber } from '../../src/hooks/units';
+import { emitGodotHookSchemas } from '../../src/sdk/godot/hookSchemas';
+import { emitThreeHookSchemas } from '../../src/sdk/three/hookSchemas';
+import { emitUnityHookSchemas } from '../../src/sdk/unity/hookSchemas';
+
+const parseField = (type: string, fallback?: string, assigned?: string) =>
+  parseHooksSource(
+    `ashfox 1
+model probe {
+  schema Probe : anchor { field value : ${type}${fallback ? ` = ${fallback}` : ''}; }
+  anchor first : Probe { at = (0u, 0u, 0u); ${assigned ? `value = ${assigned};` : ''} }
+  anchor second : Probe { at = (1u, 0u, 0u); ${assigned ? `value = ${assigned};` : ''} }
+}`,
+    'probe.ashfox',
+  );
+
+const compileField = (type: string, fallback?: string, assigned?: string) => {
+  const parsed = parseField(type, fallback, assigned);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.diagnostics));
+  const { document, diagnostics } = validateHooksUnit(parsed.unit);
+  return {
+    codes: [...new Set(diagnostics.map((d) => d.code))],
+    tokens: [...new Set(diagnostics.map((d) => d.token))],
+    values: document.anchors.map((a) => a.props.value),
+    schemas: parsed.unit.schemas,
+  };
+};
+
+// 1. Equivalent literals compile to one value, whether assigned or defaulted, in both directions.
+// `1.001s` and `0.0003ms` are not exact under binary multiplication/division by 1000.
+for (const [type, literals, expected] of [
+  ['second', ['250ms', '0.25s', '0.25'], 0.25],
+  ['ms', ['0.25s', '250ms', '250'], 250],
+  ['hz', ['1.5khz', '1500hz', '1500'], 1500],
+  ['khz', ['1500hz', '1.5khz', '1.5'], 1.5],
+  ['ms', ['1.001s', '1001ms'], 1001],
+  ['second', ['0.0003ms', '0.0000003s'], 3e-7],
+  ['second', ['-250ms', '-0.25s'], -0.25],
+  ['second', ['0ms', '-0ms', '0s'], 0],
+] as const) {
+  const sdk = new Set<string>();
+  for (const literal of literals) {
+    const assigned = compileField(type, undefined, literal);
+    assert.deepEqual(assigned.codes, [], `${type} = ${literal}`);
+    assert.deepEqual(assigned.values, [expected, expected], `${type} = ${literal}`);
+    const defaulted = compileField(type, literal);
+    assert.deepEqual(defaulted.codes, [], `${type} default ${literal}`);
+    assert.deepEqual(defaulted.values, [expected, expected], `${type} default ${literal}`);
+    sdk.add(
+      [emitThreeHookSchemas, emitUnityHookSchemas, emitGodotHookSchemas]
+        .map((emit) => [emit(defaulted.schemas)].flat().join('\n'))
+        .join('\n'),
+    );
+  }
+  assert.equal(sdk.size, 1, `${type} defaults must emit one SDK contract`);
+  assert.ok([...sdk][0]!.includes(`@default ${expected} `), `${type} SDK default`);
+}
+
+// 2. Bounds decisions use the declared unit on both edges, for unit-bearing bounds as well.
+for (const [type, inside, outside] of [
+  ['second(0..1)', ['0ms', '250ms', '1000ms', '1s'], ['1001ms', '1.001s', '-1ms']],
+  ['second(0ms..1000ms)', ['0.25s', '1000ms', '1'], ['1001ms', '1.001s', '-0.001s']],
+  ['ms(100..1001)', ['0.1s', '1.001s', '1001ms'], ['0.099s', '99ms', '1.002s']],
+  ['hz(20..1500)', ['0.02khz', '1.5khz'], ['0.019khz', '1.501khz', '1501hz']],
+  ['khz(20hz..1500hz)', ['20hz', '1.5khz'], ['19hz', '1501hz', '1.501khz']],
+] as const) {
+  for (const literal of inside) {
+    assert.deepEqual(compileField(type, undefined, literal).codes, [], `${type} = ${literal}`);
+    assert.deepEqual(compileField(type, literal).codes, [], `${type} default ${literal}`);
+  }
+  for (const literal of outside) {
+    for (const result of [compileField(type, undefined, literal), compileField(type, literal)]) {
+      assert.deepEqual(result.codes, ['hooks.out-of-range'], `${type} rejects ${literal}`);
+      assert.deepEqual(result.tokens, ['value']);
+    }
+    assert.deepEqual(compileField(type, undefined, literal).values, [undefined, undefined]);
+  }
+}
+
+// 3. Cross-dimension literals stay rejected for assignments, defaults, and range bounds.
+for (const [type, literal] of [
+  ['second', '250hz'],
+  ['khz', '250ms'],
+  ['unit', '1b'],
+] as const) {
+  for (const result of [compileField(type, undefined, literal), compileField(type, literal)]) {
+    assert.deepEqual(result.codes, ['hooks.invalid-property-unit'], `${type} rejects ${literal}`);
+  }
+}
+const badBound = parseField('second(0s..5hz)', '1s');
+assert.equal(badBound.ok, false);
+assert.equal(badBound.diagnostics[0]!.code, 'hooks.invalid-unit');
+assert.equal(badBound.diagnostics[0]!.token, '5hz');
+
+// 4. Conversion handles magnitudes whose decimal form already carries an exponent.
+assert.equal(convertHookNumber(1e-7, 'ms', 'second'), 1e-10);
+assert.equal(convertHookNumber(1e21, 'second', 'ms'), 1e24);
+assert.equal(convertHookNumber(1, 'block', 'unit'), undefined);

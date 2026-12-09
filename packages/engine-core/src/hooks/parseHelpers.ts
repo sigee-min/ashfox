@@ -1,4 +1,5 @@
 import type { Vec2, Vec3 } from '../model/identity';
+import { docsHint } from '../project/source/suggest';
 import type {
   HookAnchorDecl,
   HookAstValue,
@@ -18,6 +19,7 @@ import type {
   HookVolumeDecl,
   HookZoneDecl,
 } from './contract';
+import { convertHookNumber } from './units';
 import type { ProgramToken } from '../project/program/syntax/lex';
 import type { SourceSpan } from '../project/source/contract';
 
@@ -290,6 +292,30 @@ const readEnumType = (state: ParseState): HookFieldType => {
   return Object.freeze({ kind: 'union', values: Object.freeze(values) });
 };
 
+/** Read a range bound in the field's declared unit. */
+const readRangeBound = (state: ParseState, unit: HookNumberUnit | undefined): number => {
+  const bound = readNumberValue(state);
+  if (!unit) return bound.value;
+  return (
+    convertHookNumber(bound.value, bound.unit, unit) ??
+    fail(
+      state,
+      'hooks.invalid-unit',
+      `Range bound uses unit "${bound.unit}"; expected ${unit}.`,
+      bound.token,
+      docsHint('hooks'),
+    )
+  );
+};
+
+/** Read a default in the field's declared unit; validation rejects incompatible units. */
+const readFieldDefault = (state: ParseState, unit: HookNumberUnit | undefined): HookAstValue => {
+  const authored = readAstValue(state);
+  if (!unit || authored.kind !== 'number') return authored;
+  const value = convertHookNumber(authored.value, authored.unit, unit);
+  return value === undefined ? authored : Object.freeze({ ...authored, value, unit });
+};
+
 const readFieldType = (
   state: ParseState,
 ): { readonly type: HookFieldType; readonly unit?: HookNumberUnit } => {
@@ -310,9 +336,9 @@ const readFieldType = (
     if (peek(state).value !== '(')
       return { type: Object.freeze({ kind }), ...(unit ? { unit } : {}) };
     take(state, '(');
-    const min = readNumberValue(state).value;
+    const min = readRangeBound(state, unit);
     take(state, '..');
-    const max = readNumberValue(state).value;
+    const max = readRangeBound(state, unit);
     take(state, ')');
     return { type: Object.freeze({ kind, min, max }), ...(unit ? { unit } : {}) };
   }
@@ -350,7 +376,7 @@ const readSchemaField = (state: ParseState): HookSchemaField => {
   let defaultValue: HookAstValue | undefined;
   if (peek(state).value === '=') {
     take(state, '=');
-    defaultValue = readAstValue(state);
+    defaultValue = readFieldDefault(state, parsedType.unit);
   }
   const endTok = take(state, ';');
   return Object.freeze({
