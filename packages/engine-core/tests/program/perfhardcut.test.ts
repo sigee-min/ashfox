@@ -43,6 +43,7 @@ const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
 // 1. High-dressing village + forest world: chunk scatter coalesces to <=3 prims/tier & flora is LOD0-only
 const VILLAGE_SRC = `ashfox 1
 world perf_village {
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/timber_house.ashfox" as timber_house;
   terrain { size = 128u; chunk_size = 64u; seed = 11; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }

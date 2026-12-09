@@ -28,10 +28,11 @@ import {
 } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const FLAT_SRC = `ashfox 1
 world tree_seam_probe {
+${ALL_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
 }`;
@@ -223,6 +224,7 @@ assert.ok(clip.lv.count > 0, 'the rest of the crown still stamps');
 const TREE_MAX_LOD1_RATIO = 0.6;
 const FOREST_SRC = `ashfox 1
 world tree_lod_probe {
+${ALL_TREE_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region wood { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 8; avoid = []; }

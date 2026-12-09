@@ -232,7 +232,7 @@ world aethelgard_openworld {
   scatter heartland_oaks {
     asset = english_oak;
     biome = [temperate_grass];
-    density = 0.22;
+    density = 0.18;
     min_spacing = 11;
     avoid = [settlements, roads, routes, water, cliffs];
     cluster { radius = 18; count = 4; spacing = 8.5; }
@@ -242,7 +242,7 @@ world aethelgard_openworld {
   scatter heartland_woods {
     asset = wild_tree;
     biome = [temperate_forest];
-    density = 0.4;
+    density = 0.32;
     min_spacing = 8;
     avoid = [settlements, roads, routes, water, cliffs];
     cluster { radius = 16; count = 5; spacing = 6.5; }
@@ -251,7 +251,7 @@ world aethelgard_openworld {
   scatter meadow_maples {
     asset = blossom_maple;
     biome = [temperate_grass];
-    density = 0.08;
+    density = 0.06;
     min_spacing = 12;
     avoid = [settlements, roads, routes, water, cliffs];
   }
@@ -259,7 +259,7 @@ world aethelgard_openworld {
   scatter river_willows {
     asset = weeping_willow;
     biome = [riverbed, temperate_grass];
-    density = 0.06;
+    density = 0.05;
     min_spacing = 14;
     avoid = [settlements, roads, routes, cliffs];
   }
@@ -267,7 +267,7 @@ world aethelgard_openworld {
   scatter highland_pines {
     asset = wild_tree;
     biome = [alpine_rock];
-    density = 0.3;
+    density = 0.24;
     min_spacing = 8;
     avoid = [settlements, roads, routes, water, cliffs];
     cluster { radius = 14; count = 4; spacing = 6.5; }
@@ -276,7 +276,7 @@ world aethelgard_openworld {
   scatter canyon_cypresses {
     asset = savanna_cypress;
     biome = [savanna, desert_sand];
-    density = 0.1;
+    density = 0.08;
     min_spacing = 10;
     avoid = [settlements, roads, routes, water, cliffs];
   }

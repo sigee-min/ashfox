@@ -7,6 +7,7 @@ export const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 export const THROUGH_WORLD = `ashfox 1
 world sub_corridor {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain {
     size = 128u; chunk_size = 64u; streaming = true;
     sea_level = 0; ocean_floor = -14; seed = 19;

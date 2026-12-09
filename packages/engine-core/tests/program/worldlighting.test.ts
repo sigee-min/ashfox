@@ -10,6 +10,7 @@ import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
 import { compileWorld } from '../../src/compiler/world';
+import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
 import { alignPlacementCenter, placementWorldPoint } from '../../src/compiler/world/footprint';
 import { compileLivingWorldState } from '../../src/compiler/world/worldState';
@@ -344,8 +345,14 @@ const run = async (): Promise<void> => {
   for (const id of ['thornhold_basin', 'frostspire_basin', 'aethelgard_openworld']) {
     const file = `showcase/assets/worlds/${id}.ashfox`;
     const source = parseWorldSource(readSource(file)!, file);
-    const { structures } = resolveWorldStructures(source, file, readSource);
-    const product = compileWorld(source, { structures, file });
+    const { structures, trees } = resolveWorldStructures(source, file, readSource);
+    const product = compileWorld(source, { structures, trees, file });
+    // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
+    assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
+    assert.ok(
+      product.scatters.some((s) => isTreeAsset(s.asset)),
+      `${id} stamps catalog trees`,
+    );
     if (id === 'thornhold_basin') {
       testPoiLights(source);
       testExpandedAtlasLayers(product);

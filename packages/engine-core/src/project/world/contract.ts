@@ -313,6 +313,7 @@ export interface WorldScatterSpec {
   readonly scaleRange: readonly [number, number];
   readonly seedOffset: number;
   readonly cluster?: WorldScatterClusterSpec;
+  readonly span: SourceSpan;
 }
 
 interface WorldCaveCoordSpec {
@@ -376,6 +377,7 @@ export interface WorldPoiSpec {
   readonly hasExplicitY: boolean;
   readonly facingDeg: number;
   readonly scale: number;
+  readonly span: SourceSpan;
 }
 
 export interface WorldLandmarkSpec {

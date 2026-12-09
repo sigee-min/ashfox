@@ -17,7 +17,7 @@ import {
   type LeafBlockSpecies,
 } from '../../src/textures/procedural/leafBlockAtlas';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 // 1. Zero legacy card/shoot/cylinder exports remain.
 assert.equal('buildSpeciesCanopy' in worldPropShapes, false);
@@ -51,6 +51,7 @@ const speciesAssets = [
 for (const asset of speciesAssets) {
   const src = `ashfox 1
 world lod_probe_${asset} {
+${ALL_TREE_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter s { asset = ${asset}; biome = any; density = 0.25; min_spacing = 9; avoid = []; }

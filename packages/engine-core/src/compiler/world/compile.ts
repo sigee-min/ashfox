@@ -32,6 +32,7 @@ import {
 } from './village';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
+import { assertWorldTreeImports } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 
 const buildHeightfield = (
@@ -369,6 +370,7 @@ interface WorldCompileInputs {
 }
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
+  assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
   const highRelief = hasHighReliefRegion(source.regions);
   const macro = generateMacroTerrain(source, highRelief);
   const sediment = applyTerrainErosion(

@@ -33,6 +33,7 @@ const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   import "./tavern.ashfox" as tavern;
   import "./watchtower.ashfox" as watchtower;
   terrain { size = 256u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -20; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 4; lakes = true; } }

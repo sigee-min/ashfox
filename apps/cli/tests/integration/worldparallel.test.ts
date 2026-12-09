@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { compileWorldBundleParallel, compileNodeBundle, type Snapshot } from '@ashfox/asset-build';
 import {
   compileStructureUnits,
@@ -13,6 +15,7 @@ import {
   packWorldBuffer,
   unpackWorldFromBuffer,
 } from '../../../../packages/asset-build/src/node/worldShared';
+import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto
@@ -52,6 +55,21 @@ const STRUCTURES = [
   },
 ];
 
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const WORLD_ENTRY = 'assets/worlds/parallel_vale.ashfox';
+const OAK_PATH = 'assets/structures/trees/english_oak.ashfox';
+const OAK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'showcase', OAK_PATH), 'utf8');
+
+/** Workspace reads for the world entry: stub structures, the showcase oak and std libraries. */
+const readWorldSource = (file: string): string | undefined => {
+  if (file === OAK_PATH) return OAK_SOURCE;
+  const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
+  if (stub) return stub.source;
+  return file.startsWith('library/std/')
+    ? fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
+    : undefined;
+};
+
 const structuresForWorld = () =>
   new Map(
     STRUCTURES.map(({ name, source }) => {
@@ -71,6 +89,7 @@ const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -227,10 +246,13 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         manifest: {
           format: 'ashfox-package',
           version: 1,
-          entries: STRUCTURES.map((s) => ({
-            name: s.name,
-            path: `${s.name}.ashfox`,
-          })),
+          entries: [
+            ...STRUCTURES.map((s) => ({
+              name: s.name,
+              path: `${s.name}.ashfox`,
+            })),
+            { name: 'english_oak', path: 'trees/english_oak.ashfox' },
+          ],
           modules: [],
           dependencies: [],
         },
@@ -259,6 +281,7 @@ const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         path: `assets/structures/${s.name}.ashfox`,
         source: s.source,
       })),
+      { path: OAK_PATH, source: OAK_SOURCE },
     ],
     hash: '',
   };
@@ -277,10 +300,13 @@ const withOffsetVoxels = (product: ReturnType<typeof compileWorld>): typeof prod
 });
 
 const runTests = async (): Promise<void> => {
-  const product = compileWorld(parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox'), {
+  const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
+  const product = compileWorld(unit, {
     structures: structuresForWorld(),
+    trees: resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource).trees,
     file: 'parallel_vale.ashfox',
   });
+  assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
   assert.equal(product.heightfield.chunksPerAxis, 4);
 
   // A deliberate mask override distinguishes transport from recomputation.

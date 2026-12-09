@@ -195,34 +195,34 @@ world frostspire_basin {
   scatter alpine_pines {
     asset = wild_tree;
     biome = [tundra, alpine_rock, snow_peak];
-    density = 0.46;
+    density = 0.23;
     min_spacing = 7.5;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 16; count = 5; spacing = 6; }
+    cluster { radius = 16; count = 2; spacing = 6; }
   }
 
   scatter valley_spruces {
     asset = norway_spruce;
     biome = [temperate_forest, temperate_grass];
-    density = 0.24;
+    density = 0.12;
     min_spacing = 8;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 14; count = 4; spacing = 6.5; }
+    cluster { radius = 14; count = 1; spacing = 6.5; }
   }
 
   scatter valley_birches {
     asset = silver_birch;
     biome = [temperate_forest, temperate_grass];
-    density = 0.2;
+    density = 0.1;
     min_spacing = 7;
     avoid = [settlements, roads, water, cliffs];
-    cluster { radius = 12; count = 4; spacing = 4.5; }
+    cluster { radius = 12; count = 1; spacing = 4.5; }
   }
 
   scatter valley_pines {
     asset = scots_pine;
     biome = [temperate_forest];
-    density = 0.12;
+    density = 0.06;
     min_spacing = 9;
     avoid = [settlements, roads, water, cliffs];
   }

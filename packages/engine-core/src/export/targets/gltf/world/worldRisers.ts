@@ -4,6 +4,9 @@ import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './wor
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { getChunkBlockProps } from './worldTreeIndex';
 
+/** Volume Y headroom (blocks) above a natural block prop's ground. */
+const NATURAL_PROP_HEADROOM_M = 18;
+
 export interface RiserDir {
   readonly dx: number;
   readonly dz: number;
@@ -114,8 +117,10 @@ export const expandVolumeWorldYRange = (
   }
   for (const s of product.settlements) expandSettlementYRange(product, s, range);
   for (const prop of getChunkBlockProps(product, ox, oz)) {
-    // Catalog trees reach their compiled variant top; natural props stay within a few blocks.
+    // Catalog trees reach their compiled variant top; natural props keep the fixed headroom
+    // the coarse LOD super-voxel rows are aligned to.
+    const top = prop.tree ? prop.tree.variant.heightM : NATURAL_PROP_HEADROOM_M;
     range[0] = Math.min(range[0], prop.groundY - 4);
-    range[1] = Math.max(range[1], prop.groundY + (prop.tree ? prop.tree.variant.heightM : 4));
+    range[1] = Math.max(range[1], prop.groundY + top);
   }
 };

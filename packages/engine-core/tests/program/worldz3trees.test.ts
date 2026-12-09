@@ -22,7 +22,7 @@ import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/wor
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorldBundleParallel } from '../../../asset-build/src/node/worldChunkPool';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
-import { compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
@@ -44,6 +44,9 @@ const parseGlbJson = (glb: Uint8Array) => {
 // 1. Verify strict Z^3 integer block-center snapping, cardinal 90° rotation, and scale === 1.
 const SNAP_SRC = `ashfox 1
 world z3_snap_probe {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
   terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
   scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
@@ -74,6 +77,7 @@ assert.equal(rotSeen.size, 4, 'all 4 cardinal rotations (0, 90, 180, 270 deg) ob
 // 2. K=4 (2x2) multi-chunk boundary-straddling test (128x128, chunkSize=64, borders at x=0, z=0).
 const BASE_2X2_SRC = `ashfox 1
 world z3_boundary_2x2 {
+${ALL_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
 }`;
@@ -284,6 +288,7 @@ assert.equal(
 // P1 regression: nature POIs (e.g. oak_tree, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
 const poiWorldSrc = `ashfox 1
 world z3_nature_poi {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
   poi sacred_oak { asset = oak_tree; at = (8, 8); facing = east; scale = 1; }

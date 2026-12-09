@@ -5,6 +5,7 @@ import { compileTestWorld } from '../support/world';
 const makeClusterSource = (clusterBody: string, minSpacing = 36, seed = 17): string =>
   `ashfox 1
 world cluster_bounds {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 192u; chunk_size = 64u; seed = ${seed}; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 192; elevation = 12; climate = temperate; blend = 0; }
   scatter grove {

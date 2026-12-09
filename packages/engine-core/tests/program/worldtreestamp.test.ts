@@ -16,10 +16,10 @@ import { scatterPropRadius } from '../../src/compiler/world/landUse';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { planTreeStamp, treeChunkMarginM } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
-import { parseWorldSource } from '../../src/project/world';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';
-import { compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 // 1. TreeSpeciesMeta asset registry: species ids and village aliases resolve, nothing else does.
 for (const id of TREE_SPECIES_IDS) {
@@ -139,6 +139,7 @@ assert.throws(
 // 5. Scatter palettes: `wild_tree` draws only imported species hosted by the placement biome.
 const PALETTE_SRC = `ashfox 1
 world palette_probe {
+${ALL_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 91; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region wood { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; }
   scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 7; avoid = []; }
@@ -153,9 +154,12 @@ for (const s of paletteProd.scatters) {
 assert.ok(new Set(paletteProd.scatters.map((s) => s.asset)).size >= 2, 'a multi-species palette');
 const again = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.deepEqual(again.scatters, paletteProd.scatters, 'palette draws are stable across compiles');
-const bare = compileWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
-assert.equal(bare.scatters.length, 0, 'a world without tree imports has an empty palette');
-assert.equal(bare.trees, undefined);
+assert.throws(
+  () => compileWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox')),
+  (err: unknown) => err instanceof WorldInputError && err.detail.code === 'world.import',
+  'a palette with no compiled tree catalog is a diagnostic, never an empty placement',
+);
+const bare = { ...paletteProd, trees: undefined };
 
 // 6. Placement plan: seeded per (worldSeed, bx, bz, species); covers every transform and variant.
 const planProd: Pick<WorldProduct, 'trees' | 'source'> = paletteProd;

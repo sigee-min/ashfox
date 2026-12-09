@@ -240,12 +240,16 @@ const verifyGroundFloraInvariants = (): void => {
 const verifyCanopySway = (): void => {
   const groveSrc = `ashfox 1
 world canopy_sway_probe {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/trees/savanna_cypress.ashfox" as savanna_cypress;
   terrain { size = 64u; chunk_size = 64u; seed = 17; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
   scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
   scatter birches { asset = birch_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter palms { asset = palm_tree; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter palms { asset = savanna_cypress; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter shrubs { asset = berry_shrub; biome = any; density = 0.25; min_spacing = 6; avoid = []; }
 }`;
   const prod = compileTestWorld(parseWorldSource(groveSrc, 'canopy_sway.ashfox'));

@@ -89,11 +89,11 @@ const validateChunk = async (bundle: Bundle, chunk: Bundle['chunks'][number]) =>
   return rep;
 };
 
-const sha256 = (data: Uint8Array | string): string =>
-  crypto.createHash('sha256').update(data).digest('hex');
+const sha256 = (d: Uint8Array | string) => crypto.createHash('sha256').update(d).digest('hex');
 
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
   import "./tavern.ashfox" as tavern;
   import "./guild_hall.ashfox" as guild_hall;
   import "./watchtower.ashfox" as watchtower;
@@ -203,6 +203,7 @@ world frostspire_basin {
 
 const ARCHIPELAGO_WORLD = `ashfox 1
 world shattered_realms {
+  import "../structures/trees/savanna_cypress.ashfox" as savanna_cypress; import "../structures/trees/english_oak.ashfox" as english_oak;
   import "./harbor_inn.ashfox" as harbor_inn;
   import "./outpost.ashfox" as outpost;
   terrain {
@@ -228,7 +229,7 @@ world shattered_realms {
   road west_tradeway { from = port_haven; through = [(-95, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
   bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
   route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
-  scatter tropical_palms { asset = palm_tree; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }
+  scatter tropical_palms { asset = savanna_cypress; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }
   scatter temperate_oaks { asset = oak_tree; biome = [temperate_forest, temperate_grass]; density = 0.14; min_spacing = 9; avoid = [settlements, roads, water, cliffs]; }
 }`;
 
@@ -384,7 +385,7 @@ world odd_extent {
   // Verify 512m world scatter grounds to LOD0 voxel column surface and emits full-turn yaw rotations
   const wideProd = quickWorld(
     'wide_hills',
-    `terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
+    `import "../structures/trees/scots_pine.ashfox" as scots_pine; terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
   region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
   scatter pines { asset = pine_tree; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }`,
   );
@@ -424,9 +425,8 @@ world odd_extent {
   const flatMeta = buildWorldGltfBundle(
     quickWorld(
       'flat_bounds',
-      `terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
+      `import "../structures/trees/english_oak.ashfox" as english_oak; terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
+  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
     ),
   ).chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);

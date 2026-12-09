@@ -28,6 +28,14 @@ const WORLD_DEPS = [
   ['structures', 'blacksmith'],
   ['structures', 'thatch_cottage'],
   ['structures', 'timber_house'],
+  ...[
+    'norway_spruce',
+    'scots_pine',
+    'silver_birch',
+    'alpine_snag',
+    'english_oak',
+    'orchard_tree',
+  ].map((id) => ['structures', `trees/${id}`] as const),
   ['models', 'wall_lantern'],
   ['models', 'town_signpost'],
 ] as const;
@@ -43,7 +51,7 @@ const writeWorkspace = (wsDir: string): string => {
       entries: all
         .filter(([d]) => d === name)
         .map(([, n]) => ({
-          name: n,
+          name: path.basename(n),
           path: `${n}.ashfox`,
         })),
       modules: [],
@@ -51,11 +59,9 @@ const writeWorkspace = (wsDir: string): string => {
     },
   }));
   for (const [dir, name] of all) {
-    fs.mkdirSync(path.join(wsDir, 'assets', dir), { recursive: true });
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets', dir, `${name}.ashfox`),
-      path.join(wsDir, 'assets', dir, `${name}.ashfox`),
-    );
+    const dest = path.join(wsDir, 'assets', dir, `${name}.ashfox`);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'showcase/assets', dir, `${name}.ashfox`), dest);
   }
   const config = {
     format: 'ashfox-workspace',

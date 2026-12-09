@@ -340,5 +340,6 @@ export const parseScatterBlock = (
     scaleRange,
     seedOffset: exprs.has('seed') ? Math.round(readNum(exprs.get('seed')!, file)) : index + 1,
     ...(cluster ? { cluster } : {}),
+    span: stmt.span,
   };
 };

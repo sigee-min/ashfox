@@ -148,13 +148,18 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
 
 const FOREST_WORLD = `ashfox 1
 world scatter_tex_forest {
+  import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/trees/savanna_cypress.ashfox" as savanna_cypress;
+  import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
   terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = -20; seed = 42; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 18; climate = temperate; blend = 10; }
   scatter oaks { asset = oak_tree; biome = any; density = 0.55; min_spacing = 6; }
   scatter pines { asset = pine_tree; biome = any; density = 0.55; min_spacing = 6; }
   scatter birches { asset = birch_tree; biome = any; density = 0.55; min_spacing = 6; }
-  scatter palms { asset = palm_tree; biome = any; density = 0.55; min_spacing = 6; }
-  scatter dead { asset = dead_tree; biome = any; density = 0.25; min_spacing = 6; }
+  scatter palms { asset = savanna_cypress; biome = any; density = 0.55; min_spacing = 6; }
+  scatter dead { asset = alpine_snag; biome = any; density = 0.25; min_spacing = 6; }
   scatter shrubs { asset = berry_shrub; biome = any; density = 0.35; min_spacing = 5; }
   scatter boulders { asset = granite_boulder; biome = any; density = 0.35; min_spacing = 5; }
 }`;

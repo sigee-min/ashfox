@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { compileWorld } from '../../src/compiler/world';
+import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
+import { compileTestWorld, testWorldTrees } from '../support/world';
+
+/*
+ * A world tree rule that no imported `role = tree` species can stamp is a compile-time
+ * `world.import` diagnostic on the authored rule, never a silent empty placement.
+ */
+
+const treeWorld = (imports: readonly string[], body: string): string =>
+  `ashfox 1
+world tree_gate {
+${imports.map((id) => `  import "../structures/trees/${id}.ashfox" as ${id};`).join('\n')}
+  terrain { size = 64u; chunk_size = 64u; seed = 5; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
+${body}
+}`;
+
+const SCATTER = (asset: string, biome = 'any'): string =>
+  `  scatter grove { asset = ${asset}; biome = ${biome}; density = 0.3; min_spacing = 8; avoid = []; }`;
+
+const expectImportFailure = (label: string, source: string, fragments: readonly string[]): void => {
+  const unit = parseWorldSource(source, 'tree_gate.ashfox');
+  assert.throws(
+    () => compileTestWorld(unit),
+    (err: unknown) => {
+      assert.ok(err instanceof WorldInputError, `${label}: WorldInputError`);
+      assert.equal(err.detail.code, 'world.import', `${label}: code`);
+      assert.equal(err.detail.file, 'tree_gate.ashfox', `${label}: file`);
+      assert.ok(err.detail.span, `${label}: points at the authored rule`);
+      for (const f of fragments)
+        assert.ok(err.message.includes(f), `${label}: ${f} in ${err.message}`);
+      return true;
+    },
+    label,
+  );
+};
+
+// A species alias or id without its species import names the missing import.
+expectImportFailure('alias without import', treeWorld([], SCATTER('pine_tree')), [
+  'scatter grove asset pine_tree',
+  'import "../structures/trees/scots_pine.ashfox" as scots_pine',
+  'scots_pine not imported',
+]);
+expectImportFailure(
+  'species id without import',
+  treeWorld(['english_oak'], SCATTER('silver_birch')),
+  ['silver_birch not imported'],
+);
+expectImportFailure(
+  'poi alias without import',
+  treeWorld([], '  poi old_oak { asset = oak_tree; at = (4, 4); }'),
+  ['poi old_oak asset oak_tree', 'english_oak not imported'],
+);
+// A retired or unknown `*_tree` id is never a silent marker.
+expectImportFailure('retired tree id', treeWorld(['savanna_cypress'], SCATTER('palm_tree')), [
+  'unknown tree asset palm_tree',
+]);
+// The biome palette needs an imported species that grows in one of the rule's biomes.
+expectImportFailure('empty palette', treeWorld([], SCATTER('wild_tree')), [
+  'no tree species imported',
+]);
+const barren = TREE_SPECIES_IDS.flatMap((id) =>
+  WORLD_BIOME_IDS.filter((b) => (TREE_SPECIES_META[id].biomeWeights[b] ?? 0) === 0).map(
+    (b) => [id, b] as const,
+  ),
+)[0];
+assert.ok(barren, 'some species has a biome it never grows in');
+expectImportFailure(
+  'palette with no growing species',
+  treeWorld([barren[0]], SCATTER('wild_tree', `[${barren[1]}]`)),
+  [`imported ${barren[0]}`],
+);
+expectImportFailure(
+  'palette poi',
+  treeWorld(['english_oak'], '  poi grove { asset = wild_tree; at = (4, 4); }'),
+  ['poi grove asset wild_tree'],
+);
+// Direct compiles without a tree catalog fail the same way.
+assert.throws(
+  () =>
+    compileWorld(parseWorldSource(treeWorld(['scots_pine'], SCATTER('pine_tree')), 'g.ashfox'), {
+      structures: new Map(),
+      file: 'g.ashfox',
+    }),
+  (err: unknown) => err instanceof WorldInputError && err.message.includes('scots_pine'),
+);
+
+// Imported species compile and only they reach the product catalog.
+const unit = parseWorldSource(
+  treeWorld(
+    ['scots_pine', 'english_oak'],
+    `${SCATTER('pine_tree')}\n  poi old_oak { asset = oak_tree; at = (4, 4); }`,
+  ),
+  'tree_gate.ashfox',
+);
+assert.deepEqual(Object.keys(testWorldTrees(unit)).sort(), ['english_oak', 'scots_pine']);
+const product = compileTestWorld(unit);
+assert.deepEqual(Object.keys(product.trees ?? {}).sort(), ['english_oak', 'scots_pine']);
+assert.ok(
+  product.scatters.some((s) => s.asset === 'pine_tree'),
+  'imported alias scatters',
+);
+// Non-tree assets are untouched by the gate.
+compileTestWorld(parseWorldSource(treeWorld([], SCATTER('granite_boulder')), 'tree_gate.ashfox'));
+
+console.log('worldtreeimport: unresolved tree scatters and POIs fail with world.import');

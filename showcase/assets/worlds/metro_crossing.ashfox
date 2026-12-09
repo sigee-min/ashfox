@@ -173,27 +173,27 @@ world metro_crossing {
   scatter park_oaks {
     asset = english_oak;
     biome = [temperate_grass, temperate_forest];
-    density = 0.14;
+    density = 0.11;
     min_spacing = 12;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 18; count = 3; spacing = 9; }
+    cluster { radius = 18; count = 1; spacing = 9; }
   }
 
   scatter park_maples {
     asset = blossom_maple;
     biome = [temperate_grass, temperate_forest];
-    density = 0.1;
+    density = 0.08;
     min_spacing = 10;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 14; count = 3; spacing = 7; }
+    cluster { radius = 14; count = 1; spacing = 7; }
   }
 
   scatter ridge_pines {
     asset = scots_pine;
     biome = [temperate_forest, alpine_rock];
-    density = 0.32;
+    density = 0.26;
     min_spacing = 8.5;
     avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 18; count = 5; spacing = 6.5; }
+    cluster { radius = 18; count = 3; spacing = 6.5; }
   }
 }
