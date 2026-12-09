@@ -1,4 +1,5 @@
 import { buildCanonicalCodes, buildCodeLengths, reverseBits, rleCodeLengths } from './pngHuffman';
+import { growTokenArrays, retainedTokenArrays, type TokenArrays } from './pngTokens';
 
 const WINDOW_SIZE = 32768;
 const WINDOW_MASK = WINDOW_SIZE - 1;
@@ -86,22 +87,10 @@ const DIST_TABLE = buildDistanceTables();
 const deflateScratch = {
   head: new Int32Array(32768),
   prev: new Int32Array(WINDOW_SIZE),
-  syms: new Uint16Array(0),
-  lens: new Uint16Array(0),
-  dists: new Uint16Array(0),
   litFreq: new Uint32Array(286),
   distFreq: new Uint32Array(30),
   clFreq: new Uint32Array(19),
   outBuf: new Uint8Array(64),
-};
-
-const ensureLzScratch = (cap: number): void => {
-  deflateScratch.head.fill(-1);
-  deflateScratch.prev.fill(-1);
-  if (deflateScratch.syms.length >= cap) return;
-  deflateScratch.syms = new Uint16Array(cap);
-  deflateScratch.lens = new Uint16Array(cap);
-  deflateScratch.dists = new Uint16Array(cap);
 };
 
 class BitWriter {
@@ -228,21 +217,22 @@ const findBestMatch = (
   return bestLen >= MIN_MATCH ? (bestLen << 16) | bestDist : 0;
 };
 
-interface LzTokenBuf {
-  readonly syms: Uint16Array;
-  readonly lens: Uint16Array;
-  readonly dists: Uint16Array;
+interface LzTokenBuf extends TokenArrays {
   readonly count: number;
 }
 
 const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
-  ensureLzScratch(data.length + 1);
-  const { head, prev, syms, lens, dists } = deflateScratch;
+  const { head, prev } = deflateScratch;
+  head.fill(-1);
+  prev.fill(-1);
+  let arrays = retainedTokenArrays();
   const chainLimit = data.length > 131_072 ? 12 : MAX_CHAIN;
   const skipLazy = data.length > 65_536;
   let count = 0;
   let pos = 0;
   while (pos < data.length) {
+    if (count === arrays.syms.length) arrays = growTokenArrays(arrays);
+    const { syms, lens, dists } = arrays;
     const packed = findBestMatch(data, pos, head, prev, chainLimit);
     const matchLen = packed >>> 16;
     insertHash(data, pos, head, prev);
@@ -267,9 +257,10 @@ const collectLzTokens = (data: Uint8Array): LzTokenBuf => {
     for (let p = pos + 1; p < end; p += 1) insertHash(data, p, head, prev);
     pos = end;
   }
-  syms[count] = 256;
-  lens[count++] = 0;
-  return { syms, lens, dists, count };
+  if (count === arrays.syms.length) arrays = growTokenArrays(arrays);
+  arrays.syms[count] = 256;
+  arrays.lens[count++] = 0;
+  return { ...arrays, count };
 };
 
 const distanceCodeIndex = (dist: number): number =>

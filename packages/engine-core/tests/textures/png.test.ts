@@ -151,6 +151,7 @@ const makeSpec = (width: number, height: number, seed: number) => ({
   alphaMasks: [],
 });
 
+const fixtureDigest = createHash('sha256');
 for (const [width, height] of [
   [1, 1],
   [16, 16],
@@ -168,6 +169,7 @@ for (const [width, height] of [
   const expectedType = width * height >= 1024 ? 3 : null;
   const pngA = verifyPngRoundTrip(width, height, rasterA, expectedType);
   const pngB = verifyPngRoundTrip(width, height, rasterB, expectedType);
+  fixtureDigest.update(pngA);
   const hashA = createHash('sha256').update(pngA).digest('hex');
   const hashB = createHash('sha256').update(pngB).digest('hex');
   assert.equal(hashA, hashB, `PNG encoding for ${width}x${height} must be byte-deterministic`);
@@ -203,6 +205,12 @@ const richRaster = rasterizeCanonicalTexture(128, 128, {
   alphaMasks: [],
 });
 const richPng = verifyPngRoundTrip(128, 128, richRaster, 6);
+fixtureDigest.update(richPng);
+assert.equal(
+  fixtureDigest.digest('hex'),
+  'e808d69433f5d45c878ce3bfbc8c98491650d3214c28fe552d0a39bd9346b1d2',
+  'Canonical PNG fixtures must match the pre-change bytes',
+);
 assert.ok(
   (128 * 128 * 4) / richPng.length >= 8,
   'Expected >= 8x compression on >256-color pattern',
