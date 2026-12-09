@@ -3,8 +3,7 @@ import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/cont
 import { failWorldLayout } from '../../project/world/parseSpec';
 import type { WorldCompiledSettlement, WorldGatePortal } from './contract';
 import { isPointInPlacement, type PlacementBox } from './footprint';
-import { gridWorldCoord, sampleGridBilinear } from './noise';
-import { worldGridIndex } from './walkability';
+import { gridWorldCoord } from './noise';
 
 export type Xz = readonly [number, number];
 
@@ -325,112 +324,4 @@ export const buildPoiRepulsion = (
   for (const l of source.landmarks) stampDiskMask(mask, l.at[0], l.at[1], 2.0, 1, gridSize, size);
   for (const wp of waypoints) stampDiskMask(mask, wp[0], wp[1], 2.8, 0, gridSize, size);
   return mask;
-};
-
-interface RoadPath2d {
-  readonly pts2d: readonly Xz[];
-  readonly width: number;
-  readonly grade: boolean;
-}
-
-interface JunctionPt {
-  readonly x: number;
-  readonly z: number;
-  readonly rad: number;
-}
-
-const collectPairJunctions = (a: RoadPath2d, b: RoadPath2d, joints: JunctionPt[]): void => {
-  const rad = Math.max(a.width, b.width);
-  const hitDist = rad * 0.85;
-  for (let ia = 2; ia < a.pts2d.length - 2; ia += 2) {
-    const pa = a.pts2d[ia]!;
-    for (let ib = 2; ib < b.pts2d.length - 2; ib += 2) {
-      const pb = b.pts2d[ib]!;
-      if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) > hitDist) continue;
-      const [jx, jz] = [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5];
-      if (!joints.some((k) => Math.hypot(k.x - jx, k.z - jz) < Math.max(8, k.rad + rad + 6))) {
-        joints.push({ x: jx, z: jz, rad });
-      }
-      break;
-    }
-  }
-};
-
-const stampPlateauDisk = (
-  jt: JunctionPt,
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  riverMask: Float32Array,
-  floodFloor: Float32Array | undefined,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-): void => {
-  const cIdx = worldGridIndex({ gridSize, size, cellSize }, jt.x, jt.z);
-  if (
-    riverMask[cIdx]! >= 0.15 ||
-    waterLevel[cIdx]! > heights[cIdx]! + 0.05 ||
-    heights[cIdx]! <= seaLevel
-  ) {
-    return;
-  }
-  const jy = Math.max(
-    floodFloor?.[cIdx] ?? seaLevel + 0.88,
-    sampleGridBilinear(heights, gridSize, size, jt.x, jt.z),
-  );
-  const half = size * 0.5;
-  const rc = Math.ceil(jt.rad / cellSize);
-  const cx = Math.max(0, Math.min(gridSize - 1, Math.round((jt.x + half) / cellSize)));
-  const cz = Math.max(0, Math.min(gridSize - 1, Math.round((jt.z + half) / cellSize)));
-  for (let gz = Math.max(0, cz - rc); gz <= Math.min(gridSize - 1, cz + rc); gz += 1) {
-    const wz = gridWorldCoord(gz, gridSize, size);
-    for (let gx = Math.max(0, cx - rc); gx <= Math.min(gridSize - 1, cx + rc); gx += 1) {
-      const wx = gridWorldCoord(gx, gridSize, size);
-      if (Math.hypot(wx - jt.x, wz - jt.z) > jt.rad) continue;
-      const idx = gz * gridSize + gx;
-      if (riverMask[idx]! >= 0.15 || waterLevel[idx]! > heights[idx]! + 0.05 || lockedPads[idx]) {
-        continue;
-      }
-      heights[idx] = jy;
-      lockedPads[idx] = 1;
-    }
-  }
-};
-
-/** Flattens & locks horizontal plateaus at non-ferry road-road intersections before vertical grading. */
-export const lockJunctionPlateaus = (
-  paths: readonly RoadPath2d[],
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  riverMask: Float32Array,
-  floodFloor: Float32Array | undefined,
-  lockedPads: Uint8Array,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-  seaLevel: number,
-): void => {
-  const joints: JunctionPt[] = [];
-  for (let i = 0; i < paths.length; i += 1) {
-    if (!paths[i]!.grade) continue;
-    for (let j = i + 1; j < paths.length; j += 1) {
-      if (paths[j]!.grade) collectPairJunctions(paths[i]!, paths[j]!, joints);
-    }
-  }
-  for (const jt of joints) {
-    stampPlateauDisk(
-      jt,
-      heights,
-      waterLevel,
-      riverMask,
-      floodFloor,
-      lockedPads,
-      gridSize,
-      size,
-      cellSize,
-      seaLevel,
-    );
-  }
 };
