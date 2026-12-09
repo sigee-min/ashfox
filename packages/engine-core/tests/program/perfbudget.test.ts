@@ -256,6 +256,13 @@ const testPerformanceInspectionAndBudgets = (): void => {
     [structRep.metrics.drawCalls, structRep.metrics.triangles, structRep.passed],
     [2, 10000, true],
   );
+  // Tree structures keep structure budgets but allow a foliage-aware LOD1 ratio.
+  const crown = buildSyntheticGlb({ lod0Tris: 1000, lod1Tris: 450, lod2Prims: 1 });
+  assert.equal(evaluateGlbPerformance(crown, 'structure').passed, false);
+  const treeRep = evaluateGlbPerformance(crown, 'tree');
+  assert.deepEqual([treeRep.passed, treeRep.budget.maxLod1Ratio], [true, 0.6]);
+  const denseCrown = buildSyntheticGlb({ lod0Tris: 1000, lod1Tris: 700, lod2Prims: 1 });
+  assert.equal(evaluateGlbPerformance(denseCrown, 'tree').passed, false);
 };
 
 const testSharedTextureDeduplication = async (): Promise<void> => {

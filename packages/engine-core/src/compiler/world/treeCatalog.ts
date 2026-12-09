@@ -48,12 +48,17 @@ type TreeBarkBlock =
 export interface TreeSpeciesMeta {
   readonly speciesId: TreeSpeciesId;
   readonly structureRef: `trees/${TreeSpeciesId}`;
-  /** Own `export design` variant names of the species structure, smallest first. */
+  /** Own `export design` variant names of the species structure, in declaration order. */
   readonly variants: readonly string[];
+  /** Overall height bounds: top voxel above the authored ground plane `y = 0`. */
   readonly minHeightM: number;
   readonly maxHeightM: number;
-  readonly crownRadiusM: number;
-  readonly trunkRadiusM: number;
+  /** Crown spread bounds: widest horizontal extent of the tree above its root flare. */
+  readonly minSpreadM: number;
+  readonly maxSpreadM: number;
+  /** Trunk girth bounds: bark cross-section (m², 1 block = 1 m²) standing through breast height. */
+  readonly minTrunkSectionM2: number;
+  readonly maxTrunkSectionM2: number;
   /** Lowest permitted canopy underside above ground (pedestrian / vehicle clearance). */
   readonly minClearanceM: number;
   /** Default `leaf_base.png` species tile; `null` only for leafless deadwood snags. */
@@ -68,11 +73,13 @@ type SpeciesRow = Omit<TreeSpeciesMeta, 'speciesId' | 'structureRef'>;
 
 const ROWS = {
   english_oak: {
-    variants: ['young', 'mature', 'ancient'],
-    minHeightM: 15,
-    maxHeightM: 30,
-    crownRadiusM: 10,
-    trunkRadiusM: 0.8,
+    variants: ['mature', 'spreading', 'gnarled', 'tall', 'grand_oak'],
+    minHeightM: 14,
+    maxHeightM: 22,
+    minSpreadM: 11,
+    maxSpreadM: 17,
+    minTrunkSectionM2: 4,
+    maxTrunkSectionM2: 13,
     minClearanceM: 2.5,
     defaultLeafSpecies: 'oak',
     barkLayer: 'arch_oak_log',
@@ -80,11 +87,13 @@ const ROWS = {
     biomeWeights: { temperate_forest: 1, temperate_grass: 0.6 },
   },
   norway_spruce: {
-    variants: ['young', 'mature', 'snowy'],
-    minHeightM: 25,
-    maxHeightM: 45,
-    crownRadiusM: 3.5,
-    trunkRadiusM: 0.6,
+    variants: ['tall_spire', 'broad_alpine', 'windswept', 'snow_laden'],
+    minHeightM: 16,
+    maxHeightM: 26,
+    minSpreadM: 7,
+    maxSpreadM: 11,
+    minTrunkSectionM2: 4,
+    maxTrunkSectionM2: 13,
     minClearanceM: 0.5,
     defaultLeafSpecies: 'conifer',
     barkLayer: 'arch_timber_frame',
@@ -92,11 +101,13 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.6, alpine_rock: 0.8, tundra: 0.3, snow_peak: 0.2 },
   },
   scots_pine: {
-    variants: ['young', 'mature'],
+    variants: ['flat_crown', 'mountain_tall', 'wind_crooked', 'twin_fork'],
     minHeightM: 15,
-    maxHeightM: 35,
-    crownRadiusM: 4,
-    trunkRadiusM: 0.5,
+    maxHeightM: 23,
+    minSpreadM: 8,
+    maxSpreadM: 13,
+    minTrunkSectionM2: 4,
+    maxTrunkSectionM2: 13,
     minClearanceM: 6,
     defaultLeafSpecies: 'conifer',
     barkLayer: 'arch_pine_bark',
@@ -104,11 +115,13 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.5, alpine_rock: 0.5, tundra: 0.2 },
   },
   silver_birch: {
-    variants: ['young', 'mature', 'autumn'],
-    minHeightM: 15,
-    maxHeightM: 25,
-    crownRadiusM: 3.5,
-    trunkRadiusM: 0.3,
+    variants: ['slender', 'twin_stem', 'leaning', 'grove_tall'],
+    minHeightM: 11,
+    maxHeightM: 16,
+    minSpreadM: 5,
+    maxSpreadM: 8,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 2,
     minClearanceM: 3,
     defaultLeafSpecies: 'birch',
     barkLayer: 'arch_birch_log',
@@ -116,11 +129,13 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.7, temperate_grass: 0.5, tundra: 0.3 },
   },
   weeping_willow: {
-    variants: ['young', 'mature'],
-    minHeightM: 10,
-    maxHeightM: 25,
-    crownRadiusM: 7,
-    trunkRadiusM: 0.6,
+    variants: ['weeping_wide', 'river_arch', 'gnarled_bank'],
+    minHeightM: 11,
+    maxHeightM: 14,
+    minSpreadM: 11,
+    maxSpreadM: 15,
+    minTrunkSectionM2: 4,
+    maxTrunkSectionM2: 13,
     minClearanceM: 1.5,
     defaultLeafSpecies: 'willow',
     barkLayer: 'arch_willow_bark',
@@ -128,11 +143,13 @@ const ROWS = {
     biomeWeights: { riverbed: 1, temperate_grass: 0.4 },
   },
   alpine_snag: {
-    variants: ['standing', 'broken'],
-    minHeightM: 4,
-    maxHeightM: 15,
-    crownRadiusM: 1.5,
-    trunkRadiusM: 0.35,
+    variants: ['larch_gold', 'lightning_snag', 'leaning_deadwood'],
+    minHeightM: 9,
+    maxHeightM: 16,
+    minSpreadM: 5,
+    maxSpreadM: 9,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 9,
     minClearanceM: 0,
     defaultLeafSpecies: null,
     barkLayer: 'arch_deadwood_bark',
@@ -143,8 +160,10 @@ const ROWS = {
     variants: ['young', 'fruiting'],
     minHeightM: 3,
     maxHeightM: 8,
-    crownRadiusM: 3,
-    trunkRadiusM: 0.2,
+    minSpreadM: 4,
+    maxSpreadM: 7,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 4,
     minClearanceM: 1.2,
     defaultLeafSpecies: 'berry',
     barkLayer: 'arch_dark_oak_log',
@@ -155,8 +174,10 @@ const ROWS = {
     variants: ['spring', 'autumn'],
     minHeightM: 5,
     maxHeightM: 12,
-    crownRadiusM: 4.5,
-    trunkRadiusM: 0.3,
+    minSpreadM: 6,
+    maxSpreadM: 10,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 4,
     minClearanceM: 2,
     defaultLeafSpecies: 'sakura',
     barkLayer: 'arch_cherry_bark',
@@ -167,8 +188,10 @@ const ROWS = {
     variants: ['young', 'mature'],
     minHeightM: 5,
     maxHeightM: 12,
-    crownRadiusM: 6,
-    trunkRadiusM: 0.35,
+    minSpreadM: 8,
+    maxSpreadM: 14,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 9,
     minClearanceM: 3,
     defaultLeafSpecies: 'acacia',
     barkLayer: 'arch_dark_oak_log',
@@ -179,8 +202,10 @@ const ROWS = {
     variants: ['young', 'mature'],
     minHeightM: 8,
     maxHeightM: 20,
-    crownRadiusM: 4,
-    trunkRadiusM: 0.3,
+    minSpreadM: 6,
+    maxSpreadM: 9,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 4,
     minClearanceM: 3.5,
     defaultLeafSpecies: 'linden_urban',
     barkLayer: 'arch_oak_log',

@@ -3,6 +3,7 @@ module palette {
   export design Oak {
     bark: string = "minecraft:oak_log";
     leaves: string = "minecraft:oak_leaves";
+    heartwood: string = "minecraft:dark_oak_log";
   }
 
   export design Spruce {

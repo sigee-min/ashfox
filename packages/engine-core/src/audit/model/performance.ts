@@ -1,7 +1,8 @@
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
+import type { StructureAuditProfile } from '../../compiler/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 
-export type GlbPerformanceKind = 'creature' | 'prop' | 'structure';
+export type GlbPerformanceKind = 'creature' | 'prop' | 'structure' | 'tree';
 
 export interface GlbPerformanceMetrics {
   readonly glbBytes: number;
@@ -332,7 +333,20 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
     maxLod1Ratio: 0.25,
     requiredLod2DrawCalls: 1,
   },
+  // `role = tree` structures: cutout crowns cannot greedy-merge like walls, so LOD1 is foliage-aware.
+  tree: {
+    maxDrawCalls: 18,
+    maxTriangles: 55000,
+    maxGlbBytes: 6 * 1024 * 1024,
+    maxLod1Ratio: 0.6,
+    requiredLod2DrawCalls: 1,
+  },
 };
+
+/** Canonical structure audit profile → GLB budget kind, shared by delivery and `inspect`/`check`. */
+export const structurePerformanceKind = (
+  auditProfile: StructureAuditProfile | undefined,
+): GlbPerformanceKind => (auditProfile === 'tree' ? 'tree' : 'structure');
 
 const budgetForKind = (kind: GlbPerformanceKind, skinned: boolean): GlbPerformanceBudget => {
   const spec = BUDGET_SPECS[kind];

@@ -1,0 +1,262 @@
+ashfox 1
+// English oak (Quercus robur): buried root anchors, dark buttressed collar, a stout 3x3 bole
+// forking into heavy boughs, and lobed cutout crowns with open pockets between the limbs.
+structure english_oak {
+  import "std/structure/tree/anatomy" as anatomy;
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5101;
+  size = (23b, 23b, 23b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `mature` design. Bough ends and elbows are offsets from their origin:
+  // `a`/`b` leave the fork at `th`, `c`/`d` leave the trunk elbow at `bend_y`.
+  params {
+    cx = 11;
+    cz = 11;
+    th = 8;
+    lean_x = 0;
+    lean_z = 1;
+    bend_x = 0;
+    bend_z = 0;
+    bend_y = 5;
+    tx = cx + lean_x;
+    tz = cz + lean_z;
+    kx = cx + bend_x;
+    kz = cz + bend_z;
+    a_x = 4;
+    a_y = 12;
+    a_z = 1;
+    a_mx = 2;
+    a_my = 11;
+    a_mz = 0;
+    a_r = 3;
+    b_x = -3;
+    b_y = 13;
+    b_z = -2;
+    b_mx = -2;
+    b_my = 11;
+    b_mz = -1;
+    b_r = 3;
+    c_x = 1;
+    c_y = 9;
+    c_z = -4;
+    c_mx = 0;
+    c_my = 7;
+    c_mz = -3;
+    c_r = 3;
+    d_x = -2;
+    d_y = 9;
+    d_z = 3;
+    d_mx = -1;
+    d_my = 7;
+    d_mz = 3;
+    d_r = 3;
+    lobe_ry = 3;
+    top_y = 15;
+    top_r = 4;
+    top_ry = 3;
+  }
+
+  export design mature {
+    th = 8;
+  }
+
+  export design spreading {
+    th = 5;
+    lean_z = 0;
+    bend_y = 5;
+    a_x = 5;
+    a_y = 9;
+    a_z = 2;
+    a_mx = 3;
+    a_my = 8;
+    a_mz = 0;
+    a_r = 3;
+    b_x = -5;
+    b_y = 10;
+    b_z = -1;
+    b_mx = -3;
+    b_my = 7;
+    b_mz = 0;
+    b_r = 3;
+    c_x = 2;
+    c_y = 8;
+    c_z = -5;
+    c_mx = 1;
+    c_my = 6;
+    c_mz = -3;
+    c_r = 3;
+    d_x = -1;
+    d_y = 8;
+    d_z = 5;
+    d_mx = 0;
+    d_my = 6;
+    d_mz = 3;
+    d_r = 3;
+    lobe_ry = 2;
+    top_y = 11;
+    top_r = 5;
+    top_ry = 2;
+  }
+
+  export design gnarled {
+    th = 7;
+    lean_x = 2;
+    lean_z = -2;
+    bend_x = -1;
+    bend_z = 1;
+    bend_y = 5;
+    a_x = 2;
+    a_y = 8;
+    a_z = 3;
+    a_mx = 3;
+    a_my = 7;
+    a_mz = 0;
+    a_r = 3;
+    b_x = -3;
+    b_y = 13;
+    b_z = -1;
+    b_mx = -3;
+    b_my = 9;
+    b_mz = 1;
+    b_r = 3;
+    c_x = -3;
+    c_y = 5;
+    c_z = -3;
+    c_mx = -2;
+    c_my = 5;
+    c_mz = 0;
+    c_r = 2;
+    d_x = 1;
+    d_y = 10;
+    d_z = 4;
+    d_mx = 1;
+    d_my = 7;
+    d_mz = 2;
+    d_r = 2;
+    lobe_ry = 2;
+    top_y = 12;
+    top_r = 3;
+    top_ry = 2;
+  }
+
+  export design tall {
+    th = 12;
+    lean_x = -1;
+    lean_z = 0;
+    bend_x = 1;
+    bend_y = 6;
+    a_x = 2;
+    a_y = 16;
+    a_z = 2;
+    a_mx = 1;
+    a_my = 15;
+    a_mz = 1;
+    a_r = 3;
+    b_x = -2;
+    b_y = 17;
+    b_z = -2;
+    b_mx = -1;
+    b_my = 15;
+    b_mz = -1;
+    b_r = 3;
+    c_x = 1;
+    c_y = 12;
+    c_z = -2;
+    c_mx = 2;
+    c_my = 9;
+    c_mz = -1;
+    c_r = 3;
+    d_x = -3;
+    d_y = 11;
+    d_z = 3;
+    d_mx = -2;
+    d_my = 8;
+    d_mz = 2;
+    d_r = 3;
+    lobe_ry = 3;
+    top_y = 18;
+    top_r = 3;
+    top_ry = 3;
+  }
+
+  export design grand_oak {
+    th = 9;
+    lean_z = 0;
+    bend_x = -1;
+    bend_y = 5;
+    a_x = 4;
+    a_y = 14;
+    a_z = 1;
+    a_mx = 2;
+    a_my = 12;
+    a_mz = 0;
+    a_r = 4;
+    b_x = -4;
+    b_y = 15;
+    b_z = -3;
+    b_mx = -2;
+    b_my = 12;
+    b_mz = -1;
+    b_r = 4;
+    c_x = 2;
+    c_y = 11;
+    c_z = -4;
+    c_mx = 1;
+    c_my = 8;
+    c_mz = -2;
+    c_r = 4;
+    d_x = -2;
+    d_y = 11;
+    d_z = 4;
+    d_mx = -1;
+    d_my = 8;
+    d_mz = 2;
+    d_r = 4;
+    lobe_ry = 3;
+    top_y = 18;
+    top_r = 5;
+    top_ry = 3;
+  }
+
+  palette {
+    bark = tree.Oak.bark;
+    heartwood = tree.Oak.heartwood;
+    leaves = tree.Oak.leaves;
+  }
+
+  // Lobed crown: one cushion per bough plus the leader dome; limbs below thread through them.
+  canopy { center = (tx + a_x, a_y + 1, tz + a_z); radii = (a_r, lobe_ry, a_r); block = leaves; density = 78; hollow = 70; }
+  canopy { center = (tx + b_x, b_y + 1, tz + b_z); radii = (b_r, lobe_ry, b_r); block = leaves; density = 78; hollow = 70; }
+  canopy { center = (kx + c_x, c_y + 1, kz + c_z); radii = (c_r, lobe_ry, c_r); block = leaves; density = 76; hollow = 65; }
+  canopy { center = (kx + d_x, d_y + 1, kz + d_z); radii = (d_r, lobe_ry, d_r); block = leaves; density = 76; hollow = 65; }
+  canopy { center = (tx, top_y, tz); radii = (top_r, top_ry, top_r); block = leaves; density = 80; hollow = 70; }
+
+  // Bole, leader and dark furrowed root collar.
+  limb { from = (cx, -2b, cz); to = (tx, th, tz); mid = (kx, bend_y, kz); radius = 1; block = bark; }
+  limb { from = (tx, th, tz); to = (tx, top_y, tz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx, -2b, cz); to = (cx, 1b, cz); radius = 1; block = heartwood; }
+  place anatomy.RootFlare { at = (cx, -2b, cz); rotate = 0; }
+  place anatomy.ButtressFlare { at = (cx, 0b, cz); rotate = 0; }
+
+  // Primary boughs.
+  limb { from = (tx, th, tz); to = (tx + a_x, a_y, tz + a_z); mid = (tx + a_mx, a_my, tz + a_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (tx, th, tz); to = (tx + b_x, b_y, tz + b_z); mid = (tx + b_mx, b_my, tz + b_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (kx, bend_y, kz); to = (kx + c_x, c_y, kz + c_z); mid = (kx + c_mx, c_my, kz + c_mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (kx, bend_y, kz); to = (kx + d_x, d_y, kz + d_z); mid = (kx + d_mx, d_my, kz + d_mz); radius = 1; end_radius = 0; block = bark; }
+
+  // Secondary limbs rise from each bough elbow into its cushion.
+  limb { from = (tx + a_mx, a_my, tz + a_mz); to = (tx + a_x, a_y + 2, tz + a_z); radius = 0; block = bark; }
+  limb { from = (tx + b_mx, b_my, tz + b_mz); to = (tx + b_x, b_y + 2, tz + b_z); radius = 0; block = bark; }
+  limb { from = (kx + c_mx, c_my, kz + c_mz); to = (kx + c_x, c_y + 2, kz + c_z); radius = 0; block = bark; }
+  limb { from = (kx + d_mx, d_my, kz + d_mz); to = (kx + d_x, d_y + 2, kz + d_z); radius = 0; block = bark; }
+}
