@@ -81,9 +81,10 @@ const LODS = [0, 1, 2] as const;
  */
 const RECORDED = {
   // Includes Z^3 terrain-fused granite_boulder voxels (zero separate scatter draw call).
-  lodVertices: [127860, 30860, 8416],
-  lodTriangles: [63930, 15430, 4208],
-  g3NonManifoldEdges: 1491,
+  // LOD0 +108 verts / +54 tris / +11 G3 edges: merge keys split dry from wet faces (#360).
+  lodVertices: [127968, 30860, 8416],
+  lodTriangles: [63984, 15430, 4208],
+  g3NonManifoldEdges: 1502,
   g4CoarseSameLodWallOverlapM2: [308, 1056],
 } as const;
 

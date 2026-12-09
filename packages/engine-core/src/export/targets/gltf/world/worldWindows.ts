@@ -4,6 +4,7 @@ import type { WorldSettlementPalette } from '../../../../project/world/contract'
 import { emitChunkArchFace } from './worldArchTrims';
 import { resolveAnyTileLayer, WORLD_GLASS_LAYER } from './worldAtlas';
 import type { TerrainMeshBuffers } from './worldBuffer';
+import type { FaceExposureSampler } from './worldSkyExposure';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 import { getWindowToneBuffer, type WindowToneBufferMap } from './worldWindowLod';
 
@@ -41,6 +42,7 @@ const emitPane = (
   opaque: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones?: WindowToneBufferMap,
+  exposure?: FaceExposureSampler,
 ): void => {
   const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
   const alongX = paneRunsAlongX(vol, pane);
@@ -72,22 +74,26 @@ const emitPane = (
   ]) {
     const low = point(u0!, v0!, 0.5 - GLASS_INSET);
     const high = point(u1!, v1!, 0.5 + GLASS_INSET);
-    emitChunkArchFace(opaque, frameLayer, low, high, front, bounds);
-    emitChunkArchFace(opaque, frameLayer, low, high, back, bounds);
+    emitChunkArchFace(opaque, frameLayer, low, high, front, bounds, exposure);
+    emitChunkArchFace(opaque, frameLayer, low, high, back, bounds, exposure);
   }
 };
 
-/** Split transparent panes from the opaque subvoxel pass and install their solid mullions. */
+/**
+ * Split transparent panes from the opaque subvoxel pass and install their solid mullions, which
+ * carry the baked `_SKY_EXPOSURE` when `exposure` is supplied.
+ */
 export const emitWorldGlass = (
   vol: ChunkVoxelVolume,
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones?: WindowToneBufferMap,
+  exposure?: FaceExposureSampler,
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
     if (voxel.layer === WORLD_GLASS_LAYER) {
-      emitPane(vol, voxel, terrain, windows, windowTones);
+      emitPane(vol, voxel, terrain, windows, windowTones, exposure);
     } else opaque.push(voxel);
   }
   return { ...vol, subVoxels: opaque };

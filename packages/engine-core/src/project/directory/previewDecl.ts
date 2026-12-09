@@ -38,6 +38,10 @@ export interface DeclaredPreviewSpec {
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
   readonly fov?: number;
+  readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
+  readonly wetness?: number;
+  readonly rain?: number;
+  readonly reflections?: 'off' | 'puddle_env' | 'ssr';
 }
 
 export interface RawDeclaredPreview {
@@ -55,6 +59,8 @@ const PREVIEW_ENUMS = {
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
+  weather: ['clear', 'rain', 'snowstorm', 'ashfall'],
+  reflections: ['off', 'puddle_env', 'ssr'],
 } as const;
 
 const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, boolean]>> = {
@@ -69,7 +75,12 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
   duration: [0.01, 30, false],
   scale: [1, 32, true],
   cutaway: [1, 64, true],
+  wetness: [0, 1, false],
+  rain: [0, 1, false],
 };
+
+/** World-only weather look keys; any other asset kind fails closed. */
+const WORLD_WEATHER_KEYS = new Set(['weather', 'wetness', 'rain', 'reflections']);
 
 const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
   'camera',
@@ -112,6 +123,10 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'position',
   'target',
   'fov',
+  'weather',
+  'wetness',
+  'rain',
+  'reflections',
 ]);
 
 /** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
@@ -295,6 +310,9 @@ const validatePreviewField = (
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
   if (key === 'position' || key === 'target' || key === 'fov') {
     return validateWorldCameraKey(kind, key, val, file, span);
+  }
+  if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
+    failDecl(file, `${key} requires world asset`, span);
   }
   if (
     MODEL_STRUCTURE_PREVIEW_KEYS.has(key) &&

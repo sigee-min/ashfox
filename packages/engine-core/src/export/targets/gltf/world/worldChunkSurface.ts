@@ -13,6 +13,13 @@ import { MODERN_WINDOW_TONES } from './worldWindowLod';
 export const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
   Boolean(buf.uv1 && buf.uv1.length > 0 && buf.uv1.length === (buf.positions.length / 3) * 2);
 
+/** A unit scalar stream is emitted only when it covers every vertex and some vertex is below 1. */
+const hasAttenuatedStream = (
+  buf: TerrainMeshBuffers,
+  stream: readonly number[] | undefined,
+): stream is readonly number[] =>
+  Boolean(stream && stream.length === buf.positions.length / 3 && stream.some((v) => v < 0.999));
+
 const buildChunkTerrainPrims = (
   writer: GltfBinaryWriter,
   reg: VoxelRegionMesh,
@@ -20,11 +27,8 @@ const buildChunkTerrainPrims = (
   includeUv1: boolean,
   bounds: ReturnType<typeof computePositionsBounds>,
 ) => {
-  const hasSubSky = Boolean(
-    reg.terrain.skyAccess &&
-    reg.terrain.skyAccess.length === reg.terrain.positions.length / 3 &&
-    reg.terrain.skyAccess.some((v) => v < 0.999),
-  );
+  const hasSubSky = hasAttenuatedStream(reg.terrain, reg.terrain.skyAccess);
+  const hasShelter = hasAttenuatedStream(reg.terrain, reg.terrain.skyExposure);
   const scaledUvs = reg.terrain.uvs.map((v) => Math.round(v * TERRAIN_UV_UNIT_SCALE));
   return [
     compileQuantizedGltfPrimitive(
@@ -42,6 +46,7 @@ const buildChunkTerrainPrims = (
       () => false,
       includeUv1 ? reg.terrain.uv1 : undefined,
       hasSubSky ? reg.terrain.skyAccess : undefined,
+      hasShelter ? reg.terrain.skyExposure : undefined,
     ),
   ];
 };

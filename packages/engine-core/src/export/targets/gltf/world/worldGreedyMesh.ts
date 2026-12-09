@@ -4,6 +4,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
+import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
 import { aoQuadUv1 } from './worldTerrainAo';
 
 const AO_CURVE: readonly number[] = [1.0, 0.78, 0.58, 0.4];
@@ -79,6 +80,9 @@ const cornerSkyMod = (
   return sum / count;
 };
 
+/** Merge-key bits `20..22` carry the 3-bit sky exposure so dry and wet faces never merge. */
+const SKY_EXPOSURE_SHIFT = 20;
+
 const quantAoStep = (ao: number, steps: number): number =>
   Math.max(0, Math.min(steps - 1, Math.round(ao * (steps - 1))));
 
@@ -90,6 +94,7 @@ const packFaceMergeKey = (
   faceIdx: number,
   layer: number,
   aoSteps: number,
+  field: SkyExposureField,
 ): number => {
   const spec = FACE_SPECS[faceIdx]!;
   const ax = cx + spec.normal[0];
@@ -108,7 +113,16 @@ const packFaceMergeKey = (
   const q3 = quantAoStep(c3, aoSteps);
   const rot90 =
     faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
-  return (layer + 1) | (q0 << 7) | (q1 << 10) | (q2 << 13) | (q3 << 16) | (rot90 << 19);
+  const exposure = airCellSkyExposure(vol, field, ax, ay, az);
+  return (
+    (layer + 1) |
+    (q0 << 7) |
+    (q1 << 10) |
+    (q2 << 13) |
+    (q3 << 16) |
+    (rot90 << 19) |
+    (exposure << SKY_EXPOSURE_SHIFT)
+  );
 };
 
 const quadCornersForFace = (
@@ -218,6 +232,7 @@ const emitFaceSliceQuad = (
     aoQuadUv1(a0, a1, a2, a3, faceLayer),
     a0 + a2 < a1 + a3,
     computeCaveQuadSkyAccess(product, corners),
+    ((key >>> SKY_EXPOSURE_SHIFT) & SKY_EXPOSURE_MAX) / SKY_EXPOSURE_MAX,
   );
 };
 
@@ -275,6 +290,7 @@ const fillVerticalSliceMask = (
   bit: number,
   aoSteps: number,
   upFace: boolean,
+  field: SkyExposureField,
 ): boolean => {
   const n = vol.n;
   const faceIdx = upFace ? 0 : 1;
@@ -299,6 +315,7 @@ const fillVerticalSliceMask = (
         faceIdx,
         getLayerLocal(vol, cx, ly, cz),
         aoSteps,
+        field,
       );
       any = true;
     }
@@ -313,6 +330,7 @@ const emitVerticalBitboardFaces = (
   aoSteps: number,
   upFace: boolean,
   maxRun: number,
+  field: SkyExposureField,
 ): void => {
   const n = vol.n;
   const mask = new Int32Array(n * n);
@@ -320,7 +338,7 @@ const emitVerticalBitboardFaces = (
   for (let ly = 0; ly < vol.height; ly += 1) {
     const wy = ly >>> 5;
     const bit = ly & 31;
-    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace)) continue;
+    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace, field)) continue;
     greedyMergeSlice2D(mask, n, n, maxRun, (u, v, w, h, key) => {
       const zStart = upFace ? n - (v + h) : v;
       emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
@@ -336,6 +354,7 @@ const fillLateralColumnMask = (
   uSlot: number,
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
+  field: SkyExposureField,
 ): boolean => {
   const [nx, , nz] = FACE_SPECS[faceIdx]!.normal;
   const colOff = bitColOffset(vol, cx + 1, cz + 1);
@@ -356,6 +375,7 @@ const fillLateralColumnMask = (
         faceIdx,
         getLayerLocal(vol, cx, ly, cz),
         aoSteps,
+        field,
       );
       any = true;
     }
@@ -372,6 +392,7 @@ const emitLateralSlice = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   maxRun: number,
+  field: SkyExposureField,
 ): void => {
   const n = vol.n;
   const alongX = faceIdx === 2 || faceIdx === 3;
@@ -381,7 +402,7 @@ const emitLateralSlice = (
   for (let u = 0; u < n; u += 1) {
     const cx = alongX ? u : s;
     const cz = alongX ? s : u;
-    if (fillLateralColumnMask(vol, mask, cx, cz, flipU ? n - 1 - u : u, faceIdx, aoSteps)) {
+    if (fillLateralColumnMask(vol, mask, cx, cz, flipU ? n - 1 - u : u, faceIdx, aoSteps, field)) {
       any = true;
     }
   }
@@ -399,10 +420,11 @@ const emitLateralBitboardFaces = (
   aoSteps: number,
   faceIdx: 2 | 3 | 4 | 5,
   maxRun: number,
+  field: SkyExposureField,
 ): void => {
   const mask = new Int32Array(vol.n * vol.height);
   for (let s = 0; s < vol.n; s += 1) {
-    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun);
+    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field);
   }
 };
 
@@ -413,15 +435,15 @@ export const emitBitboardGreedyMesh = (
   buf: TerrainMeshBuffers,
   aoSteps: number,
   isLod0: boolean,
+  field: SkyExposureField,
 ): void => {
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
   const maxRun = Math.max(1, Math.floor(255 / vol.stepM));
-  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun);
+  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field);
   if (isLod0 || product.caves.length > 0) {
-    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun);
+    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field);
   }
-  emitLateralBitboardFaces(vol, product, buf, clampedAo, 2, maxRun);
-  emitLateralBitboardFaces(vol, product, buf, clampedAo, 3, maxRun);
-  emitLateralBitboardFaces(vol, product, buf, clampedAo, 4, maxRun);
-  emitLateralBitboardFaces(vol, product, buf, clampedAo, 5, maxRun);
+  for (const faceIdx of [2, 3, 4, 5] as const) {
+    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field);
+  }
 };

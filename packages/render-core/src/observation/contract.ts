@@ -24,6 +24,10 @@ export interface ViewOptions {
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
   readonly fov?: number;
+  readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
+  readonly wetness?: number;
+  readonly rain?: number;
+  readonly reflections?: 'off' | 'puddle_env' | 'ssr';
   readonly mode: 'motion' | 'turntable' | 'build';
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }

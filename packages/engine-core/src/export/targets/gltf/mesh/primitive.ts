@@ -10,6 +10,7 @@ import {
   type UvTransform,
 } from './vertexLayout';
 import { weldPrimitiveGeometry } from './weld';
+import { quantizeUnitByte } from './unitByte';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -19,6 +20,7 @@ interface PrimitiveStreams {
   readonly waterDepth?: ArrayLike<number> | undefined;
   readonly waterCascade?: ArrayLike<number> | undefined;
   readonly skyAccess?: ArrayLike<number> | undefined;
+  readonly skyExposure?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
   readonly tangents: ArrayLike<number> | undefined;
@@ -37,7 +39,8 @@ const remapOptional = (
 const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
   streams.waterDepth !== undefined ||
   streams.waterCascade !== undefined ||
-  streams.skyAccess !== undefined;
+  streams.skyAccess !== undefined ||
+  streams.skyExposure !== undefined;
 
 const remapStreams = (
   streams: PrimitiveStreams,
@@ -52,6 +55,7 @@ const remapStreams = (
   waterDepth: remapOptional(streams.waterDepth, vertexCount, remap),
   waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
   skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
+  skyExposure: remapOptional(streams.skyExposure, vertexCount, remap),
   joints: remapOptional(streams.joints, vertexCount, remap),
   colors: remapOptional(streams.colors, vertexCount, remap),
   tangents: remapOptional(streams.tangents, vertexCount, remap),
@@ -102,6 +106,7 @@ const preparePrimitiveStreams = (
           waterDepth: streams.waterDepth,
           waterCascade: streams.waterCascade,
           skyAccess: streams.skyAccess,
+          skyExposure: streams.skyExposure,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -118,6 +123,7 @@ const preparePrimitiveStreams = (
           waterDepth: welded.waterDepth,
           waterCascade: welded.waterCascade,
           skyAccess: welded.skyAccess,
+          skyExposure: welded.skyExposure,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -191,6 +197,33 @@ const addFloatAttribute = (
   return writer.state.accessors.length - 1;
 };
 
+/** Byte stride of a unit-byte view: glTF vertex elements must sit on 4-byte boundaries. */
+const UNIT_BYTE_STRIDE = 4;
+
+/**
+ * Writes a unit scalar (`_SKY_ACCESS`, `_SKY_EXPOSURE`) as a normalized UNSIGNED_BYTE SCALAR
+ * (decoded to `[0, 1]` by every importer). Each element occupies one byte of a 4-byte-strided view so the accessor stays
+ * aligned; the zero padding is what EXT_meshopt_compression's attribute filter removes.
+ */
+const addUnitByteAttribute = (writer: GltfBinaryWriter, values: ArrayLike<number>): number => {
+  const bytes = new Uint8Array(values.length * UNIT_BYTE_STRIDE);
+  for (let i = 0; i < values.length; i += 1) {
+    bytes[i * UNIT_BYTE_STRIDE] = quantizeUnitByte(values[i]!);
+  }
+  const bufferView = writer.addBufferView(bytes);
+  const view = writer.state.bufferViews[bufferView]!;
+  view.target = 34962;
+  view.byteStride = UNIT_BYTE_STRIDE;
+  writer.state.accessors.push({
+    bufferView,
+    componentType: 5121,
+    normalized: true,
+    count: values.length,
+    type: 'SCALAR',
+  });
+  return writer.state.accessors.length - 1;
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   streams: PrimitiveStreams,
@@ -212,7 +245,10 @@ const buildPrimitiveAttributes = (
     ? addFloatAttribute(writer, streams.waterCascade, 'VEC3')
     : undefined;
   const skyAccessAcc = streams.skyAccess
-    ? addFloatAttribute(writer, streams.skyAccess, 'SCALAR')
+    ? addUnitByteAttribute(writer, streams.skyAccess)
+    : undefined;
+  const skyExposureAcc = streams.skyExposure
+    ? addUnitByteAttribute(writer, streams.skyExposure)
     : undefined;
   return {
     POSITION: attr.position,
@@ -223,6 +259,7 @@ const buildPrimitiveAttributes = (
     ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
     ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
+    ...(skyExposureAcc !== undefined ? { _SKY_EXPOSURE: skyExposureAcc } : {}),
     ...vertexColorAttribute(attr.color),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
@@ -244,6 +281,7 @@ export const compileGltfPrimitive = (
   waterDepth?: ArrayLike<number>,
   waterCascade?: ArrayLike<number>,
   skyAccess?: ArrayLike<number>,
+  skyExposure?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -254,6 +292,7 @@ export const compileGltfPrimitive = (
       waterDepth,
       waterCascade,
       skyAccess,
+      skyExposure,
       joints,
       colors: colors?.values,
       tangents,
@@ -281,6 +320,7 @@ export const compileQuantizedGltfPrimitive = (
   includeTangents?: (material: number | undefined) => boolean,
   uv1?: ArrayLike<number>,
   skyAccess?: ArrayLike<number>,
+  skyExposure?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
@@ -304,5 +344,6 @@ export const compileQuantizedGltfPrimitive = (
     undefined,
     undefined,
     skyAccess,
+    skyExposure,
   );
 };
