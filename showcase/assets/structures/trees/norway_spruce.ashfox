@@ -1,0 +1,173 @@
+ashfox 1
+// Norway spruce (Picea abies): a straight tapering spire carrying seven flattened whorls of
+// drooping branches with open bands between them; `snow_laden` lays snow mantles on each whorl.
+structure norway_spruce {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5203;
+  size = (15b, 26b, 15b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `tall_spire` design. Whorl `k` sits at `tk_y` with radius `tk_r`,
+  // shifted `tk_s` blocks downwind along +x. `snow = 0` folds the snow mantles into the
+  // buried root collar, where the trunk overwrites them.
+  params {
+    cx = 7;
+    cz = 7;
+    apex = 24;
+    top_x = 0;
+    bend_x = 0;
+    bend_y = 10;
+    snow = 0;
+    tier_ry = 2;
+    t1_y = 4;
+    t1_r = 4;
+    t1_s = 0;
+    t2_y = 7;
+    t2_r = 4;
+    t2_s = 0;
+    t3_y = 10;
+    t3_r = 3;
+    t3_s = 0;
+    t4_y = 13;
+    t4_r = 3;
+    t4_s = 0;
+    t5_y = 16;
+    t5_r = 3;
+    t5_s = 0;
+    t6_y = 19;
+    t6_r = 2;
+    t6_s = 0;
+    t7_y = 21;
+    t7_r = 2;
+    t7_s = 0;
+  }
+
+  export design tall_spire {
+    apex = 24;
+  }
+
+  export design broad_alpine {
+    apex = 17;
+    bend_y = 8;
+    t1_y = 3;
+    t2_y = 5;
+    t3_y = 7;
+    t4_y = 9;
+    t5_y = 11;
+    t6_y = 13;
+    t7_y = 15;
+    t1_r = 5;
+    t2_r = 5;
+    t3_r = 5;
+    t4_r = 4;
+    t5_r = 3;
+    t6_r = 3;
+    t7_r = 2;
+  }
+
+  export design windswept {
+    apex = 20;
+    top_x = 3;
+    bend_x = 1;
+    bend_y = 9;
+    t1_y = 6;
+    t2_y = 8;
+    t3_y = 10;
+    t4_y = 12;
+    t5_y = 14;
+    t6_y = 16;
+    t7_y = 18;
+    t1_r = 4;
+    t2_r = 4;
+    t3_r = 3;
+    t4_r = 3;
+    t5_r = 3;
+    t6_r = 2;
+    t7_r = 2;
+    t1_s = 1;
+    t2_s = 1;
+    t3_s = 2;
+    t4_s = 2;
+    t5_s = 2;
+    t6_s = 3;
+    t7_s = 3;
+  }
+
+  export design snow_laden {
+    apex = 22;
+    snow = 1;
+    bend_y = 9;
+    t1_y = 3;
+    t2_y = 6;
+    t3_y = 9;
+    t4_y = 12;
+    t5_y = 15;
+    t6_y = 17;
+    t7_y = 19;
+    t1_r = 5;
+    t2_r = 4;
+    t3_r = 4;
+    t4_r = 4;
+    t5_r = 3;
+    t6_r = 3;
+    t7_r = 2;
+  }
+
+  palette {
+    bark = tree.Spruce.bark;
+    leaves = tree.Spruce.leaves;
+    snow = tree.Spruce.snow;
+  }
+
+  // Snow mantles claim the upper face of each whorl before the needles fill in beneath.
+  canopy { center = (cx + snow * t1_s, -1 + snow * (t1_y + 2), cz); radii = (1 + snow * (t1_r - 2), 1, 1 + snow * (t1_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t2_s, -1 + snow * (t2_y + 2), cz); radii = (1 + snow * (t2_r - 2), 1, 1 + snow * (t2_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t3_s, -1 + snow * (t3_y + 2), cz); radii = (1 + snow * (t3_r - 2), 1, 1 + snow * (t3_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t4_s, -1 + snow * (t4_y + 2), cz); radii = (1 + snow * (t4_r - 2), 1, 1 + snow * (t4_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t5_s, -1 + snow * (t5_y + 2), cz); radii = (1 + snow * (t5_r - 2), 1, 1 + snow * (t5_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t6_s, -1 + snow * (t6_y + 2), cz); radii = (1 + snow * (t6_r - 2), 1, 1 + snow * (t6_r - 2)); block = snow; density = 1 + snow * 79; }
+  canopy { center = (cx + snow * t7_s, -1 + snow * (t7_y + 2), cz); radii = (1 + snow * (t7_r - 2), 1, 1 + snow * (t7_r - 2)); block = snow; density = 1 + snow * 79; }
+
+  // Needle whorls.
+  canopy { center = (cx + t1_s, t1_y, cz); radii = (t1_r, tier_ry, t1_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t2_s, t2_y, cz); radii = (t2_r, tier_ry, t2_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t3_s, t3_y, cz); radii = (t3_r, tier_ry, t3_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t4_s, t4_y, cz); radii = (t4_r, tier_ry, t4_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t5_s, t5_y, cz); radii = (t5_r, tier_ry, t5_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t6_s, t6_y, cz); radii = (t6_r, tier_ry, t6_r); block = leaves; density = 84; hollow = 45; }
+  canopy { center = (cx + t7_s, t7_y, cz); radii = (t7_r, tier_ry, t7_r); block = leaves; density = 84; hollow = 45; }
+
+  // Spire trunk, root anchors and surface flare.
+  limb { from = (cx, -2b, cz); to = (cx + top_x, apex, cz); mid = (cx + bend_x, bend_y, cz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx + 3, -2b, cz + 1); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx - 3, -2b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 1, 0b, cz - 3); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx - 1, 0b, cz + 3); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 3, 0b, cz); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx - 3, 0b, cz); radius = 0; block = bark; }
+
+  // Drooping branch pairs, alternating x/z per whorl.
+  limb { from = (cx + t1_s, t1_y, cz); to = (cx + t1_s + t1_r - 1, t1_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t1_s, t1_y, cz); to = (cx + t1_s - t1_r + 1, t1_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t2_s, t2_y, cz); to = (cx + t2_s, t2_y - 1, cz + t2_r - 1); radius = 0; block = bark; }
+  limb { from = (cx + t2_s, t2_y, cz); to = (cx + t2_s, t2_y - 1, cz - t2_r + 1); radius = 0; block = bark; }
+  limb { from = (cx + t3_s, t3_y, cz); to = (cx + t3_s + t3_r - 1, t3_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t3_s, t3_y, cz); to = (cx + t3_s - t3_r + 1, t3_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t4_s, t4_y, cz); to = (cx + t4_s, t4_y - 1, cz + t4_r - 1); radius = 0; block = bark; }
+  limb { from = (cx + t4_s, t4_y, cz); to = (cx + t4_s, t4_y - 1, cz - t4_r + 1); radius = 0; block = bark; }
+  limb { from = (cx + t5_s, t5_y, cz); to = (cx + t5_s + t5_r - 1, t5_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t5_s, t5_y, cz); to = (cx + t5_s - t5_r + 1, t5_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t6_s, t6_y, cz); to = (cx + t6_s, t6_y - 1, cz + t6_r - 1); radius = 0; block = bark; }
+  limb { from = (cx + t6_s, t6_y, cz); to = (cx + t6_s, t6_y - 1, cz - t6_r + 1); radius = 0; block = bark; }
+  limb { from = (cx + t7_s, t7_y, cz); to = (cx + t7_s + t7_r - 1, t7_y - 1, cz); radius = 0; block = bark; }
+  limb { from = (cx + t7_s, t7_y, cz); to = (cx + t7_s - t7_r + 1, t7_y - 1, cz); radius = 0; block = bark; }
+}

@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  compileDirectoryWorkspace,
+  exportStructureGltfResolved,
+  type StructureProduct,
+} from '../../src/index';
 import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
 import {
   TREE_SPECIES_IDS,
@@ -7,6 +15,10 @@ import {
 } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { LEAF_SPECIES_IDS } from '../../src/textures/procedural/leafBlockAtlas';
+import { loadStdLibsCached } from '../support/showcasecache';
+import { testStructureSource } from '../support/structuresource';
+
+const validator = require('gltf-validator');
 
 const barkBlocks = new Set(TREE_BARK_BLOCKS.map((b) => b.name));
 
@@ -23,7 +35,12 @@ for (const id of TREE_SPECIES_IDS) {
   assert.equal(new Set(meta.variants).size, meta.variants.length, `${id} variants are unique`);
   assert.ok(meta.minHeightM > 0 && meta.minHeightM < meta.maxHeightM, `${id} height bounds`);
   assert.ok(meta.maxHeightM <= 60, `${id} stays within real-world tree heights`);
-  assert.ok(meta.trunkRadiusM > 0 && meta.trunkRadiusM < meta.crownRadiusM, `${id} trunk < crown`);
+  assert.ok(meta.minSpreadM > 0 && meta.minSpreadM < meta.maxSpreadM, `${id} spread bounds`);
+  assert.ok(
+    meta.minTrunkSectionM2 >= 1 && meta.minTrunkSectionM2 <= meta.maxTrunkSectionM2,
+    `${id} trunk section bounds`,
+  );
+  assert.ok(meta.maxTrunkSectionM2 < meta.minSpreadM ** 2, `${id} trunk < crown`);
   assert.ok(meta.minClearanceM >= 0 && meta.minClearanceM < meta.minHeightM, `${id} clearance`);
   assert.ok(barkBlocks.has(meta.barkBlock), `${id} bark block is in the structure catalog`);
   if (meta.defaultLeafSpecies === null) {
@@ -42,11 +59,312 @@ for (const id of TREE_SPECIES_IDS) {
 const meta = (id: TreeSpeciesId) => TREE_SPECIES_META[id];
 assert.ok(meta('urban_street_tree').minClearanceM >= 3, 'street trees clear pedestrians/vehicles');
 assert.ok(meta('norway_spruce').maxHeightM > meta('silver_birch').maxHeightM);
-assert.ok(meta('english_oak').crownRadiusM > meta('scots_pine').crownRadiusM);
+assert.ok(meta('english_oak').maxSpreadM > meta('scots_pine').maxSpreadM);
+assert.ok(meta('weeping_willow').maxSpreadM > meta('weeping_willow').maxHeightM, 'willow is wide');
 assert.ok(
   meta('scots_pine').minClearanceM > meta('norway_spruce').minClearanceM,
   'pine crown is high',
 );
 assert.equal(meta('weeping_willow').defaultLeafSpecies, 'willow');
 
-console.log('treecatalog: TreeSpeciesMeta SSOT bounds and invariants verified');
+// Core temperate & alpine species catalog: the authored `trees/<species>` showcase structures,
+// every design variant measured against its TreeSpeciesMeta row (the only scale authority).
+const CORE_SPECIES = [
+  'english_oak',
+  'norway_spruce',
+  'scots_pine',
+  'silver_birch',
+  'weeping_willow',
+  'alpine_snag',
+] as const satisfies readonly TreeSpeciesId[];
+const BARE_VARIANTS: ReadonlySet<string> = new Set([
+  'alpine_snag.lightning_snag',
+  'alpine_snag.leaning_deadwood',
+]);
+const BREAST_HEIGHT = 3;
+const LEAF_BARK_RATIO = [0.8, 8] as const;
+const MIN_CROWN_OPENNESS = 0.08;
+const MIN_VARIANT_DISTANCE = 0.3;
+
+interface WorkspacePackage {
+  readonly name: string;
+  readonly root: string;
+  readonly manifest: { readonly entries: readonly { name: string; path: string }[] };
+}
+interface ShowcaseWorkspace {
+  readonly packages: readonly WorkspacePackage[];
+  readonly exports: readonly {
+    entry: { packageName: string; entryName: string };
+    format: string;
+  }[];
+  readonly include: readonly string[];
+  readonly ignore: readonly string[];
+}
+
+// Species live in the structures package at `assets/structures/<structureRef>.ashfox`.
+const SHOWCASE = path.resolve(__dirname, '../../../../showcase');
+const showcase = JSON.parse(
+  fs.readFileSync(path.join(SHOWCASE, '.ashfoxworkspace'), 'utf8'),
+) as ShowcaseWorkspace;
+const structures = showcase.packages.find((p) => p.name === 'structures');
+assert.ok(structures, 'showcase registers the structures package');
+const treeEntries = structures.manifest.entries.filter((e) => e.path.startsWith('trees/'));
+assert.deepEqual(
+  treeEntries.map((e) => e.name),
+  [...CORE_SPECIES],
+);
+for (const [i, id] of CORE_SPECIES.entries()) {
+  assert.equal(`${meta(id).structureRef}.ashfox`, treeEntries[i]!.path, `${id} structureRef`);
+  const formats: string[] = showcase.exports
+    .filter((e) => e.entry.packageName === structures.name && e.entry.entryName === id)
+    .map((e) => e.format)
+    .sort();
+  assert.deepEqual(formats, ['glb', 'java_structure'], `${id} exports GLB and Java structure`);
+}
+
+interface TreeBuild {
+  readonly base: StructureProduct;
+  readonly variants: Readonly<Record<string, StructureProduct>>;
+}
+
+const treeFiles = treeEntries.map((e) => {
+  const rel = `${structures.root}/${e.path}`;
+  return { path: rel, source: fs.readFileSync(path.join(SHOWCASE, rel), 'utf8') };
+});
+const treeConfig = JSON.stringify({
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'tree-catalog',
+  packages: [
+    {
+      ...structures,
+      manifest: { ...structures.manifest, entries: treeEntries, dependencies: [] },
+    },
+  ],
+  include: showcase.include,
+  ignore: showcase.ignore,
+  build: { directory: 'build' },
+  exports: [],
+});
+
+const compileTrees = (): ReadonlyMap<string, TreeBuild> => {
+  const out = compileDirectoryWorkspace(treeConfig, treeFiles, loadStdLibsCached());
+  assert.ok(out.ok, out.ok ? '' : JSON.stringify(out.diagnostics));
+  const builds = new Map<string, TreeBuild>();
+  for (const product of out.products) {
+    if (product.kind !== 'structure') continue;
+    builds.set(product.entry.entryName, { base: product.structure, variants: product.variants });
+  }
+  return builds;
+};
+
+const voxelDigest = (p: StructureProduct): string =>
+  createHash('sha256')
+    .update(Buffer.from(p.grid.voxels.buffer))
+    .update(p.grid.states.join('|'))
+    .digest('hex');
+
+interface TreeShape {
+  readonly height: number;
+  readonly spread: number;
+  /** Upright (`axis=y`) stem cross-section at breast height, above the root flare. */
+  readonly section: number;
+  readonly roots: number;
+  readonly groundBark: number;
+  readonly leaves: number;
+  readonly bark: number;
+  readonly lowestLeaf: number;
+  /** Air share of every leaf column's vertical crown span: pockets and gaps between layers. */
+  readonly openness: number;
+  readonly size: readonly [number, number, number];
+  readonly occupied: ReadonlySet<number>;
+}
+
+type Cell = 'air' | 'leaf' | 'bark' | 'stem';
+
+const cellReader = (p: StructureProduct) => {
+  const [w, , d] = p.grid.size;
+  const oy = p.grid.originY ?? 0;
+  return (x: number, y: number, z: number): Cell => {
+    const v = p.grid.voxels[((y - oy) * d + z) * w + x]!;
+    if (v <= 0) return 'air';
+    const state = p.grid.states[v]!;
+    if (state.split('[')[0]!.endsWith('_leaves')) return 'leaf';
+    return state.includes('axis=y') ? 'stem' : 'bark';
+  };
+};
+
+const crownOpenness = (p: StructureProduct, cell: (x: number, y: number, z: number) => Cell) => {
+  const [w, h, d] = p.grid.size;
+  const oy = p.grid.originY ?? 0;
+  let air = 0;
+  let span = 0;
+  for (let z = 0; z < d; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const ys: number[] = [];
+      for (let y = oy; y < h + oy; y += 1) if (cell(x, y, z) === 'leaf') ys.push(y);
+      if (ys.length < 2) continue;
+      for (let y = ys[0]!; y <= ys[ys.length - 1]!; y += 1) {
+        span += 1;
+        if (cell(x, y, z) === 'air') air += 1;
+      }
+    }
+  }
+  return span > 0 ? air / span : 0;
+};
+
+const measureTree = (p: StructureProduct): TreeShape => {
+  const [w, h, d] = p.grid.size;
+  const oy = p.grid.originY ?? 0;
+  const cell = cellReader(p);
+  const occupied = new Set<number>();
+  const ext = { top: -1, x0: w, x1: -1, z0: d, z1: -1, lowestLeaf: Infinity };
+  const count = { roots: 0, groundBark: 0, leaves: 0, bark: 0, section: 0 };
+  for (let y = oy; y < h + oy; y += 1) {
+    for (let z = 0; z < d; z += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const c = cell(x, y, z);
+        if (c === 'air') continue;
+        occupied.add(((y - oy) * d + z) * w + x);
+        ext.top = Math.max(ext.top, y);
+        if (y < 0) count.roots += 1;
+        if (c === 'leaf') {
+          count.leaves += 1;
+          ext.lowestLeaf = Math.min(ext.lowestLeaf, y);
+        } else count.bark += 1;
+        if (c !== 'leaf' && y === 0) count.groundBark += 1;
+        if (c === 'stem' && y === BREAST_HEIGHT) count.section += 1;
+        if (y < 3) continue;
+        [ext.x0, ext.x1] = [Math.min(ext.x0, x), Math.max(ext.x1, x)];
+        [ext.z0, ext.z1] = [Math.min(ext.z0, z), Math.max(ext.z1, z)];
+      }
+    }
+  }
+  return {
+    ...count,
+    height: ext.top + 1,
+    spread: Math.max(ext.x1 - ext.x0 + 1, ext.z1 - ext.z0 + 1),
+    lowestLeaf: ext.lowestLeaf,
+    openness: crownOpenness(p, cell),
+    size: [w, h, d],
+    occupied,
+  };
+};
+
+/** Occupancy of `s` under one of the 8 vertical-axis rotations/mirrors of its square grid. */
+const symmetryImage = (s: TreeShape, turns: number, mirror: boolean): ReadonlySet<number> => {
+  const [w, , d] = s.size;
+  const out = new Set<number>();
+  for (const key of s.occupied) {
+    let [x, z] = [key % w, Math.floor(key / w) % d];
+    const y = Math.floor(key / (w * d));
+    if (mirror) x = w - 1 - x;
+    for (let t = 0; t < turns; t += 1) [x, z] = [w - 1 - z, x];
+    out.add((y * d + z) * w + x);
+  }
+  return out;
+};
+
+/** Smallest Jaccard distance between `a` and any rotation/mirror of `b`. */
+const symmetryDistance = (a: TreeShape, b: TreeShape): number => {
+  assert.equal(a.size[0], a.size[2], 'tree grids are square for symmetry checks');
+  let best = 1;
+  for (const mirror of [false, true]) {
+    for (let turns = 0; turns < 4; turns += 1) {
+      const image = symmetryImage(b, turns, mirror);
+      let shared = 0;
+      for (const key of a.occupied) if (image.has(key)) shared += 1;
+      best = Math.min(best, 1 - shared / (a.occupied.size + image.size - shared));
+    }
+  }
+  return best;
+};
+
+const assertWithin = (label: string, what: string, value: number, min: number, max: number) =>
+  assert.ok(value >= min && value <= max, `${label} ${what} ${value} outside ${min}..${max}`);
+
+const assertCrown = (label: string, s: TreeShape, minClearanceM: number): void => {
+  if (BARE_VARIANTS.has(label)) {
+    assert.equal(s.leaves, 0, `${label} is a bare snag`);
+    return;
+  }
+  assert.ok(s.lowestLeaf >= minClearanceM, `${label} crown clears ${minClearanceM} m`);
+  assertWithin(label, 'leaf/bark ratio', s.leaves / s.bark, ...LEAF_BARK_RATIO);
+  assert.ok(s.openness >= MIN_CROWN_OPENNESS, `${label} crown openness ${s.openness}`);
+};
+
+const builds = compileTrees();
+const rebuilt = compileTrees();
+const shapes = new Map<string, TreeShape>();
+for (const id of CORE_SPECIES) {
+  const m = meta(id);
+  const build = builds.get(id)!;
+  assert.deepEqual(Object.keys(build.variants), [...m.variants], `${id} designs match meta`);
+  assert.equal(
+    voxelDigest(build.base),
+    voxelDigest(build.variants[m.variants[0]!]!),
+    `${id} base params are its ${m.variants[0]} design`,
+  );
+  for (const v of m.variants) {
+    const label = `${id}.${v}`;
+    const product = build.variants[v]!;
+    assert.equal(voxelDigest(product), voxelDigest(rebuilt.get(id)!.variants[v]!), label);
+    assert.equal(product.audit.profile, 'tree');
+    assert.ok(product.audit.passed, `${label} ${JSON.stringify(product.audit.hardGates)}`);
+    assert.equal(product.grid.originY, -2);
+    const s = measureTree(product);
+    assertWithin(label, 'height', s.height, m.minHeightM, m.maxHeightM);
+    assertWithin(label, 'spread', s.spread, m.minSpreadM, m.maxSpreadM);
+    assertWithin(label, 'trunk section', s.section, m.minTrunkSectionM2, m.maxTrunkSectionM2);
+    assert.ok(s.roots > 0, `${label} anchors roots below ground`);
+    assert.ok(s.groundBark > s.section, `${label} flares its root base at y = 0`);
+    assertCrown(label, s, m.minClearanceM);
+    shapes.set(label, s);
+  }
+  for (const [i, a] of m.variants.entries()) {
+    for (const b of m.variants.slice(i + 1)) {
+      const dist = symmetryDistance(shapes.get(`${id}.${a}`)!, shapes.get(`${id}.${b}`)!);
+      assert.ok(dist >= MIN_VARIANT_DISTANCE, `${id} ${a}/${b} differ by only ${dist}`);
+    }
+  }
+}
+assert.equal(shapes.size, 23, 'six core species author 23 variants');
+
+const shape = (label: string): TreeShape => shapes.get(label)!;
+const tallest = (id: TreeSpeciesId): number =>
+  Math.max(...meta(id).variants.map((v) => shape(`${id}.${v}`).height));
+assert.ok(tallest('norway_spruce') > tallest('silver_birch'), 'spruce outgrows birch');
+assert.ok(shape('english_oak.grand_oak').height > shape('english_oak.mature').height);
+assert.ok(shape('english_oak.grand_oak').spread > shape('english_oak.mature').spread);
+for (const v of meta('weeping_willow').variants) {
+  const s = shape(`weeping_willow.${v}`);
+  assert.ok(s.spread > s.height, `weeping_willow.${v} spreads wider than it is tall`);
+}
+
+const main = async (): Promise<void> => {
+  for (const id of CORE_SPECIES) {
+    const bundle = await exportStructureGltfResolved(
+      builds.get(id)!.base,
+      id,
+      testStructureSource(id),
+    );
+    const glb = bundle.files.find((f) => f.path === `${id}.glb`);
+    assert.ok(glb?.kind === 'binary', `${id} exports a GLB`);
+    const report = await validator.validateBytes(glb.data, {
+      externalResourceFunction: async () => {
+        throw new Error('GLB must be self-contained');
+      },
+    });
+    assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
+    assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
+  }
+  console.log('treecatalog: TreeSpeciesMeta SSOT and 23 core species variants verified');
+};
+
+const pending = main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

@@ -1,0 +1,157 @@
+ashfox 1
+// Scots pine (Pinus sylvestris): a long self-pruned bole with dead stubs, a bend below the
+// crown, and flat plated needle cushions held high on stout upper limbs.
+structure scots_pine {
+  import "std/structure/tree/palette" as tree;
+
+  density = 1;
+  seed = 5309;
+  size = (17b, 24b, 17b);
+  role = tree;
+  origin_y = -2;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview turnaround { sheet = turnaround; }
+
+  // Base params are the `flat_crown` design. The leader runs from the root through the bend
+  // `(mx, my, mz)` to `(ax, ay, az)`; limb `b` (a second leader in `twin_fork`) leaves the
+  // bend; boughs `p`/`q` leave the leader top. X/Z values are offsets from the stem axis.
+  params {
+    cx = 8;
+    cz = 8;
+    ax = 1;
+    ay = 16;
+    az = 0;
+    mx = 1;
+    my = 8;
+    mz = 0;
+    bx = -3;
+    by = 14;
+    bz = 2;
+    bmx = -1;
+    bmy = 11;
+    bmz = 1;
+    px = 3;
+    py = 15;
+    pz = 2;
+    p_r = 3;
+    qx = -1;
+    qy = 15;
+    qz = -3;
+    q_r = 3;
+    a_r = 3;
+    b_r = 3;
+    crown_ry = 2;
+  }
+
+  export design flat_crown {}
+
+  export design mountain_tall {
+    ax = 0;
+    ay = 18;
+    az = 0;
+    mx = -1;
+    my = 10;
+    mz = 0;
+    bx = 2;
+    by = 15;
+    bz = -2;
+    bmx = 0;
+    bmy = 13;
+    bmz = -1;
+    px = 2;
+    py = 16;
+    pz = 2;
+    p_r = 2;
+    qx = -2;
+    qy = 15;
+    qz = -1;
+    q_r = 2;
+    a_r = 3;
+    b_r = 2;
+    crown_ry = 3;
+  }
+
+  export design wind_crooked {
+    ax = 4;
+    ay = 15;
+    az = 1;
+    mx = -2;
+    my = 8;
+    mz = 0;
+    bx = 5;
+    by = 12;
+    bz = -2;
+    bmx = 2;
+    bmy = 11;
+    bmz = -1;
+    px = 3;
+    py = 14;
+    pz = 3;
+    p_r = 3;
+    qx = 1;
+    qy = 14;
+    qz = -2;
+    q_r = 3;
+    a_r = 3;
+    b_r = 3;
+    crown_ry = 2;
+  }
+
+  export design twin_fork {
+    ax = -3;
+    ay = 18;
+    az = 0;
+    mx = 0;
+    my = 9;
+    mz = 0;
+    bx = 3;
+    by = 19;
+    bz = 1;
+    bmx = 2;
+    bmy = 14;
+    bmz = 0;
+    px = -2;
+    py = 17;
+    pz = 3;
+    p_r = 3;
+    qx = 1;
+    qy = 16;
+    qz = -3;
+    q_r = 3;
+    a_r = 3;
+    b_r = 3;
+    crown_ry = 2;
+  }
+
+  palette {
+    bark = tree.Pine.bark;
+    leaves = tree.Pine.leaves;
+  }
+
+  // Plated crown cushions.
+  canopy { center = (cx + ax, ay + 1, cz + az); radii = (a_r, crown_ry, a_r); block = leaves; density = 74; hollow = 65; }
+  canopy { center = (cx + bx, by + 1, cz + bz); radii = (b_r, crown_ry, b_r); block = leaves; density = 74; hollow = 65; }
+  canopy { center = (cx + px, py + 1, cz + pz); radii = (p_r, crown_ry, p_r); block = leaves; density = 72; hollow = 60; }
+  canopy { center = (cx + qx, qy + 1, cz + qz); radii = (q_r, crown_ry, q_r); block = leaves; density = 72; hollow = 60; }
+
+  // Bole with root anchors and surface flare.
+  limb { from = (cx, -2b, cz); to = (cx + ax, ay, cz + az); mid = (cx + mx, my, cz + mz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx + 3, -2b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 1b, cz); to = (cx - 2, -2b, cz + 2); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 2, 0b, cz + 2); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx - 3, 0b, cz); radius = 0; block = bark; }
+  limb { from = (cx, 2b, cz); to = (cx + 1, 0b, cz - 3); radius = 0; block = bark; }
+
+  // Self-pruned dead stubs on the clear bole.
+  limb { from = (cx, 5b, cz); to = (cx + 2, 6b, cz - 1); radius = 0; block = bark; }
+  limb { from = (cx, 7b, cz); to = (cx - 2, 7b, cz + 1); radius = 0; block = bark; }
+
+  // Upper limbs carrying the cushions.
+  limb { from = (cx + mx, my, cz + mz); to = (cx + bx, by, cz + bz); mid = (cx + bmx, bmy, cz + bmz); radius = 1; end_radius = 0; block = bark; }
+  limb { from = (cx + ax, ay - 2, cz + az); to = (cx + px, py, cz + pz); radius = 0; block = bark; }
+  limb { from = (cx + ax, ay - 3, cz + az); to = (cx + qx, qy, cz + qz); radius = 0; block = bark; }
+}

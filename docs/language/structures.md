@@ -34,6 +34,8 @@ Species bark logs are `minecraft:oak_log`, `spruce_log`, `dark_oak_log`, `birch_
 
 Every own `export design` of a structure is a variant: its fields (including imported `alias.Design.field` values) override params of the same name, and derived params are recomputed in order. Workspace compilation exposes each design (for example `young` and `mature` growth stages) as its own deterministic structure product under `variants.<design>`.
 
+The showcase tree catalog authors one structure per species at `assets/structures/<structureRef>.ashfox` (for example `trees/english_oak`, with designs such as `mature`, `spreading` and `grand_oak`). The engine `TreeSpeciesMeta` registry is the only authority for each species' design names and its real-world height, crown spread, trunk section and canopy clearance bounds. Because designs only override params, a design that drops a canopy (for example a bare snag in a species with a leafy design) folds it into a one-voxel crown inside the buried root collar and lets a later trunk `limb` overwrite it, so the tree stays leafless.
+
 ```text
 structure oak_sapling {
   import "std/structure/tree/anatomy" as anatomy;

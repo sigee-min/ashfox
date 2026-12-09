@@ -862,6 +862,30 @@
           {
             "name": "oak_sapling",
             "path": "oak_sapling.ashfox"
+          },
+          {
+            "name": "english_oak",
+            "path": "trees/english_oak.ashfox"
+          },
+          {
+            "name": "norway_spruce",
+            "path": "trees/norway_spruce.ashfox"
+          },
+          {
+            "name": "scots_pine",
+            "path": "trees/scots_pine.ashfox"
+          },
+          {
+            "name": "silver_birch",
+            "path": "trees/silver_birch.ashfox"
+          },
+          {
+            "name": "weeping_willow",
+            "path": "trees/weeping_willow.ashfox"
+          },
+          {
+            "name": "alpine_snag",
+            "path": "trees/alpine_snag.ashfox"
           }
         ],
         "modules": [],
@@ -2160,6 +2184,114 @@
       },
       "format": "glb",
       "directory": "dist/structures/oak_sapling"
+    },
+    {
+      "name": "english_oak",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "english_oak"
+      },
+      "format": "glb",
+      "directory": "dist/structures/english_oak"
+    },
+    {
+      "name": "english_oak_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "english_oak"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/english_oak_nbt"
+    },
+    {
+      "name": "norway_spruce",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "norway_spruce"
+      },
+      "format": "glb",
+      "directory": "dist/structures/norway_spruce"
+    },
+    {
+      "name": "norway_spruce_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "norway_spruce"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/norway_spruce_nbt"
+    },
+    {
+      "name": "scots_pine",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scots_pine"
+      },
+      "format": "glb",
+      "directory": "dist/structures/scots_pine"
+    },
+    {
+      "name": "scots_pine_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "scots_pine"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/scots_pine_nbt"
+    },
+    {
+      "name": "silver_birch",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "silver_birch"
+      },
+      "format": "glb",
+      "directory": "dist/structures/silver_birch"
+    },
+    {
+      "name": "silver_birch_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "silver_birch"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/silver_birch_nbt"
+    },
+    {
+      "name": "weeping_willow",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "weeping_willow"
+      },
+      "format": "glb",
+      "directory": "dist/structures/weeping_willow"
+    },
+    {
+      "name": "weeping_willow_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "weeping_willow"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/weeping_willow_nbt"
+    },
+    {
+      "name": "alpine_snag",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "alpine_snag"
+      },
+      "format": "glb",
+      "directory": "dist/structures/alpine_snag"
+    },
+    {
+      "name": "alpine_snag_nbt",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "alpine_snag"
+      },
+      "format": "java_structure",
+      "directory": "dist/structures/alpine_snag_nbt"
     },
     {
       "name": "heal_pulse",
