@@ -346,6 +346,19 @@ expectBudget(
 );
 assert.equal(enumerations, 0);
 
+const revokedPackages = Proxy.revocable([], {
+  get(target, key, receiver) {
+    const value = Reflect.get(target, key, receiver);
+    if (key === 'length') revokedPackages.revoke();
+    return value;
+  },
+});
+expectBudget(
+  readWorkspaceManifest(rawManifest(revokedPackages.proxy)),
+  'workspace.contract.array',
+  'manifest packages revoked during the length read',
+);
+
 const defaultOverEntries = trappedArray(DEFAULT_WORKSPACE_LIMITS.maxEntries + 1);
 const manifestOverEntries: WorkspaceManifest = {
   ...base.manifest,

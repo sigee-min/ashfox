@@ -77,8 +77,8 @@ const isClosedContractRecord = (value) => {
 };
 
 const isDenseContractArray = (value, expectedLength) => {
-  if (!Array.isArray(value)) return false;
   try {
+    if (!Array.isArray(value)) return false;
     if (Object.getPrototypeOf(value) !== Array.prototype) return false;
     if ('toJSON' in value) return false;
     const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
