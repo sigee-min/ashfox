@@ -14,7 +14,12 @@ const contract = {
     source: 'WORLD_ATMO_TUNING',
     symbols: ['skyRadius', 'cloudCoverage'],
   },
-  wetnessUniforms: { kind: 'uniform', symbols: ['uAshfoxRainIntensity'] },
+  wetnessUniforms: {
+    kind: 'uniform',
+    source: 'WETNESS_UNIFORMS',
+    symbols: ['uAshfoxRainIntensity'],
+    fields: { uAshfoxRainIntensity: 'rainIntensity' },
+  },
 };
 
 const ATMO_GENERATOR = 'const A = WORLD_ATMO_TUNING;\nA.skyRadius; A.cloudCoverage;\n';
@@ -294,10 +299,50 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
     'const id = Shader.PropertyToID("uAshfoxRainIntensity");\n',
     "material.uniforms['uAshfoxRainIntensity'].value = rain;\n",
     'material.uniforms.uAshfoxRainIntensity.value = rain;\n',
-    'const shader = `uniform float uAshfoxRainIntensity;`;\n',
   ]) {
     writeFile(root, host, source);
     assert.ok(!errorsFor('godot').includes(uniformError('godot')), source);
+  }
+  writeFile(root, host, '');
+
+  // Declaration-shaped host strings never count, in any host language or
+  // engine directory; only standalone shader sources and generator output
+  // whose uniform name is interpolated from the spec constant do.
+  const declarationStrings = [
+    [host, 'const shader = `uniform float uAshfoxRainIntensity;`;\n'],
+    [host, "const doc = 'uniform float uAshfoxRainIntensity;';\n"],
+    [host, 'const hlsl = "float uAshfoxRainIntensity;";\n'],
+    ['library/sdk/godot/v1/rain.gd', 'var code = "uniform float uAshfoxRainIntensity;"\n'],
+    ['library/sdk/godot/v1/Rain.cs', 'const string S = "float uAshfoxRainIntensity;";\n'],
+    [generator, 'const shader = `uniform float uAshfoxRainIntensity;`;\n'],
+    [generator, 'const U = WETNESS_UNIFORMS;\nconst s = "uniform float ${U.rainIntensity};";\n'],
+    [generator, 'const s = `uniform float ${OTHER_UNIFORMS.rainIntensity};`;\n'],
+    [generator, 'const s = `uniform float ${WETNESS_UNIFORMS.surfaceWetness};`;\n'],
+    [generator, 'const s = `${WETNESS_UNIFORMS.rainIntensity}`;\n'],
+  ];
+  for (const [file, source] of declarationStrings) {
+    writeFile(root, file, source);
+    assert.ok(errorsFor('godot').includes(uniformError('godot')), `${file}: ${source}`);
+    writeFile(root, file, '');
+  }
+  const shaderSources = [
+    ['library/sdk/godot/v1/world.gdshader', 'uniform float uAshfoxRainIntensity;\n'],
+    [
+      'library/sdk/godot/v1/world.gdshaderinc',
+      'uniform float uAshfoxRainIntensity : hint_range(0, 1);\n',
+    ],
+    ['library/sdk/godot/v1/World.hlsl', 'float uAshfoxRainIntensity;\n'],
+    [generator, 'const s = `uniform float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
+    [
+      generator,
+      'const U = WETNESS_UNIFORMS;\nconst s = `\nuniform highp float ${ U.rainIntensity };\n`;\n',
+    ],
+    [generator, 'const s = `float ${WETNESS_UNIFORMS.rainIntensity};`;\n'],
+  ];
+  for (const [file, source] of shaderSources) {
+    writeFile(root, file, source);
+    assert.ok(!errorsFor('godot').includes(uniformError('godot')), `${file}: ${source}`);
+    writeFile(root, file, '');
   }
 }
 

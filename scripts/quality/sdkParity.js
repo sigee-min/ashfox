@@ -12,9 +12,11 @@
  *    key is bound only by a member access on the spec constant (or an alias
  *    assigned from it) in the engine generator, or by a library template the
  *    generator projects the constant onto. A uniform is bound only by a shader
- *    `uniform` declaration, an HLSL scalar/vector declaration, a host setter
- *    call whose name argument is exactly the uniform, or a Three.js `uniforms`
- *    entry. Comments and unrelated string literals never count.
+ *    `uniform` or HLSL scalar/vector declaration in a standalone shader source
+ *    file, a generator template literal that declares the uniform under a name
+ *    interpolated from the spec constant, a host setter call whose name
+ *    argument is exactly the uniform, or a Three.js `uniforms` entry. Comments
+ *    and host string literals that merely look like declarations never count.
  *
  * Zero external dependencies: the TypeScript spec and emitter are loaded with
  * Node's built-in type stripping.
@@ -47,6 +49,16 @@ const ENGINE_FILE_EXTENSIONS = new Set([
   '.cginc',
 ]);
 
+/** Standalone shader sources: the only files whose declarations are read as shader text. */
+const SHADER_FILE_EXTENSIONS = new Set([
+  '.glsl',
+  '.gdshader',
+  '.gdshaderinc',
+  '.shader',
+  '.hlsl',
+  '.cginc',
+]);
+
 const MARKER_PROBE = '@ashfox:generated-';
 const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
 
@@ -74,7 +86,11 @@ const loadSpecContract = () => {
     },
     wetnessUniforms: {
       kind: 'uniform',
+      source: 'WETNESS_UNIFORMS',
       symbols: Object.values(WETNESS_UNIFORMS),
+      fields: Object.fromEntries(
+        Object.entries(WETNESS_UNIFORMS).map(([field, symbol]) => [symbol, field]),
+      ),
     },
   };
 };
@@ -139,10 +155,13 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
 
 const engineSources = (root, engine, read) => {
   const corpus = (dir) => {
-    const views = walkFiles(path.join(root, dir)).map(read);
+    const files = walkFiles(path.join(root, dir));
+    const views = files.map(read);
+    const shaderText = views.filter((_, i) => SHADER_FILE_EXTENSIONS.has(path.extname(files[i])));
     return {
       text: views.map((view) => view.text).join('\n'),
       code: views.map((view) => view.code).join('\n'),
+      shader: shaderText.map((view) => view.text).join('\n'),
     };
   };
   return {
@@ -186,18 +205,23 @@ const objectLiteralKeys = (code, name) => {
  * the `code` views are searched, so string literals that merely spell a
  * binding (`"WETNESS_TUNING.puddleThreshold"`) never count.
  */
+/** `source` plus every identifier assigned from it in generator `code`. */
+const sourceAliases = (code, source) => {
+  const aliases = new Set([source]);
+  const aliasDecl = new RegExp(
+    `(?<![A-Za-z0-9_$.])(${IDENT})\\s*(?::\\s*${IDENT}\\s*)?=\\s*${escapeRegExp(source)}(?![A-Za-z0-9_$]|\\s*\\.)`,
+    'g',
+  );
+  for (const match of code.matchAll(aliasDecl)) aliases.add(match[1]);
+  return aliases;
+};
+
 const boundTuningKeys = (sources, source) => {
   const generators = sources.generators.code;
   const library = sources.library.code;
   const bound = new Set();
   const src = escapeRegExp(source);
-  const aliases = new Set([source]);
-  const aliasDecl = new RegExp(
-    `(?<![A-Za-z0-9_$.])(${IDENT})\\s*(?::\\s*${IDENT}\\s*)?=\\s*${src}(?![A-Za-z0-9_$]|\\s*\\.)`,
-    'g',
-  );
-  for (const match of generators.matchAll(aliasDecl)) aliases.add(match[1]);
-  for (const alias of aliases) {
+  for (const alias of sourceAliases(generators, source)) {
     const access = new RegExp(
       `(?<![A-Za-z0-9_$.])${escapeRegExp(alias)}\\s*\\.\\s*(${IDENT})`,
       'g',
@@ -232,19 +256,50 @@ const matchesFromCode = ({ text, code }, pattern) => {
   return false;
 };
 
+const DECLARATION_TYPES = '(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?';
+
+/** Shader declaration patterns for a uniform spelled by the regexp fragment `id`. */
+const declarationPatterns = (id, flags) => [
+  new RegExp(`\\buniform\\s+(?:${IDENT}\\s+)*${id}`, flags),
+  new RegExp(`\\b${DECLARATION_TYPES}\\s+${id}\\s*[;:=]`, flags),
+];
+
 /**
- * Whether `name` is bound as a uniform: a shader `uniform` or HLSL constant
- * declaration (in shader source or generated shader text), a host setter call
- * whose name argument is exactly `name`, or a Three.js `uniforms` entry. Bare
- * string literals or object keys that merely spell the name never count.
+ * Spec fields of `source` that generator code emits as shader declarations:
+ * the declaration keyword sits inside a template literal and the uniform name
+ * is an interpolation `${alias.field}` of the spec constant (or an alias of
+ * it), so the emitted name flows from the spec rather than a typed string.
+ */
+const generatedUniformFields = ({ generators }, source) => {
+  const fields = new Set();
+  if (!source) return fields;
+  const { text, code } = generators;
+  for (const alias of sourceAliases(code, source)) {
+    const interpolation = `\\$\\{\\s*${escapeRegExp(alias)}\\s*\\.\\s*(${IDENT})\\s*\\}`;
+    for (const pattern of declarationPatterns(interpolation, 'g')) {
+      for (const match of text.matchAll(pattern)) {
+        const keyword = match.index;
+        const field = match.index + match[0].indexOf('${');
+        const inTemplate = code[keyword] !== text[keyword];
+        if (inTemplate && code.startsWith('${', field)) fields.add(match[1]);
+      }
+    }
+  }
+  return fields;
+};
+
+/**
+ * Whether `name` is bound as a uniform: a `uniform` or HLSL constant
+ * declaration in a standalone shader source file, a host setter call whose
+ * name argument is exactly `name`, or a Three.js `uniforms` entry. Host string
+ * literals, including declaration-shaped ones, bare names and object keys that
+ * merely spell the name never count; generated declarations are resolved
+ * separately by `generatedUniformFields`.
  */
 const uniformBound = ({ generators, library }, name) => {
   const id = escapeRegExp(name);
   const end = '(?![A-Za-z0-9_$])';
-  const declarations = [
-    new RegExp(`\\buniform\\s+(?:${IDENT}\\s+)*${id}${end}`),
-    new RegExp(`\\b(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?\\s+${id}\\s*[;:=]`),
-  ];
+  const declarations = declarationPatterns(`${id}${end}`);
   const hostBindings = [
     new RegExp(`\\b(?:${UNIFORM_SETTERS})\\s*\\(\\s*(?:[^,()"'\`]+,\\s*)?&?(["'\`])${id}\\1`, 'g'),
     new RegExp(`\\buniforms\\s*\\[\\s*(["'\`])${id}\\1\\s*\\]`, 'g'),
@@ -255,7 +310,7 @@ const uniformBound = ({ generators, library }, name) => {
   ];
   return [generators, library].some(
     (view) =>
-      declarations.some((pattern) => pattern.test(view.text)) ||
+      declarations.some((pattern) => pattern.test(view.shader)) ||
       hostBindings.some((pattern) => matchesFromCode(view, pattern)) ||
       codeBindings.some((pattern) => pattern.test(view.code)),
   );
@@ -290,11 +345,14 @@ const checkSpecContract = ({ root, contract, adoption, read }) => {
   let pending = 0;
   for (const engine of Object.keys(ENGINES)) {
     const sources = engineSources(root, engine, read);
-    for (const [group, { kind, source, symbols }] of Object.entries(contract)) {
+    for (const [group, { kind, source, symbols, fields = {} }] of Object.entries(contract)) {
       const staged = pendingSet(adoption, engine, group);
       const keys = kind === 'key' ? boundTuningKeys(sources, source) : null;
+      const generated = kind === 'uniform' ? generatedUniformFields(sources, source) : null;
       for (const symbol of symbols) {
-        const present = keys ? keys.has(symbol) : uniformBound(sources, symbol);
+        const present = keys
+          ? keys.has(symbol)
+          : generated.has(fields[symbol]) || uniformBound(sources, symbol);
         if (present && staged.has(symbol)) {
           errors.push(
             `${ADOPTION_PATH}: ${engine}.${group} '${symbol}' is adopted; remove it from pending`,
