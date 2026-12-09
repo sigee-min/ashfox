@@ -10,10 +10,12 @@ import {
   quatFromAxisAngle,
 } from '../../src/animation/quat';
 import { parseGlbContainer } from '../../src';
+import { adaptProjectForExport } from '../../src/export/adapter';
+import { ProjectExportError } from '../../src/export/contract';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
-import { analyzeMinecraftClip } from '../../src/animation/capability/minecraftExport';
 import { exportProject } from './fixture';
 
 // One rotation-key authority (#R2-5..#R2-10): every target reads the same keys.
@@ -219,11 +221,32 @@ assert.deepEqual(yawChannel, { '0': [0, 0, 0], '1': [0, -120, 0] });
 
 // #R2-5/#R2-10: numeric rotation keys have one converter; numeric+Molang
 // channels and segments the target Euler blend cannot follow are reported.
-const issueCodes = (channel: TransformChannel): readonly string[] =>
-  analyzeMinecraftClip(
-    { ...clip('yaw'), channels: { [channel.id]: channel } },
-    'minecraft.bedrock',
-  ).map((issue) => issue.code);
+const yaw = clip('yaw');
+const validateBedrockRotation = (channel: TransformChannel) => {
+  const rotationClip = { ...yaw, durationSeconds: 2, channels: { [channel.id]: channel } };
+  const document = { ...project.document, animations: { [yaw.id]: rotationClip } };
+  const adapted = adaptProjectForExport(document, {
+    target: 'bedrock',
+    namespace: 'ashfox',
+    modelPath: 'entity/wolf',
+  });
+  return validateExportTarget(adapted, {
+    profileId: 'minecraft.bedrock',
+    errorMessage: 'Bedrock rotation validation failed.',
+  });
+};
+const expectBedrockRotationFinding = (channel: TransformChannel, path: string, message: string) => {
+  assert.throws(
+    () => validateBedrockRotation(channel),
+    (error: unknown) => {
+      assert.ok(error instanceof ProjectExportError);
+      assert.deepEqual(error.findings, [
+        { code: 'format.unsupported_data', severity: 'error', path, message, clipIds: [yaw.id] },
+      ]);
+      return true;
+    },
+  );
+};
 const molang = { kind: 'molang', source: 'q.anim_time * 90' } as const;
 const mixedValues: TransformChannel = {
   id: 'mix',
@@ -235,11 +258,20 @@ const mixedValues: TransformChannel = {
     { id: 'c', timeSeconds: 2, value: [0, molang, 0], interpolation: 'linear' },
   ],
 };
-assert.deepEqual(issueCodes(mixedValues), ['mixed_rotation_value']);
+const mixedChannelPath = `animations.${yaw.id}.channels.${mixedValues.id}`;
+expectBedrockRotationFinding(
+  mixedValues,
+  mixedChannelPath,
+  'Minecraft rotation channels must be all numeric or all Molang; split the channel.',
+);
 assert.throws(() =>
   compileMinecraftAnimationChannel(mixedValues, { formatVersion: '1.8.0', dialect: 'bedrock' }),
 );
-assert.deepEqual(issueCodes({ ...mixedValues, keys: mixedValues.keys.slice(2) }), []);
+assert.equal(
+  validateBedrockRotation({ ...mixedValues, keys: mixedValues.keys.slice(2) }).animationCapabilities
+    .exportable,
+  true,
+);
 const tooFast: TransformChannel = {
   ...mixedValues,
   keys: [
@@ -247,7 +279,11 @@ const tooFast: TransformChannel = {
     { id: 'b', timeSeconds: 0.001, value: [70, 80, 30], interpolation: 'linear' },
   ],
 };
-assert.deepEqual(issueCodes(tooFast), ['rotation_precision']);
+expectBedrockRotationFinding(
+  tooFast,
+  `${mixedChannelPath}.keys.b`,
+  'Minecraft Euler keys cannot follow this rotation segment within 0.5 degrees; add keys.',
+);
 
 // GeckoLib and GLB read the same converted keys.
 const pendingBundles = (async () => {

@@ -4,7 +4,6 @@ import { analyzeAnimationExport, analyzeAnimationExportAdaptations } from './exp
 import { analyzeAnimationPreview } from './preview';
 import type {
   AnimationExportAdaptation,
-  AnimationExportIssue,
   AnimationExportTarget,
   AnimationPreviewIssue,
   AnimationPreviewIssueCode,
@@ -72,29 +71,4 @@ export const analyzeProjectAnimationCapabilities = (
     exportable: clips.every((clip) => clip.exportable),
     clips,
   };
-};
-
-class AnimationExportCapabilityError extends Error {
-  readonly code = 'animation.export_unsupported' as const;
-
-  constructor(readonly issues: readonly AnimationExportIssue[]) {
-    const first = issues[0];
-    super(
-      first
-        ? `${first.message} (${first.code} at ${first.path})`
-        : 'The animation cannot be exported by the selected target.',
-    );
-    this.name = 'AnimationExportCapabilityError';
-  }
-}
-
-export const assertProjectAnimationsExportable = (
-  document: ProjectDocument,
-  targetId: AnimationExportTarget,
-): void => {
-  const report = analyzeProjectAnimationCapabilities(document, targetId);
-  const issues = report.clips.flatMap((clip) => clip.exportIssues);
-  if (issues.length > 0) {
-    throw new AnimationExportCapabilityError(issues);
-  }
 };
