@@ -296,6 +296,24 @@ export interface WorldRouteSpec {
   readonly span: SourceSpan;
 }
 
+export const WORLD_BOULEVARD_MEDIANS = ['planted', 'guardrail'] as const;
+export type WorldBoulevardMedian = (typeof WORLD_BOULEVARD_MEDIANS)[number];
+
+export interface WorldBoulevardSpec {
+  readonly name: string;
+  readonly from: readonly [number, number];
+  readonly to: readonly [number, number];
+  readonly lanes: 6 | 8;
+  readonly laneWidth: number;
+  readonly median: WorldBoulevardMedian;
+  readonly medianWidth: number;
+  readonly sidewalkWidth: number;
+  readonly treePitch: number;
+  readonly crossings: readonly number[];
+  readonly frontageSetback: number;
+  readonly span: SourceSpan;
+}
+
 export interface WorldScatterClusterSpec {
   readonly radius: number;
   readonly count: number;
@@ -435,6 +453,7 @@ export interface WorldSourceUnit {
   readonly settlements: readonly WorldSettlementSpec[];
   readonly roads: readonly WorldRoadSpec[];
   readonly routes: readonly WorldRouteSpec[];
+  readonly boulevards: readonly WorldBoulevardSpec[];
   readonly scatters: readonly WorldScatterSpec[];
   readonly caves: readonly WorldCaveSpec[];
   readonly bridges: readonly WorldBridgeSpec[];

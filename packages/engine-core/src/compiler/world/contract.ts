@@ -62,6 +62,7 @@ export type {
   WorldZ3VoxelStep,
 } from './contractWorldEnv';
 
+import type { BoulevardSection } from './village/boulevardContract';
 export { WORLD_BIOME_IDS, type WorldBiomeId } from '../../project/world/contract';
 
 export interface WorldHeightfield {
@@ -486,6 +487,7 @@ export interface WorldProduct {
   readonly landmarks: readonly WorldCompiledLandmark[];
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
+  readonly boulevards?: readonly BoulevardSection[];
   readonly scatters: readonly WorldScatterInstance[];
   readonly zones: readonly WorldCompiledZone[];
   readonly worldState: WorldLivingState;

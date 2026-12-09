@@ -2,14 +2,18 @@ import type { WorldCompiledLane } from '../contract';
 import { distToPolyline2d } from '../landUse';
 import {
   gridCellIndex,
+  isWetCell,
   type PlannedVillage,
   type StreetEdge,
   type StreetNode,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { gridWorldCoord } from '../noise';
+import { sampleBoulevardGradeY, type BoulevardSection } from './boulevard';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingRoleProfile } from './roles';
+import { bakeModernUrbanCurbBorders } from './urbanCurb';
 
 export const STONE_SURFACE = surfaceIndexOf('stone');
 export const COBBLE_SURFACE = surfaceIndexOf('cobble');
@@ -284,4 +288,207 @@ export const repaveStreetOrder = (
   );
   for (const lane of order) repaveLane(lane, laneSurfaceOf(village, lane), env, buildingsMask);
   stampModernUrbanRoadMarkings(village, lanes, env, buildingsMask);
+};
+
+const gradeAndStampBoulevardCell = (
+  section: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+  idx: number,
+  station: number,
+  absLat: number,
+): void => {
+  const curbOffset = section.sidewalks[0].curbOffset;
+  const outerOffset = section.sidewalks[0].outerOffset;
+  const curbH = section.sidewalks[0].curbHeightM;
+  const clampedS = Math.max(0, Math.min(section.length, station));
+  const roadY = sampleBoulevardGradeY(section.gradeProfile, clampedS);
+  const inLength = station >= 0 && station <= section.length;
+  if (inLength && absLat <= curbOffset) {
+    env.heights[idx] = roadY;
+    env.lockedPads[idx] = 1;
+  } else if (inLength && absLat <= outerOffset) {
+    env.heights[idx] = roadY + curbH;
+    env.lockedPads[idx] = 1;
+  } else {
+    const t = Math.min(1, Math.max(0, (absLat - outerOffset) / 4));
+    const targetY = roadY + (absLat > curbOffset ? curbH : 0);
+    env.heights[idx] = targetY + (env.heights[idx]! - targetY) * t;
+  }
+  if (!inLength || buildingsMask[idx] || isWetCell(env, idx)) return;
+  if (absLat < section.median.halfWidth) {
+    const isEdge =
+      section.median.halfWidth - absLat <= Math.min(0.65, section.median.halfWidth * 0.4);
+    env.roadMask[idx] = 0.96;
+    env.roadSurface[idx] =
+      isEdge || section.median.kind === 'guardrail'
+        ? URBAN_ROAD_SURFACE_CODES.medianCurb
+        : URBAN_ROAD_SURFACE_CODES.medianPlanted;
+  } else if (absLat <= curbOffset) {
+    env.roadMask[idx] = 0.95;
+    env.roadSurface[idx] = ASPHALT_SURFACE;
+  }
+};
+
+const stampBoulevardCorridor = (
+  sec: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): void => {
+  const pad = sec.sidewalks[0].outerOffset + 4;
+  const half = env.size * 0.5;
+  const maxG = env.gridSize - 1;
+  const clampG = (v: number, fn: (n: number) => number): number =>
+    Math.max(0, Math.min(maxG, fn((v + half) / env.cellSize)));
+  const minX = clampG(Math.min(sec.from[0], sec.to[0]) - pad, Math.floor);
+  const maxX = clampG(Math.max(sec.from[0], sec.to[0]) + pad, Math.ceil);
+  const minZ = clampG(Math.min(sec.from[1], sec.to[1]) - pad, Math.floor);
+  const maxZ = clampG(Math.max(sec.from[1], sec.to[1]) + pad, Math.ceil);
+  for (let gz = minZ; gz <= maxZ; gz += 1) {
+    const wz = gridWorldCoord(gz, env.gridSize, env.size);
+    const row = gz * env.gridSize;
+    for (let gx = minX; gx <= maxX; gx += 1) {
+      const wx = gridWorldCoord(gx, env.gridSize, env.size);
+      const [dx, dz] = [wx - sec.from[0], wz - sec.from[1]];
+      const station = dx * sec.axis[0] + dz * sec.axis[1];
+      const absLat = Math.abs(dx * sec.right[0] + dz * sec.right[1]);
+      if (station < -2 || station > sec.length + 2 || absLat > pad) continue;
+      gradeAndStampBoulevardCell(sec, env, buildingsMask, row + gx, station, absLat);
+    }
+  }
+};
+
+const stampBoulevardLine = (
+  section: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+  lateral: number,
+  surface: number,
+): void => {
+  const steps = Math.max(1, Math.ceil(section.length / 0.5));
+  for (let i = 0; i <= steps; i += 1) {
+    const s = (section.length * i) / steps;
+    if (section.crossings.some((c) => Math.abs(s - c.station) <= c.zebraWidth * 0.5 + 0.6))
+      continue;
+    const wx = section.from[0] + section.axis[0] * s + section.right[0] * lateral;
+    const wz = section.from[1] + section.axis[1] * s + section.right[1] * lateral;
+    const idx = gridCellIndex(env, wx, wz);
+    if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+    env.roadMask[idx] = 0.97;
+    env.roadSurface[idx] = surface;
+  }
+};
+
+const stampBoulevardBand = (
+  sec: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+  range: readonly [number, number, number, number],
+  skipMedian: boolean,
+  surface: number,
+): void => {
+  const [s0, s1, l0, l1] = range;
+  const medianHalf = sec.median.halfWidth;
+  for (let s = s0; s <= s1 + 1e-6; s += 0.5) {
+    for (let lat = l0; lat <= l1 + 1e-6; lat += 0.5) {
+      if (skipMedian && Math.abs(lat) < medianHalf) continue;
+      const wx = sec.from[0] + sec.axis[0] * s + sec.right[0] * lat;
+      const wz = sec.from[1] + sec.axis[1] * s + sec.right[1] * lat;
+      const idx = gridCellIndex(env, wx, wz);
+      if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+      env.roadMask[idx] = 0.98;
+      env.roadSurface[idx] = surface;
+    }
+  }
+};
+
+const stampBoulevardCrossings = (
+  sec: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): void => {
+  const medH = sec.median.halfWidth;
+  const curb = sec.sidewalks[0].curbOffset;
+  const zebraCode =
+    Math.abs(sec.axis[0]) > Math.abs(sec.axis[1])
+      ? URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX
+      : URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk;
+  for (const c of sec.crossings) {
+    const zH = c.zebraWidth * 0.5;
+    stampBoulevardBand(
+      sec,
+      env,
+      buildingsMask,
+      [c.station - zH, c.station + zH, -curb + 0.25, curb - 0.25],
+      true,
+      zebraCode,
+    );
+    for (const sb of c.stopBars) {
+      const [lo, hi] = sb.side === 'right' ? [medH + 0.2, curb - 0.2] : [-curb + 0.2, -medH - 0.2];
+      stampBoulevardBand(
+        sec,
+        env,
+        buildingsMask,
+        [sb.station - 0.35, sb.station + 0.35, lo, hi],
+        false,
+        URBAN_ROAD_SURFACE_CODES.stopBar,
+      );
+    }
+  }
+};
+
+/** Grades and stamps a `BoulevardSection` (carriageways, median, curbs, sidewalks, markings, crossings). */
+export const stampBoulevardPaving = (
+  section: BoulevardSection,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): void => {
+  stampBoulevardCorridor(section, env, buildingsMask);
+  const curbOffset = section.sidewalks[0].curbOffset;
+  const boulevardLane: WorldCompiledLane = {
+    id: `boulevard:${section.name}`,
+    rank: 'avenue',
+    width: curbOffset * 2,
+    sidewalkWidthM: section.sidewalkWidth,
+    curbHeightM: section.sidewalks[0].curbHeightM,
+    points: section.gradeProfile.map((g) => [
+      section.from[0] + section.axis[0] * g.station,
+      g.y,
+      section.from[1] + section.axis[1] * g.station,
+    ]),
+  };
+  bakeModernUrbanCurbBorders(boulevardLane, env, buildingsMask);
+  for (const pit of section.treePits) {
+    const idx = gridCellIndex(env, pit.position[0], pit.position[2]);
+    if (!buildingsMask[idx] && !isWetCell(env, idx)) {
+      env.roadMask[idx] = Math.max(env.roadMask[idx]!, 0.82);
+      env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
+    }
+  }
+  const dashedCode =
+    Math.abs(section.axis[0]) > Math.abs(section.axis[1])
+      ? URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX
+      : URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed;
+  const halfLanes = section.laneCount / 2;
+  const medianHalf = section.median.halfWidth;
+  stampBoulevardLine(
+    section,
+    env,
+    buildingsMask,
+    medianHalf + 0.4,
+    URBAN_ROAD_SURFACE_CODES.laneSolid,
+  );
+  stampBoulevardLine(
+    section,
+    env,
+    buildingsMask,
+    -(medianHalf + 0.4),
+    URBAN_ROAD_SURFACE_CODES.laneSolid,
+  );
+  for (let k = 1; k < halfLanes; k += 1) {
+    const lat = medianHalf + k * section.laneWidth;
+    stampBoulevardLine(section, env, buildingsMask, lat, dashedCode);
+    stampBoulevardLine(section, env, buildingsMask, -lat, dashedCode);
+  }
+  stampBoulevardCrossings(section, env, buildingsMask);
 };

@@ -54,6 +54,7 @@ const collectAuthoredCoords = (
   for (const s of unit.settlements) pushSettlementCoords(s, spanOf, out);
   for (const r of [...unit.roads, ...unit.routes])
     add(`road ${r.name}`, r, waypointCoords([r.from, ...r.through, r.to]));
+  for (const b of unit.boulevards) add(`boulevard ${b.name}`, b, [b.from, b.to]);
   for (const c of unit.caves)
     add(`cave ${c.name}`, c, [
       [c.entrance[0], c.entrance[2]],

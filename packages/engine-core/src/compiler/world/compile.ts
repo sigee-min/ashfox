@@ -30,6 +30,8 @@ import {
   finalizeCivilSettlements,
   type VillageTerrainEnv,
 } from './village';
+import { planBoulevard, type BoulevardSection } from './village/boulevard';
+import { stampBoulevardPaving } from './village/paving';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertWorldTreeImports } from './treeImports';
@@ -246,7 +248,21 @@ const compileSettlementAndRoadPass = (
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { ...terrain, settlements, roadNet, cavePass, baseHeights: env.baseHeights };
+  const boulevards = compileBoulevards(source, env);
+  return { ...terrain, settlements, roadNet, cavePass, boulevards, baseHeights: env.baseHeights };
+};
+
+const compileBoulevards = (
+  source: WorldSourceUnit,
+  env: VillageTerrainEnv,
+): readonly BoulevardSection[] => {
+  if (source.boulevards.length === 0) return [];
+  const buildingsMask = new Uint8Array(env.gridSize * env.gridSize);
+  return source.boulevards.map((spec, idx) => {
+    const section = planBoulevard(spec, env, source.terrain.seed + idx);
+    stampBoulevardPaving(section, env, buildingsMask);
+    return section;
+  });
 };
 
 const runHydrologyStage = (
@@ -330,6 +346,7 @@ const compileTerrainLayout = (
   });
   return {
     settlements: feat.settlements,
+    boulevards: pass.boulevards,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
@@ -423,6 +440,7 @@ export const compileWorld = (
     landmarks: compiled.feat.landmarks,
     settlements: compiled.settlements,
     roads: compiled.feat.roads,
+    ...(compiled.boulevards.length > 0 ? { boulevards: compiled.boulevards } : {}),
     scatters: compiled.scatters,
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,

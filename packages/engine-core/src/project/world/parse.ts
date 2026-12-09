@@ -7,6 +7,7 @@ import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
 import type {
+  WorldBoulevardSpec,
   WorldBridgeSpec,
   WorldCaveSpec,
   WorldLandmarkSpec,
@@ -39,6 +40,7 @@ import {
   parseSettlementBlock,
 } from './parseLayout';
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
+import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld } from './parseSpec';
 import { validateStructureImports, validateWorldBounds } from './validate';
@@ -54,6 +56,7 @@ interface WorldDraft {
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
   readonly routes: WorldRouteSpec[];
+  readonly boulevards: WorldBoulevardSpec[];
   readonly scatters: WorldScatterSpec[];
   readonly caves: WorldCaveSpec[];
   readonly bridges: WorldBridgeSpec[];
@@ -65,6 +68,7 @@ interface WorldDraft {
     readonly settlements: Set<string>;
     readonly roads: Set<string>;
     readonly routes: Set<string>;
+    readonly boulevards: Set<string>;
     readonly scatters: Set<string>;
     readonly caves: Set<string>;
     readonly bridges: Set<string>;
@@ -145,6 +149,15 @@ const NAMED_BLOCK_HANDLERS: Readonly<
       draft.names.routes,
       parseRouteBlock(stmt, draft.file),
       'route',
+      draft.file,
+      stmt.span,
+    ),
+  boulevard: (stmt, draft) =>
+    addUniqueItem(
+      draft.boulevards,
+      draft.names.boulevards,
+      parseBoulevardBlock(stmt, draft.file),
+      'boulevard',
       draft.file,
       stmt.span,
     ),
@@ -279,6 +292,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   settlements: [],
   roads: [],
   routes: [],
+  boulevards: [],
   scatters: [],
   caves: [],
   bridges: [],
@@ -290,6 +304,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
     settlements: new Set(),
     roads: new Set(),
     routes: new Set(),
+    boulevards: new Set(),
     scatters: new Set(),
     caves: new Set(),
     bridges: new Set(),
@@ -412,6 +427,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     settlements: draft.settlements,
     roads: draft.roads,
     routes: draft.routes,
+    boulevards: draft.boulevards,
     scatters: draft.scatters,
     caves: draft.caves,
     bridges: draft.bridges,

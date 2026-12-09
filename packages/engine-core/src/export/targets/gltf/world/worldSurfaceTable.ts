@@ -144,6 +144,10 @@ const ROAD_CROSS_SECTIONS: readonly RoadCrossSectionProfile[] = [
     edgeTile: 'asphalt_road',
     topRot90: true,
   },
+  { coreMin: 0.72, coreTile: 'asphalt_lane_dashed', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.72, coreTile: 'asphalt_crosswalk', edgeMin: 0.42, edgeTile: 'asphalt_road' },
+  { coreMin: 0.42, coreTile: 'curb_stone', edgeMin: 0.36, edgeTile: 'curb_stone' },
+  { coreMin: 0.42, coreTile: 'grass_top', edgeMin: 0.36, edgeTile: 'dirt' },
 ];
 
 const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
