@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
+import type { Quat } from '../../src/animation/contract';
+import { dotQuat, slerpQuat } from '../../src/animation/quat';
 import {
   decimateLinearSamples,
-  interpolateSample,
   isRestStatic,
   MAX_QUAT_CHORD_RADIANS,
-  quatAngle,
   ROTATION_ERROR_RADIANS,
-  sampleDistance,
   SCALE_ERROR,
   TRANSLATION_ERROR,
 } from '../../src/export/targets/gltf/animation/animDecimate';
@@ -28,6 +27,30 @@ const quatAxisAngle = (axis: readonly number[], radians: number): number[] => {
 
 const at = (values: readonly number[], size: number, index: number): number[] =>
   values.slice(index * size, (index + 1) * size);
+
+const asQuat = (v: readonly number[]): Quat => [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
+
+const quatAngle = (left: readonly number[], right: readonly number[]): number =>
+  2 * Math.acos(Math.min(1, Math.abs(dotQuat(asQuat(left), asQuat(right)))));
+
+const sampleDistance = (
+  property: TransformChannelProperty,
+  left: readonly number[],
+  right: readonly number[],
+): number =>
+  property === 'rotation'
+    ? quatAngle(left, right)
+    : left.reduce((err, c, i) => Math.max(err, Math.abs(c - right[i]!)), 0);
+
+const interpolateSample = (
+  property: TransformChannelProperty,
+  left: readonly number[],
+  right: readonly number[],
+  alpha: number,
+): number[] =>
+  property === 'rotation'
+    ? [...slerpQuat(asQuat(left), asQuat(right), alpha)]
+    : left.map((c, i) => c + (right[i]! - c) * alpha);
 
 /** Max error of the decimated curve (as glTF plays it back) at every original sample time. */
 const reconstructionError = (
@@ -167,3 +190,20 @@ const again = optimizeGltfAnimationSamples(channel('rotation'), {
   interpolation: 'LINEAR',
 });
 assert.deepEqual(again, rotation);
+
+// Phase 1 rotation split compatibility: hoisting sin(halfTheta) must preserve division order
+// on nearly tied SLERP split errors.
+{
+  const a = 37e-4;
+  const angles = [a, a + 0.103, a + 0.203, a + 0.3];
+  const tieValues = angles.flatMap((angle) => quatAxisAngle([0, 1, 0], angle));
+  assert.deepEqual(
+    decimateLinearSamples('rotation', {
+      times: [0, 1, 2, 3],
+      values: tieValues,
+      componentCount: 4,
+    }),
+    [0, 2, 3],
+    'nearly tied SLERP split must preserve Phase 1 retained indices [0, 2, 3]',
+  );
+}

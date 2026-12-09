@@ -1,5 +1,3 @@
-import type { Quat } from '../../../../animation/contract';
-import { dotQuat, slerpQuat as slerpUnitQuat } from '../../../../animation/quat';
 import type { TransformChannelProperty } from '../../../../model/motion';
 
 /**
@@ -36,7 +34,7 @@ interface QuatSpan {
   readonly bw: number;
   readonly linear: boolean;
   readonly halfTheta: number;
-  readonly invSinHalf: number;
+  readonly sinHalf: number;
 }
 
 const decimationTolerance = (property: TransformChannelProperty): number =>
@@ -45,38 +43,6 @@ const decimationTolerance = (property: TransformChannelProperty): number =>
     : property === 'position'
       ? TRANSLATION_ERROR
       : SCALE_ERROR;
-
-const asQuat = (value: readonly number[]): Quat => [
-  value[0] ?? 0,
-  value[1] ?? 0,
-  value[2] ?? 0,
-  value[3] ?? 1,
-];
-
-/** Geodesic angle in radians between two unit quaternions, independent of hemisphere. */
-export const quatAngle = (left: readonly number[], right: readonly number[]): number =>
-  2 * Math.acos(Math.min(1, Math.abs(dotQuat(asQuat(left), asQuat(right)))));
-
-const maxComponentDelta = (left: readonly number[], right: readonly number[]): number =>
-  left.reduce((error, component, index) => Math.max(error, Math.abs(component - right[index]!)), 0);
-
-/** Distance between two samples: radians for rotations, max component delta otherwise. */
-export const sampleDistance = (
-  property: TransformChannelProperty,
-  left: readonly number[],
-  right: readonly number[],
-): number => (property === 'rotation' ? quatAngle(left, right) : maxComponentDelta(left, right));
-
-/** Value glTF playback reconstructs between two retained keys (SLERP or LERP). */
-export const interpolateSample = (
-  property: TransformChannelProperty,
-  left: readonly number[],
-  right: readonly number[],
-  alpha: number,
-): number[] =>
-  property === 'rotation'
-    ? [...slerpUnitQuat(asQuat(left), asQuat(right), alpha)]
-    : left.map((component, index) => component + (right[index]! - component) * alpha);
 
 const quatAngleAt = (values: readonly number[], left: number, right: number): number => {
   const l = left * 4;
@@ -115,8 +81,8 @@ const buildQuatSpan = (values: readonly number[], start: number, end: number): Q
   const cosHalf = Math.min(1, Math.max(-1, dot));
   const linear = cosHalf > SLERP_LINEAR_THRESHOLD;
   const halfTheta = linear ? 0 : Math.acos(cosHalf);
-  const invSinHalf = linear ? 0 : 1 / Math.sin(halfTheta);
-  return { ax, ay, az, aw, bx, by, bz, bw, linear, halfTheta, invSinHalf };
+  const sinHalf = linear ? 0 : Math.sin(halfTheta);
+  return { ax, ay, az, aw, bx, by, bz, bw, linear, halfTheta, sinHalf };
 };
 
 const quatSpanError = (
@@ -135,8 +101,8 @@ const quatSpanError = (
     pz = span.az + alpha * (span.bz - span.az);
     pw = span.aw + alpha * (span.bw - span.aw);
   } else {
-    const wa = Math.sin((1 - alpha) * span.halfTheta) * span.invSinHalf;
-    const wb = Math.sin(alpha * span.halfTheta) * span.invSinHalf;
+    const wa = Math.sin((1 - alpha) * span.halfTheta) / span.sinHalf;
+    const wb = Math.sin(alpha * span.halfTheta) / span.sinHalf;
     px = wa * span.ax + wb * span.bx;
     py = wa * span.ay + wb * span.by;
     pz = wa * span.az + wb * span.bz;
@@ -163,12 +129,8 @@ const findVec3SplitIndex = (
   const duration = times[end]! - t0;
   const s = start * 3;
   const e = end * 3;
-  const lx = values[s]!;
-  const ly = values[s + 1]!;
-  const lz = values[s + 2]!;
-  const dx = values[e]! - lx;
-  const dy = values[e + 1]! - ly;
-  const dz = values[e + 2]! - lz;
+  const [lx, ly, lz] = [values[s]!, values[s + 1]!, values[s + 2]!];
+  const [dx, dy, dz] = [values[e]! - lx, values[e + 1]! - ly, values[e + 2]! - lz];
   let worstIndex = -1;
   let worstError = tolerance;
   for (let index = start + 1; index < end; index += 1) {
@@ -223,6 +185,51 @@ const findSegmentSplitIndex = (
     ? findQuatSplitIndex(samples, start, end, tolerance)
     : findVec3SplitIndex(samples, start, end, tolerance);
 
+interface Float32Buckets {
+  readonly offset: number;
+  readonly start: Int32Array;
+  readonly end: Int32Array;
+}
+
+interface FallbackContext {
+  readonly property: TransformChannelProperty;
+  readonly samples: DecimationSamples;
+  readonly tolerance: number;
+  readonly buckets: Float32Buckets;
+  readonly end: number;
+  readonly endBucketStart: number;
+}
+
+const buildFloat32Buckets = (
+  times: readonly number[],
+  segStart: number,
+  segEnd: number,
+): Float32Buckets => {
+  const len = segEnd - segStart + 1;
+  const start = new Int32Array(len);
+  const end = new Int32Array(len);
+  let runStart = 0;
+  let runF32 = Math.fround(times[segStart]!);
+  for (let i = 1; i <= len; i += 1) {
+    const f32 = i < len ? Math.fround(times[segStart + i]!) : Number.NaN;
+    if (f32 === runF32) continue;
+    const absStart = segStart + runStart;
+    const absEnd = segStart + i - 1;
+    for (let j = runStart; j < i; j += 1) {
+      start[j] = absStart;
+      end[j] = absEnd;
+    }
+    runStart = i;
+    runF32 = f32;
+  }
+  return { offset: segStart, start, end };
+};
+
+const clampedAlpha = (time: number, t0: number, duration: number): number => {
+  const raw = (time - t0) / duration;
+  return raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+};
+
 const isValidVec3Segment = (
   samples: DecimationSamples,
   start: number,
@@ -230,18 +237,15 @@ const isValidVec3Segment = (
   tolerance: number,
 ): boolean => {
   const { times, values } = samples;
-  const t0 = times[start]!;
-  const duration = times[end]! - t0;
+  const t0 = Math.fround(times[start]!);
+  const duration = Math.fround(times[end]!) - t0;
+  if (!(duration > 0)) return false;
   const s = start * 3;
   const e = end * 3;
-  const lx = values[s]!;
-  const ly = values[s + 1]!;
-  const lz = values[s + 2]!;
-  const dx = values[e]! - lx;
-  const dy = values[e + 1]! - ly;
-  const dz = values[e + 2]! - lz;
+  const [lx, ly, lz] = [values[s]!, values[s + 1]!, values[s + 2]!];
+  const [dx, dy, dz] = [values[e]! - lx, values[e + 1]! - ly, values[e + 2]! - lz];
   for (let index = start + 1; index < end; index += 1) {
-    const alpha = duration <= Number.EPSILON ? 0 : (times[index]! - t0) / duration;
+    const alpha = clampedAlpha(times[index]!, t0, duration);
     const o = index * 3;
     const error = Math.max(
       Math.abs(values[o]! - (lx + dx * alpha)),
@@ -260,12 +264,13 @@ const isValidQuatSegment = (
   tolerance: number,
 ): boolean => {
   const { times, values } = samples;
+  const t0 = Math.fround(times[start]!);
+  const duration = Math.fround(times[end]!) - t0;
+  if (!(duration > 0)) return false;
   if (quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS) return false;
-  const t0 = times[start]!;
-  const duration = times[end]! - t0;
   const span = buildQuatSpan(values, start, end);
   for (let index = start + 1; index < end; index += 1) {
-    const alpha = duration <= Number.EPSILON ? 0 : (times[index]! - t0) / duration;
+    const alpha = clampedAlpha(times[index]!, t0, duration);
     if (!(quatSpanError(span, values, index, alpha) <= tolerance)) return false;
   }
   return true;
@@ -278,30 +283,36 @@ const isValidSegment = (
   end: number,
   tolerance: number,
 ): boolean => {
+  if (!(Math.fround(samples.times[end]!) > Math.fround(samples.times[start]!))) return false;
   if (end - start <= 1) return true;
   return property === 'rotation'
     ? isValidQuatSegment(samples, start, end, tolerance)
     : isValidVec3Segment(samples, start, end, tolerance);
 };
 
-const findGreedyStepEnd = (
-  property: TransformChannelProperty,
-  samples: DecimationSamples,
-  cur: number,
-  end: number,
-  tolerance: number,
-): number => {
-  let lo = cur + 2;
-  let step = 4;
-  while (cur + step <= end && isValidSegment(property, samples, cur, cur + step, tolerance)) {
+const findGreedyStepEnd = (ctx: FallbackContext, cur: number, initialLo: number): number => {
+  const { property, samples, tolerance, end } = ctx;
+  const maxInterior = ctx.endBucketStart - 1;
+  let lo = initialLo;
+  let step = Math.max(4, (initialLo - cur) * 2);
+  while (
+    cur + step <= maxInterior &&
+    isValidSegment(property, samples, cur, cur + step, tolerance)
+  ) {
     lo = cur + step;
     step *= 2;
   }
-  if (lo >= end) return end;
-  let hi = Math.min(end, cur + step);
-  if (hi === end && isValidSegment(property, samples, cur, end, tolerance)) {
-    return end;
+  if (
+    lo < maxInterior &&
+    cur + step > maxInterior &&
+    isValidSegment(property, samples, cur, maxInterior, tolerance)
+  ) {
+    lo = maxInterior;
   }
+  if (lo >= maxInterior) {
+    return isValidSegment(property, samples, cur, end, tolerance) ? end : maxInterior;
+  }
+  let hi = Math.min(maxInterior, cur + step);
   while (lo + 1 < hi) {
     const mid = (lo + hi) >> 1;
     if (isValidSegment(property, samples, cur, mid, tolerance)) {
@@ -313,33 +324,27 @@ const findGreedyStepEnd = (
   return lo;
 };
 
-const guardFloat32Bucket = (
-  property: TransformChannelProperty,
-  samples: DecimationSamples,
-  start: number,
-  end: number,
-  cur: number,
-  lo: number,
-  tolerance: number,
-): number => {
+const selectFallbackEnd = (ctx: FallbackContext, cur: number, minNext: number): number => {
+  const { property, samples, tolerance, end } = ctx;
+  const maxInterior = ctx.endBucketStart - 1;
+  if (minNext === maxInterior) {
+    return isValidSegment(property, samples, cur, end, tolerance) ? end : minNext;
+  }
+  if (!isValidSegment(property, samples, cur, minNext + 1, tolerance)) return minNext;
+  return findGreedyStepEnd(ctx, cur, minNext + 1);
+};
+
+const guardFloat32Bucket = (ctx: FallbackContext, cur: number, lo: number): number => {
+  const { property, samples, tolerance, buckets, end, endBucketStart } = ctx;
   if (lo >= end) return lo;
-  const { times } = samples;
-  const f32 = Math.fround(times[lo]!);
-  if (f32 !== Math.fround(times[lo + 1]!)) return lo;
-  let bStart = lo;
-  while (bStart > start && Math.fround(times[bStart - 1]!) === f32) {
-    bStart -= 1;
-  }
-  let bEnd = lo + 1;
-  while (bEnd < end && Math.fround(times[bEnd + 1]!) === f32) {
-    bEnd += 1;
-  }
-  const mustBackUp = bEnd === end || !isValidSegment(property, samples, lo, bEnd + 1, tolerance);
-  if (
-    mustBackUp &&
-    bStart - 1 > cur &&
-    isValidSegment(property, samples, cur, bStart - 1, tolerance)
-  ) {
+  const idx = lo - buckets.offset;
+  const bStart = buckets.start[idx]!;
+  const bEnd = buckets.end[idx]!;
+  if (bStart === bEnd) return lo;
+  const escape = bEnd + 1 >= endBucketStart ? end : bEnd + 1;
+  if (isValidSegment(property, samples, lo, escape, tolerance)) return lo;
+  if (isValidSegment(property, samples, cur, escape, tolerance)) return escape;
+  if (bStart - 1 > cur && isValidSegment(property, samples, cur, bStart - 1, tolerance)) {
     return bStart - 1;
   }
   return lo;
@@ -353,15 +358,21 @@ const decimateFallbackSegment = (
   tolerance: number,
   retained: Uint8Array,
 ): void => {
+  if (!(Math.fround(samples.times[end]!) > Math.fround(samples.times[start]!))) return;
+  const buckets = buildFloat32Buckets(samples.times, start, end);
+  const endBucketStart = buckets.start[end - start]!;
+  const ctx: FallbackContext = { property, samples, tolerance, buckets, end, endBucketStart };
   let cur = start;
-  while (cur + 1 < end) {
-    if (!isValidSegment(property, samples, cur, cur + 2, tolerance)) {
-      retained[cur + 1] = 1;
-      cur += 1;
+  while (cur < end) {
+    const minNext = buckets.end[cur - start]! + 1;
+    if (minNext >= endBucketStart) break;
+    if (!isValidSegment(property, samples, cur, minNext, tolerance)) {
+      retained[minNext] = 1;
+      cur = minNext;
       continue;
     }
-    const rawLo = findGreedyStepEnd(property, samples, cur, end, tolerance);
-    const next = guardFloat32Bucket(property, samples, start, end, cur, rawLo, tolerance);
+    const rawLo = selectFallbackEnd(ctx, cur, minNext);
+    const next = guardFloat32Bucket(ctx, cur, rawLo);
     retained[next] = 1;
     cur = next;
   }
