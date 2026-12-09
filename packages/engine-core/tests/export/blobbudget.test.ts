@@ -12,6 +12,12 @@ import { exportProject } from './fixture';
 declare global {
   // The engine test harness waits for asynchronous module fixtures.
   var __ashfoxEngineTestPromises: Promise<void>[] | undefined;
+  interface SharedArrayBuffer {
+    grow(newByteLength: number): void;
+  }
+  interface SharedArrayBufferConstructor {
+    new (byteLength: number, options?: { maxByteLength: number }): SharedArrayBuffer;
+  }
 }
 
 const MIB = 1024 * 1024;
@@ -56,7 +62,7 @@ interface AllocationProbe {
 }
 
 /** Observes snapshot allocations and per-byte key enumeration while validation runs. */
-const observe = (action: () => void): AllocationProbe => {
+const observe = (action: () => void, onSnapshot?: () => void): AllocationProbe => {
   const probe: AllocationProbe = { snapshots: [], keyScans: 0 };
   const NativeBytes = globalThis.Uint8Array;
   const natives = {
@@ -72,7 +78,10 @@ const observe = (action: () => void): AllocationProbe => {
     };
   globalThis.Uint8Array = new Proxy(NativeBytes, {
     construct(target, args, newTarget): object {
-      if (typeof args[0] === 'number') probe.snapshots.push(args[0]);
+      if (typeof args[0] === 'number') {
+        probe.snapshots.push(args[0]);
+        onSnapshot?.();
+      }
       return Reflect.construct(
         target,
         args,
@@ -196,10 +205,37 @@ const testAggregateLimit = async (): Promise<void> => {
   );
 };
 
+const testGrowingSharedView = (): void => {
+  const shared = new SharedArrayBuffer(4, { maxByteLength: 8 });
+  const bytes = new Uint8Array(shared);
+  bytes.set([0x89, 0x50, 0x4e, 0x47]);
+  const texture = textureWith('growing', { byteLength: 4 });
+  const budget = { remainingBytes: EXPORT_LIMIT };
+  let grew = false;
+  const probe = observe(
+    () => {
+      assert.throws(
+        () => validateResolvedTexture(texture, png(bytes), budget),
+        failsWith('blob.invalid_bytes', 'growing'),
+      );
+    },
+    () => {
+      if (!grew) {
+        grew = true;
+        shared.grow(8);
+      }
+    },
+  );
+  assert.equal(grew, true, 'The test must grow the SharedArrayBuffer before copying.');
+  assert.deepEqual(probe, { snapshots: [4], keyScans: 0 });
+  assert.equal(budget.remainingBytes, EXPORT_LIMIT, 'A failed snapshot must refund its budget.');
+};
+
 const run = async (): Promise<void> => {
   testLargeSnapshot();
   testExtraFieldIsDropped();
   testRejectsBeforeSnapshot();
+  testGrowingSharedView();
   await testConcurrentPayloads();
   await testAggregateLimit();
   console.log('resolved texture byte budgets ok');

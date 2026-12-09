@@ -173,6 +173,28 @@ const verifiedResolvedBlobs = new WeakMap<ResolvedBlob, string>();
 const resolvedAuthorityKey = (texture: TextureAsset): string =>
   `${texture.id}\u0000${texture.source.contentType}\u0000${texture.source.byteLength ?? ''}\u0000${texture.source.contentHash}`;
 
+const copySnapshotBytes = (
+  texture: TextureAsset,
+  source: Uint8Array,
+  byteLength: number,
+  budget: TextureByteBudget,
+): Uint8Array => {
+  const bytes = new Uint8Array(byteLength);
+  try {
+    // The intrinsic copy never consults caller iterators, accessors or species.
+    setBytes.call(bytes, source);
+  } catch {
+    budget.remainingBytes += byteLength;
+    throw new BlobResolutionError(
+      'blob.invalid_bytes',
+      texture.id,
+      texture.source,
+      `Resolved texture "${texture.id}" could not be snapshotted as exact dense bytes.`,
+    );
+  }
+  return bytes;
+};
+
 export const validateResolvedTexture = (
   texture: TextureAsset,
   resolved: ResolvedBlob,
@@ -190,9 +212,7 @@ export const validateResolvedTexture = (
   }
   const contentType = requireContentType(texture, typeDescriptor.value);
   reserveTextureBytes(texture, byteLength, budget);
-  const bytes = new Uint8Array(byteLength);
-  // The intrinsic copy never consults caller iterators, accessors or species.
-  setBytes.call(bytes, bytesDescriptor.value);
+  const bytes = copySnapshotBytes(texture, bytesDescriptor.value, byteLength, budget);
   assertContentHash(texture, bytes);
   const sealed = Object.freeze({ bytes, contentType });
   verifiedResolvedBlobs.set(sealed, resolvedAuthorityKey(texture));
