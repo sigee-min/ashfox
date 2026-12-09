@@ -49,9 +49,9 @@ world z3_snap_probe {
   import "../structures/trees/silver_birch.ashfox" as silver_birch;
   terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter birches { asset = birch_tree; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter birches { asset = silver_birch; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter rocks { asset = granite_boulder; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter logs { asset = fallen_log; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
 }`;
@@ -99,7 +99,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   // Straddling X=0 seam (between c_0_0 & c_1_0) across all 4 cardinal rotations:
   {
     scatterName: 'oak0',
-    asset: 'oak_tree',
+    asset: 'english_oak',
     position: [-0.5, oak0Y, -24.5],
     rotationY: 0,
     scale: 1,
@@ -107,7 +107,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   },
   {
     scatterName: 'pine90',
-    asset: 'pine_tree',
+    asset: 'scots_pine',
     position: [0.5, pine90Y, -12.5],
     rotationY: Math.PI * 0.5,
     scale: 1,
@@ -116,7 +116,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   // Straddling Z=0 seam (between c_0_0 & c_0_1):
   {
     scatterName: 'birch180',
-    asset: 'birch_tree',
+    asset: 'silver_birch',
     position: [-20.5, birch180Y, -0.5],
     rotationY: Math.PI,
     scale: 1,
@@ -124,7 +124,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   },
   {
     scatterName: 'oak270',
-    asset: 'oak_tree',
+    asset: 'english_oak',
     position: [20.5, groundAt(20.5, 0.5), 0.5],
     rotationY: Math.PI * 1.5,
     scale: 1,
@@ -133,7 +133,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   // Straddling (0, 0) 4-chunk corner:
   {
     scatterName: 'corner_oak',
-    asset: 'oak_tree',
+    asset: 'english_oak',
     position: [-0.5, groundAt(-0.5, -0.5), -0.5],
     rotationY: 0,
     scale: 1,
@@ -179,9 +179,9 @@ const c11 = buildStampedVol(0, 0);
 // holds catalog bark, and the lowest bark of that column stands on solid ground.
 const CATALOG_BARK = new Set(TREE_BARK_BLOCKS.map((b) => resolveAnyTileLayer(b.side)));
 const trunkChecks = [
-  [c00, 'oak_tree', -1, oak0Y, -25],
-  [c10, 'pine_tree', 0, pine90Y, -13],
-  [c00, 'birch_tree', -21, birch180Y, -1],
+  [c00, 'english_oak', -1, oak0Y, -25],
+  [c10, 'scots_pine', 0, pine90Y, -13],
+  [c00, 'silver_birch', -21, birch180Y, -1],
 ] as const;
 for (const [chunk, asset, wx, wy, wz] of trunkChecks) {
   assert.ok(planTreeStamp(boundaryProd, asset, wx, wz), `${asset} resolves to a catalog plan`);
@@ -285,13 +285,13 @@ assert.equal(
   'dark open-air cell (56 < 96) directly beneath leaves must never brighten to 96',
 );
 
-// P1 regression: nature POIs (e.g. oak_tree, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
+// P1 regression: nature POIs (e.g. english_oak, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
 const poiWorldSrc = `ashfox 1
 world z3_nature_poi {
   import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
-  poi sacred_oak { asset = oak_tree; at = (8, 8); facing = east; scale = 1; }
+  poi sacred_oak { asset = english_oak; at = (8, 8); facing = east; scale = 1; }
   poi moss_rock { asset = granite_boulder; at = (-10, 10); facing = north; scale = 1; }
 }`;
 const poiProdBase = compileTestWorld(parseWorldSource(poiWorldSrc, 'z3_nature_poi.ashfox'));
@@ -342,17 +342,17 @@ const poiScratch = ensureChunkColumnScratch(null, 66 * 66);
 fillChunkColumnScratch(poiProd, -32, -32, 1, 64, poiScratch);
 const poiVol = buildChunkVoxelVolume(poiProd, poiScratch, -32, -32, 64, 1);
 const poiLv = stampWorldTrees(poiVol, poiProd, poiScratch);
-const oakPoi = poiProd.pois.find((p) => p.asset === 'oak_tree')!;
+const oakPoi = poiProd.pois.find((p) => p.asset === 'english_oak')!;
 const oakPoiY = Math.round(oakPoi.position[1]);
 assert.ok(
   CATALOG_BARK.has(
     getLayerWorld(poiVol, Math.floor(oakPoi.position[0]), oakPoiY, Math.floor(oakPoi.position[2])),
   ),
-  'nature POI oak_tree trunk must fuse directly into ChunkVoxelVolume',
+  'nature POI english_oak trunk must fuse directly into ChunkVoxelVolume',
 );
 assert.ok(
   poiLv.count >= 30,
-  `nature POI oak_tree + village_hedge must stamp leaves (got ${poiLv.count})`,
+  `nature POI english_oak + village_hedge must stamp leaves (got ${poiLv.count})`,
 );
 const hedgeIdx =
   ((-15 - poiLv.originZ + 1) * poiLv.stride + (-15 - poiLv.originX + 1)) * poiLv.height +
@@ -362,7 +362,7 @@ const poiBundle = buildWorldGltfBundle(poiProd);
 const poiDoc = parseGlbJson(poiBundle.chunks[0]!.glbBytes);
 assert.ok(
   poiDoc.materials.some((m) => m.name === 'world_leaf_block'),
-  'nature POI oak_tree chunk GLB must emit world_leaf_block material',
+  'nature POI english_oak chunk GLB must emit world_leaf_block material',
 );
 assert.equal(
   poiDoc.materials.some((m) => m.name === 'world_scatter'),

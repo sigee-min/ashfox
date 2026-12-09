@@ -53,23 +53,6 @@ export const buildBusShelter = (): VoxelGrid =>
     box(MAT.led, [11, 7, -2], [11, 15, 1]),
   ]);
 
-/** Recessed iron tree grate surround + slender urban street tree trunk & manicured crown. */
-export const buildStreetTreeGrate = (): VoxelGrid =>
-  voxels(0.14, [
-    box(MAT.iron, [-4, 0, -4], [4, 0, 4]),
-    box(MAT.soil, [-3, 0, -3], [3, 0, 3]),
-    box(MAT.iron, [0, 0, -4], [0, 0, 4]),
-    box(MAT.iron, [-4, 0, 0], [4, 0, 0]),
-    box(MAT.log, [0, 1, 0], [0, 13, 0]),
-    pair(DARK_STEEL, [1, 1, 1], [1, 4, 1]),
-    pair(DARK_STEEL, [1, 1, -1], [1, 4, -1]),
-    box(MAT.leaf, [-3, 12, -3], [3, 15, 3]),
-    box(MAT.leaf, [-4, 14, -2], [4, 17, 2]),
-    box(MAT.leaf, [-2, 14, -4], [2, 17, 4]),
-    box(MAT.paleLeaf, [-2, 18, -2], [2, 19, 2]),
-    box(MAT.paleLeaf, [-1, 20, -1], [1, 20, 1]),
-  ]);
-
 /** Illuminated sidewalk vending machine with bright beverage display front and dispensing slot. */
 export const buildVendingMachine = (): VoxelGrid =>
   voxels(0.11, [

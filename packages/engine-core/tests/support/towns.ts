@@ -1,6 +1,8 @@
+import { VILLAGE_TREE_IMPORTS } from './world';
 /** A stucco market town across a river from its outpost. */
 export const TOWN_SRC = `ashfox 1
 world medieval_town {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 43; hydrology { rivers = 1; lakes = false; } }
@@ -15,6 +17,7 @@ world medieval_town {
 /** A fortified city on rugged, unflattened ground, with a hamlet by the river. */
 export const WALLED_CITY_WORLD = `ashfox 1
 world walled_city {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/stone_chapel.ashfox" as stone_chapel;
   import "../structures/thatch_cottage.ashfox" as thatch_cottage;

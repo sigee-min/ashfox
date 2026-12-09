@@ -24,6 +24,7 @@ world aethelgard_openworld {
 
   preview vista { camera = perspective; azimuth = 232; elevation = 15; zoom = 0.72; width = 960; height = 600; }
   preview overview { camera = top; width = 512; height = 512; }
+  preview forest_canopy { camera = perspective; stage = noon; position = (23.5, 15, 180); target = (23.5, 11, 120); fov = 60; width = 960; height = 600; }
 
   terrain {
     size = 384u;

@@ -53,7 +53,7 @@ world sub_corridor {
     surface = cobble;
   }
   scatter portal_trees {
-    asset = oak_tree;
+    asset = english_oak;
     biome = [temperate_forest, temperate_grass, alpine_rock];
     density = 0.35;
     min_spacing = 4;

@@ -12,7 +12,7 @@ import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/w
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_TIERS, WORLD_VILLAGE_PLANS } from '../../src/project/world/contract';
 import { compileShowcaseWorld } from '../support/showworld';
-import { compileTestWorld } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const propCount = (prod: WorldProduct, settlement: string, kind: string): number =>
   prod.settlements.find((s) => s.name === settlement)!.village!.props.filter((p) => p.kind === kind)
@@ -113,7 +113,7 @@ const testUnknownPropIsReportedNotDrawn = (): void => {
 };
 
 const layoutOf = (tier: string, plan: string): string => {
-  const src = `ashfox 1\nworld plan_probe { ${FLAT}
+  const src = `ashfox 1\nworld plan_probe { ${VILLAGE_TREE_IMPORTS} ${FLAT}
   settlement v { at = (0, 0); radius = 44; tier = ${tier}; plan = ${plan}; flatten { blend = 8; elevation = 14; } } }`;
   const village = compileTestWorld(parseWorldSource(src, 'plan_probe.ashfox')).settlements[0]!
     .village!;

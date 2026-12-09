@@ -16,6 +16,7 @@ import { hangStreetLines } from './overhead';
 import { buildVillageFootprintMask } from './padSeal';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { DressingCtx } from './propSite';
+import type { VillageTreeScope } from './treeUse';
 import {
   dressGates,
   dressModernUrban,
@@ -70,6 +71,7 @@ const createDressingContext = (
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
   yards: readonly BuildingYard[],
+  trees: VillageTreeScope,
   allSettlements?: readonly WorldCompiledSettlement[],
 ): DressingCtx => {
   const masks = [...buildParcelMasks(village), ...laneMasks];
@@ -112,6 +114,7 @@ const createDressingContext = (
     ...createDressingClearance(village, lanes, dressingRoads(env, roads), keepClear),
     masks,
     tally: new Map(),
+    trees,
   };
 };
 
@@ -131,6 +134,7 @@ export const compileVillageDressing = (
   lanes: readonly WorldCompiledLane[],
   laneMasks: readonly WorldVillageExclusionMask[],
   roads: readonly WorldCompiledRoad[],
+  trees: VillageTreeScope,
   allSettlements?: readonly WorldCompiledSettlement[],
 ): {
   readonly props: readonly WorldVillageProp[];
@@ -138,7 +142,16 @@ export const compileVillageDressing = (
   readonly report: WorldVillagePlacementReport['props'];
 } => {
   const yards = villageYards(village);
-  const ctx = createDressingContext(village, env, lanes, laneMasks, roads, yards, allSettlements);
+  const ctx = createDressingContext(
+    village,
+    env,
+    lanes,
+    laneMasks,
+    roads,
+    yards,
+    trees,
+    allSettlements,
+  );
   if (village.entries.length > 0 || village.center !== 'none') {
     placeCenterpiece(ctx);
     dressPlaza(ctx);

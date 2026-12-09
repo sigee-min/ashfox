@@ -3,7 +3,7 @@ import { gridCellIndex, hash2d, type Xz } from './contract';
 import { signMounts } from './facade';
 import { collectUrbanIntersections, type UrbanIntersection } from './paving';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
-import { placeProp, tryMountProp, type DressingCtx, type PropPose } from './propSite';
+import { placeProp, placeTree, tryMountProp, type DressingCtx, type PropPose } from './propSite';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { anchorPoses, yardPoint, type BuildingYard } from './yardAnchors';
 import { dressStreetLamps } from './modernLamps';
@@ -17,8 +17,12 @@ import {
   type LaneSample,
 } from './modernLane';
 
-/** Boulevard kerb furniture; streetlights have their own pass in `modernLamps`. */
-const ARTERIAL_CYCLE: readonly WorldPropAsset[] = ['street_tree_grate', 'modern_bollard'];
+/** Boulevard kerb rhythm: a catalog street tree in its grate pit, then a bollard. */
+const ARTERIAL_CYCLE = ['urban_street_tree', 'modern_bollard'] as const;
+/** Trunk pit half depth: the 1x1 street tree stem sits centred in a 1.4 m grate. */
+const TREE_PIT_HALF_M = 0.7;
+/** Crown reach kept clear of each `modern_streetlight` head and its neighbours' facades. */
+const STREET_CROWN_M = 2.5;
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const CROSSWALK_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
@@ -151,29 +155,46 @@ const dressMidBlockBusStop = (
   return false;
 };
 
+const clearOfLamps = (lamps: readonly Xz[], [x, z]: Xz): boolean =>
+  lamps.every(([lx, lz]) => Math.hypot(lx - x, lz - z) >= STREET_CROWN_M);
+
+/** Plants a catalog `urban_street_tree` in a kerbside grate pit, its crown clear of every lamp. */
+const plantStreetTree = (
+  ctx: DressingCtx,
+  id: string,
+  poses: readonly PropPose[],
+  lamps: readonly Xz[],
+): void => {
+  const spots = poses.map((p) => p.at).filter((at) => clearOfLamps(lamps, at));
+  const req = { id, asset: 'urban_street_tree', crownM: STREET_CROWN_M, optional: true } as const;
+  const placed = placeTree(ctx, req, spots);
+  if (placed) stampTreeGrateSurface(ctx, placed);
+};
+
 const dressArterialCurbPair = (
   ctx: DressingCtx,
   laneWidth: number,
   sample: LaneSample,
   idx: number,
   seqStart: number,
+  lamps: readonly Xz[],
 ): number => {
   let seq = seqStart;
   for (const side of [1, -1] as const) {
     const asset = ARTERIAL_CYCLE[(idx + (side > 0 ? 0 : 1)) % ARTERIAL_CYCLE.length]!;
-    const halfDepth = propSpecOf(asset).half[1];
     seq += 1;
-    const placed = placeProp(
-      ctx,
-      { id: `arterial_${asset}_${seq}`, asset, optional: true },
-      curbPoses(sample, laneWidth, halfDepth, side),
-    );
-    if (placed && asset === 'street_tree_grate') stampTreeGrateSurface(ctx, placed.at);
+    const id = `arterial_${asset}_${seq}`;
+    if (asset === 'urban_street_tree') {
+      plantStreetTree(ctx, id, curbPoses(sample, laneWidth, TREE_PIT_HALF_M, side), lamps);
+      continue;
+    }
+    const poses = curbPoses(sample, laneWidth, propSpecOf(asset).half[1], side);
+    placeProp(ctx, { id, asset, optional: true }, poses);
   }
   return seq;
 };
 
-/** Alternating street trees in grates and bollards, a mid-block bus shelter, and trash bins. */
+/** Alternating catalog street trees in grates and bollards, a mid-block bus shelter, and bins. */
 const dressArterialBoulevards = (
   ctx: DressingCtx,
   intersections: readonly UrbanIntersection[],
@@ -182,6 +203,9 @@ const dressArterialBoulevards = (
     ctx.village.dressing === 'high' ? 4.8 : ctx.village.dressing === 'medium' ? 5.8 : 8.5;
   let seq = 0;
   let busSeq = 0;
+  const lamps = ctx.props
+    .filter((p) => p.asset === 'modern_streetlight')
+    .map((p): Xz => [p.position[0], p.position[2]]);
   for (const lane of ctx.lanes.filter(isArterialLane)) {
     const samples = sampleLanePoints(lane, stepM);
     let placedBus = ctx.village.dressing === 'low';
@@ -196,7 +220,7 @@ const dressArterialBoulevards = (
         placedBus = true;
         continue;
       }
-      seq = dressArterialCurbPair(ctx, lane.width, sample, idx, seq);
+      seq = dressArterialCurbPair(ctx, lane.width, sample, idx, seq, lamps);
     }
   }
 };

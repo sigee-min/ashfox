@@ -10,10 +10,11 @@ import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/p
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
 import { assertWindingMatchesNormals } from '../support/winding';
 import { TOWN_SRC } from '../support/towns';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
 const RURAL_SRC = `ashfox 1
 world rural_hamlet {
+${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 21; hydrology { rivers = 1; lakes = false; } }
   region valley { landform = continent; at = (0, 0); radius = 62; elevation = 44; climate = temperate; blend = 18; }
   region north_ridge { landform = ridged_spire; at = (0, -48); radius = 28; elevation = 72; climate = temperate; blend = 14; }
@@ -24,6 +25,7 @@ world rural_hamlet {
 
 const CITADEL_SRC = `ashfox 1
 world stone_citadel {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/stone_chapel.ashfox" as stone_chapel;
   import "../structures/thatch_cottage.ashfox" as thatch_cottage;
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 65; hydrology { rivers = 0; lakes = false; } }
@@ -36,6 +38,7 @@ world stone_citadel {
 
 const MODERN_SRC = `ashfox 1
 world metro_grid {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/timber_house.ashfox" as timber_house;
   terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
@@ -133,6 +136,7 @@ const testModernUrban = (): void => {
 const testBridgeFlood = (): void => {
   const src = `ashfox 1
 world flood_bridge_probe {
+${VILLAGE_TREE_IMPORTS}
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 99; hydrology { rivers = 1; lakes = true; } }
   region ridge { landform = continent; at = (0, 0); radius = 118; elevation = 50; climate = temperate; blend = 22; }
   region spire { landform = ridged_spire; at = (0, -80); radius = 40; elevation = 86; climate = temperate; blend = 16; }
@@ -195,6 +199,7 @@ const testLodColliders = (): void => {
 
 const RIVER_RELOC_SRC = `ashfox 1
 world river_civil {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   terrain { size = 256u; chunk_size = 64u; sea_level = 0; seed = 77; hydrology { rivers = 4; lakes = false; } }
   region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
@@ -340,6 +345,7 @@ const testBridgeArrayUvsAndGeometry = (): void => {
 
 const DIAG_SLOPE_SRC = `ashfox 1
 world diag_slab_probe {
+${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 31; hydrology { rivers = 0; lakes = false; } }
   region valley { landform = continent; at = (-32, -32); radius = 78; elevation = 12; climate = temperate; blend = 16; }
   region hill { landform = ridged_spire; at = (36, 36); radius = 44; elevation = 42; climate = temperate; blend = 18; }

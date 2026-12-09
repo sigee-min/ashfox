@@ -16,7 +16,7 @@ import {
   loadShowcaseWorkspaceCached,
   loadStdLibsCached,
 } from '../support/showcasecache';
-import { compileTestWorld } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 const SHOWCASE_NAMES = ['frostspire_basin', 'thornhold_basin', 'aethelgard_openworld'] as const;
 const CARDINAL_DEGS = new Set([0, 90, 180, 270]);
@@ -24,6 +24,7 @@ const VALID_SHAPES = new Set(['full', 'stair', 'slab', 'wall', 'fence', 'lantern
 
 const HILL_RIVER_SYNTH = `ashfox 1
 world z3_hill_river_probe {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/timber_house.ashfox" as timber_house;

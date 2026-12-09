@@ -15,12 +15,14 @@ import {
 } from '../footprint';
 import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
+import { TREE_SPECIES_META, type TreeSpeciesId } from '../treeCatalog';
 import { expandBounds, pointBounds, type createDressingClearance } from './clearance';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingAt, isUnbuiltGround } from './shell';
+import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
 /** Where a prop may stand: `ground` keeps off paving, `paved` may use the plaza, `center` owns it. */
 type PropZone = 'ground' | 'paved' | 'center';
@@ -45,8 +47,8 @@ interface PropRequest {
 }
 
 interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional'> {
-  readonly asset: string;
-  /** Clear metres between the trunk and any roof. */
+  readonly asset: TreeSpeciesId;
+  /** Clear metres between the trunk and any roof; defaults to half the species' least spread. */
   readonly crownM?: number;
 }
 
@@ -60,6 +62,7 @@ export interface DressingCtx {
   readonly props: readonly WorldVillageProp[];
   readonly masks: WorldVillageExclusionMask[];
   readonly tally: Map<string, { requested: number; placed: number }>;
+  readonly trees: VillageTreeScope;
 }
 
 const PROP_GAP_M = 0.1;
@@ -67,7 +70,6 @@ const JOINT_GAP_M = -0.09;
 const WALL_GAP_M = 0.22;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
-const CANOPY_M = 3;
 const TREE_SPACING_M = 4;
 
 interface GridCellHit {
@@ -468,9 +470,11 @@ export const placePlant = (
   }
 };
 
-/** Plants a tree whose crown clears every roof and neighbouring crown. */
+/** Plants a catalog tree whose crown clears every roof and neighbouring crown. */
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
-  const { id, asset, zone = 'ground', crownM = CANOPY_M } = req;
+  assertVillageTree(ctx.village, ctx.trees, req.asset);
+  const { id, asset, zone = 'ground' } = req;
+  const crownM = req.crownM ?? TREE_SPECIES_META[asset].minSpreadM / 2;
   for (const [sx, sz] of spots) {
     const [x, z] = [Math.floor(sx) + 0.5, Math.floor(sz) + 0.5];
     const box: PlacementBox = {

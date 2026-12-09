@@ -15,7 +15,7 @@ import {
 import { LEAF_SPECIES_UV_RECTS } from '../../src/export/targets/gltf/world/worldLeafTex';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
 
 const validator = require('gltf-validator') as {
@@ -155,9 +155,9 @@ world scatter_tex_forest {
   import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
   terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = -20; seed = 42; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 18; climate = temperate; blend = 10; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.55; min_spacing = 6; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.55; min_spacing = 6; }
-  scatter birches { asset = birch_tree; biome = any; density = 0.55; min_spacing = 6; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.55; min_spacing = 6; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.55; min_spacing = 6; }
+  scatter birches { asset = silver_birch; biome = any; density = 0.55; min_spacing = 6; }
   scatter palms { asset = savanna_cypress; biome = any; density = 0.55; min_spacing = 6; }
   scatter dead { asset = alpine_snag; biome = any; density = 0.25; min_spacing = 6; }
   scatter shrubs { asset = berry_shrub; biome = any; density = 0.35; min_spacing = 5; }
@@ -166,6 +166,7 @@ world scatter_tex_forest {
 
 const VILLAGE_WORLD = `ashfox 1
 world scatter_tex_village {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/timber_house.ashfox" as timber_house;

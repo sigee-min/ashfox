@@ -132,6 +132,17 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'LAMP_REACH_M',
   'STREET_LAMPS',
   'isLit',
+  // #345 village tree aliases (dressing plants catalog species ids) and the micro-voxel street tree
+  'assetAliases',
+  'oak_tree',
+  'grand_oak_tree',
+  'pine_tree',
+  'birch_tree',
+  'apple_tree',
+  'pear_tree',
+  'grand_linden_tree',
+  'buildStreetTreeGrate',
+  'street_tree_grate',
   // #01-#90 DSL, core, exporter, SDK, viewer & site hard-cut tokens
   'parseTopPlaceStmt',
   'parsePlacementStmt',

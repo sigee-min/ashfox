@@ -16,6 +16,7 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import { compileVillageDressing, reseatVillageProps } from './dressing';
+import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
 import { buildLotColliders } from './lotColliders';
@@ -142,6 +143,7 @@ export const finalizeCivilSettlements = (
   planned: ReadonlyMap<string, PlannedVillage>,
   env: VillageTerrainEnv,
   roads: readonly WorldCompiledRoad[],
+  trees: VillageTreeScope,
 ): readonly WorldCompiledSettlement[] =>
   settlements.map((s) => {
     const plan = planned.get(s.name);
@@ -156,6 +158,7 @@ export const finalizeCivilSettlements = (
       s.village.lanes,
       s.village.exclusionMasks,
       roads,
+      trees,
       settlements,
     );
     return {

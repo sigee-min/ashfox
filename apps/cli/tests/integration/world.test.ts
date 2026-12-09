@@ -129,7 +129,7 @@ world greenvale {
     style = arch;
   }
   scatter pines {
-    asset = pine_tree;
+    asset = scots_pine;
     biome = [temperate_forest, temperate_grass];
     density = 0.08;
     min_spacing = 8;

@@ -33,7 +33,7 @@ import {
 } from './village';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
-import { assertWorldTreeImports } from './treeImports';
+import { assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 
 const buildHeightfield = (
@@ -246,6 +246,7 @@ const compileSettlementAndRoadPass = (
     villages.planned,
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
+    { available: importedTreeSpecies(inputs.trees ?? {}), file: inputs.file },
   );
   const boulevards = compileBoulevards(source, env, villages.planned);
   return {

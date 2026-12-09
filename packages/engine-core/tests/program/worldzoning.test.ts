@@ -18,7 +18,7 @@ import { buildChunkFloraMesh } from '../../src/export/targets/gltf/world/worldFl
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import type { StructureRole } from '../../src/project/structure/contract';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
 
 const SHOWCASE_STRUCTS: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -153,12 +153,12 @@ for (const file of [
 
 const noAvoidSrc = `ashfox 1
 world zoning_noavoid {
-  import "../structures/trees/english_oak.ashfox" as english_oak;
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.25; }
   settlement test_hamlet { at = (0, 0); plan = plaza_ring; center = well; buildings { tavern as inn; } }
-  scatter unguarded { asset = oak_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
+  scatter unguarded { asset = english_oak; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
 }`;
 const noAvoidUnit = parseWorldSource(noAvoidSrc, 'noavoid.ashfox');
 assertZoningClean(compileTestWorld(noAvoidUnit, { tavern: [14, 16, 12] }), 'noavoid');

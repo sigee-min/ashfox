@@ -5,7 +5,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { generateRuntimeSdk } from '../../src/sdk';
-import { compileTestWorld } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 // Regression (#R4-12/#R4-19/#R4-13/#R4-20/#R4-21): settlement footprints were hand-typed boxes
 // never checked against the structure, rotated by facing, or tested for overlap; roads routed
@@ -19,10 +19,15 @@ const failsWith = (code: string, pointer?: string) => (error: unknown) => {
   return loc !== undefined && `line:${loc.line}:${loc.column}` === pointer;
 };
 
-const world = (body: string, imports = 'import "../structures/hall.ashfox" as hall;'): string =>
+const world = (
+  body: string,
+  imports = 'import "../structures/hall.ashfox" as hall;',
+  trees = VILLAGE_TREE_IMPORTS,
+): string =>
   `ashfox 1
 world settle_probe {
   ${imports}
+${trees}
   terrain { size = 128u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 60; elevation = 30; climate = temperate; blend = 12; }
 ${body}
@@ -96,7 +101,7 @@ assert.throws(
       ),
       HALL,
     ),
-  failsWith('world.layout', 'line:10:7'),
+  failsWith('world.layout', 'line:15:7'),
 );
 
 // Roads end at the settlement pad edge and never cross a structure footprint.
@@ -130,7 +135,7 @@ for (const p of road.points) {
 // Every authored coordinate is bounds-checked with its own span.
 assert.throws(
   () => parseWorldSource(world('poi lost { asset = crate; at = (300, 0); }', ''), 'w.ashfox'),
-  failsWith('world.bounds', 'line:6:1'),
+  failsWith('world.bounds', 'line:11:1'),
 );
 assert.throws(
   () =>
@@ -189,7 +194,9 @@ const compiled = compileDirectoryWorkspace(wsCfg, [
   {
     path: 'assets/worlds/settle_probe.ashfox',
     source: world(
-      'settlement s { at = (0, 0); radius = 10; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
+      'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
+      undefined,
+      '',
     ),
   },
 ]);

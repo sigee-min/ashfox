@@ -39,9 +39,9 @@ const expectImportFailure = (label: string, source: string, fragments: readonly 
   );
 };
 
-// A species alias or id without its species import names the missing import.
-expectImportFailure('alias without import', treeWorld([], SCATTER('pine_tree')), [
-  'scatter grove asset pine_tree',
+// A species id without its species import names the missing import.
+expectImportFailure('species without import', treeWorld([], SCATTER('scots_pine')), [
+  'scatter grove asset scots_pine',
   'import "../structures/trees/scots_pine.ashfox" as scots_pine',
   'scots_pine not imported',
 ]);
@@ -51,10 +51,24 @@ expectImportFailure(
   ['silver_birch not imported'],
 );
 expectImportFailure(
-  'poi alias without import',
-  treeWorld([], '  poi old_oak { asset = oak_tree; at = (4, 4); }'),
-  ['poi old_oak asset oak_tree', 'english_oak not imported'],
+  'poi species without import',
+  treeWorld([], '  poi old_oak { asset = english_oak; at = (4, 4); }'),
+  ['poi old_oak asset english_oak', 'english_oak not imported'],
 );
+// The retired #344 village aliases are hard-cut: even with every species imported they fail.
+for (const alias of [
+  'oak_tree',
+  'grand_oak_tree',
+  'pine_tree',
+  'birch_tree',
+  'apple_tree',
+  'pear_tree',
+  'grand_linden_tree',
+]) {
+  expectImportFailure(`retired alias ${alias}`, treeWorld(TREE_SPECIES_IDS, SCATTER(alias)), [
+    `unknown tree asset ${alias}`,
+  ]);
+}
 // A retired or unknown `*_tree` id is never a silent marker.
 expectImportFailure('retired tree id', treeWorld(['savanna_cypress'], SCATTER('palm_tree')), [
   'unknown tree asset palm_tree',
@@ -82,7 +96,7 @@ expectImportFailure(
 // Direct compiles without a tree catalog fail the same way.
 assert.throws(
   () =>
-    compileWorld(parseWorldSource(treeWorld(['scots_pine'], SCATTER('pine_tree')), 'g.ashfox'), {
+    compileWorld(parseWorldSource(treeWorld(['scots_pine'], SCATTER('scots_pine')), 'g.ashfox'), {
       structures: new Map(),
       file: 'g.ashfox',
     }),
@@ -93,7 +107,7 @@ assert.throws(
 const unit = parseWorldSource(
   treeWorld(
     ['scots_pine', 'english_oak'],
-    `${SCATTER('pine_tree')}\n  poi old_oak { asset = oak_tree; at = (4, 4); }`,
+    `${SCATTER('scots_pine')}\n  poi old_oak { asset = english_oak; at = (4, 4); }`,
   ),
   'tree_gate.ashfox',
 );
@@ -101,8 +115,8 @@ assert.deepEqual(Object.keys(testWorldTrees(unit)).sort(), ['english_oak', 'scot
 const product = compileTestWorld(unit);
 assert.deepEqual(Object.keys(product.trees ?? {}).sort(), ['english_oak', 'scots_pine']);
 assert.ok(
-  product.scatters.some((s) => s.asset === 'pine_tree'),
-  'imported alias scatters',
+  product.scatters.some((s) => s.asset === 'scots_pine'),
+  'imported species scatters',
 );
 // Non-tree assets are untouched by the gate.
 compileTestWorld(parseWorldSource(treeWorld([], SCATTER('granite_boulder')), 'tree_gate.ashfox'));

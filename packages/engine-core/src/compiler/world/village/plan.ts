@@ -118,6 +118,7 @@ const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
         : Math.max(b.spec.safeZone, radius);
   return {
     name: b.spec.name,
+    span: b.spec.span,
     at: b.spec.at,
     radius,
     safeZone,

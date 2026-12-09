@@ -100,7 +100,7 @@ world frostspire_basin {
     scale = 1.1;
   }
   scatter pine_woods {
-    asset = pine_tree;
+    asset = scots_pine;
     biome = [temperate_forest, temperate_grass, tundra];
     density = 0.14;
     min_spacing = 7;
@@ -164,7 +164,7 @@ world bad_bridge {
 world bad_biome {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
-  scatter pines { asset = pine_tree; biome = [${guess}]; density = 0.1; }
+  scatter pines { asset = scots_pine; biome = [${guess}]; density = 0.1; }
 }`,
           'bad_biome.ashfox',
         ),
@@ -255,7 +255,7 @@ const testDeterminismAndInvariants = (): void => {
   assert.ok(a.caves[0]!.walkableCells >= 6);
   assert.equal(a.bridges.length, 1);
   assert.equal(a.pois.length, 1);
-  assert.ok(a.scatters.every((s) => s.asset === 'pine_tree' || s.asset === 'basalt_boulder'));
+  assert.ok(a.scatters.every((s) => s.asset === 'scots_pine' || s.asset === 'basalt_boulder'));
 
   const audit = evaluateWorldAudit(a);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));
@@ -309,7 +309,7 @@ world sparse_128 {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.001; min_spacing = 6; avoid = [water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.001; min_spacing = 6; avoid = [water]; }
 }`,
       'sparse.ashfox',
     ),
@@ -321,7 +321,7 @@ world dense_128 {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 128u; chunk_size = 64u; seed = 9; }
   region core { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }
-  scatter pines { asset = pine_tree; biome = any; density = 1; min_spacing = 6; avoid = [water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 1; min_spacing = 6; avoid = [water]; }
 }`,
       'dense.ashfox',
     ),
@@ -421,7 +421,7 @@ world cluster_seed_spacing {
   terrain { size = 128u; chunk_size = 64u; seed = 9; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
   scatter sparse_grove {
-    asset = oak_tree;
+    asset = english_oak;
     biome = any;
     density = 0.5;
     min_spacing = 20;
@@ -452,7 +452,7 @@ world tiny_cluster_spacing {
   terrain { size = 128u; chunk_size = 64u; seed = 11; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 0; }
   scatter micro_cluster {
-    asset = oak_tree;
+    asset = english_oak;
     biome = any;
     density = 0.25;
     min_spacing = 20;
@@ -475,7 +475,7 @@ world cluster_budget {
   terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter bounded_grove {
-    asset = oak_tree;
+    asset = english_oak;
     biome = any;
     density = 0.001;
     min_spacing = 8;

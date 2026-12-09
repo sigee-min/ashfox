@@ -9,7 +9,7 @@ world cluster_bounds {
   terrain { size = 192u; chunk_size = 64u; seed = ${seed}; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 192; elevation = 12; climate = temperate; blend = 0; }
   scatter grove {
-    asset = oak_tree;
+    asset = english_oak;
     biome = any;
     density = 0.4;
     min_spacing = ${minSpacing};

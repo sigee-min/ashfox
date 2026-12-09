@@ -87,17 +87,17 @@ const PLAZA_LAMP_RING_M = (r: number): readonly number[] => [r + 0.6, r - 0.4, r
 const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
 const GRAND_CROWN_M = 4.5;
 
-/** The old tree the village grew around, or an ordinary oak where the roofs stand too close. */
+/** The old oak or blossoming maple the village grew around, or a birch where roofs crowd it. */
 const plantGreenTree = (ctx: DressingCtx, spots: readonly Xz[]): void => {
   const [x, z] = ctx.village.plazaCenter;
-  const grand = hash2d(x, z, 577) < 0.5 ? 'grand_oak_tree' : 'grand_linden_tree';
+  const grand = hash2d(x, z, 577) < 0.5 ? 'english_oak' : 'blossom_maple';
   const req = { id: 'tree_plaza', zone: 'paved' } as const;
   const old = placeTree(
     ctx,
     { ...req, asset: grand, crownM: GRAND_CROWN_M, optional: true },
     spots,
   );
-  if (!old) placeTree(ctx, { ...req, asset: 'oak_tree' }, spots);
+  if (!old) placeTree(ctx, { ...req, asset: 'silver_birch' }, spots);
 };
 
 const pitchStalls = (ctx: DressingCtx): void => {

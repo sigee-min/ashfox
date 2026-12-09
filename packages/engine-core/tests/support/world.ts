@@ -3,7 +3,7 @@ import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import { TREE_SPECIES_IDS, type WorldSourceUnit } from '../../src/project/world/contract';
 
 import type { StructureRole } from '../../src/project/structure/contract';
-import { loadTestTreeCatalog } from './trees';
+import { VILLAGE_TREE_SPECIES, loadTestTreeCatalog } from './trees';
 
 type Size3 = readonly [number, number, number];
 
@@ -14,6 +14,11 @@ const isTreeImport = (alias: string): boolean => TREE_SPECIES_IDS.some((id) => i
 
 /** World import lines for every catalog tree species, for test worlds that stamp any of them. */
 export const ALL_TREE_IMPORTS = TREE_SPECIES_IDS.map(
+  (id) => `  import "../structures/trees/${id}.ashfox" as ${id};`,
+).join('\n');
+
+/** World import lines for the village dressing species, for settlement test worlds. */
+export const VILLAGE_TREE_IMPORTS = VILLAGE_TREE_SPECIES.map(
   (id) => `  import "../structures/trees/${id}.ashfox" as ${id};`,
 ).join('\n');
 

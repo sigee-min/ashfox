@@ -11,6 +11,7 @@ world metro_crossing {
   import "../structures/trees/english_oak.ashfox" as english_oak;
   import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
   outputs = [glb];
 
   preview day_avenue {

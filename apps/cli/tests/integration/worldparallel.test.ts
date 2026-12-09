@@ -171,7 +171,7 @@ world parallel_vale {
     facing = east;
   }
   scatter oaks {
-    asset = oak_tree;
+    asset = english_oak;
     biome = [temperate_forest, temperate_grass];
     density = 0.06;
     min_spacing = 9;

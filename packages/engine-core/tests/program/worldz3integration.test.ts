@@ -23,6 +23,7 @@ import {
 import { downsampleChunkVolume } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh, decodePrimitive, parseGlb } from './blockglb';
+import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -103,6 +104,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
 
 const Z3_WORLD_SRC = `ashfox 1
 world z3_grand_finale {
+${VILLAGE_TREE_IMPORTS}
   import "./house.ashfox" as house_voxel_test;
   terrain { size = 128u; chunk_size = 64u; seed = 77; sea_level = 0; ocean_floor = -8; hydrology { rivers = 1; lakes = false; } }
   region main_land { landform = continent; at = (0, 0); radius = 60; elevation = 48; climate = temperate; blend = 12; }
@@ -122,6 +124,7 @@ world z3_grand_finale {
 const unit = parseWorldSource(Z3_WORLD_SRC, 'z3_grand_finale.ashfox');
 const houseRef = buildTestHouseRef();
 const prod = compileWorld(unit, {
+  trees: testWorldTrees(unit),
   file: 'z3_grand_finale.ashfox',
   structures: new Map([['house_voxel_test', houseRef]]),
 });
@@ -266,6 +269,7 @@ assert.ok(
 const assertLargeChunkAndStepCoords = (): void => {
   const src128 = `ashfox 1
 world z3_chunk128 {
+${VILLAGE_TREE_IMPORTS}
   import "./house.ashfox" as house_voxel_test;
   terrain { size = 128u; chunk_size = 128u; seed = 11; sea_level = -8; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region land { landform = continent; at = (0, 0); radius = 90; elevation = 12; climate = temperate; blend = 0; }
@@ -276,7 +280,9 @@ world z3_chunk128 {
     buildings { house_voxel_test as far_house; }
   }
 }`;
-  const prod128 = compileWorld(parseWorldSource(src128, 'z3_chunk128.ashfox'), {
+  const unit128 = parseWorldSource(src128, 'z3_chunk128.ashfox');
+  const prod128 = compileWorld(unit128, {
+    trees: testWorldTrees(unit128),
     file: 'z3_chunk128.ashfox',
     structures: new Map([['house_voxel_test', houseRef]]),
   });

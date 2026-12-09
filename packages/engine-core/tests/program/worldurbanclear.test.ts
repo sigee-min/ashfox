@@ -63,6 +63,10 @@ const makeLandUse = (): WorldLandUseMask => ({
 
 const makeVillage = (overrides?: Partial<PlannedVillage>): PlannedVillage => ({
   name: 'test_urban',
+  span: {
+    start: { offset: 0, line: 1, column: 1 },
+    end: { offset: 0, line: 1, column: 1 },
+  },
   at: [0, 0],
   radius: 28,
   safeZone: 28,
@@ -116,6 +120,7 @@ const makeCtx = (opts?: {
     ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
     masks: [],
     tally: new Map(),
+    trees: { available: ['urban_street_tree'], file: 'test_urban.ashfox' },
   };
 };
 

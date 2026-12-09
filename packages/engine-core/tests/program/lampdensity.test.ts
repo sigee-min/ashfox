@@ -10,7 +10,7 @@ import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
 const village = (name: string, at: string, dressing: string) => `
   settlement ${name} {
@@ -32,6 +32,7 @@ const village = (name: string, at: string, dressing: string) => `
 
 const MEDIEVAL_SRC = `ashfox 1
 world lamp_density_probe {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/timber_house.ashfox" as timber_house;
@@ -45,6 +46,7 @@ world lamp_density_probe {
 
 const MODERN_SRC = `ashfox 1
 world urban_lamp_probe {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/timber_house.ashfox" as timber_house;
   terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 0; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
@@ -142,7 +144,7 @@ const testModernArterials = (prod: WorldProduct): void => {
   const arterial = propsOf(s, 'arterial_modern_streetlight_');
   assert.ok(arterial.length >= 8, `downtown lines its avenues (${arterial.length} lamps)`);
   assert.equal(
-    propsOf(s, 'arterial_street_tree_grate_').length > 0,
+    propsOf(s, 'arterial_urban_street_tree_').length > 0,
     true,
     'boulevard trees remain',
   );
