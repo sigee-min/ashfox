@@ -19,7 +19,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
@@ -97,7 +97,7 @@ const makeTestVolume = (
 };
 
 const testOrthogonalShellAndLosslessInteriorSplit = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
+  const compiled = sliceShowcaseWorkspaceCached({ models: ['palisade_wall', 'wall_lantern'] });
   const uniqueModel = compiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'palisade_wall',
   );
@@ -266,19 +266,21 @@ world shell_probe {
   );
 };
 
+const INTERIOR_STRUCTURES = [
+  'tavern',
+  'blacksmith',
+  'stone_chapel',
+  'watchtower',
+  'thatch_cottage',
+  'timber_house',
+  'hay_barn',
+  'dungeon_gate',
+  'mercenary_camp',
+];
+
 const testShowcaseInteriorsInGlb = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
-  for (const name of [
-    'tavern',
-    'blacksmith',
-    'stone_chapel',
-    'watchtower',
-    'thatch_cottage',
-    'timber_house',
-    'hay_barn',
-    'dungeon_gate',
-    'mercenary_camp',
-  ]) {
+  const compiled = sliceShowcaseWorkspaceCached({ structures: INTERIOR_STRUCTURES });
+  for (const name of INTERIOR_STRUCTURES) {
     const entry = compiled.products.find(
       (p) => p.kind === 'structure' && p.entry.entryName === name,
     );

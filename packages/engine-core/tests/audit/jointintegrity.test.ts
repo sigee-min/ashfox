@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace, evaluateAssetQuality } from '../../src';
-import { compileShowcaseCoreCached, loadStdLibsCached } from '../support/showcasecache';
+import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const virtualLibs = loadStdLibsCached();
-const showcaseRes = compileShowcaseCoreCached();
+const ARTICULATED_QUADRUPEDS = [
+  'red_fox',
+  'fox_scout',
+  'timber_wolf',
+  'war_horse',
+  'brown_bear',
+  'tabby_cat',
+];
+const NON_ARTICULATED = [
+  'archmage',
+  'hedge_wizard',
+  'wall_lantern',
+  'goblin_shaman',
+  'goblin_raider',
+  'abyssal_colossus',
+  'adventurer_ranger',
+  'knight_paladin',
+];
+const showcaseRes = sliceShowcaseWorkspaceCached({
+  models: [...ARTICULATED_QUADRUPEDS, ...NON_ARTICULATED],
+});
 
 const auditShowcaseEntry = (entryName: string) => {
   const prod = showcaseRes.products.find(
@@ -14,14 +34,7 @@ const auditShowcaseEntry = (entryName: string) => {
 };
 
 // 1. All 6 articulated quadruped showcase models pass articulated_joint_integrity and >= 85.
-for (const entryName of [
-  'red_fox',
-  'fox_scout',
-  'timber_wolf',
-  'war_horse',
-  'brown_bear',
-  'tabby_cat',
-]) {
+for (const entryName of ARTICULATED_QUADRUPEDS) {
   const report = auditShowcaseEntry(entryName);
   const gate = report.hardGates.find((g) => g.id === 'articulated_joint_integrity');
   assert.equal(gate?.passed, true, `${entryName} joint gate failed: ${gate?.message}`);
@@ -34,16 +47,7 @@ for (const entryName of [
 }
 
 // 2. Non-articulated creatures, bipeds, and props never false-positive.
-for (const entryName of [
-  'archmage',
-  'hedge_wizard',
-  'wall_lantern',
-  'goblin_shaman',
-  'goblin_raider',
-  'abyssal_colossus',
-  'adventurer_ranger',
-  'knight_paladin',
-]) {
+for (const entryName of NON_ARTICULATED) {
   const report = auditShowcaseEntry(entryName);
   const gate = report.hardGates.find((g) => g.id === 'articulated_joint_integrity');
   assert.equal(gate?.passed, true, `${entryName} false-positived: ${gate?.message}`);

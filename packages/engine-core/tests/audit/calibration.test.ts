@@ -6,7 +6,7 @@ import {
   type AssetQualityProfile,
   type AuditReport,
 } from '../../src';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const workspaceConfig = (): string =>
   JSON.stringify({
@@ -410,7 +410,17 @@ assert.ok(
   JSON.stringify(badProfile.diagnostics),
 );
 
-const showcaseCompiled = compileShowcaseCoreCached();
+const showcaseCompiled = sliceShowcaseWorkspaceCached({
+  models: [
+    'red_fox',
+    'goblin_raider',
+    'goblin_pyromancer',
+    'griffin_boss',
+    'archmage',
+    'arcane_staff',
+    'wall_lantern',
+  ],
+});
 const compileFile = (entryName: string) => {
   const prod = showcaseCompiled.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === entryName,

@@ -18,7 +18,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldLodRing';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { compileTestWorld } from '../support/world';
 
 interface ParsedGlbDoc {
@@ -143,8 +143,10 @@ world canonical_demo {
 };
 
 const verifyStructureRoles = (): void => {
-  const core = compileShowcaseCoreCached();
-  const sProd = core.products.find((p) => p.kind === 'structure');
+  const core = sliceShowcaseWorkspaceCached({ structures: ['alpine_snag'] });
+  const sProd = core.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'alpine_snag',
+  );
   assert.ok(sProd && sProd.kind === 'structure');
   const compiled = attachStructureLods(
     buildStructureGltf(sProd.structure).compiled,
