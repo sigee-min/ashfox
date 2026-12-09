@@ -85,6 +85,20 @@ const blitDissolveCell = (
   }
 };
 
+/** The single dissolve-atlas layout authority shared by baking and the budget preflight. */
+export const planDissolveAtlas = (cellWidth: number, cellHeight: number, frames: number) => {
+  const frameCount = Math.max(2, Math.min(24, Math.round(frames)));
+  const columns = Math.ceil(Math.sqrt(frameCount));
+  const rows = Math.ceil(frameCount / columns);
+  return {
+    frameCount,
+    columns,
+    rows,
+    atlasWidth: columns * cellWidth,
+    atlasHeight: rows * cellHeight,
+  };
+};
+
 /**
  * Pre-bake shader-free alpha-dissolve flipbook erosion atlas (8..16 frames).
  * Pixels with mask < d become alpha=0; [d, d + w_edge) glow with hot OKLCH edge color;
@@ -95,11 +109,11 @@ export const bakeDissolveFlipbook = (
   spec: VfxDissolveSpec,
   palette: VfxPalette,
 ): VfxDissolveAtlas => {
-  const frameCount = Math.max(2, Math.min(24, Math.round(spec.frames)));
-  const columns = Math.ceil(Math.sqrt(frameCount));
-  const rows = Math.ceil(frameCount / columns);
-  const atlasWidth = columns * base.width;
-  const atlasHeight = rows * base.height;
+  const { frameCount, columns, rows, atlasWidth, atlasHeight } = planDissolveAtlas(
+    base.width,
+    base.height,
+    spec.frames,
+  );
   const atlas = new Uint8Array(atlasWidth * atlasHeight * 4);
   const mask = computeMaskField(base.width, base.height, spec);
   const edgeWidth = Math.max(0.02, Math.min(0.4, spec.edgeWidth));

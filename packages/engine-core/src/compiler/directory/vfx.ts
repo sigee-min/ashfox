@@ -6,6 +6,7 @@ import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
+import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { VFX_PALETTES } from '../../vfx/presets';
@@ -322,6 +323,16 @@ export const compileDirectoryVfx = (
       );
   const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
   if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
+  const textureBudget = preflightVfxTextureBudget(recipe.elements);
+  if (textureBudget) {
+    throw new VfxInputError({
+      code: 'vfx.audit',
+      file: entryPath,
+      pointer: 'budget',
+      expected: 'texture estimate within the VFX GLB budget',
+      actual: textureBudget,
+    });
+  }
   const compiled = compileVfxRecipe(recipe);
   const audit = auditVfx(compiled);
   if (!audit.passed) {

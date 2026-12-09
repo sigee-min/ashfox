@@ -19,6 +19,7 @@ import { planVfxFlipbook } from './flipbook';
 import { resolvePaletteHex } from './oklch';
 import { simulateVoxelBurst } from './particles';
 import { buildVfxPrimitive } from './primitives';
+import { estimateVfxGlbBytes, preflightVfxTextureBudget, vfxTextureBytes } from './texBudget';
 import { synthesizeVfxTexture } from './textures';
 
 const RECIPE_KEYS = new Set([
@@ -245,8 +246,8 @@ const computeStats = (
     triangles += el.mesh.triangleCount;
     meshBytes += el.mesh.vertexCount * 20 + el.mesh.triangleCount * 6;
     textureBytes += el.dissolveAtlas
-      ? Math.round(el.dissolveAtlas.rgba.length * 0.22)
-      : Math.round(el.texture.rgba.length * 0.3);
+      ? vfxTextureBytes(el.dissolveAtlas.atlasWidth, el.dissolveAtlas.atlasHeight, true)
+      : vfxTextureBytes(el.texture.width, el.texture.height, false);
   }
   for (const burst of bursts) {
     drawCalls += burst.drawCalls;
@@ -261,7 +262,7 @@ const computeStats = (
   return Object.freeze({
     drawCalls,
     triangles,
-    estimatedGlbBytes: 512 + meshBytes + textureBytes + animBytes,
+    estimatedGlbBytes: estimateVfxGlbBytes(meshBytes, textureBytes, animBytes),
     particleCount,
     textureBytes,
   });
@@ -270,6 +271,8 @@ const computeStats = (
 /** Deterministically compile a closed `VfxRecipe` into triple-delivery `CompiledVfx` IR. */
 export const compileVfxRecipe = (recipeInput: VfxRecipe): CompiledVfx => {
   const recipe = readVfxRecipe(recipeInput);
+  const textureBudget = preflightVfxTextureBudget(recipe.elements);
+  if (textureBudget) throw new RangeError(`VFX texture budget: ${textureBudget}.`);
   const elements = Object.freeze(recipe.elements.map((el) => compileElement(el, recipe.palette)));
   const particleBursts = Object.freeze(
     recipe.emitters.map((em) => simulateVoxelBurst(em, recipe.palette, recipe)),

@@ -162,6 +162,15 @@ const evaluateSilhouetteClarity = (compiled: CompiledVfx): VfxAuditMetric => {
   };
 };
 
+/** The single estimated-GLB budget gate message, shared by the audit and the pre-bake preflight. */
+export const vfxGlbBudgetFailure = (
+  estimatedGlbBytes: number,
+  budget: VfxBudget,
+): string | undefined =>
+  estimatedGlbBytes > budget.maxEstimatedGlbBytes
+    ? `estimatedGlbBytes ${estimatedGlbBytes} exceeds max ${budget.maxEstimatedGlbBytes}`
+    : undefined;
+
 const evaluateRuntimeBudget = (
   compiled: CompiledVfx,
   budget: VfxBudget,
@@ -174,11 +183,8 @@ const evaluateRuntimeBudget = (
   if (s.triangles > budget.maxTriangles) {
     failures.push(`triangles ${s.triangles} exceeds max ${budget.maxTriangles}`);
   }
-  if (s.estimatedGlbBytes > budget.maxEstimatedGlbBytes) {
-    failures.push(
-      `estimatedGlbBytes ${s.estimatedGlbBytes} exceeds max ${budget.maxEstimatedGlbBytes}`,
-    );
-  }
+  const glbFailure = vfxGlbBudgetFailure(s.estimatedGlbBytes, budget);
+  if (glbFailure) failures.push(glbFailure);
   if (s.particleCount > budget.maxParticles) {
     failures.push(`particleCount ${s.particleCount} exceeds max ${budget.maxParticles}`);
   }

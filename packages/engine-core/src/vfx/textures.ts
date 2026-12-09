@@ -145,6 +145,14 @@ const sampleTexturePixel = (
   }
 };
 
+/** The single raster-size authority shared by synthesis and the pre-bake budget preflight. */
+export const planVfxRasterSize = (
+  spec: Pick<VfxTextureSpec, 'width' | 'height'>,
+): { readonly width: number; readonly height: number } => ({
+  width: Math.max(8, Math.min(512, Math.round(spec.width))),
+  height: Math.max(8, Math.min(512, Math.round(spec.height))),
+});
+
 /**
  * Synthesize a deterministic 8-bit soft-alpha (0..255) painterly VFX RGBA buffer
  * with straight alpha (see `encodeVfxCoverageAlpha`), as vanilla glTF viewers expect.
@@ -153,8 +161,7 @@ export const synthesizeVfxTexture = (
   spec: VfxTextureSpec,
   palette: VfxPalette,
 ): VfxTextureBuffer => {
-  const width = Math.max(8, Math.min(512, Math.round(spec.width)));
-  const height = Math.max(8, Math.min(512, Math.round(spec.height)));
+  const { width, height } = planVfxRasterSize(spec);
   const rgba = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     const v = (y + 0.5) / height;
