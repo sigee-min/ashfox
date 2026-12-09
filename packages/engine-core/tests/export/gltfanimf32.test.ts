@@ -66,10 +66,11 @@ const appendZigzag = (
   step: number,
   count: number,
   scale = 1,
+  firstSign = -1,
 ): void => {
   for (let i = 0; i < count; i += 1) {
     times.push(startT + i * step);
-    values.push((i % 2 === 0 ? -2 : 2) * scale, 0, 0);
+    values.push((i % 2 === 0 ? 2 * firstSign : -2 * firstSign) * scale, 0, 0);
   }
 };
 
@@ -111,10 +112,10 @@ const CLUSTER_TIMES = [
   511.9999, 511.99995, 511.99999, 512, 512.00001, 512.00002, 512.00005, 512.0001, 512.00015,
 ] as const;
 
-const buildClusterTrack = (clusterX: readonly number[], scale = 1) => {
+const buildClusterTrack = (clusterX: readonly number[], scale = 1, prefixSign = -1) => {
   const times: number[] = [];
   const values: number[] = [];
-  appendZigzag(times, values, 0, 0.25, 1000, scale);
+  appendZigzag(times, values, 0, 0.25, 1000, scale, prefixSign);
   for (let i = 0; i < CLUSTER_TIMES.length; i += 1) {
     times.push(CLUSTER_TIMES[i]!);
     values.push(clusterX[i]! * 0.0001 * scale, 0, 0);
@@ -124,9 +125,22 @@ const buildClusterTrack = (clusterX: readonly number[], scale = 1) => {
   return { times, values };
 };
 
+const buildEndpointBucketRepairTrack = (tailX: readonly number[]) => {
+  const times: number[] = [];
+  const values: number[] = [];
+  appendZigzag(times, values, 0, 0.25, 2040, 1, 1);
+  for (let i = 0; i < CLUSTER_TIMES.length; i += 1) {
+    times.push(CLUSTER_TIMES[i]!);
+    values.push(tailX[i]! * 0.0001, 0, 0);
+  }
+  assert.equal(times.length, 2049);
+  return { times, values };
+};
+
 // 1. Direct Float32 monotonicity and Float32-endpoint error checks across 2,049-key tracks.
 const clusterCollide = buildClusterTrack([6, 0, 10, 12, 12, 12, 6, 10, 4]);
 const clusterBudget = buildClusterTrack([4, 10, 8, 10, 10, 12, 8, 8, 10]);
+const clusterBlockedMinNext = buildClusterTrack([2, 3, 4, 7, 12, 7, 5, 9, 11], 1, 1);
 
 for (const [label, track] of [
   ['interior-outgoing-512', buildInteriorCollisionTrack(false)],
@@ -134,6 +148,10 @@ for (const [label, track] of [
   ['endpoint-511.99999-512', buildEndpointCollisionTrack()],
   ['cluster-collide-9', clusterCollide],
   ['cluster-budget-9', clusterBudget],
+  ['cluster-blocked-minnext-9', clusterBlockedMinNext],
+  ['endpoint-bucket-repair', buildEndpointBucketRepairTrack([2, 3, 4, 7, 12, 7, 5, 9, 11])],
+  ['cluster-local-backtrack', buildClusterTrack([1, 2, 4, 11, 5, 12, 10, 9, 9], 1, 1)],
+  ['endpoint-local-backtrack', buildEndpointBucketRepairTrack([1, 2, 4, 11, 5, 12, 10, 9, 9])],
 ] as const) {
   const retained = decimateLinearSamples('position', {
     times: track.times,

@@ -1,4 +1,5 @@
 import type { TransformChannelProperty } from '../../../../model/motion';
+import { decimateFallbackSegment } from './animFallback';
 
 /**
  * Error budgets for adaptive keyframe decimation. The visual contract is a maximum
@@ -185,49 +186,30 @@ const findSegmentSplitIndex = (
     ? findQuatSplitIndex(samples, start, end, tolerance)
     : findVec3SplitIndex(samples, start, end, tolerance);
 
-interface Float32Buckets {
-  readonly offset: number;
-  readonly start: Int32Array;
-  readonly end: Int32Array;
-}
-
-interface FallbackContext {
-  readonly property: TransformChannelProperty;
-  readonly samples: DecimationSamples;
-  readonly tolerance: number;
-  readonly buckets: Float32Buckets;
-  readonly end: number;
-  readonly endBucketStart: number;
-}
-
-const buildFloat32Buckets = (
-  times: readonly number[],
-  segStart: number,
-  segEnd: number,
-): Float32Buckets => {
-  const len = segEnd - segStart + 1;
-  const start = new Int32Array(len);
-  const end = new Int32Array(len);
-  let runStart = 0;
-  let runF32 = Math.fround(times[segStart]!);
-  for (let i = 1; i <= len; i += 1) {
-    const f32 = i < len ? Math.fround(times[segStart + i]!) : Number.NaN;
-    if (f32 === runF32) continue;
-    const absStart = segStart + runStart;
-    const absEnd = segStart + i - 1;
-    for (let j = runStart; j < i; j += 1) {
-      start[j] = absStart;
-      end[j] = absEnd;
-    }
-    runStart = i;
-    runF32 = f32;
-  }
-  return { offset: segStart, start, end };
-};
-
 const clampedAlpha = (time: number, t0: number, duration: number): number => {
   const raw = (time - t0) / duration;
   return raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+};
+
+const segmentScanRange = (
+  times: readonly number[],
+  start: number,
+  end: number,
+  t0: number,
+  t1: number,
+  rawStart: number,
+  rawEnd: number,
+): readonly [number, number] => {
+  let scanStart = rawStart > t0 ? start : start + 1;
+  if (rawStart > t0) {
+    while (scanStart > 0 && times[scanStart - 1]! >= t0) scanStart -= 1;
+  }
+  let scanEnd = rawEnd < t1 ? end : end - 1;
+  if (rawEnd < t1) {
+    const last = times.length - 1;
+    while (scanEnd < last && times[scanEnd + 1]! < t1) scanEnd += 1;
+  }
+  return [scanStart, scanEnd];
 };
 
 const isValidVec3Segment = (
@@ -235,17 +217,23 @@ const isValidVec3Segment = (
   start: number,
   end: number,
   tolerance: number,
+  t0: number,
+  t1: number,
+  rawStart: number,
+  rawEnd: number,
 ): boolean => {
   const { times, values } = samples;
-  const t0 = Math.fround(times[start]!);
-  const duration = Math.fround(times[end]!) - t0;
-  if (!(duration > 0)) return false;
+  const duration = t1 - t0;
+  const last = times.length - 1;
+  const [scanStart, scanEnd] = segmentScanRange(times, start, end, t0, t1, rawStart, rawEnd);
   const s = start * 3;
   const e = end * 3;
   const [lx, ly, lz] = [values[s]!, values[s + 1]!, values[s + 2]!];
   const [dx, dy, dz] = [values[e]! - lx, values[e + 1]! - ly, values[e + 2]! - lz];
-  for (let index = start + 1; index < end; index += 1) {
-    const alpha = clampedAlpha(times[index]!, t0, duration);
+  for (let index = scanStart; index <= scanEnd; index += 1) {
+    const t = times[index]!;
+    if ((start > 0 && t < t0) || (end < last && t >= t1)) continue;
+    const alpha = clampedAlpha(t, t0, duration);
     const o = index * 3;
     const error = Math.max(
       Math.abs(values[o]! - (lx + dx * alpha)),
@@ -262,15 +250,21 @@ const isValidQuatSegment = (
   start: number,
   end: number,
   tolerance: number,
+  t0: number,
+  t1: number,
+  rawStart: number,
+  rawEnd: number,
 ): boolean => {
   const { times, values } = samples;
-  const t0 = Math.fround(times[start]!);
-  const duration = Math.fround(times[end]!) - t0;
-  if (!(duration > 0)) return false;
+  const duration = t1 - t0;
   if (quatAngleAt(values, start, end) > MAX_QUAT_CHORD_RADIANS) return false;
+  const last = times.length - 1;
+  const [scanStart, scanEnd] = segmentScanRange(times, start, end, t0, t1, rawStart, rawEnd);
   const span = buildQuatSpan(values, start, end);
-  for (let index = start + 1; index < end; index += 1) {
-    const alpha = clampedAlpha(times[index]!, t0, duration);
+  for (let index = scanStart; index <= scanEnd; index += 1) {
+    const t = times[index]!;
+    if ((start > 0 && t < t0) || (end < last && t >= t1)) continue;
+    const alpha = clampedAlpha(t, t0, duration);
     if (!(quatSpanError(span, values, index, alpha) <= tolerance)) return false;
   }
   return true;
@@ -283,99 +277,15 @@ const isValidSegment = (
   end: number,
   tolerance: number,
 ): boolean => {
-  if (!(Math.fround(samples.times[end]!) > Math.fround(samples.times[start]!))) return false;
-  if (end - start <= 1) return true;
+  const rawStart = samples.times[start]!;
+  const rawEnd = samples.times[end]!;
+  const t0 = Math.fround(rawStart);
+  const t1 = Math.fround(rawEnd);
+  if (!(t1 > t0)) return false;
+  if (end - start <= 1 && rawStart <= t0 && rawEnd >= t1) return true;
   return property === 'rotation'
-    ? isValidQuatSegment(samples, start, end, tolerance)
-    : isValidVec3Segment(samples, start, end, tolerance);
-};
-
-const findGreedyStepEnd = (ctx: FallbackContext, cur: number, initialLo: number): number => {
-  const { property, samples, tolerance, end } = ctx;
-  const maxInterior = ctx.endBucketStart - 1;
-  let lo = initialLo;
-  let step = Math.max(4, (initialLo - cur) * 2);
-  while (
-    cur + step <= maxInterior &&
-    isValidSegment(property, samples, cur, cur + step, tolerance)
-  ) {
-    lo = cur + step;
-    step *= 2;
-  }
-  if (
-    lo < maxInterior &&
-    cur + step > maxInterior &&
-    isValidSegment(property, samples, cur, maxInterior, tolerance)
-  ) {
-    lo = maxInterior;
-  }
-  if (lo >= maxInterior) {
-    return isValidSegment(property, samples, cur, end, tolerance) ? end : maxInterior;
-  }
-  let hi = Math.min(maxInterior, cur + step);
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (isValidSegment(property, samples, cur, mid, tolerance)) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo;
-};
-
-const selectFallbackEnd = (ctx: FallbackContext, cur: number, minNext: number): number => {
-  const { property, samples, tolerance, end } = ctx;
-  const maxInterior = ctx.endBucketStart - 1;
-  if (minNext === maxInterior) {
-    return isValidSegment(property, samples, cur, end, tolerance) ? end : minNext;
-  }
-  if (!isValidSegment(property, samples, cur, minNext + 1, tolerance)) return minNext;
-  return findGreedyStepEnd(ctx, cur, minNext + 1);
-};
-
-const guardFloat32Bucket = (ctx: FallbackContext, cur: number, lo: number): number => {
-  const { property, samples, tolerance, buckets, end, endBucketStart } = ctx;
-  if (lo >= end) return lo;
-  const idx = lo - buckets.offset;
-  const bStart = buckets.start[idx]!;
-  const bEnd = buckets.end[idx]!;
-  if (bStart === bEnd) return lo;
-  const escape = bEnd + 1 >= endBucketStart ? end : bEnd + 1;
-  if (isValidSegment(property, samples, lo, escape, tolerance)) return lo;
-  if (isValidSegment(property, samples, cur, escape, tolerance)) return escape;
-  if (bStart - 1 > cur && isValidSegment(property, samples, cur, bStart - 1, tolerance)) {
-    return bStart - 1;
-  }
-  return lo;
-};
-
-const decimateFallbackSegment = (
-  property: TransformChannelProperty,
-  samples: DecimationSamples,
-  start: number,
-  end: number,
-  tolerance: number,
-  retained: Uint8Array,
-): void => {
-  if (!(Math.fround(samples.times[end]!) > Math.fround(samples.times[start]!))) return;
-  const buckets = buildFloat32Buckets(samples.times, start, end);
-  const endBucketStart = buckets.start[end - start]!;
-  const ctx: FallbackContext = { property, samples, tolerance, buckets, end, endBucketStart };
-  let cur = start;
-  while (cur < end) {
-    const minNext = buckets.end[cur - start]! + 1;
-    if (minNext >= endBucketStart) break;
-    if (!isValidSegment(property, samples, cur, minNext, tolerance)) {
-      retained[minNext] = 1;
-      cur = minNext;
-      continue;
-    }
-    const rawLo = selectFallbackEnd(ctx, cur, minNext);
-    const next = guardFloat32Bucket(ctx, cur, rawLo);
-    retained[next] = 1;
-    cur = next;
-  }
+    ? isValidQuatSegment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd)
+    : isValidVec3Segment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd);
 };
 
 /**
@@ -412,8 +322,10 @@ export const decimateLinearSamples = (
     retained[splitIndex] = 1;
     segments.push([start, splitIndex], [splitIndex, end]);
   }
+  const isValid = (segStart: number, segEnd: number): boolean =>
+    isValidSegment(property, samples, segStart, segEnd, tolerance);
   for (const [start, end] of fallbackSegments) {
-    decimateFallbackSegment(property, samples, start, end, tolerance, retained);
+    decimateFallbackSegment(samples.times, start, end, retained, isValid);
   }
   const result: number[] = [];
   for (let index = 0; index < count; index += 1) {

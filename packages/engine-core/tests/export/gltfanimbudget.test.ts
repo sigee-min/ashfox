@@ -335,4 +335,22 @@ for (const denseCount of [2048, 4096]) {
     retained.map((idx) => embTimes[idx]!),
     `dense-bucket-${denseCount}`,
   );
+
+  // Late-spike dense bucket: forces full-bucket scan on every failed segment check.
+  const lateSpikeValues = [...embValues];
+  const spikeBase = (256 + denseCount - 1) * 3;
+  for (let i = 256; i < 256 + denseCount - 1; i += 1) {
+    lateSpikeValues[i * 3] = 0;
+  }
+  lateSpikeValues[spikeBase] = 1;
+  const lateTracked = countTimeReads(embTimes, embTimes.length * 60);
+  const lateRetained = decimateLinearSamples('position', {
+    times: lateTracked.proxied,
+    values: lateSpikeValues,
+    componentCount: 3,
+  });
+  assertStrictlyIncreasingF32(
+    lateRetained.map((idx) => embTimes[idx]!),
+    `dense-bucket-late-spike-${denseCount}`,
+  );
 }
