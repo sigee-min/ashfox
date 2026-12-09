@@ -80,10 +80,12 @@ const evalGeomorphHeight = (
 };
 
 /** Generates 3-field spline geomorphology heightfield and climate fields from `WorldSourceUnit`. */
-export const generateMacroTerrain = (source: WorldSourceUnit): MacroTerrainField => {
+export const generateMacroTerrain = (
+  source: WorldSourceUnit,
+  highRelief: boolean,
+): MacroTerrainField => {
   const { size, seaLevel, oceanFloor, seed } = source.terrain;
-  const highRelief = source.regions.some((r) => r.elevation >= 76);
-  const fields = generatePhysicalFields(source);
+  const fields = generatePhysicalFields(source, highRelief);
   const {
     gridSize,
     cellSize,
