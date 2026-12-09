@@ -209,18 +209,3 @@ export const distSegmentToPlacementBox = (p: PlacementBox, a: Xz, b: Xz): number
   }
   return best;
 };
-
-/** Exact minimum 2D distance in metres from a 3D polyline (projected to XZ) to oriented footprint `p`. */
-export const distPolylineToPlacementBox = (
-  p: PlacementBox,
-  pts: readonly (readonly [number, number, number])[],
-): number => {
-  let best = Infinity;
-  for (let i = 1; i < pts.length; i += 1) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    best = Math.min(best, distSegmentToPlacementBox(p, [a[0], a[2]], [b[0], b[2]]));
-    if (best === 0) return 0;
-  }
-  return best;
-};
