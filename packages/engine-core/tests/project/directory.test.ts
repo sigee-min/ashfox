@@ -22,16 +22,31 @@ assert.ok(isDirectorySource(config, 'assets/sprites/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'assets/drafts/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'build/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
-const countEntries = (pkgName: string): number =>
-  config.packages.find((p) => p.name === pkgName)?.manifest.entries.length ?? 0;
+// Every showcase asset file outside module-only packages must be registered as
+// exactly one manifest entry; the file tree on disk is the source of truth.
+const entryPackages = config.packages.filter((p) => p.manifest.entries.length > 0);
+for (const pkg of entryPackages) {
+  const prefix = `${pkg.root}/`;
+  const onDisk = files
+    .filter((f) => f.path.startsWith(prefix))
+    .map((f) => f.path.slice(prefix.length))
+    .sort();
+  const registered = pkg.manifest.entries.map((e) => e.path).sort();
+  assert.deepEqual(registered, onDisk, `package ${pkg.name} entries must match ${pkg.root}`);
+}
+for (const pkgName of ['models', 'sprites', 'sounds', 'worlds']) {
+  assert.ok(
+    entryPackages.some((p) => p.name === pkgName),
+    `showcase package ${pkgName} must declare entries`,
+  );
+}
 assert.equal(
   config.packages.reduce((sum, p) => sum + p.manifest.entries.length, 0),
-  206,
+  entryPackages.reduce(
+    (sum, p) => sum + files.filter((f) => f.path.startsWith(`${p.root}/`)).length,
+    0,
+  ),
 );
-assert.equal(countEntries('models'), 100);
-assert.equal(countEntries('sprites'), 14);
-assert.equal(countEntries('sounds'), 30);
-assert.equal(countEntries('worlds'), 4);
 
 const stdLibs = loadStdLibsCached();
 assert.ok(stdLibs.size > 0 && files.length > 0);
