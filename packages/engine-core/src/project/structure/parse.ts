@@ -63,7 +63,7 @@ interface StructureDraft {
   size: IntVec3 | null;
   role: StructureRole | null;
   originY: number | null;
-  dataVersion: number;
+  dataVersion: number | null;
 }
 
 const readMixEntry = (
@@ -233,6 +233,8 @@ const SCALAR_HANDLERS: Readonly<
     draft.originY = val;
   },
   data_version: (stmt, draft) => {
+    if (draft.dataVersion !== null)
+      failAst(draft.file, stmt.span, 'single data_version', stmt.path);
     const val = exprToNumber(stmt.value, draft.file);
     if (!Number.isSafeInteger(val)) failAst(draft.file, stmt.span, 'integer data_version', '');
     draft.dataVersion = val;
@@ -372,7 +374,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   size: null,
   role: null,
   originY: null,
-  dataVersion: DEFAULT_DATA_VERSION,
+  dataVersion: null,
 });
 
 export const parseStructureSource = (source: string, file: string): StructureSourceUnit => {
@@ -417,7 +419,7 @@ export const parseStructureSource = (source: string, file: string): StructureSou
     size: draft.size,
     ...(draft.role !== null ? { role: draft.role } : {}),
     ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
-    dataVersion: draft.dataVersion,
+    dataVersion: draft.dataVersion ?? DEFAULT_DATA_VERSION,
     palette: draft.palette,
     prefabs: draft.prefabs,
     ops: draft.ops,

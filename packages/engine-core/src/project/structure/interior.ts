@@ -149,9 +149,11 @@ const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAs
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
     dna: (s, d) => {
+      if (d.dna !== undefined) failAst(d.file, s.span, 'single dna', s.blockKind);
       d.dna = parseDnaBlock(s, d.file);
     },
     architecture: (s, d) => {
+      if (d.architecture !== undefined) failAst(d.file, s.span, 'single architecture', s.blockKind);
       d.architecture = parseArchBlock(s, d.file);
     },
     platform: (s, d) => d.volumes.push(parsePlatformOrSunken(s, d.file, d.seq)),
@@ -166,9 +168,11 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     drapery: (s, d) => d.draperies.push(parseDrapery(s, d.file, d.seq)),
     story: (s, d) => d.stories.push(parseStory(s, d.file, d.seq)),
     lighting: (s, d) => {
+      if (d.lighting !== undefined) failAst(d.file, s.span, 'single lighting', s.blockKind);
       d.lighting = parseLighting(s, d.file);
     },
     sun_shaft: (s, d) => {
+      if (d.sunShaft !== undefined) failAst(d.file, s.span, 'single sun_shaft', s.blockKind);
       d.sunShaft = parseSunShaft(s, d.file);
     },
   };

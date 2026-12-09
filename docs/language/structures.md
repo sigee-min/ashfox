@@ -17,7 +17,7 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
 - `size = (9b, 13b, 9b);`: integer voxel dimensions (`1b..96b`, total volume `<= 131072`).
-- `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21).
+- `data_version = 3955;`: Minecraft Java DataVersion written to `.nbt` (defaults to `3955`, Minecraft 1.21). Declare it at most once per structure.
 - `origin_y = -2;`: integer `-96b..0b` grid floor below ground. Author `y = origin_y` maps to the grid floor, so buried roots and basements sit under `y = 0` (floors with a negative `y` lower it further).
 - `params { w = 13; half = floor(w / 2); }`: typed scalar parameters and math helpers (`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`) usable in expressions and `(x, z)` / `(x, y, z)` coordinates.
 - Coordinates `(x, y, z)` are `0`-indexed voxels where `+y` is up and `-z` is north (`forward = north`).
@@ -87,6 +87,8 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                |
 
 ## Interior architecture, props, and lighting
+
+Each `interior` accepts at most one block of each kind: `dna`, `architecture`, `lighting`, and `sun_shaft`. Volumes, groups, props, drapery, and stories can repeat.
 
 Nest `interior { … }` directly inside a `room` block to compose genre-coherent interiors in `1/16` sub-voxel space without stair/slab furniture hacks:
 
