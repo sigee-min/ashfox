@@ -319,7 +319,7 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
     meshes,
     nodes,
     [0, 1, 2],
-    0,
+    { solid: 0, emissive: -1 },
     useInstancing,
   );
   return { writer, meshes, nodes };

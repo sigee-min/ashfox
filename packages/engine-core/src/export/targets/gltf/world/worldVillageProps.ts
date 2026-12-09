@@ -114,14 +114,23 @@ const buildHearth = (): VoxelGrid =>
     box(MAT.glow, [0, 4, 0], [0, 5, 0]),
   ]);
 
+/**
+ * `village_lantern`, 3.625 m: stone plinth, stout timber post with iron collars, and a bracket
+ * arm along its facing that hangs a 3x4x3 caged lamp centred 3.125 m up and 0.375 m out.
+ * The cage is open below so the lamp's point light is never shadowed by its own fixture.
+ */
 const buildLantern = (): VoxelGrid =>
   voxels(0.125, [
-    box(MAT.darkStone, [-1, 0, -1], [1, 1, 1]),
-    box(MAT.darkWood, [0, 2, 0], [0, 16, 0]),
-    box(MAT.iron, [-1, 17, -1], [1, 17, 1]),
-    box(MAT.glow, [-1, 18, -1], [1, 20, 1]),
+    box(MAT.darkStone, [-2, 0, -2], [2, 1, 2]),
+    box(MAT.stone, [-1, 2, -1], [1, 3, 1]),
+    box(MAT.darkWood, [-1, 4, -1], [1, 6, 1]),
+    box(MAT.darkWood, [0, 7, 0], [0, 27, 0]),
+    box(MAT.iron, [-1, 9, -1], [1, 9, 1]),
     box(MAT.iron, [-1, 21, -1], [1, 21, 1]),
-    box(MAT.iron, [0, 22, 0]),
+    box(MAT.iron, [0, 28, 0], [0, 28, 3]),
+    box(MAT.iron, [0, 27, 1]),
+    box(MAT.iron, [-1, 27, 2], [1, 27, 4]),
+    box(MAT.glow, [-1, 23, 2], [1, 26, 4]),
   ]);
 
 const buildBench = (seat: PropMaterial, frame: PropMaterial): VoxelGrid =>
@@ -132,12 +141,21 @@ const buildBench = (seat: PropMaterial, frame: PropMaterial): VoxelGrid =>
     box(seat, [-6, 7, -3], [6, 9, -3]),
   ]);
 
+/**
+ * `modern_streetlight`, 5.16 m: concrete footing, tapered dark-steel mast, a boom that curves out
+ * along its facing, and a wide cobra head whose downward LED lens sits 4.92 m up and 0.42 m out.
+ */
 const buildStreetlight = (): VoxelGrid =>
   voxels(0.12, [
-    box(MAT.concrete, [-1, 0, -1], [1, 0, 1]),
-    box(MAT.steel, [0, 1, 0], [0, 25, 0]),
-    box(MAT.steel, [-1, 26, -1], [1, 26, 2]),
-    box(MAT.led, [-1, 25, 1], [1, 25, 2]),
+    box(MAT.concrete, [-2, 0, -2], [2, 0, 2]),
+    box(MAT.iron, [-1, 1, -1], [1, 8, 1]),
+    box(MAT.iron, [0, 9, 0], [0, 40, 0]),
+    box(MAT.iron, [-1, 9, 0], [1, 14, 0]),
+    box(MAT.iron, [0, 41, 0], [0, 41, 1]),
+    box(MAT.iron, [0, 42, 0], [0, 42, 1]),
+    box(MAT.steel, [-2, 42, 2], [2, 42, 5]),
+    box(MAT.steel, [-2, 41, 2], [2, 41, 5]),
+    box(MAT.led, [-1, 41, 3], [1, 41, 4]),
   ]);
 
 const buildPlanter = (): VoxelGrid =>

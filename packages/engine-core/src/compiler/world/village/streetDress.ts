@@ -75,7 +75,7 @@ export const placeCenterpiece = (ctx: DressingCtx): void => {
   ]);
 };
 
-const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 2, medium: 3, high: 4 };
+const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 4, medium: 6, high: 8 };
 
 /** Every trader on the square sells something else. */
 const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
@@ -200,14 +200,24 @@ export const dressGates = (ctx: DressingCtx): void => {
   });
 };
 
-const LAMP_REACH_M = 11;
+/** Closest a new street lamp may stand to a street or plaza lamp already lighting its spot. */
+const LAMP_REACH_M = 8;
+
+/** Lamps that light a street; eave lanterns, neon and other small glows never suppress one. */
+const STREET_LAMPS: ReadonlySet<string> = new Set<WorldPropAsset>([
+  'village_lantern',
+  'modern_streetlight',
+]);
 
 const isLit = (ctx: DressingCtx, at: Xz): boolean =>
   ctx.props.some(
     (p) =>
-      p.emitsLight === true &&
+      STREET_LAMPS.has(p.asset) &&
       Math.hypot(p.position[0] - at[0], p.position[2] - at[1]) < LAMP_REACH_M,
   );
+
+const streetLampAsset = (ctx: DressingCtx): WorldPropAsset =>
+  isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
 
 const streetEnds = (edge: StreetEdge): readonly Xz[] => [
   edge.points[0]!,
@@ -218,7 +228,7 @@ const streetEnds = (edge: StreetEdge): readonly Xz[] => [
 export const lightJunctions = (ctx: DressingCtx): void => {
   const { dressing, streetGraph } = ctx.village;
   if (dressing === 'low') return;
-  const asset: WorldPropAsset = isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
+  const asset = streetLampAsset(ctx);
   let seq = 0;
   for (const edge of streetGraph.edges) {
     for (const at of streetEnds(edge)) {
@@ -234,5 +244,63 @@ export const lightJunctions = (ctx: DressingCtx): void => {
       seq += 1;
       placeProp(ctx, { id: `lantern_street_${seq}`, asset }, poses);
     }
+  }
+};
+
+/** Mid-span lamp pitch along a street: 10 m plus a deterministic 0-2 m per-street stagger. */
+const STREET_LAMP_PITCH_M = 10;
+const STREET_LAMP_JITTER_M = 2;
+
+interface SpanPoint {
+  readonly at: Xz;
+  readonly dir: Xz;
+}
+
+/** Points every `pitch` metres along a polyline, starting half a pitch in. */
+const spanPoints = (points: readonly Xz[], pitch: number): readonly SpanPoint[] => {
+  const out: SpanPoint[] = [];
+  let acc = 0;
+  let next = pitch * 0.5;
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, b] = [points[i - 1]!, points[i]!];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-4) continue;
+    const dir: Xz = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    for (; next <= acc + len; next += pitch) {
+      const t = (next - acc) / len;
+      out.push({ at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], dir });
+    }
+    acc += len;
+  }
+  return out;
+};
+
+/** Kerbside poses either side of a span point, the lamp head reaching out over the street. */
+const kerbLampPoses = (edge: StreetEdge, p: SpanPoint, side: 1 | -1): readonly PropPose[] =>
+  [0.8, 1.4, 2.2].map((clear) => {
+    const off = (edge.width * 0.5 + clear) * side;
+    const at: Xz = [p.at[0] - p.dir[1] * off, p.at[1] + p.dir[0] * off];
+    return { at, facingDeg: towardDeg(at, p.at) };
+  });
+
+/**
+ * Lamps every 10-12 m along each settlement street, alternating kerbs, so a lit village reads
+ * as lit between its junctions too. Spots a street or plaza lamp already covers are skipped.
+ */
+export const lightStreets = (ctx: DressingCtx): void => {
+  const asset = streetLampAsset(ctx);
+  let seq = 0;
+  for (const edge of ctx.village.streetGraph.edges) {
+    const [x0, z0] = edge.points[0]!;
+    const pitch = STREET_LAMP_PITCH_M + hash2d(x0, z0, 587) * STREET_LAMP_JITTER_M;
+    spanPoints(edge.points, pitch).forEach((p, i) => {
+      if (isLit(ctx, p.at)) return;
+      const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      seq += 1;
+      placeProp(ctx, { id: `lantern_span_${seq}`, asset, optional: true }, [
+        ...kerbLampPoses(edge, p, side),
+        ...kerbLampPoses(edge, p, side === 1 ? -1 : 1),
+      ]);
+    });
   }
 };

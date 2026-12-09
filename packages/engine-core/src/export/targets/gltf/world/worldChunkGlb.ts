@@ -31,7 +31,13 @@ import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
 import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
 import { buildVoxelRegionMesh, type VoxelRegionMesh } from './worldMesh';
-import { buildScatterMaterial, expandScatterBounds, type InstancedWorldProp } from './worldScatter';
+import {
+  buildScatterEmissiveMaterial,
+  buildScatterMaterial,
+  expandScatterBounds,
+  hasScatterGlow,
+  type InstancedWorldProp,
+} from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
 import { hasWaterCascadeGeometry } from './worldWaterLook';
 
@@ -192,6 +198,7 @@ const buildLodMeshes = (
   hasFlora: boolean,
   hasLeaves: boolean,
   hasProps: boolean,
+  hasGlow: boolean,
   night: number,
 ) => {
   const { materials, waterMatIdx, cascadeMatIdx } = slots;
@@ -201,6 +208,10 @@ const buildLodMeshes = (
   const scatterMatIdx = hasProps
     ? materials.push(buildScatterMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
     : -1;
+  const emissiveMatIdx =
+    hasProps && hasGlow
+      ? materials.push(buildScatterEmissiveMaterial(CHUNK_ATLAS_TEXTURE_INDICES)) - 1
+      : -1;
   const meshes: GltfMesh[] = [];
   const nearWindows = lods[0].windows.indices.length
     ? materials.push(buildWorldWindowMaterial(true, night)) - 1
@@ -231,7 +242,7 @@ const buildLodMeshes = (
   return {
     meshes,
     lodMeshes: [push(0, lods[0]), push(1, lods[1]), push(2, lods[2])] as const,
-    scatterMatIdx,
+    scatterMats: { solid: scatterMatIdx, emissive: emissiveMatIdx },
     usesTextureTransform: true,
   };
 };
@@ -288,7 +299,7 @@ const assembleChunkNodes = (
   );
   const baseDraws = countBaseLod0DrawCalls(built.meshes, built.lodMeshes[0]);
   const scatterRes =
-    built.scatterMatIdx >= 0
+    built.scatterMats.solid >= 0
       ? appendCoalescedChunkScatter(
           props,
           name,
@@ -296,7 +307,7 @@ const assembleChunkNodes = (
           built.meshes,
           nodes,
           tierNodes,
-          built.scatterMatIdx,
+          built.scatterMats,
           true,
         )
       : { usesInstancing: false, lod0Draws: 0 };
@@ -339,6 +350,7 @@ const encodeChunkGlbBytes = (
     Boolean(lods.lod0.flora),
     lodArr.some((r) => Boolean(r.leaves)),
     hasProps,
+    props.some(hasScatterGlow),
     night,
   );
   const { nodes, usesInstancing, drawCallsLod0 } = assembleChunkNodes(

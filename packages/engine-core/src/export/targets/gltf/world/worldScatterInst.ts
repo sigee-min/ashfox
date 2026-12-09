@@ -2,7 +2,7 @@ import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import { compilePropPrimitive, instanceScale } from './worldScatter';
+import { compilePropPrimitive, instanceScale, type ScatterMaterialSlots } from './worldScatter';
 import {
   resolvePropBundle,
   resolvePropVariant,
@@ -12,7 +12,11 @@ import {
 const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
 
-/** Each instanced group costs a draw, so a chunk only spends them where they save the most. */
+/**
+ * Each instanced group costs a draw, so a chunk only spends them where they save the most. The
+ * scatter of a chunk draws at most this many groups plus its merged opaque draw, and a chunk with
+ * lamp glow gives one group up for its merged emissive draw.
+ */
 const MAX_INSTANCED_GROUPS = 10;
 
 type AssetGroup = readonly [WorldPropAsset, readonly InstancedWorldProp[]];
@@ -29,6 +33,7 @@ const groupKeyOf = (inst: InstancedWorldProp): string =>
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
+  hasGlow = false,
 ): {
   readonly instancedGroups: readonly AssetGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
@@ -52,7 +57,7 @@ export const partitionScatterByCost = (
         vertsSaved([b[1].asset, b[1].list]) - vertsSaved([a[1].asset, a[1].list]) ||
         (a[0] < b[0] ? -1 : 1),
     )
-    .slice(0, MAX_INSTANCED_GROUPS);
+    .slice(0, MAX_INSTANCED_GROUPS - (hasGlow ? 1 : 0));
   const drawn = new Set(ranked.map(([key]) => key));
   return {
     instancedGroups: ranked.map(([, { asset, list }]) => [asset, list] as const),
@@ -105,7 +110,10 @@ const emitInstancedRoleNode = (
   );
 };
 
-/** Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes into their respective chunk tier lists. */
+/**
+ * Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes of a group's opaque faces into their chunk tier
+ * lists. Glow faces are not instanced: they join the chunk's single merged emissive draw.
+ */
 export const emitGpuInstancedGroup = (
   asset: WorldPropAsset,
   group: readonly InstancedWorldProp[],
@@ -113,12 +121,12 @@ export const emitGpuInstancedGroup = (
   meshes: GltfMesh[],
   nodes: GltfNode[],
   tierChildren: readonly [number[], number[], number[]],
-  materialIdx: number,
+  mats: ScatterMaterialSlots,
 ): number => {
   const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
   const { trunk } = resolvePropBundle(asset, variant);
   const attributes = buildGroupAttributes(group, writer);
-  const primitive = compilePropPrimitive(writer, trunk, materialIdx);
+  const primitive = compilePropPrimitive(writer, trunk, mats.solid);
   const tag = variant > 0 ? `${asset}_v${variant}` : asset;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;

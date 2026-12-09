@@ -220,6 +220,7 @@ export const collectCaveSubterraneanLights = (
       lights.push({
         id: `sublight_${c.name}_${i}`,
         sourceKind: 'cave',
+        fixture: 'cave',
         position: [
           round2(sg.center[0]),
           round2(Math.min(sg.ceilingY - 0.5, sg.floorY + 2.6)),
@@ -234,6 +235,7 @@ export const collectCaveSubterraneanLights = (
       lights.push({
         id: `sublight_${c.name}_ch_${ch.id}`,
         sourceKind: 'cave',
+        fixture: 'cave',
         position: [
           round2(ch.center[0]),
           round2(ch.center[1] + Math.min(3.5, ch.height - 0.6)),

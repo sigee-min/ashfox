@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import type {
+  WorldCompiledLane,
+  WorldCompiledSettlement,
+  WorldProduct,
+  WorldVillageProp,
+} from '../../src/compiler/world/contract';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const village = (name: string, at: string, dressing: string) => `
+  settlement ${name} {
+    at = ${at};
+    radius = 40;
+    safe_zone = 44;
+    plan = main_street;
+    tier = town;
+    palette = timber_stone;
+    center = well;
+    dressing = ${dressing};
+    buildings {
+      tavern as inn;
+      blacksmith as smith;
+      timber_house as hall;
+      thatch_cottage as hut;
+    }
+  }`;
+
+const MEDIEVAL_SRC = `ashfox 1
+world lamp_density_probe {
+  import "../structures/tavern.ashfox" as tavern;
+  import "../structures/blacksmith.ashfox" as blacksmith;
+  import "../structures/timber_house.ashfox" as timber_house;
+  import "../structures/thatch_cottage.ashfox" as thatch_cottage;
+  terrain { size = 384u; chunk_size = 96u; seed = 31; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
+  region vale { landform = continent; at = (0, 0); radius = 190; elevation = 16; climate = temperate; blend = 20; }
+  ${village('low_town', '(-110, 0)', 'low')}
+  ${village('mid_town', '(0, 0)', 'medium')}
+  ${village('high_town', '(110, 0)', 'high')}
+}`;
+
+const MODERN_SRC = `ashfox 1
+world urban_lamp_probe {
+  import "../structures/timber_house.ashfox" as timber_house;
+  terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 0; lakes = false; } }
+  region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
+  settlement downtown {
+    at = (0, 0);
+    radius = 64;
+    tier = metropolis;
+    plan = grid;
+    palette = concrete_glass;
+    fortified = false;
+    dressing = high;
+    buildings {
+      timber_house as metro_hall;
+      timber_house as arcade_a;
+      timber_house as office_c;
+      timber_house as shop_d;
+    }
+  }
+}`;
+
+const settlementOf = (prod: WorldProduct, name: string): WorldCompiledSettlement =>
+  prod.settlements.find((s) => s.name === name)!;
+
+const propsOf = (s: WorldCompiledSettlement, prefix: string): readonly WorldVillageProp[] =>
+  (s.village?.props ?? []).filter((p) => p.id.startsWith(prefix));
+
+const xzDist = (a: readonly number[], b: readonly number[]): number =>
+  Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!);
+
+/** Distance along and signed offset across a lane polyline, of a point. */
+const projectOnLane = (lane: WorldCompiledLane, p: readonly number[]) => {
+  let best = { along: 0, across: 0, gap: Infinity };
+  let acc = 0;
+  for (let i = 1; i < lane.points.length; i += 1) {
+    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
+    const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
+    const len = Math.hypot(vx, vz);
+    if (len < 1e-4) continue;
+    const t = Math.max(0, Math.min(1, ((p[0]! - a[0]) * vx + (p[2]! - a[2]) * vz) / (len * len)));
+    const across = ((p[2]! - a[2]) * vx - (p[0]! - a[0]) * vz) / len;
+    const gap = Math.hypot(p[0]! - (a[0] + vx * t), p[2]! - (a[2] + vz * t));
+    if (gap < best.gap) best = { along: acc + t * len, across, gap };
+    acc += len;
+  }
+  return best;
+};
+
+const testMedievalPlazasAndStreets = (prod: WorldProduct): void => {
+  const expected = { low_town: 4, mid_town: 6, high_town: 8 } as const;
+  for (const [name, plaza] of Object.entries(expected)) {
+    const s = settlementOf(prod, name);
+    const plazaLamps = propsOf(s, 'lantern_plaza_');
+    assert.equal(plazaLamps.length, plaza, `${name} rings its plaza with ${plaza} lamps`);
+    assert.ok(plazaLamps.every((p) => p.asset === 'village_lantern' && p.emitsLight));
+    const span = propsOf(s, 'lantern_span_');
+    assert.ok(span.length > 0, `${name} lights its streets between junctions`);
+    const streetLamps = (s.village?.props ?? []).filter((p) => p.asset === 'village_lantern');
+    for (const lamp of span) {
+      const nearest = Math.min(
+        ...streetLamps.filter((o) => o !== lamp).map((o) => xzDist(o.position, lamp.position)),
+      );
+      assert.ok(nearest >= 5, `${name}:${lamp.id} keeps lamp spacing (${nearest.toFixed(1)} m)`);
+    }
+    const lit = s
+      .village!.lanes.filter((l) => l.targetAlias === undefined)
+      .flatMap((lane) =>
+        lane.points.map((pt) => streetLamps.some((l) => xzDist(l.position, pt) < 14)),
+      );
+    const share = lit.filter(Boolean).length / Math.max(1, lit.length);
+    assert.ok(
+      share >= 0.8,
+      `${name} streets stay within 14 m of a lamp (${(share * 100).toFixed(0)}%)`,
+    );
+    const lights = prod.worldState.nightLights.filter((l) =>
+      l.id.startsWith(`light_${name}_lantern_`),
+    );
+    assert.equal(
+      lights.length,
+      plazaLamps.length +
+        span.length +
+        propsOf(s, 'lantern_street_').length +
+        propsOf(s, 'lantern_gate_').length,
+    );
+    assert.ok(
+      lights.every((l) => l.radius === 15 && l.intensity === 52 && l.fixture === 'street_lamp'),
+    );
+  }
+};
+
+const testModernArterials = (prod: WorldProduct): void => {
+  const s = settlementOf(prod, 'downtown');
+  const arterial = propsOf(s, 'arterial_modern_streetlight_');
+  assert.ok(arterial.length >= 8, `downtown lines its avenues (${arterial.length} lamps)`);
+  assert.equal(
+    propsOf(s, 'arterial_street_tree_grate_').length > 0,
+    true,
+    'boulevard trees remain',
+  );
+  const gaps: number[] = [];
+  let staggered = 0;
+  const arterials = s.village!.lanes.filter(
+    (l) => l.targetAlias === undefined && (l.rank === 'avenue' || l.rank === 'ring'),
+  );
+  const nearestLane = (p: WorldVillageProp) =>
+    arterials.reduce((best, lane) =>
+      projectOnLane(lane, p.position).gap < projectOnLane(best, p.position).gap ? lane : best,
+    );
+  for (const lane of arterials) {
+    const on = arterial
+      .filter((p) => nearestLane(p) === lane)
+      .map((p) => projectOnLane(lane, p.position));
+    for (const side of [1, -1]) {
+      const along = on
+        .filter((p) => Math.sign(p.across) === side)
+        .map((p) => p.along)
+        .sort((x, y) => x - y);
+      for (let i = 1; i < along.length; i += 1) gaps.push(along[i]! - along[i - 1]!);
+    }
+    const sorted = [...on].sort((x, y) => x.along - y.along);
+    for (let i = 1; i < sorted.length; i += 1) {
+      if (Math.sign(sorted[i]!.across) !== Math.sign(sorted[i - 1]!.across)) staggered += 1;
+    }
+  }
+  assert.ok(gaps.length > 0, 'arterial lamps share kerbs');
+  const sortedGaps = [...gaps].sort((a, b) => a - b);
+  const median = sortedGaps[Math.floor(sortedGaps.length / 2)]!;
+  assert.ok(
+    median >= 9 && median <= 10,
+    `same-kerb pitch 9-10 m (median ${median.toFixed(2)}, ${sortedGaps.map((g) => g.toFixed(1)).join(' ')})`,
+  );
+  assert.ok(staggered > 0, 'opposite kerbs alternate');
+  assert.ok(propsOf(s, 'side_modern_streetlight_').length > 0, 'secondary streets and alleys lit');
+  const shelters = propsOf(s, 'bus_shelter_');
+  for (const shelter of shelters) {
+    for (const lamp of arterial) {
+      assert.ok(xzDist(shelter.position, lamp.position) > 1.2, 'bus shelters keep their clearance');
+    }
+  }
+  const lights = prod.worldState.nightLights.filter((l) => l.id.includes('modern_streetlight_'));
+  assert.ok(lights.length >= arterial.length);
+  assert.ok(lights.every((l) => l.radius === 18 && l.intensity === 62 && l.shadow === true));
+  assert.equal(prod.worldState.maxPointLights, 24);
+};
+
+const medieval = compileTestWorld(parseWorldSource(MEDIEVAL_SRC, 'lamp_density_probe.ashfox'));
+testMedievalPlazasAndStreets(medieval);
+const modernSrc = parseWorldSource(MODERN_SRC, 'urban_lamp_probe.ashfox');
+const modern = compileTestWorld(modernSrc);
+testModernArterials(modern);
+assert.equal(
+  JSON.stringify(compileTestWorld(modernSrc).settlements[0]!.village!.props),
+  JSON.stringify(modern.settlements[0]!.village!.props),
+  'lamp placement is deterministic',
+);
+console.log('lampdensity: plaza, street, arterial and alley lamp density verified');

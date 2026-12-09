@@ -191,13 +191,17 @@ const testThreeLightBudget = (): void => {
     shadow: true,
     flicker: 0.07,
   });
-  const lighting = createWorldLighting(root, {
-    defaultStage: 'noon',
-    timeStages: [],
-    weatherPresets: [],
-    interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
-    nightLights: [fixture(51)],
-  });
+  const lighting = createWorldLighting(
+    root,
+    {
+      defaultStage: 'noon',
+      timeStages: [],
+      weatherPresets: [],
+      interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
+      nightLights: [fixture(51)],
+    },
+    { maxLights: 8 },
+  );
   const points = () =>
     root
       .getObjectsByProperty('type', 'PointLight')
@@ -211,7 +215,11 @@ const testThreeLightBudget = (): void => {
   camera.position.x = 50;
   lighting.update(camera, 1);
   lighting.update(camera, 1);
-  assert.equal(points().length, 0, 'outdoor light sleeps during daylight');
+  assert.equal(
+    points().filter((point) => point.position.x === 51).length,
+    0,
+    'outdoor light sleeps during daylight',
+  );
   const material = new THREE.MeshStandardMaterial();
   material.userData.ashfoxWindowGlow = [0.85, 0.3, 0.08];
   const window = new THREE.Mesh(new THREE.BufferGeometry(), material);
@@ -219,10 +227,11 @@ const testThreeLightBudget = (): void => {
   assert.equal(window.material.emissive.r, 0);
   lighting.setStage('night');
   lighting.update(camera, 1);
-  assert.equal(points().length, 1);
-  assert.ok(points()[0]!.intensity > 30);
-  assert.ok(points()[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
-  assert.ok(points()[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
+  const outdoor = points().filter((point) => point.position.x === 51);
+  assert.equal(outdoor.length, 1, 'the outdoor lantern wakes at night');
+  assert.ok(outdoor[0]!.intensity > 30);
+  assert.ok(outdoor[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
+  assert.ok(outdoor[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
   assert.equal(window.material.emissive.r, 0.85);
   assert.equal(material.emissive.r, 0, 'shared template state stays independent');
   lighting.dispose();

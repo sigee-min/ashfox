@@ -206,7 +206,7 @@ world modern_skyline_probe {
     ),
   };
   assert.equal(hydrated.worldState.atmosphereProfile, 'modern_urban');
-  assert.equal(hydrated.worldState.maxPointLights, 16);
+  assert.equal(hydrated.worldState.maxPointLights, 24);
 
   const texMap = new Map(
     buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
@@ -377,7 +377,7 @@ world modern_skyline_probe {
     .children.filter((c) => c.visible);
   assert.equal(activeUrban.length, 16, 'modern_urban pool must activate up to 16 point lights');
 
-  // Verify medieval worldState omits urban fields and stays at 8 lights.
+  // Verify medieval worldState omits urban fields and defaults to a 16-light pool.
   const medievalRoot = new THREE.Group();
   const medievalLighting = createWorldLighting(medievalRoot, {
     defaultStage: 'night',
@@ -389,7 +389,7 @@ world modern_skyline_probe {
   const activeMedieval = medievalRoot
     .getObjectByName('ashfoxWorldLights')!
     .children.filter((c) => c.visible);
-  assert.equal(activeMedieval.length, 8, 'medieval pool must remain 8 point lights');
+  assert.equal(activeMedieval.length, 16, 'medieval pool defaults to 16 point lights');
 
   // 5. Urban atmospheric perspective & single-pass night bloom tuning.
   const ruralStages = deriveTimeStages(ATMOSPHERE_DEFAULTS.clear_day, false);
@@ -435,21 +435,22 @@ world modern_skyline_probe {
     nightBloomUrban.bloomThreshold < noonBloom.bloomThreshold,
     'night neon bloom threshold lower',
   );
-  // Nonurban / medieval and explicit custom caller grading settings must stay untouched at night.
+  // Medieval worlds bloom their lanterns and hearths at night and golden hour too; a caller's
+  // stronger grade still wins, and noon keeps the caller's grade untouched.
   const customSpec = { bloomStrength: 0.05, bloomThreshold: 1.8 };
-  assert.deepEqual(
-    resolvePostBloomForStage(customSpec, 'night', false),
-    customSpec,
-    'nonurban night must preserve explicit custom caller bloom settings',
-  );
-  assert.deepEqual(
-    resolvePostBloomForStage(SDK_DEFAULT_GRADE_SPEC, 'night', false),
-    {
-      bloomStrength: SDK_DEFAULT_GRADE_SPEC.bloomStrength,
-      bloomThreshold: SDK_DEFAULT_GRADE_SPEC.bloomThreshold,
-    },
-    'nonurban night must preserve default medieval bloom settings',
-  );
+  const bloomCases = [
+    ['night', false, 0.28, 0.9],
+    ['golden_hour', false, 0.2, 1.05],
+    ['golden_hour', true, 0.2, 1.05],
+    ['night', true, 0.34, 0.82],
+    ['noon', false, 0.05, 1.8],
+  ] as const;
+  for (const [stage, urban, bloomStrength, bloomThreshold] of bloomCases) {
+    const got = resolvePostBloomForStage(customSpec, stage, urban);
+    assert.deepEqual(got, { bloomStrength, bloomThreshold }, `${stage} urban=${urban} bloom`);
+  }
+  const strong = { bloomStrength: 0.5, bloomThreshold: 0.6 };
+  assert.deepEqual(resolvePostBloomForStage(strong, 'night', false), strong);
 
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
   const state = compileLivingWorldState(

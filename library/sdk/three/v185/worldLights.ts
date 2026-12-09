@@ -17,18 +17,42 @@ interface PointSlot {
   power: number;
 }
 
-interface WindowMaterial {
+/** A chunk material cloned so its emissive can follow the time stage. */
+interface StagedMaterial {
   readonly material: THREE.MeshStandardMaterial;
-  readonly glow: readonly [number, number, number];
+  readonly apply: (stage: string) => void;
   refs: number;
 }
 
+/** Stage gains of `world_scatter_emissive` (`extras.ashfoxLampGlow`). */
+interface LampGlow {
+  readonly night: number;
+  readonly golden_hour: number;
+  readonly dawn: number;
+  readonly noon: number;
+}
+
 const LIGHT_BIN_METRES = 24;
-const POINT_LIGHT_DECAY = 1.35;
+/** Lights within this camera distance hold a slot; they fade out over the last stretch. */
+export const LIGHT_ACTIVE_RANGE_M = 84;
+const LIGHT_FADE_START_M = 62;
+const POINT_LIGHT_DECAY = 1.25;
 const OUTDOOR_RADIUS_SCALE = 1.65;
 const INTERIOR_RADIUS_SCALE = 1.25;
-const OUTDOOR_INTENSITY_SCALE = 0.84;
+const OUTDOOR_INTENSITY_SCALE = 1.15;
 const INTERIOR_INTENSITY_SCALE = 0.85;
+/** Ranking weight per fixture: lamps that light streets win slots over colour and interiors. */
+const FIXTURE_PRIORITY: Readonly<Record<string, number>> = {
+  street_lamp: 4,
+  hearth: 4,
+  beacon: 4,
+  neon: 2.5,
+  accent: 1.5,
+  interior: 1,
+  cave: 1,
+};
+/** Weight of a light out of view and beyond its own reach, relative to one dead ahead. */
+const OFF_VIEW_WEIGHT = 0.3;
 const worldLights = new WeakMap<THREE.Object3D, ReturnType<typeof createWorldLighting>>();
 
 function effectiveLightRadius(source: ScheduledLight): number {
@@ -40,12 +64,11 @@ function windowNightLevel(stage: string): number {
 }
 
 function outdoorLightLevel(stage: string): number {
-  return stage === 'dawn' ? 0.18 : windowNightLevel(stage);
+  return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.62 : stage === 'dawn' ? 0.18 : 0;
 }
 
-function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
+export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   const bins = new Map<string, ScheduledLight[]>();
-  let maxRadius = 0;
   const buildingFixtures = new Set<string>();
   const insert = (data: AshfoxWorldNightLight, outdoor: boolean) => {
     if (!(data.radius > 0 && data.intensity > 0)) return;
@@ -64,16 +87,12 @@ function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     const bin = bins.get(key);
     if (bin) bin.push(source);
     else bins.set(key, [source]);
-    maxRadius = Math.max(maxRadius, effectiveLightRadius(source));
   };
   for (const light of state?.nightLights ?? []) insert(light, true);
   for (const light of state?.interiorLights ?? []) insert(light, false);
   for (const light of state?.subterraneanLights ?? []) insert(light, false);
   return {
     bins,
-    get maxRadius() {
-      return maxRadius;
-    },
     addInteriorLights(lights: readonly AshfoxWorldNightLight[]) {
       for (const light of lights) insert(light, false);
     },
@@ -89,29 +108,60 @@ function lightBinKey(x: number, z: number): string {
   return `${x},${z}`;
 }
 
-function selectNearbyLights(
+function fixturePriority(source: ScheduledLight): number {
+  const fixture = source.data.fixture ?? (source.outdoor ? 'accent' : 'interior');
+  return FIXTURE_PRIORITY[fixture] ?? 1;
+}
+
+/** 1 for a light the camera looks at or stands within the reach of, down to `OFF_VIEW_WEIGHT`. */
+function viewWeight(
+  source: ScheduledLight,
+  position: THREE.Vector3,
+  forward: THREE.Vector3,
+  distance: number,
+): number {
+  if (distance <= effectiveLightRadius(source)) return 1;
+  const [x, , z] = source.data.position;
+  const fl = Math.hypot(forward.x, forward.z);
+  if (fl < 1e-4) return 1;
+  const dot = ((x - position.x) * forward.x + (z - position.z) * forward.z) / (fl * distance || 1);
+  return OFF_VIEW_WEIGHT + (1 - OFF_VIEW_WEIGHT) * THREE.MathUtils.smoothstep(dot, -0.25, 0.5);
+}
+
+/**
+ * The lights worth a point-light slot: every light within `LIGHT_ACTIVE_RANGE_M` of the camera,
+ * ranked by distance discounted for fixture priority and for being in view, so street lamps
+ * down the avenue ahead keep their slots over lights behind the camera or inside buildings.
+ */
+export function selectNearbyLights(
   lightIndex: ReturnType<typeof binWorldLights>,
   position: THREE.Vector3,
+  forward: THREE.Vector3,
   count: number,
   outdoorLevel: number,
 ) {
-  const { bins, maxRadius } = lightIndex;
-  const minX = Math.floor((position.x - maxRadius) / LIGHT_BIN_METRES);
-  const maxX = Math.floor((position.x + maxRadius) / LIGHT_BIN_METRES);
-  const minZ = Math.floor((position.z - maxRadius) / LIGHT_BIN_METRES);
-  const maxZ = Math.floor((position.z + maxRadius) / LIGHT_BIN_METRES);
-  const candidates: { source: ScheduledLight; distance: number }[] = [];
-  for (let x = minX; x <= maxX; x += 1) {
-    for (let z = minZ; z <= maxZ; z += 1) {
-      for (const source of bins.get(lightBinKey(x, z)) ?? []) {
+  const { bins } = lightIndex;
+  const reach = LIGHT_ACTIVE_RANGE_M;
+  const [minX, maxX] = [position.x - reach, position.x + reach].map((v) =>
+    Math.floor(v / LIGHT_BIN_METRES),
+  );
+  const [minZ, maxZ] = [position.z - reach, position.z + reach].map((v) =>
+    Math.floor(v / LIGHT_BIN_METRES),
+  );
+  const candidates: { source: ScheduledLight; distance: number; score: number }[] = [];
+  for (let bx = minX!; bx <= maxX!; bx += 1) {
+    for (let bz = minZ!; bz <= maxZ!; bz += 1) {
+      for (const source of bins.get(lightBinKey(bx, bz)) ?? []) {
         if (source.outdoor && outdoorLevel <= 0) continue;
         const [x, y, z] = source.data.position;
         const distance = Math.hypot(position.x - x, position.y - y, position.z - z);
-        if (distance < effectiveLightRadius(source)) candidates.push({ source, distance });
+        if (distance >= reach) continue;
+        const weight = fixturePriority(source) * viewWeight(source, position, forward, distance);
+        candidates.push({ source, distance, score: distance / weight });
       }
     }
   }
-  candidates.sort((a, b) => a.distance - b.distance);
+  candidates.sort((a, b) => a.score - b.score || a.distance - b.distance);
   return candidates.slice(0, count);
 }
 
@@ -124,6 +174,19 @@ function createPointSlot(root: THREE.Group): PointSlot {
   light.shadow.bias = -0.0003;
   root.add(light);
   return { light, power: 0 };
+}
+
+/** The dimmest slot still holding a light the ranking no longer wants, for a better light. */
+function reclaimSlot(
+  slots: readonly PointSlot[],
+  desired: ReadonlyMap<ScheduledLight, number>,
+): PointSlot | undefined {
+  let best: PointSlot | undefined;
+  for (const slot of slots) {
+    if (!slot.source || desired.has(slot.source)) continue;
+    if (!best || slot.power < best.power) best = slot;
+  }
+  return best;
 }
 
 function setPointSource(slot: PointSlot, source: ScheduledLight) {
@@ -148,9 +211,10 @@ function updatePointSlot(
   const source = slot.source;
   if (!source) return;
   const { data } = source;
-  const radius = effectiveLightRadius(source);
   const fade =
-    distance === undefined ? 0 : 1 - THREE.MathUtils.smoothstep(distance, radius * 0.62, radius);
+    distance === undefined
+      ? 0
+      : 1 - THREE.MathUtils.smoothstep(distance, LIGHT_FADE_START_M, LIGHT_ACTIVE_RANGE_M);
   const target = fade * (source.outdoor ? outdoorLevel : 1);
   slot.power += (target - slot.power) * blend;
   if (slot.power < 0.002 && target === 0) {
@@ -164,7 +228,7 @@ function updatePointSlot(
   slot.light.visible = Boolean(slot.source);
 }
 
-function readWindowGlow(material: THREE.Material): WindowMaterial['glow'] | undefined {
+function readWindowGlow(material: THREE.Material): readonly [number, number, number] | undefined {
   const glow: unknown = material.userData.ashfoxWindowGlow;
   if (Array.isArray(glow) && glow.length === 3 && glow.every((n) => typeof n === 'number')) {
     return [Number(glow[0]), Number(glow[1]), Number(glow[2])];
@@ -172,9 +236,61 @@ function readWindowGlow(material: THREE.Material): WindowMaterial['glow'] | unde
   return undefined;
 }
 
-function applyWindowGlow(window: WindowMaterial, level: number) {
-  const [r, g, b] = window.glow;
-  window.material.emissive.setRGB(r * level, g * level, b * level);
+function readLampGlow(material: THREE.Material): LampGlow | undefined {
+  const glow: unknown = material.userData.ashfoxLampGlow;
+  if (!glow || typeof glow !== 'object') return undefined;
+  const g = glow as Record<string, unknown>;
+  const keys = ['night', 'golden_hour', 'dawn', 'noon'] as const;
+  if (!keys.every((k) => typeof g[k] === 'number')) return undefined;
+  return {
+    night: Number(g.night),
+    golden_hour: Number(g.golden_hour),
+    dawn: Number(g.dawn),
+    noon: Number(g.noon),
+  };
+}
+
+/** The lamp gain of a stage; stages without their own (overcast, storm) read as noon. */
+export function lampGlowLevel(glow: LampGlow, stage: string): number {
+  return stage === 'night' || stage === 'golden_hour' || stage === 'dawn' ? glow[stage] : glow.noon;
+}
+
+/** Tints the emissive map by the vertex colour, so one atlas tile glows amber, white or neon. */
+function tintEmissiveByVertexColor(material: THREE.MeshStandardMaterial) {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor.rgb;\n#endif',
+    );
+  };
+  material.customProgramCacheKey = () => 'ashfoxLampGlow';
+}
+
+function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | undefined {
+  const window = readWindowGlow(material);
+  if (window) {
+    const clone = material.clone();
+    const [r, g, b] = window;
+    return {
+      material: clone,
+      apply: (stage) => {
+        const level = windowNightLevel(stage);
+        clone.emissive.setRGB(r * level, g * level, b * level);
+      },
+      refs: 0,
+    };
+  }
+  const lamp = readLampGlow(material);
+  if (!lamp) return undefined;
+  const clone = material.clone();
+  tintEmissiveByVertexColor(clone);
+  return {
+    material: clone,
+    apply: (stage) => {
+      clone.emissiveIntensity = lampGlowLevel(lamp, stage);
+    },
+    refs: 0,
+  };
 }
 
 export function createWorldLighting(
@@ -186,9 +302,9 @@ export function createWorldLighting(
   group.name = 'ashfoxWorldLights';
   root.add(group);
   const defaultMax =
-    state?.maxPointLights ?? (state?.atmosphereProfile === 'modern_urban' ? 16 : 8);
+    state?.maxPointLights ?? (state?.atmosphereProfile === 'modern_urban' ? 24 : 16);
   const requested = options?.maxLights ?? defaultMax;
-  const count = Number.isFinite(requested) ? Math.max(0, Math.min(32, Math.floor(requested))) : 8;
+  const count = Number.isFinite(requested) ? Math.max(0, Math.min(32, Math.floor(requested))) : 16;
   const shadows = Math.min(
     count,
     options?.shadowLights === 0 ? 0 : options?.shadowLights === 1 ? 1 : 2,
@@ -196,7 +312,8 @@ export function createWorldLighting(
   const slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
   const location = new THREE.Vector3();
-  const windows = new Map<THREE.Material, WindowMaterial>();
+  const ahead = new THREE.Vector3();
+  const windows = new Map<THREE.Material, StagedMaterial>();
   const chunks = new Map<THREE.Object3D, Set<THREE.Material>>();
   let stage = state?.defaultStage ?? 'noon';
   let elapsed = 0;
@@ -205,22 +322,25 @@ export function createWorldLighting(
     addInteriorLights: index.addInteriorLights,
     setStage(next: string) {
       stage = next;
-      for (const window of windows.values()) applyWindowGlow(window, windowNightLevel(stage));
+      for (const window of windows.values()) window.apply(stage);
     },
     update(camera: THREE.Camera | undefined, dt: number) {
       if (!camera) return;
       camera.getWorldPosition(location);
+      camera.getWorldDirection(ahead).add(location);
       root.worldToLocal(location);
+      root.worldToLocal(ahead).sub(location);
       elapsed += Math.max(0, dt);
       const outdoor = outdoorLightLevel(stage);
-      const nearby = selectNearbyLights(index, location, count, outdoor);
+      const nearby = selectNearbyLights(index, location, ahead, count, outdoor);
       const desired = new Map(nearby.map(({ source, distance }) => [source, distance]));
       const assigned = new Set(slots.map((slot) => slot.source));
       for (const { source } of nearby) {
         if (assigned.has(source)) continue;
-        const free = slots.find((slot) => !slot.source);
+        const free = slots.find((slot) => !slot.source) ?? reclaimSlot(slots, desired);
         if (!free) break;
         setPointSource(free, source);
+        free.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
@@ -240,12 +360,11 @@ export function createWorldLighting(
       const originals = new Set<THREE.Material>();
       const bind = (material: THREE.Material): THREE.Material => {
         if (!(material instanceof THREE.MeshStandardMaterial)) return material;
-        const glow = readWindowGlow(material);
-        if (!glow) return material;
         let window = windows.get(material);
         if (!window) {
-          window = { material: material.clone(), glow, refs: 0 };
-          applyWindowGlow(window, windowNightLevel(stage));
+          window = stageMaterial(material);
+          if (!window) return material;
+          window.apply(stage);
           windows.set(material, window);
         }
         if (!originals.has(material)) window.refs += 1;

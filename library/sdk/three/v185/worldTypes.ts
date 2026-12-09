@@ -75,6 +75,8 @@ export interface AshfoxWorldWeatherPreset {
 export interface AshfoxWorldNightLight {
   readonly id: string;
   readonly sourceKind: string;
+  /** Fixture class the light pool ranks by; products before it read as outdoor/interior accents. */
+  readonly fixture?: string;
   readonly position: readonly [number, number, number];
   readonly color: string;
   readonly radius: number;

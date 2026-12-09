@@ -16,8 +16,9 @@ import type {
   WorldWeatherPresetSpec,
   WorldCompiledPlacement,
   WorldStructureRef,
+  WorldVillageProp,
 } from './contract';
-import type { WorldSunShaft } from './contractWorldEnv';
+import type { WorldLightFixture, WorldSunShaft } from './contractWorldEnv';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
@@ -59,11 +60,16 @@ const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
 const NEON_COLORS = ['#2ef2ff', '#ff4fd8', '#ffae33'] as const;
 const STREETLIGHT_COLORS = ['#eef4ff', '#ffe6be'] as const;
 
+/** A lit fixture's light, anchored at its lamp head in the prop's own (unscaled) frame. */
 interface UrbanLightProfile {
   readonly color: string;
   readonly radius: number;
   readonly intensity: number;
+  /** Lamp-head height above the prop's base. */
   readonly yOffset: number;
+  /** Lamp-head reach along the prop's facing (its local `+Z`), for cantilevered heads. */
+  readonly reachM: number;
+  readonly fixture: WorldLightFixture;
   readonly flicker: number;
   readonly shadow: boolean;
 }
@@ -80,102 +86,156 @@ const hashUrbanLightKey = (id: string, pos: readonly [number, number, number]): 
   return h >>> 0;
 };
 
-/** Resolves a deterministic colored urban night point-light profile for modern props/POIs. */
+/** A fixture's light; `colors` holds one fixed colour or a palette picked per placement. */
+type FixtureLightSpec = Omit<UrbanLightProfile, 'color'> & { readonly colors: readonly string[] };
+
+const ACCENT = { reachM: 0, flicker: 0, shadow: false } as const;
+
+/**
+ * Lit catalog fixtures by asset. Lamp heights and reaches match the head geometry authored in
+ * `worldVillageProps`/`worldPoiProps`, so each light sits in its lamp, never above the fixture.
+ */
+const FIXTURE_LIGHT_SPECS: Readonly<Record<string, FixtureLightSpec>> = {
+  village_lantern: {
+    colors: ['#ffd28a'],
+    radius: 15,
+    intensity: 52,
+    yOffset: 3.1,
+    reachM: 0.375,
+    fixture: 'street_lamp',
+    flicker: 0,
+    shadow: true,
+  },
+  wall_lantern: {
+    colors: ['#ffd28a'],
+    radius: 11,
+    intensity: 38,
+    yOffset: 1.875,
+    reachM: 0.0625,
+    fixture: 'street_lamp',
+    flicker: 0,
+    shadow: true,
+  },
+  modern_streetlight: {
+    colors: STREETLIGHT_COLORS,
+    radius: 18,
+    intensity: 62,
+    yOffset: 4.8,
+    reachM: 0.42,
+    fixture: 'street_lamp',
+    flicker: 0,
+    shadow: true,
+  },
+  modern_bollard: {
+    ...ACCENT,
+    colors: ['#ffe6be'],
+    radius: 7,
+    intensity: 18,
+    yOffset: 0.95,
+    fixture: 'accent',
+  },
+  neon_sign_vertical: {
+    ...ACCENT,
+    colors: NEON_COLORS,
+    radius: 12,
+    intensity: 34,
+    yOffset: 3.2,
+    fixture: 'neon',
+  },
+  vending_machine: {
+    ...ACCENT,
+    colors: NEON_COLORS,
+    radius: 9,
+    intensity: 26,
+    yOffset: 1.4,
+    fixture: 'accent',
+  },
+};
+
+/** Prop kinds that name a fixture asset other than their own. */
+const FIXTURE_KIND_ASSET: Readonly<Record<string, string>> = {
+  bollard: 'modern_bollard',
+  neon_sign_horizontal: 'neon_sign_vertical',
+};
+
+const fixtureSpecOf = (key: string): FixtureLightSpec | undefined =>
+  Object.hasOwn(FIXTURE_LIGHT_SPECS, key)
+    ? FIXTURE_LIGHT_SPECS[key]
+    : Object.hasOwn(FIXTURE_KIND_ASSET, key)
+      ? FIXTURE_LIGHT_SPECS[FIXTURE_KIND_ASSET[key]!]
+      : undefined;
+
+/**
+ * Resolves the deterministic night point light of a lit catalog fixture: lanterns and
+ * streetlights at their lamp heads, plus colored modern bollards, neon and vending glow.
+ */
 export const resolveUrbanNightLightProfile = (
   asset: string,
   kind: string,
   pos: readonly [number, number, number],
   id: string,
 ): UrbanLightProfile | null => {
-  const key = asset || kind;
-  const h = hashUrbanLightKey(id, pos);
-  if (key === 'modern_streetlight' || kind === 'modern_streetlight') {
-    return {
-      color: STREETLIGHT_COLORS[h % STREETLIGHT_COLORS.length]!,
-      radius: 14,
-      intensity: 44,
-      yOffset: 4.2,
-      flicker: 0,
-      shadow: true,
-    };
-  }
-  if (key === 'modern_bollard' || kind === 'bollard') {
-    return {
-      color: '#ffe6be',
-      radius: 7,
-      intensity: 18,
-      yOffset: 0.95,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  if (
-    key === 'neon_sign_vertical' ||
-    key === 'neon_sign_horizontal' ||
-    kind === 'neon_sign_vertical' ||
-    kind === 'neon_sign_horizontal'
-  ) {
-    return {
-      color: NEON_COLORS[h % NEON_COLORS.length]!,
-      radius: 12,
-      intensity: 34,
-      yOffset: 3.2,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  if (key === 'vending_machine' || kind === 'vending_machine') {
-    return {
-      color: NEON_COLORS[h % NEON_COLORS.length]!,
-      radius: 9,
-      intensity: 26,
-      yOffset: 1.4,
-      flicker: 0,
-      shadow: false,
-    };
-  }
-  return null;
+  const spec = fixtureSpecOf(asset || kind) ?? fixtureSpecOf(kind);
+  if (!spec) return null;
+  const { colors, ...light } = spec;
+  const color =
+    colors.length === 1 ? colors[0]! : colors[hashUrbanLightKey(id, pos) % colors.length]!;
+  return { ...light, color };
 };
+
+interface FixturePose {
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: number;
+  readonly scale: number;
+}
 
 const buildUrbanNightLight = (
   id: string,
-  pos: readonly [number, number, number],
+  pose: FixturePose,
   urban: UrbanLightProfile,
-): WorldNightLight => ({
-  id,
-  sourceKind: 'poi',
-  position: [round2(pos[0]), round2(pos[1] + urban.yOffset), round2(pos[2])],
-  color: urban.color,
-  radius: urban.radius,
-  intensity: urban.intensity,
-  ...(urban.shadow ? { shadow: true } : {}),
-  flicker: urban.flicker,
-});
+): WorldNightLight => {
+  const [x, y, z] = pose.position;
+  const yaw = (pose.facingDeg * Math.PI) / 180;
+  const reach = urban.reachM * pose.scale;
+  return {
+    id,
+    sourceKind: 'poi',
+    fixture: urban.fixture,
+    position: [
+      round2(x + Math.sin(yaw) * reach),
+      round2(y + urban.yOffset * pose.scale),
+      round2(z + Math.cos(yaw) * reach),
+    ],
+    color: urban.color,
+    radius: urban.radius,
+    intensity: urban.intensity,
+    ...(urban.shadow ? { shadow: true } : {}),
+    flicker: urban.flicker,
+  };
+};
+
+/** The light of a lit settlement prop without a fixture profile: a hearth or a small lamp. */
+const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
+  const isHearth = prop.kind === 'hearth';
+  return {
+    id,
+    sourceKind: 'poi',
+    fixture: isHearth ? 'hearth' : 'street_lamp',
+    position: [round2(prop.position[0]), round2(prop.position[1] + 2.2), round2(prop.position[2])],
+    color: isHearth ? '#ff9d47' : '#ffd28a',
+    radius: isHearth ? 16 : 11,
+    intensity: isHearth ? 62 : 38,
+    shadow: true,
+    ...(isHearth ? { flicker: 0.08 } : {}),
+  };
+};
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
     if (!prop.emitsLight) continue;
     const id = `light_${s.name}_${prop.id}`;
     const urban = resolveUrbanNightLightProfile(prop.asset, prop.kind, prop.position, prop.id);
-    if (urban) {
-      lights.push(buildUrbanNightLight(id, prop.position, urban));
-      continue;
-    }
-    const isHearth = prop.kind === 'hearth';
-    lights.push({
-      id,
-      sourceKind: 'poi',
-      position: [
-        round2(prop.position[0]),
-        round2(prop.position[1] + 2.2),
-        round2(prop.position[2]),
-      ],
-      color: isHearth ? '#ff9d47' : '#ffd28a',
-      radius: isHearth ? 16 : 11,
-      intensity: isHearth ? 62 : 38,
-      shadow: true,
-      ...(isHearth ? { flicker: 0.08 } : {}),
-    });
+    lights.push(urban ? buildUrbanNightLight(id, prop, urban) : buildPropGlowLight(id, prop));
   }
 };
 
@@ -205,12 +265,13 @@ const appendLandmarkAndPoiLights = (
     if (!emitsLight) continue;
     const urban = resolveUrbanNightLightProfile(poi.asset, poi.asset, poi.position, poi.name);
     if (urban) {
-      lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi.position, urban));
+      lights.push(buildUrbanNightLight(`light_poi_${poi.name}`, poi, urban));
       continue;
     }
     lights.push({
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',
+      fixture: 'accent',
       position: [round2(poi.position[0]), round2(poi.position[1] + 2.2), round2(poi.position[2])],
       color: '#ffd28a',
       radius: 10,
@@ -222,6 +283,7 @@ const appendLandmarkAndPoiLights = (
     lights.push({
       id: `light_lm_${lm.name}`,
       sourceKind: 'landmark',
+      fixture: 'beacon',
       position: [round2(lm.position[0]), round2(lm.peakY), round2(lm.position[2])],
       color: '#ffe09c',
       radius: 42,
@@ -302,6 +364,7 @@ const placeStructureLights = (
     out.push({
       id: `${prefix}/${light.id}`,
       sourceKind: 'building',
+      fixture: 'interior',
       position: placementWorldPoint(placement, light.position),
       color: light.color,
       intensity: light.intensity,
@@ -380,7 +443,7 @@ export const compileLivingWorldState = (
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...collectStructureLighting(settlements, buildingsOf),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
-    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 16 } : {}),
+    ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };
 };

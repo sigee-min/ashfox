@@ -86,8 +86,11 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
   let lod0Draws = 0;
   for (let meshIdx = 0; meshIdx < doc.meshes.length; meshIdx += 1) {
     const mesh = doc.meshes[meshIdx]!;
+    const isGlowMesh = Boolean(mesh.name?.endsWith('_scatter_glow'));
     const isScatterMesh =
-      Boolean(mesh.name?.startsWith('scatter_')) || Boolean(mesh.name?.endsWith('_scatter'));
+      Boolean(mesh.name?.startsWith('scatter_')) ||
+      Boolean(mesh.name?.endsWith('_scatter')) ||
+      isGlowMesh;
     const isLeafMesh = Boolean(mesh.name?.endsWith('_leaves'));
     const isLod0 =
       mesh.name === lod0Base ||
@@ -95,6 +98,7 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
       mesh.name === `${lod0Base}_flora` ||
       mesh.name === `${lod0Base}_leaves` ||
       mesh.name === `${lod0Base}_scatter` ||
+      mesh.name === `${lod0Base}_scatter_glow` ||
       (Boolean(mesh.name?.startsWith('scatter_')) && !/_LOD[12]$/.test(mesh.name!));
     if (isLod0) lod0Draws += mesh.primitives.length;
     if (!isScatterMesh && !isLeafMesh) continue;
@@ -123,7 +127,7 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
         assert.equal(sampler.magFilter, 9728, 'leaf_base magFilter must be NEAREST');
         assert.equal(sampler.minFilter, 9728, 'leaf_base minFilter must be NEAREST');
       } else {
-        assert.equal(mat.name, 'world_scatter');
+        assert.equal(mat.name, isGlowMesh ? 'world_scatter_emissive' : 'world_scatter');
         assert.equal(mat.alphaMode, undefined);
         assert.equal(doc.images[0]?.uri, 'textures/terrain_base.png');
         assert.equal(doc.images[2]?.uri, 'textures/terrain_normal.png');
