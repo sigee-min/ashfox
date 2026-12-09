@@ -6,10 +6,10 @@ const {
   canonical,
   classifyReceiptFile,
   compareReports,
-  determinismSubsetSnapshot,
   productDigest,
   showcaseInputs,
 } = require('./products');
+const { determinismSubsetSnapshot } = require('./productSubset');
 const {
   KNOWN_ISSUES,
   formatGateReport,

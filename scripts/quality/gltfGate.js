@@ -146,8 +146,8 @@ const selectGlbShard = (glbPaths, shard) => {
 const validateGlbArtifacts = async (artifacts, validator, only) => {
   const files = expandArtifacts(artifacts);
   const glbs = files.filter((item) => item.path.endsWith('.glb') && (!only || only.has(item.path)));
-  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const workerCount = Math.max(1, Math.min(8, cpus));
+  // One validator pool per process, sized to the CPUs of the runner.
+  const workerCount = os.availableParallelism();
   if (!validator && glbs.length > 1 && workerCount > 1) {
     const externalEntries = files
       .filter((item) => !item.path.endsWith('.glb'))

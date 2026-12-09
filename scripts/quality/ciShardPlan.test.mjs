@@ -96,4 +96,18 @@ for (let quarter = 1; quarter <= SHARD_PLAN.quarters; quarter += 1) {
   assert.match(workflow, new RegExp(`needs\\.prepare\\.outputs\\.test_q${quarter}\\b`));
 }
 
+// Shards balance by the measured timing manifest only (hard cut: no hand weight tables),
+// emit their unit timings and fail on the straggler budget.
+for (const runner of ['packages/engine-core/run.js', 'apps/cli/run.js']) {
+  const source = readFileSync(path.join(ROOT, runner), 'utf8');
+  assert.doesNotMatch(source, /TEST_WEIGHTS|cliTestWeight|testWeight\b/, `${runner} hand weights`);
+  assert.match(source, /timingWeight\(/, `${runner} must weigh by the timing manifest`);
+  assert.doesNotMatch(source, /Math\.min\(4,/, `${runner} pool must use every available CPU`);
+}
+const shardWorkflow = readFileSync(path.join(ROOT, '.github/workflows/ci-tests.yml'), 'utf8');
+assert.match(shardWorkflow, /ciTimings\.mjs budget/);
+assert.match(shardWorkflow, /name: ci-timing-manifest/);
+assert.match(shardWorkflow, /name: timings-\$\{\{ matrix\.slot \}\}/);
+assert.match(workflow, /^ {2}ci-timings:$/m);
+
 console.log('ci shard plan tests ok');

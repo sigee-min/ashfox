@@ -30,6 +30,14 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ inputs.node-version }}
+      # The timing manifest prepare planned with, so `--shard` packs the same LPT partition
+      # that prepare proved covers every test file exactly once.
+      - name: Download timing manifest
+        if: matrix.kind != 'capture'
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: ci-timing-manifest
+          path: config
       - name: Download CLI build
         if: matrix.kind != 'engine'
         uses: actions/download-artifact@v8.0.1
@@ -39,40 +47,34 @@ jobs:
       - name: Locate Chrome
         if: matrix.kind != 'engine'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-      - name: Restore showcase test compilation
-        id: showcase-cache
-        if: matrix.kind == 'engine'
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: /tmp/ashfox-showcase-cache
-          key: ${{ runner.os }}-node-${{ inputs.node-version }}-showcase-test-${{ matrix.slot }}-${{ hashFiles('packages/engine-core/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**', 'showcase/**') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ inputs.node-version }}-showcase-test-${{ matrix.slot }}-
       - name: Run engine-core shard
         if: matrix.kind == 'engine'
+        env:
+          ASHFOX_TEST_SLOT: ${{ matrix.slot }}
+          ASHFOX_TEST_TIMINGS_OUT: ${{ runner.temp }}/ashfox-timings/${{ matrix.slot }}.json
         run: npm --workspace @ashfox/engine-core run test -- --shard ${{ matrix.shard }}
       - name: Run CLI core shard
         if: matrix.kind == 'cli'
         env:
           ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_TEST_SLOT: ${{ matrix.slot }}
+          ASHFOX_TEST_TIMINGS_OUT: ${{ runner.temp }}/ashfox-timings/${{ matrix.slot }}.json
         run: npm --workspace @ashfox/cli run test -- core --shard ${{ matrix.shard }}
       - name: Run capture group
         if: matrix.kind == 'capture'
         env:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_CAPTURE_GROUP: ${{ matrix.group }}
+          ASHFOX_TEST_SLOT: ${{ matrix.slot }}
+          ASHFOX_TEST_TIMINGS_OUT: ${{ runner.temp }}/ashfox-timings/${{ matrix.slot }}.json
         run: npm run test:cli:capture
-      # Each slot has its own key, so exactly one job saves it, and only on push to main.
-      - name: Check showcase test compilation output
-        id: showcase-output
-        if: >-
-          matrix.kind == 'engine' && steps.showcase-cache.outputs.cache-hit != 'true' &&
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          if [ -d /tmp/ashfox-showcase-cache ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Save showcase test compilation
-        if: steps.showcase-output.outputs.present == 'true'
-        uses: actions/cache/save@v6.1.0
+      # Straggler rule (#516): any unit over 120 s fails this shard and so its tests (k) gate.
+      - name: Enforce test unit budget
+        run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings/${{ matrix.slot }}.json"
+      - name: Upload unit timings
+        uses: actions/upload-artifact@v7.0.1
         with:
-          path: /tmp/ashfox-showcase-cache
-          key: ${{ steps.showcase-cache.outputs.cache-primary-key }}
+          name: timings-${{ matrix.slot }}
+          path: ${{ runner.temp }}/ashfox-timings/${{ matrix.slot }}.json
+          if-no-files-found: error
+          retention-days: 14

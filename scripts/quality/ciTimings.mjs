@@ -1,0 +1,143 @@
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import unitTimings from '../tests/unitTimings.js';
+
+const { TIMING_MANIFEST, readTimingManifest } = unitTimings;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Straggler rule (#516): a unit should finish within 90 s; one over 120 s blocks merge. */
+export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
+
+const USAGE = [
+  'Usage: node scripts/quality/ciTimings.mjs <command>',
+  '  budget <shard-timings.json>          fail when a unit exceeds the 120 s merge budget',
+  '  merge <timings-dir> [--out <file>]   refresh the timing manifest from main shard timings',
+  '  report <timings-dir>                 slowest units, per-shard wall, CPU and spread',
+].join('\n');
+
+const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+export const readShardTimings = (dir) =>
+  (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
+    .filter((name) => String(name).endsWith('.json'))
+    .sort()
+    .map((name) => readJson(path.join(dir, String(name))));
+
+/** Units over budget in one shard record: `blocked` fails the job, `slow` only warns. */
+export const budgetViolations = (record, budget = UNIT_BUDGET_MS) => {
+  const entries = Object.entries(record.units ?? {});
+  return {
+    blocked: entries.filter(([, ms]) => ms > budget.block),
+    slow: entries.filter(([, ms]) => ms > budget.target && ms <= budget.block),
+  };
+};
+
+/**
+ * Folds fresh shard timings into the manifest: a measured unit averages with its previous
+ * entry to damp runner noise; an unmeasured unit keeps its entry while `exists(unit)` holds.
+ */
+export const mergeTimings = (manifest, records, exists = () => true) => {
+  const suites = {};
+  const measured = {};
+  for (const record of records) {
+    measured[record.suite] ??= {};
+    Object.assign(measured[record.suite], record.units);
+  }
+  for (const suite of new Set([...Object.keys(manifest.suites), ...Object.keys(measured)])) {
+    const previous = manifest.suites[suite] ?? {};
+    const fresh = measured[suite] ?? {};
+    const units = {};
+    for (const unit of new Set([...Object.keys(previous), ...Object.keys(fresh)])) {
+      if (!exists(unit.replace(/#.*$/, ''))) continue;
+      const before = previous[unit];
+      const now = fresh[unit];
+      units[unit] =
+        now === undefined ? before : before === undefined ? now : Math.round((before + now) / 2);
+    }
+    suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+  return { version: 1, suites };
+};
+
+const percent = (value) => `${Math.round(value * 100)}%`;
+const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+export const formatReport = (records) => {
+  const units = records
+    .flatMap((record) => Object.entries(record.units).map(([unit, ms]) => ({ unit, ms })))
+    .sort((left, right) => right.ms - left.ms);
+  const lines = ['Top 10 slowest units', '| Unit | Duration |', '| --- | --- |'];
+  for (const { unit, ms } of units.slice(0, 10)) lines.push(`| \`${unit}\` | ${seconds(ms)} |`);
+  lines.push(
+    '',
+    'Per shard',
+    '| Shard | Test wall | Sum of units | CPU |',
+    '| --- | --- | --- | --- |',
+  );
+  const ordered = [...records].sort((left, right) => (left.slot < right.slot ? -1 : 1));
+  for (const record of ordered) {
+    const sum = Object.values(record.units).reduce((total, ms) => total + ms, 0);
+    lines.push(
+      `| ${record.slot} | ${seconds(record.wallMs)} | ${seconds(sum)} | ${percent(record.cpuUtilization)} |`,
+    );
+  }
+  lines.push('', 'Shard spread (slowest vs fastest test wall, per kind)');
+  const kinds = Map.groupBy(ordered, (record) => record.slot.replace(/-.*$/, ''));
+  for (const [kind, group] of kinds) {
+    const walls = group.map((record) => record.wallMs);
+    const max = Math.max(...walls);
+    const spread = max > 0 ? (max - Math.min(...walls)) / max : 0;
+    const cpu = group.reduce((total, record) => total + record.cpuUtilization, 0) / group.length;
+    lines.push(
+      `- ${kind}: ${group.length} shards, spread ${percent(spread)}, mean CPU ${percent(cpu)}`,
+    );
+  }
+  return `${lines.join('\n')}\n`;
+};
+
+const runBudget = (file) => {
+  const record = readJson(file);
+  const { blocked, slow } = budgetViolations(record);
+  for (const [unit, ms] of slow) {
+    console.log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
+  }
+  for (const [unit, ms] of blocked) {
+    console.log(`::error title=Test unit over budget::${unit} took ${seconds(ms)} (limit 120 s)`);
+  }
+  if (blocked.length > 0) {
+    throw new Error(`${blocked.length} test unit(s) exceed the 120 s budget; split them`);
+  }
+  console.log(`unit budget ok: ${Object.keys(record.units).length} units in ${record.slot}`);
+};
+
+const main = (argv) => {
+  const [command, target, flag, value] = argv;
+  if (command === 'budget' && target) return runBudget(target);
+  if (command === 'report' && target)
+    return process.stdout.write(formatReport(readShardTimings(target)));
+  if (command === 'merge' && target) {
+    const out = flag === '--out' && value ? value : path.join(ROOT, TIMING_MANIFEST);
+    const manifest = existsSync(out) ? readTimingManifest(out) : { version: 1, suites: {} };
+    const merged = mergeTimings(manifest, readShardTimings(target), (unit) =>
+      existsSync(path.join(ROOT, unit)),
+    );
+    writeFileSync(out, `${JSON.stringify(merged, null, 2)}\n`);
+    const counts = Object.entries(merged.suites).map(
+      ([suite, units]) => `${suite}=${Object.keys(units).length}`,
+    );
+    return console.log(`timing manifest refreshed: ${counts.join(', ')}`);
+  }
+  throw new Error(USAGE);
+};
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  try {
+    main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
