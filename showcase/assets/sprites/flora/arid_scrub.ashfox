@@ -1,0 +1,42 @@
+ashfox 1
+sprite arid_scrub {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule trunk {
+    from = (32px, 64px); to = (32px, 42px);
+    radius = 3.5px; r2 = 2.5px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule left_branch {
+    from = (31px, 46px); to = (10px, 24px);
+    radius = 2.6px; r2 = 1.2px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule left_fork {
+    from = (20px, 35px); to = (16px, 14px);
+    radius = 2px; r2 = 1px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule right_branch {
+    from = (33px, 46px); to = (54px, 26px);
+    radius = 2.6px; r2 = 1.2px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule right_fork {
+    from = (44px, 36px); to = (49px, 15px);
+    radius = 2px; r2 = 1px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule center_twig {
+    from = (32px, 44px); to = (34px, 14px);
+    radius = 2.2px; r2 = 1px;
+    material = flora.arid_twig;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+}

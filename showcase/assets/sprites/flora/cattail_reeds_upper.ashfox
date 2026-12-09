@@ -1,0 +1,36 @@
+ashfox 1
+sprite cattail_reeds_upper {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule stem_left {
+    from = (21px, 64px); to = (20px, 6px);
+    radius = 2.2px; r2 = 1.2px;
+    material = flora.reed_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule stem_right {
+    from = (41px, 64px); to = (42px, 12px);
+    radius = 2.2px; r2 = 1.2px;
+    material = flora.reed_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule head_left {
+    from = (20px, 34px); to = (20px, 16px);
+    radius = 4.5px; r2 = 4.2px;
+    material = flora.cattail_head;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  capsule head_right {
+    from = (42px, 42px); to = (42px, 24px);
+    radius = 4.4px; r2 = 4.1px;
+    material = flora.cattail_head;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  blade reed_tip {
+    from = (30px, 64px); to = (28px, 10px);
+    base_width = 4.5px; tip_width = 1.2px; belly = 1px; curve = -2px;
+    material = flora.reed_stem;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

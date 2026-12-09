@@ -1,0 +1,46 @@
+ashfox 1
+sprite flowerbed_petals {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  circle leaf_a {
+    cx = 18px; cy = 20px; radius = 7px;
+    material = flora.clover_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  circle leaf_b {
+    cx = 46px; cy = 24px; radius = 7px;
+    material = flora.clover_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  circle leaf_c {
+    cx = 28px; cy = 46px; radius = 7.5px;
+    material = flora.clover_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse petal_a {
+    cx = 16px; cy = 18px; rx = 5px; ry = 4px;
+    material = flora.petal_pink;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse petal_b {
+    cx = 46px; cy = 20px; rx = 5.5px; ry = 4px;
+    material = flora.petal_pink;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse petal_c {
+    cx = 30px; cy = 44px; rx = 5.5px; ry = 4.5px;
+    material = flora.petal_cream;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  ellipse petal_d {
+    cx = 48px; cy = 46px; rx = 5px; ry = 4px;
+    material = flora.petal_pink;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  circle center_gold {
+    cx = 30px; cy = 44px; radius = 2.5px;
+    material = flora.dandelion_gold;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

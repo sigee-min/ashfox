@@ -1,4 +1,5 @@
-import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { SpriteProduct } from '../../../../compiler/sprite/contract';
+import type { FloraCellId, WorldProduct } from '../../../../compiler/world/contract';
 import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {
@@ -287,6 +288,7 @@ export interface WorldTextureArtifact {
 /** The shared terrain, flora, and 16x16 leaf block atlas images at their bundle paths. */
 export const buildWorldTerrainTextures = (
   settings?: AshfoxSettingsOverride,
+  floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
 ): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas(settings);
   const bytes = [
@@ -294,7 +296,7 @@ export const buildWorldTerrainTextures = (
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
-    buildFloraAtlasPng(),
+    buildFloraAtlasPng(floraSprites),
     buildLeafAtlasPng(),
   ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({

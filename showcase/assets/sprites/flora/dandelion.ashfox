@@ -1,0 +1,34 @@
+ashfox 1
+sprite dandelion {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule stem {
+    from = (32px, 64px); to = (32px, 34px);
+    radius = 2.4px; r2 = 1.8px;
+    material = flora.flower_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  blade leaf_l {
+    from = (30px, 58px); to = (14px, 46px);
+    base_width = 6.5px; tip_width = 1.5px; belly = 1.5px; curve = -2px;
+    material = flora.flower_stem;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade leaf_r {
+    from = (34px, 58px); to = (50px, 46px);
+    base_width = 6.5px; tip_width = 1.5px; belly = 1.5px; curve = 2px;
+    material = flora.flower_stem;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  star bloom {
+    cx = 32px; cy = 28px; outer_r = 12px; inner_r = 8px; points = 12; roundness = 1px;
+    material = flora.dandelion_gold;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  circle crown {
+    cx = 32px; cy = 28px; radius = 6.5px;
+    material = flora.dandelion_gold;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

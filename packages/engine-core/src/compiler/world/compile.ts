@@ -8,7 +8,9 @@ import { compileBiomesAndSplatmap } from './biome';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
+import type { SpriteProduct } from '../sprite/contract';
 import type {
+  FloraCellId,
   WorldCompiledCave,
   WorldCompiledSettlement,
   WorldProduct,
@@ -241,7 +243,13 @@ const compileSettlementAndRoadPass = (
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { ...terrain, settlements, roadNet, cavePass, baseHeights: env.baseHeights };
+  return {
+    ...terrain,
+    settlements,
+    roadNet,
+    cavePass,
+    baseHeights: env.baseHeights,
+  };
 };
 
 const runHydrologyStage = (
@@ -350,6 +358,7 @@ const serializeWorldStructures = (
 
 interface WorldCompileInputs {
   readonly structures: WorldStructureCatalog;
+  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
 }
@@ -395,6 +404,9 @@ export const compileWorld = (
     id: source.id,
     source,
     ...(structures ? { structures } : {}),
+    ...(inputs.floraSprites && inputs.floraSprites.size > 0
+      ? { floraSprites: inputs.floraSprites }
+      : {}),
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,

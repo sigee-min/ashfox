@@ -198,7 +198,7 @@ export const assembleWorldGltfBundle = (
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
-  const textures = buildWorldTerrainTextures(settings);
+  const textures = buildWorldTerrainTextures(settings, product.floraSprites);
   return {
     chunks,
     horizonGlbPath: 'world_horizon.glb',
