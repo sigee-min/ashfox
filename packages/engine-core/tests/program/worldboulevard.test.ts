@@ -6,7 +6,7 @@ import {
   planBoulevard,
   type BoulevardSection,
   type BoulevardTerrainInput,
-} from '../../src/compiler/world/village/boulevard';
+} from '../../src/compiler/world/village/boulevard/plan';
 import {
   CIVIL_REGIME_PROFILES,
   URBAN_ROAD_SURFACE_CODES,

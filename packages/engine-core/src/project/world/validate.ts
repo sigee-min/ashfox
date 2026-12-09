@@ -42,6 +42,18 @@ const pushSettlementCoords = (
   }
 };
 
+const caveCoords = (c: WorldSourceUnit['caves'][number]): Xz[] => [
+  [c.entrance[0], c.entrance[2]],
+  ...(c.exit ? [[c.exit[0], c.exit[2]] as const] : []),
+  ...c.path.map((p) => [p.pos[0], p.pos[2]] as const),
+  ...c.chambers.map((ch) => [ch.at[0], ch.at[2]] as const),
+  ...c.branches.flatMap((br) => [
+    [br.from[0], br.from[2]] as const,
+    ...(br.exit ? [[br.exit[0], br.exit[2]] as const] : []),
+    ...br.path.map((p) => [p.pos[0], p.pos[2]] as const),
+  ]),
+];
+
 const collectAuthoredCoords = (
   unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
   spanOf: (item: object) => SourceSpan,
@@ -55,18 +67,7 @@ const collectAuthoredCoords = (
   for (const r of [...unit.roads, ...unit.routes])
     add(`road ${r.name}`, r, waypointCoords([r.from, ...r.through, r.to]));
   for (const b of unit.boulevards) add(`boulevard ${b.name}`, b, [b.from, b.to]);
-  for (const c of unit.caves)
-    add(`cave ${c.name}`, c, [
-      [c.entrance[0], c.entrance[2]],
-      ...(c.exit ? [[c.exit[0], c.exit[2]] as const] : []),
-      ...c.path.map((p) => [p.pos[0], p.pos[2]] as const),
-      ...c.chambers.map((ch) => [ch.at[0], ch.at[2]] as const),
-      ...c.branches.flatMap((br) => [
-        [br.from[0], br.from[2]] as const,
-        ...(br.exit ? [[br.exit[0], br.exit[2]] as const] : []),
-        ...br.path.map((p) => [p.pos[0], p.pos[2]] as const),
-      ]),
-    ]);
+  for (const c of unit.caves) add(`cave ${c.name}`, c, caveCoords(c));
   for (const b of unit.bridges) add(`bridge ${b.name}`, b, [b.at]);
   for (const p of unit.pois) add(`poi ${p.name}`, p, [[p.at[0], p.at[2]]]);
   for (const l of unit.landmarks)

@@ -1,8 +1,8 @@
-import type { WorldBoulevardMedian } from '../../../project/world/contract';
+import type { WorldBoulevardMedian } from '../../../../project/world/contract';
 
 export type BoulevardSide = 'left' | 'right';
 
-export const BOULEVARD_FURNITURE_KINDS = [
+const BOULEVARD_FURNITURE_KINDS = [
   'lamp',
   'bus_stop',
   'subway_exit',

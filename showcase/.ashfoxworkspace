@@ -1258,6 +1258,10 @@
           {
             "name": "metro_crossing",
             "path": "metro_crossing.ashfox"
+          },
+          {
+            "name": "cbd_boulevard",
+            "path": "cbd_boulevard.ashfox"
           }
         ],
         "modules": [],
@@ -2533,6 +2537,15 @@
       },
       "format": "glb",
       "directory": "dist/worlds/metro_crossing"
+    },
+    {
+      "name": "cbd_boulevard",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "cbd_boulevard"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/cbd_boulevard"
     },
     {
       "name": "ranger_sword",

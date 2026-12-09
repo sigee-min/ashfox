@@ -10,7 +10,7 @@ import {
   type Xz,
 } from './contract';
 import { gridWorldCoord } from '../noise';
-import { sampleBoulevardGradeY, type BoulevardSection } from './boulevard';
+import { sampleBoulevardGradeY, type BoulevardSection } from './boulevard/plan';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingRoleProfile } from './roles';
 import { bakeModernUrbanCurbBorders } from './urbanCurb';

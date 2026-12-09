@@ -1,6 +1,6 @@
-import { deepFreeze } from '../../../immutable';
-import type { WorldBoulevardMedian, WorldBoulevardSpec } from '../../../project/world/contract';
-import { sampleGridBilinear } from '../noise';
+import { deepFreeze } from '../../../../immutable';
+import type { WorldBoulevardMedian, WorldBoulevardSpec } from '../../../../project/world/contract';
+import { sampleGridBilinear } from '../../noise';
 import type {
   BoulevardCrossing,
   BoulevardFurnitureKind,
@@ -14,8 +14,8 @@ import type {
   BoulevardStopBar,
   BoulevardTerrainInput,
   BoulevardTreePit,
-} from './boulevardContract';
-import { CIVIL_REGIME_PROFILES } from './regime';
+} from './contract';
+import { CIVIL_REGIME_PROFILES } from '../regime';
 
 export type {
   BoulevardCrossing,
@@ -30,7 +30,7 @@ export type {
   BoulevardStopBar,
   BoulevardTerrainInput,
   BoulevardTreePit,
-} from './boulevardContract';
+} from './contract';
 
 interface AxisFrame {
   readonly from: readonly [number, number];
@@ -194,6 +194,40 @@ const buildSidewalk = (
   };
 };
 
+const buildAxisFrame = (
+  from: readonly [number, number],
+  to: readonly [number, number],
+): AxisFrame => {
+  const dx = to[0] - from[0];
+  const dz = to[1] - from[1];
+  const length = Math.hypot(dx, dz);
+  const axis: readonly [number, number] = [dx / length, dz / length];
+  return { from, axis, right: [-axis[1], axis[0]], length };
+};
+
+const buildMedian = (
+  frame: AxisFrame,
+  kind: WorldBoulevardMedian,
+  width: number,
+): BoulevardMedianSection => {
+  const halfWidth = width * 0.5;
+  return {
+    kind,
+    width,
+    halfWidth,
+    polygon: stripQuad(frame, 0, frame.length, -halfWidth, halfWidth),
+  };
+};
+
+const buildSidewalks = (
+  frame: AxisFrame,
+  curbOffset: number,
+  spec: WorldBoulevardSpec,
+): readonly [BoulevardSidewalk, BoulevardSidewalk] => [
+  buildSidewalk(frame, 'left', curbOffset, spec.sidewalkWidth, spec.frontageSetback),
+  buildSidewalk(frame, 'right', curbOffset, spec.sidewalkWidth, spec.frontageSetback),
+];
+
 const buildCrossings = (
   frame: AxisFrame,
   stations: readonly number[],
@@ -352,7 +386,11 @@ const placeTreePitsAndBayFurniture = (
       if (isStationClear(side, s, pitHalf + 0.25, ctx.frame.length, ctx.crossings, ctx.occupied)) {
         const [wx, wz] = worldPoint(ctx.frame, s, offset);
         const y = sampleBoulevardGradeY(ctx.gradeProfile, s) + curbY;
-        ctx.occupied.push({ side, minStation: s - pitHalf - 0.25, maxStation: s + pitHalf + 0.25 });
+        ctx.occupied.push({
+          side,
+          minStation: s - pitHalf - 0.25,
+          maxStation: s + pitHalf + 0.25,
+        });
         pits.push({
           id: `tree_${side}_${pits.length}`,
           side,
@@ -381,33 +419,12 @@ export const planBoulevard = (
   terrain: BoulevardTerrainInput,
   seed: number,
 ): BoulevardSection => {
-  const dx = spec.to[0] - spec.from[0];
-  const dz = spec.to[1] - spec.from[1];
-  const length = Math.hypot(dx, dz);
-  const axis: readonly [number, number] = [dx / length, dz / length];
-  const right: readonly [number, number] = [-axis[1], axis[0]];
-  const frame: AxisFrame = { from: spec.from, axis, right, length };
-
+  const frame = buildAxisFrame(spec.from, spec.to);
   const medianHalf = spec.medianWidth * 0.5;
   const curbOffset = medianHalf + (spec.lanes / 2) * spec.laneWidth;
   const gradeProfile = buildGradeProfile(frame, terrain);
-  const carriageways = buildCarriageways(frame, spec.lanes, spec.laneWidth, medianHalf);
-  const median: BoulevardMedianSection = {
-    kind: spec.median,
-    width: spec.medianWidth,
-    halfWidth: medianHalf,
-    polygon: stripQuad(frame, 0, length, -medianHalf, medianHalf),
-  };
-  const leftSw = buildSidewalk(frame, 'left', curbOffset, spec.sidewalkWidth, spec.frontageSetback);
-  const rightSw = buildSidewalk(
-    frame,
-    'right',
-    curbOffset,
-    spec.sidewalkWidth,
-    spec.frontageSetback,
-  );
+  const sidewalks = buildSidewalks(frame, curbOffset, spec);
   const crossings = buildCrossings(frame, spec.crossings, medianHalf, curbOffset, gradeProfile);
-
   const ctx: SlotContext = {
     frame,
     gradeProfile,
@@ -424,23 +441,23 @@ export const planBoulevard = (
     name: spec.name,
     from: spec.from,
     to: spec.to,
-    length,
-    axis,
-    right,
+    length: frame.length,
+    axis: frame.axis,
+    right: frame.right,
     laneCount: spec.lanes,
     laneWidth: spec.laneWidth,
     medianWidth: spec.medianWidth,
     sidewalkWidth: spec.sidewalkWidth,
     totalWidth: spec.medianWidth + spec.lanes * spec.laneWidth + 2 * spec.sidewalkWidth,
     gradeProfile,
-    carriageways,
-    median,
-    sidewalks: [leftSw, rightSw] as const,
+    carriageways: buildCarriageways(frame, spec.lanes, spec.laneWidth, medianHalf),
+    median: buildMedian(frame, spec.median, spec.medianWidth),
+    sidewalks,
     treePits,
     furnitureSlots: ctx.slots,
     crossings,
     frontage: {
-      polylines: [leftSw.frontageLine, rightSw.frontageLine] as const,
+      polylines: [sidewalks[0].frontageLine, sidewalks[1].frontageLine] as const,
       depth: spec.frontageSetback,
     },
   });
