@@ -5,6 +5,7 @@ import { isPointInPlacement, placementsOverlap } from '../footprint';
 import { distToPolyline2d, landUseAt } from '../landUse';
 import { gridCellIndex, hash2d, isWetCell, type Xz } from './contract';
 import { propSpecOf } from './propCatalog';
+import { pointBounds } from './clearance';
 import { groundY, mountProp, type DressingCtx } from './propSite';
 import { createBedTest, pavedSquareM } from './streetWear';
 
@@ -87,9 +88,11 @@ const isKerbClear = (ctx: DressingCtx, box: PlacementBox): boolean => {
   return (
     landUseAt(ctx.landUse, at[0], at[1]) !== 'wild' &&
     !isWetCell(ctx.env, gridCellIndex(ctx.env, at[0], at[1])) &&
-    !ctx.village.entries.some((e) => isPointInPlacement(e.placement, at[0], at[1], 0.25)) &&
-    !ctx.keepClear.some((k) => placementsOverlap(box, k)) &&
-    !ctx.boxes.some((b) => placementsOverlap(box, b))
+    !ctx.clearance
+      .buildings(pointBounds(at, 0.25))
+      .some((e) => isPointInPlacement(e.placement, at[0], at[1], 0.25)) &&
+    !ctx.clearance.protectedBoxes(box).some((k) => placementsOverlap(box, k)) &&
+    !ctx.clearance.ground(box).some((b) => placementsOverlap(box, b))
   );
 };
 

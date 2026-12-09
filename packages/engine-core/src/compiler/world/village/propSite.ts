@@ -6,7 +6,6 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import {
-  distPolylineToPlacementBox,
   distSegmentToPlacementBox,
   distToPlacementBox,
   placementBounds,
@@ -16,8 +15,9 @@ import {
 } from '../footprint';
 import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
+import { expandBounds, pointBounds, type createDressingClearance } from './clearance';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
-import { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';
+import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingAt, isUnbuiltGround } from './shell';
 
@@ -55,10 +55,8 @@ export interface DressingCtx {
   readonly lanes: readonly WorldCompiledLane[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly landUse: WorldLandUseMask;
-  /** Doorways and gameplay anchors nothing may stand in. */
-  readonly keepClear: readonly PlacementBox[];
-  readonly props: WorldVillageProp[];
-  readonly boxes: PlacementBox[];
+  readonly clearance: ReturnType<typeof createDressingClearance>['clearance'];
+  readonly props: readonly WorldVillageProp[];
   readonly masks: WorldVillageExclusionMask[];
   readonly tally: Map<string, { requested: number; placed: number }>;
 }
@@ -66,7 +64,6 @@ export interface DressingCtx {
 const PROP_GAP_M = 0.1;
 const JOINT_GAP_M = -0.09;
 const WALL_GAP_M = 0.22;
-const PATH_GAP_M = 0.1;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
 const CANOPY_M = 3;
@@ -125,16 +122,13 @@ const boxHitsPath = (
   box: PlacementBox,
   includeDoorApproaches: boolean,
 ): boolean =>
-  ctx.lanes.some(
-    (l) =>
-      (includeDoorApproaches || l.targetAlias === undefined) &&
-      distPolylineToPlacementBox(box, l.points) < l.width * 0.5 + PATH_GAP_M,
-  ) ||
-  ctx.roads.some(
-    (r) =>
-      r.routeKind !== 'ferry' &&
-      distPolylineToPlacementBox(box, r.points) < r.width * 0.5 + PATH_GAP_M,
-  );
+  ctx.clearance
+    .routes(placementBounds(box))
+    .some(
+      ({ start, end, clearance, doorApproach }) =>
+        (includeDoorApproaches || !doorApproach) &&
+        distSegmentToPlacementBox(box, start, end) < clearance,
+    );
 
 const grow = (box: PlacementBox, by: number): PlacementBox => ({
   ...box,
@@ -154,12 +148,17 @@ const groundSamples = (box: PlacementBox): readonly Xz[] => {
   });
 };
 
+const overlappingBuildings = (ctx: DressingCtx, box: PlacementBox) =>
+  ctx.clearance.buildings(placementBounds(box)).filter((e) => placementsOverlap(box, e.placement));
+
 const hitsBuilding = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boolean => {
   if (!flush) {
     const solid = grow(box, WALL_GAP_M);
-    return ctx.village.entries.some((e) => placementsOverlap(solid, e.placement));
+    return ctx.clearance
+      .buildings(placementBounds(solid))
+      .some((e) => placementsOverlap(solid, e.placement));
   }
-  const near = ctx.village.entries.filter((e) => placementsOverlap(box, e.placement));
+  const near = overlappingBuildings(ctx, box);
   return (
     near.length > 0 && groundSamples(box).some((p) => !near.every((e) => isUnbuiltGround(e, p)))
   );
@@ -169,13 +168,15 @@ const hitsMasonry = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boole
   if (hitsBuilding(ctx, box, flush)) return true;
   const at: Xz = [box.position[0], box.position[2]];
   const reach = Math.max(box.footprint[0], box.footprint[1]) * 0.5 + 0.3;
-  const fort = ctx.village.fortification;
-  return Boolean(
-    fort?.towers.some((t) => Math.hypot(at[0] - t.pos[0], at[1] - t.pos[1]) < t.radius + reach) ||
-    fort?.wallSegments.some(
-      (w) => distToSegment2d(at, w.start, w.end) < w.thickness * 0.5 + reach,
-    ) ||
-    ctx.village.retainingWalls.some((w) => distToSegment2d(at, w.start, w.end) < reach),
+  const bounds = pointBounds(at, reach);
+  return (
+    ctx.clearance
+      .towers(bounds)
+      .some((t) => Math.hypot(at[0] - t.pos[0], at[1] - t.pos[1]) < t.radius + reach) ||
+    ctx.clearance
+      .walls(bounds)
+      .some((w) => distToSegment2d(at, w.start, w.end) < w.thickness * 0.5 + reach) ||
+    ctx.clearance.retaining(bounds).some((w) => distToSegment2d(at, w.start, w.end) < reach)
   );
 };
 
@@ -234,11 +235,15 @@ const isSiteClear = (
   levelY: number,
   gapM = PROP_GAP_M,
   flush = false,
-): boolean =>
-  !ctx.keepClear.some((k) => placementsOverlap(box, k)) &&
-  !ctx.boxes.some((b) => placementsOverlap(grow(box, gapM), b)) &&
-  !hitsMasonry(ctx, box, flush) &&
-  isGroundSuitable(ctx, box, zone, levelY);
+): boolean => {
+  if (ctx.clearance.protectedBoxes(box).some((k) => placementsOverlap(box, k))) return false;
+  const expanded = grow(box, gapM);
+  return (
+    !ctx.clearance.ground(expanded).some((b) => placementsOverlap(expanded, b)) &&
+    !hitsMasonry(ctx, box, flush) &&
+    isGroundSuitable(ctx, box, zone, levelY)
+  );
+};
 
 const insetSamples = (box: PlacementBox): readonly Xz[] =>
   groundSamples({
@@ -252,7 +257,7 @@ const hitsBuildingAtHeight = (
   minY: number,
   maxY: number,
 ): boolean => {
-  const near = ctx.village.entries.filter((e) => placementsOverlap(box, e.placement));
+  const near = overlappingBuildings(ctx, box);
   if (near.length === 0) return false;
   const pts = insetSamples(box);
   const steps = Math.max(1, Math.ceil((maxY - minY) / 0.5));
@@ -270,23 +275,26 @@ const hitsMountedMasonry = (
   maxY: number,
 ): boolean => {
   if (hitsBuildingAtHeight(ctx, box, minY, maxY)) return true;
-  const fort = ctx.village.fortification;
-  if (
-    fort?.towers.some((t) => distToPlacementBox(box, t.pos[0], t.pos[1]) < t.radius + 0.1) ||
-    fort?.wallSegments.some(
-      (w) => distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + 0.1,
-    )
-  ) {
-    return true;
-  }
-  return ctx.village.retainingWalls.some(
-    (w) =>
-      w.topY > minY && distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + 0.1,
+  const gap = 0.1;
+  const bounds = expandBounds(placementBounds(box), gap);
+  return (
+    ctx.clearance
+      .towers(bounds)
+      .some((t) => distToPlacementBox(box, t.pos[0], t.pos[1]) < t.radius + gap) ||
+    ctx.clearance
+      .walls(bounds)
+      .some((w) => distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + gap) ||
+    ctx.clearance
+      .retaining(bounds)
+      .some(
+        (w) =>
+          w.topY > minY && distSegmentToPlacementBox(box, w.start, w.end) < w.thickness * 0.5 + gap,
+      )
   );
 };
 
 const hitsKeepClearAtHeight = (ctx: DressingCtx, box: PlacementBox, minY: number): boolean =>
-  ctx.keepClear.some((k) => {
+  ctx.clearance.protectedBoxes(box).some((k) => {
     if (!placementsOverlap(box, k)) return false;
     const floorY = groundY(ctx.env, [k.position[0], k.position[2]]);
     return minY < floorY + DOORWAY_CLEAR_M;
@@ -306,18 +314,11 @@ const hitsExistingPropAtHeight = (
   overheadSpan: boolean,
 ): boolean => {
   const expanded = grow(box, PROP_GAP_M);
-  return ctx.props.some((p) => {
-    if (!isWorldPropAsset(p.asset)) return false;
-    if (overheadSpan && (p.asset === 'utility_pole' || p.asset === 'utility_wire')) return false;
-    const spec = propSpecOf(p.asset);
-    const [pMinY, pMaxY] = propHeightSpan(p, spec);
-    if (pMaxY <= minY || maxY <= pMinY) return false;
-    const footprint: Xz = [spec.half[0] * 2 * (p.stretchX ?? 1), spec.half[1] * 2];
-    return placementsOverlap(expanded, {
-      position: [p.position[0], 0, p.position[2]],
-      facingDeg: p.facingDeg,
-      footprint,
-    });
+  return ctx.clearance.blockers(expanded).some(({ prop, box: blocker, spec }) => {
+    if (overheadSpan && (prop.asset === 'utility_pole' || prop.asset === 'utility_wire'))
+      return false;
+    const [pMinY, pMaxY] = propHeightSpan(prop, spec);
+    return pMaxY > minY && maxY > pMinY && placementsOverlap(expanded, blocker);
   });
 };
 
@@ -356,8 +357,7 @@ const pushProp = (
   box: PlacementBox,
 ): void => {
   const at: Xz = [box.position[0], box.position[2]];
-  ctx.boxes.push(box);
-  ctx.props.push({
+  ctx.clearance.recordGround(box, {
     ...prop,
     position: [at[0], groundY(ctx.env, at), at[1]],
     scale: 1,
@@ -429,7 +429,7 @@ export const mountProp = (
   { at, facingDeg }: PropPose,
 ): void => {
   const { kind, emitsLight } = propSpecOf(req.asset);
-  ctx.props.push({
+  ctx.clearance.recordMount({
     id: req.id,
     kind,
     asset: req.asset,
@@ -476,13 +476,14 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
       facingDeg: 0,
       footprint: [1, 1],
     };
+    const spacing = TREE_SPACING_M - 0.05;
     const crowded =
-      ctx.village.entries.some((e) => distToPlacementBox(e.placement, x, z) < crownM) ||
-      ctx.props.some(
-        (p) =>
-          p.kind === 'tree' &&
-          Math.hypot(p.position[0] - x, p.position[2] - z) < TREE_SPACING_M - 0.05,
-      );
+      ctx.clearance
+        .buildings(pointBounds([x, z], crownM))
+        .some((e) => distToPlacementBox(e.placement, x, z) < crownM) ||
+      ctx.clearance
+        .trees(pointBounds([x, z], spacing))
+        .some(([tx, tz]) => Math.hypot(tx - x, tz - z) < spacing);
     if (crowded || !isSiteClear(ctx, box, zone, groundY(ctx.env, [x, z]))) continue;
     pushProp(ctx, { id, kind: 'tree', asset, facingDeg: 0 }, box);
     count(ctx, 'tree', true);

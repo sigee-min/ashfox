@@ -8,6 +8,7 @@ import type {
 } from '../contract';
 import { buildWorldLandUseMask } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
+import { createDressingClearance, dressingRoads } from './clearance';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
 import { dressFields } from './fieldDress';
 import { isKerbSeated, layKerbs } from './kerbs';
@@ -107,9 +108,7 @@ const createDressingContext = (
     lanes,
     roads,
     landUse,
-    keepClear,
-    props: [],
-    boxes: [],
+    ...createDressingClearance(village, lanes, dressingRoads(env, roads), keepClear),
     masks,
     tally: new Map(),
   };
