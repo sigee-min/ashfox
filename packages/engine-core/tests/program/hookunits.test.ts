@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseHooksSource, validateHooksUnit } from '../../src/hooks';
 import { convertHookNumber } from '../../src/hooks/units';
+import { SourceInputError } from '../../src/project/source/failure';
 import { emitGodotHookSchemas } from '../../src/sdk/godot/hookSchemas';
 import { emitThreeHookSchemas } from '../../src/sdk/three/hookSchemas';
 import { emitUnityHookSchemas } from '../../src/sdk/unity/hookSchemas';
@@ -147,7 +148,40 @@ assert.ok(unityCs.includes('[Range(0.0f, 1e+21f)]'), unityCs);
 assert.ok(unityCs.includes('= 1e+21f;'), unityCs);
 assert.ok(!unityCs.includes('1e+21.0f'), unityCs);
 
-// 7. Conversion handles raw decimal strings and magnitudes whose decimal form already carries an exponent.
+// 7. Unity SDK rejects finite JS values that exceed C# 32-bit float range (CS0594) for defaults and bounds.
+const unityOverflowSeconds = `1${'0'.repeat(36)}s`;
+const unityOverflowDefault = compileField('ms', unityOverflowSeconds);
+const unityOverflowUpper = compileField(`ms(0ms..${unityOverflowSeconds})`, '0ms');
+const unityOverflowLower = compileField(`ms(-${unityOverflowSeconds}..0ms)`, '0ms');
+const baseSchema = unityOverflowDefault.schemas[0]!;
+const baseField = baseSchema.fields[0]!;
+const withFieldType = (type: typeof baseField.type) => [
+  { ...baseSchema, fields: [{ ...baseField, type, defaultValue: undefined }] },
+];
+for (const [label, schemas] of [
+  ['default', unityOverflowDefault.schemas],
+  ['upper range bound', unityOverflowUpper.schemas],
+  ['lower range bound', unityOverflowLower.schemas],
+  ['min-only bound', withFieldType({ kind: 'float', min: 1e39 })],
+  ['max-only bound', withFieldType({ kind: 'float', max: 1e39 })],
+] as const) {
+  assert.throws(
+    () => emitUnityHookSchemas(schemas),
+    (error: unknown) => {
+      assert.ok(error instanceof SourceInputError, `${label} throws SourceInputError`);
+      assert.equal(error.diagnostics[0]!.code, 'hooks.out-of-range');
+      assert.equal(error.diagnostics[0]!.file, 'probe.ashfox');
+      assert.match(error.diagnostics[0]!.message, /1e\+39/);
+      return true;
+    },
+    `${label} rejected by Unity float representability check`,
+  );
+}
+assert.deepEqual(unityOverflowDefault.codes, []);
+assert.deepEqual(unityOverflowUpper.codes, []);
+assert.deepEqual(unityOverflowLower.codes, []);
+
+// 8. Conversion handles raw decimal strings and magnitudes whose decimal form already carries an exponent.
 assert.equal(convertHookNumber('1.0000000000000001', 'second', 'ms'), 1000.0000000000001);
 assert.equal(convertHookNumber(1e-7, 'ms', 'second'), 1e-10);
 assert.equal(convertHookNumber(1e21, 'second', 'ms'), 1e24);
