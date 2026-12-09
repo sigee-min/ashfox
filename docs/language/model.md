@@ -312,6 +312,10 @@ Optional `crowd = true;` (with optional `crowd_fps = 30;`, range `1..120`) bakes
 every skinned animation clip into a deterministic little-endian RGBA16F 3x4 affine
 Bone Animation Texture (`<name>.bat.bin` + `<name>.bat.json`) for GPU-instanced
 crowd playback via `createCrowd()` (zero overhead on models without `crowd = true`).
+One model's BAT is limited to 16384 texels per axis (3 texels per skin joint across,
+one row per baked frame of every clip down) and 64 MiB in total; export fails with a
+diagnostic above either limit, so lower `crowd_fps`, clip durations, clip count, or
+animated joints.
 A `use` creates a named component instance and binds every required
 port. The `skeleton` property names the concrete implementation.
 The `use` block's rig-port binding names the matching rig contract. A model may select

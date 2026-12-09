@@ -17,6 +17,13 @@ import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../../../sceneVisibility';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { CompiledGltf } from '../build';
+import {
+  BYTES_PER_RGBA16F,
+  planCrowdBatLayout,
+  TEXELS_PER_BONE,
+  TIME_EPSILON,
+  type CrowdBatLayout,
+} from './crowdLayout';
 import { float32ToFloat16 } from './float16';
 import {
   animatedNodeIds,
@@ -31,9 +38,6 @@ import { buildRestMaps, computeWorldMatrices } from '../scene';
 
 const GLTF_UNIT_SCALE = 1 / 16;
 const DEFAULT_CROWD_FPS = 30;
-const TEXELS_PER_BONE = 3;
-const BYTES_PER_RGBA16F = 8;
-const TIME_EPSILON = 1e-6;
 
 export interface CrowdBatClipMeta {
   readonly id: number;
@@ -91,14 +95,6 @@ interface NodeChannelSet {
   readonly position?: TransformChannel;
   readonly rotation?: TransformChannel;
   readonly scale?: TransformChannel;
-}
-
-interface ClipBakePlan {
-  readonly clip: AnimationClip;
-  readonly id: number;
-  readonly startRow: number;
-  readonly frameCount: number;
-  readonly channelsByNode: ReadonlyMap<string, NodeChannelSet>;
 }
 
 const buildNodeRestMaps = (document: ProjectDocument): NodeRestMaps => {
@@ -197,7 +193,11 @@ const resolveSkinFromGltf = (
     jointIds.length,
   );
   const normalScale = resolveSkinNormalScale(rest, jointIds, ibms);
-  return { jointIds, inverseBindMatrices: ibms, ...(normalScale ? { normalScale } : {}) };
+  return {
+    jointIds,
+    inverseBindMatrices: ibms,
+    ...(normalScale ? { normalScale } : {}),
+  };
 };
 
 const resolveCrowdSkin = (
@@ -299,7 +299,11 @@ const sampleNodeChannelsAtTime = (
 const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannelSet> => {
   const byNode = new Map<
     string,
-    { position?: TransformChannel; rotation?: TransformChannel; scale?: TransformChannel }
+    {
+      position?: TransformChannel;
+      rotation?: TransformChannel;
+      scale?: TransformChannel;
+    }
   >();
   for (const channel of Object.values(clip.channels)) {
     if (channel.keys.length === 0) continue;
@@ -334,11 +338,6 @@ const sampleClipWorldMatricesAtTime = (
   return worldById;
 };
 
-const computeClipFrameCount = (durationSeconds: number, fps: number): number => {
-  if (durationSeconds <= TIME_EPSILON) return 1;
-  return Math.max(1, Math.ceil(durationSeconds * fps - TIME_EPSILON) + 1);
-};
-
 const writeSkinRowToBat = (
   view: DataView,
   rowIndex: number,
@@ -368,71 +367,45 @@ const resolveBatFps = (document: ProjectDocument, options?: BakeCrowdBatOptions)
   return raw;
 };
 
-const buildClipPlans = (
-  clips: readonly AnimationClip[],
-  fps: number,
-): { readonly plans: readonly ClipBakePlan[]; readonly totalRows: number } => {
-  const plans: ClipBakePlan[] = [];
-  let totalRows = 0;
-  for (let id = 0; id < clips.length; id += 1) {
-    const clip = clips[id]!;
-    const frameCount = computeClipFrameCount(clip.durationSeconds, fps);
-    plans.push({
-      clip,
-      id,
-      startRow: totalRows,
-      frameCount,
-      channelsByNode: indexClipChannels(clip),
-    });
-    totalRows += frameCount;
-  }
-  return { plans, totalRows };
-};
-
 const renderBatBinary = (
   rest: NodeRestMaps,
   skin: ResolvedCrowdSkin,
-  plans: readonly ClipBakePlan[],
-  width: number,
-  totalRows: number,
+  layout: CrowdBatLayout,
 ): Uint8Array => {
-  const binary = new Uint8Array(width * totalRows * BYTES_PER_RGBA16F);
+  const binary = new Uint8Array(layout.byteLength);
   const view = new DataView(binary.buffer);
-  for (const plan of plans) {
-    for (let f = 0; f < plan.frameCount; f += 1) {
-      const t = plan.frameCount <= 1 ? 0 : (f / (plan.frameCount - 1)) * plan.clip.durationSeconds;
-      const worldById = sampleClipWorldMatricesAtTime(rest, plan.channelsByNode, t);
-      writeSkinRowToBat(view, plan.startRow + f, width, skin, worldById);
+  for (const { clip, startRow, frameCount } of layout.clips) {
+    const channelsByNode = indexClipChannels(clip);
+    for (let f = 0; f < frameCount; f += 1) {
+      const t = frameCount <= 1 ? 0 : (f / (frameCount - 1)) * clip.durationSeconds;
+      const worldById = sampleClipWorldMatricesAtTime(rest, channelsByNode, t);
+      writeSkinRowToBat(view, startRow + f, layout.width, skin, worldById);
     }
   }
   return binary;
 };
 
 const buildBatMetadata = (
-  boneCount: number,
-  width: number,
-  height: number,
-  fps: number,
-  plans: readonly ClipBakePlan[],
+  layout: CrowdBatLayout,
   normalScale?: readonly [number, number, number],
 ): CrowdBatMetadata => ({
   schemaVersion: 1,
-  boneCount,
-  texelsPerBone: 3,
-  width,
-  height,
-  fps,
+  boneCount: layout.boneCount,
+  texelsPerBone: TEXELS_PER_BONE,
+  width: layout.width,
+  height: layout.height,
+  fps: layout.fps,
   format: 'rgba16f',
   ...(normalScale ? { normalScale } : {}),
   clips: Object.fromEntries(
-    plans.map((p) => [
-      p.clip.name,
+    layout.clips.map(({ clip, id, startRow, frameCount }) => [
+      clip.name,
       {
-        id: p.id,
-        startRow: p.startRow,
-        frameCount: p.frameCount,
-        durationSeconds: p.clip.durationSeconds,
-        loop: p.clip.loop,
+        id,
+        startRow,
+        frameCount,
+        durationSeconds: clip.durationSeconds,
+        loop: clip.loop,
       } satisfies CrowdBatClipMeta,
     ]),
   ),
@@ -455,12 +428,9 @@ export const bakeModelCrowdBat = (
     .filter((clip) => Object.values(clip.channels).some((ch) => ch.keys.length > 0))
     .sort((left, right) => compareText(left.name, right.name) || compareText(left.id, right.id));
   if (clips.length === 0) return null;
-  const fps = resolveBatFps(document, options);
-  const boneCount = skin.jointIds.length;
-  const width = boneCount * TEXELS_PER_BONE;
-  const { plans, totalRows } = buildClipPlans(clips, fps);
-  const binary = renderBatBinary(rest, skin, plans, width, totalRows);
-  const metadata = buildBatMetadata(boneCount, width, totalRows, fps, plans, skin.normalScale);
+  const layout = planCrowdBatLayout(clips, resolveBatFps(document, options), skin.jointIds.length);
+  const binary = renderBatBinary(rest, skin, layout);
+  const metadata = buildBatMetadata(layout, skin.normalScale);
   return {
     binary,
     metadata,
