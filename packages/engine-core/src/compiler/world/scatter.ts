@@ -214,6 +214,9 @@ interface ScatterCtx {
   readonly cavePortalMask?: Uint8Array;
 }
 
+const sampleClusterDistance = (spacing: number, radius: number, rng: () => number): number =>
+  spacing + rng() * (radius - spacing);
+
 const expandClusterGrove = (
   ctx: ScatterCtx,
   seedInst: WorldScatterInstance,
@@ -228,7 +231,12 @@ const expandClusterGrove = (
   readonly attemptsUsed: number;
 } => {
   const cluster = ctx.rule.cluster;
-  if (!cluster || remainingItems <= 0 || remainingAttempts <= 0) {
+  if (
+    !cluster ||
+    cluster.spacing > cluster.radius ||
+    remainingItems <= 0 ||
+    remainingAttempts <= 0
+  ) {
     return { members: [], attemptsUsed: 0 };
   }
   const half = ctx.source.terrain.size * 0.5 - 4;
@@ -238,9 +246,14 @@ const expandClusterGrove = (
   for (let i = 0; i < limit && members.length < remainingItems; i += 1) {
     attemptsUsed += 1;
     const angle = rng() * Math.PI * 2;
-    const dist = cluster.spacing * (0.6 + rng() * 0.6) + rng() * (cluster.radius - cluster.spacing);
+    const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
     const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
     const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
+    const sx = Math.floor(wx) + 0.5;
+    const sz = Math.floor(wz) + 0.5;
+    if (Math.hypot(sx - seedInst.position[0], sz - seedInst.position[2]) > cluster.radius) {
+      continue;
+    }
     const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, cluster.spacing);
     if (m) members.push(m);
   }
