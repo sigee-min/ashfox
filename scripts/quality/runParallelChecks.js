@@ -72,6 +72,17 @@ const GROUPS = Object.freeze({
       cmd: process.execPath,
       args: ['scripts/quality/zeroLegacy.test.js'],
     },
+    { name: 'sdkParity', cmd: process.execPath, args: ['scripts/quality/sdkParity.js'] },
+    {
+      name: 'sdkParity:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/sdkParity.test.js'],
+    },
+    {
+      name: 'sdkParityEmitted:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/sdkParityEmitted.test.js'],
+    },
   ],
   release: [
     { name: 'release:validate', cmd: process.execPath, args: ['scripts/release/validate.js'] },

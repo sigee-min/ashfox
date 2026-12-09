@@ -52,6 +52,8 @@
     "packages/asset-build/src/**/*",
     "apps/cli/src/**/*",
     "packages/render-core/src/**/*",
-    "library/sdk/three/v185/**/*.ts"
+    "library/sdk/three/v185/**/*.ts",
+    "library/sdk/spec/**/*.ts",
+    "library/sdk/shader-core/**/*.ts"
   ]
 }
