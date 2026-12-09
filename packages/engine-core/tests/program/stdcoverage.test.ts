@@ -96,7 +96,19 @@ const collectShowcaseStdImports = (): Set<string> => {
 };
 
 const stdModules = collectStdModules(STD_ROOT);
-assert.ok(stdModules.size >= 144, `Expected >= 144 std/ modules, got ${stdModules.size}`);
+const stdSourceFiles = fs
+  .readdirSync(STD_ROOT, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ashfox'));
+assert.ok(stdSourceFiles.length > 0, 'Expected stdlib sources under library/std');
+assert.equal(
+  stdModules.size,
+  stdSourceFiles.length,
+  `Expected ${stdSourceFiles.length} std/ modules, got ${stdModules.size}`,
+);
+assert.ok(
+  stdModules.has('std/sprite/tile/flora'),
+  'Expected std/sprite/tile/flora in std/ modules',
+);
 
 const covered = collectShowcaseStdImports();
 const uncovered = [...stdModules].filter((spec) => !covered.has(spec)).sort();

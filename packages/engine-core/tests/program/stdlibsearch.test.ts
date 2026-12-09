@@ -29,9 +29,12 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-const expectedStdCount = listVirtualLibraries(virtualLibs).length;
-assert.ok(expectedStdCount >= 144, `Expected >= 144 stdlib modules, got ${expectedStdCount}`);
-assert.equal(virtualLibs.size, expectedStdCount);
+const stdSourceFiles = fs
+  .readdirSync(STD_DIR, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ashfox'));
+assert.ok(stdSourceFiles.length > 0, 'Expected stdlib sources under library/std');
+assert.equal(virtualLibs.size, stdSourceFiles.length);
+assert.ok(virtualLibs.has('std/sprite/tile/flora'));
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);
