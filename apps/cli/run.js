@@ -55,23 +55,25 @@ const parseArgs = (argv) => {
   let profile = 'default';
   let shard = process.env.ASHFOX_TEST_SHARD || '';
   let jobs = process.env.ASHFOX_TEST_JOBS || '';
+  let list = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--shard') shard = argv[++i] ?? '';
+    if (arg === '--list') list = true;
+    else if (arg === '--shard') shard = argv[++i] ?? '';
     else if (arg.startsWith('--shard=')) shard = arg.slice('--shard='.length);
     else if (arg === '--jobs') jobs = argv[++i] ?? '';
     else if (arg.startsWith('--jobs=')) jobs = arg.slice('--jobs='.length);
     else if (Object.hasOwn(profiles, arg)) profile = arg;
     else if (arg !== '--') {
       throw new Error(
-        'Usage: node run.js [default|core|perf|packs|capture] [--shard i/n] [--jobs n]',
+        'Usage: node run.js [default|core|perf|packs|capture] [--shard i/n] [--jobs n] [--list]',
       );
     }
   }
   const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
   const jobCount = jobs ? Number(jobs) : Math.max(2, Math.min(4, cpus));
   if (!Number.isInteger(jobCount) || jobCount < 1) throw new Error(`Invalid --jobs value: ${jobs}`);
-  return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
+  return { profile, list, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
 };
 
 const snapshotEnv = () => ({ ...process.env });
@@ -277,6 +279,13 @@ const main = async () => {
     discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
     { shard: options.shard, weight: cliTestWeight, label: `CLI ${options.profile} tests` },
   );
+  if (options.list) {
+    // CI proves shard coverage from this repository-relative listing; nothing is built or run.
+    const repoRoot = path.resolve(__dirname, '..', '..');
+    const relative = tests.map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+    process.stdout.write(`${JSON.stringify(relative)}\n`);
+    return;
+  }
   const cliDistPath = path.join(__dirname, 'dist/ashfox.cjs');
   if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDistPath)) {
     require('./build');
