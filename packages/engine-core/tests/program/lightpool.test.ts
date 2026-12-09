@@ -11,6 +11,10 @@ import type {
   AshfoxWorldLightFixture,
   AshfoxWorldNightLight,
 } from '../../../../library/sdk/three/v185/worldTypes';
+import {
+  placeSettlementStructures,
+  type SettlementPlacement,
+} from '../../../render-core/src/worldSettle';
 
 const light = (
   id: string,
@@ -96,7 +100,13 @@ const oneSlot = (
   const root = new THREE.Group();
   const lighting = createWorldLighting(
     root,
-    { defaultStage: 'night', timeStages: [], weatherPresets: [], nightLights, ...indoor },
+    {
+      defaultStage: 'night',
+      timeStages: [],
+      weatherPresets: [],
+      nightLights,
+      ...indoor,
+    },
     { maxLights: 1 },
   );
   lighting.update(camera, 0.1);
@@ -162,11 +172,17 @@ const testFixtureContract = (): void => {
     /World light "old_lamp" in worldState\.nightLights is missing "fixture"/,
   );
   assert.throws(
-    load('interiorLights', { ...light('torch', 'interior', [0, 2, 0]), fixture: 'torch' }),
+    load('interiorLights', {
+      ...light('torch', 'interior', [0, 2, 0]),
+      fixture: 'torch',
+    }),
     /World light "torch" in worldState\.interiorLights has unknown "fixture" "torch"/,
   );
   assert.throws(
-    load('interiorLights', { ...light('box', 'interior', [0, 2, 0]), enclosure: { min: [0] } }),
+    load('interiorLights', {
+      ...light('box', 'interior', [0, 2, 0]),
+      enclosure: { min: [0] },
+    }),
     /World light "box" in worldState\.interiorLights has an invalid "enclosure"/,
   );
 };
@@ -265,7 +281,9 @@ const testLampGlowBinding = (): void => {
     weatherPresets: [],
     nightLights: [],
   });
-  const material = new THREE.MeshStandardMaterial({ name: 'world_scatter_emissive' });
+  const material = new THREE.MeshStandardMaterial({
+    name: 'world_scatter_emissive',
+  });
   material.userData.ashfoxLampGlow = glow;
   const plain = new THREE.MeshStandardMaterial({ name: 'world_scatter' });
   const lamp = new THREE.Mesh(new THREE.BufferGeometry(), [material, plain]);
@@ -286,10 +304,106 @@ const testLampGlowBinding = (): void => {
   lighting.dispose();
 };
 
+/**
+ * A structure placed at runtime with no compiled counterpart: its `.structure.json` fixture gets
+ * the enclosing room (rotated with the placement) as its enclosure, so at `maxLights: 1` a camera
+ * in that room keeps the fixture and a camera on the street, still within its reach, keeps the
+ * street lamp ahead. A malformed fixture in the same meta is skipped, not mounted.
+ */
+const testRuntimeMountedEnclosure = async (): Promise<void> => {
+  const meta = {
+    schemaVersion: 1,
+    bounds: { min: [-4, 0, -2], max: [4, 5, 2] },
+    zones: [
+      { id: 'porch', from: [-4, 0, -2], to: [4, 5, 2], enclosed: false },
+      { id: 'shop', from: [-4, 0, -2], to: [4, 4, 2], enclosed: true },
+    ],
+    lights: [
+      {
+        id: 'lamp_0',
+        kind: 'lantern',
+        position: [0, 2.5, 0],
+        color: '#ffcc88',
+        intensity: 40,
+        radius: 9,
+      },
+      {
+        id: 'broken',
+        kind: 'lantern',
+        position: [0, 2.5],
+        color: '#ffcc88',
+        intensity: 40,
+        radius: 9,
+      },
+    ],
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    ok: true,
+    json: async () => meta,
+  })) as unknown as typeof fetch;
+  // Across the street 3 m ahead of the shop's front wall (z = 4).
+  const street = light('street', 'street_lamp', [11, 3.1, 7]);
+  const mount = async (at: readonly [number, number, number]) => {
+    const root = new THREE.Group();
+    const lighting = createWorldLighting(
+      root,
+      {
+        defaultStage: 'night',
+        timeStages: [],
+        weatherPresets: [],
+        nightLights: [street],
+      },
+      { maxLights: 1 },
+    );
+    const placement: SettlementPlacement = {
+      structure: 'shop',
+      settlement: 'town',
+      alias: 'shop_a',
+      position: [10, 0, 0],
+      facingDeg: 90,
+    };
+    const group = await placeSettlementStructures(
+      [placement],
+      {
+        structures: { shop: 'shop.glb' },
+        loadGlb: async () => ({ scene: new THREE.Group() }),
+      },
+      root,
+    );
+    const holder = group.children[0]!;
+    const fixtures = (holder.userData.playable as typeof meta).lights;
+    assert.equal(fixtures.length, 2, 'meta reaches the mount unchanged');
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(...at);
+    camera.lookAt(at[0], at[1], at[2] + 1);
+    camera.updateMatrixWorld();
+    lighting.update(camera, 0.1);
+    const lit = visiblePoints(root).map((p) => p.position.toArray().join(','));
+    lighting.dispose();
+    return lit;
+  };
+  try {
+    // Turned 90 degrees, the 8x4 shop spans x 8..12, z -4..4: z = 3 is inside only once rotated.
+    // The fixture is behind this camera and the lamp is 4 m ahead, so only the enclosure keeps it.
+    assert.deepEqual(await mount([11, 1.7, 3]), ['10,2.5,0'], 'indoor camera keeps the fixture');
+    // On the pavement 2 m out from the back wall, the fixture 6 m ahead still reaches the camera,
+    // but the street lamp keeps the only slot.
+    assert.deepEqual(await mount([11, 1.7, -6]), ['11,3.1,7'], 'outdoor camera keeps the lamp');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+};
+
 testForwardStreetLampsWin();
 testPoolsAndFade();
 testIndoorReserve();
 testFixtureContract();
 testDoorLanternsYield();
 testLampGlowBinding();
-console.log('lightpool: frustum/fixture-ranked light pool and lamp glow verified');
+const pending = testRuntimeMountedEnclosure().then(() =>
+  console.log('lightpool: frustum/fixture-ranked light pool and lamp glow verified'),
+);
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);
