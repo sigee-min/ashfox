@@ -35,7 +35,14 @@ const cube = (
     mirror: false,
     boxUv: false,
     transform,
-    faces: { north: face, south: face, east: face, west: face, up: face, down: face },
+    faces: {
+      north: face,
+      south: face,
+      east: face,
+      west: face,
+      up: face,
+      down: face,
+    },
     ...overrides,
   };
 };
@@ -54,7 +61,12 @@ const texture = (id: string, backgroundAlpha: 0 | 255): TextureAsset => ({
   name: id,
   width: 16,
   height: 16,
-  source: { bucket: 'test', key: id, contentType: 'image/png', contentHash: 'x' },
+  source: {
+    bucket: 'test',
+    key: id,
+    contentType: 'image/png',
+    contentHash: 'x',
+  },
   visible: true,
   sampling: 'nearest',
   colorSpace: 'srgb',
@@ -85,11 +97,15 @@ const boundaries = [
   cube('b_middle', [1, 1, 1], [4, 4, 4]),
   cube('a_middle', [1, 1, 1], [4, 4, 4]),
   cube('touching', [2, 2, 1], [4, 3, 2]),
-  cube('transparent_outer', [1.8, 1.8, 1], [4, 3.2, 2.2], { transparent: true }),
+  cube('transparent_outer', [1.8, 1.8, 1], [4, 3.2, 2.2], {
+    transparent: true,
+  }),
   cube('transparent_inner', [5, 5, 5], [6, 6, 6], { transparent: true }),
   cube('animated_outer', [4.5, 4.5, 4.5], [6.5, 6.5, 6.5]),
   cube('animated_inner', [6, 6, 6], [7, 7, 7]),
-  cube('rotated', [6, 6, 6], [7, 7, 7], { transform: { ...transform, rotation: [0, 90, 0] } }),
+  cube('rotated', [6, 6, 6], [7, 7, 7], {
+    transform: { ...transform, rotation: [0, 90, 0] },
+  }),
   cube('foreign', [0, 0, 0], [1, 1, 1], { parentId: 'other' }),
   cube('hidden_outer', [-2, -2, -2], [20, 20, 20], { parentId: 'hidden' }),
   cube('hidden_inner', [2, 2, 2], [3, 3, 3], { parentId: 'hidden' }),
@@ -114,13 +130,27 @@ const boundaryDocument: ProjectDocument = {
           id: 'inner',
           targetNodeId: 'animated_inner',
           property: 'position',
-          keys: [{ id: 'inner-key', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' }],
+          keys: [
+            {
+              id: 'inner-key',
+              timeSeconds: 0,
+              value: [0, 0, 0],
+              interpolation: 'linear',
+            },
+          ],
         },
         outer: {
           id: 'outer',
           targetNodeId: 'animated_outer',
           property: 'position',
-          keys: [{ id: 'outer-key', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' }],
+          keys: [
+            {
+              id: 'outer-key',
+              timeSeconds: 0,
+              value: [0, 0, 0],
+              interpolation: 'linear',
+            },
+          ],
         },
       },
       triggers: {},
@@ -241,6 +271,62 @@ assertSparseScales('tiny disjoint X and Y, wide overlapping Z', (count) =>
   }),
 );
 
+// Coincident siblings all contain each other; only rank-aware pruning keeps the search bounded.
+const coincidentWork = (count: number): number => {
+  const cubes = Array.from({ length: count }, (_, i) => cube(`same-${i}`, [0, 0, 0], [2, 2, 2]));
+  const ids = cubes.map((node) => node.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  let checks = 0;
+  assert.deepEqual(
+    findFullyOccludedCubes(documentOf([...cubes].reverse()), () => {
+      checks += 1;
+    }),
+    ids.slice(1).map((innerId) => ({ innerId, outerId: 'same-0' })),
+  );
+  assert.ok(
+    checks < count * 64,
+    `coincident: ${count} siblings visited ${checks} bounds or entries`,
+  );
+  return checks;
+};
+coincidentWork(1);
+assert.ok(
+  coincidentWork(4096) < coincidentWork(1024) * 6,
+  'coincident: quadrupling siblings must grow work under 6x',
+);
+
+// Coincident, nested, near-epsilon and transparent-lead clusters keep pairwise ranking parity.
+const clustered = Array.from({ length: 240 }, (_, i) => {
+  const cluster = i % 12;
+  const base = cluster * 10;
+  const nested = Math.floor(i / 12) % 4;
+  const jitter = ((i % 5) - 2) * 0.0000004;
+  return cube(
+    `c${cluster}-${(i * 37) % 240}`,
+    [base + nested * 0.5 + jitter, nested * 0.5, nested * 0.5],
+    [base + 6 - nested * 0.5 - jitter, 6 - nested * 0.5, 6 - nested * 0.5],
+    {
+      transparent: i % 13 === 0,
+      parentId: cluster % 3 === 0 ? 'other' : 'shell',
+    },
+  );
+});
+const clusteredReference = pairwise(clustered);
+assert.ok(clusteredReference.length > 200);
+assert.deepEqual(findFullyOccludedCubes(documentOf(clustered)), clusteredReference);
+assert.deepEqual(findFullyOccludedCubes(documentOf([...clustered].reverse())), clusteredReference);
+
+// A transparent lowest-ID cube never wins, and no equal-volume cube may occlude a lower ID.
+assert.deepEqual(
+  findFullyOccludedCubes(
+    documentOf([
+      cube('a', [0, 0, 0], [1, 1, 1], { transparent: true }),
+      cube('c', [0, 0, 0], [1, 1, 1]),
+      cube('b', [0, 0, 0], [1, 1, 1]),
+    ]),
+  ),
+  [{ innerId: 'c', outerId: 'b' }],
+);
+
 console.log(
-  'scene occlusion: pairwise parity, stable validation findings, and sparse query scaling ok',
+  'scene occlusion: pairwise parity, stable validation findings, sparse and coincident query scaling ok',
 );
