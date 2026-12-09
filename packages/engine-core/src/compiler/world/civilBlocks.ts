@@ -357,6 +357,19 @@ const collectRoadShoulders = (
   }
 };
 
+const collectOccupiedCols = (blocks: readonly WorldZ3VoxelBlock[]): ReadonlySet<string> => {
+  const occupiedCols = new Set<string>();
+  let prevX = Number.NaN;
+  let prevZ = Number.NaN;
+  for (const b of blocks) {
+    if (b.x === prevX && b.z === prevZ) continue;
+    prevX = b.x;
+    prevZ = b.z;
+    occupiedCols.add(`${b.x},${b.z}`);
+  }
+  return occupiedCols;
+};
+
 /** Synthesizes all Z³ civil architecture into canonical integer voxel blocks and column records. */
 export const compileWorldCivilBlocks = (
   input: CivilBlocksInput,
@@ -377,7 +390,7 @@ export const compileWorldCivilBlocks = (
   for (const b of input.bridges) {
     if (b.blocks?.length) civilBlocks.push(...b.blocks);
   }
-  const occupiedCols = new Set<string>(civilBlocks.map((b) => `${b.x},${b.z}`));
+  const occupiedCols = collectOccupiedCols(civilBlocks);
   collectRoadSlopeBlocks(input, occupiedCols, stairs, roadShoulders, civilBlocks);
   return {
     civilBlocks,
