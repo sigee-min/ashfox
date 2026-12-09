@@ -23,6 +23,7 @@ import {
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
+import { assertWorldWeatherOptions } from './weather';
 import { startWorldAssetServer } from './worldServer';
 
 const MEDIA_LIMIT_MIB = 32;
@@ -313,6 +314,7 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
   if (asset.kind !== 'model' && asset.equipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
   assertStageAndFramingOptions(asset, v);
+  assertWorldWeatherOptions(asset.kind, v);
   if (asset.kind !== 'sound' && v.variant !== undefined)
     throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
 };

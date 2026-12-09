@@ -8,6 +8,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
+import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { compileTestWorld } from '../support/world';
 import { parseWorldSource } from '../../src/project/world';
@@ -151,7 +152,7 @@ for (let wx = 0; wx < 5; wx += 1) {
   for (let wy = 5; wy < 8; wy += 1) setVoxelLocal(wallVol, wx, wy, 4, brickLayer);
 }
 const plinthBuf = createTerrainMeshBuffers();
-emitBitboardGreedyMesh(wallVol, wallWorld, plinthBuf, 8, true);
+emitBitboardGreedyMesh(wallVol, wallWorld, plinthBuf, 8, true, bakeSkyExposureField(wallVol));
 assert.ok(plinthBuf.uvs.length >= 16, 'greedy voxel wall emits quads');
 let exactMeterCount = 0;
 for (let q = 0; q < plinthBuf.uvs.length / 8; q += 1) {

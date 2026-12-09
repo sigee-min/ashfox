@@ -5,6 +5,8 @@ export interface TerrainMeshBuffers {
   readonly uvs: number[];
   readonly uv1?: number[];
   readonly skyAccess?: number[];
+  /** Above-ground rain exposure per vertex (`1` open sky, `0` under a roof); `_SKY_EXPOSURE`. */
+  readonly skyExposure?: number[];
   readonly indices: number[];
 }
 
@@ -26,6 +28,7 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   uvs: [],
   uv1: [],
   skyAccess: [],
+  skyExposure: [],
   indices: [],
 });
 
@@ -51,6 +54,7 @@ export const pushTerrainQuad = (
   uv1?: ArrayLike<number>,
   flipDiag = false,
   skyAccess?: ArrayLike<number>,
+  skyExposure = 1,
 ): void => {
   const base = buf.positions.length / 3;
   for (let i = 0; i < 12; i += 1) buf.positions.push(corners[i]!);
@@ -58,6 +62,7 @@ export const pushTerrainQuad = (
   for (let i = 0; i < 8; i += 1) buf.uvs.push(uvs[i]!);
   pushDefaultedQuadAttr(buf.uv1, uv1, [1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5]);
   pushDefaultedQuadAttr(buf.skyAccess, skyAccess, [1, 1, 1, 1]);
+  buf.skyExposure?.push(skyExposure, skyExposure, skyExposure, skyExposure);
   if (flipDiag) {
     buf.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   } else {

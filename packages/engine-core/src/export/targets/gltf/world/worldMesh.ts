@@ -34,6 +34,7 @@ import {
 } from './worldLeafBlocks';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
+import { bakeSkyExposureField } from './worldSkyExposure';
 import { stampWorldTreeBlocks } from './worldTreeBlocks';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
 import { stageCoarseFeatures } from './worldCoarseFeatures';
@@ -93,7 +94,7 @@ const emitLodVolumeMesh = (
   const staged = stageCoarseFeatures(product, scratch, originX, originZ, n, stepM, downsample);
   const { volume } = staged;
   if (staged.kind === 'chunk') attenuateSkyLightUnderLeaves(volume, staged.leaves);
-  emitBitboardGreedyMesh(volume, product, terrain, 8, false);
+  emitBitboardGreedyMesh(volume, product, terrain, 8, false, bakeSkyExposureField(volume));
   if (staged.kind === 'horizon') return null;
   emitDistantWindows(product, volume, windows, windowTones);
   return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
@@ -150,8 +151,14 @@ const emitFineVolumeMesh = (
   const leafVol = stampWorldTreeBlocks(vol, product, scratch);
   propagateVolumeSkyLight(vol, product);
   attenuateSkyLightUnderLeaves(vol, leafVol);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, true);
-  emitChunkSubVoxels(emitWorldGlass(vol, terrain, windows, windowTones), product, terrain);
+  const skyExposure = bakeSkyExposureField(vol);
+  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure);
+  emitChunkSubVoxels(
+    emitWorldGlass(vol, terrain, windows, windowTones),
+    product,
+    terrain,
+    skyExposure,
+  );
   const trimCount = emitChunkArchTrims(
     product,
     terrain,

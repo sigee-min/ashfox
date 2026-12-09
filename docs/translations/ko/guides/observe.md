@@ -46,6 +46,7 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 | `stage` | 스프라이트 단계 `final`, `silhouette`, `shade`, `grain` |
 | `variant` | 사운드 변형 ID (기본은 첫 컴파일 변형) |
 | `cutaway` | 구조물 수평 단면 높이 Y (`1..64`) |
+| `weather`, `wetness`, `rain`, `reflections` | 월드 전용: `weather`는 `clear`, `rain`, `snowstorm`, `ashfall`; `wetness`와 `rain`은 `0..1`; `reflections`는 `off`, `puddle_env`, `ssr`. 다른 에셋 종류와 범위를 벗어난 값은 거부됩니다 |
 
 GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레이는 고정 `640x360`·`10` fps입니다.
 

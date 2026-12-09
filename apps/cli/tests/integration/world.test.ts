@@ -87,6 +87,10 @@ world greenvale {
     background = transparent;
     width = 160;
     height = 100;
+    weather = rain;
+    wetness = 0.6;
+    rain = 0.8;
+    reflections = puddle_env;
   }
   region valley {
     landform = alpine_valley;
@@ -304,6 +308,16 @@ world bad_cam {
     const badBgRes = runCli('check', badBgPath, '--json', '--no-cache');
     assert.notEqual(badBgRes.status, 0);
     assert.match(badBgRes.stdout + badBgRes.stderr, /checker/i);
+
+    const badWetPath = path.join(temp, 'assets/worlds/bad-wet.ashfox');
+    fs.writeFileSync(
+      badWetPath,
+      `ashfox 1\nworld bad_wet { terrain { size = 64u; chunk_size = 64u; seed = 1; } preview soaked { weather = rain; wetness = 1.5; } region core { landform = continent; at = (0, 0); radius = 32; elevation = 12; climate = temperate; } }`,
+      'utf8',
+    );
+    const badWetRes = runCli('check', badWetPath, '--json', '--no-cache');
+    assert.notEqual(badWetRes.status, 0);
+    assert.match(badWetRes.stdout + badWetRes.stderr, /wetness out of range/);
 
     const worldSdkRes = runJson('build', worldPath, '--sdk', 'three,unity,godot', '--json');
     assert.equal(worldSdkRes.ok, true);
