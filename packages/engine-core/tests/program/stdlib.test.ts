@@ -39,7 +39,26 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 144, `Expected 144 stdlib modules, got ${virtualLibs.size}`);
+// Every `.ashfox` source under library/std is exactly one canonical stdlib module.
+const stdSourceFiles = fs
+  .readdirSync(STD_DIR, { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ashfox'));
+assert.ok(stdSourceFiles.length > 0, 'Expected stdlib sources under library/std');
+assert.equal(
+  virtualLibs.size,
+  stdSourceFiles.length,
+  `Expected ${stdSourceFiles.length} stdlib modules, got ${virtualLibs.size}`,
+);
+assert.deepEqual(
+  [...virtualLibs.keys()].filter((spec) => spec.startsWith('std/sprite/tile/')).sort(),
+  [
+    'std/sprite/tile/earth',
+    'std/sprite/tile/flora',
+    'std/sprite/tile/foliage',
+    'std/sprite/tile/stone',
+    'std/sprite/tile/wood',
+  ],
+);
 
 // 1. Validate canonical specifiers, pure ashfox 1 headers, zero version suffixes, and "std/*" internal imports.
 for (const [spec, source] of virtualLibs) {
@@ -63,7 +82,10 @@ assert.equal(
 );
 
 // 2. Catalog & resolver APIs.
-assert.equal(listVirtualLibraries(virtualLibs).length, 144);
+assert.deepEqual(
+  listVirtualLibraries(virtualLibs).map((d) => d.specifier),
+  [...virtualLibs.keys()].sort(),
+);
 assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 26);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
