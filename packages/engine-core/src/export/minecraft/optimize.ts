@@ -1,8 +1,13 @@
 import type { AnimationVec3, TransformChannel, TransformKeyframe } from '../../model';
+import { formatAnimationTimestamp } from './values';
 
-interface OptimizedMinecraftChannel {
-  keys: readonly TransformKeyframe[];
-  constant?: AnimationVec3;
+interface MinecraftChannelTimeline {
+  readonly keys: readonly TransformKeyframe[];
+  readonly timestamp: (timeSeconds: number) => string;
+}
+
+interface OptimizedMinecraftChannel extends MinecraftChannelTimeline {
+  readonly constant?: AnimationVec3;
 }
 
 const VECTOR_ERROR = 0.000001;
@@ -74,18 +79,25 @@ const findLinearSplit = (
   return worstIndex;
 };
 
-const retainedLinearIndices = (channel: TransformChannel): number[] => {
+const optimizeLinearTimeline = (channel: TransformChannel): MinecraftChannelTimeline => {
   const keys = channel.keys;
-  if (keys.length <= 2) return keys.map((_, index) => index);
+  if (keys.length <= 2) return { keys, timestamp: formatAnimationTimestamp };
   const tolerance = channel.property === 'rotation' ? ROTATION_ERROR_DEGREES : VECTOR_ERROR;
   const removed = new Uint8Array(keys.length);
   const segments: Array<[number, number]> = [[0, keys.length - 1]];
   let remainingChecks = LINEAR_KEY_CHECKS_PER_KEY * keys.length;
+  let timestamp = formatAnimationTimestamp;
   while (segments.length > 0) {
     const [start, end] = segments.pop() as [number, number];
     const interiorCount = end - start - 1;
     // Only discard keys after checking the entire segment against its endpoints.
-    if (interiorCount === 0 || interiorCount > remainingChecks) continue;
+    if (interiorCount === 0) continue;
+    if (interiorCount > remainingChecks) {
+      // Rounding a newly retained sample could bend the curve even if the sample
+      // was exactly on the source segment. Keep exact times across the timeline.
+      timestamp = String;
+      continue;
+    }
     remainingChecks -= interiorCount;
     const split = findLinearSplit(keys, start, end, tolerance);
     if (split < 0) {
@@ -94,11 +106,7 @@ const retainedLinearIndices = (channel: TransformChannel): number[] => {
       segments.push([start, split], [split, end]);
     }
   }
-  const retained: number[] = [];
-  for (let index = 0; index < keys.length; index += 1) {
-    if (!removed[index]) retained.push(index);
-  }
-  return retained;
+  return { keys: keys.filter((_, index) => !removed[index]), timestamp };
 };
 
 export const optimizeMinecraftAnimationChannel = (
@@ -107,22 +115,25 @@ export const optimizeMinecraftAnimationChannel = (
   const keys = channel.keys;
   const numeric = keys.every((key) => isSimpleKey(key) && isNumericVector(key.value));
   if (!numeric || keys.length === 0) {
-    return { keys };
+    return { keys, timestamp: formatAnimationTimestamp };
   }
   const interpolation = new Set(keys.map((key) => key.interpolation));
-  const retained =
+  const timeline =
     interpolation.size === 1 && interpolation.has('linear')
-      ? retainedLinearIndices(channel)
-      : interpolation.size === 1 && interpolation.has('step')
-        ? retainedStepIndices(keys)
-        : keys.map((_, index) => index);
-  const optimizedKeys = retained.map((index) => keys[index]);
+      ? optimizeLinearTimeline(channel)
+      : {
+          keys:
+            interpolation.size === 1 && interpolation.has('step')
+              ? retainedStepIndices(keys).map((index) => keys[index])
+              : keys,
+          timestamp: formatAnimationTimestamp,
+        };
   const first = keys[0].value as readonly number[];
   const constant = keys.every((key) => equalNumericVectors(first, key.value as readonly number[]));
   // Every target holds the first key before its time, so a channel whose keys
   // all share one value is constant over the whole clip.
   return {
-    keys: optimizedKeys,
+    ...timeline,
     ...(constant ? { constant: keys[0].value } : {}),
   };
 };

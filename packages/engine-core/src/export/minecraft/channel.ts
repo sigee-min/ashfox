@@ -8,7 +8,6 @@ import type {
 import { optimizeMinecraftAnimationChannel } from './optimize';
 import { targetRotationChannel } from '../../animation/minecraftRotation';
 import {
-  formatAnimationTimestamp,
   serializeAnimationScalar,
   serializeAnimationVector,
   serializeTargetRotation,
@@ -106,7 +105,7 @@ export const compileMinecraftAnimationChannel = (
   }
   const result: Extract<MinecraftAnimationChannel, Record<string, unknown>> = {};
   optimized.keys.forEach((keyframe, index) => {
-    result[formatAnimationTimestamp(keyframe.timeSeconds)] = compileKeyframe(
+    result[optimized.timestamp(keyframe.timeSeconds)] = compileKeyframe(
       keyframe,
       optimized.keys[index - 1],
       serialize,

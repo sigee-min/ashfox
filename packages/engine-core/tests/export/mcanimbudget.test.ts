@@ -62,6 +62,49 @@ const ramp = channel('scale', 8193, (index) => [
 const rampKeys = [ramp.keys[0], ramp.keys[4096], ramp.keys[8192]];
 assert.deepEqual(optimizeMinecraftAnimationChannel(ramp).keys, rampKeys);
 
+// A redundant off-grid key retained after budget exhaustion must not move the
+// curve when the exported timestamps are read back.
+const alternating = channel('position', 2048, (index) => [index % 2 ? -2 : 2, 3, 4]);
+const offGridTime = 1024.250049;
+const withOffGridKey = {
+  ...alternating,
+  keys: [
+    ...alternating.keys.slice(0, 1025),
+    {
+      id: 'off-grid' as TransformKeyframe['id'],
+      timeSeconds: offGridTime,
+      value: [2 - 4 * (offGridTime - 1024), 3, 4] as const,
+      interpolation: 'linear' as const,
+    },
+    ...alternating.keys.slice(1025),
+  ],
+};
+for (const dialect of ['bedrock', 'geckolib5'] as const) {
+  const encoded = compileMinecraftAnimationChannel(withOffGridKey, {
+    dialect,
+    formatVersion: '1.8.0',
+  });
+  assert.ok(!Array.isArray(encoded));
+  const decoded: typeof encoded = JSON.parse(JSON.stringify(encoded));
+  const samples = Object.entries(decoded)
+    .map(([timestamp, value]) => {
+      assert.ok(Array.isArray(value) && typeof value[0] === 'number');
+      return { time: Number(timestamp), x: value[0] };
+    })
+    .sort((left, right) => left.time - right.time);
+  for (const time of [1024.25, offGridTime, 1024.5, 1024.9999]) {
+    const rightIndex = samples.findIndex((sample) => sample.time >= time);
+    const left = samples[rightIndex - 1];
+    const right = samples[rightIndex];
+    assert.ok(left && right);
+    const alpha = (time - left.time) / (right.time - left.time);
+    const actual = left.x + (right.x - left.x) * alpha;
+    const expected = -2 + 4 * (time - 1024);
+    assert.ok(Math.abs(actual - expected) <= 0.000001, `${dialect} playback at ${time}`);
+  }
+  assert.ok(Object.hasOwn(decoded, String(offGridTime)), `${dialect} retains the exact time`);
+}
+
 for (const [property, tolerance] of [
   ['position', 0.000001],
   ['scale', 0.000001],
