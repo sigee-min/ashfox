@@ -5,11 +5,13 @@ import type {
   WorldCaveOpening,
   WorldCavePortal,
   WorldCompiledCave,
+  WorldCaveSegment,
   WorldCompiledRoad,
   WorldNightLight,
   WorldRiver,
   WorldWaterfall,
 } from './contract';
+import type { WorldLightEnclosure } from './contractWorldEnv';
 import { sampleGridBilinear } from './noise';
 
 const LIGHT_COLOR: Readonly<Record<WorldCaveLighting, string>> = {
@@ -205,7 +207,34 @@ export const detectCenoteWaterfalls = (
   return out;
 };
 
-/** Emits always-active 24/7 subterranean light descriptors from cave lighting profiles. */
+/** The box around a run of tunnel segments: their rings from floor to ceiling. */
+const segmentEnclosure = (segments: readonly WorldCaveSegment[]): WorldLightEnclosure => {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (const { center, radius, floorY, ceilingY } of segments) {
+    min[0] = Math.min(min[0]!, center[0] - radius);
+    min[1] = Math.min(min[1]!, floorY);
+    min[2] = Math.min(min[2]!, center[2] - radius);
+    max[0] = Math.max(max[0]!, center[0] + radius);
+    max[1] = Math.max(max[1]!, ceilingY);
+    max[2] = Math.max(max[2]!, center[2] + radius);
+  }
+  return {
+    min: [round2(min[0]!), round2(min[1]!), round2(min[2]!)],
+    max: [round2(max[0]!), round2(max[1]!), round2(max[2]!)],
+  };
+};
+
+const chamberEnclosure = ({ center: [x, y, z], rx, rz, height }: WorldCaveChamber) => ({
+  min: [round2(x - rx), round2(y), round2(z - rz)] as const,
+  max: [round2(x + rx), round2(y + height), round2(z + rz)] as const,
+});
+
+/**
+ * Emits always-active 24/7 subterranean light descriptors from cave lighting profiles. Each
+ * tunnel light encloses the run of segments around it, the first and last reaching the tunnel
+ * ends, and each chamber light its chamber, so the runtime knows when the viewer is in the cave.
+ */
 export const collectCaveSubterraneanLights = (
   caves: readonly WorldCompiledCave[],
 ): readonly WorldNightLight[] => {
@@ -215,8 +244,11 @@ export const collectCaveSubterraneanLights = (
     const color = LIGHT_COLOR[c.lighting];
     const [radius, intensity] = LIGHT_SPEC[c.lighting];
     const step = c.lighting === 'strip' ? 8 : 10;
+    const half = Math.ceil(step / 2);
     for (let i = 2; i < c.segments.length; i += step) {
       const sg = c.segments[i]!;
+      const from = i === 2 ? 0 : i - half;
+      const to = i + step >= c.segments.length ? c.segments.length : i + half + 1;
       lights.push({
         id: `sublight_${c.name}_${i}`,
         sourceKind: 'cave',
@@ -229,6 +261,7 @@ export const collectCaveSubterraneanLights = (
         color,
         radius,
         intensity,
+        enclosure: segmentEnclosure(c.segments.slice(from, to)),
       });
     }
     for (const ch of c.chambers) {
@@ -244,6 +277,7 @@ export const collectCaveSubterraneanLights = (
         color,
         radius: radius + 4,
         intensity: intensity * 1.15,
+        enclosure: chamberEnclosure(ch),
       });
     }
   }

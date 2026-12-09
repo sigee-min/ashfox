@@ -18,7 +18,7 @@ import type {
   WorldStructureRef,
   WorldVillageProp,
 } from './contract';
-import type { WorldLightFixture, WorldSunShaft } from './contractWorldEnv';
+import type { WorldLightEnclosure, WorldLightFixture, WorldSunShaft } from './contractWorldEnv';
 import { placementWorldDirection, placementWorldPoint } from './footprint';
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
@@ -315,20 +315,63 @@ const INWARD: Readonly<Record<string, Vec3>> = {
   west: [1, 0, 0],
 };
 
+type StructureGrid = NonNullable<WorldStructureRef['grid']>;
+type InteriorRoom = NonNullable<StructureGrid['interiors']>[number];
+
+/** A box in the structure output frame, from its low corner to its high one. */
+interface FrameBox {
+  readonly from: Vec3;
+  readonly to: Vec3;
+}
+
+const roomFrameBox = (grid: StructureGrid, room: InteriorRoom): FrameBox => {
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  const [ax, ay, az] = room.input.bounds_from;
+  const [bx, by, bz] = room.input.bounds_to;
+  return { from: [ax + dx, ay + dy, az + dz], to: [bx + 1 + dx, by + 1 + dy, bz + 1 + dz] };
+};
+
+const shellFrameBox = (grid: StructureGrid): FrameBox => {
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  return { from: [dx, dy, dz], to: [grid.size[0] + dx, grid.size[1] + dy, grid.size[2] + dz] };
+};
+
+const placedBox = (placement: WorldCompiledPlacement, { from, to }: FrameBox) => {
+  const a = placementWorldPoint(placement, from);
+  const b = placementWorldPoint(placement, to);
+  return {
+    min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])] as Vec3,
+    max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])] as Vec3,
+  };
+};
+
+/** The declared room holding a fixture, or the whole building shell when it sits in none. */
+const lightEnclosure = (
+  grid: StructureGrid,
+  placement: WorldCompiledPlacement,
+  [x, y, z]: Vec3,
+): WorldLightEnclosure => {
+  const inside = ({ from, to }: FrameBox) =>
+    x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2];
+  const rooms = (grid.interiors ?? []).map((room) => roomFrameBox(grid, room));
+  const { min, max } = placedBox(placement, rooms.find(inside) ?? shellFrameBox(grid));
+  return {
+    min: [round2(min[0]), round2(min[1]), round2(min[2])],
+    max: [round2(max[0]), round2(max[1]), round2(max[2])],
+  };
+};
+
 const appendSunShafts = (
   shafts: WorldSunShaft[],
   placement: WorldCompiledPlacement,
-  grid: NonNullable<WorldStructureRef['grid']>,
+  grid: StructureGrid,
 ): void => {
   const [dx, dy, dz] = structureFrameOffset(grid);
   const point = ([x, y, z]: Vec3) => placementWorldPoint(placement, [x + dx, y + dy, z + dz]);
   for (const room of grid.interiors ?? []) {
     const walls = new Map(room.input.openings.map((opening) => [opening.id, opening.wall]));
-    const a = point(room.input.bounds_from);
-    const [x, y, z] = room.input.bounds_to;
-    const b = point([x + 1, y + 1, z + 1]);
-    const roomMin: Vec3 = [Math.min(a[0], b[0]), a[1] + 1, Math.min(a[2], b[2])];
-    const roomMax: Vec3 = [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])];
+    const { min, max: roomMax } = placedBox(placement, roomFrameBox(grid, room));
+    const roomMin: Vec3 = [min[0], min[1] + 1, min[2]];
     for (const shaft of room.sun_shafts) {
       const wall = walls.get(shaft.opening_id);
       if (!wall) continue;
@@ -352,8 +395,7 @@ const localStructureLights = (ref: WorldStructureRef): LitBuilding['lights'] => 
 
 const placeStructureLights = (
   prefix: string,
-  placement: WorldCompiledPlacement,
-  descriptors: ReturnType<typeof localStructureLights>,
+  { placement, grid, lights: descriptors }: LitBuilding,
   out: WorldNightLight[],
   modernUrban: boolean,
 ): void => {
@@ -376,6 +418,7 @@ const placeStructureLights = (
       radius: light.radius,
       ...(key ? { shadow: true } : {}),
       ...(flicker ? { flicker } : {}),
+      enclosure: lightEnclosure(grid, placement, light.position),
     });
   }
 };
@@ -403,10 +446,10 @@ const collectStructureLighting = (
   const sunShafts: WorldSunShaft[] = [];
   for (const settlement of settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
-    for (const { placement, grid, lights } of buildingsOf(settlement)) {
-      const prefix = `${settlement.name}/${placement.alias}`;
-      placeStructureLights(prefix, placement, lights, interiorLights, modernUrban);
-      appendSunShafts(sunShafts, placement, grid);
+    for (const building of buildingsOf(settlement)) {
+      const prefix = `${settlement.name}/${building.placement.alias}`;
+      placeStructureLights(prefix, building, interiorLights, modernUrban);
+      appendSunShafts(sunShafts, building.placement, building.grid);
     }
   }
   return {

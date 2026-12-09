@@ -173,6 +173,11 @@ const testCompiledLights = (product: WorldProduct): void => {
     const id = `${settlement.name}/${placement.alias}/${fixture.id}`;
     const worldLight = product.worldState.interiorLights?.find((light) => light.id === id);
     assert.deepEqual(worldLight?.position, placementWorldPoint(placement, fixture.position));
+    const { min, max } = worldLight!.enclosure!;
+    assert.ok(
+      worldLight!.position.every((v, axis) => v >= min[axis]! - 0.01 && v <= max[axis]! + 0.01),
+      `${id} sits inside the room or shell a viewer must stand in for its reserved slot`,
+    );
   }
   assert.ok(product.worldState.sunShafts?.length);
   assert.ok(product.worldState.nightLights.every((light) => light.sourceKind !== 'building'));

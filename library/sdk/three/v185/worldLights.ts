@@ -54,8 +54,9 @@ const FIXTURE_PRIORITY: Readonly<Record<AshfoxWorldLightFixture, number>> = {
   cave: 1,
 };
 /**
- * Pool share held for indoor and cave fixtures whose reach covers the camera, so a viewer inside
- * keeps the room's own light even when a lamp outside ranks higher (one slot at `maxLights: 1`).
+ * Pool share held for indoor and cave fixtures whose enclosure holds the camera and whose reach
+ * covers it, so a viewer inside keeps the room's own light even when a lamp outside ranks higher
+ * (one slot at `maxLights: 1`). A viewer outside, however near the wall, keeps the plain ranking.
  */
 const LOCAL_RESERVE_SHARE = 8;
 /** Weight of a light out of view and beyond its own reach, relative to one dead ahead. */
@@ -74,10 +75,53 @@ function outdoorLightLevel(stage: string): number {
   return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.62 : stage === 'dawn' ? 0.18 : 0;
 }
 
+function isVec3(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((n) => typeof n === 'number' && Number.isFinite(n))
+  );
+}
+
+/**
+ * Rejects a manifest light the pool cannot rank: JSON is not type-checked, so a manifest from an
+ * older compiler can lack `fixture` (or name one this runtime does not know) and would otherwise
+ * rank on a NaN score. Recompile the world to regenerate its lights.
+ */
+export function assertWorldLight(light: AshfoxWorldNightLight, field: string): void {
+  const raw = light as unknown as Record<string, unknown>;
+  const name = `World light "${String(raw.id)}" in worldState.${field}`;
+  const fixture = raw.fixture;
+  if (fixture === undefined) {
+    throw new Error(`${name} is missing "fixture"; recompile the world manifest`);
+  }
+  if (
+    typeof fixture !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(FIXTURE_PRIORITY, fixture)
+  ) {
+    throw new Error(
+      `${name} has unknown "fixture" ${JSON.stringify(fixture)}; expected one of ${Object.keys(FIXTURE_PRIORITY).join(', ')}`,
+    );
+  }
+  const enclosure = raw.enclosure as Record<string, unknown> | undefined;
+  if (enclosure !== undefined && !(isVec3(enclosure?.min) && isVec3(enclosure?.max))) {
+    throw new Error(`${name} has an invalid "enclosure"; expected { min, max } of three numbers`);
+  }
+}
+
+function encloses(source: ScheduledLight, { x, y, z }: THREE.Vector3): boolean {
+  const box = source.data.enclosure;
+  if (!box) return false;
+  const [x0, y0, z0] = box.min;
+  const [x1, y1, z1] = box.max;
+  return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
+}
+
 export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   const bins = new Map<string, ScheduledLight[]>();
   const buildingFixtures = new Set<string>();
-  const insert = (data: AshfoxWorldNightLight, outdoor: boolean) => {
+  const insert = (data: AshfoxWorldNightLight, outdoor: boolean, field: string) => {
+    assertWorldLight(data, field);
     if (!(data.radius > 0 && data.intensity > 0)) return;
     if (data.sourceKind === 'building') {
       const key = mountedFixtureKey(data);
@@ -95,13 +139,13 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     if (bin) bin.push(source);
     else bins.set(key, [source]);
   };
-  for (const light of state?.nightLights ?? []) insert(light, true);
-  for (const light of state?.interiorLights ?? []) insert(light, false);
-  for (const light of state?.subterraneanLights ?? []) insert(light, false);
+  for (const light of state?.nightLights ?? []) insert(light, true, 'nightLights');
+  for (const light of state?.interiorLights ?? []) insert(light, false, 'interiorLights');
+  for (const light of state?.subterraneanLights ?? []) insert(light, false, 'subterraneanLights');
   return {
     bins,
     addInteriorLights(lights: readonly AshfoxWorldNightLight[]) {
-      for (const light of lights) insert(light, false);
+      for (const light of lights) insert(light, false, 'interiorLights');
     },
   };
 }
@@ -134,7 +178,8 @@ function viewWeight(
  * The lights worth a point-light slot: every light within `LIGHT_ACTIVE_RANGE_M` of the camera,
  * ranked by distance discounted for fixture priority and for being in view, so street lamps
  * down the avenue ahead keep their slots over lights behind the camera or inside buildings. The
- * nearest indoor or cave fixtures that reach the camera keep a reserved share of the pool.
+ * nearest indoor or cave fixtures that reach the camera from the room or cave stretch it stands
+ * in keep a reserved share of the pool.
  */
 export function selectNearbyLights(
   lightIndex: ReturnType<typeof binWorldLights>,
@@ -169,7 +214,10 @@ export function selectNearbyLights(
   const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
   const picked = new Set(
     candidates
-      .filter(({ source, distance }) => !source.outdoor && distance <= effectiveLightRadius(source))
+      .filter(
+        ({ source, distance }) =>
+          !source.outdoor && distance <= effectiveLightRadius(source) && encloses(source, position),
+      )
       .sort((a, b) => a.distance - b.distance)
       .slice(0, reserve),
   );

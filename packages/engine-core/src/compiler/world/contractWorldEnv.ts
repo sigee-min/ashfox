@@ -38,6 +38,12 @@ export interface WorldWeatherPresetSpec {
 export type WorldLightFixture =
   'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
 
+/** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
+export interface WorldLightEnclosure {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+}
+
 export interface WorldNightLight {
   readonly id: string;
   readonly sourceKind: 'building' | 'poi' | 'landmark' | 'cave';
@@ -48,6 +54,8 @@ export interface WorldNightLight {
   readonly intensity: number;
   readonly flicker?: number;
   readonly shadow?: boolean;
+  /** Interior and cave lights only: a light pool reserves them for a viewer inside this box. */
+  readonly enclosure?: WorldLightEnclosure;
 }
 
 export interface WorldSunShaft {
