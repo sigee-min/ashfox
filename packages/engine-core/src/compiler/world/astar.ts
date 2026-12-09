@@ -1,25 +1,13 @@
 import type { WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
-import { bridgeAxisNear, type BridgeDeckFootprint } from './bridgeDeck';
 import { MinHeap } from './hydroSort';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
-import {
-  createRoadProfile,
-  resolveRoadProfileKind,
-  stampRoadProfileSegment,
-  type RoadBridgeZone,
-  type RoadStampContext,
-} from './roadGrade';
+import type { RoadBridgeZone } from './roadGrade';
 import { isWaterCell } from './walkability';
 import { smoothLegToSpline } from './roadSpline';
-import {
-  isInsideTunnelOverburden,
-  sampleTunnelElevAt,
-  tryPickTunnelShortcut,
-  type TunnelShortcutEdge,
-} from './tunnelRoute';
+import { sampleTunnelElevAt, tryPickTunnelShortcut, type TunnelShortcutEdge } from './tunnelRoute';
 
-interface RoadRouteOptions {
+export interface RoadRouteOptions {
   readonly name: string;
   readonly kind: 'road' | 'route';
   readonly routeKind?: WorldRouteKind;
@@ -323,7 +311,7 @@ const smoothUnlockedHeights = (
   }
 };
 
-const sampleAndClampPolyline = (
+export const sampleAndClampPolyline = (
   pts: readonly (readonly [number, number])[],
   opts: RoadRouteOptions,
 ): [number, number, number][] => {
@@ -428,69 +416,3 @@ const routeSplinePoints = (opts: RoadRouteOptions): [number, number][] => {
 
 /** Routes a 2D spline polyline along waypoints using 16-neighbor switchback A*. */
 export const routePath2d = (opts: RoadRouteOptions): [number, number][] => routeSplinePoints(opts);
-
-const routedDecks = (
-  opts: RoadRouteOptions,
-  points: readonly (readonly [number, number, number])[],
-): BridgeDeckFootprint[] =>
-  opts.bridges.map((b) => ({
-    position: [b.x, 0, b.z] as const,
-    direction: bridgeAxisNear(points, b.x, b.z, b.span),
-    span: b.span,
-    width: b.width,
-  }));
-
-/** Samples/clamps road polyline elevations and 3-band grades terrain with switchback & flood-floor guards. */
-export const gradeRoutedPolyline = (
-  pts2d: readonly (readonly [number, number])[],
-  opts: RoadRouteOptions,
-  bridgesOverride?: readonly BridgeDeckFootprint[],
-): {
-  readonly points: readonly (readonly [number, number, number])[];
-  readonly actualMaxSlope: number;
-} => {
-  const points = sampleAndClampPolyline(pts2d, opts);
-  const decks = bridgesOverride ?? routedDecks(opts, points);
-  const count = opts.gridSize * opts.gridSize;
-  const stampCtx: RoadStampContext = {
-    profile: createRoadProfile(
-      resolveRoadProfileKind(opts.kind, opts.routeKind, opts.isModern, opts.surfaceIndex),
-      opts.width,
-      opts.cellSize,
-    ),
-    gradeTerrain: opts.gradeTerrain,
-    surfaceIndex: opts.surfaceIndex,
-    seaLevel: opts.seaLevel,
-    heights: opts.heights,
-    baseHeights: opts.gradeTerrain ? Float32Array.from(opts.heights) : opts.heights,
-    roadMask: opts.roadMask,
-    roadSurface: opts.roadSurface,
-    roadDist: new Float32Array(count).fill(Infinity),
-    roadSegIdx: new Int32Array(count).fill(-1),
-    roadCoreY: new Float32Array(count),
-    riverMask: opts.riverMask,
-    waterLevel: opts.waterLevel,
-    ...(opts.floodFloor ? { floodFloor: opts.floodFloor } : {}),
-    lockedPads: opts.lockedPads,
-    ...(opts.buildings ? { buildings: opts.buildings } : {}),
-    ...(opts.caveTunnels?.length
-      ? {
-          tunnelSkip: (wx: number, wz: number) =>
-            isInsideTunnelOverburden(opts.caveTunnels, wx, wz),
-        }
-      : {}),
-    bridges: decks,
-    gridSize: opts.gridSize,
-    size: opts.size,
-    cellSize: opts.cellSize,
-  };
-  let actualMaxSlope = 0;
-  for (let i = 1; i < points.length; i += 1) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
-    if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
-    stampRoadProfileSegment(a, b, i, stampCtx);
-  }
-  return { points, actualMaxSlope };
-};
