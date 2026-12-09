@@ -12,8 +12,9 @@
  *    key is bound only by a member access on the spec constant (or an alias
  *    assigned from it) in the engine generator, or by a library template the
  *    generator projects the constant onto. A uniform is bound only by a shader
- *    `uniform` declaration, an HLSL scalar/vector declaration, a string
- *    literal, or an object key naming it exactly. Comments never count.
+ *    `uniform` declaration, an HLSL scalar/vector declaration, a host setter
+ *    call whose name argument is exactly the uniform, or a Three.js `uniforms`
+ *    entry. Comments and unrelated string literals never count.
  *
  * Zero external dependencies: the TypeScript spec and emitter are loaded with
  * Node's built-in type stripping.
@@ -21,6 +22,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { IDENT, createSourceReader } = require('./sdkParitySources');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -135,158 +137,14 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
   return { errors, written, blockFiles };
 };
 
-const IDENT = '[A-Za-z_$][A-Za-z0-9_$]*';
-const REGEX_PRECEDERS = new Set([
-  '',
-  '(',
-  ',',
-  '=',
-  ':',
-  '[',
-  '!',
-  '&',
-  '|',
-  '?',
-  '{',
-  '}',
-  ';',
-  '+',
-  '-',
-  '*',
-  '%',
-  '<',
-  '>',
-  '~',
-  '^',
-]);
-
-/**
- * Blanks comments while keeping string literals, newlines and offsets. TypeScript
- * sources also track template literals (with nested `${}` code) and regex
- * literals so quote characters inside them never desynchronise the scan.
- */
-const stripComments = (text, ext) => {
-  const ts = ext === '.ts';
-  const hashComments = ext === '.gd';
-  const slashComments = !hashComments;
-  const out = [];
-  const stack = []; // 'code' frames opened by `${` inside templates track brace depth.
-  let inTemplate = false;
-  let lastSignificant = '';
-  const blank = (from, to) => {
-    for (let k = from; k < to; k += 1) out.push(text[k] === '\n' ? '\n' : ' ');
-  };
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    const next = text[i + 1];
-    if (inTemplate) {
-      if (c === '\\') {
-        out.push(c, next ?? '');
-        i += 2;
-      } else if (c === '`') {
-        out.push(c);
-        inTemplate = false;
-        lastSignificant = '`';
-        i += 1;
-      } else if (c === '$' && next === '{') {
-        out.push('${');
-        stack.push(0);
-        inTemplate = false;
-        lastSignificant = '{';
-        i += 2;
-      } else {
-        out.push(c);
-        i += 1;
-      }
-      continue;
-    }
-    if (slashComments && c === '/' && next === '/') {
-      const end = text.indexOf('\n', i);
-      const stop = end < 0 ? text.length : end;
-      blank(i, stop);
-      i = stop;
-      continue;
-    }
-    if (slashComments && c === '/' && next === '*') {
-      const end = text.indexOf('*/', i + 2);
-      const stop = end < 0 ? text.length : end + 2;
-      blank(i, stop);
-      i = stop;
-      continue;
-    }
-    if (hashComments && c === '#') {
-      const end = text.indexOf('\n', i);
-      const stop = end < 0 ? text.length : end;
-      blank(i, stop);
-      i = stop;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
-      const stop = Math.min(text.length, j + 1);
-      out.push(text.slice(i, stop));
-      lastSignificant = c;
-      i = stop;
-      continue;
-    }
-    if (ts && c === '`') {
-      out.push(c);
-      inTemplate = true;
-      i += 1;
-      continue;
-    }
-    if (ts && c === '/' && REGEX_PRECEDERS.has(lastSignificant)) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < text.length && text[j] !== '\n') {
-        if (text[j] === '\\') j += 1;
-        else if (text[j] === '[') inClass = true;
-        else if (text[j] === ']') inClass = false;
-        else if (text[j] === '/' && !inClass) break;
-        j += 1;
-      }
-      const stop = Math.min(text.length, j + 1);
-      out.push(text.slice(i, stop));
-      lastSignificant = '/';
-      i = stop;
-      continue;
-    }
-    if (ts && stack.length > 0) {
-      if (c === '{') stack[stack.length - 1] += 1;
-      else if (c === '}') {
-        if (stack[stack.length - 1] === 0) {
-          stack.pop();
-          out.push(c);
-          inTemplate = true;
-          i += 1;
-          continue;
-        }
-        stack[stack.length - 1] -= 1;
-      }
-    }
-    out.push(c);
-    if (!/\s/.test(c)) lastSignificant = /[A-Za-z0-9_$)\].]/.test(c) ? 'x' : c;
-    i += 1;
-  }
-  return out.join('');
-};
-
-const createSourceReader = () => {
-  const cache = new Map();
-  const reader = (file) => {
-    if (!cache.has(file)) {
-      cache.set(file, stripComments(fs.readFileSync(file, 'utf8'), path.extname(file)));
-    }
-    return cache.get(file);
-  };
-  reader.reads = () => cache.size;
-  return reader;
-};
-
 const engineSources = (root, engine, read) => {
-  const corpus = (dir) => walkFiles(path.join(root, dir)).map(read).join('\n');
+  const corpus = (dir) => {
+    const views = walkFiles(path.join(root, dir)).map(read);
+    return {
+      text: views.map((view) => view.text).join('\n'),
+      code: views.map((view) => view.code).join('\n'),
+    };
+  };
   return {
     generators: corpus(ENGINES[engine].generators),
     library: corpus(`library/sdk/${engine}`),
@@ -324,9 +182,13 @@ const objectLiteralKeys = (code, name) => {
 /**
  * Tuning keys an engine binds from `source`: member accesses on the constant or
  * on aliases assigned from it in generator code, plus keys of library template
- * objects the generator projects the constant onto via `pickKnownKeys`.
+ * objects the generator projects the constant onto via `pickKnownKeys`. Only
+ * the `code` views are searched, so string literals that merely spell a
+ * binding (`"WETNESS_TUNING.puddleThreshold"`) never count.
  */
-const boundTuningKeys = ({ generators, library }, source) => {
+const boundTuningKeys = (sources, source) => {
+  const generators = sources.generators.code;
+  const library = sources.library.code;
   const bound = new Set();
   const src = escapeRegExp(source);
   const aliases = new Set([source]);
@@ -349,17 +211,54 @@ const boundTuningKeys = ({ generators, library }, source) => {
   return bound;
 };
 
-/** Whether `name` is bound as a uniform in shader, host or generator code. */
+const UNIFORM_SETTERS = [
+  // Godot: ShaderMaterial / RenderingServer.
+  'set_shader_parameter',
+  'set_shader_param',
+  'material_set_param',
+  'global_shader_parameter_set',
+  // Unity: Material / MaterialPropertyBlock / Shader globals.
+  'PropertyToID',
+  'Set(?:Global)?(?:Float|Int|Integer|Vector|Color|Texture|Matrix)',
+  // WebGL.
+  'getUniformLocation',
+].join('|');
+
+/** Whether some match of `pattern` in `text` starts in executable code. */
+const matchesFromCode = ({ text, code }, pattern) => {
+  for (const match of text.matchAll(pattern)) {
+    if (code[match.index] === text[match.index]) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether `name` is bound as a uniform: a shader `uniform` or HLSL constant
+ * declaration (in shader source or generated shader text), a host setter call
+ * whose name argument is exactly `name`, or a Three.js `uniforms` entry. Bare
+ * string literals or object keys that merely spell the name never count.
+ */
 const uniformBound = ({ generators, library }, name) => {
   const id = escapeRegExp(name);
   const end = '(?![A-Za-z0-9_$])';
-  const patterns = [
+  const declarations = [
     new RegExp(`\\buniform\\s+(?:${IDENT}\\s+)*${id}${end}`),
     new RegExp(`\\b(?:float|half|int|uint|bool)[1-4]?(?:x[1-4])?\\s+${id}\\s*[;:=]`),
-    new RegExp(`(["'\`])${id}\\1`),
-    new RegExp(`(?:^|[{,]\\s*|\\n\\s*)${id}\\s*:(?!:)`),
   ];
-  return [generators, library].some((code) => patterns.some((pattern) => pattern.test(code)));
+  const hostBindings = [
+    new RegExp(`\\b(?:${UNIFORM_SETTERS})\\s*\\(\\s*(?:[^,()"'\`]+,\\s*)?&?(["'\`])${id}\\1`, 'g'),
+    new RegExp(`\\buniforms\\s*\\[\\s*(["'\`])${id}\\1\\s*\\]`, 'g'),
+  ];
+  const codeBindings = [
+    new RegExp(`\\buniforms\\s*\\??\\.\\s*${id}${end}`),
+    new RegExp(`(?<![A-Za-z0-9_$.])${id}\\s*:\\s*\\{\\s*value\\s*:`),
+  ];
+  return [generators, library].some(
+    (view) =>
+      declarations.some((pattern) => pattern.test(view.text)) ||
+      hostBindings.some((pattern) => matchesFromCode(view, pattern)) ||
+      codeBindings.some((pattern) => pattern.test(view.code)),
+  );
 };
 
 const readAdoption = (root) => {

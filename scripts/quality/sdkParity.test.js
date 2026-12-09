@@ -43,9 +43,21 @@ const makeFixture = () => {
     writeFile(root, `packages/engine-core/src/sdk/${engine}/tuning.ts`, ATMO_GENERATOR);
     writeFile(root, `library/sdk/${engine}/runtime.txt`, 'ignored');
   }
-  writeFile(root, 'library/sdk/three/v1/uniforms.ts', "const u = 'uAshfoxRainIntensity';\n");
-  writeFile(root, 'library/sdk/godot/v1/rain.gd', 'var u = "uAshfoxRainIntensity"\n');
-  writeFile(root, 'library/sdk/unity/v1/Rain.cs', 'const string U = "uAshfoxRainIntensity";\n');
+  writeFile(
+    root,
+    'library/sdk/three/v1/uniforms.ts',
+    "material.uniforms['uAshfoxRainIntensity'].value = rain;\n",
+  );
+  writeFile(
+    root,
+    'library/sdk/godot/v1/rain.gd',
+    'material.set_shader_parameter("uAshfoxRainIntensity", rain)\n',
+  );
+  writeFile(
+    root,
+    'library/sdk/unity/v1/Rain.cs',
+    'static readonly int U = Shader.PropertyToID("uAshfoxRainIntensity");\n',
+  );
   return root;
 };
 
@@ -224,8 +236,69 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   writeFile(root, 'library/sdk/unity/v1/World.hlsl', 'float uAshfoxRainIntensity;\n');
   assert.deepEqual(run(root).errors, []);
   writeFile(root, 'library/sdk/unity/v1/World.hlsl', '');
-  writeFile(root, 'library/sdk/unity/v1/Rain.ts', 'const u = { uAshfoxRainIntensity: 0 };\n');
+  writeFile(
+    root,
+    'library/sdk/unity/v1/Rain.ts',
+    'const m = { uniforms: { uAshfoxRainIntensity: { value: 0 } } };\n',
+  );
   assert.deepEqual(run(root).errors, []);
+}
+
+// 6b. Unrelated string literals and object keys that merely spell a tuning
+//     binding or uniform name never count; real binding expressions do.
+{
+  const root = makeFixture();
+  const wetnessKeyError = (engine) =>
+    `${engine}: spec wetness key 'puddleThreshold' is not bound by the SDK and not staged`;
+  const uniformError = (engine) =>
+    `${engine}: spec wetnessUniforms uniform 'uAshfoxRainIntensity' is not bound by the SDK and not staged`;
+  const generator = 'packages/engine-core/src/sdk/godot/tuning.ts';
+  const host = 'library/sdk/godot/v1/rain.ts';
+  const errorsFor = (engine) => runSdkParity({ root }).errors.filter((e) => e.startsWith(engine));
+
+  for (const source of [
+    'const label = "WETNESS_TUNING.puddleThreshold";\n',
+    "const W = WETNESS_TUNING;\nconst label = 'W.puddleThreshold';\n",
+    'const doc = `WETNESS_TUNING.puddleThreshold`;\n',
+    "const W = 'x = WETNESS_TUNING'; W.puddleThreshold;\n",
+    'const re = /WETNESS_TUNING.puddleThreshold/;\n',
+  ]) {
+    writeFile(root, generator, source);
+    assert.ok(errorsFor('godot').includes(wetnessKeyError('godot')), source);
+  }
+  for (const source of [
+    'const W = WETNESS_TUNING;\nW.puddleThreshold;\n',
+    'const s = `t=${WETNESS_TUNING.puddleThreshold}`;\n',
+  ]) {
+    writeFile(root, generator, source);
+    assert.ok(!errorsFor('godot').includes(wetnessKeyError('godot')), source);
+  }
+  writeFile(root, generator, '');
+  writeFile(root, 'library/sdk/godot/v1/rain.gd', '');
+
+  for (const source of [
+    "const name = 'uAshfoxRainIntensity';\n",
+    'const names = ["uAshfoxRainIntensity", "uAshfoxSurfaceWetness"];\n',
+    'const meta = { uAshfoxRainIntensity: 0 };\n',
+    'log(`set_shader_parameter("uAshfoxRainIntensity", 1)`);\n',
+    'mat.set_shader_parameter("uAshfoxRainIntensityDebug", 1);\n',
+    'crowd.uniforms_meta.uAshfoxRainIntensity = 1;\n',
+  ]) {
+    writeFile(root, host, source);
+    assert.ok(errorsFor('godot').includes(uniformError('godot')), source);
+  }
+  for (const source of [
+    'mat.set_shader_parameter("uAshfoxRainIntensity", rain);\n',
+    'RenderingServer.material_set_param(rid, &"uAshfoxRainIntensity", rain);\n',
+    "material.SetFloat('uAshfoxRainIntensity', rain);\n",
+    'const id = Shader.PropertyToID("uAshfoxRainIntensity");\n',
+    "material.uniforms['uAshfoxRainIntensity'].value = rain;\n",
+    'material.uniforms.uAshfoxRainIntensity.value = rain;\n',
+    'const shader = `uniform float uAshfoxRainIntensity;`;\n',
+  ]) {
+    writeFile(root, host, source);
+    assert.ok(!errorsFor('godot').includes(uniformError('godot')), source);
+  }
 }
 
 // 7. The canonical contract covers wetness tuning keys: an unstaged key fails.
