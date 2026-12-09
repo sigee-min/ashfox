@@ -8,6 +8,7 @@ import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
 import { generateMacroTerrain } from '../../src/compiler/world/macro';
+import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
@@ -161,7 +162,7 @@ world voxel_road_probe {
 
 const assertHydrologyBankContainment = (file: string, src: string): void => {
   const unit = parseWorldSource(src, file);
-  const macro = generateMacroTerrain(unit);
+  const macro = generateMacroTerrain(unit, hasHighReliefRegion(unit.regions));
   applyTerrainErosion(
     macro.heights,
     macro.gridSize,
