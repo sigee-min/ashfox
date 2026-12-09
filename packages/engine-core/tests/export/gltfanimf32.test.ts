@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
+import { ProjectExportError } from '../../src/export/contract';
 import {
   decimateLinearSamples,
   TRANSLATION_ERROR,
 } from '../../src/export/targets/gltf/animation/animDecimate';
+import { decimateFallbackSegment } from '../../src/export/targets/gltf/animation/animFallback';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -137,6 +139,23 @@ const buildEndpointBucketRepairTrack = (tailX: readonly number[]) => {
   return { times, values };
 };
 
+const CLUSTER_42_X = [
+  9, 5, 7, 11, 8, 4, 3, 8, 4, 7, 8, 5, 7, 6, 8, 8, 8, 3, 9, 9, 5, 11, 11, 3, 5, 4, 4, 5, 9, 4, 2, 5,
+  7, 7, 11, 5, 8, 12, 9, 8, 11, 9,
+] as const;
+
+const buildCluster42Track = () => {
+  const times: number[] = [];
+  const values: number[] = [];
+  appendZigzag(times, values, 0, 0.25, 1000, 1, 1);
+  for (let i = 0; i < CLUSTER_42_X.length; i += 1) {
+    times.push(511.9997 + i * 0.000015);
+    values.push(CLUSTER_42_X[i]! * 0.0001, 0, 0);
+  }
+  appendZigzag(times, values, 518, 0.25, 1040, 1, -1);
+  return { times, values };
+};
+
 // 1. Direct Float32 monotonicity and Float32-endpoint error checks across 2,049-key tracks.
 const clusterCollide = buildClusterTrack([6, 0, 10, 12, 12, 12, 6, 10, 4]);
 const clusterBudget = buildClusterTrack([4, 10, 8, 10, 10, 12, 8, 8, 10]);
@@ -152,6 +171,7 @@ for (const [label, track] of [
   ['endpoint-bucket-repair', buildEndpointBucketRepairTrack([2, 3, 4, 7, 12, 7, 5, 9, 11])],
   ['cluster-local-backtrack', buildClusterTrack([1, 2, 4, 11, 5, 12, 10, 9, 9], 1, 1)],
   ['endpoint-local-backtrack', buildEndpointBucketRepairTrack([1, 2, 4, 11, 5, 12, 10, 9, 9])],
+  ['cluster-42-repro', buildCluster42Track()],
 ] as const) {
   const retained = decimateLinearSamples('position', {
     times: track.times,
@@ -347,6 +367,69 @@ const pendingGlb = (async () => {
   assert.ok(
     glbError <= TRANSLATION_ERROR + 1e-6,
     `compiled GLB Float32 accessor error ${glbError} exceeds ${TRANSLATION_ERROR}`,
+  );
+
+  // 3. Fail-closed diagnostics: never silently emit an invalid edge on unsolvable/exhausted inputs.
+  const directTimes = [0, 1, 2, 3, 4];
+  const unrecoverableRetained = new Uint8Array(directTimes.length);
+  const unrecoverable = decimateFallbackSegment(
+    directTimes,
+    0,
+    4,
+    unrecoverableRetained,
+    (s, e) => s === 0 && e === 1,
+  );
+  assert.equal(unrecoverable.ok, false);
+  if (!unrecoverable.ok) assert.equal(unrecoverable.failure.kind, 'unrecoverable_segment');
+  assert.deepEqual([...unrecoverableRetained], [0, 0, 0, 0, 0]);
+
+  const invalidEndRetained = new Uint8Array(directTimes.length);
+  const invalidEnd = decimateFallbackSegment(
+    directTimes,
+    0,
+    4,
+    invalidEndRetained,
+    (_s, e) => e < 4,
+  );
+  assert.equal(invalidEnd.ok, false);
+  if (!invalidEnd.ok) assert.equal(invalidEnd.failure.kind, 'invalid_final_edge');
+  assert.deepEqual([...invalidEndRetained], [0, 0, 0, 0, 0]);
+
+  const unsolvableTimes: number[] = [];
+  const unsolvableValues: number[] = [];
+  appendZigzag(unsolvableTimes, unsolvableValues, 0, 0.25, 1000, 1, 1);
+  for (let i = 0; i < 64; i += 1) {
+    unsolvableTimes.push(512 + i * 1e-7);
+    unsolvableValues.push(i % 2 === 0 ? 0 : 1, 0, 0);
+  }
+  appendZigzag(unsolvableTimes, unsolvableValues, 518, 0.25, 1000, 1, -1);
+  const unsolvableClip = makeClip('clip_unsolvable', 'f32_unsolvable', targetNode.id, {
+    times: unsolvableTimes,
+    values: unsolvableValues,
+  });
+  const unsolvableDoc = {
+    ...base.document,
+    animations: { [unsolvableClip.id]: unsolvableClip },
+  };
+  const unsolvableAdapted = adaptProjectForExport(
+    unsolvableDoc,
+    readExportAdapterInput({ target: 'glb', modelPath: 'f32unsolvable' }),
+  );
+  await assert.rejects(
+    exportGltfResolved(unsolvableAdapted, base.build, {
+      resolveBlob: async (blob) => textures.get(blob.key) ?? null,
+    }),
+    (err: unknown) => {
+      assert.ok(err instanceof ProjectExportError, 'unsolvable clip must throw ProjectExportError');
+      const [finding] = err.findings;
+      assert.ok(finding, 'ProjectExportError must carry a structured finding');
+      assert.equal(finding.code, 'format.unsupported_data');
+      assert.equal(finding.severity, 'error');
+      assert.equal(finding.path, 'animations.clip_unsolvable.channels.ch_clip_unsolvable');
+      assert.deepEqual(finding.clipIds, ['clip_unsolvable']);
+      assert.deepEqual(finding.entityIds, [targetNode.id]);
+      return true;
+    },
   );
 })();
 

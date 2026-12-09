@@ -1,5 +1,7 @@
 import type { TransformChannelProperty } from '../../../../model/motion';
-import { decimateFallbackSegment } from './animFallback';
+import type { InvariantFinding } from '../../../../validation/contract';
+import { ProjectExportError } from '../../../contract';
+import { decimateFallbackSegment, type FallbackDecimationFailure } from './animFallback';
 
 /**
  * Error budgets for adaptive keyframe decimation. The visual contract is a maximum
@@ -282,10 +284,48 @@ const isValidSegment = (
   const t0 = Math.fround(rawStart);
   const t1 = Math.fround(rawEnd);
   if (!(t1 > t0)) return false;
-  if (end - start <= 1 && rawStart <= t0 && rawEnd >= t1) return true;
+  if (end - start <= 1) {
+    const last = samples.times.length - 1;
+    const singletonStart = start === 0 || Math.fround(samples.times[start - 1]!) < t0;
+    const singletonEnd = end === last || Math.fround(samples.times[end + 1]!) > t1;
+    if ((rawStart <= t0 && rawEnd >= t1) || (singletonStart && singletonEnd)) return true;
+  }
   return property === 'rotation'
     ? isValidQuatSegment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd)
     : isValidVec3Segment(samples, start, end, tolerance, t0, t1, rawStart, rawEnd);
+};
+
+export interface DecimationDiagnosticContext {
+  readonly path?: string;
+  readonly clipId?: string;
+  readonly entityId?: string;
+}
+
+const rejectFallbackFailure = (
+  property: TransformChannelProperty,
+  times: readonly number[],
+  failure: FallbackDecimationFailure,
+  context?: DecimationDiagnosticContext,
+): never => {
+  const startTime = times[failure.segmentStart]!;
+  const endTime = times[failure.segmentEnd]!;
+  const failTime = times[failure.failedAt]!;
+  const reason =
+    failure.kind === 'non_monotonic_endpoints'
+      ? `segment endpoints [${startTime}, ${endTime}] collapse to the same Float32 timestamp`
+      : failure.budgetExhausted
+        ? `bounded Float32 fallback recovery exhausted its check budget near t=${failTime}s`
+        : `no valid Float32-monotonic keyframe path exists within tolerance near t=${failTime}s`;
+  const finding: InvariantFinding = {
+    code: 'format.unsupported_data',
+    severity: 'error',
+    path: context?.path ?? `animations.channels.${property}`,
+    message: `glTF ${property} animation channel cannot be decimated within Float32 timestamp precision: ${reason}.`,
+    fix: 'Reduce keyframe density around colliding Float32 timestamps or shorten the clip duration so adjacent keys remain distinct in IEEE-754 Float32.',
+    ...(context?.clipId !== undefined ? { clipIds: [context.clipId] } : {}),
+    ...(context?.entityId !== undefined ? { entityIds: [context.entityId] } : {}),
+  };
+  throw new ProjectExportError('glTF animation decimation failed.', [finding]);
 };
 
 /**
@@ -298,6 +338,7 @@ export const decimateLinearSamples = (
   property: TransformChannelProperty,
   samples: DecimationSamples,
   tolerance: number = decimationTolerance(property),
+  context?: DecimationDiagnosticContext,
 ): number[] => {
   const count = samples.times.length;
   const last = count - 1;
@@ -325,7 +366,10 @@ export const decimateLinearSamples = (
   const isValid = (segStart: number, segEnd: number): boolean =>
     isValidSegment(property, samples, segStart, segEnd, tolerance);
   for (const [start, end] of fallbackSegments) {
-    decimateFallbackSegment(samples.times, start, end, retained, isValid);
+    const fallback = decimateFallbackSegment(samples.times, start, end, retained, isValid);
+    if (!fallback.ok) {
+      rejectFallbackFailure(property, samples.times, fallback.failure, context);
+    }
   }
   const result: number[] = [];
   for (let index = 0; index < count; index += 1) {

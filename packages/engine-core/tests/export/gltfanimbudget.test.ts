@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import type { Quat } from '../../src/animation/contract';
 import { dotQuat, slerpQuat } from '../../src/animation/quat';
+import { ProjectExportError } from '../../src/export/contract';
 import {
   decimateLinearSamples,
   MAX_QUAT_CHORD_RADIANS,
@@ -306,16 +307,28 @@ const appendZigzag = (
   }
 };
 
-// 4b. Dense Float32 bucket regression: bounded O(K log K) timestamp reads, no O(N^2) rescan.
+// 4b. Dense Float32 bucket regression: bounded O(K log K) timestamp reads, no O(N^2) rescan,
+// and fail-closed diagnostics when no valid Float32-monotonic path exists.
+const isFloat32DecimationError = (err: unknown): boolean =>
+  err instanceof ProjectExportError &&
+  err.findings.some(
+    (finding) => finding.code === 'format.unsupported_data' && finding.severity === 'error',
+  );
+
 for (const denseCount of [2048, 4096]) {
   const times = Array.from({ length: denseCount }, (_, i) => 512 + (i * 0.00002) / denseCount);
   const values = times.flatMap((_, i) => [Math.floor(i / 3) % 2, 0, 0]);
   const tracked = countTimeReads(times, denseCount * 40);
-  decimateLinearSamples('position', {
-    times: tracked.proxied,
-    values,
-    componentCount: 3,
-  });
+  assert.throws(
+    () =>
+      decimateLinearSamples('position', {
+        times: tracked.proxied,
+        values,
+        componentCount: 3,
+      }),
+    isFloat32DecimationError,
+    `dense-all-${denseCount} must fail closed instead of emitting duplicate Float32 endpoints`,
+  );
 
   const embTimes: number[] = [];
   const embValues: number[] = [];
@@ -326,14 +339,15 @@ for (const denseCount of [2048, 4096]) {
   }
   appendZigzag(embTimes, embValues, 518, 0.25, 256);
   const embTracked = countTimeReads(embTimes, embTimes.length * 60);
-  const retained = decimateLinearSamples('position', {
-    times: embTracked.proxied,
-    values: embValues,
-    componentCount: 3,
-  });
-  assertStrictlyIncreasingF32(
-    retained.map((idx) => embTimes[idx]!),
-    `dense-bucket-${denseCount}`,
+  assert.throws(
+    () =>
+      decimateLinearSamples('position', {
+        times: embTracked.proxied,
+        values: embValues,
+        componentCount: 3,
+      }),
+    isFloat32DecimationError,
+    `dense-bucket-${denseCount} must fail closed instead of emitting an invalid edge`,
   );
 
   // Late-spike dense bucket: forces full-bucket scan on every failed segment check.
@@ -344,13 +358,14 @@ for (const denseCount of [2048, 4096]) {
   }
   lateSpikeValues[spikeBase] = 1;
   const lateTracked = countTimeReads(embTimes, embTimes.length * 60);
-  const lateRetained = decimateLinearSamples('position', {
-    times: lateTracked.proxied,
-    values: lateSpikeValues,
-    componentCount: 3,
-  });
-  assertStrictlyIncreasingF32(
-    lateRetained.map((idx) => embTimes[idx]!),
-    `dense-bucket-late-spike-${denseCount}`,
+  assert.throws(
+    () =>
+      decimateLinearSamples('position', {
+        times: lateTracked.proxied,
+        values: lateSpikeValues,
+        componentCount: 3,
+      }),
+    isFloat32DecimationError,
+    `dense-bucket-late-spike-${denseCount} must fail closed instead of emitting an invalid edge`,
   );
 }

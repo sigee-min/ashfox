@@ -1,7 +1,20 @@
 const MAX_RECOVERY_PROBES = 12;
 const RECOVERY_CHECKS_PER_KEY = 12;
-const MAX_LOCAL_BACKTRACK = 12;
-const MAX_LOCAL_WINDOW = 24;
+const MAX_LOCAL_BACKTRACK = 16;
+const MAX_LOCAL_WINDOW = 64;
+const MAX_LOCAL_STEP = 16;
+
+export interface FallbackDecimationFailure {
+  readonly kind: 'non_monotonic_endpoints' | 'unrecoverable_segment' | 'invalid_final_edge';
+  readonly segmentStart: number;
+  readonly segmentEnd: number;
+  readonly failedAt: number;
+  readonly nextCandidate: number;
+  readonly budgetExhausted: boolean;
+}
+
+type FallbackDecimationResult =
+  { readonly ok: true } | { readonly ok: false; readonly failure: FallbackDecimationFailure };
 
 interface Float32Buckets {
   readonly offset: number;
@@ -162,7 +175,7 @@ const pickWindowDestination = (
 ): number => {
   const lastRel = winEnd - anchor;
   if (winEnd === ctx.end && reachable[lastRel] === 1) return lastRel;
-  if (targetRel >= lastRel) return -1;
+  if (targetRel > lastRel) return -1;
   for (let rel = lastRel; rel >= targetRel; rel -= 1) {
     if (reachable[rel] === 1 && canEscapeFrom(ctx, anchor + rel)) return rel;
   }
@@ -199,7 +212,9 @@ const relaxLocalWindowNode = (
 ): void => {
   const absI = anchor + i;
   const jStart = Math.max(i + 1, ctx.buckets.end[absI - ctx.buckets.offset]! + 1 - anchor);
-  for (let j = jStart; j < n; j += 1) {
+  const jLimit = Math.min(n - 1, jStart + MAX_LOCAL_STEP);
+  for (let j = jStart; j <= jLimit; j += 1) {
+    if (ctx.recoveryChecks <= 0) break;
     if (reachable[j] === 1) continue;
     const absJ = anchor + j;
     if (absJ >= ctx.endBucketStart && absJ < ctx.end) continue;
@@ -224,6 +239,7 @@ const solveLocalWindow = (ctx: FallbackContext, path: number[], minTarget: numbe
   const reachable = new Uint8Array(n);
   reachable[0] = 1;
   for (let i = 0; i < n - 1; i += 1) {
+    if (ctx.recoveryChecks <= 0) break;
     if (reachable[i] === 1) relaxLocalWindowNode(ctx, anchor, i, n, reachable, parent);
   }
   const targetRel = requireEnd ? n - 1 : minTarget - anchor;
@@ -232,14 +248,17 @@ const solveLocalWindow = (ctx: FallbackContext, path: number[], minTarget: numbe
   return spliceLocalSubpath(path, anchorIdx, anchor, destRel, parent, ctx.end);
 };
 
-const repairFinalEdge = (ctx: FallbackContext, path: number[]): void => {
+const repairFinalEdge = (ctx: FallbackContext, path: number[]): boolean => {
   const cur = path[path.length - 1]!;
-  if (ctx.isValid(cur, ctx.end) || path.length < 2) return;
-  if (solveLocalWindow(ctx, path, ctx.end) >= 0) return;
+  if (ctx.isValid(cur, ctx.end)) return true;
+  if (path.length < 2) return false;
+  if (solveLocalWindow(ctx, path, ctx.end) >= 0) return true;
   const prev = path[path.length - 2]!;
   const idx = cur - ctx.buckets.offset;
   const alt = findBucketCandidate(ctx, prev, ctx.buckets.start[idx]!, ctx.buckets.end[idx]!, cur);
-  if (alt >= 0) path[path.length - 1] = alt;
+  if (alt < 0 || !ctx.isValid(alt, ctx.end)) return false;
+  path[path.length - 1] = alt;
+  return true;
 };
 
 const tryAdjustBucketKey = (ctx: FallbackContext, path: number[], minNext: number): number => {
@@ -249,33 +268,97 @@ const tryAdjustBucketKey = (ctx: FallbackContext, path: number[], minNext: numbe
   const idx = cur - ctx.buckets.offset;
   const alt = findBucketCandidate(ctx, prev, ctx.buckets.start[idx]!, ctx.buckets.end[idx]!, cur);
   if (alt < 0) return -1;
-  path[path.length - 1] = alt;
   const altTarget = ctx.isValid(alt, minNext) ? minNext : findValidTarget(ctx, alt, minNext + 1);
-  return altTarget >= 0 ? advanceFromValid(ctx, alt, altTarget) : minNext;
+  if (altTarget < 0) return -1;
+  path[path.length - 1] = alt;
+  return advanceFromValid(ctx, alt, altTarget);
 };
 
-const recoverBlockedStep = (ctx: FallbackContext, path: number[], minNext: number): boolean => {
+type RecoveryOutcome = 'continue' | 'done' | 'failed';
+
+const recoverBlockedStep = (
+  ctx: FallbackContext,
+  path: number[],
+  minNext: number,
+): RecoveryOutcome => {
   const cur = path[path.length - 1]!;
   const target = findValidTarget(ctx, cur, minNext + 1);
   if (target >= 0) {
     const next = advanceFromValid(ctx, cur, target);
-    if (next >= ctx.end) return true;
+    if (next >= ctx.end) return 'done';
     path.push(next);
-    return false;
+    return 'continue';
   }
   const solved = solveLocalWindow(ctx, path, minNext);
-  if (solved >= 0) return solved >= ctx.end;
+  if (solved >= 0) return solved >= ctx.end ? 'done' : 'continue';
   const adjusted = tryAdjustBucketKey(ctx, path, minNext);
-  const next = adjusted >= 0 ? adjusted : minNext;
-  if (next >= ctx.end) return true;
+  if (adjusted < 0) return 'failed';
+  if (adjusted >= ctx.end) return 'done';
+  path.push(adjusted);
+  return 'continue';
+};
+
+const makeFailure = (
+  kind: FallbackDecimationFailure['kind'],
+  segmentStart: number,
+  segmentEnd: number,
+  failedAt: number,
+  nextCandidate: number,
+  budgetExhausted: boolean,
+): FallbackDecimationResult => ({
+  ok: false,
+  failure: { kind, segmentStart, segmentEnd, failedAt, nextCandidate, budgetExhausted },
+});
+
+type StepResult =
+  | { readonly status: 'continue' | 'done' }
+  | { readonly status: 'failed'; readonly result: FallbackDecimationResult };
+
+const stepFallbackPath = (ctx: FallbackContext, start: number, path: number[]): StepResult => {
+  const cur = path[path.length - 1]!;
+  const minNext = ctx.buckets.end[cur - start]! + 1;
+  if (minNext >= ctx.endBucketStart) {
+    if (repairFinalEdge(ctx, path)) return { status: 'done' };
+    return {
+      status: 'failed',
+      result: makeFailure(
+        'invalid_final_edge',
+        start,
+        ctx.end,
+        path[path.length - 1]!,
+        ctx.end,
+        ctx.recoveryChecks <= 0,
+      ),
+    };
+  }
+  if (!ctx.isValid(cur, minNext)) {
+    const outcome = recoverBlockedStep(ctx, path, minNext);
+    if (outcome === 'failed') {
+      return {
+        status: 'failed',
+        result: makeFailure(
+          'unrecoverable_segment',
+          start,
+          ctx.end,
+          path[path.length - 1]!,
+          minNext,
+          ctx.recoveryChecks <= 0,
+        ),
+      };
+    }
+    return { status: outcome };
+  }
+  const next = advanceFromValid(ctx, cur, minNext);
+  if (next >= ctx.end) return { status: 'done' };
   path.push(next);
-  return false;
+  return { status: 'continue' };
 };
 
 /**
  * O(K log K) Phase 2 fallback decimation with Float32-bucket guarding and bounded
- * recovery so committed edges (including the final edge) are validated against
- * Float32-encoded playback whenever a valid Float32-monotonic path exists.
+ * recovery. Every committed edge (including the final edge) is validated against
+ * Float32-encoded playback; returns a structured failure instead of emitting an
+ * unvalidated edge when bounded recovery cannot find a valid path.
  */
 export const decimateFallbackSegment = (
   times: readonly number[],
@@ -283,34 +366,26 @@ export const decimateFallbackSegment = (
   end: number,
   retained: Uint8Array,
   isValid: (start: number, end: number) => boolean,
-): void => {
-  if (!(Math.fround(times[end]!) > Math.fround(times[start]!))) return;
+): FallbackDecimationResult => {
+  if (!(Math.fround(times[end]!) > Math.fround(times[start]!))) {
+    return makeFailure('non_monotonic_endpoints', start, end, start, end, false);
+  }
   const buckets = buildFloat32Buckets(times, start, end);
-  const endBucketStart = buckets.start[end - start]!;
   const ctx: FallbackContext = {
     isValid,
     buckets,
     end,
-    endBucketStart,
+    endBucketStart: buckets.start[end - start]!,
     recoveryChecks: RECOVERY_CHECKS_PER_KEY * (end - start),
   };
   const path: number[] = [start];
   while (true) {
-    const cur = path[path.length - 1]!;
-    const minNext = buckets.end[cur - start]! + 1;
-    if (minNext >= endBucketStart) {
-      repairFinalEdge(ctx, path);
-      break;
-    }
-    if (!isValid(cur, minNext)) {
-      if (recoverBlockedStep(ctx, path, minNext)) break;
-      continue;
-    }
-    const next = advanceFromValid(ctx, cur, minNext);
-    if (next >= end) break;
-    path.push(next);
+    const step = stepFallbackPath(ctx, start, path);
+    if (step.status === 'failed') return step.result;
+    if (step.status === 'done') break;
   }
   for (let i = 1; i < path.length; i += 1) {
     retained[path[i]!] = 1;
   }
+  return { ok: true };
 };
