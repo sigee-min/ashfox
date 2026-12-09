@@ -1,3 +1,4 @@
+import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { StructureProduct } from '../../compiler/structure/contract';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
 import { rasterizeTexture } from '../../textures/textureRecipe/raster';
@@ -100,12 +101,18 @@ const exportBakedStructureBundle = async (
     `${modelPath}.structure.json`,
     product.playableMeta,
   );
-  return createExportBundle(adapted, build, [], {
-    target: { id: 'gltf.2', version: '2.0' },
-    rootPath: 'gltf',
-    entrypoints: [glbPath],
-    files: [glbFile, metaFile],
-  });
+  return createExportBundle(
+    adapted,
+    build,
+    [],
+    {
+      target: { id: 'gltf.2', version: '2.0' },
+      rootPath: 'gltf',
+      entrypoints: [glbPath],
+      files: [glbFile, metaFile],
+    },
+    analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
+  );
 };
 
 export async function exportStructureGltfResolved(

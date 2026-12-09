@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type BinaryLike, createHash, Hash } from 'node:crypto';
 
+import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { createCompactJsonExportFile } from '../../src/export/json';
@@ -201,12 +202,18 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
     contentType: 'application/json' as const,
     text: '{"elements":[],"textures":{}}',
   };
-  const bundle = createExportBundle(adapted, project.build, [], {
-    target: { id: 'minecraft.java_block', version: '1.21' },
-    rootPath: 'resource-pack',
-    entrypoints: [mutableFile.path],
-    files: [mutableFile],
-  });
+  const bundle = createExportBundle(
+    adapted,
+    project.build,
+    [],
+    {
+      target: { id: 'minecraft.java_block', version: '1.21' },
+      rootPath: 'resource-pack',
+      entrypoints: [mutableFile.path],
+      files: [mutableFile],
+    },
+    analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
+  );
 
   mutableFile.text = '{"tampered":true}';
   assert.equal(

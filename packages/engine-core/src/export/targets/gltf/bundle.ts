@@ -1,3 +1,4 @@
+import type { ProjectAnimationCapabilityReport } from '../../../animation/capability/types';
 import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { InvariantFinding } from '../../../validation/contract';
@@ -32,6 +33,7 @@ export const createGltfBundle = (
   build: AssetBuildIdentity,
   compiled: CompiledGltf,
   findings: readonly InvariantFinding[],
+  animationCapabilities: ProjectAnimationCapabilityReport,
   crowdBat?: BakedCrowdBat | null,
 ): ExportBundle => {
   assertValidatedExportTargetDocument(document, ['glb']);
@@ -49,10 +51,16 @@ export const createGltfBundle = (
   };
   const crowdFiles = buildCrowdBatFiles(profile.modelPath, crowdBat);
 
-  return createExportBundle(document, build, findings, {
-    target: exportTargetDescriptorForPreset('glb').target,
-    rootPath: 'gltf',
-    entrypoints: [modelPath],
-    files: [modelFile, ...crowdFiles],
-  });
+  return createExportBundle(
+    document,
+    build,
+    findings,
+    {
+      target: exportTargetDescriptorForPreset('glb').target,
+      rootPath: 'gltf',
+      entrypoints: [modelPath],
+      files: [modelFile, ...crowdFiles],
+    },
+    animationCapabilities,
+  );
 };

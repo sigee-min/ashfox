@@ -1,5 +1,6 @@
 import type { ExportAdaptedDocument } from '../adapter';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
+import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import type { AnimationEffect } from '../../model';
 import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import type { FindingSink } from '../../validation/contract';
@@ -231,7 +232,7 @@ const validateAnimationLocatorVisibility = (
 export const validateAnimationExportCapabilities = (
   document: ExportAdaptedDocument,
   add: FindingSink,
-): void => {
+): ProjectAnimationCapabilityReport => {
   validateAnimationSamplingBudget(document, add);
   validateAnimationTargetVisibility(document, add);
   validateAnimationLocatorVisibility(document, add);
@@ -248,4 +249,5 @@ export const validateAnimationExportCapabilities = (
       });
     }
   }
+  return report;
 };

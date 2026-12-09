@@ -14,6 +14,8 @@ import type { AssetProject } from '../../project/asset';
 import { ProjectExportError } from '../contract';
 import type { ExportPreset } from '../compatibility';
 import { exportPresetForProfile } from '../compatibility/target';
+import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
+import { snapshotExportData } from './dataSnapshot';
 import { snapshotExportTargetDocument } from './profileSnapshot';
 import { snapshotAssetProject } from './projectSnapshot';
 
@@ -26,6 +28,12 @@ interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
   document: ExportAdaptedDocument;
   profile: Extract<ExportFormatProfile, { id: TProfileId }>;
   findings: readonly InvariantFinding[];
+  animationCapabilities: ProjectAnimationCapabilityReport;
+}
+
+interface AdaptedExportValidationResult extends ValidationReport {
+  snapshot: ExportAdaptedDocument;
+  animationCapabilities: ProjectAnimationCapabilityReport;
 }
 
 /**
@@ -34,20 +42,22 @@ interface ValidatedExportTarget<TProfileId extends ExportFormatProfile['id']> {
  * inspection; exporters still perform their own sealed validation before
  * emitting a bundle.
  */
-const validateAdaptedExportTarget = (adapted: ExportAdaptedDocument): ValidationReport => {
-  const snapshot = snapshotExportTargetDocument(
-    adapted,
-    'Export target preflight could not snapshot the target contract.',
-  );
+const validateAdaptedExportTarget = (
+  adapted: ExportAdaptedDocument,
+  snapshotErrorMessage: string,
+): AdaptedExportValidationResult => {
+  const snapshot = snapshotExportTargetDocument(adapted, snapshotErrorMessage);
   const canonicalReport = validateProjectDocument(canonicalProjectFromExportAdapter(snapshot));
   const adapterContext = createValidationContext();
-  validateFormatProfile(snapshot, adapterContext.add);
+  const animationCapabilities = validateFormatProfile(snapshot, adapterContext.add);
   const findings = [...canonicalReport.findings, ...adapterContext.findings].sort(
     (left, right) => compareText(left.path, right.path) || compareText(left.code, right.code),
   );
   return {
     valid: !findings.some((finding) => finding.severity === 'error'),
     findings,
+    snapshot,
+    animationCapabilities,
   };
 };
 
@@ -62,7 +72,14 @@ export function validateAssetProjectExportTarget(
     );
   const snapshot = snapshotAssetProject(project);
   const adapted = adaptProjectForExport(snapshot.document, adapter);
-  return validateAdaptedExportTarget(adapted);
+  const report = validateAdaptedExportTarget(
+    adapted,
+    'Export target preflight could not snapshot the target contract.',
+  );
+  return {
+    valid: report.valid,
+    findings: report.findings,
+  };
 }
 
 const validatedTargetPreset = new WeakMap<object, ExportPreset>();
@@ -116,18 +133,24 @@ export const validateExportTarget = <TProfileId extends ExportFormatProfile['id'
   target: ExportTargetValidation & { profileId: TProfileId },
 ): ValidatedExportTarget<TProfileId> => {
   const requested = validationTargetData(target);
-  const report = validateAdaptedExportTarget(document);
-  const snapshot = snapshotExportTargetDocument(document, requested.errorMessage);
+  const report = validateAdaptedExportTarget(document, requested.errorMessage);
+  const snapshot = report.snapshot;
   const findings = report.findings;
-  const valid = !findings.some((finding) => finding.severity === 'error');
+  const valid = report.valid;
   const preset = exportPresetForProfile(snapshot.formatProfile);
   if (!valid || snapshot.formatProfile.id !== requested.profileId || preset === null) {
     throw new ProjectExportError(requested.errorMessage, findings);
   }
+  const animationCapabilities = snapshotExportData(
+    report.animationCapabilities,
+    'export.animationCapabilities',
+    requested.errorMessage,
+  );
   validatedTargetPreset.set(snapshot, preset);
   return {
     document: snapshot,
     profile: snapshot.formatProfile as Extract<ExportFormatProfile, { id: TProfileId }>,
     findings,
+    animationCapabilities,
   };
 };

@@ -35,7 +35,7 @@ export const buildMinecraftActorBundle = (
   build: AssetBuildIdentity,
   policy: ActorPolicy,
 ): ExportBundle => {
-  const { document, profile, findings } = validation;
+  const { document, profile, findings, animationCapabilities } = validation;
   const preset = exportPresetForProfile(profile);
   assertValidatedExportTargetDocument(document, preset);
   const { paths } = policy;
@@ -57,10 +57,16 @@ export const buildMinecraftActorBundle = (
     entryFiles.push(createCompactJsonExportFile('animation', paths.animation, animations));
   }
 
-  return createExportBundle(document, build, findings, {
-    target: exportTargetDescriptorForPreset(preset).target,
-    rootPath: policy.rootPath,
-    entrypoints: entryFiles.map((file) => file.path),
-    files: [...entryFiles, ...textureFiles],
-  });
+  return createExportBundle(
+    document,
+    build,
+    findings,
+    {
+      target: exportTargetDescriptorForPreset(preset).target,
+      rootPath: policy.rootPath,
+      entrypoints: entryFiles.map((file) => file.path),
+      files: [...entryFiles, ...textureFiles],
+    },
+    animationCapabilities,
+  );
 };
