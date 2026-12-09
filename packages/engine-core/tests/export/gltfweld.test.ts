@@ -365,13 +365,22 @@ const testUnchangedFastPathBoundaries = (): void => {
   assert.equal(degenRes.triangleCountAfter, 2);
   assert.notStrictEqual(degenRes.indices, degenIdx);
 
-  // Out-of-bounds index on unique mesh must still throw.
+  // Out-of-bounds and fractional indices on unique meshes must still throw.
   assert.throws(
     () =>
       weldIndexedMesh({
         positions: quadPos,
         normals: quadNrm,
         indices: [0, 1, 4],
+      }),
+    /out of vertex bounds/,
+  );
+  assert.throws(
+    () =>
+      weldIndexedMesh({
+        positions: unusedPos.subarray(0, 9),
+        normals: unusedNrm.subarray(0, 9),
+        indices: [0, 1, 2, 0.25, 1.25, 2],
       }),
     /out of vertex bounds/,
   );

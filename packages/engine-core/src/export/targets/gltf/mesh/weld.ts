@@ -257,7 +257,7 @@ const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uin
 };
 
 const isOutOfBounds = (index: number, vertexCount: number): boolean =>
-  index < 0 || index >= vertexCount;
+  !Number.isInteger(index) || index < 0 || index >= vertexCount;
 
 const assertTriangleInBounds = (a: number, b: number, c: number, vertexCount: number): void => {
   if (
