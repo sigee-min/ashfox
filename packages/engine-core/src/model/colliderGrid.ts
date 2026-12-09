@@ -1,9 +1,15 @@
-import type { Vec3 } from './identity';
+import {
+  buildOrderedIndex,
+  compareBoxKey,
+  insertOrdered,
+  repositionOrdered,
+  scanOrderedBounded,
+  type BoxBounds,
+  type OrderedIndex,
+  type OrderedScanState,
+} from './colliderOrder';
 
-export interface BoxBounds {
-  readonly min: Vec3;
-  readonly max: Vec3;
-}
+export type { BoxBounds };
 
 interface CellRange {
   readonly x0: number;
@@ -17,18 +23,9 @@ interface CellRange {
 export interface SpatialGrid {
   readonly invCell: number;
   readonly cells: Map<number, number[]>;
-  readonly large: number[];
-  readonly all: number[];
+  readonly large: OrderedIndex;
+  readonly all: OrderedIndex;
   readonly inLarge: Uint8Array;
-  allDirty: boolean;
-}
-
-interface ScanState {
-  readonly boxes: readonly BoxBounds[];
-  readonly alive: Uint8Array;
-  readonly seenMark: Int32Array;
-  readonly stamp: number;
-  readonly onNeighbor: (k: number) => void;
 }
 
 const MAX_INSERT_CELLS = 64;
@@ -76,13 +73,6 @@ const sameRange = (a: CellRange, b: CellRange): boolean =>
 
 const sameBoxMin = (a: BoxBounds, b: BoxBounds): boolean =>
   a.min[0] === b.min[0] && a.min[1] === b.min[1] && a.min[2] === b.min[2];
-
-const compareBoxKey = (a: BoxBounds, ia: number, b: BoxBounds, ib: number): number => {
-  if (a.min[0] !== b.min[0]) return a.min[0] < b.min[0] ? -1 : 1;
-  if (a.min[1] !== b.min[1]) return a.min[1] < b.min[1] ? -1 : 1;
-  if (a.min[2] !== b.min[2]) return a.min[2] < b.min[2] ? -1 : 1;
-  return ia - ib;
-};
 
 const lowerBoundKey = (
   boxes: readonly BoxBounds[],
@@ -263,24 +253,32 @@ export const buildGroupGrid = (
 ): SpatialGrid => {
   ids.sort((ia, ib) => compareBoxKey(boxes[ia]!, ia, boxes[ib]!, ib));
   const invCell = 1 / computeCellSize(boxes, ids, pad);
+  const cells = new Map<number, number[]>();
+  const largeIds: number[] = [];
+  const inLarge = new Uint8Array(totalCount);
   const grid: SpatialGrid = {
     invCell,
-    cells: new Map(),
-    large: [],
-    all: [...ids],
-    inLarge: new Uint8Array(totalCount),
-    allDirty: false,
+    cells,
+    large: buildOrderedIndex([]),
+    all: buildOrderedIndex(ids),
+    inLarge,
   };
   for (const id of ids) {
     const r = boxCellRange(boxes[id]!, invCell, 0);
     if (safeRangeCellCount(r) <= MAX_INSERT_CELLS) {
       insertRange(grid, id, r);
     } else {
-      grid.large.push(id);
-      grid.inLarge[id] = 1;
+      largeIds.push(id);
+      inLarge[id] = 1;
     }
   }
-  return grid;
+  return {
+    invCell,
+    cells,
+    large: buildOrderedIndex(largeIds),
+    all: grid.all,
+    inLarge,
+  };
 };
 
 export const reindexCluster = (
@@ -291,16 +289,16 @@ export const reindexCluster = (
   newBox: BoxBounds,
 ): void => {
   const minMoved = !sameBoxMin(oldBox, newBox);
-  if (minMoved) grid.allDirty = true;
+  if (minMoved) repositionOrdered(grid.all, boxes, id);
   if (grid.inLarge[id]) {
-    if (minMoved) repositionSorted(boxes, grid.large, id, oldBox, newBox);
+    if (minMoved) repositionOrdered(grid.large, boxes, id);
     return;
   }
   const oldR = boxCellRange(oldBox, grid.invCell, 0);
   const newR = boxCellRange(newBox, grid.invCell, 0);
   if (safeRangeCellCount(newR) > MAX_INSERT_CELLS) {
     removeRange(grid, boxes, id, oldBox, oldR);
-    insertSorted(boxes, grid.large, id);
+    insertOrdered(grid.large, boxes, id);
     grid.inLarge[id] = 1;
     return;
   }
@@ -319,7 +317,7 @@ const compactListOrder = (list: number[], alive: Uint8Array): void => {
   list.length = dst;
 };
 
-const scanBucketAll = (scan: ScanState, list: number[], rem: number): number => {
+const scanBucketAll = (scan: OrderedScanState, list: number[], rem: number): number => {
   const { alive, seenMark, stamp, onNeighbor } = scan;
   let left = rem;
   let dst = 0;
@@ -338,7 +336,7 @@ const scanBucketAll = (scan: ScanState, list: number[], rem: number): number => 
 };
 
 const scanBucketDir = (
-  scan: ScanState,
+  scan: OrderedScanState,
   list: number[],
   start: number,
   step: number,
@@ -361,7 +359,12 @@ const scanBucketDir = (
   return { used, dead };
 };
 
-const scanBucketBounded = (scan: ScanState, list: number[], a: number, rem: number): number => {
+const scanBucketBounded = (
+  scan: OrderedScanState,
+  list: number[],
+  a: number,
+  rem: number,
+): number => {
   if (list.length <= rem) return scanBucketAll(scan, list, rem);
   const pos = lowerBoundKey(scan.boxes, list, scan.boxes[a]!, a);
   const fwdLimit = pos === 0 ? rem : Math.max(1, (rem + 1) >> 1);
@@ -378,7 +381,7 @@ const scanBucketBounded = (scan: ScanState, list: number[], a: number, rem: numb
 };
 
 const scanCell = (
-  scan: ScanState,
+  scan: OrderedScanState,
   grid: SpatialGrid,
   cx: number,
   cy: number,
@@ -391,7 +394,7 @@ const scanCell = (
 };
 
 const scanGridCells = (
-  scan: ScanState,
+  scan: OrderedScanState,
   grid: SpatialGrid,
   r: CellRange,
   a: number,
@@ -409,12 +412,6 @@ const scanGridCells = (
   return left;
 };
 
-const syncAllOrder = (grid: SpatialGrid, boxes: readonly BoxBounds[], alive: Uint8Array): void => {
-  compactListOrder(grid.all, alive);
-  grid.all.sort((ia, ib) => compareBoxKey(boxes[ia]!, ia, boxes[ib]!, ib));
-  grid.allDirty = false;
-};
-
 export const forEachClusterNeighbor = (
   grid: SpatialGrid,
   boxes: readonly BoxBounds[],
@@ -427,16 +424,15 @@ export const forEachClusterNeighbor = (
   onNeighbor: (k: number) => void,
 ): void => {
   seenMark[a] = stamp;
-  const scan: ScanState = { boxes, alive, seenMark, stamp, onNeighbor };
+  const scan: OrderedScanState = { boxes, alive, seenMark, stamp, onNeighbor };
   const r = boxCellRange(boxes[a]!, grid.invCell, pad);
   let left = limit;
   if (safeRangeCellCount(r) <= MAX_QUERY_CELLS) {
     left = scanGridCells(scan, grid, r, a, left);
   } else {
-    if (grid.allDirty) syncAllOrder(grid, boxes, alive);
-    left = scanBucketBounded(scan, grid.all, a, left);
+    left = scanOrderedBounded(scan, grid.all, a, left);
   }
-  if (left > 0 && grid.large.length > 0) {
-    scanBucketBounded(scan, grid.large, a, left);
+  if (left > 0 && grid.large.root) {
+    scanOrderedBounded(scan, grid.large, a, left);
   }
 };

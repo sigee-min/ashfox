@@ -12,7 +12,6 @@ import {
   forEachClusterNeighbor,
   reindexCluster,
   type BoxBounds,
-  type SpatialGrid,
 } from '../../src/model/colliderGrid';
 import { runGreedyMergePass, type GreedyCluster } from '../../src/model/colliderHeap';
 import type { SceneGraph } from '../../src/model/scene';
@@ -437,62 +436,52 @@ const boxContainsPoint = (
   });
 }
 
-// Regression (#426): isolated Y-lanes with lower-ID right boxes keep reindex writes linear
+// Regression (#426): reversed Y-lanes & adversarial long-box fallback merges stay subquadratic
 {
-  const makeRevLaneBoxes = (n: number): BoxBounds[] =>
-    Array.from({ length: n * 2 }, (_, k) => {
-      const [x, y] = [k & 1 ? 0 : 1.01, (k >> 1) * 3];
-      return { min: [x, y, 0], max: [x + 1, y + 1, 1] };
-    });
-  const measureLaneReindex = (n: number): { total: number; allWrites: number } => {
-    const boxes = makeRevLaneBoxes(n);
-    const base = buildGroupGrid(
-      boxes,
-      boxes.map((_, i) => i),
-      0.02,
-      boxes.length,
-    );
-    let [total, allWrites] = [0, 0];
-    const track = (arr: number[], isAll: boolean): number[] =>
-      new Proxy(arr, {
-        set(t, prop, v, r) {
-          if (typeof prop === 'string' && prop !== 'length') {
-            total += 1;
-            if (isAll) allWrites += 1;
-          }
-          return Reflect.set(t, prop, v, r);
-        },
-      });
-    const cells = new Map([...base.cells].map(([k, b]) => [k, track(b, false)]));
-    const [all, large] = [track(base.all, true), track(base.large, false)];
-    const grid: SpatialGrid = { ...base, all, large, cells };
-    for (let i = 0; i < n; i += 1) {
-      const a = i * 2;
-      const oldBox = boxes[a]!;
-      boxes[a] = unionTwo(oldBox, boxes[a + 1]!);
-      reindexCluster(grid, boxes, a, oldBox, boxes[a]!);
-    }
-    const stats = { total, allWrites };
-    const alive = Uint8Array.from(boxes, (_, i) => (i & 1 ? 0 : 1));
-    const found: number[] = [];
-    forEachClusterNeighbor(grid, boxes, alive, new Int32Array(boxes.length), 1, 0, 100, 4, (k) =>
-      found.push(k),
-    );
-    assert.deepEqual(found, [2, 4, 6, 8]);
-    assert.equal(grid.allDirty, false);
-    return stats;
-  };
-  const [small, large] = [measureLaneReindex(256), measureLaneReindex(1024)];
-  assert.equal(small.allWrites + large.allWrites, 0);
-  assert.ok(large.total <= 1024 * 12 && large.total <= Math.max(1, small.total) * 4.5);
-  const revLanes: GreedyCluster[] = makeRevLaneBoxes(2048).map((box) => ({
-    boneGroup: '__static__',
-    box,
-  }));
+  const revLanes: GreedyCluster[] = Array.from({ length: 4096 }, (_, k) => {
+    const [x, y] = [k & 1 ? 0 : 1.01, (k >> 1) * 3];
+    return { boneGroup: '__static__', box: { min: [x, y, 0], max: [x + 1, y + 1, 1] } };
+  });
   const mergedRev = runGreedyMergePass(revLanes, [], 0.02, 1.35, 1, () => false, unionTwo);
   assert.equal(mergedRev.length, 2048);
   assert.deepEqual(mergedRev[0]!.box, { min: [0, 0, 0], max: [2.01, 1, 1] });
   assert.deepEqual(mergedRev[2047]!.box, { min: [0, 2047 * 3, 0], max: [2.01, 2047 * 3 + 1, 1] });
+
+  const mkBox = (x: number, w: number): BoxBounds => ({ min: [x, 0, 0], max: [x + w, 1, 1] });
+  const makeAdversarial = (units: number, pairs: number): BoxBounds[] => [
+    ...Array.from({ length: pairs * 2 }, (_, k) => mkBox((k >> 1) * 500 + (k & 1 ? 0 : 0.05), 240)),
+    ...Array.from({ length: units }, (_, i) => mkBox((pairs + 1) * 500 + i * 5, 1)),
+  ];
+  const measureFallback = (units: number, pairs: number): number => {
+    const boxes = makeAdversarial(units, pairs);
+    const ids = boxes.map((_, i) => i);
+    const grid = buildGroupGrid(boxes, ids, 0.02, boxes.length);
+    const alive = new Uint8Array(boxes.length).fill(1);
+    const seen = new Int32Array(boxes.length);
+    let reads = 0;
+    const proxy = new Proxy(boxes, {
+      get: (t, p, r) => {
+        if (typeof p === 'string' && p !== 'length' && !Number.isNaN(Number(p))) reads += 1;
+        return Reflect.get(t, p, r);
+      },
+    });
+    for (let i = 0; i < pairs; i += 1) {
+      const [a, b] = [i * 2, i * 2 + 1];
+      const oldBox = boxes[a]!;
+      boxes[a] = unionTwo(oldBox, boxes[b]!);
+      alive[b] = 0;
+      reindexCluster(grid, proxy, a, oldBox, boxes[a]!);
+      let hits = 0;
+      forEachClusterNeighbor(grid, proxy, alive, seen, i + 1, a, 0.02, 8, () => (hits += 1));
+      assert.ok(hits > 0 && hits <= 8);
+    }
+    return reads;
+  };
+  const [s, l] = [measureFallback(256, 64), measureFallback(1024, 256)];
+  assert.ok(l <= s * 6.5 && l <= 256 * 200, `Expected subquadratic fallback: s=${s}, l=${l}`);
+  const adv = makeAdversarial(1024, 128).map((box) => ({ boneGroup: '__static__', box }));
+  const advOut = runGreedyMergePass(adv, [], 0.02, 1.35, 1, () => false, unionTwo);
+  assert.equal(advOut.length, 1024 + 128);
 }
 
 console.log('collider optimization regression tests ok');
