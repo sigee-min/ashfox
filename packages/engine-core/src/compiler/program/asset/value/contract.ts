@@ -4,6 +4,7 @@ import type {
 } from '../../../../project/program/syntax/contract';
 import type { AssetValueType as ContractAssetValueType } from '../../../../project/program/asset/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
+import type { DesignCallName } from './signatures';
 
 /**
  * The asset compiler keeps source numbers exact until the canonical product
@@ -209,18 +210,7 @@ interface AssetTypedVectorExpression extends AssetTypedExpressionBase {
 
 export interface AssetTypedCallExpression extends AssetTypedExpressionBase {
   readonly kind: 'call';
-  readonly name:
-    | 'vec2'
-    | 'vec3'
-    | 'abs'
-    | 'min'
-    | 'max'
-    | 'clamp'
-    | 'texels'
-    | 'mirror_x'
-    | 'mirror_y'
-    | 'mirror_z'
-    | 'box_origin';
+  readonly name: 'vec2' | 'vec3' | 'abs' | 'min' | 'max' | 'clamp' | DesignCallName;
   readonly args: readonly AssetTypedExpression[];
 }
 
