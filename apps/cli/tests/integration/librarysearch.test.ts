@@ -1,6 +1,7 @@
 'use strict';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import { listVirtualLibraries, searchVirtualLibraries } from '@ashfox/engine-core';
@@ -108,14 +109,22 @@ for (const badArgs of [
   assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
 }
 
-// 2. Assert 100% of all bundled library/std/ modules are retrievable via targeted search queries.
+// 2. Assert 100% of all library/std/ modules are retrievable via targeted search queries.
+// Every `.ashfox` source under library/std is exactly one canonical stdlib module.
+const stdSourceCount = fs
+  .readdirSync(path.join(root, 'library/std'), { recursive: true, encoding: 'utf8' })
+  .filter((name) => name.endsWith('.ashfox')).length;
+assert.ok(stdSourceCount > 0, 'Expected stdlib sources under library/std');
 const bundled = loadBundledStdLibrary();
 const descriptors = listVirtualLibraries(bundled);
-assert.ok(descriptors.length >= 144, `Expected >= 144 std modules, found ${descriptors.length}`);
 assert.equal(
   descriptors.length,
-  bundled.size,
-  `Expected ${bundled.size} std descriptors, found ${descriptors.length}`,
+  stdSourceCount,
+  `Expected ${stdSourceCount} std modules, found ${descriptors.length}`,
+);
+assert.ok(
+  descriptors.some((d) => d.specifier === 'std/sprite/tile/flora'),
+  'Expected std/sprite/tile/flora among bundled std modules',
 );
 
 for (const desc of descriptors) {
@@ -178,5 +187,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: ${descriptors.length}/${bundled.size} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `librarysearch: ${descriptors.length}/${descriptors.length} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );
