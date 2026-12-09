@@ -145,17 +145,15 @@ const pickTileColumn = (
 
 const pickDominantWetWaterLevel = (wetLevels: readonly number[]): number => {
   if (wetLevels.length === 0) return -1e6;
+  const counts = new Map<number, number>();
   let best = wetLevels[0]!;
   let bestCount = 0;
-  for (let i = 0; i < wetLevels.length; i += 1) {
-    const wl = wetLevels[i]!;
-    let count = 0;
-    for (let j = 0; j < wetLevels.length; j += 1) {
-      if (wetLevels[j] === wl) count += 1;
-    }
-    if (count > bestCount || (count === bestCount && wl > best)) {
+  for (const level of wetLevels) {
+    const count = (counts.get(level) ?? 0) + 1;
+    counts.set(level, count);
+    if (count > bestCount || (count === bestCount && level > best)) {
       bestCount = count;
-      best = wl;
+      best = level;
     }
   }
   return best;
@@ -165,7 +163,13 @@ const collectCellStats = (
   base: BaseSamples,
   range: CellRange,
   sign: number,
-): { best: number; roadBest: number; openBest: number; water: number; flag: number } => {
+): {
+  best: number;
+  roadBest: number;
+  openBest: number;
+  water: number;
+  flag: number;
+} => {
   const src = base.scratch;
   let best = NaN;
   let roadBest = NaN;
@@ -184,7 +188,13 @@ const collectCellStats = (
     if (wt > h + 0.05) wetLevels.push(wt);
     flag |= f;
   });
-  return { best, roadBest, openBest, water: pickDominantWetWaterLevel(wetLevels), flag };
+  return {
+    best,
+    roadBest,
+    openBest,
+    water: pickDominantWetWaterLevel(wetLevels),
+    flag,
+  };
 };
 
 const resolveCellHeight = (
