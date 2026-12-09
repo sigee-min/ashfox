@@ -103,7 +103,7 @@ const verifyRunnerShards = (label, runner, profileArgs, total) => {
 };
 
 /** CI self-check: the runners' own shard selection covers every test file exactly once. */
-export const verifyShardCoverage = (captureGroups, plan = SHARD_PLAN) => {
+const verifyShardCoverage = (captureGroups, plan = SHARD_PLAN) => {
   const engineRunner = path.join(ROOT, 'packages/engine-core/run.js');
   const cliRunner = path.join(ROOT, 'apps/cli/run.js');
   const engine = verifyRunnerShards('engine-core', engineRunner, [], plan.engine);
