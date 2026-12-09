@@ -93,7 +93,15 @@ export interface AshfoxWaterTuningSpec {
   readonly fallVertMin: number;
   readonly fallVertMax: number;
   readonly flowPhaseRate: number;
+  readonly roughness: number;
   readonly fresnelF0: number;
+  readonly fresnelMax: number;
+  readonly minSurfaceAlpha: number;
+  readonly extinctionPerMeter: readonly [number, number, number];
+  readonly marineExtinctionPerMeter: readonly [number, number, number];
+  readonly shallowScatter: readonly [number, number, number];
+  readonly deepScatter: readonly [number, number, number];
+  readonly sssTint: readonly [number, number, number];
   readonly planarReflDistort: number;
   readonly planarValidMinM: number;
   readonly planarValidMaxM: number;
@@ -106,6 +114,7 @@ export interface AshfoxWaterTuningSpec {
   readonly underwaterExtinction: readonly [number, number, number];
   readonly underwaterTint: readonly [number, number, number];
   readonly toksvigDistMeters: number;
+  readonly toksvigRoughnessGain: number;
   readonly pomFadeStartM: number;
   readonly pomFadeEndM: number;
   readonly pomMidTierMaxM: number;
@@ -180,7 +189,7 @@ export const SDK_DEFAULT_ATMO_TUNING: AshfoxAtmoTuningSpec = {
   bloomStrength: 0.14,
   bloomRadius: 0.38,
   bloomThreshold: 1.25,
-  gradeVibrance: 0.18,
+  gradeVibrance: 0.08,
   gradeContrast: 1.08,
   gradeShadowTint: '#d6e4ff',
   gradeHighlightTint: '#fff2de',
@@ -216,7 +225,15 @@ export const SDK_DEFAULT_WATER_TUNING: AshfoxWaterTuningSpec = {
   fallVertMin: 0.5,
   fallVertMax: 0.85,
   flowPhaseRate: 0.16,
+  roughness: 0.06,
   fresnelF0: 0.02,
+  fresnelMax: 0.96,
+  minSurfaceAlpha: 0.06,
+  extinctionPerMeter: [0.62, 0.28, 0.24],
+  marineExtinctionPerMeter: [0.48, 0.072, 0.032],
+  shallowScatter: [0.06, 0.052, 0.03],
+  deepScatter: [0.004, 0.012, 0.03],
+  sssTint: [0.05, 0.085, 0.075],
   planarReflDistort: 0.042,
   planarValidMinM: 0.15,
   planarValidMaxM: 0.55,
@@ -229,6 +246,7 @@ export const SDK_DEFAULT_WATER_TUNING: AshfoxWaterTuningSpec = {
   underwaterExtinction: [0.22, 0.065, 0.038],
   underwaterTint: [0.025, 0.19, 0.27],
   toksvigDistMeters: 38.0,
+  toksvigRoughnessGain: 0.28,
   pomFadeStartM: 5.0,
   pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,

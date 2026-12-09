@@ -6,7 +6,6 @@
         "ior",
         "ripplePx",
         "normalScale",
-        "roughness",
         "baseColor",
         "baseAlphaFallback",
         "shoreFoamMaxDepth",
@@ -29,8 +28,7 @@
         "streakAcrossFreq",
         "planarPlaneToleranceM",
         "cascadeThicknessM",
-        "boilApronMeters",
-        "toksvigRoughnessGain"
+        "boilApronMeters"
       ],
       "wetness": [
         "porosityDarkening",
@@ -91,7 +89,6 @@
         "uvMetres",
         "ripplePx",
         "normalScale",
-        "roughness",
         "baseColor",
         "baseAlphaFallback",
         "shoreFoamMaxDepth",
@@ -164,7 +161,6 @@
         "uvMetres",
         "ripplePx",
         "normalScale",
-        "roughness",
         "baseColor",
         "baseAlphaFallback",
         "shoreFoamMaxDepth",

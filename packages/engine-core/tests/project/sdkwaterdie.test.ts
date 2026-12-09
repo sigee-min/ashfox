@@ -139,7 +139,7 @@ const run = async (): Promise<void> => {
   // Three.js GLSL + Unity + Godot AAA shader parity & color-space gates
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <tonemapping_fragment>/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <colorspace_fragment>/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /specSparkle.*360\.0/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxGgxToksvigSpec\(N, V, L, ASHFOX_WATER_ROUGHNESS/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleRipple/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /rapidsFoam/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uHasEnvMap/);
@@ -218,7 +218,7 @@ const run = async (): Promise<void> => {
   assert.match(csWaterShader, /_GodRayStrength/);
   assert.match(csWaterShader, /_UnderwaterClarity/);
   assert.match(csWaterShader, /TEXCOORD1/);
-  assert.match(csWaterShader, /rSparkle.*0\.035/);
+  assert.match(csWaterShader, /ashfoxGgxToksvigSpec\(NSparkle, V, L, ASHFOX_WATER_ROUGHNESS/);
   assert.match(csWaterShader, /sampleFlowNormals/);
   assert.match(csWaterShader, /rapidsFoam/);
   assert.match(csWaterShader, /_ShallowColor\.rgb/);
@@ -242,7 +242,10 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /god_ray_strength/);
   assert.match(gdWaterShader, /underwater_clarity/);
   assert.match(gdWaterShader, /hint_depth_texture/);
-  assert.match(gdWaterShader, /r_sparkle.*0\.035/);
+  assert.match(
+    gdWaterShader,
+    /ashfoxGgxToksvigSpec\(n_sparkle, view_dir, l_dir, ASHFOX_WATER_ROUGHNESS/,
+  );
   assert.match(gdWaterShader, /sample_flow_normals/);
   assert.match(gdWaterShader, /rapids_foam/);
   assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);

@@ -1,3 +1,5 @@
+type LinearRgb = readonly [number, number, number];
+
 /** Canonical engine-agnostic water tuning contract (Layer 1 spec SSOT). */
 export interface WaterTuningSpec {
   readonly defaultFlowSpeed: number;
@@ -45,6 +47,13 @@ export interface WaterTuningSpec {
   readonly streakAlongFreq: number;
   readonly streakAcrossFreq: number;
   readonly fresnelF0: number;
+  readonly fresnelMax: number;
+  readonly minSurfaceAlpha: number;
+  readonly extinctionPerMeter: LinearRgb;
+  readonly marineExtinctionPerMeter: LinearRgb;
+  readonly shallowScatter: LinearRgb;
+  readonly deepScatter: LinearRgb;
+  readonly sssTint: LinearRgb;
   readonly planarReflDistort: number;
   readonly planarValidMinM: number;
   readonly planarValidMaxM: number;
@@ -72,6 +81,86 @@ export interface WaterTuningSpec {
 
 /** Schlick normal-incidence reflectance of an air/water interface (IOR 1.33). */
 const WATER_FRESNEL_F0 = 0.02;
+
+/** Grazing Schlick reflectance ceiling shared by every engine (no artificial 0.72 cap). */
+const WATER_FRESNEL_MAX = 0.96;
+
+/** Surface alpha floor that keeps clear shallows transparent over the refracted bed. */
+const WATER_MIN_SURFACE_ALPHA = 0.06;
+
+const WATER_TOKSVIG_DIST_M = 38.0;
+const WATER_TOKSVIG_ROUGHNESS_GAIN = 0.28;
+
+/** Physically calibrated water body archetypes shared by every engine SDK. */
+export type WaterOpticalPresetId =
+  'alpine_stream' | 'temperate_river' | 'deep_ocean' | 'coastal_shallow';
+
+/**
+ * Engine-agnostic optical description of a water body.
+ *
+ * `extinctionPerMeter` is the linear-space Beer-Lambert attenuation coefficient
+ * (transmittance = exp(-extinction * depth)); `scatterAlbedo` is the natural
+ * in-scatter tint that never collapses to a saturated cyan.
+ */
+export interface WaterOpticalPreset {
+  readonly id: WaterOpticalPresetId;
+  readonly extinctionPerMeter: LinearRgb;
+  readonly scatterAlbedo: LinearRgb;
+  readonly fresnelF0: number;
+  readonly fresnelMax: number;
+  readonly minSurfaceAlpha: number;
+  readonly ggxRoughness: number;
+  readonly toksvigDistMeters: number;
+  readonly toksvigRoughnessGain: number;
+  readonly causticStrength: number;
+}
+
+const opticalPreset = (
+  id: WaterOpticalPresetId,
+  extinctionPerMeter: LinearRgb,
+  scatterAlbedo: LinearRgb,
+  ggxRoughness: number,
+  causticStrength: number,
+): WaterOpticalPreset =>
+  Object.freeze({
+    id,
+    extinctionPerMeter: Object.freeze([...extinctionPerMeter] as const),
+    scatterAlbedo: Object.freeze([...scatterAlbedo] as const),
+    fresnelF0: WATER_FRESNEL_F0,
+    fresnelMax: WATER_FRESNEL_MAX,
+    minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
+    ggxRoughness,
+    toksvigDistMeters: WATER_TOKSVIG_DIST_M,
+    toksvigRoughnessGain: WATER_TOKSVIG_ROUGHNESS_GAIN,
+    causticStrength,
+  });
+
+/** Canonical water optical presets (linear Beer-Lambert spectral extinction per metre). */
+export const WATER_OPTICAL_PRESETS: Readonly<Record<WaterOpticalPresetId, WaterOpticalPreset>> =
+  Object.freeze({
+    alpine_stream: opticalPreset(
+      'alpine_stream',
+      [0.46, 0.085, 0.045],
+      [0.02, 0.032, 0.03],
+      0.04,
+      0.55,
+    ),
+    temperate_river: opticalPreset(
+      'temperate_river',
+      [0.62, 0.28, 0.24],
+      [0.06, 0.052, 0.03],
+      0.06,
+      0.35,
+    ),
+    deep_ocean: opticalPreset('deep_ocean', [0.48, 0.072, 0.032], [0.004, 0.012, 0.03], 0.08, 0.15),
+    coastal_shallow: opticalPreset(
+      'coastal_shallow',
+      [0.7, 0.3, 0.34],
+      [0.03, 0.05, 0.038],
+      0.05,
+      0.6,
+    ),
+  });
 
 /** Three.js / Unity / Godot layer index excluded from planar reflection passes (`1 << 1`). */
 export const ASHFOX_REFL_DETAIL_LAYER = 1;
@@ -129,6 +218,13 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   streakAlongFreq: 0.22,
   streakAcrossFreq: 2.4,
   fresnelF0: WATER_FRESNEL_F0,
+  fresnelMax: WATER_FRESNEL_MAX,
+  minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
+  extinctionPerMeter: WATER_OPTICAL_PRESETS.temperate_river.extinctionPerMeter,
+  marineExtinctionPerMeter: WATER_OPTICAL_PRESETS.deep_ocean.extinctionPerMeter,
+  shallowScatter: WATER_OPTICAL_PRESETS.temperate_river.scatterAlbedo,
+  deepScatter: WATER_OPTICAL_PRESETS.deep_ocean.scatterAlbedo,
+  sssTint: Object.freeze([0.05, 0.085, 0.075] as const),
   planarReflDistort: 0.042,
   planarValidMinM: 0.15,
   planarValidMaxM: 0.55,
@@ -143,8 +239,8 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   snellCritCos: 0.6614,
   underwaterExtinction: Object.freeze([0.22, 0.065, 0.038] as const),
   underwaterTint: Object.freeze([0.025, 0.19, 0.27] as const),
-  toksvigDistMeters: 38.0,
-  toksvigRoughnessGain: 0.28,
+  toksvigDistMeters: WATER_TOKSVIG_DIST_M,
+  toksvigRoughnessGain: WATER_TOKSVIG_ROUGHNESS_GAIN,
   pomFadeStartM: 5.0,
   pomFadeEndM: 10.0,
   pomMidTierMaxM: 120.0,
@@ -153,76 +249,3 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   reflMaxResolutionPx: 512,
   reflMicroPropRadiusM: 1.25,
 });
-
-/** Physically calibrated water body archetypes shared by every engine SDK. */
-export type WaterOpticalPresetId =
-  'alpine_stream' | 'temperate_river' | 'deep_ocean' | 'coastal_shallow';
-
-type LinearRgb = readonly [number, number, number];
-
-/**
- * Engine-agnostic optical description of a water body.
- *
- * `extinctionPerMeter` is the linear-space Beer-Lambert attenuation coefficient
- * (transmittance = exp(-extinction * depth)); `scatterAlbedo` is the natural
- * in-scatter tint that never collapses to a saturated cyan.
- */
-export interface WaterOpticalPreset {
-  readonly id: WaterOpticalPresetId;
-  readonly extinctionPerMeter: LinearRgb;
-  readonly scatterAlbedo: LinearRgb;
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
-  readonly minSurfaceAlpha: number;
-  readonly ggxRoughness: number;
-  readonly toksvigDistMeters: number;
-  readonly toksvigRoughnessGain: number;
-  readonly causticStrength: number;
-}
-
-const opticalPreset = (
-  id: WaterOpticalPresetId,
-  extinctionPerMeter: LinearRgb,
-  scatterAlbedo: LinearRgb,
-  ggxRoughness: number,
-  causticStrength: number,
-): WaterOpticalPreset =>
-  Object.freeze({
-    id,
-    extinctionPerMeter: Object.freeze([...extinctionPerMeter] as const),
-    scatterAlbedo: Object.freeze([...scatterAlbedo] as const),
-    fresnelF0: WATER_FRESNEL_F0,
-    fresnelMax: 0.96,
-    minSurfaceAlpha: 0.06,
-    ggxRoughness,
-    toksvigDistMeters: WORLD_WATER_TUNING.toksvigDistMeters,
-    toksvigRoughnessGain: WORLD_WATER_TUNING.toksvigRoughnessGain,
-    causticStrength,
-  });
-
-/** Canonical water optical presets (linear Beer-Lambert spectral extinction per metre). */
-export const WATER_OPTICAL_PRESETS: Readonly<Record<WaterOpticalPresetId, WaterOpticalPreset>> =
-  Object.freeze({
-    alpine_stream: opticalPreset(
-      'alpine_stream',
-      [0.46, 0.085, 0.045],
-      [0.02, 0.032, 0.03],
-      0.04,
-      0.55,
-    ),
-    temperate_river: opticalPreset(
-      'temperate_river',
-      [0.62, 0.28, 0.24],
-      [0.06, 0.052, 0.03],
-      0.06,
-      0.35,
-    ),
-    deep_ocean: opticalPreset('deep_ocean', [0.48, 0.072, 0.032], [0.004, 0.012, 0.03], 0.08, 0.15),
-    coastal_shallow: opticalPreset(
-      'coastal_shallow',
-      [0.7, 0.3, 0.34],
-      [0.03, 0.05, 0.038],
-      0.05,
-      0.6,
-    ),
-  });

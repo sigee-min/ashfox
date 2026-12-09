@@ -11,9 +11,35 @@ import {
 } from './tuning';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
+type WaterRgb = readonly [number, number, number];
+
+/** Optional per-body optical overrides (e.g. a spec optical preset); defaults follow the water tuning. */
+interface WaterOpticalOverrides {
+  readonly shallowCol?: WaterRgb;
+  readonly deepCol?: WaterRgb;
+  readonly absorbCoeff?: WaterRgb;
+  readonly sssTint?: WaterRgb;
+}
+
 interface WaterShaderOptions {
   readonly waterTuning?: AshfoxWaterTuningSpec;
   readonly atmoTuning?: AshfoxAtmoTuningSpec;
+  readonly optics?: WaterOpticalOverrides;
+}
+
+const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
+  value: new THREE.Vector3(value[0], value[1], value[2]),
+});
+
+function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THREE.IUniform> {
+  const water = opts?.waterTuning ?? SDK_DEFAULT_WATER_TUNING;
+  const optics = opts?.optics;
+  return {
+    uWaterShallowCol: rgbUniform(optics?.shallowCol ?? water.shallowScatter),
+    uWaterDeepCol: rgbUniform(optics?.deepCol ?? water.deepScatter),
+    uWaterAbsorbCoeff: rgbUniform(optics?.absorbCoeff ?? water.extinctionPerMeter),
+    uWaterSssTint: rgbUniform(optics?.sssTint ?? water.sssTint),
+  };
 }
 
 export function extractWaterRippleMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
@@ -125,6 +151,7 @@ export function createAshfoxWaterMaterial(
       uHorizonColor: { value: new THREE.Color('#c6dff4') },
       uFogColor: { value: new THREE.Color('#cfe4f7') },
       uFogDensity: { value: 0.0012 },
+      ...buildWaterOpticsUniforms(opts),
     },
   });
   applyWaterUniformConfig(mat.uniforms, cfg);

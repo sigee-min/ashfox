@@ -253,6 +253,7 @@ namespace Ashfox.Runtime
         private readonly Dictionary<(int, int), AshfoxChunkRecord> _chunks = new Dictionary<(int, int), AshfoxChunkRecord>();
         private readonly List<(int, int)> _chunkKeyScratch = new List<(int, int)>();
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
+        private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
         private float _floraTime;
         private bool _hasColliderFocus; private Vector3 _colliderFocus;
         private readonly List<Renderer> _waterRenderers = new List<Renderer>();
@@ -648,7 +649,7 @@ namespace Ashfox.Runtime
                 if (IsWaterRenderer(r))
                 {
                     if (_waterMaterial != null) r.sharedMaterial = _waterMaterial;
-                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) _waterMaterials.Add(r.sharedMaterial);
+                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
                     StampWaterMeshToGrid(r);
@@ -765,6 +766,7 @@ namespace Ashfox.Runtime
         {
             if (mat == null) return;
             if (_waterMatSet.Add(mat)) _waterMaterials.Add(mat);
+            ApplyWaterAtmosphere(mat);
             for (int i = _waterRenderers.Count - 1; i >= 0; i--)
             {
                 var r = _waterRenderers[i];
@@ -946,6 +948,8 @@ namespace Ashfox.Runtime
             if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
             if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
+            _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
+            PushWaterAtmosphere();
             Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
             DynamicGI.UpdateEnvironment();
         }
@@ -964,6 +968,7 @@ namespace Ashfox.Runtime
                 _reflCam = go.AddComponent<Camera>(); _reflCam.enabled = false;
             }
             if (mainCam != null) _reflCam.CopyFrom(mainCam);
+            PushWaterAtmosphere();
         }
         private RenderTexture EnsureReflectionTarget(int camW, int camH)
         {
@@ -973,6 +978,73 @@ namespace Ashfox.Runtime
             if (_reflRt != null) _reflRt.Release();
             _reflRt = new RenderTexture(w, h, 16, RenderTextureFormat.DefaultHDR) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             _reflRt.Create(); return _reflRt;
+        }
+        // URP camera depth/opaque textures drive water refraction and the opaque RGB Beer-Lambert composite.
+        private static float RenderPipelineFlag(string prop)
+        {
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            var pi = rp != null ? rp.GetType().GetProperty(prop) : null;
+            return pi != null && pi.PropertyType == typeof(bool) && (bool)pi.GetValue(rp) ? 1f : 0f;
+        }
+        // Water is one opaque pass over the scene colour captured after opaques. Built-in captures it through
+        // the shader's named GrabPass; URP needs each camera's opaque texture, requested here per camera.
+        // Without it the shader composites over an opaque bed colour and this logs once.
+        private float WaterSceneColorFlag()
+        {
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null) return 1f;
+            int configured = RequireUrpCameraColorTextures();
+            if (configured > 0 || RenderPipelineFlag("supportsCameraOpaqueTexture") > 0.5f) return 1f;
+            if (configured < 0 && !_waterSceneColorWarned)
+            {
+                _waterSceneColorWarned = true;
+                Debug.LogWarning("Ashfox: water needs the URP camera opaque texture (requiresColorTexture or the pipeline Opaque Texture); compositing water over an opaque bed colour without refraction");
+            }
+            return 0f;
+        }
+        // Cameras whose URP additional data now requires the opaque texture; -1 when that API is unavailable.
+        private static int RequireUrpCameraColorTextures()
+        {
+            var dataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            var prop = dataType?.GetProperty("requiresColorTexture");
+            int count = Camera.allCamerasCount;
+            if (prop == null || !prop.CanWrite || prop.PropertyType != typeof(bool)) return -1;
+            if (count == 0) return 0;
+            var cams = new Camera[count];
+            count = Camera.GetAllCameras(cams);
+            int configured = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var cam = cams[i];
+                if (cam == null) continue;
+                var data = cam.GetComponent(dataType);
+                if (data == null) data = cam.gameObject.AddComponent(dataType);
+                if (data == null) continue;
+                prop.SetValue(data, true);
+                configured++;
+            }
+            return configured;
+        }
+        // Live stage sun and sky for water optics: pushed to every bound water material on each stage change and to materials bound later.
+        private void ApplyWaterAtmosphere(Material m)
+        {
+            if (m == null) return;
+            if (m.HasProperty("_HasDepthTex")) m.SetFloat("_HasDepthTex", RenderPipelineFlag("supportsCameraDepthTexture"));
+            if (m.HasProperty("_HasOpaqueTex")) m.SetFloat("_HasOpaqueTex", WaterSceneColorFlag());
+            if (!_hasWaterAtmosphere) return;
+            if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);
+            if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
+            if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
+            if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
+        }
+        private void PushWaterAtmosphere()
+        {
+            ApplyWaterAtmosphere(_waterMaterial);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                ApplyWaterAtmosphere(m);
+            }
         }
         private void PushWaterFloat(string prop, float val)
         {
