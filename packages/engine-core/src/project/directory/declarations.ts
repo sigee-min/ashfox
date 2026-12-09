@@ -6,6 +6,7 @@ import type {
   AshfoxStatement,
 } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
+import type { SourceSpan } from '../source/contract';
 import {
   expectTok,
   failDecl,
@@ -65,6 +66,25 @@ const DEFAULT_OUTPUTS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly Decla
 
 const DEFAULT_OUTPUT_ALLOWED = new Set(DECLARED_OUTPUT_FORMATS as readonly string[]);
 
+const collectOutputAttribute = (
+  attributes: Record<string, unknown>,
+  key: string,
+  value: unknown,
+  file: string,
+  span: SourceSpan,
+): void => {
+  if (Object.hasOwn(attributes, key)) {
+    failDecl(file, `Duplicate output attribute "${key}"`, span);
+  }
+  // Treat every identifier as an own data key, including "__proto__".
+  Object.defineProperty(attributes, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+};
+
 const parseOutputsListTokens = (
   tokens: readonly ProgramToken[],
   startIndex: number,
@@ -103,7 +123,7 @@ const parseOutputsBlockTokens = (
       if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected output attribute name');
       i = expectTok(tokens, i + 1, '=', file);
       const scalar = readScalarToken(tokens, i, file);
-      attributes[keyTok.value] = scalar.value;
+      collectOutputAttribute(attributes, keyTok.value, scalar.value, file, keyTok.span);
       i = scalar.nextIndex;
     }
     i = expectTok(tokens, i, ';', file);
@@ -216,7 +236,13 @@ const lowerBareOutputStmt = (stmt: AshfoxBareStmt, file: string): RawDeclaredOut
     }
     const decoded = ashfoxScalarExprValue(valItem.value);
     if (!decoded.ok) failDecl(file, `Unexpected declaration expression "${decoded.kind}"`);
-    attributes[keyItem.value.value] = decoded.value;
+    collectOutputAttribute(
+      attributes,
+      keyItem.value.value,
+      decoded.value,
+      file,
+      keyItem.value.span,
+    );
   }
   return { format: stmt.stmtKind, attributes };
 };

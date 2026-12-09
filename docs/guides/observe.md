@@ -96,6 +96,8 @@ npx --no-install ashfox build marker.ashfox --json
 
 Valid output formats are `glb`, `gltf`, `java_block`, `geckolib5`, and `bedrock` for models; `png` for sprites; `wav` for sounds; and `java_structure` / `glb` for structures. Model and structure builds require a passing quality audit (`settings.profile` + `score >= 75` for models; `score >= 75` for structures). Configured multi-asset game bundles and sound resource packs use [the project build pipeline](workspace.md).
 
+Each format statement accepts an attribute such as `path` or `namespace` at most once. A duplicate diagnostic points to the repeated attribute name.
+
 ## Compare actual views
 
 Use `render --view <name>` to write ephemeral PNGs or GIFs of the same source from distinct camera presets without altering built geometry or outputs. [Review and refine](authoring-and-review.md) explains
