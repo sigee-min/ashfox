@@ -15,7 +15,7 @@
 - `density = 1 | 2;`: 절차적 멀티타일 텍스처 해상도(`1`이면 `16px`, `2`이면 `32px`, 기본값 `2`).
 - `seed = 101;`: `mix(...)` 팔레트, 풍화, 표면 입자에 쓰이는 결정론적 PRNG 시드.
 - `size = (9b, 13b, 9b);`: 정수 복셀 크기(`1b..96b`, 전체 부피 `<= 131072`).
-- `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21).
+- `data_version = 3955;`: `.nbt`에 기록할 Minecraft Java DataVersion입니다(기본값 `3955`, Minecraft 1.21). 구조물마다 한 번만 선언할 수 있습니다.
 - `origin_y = -2;`: 지면 아래 그리드 바닥을 정하는 정수 `-96b..0b`. 작성 좌표 `y = origin_y`가 그리드 바닥이 되므로 묻힌 뿌리와 지하실은 `y = 0` 아래에 놓입니다(음수 `y` 층은 바닥을 더 낮춥니다).
 - `params { w = 13; half = floor(w / 2); }`: 스칼라 식과 `(x, z)` / `(x, y, z)` 좌표에서 쓰는 매개변수와 수학 함수(`floor`, `ceil`, `round`, `min`, `max`, `abs`, `clamp`).
 - 좌표 `(x, y, z)`는 `0`부터 시작하는 복셀 격자이며 `+y`가 위쪽, `-z`가 북쪽(`forward = north`)입니다.
@@ -79,6 +79,8 @@ structure oak_sapling {
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                 |
 
 ## 실내 건축, 소품 및 조명
+
+각 `interior`에서 `dna`, `architecture`, `lighting`, `sun_shaft` 블록은 종류별로 한 번만 선언할 수 있습니다. 볼륨, 그룹, 소품, 드레이퍼리, 스토리는 여러 번 선언할 수 있습니다.
 
 `room` 블록 내부에 `interior { … }`를 중첩하면 계단/반블록 편법 없이 `1/16` 서브복셀 정밀도의 장르별 실내가 컴파일됩니다.
 
