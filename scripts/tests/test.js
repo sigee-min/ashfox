@@ -93,6 +93,28 @@ try {
     Math.max(...loads) - Math.min(...loads) <= 25,
     `weighted LPT shards must balance load cleanly: ${loads.join(', ')}`,
   );
+  const exclusiveShards = [1, 2, 3, 4].map((index) =>
+    selectTests(weightedFixtures, {
+      shard: { index, total: 4 },
+      weight: (file) => weightMap.get(file) ?? 1,
+      exclusive: (file) => file.startsWith('light') || file === 'heavy1.test.ts',
+      label: 'exclusive sharded tests',
+    }),
+  );
+  assert.deepEqual(exclusiveShards.flat().sort(), weightedFixtures);
+  for (const files of exclusiveShards) {
+    const owned = files.filter((file) => file.startsWith('light') || file === 'heavy1.test.ts');
+    assert.ok(owned.length <= 1, `exclusive files share a shard: ${owned.join(', ')}`);
+  }
+  assert.throws(
+    () =>
+      selectTests(['a.test.ts', 'b.test.ts', 'c.test.ts'], {
+        shard: '1/2',
+        weight: () => 1,
+        exclusive: () => true,
+      }),
+    /More exclusive test files than 2 shards/,
+  );
   globalThis.__ashfoxDiscoverySentinel = [];
   requireTests(selectTests(discovered, { label: 'contract tests' }));
   assert.deepEqual(

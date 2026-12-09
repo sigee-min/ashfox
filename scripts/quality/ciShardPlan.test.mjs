@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +104,27 @@ for (const runner of ['packages/engine-core/run.js', 'apps/cli/run.js']) {
   assert.doesNotMatch(source, /TEST_WEIGHTS|cliTestWeight|testWeight\b/, `${runner} hand weights`);
   assert.match(source, /timingWeight\(/, `${runner} must weigh by the timing manifest`);
   assert.doesNotMatch(source, /Math\.min\(4,/, `${runner} pool must use every available CPU`);
+}
+// CLI test workers default to ASHFOX_JOBS=1; each parallel-pool subject owns its CLI shard.
+const cliRunner = readFileSync(path.join(ROOT, 'apps/cli/run.js'), 'utf8');
+assert.match(cliRunner, /ASHFOX_JOBS: '1'/);
+const poolSubjects = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(cliRunner);
+assert.ok(poolSubjects, 'apps/cli/run.js must declare POOL_SUBJECT_TESTS');
+const subjects = [...poolSubjects[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+for (const subject of subjects) {
+  const test = readFileSync(path.join(ROOT, 'apps/cli/tests/integration', subject), 'utf8');
+  assert.match(test, /ASHFOX_JOBS = [A-Za-z_]+;?/, `${subject} sets ASHFOX_JOBS explicitly`);
+  assert.match(test, /os\.availableParallelism\(\)/, `${subject} uses every available CPU`);
+}
+for (let shard = 1; shard <= SHARD_PLAN.cli; shard += 1) {
+  const listed = spawnSync(
+    process.execPath,
+    ['apps/cli/run.js', 'core', '--shard', `${shard}/${SHARD_PLAN.cli}`, '--list'],
+    { cwd: ROOT, encoding: 'utf8' },
+  );
+  assert.equal(listed.status, 0, listed.stderr);
+  const owned = JSON.parse(listed.stdout).filter((file) => subjects.includes(path.basename(file)));
+  assert.ok(owned.length <= 1, `CLI shard ${shard} nests pools: ${owned.join(', ')}`);
 }
 const shardWorkflow = readFileSync(path.join(ROOT, '.github/workflows/ci-tests.yml'), 'utf8');
 assert.match(shardWorkflow, /ciTimings\.mjs budget/);
