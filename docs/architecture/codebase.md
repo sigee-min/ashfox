@@ -177,6 +177,10 @@ Additional permanent architecture fitness gates enforced by `scripts/quality/arc
 
 Design elaboration consumes the sealed parsed closure and substitutes exact
 values before HIR; it does not parse again or create another durable source.
+The asset value compiler's `signatures.ts` owns design relation names, input and
+result types, contextual typing, and evaluator routing. Mirror and box alignment
+use their signature inputs as context. Texel conversion infers its arguments
+before checking them against the signature.
 Read-only measurements in `model/measurement/` consume concrete products and
 expose bounded rest-pose geometry and face UV evidence. Single-asset `check` and
 `render` support `--stdin` and `--input-json` without touching disk; build verification binds delivery to its source and output receipts.

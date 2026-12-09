@@ -199,26 +199,47 @@ assert.ok(reference.length > 100);
 assert.deepEqual(findFullyOccludedCubes(documentOf(mixed)), reference);
 assert.deepEqual(findFullyOccludedCubes(documentOf([...mixed].reverse())), reference);
 
-const sparseWork = (count: number): number => {
-  // Every cube overlaps on X and Z, so an X-only sweep would retain every sibling.
-  const cubes = Array.from({ length: count }, (_, i) => {
+const assertSparseScales = (
+  label: string,
+  layout: (count: number) => readonly AxisCubeNode[],
+): void => {
+  const work = (count: number): number => {
+    let checks = 0;
+    assert.deepEqual(
+      findFullyOccludedCubes(documentOf(layout(count)), () => {
+        checks += 1;
+      }),
+      [],
+    );
+    assert.ok(
+      checks > 0 && checks < count * 32,
+      `${label}: ${count} siblings visited ${checks} bounds or entries`,
+    );
+    return checks;
+  };
+  assert.ok(work(4096) < work(1024) * 6, `${label}: quadrupling siblings must grow work under 6x`);
+};
+
+// Every cube overlaps on X and Z, so an X-only sweep would retain every sibling.
+assertSparseScales('equal X and Z, disjoint Y', (count) =>
+  Array.from({ length: count }, (_, i) => {
     const y = (count - i) * 4;
     return cube(`sparse-${i}`, [0, y, 0], [2, y + 2, 2]);
-  });
-  let checks = 0;
-  assert.deepEqual(
-    findFullyOccludedCubes(documentOf(cubes), () => {
-      checks += 1;
-    }),
-    [],
-  );
-  assert.ok(
-    checks > 0 && checks < count * 32,
-    `${count} siblings visited ${checks} bounds or entries`,
-  );
-  return checks;
-};
-assert.ok(sparseWork(4096) < sparseWork(1024) * 6, 'quadrupling siblings must grow work under 6x');
+  }),
+);
+// Disjoint on a tiny Y span while Z grows linearly across all overlapping siblings.
+assertSparseScales('tiny disjoint Y, wide overlapping Z', (count) =>
+  Array.from({ length: count }, (_, i) => {
+    const y = (i % 2 === 0 ? 1 : -1) * (i / 10000);
+    return cube(`wide-z-${i}`, [0, y, 0], [1, y + 0.00005, i + 1]);
+  }),
+);
+assertSparseScales('tiny disjoint X and Y, wide overlapping Z', (count) =>
+  Array.from({ length: count }, (_, i) => {
+    const offset = (i % 2 === 0 ? 1 : -1) * (i / 10000);
+    return cube(`wide-z-xy-${i}`, [offset, offset, 0], [offset + 0.00005, offset + 0.00005, i + 1]);
+  }),
+);
 
 console.log(
   'scene occlusion: pairwise parity, stable validation findings, and sparse query scaling ok',

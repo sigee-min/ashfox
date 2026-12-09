@@ -242,9 +242,11 @@ const evalCellFields = (
 };
 
 /** Evaluates independent Continentalness, Erosion, and folded Peaks & Valleys fields across the terrain grid. */
-export const generatePhysicalFields = (source: WorldSourceUnit): WorldPhysicalFields => {
+export const generatePhysicalFields = (
+  source: WorldSourceUnit,
+  highRelief: boolean,
+): WorldPhysicalFields => {
   const { size, chunkSize, chunkQuads, seaLevel, seed, edge } = source.terrain;
-  const highRelief = source.regions.some((r) => r.elevation >= 76);
   const chunksPerAxis = Math.round(size / chunkSize);
   const gridSize = chunksPerAxis * chunkQuads + 1;
   const cellSize = size / (gridSize - 1);

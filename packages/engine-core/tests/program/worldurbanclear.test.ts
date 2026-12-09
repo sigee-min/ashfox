@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { WorldCompiledLane, WorldLandUseMask } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
+import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import {
   gridCellIndex,
   type PlannedPlacementEntry,
@@ -102,18 +103,21 @@ const makeCtx = (opts?: {
   readonly lanes?: readonly WorldCompiledLane[];
   readonly keepClear?: readonly PlacementBox[];
   readonly village?: Partial<PlannedVillage>;
-}): DressingCtx => ({
-  village: makeVillage(opts?.village),
-  env: makeEnv(),
-  lanes: opts?.lanes ?? [],
-  roads: [],
-  landUse: makeLandUse(),
-  keepClear: opts?.keepClear ?? [],
-  props: [],
-  boxes: [],
-  masks: [],
-  tally: new Map(),
-});
+}): DressingCtx => {
+  const village = makeVillage(opts?.village);
+  const lanes = opts?.lanes ?? [];
+  const env = makeEnv();
+  return {
+    village,
+    env,
+    lanes,
+    roads: [],
+    landUse: makeLandUse(),
+    ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
+    masks: [],
+    tally: new Map(),
+  };
+};
 
 const makeBuildingEntry = (
   alias: string,

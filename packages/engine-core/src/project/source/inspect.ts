@@ -139,40 +139,51 @@ const nodeDims = (node: SceneNode): readonly [number, number, number] | undefine
   return undefined;
 };
 
+interface InspectNodeIndex {
+  readonly nodes: readonly SceneNode[];
+  readonly byName: ReadonlyMap<string, SceneNode>;
+  readonly byPath: ReadonlyMap<string, number>;
+}
+
+const indexInspectNodes = (nodes: readonly SceneNode[]): InspectNodeIndex => {
+  const byName = new Map<string, SceneNode>();
+  const byPath = new Map<string, number>();
+  nodes.forEach((node, index) => {
+    const name = node.name;
+    if (!byName.has(name)) byName.set(name, node);
+    if (!byPath.has(name)) byPath.set(name, index);
+    for (let slash = name.indexOf('/'); slash >= 0; slash = name.indexOf('/', slash + 1)) {
+      const suffix = name.slice(slash + 1);
+      if (!byPath.has(suffix)) byPath.set(suffix, index);
+    }
+  });
+  return { nodes, byName, byPath };
+};
+
 const findMatchingNode = (
   ref: SourceInspectRef,
-  nodes: readonly SceneNode[],
-  byName: ReadonlyMap<string, SceneNode[]>,
+  { nodes, byName, byPath }: InspectNodeIndex,
 ): SceneNode | undefined => {
-  const direct = byName.get(ref.id)?.[0] ?? byName.get(ref.symbol)?.[0];
+  const direct = byName.get(ref.id) ?? byName.get(ref.symbol);
   if (direct) return direct;
   const slashPath = ref.symbol.replace(/\./g, '/');
   const slashIndex = slashPath.indexOf('/');
-  const subPath = slashIndex >= 0 ? slashPath.slice(slashIndex + 1) : '';
-  const pathHit = nodes.find(
-    (n) =>
-      n.name === slashPath ||
-      n.name.endsWith(`/${slashPath}`) ||
-      (subPath.length > 0 && (n.name === subPath || n.name.endsWith(`/${subPath}`))),
-  );
-  if (pathHit) return pathHit;
-  const leafSuffix = `/${ref.id}`;
-  return nodes.find((n) => n.name.endsWith(leafSuffix));
+  const subPath = slashIndex < 0 ? '' : slashPath.slice(slashIndex + 1);
+  const shortMatch = subPath ? byPath.get(subPath) : undefined;
+  const missing = nodes.length;
+  // Both path forms competed in one scan, so scene order breaks ties across them.
+  const first = Math.min(byPath.get(slashPath) ?? missing, shortMatch ?? missing);
+  // The exact ID already missed, so an ID here can only match a slash suffix.
+  return nodes[first] ?? nodes[byPath.get(ref.id) ?? missing];
 };
 
 const enrichWithDocument = (
   refs: SourceInspectRef[],
   document: ProjectDocument,
 ): SourceInspectRef[] => {
-  const nodes = Object.values(document.scene.nodes);
-  const byName = new Map<string, SceneNode[]>();
-  for (const node of nodes) {
-    const list = byName.get(node.name) ?? [];
-    list.push(node);
-    byName.set(node.name, list);
-  }
+  const index = indexInspectNodes(Object.values(document.scene.nodes));
   return refs.map((ref) => {
-    const matched = findMatchingNode(ref, nodes, byName);
+    const matched = findMatchingNode(ref, index);
     if (!matched) return ref;
     const dims = nodeDims(matched);
     return {

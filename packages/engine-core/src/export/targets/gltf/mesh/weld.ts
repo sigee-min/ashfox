@@ -21,18 +21,18 @@ interface WeldPrimitiveInput extends WeldMeshInput {
 }
 
 interface WeldedMeshResult {
-  readonly positions: Float64Array;
-  readonly normals: Float64Array;
-  readonly uvs?: Float64Array;
-  readonly uv1?: Float64Array;
-  readonly waterDepth?: Float64Array;
-  readonly waterCascade?: Float64Array;
-  readonly skyAccess?: Float64Array;
-  readonly colors?: Float64Array;
-  readonly tangents?: Float64Array;
-  readonly joints?: Uint32Array;
-  readonly weights?: Float64Array;
-  readonly indices: Uint16Array | Uint32Array;
+  readonly positions: ArrayLike<number>;
+  readonly normals: ArrayLike<number>;
+  readonly uvs?: ArrayLike<number>;
+  readonly uv1?: ArrayLike<number>;
+  readonly waterDepth?: ArrayLike<number>;
+  readonly waterCascade?: ArrayLike<number>;
+  readonly skyAccess?: ArrayLike<number>;
+  readonly colors?: ArrayLike<number>;
+  readonly tangents?: ArrayLike<number>;
+  readonly joints?: ArrayLike<number>;
+  readonly weights?: ArrayLike<number>;
+  readonly indices: ArrayLike<number>;
   readonly vertexCountBefore: number;
   readonly vertexCountAfter: number;
   readonly triangleCountBefore: number;
@@ -212,28 +212,43 @@ const verticesEqual = (
   (layout.colorStride === 0 || optionalSliceEq(input.colors, a, b, layout.colorStride)) &&
   tangentAndSkinEqual(input, layout, a, b);
 
-const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uint32Array => {
+const findDuplicateVertex = (
+  input: WeldMeshInput,
+  layout: AttributeLayout,
+  buckets: Int32Array,
+  next: Int32Array,
+  slot: number,
+  v: number,
+): number => {
+  let cur = buckets[slot]!;
+  while (cur !== -1) {
+    if (verticesEqual(input, layout, cur, v)) return cur;
+    cur = next[cur]!;
+  }
+  return -1;
+};
+
+const createIdentityCanon = (n: number, count: number): Uint32Array => {
+  const canon = new Uint32Array(n);
+  for (let i = 0; i < count; i += 1) canon[i] = i;
+  return canon;
+};
+
+const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uint32Array | null => {
   const n = layout.vertexCount;
   const bucketCount = nextPow2(n * 2, 16);
   const mask = bucketCount - 1;
   const buckets = new Int32Array(bucketCount).fill(-1);
   const next = new Int32Array(n).fill(-1);
-  const canon = new Uint32Array(n);
+  let canon: Uint32Array | null = null;
   for (let v = 0; v < n; v += 1) {
     const slot = hashVertex(input, layout, v) & mask;
-    let cur = buckets[slot]!;
-    let match = -1;
-    while (cur !== -1) {
-      if (verticesEqual(input, layout, cur, v)) {
-        match = cur;
-        break;
-      }
-      cur = next[cur]!;
-    }
+    const match = findDuplicateVertex(input, layout, buckets, next, slot, v);
     if (match !== -1) {
+      canon ??= createIdentityCanon(n, v);
       canon[v] = match;
     } else {
-      canon[v] = v;
+      if (canon !== null) canon[v] = v;
       next[v] = buckets[slot]!;
       buckets[slot] = v;
     }
@@ -241,10 +256,46 @@ const deduplicateVertices = (input: WeldMeshInput, layout: AttributeLayout): Uin
   return canon;
 };
 
+const isOutOfBounds = (index: number, vertexCount: number): boolean =>
+  !Number.isInteger(index) || index < 0 || index >= vertexCount;
+
+const assertTriangleInBounds = (a: number, b: number, c: number, vertexCount: number): void => {
+  if (
+    isOutOfBounds(a, vertexCount) ||
+    isOutOfBounds(b, vertexCount) ||
+    isOutOfBounds(c, vertexCount)
+  ) {
+    throw new Error('WeldMeshInput triangle index out of vertex bounds.');
+  }
+};
+
+const resolveCanon = (canon: Uint32Array | null, index: number): number =>
+  canon === null ? index : canon[index]!;
+
+const markSeen = (seen: Uint8Array, index: number): number => {
+  if (seen[index] !== 0) return 0;
+  seen[index] = 1;
+  return 1;
+};
+
+const isUnchangedUniqueMesh = (indices: ArrayLike<number>, vertexCount: number): boolean => {
+  const seen = new Uint8Array(vertexCount);
+  let referencedCount = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]!;
+    const b = indices[i + 1]!;
+    const c = indices[i + 2]!;
+    assertTriangleInBounds(a, b, c, vertexCount);
+    if (a === b || b === c || c === a) return false;
+    referencedCount += markSeen(seen, a) + markSeen(seen, b) + markSeen(seen, c);
+  }
+  return referencedCount === vertexCount;
+};
+
 const compactTrianglesAndVertices = (
   indices: ArrayLike<number>,
   vertexCount: number,
-  canon: Uint32Array,
+  canon: Uint32Array | null,
 ) => {
   const remap = new Int32Array(vertexCount).fill(-1);
   const order = new Uint32Array(vertexCount);
@@ -253,10 +304,7 @@ const compactTrianglesAndVertices = (
   let outIdxCount = 0;
   let removedDegenerateTriangles = 0;
   const mapVert = (orig: number): number => {
-    if (orig < 0 || orig >= vertexCount) {
-      throw new Error(`WeldMeshInput index ${orig} out of bounds [0, ${vertexCount}).`);
-    }
-    const c = canon[orig]!;
+    const c = resolveCanon(canon, orig);
     let mapped = remap[c]!;
     if (mapped === -1) {
       mapped = outVerts;
@@ -270,12 +318,10 @@ const compactTrianglesAndVertices = (
     const a = indices[i]!;
     const b = indices[i + 1]!;
     const c = indices[i + 2]!;
-    if (a < 0 || a >= vertexCount || b < 0 || b >= vertexCount || c < 0 || c >= vertexCount) {
-      throw new Error('WeldMeshInput triangle index out of vertex bounds.');
-    }
-    const ca = canon[a]!;
-    const cb = canon[b]!;
-    const cc = canon[c]!;
+    assertTriangleInBounds(a, b, c, vertexCount);
+    const ca = resolveCanon(canon, a);
+    const cb = resolveCanon(canon, b);
+    const cc = resolveCanon(canon, c);
     if (ca === cb || cb === cc || cc === ca) {
       removedDegenerateTriangles += 1;
       continue;
@@ -319,13 +365,40 @@ const copyStridedUint32 = (
   return dst;
 };
 
+const buildUnchangedResult = (
+  input: WeldMeshInput,
+  layout: AttributeLayout,
+  triBefore: number,
+): WeldedMeshResult => ({
+  positions: input.positions,
+  normals: input.normals,
+  ...(input.uvs ? { uvs: input.uvs } : {}),
+  ...(input.uv1 ? { uv1: input.uv1 } : {}),
+  ...(input.waterDepth ? { waterDepth: input.waterDepth } : {}),
+  ...(input.waterCascade ? { waterCascade: input.waterCascade } : {}),
+  ...(input.skyAccess ? { skyAccess: input.skyAccess } : {}),
+  ...(input.colors && layout.colorStride > 0 ? { colors: input.colors } : {}),
+  ...(input.tangents ? { tangents: input.tangents } : {}),
+  ...(input.joints && layout.jointStride > 0 ? { joints: input.joints } : {}),
+  ...(input.weights ? { weights: input.weights } : {}),
+  indices: input.indices,
+  vertexCountBefore: layout.vertexCount,
+  vertexCountAfter: layout.vertexCount,
+  triangleCountBefore: triBefore,
+  triangleCountAfter: triBefore,
+  removedDegenerateTriangles: 0,
+});
+
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
 export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
   const layout = resolveAttributeLayout(input);
+  const triBefore = input.indices.length / 3;
   const canon = deduplicateVertices(input, layout);
+  if (canon === null && isUnchangedUniqueMesh(input.indices, layout.vertexCount)) {
+    return buildUnchangedResult(input, layout, triBefore);
+  }
   const { order, outVerts, compactIndices, removedDegenerateTriangles } =
     compactTrianglesAndVertices(input.indices, layout.vertexCount, canon);
-  const triBefore = input.indices.length / 3;
   return {
     positions: copyStridedFloat64(input.positions, order, outVerts, 3),
     normals: copyStridedFloat64(input.normals, order, outVerts, 3),
@@ -335,17 +408,23 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
       ? { waterDepth: copyStridedFloat64(input.waterDepth, order, outVerts, 1) }
       : {}),
     ...(input.waterCascade
-      ? { waterCascade: copyStridedFloat64(input.waterCascade, order, outVerts, 3) }
+      ? {
+          waterCascade: copyStridedFloat64(input.waterCascade, order, outVerts, 3),
+        }
       : {}),
     ...(input.skyAccess
       ? { skyAccess: copyStridedFloat64(input.skyAccess, order, outVerts, 1) }
       : {}),
     ...(input.colors && layout.colorStride > 0
-      ? { colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride) }
+      ? {
+          colors: copyStridedFloat64(input.colors, order, outVerts, layout.colorStride),
+        }
       : {}),
     ...(input.tangents ? { tangents: copyStridedFloat64(input.tangents, order, outVerts, 4) } : {}),
     ...(input.joints && layout.jointStride > 0
-      ? { joints: copyStridedUint32(input.joints, order, outVerts, layout.jointStride) }
+      ? {
+          joints: copyStridedUint32(input.joints, order, outVerts, layout.jointStride),
+        }
       : {}),
     ...(input.weights ? { weights: copyStridedFloat64(input.weights, order, outVerts, 4) } : {}),
     indices: compactIndices,

@@ -1,8 +1,10 @@
+import { buildBoxTree, searchBoxTree, type AxisBox, type BoxTree } from './boxTree';
 import {
   CUBE_FACE_DIRECTIONS,
   collectAnimatedNodeIds,
   type CubeNode,
   type ProjectDocument,
+  type Vec3,
 } from './model';
 import { effectivelyVisibleSceneNodeIds } from './sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
@@ -12,28 +14,14 @@ interface FullyOccludedCube {
   outerId: string;
 }
 
-interface Bounds {
-  readonly minX: number;
-  readonly minY: number;
-  readonly minZ: number;
-  readonly maxX: number;
-  readonly maxY: number;
-  readonly maxZ: number;
-}
-
-interface OcclusionEntry extends Bounds {
+interface OcclusionEntry extends AxisBox {
   readonly id: string;
   readonly parentId: string | null;
   readonly volume: number;
   readonly opaque: boolean;
 }
 
-type OccluderTree =
-  | { readonly bounds: Bounds; readonly entries: readonly OcclusionEntry[] }
-  | { readonly bounds: Bounds; readonly left: OccluderTree; readonly right: OccluderTree };
-
 const EPSILON = 0.000001;
-const LEAF_SIZE = 8;
 
 const hasIdentityRotationAndScale = (cube: CubeNode): boolean =>
   Math.abs(cube.transform.rotation[0]) <= EPSILON &&
@@ -79,82 +67,40 @@ const toOcclusionEntry = (
   textureCache: Map<string, boolean>,
 ): OcclusionEntry | null => {
   if (cube.geometryMode !== 'axis-box') return null;
-  const px = cube.transform.position[0];
-  const py = cube.transform.position[1];
-  const pz = cube.transform.position[2];
+  const { position } = cube.transform;
+  const { from, to } = cube.bounds;
   const inf = cube.inflate;
-  const minX = cube.bounds.from[0] + px - inf;
-  const minY = cube.bounds.from[1] + py - inf;
-  const minZ = cube.bounds.from[2] + pz - inf;
-  const maxX = cube.bounds.to[0] + px + inf;
-  const maxY = cube.bounds.to[1] + py + inf;
-  const maxZ = cube.bounds.to[2] + pz + inf;
-  const dx = maxX - minX;
-  const dy = maxY - minY;
-  const dz = maxZ - minZ;
+  const min: Vec3 = [
+    from[0] + position[0] - inf,
+    from[1] + position[1] - inf,
+    from[2] + position[2] - inf,
+  ];
+  const max: Vec3 = [
+    to[0] + position[0] + inf,
+    to[1] + position[1] + inf,
+    to[2] + position[2] + inf,
+  ];
+  const dx = max[0] - min[0];
+  const dy = max[1] - min[1];
+  const dz = max[2] - min[2];
   if (dx <= EPSILON || dy <= EPSILON || dz <= EPSILON) return null;
   return {
     id: cube.id,
     parentId: cube.parentId,
-    minX,
-    minY,
-    minZ,
-    maxX,
-    maxY,
-    maxZ,
+    min,
+    max,
     volume: dx * dy * dz,
     opaque: isOpaqueTexturedCube(document, cube, textureCache),
   };
 };
 
-const contains = (outer: Bounds, inner: Bounds): boolean =>
-  outer.minX <= inner.minX + EPSILON &&
-  outer.minY <= inner.minY + EPSILON &&
-  outer.minZ <= inner.minZ + EPSILON &&
-  outer.maxX >= inner.maxX - EPSILON &&
-  outer.maxY >= inner.maxY - EPSILON &&
-  outer.maxZ >= inner.maxZ - EPSILON;
-
-const buildOccluderTree = (entries: OcclusionEntry[]): OccluderTree => {
-  const first = entries[0]!;
-  const bounds = {
-    minX: first.minX,
-    minY: first.minY,
-    minZ: first.minZ,
-    maxX: first.maxX,
-    maxY: first.maxY,
-    maxZ: first.maxZ,
-  };
-  let highestMinX = first.minX;
-  let highestMinY = first.minY;
-  let highestMinZ = first.minZ;
-  for (const entry of entries) {
-    bounds.minX = Math.min(bounds.minX, entry.minX);
-    bounds.minY = Math.min(bounds.minY, entry.minY);
-    bounds.minZ = Math.min(bounds.minZ, entry.minZ);
-    bounds.maxX = Math.max(bounds.maxX, entry.maxX);
-    bounds.maxY = Math.max(bounds.maxY, entry.maxY);
-    bounds.maxZ = Math.max(bounds.maxZ, entry.maxZ);
-    highestMinX = Math.max(highestMinX, entry.minX);
-    highestMinY = Math.max(highestMinY, entry.minY);
-    highestMinZ = Math.max(highestMinZ, entry.minZ);
-  }
-  if (entries.length <= LEAF_SIZE) return { bounds, entries };
-
-  // Split along the widest spread of lower corners, even when boxes share one axis.
-  const spreadX = highestMinX - bounds.minX || 0;
-  const spreadY = highestMinY - bounds.minY || 0;
-  const spreadZ = highestMinZ - bounds.minZ || 0;
-  const axis =
-    spreadX >= spreadY && spreadX >= spreadZ ? 'minX' : spreadY >= spreadZ ? 'minY' : 'minZ';
-  entries.sort((left, right) => left[axis] - right[axis]);
-  const middle = Math.floor(entries.length / 2);
-  return {
-    bounds,
-    left: buildOccluderTree(entries.slice(0, middle)),
-    right: buildOccluderTree(entries.slice(middle)),
-  };
-};
+const contains = (outer: AxisBox, inner: AxisBox): boolean =>
+  outer.min[0] <= inner.min[0] + EPSILON &&
+  outer.min[1] <= inner.min[1] + EPSILON &&
+  outer.min[2] <= inner.min[2] + EPSILON &&
+  outer.max[0] >= inner.max[0] - EPSILON &&
+  outer.max[1] >= inner.max[1] - EPSILON &&
+  outer.max[2] >= inner.max[2] - EPSILON;
 
 const canOcclude = (outer: OcclusionEntry, inner: OcclusionEntry): boolean =>
   outer.id !== inner.id &&
@@ -163,28 +109,25 @@ const canOcclude = (outer: OcclusionEntry, inner: OcclusionEntry): boolean =>
 
 const bestEnclosingOuter = (
   inner: OcclusionEntry,
-  tree: OccluderTree,
-  best: OcclusionEntry | null,
+  tree: BoxTree<OcclusionEntry>,
   onSearchVisit: (() => void) | undefined,
 ): OcclusionEntry | null => {
-  onSearchVisit?.();
-  // The union can enclose the query only if at least its extreme planes reach it.
-  if (!contains(tree.bounds, inner)) return best;
-  if ('left' in tree) {
-    const leftBest = bestEnclosingOuter(inner, tree.left, best, onSearchVisit);
-    return bestEnclosingOuter(inner, tree.right, leftBest, onSearchVisit);
-  }
-  for (const outer of tree.entries) {
-    onSearchVisit?.();
-    if (!canOcclude(outer, inner) || !contains(outer, inner)) continue;
-    if (
-      best === null ||
-      outer.volume < best.volume ||
-      (outer.volume === best.volume && compareText(outer.id, best.id) < 0)
-    ) {
-      best = outer;
-    }
-  }
+  let best: OcclusionEntry | null = null;
+  searchBoxTree(tree, {
+    accepts: (box) => contains(box, inner),
+    visit: (outer) => {
+      if (
+        canOcclude(outer, inner) &&
+        (best === null ||
+          outer.volume < best.volume ||
+          (outer.volume === best.volume && compareText(outer.id, best.id) < 0))
+      ) {
+        best = outer;
+      }
+      return false;
+    },
+    onSearchVisit,
+  });
   return best;
 };
 
@@ -222,16 +165,16 @@ export const findFullyOccludedCubes = (
   onSearchVisit?: () => void,
 ): readonly FullyOccludedCube[] => {
   const { entries, opaqueByParent } = collectOcclusionEntries(document);
-  const trees = new Map<string | null, OccluderTree>();
+  const trees = new Map<string | null, BoxTree<OcclusionEntry>>();
   for (const [parentId, occluders] of opaqueByParent) {
-    trees.set(parentId, buildOccluderTree(occluders));
+    trees.set(parentId, buildBoxTree(occluders));
   }
   entries.sort((left, right) => compareText(left.id, right.id));
   const result: FullyOccludedCube[] = [];
   for (const inner of entries) {
     const tree = trees.get(inner.parentId);
     if (tree === undefined) continue;
-    const outer = bestEnclosingOuter(inner, tree, null, onSearchVisit);
+    const outer = bestEnclosingOuter(inner, tree, onSearchVisit);
     if (outer !== null) result.push({ innerId: inner.id, outerId: outer.id });
   }
   return result;

@@ -1,6 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { packWaterDepth } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
+import { populateWaterFlowGrid, worldWaterFlowField, type WaterFlowField } from './worldFlowField';
 import { sampleMarineBlend } from './worldWaterHalo';
 import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
 import {
@@ -9,11 +10,8 @@ import {
   axisSlope,
   bridgeWaterCap,
   cornerReachMask,
-  createWaterFlowSampler,
-  populateWaterFlowGrid,
   solveCornerMask,
   type WaterCellSample,
-  type WaterFlowSampler,
 } from './worldWaterFlow';
 
 const RIVER_BANK_TUCK_M = 0.25;
@@ -38,7 +36,7 @@ export interface WaterGrid {
   readonly flowX: Float32Array;
   readonly flowZ: Float32Array;
   readonly isRiver: Uint8Array;
-  readonly sampler: WaterFlowSampler;
+  readonly flowField: WaterFlowField;
   readonly smoothRivers: boolean;
   readonly downsample?: RegionDownsample;
 }
@@ -148,7 +146,7 @@ export const buildWaterGrid = (
   smoothRivers: boolean,
   downsample?: RegionDownsample,
 ): WaterGrid => {
-  const sampler = createWaterFlowSampler(product);
+  const flowField = worldWaterFlowField(product);
   const { haloN, haloHeights, haloWaterTops } = buildHaloWaterArrays(
     product,
     heights,
@@ -168,8 +166,7 @@ export const buildWaterGrid = (
     haloOx,
     haloOz,
     stepM,
-    sampler,
-    product.waterfalls,
+    flowField,
   );
   return {
     product,
@@ -192,7 +189,7 @@ export const buildWaterGrid = (
     flowX,
     flowZ,
     isRiver,
-    sampler,
+    flowField,
     smoothRivers,
     downsample,
   };
@@ -243,11 +240,10 @@ export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSa
       fz: 0,
     };
   }
-  const isRiver = grid.sampler.isRiverAt(wx, wz);
+  const { fx, fz, isRiver } = grid.flowField.sampleAt(wx, wz);
   const waterLevel = isRiver
     ? bridgeWaterCap(grid.product.bridges, wx, wz, col.height, col.waterLevel)
     : col.waterLevel;
-  const [fx, fz] = grid.sampler.sampleAt(wx, wz);
   return { height: col.height, waterLevel, wet: true, isRiver, fx, fz };
 };
 

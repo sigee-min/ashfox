@@ -10,18 +10,10 @@ import { fail, succeed, type AssetOperationResult } from './arithmetic';
 import { compareNumber } from './binary';
 import { evaluateDesignCall } from './relation';
 import { valueFromExact } from './runtime';
+import { isDesignCall } from './signatures';
 import { assetVectorComponent, assetVectorType } from './types';
 
 type CallName = AssetTypedCallExpression['name'];
-type DesignCallName = 'texels' | 'mirror_x' | 'mirror_y' | 'mirror_z' | 'box_origin';
-
-const DESIGN_CALLS: ReadonlySet<CallName> = new Set([
-  'texels',
-  'mirror_x',
-  'mirror_y',
-  'mirror_z',
-  'box_origin',
-]);
 
 const exactResult = (exact: AssetExactNumber): AssetOperationResult<AssetValue> => {
   const result = valueFromExact(exact);
@@ -112,7 +104,7 @@ export const evaluateAssetCall = (
   name: CallName,
   args: readonly AssetValue[],
 ): AssetOperationResult<AssetValue> => {
-  if (DESIGN_CALLS.has(name)) return evaluateDesignCall(name as DesignCallName, args);
+  if (isDesignCall(name)) return evaluateDesignCall(name, args);
   if (name === 'vec2' || name === 'vec3') return evaluateVectorCall(name, args);
-  return evaluateNumericCall(name as 'abs' | 'min' | 'max' | 'clamp', args);
+  return evaluateNumericCall(name, args);
 };

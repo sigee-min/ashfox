@@ -1,5 +1,6 @@
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import type { WorldCompiledFarmPlot } from '../contract';
+import { pointBounds } from './clearance';
 import { distToSegment2d, type Xz } from './contract';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { placeProp, type DressingCtx } from './propSite';
@@ -22,15 +23,21 @@ const panelBox = (at: Xz, facingDeg: number): PlacementBox => ({
 const isBoundaryShared = (ctx: DressingCtx, at: Xz, facingDeg: number): boolean => {
   const box = panelBox(at, facingDeg);
   const reach = PANEL_M * 0.5 + 0.3;
-  if (ctx.village.retainingWalls.some((w) => distToSegment2d(at, w.start, w.end) < reach)) {
+  if (
+    ctx.clearance
+      .retaining(pointBounds(at, reach))
+      .some((w) => distToSegment2d(at, w.start, w.end) < reach)
+  ) {
     return true;
   }
-  return ctx.boxes.some(
-    (b) =>
-      b.footprint[0] === PANEL_M &&
-      Math.abs(b.facingDeg - facingDeg) % 180 < 1 &&
-      placementsOverlap(box, b),
-  );
+  return ctx.clearance
+    .ground(box)
+    .some(
+      (b) =>
+        b.footprint[0] === PANEL_M &&
+        Math.abs(b.facingDeg - facingDeg) % 180 < 1 &&
+        placementsOverlap(box, b),
+    );
 };
 
 /** Panels from `a` to `b`, stretched by nothing: the odd remainder is split between both ends. */

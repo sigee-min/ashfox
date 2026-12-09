@@ -14,6 +14,7 @@ import {
 } from '@ashfox/audio-core';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { countNonEmptySourceLines } from '../sourceLines';
 
 const relativePath = (owner: string, target: string): string => {
   if (isVirtualLibrarySpecifier(target)) return virtualLibraryLogicalPath(target);
@@ -363,11 +364,11 @@ const checkUnitSoundHygiene = (
 
 const checkSoundHygiene = (state: SoundGraphState): void => {
   for (const [filePath, unit] of state.units) checkUnitSoundHygiene(state, filePath, unit);
-  const rootFile = state.files.get(state.entryPath)!;
   const rootUnit = state.units.get(state.entryPath)!;
-  const nonEmptyLines = rootFile.source.split(/\r?\n/u).filter((l) => l.trim().length > 0).length;
   const declCount = rootUnit.voices.length + rootUnit.sequences.length;
-  if (nonEmptyLines > 140 && rootUnit.imports.length === 0 && declCount >= 4) {
+  if (rootUnit.imports.length > 0 || declCount < 4) return;
+  const nonEmptyLines = countNonEmptySourceLines(state.files.get(state.entryPath)!.source);
+  if (nonEmptyLines > 140) {
     throw new Error(
       `${state.entryPath}: sound.monolithic-entry: Sound entry mixes ${declCount} inline voices/seqs across ${nonEmptyLines} non-empty lines with no imports. Extract reusable voices/seqs into a module.`,
     );

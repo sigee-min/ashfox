@@ -149,10 +149,11 @@ const finalizeBuiltStructureGltf = (
   bakedLod1Prims: readonly BakedStaticPropPrimitive[],
   propTextures: Readonly<Record<string, TextureAsset>>,
 ): CompiledGltf => {
+  const binary = ctx.writer.toUint8Array();
   const document = assembleStructureGltfDocument(
     product.id,
     ctx,
-    ctx.writer.toUint8Array(),
+    binary,
     nodes,
     meshes,
     ordered,
@@ -160,7 +161,7 @@ const finalizeBuiltStructureGltf = (
     samplers,
     gltfTextures,
   );
-  const base: CompiledGltf = { document, binary: ctx.writer.toUint8Array() };
+  const base: CompiledGltf = { document, binary };
   const withLod =
     includeLods && product.lodLevels
       ? attachStructureLods(base, product, {

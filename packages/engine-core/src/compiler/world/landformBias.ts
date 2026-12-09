@@ -65,7 +65,7 @@ export const compileRegionField = (
   seaLevel: number,
   seed: number,
   ri: number,
-  highRelief = spec.elevation >= 76,
+  highRelief: boolean,
 ): CompiledRegionField => {
   const regionSeed = seed + ri * 7919;
   const climateIdx = Math.max(0, WORLD_CLIMATES.indexOf(spec.climate as WorldClimate));

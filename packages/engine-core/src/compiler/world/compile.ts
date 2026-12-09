@@ -25,6 +25,7 @@ import { compileRoadNetwork } from './layout';
 import { generateWorldScatter } from './scatter';
 import { generateMacroTerrain } from './macro';
 import { compileNavGraph } from './navGraph';
+import { hasHighReliefRegion } from './relief';
 import {
   compileCivilSettlements,
   finalizeCivilSettlements,
@@ -354,8 +355,8 @@ interface WorldCompileInputs {
 }
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
-  const highRelief = source.regions.some((r) => r.elevation >= 76);
-  const macro = generateMacroTerrain(source);
+  const highRelief = hasHighReliefRegion(source.regions);
+  const macro = generateMacroTerrain(source, highRelief);
   const sediment = applyTerrainErosion(
     macro.heights,
     macro.gridSize,
