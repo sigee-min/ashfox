@@ -5,6 +5,7 @@ import { createProjectDocument } from '../../src/project/create';
 import { findFullyOccludedCubes } from '../../src/sceneOcclusion';
 import { createFaceOpacityCheck } from '../../src/textures/faceOpacity';
 import { validateProjectDocument } from '../../src/validation/project/validate';
+import { assertBoxPartitions } from '../support/boxpartitions';
 
 const transform = {
   position: [0, 0, 0],
@@ -298,18 +299,15 @@ assert.ok(reference.length > 100);
 assert.deepEqual(findFullyOccludedCubes(documentOf(mixed)), reference);
 assert.deepEqual(findFullyOccludedCubes(documentOf([...mixed].reverse())), reference);
 
-const assertSparseScales = (
+const assertVisitScales = (
   label: string,
   layout: (count: number) => readonly AxisCubeNode[],
 ): void => {
   const work = (count: number): number => {
     let checks = 0;
-    assert.deepEqual(
-      findFullyOccludedCubes(documentOf(layout(count)), () => {
-        checks += 1;
-      }),
-      [],
-    );
+    const doc = documentOf(layout(count));
+    const result = assertBoxPartitions(count, 1, () => findFullyOccludedCubes(doc, () => ++checks));
+    assert.deepEqual(result, []);
     assert.ok(
       checks > 0 && checks < count * 32,
       `${label}: ${count} siblings visited ${checks} bounds or entries`,
@@ -320,24 +318,31 @@ const assertSparseScales = (
 };
 
 // Every cube overlaps on X and Z, so an X-only sweep would retain every sibling.
-assertSparseScales('equal X and Z, disjoint Y', (count) =>
+assertVisitScales('equal X and Z, disjoint Y', (count) =>
   Array.from({ length: count }, (_, i) => {
     const y = (count - i) * 4;
     return cube(`sparse-${i}`, [0, y, 0], [2, y + 2, 2]);
   }),
 );
 // Disjoint on a tiny Y span while Z grows linearly across all overlapping siblings.
-assertSparseScales('tiny disjoint Y, wide overlapping Z', (count) =>
+assertVisitScales('tiny disjoint Y, wide overlapping Z', (count) =>
   Array.from({ length: count }, (_, i) => {
     const y = (i % 2 === 0 ? 1 : -1) * (i / 10000);
     return cube(`wide-z-${i}`, [0, y, 0], [1, y + 0.00005, i + 1]);
   }),
 );
-assertSparseScales('tiny disjoint X and Y, wide overlapping Z', (count) =>
+assertVisitScales('tiny disjoint X and Y, wide overlapping Z', (count) =>
   Array.from({ length: count }, (_, i) => {
     const offset = (i % 2 === 0 ? 1 : -1) * (i / 10000);
     return cube(`wide-z-xy-${i}`, [offset, offset, 0], [offset + 0.00005, offset + 0.00005, i + 1]);
   }),
+);
+
+// All boxes overlap without containing each other, exercising six split candidates.
+assertVisitScales('staggered overlapping boxes', (count) =>
+  Array.from({ length: count }, (_, i) =>
+    cube(`overlap-${i}`, [i, i, i], [i + count, i + count, i + count]),
+  ),
 );
 
 // Coincident siblings all contain each other; only rank-aware pruning keeps the search bounded.
@@ -345,12 +350,10 @@ const coincidentWork = (count: number): number => {
   const cubes = Array.from({ length: count }, (_, i) => cube(`same-${i}`, [0, 0, 0], [2, 2, 2]));
   const ids = cubes.map((node) => node.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   let checks = 0;
-  assert.deepEqual(
-    findFullyOccludedCubes(documentOf([...cubes].reverse()), () => {
-      checks += 1;
-    }),
-    ids.slice(1).map((innerId) => ({ innerId, outerId: 'same-0' })),
-  );
+  const doc = documentOf([...cubes].reverse());
+  const result = assertBoxPartitions(count, 1, () => findFullyOccludedCubes(doc, () => ++checks));
+  const expected = ids.slice(1).map((innerId) => ({ innerId, outerId: 'same-0' }));
+  assert.deepEqual(result, expected);
   assert.ok(
     checks < count * 64,
     `coincident: ${count} siblings visited ${checks} bounds or entries`,
@@ -493,6 +496,4 @@ assert.deepEqual(
   [['clear_inner', 'clear_outer']],
 );
 
-console.log(
-  'scene occlusion: pairwise parity, stable validation findings, sparse and coincident query scaling ok',
-);
+console.log('scene occlusion: parity, validation, query scaling and split allocations ok');

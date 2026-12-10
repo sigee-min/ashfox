@@ -37,8 +37,7 @@ interface BoxSummary {
 }
 
 interface SplitCandidate<Entry extends AxisBox> {
-  readonly left: readonly Entry[];
-  readonly right: readonly Entry[];
+  readonly ordering: readonly Entry[];
   readonly crossOverlap: number;
   readonly fill: number;
   readonly spreadRatio: number;
@@ -62,19 +61,33 @@ const summarize = (boxes: readonly AxisBox[]): BoxSummary => {
   return { min, max, highestMin, lowestMax, sumExtent };
 };
 
-const axisBounds = (boxes: readonly AxisBox[], axis: Axis): readonly [number, number] => {
+const axisBounds = (
+  boxes: readonly AxisBox[],
+  start: number,
+  end: number,
+  axis: Axis,
+): readonly [number, number] => {
   let min = Infinity;
   let max = -Infinity;
-  for (const box of boxes) {
+  for (let index = start; index < end; index += 1) {
+    const box = boxes[index]!;
     min = Math.min(min, box.min[axis]);
     max = Math.max(max, box.max[axis]);
   }
   return [min, max];
 };
 
-const countOverlaps = (boxes: readonly AxisBox[], axis: Axis, min: number, max: number): number => {
+const countOverlaps = (
+  boxes: readonly AxisBox[],
+  start: number,
+  end: number,
+  axis: Axis,
+  min: number,
+  max: number,
+): number => {
   let count = 0;
-  for (const box of boxes) {
+  for (let index = start; index < end; index += 1) {
+    const box = boxes[index]!;
     if (box.max[axis] >= min && box.min[axis] <= max) count += 1;
   }
   return count;
@@ -89,13 +102,12 @@ const evaluateSplit = <Entry extends AxisBox>(
 ): SplitCandidate<Entry> => {
   const sorted = [...boxes].sort((left, right) => left[side][axis] - right[side][axis]);
   const middle = Math.floor(sorted.length / 2);
-  const left = sorted.slice(0, middle);
-  const right = sorted.slice(middle);
-  const [leftMin, leftMax] = axisBounds(left, axis);
-  const [rightMin, rightMax] = axisBounds(right, axis);
+  const [leftMin, leftMax] = axisBounds(sorted, 0, middle, axis);
+  const [rightMin, rightMax] = axisBounds(sorted, middle, sorted.length, axis);
   const crossOverlap =
-    countOverlaps(left, axis, rightMin, rightMax) + countOverlaps(right, axis, leftMin, leftMax);
-  return { left, right, crossOverlap, fill, spreadRatio };
+    countOverlaps(sorted, 0, middle, axis, rightMin, rightMax) +
+    countOverlaps(sorted, middle, sorted.length, axis, leftMin, leftMax);
+  return { ordering: sorted, crossOverlap, fill, spreadRatio };
 };
 
 const isBetterSplit = <Entry extends AxisBox>(
@@ -140,9 +152,9 @@ const chooseSplit = <Entry extends AxisBox>(
     const candidate = bestAxisSplit(boxes, summary, axis);
     if (candidate !== null && isBetterSplit(candidate, best)) best = candidate;
   }
-  if (best !== null) return best;
-  const middle = Math.floor(boxes.length / 2);
-  return { left: boxes.slice(0, middle), right: boxes.slice(middle) };
+  const ordering = best?.ordering ?? boxes;
+  const middle = Math.floor(ordering.length / 2);
+  return { left: ordering.slice(0, middle), right: ordering.slice(middle) };
 };
 
 /** Splits on the box side that minimizes cross-child overlap, breaking ties by
