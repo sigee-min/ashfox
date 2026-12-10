@@ -27,7 +27,7 @@ export class GifFrameRecorder {
     this.oneBitAlpha = options.oneBitAlpha;
   }
 
-  addFrame(context: CanvasRenderingContext2D, delayMs: number): void {
+  addFrame(context: Pick<CanvasRenderingContext2D, 'getImageData'>, delayMs: number): void {
     const rgba = context.getImageData(0, 0, this.width, this.height).data;
     const palette = quantize(rgba, GIF_MAX_COLORS, {
       format: 'rgba4444',
@@ -43,17 +43,21 @@ export class GifFrameRecorder {
       dispose: 2,
     });
     this.frameCount += 1;
-    if (this.encoder.bytesView().byteLength > this.maxBytes) {
-      throw new Error('GIF exceeds 32 MiB');
-    }
-  }
-
-  byteLength(): number {
-    return this.encoder.bytesView().byteLength;
+    this.assertByteBudget();
   }
 
   finish(): Uint8Array {
     this.encoder.finish();
+    this.assertByteBudget();
     return this.encoder.bytes();
+  }
+
+  private assertByteBudget(): void {
+    const byteLength = this.encoder.bytesView().byteLength;
+    if (byteLength > this.maxBytes) {
+      throw new Error(
+        `GIF exceeds the ${this.maxBytes}-byte budget (${byteLength} bytes encoded).`,
+      );
+    }
   }
 }

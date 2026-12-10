@@ -45,16 +45,21 @@ export type ModelGlbMetaOptions = Pick<
   'hooks' | 'rigContract' | 'rigSockets'
 >;
 
-interface LoadModelGlbOptions {
+interface ModelGlbCompileOptions {
+  readonly preservePartNodes?: boolean;
+  readonly glbMeta?: ModelGlbMetaOptions;
+}
+
+interface ModelGlbSceneOptions {
   readonly showSkeleton?: boolean;
   readonly showTextures?: boolean;
   readonly showWireframe?: boolean;
   readonly untexturedColor?: string;
-  readonly preservePartNodes?: boolean;
   readonly voxelScale?: boolean;
-  readonly glbMeta?: ModelGlbMetaOptions;
   readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
 }
+
+type LoadModelGlbOptions = ModelGlbCompileOptions & ModelGlbSceneOptions;
 
 export interface GlbModelHandle {
   readonly root: THREE.Group;
@@ -152,17 +157,24 @@ const reviveTransportDocument = (document: ProjectDocument): ProjectDocument => 
   return changed ? { ...document, textures } : document;
 };
 
+const compileResolvedModelGlb = (
+  document: ProjectDocument,
+  options: ModelGlbCompileOptions,
+): Promise<Uint8Array> =>
+  compileModelGlbBytes(document, {
+    includeLods: false,
+    preservePartNodes: options.preservePartNodes,
+    ...options.glbMeta,
+  });
+
 /**
  * Revives wire-transported raster byte buffers on `document` and compiles it to canonical `.glb`.
  */
 export const compileRenderModelGlb = async (
   document: ProjectDocument,
-  options: Pick<LoadModelGlbOptions, 'preservePartNodes'> = {},
+  { preservePartNodes }: Pick<ModelGlbCompileOptions, 'preservePartNodes'> = {},
 ): Promise<Uint8Array> =>
-  compileModelGlbBytes(reviveTransportDocument(document), {
-    includeLods: false,
-    preservePartNodes: options.preservePartNodes,
-  });
+  compileResolvedModelGlb(reviveTransportDocument(document), { preservePartNodes });
 
 const loadEquipmentGlbBytes = async (input: ModelEquipmentInput): Promise<Uint8Array> =>
   input.kind === 'glb'
@@ -223,21 +235,11 @@ const mountEquipmentOrDispose = async (
   }
 };
 
-/**
- * Compiles `document` through canonical `.glb` (`compileModelGlbBytes` -> `GLTFLoader` ->
- * `prepareAshfoxTemplate`), mounts optional equipment fail-closed via the shared Three.js SDK
- * armor validator/aligner, applies optional debug overlays, and drives clips via `THREE.AnimationMixer`.
- */
-export const loadModelGlbScene = async (
+const loadCompiledModelScene = async (
   document: ProjectDocument,
-  options: LoadModelGlbOptions = {},
+  glbBytes: Uint8Array,
+  options: ModelGlbSceneOptions,
 ): Promise<GlbModelHandle> => {
-  const resolvedDoc = reviveTransportDocument(document);
-  const glbBytes = await compileModelGlbBytes(resolvedDoc, {
-    includeLods: false,
-    preservePartNodes: options.preservePartNodes,
-    ...options.glbMeta,
-  });
   const gltf = await parseGlbBytes(glbBytes);
   prepareAshfoxTemplate(gltf.scene);
   const voxelScale = options.voxelScale !== false;
@@ -251,7 +253,7 @@ export const loadModelGlbScene = async (
   await mountEquipmentOrDispose(gltf.scene, options.equipment);
 
   const overlay = decorateAshfoxSceneOverlay(gltf.scene, {
-    document: resolvedDoc,
+    document,
     showSkeleton: options.showSkeleton,
     showTextures: options.showTextures,
     showWireframe: options.showWireframe,
@@ -260,7 +262,7 @@ export const loadModelGlbScene = async (
   });
   const objectsByAshfoxId = indexObjectsByAshfoxId(gltf.scene);
   const mixer = new THREE.AnimationMixer(gltf.scene);
-  const clipsByKey = indexClips(resolvedDoc, gltf.animations);
+  const clipsByKey = indexClips(document, gltf.animations);
   root.updateMatrixWorld(true);
 
   return {
@@ -284,4 +286,23 @@ export const loadModelGlbScene = async (
       disposeGlbTree(gltf.scene);
     },
   };
+};
+
+/** Compiles once and returns a loader that parses independent, disposable scene instances. */
+export const compileModelGlbScene = async (
+  document: ProjectDocument,
+  options: ModelGlbCompileOptions = {},
+): Promise<(options: ModelGlbSceneOptions) => Promise<GlbModelHandle>> => {
+  const resolvedDoc = reviveTransportDocument(document);
+  const glbBytes = await compileResolvedModelGlb(resolvedDoc, options);
+  return (sceneOptions) => loadCompiledModelScene(resolvedDoc, glbBytes, sceneOptions);
+};
+
+/** Builds one canonical GLB scene with optional equipment and presentation overlays. */
+export const loadModelGlbScene = async (
+  document: ProjectDocument,
+  options: LoadModelGlbOptions = {},
+): Promise<GlbModelHandle> => {
+  const load = await compileModelGlbScene(document, options);
+  return load(options);
 };

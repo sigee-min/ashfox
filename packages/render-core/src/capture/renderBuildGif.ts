@@ -4,7 +4,7 @@ import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/b
 import type { CameraMode } from '../cameraPresets';
 import { yieldCaptureFrame } from '../captureAbort';
 import { frameCaptureObject, requiredCaptureForward } from '../captureSurface';
-import { loadModelGlbScene, type GlbModelHandle } from '../glbModel';
+import { compileModelGlbScene, type GlbModelHandle } from '../glbModel';
 import {
   createGroundContactShadow,
   fitDirectionalShadowBounds,
@@ -17,7 +17,6 @@ import {
   disposeGifCaptureSurface,
   encodeGifSurfaceFrame,
   finishGifCaptureSurface,
-  gifCaptureByteLength,
   type GifCaptureResult,
   type GifCaptureSurface,
 } from './gifCaptureSurface';
@@ -28,8 +27,6 @@ interface BuildGifCaptureOptions {
   readonly environment: ViewportEnvironmentId;
   readonly cameraMode: CameraMode;
 }
-
-const MAX_BUILD_CAPTURE_BYTES = 32 * 1024 * 1024;
 
 const isRevealablePart = (node: ProjectDocument['scene']['nodes'][string]): boolean =>
   node.kind === 'cube' || node.kind === 'plane';
@@ -111,23 +108,9 @@ const recordBuildGifFrames = async (
         frame.progress,
       ),
     );
-    const byteLength = gifCaptureByteLength(surface);
-    if (byteLength > MAX_BUILD_CAPTURE_BYTES) {
-      throw new Error(
-        `Build replay produced more than ${MAX_BUILD_CAPTURE_BYTES} bytes. ` +
-          'Reduce visible model detail.',
-      );
-    }
     await yieldCaptureFrame();
   }
-  const bytes = finishGifCaptureSurface(surface);
-  if (bytes.byteLength > MAX_BUILD_CAPTURE_BYTES) {
-    throw new Error(
-      `Build replay produced ${bytes.byteLength} bytes; the exact limit is ` +
-        `${MAX_BUILD_CAPTURE_BYTES}. Reduce visible model detail.`,
-    );
-  }
-  return bytes;
+  return finishGifCaptureSurface(surface);
 };
 
 export const renderBuildGif = async (
@@ -139,16 +122,10 @@ export const renderBuildGif = async (
     options.cameraMode,
     requiredCaptureForward(options.document),
   );
+  const compiled = compileModelGlbScene(options.document, { preservePartNodes: true });
   const modelLoads = [
-    loadModelGlbScene(options.document, {
-      showTextures: false,
-      untexturedColor: '#b59a74',
-      preservePartNodes: true,
-    }),
-    loadModelGlbScene(options.document, {
-      showTextures: true,
-      preservePartNodes: true,
-    }),
+    compiled.then((load) => load({ showTextures: false, untexturedColor: '#b59a74' })),
+    compiled.then((load) => load({ showTextures: true })),
   ] as const;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
 
