@@ -97,6 +97,7 @@
       "packages/engine-core/tests/program/asset/armorslots.test.ts": 1398,
       "packages/engine-core/tests/program/asset/atlaslimit.test.ts": 145,
       "packages/engine-core/tests/program/asset/autoatlas.test.ts": 146,
+      "packages/engine-core/tests/program/asset/bentao.test.ts": 149,
       "packages/engine-core/tests/program/asset/bindspace.test.ts": 13,
       "packages/engine-core/tests/program/asset/bordercap.test.ts": 78,
       "packages/engine-core/tests/program/asset/canonical.test.ts": 13,
