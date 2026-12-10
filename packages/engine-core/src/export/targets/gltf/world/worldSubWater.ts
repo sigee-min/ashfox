@@ -1,4 +1,3 @@
-import type { WorldCompiledCave } from '../../../../compiler/world/contract';
 import {
   packWaterDepth,
   pushQuadCascade,
@@ -8,6 +7,7 @@ import {
 } from './worldBuffer';
 import { computePointSkyAccess } from './worldSkyLight';
 import { collectVaultCutsAtPoint } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 import type { WaterGrid } from './worldWaterChutes';
 
 const WATER_UV_METRES = 8;
@@ -19,21 +19,6 @@ interface SubWaterCell {
   readonly lx: number;
   readonly lz: number;
 }
-
-const findSubWaterLevel = (caves: readonly WorldCompiledCave[], wx: number, wz: number): number => {
-  let wl = -Infinity;
-  for (const c of caves) {
-    if (c.waterLevel === undefined) continue;
-    const inSeg = c.segments.some(
-      (s) => Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + 0.5,
-    );
-    const inChamber = c.chambers.some(
-      (ch) => Math.hypot((wx - ch.center[0]) / ch.rx, (wz - ch.center[2]) / ch.rz) <= 1.0,
-    );
-    if (inSeg || inChamber) wl = Math.max(wl, c.waterLevel);
-  }
-  return wl;
-};
 
 const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCell): void => {
   const x0 = grid.originX + w.lx * grid.stepM;
@@ -81,12 +66,11 @@ const emitSubWaterQuad = (grid: WaterGrid, buf: GreedyMeshBuffers, w: SubWaterCe
 };
 
 const sampleSubWaterCell = (grid: WaterGrid, lx: number, lz: number): SubWaterCell | null => {
-  const caves = grid.product.caves;
   const wx = grid.originX + (lx + 0.5) * grid.stepM;
   const wz = grid.originZ + (lz + 0.5) * grid.stepM;
-  const cuts = collectVaultCutsAtPoint(caves, wx, wz, grid.stepM);
+  const cuts = collectVaultCutsAtPoint(grid.product, wx, wz, grid.stepM);
   if (cuts.length === 0) return null;
-  const wl = findSubWaterLevel(caves, wx, wz);
+  const wl = subterraneanIndex(grid.product).waterLevelAt(wx, wz);
   if (!Number.isFinite(wl)) return null;
   const cut = cuts[0]!;
   const depth = wl - cut.floorY;

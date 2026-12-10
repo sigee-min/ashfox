@@ -1,6 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { computePointSkyAccess } from './worldSkyLight';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 
 interface SubterraneanSpanEntry {
   readonly cellIdx: number;
@@ -9,26 +10,6 @@ interface SubterraneanSpanEntry {
   readonly floorY: number;
   readonly ceilingY: number;
 }
-
-const resolveCellSubFlags = (product: WorldProduct, wx: number, wz: number): number => {
-  let flags = 1;
-  for (const c of product.caves) {
-    if (
-      c.portals.some((p) => Math.hypot(wx - p.position[0], wz - p.position[2]) <= p.radius + 1.5)
-    ) {
-      flags |= 2;
-    }
-    if (
-      c.connectRoads &&
-      c.segments.some(
-        (s) => !s.branchId && Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + 1,
-      )
-    ) {
-      flags |= 4;
-    }
-  }
-  return flags;
-};
 
 const appendCellSubSpans = (
   product: WorldProduct,
@@ -39,7 +20,7 @@ const appendCellSubSpans = (
 ): void => {
   const cuts = collectMergedCaveAndBasementIntervals(product, wx, wz, 1);
   if (cuts.length === 0) return;
-  const flags = resolveCellSubFlags(product, wx, wz);
+  const flags = subterraneanIndex(product).subFlagsAt(wx, wz);
   for (const [floorY, ceilingY] of cuts) {
     if (ceilingY - floorY < 1.8) continue;
     spans.push({
@@ -80,11 +61,17 @@ export const encodeChunkSubBin = (
   originX: number,
   originZ: number,
 ): { readonly subRes: number; readonly spanCount: number; readonly bytes: Uint8Array } | null => {
-  const hasAnyBasement = product.settlements.some((s) =>
-    s.placements.some((p) => (p.subterraneanVolumes?.length ?? 0) > 0),
-  );
-  if (product.caves.length === 0 && !hasAnyBasement) return null;
-  const subRes = Math.min(64, Math.max(8, product.heightfield.chunkQuads));
+  const { chunkQuads, chunkSize } = product.heightfield;
+  const subRes = Math.min(64, Math.max(8, chunkQuads));
+  if (
+    !subterraneanIndex(product).hasCutsIn({
+      minX: originX,
+      maxX: originX + chunkSize,
+      minZ: originZ,
+      maxZ: originZ + chunkSize,
+    })
+  )
+    return null;
   const step = product.heightfield.chunkSize / subRes;
   const spans: SubterraneanSpanEntry[] = [];
   for (let lz = 0; lz < subRes; lz += 1) {
