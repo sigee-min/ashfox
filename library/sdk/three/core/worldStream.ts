@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { ASHFOX_REFL_DETAIL_LAYER } from '../../spec/water';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
-import { CAM_SCRATCH, findAshfoxLodMeta, resolveRelUrl, resolveWorldPos } from './helpers';
+import {
+  CAM_SCRATCH,
+  createGenerationTracker,
+  findAshfoxLodMeta,
+  resolveRelUrl,
+  resolveWorldPos,
+} from './helpers';
 import type { AshfoxCameraTarget } from './types';
 import {
   bindChunkFloraMeshes,
@@ -63,7 +69,13 @@ export interface WorldStreamerDeps {
 export function createWorldStreamer(deps: WorldStreamerDeps) {
   const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, planarWater } = deps;
   const loaded = new Map<string, LoadedChunkRecord>();
-  const inFlight = new Map<string, Promise<AshfoxWorldChunkHandle | undefined>>();
+  const chunkGen = createGenerationTracker();
+  interface InFlightChunk {
+    readonly promise: Promise<AshfoxWorldChunkHandle | undefined>;
+    readonly gen: number;
+    readonly meta: AshfoxWorldChunkMeta;
+  }
+  const inFlight = new Map<string, InFlightChunk>();
   interface PendingDecode {
     readonly key: string;
     readonly priority: number;
@@ -81,12 +93,23 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly heightBytes: Uint8Array | undefined;
     readonly heightField: WorldHeightField | undefined;
     readonly subBytes: Uint8Array | undefined;
+    readonly gen: number;
     readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
   }
   const decodeQueue: PendingDecode[] = [];
   let activeDecodes = 0;
   const commitQueue: PendingCommit[] = [];
   let commitRafId = 0;
+
+  const clearInFlight = (key: string, gen: number): void => {
+    if (inFlight.get(key)?.gen === gen) inFlight.delete(key);
+  };
+
+  const chunkDistSq = (meta: AshfoxWorldChunkMeta, pos: THREE.Vector3): number => {
+    const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
+    const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
+    return dx * dx + dz * dz;
+  };
 
   const pumpDecodes = (): void => {
     while (activeDecodes < WORLD_MAX_CONCURRENT_DECODES && decodeQueue.length > 0) {
@@ -114,8 +137,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
   };
 
   const commitSingleChunk = (task: PendingCommit): boolean => {
-    if (deps.isDisposed()) {
-      inFlight.delete(task.key);
+    if (deps.isDisposed() || !chunkGen.isCurrent(task.key, task.gen)) {
+      clearInFlight(task.key, task.gen);
       templates.release(task.template);
       templates.invalidate(task.glbUrl);
       task.resolve(undefined);
@@ -183,7 +206,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(subData ? { subData } : {}),
     };
     loaded.set(task.key, { handle, template: task.template, url: task.glbUrl });
-    inFlight.delete(task.key);
+    clearInFlight(task.key, task.gen);
     task.resolve(handle);
     return true;
   };
@@ -227,17 +250,18 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     const hit = loaded.get(key);
     if (hit) return Promise.resolve(hit.handle);
     const pendingHit = inFlight.get(key);
-    if (pendingHit) return pendingHit;
+    if (pendingHit) return pendingHit.promise;
     const meta = manifest.chunks.find((c) => c.cx === cx && c.cz === cz);
     if (!meta) return Promise.resolve(undefined);
     const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
+    const gen = chunkGen.next(key);
     const pending = new Promise<AshfoxWorldChunkHandle | undefined>((resolve, reject) => {
       enqueueDecode(
         key,
         priority,
         async () => {
-          if (deps.isDisposed()) {
-            inFlight.delete(key);
+          if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) {
+            clearInFlight(key, gen);
             resolve(undefined);
             return;
           }
@@ -266,8 +290,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               hPromise,
               subPromise,
             ]);
-            if (deps.isDisposed()) {
-              inFlight.delete(key);
+            if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) {
+              clearInFlight(key, gen);
               templates.release(template);
               templates.invalidate(glbUrl);
               resolve(undefined);
@@ -287,30 +311,34 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               heightBytes,
               heightField,
               subBytes,
+              gen,
               resolve,
             });
             scheduleCommitPump();
           } catch (err) {
-            inFlight.delete(key);
+            clearInFlight(key, gen);
             if (acquiredTpl) {
               templates.release(acquiredTpl);
               templates.invalidate(glbUrl);
             }
-            reject(err);
+            if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) resolve(undefined);
+            else reject(err);
           }
         },
         () => {
-          inFlight.delete(key);
+          clearInFlight(key, gen);
           resolve(undefined);
         },
       );
     });
-    inFlight.set(key, pending);
+    inFlight.set(key, { promise: pending, gen, meta });
     return pending;
   };
 
   const unloadChunk = (cx: number, cz: number): boolean => {
     const key = `${cx}_${cz}`;
+    chunkGen.invalidate(key);
+    inFlight.delete(key);
     for (let i = decodeQueue.length - 1; i >= 0; i -= 1) {
       if (decodeQueue[i]!.key !== key) continue;
       decodeQueue.splice(i, 1)[0]!.cancel();
@@ -318,7 +346,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     for (let i = commitQueue.length - 1; i >= 0; i -= 1) {
       if (commitQueue[i]!.key !== key) continue;
       const dropped = commitQueue.splice(i, 1)[0]!;
-      inFlight.delete(key);
       templates.release(dropped.template);
       templates.invalidate(dropped.glbUrl);
       dropped.resolve(undefined);
@@ -365,26 +392,19 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       }
     }
     for (const entry of [...loaded.values()]) {
-      const dx = Math.max(
-        entry.handle.meta.boundsMin[0] - pos.x,
-        0,
-        pos.x - entry.handle.meta.boundsMax[0],
-      );
-      const dz = Math.max(
-        entry.handle.meta.boundsMin[2] - pos.z,
-        0,
-        pos.z - entry.handle.meta.boundsMax[2],
-      );
-      if (dx * dx + dz * dz > dropSq) unloadChunk(entry.handle.cx, entry.handle.cz);
+      if (chunkDistSq(entry.handle.meta, pos) > dropSq) {
+        unloadChunk(entry.handle.cx, entry.handle.cz);
+      }
+    }
+    for (const entry of [...inFlight.values()]) {
+      if (chunkDistSq(entry.meta, pos) > dropSq) unloadChunk(entry.meta.cx, entry.meta.cz);
     }
     const candidates: {
       readonly meta: AshfoxWorldChunkMeta;
       readonly priority: number;
     }[] = [];
     for (const meta of manifest.chunks) {
-      const dx = Math.max(meta.boundsMin[0] - pos.x, 0, pos.x - meta.boundsMax[0]);
-      const dz = Math.max(meta.boundsMin[2] - pos.z, 0, pos.z - meta.boundsMax[2]);
-      if (dx * dx + dz * dz > rSq) continue;
+      if (chunkDistSq(meta, pos) > rSq) continue;
       const cxW = (meta.boundsMin[0] + meta.boundsMax[0]) * 0.5 - pos.x;
       const czW = (meta.boundsMin[2] + meta.boundsMax[2]) * 0.5 - pos.z;
       const dist = Math.hypot(cxW, czW);
@@ -405,6 +425,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     unloadChunk,
     streamAround,
     dispose() {
+      chunkGen.invalidateAll();
+      inFlight.clear();
       if (commitRafId !== 0 && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(commitRafId);
         commitRafId = 0;

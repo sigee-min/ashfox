@@ -355,6 +355,7 @@
       "packages/engine-core/tests/project/sdkanimlod.test.ts": 2805,
       "packages/engine-core/tests/project/sdkarmor.test.ts": 1058,
       "packages/engine-core/tests/project/sdkarmorhard.test.ts": 805,
+      "packages/engine-core/tests/project/sdkasyncgen.test.ts": 1471,
       "packages/engine-core/tests/project/sdkatmo.test.ts": 3309,
       "packages/engine-core/tests/project/sdkbatch5x.test.ts": 24,
       "packages/engine-core/tests/project/sdkcrowd.test.ts": 3579,

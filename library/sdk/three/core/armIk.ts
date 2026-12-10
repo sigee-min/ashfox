@@ -97,11 +97,16 @@ export function applyEquippedOffhandIk(
   for (const chain of OFFHAND_IK_CHAINS) {
     if (equipped.has(chain.freeSocket)) continue;
     const weapon = equipped.get(chain.weaponSocket);
-    const targetNode = weapon?.anchors[OFFHAND_IK_GRIP_ANCHOR];
+    const targetNode =
+      weapon && Object.hasOwn(weapon.anchors, OFFHAND_IK_GRIP_ANCHOR)
+        ? weapon.anchors[OFFHAND_IK_GRIP_ANCHOR]
+        : undefined;
     if (!targetNode) continue;
     const upper = bones[chain.upperBone];
     const lower = bones[chain.lowerBone];
-    const eff = anchors[chain.freeSocket] ?? bones[chain.handBone];
+    const eff =
+      (Object.hasOwn(anchors, chain.freeSocket) ? anchors[chain.freeSocket] : undefined) ??
+      bones[chain.handBone];
     if (!upper || !lower || !eff) continue;
     const targetWorld = targetNode.getWorldPosition(new THREE.Vector3());
     const poleWorld = new THREE.Vector3(...chain.pole).applyQuaternion(rootQ).normalize();

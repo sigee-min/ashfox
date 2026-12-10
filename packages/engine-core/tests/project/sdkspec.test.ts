@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_WETNESS_STATE,
+  EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
   WATER_OPTICAL_PRESETS,
@@ -221,3 +222,45 @@ for (const rel of [
     `${rel} must consume the spec offhand IK constant`,
   );
 }
+
+// 5. Equipment alignment anchor order & fail-closed armor validation parity across Three/Godot/Unity.
+assert.deepEqual(EQUIP_ALIGNMENT_ANCHORS, ['mount', 'grip']);
+assert.ok(Object.isFrozen(EQUIP_ALIGNMENT_ANCHORS));
+assert.ok(
+  gdActor.includes(`const EQUIP_ALIGNMENT_ANCHORS := ${JSON.stringify(EQUIP_ALIGNMENT_ANCHORS)}`),
+);
+assert.ok(
+  csRuntime.includes(
+    'public static readonly string[] EquipAlignmentAnchors = { "mount", "grip" };',
+  ),
+);
+const csActor = sdkFile('unity@v6', 'AshfoxAssetActor.cs');
+const gdEquipStart = gdActor.indexOf('func equip(');
+const gdEquipBody = gdActor.slice(gdEquipStart, gdActor.indexOf('\n\n', gdEquipStart));
+assert.ok(
+  gdEquipBody.indexOf('_validate_equip_binding') < gdEquipBody.indexOf('prev.queue_free()'),
+  'Godot equip must validate armor rig/slot before freeing existing slot occupant',
+);
+assert.ok(gdActor.includes('for anchor_key in EQUIP_ALIGNMENT_ANCHORS:'));
+const csEquipStart = csActor.indexOf('public AshfoxAssetActor Equip(');
+const csEquipBody = csActor.slice(csEquipStart, csActor.indexOf('\n\n', csEquipStart));
+assert.ok(
+  csEquipBody.indexOf('ValidateArmorBinding(') < csEquipBody.indexOf('Destroy(prev.gameObject)'),
+  'Unity Equip must validate armor rig/slot before destroying existing slot occupant',
+);
+assert.ok(csActor.includes('foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)'));
+const gdTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/godot/v4/ashfox_actor.gd'), 'utf8');
+const csTpl = fs.readFileSync(
+  path.join(REPO_ROOT, 'library/sdk/unity/v6/AshfoxAssetActor.cs'),
+  'utf8',
+);
+const gdAlign = gdTpl.slice(
+  gdTpl.indexOf('func _align_grip_to_mount'),
+  gdTpl.indexOf('func _apply_equipped_offhand_ik'),
+);
+const csAlign = csTpl.slice(
+  csTpl.indexOf('private static void AlignGripToMount'),
+  csTpl.indexOf('private void ApplyEquippedOffhandIk'),
+);
+assert.doesNotMatch(gdAlign, /"mount"|"grip"/);
+assert.doesNotMatch(csAlign, /"mount"|"grip"/);

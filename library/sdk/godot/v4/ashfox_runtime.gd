@@ -56,6 +56,9 @@ func load_json_doc(path: String) -> Dictionary:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
+func get_asset_entry(asset_id: String) -> Dictionary:
+	return _assets_by_id.get(asset_id, {}) if not asset_id.is_empty() else {}
+
 func register_audio_stream(sound_id: String, stream: AudioStream) -> void:
 	_audio_streams[sound_id] = stream
 

@@ -10,6 +10,7 @@ import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
+  EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../library/sdk/spec/runtime';
@@ -156,6 +157,7 @@ const unityAtmoConstLines = (): readonly string[] => [
 /** `AshfoxSdkTuning` offhand IK grip anchor and chain tuples projected from the spec. */
 const unityOffhandIkLines = (): readonly string[] => [
   `        public const string OffhandIkGrip = ${JSON.stringify(OFFHAND_IK_GRIP_ANCHOR)};`,
+  `        public static readonly string[] EquipAlignmentAnchors = { ${EQUIP_ALIGNMENT_ANCHORS.map((id) => JSON.stringify(id)).join(', ')} };`,
   '        public static readonly (string WeaponSocket, string FreeSocket, string UpperBone, string LowerBone, string HandBone, Vector3 Pole)[] OffhandIkChains =',
   '        {',
   ...OFFHAND_IK_CHAINS.map(
