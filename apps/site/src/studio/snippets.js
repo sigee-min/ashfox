@@ -37,16 +37,31 @@ await world.streamAround([0, 24, 0], 192);`;
   }
   if (is3dDomain(entry.domain)) {
     const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
-    const animLine = clip
-      ? `\n  const mixer = new THREE.AnimationMixer(gltf.scene);\n  const clip = gltf.animations.find(c => c.name === '${clip}');\n  if (clip) mixer.clipAction(clip).play();`
+    const animationImport = clip ? `import * as THREE from '${THREE_PKG}';\n` : '';
+    const animationState = clip ? 'let mixer;\n' : '';
+    const animationSetup = clip
+      ? `
+  const clip = gltf.animations.find(c => c.name === ${JSON.stringify(clip)});
+  if (clip) {
+    mixer = new THREE.AnimationMixer(gltf.scene);
+    mixer.clipAction(clip).play();
+  }`
       : '';
-    return `import { GLTFLoader } from '${THREE_PKG}/addons/loaders/GLTFLoader.js';
+    const animationUpdate = clip
+      ? `
+
+// Call updateAnimation(deltaSeconds) every frame in your existing render loop.
+function updateAnimation(deltaSeconds) {
+  mixer?.update(deltaSeconds);
+}`
+      : '';
+    return `${animationImport}import { GLTFLoader } from '${THREE_PKG}/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '${THREE_PKG}/addons/libs/meshopt_decoder.module.js';
 
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+${animationState}const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 loader.load('${entry.outputHref}', (gltf) => {
-  scene.add(gltf.scene);${animLine}
-});`;
+  scene.add(gltf.scene);${animationSetup}
+});${animationUpdate}`;
   }
   if (entry.domain === 'sound') {
     const loopLine = entry.meta?.loop ? '\n  src.loop = true;' : '';

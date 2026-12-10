@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import './studioSelection.test.mjs';
 import './studioNine.test.mjs';
+import './studioThree.test.mjs';
 
 await import('./inspector.test.mjs');
 
