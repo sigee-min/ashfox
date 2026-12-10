@@ -116,9 +116,10 @@ const deinterleavePcm16 = (
   return channelData;
 };
 
-const validateCanonicalPcm16Header = (
+/** Validate a canonical 48 kHz PCM16 WAV and read its dimensions without decoding samples. */
+export const readCanonicalPcm16Header = (
   wav: Uint8Array,
-): { readonly view: DataView; readonly channels: 1 | 2; readonly frames: number } => {
+): { readonly channels: 1 | 2; readonly frames: number } => {
   const info = inspectWav(wav);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   if (
@@ -131,11 +132,12 @@ const validateCanonicalPcm16Header = (
     info.dataOffset !== 44 ||
     view.getUint32(4, true) !== wav.length - 8 ||
     info.declaredDataSize !== info.dataSize ||
-    info.declaredDataSize !== wav.length - 44
+    info.declaredDataSize !== wav.length - 44 ||
+    info.dataSize % (2 * info.channels) !== 0
   ) {
     throw new Error('Expected 48 kHz mono or stereo PCM16 WAV');
   }
-  return { view, channels: info.channels, frames: info.dataSize / (2 * info.channels) };
+  return { channels: info.channels, frames: info.dataSize / (2 * info.channels) };
 };
 
 /** Decode a canonical 48 kHz mono/stereo PCM16 WAV into interleaved Float64 samples matching `measure()`. */
@@ -147,7 +149,8 @@ export const decodeCanonicalPcm16Samples = (
   readonly frames: number;
   readonly pcm: Float64Array;
 } => {
-  const { view, channels, frames } = validateCanonicalPcm16Header(wav);
+  const { channels, frames } = readCanonicalPcm16Header(wav);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   const totalSamples = frames * channels;
   const pcm = new Float64Array(totalSamples);
   for (let i = 0; i < totalSamples; i += 1) {
@@ -164,7 +167,8 @@ export const decodeCanonicalPcm16Wav = (
   readonly channels: 1 | 2;
   readonly channelData: readonly Float32Array[];
 } => {
-  const { view, channels, frames } = validateCanonicalPcm16Header(wav);
+  const { channels, frames } = readCanonicalPcm16Header(wav);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   return {
     sample_rate: 48000,
     channels,
