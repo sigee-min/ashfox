@@ -35,6 +35,7 @@ export {
   validateDirectoryCueLinks,
   type WorkspaceCueModelTarget,
 } from '../project/workspace';
+export { projectLocalWorkspaceLock } from '../project/workspace/seal';
 export { compileAssetWorkspaceEntry } from '../compiler/program/asset/compile';
 export {
   elaborateModelVariants,

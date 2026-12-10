@@ -1,16 +1,12 @@
 import {
-  ASHFOX_LOCK_FORMAT,
-  ASHFOX_LOCK_VERSION,
-  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   buildStdPackageEntry,
-  computePackageContentHash,
   computePackageInterfaceHash,
-  computePackageManifestHash,
-  computeSourceContentHash,
   computeWorkspaceHash,
+  projectLocalWorkspaceLock,
   readDirectoryWorkspace,
   sliceWorkspace,
   virtualLibrarySpecifierFromPath,
+  workspaceFailures,
   type AuthoredAssetWorkspace,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -19,6 +15,7 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import { checkSnapshot } from '../bundle/compile';
 import type { Snapshot } from '../bundle/contract';
+import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
@@ -26,7 +23,6 @@ import { joinPackagePath } from './planLayout';
 import { loadBundledStdLibrary, resolveStdLibraryFiles } from './stdlib';
 
 type WorkspaceManifestPkg = AuthoredAssetWorkspace['manifest']['packages'][number];
-type LockedPkg = AuthoredAssetWorkspace['lock']['packages'][number];
 
 const packageModuleFiles = (
   pkg: WorkspaceManifestPkg,
@@ -212,55 +208,19 @@ const resolvePackageInterfaceHash = (
   return probed;
 };
 
-const buildLockedPackages = (
+const resolvePackageInterfaceHashes = (
   modelPkgs: readonly WorkspaceManifestPkg[],
   config: DirectoryWorkspace,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   knownInterfaces: ReadonlyMap<string, Sha256Digest>,
   cache: DiskCacheContext,
-): readonly LockedPkg[] => {
-  const provisional = new Map<string, Omit<LockedPkg, 'dependencies'>>();
-  for (const pkg of modelPkgs) {
-    const pkgFiles = [...pkg.manifest.entries, ...pkg.manifest.modules].map((e) =>
-      filesByPath.get(joinPackagePath(pkg.root, e.path))!,
-    );
-    const ifaceHash = resolvePackageInterfaceHash(
-      pkg,
-      modelPkgs,
-      config,
-      filesByPath,
-      knownInterfaces,
-      cache,
-    );
-    provisional.set(pkg.name, {
-      name: pkg.name,
-      root: pkg.root,
-      manifest: pkg.manifest,
-      source: 'workspace',
-      digest: null,
-      contentHash: computePackageContentHash(pkg, pkgFiles),
-      manifestHash: computePackageManifestHash(pkg),
-      interfaceHash: ifaceHash,
-      files: pkgFiles.map((f) => ({
-        path: f.path,
-        contentHash: computeSourceContentHash(f.source),
-      })),
-    });
-  }
-  return [...provisional.values()]
-    .map((pkg) => ({
-      ...pkg,
-      dependencies: pkg.manifest.dependencies.map((dep) => {
-        const target = provisional.get(dep.name)!;
-        return {
-          name: target.name,
-          contentHash: target.contentHash,
-          interfaceHash: target.interfaceHash,
-        };
-      }),
-    }))
-    .sort((a, b) => compareText(a.name, b.name));
-};
+): ReadonlyMap<string, Sha256Digest> =>
+  new Map(
+    modelPkgs.map((pkg) => [
+      pkg.name,
+      resolvePackageInterfaceHash(pkg, modelPkgs, config, filesByPath, knownInterfaces, cache),
+    ]),
+  );
 
 export const computeModelWorkspaceHash = (
   config: DirectoryWorkspace,
@@ -289,16 +249,16 @@ export const computeModelWorkspaceHash = (
   )}-${cache.fingerprint}`;
   const cached = readCacheJson<{ readonly hash: Sha256Digest }>(cache, mwhKey);
   if (cached) return cached.hash;
-  const hash = computeWorkspaceHash({
-    files: modelFiles,
-    manifest,
-    lock: {
-      format: ASHFOX_LOCK_FORMAT,
-      version: ASHFOX_LOCK_VERSION,
-      compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
-      packages: buildLockedPackages(modelPkgs, config, filesByPath, knownInterfaces, cache),
-    },
-  });
+  const interfaces = resolvePackageInterfaceHashes(
+    modelPkgs,
+    config,
+    filesByPath,
+    knownInterfaces,
+    cache,
+  );
+  const lock = projectLocalWorkspaceLock(manifest, filesByPath, interfaces);
+  if (!lock.ok) throw failureFromDiagnostics(workspaceFailures(lock.diagnostics));
+  const hash = computeWorkspaceHash({ files: modelFiles, manifest, lock: lock.value });
   writeCacheJson(cache, mwhKey, { hash });
   return hash;
 };

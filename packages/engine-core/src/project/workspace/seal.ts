@@ -1,12 +1,17 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
-import type {
-  AuthoredAssetWorkspace,
-  LockedPackage,
-  WorkspaceFile,
-  WorkspaceManifest,
-  WorkspaceModuleAbi,
-  WorkspacePackage,
+import {
+  ASHFOX_LOCK_FORMAT,
+  ASHFOX_LOCK_VERSION,
+  ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  type AuthoredAssetWorkspace,
+  type LockedPackage,
+  type Sha256Digest,
+  type WorkspaceFile,
+  type WorkspaceLock,
+  type WorkspaceManifest,
+  type WorkspaceModuleAbi,
+  type WorkspacePackage,
 } from './contract';
 import {
   errorDiagnostic,
@@ -87,28 +92,70 @@ const checkCasImmutability = (
   return undefined;
 };
 
-const buildProvisionalLocalPackages = (
+const localPackageFiles = (
+  pkg: WorkspacePackage,
+  byPath: ReadonlyMap<string, WorkspaceFile>,
+): WorkspaceReadResult<readonly WorkspaceFile[]> => {
+  const files: WorkspaceFile[] = [];
+  for (const path of pathsForManifestPackage(pkg)) {
+    const file = byPath.get(path);
+    if (file === undefined) {
+      return {
+        ok: false,
+        diagnostics: [
+          errorDiagnostic(
+            'workspace.file.missing',
+            `Declared source file is missing from workspace files: ${path}.`,
+            syntheticSourceRef(path, pkg.name),
+          ),
+        ],
+      };
+    }
+    files.push(file);
+  }
+  return { ok: true, value: files };
+};
+
+const buildLocalPackages = (
   packages: readonly WorkspacePackage[],
   byPath: ReadonlyMap<string, WorkspaceFile>,
-): LockedPackage[] =>
-  packages.map((pkg) => {
-    const packageFiles = pathsForManifestPackage(pkg).map((path) => byPath.get(path)!);
-    return {
+  interfaceHashFor: (pkg: WorkspacePackage) => Sha256Digest | undefined,
+): WorkspaceReadResult<readonly LockedPackage[]> => {
+  const local: LockedPackage[] = [];
+  for (const pkg of packages) {
+    const packageFiles = localPackageFiles(pkg, byPath);
+    if (!packageFiles.ok) return packageFiles;
+    const interfaceHash = interfaceHashFor(pkg);
+    if (interfaceHash === undefined) {
+      return {
+        ok: false,
+        diagnostics: [
+          errorDiagnostic(
+            'workspace.lock.interface_missing',
+            `Missing compiled interface hash for package ${pkg.name}.`,
+            syntheticSourceRef('ashfox.workspace.json', pkg.name),
+          ),
+        ],
+      };
+    }
+    local.push({
       name: pkg.name,
       root: pkg.root,
       manifest: pkg.manifest,
       source: 'workspace',
       digest: null,
-      contentHash: computePackageContentHash(pkg, packageFiles),
+      contentHash: computePackageContentHash(pkg, packageFiles.value),
       manifestHash: computePackageManifestHash(pkg),
-      interfaceHash: computePackageInterfaceHash(pkg),
-      files: packageFiles.map((file) => ({
+      interfaceHash,
+      files: packageFiles.value.map((file) => ({
         path: file.path,
         contentHash: computeSourceContentHash(file.source),
       })),
       dependencies: [],
-    };
-  });
+    });
+  }
+  return { ok: true, value: local };
+};
 
 const attachModuleAbis = (
   local: readonly LockedPackage[],
@@ -156,6 +203,44 @@ const pinLocalDependencies = (
   return { ok: true, value: sealed };
 };
 
+const workspaceLock = (packages: readonly LockedPackage[]): WorkspaceLock => ({
+  format: ASHFOX_LOCK_FORMAT,
+  version: ASHFOX_LOCK_VERSION,
+  compilerFingerprint: ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
+  packages,
+});
+
+const assembleWorkspaceLock = (
+  local: readonly LockedPackage[],
+  embedded: readonly LockedPackage[],
+): WorkspaceReadResult<WorkspaceLock> => {
+  const sealed = pinLocalDependencies(local, embedded);
+  if (!sealed.ok) return sealed;
+  return {
+    ok: true,
+    value: workspaceLock(
+      [...sealed.value, ...embedded].sort((a, b) => compareText(a.name, b.name)),
+    ),
+  };
+};
+
+/**
+ * Project the canonical lock of a compiler-validated local workspace from
+ * precomputed package interface digests, without parsing or compiling again.
+ * This projection is for derived lineage; it is not an authority reader.
+ */
+export const projectLocalWorkspaceLock = (
+  manifest: WorkspaceManifest,
+  filesByPath: ReadonlyMap<string, WorkspaceFile>,
+  interfaceHashes: ReadonlyMap<string, Sha256Digest>,
+): WorkspaceReadResult<WorkspaceLock> => {
+  const local = buildLocalPackages(manifest.packages, filesByPath, (pkg) =>
+    interfaceHashes.get(pkg.name),
+  );
+  if (!local.ok) return local;
+  return assembleWorkspaceLock(local.value, []);
+};
+
 /** Compiler-owned local metadata. Embedded content-addressed packages retain
  * their complete records and bytes; this is not a package installation API. */
 export const sealWorkspaceCandidate = (
@@ -165,7 +250,7 @@ export const sealWorkspaceCandidate = (
   limits: WorkspaceLimits,
 ): WorkspaceReadResult<AuthoredAssetWorkspace> => {
   const embedded = base.lock.packages.filter((pkg) => pkg.source === 'cas');
-  const candidate = { files, manifest, lock: { ...base.lock, packages: embedded } };
+  const candidate = { files, manifest, lock: workspaceLock(embedded) };
   const structural = validateWorkspaceStructure(candidate, limits);
   if (structural.length > 0) return { ok: false, diagnostics: structural };
   const depError = checkDeclaredDependencies([...manifest.packages, ...embedded]);
@@ -176,24 +261,24 @@ export const sealWorkspaceCandidate = (
   if (casError !== undefined) return { ok: false, diagnostics: [casError] };
   // Provisional local indexes contain exact content hashes but no authoritative
   // ABI yet. They never escape; the canonical parser supplies every module ABI.
-  const local = buildProvisionalLocalPackages(manifest.packages, byPath);
+  const local = buildLocalPackages(manifest.packages, byPath, (pkg) =>
+    computePackageInterfaceHash(pkg),
+  );
+  if (!local.ok) return local;
   const provisional = {
     ...candidate,
-    lock: { ...candidate.lock, packages: [...local, ...embedded] },
+    lock: workspaceLock([...local.value, ...embedded]),
   };
   const diagnostics: Parameters<typeof parseWorkspaceSources>[1] = [];
   const parsed = parseWorkspaceSources(makeIndexes(provisional), diagnostics, limits);
   if (diagnostics.length > 0 || parsed === undefined) return { ok: false, diagnostics };
-  const withAbi = attachModuleAbis(local, parsed);
-  const sealed = pinLocalDependencies(withAbi, embedded);
+  const withAbi = attachModuleAbis(local.value, parsed);
+  const sealed = assembleWorkspaceLock(withAbi, embedded);
   if (!sealed.ok) return sealed;
   return readAuthoredAssetWorkspace(
     deepFreeze({
       ...candidate,
-      lock: {
-        ...candidate.lock,
-        packages: [...sealed.value, ...embedded].sort((a, b) => compareText(a.name, b.name)),
-      },
+      lock: sealed.value,
     }),
     { limits },
   );
