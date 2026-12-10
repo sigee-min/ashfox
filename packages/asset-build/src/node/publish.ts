@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
 import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
-import { acquireWriterLock } from './outputLock';
+import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
 import { verifyBundle } from './verify';
@@ -14,7 +14,7 @@ const outputMarker = (source?: string): string =>
 const claimOutput = (directory: string, source: string | undefined): void => {
   const marker = outputMarker(source);
   const owner = path.join(directory, 'owner.json');
-  const entries = fs.readdirSync(directory).filter((name) => name !== '.writer');
+  const entries = fs.readdirSync(directory).filter((name) => !isWriterLockEntry(name));
   if (entries.length === 0) return fs.writeFileSync(owner, marker, { flag: 'wx' });
   noLinks(owner);
   const existing = fs.existsSync(owner) ? fs.readFileSync(owner, 'utf8') : undefined;
@@ -29,12 +29,12 @@ const claimOutput = (directory: string, source: string | undefined): void => {
   );
 };
 const lockOutput = (directory: string, source: string | undefined): (() => void) => {
-  const lock = acquireWriterLock(directory);
+  const release = acquireWriterLock(directory);
   try {
     claimOutput(directory, source);
-    return () => fs.rmSync(lock, { recursive: true });
+    return release;
   } catch (error) {
-    fs.rmSync(lock, { recursive: true });
+    release();
     throw error;
   }
 };

@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
+import { acquireWriterLock } from '../../../../packages/asset-build/src/node/outputLock';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -47,6 +49,148 @@ const deadPid = (): number => {
     encoding: 'utf8',
   });
   return Number(child.stdout);
+};
+
+const assertLocked = (directory: string): void => {
+  assert.throws(() => acquireWriterLock(directory), { code: 'output.locked' });
+};
+
+const assertWriteRollback = (directory: string, failAt: (file: string) => boolean): void => {
+  const write = fs.writeFileSync;
+  const fault = mock.method(fs, 'writeFileSync', (...args: Parameters<typeof fs.writeFileSync>) => {
+    const [file] = args;
+    if (typeof file === 'string' && failAt(file)) {
+      write(file, 'partial owner record', { flag: 'wx' });
+      throw new Error('injected owner write failure');
+    }
+    write(...args);
+  });
+  try {
+    assert.throws(() => acquireWriterLock(directory), /injected owner write failure/);
+  } finally {
+    fault.mock.restore();
+  }
+};
+
+const exerciseLockLifecycle = (build: string, cfg: string): void => {
+  const lock = path.join(build, '.writer');
+  const ownerFile = path.join(lock, 'owner.json');
+  const pointer = path.join(build, 'current.json');
+  const before = fs.readFileSync(pointer, 'utf8');
+  const entries = fs.readdirSync(build).sort();
+  const noResidue = (): void => {
+    assert.deepEqual(fs.readdirSync(build).sort(), entries);
+    assert.equal(fs.readFileSync(pointer, 'utf8'), before);
+  };
+
+  // A partial owner record must never become a live lock.
+  assertWriteRollback(build, (file) => path.basename(file) === 'owner.json');
+  noResidue();
+
+  const stale = JSON.stringify({ pid: deadPid(), host: os.hostname(), token: 'faulted' });
+  fs.mkdirSync(lock);
+  fs.writeFileSync(ownerFile, stale);
+  assertWriteRollback(build, (file) => path.dirname(file) === build);
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+  assert.deepEqual(fs.readdirSync(lock), ['owner.json']);
+
+  const rename = fs.renameSync;
+  const fault = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (target === ownerFile) throw new Error('injected recovery commit failure');
+    rename(source, target);
+  });
+  try {
+    assert.throws(() => acquireWriterLock(build), /injected recovery commit failure/);
+    assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+    assert.equal(fs.readFileSync(pointer, 'utf8'), before);
+  } finally {
+    fault.mock.restore();
+  }
+
+  // Pause stale recovery at its commit point while an independent CLI publisher competes.
+  let raced = false;
+  const contend = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (target === ownerFile) {
+      raced = true;
+      const competing = runCli(['build', cfg, '--json']);
+      assert.notEqual(competing.status, 0);
+      assert.equal(failureCode(competing), 'output.locked');
+      assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+    }
+    rename(source, target);
+  });
+  try {
+    const release = acquireWriterLock(build);
+    assert.ok(raced);
+    assertLocked(build);
+    release();
+  } finally {
+    contend.mock.restore();
+  }
+  noResidue();
+};
+
+const exerciseLockOwnership = (build: string): void => {
+  const lock = path.join(build, '.writer');
+  const ownerFile = path.join(lock, 'owner.json');
+  const entries = fs.readdirSync(build).sort();
+  const noResidue = (): void => assert.deepEqual(fs.readdirSync(build).sort(), entries);
+
+  // Even a first release attempt must verify its token, not just track whether it ran before.
+  const previous = acquireWriterLock(build);
+  fs.rmSync(lock, { recursive: true }); // Fixture: the previous acquisition has been retired.
+  const current = acquireWriterLock(build);
+  const record = fs.readFileSync(ownerFile, 'utf8');
+  previous();
+  previous();
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), record);
+  assertLocked(build);
+  current();
+  current();
+  noResidue();
+
+  // Fresh ownerless locks and remote owners fail closed; old ownerless locks recover.
+  fs.mkdirSync(lock);
+  assertLocked(build);
+  const old = new Date(Date.now() - 120_000);
+  fs.utimesSync(lock, old, old);
+  acquireWriterLock(build)();
+  noResidue();
+  fs.mkdirSync(lock);
+  const remote = JSON.stringify({ pid: deadPid(), host: 'other-host.invalid', token: 'remote' });
+  fs.writeFileSync(ownerFile, remote);
+  assertLocked(build);
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), remote);
+  fs.rmSync(lock, { recursive: true });
+  noResidue();
+};
+
+const exerciseTransitionRace = (build: string): void => {
+  const mutex = path.join(build, '.writer-transition');
+  const token = 'a'.repeat(32);
+  const marker = path.join(mutex, `owner-${token}.json`);
+  fs.mkdirSync(mutex);
+  fs.writeFileSync(marker, JSON.stringify({ pid: deadPid(), host: os.hostname(), token }));
+  const unlink = fs.unlinkSync;
+  let winner: (() => void) | undefined;
+  let entered = false;
+  const contend = mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
+    if (file === marker && !entered) {
+      entered = true;
+      winner = acquireWriterLock(build);
+    }
+    unlink(file);
+  });
+  try {
+    assertLocked(build);
+    assert.ok(winner, 'the competing reclaimer obtained the writer lock');
+    assertLocked(build);
+  } finally {
+    contend.mock.restore();
+    winner?.();
+  }
+  assert.ok(!fs.existsSync(path.join(build, '.writer')));
+  assert.ok(!fs.existsSync(mutex));
 };
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-output-integrity-'));
@@ -122,6 +266,9 @@ try {
   assert.match(locked.stdout, new RegExp(`pid ${process.pid}`));
   assert.ok(fs.existsSync(lock), 'a live writer lock is never removed');
   fs.rmSync(lock, { recursive: true });
+  exerciseLockLifecycle(build, cfg);
+  exerciseLockOwnership(build);
+  exerciseTransitionRace(build);
 
   // R4-25: the metadata index tracks only the current snapshot, and the cache honours its budget.
   const cache = path.join(ws, '.ashfox-cache');
