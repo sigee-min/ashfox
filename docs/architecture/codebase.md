@@ -251,6 +251,8 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   parametric shapes/masks, 2D patterns, selective outlines, and bounded grain in
   `compiler/sprite/`, evaluated via pure-CPU `audit/sprite/` quality gates, and
   rendered as 512×512 4-panel `--sheet inspect` previews via `spriteInspectSheetPng`.
+  Each exported tile allows one assignment per property. The parser reports a duplicate at
+  the repeated assignment.
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`

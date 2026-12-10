@@ -22,7 +22,7 @@ import { extractExportedDesignData, type DesignCheck } from '../program/syntax/d
 import { lowerDesignValue } from '../program/syntax/designBuiltins';
 import { parseHooksSource } from '../../hooks/parse';
 import { collectUsedHookAliases } from '../../hooks/resolve';
-import { copySourceSpans, noteSourceSpan } from '../source/spans';
+import { copySourceSpans, keySourceSpan, noteSourceSpan } from '../source/spans';
 import { ASHFOX_UNITS } from '../source/suggest';
 import { SpriteInputError } from './contract';
 import {
@@ -196,9 +196,10 @@ const lowerAssign = (
   stmt: AshfoxAssignStmt,
   record: Record<string, unknown>,
   file: string,
+  alreadyAssigned = Object.hasOwn(record, stmt.path),
 ): void => {
   assertSimpleAssign(stmt, file, failSyntax);
-  if (Object.hasOwn(record, stmt.path)) {
+  if (alreadyAssigned) {
     failSyntax(file, stmt.span, 'unique property ' + stmt.path, stmt.path);
   }
   record[stmt.path] = exprToValue(stmt.value, file, PIXEL_KEYS.has(stmt.path));
@@ -228,9 +229,10 @@ const lowerTileStmt = (
   target: Record<string, unknown>,
 ): void => {
   if (stmt.kind === 'assign') {
-    assertSimpleAssign(stmt, members.file, failSyntax);
-    target[stmt.path] = exprToValue(stmt.value, members.file, PIXEL_KEYS.has(stmt.path));
-    noteSourceSpan(target, stmt.path, members.file, stmt.span);
+    // The tile record is seeded with defaults. Only authored properties have source spans.
+    const alreadyAssigned =
+      Object.hasOwn(target, stmt.path) && keySourceSpan(target, stmt.path) !== undefined;
+    lowerAssign(stmt, target, members.file, alreadyAssigned);
     return;
   }
   if (stmt.kind === 'named-block') {
