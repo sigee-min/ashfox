@@ -67,9 +67,25 @@ const makeWorkspaceConfig = (sdk?: readonly string[]): string =>
     2,
   );
 
+const assertEmptySdkTargetsRejected = (missingWorkspace: string): void => {
+  for (const sdkArgs of [
+    ['--sdk', ''],
+    ['--sdk', ' \t '],
+    ['--sdk', ', ,'],
+    ['--sdk', 'three', '--sdk', ','],
+  ]) {
+    const result = runCli('build', missingWorkspace, ...sdkArgs, '--json');
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    const [diagnostic] = JSON.parse(result.stdout).diagnostics;
+    assert.equal(diagnostic.code, 'cli.arguments');
+    assert.match(diagnostic.message, /Expected at least one --sdk target/);
+  }
+};
+
 const main = (): void => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-cli-'));
   try {
+    assertEmptySdkTargetsRejected(path.join(temp, 'missing', '.ashfoxworkspace'));
     const wsDir = path.join(temp, 'ws');
     fs.mkdirSync(path.join(wsDir, 'assets/models'), { recursive: true });
     fs.mkdirSync(path.join(wsDir, 'assets/sounds'), { recursive: true });
@@ -84,26 +100,38 @@ const main = (): void => {
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
 
-    // 1. CLI --sdk three,unity,godot emits all 5 files deterministically into <buildDir>/sdk/.
-    const buildA = runCli('build', wsPath, '--sdk', 'three,unity,godot', '--json');
+    // Comma-separated and repeatable --sdk selections combine and deduplicate.
+    const buildA = runCli(
+      'build',
+      wsPath,
+      '--sdk',
+      ' godot, three ',
+      '--sdk',
+      'unity,godot',
+      '--json',
+    );
     assert.equal(buildA.status, 0, buildA.stdout + buildA.stderr);
     const parsedA = JSON.parse(buildA.stdout) as { ok: boolean; result: { sdk: string[] } };
     assert.equal(parsedA.ok, true);
     const sdkDir = path.join(wsDir, 'dist/build/sdk');
-    const filesA = fs.readdirSync(sdkDir).sort();
-    assert.deepEqual(filesA, [
-      'AshfoxAssetActor.cs',
+    const expectedSdkFiles = [
+      'ashfox-three.ts',
       'AshfoxRuntime.cs',
+      'AshfoxAssetActor.cs',
+      'AshfoxWorldWater.shader',
+      'AshfoxWorldSky.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
-      'AshfoxWorldSky.shader',
-      'AshfoxWorldWater.shader',
-      'ashfox-three.ts',
-      'ashfox_actor.gd',
       'ashfox_runtime.gd',
-      'ashfox_world_sky.gdshader',
+      'ashfox_actor.gd',
       'ashfox_world_water.gdshader',
-    ]);
+      'ashfox_world_sky.gdshader',
+    ];
+    assert.deepEqual(
+      parsedA.result.sdk.map((file) => path.basename(file)),
+      expectedSdkFiles,
+    );
+    assert.deepEqual(fs.readdirSync(sdkDir).sort(), [...expectedSdkFiles].sort());
     const threeTextA = fs.readFileSync(path.join(sdkDir, 'ashfox-three.ts'), 'utf8');
     assert.match(threeTextA, /createAshfoxRuntime/);
     assert.match(threeTextA, /wall_lantern/);

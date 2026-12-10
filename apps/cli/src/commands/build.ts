@@ -20,46 +20,50 @@ import {
 import { CLI_USAGE } from './usage';
 
 const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
-const VALID_SDK_TARGETS = new Set<string>(SDK_TARGETS);
+const SDK_TARGET_USAGE = SDK_TARGETS.join('|');
+type ExplicitSdkTargets = NonNullable<Parameters<typeof compileNodeBundle>[3]>['sdk'];
 
-const parseTargetListValue = <T extends string>(
-  raw: string | undefined,
-  flag: string,
-  valid: ReadonlySet<string>,
-  expected: string,
-  out: Set<T>,
-): void => {
-  if (!raw || raw.startsWith('--')) {
-    throw new BuildFailure('cli.arguments', `Missing target list after ${flag} (${expected})`, 2);
+const parseSdkTargetList = (raw: string | undefined): readonly SdkTarget[] => {
+  if (raw === undefined || raw.startsWith('--')) {
+    throw new BuildFailure(
+      'cli.arguments',
+      `Missing target list after --sdk (${SDK_TARGET_USAGE})`,
+      2,
+    );
   }
-  for (const part of raw
+  const parts = raw
     .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)) {
-    if (!valid.has(part)) {
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) {
+    throw new BuildFailure(
+      'cli.arguments',
+      `Expected at least one --sdk target (${SDK_TARGET_USAGE})`,
+      2,
+    );
+  }
+  return parts.map((part) => {
+    const target = SDK_TARGETS.find((candidate) => candidate === part);
+    if (target === undefined) {
       throw new BuildFailure(
         'cli.arguments',
-        `Unknown ${flag} target "${part}"; expected ${expected}`,
+        `Unknown --sdk target "${part}"; expected ${SDK_TARGET_USAGE}`,
         2,
       );
     }
-    out.add(part as T);
-  }
+    return target;
+  });
 };
 
-const parseTargetListFlag = <T extends string>(
-  args: readonly string[],
-  flag: string,
-  valid: ReadonlySet<string>,
-  expected: string,
-): readonly T[] => {
-  const out = new Set<T>();
+const parseSdkTargets = (args: readonly string[]): ExplicitSdkTargets => {
+  const targets = new Set<SdkTarget>();
   for (let i = 1; i < args.length; i += 1) {
-    if (args[i] !== flag) continue;
-    parseTargetListValue(args[i + 1], flag, valid, expected, out);
+    if (args[i] !== '--sdk') continue;
+    for (const target of parseSdkTargetList(args[i + 1])) targets.add(target);
     i += 1;
   }
-  return [...out];
+  const [first, ...rest] = targets;
+  return first === undefined ? undefined : [first, ...rest];
 };
 
 const parseSetFlags = (args: readonly string[]): readonly string[] => {
@@ -105,13 +109,13 @@ const parseBuildArgs = (
   readonly input: string;
   readonly noCache: boolean;
   readonly strict: boolean;
-  readonly sdk: readonly SdkTarget[];
+  readonly sdk: ExplicitSdkTargets;
   readonly setValues: readonly string[];
 } => {
   const jsonCount = args.filter((a) => a === '--json').length;
   const noCacheCount = args.filter((a) => a === '--no-cache').length;
   const strictCount = args.filter((a) => a === '--strict').length;
-  const sdk = parseTargetListFlag<SdkTarget>(args, '--sdk', VALID_SDK_TARGETS, 'three|unity|godot');
+  const sdk = parseSdkTargets(args);
   const setValues = parseSetFlags(args);
   const positional = collectBuildPositionals(args);
   if (jsonCount > 1) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
