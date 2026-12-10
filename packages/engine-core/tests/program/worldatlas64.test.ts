@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -54,13 +56,35 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 }
 
 const atlas = buildTerrainPbrAtlas();
-const atlasRepeat = buildTerrainPbrAtlas({ blocks: { tilePx: 128 } });
-assert.deepEqual(atlas.baseColorPng, atlasRepeat.baseColorPng, 'deterministic baseColorPng');
-assert.deepEqual(atlas.normalPng, atlasRepeat.normalPng, 'deterministic normalPng');
+// Start with empty module and surface caches for the second bake.
+const coldAtlasHashes = execFileSync(
+  process.execPath,
+  [
+    '--always-turbofan',
+    '-r',
+    require.resolve('../../../../scripts/tests/tsRegister'),
+    '-e',
+    [
+      'const { createHash } = require("node:crypto");',
+      'const { buildTerrainPbrAtlas } = require(process.argv[1]);',
+      'const atlas = buildTerrainPbrAtlas();',
+      'const hashes = process.argv.slice(2).map(key => createHash("sha256").update(atlas[key]).digest("hex"));',
+      'process.stdout.write(JSON.stringify(hashes));',
+    ].join('\n'),
+    require.resolve('../../src/export/targets/gltf/world/worldAtlas'),
+    'baseColorPng',
+    'metallicRoughnessPng',
+    'normalPng',
+  ],
+  { encoding: 'utf8' },
+);
+const hashes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng].map((data) =>
+  createHash('sha256').update(data).digest('hex'),
+);
 assert.deepEqual(
-  atlas.metallicRoughnessPng,
-  atlasRepeat.metallicRoughnessPng,
-  'deterministic ORMH',
+  hashes,
+  JSON.parse(coldAtlasHashes),
+  'cold optimized atlas PNGs are byte-identical',
 );
 assert.ok(atlas.baseColorPng.byteLength > 8192);
 assert.ok(atlas.normalPng.byteLength > 8192);
@@ -133,6 +157,14 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   assert.ok(spec.cols * spec.rows >= ATLAS_SLOT_COUNT, `${px}px atlas holds every slot`);
   assert.ok(spec.cols * spec.rows < ATLAS_SLOT_COUNT * 2, `${px}px atlas smallest POT grid`);
   const scaled = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+  if (px !== TERRAIN_TILE_PX) {
+    const rebuilt = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+    assert.equal(
+      Buffer.compare(scaled.metallicRoughnessPng, rebuilt.metallicRoughnessPng),
+      0,
+      `${px}px independently baked ORMH PNG bytes`,
+    );
+  }
   const dec = decodePngBytesRgba(scaled.baseColorPng)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
@@ -233,6 +265,9 @@ for (const role of PROP_SURFACE_ROLES) {
 
 // Verify ORM AO & height range on riverbed_pebble and grass_top.
 const pebbleMr = innerTile(images.mr, TERRAIN_ATLAS_TILES.indexOf('riverbed_pebble'));
+// This texel lies on opposite sides of the byte boundary depending on whether wear uses
+// the sampler's double-precision height or the binary32 height field.
+assert.equal(pebbleMr[(34 * 128 + 118) * 4 + 1], 103, 'wear uses the canonical binary32 height');
 let pebbleMinAo = 255;
 for (let i = 0; i < pebbleMr.length; i += 4) pebbleMinAo = Math.min(pebbleMinAo, pebbleMr[i]!);
 assert.ok(pebbleMinAo < 225, `riverbed_pebble ORM R cavity AO expected < 225, got ${pebbleMinAo}`);

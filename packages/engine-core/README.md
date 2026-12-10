@@ -33,3 +33,12 @@ Key boundaries:
 The package is pure TypeScript domain code. It must not import React, browser
 DOM APIs, Three.js, transport state, host globals, or persistence
 implementations.
+
+
+## Procedural relief
+
+Each procedural tile declares its relief depth in metres. World materials carry
+one depth per texture-array layer in `extras.ashfoxTerrainArray.pomDepthM`.
+Structure materials carry a single `extras.pomDepthM` for their atlas. Multiply
+the ORMH alpha sample by the corresponding depth to recover displacement in
+metres. The global `blocks.normalStrength` scales normal slopes independently.

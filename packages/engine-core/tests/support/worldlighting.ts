@@ -259,7 +259,12 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   const pixels = Uint8Array.of(20, 40, 60, 255, 80, 100, 120, 255);
   const atlas = new THREE.DataTexture(pixels, 2, 1);
   const material = new THREE.MeshStandardMaterial({ map: atlas });
-  material.userData.ashfoxTerrainArray = { cols: 2, tilePx: 1, layerCount: 2 };
+  material.userData.ashfoxTerrainArray = {
+    cols: 2,
+    tilePx: 1,
+    pomDepthM: [0.03, 0.03],
+    layerCount: 2,
+  };
   const exposed = new THREE.Mesh(new THREE.BoxGeometry(), material);
   const sheltered = new THREE.Mesh(new THREE.BoxGeometry(), material);
   sheltered.geometry.setAttribute('_sky_access', new THREE.Float32BufferAttribute([0], 1));

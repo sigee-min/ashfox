@@ -5,14 +5,16 @@ import {
   type BlockTilePx,
 } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
-import { computePixelCavityAo, writeSobelNormal } from './noise';
+import { computePixelCavityAo, wornRoughness, writeSobelNormal } from './noise';
 import type { StructureTexel } from './structureBase';
 import { STRUCTURE_TILE_SPECS } from './structureSpecs';
 
 export interface StructureProceduralSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
+  /** Texel displacement in metres. */
   readonly height: Float32Array;
+  readonly reliefDepthM: number;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: Float32Array;
@@ -104,16 +106,18 @@ export const synthesizeProceduralStructureTile = (
       rgba[i * 4 + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
       rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
       rgba[i * 4 + 3] = a;
-      height[i] = clamp01(px.height);
-      roughness[i] = clamp(px.roughness, 0.04, 1);
+      const normalizedHeight = Math.fround(clamp01(px.height));
+      height[i] = normalizedHeight;
+      roughness[i] =
+        spec.metallic > 0 || (px.metallic ?? 0) > 0
+          ? clamp(px.roughness, 0.04, 1)
+          : wornRoughness(px.roughness, normalizedHeight);
       metallic[i] = clamp01(px.metallic ?? spec.metallic);
       alphaMask[i] = a > 0 ? 1 : 0;
     }
   }
   const normalDepthM =
-    0.025 *
-    spec.normalScale *
-    (blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength);
+    spec.reliefDepthM * (blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength);
   const { ao, normals } = computeAoAndNormals(
     height,
     alphaMask,
@@ -121,7 +125,18 @@ export const synthesizeProceduralStructureTile = (
     spec.aoStrength,
     normalDepthM,
   );
-  return { size, rgba, height, ao, roughness, metallic, normals, alphaMask };
+  for (let i = 0; i < count; i++) height[i] = height[i]! * spec.reliefDepthM;
+  return {
+    size,
+    reliefDepthM: spec.reliefDepthM,
+    rgba,
+    height,
+    ao,
+    roughness,
+    metallic,
+    normals,
+    alphaMask,
+  };
 };
 
 const SURFACE_CACHE = new Map<string, StructureProceduralSurface>();

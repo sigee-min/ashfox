@@ -326,6 +326,15 @@ const testFacialExpressions = async (): Promise<void> => {
 const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(synthesizeProceduralStructureTile('iron_block', 128, 1).metallic[0]! > 0.8, true);
   assert.equal(synthesizeProceduralStructureTile('glass', 128, 1).roughness[0]! < 0.2, true);
+  for (const tile of ['glass', 'stained_glass']) {
+    for (const size of [64, 128] as const) {
+      const surface = synthesizeProceduralStructureTile(tile, size, 1);
+      assert.ok(
+        surface.roughness.every((value) => value < 0.2),
+        tile + ' remains polished',
+      );
+    }
+  }
   assert.throws(() => tileSemantics('water'), /no semantics/);
   assert.equal(tileSemantics('polished_andesite').pbr, 'polished_stone');
   assert.equal(tileSemantics('oak_planks').pbr, 'wood');

@@ -67,7 +67,7 @@ export const sampleTimberTrim: StructureTileFn = (u, v) => {
   let rgb = mixRgb(hex('#472e1b'), hex('#634329'), ring * 0.6 + check * 0.4);
   rgb = mixRgb(hex('#332012'), rgb, chamfer);
   if (isPeg) rgb = hex('#2d3138');
-  const h = isPeg ? 0.88 : 0.14 + chamfer * (0.45 + ring * 0.22 + check * 0.16);
+  const h = isPeg ? 0.88 : chamfer * (0.55 + ring * 0.28 + check * 0.17);
   return texel(rgb, h, isPeg ? 0.38 : 0.82 - ring * 0.08, isPeg ? 0.8 : 0);
 };
 
@@ -82,7 +82,7 @@ const sampleLogSide =
     const fiber = periodicFbm2(u + sOff, v, 32, 6, 3, baseSeed + 67);
     const crest = clamp01(groove * 0.55 + ridge * 0.25 + fiber * 0.2);
     const rgb = mixRgb(dark, mixRgb(mid, light, ridge), crest);
-    return texel(rgb, 0.12 + crest * 0.82, 0.94 - crest * 0.14);
+    return texel(rgb, groove * (0.62 + ridge * 0.3 + fiber * 0.08), 0.94 - crest * 0.14);
   };
 
 export const sampleOakLogSide = sampleLogSide(hex('#3d2b18'), hex('#5c4328'), hex('#735736'), 5407);

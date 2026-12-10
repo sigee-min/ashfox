@@ -253,7 +253,7 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
     value,
     path,
     ['roughness', 'metallic'],
-    ['baseColor', 'metallicRoughness', 'normal', 'normalScale'],
+    ['baseColor', 'metallicRoughness', 'normal', 'normalScale', 'pomDepthM'],
     context,
   );
   if (!pbr) return;
@@ -261,6 +261,16 @@ const validateTexturePbr = (value: unknown, path: string, context: ContractConte
   expectBoundedNumber(pbr.metallic, `${path}.metallic`, 1, context);
   for (const key of ['baseColor', 'metallicRoughness', 'normal'] as const) {
     if (hasOwn(pbr, key)) validatePbrMapRaster(pbr[key], `${path}.${key}`, context);
+  }
+  if (hasOwn(pbr, 'pomDepthM')) {
+    const depth = pbr.pomDepthM;
+    if (typeof depth !== 'number' || !Number.isFinite(depth) || depth <= 0) {
+      reject(
+        context,
+        childPath(path, 'pomDepthM'),
+        'Expected a positive finite relief depth in metres.',
+      );
+    }
   }
   if (hasOwn(pbr, 'normalScale')) {
     expectBoundedNumber(pbr.normalScale, `${path}.normalScale`, 2, context);

@@ -22,6 +22,7 @@ export interface MaterialPolicy {
   readonly metallic: number;
   readonly roughness: number;
   readonly normalScale: number;
+  readonly pomDepthM?: number;
 }
 
 interface MaterialPolicyOptions {
@@ -75,5 +76,6 @@ export const resolveMaterialPolicy = (
     metallic: texture.pbr?.metallic ?? 0,
     roughness: texture.pbr?.roughness ?? DEFAULT_MATERIAL_ROUGHNESS,
     normalScale: texture.pbr?.normalScale ?? 1,
+    ...(texture.pbr?.pomDepthM ? { pomDepthM: texture.pbr.pomDepthM } : {}),
   };
 };

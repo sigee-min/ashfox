@@ -17,7 +17,7 @@ export const sampleStonePlain: StructureTileFn = (u, v, seed) => {
   let rgb = mixRgb(hex('#666c74'), hex('#7c828b'), smoothstep(0.2, 0.78, f1));
   rgb = mixRgb(rgb, hex('#8f959e'), smoothstep(0.55, 0.92, f1 * 0.65 + speck * 0.35) * 0.65);
   rgb = mixRgb(hex('#52575e'), rgb, 0.55 + 0.45 * crack);
-  return texel(rgb, 0.22 + crack * (0.28 + f1 * 0.38) + speck * 0.08, 0.88 - f1 * 0.1);
+  return texel(rgb, crack * (0.48 + f1 * 0.48 + speck * 0.12), 0.88 - f1 * 0.1);
 };
 
 export const sampleSmoothStone: StructureTileFn = (u, v) => {
@@ -44,7 +44,7 @@ const COBBLE_BASE = {
   mid: hex('#73787f'),
   light: hex('#8a8f96'),
   mortar: hex('#464a50'),
-  cells: 5,
+  cells: 8,
   baseSeed: 4301,
 } as const;
 

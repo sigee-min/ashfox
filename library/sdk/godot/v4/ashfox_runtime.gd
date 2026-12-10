@@ -1899,7 +1899,18 @@ class AshfoxWorldHandle:
 		sm.set_shader_parameter("pom_scale", pom_scale)
 		sm.set_shader_parameter("pom_fade_end", fade_end)
 
-	func bind_terrain_atlases(base_tex: Texture2D, ormh_tex: Texture2D, norm_tex: Texture2D, cols: int, rows: int, tile_px: int, layer_count: int, orient_mask: Array = [], pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
+	var terrain_relief_depths_m := PackedFloat64Array()
+
+	func bind_terrain_atlases(terrain_array: Dictionary, base_tex: Texture2D, ormh_tex: Texture2D, norm_tex: Texture2D, cols: int, rows: int, tile_px: int, layer_count: int, orient_mask: Array = [], pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
+		var depths = terrain_array.get("pomDepthM")
+		if not depths is Array or layer_count <= 0 or depths.size() != layer_count or terrain_array.get("layerCount") != layer_count:
+			push_error("Invalid terrain layer relief depths")
+			return
+		for d in depths:
+			if typeof(d) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(d) or d <= 0:
+					push_error("Invalid terrain layer relief depths")
+					return
+		terrain_relief_depths_m = PackedFloat64Array(depths)
 		if _shared_base_arr == null and base_tex != null:
 			_shared_base_arr = build_terrain_texture_array(base_tex, cols, rows, tile_px, layer_count)
 		if _shared_ormh_arr == null and ormh_tex != null:

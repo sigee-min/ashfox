@@ -39,7 +39,7 @@ const sampleTroweledPlaster =
     rgb = mixRgb(rgb, p.dampTint, dampMask);
     rgb = scaleRgb(rgb, 1 - hairline * 0.35);
 
-    const h = clamp01(0.45 + plasterBlend * 0.32 + grit * 0.1 - hairline);
+    const h = clamp01((plasterBlend - 0.28) * 1.9 + grit * 0.35 - hairline * 2);
     const r = clamp01(0.92 - plasterBlend * 0.08 + dampMask * 0.04);
     return texel(rgb, h, r);
   };
@@ -102,7 +102,7 @@ const sampleArchitecturalConcrete =
     let face = mixRgb(p.dark, p.mid, 0.35 + rowTone * 0.4 + grain * 0.25);
     face = mixRgb(face, p.light, smoothstep(0.6, 0.94, grain) * 0.35);
     let rgb = mixRgb(p.seam, face, seamMask);
-    let h = 0.26 + seamMask * (0.44 + grain * 0.16) - pitDip;
+    let h = seamMask * (0.56 + grain * 0.5 - pitDip);
     let r = p.roughBase - grain * 0.06 + pitDip * 0.12;
 
     if (p.tieHoles) {

@@ -19,6 +19,7 @@ import {
 } from '../../src/exports/worldSdk';
 import {
   bindWorldRootPom,
+  resolveAshfoxTerrainArray,
   mountAshfoxWorldWater as mountWorldWater,
 } from '../../../../library/sdk/three/adapters/v185';
 
@@ -78,12 +79,19 @@ const run = async (): Promise<void> => {
     cols: 1,
     rows: 1,
     tilePx: 1,
+    pomDepthM: [0.03],
     layerCount: 1,
   };
   const hzOnlyMat = new THREE.MeshStandardMaterial({
     name: 'world_terrain_hz_only',
     map: arrAtlas,
   });
+  hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
+  assert.deepEqual(resolveAshfoxTerrainArray(hzOnlyMat, testRoot)?.pomDepthM, [0.03]);
+  for (const invalid of [undefined, 0.03, [], [0.03, 0.03], [NaN], [0], [-0.1]]) {
+    hzOnlyMat.userData.ashfoxTerrainArray = { ...arrMeta, pomDepthM: invalid };
+    assert.throws(() => resolveAshfoxTerrainArray(hzOnlyMat, testRoot), /relief depths/);
+  }
   hzOnlyMat.userData.ashfoxTerrainArray = arrMeta;
   const lod1OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod1', map: arrAtlas });
   const lod2OnlyMat = new THREE.MeshStandardMaterial({ name: 'world_terrain_lod2', map: arrAtlas });

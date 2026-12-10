@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { resolveStructureLayerMaterial } from '../../src/compiler/structure/layerMaterial';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
@@ -229,6 +231,132 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
       assert.equal(mat.extras?.ashfoxHeight, undefined, `${label} packs height in ORMH.A`);
     }
   }
+}
+
+// 9. pomDepthM travels through the shared material serializer across LOD0/LOD1 and GLB export
+//    (including the second atlas packing pass for mixed-depth opaque slices).
+{
+  const mkOrmhTex = (id: string, pomDepthM: number, alpha: number) => {
+    const base = { width: 4, height: 4, rgba: new Uint8Array(64).fill(200) };
+    const mr = { width: 4, height: 4, rgba: new Uint8Array(64) };
+    for (let i = 0; i < 16; i++) mr.rgba.set([255, 180, 0, alpha], i * 4);
+    return makeTexture(id, {
+      pbr: { roughness: 0.7, metallic: 0, pomDepthM, baseColor: base, metallicRoughness: mr },
+    });
+  };
+  const deepTex = mkOrmhTex('deep_stone', 0.04, 200);
+  const shallowTex = mkOrmhTex('shallow_wood', 0.02, 200);
+  const reg = createMaterialRegistry(
+    new Map([
+      [deepTex.id, 0],
+      [shallowTex.id, 0],
+    ]),
+    new Map([
+      [deepTex.id, 1],
+      [shallowTex.id, 1],
+    ]),
+  );
+  const deepIdx = getLayerMaterialIndex(reg, deepTex, 'opaque');
+  const st = {
+    textures: [
+      { sampler: 0, source: 0, name: deepTex.name },
+      { sampler: 0, source: 1, name: `${deepTex.name}_mr` },
+    ],
+    images: [],
+    samplers: [],
+    materials: [...reg.materials],
+    bvOff: 0,
+    writer: new GltfBinaryWriter(),
+    usesTextureTransform: false,
+  };
+  const mats = buildLod1BaseMatMap(st.materials);
+  const reused = resolveLodMaterial(st, deepTex, 'opaque', mats)!;
+  assert.equal(reused, deepIdx, 'LOD1 deduplicates against LOD0 when pomDepthM matches');
+  assert.equal(st.materials[reused]!.extras?.pomDepthM, 0.04);
+  const altDepth = {
+    ...deepTex,
+    pbr: { ...deepTex.pbr!, pomDepthM: 0.02 },
+  };
+  const separate = resolveLodMaterial(st, altDepth, 'opaque', mats)!;
+  assert.notEqual(separate, deepIdx, 'LOD1 does not deduplicate when pomDepthM differs');
+  assert.equal(st.materials[separate]!.extras?.pomDepthM, 0.02);
+
+  const baseSrc = `ashfox 1
+structure pom_lod_box {
+  size = (5b, 4b, 5b);
+  palette { b = "minecraft:bricks"; w = "minecraft:oak_planks"; }
+  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = b; }
+  box { from = (1b, 1b, 1b); to = (3b, 3b, 3b); block = w; }
+}`;
+  const compiled = compileStructureUnits(
+    'pom_lod_box.ashfox',
+    new Map([['pom_lod_box.ashfox', parseStructureSource(baseSrc, 'pom_lod_box.ashfox')]]),
+    {},
+    (_o, spec) => spec,
+  );
+  const quad = (textureId: string, x0: number) => ({
+    layer: 'opaque' as const,
+    textureId,
+    positions: [x0, 0, 0, x0 + 1, 0, 0, x0 + 1, 1, 0, x0, 1, 0],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+    colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    indices: [0, 1, 2, 0, 2, 3],
+  });
+  const mixedTextures = { [deepTex.id]: deepTex, [shallowTex.id]: shallowTex };
+  const mixedBatches = [quad(deepTex.id, 0), quad(shallowTex.id, 2)];
+  const product = {
+    ...compiled,
+    bakedMesh: { ...compiled.bakedMesh, batches: mixedBatches, textures: mixedTextures },
+    lodLevels: {
+      ...compiled.lodLevels!,
+      lod1: { ...compiled.lodLevels!.lod1, batches: mixedBatches, textures: mixedTextures },
+    },
+  };
+  const glb = buildStructureGlbBytes(product);
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  const jsonLen = view.getUint32(12, true);
+  const doc = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))) as {
+    meshes: Array<{ name?: string; primitives: Array<{ material?: number }> }>;
+    materials: Array<{
+      extras?: { pomDepthM?: number };
+      pbrMetallicRoughness?: { metallicRoughnessTexture?: { index: number } };
+    }>;
+    textures: Array<{ source?: number }>;
+    images: Array<{ bufferView?: number }>;
+    bufferViews: Array<{ byteOffset?: number; byteLength: number }>;
+  };
+  const binStart = 12 + 8 + jsonLen + 8;
+  const checkTier = (mesh: (typeof doc.meshes)[number] | undefined, label: string) => {
+    assert.ok(mesh, `${label} mesh present`);
+    const mat = doc.materials[mesh!.primitives[0]!.material!]!;
+    assert.equal(mat.extras?.pomDepthM, 0.04, `${label} carries packed max pomDepthM`);
+    const mrIdx = mat.pbrMetallicRoughness?.metallicRoughnessTexture?.index!;
+    const bv = doc.bufferViews[doc.images[doc.textures[mrIdx]!.source!]!.bufferView!]!;
+    const png = glb.subarray(
+      binStart + (bv.byteOffset ?? 0),
+      binStart + (bv.byteOffset ?? 0) + bv.byteLength,
+    );
+    const decoded = decodePngBytesRgba(png);
+    assert.ok(decoded, `${label} ORMH PNG decodes`);
+    const alphas = new Set<number>();
+    for (let i = 3; i < decoded!.rgba.length; i += 4) alphas.add(decoded!.rgba[i]!);
+    const metres = [...alphas].map((a) => (a * mat.extras!.pomDepthM!) / 255);
+    assert.ok(
+      metres.some((m) => Math.abs(m - (0.04 * 200) / 255) <= 0.04 / 255 + 1e-6),
+      `${label} preserves deep slice metre height`,
+    );
+    assert.ok(
+      metres.some((m) => Math.abs(m - (0.02 * 200) / 255) <= 0.04 / 255 + 1e-6),
+      `${label} preserves shallow slice metre height`,
+    );
+  };
+  const lod0Mesh = doc.meshes.find(
+    (m) => m.name !== `${product.id}_lod1` && m.primitives.length > 0,
+  );
+  const lod1Mesh = doc.meshes.find((m) => m.name === `${product.id}_lod1`);
+  checkTier(lod0Mesh, 'LOD0');
+  checkTier(lod1Mesh, 'LOD1');
 }
 
 console.log('structure layer materials match across LOD tiers and descriptor; samplers mip');

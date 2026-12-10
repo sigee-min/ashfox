@@ -413,7 +413,7 @@ try {
         THREE.RGBAFormat,
       );
       atlas.needsUpdate = true;
-      const arrMeta = { cols: 2, rows: 1, tilePx: 16, layerCount: 2 };
+      const arrMeta = { cols: 2, rows: 1, tilePx: 16, pomDepthM: [0.03, 0.03], layerCount: 2 };
       const terrainMats = [0, 1, 2].map(() =>
         Object.assign(new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas }), {
           userData: { ashfoxTerrainArray: arrMeta },

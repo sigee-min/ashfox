@@ -90,7 +90,12 @@ const runPomRebindTest = (sdkMod: Record<string, unknown>): void => {
   ) => void;
   const atlas = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
   const sharedMat = new THREE.MeshStandardMaterial({ map: atlas });
-  sharedMat.userData.ashfoxTerrainArray = { cols: 2, layerCount: 2, tilePx: 2 };
+  sharedMat.userData.ashfoxTerrainArray = {
+    cols: 2,
+    pomDepthM: [0.03, 0.03],
+    layerCount: 2,
+    tilePx: 2,
+  };
   let baseCompileCount = 0;
   sharedMat.customProgramCacheKey = () => 'baseKey';
   sharedMat.onBeforeCompile = () => {

@@ -27,6 +27,7 @@ const blitLayerSlice = (
   s: SourceRgbaSlice,
   p: { x: number; y: number; width: number; height: number },
   w: number,
+  depth: number,
   opaque: boolean,
   baseRgba: Uint8Array,
   mrRgba: Uint8Array | undefined,
@@ -41,6 +42,15 @@ const blitLayerSlice = (
       128,
     ];
     blitAtlasAuxChannel(mrRgba, w, s.mr, p, STRUCT_ATLAS_PAD, fallback);
+    if (depth > 0 && depth !== s.pomDepthM) {
+      const scale = s.pomDepthM / depth;
+      for (let y = p.y - STRUCT_ATLAS_PAD; y < p.y + p.height + STRUCT_ATLAS_PAD; y++) {
+        for (let x = p.x - STRUCT_ATLAS_PAD; x < p.x + p.width + STRUCT_ATLAS_PAD; x++) {
+          const a = (y * w + x) * 4 + 3;
+          mrRgba[a] = Math.round(mrRgba[a]! * scale);
+        }
+      }
+    }
   }
   if (normRgba)
     blitAtlasAuxChannel(normRgba, w, s.normal, p, STRUCT_ATLAS_PAD, [128, 128, 255, 255]);
@@ -57,6 +67,7 @@ const packLayerSlices = (
   readonly rects: ReadonlyMap<string, { u0: number; v0: number; uSpan: number; vSpan: number }>;
 } => {
   const [w, h] = [layout.width, layout.height];
+  const depth = Math.max(...slices.map((s) => s.pomDepthM));
   const [repR, repM] = [slices[0]!.roughness, slices[0]!.metallic];
   const hasDiffScalar = slices.some(
     (s) => Math.abs(s.roughness - repR) > 1e-4 || Math.abs(s.metallic - repM) > 1e-4,
@@ -71,7 +82,7 @@ const packLayerSlices = (
   for (const s of slices) {
     const p = layout.placements.get(s.id)!;
     rects.set(s.id, { u0: p.x / w, v0: p.y / h, uSpan: p.width / w, vSpan: p.height / h });
-    blitLayerSlice(s, p, w, layer === 'opaque', baseRgba, mrRgba, normRgba);
+    blitLayerSlice(s, p, w, depth, layer === 'opaque', baseRgba, mrRgba, normRgba);
   }
   const basePng = encodeCanonicalPng(wrapCanonicalRgba(w, h, baseRgba));
   const mrPng = mrRgba ? encodeCanonicalPng(wrapCanonicalRgba(w, h, mrRgba)) : undefined;
@@ -79,7 +90,18 @@ const packLayerSlices = (
   return {
     rects,
     asset: {
-      texture: makeAtlasTextureAsset(atlasId, w, h, layer, basePng, mrPng, repR, repM, doubleSided),
+      texture: makeAtlasTextureAsset(
+        atlasId,
+        w,
+        h,
+        layer,
+        basePng,
+        mrPng,
+        repR,
+        repM,
+        depth,
+        doubleSided,
+      ),
       basePng,
       ...(mrPng ? { mrPng } : {}),
       ...(normalPng ? { normalPng } : {}),

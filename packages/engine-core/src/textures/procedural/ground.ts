@@ -18,7 +18,7 @@ const sampleTurf = (u: number, v: number, damp: boolean): TexelSample => {
   rgb = mixRgb(rgb, damp ? P.soilDark : P.grassDry, smoothstep(0.65, 0.94, thatch) * 0.26);
   return {
     rgb,
-    height: 0.42 + tuft * 0.19 + leaf * 0.19,
+    height: tuft * 0.45 + leaf * 0.55,
     roughness: 0.92 - leaf * 0.07 - thatch * 0.04,
     region: damp ? 'moss' : 'turf',
   };
@@ -44,14 +44,20 @@ export const sampleDirt = (u: number, v: number): TexelSample => {
   return { rgb, height, roughness, region: 'soil' };
 };
 
+export const GRASS_RELIEF_DEPTH_M = 0.01;
+export const DIRT_RELIEF_DEPTH_M = 0.02;
+export const GRASS_SIDE_RELIEF_DEPTH_M = Math.max(GRASS_RELIEF_DEPTH_M, DIRT_RELIEF_DEPTH_M);
+
 export const sampleGrassSide = (u: number, v: number): TexelSample => {
   const rootLine = 0.18 + periodicFbm2(u, 0, 13, 1, 3, 197) * 0.13;
   const cover = 1 - smoothstep(rootLine - 0.015, rootLine + 0.025, v);
   const grass = sampleGrassTop(u, v);
   const dirt = sampleDirt(u, v);
+  const heightM =
+    dirt.height * DIRT_RELIEF_DEPTH_M * (1 - cover) + grass.height * GRASS_RELIEF_DEPTH_M * cover;
   return {
     rgb: mixRgb(dirt.rgb, grass.rgb, cover),
-    height: dirt.height * (1 - cover) + grass.height * cover,
+    height: heightM / GRASS_SIDE_RELIEF_DEPTH_M,
     roughness: dirt.roughness * (1 - cover) + grass.roughness * cover,
     region: cover > 0.5 ? 'turf' : 'soil',
   };
