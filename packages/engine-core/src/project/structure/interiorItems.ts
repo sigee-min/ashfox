@@ -2,6 +2,7 @@ import type { AshfoxBareStmt, AshfoxNamedBlock } from '../program/syntax/blockAs
 import type { SourceSpan } from '../source/contract';
 import { MAX_STRUCTURE_DIM } from './contract';
 import {
+  asBool,
   asFacing,
   asInt,
   asIntVec2,
@@ -27,7 +28,6 @@ import {
   PROP_KINDS,
   asAnchor,
   asAnchorList,
-  asBool,
   asNumVec3,
   nextId,
   parsePropFromParts,

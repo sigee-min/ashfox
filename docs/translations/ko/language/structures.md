@@ -81,6 +81,8 @@ structure oak_sapling {
 | `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | 가늘어지는 정수 줄기·가지·뿌리 구간(`radius 0..12`). 선택한 `mid` 점을 반드시 지나는 곡선이며 모든 점은 그리드 안에 있어야 하고, `axis`가 없는 수피 원목은 구간 방향을 따릅니다 |
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                 |
 
+지붕의 `under_eave`와 `battlement`, 굴뚝의 `cap`에는 불리언 리터럴 `true`와 `false`를 사용합니다.
+
 ## 실내 건축, 소품 및 조명
 
 각 `interior`에서 `dna`, `architecture`, `lighting`, `sun_shaft` 블록은 종류별로 한 번만 선언할 수 있습니다. 볼륨, 그룹, 소품, 드레이퍼리, 스토리는 여러 번 선언할 수 있습니다.

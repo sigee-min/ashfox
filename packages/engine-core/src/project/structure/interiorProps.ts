@@ -1,6 +1,7 @@
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
 import {
+  asBool,
   asFacing,
   asInt,
   asIntVec2,
@@ -114,16 +115,6 @@ export const nextId = (seq: { count: number }, prefix: string, name: string | nu
   seq.count += 1;
   return name ?? `${prefix}_${seq.count}`;
 };
-
-export const asBool = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry | undefined,
-  k: string,
-): boolean =>
-  typeof entry?.value === 'boolean'
-    ? entry.value
-    : failAst(file, entry?.span ?? span, `${k} = true|false`, String(entry?.value));
 
 export const asNumVec3 = (
   file: string,

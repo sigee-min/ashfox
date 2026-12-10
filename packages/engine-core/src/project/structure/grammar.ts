@@ -285,6 +285,16 @@ export const asIntVec2 = (
   return [a as number, b as number];
 };
 
+export const asBool = (
+  file: string,
+  span: SourceSpan,
+  entry: AttrEntry | undefined,
+  k: string,
+): boolean =>
+  typeof entry?.value === 'boolean'
+    ? entry.value
+    : failAst(file, entry?.span ?? span, `${k} = true|false`, String(entry?.value));
+
 export const asStr = (
   file: string,
   span: SourceSpan,

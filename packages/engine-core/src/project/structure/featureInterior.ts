@@ -11,6 +11,7 @@ import type {
   StructureOp,
 } from './contract';
 import {
+  asBool,
   asFacing,
   asInt,
   asIntVec2,
@@ -142,7 +143,7 @@ const parseRoofChimney = (stmt: AshfoxNamedBlock, file: string): RoofChimneySpec
     width,
     rise,
     block: asStr(file, stmt.span, attrs.block, 'block'),
-    cap: attrs.cap === undefined ? true : Boolean(attrs.cap.value),
+    cap: attrs.cap === undefined ? true : asBool(file, stmt.span, attrs.cap, 'cap'),
   };
 };
 
@@ -228,8 +229,12 @@ export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureOp =
     ]),
     ...(attrs.from ? { from: asVec3(file, stmt.span, attrs.from, 'from') } : {}),
     ...(attrs.to ? { to: asVec3(file, stmt.span, attrs.to, 'to') } : {}),
-    ...(attrs.under_eave ? { underEave: Boolean(attrs.under_eave.value) } : {}),
-    ...(attrs.battlement ? { battlement: Boolean(attrs.battlement.value) } : {}),
+    ...(attrs.under_eave
+      ? { underEave: asBool(file, stmt.span, attrs.under_eave, 'under_eave') }
+      : {}),
+    ...(attrs.battlement
+      ? { battlement: asBool(file, stmt.span, attrs.battlement, 'battlement') }
+      : {}),
     ...(dormers.length > 0 ? { dormers } : {}),
     ...(chimneys.length > 0 ? { chimneys } : {}),
   };

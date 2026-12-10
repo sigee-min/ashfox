@@ -89,6 +89,8 @@ Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and
 | `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | Tapered integer trunk/bough/root segment (`radius 0..12`), curved through an optional `mid` point that the limb always passes through; every point must lie inside the grid; bark logs without `axis` follow the segment                              |
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                |
 
+Roof fields `under_eave` and `battlement` and chimney field `cap` accept the boolean literals `true` and `false`.
+
 ## Interior architecture, props, and lighting
 
 Each `interior` accepts at most one block of each kind: `dna`, `architecture`, `lighting`, and `sun_shaft`. Volumes, groups, props, drapery, and stories can repeat.
