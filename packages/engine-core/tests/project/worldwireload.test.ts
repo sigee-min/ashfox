@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
+import { worldChunkFile } from '../../src/exports/worldSdk';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 // #300 A4: the Three.js SDK and render-core world loaders validate the canonical wire schema
@@ -220,10 +221,127 @@ const testThreeSdkRejectsTruncatedHeightBin = async (): Promise<void> => {
   }
 };
 
+const makeWorldDoc = (
+  id: string,
+  chunksPerAxis: number,
+  coords: readonly (readonly [number, number])[],
+) => {
+  const chunkSize = 64;
+  const size = chunkSize * chunksPerAxis;
+  const origin = -size * 0.5;
+  return {
+    ...VALID,
+    id,
+    size,
+    chunkSize,
+    chunksPerAxis,
+    chunks: coords.map(([cx, cz]) => ({
+      cx,
+      cz,
+      boundsMin: [origin + cx * chunkSize, 0, origin + cz * chunkSize],
+      boundsMax: [origin + (cx + 1) * chunkSize, 16, origin + (cz + 1) * chunkSize],
+      heightMin: 0,
+      heightMax: 16,
+    })),
+  };
+};
+
+interface WorldUrlCase {
+  readonly id: string;
+  readonly manifestUrl: string;
+  readonly baseUrl: string;
+  readonly query: string;
+  readonly chunksPerAxis: number;
+  readonly coords: readonly (readonly [number, number])[];
+  readonly missingHeightKey: string | null;
+}
+
+const assertWorldChunkUrls = async (
+  worldCase: WorldUrlCase,
+  validBin: Uint8Array<ArrayBuffer>,
+): Promise<void> => {
+  const doc = makeWorldDoc(worldCase.id, worldCase.chunksPerAxis, worldCase.coords);
+  const seenFetches: string[] = [];
+  const seenGlbs: string[] = [];
+  await withFetch(
+    (url) => {
+      seenFetches.push(url);
+      if (url.includes(`${worldCase.id}.world.json`)) return new Response(JSON.stringify(doc));
+      if (worldCase.missingHeightKey && url.includes(worldCase.missingHeightKey)) {
+        return new Response(null, { status: 404 });
+      }
+      return new Response(validBin);
+    },
+    async () => {
+      const loaded = await loadWorldFromManifestUrl(worldCase.manifestUrl, {
+        viewRadius: 1000,
+        loadGlb: async (url) => {
+          seenGlbs.push(url);
+          return { scene: new THREE.Group() };
+        },
+      });
+      const expectedGlbs = worldCase.coords.map(
+        ([cx, cz]) => `${worldCase.baseUrl}${worldChunkFile(cx, cz, 'glb')}${worldCase.query}`,
+      );
+      const expectedHeights = worldCase.coords.map(
+        ([cx, cz]) => `${worldCase.baseUrl}${worldChunkFile(cx, cz, 'height')}${worldCase.query}`,
+      );
+      assert.deepEqual(
+        seenGlbs.filter((u) => u.includes('/chunks/')).sort(),
+        expectedGlbs.slice().sort(),
+        `${worldCase.id}: chunk GLB fetch URLs derive from worldChunkFile`,
+      );
+      assert.deepEqual(
+        seenFetches.filter((u) => u.includes('/chunks/')).sort(),
+        expectedHeights.slice().sort(),
+        `${worldCase.id}: chunk height-bin fetch URLs derive from worldChunkFile`,
+      );
+      const expectedBinCount = worldCase.missingHeightKey
+        ? worldCase.coords.length - 1
+        : worldCase.coords.length;
+      assert.equal(loaded.heightBins.size, expectedBinCount);
+    },
+  );
+};
+
+const testRenderCoreChunkUrlsUseWorldChunkFile = async (): Promise<void> => {
+  const validBin = new Uint8Array([0x00, 0x00, 0xff, 0xff, 0x00, 0x01, 0x01, 0x00]);
+  const cases: readonly WorldUrlCase[] = [
+    {
+      id: 'meadow_world',
+      manifestUrl: 'https://cdn.example/worlds/meadow/meadow_world.world.json?v=abc123',
+      baseUrl: 'https://cdn.example/worlds/meadow/',
+      query: '?v=abc123',
+      chunksPerAxis: 2,
+      coords: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ],
+      missingHeightKey: null,
+    },
+    {
+      id: 'harbor_world',
+      manifestUrl: 'https://cdn.example/nested/harbor/harbor_world.world.json',
+      baseUrl: 'https://cdn.example/nested/harbor/',
+      query: '',
+      chunksPerAxis: 3,
+      coords: [
+        [0, 0],
+        [2, 1],
+      ],
+      missingHeightKey: worldChunkFile(2, 1, 'height'),
+    },
+  ];
+  for (const worldCase of cases) await assertWorldChunkUrls(worldCase, validBin);
+};
+
 const run = async (): Promise<void> => {
   await testThreeSdkRejects();
   await testRenderCoreRejects();
   await testRenderCoreDecodesHeightBins();
+  await testRenderCoreChunkUrlsUseWorldChunkFile();
   await testThreeSdkRejectsTruncatedHeightBin();
 };
 
