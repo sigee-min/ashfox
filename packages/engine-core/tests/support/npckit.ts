@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+
+import {
+  type AshfoxCrowdMeta,
+  type AshfoxTemplate,
+  type AshfoxWorldNpcKit,
+  type AshfoxWorldNpcLoader,
+} from '../../../../library/sdk/three/adapters/v185';
+import { worldNpcFile } from '../../../../library/sdk/spec/worldManifest';
+
+/** BAT rows per clip in the synthetic kit; clip `startRow` is its index times this. */
+export const NPC_CLIP_ROWS = 2;
+/** Clip rows in bake order, matching the canonical showcase humanoid clip set. */
+export const NPC_CLIP_ORDER = ['idle', 'walk', 'sit', 'work'] as const;
+
+const npcCrowdMeta = (): Omit<AshfoxCrowdMeta, 'texture' | 'meta'> => ({
+  boneCount: 1,
+  texelsPerBone: 3,
+  width: 3,
+  height: NPC_CLIP_ORDER.length * NPC_CLIP_ROWS,
+  fps: 15,
+  format: 'rgba16f',
+  clips: Object.fromEntries(
+    NPC_CLIP_ORDER.map((name, id) => [
+      name,
+      {
+        id,
+        startRow: id * NPC_CLIP_ROWS,
+        frameCount: NPC_CLIP_ROWS,
+        durationSeconds: NPC_CLIP_ROWS / 15,
+        loop: 'loop',
+      },
+    ]),
+  ),
+});
+
+/** A one-bone skinned humanoid stand-in: one skinned mesh, so one crowd draw call. */
+export const syntheticNpcTemplate = (): AshfoxTemplate => {
+  const geometry = new THREE.BoxGeometry(0.5, 1.8, 0.3);
+  const vertices = geometry.getAttribute('position').count;
+  geometry.setAttribute(
+    'skinIndex',
+    new THREE.Uint16BufferAttribute(new Uint16Array(vertices * 4), 4),
+  );
+  const weights = new Float32Array(vertices * 4);
+  for (let i = 0; i < vertices; i += 1) weights[i * 4] = 1;
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+  const bone = new THREE.Bone();
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshLambertMaterial());
+  mesh.add(bone);
+  mesh.bind(new THREE.Skeleton([bone]));
+  const scene = new THREE.Group();
+  scene.add(mesh);
+  return { scene, animations: [] };
+};
+
+/** Loaded kit for `archetypes` that counts how often the controller releases it. */
+export const syntheticNpcKit = (
+  archetypes: readonly string[],
+): { readonly kit: AshfoxWorldNpcKit; readonly releases: () => number } => {
+  let released = 0;
+  const kit: AshfoxWorldNpcKit = {
+    archetypes: new Map(
+      archetypes.map((a) => {
+        const crowd: AshfoxCrowdMeta = { ...npcCrowdMeta(), texture: worldNpcFile(a, 'bat') };
+        const batWords = new Uint16Array(crowd.width * crowd.height * 4);
+        return [a, { template: syntheticNpcTemplate(), crowd, batWords }];
+      }),
+    ),
+    release: () => {
+      released += 1;
+    },
+  };
+  return { kit, releases: () => released };
+};
+
+/** Serves synthetic `npcs/` sidecars; `drop` names manifest-relative paths that 404. */
+export const syntheticNpcLoader = (
+  drop: ReadonlySet<string> = new Set(),
+): { readonly loader: AshfoxWorldNpcLoader; readonly held: () => number } => {
+  let held = 0;
+  const bytes = (path: string): ArrayBuffer | string | undefined => {
+    const archetype = path.replace(/^npcs\//, '').replace(/\..*$/, '');
+    if (drop.has(path)) return undefined;
+    if (path === worldNpcFile(archetype, 'batMeta')) return JSON.stringify(npcCrowdMeta());
+    if (path === worldNpcFile(archetype, 'bat')) return new ArrayBuffer(3 * 8 * 8);
+    return undefined;
+  };
+  const loader: AshfoxWorldNpcLoader = {
+    resolve: (path) => path,
+    fetchFn: async (input) => {
+      const body = bytes(String(input));
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
+    },
+    acquire: async () => {
+      held += 1;
+      return syntheticNpcTemplate();
+    },
+    release: () => {
+      held -= 1;
+    },
+  };
+  return { loader, held: () => held };
+};

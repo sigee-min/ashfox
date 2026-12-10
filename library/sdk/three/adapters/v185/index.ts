@@ -26,6 +26,8 @@ export * from '../../core/worldCloudLut';
 export * from '../../core/worldFlora';
 export * from '../../core/worldLife';
 export * from '../../core/worldLifeCast';
+export * from '../../core/worldLifeNpcs';
+export * from '../../core/worldLifeWalk';
 export * from '../../core/worldLights';
 export * from '../../core/worldPost';
 export * from '../../core/worldQuery';

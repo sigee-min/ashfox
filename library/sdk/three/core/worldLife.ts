@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { LifeCast } from './worldLifeCast';
+import { LifeNpcs, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import {
-  LifeCast,
   LifeWalker,
   lifeHash,
   type AshfoxWorldLifeAgent,
@@ -8,7 +9,7 @@ import {
   type LifeFrame,
   type LifeGroundPoint,
   type LifeVector,
-} from './worldLifeCast';
+} from './worldLifeWalk';
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
 import { WORLD_TIME_STAGES } from '../../spec/worldManifest';
 
@@ -36,8 +37,12 @@ export interface AshfoxWorldLifeMeta {
   readonly residents: readonly {
     readonly id: string;
     readonly trade: string;
+    /** Showcase humanoid archetype, listed in `archetypes`. */
+    readonly archetype: string;
     readonly loops: readonly AshfoxWorldLifeLoop[];
   }[];
+  /** Sorted unique archetypes the residents use; each ships `npcs/<archetype>.*` sidecars. */
+  readonly archetypes: readonly string[];
   readonly animals: readonly {
     readonly id: string;
     readonly species: string;
@@ -48,8 +53,13 @@ export interface AshfoxWorldLifeMeta {
 }
 
 export interface AshfoxWorldLifeOptions {
-  /** Draws simple voxel people and animals; turn off to place your own models on `agents`. */
+  /** Draws residents and animals; turn off to place your own models on `agents`. */
   readonly proxies?: boolean;
+  /**
+   * Loaded `npcs/<archetype>.*` sidecars (see `loadWorldNpcKit`). Required whenever `proxies`
+   * draws residents; the controller owns it from here and releases it on `dispose()`.
+   */
+  readonly npcs?: AshfoxWorldNpcKit;
   /** Metres from the viewer beyond which proxies are not drawn. */
   readonly viewRadius?: number;
   /** Smoke puffs alive in each plume. */
@@ -331,6 +341,21 @@ function easeLifeUniforms(
   wind.value.y += (breeze.z - wind.value.y) * windBlend;
 }
 
+/** Residents render only as loaded showcase archetypes; a world with residents and no kit fails. */
+function createLifeNpcs(
+  residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
+  kit: AshfoxWorldNpcKit | undefined,
+): LifeNpcs | undefined {
+  if (residents.length === 0) return undefined;
+  if (!kit) throw new Error('Ashfox world life has residents but no loaded NPC archetypes');
+  try {
+    return new LifeNpcs(residents, kit);
+  } catch (err) {
+    kit.release();
+    throw err;
+  }
+}
+
 /**
  * Brings a world's `worldState.life` to life under `root`: chimney smoke, circling birds, and
  * residents and animals walking their compiled routes. Smoke and birds move entirely on the GPU and
@@ -356,15 +381,20 @@ export function createWorldLifeController(
     drifting.push(createLifeSmoke(life.smoke, count, uniforms));
   }
   if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));
-  const agents = [
-    ...(life?.residents ?? []).map((r) => new LifeWalker(r.id, r.trade, r.loops)),
-    ...(life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops)),
-  ];
-  const cast = proxies && agents.length > 0 ? new LifeCast(agents) : undefined;
+  const residents = (life?.residents ?? []).map((r) => ({
+    walker: new LifeWalker(r.id, r.trade, r.loops),
+    archetype: r.archetype,
+  }));
+  const animals = (life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops));
+  const agents = [...residents.map((r) => r.walker), ...animals];
+  const npcs = proxies ? createLifeNpcs(residents, options.npcs) : undefined;
+  if (!npcs) options.npcs?.release();
+  const cast = proxies && animals.length > 0 ? new LifeCast(animals) : undefined;
   const vehicles = proxies && life?.vehicles?.length ? new LifeVehicles(life.vehicles) : undefined;
   for (const mesh of [...drifting, ...(cast?.meshes ?? []), ...(vehicles?.meshes ?? [])]) {
     group.add(mesh);
   }
+  if (npcs) group.add(npcs.group);
   root.add(group);
   const frame: LifeFrame = { dt: 0, stage: '', snap: true };
   let isDisposed = false;
@@ -382,7 +412,8 @@ export function createWorldLifeController(
       easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
       for (let i = 0; i < agents.length; i += 1) agents[i]!.step(frame);
       const lanternLevel = timeStage === 'night' ? 1 : timeStage === 'golden_hour' ? 0.65 : 0;
-      cast?.draw(uniforms.time.value, viewer, viewRadius, lanternLevel);
+      cast?.draw(uniforms.time.value, viewer, viewRadius);
+      npcs?.draw(step, viewer, viewRadius, lanternLevel);
       vehicles?.draw(step, timeStage, viewer, viewRadius, lanternLevel);
       frame.snap = false;
     },
@@ -394,6 +425,7 @@ export function createWorldLifeController(
         (mesh.material as THREE.ShaderMaterial).dispose();
       }
       cast?.dispose();
+      npcs?.dispose();
       vehicles?.dispose();
       group.removeFromParent();
       group.clear();

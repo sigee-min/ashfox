@@ -258,8 +258,13 @@ export interface WorldRegionSpec {
   readonly ruggedness: number;
 }
 
-/** A world `import "<relative structure path>" as <alias>;` consumed by settlement `buildings`. */
-export interface WorldStructureImport {
+/**
+ * A world `import "<relative path>" as <alias>;`. `structure` imports feed settlement `buildings`,
+ * streetwalls and stamp kits; `model` imports (only from `assets/models/`) provide the humanoid
+ * archetypes residents need, matched by the imported model's unit id.
+ */
+export interface WorldEntryImport {
+  readonly kind: 'structure' | 'model';
   readonly alias: string;
   readonly path: string;
   readonly span: SourceSpan;
@@ -479,7 +484,7 @@ export interface WorldSourceUnit {
   readonly id: string;
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
-  readonly structureImports: readonly WorldStructureImport[];
+  readonly entryImports: readonly WorldEntryImport[];
   readonly terrain: WorldTerrainSpec;
   readonly look: WorldLookSpec;
   readonly regions: readonly WorldRegionSpec[];

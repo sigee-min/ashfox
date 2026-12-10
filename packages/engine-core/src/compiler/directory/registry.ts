@@ -10,7 +10,7 @@ import {
   type RawDeclaredOutput,
 } from '../../project/directory/declarations';
 import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
-import type { DirectoryFile } from '../../project/directory/contract';
+import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import { parseVfxSource } from '../../project/vfx/source';
@@ -89,6 +89,7 @@ type Files = ReadonlyMap<string, DirectoryFile>;
 type PreparedSound = ReturnType<typeof prepareDirectorySound>;
 
 interface DomainCompileContext {
+  readonly packages: DirectoryWorkspace['packages'];
   readonly filesByPath: Files;
   readonly cache?: DirectoryWorkspaceCache;
   readonly evaluateStructureAudit: StructureAuditEvaluator;
@@ -149,12 +150,14 @@ const prepareSoundEntries = (
 export const createDomainCompileContext = (
   entries: readonly DirectoryEntry[],
   kinds: ReadonlyMap<string, string | undefined>,
+  packages: DirectoryWorkspace['packages'],
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   nonModelPaths: Set<string>,
   cache?: DirectoryWorkspaceCache,
   settings?: AshfoxSettingsOverride,
 ): DomainCompileContext => ({
+  packages,
   filesByPath,
   cache,
   evaluateStructureAudit,
@@ -295,7 +298,7 @@ const compileWorldDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
-  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path, ctx.settings);
+  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path, ctx.packages, ctx.settings);
   return {
     ok: true,
     id: compiled.world.id,

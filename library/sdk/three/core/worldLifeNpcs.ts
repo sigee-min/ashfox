@@ -1,0 +1,246 @@
+import * as THREE from 'three';
+import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
+import type { AshfoxTemplate } from './assets';
+import { createCrowdGroup } from './crowd';
+import type { AshfoxCrowdHandle, AshfoxCrowdMeta } from './types';
+import { lifeHash, lifeWithinReach, type LifeGroundPoint, type LifeWalker } from './worldLifeWalk';
+
+/** Canonical clip set every showcase humanoid archetype bakes; index order is the clip code. */
+const NPC_CLIPS = ['idle', 'walk', 'sit', 'work'] as const;
+const NPC_WORK = new Set(['browse', 'chores', 'draw_water', 'forage', 'smith', 'tend_field']);
+/** Lantern held in the right hand, in the resident's local frame. */
+const NPC_LANTERN_OFFSET = new THREE.Vector3(0.3, 0.92, 0.18);
+
+/** One loaded showcase humanoid archetype: its template GLB and its baked crowd BAT. */
+export interface AshfoxWorldNpcAsset {
+  readonly template: AshfoxTemplate;
+  readonly crowd: AshfoxCrowdMeta;
+  readonly batWords: Uint16Array;
+}
+
+/** The archetypes one world references; the life controller that receives it releases it. */
+export interface AshfoxWorldNpcKit {
+  readonly archetypes: ReadonlyMap<string, AshfoxWorldNpcAsset>;
+  release(): void;
+}
+
+/** How `npcs/<archetype>.*` sidecars are resolved, fetched and turned into templates. */
+export interface AshfoxWorldNpcLoader {
+  readonly resolve: (manifestRelPath: string) => string;
+  readonly fetchFn: typeof fetch;
+  readonly acquire: (url: string) => Promise<AshfoxTemplate>;
+  readonly release: (template: AshfoxTemplate, url: string) => void;
+}
+
+async function fetchNpcSidecar(
+  loader: AshfoxWorldNpcLoader,
+  archetype: string,
+  file: WorldNpcFileKind,
+): Promise<Response> {
+  const path = worldNpcFile(archetype, file);
+  const res = await loader.fetchFn(loader.resolve(path));
+  if (!res.ok) throw new Error(`Ashfox world NPC sidecar ${path} is missing (HTTP ${res.status})`);
+  return res;
+}
+
+async function loadNpcAsset(
+  loader: AshfoxWorldNpcLoader,
+  archetype: string,
+): Promise<AshfoxWorldNpcAsset & { readonly url: string }> {
+  const [metaRes, batRes] = await Promise.all([
+    fetchNpcSidecar(loader, archetype, 'batMeta'),
+    fetchNpcSidecar(loader, archetype, 'bat'),
+  ]);
+  const meta = (await metaRes.json()) as Omit<AshfoxCrowdMeta, 'texture' | 'meta'>;
+  const missing = NPC_CLIPS.find((clip) => !meta.clips?.[clip]);
+  if (missing) throw new Error(`Ashfox world NPC ${archetype} BAT has no "${missing}" clip`);
+  const crowd: AshfoxCrowdMeta = {
+    ...meta,
+    texture: worldNpcFile(archetype, 'bat'),
+    meta: worldNpcFile(archetype, 'batMeta'),
+  };
+  const batWords = new Uint16Array(await batRes.arrayBuffer());
+  const url = loader.resolve(worldNpcFile(archetype, 'glb'));
+  return { template: await loader.acquire(url), crowd, batWords, url };
+}
+
+/**
+ * Loads every archetype a world's `worldState.life.archetypes` lists. A missing sidecar or clip
+ * fails the whole load closed, after returning whatever templates were already acquired.
+ */
+export async function loadWorldNpcKit(
+  archetypes: readonly string[],
+  loader: AshfoxWorldNpcLoader,
+): Promise<AshfoxWorldNpcKit> {
+  const settled = await Promise.allSettled(archetypes.map((a) => loadNpcAsset(loader, a)));
+  const loaded = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+  let isReleased = false;
+  const release = (): void => {
+    if (isReleased) return;
+    isReleased = true;
+    for (const asset of loaded) loader.release(asset.template, asset.url);
+  };
+  const failure = settled.find((s): s is PromiseRejectedResult => s.status === 'rejected');
+  if (failure) {
+    release();
+    throw failure.reason;
+  }
+  return { archetypes: new Map(archetypes.map((a, i) => [a, loaded[i]!])), release };
+}
+
+/** BAT clip code for what a resident is doing right now. */
+function npcClipOf(w: LifeWalker): number {
+  if (w.sit > 0.5) return 2;
+  if (w.activity === 'walk') return 1;
+  return NPC_WORK.has(w.activity) ? 3 : 0;
+}
+
+const NPC_SCRATCH = {
+  matrix: new THREE.Matrix4(),
+  turn: new THREE.Quaternion(),
+  scale: new THREE.Vector3(),
+  up: new THREE.Vector3(0, 1, 0),
+};
+
+/** All residents of one archetype share one BAT crowd: no per-resident clone or mixer. */
+class NpcTroupe {
+  readonly handle: AshfoxCrowdHandle;
+  private readonly clips: Int8Array;
+
+  constructor(
+    archetype: string,
+    asset: AshfoxWorldNpcAsset,
+    readonly walkers: readonly LifeWalker[],
+    parent: THREE.Object3D,
+  ) {
+    const { template, crowd, batWords } = asset;
+    this.handle = createCrowdGroup(
+      `life_${archetype}`,
+      template,
+      crowd,
+      batWords,
+      walkers.length,
+      parent,
+      { defaultClip: 'idle' },
+    );
+    this.handle.root.userData.ashfoxRole = 'life_npc';
+    for (const mesh of this.handle.meshes) {
+      Object.assign(mesh.userData, { ashfoxRole: 'life_npc', ashfoxCastShadow: true });
+      mesh.raycast = () => {};
+    }
+    walkers.forEach((w, i) => {
+      const shade = (n: number): number => 0.84 + lifeHash(w.id, n) * 0.16;
+      this.handle.setInstanceColor(i, shade(3), shade(4), shade(5));
+    });
+    this.clips = new Int8Array(walkers.length).fill(-1);
+  }
+
+  /** Poses every resident; whoever is indoors or out of reach collapses to scale 0. */
+  draw(dt: number, viewer: LifeGroundPoint | undefined, reach: number): boolean {
+    const s = NPC_SCRATCH;
+    let isAnyoneOut = false;
+    for (let i = 0; i < this.walkers.length; i += 1) {
+      const w = this.walkers[i]!;
+      const size = lifeWithinReach(w, viewer, reach) ? w.shown : 0;
+      if (size > 0) isAnyoneOut = true;
+      s.turn.setFromAxisAngle(s.up, w.heading);
+      s.scale.setScalar(size);
+      this.handle.setMatrix(i, s.matrix.compose(w.visualPosition, s.turn, s.scale));
+      const clip = npcClipOf(w);
+      if (clip === this.clips[i]) continue;
+      this.clips[i] = clip;
+      this.handle.play(i, NPC_CLIPS[clip]!, { phase: lifeHash(w.id, 7) * 2 });
+    }
+    this.handle.root.visible = isAnyoneOut;
+    this.handle.update(dt);
+    return isAnyoneOut;
+  }
+}
+
+/** Warm handheld lanterns for medieval night walkers, pooled in one instanced draw. */
+function createNpcLanterns(capacity: number): THREE.InstancedMesh {
+  const geometry = new THREE.BoxGeometry(0.12, 0.16, 0.12);
+  const glow = new THREE.Color(2.2, 1.35, 0.42);
+  const material = new THREE.MeshBasicMaterial({ color: glow, toneMapped: false });
+  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, capacity));
+  mesh.name = 'ashfoxWorldLife_lanterns';
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.userData.ashfoxCastShadow = false;
+  mesh.raycast = () => {};
+  mesh.count = 0;
+  return mesh;
+}
+
+/** Every world resident as a skinned, textured showcase humanoid driven by its `LifeWalker`. */
+export class LifeNpcs {
+  readonly group = new THREE.Group();
+  private readonly troupes: readonly NpcTroupe[];
+  private readonly lanterns: THREE.InstancedMesh;
+  private readonly lanternCarriers: readonly LifeWalker[];
+  private readonly lanternPos = new THREE.Vector3();
+
+  constructor(
+    residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
+    private readonly kit: AshfoxWorldNpcKit,
+  ) {
+    this.group.name = 'ashfoxWorldLife_npcs';
+    const archetypes = [...new Set(residents.map((r) => r.archetype))].sort();
+    const missing = archetypes.find((a) => !kit.archetypes.has(a));
+    if (missing) throw new Error(`Ashfox world NPC archetype "${missing}" is not loaded`);
+    const troupes: NpcTroupe[] = [];
+    try {
+      for (const a of archetypes) {
+        const walkers = residents.filter((r) => r.archetype === a).map((r) => r.walker);
+        troupes.push(new NpcTroupe(a, kit.archetypes.get(a)!, walkers, this.group));
+      }
+    } catch (err) {
+      for (const troupe of troupes) troupe.handle.dispose();
+      throw err;
+    }
+    this.troupes = troupes;
+    this.lanternCarriers = residents
+      .filter((r) => !r.archetype.startsWith('npc_commuter'))
+      .map((r) => r.walker);
+    this.lanterns = createNpcLanterns(this.lanternCarriers.length);
+    this.group.add(this.lanterns);
+  }
+
+  /** Draw calls the residents cost: one per crowd mesh, plus the pooled lanterns. */
+  get drawCalls(): number {
+    return this.troupes.reduce((n, t) => n + t.handle.drawCalls, 0) + 1;
+  }
+
+  draw(dt: number, viewer: LifeGroundPoint | undefined, reach: number, lanternLevel: number): void {
+    for (let i = 0; i < this.troupes.length; i += 1) this.troupes[i]!.draw(dt, viewer, reach);
+    this.drawLanterns(viewer, reach, lanternLevel);
+  }
+
+  private drawLanterns(viewer: LifeGroundPoint | undefined, reach: number, level: number): void {
+    const s = NPC_SCRATCH;
+    let lit = 0;
+    for (let i = 0; level > 0.5 && i < this.lanternCarriers.length; i += 1) {
+      const w = this.lanternCarriers[i]!;
+      const isCarried = w.role === 'guard' || level > 0.85 || (i & 1) === 0;
+      if (!isCarried || w.shown <= 0 || w.sit > 0.5 || !lifeWithinReach(w, viewer, reach)) continue;
+      s.turn.setFromAxisAngle(s.up, w.heading);
+      this.lanternPos.copy(NPC_LANTERN_OFFSET).applyQuaternion(s.turn).add(w.visualPosition);
+      s.scale.setScalar(w.shown);
+      this.lanterns.setMatrixAt(lit, s.matrix.compose(this.lanternPos, s.turn, s.scale));
+      lit += 1;
+    }
+    this.lanterns.count = lit;
+    this.lanterns.visible = lit > 0;
+    this.lanterns.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const troupe of this.troupes) troupe.handle.dispose();
+    this.lanterns.geometry.dispose();
+    (this.lanterns.material as THREE.Material).dispose();
+    this.lanterns.dispose();
+    this.kit.release();
+    this.group.removeFromParent();
+    this.group.clear();
+  }
+}

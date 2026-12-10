@@ -16,6 +16,7 @@ import {
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
+import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
 import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
@@ -55,6 +56,7 @@ function createWorldHandle(
   horizonUrl: string,
   canopyTpl: AshfoxTemplate | undefined,
   canopyUrl: string | undefined,
+  npcs: AshfoxWorldNpcKit | undefined,
   streamSidecars: boolean,
   worldOpts: AshfoxWorldLoadOptions | undefined,
   runtimeRenderer: THREE.WebGLRenderer | undefined,
@@ -90,7 +92,7 @@ function createWorldHandle(
     root.add(canopy);
   }
   parent.add(root);
-  const life = createWorldLifeController(root, manifest.worldState?.life);
+  const life = createWorldLifeController(root, manifest.worldState?.life, { npcs });
   const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
   bindWorldRootPom(root, root);
 
@@ -471,6 +473,27 @@ function createWorldHandle(
   };
 }
 
+/** Loads the `npcs/<archetype>.*` sidecars the world's residents render as, failing closed. */
+async function loadWorldNpcs(
+  manifest: AshfoxWorldManifest,
+  worldUrl: string | undefined,
+  templates: AshfoxTemplateCache,
+  fetchFn: typeof fetch | undefined,
+): Promise<AshfoxWorldNpcKit | undefined> {
+  const life = manifest.worldState?.life;
+  if (!life?.residents.length) return undefined;
+  if (!fetchFn) throw new Error('Missing fetchFn to load world NPC sidecars');
+  return loadWorldNpcKit(life.archetypes, {
+    resolve: (path) => resolveRelUrl(path, worldUrl),
+    fetchFn,
+    acquire: (url) => templates.acquire(url),
+    release: (template, url) => {
+      templates.release(template);
+      templates.invalidate(url);
+    },
+  });
+}
+
 export function createWorldLoader(
   opts: {
     readonly scene: THREE.Scene;
@@ -514,11 +537,13 @@ export function createWorldLoader(
     const horizonUrl = resolveRelUrl(worldManifest.horizonFile, worldUrl);
     const horizonTpl = await templates.acquire(horizonUrl);
     let canopyTpl: AshfoxTemplate | undefined;
+    let npcs: AshfoxWorldNpcKit | undefined;
     const canopyUrl = worldManifest.canopyFile
       ? resolveRelUrl(worldManifest.canopyFile, worldUrl)
       : undefined;
     try {
       if (canopyUrl) canopyTpl = await templates.acquire(canopyUrl);
+      npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, fetchFn);
       if (isDisposed()) throw new Error('Ashfox runtime disposed');
       const handle = createWorldHandle(
         worldManifest,
@@ -531,6 +556,7 @@ export function createWorldLoader(
         horizonUrl,
         canopyTpl,
         canopyUrl,
+        npcs,
         worldOpts?.streamSidecars !== false,
         worldOpts,
         opts.renderer,
@@ -540,6 +566,7 @@ export function createWorldLoader(
       worlds.add(handle);
       return handle;
     } catch (err) {
+      npcs?.release();
       templates.release(horizonTpl);
       templates.invalidate(horizonUrl);
       if (canopyTpl) {

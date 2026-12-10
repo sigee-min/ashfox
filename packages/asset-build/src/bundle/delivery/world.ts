@@ -1,15 +1,35 @@
+import { worldNpcFile, type WorldNpcFileKind } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../contract';
 import type {
   DeliveryArtifacts,
+  DeliveryCompileContext,
   DeliveryTarget,
   ProductByKind,
   ProductDeliveryStrategy,
 } from './contract';
 
+const NPC_FILE_KINDS: readonly WorldNpcFileKind[] = ['glb', 'bat', 'batMeta'];
+
+/** Every archetype the residents reference ships its GLB and BAT sidecars, or the target fails. */
+const collectWorldNpcArtifacts = (
+  product: ProductByKind['world'],
+  context: DeliveryCompileContext,
+): readonly Artifact[] => {
+  const byPath = new Map((context.worldNpcs ?? []).map((f) => [f.path, f]));
+  return (product.world.worldState.life?.archetypes ?? []).flatMap((archetype) =>
+    NPC_FILE_KINDS.map((kind) => {
+      const file = byPath.get(worldNpcFile(archetype, kind));
+      if (!file) throw new BuildFailure('export.world-npc', worldNpcFile(archetype, kind));
+      return file;
+    }),
+  );
+};
+
 const compileWorldArtifacts = (
   target: DeliveryTarget,
   product: ProductByKind['world'],
+  context: DeliveryCompileContext,
 ): DeliveryArtifacts => {
   if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
   const { bundle } = product;
@@ -32,6 +52,7 @@ const compileWorldArtifacts = (
       files.push({ path: chunk.subBinPath, bytes: chunk.subBinBytes });
     }
   }
+  files.push(...collectWorldNpcArtifacts(product, context));
   return { files };
 };
 

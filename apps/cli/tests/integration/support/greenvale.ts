@@ -152,14 +152,14 @@ export const isPngBytes = (bytes: Buffer): boolean =>
   bytes[3] === 0x47;
 
 export const verifyWorldServerStructures = async (worldPath: string): Promise<void> => {
-  const prepared = prepare(sealObservation({ file: worldPath }));
+  const snapshot = sealObservation({ file: worldPath });
+  const prepared = prepare(snapshot);
   assert.equal(prepared.product?.kind, 'world');
-  const server = await startWorldAssetServer(
-    prepared.product.world,
-    prepared.product.bundle,
-    prepared.product.sourcePath,
-    prepared.files,
-  );
+  const server = await startWorldAssetServer(prepared.product.world, prepared.product.bundle, {
+    sourcePath: prepared.product.sourcePath,
+    files: prepared.files,
+    workspace: snapshot.config,
+  });
   try {
     assert.ok(server.structures.tavern, 'expected settlement structure URL for tavern');
     const manifestUrl = new URL(server.manifestUrl);

@@ -12,6 +12,7 @@ import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world
 import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { srgb, toLinear } from '../../src/textures/colorSpace';
+import { syntheticNpcKit } from '../support/npckit';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
@@ -20,6 +21,7 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
     {
       id: 'commuter_1',
       trade: 'commuter',
+      archetype: 'npc_commuter_suit',
       loops: [
         {
           stages: ['dawn', 'noon', 'golden_hour', 'night'],
@@ -35,6 +37,7 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
   ],
   animals: [],
   flocks: [],
+  archetypes: ['npc_commuter_suit'],
   vehicles: [
     {
       id: 'veh_1',
@@ -77,7 +80,9 @@ const MODERN_LIFE: AshfoxWorldLifeMeta = {
 
 const testVehicleAnimationAndHeadlights = (): void => {
   const root = new THREE.Group();
-  const life = createWorldLifeController(root, MODERN_LIFE);
+  const life = createWorldLifeController(root, MODERN_LIFE, {
+    npcs: syntheticNpcKit(MODERN_LIFE.archetypes).kit,
+  });
   const sedanMesh = life.group.getObjectByName('ashfoxWorldVehicles_sedan');
   const taxiMesh = life.group.getObjectByName('ashfoxWorldVehicles_taxi');
   const vanMesh = life.group.getObjectByName('ashfoxWorldVehicles_van');
@@ -96,11 +101,11 @@ const testVehicleAnimationAndHeadlights = (): void => {
   assert.ok(p0.distanceTo(p1) > 4, 'animated vehicle moves smoothly along lane');
   assert.equal(sedanMesh.visible, true, 'vehicle visible during active stage');
 
-  // Verify commuter carries no medieval night lantern (stride.w === 0 at night).
-  const personMesh = life.group.getObjectByName('ashfoxWorldLife_person');
-  assert.ok(personMesh instanceof THREE.InstancedMesh, 'commuter mesh created');
-  const strideAttr = personMesh.geometry.getAttribute('aStride');
-  assert.equal(strideAttr.getW(0), 0, 'modern commuter does not carry medieval lantern at night');
+  // Commuters render as their BAT crowd and never carry a medieval night lantern.
+  assert.ok(life.group.getObjectByName('life_npc_commuter_suit_crowd'), 'commuter crowd created');
+  const lanterns = life.group.getObjectByName('ashfoxWorldLife_lanterns');
+  assert.ok(lanterns instanceof THREE.InstancedMesh);
+  assert.equal(lanterns.count, 0, 'modern commuter does not carry medieval lantern at night');
 
   life.dispose();
   assert.equal(root.children.length, 0, 'life group removed on dispose');
@@ -171,6 +176,11 @@ const testMetroCrossingCompilation = (): void => {
     life.residents.every((r) => r.trade === 'commuter'),
     'all modern_urban residents have commuter trade',
   );
+  assert.deepEqual(
+    life.archetypes,
+    ['npc_commuter_casual', 'npc_commuter_coat', 'npc_commuter_suit'],
+    'commuters render as the imported commuter archetypes',
+  );
   assert.ok((life.vehicles?.length ?? 0) > 0, 'metro_crossing compiles arterial lane vehicles');
   assert.ok(
     crossing?.village?.props.some((p) => p.kind === 'parked_vehicle'),
@@ -193,6 +203,7 @@ const decomposeInstance = (
 const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
   smoke: [],
   residents: [],
+  archetypes: [],
   animals: [],
   flocks: [],
   vehicles: [

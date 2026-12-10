@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import * as THREE from 'three';
 
+import { WORLD_NPC_ARCHETYPES } from '../../../../library/sdk/spec/worldManifest';
 import {
   createWorldLifeController,
+  loadWorldNpcKit,
   type AshfoxWorldLifeMeta,
+  type AshfoxWorldLifeOptions,
 } from '../../../../library/sdk/three/adapters/v185';
+import {
+  NPC_CLIP_ORDER,
+  NPC_CLIP_ROWS,
+  syntheticNpcKit,
+  syntheticNpcLoader,
+} from '../support/npckit';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const CHIMNEY = { dawn: 1, noon: 0.4, golden_hour: 0.9, night: 0.8 };
@@ -18,6 +29,7 @@ const LIFE: AshfoxWorldLifeMeta = {
     {
       id: 'miller',
       trade: 'farmer',
+      archetype: 'npc_farmer',
       loops: [
         {
           stages: ['noon'],
@@ -62,6 +74,7 @@ const LIFE: AshfoxWorldLifeMeta = {
     },
   ],
   flocks: [{ id: 'crows', center: [0, 40, 0], radius: 12, count: 7, stages: ['noon'] }],
+  archetypes: ['npc_farmer'],
 };
 
 const meshOf = (group: THREE.Group, name: string): THREE.Mesh => {
@@ -73,6 +86,29 @@ const uniformsOf = (mesh: THREE.Mesh): Record<string, THREE.IUniform> => {
   assert.ok(mesh.material instanceof THREE.ShaderMaterial);
   return mesh.material.uniforms;
 };
+/** The one crowd draw all residents of `archetype` share. */
+const crowdOf = (group: THREE.Group, archetype: string): THREE.InstancedMesh => {
+  const root = group.getObjectByName(`life_${archetype}_crowd`);
+  const mesh = root?.children.find((c) => c instanceof THREE.InstancedMesh);
+  assert.ok(mesh instanceof THREE.InstancedMesh, `${archetype} residents share one crowd`);
+  return mesh;
+};
+const clipOf = (crowd: THREE.InstancedMesh, i: number): string =>
+  NPC_CLIP_ORDER[crowd.geometry.getAttribute('aBatClip').getX(i) / NPC_CLIP_ROWS]!;
+const drawCallsOf = (group: THREE.Group): number => {
+  let calls = 0;
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) calls += 1;
+  });
+  return calls;
+};
+/** Controller over `life` with a synthetic kit holding exactly its archetypes. */
+const lifeOf = (
+  life: AshfoxWorldLifeMeta,
+  options: AshfoxWorldLifeOptions = {},
+  root = new THREE.Group(),
+): ReturnType<typeof createWorldLifeController> =>
+  createWorldLifeController(root, life, { ...options, npcs: syntheticNpcKit(life.archetypes).kit });
 const run = (
   life: ReturnType<typeof createWorldLifeController>,
   s: number,
@@ -82,7 +118,7 @@ const run = (
 };
 
 const testSmokeFollowsHourAndWind = (): void => {
-  const life = createWorldLifeController(new THREE.Group(), LIFE, { puffs: 10 });
+  const life = lifeOf(LIFE, { puffs: 10 });
   const smoke = meshOf(life.group, 'ashfoxWorldSmoke');
   const geometry = smoke.geometry as THREE.InstancedBufferGeometry;
   assert.equal(geometry.instanceCount, 20, 'ten puffs over each chimney');
@@ -112,7 +148,7 @@ const testSmokeFollowsHourAndWind = (): void => {
 };
 
 const testResidentKeepsTheirDay = (): void => {
-  const life = createWorldLifeController(new THREE.Group(), LIFE);
+  const life = lifeOf(LIFE);
   const miller = life.agents.find((a) => a.id === 'miller')!;
   const { position } = miller;
   life.update(0, 'noon');
@@ -138,9 +174,9 @@ const testResidentKeepsTheirDay = (): void => {
 };
 
 const testChangeOfRouteIsNeverSeen = (): void => {
-  const life = createWorldLifeController(new THREE.Group(), LIFE);
+  const life = lifeOf(LIFE);
   life.update(0, 'noon');
-  const body = meshOf(life.group, 'ashfoxWorldLife_person') as THREE.InstancedMesh;
+  const body = crowdOf(life.group, 'npc_farmer');
   const miller = life.agents[0]!;
   while (!miller.present || miller.activity !== 'walk') life.update(0.05, 'noon');
   run(life, 0.5, 'noon');
@@ -158,19 +194,38 @@ const testChangeOfRouteIsNeverSeen = (): void => {
   life.dispose();
 };
 
+const testResidentClipsFollowActivity = (): void => {
+  const life = lifeOf(LIFE);
+  const body = crowdOf(life.group, 'npc_farmer');
+  const miller = life.agents[0]!;
+  const played = new Set<string>();
+  for (let i = 0; i < 1200; i += 1) {
+    life.update(0.05, 'noon');
+    const clip = clipOf(body, 0);
+    played.add(clip);
+    if (miller.activity === 'walk') assert.equal(clip, 'walk', 'walking plays the walk clip');
+    if (miller.activity === 'tend_field') assert.equal(clip, 'work', 'field work plays work');
+  }
+  assert.deepEqual([...played].sort(), ['idle', 'walk', 'work']);
+  life.dispose();
+};
+
 const testProxiesAreOptionalAndCulled = (): void => {
-  const quiet = createWorldLifeController(new THREE.Group(), LIFE, { proxies: false });
+  const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
+  const quiet = createWorldLifeController(new THREE.Group(), LIFE, { proxies: false, npcs: kit });
   quiet.update(0.016, 'noon');
   assert.equal(quiet.agents.length, 2, 'routes still run for the game to use');
-  assert.equal(quiet.group.getObjectByName('ashfoxWorldLife_person'), undefined);
+  assert.equal(quiet.group.getObjectByName('ashfoxWorldLife_npcs'), undefined);
+  assert.equal(releases(), 1, 'an unused kit is released at once');
   quiet.dispose();
 
-  const life = createWorldLifeController(new THREE.Group(), LIFE, { viewRadius: 30 });
+  const life = lifeOf(LIFE, { viewRadius: 30 });
   const hen = meshOf(life.group, 'ashfoxWorldLife_chicken');
   life.update(0.016, 'noon', undefined, { x: 10, z: 10 });
   assert.equal(hen.visible, true);
   life.update(0.016, 'noon', undefined, { x: 200, z: 10 });
   assert.equal(hen.visible, false, 'nobody is drawn beyond the view radius');
+  assert.equal(crowdOf(life.group, 'npc_farmer').parent!.visible, false);
   const picks = new THREE.Raycaster(new THREE.Vector3(0, 0, 5), new THREE.Vector3(0, 0, -1));
   assert.deepEqual(picks.intersectObject(life.group), [], 'smoke and birds never catch a click');
   life.dispose();
@@ -178,24 +233,20 @@ const testProxiesAreOptionalAndCulled = (): void => {
 
 const testDisposeLeavesNothing = (): void => {
   const root = new THREE.Group();
-  const life = createWorldLifeController(root, LIFE);
+  const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
+  const life = createWorldLifeController(root, LIFE, { npcs: kit });
   assert.equal(life.group.parent, root);
   const freed: string[] = [];
-  let expected = 0;
   const owned = new Set<THREE.BufferGeometry | THREE.Material>();
   life.group.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    owned.add(obj.geometry).add(obj.material);
+    if (obj instanceof THREE.Mesh) owned.add(obj.geometry).add(obj.material);
   });
-  for (const res of owned) {
-    expected += 1;
-    if (res instanceof THREE.Material) res.addEventListener('dispose', () => freed.push(res.uuid));
-    else res.addEventListener('dispose', () => freed.push(res.uuid));
-  }
+  for (const res of owned) res.addEventListener('dispose', () => freed.push(res.uuid));
   life.dispose();
   life.dispose();
   life.update(0.016, 'noon');
-  assert.equal(freed.length, expected, 'every buffer and program is released once');
+  assert.equal(freed.length, owned.size, 'every buffer and program is released once');
+  assert.equal(releases(), 1, 'the NPC kit goes back to its loader once');
   assert.deepEqual([root.children.length, life.group.children.length], [0, 0]);
 
   const empty = createWorldLifeController(root, undefined);
@@ -204,11 +255,70 @@ const testDisposeLeavesNothing = (): void => {
   empty.dispose();
 };
 
+const testResidentsFailClosed = (): void => {
+  const root = new THREE.Group();
+  assert.throws(() => createWorldLifeController(root, LIFE), /no loaded NPC archetypes/);
+  const { kit, releases } = syntheticNpcKit(['npc_guard']);
+  assert.throws(
+    () => createWorldLifeController(root, LIFE, { npcs: kit }),
+    /archetype "npc_farmer" is not loaded/,
+  );
+  assert.equal(releases(), 1, 'a rejected kit is still released');
+  assert.equal(root.children.length, 0, 'nothing half-built is left behind');
+};
+
+const testNpcSidecarsFailClosed = async (): Promise<void> => {
+  const broken = syntheticNpcLoader(new Set(['npcs/npc_guard.bat.json']));
+  await assert.rejects(
+    loadWorldNpcKit(['npc_farmer', 'npc_guard'], broken.loader),
+    /npcs\/npc_guard\.bat\.json is missing/,
+  );
+  assert.equal(broken.held(), 0, 'templates loaded before the failure are released');
+  const served = syntheticNpcLoader();
+  const kit = await loadWorldNpcKit(['npc_farmer', 'npc_guard'], served.loader);
+  assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer', 'npc_guard']);
+  assert.equal(served.held(), 2);
+  kit.release();
+  kit.release();
+  assert.equal(served.held(), 0, 'release is idempotent');
+};
+
+/** 24+ residents over every archetype stay one crowd draw per archetype plus the lanterns. */
+const testCrowdIsAFewDrawCalls = (): void => {
+  const [loop] = LIFE.residents[0]!.loops;
+  const residents = Array.from({ length: 32 }, (_, i) => ({
+    id: `r${i}`,
+    trade: 'villager',
+    archetype: WORLD_NPC_ARCHETYPES[i % WORLD_NPC_ARCHETYPES.length]!,
+    loops: [loop!],
+  }));
+  const life = lifeOf({ ...LIFE, animals: [], residents, archetypes: [...WORLD_NPC_ARCHETYPES] });
+  run(life, 2, 'noon');
+  assert.ok(drawCallsOf(life.group) <= 12, `${drawCallsOf(life.group)} draw calls`);
+  for (const a of WORLD_NPC_ARCHETYPES) assert.equal(crowdOf(life.group, a).count, 4);
+  life.dispose();
+};
+
+const BOX_MAN = /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent/;
+
+const testNoBoxManResidue = (): void => {
+  const sdk = path.resolve(__dirname, '../../../../library/sdk/three');
+  const files = (fs.readdirSync(sdk, { recursive: true }) as string[]).filter((f) =>
+    f.endsWith('.ts'),
+  );
+  for (const file of files) {
+    assert.doesNotMatch(fs.readFileSync(path.join(sdk, file), 'utf8'), BOX_MAN, file);
+  }
+  const life = lifeOf(LIFE);
+  assert.equal(life.group.getObjectByName('ashfoxWorldLife_person'), undefined);
+  life.dispose();
+};
+
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
 const testCompiledVillageMoves = (): void => {
   const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
-  const life = createWorldLifeController(new THREE.Group(), compiled!);
-  assert.ok(life.group.children.length <= 6, 'a whole village is a handful of draw calls');
+  const life = lifeOf(compiled!);
+  assert.ok(drawCallsOf(life.group) <= 12, 'a whole village is a handful of draw calls');
   const out = (stage: string): number => {
     run(life, 6, stage);
     assert.ok(life.agents.every((a) => a.position.toArray().every(Number.isFinite)));
@@ -218,30 +328,25 @@ const testCompiledVillageMoves = (): void => {
   assert.ok(counts.noon! > life.agents.length * 0.6, `noon is busy (${counts.noon})`);
   assert.ok(counts.night! < counts.noon! * 0.3, `night is quiet (${counts.night})`);
   assert.ok(counts.night! > 0, 'the watch is still out');
-  const person = meshOf(life.group, 'ashfoxWorldLife_person') as THREE.InstancedMesh;
-  assert.ok(person.geometry.getAttribute('aOutfit'), 'residents carry per-instance outfit tags');
-  assert.ok(person.geometry.getAttribute('aAccent'), 'residents carry secondary garment accents');
-  const stride = person.geometry.getAttribute('aStride');
-  assert.equal(stride.itemSize, 4, 'stride carries gait, amplitude, sit pose, and night lantern');
-  let nightLanterns = 0;
-  for (let i = 0; i < stride.count; i += 1) {
-    if (stride.getW(i) > 0.5) nightLanterns += 1;
-  }
-  assert.ok(nightLanterns > 0, 'night watch carries glowing handheld lanterns');
+  run(life, 1, 'night');
+  const lanterns = meshOf(life.group, 'ashfoxWorldLife_lanterns') as THREE.InstancedMesh;
+  assert.ok(lanterns.count > 0, 'night watch carries glowing handheld lanterns');
   life.dispose();
 };
 
-const testSeatedShadowsUseTheRenderedPose = (): void => {
+const testSeatedResidentPlaysSit = (): void => {
   const seat = [4, 10.5, 6] as const;
   const approach = [4, 10, 8] as const;
-  const life = createWorldLifeController(new THREE.Group(), {
+  const life = lifeOf({
     smoke: [],
     animals: [],
     flocks: [],
+    archetypes: ['npc_guard'],
     residents: [
       {
         id: 'bench_guard',
         trade: 'guard',
+        archetype: 'npc_guard',
         loops: [
           {
             stages: ['noon', 'night'],
@@ -252,45 +357,31 @@ const testSeatedShadowsUseTheRenderedPose = (): void => {
       },
     ],
   });
-  const body = meshOf(life.group, 'ashfoxWorldLife_person');
-  assert.ok(body instanceof THREE.InstancedMesh);
-  assert.ok(body.customDepthMaterial && body.customDistanceMaterial);
-  assert.ok(body.material instanceof THREE.Material);
   run(life, 3, 'noon');
-  const matrix = new THREE.Matrix4();
-  body.getMatrixAt(0, matrix);
-  const stride = body.geometry.getAttribute('aStride');
   assert.deepEqual(life.agents[0]?.position.toArray(), approach);
-  assert.ok(stride.getZ(0) > 0.999);
-  assert.ok(
-    new THREE.Vector3()
-      .setFromMatrixPosition(matrix)
-      .add(new THREE.Vector3(0, 0.42, 0))
-      .distanceTo(new THREE.Vector3(...seat)) < 0.01,
-    'the posed hip reaches the actual bench',
-  );
-  assert.equal(stride.getW(0), 0, 'daytime lantern hidden');
+  assert.equal(clipOf(crowdOf(life.group, 'npc_guard'), 0), 'sit');
   life.update(0.1, 'night');
-  assert.equal(stride.getW(0), 1, 'night lantern visible');
-  for (const [material, source] of [
-    [body.material, THREE.ShaderLib.lambert],
-    [body.customDepthMaterial, THREE.ShaderLib.depth],
-    [body.customDistanceMaterial, THREE.ShaderLib.distance],
-  ] as const) {
-    const shader = { ...source } as Parameters<THREE.Material['onBeforeCompile']>[0];
-    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-    assert.match(shader.vertexShader, /lifeMask = step\(0.5, aStride.w\)/);
-    assert.match(shader.vertexShader, /transformed.yz = lifeTurn/);
-    assert.match(shader.vertexShader, /transformed \*= lifeMask/);
-  }
+  const lanterns = meshOf(life.group, 'ashfoxWorldLife_lanterns') as THREE.InstancedMesh;
+  assert.equal(lanterns.count, 0, 'a seated guard sets the lantern down');
   life.dispose();
 };
 
-testSeatedShadowsUseTheRenderedPose();
-testSmokeFollowsHourAndWind();
-testResidentKeepsTheirDay();
-testChangeOfRouteIsNeverSeen();
-testProxiesAreOptionalAndCulled();
-testDisposeLeavesNothing();
-testCompiledVillageMoves();
-console.log('worldlifesdk tests ok');
+const main = async (): Promise<void> => {
+  testSeatedResidentPlaysSit();
+  testSmokeFollowsHourAndWind();
+  testResidentKeepsTheirDay();
+  testChangeOfRouteIsNeverSeen();
+  testResidentClipsFollowActivity();
+  testProxiesAreOptionalAndCulled();
+  testDisposeLeavesNothing();
+  testResidentsFailClosed();
+  await testNpcSidecarsFailClosed();
+  testCrowdIsAFewDrawCalls();
+  testNoBoxManResidue();
+  testCompiledVillageMoves();
+  console.log('worldlifesdk tests ok');
+};
+const pending = main();
+const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
+  .__ashfoxEngineTestPromises;
+if (Array.isArray(bucket)) bucket.push(pending);

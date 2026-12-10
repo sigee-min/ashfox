@@ -9,7 +9,10 @@ import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
 import { BENCH_SEAT } from './propCatalog';
 import { buildingRoleProfile, type YardKit } from './roles';
 import type { VillageWalk } from './walkGrid';
-import { WORLD_TIME_STAGES } from '../../../../../../library/sdk/spec/worldManifest';
+import {
+  WORLD_TIME_STAGES,
+  type WorldNpcArchetype,
+} from '../../../../../../library/sdk/spec/worldManifest';
 
 /** Enough people to fill a market street without one behind every window. */
 const MAX_RESIDENTS = 24;
@@ -297,11 +300,39 @@ const planModernCommuters = (
             settlement: s.name,
             home: p.alias,
             trade: 'commuter' as const,
+            archetype: archetypeOf('commuter', `resident_${s.name}_${p.alias}`),
             loops,
           },
         ];
   });
 };
+
+const TRADE_ARCHETYPES: Readonly<Record<Exclude<WorldTrade, 'commuter'>, WorldNpcArchetype>> = {
+  villager: 'npc_villager',
+  farmer: 'npc_farmer',
+  smith: 'npc_smith',
+  shopkeeper: 'npc_merchant',
+  innkeeper: 'npc_merchant',
+  guard: 'npc_guard',
+};
+const COMMUTER_ARCHETYPES: readonly WorldNpcArchetype[] = [
+  'npc_commuter_suit',
+  'npc_commuter_casual',
+  'npc_commuter_coat',
+];
+
+/** FNV-1a of a resident id: the same id always wears the same commuter outfit. */
+const residentHash = (id: string): number => {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+
+/** The showcase humanoid a resident renders as: by trade, or by id hash for modern commuters. */
+const archetypeOf = (trade: WorldTrade, id: string): WorldNpcArchetype =>
+  trade === 'commuter'
+    ? COMMUTER_ARCHETYPES[residentHash(id) % COMMUTER_ARCHETYPES.length]!
+    : TRADE_ARCHETYPES[trade];
 
 /** Gives each home someone whose day runs between real doors, wells, stalls, benches and work. */
 export const planResidents = (
@@ -321,7 +352,16 @@ export const planResidents = (
   ): readonly WorldResident[] =>
     loops.length === 0
       ? []
-      : [{ id: `resident_${s.name}_${p.alias}`, settlement: s.name, home: p.alias, trade, loops }];
+      : [
+          {
+            id: `resident_${s.name}_${p.alias}`,
+            settlement: s.name,
+            home: p.alias,
+            trade,
+            archetype: archetypeOf(trade, `resident_${s.name}_${p.alias}`),
+            loops,
+          },
+        ];
   const folk = homesOf(s).flatMap((p, turn) => {
     const home = doorSpot(life, walk, p);
     if (!home) return [];

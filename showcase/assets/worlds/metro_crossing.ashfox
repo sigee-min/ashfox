@@ -13,6 +13,10 @@ world metro_crossing {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
   import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
+  // Resident archetypes: the townsfolk models this world's residents render as.
+  import "../models/npc/npc_commuter_casual.ashfox" as npc_commuter_casual;
+  import "../models/npc/npc_commuter_coat.ashfox" as npc_commuter_coat;
+  import "../models/npc/npc_commuter_suit.ashfox" as npc_commuter_suit;
   outputs = [glb];
 
   preview day_avenue {
