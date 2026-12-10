@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { AxisCubeNode, ProjectDocument, SceneNode, TextureAsset, Vec3 } from '../../src/model';
 import { createProjectDocument } from '../../src/project/create';
 import { findFullyOccludedCubes } from '../../src/sceneOcclusion';
+import { createFaceOpacityCheck } from '../../src/textures/faceOpacity';
 import { validateProjectDocument } from '../../src/validation/project/validate';
 
 const transform = {
@@ -175,6 +176,75 @@ assert.deepEqual(
     .map((finding) => finding.entityIds),
   expected.map(({ innerId, outerId }) => [innerId, outerId]),
 );
+
+// The same atlas has opaque, fully masked and partially masked face regions.
+const maskedDocument = () => {
+  const cubes: AxisCubeNode[] = [];
+  const regions = [
+    ['opaque', [4, 4, 0, 0]],
+    ['fully_masked', [4, 0, 8, 4]],
+    ['partially_masked', [12, 4, 8, 0]],
+  ] satisfies [string, NonNullable<AxisCubeNode['faces']['up']['uv']>][];
+  for (const [index, [id, uv]] of regions.entries()) {
+    const x = index * 10;
+    const outer = cube(`${id}_outer`, [x, 0, 0], [x + 8, 8, 8]);
+    cubes.push({
+      ...outer,
+      faces: { ...outer.faces, up: { ...outer.faces.up, uv, rotation: 90 } },
+    });
+    cubes.push(cube(`${id}_inner`, [x + 2, 2, 2], [x + 4, 4, 4]));
+  }
+  const document = documentOf(cubes);
+  const solid = document.textures.solid!;
+  return {
+    ...document,
+    textures: {
+      ...document.textures,
+      solid: {
+        ...solid,
+        raster: {
+          ...solid.raster!,
+          alphaMasks: [
+            { id: 'full_mask', x: 4, y: 0, width: 4, height: 4, bits: '0'.repeat(16) },
+            { id: 'one_texel', x: 11, y: 3, width: 1, height: 1, bits: '0' },
+          ],
+        },
+      },
+    },
+  };
+};
+const masked = maskedDocument();
+const maskedReport = validateProjectDocument(masked);
+assert.equal(maskedReport.valid, true, JSON.stringify(maskedReport.findings, null, 2));
+assert.deepEqual(
+  maskedReport.findings
+    .filter((finding) => finding.code === 'cube.fully_occluded')
+    .map((finding) => finding.entityIds),
+  [['opaque_inner', 'opaque_outer']],
+);
+
+const isFaceOpaque = createFaceOpacityCheck(masked);
+const face = { enabled: true, textureId: 'solid' };
+assert.equal(isFaceOpaque({ ...face, uv: [0, 0, 4, 4] }), true);
+assert.equal(isFaceOpaque({ ...face, uv: [4, 4, 0, 0] }), true);
+assert.equal(isFaceOpaque({ ...face, uv: [8, 4, 4, 0] }), false);
+assert.equal(isFaceOpaque({ ...face, uv: [8, 0, 12, 4] }), false);
+assert.equal(isFaceOpaque(face), false);
+assert.equal(isFaceOpaque({ ...face, uv: [0.5, 0, 2, 2] }), false);
+assert.equal(isFaceOpaque({ ...face, uv: [-1, 0, 2, 2] }), false);
+assert.equal(isFaceOpaque({ ...face, uv: [15, 0, 17, 2] }), false);
+assert.equal(isFaceOpaque({ ...face, uv: [0, 0, 0, 2] }), false);
+const invalidRaster = {
+  ...masked,
+  textures: {
+    ...masked.textures,
+    solid: {
+      ...masked.textures.solid,
+      raster: { ...masked.textures.solid.raster, background: '' },
+    },
+  },
+};
+assert.deepEqual(findFullyOccludedCubes(invalidRaster), []);
 
 const EPSILON = 0.000001;
 const boundsOf = (node: AxisCubeNode) => {

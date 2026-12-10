@@ -46,7 +46,7 @@ CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준
 
 성공한 빌드는 `requestKey`, `bundleHash`, `bundlePath`, `catalogPath`, `exports: [{id, directory}]`를 제공합니다. 경로는 현재 머신의 실제 절대 경로이며 카탈로그 파일 경로는 `bundlePath` 기준 상대 경로입니다.
 
-성공한 빌드에도 `severity: "warning"` 진단이 있을 수 있습니다. 예를 들어 export 대상이 표시된 출력 검증 결과(`cube.fully_occluded`, `format.texture_missing`)나 큐 연결 경고입니다. `--json` 없이 실행하면 stderr에도 출력됩니다. `--strict`를 주면 경고를 품질 게이트 실패로 취급해 출력을 게시하기 전에 종료 코드 3(`cli.strict`)으로 끝나며, 각 경고는 오류로 보고됩니다.
+성공한 빌드에도 `severity: "warning"` 진단이 있을 수 있습니다. 예를 들어 export 대상이 표시된 출력 검증 결과(`cube.fully_occluded`, `format.texture_missing`)나 큐 연결 경고입니다. `--json` 없이 실행하면 stderr에도 출력됩니다. 다른 큐브를 둘러싼 큐브는 모든 면이 완전히 불투명한 텍셀을 샘플링할 때만 내부 큐브에 `cube.fully_occluded` 경고를 발생시킬 수 있습니다. `--strict`를 주면 경고를 품질 게이트 실패로 취급해 출력을 게시하기 전에 종료 코드 3(`cli.strict`)으로 끝나며, 각 경고는 오류로 보고됩니다.
 
 | 종료 코드 | 의미 |
 | --- | --- |

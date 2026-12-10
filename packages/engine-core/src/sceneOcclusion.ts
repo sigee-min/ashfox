@@ -2,11 +2,13 @@ import { buildBoxTree, type AxisBox, type BoxTree } from './boxTree';
 import {
   CUBE_FACE_DIRECTIONS,
   collectAnimatedNodeIds,
+  type CubeFace,
   type CubeNode,
   type ProjectDocument,
   type Vec3,
 } from './model';
 import { effectivelyVisibleSceneNodeIds } from './sceneVisibility';
+import { createFaceOpacityCheck } from './textures/faceOpacity';
 import { compareText } from '@ashfox/internal-contracts';
 
 interface FullyOccludedCube {
@@ -31,40 +33,9 @@ const hasIdentityRotationAndScale = (cube: CubeNode): boolean =>
   Math.abs(cube.transform.scale[1] - 1) <= EPSILON &&
   Math.abs(cube.transform.scale[2] - 1) <= EPSILON;
 
-const isTextureOpaque = (
-  document: ProjectDocument,
-  textureId: string,
-  cache: Map<string, boolean>,
-): boolean => {
-  const cached = cache.get(textureId);
-  if (cached !== undefined) return cached;
-  const texture = document.textures[textureId];
-  const opaque =
-    texture?.renderMode === 'default' &&
-    texture.raster !== undefined &&
-    texture.raster.backgroundAlpha === 255 &&
-    texture.raster.canvasDetails.every((detail) => detail.alpha === 255);
-  cache.set(textureId, opaque);
-  return opaque;
-};
-
-const isOpaqueTexturedCube = (
-  document: ProjectDocument,
-  cube: CubeNode,
-  textureCache: Map<string, boolean>,
-): boolean => {
-  for (const direction of CUBE_FACE_DIRECTIONS) {
-    const face = cube.faces[direction];
-    if (!face.enabled || face.textureId === null) return false;
-    if (!isTextureOpaque(document, face.textureId, textureCache)) return false;
-  }
-  return true;
-};
-
 const toOcclusionEntry = (
-  document: ProjectDocument,
   cube: CubeNode,
-  textureCache: Map<string, boolean>,
+  isFaceOpaque: (face: CubeFace) => boolean,
 ): OcclusionEntry | null => {
   if (cube.geometryMode !== 'axis-box') return null;
   const { position } = cube.transform;
@@ -90,7 +61,7 @@ const toOcclusionEntry = (
     min,
     max,
     volume: dx * dy * dz,
-    opaque: isOpaqueTexturedCube(document, cube, textureCache),
+    opaque: CUBE_FACE_DIRECTIONS.every((direction) => isFaceOpaque(cube.faces[direction])),
   };
 };
 
@@ -163,7 +134,7 @@ const searchEnclosure = (tree: RankedTree, search: EnclosureSearch): void => {
 const collectOcclusionEntries = (document: ProjectDocument) => {
   const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   const animatedNodeIds = collectAnimatedNodeIds(document);
-  const textureCache = new Map<string, boolean>();
+  const isFaceOpaque = createFaceOpacityCheck(document);
   const entries: OcclusionEntry[] = [];
   const opaqueByParent = new Map<string | null, OcclusionEntry[]>();
 
@@ -176,7 +147,7 @@ const collectOcclusionEntries = (document: ProjectDocument) => {
     ) {
       continue;
     }
-    const entry = toOcclusionEntry(document, node, textureCache);
+    const entry = toOcclusionEntry(node, isFaceOpaque);
     if (entry === null) continue;
     entries.push(entry);
     // An indeterminate volume cannot win the ranking or contribute usable bounds.

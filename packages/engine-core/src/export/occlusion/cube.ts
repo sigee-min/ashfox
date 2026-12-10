@@ -3,16 +3,14 @@ import {
   CUBE_FACE_DIRECTIONS,
   collectAnimatedNodeIds,
   type AxisCubeNode,
-  type CubeFace,
   type CubeFaceDirection,
   type CubeNode,
   type ProjectDocument,
-  type TextureAsset,
   type Vec3,
 } from '../../model';
 import { canonicalQuaternionFromEuler } from '../../model/transform';
 import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
-import { rasterizeTexture, type CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
+import { createFaceOpacityCheck } from '../../textures/faceOpacity';
 
 type Axis = 0 | 1 | 2;
 
@@ -37,89 +35,6 @@ const FACE_AXES: Record<CubeFaceDirection, FaceAxes> = {
   up: { normal: 1, first: 0, second: 2, positive: true },
   down: { normal: 1, first: 0, second: 2, positive: false },
 };
-
-const textureRasterForOpacity = (
-  document: ProjectDocument,
-  texture: TextureAsset | undefined,
-  cache: Map<string, CanonicalTextureRaster | null>,
-): CanonicalTextureRaster | null => {
-  if (texture === undefined) return null;
-  const cached = cache.get(texture.id);
-  if (cached !== undefined) return cached;
-  let raster: CanonicalTextureRaster | null = null;
-  if (
-    texture.renderMode === 'default' &&
-    texture.sampling === 'nearest' &&
-    texture.raster !== undefined
-  ) {
-    try {
-      raster = rasterizeTexture(document, texture);
-    } catch {
-      raster = null;
-    }
-  }
-  cache.set(texture.id, raster);
-  return raster;
-};
-
-export const canonicalRasterFaceIsOpaque = (
-  raster: CanonicalTextureRaster,
-  face: CubeFace,
-): boolean => {
-  if (
-    !face.enabled ||
-    face.textureId === null ||
-    face.uv === undefined ||
-    face.uv.some((value) => !Number.isFinite(value) || !Number.isInteger(value))
-  )
-    return false;
-  const minimumU = Math.min(face.uv[0], face.uv[2]);
-  const maximumU = Math.max(face.uv[0], face.uv[2]);
-  const minimumV = Math.min(face.uv[1], face.uv[3]);
-  const maximumV = Math.max(face.uv[1], face.uv[3]);
-  if (
-    minimumU < 0 ||
-    minimumV < 0 ||
-    maximumU > raster.width ||
-    maximumV > raster.height ||
-    minimumU === maximumU ||
-    minimumV === maximumV
-  )
-    return false;
-  for (let v = minimumV; v < maximumV; v += 1) {
-    for (let u = minimumU; u < maximumU; u += 1) {
-      if (raster.rgba.at((v * raster.width + u) * 4 + 3) !== 255) {
-        return false;
-      }
-    }
-  }
-  return true;
-};
-
-const faceHasOpaqueFootprint = (
-  document: ProjectDocument,
-  face: CubeFace,
-  cache: Map<string, CanonicalTextureRaster | null>,
-): boolean => {
-  if (face.textureId === null) return false;
-  const raster = textureRasterForOpacity(document, document.textures[face.textureId], cache);
-  return raster !== null && canonicalRasterFaceIsOpaque(raster, face);
-};
-
-const cubeIsClosedAndOpaque = (
-  document: ProjectDocument,
-  cube: CubeNode,
-  cache: Map<string, CanonicalTextureRaster | null>,
-): boolean =>
-  CUBE_FACE_DIRECTIONS.every((direction) => {
-    const face = cube.faces[direction];
-    return (
-      face.enabled &&
-      face.textureId !== null &&
-      face.materialInstance === undefined &&
-      faceHasOpaqueFootprint(document, face, cache)
-    );
-  });
 
 const hasFrameRotation = (cube: CubeNode): boolean =>
   cube.transform.rotation.some((value) => Math.abs(value) > EPSILON);
@@ -335,13 +250,13 @@ const collectOcclusionGroups = (
   const visible = effectivelyVisibleSceneNodeIds(document);
   const animated = collectAnimatedNodeIds(document);
   const groups = new Map<string, CubeBounds[]>();
-  const rasterCache = new Map<string, CanonicalTextureRaster | null>();
+  const isFaceOpaque = createFaceOpacityCheck(document);
   for (const node of Object.values(document.scene.nodes)) {
     if (
       node.kind !== 'cube' ||
       !visible.has(node.id) ||
       animated.has(node.id) ||
-      !cubeIsClosedAndOpaque(document, node, rasterCache)
+      !CUBE_FACE_DIRECTIONS.every((direction) => isFaceOpaque(node.faces[direction]))
     ) {
       continue;
     }
