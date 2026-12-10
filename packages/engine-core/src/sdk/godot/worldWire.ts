@@ -1,36 +1,65 @@
 import { readSdkLibraryFile } from '../library';
-import { extractMarkedSection, injectRequiredMarker, worldWireTables } from '../worldWire';
+import {
+  extractMarkedSection,
+  gameAssetWireTables,
+  gameWireTables,
+  injectRequiredMarker,
+  worldWireTables,
+} from '../worldWire';
 
 const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   Manifest: 'MANIFEST',
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
+  GameManifest: 'GAME_MANIFEST',
+  GameFile: 'GAME_FILE',
+  GameSpriteAtlas: 'GAME_SPRITE_ATLAS',
 };
 
-/** `const NAME := {"key": [kind, required, value?]}` rule dictionaries for `AshfoxWorldWire`. */
-const buildGodotWireRules = (): string =>
-  worldWireTables()
+type Rows = ReturnType<typeof worldWireTables>;
+
+/** `{"key": [kind, required, value?]}` rule dictionary of one wire table. */
+const godotRuleDict = (rows: Rows[number][1]): Record<string, unknown> =>
+  Object.fromEntries(
+    rows.map((row) => [
+      row.key,
+      row.value === undefined ? [row.kind, row.required] : [row.kind, row.required, row.value],
+    ]),
+  );
+
+/** `const NAME := {"key": [kind, required, value?]}` rule dictionaries. */
+const buildGodotWireRules = (tables: Rows): string =>
+  tables
     .map(([name, rows]) => {
-      const entries = rows.map((row) => [
-        row.key,
-        row.value === undefined ? [row.kind, row.required] : [row.kind, row.required, row.value],
-      ]);
       const constName = GODOT_CONST_NAMES[name];
-      if (!constName) throw new Error(`Godot SDK has no constant for world wire table "${name}".`);
-      return `\tconst ${constName} := ${JSON.stringify(Object.fromEntries(entries))}`;
+      if (!constName) throw new Error(`Godot SDK has no constant for wire table "${name}".`);
+      return `\tconst ${constName} := ${JSON.stringify(godotRuleDict(rows))}`;
     })
     .join('\n');
 
-/** The `AshfoxWorldWire` inner class with its rule tables projected from the world wire spec. */
-export const buildGodotWorldWire = (major: 'v4'): string =>
+/** Game wire envelope tables plus `GAME_ASSETS`, the per-kind rule dictionaries keyed by `kind`. */
+const buildGodotGameWireRules = (): string => {
+  const kinds = Object.fromEntries(
+    gameAssetWireTables().map(([kind, rows]) => [kind, godotRuleDict(rows)]),
+  );
+  return `${buildGodotWireRules(gameWireTables())}\n\tconst GAME_ASSETS := ${JSON.stringify(kinds)}`;
+};
+
+/** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
+export const buildGodotWire = (major: 'v4'): string =>
   injectRequiredMarker(
-    extractMarkedSection(
-      readSdkLibraryFile('godot', major, 'ashfox_world_wire.gd'),
-      '# @ashfox:wire-start',
-      '# @ashfox:wire-end',
-      'world wire in ashfox_world_wire.gd',
+    injectRequiredMarker(
+      extractMarkedSection(
+        readSdkLibraryFile('godot', major, 'ashfox_world_wire.gd'),
+        '# @ashfox:wire-start',
+        '# @ashfox:wire-end',
+        'world wire in ashfox_world_wire.gd',
+      ),
+      '\t# @ashfox:world-wire-rules',
+      buildGodotWireRules(worldWireTables()),
+      'ashfox_world_wire.gd',
     ),
-    '\t# @ashfox:world-wire-rules',
-    buildGodotWireRules(),
+    '\t# @ashfox:game-wire-rules',
+    buildGodotGameWireRules(),
     'ashfox_world_wire.gd',
   );

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, loadWorkspaceConfig } from '@ashfox/asset-build';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   describeVirtualModule,
@@ -8,7 +8,6 @@ import {
   isStdLibraryLogicalPath,
   joinPackagePath,
   listVirtualLibraries,
-  readDirectoryWorkspace,
   resolveWorkspaceImport,
   virtualLibrarySpecifierFromPath,
   type DirectoryWorkspace,
@@ -111,7 +110,7 @@ const addWorkspaceUsage = (
   if (!fs.existsSync(absWsPath)) {
     throw new BuildFailure('library.workspace-not-found', `Workspace file not found: ${wsPath}`, 2);
   }
-  const config = readDirectoryWorkspace(fs.readFileSync(absWsPath, 'utf8'));
+  const { config } = loadWorkspaceConfig(absWsPath);
   const wsDir = path.dirname(absWsPath);
   const wsRel = path.relative(process.cwd(), absWsPath).replace(/\\/g, '/');
   const loadMeta = createWorkspaceMetaLoader(wsDir, stdBySpec);

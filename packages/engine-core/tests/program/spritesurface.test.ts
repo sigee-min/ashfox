@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileSpriteDocument, parseSpriteSource } from '../../src/index';
+import { compileSpriteDocument, parseSpriteSource, SpriteInputError } from '../../src/index';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
 
@@ -60,5 +60,74 @@ assert.equal(tile.product.raster.height, 64);
 assert.equal(tile.roughness, 0.72);
 assert.equal(tile.metallic, 0.15);
 assert.equal(tile.normalStrength, 0.85);
+
+const duplicateTileFile = 'tiles.ashfox';
+for (const [key, first, second] of [
+  ['roughness', '0.2', '0.8'],
+  ['metallic', '0.1', '0.4'],
+  ['normal_strength', '0.5', '1.5'],
+  ['canvas', '(64px, 64px)', '(32px, 32px)'],
+]) {
+  const assignment = `${key} = ${second};`;
+  const source = `ashfox 1
+module tiles {
+  export tile slab {
+    ${key} = ${first};
+    ${assignment}
+  }
+}`;
+  const offset = source.indexOf(assignment);
+  assert.throws(
+    () => parseSpriteSource(source, duplicateTileFile),
+    (error: unknown) => {
+      assert.ok(error instanceof SpriteInputError);
+      assert.equal(error.detail.code, 'sprite.syntax');
+      assert.equal(error.detail.file, duplicateTileFile);
+      assert.equal(error.detail.expected, `unique property ${key}`);
+      assert.deepEqual(error.detail.span?.start, { offset, line: 5, column: 5 });
+      assert.equal(error.detail.span?.end.offset, offset + assignment.length);
+      return true;
+    },
+  );
+}
+
+const explicitTiles = parseSpriteSource(
+  `ashfox 1
+module tiles {
+  export tile slab {
+    canvas = (32px, 32px);
+    roughness = 20%;
+    metallic = 0.4;
+    normal_strength = 1.5;
+  }
+  export tile brick {
+    canvas = (128px, 128px);
+    roughness = 0.8;
+    metallic = 0.1;
+    normal_strength = 2;
+  }
+}`,
+  'tiles.ashfox',
+);
+assert.deepEqual(explicitTiles.tiles, [
+  {
+    id: 'slab',
+    profile: 'tile',
+    canvas: [32, 32],
+    roughness: 0.2,
+    metallic: 0.4,
+    normalStrength: 1.5,
+    layers: [],
+  },
+  {
+    id: 'brick',
+    profile: 'tile',
+    canvas: [128, 128],
+    roughness: 0.8,
+    metallic: 0.1,
+    normalStrength: 2,
+    layers: [],
+  },
+]);
 
 console.log('spritesurface: continuous OKLab LUT, 64/128/256 SDF, and 64px module tile verified');

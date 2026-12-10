@@ -1,6 +1,12 @@
 import type { Vec3 } from '../../../model/identity';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { PlayableCollider } from '../contract';
+import {
+  ColliderBoundsIndex,
+  unionColliderBounds,
+  type ColliderBounds,
+} from './colliderBoundsIndex';
+import { mergeIndexedColliders } from './indexedColliderMerge';
 
 export interface InteriorColliderInput {
   readonly roomIndex: number;
@@ -32,18 +38,6 @@ const boxVolume = (from: Vec3, to: Vec3): number =>
   Math.max(1e-6, to[1] - from[1]) *
   Math.max(1e-6, to[2] - from[2]);
 
-const unionBounds = (
-  a: MergeCluster,
-  b: MergeCluster,
-): { readonly from: Vec3; readonly to: Vec3 } => ({
-  from: [
-    Math.min(a.from[0], b.from[0]),
-    Math.min(a.from[1], b.from[1]),
-    Math.min(a.from[2], b.from[2]),
-  ],
-  to: [Math.max(a.to[0], b.to[0]), Math.max(a.to[1], b.to[1]), Math.max(a.to[2], b.to[2])],
-});
-
 const boxesClose = (a: MergeCluster, b: MergeCluster, pad: number): boolean =>
   a.from[0] <= b.to[0] + pad &&
   a.to[0] >= b.from[0] - pad &&
@@ -70,78 +64,68 @@ const overlapsCell = (from: Vec3, to: Vec3, cell: Vec3): boolean =>
   from[2] < cell[2] + 1 - EPS &&
   to[2] > cell[2] + EPS;
 
-const blocksNewWalkwayCell = (
-  union: { readonly from: Vec3; readonly to: Vec3 },
-  a: MergeCluster,
-  b: MergeCluster,
-  walkCells: readonly Vec3[],
-): boolean => {
-  for (const cell of walkCells) {
-    if (
-      overlapsCell(union.from, union.to, cell) &&
-      !overlapsCell(a.from, a.to, cell) &&
-      !overlapsCell(b.from, b.to, cell)
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
+class WalkwayIndex {
+  private index: ColliderBoundsIndex | undefined;
 
-interface MergePairCandidate {
-  readonly i: number;
-  readonly j: number;
-  readonly union: { readonly from: Vec3; readonly to: Vec3 };
-  readonly waste: number;
+  constructor(private readonly cells: readonly Vec3[]) {}
+
+  some(
+    bounds: ColliderBounds,
+    matches: (cell: Vec3, cellBounds: ColliderBounds) => boolean,
+  ): boolean {
+    this.index ??= new ColliderBoundsIndex(this.cells.map(walkwayCellBounds));
+    return this.index.some(bounds, 0, (id) => {
+      const cell = this.cells[id]!;
+      return overlapsCell(bounds.from, bounds.to, cell) && matches(cell, walkwayCellBounds(cell));
+    });
+  }
 }
 
-const findBestClusterPair = (
-  clusters: readonly MergeCluster[],
-  walkCells: readonly Vec3[],
+const walkwayCellBounds = (cell: Vec3): ColliderBounds => ({
+  from: cell,
+  to: [cell[0] + 1, cell[1] + 2, cell[2] + 1],
+});
+
+const interiorWaste = (
+  a: MergeCluster,
+  b: MergeCluster,
+  walkCells: WalkwayIndex,
   maxWaste: number,
   requireSameMaterial: boolean,
-): MergePairCandidate | null => {
-  let best: MergePairCandidate | null = null;
-  let bestWaste = maxWaste + 1e-6;
-  for (let i = 0; i < clusters.length; i += 1) {
-    const a = clusters[i]!;
-    for (let j = i + 1; j < clusters.length; j += 1) {
-      const b = clusters[j]!;
-      if ((requireSameMaterial && a.material !== b.material) || !boxesClose(a, b, INTERIOR_GAP_PAD))
-        continue;
-      const u = unionBounds(a, b);
-      const waste = boxVolume(u.from, u.to) / (a.sumVol + b.sumVol);
-      if (waste > bestWaste || blocksNewWalkwayCell(u, a, b, walkCells)) continue;
-      bestWaste = waste;
-      best = { i, j, union: u, waste };
-    }
+): number | undefined => {
+  if ((requireSameMaterial && a.material !== b.material) || !boxesClose(a, b, INTERIOR_GAP_PAD)) {
+    return undefined;
   }
-  return best;
+  const union = unionColliderBounds(a, b);
+  const waste = boxVolume(union.from, union.to) / (a.sumVol + b.sumVol);
+  if (waste > maxWaste + 1e-6) return undefined;
+  const blocksWalkway = walkCells.some(
+    union,
+    (cell) => !overlapsCell(a.from, a.to, cell) && !overlapsCell(b.from, b.to, cell),
+  );
+  return blocksWalkway ? undefined : waste;
 };
 
 const mergeClusterList = (
-  clusters: MergeCluster[],
-  walkCells: readonly Vec3[],
+  clusters: readonly MergeCluster[],
+  walkCells: WalkwayIndex,
   maxWaste: number,
   requireSameMaterial: boolean,
-): MergeCluster[] => {
-  while (clusters.length > 1) {
-    const best = findBestClusterPair(clusters, walkCells, maxWaste, requireSameMaterial);
-    if (!best) break;
-    const a = clusters[best.i]!;
-    const b = clusters[best.j]!;
-    const domA = a.domVol >= b.domVol;
-    clusters[best.i] = {
-      from: best.union.from,
-      to: best.union.to,
-      sumVol: a.sumVol + b.sumVol,
-      domVol: domA ? a.domVol : b.domVol,
-      material: domA ? a.material : b.material,
-    };
-    clusters.splice(best.j, 1);
-  }
-  return clusters;
-};
+): MergeCluster[] =>
+  mergeIndexedColliders(clusters, {
+    pad: INTERIOR_GAP_PAD,
+    tieOrder: -1,
+    score: (a, b) => interiorWaste(a, b, walkCells, maxWaste, requireSameMaterial),
+    merge: (a, b) => {
+      const dominant = a.domVol >= b.domVol ? a : b;
+      return {
+        ...unionColliderBounds(a, b),
+        sumVol: a.sumVol + b.sumVol,
+        domVol: dominant.domVol,
+        material: dominant.material,
+      };
+    },
+  });
 
 const componentBounds = (
   comp: readonly MergeCluster[],
@@ -172,7 +156,7 @@ const componentBounds = (
 
 const canCollapseCompactComponent = (
   comp: readonly MergeCluster[],
-  walkCells: readonly Vec3[],
+  walkCells: WalkwayIndex,
 ): MergeCluster | null => {
   if (comp.length <= 1) return null;
   const u = componentBounds(comp);
@@ -181,42 +165,57 @@ const canCollapseCompactComponent = (
   if (Math.max(dx, dz) > COMPACT_PROP_MAX_XZ && Math.min(dx, dz) > SLAB_PROP_MIN_XZ) {
     return null;
   }
-  for (const cell of walkCells) {
-    if (overlapsCell(u.from, u.to, cell) && !comp.some((c) => overlapsCell(c.from, c.to, cell))) {
-      return null;
+  const index = new ColliderBoundsIndex(comp);
+  const blocksWalkway = walkCells.some(
+    u,
+    (cell, bounds) =>
+      !index.some(bounds, 0, (id) => overlapsCell(comp[id]!.from, comp[id]!.to, cell)),
+  );
+  if (blocksWalkway) return null;
+  return { from: u.from, to: u.to, sumVol: u.sumVol, domVol: u.sumVol, material: u.material };
+};
+
+const collectComponent = (
+  first: number,
+  clusters: readonly MergeCluster[],
+  unseen: Set<number>,
+  index: ColliderBoundsIndex,
+  gapPad: number,
+): MergeCluster[] => {
+  const comp: MergeCluster[] = [];
+  const queue = [first];
+  unseen.delete(first);
+  index.set(first, undefined);
+  for (let q = 0; q < queue.length; q += 1) {
+    const cluster = clusters[queue[q]!]!;
+    comp.push(cluster);
+    // The original breadth-first discovery order controls material and waste ties.
+    const neighbors = index.neighbors(cluster, gapPad).sort((a, b) => a - b);
+    for (const id of neighbors) {
+      if (!boxesClose(cluster, clusters[id]!, gapPad)) continue;
+      unseen.delete(id);
+      index.set(id, undefined);
+      queue.push(id);
     }
   }
-  return { from: u.from, to: u.to, sumVol: u.sumVol, domVol: u.sumVol, material: u.material };
+  return comp;
 };
 
 const splitConnectedComponents = (
   clusters: readonly MergeCluster[],
   gapPad: number,
 ): MergeCluster[][] => {
-  const seen = new Uint8Array(clusters.length);
+  const index = new ColliderBoundsIndex(clusters);
+  const unseen = new Set(clusters.keys());
   const comps: MergeCluster[][] = [];
-  for (let i = 0; i < clusters.length; i += 1) {
-    if (seen[i]) continue;
-    seen[i] = 1;
-    const comp: MergeCluster[] = [clusters[i]!];
-    for (let q = 0; q < comp.length; q += 1) {
-      const cur = comp[q]!;
-      for (let j = 0; j < clusters.length; j += 1) {
-        if (!seen[j] && boxesClose(cur, clusters[j]!, gapPad)) {
-          seen[j] = 1;
-          comp.push(clusters[j]!);
-        }
-      }
-    }
-    comps.push(comp);
-  }
+  for (const id of unseen) comps.push(collectComponent(id, clusters, unseen, index, gapPad));
   return comps;
 };
 
 const mergeGroupClusters = (
   key: string,
   items: readonly InteriorColliderInput[],
-  walkCells: readonly Vec3[],
+  walkCells: WalkwayIndex,
 ): PlayableCollider[] => {
   const initial: MergeCluster[] = items.map((item) => {
     const v = boxVolume(item.from, item.to);
@@ -249,11 +248,8 @@ export const mergeInteriorColliders = (
     list.push(item);
     groups.set(key, list);
   }
-  const out: PlayableCollider[] = [];
-  for (const [key, list] of groups) {
-    out.push(...mergeGroupClusters(key, list, clearCellsWorld));
-  }
-  return out;
+  const walkCells = new WalkwayIndex(clearCellsWorld);
+  return [...groups].flatMap(([key, list]) => mergeGroupClusters(key, list, walkCells));
 };
 
 const canCoplanarMerge = (a: PlayableCollider, b: PlayableCollider): boolean => {
@@ -275,33 +271,13 @@ const canCoplanarMerge = (a: PlayableCollider, b: PlayableCollider): boolean => 
 /** Exact coplanar adjacent-box post-merge pass preserving 100% identical geometry. */
 export const mergeCoplanarColliders = (
   colliders: readonly PlayableCollider[],
-): readonly PlayableCollider[] => {
-  const work = [...colliders];
-  let merged = true;
-  while (merged && work.length > 1) {
-    merged = false;
-    for (let i = 0; i < work.length && !merged; i += 1) {
-      for (let j = i + 1; j < work.length; j += 1) {
-        const a = work[i]!;
-        const b = work[j]!;
-        if (!canCoplanarMerge(a, b)) continue;
-        work[i] = {
-          from: [
-            Math.min(a.from[0], b.from[0]),
-            Math.min(a.from[1], b.from[1]),
-            Math.min(a.from[2], b.from[2]),
-          ],
-          to: [Math.max(a.to[0], b.to[0]), Math.max(a.to[1], b.to[1]), Math.max(a.to[2], b.to[2])],
-          material: a.material,
-        };
-        work.splice(j, 1);
-        merged = true;
-        break;
-      }
-    }
-  }
-  return work;
-};
+): readonly PlayableCollider[] =>
+  mergeIndexedColliders(colliders, {
+    pad: EPS,
+    tieOrder: 1,
+    score: (a, b) => (canCoplanarMerge(a, b) ? 0 : undefined),
+    merge: (a, b) => ({ ...unionColliderBounds(a, b), material: a.material }),
+  });
 
 /** Convert grid-space clear path cells to centered world-space origins. */
 export const clearCellsToWorld = (cells: readonly IntVec3[], hw: number, hd: number): Vec3[] =>

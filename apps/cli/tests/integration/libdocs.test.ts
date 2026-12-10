@@ -305,37 +305,80 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
     runCli(['library', 'std', 'catalog', '--workspace', 'missing.ashfoxworkspace'], temp).status,
     2,
   );
+};
 
+const runCatalog = (workspace: string, cwd: string) =>
+  runCli(['library', 'std', 'catalog', '--workspace', workspace, '--json'], cwd);
+
+const readCatalogUsage = (workspace: string, cwd: string) => {
+  const result = runCatalog(workspace, cwd);
+  assert.equal(result.status, 0, result.stderr || result.stdout.slice(0, 500));
+  const catalog = JSON.parse(result.stdout) as {
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly {
+          workspace: string;
+          packageName: string;
+          entryName: string;
+          sourcePath: string;
+        }[];
+      }[];
+    };
+  };
+  return catalog.result.modules.map(({ specifier, usedBy }) => ({ specifier, usedBy }));
+};
+
+const assertCatalogConfigFailure = (
+  workspace: string,
+  cwd: string,
+  source: string,
+  expectedCode: string,
+  expectedMessage: RegExp,
+): void => {
+  fs.writeFileSync(workspace, source);
+  const result = runCatalog(workspace, cwd);
+  assert.equal(result.status, 2, result.stderr);
+  const report = JSON.parse(result.stdout) as {
+    ok: boolean;
+    diagnostics: readonly { code: string; message: string }[];
+  };
+  assert.equal(report.ok, false);
+  const [diagnostic] = report.diagnostics;
+  assert.equal(diagnostic.code, expectedCode);
+  assert.match(diagnostic.message, /\.ashfoxworkspace\.mjs/);
+  assert.match(diagnostic.message, expectedMessage);
+};
+
+const writeCatalogOverrideFixture = (temp: string) => {
   // Local workspace overrides under library/std/ take precedence over bundled std modules.
   const overrideDir = path.join(temp, 'std-override');
   fs.mkdirSync(path.join(overrideDir, 'assets/models'), { recursive: true });
   fs.mkdirSync(path.join(overrideDir, 'library/std/model/anatomy'), { recursive: true });
   const overrideWsPath = path.join(overrideDir, '.ashfoxworkspace');
-  fs.writeFileSync(
-    overrideWsPath,
-    JSON.stringify({
-      format: 'ashfox-workspace',
-      version: 2,
-      name: 'std-override',
-      packages: [
-        {
-          name: 'models',
-          root: 'assets/models',
-          manifest: {
-            format: 'ashfox-package',
-            version: 1,
-            entries: [{ name: 'probe', path: 'probe.ashfox' }],
-            modules: [],
-            dependencies: [],
-          },
+  const configuration = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'std-override',
+    packages: [
+      {
+        name: 'models',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          entries: [{ name: 'probe', path: 'probe.ashfox' }],
+          modules: [],
+          dependencies: [],
         },
-      ],
-      include: ['assets/**/*.ashfox'],
-      ignore: [],
-      build: { directory: 'dist/build' },
-      exports: [],
-    }),
-  );
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  fs.writeFileSync(overrideWsPath, configuration);
   fs.writeFileSync(
     path.join(overrideDir, 'assets/models/probe.ashfox'),
     'ashfox 1\nmodel probe {\n  import "std/model/anatomy/human_body" as body;\n}\n',
@@ -344,23 +387,44 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
     path.join(overrideDir, 'library/std/model/anatomy/human_body.ashfox'),
     'ashfox 1\nmodule human_body {\n  import "std/model/rig/quadruped" as q;\n}\n',
   );
-  const overrideCat = runCli(
-    ['library', 'std', 'catalog', '--workspace', overrideWsPath, '--json'],
-    temp,
-  );
-  assert.equal(overrideCat.status, 0, overrideCat.stderr);
-  const overrideModules = (
-    JSON.parse(overrideCat.stdout) as {
-      result: {
-        modules: readonly { specifier: string; usedBy: readonly { entryName: string }[] }[];
-      };
-    }
-  ).result.modules;
+  return { overrideWsPath, configuration };
+};
+
+const testCatalogWorkspaceFormats = (temp: string): void => {
+  const { overrideWsPath, configuration } = writeCatalogOverrideFixture(temp);
+  const jsonUsage = readCatalogUsage(overrideWsPath, temp);
   const usedByNames = (spec: string) =>
-    overrideModules.find((m) => m.specifier === spec)?.usedBy.map((u) => u.entryName) ?? [];
+    jsonUsage.find((m) => m.specifier === spec)?.usedBy.map((u) => u.entryName) ?? [];
   assert.deepEqual(usedByNames('std/model/anatomy/human_body'), ['probe']);
   assert.deepEqual(usedByNames('std/model/rig/quadruped'), ['probe']);
   assert.deepEqual(usedByNames('std/model/rig/biped'), []);
+
+  // Keep one configuration per workspace root.
+  fs.unlinkSync(overrideWsPath);
+  const executablePath = overrideWsPath + '.mjs';
+  fs.writeFileSync(executablePath, `export default ${configuration};\n`);
+  assert.deepEqual(
+    readCatalogUsage(executablePath, temp),
+    jsonUsage.map(({ specifier, usedBy }) => ({
+      specifier,
+      usedBy: usedBy.map((ref) => ({ ...ref, workspace: ref.workspace + '.mjs' })),
+    })),
+  );
+
+  assertCatalogConfigFailure(
+    executablePath,
+    temp,
+    `export default { ...${configuration}, name: 42 };`,
+    'workspace.config',
+    /\/name/,
+  );
+  assertCatalogConfigFailure(
+    executablePath,
+    temp,
+    'throw new Error("catalog configuration failed");',
+    'workspace.evaluate',
+    /catalog configuration failed/,
+  );
 };
 
 const main = (): void => {
@@ -368,6 +432,7 @@ const main = (): void => {
   try {
     testDocsCommand();
     testLibraryAndStandaloneStd(temp);
+    testCatalogWorkspaceFormats(temp);
     process.stdout.write('libdocs: ashfox docs, library, and standalone std imports passed\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

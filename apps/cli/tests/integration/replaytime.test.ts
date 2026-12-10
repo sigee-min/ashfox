@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { mock } from 'node:test';
 import * as THREE from 'three';
 import {
   clipPlaybackTime,
@@ -16,6 +17,7 @@ import {
   createBuildCapturePlan,
 } from '../../../../packages/render-core/src/capture/buildCaptureTimeline';
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
+import { capture, load } from '../../../../packages/render-core/src/observation/browser';
 import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
 import { renderModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
@@ -260,6 +262,23 @@ for (const recipe of vfxFixtures) {
   );
 }
 
+// The timing grid calls Math.floor for every frame boundary.
+const assertModelReplayPreflight = async (document: ProjectDocument): Promise<void> => {
+  load({ document });
+  const view = { ...DEFAULT_VIEW, clip: 'idle' };
+  try {
+    for (const options of [view, { ...view, fps: 9, height: 640 }]) {
+      const floor = mock.method(Math, 'floor');
+      const result = capture(options, true);
+      floor.mock.restore();
+      await assert.rejects(result, { message: 'Replay exceeds 300 frames or 100 million pixels' });
+      assert.equal(floor.mock.callCount(), 0, 'model budget rejects before planning the grid');
+    }
+  } finally {
+    load({});
+  }
+};
+
 // 4. The build replay's motion segment holds one real-time clip duration.
 {
   const project = exportProject();
@@ -288,9 +307,31 @@ for (const recipe of vfxFixtures) {
       triggers: {},
     },
   } as unknown as ProjectDocument['animations'];
-  const motion = createBuildCapturePlan(document).events.find((e) => e.category === 'motion');
+  const plan = createBuildCapturePlan(document);
+  const motion = plan.events.find((e) => e.category === 'motion');
   assert.ok(motion, 'build replay keeps the idle motion segment');
   assert.equal(motion.holdFrames, Math.ceil(2.4 * BUILD_CAPTURE_FPS));
+
+  const otherFrames = plan.frames.length - motion.holdFrames;
+  const idle = document.animations.idle!;
+  idle.durationSeconds = (300 - otherFrames) / BUILD_CAPTURE_FPS;
+  assert.equal(
+    createBuildCapturePlan(document).frames.length,
+    300,
+    'build accepts its frame limit',
+  );
+
+  idle.durationSeconds += 1 / BUILD_CAPTURE_FPS;
+  const floor = mock.method(Math, 'floor');
+  try {
+    assert.throws(() => createBuildCapturePlan(document), /Build replay needs 301 frames/);
+    assert.equal(floor.mock.callCount(), 0, 'build budget rejects before planning the grid');
+  } finally {
+    floor.mock.restore();
+  }
+
+  idle.durationSeconds = 30.1;
+  void assertModelReplayPreflight(document);
 }
 
 console.log('replay timing ok');

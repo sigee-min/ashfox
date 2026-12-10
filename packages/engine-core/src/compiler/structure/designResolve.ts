@@ -8,7 +8,7 @@ import type {
 } from '../../project/structure/contract';
 import {
   formatBlockState,
-  isValidMinecraftState,
+  minecraftStateError,
   parseBlockState,
 } from '../../project/structure/state';
 import { ROOF_STYLES } from '../../project/structure/featureInterior';
@@ -124,16 +124,17 @@ const resolvePaletteDesigns = (
 ): StructureSourceUnit['palette'] => {
   const out: Record<string, StructurePaletteEntry> = {};
   for (const [key, entry] of Object.entries(unit.palette)) {
-    if (entry.kind !== 'block' || isValidMinecraftState(entry.state)) {
+    if (entry.kind !== 'block' || minecraftStateError(entry.state) === null) {
       out[key] = entry;
       continue;
     }
     const value = lookupDesignStr(entry.state, ownerPath, designs, usedImports);
-    if (typeof value !== 'string' || !isValidMinecraftState(value)) {
+    const error = typeof value === 'string' ? minecraftStateError(value) : null;
+    if (typeof value !== 'string' || error !== null) {
       return failEval(
         ownerPath,
         'structure.syntax',
-        `palette "${key}" design reference "${entry.state}" is not a minecraft block state`,
+        `palette "${key}" design reference "${entry.state}" is not a minecraft block state${error === null ? '' : `: ${error}`}`,
       );
     }
     out[key] = { kind: 'block', state: formatBlockState(parseBlockState(value)) };

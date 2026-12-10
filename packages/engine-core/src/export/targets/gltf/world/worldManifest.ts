@@ -17,6 +17,4 @@ export {
   type WorldHeightField,
   type WorldManifestChunkWire,
   type WorldManifestWire,
-  type WorldWireKind,
-  type WorldWireRule,
 } from '../../../../../../../library/sdk/spec/worldManifest';

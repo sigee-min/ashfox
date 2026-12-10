@@ -7,9 +7,11 @@ import type {
   PlayableStructureMeta,
   PlayableZone,
   StructureGrid,
+  StructureOpeningMeta,
   StructureSocketMeta,
 } from '../contract';
 import { describeBlockState, type BlockDescriptor } from '../tiles/blocks';
+import { packVoxelKey } from '../tiles/voxelKey';
 import { doorHingeCorner } from '../mesh/subvoxel';
 import { isStandCell } from './blockPhysics';
 import { socketFramePoint } from './frame';
@@ -73,6 +75,25 @@ const buildInteractablePalette = (
     return { kind, facing, hinge: parsed.properties.hinge };
   });
 
+const indexDoorOpenings = (
+  openings: readonly StructureOpeningMeta[],
+): ReadonlyMap<number, StructureOpeningMeta> => {
+  const byCell = new Map<number, StructureOpeningMeta>();
+  for (const opening of openings) {
+    if (opening.kind !== 'door') continue;
+    const { from, to } = opening;
+    for (let y = from[1]; y <= to[1]; y += 1) {
+      for (let z = from[2]; z <= to[2]; z += 1) {
+        for (let x = from[0]; x <= to[0]; x += 1) {
+          const key = packVoxelKey(x, y, z);
+          byCell.set(key, byCell.get(key) ?? opening);
+        }
+      }
+    }
+  }
+  return byCell;
+};
+
 const makeInteractable = (
   grid: StructureGrid,
   meta: InteractablePaletteEntry,
@@ -80,19 +101,13 @@ const makeInteractable = (
   y: number,
   z: number,
   seq: number,
+  connectsZones: PlayableInteractable['connectsZones'],
 ): PlayableInteractable => {
   const [w, _h, d] = grid.size;
   const originY = grid.originY ?? 0;
   const wx = x - w / 2 + 0.5;
   const wy = y + originY;
   const wz = z - d / 2 + 0.5;
-  const opening =
-    meta.kind === 'door'
-      ? grid.openings.find(
-          (o) =>
-            o.kind === 'door' && x >= o.from[0] && x <= o.to[0] && z >= o.from[2] && z <= o.to[2],
-        )
-      : undefined;
   return {
     id: `${meta.kind}_${seq}`,
     kind: meta.kind,
@@ -103,7 +118,7 @@ const makeInteractable = (
           hingePivot: hingePivotForDoor(wx, wy, wz, meta.facing, meta.hinge),
         }
       : {}),
-    ...(opening?.connectsRooms ? { connectsZones: opening.connectsRooms } : {}),
+    ...(connectsZones ? { connectsZones } : {}),
   };
 };
 
@@ -113,6 +128,7 @@ const buildInteractables = (
 ): readonly PlayableInteractable[] => {
   const [w, h, d] = grid.size;
   const palette = buildInteractablePalette(grid.states, descriptors);
+  const doorsByCell = indexDoorOpenings(grid.openings);
   const out: PlayableInteractable[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
     const v = grid.voxels[idx]!;
@@ -121,7 +137,9 @@ const buildInteractables = (
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
-    out.push(makeInteractable(grid, meta, x, y, z, out.length));
+    const connectsZones =
+      meta.kind === 'door' ? doorsByCell.get(packVoxelKey(x, y, z))?.connectsRooms : undefined;
+    out.push(makeInteractable(grid, meta, x, y, z, out.length, connectsZones));
   }
   return out;
 };

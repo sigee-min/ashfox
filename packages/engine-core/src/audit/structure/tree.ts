@@ -17,7 +17,7 @@ import {
   isTreeBarkBlockName,
   isTreeLeafBlockName,
 } from '../../compiler/structure/tiles/treeBlocks';
-import { isValidMinecraftState, parseBlockState } from '../../project/structure/state';
+import { minecraftStateError, parseBlockState } from '../../project/structure/state';
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**
@@ -49,7 +49,7 @@ interface TreeCensus {
 }
 
 const classifyState = (state: string): StateClass => {
-  if (!isValidMinecraftState(state)) return 'invalid';
+  if (minecraftStateError(state) !== null) return 'invalid';
   const { name } = parseBlockState(state);
   if (isTreeBarkBlockName(name)) return 'bark';
   if (isTreeLeafBlockName(name)) return 'leaf';
