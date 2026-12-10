@@ -46,6 +46,7 @@ import {
   type WindowToneBufferMap,
 } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
+import { testWorldLook } from '../support/look';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { parseGlb } from './blockglb';
 
@@ -390,15 +391,19 @@ ${VILLAGE_TREE_IMPORTS}
     .children.filter((c) => c.visible);
   assert.equal(activeMedieval.length, 16, 'medieval pool defaults to 16 point lights');
 
-  // 5. Urban atmospheric perspective & single-pass night bloom tuning.
-  const ruralStages = deriveTimeStages(compiledWorld.look, false);
-  const urbanStages = deriveTimeStages(compiledWorld.look, true);
-  const ruralNight = ruralStages.find((s) => s.stage === 'night')!;
+  // 5. Urban perspective & bloom: noon anchor haze comes from the selected preset, not the profile.
+  const ruralWorldSrc = urbanWorldSrc.replace('modern_daylight', 'sunlit_voxel');
+  const ruralLook = testWorldLook(parseWorldSource(ruralWorldSrc));
+  const nonUrbanStages = deriveTimeStages(compiledWorld.look, false);
+  const urbanStages = hydrated.worldState.timeStages;
+  const nonUrbanNight = nonUrbanStages.find((s) => s.stage === 'night')!;
   const urbanNight = urbanStages.find((s) => s.stage === 'night')!;
-  const ruralNoon = ruralStages.find((s) => s.stage === 'noon')!;
+  const ruralNoon = deriveTimeStages(ruralLook).find((s) => s.stage === 'noon')!;
   const urbanNoon = urbanStages.find((s) => s.stage === 'noon')!;
+  const nonUrbanNoon = nonUrbanStages.find((s) => s.stage === 'noon')!;
   assert.ok(urbanNoon.fogDensity > ruralNoon.fogDensity, 'urban noon adds crisp sky-haze');
-  assert.ok(urbanNight.fogDensity > ruralNight.fogDensity, 'urban night adds city-glow haze');
+  assert.deepEqual(urbanNoon, nonUrbanNoon);
+  assert.ok(urbanNight.fogDensity > nonUrbanNight.fogDensity, 'urban night adds city-glow haze');
   assert.equal(urbanNight.horizonColor, '#262f59', 'urban night deep-indigo city-glow horizon');
 
   const ruralAerial = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night');
