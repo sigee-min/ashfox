@@ -4,7 +4,7 @@ model street_bollard {
   import "std/model/prop/modern_urban" as prop;
 
   surface bollard_skin: prop.UrbanMetalSurface {
-    material opaque { roughness = 0.42; metallic = 0.72; }
+    material opaque { roughness = 0.42; metallic = 0.52; }
     texture atlas {
       density = 2;
       background = void; background_alpha = 255;
@@ -14,16 +14,42 @@ model street_bollard {
         enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
       }
-      chart steel box { fill = steel; roughness = 0.38; metallic = 0.82; grain = brushed; }
-      chart enamel box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; }
-      chart rubber box { fill = rubber; roughness = 0.90; metallic = 0.0; grain = soft; }
+      chart steel box {
+        fill = steel; roughness = 0.38; metallic = 0.55; grain = brushed;
+        pattern gradient { to = enamel; axis = y; space = local; soft = 0.35; }
+        pattern border { paint = enamel; width = 1px; edges = all; }
+        pattern ao { strength = 0.35; radius = 0.8u; }
+      }
+      chart enamel box {
+        fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft;
+        pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; }
+        pattern border { paint = rubber; width = 1px; edges = all; }
+        pattern ao { strength = 0.40; radius = 0.8u; }
+      }
+      chart rubber box {
+        fill = rubber; roughness = 0.90; metallic = 0.0; grain = soft;
+        pattern border { paint = steel; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
       tone painterly;
     }
   }
 
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.UrbanPropSkeleton;
+  component BollardCap {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: prop.UrbanMetalSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder cap { origin = (0u, 18u, 0u); radius = 1.6u; radius_top = 1.0u; height = 1.2u; sides = 8; axis = y; surface = skin.enamel; }
+      }
+    }
+  }
+
   use prop.StreetPole as bollard { skeleton = prop.UrbanPropRig; skin = bollard_skin; }
+  use BollardCap as cap { skeleton = prop.UrbanPropRig; skin = bollard_skin; }
 
   preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
 }

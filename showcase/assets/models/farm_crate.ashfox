@@ -6,15 +6,24 @@ model farm_crate {
   surface crate_skin: prop.YardCrateSurface {
     material opaque { roughness = 0.80; metallic = 0.0; }
     texture atlas {
-      density = 2;
+      density = 4;
       background = void; background_alpha = 255;
       palette {
         void = prop.YardFarmParams.stave_shadow;
         stave = (prop.YardFarmParams.stave_shadow, prop.YardFarmParams.stave_base, prop.YardFarmParams.stave_highlight);
+        stave_light = (#d9be92, #eed8b4, #f9ebd0);
         iron = (prop.YardFarmParams.anvil_shadow, prop.YardFarmParams.anvil_base, prop.YardFarmParams.anvil_highlight);
       }
-      chart stave box { fill = stave; roughness = 0.78; metallic = 0.0; grain = wood; }
-      chart band box { fill = iron; roughness = 0.44; metallic = 0.80; grain = brushed; }
+      chart stave box {
+        fill = stave; roughness = 0.78; metallic = 0.0; grain = wood;
+        pattern gradient { to = stave_light; axis = y; space = model; soft = 0.25; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      chart band box {
+        fill = iron; roughness = 0.48; metallic = 0.52; grain = brushed;
+        pattern border { paint = stave; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
       tone painterly;
     }
   }

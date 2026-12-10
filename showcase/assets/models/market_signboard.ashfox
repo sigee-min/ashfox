@@ -14,9 +14,24 @@ model market_signboard {
         linen = (prop.MarketCraftParams.linen_shadow, prop.MarketCraftParams.linen_base, prop.MarketCraftParams.linen_highlight);
         board = (prop.MarketCraftParams.sign_shadow, prop.MarketCraftParams.sign_base, prop.MarketCraftParams.sign_highlight);
       }
-      chart post box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
-      chart arm box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
-      chart panel box { fill = canvas; roughness = 0.90; metallic = 0.0; grain = cloth; pattern stripe { paint = linen; axis = x; period = 4px; width = 2px; } }
+      chart post box {
+        fill = board; roughness = 0.78; metallic = 0.0; grain = wood;
+        pattern gradient { to = canvas; axis = y; space = local; soft = 0.35; }
+        pattern border { paint = linen; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      chart arm box {
+        fill = board; roughness = 0.78; metallic = 0.0; grain = wood;
+        pattern gradient { to = canvas; axis = x; space = local; soft = 0.35; }
+        pattern border { paint = linen; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      chart panel box {
+        fill = canvas; roughness = 0.90; metallic = 0.0; grain = cloth;
+        pattern stripe { paint = linen; axis = x; period = 4px; width = 2px; }
+        pattern border { paint = board; width = 1px; edges = all; }
+        pattern ao { strength = 0.40; radius = 0.8u; }
+      }
       tone painterly;
     }
   }

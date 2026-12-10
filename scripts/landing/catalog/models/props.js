@@ -183,6 +183,30 @@ const PROP_MODEL_ENTRIES = [
     '도화선과 철제 띠, 폭발 팁 훅을 갖춘 투척용 연금술 폭탄 에셋입니다.',
     ['prop', 'weapon', 'throwable', 'bomb', 'fantasy', 'glb'],
   ),
+  m(
+    ['farm_crate', 'fantasy', 'prop', 'Farm Crate', '농장 나무 상자'],
+    'Iron-banded wooden yard and farm crate authored from the shared std/model/prop/yard_farm library.',
+    '공유 std/model/prop/yard_farm 라이브러리로 제작한 철제 띠 목재 농장 상자 프롭입니다.',
+    ['prop', 'crate', 'farm', 'yard', 'fantasy', 'glb'],
+  ),
+  m(
+    ['market_signboard', 'fantasy', 'prop', 'Market Signboard', '시장 간판'],
+    'Timber market stall hanging signboard with striped canvas panel from std/model/prop/market_craft.',
+    'std/model/prop/market_craft 기반의 줄무늬 천 패널이 달린 시장 걸이 간판 프롭입니다.',
+    ['prop', 'signboard', 'market', 'craft', 'fantasy', 'glb'],
+  ),
+  m(
+    ['street_bollard', 'modern', 'prop', 'Street Bollard', '거리 볼라드'],
+    'Steel-and-enamel urban street bollard with rubber base authored from std/model/prop/modern_urban.',
+    'std/model/prop/modern_urban 기반으로 제작한 강철·에나멜 현대 도시 거리 볼라드 프롭입니다.',
+    ['prop', 'bollard', 'street', 'modern', 'urban', 'glb'],
+  ),
+  m(
+    ['village_bench', 'fantasy', 'prop', 'Village Bench', '마을 벤치'],
+    'Oak and cast-iron village bench authored from the shared std/model/prop/village library.',
+    '공유 std/model/prop/village 라이브러리로 제작한 참나무·주철 마을 벤치 프롭입니다.',
+    ['prop', 'bench', 'village', 'fantasy', 'glb'],
+  ),
 ];
 
 module.exports = { PROP_MODEL_ENTRIES };
