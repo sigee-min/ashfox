@@ -119,7 +119,7 @@ const testShowcaseStreetwall = (): WorldProduct => {
   assert.equal(wall.regime, 'modern_urban', 'streetwall renders modern mullions and glow');
   assert.equal(wall.placements.length, plan.lots.length, 'one tower per planned lot');
   assert.ok(
-    wall.placements.every((p) => p.stack && p.stackFrame),
+    wall.placements.every((p) => p.stack && p.stack.levels.length > 0),
     'every lot is a tower',
   );
   assertClearOfSection(section, wall);
@@ -150,7 +150,7 @@ const testChunkBudget = (product: WorldProduct): void => {
     ...product,
     settlements: product.settlements.map((s) => ({
       ...s,
-      placements: s.placements.map(({ stack: _s, stackFrame: _f, ...rest }) => rest),
+      placements: s.placements.map(({ stack: _s, ...rest }) => rest),
     })),
   };
   let largest = { bytes: 0, key: '', draws: 0 };

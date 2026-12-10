@@ -102,8 +102,7 @@ const placeLot = (
     footprint: [podium.size[0], podium.size[2]],
     padElevation: y,
     maxClearanceDelta: 0,
-    stack: stack.levels,
-    stackFrame: stack.frame,
+    stack: { levels: stack.levels, frame: stack.frame },
   };
 };
 

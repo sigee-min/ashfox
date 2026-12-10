@@ -10,3 +10,9 @@ export interface WorldPlacementStackFrame {
   readonly offsetX: number;
   readonly footprint: readonly [number, number];
 }
+
+/** Sealed tower stack on a podium placement: ordered modules and their shared shaft/crown frame. */
+export interface WorldPlacementStack {
+  readonly levels: readonly WorldPlacementStackLevel[];
+  readonly frame: WorldPlacementStackFrame;
+}

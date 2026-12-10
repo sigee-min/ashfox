@@ -140,7 +140,7 @@ export const towerTopY = (
   p: WorldCompiledPlacement,
   structures: Readonly<Record<string, WorldStructureRef>>,
 ): number => {
-  const top = p.stack?.at(-1);
+  const top = p.stack?.levels.at(-1);
   const ref = top ? structures[top.structure] : undefined;
   return p.position[1] + (top && ref ? top.yOffset + moduleHeight(ref) : 0);
 };
@@ -178,11 +178,12 @@ export const stackedPlacements = (
 ): readonly WorldCompiledPlacement[] => {
   const hit = STACKED.get(placements);
   if (hit) return hit;
-  const out = placements.flatMap((p) =>
-    p.stack && p.stackFrame
-      ? [p, ...p.stack.map((level, i) => stackModulePlacement(p, p.stackFrame!, level, i))]
-      : [p],
-  );
+  const out = placements.flatMap((p) => {
+    const { stack } = p;
+    return stack
+      ? [p, ...stack.levels.map((level, i) => stackModulePlacement(p, stack.frame, level, i))]
+      : [p];
+  });
   STACKED.set(placements, out);
   return out;
 };

@@ -70,8 +70,8 @@ const collectTowerProxies = (product: WorldProduct): readonly TowerProxy[] => {
   for (const settlement of product.settlements) {
     const expanded = stackedPlacements(settlement.placements);
     expanded.forEach((p, i) => {
-      if (!p.stack || p.stack.length === 0 || !p.stackFrame) return;
-      const levels = p.stack;
+      if (!p.stack || p.stack.levels.length === 0) return;
+      const { levels } = p.stack;
       const band = levels.length > 1 ? levels[1]!.yOffset - levels[0]!.yOffset : 1;
       const box = clampToCentreChunk(
         placementBounds(expanded[i + levels.length]!),

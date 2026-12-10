@@ -108,9 +108,9 @@ const testStubComposition = (): void => {
   const b = compileTestWorld(unit, STUB_SIZES);
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
   const podium = towerPlacement(a);
-  assert.equal(podium.stack?.length, 41, '40 shaft repeats plus a crown');
+  assert.equal(podium.stack?.levels.length, 41, '40 shaft repeats plus a crown');
   assert.deepEqual(
-    podium.stack!.map((l) => l.yOffset),
+    podium.stack!.levels.map((l) => l.yOffset),
     Array.from({ length: 41 }, (_, i) => 9 + i * 5),
   );
   const expanded = stackedPlacements(a.settlements[0]!.placements);
@@ -166,7 +166,7 @@ const testDesignCatalog = (): void => {
   assert.ok(bronze?.grid, 'design variants carry their evaluated grid');
   const product = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   const podium = towerPlacement(product);
-  assert.equal(podium.stack?.[0]?.structure, 'cbd_curtain_shaft.bronze');
+  assert.equal(podium.stack?.levels[0]?.structure, 'cbd_curtain_shaft.bronze');
   assert.ok(product.structures?.['cbd_curtain_shaft.bronze'], 'variant ships in the catalog');
 };
 
@@ -215,7 +215,7 @@ const testSubterraneanOriginY = (): void => {
   ]);
   const compiled = compileWorld(unit, { structures: withBasementPodium, trees, file: 'w.ashfox' });
   assert.deepEqual(
-    towerPlacement(compiled).stack!.map((l) => l.yOffset),
+    towerPlacement(compiled).stack!.levels.map((l) => l.yOffset),
     [9, 14, 19],
     'podium top is size[1] + originY = 13 + (-4) = 9',
   );

@@ -190,7 +190,7 @@ const testNoTowerSkylines = (product: WorldProduct): void => {
     ...product,
     settlements: product.settlements.map((s) => ({
       ...s,
-      placements: s.placements.map(({ stack: _s, stackFrame: _f, ...rest }) => rest),
+      placements: s.placements.map(({ stack: _s, ...rest }) => rest),
     })),
   };
   assert.equal(skylineStampChanges(plain, box), true, 'unstacked placements keep skylines');
