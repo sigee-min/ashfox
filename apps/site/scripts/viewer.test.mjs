@@ -10,6 +10,7 @@ const tests = [
   'lighting.test.mjs',
   'parity.test.mjs',
   'motion.test.mjs',
+  'timeline.test.mjs',
 ];
 
 const runTest = (file) =>

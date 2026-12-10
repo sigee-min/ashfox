@@ -57,6 +57,7 @@ const createStudioController = (host, initialOptions = {}) => {
   let loadSeq = 0;
   let abortCtrl = null;
   let lastTimelineEmit = 0;
+  let stateEmitSeq = 0;
   let worldWater = null;
   let worldLife = null;
   let worldTime = '';
@@ -96,6 +97,7 @@ const createStudioController = (host, initialOptions = {}) => {
     },
     onFrame: (delta, renderer) => {
       const animDelta = Math.min(delta, 0.05);
+      const wasPlaying = motion.getState().playing;
       motion.update(animDelta);
       section.update(animDelta);
       studioControls.update(delta);
@@ -104,15 +106,17 @@ const createStudioController = (host, initialOptions = {}) => {
       worldLife?.update(animDelta, worldTime, worldWind, cam.position);
       currentModel?.userData?.updateFlora?.(animDelta);
       stage.update(cam, animDelta);
-      if (lod.update(cam.position)) emitState();
+      const lodChanged = lod.update(cam.position);
       drawScene(cam, renderer);
       const mState = motion.getState();
-      if (mState.playing && mState.duration > 0) {
-        const now = performance.now();
-        if (now - lastTimelineEmit >= 80) {
-          lastTimelineEmit = now;
-          emitState();
-        }
+      if (lodChanged || (wasPlaying && !mState.playing)) {
+        emitState();
+      } else if (
+        mState.playing &&
+        mState.duration > 0 &&
+        performance.now() - lastTimelineEmit >= 80
+      ) {
+        emitState();
       }
     },
     onContextLost: () => {
@@ -161,6 +165,8 @@ const createStudioController = (host, initialOptions = {}) => {
 
   const emitState = () => {
     if (disposed || !onStateCb) return;
+    stateEmitSeq += 1;
+    lastTimelineEmit = performance.now();
     try {
       onStateCb(getState());
     } catch {
@@ -296,8 +302,9 @@ const createStudioController = (host, initialOptions = {}) => {
     (fn) =>
     (...args) => {
       fn(...args);
+      const before = stateEmitSeq;
       if (!disposed && !contextLost && ready) vp.renderNow(0);
-      emitState();
+      if (stateEmitSeq === before) emitState();
     };
 
   return {
