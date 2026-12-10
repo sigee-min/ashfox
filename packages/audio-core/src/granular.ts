@@ -281,6 +281,7 @@ const spawnGrain = (
   slot.pan = pan;
   slot.panL = Math.cos(angle);
   slot.panR = Math.sin(angle);
+  // Saturate the pan- and rate-derived delay only at the interpolation ring capacity.
   slot.itdFrames =
     itdMs > 0 ? clamp((itdMs * (0.35 + 0.65 * Math.abs(pan)) * rate) / 1000, 0, RING_SIZE - 3) : 0;
   slot.sign = rand() >= 0.5 ? 1 : -1;
@@ -410,7 +411,7 @@ const sampleGranularFrame = (e: GranularEngine, i: number, outLR: Float64Array):
   stepActiveGrains(e.pool, e.rings, e.preset, e.rate, e.grainRand, outLR);
 };
 
-// True-stereo stochastic micro-grain cloud with constant-power pan and 0.1-0.4ms ITD Haas ring.
+// True-stereo stochastic micro-grain cloud with constant-power pan and fractional ITD Haas delay.
 export const createGranular = (
   source: GranularSource,
   rate: number,
@@ -445,7 +446,7 @@ export const createGranular = (
     burstAmt: source.burstiness ?? 0.25,
     turbAmt: source.turbulence ?? 0.3,
     stereoWidth: clamp(source.stereoWidth ?? 0.75, 0, 1),
-    itdMs: clamp(source.itdMs ?? 0.28, 0, 0.4),
+    itdMs: source.itdMs ?? 0.28,
     grainRand,
     turbRand,
     burstRemaining: 0,

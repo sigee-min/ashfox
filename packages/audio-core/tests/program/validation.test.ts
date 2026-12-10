@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type { SoundRecipe, SoundSource } from '../../src/contract';
+import { renderValidatedRecipe } from '../../src/render';
 import { readRecipe } from '../../src/read';
 import { SoundError } from '../../src/validate';
 import { fixture } from './fixture';
@@ -165,6 +167,90 @@ assertSoundError(
     }),
   /unsupported source resonator/,
   'legacy resonator rejected',
+);
+
+// Validate the same authored values that enter the actual stereo DSP.
+const withSource = (source: SoundSource): SoundRecipe => ({
+  ...base,
+  channels: 2,
+  voices: [{ ...base.voices[0]!, source }],
+});
+
+const comparePcm = (a: Float64Array, b: Float64Array): number =>
+  Buffer.compare(
+    Buffer.from(a.buffer, a.byteOffset, a.byteLength),
+    Buffer.from(b.buffer, b.byteOffset, b.byteLength),
+  );
+
+const assertEffectiveRange = (
+  makeRecipe: (value: number) => SoundRecipe,
+  path: RegExp,
+  [outsideMin, min, nearMin, nearMax, max, outsideMax]: readonly [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ],
+): void => {
+  assertSoundError(() => readRecipe(makeRecipe(outsideMin)), path, 'below minimum');
+  assertSoundError(() => readRecipe(makeRecipe(outsideMax)), path, 'above maximum');
+  const recipes = [min, nearMin, nearMax, max].map((value) => readRecipe(makeRecipe(value)));
+  for (const variant of base.variants) {
+    const [low, lowNeighbor, highNeighbor, high] = recipes.map((recipe) =>
+      renderValidatedRecipe(recipe, variant.id),
+    );
+    assert.ok(
+      low!.some((sample) => sample !== 0),
+      `silent minimum: ${path}`,
+    );
+    assert.ok(
+      high!.some((sample) => sample !== 0),
+      `silent maximum: ${path}`,
+    );
+    assert.notEqual(comparePcm(low!, lowNeighbor!), 0, `collapsed minimum: ${path}`);
+    assert.notEqual(comparePcm(high!, highNeighbor!), 0, `collapsed maximum: ${path}`);
+    assert.equal(
+      comparePcm(high!, renderValidatedRecipe(recipes[3]!, variant.id)),
+      0,
+      `unstable maximum: ${path}`,
+    );
+  }
+};
+
+assertEffectiveRange(
+  (thickness) => withSource({ kind: 'whoosh', velocity: 0.6, thickness }),
+  /source\.thickness/,
+  [0.004, 0.005, 0.05, 1.9, 2, 2.001],
+);
+assertEffectiveRange(
+  (itdMs) =>
+    withSource({
+      kind: 'granular',
+      texture: 'spark',
+      density: 90,
+      stereoWidth: 1,
+      itdMs,
+    }),
+  /source\.itdMs/,
+  [-0.001, 0, 0.1, 0.4, 0.6, 0.601],
+);
+assertEffectiveRange(
+  (bandwidth) =>
+    withSource({
+      kind: 'vocal',
+      pitch: 180,
+      formants: [450, 1300, 2500, 3400],
+      bandwidths: [bandwidth, bandwidth, bandwidth, bandwidth],
+    }),
+  /source\.bandwidths\[0\]/,
+  [39, 40, 41, 800, 1500, 1501],
+);
+assertEffectiveRange(
+  (size) => ({ ...base, channels: 2, space: { mix: 0.5, preDelayMs: 0, size } }),
+  /recipe\.space\.size/,
+  [0.199, 0.2, 0.25, 2.5, 3, 3.001],
 );
 
 process.stdout.write('validation: fail-closed SoundError guards passed\n');

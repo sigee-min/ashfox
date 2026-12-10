@@ -69,6 +69,7 @@ const sampleWhooshFrame = (e: WhooshEngine, i: number, outLR: Float64Array): voi
   const doppler = 1 + e.dopplerAmt * dopplerCurve;
   const turb = stepSmooth(e.turbNode, e.vortexRand);
 
+  // Limit the derived vortex frequency, not the validated thickness control.
   const aeroCeil = Math.min(3950, e.rate * 0.42);
   const rawVortexHz =
     ((200 + 660 * Math.max(0.06, v)) / Math.pow(e.thickness, 0.55)) *
@@ -130,7 +131,7 @@ export const createWhoosh = (
     rate,
     pitchShift,
     invLen: 1 / Math.max(1, length - 1),
-    thickness: clamp(source.thickness ?? 0.4, 0.05, 4),
+    thickness: source.thickness ?? 0.4,
     dopplerAmt: clamp(source.doppler ?? 0.7, 0, 1),
     noiseTone: clamp(source.noiseTone ?? 0.5, 0, 1),
     uPeak: findPeakProgress(source.velocity),

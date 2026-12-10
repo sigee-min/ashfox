@@ -115,7 +115,7 @@ const resolveSpaceParams = (space: SpaceSpec, rate: number): SpaceParams => {
     mix: clamp(space.mix ?? base.mix, 0, 1),
     decay: Math.max(0.01, space.decay ?? base.decay),
     damping: clamp(space.damping ?? base.damping, 200, rate * 0.45),
-    size: clamp(space.size ?? base.size, 0.15, 2.5),
+    size: space.size ?? base.size,
     preDelayMs: clamp(space.preDelayMs ?? base.preDelayMs, 0, 80),
     width: clamp(space.width ?? base.width, 0, 1.5),
     erGain: base.erGain,
@@ -141,6 +141,7 @@ const createPreDelay = (preDelayMs: number, rate: number): ((x: number) => numbe
   };
 };
 
+// Quantize derived tap lengths to whole samples; the validated size is not saturated.
 const buildErTapDelays = (taps: readonly number[], size: number, rateScale: number): Int32Array =>
   Int32Array.from(taps, (t) => Math.max(2, Math.round(t * size * rateScale)));
 
